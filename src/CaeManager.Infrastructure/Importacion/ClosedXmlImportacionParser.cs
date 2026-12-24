@@ -12,6 +12,7 @@ using CaeManager.Domain.Trabajadores;
 using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using static CaeManager.Infrastructure.Importacion.FilasDeHoja;
 
 namespace CaeManager.Infrastructure.Importacion;
 
@@ -35,6 +36,10 @@ namespace CaeManager.Infrastructure.Importacion;
 /// el caso legítimo y silencioso (fila de plantilla totalmente vacía, celda
 /// de fecha vacía, columna de centro sin marca) del que sí pierde un dato: en
 /// esos tres el `continue` sigue mudo a propósito, verificado por test.
+///
+/// Una fila en blanco no termina ninguna hoja. Los pies, totales y notas de debajo de las tablas tampoco se importan ni se
+/// callan: en Trabajadores y Asignaciones son las filas sin número en la columna A; en Centros_Plataformas, que no tiene
+/// número, las que sobran una vez hay un Centro por cada columna de Asignaciones (ver <see cref="FilasDeLaTablaDeCentros"/>).
 ///
 /// Las hojas de Trabajadores y la Empresa de cada una no están en el código: las declara
 /// <see cref="OpcionesPlantillaCaeCompleta"/>. Sin ninguna configurada, el análisis lo dice en
@@ -78,6 +83,15 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
         (28, "Espacios confinados"),          // AB: Fecha
         (29, "Trabajos en altura"),           // AC: Fecha (antes «Trabajos en altura (8h)»)
     ];
+
+    // Las columnas que este análisis lee de cada hoja; en Asignaciones se añaden las de centro.
+    private static readonly int[] ColumnasCentros = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+    private static readonly int[] ColumnasTrabajadores = [1, 2, 3, 4, 5, 6, .. ColumnasDocumentos.Select(c => c.Columna)];
+    private static readonly int[] ColumnasNombreAsignaciones = [1, 2, 3];
+    private const int FilaCabeceraAsignaciones = 4;
+
+    private const string MotivoSinNumero =
+        "La fila no tiene número en la columna A: se tomó por un pie, un total o una nota y no se importó.";
 
     private static readonly string[] MarcadoresRevisionManual = ["genérico", "sin confirmar", "todos los centros"];
 
@@ -134,7 +148,8 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
         var advertencias = new List<ItemImportacionDto>();
         var omitidos = new List<ItemImportacionDto>();
 
-        var clientesCentros = AnalizarCentros(libro, nombresClientesExistentes, nombresCentrosExistentes, advertencias, omitidos);
+        var columnasCentro = ColumnasDeCentro(libro);
+        var clientesCentros = AnalizarCentros(libro, columnasCentro, nombresClientesExistentes, nombresCentrosExistentes, advertencias, omitidos);
         var nombresCentrosOrdenados = clientesCentros.Select(c => c.Nombre).ToList();
 
         var empresas = new List<EmpresaImportadaDto>();
@@ -161,7 +176,7 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
         }
 
         var asignaciones = AnalizarAsignaciones(
-            libro, nombreCompletoADni, nombresCentrosOrdenados, asignacionesActivasExistentes, advertencias, omitidos);
+            libro, columnasCentro, nombreCompletoADni, nombresCentrosOrdenados, asignacionesActivasExistentes, advertencias, omitidos);
 
         return new PlanImportacionDto(Guid.NewGuid(), clientesCentros, empresas, trabajadores, documentos, asignaciones, advertencias, omitidos);
     }
@@ -172,8 +187,38 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
     /// </summary>
     private List<HojaTrabajadoresCae> HojasTrabajadoresConfiguradas() => opciones.Value.HojasConfiguradas();
 
+    /// <summary>Las columnas de centro de la cabecera de Asignaciones, hasta «TOTAL CENTROS»; vacía si no está la hoja.</summary>
+    private static List<int> ColumnasDeCentro(XLWorkbook libro)
+    {
+        var columnas = new List<int>();
+        if (!libro.Worksheets.TryGetWorksheet(HojaAsignaciones, out var hoja)) return columnas;
+
+        for (var columna = 4; ; columna++)
+        {
+            var encabezado = TextoCelda(hoja.Cell(FilaCabeceraAsignaciones, columna));
+            if (encabezado is null || encabezado.Equals("TOTAL CENTROS", StringComparison.OrdinalIgnoreCase))
+                return columnas;
+            columnas.Add(columna);
+        }
+    }
+
+    /// <summary>
+    /// Cuántas de las <paramref name="filas"/> con datos son la tabla de Centros. La tabla llega, como mínimo, hasta la
+    /// primera fila en blanco o sin nombre (<paramref name="Seguidas"/>). Lo de debajo puede ser su continuación o un pie, y
+    /// Asignaciones se empareja por posición: solo se toma como tabla si así hay exactamente una fila por columna de centro.
+    /// </summary>
+    private static (int Seguidas, int Tabla) FilasDeLaTablaDeCentros(IXLWorksheet hoja, List<int> filas, int primeraFila, int columnasCentro)
+    {
+        bool TieneNombre(int fila) => TextoCelda(hoja.Cell(fila, 2)) is not null;
+
+        var seguidas = filas.TakeWhile((fila, indice) => fila == primeraFila + indice && TieneNombre(fila)).Count();
+        var hastaElUltimoNombre = filas.FindLastIndex(TieneNombre) + 1;
+        return (seguidas, seguidas != columnasCentro && hastaElUltimoNombre == columnasCentro ? hastaElUltimoNombre : seguidas);
+    }
+
     private static List<ClienteCentroImportadoDto> AnalizarCentros(
         XLWorkbook libro,
+        List<int> columnasCentro,
         HashSet<string> nombresClientesExistentes,
         HashSet<string> nombresCentrosExistentes,
         List<ItemImportacionDto> advertencias,
@@ -189,10 +234,35 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
 
         var nombresVistos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        for (var fila = 5; ; fila++)
+        const int primeraFila = 5;
+        var filas = ConContenido(hoja, primeraFila, ColumnasCentros).ToList();
+        var (seguidas, tabla) = FilasDeLaTablaDeCentros(hoja, filas, primeraFila, columnasCentro.Count);
+
+        for (var indice = 0; indice < filas.Count; indice++)
         {
+            var fila = filas[indice];
             var nombre = TextoCelda(hoja.Cell(fila, 2));
-            if (string.IsNullOrWhiteSpace(nombre)) break;
+            if (nombre is null)
+            {
+                omitidos.Add(new ItemImportacionDto(HojaCentros, fila, Texto(hoja, fila, ColumnasCentros),
+                    "Falta el nombre del Cliente/centro: la fila no se importó. Si es un pie o un total, no hay nada que corregir."));
+                continue;
+            }
+
+            if (indice >= tabla)
+            {
+                omitidos.Add(new ItemImportacionDto(HojaCentros, fila, Resumir(nombre),
+                    "Está debajo de una fila en blanco o sin nombre y no cuadra con las columnas de centro de la hoja Asignaciones: " +
+                    "se tomó por un pie o una nota y no se importó. Si es un Centro, quita la fila en blanco."));
+                continue;
+            }
+
+            if (indice >= seguidas)
+            {
+                advertencias.Add(new ItemImportacionDto(HojaCentros, fila, Resumir(nombre),
+                    "Está debajo de una fila en blanco o sin nombre. Se tomó como un Centro más porque la hoja Asignaciones " +
+                    "tiene una columna para él; revisa que no sea una nota."));
+            }
 
             if (!nombresVistos.Add(nombre))
             {
@@ -246,10 +316,13 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
         var hoy = DiaDeNegocio.Hoy();
         var huboAlMenosUnTrabajador = false;
 
-        for (var fila = 4; ; fila++)
+        foreach (var fila in ConContenido(hoja, primeraFila: 4, ColumnasTrabajadores))
         {
-            var numero = hoja.Cell(fila, 1);
-            if (numero.IsEmpty() || !numero.TryGetValue<int>(out _)) break;
+            if (!TieneNumero(hoja, fila))
+            {
+                omitidos.Add(new ItemImportacionDto(nombreHoja, fila, Texto(hoja, fila, ColumnasTrabajadores), MotivoSinNumero));
+                continue;
+            }
 
             var nombre = TextoCelda(hoja.Cell(fila, 2));
             var apellidos = TextoCelda(hoja.Cell(fila, 3));
@@ -352,8 +425,15 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
         }
     }
 
+    private static bool TieneNumero(IXLWorksheet hoja, int fila)
+    {
+        var numero = hoja.Cell(fila, 1);
+        return !numero.IsEmpty() && numero.TryGetValue<int>(out _);
+    }
+
     private static List<AsignacionImportadaDto> AnalizarAsignaciones(
         XLWorkbook libro,
+        List<int> columnasCentro,
         Dictionary<string, string> nombreCompletoADni,
         IReadOnlyList<string> nombresCentrosOrdenados,
         HashSet<(string Dni, string Centro)> asignacionesActivasExistentes,
@@ -368,17 +448,6 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
             return resultado;
         }
 
-        const int filaCabecera = 4;
-        const int primeraColumnaCentro = 4;
-
-        var columnasCentro = new List<int>();
-        for (var columna = primeraColumnaCentro; ; columna++)
-        {
-            var encabezado = TextoCelda(hoja.Cell(filaCabecera, columna));
-            if (string.IsNullOrWhiteSpace(encabezado) || encabezado.Equals("TOTAL CENTROS", StringComparison.OrdinalIgnoreCase))
-                break;
-            columnasCentro.Add(columna);
-        }
 
         // La hoja Asignaciones usa nombres abreviados de centro en su cabecera,
         // distintos del nombre completo de Centros_Plataformas (p. ej. "Cadena Iberia"
@@ -389,7 +458,7 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
         if (columnasCentro.Count != nombresCentrosOrdenados.Count)
         {
             omitidos.Add(new ItemImportacionDto(
-                HojaAsignaciones, filaCabecera, "Todas las columnas de centro",
+                HojaAsignaciones, FilaCabeceraAsignaciones, "Todas las columnas de centro",
                 $"Asignaciones tiene {columnasCentro.Count} columnas de centro pero Centros_Plataformas tiene " +
                 $"{nombresCentrosOrdenados.Count} filas — no se puede emparejar por posición con seguridad. No se importó ninguna asignación."));
             return resultado;
@@ -399,10 +468,13 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
             .Select((columna, indice) => (columna, nombreReal: nombresCentrosOrdenados[indice]))
             .ToDictionary(x => x.columna, x => x.nombreReal);
 
-        for (var fila = filaCabecera + 1; ; fila++)
+        foreach (var fila in ConContenido(hoja, FilaCabeceraAsignaciones + 1, [.. ColumnasNombreAsignaciones, .. columnasCentro]))
         {
-            var numero = hoja.Cell(fila, 1);
-            if (numero.IsEmpty() || !numero.TryGetValue<int>(out _)) break;
+            if (!TieneNumero(hoja, fila))
+            {
+                omitidos.Add(new ItemImportacionDto(HojaAsignaciones, fila, Texto(hoja, fila, ColumnasNombreAsignaciones), MotivoSinNumero));
+                continue;
+            }
 
             var nombre = TextoCelda(hoja.Cell(fila, 2))?.Trim();
             var apellidos = TextoCelda(hoja.Cell(fila, 3))?.Trim();
@@ -443,13 +515,6 @@ public class ClosedXmlImportacionParser(IAsignacionesQueryContext asignacionesCo
         }
 
         return resultado;
-    }
-
-    private static string? TextoCelda(IXLCell celda)
-    {
-        if (celda.IsEmpty()) return null;
-        var texto = celda.GetString().Trim();
-        return string.IsNullOrWhiteSpace(texto) ? null : texto;
     }
 
     /// <summary>

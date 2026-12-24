@@ -10,6 +10,7 @@ using CaeManager.Domain.Trabajadores;
 using ClosedXML.Excel;
 using Microsoft.Extensions.Options;
 using Microsoft.EntityFrameworkCore;
+using static CaeManager.Infrastructure.Importacion.FilasDeHoja;
 
 namespace CaeManager.Infrastructure.Importacion;
 
@@ -38,6 +39,9 @@ namespace CaeManager.Infrastructure.Importacion;
 /// importó (la interfaz lo rotula "se omitirán"), mismo criterio que la hoja
 /// Empresas con una asociación a cliente inexistente.
 ///
+/// Una fila en blanco se salta y la lectura sigue; una fila con datos y sin nombre se omite con su motivo. Ninguna de las
+/// dos termina la hoja.
+///
 /// Un campo que no cabe en su columna omite solo su fila, con el nombre del campo en el motivo: el guardado es uno para
 /// todo el archivo y una sola fila así impediría importar las demás.
 /// </summary>
@@ -51,6 +55,13 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
     private const int PrimeraFilaDatos = 2;
     private const string MarcadorEjemplo = "EJEMPLO";
     private const char SeparadorLista = ';';
+
+    // Las columnas de cada hoja, tal como las escribe GenerarPlantilla.
+    private static readonly int[] ColumnasClientes = [1, 2, 3];
+    private static readonly int[] ColumnasEmpresas = [1, 2];
+    private static readonly int[] ColumnasCentros = [1, 2, 3, 4, 5, 6, 7];
+    private static readonly int[] ColumnasTrabajadores = [1, 2, 3, 4, 5, 6];
+
     private const string AvisoNoSeCierraNada = "Con «Reemplazar» no se cierra ninguna asociación de esta Empresa.";
 
     /// <summary>
@@ -187,10 +198,15 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
 
         var cifsVistos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        for (var fila = PrimeraFilaDatos; ; fila++)
+        foreach (var fila in ConContenido(hoja, PrimeraFilaDatos, ColumnasClientes))
         {
             var razonSocial = TextoCelda(hoja.Cell(fila, 1));
-            if (string.IsNullOrWhiteSpace(razonSocial)) break;
+            if (razonSocial is null)
+            {
+                omitidos.Add(new ItemImportacionDto(HojaClientes, fila, Texto(hoja, fila, ColumnasClientes), "Falta la razón social."));
+                continue;
+            }
+
             if (razonSocial.StartsWith(MarcadorEjemplo, StringComparison.OrdinalIgnoreCase)) continue;
 
             var cif = TextoCelda(hoja.Cell(fila, 2))?.Trim().ToUpperInvariant();
@@ -249,10 +265,15 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
         // Por cada Empresa ya leída, los Clientes de su fila y los que el archivo cita sin que se asocien (ClientesDescartados).
         var vistas = new Dictionary<string, (List<string> Asociados, List<string> Descartados)>(StringComparer.OrdinalIgnoreCase);
 
-        for (var fila = PrimeraFilaDatos; ; fila++)
+        foreach (var fila in ConContenido(hoja, PrimeraFilaDatos, ColumnasEmpresas))
         {
             var razonSocial = TextoCelda(hoja.Cell(fila, 1));
-            if (string.IsNullOrWhiteSpace(razonSocial)) break;
+            if (razonSocial is null)
+            {
+                omitidos.Add(new ItemImportacionDto(HojaEmpresas, fila, Texto(hoja, fila, ColumnasEmpresas), "Falta la razón social."));
+                continue;
+            }
+
             if (razonSocial.StartsWith(MarcadorEjemplo, StringComparison.OrdinalIgnoreCase)) continue;
 
             if (CampoDemasiadoLargo(("Razón social", razonSocial, Empresa.LongitudMaximaRazonSocial)) is { } largo)
@@ -322,10 +343,15 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
 
         var clavesVistas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        for (var fila = PrimeraFilaDatos; ; fila++)
+        foreach (var fila in ConContenido(hoja, PrimeraFilaDatos, ColumnasCentros))
         {
             var nombre = TextoCelda(hoja.Cell(fila, 1));
-            if (string.IsNullOrWhiteSpace(nombre)) break;
+            if (nombre is null)
+            {
+                omitidos.Add(new ItemImportacionDto(HojaCentros, fila, Texto(hoja, fila, ColumnasCentros), "Falta el nombre."));
+                continue;
+            }
+
             if (nombre.StartsWith(MarcadorEjemplo, StringComparison.OrdinalIgnoreCase)) continue;
 
             var cliente = TextoCelda(hoja.Cell(fila, 2));
@@ -402,12 +428,11 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
 
         var dnisVistos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        for (var fila = PrimeraFilaDatos; ; fila++)
+        foreach (var fila in ConContenido(hoja, PrimeraFilaDatos, ColumnasTrabajadores))
         {
             var nombre = TextoCelda(hoja.Cell(fila, 1));
             var apellidos = TextoCelda(hoja.Cell(fila, 2));
-            if (string.IsNullOrWhiteSpace(nombre) && string.IsNullOrWhiteSpace(apellidos)) break;
-            if ((nombre ?? apellidos)!.StartsWith(MarcadorEjemplo, StringComparison.OrdinalIgnoreCase)) continue;
+            if ((nombre ?? apellidos)?.StartsWith(MarcadorEjemplo, StringComparison.OrdinalIgnoreCase) == true) continue;
 
             var dni = TextoCelda(hoja.Cell(fila, 3))?.Trim().ToUpperInvariant();
             var empresa = TextoCelda(hoja.Cell(fila, 4));
@@ -415,7 +440,7 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
             if (string.IsNullOrWhiteSpace(nombre) || string.IsNullOrWhiteSpace(apellidos) || string.IsNullOrWhiteSpace(dni) || string.IsNullOrWhiteSpace(empresa))
             {
                 omitidos.Add(new ItemImportacionDto(
-                    HojaTrabajadores, fila, $"{nombre} {apellidos}".Trim(), "Faltan datos obligatorios (nombre, apellidos, DNI o empresa)."));
+                    HojaTrabajadores, fila, Texto(hoja, fila, ColumnasTrabajadores), "Faltan datos obligatorios (nombre, apellidos, DNI o empresa)."));
                 continue;
             }
 
@@ -482,14 +507,6 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
         return null;
     }
 
-    /// <summary>Un valor que no cabe en su columna tampoco cabe entero en la lista de filas omitidas.</summary>
-    private static string Resumir(string texto) => texto.Length <= 80 ? texto : texto[..80] + "…";
 
-    private static string? TextoCelda(IXLCell celda)
-    {
-        if (celda.IsEmpty()) return null;
-        var texto = celda.GetString().Trim();
-        return string.IsNullOrWhiteSpace(texto) ? null : texto;
-    }
 
 }
