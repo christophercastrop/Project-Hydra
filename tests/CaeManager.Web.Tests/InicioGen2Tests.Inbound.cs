@@ -164,16 +164,27 @@ public partial class InicioGen2Tests
         var pendiente = new TaskCompletionSource<InicioInboundDto?>();
         mediador.InicioInboundPendiente = pendiente.Task;
 
-        var bloque = Renderizar(mediador).FindComponent<TrabajoDeHoy>();
+        Renderizar(mediador);
+        var bloque = Render<TrabajoDeHoyObservado>();
 
         bloque.FindAll("ol > li").Should().HaveCount(4);
         bloque.FindAll("[data-cifra]").Should().BeEmpty();
+        var inicio = bloque.Instance.Inicio;
         var token = mediador.TokenInicioInbound;
         token.IsCancellationRequested.Should().BeFalse();
         await DisposeComponentsAsync();
         token.IsCancellationRequested.Should().BeTrue("salir del Inicio corta la lectura entre Tenants");
         pendiente.SetCanceled(token);
+        await inicio.WaitAsync(TimeSpan.FromSeconds(5));
         registro.Entradas.Should().BeEmpty("salir de la pantalla no es un fallo");
+    }
+
+    /// <summary>Deja esperar a que el bloque termine de cargar, también después de salir de la pantalla.</summary>
+    private sealed class TrabajoDeHoyObservado : TrabajoDeHoy
+    {
+        public Task Inicio { get; private set; } = Task.CompletedTask;
+
+        protected override Task OnInitializedAsync() => Inicio = base.OnInitializedAsync();
     }
 
     private static InicioInboundDto CifrasInbound(int? documentos, int? empresas, int sinValorar = 0) =>
