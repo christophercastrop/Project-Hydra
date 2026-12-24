@@ -267,7 +267,7 @@ public class ParametrosSistemaPorNavegacionTests
 
             resultados.Add(await new ObtenerKpisDashboardQueryHandler(mundo.CentrosContexto, configuracion, mundo.DocumentosContexto,
                     mundo.TrabajadoresContexto, visitas, alcance, calculo, acceso, empresas, mundo.TiposDocumentoContexto, proyectos,
-                    memoParametros: memo)
+                    mundo.AsignacionesContexto, memoParametros: memo)
                 .Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None));
             resultados.Add(await new ObtenerVisitasQueryHandler(mundo.CentrosContexto, configuracion, mundo.DocumentosContexto, empresas,
                     mundo.TiposDocumentoContexto, visitas, alcance, mundo.TrabajadoresContexto, memo)

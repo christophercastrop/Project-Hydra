@@ -557,6 +557,7 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Dashboard.ObtenerKpisBpoQueryHandler", "IConfiguracionQueryContext"),
         ("Dashboard.ObtenerKpisBpoQueryHandler", "ITelemetriaQueryContext"),
         ("Dashboard.ObtenerKpisBpoQueryHandler", "IVisitasQueryContext"),
+        ("Dashboard.ObtenerKpisDashboardQueryHandler", "IAsignacionesQueryContext"),
         ("Dashboard.ObtenerKpisDashboardQueryHandler", "ICentrosQueryContext"),
         ("Dashboard.ObtenerKpisDashboardQueryHandler", "IConfiguracionQueryContext"),
         ("Dashboard.ObtenerKpisDashboardQueryHandler", "IDocumentosQueryContext"),
