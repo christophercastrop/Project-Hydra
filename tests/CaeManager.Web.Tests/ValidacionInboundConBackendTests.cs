@@ -2110,12 +2110,14 @@ public class ValidacionInboundConBackendTests : BunitContext
         Pulsar(cut, "Rechazar documento");
         await Elegir(cut, "Datos erróneos");
         cut.Find("textarea").Input("Revisa la segunda página.");
-        var pedido = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var foco = modulo.SetupVoid("enfocarAlFinal", _ => pedido.TrySetResult() || pedido.Task.IsCompleted);
+        var pedido = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var foco = modulo.SetupVoid("enfocarAlFinal",
+            i => pedido.TrySetResult(i.CancellationToken ?? CancellationToken.None) || pedido.Task.IsCompleted);
         _mediador.Respuesta = Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
 
         var decision = PulsarYEsperar(cut, "Rechazar documento");
-        await pedido.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        (await pedido.Task.WaitAsync(TimeSpan.FromSeconds(5))).CanBeCanceled.Should()
+            .BeTrue("un navegador que no contesta no puede retener la pantalla");
         return (cut, foco, decision);
     }
 
@@ -2126,19 +2128,21 @@ public class ValidacionInboundConBackendTests : BunitContext
         var navegacion = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
         var antes = navegacion.Uri;
         var (cut, foco, decision) = await BorradorRecuperadoSinFoco(ids[0]);
+        var tecla = Task.CompletedTask;
         try
         {
             var siguiente = cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Siguiente (J)"));
             siguiente.Instance.Deshabilitado.Should().BeTrue();
             await cut.InvokeAsync(() => siguiente.Instance.OnClick.InvokeAsync());
             navegacion.Uri.Should().Be(antes, "se perdería el texto escrito");
-            await Teclear(cut, "r");
+            // Sin esperarla: si se tomara por un atajo, no acabaría hasta que el navegador contestara.
+            tecla = Teclear(cut, "r");
             _mediador.Comandos.Should().ContainSingle("la erre era del texto, no otro rechazo");
         }
         finally
         {
             foco.SetVoidResult();
-            await decision;
+            await Task.WhenAll(decision, tecla).WaitAsync(TimeSpan.FromSeconds(5));
         }
 
         cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Siguiente (J)")).Instance.Deshabilitado.Should().BeFalse();
