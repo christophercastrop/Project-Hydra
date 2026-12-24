@@ -4,6 +4,7 @@ using Bunit;
 using CaeManager.Application.Centros.Queries.ObtenerCanalesGestionDeCentro;
 using CaeManager.Application.Centros.Queries.ObtenerCredencialCanalGestion;
 using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerQueHayQueHacer;
 using CaeManager.Application.Gestiones.Commands.CompletarGestion;
 using CaeManager.Application.Gestiones.Commands.EliminarGestion;
 using CaeManager.Application.Gestiones.Commands.RestaurarGestion;
@@ -66,6 +67,9 @@ public partial class GestionesListaGen2Tests : BunitContext
         public Dictionary<(Guid CentroId, Guid CanalId), CredencialCanalGestionDto> Credenciales { get; } = [];
         public Exception? FalloCanales { get; set; }
 
+        /// <summary>Tareas de «Qué hay que hacer» por Gestión.</summary>
+        public Dictionary<Guid, IReadOnlyList<TareaPorHacerDto>> TareasPorGestion { get; } = [];
+
         /// <summary>Como AutorizacionSecretosDeTenantBehavior con un rol que lee secretos y sin 2FA (P1-I1).</summary>
         public bool SinDobleFactor { get; set; }
 
@@ -127,6 +131,11 @@ public partial class GestionesListaGen2Tests : BunitContext
 
                 case ObtenerCredencialCanalGestionQuery q:
                     return Credenciales.GetValueOrDefault((q.CentroId, q.CanalId))!;
+
+                // «Qué hay que hacer» de la vista rápida: sin nada preparado, como quien no puede abrirlo (no se pinta).
+                // Lo que enseña lo cubren QueHayQueHacerTests y GestionesListaGen2Tests.QueHayQueHacer.
+                case ObtenerQueHayQueHacerQuery q:
+                    return TareasPorGestion.GetValueOrDefault(q.GestionId ?? Guid.Empty)!;
 
                 // El estado vacío sin filtros pregunta cuántos Tenants hay para decidir adónde
                 // lleva «Ir a Mi trabajo»: uno solo, /bandeja (GestionesVacioEnlaceMiTrabajoTests

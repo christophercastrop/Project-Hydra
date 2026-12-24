@@ -53,6 +53,9 @@ public class MotivoRechazoPorRolEnAcreditacionesPorProveedorTests
             .Should().ContainSingle("la fila de la acreditación llega a todos los roles de gestión").Subject;
 
         fila.UltimoMotivoRechazo.Should().Be(recibeMotivo ? Motivo : null);
+        // La fecha se ve exactamente donde se ve el motivo, y solo mientras la acreditación sigue Rechazada (en la vía de la
+        // extensión ya no lo está). Es el instante de la anotación, no el día que escribió la persona (2026-11-10).
+        fila.RechazadaEnUtc.Should().Be(recibeMotivo && via != Via.Extension ? Escenario.Anotado : null);
         fila.UrlAccesoCanal.Should().Be(Escenario.Url, "el corte es solo del motivo: la dirección del portal sigue la regla operativa");
     }
 
@@ -74,6 +77,22 @@ public class MotivoRechazoPorRolEnAcreditacionesPorProveedorTests
             .Should().ContainSingle(i => i.Tipo == TipoItemBandeja.PlataformaRechazada, "control positivo: la fila rechazada sale").Subject;
 
         (item.Subtitulo?.Contains(Motivo) ?? false).Should().Be(recibeMotivo);
+        item.RechazadaEnUtc.Should().Be(recibeMotivo ? Escenario.Anotado : null);
+        item.Fecha.Should().BeNull("Fecha es fecha límite: ordena la cola y se pinta como vencimiento");
+    }
+
+    [Theory]
+    [InlineData("GestorCae", true)]
+    [InlineData("Consulta", false)]
+    public async Task Con_varios_rechazos_motivo_y_fecha_salen_del_mismo_registro_que_es_el_ultimo(string rol, bool recibe)
+    {
+        var e = new Escenario(rechazoVigente: true, variosRechazos: true);
+
+        var fila = (await e.Handler(rol).Handle(e.Peticion(Via.Bandeja), CancellationToken.None))
+            .SelectMany(p => p.Clientes).SelectMany(c => c.Documentos).Single();
+
+        fila.UltimoMotivoRechazo.Should().Be(recibe ? Motivo : null);
+        fila.RechazadaEnUtc.Should().Be(recibe ? Escenario.Anotado : null);
     }
 
     [Fact]
@@ -114,6 +133,7 @@ public class MotivoRechazoPorRolEnAcreditacionesPorProveedorTests
     private sealed class Escenario
     {
         public const string Url = "https://portal.ejemplo.test";
+        public static readonly DateTime Anotado = new(2026, 11, 12, 9, 30, 0, DateTimeKind.Utc);
 
         private readonly DocumentosQueryContextFalso _documentos = new();
         private readonly CentrosQueryContextFalso _centros = new();
@@ -121,7 +141,7 @@ public class MotivoRechazoPorRolEnAcreditacionesPorProveedorTests
         private readonly TiposDocumentoQueryContextFalso _tipos = new();
         private readonly Guid _empresaId = Guid.NewGuid();
 
-        public Escenario(bool rechazoVigente, string url = Url)
+        public Escenario(bool rechazoVigente, string url = Url, bool variosRechazos = false)
         {
             var proveedor = new ProveedorPlataformaCae("dokify", "Dokify");
             var centro = new Centro(Guid.NewGuid(), Guid.NewGuid(), "Centro de Trabajo");
@@ -129,8 +149,13 @@ public class MotivoRechazoPorRolEnAcreditacionesPorProveedorTests
             var tipo = new TipoDocumento("Certificado", null, false, 1, AmbitoAplicacion.Empresa, RequisitoDocumental.Si);
             var documento = Documento.DeEmpresa(_empresaId, tipo.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca);
             var acreditacion = new AcreditacionDocumentoPlataforma(documento.Id, canal.Id);
+            if (variosRechazos)
+                acreditacion.Rechazar(CausaRechazoAcreditacion.Ilegible, "Motivo intermedio", Anotado.AddDays(-5));
             acreditacion.CambiarEstadoAMano(EstadoAcreditacion.Rechazada, new DateOnly(2026, 11, 10), Motivo, "Nota interna",
-                Guid.NewGuid(), DateTime.UtcNow.AddMinutes(-10));
+                Guid.NewGuid(), Anotado);
+            if (variosRechazos)
+                // Entra el último en el historial y es el más antiguo: manda la fecha, no el orden de la lista.
+                acreditacion.Rechazar(CausaRechazoAcreditacion.Ilegible, "Motivo antiguo", Anotado.AddDays(-20));
             if (!rechazoVigente)
                 // La petición de la extensión excluye los rechazos vigentes: el DTO de Application conserva el motivo del rechazo pasado.
                 acreditacion.CambiarEstadoAMano(EstadoAcreditacion.PendienteDeSubir, new DateOnly(2026, 11, 11), null, null,
