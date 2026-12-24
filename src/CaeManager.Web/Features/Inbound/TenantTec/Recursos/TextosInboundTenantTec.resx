@@ -1590,4 +1590,25 @@
   <data name="ReqGestionarEtiqueta" xml:space="preserve">
     <value>Gestionar {0}, {1}, {2}, {3}</value>
   </data>
+  <data name="ReqLoCubre" xml:space="preserve">
+    <value>Lo cubre: {0}</value>
+  </data>
+  <data name="DetLoCubre" xml:space="preserve">
+    <value>Documento que lo cubre</value>
+  </data>
+  <data name="DetTambienVale" xml:space="preserve">
+    <value>También vale</value>
+  </data>
+  <data name="DetSubirPedidoAparte" xml:space="preserve">
+    <value>También puedes subir «{0}». «{1}» se conserva.</value>
+  </data>
+  <data name="Actualizar" xml:space="preserve">
+    <value>Actualizar documento</value>
+  </data>
+  <data name="SubirPedido" xml:space="preserve">
+    <value>Subir documento pedido</value>
+  </data>
+  <data name="SbActualizaEquivalente" xml:space="preserve">
+    <value>Sube otro documento de tipo «{0}». Es el que cubre «{1}».</value>
+  </data>
 </root>

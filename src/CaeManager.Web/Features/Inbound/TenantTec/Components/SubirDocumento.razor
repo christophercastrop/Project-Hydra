@@ -21,10 +21,10 @@
     var avisoEntrega = r is null ? null : PresentacionTenantTec.AvisoEntrega(Textos, r.Entrega);
     var avisoSustitucion = r is null ? null : PresentacionTenantTec.AvisoSustitucion(Textos, r);
 }
-<DrawerFormulario @key="claves.De(_versionPanel)" Visible="Visible" VisibleChanged="CerrarAsync" Titulo="@Textos["SbTitulo"]" Subtitulo="@r?.Nombre"
+<DrawerFormulario @key="claves.De(_versionPanel)" Visible="Visible" VisibleChanged="CerrarAsync" Titulo="@Textos[ActualizaEquivalente ? "Actualizar" : "SbTitulo"]" Subtitulo="@r?.TipoQueSeSube"
                   CierraNavegandoAOtraRuta="true" AlDescartarPorNavegacion="CerrarFormulario"
                   HayCambios="HayCambios" Guardando="SubidaPropia" MensajeError="@_error"
-                  TextoGuardar="@Textos["Subir"]" TextoCancelar="@(_respuesta is null ? Textos["Cancelar"] : Textos["MasTarde"])"
+                  TextoGuardar="@Textos[ActualizaEquivalente ? "Actualizar" : "Subir"]" TextoCancelar="@(_respuesta is null ? Textos["Cancelar"] : Textos["MasTarde"])"
                   OnGuardar="SubirAsync" MostrarGuardar="@(_respuesta is null && r is not null)"
                   MotivoGuardarDeshabilitado="@MotivoSinSubir">
     <ChildContent>
@@ -73,6 +73,10 @@
                 <dd>@r.ClienteEmpresarial</dd>
             </dl>
 
+            @if (ActualizaEquivalente)
+            {
+                <p role="note" data-actualiza-equivalente>@Textos["SbActualizaEquivalente", r.TipoQueSeSube, r.Nombre]</p>
+            }
             @if (avisoEntrega is not null)
             {
                 <p role="note">@avisoEntrega</p>
@@ -284,13 +288,14 @@
     private bool _subiendo;
     private string? _error;
     private RespuestaSubidaTec? _respuesta;
-    private Guid? _requerimientoVisto;
+    // El mismo requerimiento tiene dos formularios si lo cubre un equivalente: actualizar ese documento o subir el tipo pedido.
+    private (Guid Id, string? DocumentoQueCubre)? _requerimientoVisto;
     // El original que se veía al abrir. Releer la lista con el formulario abierto no lo cambia: quien sube decidió sobre este.
     private OriginalParaCorreccionTec? _original;
     private bool _esperabaAlta;
     private bool _originalCapturado;
     // Hasta que se recargue la lista, volver a un requerimiento ya subido debe recuperar su «Hecho».
-    private readonly Dictionary<Guid, RespuestaSubidaTec> _subidas = [];
+    private readonly Dictionary<(Guid Id, string? DocumentoQueCubre), RespuestaSubidaTec> _subidas = [];
     // La lista ya no corresponde a lo que hay en el servidor: al cerrar se vuelve a leer, aunque no se haya subido nada.
     private bool _listaObsoleta;
     // Este formulario partía de un original que ya no vale: repetir el envío fallaría siempre hasta volver a abrirlo.
@@ -306,20 +311,24 @@
     /// <summary>«Continuar» con otro requerimiento pendiente a la vista: abre su «Subir documento».</summary>
     [Parameter] public EventCallback<Guid> OnSiguiente { get; set; }
 
+    private bool ActualizaEquivalente => Requerimiento?.DocumentoQueCubre is not null;
+
+    private static (Guid Id, string? DocumentoQueCubre)? ClaveDe(RequerimientoTec? r) => r is null ? null : (r.Id, r.DocumentoQueCubre);
+
     private bool _seConvierte => _archivos.Count > 1 || (_archivos.Count == 1
         && !Path.GetExtension(_archivos[0].Archivo.Name).Equals(".pdf", StringComparison.OrdinalIgnoreCase));
     private string TextoConversion => Textos[_archivos.Count > 1 ? "SbCombinacion" : "SbConversion"];
 
     protected override void OnParametersSet()
     {
-        if (_requerimientoVisto != Requerimiento?.Id)
+        if (_requerimientoVisto != ClaveDe(Requerimiento))
         {
-            _requerimientoVisto = Requerimiento?.Id;
+            _requerimientoVisto = ClaveDe(Requerimiento);
             _originalCapturado = false;
             _versionPanel++;
             ReiniciarFormulario();
-            if (Requerimiento is not null)
-                _respuesta = _subidas.GetValueOrDefault(Requerimiento.Id);
+            if (ClaveDe(Requerimiento) is { } clave)
+                _respuesta = _subidas.GetValueOrDefault(clave);
         }
 
         // Oculto mientras se relee la lista, todavía recibe la fila antigua: se captura la que se llega a ver.
@@ -522,6 +531,7 @@
 
         var version = _version;
         var id = Requerimiento.Id;
+        var clave = (Id: id, Requerimiento.DocumentoQueCubre);
         _versionEnvio = version;
         _subiendo = true;
         _error = null;
@@ -530,7 +540,8 @@
             var archivos = _archivos.Select(a => new ArchivoSubidaTec(a.Archivo.Name, a.Archivo.Size,
                 ct => a.Archivo.OpenReadStream(TamanoMaximo, ct))).ToArray();
             var respuesta = await Subida.SubirAsync(new SolicitudSubidaTec(
-                id, archivos, _emision, _vencimiento, string.IsNullOrWhiteSpace(_comentarios) ? null : _comentarios.Trim(), _original, _esperabaAlta));
+                id, archivos, _emision, _vencimiento, string.IsNullOrWhiteSpace(_comentarios) ? null : _comentarios.Trim(), _original, _esperabaAlta,
+                clave.DocumentoQueCubre));
 
             _listaObsoleta |= respuesta.ListaObsoleta;
 
@@ -538,17 +549,17 @@
             if (_versionEnvio is null || !Visible)
             {
                 // Con otro requerimiento abierto, releer ahora lo cerraría mientras se rellena: se relee al cerrarlo.
-                var otroAbierto = Visible && Requerimiento?.Id != id;
+                var otroAbierto = Visible && ClaveDe(Requerimiento) != clave;
                 // El mismo requerimiento, reabierto durante la espera, partió de un original que el servidor acaba de rechazar o
                 // que esta misma subida ha sustituido.
                 if ((respuesta.ListaObsoleta || respuesta.Resultado == ResultadoSubidaTec.Subido) && Visible && !otroAbierto)
                     _exigeReabrir = true;
                 if (respuesta.Resultado == ResultadoSubidaTec.Subido)
                 {
-                    _subidas[id] = respuesta;
+                    _subidas[clave] = respuesta;
                     if (!otroAbierto)
                         await OnSubidaTrasCierre.InvokeAsync();
-                    if (_subidas.ContainsKey(id) && Requerimiento?.Id == id)
+                    if (_subidas.ContainsKey(clave) && ClaveDe(Requerimiento) == clave)
                         _respuesta = respuesta;
                 }
                 else if (respuesta.ListaObsoleta && !otroAbierto)
@@ -560,8 +571,8 @@
 
             if (respuesta.Resultado == ResultadoSubidaTec.Subido)
             {
-                _subidas[id] = respuesta;
-                if (Requerimiento?.Id == id)
+                _subidas[clave] = respuesta;
+                if (ClaveDe(Requerimiento) == clave)
                     _respuesta = respuesta;
                 return;
             }

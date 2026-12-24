@@ -83,6 +83,7 @@ public sealed class SubidaDocumentoTenantTecConBackend(
             {
                 Corregir = solicitud.Original,
                 EsperabaAlta = solicitud.EsperabaAlta,
+                TipoEquivalenteNombre = solicitud.DocumentoQueCubre,
             }, ct);
         }
         catch (ConfirmacionSubidaTecInciertaException excepcion)
@@ -132,14 +133,15 @@ public sealed class SubidaDocumentoTenantTecConBackend(
     /// <summary>
     /// La lista vuelve a leerse para ofrecer el siguiente pendiente, ya sin el que se acaba de subir. Es solo una ayuda para
     /// encadenar: un fallo aquí (también una cancelación) no deshace ni oculta que el documento se guardó. Primero los del
-    /// mismo contrato de acceso, para no saltar de Centro mientras quede algo en el que se está.
+    /// mismo contrato de acceso, para no saltar de Centro mientras quede algo en el que se está. Se lee con veredictos porque sin
+    /// ellos no se sabe si un equivalente ya cubre el requerimiento, y se ofrecería como pendiente algo que no falta.
     /// </summary>
     private async Task<RequerimientoTecDto?> SiguientePendienteAsync(Guid subidoId, Guid contratoId, CancellationToken ct)
     {
         try
         {
-            return (await mediator.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false), ct))
-                .Where(f => f.Id != subidoId && f.AdmiteSubida
+            return (await mediator.Send(new ObtenerRequerimientosTecQuery(), ct))
+                .Where(f => f.Id != subidoId && f.AdmiteSubida && f.TipoQueCubreNombre is null
                     && f.Estado is EstadoRequerimientoTecSinVeredicto.PendienteDeSubir
                         or EstadoRequerimientoTecSinVeredicto.RechazadoPorReingreso)
                 // Orden estable: dentro y fuera del contrato se respeta el de la lectura.

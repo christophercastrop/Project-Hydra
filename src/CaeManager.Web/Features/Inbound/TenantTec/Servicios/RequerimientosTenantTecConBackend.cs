@@ -20,6 +20,8 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// <see cref="RequerimientoTec.Sustituta"/>. Sin veredicto ni lectura vigente acreditada se muestra «Guardado».
 /// Con un documento a la espera de validar, lectura vigente y original identificado, la acción es
 /// <see cref="AccionRequerimientoTec.SubirOtro"/>.
+/// Si lo cubre un documento de un tipo equivalente, todo lo anterior es de ese documento y el tipo pedido se sube aparte
+/// (<see cref="RequerimientoTec.SubidaTipoPedido"/>).
 /// En la carga inicial, si falla la consulta de entrega se puede seguir subiendo. Durante el refresco
 /// el fallo se propaga para conservar la última lista completa y espaciar los reintentos.
 /// </summary>
@@ -137,7 +139,10 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             // distingue, para que la ficha no diga nada del veredicto.
             Impedimento: estado == EstadoRequerimientoTec.Validado && !puedeSubir && !f.EsAptitudMedica ? null : ImpedimentoDe(f),
             InicioContrato: _inicios.TryGetValue(f.ContratoAccesoId, out var inicioContrato) ? inicioContrato : null,
-            SeResuelveEnQuienLee: _seResuelvenEnQuienLee.Contains(f.ContratoAccesoId));
+            SeResuelveEnQuienLee: _seResuelvenEnQuienLee.Contains(f.ContratoAccesoId),
+            DocumentoQueCubre: f.TipoQueCubreNombre,
+            TambienVale: f.TiposEquivalentesNombres is { Count: > 0 } tipos ? string.Join(", ", tipos) : null,
+            SubidaTipoPedido: f.SubidaDelTipoPedido is { } pedido ? Mapear(pedido, entrega) : null);
     }
 
     /// <summary>

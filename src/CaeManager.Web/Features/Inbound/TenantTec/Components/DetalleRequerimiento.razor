@@ -8,6 +8,7 @@
 @if (Requerimiento is { } r)
 {
     var accion = r.Accion == AccionRequerimientoTec.Subir;
+    var subePedidoAparte = r.SubidaTipoPedido is { Accion: AccionRequerimientoTec.Subir or AccionRequerimientoTec.SubirOtro };
     var sinNingunDocumento = !r.HayDocumento && r.Vigencias == 0 && r.Original is null;
     <Drawer Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@r.Nombre"
             Subtitulo="@($"{r.Empresa} · {r.Centro}")" Ancho="@AnchoDe(r)">
@@ -30,6 +31,14 @@
                             <EstadoFila Tono="PresentacionTenantTec.TonoRequerimiento(r)" Texto="@PresentacionTenantTec.RotuloRequerimiento(Textos, r)"
                                         Motivo="@PresentacionTenantTec.LineaVigencia(Textos, r)" />
                         </DatoRejilla>
+                        @if (r.DocumentoQueCubre is not null)
+                        {
+                            <DatoRejilla EnLectura="true" Etiqueta="@Textos["DetLoCubre"]" Valor="@r.DocumentoQueCubre" />
+                        }
+                        else if (r.TambienVale is not null)
+                        {
+                            <DatoRejilla EnLectura="true" Etiqueta="@Textos["DetTambienVale"]" Valor="@r.TambienVale" />
+                        }
                         <DatoRejilla EnLectura="true" Etiqueta="@Textos["DetCliente"]" Valor="@r.ClienteEmpresarial" />
                         <DatoRejilla EnLectura="true" Etiqueta="@Textos["ReqColEmpresa"]" Valor="@r.Empresa" />
                         <DatoRejilla EnLectura="true" Etiqueta="@Textos["ReqColEntidad"]"
@@ -66,12 +75,16 @@
                     }
                     @if (r.ProblemaTipo is { } problema)
                     {
-                        <p class="det-sub" data-problema-tipo>@PresentacionTenantTec.ProblemaTipo(Textos, problema, r.Nombre)</p>
+                        <p class="det-sub" data-problema-tipo>@PresentacionTenantTec.ProblemaTipo(Textos, problema, r.TipoQueSeSube)</p>
                     }
                     @if (r.Impedimento is { } impedimento)
                     {
                         @* Solo aquí: la fila no lleva textos de motivo (Chris, 2026-12-23). *@
                         <p class="det-sub" data-impedimento-subida>@PresentacionTenantTec.Impedimento(Textos, impedimento, r.Vigencias)</p>
+                    }
+                    @if (subePedidoAparte)
+                    {
+                        <p class="det-sub" data-subir-pedido-aparte>@Textos["DetSubirPedidoAparte", r.Nombre, r.TipoQueSeSube]</p>
                     }
                     @if (sinNingunDocumento)
                     {
@@ -188,13 +201,17 @@
         </ChildContent>
         <Pie>
             <Boton Variante="VarianteBoton.Secundario" OnClick="() => VisibleChanged.InvokeAsync(false)">@Textos["Cerrar"]</Boton>
+            @if (subePedidoAparte)
+            {
+                <Boton Variante="VarianteBoton.Secundario" OnClick="() => OnSubirPedido.InvokeAsync(r.Id)">@Textos["SubirPedido"]</Boton>
+            }
             @if (accion)
             {
-                <Boton Variante="VarianteBoton.Primario" OnClick="() => OnSubir.InvokeAsync(r.Id)">@Textos["Subir"]</Boton>
+                <Boton Variante="VarianteBoton.Primario" OnClick="() => OnSubir.InvokeAsync(r.Id)">@Textos[r.DocumentoQueCubre is null ? "Subir" : "Actualizar"]</Boton>
             }
             else if (r.Accion == AccionRequerimientoTec.SubirOtro)
             {
-                <Boton Variante="VarianteBoton.Secundario" OnClick="() => OnSubir.InvokeAsync(r.Id)">@Textos["SubirOtro"]</Boton>
+                <Boton Variante="VarianteBoton.Secundario" OnClick="() => OnSubir.InvokeAsync(r.Id)">@Textos[r.DocumentoQueCubre is null ? "SubirOtro" : "Actualizar"]</Boton>
             }
         </Pie>
     </Drawer>
@@ -205,8 +222,13 @@
     [Parameter] public bool Visible { get; set; }
     [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
 
-    /// <summary>La persona pide subir el documento que falta: lleva a «Subir documento» de ese requerimiento.</summary>
+    /// <summary>
+    /// La persona pide subir el documento que falta o actualizar el equivalente que lo cubre: lleva al formulario de ese requerimiento.
+    /// </summary>
     [Parameter] public EventCallback<Guid> OnSubir { get; set; }
+
+    /// <summary>Lo cubre un equivalente y la persona prefiere subir el tipo pedido, sin sustituirlo.</summary>
+    [Parameter] public EventCallback<Guid> OnSubirPedido { get; set; }
 
     private static AnchoDrawer AnchoDe(RequerimientoTec r) => r.HayDocumento ? AnchoDrawer.Ancho : AnchoDrawer.Estandar;
 

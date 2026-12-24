@@ -92,6 +92,9 @@ public sealed record SustitutaTec(EstadoRequerimientoTec Estado, DateTimeOffset?
 /// catálogo propio no tiene un tipo utilizable con el nombre que pide el Tenant TCE, e <paramref name="Impedimento"/>, por las
 /// demás causas que dependen de lo pedido y de los documentos propios, nunca del veredicto. <paramref name="InicioContrato"/> es la
 /// fecha de inicio del contrato de acceso que pide el requerimiento; nula si la lectura de la entrega no la trae.
+/// <paramref name="DocumentoQueCubre"/> es el tipo equivalente cuyo documento describe la fila, y su acción actualiza ese documento;
+/// nulo si es el tipo pedido. Entonces <paramref name="SubidaTipoPedido"/> es la misma fila vista solo con el tipo pedido, para
+/// subirlo aparte. <paramref name="TambienVale"/> nombra los tipos equivalentes que cubrirían el requerimiento entero.
 /// </summary>
 public sealed record RequerimientoTec(
     Guid Id,
@@ -125,7 +128,14 @@ public sealed record RequerimientoTec(
     ProblemaTipoPropioTec? ProblemaTipo = null,
     ImpedimentoSubidaTec? Impedimento = null,
     DateOnly? InicioContrato = null,
-    bool SeResuelveEnQuienLee = false);
+    bool SeResuelveEnQuienLee = false,
+    string? DocumentoQueCubre = null,
+    string? TambienVale = null,
+    RequerimientoTec? SubidaTipoPedido = null)
+{
+    /// <summary>El tipo de documento que se guarda al subir desde esta fila.</summary>
+    public string TipoQueSeSube => DocumentoQueCubre ?? Nombre;
+}
 
 /// <summary>Por qué un requerimiento no admite subir desde la pantalla, aunque haya un tipo de documento utilizable.</summary>
 public enum ImpedimentoSubidaTec
@@ -186,6 +196,7 @@ public sealed record ArchivoSubidaTec(string NombreArchivo, long Tamano, Func<Ca
 /// al abrir el formulario: si el Tenant TCE decide mientras tanto, el servidor responde que el original ha cambiado.
 /// <paramref name="EsperabaAlta"/> dice que al abrirlo no había ningún original vigente ni que renovar.
 /// <paramref name="Emision"/> es obligatoria: sin ella la subida se rechaza y no se guarda nada.
+/// <paramref name="DocumentoQueCubre"/> es <see cref="RequerimientoTec.DocumentoQueCubre"/>: nulo si se sube el tipo pedido.
 /// </summary>
 public sealed record SolicitudSubidaTec(
     Guid RequerimientoId,
@@ -194,7 +205,8 @@ public sealed record SolicitudSubidaTec(
     DateOnly? Vencimiento,
     string? Comentarios,
     OriginalParaCorreccionTec? Original = null,
-    bool EsperabaAlta = false);
+    bool EsperabaAlta = false,
+    string? DocumentoQueCubre = null);
 
 /// <summary>
 /// Respuesta de una subida. <paramref name="Mensaje"/> solo acompaña a <see cref="ResultadoSubidaTec.Error"/>: es el motivo
