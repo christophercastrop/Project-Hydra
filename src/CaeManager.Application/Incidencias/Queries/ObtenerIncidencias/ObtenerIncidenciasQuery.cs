@@ -14,11 +14,15 @@ namespace CaeManager.Application.Incidencias.Queries.ObtenerIncidencias;
 /// Incidencia no tiene enum de estado: su estado es <c>Resuelta</c>).
 /// <paramref name="SoloSinResolver"/> se mantiene porque ya lo usan la vista y
 /// la API; cuando está activo, gana.
+/// <paramref name="Tipo"/>, <paramref name="Gravedad"/> y <paramref name="CentroId"/>
+/// acotan dentro de lo que quien mira ya puede ver: pedir un Centro fuera de su
+/// alcance no devuelve nada.
 /// </summary>
 [AreaDelEncargo("Incidencias")]
 public record ObtenerIncidenciasQuery(
     string? Busqueda, bool SoloSinResolver, int Pagina = 1, int TamanoPagina = 20,
-    bool? Resuelta = null, string? OrdenarPor = null, bool Descendente = false)
+    bool? Resuelta = null, string? OrdenarPor = null, bool Descendente = false,
+    TipoIncidencia? Tipo = null, GravedadIncidencia? Gravedad = null, Guid? CentroId = null)
     : IRequest<ResultadoPaginado<IncidenciaListaDto>>;
 
 public record IncidenciaListaDto(
@@ -46,6 +50,13 @@ public class ObtenerIncidenciasQueryHandler(ICentrosQueryContext centrosContext,
             consulta = consulta.Where(x => !x.incidencia.Resuelta);
         else if (request.Resuelta is not null)
             consulta = consulta.Where(x => x.incidencia.Resuelta == request.Resuelta);
+
+        if (request.Tipo is { } tipo)
+            consulta = consulta.Where(x => x.incidencia.Tipo == tipo);
+        if (request.Gravedad is { } gravedad)
+            consulta = consulta.Where(x => x.incidencia.Gravedad == gravedad);
+        if (request.CentroId is { } centroId)
+            consulta = consulta.Where(x => x.incidencia.CentroId == centroId);
 
         if (!string.IsNullOrWhiteSpace(request.Busqueda))
         {

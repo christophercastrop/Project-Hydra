@@ -97,6 +97,8 @@ public partial class IncidenciasGen2Tests : BunitContext
 
         public IReadOnlyList<TrabajadorSelectorDto> TrabajadoresSelector { get; set; } = [];
 
+        public IReadOnlyList<CentroSelectorDto> CentrosSelector { get; set; } = [];
+
         public Result RespuestaEditar { get; set; } = Result.Exito();
 
         public TaskCompletionSource<Result>? RespuestaEditarPendiente { get; set; }
@@ -142,7 +144,7 @@ public partial class IncidenciasGen2Tests : BunitContext
                     return Task.FromResult((TResponse)(object)Detalles[q.Id]);
 
                 case ObtenerCentrosParaSelectorQuery:
-                    return Task.FromResult((TResponse)(object)Array.Empty<CentroSelectorDto>());
+                    return Task.FromResult((TResponse)(object)CentrosSelector);
 
                 case ObtenerTrabajadoresParaSelectorQuery:
                     return Task.FromResult((TResponse)(object)TrabajadoresSelector);
