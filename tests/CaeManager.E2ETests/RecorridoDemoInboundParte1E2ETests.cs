@@ -13,7 +13,6 @@ public partial class AccesoFisicoRecorridoE2ETests
     private const string CorreoAdministradorTce = "admin.deltasur.inbound@caemanager.local";
     private const string CorreoSegundoActor = "aprovisionamiento.demo@caemanager.local";
     private const string MotivoAprovisionamiento = "Acreditar el CIF para la demostración";
-    private const string ClienteEmpresarialDeltaSur = "Centros Delta Sur S.A.";
     private const string EmpresaPropiaTceDeltaSur = "Logística Delta Sur S.A.";
 
     [Fact]
@@ -56,7 +55,7 @@ public partial class AccesoFisicoRecorridoE2ETests
             var concesion = await ConcederAprovisionamientoAsync(concedente, organizacion);
             await AcreditarYCerrarSesionAsync(beneficiario, concesion, organizacion, cif);
             await AbrirAsync(tce, "contratos");
-            await tce.Locator($"tr[data-contrato='{contrato}']").GetByRole(AriaRole.Link, new() { Name = empresa, Exact = true }).ClickAsync();
+            await AltaContratoE2E.AbrirFichaAsync(tce.Locator($"tr[data-contrato='{contrato}']"));
             await IntentarVincularPorCifAsync(tce, cif);
             var vinculo = tce.GetByRole(AriaRole.Region, new() { Name = "Vínculo con la Empresa contratista", Exact = true });
             await EsperarEstadoVisibleAsync(vinculo, "Vinculado");
@@ -99,12 +98,8 @@ public partial class AccesoFisicoRecorridoE2ETests
         await using var contextoGestora = await fixture.Browser.NewContextAsync();
         var gestora = await EntrarEnDemoAsync(contextoGestora, EmailGestoraTce, Ayudas.ContrasenaUsuariosPrueba);
         await AbrirAsync(gestora, "contratos");
-        var contrato = gestora.GetByRole(AriaRole.Row).Filter(new()
-        {
-            Has = gestora.GetByRole(AriaRole.Link, new() { Name = EmpresaContratista, Exact = true })
-        });
-        await Expect(contrato.GetByRole(AriaRole.Cell, new() { Name = CentroZaragoza, Exact = true })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
-        await AbrirAltaContratoAsync(gestora);
+        await Expect(AltaContratoE2E.Filas(gestora, EmpresaContratista, CentroZaragoza)).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        await AltaContratoE2E.AbrirAsync(gestora);
     }
 
     private async Task ConfirmarDeltaSurDesdeInicioAsync(IPage tec, string contrato)
@@ -245,48 +240,24 @@ public partial class AccesoFisicoRecorridoE2ETests
         });
     }
 
-    private static async Task<ILocator> AbrirAltaContratoAsync(IPage tce)
-    {
-        await tce.Locator(".cabecera-listado-primaria").GetByRole(AriaRole.Button, new() { Name = "Dar de alta", Exact = true }).ClickAsync();
-        var alta = tce.GetByRole(AriaRole.Dialog, new() { Name = "Dar de alta un contrato de acceso", Exact = true });
-        await Expect(alta).ToBeVisibleAsync(new() { Timeout = EsperaMs });
-        return alta;
-    }
-
     private async Task<string> CrearEmpresaYContratoAsync(
         IPage tce, string empresa, string cif, string correo,
-        string nombreCentro = CentroZaragoza, string titularCentro = ClienteEmpresarialDeltaSur)
+        string nombreCentro = CentroZaragoza)
     {
         await AbrirAsync(tce, "contratos");
-        var alta = await AbrirAltaContratoAsync(tce);
-        var nueva = alta.Locator("[data-pieza=alta-empresa-contratista]");
-        await nueva.GetByLabel("CIF o NIF").FillAsync(cif);
-        await nueva.GetByLabel("Razón social").FillAsync(empresa);
-        await BotonDelDialogo(tce, "Dar de alta Empresa contratista").ClickAsync();
+        var alta = await AltaContratoE2E.AbrirAsync(tce);
+        await AltaContratoE2E.DarDeAltaEmpresaAsync(alta, cif, empresa);
         await EsperarAvisoAsync(tce, $"Empresa contratista «{empresa}» dada de alta.");
-        // El alta avanza al Centro automáticamente. El contacto se rellena en el paso de Empresa.
-        await BotonDelDialogo(tce, "Atrás").ClickAsync();
-        await Expect(alta.GetByLabel("Empresa contratista", new() { Exact = true }).Locator("option:checked"))
-            .ToHaveTextAsync($"{empresa} ({cif})", new() { Timeout = EsperaMs });
-        var contacto = alta.Locator("[data-pieza=contacto-contratista]");
-        await contacto.GetByLabel("Nombre y apellidos").FillAsync("Ana Montes");
-        await contacto.GetByLabel("Correo").FillAsync(correo);
-        await BotonDelDialogo(tce, "Continuar").ClickAsync();
-        var centro = alta.GetByLabel("Centro", new() { Exact = true });
-        var opcionCentro = $"{nombreCentro} · {titularCentro}";
-        await centro.SelectOptionAsync(new SelectOptionValue { Label = opcionCentro });
-        await Expect(centro.Locator("option:checked")).ToHaveTextAsync(opcionCentro);
+        // Sin contacto todavía, el alta se queda en el primer paso con la Empresa elegida.
+        await AltaContratoE2E.EsperarEmpresaElegidaAsync(alta, empresa);
+        await AltaContratoE2E.RellenarContactoAsync(alta, "Ana Montes", correo);
+        await AltaContratoE2E.ContinuarAlContratoAsync(alta);
         var hoy = Ayudas.HoyDeNegocio();
-        await Ayudas.RellenarFechaAsync(alta.GetByLabel("Inicio", new() { Exact = true }), hoy);
-        await Ayudas.RellenarFechaAsync(alta.GetByLabel("Fin", new() { Exact = true }), hoy.AddDays(30));
-        await BotonDelDialogo(tce, "Continuar").ClickAsync();
-        await BotonDelDialogo(tce, "Dar de alta contrato de acceso").ClickAsync();
-        await Expect(alta).ToBeHiddenAsync(new() { Timeout = EsperaMs });
-        var fila = tce.GetByRole(AriaRole.Row, new() { Name = empresa });
-        await Expect(fila).ToContainTextAsync(nombreCentro, new() { Timeout = EsperaMs });
-        await Expect(fila.GetByRole(AriaRole.Cell, new() { Name = "Activo", Exact = true })).ToBeVisibleAsync();
-        var contrato = await fila.GetAttributeAsync("data-contrato") ?? throw new InvalidOperationException("Falta el identificador del contrato.");
-        await fila.GetByRole(AriaRole.Link, new() { Name = empresa, Exact = true }).ClickAsync();
+        await AltaContratoE2E.TerminarAsync(alta, nombreCentro, hoy, hoy.AddDays(30));
+        var fila = AltaContratoE2E.Filas(tce, empresa, nombreCentro);
+        await AltaContratoE2E.EsperarEstadoAsync(fila, "Activo");
+        var contrato = await AltaContratoE2E.IdAsync(fila);
+        await AltaContratoE2E.AbrirFichaAsync(fila);
         await Expect(tce).ToHaveURLAsync($"{fixture.BaseUrl}/inbound/contratos/{contrato}");
         // La ficha muestra el Centro sin la razón social del Cliente empresarial que figura en el selector.
         var datos = tce.Locator("[data-pieza=datos-contrato]");

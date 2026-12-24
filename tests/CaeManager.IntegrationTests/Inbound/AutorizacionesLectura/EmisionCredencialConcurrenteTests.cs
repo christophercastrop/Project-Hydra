@@ -246,7 +246,7 @@ public partial class LecturaInboundBajoRuntimeTests
             var id = await tec.AsignacionesTrabajadorContratoAcceso
                 .Where(a => a.ContratoAccesoId == _vigente.Id && a.TrabajadorId == _ana).Select(a => a.Id).SingleAsync();
             (await new DecisorAsignacionTrabajadorTceEnBase(escritor)
-                .DecidirAsync(_vigente.Id, id, confirmar: false, superarCupo: false))
+                .DecidirAsync(_vigente.Id, id, confirmar: false))
                 .Should().Be(RespuestaDecisionAsignacion.RechazadaTrasConfirmar);
         }
         if (antesDeConfirmar is not null)

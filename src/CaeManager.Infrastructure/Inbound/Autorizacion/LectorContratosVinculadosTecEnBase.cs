@@ -41,6 +41,15 @@ public class LectorContratosVinculadosTecEnBase(CaeManagerDbContext dbContext) :
         return filas.Contains(contratoAccesoId);
     }
 
+    /// <remarks>Por <c>app_inbound_tec_limites_superados(p_contrato, p_trabajadores)</c> (migración
+    /// <c>AnadeContratoGeneralYLimites</c>): los identificadores solo filtran; el Tenant TEC sale del contexto firmado.</remarks>
+    public async Task<IReadOnlyList<LimiteTrabajadoresSuperado>> LimitesSuperadosAsync(
+        Guid contratoAccesoId, IReadOnlyCollection<Guid> trabajadorIds, CancellationToken cancellationToken = default)
+    {
+        var trabajadores = trabajadorIds.ToArray();
+        return await dbContext.Database.SqlQuery<LimiteTrabajadoresSuperado>($"SELECT * FROM app_inbound_tec_limites_superados({contratoAccesoId}, {trabajadores})").ToListAsync(cancellationToken);
+    }
+
     private sealed class FilaParticipacionVigente
     {
         public Guid ContratoAccesoId { get; init; }

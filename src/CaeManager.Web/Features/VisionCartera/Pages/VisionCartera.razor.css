@@ -348,8 +348,8 @@ figure.reparto-riesgo {
     font-weight: 600;
 }
 
-.valor-cumplimiento.tono-exito { color: var(--color-success-700); }
-.valor-cumplimiento.tono-advertencia { color: var(--color-warning-700); }
+/* En verde y ámbar la cifra va en color de texto: sus tonos 700 no llegan a 4,5:1 sobre la fila bajo el puntero
+   (--color-fila-hover). El tono lo lleva la barra. */
 .valor-cumplimiento.tono-peligro { color: var(--color-danger-700); }
 
 .celda-accion-organizacion {

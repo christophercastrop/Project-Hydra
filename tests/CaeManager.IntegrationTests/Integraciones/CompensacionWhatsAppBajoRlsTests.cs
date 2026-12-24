@@ -14,6 +14,7 @@ using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Repositories;
 using CaeManager.IntegrationTests.Arranque;
 using FluentAssertions;
+using MediatR;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -40,7 +41,7 @@ public class CompensacionWhatsAppBajoRlsTests
         var almacen = new AlmacenamientoFalso();
         var automatizaciones = new RegistroDeFallos();
         var whatsApp = new WhatsAppFalso();
-        var deteccion = new DeteccionInactiva();
+        var avisos = new AvisosPublicados();
         var registro = new RegistroDeAvisos();
         var falloIntermedio = caso == FalloGuardado.Intermedio;
         Exception fallo = caso switch
@@ -48,42 +49,20 @@ public class CompensacionWhatsAppBajoRlsTests
             FalloGuardado.ConfirmacionIncierta => new TimeoutException("Resultado del guardado final incierto tras subir huerfano.pdf."),
             FalloGuardado.Integridad => new DbUpdateException("Guardado final rechazado por integridad.",
                 new PostgresException("Restricción de prueba.", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation)),
-            FalloGuardado.Intermedio => new DbUpdateConcurrencyException("Guardado intermedio rechazado tras subir confirmado.pdf."),
+            FalloGuardado.Intermedio => new DbUpdateException("Guardado intermedio rechazado tras subir confirmado.pdf."),
             _ => new DbUpdateConcurrencyException("Guardado final rechazado por concurrencia."),
         };
         await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, serviciosAdicionales: servicios =>
         {
             RegistrarConsulta(servicios, caso == FalloGuardado.Consulta);
-            servicios.AddSingleton<IFileStorageService>(almacen);
-            servicios.AddSingleton<IWhatsAppCloudApiClient>(whatsApp);
-            servicios.AddSingleton<IRegistroAutomatizacionesService>(automatizaciones);
-            servicios.AddSingleton<IAlertaCriticaService>(deteccion);
-            servicios.AddSingleton<IIntencionConversacionService>(deteccion);
+            RegistrarIngesta(servicios, almacen, whatsApp, automatizaciones, avisos);
             servicios.AddScoped<IUnitOfWork>(sp => new RechazoDelGuardado(sp.GetRequiredService<CaeManagerDbContext>(), fallo, falloIntermedio));
-            servicios.AddScoped<IEventoWebhookRepository, EventoWebhookRepository>();
-            servicios.AddScoped<IConexionIntegracionRepository, ConexionIntegracionRepository>();
-            servicios.AddScoped<ILineaWhatsAppRepository, LineaWhatsAppRepository>();
-            servicios.AddScoped<IConversacionRepository, ConversacionRepository>();
-            servicios.AddScoped<IContactoWhatsAppRepository, ContactoWhatsAppRepository>();
-            servicios.AddScoped<IEmpresaRepository, EmpresaRepository>();
-            servicios.AddScoped<IngestaWebhookWhatsAppService>();
         });
         await CrearTenantsAsync(arnes, propietario);
         var evento = await CrearEventoAsync(arnes, propietario.Id);
 
         var ambitoFactory = arnes.Servicios.GetRequiredService<IServiceScopeFactory>();
-        var lider = new LiderDeUnCiclo();
-        using var servicio = new IngestaWebhookWhatsAppHostedService(ambitoFactory, lider,
-            new SenalIngestaWhatsApp(), TimeProvider.System, registro);
-        await servicio.StartAsync(CancellationToken.None);
-        try
-        {
-            await lider.CicloTerminado.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        }
-        finally
-        {
-            await servicio.StopAsync(CancellationToken.None);
-        }
+        await EjecutarUnCicloAsync(ambitoFactory, registro);
 
         // El estado guarda un texto fijo, nunca el mensaje de la excepción (ASVS 4.0.3 V7.1.1).
         automatizaciones.Fallo.Should().Be("No se pudo completar la ingesta de webhooks de WhatsApp.",
@@ -103,6 +82,43 @@ public class CompensacionWhatsAppBajoRlsTests
             registro.Entradas.Where(e => e.Campos.ContainsKey("Motivo")).Should().BeEmpty();
         else
             ComprobarAviso(registro, evento.Id, motivoConservacion, almacen.Subidas);
+        avisos.Publicados.Should().Be(falloIntermedio ? 0 : 1, "se avisa del mensaje que ya constaba y de ninguno más");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_falla_el_segundo_mensaje_solo_queda_y_se_avisa_lo_guardado_antes_de_responder(bool conRespuestaAutomatica)
+    {
+        var propietario = new Tenant("Tenant propietario de la línea");
+        var almacen = new AlmacenamientoFalso();
+        var automatizaciones = new RegistroDeFallos();
+        var whatsApp = new WhatsAppFalso { FallaElSegundo = true };
+        var avisos = new AvisosPublicados();
+        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, serviciosAdicionales: servicios =>
+        {
+            RegistrarConsulta(servicios);
+            RegistrarIngesta(servicios, almacen, whatsApp, automatizaciones, avisos);
+            servicios.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<CaeManagerDbContext>());
+        });
+        await CrearTenantsAsync(arnes, propietario);
+        var evento = await CrearEventoAsync(arnes, propietario.Id, conRespuestaAutomatica);
+
+        var ambitoFactory = arnes.Servicios.GetRequiredService<IServiceScopeFactory>();
+        await EjecutarUnCicloAsync(ambitoFactory, new RegistroDeAvisos());
+
+        automatizaciones.Fallo.Should().BeNull("el fallo de la ingesta se guardó en su evento");
+        using var coordenada = AmbitoTenantExplicito.Establecer(propietario.Id);
+        await using var verificacion = ambitoFactory.CreateAsyncScope();
+        var bd = verificacion.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var guardado = await bd.EventosWebhook.SingleAsync(e => e.Id == evento.Id);
+        (guardado.Estado, guardado.Intentos).Should().Be((EstadoEventoWebhook.Pendiente, 1));
+        (await bd.Mensajes.OrderBy(m => m.Direccion).Select(m => m.MensajeExternoId).ToListAsync()).Should()
+            .BeEquivalentTo(conRespuestaAutomatica ? new[] { "wamid.1", "wamid.respuesta" } : Array.Empty<string>());
+        almacen.Subidas.Should().Equal("confirmado.pdf");
+        almacen.Borradas.Should().Equal(conRespuestaAutomatica ? Array.Empty<string>() : new[] { "confirmado.pdf" });
+        avisos.Publicados.Should().Be(conRespuestaAutomatica ? 1 : 0);
+        whatsApp.Envios.Should().Be(conRespuestaAutomatica ? 1 : 0);
     }
 
     [Fact]
@@ -221,6 +237,42 @@ public class CompensacionWhatsAppBajoRlsTests
         await bd.SaveChangesAsync();
     }
 
+    private static void RegistrarIngesta(IServiceCollection servicios, IFileStorageService almacen, IWhatsAppCloudApiClient whatsApp,
+        IRegistroAutomatizacionesService automatizaciones, IPublisher avisos)
+    {
+        var deteccion = new DeteccionInactiva();
+        servicios.AddSingleton(almacen);
+        servicios.AddSingleton(whatsApp);
+        servicios.AddSingleton(automatizaciones);
+        servicios.AddSingleton(avisos);
+        servicios.AddSingleton<IAlertaCriticaService>(deteccion);
+        servicios.AddSingleton<IIntencionConversacionService>(deteccion);
+        servicios.AddScoped<IDescarteCambiosPendientes>(sp => sp.GetRequiredService<CaeManagerDbContext>());
+        servicios.AddScoped<IEventoWebhookRepository, EventoWebhookRepository>();
+        servicios.AddScoped<IConexionIntegracionRepository, ConexionIntegracionRepository>();
+        servicios.AddScoped<ILineaWhatsAppRepository, LineaWhatsAppRepository>();
+        servicios.AddScoped<IConversacionRepository, ConversacionRepository>();
+        servicios.AddScoped<IContactoWhatsAppRepository, ContactoWhatsAppRepository>();
+        servicios.AddScoped<IEmpresaRepository, EmpresaRepository>();
+        servicios.AddScoped<IngestaWebhookWhatsAppService>();
+    }
+
+    private static async Task EjecutarUnCicloAsync(IServiceScopeFactory ambitoFactory, RegistroDeAvisos registro)
+    {
+        var lider = new LiderDeUnCiclo();
+        using var servicio = new IngestaWebhookWhatsAppHostedService(ambitoFactory, lider,
+            new SenalIngestaWhatsApp(), TimeProvider.System, registro);
+        await servicio.StartAsync(CancellationToken.None);
+        try
+        {
+            await lider.CicloTerminado.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+        finally
+        {
+            await servicio.StopAsync(CancellationToken.None);
+        }
+    }
+
     private static void RegistrarConsulta(IServiceCollection servicios, bool fallar = false)
     {
         servicios.AddScoped<CompensacionBlobsHuerfanosIngesta.ConsultarClavesConfirmadas>(sp => fallar
@@ -236,14 +288,15 @@ public class CompensacionWhatsAppBajoRlsTests
         await contexto.SaveChangesAsync();
     }
 
-    private static async Task<EventoWebhook> CrearEventoAsync(ArnesDeArranqueRuntime arnes, Guid tenantPropietarioId)
+    private static async Task<EventoWebhook> CrearEventoAsync(
+        ArnesDeArranqueRuntime arnes, Guid tenantPropietarioId, bool conRespuestaAutomatica = true)
     {
         using var coordenada = AmbitoTenantExplicito.Establecer(tenantPropietarioId);
         await using var ambito = arnes.Servicios.CreateAsyncScope();
         var bd = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
         var conexion = new ConexionIntegracion("+34600000001", "Línea de prueba", proveedor: ProveedorIntegracion.WhatsApp);
         var linea = new LineaWhatsApp(conexion.Id, "123", "456", "+34600000001", "token-de-prueba",
-            ModoAsignacionLinea.PoolInbound, mensajeAutoTriage: "¿De qué empresa nos escribes?");
+            ModoAsignacionLinea.PoolInbound, mensajeAutoTriage: conRespuestaAutomatica ? "¿De qué empresa nos escribes?" : null);
         var evento = new EventoWebhook(conexion.Id, "{}");
         bd.ConexionesIntegracion.Add(conexion);
         bd.LineasWhatsApp.Add(linea);
@@ -291,6 +344,20 @@ public class CompensacionWhatsAppBajoRlsTests
         }
     }
 
+    private sealed class AvisosPublicados : IPublisher
+    {
+        public int Publicados { get; private set; }
+
+        public Task Publish(object notification, CancellationToken cancellationToken = default)
+        {
+            Publicados++;
+            return Task.CompletedTask;
+        }
+
+        public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default)
+            where TNotification : INotification => Publish((object)notification, cancellationToken);
+    }
+
     private sealed class DeteccionInactiva : IAlertaCriticaService, IIntencionConversacionService
     {
         public Task ProcesarAsync(Mensaje mensaje, CancellationToken cancellationToken) => Task.CompletedTask;
@@ -320,6 +387,7 @@ public class CompensacionWhatsAppBajoRlsTests
     private sealed class WhatsAppFalso : IWhatsAppCloudApiClient
     {
         public int Envios { get; private set; }
+        public bool FallaElSegundo { get; init; }
 
         public NotificacionWhatsAppDto ExtraerNotificacion(string payloadJson, string phoneNumberId) => new(phoneNumberId,
             [Mensaje("wamid.1", "confirmado.pdf"), Mensaje("wamid.2", "huerfano.pdf")], []);
@@ -328,7 +396,9 @@ public class CompensacionWhatsAppBajoRlsTests
             new(wamid, "+34600000002", null, "document", null, wamid, archivo, "application/pdf", DateTime.UtcNow);
 
         public Task<Result<MediaDescargadoWhatsAppDto>> DescargarMediaAsync(string tokenAcceso, string mediaId, CancellationToken cancellationToken) =>
-            Task.FromResult(Result.Exito(new MediaDescargadoWhatsAppDto([1], "application/pdf")));
+            FallaElSegundo && mediaId == "wamid.2"
+                ? throw new InvalidOperationException("Falla la descarga.")
+                : Task.FromResult(Result.Exito(new MediaDescargadoWhatsAppDto([1], "application/pdf")));
 
         public Task<Result<string?>> EnviarTextoAsync(string tokenAcceso, string phoneNumberId, string telefonoDestino, string texto,
             CancellationToken cancellationToken)
