@@ -9,7 +9,7 @@ public static class EscrituraTrabajadorContratistaErrores
     /// <summary>Un único error para contrato, Trabajador o destino que no existe, no se ve o no admite el cambio: no sirve de oráculo.</summary>
     public static readonly Error NoEncontrada = Error.Crear(
         "TrabajadorContratista.NoEncontrada",
-        "No se puede guardar con estos contratos de acceso. Recarga la lista y comprueba que siguen activos y que la empresa contratista no ha retirado al trabajador.");
+        "No se puede guardar con estos contratos de acceso. Recarga la lista y comprueba que siguen activos y que la Empresa contratista no ha retirado al Trabajador.");
 
     /// <summary>También lo ve quien repite un guardado cuya respuesta se perdió: no se atribuye el cambio a otra persona.</summary>
     public static readonly Error Conflicto = Error.Crear(
@@ -22,7 +22,7 @@ public static class EscrituraTrabajadorContratistaErrores
     /// <summary>Sin el nombre ni ningún dato del Trabajador que ya tiene ese documento.</summary>
     public static readonly Error DniExistente = Error.Crear(
         "TrabajadorContratista.DniExistente",
-        "La empresa contratista ya tiene un trabajador con ese documento de identidad. No se ha guardado nada.");
+        "La Empresa contratista ya tiene un Trabajador con ese documento de identidad. No se ha guardado nada.");
 
     public static readonly Error LimiteLleno = Error.Crear(
         "TrabajadorContratista.LimiteLleno",
