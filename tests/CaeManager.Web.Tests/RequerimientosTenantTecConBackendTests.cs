@@ -1052,12 +1052,13 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     [InlineData(EstadoDocumento.Urgente, VigenciaRequerimientoTec.Urgente)]
     [InlineData(EstadoDocumento.EnTolerancia, VigenciaRequerimientoTec.VencidoEnTolerancia)]
     [InlineData(EstadoDocumento.SinConfirmar, VigenciaRequerimientoTec.SinVigencia)]
-    public async Task Con_documento_vigente_propio_es_Pendiente_de_validar_sin_accion_y_con_su_vigencia(
+    public async Task Con_documento_vigente_propio_es_Pendiente_de_validar_con_su_vigencia_y_se_puede_subir_otro(
         EstadoDocumento estado, VigenciaRequerimientoTec vigencia)
     {
         var vence = new DateOnly(2027, 3, 4);
         var dto = Fila("Seguro de responsabilidad civil", SujetoRequerimientoTec.Empresa, "Montajes Moncayo S.L.", conDocumento: true,
-            estadoDocumento: estado, vence: vence, capa: "ExigenciasClienteEmpresarial");
+            estadoDocumento: estado, vence: vence, capa: "ExigenciasClienteEmpresarial") with
+        { PendienteDeValidacion = new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid()) };
 
         var r = (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Should().ContainSingle().Subject;
 
@@ -1066,9 +1067,113 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         r.Vigencia.Should().Be(vigencia);
         r.Hasta.Should().Be(vence);
         r.Vigencias.Should().Be(1);
-        r.Accion.Should().Be(AccionRequerimientoTec.Ninguna);
+        r.Accion.Should().Be(AccionRequerimientoTec.SubirOtro);
         r.HayDocumento.Should().BeTrue();
         r.Niveles.Should().ContainSingle().Which.Nivel.Should().Be("Exigencias del Cliente");
+    }
+
+    private static RequerimientoTecDto PendienteDeValidar(bool aptitud = false) =>
+        Fila(aptitud ? "Certificado de aptitud médica" : "Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara",
+            conDocumento: true, vence: new DateOnly(2027, 3, 4)) with
+        {
+            EsAptitudMedica = aptitud,
+            PendienteDeValidacion = new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid())
+            {
+                Fechas = new(new DateTime(2026, 12, 2, 9, 0, 0, DateTimeKind.Utc), new DateOnly(2026, 12, 1)),
+            },
+        };
+
+    [Theory]
+    [InlineData("no admite la subida")]
+    [InlineData("sin la referencia del original")]
+    [InlineData("el Cliente no lo recibe")]
+    public async Task Sin_poder_sustituirlo_un_documento_a_la_espera_no_ofrece_subir_otro(string caso)
+    {
+        var dto = PendienteDeValidar();
+        dto = caso switch
+        {
+            "no admite la subida" => dto with { AdmiteSubida = false },
+            "sin la referencia del original" => dto with { PendienteDeValidacion = null },
+            _ => dto,
+        };
+        var lectura = caso == "el Cliente no lo recibe" ? EstadoLecturaTenantTce.RevocadaPorTi : EstadoLecturaTenantTce.Lee;
+        var mediador = new MediadorDePrueba([dto]) { Panorama = LecturaParaEntregaTec.Panorama(ContratoId, lectura) };
+
+        (await Adaptador(mediador).ListarAsync()).Should().ContainSingle().Which.Accion.Should().Be(AccionRequerimientoTec.Ninguna);
+    }
+
+    /// <summary>
+    /// En el certificado de aptitud la fila no trae el veredicto: acción, textos y aviso son los de cualquier otro documento a la
+    /// espera, así que no dan a entender si el Cliente ya lo ha validado.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "es")]
+    [InlineData(true, "es")]
+    [InlineData(false, "ca-ES")]
+    [InlineData(true, "ca-ES")]
+    public void Un_documento_a_la_espera_se_sustituye_desde_la_ficha_a_la_que_lleva_Gestionar_con_los_mismos_textos_en_todos_los_tipos(
+        bool aptitud, string cultura)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+        try
+        {
+            var otro = cultura == "es" ? "Subir otro documento" : "Puja un altre document";
+
+            var cut = PantallaCon(PendienteDeValidar(aptitud), EstadoLecturaTenantTce.Lee, subir: false);
+
+            // La fila lleva «Gestionar», como todas, y por ahí se llega a la ficha que ofrece sustituirlo.
+            var enLaFila = cut.FindAll("tbody .req-accion button").Should().ContainSingle().Subject;
+            enLaFila.TextContent.Trim().Should().Be("Gestionar");
+            enLaFila.ClassList.Should().NotContain(c => c.Contains("primario"), "no es algo que haya que hacer");
+            cut.Find(".drawer-cerrar").Click();
+            cut.Find("tbody .req-accion button").Click();
+            var enElDetalle = cut.FindAll("[role=dialog] button").Where(b => b.TextContent.Trim() == otro).Should().ContainSingle().Subject;
+            enElDetalle.ClassList.Should().NotContain(c => c.Contains("primario"));
+
+            enElDetalle.Click();
+
+            Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri.Should().EndWith("/subir");
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Theory]
+    [InlineData(false, "es")]
+    [InlineData(true, "es")]
+    [InlineData(true, "ca-ES")]
+    public void Al_sustituir_un_documento_a_la_espera_el_formulario_lo_avisa_sin_hablar_de_ninguno_validado(bool aptitud, string cultura)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+        try
+        {
+            var cut = PantallaCon(PendienteDeValidar(aptitud), EstadoLecturaTenantTce.Lee, subir: true);
+
+            cut.FindAll("[role=dialog] [data-aviso-sustituye-pendiente]").Should().ContainSingle().Which.TextContent.Should().Be(cultura == "es"
+                ? "Ya hay un documento subido. Si subes otro, lo sustituye y Logística Delta Sur S.A. tendrá que revisar el nuevo."
+                : "Ja hi ha un document pujat. Si en puges un altre, el substitueix i Logística Delta Sur S.A. haurà de revisar el nou.");
+            cut.FindAll("[role=dialog] [data-documento-sustituido]").Should().ContainSingle()
+                .Which.TextContent.Should().Contain("02/12/2026").And.Contain("01/12/2026");
+            cut.FindAll("[role=dialog] [data-aviso-sustitucion]").Should().BeEmpty();
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Fact]
+    public void Sin_ningun_documento_subido_el_formulario_no_avisa_de_que_sustituye_a_otro()
+    {
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: false);
+
+        var cut = PantallaCon(dto, EstadoLecturaTenantTce.Lee, subir: true);
+
+        cut.FindAll("[role=dialog] [data-aviso-sustituye-pendiente]").Should().BeEmpty();
     }
 
     [Theory]
@@ -1117,7 +1222,10 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         var mediador = new MediadorDePrueba(
         [
             Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: false),
-            Fila("Seguro de responsabilidad civil", SujetoRequerimientoTec.Empresa, "Montajes Moncayo S.L.", conDocumento: true),
+            Fila("Seguro de responsabilidad civil", SujetoRequerimientoTec.Empresa, "Montajes Moncayo S.L.", conDocumento: true) with
+            {
+                PendienteDeValidacion = new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid()),
+            },
             Fila("Alta en la Seguridad Social", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: false,
                 cliente: "Frío Industrial Cierzo S.L."),
         ]);
@@ -1139,7 +1247,11 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         filas.Should().HaveCount(3);
         var pendiente = filas.Single(f => f.TextContent.Contains("Formación en altura"));
         pendiente.TextContent.Should().Contain("Pendiente de subir").And.Contain("Luis Gómez Ara").And.Contain("Planta Zaragoza Norte");
-        filas.Single(f => f.TextContent.Contains("Seguro de responsabilidad civil")).TextContent.Should().Contain("Pendiente de validar");
+        var subido = filas.Single(f => f.TextContent.Contains("Seguro de responsabilidad civil"));
+        subido.TextContent.Should().Contain("Pendiente de validar");
+        // «Gestionar» de esa fila abre la ficha, y allí está «Subir otro documento».
+        await subido.QuerySelector(".req-accion button")!.ClickAsync(new MouseEventArgs());
+        cut.Find("[role=dialog]").QuerySelectorAll("button").Select(b => b.TextContent.Trim()).Should().Contain("Subir otro documento");
         cut.FindAll("tbody").Single().TextContent.Should().NotContain("Validado").And.NotContain("Rechazado").And.NotContain("Motivo");
     }
 

@@ -81,6 +81,11 @@
             {
                 <p role="note" data-aviso-sustitucion>@avisoSustitucion</p>
             }
+            @* El mismo texto para todos los tipos: en el certificado de aptitud no puede dar a entender si ya está validado. *@
+            @if (_original is not null && r.Estado == EstadoRequerimientoTec.PendienteDeValidar)
+            {
+                <p role="note" data-aviso-sustituye-pendiente>@Textos["SbSustituyePendiente", r.ClienteEmpresarial]</p>
+            }
             @* Sale del mismo original que se envía, no de la fila: pueden ser documentos distintos. *@
             @if (_original is { Fechas: var fechas })
             {

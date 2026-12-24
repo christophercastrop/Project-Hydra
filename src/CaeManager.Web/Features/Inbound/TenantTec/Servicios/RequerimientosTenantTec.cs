@@ -40,6 +40,12 @@ public enum AccionRequerimientoTec
     Ninguna,
     Subir,
     Firmar,
+
+    /// <summary>
+    /// Hay un documento a la espera y se puede subir otro que lo sustituye. No es algo pendiente de quien lo ve, así que no cuenta
+    /// como tal. En el certificado de aptitud sale igual esté validado o no: esa fila no lleva el veredicto.
+    /// </summary>
+    SubirOtro,
 }
 
 public enum LecturaCampoTec

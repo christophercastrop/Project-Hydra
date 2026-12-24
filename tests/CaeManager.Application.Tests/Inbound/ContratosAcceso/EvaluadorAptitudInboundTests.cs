@@ -966,6 +966,28 @@ public partial class EvaluadorAptitudInboundTests
         evaluacion.ContratosPorId.Should().NotContainKey(otro.Id);
     }
 
+    /// <summary>La Empresa contratista puede subir otro certificado sin esperar: el acceso que ya da el validado no depende de ello.</summary>
+    [Theory]
+    [InlineData("a la espera", EstadoAptitudInbound.Apto)]
+    [InlineData("rechazado", EstadoAptitudInbound.Apto)]
+    [InlineData("validado como No apto", EstadoAptitudInbound.NoApto)]
+    public async Task El_certificado_de_aptitud_validado_da_acceso_hasta_que_se_valida_el_que_lo_sustituye(
+        string nuevo, EstadoAptitudInbound esperado)
+    {
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        (await Evaluar(pilar)).Trabajadores.Single().Dto.Estado.Should().Be(EstadoAptitudInbound.Apto, "control");
+
+        // A la espera no hay evidencia nueva: solo la crea la decisión del Cliente.
+        if (nuevo != "a la espera")
+            Dar(pilar, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 11, 2), ConclusionAptitud.NoApto, asignar: false);
+        if (nuevo == "rechazado")
+            _evidencias.Last().Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "Certificado de otra persona", _usuario, Ahora.UtcDateTime);
+
+        (await Evaluar(pilar)).Trabajadores.Single().Dto.Estado.Should().Be(esperado);
+    }
+
     [Fact]
     public async Task La_ultima_rechazada_no_da_identidad_ni_levanta_el_bloqueo_de_otro_contrato_del_mismo_Centro()
     {

@@ -192,6 +192,10 @@
             {
                 <Boton Variante="VarianteBoton.Primario" OnClick="() => OnSubir.InvokeAsync(r.Id)">@Textos["Subir"]</Boton>
             }
+            else if (r.Accion == AccionRequerimientoTec.SubirOtro)
+            {
+                <Boton Variante="VarianteBoton.Secundario" OnClick="() => OnSubir.InvokeAsync(r.Id)">@Textos["SubirOtro"]</Boton>
+            }
         </Pie>
     </Drawer>
 }

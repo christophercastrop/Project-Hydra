@@ -109,7 +109,11 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             Motivo: rechazo?.MotivoRechazo,
             Falta: null,
             f.Criterio,
-            puedeSubir && f.AdmiteSubida ? AccionRequerimientoTec.Subir : AccionRequerimientoTec.Ninguna,
+            !f.AdmiteSubida ? AccionRequerimientoTec.Ninguna
+                : puedeSubir ? AccionRequerimientoTec.Subir
+                // Sin la referencia del original, la subida no sabría qué sustituye y el servidor la rechazaría.
+                : estado == EstadoRequerimientoTec.PendienteDeValidar && f.OriginalParaCotejo is not null ? AccionRequerimientoTec.SubirOtro
+                : AccionRequerimientoTec.Ninguna,
             f.AdmiteSubida,
             conDocumento,
             f.EsAptitudMedica,
