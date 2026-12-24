@@ -37,6 +37,7 @@ public static class ArnesVisor
         builder.Services.AddSingleton<ICurrentUserService, UsuarioArnes>();
         builder.Services.AddSingleton<ITenantActual, TenantArnes>();
         builder.Services.AddScoped<ContextWorkspaceService>();
+        builder.Services.AddSingleton<IPersonaEnCentroPorValidar>(new PersonaArnes(mediador));
         builder.Services.AddAuthentication("Identity.Application").AddScheme<AuthenticationSchemeOptions, SesionArnes>("Identity.Application", null);
         builder.Services.AddAuthorization();
         builder.Services.AddCascadingAuthenticationState();
@@ -68,6 +69,12 @@ public static class ArnesVisor
         public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult<string?>("GestorCae");
         public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(Guid.Empty);
         public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
+    }
+
+    private sealed class PersonaArnes(MediadorArnes mediador) : IPersonaEnCentroPorValidar
+    {
+        public Task<PersonaEnCentro?> ResolverAsync(string? centro, string? trabajador, CancellationToken cancellationToken = default) =>
+            Task.FromResult<PersonaEnCentro?>(new PersonaEnCentro(new FiltroPersonaEnCentro(mediador.Cola[0].TrabajadorId!.Value, new HashSet<Guid> { mediador.Cola[0].ContratoAccesoId }, new HashSet<Guid>()), "Lucía Ferrer Aznar", "Planta Zaragoza Norte"));
     }
 
     private sealed class TenantArnes : ITenantActual
