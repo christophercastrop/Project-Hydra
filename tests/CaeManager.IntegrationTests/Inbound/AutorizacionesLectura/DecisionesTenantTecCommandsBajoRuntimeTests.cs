@@ -744,6 +744,45 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         }
     }
 
+    /// <summary>
+    /// El Tenant propietario del contrato no ve los Trabajadores de la Empresa contratista: ahí no se cambia el CIF de una
+    /// subcontratista activa mientras el contrato tenga algún límite. Sin límites, sí.
+    /// </summary>
+    [Fact]
+    public async Task El_Tenant_propietario_no_cambia_el_CIF_de_una_subcontratista_de_un_contrato_con_limites()
+    {
+        const string cif = "B10380202";
+        const string cifNuevo = "B12345674";
+        await FijarLimitesAsync(_pendiente, porEmpresa: null, porSubcontratista: 1);
+        await DeclararSubcontratistasAsync(cif);
+
+        (await CambiarCifAsync()).Error.Codigo.Should().Be("Empresa.CifDeSubcontratistaConLimite");
+        (await ExisteAsync(cif)).Should().BeTrue("no se escribe nada");
+
+        await FijarLimitesAsync(_pendiente, porEmpresa: null, porSubcontratista: null);
+        (await CambiarCifAsync()).EsExitoso.Should().BeTrue();
+        (await ExisteAsync(cifNuevo)).Should().BeTrue();
+
+        async Task<Result> CambiarCifAsync()
+        {
+            await using var contexto = Contexto(_tce.Id, _adminTce);
+            var empresa = await contexto.Empresas.SingleAsync(e => e.Cif == cif);
+            return await new CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase(contexto)
+                .EjecutarConContratosBloqueadosAsync(empresa.Id, async (_, ct) =>
+                {
+                    empresa.ActualizarComoSubcontrata(empresa.RazonSocial, cifNuevo);
+                    await contexto.SaveChangesAsync(ct);
+                    return Result.Exito();
+                });
+        }
+
+        async Task<bool> ExisteAsync(string buscado)
+        {
+            await using var contexto = Contexto(_tce.Id, _adminTce);
+            return await contexto.Empresas.AnyAsync(e => e.Cif == buscado);
+        }
+    }
+
     private Task<CaeManager.Domain.Common.Result<Guid>> AsignarAsync(Guid trabajador) => EjecutarAsync(_tec.Id, _usuarioTec, p =>
         p.Asignar().Handle(new AsignarTrabajadorContratoAccesoCommand(_pendiente, _centro, trabajador), default));
 
@@ -753,7 +792,8 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         await conexion.OpenAsync();
         await using var comando = new NpgsqlCommand("""
             UPDATE public."ContratosAcceso"
-               SET "CupoTrabajadores" = @empresa, "CupoTrabajadoresSubcontratista" = @sub, "MotivoCupo" = 'Aforo'
+               SET "CupoTrabajadores" = @empresa, "CupoTrabajadoresSubcontratista" = @sub,
+                   "MotivoCupo" = CASE WHEN COALESCE(@empresa, @sub) IS NOT NULL THEN 'Aforo' END
              WHERE "Id" = @id
             """, conexion);
         comando.Parameters.Add(new NpgsqlParameter("empresa", NpgsqlTypes.NpgsqlDbType.Integer) { Value = (object?)porEmpresa ?? DBNull.Value });

@@ -34,7 +34,10 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 /// asignar.</item>
 /// </list>
 /// El CIF decide contra qué límite del contrato cuenta un Trabajador, el de la Empresa contratista o el de una
-/// subcontratista. Después de escribir se vuelven a contar y, si con el CIF nuevo se supera alguno, no se guarda nada.
+/// subcontratista. Después de escribir se vuelven a contar y, si con el CIF nuevo se supera alguno, no se guarda nada. Eso
+/// alcanza a los Trabajadores de este Tenant. El Tenant propietario del contrato no ve los de la Empresa contratista, así
+/// que ahí no se cambia el CIF de una subcontratista activa mientras el contrato tenga algún límite
+/// (<see cref="ContratoVinculadoSinFinalizar.ConSubcontratistaYLimite"/>).
 /// Ambas vías de vínculo y el cambio de CIF empiezan por la Empresa, de modo que no invierten el orden de bloqueo.
 /// Si el CIF cambió durante la espera, se exige confirmarlo de nuevo. Dos FOR SHARE son compatibles entre sí.
 /// </para>
@@ -46,8 +49,7 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 /// <para>
 /// Residual declarado: una transacción que actualice un contrato en que la Empresa participa y después inserte otro hijo de
 /// la Empresa, a la vez que este cambio, cierra un ciclo de bloqueos; PostgreSQL deshace uno (40P01). Si es este, la
-/// estrategia de reintentos lo repetiría y el segundo intento se niega (500): repetir el cambio de CIF lo resuelve. Lo mismo
-/// si a la vez se restaura un Trabajador de la Empresa, que toma antes el candado del contrato que su propia fila.
+/// estrategia de reintentos lo repetiría y el segundo intento se niega (500): repetir el cambio de CIF lo resuelve.
 /// </para>
 /// </summary>
 public sealed class UsoCifEmpresaContratistaEnBase(
@@ -92,6 +94,9 @@ public sealed class UsoCifEmpresaContratistaEnBase(
         var bloqueado = await CifBloqueadoPorContratoVinculadoAsync(empresaId, cancellationToken);
         if (bloqueado)
             return await operacion(bloqueado, cancellationToken);
+        if (await dbContext.ContratosAcceso.AsNoTracking()
+                .AnyAsync(ContratoVinculadoSinFinalizar.ConSubcontratistaYLimite(empresaId), cancellationToken))
+            return Result.Fallo(DuplicadosEmpresa.ErrorCifDeSubcontratistaConLimite());
 
         await dbContext.Database.ExecuteSqlAsync(
             $"""SELECT 1 FROM "Trabajadores" WHERE "EmpresaId" = {empresaId} OR "SubcontrataId" = {empresaId} ORDER BY "Id" FOR NO KEY UPDATE""",

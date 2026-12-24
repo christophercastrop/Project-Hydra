@@ -92,6 +92,13 @@ public static class DuplicadosEmpresa
         Error.Crear("Empresa.CifSuperaLimite", Textos.GetString("CifSuperaLimite")!);
 
     /// <summary>
+    /// La Empresa es subcontratista activa en un contrato de acceso vinculado y con límite de Trabajadores: su CIF dice en qué
+    /// límite cuentan.
+    /// </summary>
+    public static Error ErrorCifDeSubcontratistaConLimite() =>
+        Error.Crear("Empresa.CifDeSubcontratistaConLimite", Textos.GetString("CifDeSubcontratistaConLimite")!);
+
+    /// <summary>
     /// La guarda del CIF (DECISION_LOG 2026-12-05) que comparten <c>EditarEmpresaCommand</c>, <c>EditarClienteCommand</c>
     /// y <c>EditarSubcontrataCommand</c>: los tres escriben el CIF de la misma Empresa. Cada handler la llama después de
     /// comprobar la cartera, la versión y los duplicados, y le pasa en <paramref name="escribir"/> todo lo que escribe, el
@@ -101,7 +108,8 @@ public static class DuplicadosEmpresa
     /// cambia, escribe dentro de <see cref="IUsoCifEmpresaContratista.EjecutarConContratosBloqueadosAsync"/>: la comprobación
     /// y el guardado van en la misma transacción, con la Empresa y sus contratos de acceso bloqueados, así que un vínculo no
     /// puede colarse entre las dos. Con un contrato vinculado y no finalizado no escribe nada, y si con el CIF nuevo se supera
-    /// un límite de Trabajadores tampoco queda nada escrito. Sin el puerto registrado, un
+    /// un límite de Trabajadores tampoco queda nada escrito. Tampoco se cambia el de una subcontratista activa de un contrato
+    /// vinculado que tiene algún límite. Sin el puerto registrado, un
     /// cambio de CIF falla cerrado.
     /// </para>
     /// </summary>
