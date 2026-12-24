@@ -158,6 +158,78 @@ public partial class MiTrabajoGen2Tests : BunitContext
                 with { RechazoBloqueaCentro = true }]),
     ]);
 
+    private static readonly Guid TrabajadorRechazado = Guid.Parse("e0000000-0000-0000-0000-000000000001");
+
+    /// <summary>Una fila rechazada por fecha, sin fecha límite. Con <paramref name="mismoTrabajador"/> caen en un mismo lote.</summary>
+    private static Func<MiTrabajoAgregadoDto> CarteraConRechazos(bool mismoTrabajador, params DateTime?[] anotados) => () => new(
+    [
+        Tenant(TenantDexter, "Laboratorios Dexter", esOrigen: false,
+        [
+            .. anotados.Select((anotado, i) => Item($"x{i}", TipoItemBandeja.PlataformaRechazada, $"Rechazo {i}", "Cervezas Duff Ibérica",
+                    trabajadorId: mismoTrabajador ? TrabajadorRechazado : null, proveedor: "Nalanda")
+                with { Fecha = null, Subtitulo = mismoTrabajador ? "Iker — Ilegible" : $"Trabajador {i} — Ilegible", RechazadaEnUtc = anotado }),
+        ]),
+    ]);
+
+    private static void EnCultura(string cultura, Action prueba)
+    {
+        var (anterior, anteriorUi) = (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture);
+        CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+        try { prueba(); }
+        finally { (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture) = (anterior, anteriorUi); }
+    }
+
+    // 23:30 UTC del día 10 ya es el día 11 en hora peninsular.
+    private static readonly DateTime AnotadoDeNoche = new(2026, 11, 10, 23, 30, 0, DateTimeKind.Utc);
+
+    [Theory]
+    [InlineData("es-ES", "Rechazo anotado el 11/11/2026")]
+    [InlineData("ca-ES", "Rebuig anotat el 11/11/2026")]
+    public void Una_fila_rechazada_ensena_cuando_se_anoto_el_rechazo_en_la_fila_y_en_el_detalle(string cultura, string rotulo) =>
+        EnCultura(cultura, () =>
+        {
+            var cut = Renderizar(CarteraConRechazos(mismoTrabajador: false, AnotadoDeNoche));
+            var fila = FilaDe(cut, "Rechazo 0");
+
+            fila.QuerySelector(".mi-trabajo-fila-contexto")!.TextContent.Should().Contain(rotulo);
+            fila.QuerySelector(".mi-trabajo-fila-fecha").Should().BeNull("el rechazo no es un vencimiento");
+
+            fila.Click();
+            cut.Find(".mi-trabajo-detalle-rechazo").TextContent.Should().Be(rotulo);
+            cut.FindAll(".mi-trabajo-detalle-plazo").Should().BeEmpty();
+        });
+
+    [Theory]
+    [InlineData("es-ES", "anotado")]
+    [InlineData("ca-ES", "anotat")]
+    public void Sin_fecha_guardada_no_se_pinta_ninguna_fecha_de_rechazo(string cultura, string palabra) =>
+        EnCultura(cultura, () =>
+        {
+            var cut = Renderizar(CarteraConRechazos(mismoTrabajador: false, [null]));
+            var fila = FilaDe(cut, "Rechazo 0");
+
+            fila.TextContent.Should().NotContain(palabra);
+            fila.Click();
+            cut.FindAll(".mi-trabajo-detalle-rechazo").Should().BeEmpty();
+        });
+
+    [Fact]
+    public void La_cabecera_de_un_lote_no_ensena_una_fecha_como_si_valiera_para_todas_sus_filas() =>
+        EnCultura("es-ES", () =>
+        {
+            var cut = Renderizar(CarteraConRechazos(mismoTrabajador: true,
+                new DateTime(2026, 11, 2, 9, 0, 0, DateTimeKind.Utc), new DateTime(2026, 11, 3, 9, 0, 0, DateTimeKind.Utc),
+                new DateTime(2026, 11, 4, 9, 0, 0, DateTimeKind.Utc)));
+
+            cut.Find(".mi-trabajo-lote").TextContent.Should().NotContain("anotado");
+
+            cut.Find(".mi-trabajo-lote").Click();
+            cut.FindAll(".mi-trabajo-fila-contexto").Select(c => c.TextContent).Should().Satisfy(
+                c => c.Contains("Rechazo anotado el 02/11/2026"),
+                c => c.Contains("Rechazo anotado el 03/11/2026"),
+                c => c.Contains("Rechazo anotado el 04/11/2026"));
+        });
+
     /// <summary>Por defecto el usuario no es Gestor CAE: la Query de candidatos responde <c>SinPermiso</c>.</summary>
     private static Result<IReadOnlyList<CandidatoIncorporacionCarteraDto>> SinPermiso() =>
         Result.Fallo<IReadOnlyList<CandidatoIncorporacionCarteraDto>>(ErroresSolicitudCartera.SinPermiso);

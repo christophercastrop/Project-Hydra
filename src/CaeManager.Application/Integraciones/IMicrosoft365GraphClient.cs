@@ -165,6 +165,11 @@ public interface IMicrosoft365GraphClient
     /// El valor es el Id inmutable del correo que salió cuando Graph lo da (la respuesta con marca); null por /reply, que
     /// responde sin cuerpo.
     /// </para>
+    /// <para>
+    /// La llamada que entrega el correo no atiende a <paramref name="cancellationToken"/>, que se comprueba justo antes. Si
+    /// Graph pudo aceptarlo sin confirmarlo, el error es <see cref="EnvioIncierto.Correo"/>: no se repite a ciegas ni se
+    /// borra el borrador.
+    /// </para>
     /// </summary>
     Task<Result<string?>> EnviarRespuestaAsync(
         string accessToken, BuzonGraph buzon, string mensajeExternoIdOrigen, string cuerpoHtml,
@@ -182,6 +187,7 @@ public interface IMicrosoft365GraphClient
     /// no lee repositorios: la regla sigue en Application y aquí solo se respeta el orden.
     /// </para>
     /// <paramref name="contenidoIaRevisada"/>: la misma cabecera que en <see cref="EnviarRespuestaAsync"/>, en el borrador.
+    /// La cancelación y el resultado incierto, también como allí.
     /// </summary>
     Task<Result<MensajeEnviadoGraphDto>> EnviarNuevoMensajeAsync(
         string accessToken, BuzonGraph buzon, IReadOnlyList<string> destinatarios, string asunto, string cuerpoHtml,

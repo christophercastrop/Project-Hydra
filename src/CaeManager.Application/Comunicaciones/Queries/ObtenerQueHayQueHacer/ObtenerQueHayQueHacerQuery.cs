@@ -64,7 +64,11 @@ public enum OrigenTareaPorHacer
 }
 
 /// <summary>De dónde sale la tarea: el mensaje, la Visita o la Gestión, con su fecha y el remitente o el Centro.</summary>
-public record FuenteTareaPorHacer(OrigenTareaPorHacer Origen, Guid Id, DateOnly Fecha, string? Detalle = null);
+/// <param name="ConversacionId">
+/// Solo en un mensaje: su conversación, para poder abrirla. Quien recibe la tarea ya ha pasado la comprobación de acceso a ese hilo.
+/// </param>
+public record FuenteTareaPorHacer(
+    OrigenTareaPorHacer Origen, Guid Id, DateOnly Fecha, string? Detalle = null, Guid? ConversacionId = null);
 
 /// <summary>El canal principal del Centro: el nombre de la plataforma o las direcciones de correo.</summary>
 public record AccesoAlCentro(TipoCanalGestion Tipo, string Destino, string? Contacto);
@@ -154,7 +158,7 @@ public class ObtenerQueHayQueHacerQueryHandler(
             .LastOrDefault(m => !m.EsAutomatico && !m.EsRuidoSinConfirmar && m.EstadoEntrega != EstadoEntregaMensaje.Fallido);
         if (ultimo is { Direccion: DireccionMensaje.Entrante }
             && hilo.Estado is EstadoConversacion.Abierta or EstadoConversacion.Pendiente)
-            tareas.Add(new TareaPorHacerDto(TipoTareaPorHacer.ContestarMensaje, De(ultimo)));
+            tareas.Add(new TareaPorHacerDto(TipoTareaPorHacer.ContestarMensaje, De(hilo, ultimo)));
 
         AnadirPropuestas(hilo, tareas);
         if (viva) await AnadirVisitaPedidaAsync(hilo, tareas, cancellationToken);
@@ -171,7 +175,7 @@ public class ObtenerQueHayQueHacerQueryHandler(
             var faltanDatos = visita.CentroId is null || visita.FechaInicioSugerida is null;
             tareas.Add(new TareaPorHacerDto(
                 faltanDatos ? TipoTareaPorHacer.AveriguarDatosDeVisitaPropuesta : TipoTareaPorHacer.RevisarVisitaPropuesta,
-                De(mensaje), visita.CentroId, visita.CentroNombre, Fecha: visita.FechaInicioSugerida));
+                De(hilo, mensaje), visita.CentroId, visita.CentroNombre, Fecha: visita.FechaInicioSugerida));
         }
 
         // La repetición se descarta ítem a ítem, antes de fundir: en un mensaje mixto, lo ya reclamado no vuelve a pedirse.
@@ -184,7 +188,7 @@ public class ObtenerQueHayQueHacerQueryHandler(
                 : (Guid.Empty, Guid.Empty, x.Sugerencia.Id));
         foreach (var (mensaje, sugerencia) in gestiones)
             tareas.Add(new TareaPorHacerDto(
-                TipoTareaPorHacer.RevisarGestionPropuesta, De(mensaje),
+                TipoTareaPorHacer.RevisarGestionPropuesta, De(hilo, mensaje),
                 TrabajadorId: sugerencia.TrabajadorId, TrabajadorNombre: sugerencia.TrabajadorNombre,
                 TipoDocumentoId: sugerencia.TipoDocumentoId, TipoDocumentoNombre: sugerencia.TipoDocumentoNombre));
     }
@@ -212,7 +216,7 @@ public class ObtenerQueHayQueHacerQueryHandler(
                 .AnyAsync(s => mensajeIds.Contains(s.MensajeId), cancellationToken))
             return;
 
-        tareas.Add(new TareaPorHacerDto(TipoTareaPorHacer.AnotarVisitaPedida, De(primero)));
+        tareas.Add(new TareaPorHacerDto(TipoTareaPorHacer.AnotarVisitaPedida, De(hilo, primero)));
     }
 
     private async Task AnadirVisitasAsync(
@@ -328,8 +332,8 @@ public class ObtenerQueHayQueHacerQueryHandler(
             : new AccesoAlCentro(canal.Tipo, destino, canal.NombreContacto);
     }
 
-    private static FuenteTareaPorHacer De(MensajeDetalleDto mensaje) =>
-        new(OrigenTareaPorHacer.Mensaje, mensaje.Id, Dia(mensaje.FechaUtc), mensaje.Remitente);
+    private static FuenteTareaPorHacer De(ConversacionDetalleDto hilo, MensajeDetalleDto mensaje) =>
+        new(OrigenTareaPorHacer.Mensaje, mensaje.Id, Dia(mensaje.FechaUtc), mensaje.Remitente, hilo.Id);
 
     private static DateOnly Dia(DateTime utc) => DateOnly.FromDateTime(utc.EnHoraPeninsular());
 }

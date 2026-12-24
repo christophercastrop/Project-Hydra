@@ -1,0 +1,66 @@
+/* El lateral mide 300 px: nombres de fichero y direcciones largas tienen que partirse, no desbordar. */
+.como-se-entra {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    overflow-wrap: anywhere;
+}
+
+.como-se-entra section {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+}
+
+.como-se-entra section + section {
+    border-top: 1px solid var(--color-border);
+    padding-top: var(--space-4);
+}
+
+.como-se-entra h3,
+.como-se-entra h4,
+.como-se-entra p,
+.como-se-entra ul {
+    margin: 0;
+}
+
+.como-se-entra h3 {
+    font: var(--font-label-md);
+    color: var(--color-text-muted);
+}
+
+.como-se-entra h4 {
+    font: var(--font-label-md);
+    margin-top: var(--space-2);
+}
+
+.como-se-entra ul {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: 0;
+    list-style: none;
+}
+
+.como-se-entra li {
+    display: flex;
+    flex-direction: column;
+}
+
+.como-se-entra-destacado {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    font-weight: 600;
+}
+
+.como-se-entra-ausente,
+.como-se-entra-ayuda {
+    color: var(--color-text-muted);
+}
+
+.como-se-entra-ayuda {
+    font: var(--font-body-sm);
+}

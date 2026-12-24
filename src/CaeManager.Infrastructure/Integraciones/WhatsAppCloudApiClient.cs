@@ -8,6 +8,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Polly.Timeout;
 
 namespace CaeManager.Infrastructure.Integraciones;
 
@@ -29,8 +30,8 @@ public class WhatsAppCloudApiClient(
     private readonly TimeProvider _reloj = reloj ?? TimeProvider.System;
 
     /// <summary>
-    /// Meta no respondió dentro del plazo. En un envío el resultado es incierto, así que el texto no invita a
-    /// reintentar.
+    /// Meta no respondió dentro del plazo al descargar un adjunto. En un envío el resultado es
+    /// <see cref="EnvioIncierto"/>.
     /// </summary>
     private static readonly Error ErrorTiempoAgotado =
         Error.Crear("Integraciones.WhatsApp.TiempoAgotado", "Meta no respondió a tiempo.");
@@ -241,22 +242,25 @@ public class WhatsAppCloudApiClient(
         };
         peticion.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenAcceso);
 
+        // Desde aquí no se atiende a la cancelación: cortada a medias no se sabría si salió, y la acota el plazo HTTP.
+        cancellationToken.ThrowIfCancellationRequested();
         try
         {
             using var respuesta = await httpClient.EnviarConPlazoDeCuerpoAsync(
-                peticion, _reloj, cancellationToken, leerCuerpoDeExito: false);
+                peticion, _reloj, CancellationToken.None, leerCuerpoDeExito: false);
             if (!respuesta.IsSuccessStatusCode)
             {
-                var (codigo, subcodigo, tipo, idTraza) = await DiagnosticoErrorMetaAsync(respuesta.Content, cancellationToken);
+                var (codigo, subcodigo, tipo, idTraza) = await DiagnosticoErrorMetaAsync(respuesta.Content, CancellationToken.None);
                 logger.LogError(
                     "Meta devolvió {StatusCode} al enviar WhatsApp por la línea {PhoneNumberId} (código {CodigoMeta}, subcódigo {SubcodigoMeta}, tipo {TipoMeta}, fbtrace_id {FbtraceId}).",
                     (int)respuesta.StatusCode, phoneNumberId, codigo, subcodigo, tipo, idTraza);
-                return Result.Fallo<string?>(Error.Crear(
-                    "Integraciones.WhatsApp.ErrorEnvio", "No pudimos enviar el mensaje de WhatsApp."));
+                return Result.Fallo<string?>(ReintentoSinRepetirEnvios.EsRespuestaIncierta(respuesta.StatusCode)
+                    ? EnvioIncierto.WhatsApp
+                    : Error.Crear("Integraciones.WhatsApp.ErrorEnvio", "No pudimos enviar el mensaje de WhatsApp."));
             }
 
             // Meta ya lo aceptó: sin identificador sigue enviado. Darlo por fallido invitaría a mandarlo otra vez.
-            var wamid = await LeerWamidAsync(respuesta.Content, cancellationToken);
+            var wamid = await LeerWamidAsync(respuesta.Content, CancellationToken.None);
             if (wamid is null)
                 logger.LogWarning(
                     "Meta aceptó un WhatsApp por la línea {PhoneNumberId}, pero no se pudo leer su identificador: no se podrá seguir su entrega.",
@@ -267,14 +271,16 @@ public class WhatsAppCloudApiClient(
         {
             logger.LogError("Fallo de red al enviar WhatsApp por la línea {PhoneNumberId}. {Diagnostico}",
                 phoneNumberId, DiagnosticoExcepcion.Describir(ex));
-            return Result.Fallo<string?>(Error.Crear("Integraciones.WhatsApp.ErrorRed", "No pudimos conectar con Meta."));
+            return Result.Fallo<string?>(ReintentoSinRepetirEnvios.FalloAntesDeEnviar(ex)
+                ? Error.Crear("Integraciones.WhatsApp.ErrorRed", "No pudimos conectar con Meta.")
+                : EnvioIncierto.WhatsApp);
         }
-        // Con un tiempo agotado no se sabe si Meta aceptó el mensaje.
-        catch (Exception ex) when (TiempoAgotadoDeProveedor.Es(ex, cancellationToken))
+        // Aquí no se atiende a ningún token: cualquier cancelación viene del transporte, y el mensaje pudo salir.
+        catch (Exception ex) when (ex is OperationCanceledException or TimeoutRejectedException)
         {
-            logger.LogError("Meta no respondió a tiempo al enviar WhatsApp por la línea {PhoneNumberId}. {Diagnostico}",
+            logger.LogError("Meta no respondió a tiempo al enviar WhatsApp por la línea {PhoneNumberId}: no se sabe si salió. {Diagnostico}",
                 phoneNumberId, DiagnosticoExcepcion.Describir(ex));
-            return Result.Fallo<string?>(ErrorTiempoAgotado);
+            return Result.Fallo<string?>(EnvioIncierto.WhatsApp);
         }
     }
 
