@@ -273,7 +273,7 @@ public partial class ContratosAccesoBajoRuntimeTests
         {
             "invitar al alta" => await InvitarAsync(version),
             "condiciones" => await new FijarCondicionesContratoAccesoCommandHandler(repo, cartera, pantalla, permiso,
-                new TransaccionDeComando(pantalla), cartera, pantalla, tenant, usuario)
+                new TransaccionDeComando(pantalla), cartera, pantalla, tenant, usuario, TimeProvider.System)
                 .Handle(new(id, new(Tipo: TipoContratoAcceso.Obra), version), CancellationToken.None),
             "cancelar" => await new CancelarContratoAccesoCommandHandler(repo, pantalla, cartera, pantalla, TimeProvider.System, permiso)
                 .Handle(new(id, version), CancellationToken.None),

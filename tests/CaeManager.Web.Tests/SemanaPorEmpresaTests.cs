@@ -477,7 +477,8 @@ public class SemanaPorEmpresaTests : BunitContext
         var reclamable = _empresa.Documentos[1];
         DocumentoSemanaDto EnPlantaNorte(DocumentoSemanaDto documento, DateOnly dia) => documento with
         {
-            Fecha = dia, Adelanto = new(documento.Fecha, [new(Guid.NewGuid(), "Planta Norte", dia)])
+            Fecha = dia,
+            Adelanto = new(documento.Fecha, [new(Guid.NewGuid(), "Planta Norte", dia)])
         };
         var recibido = new List<SemanaEmpresaDto>();
         var empresa = _empresa with

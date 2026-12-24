@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Configuracion;
@@ -62,7 +63,8 @@ public class CrearContratoAccesoAlcanceContratistaTests
 
     /// <summary>Lo que devuelve IAlcanceDatosService a un Gestor CAE con Asignación de Cartera solo sobre A.</summary>
     private AlcanceDatosServiceFalso CarteraSoloA() =>
-        new(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteA.Id], empresaIdsVisibles: [], subcontrataIdsVisibles: [_subcontrataA.Id]);
+        new(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteA.Id], empresaIdsVisibles: [], centroIdsVisibles: [_centroDeA.Id],
+            subcontrataIdsVisibles: [_subcontrataA.Id]);
 
     /// <summary>Quien da el alta, con el papel con el que opera el Tenant activo (B-02b).</summary>
     private sealed class Usuario(PapelActivo papel) : ICurrentUserService
@@ -77,15 +79,17 @@ public class CrearContratoAccesoAlcanceContratistaTests
 
     private Task<Result<Guid>> CrearAsync(
         Empresa contratista, IAlcanceDatosService alcance, PapelActivo papel = PapelActivo.TenantDeOrigen, Guid? tenantSesion = null,
-        bool sinTenant = false) =>
+        bool sinTenant = false, string? nombre = "Segundo contrato",
+        Func<CrearContratoAccesoCommand, CrearContratoAccesoCommand>? ajustar = null) =>
         new CrearContratoAccesoCommandHandler(
                 _repositorio, _centros, _empresas, _contratos, alcance, new Usuario(papel),
                 new TenantActualFijo(sinTenant ? null : tenantSesion ?? _tenant), _unitOfWork, new AutorizacionInboundQuePermite(),
                 new TransaccionDeComandoFalsa(), new Requisitos.CatalogoBaseQueryContextFalso(),
                 new RetirarConFechaCommandsTests.ActividadesFalsas(), TimeProvider.System,
-                new SinRiesgosDeOrigen(), new ActorAuditoriaFijoFalso(), new Common.AlcanceMemoizadoFalso(alcance))
-            .Handle(new CrearContratoAccesoCommand(_clienteA.Id, _centroDeA.Id, contratista.Id, Inicio, null, null,
-                ContactoNombre: "Javier Lacasa Pérez", ContactoCorreo: "administracion@contratista.example"), CancellationToken.None);
+                new SinRiesgosDeOrigen(), new ActorAuditoriaFijoFalso(), new Common.AlcanceMemoizadoFalso(alcance), requisitos: null!)
+            .Handle((ajustar ?? (c => c))(new CrearContratoAccesoCommand(_clienteA.Id, _centroDeA.Id, contratista.Id, Inicio, null, null,
+                ContactoNombre: "Javier Lacasa Pérez", ContactoCorreo: "administracion@contratista.example")
+            { Nombre = nombre }), CancellationToken.None);
 
     private void DebeRechazarseSinNombrarla(Result<Guid> resultado, Empresa contratista)
     {
@@ -103,6 +107,65 @@ public class CrearContratoAccesoAlcanceContratistaTests
         resultado.EsExitoso.Should().BeTrue();
         _repositorio.Contratos.Should().ContainSingle().Which.EmpresaContratistaId.Should().Be(contratista.Id);
         _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    // ── Nombre del contrato y contrato general del Centro ────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Un_segundo_contrato_en_vigor_en_el_mismo_Centro_exige_nombre_y_el_primero_no()
+    {
+        DebeGuardarse(await CrearAsync(_sinRol, new AlcanceDatosServiceFalso(), PapelActivo.Inbound, nombre: null), _sinRol);
+
+        var primero = TenantDeEntidad.Fijar(ContratoAcceso.Crear(_clienteA.Id, _centroDeA.Id, _sinRol.Id, Inicio, null, null), _tenant);
+        _contratos.ListaContratos.Add(primero);
+        (await CrearAsync(_sinRol, new AlcanceDatosServiceFalso(), PapelActivo.Inbound, nombre: "  "))
+            .Error.Should().Be(ContratoAccesoErrores.NombreObligatorio);
+
+        primero.Finalizar(Inicio.AddDays(1));
+        (await CrearAsync(_sinRol, new AlcanceDatosServiceFalso(), PapelActivo.Inbound, nombre: null)).EsExitoso.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Asignar_al_contrato_general_toma_sus_terminos_y_no_repite_Empresa_contratista()
+    {
+        var condiciones = new CondicionesContratoAccesoDatos(CupoTrabajadores: 12, MotivoCupo: "Aforo").ADominio().Valor;
+        var general = TenantDeEntidad.Fijar(ContratoAcceso.Crear(_clienteA.Id, _centroDeA.Id, _subcontrataA.Id, Inicio,
+            new DateOnly(2099, 12, 31), null, condiciones, nombre: "Mantenimiento de la planta", general: true), _tenant);
+        _repositorio.Contratos.Add(general);
+        CrearContratoAccesoCommand AlGeneral(CrearContratoAccesoCommand c) =>
+            c with { AsignarAContratoGeneralId = general.ContratoGeneralId, FechaInicio = Inicio.AddYears(1), Nombre = "Otro" };
+
+        (await CrearAsync(_sinRol, new AlcanceDatosServiceFalso(), PapelActivo.Inbound, ajustar: AlGeneral)).EsExitoso.Should().BeTrue();
+
+        var asignada = _repositorio.Contratos.Single(c => c.EmpresaContratistaId == _sinRol.Id);
+        asignada.ContratoGeneralId.Should().Be(general.ContratoGeneralId);
+        asignada.Nombre.Should().Be("Mantenimiento de la planta");
+        (asignada.FechaInicio, asignada.FechaFin, asignada.CupoTrabajadores).Should().Be((general.FechaInicio, general.FechaFin, 12));
+
+        (await CrearAsync(_sinRol, new AlcanceDatosServiceFalso(), PapelActivo.Inbound, ajustar: AlGeneral))
+            .Error.Should().Be(ContratoAccesoErrores.EmpresaYaEnGeneral);
+    }
+
+    [Theory]
+    [InlineData("otro Tenant")]
+    [InlineData("otro Centro")]
+    [InlineData("cerrado")]
+    [InlineData("inexistente")]
+    public async Task Un_contrato_general_ajeno_cerrado_o_inexistente_responde_lo_mismo(string caso)
+    {
+        var general = TenantDeEntidad.Fijar(ContratoAcceso.Crear(_clienteA.Id, caso == "otro Centro" ? Guid.NewGuid() : _centroDeA.Id,
+            _subcontrataA.Id, Inicio, null, null, general: true), caso == "otro Tenant" ? Guid.NewGuid() : _tenant);
+        if (caso == "cerrado")
+            general.Finalizar(Inicio.AddDays(1));
+        if (caso != "inexistente")
+            _repositorio.Contratos.Add(general);
+
+        var resultado = await CrearAsync(_sinRol, new AlcanceDatosServiceFalso(), PapelActivo.Inbound,
+            ajustar: c => c with { AsignarAContratoGeneralId = general.ContratoGeneralId });
+
+        resultado.Error.Should().Be(ContratoAccesoErrores.GeneralNoEncontrado);
+        _repositorio.Contratos.Should().NotContain(c => c.EmpresaContratistaId == _sinRol.Id);
+        _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
     private Empresa Por(string nombre) => nombre switch

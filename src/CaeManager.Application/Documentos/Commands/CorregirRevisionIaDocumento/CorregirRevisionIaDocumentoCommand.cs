@@ -71,11 +71,20 @@ public class CorregirRevisionIaDocumentoCommandHandler(
 
         // Solo se corrige la emisión: si el tipo no vence automáticamente, la
         // vigencia que ya tenía el documento —fecha, «no caduca» o sin
-        // confirmar— se conserva tal cual.
+        // confirmar— se conserva tal cual. Si vence automáticamente, se
+        // recalcula sin pasar de la fecha propia del documento ni del
+        // vencimiento que leyó la IA. Uno leído anterior a la emisión que
+        // confirma la persona es una lectura imposible y no cuenta.
+        var propia = CalculadoraEstadoDocumento.FechaVencimientoPropia(
+            documento.FechaEmision, documento.FechaVencimiento, tipoDocumento.VigenciaMeses);
+        var leida = revision.FechaVencimientoDetectada >= request.FechaEmision ? revision.FechaVencimientoDetectada : null;
         var vigencia = tipoDocumento.AplicaVencimientoAutomatico
-            ? VigenciaDocumento.DesdeFechaOpcional(
-                CalculadoraEstadoDocumento.CalcularFechaVencimiento(request.FechaEmision, tipoDocumento.VigenciaMeses))
+            ? CalculadoraEstadoDocumento.ResolverVigencia(
+                tipoDocumento.AplicaVencimientoAutomatico, tipoDocumento.VigenciaMeses, request.FechaEmision,
+                propia is null || leida < propia ? leida ?? propia : propia, noCaducaConfirmado: false)
             : documento.Vigencia;
+        if (EdicionDocumento.VencimientoAnteriorALaEmision(vigencia, request.FechaEmision) is { } fechasIncoherentes)
+            return Result.Fallo(fechasIncoherentes);
 
         documento.CorregirVigencia(request.FechaEmision, vigencia);
         revision.Resolver();

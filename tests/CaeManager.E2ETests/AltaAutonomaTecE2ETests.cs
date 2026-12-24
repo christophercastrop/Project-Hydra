@@ -37,31 +37,19 @@ public class AltaAutonomaTecE2ETests(WebAppFixtureAccesoFisico fixture)
     private async Task<string> DarDeAltaContratoAsync(IPage gestora)
     {
         await Ayudas.NavegarYEsperarAsync(gestora, $"{fixture.BaseUrl}/inbound/contratos");
-        await gestora.Locator("[data-keytip-contenedor=N]").GetByRole(AriaRole.Button, new() { Name = "Dar de alta", Exact = true }).ClickAsync();
-        var alta = gestora.GetByRole(AriaRole.Dialog);
-        await alta.GetByLabel("CIF o NIF", new() { Exact = true }).FillAsync(Cif);
-        await alta.GetByLabel("Razón social", new() { Exact = true }).FillAsync(Empresa);
+        var alta = await AltaContratoE2E.AbrirAsync(gestora);
 
-        // El alta de la Empresa contratista avanza directamente al paso del Centro.
-        var contacto = alta.Locator("[data-pieza=contacto-contratista]");
-        await contacto.GetByLabel("Nombre y apellidos").FillAsync("Elena Prueba Teruel");
-        await contacto.GetByLabel("Correo").FillAsync("alta@instalaciones-teruel.example");
-        await alta.GetByRole(AriaRole.Button, new() { Name = "Dar de alta Empresa contratista", Exact = true }).ClickAsync();
-        await alta.GetByLabel("Centro", new() { Exact = true }).SelectOptionAsync(
-            new SelectOptionValue { Label = $"{Centro} · Centros Delta Sur S.A." });
+        // Con el contacto escrito, el alta de la Empresa contratista avanza directamente al paso del contrato.
+        await AltaContratoE2E.RellenarContactoAsync(alta, "Elena Prueba Teruel", "alta@instalaciones-teruel.example");
+        await AltaContratoE2E.DarDeAltaEmpresaAsync(alta, Cif, Empresa);
         var hoy = Ayudas.HoyDeNegocio();
-        await Ayudas.RellenarFechaAsync(alta.GetByLabel("Inicio", new() { Exact = true }), hoy);
-        await Ayudas.RellenarFechaAsync(alta.GetByLabel("Fin", new() { Exact = true }), hoy.AddMonths(6));
-        await alta.GetByRole(AriaRole.Button, new() { Name = "Continuar", Exact = true }).ClickAsync();
-        await alta.GetByRole(AriaRole.Button, new() { Name = "Dar de alta contrato de acceso", Exact = true }).ClickAsync();
-        await Expect(alta).ToBeHiddenAsync(new() { Timeout = EsperaMs });
+        await AltaContratoE2E.TerminarAsync(alta, Centro, hoy, hoy.AddMonths(6));
 
-        var fila = gestora.GetByRole(AriaRole.Row, new() { Name = Empresa });
+        var fila = AltaContratoE2E.Filas(gestora, Empresa, Centro);
         await Expect(fila).ToContainTextAsync(Cif, new() { Timeout = EsperaMs });
-        await Expect(fila).ToContainTextAsync(Centro, new() { Timeout = EsperaMs });
-        await Expect(fila.GetByRole(AriaRole.Cell, new() { Name = "Activo", Exact = true })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
-        var contrato = await fila.GetAttributeAsync("data-contrato") ?? throw new InvalidOperationException("Falta el identificador del contrato.");
-        await fila.GetByRole(AriaRole.Link, new() { Name = Empresa, Exact = true }).ClickAsync();
+        await AltaContratoE2E.EsperarEstadoAsync(fila, "Activo");
+        var contrato = await AltaContratoE2E.IdAsync(fila);
+        await AltaContratoE2E.AbrirFichaAsync(fila);
         return contrato;
     }
 
