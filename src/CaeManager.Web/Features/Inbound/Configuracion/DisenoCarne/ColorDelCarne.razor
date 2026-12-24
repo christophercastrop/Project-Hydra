@@ -46,7 +46,7 @@
 
                 <fieldset class="cc-colores" disabled="@(SoloLectura || _guardando)">
                     <legend>@Textos["Elige"]</legend>
-                    @foreach (var color in Enum.GetValues<ColorCarne>())
+                    @foreach (var color in Colores)
                     {
                         <label class="cc-opcion" @key="color">
                             <input type="radio" name="color-carne" value="@color" checked="@(color == _color)" @onchange="() => Elegir(color)" />

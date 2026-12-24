@@ -15,6 +15,8 @@ namespace CaeManager.Web.Features.Inbound.Configuracion.DisenoCarne;
 /// </summary>
 public partial class ColorDelCarne
 {
+    private static readonly ColorCarne[] Colores = Enum.GetValues<ColorCarne>();
+
     [Inject] private IMediator Mediator { get; set; } = default!;
     [Inject] private ToastService ToastService { get; set; } = default!;
     [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
