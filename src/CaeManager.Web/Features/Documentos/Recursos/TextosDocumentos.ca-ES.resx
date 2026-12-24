@@ -755,4 +755,13 @@
   <data name="PlantillasTipoProduceAyuda" xml:space="preserve">
     <value>El document generat i signat acredita aquest tipus.</value>
   </data>
+  <data name="PlantillasPaginaCampoEtiqueta" xml:space="preserve">
+    <value>Pàgina</value>
+  </data>
+  <data name="PlantillasPaginaCampoOpcion" xml:space="preserve">
+    <value>Pàgina {0} de {1}</value>
+  </data>
+  <data name="PlantillasCentroSinPropietarioAyuda" xml:space="preserve">
+    <value>Tria abans a qui pertany el document per veure els seus centres.</value>
+  </data>
 </root>

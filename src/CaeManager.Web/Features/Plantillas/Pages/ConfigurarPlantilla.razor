@@ -242,6 +242,16 @@
                                             }
                                         }
 
+                                        @if (_paginas.Count > 1)
+                                        {
+                                            <CampoSelect Etiqueta="@TextosDocumentos["PlantillasPaginaCampoEtiqueta"]" Valor="@sel.Pagina.ToString(CultureInfo.InvariantCulture)" ValorChanged="v => CambiarPaginaDelCampo(sel, v)">
+                                                @foreach (var pagina in _paginas)
+                                                {
+                                                    <option value="@pagina.NumeroPagina">@TextosDocumentos["PlantillasPaginaCampoOpcion", pagina.NumeroPagina, _paginas.Count]</option>
+                                                }
+                                            </CampoSelect>
+                                        }
+
                                         @if (_formatoOrigen == FormatoOrigenPlantilla.PdfConCampos)
                                         {
                                             <div class="editor-plantilla-grupo-campo">
@@ -330,7 +340,7 @@
                             }
                             else if (_ambitoAplicacion == AmbitoAplicacion.Empresa)
                             {
-                                <CampoSelect Etiqueta="Empresa" Valor="@(_ownerIdGeneracion?.ToString() ?? "")" ValorChanged="v => _ownerIdGeneracion = Guid.TryParse(v, out var id) ? id : null">
+                                <CampoSelect Etiqueta="Empresa" Valor="@(_ownerIdGeneracion?.ToString() ?? "")" ValorChanged="CambiarPropietarioDelCentroAsync">
                                     <option value="">— Selecciona —</option>
                                     @foreach (var empresa in _empresasDisponibles)
                                     {
@@ -340,7 +350,7 @@
                             }
                             else
                             {
-                                <CampoSelect Etiqueta="Cliente" Valor="@(_ownerIdGeneracion?.ToString() ?? "")" ValorChanged="v => _ownerIdGeneracion = Guid.TryParse(v, out var id) ? id : null">
+                                <CampoSelect Etiqueta="Cliente" Valor="@(_ownerIdGeneracion?.ToString() ?? "")" ValorChanged="CambiarPropietarioDelCentroAsync">
                                     <option value="">— Selecciona —</option>
                                     @foreach (var cliente in _clientesDisponibles)
                                     {
@@ -349,13 +359,18 @@
                                 </CampoSelect>
                             }
 
-                            <CampoSelect Etiqueta="Centro (opcional)" Valor="@(_centroIdGeneracion?.ToString() ?? "")" ValorChanged="v => _centroIdGeneracion = Guid.TryParse(v, out var id) ? id : null">
+                            <CampoSelect Etiqueta="Centro (opcional)" Valor="@(_centroIdGeneracion?.ToString() ?? "")" ValorChanged="v => _centroIdGeneracion = Guid.TryParse(v, out var id) ? id : null"
+                                         Deshabilitado="FaltaElegirPropietarioDelCentro">
                                 <option value="">Sin centro</option>
-                                @foreach (var centro in _centrosDisponibles)
+                                @foreach (var centro in CentrosParaGenerar)
                                 {
                                     <option value="@centro.Id">@centro.Nombre — @centro.EmpresaRazonSocial</option>
                                 }
                             </CampoSelect>
+                            @if (FaltaElegirPropietarioDelCentro)
+                            {
+                                <p class="editor-plantilla-ayuda-campo">@TextosDocumentos["PlantillasCentroSinPropietarioAyuda"]</p>
+                            }
 
                             @{ var elementosManuales = _elementos.Where(e => e.FuenteDato == FuenteDatoPlantilla.Manual && e.IdReal is not null).ToList(); }
                             @if (elementosManuales.Count > 0)

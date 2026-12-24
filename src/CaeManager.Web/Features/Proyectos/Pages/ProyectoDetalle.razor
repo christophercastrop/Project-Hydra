@@ -153,6 +153,10 @@
                             {
                                 <EstadoVacio Titulo="@Textos["ErrorRequisitosEvento"]" />
                             }
+                            else if (_cargandoRequisitosEvento)
+                            {
+                                <EstadoCargando Filas="2" />
+                            }
                             else if (_requisitosEvento.Count == 0)
                             {
                                 <p class="proyecto360-requisitos-vacio">@Textos["VacioRequisitosEvento"]</p>
@@ -173,6 +177,8 @@
                                     }
                                 </ul>
                             }
+                            @if (!_cargandoRequisitosEvento)
+                            {
                             <SoloConEscritura>
                                 <CampoSelect Etiqueta="@Textos["EtiquetaAnadirRequisito"]" Valor="@_tipoDocumentoAAnadir" ValorChanged="v => _tipoDocumentoAAnadir = v">
                                     <option value="">@Textos["OpcionElegirTipoDocumento"]</option>
@@ -188,6 +194,7 @@
                                     <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_guardandoRequisito" OnClick="GuardarPlantillaRequisitosAsync">@Textos["AccionGuardarPlantilla"]</Boton>
                                 }
                             </SoloConEscritura>
+                            }
                         </Tarjeta>
                     }
 

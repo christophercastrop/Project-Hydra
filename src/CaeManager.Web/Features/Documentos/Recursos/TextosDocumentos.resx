@@ -755,4 +755,13 @@
   <data name="PlantillasTipoProduceAyuda" xml:space="preserve">
     <value>El documento generado y firmado acredita este tipo.</value>
   </data>
+  <data name="PlantillasPaginaCampoEtiqueta" xml:space="preserve">
+    <value>Página</value>
+  </data>
+  <data name="PlantillasPaginaCampoOpcion" xml:space="preserve">
+    <value>Página {0} de {1}</value>
+  </data>
+  <data name="PlantillasCentroSinPropietarioAyuda" xml:space="preserve">
+    <value>Elige antes a quién pertenece el documento para ver sus centros.</value>
+  </data>
 </root>

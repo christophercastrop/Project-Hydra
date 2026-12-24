@@ -1,10 +1,12 @@
 ﻿using CaeManager.Web.Components.Layout;
 using AngleSharp.Dom;
 using Bunit;
+using CaeManager.Application.Centros;
 using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
 using CaeManager.Application.Clientes.Queries.ObtenerClientesParaSelector;
 using CaeManager.Application.Common;
 using CaeManager.Application.DocumentosIa.Common;
+using CaeManager.Application.Empresas.Queries.ObtenerCentrosConActividadDeEmpresa;
 using CaeManager.Application.Empresas.Queries.ObtenerEmpresasParaSelector;
 using CaeManager.Application.Plantillas.Commands.ConfirmarPlantillaDocumentoVersion;
 using CaeManager.Application.Plantillas.Commands.GuardarElementosPlantilla;
@@ -88,6 +90,7 @@ public partial class ConfigurarPlantillaEditorGen2Tests : BunitContext
             ObtenerTiposDocumentoQuery => (IReadOnlyList<TipoDocumentoListaDto>)[],
             ObtenerTrabajadoresParaSelectorQuery => (IReadOnlyList<TrabajadorSelectorDto>)[],
             ObtenerEmpresasParaSelectorQuery => (IReadOnlyList<EmpresaSelectorDto>)[],
+            ObtenerCentrosConActividadDeEmpresaQuery => (IReadOnlyList<CentroConActividadDto>)[],
             ObtenerPlantillaDocumentoVersionQuery => Version,
             DetectarCamposPlantillaQuery => Result.Exito((IReadOnlyList<PlantillaElementoCandidatoDto>)[]),
             GuardarElementosPlantillaCommand => GuardadoLanza

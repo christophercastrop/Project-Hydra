@@ -138,6 +138,11 @@ public class GenerarDocumentoIndividualCommandHandler(
             if (trabajadorId is { } idTrabajadorParaCentro
                 && !await asignacionRepositorio.ExisteActivaAsync(idTrabajadorParaCentro, centroId, cancellationToken))
                 return Fallo("Plantilla.TrabajadorSinAsignacionEnCentro", "Este trabajador no tiene una asignación activa en este centro.");
+
+            // El mismo criterio para los otros dos ámbitos: ver el Centro y ver al propietario por separado no los relaciona,
+            // y el PDF y su registro llevarían los datos del Centro de un tercero.
+            if (!await CentroEsDelPropietarioAsync(centro, plantilla.AmbitoAplicacion, request.OwnerId, cancellationToken))
+                return Fallo("Plantilla.CentroDeOtroPropietario", "Este centro no corresponde a la empresa o al cliente del documento. Elige uno de los suyos o genera el documento sin centro.");
         }
 
         if (plantilla.ClienteId is { } clienteIdDePlantilla
@@ -211,7 +216,8 @@ public class GenerarDocumentoIndividualCommandHandler(
         };
 
         var datosUtilizadosJson = JsonSerializer.Serialize(
-            valoresPorElemento.ToDictionary(par => par.Key.EtiquetaVisible, par => par.Value));
+            ConNombresDistintos(version.Elementos.Where(valoresPorElemento.ContainsKey).ToList())
+                .ToDictionary(par => par.Nombre, par => valoresPorElemento[par.Elemento]));
 
         // DEC-5 (propietario, 2026-09-02): "generar con aviso visible; bloquear
         // rompe lotes enteros por un campo". Se recorre version.Elementos y no
@@ -365,6 +371,53 @@ public class GenerarDocumentoIndividualCommandHandler(
         return roles
             .GroupBy(r => r.Rol)
             .ToDictionary(g => g.Key, g => contactos.First(c => c.Id == g.First().ContactoAgendaId).Nombre);
+    }
+
+    /// <summary>
+    /// El Centro elegido corresponde al propietario del documento. Para una Empresa: es la Empresa del Centro o emplea a algún
+    /// Trabajador con Asignación activa en él (una subcontrata trabaja en Centros cuya Empresa es otra; mismo criterio que
+    /// <c>ObtenerCentrosConActividadDeEmpresaQuery</c>). Para un Cliente empresarial: es su titular o la contratista principal
+    /// por la que se entra (<see cref="ContratistaPrincipalDelCentro"/>). En el ámbito Trabajador ya lo decidió su Asignación
+    /// activa en el Centro.
+    /// </summary>
+    private async Task<bool> CentroEsDelPropietarioAsync(
+        Centro centro, AmbitoAplicacion ambito, Guid propietarioId, CancellationToken cancellationToken) => ambito switch
+        {
+            AmbitoAplicacion.Trabajador => true,
+            AmbitoAplicacion.Empresa => centro.EmpresaId == propietarioId
+                || await EmpresaTieneTrabajadoresEnCentroAsync(propietarioId, centro.Id, cancellationToken),
+            _ => await centro.EsDelClienteEmpresarialAsync(
+                propietarioId, centrosContext.Centros, empresasContext.RelacionesEmpresariales, cancellationToken)
+        };
+
+    private async Task<bool> EmpresaTieneTrabajadoresEnCentroAsync(Guid empresaId, Guid centroId, CancellationToken cancellationToken)
+    {
+        var asignados = (await asignacionRepositorio.ObtenerActivasPorCentroAsync(centroId, cancellationToken))
+            .Select(a => a.TrabajadorId).Distinct().ToList();
+        return asignados.Count > 0
+            && await trabajadoresContext.Trabajadores.AnyAsync(
+                t => t.EmpresaId == empresaId && asignados.Contains(t.Id), cancellationToken);
+    }
+
+    /// <summary>
+    /// El nombre con el que cada campo entra en la instantánea: su etiqueta visible y, si otro campo anterior ya la lleva,
+    /// numerada («X», «X (2)»). La numeración salta las etiquetas que otro campo ya tiene escritas así, para que ese campo
+    /// conserve la suya. Se resuelve al generar y no al guardar la plantilla: las versiones confirmadas son inmutables.
+    /// </summary>
+    private static IEnumerable<(string Nombre, PlantillaElemento Elemento)> ConNombresDistintos(IReadOnlyList<PlantillaElemento> elementos)
+    {
+        var etiquetas = elementos.Select(e => e.EtiquetaVisible).ToHashSet(StringComparer.Ordinal);
+        var usados = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var elemento in elementos)
+        {
+            var nombre = elemento.EtiquetaVisible;
+            for (var numero = 2; usados.Contains(nombre) || (numero > 2 && etiquetas.Contains(nombre)); numero++)
+                nombre = $"{elemento.EtiquetaVisible} ({numero})";
+
+            usados.Add(nombre);
+            yield return (nombre, elemento);
+        }
     }
 
     private static string? ResolverValor(

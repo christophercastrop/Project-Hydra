@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CaeManager.Application.Plantillas.Commands.GenerarDocumentoIndividual;
+using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
@@ -154,6 +155,29 @@ public partial class GenerarDocumentoIndividualCommandHandlerTests
         var escenario = await ConstruirEscenarioCentroAsync(AmbitoAplicacion.Empresa);
 
         await ComprobarGeneradoAsync(escenario, escenario.EmpresaDelCentro.Id);
+    }
+
+    /// <summary>
+    /// Una Empresa también trabaja en un Centro cuya Empresa es otra: lo dicen las Asignaciones activas de sus Trabajadores.
+    /// Con la Asignación dada de baja deja de trabajar en él.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_Empresa_con_Trabajadores_asignados_en_el_Centro_genera_su_documento_con_el(bool asignacionActiva)
+    {
+        var escenario = await ConstruirEscenarioCentroAsync(AmbitoAplicacion.Empresa);
+        var trabajador = Trabajador.DeEmpresa(escenario.Ajena.Id, "Juan", "Pérez", "77189989B");
+        escenario.Entorno.Trabajadores.ListaTrabajadores.Add(trabajador);
+        var asignacion = new Asignacion(trabajador.Id, escenario.Centro.Id, new DateOnly(2026, 1, 1));
+        if (!asignacionActiva)
+            asignacion.DarDeBaja(new DateOnly(2026, 2, 1));
+        escenario.Entorno.Asignaciones.Asignaciones.Add(asignacion);
+
+        if (asignacionActiva)
+            await ComprobarGeneradoAsync(escenario, escenario.Ajena.Id);
+        else
+            await ComprobarRechazoSinArchivoAsync(escenario, escenario.Ajena.Id);
     }
 
     [Fact]

@@ -2,6 +2,7 @@
 using CaeManager.Application.Clientes.Queries.ObtenerClientesParaSelector;
 using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
+using CaeManager.Application.Empresas.Queries.ObtenerCentrosConActividadDeEmpresa;
 using CaeManager.Application.Empresas.Queries.ObtenerEmpresasParaSelector;
 using CaeManager.Application.Plantillas.Commands.ConfirmarPlantillaDocumentoVersion;
 using CaeManager.Application.Plantillas.Commands.CrearPlantillaDocumento;
@@ -256,7 +257,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
 
     protected override async Task OnInitializedAsync()
     {
-        _centrosDisponibles = await Mediator.Send(new ObtenerCentrosParaSelectorQuery());
+        _centrosDisponibles = await Mediator.Send(new ObtenerCentrosParaSelectorQuery(ConContratistaPrincipal: true));
         _clientesDisponibles = await Mediator.Send(new ObtenerClientesParaSelectorQuery());
         await CargarTiposDocumentoAsync();
 
@@ -649,6 +650,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
         _valoresNoReconocidos = [];
         _ownerIdGeneracion = null;
         _centroIdGeneracion = null;
+        _centrosConTrabajadoresDelPropietario = new HashSet<Guid>();
         _trabajadoresDisponibles = [];
         _empresasDisponibles = [];
         _valoresManualesPorIdReal.Clear();
@@ -674,6 +676,42 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
                 break;
                 // Cliente reutiliza _clientesDisponibles, ya cargado en OnInitializedAsync.
         }
+    }
+
+    /// <summary>Los Centros donde la Empresa propietaria tiene Trabajadores asignados, aunque la Empresa del Centro sea otra.</summary>
+    private IReadOnlySet<Guid> _centrosConTrabajadoresDelPropietario = new HashSet<Guid>();
+
+    /// <summary>
+    /// Los Centros que corresponden al propietario elegido, con la misma regla que GenerarDocumentoIndividualCommandHandler:
+    /// los de la Empresa o donde trabaja, o los del Cliente empresarial como titular o contratista principal. En el ámbito
+    /// Trabajador no se filtra: lo decide su Asignación activa, y el lote comparte un Centro entre varios Trabajadores.
+    /// </summary>
+    private IEnumerable<CentroSelectorDto> CentrosParaGenerar => _ambitoAplicacion switch
+    {
+        AmbitoAplicacion.Empresa => _centrosDisponibles.Where(c =>
+            _ownerIdGeneracion is { } id && (c.EmpresaId == id || _centrosConTrabajadoresDelPropietario.Contains(c.Id))),
+        AmbitoAplicacion.Cliente => _centrosDisponibles.Where(c =>
+            _ownerIdGeneracion is { } id && (c.ClienteEmpresarialId == id || c.ContratistaPrincipalId == id)),
+        _ => _centrosDisponibles
+    };
+
+    private bool FaltaElegirPropietarioDelCentro =>
+        _ambitoAplicacion is AmbitoAplicacion.Empresa or AmbitoAplicacion.Cliente && _ownerIdGeneracion is null;
+
+    /// <summary>El Centro elegido era del propietario anterior: se vacía con él y se ofrecen los del nuevo.</summary>
+    private async Task CambiarPropietarioDelCentroAsync(string valor)
+    {
+        _ownerIdGeneracion = Guid.TryParse(valor, out var id) ? id : null;
+        _centroIdGeneracion = null;
+        _centrosConTrabajadoresDelPropietario = new HashSet<Guid>();
+        if (_ambitoAplicacion != AmbitoAplicacion.Empresa || _ownerIdGeneracion is not { } empresaId)
+            return;
+
+        var carga = _cargaVigente;
+        var centros = await Mediator.Send(new ObtenerCentrosConActividadDeEmpresaQuery(empresaId), _ciclo.Token);
+        // Otra Empresa u otra versión elegidas mientras tanto: esta respuesta ya no es de lo que se ve.
+        if (EsVigente(carga) && _ownerIdGeneracion == empresaId)
+            _centrosConTrabajadoresDelPropietario = centros.Select(c => c.Id).ToHashSet();
     }
 
     private bool PuedeGenerar => !_generando && _ownerIdGeneracion is not null;
@@ -1057,6 +1095,21 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
         };
         _elementos.Add(nuevo);
         _idLocalSeleccionado = nuevo.IdLocal;
+    }
+
+    /// <summary>
+    /// Lleva la caja a otra página del PDF. Si no cabe donde estaba, porque las páginas pueden medir distinto, se arrima al
+    /// borde: fuera de la hoja no se podría volver a coger.
+    /// </summary>
+    private void CambiarPaginaDelCampo(ElementoEditor elemento, string valor)
+    {
+        if (!PuedeEditar || !int.TryParse(valor, out var numero)
+            || _paginas.FirstOrDefault(p => p.NumeroPagina == numero) is not { } pagina)
+            return;
+
+        elemento.Pagina = numero;
+        elemento.X = Math.Clamp(elemento.X, 0, Math.Max(0, pagina.AnchoPuntos - elemento.Ancho));
+        elemento.Y = Math.Clamp(elemento.Y, 0, Math.Max(0, pagina.AltoPuntos - elemento.Alto));
     }
 
     private void EliminarElemento(int idLocal)

@@ -1,8 +1,10 @@
 using AngleSharp.Dom;
 using Bunit;
+using CaeManager.Application.Centros;
 using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
 using CaeManager.Application.Clientes.Queries.ObtenerClientesParaSelector;
 using CaeManager.Application.Common;
+using CaeManager.Application.Empresas.Queries.ObtenerCentrosConActividadDeEmpresa;
 using CaeManager.Application.Empresas.Queries.ObtenerEmpresasParaSelector;
 using CaeManager.Application.Plantillas.Commands.GenerarDocumentoIndividual;
 using CaeManager.Application.Plantillas.Commands.GuardarElementosPlantilla;
@@ -63,6 +65,8 @@ public partial class ConfigurarPlantillaEditorGen2Tests
                     (IReadOnlyList<ClienteSelectorDto>)[new(PropietarioA, "A"), new(PropietarioB, "B")]),
                 ObtenerEmpresasParaSelectorQuery => Task.FromResult<object>(
                     (IReadOnlyList<EmpresaSelectorDto>)[new(PropietarioA, "A"), new(PropietarioB, "B")]),
+                ObtenerCentrosConActividadDeEmpresaQuery { EmpresaId: var empresa } => Task.FromResult<object>((IReadOnlyList<CentroConActividadDto>)
+                    (empresa == PropietarioA ? [new(CentroDondeASubcontrata, "Planta Este", "Titular", 3)] : [])),
                 GenerarDocumentoIndividualCommand => Task.FromResult<object>(
                     Result.Exito(new GenerarDocumentoIndividualResultadoDto(Guid.NewGuid(), Guid.NewGuid(), []))),
                 _ => null
@@ -72,7 +76,7 @@ public partial class ConfigurarPlantillaEditorGen2Tests
     }
 
     [Theory]
-    [InlineData(AmbitoAplicacion.Empresa, "Empresa", new[] { "Planta Norte — Montajes SL" })]
+    [InlineData(AmbitoAplicacion.Empresa, "Empresa", new[] { "Planta Norte — Montajes SL", "Planta Este — Montajes SL" })]
     [InlineData(AmbitoAplicacion.Cliente, "Cliente", new[] { "Planta Norte — Montajes SL", "Planta Este — Montajes SL" })]
     public async Task El_selector_de_Centro_solo_ofrece_los_del_propietario_elegido(
         AmbitoAplicacion ambito, string selectorPropietario, string[] deA)

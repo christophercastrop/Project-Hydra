@@ -22,6 +22,10 @@ src/CaeManager.Application/Centros/CalculoEstadoCentroService.cs :: ClienteId = 
 src/CaeManager.Application/Centros/ClienteEmpresarialDelCentro.cs :: ClienteId = 1
 src/CaeManager.Application/Centros/Commands/CrearCentro/CrearCentroCommand.cs :: ClienteId = 6
 src/CaeManager.Application/Centros/Commands/EditarCentro/EditarCentroCommand.cs :: ClienteId = 1
+# De quién es un Centro (titular o contratista principal anclada): las columnas legacy Centro.ClienteId y
+# RelacionEmpresarial.ClienteId se comparan solo aquí; el generador de documentos y el selector de Centros la usan sin
+# nombrarlas.
+src/CaeManager.Application/Centros/ContratistaPrincipalDelCentro.cs :: ClienteId = 4
 # Papel por Centro (DECISION_LOG 2026-11-08): compara la posición cliente de la Relación Empresarial anclada
 # (X, la contratista principal) con Centro.ClienteId (el titular) y filtra X por los Clientes empresariales
 # visibles; sin entidad nueva ni cambio de propiedad.
