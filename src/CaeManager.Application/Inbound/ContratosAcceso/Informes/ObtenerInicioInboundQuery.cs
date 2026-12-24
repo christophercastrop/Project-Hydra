@@ -2,7 +2,6 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
-using CaeManager.Application.Inbound.ContratosAcceso.Queries.ContarAsignacionesPendientes;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
@@ -14,9 +13,11 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Informes;
 [AreaDelEncargo("ContratosAcceso")]
 public sealed record ObtenerInicioInboundQuery : IRequest<InicioInboundDto?>;
 
-/// <summary>Los valores nulos significan que el contador no está disponible. Cada autorización cuenta en su Centro.</summary>
-public sealed record InicioInboundDto(DateOnly Dia, int? DocumentosPorValidar, ReclamacionesInicioInboundDto? Reclamaciones,
-    int AutorizacionesHoy, int? AsignacionesPorConfirmar);
+/// <summary>
+/// Los valores nulos significan que el contador no está disponible. Solo lleva lo que enseña el Inicio: cada contador de más
+/// se paga en cada visita.
+/// </summary>
+public sealed record InicioInboundDto(DateOnly Dia, int? DocumentosPorValidar, ReclamacionesInicioInboundDto? Reclamaciones);
 
 public sealed record ReclamacionesInicioInboundDto(int EmpresasConPendientes, int EmpresasConAvisos,
     int EmpresasDistintas, int ParticipacionesSinValorar);
@@ -48,7 +49,6 @@ public sealed class ObtenerInicioInboundQueryHandler(
         var clientesEmpresariales = (await ContratoAccesoAutorizacion.CarteraDeClientesEmpresarialesAsync(alcance, ct))?.ToHashSet();
         var centrosVisibles = (await alcance.ObtenerCentroIdsVisiblesAsync(ct))?.ToHashSet();
         var validar = await autorizacion.TieneAsync(CapacidadInbound.ValidarInbound, ct);
-        var gestionar = await autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, ct);
         int? documentos = null;
         ReclamacionesInicioInboundDto? reclamaciones = null;
         if (validar)
@@ -67,10 +67,6 @@ public sealed class ObtenerInicioInboundQueryHandler(
             reclamaciones = new(pendientes.Count, avisos.Count, pendientes.Union(avisos).Count(), listado.ParticipacionesSinValorar);
         }
 
-        var asignaciones = gestionar ? await mediador.Send(new ContarAsignacionesPendientesQuery(), ct) : null;
-        if (await mediador.Send(new ContarAutorizacionesHoyQuery(), ct) is not { } autorizaciones)
-            return null;
-
         // La cola usa una lectura entre Tenants con traza propia. No envolver las consultas en
         // una transacción común ni publicar un resumen que mezcle sesiones o días de negocio.
         invalidador.Invalidar();
@@ -80,11 +76,10 @@ public sealed class ObtenerInicioInboundQueryHandler(
             || !MismaCartera(centrosVisibles, await alcance.ObtenerCentroIdsVisiblesAsync(ct))
             || !await autorizacion.TieneAsync(CapacidadInbound.LeerInbound, ct)
             || validar != await autorizacion.TieneAsync(CapacidadInbound.ValidarInbound, ct)
-            || gestionar != await autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, ct)
             || !await mediador.Send(new LineaInboundVigenteQuery(), ct) || DiaDeNegocio.Hoy() != dia)
             return null;
 
-        return new(dia, disponibilidad.Habilitada ? documentos : null, reclamaciones, autorizaciones, asignaciones);
+        return new(dia, disponibilidad.Habilitada ? documentos : null, reclamaciones);
     }
 
     internal static bool MismaCartera(HashSet<Guid>? inicial, IReadOnlyList<Guid>? actual) =>

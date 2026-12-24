@@ -1060,6 +1060,23 @@ public class SelectorClienteActivoTests : BunitContext
         ];
     }
 
+    [Fact]
+    public async Task Una_empresa_gestionada_sin_papel_va_antes_de_los_grupos_para_no_leerse_como_de_uno()
+    {
+        var sinPapel = Guid.NewGuid();
+        DosPapelesSobreNorte();
+        _lista = [.. _lista, Gestionado(sinPapel, "Empresa Este")];
+        _listaPorPapel = [.. _listaPorPapel!, Gestionado(sinPapel, "Empresa Este")];
+        var cut = Renderizar(seleccionado: Sur);
+        await Abrir(cut);
+
+        var listas = cut.FindAll(".selector-tenant-panel .selector-tenant-lista").ToList();
+        var suya = listas.FindIndex(l => l.QuerySelector($"button[value='{sinPapel}']") is not null);
+        var primerGrupo = listas.FindIndex(l => l.GetAttribute("aria-labelledby") == "selector-tenant-acredita");
+
+        suya.Should().BeGreaterThanOrEqualTo(0).And.BeLessThan(primerGrupo);
+    }
+
     // D2 (Chris, 2026-11-19): los subtítulos del selector dicen qué hace la persona en esa empresa, no el nombre del producto ni el
     // modelo interno; lo que se ve y lo que se lee en voz alta (title, aria-label) va sin jerga.
     [Theory]
@@ -1076,8 +1093,9 @@ public class SelectorClienteActivoTests : BunitContext
             var cut = Renderizar(seleccionado: Sur);
             await Abrir(cut);
 
-            cut.FindAll(".selector-tenant-lista .selector-tenant-sub").Select(s => s.TextContent.Trim())
-                .Should().Equal(subOutbound, subInbound, subOutbound);
+            // Con los dos papeles el subtítulo encabeza el grupo, una vez, en lugar de repetirse en cada opción.
+            cut.FindAll(".selector-tenant-grupo-papel span").Select(s => s.TextContent.Trim())
+                .Should().Equal(subOutbound, subInbound);
 
             var panel = cut.Find(".selector-tenant-panel");
             var visible = panel.TextContent + " " + string.Join(" ",
@@ -1099,15 +1117,17 @@ public class SelectorClienteActivoTests : BunitContext
         var cut = Renderizar(seleccionado: Sur);
         await Abrir(cut);
 
-        cut.FindAll(".selector-tenant-lista .selector-tenant-papel").Select(p => p.TextContent.Trim())
-            .Should().BeEquivalentTo(["Acredita", "Valida", "Acredita"]);
+        // Con los dos servicios, el título del grupo dice el papel y las filas no repiten pastilla.
+        cut.FindAll(".selector-tenant-grupo-papel").Select(p => p.FirstChild!.TextContent.Trim()).Should().Equal("Acredita", "Valida");
+        cut.FindAll("[role=listbox][aria-labelledby=selector-tenant-acredita] [role=option]").Should().HaveCount(2);
+        cut.FindAll("[role=listbox][aria-labelledby=selector-tenant-valida] [role=option]").Should().ContainSingle();
+        cut.FindAll(".selector-tenant-lista .selector-tenant-papel").Should().BeEmpty();
 
         var inbound = FormularioDe(cut, Norte, ServicioCae.Inbound);
         inbound.Should().NotBeNull("la entrada Inbound de Empresa Norte envía servicio=Inbound");
         inbound!.GetAttribute("method").Should().Be("post");
         inbound.GetAttribute("action").Should().Be("/cuenta/cliente-activo");
         inbound.QuerySelector("input[name='__RequestVerificationToken']")!.GetAttribute("value").Should().Be("token-de-prueba");
-        inbound.QuerySelector(".selector-tenant-papel")!.TextContent.Trim().Should().Be("Valida");
         inbound.QuerySelector("button")!.GetAttribute("aria-label").Should().Be("Empresa Norte · Valida");
         FormularioDe(cut, Norte, ServicioCae.Outbound).Should().NotBeNull("la de Outbound es otra entrada del mismo Tenant");
 
@@ -1139,8 +1159,7 @@ public class SelectorClienteActivoTests : BunitContext
         cut.FindAll(".selector-tenant").Should().NotBeEmpty();
         await Abrir(cut);
 
-        cut.FindAll(".selector-tenant-lista .selector-tenant-papel").Select(p => p.TextContent.Trim())
-            .Should().BeEquivalentTo(["Acredita", "Valida"]);
+        cut.FindAll(".selector-tenant-grupo-papel").Select(p => p.FirstChild!.TextContent.Trim()).Should().Equal("Acredita", "Valida");
         FormularioDe(cut, Sur, ServicioCae.Inbound).Should().NotBeNull("la entrada Inbound envía servicio=Inbound al POST, que revalida");
     }
 
