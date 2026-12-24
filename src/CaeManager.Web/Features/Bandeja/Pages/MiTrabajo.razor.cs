@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using System.Globalization;
 using CaeManager.Application.Bandeja.Queries.ObtenerMiTrabajoAgregado;
 using CaeManager.Application.Operaciones.IncorporacionCartera.Queries;
+using CaeManager.Domain.Common;
 using CaeManager.Web.Components;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Layout;
@@ -595,9 +596,18 @@ public partial class MiTrabajo : CaeManager.Web.Components.PaginaInteractiva, ID
 
     private static string ClasePestana(bool activa) => "mi-trabajo-pestana" + (activa ? " mi-trabajo-pestana-activa" : "");
 
+    /// <summary>
+    /// «Rechazo anotado el dd/MM/yyyy», en hora peninsular. El instante guardado es el de la anotación en TALVEG, no la
+    /// fecha que dio la plataforma, y el texto lo dice. <c>null</c> sin fecha: no se pinta nada. Solo va en la fila y en su
+    /// detalle, nunca en la cabecera de un lote, cuyas filas pueden tener fechas distintas.
+    /// </summary>
+    private string? RotuloRechazo(DateTime? rechazadaEnUtc) => rechazadaEnUtc is { } instante
+        ? Textos["RechazoAnotadoEl", instante.EnHoraPeninsular().ToString("dd/MM/yyyy", Cultura)].Value
+        : null;
+
     private string ContextoFila(FilaMiTrabajo fila)
     {
-        var partes = new List<string?> { TipoItemBandejaUi.Texto(fila.Item) };
+        var partes = new List<string?> { TipoItemBandejaUi.Texto(fila.Item), RotuloRechazo(fila.Item.RechazadaEnUtc) };
         if (_agrupar == AgruparMiTrabajo.Severidad) partes.Add(fila.TenantNombre);
         if (!(_agrupar == AgruparMiTrabajo.Tenant && _orden == OrdenMiTrabajo.Cliente)) partes.Add(fila.Item.ClienteNombre);
         return string.Join(" · ", partes.Where(p => !string.IsNullOrWhiteSpace(p)));

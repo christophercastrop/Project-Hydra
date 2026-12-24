@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
@@ -42,6 +43,9 @@ public record RequisitoPlantillaDto(
     AmbitoDocumentoRequisito AmbitoDocumento,
     bool Activo)
 {
+    /// <summary>Nivel de la exigencia de origen: un requisito N1 no deja de bloquear el acceso, sea cual sea su origen.</summary>
+    public NivelExigencia NivelOrigen { get; init; }
+
     public bool BloqueaPago { get; init; }
     public string? BaseNormativa { get; init; }
     public string? ReferenciaNormativa { get; init; }

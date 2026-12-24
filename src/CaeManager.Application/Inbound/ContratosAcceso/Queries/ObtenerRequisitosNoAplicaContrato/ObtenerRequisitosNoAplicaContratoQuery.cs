@@ -94,7 +94,7 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
                 .Where(e => e.EstaVigente(hoy))
                 .ToList();
         // El tipo de cada respaldo registrado, por Id: el Documento pudo sustituirse después y sigue siendo el que se registró.
-        var respaldoIds = vigentes.Select(e => e.DocumentoRespaldoId).Distinct().ToList();
+        var respaldoIds = vigentes.Select(e => e.DocumentoRespaldoId).OfType<Guid>().Distinct().ToList();
         var tipoDeRespaldo = respaldoIds.Count == 0
             ? new Dictionary<Guid, Guid>()
             : await documentosContext.Documentos.AsNoTracking()
@@ -107,8 +107,8 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
                          .Select(t => new { t.Id, t.Nombre })
                          .ToDictionaryAsync(t => t.Id, t => t.Nombre, cancellationToken))
                 nombres[id] = nombre;
-        string? TipoDelRespaldo(Guid documentoId) =>
-            tipoDeRespaldo.TryGetValue(documentoId, out var tipoId) ? nombres.GetValueOrDefault(tipoId) : null;
+        string? TipoDelRespaldo(Guid? respaldo) =>
+            respaldo is { } documentoId && tipoDeRespaldo.TryGetValue(documentoId, out var tipoId) ? nombres.GetValueOrDefault(tipoId) : null;
 
         // El de todo el contrato primero; después, los de un sujeto concreto.
         var porRequisito = vigentes

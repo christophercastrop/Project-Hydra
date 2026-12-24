@@ -71,7 +71,7 @@ public class ConfirmacionAsignacionesDemoConcurrenteTests
                     BaseDatosPostgresDePruebas.FirmanteContextoRls));
             await using var decision = new CaeManagerDbContext(opciones.Options, servicios.GetRequiredService<IDataProtectionProvider>(), tenant);
             (await new DecisorAsignacionTrabajadorTceEnBase(decision).DecidirAsync(
-                rechazada.ContratoAccesoId, rechazada.Id, confirmar: false, superarCupo: false))
+                rechazada.ContratoAccesoId, rechazada.Id, confirmar: false))
                 .Should().Be(RespuestaDecisionAsignacion.Rechazada);
         });
 

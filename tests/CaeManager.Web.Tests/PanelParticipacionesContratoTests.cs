@@ -59,7 +59,7 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
     private async Task<IRenderedComponent<ContratoAccesoDetalle>> AbrirAsync(
         ParticipacionContratoAccesoDto[] filas, string rol = Roles.GestorCae, bool abierto = true, bool vinculado = false,
         bool notasVisibles = true, string? notas = null, EstadoContratoAcceso estado = EstadoContratoAcceso.Activo,
-        DateOnly? fin = null, IReadOnlyList<ActividadContratoDto>? actividades = null)
+        DateOnly? fin = null, IReadOnlyList<ActividadContratoDto>? actividades = null, Guid? contratoGeneral = null)
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         this.ConRolDeEscritura(rol);
@@ -77,7 +77,7 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
             _primera.FechaAlta, fin, abierto ? null : _hoy, abierto, abierto && (fin is null || fin >= _hoy),
             notasVisibles ? notas : null, Guid.NewGuid(),
             abierto ? estado : EstadoContratoAcceso.Finalizado, null, null, null, null, null, null, filas, Vinculado: vinculado)
-        { NotasVisibles = notasVisibles, Actividades = actividades };
+        { NotasVisibles = notasVisibles, Actividades = actividades, ContratoGeneralId = contratoGeneral };
         _mediador.NombresPorParticipacion[_primera.Id] = "Montajes";
         _mediador.Opciones = [
             new(_primera.EmpresaContratistaId, "Montajes", "B12345674"),
@@ -597,6 +597,29 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
 
         cut.Find("input[data-campo-fecha]:enabled").GetAttribute("value").Should().Be(MascaraFecha.Formatear(fin));
         cut.Find($"{CampoNotas}:enabled").GetAttribute("value").Should().Be("Enviada");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Cambiar_el_fin_de_un_contrato_general_avisa_de_que_vale_para_todas_sus_Empresas_contratistas(bool general)
+    {
+        var cut = await AbrirAsync([_primera], contratoGeneral: general ? Guid.NewGuid() : null);
+        await PulsarAsync(cut, "Editar fin y notas", Cabecera);
+
+        cut.FindAll("[role=dialog] [data-pieza=aviso-contrato-general]").Select(a => a.TextContent).Should().Equal(
+            general ? new[] { "Es el contrato general del Centro: la fecha de fin vale para todas sus Empresas contratistas." } : Array.Empty<string>());
+
+        // La Participación que impide acortar es de otra Empresa contratista del contrato general: aquí no se ve ninguna que choque.
+        _mediador.ResultadoEdicion = Result.Fallo(ContratoAccesoErrores.FinAnteriorAUnaParticipacion);
+        await FechaAsync(cut, _primera.FechaAlta);
+        await PulsarAsync(cut, "Guardar cambios", ".drawer-pie");
+
+        var texto = cut.Find("[role=dialog]").TextContent;
+        if (general)
+            texto.Should().Contain("otra de sus Empresas contratistas tiene una Participación");
+        else
+            texto.Should().NotContain("otra de sus Empresas contratistas");
     }
 
     [Fact]

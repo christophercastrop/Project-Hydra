@@ -158,7 +158,7 @@ public class AnalisisIaSinInstruccionBajoRuntimeTests
             var contexto = sp.GetRequiredService<CaeManagerDbContext>();
             var tenant = sp.GetRequiredService<ITenantActual>();
             return new VerificacionIaDocumentoService(
-                contexto, contexto, contexto, new AlmacenamientoFalso(), extraccion,
+                contexto, contexto, contexto, contexto, new AlmacenamientoFalso(), extraccion,
                 new RevisionIaDocumentoRepository(contexto), new AuditoriaExtraccionIaRepository(contexto),
                 sp.GetRequiredService<IInstruccionTratamientoIaService>(), tenant,
                 new TransaccionDocumentoBloqueado(contexto, tenant), contexto, sp.GetRequiredService<IPresupuestoMemoriaDocumentos>());

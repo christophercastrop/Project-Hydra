@@ -10,6 +10,11 @@
     transition: border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
 }
 
+/* La clase es la de CampoTexto, pero su CSS es aislado: hay que declararla también aquí. */
+.campo-input-error {
+    border-color: var(--color-danger-500);
+}
+
 .campo-textarea:focus {
     outline: var(--border-focus);
     outline-offset: -1px;

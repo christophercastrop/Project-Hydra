@@ -18,7 +18,7 @@ public class WhatsAppRegistroSinDatosPersonalesTests
 
     [Theory]
     [InlineData(false, "Integraciones.WhatsApp.ErrorEnvio", "400")]
-    [InlineData(true, "Integraciones.WhatsApp.ErrorRed", nameof(HttpRequestException))]
+    [InlineData(true, EnvioIncierto.Codigo, nameof(HttpRequestException))]
     public async Task El_fallo_de_envio_conserva_el_diagnostico_sin_datos_del_destinatario(
         bool falloDeRed, string codigo, string diagnostico)
     {

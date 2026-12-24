@@ -669,6 +669,9 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_reservar_lectura"] = "p_tipo text, p_contrato uuid, p_documento uuid",
             ["app_inbound_tce_asignaciones_del_contrato_v2"] = "p_contrato uuid, p_testigo uuid",
             ["app_inbound_tce_asignaciones_pendientes"] = "p_contratos uuid[]",
+            // Límites de Trabajadores (AnadeContratoGeneralYLimites): los que superaría una asignación del Tenant TEC a un contrato
+            // suyo. El Tenant sale del contexto firmado.
+            ["app_inbound_tec_limites_superados"] = "p_contrato uuid, p_trabajadores uuid[]",
             // B-29: la Información del Centro que lee el Tenant TEC, el PDF de una versión y su acuse. El Tenant TEC y el usuario
             // salen del contexto firmado; la versión no los elige. Las consume LectorInformacionCentroTecEnBase (PR 2).
             ["app_inbound_tec_informacion_centro"] = "",
@@ -882,6 +885,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_reservar_lectura(text,uuid,uuid)", "SELECT public.app_inbound_reservar_lectura('Listado', NULL, NULL)")]
     [InlineData("app_inbound_tce_asignaciones_del_contrato_v2(uuid,uuid)", "SELECT * FROM public.app_inbound_tce_asignaciones_del_contrato_v2(NULL, NULL)")]
     [InlineData("app_inbound_tce_asignaciones_pendientes(uuid[])", "SELECT public.app_inbound_tce_asignaciones_pendientes(NULL)")]
+    [InlineData("app_inbound_tec_limites_superados(uuid,uuid[])", "SELECT * FROM public.app_inbound_tec_limites_superados(NULL, NULL)")]
     [InlineData("app_inbound_tce_trabajador_asignado(uuid,uuid)", "SELECT public.app_inbound_tce_trabajador_asignado(NULL, NULL)")]
     public async Task Sin_propietario_que_evita_rls_la_lectura_falla_cerrada(string firma, string consulta)
     {
