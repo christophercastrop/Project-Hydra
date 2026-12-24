@@ -3,6 +3,7 @@ using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.TenantTec.Pages;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using FluentAssertions;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
@@ -134,7 +135,8 @@ public sealed class RequerimientosTenantTecOrdenYFiltrosTests : BunitContext
             Fila("Formación dos", EstadoRequerimientoTec.PendienteDeSubir, cliente: ClienteDos),
             Fila("Formación dos validada", EstadoRequerimientoTec.Validado, cliente: ClienteDos),
             Fila("Seguro dos", EstadoRequerimientoTec.PendienteDeSubir, cliente: ClienteDos));
-        cut.Find("[data-filtro-pantalla]").Input("Formación");
+        // El buscador avisa con retardo: se espera a que la lista se filtre.
+        await cut.Find("[data-filtro-pantalla]").InputAsync(new ChangeEventArgs { Value = "Formación" });
         cut.Find("[data-estado=PendienteDeSubir]").Click();
         await cut.WaitForAssertionAsync(() => Nombres(cut).Should().Equal("Formación dos", "Formación uno"), TimeSpan.FromSeconds(3));
 
@@ -147,7 +149,8 @@ public sealed class RequerimientosTenantTecOrdenYFiltrosTests : BunitContext
 
         Nombres(cut).Should().Equal("Formación dos");
         FiltroCliente(cut).Valor.Should().Be(ClienteDos);
-        cut.Find("[data-filtro-pantalla]").GetAttribute("value").Should().Be("Formación");
+        // El campo no vuelve a pintar lo tecleado (CampoTexto): la búsqueda puesta se ve en su chip.
+        cut.Markup.Should().Contain("Búsqueda: Formación");
         cut.Find("[data-estado=PendienteDeSubir]").GetAttribute("aria-pressed").Should().Be("true");
         cut.Find(".chips-filtros").TextContent.Should().Contain(ClienteDos);
         cut.Find(".limpiar-filtros-barra").Click();

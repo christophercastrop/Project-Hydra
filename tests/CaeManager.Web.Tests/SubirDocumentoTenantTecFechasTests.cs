@@ -109,6 +109,38 @@ public sealed class SubirDocumentoTenantTecFechasTests : BunitContext
         _subida.Recibida!.Vencimiento.Should().BeNull("vaciado a propósito es «sin vencimiento»");
     }
 
+    [Fact]
+    public void Un_vencimiento_anterior_a_la_emision_se_avisa_junto_a_su_campo_con_las_dos_fechas()
+    {
+        const string Aviso = "La fecha de vencimiento (01/01/2024) es anterior a la de emisión (02/01/2024). Corrige las fechas.";
+        var cut = Abrir();
+        Escribir(cut, 0, "02/01/2024");
+        Escribir(cut, 1, "01/01/2024");
+
+        cut.FindAll(".sub-campos .campo-mensaje-error").Should().ContainSingle().Which.TextContent.Should().Be(Aviso);
+        cut.FindAll(Campos)[1].GetAttribute("aria-invalid").Should().Be("true");
+        cut.FindAll(Campos)[0].HasAttribute("aria-invalid").Should().BeFalse();
+        Subir(cut).HasAttribute("disabled").Should().BeTrue();
+        Subir(cut).GetAttribute("title").Should().Be(Aviso);
+        cut.Find(".sub-comprobaciones").TextContent.Should().NotContain("ya está caducado");
+
+        Escribir(cut, 1, "02/01/2099");
+
+        cut.FindAll(".sub-campos .campo-mensaje-error").Should().BeEmpty();
+        Subir(cut).HasAttribute("disabled").Should().BeFalse("corregida la fecha se puede subir");
+    }
+
+    [Fact]
+    public void Un_vencimiento_igual_a_la_emision_pero_ya_pasado_no_se_avisa_como_anterior_a_ella()
+    {
+        var cut = Abrir();
+        Escribir(cut, 0, "02/01/2024");
+        Escribir(cut, 1, "02/01/2024");
+
+        cut.FindAll(".sub-campos .campo-mensaje-error").Should().BeEmpty();
+        cut.Find(".sub-comprobaciones").TextContent.Should().Contain("el documento ya está caducado");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

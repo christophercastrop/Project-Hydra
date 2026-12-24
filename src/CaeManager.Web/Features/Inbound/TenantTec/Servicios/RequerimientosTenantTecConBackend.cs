@@ -127,7 +127,9 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             Original: f.OriginalParaCotejo,
             OtroOriginalVigente: f.OtroOriginalVigente,
             ProblemaTipo: puedeSubir ? f.ProblemaTipoPropio : null,
-            Impedimento: ImpedimentoDe(f),
+            // Ya validado y sin nada que entregar, pedir que se retire un documento solo arriesgaría el validado. En salud no se
+            // distingue, para que la ficha no diga nada del veredicto.
+            Impedimento: estado == EstadoRequerimientoTec.Validado && !puedeSubir && !f.EsAptitudMedica ? null : ImpedimentoDe(f),
             InicioContrato: _inicios.TryGetValue(f.ContratoAccesoId, out var inicioContrato) ? inicioContrato : null,
             SeResuelveEnQuienLee: _seResuelvenEnQuienLee.Contains(f.ContratoAccesoId));
     }

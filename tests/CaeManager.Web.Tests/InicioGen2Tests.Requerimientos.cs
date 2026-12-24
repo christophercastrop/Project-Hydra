@@ -51,7 +51,7 @@ public partial class InicioGen2Tests
     /// <param name="respuesta">Las filas, o la tarea que las traerá.</param>
     private IRenderedComponent<Inicio> ConLecturaDeRequerimientos(object respuesta,
         string rol = Roles.Administrador, string cultura = "es-ES", bool esTec = true, ProximoVencimientoDto? proximo = null,
-        object? panorama = null)
+        int trabajadores = 1, object? panorama = null)
     {
         var registro = InboundServicios.Registrar(new ServiceCollection())
             .Select(d => d.ImplementationInstance).OfType<ComponenteDeInicio>()
@@ -64,7 +64,7 @@ public partial class InicioGen2Tests
             : panorama is Exception fallo ? throw fallo : panorama);
         Services.AddSingleton<ISender>(lector);
 
-        var cut = Renderizar(new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1 }, ProximoVencimiento = proximo },
+        var cut = Renderizar(new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = trabajadores }, ProximoVencimiento = proximo },
             rol: rol, cultura: cultura);
         cut.FindComponents<AvisoRequerimientosAlInicio>().Should().ContainSingle();
         filtro.Consultas.Should().Be(rol == Roles.Administrador ? 1 : 0);
@@ -97,6 +97,26 @@ public partial class InicioGen2Tests
         cut.Find(CierrePendiente + " a").GetAttribute("href").Should().Be("/inbound/requerimientos");
         cut.Find(CierrePendiente + " a").TextContent.Trim().Should().Be(enlace);
         cut.FindAll(CierrePendiente + " .inicio-cierre-marca-neutra").Should().ContainSingle("no es una buena noticia: sin marca de éxito");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Sin_datos_propios_todavia_Inicio_dice_lo_que_piden_los_contratos_de_acceso(bool pendiente)
+    {
+        const string SinDatos = "Este contexto todavía no tiene datos";
+        IReadOnlyList<RequerimientoTecDto> filas = pendiente ? [PendienteDeSubir()] : [];
+        var cut = ConLecturaDeRequerimientos(filas, trabajadores: 0);
+
+        if (pendiente)
+        {
+            cut.Markup.Should().NotContain(SinDatos);
+            Cierre(cut).Should().Be("Tienes 1 documento de tus contratos de acceso por gestionar.");
+        }
+        else
+        {
+            cut.Markup.Should().Contain(SinDatos, "control: sin nada pedido, la explicación de siempre");
+        }
     }
 
     [Fact]

@@ -57,8 +57,8 @@ public sealed class SubirDocumentoTenantTecVariosArchivosTests : BunitContext
     }
 
     [Theory]
-    [InlineData("Ana Pérez", EntidadRequerimientoTec.Trabajador, "es-ES", "Confirmo que los 2 archivos son páginas del mismo documento de Ana Pérez.")]
-    [InlineData("Contratista Uno S.L.", EntidadRequerimientoTec.Empresa, "es-ES", "Confirmo que los 2 archivos son páginas del mismo documento de Contratista Uno S.L..")]
+    [InlineData("Ana Pérez", EntidadRequerimientoTec.Trabajador, "es-ES", "Confirmo que los 2 archivos son páginas del mismo documento (Ana Pérez).")]
+    [InlineData("Contratista Uno S.L.", EntidadRequerimientoTec.Empresa, "es-ES", "Confirmo que los 2 archivos son páginas del mismo documento (Contratista Uno S.L.).")]
     [InlineData("Ana Pérez", EntidadRequerimientoTec.Trabajador, "ca-ES", "Confirmo que els 2 arxius són pàgines del mateix document (Ana Pérez).")]
     public void La_casilla_nombra_a_la_persona_o_Empresa_del_requerimiento(string referencia, EntidadRequerimientoTec entidad, string cultura, string texto)
     {
