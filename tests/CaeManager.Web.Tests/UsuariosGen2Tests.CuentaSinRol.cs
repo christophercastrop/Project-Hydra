@@ -1,3 +1,5 @@
+using Bunit;
+using CaeManager.Web.Components.DesignSystem;
 using FluentAssertions;
 using RolesIdentidad = CaeManager.Infrastructure.Identity.Roles;
 
@@ -19,10 +21,14 @@ public partial class UsuariosGen2Tests
 
         CampoPorEtiqueta(cut, "Rol").GetAttribute("value").Should().BeEmpty("no hay ningún rol preseleccionado");
         OpcionesDeRol(cut).Should().Contain(string.Empty).And.Contain(RolesIdentidad.Consulta);
+        var formulario = cut.FindComponent<DrawerFormulario>();
+        formulario.Instance.HayErroresDeCampo.Should().BeFalse("al abrir todavía no hay nada que corregir");
 
         await EscribirAsync(cut, "Nombre completo", "Ander Beitia Zabala");
         await GuardarAsync(cut);
 
+        formulario.Instance.HayErroresDeCampo.Should().BeTrue(
+            "el formulario necesita saber del error de campo para llevar el foco a él y no cerrarse al pulsar fuera");
         cut.Find(".drawer-cuerpo .campo-mensaje-error").TextContent.Should().Contain("Elige uno antes de guardar");
         CampoPorEtiqueta(cut, "Rol").GetAttribute("aria-invalid").Should().Be("true");
         cut.FindAll(".drawer-panel").Should().NotBeEmpty("el formulario sigue abierto");

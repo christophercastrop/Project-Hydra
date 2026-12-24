@@ -1,3 +1,5 @@
+using Bunit;
+using CaeManager.Application.Usuarios.Commands.CambiarActivacionUsuario;
 using FluentAssertions;
 using RolesIdentidad = CaeManager.Infrastructure.Identity.Roles;
 
@@ -28,6 +30,13 @@ public partial class UsuariosGen2Tests
         Fila(cut, "a.beitia@talveg.es").QuerySelectorAll(".menu-acciones-item")
             .Select(b => b.TextContent.Trim())
             .Should().Contain("Desactivar").And.NotContain("Reactivar");
+
+        await Fila(cut, "a.beitia@talveg.es").QuerySelectorAll(".menu-acciones-item")
+            .Single(b => b.TextContent.Trim() == "Desactivar").ClickAsync(new());
+        await ConfirmarDesactivacionAsync(cut);
+
+        _mediador.Enviadas.OfType<CambiarActivacionUsuarioCommand>()
+            .Should().ContainSingle().Which.Activar.Should().BeFalse("se pide desactivar, no reactivar");
     }
 
     [Fact]

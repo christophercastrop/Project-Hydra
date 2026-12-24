@@ -266,6 +266,7 @@
                  Titulo="@(_editandoId is null ? TextosUsuarios["AltaTitulo"].Value : TextosUsuarios["EditarTitulo"].Value)"
                  Subtitulo="@FilaEnEdicion?.NombreCompleto" BajoTitulo="@BajoTituloEdicion"
                  HayCambios="() => HayCambiosSinGuardar" Guardando="_guardando" MensajeError="@_mensajeErrorFormulario"
+                 HayErroresDeCampo="@(_errorRol is not null)"
                  MotivoGuardarDeshabilitado="@MotivoGuardarUsuarioDeshabilitado"
                  OnGuardar="GuardarAsync" AlDescartarPorNavegacion="CerrarFormulariosDescartandoAsync"
                  TextoGuardar="@TextoGuardarUsuario" TextoCancelar="@TextosUsuarios["FormularioCancelar"].Value">
