@@ -11,8 +11,7 @@ using CaeManager.Application.Bandeja.Queries.ObtenerBandejaAgrupada;
 using CaeManager.Application.Bandeja.Queries.ObtenerBandejaGestor;
 using CaeManager.Application.Common;
 using CaeManager.Application.Dashboard.Queries;
-using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
-using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerReclamacionesSinRespuesta;
 using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
 using CaeManager.Application.Tenants.Queries.ObtenerPerfilVocabularioActual;
@@ -1737,10 +1736,11 @@ public partial class InicioGen2Tests : BunitContext
         /// <summary>Empresas que el Gestor CAE puede pedir añadir a su cartera (el aviso de alcance cero de FS-06).</summary>
         public IReadOnlyList<CandidatoIncorporacionCarteraDto> Candidatos { get; init; } = [];
 
-        public List<DocumentoPendienteInboundDto> ColaInbound { get; } = [];
-        public Task<IReadOnlyList<DocumentoPendienteInboundDto>>? RespuestaColaInbound { get; set; }
-        public CancellationToken TokenColaInbound { get; private set; }
-        public List<Type> OperacionesValidacion { get; } = [];
+        public InicioInboundDto? InicioInbound { get; set; }
+        public Exception? FalloInicioInbound { get; set; }
+        public int ConsultasInicioInbound { get; private set; }
+        public Task<InicioInboundDto?>? InicioInboundPendiente { get; set; }
+        public CancellationToken TokenInicioInbound { get; private set; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -1748,15 +1748,14 @@ public partial class InicioGen2Tests : BunitContext
 
             switch (request)
             {
-                case MaterializarVeredictosInboundCommand:
-                    OperacionesValidacion.Add(request.GetType());
-                    return Task.FromResult((TResponse)(object)Result.Exito(0));
-                case ObtenerColaValidacionInboundQuery:
-                    OperacionesValidacion.Add(request.GetType());
-                    TokenColaInbound = cancellationToken;
-                    return RespuestaColaInbound is { } respuesta
-                        ? (Task<TResponse>)(object)respuesta
-                        : Task.FromResult((TResponse)(object)ColaInbound);
+                case ObtenerInicioInboundQuery:
+                    ConsultasInicioInbound++;
+                    TokenInicioInbound = cancellationToken;
+                    if (InicioInboundPendiente is { } pendiente)
+                        return (Task<TResponse>)(object)pendiente;
+                    return FalloInicioInbound is { } fallo
+                        ? Task.FromException<TResponse>(fallo)
+                        : Task.FromResult((TResponse)(object)InicioInbound!);
                 case ObtenerNombreCuentaQuery consulta:
                     IdNombreConsultado = consulta.UsuarioId;
                     if (NombreNoRegistrado)

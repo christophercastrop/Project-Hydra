@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="Titulo" xml:space="preserve"><value>Empresas contratistas</value></data>
+  <data name="Alta" xml:space="preserve"><value>Dar de alta Empresa contratista</value></data>
+  <data name="Buscador" xml:space="preserve"><value>Filtrar: Razón social o CIF</value></data>
+  <data name="Centro" xml:space="preserve"><value>Centro</value></data>
+  <data name="FiltroTodos" xml:space="preserve"><value>Todos</value></data>
+  <data name="FiltroEstadoAria" xml:space="preserve"><value>Filtrar por estado documental</value></data>
+  <data name="ChipBusqueda" xml:space="preserve"><value>Búsqueda: {0}</value></data>
+  <data name="ChipCentro" xml:space="preserve"><value>Centro: {0}</value></data>
+  <data name="QuitarFiltro" xml:space="preserve"><value>Quitar el filtro {0}</value></data>
+  <data name="SinFiltrosTitulo" xml:space="preserve"><value>Ninguna Empresa contratista coincide</value></data>
+  <data name="SinFiltrosDescripcion" xml:space="preserve"><value>Cambia la búsqueda o quita los filtros.</value></data>
+  <data name="QuitarFiltros" xml:space="preserve"><value>Quitar filtros</value></data>
+  <data name="SinEmpresas" xml:space="preserve"><value>Todavía no hay Empresas contratistas</value></data>
+  <data name="SinEmpresasDescripcion" xml:space="preserve"><value>Da de alta la primera. Después podrás crear sus contratos de acceso.</value></data>
+  <data name="ErrorCarga" xml:space="preserve"><value>No se han podido cargar las Empresas contratistas</value></data>
+  <data name="Reintentar" xml:space="preserve"><value>Reintentar</value></data>
+  <data name="ColEmpresa" xml:space="preserve"><value>Empresa contratista</value></data>
+  <data name="ColContratos" xml:space="preserve"><value>Contratos en vigor</value></data>
+  <data name="ColTrabajadores" xml:space="preserve"><value>Trabajadores</value></data>
+  <data name="ColCumplimiento" xml:space="preserve"><value>Cumplimiento</value></data>
+  <data name="ColEstado" xml:space="preserve"><value>Estado documental</value></data>
+  <data name="CopiarCif" xml:space="preserve"><value>Copiar el CIF de {0}</value></data>
+  <data name="EstadoPendiente" xml:space="preserve"><value>Pendiente</value></data>
+  <data name="EstadoAlDia" xml:space="preserve"><value>Al día</value></data>
+  <data name="EstadoSinContratos" xml:space="preserve"><value>Sin contratos en vigor</value></data>
+  <data name="MotivoUnRequisito" xml:space="preserve"><value>1 requisito sin cumplir</value></data>
+  <data name="MotivoVariosRequisitos" xml:space="preserve"><value>{0} requisitos sin cumplir</value></data>
+  <data name="EmpresaNoDisponible" xml:space="preserve"><value>Empresa no disponible</value></data>
+  <data name="CentroNoDisponible" xml:space="preserve"><value>Centro no disponible</value></data>
+  <data name="AbrirFicha" xml:space="preserve"><value>Abrir la ficha de {0}</value></data>
+  <data name="Cerrar" xml:space="preserve"><value>Cerrar</value></data>
+  <data name="FichaCif" xml:space="preserve"><value>CIF o NIF</value></data>
+  <data name="FichaActividad" xml:space="preserve"><value>Actividad (CNAE)</value></data>
+  <data name="FichaSpa" xml:space="preserve"><value>Servicio de prevención ajeno</value></data>
+  <data name="SinDato" xml:space="preserve"><value>Sin anotar</value></data>
+  <data name="FichaContratos" xml:space="preserve"><value>Contratos de acceso</value></data>
+  <data name="FichaSinContratos" xml:space="preserve"><value>Todavía no tiene contratos.</value></data>
+  <data name="FichaVigencia" xml:space="preserve"><value>Desde {0}</value></data>
+  <data name="FichaVigenciaHasta" xml:space="preserve"><value>Del {0} al {1}</value></data>
+  <data name="AltaTitulo" xml:space="preserve"><value>Dar de alta Empresa contratista</value></data>
+  <data name="AltaGuardar" xml:space="preserve"><value>Dar de alta</value></data>
+  <data name="AltaCancelar" xml:space="preserve"><value>Cancelar</value></data>
+  <data name="AltaCif" xml:space="preserve"><value>CIF o NIF</value></data>
+  <data name="AltaCifAyuda" xml:space="preserve"><value>Al escribirlo comprobamos si ya la tienes.</value></data>
+  <data name="AltaYaEnLista" xml:space="preserve"><value>Ya está en tu lista: {0}.</value></data>
+  <data name="AltaNoEnLista" xml:space="preserve"><value>No está en tu lista. Puedes darla de alta.</value></data>
+  <data name="AltaYaUsaTalveg" xml:space="preserve"><value>{0} ya usa TALVEG. Hemos rellenado sus datos.</value></data>
+  <data name="AltaRazonSocial" xml:space="preserve"><value>Razón social</value></data>
+  <data name="AltaActividad" xml:space="preserve"><value>Actividad de la Empresa contratista (CNAE)</value></data>
+  <data name="AltaActividadMarcador" xml:space="preserve"><value>Busca por código o actividad</value></data>
+  <data name="AltaActividadObligatoria" xml:space="preserve"><value>Elige la actividad para continuar.</value></data>
+  <data name="AltaSpa" xml:space="preserve"><value>Servicio de prevención ajeno (SPA)</value></data>
+  <data name="AltaSpaMarcador" xml:space="preserve"><value>Busca el SPA</value></data>
+  <data name="AltaSinSpa" xml:space="preserve"><value>No tiene SPA</value></data>
+  <data name="AltaSinSpaDescripcion" xml:space="preserve"><value>Lleva la prevención con medios propios</value></data>
+  <data name="AltaSpaCrear" xml:space="preserve"><value>Añadir «{0}», que no está en la lista</value></data>
+  <data name="AltaSpaObligatorio" xml:space="preserve"><value>Elige el SPA para continuar.</value></data>
+  <data name="AltaSinResultados" xml:space="preserve"><value>Sin resultados</value></data>
+  <data name="AltaObligatorioCif" xml:space="preserve"><value>Escribe el CIF o NIF.</value></data>
+  <data name="AltaObligatorioRazonSocial" xml:space="preserve"><value>Escribe la razón social.</value></data>
+  <data name="AltaError" xml:space="preserve"><value>No se ha podido dar de alta. Inténtalo de nuevo.</value></data>
+  <data name="AltaCreada" xml:space="preserve"><value>{0} dada de alta.</value></data>
+  <data name="AltaReutilizada" xml:space="preserve"><value>{0} ya existía: se conservan sus datos y no se guardan la actividad ni el SPA elegidos. Si no la ves en la lista, todavía no tiene un contrato de acceso que puedas ver.</value></data>
+  <data name="ColFicha" xml:space="preserve"><value>Ficha 360</value></data>
+</root>

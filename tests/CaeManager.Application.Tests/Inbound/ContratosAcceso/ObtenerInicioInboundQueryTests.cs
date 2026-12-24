@@ -38,15 +38,14 @@ public class ObtenerInicioInboundQueryTests
             new DisponibilidadColaInicioInbound(() => validacion)).Handle(new(), default);
 
     [Fact]
-    public async Task Reutiliza_los_cuatro_listados_y_cuenta_una_vez_cada_Empresa()
+    public async Task Reutiliza_la_cola_y_las_reclamaciones_y_cuenta_una_vez_cada_Empresa()
     {
         var resumen = await Leer();
 
-        resumen!.AutorizacionesHoy.Should().Be(2);
-        resumen.AsignacionesPorConfirmar.Should().Be(7);
-        resumen.DocumentosPorValidar.Should().Be(0);
+        resumen!.DocumentosPorValidar.Should().Be(0);
         resumen.Reclamaciones.Should().Be(new ReclamacionesInicioInboundDto(1, 2, 2, 1));
-        _consultas.Enviadas.OfType<ContarAutorizacionesHoyQuery>().Should().ContainSingle();
+        _consultas.Enviadas.Should().NotContain(q => q is ContarAutorizacionesHoyQuery || q is ContarAsignacionesPendientesQuery,
+            "el Inicio no enseña esos contadores y cada uno se paga en cada visita");
         _consultas.Enviadas.OfType<ObtenerReclamacionRequisitosInboundQuery>().Single().Modo.Should().Be(ModoAvisosVencimientoInbound.Proximos30Dias);
         _consultas.Enviadas.OfType<ObtenerColaValidacionInboundQuery>().Single().SinAntecedentesNiLotes.Should().BeTrue();
     }
@@ -67,8 +66,8 @@ public class ObtenerInicioInboundQueryTests
     public async Task Solo_lectura_omite_las_consultas_restringidas()
     {
         var resumen = await Leer(false, cartera: new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [_centro]));
-        resumen.Should().Be(new InicioInboundDto(DiaDeNegocio.Hoy(), null, null, 2, null));
-        _consultas.Enviadas.Should().OnlyContain(q => q is LineaInboundVigenteQuery || q is ContarAutorizacionesHoyQuery);
+        resumen.Should().Be(new InicioInboundDto(DiaDeNegocio.Hoy(), null, null));
+        _consultas.Enviadas.Should().OnlyContain(q => q is LineaInboundVigenteQuery);
     }
 
     [Theory]
@@ -221,7 +220,7 @@ public class ObtenerInicioInboundQueryTests
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             Enviadas.Add(request);
-            if (request is ContarAsignacionesPendientesQuery)
+            if (request is ObtenerReclamacionRequisitosInboundQuery)
                 AlContar?.Invoke();
             if (request is ObtenerColaValidacionInboundQuery)
                 AlAbrir?.Invoke();

@@ -933,23 +933,14 @@
   <data name="MenuAsignacionesPendientes" xml:space="preserve">
     <value>{0} asignaciones de trabajadores pendientes de decisión</value>
   </data>
-  <data name="MenuInboundContratos" xml:space="preserve">
-    <value>Contratos de acceso</value>
-  </data>
   <data name="MenuInboundValidacion" xml:space="preserve">
     <value>Documentos por validar</value>
   </data>
   <data name="MenuInboundBitacora" xml:space="preserve">
     <value>Bitácora de ingresos</value>
   </data>
-  <data name="MenuInboundCentros" xml:space="preserve">
-    <value>Mis centros</value>
-  </data>
   <data name="MenuInboundInformacionCentro" xml:space="preserve">
     <value>Información del Centro</value>
-  </data>
-  <data name="MenuInboundPlantillas" xml:space="preserve">
-    <value>Plantillas de requisitos</value>
   </data>
   <data name="MenuInboundReglasAviso" xml:space="preserve">
     <value>Reglas de aviso</value>
@@ -1019,5 +1010,44 @@
   </data>
   <data name="MenuInicio" xml:space="preserve">
     <value>Inicio</value>
+  </data>
+  <data name="MenuInboundConfiguracion" xml:space="preserve">
+    <value>Configuración</value>
+  </data>
+  <data name="MenuGrupoInboundAvisos" xml:space="preserve">
+    <value>Avisos y reglas</value>
+  </data>
+  <data name="SeccionConfiguracionValidacion" xml:space="preserve">
+    <value>Configuración</value>
+  </data>
+  <data name="SeccionPanelAriaEtiqueta" xml:space="preserve">
+    <value>Apartados de {0}</value>
+  </data>
+  <data name="SeccionGrupoQueSePide" xml:space="preserve">
+    <value>Qué se pide</value>
+  </data>
+  <data name="SeccionGrupoQuienEntra" xml:space="preserve">
+    <value>Quién entra</value>
+  </data>
+  <data name="SeccionRequisitos" xml:space="preserve">
+    <value>Requisitos</value>
+  </data>
+  <data name="SeccionRequisitosDescripcion" xml:space="preserve">
+    <value>Los documentos y sus reglas</value>
+  </data>
+  <data name="SeccionContratosAcceso" xml:space="preserve">
+    <value>Contratos de acceso</value>
+  </data>
+  <data name="SeccionContratosAccesoDescripcion" xml:space="preserve">
+    <value>Fechas y límites</value>
+  </data>
+  <data name="SeccionCentrosValidacion" xml:space="preserve">
+    <value>Centros</value>
+  </data>
+  <data name="SeccionCentrosValidacionDescripcion" xml:space="preserve">
+    <value>Cada Centro y sus contratos</value>
+  </data>
+  <data name="SeccionUsuariosDescripcion" xml:space="preserve">
+    <value>Personas y qué ve cada una</value>
   </data>
 </root>

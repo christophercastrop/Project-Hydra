@@ -1,0 +1,322 @@
+@page "/inbound/empresas-contratistas"
+@* Listado, ficha y alta de las Empresas contratistas de quien mira. El estado documental, el cumplimiento y los Trabajadores salen
+   del informe de cumplimiento, que solo trae datos a quien valida y solo cubre los contratos en vigor ya vinculados: sin dato o con
+   cobertura parcial la fila enseña «—», nunca cero ni «Al día». Un requisito pendiente conocido sí marca la fila como pendiente. *@
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits CaeManager.Web.Components.PaginaInteractiva
+@attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae},{CaeManager.Infrastructure.Identity.Roles.Consulta}")]
+@using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista
+@using CaeManager.Application.Inbound.ContratosAcceso.Informes
+@using CaeManager.Application.Inbound.ContratosAcceso.Queries.ListadoEmpresasContratistas
+@using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso
+@using CaeManager.Domain.Empresas
+@using CaeManager.Domain.Inbound.ContratosAcceso
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios
+@using CaeManager.Web.Features.Inbound.EmpresaContratista.Components
+@using CaeManager.Web.Features.Inbound.EmpresaContratista.Recursos
+@using CaeManager.Web.Recursos
+@using Microsoft.Extensions.Localization
+@inject MediatR.IMediator Mediator
+@inject ResolutorContratosAcceso Resolutor
+@inject ToastService ToastService
+@inject IStringLocalizer<TextosEmpresaContratista> Textos
+@inject IStringLocalizer<TextosComunes> Comunes
+
+<LimiteDeErrores Pagina="this">
+<PageTitle>@Textos["Titulo"] — @Marca.Nombre</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@($"{Textos["Titulo"]} — {Marca.Nombre}")" />
+
+<div class="contenedor-pagina lista-design">
+    <CabeceraListado Titulo="@Textos["Titulo"]" Contador="@(_cargando || _errorCarga ? null : _filas.Count)" Primaria="BotonAlta" />
+
+    @if (_cargando)
+    {
+        <EstadoCargando Filas="4" />
+    }
+    else if (_errorCarga)
+    {
+        <EstadoVacio Titulo="@Textos["ErrorCarga"]">
+            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["Reintentar"]</Boton></Accion>
+        </EstadoVacio>
+    }
+    else if (_filas.Count == 0)
+    {
+        <EstadoVacio NombreIcono="vacio" Titulo="@Textos["SinEmpresas"]" Descripcion="@Textos["SinEmpresasDescripcion"]" />
+    }
+    else
+    {
+        <section class="barra-filtros-pastillas" aria-label="@Comunes["FiltrarEstaPantalla"]">
+            <div class="barra-filtros-pastillas-fila">
+                <div class="barra-filtros-buscador-pantalla">
+                    <span class="barra-filtros-buscador-icono" aria-hidden="true"><Icono Nombre="buscar" Tamano="TamanoIcono.Pequeno" /></span>
+                    <CampoTexto Placeholder="@Textos["Buscador"]" Valor="@_busqueda" ValorChanged="v => _busqueda = v ?? string.Empty"
+                                aria-label="@Textos["Buscador"]" data-filtro-pantalla="" />
+                </div>
+                <PastillaFiltro Etiqueta="@Textos["Centro"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_centro"
+                                ValorChanged="v => _centro = v" Opciones="OpcionesCentro" />
+            </div>
+
+            <FranjaEstado Opciones="OpcionesEstado" Valor="@_estado" ValorChanged="v => _estado = v" Recuentos="Recuentos" TotalTodos="SinFiltroDeEstado.Count()"
+                          EtiquetaAccesible="@Textos["FiltroEstadoAria"]" />
+
+            @if (HayFiltrosActivos)
+            {
+                <div class="chips-filtros barra-filtros-lista-chips">
+                    <span class="chips-filtros-indicador" aria-hidden="true"><Icono Nombre="filtro" Tamano="TamanoIcono.Pequeno" /></span>
+                    @if (!string.IsNullOrWhiteSpace(_busqueda))
+                    {
+                        var chip = Textos["ChipBusqueda", _busqueda.Trim()].Value;
+                        <ChipFiltro Etiqueta="@chip" EtiquetaAccesible="@Textos["QuitarFiltro", chip]" OnQuitar="() => _busqueda = string.Empty" />
+                    }
+                    @if (_centro.Length > 0)
+                    {
+                        var chip = Textos["ChipCentro", _centro].Value;
+                        <ChipFiltro Etiqueta="@chip" EtiquetaAccesible="@Textos["QuitarFiltro", chip]" OnQuitar="() => _centro = string.Empty" />
+                    }
+                    <button type="button" class="limpiar-filtros-barra" @onclick="LimpiarFiltros">@Comunes["LimpiarTodo"]</button>
+                </div>
+            }
+        </section>
+
+        var visibles = Visibles;
+        @if (visibles.Count == 0)
+        {
+            <EstadoVacio NombreIcono="vacio" Titulo="@Textos["SinFiltrosTitulo"]" Descripcion="@Textos["SinFiltrosDescripcion"]">
+                <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="LimpiarFiltros">@Textos["QuitarFiltros"]</Boton></Accion>
+            </EstadoVacio>
+        }
+        else
+        {
+            <TarjetaListado>
+                <Contenido>
+                    <table class="tabla-datos" aria-label="@Textos["Titulo"]">
+                        <thead><tr>
+                            <th scope="col">@Textos["ColEmpresa"]</th>
+                            <th scope="col">@Textos["ColContratos"]</th>
+                            <th scope="col">@Textos["ColTrabajadores"]</th>
+                            <th scope="col">@Textos["ColCumplimiento"]</th>
+                            <th scope="col" class="col-estado">@Textos["ColEstado"]</th>
+                            <th scope="col" aria-label="@Textos["ColFicha"]"></th>
+                        </tr></thead>
+                        <tbody>
+                        @foreach (var fila in visibles)
+                        {
+                            <tr @key="fila.Empresa.Id" data-empresa="@fila.Empresa.Id">
+                                <td>
+                                    <span class="nombre-fila-entidad">@Nombre(fila.Empresa)</span>
+                                    @if (fila.Empresa.Cif is { Length: > 0 } cif)
+                                    {
+                                        <div class="inbound-secundario">
+                                            <BotonCopiar EnLinea="true" Valor="@cif" Texto="@cif" TerminoResaltado="@_busqueda"
+                                                         NombreAccesible="@Textos["CopiarCif", Nombre(fila.Empresa)]" />
+                                        </div>
+                                    }
+                                </td>
+                                <td>
+                                    @fila.Contratos.Count
+                                    @if (fila.Centros.Count > 0)
+                                    {
+                                        <div class="inbound-secundario">@string.Join(" · ", fila.Centros)</div>
+                                    }
+                                </td>
+                                <td data-trabajadores="">@(fila.Trabajadores?.ToString() ?? "—")</td>
+                                <td>
+                                    @if (fila.Porcentaje is { } porcentaje)
+                                    {
+                                        <BarraCumplimiento Porcentaje="porcentaje" Texto="@($"{porcentaje} %")" Etiqueta="@($"{porcentaje} %")" />
+                                    }
+                                    else
+                                    {
+                                        @("—")
+                                    }
+                                </td>
+                                <td class="col-estado">
+                                    @if (fila.Estado is { } estado)
+                                    {
+                                        <EstadoFila Tono="Tono(estado)" Texto="@TextoEstado(estado)" Correcto="estado == Estado.AlDia"
+                                                    Motivo="@Motivo(fila)" />
+                                    }
+                                    else
+                                    {
+                                        @("—")
+                                    }
+                                </td>
+                                <td><Boton360 Nombre="@Nombre(fila.Empresa)" OnClick="() => _ficha = fila.Empresa.Id" /></td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </Contenido>
+            </TarjetaListado>
+        }
+    }
+</div>
+
+@if (_filas.FirstOrDefault(f => f.Empresa.Id == _ficha) is { } abierta)
+{
+    <DrawerLectura Visible="true" VisibleChanged="v => _ficha = null" Titulo="@Nombre(abierta.Empresa)" TextoCerrar="@Textos["Cerrar"]"
+                   SoloConsulta="true">
+        @if (abierta.Empresa.RazonSocial is not null)
+        {
+            <dl data-pieza="ficha-empresa-contratista">
+                <dt>@Textos["FichaCif"]</dt>
+                <dd>@(abierta.Empresa.Cif ?? Textos["SinDato"].Value)</dd>
+                <dt>@Textos["FichaActividad"]</dt>
+                <dd>@Actividad(abierta.Empresa.Cnae)</dd>
+                <dt>@Textos["FichaSpa"]</dt>
+                <dd>@Spa(abierta.Empresa.OrganizacionSpa)</dd>
+            </dl>
+        }
+        <h3>@Textos["FichaContratos"]</h3>
+        @if (abierta.TodosLosContratos.Count == 0)
+        {
+            <p class="inbound-secundario">@Textos["FichaSinContratos"]</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (var contrato in abierta.TodosLosContratos)
+                {
+                    <li @key="contrato.Contrato.Id">
+                        <a href="@($"/inbound/contratos/{contrato.Contrato.Id}")">@(contrato.CentroNombre ?? Textos["CentroNoDisponible"].Value)</a>
+                        <div class="inbound-secundario">@Vigencia(contrato)</div>
+                    </li>
+                }
+            </ul>
+        }
+    </DrawerLectura>
+}
+
+@if (_altaAbierta)
+{
+    <AltaEmpresaContratistaDrawer VisibleChanged="v => _altaAbierta = v" Conocidas="_filas.Select(f => f.Empresa).ToList()"
+                                  OnDadaDeAlta="DadaDeAltaAsync" />
+}
+</LimiteDeErrores>
+
+@code {
+    // En orden de atención.
+    private enum Estado { Pendiente, AlDia, SinContratos }
+
+    private sealed record Fila(EmpresaContratistaListadoDto Empresa, IReadOnlyList<ContratoAccesoFila> Contratos,
+        IReadOnlyList<ContratoAccesoFila> TodosLosContratos, IReadOnlyList<string> Centros, int? Trabajadores,
+        int? Porcentaje, int SinCumplir, Estado? Estado);
+
+    private IReadOnlyList<Fila> _filas = [];
+    private Guid? _ficha;
+    private bool _altaAbierta;
+    private bool _cargando = true;
+    private bool _errorCarga;
+
+    private IEnumerable<Fila> SinFiltroDeEstado => _filas.Where(f =>
+        (_centro.Length == 0 || f.Centros.Contains(_centro))
+        && (string.IsNullOrWhiteSpace(_busqueda) || Contiene(f.Empresa.RazonSocial) || Contiene(f.Empresa.Cif)));
+
+    private IReadOnlyList<Fila> Visibles
+    {
+        get
+        {
+            var estados = SeleccionEstados.Separar(_estado);
+            return SinFiltroDeEstado.Where(f => estados.Count == 0 || (f.Estado is { } e && estados.Contains(e.ToString()))).ToList();
+        }
+    }
+
+    private IReadOnlyDictionary<string, int> Recuentos =>
+        SinFiltroDeEstado.Where(f => f.Estado is not null).GroupBy(f => f.Estado!.Value.ToString()).ToDictionary(g => g.Key, g => g.Count());
+
+    private IReadOnlyList<OpcionEstado> OpcionesCentro => _filas.SelectMany(f => f.Centros).Distinct()
+        .Order(StringComparer.CurrentCultureIgnoreCase).Select(c => new OpcionEstado(c, c)).ToList();
+
+    private IReadOnlyList<OpcionFranjaEstado> OpcionesEstado =>
+        Enum.GetValues<Estado>().Select(e => new OpcionFranjaEstado(TextoEstado(e), Tono(e), e.ToString())).ToList();
+
+    private bool Contiene(string? texto) => texto?.Contains(_busqueda.Trim(), StringComparison.CurrentCultureIgnoreCase) == true;
+
+    private static TonoBadge Tono(Estado estado) => estado switch
+    {
+        Estado.Pendiente => TonoBadge.Advertencia,
+        Estado.AlDia => TonoBadge.Exito,
+        _ => TonoBadge.Neutro,
+    };
+
+    private string TextoEstado(Estado estado) => Textos[$"Estado{(estado == Estado.SinContratos ? "SinContratos" : estado.ToString())}"].Value;
+
+    private string? Motivo(Fila fila) => fila.SinCumplir switch
+    {
+        0 => null,
+        1 => Textos["MotivoUnRequisito"].Value,
+        var n => Textos["MotivoVariosRequisitos", n].Value,
+    };
+
+    private string Actividad(string? cnae) =>
+        cnae is null ? Textos["SinDato"].Value
+        : CatalogoCnae.Clases.TryGetValue(cnae, out var nombre) ? $"{cnae} · {nombre}" : cnae;
+
+    private string Nombre(EmpresaContratistaListadoDto empresa) => empresa.RazonSocial ?? Textos["EmpresaNoDisponible"].Value;
+
+    private string Spa(string? spa) =>
+        spa == DarDeAltaEmpresaContratistaCommand.SinSpa ? Textos["AltaSinSpa"].Value : spa ?? Textos["SinDato"].Value;
+
+    private string Vigencia(ContratoAccesoFila contrato) => contrato.Contrato.FechaFin is { } fin
+        ? Textos["FichaVigenciaHasta", contrato.Contrato.FechaInicio.ToString("d"), fin.ToString("d")].Value
+        : Textos["FichaVigencia", contrato.Contrato.FechaInicio.ToString("d")].Value;
+
+    private RenderFragment BotonAlta => @<SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="() => _altaAbierta = true">@Textos["Alta"]</Boton></SoloConEscritura>;
+
+    protected override Task OnInitializedAsync() => CargarAsync();
+
+    private async Task DadaDeAltaAsync(EmpresaContratistaDadaDeAlta alta)
+    {
+        _altaAbierta = false;
+        ToastService.Mostrar(Textos[alta.Reutilizada ? "AltaReutilizada" : "AltaCreada", alta.RazonSocial], TonoToast.Exito);
+        LimpiarFiltros();
+        await CargarAsync();
+        _ficha = alta.Id;
+    }
+
+    private async Task CargarAsync()
+    {
+        _cargando = true;
+        _errorCarga = false;
+        try
+        {
+            var empresas = await Mediator.Send(new ObtenerListadoEmpresasContratistasQuery());
+            var contratos = await Mediator.Send(new ObtenerContratosAccesoQuery());
+            var resueltos = await Resolutor.ResolverAsync(contratos);
+            var informe = await Mediator.Send(new ObtenerInformeCumplimientoInboundQuery());
+            var totales = informe?.TotalesPorEmpresaContratista.ToDictionary(t => t.EmpresaContratistaId) ?? [];
+
+            var hoy = CaeManager.Domain.Common.DiaDeNegocio.Hoy();
+            _filas = empresas.Select(empresa =>
+            {
+                // La ficha enseña todos sus contratos; las cifras, solo aquellos en los que hoy participa.
+                var suyos = resueltos.Where(f => f.Contrato.Participaciones.Any(p => p.EmpresaContratistaId == empresa.Id)).ToList();
+                var enVigor = suyos.Where(f => f.Contrato.Estado == EstadoContratoAcceso.Activo && f.Contrato.VigenteHoy
+                    && f.Contrato.Participaciones.Any(p => p.EmpresaContratistaId == empresa.Id
+                        && p.Estado == EstadoParticipacionContrato.Activa && p.FechaAlta <= hoy)).ToList();
+                var suTotal = enVigor.Count == 0 ? null : totales.GetValueOrDefault(empresa.Id);
+                // El informe solo cuenta los contratos vinculados con su Empresa principal en un Centro visible.
+                var cubierto = enVigor.All(f => f.Contrato.Vinculado && f.Contrato.EmpresaContratistaId == empresa.Id
+                    && f.CentroNombre is not null);
+                var alDia = suTotal?.Recuento.TotalAlDia ?? 0;
+                var sinCumplir = suTotal?.Recuento.TotalNoAlDia ?? 0;
+                var total = cubierto ? alDia + sinCumplir : 0;
+                Estado? estado = enVigor.Count == 0 ? Estado.SinContratos
+                    : sinCumplir > 0 ? Estado.Pendiente
+                    : total > 0 ? Estado.AlDia : null;
+                return new Fila(empresa, enVigor, suyos,
+                    enVigor.Select(f => f.CentroNombre ?? Textos["CentroNoDisponible"].Value).Distinct().ToList(),
+                    enVigor.Count == 0 ? 0 : cubierto ? suTotal?.TrabajadoresConfirmados : null,
+                    total == 0 ? null : alDia * 100 / total, sinCumplir, estado);
+            }).OrderBy(f => f.Estado ?? Estado.AlDia).ThenBy(f => Nombre(f.Empresa), StringComparer.CurrentCultureIgnoreCase).ToList();
+        }
+        catch (Exception)
+        {
+            _errorCarga = true;
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+}
