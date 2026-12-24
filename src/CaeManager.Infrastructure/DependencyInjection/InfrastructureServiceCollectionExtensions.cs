@@ -1302,8 +1302,8 @@ public static class InfrastructureServiceCollectionExtensions
         // identidad de la sesión.
         services.AddScoped<ICorreoDelActorReal, CorreoDelActorRealDesdeIdentity>();
 
-        // Resumen diario de alertas de vencimiento por correo (Issue #2):
-        // apagado por defecto — ver AlertasPorCorreoOptions. Independiente
+        // Resumen de alertas de vencimiento por correo (Issue #2), a las 7:00
+        // de Madrid: apagado por defecto — ver AlertasPorCorreoOptions. Independiente
         // de si Smtp:* está configurado (IEmailService ya degrada solo si
         // no lo está); este interruptor decide si el job en sí corre.
         var opcionesAlertasPorCorreo = new AlertasPorCorreoOptions();
