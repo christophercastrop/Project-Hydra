@@ -127,6 +127,20 @@ public class ServicioRegistroAltaTests
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_registro_dice_si_el_correo_que_tocaba_se_pudo_enviar(bool existeCuenta)
+    {
+        var (servicio, _, remitente) = Crear(existeCuenta);
+
+        (await servicio.IniciarAsync(Datos("persona@empresa.es"), Base, CancellationToken.None)).Should().BeTrue();
+        remitente.Resultado = Result.Fallo(Error.Crear("Correo.Rechazado", "El correo no está disponible."));
+        (await servicio.IniciarAsync(Datos("persona@empresa.es"), Base, CancellationToken.None)).Should().BeFalse();
+
+        remitente.Enviados.Should().HaveCount(2, "precondición: las dos veces se intentó");
+    }
+
     private static string TokenDelEnlace(string cuerpo)
     {
         var inicio = cuerpo.IndexOf("token=", StringComparison.Ordinal) + "token=".Length;
@@ -286,11 +300,12 @@ public class ServicioRegistroAltaTests
     private sealed class RemitenteFalso : IRemitenteCorreoAlta
     {
         public List<(string Destinatario, string Asunto, string Cuerpo)> Enviados { get; } = [];
+        public Result Resultado { get; set; } = Result.Exito();
 
         public Task<Result> EnviarAsync(string destinatario, string asunto, string cuerpoHtml, CancellationToken cancellationToken)
         {
             Enviados.Add((destinatario, asunto, cuerpoHtml));
-            return Task.FromResult(Result.Exito());
+            return Task.FromResult(Resultado);
         }
     }
 }

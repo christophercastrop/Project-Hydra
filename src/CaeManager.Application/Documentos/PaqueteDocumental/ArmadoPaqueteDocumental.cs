@@ -12,6 +12,18 @@ namespace CaeManager.Application.Documentos.PaqueteDocumental;
 /// </summary>
 internal static class ArmadoPaqueteDocumental
 {
+    /// <summary>
+    /// Tope de archivos de un paquete que se arma al momento, el mismo para la Visita y para la Empresa (OWASP API4:2023,
+    /// consumo de recursos). Cada servicio lo comprueba antes de abrir ningún archivo.
+    /// </summary>
+    internal const int MaximoArchivos = 200;
+
+    /// <summary>
+    /// Tope de bytes del zip en memoria, además del de archivos y también común a los dos paquetes: 200 archivos de hasta
+    /// 10 MiB no caben en el presupuesto de memoria de documentos.
+    /// </summary>
+    internal const long MaximoBytes = 200L * 1024 * 1024;
+
     /// <summary>Un Documento operativo con archivo que puede viajar.</summary>
     internal sealed record Candidato(
         Guid Id, Guid? TrabajadorId, Guid TipoDocumentoId, string ArchivoUrl, DateOnly FechaEmision,
@@ -91,11 +103,11 @@ internal static class ArmadoPaqueteDocumental
     /// entero falla, porque saltarse documentos daría por completo un paquete al que le faltan.
     /// <paramref name="ubicar"/> da la carpeta (ya saneada; la decide quien llama) y el nombre sin extensión de cada copia.
     /// <para>
-    /// Opcionales, solo para el paquete de Empresa (el de la Visita no los pasa y no cambia): <paramref name="maximoBytes"/>
-    /// corta con <see cref="PaqueteDocumentalDemasiadoPesadoException"/> en cuanto un byte escrito del zip lo pasaría —también
-    /// durante la copia de un Documento, el índice y el directorio central— y se vuelve a comprobar sobre el zip cerrado, y
-    /// <paramref name="anexoOmitidos"/> recibe, si algún documento entró, los grupos de los que no se pudo abrir ninguna copia
-    /// y puede devolver un texto que se añade en la raíz del zip antes de cerrarlo.
+    /// <paramref name="maximoBytes"/> lo pasan los dos paquetes: corta con
+    /// <see cref="PaqueteDocumentalDemasiadoPesadoException"/> en cuanto un byte escrito del zip lo pasaría —también durante la
+    /// copia de un Documento, el índice y el directorio central— y se vuelve a comprobar sobre el zip cerrado.
+    /// <paramref name="anexoOmitidos"/> es solo del paquete de Empresa: recibe, si algún documento entró, los grupos de los que
+    /// no se pudo abrir ninguna copia y puede devolver un texto que se añade en la raíz del zip antes de cerrarlo.
     /// </para>
     /// </summary>
     internal static async Task<(byte[] Bytes, IReadOnlyList<(Guid DocumentoId, Guid TipoDocumentoId)> Documentos)?> ConstruirZipAsync(
@@ -260,6 +272,13 @@ internal static class ArmadoPaqueteDocumental
     private static string Sanear(string texto) =>
         string.Concat(texto.Select(c => c < ' ' || CaracteresNoValidosEnNombre.Contains(c) ? '_' : c));
 }
+
+/// <summary>
+/// El paquete de una Visita pasa de <see cref="ArmadoPaqueteDocumental.MaximoArchivos"/>: no se empieza a armar. El de una
+/// Empresa lanza la suya, <c>PaqueteEmpresaDemasiadoGrandeException</c>, con el mismo tope.
+/// </summary>
+internal sealed class PaqueteDocumentalDemasiadoGrandeException(int archivos)
+    : Exception($"El paquete documental tiene {archivos} archivos; el máximo que se prepara al momento es {ArmadoPaqueteDocumental.MaximoArchivos}.");
 
 /// <summary>El zip en memoria pasó de su tope de bytes: no se sigue armando.</summary>
 internal sealed class PaqueteDocumentalDemasiadoPesadoException(long maximoBytes)

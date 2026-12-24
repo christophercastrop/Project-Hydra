@@ -182,7 +182,7 @@ public partial class FichaCentroInbound : IDisposable
             [
                 new OpcionFranjaEstado(Textos["Aptos"].Value, TonoBadge.Exito, nameof(EstadoAptitudHoy.Apto)),
                 .. ProyeccionCompleta
-                    ? new[] { new OpcionFranjaEstado(Textos["EnTolerancia"].Value, TonoBadge.Advertencia, nameof(EstadoAptitudHoy.EnTolerancia)) }
+                    ? new[] { new OpcionFranjaEstado(Textos["EnTolerancia"].Value, TonoBadge.Tolerancia, nameof(EstadoAptitudHoy.EnTolerancia)) }
                     : Array.Empty<OpcionFranjaEstado>(),
                 new OpcionFranjaEstado(Textos["NoAptos"].Value, TonoBadge.Peligro, nameof(EstadoAptitudHoy.NoApto)),
             ];
@@ -358,7 +358,7 @@ public partial class FichaCentroInbound : IDisposable
     private static TonoBadge TonoDe(EstadoAptitudHoy estado) => estado switch
     {
         EstadoAptitudHoy.Apto => TonoBadge.Exito,
-        EstadoAptitudHoy.EnTolerancia => TonoBadge.Advertencia,
+        EstadoAptitudHoy.EnTolerancia => TonoBadge.Tolerancia,
         _ => TonoBadge.Peligro,
     };
 
