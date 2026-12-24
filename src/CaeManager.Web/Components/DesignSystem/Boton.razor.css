@@ -67,7 +67,6 @@
 .boton-primario:not(:disabled):hover {
     background-color: var(--color-primario-fondo-hover);
     border-color: var(--color-primario-fondo-hover);
-    transform: translateY(-1px);
 }
 
 .boton-secundario {
@@ -81,7 +80,6 @@
 
 .boton-secundario:not(:disabled):hover {
     background-color: var(--color-surface-hover);
-    transform: translateY(-1px);
 }
 
 /*
@@ -103,7 +101,6 @@
 
 .boton-fantasma:not(:disabled):hover {
     background-color: var(--color-surface-hover);
-    transform: translateY(-1px);
 }
 
 .boton-destructivo {
@@ -115,11 +112,10 @@
 .boton-destructivo:not(:disabled):hover {
     background-color: var(--color-destructivo-fondo-hover);
     border-color: var(--color-destructivo-fondo-hover);
-    transform: translateY(-1px);
 }
 
 .boton:active:not(:disabled) {
-    transform: translateY(0) scale(0.97);
+    transform: scale(0.97);
     box-shadow: none;
 }
 

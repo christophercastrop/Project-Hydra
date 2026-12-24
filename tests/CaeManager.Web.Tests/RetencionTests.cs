@@ -49,10 +49,14 @@ public class RetencionTests : BunitContext
     {
         public List<object> Enviados { get; } = [];
 
-        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        /// <summary>Si está puesta, las respuestas esperan a que termine: deja una orden en vuelo.</summary>
+        public Task? Retener { get; set; }
+
+        public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             Enviados.Add(request);
-            return Task.FromResult((TResponse)responder(request));
+            if (Retener is { } retener) await retener;
+            return (TResponse)responder(request);
         }
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest
@@ -115,6 +119,7 @@ public class RetencionTests : BunitContext
             EjecutarPurgaCommand c => (alEjecutar ?? (_ => Result.Exito(42)))(c),
             ProgramarPurgaCommand c => (alProgramar ?? (_ => Result.Exito()))(c),
             CancelarPurgaCommand => Result.Exito(),
+            MarcarTenantAvisadoCommand => Result.Exito(),
             _ => throw new NotSupportedException($"Petición no prevista en este test: {peticion.GetType().Name}.")
         });
 
@@ -169,6 +174,25 @@ public class RetencionTests : BunitContext
         await buscar.ClickAsync(new MouseEventArgs());
 
         mediator.Enviados.OfType<BuscarDatosPurgablesCommand>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Dos_clics_en_He_avisado_mandan_una_sola_orden()
+    {
+        var (cut, mediator) = Renderizar(politicaActiva: true, solicitudes: [PendienteDeRevision()]);
+        IElement HeAvisado() => cut.FindAll("button").Single(b => b.TextContent.Contains("He avisado a la organización"));
+        var enVuelo = new TaskCompletionSource();
+        mediator.Retener = enVuelo.Task;
+
+        var primero = HeAvisado().ClickAsync(new MouseEventArgs());
+        HeAvisado().HasAttribute("disabled").Should().BeTrue("la orden está en vuelo");
+        var segundo = HeAvisado().ClickAsync(new MouseEventArgs());
+        await cut.InvokeAsync(enVuelo.SetResult);
+        await primero;
+        await segundo;
+
+        mediator.Enviados.OfType<MarcarTenantAvisadoCommand>().Should().ContainSingle();
+        HeAvisado().HasAttribute("disabled").Should().BeFalse("al terminar se puede volver a usar");
     }
 
     /// <summary>

@@ -745,11 +745,12 @@ public partial class Centros : CaeManager.Web.Components.PaginaInteractiva
     private CaeManager.Web.Features.Documentos.Components.CorreccionIncidenciaDocumental _correccion = default!;
 
     /// <summary>
-    /// Las causas de Empresa no llevan su Empresa en la incidencia: es la del Centro. Las de
-    /// Trabajador llevan su <c>TrabajadorId</c>. Devuelve la Empresa solo cuando la incidencia es suya.
+    /// Las causas de Empresa son de la Empresa del Centro salvo las que nombran otra
+    /// (<see cref="IncidenciaCentroDto.OtraEmpresaId"/>). Las de Trabajador llevan su <c>TrabajadorId</c>.
+    /// Devuelve la Empresa solo cuando la incidencia es de una Empresa.
     /// </summary>
     private static Guid? EmpresaDeIncidencia(CentroListaDto centro, IncidenciaCentroDto incidencia) =>
-        incidencia.Ambito == AmbitoCausa.Empresa ? centro.EmpresaId : null;
+        incidencia.Ambito == AmbitoCausa.Empresa ? incidencia.OtraEmpresaId ?? centro.EmpresaId : null;
 
     private bool EsCorregible(CentroListaDto centro, IncidenciaCentroDto incidencia) =>
         _puedeEscribir && CaeManager.Web.Features.Documentos.Components.CorreccionIncidenciaDocumental.EsCorregible(
@@ -1646,11 +1647,12 @@ public partial class Centros : CaeManager.Web.Components.PaginaInteractiva
     /// <summary>
     /// Incidencias del ambito Empresa de un centro. Se derivan de los recuentos
     /// que la fila ya tiene: el bloque Empresa del acordeon no lanza ninguna
-    /// consulta propia (OD-13, blueprint seccion 3.3).
+    /// consulta propia (OD-13, blueprint seccion 3.3). El bloque lleva el nombre de la Empresa del
+    /// Centro, asi que los documentos de otra Empresa se quedan en la ventana del motivo («1 vencido»).
     /// </summary>
     private static IReadOnlyList<IncidenciaCentroDto> IncidenciasDeEmpresa(CentroListaDto centro) =>
         centro.Recuentos.Vencidas.Concat(centro.Recuentos.Proximas)
-            .Where(i => i.Ambito == AmbitoCausa.Empresa)
+            .Where(i => i.Ambito == AmbitoCausa.Empresa && i.OtraEmpresaId is null)
             .ToList();
 
     /// <summary>

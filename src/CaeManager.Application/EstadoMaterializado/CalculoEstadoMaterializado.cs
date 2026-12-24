@@ -92,6 +92,7 @@ public sealed record CalculoEstadoMaterializado(
     /// la reescribe sin aviso (<see cref="CotejoEstadoMaterializado"/>). La 3 es la del 2026-12-24: la
     /// periodicidad de un Centro solo adelanta el vencimiento efectivo de un documento
     /// (<see cref="Domain.Documentos.ReglaBloqueoDeAcceso.VencimientoEfectivo"/>); una fila de la 2 pudo guardar una fecha posterior.
+    /// También desde la 3, el documento vencido de una Empresa con Trabajadores asignados en el Centro es causa de su estado.
     /// </summary>
     public const int VersionDeLaRegla = 3;
 }
