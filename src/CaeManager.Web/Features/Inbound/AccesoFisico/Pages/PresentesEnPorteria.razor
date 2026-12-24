@@ -3,7 +3,11 @@
    puede cerrar su entrada. La portería toca a la persona, compara el nombre con su documento de identidad y confirma; no se pide
    motivo. Va en una página aparte de la portería para que el lector USB no escriba en el buscador. Solo datos de
    ObtenerPresentesAhoraEnPorteriaQuery: nombre, Empresa contratista y hora de entrada, sin documento de identidad. La
-   denegación real está en el backend, que la repite al guardar; la página solo la refleja. *@
+   denegación real está en el backend, que la repite al guardar; la página solo la refleja.
+
+   La página tiene dos zonas. La de siempre, y una copia de la última lista buena, oculta y sin ninguna acción, que
+   lista-sin-conexion.js enseña en lugar de la primera mientras no hay conexión: sin ella el servidor no puede pintar nada. La
+   copia solo vive en la página abierta; no se guarda en el navegador. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.ControlAcceso)]
@@ -14,17 +18,21 @@
 @using CaeManager.Application.Inbound.Autorizacion
 @using CaeManager.Application.Inbound.ControlAcceso.Queries.ObtenerMisCentrosDeControlAcceso
 @using CaeManager.Domain.Common
+@using CaeManager.Web.Components.Layout
 @using CaeManager.Web.Features.Inbound.AccesoFisico.Recursos
 @using MediatR
 @implements IAsyncDisposable
 @inject Microsoft.Extensions.Localization.IStringLocalizer<TextosPorteria> Textos
 @inject IJSRuntime JS
+@inject IServiceProvider Servicios
+@inject ILogger<PresentesEnPorteria> Registro
 
 <LimiteDeErrores Pagina="this">
 <PageTitle>@Textos["DentroAhora"] — @Marca.Nombre</PageTitle>
 <TituloDePaginaSinPrerender Titulo="@($"{Textos["DentroAhora"].Value} — {Marca.Nombre}")" />
 
-<div class="contenedor-pagina lista-design icn presentes">
+<div class="contenedor-pagina lista-design icn presentes" @ref="_raiz">
+<div data-zona="con-conexion">
     <CabeceraListado Grupo="@(_presentes?.Centro ?? Textos["Grupo"].Value)"
                      Titulo="@Textos[_vista == Vista.Lista ? "DentroAhora" : "SalidaSinCarne"].Value"
                      Contador="@(_vista == Vista.Lista && !_cargando ? _presentes?.Total : null)" />
@@ -97,6 +105,7 @@
     }
     else if (lista.Total == 0)
     {
+        @Actualizacion
         <div data-pieza="presentes-vacio">
             <EstadoVacio NombreIcono="equipo" Titulo="@Textos["DentroVacioTitulo"].Value" Descripcion="@Textos["DentroVacioDescripcion"].Value">
                 <Accion>@EnlaceAPorteria</Accion>
@@ -106,6 +115,7 @@
     else
     {
         var visibles = Visibles(lista.Presentes);
+        @Actualizacion
         <div class="presentes-buscador">
             <BuscadorLista Placeholder="@Textos["DentroBuscar"].Value" @bind-Valor="_busqueda" />
         </div>
@@ -148,6 +158,66 @@
         </div>
     }
 </div>
+
+@* La página puede quedarse así pasada la medianoche, y «hoy» dejaría de ser cierto: van escritas las tres formas y
+   lista-sin-conexion.js deja a la vista la del día (data-dia, data-fecha). *@
+<div data-zona="sin-conexion" hidden>
+    @if (_copia is null)
+    {
+        @CabeceraDeLaCopia(Textos["QuienEstaDentro"].Value, null)
+    }
+    else
+    {
+        @CabeceraDeLaCopia(Textos["DentroALas", Hora(_leidaUtc), _copia.Total].Value, "hoy")
+        @CabeceraDeLaCopia(Textos["DentroAyerALas", Hora(_leidaUtc), _copia.Total].Value, "ayer")
+        @CabeceraDeLaCopia(Textos["DentroEl", Dia(_leidaUtc), Hora(_leidaUtc), _copia.Total].Value, "otro")
+    }
+    <div class="presentes-franja" role="alert" data-pieza="presentes-franja">
+        <Icono Nombre="advertencia" />
+        <div class="presentes-franja-texto">
+            <span data-cuando="perdida">@Textos["SinConexion"]</span>
+            <span data-cuando="rechazada">@Textos["ConexionSinSesion"]</span>
+            @if (_copia is not null)
+            {
+                <span data-pieza="presentes-hora-copia">@SegunElDia(_leidaUtc, Textos["ListaDeHoy", Hora(_leidaUtc)].Value, Textos["ListaDeAyer", Hora(_leidaUtc)].Value, Textos["ListaDel", Dia(_leidaUtc), Hora(_leidaUtc)].Value)</span>
+                <span class="presentes-no-recargar" data-cuando="perdida" data-pieza="presentes-no-recargar">@Textos["NoRecargues"]</span>
+            }
+        </div>
+        <span data-cuando="rechazada">
+            @* Lo atiende lista-sin-conexion.js: el servidor ya no conoce esta página. *@
+            <Boton Variante="VarianteBoton.Secundario" data-accion="recargar-lista">@Textos["ActualizarLista"]</Boton>
+        </span>
+    </div>
+    @if (_vista is Vista.Confirmar or Vista.SinConfirmar && _elegida is { } pendiente)
+    {
+        <p class="presentes-texto presentes-pendiente" data-pieza="presentes-salida-pendiente">@Textos["SalidaPorComprobar", pendiente.Trabajador]</p>
+    }
+    @if (_copia is not { } copia)
+    {
+        <EstadoVacio NombreIcono="equipo" Titulo="@Textos["SinListaTitulo"].Value" Descripcion="@Textos["SinListaDescripcion"].Value" />
+    }
+    else if (copia.Total == 0)
+    {
+        <p class="presentes-texto">@Textos["CopiaSinNadie"]</p>
+    }
+    else
+    {
+        <p class="presentes-texto presentes-ayuda" data-cuando="perdida">@Textos["SinConexionAyuda"]</p>
+        <ul class="presentes-lista" data-pieza="presentes-copia">
+            @foreach (var persona in copia.Presentes)
+            {
+                <li class="presentes-fila">
+                    <div class="presentes-datos">
+                        <span class="presentes-nombre" data-copia="nombre">@persona.Trabajador</span>
+                        <span data-copia="empresa">@persona.EmpresaContratista</span>
+                        <span class="presentes-hora" data-copia="entrada">@SegunElDia(persona.EntradaUtc, Textos["EntroHoy", Hora(persona.EntradaUtc)].Value, Textos["EntroAyer", Hora(persona.EntradaUtc)].Value, Textos["EntroElDia", Dia(persona.EntradaUtc), Hora(persona.EntradaUtc)].Value)</span>
+                    </div>
+                </li>
+            }
+        </ul>
+    }
+</div>
+</div>
 </LimiteDeErrores>
 
 @code {
@@ -161,8 +231,23 @@
     private IJSObjectReference? _modulo;
     private bool _desechado;
 
+    private ElementReference _raiz;
+    private IJSObjectReference? _moduloConexion;
+    private IJSObjectReference? _vigilante;
+    private DotNetObjectReference<PresentesEnPorteria>? _referencia;
+    private CicloRefresco? _refresco;
+    private TimeProvider Reloj => Servicios.GetService<TimeProvider>() ?? TimeProvider.System;
+
     // Null mientras no haya una respuesta con el nombre del Centro: sin él, el total 0 no significa que no haya nadie.
     private PresentesAhoraDto? _presentes;
+    // La última lista buena y su hora. Una carga fallida no la toca; una respuesta sin Centro la borra.
+    private PresentesAhoraDto? _copia;
+    private DateTime _leidaUtc;
+    // Solo cuenta la última lectura pedida: la recarga de cada minuto puede coincidir con otra.
+    private int _lectura;
+    private bool _actualizando;
+    private bool _sinActualizar;
+    private bool _conexionRecuperada;
     private bool _cargando = true;
     private bool _noAsignado;
     private bool _centroCerrado;
@@ -184,6 +269,41 @@
     private RenderFragment EnlaceAPorteria =>
         @<Boton Variante="VarianteBoton.Secundario" Href="@($"/inbound/porteria/{CentroId}")" data-accion="volver-a-porteria">@Textos["VolverAPorteria"]</Boton>;
 
+    private RenderFragment Actualizacion =>
+        @<div class="presentes-actualizacion">
+            <div class="presentes-actualizada" role="status" data-pieza="presentes-aviso">
+                @if (_sinActualizar)
+                {
+                    <span class="presentes-sin-actualizar">@Textos["ListaSinActualizar"]</span>
+                }
+                else if (_conexionRecuperada)
+                {
+                    <span>@Textos["ConexionRecuperada", Hora(_leidaUtc)]</span>
+                }
+            </div>
+            @if (!_conexionRecuperada)
+            {
+                @* Fuera de la región viva: cambia cada minuto y no hay que anunciarla. *@
+                <span class="presentes-hora" data-pieza="presentes-actualizada">@Textos["ActualizadoALas", Hora(_leidaUtc)]</span>
+            }
+            <Boton Variante="VarianteBoton.Secundario" OnClick="ActualizarAsync" Cargando="_actualizando" data-accion="actualizar-lista">@Textos["ActualizarLista"]</Boton>
+        </div>;
+
+    private RenderFragment CabeceraDeLaCopia(string titulo, string? dia) =>
+        @<div data-dia="@dia" data-fecha="@(dia is null ? null : Fecha(_leidaUtc))" data-titulo="@($"{titulo} — {Marca.Nombre}")">
+            <CabeceraPagina Titulo="@titulo" Kicker="@(_copia?.Centro ?? Textos["Grupo"].Value)" />
+        </div>;
+
+    private static RenderFragment SegunElDia(DateTime utc, string hoy, string ayer, string otro) =>
+        @<span>
+            <span data-dia="hoy" data-fecha="@Fecha(utc)">@hoy</span>
+            <span data-dia="ayer" data-fecha="@Fecha(utc)">@ayer</span>
+            <span data-dia="otro" data-fecha="@Fecha(utc)">@otro</span>
+        </span>;
+
+    // Para el navegador, no para leerla.
+    private static string Fecha(DateTime utc) => DiaDeNegocio.De(utc).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
     protected override Task OnParametersSetAsync()
     {
         if (_centroPintado == CentroId)
@@ -196,52 +316,129 @@
         _busqueda = string.Empty;
         _registrando = false;
         _descargando = false;
+        _actualizando = false;
         _errorDescarga = null;
+        _copia = null;
         return CargarAsync();
     }
 
-    private async Task CargarAsync()
+    private Task CargarAsync()
     {
-        var generacion = _generacion;
-        var centroId = CentroId;
         _cargando = true;
         _presentes = null;
         _noAsignado = false;
         _centroCerrado = false;
         _errorDescarga = null;
+        return LeerAsync();
+    }
+
+    private async Task ActualizarAsync()
+    {
+        if (_actualizando)
+            return;
+        _actualizando = true;
         try
         {
+            await LeerAsync();
+        }
+        finally
+        {
+            _actualizando = false;
+        }
+    }
+
+    // Lee la lista sin quitar de la vista la que hay: ni el buscador ni una confirmación abierta cambian. Dice si el servidor ha
+    // contestado, con la lista o con que no la da.
+    private async Task<bool> LeerAsync()
+    {
+        var lectura = ++_lectura;
+        var centroId = CentroId;
+        try
+        {
+            // La hora es la del servidor al pedirla: la lista nunca es más vieja de lo que dice.
+            var pedidaUtc = Reloj.GetUtcNow().UtcDateTime;
             var lista = await Mediator.Send(new ObtenerPresentesAhoraEnPorteriaQuery(centroId), _ciclo.Token);
-            if (generacion != _generacion)
-                return;
+            if (lectura != _lectura)
+                return false;
+            _conexionRecuperada = false;
             if (!string.IsNullOrWhiteSpace(lista.Centro))
             {
-                _presentes = lista;
-                return;
+                _presentes = _copia = lista;
+                _leidaUtc = pedidaUtc;
+                _sinActualizar = _noAsignado = _centroCerrado = false;
+                return true;
             }
 
-            // Sin nombre, el servidor no ha dado la lista: el Centro no es suyo o está cerrado. «Mis Centros» dice cuál de los dos;
-            // si no es ninguno, se queda como no comprobado.
+            // Sin nombre, el servidor no ha dado la lista: el Centro no es suyo o está cerrado. No se queda ningún nombre en pantalla.
+            // «Mis Centros» dice cuál de los dos; si no es ninguno, se queda como no comprobado.
+            RetirarLista();
             var centros = await Mediator.Send(new ObtenerMisCentrosDeControlAccesoQuery(), _ciclo.Token);
-            if (generacion != _generacion)
-                return;
+            if (lectura != _lectura)
+                return false;
             var centro = centros.FirstOrDefault(c => c.CentroId == centroId);
             _noAsignado = centro is null;
             _centroCerrado = centro is { SoloSalida: true };
+            return true;
         }
         catch (OperationCanceledException) when (_ciclo.IsCancellationRequested)
         {
             // La pantalla ya no está.
+            return false;
         }
         catch (Exception)
         {
-            // Sin lista, la página dice que no se ha podido comprobar.
+            // Con lista, sigue a la vista con su hora y se dice que no es la última; sin ella, que no se ha podido comprobar.
+            if (lectura == _lectura)
+                _sinActualizar = true;
+            return false;
         }
         finally
         {
-            if (generacion == _generacion)
+            if (lectura == _lectura)
                 _cargando = false;
         }
+    }
+
+    private void RetirarLista()
+    {
+        _presentes = _copia = null;
+        _elegida = null;
+        _busqueda = string.Empty;
+        _vista = Vista.Lista;
+    }
+
+    private async Task RefrescarSolaAsync()
+    {
+        bool Libre() => !_desechado && !_cargando && !_actualizando && !_registrando && !_noAsignado && !_centroCerrado;
+        if (!Libre() || !await _refresco!.PuedeRefrescarAsync(esListado: true) || !Libre())
+            return;
+        await LeerAsync();
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// La llama lista-sin-conexion.js al volver la conexión. Mientras no devuelva <c>true</c>, la página sigue enseñando la copia:
+    /// no se puede registrar una salida sobre una lista de antes del corte.
+    /// </summary>
+    [JSInvokable]
+    public async Task<bool> AlVolverLaConexionAsync()
+    {
+        if (_desechado)
+            return false;
+        if (!await LeerAsync())
+        {
+            // La copia sigue a la vista, pero puede haber cambiado: una respuesta sin Centro ya la ha retirado.
+            StateHasChanged();
+            return false;
+        }
+
+        _conexionRecuperada = _presentes is not null;
+        // La persona que se iba a confirmar pudo salir por otro puesto durante el corte.
+        if (_vista == Vista.Confirmar && !_registrando
+            && _presentes?.Presentes.Any(p => p.EntradaParaSalidaManualId == _elegida?.EntradaParaSalidaManualId) == false)
+            Mostrar(Vista.YaNoConsta);
+        StateHasChanged();
+        return true;
     }
 
     private List<PresenteAhoraDto> Visibles(IReadOnlyList<PresenteAhoraDto> presentes)
@@ -298,14 +495,22 @@
             if (resultado.EsExitoso)
             {
                 _salidaUtc = resultado.Valor.OcurridoEnUtc;
+                // Si la conexión se cae ahora, la copia no puede dar por dentro a quien acaba de salir, ni una lectura pedida antes
+                // de la salida puede devolverlo a la lista.
+                _lectura++;
+                if (_copia is { } copia)
+                {
+                    var resto = copia.Presentes.Where(p => p.EntradaParaSalidaManualId != entradaId).ToList();
+                    _copia = copia with { Total = resto.Count, Presentes = resto };
+                }
                 Mostrar(Vista.Registrada);
             }
             else if (resultado.Error.Codigo == AutorizacionInboundErrores.SinCapacidad.Codigo)
             {
-                _presentes = null;
-                _elegida = null;
+                // Una lectura pedida antes no puede devolver los nombres.
+                _lectura++;
+                RetirarLista();
                 _noAsignado = true;
-                _vista = Vista.Lista;
             }
             else if (resultado.Error.Codigo == RegistroAccesoErrores.SinEntradaAbierta.Codigo)
             {
@@ -425,13 +630,51 @@
         var hoy = DiaDeNegocio.Hoy();
         return dia == hoy ? Textos["EntroHoy", Hora(entradaUtc)].Value
             : dia == hoy.AddDays(-1) ? Textos["EntroAyer", Hora(entradaUtc)].Value
-            : Textos["EntroElDia", dia.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture), Hora(entradaUtc)].Value;
+            : Textos["EntroElDia", Dia(entradaUtc), Hora(entradaUtc)].Value;
     }
+
+    private static string Dia(DateTime utc) => DiaDeNegocio.De(utc).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
 
     private static string Hora(DateTime utc) => utc.EnHoraPeninsular().ToString("HH:mm", CultureInfo.InvariantCulture);
 
+    private async Task VigilarConexionAsync()
+    {
+        try
+        {
+            var modulo = await JS.InvokeAsync<IJSObjectReference>("import", _ciclo.Token, "./js/lista-sin-conexion.js");
+            if (_desechado)
+            {
+                await modulo.DisposeAsync();
+                return;
+            }
+            _moduloConexion = modulo;
+            _referencia = DotNetObjectReference.Create(this);
+            _vigilante = await modulo.InvokeAsync<IJSObjectReference>("vigilar", _ciclo.Token, _raiz, _referencia);
+        }
+        catch (OperationCanceledException) when (_ciclo.IsCancellationRequested)
+        {
+            // La pantalla ya no está.
+        }
+        catch (JSDisconnectedException)
+        {
+            // El navegador ya se ha ido.
+        }
+        catch (JSException ex)
+        {
+            // Sin el módulo queda el aviso de reconexión del resto de la aplicación.
+            Registro.LogWarning(ex, "No se pudo preparar la lista para un corte de conexión.");
+        }
+    }
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (firstRender)
+        {
+            _refresco = new(Servicios, Registro);
+            _refresco.Iniciar(InvokeAsync, RefrescarSolaAsync);
+            await VigilarConexionAsync();
+        }
+
         // El panel sustituye a la lista: sin mover el foco, quien usa teclado o lector de pantalla se queda en un botón que ya no está.
         if (!_enfocarPanel || _cargando || _vista == Vista.Lista || string.IsNullOrEmpty(_panel.Id))
             return;
@@ -455,16 +698,27 @@
         _desechado = true;
         _ciclo.Cancel();
         _ciclo.Dispose();
-        if (_modulo is not null)
+        if (_refresco is not null)
+            await _refresco.DisposeAsync();
+        try
         {
-            try
+            if (_vigilante is not null)
             {
+                await _vigilante.InvokeVoidAsync("dejar");
+                await _vigilante.DisposeAsync();
+            }
+            if (_moduloConexion is not null)
+                await _moduloConexion.DisposeAsync();
+            if (_modulo is not null)
                 await _modulo.DisposeAsync();
-            }
-            catch (JSDisconnectedException)
-            {
-                // El navegador ya se ha ido.
-            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // El navegador ya se ha ido.
+        }
+        finally
+        {
+            _referencia?.Dispose();
         }
     }
 }

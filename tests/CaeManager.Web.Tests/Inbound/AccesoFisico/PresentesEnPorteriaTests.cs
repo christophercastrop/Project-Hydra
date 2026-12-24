@@ -76,12 +76,17 @@ public class PresentesEnPorteriaTests : BunitContext
 
     private readonly MediadorDePrueba _mediador = new();
     private readonly BunitJSModuleInterop _modulo;
+    private readonly BunitJSModuleInterop _moduloConexion;
+    // Las 12:00 UTC del 4 de octubre son las 14:00 en hora peninsular.
+    private readonly RelojManual _reloj = new();
 
     public PresentesEnPorteriaTests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         _modulo = JSInterop.SetupModule(Modulo);
         _modulo.Mode = JSRuntimeMode.Loose;
+        _moduloConexion = JSInterop.SetupModule("./js/lista-sin-conexion.js");
+        _moduloConexion.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         this.ConRolDeEscritura(Roles.ControlAcceso);
         Services.AddScoped<IMediator>(_ => _mediador);
@@ -437,5 +442,231 @@ public class PresentesEnPorteriaTests : BunitContext
 
         cut.WaitForElement("[data-pieza=presentes-resultado]", Plazo);
         JSInterop.VerifyFocusAsyncInvoke(2);
+    }
+
+    private BunitJSModuleInterop ConReloj(bool visible = true)
+    {
+        Services.AddSingleton<TimeProvider>(_reloj);
+        var visibilidad = JSInterop.SetupModule("./js/visibilidad-pagina.js");
+        visibilidad.Setup<bool>("puedeRefrescarListado", _ => true).SetResult(visible);
+        return visibilidad;
+    }
+
+    private void PasaUnMinuto() => _reloj.Avanzar(TimeSpan.FromMinutes(1));
+
+    private static Task<bool> VuelveLaConexionAsync(IRenderedComponent<PresentesEnPorteria> cut) =>
+        cut.InvokeAsync(() => cut.Instance.AlVolverLaConexionAsync());
+
+    private static string[] NombresDeLaCopia(IRenderedComponent<PresentesEnPorteria> cut) =>
+        cut.FindAll("[data-pieza=presentes-copia] [data-copia=nombre]").Select(n => n.TextContent).ToArray();
+
+    [Fact]
+    public async Task La_lista_abierta_se_actualiza_sola_cada_minuto_sin_perder_lo_buscado()
+    {
+        ConReloj();
+        var cut = await AbrirAsync();
+        cut.Find("[data-pieza=presentes-actualizada]").TextContent.Should().Be("Actualizado a las 14:00");
+        cut.Find("input[type=search]").Input("serra");
+        cut.WaitForAssertion(() => Nombres(cut).Should().Equal("Pau Serra Vidal"), Plazo);
+        _mediador.Presentes = _ => Lista(Lucia(), Pau(), Pau() with { Trabajador = "Marta Serra Pons", EntradaParaSalidaManualId = Guid.NewGuid() });
+
+        PasaUnMinuto();
+
+        cut.WaitForAssertion(() => Nombres(cut).Should().Equal("Pau Serra Vidal", "Marta Serra Pons"), Plazo);
+        cut.Find("input[type=search]").GetAttribute("value").Should().Be("serra");
+        cut.Find("[data-pieza=presentes-actualizada]").TextContent.Should().Be("Actualizado a las 14:01");
+        cut.Find(".cabecera-listado-contador").TextContent.Should().Be("3");
+    }
+
+    [Fact]
+    public async Task La_actualizacion_de_cada_minuto_no_cierra_una_confirmacion_abierta()
+    {
+        ConReloj();
+        var cut = await ElegirAsync(await AbrirAsync());
+
+        PasaUnMinuto();
+
+        cut.WaitForAssertion(() => Enviadas<ObtenerPresentesAhoraEnPorteriaQuery>().Should().HaveCount(2), Plazo);
+        cut.Find("[data-pieza=presentes-confirmar] [data-dato=nombre]").TextContent.Should().Be("Lucía Ferrer Gil");
+        await cut.Find("[data-accion=registrar-salida-sin-carne]").ClickAsync(new());
+        cut.WaitForElement("[data-pieza=presentes-resultado]", Plazo);
+        Enviadas<RegistrarSalidaManualCommand>().Should().Equal(new RegistrarSalidaManualCommand(CentroId, EntradaLucia));
+    }
+
+    [Fact]
+    public async Task Con_la_pagina_oculta_no_se_actualiza_sola()
+    {
+        var visibilidad = ConReloj(visible: false);
+        var cut = await AbrirAsync();
+
+        PasaUnMinuto();
+
+        cut.WaitForAssertion(() => visibilidad.Invocations["puedeRefrescarListado"].Should().ContainSingle(), Plazo);
+        await cut.InvokeAsync(() => { });
+        Enviadas<ObtenerPresentesAhoraEnPorteriaQuery>().Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Una_actualizacion_fallida_no_pisa_la_lista_buena_ni_le_cambia_la_hora(bool sola)
+    {
+        ConReloj();
+        var cut = await AbrirAsync();
+        _mediador.Presentes = _ => throw new HttpRequestException("corte de red simulado");
+
+        if (sola)
+            PasaUnMinuto();
+        else
+            await cut.Find("[data-accion=actualizar-lista]").ClickAsync(new());
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=presentes-aviso]").TextContent
+            .Should().Contain("No se ha podido actualizar la lista."), Plazo);
+        Nombres(cut).Should().HaveCount(2);
+        cut.Find("[data-pieza=presentes-actualizada]").TextContent.Should().Be("Actualizado a las 14:00");
+
+        _mediador.Presentes = _ => Lista(Pau());
+        await cut.Find("[data-accion=actualizar-lista]").ClickAsync(new());
+        cut.WaitForAssertion(() => Nombres(cut).Should().Equal("Pau Serra Vidal"), Plazo);
+        cut.Find("[data-pieza=presentes-aviso]").TextContent.Trim().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_el_servidor_deja_de_dar_la_lista_no_queda_ningun_nombre_ni_en_la_copia(bool fallaMisCentros)
+    {
+        ConReloj();
+        var cut = await ElegirAsync(await AbrirAsync());
+        _mediador.Presentes = _ => SinCentro();
+        // Null: la segunda respuesta, la que dice por qué, se pierde. Los nombres ya no pueden seguir.
+        _mediador.MisCentros = fallaMisCentros ? null! : [];
+
+        PasaUnMinuto();
+
+        cut.WaitForElement(fallaMisCentros ? "[data-pieza=presentes-error]" : "[data-pieza=presentes-no-asignado]", Plazo);
+        cut.Markup.Should().NotContain("Lucía").And.NotContain("Pau Serra").And.NotContain("Planta Zaragoza Norte")
+            .And.NotContain("No hay nadie dentro").And.Contain("La lista no se ha cargado");
+    }
+
+    [Fact]
+    public async Task La_pagina_le_pasa_al_navegador_su_raiz_para_cambiar_de_zona_si_se_cae_la_conexion()
+    {
+        var cut = await AbrirAsync();
+
+        cut.WaitForAssertion(() => _moduloConexion.Invocations["vigilar"].Should().ContainSingle(), Plazo);
+        _moduloConexion.Invocations["vigilar"].Single().Arguments.Should().HaveCount(2);
+        cut.Find("[data-zona=con-conexion]").HasAttribute("hidden").Should().BeFalse();
+        cut.Find("[data-zona=sin-conexion]").HasAttribute("hidden").Should().BeTrue("la copia solo la enseña el navegador");
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Dentro a las 14:00 · 2|Dentro ayer a las 14:00 · 2|Dentro el 04/10/2026 a las 14:00 · 2",
+        "Lista de hoy, 14:00. Faltan las entradas y salidas posteriores.|Lista de ayer, 14:00. Faltan las entradas y salidas posteriores.|Lista del 04/10/2026, 14:00. Faltan las entradas y salidas posteriores.",
+        "Sin conexión.", "No recargues ni cierres esta página: perderías la lista hasta que vuelva la conexión.",
+        "Solo para consultar. Hasta que vuelva la conexión no se pueden registrar entradas ni salidas.")]
+    [InlineData("ca-ES", "A dins a les 14:00 · 2|A dins ahir a les 14:00 · 2|A dins el 04/10/2026 a les 14:00 · 2",
+        "Llista d'avui, 14:00. Falten les entrades i sortides posteriors.|Llista d'ahir, 14:00. Falten les entrades i sortides posteriors.|Llista del 04/10/2026, 14:00. Falten les entrades i sortides posteriors.",
+        "Sense connexió.", "No tornis a carregar ni tanquis aquesta pàgina: perdries la llista fins que torni la connexió.",
+        "Només per consultar. Fins que torni la connexió no es poden registrar entrades ni sortides.")]
+    public Task La_copia_lleva_la_lista_entera_con_su_hora_y_ninguna_accion(
+        string cultura, string titulos, string horas, string aviso, string noRecargar, string ayuda) => EnCulturaAsync(cultura, async () =>
+    {
+        ConReloj();
+        var cut = await AbrirAsync();
+        cut.Find("input[type=search]").Input("serra");
+        cut.WaitForAssertion(() => Nombres(cut).Should().Equal("Pau Serra Vidal"), Plazo);
+
+        var copia = cut.Find("[data-zona=sin-conexion]");
+        NombresDeLaCopia(cut).Should().Equal(new[] { "Lucía Ferrer Gil", "Pau Serra Vidal" }, "sin buscador, la copia va sin el filtro que hubiera");
+        // Van las tres formas y el navegador enseña la del día: el servidor no puede cambiar «hoy» por «ayer» sin conexión.
+        copia.QuerySelectorAll("h1").Select(h => h.TextContent).Should().Equal(titulos.Split('|'));
+        copia.QuerySelectorAll("[data-titulo]").Select(d => (d.GetAttribute("data-dia"), d.GetAttribute("data-fecha")))
+            .Should().Equal(("hoy", "2026-10-04"), ("ayer", "2026-10-04"), ("otro", "2026-10-04"));
+        copia.QuerySelectorAll("[data-pieza=presentes-hora-copia] [data-dia]").Select(d => d.TextContent).Should().Equal(horas.Split('|'));
+        copia.QuerySelector("[data-cuando=perdida]")!.TextContent.Should().Be(aviso);
+        copia.QuerySelector("[data-pieza=presentes-no-recargar][data-cuando=perdida]")!.TextContent.Should().Be(noRecargar);
+        copia.QuerySelector(".presentes-ayuda")!.TextContent.Should().Be(ayuda);
+        var hoy = DiaDeNegocio.Hoy();
+        var entrada = copia.QuerySelector("[data-copia=entrada]")!;
+        entrada.QuerySelectorAll("[data-dia]").Should().HaveCount(3)
+            .And.OnlyContain(d => d.GetAttribute("data-fecha") == hoy.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        entrada.QuerySelector("[data-dia=otro]")!.TextContent.Should().Contain(hoy.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture));
+        copia.QuerySelectorAll("button, a, input").Select(b => b.GetAttribute("data-accion")).Should().Equal("recargar-lista");
+        cut.Markup.Should().NotContain(EntradaLucia.ToString());
+    });
+
+    [Fact]
+    public async Task La_copia_de_un_Centro_vacio_dice_que_era_a_esa_hora_y_sin_lista_no_dice_que_no_haya_nadie()
+    {
+        _mediador.Presentes = _ => throw new HttpRequestException("corte de red simulado");
+        var cut = await AbrirAsync();
+        cut.Find("[data-zona=sin-conexion]").TextContent.Should().Contain("La lista no se ha cargado").And.Contain("Puede haber personas dentro.")
+            .And.NotContain("nadie").And.NotContain("No recargues", "no hay ninguna lista que perder");
+
+        _mediador.Presentes = _ => Lista();
+        await cut.Find("[data-accion=actualizar-lista]").ClickAsync(new());
+
+        cut.WaitForAssertion(() => cut.Find("[data-zona=sin-conexion]").TextContent
+            .Should().Contain("A esa hora no constaba nadie dentro.").And.NotContain("No hay nadie dentro"), Plazo);
+    }
+
+    [Fact]
+    public async Task Al_volver_la_conexion_la_lista_se_lee_otra_vez_y_se_dice()
+    {
+        ConReloj();
+        var cut = await AbrirAsync();
+        _mediador.Presentes = _ => Lista(Pau());
+
+        (await VuelveLaConexionAsync(cut)).Should().BeTrue();
+
+        Nombres(cut).Should().Equal("Pau Serra Vidal");
+        cut.Find("[data-pieza=presentes-aviso]").TextContent.Should().Contain("Conexión recuperada. Lista actualizada a las 14:00");
+        cut.FindAll("[data-pieza=presentes-actualizada]").Should().BeEmpty("la hora ya va en el aviso");
+        PasaUnMinuto();
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=presentes-aviso]").TextContent.Trim().Should().BeEmpty(), Plazo);
+    }
+
+    [Fact]
+    public async Task Al_volver_la_conexion_sin_poder_leer_la_lista_no_se_da_por_actualizada()
+    {
+        var cut = await AbrirAsync();
+        _mediador.Presentes = _ => throw new HttpRequestException("corte de red simulado");
+
+        (await VuelveLaConexionAsync(cut)).Should().BeFalse("el navegador tiene que seguir enseñando la copia, sin acciones");
+
+        NombresDeLaCopia(cut).Should().HaveCount(2);
+        cut.Markup.Should().NotContain("Conexión recuperada.");
+    }
+
+    [Fact]
+    public async Task Si_la_persona_salio_durante_el_corte_su_confirmacion_ya_no_se_ofrece()
+    {
+        var cut = await ElegirAsync(await AbrirAsync());
+        cut.Find("[data-pieza=presentes-salida-pendiente]").TextContent.Should().Contain("No se ha podido confirmar la salida de Lucía Ferrer Gil.");
+        _mediador.Presentes = _ => Lista(Pau());
+
+        (await VuelveLaConexionAsync(cut)).Should().BeTrue();
+
+        cut.Find("[data-pieza=presentes-resultado]").GetAttribute("data-resultado").Should().Be("YaNoConsta");
+        cut.FindAll("[data-accion=registrar-salida-sin-carne]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Quien_acaba_de_salir_no_queda_en_la_copia_aunque_llegue_una_lectura_anterior()
+    {
+        var cut = await ElegirAsync(await AbrirAsync());
+        var suelta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.Retener = (r => r is ObtenerPresentesAhoraEnPorteriaQuery, suelta);
+        var anterior = VuelveLaConexionAsync(cut);
+
+        await cut.Find("[data-accion=registrar-salida-sin-carne]").ClickAsync(new());
+        cut.WaitForElement("[data-pieza=presentes-resultado]", Plazo);
+        suelta.SetResult();
+
+        (await anterior).Should().BeFalse();
+        NombresDeLaCopia(cut).Should().Equal("Pau Serra Vidal");
+        cut.Find("[data-zona=sin-conexion] h1").TextContent.Should().EndWith("· 1");
+        cut.FindAll("[data-pieza=presentes-salida-pendiente]").Should().BeEmpty("esta salida sí consta");
     }
 }

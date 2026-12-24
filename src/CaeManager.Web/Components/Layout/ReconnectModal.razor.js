@@ -12,6 +12,15 @@ const rejectedButton = document.getElementById("components-reconnect-rejected-bu
 rejectedButton.addEventListener("click", () => location.reload());
 
 function handleReconnectStateChanged(event) {
+    // Una página que sigue siendo útil sin conexión avisa ella misma (ver wwwroot/js/lista-sin-conexion.js): este diálogo la
+    // taparía. Hay que ocultarlo a mano, porque las clases que le pone Blazor lo pintan aunque no se abra.
+    if (document.querySelector('[data-aviso-sin-conexion="propio"]')) {
+        reconnectModal.style.display = "none";
+        if (reconnectModal.open) reconnectModal.close();
+        return;
+    }
+    reconnectModal.style.removeProperty("display");
+
     if (event.detail.state === "show") {
         reconnectModal.showModal();
     } else if (event.detail.state === "hide") {

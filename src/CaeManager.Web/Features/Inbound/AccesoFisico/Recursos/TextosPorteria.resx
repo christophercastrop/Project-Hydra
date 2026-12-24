@@ -28,7 +28,7 @@
     <value>Reintentar</value>
   </data>
   <data name="NoAsignadoTitulo" xml:space="preserve">
-    <value>Este Centro no está entre tus Centros</value>
+    <value>Este Centro no está entre los tuyos</value>
   </data>
   <data name="NoAsignadoDescripcion" xml:space="preserve">
     <value>Solo puedes abrir la portería de los Centros que te han asignado.</value>
@@ -254,5 +254,49 @@
   </data>
   <data name="SalidaSinConfirmarDescripcion" xml:space="preserve">
     <value>Mira la lista: si {0} ya no aparece, su salida está registrada.</value>
+  </data>
+  <data name="ActualizadoALas" xml:space="preserve">
+    <value>Actualizado a las {0}</value>
+  </data>
+  <data name="ListaSinActualizar" xml:space="preserve">
+    <value>No se ha podido actualizar la lista. Faltan las entradas y salidas posteriores a esta hora.</value>
+  </data>
+  <data name="ConexionRecuperada" xml:space="preserve">
+    <value>Conexión recuperada. Lista actualizada a las {0}</value>
+  </data>
+  <data name="DentroEl" xml:space="preserve">
+    <value>Dentro el {0} a las {1} · {2}</value>
+  </data>
+  <data name="QuienEstaDentro" xml:space="preserve">
+    <value>Quién está dentro</value>
+  </data>
+  <data name="SinConexion" xml:space="preserve">
+    <value>Sin conexión.</value>
+  </data>
+  <data name="ConexionSinSesion" xml:space="preserve">
+    <value>Ha vuelto la conexión. Actualiza la lista para registrar salidas.</value>
+  </data>
+  <data name="DentroALas" xml:space="preserve"><value>Dentro a las {0} · {1}</value></data>
+  <data name="DentroAyerALas" xml:space="preserve"><value>Dentro ayer a las {0} · {1}</value></data>
+  <data name="ListaDeHoy" xml:space="preserve"><value>Lista de hoy, {0}. Faltan las entradas y salidas posteriores.</value></data>
+  <data name="ListaDeAyer" xml:space="preserve"><value>Lista de ayer, {0}. Faltan las entradas y salidas posteriores.</value></data>
+  <data name="ListaDel" xml:space="preserve">
+    <value>Lista del {0}, {1}. Faltan las entradas y salidas posteriores.</value>
+  </data>
+  <data name="NoRecargues" xml:space="preserve"><value>No recargues ni cierres esta página: perderías la lista hasta que vuelva la conexión.</value></data>
+  <data name="SinConexionAyuda" xml:space="preserve">
+    <value>Solo para consultar. Hasta que vuelva la conexión no se pueden registrar entradas ni salidas.</value>
+  </data>
+  <data name="SinListaTitulo" xml:space="preserve">
+    <value>La lista no se ha cargado</value>
+  </data>
+  <data name="SinListaDescripcion" xml:space="preserve">
+    <value>Puede haber personas dentro. Llama a coordinación para saber quiénes.</value>
+  </data>
+  <data name="CopiaSinNadie" xml:space="preserve">
+    <value>A esa hora no constaba nadie dentro.</value>
+  </data>
+  <data name="SalidaPorComprobar" xml:space="preserve">
+    <value>No se ha podido confirmar la salida de {0}. Compruébala en la lista cuando vuelva la conexión.</value>
   </data>
 </root>
