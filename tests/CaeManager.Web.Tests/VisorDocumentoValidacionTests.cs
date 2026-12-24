@@ -34,10 +34,15 @@ public class VisorDocumentoValidacionTests : BunitContext
 
     private static string Direccion(IRenderedComponent<VisorDocumentoValidacion> cut) => cut.Find("iframe").GetAttribute("src")!;
 
-    private Task Avisar(IRenderedComponent<VisorDocumentoValidacion> cut, EntregaAlVisor entrega)
+    private static Guid IdDelVisor(IRenderedComponent<VisorDocumentoValidacion> cut)
     {
         var direccion = Direccion(cut);
-        var visor = Guid.Parse(direccion[(direccion.IndexOf("&visor=", StringComparison.Ordinal) + "&visor=".Length)..direccion.IndexOf('#')]);
+        return Guid.Parse(direccion[(direccion.IndexOf("&visor=", StringComparison.Ordinal) + "&visor=".Length)..direccion.IndexOf('#')]);
+    }
+
+    private Task Avisar(IRenderedComponent<VisorDocumentoValidacion> cut, EntregaAlVisor entrega)
+    {
+        var visor = IdDelVisor(cut);
         return cut.InvokeAsync(() => _aperturas.AvisarAlVisor(visor, entrega));
     }
 
@@ -86,8 +91,7 @@ public class VisorDocumentoValidacionTests : BunitContext
     public async Task Si_no_se_puede_mostrar_lo_dice_retira_el_marco_y_un_aviso_tardio_no_lo_devuelve(string fallo)
     {
         var cut = Visor();
-        var direccion = Direccion(cut);
-        var visor = Guid.Parse(direccion[(direccion.LastIndexOf('=') + 1)..]);
+        var visor = IdDelVisor(cut);
 
         switch (fallo)
         {

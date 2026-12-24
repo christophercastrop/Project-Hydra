@@ -81,10 +81,12 @@ function retenerHastaElTexto() {
         }
         const conModificador = (evento.ctrlKey || evento.metaKey || evento.altKey) && !evento.getModifierState?.('AltGraph');
         const escribe = evento.key.length === 1 && !conModificador;
-        if (!escribe && evento.key !== 'Enter') return;
+        const borra = evento.key === 'Backspace';
+        if (!escribe && !borra && evento.key !== 'Enter') return;
         evento.preventDefault();
         evento.stopImmediatePropagation();
-        if (escribe && !evento.repeat) retenido.texto += evento.key;
+        if (borra) retenido.texto = retenido.texto.slice(0, -1);
+        else if (escribe && !evento.repeat) retenido.texto += evento.key;
     };
 
     const alHacerClic = (evento) => {

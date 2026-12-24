@@ -125,6 +125,10 @@ public partial class ValidacionDocumento : IDisposable
     private Guid? _pasandoA;
     private bool _alPasar;
 
+    // Tras un conflicto se relee el documento y el campo en el que se escribía desaparece: hasta que vuelve con su texto y con
+    // el foco, lo que se teclea no son atajos ni se pasa a otro documento.
+    private bool _recuperandoBorrador;
+
     private CancellationTokenSource? _lectura;
     private bool _errorSelector;
     private bool _desechada;
@@ -515,7 +519,7 @@ public partial class ValidacionDocumento : IDisposable
     private void PasarA(Guid? destino)
     {
         // Con un veredicto en vuelo no se navega: el resultado volvería a un documento que ya no se ve.
-        if (_enviando || destino is not { } id) return;
+        if (_enviando || _recuperandoBorrador || destino is not { } id) return;
         _pasandoA = id;
         Navegacion.NavigateTo($"/inbound/validacion/{id}");
     }
@@ -860,15 +864,21 @@ public partial class ValidacionDocumento : IDisposable
                 _conflictos++;
                 var borrador = (Modo: _modo, _motivo, _falta, _explicacion, _textoPropuesto);
                 var recuperado = false;
-                await CargarAsync(() =>
+                _recuperandoBorrador = borrador.Modo is ModoVeredicto.Rechazando or ModoVeredicto.Incompleto;
+                try
                 {
-                    if (_doc?.Id != documentoId || !PuedeRechazarOMarcarIncompleto
-                        || borrador.Modo is not (ModoVeredicto.Rechazando or ModoVeredicto.Incompleto)) return;
-                    (_modo, _motivo, _falta, _explicacion, _textoPropuesto) = borrador;
-                    recuperado = true;
-                });
-                // Releer el documento quitó el campo en el que se escribía: sin devolverle el foco, seguir escribiendo serían atajos.
-                if (recuperado && !_desechada && documentoId == Id) await EnfocarExplicacionAsync();
+                    await CargarAsync(() =>
+                    {
+                        if (_doc?.Id != documentoId || !PuedeRechazarOMarcarIncompleto || !_recuperandoBorrador) return;
+                        (_modo, _motivo, _falta, _explicacion, _textoPropuesto) = borrador;
+                        recuperado = true;
+                    });
+                    if (recuperado && !_desechada && documentoId == Id) await EnfocarExplicacionAsync();
+                }
+                finally
+                {
+                    _recuperandoBorrador = false;
+                }
             }
             await PonerColaAlDiaAsync();
         }
@@ -969,6 +979,8 @@ public partial class ValidacionDocumento : IDisposable
 
     private async Task ManejarAtajoAsync(string tecla)
     {
+        if (_recuperandoBorrador) return;
+
         if (_ayudaAtajos)
         {
             if (tecla is "Escape" or "?") _ayudaAtajos = false;

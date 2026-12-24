@@ -279,9 +279,12 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
             .Filter(new() { Has = gestora.GetByRole(AriaRole.Cell, new() { Name = Zaragoza, Exact = true }) });
         await fila.Locator("a.dpv-titular").ClickAsync();
         await Expect(gestora.Locator(".vd-archivo")).ToHaveTextAsync(Formacion, new() { Timeout = EsperaMs });
-        await ComprobarDocumentoALaVistaAsync(gestora);
+        var documento = await ComprobarDocumentoALaVistaAsync(gestora);
         await gestora.GetByLabel("Al terminar, pasar al siguiente").UncheckAsync();
         await gestora.GetByRole(AriaRole.Button, new() { Name = "Validar documento", Exact = true }).ClickAsync();
+        await Expect(Boton(gestora.GetByRole(AriaRole.Dialog), "Validar documento")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        // Se vuelve a contar aquí y no tras decidir: registrar la decisión lee el original en el servidor y deja su propia apertura.
+        Assert.Equal("1", await AperturasAsync(documento));
         await Boton(gestora.GetByRole(AriaRole.Dialog), "Validar documento").ClickAsync();
         var aviso = gestora.Locator(".avd-mensaje");
         await Expect(aviso).ToContainTextAsync("Decisión registrada.", new() { Timeout = EsperaMs });
@@ -292,7 +295,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
     }
 
     /// <summary>El documento se ve solo, sin descargarlo, y verlo deja una única apertura en el Tenant propietario.</summary>
-    private async Task ComprobarDocumentoALaVistaAsync(IPage gestora)
+    private async Task<string> ComprobarDocumentoALaVistaAsync(IPage gestora)
     {
         var visor = gestora.Locator(".vdv");
         await Expect(visor.Locator("iframe")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
@@ -302,10 +305,13 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
 
         var descarga = await gestora.Locator("a.vd-descargar").GetAttributeAsync("href") ?? throw new InvalidOperationException();
         var documento = Regex.Match(descarga, "/documentos/([0-9a-fA-F-]{36})/archivo").Groups[1].Value;
-        Assert.Equal("1", await fixture.LeerValorSqlAsync(
-            """SELECT count(*) FROM "AccesosLecturaInbound" WHERE "Tipo" = 'Apertura' AND "DocumentoId" = CAST(@documento AS uuid)""",
-            ("documento", documento)));
+        Assert.Equal("1", await AperturasAsync(documento));
+        return documento;
     }
+
+    private Task<string> AperturasAsync(string documento) => fixture.LeerValorSqlAsync(
+        """SELECT count(*) FROM "AccesosLecturaInbound" WHERE "Tipo" = 'Apertura' AND "DocumentoId" = CAST(@documento AS uuid)""",
+        ("documento", documento));
 
     [Fact]
     public Task La_porteria_activada_solo_ve_su_Centro_y_cancelar_conserva_la_asignacion() =>
