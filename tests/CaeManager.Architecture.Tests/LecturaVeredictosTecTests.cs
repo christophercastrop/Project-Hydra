@@ -108,10 +108,11 @@ public class LecturaVeredictosTecTests
     [Fact]
     public void El_DTO_del_puerto_no_lleva_ninguna_identidad_de_Gestor_CAE()
     {
-        // LecturaVeredictosTecPorAsignacion incluye el tipo adjudicado del catálogo del Tenant TCE y si admite tolerancia.
+        // LecturaVeredictosTecPorAsignacion incluye el tipo adjudicado del catálogo del Tenant TCE y si admite tolerancia. Los niveles
+        // que cubre por equivalencia son los que ya ve el Tenant TEC; una aceptación de salud va reservada y sin ellos.
         typeof(VeredictoTecDto).GetProperties().Select(p => p.Name).Should().BeEquivalentTo(
             "ContratoAccesoId", "DocumentoOrigenId", "TipoDocumentoId", "Estado", "CausaRechazo", "MotivoRechazo", "FechaVeredictoUtc",
-            "FechaEmision", "FechaVencimiento", "TipoTceAdmiteTolerancia", "Revisiones");
+            "FechaEmision", "FechaVencimiento", "TipoTceAdmiteTolerancia", "Revisiones", "RequisitosPorEquivalencia", "EquivalenciaReservada");
         typeof(RevisionNivelTecDto).GetProperties().Select(p => p.Name).Should().BeEquivalentTo(
             "RequisitoId", "Estado", "FechaUtc", "Conservada");
         typeof(VeredictoTecDto).GetProperties().Should().NotContain(

@@ -1181,22 +1181,6 @@ public partial class ObtenerRequerimientosTecQueryTests
     }
 
     [Fact]
-    public async Task Los_tipos_equivalentes_se_nombran_y_no_cuentan_para_el_estado()
-    {
-        // «Solo texto "también vale"» (2026-12-03): un documento vigente de un tipo equivalente no mueve el requerimiento.
-        _requisitos.Add(Requisito("Curso de trabajos en altura") with { TiposEquivalentesNombres = ["Formación en altura"] });
-        Asignar(trabajadores: [_asignado]);
-        DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
-
-        var fila = (await Leer()).Should().ContainSingle().Subject;
-
-        fila.TiposEquivalentesNombres.Should().Equal("Formación en altura");
-        fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
-        fila.EstadoDocumento.Should().BeNull();
-        fila.DocumentosVigentes.Should().Be(0);
-    }
-
-    [Fact]
     public async Task Sin_equivalencias_la_fila_lleva_la_lista_vacia()
     {
         _requisitos.Add(Requisito("Formación en altura"));

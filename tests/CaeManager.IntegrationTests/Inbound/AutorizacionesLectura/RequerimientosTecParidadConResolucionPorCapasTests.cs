@@ -581,13 +581,13 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Una_equivalencia_activa_sale_como_texto_y_no_cambia_lo_que_se_pide()
+    public async Task Una_equivalencia_activa_sale_con_su_nombre_y_no_cambia_lo_que_se_pide()
     {
         var filas = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
         var datos = await CargarComoTceAsync(_tec.Id);
         var espana = datos.Contratos.Single(c => c.Id == _espana);
 
-        // «Solo texto "también vale"» (2026-12-03): el tipo que se pide es el del requisito, y los equivalentes solo se nombran.
+        // El tipo que se pide es el del requisito. Los equivalentes van con su nombre, con el que la lista decide si un documento lo cubre.
         var conEquivalencia = filas.Where(f => f.ContratoAccesoId == _espana && Clave(f.RequisitoId).StartsWith("equivalencia", StringComparison.Ordinal))
             .ToDictionary(f => Clave(f.RequisitoId));
         conEquivalencia.Keys.Should().BeEquivalentTo("equivalencia activa", "equivalencia retirada");

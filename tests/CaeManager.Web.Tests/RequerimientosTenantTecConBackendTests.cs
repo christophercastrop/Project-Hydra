@@ -346,6 +346,108 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Single().Sustituta.Should().BeNull();
     }
 
+    /// <summary>Se pide un curso, no hay ninguno y lo cubre un documento de un tipo que el Cliente declara equivalente.</summary>
+    private static RequerimientoTecDto CubiertoPorEquivalente(VeredictoRequerimientoTecDto? veredicto = null)
+    {
+        var pedido = Fila("Curso de trabajos en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: false) with
+        {
+            TiposEquivalentesNombres = ["Formación en altura", "Formación PRL"],
+        };
+        return pedido with
+        {
+            Estado = EstadoRequerimientoTecSinVeredicto.PendienteDeValidar,
+            EstadoDocumento = EstadoDocumento.Vigente,
+            DocumentosVigentes = 1,
+            Veredicto = veredicto ?? Aceptado(),
+            TipoQueCubreNombre = "Formación en altura",
+            SubidaDelTipoPedido = pedido,
+        };
+    }
+
+    [Fact]
+    public async Task Lo_que_cubre_un_equivalente_lleva_su_estado_su_nombre_y_aparte_la_subida_del_tipo_pedido()
+    {
+        var dto = CubiertoPorEquivalente();
+
+        var r = (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Should().ContainSingle().Subject;
+
+        r.Nombre.Should().Be("Curso de trabajos en altura");
+        r.DocumentoQueCubre.Should().Be("Formación en altura");
+        r.TipoQueSeSube.Should().Be("Formación en altura");
+        r.TambienVale.Should().Be("Formación en altura, Formación PRL");
+        r.Estado.Should().Be(EstadoRequerimientoTec.Validado);
+        r.Accion.Should().Be(AccionRequerimientoTec.Subir);
+        var pedido = r.SubidaTipoPedido!;
+        pedido.Id.Should().Be(r.Id);
+        pedido.DocumentoQueCubre.Should().BeNull();
+        pedido.TipoQueSeSube.Should().Be("Curso de trabajos en altura");
+        pedido.Estado.Should().Be(EstadoRequerimientoTec.PendienteDeSubir);
+        pedido.Accion.Should().Be(AccionRequerimientoTec.Subir);
+    }
+
+    [Fact]
+    public void La_ficha_ofrece_actualizar_el_equivalente_y_subir_aparte_el_documento_pedido()
+    {
+        var dto = CubiertoPorEquivalente();
+
+        var cut = PantallaCon(dto, EstadoLecturaTenantTce.Lee, subir: false);
+
+        cut.Find("tbody [data-lo-cubre]").TextContent.Should().Be("Lo cubre: Formación en altura");
+        cut.Find("tbody tr").TextContent.Should().Contain("Validado").And.NotContain("Formación PRL");
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Documento que lo cubre");
+        cut.Find("[role=dialog] [data-subir-pedido-aparte]").TextContent.Should()
+            .Be("También puedes subir «Curso de trabajos en altura». «Formación en altura» se conserva.");
+        var navegacion = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
+        var botones = cut.FindAll("[role=dialog] button");
+        botones.Select(b => b.TextContent.Trim()).Should().Contain(["Actualizar documento", "Subir documento pedido"])
+            .And.NotContain("Subir documento");
+
+        botones.Single(b => b.TextContent.Trim() == "Subir documento pedido").Click();
+
+        navegacion.Uri.Should().EndWith($"/inbound/requerimientos/{dto.Id}/subir?tipo=pedido");
+    }
+
+    [Fact]
+    public void Sin_documento_la_ficha_dice_que_otros_tipos_valen_y_la_fila_no()
+    {
+        var cut = PantallaCon(CubiertoPorEquivalente().SubidaDelTipoPedido!, EstadoLecturaTenantTce.Lee, subir: false);
+
+        cut.Find("tbody tr").TextContent.Should().Contain("Pendiente de subir").And.NotContain("Formación en altura");
+        cut.Find("[role=dialog]").TextContent.Should().Contain("También vale").And.Contain("Formación en altura, Formación PRL");
+        cut.FindAll("[role=dialog] [data-subir-pedido-aparte]").Should().BeEmpty();
+        cut.FindAll("[role=dialog] button").Select(b => b.TextContent.Trim()).Should().Contain("Subir documento");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void El_formulario_envia_el_tipo_que_anuncia_con_el_original_de_ese_tipo(bool pedido)
+    {
+        var original = new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid());
+        var dto = CubiertoPorEquivalente(RechazadoPor("Falta la firma.")) with { OriginalRechazado = original };
+        var subida = new SubidaQueAnota();
+        Services.AddSingleton<IMediator>(new MediadorDePrueba([dto]));
+        Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
+        Services.AddScoped<ISubidaDocumentoTenantTec>(_ => subida);
+        Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>()
+            .NavigateTo($"/inbound/requerimientos/{dto.Id}/subir{(pedido ? "?tipo=pedido" : "")}");
+
+        var cut = PintarTodos(p => p.Add(x => x.RequerimientoId, dto.Id));
+        cut.WaitForAssertion(() => cut.Find("[role=dialog] .sub-datos"));
+        cut.FindAll("[role=dialog] [data-actualiza-equivalente]").Select(p => p.TextContent).Should().Equal(
+            pedido ? [] : new[] { "Sube otro documento de tipo «Formación en altura». Es el que cubre «Curso de trabajos en altura»." });
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"));
+        cut.FindAll(".sub-campos input")[0].Input("2024-01-02");
+        cut.FindAll("[role=dialog] button")
+            .Single(b => b.TextContent.Trim() == (pedido ? "Subir documento" : "Actualizar documento")).Click();
+
+        cut.WaitForAssertion(() => subida.Recibida.Should().NotBeNull());
+        subida.Recibida!.RequerimientoId.Should().Be(dto.Id);
+        subida.Recibida.DocumentoQueCubre.Should().Be(pedido ? null : "Formación en altura");
+        subida.Recibida.Original.Should().Be(pedido ? null : original);
+        subida.Recibida.EsperabaAlta.Should().Be(pedido);
+    }
+
     // La pantalla abre en «Por gestionar»; estas pruebas miran la fila sea cual sea su estado, así que pintan «Todos».
     private IRenderedComponent<Requerimientos> PintarTodos(
         Action<ComponentParameterCollectionBuilder<Requerimientos>>? parametros = null)

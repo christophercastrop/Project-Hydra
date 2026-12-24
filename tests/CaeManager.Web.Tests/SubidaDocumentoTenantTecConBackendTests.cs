@@ -57,6 +57,8 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
     {
         public List<SubirDocumentoRequerimientoTecCommand> Subidas { get; } = [];
 
+        private bool _buscaElSiguiente;
+
         public int Consultas { get; private set; }
 
         public bool ConVeredictosEsperado { get; init; }
@@ -78,8 +80,9 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
                         ? (TResponse)(object)LecturaParaEntregaTec.Panorama(filas.Single().ContratoAccesoId, estado)
                         : throw new InvalidOperationException("Fallo de lectura");
                 case ObtenerRequerimientosTecQuery consulta:
-                    consulta.ConVeredictos.Should().Be(ConVeredictosEsperado,
-                        "la subida solo consulta la aplicabilidad, antes y después del comando");
+                    consulta.ConVeredictos.Should().Be(ConVeredictosEsperado || _buscaElSiguiente,
+                        "antes del comando basta la aplicabilidad; el siguiente pendiente depende de si un equivalente ya lo cubre");
+                    _buscaElSiguiente = false;
                     Consultas++;
                     if (Consultas == ConsultaQueFalla)
                         throw new InvalidOperationException($"La lectura de prueba falla para {CorreoPersonal}.");
@@ -89,6 +92,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
                     if (ExcepcionAlSubir is not null)
                         throw ExcepcionAlSubir;
                     var resultado = respuesta ?? Result.Exito(Guid.NewGuid());
+                    _buscaElSiguiente = resultado.EsExitoso;
                     if (resultado.EsExitoso)
                     {
                         var i = filas.FindIndex(f => f.ContratoAccesoId == subida.ContratoAccesoId && f.TipoDocumentoId == subida.TipoDocumentoId
@@ -236,6 +240,35 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         pdf.PageCount.Should().Be(2);
         pdf.Pages[0].Rotate.Should().Be(90);
         pdf.Pages[1].Rotate.Should().Be(180);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Formación en altura")]
+    public async Task La_subida_dice_al_comando_si_actualiza_el_documento_equivalente(string? documentoQueCubre)
+    {
+        var fila = Fila("Curso de trabajos en altura", "Luis Gómez Ara");
+        var mediador = new MediadorDePrueba([fila]);
+
+        await Adaptador(mediador, new AlmacenEnMemoria()).SubirAsync(
+            Solicitud(fila.Id, PdfDeUnaPagina()) with { DocumentoQueCubre = documentoQueCubre });
+
+        var comando = mediador.Subidas.Should().ContainSingle().Which;
+        comando.TipoDocumentoId.Should().Be(fila.TipoDocumentoId, "la clave sigue siendo la del requerimiento");
+        comando.TipoEquivalenteNombre.Should().Be(documentoQueCubre);
+    }
+
+    [Fact]
+    public async Task El_siguiente_pendiente_no_es_uno_que_ya_cubre_un_equivalente()
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var cubierta = Fila("Curso de trabajos en altura", "Marta Ruiz") with { TipoQueCubreNombre = "Formación en altura" };
+        var otra = Fila("Entrega de EPI", "Marta Ruiz");
+
+        var respuesta = await Adaptador(new MediadorDePrueba([fila, cubierta, otra]), new AlmacenEnMemoria())
+            .SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
+
+        respuesta.SiguientePendienteId.Should().Be(otra.Id);
     }
 
     [Theory]

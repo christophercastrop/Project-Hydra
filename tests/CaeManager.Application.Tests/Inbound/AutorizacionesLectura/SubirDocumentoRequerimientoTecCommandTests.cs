@@ -484,6 +484,97 @@ public class SubirDocumentoRequerimientoTecCommandTests
 
     private LectorVeredictosTecFalso? _veredictosCorreccion;
 
+    private readonly TipoDocumento _curso = new("Curso de trabajos en altura", null, false, 3, AmbitoAplicacion.Trabajador,
+        sensibilidad: SensibilidadDocumental.DatosPersonales);
+
+    /// <summary>Se pide un curso y lo cubre la formación en altura, que ese Tenant TCE declara equivalente.</summary>
+    private (RequisitoTecDto Requisito, Documento Equivalente) CubiertoPorEquivalente()
+    {
+        var requisito = Requisito(_curso.Nombre);
+        _requisitos[0] = requisito with { TiposEquivalentesNombres = [_formacion.Nombre] };
+        Asignar(_asignado);
+        var documento = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca);
+        _documentos.ListaDocumentos.Add(documento);
+        _veredictosCorreccion = new LectorVeredictosTecFalso();
+        return (requisito, documento);
+    }
+
+    [Fact]
+    public async Task Actualizar_el_equivalente_renueva_ese_documento_aunque_el_catalogo_no_tenga_el_tipo_pedido()
+    {
+        var (requisito, equivalente) = CubiertoPorEquivalente();
+        var (handler, mediador, _) = Montar();
+        var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Single();
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id) with
+        {
+            TipoEquivalenteNombre = fila.TipoQueCubreNombre,
+            Corregir = fila.OriginalParaCotejo,
+        }, default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        var renovacion = mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<RenovarDocumentoCommand>().Subject;
+        renovacion.Id.Should().Be(equivalente.Id);
+        (await renovacion.ComprobarSustitucion!(default)).Should().BeNull();
+        _veredictosCorreccion!.Filas.Add(new VeredictoTecDto(_contrato, equivalente.Id, Guid.NewGuid(),
+            EstadoVeredictoTec.Aceptada, null, null, DateTime.UtcNow, equivalente.FechaEmision, null, false));
+        (await renovacion.ComprobarSustitucion!(default)).Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado,
+            "el Tenant TCE lo ha clasificado mientras tanto en un tipo que no cubre el requisito");
+    }
+
+    [Fact]
+    public async Task Subir_el_tipo_pedido_crea_un_documento_nuevo_y_no_sustituye_al_equivalente()
+    {
+        _tipos.ListaTiposDocumento.Add(_curso);
+        var (requisito, _) = CubiertoPorEquivalente();
+        var (handler, mediador, _) = Montar();
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id) with { EsperabaAlta = true }, default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>()
+            .Which.TipoDocumentoId.Should().Be(_curso.Id);
+    }
+
+    [Theory]
+    [InlineData("el Cliente retira la equivalencia")]
+    [InlineData("el Cliente lo clasifica en otro tipo")]
+    [InlineData("se nombra un tipo que no lo cubre")]
+    [InlineData("se envía el equivalente como si fuera el tipo pedido")]
+    public async Task Una_subida_que_ya_no_corresponde_a_lo_que_cubre_el_requerimiento_no_escribe_nada(string caso)
+    {
+        _tipos.ListaTiposDocumento.Add(_curso);
+        var (requisito, equivalente) = CubiertoPorEquivalente();
+        var (handler, mediador, _) = Montar();
+        var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Single();
+        var comando = Subida(requisito, _asignado.Id) with
+        {
+            TipoEquivalenteNombre = fila.TipoQueCubreNombre,
+            Corregir = fila.OriginalParaCotejo,
+        };
+        switch (caso)
+        {
+            case "el Cliente retira la equivalencia":
+                _requisitos[0] = _requisitos[0] with { TiposEquivalentesNombres = [] };
+                break;
+            case "el Cliente lo clasifica en otro tipo":
+                _veredictosCorreccion!.Filas.Add(new VeredictoTecDto(_contrato, equivalente.Id, Guid.NewGuid(),
+                    EstadoVeredictoTec.Rechazada, null, null, DateTime.UtcNow, equivalente.FechaEmision, null, false));
+                break;
+            case "se nombra un tipo que no lo cubre":
+                comando = comando with { TipoEquivalenteNombre = _seguro.Nombre };
+                break;
+            default:
+                comando = comando with { TipoEquivalenteNombre = null };
+                break;
+        }
+
+        var resultado = await handler.Handle(comando, default);
+
+        resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+        mediador.Enviados.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
