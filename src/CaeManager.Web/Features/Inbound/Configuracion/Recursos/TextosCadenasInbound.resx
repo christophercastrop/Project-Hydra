@@ -201,4 +201,31 @@
   <data name="RegistroVacio" xml:space="preserve">
     <value>Todavía no se ha cambiado ningún ajuste.</value>
   </data>
+  <data name="RechazoNoVisualizables" xml:space="preserve">
+    <value>Rechazar automáticamente los documentos que no se pueden mostrar</value>
+  </data>
+  <data name="RechazoNoVisualizablesAyuda" xml:space="preserve">
+    <value>Si un archivo está dañado, tiene contraseña o su formato no se admite, se rechaza solo y se explica el motivo a quien lo subió. Si está apagado, queda sin validar hasta que alguien lo revise.</value>
+  </data>
+  <data name="Activado" xml:space="preserve">
+    <value>Activado</value>
+  </data>
+  <data name="Desactivado" xml:space="preserve">
+    <value>Desactivado</value>
+  </data>
+  <data name="RechazoModoGuardado" xml:space="preserve">
+    <value>Se ha guardado el ajuste.</value>
+  </data>
+  <data name="RechazoConflicto" xml:space="preserve">
+    <value>Otra persona ha cambiado la configuración. No se ha guardado tu cambio. Se muestra el valor actual.</value>
+  </data>
+  <data name="RechazoRechazado" xml:space="preserve">
+    <value>No se pudo guardar el ajuste.</value>
+  </data>
+  <data name="RechazoSinRespuesta" xml:space="preserve">
+    <value>No se recibió la respuesta. Revisa el valor actual y el historial antes de volver a cambiarlo.</value>
+  </data>
+  <data name="RechazoErrorRecarga" xml:space="preserve">
+    <value>No se pudo comprobar el valor actual. Vuelve a los cambios más recientes para actualizar los datos.</value>
+  </data>
 </root>

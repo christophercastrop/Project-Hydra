@@ -40,6 +40,7 @@ public class InboundConfiguracionTests : BunitContext
     private readonly MediadorPorFuncion _mediador;
     private Func<ObtenerConfiguracionInboundQuery, ConfiguracionInboundDto?> _leer = _ => null;
     private Func<CambiarInterruptorCadenaInboundCommand, Result> _cambiar = _ => throw new InvalidOperationException();
+    private Func<CambiarRechazoNoVisualizablesCommand, Result> _cambiarRechazo = _ => throw new InvalidOperationException();
     private readonly PermisoGobierno _permiso = new();
 
     private readonly Seleccion _seleccion = new();
@@ -73,7 +74,8 @@ public class InboundConfiguracionTests : BunitContext
         Services.AddScoped<IServicioReglasAviso, ServicioReglasAvisoConBackend>();
         Services.AddScoped<IServicioGobiernoInbound>(_ => _gobierno);
         _mediador = new MediadorPorFuncion(p => p is CambiarInterruptorCadenaInboundCommand cambio
-            ? _cambiar(cambio) : _leer((ObtenerConfiguracionInboundQuery)p));
+            ? _cambiar(cambio)
+            : p is CambiarRechazoNoVisualizablesCommand rechazo ? _cambiarRechazo(rechazo) : _leer((ObtenerConfiguracionInboundQuery)p));
         Services.AddScoped<ISender>(_ => new EmisorConfiguracion(_reglas, _mediador));
         Services.AddSingleton<IAutorizacionInbound>(_permiso);
         Services.AddScoped<PuertaAccesoDatos>();
@@ -759,7 +761,149 @@ public class InboundConfiguracionTests : BunitContext
                 .Where(c => antesDeVersion is null || c.VersionNueva < antesDeVersion)
                 .Take(ObtenerConfiguracionInboundQuery.MaximoCambiosHistorial)
                 .Select(c => new CambioConfiguracionInboundDto(c.VersionAnterior, c.VersionNueva, c.Ajuste,
-                    c.ValorAnterior, c.ValorNuevo, c.CambiadoPorUsuarioId, c.CambiadoEnUtc))]);
+                    c.ValorAnterior, c.ValorNuevo, c.CambiadoPorUsuarioId, c.CambiadoEnUtc))])
+        {
+            RechazarAutomaticamenteDocumentosNoVisualizables = configuracion.RechazarAutomaticamenteDocumentosNoVisualizables,
+        };
+
+    private const string Rechazo = "[data-pieza=rechazo-no-visualizables]";
+
+    private IRenderedComponent<GobiernoDeInbound> ConRechazo(ConfiguracionInboundTenant configuracion)
+    {
+        _cambiarRechazo = cambio =>
+        {
+            configuracion.CambiarRechazoNoVisualizables(cambio.Rechazar, Autor, Instante);
+            return Result.Exito();
+        };
+        return ConCadenas(configuracion);
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Rechazar automáticamente los documentos que no se pueden mostrar",
+        "Si un archivo está dañado, tiene contraseña o su formato no se admite, se rechaza solo y se explica el motivo a quien lo subió. Si está apagado, queda sin validar hasta que alguien lo revise.",
+        "Desactivado", "Activado")]
+    [InlineData("ca-ES", "Rebutja automàticament els documents que no es poden mostrar",
+        "Si un fitxer està malmès, té contrasenya o el seu format no s’admet, es rebutja sol i s’explica el motiu a qui l’ha pujat. Si està desactivat, queda sense validar fins que algú el revisi.",
+        "Desactivat", "Activat")]
+    public void El_rechazo_de_no_visualizables_nace_apagado_y_cada_pulsacion_lo_guarda_con_la_version_vista(
+        string cultura, string rotulo, string ayuda, string desactivado, string activado)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+            var cut = ConRechazo(ConfiguracionInboundTenant.PorOmision());
+            cut.Find($"{Rechazo} h2").TextContent.Should().Be(rotulo);
+            cut.Find($"{Rechazo} p").TextContent.Should().Be(ayuda);
+            var interruptor = cut.Find($"{Rechazo} [role=switch]");
+            interruptor.GetAttribute("aria-checked").Should().Be("false");
+            interruptor.GetAttribute("aria-labelledby").Should().Be(cut.Find($"{Rechazo} h2").Id);
+            interruptor.GetAttribute("aria-describedby").Should().Be(cut.Find($"{Rechazo} p").Id);
+
+            interruptor.Click();
+            cut.Find($"{Rechazo} [role=switch]").GetAttribute("aria-checked").Should().Be("true");
+            cut.FindAll("[data-pieza=historial-cadenas] tbody tr")[0].Children.Skip(2).Select(c => c.TextContent)
+                .Should().Equal(rotulo, desactivado, activado);
+
+            cut.Find($"{Rechazo} [role=switch]").Click();
+            cut.Find($"{Rechazo} [role=switch]").GetAttribute("aria-checked").Should().Be("false");
+            _mediador.Enviadas.OfType<CambiarRechazoNoVisualizablesCommand>().Should().Equal(
+                new CambiarRechazoNoVisualizablesCommand(true, 0), new CambiarRechazoNoVisualizablesCommand(false, 1));
+            _mediador.Enviadas.OfType<CambiarInterruptorCadenaInboundCommand>().Should().BeEmpty();
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Theory]
+    [InlineData(false, "Desactivado")]
+    [InlineData(true, "Activado")]
+    public void Sin_capacidad_de_gobierno_el_rechazo_de_no_visualizables_se_lee_sin_interruptor(bool activo, string estado)
+    {
+        _permiso.Respuesta = Task.FromResult(false);
+        var configuracion = ConfiguracionInboundTenant.PorOmision();
+        configuracion.CambiarRechazoNoVisualizables(activo, Autor, Instante);
+
+        var cut = ConRechazo(configuracion);
+
+        cut.Find($"{Rechazo} .gb-b").TextContent.Should().Be(estado);
+        cut.FindAll($"{Rechazo} button").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void El_conflicto_del_rechazo_de_no_visualizables_ensena_el_valor_guardado_y_no_reintenta()
+    {
+        var configuracion = ConfiguracionInboundTenant.PorOmision();
+        var cut = ConRechazo(configuracion);
+        _cambiarRechazo = _ =>
+        {
+            configuracion.CambiarModo(CadenaInbound.CierreDelDia, ModoCadena.Activa, Autor, Instante);
+            return Result.Fallo(ConfiguracionInboundErrores.Conflicto);
+        };
+
+        cut.Find($"{Rechazo} [role=switch]").Click();
+
+        cut.Find(Rechazo).TextContent.Should().Contain("Otra persona ha cambiado la configuración");
+        cut.Find($"{Rechazo} [role=switch]").GetAttribute("aria-checked").Should().Be("false");
+        cut.Find("[data-pieza=cadenas]").TextContent.Should().Contain("Versión 1.").And.NotContain("Otra persona");
+        _mediador.Enviadas.OfType<CambiarRechazoNoVisualizablesCommand>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public void La_denegacion_del_rechazo_de_no_visualizables_retira_las_acciones()
+    {
+        var cut = ConRechazo(ConfiguracionInboundTenant.PorOmision());
+        _cambiarRechazo = _ => Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
+
+        cut.Find($"{Rechazo} [role=switch]").Click();
+
+        cut.Find(Rechazo).TextContent.Should().Contain("revise tu acceso").And.Contain("Desactivado");
+        cut.FindAll($"{Rechazo} button, [data-pieza=cadenas] button").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true, "No se recibió la respuesta. Revisa el valor actual")]
+    [InlineData(false, "No se pudo guardar el ajuste.")]
+    public void Un_fallo_al_guardar_el_rechazo_de_no_visualizables_avisa_y_recarga(bool sinRespuesta, string aviso)
+    {
+        var cut = ConRechazo(ConfiguracionInboundTenant.PorOmision());
+        _cambiarRechazo = _ => sinRespuesta
+            ? throw new TimeoutException() : Result.Fallo(Error.Crear("ConfiguracionInbound.Invalida", "Detalle interno"));
+
+        cut.Find($"{Rechazo} [role=switch]").Click();
+
+        cut.Find(Rechazo).TextContent.Should().Contain(aviso).And.NotContain("Detalle interno");
+        _mediador.Enviadas.OfType<ObtenerConfiguracionInboundQuery>().Should().HaveCount(2);
+        _mediador.Enviadas.OfType<CambiarRechazoNoVisualizablesCommand>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Si_falla_la_recarga_tras_cambiar_el_rechazo_de_no_visualizables_el_interruptor_queda_bloqueado()
+    {
+        var cut = ConRechazo(ConfiguracionInboundTenant.PorOmision());
+        _leer = _ => throw new TimeoutException();
+
+        cut.Find($"{Rechazo} [role=switch]").Click();
+
+        cut.Find(Rechazo).TextContent.Should().Contain("No se pudo comprobar el valor actual");
+        cut.Find($"{Rechazo} [role=switch]").HasAttribute("disabled").Should().BeTrue();
+    }
+
+    [Fact]
+    public void Mientras_se_edita_una_automatizacion_no_se_cambia_el_rechazo_de_no_visualizables()
+    {
+        var cut = ConRechazo(ConfiguracionInboundTenant.PorOmision());
+        ElegirModo(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa);
+
+        var interruptor = cut.Find($"{Rechazo} [role=switch]");
+        interruptor.HasAttribute("disabled").Should().BeTrue();
+        interruptor.RemoveAttribute("disabled");
+        interruptor.Click();
+
+        _mediador.Enviadas.OfType<CambiarRechazoNoVisualizablesCommand>().Should().BeEmpty();
+    }
 
     [Fact]
     public void Sin_fila_se_consultan_diez_automatizaciones_apagadas_sin_crear_configuracion()
@@ -1579,7 +1723,7 @@ public class InboundConfiguracionTests : BunitContext
     private sealed class EmisorConfiguracion(ISender reglas, ISender cadenas) : ISender
     {
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default) =>
-            (request is ObtenerConfiguracionInboundQuery or CambiarInterruptorCadenaInboundCommand ? cadenas : reglas).Send(request, cancellationToken);
+            (request is ObtenerConfiguracionInboundQuery or CambiarInterruptorCadenaInboundCommand or CambiarRechazoNoVisualizablesCommand ? cadenas : reglas).Send(request, cancellationToken);
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>
             throw new NotSupportedException();

@@ -104,6 +104,30 @@
             </div>
         </section>
 
+        <section class="gb-sec" aria-labelledby="gb-t-rechazo" data-pieza="rechazo-no-visualizables">
+            <div class="gb-top">
+                <div>
+                    <h2 id="gb-t-rechazo">@Textos["RechazoNoVisualizables"]</h2>
+                    <p id="gb-a-rechazo">@Textos["RechazoNoVisualizablesAyuda"]</p>
+                </div>
+                @if (datos.PuedeCambiarModo)
+                {
+                    <button type="button" role="switch" class="gb-sw" aria-checked="@(datos.RechazaNoVisualizables ? "true" : "false")"
+                            aria-labelledby="gb-t-rechazo" aria-describedby="gb-a-rechazo"
+                            disabled="@(_editando is not null || _cargandoCadenas || _guardandoCadena || _errorCadenas)"
+                            @onclick="() => CambiarRechazoAsync(datos)"></button>
+                }
+                else
+                {
+                    <span class="gb-b gb-b-sin">@(datos.RechazaNoVisualizables ? Textos["Activado"] : Textos["Desactivado"])</span>
+                }
+            </div>
+            @if (_avisoCadena is { Cadena: null } avisoRechazo)
+            {
+                <AvisoFormulario Mensaje="@avisoRechazo.Mensaje" />
+            }
+        </section>
+
         <section class="gb-sec" aria-labelledby="gb-t-historial" data-pieza="historial-cadenas">
             <h2 id="gb-t-historial">@Textos["Historial"]</h2>
             @if (datos.Historial.Count == 0)
@@ -324,7 +348,8 @@
     private bool _guardandoCadena;
     private ResultadoCambioCadena? _denegacion;
     private bool SeleccionObsoleta => _denegacion == ResultadoCambioCadena.SeleccionObsoleta;
-    private (CadenaInbound Cadena, string Mensaje)? _avisoCadena;
+    /// <summary>El aviso del último cambio: junto a su cadena o, sin cadena, junto al rechazo automático.</summary>
+    private (CadenaInbound? Cadena, string Mensaje)? _avisoCadena;
     private bool MostrarRecientes => _antesDeVersion is not null || _errorCadenas || _cargandoCadenas
         || _denegacion is ResultadoCambioCadena.SinPermiso or ResultadoCambioCadena.RolSoloLectura
             or ResultadoCambioCadena.SesionPrivilegiadaSoloLectura or ResultadoCambioCadena.SinLineaInbound;
@@ -395,10 +420,29 @@
         if (!ReferenceEquals(datos, _cadenas) || !datos.PuedeCambiarModo || _editando != cadena.Id
             || _guardandoCadena || _cargandoCadenas || _errorCadenas || _modo == cadena.Modo) return;
 
+        await GuardarAjusteAsync(datos, cadena.Id, () => ServicioCadenas.CambiarModoAsync(cadena.Id, _modo, datos.Version),
+            string.Empty, () => Textos["Conflicto", Textos[_modo.ToString()]].Value);
+    }
+
+    private async Task CambiarRechazoAsync(ConfiguracionCadenasInbound datos)
+    {
+        if (!ReferenceEquals(datos, _cadenas) || !datos.PuedeCambiarModo || _editando is not null
+            || _guardandoCadena || _cargandoCadenas || _errorCadenas) return;
+
+        _avisoCadena = null;
+        await GuardarAjusteAsync(datos, null,
+            () => ServicioCadenas.CambiarRechazoNoVisualizablesAsync(!datos.RechazaNoVisualizables, datos.Version),
+            "Rechazo", () => Textos["RechazoConflicto"].Value);
+    }
+
+    /// <summary>Envía un ajuste, recarga y avisa junto a él. <paramref name="prefijo"/> elige los textos del resultado.</summary>
+    private async Task GuardarAjusteAsync(ConfiguracionCadenasInbound datos, CadenaInbound? cadena,
+        Func<Task<ResultadoCambioCadena>> enviar, string prefijo, Func<string> conflicto)
+    {
         _guardandoCadena = true;
         try
         {
-            var resultado = await EnviarCambioAsync(cadena.Id, datos.Version);
+            var resultado = await EnviarCambioAsync(enviar);
             if (resultado is ResultadoCambioCadena.SinPermiso or ResultadoCambioCadena.SeleccionObsoleta
                 or ResultadoCambioCadena.RolSoloLectura or ResultadoCambioCadena.SesionPrivilegiadaSoloLectura
                 or ResultadoCambioCadena.SinLineaInbound
@@ -406,19 +450,19 @@
             {
                 _denegacion = resultado;
                 _cadenas = datos with { PuedeCambiarModo = false };
-                _avisoCadena = (cadena.Id, Textos[resultado.Value.ToString()]);
+                _avisoCadena = (cadena, Textos[resultado.Value.ToString()]);
                 return;
             }
 
             await ConsultarCadenasAsync(null);
             if (_errorCadenas)
-                _avisoCadena = (cadena.Id, Textos["ErrorRecarga"]);
+                _avisoCadena = (cadena, Textos[prefijo + "ErrorRecarga"]);
             else if (resultado == ResultadoCambioCadena.Conflicto)
-                _avisoCadena = (cadena.Id, Textos["Conflicto", Textos[_modo.ToString()]]);
+                _avisoCadena = (cadena, conflicto());
             else if (resultado == ResultadoCambioCadena.Guardado)
-                ToastService.Mostrar(Textos["ModoGuardado"], TonoToast.Exito);
+                ToastService.Mostrar(Textos[prefijo + "ModoGuardado"], TonoToast.Exito);
             else
-                _avisoCadena = (cadena.Id, resultado is null ? Textos["SinRespuesta"] : Textos["Rechazado"]);
+                _avisoCadena = (cadena, resultado is null ? Textos[prefijo + "SinRespuesta"] : Textos[prefijo + "Rechazado"]);
         }
         finally
         {
@@ -427,11 +471,11 @@
         }
     }
 
-    private async Task<ResultadoCambioCadena?> EnviarCambioAsync(CadenaInbound cadena, int version)
+    private static async Task<ResultadoCambioCadena?> EnviarCambioAsync(Func<Task<ResultadoCambioCadena>> enviar)
     {
         try
         {
-            return await ServicioCadenas.CambiarModoAsync(cadena, _modo, version);
+            return await enviar();
         }
         catch (Exception)
         {

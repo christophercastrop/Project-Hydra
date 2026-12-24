@@ -201,4 +201,31 @@
   <data name="RegistroVacio" xml:space="preserve">
     <value>Encara no s'ha canviat cap ajust.</value>
   </data>
+  <data name="RechazoNoVisualizables" xml:space="preserve">
+    <value>Rebutja automàticament els documents que no es poden mostrar</value>
+  </data>
+  <data name="RechazoNoVisualizablesAyuda" xml:space="preserve">
+    <value>Si un fitxer està malmès, té contrasenya o el seu format no s’admet, es rebutja sol i s’explica el motiu a qui l’ha pujat. Si està desactivat, queda sense validar fins que algú el revisi.</value>
+  </data>
+  <data name="Activado" xml:space="preserve">
+    <value>Activat</value>
+  </data>
+  <data name="Desactivado" xml:space="preserve">
+    <value>Desactivat</value>
+  </data>
+  <data name="RechazoModoGuardado" xml:space="preserve">
+    <value>S’ha desat l’ajust.</value>
+  </data>
+  <data name="RechazoConflicto" xml:space="preserve">
+    <value>Una altra persona ha canviat la configuració. No s’ha desat el teu canvi. Es mostra el valor actual.</value>
+  </data>
+  <data name="RechazoRechazado" xml:space="preserve">
+    <value>No s’ha pogut desar l’ajust.</value>
+  </data>
+  <data name="RechazoSinRespuesta" xml:space="preserve">
+    <value>No s’ha rebut la resposta. Revisa el valor actual i l’historial abans de tornar-lo a canviar.</value>
+  </data>
+  <data name="RechazoErrorRecarga" xml:space="preserve">
+    <value>No s’ha pogut comprovar el valor actual. Torna als canvis més recents per actualitzar les dades.</value>
+  </data>
 </root>

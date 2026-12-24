@@ -78,7 +78,8 @@ public sealed record CambioDeAjusteInbound(int Version, DateTime CuandoUtc, stri
 
 public sealed record ConfiguracionCadenasInbound(
     int Version, bool EsPorOmision, IReadOnlyList<CadenaConfigurada> Cadenas,
-    IReadOnlyList<CambioDeAjusteInbound> Historial, int? AntesDeVersion, bool PuedeCambiarModo);
+    IReadOnlyList<CambioDeAjusteInbound> Historial, int? AntesDeVersion, bool PuedeCambiarModo,
+    bool RechazaNoVisualizables);
 
 public enum ResultadoCambioCadena
 {
@@ -98,6 +99,7 @@ public interface IConfiguracionCadenasInbound
 {
     Task<ConfiguracionCadenasInbound?> ObtenerAsync(int? antesDeVersion = null, CancellationToken cancellationToken = default);
     Task<ResultadoCambioCadena> CambiarModoAsync(CadenaInbound cadena, ModoCadena modo, int versionEsperada, CancellationToken cancellationToken = default);
+    Task<ResultadoCambioCadena> CambiarRechazoNoVisualizablesAsync(bool rechazar, int versionEsperada, CancellationToken cancellationToken = default);
 }
 
 public sealed record TenantTceConvalidable(Guid Id, string Nombre, string Nota);

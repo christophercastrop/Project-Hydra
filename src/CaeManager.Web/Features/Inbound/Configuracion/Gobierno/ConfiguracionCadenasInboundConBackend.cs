@@ -22,6 +22,7 @@ public sealed class ConfiguracionCadenasInboundConBackend(
             () => autorizacion.TieneAsync(CapacidadInbound.GobernarInbound, cancellationToken), cancellationToken);
         var nombres = datos.Cadenas.ToDictionary(c => c.Codigo, c => Rotulo(c.Cadena.ToString()));
         nombres[CambioConfiguracionInbound.CodigoAltaPorCif] = textos["AltaPorCif"];
+        nombres[CambioConfiguracionInbound.CodigoRechazoNoVisualizables] = textos["RechazoNoVisualizables"];
         var cadenas = datos.Cadenas.Select(c => new CadenaConfigurada(
             c.Cadena, nombres[c.Codigo], c.Modo, Rotulo(c.Modo.ToString()),
             c.Cadena != CadenaInbound.DocumentoCaducado ? textos["Pendiente"]
@@ -32,13 +33,19 @@ public sealed class ConfiguracionCadenasInboundConBackend(
             Rotulo(c.ValorAnterior), Rotulo(c.ValorNuevo))).ToList();
         return new ConfiguracionCadenasInbound(datos.NumeroVersion, datos.EsPorOmision, cadenas, historial,
             historial.Count == ObtenerConfiguracionInboundQuery.MaximoCambiosHistorial && historial[^1].Version > 1
-                ? historial[^1].Version : null, puedeCambiar);
+                ? historial[^1].Version : null, puedeCambiar, datos.RechazarAutomaticamenteDocumentosNoVisualizables);
     }
 
     public async Task<ResultadoCambioCadena> CambiarModoAsync(
-        CadenaInbound cadena, ModoCadena modo, int versionEsperada, CancellationToken cancellationToken = default)
+        CadenaInbound cadena, ModoCadena modo, int versionEsperada, CancellationToken cancellationToken = default) =>
+        Traducir(await mediador.Send(new CambiarInterruptorCadenaInboundCommand(cadena, modo, versionEsperada), cancellationToken));
+
+    public async Task<ResultadoCambioCadena> CambiarRechazoNoVisualizablesAsync(
+        bool rechazar, int versionEsperada, CancellationToken cancellationToken = default) =>
+        Traducir(await mediador.Send(new CambiarRechazoNoVisualizablesCommand(rechazar, versionEsperada), cancellationToken));
+
+    private static ResultadoCambioCadena Traducir(CaeManager.Domain.Common.Result resultado)
     {
-        var resultado = await mediador.Send(new CambiarInterruptorCadenaInboundCommand(cadena, modo, versionEsperada), cancellationToken);
         if (resultado.EsExitoso) return ResultadoCambioCadena.Guardado;
         if (resultado.Error.Equals(ConfiguracionInboundErrores.Conflicto)) return ResultadoCambioCadena.Conflicto;
         if (resultado.Error.Equals(AutorizacionInboundErrores.SinCapacidad)) return ResultadoCambioCadena.SinPermiso;
