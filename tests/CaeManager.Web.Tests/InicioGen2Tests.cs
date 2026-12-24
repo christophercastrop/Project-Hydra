@@ -1139,6 +1139,22 @@ public partial class InicioGen2Tests : BunitContext
     }
 
     [Fact]
+    public void Si_la_fecha_del_proximo_vencimiento_la_pone_un_Centro_el_cierre_lo_nombra()
+    {
+        var dia = new DateOnly(2026, 8, 28);
+        var cut = Renderizar(new MediadorDeInicio
+        {
+            ProximoVencimiento = new ProximoVencimientoDto("A. García", "Formación PRL", dia, 12)
+            {
+                Adelanto = new(dia.AddDays(60), [new(Guid.NewGuid(), "Planta Norte", dia)])
+            }
+        });
+
+        cut.Find(".inicio-cierre-texto").TextContent.Trim().Should().Be(
+            "Nada pendiente ahora mismo. Próximo vencimiento: Formación PRL de A. García, el 28/08/2026 en Planta Norte (en 12 días).");
+    }
+
+    [Fact]
     public void Sin_cola_el_proximo_vencimiento_se_pide_una_vez_por_carga()
     {
         var sinCola = new MediadorDeInicio

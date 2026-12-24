@@ -14,6 +14,7 @@ using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Features.Bandeja;
 using CaeManager.Web.Features.Comunicaciones;
+using CaeManager.Web.Features.Documentos.Components;
 using CaeManager.Web.Services;
 using MediatR;
 using Microsoft.AspNetCore.Components;
@@ -599,8 +600,12 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
 
     private string TextoCierreAtencion =>
         _proximoVencimiento is { } proximo
-            ? $"Nada pendiente ahora mismo. Próximo vencimiento: {proximo.TipoDocumentoNombre} de {proximo.TrabajadorNombre}, el {proximo.FechaVencimiento:dd/MM/yyyy} ({TextoDias(proximo.DiasRestantes)})."
+            ? $"Nada pendiente ahora mismo. Próximo vencimiento: {proximo.TipoDocumentoNombre} de {proximo.TrabajadorNombre}, el {proximo.FechaVencimiento:dd/MM/yyyy}{TextoCentros(proximo)} ({TextoDias(proximo.DiasRestantes)})."
             : "Nada pendiente ahora mismo.";
+
+    // Si la fecha la pone un Centro de Trabajo, la frase lo nombra: no es la que está escrita en el documento.
+    private static string TextoCentros(ProximoVencimientoDto proximo) =>
+        proximo.Adelanto is { } adelanto ? $" {VencimientoEnCentros.Resumen(adelanto)}" : string.Empty;
 
     private static string TextoDias(int dias) => dias switch
     {

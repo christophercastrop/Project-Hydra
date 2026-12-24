@@ -34,7 +34,8 @@
     /// <summary>Lista cada Centro, con su fecha si no es la misma en todos; sin él, el primero y cuántos más.</summary>
     [Parameter] public bool Detallado { get; set; }
 
-    private static string Resumen(VencimientoAdelantado adelanto) => adelanto.Centros.Count switch
+    /// <summary>El primer Centro y cuántos más, para quien lo dice dentro de una frase.</summary>
+    public static string Resumen(VencimientoAdelantado adelanto) => adelanto.Centros.Count switch
     {
         1 => TextosVencimientoEnCentros.Formato("EnUnCentro", adelanto.Centros[0].CentroNombre),
         2 => TextosVencimientoEnCentros.Formato("EnUnCentroYOtro", adelanto.Centros[0].CentroNombre),
