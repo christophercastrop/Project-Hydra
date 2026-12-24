@@ -37,7 +37,7 @@
         </Acciones>
     </CabeceraPagina>
 
-    <ComponentesDeInicio AntesDelPanel="true" />
+    <ComponentesDeInicio AntesDelPanel="true" PanelListo="@(_error || _kpis is not null)" />
 
     @if (_error)
     {
@@ -395,5 +395,5 @@
 
 @* Punto de extensión del Núcleo: lo que cada módulo registra para el Inicio (el aviso de contrato nuevo, por ejemplo). Va
    fuera de las ramas de arriba para que salga también con el panel cargando o en error. *@
-<ComponentesDeInicio />
+<ComponentesDeInicio PanelListo="@(_error || _kpis is not null)" />
 </LimiteDeErrores>

@@ -44,7 +44,7 @@ public partial class InicioGen2Tests
         pasos[2].QuerySelectorAll("a, button, [data-cifra]").Should().BeEmpty("no hay consulta ni pantalla de correo");
         pasos[3].QuerySelector("a")!.GetAttribute("href").Should().Be("/inbound/documentacion-pendiente");
         pasos[3].QuerySelector("[data-cifra]")!.TextContent.Should().StartWith("1 ");
-        mediador.ConsultasInicioInbound.Should().Be(1);
+        mediador.PartesInicioInbound.Should().Equal(ParteInicioInbound.Reclamaciones, ParteInicioInbound.DocumentosPorValidar);
     }
 
     [Theory]
@@ -62,6 +62,8 @@ public partial class InicioGen2Tests
 
         pasos[1].QuerySelector("[data-cifra]")?.TextContent.Should().Be(validar);
         (pasos[1].QuerySelector("[data-cifra]") is null).Should().Be(validar is null);
+        pasos[1].QuerySelector("[data-recuento]")?.TextContent.Should().Be("No se han podido contar los documentos por validar.");
+        (pasos[1].QuerySelector("[data-recuento=no-disponible]") is null).Should().Be(documentos is not null, "un recuento que falta se dice, y un cero no se afirma");
         pasos[3].QuerySelector("[data-cifra]")?.TextContent.Should().Be(reclamar);
         (pasos[3].QuerySelector("[data-cifra]") is null).Should().Be(reclamar is null);
     }
@@ -135,6 +137,56 @@ public partial class InicioGen2Tests
         var captura = alerta.CapturadasSinMensaje.Should().ContainSingle().Which;
         captura.Codigo.Should().Be("Inbound.Inicio.CifrasNoCalculadas");
         captura.Excepcion.Should().BeSameAs(error);
+    }
+
+    [Fact]
+    public void Si_falla_solo_el_recuento_la_tarea_dice_que_no_se_ha_podido_contar_y_la_otra_cifra_sigue()
+    {
+        var mediador = PrepararInicioInbound();
+        mediador.InicioInbound = CifrasInbound(documentos: 4, empresas: 3);
+        mediador.FalloRecuentoInbound = new InvalidOperationException("sin base de datos");
+
+        var pasos = Renderizar(mediador).FindComponent<TrabajoDeHoy>().FindAll("ol > li");
+
+        pasos[1].QuerySelector("[data-recuento=no-disponible]")!.TextContent.Should().Be("No se han podido contar los documentos por validar.");
+        pasos[1].QuerySelector("[data-cifra]").Should().BeNull();
+        pasos[3].QuerySelector("[data-cifra]")!.TextContent.Should().StartWith("3 ");
+        Services.GetRequiredService<IAlertaOperativa>().Should().BeOfType<AlertaMudaDeInicio>().Which
+            .CapturadasSinMensaje.Should().ContainSingle().Which.Codigo.Should().Be("Inbound.Inicio.CifrasNoCalculadas");
+    }
+
+    // Las lecturas del circuito van de una en una: un recuento pedido antes de que el panel acabe las suyas lo dejaría esperando.
+    [Fact]
+    public void El_recuento_se_pide_cuando_el_panel_ya_ha_cargado_y_mientras_tanto_dice_que_esta_contando()
+    {
+        var mediador = PrepararInicioInbound();
+        mediador.InicioInbound = CifrasInbound(documentos: 4, empresas: 3);
+        var panel = new TaskCompletionSource();
+        var recuento = new TaskCompletionSource<InicioInboundDto?>();
+        mediador.KpisPendientes = panel.Task;
+        mediador.RecuentoInboundPendiente = recuento.Task;
+
+        var cut = Renderizar(mediador);
+        var bloque = cut.FindComponent<TrabajoDeHoy>();
+
+        bloque.WaitForAssertion(() => bloque.Find("[data-cifra=reclamaciones]"));
+        mediador.PartesInicioInbound.Should().Equal(ParteInicioInbound.Reclamaciones);
+        bloque.Find("[data-recuento=contando]").TextContent.Should().Be("Contando los documentos por validar…");
+
+        panel.SetResult();
+
+        cut.WaitForAssertion(() => mediador.PartesInicioInbound.Should().Equal(
+            ParteInicioInbound.Reclamaciones, ParteInicioInbound.DocumentosPorValidar));
+        cut.WaitForAssertion(() => cut.FindAll(".dashboard-resumen").Should().NotBeEmpty("el panel se pinta sin esperar al recuento"));
+        bloque.Find("[data-recuento=contando]").GetAttribute("role").Should().Be("status");
+        bloque.FindAll("[data-cifra=documentos]").Should().BeEmpty();
+
+        recuento.SetResult(CifrasInbound(documentos: 4, empresas: null));
+
+        bloque.WaitForAssertion(() => bloque.Find("[data-cifra=documentos]").TextContent.Should().Be("4 documentos por validar."));
+        bloque.FindAll("[data-recuento]").Should().BeEmpty();
+        cut.Render();
+        mediador.ConsultasInicioInbound.Should().Be(2, "repintar el Inicio no repite el recuento ni sus trazas");
     }
 
     [Fact]

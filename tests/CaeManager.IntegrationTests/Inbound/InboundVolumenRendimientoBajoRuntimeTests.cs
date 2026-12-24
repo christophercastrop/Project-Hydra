@@ -369,11 +369,14 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         var mediador = new Mediator(servicios);
         var handler = new ObtenerInicioInboundQueryHandler(puerta, cartera, contexto, mediador, tenant, usuario,
             new InvalidadorAlcanceInerte(), new DisponibilidadColaInicioInbound(() => "true"));
-        var resumen = await handler.Handle(new(), default);
+        var recuento = await handler.Handle(new(ParteInicioInbound.DocumentosPorValidar), default);
 
-        resumen!.DocumentosPorValidar.Should().Be(PerfilVolumenInbound.PendientesEnLaCola);
+        recuento!.DocumentosPorValidar.Should().Be(PerfilVolumenInbound.PendientesEnLaCola);
+        var cola = await mediador.Send(new ObtenerColaValidacionInboundQuery());
+        recuento.DocumentosPorValidar.Should().Be(cola.Count, "el Inicio cuenta lo mismo que enseña «Documentos por validar»");
+        var resumen = await handler.Handle(new(ParteInicioInbound.Reclamaciones), default);
         var listado = await mediador.Send(new ObtenerReclamacionRequisitosInboundQuery(Modo: ModoAvisosVencimientoInbound.Proximos30Dias));
-        resumen.Reclamaciones!.EmpresasDistintas.Should().Be(listado!.EmpresasContratistas.Count);
+        resumen!.Reclamaciones!.EmpresasDistintas.Should().Be(listado!.EmpresasContratistas.Count);
         var autorizaciones = 0;
         consultas.Clear();
         var autorizadosEnLote = await mediador.Send(new ContarAutorizacionesHoyQuery());
