@@ -75,6 +75,7 @@
     border: 1px dashed var(--color-border-strong);
     border-radius: var(--radius-md);
     background-color: var(--color-papel-fondo);
+    forced-color-adjust: none;
 }
 
 .mi-firma-lienzo .firma-en-campo-lienzo:hover {
@@ -92,6 +93,7 @@
     padding: 0 var(--space-6);
     font: var(--font-body-md);
     color: var(--color-papel-caja-texto);
+    forced-color-adjust: none;
     text-align: center;
     text-wrap: pretty;
     pointer-events: none;
@@ -109,6 +111,8 @@
     border: var(--border-default);
     border-radius: var(--radius-md);
     background-color: var(--color-papel-fondo);
+    color: var(--color-papel-caja-texto);
+    forced-color-adjust: none;
     display: flex;
     align-items: center;
     justify-content: center;
