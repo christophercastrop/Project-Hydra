@@ -273,6 +273,29 @@ public partial class ContratosAccesoPantallasTests
     }
 
     [Fact]
+    public async Task Con_el_envio_en_curso_la_confirmacion_no_se_cierra_y_corta_el_Escape()
+    {
+        var mediador = ConInvitacion(new(null, null, false, true, Habilitada: true));
+        mediador.RespuestaVinculo = Result.Fallo(VinculoTenantContratistaErrores.SinCoincidencia);
+        var envio = new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
+        mediador.InvitarAsync = _ => envio.Task;
+        var cut = VistaRapida(mediador);
+        await ConfirmarVinculoAsync(cut);
+        cut.WaitForAssertion(() => cut.Find(Paso).GetAttribute("data-paso").Should().Be("sin-cuenta"));
+        await PulsarAsync(cut, "Enviar invitación al alta");
+        cut.Find(".inbound-sin-caja").Attributes.Should().Contain(a => a.Name.Contains("onkeydown:stoppropagation", StringComparison.OrdinalIgnoreCase),
+            "el Escape de la pregunta no debe cerrar el panel");
+
+        var orden = cut.Find(".modal-pie button.boton-primario").ClickAsync(new MouseEventArgs());
+        await cut.Find(".modal-cerrar").ClickAsync(new MouseEventArgs());
+
+        cut.FindAll(".modal-contenido").Should().ContainSingle("el correo sigue saliendo");
+        envio.SetResult(Result.Exito());
+        await orden;
+        cut.WaitForAssertion(() => cut.FindAll(".modal-contenido").Should().BeEmpty());
+    }
+
+    [Fact]
     public async Task Si_el_envio_de_la_invitacion_falla_sin_respuesta_el_panel_deja_actualizar_su_estado()
     {
         var mediador = ConInvitacion(new(null, null, false, true, Habilitada: true));

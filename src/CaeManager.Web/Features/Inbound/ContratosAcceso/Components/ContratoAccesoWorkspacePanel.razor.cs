@@ -217,6 +217,7 @@ public partial class ContratoAccesoWorkspacePanel
             _actividad = actividad.GetValueOrDefault(id);
             _puedeEscribir = puedeEscribir;
             _invitacion = invitacion;
+            _avisoInvitacion = null;
             _errorInvitacion = errorInvitacion;
             _pestanas = Pestanas(puedeEscribir, conHistorial);
         }
@@ -243,12 +244,6 @@ public partial class ContratoAccesoWorkspacePanel
     }
 
     private Task ReleerAsync() => CargarAsync(conservar: true);
-
-    private Task ActualizarInvitacionAsync()
-    {
-        _avisoInvitacion = null;
-        return ReleerAsync();
-    }
 
     private void PedirInvitacion()
     {
@@ -290,6 +285,7 @@ public partial class ContratoAccesoWorkspacePanel
     {
         if (_invitando || !PuedeInvitar || _fila is not { } fila) return;
         var lectura = _lectura;
+        var visita = _visita;
         _invitando = true;
         _avisoInvitacion = null;
         Result resultado;
@@ -316,8 +312,12 @@ public partial class ContratoAccesoWorkspacePanel
         }
         finally
         {
-            _invitando = false;
-            _confirmandoInvitacion = false;
+            // La orden de una visita anterior no toca la confirmación que se haya abierto en la de ahora.
+            if (visita == _visita)
+            {
+                _invitando = false;
+                _confirmandoInvitacion = false;
+            }
         }
 
         if (lectura != _lectura) return;
