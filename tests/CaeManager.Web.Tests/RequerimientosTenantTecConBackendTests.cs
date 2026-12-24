@@ -273,14 +273,14 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         cut.Find("tbody tr").TextContent.Should().Contain("Validado").And.Contain("Vigente");
         cut.Find("tbody .req-nombre").Click();
         cut.WaitForAssertion(() => cut.Find("[role=dialog] [data-sustituta]").TextContent.Should().Contain("Estado del otro documento · Pendiente de validar")
-            .And.Contain("Mientras Logística Delta Sur S.A. no valide el nuevo, el documento validado sigue contando, como máximo hasta el 04/03/2027. El nuevo lo revisará cada empresa que pida este documento."));
+            .And.Contain("Mientras Logística Delta Sur S.A. no valide el nuevo, el documento validado sigue contando, como máximo hasta el 04/03/2027. El nuevo lo revisará cada Cliente que pida este documento."));
     }
 
     [Theory]
-    [InlineData(EstadoDocumento.Vigente, true, "Mientras Logística Delta Sur S.A. no valide el nuevo, el documento validado sigue contando, como máximo hasta el 04/03/2027. El nuevo lo revisará cada empresa que pida este documento.")]
-    [InlineData(EstadoDocumento.SinCaducidad, false, "Mientras Logística Delta Sur S.A. no valide el nuevo, el documento validado sigue contando, salvo que caduque antes. El nuevo lo revisará cada empresa que pida este documento.")]
-    [InlineData(EstadoDocumento.Vigente, false, "Mientras Logística Delta Sur S.A. no valide el nuevo, el documento validado sigue contando, salvo que caduque antes. El nuevo lo revisará cada empresa que pida este documento.")]
-    [InlineData(EstadoDocumento.Vencido, true, "El documento validado ya no acredita su vigencia. El nuevo contará cuando Logística Delta Sur S.A. lo valide. El nuevo lo revisará cada empresa que pida este documento.")]
+    [InlineData(EstadoDocumento.Vigente, true, "Mientras Logística Delta Sur S.A. no valide el nuevo, el documento validado sigue contando, como máximo hasta el 04/03/2027. El nuevo lo revisará cada Cliente que pida este documento.")]
+    [InlineData(EstadoDocumento.SinCaducidad, false, "Mientras Logística Delta Sur S.A. no valide el nuevo, el documento validado sigue contando, salvo que caduque antes. El nuevo lo revisará cada Cliente que pida este documento.")]
+    [InlineData(EstadoDocumento.Vigente, false, "Mientras Logística Delta Sur S.A. no valide el nuevo, el documento validado sigue contando, salvo que caduque antes. El nuevo lo revisará cada Cliente que pida este documento.")]
+    [InlineData(EstadoDocumento.Vencido, true, "El documento validado ya no acredita su vigencia. El nuevo contará cuando Logística Delta Sur S.A. lo valide. El nuevo lo revisará cada Cliente que pida este documento.")]
     public void Al_sustituir_un_Validado_el_formulario_dice_que_pasa_con_el_anterior(EstadoDocumento estado, bool conVencimiento, string aviso)
     {
         var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true,
@@ -907,6 +907,8 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
             cut.Find("tbody .req-nombre").Click();
             await cut.WaitForAssertionAsync(() => cut.Find("[role=dialog]").TextContent.Should().Contain(dto.TipoDocumentoNombre));
             cut.FindAll("[role=dialog] [data-problema-tipo]").Select(e => e.TextContent.Trim()).Should().Equal(esperado);
+            if (problema is not null)
+                BotonesParaSubir(cut).Should().BeEmpty();
         }
         finally
         {
@@ -944,11 +946,34 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
             cut.Find("tbody .req-nombre").Click();
             await cut.WaitForAssertionAsync(() => cut.Find("[role=dialog]").TextContent.Should().Contain(dto.TipoDocumentoNombre));
             cut.FindAll("[role=dialog] [data-otro-vigente]").Select(e => e.TextContent.Trim()).Should().Equal(esperado);
+            if (otroVigente)
+                BotonesParaSubir(cut).Should().BeEmpty();
         }
         finally
         {
             System.Globalization.CultureInfo.CurrentUICulture = anterior;
         }
+    }
+
+    private static IEnumerable<string> BotonesParaSubir<T>(IRenderedComponent<T> cut) where T : Microsoft.AspNetCore.Components.IComponent =>
+        cut.FindAll("[role=dialog] button, [role=dialog] a").Select(e => e.TextContent.Trim())
+            .Where(t => t.StartsWith("Subir", StringComparison.Ordinal) || t.StartsWith("Pujar", StringComparison.Ordinal));
+
+    [Theory]
+    [InlineData(EstadoLecturaTenantTce.Lee, EstadoRequerimientoTec.PendienteDeValidar)]
+    [InlineData(EstadoLecturaTenantTce.SinConsentimiento, EstadoRequerimientoTec.Guardado)]
+    public async Task Una_aptitud_con_veredicto_aceptado_se_ve_igual_que_una_a_la_espera(
+        EstadoLecturaTenantTce lectura, EstadoRequerimientoTec esperado)
+    {
+        // La función de base no entrega el veredicto de salud; si llegara, la pantalla tampoco lo enseña.
+        var dto = PendienteDeValidar(aptitud: true);
+        var mediador = new MediadorDePrueba([dto with { Veredicto = Aceptado() }, dto])
+        { Panorama = LecturaParaEntregaTec.Panorama(ContratoId, lectura) };
+
+        var filas = await Adaptador(mediador).ListarAsync();
+
+        filas.Select(f => f.Estado).Should().Equal(esperado, esperado);
+        filas.Select(f => f.Accion).Distinct().Should().ContainSingle();
     }
 
     private const string VariosVigentes =
@@ -1087,6 +1112,34 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
             },
         };
 
+    /// <summary>
+    /// La lectura no entrega el veredicto de salud: la aptitud que el Cliente ya aceptó y la que aún no ha validado llegan con la
+    /// misma forma, y por vencer se ven y se cuentan igual en «Por gestionar».
+    /// </summary>
+    [Fact]
+    public void Dos_aptitudes_a_la_espera_por_vencer_se_listan_y_se_cuentan_igual()
+    {
+        RequerimientoTecDto Aptitud(string trabajador) => PendienteDeValidar(aptitud: true) with
+        {
+            Id = Guid.NewGuid(),
+            SujetoNombre = trabajador,
+            EstadoDocumento = EstadoDocumento.Proximo,
+        };
+        Services.AddSingleton<IMediator>(new MediadorDePrueba([Aptitud("Ana"), Aptitud("Luis")])
+        {
+            Panorama = LecturaParaEntregaTec.Panorama(ContratoId, EstadoLecturaTenantTce.Lee),
+        });
+        Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+
+        var cut = Render<Requerimientos>();
+
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().HaveCount(2));
+        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Por gestionar").And.Contain("2");
+        cut.FindAll("tbody tr").Select(f => f.TextContent.Replace("Ana", "*").Replace("Luis", "*")).Distinct()
+            .Should().ContainSingle("las dos filas solo difieren en de quién son");
+    }
+
     [Theory]
     [InlineData("no admite la subida")]
     [InlineData("sin la referencia del original")]
@@ -1158,8 +1211,8 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
             var cut = PantallaCon(PendienteDeValidar(aptitud), EstadoLecturaTenantTce.Lee, subir: true);
 
             cut.FindAll("[role=dialog] [data-aviso-sustituye-pendiente]").Should().ContainSingle().Which.TextContent.Should().Be(cultura == "es"
-                ? "Ya hay un documento subido. Si subes otro, lo sustituye y tendrá que revisarlo cada empresa que pida este documento."
-                : "Ja hi ha un document pujat. Si en puges un altre, el substitueix i l'haurà de revisar cada empresa que demani aquest document.");
+                ? "Ya hay un documento subido. Si subes otro, lo sustituye y tendrá que revisarlo cada Cliente que pida este documento."
+                : "Ja hi ha un document pujat. Si en puges un altre, el substitueix i l'haurà de revisar cada Client que demani aquest document.");
             cut.FindAll("[role=dialog] [data-documento-sustituido]").Should().ContainSingle()
                 .Which.TextContent.Should().Contain("02/12/2026").And.Contain("01/12/2026");
             cut.FindAll("[role=dialog] [data-aviso-sustitucion]").Should().BeEmpty();

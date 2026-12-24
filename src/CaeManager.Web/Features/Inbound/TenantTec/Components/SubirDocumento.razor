@@ -217,7 +217,7 @@
 
             <div class="sub-campos">
                 @* Lo que no es una fecha entera llega como «sin fecha», nunca la anterior; la marca distingue ese caso de un campo vacío. *@
-                <CampoFecha Etiqueta="@Textos["SbEmision"]" @bind-Valor="_emision" @bind-NoValido="_emisionNoValida" />
+                <CampoFecha Etiqueta="@Textos["SbEmision"]" @bind-Valor="_emision" @bind-NoValido="_emisionNoValida" MensajeError="@ErrorEmision" />
                 <CampoFecha Etiqueta="@Textos["SbVencimiento"]" @bind-Valor="_vencimiento" @bind-NoValido="_vencimientoNoValida" MensajeError="@VencimientoAntesDeEmision" />
             </div>
             <p class="det-sub" data-ayuda-vencimiento>@Textos["SbVencimientoAyuda"]</p>
@@ -275,6 +275,9 @@
     private bool SubidaPropia => _subiendo && _versionEnvio == _version;
 
     private DateOnly? _emision;
+    // El rechazo del servidor vale para la emisión que se envió: al cambiarla desaparece solo.
+    private (DateOnly Emision, string Texto)? _errorEmision;
+    private string? ErrorEmision => _errorEmision is { } error && error.Emision == _emision ? error.Texto : null;
     private DateOnly? _vencimiento;
     private bool _emisionNoValida;
     private bool _vencimientoNoValida;
@@ -352,6 +355,7 @@
         _enfocarSelector = false;
         _filaParaEnfocar = null;
         _emision = null;
+        _errorEmision = null;
         _vencimiento = null;
         _emisionNoValida = false;
         _vencimientoNoValida = false;
@@ -479,6 +483,10 @@
         {
             lista.Add(("error", "✕", Textos["SbCheckEmisionMal"]));
         }
+        else if (ErrorEmision is { } rechazada)
+        {
+            lista.Add(("error", "✕", rechazada));
+        }
 
         // El vencimiento es opcional: sin este bloqueo, una fecha a medias se enviaría como «sin vencimiento» con el texto aún a la vista.
         if (_vencimientoNoValida)
@@ -522,6 +530,7 @@
 
         var version = _version;
         var id = Requerimiento.Id;
+        var emisionEnviada = _emision;
         _versionEnvio = version;
         _subiendo = true;
         _error = null;
@@ -575,6 +584,10 @@
                 _respuesta = respuesta;
                 // El rechazo es un error del formulario: lo pinta el kit (MensajeError), no un role="alert" escrito a mano.
                 _error = Textos["SbNoGuardado", string.Join(", ", archivos.Select(a => a.NombreArchivo))];
+            }
+            else if (respuesta is { EnFechaEmision: true, Mensaje: { } deLaFecha } && emisionEnviada is { } rechazada)
+            {
+                _errorEmision = (rechazada, deLaFecha);
             }
             else
             {

@@ -85,6 +85,11 @@
            Empresas que pedir (P0-9a, FS-06). *@
         <AvisoSinAsignacionCartera Titulo="@Textos["SinCarteraTitulo"]" Descripcion="@Textos[_esCoordinadorCae ? "SinCarteraDescripcionCoordinador" : "SinCarteraDescripcion"]" />
     }
+    else if (SinNingunDatoEnEsteContexto && ModulosSinResponder)
+    {
+        @* Un módulo aún puede traer algo que enseñar: todavía no se afirma que aquí no hay datos. *@
+        <Esqueleto Forma="FormaEsqueleto.Metricas" Cantidad="4" />
+    }
     else if (SinNingunDatoEnEsteContexto)
     {
         @* Un panel de ceros a secas parece un producto vacío. Aquí no hay nada que resumir,
@@ -131,9 +136,18 @@
                     <a class="inicio-cierre-enlace" href="@pendiente.Ruta">@pendiente.TextoEnlace →</a>
                 </div>
             }
-            else if (sinAtencion && PendientesDeModulos.SinRespuesta)
+            else if (sinAtencion && ModulosSinResponder)
             {
                 @* Un módulo aún no sabe si tiene algo pendiente: no se adelanta ni el cierre ni una cola vacía. *@
+            }
+            else if (sinAtencion && PendientesDeModulos.SinComprobar)
+            {
+                <div class="inicio-cierre" data-estado="sin-comprobar">
+                    <span class="inicio-cierre-marca inicio-cierre-marca-neutra" aria-hidden="true">
+                        <Icono Nombre="documentos" Tamano="TamanoIcono.Pequeno" />
+                    </span>
+                    <p class="inicio-cierre-texto">No se han podido comprobar todos tus pendientes.</p>
+                </div>
             }
             else if (sinAtencion)
             {

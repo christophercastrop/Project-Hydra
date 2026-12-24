@@ -126,6 +126,29 @@ public sealed class RequerimientosTenantTecOrdenYFiltrosTests : BunitContext
     }
 
     [Fact]
+    public void Un_documento_a_la_espera_de_validacion_sigue_por_gestionar_si_vence()
+    {
+        var cut = Pintar(
+            Fila("A validar vigente", EstadoRequerimientoTec.PendienteDeValidar, VigenciaRequerimientoTec.Vigente, new DateOnly(2027, 9, 1)),
+            Fila("A validar por vencer", EstadoRequerimientoTec.PendienteDeValidar, VigenciaRequerimientoTec.Proximo, new DateOnly(2027, 1, 1)),
+            Fila("A validar vencido", EstadoRequerimientoTec.PendienteDeValidar, VigenciaRequerimientoTec.Vencido, new DateOnly(2026, 11, 1)));
+
+        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("2");
+        Nombres(cut).Should().Equal("A validar vencido", "A validar por vencer");
+    }
+
+    [Fact]
+    public void Un_sustituto_entregado_saca_de_Por_gestionar_al_Validado_vencido_y_sin_el_se_queda()
+    {
+        var vencido = Fila("Con sustituto en espera", EstadoRequerimientoTec.Validado, VigenciaRequerimientoTec.Vencido, new DateOnly(2026, 11, 1));
+        var cut = Pintar(
+            vencido with { Sustituta = new SustitutaTec(EstadoRequerimientoTec.PendienteDeValidar) },
+            vencido with { Id = Guid.NewGuid(), Nombre = "Sin sustituto" });
+
+        Nombres(cut).Should().Equal("Sin sustituto");
+    }
+
+    [Fact]
     public void Un_documento_Guardado_no_quita_de_Por_gestionar_lo_que_vence()
     {
         // «Guardado» es que el Cliente todavía no puede leerlo: no hay nadie validándolo.
@@ -136,6 +159,22 @@ public sealed class RequerimientosTenantTecOrdenYFiltrosTests : BunitContext
             Fila("Guardado sin fecha", EstadoRequerimientoTec.Guardado));
 
         Nombres(cut).Should().Equal("Sustituto guardado", "Guardado por vencer");
+    }
+
+    [Fact]
+    public void Un_Validado_sin_vigencia_confirmada_esta_por_gestionar_y_a_la_espera_no()
+    {
+        var sinVigencia = Fila("Validado sin vigencia", EstadoRequerimientoTec.Validado);
+        var cut = Pintar(
+            sinVigencia,
+            sinVigencia with
+            {
+                Id = Guid.NewGuid(), Nombre = "Con sustituto en espera",
+                Sustituta = new SustitutaTec(EstadoRequerimientoTec.PendienteDeValidar),
+            },
+            Fila("A la espera sin vigencia", EstadoRequerimientoTec.PendienteDeValidar));
+
+        Nombres(cut).Should().Equal("Validado sin vigencia");
     }
 
     [Fact]

@@ -201,10 +201,11 @@ public sealed record SolicitudSubidaTec(
 /// claro que da el servidor (requisito que ya no se pide, tipo sin correspondencia...) y la pantalla lo pinta en lugar del
 /// error genérico; sin él, el genérico. <paramref name="ListaObsoleta"/> indica que la lista ya no
 /// corresponde a lo que hay en el servidor, o no se sabe: hay que volver a leerla antes de repetir la subida.
+/// <paramref name="EnFechaEmision"/> indica que el motivo es la fecha de emisión y se pinta junto a ella.
 /// </summary>
 public sealed record RespuestaSubidaTec(
     ResultadoSubidaTec Resultado, Guid? SiguientePendienteId = null, string? SiguientePendiente = null, string? Mensaje = null,
-    bool ListaObsoleta = false);
+    bool ListaObsoleta = false, bool EnFechaEmision = false);
 
 /// <summary>
 /// Subida de un documento a un requerimiento: formatos, conversión a PDF, comprobaciones C0/C1,

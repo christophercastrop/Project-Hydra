@@ -62,8 +62,9 @@
             var esTenantTec = await TenantTec.ComprobarAsync(ct);
             if (ct.IsCancellationRequested || Tenant.TenantId != tenantId)
                 return;
+            // Sin saber si es una Empresa contratista, ni texto ni enlace suyos: el Inicio solo deja de afirmar que no hay nada.
             if (esTenantTec is null)
-                Declarar(Textos["AvInicioFallo"]);
+                Pendientes?.MarcarSinComprobar(true);
             if (esTenantTec != true)
                 return;
 
@@ -76,8 +77,8 @@
             if (ct.IsCancellationRequested || Tenant.TenantId != tenantId)
                 return;
 
-            // Las mismas filas que «Por gestionar» de Requerimientos. «Guardado» y «Pendiente de validar» solo se distinguen
-            // sabiendo si el Tenant TCE puede leer, así que solo se pregunta cuando esa diferencia cambia alguna fila.
+            // Las mismas filas que «Por gestionar» de Requerimientos. Un sustituto «Guardado» y uno a la espera de validación solo
+            // se distinguen sabiendo si el Tenant TCE puede leer, así que solo se pregunta cuando esa diferencia cambia alguna fila.
             EntregaDocumentalTec? entrega = null;
             if (filas.Any(f => EstaPorGestionar(f, EstadoEntregaTec.NoDisponible) != EstaPorGestionar(f, EstadoEntregaTec.LecturaVigente)))
             {
@@ -112,8 +113,13 @@
         {
             _avisos.Clear();
             // Sin saber si quedan documentos, el Inicio no puede decir que no hay nada pendiente.
-            if (participa && !ct.IsCancellationRequested && Tenant.TenantId == tenantId)
-                Declarar(Textos["AvInicioFallo"]);
+            if (!ct.IsCancellationRequested && Tenant.TenantId == tenantId)
+            {
+                if (participa)
+                    Declarar(Textos["AvInicioFallo"]);
+                else
+                    Pendientes?.MarcarSinComprobar(true);
+            }
             Registro.LogWarning("No se pudieron leer los requerimientos de Inicio ({Tipo}).", ex.GetType().Name);
         }
         finally
@@ -147,6 +153,8 @@
             partes.Add(PresentacionTenantTec.Vigencia(Textos, s.Vigencia));
         else if (s.Vigencia is VigenciaRequerimientoTec.Proximo or VigenciaRequerimientoTec.Urgente)
             partes.Add(fila.DocumentoVencimiento is { } fecha ? Textos["AvVenceEl", PresentacionTenantTec.Fecha(fecha)] : Textos["AvVence"]);
+        else if (s.Vigencia == VigenciaRequerimientoTec.SinVigencia && s.Estado == EstadoRequerimientoTec.Validado)
+            partes.Add(PresentacionTenantTec.Vigencia(Textos, s.Vigencia));
         return string.Join(" · ", partes);
     }
 
@@ -159,6 +167,7 @@
         {
             _avisos.Clear();
             Declarar(null);
+            Pendientes?.MarcarSinComprobar(false);
             StateHasChanged();
         });
     }

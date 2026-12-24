@@ -837,6 +837,9 @@
   <data name="SbCheckEmisionMal" xml:space="preserve">
     <value>La fecha de emisión no puede ser futura.</value>
   </data>
+  <data name="SbEmisionDaVencido" xml:space="preserve">
+    <value>Con esta fecha de emisión el documento ya estaría vencido: no puede sustituir al que hay.</value>
+  </data>
   <data name="SbCheckEspera" xml:space="preserve">
     <value>Elige un archivo para comprobarlo.</value>
   </data>
@@ -916,13 +919,13 @@
     <value>Siguiente pendiente: {0}</value>
   </data>
   <data name="SbSustituye" xml:space="preserve">
-    <value>Mientras {0} no valide el nuevo, el documento validado sigue contando, salvo que caduque antes. El nuevo lo revisará cada empresa que pida este documento.</value>
+    <value>Mientras {0} no valide el nuevo, el documento validado sigue contando, salvo que caduque antes. El nuevo lo revisará cada Cliente que pida este documento.</value>
   </data>
   <data name="SbSustituyeHasta" xml:space="preserve">
-    <value>Mientras {0} no valide el nuevo, el documento validado sigue contando, como máximo hasta el {1}. El nuevo lo revisará cada empresa que pida este documento.</value>
+    <value>Mientras {0} no valide el nuevo, el documento validado sigue contando, como máximo hasta el {1}. El nuevo lo revisará cada Cliente que pida este documento.</value>
   </data>
   <data name="SbSustituyeSinVigencia" xml:space="preserve">
-    <value>El documento validado ya no acredita su vigencia. El nuevo contará cuando {0} lo valide. El nuevo lo revisará cada empresa que pida este documento.</value>
+    <value>El documento validado ya no acredita su vigencia. El nuevo contará cuando {0} lo valide. El nuevo lo revisará cada Cliente que pida este documento.</value>
   </data>
   <data name="SbReemplazaSustituta" xml:space="preserve">
     <value>Ya has subido otro documento que todavía no está validado. Si subes uno nuevo, lo reemplaza.</value>
@@ -934,7 +937,7 @@
     <value>Documento que se sustituye: subido el {0}, emitido el {1}.</value>
   </data>
   <data name="SbSustituyePendiente" xml:space="preserve">
-    <value>Ya hay un documento subido. Si subes otro, lo sustituye y tendrá que revisarlo cada empresa que pida este documento.</value>
+    <value>Ya hay un documento subido. Si subes otro, lo sustituye y tendrá que revisarlo cada Cliente que pida este documento.</value>
   </data>
   <data name="SbTitulo" xml:space="preserve">
     <value>Subir documento</value>

@@ -344,6 +344,39 @@ public class SubirDocumentoRequerimientoTecCommandTests
             .Which.TipoDocumentoId.Should().Be(_formacion.Id);
     }
 
+    [Theory]
+    [InlineData(-13, false)]
+    [InlineData(-11, true)]
+    public async Task Con_vencimiento_automatico_una_emision_que_ya_habria_vencido_no_sustituye_al_que_espera(int meses, bool admitida)
+    {
+        var automatico = new TipoDocumento(_formacion.Nombre, 12, true, 1, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        _tipos.ListaTiposDocumento.Remove(_formacion);
+        _tipos.ListaTiposDocumento.Add(automatico);
+        var requisito = Requisito(_formacion.Nombre);
+        Asignar(_asignado);
+        var esperando = Documento.DeTrabajador(_asignado.Id, automatico.Id, _hoy.AddDays(-10),
+            VigenciaDocumento.VenceEl(_hoy.AddMonths(11)));
+        _documentos.ListaDocumentos.Add(esperando);
+        var (handler, mediador, _) = Montar();
+        var subida = await ComoLaPantallaAsync(mediador,
+            Subida(requisito, _asignado.Id) with { FechaEmision = _hoy.AddMonths(meses), FechaVencimiento = null });
+
+        var resultado = await handler.Handle(subida, CancellationToken.None);
+
+        if (admitida)
+        {
+            resultado.EsExitoso.Should().BeTrue();
+            mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<RenovarDocumentoCommand>()
+                .Which.Id.Should().Be(esperando.Id);
+        }
+        else
+        {
+            resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.EmisionDaDocumentoVencido);
+            mediador.Enviados.Should().BeEmpty();
+        }
+    }
+
     [Fact]
     public async Task Un_tipo_que_solo_pide_otro_contrato_de_acceso_se_rechaza_sin_escribir()
     {

@@ -62,7 +62,10 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
         var conDocumentoVigente = f.Estado == EstadoRequerimientoTecSinVeredicto.PendienteDeValidar;
         var evidenciaAceptada = f.Veredicto is { Estado: EstadoVeredictoTec.Aceptada } && f.EstadoDocumento is not null;
         var conDocumento = conDocumentoVigente || evidenciaAceptada;
-        var veredicto = conDocumento ? f.Veredicto : null;
+        // La aceptación de un certificado de aptitud no se enseña: se ve igual que uno a la espera. La función de base ya no la
+        // entrega; esto evita que la regla dependa solo de ella.
+        var veredicto = !conDocumento || f.EsAptitudMedica && f.Veredicto is { Estado: EstadoVeredictoTec.Aceptada }
+            ? null : f.Veredicto;
         var estado = veredicto?.Estado switch
         {
             EstadoVeredictoTec.Aceptada => EstadoRequerimientoTec.Validado,

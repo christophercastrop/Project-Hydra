@@ -524,6 +524,24 @@ public sealed class InboundTenantTecTests : BunitContext
         subida.Recibida!.Archivos.Should().ContainSingle().Which.NombreArchivo.Should().Be("primero.pdf");
     }
 
+    [Fact]
+    public async Task Un_rechazo_por_la_fecha_de_emision_se_pinta_junto_a_ella_y_se_va_al_cambiarla()
+    {
+        var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: "Ya estaría vencido.", EnFechaEmision: true));
+        var cut = PrepararSubida(subida, new RequerimientosDoble(true, Datos()));
+
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
+
+        cut.Find(".sub-campos .campo-mensaje-error").TextContent.Should().Be("Ya estaría vencido.");
+        cut.FindAll(".sub-campos input")[0].GetAttribute("aria-invalid").Should().Be("true");
+        BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeTrue("con la misma fecha volvería a rechazarse");
+
+        EscribirEmision(cut, "2024-02-02");
+
+        cut.FindAll(".sub-campos .campo-mensaje-error").Should().BeEmpty();
+        BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeFalse();
+    }
+
     private static void EscribirEmision(IRenderedComponent<IComponent> cut, string fecha = "2024-01-02") =>
         cut.FindAll(".sub-campos input")[0].Input(fecha);
 

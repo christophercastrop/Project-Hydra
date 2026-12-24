@@ -1134,15 +1134,31 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
             originalId = (await lectura.Documentos.AsNoTracking().SingleAsync()).Id;
         }
 
+        async Task<RequerimientoTecDto> LeerFilaAsync()
+        {
+            using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+            await using var consulta = proveedor.CreateAsyncScope();
+            var filas = await consulta.ServiceProvider.GetRequiredService<ISender>().Send(new ObtenerRequerimientosTecQuery());
+            return filas.Single(f => f.Id == fila.Id);
+        }
+
+        var sinEvidencia = await LeerFilaAsync();
+
         await using var destino = Runtime(Tce);
         var evidencia = EvidenciaInbound.Registrar(
             new EvidenciaInbound.Procedencia(fila.ContratoAccesoId, Tec.Id, originalId, Guid.NewGuid()), fila.TipoDocumentoId,
-            new EvidenciaInbound.Sujeto(fila.SujetoId, "Ana Norte", "12345678Z"), Hoy.AddMonths(-2), Hoy.AddMonths(6), false,
+            new EvidenciaInbound.Sujeto(fila.SujetoId, "Ana Norte", "12345678Z"), Hoy.AddMonths(-2), Hoy.AddMonths(6), true,
             ConclusionAptitud.Apto,
             new EvidenciaInbound.ArchivoCopiado($"{Tce.Id:N}/evidencias/{Guid.NewGuid():N}.pdf", new string('a', 64)),
             Tce.Usuario, DateTime.UtcNow);
         destino.EvidenciasInbound.Add(evidencia);
         await destino.SaveChangesAsync();
+
+        // La aceptación no cambia nada de lo que la Empresa contratista recibe.
+        var trasAceptar = await LeerFilaAsync();
+        trasAceptar.Veredicto.Should().BeNull();
+        trasAceptar.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeValidar);
+        trasAceptar.OriginalParaCotejo.Should().NotBeNull().And.BeEquivalentTo(sinEvidencia.OriginalParaCotejo);
 
         using (AmbitoTenantExplicito.Establecer(Tec.Id))
         {

@@ -21,6 +21,21 @@ public sealed class PendientesDeInicio(Action alCambiar)
     /// <summary>Un componente todavía no sabe si tiene algo que declarar: el Inicio no puede decir que no hay nada pendiente.</summary>
     public bool SinRespuesta { get; private set; }
 
+    /// <summary>
+    /// Un componente no ha podido saber si tiene algo que declarar. El Inicio no dice que no hay nada pendiente, pero tampoco
+    /// nombra al módulo ni enlaza a él: puede que la organización no lo use.
+    /// </summary>
+    public bool SinComprobar { get; private set; }
+
+    public void MarcarSinComprobar(bool sinComprobar)
+    {
+        if (SinComprobar == sinComprobar)
+            return;
+
+        SinComprobar = sinComprobar;
+        alCambiar();
+    }
+
     public void EsperarRespuesta(bool esperando)
     {
         if (SinRespuesta == esperando)

@@ -44,6 +44,7 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
     [Inject] private ITenantActual TenantActual { get; set; } = default!;
     [Inject] private IJSRuntime JsRuntime { get; set; } = default!;
     [Inject] private IServiceProvider ServiciosMiTrabajo { get; set; } = default!;
+    [Inject] private IEnumerable<ComponenteDeInicio> ComponentesRegistrados { get; set; } = default!;
 
     /// <summary>
     /// Mi trabajo oculto para la demo (<see cref="MiTrabajoVisibilidad"/>): Inicio no ofrece ninguna de sus
@@ -604,6 +605,13 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
 
     /// <summary>Lo que declaran los componentes de los módulos (<see cref="ComponenteDeInicio"/>) a partir de su propia lectura.</summary>
     private PendientesDeInicio PendientesDeModulos => _pendientesDeModulos ??= new(() => _ = InvokeAsync(StateHasChanged));
+
+    /// <summary>
+    /// Un módulo puede tener trabajo que la cola no cuenta y todavía no lo ha dicho: sin circuito interactivo sus componentes no
+    /// se montan, y con él tardan en responder. Mientras tanto el Inicio no afirma ni «nada pendiente» ni «sin datos».
+    /// </summary>
+    private bool ModulosSinResponder =>
+        PendientesDeModulos.SinRespuesta || !RendererInfo.IsInteractive && ComponentesRegistrados.Any();
 
     private string TextoCierreAtencion => ConProximoVencimiento("Nada pendiente ahora mismo.");
 

@@ -650,6 +650,22 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         almacen.Eliminados.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task El_rechazo_por_la_fecha_de_emision_se_marca_para_pintarlo_junto_a_la_fecha_y_borra_el_PDF()
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var mediador = new MediadorDePrueba([fila], Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.EmisionDaDocumentoVencido));
+        var almacen = new AlmacenEnMemoria();
+
+        var respuesta = await Adaptador(mediador, almacen).SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
+
+        respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
+        respuesta.EnFechaEmision.Should().BeTrue();
+        respuesta.ListaObsoleta.Should().BeFalse();
+        respuesta.Mensaje.Should().NotBeNullOrWhiteSpace();
+        almacen.Eliminados.Should().ContainSingle();
+    }
+
     [Theory]
     [InlineData("RequerimientoTec.OriginalCambiado", true)]
     [InlineData("RequerimientoTec.RequisitoNoEncontrado", true)]

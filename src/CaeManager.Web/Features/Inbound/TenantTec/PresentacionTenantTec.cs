@@ -59,20 +59,25 @@ public static class PresentacionTenantTec
 
     /// <summary>
     /// «Por gestionar»: lo que espera algo del Tenant TEC. Lo rechazado, incompleto o por subir; la vigencia vencida o por vencer
-    /// y, con el documento Validado, el otro documento devuelto o la corrección para el pago. Sale de la lista cuando el nuevo
-    /// queda pendiente de que el Tenant TCE lo valide; «Guardado» no sale, porque el Tenant TCE todavía no puede leerlo.
-    /// La lista, el recuento de su pestaña y el aviso de Inicio usan este mismo criterio.
+    /// y, con el documento Validado, la vigencia sin confirmar, el otro documento devuelto o la corrección para el pago. Cuenta la vigencia del último
+    /// documento entregado: uno a la espera de validación sigue en la lista si vence pronto o ya venció, igual lo haya aceptado el
+    /// Tenant TCE sin que aquí se vea (aptitud) o no. La lista, el recuento de su pestaña y el aviso de Inicio usan este criterio.
     /// </summary>
     public static bool PorGestionar(EstadoRequerimientoTec estado, VigenciaRequerimientoTec vigencia, SustitutaTec? sustituta,
         EstadoRequerimientoTec? revisionParaElPago) => estado switch
         {
             EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto or EstadoRequerimientoTec.PendienteDeSubir => true,
-            EstadoRequerimientoTec.Guardado => PideAtencion(vigencia),
+            EstadoRequerimientoTec.Guardado or EstadoRequerimientoTec.PendienteDeValidar => PideAtencion(vigencia),
             EstadoRequerimientoTec.Validado => sustituta?.Estado switch
             {
                 EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto => true,
+                // Con un sustituto entregado y vigente, el Tenant TEC ya ha hecho su parte aunque el validado venza o haya
+                // vencido. Un sustituto vencido no llega como «a la espera», así que la fila sigue; la lectura no trae la
+                // caducidad del que espera, de modo que uno por vencer no se distingue y la fila sale.
                 EstadoRequerimientoTec.PendienteDeValidar => false,
-                _ => revisionParaElPago is not null || PideAtencion(vigencia),
+                // Validado sin vigencia confirmada: la fila ya se pinta como aviso y el documento se puede renovar. A la espera de
+                // validación, en cambio, no tener todavía vigencia confirmada no pide nada a quien lo entregó.
+                _ => revisionParaElPago is not null || vigencia == VigenciaRequerimientoTec.SinVigencia || PideAtencion(vigencia),
             },
             _ => false,
         };
