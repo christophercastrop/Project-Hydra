@@ -25,6 +25,16 @@ namespace CaeManager.Application.Documentos.Queries.ObtenerAcreditacionesPorProv
 /// alcance por Centro que ObtenerPendientePorPlataformaQuery (la unidad real
 /// de "dónde hay que subir esto" es el CanalGestionDocumental).
 ///
+/// <para>
+/// Además del Centro, el Documento: una acreditación solo sale si quien mira alcanza el Documento que se acredita, con la
+/// misma regla que marcarla como subida y las demás escrituras sobre ella
+/// (<see cref="DocumentoAlcanceExtensions.DocumentoVisibleAsync"/>): el Trabajador visible o la Empresa en alcance de
+/// gestión. Llevar el Centro no basta para ver al Trabajador de otra Asignación de Cartera. Se decide dentro de la
+/// consulta, por conjunto. Solo se acreditan Documentos de Trabajador y de Empresa (<c>AltaAcreditacionesPlataformaService</c>);
+/// uno de otro ámbito no sale salvo que esta regla se amplíe. Que una fila falte no significa que la acreditación no exista:
+/// nadie puede darla de baja por no verla aquí.
+/// </para>
+///
 /// Segundo consumidor (Incremento 2 del MVP1 de extensión de navegador, ver
 /// Project-Hydra-Negocio/tecnico/ARQUITECTURA-INTEGRACIONES.md § 14 en el repositorio de negocio):
 /// <c>AcreditacionesPendientesEndpoints</c> reutiliza esta misma query sin
@@ -164,6 +174,9 @@ public class ObtenerAcreditacionesPorProveedorQueryHandler(
 
         var soloEmpresaId = request.SoloDocumentosDeEmpresaId;
         var centroIdsVisibles = await alcanceDatos.ObtenerCentroIdsParaGestionAsync(cancellationToken);
+        // null = sin restricción, como en el resto de listas de alcance.
+        var trabajadorIdsVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
+        var empresaIdsParaGestion = await alcanceDatos.ObtenerEmpresaIdsParaGestionAsync(cancellationToken);
         var incluirAceptadas = request.IncluirAceptadas;
         var incluirSubidas = request.IncluirSubidas;
         var incluirVencidas = request.IncluirVencidasEnPlataforma;
@@ -194,6 +207,10 @@ public class ObtenerAcreditacionesPorProveedorQueryHandler(
             where centro.GestionCae != ModalidadGestionCae.SinGestionCae
             join documento in documentosContext.Documentos.Operativos() on acreditacion.DocumentoId equals documento.Id
             where soloEmpresaId == null || (documento.EmpresaId == soloEmpresaId && documento.TrabajadorId == null)
+            where (documento.TrabajadorId != null
+                   && (trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(documento.TrabajadorId!.Value)))
+                  || (documento.TrabajadorId == null && documento.EmpresaId != null
+                      && (empresaIdsParaGestion == null || empresaIdsParaGestion.Contains(documento.EmpresaId!.Value)))
             join tipoDocumento in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipoDocumento.Id
             select new
             {
