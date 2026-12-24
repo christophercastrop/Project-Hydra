@@ -8,14 +8,15 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
 
 [AreaDelEncargo("Centros")]
-public record ObtenerCentrosParaSelectorQuery(Guid? ClienteId = null, Guid? EmpresaId = null)
+public record ObtenerCentrosParaSelectorQuery(Guid? ClienteId = null, Guid? EmpresaId = null, bool ConContratistaPrincipal = false)
     : IRequest<IReadOnlyList<CentroSelectorDto>>;
 
 /// <param name="ClienteId">
 /// El Cliente empresarial del Centro. Opcional en el constructor para no obligar a los
 /// llamadores que solo pintan nombres; la Query lo informa siempre.
 /// </param>
-public record CentroSelectorDto(Guid Id, string Nombre, string ClienteRazonSocial, string EmpresaRazonSocial, Guid ClienteEmpresarialId = default);
+public record CentroSelectorDto(Guid Id, string Nombre, string ClienteRazonSocial, string EmpresaRazonSocial, Guid ClienteEmpresarialId = default,
+    Guid EmpresaId = default, Guid? ContratistaPrincipalId = null);
 
 public class ObtenerCentrosParaSelectorQueryHandler(ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext, IAlcanceDatosService alcanceDatos)
     : IRequestHandler<ObtenerCentrosParaSelectorQuery, IReadOnlyList<CentroSelectorDto>>

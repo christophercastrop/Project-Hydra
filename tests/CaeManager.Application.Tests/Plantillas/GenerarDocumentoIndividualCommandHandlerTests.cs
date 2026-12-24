@@ -23,7 +23,7 @@ using Xunit;
 
 namespace CaeManager.Application.Tests.Plantillas;
 
-public class GenerarDocumentoIndividualCommandHandlerTests
+public partial class GenerarDocumentoIndividualCommandHandlerTests
 {
     private const string Dni = "77189989B";
 
@@ -57,13 +57,14 @@ public class GenerarDocumentoIndividualCommandHandlerTests
         public required PlantillaDocumentoVersion Version { get; init; }
         public required PlantillaDocumento Plantilla { get; init; }
         public AsignacionRepositorioFalso Asignaciones { get; } = new();
+        public DocumentoGeneradoRepositorioFalso DocumentosGenerados { get; } = new();
         public IAltaAcreditacionesPlataformaService AltaAcreditaciones { get; set; } = new AltaAcreditacionesPlataformaServiceFalso();
         public SerializacionAltasAcreditacionEmpresaFalsa Serializacion { get; } = new();
 
         public GenerarDocumentoIndividualCommandHandler CrearHandler(
             Guid? usuarioActualId = null, IAlcanceDatosService? alcanceDatos = null, bool sinUsuario = false,
             IInvalidadorAlcance? invalidadorAlcance = null, ActorAuditoria? actor = null) => new(
-            Versiones, Plantillas, Documentos, new DocumentoGeneradoRepositorioFalso(), TiposDocumento,
+            Versiones, Plantillas, Documentos, DocumentosGenerados, TiposDocumento,
             Empresas, Trabajadores, Centros, Contactos, Rellenador, Almacenamiento,
             new CurrentUserServiceFalso(sinUsuario ? null : usuarioActualId ?? Guid.NewGuid()),
             alcanceDatos ?? new AlcanceDatosServiceFalso(), Asignaciones, Serializacion, AltaAcreditaciones, UnitOfWork,
