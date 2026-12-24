@@ -176,7 +176,7 @@ public class CatalogoMenuLateralRepartoTests
 
     // ------------------------------------------------------------ Validación de contratistas, lo primero del menú (Chris, 2026-12-19)
 
-    private const string Valida = "inbound-contratos inbound-centros inbound-validacion inbound-plantillas inbound-bitacora inbound-informacion-centro";
+    private const string Valida = "inbound-validacion inbound-bitacora inbound-informacion-centro inbound-configuracion";
 
     /// <summary>Lo que se pinta: un grupo sin enlaces para ese rol no llega a la pantalla.</summary>
     private static List<CatalogoMenuLateral.GrupoVisible> Pintados(ContextoMenuLateral contexto, IReadOnlyList<string>? orden = null) =>
@@ -203,8 +203,8 @@ public class CatalogoMenuLateralRepartoTests
     [InlineData(Roles.DireccionCae, Valida, "inbound-reglas-aviso")]
     [InlineData(Roles.CoordinadorCae, Valida, "inbound-reglas-aviso")]
     [InlineData(Roles.GestorCae, Valida, "inbound-reglas-aviso")]
-    [InlineData(Roles.Consulta, "inbound-contratos inbound-centros inbound-validacion inbound-bitacora inbound-informacion-centro", "")]
-    public void Plantillas_pasa_a_Validacion_de_contratistas_sin_dar_ni_quitar_enlaces_a_ningun_rol(string rol, string valida, string configuracion)
+    [InlineData(Roles.Consulta, Valida, "")]
+    public void La_Validacion_de_contratistas_reune_la_configuracion_en_una_sola_entrada(string rol, string valida, string configuracion)
     {
         var enlaces = Pintados(Contexto(rol, lineaInbound: true)).ToDictionary(g => g.Grupo.Id, g => string.Join(' ', g.Enlaces.Select(e => e.Id)));
 
@@ -241,7 +241,9 @@ public class CatalogoMenuLateralRepartoTests
             "inbound-requerimientos", "inbound-mis-contratos-acceso", "inbound-quien-lee", "inbound-credenciales", "inbound-mis-ingresos",
             "usuarios", "configuracion", "auditoria",
             "plataforma-administracion", "delegaciones", "estado-comercial", "conectores-cae", "contactos-seguridad"];
-        enlaces.Should().BeEquivalentTo(CatalogoMenuLateral.Enlaces.Select(e => e.Id), "el orden antiguo nombraba todos los enlaces");
+        // Los tres apartados reunidos en «Configuración» ya no son enlaces: un orden guardado que los nombre se respeta en lo demás.
+        enlaces.Except(["inbound-contratos", "inbound-centros", "inbound-plantillas"]).Should().BeEquivalentTo(
+            CatalogoMenuLateral.Enlaces.Select(e => e.Id).Except(["inbound-configuracion"]), "el orden antiguo nombraba todos los demás");
         var contexto = Contexto(Roles.Administrador, lineaInbound: true);
 
         var visibles = CatalogoMenuLateral.Visibles(contexto, grupos, enlaces);
@@ -253,12 +255,12 @@ public class CatalogoMenuLateralRepartoTests
             "empresas", "subcontratas", "trabajadores", "clientes", "centros", "documentos", "plantillas", "vehiculos", "proyectos",
             "mi-trabajo", "comunicaciones", "gestiones", "visitas", "herramientas-pdf", "incidencias",
             "alertas", "calendario", "reportes", "facturacion", "conectar-extension",
-            "inbound-contratos", "inbound-centros", "inbound-validacion", "inbound-bitacora", "inbound-informacion-centro", "inbound-plantillas",
+            "inbound-validacion", "inbound-bitacora", "inbound-informacion-centro", "inbound-configuracion",
             "inbound-reglas-aviso", "inbound-gobierno",
             "usuarios", "configuracion", "auditoria",
             "delegaciones", "estado-comercial", "conectores-cae");
         Ids(visibles, "inicio").Should().Equal("dashboard");
-        Ids(visibles, "inbound").Should().HaveCount(6).And.EndWith("inbound-plantillas");
+        Ids(visibles, "inbound").Should().HaveCount(4).And.EndWith("inbound-configuracion");
     }
 
     [Theory]
@@ -298,8 +300,7 @@ public class CatalogoMenuLateralRepartoTests
     }
 
     /// <summary>
-    /// Plantillas heredaba los roles de «Configuración» y ahora lleva condición propia: con cualquier lente de demo tiene que verse
-    /// cuando se ve «Reglas de aviso», que sigue en ese grupo con los mismos roles.
+    /// Con cualquier lente de demo, quien ve «Reglas de aviso» ve también «Configuración», por la que se llega a los requisitos.
     /// </summary>
     [Theory]
     [InlineData(Roles.Administrador)]
@@ -307,13 +308,14 @@ public class CatalogoMenuLateralRepartoTests
     [InlineData(Roles.CoordinadorCae)]
     [InlineData(Roles.GestorCae)]
     [InlineData(Roles.Consulta)]
-    public void Con_una_lente_de_demo_Plantillas_se_ve_cuando_se_ven_las_Reglas_de_aviso(string rol)
+    public void Con_una_lente_de_demo_Configuracion_se_ve_cuando_se_ven_las_Reglas_de_aviso(string rol)
     {
         foreach (var vista in Enum.GetValues<CaeManager.Application.VistaDemo.VistaDemo>())
         {
             var vistos = Pintados(Contexto(rol, lineaInbound: true) with { Vista = vista }).SelectMany(g => g.Enlaces).Select(e => e.Id).ToList();
 
-            vistos.Contains("inbound-plantillas").Should().Be(vistos.Contains("inbound-reglas-aviso"), $"rol {rol}, lente {vista}");
+            if (vistos.Contains("inbound-reglas-aviso"))
+                vistos.Should().Contain("inbound-configuracion", $"rol {rol}, lente {vista}");
         }
     }
 }

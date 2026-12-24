@@ -2605,7 +2605,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         var grupos = CatalogoMenuLateral.Visibles(ContextoMenu(lineaInbound: true));
 
         var inbound = grupos.Single(g => g.Grupo.Id == "inbound");
-        inbound.Enlaces.Select(e => e.Ruta).Should().BeEquivalentTo("inbound/contratos", "inbound/centros", "inbound/validacion", "inbound/plantillas", "inbound/bitacora", "inbound/informacion-centro");
+        inbound.Enlaces.Select(e => e.Ruta).Should().BeEquivalentTo("inbound/validacion", "inbound/plantillas", "inbound/bitacora", "inbound/informacion-centro");
     }
 
     // El gate de la línea Inbound (LineaInboundVigenteDelProductoContratado y AdmisionDeDestinos) lo cubre

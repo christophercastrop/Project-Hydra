@@ -1,0 +1,110 @@
+@using System.Security.Claims
+@using CaeManager.Application.VistaDemo
+@using CaeManager.Web.Components
+@using CaeManager.Web.Components.Layout
+@using CaeManager.Web.Recursos
+@using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.AspNetCore.WebUtilities
+@using Microsoft.Extensions.Localization
+@implements IDisposable
+@inject NavigationManager Navigation
+@inject IServiceProvider Servicios
+@inject IStringLocalizer<TextosComunes> Textos
+@inherits IsloteInteractivo
+
+@*
+    Panel lateral de «Configuración» (lienzo «Inbound · Configuración»): los apartados de la sección, agrupados
+    y con una línea de ayuda. Sale de CatalogoSeccionesMenu, con los roles de la autorización de cada pantalla.
+
+    Solo señala: cada apartado es un enlace corriente y la pantalla de destino decide quién entra. Se pinta en
+    la pantalla de un apartado y no en sus fichas, que tienen su propio recorrido.
+*@
+<LimiteDeErrores Islote="this">
+@if (_seccion is { } seccion)
+{
+    <nav class="panel-configuracion" aria-label="@Textos["SeccionPanelAriaEtiqueta", Textos[seccion.Seccion.ClaveRotulo].Value]"
+         data-testid="panel-configuracion">
+        <h2>@Textos[seccion.Seccion.ClaveRotulo]</h2>
+        @foreach (var grupo in seccion.Pestanas.GroupBy(v => v.Pestana.ClaveGrupo))
+        {
+            @if (grupo.Key is { } claveGrupo)
+            {
+                <h3>@Textos[claveGrupo]</h3>
+            }
+            <ul>
+                @foreach (var visible in grupo)
+                {
+                    <li>
+                        <a class="panel-configuracion-entrada" href="@visible.Pestana.Ruta" data-pestana="@visible.Pestana.Id"
+                           aria-current="@(visible.Activa ? "page" : null)">
+                            <span>@Textos[visible.Pestana.ClaveRotulo]</span>
+                            @if (visible.Pestana.ClaveDescripcion is { } claveDescripcion)
+                            {
+                                <small>@Textos[claveDescripcion]</small>
+                            }
+                        </a>
+                    </li>
+                }
+            </ul>
+        }
+    </nav>
+}
+</LimiteDeErrores>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
+
+    private SeccionVisible? _seccion;
+    private ClaimsPrincipal _usuario = new(new ClaimsIdentity());
+    private VistaDemo? _vista;
+    private Task<AuthenticationState>? _estadoEvaluado;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Navigation.LocationChanged += AlCambiarDeRuta;
+
+        // Misma lente de demo que el menú lateral: solo puede ocultar apartados. Opcional a propósito.
+        if (Servicios.GetService<IVistaDemoActual>() is { } vistaDemoActual)
+        {
+            try
+            {
+                _vista = (await vistaDemoActual.ObtenerEfectivaAsync())?.Vista;
+            }
+            catch (Exception ex) when (ExcepcionDeCircuitoDesconectado.Es(ex))
+            {
+                // Circuito cerrado a mitad de la consulta: sin lente, el panel sigue.
+            }
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_estadoEvaluado is not null && ReferenceEquals(_estadoEvaluado, EstadoAutenticacion)) return;
+        _estadoEvaluado = EstadoAutenticacion;
+        _usuario = EstadoAutenticacion is null ? new ClaimsPrincipal(new ClaimsIdentity()) : (await EstadoAutenticacion).User;
+        _seccion = Resolver(Navigation.Uri);
+    }
+
+    private void AlCambiarDeRuta(object? sender, LocationChangedEventArgs e) =>
+        _ = InvokeAsync(() =>
+        {
+            _seccion = Resolver(e.Location);
+            StateHasChanged();
+        });
+
+    private SeccionVisible? Resolver(string uri)
+    {
+        var ruta = Navigation.ToBaseRelativePath(uri).Split('?', '#')[0].Trim('/');
+        var consulta = QueryHelpers.ParseQuery(new Uri(uri).Query);
+        var pestana = consulta.TryGetValue("pestana", out var valor) ? valor.ToString() : null;
+
+        var contexto = new ContextoMenuLateral(_usuario, _vista, false, false, default, VariosTenants: false);
+        var seccion = CatalogoSeccionesMenu.Resolver(ruta, pestana, contexto);
+        return seccion is { Seccion.ConPanel: true }
+            && seccion.Pestanas.Any(v => v.Activa && v.Pestana.Ruta.Equals(ruta, StringComparison.OrdinalIgnoreCase))
+            ? seccion
+            : null;
+    }
+
+    public void Dispose() => Navigation.LocationChanged -= AlCambiarDeRuta;
+}

@@ -477,7 +477,7 @@ public class NavMenuCaracterizacionTests
     [InlineData("es-ES", 3, "3 asignaciones de trabajadores pendientes de decisión")]
     [InlineData("ca-ES", 1, "1 assignació d’un treballador pendent de decisió")]
     [InlineData("ca-ES", 3, "3 assignacions de treballadors pendents de decisió")]
-    public void El_contador_solo_acompana_a_Contratos_de_acceso_y_no_repite_al_repintar(string cultura, int total, string nombre)
+    public void El_contador_solo_acompana_a_Configuracion_y_no_repite_al_repintar(string cultura, int total, string nombre)
     {
         var anterior = System.Globalization.CultureInfo.CurrentUICulture;
         System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
@@ -488,7 +488,7 @@ public class NavMenuCaracterizacionTests
             cut.Render();
 
             cut.FindAll(".nav-asignaciones-pendientes").Should().ContainSingle();
-            var cifra = cut.Find("[data-enlace='inbound-contratos'] a .nav-asignaciones-pendientes");
+            var cifra = cut.Find("[data-enlace='inbound-configuracion'] a .nav-asignaciones-pendientes");
             cifra.TextContent.Should().Be(total.ToString());
             cifra.GetAttribute("aria-label").Should().Be(nombre);
             pendientes.Consultas.Should().Be(1);
@@ -550,7 +550,7 @@ public class NavMenuCaracterizacionTests
 
         pendientes.Consultas.Should().Be(2);
         cut.FindAll(".nav-asignaciones-pendientes").Should().BeEmpty();
-        cut.FindAll("[data-enlace='inbound-contratos'] a").Should().ContainSingle();
+        cut.FindAll("[data-enlace='inbound-configuracion'] a").Should().ContainSingle();
     }
 
     [Fact]
@@ -632,9 +632,9 @@ public class NavMenuCaracterizacionTests
             + " | " + string.Join(" | ", cut.FindAll("[title], [aria-label]").Select(e => e.GetAttribute("title") + " " + e.GetAttribute("aria-label")));
 
     [Theory]
-    [InlineData("es-ES", "Validación de contratistas", "Mis centros", "Reglas de validación")]
-    [InlineData("ca-ES", "Validació de contractistes", "Els meus centres", "Regles de validació")]
-    public void El_menu_de_Valida_pinta_grupo_Mis_centros_y_Reglas_de_validacion_sin_jerga_interna(string cultura, string grupo, string centros, string reglas)
+    [InlineData("es-ES", "Validación de contratistas", "Configuración", "Reglas de validación")]
+    [InlineData("ca-ES", "Validació de contractistes", "Configuració", "Regles de validació")]
+    public void El_menu_de_Valida_pinta_grupo_Configuracion_y_Reglas_de_validacion_sin_jerga_interna(string cultura, string grupo, string configuracion, string reglas)
     {
         var anterior = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture);
         System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.CurrentUICulture =
@@ -645,7 +645,7 @@ public class NavMenuCaracterizacionTests
 
             cut.Find("[data-grupo=inbound] summary .nav-grupo-rotulo").TextContent.Trim().Should().Be(grupo);
             var enlaces = cut.FindAll("a").Select(a => (Href: a.GetAttribute("href"), Texto: Regex.Replace(a.TextContent, @"\s+", " ").Trim())).ToList();
-            enlaces.Should().Contain(("inbound/centros", centros));
+            enlaces.Should().Contain(("inbound/plantillas", configuracion));
             enlaces.Should().Contain(("inbound/gobierno", reglas));
 
             var visible = TextoYAtributosVisibles(cut);

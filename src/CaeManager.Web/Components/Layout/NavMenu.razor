@@ -172,7 +172,7 @@
         <NavLink class="@ClaseDeEnlace(enlace)" href="@enlace.RutaPara(_contexto!)"
                  Match="@(enlace.CoincidenciaExacta ? NavLinkMatch.All : NavLinkMatch.Prefix)">
             <Icono Nombre="@enlace.Icono" /> <span class="nav-item-texto">@enlace.RotuloPara(_contexto!, Textos)</span>
-            @if (enlace.Id == "inbound-contratos")
+            @if (enlace.Id == "inbound-configuracion")
             {
                 <ContadorAsignacionesPendientes TenantDelMenu="_tenantDelMenu" @rendermode="InteractiveServer" />
             }
@@ -192,8 +192,10 @@
             ? valor.ToString() : null;
         var seccion = CatalogoSeccionesMenu.PestanaDe(ruta, pestana)?.Seccion;
 
-        return seccion is not null && seccion.Pestanas[0].Ruta.Split('?')[0].Trim('/')
-                .Equals(enlace.RutaPara(_contexto!).Trim('/'), StringComparison.OrdinalIgnoreCase)
+        // Por Id de la entrada o por ruta: «usuarios-equipo» comparte ruta con «usuarios», y «inbound-configuracion»
+        // lleva al rol Consulta a un apartado que no es el primero.
+        return seccion is not null && (seccion.EnlaceId == enlace.Id || seccion.Pestanas[0].Ruta.Split('?')[0].Trim('/')
+                .Equals(enlace.RutaPara(_contexto!).Trim('/'), StringComparison.OrdinalIgnoreCase))
             ? "nav-item active"
             : "nav-item";
     }

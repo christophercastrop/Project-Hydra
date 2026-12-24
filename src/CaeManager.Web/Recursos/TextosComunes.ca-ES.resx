@@ -1004,4 +1004,43 @@
   <data name="MenuInicio" xml:space="preserve">
     <value>Inici</value>
   </data>
+  <data name="MenuInboundConfiguracion" xml:space="preserve">
+    <value>Configuració</value>
+  </data>
+  <data name="MenuGrupoInboundAvisos" xml:space="preserve">
+    <value>Avisos i regles</value>
+  </data>
+  <data name="SeccionConfiguracionValidacion" xml:space="preserve">
+    <value>Configuració</value>
+  </data>
+  <data name="SeccionPanelAriaEtiqueta" xml:space="preserve">
+    <value>Apartats de {0}</value>
+  </data>
+  <data name="SeccionGrupoQueSePide" xml:space="preserve">
+    <value>Què es demana</value>
+  </data>
+  <data name="SeccionGrupoQuienEntra" xml:space="preserve">
+    <value>Qui hi entra</value>
+  </data>
+  <data name="SeccionRequisitos" xml:space="preserve">
+    <value>Requisits</value>
+  </data>
+  <data name="SeccionRequisitosDescripcion" xml:space="preserve">
+    <value>Els documents i les seves regles</value>
+  </data>
+  <data name="SeccionContratosAcceso" xml:space="preserve">
+    <value>Contractes d'accés</value>
+  </data>
+  <data name="SeccionContratosAccesoDescripcion" xml:space="preserve">
+    <value>Dates i límits</value>
+  </data>
+  <data name="SeccionCentrosValidacion" xml:space="preserve">
+    <value>Centres</value>
+  </data>
+  <data name="SeccionCentrosValidacionDescripcion" xml:space="preserve">
+    <value>Cada Centre i els seus contractes</value>
+  </data>
+  <data name="SeccionUsuariosDescripcion" xml:space="preserve">
+    <value>Persones i què veu cadascuna</value>
+  </data>
 </root>

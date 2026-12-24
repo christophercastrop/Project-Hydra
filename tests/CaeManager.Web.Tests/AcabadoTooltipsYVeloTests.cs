@@ -80,19 +80,19 @@ public class AcabadoTooltipsYVeloTests : BunitContext
         const string fila = "html[data-menu-compacto] .barra-lateral .nav-fila";
         string Regla(string selector) => Regex.Match(css, Regex.Escape(fila + selector) + @"\s*\{([^}]*)\}").Groups[1].Value;
 
-        Regla("[data-enlace=\"inbound-contratos\"] .nav-item-texto").Should()
+        Regla("[data-enlace=\"inbound-configuracion\"] .nav-item-texto").Should()
             .Contain("display: block").And.Contain("clip-path: inset(50%)");
         Regla(" ::deep .nav-asignaciones-pendientes").Should()
             .Contain("background: var(--color-primario-fondo)").And.NotMatchRegex(@"display\s*:\s*none");
     }
 
     [Fact]
-    public void El_tooltip_de_contratos_se_actualiza_al_cambiar_el_nombre_accesible_del_contador()
+    public void El_tooltip_de_Configuracion_se_actualiza_al_cambiar_el_nombre_accesible_del_contador()
     {
         var js = Leer("wwwroot", "js", "menu-lateral.js");
         js.Should().Contain("enlace.querySelector('.nav-asignaciones-pendientes')?.getAttribute('aria-label')")
             .And.Contain("enlace.setAttribute('data-tooltip', pendientes ? `${texto} · ${pendientes}` : texto)");
-        js.Should().MatchRegex(@"closest\?\.\('\[data-enlace=""inbound-contratos""\]'\)[^{]*\{\s*actualizarTooltips\(\)");
+        js.Should().MatchRegex(@"closest\?\.\('\[data-enlace=""inbound-configuracion""\]'\)[^{]*\{\s*actualizarTooltips\(\)");
         js.Should().MatchRegex(@"\.observe\(document\.body,\s*\{[^}]*attributeFilter:\s*\[[^\]]*'aria-label'");
     }
 
