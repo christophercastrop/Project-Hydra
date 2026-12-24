@@ -10,7 +10,7 @@
 
 @* Maqueta «Acceso a Centros · confirmar, asignar y emitir» (2026-12-05), tableros 2.2 (selección) y 2.4 (vacío, error, carga y
    sin permiso). Sin el bloque del máximo de 2.2 ni el aviso de 2.3: el Tenant TEC todavía no lee el máximo del contrato, y un
-   máximo en blanco «no limita nada y el drawer no muestra aviso» (regla de 2.3). *@
+   máximo en blanco «no limita nada y el drawer no muestra aviso» (regla de 2.3). Si al asignar no caben, el error lo dice. *@
 <DrawerFormulario Visible="Visible" VisibleChanged="CambiarVisibleAsync" Titulo="@Textos["AcAsignarTrabajadores"]" Ancho="AnchoDrawer.Ancho"
                   Subtitulo="@($"{Detalle.Centro} · {Detalle.Cliente}")" HayCambios="() => _seleccion.Count > 0"
                   Guardando="_enviando" Cargando="_enviando" FilasCargando="7" MotivoCargando="@Textos["AcAsignarTrabajadores"]"
@@ -73,7 +73,7 @@
     private readonly HashSet<Guid> _seleccion = [];
     private string _busqueda = string.Empty;
     private bool _enviando;
-    private bool _error;
+    private ResultadoAsignacionTec? _fallo;
     private bool _sinPermiso;
 
     /// <summary>
@@ -97,8 +97,17 @@
 
     private string Empresa => Detalle.EmpresaPropia ?? string.Empty;
 
-    /// <summary>El fallo puede llegar antes o después de guardar (al recargar o al cerrar): el texto no afirma ni una cosa ni la otra.</summary>
-    private string? MensajeError => _error ? $"{Textos["AcErrorTitulo"]}. {Textos["AcErrorTexto"]}" : null;
+    /// <summary>
+    /// El fallo puede llegar antes o después de guardar (al recargar o al cerrar): el texto genérico no afirma ni una cosa ni la
+    /// otra. Los de límite sí: no se asignó a nadie, y la selección se conserva para quitar a quien no quepa.
+    /// </summary>
+    private string? MensajeError => _fallo switch
+    {
+        null => null,
+        ResultadoAsignacionTec.LimiteDeLaEmpresa => Textos["AcLimiteEmpresa"],
+        ResultadoAsignacionTec.LimiteDeLaSubcontratista => Textos["AcLimiteSubcontratista"],
+        _ => $"{Textos["AcErrorTitulo"]}. {Textos["AcErrorTexto"]}",
+    };
 
     /// <summary>«Sin permiso» y «Vacío» (2.4) van en lugar de la lista; sin selección, el contador dice por qué no se puede asignar.</summary>
     private RenderFragment? SinContenido
@@ -158,7 +167,7 @@
         }
 
         _enviando = true;
-        _error = false;
+        _fallo = null;
         try
         {
             var resultado = await Asignaciones.AsignarAsync(Detalle.ContratoAccesoId, Detalle.CentroId, _seleccion.ToList());
@@ -175,14 +184,14 @@
                     _sinPermiso = true;
                     break;
                 default:
-                    _error = true;
+                    _fallo = resultado;
                     break;
             }
         }
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)
         {
             Registro.LogError(excepcion, "No se ha podido asignar Trabajadores a un contrato de acceso del Tenant TEC.");
-            _error = true;
+            _fallo = ResultadoAsignacionTec.Error;
         }
         finally
         {
@@ -198,7 +207,7 @@
         {
             _seleccion.Clear();
             _busqueda = string.Empty;
-            _error = false;
+            _fallo = null;
         }
 
         await VisibleChanged.InvokeAsync(visible);

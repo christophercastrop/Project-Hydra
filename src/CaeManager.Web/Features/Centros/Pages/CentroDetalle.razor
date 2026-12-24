@@ -22,6 +22,7 @@
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosCentros> Textos
 @inject IEnumerable<PestanaConversacionesDeCentro> PestanasHablado
+@inject IEnumerable<BloqueComoSeEntraDeCentro> BloquesComoSeEntra
 
 <LimiteDeErrores Pagina="this">
 <PageTitle>@(_detalle?.Nombre ?? "Centro") — @Marca.Nombre</PageTitle>
@@ -135,7 +136,7 @@
                                     En la vista «Vehículos» el mismo buscador filtra los Vehículos.
                                 *@
                                 <div class="barra-filtros" hidden="@(_pestana != PestanaTrabajadores)">
-                                    <CampoTexto Placeholder="@Textos[verVehiculos ? "BuscarVehiculo360" : "BuscarTrabajadorCentro360"]" Valor="@_busqueda" ValorChanged="Buscar" />
+                                    <CampoTexto aria-label="@Textos[verVehiculos ? "BuscarVehiculo360" : "BuscarTrabajadorCentro360"]" Placeholder="@Textos[verVehiculos ? "BuscarVehiculo360" : "BuscarTrabajadorCentro360"]" Valor="@_busqueda" ValorChanged="Buscar" />
                                     @if (HayFiltrosActivos)
                                     {
                                         <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="LimpiarFiltros">@Textos["LimpiarFiltrosCentro360"]</Boton>
@@ -340,6 +341,14 @@
                    Cliente no le llega ni la tarjeta vacía. *@
                 @if (_detalle.NotaInternaVisible)
                 {
+                    @* «Cómo se entra aquí» (GD-2b): en el lateral se ve al abrir el Centro sin empujar las incidencias de la
+                       columna principal, y bajo 900 px queda detrás de ellas. Solo el equipo, como las Visitas anteriores. *@
+                    @if (BloqueComoSeEntra is { } comoSeEntra)
+                    {
+                        @* Sin @key: la nota interna, su hermana, ya usa el Id del Centro y dos hermanos con la misma clave rompen el render. *@
+                        <DynamicComponent Type="comoSeEntra.Componente"
+                                          Parameters="@(new Dictionary<string, object> { ["CentroId"] = _detalle.Id, ["SinGestionCae"] = _detalle.GestionCae == ModalidadGestionCae.SinGestionCae })" />
+                    }
                     <NombresAlternativosCentro CentroId="_detalle.Id" />
                     <NotaInternaEditable @key="_detalle.Id" Texto="@_detalle.Notas" Guardar="GuardarNotaInternaAsync" OnGuardada="RecargarTrasNotaInternaAsync" />
                 }

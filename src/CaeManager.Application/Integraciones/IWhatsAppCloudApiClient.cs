@@ -79,6 +79,9 @@ public interface IWhatsAppCloudApiClient
     /// persiste como MensajeExternoId para casar los statuses posteriores.
     /// Es null si Meta aceptó el mensaje pero no se pudo leer su
     /// identificador: el envío es correcto y no debe repetirse.
+    /// La entrega no atiende a <paramref name="cancellationToken"/>, que se
+    /// comprueba justo antes. Si Meta pudo aceptarlo sin confirmarlo, el error
+    /// es <see cref="EnvioIncierto.WhatsApp"/> y no se repite a ciegas.
     /// </summary>
     Task<Result<string?>> EnviarTextoAsync(
         string tokenAcceso, string phoneNumberId, string telefonoDestino, string texto, CancellationToken cancellationToken);

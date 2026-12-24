@@ -297,16 +297,15 @@
     border: 0;
     border-radius: 7px;
     font: 600 14px/1 'TALVEG Plex', system-ui, sans-serif;
-    color: #0B1F17;
-    background: #8FC7BC;
+    color: #122A21;
+    background: #F2EEE1;
     text-decoration: none;
     cursor: pointer;
-    transition: background-color .18s ease, transform .18s ease;
+    transition: background-color .18s ease;
 }
 
 .acceso-centro ::deep .acceso-entrar:hover:not(:disabled) {
-    background: #A3D3CA;
-    transform: translateY(-1px);
+    background: #E5E0CE;
 }
 
 .acceso-centro ::deep .acceso-entrar:disabled {
@@ -315,7 +314,7 @@
 }
 
 .acceso-centro ::deep .acceso-entrar:focus-visible {
-    outline: 2px solid #F2EEE1;
+    outline: 2px solid #8FC7BC;
     outline-offset: 2px;
 }
 
@@ -545,9 +544,5 @@
     .acceso-centro ::deep .acceso-requisitos li,
     .acceso-centro ::deep .acceso-requisito-marca {
         transition: none;
-    }
-
-    .acceso-centro ::deep .acceso-entrar:hover:not(:disabled) {
-        transform: none;
     }
 }

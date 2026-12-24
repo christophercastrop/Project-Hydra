@@ -14,6 +14,8 @@ internal sealed class PerdidaDeRespuestaDelCommit(
     : DbTransactionInterceptor
 {
     public bool Provocada { get; private set; }
+    /// <summary>La operación intercalada terminó sin excepción.</summary>
+    public bool IntercaladaTerminada { get; private set; }
     public bool ConexionRota { get; private set; }
     public int IntentosDeConfirmacion { get; private set; }
 
@@ -40,6 +42,7 @@ internal sealed class PerdidaDeRespuestaDelCommit(
             using (ExecutionContext.SuppressFlow())
                 intercalada = Task.Run(despuesDeConfirmar);
             await intercalada;
+            IntercaladaTerminada = true;
         }
         if (romperConexion)
         {

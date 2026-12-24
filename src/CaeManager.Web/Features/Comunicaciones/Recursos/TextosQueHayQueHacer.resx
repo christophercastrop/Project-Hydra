@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Titulo" xml:space="preserve"><value>Qué hay que hacer</value></data>
+  <data name="Cargando" xml:space="preserve"><value>Mirando qué hay que hacer…</value></data>
+  <data name="ErrorCarga" xml:space="preserve"><value>No se ha podido cargar lo que hay que hacer.</value></data>
+  <data name="Reintentar" xml:space="preserve"><value>Reintentar</value></data>
+  <data name="SinTareas" xml:space="preserve"><value>Con lo que consta no sale ninguna tarea. Eso no quiere decir que todo esté en orden.</value></data>
+  <data name="Nota" xml:space="preserve"><value>Cada tarea desaparece cuando el hecho consta.</value></data>
+  <data name="VerTodas" xml:space="preserve"><value>Ver todas ({0})</value></data>
+  <data name="VerMenos" xml:space="preserve"><value>Ver menos</value></data>
+  <data name="TitularEmpresa" xml:space="preserve"><value>la empresa</value></data>
+  <data name="NoConsta" xml:space="preserve"><value>No consta</value></data>
+  <data name="Contestar" xml:space="preserve"><value>Contestar el mensaje de {0}</value></data>
+  <data name="ContestarSinRemitente" xml:space="preserve"><value>Contestar el último mensaje</value></data>
+  <data name="RevisarVisita" xml:space="preserve"><value>Revisar la Visita propuesta en {0}</value></data>
+  <data name="RevisarVisitaSinCentro" xml:space="preserve"><value>Revisar la Visita propuesta</value></data>
+  <data name="DatosVisitaSinCentroNiFecha" xml:space="preserve"><value>Averiguar el Centro y la fecha de entrada de la Visita propuesta</value></data>
+  <data name="DatosVisitaSinCentro" xml:space="preserve"><value>Averiguar a qué Centro es la Visita propuesta</value></data>
+  <data name="DatosVisitaSinFecha" xml:space="preserve"><value>Averiguar la fecha de entrada de la Visita propuesta en {0}</value></data>
+  <data name="RevisarGestion" xml:space="preserve"><value>Revisar la Gestión propuesta de «{0}» para {1}</value></data>
+  <data name="RevisarGestionSinTrabajador" xml:space="preserve"><value>Revisar la Gestión propuesta de «{0}»</value></data>
+  <data name="RevisarGestionSinDocumento" xml:space="preserve"><value>Revisar la Gestión propuesta para {0}</value></data>
+  <data name="RevisarGestionSinDatos" xml:space="preserve"><value>Revisar la Gestión propuesta</value></data>
+  <data name="AnotarVisita" xml:space="preserve"><value>Anotar la Visita que pide {0}</value></data>
+  <data name="AnotarVisitaSinRemitente" xml:space="preserve"><value>Anotar la Visita que piden</value></data>
+  <data name="Acceso" xml:space="preserve"><value>Averiguar cómo se entra en {0}</value></data>
+  <data name="AccesoSinCentro" xml:space="preserve"><value>Averiguar cómo se entra en el Centro</value></data>
+  <data name="QuienEntra" xml:space="preserve"><value>Averiguar quién va a entrar en {0}</value></data>
+  <data name="QuienEntraSinCentro" xml:space="preserve"><value>Averiguar quién va a entrar</value></data>
+  <data name="Comprobar" xml:space="preserve"><value>Comprobar la documentación de la Visita a {0}</value></data>
+  <data name="ComprobarSinCentro" xml:space="preserve"><value>Comprobar la documentación de la Visita</value></data>
+  <data name="Pedir" xml:space="preserve"><value>Pedir el documento «{0}» de {1}</value></data>
+  <data name="Renovar" xml:space="preserve"><value>Renovar el documento «{0}» de {1}</value></data>
+  <data name="Confirmar" xml:space="preserve"><value>Confirmar hasta cuándo vale el documento «{0}» de {1}</value></data>
+  <data name="Completar" xml:space="preserve"><value>Completar la Gestión de «{0}» para {1}</value></data>
+  <data name="CompletarSinDatos" xml:space="preserve"><value>Completar la Gestión</value></data>
+  <data name="TareaSinTexto" xml:space="preserve"><value>Revisar una tarea pendiente</value></data>
+  <data name="FuenteMensaje" xml:space="preserve"><value>Sale del mensaje de {0}, del {1}</value></data>
+  <data name="FuenteMensajeSinRemitente" xml:space="preserve"><value>Sale de un mensaje del {0}</value></data>
+  <data name="FuenteVisita" xml:space="preserve"><value>Sale de la Visita a {0}, con entrada el {1}</value></data>
+  <data name="FuenteVisitaSinCentro" xml:space="preserve"><value>Sale de una Visita con entrada el {0}</value></data>
+  <data name="FuenteEstaGestion" xml:space="preserve"><value>Sale de esta Gestión, creada el {0}</value></data>
+  <data name="FuenteGestion" xml:space="preserve"><value>Sale de una Gestión de {0}, creada el {1}</value></data>
+  <data name="FuenteGestionSinCentro" xml:space="preserve"><value>Sale de una Gestión creada el {0}</value></data>
+  <data name="EntradaPropuesta" xml:space="preserve"><value>Entrada propuesta: {0}</value></data>
+  <data name="VencimientoEnElCentro" xml:space="preserve"><value>Vencimiento en este Centro: {0}</value></data>
+  <data name="AccesoPlataforma" xml:space="preserve"><value>Plataforma del Centro: {0}</value></data>
+  <data name="AccesoCorreo" xml:space="preserve"><value>Correo del Centro: {0}</value></data>
+  <data name="Contacto" xml:space="preserve"><value>Contacto: {0}</value></data>
+  <data name="AbrirCentro" xml:space="preserve"><value>Abrir el Centro</value></data>
+  <data name="AbrirVisita" xml:space="preserve"><value>Abrir la Visita</value></data>
+  <data name="AbrirConversacion" xml:space="preserve"><value>Abrir la conversación</value></data>
+</root>

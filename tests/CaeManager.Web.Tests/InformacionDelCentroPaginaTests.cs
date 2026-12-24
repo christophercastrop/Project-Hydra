@@ -797,9 +797,10 @@ public class InformacionDelCentroPaginaTests : BunitContext
         var primero = GuardarDrawerAsync(cut);
         await cut.WaitForAssertionAsync(() => _servicio.Altas.Should().ContainSingle(), Plazo);
 
-        // Se cierra con la X mientras se guarda y se abre otro «Añadir documento» con otro PDF.
-        await cut.Find(".drawer-cerrar").ClickAsync(new MouseEventArgs());
-        await DescartarAsync(cut);
+        // Con el guardado en curso la X no cierra (salvo que tarde); el cajón aún puede cerrarse desde fuera («Salir y descartar» al navegar).
+        // Después se abre otro «Añadir documento» con otro PDF.
+        cut.Find(".drawer-cerrar").HasAttribute("aria-disabled").Should().BeTrue();
+        await cut.InvokeAsync(() => cut.FindComponent<Drawer>().Instance.VisibleChanged.InvokeAsync(false));
         await cut.WaitForAssertionAsync(() => cut.Markup.Should().NotContain("se publica como v1"), Plazo);
         await cut.Find("[data-accion=anadir-documento]").ClickAsync(new MouseEventArgs());
         await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("se publica como v1"), Plazo);

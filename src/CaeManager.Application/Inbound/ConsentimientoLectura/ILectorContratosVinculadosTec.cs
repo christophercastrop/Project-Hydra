@@ -46,4 +46,17 @@ public interface ILectorContratosVinculadosTec
     /// las asignaciones del mismo contrato, y una llamada en autocommit espera a la asignación en curso de ese contrato.
     /// </summary>
     Task<bool> ContratoAdmiteAsignacionesAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Los límites de Trabajadores del contrato que superaría asignar además <paramref name="trabajadorIds"/>
+    /// (<c>app_inbound_tec_limites_superados</c>); vacío si caben. Cuentan las asignaciones pendientes y las confirmadas. Un
+    /// contrato que no admite asignaciones no se puede comprobar y falla. Para
+    /// decidir se llama después de <see cref="ContratoAdmiteAsignacionesAsync"/> y en su misma transacción, cuyo candado impide
+    /// que dos asignaciones a la vez ocupen la última plaza.
+    /// </summary>
+    Task<IReadOnlyList<LimiteTrabajadoresSuperado>> LimitesSuperadosAsync(
+        Guid contratoAccesoId, IReadOnlyCollection<Guid> trabajadorIds, CancellationToken cancellationToken = default);
 }
+
+/// <summary>Un límite de Trabajadores superado: el de una subcontratista que figura en el contrato o el de la Empresa contratista, que cuenta a los demás.</summary>
+public sealed record LimiteTrabajadoresSuperado(bool DeSubcontratista);

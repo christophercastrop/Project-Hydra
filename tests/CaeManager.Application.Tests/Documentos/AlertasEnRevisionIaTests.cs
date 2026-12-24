@@ -46,14 +46,16 @@ public class AlertasEnRevisionIaTests
         $"{MotivosRevisionIa.LecturaParcial(26)}; Confianza baja (62%)",
         MotivosRevisionIa.TitularNoCoincide,
         MotivosRevisionIa.TitularNoLeido,
+        MotivosRevisionIa.EmpleadorNoCoincide,
         MotivosRevisionIa.TipoNoCoincide,
         MotivosRevisionIa.FechaIntroducidaNoCoincide,
         MotivosRevisionIa.SinEvidenciaDeFirma,
     ];
 
-    /// <summary>Las tres alertas que pueden ir junto a la marca de titular cotejado: también sacan del bloque.</summary>
+    /// <summary>Alertas que pueden ir junto a la marca de titular cotejado: también sacan del bloque.</summary>
     public static TheoryData<string> AlertasCompatiblesConTitularCotejado() =>
     [
+        MotivosRevisionIa.EmpleadorNoCoincide,
         MotivosRevisionIa.TipoNoCoincide,
         MotivosRevisionIa.FechaIntroducidaNoCoincide,
         MotivosRevisionIa.SinEvidenciaDeFirma,
@@ -89,7 +91,8 @@ public class AlertasEnRevisionIaTests
         /// </param>
         public (Documento Documento, RevisionIaDocumento Revision) Sembrar(
             string motivo, bool deTrabajador = false, bool deVehiculo = false, bool sinFechaLeida = false,
-            ArchivoSembrado archivo = ArchivoSembrado.EnAlmacen, Guid? proyectoId = null, Guid? clienteEmpresarialId = null)
+            ArchivoSembrado archivo = ArchivoSembrado.EnAlmacen, Guid? proyectoId = null, Guid? clienteEmpresarialId = null,
+            DateOnly? vencimientoLeido = null, DateOnly? vencimientoGuardado = null, DateOnly? emisionLeida = null)
         {
             var archivoUrl = archivo switch
             {
@@ -98,7 +101,7 @@ public class AlertasEnRevisionIaTests
                 _ => null
             };
             var fechaEmision = new DateOnly(2025, 1, 1);
-            var vigencia = VigenciaDocumento.NoCaduca;
+            var vigencia = vencimientoGuardado is { } guardado ? VigenciaDocumento.VenceEl(guardado) : VigenciaDocumento.NoCaduca;
             var documento = (deTrabajador, deVehiculo, proyectoId, clienteEmpresarialId) switch
             {
                 (true, _, _, _) => Documento.DeTrabajador(Guid.NewGuid(), _tipo.Id, fechaEmision, vigencia, archivoUrl),
@@ -108,7 +111,7 @@ public class AlertasEnRevisionIaTests
                 _ => Documento.DeEmpresa(Guid.NewGuid(), _tipo.Id, fechaEmision, vigencia, archivoUrl)
             };
             Documentos.Agregar(documento);
-            var revision = RevisionIaDocumento.Crear(documento.Id, 99, "Formación", sinFechaLeida ? null : FechaLeida, null, true, motivo);
+            var revision = RevisionIaDocumento.Crear(documento.Id, 99, "Formación", sinFechaLeida ? null : emisionLeida ?? FechaLeida, vencimientoLeido, true, motivo);
             Revisiones.Agregar(revision);
             return (documento, revision);
         }
@@ -171,6 +174,86 @@ public class AlertasEnRevisionIaTests
             .Which.DocumentoId.Should().Be(limpia.Documento.Id);
         limpia.Revision.Resuelta.Should().BeTrue();
     }
+
+    [Theory]
+    [InlineData("2026-08-10", null, "2026-08-10")] // la leída llega antes que la calculada
+    [InlineData("2029-02-10", null, "2027-02-10")] // la leída llega después: la calculada es el máximo
+    [InlineData(null, null, "2027-02-10")]
+    [InlineData("2026-08-10", "2025-12-31", null)] // el propio del documento es anterior a la emisión leída
+    [InlineData("2026-01-10", null, null)] // la leída es anterior a la emisión leída
+    public async Task De_una_en_una_vence_en_la_fecha_que_llegue_antes(string? leido, string? guardado, string? esperado)
+    {
+        var escenario = new Escenario();
+        var (documento, revision) = escenario.Sembrar(
+            "Confianza baja (62%)", vencimientoLeido: Fecha(leido), vencimientoGuardado: Fecha(guardado));
+
+        var resultado = await escenario.Individual().Handle(new AplicarDeteccionIaDocumentoCommand(revision.Id), default);
+
+        if (esperado is null)
+        {
+            resultado.Error.Codigo.Should().Be("Documento.VencimientoAnteriorALaEmision");
+            documento.FechaEmision.Should().Be(new DateOnly(2025, 1, 1));
+            revision.Resuelta.Should().BeFalse();
+            escenario.Aprobaciones.Aprobaciones.Should().BeEmpty();
+            return;
+        }
+
+        resultado.EsExitoso.Should().BeTrue();
+        documento.FechaVencimiento.Should().Be(Fecha(esperado));
+    }
+
+    [Fact]
+    public async Task En_bloque_un_vencimiento_leido_anterior_al_calculado_se_deja_para_verlo_de_uno_en_uno()
+    {
+        var escenario = new Escenario();
+        var venceAntes = escenario.Sembrar("Confianza baja (62%)", vencimientoLeido: FechaLeida.AddMonths(12).AddDays(-1));
+        var venceIgual = escenario.Sembrar("Confianza baja (62%)", vencimientoLeido: FechaLeida.AddMonths(12));
+        var venceDespues = escenario.Sembrar("Confianza baja (62%)", vencimientoLeido: FechaLeida.AddMonths(18));
+
+        var resultado = await escenario.Bloque().Handle(new AceptarDeteccionesIaEnBloqueCommand(
+            [venceAntes.Revision.Id, venceIgual.Revision.Id, venceDespues.Revision.Id]), default);
+
+        resultado.Valor.Aceptadas.Should().Be(2);
+        resultado.Valor.Resultados.Single(r => !r.Aceptada).Should().Match<ResultadoAceptacionRevisionIa>(r =>
+            r.RevisionId == venceAntes.Revision.Id && r.CodigoError == CodigosRevisionIa.CodigoVigenciaARevisarIndividualmente);
+        venceAntes.Revision.Resuelta.Should().BeFalse();
+        venceAntes.Documento.FechaEmision.Should().Be(new DateOnly(2025, 1, 1));
+        venceIgual.Documento.FechaVencimiento.Should().Be(FechaLeida.AddMonths(12));
+        venceDespues.Documento.FechaVencimiento.Should().Be(FechaLeida.AddMonths(12));
+    }
+
+    [Fact]
+    public async Task En_bloque_un_documento_con_vencimiento_propio_se_deja_para_verlo_de_uno_en_uno()
+    {
+        var escenario = new Escenario();
+        var conPropio = escenario.Sembrar("Confianza baja (62%)", vencimientoGuardado: new DateOnly(2025, 12, 31));
+        var conCalculado = escenario.Sembrar("Confianza baja (62%)", vencimientoGuardado: new DateOnly(2026, 1, 1));
+
+        var resultado = await escenario.Bloque().Handle(
+            new AceptarDeteccionesIaEnBloqueCommand([conPropio.Revision.Id, conCalculado.Revision.Id]), default);
+
+        resultado.Valor.Aceptadas.Should().Be(1, "control positivo: el que vence en la calculada se acepta");
+        resultado.Valor.Resultados.Single(r => !r.Aceptada).Should().Match<ResultadoAceptacionRevisionIa>(r =>
+            r.RevisionId == conPropio.Revision.Id && r.CodigoError == CodigosRevisionIa.CodigoVigenciaARevisarIndividualmente);
+        conPropio.Documento.FechaVencimiento.Should().Be(new DateOnly(2025, 12, 31));
+    }
+
+    [Theory]
+    [InlineData("2025-08-01", "2025-10-01")]
+    [InlineData("2025-10-01", "2025-08-01")]
+    public async Task De_una_en_una_entre_la_leida_y_la_propia_vale_la_que_llegue_antes(string leido, string guardado)
+    {
+        var escenario = new Escenario();
+        var (documento, revision) = escenario.Sembrar("Confianza baja (62%)", vencimientoLeido: Fecha(leido),
+            vencimientoGuardado: Fecha(guardado), emisionLeida: new DateOnly(2025, 2, 1));
+
+        var resultado = await escenario.Individual().Handle(new AplicarDeteccionIaDocumentoCommand(revision.Id), default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        documento.FechaVencimiento.Should().Be(new DateOnly(2025, 8, 1));
+    }
+
+    private static DateOnly? Fecha(string? iso) => iso is null ? null : DateOnly.ParseExact(iso, "yyyy-MM-dd");
 
     [Theory]
     [InlineData(false)]
@@ -322,6 +405,51 @@ public class AlertasEnRevisionIaTests
             { "C7: sin nombre legible", Lectura(null, 95), new TitularEsperado("Petra Muster", null), false },
         };
     }
+
+    /// <summary>
+    /// El empleador de punta a punta, con el titular cotejado y sin ninguna otra alerta: solo uno que no es la Empresa del
+    /// Trabajador saca el documento del bloque. Si el documento no lo dice, no hay alerta ni se afirma que coincida. En el
+    /// motivo no queda nada de lo leído.
+    /// </summary>
+    [Theory]
+    [InlineData("MONTAJES NORTE SL", null, true)]
+    [InlineData(null, "B12345674", true)]
+    [InlineData(null, null, true)]
+    [InlineData(null, "65 170839 J 003", true)]
+    [InlineData("Reformas Sur S.L.", null, false)]
+    [InlineData("Montajes Norte Servicios, S.L.", null, false)]
+    [InlineData(null, "B10380186", false)]
+    public async Task El_empleador_leido_en_el_bloque(string? nombre, string? identificador, bool entra)
+    {
+        var escenario = new Escenario();
+        var lectura = Lectura(new ContrasteTextoDocumentoDto(false, false, [FechaLeida])) with
+        {
+            NombreEmpleadorDetectado = nombre,
+            IdentificadorEmpleadorDetectado = identificador
+        };
+        var motivo = VerificacionIaDocumentoService.ComponerMotivo(VerificacionIaDocumentoService.ComputarMotivos(
+            DocumentoLeido(), TipoEsperado(), lectura, Titular(), new EmpleadorEsperado("Montajes Norte, S.L.", "B12345674")));
+        var (_, revision) = escenario.Sembrar(motivo, deTrabajador: true);
+
+        var enBloque = await escenario.Bloque().Handle(new AceptarDeteccionesIaEnBloqueCommand([revision.Id]), CancellationToken.None);
+
+        motivo.Should().Be(entra ? MotivoCotejado : $"{MotivosRevisionIa.EmpleadorNoCoincide}; {MotivosRevisionIa.TitularCotejado}");
+        enBloque.Valor.Aceptadas.Should().Be(entra ? 1 : 0);
+        if (entra) return;
+
+        enBloque.Valor.Resultados.Single().CodigoError.Should().Be(CodigosRevisionIa.CodigoAlertaARevisarIndividualmente);
+        escenario.Aprobaciones.Aprobaciones.Should().BeEmpty();
+        var individual = await escenario.Individual().Handle(new AplicarDeteccionIaDocumentoCommand(revision.Id), CancellationToken.None);
+        individual.EsExitoso.Should().BeTrue("de una en una decide el Gestor CAE");
+    }
+
+    /// <summary>Sin Empresa con la que cotejar, un empleador leído es una alerta (falla cerrado).</summary>
+    [Fact]
+    public void Un_empleador_leido_sin_empresa_con_la_que_cotejarlo_es_una_alerta() =>
+        VerificacionIaDocumentoService.ComputarMotivos(
+                DocumentoLeido(), TipoEsperado(),
+                Lectura(new ContrasteTextoDocumentoDto(false, false, [FechaLeida])) with { NombreEmpleadorDetectado = "Montajes Norte" }, Titular())
+            .Should().Contain(MotivosRevisionIa.EmpleadorNoCoincide);
 
     /// <summary>Cada caso del piloto deja en el motivo la alerta que le corresponde, o la marca de titular cotejado.</summary>
     [Theory]
@@ -861,32 +989,53 @@ public class AlertasEnRevisionIaTests
     }
 
     /// <summary>
-    /// Las alertas que la pantalla no enseña en otro sitio caben enteras para que la persona las vea todas, no solo para que
-    /// quede alguna. El tipo, la fecha introducida y la firma, que van detrás, también salen en la comparación campo a campo
-    /// de la Revisión IA; con ellas el peor caso teórico pasa del máximo y el recorte se lleva la cola, nunca la primera
-    /// alerta (ver <see cref="Al_recortar_el_motivo_se_conservan_las_alertas_que_la_pantalla_no_ensena_en_otro_sitio"/>).
-    /// El peor caso se mide por
-    /// quien escribe el motivo, porque la suma del catálogo entero no es alcanzable: cada revisión la crea una sola
-    /// verificación (y nada reescribe su motivo), <see cref="MotivosRevisionIa.SinContraste"/> excluye las alertas del
-    /// contraste, y en la validación oficial la firma alterada sale antes del cotejo.
+    /// Con todas las alertas que pueden coincidir en una lectura, el motivo cabe en el máximo y se reconocen todas, enteras
+    /// o en su forma breve. El peor caso se mide por quien escribe el motivo, porque la suma del catálogo entero no es
+    /// alcanzable: cada revisión la crea una sola verificación, <see cref="MotivosRevisionIa.SinContraste"/> excluye las
+    /// alertas del contraste, y el nombre y el tipo no pueden a la vez faltar y no coincidir.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void El_peor_caso_de_la_lectura_ia_cabe_entero_en_el_motivo(bool conContraste)
+    [InlineData(true, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, false, false)]
+    public void El_peor_caso_de_la_lectura_ia_cabe_en_el_motivo_y_conserva_todas_sus_alertas(
+        bool conContraste, bool nombreLeido, bool tipoLeido)
     {
         var contraste = conContraste ? new ContrasteTextoDocumentoDto(true, true, []) : null;
         var peorCaso = new MetadatosDocumentoExtraidosDto(
-            "Formación", FechaLeida, null, true, 96, null, contraste, PaginasSinLeer: int.MaxValue, NombreTitularDetectado: "Otra Persona");
+            tipoLeido ? "Otro tipo" : null, FechaLeida.AddDays(1), null, false, 1, null, contraste, PaginasSinLeer: int.MaxValue,
+            NombreTitularDetectado: nombreLeido ? "Otra Persona" : null, NombreEmpleadorDetectado: "Otra Empresa");
+        List<(string Entera, string Breve)> esperadas =
+        [
+            (MotivosRevisionIa.LecturaParcial(int.MaxValue), "[Lectura parcial]"),
+            nombreLeido ? (MotivosRevisionIa.TitularNoCoincide, "[Nombre discrepante]") : (MotivosRevisionIa.TitularNoLeido, "[Nombre no leído]"),
+            (MotivosRevisionIa.EmpleadorNoCoincide, "[Empleador no coincide]"),
+            tipoLeido ? (MotivosRevisionIa.TipoNoCoincide, "[Otro tipo]") : (MotivosRevisionIa.TipoNoLeido, "[Sin tipo]"),
+            (MotivosRevisionIa.FechaIntroducidaNoCoincide, "[Otra fecha]"),
+            (MotivosRevisionIa.SinEvidenciaDeFirma, "[Sin firma]"),
+        ];
+        if (conContraste)
+            esperadas.AddRange([
+                (MotivosRevisionIa.TextoDirigidoAlLector, "[Texto dirigido al lector]"),
+                (MotivosRevisionIa.NoAptoORestriccion, "[No apto o restricción]"),
+                (MotivosRevisionIa.FechaEmisionNoEscrita, "[Fecha no escrita]")]);
+        else
+            esperadas.Add((MotivosRevisionIa.SinContraste, "[Sin contraste]"));
 
-        var alertas = VerificacionIaDocumentoService.ComputarMotivos(DocumentoLeido(), TipoEsperado(), peorCaso, Titular())
-            .Where(MotivosRevisionIa.ContieneAlerta)
-            .ToList();
+        var motivos = VerificacionIaDocumentoService.ComputarMotivos(DocumentoLeido(), TipoEsperado(), peorCaso, Titular());
+        var revision = RevisionPara(motivos);
 
-        alertas.Should().HaveCount(conContraste ? 5 : 3, "control positivo: están todas las que pueden coincidir");
-        string.Join("; ", alertas).Length.Should().BeLessThanOrEqualTo(RevisionIaDocumento.LongitudMaximaMotivo);
+        motivos.Where(MotivosRevisionIa.ContieneAlerta).Should().BeEquivalentTo(
+            esperadas.Select(e => e.Entera), "control positivo: están todas las que pueden coincidir");
+        revision.Motivo.Length.Should().BeLessThanOrEqualTo(RevisionIaDocumento.LongitudMaximaMotivo);
+        esperadas.Should().OnlyContain(e => revision.Motivo.Contains(e.Entera) || revision.Motivo.Contains(e.Breve));
+        revision.TieneAlertaDeterminista.Should().BeTrue();
     }
-
     [Fact]
     public void El_peor_caso_de_la_validacion_oficial_cabe_entero_en_el_motivo()
     {

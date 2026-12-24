@@ -221,8 +221,9 @@ public class RegistroEnvioReclamacionService(
                 ? new EnviarMensajeNuevoCommand(conexionId.Value, destinatarios, asunto, cuerpoHtml, ClienteId: titular.Id, Copia: enCopia, Origen: Comunicaciones.OrigenSalidaComunicacion.Reclamacion)
                 : new EnviarMensajeNuevoCommand(conexionId.Value, destinatarios, asunto, cuerpoHtml, EmpresaId: titular.Id, Copia: enCopia, Origen: Comunicaciones.OrigenSalidaComunicacion.Reclamacion);
 
-            // Un fallo del comando del buzón quiere decir que el correo no salió: con el correo aceptado siempre da éxito,
-            // aunque no haya conversación que enlazar. Lo que dejara rastreado se descarta para que no viaje en el guardado de
+            // Un fallo del comando del buzón quiere decir que no consta que el correo saliera: con el correo aceptado siempre
+            // da éxito, aunque no haya conversación que enlazar. Si el resultado es incierto (EnvioIncierto) pudo salir: el
+            // error se lo dice a quien reclama y aquí no se registra. Lo que dejara rastreado se descarta para que no viaje en el guardado de
             // otra operación del mismo circuito.
             Result<Guid> envioResultado;
             try

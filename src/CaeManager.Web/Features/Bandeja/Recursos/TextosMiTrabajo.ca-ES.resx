@@ -43,7 +43,7 @@
     <value>El que hem consultat està al dia</value>
   </data>
   <data name="AlDiaIncompletaDetalle" xml:space="preserve">
-    <value>Les empreses de la teva cartera que hem pogut consultar no tenen bloquejos, documentació pendent ni venciments propers. Les que no, a l’avís de dalt.</value>
+    <value>Les empreses de la teva cartera que hem pogut consultar no tenen bloquejos, documentació pendent ni documents per vèncer. Les que no, a l’avís de dalt.</value>
   </data>
   <data name="TitularSinBloqueosIncompleta" xml:space="preserve">
     <value>Cap bloqueig en el que hem consultat</value>
@@ -171,6 +171,9 @@
   <data name="QuitarFiltros" xml:space="preserve">
     <value>Treu els filtres</value>
   </data>
+  <data name="RechazoAnotadoEl" xml:space="preserve">
+    <value>Rebuig anotat el {0}</value>
+  </data>
   <data name="SinCliente" xml:space="preserve">
     <value>Sense Client</value>
   </data>
@@ -214,7 +217,7 @@
     <value>Requereix actuació</value>
   </data>
   <data name="SeveridadProximo" xml:space="preserve">
-    <value>Pròxim</value>
+    <value>Per vèncer</value>
   </data>
   <data name="SeveridadSeguimiento" xml:space="preserve">
     <value>Seguiment</value>
@@ -301,7 +304,7 @@
     <value>{0} al calendari</value>
   </data>
   <data name="TipoProximo" xml:space="preserve">
-    <value>Pròxim</value>
+    <value>Per vèncer</value>
   </data>
   <data name="TipoEnPlataforma" xml:space="preserve">
     <value>A la plataforma</value>

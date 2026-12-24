@@ -193,9 +193,9 @@ public partial class DrawerGestionDocumento : ComponentBase
 
     /// <summary>
     /// Solo los tipos de documento sin vencimiento automático piden una
-    /// fecha de vencimiento a mano — los automáticos la calculan siempre a
-    /// partir de la vigencia en meses, así que no tiene sentido mostrarles
-    /// el campo ni el botón de copiar.
+    /// fecha de vencimiento a mano: los automáticos la calculan a partir de la
+    /// vigencia en meses. La fecha propia de un Documento que vence antes se
+    /// ve y se corrige en su ficha.
     /// </summary>
     private bool RequiereVencimientoManual =>
         _editandoId is null

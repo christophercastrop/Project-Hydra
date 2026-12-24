@@ -23,7 +23,10 @@ namespace CaeManager.Application.Documentos.Queries.ObtenerRevisionesIaPendiente
 public record ObtenerRevisionesIaPendientesQuery : IRequest<IReadOnlyList<RevisionIaDocumentoDto>>;
 
 /// <param name="PropietarioNombre">El trabajador ("Nombre Apellidos") o la razón social de la Empresa, según el ámbito del Documento.</param>
-/// <param name="VigenciaLaFijaElTipo">El tipo calcula el vencimiento desde la emisión (<c>TipoDocumento.FijaVigenciaDesdeLaEmision</c>): condición para aceptar la lectura en bloque.</param>
+/// <param name="VigenciaLaFijaElTipo">
+/// El tipo calcula el vencimiento desde la emisión (<c>TipoDocumento.FijaVigenciaDesdeLaEmision</c>) y ni la lectura ni
+/// el Documento traen uno anterior al calculado, que es el que valdría: condición para aceptar la lectura en bloque.
+/// </param>
 /// <param name="ClienteId">
 /// Empresa titular del Centro de Trabajo de la Asignación activa más reciente entre los Centros
 /// visibles del Trabajador (<see cref="IResolverClientePrincipalService"/>). Null si no hay
@@ -138,7 +141,9 @@ public class ObtenerRevisionesIaPendientesQueryHandler(
                 // menos fiable primero — es lo que más necesita un vistazo humano,
                 // no lo más reciente.
             orderby revision.ConfianzaGeneral ascending, revision.CreadaEnUtc descending
-            select new RevisionIaDocumentoDto(
+            select new
+            {
+                Dto = new RevisionIaDocumentoDto(
                 revision.Id, revision.DocumentoId,
                 trabajador != null
                     ? trabajador.Nombre + " " + trabajador.Apellidos
@@ -160,11 +165,14 @@ public class ObtenerRevisionesIaPendientesQueryHandler(
                 documento.FechaEmision,
                 documento.FechaVencimiento,
                 null,
-                revision.AuditoriaExtraccionIaId,
-                // Mismo predicado que TipoDocumento.FijaVigenciaDesdeLaEmision, escrito como expresión traducible.
-                tipoDocumento.AplicaVencimientoAutomatico && tipoDocumento.VigenciaMeses != null);
+                revision.AuditoriaExtraccionIaId, false),
+                documento.FechaEmision,
+                MesesQueFijanLaVigencia = tipoDocumento.AplicaVencimientoAutomatico ? tipoDocumento.VigenciaMeses : null
+            };
 
-        var revisiones = await consulta.ToListAsync(cancellationToken);
+        var revisiones = (await consulta.ToListAsync(cancellationToken))
+            .Select(f => f.Dto with { VigenciaLaFijaElTipo = LaVigenciaLaFijaElTipo(f.Dto, f.FechaEmision, f.MesesQueFijanLaVigencia) })
+            .ToList();
         if (revisiones.Count == 0) return revisiones;
 
         var trabajadorIds = revisiones.Where(r => r.TrabajadorId is not null).Select(r => r.TrabajadorId!.Value).Distinct().ToList();
@@ -215,4 +223,14 @@ public class ObtenerRevisionesIaPendientesQueryHandler(
                 : r)
             .ToList();
     }
+
+    /// <summary>
+    /// Mismas condiciones que <c>AplicarDeteccionIaDocumentoCommand.SoloSiLaVigenciaLaFijaElTipo</c>: el tipo fija la vigencia y
+    /// ni el Documento ni la lectura traen un vencimiento anterior al calculado. En memoria, con la regla del dominio.
+    /// </summary>
+    private static bool LaVigenciaLaFijaElTipo(RevisionIaDocumentoDto revision, DateOnly fechaEmision, int? vigenciaMeses) =>
+        vigenciaMeses is not null
+        && CalculadoraEstadoDocumento.FechaVencimientoPropia(fechaEmision, revision.FechaVencimientoIntroducida, vigenciaMeses) is null
+        && (revision.FechaEmisionDetectada is not { } emisionLeida
+            || CalculadoraEstadoDocumento.FechaVencimientoPropia(emisionLeida, revision.FechaVencimientoDetectada, vigenciaMeses) is null);
 }

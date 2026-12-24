@@ -207,6 +207,33 @@ public class AccionCenterTests : BunitContext
     }
 
     [Fact]
+    public void Los_desplegables_de_la_revision_de_gestion_tienen_nombre_accesible()
+    {
+        var sugerencia = new SugerenciaGestionDetalleDto(Guid.NewGuid(), null, null, null, null, "Resumen", 70, 0, 0);
+        var cut = Render<AccionCenter>(parametros => parametros
+            .Add(p => p.SugerenciasGestion, [sugerencia])
+            .Add(p => p.TrabajadoresDisponibles, [TrabajadorA])
+            .Add(p => p.TiposDocumentoDisponibles, [TipoDocA]));
+
+        cut.FindAll(".accion-card-botones button")[1].Click();
+
+        cut.FindAll("select").Select(s => s.GetAttribute("aria-label")).Should().Equal("Trabajador", "Tipo de documento");
+    }
+
+    [Fact]
+    public void El_desplegable_de_centro_de_la_revision_de_visita_tiene_nombre_accesible()
+    {
+        var sugerencia = new SugerenciaVisitaDetalleDto(Guid.NewGuid(), null, null, null, null, "Resumen", 60, 0, 0);
+        var cut = Render<AccionCenter>(parametros => parametros
+            .Add(p => p.SugerenciasVisita, [sugerencia])
+            .Add(p => p.CentrosDisponibles, [CentroA]));
+
+        cut.FindAll(".accion-card-botones button")[1].Click();
+
+        cut.Find("select").GetAttribute("aria-label").Should().Be("Centro");
+    }
+
+    [Fact]
     public void Confirmar_una_gestion_completa_dispara_generar_gestiones_con_los_ids_finales()
     {
         var sugerenciaId = Guid.NewGuid();

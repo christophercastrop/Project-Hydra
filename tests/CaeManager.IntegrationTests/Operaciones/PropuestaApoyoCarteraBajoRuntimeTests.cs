@@ -807,8 +807,8 @@ public class PropuestaApoyoCarteraBajoRuntimeTests : IAsyncLifetime
                 .SetProperty(c => c.VigenciaHasta, hace2h.AddHours(1)))).Should().Be(1);
         }
 
-        // Entre el vencimiento y el pase del servicio, la fila heredada sigue autorizando por sí
-        // sola (hasta una hora): es la ventana que el pase cierra.
+        // Entre el vencimiento y el pase del servicio, que corre al empezar cada día de Madrid y como mucho cada
+        // hora, la fila heredada sigue autorizando por sí sola: es la ventana que el pase cierra.
         (await Abre(_gestorB, _beneficiario.Id)).Should().Be((true, (string?)null));
 
         // El pase de producción: bajo runtime, con el Tenant propietario como ámbito.

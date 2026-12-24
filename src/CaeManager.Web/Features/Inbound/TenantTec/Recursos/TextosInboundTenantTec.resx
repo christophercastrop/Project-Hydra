@@ -1231,6 +1231,12 @@
   <data name="AcVacioTexto" xml:space="preserve">
     <value>Todos tus Trabajadores ya están asignados a este contrato, o todavía no has dado de alta ninguno.</value>
   </data>
+  <data name="AcLimiteEmpresa" xml:space="preserve">
+    <value>No se ha asignado a nadie: se supera el límite de Trabajadores de tu empresa en este contrato, que cuenta también a los de una subcontratista que no figura en él. Quita a alguno de la selección o retira antes una asignación.</value>
+  </data>
+  <data name="AcLimiteSubcontratista" xml:space="preserve">
+    <value>No se ha asignado a nadie: se supera el límite de Trabajadores de una subcontratista en este contrato. Quita a alguno de los suyos de la selección o retira antes una asignación.</value>
+  </data>
   <data name="AcErrorTitulo" xml:space="preserve">
     <value>Incidencia al asignar a los Trabajadores</value>
   </data>
