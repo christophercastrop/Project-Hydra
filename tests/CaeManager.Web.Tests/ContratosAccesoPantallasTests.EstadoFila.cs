@@ -127,6 +127,35 @@ public partial class ContratosAccesoPantallasTests
     }
 
     [Theory]
+    [InlineData(EstadoContratoAcceso.Activo, "Activo")]
+    [InlineData(EstadoContratoAcceso.Suspendido, "Suspendido")]
+    public void Un_contrato_propio_abierto_y_sin_vincular_lo_avisa_en_su_fila(EstadoContratoAcceso estado, string rotulo)
+    {
+        Preparar(ContratoNuevo(estado, vinculado: false));
+
+        var cut = Cargada(Render<ContratosAccesoLista>());
+
+        var fila = EstadoDe(cut, rotulo);
+        fila.Correcto.Should().BeFalse("sin vincular, la Empresa contratista no ve el contrato");
+        fila.Tono.Should().Be(TonoBadge.Advertencia);
+        fila.Motivo.Should().Be("Sin vincular");
+        cut.Find("td.col-estado .estado-fila-motivo").TextContent.Should().Be("Sin vincular");
+    }
+
+    [Theory]
+    [InlineData(EstadoContratoAcceso.Finalizado, "Finalizado")]
+    [InlineData(EstadoContratoAcceso.Cancelado, "Cancelado")]
+    [InlineData(EstadoContratoAcceso.Rechazado, "Rechazado")]
+    public void Un_contrato_cerrado_que_nunca_se_vinculo_no_pide_vincularlo(EstadoContratoAcceso estado, string rotulo)
+    {
+        Preparar(ContratoNuevo(estado, vinculado: false) with { EstaAbierto = false });
+
+        var cut = Cargada(Render<ContratosAccesoLista>());
+
+        EstadoDe(cut, rotulo).Motivo.Should().BeNull();
+    }
+
+    [Theory]
     [InlineData(EstadoContratoAcceso.Activo, TonoBadge.Advertencia)]
     [InlineData(EstadoContratoAcceso.Suspendido, TonoBadge.Advertencia)]
     public void Un_contrato_vivo_cuyo_fin_ya_paso_sin_cerrarse_no_se_pinta_como_correcto(EstadoContratoAcceso estado, TonoBadge tono)
