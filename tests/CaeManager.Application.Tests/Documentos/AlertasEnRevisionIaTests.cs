@@ -90,7 +90,7 @@ public class AlertasEnRevisionIaTests
         public (Documento Documento, RevisionIaDocumento Revision) Sembrar(
             string motivo, bool deTrabajador = false, bool deVehiculo = false, bool sinFechaLeida = false,
             ArchivoSembrado archivo = ArchivoSembrado.EnAlmacen, Guid? proyectoId = null, Guid? clienteEmpresarialId = null,
-            DateOnly? vencimientoLeido = null, DateOnly? vencimientoGuardado = null)
+            DateOnly? vencimientoLeido = null, DateOnly? vencimientoGuardado = null, DateOnly? emisionLeida = null)
         {
             var archivoUrl = archivo switch
             {
@@ -109,7 +109,7 @@ public class AlertasEnRevisionIaTests
                 _ => Documento.DeEmpresa(Guid.NewGuid(), _tipo.Id, fechaEmision, vigencia, archivoUrl)
             };
             Documentos.Agregar(documento);
-            var revision = RevisionIaDocumento.Crear(documento.Id, 99, "Formación", sinFechaLeida ? null : FechaLeida, vencimientoLeido, true, motivo);
+            var revision = RevisionIaDocumento.Crear(documento.Id, 99, "Formación", sinFechaLeida ? null : emisionLeida ?? FechaLeida, vencimientoLeido, true, motivo);
             Revisiones.Agregar(revision);
             return (documento, revision);
         }
@@ -218,6 +218,37 @@ public class AlertasEnRevisionIaTests
         venceAntes.Documento.FechaEmision.Should().Be(new DateOnly(2025, 1, 1));
         venceIgual.Documento.FechaVencimiento.Should().Be(FechaLeida.AddMonths(12));
         venceDespues.Documento.FechaVencimiento.Should().Be(FechaLeida.AddMonths(12));
+    }
+
+    [Fact]
+    public async Task En_bloque_un_documento_con_vencimiento_propio_se_deja_para_verlo_de_uno_en_uno()
+    {
+        var escenario = new Escenario();
+        var conPropio = escenario.Sembrar("Confianza baja (62%)", vencimientoGuardado: new DateOnly(2025, 12, 31));
+        var conCalculado = escenario.Sembrar("Confianza baja (62%)", vencimientoGuardado: new DateOnly(2026, 1, 1));
+
+        var resultado = await escenario.Bloque().Handle(
+            new AceptarDeteccionesIaEnBloqueCommand([conPropio.Revision.Id, conCalculado.Revision.Id]), default);
+
+        resultado.Valor.Aceptadas.Should().Be(1, "control positivo: el que vence en la calculada se acepta");
+        resultado.Valor.Resultados.Single(r => !r.Aceptada).Should().Match<ResultadoAceptacionRevisionIa>(r =>
+            r.RevisionId == conPropio.Revision.Id && r.CodigoError == CodigosRevisionIa.CodigoVigenciaARevisarIndividualmente);
+        conPropio.Documento.FechaVencimiento.Should().Be(new DateOnly(2025, 12, 31));
+    }
+
+    [Theory]
+    [InlineData("2025-08-01", "2025-10-01")]
+    [InlineData("2025-10-01", "2025-08-01")]
+    public async Task De_una_en_una_entre_la_leida_y_la_propia_vale_la_que_llegue_antes(string leido, string guardado)
+    {
+        var escenario = new Escenario();
+        var (documento, revision) = escenario.Sembrar("Confianza baja (62%)", vencimientoLeido: Fecha(leido),
+            vencimientoGuardado: Fecha(guardado), emisionLeida: new DateOnly(2025, 2, 1));
+
+        var resultado = await escenario.Individual().Handle(new AplicarDeteccionIaDocumentoCommand(revision.Id), default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        documento.FechaVencimiento.Should().Be(new DateOnly(2025, 8, 1));
     }
 
     private static DateOnly? Fecha(string? iso) => iso is null ? null : DateOnly.ParseExact(iso, "yyyy-MM-dd");

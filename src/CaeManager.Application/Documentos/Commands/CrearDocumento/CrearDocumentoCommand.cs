@@ -27,11 +27,9 @@ namespace CaeManager.Application.Documentos.Commands.CrearDocumento;
 /// <see cref="Documento.DeCliente"/>/<see cref="Documento.DeEmpresa"/>/
 /// <see cref="Documento.DeVehiculo"/>/<see cref="Documento.DeProyecto"/>), y debe coincidir con el
 /// <see cref="AmbitoAplicacion"/> del TipoDocumento elegido.
-/// FechaVencimientoManual solo se usa cuando el TipoDocumento no
-/// tiene vencimiento automático (AplicaVencimientoAutomatico = false) — en
-/// ese caso no hay vigencia en meses que calcular, así que se acepta la
-/// fecha que introduce el usuario. Si el tipo sí es automático, se ignora y
-/// se recalcula siempre a partir de la vigencia en meses.
+/// FechaVencimientoManual es la fecha que consta en el documento. Si el
+/// TipoDocumento no tiene vencimiento automático, vale tal cual; si lo tiene,
+/// vale la que llegue antes, esa o la calculada con la vigencia en meses.
 /// <paramref name="NoCaduca"/> es la confirmación expresa del Gestor CAE de
 /// que el documento no caduca; sin ella y sin fecha, el documento nace
 /// <see cref="VigenciaDocumento.SinConfirmar"/> (ver

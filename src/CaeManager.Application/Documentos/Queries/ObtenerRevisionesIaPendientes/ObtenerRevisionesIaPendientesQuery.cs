@@ -165,11 +165,13 @@ public class ObtenerRevisionesIaPendientesQueryHandler(
                 null,
                 revision.AuditoriaExtraccionIaId,
                 // Mismas condiciones que AplicarDeteccionIaDocumentoCommand.SoloSiLaVigenciaLaFijaElTipo, escritas como
-                // expresión traducible: el tipo fija la vigencia y la lectura no trae un vencimiento anterior al calculado.
+                // expresión traducible: el tipo fija la vigencia y ni el documento ni la lectura traen un vencimiento anterior al calculado.
                 tipoDocumento.AplicaVencimientoAutomatico && tipoDocumento.VigenciaMeses != null
+                    && (documento.FechaVencimiento == null || documento.FechaVencimiento!.Value >=
+                        documento.FechaEmision.AddMonths(tipoDocumento.VigenciaMeses!.Value))
                     && (revision.FechaVencimientoDetectada == null || revision.FechaEmisionDetectada == null
-                        || revision.FechaVencimientoDetectada.Value >=
-                            revision.FechaEmisionDetectada.Value.AddMonths(tipoDocumento.VigenciaMeses.Value)));
+                        || revision.FechaVencimientoDetectada!.Value >=
+                            revision.FechaEmisionDetectada!.Value.AddMonths(tipoDocumento.VigenciaMeses!.Value)));
 
         var revisiones = await consulta.ToListAsync(cancellationToken);
         if (revisiones.Count == 0) return revisiones;

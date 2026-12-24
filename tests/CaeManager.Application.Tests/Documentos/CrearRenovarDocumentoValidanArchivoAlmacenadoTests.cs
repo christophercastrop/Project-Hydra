@@ -185,6 +185,37 @@ public class CrearRenovarDocumentoValidanArchivoAlmacenadoTests
         documento.FechaVencimiento.Should().Be(Hoy.AddDays(60));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Nota interna")]
+    public async Task Vaciar_a_la_vista_el_vencimiento_propio_vuelve_al_calculado(string? comentarios)
+    {
+        var (handler, _, _, documento) = PrepararRenovar();
+        documento.CorregirVigencia(Hoy, VigenciaDocumento.VenceEl(Hoy.AddDays(60)));
+
+        var resultado = await handler.Handle(new RenovarDocumentoCommand(
+            documento.Id, Hoy, null, null, comentarios, documento.Version, VencimientoRevisado: true), default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        documento.FechaVencimiento.Should().Be(Hoy.AddMonths(12));
+        documento.Comentarios.Should().Be(comentarios);
+    }
+
+    [Theory]
+    [InlineData(6, 6)]
+    [InlineData(18, 12)]
+    public async Task Corregir_a_mano_el_vencimiento_propio_lo_sustituye_con_la_calculada_como_maximo(int mesesEscritos, int mesesEsperados)
+    {
+        var (handler, _, _, documento) = PrepararRenovar();
+        documento.CorregirVigencia(Hoy, VigenciaDocumento.VenceEl(Hoy.AddDays(60)));
+
+        var resultado = await handler.Handle(new RenovarDocumentoCommand(
+            documento.Id, Hoy, Hoy.AddMonths(mesesEscritos), null, null, documento.Version, VencimientoRevisado: true), default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        documento.FechaVencimiento.Should().Be(Hoy.AddMonths(mesesEsperados));
+    }
+
     [Fact]
     public async Task Renovar_con_archivo_nuevo_no_hereda_el_vencimiento_propio_del_anterior()
     {
@@ -270,7 +301,7 @@ public class CrearRenovarDocumentoValidanArchivoAlmacenadoTests
         var vencimiento = documento.FechaVencimiento;
         vencimiento.Should().NotBe(documento.FechaEmision.AddMonths(12), "el tipo actual calcula otra fecha");
 
-        // El panel reenvía la fecha guardada y el formulario de edición omite la fecha automática.
+        // La ficha reenvía la fecha propia del documento y el formulario de edición no envía ninguna.
         var resultado = await handler.Handle(new RenovarDocumentoCommand(
             documento.Id, documento.FechaEmision, reenviaVencimiento ? vencimiento : null,
             reenviaVencimiento ? null : documento.ArchivoUrl, "Nota interna", documento.Version), default);

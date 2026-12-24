@@ -68,6 +68,20 @@ public class MotivosRevisionIaTests
         revision.Motivo.Should().StartWith(MotivosRevisionIa.CertificadoEnNegativo).And.Contain(discrepancia);
     }
 
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public void Un_reproceso_con_otra_emision_retira_el_vencimiento_leido_con_la_anterior(int dias, bool seConserva)
+    {
+        var emision = new DateOnly(2026, 8, 4);
+        var vencimiento = emision.AddMonths(6);
+        var revision = RevisionIaDocumento.Crear(Guid.NewGuid(), 0, null, emision, vencimiento, null, "Sin firma");
+
+        revision.ActualizarLecturaOficial("Sin firma", emision.AddDays(dias));
+
+        revision.FechaVencimientoDetectada.Should().Be(seConserva ? vencimiento : null);
+    }
+
     [Fact]
     public void Un_reproceso_sin_alerta_sustituye_o_retira_la_fecha_y_respeta_la_revision_resuelta()
     {

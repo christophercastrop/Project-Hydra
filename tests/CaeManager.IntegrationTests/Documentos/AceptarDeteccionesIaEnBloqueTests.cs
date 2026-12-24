@@ -301,6 +301,31 @@ public class AceptarDeteccionesIaEnBloqueTests : IAsyncLifetime
         revisiones.Single(r => r.Id == manual.Revision.Id).VigenciaLaFijaElTipo.Should().BeFalse();
     }
 
+    /// <summary>Lo mismo con el vencimiento que ya consta en el Documento.</summary>
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    public async Task La_consulta_y_el_bloque_coinciden_segun_el_vencimiento_del_documento_frente_al_calculado(int dias, bool entraEnBloque)
+    {
+        using var reloj = RelojDePrueba.FijarEn(_instante);
+        var emision = DiaDeNegocio.Hoy().AddYears(-1);
+        var sembrado = await SembrarAsync(
+            Documento.DeTrabajador(_visible.Id, _tipoAutomatico.Id, emision,
+                VigenciaDocumento.VenceEl(emision.AddMonths(12).AddDays(dias)), ArchivoDePrueba),
+            _tipoAutomatico, MotivosRevisionIa.TitularCotejado);
+        var consulta = new ObtenerRevisionesIaPendientesQueryHandler(
+            _dbContext, _dbContext, _dbContext, _dbContext,
+            new ResolverClientePrincipalService(_dbContext, _dbContext, _dbContext), new AlcanceDatosServiceFalso(trabajadorIds: [_visible.Id]), _dbContext);
+
+        var revisiones = await consulta.Handle(new ObtenerRevisionesIaPendientesQuery(), CancellationToken.None);
+        var resultado = await CrearBloque([_visible.Id]).Handle(
+            new AceptarDeteccionesIaEnBloqueCommand([sembrado.Revision.Id]), CancellationToken.None);
+
+        revisiones.Single().VigenciaLaFijaElTipo.Should().Be(entraEnBloque);
+        resultado.Valor.Aceptadas.Should().Be(entraEnBloque ? 1 : 0);
+    }
+
     /// <summary>La pantalla ofrece en bloque lo mismo que el servidor acepta, también en el día límite.</summary>
     [Theory]
     [InlineData(-1, false)]

@@ -138,9 +138,16 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
                 CodigosRevisionIa.CodigoVigenciaARevisarIndividualmente,
                 "La vigencia de este tipo de documento la confirma el Gestor CAE: acepta esta lectura de una en una."));
 
-        // Un vencimiento leído que llega antes que el calculado cambia la vigencia: lo ve una persona antes de aceptarlo.
-        if (request.SoloSiLaVigenciaLaFijaElTipo && revision.FechaVencimientoDetectada <
-            CalculadoraEstadoDocumento.CalcularFechaVencimiento(revision.FechaEmisionDetectada.Value, tipoDocumento.VigenciaMeses))
+        // Con vencimiento automático cuenta también la fecha propia del documento: la lectura no la alarga.
+        var propia = tipoDocumento.AplicaVencimientoAutomatico
+            ? CalculadoraEstadoDocumento.FechaVencimientoPropia(
+                documento.FechaEmision, documento.FechaVencimiento, tipoDocumento.VigenciaMeses)
+            : null;
+
+        // Un vencimiento, leído o propio del documento, que llega antes que el calculado cambia la vigencia: lo ve una
+        // persona antes de aceptarlo.
+        if (request.SoloSiLaVigenciaLaFijaElTipo && (propia is not null || revision.FechaVencimientoDetectada <
+            CalculadoraEstadoDocumento.CalcularFechaVencimiento(revision.FechaEmisionDetectada.Value, tipoDocumento.VigenciaMeses)))
             return Result.Fallo(Error.Crear(
                 CodigosRevisionIa.CodigoVigenciaARevisarIndividualmente,
                 "Este documento vence antes de lo que calcula su tipo: acepta esta lectura de una en una."));
@@ -159,12 +166,8 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
             return Result.Fallo(Error.Crear("RevisionIa.SinUsuario", "No pudimos identificar quién acepta esta revisión."));
 
         var fechaEmision = revision.FechaEmisionDetectada.Value;
-        // Con vencimiento automático cuenta también la fecha propia del documento: la lectura no la alarga.
         var fechaVencimiento = revision.FechaVencimientoDetectada;
-        if (tipoDocumento.AplicaVencimientoAutomatico
-            && CalculadoraEstadoDocumento.FechaVencimientoPropia(
-                documento.FechaEmision, documento.FechaVencimiento, tipoDocumento.VigenciaMeses) is { } propia
-            && (fechaVencimiento is null || propia < fechaVencimiento))
+        if (propia is not null && (fechaVencimiento is null || propia < fechaVencimiento))
             fechaVencimiento = propia;
         // La IA puede leer una fecha, pero nunca confirma «no caduca»: sin
         // fecha detectada, el documento queda sin vigencia confirmada.

@@ -336,21 +336,38 @@ public partial class Documento360Gen2Tests : BunitContext
         comando.ArchivoUrl.Should().BeNull();
     }
 
-    [Fact]
-    public async Task Corregir_un_tipo_con_vencimiento_automatico_no_reenvia_la_fecha_que_no_se_ve()
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("2026-05-10", null)]
+    [InlineData("2026-05-10", "")]
+    [InlineData(null, "20/06/2026")]
+    public async Task Corregir_un_tipo_con_vencimiento_automatico_ensena_solo_la_fecha_propia_y_deja_cambiarla(string? propia, string? escrito)
     {
         var id = Guid.NewGuid();
         var mediador = Registrar(new MediadorFalso());
-        mediador.Detalles[id] = Detalle(id) with { TipoDocumentoAplicaVencimientoAutomatico = true };
+        mediador.Detalles[id] = Detalle(id) with
+        {
+            TipoDocumentoAplicaVencimientoAutomatico = true,
+            EstadoVigencia = EstadoVigenciaDocumento.NoCaduca,
+            FechaVencimientoPropia = propia is null ? null : DateOnly.Parse(propia, System.Globalization.CultureInfo.InvariantCulture)
+        };
         var cut = Renderizar(id);
 
         await Boton(cut, "Renovar").ClickAsync(new MouseEventArgs());
-        cut.FindComponents<CampoTexto>().Should().NotContain(c => c.Instance.Etiqueta == "Fecha de vencimiento");
+        cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Fecha de vencimiento").Instance.Valor
+            .Should().Be(propia ?? "", "la calculada no se ofrece como si estuviera escrita");
+        cut.Find("[data-ayuda=vencimiento-automatico]").TextContent.Should().Contain("solo si el documento vence antes");
+        cut.FindAll(".campo-checkbox").Should().BeEmpty("«no caduca» no tiene efecto en estos tipos");
+        if (escrito is not null)
+            await cut.FindAll("input[data-campo-fecha]")[1].InputAsync(new ChangeEventArgs { Value = escrito });
         await Boton(cut, "Guardar fechas y comentarios (sin sustituir el archivo)").ClickAsync(new MouseEventArgs());
 
         var comando = mediador.Enviadas.OfType<RenovarDocumentoCommand>().Should().ContainSingle().Subject;
         comando.FechaEmision.Should().Be(new DateOnly(2026, 1, 10));
-        comando.FechaVencimientoManual.Should().BeNull("el servidor recalcula y mantiene la propia del documento");
+        comando.FechaVencimientoManual.Should().Be(
+            escrito == "20/06/2026" ? new DateOnly(2026, 6, 20) : escrito is null && propia is not null ? new DateOnly(2026, 5, 10) : null);
+        comando.VencimientoRevisado.Should().BeTrue("la ficha enseña el campo: vacío quiere decir vacío");
+        comando.NoCaduca.Should().BeFalse();
     }
 
     /// <summary>
