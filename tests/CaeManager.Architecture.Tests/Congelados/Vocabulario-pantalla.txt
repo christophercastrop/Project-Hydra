@@ -15,7 +15,6 @@ src/CaeManager.Web/Components/Legal/PoliticaPrivacidad.razor :: [workspace-a-sec
 src/CaeManager.Web/Components/Legal/TerminosCondiciones.razor :: [operador-a-secas] = 2
 src/CaeManager.Web/Components/Legal/TerminosCondiciones.razor :: [tenant-a-secas] = 2
 src/CaeManager.Web/Components/Legal/TerminosCondiciones.razor :: [workspace-a-secas] = 2
-src/CaeManager.Web/Features/Clientes/Pages/ConfiguracionIaCliente.razor :: [tenant-a-secas] = 1
 src/CaeManager.Web/Features/Configuracion/Recursos/TextosConfiguracion.ca-ES.resx :: PresupuestoDescripcion [operador-a-secas] = 1
 src/CaeManager.Web/Features/Configuracion/Recursos/TextosConfiguracion.resx :: PresupuestoDescripcion [operador-a-secas] = 1
 src/CaeManager.Web/Features/CuadroDireccion/Recursos/TextosCuadroDireccion.ca-ES.resx :: FactCrecimientoNota [cliente-empresarial-en-pantalla] = 1
