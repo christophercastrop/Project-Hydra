@@ -1197,6 +1197,8 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
         public string? FalloAlMarcar { get; set; }
         public string CodigoFallo { get; set; } = "X";
         public Action? AlMarcar { get; set; }
+        public List<CaeManager.Application.Configuracion.Queries.FiltroGuardadoDto> FiltrosGuardados { get; } = [];
+        public string? VistaRecordada { get; set; }
         public List<object> Enviados { get; } = [];
         public List<Guid> DetallesPedidos { get; } = [];
 
@@ -1231,6 +1233,18 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
                     // El editor de ficha que abre «Completar»: basta con saber que se pidió la ficha de ese Trabajador.
                     Enviados.Add(t);
                     return Responder<TResponse>(null);
+                // La barra lee los filtros guardados y la vista recordada de la pantalla (ver la parte «Filtros»).
+                case CaeManager.Application.Configuracion.Queries.ObtenerFiltrosGuardadosQuery:
+                    return Responder<TResponse>((IReadOnlyList<CaeManager.Application.Configuracion.Queries.FiltroGuardadoDto>)FiltrosGuardados.ToList());
+                case CaeManager.Application.Configuracion.Queries.ObtenerVistaRecordadaQuery:
+                    return Responder<TResponse>(VistaRecordada);
+                case CaeManager.Application.Configuracion.Commands.GuardarFiltro.GuardarFiltroCommand:
+                    Enviados.Add(request);
+                    return Responder<TResponse>(Result.Exito(Guid.NewGuid()));
+                case CaeManager.Application.Configuracion.Commands.GuardarVistaRecordada.GuardarVistaRecordadaCommand
+                    or CaeManager.Application.Configuracion.Commands.OlvidarVistaRecordada.OlvidarVistaRecordadaCommand:
+                    Enviados.Add(request);
+                    return Responder<TResponse>(Result.Exito());
                 default:
                     throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}.");
             }

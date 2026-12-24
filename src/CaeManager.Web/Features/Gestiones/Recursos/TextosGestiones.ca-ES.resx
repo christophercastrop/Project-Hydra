@@ -698,6 +698,9 @@
   <data name="AutoFiltrarPlaceholder" xml:space="preserve">
     <value>Filtra aquesta pantalla: document, persona, empresa o plataforma</value>
   </data>
+  <data name="AutoEmpresaSinGestiones" xml:space="preserve">
+    <value>Sense Gestions</value>
+  </data>
   <data name="AutoFiltroEmpresa" xml:space="preserve">
     <value>Empresa gestionada</value>
   </data>

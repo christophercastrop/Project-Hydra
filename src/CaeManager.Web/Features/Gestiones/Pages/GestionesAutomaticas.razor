@@ -56,40 +56,43 @@
     {
         @* Solo «f», que enfoca el buscador en el navegador: la tabla se recorre con Tab. *@
         <AtajosListaTeclado />
-        <BarraFiltros Busqueda="@_busqueda" BusquedaChanged="v => _busqueda = v"
+        <BarraFiltros Busqueda="@_busqueda" BusquedaChanged="Buscar"
                       PlaceholderBuscador="@Textos["AutoFiltrarPlaceholder"]"
-                      HayFiltrosActivos="HayFiltrosActivos" OnLimpiarTodo="LimpiarFiltros">
+                      HayFiltrosActivos="HayFiltrosActivos" OnLimpiarTodo="LimpiarFiltros"
+                      FiltrosGuardados="_filtrosGuardados.Opciones" OnGuardarFiltro="_filtrosGuardados.AbrirGuardar"
+                      OnAplicarFiltroGuardado="_filtrosGuardados.AplicarAsync" OnBorrarFiltroGuardado="_filtrosGuardados.PedirBorrar"
+                      VistaRecordada="_vistaRecordada">
             <Pastillas>
                 <PastillaFiltro Etiqueta="@Textos["AutoColumnaOrigen"]" TextoTodos="@Textos["AutoFiltroTodos"]" Opciones="OpcionesOrigen"
-                                Valor="@_origen" ValorChanged="v => _origen = v" />
+                                Valor="@_origen" ValorChanged="FiltrarPorOrigen" />
                 <PastillaFiltro Etiqueta="@Textos["AutoFiltroEmpresa"]" TextoTodos="@Textos["AutoFiltroTodas"]" Opciones="OpcionesEmpresa"
-                                        Valor="@_empresa" ValorChanged="v => _empresa = v" />
+                                        Valor="@_empresa" ValorChanged="FiltrarPorEmpresa" />
                 <PastillaFiltro Etiqueta="@Textos["AutoFiltroPlataforma"]" TextoTodos="@Textos["AutoFiltroTodas"]" Opciones="OpcionesPlataforma"
-                                        Valor="@_plataforma" ValorChanged="v => _plataforma = v" />
+                                        Valor="@_plataforma" ValorChanged="FiltrarPorPlataforma" />
             </Pastillas>
             <Estados>
-                <FranjaEstado Opciones="OpcionesEstado" Valor="@_estado" ValorChanged="v => _estado = v" Recuentos="Recuentos"
+                <FranjaEstado Opciones="OpcionesEstado" Valor="@_estado" ValorChanged="FiltrarPorEstado" Recuentos="Recuentos"
                               TextoTodos="@Textos["AutoFiltroTodas"]" EtiquetaAccesible="@Textos["AutoAriaFiltroEstado"]" />
             </Estados>
             <Chips>
                 @if (!string.IsNullOrWhiteSpace(_busqueda))
                 {
-                    <ChipFiltro Etiqueta="@Textos["ChipBusqueda", _busqueda]" EtiquetaAccesible="@Textos["AriaQuitarBusqueda"]" OnQuitar="() => _busqueda = string.Empty" />
+                    <ChipFiltro Etiqueta="@Textos["ChipBusqueda", _busqueda]" EtiquetaAccesible="@Textos["AriaQuitarBusqueda"]" OnQuitar="() => Buscar(string.Empty)" />
                 }
                 @if (_origen.Length > 0)
                 {
                     var origen = Chip("AutoColumnaOrigen", OpcionesOrigen, _origen);
-                    <ChipFiltro Etiqueta="@origen" EtiquetaAccesible="@Textos["AutoQuitarFiltro", origen]" OnQuitar="() => _origen = string.Empty" />
+                    <ChipFiltro Etiqueta="@origen" EtiquetaAccesible="@Textos["AutoQuitarFiltro", origen]" OnQuitar="() => FiltrarPorOrigen(string.Empty)" />
                 }
                 @if (_empresa.Length > 0)
                 {
                     var empresa = Chip("AutoFiltroEmpresa", OpcionesEmpresa, _empresa);
-                    <ChipFiltro Etiqueta="@empresa" EtiquetaAccesible="@Textos["AutoQuitarFiltro", empresa]" OnQuitar="() => _empresa = string.Empty" />
+                    <ChipFiltro Etiqueta="@empresa" EtiquetaAccesible="@Textos["AutoQuitarFiltro", empresa]" OnQuitar="() => FiltrarPorEmpresa(string.Empty)" />
                 }
                 @if (_plataforma.Length > 0)
                 {
                     var plataforma = Chip("AutoFiltroPlataforma", OpcionesPlataforma, _plataforma);
-                    <ChipFiltro Etiqueta="@plataforma" EtiquetaAccesible="@Textos["AutoQuitarFiltro", plataforma]" OnQuitar="() => _plataforma = string.Empty" />
+                    <ChipFiltro Etiqueta="@plataforma" EtiquetaAccesible="@Textos["AutoQuitarFiltro", plataforma]" OnQuitar="() => FiltrarPorPlataforma(string.Empty)" />
                 }
             </Chips>
         </BarraFiltros>
@@ -172,109 +175,13 @@
             </TarjetaListado>
         }
     }
+
+    @* Fuera de la carga y del error: leen lo guardado una vez, y reintentar la consulta no las vuelve a montar. *@
+    <VistaRecordadaDeListado Conexion="_vistaRecordada" Pantalla="@CaeManager.Application.Configuracion.PantallasConVistaRecordada.GestionesAutomaticas"
+                             ParametrosDeVista="ParametrosDeVista" ParametroDeBusqueda="q"
+                             OnAplicar="AplicarVistaGuardadaAsync" AlCambiar="StateHasChanged" />
+    <FiltrosGuardadosDeListado Conexion="_filtrosGuardados" Pantalla="@PantallaDeFiltrosGuardados" ParametrosDeVista="ParametrosDeVista"
+                               OnAplicar="AplicarVistaGuardadaAsync" AlCambiar="StateHasChanged" />
 </div>
 </LimiteDeErrores>
 
-@code {
-    private static readonly (EstadoGestionAutomatica Estado, string Clave)[] Estados =
-    [
-        (EstadoGestionAutomatica.EnCurso, "AutoEstadoEnCurso"),
-        (EstadoGestionAutomatica.PendienteDeValidar, "AutoEstadoPendienteDeValidar"),
-        (EstadoGestionAutomatica.Cerrada, "AutoEstadoCerrada"),
-        (EstadoGestionAutomatica.Sustituida, "AutoEstadoSustituida")
-    ];
-
-    // «Continuar» mientras la Gestión sigue abierta, «Ver» cuando ya no. Las dos secundarias: ningún primario por fila.
-    private static bool Pendiente(GestionAutomaticaResumenDto fila) =>
-        fila.Estado is EstadoGestionAutomatica.EnCurso or EstadoGestionAutomatica.PendienteDeValidar;
-
-    private static string ClaveOrigen(OrigenGestionAutomatica origen) =>
-        origen == OrigenGestionAutomatica.RenovacionDocumento ? "AutoOrigenRenovacion" : "AutoOrigenAlta";
-
-    private IReadOnlyList<GestionAutomaticaResumenDto> _filas = [];
-    private string? _estado = nameof(EstadoGestionAutomatica.EnCurso);
-    private string _busqueda = string.Empty;
-    private string _origen = string.Empty;
-    private string _empresa = string.Empty;
-    private string _plataforma = string.Empty;
-    private bool _cargando = true;
-    private bool _error;
-
-    protected override Task OnInitializedAsync() => CargarAsync();
-
-    private async Task CargarAsync()
-    {
-        _cargando = true;
-        _error = false;
-        try
-        {
-            _filas = (await Mediator.Send(new ObtenerGestionesAutomaticasQuery())).Filas;
-        }
-        catch (Exception)
-        {
-            _error = true;
-        }
-        finally
-        {
-            _cargando = false;
-        }
-    }
-
-    private bool HayFiltrosActivos =>
-        !string.IsNullOrWhiteSpace(_busqueda) || _origen.Length > 0 || _empresa.Length > 0 || _plataforma.Length > 0;
-
-    private void LimpiarFiltros() => (_busqueda, _origen, _empresa, _plataforma) = (string.Empty, string.Empty, string.Empty, string.Empty);
-
-    /// <summary>Filas con todos los filtros menos el de estado: de aquí salen la tabla y los recuentos de la franja.</summary>
-    private List<GestionAutomaticaResumenDto> SinFiltroDeEstado => _filas.Where(Coincide).ToList();
-
-    private List<GestionAutomaticaResumenDto> Visibles
-    {
-        get
-        {
-            var marcados = SeleccionEstados.Separar(_estado);
-            return SinFiltroDeEstado.Where(f => marcados.Count == 0 || marcados.Contains(f.Estado.ToString())).ToList();
-        }
-    }
-
-    private Dictionary<string, int> Recuentos =>
-        SinFiltroDeEstado.GroupBy(f => f.Estado.ToString()).ToDictionary(g => g.Key, g => g.Count());
-
-    private bool Coincide(GestionAutomaticaResumenDto fila) =>
-        (_origen.Length == 0 || fila.Origen.ToString() == _origen)
-        && (_empresa.Length == 0 || fila.EmpresaGestionadaId?.ToString() == _empresa)
-        && (_plataforma.Length == 0 || fila.Plataformas.Contains(_plataforma))
-        && (string.IsNullOrWhiteSpace(_busqueda)
-            || Contiene(TituloDe(fila)) || Contiene(fila.EmpresaGestionadaNombre) || fila.Plataformas.Any(Contiene));
-
-    private bool Contiene(string? texto) =>
-        texto is not null && CultureInfo.CurrentCulture.CompareInfo.IndexOf(
-            texto, _busqueda.Trim(), CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
-
-    private IReadOnlyList<OpcionFranjaEstado> OpcionesEstado =>
-        Estados.Select(e => new OpcionFranjaEstado(
-            Textos[e.Clave],
-            PresentacionGestionAutomatica.TonoInsignia(PresentacionGestionAutomatica.TonoEstado(e.Estado)),
-            e.Estado.ToString())).ToList();
-
-    private IReadOnlyList<OpcionEstado> OpcionesOrigen =>
-        Enum.GetValues<OrigenGestionAutomatica>().Select(o => new OpcionEstado(o.ToString(), Textos[ClaveOrigen(o)])).ToList();
-
-    private IReadOnlyList<OpcionEstado> OpcionesEmpresa =>
-        _filas.Where(f => f.EmpresaGestionadaId is not null && f.EmpresaGestionadaNombre is not null)
-            .DistinctBy(f => f.EmpresaGestionadaId)
-            .OrderBy(f => f.EmpresaGestionadaNombre, StringComparer.CurrentCulture)
-            .Select(f => new OpcionEstado(f.EmpresaGestionadaId!.Value.ToString(), f.EmpresaGestionadaNombre!))
-            .ToList();
-
-    private IReadOnlyList<OpcionEstado> OpcionesPlataforma =>
-        _filas.SelectMany(f => f.Plataformas).Distinct().Order(StringComparer.CurrentCulture)
-            .Select(p => new OpcionEstado(p, p)).ToList();
-
-    private string Chip(string claveFiltro, IReadOnlyList<OpcionEstado> opciones, string valor) =>
-        Textos["AutoChipFiltro", Textos[claveFiltro].Value, opciones.FirstOrDefault(o => o.Valor == valor)?.Texto ?? valor];
-
-    /// <summary>«Actualizar {tipo} de {titular}» al renovar, «Subir {tipo} de {titular}» al subir (§ 4.1).</summary>
-    internal string TituloDe(GestionAutomaticaResumenDto g) =>
-        Textos[g.Origen == OrigenGestionAutomatica.RenovacionDocumento ? "AutoTituloRenovacion" : "AutoTituloAlta", g.TipoDocumentoNombre, g.TitularNombre];
-}
