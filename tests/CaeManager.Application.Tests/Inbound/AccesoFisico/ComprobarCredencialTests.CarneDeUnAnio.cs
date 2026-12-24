@@ -16,7 +16,8 @@ namespace CaeManager.Application.Tests.Inbound.AccesoFisico;
 /// </summary>
 public partial class ComprobarCredencialTests
 {
-    private static readonly DateOnly UnAnioDespues = Hoy.AddYears(1);
+    // Propiedad y no campo: Hoy es un campo estático de otro fichero de esta clase parcial y el orden de inicio no está garantizado.
+    private static DateOnly UnAnioDespues => Hoy.AddYears(1);
 
     [Theory]
     [InlineData("credencial revocada", ResultadoComprobacionCredencial.CredencialNoValida)]
