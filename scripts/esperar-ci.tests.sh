@@ -28,6 +28,9 @@ MOCK_BIN="$TMP_ROOT/bin"
 mkdir -p "$MOCK_BIN"
 cp "$SCRIPT_DIR/gh-mock-para-tests.sh" "$MOCK_BIN/gh"
 chmod +x "$MOCK_BIN/gh"
+# `sleep` de verdad que además apunta cada espera, para fijar que la hay.
+printf '#!/bin/bash\necho "$1" >> "$FIXTURE_DIR/esperas"\nexec %s "$@"\n' "$(command -v sleep)" > "$MOCK_BIN/sleep"
+chmod +x "$MOCK_BIN/sleep"
 
 FALLOS=0
 PRUEBAS=0
@@ -212,6 +215,14 @@ fixture RUNS_SIN_TERMINAR 1 "MOCK_ERROR"
 TIMEOUT_S_PRUEBA=600 ejecutar 164 --hasta checks
 assert_veredicto "sin poder leer los runs no se decide -> INDETERMINADO" INDETERMINADO 5 "Check A"
 
+# Tres rojos y un solo fallo de lectura: cuenta uno por vuelta, no uno por rojo.
+escenario_borrador
+fixture PR_CHECKS 1 "$rojo_borrador" $'Check B\tfail\t'"$RUN_URL/100/job/2"$'\tCI' $'Check C\tfail\t'"$RUN_URL/100/job/3"$'\tCI'
+fixture PR_CHECKS 2 "${verdes_nuevos[@]}"
+fixture RUNS_SIN_TERMINAR 1 "MOCK_ERROR"
+TIMEOUT_S_PRUEBA=600 ejecutar 168 --hasta checks
+assert_veredicto "un corte de la API con tres rojos se reintenta -> VERDE" VERDE 0 "AAA"
+
 escenario_borrador
 fixture PR_CHECKS 1 "$rojo_borrador" $'Check B\tpass' $'Check C\tpass'
 fixture PR_CHECKS 2 "$rojo_borrador" $'Check B\tpass' $'Check C\tpass'
@@ -220,6 +231,13 @@ fixture_vacia RUNS_SIN_TERMINAR 1
 fixture RUNS_SIN_TERMINAR 2 $'200\tCI'
 TIMEOUT_S_PRUEBA=600 ejecutar 166 --hasta checks
 assert_veredicto "el run nuevo aparece entre las dos lecturas -> VERDE" VERDE 0 "AAA"
+PRUEBAS=$((PRUEBAS + 1))
+if [[ "$(wc -l < "$FIXTURE_DIR/esperas")" -eq 2 ]]; then
+  echo "OK: espera un intervalo antes de releer un rojo, y otro antes de la vuelta siguiente"
+else
+  echo "FALLO: se esperaban 2 esperas y hubo $(wc -l < "$FIXTURE_DIR/esperas")" >&2
+  FALLOS=$((FALLOS + 1))
+fi
 
 escenario_borrador
 fixture PR_CHECKS 1 "$rojo_borrador" $'Check A\tpass' $'Check B\tpass' $'Check C\tpass'

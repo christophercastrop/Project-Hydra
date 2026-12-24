@@ -52,8 +52,9 @@
 #                           manual, su commit ya no era la punta de `main`; o el
 #                           servidor ya tenía uno posterior.
 #   INDETERMINADO       5   Ya se estaba vigilando la PR y una lectura de `gh`
-#                           (la PR, las reglas de main, la cola de fusión o
-#                           el log de un despliegue a staging fallido)
+#                           (la PR, las reglas de main, los runs en curso de
+#                           una PR en rojo, la cola de fusión o el log de un
+#                           despliegue a staging fallido)
 #                           siguió fallando tras los reintentos acotados. NO
 #                           dice nada del desenlace: la PR puede seguir en cola
 #                           o haberse fusionado. La línea lleva la lectura que
@@ -68,8 +69,8 @@
 # consumidor que solo mire el prefijo `VEREDICTO:` no debe poder confundir
 # "no pude ni empezar a mirar" con uno de los desenlaces de arriba.
 # Eso vale para la PRIMERA lectura de la PR. Una vez empezada la vigilancia,
-# un fallo de lectura de `gh` (la PR, las reglas de main, la cola de
-# fusión o el log de un despliegue a staging fallido) se reintenta de forma acotada y, si persiste, SIEMPRE termina en
+# un fallo de lectura de `gh` (los de la lista de INDETERMINADO, arriba) se
+# reintenta de forma acotada y, si persiste, SIEMPRE termina en
 # `VEREDICTO: INDETERMINADO` (5) — nunca en 64 sin veredicto. Medido el
 # 2026-09-24: dos vigías de la PR #868 con --hasta merge murieron con 64 a
 # mitad de la espera, con la PR en cola, y la PR acabó MERGED; y lanzado
@@ -256,44 +257,51 @@ primer_rojo() {
   awk -F'\t' '$1 != "" && ($2 == "fail" || $2 == "cancel") {print; exit}' <<<"$1"
 }
 
-# juzgar_rojo HEAD FILA -> 0: es firme; 1: lo sustituirá un run más nuevo del
-# mismo workflow, o no se pudo leer (tres fallos seguidos: INDETERMINADO). Una
-# fila sin enlace de run es firme.
-fallos_runs=0
+# juzgar_rojo FILA RUNS -> 0: es firme; 1: lo sustituirá un run más nuevo del
+# mismo workflow; 2: no se sabe, porque los runs no se pudieron leer (RUNS vale
+# «ilegibles»). Una fila sin enlace de run es firme.
 juzgar_rojo() {
-  local enlace workflow run_rojo runs id nombre_run
-  enlace="$(cut -f3 <<<"$2")"
-  workflow="$(cut -f4 <<<"$2")"
+  local enlace workflow run_rojo id nombre_run
+  enlace="$(cut -f3 <<<"$1")"
+  workflow="$(cut -f4 <<<"$1")"
   [[ "$enlace" =~ /actions/runs/([0-9]+) ]] || return 0
   run_rojo="${BASH_REMATCH[1]}"
-  if runs="$(runs_sin_terminar_tsv "$1")"; then
-    fallos_runs=0
-  else
-    fallos_runs=$((fallos_runs + 1))
-    if [[ "$fallos_runs" -ge 3 ]]; then
-      salir_indeterminado runs_en_curso "fase=checks head=$1 con '$(cut -f1 <<<"$2")' en rojo, sin poder leer si otro run lo sustituye"
-    fi
-    log "fase checks: hay un obligatorio en rojo, pero no se pudieron leer los runs en curso — no se decide en esta vuelta"
-    return 1
-  fi
+  [[ "$2" != "ilegibles" ]] || return 2
   while IFS=$'\t' read -r id nombre_run; do
     if [[ "$id" =~ ^[0-9]+$ && "$nombre_run" == "$workflow" ]] && (( id > run_rojo )); then
       log "fase checks: el rojo es del run $run_rojo y «$workflow» tiene otro más nuevo sin terminar ($id) — se espera a ese"
       return 1
     fi
-  done <<<"$runs"
+  done <<<"$2"
   return 0
 }
 
 # rojo_firme HEAD TSV -> deja en FILA_ROJA el primer rojo firme de la lectura.
 # Mira TODOS los rojos: uno aplazado no puede tapar otro que ya es definitivo.
+# Los runs se leen una vez por vuelta, no una por rojo: tres vueltas seguidas sin
+# poder leerlos son INDETERMINADO.
+fallos_runs=0
 rojo_firme() {
-  local fila
+  local fila runs primero
   FILA_ROJA=""
+  primero="$(primer_rojo "$2")"
+  [[ -n "$primero" ]] || { fallos_runs=0; return 1; }
+  if runs="$(runs_sin_terminar_tsv "$1")"; then
+    fallos_runs=0
+  else
+    runs="ilegibles"
+    fallos_runs=$((fallos_runs + 1))
+  fi
   while IFS= read -r fila; do
     [[ -n "$(primer_rojo "$fila")" ]] || continue
-    if juzgar_rojo "$1" "$fila"; then FILA_ROJA="$fila"; return 0; fi
+    if juzgar_rojo "$fila" "$runs"; then FILA_ROJA="$fila"; return 0; fi
   done <<<"$2"
+  if [[ "$runs" == "ilegibles" ]]; then
+    if [[ "$fallos_runs" -ge 3 ]]; then
+      salir_indeterminado runs_en_curso "fase=checks head=$1 con '$(cut -f1 <<<"$primero")' en rojo, sin poder leer si otro run lo sustituye"
+    fi
+    log "fase checks: hay un obligatorio en rojo, pero no se pudieron leer los runs en curso — no se decide en esta vuelta"
+  fi
   return 1
 }
 
