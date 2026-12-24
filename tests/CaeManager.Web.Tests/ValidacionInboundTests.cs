@@ -72,6 +72,31 @@ public class ValidacionInboundTests : BunitContext
         historial.QuerySelector("p")!.TextContent.Trim().Should().Be("Este documento no tiene versiones anteriores.");
     }
 
+    [Theory]
+    [InlineData("es-ES", "No se pudo registrar el veredicto. Vuelve a intentarlo.", "No se pudo deshacer el lote. Recarga la página y vuelve a intentarlo.")]
+    [InlineData("ca-ES", "No s'ha pogut registrar el veredicte. Torna-ho a provar.", "No s'ha pogut desfer el lot. Recarrega la pàgina i torna-ho a provar.")]
+    public async Task Los_errores_sin_mensaje_del_servidor_dicen_que_hacer(string cultura, string veredicto, string lote)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+            _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(Fila(IdA, "Aptitud médica", "Ana Pérez", "Montajes Ebro", ResultadoLectura.Correcto)));
+            _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
+            _servicio.Veredicto = new RespuestaValidacion<VeredictoRegistrado>(true, null);
+            var cut = Render<ValidacionDocumento>(p => p.Add(d => d.Id, IdA));
+
+            await cut.InvokeAsync(() => cut.FindComponent<AtajosValidacion>().Instance.OnAtajo.InvokeAsync("v"));
+
+            Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which.Mensaje.Should().Be(veredicto);
+            Services.GetRequiredService<IStringLocalizer<TextosValidacionInbound>>()["ErrorDeshacerLote"].Value.Should().Be(lote);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
     // ---------------------------------------------------------------- Documentos por validar (tarjeta 10)
 
     [Fact]
