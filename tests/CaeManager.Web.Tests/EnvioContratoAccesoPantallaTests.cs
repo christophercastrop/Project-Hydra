@@ -81,7 +81,8 @@ public sealed class EnvioContratoAccesoPantallaTests : BunitContext
         static Task CambiarAsync(IElement campo, object valor) => campo.ChangeAsync(new ChangeEventArgs { Value = valor });
 
         await PulsarAsync("Dar de alta contrato", "button");
-        await CambiarAsync(cut.Find("[role=dialog] select"), empresaContratista.ToString());
+        await cut.Find("[role=dialog] .csa-disparador").ClickAsync(new MouseEventArgs());
+        await cut.Find($"[role=dialog] li[role=option][data-valor='{empresaContratista}']").ClickAsync(new MouseEventArgs());
         // B-06: el contacto de la Empresa contratista es obligatorio en el alta; elegir la Empresa lo vacía, así que va después.
         await EscribirAsync(cut.FindAll("[data-pieza=contacto-contratista] input")[0], " Javier Lacasa Pérez ");
         await EscribirAsync(cut.FindAll("[data-pieza=contacto-contratista] input")[1], " administracion@montajessur.example ");
