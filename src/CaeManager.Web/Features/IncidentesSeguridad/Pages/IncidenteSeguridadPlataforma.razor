@@ -113,11 +113,18 @@
             var esPrimerAviso = paso == PasoAviso.PrimerAviso;
             <section class="incidente-bloque incidente-paso" aria-labelledby="titulo-paso"
                      data-testid="@(esPrimerAviso ? "paso-primer-aviso" : "paso-notificacion-completa")">
-                <h2 id="titulo-paso">@(esPrimerAviso ? Textos["PrimerAvisoTitulo"] : Textos["CompletaTitulo"])</h2>
+                <h2 id="titulo-paso" tabindex="-1" @ref="_tituloPaso">@(esPrimerAviso ? Textos["PrimerAvisoTitulo"] : Textos["CompletaTitulo"])</h2>
                 @if (esPrimerAviso)
                 {
-                    <p class="incidente-ayuda">@Textos["PrimerAvisoAyuda"]</p>
-                    <p class="incidente-ayuda" data-testid="aviso-texto-comun">@Textos["TextoComunAyuda"]</p>
+                    @if (incidente.Estado == EstadoIncidenteSeguridad.Confirmado)
+                    {
+                        <p class="incidente-ayuda" data-testid="aviso-solo-pendientes">@Textos["PrimerAvisoSoloPendientesAyuda"]</p>
+                    }
+                    else
+                    {
+                        <p class="incidente-ayuda">@Textos["PrimerAvisoAyuda"]</p>
+                        <p class="incidente-ayuda" data-testid="aviso-texto-comun">@Textos["TextoComunAyuda"]</p>
+                    }
                     <FormularioContenidoAviso Contenido="_primerAviso" ConConsecuencias="false" Textos="Textos" ContenidoCambiado="AlCambiarBorrador" />
                 }
                 else
@@ -133,9 +140,9 @@
                     <p class="incidente-ayuda" data-testid="aviso-texto-comun">@Textos["TextoComunAyuda"]</p>
                     <FormularioContenidoAviso Contenido="_completa" ConConsecuencias="true" Textos="Textos" ContenidoCambiado="AlCambiarBorrador" />
                 }
-                @if (HayEnviosFallidos(esPrimerAviso ? PlantillaAvisoIncidenteSeguridad.PrimerAviso : PlantillaAvisoIncidenteSeguridad.NotificacionCompleta))
+                @if (HayIntentosSinSalir(PlantillaDe(paso)))
                 {
-                    <p class="incidente-aviso" data-testid="fallidos-texto-original">@Textos["FallidosConTextoOriginal"]</p>
+                    <p class="incidente-aviso" data-testid="intentos-sin-salir">@Textos["IntentosSinSalirConTextoOriginal"]</p>
                 }
                 <div class="incidente-acciones">
                     <Boton Variante="VarianteBoton.Primario" data-testid="enviar-paso"

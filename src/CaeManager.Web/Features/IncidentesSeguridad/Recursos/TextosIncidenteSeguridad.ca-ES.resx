@@ -24,10 +24,11 @@
   <data name="SinContactoValidado" xml:space="preserve"><value>Sense contacte de seguretat validat: s&apos;avisa els seus Administradors</value></data>
   <data name="PrimerAvisoTitulo" xml:space="preserve"><value>Primer avís</value></data>
   <data name="PrimerAvisoAyuda" xml:space="preserve"><value>Revisa el text. En confirmar, l&apos;incident queda confirmat i l&apos;avís s&apos;envia a cada organització afectada. No s&apos;envia res sense aquest clic.</value></data>
+  <data name="PrimerAvisoSoloPendientesAyuda" xml:space="preserve"><value>Revisa el text. S&apos;envia només als destinataris pendents i no s&apos;envia res sense aquest clic. No hi incloguis dades ni el nom de cap altra organització.</value></data>
   <data name="BotonReintentarPrimerAviso" xml:space="preserve"><value>Torna a provar els enviaments pendents</value></data>
   <data name="BotonReintentarPrimerAvisoSecundario" xml:space="preserve"><value>Torna a provar el primer avís</value></data>
   <data name="BotonVolverACompleta" xml:space="preserve"><value>Torna a la notificació completa</value></data>
-  <data name="FallidosConTextoOriginal" xml:space="preserve"><value>Els enviaments que van fallar es repeteixen amb el text del primer intent. Els canvis només arriben a destinataris nous.</value></data>
+  <data name="IntentosSinSalirConTextoOriginal" xml:space="preserve"><value>Els enviaments ja intentats que no van sortir es repeteixen amb el text del primer intent. Els canvis només arriben a destinataris sense cap intent anterior.</value></data>
   <data name="TextoComunAyuda" xml:space="preserve"><value>Cada organització afectada rep aquest mateix text: no hi incloguis dades ni el nom d'una altra.</value></data>
   <data name="PrimerAvisoPendienteAyuda" xml:space="preserve"><value>El primer avís no ha arribat a tots els destinataris. Pots tornar-ho a provar aquí mateix; no cal esperar la notificació completa.</value></data>
   <data name="BotonConfirmarYEnviar" xml:space="preserve"><value>Confirma i envia el primer avís</value></data>
@@ -63,6 +64,7 @@
   <data name="EnvioIncompleto" xml:space="preserve"><value>Enviament incomplet: {0} enviats, {1} fallits i {2} en curs. Pots tornar-ho a provar.</value></data>
   <data name="EnvioCorrecto" xml:space="preserve"><value>Avís enviat a {0} destinataris.</value></data>
   <data name="ErrorEnvio" xml:space="preserve"><value>No s&apos;ha pogut enviar l&apos;avís. Torna-ho a provar.</value></data>
+  <data name="IncidenteHaCambiado" xml:space="preserve"><value>L&apos;incident ha canviat. Revisa el text i torna-ho a enviar.</value></data>
   <data name="ErrorDecidir" xml:space="preserve"><value>No s&apos;ha pogut registrar la decisió. Torna-ho a provar.</value></data>
   <data name="MotivoObligatorio" xml:space="preserve"><value>Indica el motiu.</value></data>
   <data name="DescartadoAviso" xml:space="preserve"><value>Incident descartat.</value></data>
