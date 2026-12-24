@@ -486,9 +486,12 @@ public partial class AccesoFisicoRecorridoE2ETests
 
     private async Task RechazarAsync(IPage gestora, string causa, string motivo)
     {
-        var rechazar = gestora.GetByRole(AriaRole.Button, new() { Name = "Rechazar", Exact = true });
+        var rechazar = gestora.GetByRole(AriaRole.Button, new() { Name = "Rechazar documento", Exact = true });
         await rechazar.ClickAsync();
-        await gestora.GetByRole(AriaRole.Combobox, new() { Name = "Motivo de rechazo" }).SelectOptionAsync(causa);
+        var elegido = gestora.Locator($".vd-motivo[data-motivo='{causa}']");
+        await elegido.ClickAsync();
+        // La explicación propuesta llega en el mismo repintado que la marca: escribir antes lo dejaría pisado.
+        await Expect(elegido).ToHaveAttributeAsync("aria-pressed", "true", new() { Timeout = EsperaMs });
         await gestora.GetByLabel("Qué tiene que corregir").FillAsync(motivo);
         await rechazar.ClickAsync();
         await Expect(AvisoVeredicto(gestora)).ToContainTextAsync("Rechazo registrado. Al aplicarse, vuelve a la Empresa contratista", new() { Timeout = EsperaMs });
@@ -523,8 +526,8 @@ public partial class AccesoFisicoRecorridoE2ETests
                 await ComprobarPdfAsync(gestora, gestora.GetByRole(AriaRole.Link, new() { Name = "Descargar" }),
                     (seguro ? SeguroNuevo() : CertificadoNuevo()).Buffer);
             }
-            await gestora.GetByRole(AriaRole.Button, new() { Name = "Validar", Exact = true }).ClickAsync();
-            await BotonDelDialogo(gestora, "Validar").ClickAsync();
+            await gestora.GetByRole(AriaRole.Button, new() { Name = "Validar documento", Exact = true }).ClickAsync();
+            await BotonDelDialogo(gestora, "Validar documento").ClickAsync();
             await Expect(AvisoVeredicto(gestora)).ToContainTextAsync("Decisión registrada.", new() { Timeout = EsperaMs });
         }
         await EsperarVeredictoFirmeAsync(gestora);
