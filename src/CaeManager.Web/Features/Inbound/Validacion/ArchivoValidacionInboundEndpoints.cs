@@ -111,7 +111,8 @@ public static class ArchivoValidacionInboundEndpoints
             return Results.NotFound();
 
         // Dentro de un iframe, un tipo que el navegador no pinta se descargaría solo: no sale ningún byte y la pantalla ofrece
-        // la descarga, que sí lo entrega.
+        // la descarga, que sí lo entrega. La lectura ya ha dejado su apertura, y la descarga deja otra: el tipo
+        // solo se conoce al leer. Es el caso de un DOCX, que la subida admite.
         if (visor is { } sinIncrustar && !SeIncrusta(archivo.TipoMime))
         {
             aperturas.AvisarAlVisor(sinIncrustar, EntregaAlVisor.NoSeIncrusta);

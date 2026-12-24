@@ -1177,7 +1177,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
-        cut.FindAll("button").Where(b => b.GetAttribute("aria-label") == "Añadir requisito" || b.TextContent.Trim() is "Editar" or "Retirar").Should().BeEmpty();
+        cut.FindAll("button").Where(b => b.TextContent.Contains("Añadir") || b.TextContent.Trim() is "Editar" or "Retirar").Should().BeEmpty();
     }
 
     [Fact]
@@ -1578,7 +1578,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.FindAll("[role=dialog]").Any().Should().Be(puedeEditar);
         cut.FindAll("button[aria-label='Editar requisito Registro de entrega de EPI']").Any().Should().Be(puedeEditar);
         if (!puedeEditar)
-            cut.FindAll("button").Should().NotContain(b => b.GetAttribute("aria-label") == "Añadir requisito" || b.TextContent.Trim() == "Retirar");
+            cut.FindAll("button").Should().NotContain(b => b.TextContent.Contains("Añadir") || b.TextContent.Trim() == "Retirar");
     }
 
     // Mutación: conservar el panel anterior o dejar «Añadir» en el estado vacío de una plantilla de solo lectura.
@@ -1596,7 +1596,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.Render(p => p.Add(c => c.Id, otra));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Esta plantilla todavía no tiene requisitos."));
         cut.FindAll("[role=dialog]").Should().BeEmpty();
-        cut.FindAll("button").Should().NotContain(b => b.GetAttribute("aria-label") == "Añadir requisito");
+        cut.FindAll("button").Should().NotContain(b => b.TextContent.Contains("Añadir"), "ni la cabecera ni el estado vacío lo ofrecen");
     }
 
     [Fact]
@@ -1707,7 +1707,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
         cut.FindAll("[role=dialog]").Should().BeEmpty();
         mediador.Enviadas.OfType<ObtenerEquivalenciasDocumentalesQuery>().Should().BeEmpty();
-        cut.FindAll("button").Should().NotContain(b => b.GetAttribute("aria-label") == "Añadir requisito" || new[] { "Editar", "Retirar" }.Contains(b.TextContent.Trim()));
+        cut.FindAll("button").Should().NotContain(b => b.TextContent.Contains("Añadir") || new[] { "Editar", "Retirar" }.Contains(b.TextContent.Trim()));
     }
 
     // Mutación: ofrecer en el listado el alta o las acciones del detalle a un rol sin escritura.
