@@ -1,4 +1,4 @@
-using CaeManager.Application.Inbound.Centros.Queries.ObtenerCentroInboundPorId;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.CentrosInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Web.Features.Inbound.CentroInbound;
 using MediatR;

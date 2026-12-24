@@ -3,6 +3,7 @@ using System.Globalization;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Features.Inbound.Validacion.Components;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.JSInterop;
