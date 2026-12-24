@@ -900,7 +900,7 @@ commit_del_firmante() {
 # elegiría antes una etiqueta con ese nombre que la rama.
 exigir_firmante_posterior_en_main() {
     local repo="$1" sha="$2" firmante="$3"
-    if ! git -C "$repo" fetch --quiet origin +refs/heads/main:refs/remotes/origin/main < /dev/null; then
+    if ! git -C "$repo" fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main < /dev/null; then
         echo "::error::git fetch de main falló: no se puede comprobar el commit $firmante del workflow que firmó — no se despliega." >&2
         return 1
     fi
@@ -1142,7 +1142,7 @@ exigir_no_retroceder() {
         return 1
     fi
     [ "$sha" != "$ultimo" ] || return 0
-    if ! git -C "$repo" fetch --quiet origin +refs/heads/main:refs/remotes/origin/main < /dev/null; then
+    if ! git -C "$repo" fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main < /dev/null; then
         echo "::error::git fetch de main falló: no se puede comparar $sha con $ultimo." >&2
         return 1
     fi

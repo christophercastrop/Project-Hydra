@@ -645,7 +645,7 @@ jobs:
           set -euo pipefail
           git init -q --bare "$RUNNER_TEMP/main.git"
           git -C "$RUNNER_TEMP/main.git" remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          git -C "$RUNNER_TEMP/main.git" fetch --quiet --filter=tree:0 origin +refs/heads/main:refs/remotes/origin/main
+          git -C "$RUNNER_TEMP/main.git" fetch --quiet --no-tags --filter=tree:0 origin +refs/heads/main:refs/remotes/origin/main
           if ! git -C "$RUNNER_TEMP/main.git" merge-base --is-ancestor "$SHA_DESPLEGADO" refs/remotes/origin/main; then
             echo "::error::$SHA_DESPLEGADO no está en main — no se construye."
             exit 1

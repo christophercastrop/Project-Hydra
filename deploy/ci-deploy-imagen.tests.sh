@@ -205,6 +205,17 @@ git_f push -q origin "$F_RAMA:refs/tags/main"
 espera_rechazo_verificacion "etiqueta main hacia un commit que no está en main" "$(envio "$F2" "$F_RAMA")" "$F2" "que no está en main"
 verificar_firma_imagen "$(envio "$F2" "$F3")" "$F2" "$REPO_FIRMA" > /dev/null || fallo "una etiqueta main impide desplegar"
 echo "OK: una etiqueta main no cambia el resultado"
+# avanzar_remoto <remoto>: añade un commit a su main desde otro clon, para que el
+# repositorio que se prueba solo lo conozca si su propio fetch trae la rama.
+avanzar_remoto() {
+    local d; d="$(mktemp -d "$TMP/otro.XXXXXX")"
+    git init -q "$d"; git -C "$d" fetch -q "$1" refs/heads/main; git -C "$d" checkout -q --detach FETCH_HEAD
+    git -C "$d" -c user.name=prueba -c user.email=prueba@example.invalid commit -q --allow-empty -m avance
+    git -C "$d" push -q "$1" HEAD:refs/heads/main; git -C "$d" rev-parse HEAD
+}
+F4="$(avanzar_remoto "$REMOTO_F")"
+verificar_firma_imagen "$(envio "$F2" "$F4")" "$F2" "$REPO_FIRMA" > /dev/null || fallo "con una etiqueta main no se trae la rama"
+echo "OK: con una etiqueta main se sigue trayendo la rama"
 
 # Los pasos REALES del job `imagen`, extraídos de deploy.yml y ejecutados tal
 # cual; solo se sustituye la dirección de GitHub por el remoto de prueba.
@@ -377,6 +388,10 @@ espera_retroceso "un commit que no existe" "$SHA_OTRO" "no pudo comparar"
 en_marcha "$C3" "$C1"
 exigir_no_retroceder "$REPO_PRUEBA" staging "$C2" || fallo "no comparó con el último desplegado"
 echo "OK: compara con la última entrada del historial"
+git_prueba push -q origin "$C_RAMA:refs/tags/main"
+en_marcha "$C1"
+exigir_no_retroceder "$REPO_PRUEBA" staging "$(avanzar_remoto "$REMOTO")" || fallo "una etiqueta main impide traer la rama"
+echo "OK: una etiqueta main no impide ver el commit nuevo"
 printf 'basura\n' > "$DIR_HISTORIAL_DESPLIEGUES/staging"
 espera_retroceso "historial sin ninguna entrada válida" "$C3" "no se pudo leer el último despliegue"
 en_marcha "$C1"
