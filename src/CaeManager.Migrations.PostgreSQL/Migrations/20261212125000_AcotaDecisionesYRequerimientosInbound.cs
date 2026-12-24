@@ -40,11 +40,14 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 END IF;
             """;
 
+        /// <summary>La función de decidir tal y como la deja esta migración.</summary>
+        public static string DecisionAcotada => UnaSolaVez(EndureceFuncionesDefinerInbound.DecisionEndurecida, AntesDelCupo,
+            Confirmacion.ReplaceLineEndings("\n") + "\n    " + AntesDelCupo);
+
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.Sql(UnaSolaVez(EndureceFuncionesDefinerInbound.DecisionEndurecida, AntesDelCupo,
-                Confirmacion.ReplaceLineEndings("\n") + "\n    " + AntesDelCupo));
+            migrationBuilder.Sql(DecisionAcotada);
         }
 
         /// <inheritdoc />

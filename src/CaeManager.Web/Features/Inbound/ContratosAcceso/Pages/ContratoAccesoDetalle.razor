@@ -106,6 +106,10 @@
                     {
                         <Boton Variante="VarianteBoton.Secundario" OnClick="() => PedirAccion(AccionContrato.Finalizar)">@Textos["BotonFinalizar"]</Boton>
                     }
+                    @if (PuedeDarDeAltaDeNuevo)
+                    {
+                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => { if (PuedeAbrirDialogo) _dandoDeAlta = true; }">@Textos["BotonDarDeAltaDeNuevo"]</Boton>
+                    }
                     @* Un vínculo no se deshace (n.º 4): «Cancelar contrato» ya no está en el menú. *@
                     @if (PuedeEliminar)
                     {
@@ -177,7 +181,7 @@
                 <div class="inbound-kpi">
                     <span class="inbound-kpi-etiqueta">@Textos["AsigConfirmadasTitulo"]</span>
                     <span class="inbound-kpi-valor">@TotalConfirmadas</span>
-                    <span class="inbound-secundario">@Textos[contrato.CupoTrabajadores.HasValue ? "AsigMaximo" : "CupoSinLimite"]</span>
+                    <span class="inbound-secundario">@ContratoAccesoUi.LineaLimites(contrato, Textos)</span>
                 </div>
                 <div class="inbound-kpi">
                     <span class="inbound-kpi-etiqueta">@Textos["AsigPorDecidir"]</span>
@@ -197,7 +201,7 @@
                 <div class="inbound-kpi">
                     <span class="inbound-kpi-etiqueta">@Textos["KpiTrabajadores"]</span>
                     <span class="inbound-kpi-valor">@(_actividad is { } a1 ? a1.TrabajadoresAsignados.ToString() : Textos["SinDato"].Value)</span>
-                    <span class="inbound-secundario">@ContratoAccesoUi.TextoCupo(contrato.CupoTrabajadores, Textos)</span>
+                    <span class="inbound-secundario">@ContratoAccesoUi.LineaLimites(contrato, Textos)</span>
                 </div>
                 <div class="inbound-kpi">
                     <span class="inbound-kpi-etiqueta">@Textos["KpiSubcontratas"]</span>
@@ -277,7 +281,16 @@
     var clavesDialogos = new ClavesDeHermanos();
     <DialogoRenovarContrato @key="clavesDialogos.De(f.Contrato.Id)" Visible="_renovando" VisibleChanged="v => { if (visita == _visita) _renovando = v; }"
                             ContratoId="@f.Contrato.Id" Version="@f.Contrato.Version" FinActual="@f.Contrato.FechaFin" Empresa="@f.EmpresaNombre"
+                            EsGeneral="@(f.Contrato.ContratoGeneralId is not null)"
                             OnRenovado="fecha => SiSigueEnLaFicha(() => RenovadoAsync(fecha))" OnFallo="() => SiSigueEnLaFicha(RefrescarTrasFalloAsync)" />
+
+    @if (PuedeDarDeAltaDeNuevo)
+    {
+        <AltaContratoAccesoDrawer @key="clavesDialogos.De((nameof(AltaContratoAccesoDrawer), f.Contrato.Id))" Visible="_dandoDeAlta" Origen="@f"
+                                  VisibleChanged="v => { if (visita == _visita) _dandoDeAlta = v; }"
+                                  OnCreado="id => SiSigueEnLaFicha(() => AbrirContratoNuevoAsync(id))"
+                                  OnCreados="cantidad => SiSigueEnLaFicha(() => ContratosNuevosAsync(cantidad))" />
+    }
 
     <DialogoVincularContrato @key="clavesDialogos.De(f.Contrato.Id)" Visible="_vinculando" VisibleChanged="v => { if (visita == _visita) _vinculando = v; }"
                              ContratoId="@f.Contrato.Id" Version="@f.Contrato.Version" Fila="@f" PuedeInvitar="PuedeInvitar" EstadoInvitacion="@(EstadoInvitacion ?? (FaltaContacto ? Textos["InvSinContacto"].Value : null))"

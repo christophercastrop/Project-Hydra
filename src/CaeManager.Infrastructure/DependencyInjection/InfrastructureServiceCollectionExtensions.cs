@@ -892,6 +892,9 @@ public static class InfrastructureServiceCollectionExtensions
         // ADR-013, mecanismo 10: Inbound nombra en la consulta de accesos del Núcleo las copias que registra con el Id de su evidencia.
         services.AddScoped<CaeManager.Application.Auditoria.IContribucionTitulosDocumentoSensible,
             CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.TitulosEvidenciasInbound>();
+        // ADR-013, mecanismo 10: al restaurar un Trabajador, Inbound impide que supere el límite de un contrato de acceso.
+        services.AddScoped<CaeManager.Application.Trabajadores.IReglaAlRestaurarTrabajador,
+            CaeManager.Application.Inbound.ConsentimientoLectura.PlazasAlRestaurarTrabajador>();
         // ADR-013, mecanismo 10 (K-17): Inbound aporta sus claves de archivo a los barridos del Núcleo. La declaración de
         // módulos hace que la reparación de adjuntos falle cerrada si a uno le falta su contribución.
         services.AddSingleton(new CaeManager.Infrastructure.FileStorage.ModulosConReferenciasArchivo(

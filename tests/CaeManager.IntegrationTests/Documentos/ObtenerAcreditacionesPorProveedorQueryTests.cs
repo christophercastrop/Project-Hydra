@@ -295,6 +295,7 @@ public class ObtenerAcreditacionesPorProveedorQueryTests : IAsyncLifetime
     {
         Guid subidaId;
         Guid rechazadaId;
+        var ultimoRechazo = new DateTime(2026, 12, 3, 9, 30, 0, DateTimeKind.Utc);
 
         await using (var contexto = CrearContexto())
         {
@@ -328,7 +329,9 @@ public class ObtenerAcreditacionesPorProveedorQueryTests : IAsyncLifetime
             var subida = new AcreditacionDocumentoPlataforma(documentoUno.Id, canal.Id);
             subida.MarcarSubida();
             var rechazada = new AcreditacionDocumentoPlataforma(documentoDos.Id, canal.Id);
-            rechazada.Rechazar(CausaRechazoAcreditacion.Otro, "Escaneo ilegible", DateTime.UtcNow);
+            // El último se añade antes que el antiguo: manda la fecha, no el orden de alta.
+            rechazada.Rechazar(CausaRechazoAcreditacion.Otro, "Escaneo ilegible", ultimoRechazo);
+            rechazada.Rechazar(CausaRechazoAcreditacion.Otro, "Falta la firma", ultimoRechazo.AddDays(-7));
             contexto.AcreditacionesDocumentoPlataforma.Add(subida);
             contexto.AcreditacionesDocumentoPlataforma.Add(rechazada);
             await contexto.SaveChangesAsync();
@@ -345,8 +348,9 @@ public class ObtenerAcreditacionesPorProveedorQueryTests : IAsyncLifetime
             .SelectMany(p => p.Clientes).SelectMany(c => c.Documentos).ToList();
 
         porDefecto.Should().NotContain(d => d.AcreditacionId == subidaId);
-        porDefecto.Should().ContainSingle(d => d.AcreditacionId == rechazadaId)
-            .Which.UltimoMotivoRechazo.Should().Be("Escaneo ilegible");
+        var filaRechazada = porDefecto.Should().ContainSingle(d => d.AcreditacionId == rechazadaId).Subject;
+        filaRechazada.UltimoMotivoRechazo.Should().Be("Escaneo ilegible");
+        filaRechazada.RechazadaEnUtc.Should().Be(ultimoRechazo);
 
         var conSubidas = (await handler.Handle(
                 new ObtenerAcreditacionesPorProveedorQuery(IncluirSubidas: true), CancellationToken.None))
