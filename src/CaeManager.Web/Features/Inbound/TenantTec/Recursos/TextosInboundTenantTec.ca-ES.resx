@@ -922,7 +922,7 @@
     <value>Puja un document</value>
   </data>
   <data name="VigProximo" xml:space="preserve">
-    <value>Proper</value>
+    <value>Per vèncer</value>
   </data>
   <data name="VigSin" xml:space="preserve">
     <value>Sense vigència</value>
@@ -931,7 +931,7 @@
     <value>Vençut · en tolerància</value>
   </data>
   <data name="VigUrgente" xml:space="preserve">
-    <value>Urgent</value>
+    <value>Per vèncer</value>
   </data>
   <data name="VigVencido" xml:space="preserve">
     <value>Vençut</value>
