@@ -36,6 +36,9 @@ public interface IExtraccionMetadatosDocumentoIaService
 /// <paramref name="NombreTitularDetectado"/> es el nombre de la persona a la que se refiere el documento, tal como lo
 /// leyó la IA; null si no leyó ninguno. Solo se coteja con el Trabajador (<c>CotejoTitularDocumento</c>): no se
 /// persiste ni entra en el motivo de la revisión.
+/// <paramref name="NombreEmpleadorDetectado"/> y <paramref name="IdentificadorEmpleadorDetectado"/> son la razón social y la
+/// identificación fiscal de quien emplea a esa persona según el documento; null si no las dice. Solo se cotejan con la
+/// Empresa del Trabajador (<c>CotejoEmpleadorDocumento</c>), con la misma regla: de ellas solo queda la alerta.
 /// </summary>
 public record MetadatosDocumentoExtraidosDto(
     string? TipoDetectado,
@@ -46,4 +49,6 @@ public record MetadatosDocumentoExtraidosDto(
     string? NotasValidacion,
     ContrasteTextoDocumentoDto? Contraste = null,
     int PaginasSinLeer = 0,
-    string? NombreTitularDetectado = null);
+    string? NombreTitularDetectado = null,
+    string? NombreEmpleadorDetectado = null,
+    string? IdentificadorEmpleadorDetectado = null);

@@ -11,6 +11,11 @@ namespace CaeManager.Domain.Documentos;
 /// <see cref="CotejoTitularDocumento"/>), el tipo que no coincide o que no se leyó (<see cref="TipoNoLeido"/>), la fecha
 /// introducida que no coincide y la falta de evidencia de firma son alertas: la lectura se acepta de una en una.
 ///
+/// <b>Alerta de empleador.</b> El empleador leído que no es la Empresa del Trabajador (<see cref="EmpleadorNoCoincide"/>;
+/// ver <see cref="CotejoEmpleadorDocumento"/>) es otra alerta. Que no se lea no lo es, y tampoco deja ninguna marca:
+/// muchos documentos no dicen el empleador, y un motivo sin esta alerta no afirma que coincida. Las revisiones anteriores
+/// a este cotejo no se recalculan.
+///
 /// <b>Documentos de Trabajador sin cotejo.</b> Una revisión de un Documento de Trabajador entra en bloque solo si su motivo
 /// lleva <see cref="TitularCotejado"/>, que la verificación escribe cuando el nombre leído es el del Trabajador. Las
 /// revisiones anteriores al cotejo no lo llevan y siguen fuera del bloque
@@ -47,6 +52,7 @@ public static class MotivosRevisionIa
     public const string IdentidadFiscalAmbiguaEnLista = "hay " + DetalleIdentidadFiscalAmbigua;
     public const string TitularNoCoincide = "El nombre leído en el documento no es el del Trabajador";
     public const string TitularNoLeido = "No se leyó en el documento el nombre de la persona a la que se refiere";
+    public const string EmpleadorNoCoincide = "El empleador leído no es el del Trabajador";
 
     /// <summary>Mismos textos que antes de ser alertas: las revisiones pendientes que ya los llevan también se reconocen.</summary>
     public const string TipoNoCoincide = "El tipo detectado no coincide con el nombre ni los alias del tipo de documento";
@@ -83,6 +89,7 @@ public static class MotivosRevisionIa
         [MarcaLecturaParcial] = "[Lectura parcial]",
         [TitularNoCoincide] = "[Nombre discrepante]",
         [TitularNoLeido] = "[Nombre no leído]",
+        [EmpleadorNoCoincide] = "[Empleador no coincide]",
         [TipoNoCoincide] = "[Otro tipo]",
         [TipoNoLeido] = "[Sin tipo]",
         [FechaIntroducidaNoCoincide] = "[Otra fecha]",

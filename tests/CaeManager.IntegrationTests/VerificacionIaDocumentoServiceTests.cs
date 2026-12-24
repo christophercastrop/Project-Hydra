@@ -60,7 +60,7 @@ public class VerificacionIaDocumentoServiceTests : IAsyncLifetime
     }
 
     private VerificacionIaDocumentoService CrearServicio(IExtraccionMetadatosDocumentoIaService extraccion, IFileStorageService? almacenamiento = null, ITransaccionDocumentoBloqueado? transaccion = null) =>
-        new(_dbContext, _dbContext, _dbContext, almacenamiento ?? new AlmacenamientoFalso(), extraccion,
+        new(_dbContext, _dbContext, _dbContext, _dbContext, almacenamiento ?? new AlmacenamientoFalso(), extraccion,
             new RevisionIaDocumentoRepository(_dbContext),
             new AuditoriaExtraccionIaRepository(_dbContext), new InstruccionTratamientoIaSiempreHabilitada(), _tenantActual,
             transaccion ?? new TransaccionDocumentoBloqueado(_dbContext, _tenantActual), _dbContext,
@@ -182,6 +182,32 @@ public class VerificacionIaDocumentoServiceTests : IAsyncLifetime
         var revision = await _dbContext.RevisionesIaDocumento.SingleAsync(r => r.DocumentoId == documento.Id);
         revision.Motivo.Should().Contain(MotivosRevisionIa.TitularNoCoincide);
         revision.TieneTitularCotejado.Should().BeFalse();
+    }
+
+    /// <summary>Alerta de empleador contra la base de datos: la Empresa del Trabajador sale de su ficha, por razón social o por CIF.</summary>
+    [Theory]
+    [InlineData(null, false, false)]
+    [InlineData("Otra Empresa Distinta S.L.", false, true)]
+    [InlineData(null, true, false)]
+    public async Task El_empleador_leido_se_coteja_con_la_empresa_del_trabajador(string? nombre, bool elDeLaFicha, bool alerta)
+    {
+        var trabajador = CrearTrabajador();
+        _dbContext.Trabajadores.Add(trabajador);
+        var fechaEmision = DiaDeNegocio.Hoy();
+        var documento = Documento.DeTrabajador(trabajador.Id, _tipoApto.Id, fechaEmision, VigenciaDocumento.NoCaduca, "archivo.pdf");
+        _dbContext.Documentos.Add(documento);
+        await _dbContext.SaveChangesAsync();
+
+        var extraido = new MetadatosDocumentoExtraidosDto(
+            _tipoApto.Nombre, fechaEmision, null, true, 99, null, ContrasteLimpio(fechaEmision),
+            NombreTitularDetectado: trabajador.NombreCompleto,
+            NombreEmpleadorDetectado: elDeLaFicha ? _empresa.RazonSocial.ToUpperInvariant() : nombre);
+        await CrearServicio(new ExtraccionIaFalsa(Result.Exito(extraido))).ProcesarDocumentoAsync(Encargo(documento));
+
+        var revision = await _dbContext.RevisionesIaDocumento.SingleAsync(r => r.DocumentoId == documento.Id);
+        revision.TieneAlertaDeterminista.Should().Be(alerta);
+        revision.Motivo.Contains(MotivosRevisionIa.EmpleadorNoCoincide).Should().Be(alerta);
+        revision.TieneTitularCotejado.Should().BeTrue("la alerta de titular no cambia");
     }
 
     /// <summary>Caso C7 del piloto contra la base de datos: sin nombre leído no hay prueba de titular.</summary>

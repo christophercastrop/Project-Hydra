@@ -1,0 +1,62 @@
+using CaeManager.Domain.Common;
+
+namespace CaeManager.Domain.Documentos;
+
+/// <summary>Resultado de cotejar el empleador leído en un Documento de Trabajador con la Empresa del Trabajador.</summary>
+public enum ResultadoCotejoEmpleador
+{
+    Coincide,
+    NoCoincide,
+
+    /// <summary>No se leyó ningún empleador, o lo leído no permite afirmar nada: ni que coincide ni que no.</summary>
+    SinCotejar,
+}
+
+/// <summary>
+/// Alerta de empleador de la Revisión IA: el empleador que leyó la IA frente a la Empresa del Trabajador, sin IA. Es una
+/// alerta y no un rechazo: decide el Gestor CAE.
+///
+/// <b>Regla.</b> Manda el identificador fiscal, si el leído es español y su dígito de control cuadra: igual al de la
+/// Empresa, coincide; el NIF de otra Empresa, no coincide, se llame como se llame. Si no hay identificador que comparar
+/// (no se leyó, está mal leído, es extranjero o la Empresa no tiene), decide la razón social
+/// (<see cref="RazonSocialNormalizada"/>). Sin nada que comparar, <see cref="ResultadoCotejoEmpleador.SinCotejar"/>:
+/// muchos documentos no dicen el empleador, así que callar no es una alerta, y tampoco se da por cotejado.
+///
+/// <b>Un DNI o un NIE nunca da «no coincide».</b> Puede ser el de la propia persona trabajadora y no el de su empleador;
+/// lo mismo el número personal de un A1, que no es un identificador fiscal español. Solo sirve para coincidir, cuando la
+/// Empresa del Trabajador es un autónomo con ese DNI o NIE. En ese caso su razón social es un nombre de persona y también
+/// se admite en la forma «APELLIDOS, NOMBRE» (<see cref="CotejoTitularDocumento"/>).
+/// </summary>
+public static class CotejoEmpleadorDocumento
+{
+    /// <param name="razonSocial">La de la Empresa del Trabajador; vacía si no la hay, y entonces ningún empleador leído coincide.</param>
+    public static ResultadoCotejoEmpleador Cotejar(
+        string? nombreLeido, string? identificadorLeido, string razonSocial, string? identificadorEmpresa)
+    {
+        var leido = Clave(identificadorLeido);
+        var esperado = Clave(identificadorEmpresa);
+        if (leido is not null && leido == esperado)
+            return ResultadoCotejoEmpleador.Coincide;
+
+        var esDeOtraEmpresa = leido?.Tipo == TipoClaveIdentificador.NifEmpresa;
+        if (esDeOtraEmpresa && (esperado is not null || string.IsNullOrWhiteSpace(razonSocial)))
+            return ResultadoCotejoEmpleador.NoCoincide;
+
+        if (RazonSocialNormalizada.Crear(nombreLeido) is not { } nombre)
+            return ResultadoCotejoEmpleador.SinCotejar;
+
+        var esAutonomo = esperado?.Tipo is TipoClaveIdentificador.Dni or TipoClaveIdentificador.Nie;
+        return (RazonSocialNormalizada.Crear(razonSocial) is { } empresa && nombre.Casa(empresa))
+            || (esAutonomo && CotejoTitularDocumento.Cotejar(nombreLeido, razonSocial, null) == ResultadoCotejoNombreTitular.Coincide)
+            ? ResultadoCotejoEmpleador.Coincide
+            : ResultadoCotejoEmpleador.NoCoincide;
+    }
+
+    /// <summary>El número de IVA intracomunitario español es el NIF con «ES» delante.</summary>
+    private static ClaveIdentificador? Clave(string? identificador)
+    {
+        var limpio = ValidadorIdentificacion.Normalizar(identificador);
+        return ClaveIdentificador.DesdeDocumentoEspanol(
+            limpio is { Length: 11 } && limpio.StartsWith("ES", StringComparison.Ordinal) ? limpio[2..] : limpio);
+    }
+}
