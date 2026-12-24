@@ -160,7 +160,8 @@ public class CalendarioReclamarMesTests : BunitContext
         var porSuFecha = Venc(EbroId, "Montajes Ebro", "Ana Gil") with { FechaVencimiento = Dia10.AddDays(10) };
         var enElCentro = porSuFecha with
         {
-            FechaVencimiento = Dia10, Adelanto = new(Dia10.AddDays(10), [new(Guid.NewGuid(), "Planta Norte", Dia10)])
+            FechaVencimiento = Dia10,
+            Adelanto = new(Dia10.AddDays(10), [new(Guid.NewGuid(), "Planta Norte", Dia10)])
         };
         var cut = Renderizar(Roles.GestorCae, porSuFecha, enElCentro);
 

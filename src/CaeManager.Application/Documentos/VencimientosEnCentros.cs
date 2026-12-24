@@ -117,8 +117,9 @@ public static class VencimientosEnCentros
         return (await pares.ToListAsync(cancellationToken))
             .Select(p => (Par: p, Fecha: ReglaBloqueoDeAcceso.VencimientoEfectivo(
                 new DocumentoParaAcceso(VigenciaDocumento.Rehidratar(p.EstadoVigencia, p.FechaVencimiento), p.FechaEmision), p.Meses)))
+            // La regla nunca da una fecha posterior a la propia: si es otra, el Centro la adelanta (o le pone la que no tenía).
             .Where(p => p.Fecha is { } fecha && fecha <= hasta && (desde is null || fecha >= desde)
-                && (p.Par.FechaVencimiento is not { } propia || fecha < propia))
+                && fecha != p.Par.FechaVencimiento)
             .GroupBy(p => p.Par.DocumentoId)
             .ToDictionary(g => g.Key, g => new VencimientoAdelantado(
                 g.First().Par.FechaVencimiento,

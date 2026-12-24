@@ -45,7 +45,9 @@ public class GrupoColaTests : BunitContext
         var fecha = new DateOnly(2027, 1, 15);
         var item = Item(1, Guid.NewGuid()) with
         {
-            Tipo = TipoItemBandeja.Vencido, Fecha = fecha, DocumentoId = Guid.NewGuid(),
+            Tipo = TipoItemBandeja.Vencido,
+            Fecha = fecha,
+            DocumentoId = Guid.NewGuid(),
             Adelanto = new(null, [new(Guid.NewGuid(), "Planta Norte", fecha), new(Guid.NewGuid(), "Planta Sur", fecha)])
         };
 
