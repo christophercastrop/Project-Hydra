@@ -55,10 +55,16 @@
             return;
 
         var participa = false;
+        Pendientes?.EsperarRespuesta(true);
         try
         {
             // Mismo filtro de presentación que el menú «Mis Clientes».
-            if (!await TenantTec.EsAsync(ct) || ct.IsCancellationRequested || Tenant.TenantId != tenantId)
+            var esTenantTec = await TenantTec.ComprobarAsync(ct);
+            if (ct.IsCancellationRequested || Tenant.TenantId != tenantId)
+                return;
+            if (esTenantTec is null)
+                Declarar(Textos["AvInicioFallo"]);
+            if (esTenantTec != true)
                 return;
 
             participa = true;
@@ -109,6 +115,10 @@
             if (participa && !ct.IsCancellationRequested && Tenant.TenantId == tenantId)
                 Declarar(Textos["AvInicioFallo"]);
             Registro.LogWarning("No se pudieron leer los requerimientos de Inicio ({Tipo}).", ex.GetType().Name);
+        }
+        finally
+        {
+            Pendientes?.EsperarRespuesta(false);
         }
     }
 

@@ -18,6 +18,18 @@ public sealed class PendientesDeInicio(Action alCambiar)
 {
     public PendienteDeInicio? Actual { get; private set; }
 
+    /// <summary>Un componente todavía no sabe si tiene algo que declarar: el Inicio no puede decir que no hay nada pendiente.</summary>
+    public bool SinRespuesta { get; private set; }
+
+    public void EsperarRespuesta(bool esperando)
+    {
+        if (SinRespuesta == esperando)
+            return;
+
+        SinRespuesta = esperando;
+        alCambiar();
+    }
+
     /// <summary>Sustituye lo declarado; <c>null</c> lo retira.</summary>
     public void Declarar(PendienteDeInicio? pendiente)
     {

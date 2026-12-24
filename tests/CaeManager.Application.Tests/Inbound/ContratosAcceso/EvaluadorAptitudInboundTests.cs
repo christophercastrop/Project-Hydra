@@ -968,7 +968,6 @@ public partial class EvaluadorAptitudInboundTests
 
     /// <summary>La Empresa contratista puede subir otro certificado sin esperar: el acceso que ya da el validado no depende de ello.</summary>
     [Theory]
-    [InlineData("a la espera", EstadoAptitudInbound.Apto)]
     [InlineData("rechazado", EstadoAptitudInbound.Apto)]
     [InlineData("validado como No apto", EstadoAptitudInbound.NoApto)]
     public async Task El_certificado_de_aptitud_validado_da_acceso_hasta_que_se_valida_el_que_lo_sustituye(
@@ -979,9 +978,8 @@ public partial class EvaluadorAptitudInboundTests
         Dar(pilar, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
         (await Evaluar(pilar)).Trabajadores.Single().Dto.Estado.Should().Be(EstadoAptitudInbound.Apto, "control");
 
-        // A la espera no hay evidencia nueva: solo la crea la decisión del Cliente.
-        if (nuevo != "a la espera")
-            Dar(pilar, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 11, 2), ConclusionAptitud.NoApto, asignar: false);
+        // Mientras el otro certificado espera no hay evidencia nueva (solo la crea la decisión del Cliente): es el control.
+        Dar(pilar, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 11, 2), ConclusionAptitud.NoApto, asignar: false);
         if (nuevo == "rechazado")
             _evidencias.Last().Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "Certificado de otra persona", _usuario, Ahora.UtcDateTime);
 

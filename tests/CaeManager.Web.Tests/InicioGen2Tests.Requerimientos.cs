@@ -33,15 +33,56 @@ public partial class InicioGen2Tests
             estadoDocumento: estado, veredicto: new VeredictoRequerimientoTecDto(
                 EstadoVeredictoTec.Aceptada, null, DateTime.UtcNow, Guid.NewGuid()));
 
-    private sealed class FiltroTec(bool esTec) : IEsTenantTecInbound
+    private sealed class FiltroTec(bool esTec, Task<bool>? respuesta = null) : IEsTenantTecInbound
     {
         public int Consultas { get; private set; }
 
         public Task<bool> EsAsync(CancellationToken cancellationToken = default)
         {
             Consultas++;
-            return Task.FromResult(esTec);
+            return respuesta ?? Task.FromResult(esTec);
         }
+    }
+
+    private IRenderedComponent<Inicio> ConComprobacion(IEsTenantTecInbound filtro)
+    {
+        var registro = InboundServicios.Registrar(new ServiceCollection())
+            .Select(d => d.ImplementationInstance).OfType<ComponenteDeInicio>()
+            .Single(c => c.Componente == typeof(AvisoRequerimientosAlInicio));
+        Services.AddSingleton(registro);
+        Services.AddLogging();
+        Services.AddSingleton(filtro);
+        Services.AddSingleton<ISender>(new MediadorPorFuncion(_ => Array.Empty<RequerimientoTecDto>()));
+        return Renderizar(new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1 } },
+            rol: Roles.Administrador, cultura: "es-ES");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Antes_de_saber_si_es_una_contratista_el_Inicio_no_dice_que_no_hay_nada_pendiente(bool esTec)
+    {
+        var respuesta = new TaskCompletionSource<bool>();
+        var cut = ConComprobacion(new FiltroTec(esTec, respuesta.Task));
+
+        cut.Markup.Should().NotContain(NadaPendiente);
+
+        await cut.InvokeAsync(() => respuesta.SetResult(esTec));
+
+        cut.WaitForAssertion(() => Cierre(cut).Should().Be(NadaPendiente));
+    }
+
+    [Theory]
+    [InlineData(false, "No se han podido comprobar los documentos de tus contratos de acceso.")]
+    [InlineData(true, NadaPendiente)]
+    public void Si_falla_saber_si_es_una_contratista_el_Inicio_no_dice_que_no_hay_nada_pendiente(bool denegada, string cierre)
+    {
+        var filtro = new EsTenantTecPorContratoVinculado(new MediadorPorFuncion(
+            _ => throw (denegada ? new UnauthorizedAccessException() : new InvalidOperationException("Fallo"))));
+
+        var cut = ConComprobacion(filtro);
+
+        cut.WaitForAssertion(() => Cierre(cut).Should().Be(cierre));
     }
 
     private IRenderedComponent<Inicio> ConRequerimientos(IReadOnlyList<RequerimientoTecDto> filas,
@@ -171,7 +212,7 @@ public partial class InicioGen2Tests
         await cut.InvokeAsync(seleccion.Retirar);
 
         pendientes.Actual.Should().BeNull();
-        cambios.Should().Be(3, "comprobando, el recuento y la retirada");
+        cambios.Should().Be(5, "la espera, comprobando, el recuento, la respuesta y la retirada");
     }
 
     [Theory]

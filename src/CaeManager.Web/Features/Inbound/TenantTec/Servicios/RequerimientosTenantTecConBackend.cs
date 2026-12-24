@@ -18,6 +18,8 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// decide la consulta. El requerimiento conserva su estado y su vigencia hasta que el Tenant TCE gestione el
 /// nuevo (decisión del 2026-12-18), que llega en
 /// <see cref="RequerimientoTec.Sustituta"/>. Sin veredicto ni lectura vigente acreditada se muestra «Guardado».
+/// Con un documento a la espera de validar, lectura vigente y original identificado, la acción es
+/// <see cref="AccionRequerimientoTec.SubirOtro"/>.
 /// En la carga inicial, si falla la consulta de entrega se puede seguir subiendo. Durante el refresco
 /// el fallo se propaga para conservar la última lista completa y espaciar los reintentos.
 /// </summary>

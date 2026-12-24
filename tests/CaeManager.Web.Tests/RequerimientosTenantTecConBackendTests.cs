@@ -273,14 +273,14 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         cut.Find("tbody tr").TextContent.Should().Contain("Validado").And.Contain("Vigente");
         cut.Find("tbody .req-nombre").Click();
         cut.WaitForAssertion(() => cut.Find("[role=dialog] [data-sustituta]").TextContent.Should().Contain("Estado del otro documento · Pendiente de validar")
-            .And.Contain("Mientras Logística Delta Sur S.A. no valide el nuevo, el documento validado sigue contando, como máximo hasta el 04/03/2027."));
+            .And.Contain("Mientras Logística Delta Sur S.A. no valide el nuevo, el documento validado sigue contando, como máximo hasta el 04/03/2027. El nuevo lo revisará cada empresa que pida este documento."));
     }
 
     [Theory]
-    [InlineData(EstadoDocumento.Vigente, true, "Mientras Logística Delta Sur S.A. no valide el nuevo, el documento validado sigue contando, como máximo hasta el 04/03/2027.")]
-    [InlineData(EstadoDocumento.SinCaducidad, false, "Mientras Logística Delta Sur S.A. no valide el nuevo, el documento validado sigue contando, salvo que caduque antes.")]
-    [InlineData(EstadoDocumento.Vigente, false, "Mientras Logística Delta Sur S.A. no valide el nuevo, el documento validado sigue contando, salvo que caduque antes.")]
-    [InlineData(EstadoDocumento.Vencido, true, "El documento validado ya no acredita su vigencia. El nuevo contará cuando Logística Delta Sur S.A. lo valide.")]
+    [InlineData(EstadoDocumento.Vigente, true, "Mientras Logística Delta Sur S.A. no valide el nuevo, el documento validado sigue contando, como máximo hasta el 04/03/2027. El nuevo lo revisará cada empresa que pida este documento.")]
+    [InlineData(EstadoDocumento.SinCaducidad, false, "Mientras Logística Delta Sur S.A. no valide el nuevo, el documento validado sigue contando, salvo que caduque antes. El nuevo lo revisará cada empresa que pida este documento.")]
+    [InlineData(EstadoDocumento.Vigente, false, "Mientras Logística Delta Sur S.A. no valide el nuevo, el documento validado sigue contando, salvo que caduque antes. El nuevo lo revisará cada empresa que pida este documento.")]
+    [InlineData(EstadoDocumento.Vencido, true, "El documento validado ya no acredita su vigencia. El nuevo contará cuando Logística Delta Sur S.A. lo valide. El nuevo lo revisará cada empresa que pida este documento.")]
     public void Al_sustituir_un_Validado_el_formulario_dice_que_pasa_con_el_anterior(EstadoDocumento estado, bool conVencimiento, string aviso)
     {
         var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true,
@@ -447,6 +447,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     [InlineData("validado con otro rechazado")]
     [InlineData("vencido sin validar")]
     [InlineData("sin documento")]
+    [InlineData("a la espera")]
     public async Task El_formulario_identifica_el_mismo_original_que_envia_y_no_el_de_la_fila(string caso)
     {
         var deA = caso == "rechazado y subido el mismo día"
@@ -459,10 +460,12 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         };
         var validado = caso.StartsWith("validado", StringComparison.Ordinal);
         var rechazado = caso.StartsWith("rechazado", StringComparison.Ordinal);
-        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: validado || rechazado,
+        var aLaEspera = caso == "a la espera";
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: validado || rechazado || aLaEspera,
             veredicto: validado ? Aceptado() : rechazado ? RechazadoPor("Falta la firma.") : null) with
         {
-            OriginalRechazado = caso == "sin documento" ? null : b,
+            PendienteDeValidacion = aLaEspera ? b : null,
+            OriginalRechazado = caso == "sin documento" || aLaEspera ? null : b,
             RechazoIndependiente = validado ? RechazadoPor("Falta la firma.") with { DocumentoOrigenId = b.DocumentoId } : null,
         };
         var filas = new List<RequerimientoTecDto> { dto };
@@ -479,7 +482,8 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         Pintado().Should().Equal(esperado);
 
         // La lista se relee con el formulario abierto y la fila pasa a llevar otro original, con las fechas de A.
-        filas[0] = dto with { OriginalRechazado = new OriginalParaCorreccionTec(DocumentoOrigenId, Guid.NewGuid()) { Fechas = deA } };
+        var deAhora = new OriginalParaCorreccionTec(DocumentoOrigenId, Guid.NewGuid()) { Fechas = deA };
+        filas[0] = aLaEspera ? dto with { PendienteDeValidacion = deAhora } : dto with { OriginalRechazado = deAhora };
         await cut.InvokeAsync(() => cut.FindComponent<SubirDocumento>().Instance.OnSubidaTrasCierre.InvokeAsync());
         cut.WaitForAssertion(() => cut.FindComponent<SubirDocumento>().Instance.Requerimiento!.Original!.DocumentoId
             .Should().Be(DocumentoOrigenId, "control: la lista se ha releído"));
@@ -1154,8 +1158,8 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
             var cut = PantallaCon(PendienteDeValidar(aptitud), EstadoLecturaTenantTce.Lee, subir: true);
 
             cut.FindAll("[role=dialog] [data-aviso-sustituye-pendiente]").Should().ContainSingle().Which.TextContent.Should().Be(cultura == "es"
-                ? "Ya hay un documento subido. Si subes otro, lo sustituye y Logística Delta Sur S.A. tendrá que revisar el nuevo."
-                : "Ja hi ha un document pujat. Si en puges un altre, el substitueix i Logística Delta Sur S.A. haurà de revisar el nou.");
+                ? "Ya hay un documento subido. Si subes otro, lo sustituye y tendrá que revisarlo cada empresa que pida este documento."
+                : "Ja hi ha un document pujat. Si en puges un altre, el substitueix i l'haurà de revisar cada empresa que demani aquest document.");
             cut.FindAll("[role=dialog] [data-documento-sustituido]").Should().ContainSingle()
                 .Which.TextContent.Should().Contain("02/12/2026").And.Contain("01/12/2026");
             cut.FindAll("[role=dialog] [data-aviso-sustitucion]").Should().BeEmpty();

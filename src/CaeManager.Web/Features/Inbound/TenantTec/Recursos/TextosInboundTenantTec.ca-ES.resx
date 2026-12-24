@@ -916,13 +916,13 @@
     <value>Següent pendent: {0}</value>
   </data>
   <data name="SbSustituye" xml:space="preserve">
-    <value>Mentre {0} no validi el nou, el document validat continua comptant, tret que caduqui abans.</value>
+    <value>Mentre {0} no validi el nou, el document validat continua comptant, tret que caduqui abans. El nou el revisarà cada empresa que demani aquest document.</value>
   </data>
   <data name="SbSustituyeHasta" xml:space="preserve">
-    <value>Mentre {0} no validi el nou, el document validat continua comptant, com a màxim fins al {1}.</value>
+    <value>Mentre {0} no validi el nou, el document validat continua comptant, com a màxim fins al {1}. El nou el revisarà cada empresa que demani aquest document.</value>
   </data>
   <data name="SbSustituyeSinVigencia" xml:space="preserve">
-    <value>El document validat ja no acredita la seva vigència. El nou comptarà quan {0} el validi.</value>
+    <value>El document validat ja no acredita la seva vigència. El nou comptarà quan {0} el validi. El nou el revisarà cada empresa que demani aquest document.</value>
   </data>
   <data name="SbReemplazaSustituta" xml:space="preserve">
     <value>Ja has pujat un altre document que encara no està validat. Si en puges un de nou, el reemplaça.</value>
@@ -934,7 +934,7 @@
     <value>Document que se substitueix: pujat el {0}, emès el {1}.</value>
   </data>
   <data name="SbSustituyePendiente" xml:space="preserve">
-    <value>Ja hi ha un document pujat. Si en puges un altre, el substitueix i {0} haurà de revisar el nou.</value>
+    <value>Ja hi ha un document pujat. Si en puges un altre, el substitueix i l&apos;haurà de revisar cada empresa que demani aquest document.</value>
   </data>
   <data name="SbTitulo" xml:space="preserve">
     <value>Puja un document</value>

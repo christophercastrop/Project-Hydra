@@ -2121,8 +2121,8 @@ public class SubirDocumentoRequerimientoTecCommandTests
     }
 
     /// <summary>
-    /// La aceptación de un certificado de aptitud no llega a la Empresa contratista (la calla la función de veredictos), así que
-    /// este recorrido es el mismo esté o no validado el que se sustituye.
+    /// La aceptación de un certificado de aptitud no llega a la Empresa contratista (la calla la función de veredictos): su fila
+    /// no distingue el validado del que espera. Aquí se recorre el que aún no está validado.
     /// </summary>
     [Fact]
     public async Task Sustituir_un_certificado_de_aptitud_a_la_espera_deja_uno_solo_vigente_y_la_fila_sigue_igual()

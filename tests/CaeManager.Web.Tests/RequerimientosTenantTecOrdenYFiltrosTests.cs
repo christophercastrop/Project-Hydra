@@ -114,6 +114,18 @@ public sealed class RequerimientosTenantTecOrdenYFiltrosTests : BunitContext
     }
 
     [Fact]
+    public void Poder_subir_otro_documento_no_lo_pone_por_gestionar_ni_lo_marca_como_urgente()
+    {
+        var cut = Pintar(Fila("A validar", EstadoRequerimientoTec.PendienteDeValidar, accion: AccionRequerimientoTec.SubirOtro));
+
+        Nombres(cut).Should().BeEmpty();
+        cut.Markup.Should().Contain("No te queda nada por gestionar");
+        VerTodos(cut);
+        cut.FindAll("tbody .req-accion button").Should().ContainSingle()
+            .Which.ClassList.Should().NotContain(c => c.Contains("primario"));
+    }
+
+    [Fact]
     public void Un_documento_Guardado_no_quita_de_Por_gestionar_lo_que_vence()
     {
         // «Guardado» es que el Cliente todavía no puede leerlo: no hay nadie validándolo.

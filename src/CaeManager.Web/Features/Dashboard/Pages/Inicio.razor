@@ -131,6 +131,10 @@
                     <a class="inicio-cierre-enlace" href="@pendiente.Ruta">@pendiente.TextoEnlace →</a>
                 </div>
             }
+            else if (sinAtencion && PendientesDeModulos.SinRespuesta)
+            {
+                @* Un módulo aún no sabe si tiene algo pendiente: no se adelanta ni el cierre ni una cola vacía. *@
+            }
             else if (sinAtencion)
             {
                 @* Cierre verificado (DDL-071): "nada pendiente" solo tranquiliza si dice
