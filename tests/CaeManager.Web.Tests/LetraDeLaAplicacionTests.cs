@@ -20,10 +20,12 @@ public class LetraDeLaAplicacionTests
     [Fact]
     public void La_precarga_y_la_regla_piden_la_misma_url_con_huella()
     {
-        var app = File.ReadAllText(Path.Combine(Web(), "Components", "App.razor"));
+        var app = Regex.Replace(File.ReadAllText(Path.Combine(Web(), "Components", "App.razor")), @"@\*.*?\*@", string.Empty, RegexOptions.Singleline);
 
         app.Should().Contain($"<link rel=\"preload\" href=\"@Assets[\"{Fichero}\"]\" as=\"font\" type=\"font/woff2\" crossorigin />");
-        app.Should().Contain($"src: url('@Assets[\"{Fichero}\"]') format('woff2');");
+        var regla = Regex.Match(app, @"<style>\s*@@font-face\s*\{([^}]*)\}\s*</style>").Groups[1].Value;
+        regla.Should().Contain("font-family: 'Inter';").And.Contain("font-weight: 400 700;").And.Contain("font-display: swap;");
+        regla.Should().Contain($"src: url('@Assets[\"{Fichero}\"]') format('woff2');");
     }
 
     [Fact]
@@ -41,7 +43,7 @@ public class LetraDeLaAplicacionTests
     {
         var tokens = File.ReadAllText(Path.Combine(Web(), "wwwroot", "css", "tokens.css"));
 
-        tokens.Should().Contain("--font-family: 'Inter', 'Inter respaldo',");
-        Regex.Matches(tokens, @"@font-face\s*\{[^}]*'Inter respaldo'[^}]*size-adjust:[^}]*\}").Should().HaveCount(2);
+        tokens.Should().Contain("--font-family: 'Inter', 'Inter respaldo', 'Inter respaldo Arial',");
+        Regex.Matches(tokens, @"@font-face\s*\{[^}]*'Inter respaldo(?: Arial)?'[^}]*size-adjust:[^}]*\}").Should().HaveCount(4);
     }
 }

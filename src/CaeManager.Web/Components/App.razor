@@ -12,7 +12,8 @@
     <ResourcePreloader />
     <script src="@Assets["js/menu-lateral-inicio.js"]"></script>
     @* Inter va aquí y no en tokens.css: solo @Assets da la URL con huella, que el navegador guarda sin volver a preguntar.
-       La precarga y la regla tienen que pedir la misma URL, o se descargaría dos veces. *@
+       La precarga y la regla tienen que pedir la misma URL, o se descargaría dos veces.
+       El acceso usa otra letra: ahí la precarga adelanta la descarga para la pantalla siguiente. *@
     <link rel="preload" href="@Assets["fonts/InterVariable-latino.woff2"]" as="font" type="font/woff2" crossorigin />
     <style>
         @@font-face {
