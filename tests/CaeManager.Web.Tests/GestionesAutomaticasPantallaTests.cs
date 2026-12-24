@@ -1241,6 +1241,10 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
                 case CaeManager.Application.Configuracion.Commands.GuardarFiltro.GuardarFiltroCommand:
                     Enviados.Add(request);
                     return Responder<TResponse>(Result.Exito(Guid.NewGuid()));
+                case CaeManager.Application.Configuracion.Commands.EliminarFiltroGuardado.EliminarFiltroGuardadoCommand borrado:
+                    Enviados.Add(borrado);
+                    FiltrosGuardados.RemoveAll(f => f.Id == borrado.Id);
+                    return Responder<TResponse>(Result.Exito());
                 case CaeManager.Application.Configuracion.Commands.GuardarVistaRecordada.GuardarVistaRecordadaCommand
                     or CaeManager.Application.Configuracion.Commands.OlvidarVistaRecordada.OlvidarVistaRecordadaCommand:
                     Enviados.Add(request);

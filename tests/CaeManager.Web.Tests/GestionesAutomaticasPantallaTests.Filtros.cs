@@ -1,12 +1,14 @@
 using System.Web;
 using Bunit;
 using CaeManager.Application.Configuracion;
+using CaeManager.Application.Configuracion.Commands.EliminarFiltroGuardado;
 using CaeManager.Application.Configuracion.Commands.GuardarFiltro;
 using CaeManager.Application.Configuracion.Commands.GuardarVistaRecordada;
 using CaeManager.Application.Configuracion.Commands.OlvidarVistaRecordada;
 using CaeManager.Application.Configuracion.Queries;
 using CaeManager.Application.Gestiones.Queries.GestionesAutomaticas;
 using CaeManager.Domain.Gestiones;
+using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Gestiones.Pages;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components;
@@ -143,6 +145,48 @@ public partial class GestionesAutomaticasPantallaTests
         Filas(cut, filas);
         ParametrosDeLaUrl().GetValueOrDefault("estado").Should().Be(estado);
         ParametrosDeLaUrl().Should().NotContainKey("origen", "lo que el filtro no trae se quita");
+    }
+
+    [Theory]
+    [InlineData(null, "q", "Laura")] // sin pastilla: el buscador
+    [InlineData("Origen", "origen", nameof(OrigenGestionAutomatica.AltaDocumento))]
+    [InlineData("Empresa gestionada", "empresa", "44444444-4444-4444-4444-444444444444")]
+    [InlineData("Plataforma", "plataforma", "CTAIMA")]
+    public async Task Listado_cambiar_la_busqueda_o_una_pastilla_escribe_su_parametro_en_la_URL(string? pastilla, string parametro, string valor)
+    {
+        var cut = Abrir(Montar());
+        Filas(cut, 2);
+        Task Cambiar(string nuevo) => pastilla is null
+            ? cut.InvokeAsync(() => cut.FindComponent<BarraFiltros>().Instance.BusquedaChanged.InvokeAsync(nuevo))
+            : Elegir(cut, pastilla, nuevo);
+
+        await Cambiar(valor);
+
+        ParametrosDeLaUrl().Should().BeEquivalentTo(new Dictionary<string, string> { [parametro] = valor });
+
+        await Cambiar(string.Empty);
+
+        ParametrosDeLaUrl().Should().BeEmpty("lo que está en su valor de inicio no se escribe");
+    }
+
+    [Fact]
+    public async Task Listado_borrar_un_filtro_guardado_pide_confirmacion_y_lo_borra()
+    {
+        var m = Montar();
+        var filtro = new FiltroGuardadoDto(Guid.NewGuid(), "Cerradas", "{\"estado\":\"Cerrada\"}", DateTime.UtcNow);
+        m.FiltrosGuardados.Add(filtro);
+        var cut = Abrir(m);
+
+        await cut.Find(".barra-filtros-pastillas .menu-acciones-disparador-pastilla[aria-label='Filtros guardados']")
+            .ClickAsync(new MouseEventArgs());
+        await cut.Find(".barra-filtros-pastillas .menu-filtro-guardado-borrar").ClickAsync(new MouseEventArgs());
+
+        m.Enviados.OfType<EliminarFiltroGuardadoCommand>().Should().BeEmpty("pulsar el aspa solo pide confirmación");
+
+        await cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Borrar filtro").ClickAsync(new MouseEventArgs());
+
+        m.Enviados.OfType<EliminarFiltroGuardadoCommand>().Should().Equal([new EliminarFiltroGuardadoCommand(filtro.Id)]);
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
     }
 
     [Fact]
