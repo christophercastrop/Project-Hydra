@@ -331,7 +331,7 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
         cut.Find(".cabecera-pagina-titular [data-estado-gestion]").TextContent.Should().Be("En curso");
         cut.Find(".cabecera-pagina-descripcion [data-origen]").TextContent.Should().StartWith("Nació al renovar");
         cut.Find("header.cabecera-pagina .acciones-cabecera [data-ver-documento]").GetAttribute("href").Should().Be($"documentos/{DocumentoId}");
-        cut.FindAll("header.cabecera-pagina .acciones-cabecera .gp-boton-primario, header.cabecera-pagina .acciones-cabecera button.boton-primario")
+        cut.FindAll("header.cabecera-pagina .acciones-cabecera .boton-primario")
             .Should().BeEmpty("la cabecera no lleva un primario: el de la pantalla es el del pie del paso abierto");
     }
 
@@ -1101,12 +1101,12 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
         var cut = Detallar(m, Detalle(pasos));
 
         cut.FindAll("[role='menu']").Should().BeEmpty();
-        cut.Find(".gp-menu-boton").Click();
+        cut.Find(".acciones-cabecera .menu-acciones-disparador").Click();
 
-        cut.Find("[data-menu-centro]").GetAttribute("href").Should().Be($"centros/{pasos[0].CentroId}");
-        cut.Find("[data-menu-centro]").TextContent.Should().Be("Ver en Centro 360 · Planta Norte");
-        cut.Find("[data-menu-titular]").GetAttribute("href").Should().Be($"trabajadores/{TrabajadorId}");
-        cut.Find("[data-menu-titular]").TextContent.Should().Be("Ver ficha de Laura Gil Pardo");
+        cut.Find(".gp-menu-centro").GetAttribute("href").Should().Be($"centros/{pasos[0].CentroId}");
+        cut.Find(".gp-menu-centro").TextContent.Should().Be("Ver en Centro 360 · Planta Norte");
+        cut.Find(".gp-menu-titular").GetAttribute("href").Should().Be($"trabajadores/{TrabajadorId}");
+        cut.Find(".gp-menu-titular").TextContent.Should().Be("Ver ficha de Laura Gil Pardo");
     }
 
     [Fact]
@@ -1118,8 +1118,8 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
         var cut = Detallar(m, d);
 
         cut.Find("[data-campo='GpCampoCif']").TextContent.Should().Contain("CIF del titular").And.Contain("B50331406");
-        cut.Find(".gp-menu-boton").Click();
-        cut.Find("[data-menu-titular]").GetAttribute("href").Should().Be($"empresas/{EmpresaId}");
+        cut.Find(".acciones-cabecera .menu-acciones-disparador").Click();
+        cut.Find(".gp-menu-titular").GetAttribute("href").Should().Be($"empresas/{EmpresaId}");
     }
 
     // ---------- detalle: estados de pantalla ----------
