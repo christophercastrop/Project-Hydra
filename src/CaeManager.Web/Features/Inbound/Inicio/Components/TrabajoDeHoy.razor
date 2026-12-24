@@ -1,91 +1,117 @@
+@using System.Globalization
 @using CaeManager.Application.Inbound.Autorizacion
+@using CaeManager.Application.Inbound.ContratosAcceso.Informes
+@using CaeManager.Domain.Common
 @using CaeManager.Web.Features.Inbound.Inicio.Recursos
 @using CaeManager.Web.Features.Inbound.Validacion
-@using CaeManager.Web.Features.Inbound.Validacion.Recursos
+@using MediatR
 @using Microsoft.Extensions.Localization
 @implements IDisposable
 @inject IStringLocalizer<TextosInicioInbound> Textos
-@inject IStringLocalizer<TextosValidacionInbound> TextosValidacion
 @inject ILineaInboundVigente Linea
 @inject IAutorizacionInbound Autorizacion
 @inject PuertaAccesoDatos Puerta
 @inject Microsoft.Extensions.Options.IOptions<OpcionesValidacionInbound> Opciones
-@inject IServicioValidacionInbound Validacion
-@inject ColaEnCursoValidacion ColaEnCurso
-@inject NavigationManager Navegacion
+@inject ISender Mediador
 @inject ILogger<TrabajoDeHoy> Registro
 @inject IAlertaOperativa Alerta
 
+@* «Tu trabajo de hoy»: las cuatro tareas del día, en orden. Las cifras salen de ObtenerInicioInboundQuery, filtrada por el
+   Tenant y el alcance de quien mira; pedirla lee la cola de validación y deja en el Tenant propietario la misma traza que
+   abrir su listado. Una cifra que no se ha podido calcular no se pinta. La tarea del correo no tiene cifra ni botón: no hay
+   consulta ni pantalla de correo para quien valida. *@
 @if (_visible)
 {
-    <Tarjeta Titulo="@Textos["Titulo"]">
-        <div class="acciones-validacion">
-            <Boton Variante="VarianteBoton.Secundario" Href="/inbound/validacion">
-                <Icono Nombre="seleccion" /> @Textos["PorValidar"]
-            </Boton>
-            <Boton Variante="VarianteBoton.Primario" Cargando="_abriendo" OnClick="EmpezarAsync">
-                @TextosValidacion["EmpezarValidacion"]
-            </Boton>
-            <span role="status">@_mensaje</span>
-        </div>
-    </Tarjeta>
+    <section class="in-hoy" aria-labelledby="in-hoy-titulo">
+        <h2 id="in-hoy-titulo" class="in-titulo">@Textos["Titulo"]</h2>
+        <p class="in-subtitulo">@Textos["Subtitulo", DiaDeNegocio.Hoy().ToString("M", CultureInfo.CurrentCulture)]</p>
+        <ol class="in-pasos" aria-label="@Textos["ListaAria"]">
+            <li class="in-paso in-actual" aria-current="step">
+                <span class="in-n" aria-hidden="true">1</span>
+                <div class="in-txt">
+                    <h3>@Textos["Paso1Titulo"]</h3>
+                    <p><Badge Tono="TonoBadge.Info" Tamano="TamanoBadge.Pequeno">@Textos["EnCurso"]</Badge> @Textos["Paso1Detalle"]</p>
+                </div>
+                <SoloConEscritura>
+                    <Boton Variante="VarianteBoton.Primario" Href="/inbound/contratos?alta=true">
+                        <Icono Nombre="mas" Tamano="TamanoIcono.Pequeno" /> @Textos["Paso1Accion"]
+                    </Boton>
+                </SoloConEscritura>
+            </li>
+            <li class="in-paso">
+                <span class="in-n" aria-hidden="true">2</span>
+                <div class="in-txt">
+                    <h3>@Textos["Paso2Titulo"]</h3>
+                    @if (_cifras?.DocumentosPorValidar is { } documentos)
+                    {
+                        <p data-cifra="documentos">@Contar(documentos, "Paso2Ninguno", "Paso2Uno", "Paso2Varios")</p>
+                    }
+                </div>
+                <Boton Variante="VarianteBoton.Secundario" Href="/inbound/validacion">
+                    <Icono Nombre="documentos" Tamano="TamanoIcono.Pequeno" /> @Textos["Paso2Accion"]
+                </Boton>
+            </li>
+            <li class="in-paso">
+                <span class="in-n" aria-hidden="true">3</span>
+                <div class="in-txt">
+                    <h3>@Textos["Paso3Titulo"]</h3>
+                </div>
+            </li>
+            <li class="in-paso">
+                <span class="in-n" aria-hidden="true">4</span>
+                <div class="in-txt">
+                    <h3>@Textos["Paso4Titulo"]</h3>
+                    @if (EmpresasAReclamar is { } empresas)
+                    {
+                        <p data-cifra="reclamaciones">@Contar(empresas, "Paso4Ninguna", "Paso4Una", "Paso4Varias")</p>
+                    }
+                </div>
+                <Boton Variante="VarianteBoton.Secundario" Href="/inbound/documentacion-pendiente">
+                    <Icono Nombre="enviar" Tamano="TamanoIcono.Pequeno" /> @Textos["Paso4Accion"]
+                </Boton>
+            </li>
+        </ol>
+    </section>
 }
 
 @code {
     private readonly CancellationTokenSource _salida = new();
     private bool _visible;
-    private bool _abriendo;
-    private string? _mensaje;
+    private InicioInboundDto? _cifras;
 
-    protected override async Task OnInitializedAsync() =>
-        _visible = await PuedeValidarAsync(_salida.Token);
+    /// <summary>Con Participaciones sin valorar, un cero no afirma que no haya nada que reclamar: no se enseña.</summary>
+    private int? EmpresasAReclamar => _cifras?.Reclamaciones is { } r && (r.EmpresasConPendientes > 0 || r.ParticipacionesSinValorar == 0)
+        ? r.EmpresasConPendientes
+        : null;
 
-    private async Task<bool> PuedeValidarAsync(CancellationToken token) =>
-        Opciones.Value.Habilitado && await Linea.EstaVigenteAsync(token)
-        && await Puerta.EjecutarAsync(async () =>
-            await Autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, token)
-            && await Autorizacion.TieneAsync(CapacidadInbound.ValidarInbound, token), token);
-
-    private async Task EmpezarAsync()
+    protected override async Task OnInitializedAsync()
     {
-        if (!_visible || _abriendo)
+        var token = _salida.Token;
+        _visible = Opciones.Value.Habilitado && await Linea.EstaVigenteAsync(token)
+            && await Puerta.EjecutarAsync(async () =>
+                await Autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, token)
+                && await Autorizacion.TieneAsync(CapacidadInbound.ValidarInbound, token), token);
+        if (!_visible)
             return;
 
-        _abriendo = true;
-        _mensaje = null;
-        var token = _salida.Token;
         try
         {
-            _visible = await PuedeValidarAsync(token);
-            if (!_visible || token.IsCancellationRequested)
-                return;
-
-            // Solo al pulsar: leer la cola materializa veredictos y registra lecturas entre Tenants.
-            var respuesta = await Validacion.ObtenerColaAsync(cancellationToken: token);
-            if (token.IsCancellationRequested)
-                return;
-
-            if (!respuesta.Aceptada)
-            {
-                _mensaje = respuesta.Disponible ? TextosValidacion["ErrorCargaCola"] : TextosValidacion["ColaNoDisponible"];
-                return;
-            }
-
-            if (!ColaEnCurso.AbrirPrimero(respuesta.Valor!.Ids, Navegacion))
-                _mensaje = TextosValidacion["ColaVacia"];
+            _cifras = await Puerta.EjecutarAsync(() => Mediador.Send(new ObtenerInicioInboundQuery(), token), token);
         }
         catch (Exception error) when (!token.IsCancellationRequested)
         {
             var diagnostico = DiagnosticoExcepcion.Describir(error);
-            Registro.LogError("No se pudo abrir la cola de validación Inbound desde el Inicio. {Diagnostico}", diagnostico);
-            Alerta.CapturarExcepcionSinMensaje(error, "Inbound.Inicio.ColaNoAbierta");
-            _mensaje = TextosValidacion["ErrorCargaCola"];
+            Registro.LogError("No se pudieron calcular las cifras del Inicio Inbound. {Diagnostico}", diagnostico);
+            Alerta.CapturarExcepcionSinMensaje(error, "Inbound.Inicio.CifrasNoCalculadas");
         }
-        finally
+        catch (OperationCanceledException)
         {
-            _abriendo = false;
+            // Se salió de la pantalla: no queda nada que pintar.
         }
     }
+
+    private LocalizedString Contar(int total, string ninguno, string uno, string varios) =>
+        total == 0 ? Textos[ninguno] : total == 1 ? Textos[uno] : Textos[varios, total];
 
     public void Dispose()
     {

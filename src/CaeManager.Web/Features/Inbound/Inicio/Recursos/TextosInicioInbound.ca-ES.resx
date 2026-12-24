@@ -9,7 +9,55 @@
   <data name="Titulo" xml:space="preserve">
     <value>La teva feina d’avui</value>
   </data>
-  <data name="PorValidar" xml:space="preserve">
-    <value>Veure documents per validar</value>
+  <data name="Subtitulo" xml:space="preserve">
+    <value>{0}. Quatre passos, en l’ordre en què els fas cada matí.</value>
+  </data>
+  <data name="ListaAria" xml:space="preserve">
+    <value>Passos d’avui</value>
+  </data>
+  <data name="EnCurso" xml:space="preserve">
+    <value>En curs</value>
+  </data>
+  <data name="Paso1Titulo" xml:space="preserve">
+    <value>Alta d’Empresa contractista o assignació de Treballadors</value>
+  </data>
+  <data name="Paso1Detalle" xml:space="preserve">
+    <value>Dona d’alta el contracte d’una Empresa contractista o assigna els seus Treballadors.</value>
+  </data>
+  <data name="Paso1Accion" xml:space="preserve">
+    <value>Donar d’alta el contracte</value>
+  </data>
+  <data name="Paso2Titulo" xml:space="preserve">
+    <value>Validar els documents de la cua</value>
+  </data>
+  <data name="Paso2Ninguno" xml:space="preserve">
+    <value>No et queda res per validar.</value>
+  </data>
+  <data name="Paso2Uno" xml:space="preserve">
+    <value>1 document per validar.</value>
+  </data>
+  <data name="Paso2Varios" xml:space="preserve">
+    <value>{0} documents per validar.</value>
+  </data>
+  <data name="Paso2Accion" xml:space="preserve">
+    <value>Obrir la cua de validació</value>
+  </data>
+  <data name="Paso3Titulo" xml:space="preserve">
+    <value>Respondre el correu de les Empreses contractistes</value>
+  </data>
+  <data name="Paso4Titulo" xml:space="preserve">
+    <value>Reclamar documentació</value>
+  </data>
+  <data name="Paso4Ninguna" xml:space="preserve">
+    <value>Cap Empresa contractista té documents pendents de pujar o vençuts.</value>
+  </data>
+  <data name="Paso4Una" xml:space="preserve">
+    <value>1 Empresa contractista amb documents pendents de pujar o vençuts.</value>
+  </data>
+  <data name="Paso4Varias" xml:space="preserve">
+    <value>{0} Empreses contractistes amb documents pendents de pujar o vençuts.</value>
+  </data>
+  <data name="Paso4Accion" xml:space="preserve">
+    <value>Veure què cal reclamar</value>
   </data>
 </root>
