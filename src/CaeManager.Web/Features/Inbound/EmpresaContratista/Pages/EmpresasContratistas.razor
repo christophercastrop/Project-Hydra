@@ -92,7 +92,7 @@
         {
             <TarjetaListado>
                 <Contenido>
-                    <table class="tabla-datos" aria-label="@Textos["Titulo"]">
+                    <table class="tabla-datos ec-tabla" aria-label="@Textos["Titulo"]">
                         <thead><tr>
                             <th scope="col">@Textos["ColEmpresa"]</th>
                             <th scope="col">@Textos["ColContratos"]</th>
@@ -124,8 +124,8 @@
                                         <div class="inbound-secundario">@string.Join(" · ", fila.Centros)</div>
                                     }
                                 </td>
-                                <td data-trabajadores="">@(fila.Trabajadores?.ToString() ?? "—")</td>
-                                <td>
+                                <td data-trabajadores="" data-rotulo="@Textos["ColTrabajadores"]">@(fila.Trabajadores?.ToString() ?? "—")</td>
+                                <td data-rotulo="@Textos["ColCumplimiento"]">
                                     @if (fila.Porcentaje is { } porcentaje)
                                     {
                                         <BarraCumplimiento Porcentaje="porcentaje" Texto="@($"{porcentaje} %")" Etiqueta="@($"{porcentaje} %")" />
@@ -146,7 +146,7 @@
                                         @("—")
                                     }
                                 </td>
-                                <td><Boton360 Nombre="@Nombre(fila.Empresa)" OnClick="() => _ficha = fila.Empresa.Id" /></td>
+                                <td class="ec-ficha"><Boton360 Nombre="@Nombre(fila.Empresa)" OnClick="() => _ficha = fila.Empresa.Id" /></td>
                             </tr>
                         }
                         </tbody>

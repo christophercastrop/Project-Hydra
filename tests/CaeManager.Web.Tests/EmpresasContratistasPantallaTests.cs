@@ -171,6 +171,20 @@ public class EmpresasContratistasPantallaTests : BunitContext
         ficha.TextContent.Should().NotContain("Solo consulta");
     }
 
+    // En móvil la fila se recoloca como ficha (ListasInboundEnMovilCssTests): el CSS se apoya en estas clases y rótulos.
+    [Fact]
+    public async Task La_fila_marca_la_celda_del_boton_de_ficha_y_rotula_las_cifras_sin_cabecera()
+    {
+        var cut = Pintar(Empresa(ConContrato, "Montajes Moncayo S.L."));
+        cut.WaitForAssertion(() => cut.FindAll("tr[data-empresa]").Should().HaveCount(1));
+
+        cut.Find("table").ClassList.Should().Contain("ec-tabla");
+        cut.FindAll("tr[data-empresa] td[data-rotulo]").Select(td => td.GetAttribute("data-rotulo"))
+            .Should().Equal("Trabajadores", "Cumplimiento");
+        await cut.Find("tr[data-empresa] td.ec-ficha button").ClickAsync(new MouseEventArgs());
+        cut.Find("[role=dialog] [data-pieza=ficha-empresa-contratista]").Should().NotBeNull();
+    }
+
     [Fact]
     public void Sin_Empresas_no_ofrece_filtros()
     {

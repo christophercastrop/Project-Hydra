@@ -34,7 +34,6 @@
   <data name="EmpresaNoDisponible" xml:space="preserve"><value>Empresa no disponible</value></data>
   <data name="CentroNoDisponible" xml:space="preserve"><value>Centre no disponible</value></data>
   <data name="AbrirFicha" xml:space="preserve"><value>Obre la fitxa de {0}</value></data>
-  <data name="Cerrar" xml:space="preserve"><value>Tancar</value></data>
   <data name="FichaCif" xml:space="preserve"><value>CIF o NIF</value></data>
   <data name="FichaActividad" xml:space="preserve"><value>Activitat (CNAE)</value></data>
   <data name="FichaSpa" xml:space="preserve"><value>Servei de prevenció aliè (SPA)</value></data>

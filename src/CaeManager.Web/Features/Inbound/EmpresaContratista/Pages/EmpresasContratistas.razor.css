@@ -1,0 +1,72 @@
+/* Móvil: con 860 px de mínimo el botón de la ficha y el estado quedaban fuera de la pantalla. Como en el listado de
+   Trabajadores, cada fila pasa a ser una ficha: la Empresa y su botón en la primera línea y el resto debajo. */
+@media (max-width: 767px) {
+    /* lista-design.css (.lista-design.lista-design .tarjeta-listado-contenido > *) fija ese mínimo: se gana con más especificidad. */
+    .lista-design.lista-design .tarjeta-listado-contenido > .ec-tabla {
+        min-width: 0;
+    }
+
+    .ec-tabla thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+    }
+
+    .ec-tabla tbody {
+        display: block;
+    }
+
+    .ec-tabla tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: var(--space-2) var(--space-3);
+        padding: var(--space-3);
+        border-bottom: 1px solid var(--color-fila-divisor);
+    }
+
+    .ec-tabla tbody tr:last-child {
+        border-bottom: none;
+    }
+
+    .ec-tabla tbody td {
+        grid-column: 1 / -1;
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    .ec-tabla tbody td:first-child {
+        grid-column: 1;
+        grid-row: 1;
+    }
+
+    .ec-tabla tbody td.ec-ficha {
+        grid-column: 2;
+        grid-row: 1;
+        align-self: start;
+    }
+
+    .ec-tabla tbody td.col-estado {
+        width: auto;
+        max-width: none;
+    }
+
+    /* Sin cabecera a la vista, la cifra de Trabajadores y el cumplimiento necesitan su rótulo. */
+    .ec-tabla tbody td[data-rotulo]::before {
+        content: attr(data-rotulo) ": ";
+        color: var(--color-text-muted);
+    }
+
+    /* El resalte va en la ficha entera, no en cada bloque. */
+    .ec-tabla tbody tr:hover {
+        background-color: var(--color-fila-hover);
+    }
+
+    .ec-tabla tbody tr:hover td {
+        background-color: transparent;
+    }
+}
