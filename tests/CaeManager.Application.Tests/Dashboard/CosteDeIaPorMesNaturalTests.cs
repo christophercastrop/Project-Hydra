@@ -1,5 +1,6 @@
 using CaeManager.Application.Dashboard;
 using CaeManager.Application.Dashboard.Queries;
+using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.DocumentosIa;
 using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Domain.DocumentosIa;
