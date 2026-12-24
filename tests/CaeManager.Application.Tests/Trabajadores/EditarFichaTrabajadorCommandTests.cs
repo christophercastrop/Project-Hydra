@@ -5,6 +5,7 @@ using CaeManager.Application.Trabajadores.Commands.CrearTrabajador;
 using CaeManager.Application.Trabajadores.Commands.EditarFichaTrabajador;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Trabajadores;
@@ -109,6 +110,67 @@ public class EditarFichaTrabajadorCommandTests
         uow.VecesGuardado.Should().Be(0);
         t.Dni.Should().Be("12345678Z"); t.Nombre.Should().Be("Paula");
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_documento_de_la_papelera_solo_la_nombra_a_quien_alcanza_el_Tenant_entero(bool tenantEntero)
+    {
+        var t = Crear();
+        var repo = new TrabajadorRepositorioFalso { DnisEnPapelera = { "12345679S" } };
+        repo.Agregar(t);
+        var uow = new UnitOfWorkFalso();
+        var handler = ConRepositorio(repo, uow, tenantEntero ? new() : Acotado(t));
+        var comando = Comando(t) with { Nombre = "Marta", Documento = "12345679s" };
+
+        var enPapelera = await handler.Handle(comando, CancellationToken.None);
+        repo.DnisEnPapelera.Clear();
+        repo.Agregar(Trabajador.DeEmpresa(Guid.NewGuid(), "Otra", "Persona", "12345679S"));
+        var activo = await handler.Handle(comando, CancellationToken.None);
+
+        enPapelera.Error.Codigo.Should().Be("Trabajador.DniDuplicado");
+        activo.Error.Mensaje.Should().Be("Ya existe un trabajador con este documento de identidad.");
+        if (tenantEntero)
+            enPapelera.Error.Mensaje.Should().Be("Ya existe un Trabajador con ese documento en la papelera. Restáuralo.");
+        else
+            enPapelera.Error.Should().Be(activo.Error);
+        t.Nombre.Should().Be("Paula"); t.Dni.Should().Be("12345678Z");
+        uow.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Fuera_de_cartera_un_documento_de_la_papelera_no_se_llega_a_consultar()
+    {
+        var t = Crear();
+        var repo = new TrabajadorRepositorioFalso { DnisEnPapelera = { "12345679S" } };
+        repo.Agregar(t);
+
+        var resultado = await ConRepositorio(repo, new(), new(tieneAccesoTotal: false, trabajadorIdsVisibles: []))
+            .Handle(Comando(t) with { Documento = "12345679S" }, CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Trabajador.NoEncontrado");
+        repo.DnisConsultadosEnPapelera.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_documento_registrado_a_la_vez_por_otra_operacion_responde_como_duplicado()
+    {
+        var t = Crear();
+        var (handler, uow) = Montar(t);
+        uow.ExcepcionAlGuardar = new IdentidadDuplicadaException(IdentidadUnica.DocumentoTrabajador, new DbUpdateException());
+
+        var resultado = await handler.Handle(Comando(t) with { Documento = "12345679S" }, CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Trabajador.DniDuplicado");
+        resultado.Error.Mensaje.Should().Be("Ya existe un trabajador con este documento de identidad.");
+    }
+
+    private static AlcanceDatosServiceFalso Acotado(Trabajador t) =>
+        new(tieneAccesoTotal: false, trabajadorIdsVisibles: [t.Id], empresaIdsParaGestion: [t.EmpresaId!.Value]);
+
+    private static EditarFichaTrabajadorCommandHandler ConRepositorio(
+        TrabajadorRepositorioFalso repo, UnitOfWorkFalso uow, AlcanceDatosServiceFalso alcance) =>
+        new(repo, new Empresas.DelegacionEmpresaYOficioEmpresaTests.CatalogoFalso(), alcance, PoliticaNotaInternaPruebas.Con("GestorCae"), uow);
 
     [Fact]
     public async Task El_mismo_documento_normalizado_no_exige_gestion()

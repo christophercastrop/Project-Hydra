@@ -3,6 +3,7 @@ using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Trabajadores.Commands.CorregirDocumentoIdentidadTrabajador;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Trabajadores;
@@ -116,6 +117,48 @@ public class CorregirDocumentoIdentidadTrabajadorCommandTests
         resultado.Error!.Codigo.Should().Be("Trabajador.DniDuplicado");
         t.Dni.Should().Be(DniValido); uow.VecesGuardado.Should().Be(0);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_documento_de_la_papelera_solo_la_nombra_a_quien_alcanza_el_Tenant_entero(bool tenantEntero)
+    {
+        var t = Crear();
+        var alcance = tenantEntero ? new AlcanceDatosServiceFalso() : Acotado(t);
+        var (handler, uow, repo) = Montar(t, alcance); repo.DnisEnPapelera.Add(OtroDniValido);
+        var enPapelera = await handler.Handle(Comando(t, "00000000t"), CancellationToken.None);
+        repo.DnisEnPapelera.Clear(); repo.Agregar(Crear(OtroDniValido));
+        var activo = await handler.Handle(Comando(t, "00000000t"), CancellationToken.None);
+        enPapelera.Error.Codigo.Should().Be("Trabajador.DniDuplicado");
+        activo.Error.Mensaje.Should().Be("Ya existe un trabajador con este documento de identidad.");
+        if (tenantEntero)
+            enPapelera.Error.Mensaje.Should().Be("Ya existe un Trabajador con ese documento en la papelera. Restáuralo.");
+        else
+            enPapelera.Error.Should().Be(activo.Error);
+        t.Dni.Should().Be(DniValido); uow.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Fuera_de_cartera_un_documento_de_la_papelera_no_se_llega_a_consultar()
+    {
+        var t = Crear(); var (handler, _, repo) = Montar(t, new(tieneAccesoTotal: false, trabajadorIdsVisibles: []));
+        repo.DnisEnPapelera.Add(OtroDniValido);
+        (await handler.Handle(Comando(t, OtroDniValido), CancellationToken.None)).Error.Codigo.Should().Be("Trabajador.NoEncontrado");
+        repo.DnisConsultadosEnPapelera.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_documento_registrado_a_la_vez_por_otra_operacion_responde_como_duplicado()
+    {
+        var t = Crear(); var (handler, uow, _) = Montar(t);
+        uow.ExcepcionAlGuardar = new IdentidadDuplicadaException(IdentidadUnica.DocumentoTrabajador, new DbUpdateException());
+        var resultado = await handler.Handle(Comando(t, OtroDniValido), CancellationToken.None);
+        resultado.Error.Codigo.Should().Be("Trabajador.DniDuplicado");
+        resultado.Error.Mensaje.Should().Be("Ya existe un trabajador con este documento de identidad.");
+    }
+
+    private static AlcanceDatosServiceFalso Acotado(Trabajador t) =>
+        new(tieneAccesoTotal: false, trabajadorIdsVisibles: [t.Id], empresaIdsParaGestion: [t.EmpresaId!.Value]);
 
     [Theory]
     [InlineData("")]

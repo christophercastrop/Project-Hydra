@@ -954,6 +954,16 @@ public partial class CaeManagerDbContext(
         return true;
     }
 
+    /// <summary>La identidad única que ya consta en el Tenant propietario, por el nombre exacto del índice; <c>null</c> si es otro fallo.</summary>
+    private static IdentidadUnica? IdentidadQueChoca(DbUpdateException ex) =>
+        ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation } choque
+            ? choque.ConstraintName switch
+            {
+                "IX_Trabajadores_TenantId_Dni" => IdentidadUnica.DocumentoTrabajador,
+                _ => null
+            }
+            : null;
+
     private async Task<int> GuardarTraduciendoAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken)
     {
         try
@@ -984,6 +994,12 @@ public partial class CaeManagerDbContext(
             // ni persistir la auditoría de cambios que la base rechazó.
             ConcurrenciaContexto.DescartarLoteFallido(this);
             throw razonSocial ? new DatoEmpresaDuplicadoException(valores, true, ex) : new CifEmpresaDuplicadoException(valores, ex);
+        }
+        catch (DbUpdateException ex) when (IdentidadQueChoca(ex) is { } identidad)
+        {
+            // Igual que con la Empresa: la escritura fallida y su auditoría no se reintentan en un guardado posterior.
+            ConcurrenciaContexto.DescartarLoteFallido(this);
+            throw new IdentidadDuplicadaException(identidad, ex);
         }
         catch (DbUpdateException ex) when (EsRechazoDelDiaDeLaBaseEnAjustes(ex))
         {
