@@ -66,7 +66,7 @@
                 else
                 {
                     var noAptos = ContarPorEstado(_aptos, EstadoAptitudHoy.NoApto);
-                    <span class="inbound-kpi-valor">@(_aptos.Count - noAptos) <small class="cin-de">@Textos[_aptos.Count == 1 ? "DeTrabajador" : "DeTrabajadores", _aptos.Count]</small></span>
+                    <span class="inbound-kpi-valor">@ContarAptosHoy(_aptos) <small class="cin-de">@Textos[_aptos.Count == 1 ? "DeTrabajador" : "DeTrabajadores", _aptos.Count]</small></span>
                     @if (ProyeccionCompleta)
                     {
                         var enTolerancia = ContarPorEstado(_aptos, EstadoAptitudHoy.EnTolerancia);
@@ -287,7 +287,10 @@
                                         <a class="enlace-nombre-fila nombre-fila-entidad" href="@($"/inbound/contratos/{contrato.Id}")">@EmpresasDelContrato(fila)</a>
                                         @if (!string.IsNullOrWhiteSpace(fila.EmpresaCif) && EmpresasDelContrato(fila) == fila.EmpresaNombre)
                                         {
-                                            <div class="inbound-secundario">@fila.EmpresaCif</div>
+                                            <div class="inbound-secundario">
+                                                <BotonCopiar EnLinea="true" Valor="@fila.EmpresaCif" Texto="@fila.EmpresaCif"
+                                                             NombreAccesible="@Textos["CopiarCif", EmpresasDelContrato(fila)]" />
+                                            </div>
                                         }
                                     </td>
                                     <td>@(contrato.Tipo is { } tipo ? TextosContrato[ContratoAccesoUi.ClaveTipo(tipo)].Value : "—")</td>

@@ -198,6 +198,17 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
         CeldaEstado(cut).TextContent.Should().NotContain("Vencido");
     }
 
+    // En móvil la fila se recoloca como ficha (ListasInboundEnMovilCssTests): el CSS se apoya en estas clases.
+    [Fact]
+    public void La_fila_marca_la_tabla_y_la_celda_de_la_accion_para_recolocarlas_en_movil()
+    {
+        var fila = Fila(EstadoRequerimientoTec.PendienteDeSubir, VigenciaRequerimientoTec.SinVigencia) with { Accion = AccionRequerimientoTec.Subir, AdmiteSubida = true };
+        var cut = Pantalla(fila);
+
+        cut.Find("table").ClassList.Should().Contain("req-tabla");
+        cut.Find("tbody tr td.req-accion button").TextContent.Trim().Should().Be("Subir documento");
+    }
+
     [Fact]
     public void Pulsar_Subir_no_abre_ademas_el_detalle()
     {

@@ -51,7 +51,7 @@ public partial class InicioGen2Tests
     [InlineData(null, null, 0, null, null)]
     [InlineData(0, 0, 0, null, null)]
     [InlineData(1, 0, 2, "1 documento por validar.", null)]
-    [InlineData(2, 3, 2, "2 documentos por validar.", "3 Empresas contratistas con documentos sin subir, vencidos o rechazados.")]
+    [InlineData(2, 3, 2, "2 documentos por validar.", "3 Empresas contratistas con documentación pendiente.")]
     public void Una_cifra_que_no_se_puede_afirmar_no_se_pinta(
         int? documentos, int? empresas, int sinValorar, string? validar, string? reclamar)
     {
@@ -135,6 +135,23 @@ public partial class InicioGen2Tests
         var captura = alerta.CapturadasSinMensaje.Should().ContainSingle().Which;
         captura.Codigo.Should().Be("Inbound.Inicio.CifrasNoCalculadas");
         captura.Excepcion.Should().BeSameAs(error);
+    }
+
+    [Fact]
+    public void Una_cancelacion_ajena_a_salir_de_la_pantalla_no_se_registra_como_fallo()
+    {
+        var mediador = PrepararInicioInbound();
+        var registro = new RegistroQueCapturaTodo<TrabajoDeHoy>();
+        Services.AddSingleton<ILogger<TrabajoDeHoy>>(registro);
+        mediador.FalloInicioInbound = new OperationCanceledException();
+
+        var bloque = Renderizar(mediador).FindComponent<TrabajoDeHoy>();
+
+        bloque.FindAll("ol > li").Should().HaveCount(4);
+        mediador.ConsultasInicioInbound.Should().Be(1);
+        registro.Entradas.Should().BeEmpty();
+        Services.GetRequiredService<IAlertaOperativa>().Should().BeOfType<AlertaMudaDeInicio>()
+            .Which.CapturadasSinMensaje.Should().BeEmpty();
     }
 
     [Fact]
