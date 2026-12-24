@@ -184,7 +184,7 @@
     <value>No se muestra: menos de {0} conversaciones</value>
   </data>
   <data name="MapaCalorSinDatos" xml:space="preserve">
-    <value>Sense dades</value>
+    <value>Sense dades.</value>
   </data>
   <data name="ExportarSinRastro" xml:space="preserve">
     <value>No s'ha pogut exportar la taula: no s'ha pogut deixar constància de la descàrrega. Torna-ho a provar.</value>
@@ -499,7 +499,7 @@
     <value>{0} meses</value>
   </data>
   <data name="FranjaSinDatos" xml:space="preserve">
-    <value>Sense dades</value>
+    <value>Sense dades.</value>
   </data>
   <data name="CalendarioTitulo" xml:space="preserve">
     <value>Gestiones por día</value>
