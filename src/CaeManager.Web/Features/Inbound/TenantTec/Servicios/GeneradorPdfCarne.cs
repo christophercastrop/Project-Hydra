@@ -2,7 +2,6 @@ using CaeManager.Application.Inbound.CredencialesAcceso.Queries.ObtenerCarnesTec
 using CaeManager.Web.Reportes;
 using PdfSharp.Drawing;
 using PdfSharp.Pdf;
-using QRCoder;
 
 namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 

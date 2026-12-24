@@ -244,7 +244,7 @@ public sealed class TarjetaCarne(
         {
             var fuente = Fuente(actual, negrita);
             var bloque = new Bloque(GeneradorPdfCarne.Ajustar(graficos, texto, fuente, Pt(ancho)), actual);
-            var palabrasEnteras = texto.Split(' ').All(p => graficos.MeasureString(p, fuente).Width <= Pt(ancho));
+            var palabrasEnteras = texto.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(p => graficos.MeasureString(p, fuente).Width <= Pt(ancho));
             if (palabrasEnteras && bloque.Lineas.Count <= maximoLineas && bloque.Alto <= altoMaximo)
                 return bloque;
             if (actual > TextoMinimoMm)
