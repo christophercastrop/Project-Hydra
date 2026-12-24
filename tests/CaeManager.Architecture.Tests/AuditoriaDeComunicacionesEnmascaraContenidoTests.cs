@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using CaeManager.Application.Common;
 using CaeManager.Domain.Auditoria;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Contactos;
 using CaeManager.Domain.Reclamaciones;
@@ -46,6 +47,7 @@ public class AuditoriaDeComunicacionesEnmascaraContenidoTests
         { nameof(ContactoAgenda), [nameof(ContactoAgenda.Nombre), nameof(ContactoAgenda.Email), nameof(ContactoAgenda.Telefono), nameof(ContactoAgenda.Notas)] },
         { nameof(DeteccionTrabajador), [nameof(DeteccionTrabajador.Nombre), nameof(DeteccionTrabajador.Apellidos), nameof(DeteccionTrabajador.Dni)] },
         { nameof(ReclamacionDocumental), [nameof(ReclamacionDocumental.DestinatarioEmail)] },
+        { nameof(CanalGestionDocumental), [nameof(CanalGestionDocumental.EmailsDestinatarios)] },
     };
 
     [Theory]
@@ -127,6 +129,8 @@ public class AuditoriaDeComunicacionesEnmascaraContenidoTests
         nameof(DeteccionTrabajador) => DeteccionTrabajador.Nuevo(Guid.NewGuid(), Guid.NewGuid(), Marca, Marca, "00000000T"),
         nameof(ReclamacionDocumental) => ReclamacionDocumental.ParaCliente(
             Guid.NewGuid(), Guid.NewGuid(), "marca-de-contenido@ejemplo.com", DateTime.UtcNow, [Guid.NewGuid()]),
+        nameof(CanalGestionDocumental) => CanalGestionDocumental.PorEmail(
+            Guid.NewGuid(), "Entrega de documentación", "marca-de-contenido@ejemplo.com", nombreContacto: null),
         _ => throw new ArgumentOutOfRangeException(nameof(tipo), tipo, null),
     };
 
