@@ -164,7 +164,7 @@
 
     <p class="texto-descriptivo">
         Líneas oficiales de WhatsApp Cloud API (Meta). Cada línea enruta sus conversaciones nuevas a su Gestor CAE
-        dueño (modo Gestor CAE fijo) o las reparte equitativamente entre un grupo de Gestores CAE (modo reparto equitativo).
+        responsable (modo Gestor CAE fijo) o las reparte equitativamente entre un grupo de Gestores CAE (modo reparto equitativo).
     </p>
 
     <div class="acciones-lineas-whatsapp">
@@ -285,7 +285,7 @@
 
         @if (_lineaModo == ModoAsignacionLinea.GestorFijo)
         {
-            <CampoSelect Etiqueta="Gestor CAE dueño" Valor="@(_lineaComercialId?.ToString() ?? string.Empty)"
+            <CampoSelect Etiqueta="Gestor CAE responsable" Valor="@(_lineaComercialId?.ToString() ?? string.Empty)"
                          ValorChanged="v => { _lineaComercialId = Guid.TryParse(v, out var id) ? id : null; _errorLinea = null; }">
                 <option value="">Elegir Gestor CAE…</option>
                 @foreach (var gestor in _gestores)
