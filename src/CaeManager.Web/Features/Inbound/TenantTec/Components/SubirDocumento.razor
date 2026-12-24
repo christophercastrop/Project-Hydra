@@ -213,7 +213,7 @@
             <div class="sub-campos">
                 @* Lo que no es una fecha entera llega como «sin fecha», nunca la anterior; la marca distingue ese caso de un campo vacío. *@
                 <CampoFecha Etiqueta="@Textos["SbEmision"]" @bind-Valor="_emision" @bind-NoValido="_emisionNoValida" />
-                <CampoFecha Etiqueta="@Textos["SbVencimiento"]" @bind-Valor="_vencimiento" @bind-NoValido="_vencimientoNoValida" />
+                <CampoFecha Etiqueta="@Textos["SbVencimiento"]" @bind-Valor="_vencimiento" @bind-NoValido="_vencimientoNoValida" MensajeError="@VencimientoAntesDeEmision" />
             </div>
             <p class="det-sub" data-ayuda-vencimiento>@Textos["SbVencimientoAyuda"]</p>
 
@@ -480,6 +480,10 @@
         {
             lista.Add(("error", "✕", Comunes["CampoFechaCorregirAntes"]));
         }
+        else if (VencimientoAntesDeEmision is { } fechasCruzadas)
+        {
+            lista.Add(("error", "✕", fechasCruzadas));
+        }
         else if (_vencimiento is { } vencimiento)
         {
             lista.Add(vencimiento < CaeManager.Domain.Common.DiaDeNegocio.Hoy()
@@ -489,6 +493,12 @@
 
         return lista;
     }
+
+    // No bloquea nada nuevo: con una emisión válida, un vencimiento anterior a ella también es anterior a hoy. Solo dice la causa exacta.
+    private string? VencimientoAntesDeEmision =>
+        _emision is { } emision && _vencimiento is { } vencimiento && vencimiento < emision
+            ? Textos["SbVencimientoAntesDeEmision", PresentacionTenantTec.Fecha(vencimiento), PresentacionTenantTec.Fecha(emision)]
+            : null;
 
     // Por qué «Subir documento» no se puede pulsar, siempre con motivo: sin backend, sin archivo, con varios sin confirmar que son un mismo documento, sin fecha de emisión o con una comprobación en error.
     private string? MotivoSinSubir =>

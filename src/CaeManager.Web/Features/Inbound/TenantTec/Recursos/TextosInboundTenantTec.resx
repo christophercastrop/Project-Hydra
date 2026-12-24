@@ -1540,5 +1540,6 @@
   <data name="ReqChipBusqueda" xml:space="preserve"><value>Búsqueda: {0}</value></data>
   <data name="ReqQuitarBusqueda" xml:space="preserve"><value>Quitar la búsqueda</value></data>
   <data name="ReqQuitarFiltro" xml:space="preserve"><value>Quitar el filtro de {0}</value></data>
+  <data name="SbVencimientoAntesDeEmision" xml:space="preserve"><value>La fecha de vencimiento ({0}) es anterior a la de emisión ({1}). Corrige las fechas.</value></data>
   <data name="SbVencimientoAyuda" xml:space="preserve"><value>Si este tipo de documento calcula el vencimiento a partir de la emisión, se aplica el calculado y no el que escribas aquí.</value></data>
 </root>
