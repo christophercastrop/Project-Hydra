@@ -583,6 +583,8 @@ public partial class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Retencion.IncidenciaPurga> IncidenciasPurga => Set<CaeManager.Domain.Retencion.IncidenciaPurga>();
     public DbSet<CaeManager.Domain.Retencion.DocumentoPropuestoPurga> DocumentosPropuestosPurga => Set<CaeManager.Domain.Retencion.DocumentoPropuestoPurga>();
     IQueryable<CaeManager.Domain.Retencion.DocumentoPropuestoPurga> IRetencionQueryContext.DocumentosPropuestosPurga => DocumentosPropuestosPurga;
+    IQueryable<CaeManager.Application.Retencion.FinDeVisitaDeTrabajador> IRetencionQueryContext.FinesDeVisita =>
+        CaeManager.Application.Visitas.FinesDeVisitaDeTrabajadores.De(Visitas, VisitasTrabajadores);
 
     /// <summary>
     /// Las asignaciones de Operador Delegado que conceden su rol: excluye las

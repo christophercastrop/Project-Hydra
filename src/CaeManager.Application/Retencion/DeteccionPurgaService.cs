@@ -33,6 +33,7 @@ public record ResultadoDiagnosticoPurga(int DocumentosPurgables, int Trabajadore
 /// </summary>
 public class DeteccionPurgaService(
     IAsignacionesQueryContext asignacionesContext, IDocumentosQueryContext documentosContext, ITrabajadoresQueryContext trabajadoresContext,
+    IRetencionQueryContext retencionContext,
     IConfiguracionQueryContext configuracionContext, ITiposDocumentoQueryContext tiposDocumentoContext,
     ISolicitudPurgaRepository solicitudRepositorio,
     IOptions<RetencionDatosOptions> opciones,
@@ -139,7 +140,8 @@ public class DeteccionPurgaService(
         return CriterioPurgaDocumentos.Candidatos(
             documentos, tiposDocumentoContext.TiposDocumento.Where(t => t.TenantId == tenantId),
             trabajadoresContext.Trabajadores.IgnoreQueryFilters().Where(t => t.TenantId == tenantId),
-            asignacionesContext.Asignaciones.Where(a => a.TenantId == tenantId), aniosTenant, hoy);
+            asignacionesContext.Asignaciones.Where(a => a.TenantId == tenantId),
+            retencionContext.FinesDeVisita.Where(f => f.TenantId == tenantId), aniosTenant, hoy);
     }
 
     private async Task<bool> DetectarTrabajadoresAsync(Guid tenantId, DateOnly hoy, CancellationToken cancellationToken)
@@ -168,7 +170,7 @@ public class DeteccionPurgaService(
     /// tratamiento que en Documentos: IgnoreQueryFilters() + Where(TenantId) explícito para alcanzar también a los
     /// que están en la papelera, que es una de las formas del cese (P0-3 de
     /// Project-Hydra-Negocio/MATURITY_REVIEW.md). IgnoreQueryFilters() vale para la consulta entera, así que las
-    /// Asignaciones llevan también su TenantId a mano.
+    /// Asignaciones y los fines de Visita llevan también su TenantId a mano.
     /// </summary>
     private Task<int> ContarTrabajadoresPurgablesAsync(Guid tenantId, DateOnly corte, CancellationToken cancellationToken)
     {
@@ -177,7 +179,9 @@ public class DeteccionPurgaService(
             .Where(t => t.TenantId == tenantId);
 
         return CriterioPurgaTrabajadores
-            .Purgables(trabajadores, asignacionesContext.Asignaciones.Where(a => a.TenantId == tenantId), corte)
+            .Purgables(
+                trabajadores, asignacionesContext.Asignaciones.Where(a => a.TenantId == tenantId),
+                retencionContext.FinesDeVisita.Where(f => f.TenantId == tenantId), corte)
             .CountAsync(cancellationToken);
     }
 }

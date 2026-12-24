@@ -114,6 +114,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 contextoDeteccion,
                 contextoDeteccion,
                 contextoDeteccion,
+                contextoDeteccion,
                 new SolicitudPurgaRepository(contextoDeteccion),
                 Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions
                 {
@@ -261,6 +262,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 contextoDeteccion,
                 contextoDeteccion,
                 contextoDeteccion,
+                contextoDeteccion,
                 new SolicitudPurgaRepository(contextoDeteccion),
                 Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions
                 {
@@ -354,6 +356,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
         await using (var contextoDeteccion = CrearContexto())
         {
             var servicioDeteccion = new DeteccionPurgaService(
+                contextoDeteccion,
                 contextoDeteccion,
                 contextoDeteccion,
                 contextoDeteccion,
@@ -829,6 +832,70 @@ public class EjecucionPurgaTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// La ejecución vuelve a aplicar el criterio: una Visita añadida después de proponer, que termina pasado el corte,
+    /// deja fuera a su Trabajador. El otro propuesto se anonimiza.
+    /// </summary>
+    [Fact]
+    public async Task Una_Visita_anadida_despues_de_proponer_excluye_a_su_Trabajador_de_la_ejecucion()
+    {
+        var conVisita = await SembrarTrabajadorAsync("12345678Z", _hoy.AddYears(-6), conBajaEnLaEmpresa: true);
+        var sinVisita = await SembrarTrabajadorAsync("87654321X", _hoy.AddYears(-6), conBajaEnLaEmpresa: true);
+        var solicitudId = await SembrarSolicitudDeTrabajadoresProgramadaAsync(registrosAfectados: 2);
+        await SembrarVisitaAsync(conVisita, _hoy.AddYears(-5).AddDays(1));
+
+        await using (var contextoEjecucion = CrearContexto())
+            (await CrearEjecucion(contextoEjecucion).EjecutarAsync(solicitudId, _hoy)).Should().Be(1);
+
+        await using var verificacion = CrearContexto();
+        var conservado = await verificacion.Trabajadores.IgnoreQueryFilters().SingleAsync(t => t.Id == conVisita);
+        conservado.EstaAnonimizado.Should().BeFalse();
+        conservado.Dni.Should().Be("12345678Z");
+        (await verificacion.Trabajadores.IgnoreQueryFilters().SingleAsync(t => t.Id == sinVisita)).EstaAnonimizado.Should().BeTrue();
+    }
+
+    /// <summary>Lo mismo en Documentos: el vigente de un Trabajador cesado se conserva si su última Visita acaba tras el corte.</summary>
+    [Fact]
+    public async Task Una_Visita_anadida_despues_de_proponer_conserva_los_Documentos_del_Trabajador()
+    {
+        var cese = _hoy.AddYears(-6);
+        var conVisita = await SembrarTrabajadorAsync("12345678Z", cese, conBajaEnLaEmpresa: true);
+        var sinVisita = await SembrarTrabajadorAsync("87654321X", cese, conBajaEnLaEmpresa: true);
+        Guid delQueVisita, delOtro;
+        await using (var contexto = CrearContexto())
+        {
+            var tipo = new TipoDocumento(
+                "Formación de la Visita", 12, aplicaVencimientoAutomatico: false, 2, AmbitoAplicacion.Trabajador, requerido: RequisitoDocumental.Si);
+            contexto.TiposDocumento.Add(tipo);
+            await contexto.SaveChangesAsync();
+            var documentos = new[] { conVisita, sinVisita }.Select(id => Documento.DeTrabajador(
+                id, tipo.Id, cese.AddMonths(-1), VigenciaDocumento.VenceEl(_hoy.AddYears(1)), $"tenant/{id}.pdf")).ToArray();
+            contexto.Documentos.AddRange(documentos);
+            await contexto.SaveChangesAsync();
+            (delQueVisita, delOtro) = (documentos[0].Id, documentos[1].Id);
+        }
+
+        var solicitudId = await DetectarYProgramarDocumentosAsync([delQueVisita, delOtro]);
+        await SembrarVisitaAsync(conVisita, _hoy.AddYears(-5).AddDays(1));
+
+        await using (var contextoEjecucion = CrearContexto())
+            (await CrearEjecucion(contextoEjecucion).EjecutarAsync(solicitudId, _hoy)).Should().Be(1);
+
+        await using var verificacion = CrearContexto();
+        (await verificacion.Documentos.IgnoreQueryFilters().SingleAsync(d => d.Id == delQueVisita)).EstaAnonimizado.Should().BeFalse();
+        (await verificacion.Documentos.IgnoreQueryFilters().SingleAsync(d => d.Id == delOtro)).EstaAnonimizado.Should().BeTrue();
+    }
+
+    private async Task SembrarVisitaAsync(Guid trabajadorId, DateOnly fechaFin)
+    {
+        await using var contexto = CrearContexto();
+        var visita = new Visita(_centroId, fechaFin, fechaFin, null);
+        contexto.Visitas.Add(visita);
+        await contexto.SaveChangesAsync();
+        contexto.VisitasTrabajadores.Add(new VisitaTrabajador(visita.Id, trabajadorId));
+        await contexto.SaveChangesAsync();
+    }
+
+    /// <summary>
     /// La propuesta de Trabajadores guarda cuántos eran, no quiénes. Con uno más que cumple la regla no se anonimiza a
     /// nadie y la solicitud sigue Programada, para cancelarla y volver a detectar.
     /// </summary>
@@ -901,7 +968,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
     {
         await using var contexto = CrearContexto();
         var deteccion = new DeteccionPurgaService(
-            contexto, contexto, contexto, contexto, contexto,
+            contexto, contexto, contexto, contexto, contexto, contexto,
             new SolicitudPurgaRepository(contexto),
             Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions()),
             new TenantActualAmbiental { TenantId = _tenant },

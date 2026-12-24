@@ -414,7 +414,7 @@ public class EnmascaradoAuditoriaTrabajadorAnonimizadoBajoRuntimeTests
         {
             var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
             var deteccion = new DeteccionPurgaService(
-                contexto, contexto, contexto, contexto, contexto, new SolicitudPurgaRepository(contexto),
+                contexto, contexto, contexto, contexto, contexto, contexto, new SolicitudPurgaRepository(contexto),
                 Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions
                 {
                     AniosRetencionTrabajadores = 5,

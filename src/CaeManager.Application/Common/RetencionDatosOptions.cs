@@ -59,8 +59,8 @@ public class RetencionDatosOptions
     /// queda ninguna Asignación activa; terminar todas las Asignaciones no lo es.
     ///
     /// A diferencia del Documento, aquí no se elige el evento más temprano:
-    /// cuenta la más tardía de las fechas del cese (<c>CriterioPurgaTrabajadores</c>),
-    /// así que <see cref="CriterioInicio"/> no aplica.
+    /// cuenta la más tardía entre las fechas del cese y el fin de su última
+    /// Visita no cancelada (<c>CriterioPurgaTrabajadores</c>), así que <see cref="CriterioInicio"/> no aplica.
     ///
     /// Null desactiva la purga de trabajadores sin tocar la de documentos —
     /// útil si la revisión legal pide separar ambos plazos, dado que esta
