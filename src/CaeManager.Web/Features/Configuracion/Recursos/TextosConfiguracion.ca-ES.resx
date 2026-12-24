@@ -682,7 +682,7 @@
     <value>minuts</value>
   </data>
   <data name="SeguridadMinutosRango" xml:space="preserve">
-    <value>Entre 5 i 480 minuts.</value>
+    <value>Entre 5 i 30 minuts.</value>
   </data>
   <data name="SeguridadMinutosAyuda" xml:space="preserve">
     <value>Compta com a activitat fer clic, escriure o enviar un formulari; llegir sense tocar res no compta. La sessió acaba sempre a les 12 hores.</value>

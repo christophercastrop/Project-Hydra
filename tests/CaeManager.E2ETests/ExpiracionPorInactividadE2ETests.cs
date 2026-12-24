@@ -120,7 +120,7 @@ public class ExpiracionPorInactividadE2ETests(WebAppFixtureConRevalidacionRapida
     public async Task Visitando_un_Tenant_con_plazo_mas_largo_rige_el_plazo_del_Tenant_propietario_de_la_cuenta()
     {
         await FijarPlazoDeLaCuentaAsync(EmailGestorCaeConCartera, 5);
-        await FijarPlazoDelTenantAsync(TenantBeneficiarioA, 480);
+        await FijarPlazoDelTenantAsync(TenantBeneficiarioA, 30);
 
         await using var contexto = await fixture.Browser.NewContextAsync();
         var page = await contexto.NewPageAsync();
@@ -138,35 +138,29 @@ public class ExpiracionPorInactividadE2ETests(WebAppFixtureConRevalidacionRapida
     }
 
     /// <summary>
-    /// La otra dirección: el Tenant visitado tiene un plazo mínimo (5) y el de la cuenta el máximo (480).
-    /// No cae a los 6 minutos (plazo del visitado) ni a los 40 (pasado el plazo por defecto de 30, por si el
-    /// claim se ignorase): cae a los 481, con el plazo de su Tenant.
+    /// La otra dirección: el Tenant visitado tiene un plazo mínimo (5) y el de la cuenta uno más largo (20).
+    /// No cae a los 6 minutos (plazo del visitado) y sí a los 25: pasado el plazo de su Tenant y antes del
+    /// plazo por defecto de 30, que regiría si el claim no se leyera.
     /// </summary>
     [Fact]
     public async Task Visitando_un_Tenant_con_plazo_mas_corto_no_cae_por_el_del_visitado_sino_por_el_de_la_cuenta()
     {
-        await FijarPlazoDeLaCuentaAsync(EmailGestorCaeConCartera, 480);
+        await FijarPlazoDeLaCuentaAsync(EmailGestorCaeConCartera, 20);
         await FijarPlazoDelTenantAsync(TenantBeneficiarioA, 5);
 
         await using var contexto = await fixture.Browser.NewContextAsync();
         var page = await contexto.NewPageAsync();
         await EntrarVisitandoAsync(page, TenantBeneficiarioA);
 
-        // 6 minutos: ya pasó el plazo del Tenant visitado (5) pero no el de la cuenta (480).
+        // 6 minutos: ya pasó el plazo del Tenant visitado (5) pero no el de la cuenta (20).
         fixture.AdelantarReloj(TimeSpan.FromMinutes(6));
         Assert.Equal(HttpStatusCode.OK, (await PedirAsync(await CookieDeAsync(contexto), "/mi-trabajo")).Estado);
         await EsperarCiclosDeRevalidacionAsync();
         Assert.DoesNotContain(RutaAcceso, page.Url);
 
-        // 40 minutos: también pasado el plazo por defecto (30), que regiría si el claim no se leyera.
-        fixture.AdelantarReloj(TimeSpan.FromMinutes(34));
-        Assert.Equal(HttpStatusCode.OK, (await PedirAsync(await CookieDeAsync(contexto), "/mi-trabajo")).Estado);
-        await EsperarCiclosDeRevalidacionAsync();
-        Assert.DoesNotContain(RutaAcceso, page.Url);
-
-        // 481 minutos (por debajo del tope de 12 h): pasado el plazo de 480 de su Tenant.
+        // 25 minutos: pasado el plazo de 20 de su Tenant, sin llegar al plazo por defecto (30).
         var cookie = await CookieDeAsync(contexto);
-        fixture.AdelantarReloj(TimeSpan.FromMinutes(441));
+        fixture.AdelantarReloj(TimeSpan.FromMinutes(19));
         await Assertions.Expect(page).ToHaveURLAsync(Acceso, new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
         AfirmarCaducada(await PedirAsync(cookie, "/mi-trabajo"));
     }
