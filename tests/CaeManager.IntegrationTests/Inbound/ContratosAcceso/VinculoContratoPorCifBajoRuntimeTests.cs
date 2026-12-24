@@ -86,9 +86,9 @@ public partial class VinculoContratoPorCifBajoRuntimeTests : IAsyncLifetime
         sinAcreditar.Valor.Should().Be(sinCuenta.Valor);
         sinAcreditar.Columnas.Should().Equal(sinCuenta.Columnas);
         (await EscalarAsync($"""
-            SELECT string_agg(DISTINCT "Cif" || ':' || "Papel" || ':' || "Encontrado"::text, ',')
-              FROM "ConsultasCifInbound" WHERE "TenantConsultanteId" = '{_tce.Id}'
-            """)).Should().NotContain("true", "ninguno de los dos casos deja un cotejo encontrado");
+            SELECT string_agg("Cif" || ':' || "Encontrado"::text, ',' ORDER BY "Cif")
+              FROM "ConsultasCifInbound" WHERE "TenantConsultanteId" = '{_tce.Id}' AND "Papel" = 'Consultante'
+            """)).Should().Be($"{CifTec}:false,{CifSinTenant}:false", "los dos casos gastan un cotejo del límite y ninguno lo encuentra");
     }
 
     [Fact]

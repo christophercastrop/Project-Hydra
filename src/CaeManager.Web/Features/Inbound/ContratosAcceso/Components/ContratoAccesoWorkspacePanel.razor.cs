@@ -8,6 +8,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEstadoInvita
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
 using CaeManager.Web.Services;
 using MediatR;
@@ -21,7 +22,8 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 /// la invitación al alta cuando no se ha podido vincular); el resto de acciones de la ficha son enlaces a ella, con las mismas condiciones
 /// (<see cref="ContratoAccesoUi"/>, <see cref="InvitacionAltaUi"/>). La autoridad es la de cada Query y cada Command. Cada lectura de otro
 /// contrato o de otra identidad empieza vacía, y la que sigue a una acción sobre el mismo contrato se vacía si falla o ya no lo trae. Si
-/// se retira la selección de Tenant (<see cref="IAvisoSeleccionRetirada"/>) o cambia la identidad, lo leído y lo que esté en curso se descarta.
+/// se retira la selección de Tenant (<see cref="IAvisoSeleccionRetirada"/>) o cambia la identidad, lo leído y lo que esté en curso se descarta,
+/// incluidas las respuestas tardías de una orden de la visita anterior. Si solo falla la relectura, el resultado de la orden se conserva.
 /// </summary>
 public partial class ContratoAccesoWorkspacePanel
 {
@@ -41,12 +43,16 @@ public partial class ContratoAccesoWorkspacePanel
     [Inject] private IActividadDeContratoAcceso Actividad { get; set; } = default!;
     [Inject] private ITenantActual Tenant { get; set; } = default!;
     [Inject] private ToastService Toasts { get; set; } = default!;
+    [Inject] private ContextWorkspaceService Workspace { get; set; } = default!;
 
     private readonly SerieDeLecturas _serie = new();
     private Guid? _idCargado;
     private Task<AuthenticationState>? _identidadCargada;
     // Cambia con cada lectura, al retirarse la selección y al cerrar el panel: una respuesta anterior no toca lo que se enseña.
     private int _lectura;
+    // Cambia con cada visita (otro contrato u otra identidad), al retirarse la selección y al cerrar el panel. Los avisos de los diálogos
+    // la capturan al pintarse: los de una visita anterior no hacen nada.
+    private int _visita;
     // La lectura de la que salen los datos a la vista. Si ya no es la última, esos datos no piden nada más.
     private int _lecturaMostrada;
 
@@ -63,6 +69,7 @@ public partial class ContratoAccesoWorkspacePanel
     private bool _errorInvitacion;
     private bool _vinculando;
     private bool _invitando;
+    private bool _confirmandoInvitacion;
     private bool _recienVinculado;
     private bool _enfocarResultado;
     // El CIF con el que no se pudo vincular. Si la ficha pasa a tener otro, el resultado deja de enseñarse.
@@ -111,17 +118,29 @@ public partial class ContratoAccesoWorkspacePanel
     // Llega en el hilo de quien retira la selección: la lectura en curso se invalida aquí mismo, sin esperar al turno del componente.
     private void AlRetirarSeleccion(Guid tenantId)
     {
-        var retirada = Interlocked.Increment(ref _lectura);
+        var retirada = Interlocked.Increment(ref _visita);
+        Interlocked.Increment(ref _lectura);
         _ = InvokeAsync(() =>
         {
-            if (retirada != _lectura) return;
+            if (retirada != _visita) return;
             Vaciar();
             _noEncontrado = true;
             StateHasChanged();
         });
     }
 
+    /// <summary>Visita nueva: fuera los datos y lo que hubiera dejado una orden.</summary>
     private void Vaciar()
+    {
+        Interlocked.Increment(ref _visita);
+        VaciarDatos();
+        _invitando = false;
+        _recienVinculado = false;
+        _enfocarResultado = false;
+        _cifSinCoincidencia = null;
+    }
+
+    private void VaciarDatos()
     {
         _fila = null;
         _nombresPorParticipacion = null;
@@ -135,10 +154,7 @@ public partial class ContratoAccesoWorkspacePanel
         _noEncontrado = false;
         _errorCarga = false;
         _vinculando = false;
-        _invitando = false;
-        _recienVinculado = false;
-        _enfocarResultado = false;
-        _cifSinCoincidencia = null;
+        _confirmandoInvitacion = false;
         _avisoInvitacion = null;
     }
 
@@ -146,13 +162,16 @@ public partial class ContratoAccesoWorkspacePanel
 
     /// <summary>
     /// Con <paramref name="conservar"/> (relectura del mismo contrato tras una acción) lo que se ve sigue en pantalla hasta que llega lo
-    /// nuevo, para no desmontar el diálogo a mitad de la orden. Si no llega, se vacía igual que en cualquier otra lectura.
+    /// nuevo, para no desmontar el diálogo a mitad de la orden. Si no llega, los datos se quitan igual, pero la visita y el resultado de
+    /// la orden siguen, para enseñarlos al reintentar.
     /// </summary>
     private async Task CargarAsync(bool conservar)
     {
         var lectura = Interlocked.Increment(ref _lectura);
         var id = EntidadId;
         if (!conservar) Vaciar();
+        _noEncontrado = false;
+        _errorCarga = false;
         try
         {
             using var turno = await _serie.TomarAsync(CancellationToken.None);
@@ -162,7 +181,7 @@ public partial class ContratoAccesoWorkspacePanel
             if (contrato is null)
             {
                 // Fuera de alcance o inexistente: la Query no distingue una cosa de la otra y el panel tampoco.
-                Vaciar();
+                VaciarDatos();
                 _noEncontrado = true;
                 return;
             }
@@ -205,7 +224,7 @@ public partial class ContratoAccesoWorkspacePanel
         {
             if (lectura == _lectura)
             {
-                Vaciar();
+                VaciarDatos();
                 _errorCarga = true;
             }
 
@@ -223,8 +242,23 @@ public partial class ContratoAccesoWorkspacePanel
         _vinculando = true;
     }
 
+    private Task ReleerAsync() => CargarAsync(conservar: true);
+
+    private Task ActualizarInvitacionAsync()
+    {
+        _avisoInvitacion = null;
+        return ReleerAsync();
+    }
+
+    private void PedirInvitacion()
+    {
+        if (_invitando || !PuedeInvitar) return;
+        _confirmandoInvitacion = true;
+    }
+
     private async Task VinculadoAsync()
     {
+        Workspace.NotificarEntidadGuardada(EntidadWorkspace.ContratoAcceso, EntidadId);
         _vinculando = false;
         _cifSinCoincidencia = null;
         _avisoInvitacion = null;
@@ -242,7 +276,9 @@ public partial class ContratoAccesoWorkspacePanel
     // Tras un resultado que no vincula se relee: la Version vigente, y si el contrato ya no admite vínculo el diálogo se cierra.
     private async Task RefrescarVinculoAsync()
     {
+        var visita = _visita;
         await CargarAsync(conservar: true);
+        if (visita != _visita) return;
         if (_fila is { } fila && !ContratoAccesoUi.AdmiteVinculo(fila.Contrato))
         {
             _vinculando = false;
@@ -281,6 +317,7 @@ public partial class ContratoAccesoWorkspacePanel
         finally
         {
             _invitando = false;
+            _confirmandoInvitacion = false;
         }
 
         if (lectura != _lectura) return;
@@ -366,5 +403,6 @@ public partial class ContratoAccesoWorkspacePanel
     {
         if (Tenant is IAvisoSeleccionRetirada seleccion) seleccion.TenantSeleccionadoRetirado -= AlRetirarSeleccion;
         Interlocked.Increment(ref _lectura);
+        Interlocked.Increment(ref _visita);
     }
 }

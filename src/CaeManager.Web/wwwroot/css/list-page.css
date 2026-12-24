@@ -2399,6 +2399,10 @@
   margin: 0;
 }
 
+.inbound-sin-caja {
+  display: contents;
+}
+
 .inbound-paso-acciones {
   display: flex;
   flex-wrap: wrap;

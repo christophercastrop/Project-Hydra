@@ -10,6 +10,7 @@ using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Workspace;
+using CaeManager.Web.Features.Inbound.ContratosAcceso;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
@@ -260,12 +261,96 @@ public partial class ContratosAccesoPantallasTests
         cut.WaitForAssertion(() => cut.Find(Paso).GetAttribute("data-paso").Should().Be("sin-cuenta"));
 
         await PulsarAsync(cut, "Enviar invitación al alta");
+        cut.Find(".modal-contenido").TextContent.Should().Contain("Enviaremos un correo a la persona de contacto de Montajes Moncayo S.L.");
+        mediador.Enviadas.OfType<InvitarAlAltaTecCommand>().Should().BeEmpty("antes se confirma");
+        await cut.Find(".modal-pie button.boton-primario").ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => cut.Find(Paso).TextContent.Should().Contain("Se ha enviado la invitación al alta."));
         AccionesDelPaso(cut, "primario").Should().BeEmpty();
         var orden = mediador.Enviadas.OfType<InvitarAlAltaTecCommand>().Should().ContainSingle().Subject;
         orden.ContratoAccesoId.Should().Be(ContratoId);
         orden.Version.Should().Be(VersionContrato);
+    }
+
+    [Fact]
+    public async Task Si_el_envio_de_la_invitacion_falla_sin_respuesta_el_panel_deja_actualizar_su_estado()
+    {
+        var mediador = ConInvitacion(new(null, null, false, true, Habilitada: true));
+        mediador.RespuestaVinculo = Result.Fallo(VinculoTenantContratistaErrores.SinCoincidencia);
+        mediador.InvitarAsync = _ => throw new InvalidOperationException("sin red");
+        var cut = VistaRapida(mediador);
+        await ConfirmarVinculoAsync(cut);
+        cut.WaitForAssertion(() => cut.Find(Paso).GetAttribute("data-paso").Should().Be("sin-cuenta"));
+        await PulsarAsync(cut, "Enviar invitación al alta");
+        await cut.Find(".modal-pie button.boton-primario").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => AccionesDelPaso(cut, "secundario").Should().Equal("Actualizar la ficha", "Reintentar vinculación"));
+        AccionesDelPaso(cut, "primario").Should().BeEmpty("puede haber salido");
+
+        await PulsarAsync(cut, "Actualizar la ficha");
+
+        cut.WaitForAssertion(() => AccionesDelPaso(cut, "primario").Should().Equal("Enviar invitación al alta"));
+        cut.Find(Paso).GetAttribute("data-paso").Should().Be("sin-cuenta");
+    }
+
+    [Fact]
+    public async Task Vincular_avisa_al_listado_y_el_resultado_sobrevive_a_una_relectura_fallida()
+    {
+        var fallar = false;
+        var actual = SinVincular();
+        var mediador = new MediadorDePrueba
+        {
+            Contratos = [SinVincular()],
+            LeerContratoAsync = _ => fallar ? throw new InvalidOperationException() : Task.FromResult<ContratoAccesoDto?>(actual),
+        };
+        var cut = VistaRapida(mediador);
+        var avisos = new List<Guid>();
+        Workspace.OnEntidadGuardada += (_, id) => avisos.Add(id);
+        mediador.AlVincular = () => fallar = true;
+
+        await ConfirmarVinculoAsync(cut);
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Reintentar"));
+        avisos.Should().Equal(ContratoId);
+        fallar = false;
+        actual = Contrato(fin: FinFuturo);
+        await PulsarAsync(cut, "Reintentar");
+
+        cut.WaitForAssertion(() => cut.Find(Paso).GetAttribute("data-paso").Should().Be("vinculado"));
+    }
+
+    [Fact]
+    public async Task Si_se_retira_la_seleccion_con_el_vinculo_en_curso_su_respuesta_no_vuelve_a_leer()
+    {
+        var seleccion = new SeleccionRetirable();
+        var espera = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mediador = new MediadorDePrueba { Contratos = [SinVincular()], EsperaVinculo = espera };
+        Preparar(mediador);
+        Services.AddScoped<ITenantActual>(_ => seleccion);
+        var cut = Cargada(Render<ContratoAccesoWorkspacePanel>(p => p.Add(c => c.EntidadId, ContratoId)));
+        await PulsarAsync(cut, "Vincular contrato");
+        cut.WaitForAssertion(() => cut.Find(DialogoVinculo));
+        var orden = cut.Find(".modal-pie button.boton-primario").ClickAsync(new MouseEventArgs());
+        await Task.Run(seleccion.Retirar);
+        cut.WaitForAssertion(() => cut.FindComponents<PanelNoEncontrado>().Should().ContainSingle());
+        var lecturas = mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Count();
+
+        espera.SetResult();
+        await orden;
+
+        mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().HaveCount(lecturas);
+        cut.FindComponents<PanelNoEncontrado>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task El_punto_de_entrada_abre_la_Vista_rapida_del_contrato()
+    {
+        Preparar(Contrato(fin: FinFuturo));
+
+        await Workspace.AbrirVistaRapidaDeContratoAsync(ContratoId, Services.GetRequiredService<IStringLocalizer<TextosContratosAcceso>>());
+
+        Workspace.Pila.Should().ContainSingle().Which.Should().Be(
+            new WorkspaceFrame(EntidadWorkspace.ContratoAcceso, ContratoId, "Contrato de acceso", "informacion"));
     }
 
     [Fact]

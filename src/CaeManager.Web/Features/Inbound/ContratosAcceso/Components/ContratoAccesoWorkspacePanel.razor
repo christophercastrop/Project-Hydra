@@ -14,7 +14,7 @@
 else if (_errorCarga)
 {
     <EstadoVacio Titulo="@Textos["VistaErrorCarga"]" Descripcion="@Textos["ErrorCargaDetalle"]">
-        <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["BotonReintentar"]</Boton></Accion>
+        <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="ReleerAsync">@Textos["BotonReintentar"]</Boton></Accion>
     </EstadoVacio>
 }
 else if (_fila is null)
@@ -100,10 +100,23 @@ else
 
     @if (_puedeEscribir)
     {
-        <DialogoVincularContrato @key="claves.De((nameof(DialogoVincularContrato), contrato.Id))" Visible="_vinculando"
-                                 VisibleChanged="v => _vinculando = v" ContratoId="@contrato.Id" Version="@contrato.Version" Fila="_fila"
-                                 PuedeInvitar="PuedeInvitar" OnVinculado="VinculadoAsync" OnSinCoincidencia="SinCoincidencia"
-                                 OnFallo="RefrescarVinculoAsync" OnActualizar="CargarAsync" />
+        var visita = _visita;
+        Task SiSigueAqui(Func<Task> accion) => visita == _visita ? accion() : Task.CompletedTask;
+        @* El Escape de estas preguntas es suyo: sin este corte sube al aside del panel de contexto, que lo toma por «cerrar el panel». *@
+        <div class="inbound-sin-caja" @onkeydown:stopPropagation="true">
+            <DialogoVincularContrato @key="claves.De((nameof(DialogoVincularContrato), contrato.Id))" Visible="_vinculando"
+                                     VisibleChanged="v => { if (visita == _visita) _vinculando = v; }" ContratoId="@contrato.Id"
+                                     Version="@contrato.Version" Fila="_fila" PuedeInvitar="PuedeInvitar"
+                                     OnVinculado="() => SiSigueAqui(VinculadoAsync)"
+                                     OnSinCoincidencia="cif => { if (visita == _visita) SinCoincidencia(cif); }"
+                                     OnFallo="() => SiSigueAqui(RefrescarVinculoAsync)" OnActualizar="() => SiSigueAqui(CargarAsync)" />
+            <DialogoConfirmacion @key="claves.De((nameof(DialogoConfirmacion), contrato.Id))" Visible="_confirmandoInvitacion"
+                                 VisibleChanged="v => { if (visita == _visita) _confirmandoInvitacion = v; }"
+                                 Titulo="@Textos[InvitacionAltaUi.ClaveBoton(_invitacion)]" Mensaje="@Textos["InvConfirmacion", Empresa]"
+                                 TextoBotonConfirmar="@Textos[InvitacionAltaUi.ClaveBoton(_invitacion)]" TextoBotonDescartar="@Textos["InvCancelar"]"
+                                 VarianteConfirmar="VarianteBoton.Primario" EnProgreso="_invitando"
+                                 OnConfirmar="() => SiSigueAqui(InvitarAsync)" />
+        </div>
     }
 }
 
@@ -115,7 +128,7 @@ else
     /// Lo que falta del vínculo: aparece con un contrato que aún se puede vincular y, justo después de vincularlo aquí, con el resultado.
     /// </summary>
     private RenderFragment RecuadroSiguientePaso(CaeManager.Application.Inbound.ContratosAcceso.Queries.ContratoAccesoDto contrato) => @<text>
-        @if (_recienVinculado && contrato.Vinculado)
+        @if (_recienVinculado)
         {
             <section class="inbound-paso" role="status" tabindex="-1" @ref="_resultado" aria-label="@Textos["VincTarjetaTitulo"]"
                      data-pieza="siguiente-paso" data-paso="vinculado">
@@ -137,10 +150,14 @@ else
                 <div class="inbound-paso-acciones">
                     @if (PuedeInvitar)
                     {
-                        <Boton Variante="VarianteBoton.Primario" Cargando="_invitando" OnClick="InvitarAsync">
+                        <Boton Variante="VarianteBoton.Primario" Cargando="_invitando" OnClick="PedirInvitacion">
                             <Icono Nombre="correo" Tamano="TamanoIcono.Pequeno" />
                             @Textos[InvitacionAltaUi.ClaveBoton(_invitacion)]
                         </Boton>
+                    }
+                    @if (_invitacion is null && (_errorInvitacion || _avisoInvitacion is not null))
+                    {
+                        <Boton Variante="VarianteBoton.Secundario" OnClick="ActualizarInvitacionAsync">@Textos["VincBotonActualizar"]</Boton>
                     }
                     <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_invitando" OnClick="AbrirVinculo">@Textos["VistaReintentarVinculo"]</Boton>
                 </div>
