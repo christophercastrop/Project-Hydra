@@ -87,6 +87,12 @@
   <data name="NoValidaDescripcion" xml:space="preserve">
     <value>Torna-la a llegir. Si es repeteix, consulta-ho a coordinació.</value>
   </data>
+  <data name="ResultadoCarneCaducado" xml:space="preserve">
+    <value>Carnet caducat</value>
+  </data>
+  <data name="CarneCaducadoDescripcion" xml:space="preserve">
+    <value>Demana a la teva empresa que en descarregui un de nou.</value>
+  </data>
   <data name="SoloSalidaDescripcion" xml:space="preserve">
     <value>{0} té una entrada oberta en aquest Centre. Amb aquesta credencial no pot entrar, però pots registrar-ne la sortida.</value>
   </data>

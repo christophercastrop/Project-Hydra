@@ -130,6 +130,11 @@
                     {
                         <p>@Textos["NoValidaDescripcion"]</p>
                     }
+                    else if (c.Resultado == ResultadoComprobacionCredencial.CarneCaducado)
+                    {
+                        @* Solo con un carné auténtico al que le ha vencido la fecha (decisión del 2026-12-24): sin nombre, documento ni botones. *@
+                        <p>@Textos["CarneCaducadoDescripcion"]</p>
+                    }
                     else
                     {
                         <dl class="porteria-datos">
@@ -452,8 +457,10 @@
             _comprobacion = resultado.Valor;
             _esperandoVeredicto = false;
             _rojoRetenido = !PuedeEntrar(resultado.Valor.Resultado);
-            // Con «credencial no válida» no hay nada que registrar, salvo la salida de quien tiene una entrada abierta con ella.
-            _tokenComprobado = resultado.Valor.Resultado == ResultadoComprobacionCredencial.CredencialNoValida && !resultado.Valor.SoloSalida
+            // Con «credencial no válida» o «carné caducado» no hay nada que registrar, salvo la salida de quien tiene una entrada
+            // abierta con esa credencial.
+            _tokenComprobado = resultado.Valor.Resultado is ResultadoComprobacionCredencial.CredencialNoValida
+                    or ResultadoComprobacionCredencial.CarneCaducado && !resultado.Valor.SoloSalida
                 ? null
                 : token;
             _claveEntrada = IdentificadorEntidad.Nuevo();
@@ -682,6 +689,7 @@
         ResultadoComprobacionCredencial.Autorizado => Textos["ResultadoAutorizado"].Value,
         ResultadoComprobacionCredencial.AutorizadoEnTolerancia => Textos["ResultadoTolerancia"].Value,
         ResultadoComprobacionCredencial.NoAutorizado => Textos["ResultadoNoAutorizado"].Value,
+        ResultadoComprobacionCredencial.CarneCaducado => Textos["ResultadoCarneCaducado"].Value,
         _ => Textos["ResultadoNoValida"].Value,
     };
 

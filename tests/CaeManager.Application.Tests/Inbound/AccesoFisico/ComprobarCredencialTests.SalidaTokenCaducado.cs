@@ -16,7 +16,8 @@ namespace CaeManager.Application.Tests.Inbound.AccesoFisico;
 /// DI-4, opción A (decisión del 2026-11-24): la salida con el token caducado (la fecha máxima del Centro vencida) se registra si
 /// hay una entrada abierta de esa misma credencial en ese mismo Centro. Solo la salida: la entrada con el token caducado, la
 /// salida sin esa entrada abierta y la firma alterada, el <c>kid</c> desconocido, otro Centro u otro Tenant TCE siguen
-/// respondiendo «credencial no válida», sin fila. La credencial revocada, en estado Caducada o de serie antigua sobre la entrada
+/// respondiendo «credencial no válida», sin fila. La comprobación, en cambio, dice «carné caducado» si lo único que falla es la
+/// fecha (decisión del 2026-12-24). La credencial revocada, en estado Caducada o de serie antigua sobre la entrada
 /// abierta (decisión del 2026-11-25) está en ComprobarCredencialTests.SalidaSiempre.cs.
 /// </summary>
 public partial class ComprobarCredencialTests
@@ -197,6 +198,70 @@ public partial class ComprobarCredencialTests
         resultado.EsExitoso.Should().BeFalse();
         handlerAlcanzado.Should().BeFalse();
         _registros.Filas.Select(f => f.Tipo).Should().Equal(TipoRegistroAcceso.Entrada);
+    }
+
+    // ---------------------------------------------------------------- Comprobar: «Carné caducado» (decisión del 2026-12-24)
+
+    [Theory]
+    [InlineData("portería", "ninguna")]
+    [InlineData("Gestor CAE", "ninguna")]
+    [InlineData("portería", "ya cerrada")]
+    [InlineData("portería", "de otra credencial")]
+    public async Task Un_carne_autentico_al_que_solo_le_falla_la_fecha_se_dice_caducado_sin_ningun_dato(string quien, string entrada)
+    {
+        EnRegla();
+        if (entrada == "ya cerrada")
+        {
+            (await Entrar(Token())).EsExitoso.Should().BeTrue();
+            (await Salir(Token())).EsExitoso.Should().BeTrue();
+        }
+        if (entrada == "de otra credencial")
+            _registros.Filas.Add(EntradaYaRegistrada(_centro, Guid.NewGuid()));
+
+        var dto = await ComprobarOk(Token(fechaMaxima: Ayer), quien == "portería"
+            ? null : ConPuerta(CapacidadInbound.ControlarAcceso, CapacidadInbound.ValidarInbound));
+
+        dto.Should().BeSameAs(ComprobacionCredencialDto.Caducado);
+        dto.Should().BeEquivalentTo(ComprobacionCredencialDto.NoValida with { Resultado = ResultadoComprobacionCredencial.CarneCaducado },
+            "aparte del resultado no lleva nada: ni nombre, ni documento, ni la fecha");
+        _trazas.Filas.Should().ContainSingle().Which.DatosDespues.Should().Be("{\"Resultado\":\"CarneCaducado\"}");
+    }
+
+    // Con la fecha vencida y algo más que falle, la respuesta y la traza son las mismas que con la fecha en regla.
+    [Theory]
+    [InlineData("firma alterada")]
+    [InlineData("kid desconocido")]
+    [InlineData("de otro Tenant TCE")]
+    [InlineData("revocada")]
+    [InlineData("caducada")]
+    [InlineData("serie antigua")]
+    [InlineData("otro Centro")]
+    public async Task Un_token_caducado_al_que_ademas_le_falla_otra_cosa_no_se_distingue_de_una_credencial_no_valida(string caso)
+    {
+        EnRegla();
+        var token = Token(fechaMaxima: Ayer);
+        switch (caso)
+        {
+            case "firma alterada": token = token[..^1] + (token[^1] == 'A' ? 'B' : 'A'); break;
+            case "kid desconocido": token = token.Replace("v1.k1.", "v1.k9.", StringComparison.Ordinal); break;
+            case "de otro Tenant TCE": _credenciales.Filas.Clear(); break; // la RLS y el filtro de Tenant no la devuelven
+            case "otro Centro": token = Token(centro: Guid.NewGuid(), fechaMaxima: Ayer); break;
+            default: Invalidar(caso); break;
+        }
+
+        (await ComprobarOk(token)).Should().BeSameAs(ComprobacionCredencialDto.NoValida);
+        _trazas.Filas.Should().ContainSingle().Which.DatosDespues.Should().Be("{\"Resultado\":\"CredencialNoValida\"}");
+    }
+
+    [Fact]
+    public async Task Sin_el_Centro_asignado_un_carne_caducado_se_deniega_sin_decirlo_ni_dejar_traza()
+    {
+        EnRegla();
+        var otroCentro = Guid.NewGuid();
+
+        (await Comprobar(Token(centro: otroCentro, fechaMaxima: Ayer), centro: otroCentro)).Error
+            .Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        _trazas.Filas.Should().BeEmpty();
     }
 
     [Fact]

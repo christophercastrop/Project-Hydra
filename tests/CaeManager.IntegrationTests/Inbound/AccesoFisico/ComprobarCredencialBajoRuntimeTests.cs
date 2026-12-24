@@ -358,11 +358,46 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
         }
     }
 
+    // Decisión del 2026-12-24: «carné caducado» solo si la credencial es de este Tenant TCE. La de otro no se encuentra bajo RLS y
+    // responde como cualquier credencial que no vale, también en la traza.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Con_la_fecha_vencida_solo_se_dice_caducado_el_carne_de_este_Tenant_TCE(bool deOtroTenant)
+    {
+        var credencial = _credencial;
+        if (deOtroTenant)
+        {
+            var otro = new Tenant("Tenant TCE Y");
+            await using var ajeno = Contexto(otro.Id);
+            ajeno.Tenants.Add(otro);
+            await ajeno.SaveChangesAsync();
+            credencial = CredencialAcceso.Emitir(
+                new CredencialAcceso.Sujeto(_tecT.Id, _trabajador, "Ana Pérez", "12345678Z"), _gestor, DateTime.UtcNow, serieAnterior: null);
+            ajeno.CredencialesAcceso.Add(credencial);
+            await ajeno.SaveChangesAsync();
+        }
+
+        await using var servicios = ComponerAplicacion(new FirmanteQueAcepta(credencial, _asignado.CentroId, dias: -1));
+        await using var ambito = servicios.CreateAsyncScope();
+        var comprobar = ambito.ServiceProvider
+            .GetRequiredService<IRequestHandler<ComprobarCredencialQuery, Result<ComprobacionCredencialDto>>>();
+
+        var resultado = await comprobar.Handle(new ComprobarCredencialQuery("token", _asignado.CentroId), default);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Codigo);
+        resultado.Valor.Should().BeSameAs(deOtroTenant ? ComprobacionCredencialDto.NoValida : ComprobacionCredencialDto.Caducado);
+        await using var control = Contexto(_tceX.Id);
+        (await control.RegistrosAuditoria.AsNoTracking().SingleAsync(r =>
+                r.EntidadTipo == RegistroAuditoria.EntidadTipoComprobacionCredencial && r.EntidadId == _asignado.CentroId))
+            .DatosDespues.Should().Be(deOtroTenant ? "{\"Resultado\":\"CredencialNoValida\"}" : "{\"Resultado\":\"CarneCaducado\"}");
+    }
+
     /// <summary>
     /// La composición real de la aplicación, como <c>CobrosLiquidacionOperadorCaeRlsTests</c>: el handler, sus repositorios y el
     /// <see cref="CaeManagerDbContext"/> con ámbito salen del contenedor de producción, y el tráfico va como cae_app_runtime.
     /// </summary>
-    private ServiceProvider ComponerAplicacion()
+    private ServiceProvider ComponerAplicacion(IFirmanteCredencialAcceso? firmante = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
@@ -383,7 +418,7 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
         builder.Services.AddSingleton<ITenantActual>(new TenantActualAmbiental { TenantId = _tceX.Id });
         builder.Services.AddSingleton<IActorAuditoria>(new ActorFijo(ActorAuditoria.Normal(_portero)));
         builder.Services.AddSingleton<IAlcanceDatosService>(new AlcanceDatosServiceFalso());
-        builder.Services.AddSingleton<IFirmanteCredencialAcceso>(new FirmanteQueAcepta(_credencial, _asignado.CentroId));
+        builder.Services.AddSingleton<IFirmanteCredencialAcceso>(firmante ?? new FirmanteQueAcepta(_credencial, _asignado.CentroId));
         builder.Services.TryAddSingleton(TimeProvider.System);
         // Nada de este test envía correo; si algo lo intentara, no sale.
         builder.Services.AddSingleton<IEmailService>(new ArnesPilotoOutbound.EspiaDeCorreo());
@@ -438,13 +473,13 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
         return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
     }
 
-    /// <summary>Cualquier token es la credencial sembrada en el Centro pedido, con la fecha máxima a 30 días.</summary>
-    private sealed class FirmanteQueAcepta(CredencialAcceso credencial, Guid centroId) : IFirmanteCredencialAcceso
+    /// <summary>Cualquier token es la credencial sembrada en el Centro pedido, con la fecha máxima a <paramref name="dias"/> días de hoy.</summary>
+    private sealed class FirmanteQueAcepta(CredencialAcceso credencial, Guid centroId, int dias = 30) : IFirmanteCredencialAcceso
     {
         public IReadOnlyList<string> Firmar(CredencialParaFirmar credencialParaFirmar) => throw new NotSupportedException();
 
         public CredencialVerificada Verificar(string? token) =>
-            new("k1", credencial.Id, credencial.Serie, [new CentroConFechaMaxima(centroId, DiaDeNegocio.Hoy().AddDays(30))]);
+            new("k1", credencial.Id, credencial.Serie, [new CentroConFechaMaxima(centroId, DiaDeNegocio.Hoy().AddDays(dias))]);
 
         public IReadOnlyList<ClavePublicaCredencial> ClavesPublicasVigentes() => [];
     }

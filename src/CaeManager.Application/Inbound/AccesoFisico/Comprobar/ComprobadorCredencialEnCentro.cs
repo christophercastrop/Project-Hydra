@@ -133,6 +133,10 @@ internal sealed class ComprobadorCredencialEnCentro(
             // Sin evaluar la aptitud: la credencial no vale para entrar, y la salida queda No autorizado.
             return paraSalida && verificada.Cubre(centroId)
                 ? new CredencialComprobada(credencial, FechaMaximaEn(verificada, centroId), null, null, SoloSalida: true)
+                {
+                    // El token cubre el Centro: con la credencial Emitida y su serie vigente, lo que no admite es la fecha.
+                    SoloFallaLaFecha = credencial.Estado == EstadoCredencialAcceso.Emitida && verificada.Serie == credencial.Serie
+                }
                 : null;
         }
 
@@ -236,6 +240,9 @@ internal sealed record CredencialComprobada(
 {
     internal ParticipacionContratoAcceso? ParticipacionDelIndice { get; init; }
     internal Guid VersionContrato { get; init; }
+
+    /// <summary>Con <see cref="SoloSalida"/>, si lo único que impide entrar es la fecha máxima vencida del token.</summary>
+    internal bool SoloFallaLaFecha { get; init; }
 
     // El carné de la entrada permite salir incluso tras su retirada. Para otro carné solo
     // cuenta el cotejo actual de identidad de la estancia, sin exigir aptitud ni asignación.

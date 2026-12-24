@@ -295,6 +295,40 @@ public class PorteriaCentroTests : BunitContext
         }
     }
 
+    [Theory]
+    [InlineData("es-ES", "Carné caducado", "Pide a tu empresa que descargue uno nuevo.")]
+    [InlineData("ca-ES", "Carnet caducat", "Demana a la teva empresa que en descarregui un de nou.")]
+    public async Task Un_carne_caducado_sale_en_rojo_con_que_hacer_y_sin_datos_ni_botones(string cultura, string veredicto, string descripcion)
+    {
+        var (anterior, anteriorUi) = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture);
+        try
+        {
+            var info = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+            (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture) = (info, info);
+            _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.Caducado);
+            var cut = await AbrirAsync();
+            await LeerAsync(cut);
+
+            var resultado = cut.Find("[data-pieza=porteria-resultado]");
+            resultado.GetAttribute("data-estado").Should().Be("rojo");
+            resultado.QuerySelector("h2")!.TextContent.Should().Be(veredicto);
+            resultado.QuerySelectorAll("p").Select(p => p.TextContent).Should().Equal(descripcion);
+            cut.FindAll("[data-dato], .porteria-acciones, [data-accion^=registrar-]").Should().BeEmpty();
+
+            foreach (var metodo in new[] { "RegistrarEntradaAsync", "RegistrarSalidaAsync" })
+            {
+                var manejador = typeof(PorteriaCentro).GetMethod(metodo, BindingFlags.NonPublic | BindingFlags.Instance)!;
+                await cut.InvokeAsync(() => (Task)manejador.Invoke(cut.Instance, [ComprobacionVigente(cut)])!);
+            }
+            Enviadas<RegistrarEntradaCommand>().Should().BeEmpty();
+            Enviadas<RegistrarSalidaCommand>().Should().BeEmpty();
+        }
+        finally
+        {
+            (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture) = (anterior, anteriorUi);
+        }
+    }
+
     [Fact]
     public async Task Tras_registrar_la_salida_y_volver_a_leer_la_credencial_ya_no_se_ofrece()
     {
