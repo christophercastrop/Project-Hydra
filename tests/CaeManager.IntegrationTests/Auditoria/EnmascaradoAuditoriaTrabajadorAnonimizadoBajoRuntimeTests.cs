@@ -357,6 +357,13 @@ public class EnmascaradoAuditoriaTrabajadorAnonimizadoBajoRuntimeTests
         var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
         using var ambitoTenant = AmbitoTenantExplicito.Establecer(_tenantA);
 
+        // El cese es la baja en la Empresa; el resto de la ficha se deja como está.
+        var trabajador = await contexto.Trabajadores.SingleAsync(t => t.Id == trabajadorId);
+        trabajador.ActualizarFicha(
+            trabajador.NumeroAfiliacionSeguridadSocial, trabajador.Puesto, trabajador.FechaNacimiento, trabajador.Nacionalidad,
+            trabajador.TipoVinculo, trabajador.FechaAltaEmpresa, fechaBaja, trabajador.FiguraEnRnt,
+            trabajador.TipoPermisoTrabajo, trabajador.CaducidadPermisoTrabajo, trabajador.MotivoPermisoTrabajo);
+
         var asignacion = new Asignacion(trabajadorId, centroId, fechaBaja.AddYears(-1));
         asignacion.DarDeBaja(fechaBaja);
         contexto.Asignaciones.Add(asignacion);

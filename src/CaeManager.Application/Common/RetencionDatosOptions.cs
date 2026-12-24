@@ -53,11 +53,14 @@ public class RetencionDatosOptions
 
     /// <summary>
     /// Plazo para Trabajadores dados de baja y su información asociada. Cinco
-    /// años contados <b>desde el día de la baja</b>, decidido por el
-    /// propietario del producto (2026-07-31) y configurable como el resto.
+    /// años contados <b>desde el cese</b>, decidido por el propietario del
+    /// producto (2026-07-31) y configurable como el resto. Hay cese cuando el
+    /// Trabajador consta de baja en su Empresa o está en la papelera y no le
+    /// queda ninguna Asignación activa; terminar todas las Asignaciones no lo es.
     ///
-    /// A diferencia del Documento, aquí no hay dos eventos que comparar: la
-    /// baja es el único hito, así que <see cref="CriterioInicio"/> no aplica.
+    /// A diferencia del Documento, aquí no se elige el evento más temprano:
+    /// cuenta la más tardía de las fechas del cese (<c>CriterioPurgaTrabajadores</c>),
+    /// así que <see cref="CriterioInicio"/> no aplica.
     ///
     /// Null desactiva la purga de trabajadores sin tocar la de documentos —
     /// útil si la revisión legal pide separar ambos plazos, dado que esta

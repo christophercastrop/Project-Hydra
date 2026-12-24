@@ -17,8 +17,9 @@ public enum TipoDatoPurgable
 
     /// <summary>
     /// Trabajadores dados de baja y su información asociada. El cómputo
-    /// arranca el día de la baja (decisión del propietario del producto,
-    /// 2026-07-31).
+    /// arranca en el cese (decisión del propietario del producto, 2026-07-31):
+    /// la baja en la Empresa o el envío a la papelera, sin Asignaciones
+    /// activas — ver <c>CriterioPurgaTrabajadores</c>.
     ///
     /// Es la categoría más sensible: incluye datos de salud procedentes de
     /// reconocimientos médicos, por lo que la purga se resuelve como
