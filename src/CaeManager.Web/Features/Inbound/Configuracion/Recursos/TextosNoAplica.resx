@@ -69,6 +69,9 @@
   <data name="DetalleAutorizado" xml:space="preserve">
     <value> · Autorizado por {0}, {1}</value>
   </data>
+  <data name="DetalleAutorizadoSinCargo" xml:space="preserve">
+    <value> · Autorizado por {0}</value>
+  </data>
   <data name="DetalleHasta" xml:space="preserve">
     <value> · hasta el {0}</value>
   </data>

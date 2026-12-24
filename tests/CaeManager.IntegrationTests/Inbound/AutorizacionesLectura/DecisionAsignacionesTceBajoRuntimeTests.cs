@@ -650,7 +650,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         await using (var decision = Contexto(_tce.Id, _gestorTce))
         await using (var transaccion = await decision.Database.BeginTransactionAsync())
         {
-            (await new DecisorAsignacionTrabajadorTceEnBase(decision).DecidirAsync(_contrato, _luis, confirmar: true, superarCupo: false))
+            (await new DecisorAsignacionTrabajadorTceEnBase(decision).DecidirAsync(_contrato, _luis, confirmar: true))
                 .Should().Be(RespuestaDecisionAsignacion.Confirmada);
             var pid = ((NpgsqlConnection)decision.Database.GetDbConnection()).ProcessID;
 
@@ -724,7 +724,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task El_cupo_avisa_y_solo_se_supera_con_la_confirmacion_explicita_y_el_Tenant_TEC_lo_lee()
+    public async Task El_limite_impide_confirmar_aunque_se_pida_superarlo_y_el_Tenant_TEC_lo_lee()
     {
         (await CupoTecAsync(_tec.Id, _adminTec, _contrato)).Should().Be(new CupoLeido(null, 0), "sin cupo es sin límite");
         await FijarCupoAsync(_contrato, 1);
@@ -732,11 +732,13 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
 
         (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _ana, confirmar: true)).Should().Be("Confirmada");
         (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _luis, confirmar: true)).Should().Be("SuperaCupo");
-        (await EstadoAsync(_luis)).Estado.Should().Be("PendienteDeConfirmar", "superar el cupo sin confirmarlo no escribe");
+        (await EstadoAsync(_luis)).Estado.Should().Be("PendienteDeConfirmar", "con el límite lleno no se escribe");
         (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _luis, confirmar: false)).Should().Be("Rechazada",
             "rechazar no mira el cupo");
-        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _eva, confirmar: true, superarCupo: true)).Should().Be("ConfirmadaSuperandoCupo");
-        (await CupoTecAsync(_tec.Id, _adminTec, _contrato)).Should().Be(new CupoLeido(1, 2));
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _eva, confirmar: true, superarCupo: true)).Should().Be("SuperaCupo",
+            "la función ya no admite superarlo, ni aunque lo pida la ranura anterior");
+        (await EstadoAsync(_eva)).Estado.Should().Be("PendienteDeConfirmar");
+        (await CupoTecAsync(_tec.Id, _adminTec, _contrato)).Should().Be(new CupoLeido(1, 1));
 
         (await CupoTecAsync(_otroTce.Id, _adminOtroTce, _contrato)).Should().BeNull("el cupo solo lo lee el Tenant TEC vinculado");
         (await CupoTecAsync(_tce.Id, _gestorTce, _contrato)).Should().BeNull("el propio Tenant TCE no es el Tenant TEC del contrato");
@@ -754,8 +756,9 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         await AnonimizarAsync(_trabajadorLuis);
         (await ActividadAsync()).Should().Contain(_contrato, 0);
         (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _ana, confirmar: true)).Should().Be("Confirmada");
-        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _eva, confirmar: true, superarCupo: true))
-            .Should().Be("ConfirmadaSuperandoCupo");
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _eva, confirmar: true)).Should().Be("SuperaCupo");
+        await FijarCupoAsync(_contrato, 2);
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _eva, confirmar: true)).Should().Be("Confirmada");
         (await ActividadAsync()).Should().Contain(_contrato, 2);
 
         await using (var contexto = Contexto(_tec.Id))
@@ -798,13 +801,85 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Dos_confirmaciones_a_la_vez_no_superan_el_cupo_sin_la_confirmacion_explicita()
+    public async Task Al_confirmar_solo_tiene_su_limite_la_subcontratista_que_figura_en_el_contrato()
+    {
+        await FijarCupoAsync(_contrato, 1);
+        Guid deSub;
+        await using (var contexto = Contexto(_tec.Id, _adminTec))
+        {
+            var sub = Empresa.CrearComoContraparte("Subcontratista", "B10380202");
+            contexto.Empresas.Add(sub);
+            await contexto.SaveChangesAsync();
+            var pol = Trabajador.DeEmpresa(sub.Id, "Pol", "Mas", "00000005M");
+            contexto.Trabajadores.Add(pol);
+            await contexto.SaveChangesAsync();
+            var asignacion = AsignacionTrabajadorContratoAcceso.Asignar(
+                _tce.Id, _contrato, await CentroDelContratoAsync(_contrato), pol.Id, _adminTec, DateTime.UtcNow);
+            contexto.AsignacionesTrabajadorContratoAcceso.Add(asignacion);
+            await contexto.SaveChangesAsync();
+            deSub = asignacion.Id;
+        }
+
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _luis, confirmar: true)).Should().Be("Confirmada");
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, deSub, confirmar: true)).Should().Be("SuperaCupo");
+
+        await using (var contexto = Contexto(_tce.Id, _gestorTce))
+        {
+            var enTce = Empresa.CrearComoContraparte("Subcontratista", "B10380202");
+            contexto.Empresas.Add(enTce);
+            await contexto.SaveChangesAsync();
+            var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contrato);
+            contrato.AnadirParticipacion(enTce.Id, _hoy, participacionPadreId: contrato.Participaciones.Single().Id);
+            await contexto.SaveChangesAsync();
+        }
+
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, deSub, confirmar: true)).Should().Be("Confirmada");
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _ana, confirmar: true)).Should().Be("SuperaCupo", "la Empresa contratista sigue llena");
+    }
+
+    [Fact]
+    public async Task Al_confirmar_cada_subcontratista_tiene_su_propio_limite()
+    {
+        await FijarCupoAsync(_contrato, 5, porSubcontratista: 1);
+        Guid[] deSub;
+        await using (var contexto = Contexto(_tec.Id, _adminTec))
+        {
+            var sub = Empresa.CrearComoContraparte("Subcontratista", "B10380202");
+            contexto.Empresas.Add(sub);
+            await contexto.SaveChangesAsync();
+            Trabajador[] suyos = [Trabajador.DeEmpresa(sub.Id, "Pol", "Mas", "00000005M"), Trabajador.DeEmpresa(sub.Id, "Eva", "Sanz", "00000003A")];
+            contexto.Trabajadores.AddRange(suyos);
+            await contexto.SaveChangesAsync();
+            var centro = await CentroDelContratoAsync(_contrato);
+            var asignaciones = suyos.Select(t => AsignacionTrabajadorContratoAcceso.Asignar(
+                _tce.Id, _contrato, centro, t.Id, _adminTec, DateTime.UtcNow)).ToList();
+            contexto.AsignacionesTrabajadorContratoAcceso.AddRange(asignaciones);
+            await contexto.SaveChangesAsync();
+            deSub = [.. asignaciones.Select(a => a.Id)];
+        }
+        await using (var contexto = Contexto(_tce.Id, _gestorTce))
+        {
+            var enTce = Empresa.CrearComoContraparte("Subcontratista", "B10380202");
+            contexto.Empresas.Add(enTce);
+            await contexto.SaveChangesAsync();
+            var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contrato);
+            contrato.AnadirParticipacion(enTce.Id, _hoy, participacionPadreId: contrato.Participaciones.Single().Id);
+            await contexto.SaveChangesAsync();
+        }
+
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, deSub[0], confirmar: true)).Should().Be("Confirmada");
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, deSub[1], confirmar: true)).Should().Be("SuperaCupo");
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _luis, confirmar: true)).Should().Be("Confirmada", "la Empresa contratista tiene plazas");
+    }
+
+    [Fact]
+    public async Task Dos_confirmaciones_a_la_vez_no_superan_el_limite()
     {
         await FijarCupoAsync(_contrato, 1);
 
         await using var primera = Contexto(_tce.Id, _gestorTce);
         await using var transaccion = await primera.Database.BeginTransactionAsync();
-        (await new DecisorAsignacionTrabajadorTceEnBase(primera).DecidirAsync(_contrato, _ana, confirmar: true, superarCupo: false))
+        (await new DecisorAsignacionTrabajadorTceEnBase(primera).DecidirAsync(_contrato, _ana, confirmar: true))
             .Should().Be(RespuestaDecisionAsignacion.Confirmada);
 
         var pid = ((NpgsqlConnection)primera.Database.GetDbConnection()).ProcessID;
@@ -812,7 +887,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         {
             await using var contexto = Contexto(_tce.Id, _gestorTce);
             await using var suya = await contexto.Database.BeginTransactionAsync();
-            var respuesta = await new DecisorAsignacionTrabajadorTceEnBase(contexto).DecidirAsync(_contrato, _luis, confirmar: true, superarCupo: false);
+            var respuesta = await new DecisorAsignacionTrabajadorTceEnBase(contexto).DecidirAsync(_contrato, _luis, confirmar: true);
             await suya.CommitAsync();
             return respuesta;
         });
@@ -993,9 +1068,9 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
             real.BloquearCarteraAsync(usuarioId, cancellationToken);
 
         public async Task<RespuestaDecisionAsignacion> DecidirAsync(
-            Guid contratoAccesoId, Guid asignacionId, bool confirmar, bool superarCupo, CancellationToken cancellationToken = default)
+            Guid contratoAccesoId, Guid asignacionId, bool confirmar, CancellationToken cancellationToken = default)
         {
-            var respuesta = await real.DecidirAsync(contratoAccesoId, asignacionId, confirmar, superarCupo, cancellationToken);
+            var respuesta = await real.DecidirAsync(contratoAccesoId, asignacionId, confirmar, cancellationToken);
             respuesta.Should().Be(RespuestaDecisionAsignacion.Confirmada, "la función tiene que haber escrito para que el test mida el rollback");
             cartera.Retirar();
             return respuesta;
@@ -1112,13 +1187,18 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         return (lector.GetString(0), lector.IsDBNull(1) ? null : lector.GetDateTime(1));
     }
 
-    private async Task FijarCupoAsync(Guid contrato, int cupo)
+    private async Task FijarCupoAsync(Guid contrato, int cupo, int? porSubcontratista = null)
     {
         await using var conexion = new NpgsqlConnection(_cadena);
         await conexion.OpenAsync();
         await using var comando = new NpgsqlCommand(
-            """UPDATE public."ContratosAcceso" SET "CupoTrabajadores" = @cupo, "MotivoCupo" = 'Aforo del centro' WHERE "Id" = @id""", conexion);
+            """
+            UPDATE public."ContratosAcceso"
+               SET "CupoTrabajadores" = @cupo, "CupoTrabajadoresSubcontratista" = @sub, "MotivoCupo" = 'Aforo del centro'
+             WHERE "Id" = @id
+            """, conexion);
         comando.Parameters.AddWithValue("cupo", cupo);
+        comando.Parameters.Add(new NpgsqlParameter("sub", NpgsqlTypes.NpgsqlDbType.Integer) { Value = (object?)porSubcontratista ?? DBNull.Value });
         comando.Parameters.AddWithValue("id", contrato);
         (await comando.ExecuteNonQueryAsync()).Should().Be(1);
     }

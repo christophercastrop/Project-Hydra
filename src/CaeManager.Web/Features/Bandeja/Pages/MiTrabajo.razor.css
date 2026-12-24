@@ -858,7 +858,8 @@
 
 .mi-trabajo-detalle-tipo,
 .mi-trabajo-detalle-sujeto,
-.mi-trabajo-detalle-plazo {
+.mi-trabajo-detalle-plazo,
+.mi-trabajo-detalle-rechazo {
     font: var(--font-body-sm);
     color: var(--color-text-muted);
 }

@@ -98,5 +98,19 @@ public class ContratoAccesoRepository(CaeManagerDbContext dbContext) : IContrato
     public Task<ContratoAcceso?> ObtenerConParticipacionesPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         dbContext.ContratosAcceso.Include(c => c.Participaciones).FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
 
+    public async Task<IReadOnlyList<ContratoAcceso>> ReleerAbiertosDelGeneralAsync(
+        Guid contratoGeneralId, Guid? excepto = null, CancellationToken cancellationToken = default)
+    {
+        var ids = await dbContext.ContratosAcceso.AsNoTracking()
+            .Where(c => c.ContratoGeneralId == contratoGeneralId && c.Id != excepto && c.FechaCierreReal == null
+                && (c.Estado == EstadoContratoAcceso.PendienteDeConfirmar || c.Estado == EstadoContratoAcceso.Activo
+                    || c.Estado == EstadoContratoAcceso.Suspendido))
+            .OrderBy(c => c.Id).Select(c => c.Id).ToListAsync(cancellationToken);
+        foreach (var id in ids)
+            SoltarContratoYParticipaciones(id);
+        return await dbContext.ContratosAcceso.Include(c => c.Participaciones)
+            .Where(c => ids.Contains(c.Id)).OrderBy(c => c.Id).ToListAsync(cancellationToken);
+    }
+
     public void Agregar(ContratoAcceso contrato) => dbContext.ContratosAcceso.Add(contrato);
 }

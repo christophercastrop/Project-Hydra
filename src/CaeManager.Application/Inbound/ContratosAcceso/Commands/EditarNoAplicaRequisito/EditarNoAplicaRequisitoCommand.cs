@@ -17,7 +17,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.EditarNoAplica
 /// esto mismo con <paramref name="VigenteHasta"/> = hoy, el día de negocio de Europe/Madrid: no hay borrado ni estado
 /// Retirada. El inicio no cambia (Q11: vale desde que se marcó). Uno vencido no se edita: se marca otro. Sustituye los datos
 /// enteros, y unos idénticos a los que ya tiene responden <c>ContratoAcceso.SinCambios</c> sin guardar. El requisito debe
-/// seguir admitiendo «No aplica» en el contrato al editar.
+/// seguir admitiendo «No aplica» en el contrato al editar. El cargo y el respaldo son obligatorios, salvo que se dejen los dos
+/// vacíos en uno decidido al dar de alta el contrato que aún no los tiene (<see cref="ExcepcionRequisito.MarcarEnElAlta"/>).
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record EditarNoAplicaRequisitoCommand(
@@ -25,8 +26,8 @@ public record EditarNoAplicaRequisitoCommand(
     Guid Version,
     string Motivo,
     string AutorizadoPorNombre,
-    string AutorizadoPorCargo,
-    Guid DocumentoRespaldoId,
+    string? AutorizadoPorCargo,
+    Guid? DocumentoRespaldoId,
     DateOnly? VigenteHasta = null) : ICommand, IComandoInbound;
 
 public class EditarNoAplicaRequisitoCommandValidator : AbstractValidator<EditarNoAplicaRequisitoCommand>
@@ -37,8 +38,11 @@ public class EditarNoAplicaRequisitoCommandValidator : AbstractValidator<EditarN
         RuleFor(c => c.Version).NotEmpty();
         RuleFor(c => c.Motivo).NotEmpty().MaximumLength(ExcepcionRequisito.LongitudMaximaMotivo);
         RuleFor(c => c.AutorizadoPorNombre).NotEmpty().MaximumLength(ExcepcionRequisito.LongitudMaximaAutorizador);
-        RuleFor(c => c.AutorizadoPorCargo).NotEmpty().MaximumLength(ExcepcionRequisito.LongitudMaximaAutorizador);
-        RuleFor(c => c.DocumentoRespaldoId).NotEmpty();
+        RuleFor(c => c.AutorizadoPorCargo).MaximumLength(ExcepcionRequisito.LongitudMaximaAutorizador);
+        // Los dos vacíos los admite o rechaza el dominio, que sabe si ya tenía respaldo; uno solo nunca vale.
+        RuleFor(c => c.AutorizadoPorCargo).NotEmpty().When(c => c.DocumentoRespaldoId is not null);
+        RuleFor(c => c.DocumentoRespaldoId).NotEmpty()
+            .When(c => c.DocumentoRespaldoId is not null || !string.IsNullOrWhiteSpace(c.AutorizadoPorCargo));
     }
 }
 
@@ -79,8 +83,8 @@ public class EditarNoAplicaRequisitoCommandHandler(
             return Result.Fallo(conflicto);
 
         // El respaldo que ya tenía se conserva aunque luego se haya sustituido; uno nuevo pasa el mismo criterio que al marcar.
-        if (request.DocumentoRespaldoId != excepcion.DocumentoRespaldoId
-            && !await RespaldoNoAplica.ValidoAsync(request.DocumentoRespaldoId, contrato.ClienteEmpresarialId, documentosContext, cancellationToken))
+        if (request.DocumentoRespaldoId is { } respaldo && respaldo != excepcion.DocumentoRespaldoId
+            && !await RespaldoNoAplica.ValidoAsync(respaldo, contrato.ClienteEmpresarialId, documentosContext, cancellationToken))
             return Result.Fallo(NoAplicaRequisitoErrores.RespaldoNoEncontrado);
 
         var antes = (excepcion.Motivo, excepcion.AutorizadoPorNombre, excepcion.AutorizadoPorCargo, excepcion.DocumentoRespaldoId, excepcion.VigenteHasta);

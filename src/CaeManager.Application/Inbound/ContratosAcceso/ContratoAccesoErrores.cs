@@ -12,6 +12,24 @@ public static class ContratoAccesoErrores
     internal static Error CentroNoEncontrado =>
         Error.Crear("ContratoAcceso.CentroNoEncontrado", "No encontramos el Centro de trabajo o la Empresa contratista seleccionados.");
 
+    /// <summary>La Empresa contratista ya tiene otro contrato en vigor en el Centro: sin nombre no se distinguen.</summary>
+    public static Error NombreObligatorio =>
+        Error.Crear("ContratoAcceso.NombreObligatorio",
+            "Esta Empresa contratista ya tiene un contrato en vigor en este Centro. Escribe un nombre para distinguirlo.");
+
+    public static Error NombreDemasiadoLargo =>
+        Error.Crear("ContratoAcceso.NombreDemasiadoLargo",
+            $"El nombre del contrato admite como mucho {Domain.Inbound.ContratosAcceso.ContratoAcceso.LongitudMaximaNombre} caracteres.");
+
+    public static Error GeneralNoEncontrado =>
+        Error.Crear("ContratoAcceso.GeneralNoEncontrado", "Este Centro ya no tiene ese contrato general en vigor. Vuelve a elegir.");
+
+    public static Error GeneralYaExiste =>
+        Error.Crear("ContratoAcceso.GeneralYaExiste", "Este Centro ya tiene un contrato general en esas fechas.");
+
+    public static Error EmpresaYaEnGeneral =>
+        Error.Crear("ContratoAcceso.EmpresaYaEnGeneral", "Esta Empresa contratista ya está en el contrato general de este Centro.");
+
     // B-06: el contacto de la Empresa contratista es obligatorio en el alta (DECISION_LOG 2026-11-13).
     public static Error ContactoNombreObligatorio =>
         Error.Crear("ContratoAcceso.ContactoNombreObligatorio", "Indica el nombre y apellidos del contacto de la Empresa contratista.");

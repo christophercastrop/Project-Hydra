@@ -67,6 +67,12 @@ public class ContratoAccesoRepositorioFalso : IContratoAccesoRepository
     public Task<ContratoAcceso?> ObtenerConParticipacionesPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         ObtenerPorIdAsync(id, cancellationToken);
 
+    public Task<IReadOnlyList<ContratoAcceso>> ReleerAbiertosDelGeneralAsync(
+        Guid contratoGeneralId, Guid? excepto = null, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<ContratoAcceso>>([.. Contratos.Where(c => c.ContratoGeneralId == contratoGeneralId
+            && c.Id != excepto && !c.EstaEliminado && c.FechaCierreReal is null && c.Estado is EstadoContratoAcceso.PendienteDeConfirmar
+                or EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido)]);
+
     public void Agregar(ContratoAcceso contrato) => Contratos.Add(contrato);
 }
 
@@ -249,6 +255,9 @@ public sealed class CarteraAcotadaConListasNull()
         Task.FromResult<IReadOnlyList<Guid>?>(null);
 
     public new Task<IReadOnlyList<Guid>?> ObtenerSubcontrataIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Guid>?>(null);
+
+    public new Task<IReadOnlyList<Guid>?> ObtenerCentroIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<Guid>?>(null);
 }
 
