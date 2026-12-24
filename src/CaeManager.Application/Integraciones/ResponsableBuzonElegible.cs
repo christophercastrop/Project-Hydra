@@ -16,6 +16,9 @@ public enum MotivoResponsableNoElegible
     Desactivado,
     RolSinGestion,
     SinCarteraSobreLaEmpresa,
+
+    /// <summary>Solo al preguntar por una conversación sin Cliente empresarial: la cuenta no ve la cola de triaje.</summary>
+    SinAccesoATriaje,
 }
 
 /// <summary>
@@ -42,7 +45,8 @@ public enum MotivoResponsableNoElegible
 /// bajo una operación acotada, solo la de esa operación. Un buzón sin Cliente empresarial no pide cartera
 /// (<see cref="AlcanceDatosServiceExtensions.ClienteOpcionalVisibleAsync"/>) y ahí decide solo el rol; pero las
 /// conversaciones sin ancla que entran por él van a la cola de triaje, que solo ve quien pasa
-/// <see cref="IAlcanceDatosService.TriajeVisibleAsync"/> (D-6 b, R-3a).</item>
+/// <see cref="IAlcanceDatosService.TriajeVisibleAsync"/> (D-6 b, R-3a). Al preguntar por la conversación y no por el
+/// buzón (<see cref="EvaluarParaClienteEmpresarialAsync"/>), esa misma condición decide también quién la atiende.</item>
 /// </list>
 ///
 /// <para>
@@ -95,16 +99,22 @@ public class ResponsableBuzonElegible(
 
     /// <summary>
     /// La misma regla para una conversación cuyo Cliente empresarial no tiene por qué ser el de su conexión: en una línea de
-    /// WhatsApp lo dice el contacto conocido. <c>null</c>: todavía sin identificar, y como en un buzón sin Cliente
-    /// empresarial decide solo el rol.
+    /// WhatsApp lo dice el contacto conocido. <c>null</c>: todavía sin identificar, así que va a la cola de triaje y solo
+    /// puede atenderla quien la ve, con el criterio de <see cref="IAlcanceDatosService.TriajeVisibleAsync"/>: Administrador
+    /// y Dirección CAE por su rol, y Coordinador CAE y Gestor CAE solo con un ámbito efectivo del Tenant entero. Consulta
+    /// la ve, pero no gestiona. La Sesión Privilegiada y la lente de demo no cuentan: se pregunta por un tercero.
     /// </summary>
     /// <returns><c>null</c> si puede atenderla; si no, por qué.</returns>
     public async Task<MotivoResponsableNoElegible?> EvaluarParaClienteEmpresarialAsync(
         Guid usuarioId, Guid? clienteEmpresarial, CancellationToken cancellationToken) =>
-        (await EvaluarConsultasAsync(usuarioId, [new Consulta(Guid.Empty, clienteEmpresarial)], cancellationToken))[Guid.Empty];
+        (await EvaluarConsultasAsync(
+            usuarioId, [new Consulta(Guid.Empty, clienteEmpresarial, EsConversacion: true)], cancellationToken))[Guid.Empty];
 
-    /// <summary>Lo que se pregunta de una cuenta: con qué clave se responde y sobre qué Cliente empresarial.</summary>
-    private readonly record struct Consulta(Guid Clave, Guid? ClienteEmpresarial);
+    /// <summary>
+    /// Lo que se pregunta de una cuenta: con qué clave se responde y sobre qué Cliente empresarial. Sin él, un buzón solo
+    /// pide el rol, y una conversación (<c>EsConversacion</c>) pide además ver la cola de triaje.
+    /// </summary>
+    private readonly record struct Consulta(Guid Clave, Guid? ClienteEmpresarial, bool EsConversacion = false);
 
     private async Task<IReadOnlyDictionary<Guid, MotivoResponsableNoElegible?>> EvaluarConsultasAsync(
         Guid usuarioId, IReadOnlyCollection<Consulta> consultas, CancellationToken cancellationToken)
@@ -142,18 +152,31 @@ public class ResponsableBuzonElegible(
                 return resultado;
         }
 
+        IReadOnlyList<Guid?>? ambitos = null;
         var alcancePorCliente = new Dictionary<Guid, bool>();
         foreach (var consulta in consultas)
         {
-            if (consulta.ClienteEmpresarial is not { } clienteEmpresarial)
+            if (consulta is { ClienteEmpresarial: null, EsConversacion: false })
             {
                 resultado[consulta.Clave] = null;
                 continue;
             }
 
+            ambitos ??= await AmbitosEfectivosAsync(usuarioId, destino, acceso, ahora, cancellationToken);
+            var elTenantEntero = ambitos.Contains(null);
+
+            if (consulta.ClienteEmpresarial is not { } clienteEmpresarial)
+            {
+                resultado[consulta.Clave] = elTenantEntero ? null : MotivoResponsableNoElegible.SinAccesoATriaje;
+                continue;
+            }
+
+            // Basta un ámbito del Tenant entero para que sea ese el alcance, también si otra cartera nombra esta Empresa:
+            // AlcanceDatosService.ObtenerCarteraAsync no suma las listas a una cartera universal.
             if (!alcancePorCliente.TryGetValue(clienteEmpresarial, out var alcanza))
-                alcancePorCliente[clienteEmpresarial] = alcanza =
-                    await AlcanzaAsync(usuarioId, destino, acceso, clienteEmpresarial, ahora, cancellationToken);
+                alcancePorCliente[clienteEmpresarial] = alcanza = elTenantEntero
+                    ? await EsClienteEmpresarialAsync(clienteEmpresarial, cancellationToken)
+                    : ambitos.Contains(clienteEmpresarial);
 
             resultado[consulta.Clave] = alcanza ? null : MotivoResponsableNoElegible.SinCarteraSobreLaEmpresa;
         }
@@ -195,17 +218,20 @@ public class ResponsableBuzonElegible(
             : null);
     }
 
-    private async Task<bool> AlcanzaAsync(
-        Guid usuarioId, DestinoCartera destino, AccesoEfectivo acceso, Guid clienteEmpresarial, DateTime ahora,
-        CancellationToken cancellationToken)
+    /// <summary>
+    /// Con qué ámbitos alcanza el Tenant activo un Coordinador CAE o un Gestor CAE: <c>null</c> es el Tenant entero y un
+    /// valor, el Cliente empresarial al que se acota. Sin ninguno, no alcanza nada.
+    /// </summary>
+    private async Task<IReadOnlyList<Guid?>> AmbitosEfectivosAsync(
+        Guid usuarioId, DestinoCartera destino, AccesoEfectivo acceso, DateTime ahora, CancellationToken cancellationToken)
     {
         // Decisión del 2026-10-20: en un Tenant beneficiario, el Coordinador CAE de la organización que lo opera
         // entero lo alcanza sin cartera (AlcanceDatosService.ObtenerAlcanceRealAsync).
         if (acceso.TenantEnteroPorOperacion)
-            return await EsClienteEmpresarialAsync(clienteEmpresarial, cancellationToken);
+            return [null];
 
         if (tenantActual.TenantId is not { } propietarioTenantId || destino.TenantOrigenId is not { } operadorTenantId)
-            return false;
+            return [];
 
         // El equipo se lee desde su Tenant: el de un Coordinador CAE externo no es legible aquí, y sin él solo
         // cuenta su propia cartera. Las cuentas desactivadas del equipo también cuentan, como en
@@ -214,14 +240,8 @@ public class ResponsableBuzonElegible(
         if (acceso.Rol == RolCoordinadorCae && !destino.EsOperadorDelegado)
             personas = [usuarioId, .. (await equipoCoordinador.ObtenerEquipoAsync(usuarioId, cancellationToken)).Select(m => m.Id)];
 
-        var ambitos = await TenantsBeneficiariosAutorizados.AmbitosEfectivosDeCarteraAsync(
+        return await TenantsBeneficiariosAutorizados.AmbitosEfectivosDeCarteraAsync(
             operaciones, tenants, personas, propietarioTenantId, operadorTenantId, ahora, cancellationToken);
-
-        // Basta un ámbito del Tenant entero para que sea ese el alcance, también si otra cartera nombra esta Empresa:
-        // AlcanceDatosService.ObtenerCarteraAsync no suma las listas a una cartera universal.
-        return ambitos.Contains(null)
-            ? await EsClienteEmpresarialAsync(clienteEmpresarial, cancellationToken)
-            : ambitos.Contains(clienteEmpresarial);
     }
 
     // El Tenant entero de AlcanceDatosService.ObtenerClienteIdsVisiblesAsync: una Empresa sin el discriminador no

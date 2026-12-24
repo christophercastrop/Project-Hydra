@@ -94,11 +94,13 @@ public sealed class CuentasActivasSalvo : IDirectorioDestinosCartera
     /// <summary><c>null</c>: la cuenta no es alcanzable desde el Tenant activo.</summary>
     public Dictionary<Guid, DestinoCartera?> Distintas { get; } = [];
 
-    /// <summary>Con él, ninguna cuenta se puede leer.</summary>
+    /// <summary>Con él, ninguna cuenta se puede leer, o solo <see cref="SoloFallaAlLeer"/> si se indica.</summary>
     public Exception? FalloAlLeer { get; set; }
 
+    public Guid? SoloFallaAlLeer { get; set; }
+
     public Task<DestinoCartera?> ObtenerAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
-        FalloAlLeer is { } fallo ? Task.FromException<DestinoCartera?>(fallo) : Task.FromResult(Distintas.TryGetValue(usuarioId, out var cuenta) ? cuenta : new DestinoCartera(true, "Administrador", null, false));
+        FalloAlLeer is { } fallo && (SoloFallaAlLeer ?? usuarioId) == usuarioId ? Task.FromException<DestinoCartera?>(fallo) : Task.FromResult(Distintas.TryGetValue(usuarioId, out var cuenta) ? cuenta : new DestinoCartera(true, "Administrador", null, false));
 }
 
 /// <summary>
@@ -436,6 +438,58 @@ public class ResponsableBuzonElegibleTests
     public async Task En_un_buzon_sin_Empresa_decide_solo_el_rol(string rol)
     {
         (await EvaluarAsync(Propio(rol), conEmpresa: false)).Should().BeNull();
+    }
+
+    private static Task<MotivoResponsableNoElegible?> EvaluarSinClienteEmpresarialAsync(
+        DestinoCartera? destino, IEnumerable<AsignacionOperacion>? operaciones = null,
+        IEnumerable<AsignacionCartera>? carteras = null, IReadOnlyList<Guid>? equipo = null) =>
+        ResponsableBuzonElegibleDePrueba
+            .Con(destino, new OperacionesEnMemoria(operaciones ?? [], carteras ?? []), Propietario, equipo, EmpresasDelTenant)
+            .EvaluarParaClienteEmpresarialAsync(Gestor, null, default);
+
+    /// <summary>
+    /// Una conversación sin Cliente empresarial va a la cola de triaje: la atiende quien la ve (<c>AlcanceDatosService.TriajeVisibleAsync</c>).
+    /// Al buzón sin Cliente empresarial le sigue bastando el rol: la prueba anterior.
+    /// </summary>
+    [Theory]
+    [InlineData("GestorCae")]
+    [InlineData("CoordinadorCae")]
+    public async Task Una_conversacion_sin_Cliente_empresarial_pide_el_Tenant_entero_a_quien_alcanza_por_cartera(string rol)
+    {
+        var raiz = Raiz();
+        var acotada = Externa(AmbitoAsignacion.DeRelacionCliente(Empresa));
+
+        (await EvaluarSinClienteEmpresarialAsync(Propio(rol), [raiz])).Should().Be(
+            MotivoResponsableNoElegible.SinAccesoATriaje, "sin Asignación de Cartera no alcanza nada");
+        (await EvaluarSinClienteEmpresarialAsync(Delegado(rol), [acotada], [Externa(acotada, Gestor)])).Should().Be(
+            MotivoResponsableNoElegible.SinAccesoATriaje, "un solo Cliente empresarial no es el Tenant entero");
+        (await EvaluarSinClienteEmpresarialAsync(Propio(rol), [raiz], [Interna(raiz, Gestor)])).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Una_conversacion_sin_Cliente_empresarial_la_atiende_un_Coordinador_CAE_por_su_equipo_o_por_la_operacion_del_Tenant_entero()
+    {
+        var raiz = Raiz();
+        var gestora = Guid.NewGuid();
+
+        (await EvaluarSinClienteEmpresarialAsync(Propio("CoordinadorCae"), [raiz], [Interna(raiz, gestora)], [gestora])).Should().BeNull();
+        (await EvaluarSinClienteEmpresarialAsync(Delegado("CoordinadorCae"), [Externa(AmbitoAsignacion.Universal)])).Should().BeNull();
+        (await EvaluarSinClienteEmpresarialAsync(Delegado("GestorCae"), [Externa(AmbitoAsignacion.Universal)]))
+            .Should().Be(MotivoResponsableNoElegible.SinAccesoATriaje, "a un Gestor CAE la operación no le da alcance sin cartera");
+    }
+
+    [Theory]
+    [InlineData("Administrador", null)]
+    [InlineData("DireccionCae", null)]
+    [InlineData("Consulta", MotivoResponsableNoElegible.RolSinGestion)]
+    [InlineData("Cliente", MotivoResponsableNoElegible.RolSinGestion)]
+    public async Task En_una_conversacion_sin_Cliente_empresarial_los_demas_roles_deciden_solos(
+        string rol, MotivoResponsableNoElegible? esperado)
+    {
+        var raiz = Raiz();
+
+        (await EvaluarSinClienteEmpresarialAsync(Propio(rol))).Should().Be(esperado);
+        (await EvaluarSinClienteEmpresarialAsync(Propio(rol), [raiz], [Interna(raiz, Gestor)])).Should().Be(esperado);
     }
 
     [Fact]
