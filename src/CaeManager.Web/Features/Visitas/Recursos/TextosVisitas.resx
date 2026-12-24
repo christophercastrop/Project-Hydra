@@ -888,4 +888,127 @@
   <data name="OrdenPorOrigen" xml:space="preserve">
     <value>Por origen</value>
   </data>
+  <data name="ComoSeEntraTitulo" xml:space="preserve">
+    <value>Cómo se entra aquí</value>
+  </data>
+  <data name="ComoSeEntraError" xml:space="preserve">
+    <value>No se ha podido cargar cómo se entra aquí</value>
+  </data>
+  <data name="ComoSeEntraReintentar" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+  <data name="ComoSeEntraCanal" xml:space="preserve">
+    <value>Canal de gestión</value>
+  </data>
+  <data name="ComoSeEntraCanalPrincipal" xml:space="preserve">
+    <value>Principal</value>
+  </data>
+  <data name="ComoSeEntraPorCorreo" xml:space="preserve">
+    <value>Gestión por correo</value>
+  </data>
+  <data name="ComoSeEntraPlataformaSinResolver" xml:space="preserve">
+    <value>Plataforma sin identificar</value>
+  </data>
+  <data name="ComoSeEntraConCredenciales" xml:space="preserve">
+    <value>Hay credenciales guardadas</value>
+  </data>
+  <data name="ComoSeEntraSinCredenciales" xml:space="preserve">
+    <value>No constan credenciales</value>
+  </data>
+  <data name="ComoSeEntraDestinatarios" xml:space="preserve">
+    <value>Para: {0}</value>
+  </data>
+  <data name="ComoSeEntraDireccionOculta" xml:space="preserve">
+    <value>Hay una dirección guardada que no se muestra.</value>
+  </data>
+  <data name="ComoSeEntraSinCanales" xml:space="preserve">
+    <value>No consta ningún canal de gestión.</value>
+  </data>
+  <data name="ComoSeEntraSinGestionCae" xml:space="preserve">
+    <value>Este Centro no requiere gestión CAE.</value>
+  </data>
+  <data name="ComoSeEntraVerCanales" xml:space="preserve">
+    <value>Ver canales en la pestaña Ficha</value>
+  </data>
+  <data name="ComoSeEntraVerCanalesVarios" xml:space="preserve">
+    <value>Ver los {0} canales en la pestaña Ficha</value>
+  </data>
+  <data name="ComoSeEntraUltimaVisita" xml:space="preserve">
+    <value>Última Visita terminada</value>
+  </data>
+  <data name="ComoSeEntraSinVisita" xml:space="preserve">
+    <value>No consta ninguna Visita terminada.</value>
+  </data>
+  <data name="ComoSeEntraVisitaNombre" xml:space="preserve">
+    <value>visita del {0} – {1}</value>
+  </data>
+  <data name="ComoSeEntraTrabajadores" xml:space="preserve">
+    <value>Trabajadores previstos: {0}</value>
+  </data>
+  <data name="ComoSeEntraNoConsta" xml:space="preserve">
+    <value>No consta</value>
+  </data>
+  <data name="ComoSeEntraPrevisionNoAcredita" xml:space="preserve">
+    <value>La previsión no acredita que entraran.</value>
+  </data>
+  <data name="ComoSeEntraDocumentacionGestionada" xml:space="preserve">
+    <value>Documentación dada por gestionada.</value>
+  </data>
+  <data name="ComoSeEntraDocumentacionNoConsta" xml:space="preserve">
+    <value>No consta que la documentación se diera por gestionada.</value>
+  </data>
+  <data name="ComoSeEntraSinHiloDeVisita" xml:space="preserve">
+    <value>No consta un hilo de esta Visita que puedas abrir.</value>
+  </data>
+  <data name="ComoSeEntraPeticionPorCorreo" xml:space="preserve">
+    <value>La petición llegó por correo.</value>
+  </data>
+  <data name="ComoSeEntraPeticionPorWhatsApp" xml:space="preserve">
+    <value>La petición llegó por WhatsApp.</value>
+  </data>
+  <data name="ComoSeEntraPeticionSinCanal" xml:space="preserve">
+    <value>No consta por dónde llegó la petición.</value>
+  </data>
+  <data name="ComoSeEntraPrimerRecibido" xml:space="preserve">
+    <value>Primer mensaje recibido que el hilo tiene hoy: {0}</value>
+  </data>
+  <data name="ComoSeEntraAbrirConversacion" xml:space="preserve">
+    <value>Abrir conversación</value>
+  </data>
+  <data name="ComoSeEntraAbrirConversacionDe" xml:space="preserve">
+    <value>Abrir conversación de la visita del {0}</value>
+  </data>
+  <data name="ComoSeEntraEnviados" xml:space="preserve">
+    <value>Ficheros enviados en ese hilo</value>
+  </data>
+  <data name="ComoSeEntraEnviadosSinAtribuir" xml:space="preserve">
+    <value>No se puede saber qué se envió para esta Visita.</value>
+  </data>
+  <data name="ComoSeEntraEnviadosNinguno" xml:space="preserve">
+    <value>No consta ningún envío en este hilo; lo subido a una plataforma o enviado en otro hilo no aparece aquí.</value>
+  </data>
+  <data name="ComoSeEntraEnviadosLimite" xml:space="preserve">
+    <value>Lo subido a una plataforma o enviado en otro hilo no aparece aquí.</value>
+  </data>
+  <data name="ComoSeEntraHilos" xml:space="preserve">
+    <value>Hilos de Visitas anteriores</value>
+  </data>
+  <data name="ComoSeEntraOtrosHilos" xml:space="preserve">
+    <value>Otros hilos de Visitas anteriores</value>
+  </data>
+  <data name="ComoSeEntraSinHilos" xml:space="preserve">
+    <value>No consta ningún hilo de una Visita anterior que puedas abrir.</value>
+  </data>
+  <data name="ComoSeEntraSinOtrosHilos" xml:space="preserve">
+    <value>No consta ningún otro hilo de una Visita anterior que puedas abrir.</value>
+  </data>
+  <data name="ComoSeEntraHilo" xml:space="preserve">
+    <value>Visita del {0}</value>
+  </data>
+  <data name="ComoSeEntraHiloCancelada" xml:space="preserve">
+    <value>Visita del {0} (cancelada)</value>
+  </data>
+  <data name="ComoSeEntraHilosLimite" xml:space="preserve">
+    <value>Solo los hilos de los que nació una Visita; no son todas las conversaciones del Centro.</value>
+  </data>
 </root>

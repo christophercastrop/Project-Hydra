@@ -888,4 +888,127 @@
   <data name="OrdenPorOrigen" xml:space="preserve">
     <value>Per origen</value>
   </data>
+  <data name="ComoSeEntraTitulo" xml:space="preserve">
+    <value>Com s'hi entra</value>
+  </data>
+  <data name="ComoSeEntraError" xml:space="preserve">
+    <value>No s'ha pogut carregar com s'hi entra</value>
+  </data>
+  <data name="ComoSeEntraReintentar" xml:space="preserve">
+    <value>Torna-ho a provar</value>
+  </data>
+  <data name="ComoSeEntraCanal" xml:space="preserve">
+    <value>Canal de gestió</value>
+  </data>
+  <data name="ComoSeEntraCanalPrincipal" xml:space="preserve">
+    <value>Principal</value>
+  </data>
+  <data name="ComoSeEntraPorCorreo" xml:space="preserve">
+    <value>Gestió per correu</value>
+  </data>
+  <data name="ComoSeEntraPlataformaSinResolver" xml:space="preserve">
+    <value>Plataforma sense identificar</value>
+  </data>
+  <data name="ComoSeEntraConCredenciales" xml:space="preserve">
+    <value>Hi ha credencials desades</value>
+  </data>
+  <data name="ComoSeEntraSinCredenciales" xml:space="preserve">
+    <value>No consten credencials</value>
+  </data>
+  <data name="ComoSeEntraDestinatarios" xml:space="preserve">
+    <value>Per a: {0}</value>
+  </data>
+  <data name="ComoSeEntraDireccionOculta" xml:space="preserve">
+    <value>Hi ha una adreça desada que no es mostra.</value>
+  </data>
+  <data name="ComoSeEntraSinCanales" xml:space="preserve">
+    <value>No consta cap canal de gestió.</value>
+  </data>
+  <data name="ComoSeEntraSinGestionCae" xml:space="preserve">
+    <value>Aquest Centre no requereix gestió CAE.</value>
+  </data>
+  <data name="ComoSeEntraVerCanales" xml:space="preserve">
+    <value>Mostra els canals a la pestanya Fitxa</value>
+  </data>
+  <data name="ComoSeEntraVerCanalesVarios" xml:space="preserve">
+    <value>Mostra els {0} canals a la pestanya Fitxa</value>
+  </data>
+  <data name="ComoSeEntraUltimaVisita" xml:space="preserve">
+    <value>Última Visita acabada</value>
+  </data>
+  <data name="ComoSeEntraSinVisita" xml:space="preserve">
+    <value>No consta cap Visita acabada.</value>
+  </data>
+  <data name="ComoSeEntraVisitaNombre" xml:space="preserve">
+    <value>visita del {0} – {1}</value>
+  </data>
+  <data name="ComoSeEntraTrabajadores" xml:space="preserve">
+    <value>Treballadors previstos: {0}</value>
+  </data>
+  <data name="ComoSeEntraNoConsta" xml:space="preserve">
+    <value>No consta</value>
+  </data>
+  <data name="ComoSeEntraPrevisionNoAcredita" xml:space="preserve">
+    <value>La previsió no acredita que hi entressin.</value>
+  </data>
+  <data name="ComoSeEntraDocumentacionGestionada" xml:space="preserve">
+    <value>Documentació donada per gestionada.</value>
+  </data>
+  <data name="ComoSeEntraDocumentacionNoConsta" xml:space="preserve">
+    <value>No consta que la documentació es donés per gestionada.</value>
+  </data>
+  <data name="ComoSeEntraSinHiloDeVisita" xml:space="preserve">
+    <value>No consta cap fil d'aquesta Visita que puguis obrir.</value>
+  </data>
+  <data name="ComoSeEntraPeticionPorCorreo" xml:space="preserve">
+    <value>La petició va arribar per correu.</value>
+  </data>
+  <data name="ComoSeEntraPeticionPorWhatsApp" xml:space="preserve">
+    <value>La petició va arribar per WhatsApp.</value>
+  </data>
+  <data name="ComoSeEntraPeticionSinCanal" xml:space="preserve">
+    <value>No consta per on va arribar la petició.</value>
+  </data>
+  <data name="ComoSeEntraPrimerRecibido" xml:space="preserve">
+    <value>Primer missatge rebut que el fil té avui: {0}</value>
+  </data>
+  <data name="ComoSeEntraAbrirConversacion" xml:space="preserve">
+    <value>Obre la conversa</value>
+  </data>
+  <data name="ComoSeEntraAbrirConversacionDe" xml:space="preserve">
+    <value>Obre la conversa de la visita del {0}</value>
+  </data>
+  <data name="ComoSeEntraEnviados" xml:space="preserve">
+    <value>Fitxers enviats en aquest fil</value>
+  </data>
+  <data name="ComoSeEntraEnviadosSinAtribuir" xml:space="preserve">
+    <value>No es pot saber què es va enviar per a aquesta Visita.</value>
+  </data>
+  <data name="ComoSeEntraEnviadosNinguno" xml:space="preserve">
+    <value>No consta cap enviament en aquest fil; el que s'ha pujat a una plataforma o s'ha enviat en un altre fil no apareix aquí.</value>
+  </data>
+  <data name="ComoSeEntraEnviadosLimite" xml:space="preserve">
+    <value>El que s'ha pujat a una plataforma o s'ha enviat en un altre fil no apareix aquí.</value>
+  </data>
+  <data name="ComoSeEntraHilos" xml:space="preserve">
+    <value>Fils de Visites anteriors</value>
+  </data>
+  <data name="ComoSeEntraOtrosHilos" xml:space="preserve">
+    <value>Altres fils de Visites anteriors</value>
+  </data>
+  <data name="ComoSeEntraSinHilos" xml:space="preserve">
+    <value>No consta cap fil d'una Visita anterior que puguis obrir.</value>
+  </data>
+  <data name="ComoSeEntraSinOtrosHilos" xml:space="preserve">
+    <value>No consta cap altre fil d'una Visita anterior que puguis obrir.</value>
+  </data>
+  <data name="ComoSeEntraHilo" xml:space="preserve">
+    <value>Visita del {0}</value>
+  </data>
+  <data name="ComoSeEntraHiloCancelada" xml:space="preserve">
+    <value>Visita del {0} (cancel·lada)</value>
+  </data>
+  <data name="ComoSeEntraHilosLimite" xml:space="preserve">
+    <value>Només els fils dels quals va néixer una Visita; no són totes les converses del Centre.</value>
+  </data>
 </root>
