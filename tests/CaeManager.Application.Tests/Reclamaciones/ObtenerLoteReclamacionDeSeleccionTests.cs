@@ -292,7 +292,8 @@ public class ObtenerLoteReclamacionDeSeleccionTests
         var validador = new ObtenerLoteReclamacionQueryValidator();
         var id = Guid.NewGuid();
         var conSeleccion = new ObtenerLoteReclamacionQuery(
-            TipoDocumentoIds: [id], IncluirPendientesSinFecha: true) { Seleccion = new(OrigenSeleccionReclamacion.Trabajadores, [id]) };
+            TipoDocumentoIds: [id], IncluirPendientesSinFecha: true)
+        { Seleccion = new(OrigenSeleccionReclamacion.Trabajadores, [id]) };
 
         validador.Validate(conSeleccion).IsValid.Should().BeTrue();
         validador.Validate(conSeleccion with { CentroId = id }).IsValid.Should().BeFalse();
