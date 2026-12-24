@@ -187,6 +187,9 @@
   <data name="Documento360AvisoHistorial" xml:space="preserve">
     <value>Este documento está en el historial: lo sustituyó otro el {0}.</value>
   </data>
+  <data name="Documento360VencimientoAutomaticoAyuda" xml:space="preserve">
+    <value>Este tipo de documento calcula el vencimiento desde la emisión, y esa fecha es la máxima. Escribe otra solo si el documento vence antes.</value>
+  </data>
   <data name="Documento360VerVigente" xml:space="preserve">
     <value>Ver el documento vigente</value>
   </data>
@@ -263,7 +266,7 @@
     <value>Ha cambiado el día mientras se generaba la exportación. Vuelve a exportar.</value>
   </data>
   <data name="RevIaSiAceptasConFecha" xml:space="preserve">
-    <value>Al aceptar, se aplicará la fecha de emisión detectada y se recalculará el vencimiento cuando el tipo de documento lo haga automáticamente.</value>
+    <value>Al aceptar, se aplicará la fecha de emisión detectada y se recalculará el vencimiento cuando el tipo de documento lo haga automáticamente. Si consta un vencimiento anterior al calculado, vale el que llegue antes.</value>
   </data>
   <data name="RevIaArchivoSinComprobar" xml:space="preserve">
     <value>No hemos podido comprobar si el archivo de este documento se puede abrir y sin verlo no se acepta la lectura. Vuelve a cargar la página, corrígela a mano o descarta la lectura.</value>
@@ -660,7 +663,7 @@
     <value>La IA leyó: {0}</value>
   </data>
   <data name="RevIaGuardarAyuda" xml:space="preserve">
-    <value>Guardar corrige la fecha y cierra el aviso en una sola operación. El vencimiento se recalcula solo cuando el tipo lo hace automáticamente.</value>
+    <value>Guardar corrige la fecha y cierra el aviso en una sola operación. El vencimiento se recalcula solo cuando el tipo lo hace automáticamente; si consta uno anterior al calculado, vale el que llegue antes.</value>
   </data>
   <data name="RevIaDescartarTitulo" xml:space="preserve">
     <value>Descartar la lectura de la IA</value>

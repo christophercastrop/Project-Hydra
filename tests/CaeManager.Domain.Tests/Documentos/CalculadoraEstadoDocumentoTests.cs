@@ -92,15 +92,56 @@ public class CalculadoraEstadoDocumentoTests
 
     // --- ResolverVigencia: la única regla de todos los productores ---
 
-    [Fact]
-    public void Resolver_con_vencimiento_automatico_suma_la_vigencia_e_ignora_lo_manual()
+    [Theory]
+    [InlineData("2026-09-01", "2026-09-01")] // la escrita llega antes
+    [InlineData("2027-03-02", "2027-03-02")] // un día antes
+    [InlineData("2027-03-03", "2027-03-03")] // el mismo día
+    [InlineData("2027-03-04", "2027-03-03")] // un día después: la calculada es el máximo
+    [InlineData("2030-01-01", "2027-03-03")] // la escrita llega después
+    [InlineData(null, "2027-03-03")] // sin fecha escrita
+    public void Resolver_con_vencimiento_automatico_vence_en_la_fecha_que_llegue_antes(string? escrita, string esperada)
     {
         var vigencia = CalculadoraEstadoDocumento.ResolverVigencia(
             aplicaVencimientoAutomatico: true, vigenciaMeses: 12, fechaEmision: new DateOnly(2026, 3, 3),
-            fechaVencimientoManual: new DateOnly(2030, 1, 1), noCaducaConfirmado: false);
+            fechaVencimientoManual: Fecha(escrita), noCaducaConfirmado: false);
 
-        vigencia.Should().Be(VigenciaDocumento.VenceEl(new DateOnly(2027, 3, 3)));
+        vigencia.Should().Be(VigenciaDocumento.VenceEl(Fecha(esperada)!.Value));
     }
+
+    [Fact]
+    public void Resolver_automatico_compara_con_el_fin_de_mes_ya_ajustado()
+    {
+        var vigencia = CalculadoraEstadoDocumento.ResolverVigencia(
+            aplicaVencimientoAutomatico: true, vigenciaMeses: 1, fechaEmision: new DateOnly(2026, 1, 31),
+            fechaVencimientoManual: new DateOnly(2026, 3, 1), noCaducaConfirmado: false);
+
+        vigencia.Should().Be(VigenciaDocumento.VenceEl(new DateOnly(2026, 2, 28)));
+    }
+
+    [Fact]
+    public void Resolver_automatico_sin_meses_vence_en_la_fecha_escrita()
+    {
+        var vigencia = CalculadoraEstadoDocumento.ResolverVigencia(
+            aplicaVencimientoAutomatico: true, vigenciaMeses: null, fechaEmision: Hoy,
+            fechaVencimientoManual: Hoy.AddDays(90), noCaducaConfirmado: false);
+
+        vigencia.Should().Be(VigenciaDocumento.VenceEl(Hoy.AddDays(90)));
+    }
+
+    [Theory]
+    [InlineData("2026-09-01", 12, "2026-09-01")] // anterior a la calculada: es propia del documento
+    [InlineData("2027-03-03", 12, null)] // la calculada
+    [InlineData("2030-01-01", 12, null)] // posterior: no se conserva
+    [InlineData(null, 12, null)]
+    [InlineData("2026-09-01", null, "2026-09-01")] // sin meses no hay calculada
+    public void La_fecha_propia_es_la_guardada_solo_si_llega_antes_que_la_calculada(string? guardada, int? meses, string? esperada)
+    {
+        CalculadoraEstadoDocumento.FechaVencimientoPropia(new DateOnly(2026, 3, 3), Fecha(guardada), meses)
+            .Should().Be(Fecha(esperada));
+    }
+
+    private static DateOnly? Fecha(string? iso) =>
+        iso is null ? null : DateOnly.ParseExact(iso, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
     [Fact]
     public void Resolver_automatico_sin_meses_queda_sin_confirmar_aunque_se_marque_no_caduca()
