@@ -769,10 +769,22 @@
     <value>Correo</value>
   </data>
   <data name="CopiarTelefonoContacto" xml:space="preserve">
-    <value>Copiar teléfono</value>
+    <value>Copiar el teléfono {0}</value>
   </data>
   <data name="CopiarCorreoContacto" xml:space="preserve">
-    <value>Copiar correo</value>
+    <value>Copiar el correo {0}</value>
+  </data>
+  <data name="ElTelefonoContacto" xml:space="preserve">
+    <value>el teléfono del contacto</value>
+  </data>
+  <data name="ElCorreoContacto" xml:space="preserve">
+    <value>el correo del contacto</value>
+  </data>
+  <data name="TelefonoContactoCopiado" xml:space="preserve">
+    <value>Se copió el teléfono del contacto al portapapeles.</value>
+  </data>
+  <data name="CorreoContactoCopiado" xml:space="preserve">
+    <value>Se copió el correo del contacto al portapapeles.</value>
   </data>
   <data name="Visita360ContactoSinInformar" xml:space="preserve">
     <value>Esta visita no tiene contacto.</value>

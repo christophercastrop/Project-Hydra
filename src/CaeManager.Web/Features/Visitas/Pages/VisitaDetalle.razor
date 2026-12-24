@@ -377,11 +377,11 @@
                                     }
                                     @if (!string.IsNullOrWhiteSpace(visita.ContactoTelefono))
                                     {
-                                        <div class="visita360-dato-ancho"><dt>@Textos["ContactoTelefono"]</dt><dd><BotonCopiar EnLinea="true" ConIcono="true" Valor="@visita.ContactoTelefono" Texto="@visita.ContactoTelefono" Etiqueta="@Textos["CopiarTelefonoContacto"]" NombreAccesible="@($"{Textos["CopiarTelefonoContacto"]} {visita.ContactoTelefono}")" /></dd></div>
+                                        <div class="visita360-dato-ancho"><dt>@Textos["ContactoTelefono"]</dt><dd><BotonCopiar EnLinea="true" ConIcono="true" Valor="@visita.ContactoTelefono" Texto="@visita.ContactoTelefono" Etiqueta="@Textos["ElTelefonoContacto"]" MensajeExito="@Textos["TelefonoContactoCopiado"]" NombreAccesible="@Textos["CopiarTelefonoContacto", visita.ContactoTelefono]" /></dd></div>
                                     }
                                     @if (!string.IsNullOrWhiteSpace(visita.ContactoCorreo))
                                     {
-                                        <div class="visita360-dato-ancho"><dt>@Textos["ContactoCorreo"]</dt><dd><BotonCopiar EnLinea="true" ConIcono="true" Valor="@visita.ContactoCorreo" Texto="@visita.ContactoCorreo" Etiqueta="@Textos["CopiarCorreoContacto"]" NombreAccesible="@($"{Textos["CopiarCorreoContacto"]} {visita.ContactoCorreo}")" /></dd></div>
+                                        <div class="visita360-dato-ancho"><dt>@Textos["ContactoCorreo"]</dt><dd><BotonCopiar EnLinea="true" ConIcono="true" Valor="@visita.ContactoCorreo" Texto="@visita.ContactoCorreo" Etiqueta="@Textos["ElCorreoContacto"]" MensajeExito="@Textos["CorreoContactoCopiado"]" NombreAccesible="@Textos["CopiarCorreoContacto", visita.ContactoCorreo]" /></dd></div>
                                     }
                                 </dl>
                             }
