@@ -122,7 +122,7 @@ public class AceptarDeteccionesIaEnBloqueTests : IAsyncLifetime
         SembrarAsync(Documento.DeEmpresa(_empresa.Id, tipo.Id, DiaDeNegocio.Hoy().AddYears(-1), VigenciaDocumento.NoCaduca, ArchivoDePrueba), tipo, motivo);
 
     private async Task<(Documento Documento, RevisionIaDocumento Revision, AuditoriaExtraccionIa Auditoria)> SembrarAsync(
-        Documento documento, TipoDocumento tipo, string motivo)
+        Documento documento, TipoDocumento tipo, string motivo, DateOnly? vencimientoLeido = null)
     {
         _dbContext.Documentos.Add(documento);
         var auditoria = AuditoriaExtraccionIa.Crear(
@@ -130,7 +130,7 @@ public class AceptarDeteccionesIaEnBloqueTests : IAsyncLifetime
             null, 0.01m, 1, 92, null, documento.Id);
         _dbContext.AuditoriasExtraccionIa.Add(auditoria);
         var detectada = DiaDeNegocio.Hoy();
-        var revision = RevisionIaDocumento.Crear(documento.Id, 92, tipo.Nombre, detectada, detectada.AddYears(3), true, motivo);
+        var revision = RevisionIaDocumento.Crear(documento.Id, 92, tipo.Nombre, detectada, vencimientoLeido ?? detectada.AddYears(3), true, motivo);
         revision.VincularAuditoriaExtraccionIa(auditoria.Id);
         _dbContext.RevisionesIaDocumento.Add(revision);
         await _dbContext.SaveChangesAsync();
@@ -163,7 +163,7 @@ public class AceptarDeteccionesIaEnBloqueTests : IAsyncLifetime
         {
             (await _dbContext.RevisionesIaDocumento.SingleAsync(r => r.Id == aceptada.Revision.Id)).Resuelta.Should().BeTrue();
             (await _dbContext.Documentos.SingleAsync(d => d.Id == aceptada.Documento.Id)).FechaVencimiento
-                .Should().Be(DiaDeNegocio.Hoy().AddMonths(12), "el vencimiento sale de la regla del tipo, nunca del que leyó la IA");
+                .Should().Be(DiaDeNegocio.Hoy().AddMonths(12), "la IA leyó una fecha posterior y la calculada por el tipo es el máximo");
             var aprobacion = await _dbContext.AprobacionesDocumento.SingleAsync(a => a.DocumentoId == aceptada.Documento.Id);
             aprobacion.UsuarioId.Should().Be(_usuarioId);
             var auditoria = await _dbContext.AuditoriasExtraccionIa.SingleAsync(a => a.Id == aceptada.Auditoria.Id);
@@ -299,5 +299,35 @@ public class AceptarDeteccionesIaEnBloqueTests : IAsyncLifetime
             revisiones.Single(r => r.Id == revision.Id).VigenciaLaFijaElTipo.Should().Be(tipo.FijaVigenciaDesdeLaEmision, tipo.Nombre);
         revisiones.Single(r => r.Id == automatico.Revision.Id).VigenciaLaFijaElTipo.Should().BeTrue();
         revisiones.Single(r => r.Id == manual.Revision.Id).VigenciaLaFijaElTipo.Should().BeFalse();
+    }
+
+    /// <summary>La pantalla ofrece en bloque lo mismo que el servidor acepta, también en el día límite.</summary>
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    public async Task La_consulta_y_el_bloque_coinciden_segun_el_vencimiento_leido_frente_al_calculado(int dias, bool entraEnBloque)
+    {
+        using var reloj = RelojDePrueba.FijarEn(_instante);
+        var hoy = DiaDeNegocio.Hoy();
+        var emision = hoy.AddYears(-1);
+        var sembrado = await SembrarAsync(
+            Documento.DeTrabajador(_visible.Id, _tipoAutomatico.Id, emision, VigenciaDocumento.NoCaduca, ArchivoDePrueba),
+            _tipoAutomatico, MotivosRevisionIa.TitularCotejado, hoy.AddMonths(12).AddDays(dias));
+        var consulta = new ObtenerRevisionesIaPendientesQueryHandler(
+            _dbContext, _dbContext, _dbContext, _dbContext,
+            new ResolverClientePrincipalService(_dbContext, _dbContext, _dbContext), new AlcanceDatosServiceFalso(trabajadorIds: [_visible.Id]), _dbContext);
+
+        var revisiones = await consulta.Handle(new ObtenerRevisionesIaPendientesQuery(), CancellationToken.None);
+        var resultado = await CrearBloque([_visible.Id]).Handle(
+            new AceptarDeteccionesIaEnBloqueCommand([sembrado.Revision.Id]), CancellationToken.None);
+
+        revisiones.Single().VigenciaLaFijaElTipo.Should().Be(entraEnBloque);
+        resultado.Valor.Aceptadas.Should().Be(entraEnBloque ? 1 : 0);
+        _dbContext.ChangeTracker.Clear();
+        var final = await _dbContext.Documentos.SingleAsync(d => d.Id == sembrado.Documento.Id);
+        final.FechaEmision.Should().Be(entraEnBloque ? hoy : emision);
+        if (!entraEnBloque)
+            resultado.Valor.Resultados.Single().CodigoError.Should().Be(CodigosRevisionIa.CodigoVigenciaARevisarIndividualmente);
     }
 }

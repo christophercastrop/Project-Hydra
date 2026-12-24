@@ -142,6 +142,111 @@ public class CrearRenovarDocumentoValidanArchivoAlmacenadoTests
         documento.FechaVencimiento.Should().Be(emision.AddMonths(12));
     }
 
+    [Theory]
+    [InlineData(6, 6)] // la escrita llega antes que los 12 meses del tipo
+    [InlineData(18, 12)] // la escrita llega después: la calculada es el máximo
+    public async Task Crear_con_vencimiento_automatico_vence_en_la_fecha_que_llegue_antes(int mesesEscritos, int mesesEsperados)
+    {
+        var (handler, documentos, _, trabajador, tipo) = PrepararCrear();
+
+        var resultado = await handler.Handle(
+            NuevoCrear(trabajador.Id, tipo.Id, null) with { FechaVencimientoManual = Hoy.AddMonths(mesesEscritos) }, default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        documentos.Documentos.Should().ContainSingle().Which.FechaVencimiento.Should().Be(Hoy.AddMonths(mesesEsperados));
+    }
+
+    [Theory]
+    [InlineData(6, 6)]
+    [InlineData(18, 12)]
+    public async Task Renovar_con_archivo_nuevo_vence_en_la_fecha_que_llegue_antes(int mesesEscritos, int mesesEsperados)
+    {
+        var (handler, documentos, almacen, documento) = PrepararRenovar();
+        var clave = await almacen.GuardarAsync(new MemoryStream(PdfValido), "documento.pdf");
+
+        var resultado = await handler.Handle(NuevoRenovar(documento.Id, clave) with
+        {
+            FechaVencimientoManual = Hoy.AddMonths(mesesEscritos), NoCaduca = false
+        }, default);
+
+        documentos.Documentos.Single(d => d.Id == resultado.Valor).FechaVencimiento.Should().Be(Hoy.AddMonths(mesesEsperados));
+    }
+
+    [Fact]
+    public async Task Corregir_la_emision_sin_archivo_nuevo_no_alarga_el_vencimiento_propio_del_documento()
+    {
+        var (handler, _, _, documento) = PrepararRenovar();
+        documento.CorregirVigencia(Hoy.AddDays(-30), VigenciaDocumento.VenceEl(Hoy.AddDays(60)));
+
+        var resultado = await handler.Handle(NuevoRenovar(documento.Id, null), default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        documento.FechaEmision.Should().Be(Hoy);
+        documento.FechaVencimiento.Should().Be(Hoy.AddDays(60));
+    }
+
+    [Fact]
+    public async Task Renovar_con_archivo_nuevo_no_hereda_el_vencimiento_propio_del_anterior()
+    {
+        var (handler, documentos, almacen, documento) = PrepararRenovar();
+        documento.CorregirVigencia(Hoy.AddDays(-30), VigenciaDocumento.VenceEl(Hoy.AddDays(60)));
+        var clave = await almacen.GuardarAsync(new MemoryStream(PdfValido), "documento.pdf");
+
+        var resultado = await handler.Handle(NuevoRenovar(documento.Id, clave), default);
+
+        documentos.Documentos.Single(d => d.Id == resultado.Valor).FechaVencimiento.Should().Be(Hoy.AddMonths(12));
+    }
+
+    [Fact]
+    public async Task Corregir_la_emision_a_un_dia_posterior_al_vencimiento_propio_se_rechaza_sin_tocar_el_documento()
+    {
+        var (handler, _, _, documento) = PrepararRenovar();
+        documento.CorregirVigencia(Hoy.AddDays(-30), VigenciaDocumento.VenceEl(Hoy.AddDays(-1)));
+
+        var resultado = await handler.Handle(NuevoRenovar(documento.Id, null), default);
+
+        resultado.Error.Codigo.Should().Be("Documento.VencimientoAnteriorALaEmision");
+        documento.FechaEmision.Should().Be(Hoy.AddDays(-30));
+        documento.FechaVencimiento.Should().Be(Hoy.AddDays(-1));
+    }
+
+    [Theory]
+    [InlineData("es-ES", "La fecha de vencimiento (")]
+    [InlineData("ca-ES", "La data de venciment (")]
+    public async Task Crear_con_un_vencimiento_anterior_a_la_emision_se_rechaza_con_su_texto(string cultura, string comienzo)
+    {
+        var (handler, documentos, _, trabajador, tipo) = PrepararCrear();
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+            var resultado = await handler.Handle(
+                NuevoCrear(trabajador.Id, tipo.Id, null) with { FechaVencimientoManual = Hoy.AddDays(-1) }, default);
+
+            resultado.Error.Codigo.Should().Be("Documento.VencimientoAnteriorALaEmision");
+            resultado.Error.Mensaje.Should().StartWith(comienzo)
+                .And.Contain(Hoy.AddDays(-1).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture))
+                .And.Contain(Hoy.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture));
+            documentos.Documentos.Should().BeEmpty();
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Fact]
+    public async Task Crear_con_vencimiento_el_mismo_dia_de_la_emision_se_acepta()
+    {
+        var (handler, documentos, _, trabajador, tipo) = PrepararCrear();
+
+        var resultado = await handler.Handle(
+            NuevoCrear(trabajador.Id, tipo.Id, null) with { FechaVencimientoManual = Hoy }, default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        documentos.Documentos.Should().ContainSingle().Which.FechaVencimiento.Should().Be(Hoy);
+    }
+
     [Fact]
     public async Task Guardar_sin_cambiar_comentarios_recalcula_la_vigencia_automatica_sin_confirmar()
     {

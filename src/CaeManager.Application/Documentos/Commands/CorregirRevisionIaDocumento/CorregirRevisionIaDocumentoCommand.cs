@@ -71,11 +71,17 @@ public class CorregirRevisionIaDocumentoCommandHandler(
 
         // Solo se corrige la emisión: si el tipo no vence automáticamente, la
         // vigencia que ya tenía el documento —fecha, «no caduca» o sin
-        // confirmar— se conserva tal cual.
+        // confirmar— se conserva tal cual. Si vence automáticamente, se
+        // recalcula sin pasar de la fecha propia del documento.
         var vigencia = tipoDocumento.AplicaVencimientoAutomatico
-            ? VigenciaDocumento.DesdeFechaOpcional(
-                CalculadoraEstadoDocumento.CalcularFechaVencimiento(request.FechaEmision, tipoDocumento.VigenciaMeses))
+            ? CalculadoraEstadoDocumento.ResolverVigencia(
+                tipoDocumento.AplicaVencimientoAutomatico, tipoDocumento.VigenciaMeses, request.FechaEmision,
+                CalculadoraEstadoDocumento.FechaVencimientoPropia(
+                    documento.FechaEmision, documento.FechaVencimiento, tipoDocumento.VigenciaMeses),
+                noCaducaConfirmado: false)
             : documento.Vigencia;
+        if (EdicionDocumento.VencimientoAnteriorALaEmision(vigencia, request.FechaEmision) is { } fechasIncoherentes)
+            return Result.Fallo(fechasIncoherentes);
 
         documento.CorregirVigencia(request.FechaEmision, vigencia);
         revision.Resolver();

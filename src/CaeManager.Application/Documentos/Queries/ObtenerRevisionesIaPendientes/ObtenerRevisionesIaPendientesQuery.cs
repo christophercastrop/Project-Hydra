@@ -23,7 +23,10 @@ namespace CaeManager.Application.Documentos.Queries.ObtenerRevisionesIaPendiente
 public record ObtenerRevisionesIaPendientesQuery : IRequest<IReadOnlyList<RevisionIaDocumentoDto>>;
 
 /// <param name="PropietarioNombre">El trabajador ("Nombre Apellidos") o la razón social de la Empresa, según el ámbito del Documento.</param>
-/// <param name="VigenciaLaFijaElTipo">El tipo calcula el vencimiento desde la emisión (<c>TipoDocumento.FijaVigenciaDesdeLaEmision</c>): condición para aceptar la lectura en bloque.</param>
+/// <param name="VigenciaLaFijaElTipo">
+/// El tipo calcula el vencimiento desde la emisión (<c>TipoDocumento.FijaVigenciaDesdeLaEmision</c>) y la IA no leyó uno
+/// anterior al calculado, que es el que valdría: condición para aceptar la lectura en bloque.
+/// </param>
 /// <param name="ClienteId">
 /// Empresa titular del Centro de Trabajo de la Asignación activa más reciente entre los Centros
 /// visibles del Trabajador (<see cref="IResolverClientePrincipalService"/>). Null si no hay
@@ -161,8 +164,12 @@ public class ObtenerRevisionesIaPendientesQueryHandler(
                 documento.FechaVencimiento,
                 null,
                 revision.AuditoriaExtraccionIaId,
-                // Mismo predicado que TipoDocumento.FijaVigenciaDesdeLaEmision, escrito como expresión traducible.
-                tipoDocumento.AplicaVencimientoAutomatico && tipoDocumento.VigenciaMeses != null);
+                // Mismas condiciones que AplicarDeteccionIaDocumentoCommand.SoloSiLaVigenciaLaFijaElTipo, escritas como
+                // expresión traducible: el tipo fija la vigencia y la lectura no trae un vencimiento anterior al calculado.
+                tipoDocumento.AplicaVencimientoAutomatico && tipoDocumento.VigenciaMeses != null
+                    && (revision.FechaVencimientoDetectada == null || revision.FechaEmisionDetectada == null
+                        || revision.FechaVencimientoDetectada.Value >=
+                            revision.FechaEmisionDetectada.Value.AddMonths(tipoDocumento.VigenciaMeses.Value)));
 
         var revisiones = await consulta.ToListAsync(cancellationToken);
         if (revisiones.Count == 0) return revisiones;

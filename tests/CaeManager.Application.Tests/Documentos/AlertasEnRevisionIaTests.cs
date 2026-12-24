@@ -89,7 +89,8 @@ public class AlertasEnRevisionIaTests
         /// </param>
         public (Documento Documento, RevisionIaDocumento Revision) Sembrar(
             string motivo, bool deTrabajador = false, bool deVehiculo = false, bool sinFechaLeida = false,
-            ArchivoSembrado archivo = ArchivoSembrado.EnAlmacen, Guid? proyectoId = null, Guid? clienteEmpresarialId = null)
+            ArchivoSembrado archivo = ArchivoSembrado.EnAlmacen, Guid? proyectoId = null, Guid? clienteEmpresarialId = null,
+            DateOnly? vencimientoLeido = null, DateOnly? vencimientoGuardado = null)
         {
             var archivoUrl = archivo switch
             {
@@ -98,7 +99,7 @@ public class AlertasEnRevisionIaTests
                 _ => null
             };
             var fechaEmision = new DateOnly(2025, 1, 1);
-            var vigencia = VigenciaDocumento.NoCaduca;
+            var vigencia = vencimientoGuardado is { } guardado ? VigenciaDocumento.VenceEl(guardado) : VigenciaDocumento.NoCaduca;
             var documento = (deTrabajador, deVehiculo, proyectoId, clienteEmpresarialId) switch
             {
                 (true, _, _, _) => Documento.DeTrabajador(Guid.NewGuid(), _tipo.Id, fechaEmision, vigencia, archivoUrl),
@@ -108,7 +109,7 @@ public class AlertasEnRevisionIaTests
                 _ => Documento.DeEmpresa(Guid.NewGuid(), _tipo.Id, fechaEmision, vigencia, archivoUrl)
             };
             Documentos.Agregar(documento);
-            var revision = RevisionIaDocumento.Crear(documento.Id, 99, "Formación", sinFechaLeida ? null : FechaLeida, null, true, motivo);
+            var revision = RevisionIaDocumento.Crear(documento.Id, 99, "Formación", sinFechaLeida ? null : FechaLeida, vencimientoLeido, true, motivo);
             Revisiones.Agregar(revision);
             return (documento, revision);
         }
@@ -171,6 +172,55 @@ public class AlertasEnRevisionIaTests
             .Which.DocumentoId.Should().Be(limpia.Documento.Id);
         limpia.Revision.Resuelta.Should().BeTrue();
     }
+
+    [Theory]
+    [InlineData("2026-08-10", null, "2026-08-10")] // la leída llega antes que la calculada
+    [InlineData("2029-02-10", null, "2027-02-10")] // la leída llega después: la calculada es el máximo
+    [InlineData(null, null, "2027-02-10")]
+    [InlineData("2026-08-10", "2025-12-31", null)] // el propio del documento es anterior a la emisión leída
+    [InlineData("2026-01-10", null, null)] // la leída es anterior a la emisión leída
+    public async Task De_una_en_una_vence_en_la_fecha_que_llegue_antes(string? leido, string? guardado, string? esperado)
+    {
+        var escenario = new Escenario();
+        var (documento, revision) = escenario.Sembrar(
+            "Confianza baja (62%)", vencimientoLeido: Fecha(leido), vencimientoGuardado: Fecha(guardado));
+
+        var resultado = await escenario.Individual().Handle(new AplicarDeteccionIaDocumentoCommand(revision.Id), default);
+
+        if (esperado is null)
+        {
+            resultado.Error.Codigo.Should().Be("Documento.VencimientoAnteriorALaEmision");
+            documento.FechaEmision.Should().Be(new DateOnly(2025, 1, 1));
+            revision.Resuelta.Should().BeFalse();
+            escenario.Aprobaciones.Aprobaciones.Should().BeEmpty();
+            return;
+        }
+
+        resultado.EsExitoso.Should().BeTrue();
+        documento.FechaVencimiento.Should().Be(Fecha(esperado));
+    }
+
+    [Fact]
+    public async Task En_bloque_un_vencimiento_leido_anterior_al_calculado_se_deja_para_verlo_de_uno_en_uno()
+    {
+        var escenario = new Escenario();
+        var venceAntes = escenario.Sembrar("Confianza baja (62%)", vencimientoLeido: FechaLeida.AddMonths(12).AddDays(-1));
+        var venceIgual = escenario.Sembrar("Confianza baja (62%)", vencimientoLeido: FechaLeida.AddMonths(12));
+        var venceDespues = escenario.Sembrar("Confianza baja (62%)", vencimientoLeido: FechaLeida.AddMonths(18));
+
+        var resultado = await escenario.Bloque().Handle(new AceptarDeteccionesIaEnBloqueCommand(
+            [venceAntes.Revision.Id, venceIgual.Revision.Id, venceDespues.Revision.Id]), default);
+
+        resultado.Valor.Aceptadas.Should().Be(2);
+        resultado.Valor.Resultados.Single(r => !r.Aceptada).Should().Match<ResultadoAceptacionRevisionIa>(r =>
+            r.RevisionId == venceAntes.Revision.Id && r.CodigoError == CodigosRevisionIa.CodigoVigenciaARevisarIndividualmente);
+        venceAntes.Revision.Resuelta.Should().BeFalse();
+        venceAntes.Documento.FechaEmision.Should().Be(new DateOnly(2025, 1, 1));
+        venceIgual.Documento.FechaVencimiento.Should().Be(FechaLeida.AddMonths(12));
+        venceDespues.Documento.FechaVencimiento.Should().Be(FechaLeida.AddMonths(12));
+    }
+
+    private static DateOnly? Fecha(string? iso) => iso is null ? null : DateOnly.ParseExact(iso, "yyyy-MM-dd");
 
     [Theory]
     [InlineData(false)]

@@ -23,12 +23,12 @@ public sealed record VersionLecturaIa(string Motivo, DateOnly? FechaEmisionDetec
 /// que aceptarlo no debería obligar a abrir el Drawer de Documento y
 /// escribir la misma fecha a mano.
 ///
-/// Reutiliza exactamente la regla de <c>RenovarDocumentoCommandHandler</c>
-/// para el vencimiento: si el TipoDocumento calcula la vigencia
-/// automáticamente, se recalcula desde la fecha de emisión detectada (la
-/// fecha de vencimiento es siempre un cálculo, nunca un dato de entrada —
-/// ver Project-Hydra-Negocio/tecnico/DATABASE.md); solo si no aplica cálculo automático se usa la fecha de
-/// vencimiento que detectó la IA.
+/// Reutiliza la regla de vencimiento de <c>RenovarDocumentoCommandHandler</c>
+/// (<see cref="CalculadoraEstadoDocumento.ResolverVigencia"/>): si el
+/// TipoDocumento calcula la vigencia automáticamente, vale la fecha que
+/// llegue antes entre la calculada desde la emisión detectada, el
+/// vencimiento que leyó la IA y el propio que ya tuviera el Documento; si no
+/// aplica cálculo automático, se usa el vencimiento que leyó la IA.
 ///
 /// Si hay una AuditoriaExtraccionIa ligada al Documento sin decisión
 /// todavía, queda registrada como <see cref="DecisionHumanaIa.ConfirmadaManual"/>
@@ -36,9 +36,9 @@ public sealed record VersionLecturaIa(string Motivo, DateOnly? FechaEmisionDetec
 /// </summary>
 /// <param name="SoloSiLaVigenciaLaFijaElTipo">
 /// La usa la aceptación en bloque (<c>AceptarDeteccionesIaEnBloqueCommand</c>): solo se acepta si el tipo
-/// calcula la vigencia desde la emisión (<see cref="TipoDocumento.FijaVigenciaDesdeLaEmision"/>). Si no, aceptar
-/// tomaría el vencimiento que leyó la IA o dejaría «sin confirmar» una vigencia que el Gestor CAE pudo haber
-/// anotado a mano; eso se decide mirando el documento, una revisión cada vez.
+/// calcula la vigencia desde la emisión (<see cref="TipoDocumento.FijaVigenciaDesdeLaEmision"/>) y la IA no leyó un
+/// vencimiento anterior al calculado. Si no, aceptar tomaría el vencimiento que leyó la IA o dejaría «sin confirmar»
+/// una vigencia que el Gestor CAE pudo haber anotado a mano; eso se decide mirando el documento, una revisión cada vez.
 /// </param>
 /// <param name="SoloSinAlertaDeterminista">
 /// También de la aceptación en bloque: una revisión con alerta determinista o lectura parcial
@@ -138,6 +138,13 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
                 CodigosRevisionIa.CodigoVigenciaARevisarIndividualmente,
                 "La vigencia de este tipo de documento la confirma el Gestor CAE: acepta esta lectura de una en una."));
 
+        // Un vencimiento leído que llega antes que el calculado cambia la vigencia: lo ve una persona antes de aceptarlo.
+        if (request.SoloSiLaVigenciaLaFijaElTipo && revision.FechaVencimientoDetectada <
+            CalculadoraEstadoDocumento.CalcularFechaVencimiento(revision.FechaEmisionDetectada.Value, tipoDocumento.VigenciaMeses))
+            return Result.Fallo(Error.Crear(
+                CodigosRevisionIa.CodigoVigenciaARevisarIndividualmente,
+                "Este documento vence antes de lo que calcula su tipo: acepta esta lectura de una en una."));
+
         // Sin archivo visible no hay «Aceptar» (decisión de Chris, 2026-12-06): si el visor no puede abrir el archivo del
         // Documento, nadie ha visto de quién es ni qué dice. Lo impone el servidor, en la aceptación individual y en la de
         // bloque, y no depende de lo que enseñe la interfaz. Va la última antes de escribir porque es la única que abre el
@@ -152,11 +159,20 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
             return Result.Fallo(Error.Crear("RevisionIa.SinUsuario", "No pudimos identificar quién acepta esta revisión."));
 
         var fechaEmision = revision.FechaEmisionDetectada.Value;
+        // Con vencimiento automático cuenta también la fecha propia del documento: la lectura no la alarga.
+        var fechaVencimiento = revision.FechaVencimientoDetectada;
+        if (tipoDocumento.AplicaVencimientoAutomatico
+            && CalculadoraEstadoDocumento.FechaVencimientoPropia(
+                documento.FechaEmision, documento.FechaVencimiento, tipoDocumento.VigenciaMeses) is { } propia
+            && (fechaVencimiento is null || propia < fechaVencimiento))
+            fechaVencimiento = propia;
         // La IA puede leer una fecha, pero nunca confirma «no caduca»: sin
         // fecha detectada, el documento queda sin vigencia confirmada.
         var vigencia = CalculadoraEstadoDocumento.ResolverVigencia(
             tipoDocumento.AplicaVencimientoAutomatico, tipoDocumento.VigenciaMeses,
-            fechaEmision, revision.FechaVencimientoDetectada, noCaducaConfirmado: false);
+            fechaEmision, fechaVencimiento, noCaducaConfirmado: false);
+        if (EdicionDocumento.VencimientoAnteriorALaEmision(vigencia, fechaEmision) is { } fechasIncoherentes)
+            return Result.Fallo(fechasIncoherentes);
 
         documento.CorregirVigencia(fechaEmision, vigencia);
         revision.Resolver();

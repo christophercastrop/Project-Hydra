@@ -50,6 +50,45 @@ public class CorregirRevisionIaDocumentoCommandHandlerTests
         unitOfWork.VecesGuardado.Should().Be(1, "corregir y resolver se confirman juntos");
     }
 
+    [Theory]
+    [InlineData("2026-06-30", "2026-06-30")] // propio del documento, anterior al calculado: se mantiene
+    [InlineData("2030-01-01", "2027-02-10")] // posterior: manda la calculada
+    public async Task Corregir_la_emision_vence_en_la_fecha_que_llegue_antes(string guardado, string esperado)
+    {
+        var (documento, revision, resultado) = await CorregirConVencimientoGuardadoAsync(guardado);
+
+        resultado.EsExitoso.Should().BeTrue();
+        documento.FechaEmision.Should().Be(new DateOnly(2026, 2, 10));
+        documento.FechaVencimiento.Should().Be(DateOnly.ParseExact(esperado, "yyyy-MM-dd"));
+        revision.Resuelta.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Corregir_la_emision_a_un_dia_posterior_al_vencimiento_propio_se_rechaza_sin_resolver_la_revision()
+    {
+        var (documento, revision, resultado) = await CorregirConVencimientoGuardadoAsync("2026-01-31");
+
+        resultado.Error.Codigo.Should().Be("Documento.VencimientoAnteriorALaEmision");
+        documento.FechaEmision.Should().Be(new DateOnly(2025, 12, 1));
+        revision.Resuelta.Should().BeFalse();
+    }
+
+    private static async Task<(Documento Documento, RevisionIaDocumento Revision, Result Resultado)> CorregirConVencimientoGuardadoAsync(string guardado)
+    {
+        var tipo = new TipoDocumento("Formación", 12, true, 1, AmbitoAplicacion.Trabajador, RequisitoDocumental.Si);
+        var documento = Documento.DeTrabajador(Guid.NewGuid(), tipo.Id, new DateOnly(2025, 12, 1),
+            VigenciaDocumento.VenceEl(DateOnly.ParseExact(guardado, "yyyy-MM-dd")));
+        var revision = RevisionIaDocumento.Crear(documento.Id, 65, null, null, null, null, "Confianza baja");
+        var documentos = new DocumentoRepositorioFalso();
+        documentos.Agregar(documento);
+        var tipos = new TiposDocumentoQueryContextFalso();
+        tipos.ListaTiposDocumento.Add(tipo);
+
+        var resultado = await CrearHandler(new RevisionesFalsas(revision), documentos, tipos, new UnitOfWorkFalso()).Handle(
+            new CorregirRevisionIaDocumentoCommand(revision.Id, new DateOnly(2026, 2, 10)), CancellationToken.None);
+        return (documento, revision, resultado);
+    }
+
     [Fact]
     public async Task La_correccion_manual_no_puede_cambiar_la_emision_ya_validada()
     {

@@ -145,6 +145,8 @@ public class CrearDocumentoCommandHandler(
         var vigencia = CalculadoraEstadoDocumento.ResolverVigencia(
             tipoDocumento.AplicaVencimientoAutomatico, tipoDocumento.VigenciaMeses,
             request.FechaEmision, request.FechaVencimientoManual, request.NoCaduca);
+        if (EdicionDocumento.VencimientoAnteriorALaEmision(vigencia, request.FechaEmision) is { } fechasIncoherentes)
+            return Result.Fallo<Guid>(fechasIncoherentes);
 
         // D-12: la versión nace con quien la sube (AutorDeLaSubida); sin persona detrás queda sin autor (D-12.1).
         var autor = await AutorDeLaSubida.ResolverAsync(actorAuditoria);

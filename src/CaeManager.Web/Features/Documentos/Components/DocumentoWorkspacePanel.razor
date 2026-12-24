@@ -618,7 +618,10 @@ else
                 _mensajeErrorInformacion = Comunes["CampoFechaCorregirAntes"];
                 return;
             }
-            var fechaVencimiento = DateOnly.TryParse(_fechaVencimientoEditada, out var fecha) ? fecha : (DateOnly?)null;
+            // Con vencimiento automático el campo no se muestra: reenviar la fecha guardada sería escribirla, y al corregir la
+            // emisión se quedaría la antigua. Sin fecha, el servidor recalcula y mantiene la propia del documento.
+            var fechaVencimiento = !detalle.TipoDocumentoAplicaVencimientoAutomatico
+                && DateOnly.TryParse(_fechaVencimientoEditada, out var fecha) ? fecha : (DateOnly?)null;
             if (fechaVencimiento is not null && _noCaducaEditado)
             {
                 _mensajeErrorInformacion = TextosVigenciaDocumento.Texto("ErrorFechaYNoCaduca");

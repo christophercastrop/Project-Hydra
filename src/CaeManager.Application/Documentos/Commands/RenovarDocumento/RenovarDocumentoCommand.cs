@@ -126,15 +126,22 @@ public class RenovarDocumentoCommandHandler(
         var hayArchivoNuevo = !string.IsNullOrWhiteSpace(request.ArchivoUrl) && request.ArchivoUrl != documento.ArchivoUrl;
 
         // Solo una edición de comentarios conserva la vigencia histórica del tipo automático.
-        // Guardar sin tocar la nota vuelve a calcularla, también si estaba sin confirmar.
+        // Guardar sin tocar la nota vuelve a calcularla, también si estaba sin confirmar. Al corregir el mismo archivo sin
+        // escribir otra fecha se mantiene la propia del documento, si llega antes que la calculada; un archivo nuevo trae la suya.
         var soloComentarios = !hayArchivoNuevo && request.FechaEmision == documento.FechaEmision
             && request.Comentarios != documento.Comentarios && !request.NoCaduca
             && (request.FechaVencimientoManual is null || request.FechaVencimientoManual == documento.FechaVencimiento);
+        var fechaVencimiento = request.FechaVencimientoManual;
+        if (fechaVencimiento is null && !hayArchivoNuevo && tipoDocumento.AplicaVencimientoAutomatico)
+            fechaVencimiento = CalculadoraEstadoDocumento.FechaVencimientoPropia(
+                documento.FechaEmision, documento.FechaVencimiento, tipoDocumento.VigenciaMeses);
         var vigencia = soloComentarios && tipoDocumento.AplicaVencimientoAutomatico
             ? documento.Vigencia
             : CalculadoraEstadoDocumento.ResolverVigencia(
                 tipoDocumento.AplicaVencimientoAutomatico, tipoDocumento.VigenciaMeses,
-                request.FechaEmision, request.FechaVencimientoManual, request.NoCaduca);
+                request.FechaEmision, fechaVencimiento, request.NoCaduca);
+        if (EdicionDocumento.VencimientoAnteriorALaEmision(vigencia, request.FechaEmision) is { } fechasIncoherentes)
+            return Result.Fallo<Guid>(fechasIncoherentes);
 
         // OWASP ASVS 4.0.3 V12.1/V12.2: un archivo nuevo entra como Documento, así que se valida por la firma de su
         // contenido real (no basta el nombre) antes de sustituir al vigente. Si no hay archivo nuevo no hay nada que validar.

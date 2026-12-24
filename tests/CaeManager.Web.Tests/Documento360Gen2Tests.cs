@@ -336,6 +336,23 @@ public partial class Documento360Gen2Tests : BunitContext
         comando.ArchivoUrl.Should().BeNull();
     }
 
+    [Fact]
+    public async Task Corregir_un_tipo_con_vencimiento_automatico_no_reenvia_la_fecha_que_no_se_ve()
+    {
+        var id = Guid.NewGuid();
+        var mediador = Registrar(new MediadorFalso());
+        mediador.Detalles[id] = Detalle(id) with { TipoDocumentoAplicaVencimientoAutomatico = true };
+        var cut = Renderizar(id);
+
+        await Boton(cut, "Renovar").ClickAsync(new MouseEventArgs());
+        cut.FindComponents<CampoTexto>().Should().NotContain(c => c.Instance.Etiqueta == "Fecha de vencimiento");
+        await Boton(cut, "Guardar fechas y comentarios (sin sustituir el archivo)").ClickAsync(new MouseEventArgs());
+
+        var comando = mediador.Enviadas.OfType<RenovarDocumentoCommand>().Should().ContainSingle().Subject;
+        comando.FechaEmision.Should().Be(new DateOnly(2026, 1, 10));
+        comando.FechaVencimientoManual.Should().BeNull("el servidor recalcula y mantiene la propia del documento");
+    }
+
     /// <summary>
     /// P41b (decisión del propietario, 2026-09-19): «Dar de baja» del documento
     /// solo vive en la lista. La ficha no la ofrece —ni botón, ni diálogo— y el
