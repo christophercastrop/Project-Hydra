@@ -31,6 +31,20 @@ public static class ContratoAccesoUi
     public static bool PuedeRenovar(ContratoAccesoDto contrato) =>
         contrato.Estado is EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido && contrato.FechaFin is not null;
 
+    /// <summary>Solo un Activo se suspende, también si aún no ha empezado. La autoridad es la de CambiarSuspensionContratoAccesoCommand.</summary>
+    public static bool PuedeSuspender(ContratoAccesoDto contrato) => contrato.Estado == EstadoContratoAcceso.Activo;
+
+    /// <summary>Un Suspendido ya finalizado llega con estado efectivo Finalizado: no se reanuda.</summary>
+    public static bool PuedeReanudar(ContratoAccesoDto contrato) => contrato.Estado == EstadoContratoAcceso.Suspendido;
+
+    /// <summary>
+    /// Subcontratistas con Participación activa en este contrato. En un contrato general cada Empresa contratista tiene su propio
+    /// contrato, así que las demás no cuentan aquí.
+    /// </summary>
+    public static int SubcontratistasActivas(ContratoAccesoDto contrato) => contrato.Participaciones
+        .Where(p => p.Estado == EstadoParticipacionContrato.Activa && p.EmpresaContratistaId != contrato.EmpresaContratistaId)
+        .Select(p => p.EmpresaContratistaId).Distinct().Count();
+
     public static bool PuedeEditarFinONotas(ContratoAccesoDto contrato) => contrato.EstaAbierto
         && (contrato.Estado == EstadoContratoAcceso.Activo
             || (contrato.NotasVisibles && contrato.Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Suspendido));

@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.CambiarSuspensionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CerrarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EliminarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.InvitarAlAltaTec;
@@ -21,8 +22,8 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 
 /// <summary>
 /// Detalle de un contrato de acceso (tarjeta 11 de Inbound). Una lectura (<see cref="ObtenerContratoAccesoPorIdQuery"/>) y las
-/// acciones de B-05 permiten editar fin y notas, renovar, fijar condiciones, finalizar, eliminar, vincular con la Empresa
-/// contratista e invitarla al alta. Cada acción lleva la <c>Version</c> leída para detectar cambios concurrentes.
+/// acciones de B-05 permiten editar fin y notas, renovar, fijar condiciones, suspender, reanudar, finalizar, eliminar, vincular
+/// con la Empresa contratista e invitarla al alta. Cada acción lleva la <c>Version</c> leída para detectar cambios concurrentes.
 /// Los botones se ofrecen según el estado efectivo del contrato. La autoridad es la de cada Command.
 /// </summary>
 public partial class ContratoAccesoDetalle
@@ -32,6 +33,8 @@ public partial class ContratoAccesoDetalle
         Ninguna,
         Invitar,
         Finalizar,
+        Suspender,
+        Reanudar,
         Eliminar,
     }
 
@@ -140,6 +143,18 @@ public partial class ContratoAccesoDetalle
     // Finalizar desde Activo o Suspendido y con el contrato ya empezado (el cierre no puede ser anterior al inicio): ContratoAccesoUi.PuedeFinalizar.
     private bool PuedeFinalizar => _fila is { } f && ContratoAccesoUi.PuedeFinalizar(f.Contrato.Estado, f.Contrato.FechaInicio, DiaDeNegocio.Hoy());
 
+    private bool PuedeSuspender => _puedeEscribir && _fila is { } f && ContratoAccesoUi.PuedeSuspender(f.Contrato);
+
+    private bool PuedeReanudar => _puedeEscribir && _fila is { } f && ContratoAccesoUi.PuedeReanudar(f.Contrato);
+
+    // Tras un cambio simultáneo la ficha se relee con el diálogo abierto: si el contrato ya no admite la acción, no se confirma.
+    private bool AccionDisponible => _accion switch
+    {
+        AccionContrato.Suspender => PuedeSuspender,
+        AccionContrato.Reanudar => PuedeReanudar,
+        _ => true,
+    };
+
     // Un Finalizado no se reabre: se da de alta otro con la misma Empresa contratista y el mismo Centro ya elegidos.
     private bool PuedeDarDeAltaDeNuevo => _puedeEscribir && _fila is { } f && f.Contrato.Estado == EstadoContratoAcceso.Finalizado;
 
@@ -206,6 +221,8 @@ public partial class ContratoAccesoDetalle
     {
         AccionContrato.Invitar => BotonInvitacion,
         AccionContrato.Finalizar => Textos["FinalizarTitulo"],
+        AccionContrato.Suspender => Textos["BotonSuspender"],
+        AccionContrato.Reanudar => Textos["BotonReanudar"],
         _ => Textos["EliminarTitulo"],
     };
 
@@ -220,8 +237,59 @@ public partial class ContratoAccesoDetalle
                 // Un Suspendido ya no da acceso y finalizarlo no se lo devuelve (ContratoAcceso.Finalizar): no «deja» de darlo.
                 AccionContrato.Finalizar => Textos[Estado == EstadoContratoAcceso.Suspendido ? "FinalizarMensajeSuspendido" : "FinalizarMensaje",
                     empresa, ContratoAccesoUi.Fecha(DiaDeNegocio.Hoy())],
+                AccionContrato.Suspender => Textos["SuspenderMensaje", empresa],
+                AccionContrato.Reanudar => MensajeReanudar(empresa),
                 _ => Textos["EliminarMensaje", empresa],
             };
+        }
+    }
+
+    // Reanudar devuelve el estado, no la vigencia ni el vínculo: solo promete acceso si el contrato puede darlo.
+    private string MensajeReanudar(string empresa)
+    {
+        if (_fila?.Contrato is not { } contrato)
+            return Textos["ReanudarMensaje", empresa];
+        var hoy = DiaDeNegocio.Hoy();
+        if (contrato.FechaFin is { } fin && fin < hoy)
+            return Textos["ReanudarMensajeVencido", empresa, ContratoAccesoUi.Fecha(fin)];
+        if (!contrato.Vinculado)
+            return Textos["ReanudarMensajeSinVincular", empresa];
+        return contrato.FechaInicio > hoy
+            ? Textos["ReanudarMensajeSinEmpezar", empresa, ContratoAccesoUi.Fecha(contrato.FechaInicio)]
+            : Textos["ReanudarMensaje", empresa];
+    }
+
+    /// <summary>Lo que cambia y lo que no al suspender o reanudar, según lo que hacen hoy la portería, las credenciales y la lectura.</summary>
+    private IReadOnlyList<string> ConsecuenciasAccion
+    {
+        get
+        {
+            if (_accion is not (AccionContrato.Suspender or AccionContrato.Reanudar) || _fila?.Contrato is not { } contrato)
+                return [];
+
+            var suspende = _accion == AccionContrato.Suspender;
+            var empresa = EmpresaDelContrato;
+            var lista = new List<string>();
+            if (ContratoAccesoUi.SubcontratistasActivas(contrato) is > 0 and var subcontratistas)
+                lista.Add(subcontratistas == 1
+                    ? Textos["SuspensionAfectaAUna", empresa]
+                    : Textos["SuspensionAfectaAVarias", subcontratistas + 1, empresa, subcontratistas]);
+            if (contrato.ContratoGeneralId is not null)
+                lista.Add(Textos[suspende ? "SuspenderDelGeneral" : "ReanudarDelGeneral", empresa]);
+            if (suspende)
+                lista.Add(Textos["SuspenderSalida"]);
+            if (contrato.Vinculado)
+            {
+                lista.Add(Textos[suspende ? "SuspenderCredenciales" : "ReanudarCredenciales"]);
+                if (suspende)
+                    lista.Add(Textos["SuspenderDocumentacion"]);
+            }
+            if (suspende)
+                lista.Add(Textos["SuspenderFechaFin"]);
+            lista.Add(suspende && contrato.Vinculado
+                ? Textos["SuspenderSinAvisoVinculada", empresa, Textos["EstadoSuspendido"].Value]
+                : Textos["SuspensionSinAviso", empresa]);
+            return lista;
         }
     }
 
@@ -229,6 +297,8 @@ public partial class ContratoAccesoDetalle
     {
         AccionContrato.Invitar => BotonInvitacion,
         AccionContrato.Finalizar => Textos["BotonFinalizar"],
+        AccionContrato.Suspender => Textos["BotonSuspender"],
+        AccionContrato.Reanudar => Textos["BotonReanudar"],
         _ => Textos["BotonEliminar"],
     };
 
@@ -644,7 +714,7 @@ public partial class ContratoAccesoDetalle
 
     private async Task ConfirmarAccionAsync()
     {
-        if (_enProgreso || _accion == AccionContrato.Ninguna || _fila is not { } fila || fila.Contrato.Id != Id)
+        if (_enProgreso || _accion == AccionContrato.Ninguna || !AccionDisponible || _fila is not { } fila || fila.Contrato.Id != Id)
             return;
 
         var contrato = fila.Contrato;
@@ -662,6 +732,10 @@ public partial class ContratoAccesoDetalle
             Result resultado = _accion switch
             {
                 AccionContrato.Finalizar => await Mediator.Send(new CerrarContratoAccesoCommand(contrato.Id, DiaDeNegocio.Hoy(), contrato.Version)),
+                AccionContrato.Suspender => await Mediator.Send(
+                    new CambiarSuspensionContratoAccesoCommand(contrato.Id, AccionSuspensionContrato.Suspender, contrato.Version)),
+                AccionContrato.Reanudar => await Mediator.Send(
+                    new CambiarSuspensionContratoAccesoCommand(contrato.Id, AccionSuspensionContrato.Reanudar, contrato.Version)),
                 _ => await Mediator.Send(new EliminarContratoAccesoCommand(contrato.Id, contrato.Version)),
             };
 
@@ -682,7 +756,12 @@ public partial class ContratoAccesoDetalle
                 return;
             }
 
-            ToastService.Mostrar(Textos["ToastFinalizado"], TonoToast.Exito);
+            ToastService.Mostrar(Textos[hecha switch
+            {
+                AccionContrato.Suspender => "ToastSuspendido",
+                AccionContrato.Reanudar => "ToastReanudado",
+                _ => "ToastFinalizado",
+            }], TonoToast.Exito);
             await CargarAsync();
         }
         catch (Exception)

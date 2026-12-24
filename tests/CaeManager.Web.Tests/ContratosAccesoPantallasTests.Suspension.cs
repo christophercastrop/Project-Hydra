@@ -1,0 +1,218 @@
+using AngleSharp.Dom;
+using Bunit;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.CambiarSuspensionContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
+using FluentAssertions;
+using Microsoft.AspNetCore.Components.Web;
+
+namespace CaeManager.Web.Tests;
+
+/// <summary>Suspender y reanudar un contrato de acceso desde su ficha.</summary>
+public partial class ContratosAccesoPantallasTests
+{
+    private const string Suspender = "Suspender contrato";
+    private const string Reanudar = "Reanudar contrato";
+
+    private IRenderedComponent<ContratoAccesoDetalle> AbrirFicha() => Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
+
+    private static List<string> Botones(IRenderedComponent<ContratoAccesoDetalle> cut) =>
+        cut.FindAll("button").Select(b => b.TextContent.Trim()).ToList();
+
+    private static Task PedirAsync(IRenderedComponent<ContratoAccesoDetalle> cut, string accion) =>
+        cut.FindAll("button").First(b => b.TextContent.Trim() == accion).ClickAsync(new MouseEventArgs());
+
+    private static IElement Confirmar(IRenderedComponent<ContratoAccesoDetalle> cut, string accion) =>
+        cut.FindAll(".modal-pie button").Single(b => b.TextContent.Trim() == accion);
+
+    private static List<string> Consecuencias(IRenderedComponent<ContratoAccesoDetalle> cut) =>
+        cut.FindAll("[data-pieza=consecuencias] li").Select(l => l.TextContent.Trim()).ToList();
+
+    [Theory]
+    [InlineData(EstadoContratoAcceso.Activo, true, false)]
+    [InlineData(EstadoContratoAcceso.Suspendido, false, true)]
+    [InlineData(EstadoContratoAcceso.PendienteDeConfirmar, false, false)]
+    [InlineData(EstadoContratoAcceso.Finalizado, false, false)]
+    [InlineData(EstadoContratoAcceso.Cancelado, false, false)]
+    [InlineData(EstadoContratoAcceso.Rechazado, false, false)]
+    public void Suspender_y_Reanudar_dependen_del_estado_y_no_son_el_boton_primario(
+        EstadoContratoAcceso estado, bool suspender, bool reanudar)
+    {
+        Preparar(Contrato(estado, fin: FinLejano));
+
+        var cut = AbrirFicha();
+
+        Botones(cut).Contains(Suspender).Should().Be(suspender);
+        Botones(cut).Contains(Reanudar).Should().Be(reanudar);
+        cut.FindAll("button.boton-primario").Select(b => b.TextContent.Trim()).Should().NotContain([Suspender, Reanudar]);
+    }
+
+    [Theory]
+    [InlineData(EstadoContratoAcceso.Activo)]
+    [InlineData(EstadoContratoAcceso.Suspendido)]
+    public void Quien_solo_consulta_no_puede_suspender_ni_reanudar(EstadoContratoAcceso estado)
+    {
+        this.ConRolDeEscritura(Roles.Consulta);
+        Preparar(Contrato(estado, fin: FinLejano));
+
+        var cut = AbrirFicha();
+
+        cut.Find("h1").TextContent.Should().Contain("Montajes Moncayo S.L.");
+        Botones(cut).Should().NotContain([Suspender, Reanudar]);
+    }
+
+    [Theory]
+    [InlineData(EstadoContratoAcceso.Activo, Suspender, AccionSuspensionContrato.Suspender)]
+    [InlineData(EstadoContratoAcceso.Suspendido, Reanudar, AccionSuspensionContrato.Reanudar)]
+    public async Task La_orden_solo_sale_al_confirmar_y_lleva_la_version_leida(
+        EstadoContratoAcceso estado, string boton, AccionSuspensionContrato accion)
+    {
+        var mediador = Preparar(Contrato(estado, fin: FinLejano));
+        var cut = AbrirFicha();
+
+        await PedirAsync(cut, boton);
+        mediador.Enviadas.OfType<CambiarSuspensionContratoAccesoCommand>().Should().BeEmpty("falta confirmar");
+        await Confirmar(cut, boton).ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<CambiarSuspensionContratoAccesoCommand>().Should().ContainSingle()
+            .Which.Should().Be(new CambiarSuspensionContratoAccesoCommand(ContratoId, accion, VersionContrato)));
+        cut.WaitForAssertion(() => cut.FindAll(".modal-pie").Should().BeEmpty());
+    }
+
+    [Fact]
+    public async Task Cancelar_la_confirmacion_no_suspende()
+    {
+        var mediador = Preparar(Contrato(fin: FinLejano));
+        var cut = AbrirFicha();
+
+        await PedirAsync(cut, Suspender);
+        await Confirmar(cut, "Cancelar").ClickAsync(new MouseEventArgs());
+
+        cut.FindAll(".modal-pie").Should().BeEmpty();
+        mediador.Enviadas.OfType<CambiarSuspensionContratoAccesoCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Suspender_dice_lo_que_pasa_con_la_entrada_las_credenciales_la_documentacion_y_el_aviso()
+    {
+        Preparar(Contrato(fin: FinLejano));
+        var cut = AbrirFicha();
+
+        await PedirAsync(cut, Suspender);
+
+        cut.Markup.Should().Contain("no dará acceso al Centro").And.Contain("salvo que otro contrato activo se lo permita");
+        Consecuencias(cut).Should().Equal(
+            "Quien ya esté dentro podrá registrar su salida.",
+            "Las credenciales emitidas no se anulan, pero no servirán para entrar con este contrato. Tampoco podrás emitir ni regenerar credenciales con él.",
+            "Dejarás de ver la documentación que recibes por este contrato hasta que lo reanudes.",
+            "La fecha de fin no cambia.",
+            "Montajes Moncayo S.L. no recibirá ningún aviso. En su cuenta verá el contrato como «Suspendido».");
+        Confirmar(cut, Suspender).ClassList.Should().Contain("boton-destructivo");
+    }
+
+    [Fact]
+    public async Task En_un_contrato_general_dice_que_solo_cambia_el_de_esa_Empresa_contratista_y_cuenta_sus_subcontratistas()
+    {
+        var alta = new DateOnly(2020, 1, 1);
+        var raiz = Guid.NewGuid();
+        ParticipacionContratoAccesoDto Subcontratista(EstadoParticipacionContrato estado) =>
+            new(Guid.NewGuid(), Guid.NewGuid(), estado, alta, null) { ParticipacionPadreId = raiz, NivelSubcontratacion = 1 };
+        Preparar(Contrato(fin: FinLejano) with
+        {
+            ContratoGeneralId = Guid.NewGuid(),
+            Participaciones =
+            [
+                new(raiz, EmpresaId, EstadoParticipacionContrato.Activa, alta, null),
+                Subcontratista(EstadoParticipacionContrato.Activa),
+                Subcontratista(EstadoParticipacionContrato.Activa),
+                Subcontratista(EstadoParticipacionContrato.Retirada),
+            ],
+        });
+        var cut = AbrirFicha();
+
+        await PedirAsync(cut, Suspender);
+
+        Consecuencias(cut).Should().ContainInOrder(
+            "Afecta a 3 Empresas contratistas: Montajes Moncayo S.L. y 2 subcontratistas.",
+            "Es el contrato general del Centro: solo se suspende para Montajes Moncayo S.L.; las demás Empresas contratistas asignadas siguen como están.");
+    }
+
+    [Fact]
+    public async Task Sin_vincular_no_habla_de_credenciales_ni_de_la_cuenta_de_la_Empresa_contratista()
+    {
+        Preparar(Contrato(fin: FinLejano, vinculado: false));
+        var cut = AbrirFicha();
+
+        await PedirAsync(cut, Suspender);
+
+        Consecuencias(cut).Should().Equal(
+            "Quien ya esté dentro podrá registrar su salida.",
+            "La fecha de fin no cambia.",
+            "Montajes Moncayo S.L. no recibirá ningún aviso.");
+    }
+
+    [Theory]
+    [InlineData(2020, 2099, true, "volverá a dar acceso al Centro")]
+    [InlineData(2020, 2021, true, "no dará acceso al Centro hasta que lo renueves")]
+    [InlineData(2098, 2099, true, "dará acceso al Centro desde el")]
+    [InlineData(2020, 2099, false, "no dará acceso al Centro hasta que esté vinculado")]
+    public async Task Reanudar_solo_promete_acceso_si_el_contrato_puede_darlo(int inicio, int fin, bool vinculado, string esperado)
+    {
+        Preparar(Contrato(EstadoContratoAcceso.Suspendido, new DateOnly(fin, 12, 31), inicio: new DateOnly(inicio, 1, 1), vinculado: vinculado));
+        var cut = AbrirFicha();
+
+        await PedirAsync(cut, Reanudar);
+
+        cut.Markup.Should().Contain(esperado);
+        Confirmar(cut, Reanudar).ClassList.Should().NotContain("boton-destructivo");
+    }
+
+    [Fact]
+    public async Task Si_otra_persona_ya_lo_suspendio_enseña_el_error_y_no_deja_confirmar_otra_vez()
+    {
+        var estado = EstadoContratoAcceso.Activo;
+        var mediador = Preparar(new MediadorDePrueba
+        {
+            LeerContratoAsync = _ => Task.FromResult<ContratoAccesoDto?>(Contrato(estado, fin: FinLejano)),
+            RespuestaSuspension = _ =>
+            {
+                estado = EstadoContratoAcceso.Suspendido;
+                return Result.Fallo(Error.Crear("Prueba.Conflicto", "Otra persona ha cambiado este contrato."));
+            },
+        });
+        var cut = AbrirFicha();
+
+        await PedirAsync(cut, Suspender);
+        await Confirmar(cut, Suspender).ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.Markup.Should().Contain("Otra persona ha cambiado este contrato.");
+            Confirmar(cut, Suspender).HasAttribute("disabled").Should().BeTrue();
+        });
+        mediador.Enviadas.OfType<CambiarSuspensionContratoAccesoCommand>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Si_la_orden_falla_el_dialogo_sigue_abierto_y_se_puede_reintentar()
+    {
+        Preparar(new MediadorDePrueba
+        {
+            Contratos = [Contrato(EstadoContratoAcceso.Suspendido, fin: FinLejano)],
+            RespuestaSuspension = _ => throw new InvalidOperationException("sin base de datos"),
+        });
+        var cut = AbrirFicha();
+
+        await PedirAsync(cut, Reanudar);
+        await Confirmar(cut, Reanudar).ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.Markup.Should().Contain("No se pudo completar la acción");
+            Confirmar(cut, Reanudar).HasAttribute("disabled").Should().BeFalse();
+        });
+    }
+}
