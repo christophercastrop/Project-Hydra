@@ -58,8 +58,6 @@
         overflow-wrap: anywhere;
     }
 
-    .rq-tabla tbody td:has(.rq-obligatorio) { display: flex; align-items: center; gap: var(--space-2); }
-
     /* Sin cabecera a la vista, la entidad, la vigencia y la casilla necesitan su rótulo. */
     .rq-tabla tbody td[data-rotulo]::before {
         content: attr(data-rotulo) ": ";
@@ -77,4 +75,11 @@
     .rq-tabla th.col-estado, .rq-tabla td.col-estado { width: 140px; min-width: 140px; max-width: 140px; }
     .rq-tabla th.rq-col-entidad { width: 110px; }
     .rq-tabla th.rq-col-vigencia { width: 150px; }
+}
+
+/* Solo en las fichas de escritorio: bajo 640 px de ventana manda la ficha en rejilla de lista-design.css. */
+@media (min-width: 641px) {
+    @container (max-width: 899px) {
+        .rq-tabla tbody td:has(.rq-obligatorio) { display: flex; align-items: center; gap: var(--space-2); }
+    }
 }
