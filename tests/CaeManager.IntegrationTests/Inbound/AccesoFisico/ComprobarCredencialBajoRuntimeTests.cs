@@ -16,6 +16,7 @@ using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.ControlAcceso;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Tenants;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.DependencyInjection;
 using CaeManager.Infrastructure.EstadoMaterializado;
@@ -358,6 +359,70 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
         }
     }
 
+    // La entrada se abrió con un carné ya revocado y la persona llega con el nuevo. La portería no lee la ficha del Tenant TEC: si el
+    // nuevo puede cerrar esa entrada lo decide app_inbound_tce_coteja_salida, desde la comprobación (sin cerrojo) y desde el registro.
+    [Theory]
+    [InlineData("12345678Z", true)]
+    [InlineData("87654321X", false)]
+    public async Task Con_la_entrada_abierta_con_otro_carne_la_hora_y_la_salida_dependen_del_cotejo_de_identidad(
+        string documentoDeLaFicha, bool coincide)
+    {
+        Guid trabajadorId;
+        await using (var tec = Contexto(_tecT.Id))
+        {
+            var empresa = new Empresa("Montajes Moncayo S.L.", "B10380194");
+            tec.Empresas.Add(empresa);
+            await tec.SaveChangesAsync();
+            var trabajador = Trabajador.DeEmpresa(empresa.Id, "Ana", "Pérez", documentoDeLaFicha);
+            tec.Trabajadores.Add(trabajador);
+            await tec.SaveChangesAsync();
+            trabajadorId = trabajador.Id;
+        }
+
+        CredencialAcceso anterior, nueva;
+        await using (var tce = Contexto(_tceX.Id))
+        {
+            var sujeto = new CredencialAcceso.Sujeto(_tecT.Id, trabajadorId, "Ana Pérez", "12345678Z");
+            anterior = CredencialAcceso.Emitir(sujeto, _gestor, DateTime.UtcNow.AddHours(-1), serieAnterior: null);
+            tce.CredencialesAcceso.Add(anterior);
+            await tce.SaveChangesAsync();
+            anterior.Revocar(MotivoRevocacionCredencial.PerdidaOExtravio, _gestor, DateTime.UtcNow);
+            await tce.SaveChangesAsync();
+            nueva = CredencialAcceso.Emitir(sujeto, _gestor, DateTime.UtcNow, anterior.Serie);
+            tce.CredencialesAcceso.Add(nueva);
+            await tce.SaveChangesAsync();
+        }
+
+        await using (var porteria = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
+        {
+            porteria.RegistrosAcceso.Add(Entrada(_asignado, Guid.NewGuid(), anterior));
+            await porteria.SaveChangesAsync();
+        }
+
+        await using var servicios = ComponerAplicacion(new FirmanteQueAcepta(nueva, _asignado.CentroId));
+        await using var ambito = servicios.CreateAsyncScope();
+        var comprobar = ambito.ServiceProvider
+            .GetRequiredService<IRequestHandler<ComprobarCredencialQuery, Result<ComprobacionCredencialDto>>>();
+        var salir = ambito.ServiceProvider.GetRequiredService<IRequestHandler<RegistrarSalidaCommand, Result<RegistroAccesoDto>>>();
+        await using var control = Contexto(_tceX.Id);
+        var entrada = await control.RegistrosAcceso.AsNoTracking().SingleAsync();
+
+        var comprobacion = await comprobar.Handle(new ComprobarCredencialQuery("token", _asignado.CentroId), default);
+
+        comprobacion.EsExitoso.Should().BeTrue(comprobacion.Error.Codigo);
+        var dto = comprobacion.Valor;
+        (dto.Resultado, dto.SoloSalida, dto.RequiereReemision).Should().Be((ResultadoComprobacionCredencial.NoAutorizado, false, false));
+        dto.DentroDesdeUtc.Should().Be(coincide ? entrada.OcurridoEnUtc : null);
+
+        // El registro decide lo mismo que se ofreció.
+        var salida = await salir.Handle(new("token", _asignado.CentroId, Guid.NewGuid()), default);
+        salida.EsExitoso.Should().Be(coincide);
+        if (!coincide)
+            salida.Error.Should().Be(RegistroAccesoErrores.CredencialNoValida);
+        (await control.RegistrosAcceso.AsNoTracking().OrderBy(r => r.OcurridoEnUtc).Select(r => r.CredencialId).ToListAsync())
+            .Should().Equal(coincide ? new[] { anterior.Id, nueva.Id } : new[] { anterior.Id });
+    }
+
     // Decisión del 2026-12-24: «carné caducado» solo si la credencial es de este Tenant TCE. La de otro no se encuentra bajo RLS y
     // responde como cualquier credencial que no vale, también en la traza.
     [Theory]
@@ -425,12 +490,13 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
         return builder.Services.BuildServiceProvider();
     }
 
-    private RegistroAcceso Entrada(RegistroAcceso.LugarRegistroAcceso lugar, Guid clave)
+    private RegistroAcceso Entrada(RegistroAcceso.LugarRegistroAcceso lugar, Guid clave, CredencialAcceso? credencial = null)
     {
+        credencial ??= _credencial;
         var ahora = DateTime.UtcNow.AddMinutes(-30);
         return RegistroAcceso.Registrar(
             TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb, lugar,
-            new RegistroAcceso.Sujeto(_credencial.Id, _tecT.Id, _trabajador, "Ana Pérez"),
+            new RegistroAcceso.Sujeto(credencial.Id, _tecT.Id, credencial.TrabajadorOrigenId, "Ana Pérez"),
             VeredictoRegistroAcceso.Autorizado, ahora, ahora, _portero, null, clave);
     }
 
