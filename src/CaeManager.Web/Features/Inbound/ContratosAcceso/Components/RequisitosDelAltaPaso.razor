@@ -1,0 +1,276 @@
+@* Paso «Requisitos y control» del alta: lo que se pedirá en cada Centro, ya resuelto por el servidor, con los cambios que valen solo
+   para este contrato. Se puede aceptar sin tocar nada. *@
+@using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso
+@using CaeManager.Application.Inbound.ContratosAcceso.QueSeLePedira
+@using CaeManager.Domain.Common
+@using CaeManager.Domain.Inbound.Requisitos
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosContratosAcceso> Textos
+
+<div class="rda-paso" data-pieza="requisitos-del-alta">
+    <p class="rda-intro">@Textos["RequisitosIntro"]</p>
+    @if (Cargando)
+    {
+        <EstadoCargando Filas="4" />
+    }
+    else if (Actual is { } centro)
+    {
+        @if (Centros.Count > 1)
+        {
+            <Pestanas Definiciones="Definiciones" PestanaActiva="@centro.CentroId.ToString()" PestanaActivaChanged="CambiarCentro" EtiquetaGrupo="@Textos["AltaCentros"]" Envolver="true" />
+        }
+        @if (centro.Pedidos is null)
+        {
+            <EstadoVacio NombreIcono="documentos" Titulo="@Textos["RequisitosErrorTitulo"]" Descripcion="@Textos["RequisitosErrorTexto"]" />
+            <Boton Variante="VarianteBoton.Secundario" OnClick="OnReintentar">@Textos["BotonReintentar"]</Boton>
+        }
+        else
+        {
+            var claves = new ClavesDeHermanos();
+            <div class="rda-grupos">
+                @foreach (var grupo in Grupos(centro))
+                {
+                    var abierto = _abiertos.Contains(grupo.Clave);
+                    <section class="rda-grupo" data-grupo="@grupo.Clave" @key="claves.De((centro.CentroId, grupo.Clave))">
+                        <h3>
+                            <button type="button" class="rda-abre" aria-expanded="@(abierto ? "true" : "false")" @onclick="() => Alternar(grupo.Clave)">
+                                <span class="@(abierto ? "rda-chevron" : "rda-chevron rda-chevron-plegado")" aria-hidden="true"><Icono Nombre="chevron" Tamano="TamanoIcono.Pequeno" /></span>
+                                @grupo.Titulo
+                                <small>@Recuento(grupo.Requisitos.Count + grupo.Anadidos.Count)</small>
+                            </button>
+                        </h3>
+                        @if (abierto)
+                        {
+                            <ul class="rda-lista">
+                                @foreach (var requisito in grupo.Requisitos)
+                                {
+                                    var id = requisito.TipoDocumentoId;
+                                    <li @key="requisito.TipoDocumentoId" data-requisito="@id">
+                                        @if (centro.NoExigido(id) is { } exento)
+                                        {
+                                            <div class="rda-fila rda-no">
+                                                <span class="rda-nombre">@requisito.Nombre<small>@TextoExento(exento)</small></span>
+                                                <Boton Variante="VarianteBoton.Fantasma" aria-label="@Textos["RequisitosVolverDe", requisito.Nombre]"
+                                                       OnClick="() => centro.VolverAExigir(id)">@Textos["RequisitosVolver"]</Boton>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <div class="rda-fila">
+                                                <span class="rda-nombre">
+                                                    @requisito.Nombre
+                                                    @if (!string.IsNullOrWhiteSpace(requisito.BaseNormativa))
+                                                    {
+                                                        <small>@requisito.BaseNormativa</small>
+                                                    }
+                                                </span>
+                                                @if (RequisitosDelCentro.LoExigeLaLey(requisito))
+                                                {
+                                                    <span class="rda-ley">@Textos["RequisitosLey"]</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="rda-acciones">
+                                                        <label class="campo-checkbox">
+                                                            <input type="checkbox" aria-label="@Textos["RequisitosObligatorioDe", requisito.Nombre]" checked="@centro.EsObligatorio(requisito)"
+                                                                   @onchange="e => centro.CambiarObligatorio(requisito, e.Value is true)" />
+                                                            @Textos["RequisitosObligatorio"]
+                                                        </label>
+                                                        @if (_editando != id)
+                                                        {
+                                                            <Boton Variante="VarianteBoton.Fantasma" aria-label="@Textos["RequisitosDejarDe", requisito.Nombre]"
+                                                                   OnClick="() => Editar(id)">@Textos["RequisitosDejar"]</Boton>
+                                                        }
+                                                    </span>
+                                                }
+                                            </div>
+                                            @if (_editando == id)
+                                            {
+                                                <div class="rda-exento" role="group" aria-label="@Textos["RequisitosDejarDe", requisito.Nombre]" data-pieza="dejar-de-exigir">
+                                                    <CampoTexto Etiqueta="@Textos["RequisitosMotivo"]" Valor="@_motivo" ValorChanged="v => { _motivo = v; _errorMotivo = null; }" MensajeError="@_errorMotivo" />
+                                                    <CampoTexto Etiqueta="@Textos["RequisitosAutoriza"]" Valor="@_autoriza" ValorChanged="v => { _autoriza = v; _errorAutoriza = null; }" MensajeError="@_errorAutoriza" />
+                                                    <CampoFecha Etiqueta="@Textos["RequisitosHasta"]" Valor="_hasta" ValorChanged="v => { _hasta = v; _errorHasta = null; }"
+                                                                NoValido="_hastaNoValido" NoValidoChanged="v => _hastaNoValido = v" Minimo="DiaDeNegocio.Hoy()" MensajeError="@_errorHasta" />
+                                                    @if (_avisoSinTerminar)
+                                                    {
+                                                        <p class="inbound-aviso" role="status">@Textos["RequisitosSinTerminar"]</p>
+                                                    }
+                                                    <div class="rda-botones">
+                                                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => DejarDeExigir(centro, id)">@Textos["RequisitosDejar"]</Boton>
+                                                        <Boton Variante="VarianteBoton.Fantasma" OnClick="CerrarEdicion">@Textos["BotonCancelar"]</Boton>
+                                                    </div>
+                                                </div>
+                                            }
+                                        }
+                                    </li>
+                                }
+                                @foreach (var anadido in grupo.Anadidos)
+                                {
+                                    <li @key="anadido.Id" data-requisito="@anadido.Id">
+                                        <div class="rda-fila">
+                                            <span class="rda-nombre">@anadido.Nombre</span>
+                                            <span class="rda-acciones">
+                                                <label class="campo-checkbox">
+                                                    <input type="checkbox" aria-label="@Textos["RequisitosObligatorioDe", anadido.Nombre]" checked="@anadido.Obligatorio"
+                                                           @onchange="e => anadido.Obligatorio = e.Value is true" />
+                                                    @Textos["RequisitosObligatorio"]
+                                                </label>
+                                                <Boton Variante="VarianteBoton.Fantasma" aria-label="@Textos["RequisitosQuitarDe", anadido.Nombre]"
+                                                       OnClick="() => centro.Quitar(anadido.Id)">@Textos["RequisitosQuitar"]</Boton>
+                                            </span>
+                                        </div>
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    </section>
+                }
+            </div>
+            @if (centro.TiposDisponibles is { Count: > 0 } disponibles)
+            {
+                <div class="rda-anadir" data-pieza="anadir-requisito">
+                    <CampoSelectAvanzado @key="claves.De((centro.CentroId, centro.Anadidos.Count))" Etiqueta="@Textos["RequisitosAnadir"]" Marcador="@Textos["RequisitosElegir"]" Buscable="true"
+                                         Opciones="@([.. disponibles.Select(t => new OpcionSelect(t.Id.ToString(), t.Nombre))])" ValorChanged="v => Anadir(centro, v)" />
+                    <p class="inbound-secundario">@Textos["RequisitosAnadirAyuda"]</p>
+                    @if (Centros.Count > 1)
+                    {
+                        <label class="campo-checkbox">
+                            <input type="checkbox" checked="@_enTodos" @onchange="e => _enTodos = e.Value is true" />
+                            @Textos["RequisitosEnTodos"]
+                        </label>
+                    }
+                </div>
+            }
+        }
+    }
+</div>
+
+@code {
+    private sealed record Grupo(string Clave, string Titulo, IReadOnlyList<RequisitoQueSePideDto> Requisitos, IReadOnlyList<RequisitoAnadido> Anadidos);
+
+    [Parameter, EditorRequired] public IReadOnlyList<RequisitosDelCentro> Centros { get; set; } = [];
+    [Parameter] public bool Cargando { get; set; }
+    [Parameter] public EventCallback OnReintentar { get; set; }
+
+    private readonly HashSet<string> _abiertos = [];
+    private Guid _centroId;
+    private Guid? _editando;
+    private string _motivo = string.Empty;
+    private string _autoriza = string.Empty;
+    private DateOnly? _hasta;
+    private bool _hastaNoValido;
+    private string? _errorMotivo;
+    private string? _errorAutoriza;
+    private string? _errorHasta;
+    private bool _avisoSinTerminar;
+    private bool _enTodos = true;
+
+    private RequisitosDelCentro? Actual => Centros.FirstOrDefault(c => c.CentroId == _centroId) ?? Centros.FirstOrDefault();
+
+    private IReadOnlyList<PestanaDefinicion> Definiciones =>
+        [.. Centros.Select(c => new PestanaDefinicion(c.CentroId.ToString(), $"{c.Nombre} · {c.Exigidos}"))];
+
+    /// <summary>Hay algo escrito en «Dejar de exigir» que todavía no se ha aplicado.</summary>
+    public bool HayDatosEscritos => _editando is not null
+        && (!string.IsNullOrWhiteSpace(_motivo) || !string.IsNullOrWhiteSpace(_autoriza) || _hasta is not null || _hastaNoValido);
+
+    /// <summary>Dice si queda algo a medias y, si lo hay, lo avisa en el propio formulario.</summary>
+    public bool AvisarSiHayDatosSinTerminar()
+    {
+        _avisoSinTerminar = HayDatosEscritos;
+        if (_avisoSinTerminar)
+            StateHasChanged();
+        return _avisoSinTerminar;
+    }
+
+    private IEnumerable<Grupo> Grupos(RequisitosDelCentro centro)
+    {
+        var pedidos = centro.Pedidos!;
+        // Lo que además pide una capa general cuenta como pedido a cada Trabajador, aunque el puesto o el Centro también lo pidan.
+        bool Solo(RequisitoQueSePideDto r, TipoPlantillaRequisitos capa) => r.Niveles.Count > 0 && r.Niveles.All(n => n.Capa == capa);
+        var porPuesto = pedidos.Trabajadores.Where(r => Solo(r, TipoPlantillaRequisitos.PorPuesto)).ToList();
+        var porCentro = pedidos.Trabajadores.Where(r => Solo(r, TipoPlantillaRequisitos.DeCentro)).ToList();
+
+        yield return new("empresa", Textos["RequisitosGrupoEmpresa"], pedidos.EmpresaContratista, []);
+        yield return new("trabajador", Textos["RequisitosGrupoTrabajador"], [.. pedidos.Trabajadores.Except(porPuesto).Except(porCentro)], []);
+        if (porPuesto.Count > 0)
+            yield return new("puesto", Textos["RequisitosGrupoPuesto"], porPuesto, []);
+        yield return new("centro", Textos["RequisitosGrupoCentro"], porCentro, []);
+        if (centro.Anadidos.Count > 0)
+            yield return new("anadidos", Textos["RequisitosGrupoAnadidos"], [], centro.Anadidos);
+    }
+
+    private string Recuento(int n) => n switch
+    {
+        0 => Textos["RequisitosNinguno"],
+        1 => Textos["RequisitosUno"],
+        _ => Textos["RequisitosVarios", n],
+    };
+
+    private string TextoExento(RequisitoNoExigidoEnElAlta exento) => exento.VigenteHasta is { } hasta
+        ? Textos["RequisitosExentoHasta", ContratoAccesoUi.Fecha(hasta), exento.Motivo, exento.AutorizadoPorNombre]
+        : Textos["RequisitosExento", exento.Motivo, exento.AutorizadoPorNombre];
+
+    private void Alternar(string clave)
+    {
+        // Plegar el grupo donde se está escribiendo escondería lo escrito.
+        if (!_abiertos.Contains(clave))
+            _abiertos.Add(clave);
+        else if (!AvisarSiHayDatosSinTerminar())
+        {
+            CerrarEdicion();
+            _abiertos.Remove(clave);
+        }
+    }
+
+    private void CambiarCentro(string id)
+    {
+        if (AvisarSiHayDatosSinTerminar() || !Guid.TryParse(id, out var centroId))
+            return;
+        CerrarEdicion();
+        _centroId = centroId;
+    }
+
+    private void Editar(Guid tipoId)
+    {
+        if (AvisarSiHayDatosSinTerminar())
+            return;
+        CerrarEdicion();
+        _editando = tipoId;
+    }
+
+    private void CerrarEdicion()
+    {
+        _editando = null;
+        _motivo = _autoriza = string.Empty;
+        _hasta = null;
+        _hastaNoValido = _avisoSinTerminar = false;
+        _errorMotivo = _errorAutoriza = _errorHasta = null;
+    }
+
+    private void DejarDeExigir(RequisitosDelCentro centro, Guid tipoId)
+    {
+        _errorMotivo = Error(_motivo, "RequisitosErrorMotivo", ExcepcionRequisito.LongitudMaximaMotivo);
+        _errorAutoriza = Error(_autoriza, "RequisitosErrorAutoriza", ExcepcionRequisito.LongitudMaximaAutorizador);
+        _errorHasta = _hastaNoValido ? Textos["AltaErrorFecha"].Value
+            : _hasta < DiaDeNegocio.Hoy() ? Textos["RequisitosErrorHasta"].Value : null;
+        if (_errorMotivo is not null || _errorAutoriza is not null || _errorHasta is not null)
+            return;
+
+        centro.DejarDeExigir(new RequisitoNoExigidoEnElAlta(tipoId, _motivo.Trim(), _autoriza.Trim(), _hasta));
+        CerrarEdicion();
+    }
+
+    private string? Error(string texto, string claveVacio, int maximo) => string.IsNullOrWhiteSpace(texto) ? Textos[claveVacio].Value
+        : texto.Trim().Length > maximo ? Textos["RequisitosErrorLargo", maximo].Value : null;
+
+    private void Anadir(RequisitosDelCentro centro, string valor)
+    {
+        if (!Guid.TryParse(valor, out var tipoId))
+            return;
+        foreach (var destino in _enTodos ? Centros : [centro])
+            destino.Anadir(tipoId);
+        _abiertos.Add("anadidos");
+    }
+}

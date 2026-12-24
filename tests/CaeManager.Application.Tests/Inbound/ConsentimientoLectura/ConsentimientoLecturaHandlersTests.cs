@@ -1411,6 +1411,10 @@ public partial class ConsentimientoLecturaHandlersTests
 
         public int LlamadasParticipacion { get; private set; }
 
+        public Task<IReadOnlyList<LimiteTrabajadoresSuperado>> LimitesSuperadosAsync(
+            Guid contratoAccesoId, IReadOnlyCollection<Guid> trabajadorIds, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Aquí no se asigna.");
+
         public Task<bool> ContratoAdmiteAsignacionesAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Aquí no se asigna.");
 

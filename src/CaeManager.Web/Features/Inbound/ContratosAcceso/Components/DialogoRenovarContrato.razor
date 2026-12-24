@@ -7,7 +7,7 @@
 @inject IStringLocalizer<TextosContratosAcceso> Textos
 
 <DialogoConfirmacion Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@Textos["RenovarTitulo"]"
-                     Mensaje="@Textos["RenovarMensaje", Empresa ?? Textos["EmpresaNoDisponible"].Value]"
+                     Mensaje="@(EsGeneral ? Textos["RenovarMensajeGeneral"] : Textos["RenovarMensaje", Empresa ?? Textos["EmpresaNoDisponible"].Value])"
                      TextoBotonConfirmar="@Textos["BotonRenovar"]" TextoBotonDescartar="@Textos["BotonCancelar"]"
                      VarianteConfirmar="VarianteBoton.Primario" EnProgreso="_enProgreso" OnConfirmar="ConfirmarAsync"
                      HayCambios="() => _nuevaFecha is not null || _fechaNoValida">
@@ -27,6 +27,9 @@
     [Parameter] public Guid Version { get; set; }
     [Parameter] public DateOnly? FinActual { get; set; }
     [Parameter] public string? Empresa { get; set; }
+
+    /// <summary>La nueva fecha vale para todas las Empresas contratistas del contrato general, y el mensaje lo dice.</summary>
+    [Parameter] public bool EsGeneral { get; set; }
 
     /// <summary>Se invoca con la nueva fecha cuando el comando salió bien; el padre recarga y avisa.</summary>
     [Parameter] public EventCallback<DateOnly> OnRenovado { get; set; }
