@@ -90,7 +90,8 @@ public sealed class RequerimientosTenantTecOrdenYFiltrosTests : BunitContext
         AbrirPestana(cut, ClienteDos);
 
         Nombres(cut).Should().Equal("Formación dos");
-        cut.Find("[data-filtro-pantalla]").GetAttribute("value").Should().Be("Formación");
+        // El campo no vuelve a pintar lo tecleado (CampoTexto): la búsqueda puesta se ve en su chip.
+        cut.Markup.Should().Contain("Búsqueda: Formación");
         cut.Find("[data-estado=PendienteDeSubir]").GetAttribute("aria-pressed").Should().Be("true");
         cut.Find(".limpiar-filtros-barra").Click();
         Nombres(cut).Should().HaveCount(3, "los filtros se quitan a mano");
