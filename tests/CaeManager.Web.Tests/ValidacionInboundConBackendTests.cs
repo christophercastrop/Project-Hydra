@@ -222,7 +222,7 @@ public class ValidacionInboundConBackendTests : BunitContext
     private static void Elegir(IRenderedComponent<ValidacionDocumento> cut, string opcion)
     {
         if (cut.FindAll($"[data-motivo='{opcion}']") is [var motivo]) motivo.Click();
-        else Elegir(cut, opcion);
+        else cut.Find("select").Change(opcion);
     }
 
     private static string? Elegido(IRenderedComponent<ValidacionDocumento> cut) =>

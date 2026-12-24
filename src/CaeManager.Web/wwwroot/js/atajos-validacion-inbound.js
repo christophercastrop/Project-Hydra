@@ -21,9 +21,16 @@ const SELECTOR_PULSABLE = 'button, a[href], [role="button"]';
 function frenarTeclaMantenida() {
     let espacioPulsadoEn = null;
     const pulsable = (elemento) => !!elemento?.closest?.(SELECTOR_PULSABLE);
+    // El botón que confirma no se pulsa con Espacio: el diálogo abre con el foco en él, y pulsarlo dos veces (una abre,
+    // otra confirma) validaría sin haber leído la confirmación. Se confirma con Intro o con un clic.
+    const confirma = (elemento) => !!elemento?.closest?.('[data-confirma]');
 
     const alPulsar = (evento) => {
         if (evento.key !== ' ' && evento.key !== 'Enter') return;
+        if (evento.key === ' ' && confirma(evento.target)) {
+            evento.preventDefault();
+            return;
+        }
         if (evento.repeat) {
             if (pulsable(evento.target)) evento.preventDefault();
             return;
@@ -33,7 +40,7 @@ function frenarTeclaMantenida() {
 
     const alSoltar = (evento) => {
         if (evento.key !== ' ') return;
-        if (pulsable(evento.target) && espacioPulsadoEn !== evento.target) evento.preventDefault();
+        if (confirma(evento.target) || (pulsable(evento.target) && espacioPulsadoEn !== evento.target)) evento.preventDefault();
         espacioPulsadoEn = null;
     };
 

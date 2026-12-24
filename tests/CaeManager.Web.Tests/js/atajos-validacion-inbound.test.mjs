@@ -102,3 +102,14 @@ test('Escape dentro de un diálogo lo atiende el diálogo', async (t) => {
 
     assert.deepEqual(acciones, []);
 });
+
+test('Espacio no pulsa el botón que confirma, ni en una pulsación nueva; Intro sí', async (t) => {
+    const { acciones, emitir } = escenaTeclado(t);
+    const confirmar = { closest: (s) => (s === '[data-confirma]' || s.startsWith('button') ? confirmar : null), matches: () => true };
+    globalThis.document.activeElement = confirmar;
+
+    assert.equal((await emitir('keydown', { key: ' ', repeat: false, target: confirmar })).defaultPrevented, true);
+    assert.equal((await emitir('keyup', { key: ' ', target: confirmar })).defaultPrevented, true);
+    assert.equal((await emitir('keydown', { key: 'Enter', repeat: false, target: confirmar })).defaultPrevented, false);
+    assert.deepEqual(acciones, []);
+});

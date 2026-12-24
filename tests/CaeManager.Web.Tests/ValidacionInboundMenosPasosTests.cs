@@ -96,6 +96,8 @@ public partial class ValidacionInboundTests
     [InlineData(7, "Otro", "")]
     public async Task Elegir_un_motivo_por_su_numero_rellena_la_explicacion_y_lleva_el_foco_al_texto(int numero, string motivo, string texto)
     {
+        var modulo = JSInterop.SetupModule("./js/atajos-validacion-inbound.js");
+        modulo.Mode = JSRuntimeMode.Loose;
         var cut = Detalle();
         await Pulsar(cut, "Rechazar documento");
 
@@ -104,7 +106,7 @@ public partial class ValidacionInboundTests
         Elegidos(cut).Should().Equal(motivo);
         Explicacion(cut).Should().Be(texto);
         cut.Find($"[data-motivo='{motivo}']").QuerySelector("kbd")!.TextContent.Should().Be(numero.ToString());
-        JSInterop.Invocations.Should().Contain(i => i.Identifier == "enfocarAlFinal" && (string)i.Arguments[0]! == "vd-explicacion-rechazo");
+        modulo.Invocations.Should().Contain(i => i.Identifier == "enfocarAlFinal" && (string)i.Arguments[0]! == "vd-explicacion-rechazo");
         _servicio.Llamadas.Should().BeEmpty("elegir el motivo no rechaza");
     }
 
@@ -195,7 +197,7 @@ public partial class ValidacionInboundTests
     [InlineData(true, "Cancelar", "Esc para cancelar.")]
     public async Task El_dialogo_de_validar_abre_con_el_foco_segun_se_pueda_deshacer(bool certificado, string conFoco, string ayuda)
     {
-        var documento = Documento(IdA, ResultadoLectura.Dudoso) with { SoloConclusionAptitud = certificado };
+        var documento = Documento(IdA, ResultadoLectura.ConError) with { SoloConclusionAptitud = certificado };
         var cut = Detalle(documento);
         if (certificado) ElegirConclusion(cut, "Apto");
 
@@ -203,8 +205,10 @@ public partial class ValidacionInboundTests
 
         var dialogo = cut.Find("[role=dialog]");
         dialogo.QuerySelectorAll("[data-foco-inicial]").Should().ContainSingle().Which.TextContent.Trim().Should().Be(conFoco);
+        dialogo.QuerySelectorAll("[data-confirma]").Should().ContainSingle("Espacio no lo pulsa")
+            .Which.TextContent.Trim().Should().Be("Validar documento");
         var texto = dialogo.QuerySelector("p.vd-mut")!.TextContent.Trim();
-        if (certificado) texto.Should().Be("Esta validación no se puede deshacer. Esc para cancelar.");
+        if (certificado) texto.Should().Be("Pulsa «Validar documento» para confirmar o Esc para cancelar.");
         else texto.Should().Be(ayuda);
     }
 
@@ -292,7 +296,8 @@ public partial class ValidacionInboundTests
         var cut = ColaDeLaPersona(DeTrabajador(IdC, "Luis Gil", OtraPersona, ContratoAqui));
 
         cut.Markup.Should().Contain("Ana Pérez no tiene documentos por validar en Planta Norte.");
-        cut.Markup.Should().NotContain("Luis Gil").And.NotContain("sub");
+        cut.Markup.Should().NotContain("Luis Gil");
+        cut.Find(".estado-vacio").TextContent.Trim().Should().Be("Ana Pérez no tiene documentos por validar en Planta Norte.");
         cut.FindAll("table").Should().BeEmpty();
     }
 

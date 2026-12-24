@@ -11,7 +11,7 @@
         <Boton Variante="VarianteBoton.Secundario" Deshabilitado="EnProgreso" OnClick="CancelarAsync" data-foco-inicial="@(FocoInicial == FocoInicialDialogo.Descartar ? "" : null)">
             @TextoBotonDescartar
         </Boton>
-        <Boton Variante="VarianteConfirmar" Cargando="EnProgreso" Deshabilitado="ConfirmarDeshabilitado" OnClick="ConfirmarAsync" data-foco-inicial="@(FocoInicial == FocoInicialDialogo.Confirmar ? "" : null)">
+        <Boton Variante="VarianteConfirmar" Cargando="EnProgreso" Deshabilitado="ConfirmarDeshabilitado" OnClick="ConfirmarAsync" data-foco-inicial="@(FocoInicial == FocoInicialDialogo.Confirmar ? "" : null)" data-confirma="@(FocoInicial != FocoInicialDialogo.Predeterminado ? "" : null)">
             @TextoBotonConfirmar
         </Boton>
     </Pie>
