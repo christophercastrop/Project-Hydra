@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Trabajadores" xml:space="preserve">
+    <value>Treballadors</value>
+  </data>
+  <data name="Trabajador" xml:space="preserve">
+    <value>Treballador</value>
+  </data>
+  <data name="Dni" xml:space="preserve">
+    <value>DNI</value>
+  </data>
+  <data name="EmpresaContratista" xml:space="preserve">
+    <value>Empresa contractista</value>
+  </data>
+  <data name="Centro" xml:space="preserve">
+    <value>Centre</value>
+  </data>
+  <data name="Centros" xml:space="preserve">
+    <value>Centres</value>
+  </data>
+  <data name="Estado" xml:space="preserve">
+    <value>Estat</value>
+  </data>
+  <data name="ErrorCarga" xml:space="preserve">
+    <value>No s'han pogut carregar els Treballadors</value>
+  </data>
+  <data name="ReintentarDescripcion" xml:space="preserve">
+    <value>Torna-ho a provar d'aquí a uns segons.</value>
+  </data>
+  <data name="Reintentar" xml:space="preserve">
+    <value>Torna-ho a provar</value>
+  </data>
+  <data name="SinPermiso" xml:space="preserve">
+    <value>No pots veure els Treballadors</value>
+  </data>
+  <data name="SinPermisoDescripcion" xml:space="preserve">
+    <value>Només els veu qui gestiona els contractes d'accés.</value>
+  </data>
+  <data name="SinTrabajadores" xml:space="preserve">
+    <value>Encara no hi ha Treballadors assignats</value>
+  </data>
+  <data name="SinTrabajadoresDescripcion" xml:space="preserve">
+    <value>Quan una Empresa contractista assigni un Treballador a un contracte d'accés, apareixerà aquí.</value>
+  </data>
+  <data name="BuscadorPlaceholder" xml:space="preserve">
+    <value>Filtrar: Nom o DNI</value>
+  </data>
+  <data name="FiltroTodas" xml:space="preserve">
+    <value>Totes</value>
+  </data>
+  <data name="FiltroTodos" xml:space="preserve">
+    <value>Tots</value>
+  </data>
+  <data name="FiltroEstadoAria" xml:space="preserve">
+    <value>Filtrar per estat</value>
+  </data>
+  <data name="ChipBusqueda" xml:space="preserve">
+    <value>Text: {0}</value>
+  </data>
+  <data name="ChipEmpresa" xml:space="preserve">
+    <value>Empresa contractista: {0}</value>
+  </data>
+  <data name="ChipCentro" xml:space="preserve">
+    <value>Centre: {0}</value>
+  </data>
+  <data name="QuitarFiltro" xml:space="preserve">
+    <value>Treu el filtre {0}</value>
+  </data>
+  <data name="SinResultados" xml:space="preserve">
+    <value>Cap Treballador amb aquests filtres</value>
+  </data>
+  <data name="SinResultadosDescripcion" xml:space="preserve">
+    <value>Canvia els filtres o restableix la vista.</value>
+  </data>
+  <data name="RestablecerVista" xml:space="preserve">
+    <value>Restableix la vista</value>
+  </data>
+  <data name="DniAlConfirmar" xml:space="preserve">
+    <value>Es veu en confirmar l'assignació</value>
+  </data>
+  <data name="EmpresaNoDisponible" xml:space="preserve">
+    <value>Empresa contractista no disponible</value>
+  </data>
+  <data name="CentroNoDisponible" xml:space="preserve">
+    <value>Centre no disponible</value>
+  </data>
+  <data name="SinAsignar" xml:space="preserve">
+    <value>Sense assignar</value>
+  </data>
+  <data name="EstadoPorConfirmar" xml:space="preserve">
+    <value>Per confirmar</value>
+  </data>
+  <data name="EstadoConfirmado" xml:space="preserve">
+    <value>Confirmat</value>
+  </data>
+  <data name="EstadoRechazado" xml:space="preserve">
+    <value>Rebutjat</value>
+  </data>
+</root>
