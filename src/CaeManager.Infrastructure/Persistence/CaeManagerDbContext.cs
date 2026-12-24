@@ -960,6 +960,7 @@ public partial class CaeManagerDbContext(
             ? choque.ConstraintName switch
             {
                 "IX_Trabajadores_TenantId_Dni" => IdentidadUnica.DocumentoTrabajador,
+                "IX_Vehiculos_TenantId_NumeroPlaca" => IdentidadUnica.MatriculaVehiculo,
                 _ => null
             }
             : null;

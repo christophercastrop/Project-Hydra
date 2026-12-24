@@ -64,15 +64,24 @@ public class CrearVehiculoCommandHandler(
                 || !await alcanceDatos.SubcontrataParaGestionVisibleAsync(subcontrataId, cancellationToken)))
             return Result.Fallo<Guid>(Error.Crear("Vehiculo.SubcontrataNoEncontrada", "No encontramos esta subcontrata."));
 
-        if (await repositorio.ExisteConMatriculaAsync(request.NumeroPlaca, cancellationToken: cancellationToken))
-            return Result.Fallo<Guid>(Error.Crear("Vehiculo.MatriculaDuplicada", "Ya existe un vehículo con este número de placa."));
+        if (await MatriculaDuplicada.ComprobarAsync(
+                repositorio, alcanceDatos, request.NumeroPlaca, excluirId: null, cancellationToken) is { } duplicada)
+            return Result.Fallo<Guid>(duplicada);
 
         var vehiculo = request.EmpresaId is not null
             ? Vehiculo.DeEmpresa(request.EmpresaId.Value, request.Nombre, request.Modelo, request.NumeroPlaca)
             : Vehiculo.DeSubcontrata(request.SubcontrataId!.Value, request.Nombre, request.Modelo, request.NumeroPlaca);
 
         repositorio.Agregar(vehiculo);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (IdentidadDuplicadaException choque) when (choque.Identidad == IdentidadUnica.MatriculaVehiculo)
+        {
+            return Result.Fallo<Guid>(await MatriculaDuplicada.TrasChoqueAsync(
+                repositorio, alcanceDatos, request.NumeroPlaca, cancellationToken));
+        }
 
         return Result.Exito(vehiculo.Id);
     }

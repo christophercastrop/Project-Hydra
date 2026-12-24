@@ -6,11 +6,14 @@ namespace CaeManager.Application.Common;
 public enum IdentidadUnica
 {
     /// <summary><c>IX_Trabajadores_TenantId_Dni</c>.</summary>
-    DocumentoTrabajador
+    DocumentoTrabajador,
+
+    /// <summary><c>IX_Vehiculos_TenantId_NumeroPlaca</c>.</summary>
+    MatriculaVehiculo
 }
 
 /// <summary>
-/// La base rechazó un guardado porque el documento de identidad de un Trabajador ya
+/// La base rechazó un guardado porque el documento de identidad de un Trabajador o la matrícula de un Vehículo ya
 /// consta en el Tenant propietario, también en la papelera: dos altas a la vez, o una comprobación previa que ya no
 /// vale. Cuando se lanza, los cambios pendientes del guardado ya se han descartado.
 /// <para>
