@@ -47,6 +47,19 @@ public class PanelConfiguracionTests : BunitContext
         Apartados(Pintar("inbound/contratos", Roles.CoordinadorCae, new AdmisionDeDestinosTests.UsuarioInbound()))
             .Should().Equal("configuracion-requisitos", "configuracion-contratos", "configuracion-centros");
 
+    [Theory]
+    [InlineData("clientes")]
+    [InlineData("inbound/contratos/6f1d9c2e-0b7a-4a55-9d0e-2f6a3b1c8e01")]
+    public void Fuera_de_la_seccion_con_panel_no_consulta_nada(string ruta)
+    {
+        var consultado = false;
+        Services.AddSingleton<ICurrentUserService>(_ => { consultado = true; return new AdmisionDeDestinosTests.UsuarioInbound(); });
+
+        Pintar(ruta, Roles.GestorCae);
+
+        consultado.Should().BeFalse();
+    }
+
     [Fact]
     public void Sigue_a_la_navegacion()
     {

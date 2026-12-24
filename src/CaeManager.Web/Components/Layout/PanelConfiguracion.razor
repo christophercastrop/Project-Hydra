@@ -60,31 +60,39 @@
 
     protected override void OnInitialized() => Navigation.LocationChanged += AlCambiarDeRuta;
 
-    // El mismo contexto que la paleta y los atajos: roles, lente de demo y papel activo en el Tenant.
+    // La identidad nueva invalida el contexto leído: se vuelve a pedir en la siguiente pantalla con panel.
     protected override async Task OnParametersSetAsync()
     {
         if (_estadoEvaluado is not null && ReferenceEquals(_estadoEvaluado, EstadoAutenticacion)) return;
         _estadoEvaluado = EstadoAutenticacion;
-        _contexto = await AdmisionDeDestinos.ContextoAsync(EstadoAutenticacion, Servicios, consultarPlataforma: false);
-        _seccion = Resolver(Navigation.Uri);
+        _contexto = null;
+        _seccion = await ResolverAsync(Navigation.Uri);
     }
+
     private void AlCambiarDeRuta(object? sender, LocationChangedEventArgs e) =>
-        _ = InvokeAsync(() =>
+        _ = InvokeAsync(async () =>
         {
-            _seccion = Resolver(e.Location);
+            var seccion = await ResolverAsync(e.Location);
+            if (e.Location != Navigation.Uri) return;
+            _seccion = seccion;
             StateHasChanged();
         });
 
-    private SeccionVisible? Resolver(string uri)
+    private async Task<SeccionVisible?> ResolverAsync(string uri)
     {
         var ruta = Navigation.ToBaseRelativePath(uri).Split('?', '#')[0].Trim('/');
         var consulta = QueryHelpers.ParseQuery(new Uri(uri).Query);
         var pestana = consulta.TryGetValue("pestana", out var valor) ? valor.ToString() : null;
 
-        if (_contexto is null) return null;
+        // El marco está en todas las páginas: fuera de la sección con panel no se consulta nada.
+        if (CatalogoSeccionesMenu.PestanaDe(ruta, pestana) is not { Seccion.ConPanel: true, Pestana: var propia }
+            || !propia.Ruta.Equals(ruta, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        // El mismo contexto que la paleta y los atajos: roles, lente de demo y papel activo en el Tenant.
+        _contexto ??= await AdmisionDeDestinos.ContextoAsync(EstadoAutenticacion, Servicios, consultarPlataforma: false);
         var seccion = CatalogoSeccionesMenu.Resolver(ruta, pestana, _contexto);
-        if (seccion is not { Seccion.ConPanel: true }
-            || !seccion.Pestanas.Any(v => v.Activa && v.Pestana.Ruta.Equals(ruta, StringComparison.OrdinalIgnoreCase)))
+        if (seccion is null || !seccion.Pestanas.Any(v => v.Activa && v.Pestana.Ruta.Equals(ruta, StringComparison.OrdinalIgnoreCase)))
             return null;
 
         // Con papel Inbound las páginas del Núcleo y de Outbound se deniegan (Usuarios entre ellas): no se ofrecen.
@@ -92,6 +100,5 @@
             ? seccion with { Pestanas = [.. seccion.Pestanas.Where(v => RutaTrasCambioDeTenant.SeAbreConPapelInbound(v.Pestana.Ruta))] }
             : seccion;
     }
-
     public void Dispose() => Navigation.LocationChanged -= AlCambiarDeRuta;
 }
