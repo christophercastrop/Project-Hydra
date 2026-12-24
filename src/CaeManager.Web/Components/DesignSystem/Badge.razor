@@ -1,5 +1,5 @@
 <span class="@ClaseCompleta" data-pieza="pastilla" @attributes="AtributosSinClase">
-    @if (ConIcono && NombreIconoDelTono is { } nombreIcono)
+    @if ((ConIcono || Tono == TonoBadge.Tolerancia) && NombreIconoDelTono is { } nombreIcono)
     {
         <Icono Nombre="@nombreIcono" Tamano="TamanoIcono.Pequeno" />
     }
@@ -17,7 +17,8 @@
     /// verde del ámbar sigue leyendo la forma. Se activa donde el color ES
     /// la información — el semáforo de vigencia documental —, no en todos
     /// los badges: un badge que solo rotula una categoría no gana nada con
-    /// un icono y sí pierde densidad de fila.
+    /// un icono y sí pierde densidad de fila. «En tolerancia» lo lleva siempre
+    /// (DDL-085): su naranja está entre el ámbar de «por vencer» y el rojo de «vencido».
     /// </summary>
     [Parameter] public bool ConIcono { get; set; }
 

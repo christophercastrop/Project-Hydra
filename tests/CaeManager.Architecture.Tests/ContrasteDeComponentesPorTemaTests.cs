@@ -831,6 +831,8 @@ public class ContrasteDeComponentesPorTemaTests
         tokens.ResolverSobre("var(--papel-fondo)", "oscuro", Papel).Should().Be("#ffffff", "blanco sobre papel sigue siendo papel");
         tokens.ResolverSobre("rgba(1, 2, 3, .5)", "oscuro", Papel).Should().BeNull("un formato que no entiende no se inventa");
         tokens.IntentarResolver("inherit", "claro").Should().BeNull();
+        tokens.IntentarResolver("color-mix(in srgb, #ffffff 55%, #000000)", "claro").Should().Be("#8c8c8c", "mezcla de dos colores opacos");
+        tokens.IntentarResolver("color-mix(in srgb, #ffffff 55%, transparent)", "claro").Should().BeNull("sin fondo detrás no hay color final");
     }
 
     [Fact]

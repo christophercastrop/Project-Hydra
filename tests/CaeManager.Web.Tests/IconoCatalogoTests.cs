@@ -97,8 +97,12 @@ public class IconoCatalogoTests : BunitContext
     [Fact]
     public void En_tolerancia_no_comparte_icono_con_por_vencer()
     {
-        string Dibujo(TonoBadge tono) => Render<Badge>(p => p
-            .Add(x => x.Tono, tono).Add(x => x.ConIcono, true)).Find("svg").InnerHtml;
+        string Dibujo(TonoBadge tono)
+        {
+            var cut = Render<Badge>(p => p.Add(x => x.Tono, tono).Add(x => x.ConIcono, true));
+            cut.FindAll(FormasSvg).Should().NotBeEmpty($"el icono de {tono} tiene que dibujar algo");
+            return cut.Find("svg").InnerHtml;
+        }
 
         Dibujo(TonoBadge.Tolerancia).Should().NotBe(Dibujo(TonoBadge.Advertencia));
     }
