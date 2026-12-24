@@ -240,7 +240,7 @@ public static class CatalogoMenuLateral
             c => c.LineaInboundVigente && c.TieneAlgunRol(Roles.ControlAcceso), Linea: LineaMenu.Inbound,
             ClaveTitulo: "MenuGrupoControlAcceso"),
 
-        // Avisos y reglas (pantallas 18 y 20 del plan): Reglas de aviso y Gobierno del Tenant TCE. No se llama «Configuración» porque ese es el nombre de la entrada que reúne requisitos, contratos y Centros. Mismo gate que «Inbound» (línea vigente), pero
+        // Avisos y reglas (pantallas 18 y 20 del plan): Reglas de aviso, Gobierno y Color del carné del Tenant TCE. No se llama «Configuración» porque ese es el nombre de la entrada que reúne requisitos, contratos y Centros. Mismo gate que «Inbound» (línea vigente), pero
         // sin el rol Consulta: ninguna de sus páginas lo autoriza. «Reglas de aviso» hereda esta condición (un test la compara con el [Authorize] de su página); Gobierno añade la suya.
         new("inbound-config", "MenuGrupoInboundAvisos", AbiertoPorDefecto: true,
             c => c.LineaInboundVigente && c.TieneAlgunRol(RolesDeGestionDocumental), Linea: LineaMenu.Inbound,
@@ -397,6 +397,9 @@ public static class CatalogoMenuLateral
         new("inbound-gobierno", "inbound-config", "inbound/gobierno", "roles", "MenuInboundGobierno",
             Condicion: c => c.TieneAlgunRol(Roles.Administrador)
                             && !CaeManager.Web.Services.PaginasExcluidasDelEncargo.RigenLasExclusiones(c.Usuario), ClaveRotulo: "MenuInboundGobierno"),
+        // Color del carné: la página admite los mismos roles que el grupo; cambiarlo lo decide su Command.
+        new("inbound-color-carne", "inbound-config", "inbound/color-carne", "imagen", "MenuInboundColorCarne",
+            ClaveRotulo: "MenuInboundColorCarne"),
 
         // Inbound del Tenant TEC (la Empresa contratista que autoriza la lectura de sus documentos; demo P4, D6). Las cinco páginas
         // son solo del rol Administrador, el mismo que exige el grupo «inbound-tec», que sus enlaces heredan. No dependen de la

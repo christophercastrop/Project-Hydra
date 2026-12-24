@@ -199,10 +199,10 @@ public class CatalogoMenuLateralRepartoTests
     }
 
     [Theory]
-    [InlineData(Roles.Administrador, Valida, "inbound-reglas-aviso inbound-gobierno")]
-    [InlineData(Roles.DireccionCae, Valida, "inbound-reglas-aviso")]
-    [InlineData(Roles.CoordinadorCae, Valida, "inbound-reglas-aviso")]
-    [InlineData(Roles.GestorCae, Valida, "inbound-reglas-aviso")]
+    [InlineData(Roles.Administrador, Valida, "inbound-reglas-aviso inbound-gobierno inbound-color-carne")]
+    [InlineData(Roles.DireccionCae, Valida, "inbound-reglas-aviso inbound-color-carne")]
+    [InlineData(Roles.CoordinadorCae, Valida, "inbound-reglas-aviso inbound-color-carne")]
+    [InlineData(Roles.GestorCae, Valida, "inbound-reglas-aviso inbound-color-carne")]
     [InlineData(Roles.Consulta, Valida, "")]
     public void La_Validacion_de_contratistas_reune_la_configuracion_en_una_sola_entrada(string rol, string valida, string configuracion)
     {
@@ -243,7 +243,7 @@ public class CatalogoMenuLateralRepartoTests
             "plataforma-administracion", "delegaciones", "estado-comercial", "conectores-cae", "contactos-seguridad"];
         // Los tres apartados reunidos en «Configuración» ya no son enlaces: un orden guardado que los nombre se respeta en lo demás.
         enlaces.Except(["inbound-contratos", "inbound-centros", "inbound-plantillas"]).Should().BeEquivalentTo(
-            CatalogoMenuLateral.Enlaces.Select(e => e.Id).Except(["inbound-configuracion"]), "el orden antiguo nombraba todos los demás");
+            CatalogoMenuLateral.Enlaces.Select(e => e.Id).Except(["inbound-configuracion", "inbound-color-carne"]), "el orden antiguo nombraba todos los demás");
         var contexto = Contexto(Roles.Administrador, lineaInbound: true);
 
         var visibles = CatalogoMenuLateral.Visibles(contexto, grupos, enlaces);
@@ -256,7 +256,7 @@ public class CatalogoMenuLateralRepartoTests
             "mi-trabajo", "comunicaciones", "gestiones", "visitas", "herramientas-pdf", "incidencias",
             "alertas", "calendario", "reportes", "facturacion", "conectar-extension",
             "inbound-validacion", "inbound-bitacora", "inbound-informacion-centro", "inbound-configuracion",
-            "inbound-reglas-aviso", "inbound-gobierno",
+            "inbound-reglas-aviso", "inbound-gobierno", "inbound-color-carne",
             "usuarios", "configuracion", "auditoria",
             "delegaciones", "estado-comercial", "conectores-cae");
         Ids(visibles, "inicio").Should().Equal("dashboard");

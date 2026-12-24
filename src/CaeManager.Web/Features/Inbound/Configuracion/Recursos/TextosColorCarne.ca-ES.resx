@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Titulo" xml:space="preserve">
+    <value>Color del carnet</value>
+  </data>
+  <data name="Elige" xml:space="preserve">
+    <value>Tria un color</value>
+  </data>
+  <data name="ColorAzul" xml:space="preserve">
+    <value>Blau</value>
+  </data>
+  <data name="ColorPetroleo" xml:space="preserve">
+    <value>Petroli</value>
+  </data>
+  <data name="ColorCiruela" xml:space="preserve">
+    <value>Pruna</value>
+  </data>
+  <data name="ColorPizarra" xml:space="preserve">
+    <value>Pissarra</value>
+  </data>
+  <data name="ColorVino" xml:space="preserve">
+    <value>Vi</value>
+  </data>
+  <data name="ColorCafe" xml:space="preserve">
+    <value>Cafè</value>
+  </data>
+  <data name="PorDefecto" xml:space="preserve">
+    <value>Per defecte</value>
+  </data>
+  <data name="Alcance" xml:space="preserve">
+    <value>El color val per als carnets de tots els teus Centres. Els carnets ja impresos no canvien i continuen servint.</value>
+  </data>
+  <data name="Guardar" xml:space="preserve">
+    <value>Desar el color</value>
+  </data>
+  <data name="Guardado" xml:space="preserve">
+    <value>Color desat. Es veurà als carnets que es baixin a partir d&apos;ara.</value>
+  </data>
+  <data name="SoloLectura" xml:space="preserve">
+    <value>Només lectura. Per canviar el color necessites permís de gestió a tots els Centres.</value>
+  </data>
+  <data name="Conflicto" xml:space="preserve">
+    <value>Una altra persona ha canviat el disseny. Carrega el disseny actual abans de desar.</value>
+  </data>
+  <data name="CargarActual" xml:space="preserve">
+    <value>Carregar el disseny actual</value>
+  </data>
+  <data name="ErrorGuardar" xml:space="preserve">
+    <value>No s&apos;ha pogut desar el color. Torna-ho a provar.</value>
+  </data>
+  <data name="ErrorCargaTitulo" xml:space="preserve">
+    <value>No s&apos;ha pogut carregar el color</value>
+  </data>
+  <data name="ErrorCargaDetalle" xml:space="preserve">
+    <value>Torna-ho a provar d&apos;aquí a uns segons.</value>
+  </data>
+  <data name="Reintentar" xml:space="preserve">
+    <value>Torna-ho a provar</value>
+  </data>
+  <data name="NoDisponibleTitulo" xml:space="preserve">
+    <value>El color del carnet no està disponible</value>
+  </data>
+  <data name="NoDisponibleDetalle" xml:space="preserve">
+    <value>Amb el teu accés actual no pots veure aquesta configuració.</value>
+  </data>
+  <data name="MuestraNota" xml:space="preserve">
+    <value>Mostra amb dades inventades. El codi QR és un dibuix.</value>
+  </data>
+  <data name="MuestraEtiqueta" xml:space="preserve">
+    <value>Mostra del carnet en color {0}, amb dades inventades</value>
+  </data>
+  <data name="MuestraInicialesEmpresa" xml:space="preserve">
+    <value>EE</value>
+  </data>
+  <data name="MuestraEmpresa" xml:space="preserve">
+    <value>Empresa Exemple</value>
+  </data>
+  <data name="MuestraCentro" xml:space="preserve">
+    <value>Centre Nord</value>
+  </data>
+  <data name="MuestraIniciales" xml:space="preserve">
+    <value>AE</value>
+  </data>
+  <data name="MuestraNombre" xml:space="preserve">
+    <value>Anna Exemple</value>
+  </data>
+  <data name="MuestraPuesto" xml:space="preserve">
+    <value>Soldadora</value>
+  </data>
+  <data name="MuestraContratista" xml:space="preserve">
+    <value>Muntatges Mostra</value>
+  </data>
+  <data name="MuestraAccesoHasta" xml:space="preserve">
+    <value>Accés fins al</value>
+  </data>
+  <data name="MuestraFecha" xml:space="preserve">
+    <value>31 des</value>
+  </data>
+</root>

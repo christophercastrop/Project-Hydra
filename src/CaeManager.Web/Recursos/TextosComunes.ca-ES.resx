@@ -932,6 +932,9 @@
   <data name="MenuInboundGobierno" xml:space="preserve">
     <value>Regles de validació</value>
   </data>
+  <data name="MenuInboundColorCarne" xml:space="preserve">
+    <value>Color del carnet</value>
+  </data>
   <data name="MenuGrupoControlAcceso" xml:space="preserve">
     <value>Control d'accés</value>
   </data>

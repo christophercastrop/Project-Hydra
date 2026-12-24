@@ -1,0 +1,82 @@
+@page "/inbound/color-carne"
+@* Color del carné de la organización: los seis de la lista cerrada, sin color libre. El resto del diseño del carné no se elige aquí.
+   Solo lectura se sabe por el rol y, al guardar, por la respuesta del Command, que es quien decide. *@
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits CaeManager.Web.Components.PaginaInteractiva
+@attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae}")]
+@using CaeManager.Domain.Inbound.AccesoFisico
+@using CaeManager.Web.Features.Inbound.Configuracion.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosColorCarne> Textos
+
+<LimiteDeErrores Pagina="this">
+<PageTitle>@Textos["Titulo"] — @Marca.Nombre</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@($"{Textos["Titulo"]} — {Marca.Nombre}")" />
+
+<div class="contenedor-pagina lista-design">
+    <CabeceraListado Titulo="@Textos["Titulo"]" />
+
+    @if (_cargando && _plantilla is null)
+    {
+        <EstadoCargando Filas="4" />
+    }
+    else if (_errorCarga)
+    {
+        <EstadoVacio Titulo="@Textos["ErrorCargaTitulo"]" Descripcion="@Textos["ErrorCargaDetalle"]">
+            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["Reintentar"]</Boton></Accion>
+        </EstadoVacio>
+    }
+    else if (_plantilla is null)
+    {
+        <EstadoVacio NombreIcono="imagen" Titulo="@Textos["NoDisponibleTitulo"]" Descripcion="@Textos["NoDisponibleDetalle"]" />
+    }
+    else
+    {
+        <div class="cc">
+            <section class="cc-elegir">
+                <AvisoFormulario Mensaje="@_error" />
+                @if (_conflicto)
+                {
+                    <Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["CargarActual"]</Boton>
+                }
+                @if (SoloLectura)
+                {
+                    <p class="cc-nota" role="status" data-pieza="solo-lectura">@Textos["SoloLectura"]</p>
+                }
+
+                <fieldset class="cc-colores" disabled="@(SoloLectura || _guardando)">
+                    <legend>@Textos["Elige"]</legend>
+                    @foreach (var color in Enum.GetValues<ColorCarne>())
+                    {
+                        <label class="cc-opcion" @key="color">
+                            <input type="radio" name="color-carne" value="@color" checked="@(color == _color)" @onchange="() => Elegir(color)" />
+                            <svg class="cc-tono" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                <rect width="24" height="24" rx="6" fill="@TonosCarne.De(color).Fuerte" />
+                            </svg>
+                            <span>@NombreDe(color)</span>
+                            @if (color == ColorCarne.Azul)
+                            {
+                                <small>@Textos["PorDefecto"]</small>
+                            }
+                        </label>
+                    }
+                </fieldset>
+
+                @if (!SoloLectura)
+                {
+                    <SoloConEscritura>
+                        <Boton class="cc-guardar" Variante="VarianteBoton.Primario" Cargando="_guardando" OnClick="GuardarAsync"
+                               aria-disabled="@(_conflicto ? "true" : "false")">@Textos["Guardar"]</Boton>
+                    </SoloConEscritura>
+                }
+                <p class="cc-nota">@Textos["Alcance"]</p>
+            </section>
+
+            <figure class="cc-muestra">
+                <MuestraCarne Color="_color" NombreColor="@NombreDe(_color)" />
+                <figcaption>@Textos["MuestraNota"]</figcaption>
+            </figure>
+        </div>
+    }
+</div>
+</LimiteDeErrores>

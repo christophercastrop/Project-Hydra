@@ -1,0 +1,46 @@
+@* Muestra de la cara de delante del carné, en milímetros y con datos inventados. El QR es un dibujo: no lleva ningún código.
+   El papel es blanco también en tema oscuro, por eso no usa los colores del tema. *@
+@using CaeManager.Domain.Inbound.AccesoFisico
+@using CaeManager.Web.Features.Inbound.Configuracion.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosColorCarne> Textos
+
+<svg class="muestra" viewBox="0 0 54 85.6" role="img" aria-label="@Textos["MuestraEtiqueta", NombreColor]" data-color="@Color">
+    <defs>
+        <clipPath id="muestra-carne-borde"><rect width="54" height="85.6" rx="3.2" /></clipPath>
+    </defs>
+    <g clip-path="url(#muestra-carne-borde)">
+        <rect width="54" height="85.6" fill="white" />
+        <rect x="3" y="2.8" width="12" height="12" rx="1.6" fill="@_tonos.Claro" />
+        <text x="9" y="10.4" text-anchor="middle" font-size="4.4" font-weight="700" fill="@_tonos.Fuerte">@Textos["MuestraInicialesEmpresa"]</text>
+        <text x="17.2" y="8" font-size="3.4" font-weight="700" fill="@_tonos.Fuerte">@Textos["MuestraEmpresa"]</text>
+        <text x="17.2" y="12.2" font-size="2.9" fill="@_tonos.Fuerte">@Textos["MuestraCentro"]</text>
+
+        <rect x="3" y="16.4" width="18.5" height="22.8" rx="1.6" fill="@_tonos.Claro" />
+        <text x="12.25" y="30.4" text-anchor="middle" font-size="8" font-weight="700" fill="@_tonos.Fuerte">@Textos["MuestraIniciales"]</text>
+        <text x="23.4" y="22" font-size="4" font-weight="700" fill="black">@Textos["MuestraNombre"]</text>
+        <text x="23.4" y="27" font-size="2.9" font-weight="700" fill="@_tonos.Fuerte">@Textos["MuestraPuesto"]</text>
+        <text x="23.4" y="31.2" font-size="2.7" fill="black">@Textos["MuestraContratista"]</text>
+
+        <rect y="41" width="54" height="44.6" fill="@_tonos.Fuerte" />
+        <g transform="translate(9 83.6) rotate(-90)" fill="white">
+            <text x="0" y="-5" font-size="2.9">@Textos["MuestraAccesoHasta"]</text>
+            <text x="0" y="0" font-size="4" font-weight="700">@Textos["MuestraFecha"]</text>
+        </g>
+        <rect x="11.2" y="42.8" width="41" height="41" rx="1.6" fill="white" />
+        <g fill="black">
+            <path fill-rule="evenodd" d="M14 45.6h10v10h-10zM15.4 47v7.2h7.2v-7.2zM39.4 45.6h10v10h-10zM40.8 47v7.2h7.2v-7.2zM14 71h10v10h-10zM15.4 72.4v7.2h7.2v-7.2z" />
+            <path d="M16.9 48.5h4.2v4.2h-4.2zM42.3 48.5h4.2v4.2h-4.2zM16.9 73.9h4.2v4.2h-4.2z" />
+            <path d="M26 45.6h2.8v2.8h-2.8zM31.6 47h4.2v2.8h-4.2zM27.4 51.2h2.8v4.2h-2.8zM33 53h2.8v2.8h-2.8zM14 58h4.2v2.8h-4.2zM21 60.8h5.6v2.8h-5.6zM15.4 65h2.8v2.8h-2.8zM29 58h2.8v7h-2.8zM34.6 60.8h4.2v2.8h-4.2zM42 58h2.8v4.2h-2.8zM46.2 63.6h2.8v4.2h-2.8zM26 67.8h4.2v2.8h-4.2zM33 66.4h2.8v5.6h-2.8zM38.8 69.2h4.2v2.8h-4.2zM27.4 74.8h2.8v5.6h-2.8zM33 76.2h4.2v2.8h-4.2zM40.2 74.8h2.8v5.6h-2.8zM45.4 73.4h3.6v2.8h-3.6zM45.4 79h3.6v2h-3.6z" />
+        </g>
+    </g>
+</svg>
+
+@code {
+    private TonosCarne _tonos = TonosCarne.De(ColorCarne.Azul);
+
+    [Parameter, EditorRequired] public ColorCarne Color { get; set; }
+    [Parameter, EditorRequired] public string NombreColor { get; set; } = default!;
+
+    protected override void OnParametersSet() => _tonos = TonosCarne.De(Color);
+}

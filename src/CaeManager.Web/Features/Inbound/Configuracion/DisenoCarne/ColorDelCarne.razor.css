@@ -1,0 +1,18 @@
+.cc { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-6); }
+.cc-elegir { flex: 1 1 320px; max-width: 520px; display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-4); }
+.cc-nota { margin: 0; font: var(--font-body-md); color: var(--color-text-muted); }
+
+.cc-colores { width: 100%; margin: 0; padding: 0; border: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--space-2); }
+.cc-colores legend { padding: 0 0 var(--space-2); font: var(--font-label-md); }
+.cc-opcion { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: var(--space-2) var(--space-3); background: var(--color-surface); border: 1px solid var(--color-border-control); border-radius: var(--radius-md); font: var(--font-body-md); cursor: pointer; }
+.cc-opcion:has(input:checked) { border-color: var(--color-primary-500); box-shadow: inset 0 0 0 1px var(--color-primary-500); }
+.cc-opcion:has(input:focus-visible) { outline: var(--border-focus); outline-offset: 2px; }
+.cc-colores:disabled .cc-opcion { cursor: default; }
+.cc-opcion input { flex: none; margin: 0; }
+.cc-opcion small { font: var(--font-body-sm); color: var(--color-text-muted); }
+.cc-tono { flex: none; width: 24px; height: 24px; }
+
+.cc-elegir ::deep .cc-guardar[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+
+.cc-muestra { flex: 0 0 auto; width: 260px; max-width: 100%; margin: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.cc-muestra figcaption { font: var(--font-body-sm); color: var(--color-text-muted); }

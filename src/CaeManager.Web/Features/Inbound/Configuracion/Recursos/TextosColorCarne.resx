@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Titulo" xml:space="preserve">
+    <value>Color del carné</value>
+  </data>
+  <data name="Elige" xml:space="preserve">
+    <value>Elige un color</value>
+  </data>
+  <data name="ColorAzul" xml:space="preserve">
+    <value>Azul</value>
+  </data>
+  <data name="ColorPetroleo" xml:space="preserve">
+    <value>Petróleo</value>
+  </data>
+  <data name="ColorCiruela" xml:space="preserve">
+    <value>Ciruela</value>
+  </data>
+  <data name="ColorPizarra" xml:space="preserve">
+    <value>Pizarra</value>
+  </data>
+  <data name="ColorVino" xml:space="preserve">
+    <value>Vino</value>
+  </data>
+  <data name="ColorCafe" xml:space="preserve">
+    <value>Café</value>
+  </data>
+  <data name="PorDefecto" xml:space="preserve">
+    <value>Por defecto</value>
+  </data>
+  <data name="Alcance" xml:space="preserve">
+    <value>El color vale para los carnés de todos tus Centros. Los carnés ya impresos no cambian y siguen sirviendo.</value>
+  </data>
+  <data name="Guardar" xml:space="preserve">
+    <value>Guardar color</value>
+  </data>
+  <data name="Guardado" xml:space="preserve">
+    <value>Color guardado. Se verá en los carnés que se descarguen desde ahora.</value>
+  </data>
+  <data name="SoloLectura" xml:space="preserve">
+    <value>Solo lectura. Para cambiar el color necesitas permiso de gestión en todos los Centros.</value>
+  </data>
+  <data name="Conflicto" xml:space="preserve">
+    <value>Otra persona ha cambiado el diseño. Carga el diseño actual antes de guardar.</value>
+  </data>
+  <data name="CargarActual" xml:space="preserve">
+    <value>Cargar diseño actual</value>
+  </data>
+  <data name="ErrorGuardar" xml:space="preserve">
+    <value>No se ha podido guardar el color. Inténtalo de nuevo.</value>
+  </data>
+  <data name="ErrorCargaTitulo" xml:space="preserve">
+    <value>No se ha podido cargar el color</value>
+  </data>
+  <data name="ErrorCargaDetalle" xml:space="preserve">
+    <value>Vuelve a intentarlo en unos segundos.</value>
+  </data>
+  <data name="Reintentar" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+  <data name="NoDisponibleTitulo" xml:space="preserve">
+    <value>El color del carné no está disponible</value>
+  </data>
+  <data name="NoDisponibleDetalle" xml:space="preserve">
+    <value>Con tu acceso actual no puedes ver esta configuración.</value>
+  </data>
+  <data name="MuestraNota" xml:space="preserve">
+    <value>Muestra con datos inventados. El código QR es un dibujo.</value>
+  </data>
+  <data name="MuestraEtiqueta" xml:space="preserve">
+    <value>Muestra del carné en color {0}, con datos inventados</value>
+  </data>
+  <data name="MuestraInicialesEmpresa" xml:space="preserve">
+    <value>EE</value>
+  </data>
+  <data name="MuestraEmpresa" xml:space="preserve">
+    <value>Empresa Ejemplo</value>
+  </data>
+  <data name="MuestraCentro" xml:space="preserve">
+    <value>Centro Norte</value>
+  </data>
+  <data name="MuestraIniciales" xml:space="preserve">
+    <value>AE</value>
+  </data>
+  <data name="MuestraNombre" xml:space="preserve">
+    <value>Ana Ejemplo</value>
+  </data>
+  <data name="MuestraPuesto" xml:space="preserve">
+    <value>Soldadora</value>
+  </data>
+  <data name="MuestraContratista" xml:space="preserve">
+    <value>Montajes Muestra</value>
+  </data>
+  <data name="MuestraAccesoHasta" xml:space="preserve">
+    <value>Acceso hasta</value>
+  </data>
+  <data name="MuestraFecha" xml:space="preserve">
+    <value>31 dic</value>
+  </data>
+</root>
