@@ -136,7 +136,7 @@
                                 <div>@ContratoAccesoUi.Rango(contrato.FechaInicio, contrato.FechaFin, Textos)</div>
                                 <div class="inbound-secundario">@VigenciaDe(contrato)</div>
                             </td>
-                            <td>
+                            <td data-rotulo="@Textos["ColLimite"]">
                                 @foreach (var (limite, i) in limites.Select((l, i) => (l, i)))
                                 {
                                     <div class="@(i == 0 ? null : "inbound-secundario")">@limite</div>
@@ -144,7 +144,7 @@
                             </td>
                             <td class="col-estado">
                                 <EstadoFila Tono="ListadoContratosAcceso.Tono(grupo)" Texto="@Textos[ContratoAccesoUi.ClaveEstado(contrato.Estado)].Value"
-                                            Correcto="ListadoContratosAcceso.EsCorrecto(grupo)" Motivo="@motivo" />
+                                            Correcto="ListadoContratosAcceso.EsCorrecto(grupo)" Motivo="@motivo" Titulo="@motivo" />
                             </td>
                             <td class="cac-col-ficha"><Boton360 Nombre="@nombre" Href="@($"/inbound/contratos/{contrato.Id}")" /></td>
                         </tr>

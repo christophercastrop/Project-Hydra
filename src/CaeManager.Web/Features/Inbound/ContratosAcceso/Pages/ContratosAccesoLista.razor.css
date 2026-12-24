@@ -1,10 +1,55 @@
 /* Listado de contratos de acceso: columnas fijas, para que un nombre largo no mueva las demás. Estado mide lo de todos los
-   listados (list-page.css) y las columnas sin ancho se reparten el resto. El mínimo cabe en la tarjeta a 1440 px con el panel de
-   Configuración al lado; con menos sitio se desplaza la tabla dentro de la tarjeta, no la página. Solo entonces,
-   porque un contenedor con desplazamiento propio deja sin pegar la cabecera (list-page.css). */
-@media (max-width: 1439px) { .cac-marco { overflow-x: auto; } }
-.cac-tabla { width: 100%; min-width: 760px; table-layout: fixed; }
+   listados (list-page.css) y las columnas sin ancho se reparten el resto. */
+.cac-marco { container-type: inline-size; }
+/* lista-design.css (.lista-design.lista-design .tarjeta-listado-contenido > *) fija un mínimo de 860 px: se gana con más especificidad. */
+.lista-design.lista-design .tarjeta-listado-contenido > .cac-marco { min-width: 0; }
+.cac-tabla { width: 100%; table-layout: fixed; }
 .cac-col-contrato { width: 22%; }
 .cac-col-ficha { width: 64px; text-align: right; }
 .cac-trunc { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+
+/* Sin sitio para las seis columnas, cada fila pasa a ser una ficha, como en el listado de Empresas contratistas: el contrato y
+   su botón en la primera línea, el estado con su aviso en la segunda y el resto debajo. Se decide por el ancho del hueco y no
+   el de la ventana, porque el menú y el panel de Configuración lo estrechan. */
+@container (max-width: 739px) {
+    .cac-tabla thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+    .cac-tabla tbody { display: block; }
+
+    .cac-tabla tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: var(--space-2) var(--space-3);
+        padding: var(--space-3);
+        border-bottom: 1px solid var(--color-fila-divisor);
+    }
+
+    .cac-tabla tbody tr:last-child { border-bottom: none; }
+
+    .cac-tabla tbody td {
+        grid-column: 1 / -1;
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    .cac-tabla tbody td:first-child { grid-column: 1; grid-row: 1; }
+    .cac-tabla tbody td.cac-col-ficha { grid-column: 2; grid-row: 1; align-self: start; width: auto; }
+    .cac-tabla tbody td.col-estado { grid-row: 2; width: auto; min-width: 0; max-width: none; }
+
+    /* Aquí hay sitio para leerlo entero. */
+    .cac-tabla .cac-trunc { white-space: normal; }
+    .cac-tabla ::deep .estado-fila-motivo { white-space: normal; }
+
+    /* Sin cabecera a la vista, «Sin límite» necesita su rótulo. */
+    .cac-tabla tbody td[data-rotulo]::before { content: attr(data-rotulo) ": "; color: var(--color-text-muted); }
+    .cac-tabla tbody td[data-rotulo] > div:first-child { display: inline; }
+
+    /* El resalte y el foco de j/k van en la ficha entera, no en cada bloque. */
+    .cac-tabla tbody tr:not(.fila-tintada-aviso):hover { background-color: var(--color-fila-hover); }
+    .cac-tabla tbody tr:hover td { background-color: transparent; }
+    .cac-tabla tbody tr.fila-enfocada { box-shadow: inset 0 2px 0 var(--color-primary-400), inset 0 -2px 0 var(--color-primary-400); }
+    .cac-tabla tbody tr.fila-enfocada td { background-color: transparent; box-shadow: none; }
+}

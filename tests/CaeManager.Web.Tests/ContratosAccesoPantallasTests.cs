@@ -362,6 +362,35 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().BeEmpty());
     }
 
+    /// <summary>
+    /// Junto al menú y al panel de Configuración no caben las seis columnas a 1024 px: cada fila pasa a ser una ficha según el
+    /// ancho del hueco, con el estado y el botón a la vista. bUnit no aplica CSS: se comprueba que la regla existe.
+    /// </summary>
+    [Fact]
+    public void Sin_sitio_para_las_columnas_cada_contrato_es_una_ficha_con_el_estado_y_el_boton_a_la_vista()
+    {
+        var directorio = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directorio is not null && !File.Exists(Path.Combine(directorio.FullName, "CaeManager.slnx")))
+            directorio = directorio.Parent;
+        directorio.Should().NotBeNull("hay que encontrar la raíz del repositorio para leer el CSS");
+        var css = File.ReadAllText(Path.Combine(directorio!.FullName, "src", "CaeManager.Web", "Features", "Inbound", "ContratosAcceso", "Pages",
+            "ContratosAccesoLista.razor.css"));
+
+        css.Should().Contain(".cac-marco { container-type: inline-size; }")
+            .And.Contain(".lista-design.lista-design .tarjeta-listado-contenido > .cac-marco { min-width: 0; }", "si no, manda el mínimo de 860 px")
+            .And.NotContain("overflow-x: auto", "nada queda fuera a la espera de desplazar");
+        var inicio = css.IndexOf("@container (max-width: 739px) {", StringComparison.Ordinal);
+        inicio.Should().BeGreaterThanOrEqualTo(0, "se decide por el hueco, no por la ventana");
+        css[inicio..].Should().Contain("display: grid")
+            .And.Contain("td.cac-col-ficha { grid-column: 2; grid-row: 1;")
+            .And.Contain("td.col-estado { grid-row: 2;")
+            .And.Contain("content: attr(data-rotulo)");
+
+        Preparar(GeneralDeDosEmpresas().Item1);
+        Cargada(Render<ContratosAccesoLista>()).Find("tbody td[data-rotulo]").GetAttribute("data-rotulo")
+            .Should().Be("Límite de Trabajadores", "la ficha no tiene cabecera de columna");
+    }
+
     [Fact]
     public async Task Un_contrato_general_es_una_sola_fila_con_todas_sus_Empresas_contratistas()
     {
