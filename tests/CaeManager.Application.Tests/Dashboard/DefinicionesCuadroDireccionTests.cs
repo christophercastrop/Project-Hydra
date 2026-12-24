@@ -18,8 +18,7 @@ public class DefinicionesCuadroDireccionTests
     private static VidaDeRegistro Vida(DateTime creado, DateTime? eliminado = null, bool? estaEliminado = null) =>
         new() { CreadoEnUtc = creado, EstaEliminado = estaEliminado ?? eliminado is not null, EliminadoEnUtc = eliminado };
 
-    private static bool Cumple(VidaDeRegistro vida, System.Linq.Expressions.Expression<Func<VidaDeRegistro, bool>> definicion) =>
-        new[] { vida }.AsQueryable().Count(definicion) == 1;
+    private static bool Cumple(VidaDeRegistro vida, Func<VidaDeRegistro, bool> definicion) => definicion(vida);
 
     [Fact]
     public void El_mes_empieza_y_acaba_a_las_00_00_de_Madrid()

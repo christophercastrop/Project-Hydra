@@ -27,8 +27,8 @@ public class MedicionMensualCuadroDireccion(
 
     /// <summary>
     /// Mide varios meses del Tenant del ámbito en una sola pasada: una consulta por fuente para toda la ventana (del
-    /// inicio del primer mes al final del último) y el reparto por mes en memoria, con las mismas expresiones de
-    /// <see cref="DefinicionesCuadroDireccion"/> que traduce EF. El número de consultas no crece con los meses: la
+    /// inicio del primer mes al final del último) y el reparto por mes en memoria, con las definiciones de
+    /// <see cref="DefinicionesCuadroDireccion"/>. El número de consultas no crece con los meses: la
     /// serie de 36 meses del Cuadro de dirección hacía antes 36 veces cada consulta por Tenant beneficiario. Devuelve
     /// una medición por mes, en el orden pedido.
     /// </summary>
@@ -117,9 +117,9 @@ public class MedicionMensualCuadroDireccion(
         {
             var (mes, corteUtc) = (aMedir.Mes, aMedir.CorteUtc);
             var (inicio, fin) = (mes.InicioUtc, mes.FinUtc);
-            var vivo = DefinicionesCuadroDireccion.VivoAlCorte(corteUtc).Compile();
-            var alta = DefinicionesCuadroDireccion.AltaEnElMes(inicio, fin).Compile();
-            var baja = DefinicionesCuadroDireccion.BajaEnElMes(inicio, fin).Compile();
+            var vivo = DefinicionesCuadroDireccion.VivoAlCorte(corteUtc);
+            var alta = DefinicionesCuadroDireccion.AltaEnElMes(inicio, fin);
+            var baja = DefinicionesCuadroDireccion.BajaEnElMes(inicio, fin);
             // Un único recorte al mes para toda la actividad leída de la ventana: [inicio, fin).
             bool EnElMes(DateTime? instante) => instante >= inicio && instante < fin;
 

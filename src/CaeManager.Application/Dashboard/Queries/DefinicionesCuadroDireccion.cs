@@ -1,4 +1,3 @@
-using System.Linq.Expressions;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 
@@ -64,8 +63,7 @@ public readonly record struct MesCuadroDireccion(int Anyo, int Mes)
 /// <summary>
 /// La vida de un registro con borrado lógico (<see cref="EntidadBase"/>): cuándo se dio de alta y, si se
 /// eliminó, cuándo. Es la proyección sobre la que se definen activos, altas y bajas del Cuadro de
-/// dirección, para que la misma expresión la traduzca EF a SQL y la evalúen las pruebas en memoria.
-/// Propiedades con <c>init</c> (no constructor) para que EF pueda componer un <c>Where</c> sobre ella.
+/// dirección. Propiedades con <c>init</c> (no constructor) para que EF pueda proyectarla.
 /// </summary>
 public sealed class VidaDeRegistro
 {
@@ -79,8 +77,9 @@ public sealed class VidaDeRegistro
 
 /// <summary>
 /// Definiciones del Cuadro de dirección (decisiones del 2026-10-17 y corrección de Chris sobre el
-/// Trabajador activo). Un único punto para cada una: la consulta las aplica en PostgreSQL y las pruebas
-/// unitarias las evalúan en memoria con la misma expresión.
+/// Trabajador activo). Un único punto para cada una: el reparto por mes las aplica en
+/// memoria y las pruebas unitarias las evalúan con la misma función. Son funciones y no expresiones de EF a propósito: el
+/// reparto las pide para cada mes y Tenant beneficiario, y compilar una expresión cada vez costaba más que aplicarla.
 ///
 /// <para>
 /// <b>Trabajador activo</b>: sigue dado de alta en TALVEG en su Empresa, tenga o no Asignaciones o
@@ -96,15 +95,15 @@ public sealed class VidaDeRegistro
 public static class DefinicionesCuadroDireccion
 {
     /// <summary>Existe en el corte: dado de alta antes de él y no eliminado, o eliminado en el corte o después.</summary>
-    public static Expression<Func<VidaDeRegistro, bool>> VivoAlCorte(DateTime corteUtc) =>
+    public static Func<VidaDeRegistro, bool> VivoAlCorte(DateTime corteUtc) =>
         v => v.CreadoEnUtc < corteUtc && (!v.EstaEliminado || v.EliminadoEnUtc >= corteUtc);
 
     /// <summary>Dado de alta dentro del mes, aunque se eliminara después (también dentro del mes).</summary>
-    public static Expression<Func<VidaDeRegistro, bool>> AltaEnElMes(DateTime inicioUtc, DateTime finUtc) =>
+    public static Func<VidaDeRegistro, bool> AltaEnElMes(DateTime inicioUtc, DateTime finUtc) =>
         v => v.CreadoEnUtc >= inicioUtc && v.CreadoEnUtc < finUtc;
 
     /// <summary>Eliminado dentro del mes y todavía eliminado.</summary>
-    public static Expression<Func<VidaDeRegistro, bool>> BajaEnElMes(DateTime inicioUtc, DateTime finUtc) =>
+    public static Func<VidaDeRegistro, bool> BajaEnElMes(DateTime inicioUtc, DateTime finUtc) =>
         v => v.EstaEliminado && v.EliminadoEnUtc >= inicioUtc && v.EliminadoEnUtc < finUtc;
 
     /// <summary>
