@@ -24,21 +24,13 @@
     <div data-pieza="alta-empresa-actividad">
         <CampoSelectAvanzado Etiqueta="@Textos["AltaActividad"]" Opciones="Actividades" Valor="@_cnae" Buscable="true"
                              Marcador="@Textos["AltaActividadMarcador"]" TextoSinResultados="@Textos["AltaSinResultados"]"
-                             ValorChanged="v => Cambiar(CampoCnae, () => _cnae = v)" />
-        @if (ErrorDe(CampoCnae) is { } errorCnae)
-        {
-            <p class="campo-mensaje-error" aria-live="polite">@errorCnae</p>
-        }
+                             ValorChanged="v => Cambiar(CampoCnae, () => _cnae = v)" MensajeError="@ErrorDe(CampoCnae)" />
     </div>
     <div data-pieza="alta-empresa-spa">
         <CampoSelectAvanzado Etiqueta="@Textos["AltaSpa"]" Opciones="OpcionesSpa" Valor="@_spa" Buscable="true"
                              Marcador="@Textos["AltaSpaMarcador"]" TextoSinResultados="@Textos["AltaSinResultados"]"
                              PermitirCrear="true" OnCrear="AnadirSpaAsync" TextoCrear="@(t => Textos["AltaSpaCrear", t].Value)"
-                             ValorChanged="v => Cambiar(CampoSpa, () => _spa = v)" />
-        @if (ErrorDe(CampoSpa) is { } errorSpa)
-        {
-            <p class="campo-mensaje-error" aria-live="polite">@errorSpa</p>
-        }
+                             ValorChanged="v => Cambiar(CampoSpa, () => _spa = v)" MensajeError="@ErrorDe(CampoSpa)" />
     </div>
 </DrawerFormulario>
 
