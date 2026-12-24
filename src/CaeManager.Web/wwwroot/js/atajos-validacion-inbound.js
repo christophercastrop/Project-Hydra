@@ -77,8 +77,8 @@ export function registrarAtajosValidacion(dotNetRef) {
         await dotNetRef.invokeMethodAsync('RecibirAtajo', tecla === ' ' ? 'Espacio' : tecla);
     };
 
-    document.addEventListener('keydown', manejador);
     const soltarFreno = frenarTeclaMantenida();
+    document.addEventListener('keydown', manejador);
 
     return {
         dispose: () => {
