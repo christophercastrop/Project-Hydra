@@ -311,9 +311,11 @@ public sealed class PlanDecisionCerrada
         // Un candidato descrito por su documento sacaría ese documento en claro, y
         // además no casaría con el texto, que viaja enmascarado. Un teléfono en el
         // nombre de un candidato (un Centro rotulado con su número) no invalida la
-        // decisión: la opción lo lleva enmascarado, con el mismo marcador que la orden.
+        // decisión: la opción lo lleva enmascarado, con el mismo marcador que la orden. Un
+        // fragmento tampoco decide nada: acompaña siempre al identificador con el que se
+        // solapa, que es el que se mira aquí.
         if (seleccion.Candidatos.Any(c => EnmascaradorIdentificadores.Enmascarar(c.Nombre).Identificadores
-                .Any(i => i.Tipo != TipoIdentificadorEnmascarado.Telefono)))
+                .Any(i => i.Tipo is not (TipoIdentificadorEnmascarado.Telefono or TipoIdentificadorEnmascarado.Fragmento))))
             return ErrorInvalido($"El dato «{seleccion.Campo.Nombre}» tiene un candidato descrito por un documento o un correo.");
 
         return null;

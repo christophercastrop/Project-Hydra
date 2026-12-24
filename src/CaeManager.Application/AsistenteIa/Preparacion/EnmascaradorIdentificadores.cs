@@ -22,7 +22,7 @@ public enum TipoIdentificadorEnmascarado
     Telefono,
 
     /// <summary>
-    /// La parte de un tramo que sobresale de otro con el que se solapa. Se retira y se
+    /// La parte de un tramo, salvo de un teléfono, que sobresale de otro con el que se solapa. Se retira y se
     /// restaura como los demás, pero no identifica a nadie por sí sola: su valor
     /// normalizado es el texto tal como se escribió.
     /// </summary>
@@ -75,8 +75,8 @@ public sealed record TextoEnmascarado(string Texto, IReadOnlyList<IdentificadorE
 /// queda en el texto.
 /// </para>
 /// <para>
-/// Cuando dos identificadores comparten caracteres, se retiran los dos enteros: todo lo
-/// que cubre un tramo reconocido sale como marcador, sea cual sea el que se elija.
+/// Cuando dos identificadores comparten caracteres, se elige uno y del otro se retiran
+/// también las cifras que sobresalen, con su propio marcador.
 /// </para>
 /// <para>
 /// Medido con el proveedor (propuesta del asistente, § 4.3.5): con marcadores la
@@ -191,9 +191,14 @@ public static partial class EnmascaradorIdentificadores
     }
 
     /// <summary>
-    /// Los tramos que se retiran, ordenados y sin solaparse. Primero se colocan los de las
-    /// formas básicas y después los de las formas ampliadas (prefijo de país y otras
-    /// grafías), que pueden absorber a uno básico.
+    /// Los tramos que se retiran, ordenados y sin solaparse. Se eligen en tres fases, y
+    /// ninguna deshace lo que decidió la anterior:
+    /// <list type="number">
+    /// <item>Las formas básicas, de izquierda a derecha.</item>
+    /// <item>Las formas ampliadas (prefijo de país y otras grafías), en el sitio que quede
+    /// libre o en el de un elegido que sea el mismo identificador escrito con menos.</item>
+    /// <item>En los huecos, lo que sobresalga de los tramos que no se han elegido.</item>
+    /// </list>
     /// </summary>
     private static List<Tramo> BuscarTramos(string texto)
     {
@@ -212,19 +217,44 @@ public static partial class EnmascaradorIdentificadores
         Añadir(basicos, RegexPasaporteTrasPalabraClave(), texto, TipoIdentificadorEnmascarado.Pasaporte);
         Añadir(basicos, RegexTelefono(), texto, TipoIdentificadorEnmascarado.Telefono);
 
+        // La letra final de un documento puede ser la primera del siguiente: la búsqueda
+        // sigue en ella y no detrás.
         var ampliados = new List<Tramo>();
-        Añadir(ampliados, RegexNieAmpliado(), texto, TipoIdentificadorEnmascarado.DocumentoPersona);
-        Añadir(ampliados, RegexDniAmpliado(), texto, TipoIdentificadorEnmascarado.DocumentoPersona);
-        Añadir(ampliados, RegexDniSinLetraTrasPalabraClaveAmpliado(), texto, TipoIdentificadorEnmascarado.DocumentoPersona);
-        Añadir(ampliados, RegexCifAmpliado(), texto, TipoIdentificadorEnmascarado.NifEmpresa);
+        Añadir(ampliados, RegexNieAmpliado(), texto, TipoIdentificadorEnmascarado.DocumentoPersona, m => m.Index + m.Length - 1);
+        Añadir(ampliados, RegexDniAmpliado(), texto, TipoIdentificadorEnmascarado.DocumentoPersona, m => m.Index + m.Length - 1);
+        Añadir(ampliados, RegexDniAgrupadoAntesDeOtro(), texto, TipoIdentificadorEnmascarado.DocumentoPersona, m => m.Index + m.Length - 1);
+        Añadir(ampliados, RegexDocumentoConLetraTrasRaya(), texto, TipoIdentificadorEnmascarado.DocumentoPersona, m => m.Index + m.Length - 1);
+        Añadir(ampliados, RegexDniSinLetraTrasPalabraClaveAmpliado(), texto, TipoIdentificadorEnmascarado.DocumentoPersona, m => m.Index + m.Length - 1);
+        Añadir(ampliados, RegexCifAmpliado(), texto, TipoIdentificadorEnmascarado.NifEmpresa, m => m.Index + m.Length - 1);
 
-        var elegidos = new List<Tramo>();
+        if (basicos.Count == 0 && ampliados.Count == 0)
+            return [];
+
+        var seleccion = new Seleccion(texto);
+        var descartados = new List<Tramo>();
+
+        var fin = 0;
         foreach (var tramo in Ordenar(basicos))
-            Colocar(elegidos, tramo, texto, ampliado: false);
-        foreach (var tramo in Ordenar(ampliados))
-            Colocar(elegidos, tramo, texto, ampliado: true);
+        {
+            if (tramo.Inicio < fin)
+            {
+                descartados.Add(tramo);
+                continue;
+            }
 
-        return elegidos;
+            seleccion.Poner(tramo);
+            fin = tramo.Fin;
+        }
+
+        foreach (var tramo in Ordenar(ampliados))
+            if (!seleccion.Incorporar(tramo))
+                descartados.Add(tramo);
+
+        // Las cifras de un teléfono pueden empezar en las de otro número.
+        Añadir(descartados, RegexTelefono(), texto, TipoIdentificadorEnmascarado.Telefono, m => m.Index + 1);
+        seleccion.CompletarHuecos(descartados);
+
+        return seleccion.Ordenada();
     }
 
     private static IEnumerable<Tramo> Ordenar(List<Tramo> tramos) => tramos
@@ -235,92 +265,125 @@ public static partial class EnmascaradorIdentificadores
         .Select(x => x.t);
 
     /// <summary>
-    /// Añade un tramo a los elegidos sin solaparlos: lo que tenga fuera de los que ya están
-    /// se retira también.
+    /// Los tramos elegidos de un texto. Cada posición sabe qué tramo la ocupa, así que añadir
+    /// uno cuesta lo que mide, sin recorrer los demás.
     /// </summary>
-    private static void Colocar(List<Tramo> elegidos, Tramo tramo, string texto, bool ampliado)
+    private sealed class Seleccion(string texto)
     {
-        var primero = PrimeroQueAcabaTras(elegidos, tramo.Inicio);
-        var tras = primero;
-        while (tras < elegidos.Count && elegidos[tras].Inicio < tramo.Fin)
-            tras++;
+        private readonly List<Tramo?> _tramos = [];
 
-        if (tras == primero)
+        // Número del tramo que ocupa cada posición, contando desde uno; cero, ninguno.
+        private readonly int[] _ocupante = new int[texto.Length];
+
+        public void Poner(Tramo tramo)
         {
-            elegidos.Insert(primero, tramo);
-            return;
+            _tramos.Add(tramo);
+            _ocupante.AsSpan(tramo.Inicio, tramo.Longitud).Fill(_tramos.Count);
         }
 
-        var anterior = elegidos[primero];
-        if (anterior.Contiene(tramo))
-            return;
+        public List<Tramo> Ordenada() => _tramos.OfType<Tramo>().OrderBy(t => t.Inicio).ToList();
 
-        // «DNI 12345678.A partir de hoy»: las cifras ya están elegidas como documento sin
-        // letra, y una letra que no es la de control empieza la frase siguiente.
-        if (ampliado && tramo.Tipo == TipoIdentificadorEnmascarado.DocumentoPersona && anterior.Tipo == tramo.Tipo
-            && tramo.Contiene(anterior) && char.IsDigit(texto[anterior.Fin - 1])
-            && !ControlCorrecto(texto.Substring(tramo.Inicio, tramo.Longitud), tramo.Tipo))
-            return;
-
-        // «12345678 B-12345674»: la letra es del segundo identificador, no la del DNI. El
-        // que la tomó como letra final la cede, y los dos quedan enteros.
-        var cedeAnterior = anterior.Inicio < tramo.Inicio && anterior.Fin == tramo.Inicio + 1 && PuedeCederLetra(anterior, texto);
-        if (cedeAnterior && EsPalabraDeUnaLetra(tramo, texto))
-            return;
-
-        var siguiente = elegidos[tras - 1];
-        var cedeTramo = tramo.Inicio < siguiente.Inicio && tramo.Fin == siguiente.Inicio + 1
-            && siguiente.Fin > tramo.Fin && PuedeCederLetra(tramo, texto);
-
-        var desde = cedeAnterior ? primero + 1 : primero;
-        var hasta = cedeTramo ? tras - 1 : tras;
-        var losDemasDentro = true;
-        for (var i = desde; i < hasta; i++)
-            losDemasDentro &= tramo.Contiene(elegidos[i]);
-
-        if (losDemasDentro)
+        /// <summary>
+        /// Añade una forma ampliada si su sitio está libre o si los que lo ocupan son el mismo
+        /// identificador escrito con menos. Devuelve si la ha añadido.
+        /// </summary>
+        public bool Incorporar(Tramo tramo)
         {
-            if (cedeAnterior)
-                elegidos[primero] = SinLetraFinal(anterior, texto);
-            elegidos.RemoveRange(desde, hasta - desde);
-            elegidos.Insert(desde, cedeTramo ? SinLetraFinal(tramo, texto) : tramo);
-            return;
+            var ocupantes = new List<int>();
+            for (var i = tramo.Inicio; i < tramo.Fin; i++)
+                if (_ocupante[i] != 0 && (ocupantes.Count == 0 || ocupantes[^1] != _ocupante[i]))
+                    ocupantes.Add(_ocupante[i]);
+
+            // «12345678 B-12345674»: la letra es del segundo identificador, no la del DNI. El
+            // primero la cede solo si los controles de los dos lo dicen.
+            Tramo? cedido = null;
+            if (ocupantes.Count > 0 && _tramos[ocupantes[0] - 1] is { } anterior
+                && anterior.Inicio < tramo.Inicio && anterior.Fin == tramo.Inicio + 1
+                && EsDocumentoOEmpresa(anterior.Tipo) && char.IsLetter(texto[anterior.Fin - 1])
+                && !EsPalabraDeUnaLetra(tramo, texto) && !ControlCorrecto(anterior, texto) && ControlCorrecto(tramo, texto))
+                cedido = SinLetraFinal(anterior, texto);
+
+            if (ocupantes.Skip(cedido is null ? 0 : 1).Any(o => !EsElMismoMasCompleto(tramo, _tramos[o - 1]!.Value, texto)))
+                return false;
+
+            foreach (var ocupante in ocupantes)
+                Quitar(ocupante);
+            if (cedido is { } sinLetra)
+                Poner(sinLetra);
+            Poner(tramo);
+            return true;
         }
 
-        // Cualquier otro solape: los elegidos se quedan como están y lo que sobresale se
-        // retira como fragmento.
-        var fragmentos = new List<Tramo>();
-        var cursor = tramo.Inicio;
-        for (var i = primero; i < tras; i++)
+        /// <summary>
+        /// Retira lo que sobresale de los tramos descartados: como teléfono si lo es, para que
+        /// siga siendo un teléfono, y como fragmento si no.
+        /// </summary>
+        public void CompletarHuecos(List<Tramo> descartados)
         {
-            AñadirFragmento(fragmentos, texto, cursor, elegidos[i].Inicio, tramo.Tipo);
-            cursor = elegidos[i].Fin;
+            var sobrante = new TipoIdentificadorEnmascarado?[texto.Length];
+            foreach (var tramo in descartados.Where(d => !EsPalabraDeUnaLetra(d, texto)))
+            {
+                // De un correo o un pasaporte identifican también las letras. De los demás
+                // pueden sobrar solo el prefijo de país o una palabra de una letra, como en
+                // «ES B12345674@ejemplo.es» o «B-12345674 y otra cosa», y ahí no hay nada
+                // que retirar.
+                var identificanLasLetras = tramo.Tipo is TipoIdentificadorEnmascarado.Correo or TipoIdentificadorEnmascarado.Pasaporte;
+                var esTelefono = tramo.Tipo == TipoIdentificadorEnmascarado.Telefono;
+                foreach (var (inicio, fin) in Tiras(tramo.Inicio, tramo.Fin, i => _ocupante[i] == 0))
+                {
+                    if (!identificanLasLetras && texto.AsSpan(inicio, fin - inicio).IndexOfAnyInRange('0', '9') < 0)
+                        continue;
+                    for (var i = inicio; i < fin; i++)
+                        sobrante[i] = esTelefono ? sobrante[i] ?? tramo.Tipo : TipoIdentificadorEnmascarado.Fragmento;
+                }
+            }
+
+            foreach (var tipo in new[] { TipoIdentificadorEnmascarado.Telefono, TipoIdentificadorEnmascarado.Fragmento })
+                foreach (var (inicio, fin) in Tiras(0, texto.Length, i => sobrante[i] == tipo))
+                    Poner(new Tramo(inicio, fin - inicio, tipo));
         }
 
-        AñadirFragmento(fragmentos, texto, cursor, tramo.Fin, tramo.Tipo);
-        foreach (var fragmento in fragmentos)
-            elegidos.Insert(PrimeroQueAcabaTras(elegidos, fragmento.Inicio), fragmento);
+        private void Quitar(int ocupante)
+        {
+            var tramo = _tramos[ocupante - 1]!.Value;
+            _ocupante.AsSpan(tramo.Inicio, tramo.Longitud).Clear();
+            _tramos[ocupante - 1] = null;
+        }
+
+        // Las tiras seguidas de posiciones que cumplen la condición, sin separadores en los extremos.
+        private IEnumerable<(int Inicio, int Fin)> Tiras(int desde, int hasta, Func<int, bool> cumple)
+        {
+            for (var i = desde; i < hasta; i++)
+            {
+                if (!cumple(i) || !char.IsLetterOrDigit(texto[i]))
+                    continue;
+
+                var (inicio, fin) = (i, i + 1);
+                for (; i < hasta && cumple(i); i++)
+                    if (char.IsLetterOrDigit(texto[i]))
+                        fin = i + 1;
+                yield return (inicio, fin);
+            }
+        }
     }
 
-    /// <summary>Posición del primer elegido que acaba después de <paramref name="inicio"/>, por búsqueda binaria.</summary>
-    private static int PrimeroQueAcabaTras(List<Tramo> elegidos, int inicio)
+    /// <summary>
+    /// El tramo contiene al elegido y es el mismo identificador escrito entero: con su prefijo
+    /// de país («ES 12345678Z»), o con la letra que confirma el control («DNI 12345678.Z»,
+    /// «P-1.234.567-D»). Un elegido de otro tipo con su propio control correcto se respeta.
+    /// </summary>
+    private static bool EsElMismoMasCompleto(Tramo tramo, Tramo elegido, string texto)
     {
-        var (bajo, alto) = (0, elegidos.Count);
-        while (bajo < alto)
-        {
-            var medio = (bajo + alto) / 2;
-            if (elegidos[medio].Fin > inicio)
-                alto = medio;
-            else
-                bajo = medio + 1;
-        }
+        if (!tramo.Contiene(elegido) || !EsDocumentoOEmpresa(elegido.Tipo))
+            return false;
+        if (tramo.Tipo == elegido.Tipo)
+            return Normalizar(tramo, texto) == Normalizar(elegido, texto) || ControlCorrecto(tramo, texto);
 
-        return bajo;
+        return ControlCorrecto(tramo, texto) && !ControlCorrecto(elegido, texto);
     }
 
-    private static bool PuedeCederLetra(Tramo tramo, string texto) =>
-        tramo.Tipo is TipoIdentificadorEnmascarado.DocumentoPersona or TipoIdentificadorEnmascarado.NifEmpresa
-        && char.IsLetter(texto[tramo.Fin - 1]);
+    private static bool EsDocumentoOEmpresa(TipoIdentificadorEnmascarado tipo) =>
+        tipo is TipoIdentificadorEnmascarado.DocumentoPersona or TipoIdentificadorEnmascarado.NifEmpresa;
 
     private static Tramo SinLetraFinal(Tramo tramo, string texto)
     {
@@ -330,39 +393,13 @@ public static partial class EnmascaradorIdentificadores
         return tramo with { Longitud = fin - tramo.Inicio };
     }
 
-    // «del 20261010 a 20261020»: la «a» es una palabra, no la letra de un CIF, salvo que el
-    // dígito de control diga lo contrario.
+    // «del 20261010 a 20261020»: la «a» es una palabra, no la letra de un CIF.
     private static bool EsPalabraDeUnaLetra(Tramo tramo, string texto) =>
-        char.IsLower(texto[tramo.Inicio]) && char.IsWhiteSpace(texto[tramo.Inicio + 1])
-        && !ControlCorrecto(texto.Substring(tramo.Inicio, tramo.Longitud), tramo.Tipo);
+        texto[tramo.Inicio] is 'a' or 'e' or 'u' or 'y' && char.IsWhiteSpace(texto[tramo.Inicio + 1]);
 
-    private static void AñadirFragmento(List<Tramo> destino, string texto, int inicio, int fin, TipoIdentificadorEnmascarado tipo)
+    private static void Añadir(
+        List<Tramo> destino, Regex regex, string texto, TipoIdentificadorEnmascarado tipo, Func<Match, int>? siguienteTras = null)
     {
-        while (inicio < fin && !char.IsLetterOrDigit(texto[inicio]))
-            inicio++;
-        while (fin > inicio && !char.IsLetterOrDigit(texto[fin - 1]))
-            fin--;
-
-        // De un correo o un pasaporte identifican también las letras. De los demás pueden
-        // sobrar solo el prefijo de país o una palabra de una letra, como en «ES
-        // B12345674@ejemplo.es» o «B-12345674 y otra cosa», y ahí no hay nada que retirar.
-        var identificanLasLetras = tipo is TipoIdentificadorEnmascarado.Correo or TipoIdentificadorEnmascarado.Pasaporte;
-        if (fin > inicio && (identificanLasLetras || texto.AsSpan(inicio, fin - inicio).IndexOfAnyInRange('0', '9') >= 0))
-            destino.Add(new Tramo(inicio, fin - inicio, TipoIdentificadorEnmascarado.Fragmento));
-    }
-
-    private static void Añadir(List<Tramo> destino, Regex regex, string texto, TipoIdentificadorEnmascarado tipo)
-    {
-        // La letra final de un documento puede ser la primera del siguiente, y las cifras de
-        // un teléfono pueden empezar en las de otro número: ahí la búsqueda sigue dentro de
-        // lo encontrado y no detrás.
-        int SiguienteTras(Match hallado) => tipo switch
-        {
-            TipoIdentificadorEnmascarado.DocumentoPersona or TipoIdentificadorEnmascarado.NifEmpresa => hallado.Index + hallado.Length - 1,
-            TipoIdentificadorEnmascarado.Telefono => hallado.Index + 1,
-            _ => hallado.Index + hallado.Length,
-        };
-
         var m = regex.Match(texto);
         while (m.Success)
         {
@@ -378,9 +415,14 @@ public static partial class EnmascaradorIdentificadores
             if (aceptado)
                 destino.Add(new Tramo(inicio, longitud, tipo));
 
-            m = regex.Match(texto, aceptado ? SiguienteTras(m) : m.Index + 1);
+            m = !aceptado ? regex.Match(texto, m.Index + 1)
+                : siguienteTras is null ? m.NextMatch()
+                : regex.Match(texto, siguienteTras(m));
         }
     }
+
+    private static bool ControlCorrecto(Tramo tramo, string texto) =>
+        ControlCorrecto(texto.Substring(tramo.Inicio, tramo.Longitud), tramo.Tipo);
 
     private static bool ControlCorrecto(string valor, TipoIdentificadorEnmascarado tipo)
     {
@@ -389,6 +431,9 @@ public static partial class EnmascaradorIdentificadores
             ? ValidadorIdentificacion.EsIdentificacionFiscalValida(normalizado)
             : ValidadorIdentificacion.LetraControlEsperada(normalizado) == normalizado[^1];
     }
+
+    private static string Normalizar(Tramo tramo, string texto) =>
+        Normalizar(texto.Substring(tramo.Inicio, tramo.Longitud), tramo.Tipo);
 
     private static string Normalizar(string valor, TipoIdentificadorEnmascarado tipo)
     {
@@ -488,24 +533,26 @@ public static partial class EnmascaradorIdentificadores
     private const string Final = @"(?![\p{L}\p{N}])";
 
     // Prefijo de país, opcional: pegado o con guion en cualquier grafía; con espacio o punto,
-    // solo en mayúsculas, porque «es» suelto en minúscula es el verbo. Tras un punto o una
-    // arroba pegados a otra palabra solo cuenta pegado: «EMPRESA.ES B12345674» es un dominio.
+    // solo en mayúsculas, porque «es» suelto en minúscula es el verbo. También lo es en
+    // mayúsculas detrás del rótulo: «EL DNI ES 12345678Z». Tras un punto o una arroba pegados
+    // a otra palabra solo cuenta pegado: «EMPRESA.ES B12345674» es un dominio.
     private const string Pais =
-        @"(?:ES|(?<![\p{L}\p{N}][.@])ES[" + Guion + @"]|(?<![\p{L}\p{N}][.@])(?-i:ES)[." + Espacio + "])?";
+        @"(?:ES|(?<![\p{L}\p{N}][.@])(?:ES[" + Guion + @"]|(?-i:ES)\.|(?<!(?<![\p{L}\p{N}])(?:CIF|DNI|NIE|NIF|documento)\s{0,3})(?-i:ES)["
+        + Espacio + "]))?";
 
     // Los dos grupos de tres cifras que siguen a la primera agrupación, que es la que
-    // empieza el número. Con espacios puede ser también un importe o una lista de números,
-    // y decide el control.
+    // empieza el número. Con espacios o guiones puede ser también un importe, una referencia
+    // o una lista de números, y decide el control.
     private const string MilesConPunto = @"(?<!\p{N}\.\d{1,2})\.\d{3}\.\d{3}";
     private const string MilesConGuion = @"(?<!\p{N}[" + Guion + @"]\d{1,2})[" + Guion + @"]\d{3}[" + Guion + @"]\d{3}";
     private const string MilesConEspacio = "[" + Espacio + @"]\d{3}[" + Espacio + @"]\d{3}";
-    private const string Miles = "(?:" + MilesConPunto + "|" + MilesConGuion + "|" + MilesConEspacio + ConControl + ")";
+    private const string Miles = "(?:" + MilesConPunto + "|(?:" + MilesConGuion + "|" + MilesConEspacio + ")" + ConControl + ")";
 
     private const string LetraFinal = @"[\s." + Guion + "]?[A-Z]" + Final;
     private const string LetraFinalSinEspacio = "[." + Guion + "]?[A-Z]" + Final;
 
-    // «12345678 - Z»: en mayúscula, con el control correcto y sin que la letra empiece otra
-    // palabra u otro identificador («12345678 - J.PEREZ»).
+    // «DNI 12345678 - Z»: solo tras el rótulo, en mayúscula, con el control correcto y sin que
+    // la letra empiece otra palabra u otro identificador («DNI 12345678 - J.PEREZ»).
     private const string LetraFinalTrasRaya =
         @"(?:\s[" + Guion + @"]\s?|[" + Guion + @"]\s)" + ConControl + @"(?-i:[A-Z])(?![.'\u2019@_/" + Guion + @"]?[\p{L}\p{N}])";
 
@@ -517,29 +564,36 @@ public static partial class EnmascaradorIdentificadores
 
     [GeneratedRegex(
         Inicio + Pais + "[XYZ](?:"
-        + @"[\s." + Guion + @"]?\d{7}(?:" + LetraFinal + "|" + LetraFinalTrasRaya + ")"
-        + "|[." + Guion + @"]?\d" + MilesConPunto + "(?:" + LetraFinal + "|" + LetraFinalTrasRaya + ")"
-        + "|[." + Guion + @"]?\d" + MilesConGuion + LetraFinalSinEspacio
+        + @"[\s." + Guion + @"]?\d{7}" + LetraFinal
+        + "|[." + Guion + @"]?\d" + MilesConPunto + LetraFinal
+        + "|[." + Guion + @"]?\d" + MilesConGuion + ConControl + LetraFinalSinEspacio
         + "|[" + Espacio + "]" + ConControl + @"\d(?:" + MilesConPunto + "|" + MilesConGuion + ")" + LetraFinal
         + "|[" + Espacio + "." + Guion + @"]?\d" + MilesConEspacio + ConControl + LetraFinal
         + ")", RegexOptions.IgnoreCase)]
     private static partial Regex RegexNieAmpliado();
 
     // Tras una cifra y un punto («1.12345678Z», el primero de una lista) la letra va pegada
-    // o con guion, para distinguirlo de un decimal seguido de una palabra. Las cifras
-    // agrupadas con espacios y seguidas de otro identificador son un documento sin letra,
-    // igual que en «12345678 B-12345674».
-    private const string OtroIdentificadorDetras = @"(?=\s[A-Z][\s" + Guion + @"]?\d{7})";
-
+    // o con guion, para distinguirlo de un decimal seguido de una palabra.
     [GeneratedRegex(
         Inicio + Pais + "(?:"
-        + @"(?:(?<!\p{N}\.)\d{7,8}|\d{1,2}" + MilesConPunto + ")(?:" + LetraFinal + "|" + LetraFinalTrasRaya + ")"
+        + @"(?:(?<!\p{N}\.)\d{7,8}|\d{1,2}" + MilesConPunto + ")" + LetraFinal
         + @"|(?<=\p{N}\.)\d{7,8}[" + Guion + "]?[A-Z]" + Final
         + @"|(?<=\p{N}\.)" + ConControl + @"\d{1,2}\.\d{3}\.\d{3}[" + Guion + "]?[A-Z]" + Final
-        + @"|\d{1,2}" + MilesConGuion + LetraFinalSinEspacio
-        + @"|\d{1,2}" + MilesConEspacio + "(?:" + OtroIdentificadorDetras + "|" + ConControl + LetraFinal + ")"
+        + @"|\d{1,2}" + MilesConGuion + ConControl + LetraFinalSinEspacio
+        + @"|\d{1,2}" + MilesConEspacio + ConControl + LetraFinal
         + ")", RegexOptions.IgnoreCase)]
     private static partial Regex RegexDniAmpliado();
+
+    // Las cifras agrupadas con espacios y seguidas de otro identificador son un documento sin
+    // letra: «12 345 678 B-12345674». Si la letra es la suya, gana el tramo que la lleva.
+    [GeneratedRegex(Inicio + Pais + @"\d{1,2}" + MilesConEspacio + @"(?=\s[A-Z][\s" + Guion + @"]?\d{7})", RegexOptions.IgnoreCase)]
+    private static partial Regex RegexDniAgrupadoAntesDeOtro();
+
+    [GeneratedRegex(
+        @"\b(?:DNI|NIF|NIE|documento)(?!\p{L})\s*(?:n[º°o.]*\s*)?(?::\s*)?(?<valor>" + Pais
+        + @"(?:(?:[XYZ][\s" + Guion + @"]?)?\d{7}|\d{8}|\d{1,2}" + MilesConPunto + ")" + LetraFinalTrasRaya + ")",
+        RegexOptions.IgnoreCase)]
+    private static partial Regex RegexDocumentoConLetraTrasRaya();
 
     [GeneratedRegex(
         @"\b(?:(?:DNI|NIF|NIE)(?!\p{L})\s*(?:n[º°o.]*\s*)?(?::\s*)?(?<valor>" + Pais + @"(?:\d{7,8}|\d{1,2}(?:" + MilesConPunto + "|" + MilesConGuion + "|" + MilesConEspacio + ")))"
