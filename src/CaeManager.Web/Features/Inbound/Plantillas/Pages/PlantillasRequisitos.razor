@@ -83,7 +83,7 @@
                     <tbody>
                     @foreach (var fila in _visibles)
                     {
-                        <tr @key="fila.Plantilla.Id" data-plantilla="@fila.Plantilla.Id" aria-selected="@(fila.Plantilla.Id == _seleccion)"
+                        <tr @key="fila.Plantilla.Id" data-plantilla="@fila.Plantilla.Id" aria-selected="@(fila.Plantilla.Id == _seleccion ? "true" : "false")"
                             class="@(fila.Plantilla.Id == _seleccion ? "fila-pulsable pl-seleccionada" : "fila-pulsable")">
                             <td>
                                 <button type="button" class="pl-fila nombre-abre-vista-rapida" title="@NombreDe(fila)" @onclick="() => ElegirAsync(fila.Plantilla.Id)">

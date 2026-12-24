@@ -35,7 +35,7 @@
                 @foreach (var tipo in TiposVisibles)
                 {
                     var usado = _usados.Contains(tipo.Id);
-                    <button type="button" class="cfg-cat-it" role="option" aria-selected="@(_tipoId == tipo.Id)" disabled="@usado"
+                    <button type="button" class="cfg-cat-it" role="option" aria-selected="@(_tipoId == tipo.Id ? "true" : "false")" disabled="@usado"
                             @onclick="() => ElegirTipo(tipo)">
                         <span class="cfg-cat-n">@tipo.Nombre</span>
                         <span class="cfg-cat-e">@(usado ? Textos["CatalogoYaEnPlantilla"].Value : Textos[PlantillaRequisitosUi.ClaveEntidad(PlantillaRequisitosUi.EntidadDe(tipo.AmbitoAplicacion))].Value)</span>
@@ -105,7 +105,7 @@
             <div class="cfg-seg" role="group" aria-labelledby="e-ent">
                 @foreach (var ambito in AmbitosPropios)
                 {
-                    <button type="button" aria-pressed="@(_ambito == ambito)" @onclick="() => _ambito = ambito">@Textos[PlantillaRequisitosUi.ClaveEntidad(PlantillaRequisitosUi.EntidadDe(ambito))]</button>
+                    <button type="button" aria-pressed="@(_ambito == ambito ? "true" : "false")" @onclick="() => _ambito = ambito">@Textos[PlantillaRequisitosUi.ClaveEntidad(PlantillaRequisitosUi.EntidadDe(ambito))]</button>
                 }
             </div>
         }
@@ -125,7 +125,7 @@
             <div class="cfg-seg" role="radiogroup" aria-labelledby="e-ori">
                 @foreach (var d in PlantillaRequisitosUi.Destinatarios)
                 {
-                    <button type="button" role="radio" aria-checked="@(DestinatarioEnviado == d)" aria-pressed="@(DestinatarioEnviado == d)" @onclick="() => { _destinatario = d; _errores.Remove(CampoEquivalencias); }">@Textos[PlantillaRequisitosUi.ClaveDestinatario(d)]</button>
+                    <button type="button" role="radio" aria-checked="@(DestinatarioEnviado == d ? "true" : "false")" aria-pressed="@(DestinatarioEnviado == d ? "true" : "false")" @onclick="() => { _destinatario = d; _errores.Remove(CampoEquivalencias); }">@Textos[PlantillaRequisitosUi.ClaveDestinatario(d)]</button>
                 }
             </div>
             <p class="cfg-ayuda">@Textos["DestinatarioAyuda"]</p>
@@ -139,7 +139,7 @@
             <div class="cfg-seg" role="group" aria-labelledby="e-con">
                 @foreach (var c in PlantillaRequisitosUi.Contrataciones)
                 {
-                    <button type="button" aria-pressed="@_contrataciones.Incluye(c)" @onclick="() => AlternarContratacion(c)">@Textos[PlantillaRequisitosUi.ClaveContratacion(c)]</button>
+                    <button type="button" aria-pressed="@(_contrataciones.Incluye(c) ? "true" : "false")" @onclick="() => AlternarContratacion(c)">@Textos[PlantillaRequisitosUi.ClaveContratacion(c)]</button>
                 }
             </div>
             <p class="cfg-ayuda">@Textos["ContratacionAyuda"]</p>
@@ -239,7 +239,7 @@
             <div class="cfg-seg" role="group" aria-labelledby="e-vig">
                 @foreach (var modo in PlantillaRequisitosUi.ModosVigencia)
                 {
-                    <button type="button" aria-pressed="@(_modo == modo)" @onclick="() => _modo = modo">@Textos[PlantillaRequisitosUi.ClaveModoVigencia(modo)]</button>
+                    <button type="button" aria-pressed="@(_modo == modo ? "true" : "false")" @onclick="() => _modo = modo">@Textos[PlantillaRequisitosUi.ClaveModoVigencia(modo)]</button>
                 }
             </div>
             @if (_modo == ModoVigenciaRequisito.Fija)
@@ -261,7 +261,7 @@
         <div class="cfg-seg" role="group" aria-labelledby="e-tol">
             @foreach (var dias in PlantillaRequisitosUi.ToleranciasOfrecidas)
             {
-                <button type="button" aria-pressed="@(ToleranciaElegida == dias)" disabled="@(_modo == ModoVigenciaRequisito.SinVencimiento || _propio)"
+                <button type="button" aria-pressed="@(ToleranciaElegida == dias ? "true" : "false")" disabled="@(_modo == ModoVigenciaRequisito.SinVencimiento || _propio)"
                         @onclick="() => _tolerancia = dias">@(dias == 0 ? Textos["ToleranciaSin"].Value : Textos["ToleranciaDias", dias].Value)</button>
             }
         </div>
