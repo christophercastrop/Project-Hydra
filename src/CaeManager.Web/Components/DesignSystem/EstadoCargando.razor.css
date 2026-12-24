@@ -22,6 +22,12 @@
     white-space: nowrap;
 }
 
+/* Si la pantalla ya pone su propio texto de estado justo detrás del esqueleto, manda el suyo: dos regiones con el mismo
+   «Cargando…» se leerían dos veces. */
+.esqueleto-anuncio:has(+ .esqueleto-lista + [role="status"]) {
+    display: none;
+}
+
 @keyframes esqueleto-aparece {
     from {
         opacity: 0;
