@@ -4,6 +4,8 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Web.Components.DesignSystem;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.JSInterop;
 
 namespace CaeManager.Web.Features.Inbound.Validacion.Pages;
 
@@ -80,9 +82,15 @@ public partial class ValidacionDocumento : IDisposable
     private bool _enviando;
 
     private ModoVeredicto _modo;
-    private string _motivo = MotivosRechazo[0].Valor;
+    // Nace vacío: el motivo lo elige la persona (o lo trae una sugerencia válida del documento).
+    private string _motivo = string.Empty;
     private string _falta = string.Empty;
     private string _explicacion = string.Empty;
+    // El texto que puso la pantalla. Mientras la explicación sea esa, no hay nada de la persona que perder.
+    private string _textoPropuesto = string.Empty;
+    // Lo que se iba a hacer cuando se preguntó «¿Descartar cambios?».
+    private ModoVeredicto? _trasDescartar;
+    private AtajosValidacion? _atajos;
 
     private bool _confirmandoValidar;
     private bool _ayudaAtajos;
@@ -100,6 +108,10 @@ public partial class ValidacionDocumento : IDisposable
     private bool _selectorAbierto;
     private string _busquedaPendientes = string.Empty;
     private string _filtroEntidad = string.Empty;
+    private ElementReference _campoBusquedaPendientes;
+    private bool _enfocarBuscador;
+    private ElementReference _botonPendientes;
+    private bool _devolverFocoAlBoton;
 
     private int _indice => Math.Max(0, _ids.ToList().IndexOf(Id));
 
@@ -252,7 +264,19 @@ public partial class ValidacionDocumento : IDisposable
     private Guid? PrimerPendiente(Guid? excluir = null) =>
         _ids.Where(x => x != excluir && !_resueltos.Contains(x)).Select(x => (Guid?)x).FirstOrDefault();
 
-    private void AlternarSelector() => _selectorAbierto = !_selectorAbierto;
+    // El panel se declara diálogo: al abrirlo, el foco pasa a su buscador; al cerrarlo con Esc, vuelve al botón.
+    private void AlternarSelector() => _enfocarBuscador = _selectorAbierto = !_selectorAbierto;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        ElementReference? destino = _enfocarBuscador && _selectorAbierto ? _campoBusquedaPendientes
+            : _devolverFocoAlBoton ? _botonPendientes : null;
+        if (destino is not { } elemento) return;
+        _enfocarBuscador = _devolverFocoAlBoton = false;
+        // Mover el foco es una comodidad: si el navegador ya no está, no debe tumbar la pantalla.
+        try { await elemento.FocusAsync(); }
+        catch (Exception ex) when (ex is JSDisconnectedException or JSException) { }
+    }
 
     private void ActualizarRecorrido(bool conservarAbierto = false)
     {
@@ -416,8 +440,6 @@ public partial class ValidacionDocumento : IDisposable
             var respuesta = await Servicio.ObtenerDocumentoAsync(Id, lectura.Token);
             if (lectura.IsCancellationRequested) return;
             _doc = respuesta.Valor;
-            if (_doc is not null)
-                _motivo = Contiene(MotivosRechazo, _doc.MotivoRechazoSugerido) ?? MotivosRechazo[0].Valor;
             await ActualizarDescargaAsync();
         }
         catch (Exception)
@@ -447,8 +469,11 @@ public partial class ValidacionDocumento : IDisposable
         BorrarConclusion();
         _huellaDescargada = null;
         _modo = ModoVeredicto.Ninguno;
+        _motivo = string.Empty;
         _falta = string.Empty;
         _explicacion = string.Empty;
+        _textoPropuesto = string.Empty;
+        _trasDescartar = null;
         _destinos.Clear();
         _pagina = 0;
         _anterior = null;
@@ -507,6 +532,16 @@ public partial class ValidacionDocumento : IDisposable
 
     private static string EstiloCaja(CajaDato caja) =>
         string.Create(CultureInfo.InvariantCulture, $"left:{caja.X * 100:0.##}%;top:{caja.Y * 100:0.##}%;width:{caja.Ancho * 100:0.##}%;height:{caja.Alto * 100:0.##}%");
+
+    // La caja trae la clave del campo; el nombre que se lee es el del dato o el chequeo con esa clave.
+    private string NombreCampo(CajaDato caja) =>
+        _doc?.DatosAVerificar.FirstOrDefault(d => string.Equals(d.Campo, caja.Campo, StringComparison.OrdinalIgnoreCase))?.Etiqueta
+        ?? _doc?.Chequeos.FirstOrDefault(c => string.Equals(c.Campo, caja.Campo, StringComparison.OrdinalIgnoreCase))?.Etiqueta
+        ?? caja.Campo;
+
+    // La página recorta lo que sobresale: junto al borde superior o derecho el nombre se coloca hacia dentro.
+    private static string ClaseNombreCaja(CajaDato caja) =>
+        "vd-caja-nombre" + (caja.Y < 0.05 ? " vd-caja-nombre-debajo" : "") + (caja.X > 0.6 ? " vd-caja-nombre-derecha" : "");
 
     private string TextoVeredicto(VeredictoRegistrado veredicto) => veredicto.Veredicto switch
     {
@@ -604,8 +639,13 @@ public partial class ValidacionDocumento : IDisposable
         if (!PuedeRechazarOMarcarIncompleto) return;
         if (_modo != ModoVeredicto.Rechazando)
         {
-            _modo = ModoVeredicto.Rechazando;
-            _explicacion = _doc?.ExplicacionSugerida ?? string.Empty;
+            CambiarModo(ModoVeredicto.Rechazando);
+            return;
+        }
+
+        if (Contiene(MotivosRechazo, _motivo) is null)
+        {
+            Toast.Mostrar(TextosValidacion["EligeMotivo"]);
             return;
         }
 
@@ -625,9 +665,7 @@ public partial class ValidacionDocumento : IDisposable
         if (!PuedeRechazarOMarcarIncompleto) return;
         if (_modo != ModoVeredicto.Incompleto)
         {
-            _modo = ModoVeredicto.Incompleto;
-            _falta = string.Empty;
-            _explicacion = _doc?.ExplicacionSugerida ?? string.Empty;
+            CambiarModo(ModoVeredicto.Incompleto);
             return;
         }
 
@@ -648,11 +686,73 @@ public partial class ValidacionDocumento : IDisposable
             etiqueta == "Otro" ? null : _ => $"{TextosValidacion["MarcadoIncompleto"]}. {TextosValidacion[etiqueta]}");
     }
 
-    private void CancelarModo()
+    private void CancelarModo() => CambiarModo(ModoVeredicto.Ninguno);
+
+    private bool TextoRetocado => _modo != ModoVeredicto.Ninguno
+        && !string.IsNullOrWhiteSpace(_explicacion) && _explicacion != _textoPropuesto;
+
+    // Toda pérdida de lo escrito pregunta: cerrar el formulario o cambiar a otro con texto de la persona.
+    private void CambiarModo(ModoVeredicto modo)
     {
-        _modo = ModoVeredicto.Ninguno;
-        _explicacion = string.Empty;
+        if (TextoRetocado)
+        {
+            _trasDescartar = modo;
+            return;
+        }
+
+        AplicarModo(modo);
     }
+
+    private void DescartarTexto()
+    {
+        if (_trasDescartar is not { } modo) return;
+        _trasDescartar = null;
+        AplicarModo(modo);
+    }
+
+    private void SeguirEditando() => _trasDescartar = null;
+
+    private void AplicarModo(ModoVeredicto modo)
+    {
+        _modo = modo;
+        _falta = string.Empty;
+        _motivo = modo == ModoVeredicto.Rechazando
+            ? Contiene(MotivosRechazo, _doc?.MotivoRechazoSugerido ?? string.Empty) ?? string.Empty
+            : string.Empty;
+        _textoPropuesto = modo == ModoVeredicto.Ninguno ? string.Empty
+            : _doc?.ExplicacionSugerida is { Length: > 0 } sugerida ? sugerida : TextoPropuesto(_motivo);
+        _explicacion = _textoPropuesto;
+    }
+
+    // Sin el nombre del titular: la explicación es texto libre que se guarda.
+    private string TextoPropuesto(string motivo) => motivo switch
+    {
+        "Documento ilegible" => TextosValidacion["TextoIlegible"],
+        "Documento equivocado" => TextosValidacion["TextoEquivocado", _doc?.Requerimiento ?? string.Empty],
+        "Datos erróneos" => TextosValidacion["TextoDatos"],
+        "Fuera de vigencia" => TextosValidacion["TextoFueraVigencia"],
+        "Firma o sello ausente" => TextosValidacion["TextoFirma"],
+        "Formato no admitido" => TextosValidacion["TextoFormato"],
+        _ => string.Empty
+    };
+
+    private async Task ElegirMotivoAsync(string motivo)
+    {
+        if (_modo != ModoVeredicto.Rechazando || !PuedeRechazarOMarcarIncompleto) return;
+        var propuesto = TextoPropuesto(motivo);
+        if (!TextoRetocado) _explicacion = propuesto;
+        _textoPropuesto = propuesto;
+        _motivo = motivo;
+        // El texto tiene que estar pintado antes de llevar el foco a su final.
+        StateHasChanged();
+        if (_atajos is not null) await _atajos.EnfocarAlFinalAsync("vd-explicacion-rechazo");
+    }
+
+    // Ctrl+Intro desde el texto. Una tecla mantenida no repite el envío.
+    private Task TeclaEnExplicacionAsync(KeyboardEventArgs tecla) =>
+        tecla is { Key: "Enter", Repeat: false } && (tecla.CtrlKey || tecla.MetaKey) && _modo == ModoVeredicto.Rechazando
+            ? RechazarPulsado()
+            : Task.CompletedTask;
 
     private async Task Registrar(Func<Task<RespuestaValidacion<VeredictoRegistrado>>> enviar, Func<VeredictoRegistrado, string>? textoEspecial)
     {
@@ -725,12 +825,12 @@ public partial class ValidacionDocumento : IDisposable
             if (!_desechada && documentoId == Id) _confirmandoValidar = false;
             if (recargar && !_desechada && documentoId == Id)
             {
-                var borrador = (Modo: _modo, _motivo, _falta, _explicacion);
+                var borrador = (Modo: _modo, _motivo, _falta, _explicacion, _textoPropuesto);
                 await CargarAsync(() =>
                 {
                     if (_doc?.Id == documentoId && PuedeRechazarOMarcarIncompleto
                         && borrador.Modo is ModoVeredicto.Rechazando or ModoVeredicto.Incompleto)
-                        (_modo, _motivo, _falta, _explicacion) = borrador;
+                        (_modo, _motivo, _falta, _explicacion, _textoPropuesto) = borrador;
                 });
             }
             await PonerColaAlDiaAsync();
@@ -846,6 +946,15 @@ public partial class ValidacionDocumento : IDisposable
             return;
         }
 
+        // La pregunta de descartar se contesta en su diálogo.
+        if (_trasDescartar is not null) return;
+
+        if (_modo == ModoVeredicto.Rechazando && int.TryParse(tecla, out var numero) && numero >= 1 && numero <= MotivosRechazo.Length)
+        {
+            await ElegirMotivoAsync(MotivosRechazo[numero - 1].Valor);
+            return;
+        }
+
         switch (tecla)
         {
             case "Espacio" or "v":
@@ -868,6 +977,7 @@ public partial class ValidacionDocumento : IDisposable
                 break;
             case "Escape":
                 CancelarModo();
+                _devolverFocoAlBoton = _selectorAbierto;
                 _selectorAbierto = false;
                 break;
         }

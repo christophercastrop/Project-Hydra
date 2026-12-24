@@ -84,6 +84,9 @@
   <data name="UsadaEn" xml:space="preserve">
     <value>Usada en {0} contractes d&apos;accés</value>
   </data>
+  <data name="UsadaEnUno" xml:space="preserve">
+    <value>Usada en {0} contracte d&apos;accés</value>
+  </data>
   <data name="UsadaSinDato" xml:space="preserve">
     <value>Contractes d&apos;accés que la fan servir: sense dada</value>
   </data>
@@ -214,7 +217,10 @@
     <value>Tria a què s&apos;aplica la plantilla.</value>
   </data>
   <data name="AltaSinReferencias" xml:space="preserve">
-    <value>No queda res per triar en aquest nivell: tot el que veus ja té la seva plantilla.</value>
+    <value>Totes les opcions d&apos;aquest nivell ja tenen plantilla.</value>
+  </data>
+  <data name="AltaNivelSinOpciones" xml:space="preserve">
+    <value>Encara no hi ha cap opció per triar en aquest nivell.</value>
   </data>
   <data name="RequisitosTitulo" xml:space="preserve">
     <value>Requisits</value>
@@ -557,5 +563,23 @@
   </data>
   <data name="AlcanceSinEleccion" xml:space="preserve">
     <value>No es pot triar a quins contractes d'accés s'aplica aquest canvi.</value>
+  </data>
+  <data name="BuscadorRequisitos" xml:space="preserve">
+    <value>Filtra per document</value>
+  </data>
+  <data name="ColObligatorio" xml:space="preserve">
+    <value>Obligatori</value>
+  </data>
+  <data name="ObligatorioAria" xml:space="preserve">
+    <value>Obligatori: {0}</value>
+  </data>
+  <data name="ObligatorioAyuda" xml:space="preserve">
+    <value>Obligatori: sense el document no es pot entrar. Sense marcar, no impedeix per si sol l'entrada. El canvi val per al que es demani a partir d'ara.</value>
+  </data>
+  <data name="CriterioDe" xml:space="preserve">
+    <value>Es comprova: {0}</value>
+  </data>
+  <data name="RequisitosSinCoincidencias" xml:space="preserve">
+    <value>Cap document coincideix amb la cerca.</value>
   </data>
 </root>

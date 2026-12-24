@@ -34,17 +34,16 @@
   <data name="EmpresaNoDisponible" xml:space="preserve"><value>Empresa no disponible</value></data>
   <data name="CentroNoDisponible" xml:space="preserve"><value>Centre no disponible</value></data>
   <data name="AbrirFicha" xml:space="preserve"><value>Obre la fitxa de {0}</value></data>
-  <data name="Cerrar" xml:space="preserve"><value>Tancar</value></data>
   <data name="FichaCif" xml:space="preserve"><value>CIF o NIF</value></data>
   <data name="FichaActividad" xml:space="preserve"><value>Activitat (CNAE)</value></data>
-  <data name="FichaSpa" xml:space="preserve"><value>Servei de prevenció aliè</value></data>
+  <data name="FichaSpa" xml:space="preserve"><value>Servei de prevenció aliè (SPA)</value></data>
   <data name="SinDato" xml:space="preserve"><value>Sense anotar</value></data>
   <data name="FichaContratos" xml:space="preserve"><value>Contractes d'accés</value></data>
-  <data name="FichaSinContratos" xml:space="preserve"><value>Encara no té contractes.</value></data>
+  <data name="FichaSinContratos" xml:space="preserve"><value>Encara no té contractes. Les dades de dalt es faran servir en cadascun.</value></data>
   <data name="FichaVigencia" xml:space="preserve"><value>Des del {0}</value></data>
   <data name="FichaVigenciaHasta" xml:space="preserve"><value>Del {0} al {1}</value></data>
   <data name="AltaTitulo" xml:space="preserve"><value>Donar d'alta Empresa contractista</value></data>
-  <data name="AltaGuardar" xml:space="preserve"><value>Donar d'alta</value></data>
+  <data name="AltaGuardar" xml:space="preserve"><value>Donar d'alta Empresa contractista</value></data>
   <data name="AltaCancelar" xml:space="preserve"><value>Cancel·lar</value></data>
   <data name="AltaCif" xml:space="preserve"><value>CIF o NIF</value></data>
   <data name="AltaCifAyuda" xml:space="preserve"><value>En escriure'l comprovem si ja la tens.</value></data>
@@ -68,4 +67,7 @@
   <data name="AltaCreada" xml:space="preserve"><value>{0} donada d'alta.</value></data>
   <data name="AltaReutilizada" xml:space="preserve"><value>{0} ja existia: es conserven les seves dades i no es desen l'activitat ni el SPA triats. Si no la veus a la llista, encara no té cap contracte d'accés que puguis veure.</value></data>
   <data name="ColFicha" xml:space="preserve"><value>Fitxa 360</value></data>
+  <data name="SinContratosEnVigor" xml:space="preserve"><value>Cap</value></data>
+  <data name="UnContrato" xml:space="preserve"><value>1 contracte</value></data>
+  <data name="VariosContratos" xml:space="preserve"><value>{0} contractes</value></data>
 </root>

@@ -34,17 +34,16 @@
   <data name="EmpresaNoDisponible" xml:space="preserve"><value>Empresa no disponible</value></data>
   <data name="CentroNoDisponible" xml:space="preserve"><value>Centro no disponible</value></data>
   <data name="AbrirFicha" xml:space="preserve"><value>Abrir la ficha de {0}</value></data>
-  <data name="Cerrar" xml:space="preserve"><value>Cerrar</value></data>
   <data name="FichaCif" xml:space="preserve"><value>CIF o NIF</value></data>
   <data name="FichaActividad" xml:space="preserve"><value>Actividad (CNAE)</value></data>
-  <data name="FichaSpa" xml:space="preserve"><value>Servicio de prevención ajeno</value></data>
+  <data name="FichaSpa" xml:space="preserve"><value>Servicio de prevención ajeno (SPA)</value></data>
   <data name="SinDato" xml:space="preserve"><value>Sin anotar</value></data>
   <data name="FichaContratos" xml:space="preserve"><value>Contratos de acceso</value></data>
-  <data name="FichaSinContratos" xml:space="preserve"><value>Todavía no tiene contratos.</value></data>
+  <data name="FichaSinContratos" xml:space="preserve"><value>Todavía no tiene contratos. Los datos de arriba se usarán en cada uno.</value></data>
   <data name="FichaVigencia" xml:space="preserve"><value>Desde {0}</value></data>
   <data name="FichaVigenciaHasta" xml:space="preserve"><value>Del {0} al {1}</value></data>
   <data name="AltaTitulo" xml:space="preserve"><value>Dar de alta Empresa contratista</value></data>
-  <data name="AltaGuardar" xml:space="preserve"><value>Dar de alta</value></data>
+  <data name="AltaGuardar" xml:space="preserve"><value>Dar de alta Empresa contratista</value></data>
   <data name="AltaCancelar" xml:space="preserve"><value>Cancelar</value></data>
   <data name="AltaCif" xml:space="preserve"><value>CIF o NIF</value></data>
   <data name="AltaCifAyuda" xml:space="preserve"><value>Al escribirlo comprobamos si ya la tienes.</value></data>
@@ -68,4 +67,7 @@
   <data name="AltaCreada" xml:space="preserve"><value>{0} dada de alta.</value></data>
   <data name="AltaReutilizada" xml:space="preserve"><value>{0} ya existía: se conservan sus datos y no se guardan la actividad ni el SPA elegidos. Si no la ves en la lista, todavía no tiene un contrato de acceso que puedas ver.</value></data>
   <data name="ColFicha" xml:space="preserve"><value>Ficha 360</value></data>
+  <data name="SinContratosEnVigor" xml:space="preserve"><value>Ninguno</value></data>
+  <data name="UnContrato" xml:space="preserve"><value>1 contrato</value></data>
+  <data name="VariosContratos" xml:space="preserve"><value>{0} contratos</value></data>
 </root>

@@ -14,8 +14,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Informes;
 public sealed record ObtenerInicioInboundQuery : IRequest<InicioInboundDto?>;
 
 /// <summary>
-/// Los valores nulos significan que el contador no está disponible. Solo lleva lo que enseña el Inicio: cada contador de más
-/// se paga en cada visita.
+/// Los valores nulos significan que el contador no está disponible. Cada contador de más se paga en cada visita.
 /// </summary>
 public sealed record InicioInboundDto(DateOnly Dia, int? DocumentosPorValidar, ReclamacionesInicioInboundDto? Reclamaciones);
 

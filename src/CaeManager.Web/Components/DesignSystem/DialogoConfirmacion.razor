@@ -8,10 +8,10 @@
         @ChildContent
     </ChildContent>
     <Pie>
-        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="EnProgreso" OnClick="CancelarAsync">
+        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="EnProgreso" OnClick="CancelarAsync" data-foco-inicial="@(FocoInicial == FocoInicialDialogo.Descartar ? "" : null)">
             @TextoBotonDescartar
         </Boton>
-        <Boton Variante="VarianteConfirmar" Cargando="EnProgreso" Deshabilitado="ConfirmarDeshabilitado" OnClick="ConfirmarAsync">
+        <Boton Variante="VarianteConfirmar" Cargando="EnProgreso" Deshabilitado="ConfirmarDeshabilitado" OnClick="ConfirmarAsync" data-foco-inicial="@(FocoInicial == FocoInicialDialogo.Confirmar ? "" : null)" data-confirma="@(FocoInicial != FocoInicialDialogo.Predeterminado ? "" : null)">
             @TextoBotonConfirmar
         </Boton>
     </Pie>
@@ -56,6 +56,11 @@
     /// cancelar una Visita, obligatorio en la maqueta «Flujos 06 Visitas»). Aditivo: por defecto, activo.
     /// </summary>
     [Parameter] public bool ConfirmarDeshabilitado { get; set; }
+
+    /// <summary>
+    /// Qué botón recibe el foco al abrirse, para que Intro haga eso. Por defecto, el de siempre del foco atrapado (la X).
+    /// </summary>
+    [Parameter] public FocoInicialDialogo FocoInicial { get; set; }
 
     private Modal? _modal;
 

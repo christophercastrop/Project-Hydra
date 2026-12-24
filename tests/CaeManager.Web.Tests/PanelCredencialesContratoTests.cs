@@ -1207,8 +1207,10 @@ public class PanelCredencialesContratoTests : BunitContext
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
-            await Task.Yield();
+            // Se anota antes de ceder el hilo: cut.WaitForAssertion solo vuelve a mirar con un repintado y, si la petición queda
+            // retenida, el de «en vuelo» es el último. Anotada después, la espera podía mirar antes y no volver a hacerlo.
             Enviadas.Add(request);
+            await Task.Yield();
             if (Espera is { } espera)
                 await espera(request);
             if (request is EmitirCredencialCommand && PuertaEmitir is { } puerta)

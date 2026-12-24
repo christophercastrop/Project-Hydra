@@ -64,8 +64,20 @@
     {
         if (_hecho || _restan <= 0) return;
         _hecho = true;
-        await _cancelacion.CancelAsync();
         await OnDeshacer.InvokeAsync();
+    }
+
+    /// <summary>
+    /// Para cuando la operación falló: el botón vuelve a estar disponible con el tiempo que quede (la cuenta no se detiene al
+    /// pulsar, porque el plazo del servidor tampoco). Si ya venció, el aviso se cierra como cualquier otro.
+    /// </summary>
+    public async Task ReactivarAsync()
+    {
+        _hecho = false;
+        if (_restan <= 0)
+            await OnVencido.InvokeAsync();
+        else
+            StateHasChanged();
     }
 
     public void Dispose()

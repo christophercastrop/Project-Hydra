@@ -1,8 +1,85 @@
 /* Editar requisito (tarjeta 9): lista de requisitos de una plantilla. */
+.rq-volver { margin: 0 0 var(--space-4); }
+.rq-ayuda { margin: 0 0 var(--space-3); }
 .rq-tabla { min-width: 0; width: 100%; table-layout: fixed; }
 .rq-col-entidad { width: 140px; }
 .rq-col-vigencia { width: 170px; }
+.rq-col-obligatorio { width: 110px; }
 .rq-col-acc { width: 170px; text-align: right; white-space: nowrap; }
-.rq-trunc { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pl-fijo { font-size: 12px; color: var(--color-text-muted); white-space: nowrap; }.pl-prin { font-weight: 600; color: var(--color-text); }
+.pl-fijo { font-size: 12px; color: var(--color-text-muted); white-space: nowrap; }
+.pl-prin { display: block; overflow-wrap: anywhere; font-weight: 600; color: var(--color-text); }
 .pl-sec { display: block; font: 400 13px/18px var(--font-family); color: var(--color-text-muted); }
+.pl-sin-coincidencias { margin: 0; padding: var(--space-6) var(--space-4); text-align: center; }
+/* No es la tabla: sin esto hereda el mínimo de 860 px de lista-design.css y en móvil queda cortado. */
+.lista-design.lista-design .tarjeta-listado-contenido > .pl-sin-coincidencias { min-width: 0; overflow-wrap: anywhere; }
+
+/* Fichas apiladas (lista-design.css): la casilla con zona de 44 px. */
+@media (max-width: 640px) {
+    .rq-obligatorio { min-height: 44px; }
+}
+
+/* Con el menú y el panel de Configuración el hueco no da para las columnas fijas y «Editar» y «Retirar» quedaban fuera:
+   cada requisito pasa a ser una ficha. Se decide por el ancho del hueco (@container), como en el listado de Empresas
+   contratistas; el marcado de tabla no cambia, solo se recoloca. */
+.contenedor-pagina ::deep .tarjeta-listado-contenido { container-type: inline-size; }
+
+/* lista-design.css fija un mínimo de 860 px bajo los 900 de ventana: se gana con más especificidad. */
+.lista-design.lista-design .tarjeta-listado-contenido > .rq-tabla { min-width: 0; }
+
+@container (max-width: 899px) {
+    .rq-tabla, .rq-tabla tbody { display: block; }
+
+    .rq-tabla thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+    }
+
+    .rq-tabla tbody tr {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-2);
+        padding: var(--space-3);
+        border-bottom: 1px solid var(--color-fila-divisor);
+    }
+
+    .rq-tabla tbody tr:last-child { border-bottom: none; }
+
+    .rq-tabla tbody td {
+        width: auto;
+        min-width: 0;
+        max-width: none;
+        padding: 0;
+        border: 0;
+        text-align: left;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    /* Sin cabecera a la vista, la entidad, la vigencia y la casilla necesitan su rótulo. */
+    .rq-tabla tbody td[data-rotulo]::before {
+        content: attr(data-rotulo) ": ";
+        color: var(--color-text-muted);
+    }
+
+    /* El resalte va en la ficha entera, no en cada bloque. */
+    .rq-tabla tbody tr:hover { background-color: var(--color-fila-hover); }
+    .rq-tabla tbody tr:hover td { background-color: transparent; }
+}
+
+/* Entre 900 y 1099 px de hueco sigue siendo tabla, con las columnas fijas más estrechas: con «Obligatorio», los anchos
+   completos dejaban el nombre del requisito en vertical. Por debajo de 900 px, fichas. */
+@container (min-width: 900px) and (max-width: 1099px) {
+    .rq-tabla th.col-estado, .rq-tabla td.col-estado { width: 140px; min-width: 140px; max-width: 140px; }
+    .rq-tabla th.rq-col-entidad { width: 110px; }
+    .rq-tabla th.rq-col-vigencia { width: 150px; }
+}
+
+/* Solo en las fichas de escritorio: bajo 640 px de ventana manda la ficha en rejilla de lista-design.css. */
+@media (min-width: 641px) {
+    @container (max-width: 899px) {
+        .rq-tabla tbody td:has(.rq-obligatorio) { display: flex; align-items: center; gap: var(--space-2); }
+    }
+}

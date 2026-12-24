@@ -313,7 +313,8 @@
             new(nameof(EntidadRequerimientoTec.Vehiculo), Textos["EntidadVehiculo"]),
         ];
         _opcionesVigencia = Enum.GetValues<VigenciaRequerimientoTec>()
-            .Select(v => new OpcionEstado(v.ToString(), PresentacionTenantTec.Vigencia(Textos, v)))
+            .DistinctBy(PresentacionTenantTec.OpcionVigencia)
+            .Select(v => new OpcionEstado(PresentacionTenantTec.OpcionVigencia(v), PresentacionTenantTec.Vigencia(Textos, v)))
             .ToList();
         await CargarAsync();
     }
@@ -456,7 +457,7 @@
         (_filtroEmpresa.Length == 0 || r.Empresa == _filtroEmpresa)
         && (_filtroEntidad.Length == 0 || r.Entidad.ToString() == _filtroEntidad)
         && (_filtroCentro.Length == 0 || r.Centro == _filtroCentro)
-        && (_filtroVigencia.Length == 0 || r.Vigencia.ToString() == _filtroVigencia)
+        && (_filtroVigencia.Length == 0 || PresentacionTenantTec.OpcionVigencia(r.Vigencia) == _filtroVigencia)
         && (_busqueda.Length == 0
             || r.Nombre.Contains(_busqueda, StringComparison.CurrentCultureIgnoreCase)
             || r.ReferenciaEntidad.Contains(_busqueda, StringComparison.CurrentCultureIgnoreCase)

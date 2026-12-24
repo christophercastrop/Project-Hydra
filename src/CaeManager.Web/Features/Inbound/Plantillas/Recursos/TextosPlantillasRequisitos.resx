@@ -84,6 +84,9 @@
   <data name="UsadaEn" xml:space="preserve">
     <value>Usada en {0} contratos de acceso</value>
   </data>
+  <data name="UsadaEnUno" xml:space="preserve">
+    <value>Usada en {0} contrato de acceso</value>
+  </data>
   <data name="UsadaSinDato" xml:space="preserve">
     <value>Contratos de acceso que la usan: sin dato</value>
   </data>
@@ -214,7 +217,10 @@
     <value>Elige a qué se aplica la plantilla.</value>
   </data>
   <data name="AltaSinReferencias" xml:space="preserve">
-    <value>No queda nada por elegir en este nivel: todo lo que ves ya tiene su plantilla.</value>
+    <value>Todas las opciones de este nivel ya tienen plantilla.</value>
+  </data>
+  <data name="AltaNivelSinOpciones" xml:space="preserve">
+    <value>Todavía no hay ninguna opción para elegir en este nivel.</value>
   </data>
   <data name="RequisitosTitulo" xml:space="preserve">
     <value>Requisitos</value>
@@ -557,5 +563,23 @@
   </data>
   <data name="AlcanceSinEleccion" xml:space="preserve">
     <value>No se puede elegir a qué contratos de acceso se aplica este cambio.</value>
+  </data>
+  <data name="BuscadorRequisitos" xml:space="preserve">
+    <value>Filtrar por documento</value>
+  </data>
+  <data name="ColObligatorio" xml:space="preserve">
+    <value>Obligatorio</value>
+  </data>
+  <data name="ObligatorioAria" xml:space="preserve">
+    <value>Obligatorio: {0}</value>
+  </data>
+  <data name="ObligatorioAyuda" xml:space="preserve">
+    <value>Obligatorio: sin el documento no se puede entrar. Sin marcar, no impide por sí solo la entrada. El cambio vale para lo que se pida a partir de ahora.</value>
+  </data>
+  <data name="CriterioDe" xml:space="preserve">
+    <value>Se comprueba: {0}</value>
+  </data>
+  <data name="RequisitosSinCoincidencias" xml:space="preserve">
+    <value>Ningún documento coincide con la búsqueda.</value>
   </data>
 </root>

@@ -58,7 +58,7 @@
     <value>Documents dels teus contractes d’accés</value>
   </data>
   <data name="AvVence" xml:space="preserve">
-    <value>Venç aviat</value>
+    <value>Per vèncer</value>
   </data>
   <data name="AvVenceEl" xml:space="preserve">
     <value>Venç el {0}</value>
@@ -184,7 +184,7 @@
     <value>Historial</value>
   </data>
   <data name="DetLecturaAviso" xml:space="preserve">
-    <value>A revisar</value>
+    <value>Per revisar</value>
   </data>
   <data name="DetLecturaCorrecta" xml:space="preserve">
     <value>Llegit correctament</value>
@@ -922,7 +922,7 @@
     <value>Puja un document</value>
   </data>
   <data name="VigProximo" xml:space="preserve">
-    <value>Proper</value>
+    <value>Per vèncer</value>
   </data>
   <data name="VigSin" xml:space="preserve">
     <value>Sense vigència</value>
@@ -931,7 +931,7 @@
     <value>Vençut · en tolerància</value>
   </data>
   <data name="VigUrgente" xml:space="preserve">
-    <value>Urgent</value>
+    <value>Per vèncer</value>
   </data>
   <data name="VigVencido" xml:space="preserve">
     <value>Vençut</value>
