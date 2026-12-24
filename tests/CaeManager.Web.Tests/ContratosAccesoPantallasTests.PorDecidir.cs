@@ -91,4 +91,32 @@ public partial class ContratosAccesoPantallasTests
 
         ListadoContratosAcceso.Motivo(ListadoContratosAcceso.Agrupar([fila]).Single(), textos).Should().Be(esperado);
     }
+
+    [Theory]
+    [InlineData("cond-tipo", "Tipo de contrato")]
+    [InlineData("cond-propia", null)]
+    public void Los_grupos_de_opciones_de_las_condiciones_tienen_nombre(string grupo, string? nombre)
+    {
+        Preparar();
+        var cut = Render<EditarCondicionesContratoDrawer>(p => p
+            .Add(d => d.Contrato, Contrato())
+            .Add(d => d.Visible, true));
+
+        var contenedor = cut.Find($"input[name='{grupo}']").Closest("[role='group']");
+        contenedor.Should().NotBeNull();
+        var rotulo = cut.Find("#" + contenedor!.GetAttribute("aria-labelledby")).TextContent.Trim();
+        rotulo.Should().NotBeEmpty();
+        if (nombre is not null)
+            rotulo.Should().Be(nombre);
+    }
+
+    [Fact]
+    public void La_columna_de_acciones_del_listado_tiene_texto_para_el_lector_de_pantalla()
+    {
+        Preparar();
+        var cut = Render<ContratosAccesoLista>();
+
+        cut.WaitForAssertion(() => cut.Find("th.cac-col-ficha .visually-hidden").TextContent.Trim().Should().NotBeEmpty(),
+            TimeSpan.FromSeconds(5));
+    }
 }

@@ -22,8 +22,8 @@
     }
     <CampoTexto Etiqueta="@Textos["AltaNombreOpcional"]" Valor="@_nombre"
                 ValorChanged="v => { _nombre = v; _errores.Remove(CampoNombre); }" MensajeError="@ErrorDe(CampoNombre)" />
-    <div class="campo">
-        <label>@Textos["AltaTipoContrato"]</label>
+    <div class="campo" role="group" aria-labelledby="condiciones-tipo-titulo">
+        <label id="condiciones-tipo-titulo">@Textos["AltaTipoContrato"]</label>
         <div class="lista-seleccion-multiple">
             @foreach (var tipo in ContratoAccesoUi.Tipos)
             {
@@ -35,8 +35,8 @@
             }
         </div>
     </div>
-    <div class="campo">
-        <label>@Textos["AltaPropiaActividad"]</label>
+    <div class="campo" role="group" aria-labelledby="condiciones-propia-titulo">
+        <label id="condiciones-propia-titulo">@Textos["AltaPropiaActividad"]</label>
         <div class="lista-seleccion-multiple">
             @foreach (var valor in ContratoAccesoUi.PropiasActividad)
             {
