@@ -145,7 +145,7 @@
     <value>{0} urgentes</value>
   </data>
   <data name="MenuEliminar" xml:space="preserve">
-    <value>Eliminar</value>
+    <value>Dar de baja la subcontrata</value>
   </data>
   <data name="EtiquetaPaginador" xml:space="preserve">
     <value>subcontrata(s)</value>
@@ -181,7 +181,7 @@
     <value>Guardar</value>
   </data>
   <data name="ConfirmarEliminarTitulo" xml:space="preserve">
-    <value>¿Eliminar a {0}?</value>
+    <value>¿Dar de baja la subcontrata {0}?</value>
   </data>
   <data name="ConfirmarEliminarMensaje" xml:space="preserve">
     <value>Se ocultará de las listas activas. Podrás deshacerlo desde el aviso que aparecerá; después, solo un Administrador de esta organización puede recuperarla desde Auditoría.</value>
@@ -211,7 +211,7 @@
     <value>No pudimos guardar los cambios. Intenta nuevamente en unos segundos.</value>
   </data>
   <data name="ToastEliminada" xml:space="preserve">
-    <value>Subcontrata eliminada correctamente.</value>
+    <value>Subcontrata dada de baja correctamente.</value>
   </data>
   <data name="ToastErrorEliminar" xml:space="preserve">
     <value>No pudimos eliminar la subcontrata. Intenta nuevamente en unos segundos.</value>

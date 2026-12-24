@@ -145,7 +145,7 @@
     <value>{0} urgents</value>
   </data>
   <data name="MenuEliminar" xml:space="preserve">
-    <value>Eliminar</value>
+    <value>Donar de baixa la subcontracta</value>
   </data>
   <data name="EtiquetaPaginador" xml:space="preserve">
     <value>subcontracta(es)</value>
@@ -181,7 +181,7 @@
     <value>Desar</value>
   </data>
   <data name="ConfirmarEliminarTitulo" xml:space="preserve">
-    <value>Vols eliminar {0}?</value>
+    <value>Vols donar de baixa la subcontracta {0}?</value>
   </data>
   <data name="ConfirmarEliminarMensaje" xml:space="preserve">
     <value>S'amagarà de les llistes actives. Podràs desfer-ho des de l'avís que apareixerà; després, només un Administrador d'aquesta organització pot recuperar-la des d'Auditoria.</value>
@@ -211,7 +211,7 @@
     <value>No hem pogut desar els canvis. Torna-ho a provar d'aquí a uns segons.</value>
   </data>
   <data name="ToastEliminada" xml:space="preserve">
-    <value>Subcontracta eliminada correctament.</value>
+    <value>Subcontracta donada de baixa correctament.</value>
   </data>
   <data name="ToastErrorEliminar" xml:space="preserve">
     <value>No hem pogut eliminar la subcontracta. Torna-ho a provar d'aquí a uns segons.</value>

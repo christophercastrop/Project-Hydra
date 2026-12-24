@@ -683,9 +683,11 @@ public class Subcontrata360PaginaTests : BunitContext
         var mediador = Montar();
         var cut = Renderizar();
 
-        AbrirMenuDeCabeceraYPulsar(cut, "Eliminar");
+        AbrirMenuDeCabeceraYPulsar(cut, "Dar de baja la subcontrata");
 
         mediador.Enviadas.Should().NotContain(p => p is EliminarSubcontrataCommand, "eliminar pregunta antes");
+        cut.Find("[role=dialog]").TextContent.Should().Contain("¿Dar de baja la subcontrata ");
+        cut.Find("[role=dialog] .modal-pie button[class*=destructivo]").TextContent.Trim().Should().Be("Dar de baja la subcontrata");
         cut.FindAll("button").Last(b => b.ClassList.Any(c => c.Contains("destructivo"))).Click();
 
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<EliminarSubcontrataCommand>().Should().ContainSingle()
@@ -699,7 +701,7 @@ public class Subcontrata360PaginaTests : BunitContext
         var mediador = Montar();
         var cut = Renderizar();
 
-        AbrirMenuDeCabeceraYPulsar(cut, "Eliminar");
+        AbrirMenuDeCabeceraYPulsar(cut, "Dar de baja la subcontrata");
         cut.FindAll("button").Last(b => b.ClassList.Any(c => c.Contains("destructivo"))).Click();
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<EliminarSubcontrataCommand>().Should().ContainSingle());
 
