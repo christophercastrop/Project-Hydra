@@ -406,8 +406,8 @@
   <data name="GrupoSinVigencia" xml:space="preserve"><value>{0} sense vigència</value></data>
   <data name="GrupoVencidoUno" xml:space="preserve"><value>1 vençut</value></data>
   <data name="GrupoVencidos" xml:space="preserve"><value>{0} vençuts</value></data>
-  <data name="GrupoUrgenteUno" xml:space="preserve"><value>1 urgent</value></data>
-  <data name="GrupoUrgentes" xml:space="preserve"><value>{0} urgents</value></data>
+  <data name="GrupoUrgenteUno" xml:space="preserve"><value>1 per vèncer (urgent)</value></data>
+  <data name="GrupoUrgentes" xml:space="preserve"><value>{0} per vèncer (urgent)</value></data>
   <data name="GrupoDocumentoUno" xml:space="preserve"><value>1 document</value></data>
   <data name="GrupoDocumentos" xml:space="preserve"><value>{0} documents</value></data>
   <data name="GrupoClienteEmpresarialDocumentos" xml:space="preserve"><value>Client · {0}</value></data>

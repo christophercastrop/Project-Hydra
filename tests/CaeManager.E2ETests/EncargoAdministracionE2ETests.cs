@@ -33,7 +33,7 @@ public class EncargoAdministracionE2ETests(WebAppFixtureEncargoAdministracion fi
     /// <summary>Tenant que la organización del Operador CAE externo de demo no opera.</summary>
     private const string TenantNoOperado = Ayudas.NombreTenantOrigenPorDefecto;
 
-    private const string RotuloUmbralProximo = "Umbral próximo (días)";
+    private const string RotuloUmbralProximo = "Aviso de «Por vencer» (días)";
 
     [Theory]
     [InlineData(TenantSinEncargo, TenantConEncargo)]

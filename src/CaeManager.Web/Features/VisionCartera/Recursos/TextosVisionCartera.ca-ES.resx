@@ -64,16 +64,16 @@
     <value>Documentos vencidos</value>
   </data>
   <data name="MetricaUrgentes" xml:space="preserve">
-    <value>Urgentes</value>
+    <value>Per vèncer (urgent)</value>
   </data>
   <data name="PistaUrgentes" xml:space="preserve">
-    <value>Según el umbral urgente de cada organización</value>
+    <value>Segons l'avís urgent de cada organització</value>
   </data>
   <data name="MetricaProximos" xml:space="preserve">
-    <value>Próximos a vencer</value>
+    <value>Per vèncer</value>
   </data>
   <data name="PistaProximos" xml:space="preserve">
-    <value>Según el umbral próximo de cada organización</value>
+    <value>Segons l'avís de «Per vèncer» de cada organització</value>
   </data>
   <data name="MetricaCumplimientoPromedio" xml:space="preserve">
     <value>Cumplimiento documental promedio</value>
@@ -103,7 +103,7 @@
     <value>Com es calcula</value>
   </data>
   <data name="DetalleTasaOrganizacion" xml:space="preserve">
-    <value>Tasa de cada organización: documentos que aún no han entrado en su umbral próximo, sobre todos los que tienen fecha de vencimiento. Es solo documental: los Trabajadores bloqueados y los Centros de Trabajo con bloqueo de la plataforma CAE se cuentan aparte y una organización con alguno no está en verde. Sin ningún documento, la tasa es 0 % si sus Centros de Trabajo exigen documentación; si no exigen ninguna, la organización sale «sin datos».</value>
+    <value>Taxa de cada organització: documents que encara no han entrat en el seu avís de «Per vèncer», sobre tots els que tenen data de venciment. És només documental: els Treballadors bloquejats i els Centres de Treball amb bloqueig de la plataforma CAE es compten a part i una organització amb algun no està en verd. Sense cap document, la taxa és 0 % si els seus Centres de Treball exigeixen documentació; si no n'exigeixen cap, l'organització surt «sense dades».</value>
   </data>
   <data name="SinCumplimientoTitulo" xml:space="preserve">
     <value>Sin cumplimiento que medir</value>
@@ -133,7 +133,7 @@
     <value>Reparto del riesgo entre las {0} organizaciones</value>
   </data>
   <data name="RepartoCaption" xml:space="preserve">
-    <value>Documentos vencidos y urgentes por organización</value>
+    <value>Documents vençuts i per vèncer (urgent) per organització</value>
   </data>
   <data name="ColumnaOrganizacion" xml:space="preserve">
     <value>Organización</value>
@@ -142,7 +142,7 @@
     <value>Vencidos</value>
   </data>
   <data name="ColumnaUrgentes" xml:space="preserve">
-    <value>Urgentes</value>
+    <value>Per vèncer (urgent)</value>
   </data>
   <data name="ColumnaCumplimiento" xml:space="preserve">
     <value>Cumplimiento documental</value>
@@ -163,13 +163,13 @@
     <value>Vencidos</value>
   </data>
   <data name="LeyendaUrgentes" xml:space="preserve">
-    <value>Urgentes (umbral de cada organización)</value>
+    <value>Per vèncer (urgent), segons l'avís de cada organització</value>
   </data>
   <data name="SeccionMasRiesgo" xml:space="preserve">
     <value>Organizaciones con más riesgo</value>
   </data>
   <data name="NotaOrdenMasRiesgo" xml:space="preserve">
-    <value>Todas, ordenadas por vencidos y, a igualdad, por urgentes</value>
+    <value>Totes, ordenades per vençuts i, a igualtat, pels que estan per vèncer (urgent)</value>
   </data>
   <data name="AvisoSinCarteraUna" xml:space="preserve">
     <value>En {0} no tienes ninguna empresa asignada: no cuentas ningún documento suyo y su tasa no entra en la media.</value>
@@ -178,10 +178,10 @@
     <value>En {0} no tienes ninguna empresa asignada: no cuentas ningún documento suyo y sus tasas no entran en la media.</value>
   </data>
   <data name="SinRiesgoTodas" xml:space="preserve">
-    <value>Ninguna organización tiene documentación vencida ni urgente.</value>
+    <value>Cap organització té documentació vençuda ni per vèncer (urgent).</value>
   </data>
   <data name="SinRiesgoEnAlcance" xml:space="preserve">
-    <value>Ninguna organización tiene documentación vencida ni urgente en lo que tu rol alcanza.</value>
+    <value>Cap organització té documentació vençuda ni per vèncer (urgent) en el que abasta el teu rol.</value>
   </data>
   <data name="MetaTuOrganizacion" xml:space="preserve">
     <value>Tu organización</value>
@@ -199,13 +199,13 @@
     <value>{0}: {1} documentos vencidos</value>
   </data>
   <data name="TituloUrgentesNinguno" xml:space="preserve">
-    <value>{0}: ningún documento dentro de su umbral urgente</value>
+    <value>{0}: cap document dins del seu avís urgent</value>
   </data>
   <data name="TituloUrgentesUno" xml:space="preserve">
-    <value>{0}: 1 documento urgente, dentro de su umbral urgente</value>
+    <value>{0}: 1 document per vèncer, dins del seu avís urgent</value>
   </data>
   <data name="TituloUrgentesVarios" xml:space="preserve">
-    <value>{0}: {1} documentos urgentes, dentro de su umbral urgente</value>
+    <value>{0}: {1} documents per vèncer, dins del seu avís urgent</value>
   </data>
   <data name="TituloCumplimientoSinCartera" xml:space="preserve">
     <value>{0}: no tienes ninguna empresa asignada aquí, así que no hay cumplimiento que medir</value>
@@ -268,7 +268,7 @@
     <value>{0} de {1} organizaciones con cartera con el cumplimiento documental en el 90% o más y sin bloqueos: {2}.</value>
   </data>
   <data name="DetalleEnRiesgo" xml:space="preserve">
-    <value>{0} documentos en riesgo: {1} vencidos más {2} urgentes.</value>
+    <value>{0} documents en risc: {1} vençuts més {2} per vèncer (urgent).</value>
   </data>
   <data name="EnumeracionUltimo" xml:space="preserve">
     <value>{0} y {1}</value>

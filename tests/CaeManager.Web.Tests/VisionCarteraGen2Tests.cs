@@ -297,7 +297,7 @@ public class VisionCarteraGen2Tests : BunitContext
         Texto(cut.Find(".dashboard-resumen-anillo-titulo")).Should().Be("Sin cumplimiento que medir");
         cut.FindAll(".dashboard-resumen-tarjeta-anillo svg").Should().BeEmpty("un anillo al 100% afirmaría «al día»");
         Texto(cut.Find(".tarjeta-organizaciones-riesgo .texto-vacio-seccion"))
-            .Should().Be("Ninguna organización tiene documentación vencida ni urgente en lo que tu rol alcanza.");
+            .Should().Be("Ninguna organización tiene documentación vencida ni por vencer (urgente) en lo que tu rol alcanza.");
         cut.Find(".pulso-en-verde").TextContent.Should().StartWith("0");
     }
 
@@ -322,8 +322,8 @@ public class VisionCarteraGen2Tests : BunitContext
 
         cut.FindAll(".rejilla-kpis-criticos .tarjeta-metrica").Select(Metrica).Should().Equal(
             ("Documentos vencidos", "21", "En 2 de 3 organizaciones"),
-            ("Urgentes", "9", "Según el umbral urgente de cada organización"),
-            ("Próximos a vencer", "17", "Según el umbral próximo de cada organización"),
+            ("Por vencer (urgente)", "9", "Según el aviso urgente de cada organización"),
+            ("Por vencer", "17", "Según el aviso de «Por vencer» de cada organización"),
             // (96×64 + 74×100 + 36×30) / 194 = 75; la media simple de 96, 74 y 36 sería 68.
             ("Cumplimiento documental promedio", "75%", "Ponderada por volumen de documentos"),
             ("Trabajadores bloqueados", "0", "En ninguna organización"));
@@ -575,7 +575,7 @@ public class VisionCarteraGen2Tests : BunitContext
         var grupos = cut.FindAll("svg.reparto-riesgo-grafico g.barra-organizacion");
         grupos.Should().HaveCount(3);
         grupos[0].QuerySelector("rect.barra-vencidos title")!.TextContent.Should().Be($"{NombreA}: 12 documentos vencidos");
-        grupos[0].QuerySelector("rect.barra-urgentes title")!.TextContent.Should().Be($"{NombreA}: 5 documentos urgentes, dentro de su umbral urgente");
+        grupos[0].QuerySelector("rect.barra-urgentes title")!.TextContent.Should().Be($"{NombreA}: 5 documentos por vencer, dentro de su aviso urgente");
         grupos[2].QuerySelectorAll("rect").Should().BeEmpty();
         grupos[2].TextContent.Should().Contain("sin riesgo");
 
@@ -604,8 +604,8 @@ public class VisionCarteraGen2Tests : BunitContext
         var figura = cut.Find("figure.reparto-riesgo");
         var titulo = cut.Find($"#{figura.GetAttribute("aria-labelledby")}");
         Texto(titulo).Should().Be("Reparto del riesgo entre las 3 organizaciones");
-        Texto(cut.Find("table.reparto-riesgo-datos caption")).Should().Be("Documentos vencidos y urgentes por organización");
-        cut.FindAll("table.reparto-riesgo-datos thead th").Select(Texto).Should().Equal("Organización", "Vencidos", "Urgentes");
+        Texto(cut.Find("table.reparto-riesgo-datos caption")).Should().Be("Documentos vencidos y por vencer (urgente) por organización");
+        cut.FindAll("table.reparto-riesgo-datos thead th").Select(Texto).Should().Equal("Organización", "Vencidos", "Por vencer (urgente)");
 
         TablaDelGrafico(cut).Should().Equal(
             (NombreA, "12", "5"), (NombreB, "9", "4"), (NombrePropio, "0", "0"));
@@ -632,7 +632,7 @@ public class VisionCarteraGen2Tests : BunitContext
             celdas.Should().HaveCount(5);
             celdas[0].HasAttribute("data-etiqueta").Should().BeFalse("la organización encabeza la ficha: no lleva etiqueta");
             celdas[1].GetAttribute("data-etiqueta").Should().Be("Vencidos");
-            celdas[2].GetAttribute("data-etiqueta").Should().Be("Urgentes");
+            celdas[2].GetAttribute("data-etiqueta").Should().Be("Por vencer (urgente)");
             celdas[3].GetAttribute("data-etiqueta").Should().Be("Cumplimiento documental");
             celdas[4].ClassList.Should().Contain("celda-accion-organizacion");
             celdas[4].QuerySelector("form button[type=submit]").Should().NotBeNull("la acción de cambiar de organización sigue en su celda");
@@ -640,7 +640,7 @@ public class VisionCarteraGen2Tests : BunitContext
 
         var lienzo = cut.Find("figure.reparto-riesgo .reparto-riesgo-lienzo");
         lienzo.GetAttribute("tabindex").Should().Be("0", "una región con scroll debe poder recorrerse con teclado");
-        lienzo.GetAttribute("aria-label").Should().Be("Documentos vencidos y urgentes por organización");
+        lienzo.GetAttribute("aria-label").Should().Be("Documentos vencidos y por vencer (urgente) por organización");
         var svg = lienzo.QuerySelector("svg.reparto-riesgo-grafico")!;
         svg.GetAttribute("style").Should().Be("min-width: 276px", "tres organizaciones × 92 unidades: el SVG no se encoge por debajo de su escala 1:1");
         svg.GetAttribute("viewBox").Should().Be("0 0 276 120");
@@ -659,7 +659,7 @@ public class VisionCarteraGen2Tests : BunitContext
         verde.TextContent.Should().StartWith("1");
 
         var riesgo = cut.Find(".pulso-en-riesgo");
-        riesgo.GetAttribute("aria-label").Should().Be("30 documentos en riesgo: 21 vencidos más 9 urgentes.");
+        riesgo.GetAttribute("aria-label").Should().Be("30 documentos en riesgo: 21 vencidos más 9 por vencer (urgente).");
         riesgo.TextContent.Should().StartWith("30");
     }
 

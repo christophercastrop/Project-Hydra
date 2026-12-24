@@ -214,7 +214,7 @@
     <value>Requiere actuación</value>
   </data>
   <data name="SeveridadProximo" xml:space="preserve">
-    <value>Próximo</value>
+    <value>Por vencer</value>
   </data>
   <data name="SeveridadSeguimiento" xml:space="preserve">
     <value>Seguimiento</value>
@@ -301,7 +301,7 @@
     <value>{0} en calendario</value>
   </data>
   <data name="TipoProximo" xml:space="preserve">
-    <value>Próximo</value>
+    <value>Por vencer</value>
   </data>
   <data name="TipoEnPlataforma" xml:space="preserve">
     <value>En plataforma</value>
