@@ -1525,6 +1525,10 @@
   <data name="NombrePorTipo" xml:space="preserve"><value>Contrato {0}</value></data>
   <data name="ContratoGeneral" xml:space="preserve"><value>Contrato general</value></data>
   <data name="VariasEmpresas" xml:space="preserve"><value>{0} Empresas contratistas</value></data>
+  <data name="GeneralUnaSuspendida" xml:space="preserve"><value>{0} suspendida</value></data>
+  <data name="GeneralVariasSuspendidas" xml:space="preserve"><value>{0} suspendidas</value></data>
+  <data name="GeneralUnaPendiente" xml:space="preserve"><value>{0} pendiente de confirmar</value></data>
+  <data name="GeneralVariasPendientes" xml:space="preserve"><value>{0} pendientes de confirmar</value></data>
   <data name="GeneralUnaSinVincular" xml:space="preserve"><value>{0} Empresa contratista sin vincular</value></data>
   <data name="GeneralVariasSinVincular" xml:space="preserve"><value>{0} Empresas contratistas sin vincular</value></data>
   <data name="BotonDarDeAltaContrato" xml:space="preserve"><value>Dar de alta contrato</value></data>

@@ -341,6 +341,27 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     private static DatosFilaContratoAccesoDto NombresDeAndamios(Guid contratoId) =>
         new(contratoId, "Andamios Aragón S.L.", "B10380186", "Planta Zaragoza Norte", "Logística Delta Sur S.A.");
 
+    /// <summary>La fila enseña el estado del conjunto; el de una Empresa contratista en otro no se pierde.</summary>
+    [Fact]
+    public void Un_contrato_general_avisa_de_la_Empresa_contratista_que_esta_en_otro_estado()
+    {
+        var (primero, segundo) = GeneralDeDosEmpresas();
+        var mediador = Preparar(primero, segundo with { Estado = EstadoContratoAcceso.Suspendido });
+        mediador.NombresPorContrato[segundo.Id] = NombresDeAndamios(segundo.Id);
+
+        var cut = Cargada(Render<ContratosAccesoLista>());
+
+        cut.Find("tbody tr td.col-estado").TextContent.Should().Contain("Activo").And.Contain("1 suspendida");
+        cut.FindAll("[data-pieza=estado-correcto]").Should().BeEmpty("hay algo que atender");
+        var franja = cut.FindComponent<FranjaEstado>().Instance;
+        franja.TotalTodos.Should().Be(1, "es un solo contrato aunque cuente en dos estados");
+        franja.Recuentos.Should().BeEquivalentTo(new Dictionary<string, int> { ["Activo"] = 1, ["Suspendido"] = 1 });
+        cut.InvokeAsync(() => franja.ValorChanged.InvokeAsync(nameof(EstadoContratoAcceso.Suspendido)));
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().ContainSingle("se encuentra por el estado de cualquiera de ellas"));
+        cut.InvokeAsync(() => franja.ValorChanged.InvokeAsync(nameof(EstadoContratoAcceso.PendienteDeConfirmar)));
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().BeEmpty());
+    }
+
     [Fact]
     public async Task Un_contrato_general_es_una_sola_fila_con_todas_sus_Empresas_contratistas()
     {

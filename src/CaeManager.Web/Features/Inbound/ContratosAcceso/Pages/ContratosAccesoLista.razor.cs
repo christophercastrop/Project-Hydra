@@ -30,6 +30,7 @@ public partial class ContratosAccesoLista
     private IReadOnlyList<ContratoAccesoGrupo> _todos = [];
     private IReadOnlyList<ContratoAccesoGrupo> _visibles = [];
     private IReadOnlyDictionary<string, int> _recuentos = new Dictionary<string, int>();
+    private int _totalSinEstado;
     private IReadOnlyList<OpcionEstado> _opcionesEmpresa = [];
     private IReadOnlyList<OpcionEstado> _opcionesCentro = [];
     private IReadOnlyList<OpcionEstado> _opcionesTipo = [];
@@ -208,10 +209,12 @@ public partial class ContratosAccesoLista
     }
 
     // Los recuentos de la franja no aplican el filtro de estado: cada cifra dice cuántos contratos quedarían al marcar solo ese.
+    // Un contrato general con Empresas contratistas en estados distintos cuenta en cada uno, y una sola vez en el total.
     private void Recalcular()
     {
         var sinEstado = ListadoContratosAcceso.FiltrarSinEstado(_todos, Filtro, Textos);
-        _recuentos = sinEstado.GroupBy(g => g.Contrato.Estado.ToString()).ToDictionary(g => g.Key, g => g.Count());
+        _recuentos = sinEstado.SelectMany(g => g.Estados).GroupBy(e => e.ToString()).ToDictionary(g => g.Key, g => g.Count());
+        _totalSinEstado = sinEstado.Count;
         _visibles = ListadoContratosAcceso.FiltrarPorEstadoYOrdenar(sinEstado, _estado);
         _numeroPagina = Math.Min(_numeroPagina, TotalPaginas);
     }

@@ -25,6 +25,15 @@ public sealed record ContratoAccesoGrupo(ContratoAccesoFila Principal, IReadOnly
 
     public int EmpresasSinVincular => Filas.Count(f => f.Contrato.EstaAbierto && !f.Contrato.Vinculado);
 
+    /// <summary>
+    /// El estado del conjunto y, en un contrato general, los de las Empresas contratistas que siguen en él y están en otro: por
+    /// todos ellos se encuentra y se cuenta el contrato.
+    /// </summary>
+    public IReadOnlyList<EstadoContratoAcceso> Estados { get; } =
+        [.. Filas.Where(f => f.Contrato.EstaAbierto).Select(f => f.Contrato.Estado).Prepend(Principal.Contrato.Estado).Distinct()];
+
+    public int EmpresasEn(EstadoContratoAcceso estado) => Filas.Count(f => f.Contrato.EstaAbierto && f.Contrato.Estado == estado);
+
     private static IReadOnlyList<ContratoAccesoFila> EmpresasDe(IReadOnlyList<ContratoAccesoFila> filas)
     {
         var abiertas = filas.Where(f => f.Contrato.EstaAbierto).ToList();
@@ -91,7 +100,7 @@ public static class ListadoContratosAcceso
     public static IReadOnlyList<ContratoAccesoGrupo> FiltrarPorEstadoYOrdenar(IEnumerable<ContratoAccesoGrupo> grupos, string? estado)
     {
         var estados = SeleccionEstados.Separar(estado);
-        return grupos.Where(g => estados.Count == 0 || estados.Contains(g.Contrato.Estado.ToString()))
+        return grupos.Where(g => estados.Count == 0 || g.Estados.Any(e => estados.Contains(e.ToString())))
             .OrderBy(g => ContratoAccesoUi.RangoDeOrden(g.Contrato.Estado))
             .ThenBy(g => g.Contrato.FechaFin ?? DateOnly.MaxValue)
             .ThenBy(g => g.Empresas[0].EmpresaNombre, StringComparer.CurrentCultureIgnoreCase)
@@ -129,16 +138,30 @@ public static class ListadoContratosAcceso
         var contrato = grupo.Contrato;
         if (contrato.EstaAbierto && contrato.VencidoSinCierre)
             return textos["EstadoMotivoFinSuperado"].Value;
+        List<string> motivos = [];
+        if (EnOtroEstado(EstadoContratoAcceso.Suspendido) is > 0 and var suspendidas)
+            motivos.Add(textos[suspendidas == 1 ? "GeneralUnaSuspendida" : "GeneralVariasSuspendidas", suspendidas].Value);
+        if (EnOtroEstado(EstadoContratoAcceso.PendienteDeConfirmar) is > 0 and var pendientes)
+            motivos.Add(textos[pendientes == 1 ? "GeneralUnaPendiente" : "GeneralVariasPendientes", pendientes].Value);
         if (grupo.EmpresasSinVincular is > 0 and var sinVincular)
-            return !grupo.EsGeneral ? textos["VincSinVincular"].Value
-                : textos[sinVincular == 1 ? "GeneralUnaSinVincular" : "GeneralVariasSinVincular", sinVincular].Value;
+            motivos.Add(!grupo.EsGeneral ? textos["VincSinVincular"].Value
+                : textos[sinVincular == 1 ? "GeneralUnaSinVincular" : "GeneralVariasSinVincular", sinVincular].Value);
+        if (motivos.Count > 0)
+            return string.Join(" · ", motivos);
         return contrato.Estado == EstadoContratoAcceso.PendienteDeConfirmar ? textos["EstadoMotivoEsperaContratista"].Value : null;
+
+        int EnOtroEstado(EstadoContratoAcceso estado) => estado == contrato.Estado ? 0 : grupo.EmpresasEn(estado);
     }
+
+    /// <summary>El estado del contrato; si sus Empresas contratistas están en estados distintos, el de cada una.</summary>
+    public static string EstadoPorEmpresa(ContratoAccesoGrupo grupo, IStringLocalizer<TextosContratosAcceso> textos) =>
+        grupo.Estados.Count == 1 ? textos[ContratoAccesoUi.ClaveEstado(grupo.Contrato.Estado)].Value
+            : string.Join(", ", grupo.Empresas.Select(f => $"{EmpresaDe(f, textos)}: {textos[ContratoAccesoUi.ClaveEstado(f.Contrato.Estado)].Value}"));
 
     /// <summary>Lo correcto va sin pastilla: un contrato Activo del que no hay nada pendiente.</summary>
     public static bool EsCorrecto(ContratoAccesoGrupo grupo) =>
         grupo.Contrato.Estado == EstadoContratoAcceso.Activo && !grupo.Contrato.VencidoSinCierre
-        && grupo.EmpresasSinVincular == 0;
+        && grupo.EmpresasSinVincular == 0 && grupo.Estados.Count == 1;
 
     public static TonoBadge Tono(ContratoAccesoGrupo grupo) =>
         grupo.Contrato.Estado == EstadoContratoAcceso.Activo && !EsCorrecto(grupo)

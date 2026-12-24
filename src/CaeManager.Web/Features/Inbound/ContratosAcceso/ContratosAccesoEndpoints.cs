@@ -78,7 +78,7 @@ public static class ContratosAccesoEndpoints
                 LibroDeListado.Fecha(contrato.FechaInicio),
                 LibroDeListado.Fecha(contrato.FechaFin),
                 string.Join(" · ", ListadoContratosAcceso.Limites(grupo, textos)),
-                textos[ContratoAccesoUi.ClaveEstado(contrato.Estado)].Value,
+                ListadoContratosAcceso.EstadoPorEmpresa(grupo, textos),
                 ListadoContratosAcceso.Motivo(grupo, textos) ?? "",
             ];
         }

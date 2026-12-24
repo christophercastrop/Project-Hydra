@@ -47,7 +47,7 @@
                 <PastillaFiltroBuscable Etiqueta="@Textos["FiltroTipo"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_tipo"
                                         ValorChanged="CambiarTipo" Opciones="_opcionesTipo" />            </div>
 
-            <FranjaEstado Opciones="OpcionesEstadoConFilas" Valor="@_estado" ValorChanged="CambiarEstado" Recuentos="_recuentos" CifraDetras="true"
+            <FranjaEstado Opciones="OpcionesEstadoConFilas" Valor="@_estado" ValorChanged="CambiarEstado" Recuentos="_recuentos" TotalTodos="_totalSinEstado" CifraDetras="true"
                           EtiquetaAccesible="@Textos["FranjaEstadoEtiqueta"]" />
 
             @if (HayFiltrosActivos)

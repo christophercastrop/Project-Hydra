@@ -46,7 +46,7 @@ public class ContratosAccesoEndpointsTests
     public async Task La_descarga_exige_los_roles_de_los_listados(string rol, bool admitido)
     {
         var builder = WebApplication.CreateBuilder();
-        builder.Services.AddSingleton<IMediator>(Mediador());
+        builder.Services.AddSingleton<IMediator>(Mediador(Contratos));
         builder.Services.AddSingleton<ResolutorContratosAcceso>();
         builder.Services.AddSingleton<IRegistroExportacionService>(new Registro());
         builder.Services.AddSingleton<IStringLocalizer<TextosContratosAcceso>>(new Claves());
@@ -99,20 +99,32 @@ public class ContratosAccesoEndpointsTests
         registro.Filas.Should().Be(0);
     }
 
-    private static async Task<List<string[]>> ExportarAsync(
-        Registro registro, string? q = null, string? empresa = null, string? centro = null, string? estado = null)
+    [Fact]
+    public async Task Un_contrato_general_con_estados_distintos_lleva_el_de_cada_Empresa_contratista()
     {
-        var mediador = Mediador();
+        ContratoAccesoDto[] mixto = [Contratos[0], Contratos[1] with { Estado = EstadoContratoAcceso.Suspendido }];
+
+        var filas = await ExportarAsync(new Registro(), estado: nameof(EstadoContratoAcceso.Suspendido), contratos: mixto);
+
+        filas.Should().HaveCount(1 + 1, "se encuentra por el estado de cualquiera de ellas");
+        filas[1][8].Should().Be("Andamios Ebro: EstadoActivo, Montajes Sur: EstadoSuspendido");
+    }
+
+    private static async Task<List<string[]>> ExportarAsync(
+        Registro registro, string? q = null, string? empresa = null, string? centro = null, string? estado = null,
+        ContratoAccesoDto[]? contratos = null)
+    {
+        var mediador = Mediador(contratos ?? Contratos);
         var resultado = await ContratosAccesoEndpoints.ExportarExcelAsync(
             mediador, new ResolutorContratosAcceso(mediador), registro, new Claves(), CancellationToken.None, q, empresa, centro, null, estado);
         using var libro = new XLWorkbook(resultado.Should().BeOfType<FileStreamHttpResult>().Subject.FileStream);
         return libro.Worksheet(1).RowsUsed().Select(f => f.Cells(1, 10).Select(c => c.GetString()).ToArray()).ToList();
     }
 
-    private static MediadorPorFuncion Mediador() => new(peticion => peticion switch
+    private static MediadorPorFuncion Mediador(ContratoAccesoDto[] contratos) => new(peticion => peticion switch
     {
-        ObtenerContratosAccesoQuery => Contratos,
-        ObtenerDatosDeFilasContratoAccesoQuery => Contratos.Select(c =>
+        ObtenerContratosAccesoQuery => contratos,
+        ObtenerDatosDeFilasContratoAccesoQuery => contratos.Select(c =>
         {
             var empresa = c.EmpresaContratistaId == Andamios ? "Andamios Ebro" : "Montajes Sur";
             return new DatosFilaContratoAccesoDto(c.Id, empresa, null, c.CentroId == Norte ? "Planta Norte" : "Planta Sur", "Delta")
