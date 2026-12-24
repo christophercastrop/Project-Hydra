@@ -371,7 +371,7 @@ public class BuzonGen2Tests : BunitContext
         await cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Enviar").ClickAsync(new MouseEventArgs());
 
         mediador.Enviados.OfType<EnviarMensajeNuevoCommand>().Should().ContainSingle()
-            .Which.CuerpoHtml.Should().Be("<p>Hola,<br>falta el TC2.</p>\n<p>A &amp; B &lt;urgente&gt;</p>");
+            .Which.CuerpoHtml.Should().Be("<p>Hola,<br>falta el TC2.</p><p>A &amp; B &lt;urgente&gt;</p>");
     }
 
     private static Task<object?> RegistrarYRetener(TaskCompletionSource registrada, TaskCompletionSource<object?> respuesta)
