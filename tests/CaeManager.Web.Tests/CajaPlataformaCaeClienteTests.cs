@@ -308,6 +308,23 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
         var cut = Montar(mediador);
         AbrirAcceso(cut);
         cut.Find("input[type=password]").Input("clave-ficticia");
+        cut.Find("input[type=password]").Blur();
+
+        Guardar(cut);
+
+        await cut.WaitForAssertionAsync(() => mediador.Enviadas.OfType<GuardarAccesoPlataformaCaeCommand>().Should().ContainSingle()
+            .Which.Should().Match<GuardarAccesoPlataformaCaeCommand>(c => c.Usuario == null && c.Contrasena == "clave-ficticia"), Plazo);
+    }
+
+    [Fact]
+    public async Task En_un_acceso_sin_usuario_guardar_la_contrasena_envia_el_usuario_nulo()
+    {
+        var mediador = new MediatorFalso();
+        mediador.Accesos = [mediador.Accesos![0] with { Usuario = null }];
+        var cut = Montar(mediador);
+        AbrirAcceso(cut);
+        cut.Find("input[type=password]").Input("clave-ficticia");
+        cut.Find("input[type=password]").Blur();
 
         Guardar(cut);
 
@@ -324,6 +341,7 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
         var cut = Montar(mediador);
         AbrirAcceso(cut);
         cut.Find("input").Input(escrito);
+        cut.Find("input").Blur();
 
         Guardar(cut);
 
@@ -338,12 +356,14 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
         var cut = Montar(mediador);
         AbrirAcceso(cut);
         cut.Find("input").Input("usuario-nuevo");
+        cut.Find("input").Blur();
         mediador.Accesos = [mediador.Accesos![0] with { Usuario = "usuario-nuevo" }];
         Guardar(cut);
         await cut.WaitForAssertionAsync(() => cut.Find($"[data-acceso-empresa='{EmpresaId}']").TextContent.Should().Contain("usuario-nuevo"), Plazo);
 
         AbrirAcceso(cut);
         cut.Find("input").Input("b12345678");
+        cut.Find("input").Blur();
         Guardar(cut);
 
         await cut.WaitForAssertionAsync(() => mediador.Enviadas.OfType<GuardarAccesoPlataformaCaeCommand>().Should().HaveCount(2), Plazo);
