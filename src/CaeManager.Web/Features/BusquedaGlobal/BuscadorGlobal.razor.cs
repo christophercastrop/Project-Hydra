@@ -1413,7 +1413,7 @@ public partial class BuscadorGlobal
     /// <summary>Consulta soltada por el tope que aún no terminó: la siguiente búsqueda espera a que acabe de desenrollarse.</summary>
     private Task? _consultaAbandonada;
 
-    private async Task EsperarConTopeAsync(Task consulta, CancellationToken token, CancellationTokenSource? alVencer = null)
+    private async Task EsperarConTopeAsync(Task consulta, CancellationToken token, CancellationTokenSource? propio = null)
     {
         try
         {
@@ -1421,13 +1421,15 @@ public partial class BuscadorGlobal
         }
         catch (TimeoutException)
         {
-            alVencer?.Cancel();
+            propio?.Cancel();
             _consultaAbandonada = Observar(consulta);
             throw;
         }
         catch (OperationCanceledException)
         {
-            // Superada o cancelada: no se espera por ella, pero su fallo tardío no puede quedar sin observar.
+            // Superada o cancelada: no se espera por ella, pero su fallo tardío no puede quedar sin observar. El token
+            // enlazado se cancela aquí: quien llama lo libera al salir, quizá antes de que le llegue la cancelación.
+            propio?.Cancel();
             _ = Observar(consulta);
             throw;
         }

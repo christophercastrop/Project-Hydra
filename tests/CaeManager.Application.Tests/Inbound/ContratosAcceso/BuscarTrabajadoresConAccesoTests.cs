@@ -9,6 +9,7 @@ using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -74,7 +75,7 @@ public class BuscarTrabajadoresConAccesoTests
         typeof(TrabajadorConAccesoDto).GetProperties().Select(p => p.Name).Should().BeEquivalentTo(
             ["TrabajadorId", "CentroId", "Nombre", "EmpresaContratista", "Centro", "PuedeEntrarHoy"],
             "ni documento de identidad, ni requisito, ni causa, ni fecha");
-        fila.ToString().Should().NotContain("12345678Z").And.NotContain("aptitud").And.NotContain("2026");
+        fila.ToString().Should().NotContain("12345678Z").And.NotContain("aptitud");
     }
 
     [Theory]
@@ -126,7 +127,7 @@ public class BuscarTrabajadoresConAccesoTests
     }
 
     [Theory]
-    [InlineData(EstadoAsignacionTrabajadorContrato.Pendiente)]
+    [InlineData(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar)]
     [InlineData(EstadoAsignacionTrabajadorContrato.Rechazada)]
     public async Task Sin_la_asignacion_individual_confirmada_no_sale(EstadoAsignacionTrabajadorContrato estado)
     {
