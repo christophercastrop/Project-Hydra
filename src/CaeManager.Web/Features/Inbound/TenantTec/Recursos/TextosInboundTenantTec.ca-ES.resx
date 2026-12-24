@@ -1550,7 +1550,7 @@
   <data name="ReqQuitarBusqueda" xml:space="preserve"><value>Treu la cerca</value></data>
   <data name="ReqQuitarFiltro" xml:space="preserve"><value>Treu el filtre: {0}</value></data>
   <data name="SbVencimientoAntesDeEmision" xml:space="preserve"><value>La data de venciment ({0}) és anterior a la d’emissió ({1}). Corregeix les dates.</value></data>
-  <data name="SbVencimientoAyuda" xml:space="preserve"><value>Si aquest tipus de document calcula el venciment a partir de l’emissió, s’aplica el calculat i no el que escriguis aquí.</value></data>
+  <data name="SbVencimientoAyuda" xml:space="preserve"><value>Si aquest tipus de document calcula el venciment a partir de l’emissió, s’aplica la data que arribi abans: la calculada o la que escriguis aquí.</value></data>
   <data name="ReqEtiquetaVistas" xml:space="preserve">
     <value>Vistes de requeriments</value>
   </data>

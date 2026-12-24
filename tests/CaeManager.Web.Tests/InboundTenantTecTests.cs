@@ -542,6 +542,26 @@ public sealed class InboundTenantTecTests : BunitContext
         BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("es-ES", "Si este tipo de documento calcula el vencimiento a partir de la emisión, se aplica la fecha que llegue antes: la calculada o la que escribas aquí.")]
+    [InlineData("ca-ES", "Si aquest tipus de document calcula el venciment a partir de l’emissió, s’aplica la data que arribi abans: la calculada o la que escriguis aquí.")]
+    public void La_ayuda_del_vencimiento_dice_que_vale_la_fecha_que_llegue_antes(string cultura, string ayuda)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+        try
+        {
+            var cut = PrepararSubida(new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)),
+                new RequerimientosDoble(true, Datos()));
+
+            cut.Find("[data-ayuda-vencimiento]").TextContent.Trim().Should().Be(ayuda);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
     private static void EscribirEmision(IRenderedComponent<IComponent> cut, string fecha = "2024-01-02") =>
         cut.FindAll(".sub-campos input")[0].Input(fecha);
 
