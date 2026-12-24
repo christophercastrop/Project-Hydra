@@ -133,6 +133,11 @@ public class ContrasteDeComponentesPorTemaTests
         new("Badge tolerancia (En tolerancia)", Badge, [".badge-tolerancia"]),
         new("Badge info", Badge, [".badge-info"]),
 
+        // ---- Estado como texto suelto en una fila: el peor fondo es la fila bajo el puntero ----
+        new("Vigencia sin confirmar sobre la fila bajo el puntero", ListPage, [".celda-documento-vigencia-sin-confirmar"],
+            FondoSiFalta: "var(--color-fila-hover)"),
+        new("Indicador de plataforma en tolerancia", ListPage, [".indicador-talveg[data-estado=\"Tolerancia\"]"]),
+
         // ---- Chips ----
         new("Chip de filtro activo", ListPage, [".chip-filtro"]),
         new("Quitar del chip de filtro", ListPage, [".chip-filtro-quitar"], FondoSiFalta: "var(--color-surface-hover)"),

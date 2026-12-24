@@ -17,6 +17,8 @@
     display: flex; align-items: center; gap: 8px; max-width: 260px; height: 44px; padding: 0 12px;
     border: 1px solid var(--color-border-control); border-radius: 10px; background: var(--color-surface);
 }
+/* El campo no lleva contorno propio: el foco lo enseña la caja entera. */
+.tarifas-precio:focus-within { outline: var(--border-focus); outline-offset: 2px; }
 .tarifas-precio[data-invalido="true"] { border-color: var(--color-danger-500); }
 .tarifas-precio input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font-size: 15px; line-height: 20px; font-weight: 500; color: var(--color-text); }
 .tarifas-precio input:disabled { opacity: .55; }

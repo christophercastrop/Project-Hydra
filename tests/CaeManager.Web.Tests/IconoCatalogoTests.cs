@@ -75,6 +75,34 @@ public class IconoCatalogoTests : BunitContext
         vacios.Should().BeEmpty("un icono registrado sin geometría es un hueco que da verde y no dibuja");
     }
 
+    // Nombres escritos como literal en el marcado: <Icono Nombre="x">, NombreIcono="x".
+    // Los que salen de una expresión de C# no se ven desde aquí.
+    private static readonly Regex UsoLiteral = new(
+        "(?:<Icono\\b[^>]*?\\sNombre|\\sNombreIcono)=\"(?<nombre>[^\"@]+)\"");
+
+    [Fact]
+    public void Ninguna_pantalla_pide_un_icono_que_no_existe()
+    {
+        var catalogo = NombresDelCatalogo().ToHashSet();
+        var web = Path.Combine(RaizDelRepositorio(), "src", "CaeManager.Web");
+        var usos = Directory.EnumerateFiles(web, "*.razor", SearchOption.AllDirectories)
+            .SelectMany(f => UsoLiteral.Matches(File.ReadAllText(f))
+                .Select(m => (Fichero: Path.GetFileName(f), Nombre: m.Groups["nombre"].Value)))
+            .ToList();
+
+        usos.Count.Should().BeGreaterThan(100, "si el patrón deja de casar, el test no comprobaría nada");
+        usos.Where(u => !catalogo.Contains(u.Nombre)).Should().BeEmpty("ese icono saldría en blanco");
+    }
+
+    [Fact]
+    public void En_tolerancia_no_comparte_icono_con_por_vencer()
+    {
+        string Dibujo(TonoBadge tono) => Render<Badge>(p => p
+            .Add(x => x.Tono, tono).Add(x => x.ConIcono, true)).Find("svg").InnerHtml;
+
+        Dibujo(TonoBadge.Tolerancia).Should().NotBe(Dibujo(TonoBadge.Advertencia));
+    }
+
     private static List<string> NombresDelCatalogo()
     {
         var ruta = Path.Combine(RaizDelRepositorio(), "src", "CaeManager.Web", "Components", "DesignSystem", "Icono.razor");

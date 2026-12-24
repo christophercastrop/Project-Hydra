@@ -122,7 +122,7 @@
                                                             <span class="dpe-requisito">@p.Requisito</span>
                                                             <span class="inbound-secundario">@Sujeto(p.Sujeto, p.Trabajador)</span>
                                                             @{ var (causa, motivoCausa) = CausaDe(p); }
-                                                            <EstadoFila Tono="@(p.EnTolerancia ? TonoBadge.Advertencia : TonoBadge.Peligro)" Texto="@causa" Motivo="@motivoCausa" />
+                                                            <EstadoFila Tono="@(p.EnTolerancia ? TonoBadge.Tolerancia : TonoBadge.Peligro)" Texto="@causa" Motivo="@motivoCausa" />
                                                         </li>
                                                     }
                                                 </ul>
