@@ -12,6 +12,7 @@ using CaeManager.Application.Plantillas.Commands.IniciarLoteGeneracionDocumentos
 using CaeManager.Application.Plantillas.Commands.ProcesarItemLoteGeneracion;
 using CaeManager.Application.Plantillas.Queries.DetectarCamposPlantilla;
 using CaeManager.Application.Plantillas.Queries.ObtenerLoteGeneracionDocumentos;
+using CaeManager.Application.Plantillas.Queries.ObtenerLotesEnCursoDeVersion;
 using CaeManager.Application.Plantillas.Queries.ObtenerPlantillaDocumentoVersion;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector;
@@ -245,6 +246,9 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
     private readonly HashSet<Guid> _trabajadoresSeleccionadosLote = [];
     private List<ItemLoteEstado> _itemsLote = [];
     private bool _procesandoLote;
+
+    // Los lotes de esta versión que se quedaron con documentos por generar: se ofrecen para continuarlos.
+    private IReadOnlyList<LoteEnCursoDto> _lotesEnCurso = [];
     private int TotalCompletadosLote => _itemsLote.Count(i => i.Estado == EstadoItemGeneracion.Completado);
     private int TotalConAvisosLote => _itemsLote.Count(i => i.Estado == EstadoItemGeneracion.CompletadoConAvisos);
     private int TotalFallidosLote => _itemsLote.Count(i => i.Estado == EstadoItemGeneracion.Fallido);
@@ -655,6 +659,9 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
         _empresasDisponibles = [];
         _valoresManualesPorIdReal.Clear();
         _trabajadoresSeleccionadosLote.Clear();
+        _itemsLote = [];
+        _lotesEnCurso = [];
+        _procesandoLote = false;
     }
 
     private async Task CargarOpcionesGeneracionAsync(int carga)
@@ -668,6 +675,9 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
                 var trabajadores = await Mediator.Send(new ObtenerTrabajadoresParaSelectorQuery(AlcanceSelectorTrabajadores.Cartera), _ciclo.Token);
                 if (!EsVigente(carga)) return;
                 _trabajadoresDisponibles = trabajadores;
+                var lotesEnCurso = await Mediator.Send(new ObtenerLotesEnCursoDeVersionQuery(_versionIdActual!.Value), _ciclo.Token);
+                if (!EsVigente(carga)) return;
+                _lotesEnCurso = lotesEnCurso;
                 break;
             case AmbitoAplicacion.Empresa:
                 var empresas = await Mediator.Send(new ObtenerEmpresasParaSelectorQuery(), _ciclo.Token);
@@ -804,6 +814,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
     {
         if (!PuedeGenerarLote || _versionIdActual is not { } versionId) return;
 
+        var carga = _cargaVigente;
         _procesandoLote = true;
         _itemsLote = [];
         StateHasChanged();
@@ -818,6 +829,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
             var trabajadorIds = _trabajadoresSeleccionadosLote.ToList();
             var resultado = await Mediator.Send(new IniciarLoteGeneracionDocumentosCommand(
                 versionId, trabajadorIds, _centroIdGeneracion, valoresManuales.Count == 0 ? null : valoresManuales));
+            if (!EsVigente(carga)) return;
 
             if (resultado.EsFallido)
             {
@@ -835,31 +847,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
             _instantanea.Fijar(enviado);
             StateHasChanged();
 
-            foreach (var item in _itemsLote)
-            {
-                var resultadoItem = await Mediator.Send(new ProcesarItemLoteGeneracionCommand(item.ItemId));
-                var progreso = await Mediator.Send(new ObtenerLoteGeneracionDocumentosQuery(resultado.Valor.LoteId));
-                if (progreso.EsExitoso)
-                {
-                    var actualizado = progreso.Valor.Items.FirstOrDefault(i => i.ItemId == item.ItemId);
-                    if (actualizado is not null)
-                    {
-                        item.Estado = actualizado.Estado;
-                        item.Error = actualizado.Error;
-                    }
-                }
-                else if (resultadoItem.EsFallido)
-                {
-                    item.Estado = EstadoItemGeneracion.Fallido;
-                    item.Error = resultadoItem.Error.Mensaje;
-                }
-
-                StateHasChanged();
-            }
-
-            Toasts.Mostrar(
-                $"Lote terminado: {TotalCompletadosLote} generado(s), {TotalConAvisosLote} con avisos, {TotalFallidosLote} con error.",
-                TotalFallidosLote == 0 && TotalConAvisosLote == 0 ? TonoToast.Exito : TonoToast.Advertencia);
+            await ProcesarPendientesDelLoteAsync(resultado.Valor.LoteId, carga);
         }
         catch (FluentValidation.ValidationException ex)
         {
@@ -874,8 +862,92 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
         }
         finally
         {
-            _procesandoLote = false;
+            if (EsVigente(carga))
+                _procesandoLote = false;
         }
+    }
+
+    /// <summary>
+    /// Retoma un lote que se quedó a medias: enseña su progreso y genera solo los documentos pendientes. Los que ya
+    /// estaban hechos no se vuelven a enviar, y si otra pestaña está con el mismo lote, el servidor no repite ninguno
+    /// (ProcesarItemLoteGeneracionCommandHandler).
+    /// </summary>
+    private async Task ContinuarLoteAsync(LoteEnCursoDto lote)
+    {
+        if (_procesandoLote || _desechado) return;
+
+        var carga = _cargaVigente;
+        _procesandoLote = true;
+        try
+        {
+            var progreso = await Mediator.Send(new ObtenerLoteGeneracionDocumentosQuery(lote.LoteId), _ciclo.Token);
+            if (!EsVigente(carga)) return;
+            if (progreso.EsFallido)
+            {
+                Toasts.MostrarError(progreso.Error);
+                return;
+            }
+
+            _lotesEnCurso = _lotesEnCurso.Where(l => l.LoteId != lote.LoteId).ToList();
+            _itemsLote = progreso.Valor.Items.Select(i => new ItemLoteEstado
+            {
+                ItemId = i.ItemId,
+                TrabajadorId = i.TrabajadorId,
+                TrabajadorNombre = i.TrabajadorNombreCompleto,
+                Estado = i.Estado,
+                Error = i.Error,
+            }).ToList();
+
+            // Pasar a la vista de lote lo hace la pantalla, no quien la usa: no cuenta como cambio sin guardar.
+            var sinCambios = !HayCambiosSinGuardar;
+            _modoLote = true;
+            if (sinCambios)
+                FijarInstantaneaFormulario();
+            StateHasChanged();
+
+            await ProcesarPendientesDelLoteAsync(lote.LoteId, carga);
+        }
+        finally
+        {
+            if (EsVigente(carga))
+                _procesandoLote = false;
+        }
+    }
+
+    /// <summary>
+    /// Genera uno a uno los pendientes de <see cref="_itemsLote"/>. Se detiene al salir de la página o al cargar otra
+    /// versión: lo que falte queda pendiente y se ofrece al volver.
+    /// </summary>
+    private async Task ProcesarPendientesDelLoteAsync(Guid loteId, int carga)
+    {
+        foreach (var item in _itemsLote.Where(i => i.Estado == EstadoItemGeneracion.Pendiente).ToList())
+        {
+            if (!EsVigente(carga)) return;
+            var resultadoItem = await Mediator.Send(new ProcesarItemLoteGeneracionCommand(item.ItemId));
+            if (!EsVigente(carga)) return;
+            var progreso = await Mediator.Send(new ObtenerLoteGeneracionDocumentosQuery(loteId));
+            if (!EsVigente(carga)) return;
+            if (progreso.EsExitoso)
+            {
+                var actualizado = progreso.Valor.Items.FirstOrDefault(i => i.ItemId == item.ItemId);
+                if (actualizado is not null)
+                {
+                    item.Estado = actualizado.Estado;
+                    item.Error = actualizado.Error;
+                }
+            }
+            else if (resultadoItem.EsFallido)
+            {
+                item.Estado = EstadoItemGeneracion.Fallido;
+                item.Error = resultadoItem.Error.Mensaje;
+            }
+
+            StateHasChanged();
+        }
+
+        Toasts.Mostrar(
+            $"Lote terminado: {TotalCompletadosLote} generado(s), {TotalConAvisosLote} con avisos, {TotalFallidosLote} con error.",
+            TotalFallidosLote == 0 && TotalConAvisosLote == 0 ? TonoToast.Exito : TonoToast.Advertencia);
     }
 
     /// <summary>

@@ -764,4 +764,22 @@
   <data name="PlantillasCentroSinPropietarioAyuda" xml:space="preserve">
     <value>Tria abans a qui pertany el document per veure els seus centres.</value>
   </data>
+  <data name="PlantillasLoteEnCursoTexto" xml:space="preserve">
+    <value>El lot del {0} té {1} de {2} documents per generar.</value>
+  </data>
+  <data name="PlantillasLoteContinuarAccion" xml:space="preserve">
+    <value>Continuar la generació</value>
+  </data>
+  <data name="PlantillasLoteSalirTitulo" xml:space="preserve">
+    <value>El lot s'està generant</value>
+  </data>
+  <data name="PlantillasLoteSalirMensaje" xml:space="preserve">
+    <value>Si surts, la generació s'atura. Els documents que faltin es poden generar en tornar a obrir aquesta plantilla.</value>
+  </data>
+  <data name="PlantillasLoteSalirSeguir" xml:space="preserve">
+    <value>Continuar generant</value>
+  </data>
+  <data name="PlantillasLoteSalirDetener" xml:space="preserve">
+    <value>Sortir i aturar la generació</value>
+  </data>
 </root>

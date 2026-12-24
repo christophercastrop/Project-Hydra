@@ -294,6 +294,15 @@
                 {
                     <Tarjeta Titulo="Generar documento">
                         <div class="editor-plantilla-panel">
+                            @foreach (var lote in _lotesEnCurso)
+                            {
+                                <div class="editor-plantilla-grupo-campo" data-testid="lote-en-curso" @key="lote.LoteId">
+                                    <p class="editor-plantilla-texto-atenuado">@TextosDocumentos["PlantillasLoteEnCursoTexto", lote.CreadoEnUtc.EnHoraPeninsular().ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture), lote.ItemsPendientes, lote.TotalItems]</p>
+                                    <div>
+                                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => ContinuarLoteAsync(lote)" Deshabilitado="_procesandoLote">@TextosDocumentos["PlantillasLoteContinuarAccion"]</Boton>
+                                    </div>
+                                </div>
+                            }
                             @if (_ambitoAplicacion == AmbitoAplicacion.Trabajador)
                             {
                                 <div class="editor-plantilla-modo-generacion" role="radiogroup" aria-label="A cuántos se genera">
@@ -497,7 +506,12 @@
                      TextoBotonConfirmar="Sí, eliminar"
                      OnConfirmar="ConfirmarEliminarElemento" />
 
-<AvisoCambiosSinGuardar HayCambios="() => HayCambiosSinGuardar" />
+@* Mientras se genera un lote, salir lo detiene: el mismo aviso pregunta, con sus propios textos. *@
+<AvisoCambiosSinGuardar HayCambios="() => HayCambiosSinGuardar || _procesandoLote"
+                        Titulo="@(_procesandoLote ? TextosDocumentos["PlantillasLoteSalirTitulo"].Value : null)"
+                        Mensaje="@(_procesandoLote ? TextosDocumentos["PlantillasLoteSalirMensaje"].Value : null)"
+                        TextoSeguir="@(_procesandoLote ? TextosDocumentos["PlantillasLoteSalirSeguir"].Value : null)"
+                        TextoDescartar="@(_procesandoLote ? TextosDocumentos["PlantillasLoteSalirDetener"].Value : null)" />
 
 <Modal Visible="_dialogoConfirmarVisible" VisibleChanged="CerrarDialogoConfirmar" Titulo="Confirmar la plantilla" CerrarAlHacerClicFuera="!_confirmando">
     <ChildContent>

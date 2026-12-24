@@ -26,9 +26,6 @@ public class ObtenerLotesEnCursoDeVersionQueryHandler(
 {
     public async Task<IReadOnlyList<LoteEnCursoDto>> Handle(ObtenerLotesEnCursoDeVersionQuery request, CancellationToken cancellationToken)
     {
-        if (request.PlantillaDocumentoVersionId != Guid.Empty)
-            return [];
-
         // Proyecta a propósito, como ObtenerLoteGeneracionDocumentosQuery: Soporte TALVEG no tiene ContextoJson.
         var lotes = await plantillasContext.LotesGeneracionDocumento
             .Where(l => l.PlantillaDocumentoVersionId == request.PlantillaDocumentoVersionId && l.Estado == EstadoLoteGeneracion.EnProgreso)
