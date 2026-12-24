@@ -146,11 +146,11 @@ public class CatalogoSeccionesMenuTests
     // --- «Configuración» de la validación de contratistas: panel lateral -----------------------------
 
     [Theory]
-    [InlineData(Roles.Administrador, "configuracion-requisitos configuracion-contratos configuracion-centros configuracion-usuarios")]
-    [InlineData(Roles.DireccionCae, "configuracion-requisitos configuracion-contratos configuracion-centros configuracion-usuarios")]
-    [InlineData(Roles.CoordinadorCae, "configuracion-requisitos configuracion-contratos configuracion-centros configuracion-usuarios")]
-    [InlineData(Roles.GestorCae, "configuracion-requisitos configuracion-contratos configuracion-centros")]
-    [InlineData(Roles.Consulta, "configuracion-contratos configuracion-centros")]
+    [InlineData(Roles.Administrador, "configuracion-requisitos configuracion-contratos configuracion-centros configuracion-empresas-contratistas configuracion-usuarios")]
+    [InlineData(Roles.DireccionCae, "configuracion-requisitos configuracion-contratos configuracion-centros configuracion-empresas-contratistas configuracion-usuarios")]
+    [InlineData(Roles.CoordinadorCae, "configuracion-requisitos configuracion-contratos configuracion-centros configuracion-empresas-contratistas configuracion-usuarios")]
+    [InlineData(Roles.GestorCae, "configuracion-requisitos configuracion-contratos configuracion-centros configuracion-empresas-contratistas")]
+    [InlineData(Roles.Consulta, "configuracion-contratos configuracion-centros configuracion-empresas-contratistas")]
     public void Configuracion_ofrece_a_cada_rol_solo_los_apartados_cuya_pantalla_le_abre(string rol, string esperados)
     {
         var seccion = CatalogoSeccionesMenu.Resolver("inbound/centros", null, Contexto(rol));
@@ -177,6 +177,7 @@ public class CatalogoSeccionesMenuTests
     [InlineData("configuracion-requisitos", typeof(Features.Inbound.Plantillas.Pages.PlantillasRequisitos))]
     [InlineData("configuracion-contratos", typeof(Features.Inbound.ContratosAcceso.Pages.ContratosAccesoLista))]
     [InlineData("configuracion-centros", typeof(Features.Inbound.CentroInbound.Pages.CentrosInbound))]
+    [InlineData("configuracion-empresas-contratistas", typeof(Features.Inbound.EmpresaContratista.Pages.EmpresasContratistas))]
     [InlineData("configuracion-usuarios", typeof(Features.Usuarios.Pages.Usuarios))]
     public void Los_roles_de_cada_pestana_son_exactamente_los_del_Authorize_de_su_pantalla(string id, Type pagina)
     {

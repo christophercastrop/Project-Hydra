@@ -31,11 +31,11 @@ public class PanelConfiguracionTests : BunitContext
         panel.FindAll("a[data-pestana]").Select(a => a.GetAttribute("data-pestana")!).ToArray();
 
     [Fact]
-    public void Consulta_ve_sus_dos_apartados_y_se_marca_el_de_la_pantalla()
+    public void Consulta_ve_sus_tres_apartados_y_se_marca_el_de_la_pantalla()
     {
         var panel = Pintar("inbound/centros", Roles.Consulta);
 
-        Apartados(panel).Should().Equal("configuracion-contratos", "configuracion-centros");
+        Apartados(panel).Should().Equal("configuracion-contratos", "configuracion-centros", "configuracion-empresas-contratistas");
         panel.Find("a[aria-current=page]").GetAttribute("data-pestana").Should().Be("configuracion-centros");
     }
 
@@ -48,7 +48,7 @@ public class PanelConfiguracionTests : BunitContext
     [Fact]
     public void Con_papel_Inbound_no_ofrece_Usuarios_que_la_pantalla_denegaria() =>
         Apartados(Pintar("inbound/contratos", Roles.CoordinadorCae, new AdmisionDeDestinosTests.UsuarioInbound()))
-            .Should().Equal("configuracion-requisitos", "configuracion-contratos", "configuracion-centros");
+            .Should().Equal("configuracion-requisitos", "configuracion-contratos", "configuracion-centros", "configuracion-empresas-contratistas");
 
     [Theory]
     [InlineData("clientes")]
