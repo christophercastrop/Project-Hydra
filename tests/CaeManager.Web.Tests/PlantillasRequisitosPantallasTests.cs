@@ -111,8 +111,8 @@ public class PlantillasRequisitosPantallasTests : BunitContext
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
-            await Task.Yield();
             Enviadas.Add(request);
+            await Task.Yield();
             if (request is ObtenerPlantillaRequisitosPorIdQuery porId && LecturaDetalle is { } lectura)
                 return (TResponse)(object?)(await lectura(porId))!;
             if (request is ObtenerPlantillaRequisitosPorIdQuery && CargaDetalle is { } carga)

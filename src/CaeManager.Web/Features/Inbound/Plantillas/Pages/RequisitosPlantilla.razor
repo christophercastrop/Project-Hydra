@@ -136,7 +136,7 @@
                     }
                     </tbody>
                 </table>
-                @if (Visibles.Count == 0)
+                @if (Visibles.Count == 0 && HayFiltrosActivos)
                 {
                     <p class="pl-sin-coincidencias" data-pieza="sin-coincidencias">@Textos["RequisitosSinCoincidencias"]</p>
                 }
