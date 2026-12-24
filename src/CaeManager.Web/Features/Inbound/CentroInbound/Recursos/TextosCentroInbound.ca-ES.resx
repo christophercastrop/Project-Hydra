@@ -262,13 +262,13 @@
     <value>Totes al dia</value>
   </data>
   <data name="AltaCentroAbrir" xml:space="preserve">
-    <value>Crear centre</value>
+    <value>Crear Centre</value>
   </data>
   <data name="AltaCentroTitulo" xml:space="preserve">
-    <value>Crear centre</value>
+    <value>Crear Centre</value>
   </data>
   <data name="AltaCentroGuardar" xml:space="preserve">
-    <value>Crear centre</value>
+    <value>Crear Centre</value>
   </data>
   <data name="AltaCentroCancelar" xml:space="preserve">
     <value>Cancel·lar</value>
@@ -277,7 +277,7 @@
     <value>Un centre de treball de la teva organització. Després el podràs triar en donar d'alta un contracte d'accés.</value>
   </data>
   <data name="AltaCentroNombre" xml:space="preserve">
-    <value>Nom</value>
+    <value>Nom del Centre</value>
   </data>
   <data name="AltaCentroCodigo" xml:space="preserve">
     <value>Codi (opcional)</value>
@@ -316,7 +316,7 @@
     <value>Crea el primer centre de la teva organització per poder donar d'alta un contracte d'accés.</value>
   </data>
   <data name="BuscadorCentrosPlaceholder" xml:space="preserve">
-    <value>Filtra aquesta pantalla: Centre o Client</value>
+    <value>Filtrar: Centre o Client</value>
   </data>
   <data name="FiltroTodos" xml:space="preserve">
     <value>Tots</value>
@@ -382,4 +382,5 @@
   <data name="Ficha360" xml:space="preserve"><value>Fitxa 360</value></data>
   <data name="TrabajadoresAsignados" xml:space="preserve"><value>Treballadors assignats</value></data>
   <data name="SinAsignar" xml:space="preserve"><value>Sense assignar</value></data>
+  <data name="CopiarCif" xml:space="preserve"><value>Copiar el CIF de {0}</value></data>
 </root>

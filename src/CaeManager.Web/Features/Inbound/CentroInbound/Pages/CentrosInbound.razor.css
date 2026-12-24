@@ -1,0 +1,9 @@
+/* El subtítulo va entre la cabecera y la barra de filtros, que no tiene margen superior. */
+p[data-pieza="subtitulo-centros"] {
+    margin-bottom: var(--space-3);
+}
+
+/* El motivo de un Centro es una frase («Todavía no tiene contratos de acceso») que no cabe en una línea de la columna de estado. */
+td.col-estado ::deep .estado-fila-motivo {
+    white-space: normal;
+}

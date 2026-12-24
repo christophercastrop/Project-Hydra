@@ -262,13 +262,13 @@
     <value>Todas al día</value>
   </data>
   <data name="AltaCentroAbrir" xml:space="preserve">
-    <value>Crear centro</value>
+    <value>Crear Centro</value>
   </data>
   <data name="AltaCentroTitulo" xml:space="preserve">
-    <value>Crear centro</value>
+    <value>Crear Centro</value>
   </data>
   <data name="AltaCentroGuardar" xml:space="preserve">
-    <value>Crear centro</value>
+    <value>Crear Centro</value>
   </data>
   <data name="AltaCentroCancelar" xml:space="preserve">
     <value>Cancelar</value>
@@ -277,7 +277,7 @@
     <value>Un centro de trabajo de tu organización. Después podrás elegirlo al dar de alta un contrato de acceso.</value>
   </data>
   <data name="AltaCentroNombre" xml:space="preserve">
-    <value>Nombre</value>
+    <value>Nombre del Centro</value>
   </data>
   <data name="AltaCentroCodigo" xml:space="preserve">
     <value>Código (opcional)</value>
@@ -316,7 +316,7 @@
     <value>Crea el primer centro de tu organización para poder dar de alta un contrato de acceso.</value>
   </data>
   <data name="BuscadorCentrosPlaceholder" xml:space="preserve">
-    <value>Filtrar esta pantalla: Centro o Cliente</value>
+    <value>Filtrar: Centro o Cliente</value>
   </data>
   <data name="FiltroTodos" xml:space="preserve">
     <value>Todos</value>
@@ -382,4 +382,5 @@
   <data name="Ficha360" xml:space="preserve"><value>Ficha 360</value></data>
   <data name="TrabajadoresAsignados" xml:space="preserve"><value>Trabajadores asignados</value></data>
   <data name="SinAsignar" xml:space="preserve"><value>Sin asignar</value></data>
+  <data name="CopiarCif" xml:space="preserve"><value>Copiar el CIF de {0}</value></data>
 </root>
