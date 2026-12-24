@@ -73,10 +73,11 @@ case "${args[0]:-}" in
         exit 1
         ;;
     esac
-    # `gh api [--paginate] repos/…/rules/branches/main`. La protección clásica
+    # `gh api --paginate repos/…/rules/branches/main`: sin --paginate no se
+    # reconoce, porque se perderían las reglas de la segunda página. La protección clásica
     # (`branches/main/protection`) no se simula a propósito: en el repositorio
     # real da 404, y aquí cae en "comando no reconocido" con error.
-    if [[ "$todo" == *"/rules/branches/main "* ]]; then
+    if [[ "$todo" == "api --paginate repos/"*"/rules/branches/main "* ]]; then
       siguiente "REGLAS_MAIN"; exit $?
     fi
     ;;

@@ -463,7 +463,7 @@ fase_checks() {
       fi
     done
 
-    if [[ ${#esperados[@]} -gt 0 && ${#faltan[@]} -eq 0 && ${#pendientes[@]} -eq 0 ]]; then
+    if [[ -n "$esperados_texto" && ${#faltan[@]} -eq 0 && ${#pendientes[@]} -eq 0 ]]; then
       # Releer el HEAD justo antes de declarar VERDE (Codex, P2, 2026-09-17):
       # `gh pr checks` refleja el HEAD en el momento EN QUE SE LLAMÓ, no el
       # que se leyó al principio de esta vuelta. Un push llegado entre medias
@@ -529,8 +529,8 @@ fase_merge() {
 
     # Igual que con las reglas de main (Codex, P2, 2026-09-17): un fallo real
     # de la consulta GraphQL (permisos, rate limit, red) NUNCA se propaga
-    # como "sigue esperando" indefinidamente — tras reintentos acotados es un
-    # error de ENTORNO (64), no un VEREDICTO: TIMEOUT que ocultaría la causa.
+    # como "sigue esperando" indefinidamente — tras reintentos acotados
+    # es INDETERMINADO (5), no un TIMEOUT que ocultaría la causa.
     local linea_cola
     if ! linea_cola="$(merge_queue_entry_tsv)"; then
       fallos_graphql=$((fallos_graphql + 1))
