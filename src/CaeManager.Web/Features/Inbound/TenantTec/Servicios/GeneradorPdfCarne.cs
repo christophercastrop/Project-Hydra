@@ -16,8 +16,8 @@ public sealed record TextosTarjetaCarne(
     string EmpresaContratista, string LlevaDocumento, string Pie, string Recortar);
 
 /// <summary>
-/// El nombre de la persona no cabe entero en la tarjeta con una letra que se pueda leer. Es el único dato que no se corta: el PDF
-/// no se genera y la pantalla lo dice.
+/// El nombre de la persona no cabe entero en la tarjeta. Es una protección: con la longitud que admite el dominio siempre cabe. Antes
+/// que cortarlo, el PDF no se genera y la pantalla lo dice.
 /// </summary>
 public sealed class NombreNoCabeEnElCarneException : InvalidOperationException;
 

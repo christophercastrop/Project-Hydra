@@ -12,7 +12,7 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// credencial sigue vigente, y lo dice el pie. Un texto largo baja de letra hasta el mínimo del diseño y ocupa más líneas. Si ni
 /// así cabe, se corta con puntos suspensivos y la hoja lo lleva completo junto a la tarjeta. El nombre de la persona y la fecha
 /// nunca se cortan: un nombre muy largo se lleva el sitio de la Empresa contratista, que pasa detrás, y el del puesto, y baja
-/// más de letra. Los únicos rectángulos del PDF son los módulos del QR; el resto se dibuja con trazados, para que un lector del
+/// de ese mínimo. Los únicos rectángulos del PDF son los módulos del QR; el resto se dibuja con trazados, para que un lector del
 /// PDF pueda reconstruir el código.
 /// </summary>
 public sealed class TarjetaCarne(
@@ -25,9 +25,11 @@ public sealed class TarjetaCarne(
     private const double AltoMm = 85.6;
     private const double PuntosPorMm = 72 / 25.4;
     private const double TextoMinimoMm = 2.5;
-    // Solo para el nombre de la persona que no cabe de otra forma: letras de unos 0,9 mm de alto, y de 1 mm en mayúsculas.
-    private const double NombreMinimoMm = 1.6;
-    private const double NombreMinimoEnMayusculasMm = 1.4;
+    // Hasta aquí baja el nombre de la persona sin quitar el puesto de la tarjeta.
+    private const double NombreMinimoConPuestoMm = 2;
+    // Tope de protección. Con el máximo del dominio (100 + 150 caracteres) el nombre cabe antes de llegar a él, también con las
+    // letras más anchas de la fuente y las líneas a medio llenar.
+    private const double NombreMinimoMm = 0.5;
     private const double Interlineado = 1.15;
     private const double SeparacionNombreMm = 0.6;
     private const double IzquierdaDatosMm = 23.4;
@@ -73,38 +75,72 @@ public sealed class TarjetaCarne(
 
     private sealed record DatosDelante(IReadOnlyList<Bloque> Bloques, bool EmpresaDetras);
 
-    // Único sitio que decide qué datos de la persona van delante: el nombre, siempre entero, y lo que quepa con él.
+    // Único sitio que decide qué datos de la persona van delante. El nombre va siempre entero y los demás ceden por orden: antes
+    // de encoger un nombre corriente se recorta el puesto; con uno largo, la Empresa pasa detrás, el puesto se queda en una línea
+    // y el nombre baja de letra; por debajo de 2 mm, solo cuando el puesto ya ha salido de la tarjeta.
     private DatosDelante MedirDelante()
     {
-        const double alto = 24.8 - SeparacionNombreMm;
-        var nombre = new Parte(carne.TrabajadorNombre, carne.TrabajadorNombre.Length > 22 ? 2.6 : 4.2, true);
-        Parte[] puesto = string.IsNullOrWhiteSpace(carne.Puesto) ? [] : [new(carne.Puesto, 2.6, true, Recortable: true)];
-        var empresa = new Parte(carne.EmpresaNombre, TextoMinimoMm, false);
-        var hayEmpresa = carne.EmpresaNombre.Length > 0;
-        if (hayEmpresa && graficos.MeasureString(empresa.Texto, Fuente(empresa.Letra, false)).Width <= Pt(AnchoDatosMm)
-            && Repartir(AnchoDatosMm, alto, 0, [nombre, .. puesto, empresa]) is { Cabe: true } todo && !todo.Bloques.Any(b => b.Recortado))
-            return new(todo.Bloques, false);
-        if (Repartir(AnchoDatosMm, alto, 0, [nombre, .. puesto]) is { Cabe: true } sinEmpresa)
-            return new(sinEmpresa.Bloques, hayEmpresa);
-
-        var minimo = nombre.Texto.Any(char.IsLower) ? NombreMinimoMm : NombreMinimoEnMayusculasMm;
-        IReadOnlyList<Bloque> puestoEnUnaLinea = puesto.Length > 0 ? Encajar(AnchoDatosMm, TextoMinimoMm * Interlineado, puesto) : [];
-        return NombreReducido(nombre, minimo, alto, puestoEnUnaLinea) ?? NombreReducido(nombre, minimo, alto, [])
+        var normal = LetraSinPartirPalabras(carne.TrabajadorNombre, carne.TrabajadorNombre.Length > 22 ? 2.6 : 4.2);
+        var empresa = carne.EmpresaNombre.Length > 0
+            && graficos.MeasureString(carne.EmpresaNombre, Fuente(TextoMinimoMm, false)).Width <= Pt(AnchoDatosMm)
+                ? new Bloque([carne.EmpresaNombre], TextoMinimoMm, false)
+                : null;
+        return Colocar(normal, normal, Puesto(int.MaxValue), empresa)
+            ?? Colocar(normal, normal, Puesto(2), empresa)
+            ?? Colocar(normal, TextoMinimoMm, Puesto(2), empresa)
+            ?? Colocar(normal, TextoMinimoMm, Puesto(2), null)
+            ?? Colocar(TextoMinimoMm, NombreMinimoConPuestoMm, Puesto(1), null)
+            ?? Colocar(TextoMinimoMm, NombreMinimoMm, null, null)
             ?? throw new NombreNoCabeEnElCarneException();
     }
 
-    private DatosDelante? NombreReducido(Parte nombre, double minimo, double alto, IReadOnlyList<Bloque> resto)
+    // Con la mayor letra del nombre, entre las dos, con la que todo cabe. Nulo si no cabe con ninguna.
+    private DatosDelante? Colocar(double desde, double hasta, Bloque? puesto, Bloque? empresa)
     {
-        const int pasosPorMm = 20;
-        for (var pasos = (int)(TextoMinimoMm * pasosPorMm); pasos >= (int)Math.Round(minimo * pasosPorMm); pasos--)
+        const double alto = 24.8 - SeparacionNombreMm;
+        Bloque[] resto = [.. new[] { puesto, empresa }.OfType<Bloque>()];
+        foreach (var letra in Letras(desde, hasta))
         {
-            var letra = pasos / (double)pasosPorMm;
-            var bloque = new Bloque(GeneradorPdfCarne.Ajustar(graficos, nombre.Texto, Fuente(letra, true), Pt(AnchoDatosMm)), letra, true);
-            if (bloque.Alto + resto.Sum(b => b.Alto) <= alto)
-                return new([bloque, .. resto], carne.EmpresaNombre.Length > 0);
+            var nombre = EnLineas(carne.TrabajadorNombre, letra);
+            if (nombre.Alto + resto.Sum(b => b.Alto) <= alto)
+                return new([nombre, .. resto], EmpresaDetras: empresa is null && carne.EmpresaNombre.Length > 0);
         }
 
         return null;
+    }
+
+    private Bloque? Puesto(int maximoDeLineas)
+    {
+        if (string.IsNullOrWhiteSpace(carne.Puesto))
+            return null;
+
+        var bloque = EnLineas(carne.Puesto, LetraSinPartirPalabras(carne.Puesto, 2.6));
+        if (bloque.Lineas.Count > maximoDeLineas)
+            bloque = EnLineas(carne.Puesto, TextoMinimoMm);
+        if (bloque.Lineas.Count <= maximoDeLineas)
+            return bloque;
+        bloque = bloque with { Lineas = [.. bloque.Lineas.Take(maximoDeLineas)], Recortado = true };
+        return bloque with { Lineas = [.. bloque.Lineas.SkipLast(1), ConPuntos(bloque, AnchoDatosMm)] };
+    }
+
+    private Bloque EnLineas(string texto, double letra) =>
+        new(GeneradorPdfCarne.Ajustar(graficos, texto, Fuente(letra, true), Pt(AnchoDatosMm)), letra, true);
+
+    // La mayor letra, sin bajar del mínimo del diseño, con la que cada palabra cabe en una línea.
+    private double LetraSinPartirPalabras(string texto, double preferida)
+    {
+        var palabras = texto.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return Letras(preferida, TextoMinimoMm)
+            .Where(letra => palabras.All(p => graficos.MeasureString(p, Fuente(letra, true)).Width <= Pt(AnchoDatosMm)))
+            .DefaultIfEmpty(TextoMinimoMm).First();
+    }
+
+    // De mayor a menor, de 0,05 en 0,05 mm y con las dos incluidas.
+    private static IEnumerable<double> Letras(double desde, double hasta)
+    {
+        const int pasosPorMm = 20;
+        for (var pasos = (int)Math.Round(desde * pasosPorMm); pasos >= (int)Math.Round(hasta * pasosPorMm); pasos--)
+            yield return pasos / (double)pasosPorMm;
     }
 
     /// <summary>Si los nombres de todos los Centros caben enteros detrás. Con uno solo siempre se imprime la tarjeta.</summary>

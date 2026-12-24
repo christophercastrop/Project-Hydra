@@ -577,6 +577,13 @@ public sealed class CarnesTenantTecTests : BunitContext
     private static readonly string NombreMaximoAncho =
         $"{new string('W', Trabajador.LongitudMaximaNombre)} {new string('M', Trabajador.LongitudMaximaApellidos)}";
 
+    private static readonly string NombreMaximoMinusculasAnchas =
+        $"{new string('m', Trabajador.LongitudMaximaNombre)} {new string('m', Trabajador.LongitudMaximaApellidos)}";
+
+    // Palabras que dejan las líneas a medio llenar: el que pide la letra más pequeña.
+    private static readonly string NombreMaximoPalabrasAnchas =
+        $"{Texto(new string('W', 24) + " ", Trabajador.LongitudMaximaNombre)} {Texto(new string('W', 24) + " ", Trabajador.LongitudMaximaApellidos)}";
+
     private static readonly string EmpresaMaxima = Texto("Montajes e Instalaciones Frigoríficas del Moncayo ", Empresa.LongitudMaximaRazonSocial);
     private static readonly string PuestoMaximo = Texto("Técnica de mantenimiento eléctrico ", Trabajador.LongitudMaximaPuesto);
 
@@ -587,11 +594,13 @@ public sealed class CarnesTenantTecTests : BunitContext
         { "Empresa contratista en mayúsculas anchas", 2.5 },
         { "puesto", 2.5 },
         { "puesto en mayúsculas anchas", 2.5 },
-        { "persona", 1.6 },
-        { "persona en mayúsculas", 1.6 },
-        { "persona en mayúsculas anchas", 1.4 },
-        { "todos", 1.6 },
-        { "todos en mayúsculas anchas", 1.4 },
+        { "persona", 1.7 },
+        { "persona en mayúsculas", 1.7 },
+        { "persona en mayúsculas anchas", 1.45 },
+        { "persona en minúsculas anchas", 1.4 },
+        { "persona en palabras anchas", 1 },
+        { "todos", 1.7 },
+        { "todos en mayúsculas anchas", 1.45 },
     };
 
     [Theory]
@@ -605,7 +614,13 @@ public sealed class CarnesTenantTecTests : BunitContext
         if (caso.StartsWith("puesto", StringComparison.Ordinal) || caso.StartsWith("todos", StringComparison.Ordinal))
             carne = carne with { Puesto = anchas ? new string('W', Trabajador.LongitudMaximaPuesto) : PuestoMaximo };
         if (caso.StartsWith("persona", StringComparison.Ordinal) || caso.StartsWith("todos", StringComparison.Ordinal))
-            carne = carne with { TrabajadorNombre = anchas ? NombreMaximoAncho : caso.EndsWith("mayúsculas", StringComparison.Ordinal) ? NombreMaximo.ToUpperInvariant() : NombreMaximo };
+            carne = carne with
+            {
+                TrabajadorNombre = caso.EndsWith("minúsculas anchas", StringComparison.Ordinal) ? NombreMaximoMinusculasAnchas
+                    : caso.EndsWith("palabras anchas", StringComparison.Ordinal) ? NombreMaximoPalabrasAnchas
+                    : anchas ? NombreMaximoAncho
+                    : caso.EndsWith("mayúsculas", StringComparison.Ordinal) ? NombreMaximo.ToUpperInvariant() : NombreMaximo,
+            };
         if (caso.StartsWith("todos", StringComparison.Ordinal))
         {
             var largo = anchas ? new string('W', 200) : Texto("Plataforma logística del Ebro ", 200);
@@ -642,13 +657,67 @@ public sealed class CarnesTenantTecTests : BunitContext
         ComprobarQueNadaSolapa(detras, caras[1]);
     }
 
+    private static string Concepcion(int veces) => string.Join(' ', Enumerable.Repeat("Concepción", veces));
+
+    /// <summary>
+    /// Con el puesto más largo y una Empresa contratista que cabe en una línea: letra del nombre en milímetros, líneas del puesto
+    /// delante y si la Empresa sigue delante. Cada fila es un paso del orden en que los demás datos ceden el sitio al nombre.
+    /// </summary>
+    public static TheoryData<string, double, int, bool> PasosDelReparto => new()
+    {
+        { "Ana Ruiz Calvo", 4.2, 2, true },
+        { Concepcion(5), 2.6, 2, true },
+        { Concepcion(6), 2.6, 2, false },
+        { Concepcion(8), 2.3, 1, false },
+        { Concepcion(17), 2.05, 1, false },
+        { Concepcion(21), 1.9, 0, false },
+    };
+
     [Theory]
+    [MemberData(nameof(PasosDelReparto))]
+    public void El_puesto_y_la_Empresa_contratista_ceden_el_sitio_al_nombre_por_orden(
+        string nombre, double letraDelNombre, int lineasDelPuesto, bool empresaDelante)
+    {
+        var carne = CarneFirmado(1) with { TrabajadorNombre = nombre, Puesto = PuestoMaximo };
+
+        using var documento = PdfPigDocument.Open(GeneradorPdfCarne.Generar(carne, TextosPdf));
+        var pagina = documento.GetPage(1);
+        var caras = Caras(pagina);
+        var letras = LetrasDe(pagina, caras[0]);
+        var (delante, detras) = (TextoDe(letras), TextoDe(LetrasDe(pagina, caras[1])));
+        var (persona, empresa) = (SinEspacios(nombre), SinEspacios(carne.EmpresaNombre));
+
+        delante.Should().HaveLength(letras.Length, "cada letra es un solo carácter y las posiciones coinciden").And.Contain(persona);
+        var inicio = delante.IndexOf(persona, StringComparison.Ordinal);
+        foreach (var letra in letras.Skip(inicio).Take(persona.Length))
+            letra.FontSize.Should().BeApproximately(letraDelNombre * PuntosPorMm, 0.2);
+
+        // El puesto se escribe justo después del nombre y, como no cabe entero, acaba en puntos suspensivos.
+        var trasElNombre = inicio + persona.Length;
+        delante.Contains('…').Should().Be(lineasDelPuesto > 0);
+        delante[trasElNombre..].StartsWith("Técnica", StringComparison.Ordinal).Should().Be(lineasDelPuesto > 0);
+        letras[trasElNombre..Math.Max(trasElNombre, delante.IndexOf('…') + 1)]
+            .Select(l => Math.Round(l.StartBaseLine.Y, 1)).Distinct().Should().HaveCount(lineasDelPuesto);
+
+        delante.Contains(empresa).Should().Be(empresaDelante);
+        detras.Contains(empresa).Should().Be(!empresaDelante, "la Empresa contratista sale en una de las dos caras y solo en una");
+        TextoDeLaHoja(pagina).Should().Contain(SinEspacios(PuestoMaximo)).And.Contain(empresa).And.Contain(persona);
+        ComprobarQueNadaSolapa(letras, caras[0]);
+    }
+
+    [Theory]
+    [InlineData("persona")]
     [InlineData("puesto")]
     [InlineData("Empresa contratista")]
-    public void Un_puesto_o_una_Empresa_contratista_de_la_longitud_maxima_se_descargan_sin_aviso(string caso)
+    public void Un_nombre_un_puesto_o_una_Empresa_contratista_de_la_longitud_maxima_se_descargan_sin_aviso(string caso)
     {
         var carne = CarneFirmado(1);
-        carne = caso == "puesto" ? carne with { Puesto = PuestoMaximo } : carne with { EmpresaNombre = EmpresaMaxima };
+        carne = caso switch
+        {
+            "persona" => carne with { TrabajadorNombre = NombreMaximoPalabrasAnchas },
+            "puesto" => carne with { Puesto = PuestoMaximo },
+            _ => carne with { EmpresaNombre = EmpresaMaxima },
+        };
         Services.AddScoped<ICarnesTenantTec>(_ => new CarnesDoble([carne]));
         var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
         modulo.SetupVoid("descargarPdf", _ => true).SetVoidResult();
@@ -663,14 +732,14 @@ public sealed class CarnesTenantTecTests : BunitContext
     [Theory]
     [InlineData("es-ES", "No se ha generado el carné porque el nombre de la persona no cabe en la tarjeta.")]
     [InlineData("ca-ES", "No s'ha generat el carnet perquè el nom de la persona no cap a la targeta.")]
-    public void Si_el_nombre_de_la_persona_solo_cabe_con_letra_ilegible_la_pantalla_lo_dice_y_no_descarga_nada(string cultura, string aviso)
+    public void Si_un_nombre_mas_largo_de_lo_que_admite_el_dominio_no_cabe_la_pantalla_lo_dice_y_no_descarga_nada(string cultura, string aviso)
     {
         var anterior = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture);
         try
         {
             System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.CurrentUICulture =
                 System.Globalization.CultureInfo.GetCultureInfo(cultura);
-            var carne = CarneFirmado(1) with { TrabajadorNombre = NombreIlegible };
+            var carne = CarneFirmado(1) with { TrabajadorNombre = new string('W', 3000) };
             Services.AddScoped<ICarnesTenantTec>(_ => new CarnesDoble([carne]));
             var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
 
@@ -744,17 +813,6 @@ public sealed class CarnesTenantTecTests : BunitContext
         var carasCorta = Caras(paginaCorta).Select(c => TextoDe(LetrasDe(paginaCorta, c))).ToArray();
         carasCorta[0].Should().Contain("MontajesMoncayoS.L.");
         carasCorta[1].Should().NotContain("Empresacontratista", "si cabe delante, detrás no se repite");
-    }
-
-    // No es un nombre real: 250 letras minúsculas de las más anchas, que solo cabrían con menos de 1,6 mm.
-    private static readonly string NombreIlegible = $"{new string('m', Trabajador.LongitudMaximaNombre)} {new string('m', Trabajador.LongitudMaximaApellidos)}";
-
-    [Fact]
-    public void Un_nombre_que_solo_cabe_con_letra_ilegible_no_genera_el_PDF()
-    {
-        var carne = CarneDeNombresLargos() with { TrabajadorNombre = NombreIlegible };
-
-        FluentActions.Invoking(() => GeneradorPdfCarne.Generar(carne, TextosPdf)).Should().Throw<NombreNoCabeEnElCarneException>();
     }
 
     private const double PuntosPorMm = 72 / 25.4;
