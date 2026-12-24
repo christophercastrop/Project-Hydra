@@ -118,9 +118,6 @@ public class ReglasDeNegocioSinCopiasTests
         // Informe de vigencia (PDF/Excel): Vigente y SinCaducidad empatan y se ordenan por fecha; con el rango común
         // SinCaducidad pasaría detrás de todo lo vigente y cambiaría el orden del informe.
         ["src/CaeManager.Application/Reportes/Queries/GenerarInformeVigenciaQuery.cs"] = 4,
-        // Desglose del Dashboard: no ordena por gravedad, parte en dos (vencidos primero, urgentes después) los dos
-        // únicos estados que enseña.
-        ["src/CaeManager.Application/Dashboard/Queries/ObtenerDesgloseDashboardQuery.cs"] = 1,
         // Orden de los BLOQUES de la pantalla Alertas: Vencido antes que Faltante, por el mockup (Gen 2); también
         // decide la insignia «peor motivo» de cada grupo por tipo. Desde el 2026-10-08 el rango común también pone
         // Vencido antes que Faltante (orden fijado como decisión de producto el 2026-10-03), así que la pantalla y la
