@@ -601,7 +601,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         if (cambiarTolerancia)
         {
             cut.FindAll("button").First(b => b.TextContent.Trim() == "7 días").Click();
-            cut.WaitForAssertion(() => cut.FindAll("button[aria-pressed]").Should().Contain(b => b.TextContent.Trim() == "7 días"));
+            cut.WaitForAssertion(() => cut.FindAll("button[aria-pressed='true']").Should().Contain(b => b.TextContent.Trim() == "7 días"));
         }
         return cut;
     }
