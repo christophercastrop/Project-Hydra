@@ -241,7 +241,7 @@
                                 <EstadoFila Tono="@(ingreso.SalidaUtc is null ? TonoBadge.Advertencia : TonoBadge.Exito)"
                                             Texto="@Textos[ingreso.SalidaUtc is null ? "SinSalida" : "EstadoCompleto"].Value"
                                             Correcto="@(ingreso.SalidaUtc is not null)"
-                                            Motivo="@(ingreso.SalidaUtc is null ? Textos["MotivoSinSalida"].Value : null)" />
+                                            Motivo="@(ingreso.SalidaUtc is null ? Textos["MotivoSinSalida"].Value : ingreso.SalidaSinCarne ? Textos["SalidaSinCarne"].Value : null)" />
                             </td>
                         </tr>
                     }

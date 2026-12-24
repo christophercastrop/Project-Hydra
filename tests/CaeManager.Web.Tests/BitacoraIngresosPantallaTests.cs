@@ -194,6 +194,16 @@ public class BitacoraIngresosPantallaTests : BunitContext
     }
 
     [Fact]
+    public void Una_salida_registrada_sin_carne_sale_rotulada_y_sigue_completa()
+    {
+        var entrada = new DateTime(2026, 11, 20, 7, 0, 0, DateTimeKind.Utc);
+        Preparar([Ingreso("Ana Pérez", entrada, entrada.AddHours(8)) with { SalidaSinCarne = true }], total: 1);
+
+        Cargada().FindComponents<EstadoFila>().Select(e => (e.Instance.Texto, e.Instance.Correcto, e.Instance.Motivo))
+            .Should().Equal(("Completo", true, "Salida sin carné"));
+    }
+
+    [Fact]
     public void Pide_a_la_consulta_la_primera_pagina_con_recuentos_y_sin_filtros()
     {
         var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);

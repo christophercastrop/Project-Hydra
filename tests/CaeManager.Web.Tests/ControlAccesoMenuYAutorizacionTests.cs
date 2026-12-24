@@ -50,7 +50,7 @@ public class ControlAccesoMenuYAutorizacionTests
             .Where(t => typeof(IComponent).IsAssignableFrom(t)
                         && t.Namespace is { } ns && ns.StartsWith("CaeManager.Web.Features.Inbound", StringComparison.Ordinal)
                         && t.GetCustomAttributes<RouteAttribute>(true).Any(r => r.Template.StartsWith("/inbound/", StringComparison.Ordinal))
-                        && t != typeof(MisCentrosControlAcceso) && t != typeof(PorteriaCentro))
+                        && t != typeof(MisCentrosControlAcceso) && t != typeof(PorteriaCentro) && t != typeof(PresentesEnPorteria))
             .ToList();
 
         paginas.Should().NotBeEmpty();
@@ -79,6 +79,14 @@ public class ControlAccesoMenuYAutorizacionTests
         RolesDe(typeof(PorteriaCentro)).Should().Equal(Roles.ControlAcceso);
         typeof(PorteriaCentro).GetCustomAttributes<RouteAttribute>(true).Select(r => r.Template)
             .Should().Equal("/inbound/porteria/{CentroId:guid}");
+    }
+
+    [Fact]
+    public void Quien_esta_dentro_solo_admite_al_rol_de_control_de_acceso_y_cuelga_de_la_porteria()
+    {
+        RolesDe(typeof(PresentesEnPorteria)).Should().Equal(Roles.ControlAcceso);
+        typeof(PresentesEnPorteria).GetCustomAttributes<RouteAttribute>(true).Select(r => r.Template)
+            .Should().Equal("/inbound/porteria/{CentroId:guid}/dentro");
     }
 
     [Fact]

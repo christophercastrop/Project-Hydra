@@ -81,6 +81,14 @@
                        data-accion="comprobar">@Textos["Comprobar"]</Boton>
             </div>
             <p id="porteria-codigo-ayuda" class="texto-ayuda-campo">@Textos["CodigoAyuda"]</p>
+            @* La lista de un Centro cerrado sale vacía, así que ahí no se ofrece. *@
+            @if (!CentroCerrado)
+            {
+                <div class="porteria-enlace-dentro">
+                    <Boton Variante="VarianteBoton.Secundario" Href="@($"/inbound/porteria/{CentroId}/dentro")"
+                           data-accion="ver-quien-esta-dentro">@Textos["VerQuienEstaDentro"]</Boton>
+                </div>
+            }
         </section>
 
         <AvisoFormulario Mensaje="@_error" />
@@ -123,18 +131,19 @@
                             <div><dt>@Textos["DatoDocumento"]</dt><dd data-dato="documento">@c.DocumentoIdentidad</dd></div>
                         </dl>
                         <div class="porteria-acciones" @key="claves.De(pintada)">
-                            <Boton Variante="VarianteBoton.Secundario" OnClick="() => RegistrarSalidaAsync(pintada)" Cargando="_registrando"
-                                   Deshabilitado="NoSePuedeRegistrar" data-accion="registrar-salida">@Textos["RegistrarSalida"]</Boton>
+                            @BotonSalida(pintada)
                         </div>
                     }
                     else if (c.Resultado == ResultadoComprobacionCredencial.CredencialNoValida)
                     {
                         <p>@Textos["NoValidaDescripcion"]</p>
+                        @AvisoDeSalidaSinCarne
                     }
                     else if (c.Resultado == ResultadoComprobacionCredencial.CarneCaducado)
                     {
                         @* Solo con un carné auténtico al que le ha vencido la fecha (decisión del 2026-12-24): sin nombre, documento ni botones. *@
                         <p>@Textos["CarneCaducadoDescripcion"]</p>
+                        @AvisoDeSalidaSinCarne
                     }
                     else
                     {
@@ -198,17 +207,18 @@
                         {
                             <div class="porteria-acciones" @key="claves.De(pintada)">
                                 @* Con otro código escrito o en vuelo no se registra: lo pintado es de la credencial anterior. *@
-                                @if (PuedeEntrar(c.Resultado))
-                                {
-                                    <Boton Variante="VarianteBoton.Primario" OnClick="() => RegistrarEntradaAsync(pintada)" Cargando="_registrando"
-                                           Deshabilitado="NoSePuedeRegistrar" data-accion="registrar-entrada">@Textos["RegistrarEntrada"]</Boton>
-                                }
                                 @* La salida solo se ofrece con una entrada abierta que esta credencial puede cerrar (decisión del
-                                   2026-12-24), aunque ya no esté autorizado (D-4). *@
+                                   2026-12-24), aunque ya no esté autorizado (D-4). Quien está dentro casi siempre sale: es la acción
+                                   principal, y «Registrar entrada» queda de secundaria. *@
                                 @if (PuedeSalir(c))
                                 {
-                                    <Boton Variante="VarianteBoton.Secundario" OnClick="() => RegistrarSalidaAsync(pintada)" Cargando="_registrando"
-                                           Deshabilitado="NoSePuedeRegistrar" data-accion="registrar-salida">@Textos["RegistrarSalida"]</Boton>
+                                    @BotonSalida(pintada)
+                                }
+                                @if (PuedeEntrar(c.Resultado))
+                                {
+                                    <Boton Variante="@(PuedeSalir(c) ? VarianteBoton.Secundario : VarianteBoton.Primario)"
+                                           OnClick="() => RegistrarEntradaAsync(pintada)" Cargando="_registrando"
+                                           Deshabilitado="NoSePuedeRegistrar" data-accion="registrar-entrada">@Textos["RegistrarEntrada"]</Boton>
                                 }
                             </div>
                         }
@@ -226,6 +236,20 @@
 
 @code {
     private const string RutaMisCentros = "/inbound/control-acceso";
+
+    private RenderFragment BotonSalida(Guid pintada) =>
+        @<Boton Variante="VarianteBoton.Primario" OnClick="() => RegistrarSalidaAsync(pintada)" Cargando="_registrando"
+                Deshabilitado="NoSePuedeRegistrar" data-accion="registrar-salida">@Textos["RegistrarSalida"]</Boton>;
+
+    // La misma frase con una credencial no válida y con un carné caducado, esté o no dentro su titular: solo depende del Centro,
+    // nunca de la persona. En un Centro cerrado no hay lista a la que mandar.
+    private RenderFragment AvisoDeSalidaSinCarne => __builder =>
+    {
+        if (!CentroCerrado)
+        {
+            <p data-pieza="porteria-aviso-salida-sin-carne">@Textos["AvisoSalidaSinCarne"]</p>
+        }
+    };
 
     [Parameter] public Guid CentroId { get; set; }
 

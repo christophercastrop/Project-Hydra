@@ -36,13 +36,16 @@ public record ObtenerBitacoraIngresosQuery(
 
 /// <summary>
 /// Un ingreso de la bitácora: una entrada y, si la hay, su salida. Solo el nombre del Trabajador (la instantánea del registro):
-/// ni documento, ni veredicto, ni quién registró (minimización, § 4 del plan de control de acceso físico).
+/// ni documento, ni veredicto, ni quién registró (minimización, § 4 del plan de control de acceso físico). Del medio de registro
+/// solo se dice si la salida se registró sin carné (decisión del 2026-12-24).
 /// </summary>
 public sealed record IngresoBitacoraDto
 {
     public Guid EntradaId { get; init; }
     public DateTime EntradaUtc { get; init; }
     public DateTime? SalidaUtc { get; init; }
+    /// <summary>La salida emparejada la registró la portería desde la lista de quién está dentro, sin leer un carné.</summary>
+    public bool SalidaSinCarne { get; init; }
     public string Trabajador { get; init; } = string.Empty;
     /// <summary>Identidad del Trabajador (Tenant TEC y Trabajador de origen) para agrupar sin fiarse del nombre; no sale de Application (minimización).</summary>
     internal Guid TenantOrigenId { get; init; }
@@ -196,6 +199,17 @@ public class ObtenerBitacoraIngresosQueryHandler(
                         ? x.RegistradoEnUtc > e.RegistradoEnUtc
                         : x.Id.CompareTo(e.Id) > 0))
                 .Select(x => x.Tipo == TipoRegistroAcceso.Entrada ? (DateTime?)null : x.OcurridoEnUtc)
+                .FirstOrDefault(),
+            // El mismo movimiento que da SalidaUtc: los filtros y el orden tienen que ser idénticos.
+            SalidaSinCarne = cronologia
+                .Where(x => x.CentroId == e.CentroId && x.TenantOrigenId == e.TenantOrigenId && x.TrabajadorOrigenId == e.TrabajadorOrigenId)
+                .Where(x => x.OcurridoEnUtc >= e.OcurridoEnUtc)
+                .Where(x => x.OcurridoEnUtc > e.OcurridoEnUtc || (x.HoraCorregida != e.HoraCorregida
+                    ? x.HoraCorregida
+                    : x.RegistradoEnUtc != e.RegistradoEnUtc
+                        ? x.RegistradoEnUtc > e.RegistradoEnUtc
+                        : x.Id.CompareTo(e.Id) > 0))
+                .Select(x => x.Tipo == TipoRegistroAcceso.Salida && x.Medio == MedioRegistroAcceso.Manual)
                 .FirstOrDefault(),
             Trabajador = e.SujetoNombre,
             TenantOrigenId = e.TenantOrigenId,

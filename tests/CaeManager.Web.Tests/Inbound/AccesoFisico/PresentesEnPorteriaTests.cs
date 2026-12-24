@@ -1,0 +1,440 @@
+using System.Globalization;
+using System.Reflection;
+using Bunit;
+using CaeManager.Application.Inbound.AccesoFisico.Presentes;
+using CaeManager.Application.Inbound.AccesoFisico.Registrar;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ControlAcceso.Queries.ObtenerMisCentrosDeControlAcceso;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Features.Inbound.AccesoFisico.Pages;
+using FluentAssertions;
+using MediatR;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
+
+namespace CaeManager.Web.Tests.Inbound.AccesoFisico;
+
+/// <summary>
+/// Quién está dentro de un Centro y salida sin carné (decisión del 2026-12-24). La denegación real (Centro ajeno, sin capacidad, dos
+/// puestos a la vez) está en el backend y la fijan <c>ObtenerPresentesAhoraQueryTests</c> y <c>RegistrarAccesoBajoRuntimeTests</c>:
+/// aquí se prueba lo que la página hace con cada respuesta. En particular, que nunca dice «No hay nadie dentro» sin saberlo.
+/// </summary>
+public class PresentesEnPorteriaTests : BunitContext
+{
+    private static readonly Guid CentroId = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000051");
+    private static readonly Guid OtroCentroId = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000052");
+    private static readonly Guid EntradaLucia = Guid.Parse("cccccccc-0000-0000-0000-000000000051");
+    private static readonly Guid EntradaPau = Guid.Parse("cccccccc-0000-0000-0000-000000000052");
+    private static readonly TimeSpan Plazo = TimeSpan.FromSeconds(5);
+    private const string Modulo = "./js/descarga-pdf-unido.js";
+
+    private sealed class MediadorDePrueba : IMediator
+    {
+        public List<object> Peticiones { get; } = [];
+        public Func<Guid, PresentesAhoraDto> Presentes { get; set; } = _ => Lista(Lucia(), Pau());
+        public IReadOnlyList<CentroDeControlAccesoDto> MisCentros { get; set; } = [new(CentroId, "Planta Zaragoza Norte")];
+        public Func<Result<RegistroAccesoDto>> Salida { get; set; } = () => Result.Exito(
+            new RegistroAccesoDto(Guid.NewGuid(), TipoRegistroAcceso.Salida, VeredictoRegistroAcceso.NoAutorizado, SalioEnUtc, false));
+        public Func<ListaEvacuacionDto?> Evacuacion { get; set; } = () => new(SalioEnUtc, 2, "Lucía\r\n"u8.ToArray());
+
+        /// <summary>Si se fija, la primera petición que cumpla el predicado espera a que el test la suelte.</summary>
+        public (Func<object, bool> Cual, TaskCompletionSource Suelta)? Retener { get; set; }
+
+        public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+            lock (Peticiones)
+                Peticiones.Add(request);
+            if (Retener is { } retenida && retenida.Cual(request))
+            {
+                Retener = null;
+                await retenida.Suelta.Task;
+            }
+            return (TResponse)(request switch
+            {
+                ObtenerPresentesAhoraEnPorteriaQuery q => (object)Presentes(q.CentroId),
+                ObtenerMisCentrosDeControlAccesoQuery => MisCentros,
+                RegistrarSalidaManualCommand => Salida(),
+                ObtenerListaEvacuacionEnPorteriaQuery => Evacuacion()!,
+                _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}."),
+            });
+        }
+
+        public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest => throw new NotSupportedException();
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task Publish(object notification, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default) where TNotification : INotification => Task.CompletedTask;
+    }
+
+    // Las 14:30 UTC de un día de diciembre son las 15:30 en hora peninsular.
+    private static readonly DateTime SalioEnUtc = new(2026, 12, 24, 14, 30, 0, DateTimeKind.Utc);
+    private static readonly DateTime HoyALasOcho = DiaDeNegocio.InicioEnUtc(DiaDeNegocio.Hoy()).AddHours(8);
+
+    private readonly MediadorDePrueba _mediador = new();
+    private readonly BunitJSModuleInterop _modulo;
+
+    public PresentesEnPorteriaTests()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        _modulo = JSInterop.SetupModule(Modulo);
+        _modulo.Mode = JSRuntimeMode.Loose;
+        Services.AddLocalization();
+        this.ConRolDeEscritura(Roles.ControlAcceso);
+        Services.AddScoped<IMediator>(_ => _mediador);
+        Services.AddScoped<CaeManager.Web.Components.DesignSystem.ToastService>();
+        Services.AddScoped<CaeManager.Application.Common.ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());
+    }
+
+    private static PresenteAhoraDto Lucia(DateTime? entradaUtc = null) =>
+        new("Lucía Ferrer Gil", Guid.NewGuid(), "Montajes Moncayo S.L.", entradaUtc ?? HoyALasOcho) { EntradaParaSalidaManualId = EntradaLucia };
+
+    private static PresenteAhoraDto Pau() =>
+        new("Pau Serra Vidal", Guid.NewGuid(), "Neteges Àrea S.L.", HoyALasOcho) { EntradaParaSalidaManualId = EntradaPau };
+
+    private static PresentesAhoraDto Lista(params PresenteAhoraDto[] presentes) =>
+        new(CentroId, "Planta Zaragoza Norte", presentes.Length, [], presentes);
+
+    // La respuesta del servidor sin permiso o con el Centro de baja: total 0 y sin nombre.
+    private static PresentesAhoraDto SinCentro() => new(CentroId, null, 0, [], []);
+
+    private async Task<IRenderedComponent<PresentesEnPorteria>> AbrirAsync()
+    {
+        var cut = Render<PresentesEnPorteria>(p => p.Add(c => c.CentroId, CentroId));
+        await cut.WaitForStateAsync(() => !cut.Markup.Contains("esqueleto"), Plazo);
+        return cut;
+    }
+
+    private static async Task<IRenderedComponent<PresentesEnPorteria>> ElegirAsync(IRenderedComponent<PresentesEnPorteria> cut)
+    {
+        await cut.FindAll("[data-accion=elegir-persona]")[0].ClickAsync(new());
+        cut.WaitForElement("[data-pieza=presentes-confirmar]", Plazo);
+        return cut;
+    }
+
+    private List<T> Enviadas<T>()
+    {
+        lock (_mediador.Peticiones)
+            return _mediador.Peticiones.OfType<T>().ToList();
+    }
+
+    private static string[] Nombres(IRenderedComponent<PresentesEnPorteria> cut) =>
+        cut.FindAll("[data-pieza=presentes-lista] [data-dato=nombre]").Select(n => n.TextContent).ToArray();
+
+    private static async Task EnCulturaAsync(string cultura, Func<Task> prueba)
+    {
+        var (anterior, anteriorUi) = (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture);
+        try
+        {
+            var info = CultureInfo.GetCultureInfo(cultura);
+            (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture) = (info, info);
+            await prueba();
+        }
+        finally
+        {
+            (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture) = (anterior, anteriorUi);
+        }
+    }
+
+    [Fact]
+    public async Task La_lista_dice_quien_esta_dentro_con_su_Empresa_y_su_hora_y_ningun_dato_mas()
+    {
+        var cut = await AbrirAsync();
+
+        Enviadas<ObtenerPresentesAhoraEnPorteriaQuery>().Should().ContainSingle().Which.CentroId.Should().Be(CentroId);
+        cut.Find("h1").TextContent.Should().Contain("Dentro ahora");
+        cut.Find(".cabecera-listado-contador").TextContent.Should().Be("2");
+        Nombres(cut).Should().Equal("Lucía Ferrer Gil", "Pau Serra Vidal");
+        var fila = cut.Find(".presentes-fila");
+        fila.QuerySelectorAll("[data-dato]").Select(d => (d.GetAttribute("data-dato"), d.TextContent)).Should().Equal(
+            ("nombre", "Lucía Ferrer Gil"), ("empresa", "Montajes Moncayo S.L."), ("entrada", "Entró hoy, a las 08:00"));
+        var boton = fila.QuerySelectorAll("button").Should().ContainSingle("la fila tiene una sola acción").Which;
+        boton.GetAttribute("aria-label").Should().Be("Registrar salida de Lucía Ferrer Gil");
+        cut.Markup.Should().NotContain(EntradaLucia.ToString(), "el identificador de la entrada no se pinta");
+    }
+
+    [Theory]
+    [InlineData("es-ES", 0, "Entró hoy, a las 08:00")]
+    [InlineData("es-ES", 1, "Entró ayer, a las 08:00")]
+    [InlineData("ca-ES", 0, "Ha entrat avui, a les 08:00")]
+    [InlineData("ca-ES", 1, "Va entrar ahir, a les 08:00")]
+    [InlineData("es-ES", 3, "Entró el {0}, a las 08:00")]
+    [InlineData("ca-ES", 3, "Va entrar el {0}, a les 08:00")]
+    public Task Una_entrada_de_otro_dia_dice_de_que_dia_es(string cultura, int diasAtras, string esperado) => EnCulturaAsync(cultura, async () =>
+    {
+        var dia = DiaDeNegocio.Hoy().AddDays(-diasAtras);
+        _mediador.Presentes = _ => Lista(Lucia(DiaDeNegocio.InicioEnUtc(dia).AddHours(8)));
+
+        var cut = await AbrirAsync();
+
+        cut.Find("[data-dato=entrada]").TextContent.Should().Be(
+            string.Format(CultureInfo.InvariantCulture, esperado, dia.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)));
+    });
+
+    [Theory]
+    [InlineData("lucia", "Lucía Ferrer Gil")]
+    [InlineData("FERRER", "Lucía Ferrer Gil")]
+    [InlineData("  area ", "Pau Serra Vidal")]
+    public async Task Busca_por_nombre_o_Empresa_en_lo_ya_recibido_sin_mirar_tildes_ni_mayusculas(string texto, string encontrado)
+    {
+        var cut = await AbrirAsync();
+
+        cut.Find("input[type=search]").Input(texto);
+
+        cut.WaitForAssertion(() => Nombres(cut).Should().Equal(encontrado), Plazo);
+        cut.Find(".cabecera-listado-contador").TextContent.Should().Be("2", "el total es el del Centro, no el de la búsqueda");
+        Enviadas<ObtenerPresentesAhoraEnPorteriaQuery>().Should().ContainSingle("buscar no vuelve a pedir la lista");
+    }
+
+    [Fact]
+    public async Task Sin_coincidencias_dice_que_no_consta_dentro_y_no_que_no_haya_nadie()
+    {
+        var cut = await AbrirAsync();
+
+        cut.Find("input[type=search]").Input("Zutano");
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=presentes-no-consta]").TextContent.Should().Contain("No consta dentro"), Plazo);
+        cut.Markup.Should().NotContain("No hay nadie dentro");
+        cut.FindAll("[data-accion=descargar-evacuacion]").Should().ContainSingle("la lista de evacuación es la del Centro entero");
+    }
+
+    [Fact]
+    public async Task Tocar_a_la_persona_pide_confirmacion_y_la_salida_lleva_el_Centro_de_la_ruta_y_su_entrada()
+    {
+        var cut = await ElegirAsync(await AbrirAsync());
+
+        cut.Find("h1").TextContent.Should().Contain("Salida sin carné");
+        cut.Find("h2").TextContent.Should().Be("¿Sale esta persona?");
+        cut.FindAll("[data-pieza=presentes-confirmar] [data-dato]").Select(d => d.TextContent).Should().Equal(
+            "Lucía Ferrer Gil", "Montajes Moncayo S.L.", "Entró hoy, a las 08:00");
+        cut.FindAll("input, textarea, select").Should().BeEmpty("no se pide motivo ni ningún otro dato");
+        Enviadas<RegistrarSalidaManualCommand>().Should().BeEmpty("tocar a la persona todavía no registra nada");
+
+        await cut.Find("[data-accion=registrar-salida-sin-carne]").ClickAsync(new());
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=presentes-resultado]").TextContent
+            .Should().Contain("Salida registrada").And.Contain("Lucía Ferrer Gil · 15:30"), Plazo);
+        Enviadas<RegistrarSalidaManualCommand>().Should().Equal(new RegistrarSalidaManualCommand(CentroId, EntradaLucia));
+
+        // Al volver, la lista se pide otra vez: la persona ya no está en ella.
+        _mediador.Presentes = _ => Lista(Pau());
+        await cut.Find("[data-accion=volver-a-la-lista]").ClickAsync(new());
+        cut.WaitForAssertion(() => Nombres(cut).Should().Equal("Pau Serra Vidal"), Plazo);
+        Enviadas<ObtenerPresentesAhoraEnPorteriaQuery>().Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Volver_sin_confirmar_no_registra_nada()
+    {
+        var cut = await ElegirAsync(await AbrirAsync());
+
+        await cut.Find("[data-accion=volver-sin-registrar]").ClickAsync(new());
+
+        cut.WaitForAssertion(() => Nombres(cut).Should().HaveCount(2), Plazo);
+        Enviadas<RegistrarSalidaManualCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_doble_toque_en_confirmar_registra_una_sola_salida()
+    {
+        var suelta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.Retener = (r => r is RegistrarSalidaManualCommand, suelta);
+        var cut = await ElegirAsync(await AbrirAsync());
+        var manejador = typeof(PresentesEnPorteria).GetMethod("RegistrarSalidaAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        Task Tocar() => cut.InvokeAsync(() => (Task)manejador.Invoke(cut.Instance, [])!);
+
+        // El segundo toque puede llegar al servidor antes de que el navegador reciba el botón deshabilitado: se invoca el manejador.
+        var primero = Tocar();
+        await Tocar();
+        cut.WaitForAssertion(() => cut.Find("[data-accion=registrar-salida-sin-carne]").HasAttribute("disabled").Should().BeTrue(), Plazo);
+        suelta.SetResult();
+        await primero;
+        await Tocar();
+
+        Enviadas<RegistrarSalidaManualCommand>().Should().ContainSingle();
+        cut.Find("[data-pieza=presentes-resultado]").GetAttribute("data-resultado").Should().Be("Registrada");
+    }
+
+    [Fact]
+    public async Task Si_otro_puesto_ya_cerro_la_entrada_lo_dice_con_la_lista_ya_actualizada()
+    {
+        var cut = await ElegirAsync(await AbrirAsync());
+        _mediador.Salida = () => Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.SinEntradaAbierta);
+        _mediador.Presentes = _ => Lista(Pau());
+
+        await cut.Find("[data-accion=registrar-salida-sin-carne]").ClickAsync(new());
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=presentes-resultado]").TextContent
+            .Should().Contain("Ya no consta dentro").And.Contain("No se ha registrado otra salida para Lucía Ferrer Gil."), Plazo);
+        Enviadas<ObtenerPresentesAhoraEnPorteriaQuery>().Should().HaveCount(2, "dice que la lista está actualizada: se ha vuelto a pedir");
+    }
+
+    [Fact]
+    public async Task Si_la_lista_no_se_puede_actualizar_no_dice_que_lo_este()
+    {
+        var cut = await ElegirAsync(await AbrirAsync());
+        _mediador.Salida = () => Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.SinEntradaAbierta);
+        _mediador.Presentes = _ => throw new HttpRequestException("corte de red simulado");
+
+        await cut.Find("[data-accion=registrar-salida-sin-carne]").ClickAsync(new());
+
+        cut.WaitForElement("[data-pieza=presentes-error]", Plazo);
+        cut.Markup.Should().NotContain("ya está actualizada");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sin_saber_si_se_registro_manda_a_mirar_la_lista_antes_de_repetir(bool excepcion)
+    {
+        var cut = await ElegirAsync(await AbrirAsync());
+        _mediador.Salida = () => excepcion
+            ? throw new HttpRequestException("corte de red simulado")
+            : Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.ClaveYaUsada);
+
+        await cut.Find("[data-accion=registrar-salida-sin-carne]").ClickAsync(new());
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=presentes-resultado]").TextContent
+            .Should().Contain("No se ha podido confirmar la salida").And.Contain("si Lucía Ferrer Gil ya no aparece, su salida está registrada"), Plazo);
+        cut.FindAll("[data-accion=registrar-salida-sin-carne]").Should().BeEmpty("no se ofrece repetir sin mirar antes la lista");
+        await cut.Find("[data-accion=volver-a-la-lista]").ClickAsync(new());
+        cut.WaitForAssertion(() => Enviadas<ObtenerPresentesAhoraEnPorteriaQuery>().Should().HaveCount(2), Plazo);
+    }
+
+    [Fact]
+    public async Task Si_deja_de_tener_el_Centro_antes_de_confirmar_no_se_queda_ningun_nombre_en_pantalla()
+    {
+        var cut = await ElegirAsync(await AbrirAsync());
+        _mediador.Salida = () => Result.Fallo<RegistroAccesoDto>(AutorizacionInboundErrores.SinCapacidad);
+
+        await cut.Find("[data-accion=registrar-salida-sin-carne]").ClickAsync(new());
+
+        cut.WaitForElement("[data-pieza=presentes-no-asignado]", Plazo);
+        cut.Markup.Should().NotContain("Lucía").And.NotContain("Pau Serra").And.NotContain("Planta Zaragoza Norte");
+    }
+
+    // Una lista sin el nombre del Centro no es una lista vacía: el servidor no ha dicho quién hay dentro.
+    [Theory]
+    [InlineData("ajeno", "presentes-no-asignado")]
+    [InlineData("cerrado", "presentes-centro-cerrado")]
+    [InlineData("asignado", "presentes-error")]
+    public async Task Una_lista_sin_Centro_nunca_dice_que_no_hay_nadie_dentro(string caso, string pieza)
+    {
+        _mediador.Presentes = _ => SinCentro();
+        _mediador.MisCentros = caso switch
+        {
+            "ajeno" => [new(OtroCentroId, "Otra planta")],
+            "cerrado" => [new(CentroId, "Planta Zaragoza Norte") { SoloSalida = true }],
+            _ => [new(CentroId, "Planta Zaragoza Norte")],
+        };
+
+        var cut = await AbrirAsync();
+
+        cut.FindAll($"[data-pieza={pieza}]").Should().ContainSingle();
+        cut.Markup.Should().NotContain("No hay nadie dentro");
+        cut.FindAll(".cabecera-listado-contador, [data-accion=descargar-evacuacion], [data-accion=elegir-persona]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_fallo_al_cargar_no_ensena_un_cero_y_deja_volver_a_intentarlo()
+    {
+        _mediador.Presentes = _ => throw new HttpRequestException("corte de red simulado");
+        var cut = await AbrirAsync();
+
+        cut.Find("[data-pieza=presentes-error]").TextContent.Should().Contain("No se ha podido comprobar");
+        cut.FindAll(".cabecera-listado-contador").Should().BeEmpty();
+        cut.Markup.Should().NotContain("No hay nadie dentro");
+
+        _mediador.Presentes = _ => Lista(Lucia());
+        await cut.Find("[data-accion=actualizar-lista]").ClickAsync(new());
+        cut.WaitForAssertion(() => Nombres(cut).Should().Equal("Lucía Ferrer Gil"), Plazo);
+    }
+
+    [Theory]
+    [InlineData("es-ES", "No hay nadie dentro")]
+    [InlineData("ca-ES", "No hi ha ningú a dins")]
+    public Task Con_el_Centro_vacio_lo_dice_y_no_ofrece_la_lista_de_evacuacion(string cultura, string titulo) => EnCulturaAsync(cultura, async () =>
+    {
+        _mediador.Presentes = _ => Lista();
+
+        var cut = await AbrirAsync();
+
+        cut.Find("[data-pieza=presentes-vacio] h3").TextContent.Should().Be(titulo);
+        cut.Find(".cabecera-listado-contador").TextContent.Should().Be("0");
+        cut.FindAll("[data-accion=descargar-evacuacion]").Should().BeEmpty();
+    });
+
+    [Fact]
+    public async Task Una_entrada_que_no_admite_salida_manual_se_ve_pero_no_ofrece_accion()
+    {
+        _mediador.Presentes = _ => Lista(Lucia() with { EntradaParaSalidaManualId = null });
+
+        var cut = await AbrirAsync();
+
+        Nombres(cut).Should().Equal("Lucía Ferrer Gil");
+        cut.FindAll("[data-accion=elegir-persona]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Descarga_la_lista_de_evacuacion_del_Centro_como_texto()
+    {
+        var cut = await AbrirAsync();
+
+        await cut.Find("[data-accion=descargar-evacuacion]").ClickAsync(new());
+
+        cut.WaitForAssertion(() => _modulo.Invocations["descargarFichero"].Should().ContainSingle(), Plazo);
+        var argumentos = _modulo.Invocations["descargarFichero"].Single().Arguments;
+        argumentos[0].Should().Be("evacuacion-20261224-143000Z.txt");
+        argumentos[1].Should().BeOfType<DotNetStreamReference>();
+        argumentos[2].Should().Be("text/plain; charset=utf-8");
+        Enviadas<ObtenerListaEvacuacionEnPorteriaQuery>().Should().Equal(new ObtenerListaEvacuacionEnPorteriaQuery(CentroId));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_no_hay_lista_de_evacuacion_avisa_y_no_descarga_nada(bool excepcion)
+    {
+        _mediador.Evacuacion = () => excepcion ? throw new HttpRequestException("corte de red simulado") : null;
+        var cut = await AbrirAsync();
+
+        await cut.Find("[data-accion=descargar-evacuacion]").ClickAsync(new());
+
+        cut.WaitForAssertion(() => cut.Find(".alerta-formulario").TextContent.Should().Contain("No se ha descargado la lista de evacuación"), Plazo);
+        _modulo.Invocations["descargarFichero"].Should().BeEmpty();
+        Nombres(cut).Should().HaveCount(2, "el fallo de la descarga no quita la lista");
+    }
+
+    [Fact]
+    public async Task Al_cambiar_de_Centro_la_respuesta_tardia_del_anterior_no_pinta_sus_nombres()
+    {
+        var suelta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.Retener = (r => r is ObtenerPresentesAhoraEnPorteriaQuery q && q.CentroId == CentroId, suelta);
+        _mediador.Presentes = id => id == CentroId ? Lista(Lucia()) : new(OtroCentroId, "Otra planta", 1, [], [Pau()]);
+        var cut = Render<PresentesEnPorteria>(p => p.Add(c => c.CentroId, CentroId));
+
+        cut.Render(p => p.Add(c => c.CentroId, OtroCentroId));
+        cut.WaitForAssertion(() => Nombres(cut).Should().Equal("Pau Serra Vidal"), Plazo);
+        suelta.SetResult();
+        await Task.Delay(50);
+        await cut.InvokeAsync(() => { });
+
+        Nombres(cut).Should().Equal("Pau Serra Vidal");
+        cut.Markup.Should().NotContain("Lucía").And.NotContain("Planta Zaragoza Norte");
+    }
+
+    [Fact]
+    public async Task La_confirmacion_y_su_resultado_reciben_el_foco()
+    {
+        var cut = await ElegirAsync(await AbrirAsync());
+        JSInterop.VerifyFocusAsyncInvoke(1);
+
+        await cut.Find("[data-accion=registrar-salida-sin-carne]").ClickAsync(new());
+
+        cut.WaitForElement("[data-pieza=presentes-resultado]", Plazo);
+        JSInterop.VerifyFocusAsyncInvoke(2);
+    }
+}

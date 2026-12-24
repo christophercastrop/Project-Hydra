@@ -26,6 +26,7 @@
 
 /* Se usa en tableta y de pie: objetivos de toque grandes y veredicto legible a distancia. */
 .porteria-fila ::deep .boton,
+.porteria-enlace-dentro ::deep .boton,
 .porteria-acciones ::deep .boton {
     min-height: var(--space-12);
     padding-inline: var(--space-6);

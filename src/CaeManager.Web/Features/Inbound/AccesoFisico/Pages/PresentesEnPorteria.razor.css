@@ -1,0 +1,144 @@
+/* Se usa en el móvil o en la tableta de la portería, de pie: letra de 16 px o más y objetivos de toque grandes. */
+.presentes-buscador {
+    max-width: 640px;
+    margin-bottom: var(--space-4);
+}
+
+.presentes-buscador ::deep .buscador-lista {
+    height: var(--space-12);
+}
+
+.presentes-buscador ::deep .campo-input {
+    font: var(--font-body-lg);
+}
+
+.presentes-texto {
+    margin: 0;
+    font: var(--font-body-lg);
+}
+
+.presentes-ayuda {
+    margin-bottom: var(--space-4);
+    color: var(--color-text-muted);
+}
+
+.presentes-lista {
+    margin: 0 0 var(--space-5);
+    padding: 0;
+    list-style: none;
+    border: var(--border-default);
+    border-radius: var(--radius-lg);
+    background-color: var(--color-surface);
+}
+
+.presentes-fila {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: var(--space-4);
+}
+
+.presentes-fila + .presentes-fila {
+    border-top: var(--border-default);
+}
+
+.presentes-datos,
+.presentes-tarjeta {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+    font: var(--font-body-lg);
+    overflow-wrap: anywhere;
+}
+
+.presentes-nombre {
+    font: var(--font-heading-sm);
+}
+
+.presentes-hora {
+    color: var(--color-text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.presentes-panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    max-width: 640px;
+}
+
+/* Recibe el foco al cambiar de paso para que se anuncie; no es un control. */
+.presentes-panel:focus {
+    outline: none;
+}
+
+.presentes-pregunta {
+    margin: 0;
+    font: var(--font-heading-xl);
+}
+
+.presentes-tarjeta {
+    padding: var(--space-6);
+    border: var(--border-default);
+    border-radius: var(--radius-lg);
+    background-color: var(--color-surface);
+}
+
+.presentes-acciones {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+}
+
+.presentes-fila ::deep .boton,
+.presentes-acciones ::deep .boton {
+    min-height: var(--space-12);
+    padding-inline: var(--space-6);
+    font: var(--font-heading-sm);
+}
+
+.presentes-flecha {
+    display: none;
+}
+
+@media (max-width: 767px) {
+    .presentes-rotulo {
+        display: none;
+    }
+
+    .presentes-flecha {
+        display: inline-flex;
+    }
+
+    .presentes-acciones {
+        flex-direction: column;
+    }
+
+    /* La fila entera es la zona de toque del único botón de la persona. */
+    .presentes-fila ::deep .boton {
+        position: static;
+        overflow: visible;
+        padding-inline: 0;
+        border-color: transparent;
+        background: none;
+    }
+
+    .presentes-fila ::deep .boton::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: var(--radius-lg);
+    }
+
+    .presentes-fila ::deep .boton:focus-visible {
+        outline: none;
+    }
+
+    .presentes-fila ::deep .boton:focus-visible::after {
+        outline: var(--border-focus);
+        outline-offset: -2px;
+    }
+}

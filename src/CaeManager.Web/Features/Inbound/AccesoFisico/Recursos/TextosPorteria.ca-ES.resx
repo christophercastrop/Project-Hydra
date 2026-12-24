@@ -165,4 +165,94 @@
   <data name="ErrorGenerico" xml:space="preserve">
     <value>No s'ha pogut completar. Torna-ho a provar.</value>
   </data>
+  <data name="VerQuienEstaDentro" xml:space="preserve">
+    <value>Veure qui és a dins</value>
+  </data>
+  <data name="AvisoSalidaSinCarne" xml:space="preserve">
+    <value>Si està sortint, busca'n el nom a la llista de qui és a dins.</value>
+  </data>
+  <data name="DentroAhora" xml:space="preserve">
+    <value>A dins ara</value>
+  </data>
+  <data name="VolverAPorteria" xml:space="preserve">
+    <value>Tornar a porteria</value>
+  </data>
+  <data name="DentroBuscar" xml:space="preserve">
+    <value>Buscar per nom o empresa</value>
+  </data>
+  <data name="DentroAyuda" xml:space="preserve">
+    <value>Per registrar una sortida sense carnet, toca la persona.</value>
+  </data>
+  <data name="EntroHoy" xml:space="preserve">
+    <value>Ha entrat avui, a les {0}</value>
+  </data>
+  <data name="EntroAyer" xml:space="preserve">
+    <value>Va entrar ahir, a les {0}</value>
+  </data>
+  <data name="EntroElDia" xml:space="preserve">
+    <value>Va entrar el {0}, a les {1}</value>
+  </data>
+  <data name="RegistrarSalidaDe" xml:space="preserve">
+    <value>Registrar sortida de {0}</value>
+  </data>
+  <data name="DentroVacioTitulo" xml:space="preserve">
+    <value>No hi ha ningú a dins</value>
+  </data>
+  <data name="DentroVacioDescripcion" xml:space="preserve">
+    <value>Aquí veuràs cada persona amb la seva hora d'entrada.</value>
+  </data>
+  <data name="DentroNoConstaTitulo" xml:space="preserve">
+    <value>No consta a dins</value>
+  </data>
+  <data name="DentroNoConstaDescripcion" xml:space="preserve">
+    <value>Prova amb un sol cognom. Si no hi surt, no hi ha cap entrada per tancar. Avisa coordinació.</value>
+  </data>
+  <data name="DentroErrorTitulo" xml:space="preserve">
+    <value>No s'ha pogut comprovar</value>
+  </data>
+  <data name="DentroErrorDescripcion" xml:space="preserve">
+    <value>Ara mateix no se sap qui és a dins. Actualitza la llista d'aquí a uns segons.</value>
+  </data>
+  <data name="ActualizarLista" xml:space="preserve">
+    <value>Actualitzar llista</value>
+  </data>
+  <data name="DentroCentroCerradoTitulo" xml:space="preserve">
+    <value>La llista no està disponible en un Centre tancat</value>
+  </data>
+  <data name="DentroCentroCerradoDescripcion" xml:space="preserve">
+    <value>Llegeix el carnet de qui surt per registrar-ne la sortida.</value>
+  </data>
+  <data name="DescargarEvacuacion" xml:space="preserve">
+    <value>Descarregar llista d'evacuació</value>
+  </data>
+  <data name="EvacuacionNoDescargada" xml:space="preserve">
+    <value>No s'ha descarregat la llista d'evacuació. Torna-ho a provar.</value>
+  </data>
+  <data name="SalidaSinCarne" xml:space="preserve">
+    <value>Sortida sense carnet</value>
+  </data>
+  <data name="SaleEstaPersona" xml:space="preserve">
+    <value>Surt aquesta persona?</value>
+  </data>
+  <data name="SalidaSinCarneAyuda" xml:space="preserve">
+    <value>Compara'n el nom amb el document d'identitat. Una sortida registrada no es pot desfer.</value>
+  </data>
+  <data name="VolverALaLista" xml:space="preserve">
+    <value>Tornar a la llista</value>
+  </data>
+  <data name="SalidaSinCarneRegistrada" xml:space="preserve">
+    <value>Sortida registrada</value>
+  </data>
+  <data name="YaNoConstaTitulo" xml:space="preserve">
+    <value>Ja no consta a dins</value>
+  </data>
+  <data name="YaNoConstaDescripcion" xml:space="preserve">
+    <value>No s'ha registrat cap altra sortida per a {0}. La llista ja està actualitzada.</value>
+  </data>
+  <data name="SalidaSinConfirmarTitulo" xml:space="preserve">
+    <value>No s'ha pogut confirmar la sortida</value>
+  </data>
+  <data name="SalidaSinConfirmarDescripcion" xml:space="preserve">
+    <value>Mira la llista: si {0} ja no hi surt, la sortida està registrada.</value>
+  </data>
 </root>

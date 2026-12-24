@@ -74,7 +74,7 @@ public class BitacoraIngresosEndpointsTests
         var lineas = Encoding.UTF8.GetString(fichero.FileContents.ToArray()).TrimStart('﻿')
             .Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
         lineas.Should().HaveCount(1 + 1_234, "la cabecera y una línea por ingreso");
-        lineas[0].Should().Be("ColFecha;ExportColEntrada;ExportColSalida;ColHoras;ColTrabajador;ColEmpresa;ColCentro");
+        lineas[0].Should().Be("ColFecha;ExportColEntrada;ExportColSalida;ColHoras;ColTrabajador;ColEmpresa;ColCentro;ExportColObservaciones");
         registro.Filas.Should().Be(1_234, "la cifra del rastro es la del fichero");
         mediador.Consultas.Should().HaveCount(3).And.OnlyContain(c => !c.ConRecuentos
             && c.TamanoPagina == ObtenerBitacoraIngresosQueryHandler.TamanoPaginaMaximo
@@ -95,7 +95,7 @@ public class BitacoraIngresosEndpointsTests
             new IngresoBitacoraDto
             {
                 EntradaId = Guid.NewGuid(), EntradaUtc = entrada, SalidaUtc = entrada.AddHours(8).AddMinutes(5),
-                Trabajador = "=HYPERLINK(\"x\")", EmpresaContratista = null, Centro = "Nave norte",
+                SalidaSinCarne = true, Trabajador = "=HYPERLINK(\"x\")", EmpresaContratista = null, Centro = "Nave norte",
             },
             new IngresoBitacoraDto { EntradaId = Guid.NewGuid(), EntradaUtc = entrada, Trabajador = "Ana Pérez", EmpresaContratista = "Montajes", Centro = null },
         ]);
@@ -105,8 +105,8 @@ public class BitacoraIngresosEndpointsTests
 
         var lineas = Encoding.UTF8.GetString(((FileContentHttpResult)resultado).FileContents.ToArray()).TrimStart('﻿')
             .Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
-        lineas[1].Should().Be("10/11/2026;08:00;16:05;8 h 05;\"'=HYPERLINK(\"\"x\"\")\";EmpresaNoDisponible;Nave norte");
-        lineas[2].Should().Be("10/11/2026;08:00;SinSalida;;Ana Pérez;Montajes;CentroNoDisponible");
+        lineas[1].Should().Be("10/11/2026;08:00;16:05;8 h 05;\"'=HYPERLINK(\"\"x\"\")\";EmpresaNoDisponible;Nave norte;SalidaSinCarne");
+        lineas[2].Should().Be("10/11/2026;08:00;SinSalida;;Ana Pérez;Montajes;CentroNoDisponible;");
     }
 
     [Theory]

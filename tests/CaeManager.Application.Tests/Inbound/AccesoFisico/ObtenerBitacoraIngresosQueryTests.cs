@@ -78,6 +78,32 @@ public class ObtenerBitacoraIngresosQueryTests
         cerrada.EmpresaContratistaId.Should().Be(_contratista.Id);
     }
 
+    // Decisión del 2026-12-24: la bitácora rotula la salida que la portería registró sin leer un carné. El rótulo es del movimiento
+    // que cierra la fila, no de cualquier salida posterior del mismo Trabajador.
+    [Fact]
+    public async Task Rotula_sin_carne_solo_la_entrada_que_cerro_una_salida_manual()
+    {
+        var conCarne = Entrar(_contratoA, _ana, A(Dia, 8));
+        Salir(conCarne, A(Dia, 12));
+        var sinCarne = Entrar(_contratoA, _ana, A(Dia, 13));
+        SalirSinCarne(sinCarne, A(Dia, 17));
+        // Una entrada que tapa otra entrada, cerrada esta sin carné: la primera sigue sin salida y sin rótulo.
+        var tapada = Entrar(_contratoA, _luis, A(Dia, 9), "Luis Gil");
+        var ultima = Entrar(_contratoA, _luis, A(Dia, 10), "Luis Gil");
+        SalirSinCarne(ultima, A(Dia, 11));
+
+        var bitacora = await Handler().Handle(new ObtenerBitacoraIngresosQuery(), CancellationToken.None);
+
+        bitacora.Ingresos.Elementos.ToDictionary(i => i.EntradaId, i => (i.SalidaUtc, i.SalidaSinCarne)).Should().BeEquivalentTo(
+            new Dictionary<Guid, (DateTime?, bool)>
+            {
+                [conCarne.Id] = (A(Dia, 12), false),
+                [sinCarne.Id] = (A(Dia, 17), true),
+                [tapada.Id] = (null, false),
+                [ultima.Id] = (A(Dia, 11), true),
+            });
+    }
+
     [Fact]
     public async Task Una_segunda_entrada_antes_de_la_salida_deja_sin_salida_a_la_primera()
     {
@@ -372,6 +398,11 @@ public class ObtenerBitacoraIngresosQueryTests
         _bitacora.Lista.Add(registro);
         return registro;
     }
+
+    private void SalirSinCarne(RegistroAcceso entrada, DateTime ocurridoEnUtc) => _bitacora.Lista.Add(RegistroAcceso.RegistrarEnPorteria(
+        entrada, TipoRegistroAcceso.Salida, MedioRegistroAcceso.Manual, null,
+        new RegistroAcceso.Sujeto(entrada.CredencialId, entrada.TenantOrigenId, entrada.TrabajadorOrigenId, entrada.SujetoNombre),
+        VeredictoRegistroAcceso.NoAutorizado, ocurridoEnUtc, Guid.NewGuid(), Guid.NewGuid(), null));
 
     private sealed class BitacoraAccesoQueryContextFalso : IBitacoraAccesoQueryContext
     {

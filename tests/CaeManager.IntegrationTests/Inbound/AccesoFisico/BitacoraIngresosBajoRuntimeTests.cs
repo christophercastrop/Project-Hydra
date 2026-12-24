@@ -85,7 +85,7 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
         var entradaA = await EntrarAsync(_tceX, _usuarioX, _a, A(8));
         // Dos salidas sobre la misma entrada abierta, la más tardía guardada primero: cuenta la primera en el tiempo.
         await SalirAsync(_tceX, _usuarioX, entradaA, A(17));
-        await SalirAsync(_tceX, _usuarioX, entradaA, A(16, 5));
+        await SalirAsync(_tceX, _usuarioX, entradaA, A(16, 5), MedioRegistroAcceso.Manual);
         var entradaB = (await EntrarAsync(_tceX, _usuarioX, _b, A(9))).Id;
         // El mismo Trabajador entra en Y antes de la salida de X en A, y sale de Y entre medias: nada de Y cruza a X.
         var entradaY = await EntrarAsync(_tceY, _usuarioY, _y, A(7));
@@ -99,8 +99,9 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
         deX.Ingresos.Elementos.Select(i => (i.EntradaId, i.SalidaUtc, i.Centro, i.EmpresaContratista, i.Trabajador)).Should().Equal(
             (entradaB, (DateTime?)null, "Planta sur", "Otra contratista S.L.", "Ana Pérez"),
             (entradaA.Id, (DateTime?)A(16, 5), "Nave logística norte", "Montajes Moncayo S.L.", "Ana Pérez"));
+        deX.Ingresos.Elementos.Select(i => i.SalidaSinCarne).Should().Equal([false, true], "la salida que cierra la fila es la registrada sin carné");
         deY.Ingresos.Elementos.Should().ContainSingle()
-            .Which.Should().Match<IngresoBitacoraDto>(i => i.EntradaId == entradaY.Id && i.SalidaUtc == A(12) && i.Centro == "Nave de Y");
+            .Which.Should().Match<IngresoBitacoraDto>(i => i.EntradaId == entradaY.Id && i.SalidaUtc == A(12) && !i.SalidaSinCarne && i.Centro == "Nave de Y");
     }
 
     [Fact]
@@ -385,11 +386,12 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
     }
 
     // La salida sobre la entrada abierta que la abre, del mismo Trabajador y Tenant TEC (AF-06b).
-    private async Task SalirAsync(Tenant tce, Guid usuario, RegistroAcceso entrada, DateTime ocurridoEnUtc)
+    private async Task SalirAsync(
+        Tenant tce, Guid usuario, RegistroAcceso entrada, DateTime ocurridoEnUtc, MedioRegistroAcceso medio = MedioRegistroAcceso.PorteriaWeb)
     {
         await using var contexto = Contexto(tce.Id, usuario);
         contexto.RegistrosAcceso.Add(RegistroAcceso.RegistrarSalida(
-            entrada, MedioRegistroAcceso.PorteriaWeb,
+            entrada, medio,
             new RegistroAcceso.Sujeto(entrada.CredencialId, entrada.TenantOrigenId, entrada.TrabajadorOrigenId, entrada.SujetoNombre),
             VeredictoRegistroAcceso.Autorizado, ocurridoEnUtc, DateTime.UtcNow, usuario, null, Guid.NewGuid()));
         await contexto.SaveChangesAsync();

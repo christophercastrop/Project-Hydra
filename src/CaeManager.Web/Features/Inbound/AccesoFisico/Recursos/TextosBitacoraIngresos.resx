@@ -47,7 +47,7 @@
   </data>
   
   <data name="Subtitulo" xml:space="preserve">
-    <value>Entradas y salidas registradas en portería al leer el QR del Trabajador</value>
+    <value>Entradas y salidas registradas en portería</value>
   </data>
   <data name="Resumen" xml:space="preserve">
     <value>Registros: {0} · Entradas sin salida: {1}</value>
@@ -216,5 +216,11 @@
   </data>
   <data name="MotivoSinSalida" xml:space="preserve">
     <value>No suma horas</value>
+  </data>
+  <data name="SalidaSinCarne" xml:space="preserve">
+    <value>Salida sin carné</value>
+  </data>
+  <data name="ExportColObservaciones" xml:space="preserve">
+    <value>Observaciones</value>
   </data>
 </root>

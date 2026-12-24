@@ -1,0 +1,469 @@
+@page "/inbound/porteria/{CentroId:guid}/dentro"
+@* Quién está dentro de un Centro y salida sin carné (decisión del 2026-12-24): cubre a quien pierde el carné o lleva uno que ya no
+   puede cerrar su entrada. La portería toca a la persona, compara el nombre con su documento de identidad y confirma; no se pide
+   motivo. Va en una página aparte de la portería para que el lector USB no escriba en el buscador. Solo datos de
+   ObtenerPresentesAhoraEnPorteriaQuery: nombre, Empresa contratista y hora de entrada, sin documento de identidad. La
+   denegación real está en el backend, que la repite al guardar; la página solo la refleja. *@
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits CaeManager.Web.Components.PaginaInteractiva
+@attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.ControlAcceso)]
+@using System.Globalization
+@using CaeManager.Application.Common
+@using CaeManager.Application.Inbound.AccesoFisico.Presentes
+@using CaeManager.Application.Inbound.AccesoFisico.Registrar
+@using CaeManager.Application.Inbound.Autorizacion
+@using CaeManager.Application.Inbound.ControlAcceso.Queries.ObtenerMisCentrosDeControlAcceso
+@using CaeManager.Domain.Common
+@using CaeManager.Web.Features.Inbound.AccesoFisico.Recursos
+@using MediatR
+@implements IAsyncDisposable
+@inject Microsoft.Extensions.Localization.IStringLocalizer<TextosPorteria> Textos
+@inject IJSRuntime JS
+
+<LimiteDeErrores Pagina="this">
+<PageTitle>@Textos["DentroAhora"] — @Marca.Nombre</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@($"{Textos["DentroAhora"].Value} — {Marca.Nombre}")" />
+
+<div class="contenedor-pagina lista-design icn presentes">
+    <CabeceraListado Grupo="@(_presentes?.Centro ?? Textos["Grupo"].Value)"
+                     Titulo="@Textos[_vista == Vista.Lista ? "DentroAhora" : "SalidaSinCarne"].Value"
+                     Contador="@(_vista == Vista.Lista && !_cargando ? _presentes?.Total : null)" />
+
+    @if (_cargando)
+    {
+        <EstadoCargando Filas="4" />
+    }
+    else if (_vista == Vista.Confirmar && _elegida is { } elegida)
+    {
+        <section class="presentes-panel" @ref="_panel" tabindex="-1" aria-labelledby="presentes-pregunta" data-pieza="presentes-confirmar">
+            <h2 id="presentes-pregunta" class="presentes-pregunta">@Textos["SaleEstaPersona"]</h2>
+            <div class="presentes-tarjeta">
+                <span class="presentes-nombre" data-dato="nombre">@elegida.Trabajador</span>
+                <span data-dato="empresa">@elegida.EmpresaContratista</span>
+                <span class="presentes-hora" data-dato="entrada">@Entro(elegida.EntradaUtc)</span>
+            </div>
+            <p class="presentes-texto">@Textos["SalidaSinCarneAyuda"]</p>
+            <div class="presentes-acciones">
+                <Boton Variante="VarianteBoton.Primario" OnClick="RegistrarSalidaAsync" Cargando="_registrando"
+                       data-accion="registrar-salida-sin-carne">@Textos["RegistrarSalida"]</Boton>
+                <Boton Variante="VarianteBoton.Secundario" OnClick="VolverSinRegistrar" Deshabilitado="_registrando"
+                       data-accion="volver-sin-registrar">@Textos["VolverALaLista"]</Boton>
+            </div>
+        </section>
+    }
+    else if (_vista is Vista.Registrada or Vista.YaNoConsta or Vista.SinConfirmar)
+    {
+        <section class="presentes-panel" @ref="_panel" tabindex="-1" data-pieza="presentes-resultado" data-resultado="@_vista"
+                 role="@(_vista == Vista.SinConfirmar ? "alert" : "status")">
+            <EstadoVacio NombreIcono="@IconoDelResultado" Titulo="@TituloDelResultado" Descripcion="@DescripcionDelResultado">
+                <Accion>
+                    <div class="presentes-acciones">
+                        <Boton Variante="VarianteBoton.Primario" OnClick="VolverYRecargarAsync"
+                               data-accion="volver-a-la-lista">@Textos[_vista == Vista.SinConfirmar ? "ActualizarLista" : "VolverALaLista"]</Boton>
+                    </div>
+                </Accion>
+            </EstadoVacio>
+        </section>
+    }
+    else if (_noAsignado)
+    {
+        <div data-pieza="presentes-no-asignado">
+            <EstadoVacio NombreIcono="seguridad" Titulo="@Textos["NoAsignadoTitulo"].Value" Descripcion="@Textos["NoAsignadoDescripcion"].Value">
+                <Accion><Boton Variante="VarianteBoton.Secundario" Href="/inbound/control-acceso">@Textos["VolverAMisCentros"]</Boton></Accion>
+            </EstadoVacio>
+        </div>
+    }
+    else if (_centroCerrado)
+    {
+        <div data-pieza="presentes-centro-cerrado">
+            <EstadoVacio NombreIcono="info" Titulo="@Textos["DentroCentroCerradoTitulo"].Value" Descripcion="@Textos["DentroCentroCerradoDescripcion"].Value">
+                <Accion>@EnlaceAPorteria</Accion>
+            </EstadoVacio>
+        </div>
+    }
+    else if (_presentes is not { } lista)
+    {
+        @* Sin respuesta no se sabe quién hay: ni una lista ni un cero. *@
+        <div role="alert" data-pieza="presentes-error">
+            <EstadoVacio NombreIcono="advertencia" Titulo="@Textos["DentroErrorTitulo"].Value" Descripcion="@Textos["DentroErrorDescripcion"].Value">
+                <Accion>
+                    <div class="presentes-acciones">
+                        <Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync" data-accion="actualizar-lista">@Textos["ActualizarLista"]</Boton>
+                        @EnlaceAPorteria
+                    </div>
+                </Accion>
+            </EstadoVacio>
+        </div>
+    }
+    else if (lista.Total == 0)
+    {
+        <div data-pieza="presentes-vacio">
+            <EstadoVacio NombreIcono="equipo" Titulo="@Textos["DentroVacioTitulo"].Value" Descripcion="@Textos["DentroVacioDescripcion"].Value">
+                <Accion>@EnlaceAPorteria</Accion>
+            </EstadoVacio>
+        </div>
+    }
+    else
+    {
+        var visibles = Visibles(lista.Presentes);
+        <div class="presentes-buscador">
+            <BuscadorLista Placeholder="@Textos["DentroBuscar"].Value" @bind-Valor="_busqueda" />
+        </div>
+        <div role="status" data-pieza="presentes-no-consta">
+            @if (visibles.Count == 0)
+            {
+                <EstadoVacio NombreIcono="buscar" Titulo="@Textos["DentroNoConstaTitulo"].Value" Descripcion="@Textos["DentroNoConstaDescripcion"].Value" />
+            }
+        </div>
+        @if (visibles.Count > 0)
+        {
+            <p class="presentes-texto presentes-ayuda">@Textos["DentroAyuda"]</p>
+            <ul class="presentes-lista" data-pieza="presentes-lista">
+                @foreach (var persona in visibles)
+                {
+                    <li class="presentes-fila" @key="persona.EntradaParaSalidaManualId ?? (object)persona">
+                        <div class="presentes-datos">
+                            <span class="presentes-nombre" data-dato="nombre">@persona.Trabajador</span>
+                            <span data-dato="empresa">@persona.EmpresaContratista</span>
+                            <span class="presentes-hora" data-dato="entrada">@Entro(persona.EntradaUtc)</span>
+                        </div>
+                        @if (persona.EntradaParaSalidaManualId is not null)
+                        {
+                            @* Un solo botón por fila: en el móvil ocupa la fila entera (ver el CSS) y en la tableta se lee su rótulo. *@
+                            <Boton Variante="VarianteBoton.Secundario" OnClick="() => Elegir(persona)" data-accion="elegir-persona"
+                                   aria-label="@Textos["RegistrarSalidaDe", persona.Trabajador].Value">
+                                <span class="presentes-rotulo">@Textos["RegistrarSalida"]</span>
+                                <span class="presentes-flecha" aria-hidden="true"><Icono Nombre="siguiente" /></span>
+                            </Boton>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+        <AvisoFormulario Mensaje="@_errorDescarga" />
+        <div class="presentes-acciones">
+            <Boton Variante="VarianteBoton.Secundario" OnClick="DescargarEvacuacionAsync" Cargando="_descargando"
+                   data-accion="descargar-evacuacion">@Textos["DescargarEvacuacion"]</Boton>
+            @EnlaceAPorteria
+        </div>
+    }
+</div>
+</LimiteDeErrores>
+
+@code {
+    private enum Vista { Lista, Confirmar, Registrada, YaNoConsta, SinConfirmar }
+
+    [Parameter] public Guid CentroId { get; set; }
+
+    [Inject] private IMediator Mediator { get; set; } = default!;
+
+    private readonly CancellationTokenSource _ciclo = new();
+    private IJSObjectReference? _modulo;
+    private bool _desechado;
+
+    // Null mientras no haya una respuesta con el nombre del Centro: sin él, el total 0 no significa que no haya nadie.
+    private PresentesAhoraDto? _presentes;
+    private bool _cargando = true;
+    private bool _noAsignado;
+    private bool _centroCerrado;
+    private string _busqueda = string.Empty;
+
+    private Vista _vista;
+    private PresenteAhoraDto? _elegida;
+    private DateTime _salidaUtc;
+    private bool _registrando;
+    private bool _descargando;
+    private string? _errorDescarga;
+    private ElementReference _panel;
+    private bool _enfocarPanel;
+
+    // Como en PorteriaCentro: si Blazor reutiliza la instancia con otro Centro, lo que vuelva de una petición del anterior se descarta.
+    private Guid? _centroPintado;
+    private int _generacion;
+
+    private RenderFragment EnlaceAPorteria =>
+        @<Boton Variante="VarianteBoton.Secundario" Href="@($"/inbound/porteria/{CentroId}")" data-accion="volver-a-porteria">@Textos["VolverAPorteria"]</Boton>;
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (_centroPintado == CentroId)
+            return Task.CompletedTask;
+
+        _centroPintado = CentroId;
+        _generacion++;
+        _vista = Vista.Lista;
+        _elegida = null;
+        _busqueda = string.Empty;
+        _registrando = false;
+        _descargando = false;
+        _errorDescarga = null;
+        return CargarAsync();
+    }
+
+    private async Task CargarAsync()
+    {
+        var generacion = _generacion;
+        var centroId = CentroId;
+        _cargando = true;
+        _presentes = null;
+        _noAsignado = false;
+        _centroCerrado = false;
+        _errorDescarga = null;
+        try
+        {
+            var lista = await Mediator.Send(new ObtenerPresentesAhoraEnPorteriaQuery(centroId), _ciclo.Token);
+            if (generacion != _generacion)
+                return;
+            if (!string.IsNullOrWhiteSpace(lista.Centro))
+            {
+                _presentes = lista;
+                return;
+            }
+
+            // Sin nombre, el servidor no ha dado la lista: el Centro no es suyo o está cerrado. «Mis Centros» dice cuál de los dos;
+            // si no es ninguno, se queda como no comprobado.
+            var centros = await Mediator.Send(new ObtenerMisCentrosDeControlAccesoQuery(), _ciclo.Token);
+            if (generacion != _generacion)
+                return;
+            var centro = centros.FirstOrDefault(c => c.CentroId == centroId);
+            _noAsignado = centro is null;
+            _centroCerrado = centro is { SoloSalida: true };
+        }
+        catch (OperationCanceledException) when (_ciclo.IsCancellationRequested)
+        {
+            // La pantalla ya no está.
+        }
+        catch (Exception)
+        {
+            // Sin lista, la página dice que no se ha podido comprobar.
+        }
+        finally
+        {
+            if (generacion == _generacion)
+                _cargando = false;
+        }
+    }
+
+    private List<PresenteAhoraDto> Visibles(IReadOnlyList<PresenteAhoraDto> presentes)
+    {
+        var texto = _busqueda.Trim();
+        return presentes
+            .Where(p => texto.Length == 0 || TextoDeBusqueda.Contiene(p.Trabajador, texto) || TextoDeBusqueda.Contiene(p.EmpresaContratista, texto))
+            .ToList();
+    }
+
+    private void Elegir(PresenteAhoraDto persona)
+    {
+        _elegida = persona;
+        Mostrar(Vista.Confirmar);
+    }
+
+    private void VolverSinRegistrar()
+    {
+        if (_registrando)
+            return;
+        _elegida = null;
+        _vista = Vista.Lista;
+    }
+
+    private Task VolverYRecargarAsync()
+    {
+        // Sin lo buscado: la lista entera es la que dice si la persona sigue dentro.
+        _busqueda = string.Empty;
+        _elegida = null;
+        _vista = Vista.Lista;
+        return CargarAsync();
+    }
+
+    private void Mostrar(Vista vista)
+    {
+        _vista = vista;
+        _enfocarPanel = true;
+    }
+
+    private async Task RegistrarSalidaAsync()
+    {
+        // El segundo toque no envía nada. Si dos puestos la registran a la vez, el servidor solo cierra la entrada una vez.
+        if (_registrando || _vista != Vista.Confirmar || _elegida?.EntradaParaSalidaManualId is not { } entradaId)
+            return;
+
+        _registrando = true;
+        var generacion = _generacion;
+        try
+        {
+            var resultado = await Mediator.Send(new RegistrarSalidaManualCommand(CentroId, entradaId), _ciclo.Token);
+            if (generacion != _generacion)
+                return;
+            if (resultado.EsExitoso)
+            {
+                _salidaUtc = resultado.Valor.OcurridoEnUtc;
+                Mostrar(Vista.Registrada);
+            }
+            else if (resultado.Error.Codigo == AutorizacionInboundErrores.SinCapacidad.Codigo)
+            {
+                _presentes = null;
+                _elegida = null;
+                _noAsignado = true;
+                _vista = Vista.Lista;
+            }
+            else if (resultado.Error.Codigo == RegistroAccesoErrores.SinEntradaAbierta.Codigo)
+            {
+                await CargarAsync();
+                if (generacion != _generacion)
+                    return;
+                // Solo se dice que la lista está actualizada si lo está.
+                if (_presentes is null)
+                    _vista = Vista.Lista;
+                else
+                    Mostrar(Vista.YaNoConsta);
+            }
+            else
+            {
+                Mostrar(Vista.SinConfirmar);
+            }
+        }
+        catch (OperationCanceledException) when (_ciclo.IsCancellationRequested)
+        {
+            // La pantalla ya no está.
+        }
+        catch (Exception) when (generacion == _generacion)
+        {
+            // La respuesta se perdió: la salida puede estar registrada. Antes de repetir hay que mirar la lista.
+            Mostrar(Vista.SinConfirmar);
+        }
+        catch (Exception)
+        {
+            // Fallo de un registro del Centro anterior: ya no hay nada suyo en pantalla.
+        }
+        finally
+        {
+            if (generacion == _generacion)
+                _registrando = false;
+        }
+    }
+
+    private async Task DescargarEvacuacionAsync()
+    {
+        if (_descargando)
+            return;
+
+        _descargando = true;
+        _errorDescarga = null;
+        var generacion = _generacion;
+        try
+        {
+            var lista = await Mediator.Send(new ObtenerListaEvacuacionEnPorteriaQuery(CentroId), _ciclo.Token);
+            if (generacion != _generacion)
+                return;
+            if (lista is null)
+            {
+                _errorDescarga = Textos["EvacuacionNoDescargada"].Value;
+                return;
+            }
+
+            if (_modulo is null)
+            {
+                var modulo = await JS.InvokeAsync<IJSObjectReference>("import", _ciclo.Token, "./js/descarga-pdf-unido.js");
+                if (_desechado)
+                {
+                    await modulo.DisposeAsync();
+                    return;
+                }
+                _modulo = modulo;
+            }
+            // El Centro puede cambiar durante la importación del módulo: no se entrega la lista del anterior.
+            if (generacion != _generacion)
+                return;
+            using var referencia = new DotNetStreamReference(new MemoryStream(lista.Contenido, writable: false));
+            await _modulo.InvokeVoidAsync("descargarFichero", _ciclo.Token, lista.NombreArchivo, referencia, lista.TipoMime);
+        }
+        catch (OperationCanceledException) when (_ciclo.IsCancellationRequested)
+        {
+            // La pantalla ya no está.
+        }
+        catch (Exception) when (generacion == _generacion)
+        {
+            _errorDescarga = Textos["EvacuacionNoDescargada"].Value;
+        }
+        catch (Exception)
+        {
+            // Fallo de una descarga del Centro anterior.
+        }
+        finally
+        {
+            if (generacion == _generacion)
+                _descargando = false;
+        }
+    }
+
+    private string IconoDelResultado => _vista switch
+    {
+        Vista.Registrada => "exito-circulo",
+        Vista.YaNoConsta => "info",
+        _ => "advertencia",
+    };
+
+    private string TituloDelResultado => _vista switch
+    {
+        Vista.Registrada => Textos["SalidaSinCarneRegistrada"].Value,
+        Vista.YaNoConsta => Textos["YaNoConstaTitulo"].Value,
+        _ => Textos["SalidaSinConfirmarTitulo"].Value,
+    };
+
+    private string DescripcionDelResultado => _vista switch
+    {
+        Vista.Registrada => $"{_elegida?.Trabajador} · {Hora(_salidaUtc)}",
+        Vista.YaNoConsta => Textos["YaNoConstaDescripcion", _elegida?.Trabajador ?? string.Empty].Value,
+        _ => Textos["SalidaSinConfirmarDescripcion", _elegida?.Trabajador ?? string.Empty].Value,
+    };
+
+    // Una entrada de otro día sigue en la lista hasta que alguien registra la salida: se dice de qué día es.
+    private string Entro(DateTime entradaUtc)
+    {
+        var dia = DiaDeNegocio.De(entradaUtc);
+        var hoy = DiaDeNegocio.Hoy();
+        return dia == hoy ? Textos["EntroHoy", Hora(entradaUtc)].Value
+            : dia == hoy.AddDays(-1) ? Textos["EntroAyer", Hora(entradaUtc)].Value
+            : Textos["EntroElDia", dia.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture), Hora(entradaUtc)].Value;
+    }
+
+    private static string Hora(DateTime utc) => utc.EnHoraPeninsular().ToString("HH:mm", CultureInfo.InvariantCulture);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // El panel sustituye a la lista: sin mover el foco, quien usa teclado o lector de pantalla se queda en un botón que ya no está.
+        if (!_enfocarPanel || _cargando || _vista == Vista.Lista || string.IsNullOrEmpty(_panel.Id))
+            return;
+        _enfocarPanel = false;
+        try
+        {
+            await _panel.FocusAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+            // El circuito se cerró entre el render y el foco.
+        }
+        catch (JSException)
+        {
+            // Un render posterior retiró el panel antes de que llegara la llamada de foco.
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _desechado = true;
+        _ciclo.Cancel();
+        _ciclo.Dispose();
+        if (_modulo is not null)
+        {
+            try
+            {
+                await _modulo.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // El navegador ya se ha ido.
+            }
+        }
+    }
+}

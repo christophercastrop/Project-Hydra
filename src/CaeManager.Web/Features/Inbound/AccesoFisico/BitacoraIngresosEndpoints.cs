@@ -194,7 +194,7 @@ public static class BitacoraIngresosEndpoints
     private static string[] Cabeceras(IStringLocalizer<TextosBitacoraIngresos> textos) =>
     [
         textos["ColFecha"].Value, textos["ExportColEntrada"].Value, textos["ExportColSalida"].Value, textos["ColHoras"].Value,
-        textos["ColTrabajador"].Value, textos["ColEmpresa"].Value, textos["ColCentro"].Value,
+        textos["ColTrabajador"].Value, textos["ColEmpresa"].Value, textos["ColCentro"].Value, textos["ExportColObservaciones"].Value,
     ];
 
     private static async Task<List<string[]>> FilasAsync(
@@ -202,6 +202,7 @@ public static class BitacoraIngresosEndpoints
         CancellationToken cancellationToken)
     {
         var sinSalida = textos["SinSalida"].Value;
+        var salidaSinCarne = textos["SalidaSinCarne"].Value;
         var empresaNoDisponible = textos["EmpresaNoDisponible"].Value;
         var centroNoDisponible = textos["CentroNoDisponible"].Value;
         var filas = new List<string[]>();
@@ -217,6 +218,8 @@ public static class BitacoraIngresosEndpoints
                 ingreso.SalidaUtc is { } salida ? BitacoraIngresosUi.Hora(salida) : sinSalida,
                 BitacoraIngresosUi.Horas(ingreso) ?? string.Empty, ingreso.Trabajador,
                 ingreso.EmpresaContratista ?? empresaNoDisponible, ingreso.Centro ?? centroNoDisponible,
+                // Al final y aparte: la hora de salida sigue siendo solo una hora.
+                ingreso.SalidaSinCarne ? salidaSinCarne : string.Empty,
             ]);
         }
 

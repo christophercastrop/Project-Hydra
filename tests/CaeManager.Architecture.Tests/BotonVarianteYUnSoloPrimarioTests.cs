@@ -100,6 +100,10 @@ public class BotonVarianteYUnSoloPrimarioTests
         ["src/CaeManager.Web/Features/GestionRoles/Pages/Roles.razor"] = 2,
         ["src/CaeManager.Web/Features/Gestiones/Pages/Gestiones.razor"] = 2,
         ["src/CaeManager.Web/Features/Importacion/Pages/Importacion.razor"] = 5,
+        // 2 el 2026-12-24 (salida con la entrada abierta). «Registrar entrada» solo es el primario cuando no se ofrece la salida.
+        ["src/CaeManager.Web/Features/Inbound/AccesoFisico/Pages/PorteriaCentro.razor"] = 2,
+        // 2 el 2026-12-24 (salida sin carné). La confirmación y su resultado son ramas excluyentes: se pinta como máximo un primario.
+        ["src/CaeManager.Web/Features/Inbound/AccesoFisico/Pages/PresentesEnPorteria.razor"] = 2,
         ["src/CaeManager.Web/Features/Incidencias/Pages/Incidencias.razor"] = 3,
         ["src/CaeManager.Web/Features/IncorporacionCartera/Pages/SolicitudesCartera.razor"] = 4,
         ["src/CaeManager.Web/Features/Plantillas/Components/DocumentosGeneradosPanel.razor"] = 2,
