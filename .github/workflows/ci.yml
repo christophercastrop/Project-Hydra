@@ -393,12 +393,22 @@ jobs:
       # cambio de lo que se prueba. Los contenedores de servicio no admiten
       # argumentos de arranque, así que se fija con ALTER SYSTEM y se
       # reinicia; el SHOW final falla el paso si no quedó aplicado.
-      - name: Ampliar la tabla de cerrojos del clúster de pruebas
+      #
+      # fsync = off, en el mismo reinicio. Cada DROP DATABASE del desmontaje
+      # fuerza un checkpoint síncrono, y con 8 clases a la vez el disco del
+      # runner se satura: en el run 51610624408 (bloque 3) hubo 1.308 forzados,
+      # 480 s de sincronización a disco en total y uno de 23 s, y un DROP que
+      # esperó a dos seguidos agotó los 30 s de su orden. fsync solo protege los
+      # datos si la máquina se cae, y este clúster se tira al acabar el job: aquí
+      # no protege nada. No cambia lo que ven los tests (SQL, RLS, cerrojos ni
+      # transacciones). Nunca en un servidor con datos que haya que conservar.
+      - name: Ajustar el clúster de pruebas (cerrojos y fsync)
         env:
           PGPASSWORD: postgres
         run: |
           psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1 \
-            -c "ALTER SYSTEM SET max_locks_per_transaction = 256"
+            -c "ALTER SYSTEM SET max_locks_per_transaction = 256" \
+            -c "ALTER SYSTEM SET fsync = off"
           docker restart ${{ job.services.postgres.id }}
           # Con el puerto dinámico, el del host puede cambiar al reiniciar: se
           # relee del contenedor y se vuelve a publicar en $GITHUB_ENV.
@@ -411,6 +421,9 @@ jobs:
           valor=$(psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -At -c "SHOW max_locks_per_transaction")
           echo "max_locks_per_transaction=$valor"
           [ "$valor" = "256" ] || { echo "::error::max_locks_per_transaction no quedó en 256 (vale '$valor')"; exit 1; }
+          fsync=$(psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -At -c "SHOW fsync")
+          echo "fsync=$fsync"
+          [ "$fsync" = "off" ] || { echo "::error::fsync no quedó en off (vale '$fsync')"; exit 1; }
 
       # ON_ERROR_STOP=1: sin esto psql seguiría adelante tras un error y el
       # bloque arrancaría contra un clúster fuera de contrato.
@@ -553,6 +566,11 @@ jobs:
       # proxima investigacion tenga que releer el log entero para distinguir
       # "no quedan conexiones" (agotamiento real) de "PostgreSQL esta ocupado
       # haciendo fsync de la ultima base borrada" (contencion de E/O).
+      #
+      # Desde el 2026-12-24 el cluster arranca con fsync = off (paso «Ajustar el
+      # clúster de pruebas»): los checkpoints forzados siguen, pero sin esperar
+      # al disco. En las lineas «checkpoint complete» el campo sync debe ser ~0;
+      # si no lo es, el ajuste no esta puesto.
       - name: Guardar el log de PostgreSQL de este bloque
         if: failure()
         run: docker logs ${{ job.services.postgres.id }} > postgres-bloque-${{ matrix.bloque }}.log 2>&1
@@ -1938,6 +1956,26 @@ jobs:
         run: >
           psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1
           -f deploy/bootstrap/roles-de-cluster.sql
+
+      # Los E2E también crean y borran una base por fixture. Mismo motivo que en
+      # el paso «Ajustar el clúster de pruebas» de tests-integracion: sin fsync,
+      # el checkpoint que fuerza cada DROP DATABASE no espera al disco. fsync se
+      # aplica al recargar, sin reiniciar; la recarga es asíncrona y por eso se
+      # relee hasta verla aplicada.
+      - name: Quitar fsync al clúster de pruebas
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -c "ALTER SYSTEM SET fsync = off" \
+            -c "SELECT pg_reload_conf()"
+          for i in $(seq 1 10); do
+            fsync=$(psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -At -c "SHOW fsync")
+            [ "$fsync" = "off" ] && break
+            sleep 1
+          done
+          echo "fsync=$fsync"
+          [ "$fsync" = "off" ] || { echo "::error::fsync no quedó en off (vale '$fsync')"; exit 1; }
 
       # WebAppFixture da LOGIN a cae_app_runtime (un rol de clúster) con una
       # contraseña de pruebas pública, y solo lo hace en un clúster local
