@@ -23,6 +23,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
 using Xunit;
 
@@ -36,7 +37,7 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 /// TEC. Ana está Confirmada en A, Luis espera confirmación en A y Eva no tiene relación con TCE.
 /// </para>
 /// </summary>
-public class EscrituraTrabajadoresPorTceBajoRuntimeTests : IAsyncLifetime
+public partial class EscrituraTrabajadoresPorTceBajoRuntimeTests : IAsyncLifetime
 {
     private const string DniAna = "12345678Z";
     private const string DniLuis = "00000000T";
@@ -60,6 +61,7 @@ public class EscrituraTrabajadoresPorTceBajoRuntimeTests : IAsyncLifetime
     private Guid _a, _b, _c, _conOtroTec, _deOtroTce;
     private Guid _ana, _luis, _eva;
     private Guid _anaEnA, _luisEnA;
+    private string _siembra = "";
 
     public async Task InitializeAsync()
     {
@@ -160,6 +162,7 @@ public class EscrituraTrabajadoresPorTceBajoRuntimeTests : IAsyncLifetime
         }
 
         (await DecidirAsync(_anaEnA, confirmar: true)).Should().Be("Confirmada", "control de la siembra");
+        _siembra = await FotoAsync();
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
@@ -196,10 +199,13 @@ public class EscrituraTrabajadoresPorTceBajoRuntimeTests : IAsyncLifetime
         delTce[0].Via.Should().Be("Normal");
         (delTce[0].Antes + delTce[0].Despues).Should().NotContain(DniLibre).And.NotContain("Marta").And.NotContain("Encofrador");
         delTce[0].Despues.Should().Contain("Dni", "dice qué campos cambiaron, no sus valores");
-        (await RegistrosAsync(_tec.Id, RegistroAuditoria.AccionAsignacionConfirmada)).Should()
-            .Contain(r => r.Entidad == destino.AsignacionId && r.Usuario == null);
-        (await RegistrosAsync(_tce.Id, RegistroAuditoria.AccionAsignacionConfirmada)).Should()
-            .Contain(r => r.Entidad == destino.AsignacionId && r.Usuario == _gestorTce);
+        foreach (var tenant in new[] { _tec.Id, _tce.Id })
+        {
+            var confirmada = (await RegistrosAsync(tenant, RegistroAuditoria.AccionAsignacionConfirmada)).Where(r => r.Entidad != _anaEnA)
+                .Should().ContainSingle("una fila por asignación en cada Tenant; la de Ana es de la siembra").Subject;
+            confirmada.Entidad.Should().Be(destino.AsignacionId);
+            confirmada.Usuario.Should().Be(tenant == _tce.Id ? _gestorTce : null);
+        }
 
         await using var tec = Contexto(_tec.Id, _adminTec);
         (await tec.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM public."AspNetUsers" WHERE "Id" = {_gestorTce}""").ToListAsync())
@@ -216,10 +222,10 @@ public class EscrituraTrabajadoresPorTceBajoRuntimeTests : IAsyncLifetime
         (fila.Dni, fila.Estado, fila.Corregible).Should().Be((DniLibre, null, true));
         (await LeerAsync(_b)).Should().NotContain(t => t.TrabajadorId == id, "la relación nació en el contrato A");
         (await LeerAsync(_deOtroTce, _otroTce.Id, _gestorOtroTce)).Should().BeEmpty();
-        (await CorregirAsync(_deOtroTce, id, fila.Version, Datos(DniLibre, "Otro"), [], _otroTce.Id, _gestorOtroTce))
+        (await CorregirAsync(_deOtroTce, id, fila.Version!.Value, Datos(DniLibre, "Otro"), [], _otroTce.Id, _gestorOtroTce))
             .Respuesta.Should().Be(RespuestaEscrituraTrabajador.NoEncontrada);
 
-        (await CorregirAsync(_a, id, fila.Version, Datos(DniLibre, "Gruista"), []))
+        (await CorregirAsync(_a, id, fila.Version!.Value, Datos(DniLibre, "Gruista"), []))
             .Respuesta.Should().Be(RespuestaEscrituraTrabajador.Corregido);
     }
 
@@ -245,7 +251,11 @@ public class EscrituraTrabajadoresPorTceBajoRuntimeTests : IAsyncLifetime
     [InlineData("Cancelado")]
     [InlineData("Rechazado")]
     [InlineData("Vencido")]
+    [InlineData("Futuro")]
+    [InlineData("Eliminado")]
+    [InlineData("Con cierre real")]
     [InlineData("Participación retirada")]
+    [InlineData("Participación eliminada")]
     [InlineData("Participación con retirada futura")]
     [InlineData("Consentimiento revocado")]
     [InlineData("Par rechazado")]
@@ -274,6 +284,21 @@ public class EscrituraTrabajadoresPorTceBajoRuntimeTests : IAsyncLifetime
                 break;
             case "Vencido":
                 (await EjecutarAsync("""UPDATE public."ContratosAcceso" SET "FechaFin" = @ayer WHERE "Id" = @a""", ("ayer", _hoy.AddDays(-1)), ("a", _a)))
+                    .Should().Be(1);
+                break;
+            case "Futuro":
+                (await EjecutarAsync("""UPDATE public."ContratosAcceso" SET "FechaInicio" = @inicio WHERE "Id" = @a""", ("inicio", _hoy.AddDays(5)), ("a", _a)))
+                    .Should().Be(1);
+                break;
+            case "Eliminado":
+                (await EjecutarAsync("""UPDATE public."ContratosAcceso" SET "EstaEliminado" = true WHERE "Id" = @a""", ("a", _a))).Should().Be(1);
+                break;
+            case "Con cierre real":
+                (await EjecutarAsync("""UPDATE public."ContratosAcceso" SET "FechaCierreReal" = @hoy WHERE "Id" = @a""", ("hoy", _hoy), ("a", _a)))
+                    .Should().Be(1);
+                break;
+            case "Participación eliminada":
+                (await EjecutarAsync("""UPDATE public."ParticipacionesContratoAcceso" SET "EstaEliminado" = true WHERE "ContratoAccesoId" = @a""", ("a", _a)))
                     .Should().Be(1);
                 break;
             case "Participación retirada":
@@ -320,7 +345,7 @@ public class EscrituraTrabajadoresPorTceBajoRuntimeTests : IAsyncLifetime
             (await AltaAsync(_b, nuevo, Datos(DniLibre), [Destino(_b), Destino(_a)])).Respuesta.Should().Be(esperada);
         }
 
-        await NadaCambiaAsync(version);
+        await NadaCambiaAsync();
     }
 
     [Fact]
@@ -338,7 +363,7 @@ public class EscrituraTrabajadoresPorTceBajoRuntimeTests : IAsyncLifetime
         (await CorregirAsync(_a, _ana, version, Datos(Nie), [], _tec.Id, _adminTec)).Respuesta.Should().Be(RespuestaEscrituraTrabajador.Denegado,
             "TEC no tiene la línea Inbound");
 
-        await NadaCambiaAsync(version);
+        await NadaCambiaAsync();
         (await AltaAsync(_conOtroTec, nuevo, Datos(DniLibre), [])).Respuesta.Should().Be(RespuestaEscrituraTrabajador.Creado,
             "control: ese contrato, solo, sí admite el alta");
     }
@@ -372,16 +397,17 @@ public class EscrituraTrabajadoresPorTceBajoRuntimeTests : IAsyncLifetime
         (fila.Dni, fila.Estado, fila.Corregible).Should().Be((DniLuis, "PendienteDeConfirmar", true));
         var luis = new DatosTrabajadorContratista("Luis", "García", DniLuis, "Soldador");
 
-        (await CorregirAsync(_a, _luis, fila.Version, luis, [Destino(_b)])).Respuesta.Should().Be(RespuestaEscrituraTrabajador.NoEncontrada);
-        var corregida = await CorregirAsync(_a, _luis, fila.Version, luis, [Destino(_a)]);
+        (await CorregirAsync(_a, _luis, fila.Version!.Value, luis, [Destino(_b)])).Respuesta.Should().Be(RespuestaEscrituraTrabajador.NoEncontrada);
+        var corregida = await CorregirAsync(_a, _luis, fila.Version!.Value, luis, [Destino(_a)]);
         corregida.Respuesta.Should().Be(RespuestaEscrituraTrabajador.Corregido);
         corregida.ContratosPorConfirmar.Should().Equal([_a], "corregir la ficha no confirma lo que asignó la Empresa contratista");
         (await EstadoAsync(_luisEnA)).Should().Be("PendienteDeConfirmar");
 
         (await DecidirAsync(_luisEnA, confirmar: false)).Should().Be("Rechazada");
         var rechazada = (await LeerAsync(_a)).Single(t => t.TrabajadorId == _luis);
-        (rechazada.Dni, rechazada.Corregible).Should().Be(((string?)null, false));
-        (await CorregirAsync(_a, _luis, rechazada.Version, luis with { Puesto = "Otro" }, []))
+        (rechazada.Dni, rechazada.Puesto, rechazada.Version, rechazada.Corregible).Should().Be((null, null, null, false),
+            "lo que no se puede corregir llega sin puesto ni versión");
+        (await CorregirAsync(_a, _luis, await VersionAsync(_luis), luis with { Puesto = "Otro" }, []))
             .Respuesta.Should().Be(RespuestaEscrituraTrabajador.NoEncontrada);
     }
 
@@ -393,10 +419,11 @@ public class EscrituraTrabajadoresPorTceBajoRuntimeTests : IAsyncLifetime
 
         (await LeerAsync(_a)).Should().NotContain(t => t.TrabajadorId == _ana);
         var version = await VersionAsync(_ana);
+        var trasRetirar = await FotoAsync();
         (await CorregirAsync(_a, _ana, version, Ana("Gruista"), [])).Respuesta.Should().Be(RespuestaEscrituraTrabajador.NoEncontrada);
         (await CorregirAsync(_b, _ana, version, Ana("Gruista"), [Destino(_a)])).Respuesta.Should().Be(RespuestaEscrituraTrabajador.NoEncontrada,
             "R3: ni por otro contrato se vuelve a asignar al retirado");
-        await NadaCambiaAsync(version);
+        await NadaCambiaAsync(foto: trasRetirar);
 
         (await CorregirAsync(_b, _ana, version, Ana("Gruista"), [Destino(_c)])).Respuesta.Should().Be(RespuestaEscrituraTrabajador.Corregido,
             "R4: la retirada vale para ese contrato, no para el Centro");
@@ -461,7 +488,7 @@ public class EscrituraTrabajadoresPorTceBajoRuntimeTests : IAsyncLifetime
         var version = await VersionAsync(_ana);
         (await CorregirAsync(_a, _ana, version, Ana(), [])).Respuesta.Should().Be(RespuestaEscrituraTrabajador.SinCambios);
         (await CorregirAsync(_a, _ana, version, Ana(), [Destino(_a)])).Respuesta.Should().Be(RespuestaEscrituraTrabajador.SinCambios);
-        await NadaCambiaAsync(version);
+        await NadaCambiaAsync();
 
         (await CorregirAsync(_a, _ana, version, Ana("Gruista"), [])).Respuesta.Should().Be(RespuestaEscrituraTrabajador.Corregido);
         (await CorregirAsync(_a, _ana, version, Ana("Soldador"), [])).Respuesta.Should().Be(RespuestaEscrituraTrabajador.Conflicto);
@@ -476,7 +503,7 @@ public class EscrituraTrabajadoresPorTceBajoRuntimeTests : IAsyncLifetime
         (await AltaAsync(_a, Guid.CreateVersion7(), Datos(DniEva), [Destino(_a)])).Respuesta.Should().Be(RespuestaEscrituraTrabajador.DniExistente);
         var version = await VersionAsync(_ana);
         (await CorregirAsync(_a, _ana, version, Ana() with { Dni = DniEva }, [])).Respuesta.Should().Be(RespuestaEscrituraTrabajador.DniExistente);
-        await NadaCambiaAsync(version, noGuardados: 2);
+        await NadaCambiaAsync(noGuardados: 2);
         foreach (var tenant in new[] { _tce.Id, _tec.Id })
             foreach (var registro in await RegistrosAsync(tenant, RegistroAuditoria.AccionTrabajadorNoGuardado))
             {
@@ -502,14 +529,29 @@ public class EscrituraTrabajadoresPorTceBajoRuntimeTests : IAsyncLifetime
     public async Task Con_el_limite_del_contrato_lleno_no_queda_ni_la_ficha_ni_la_asignacion()
     {
         await FijarCupoAsync(_a, 1);
-        var version = await VersionAsync(_ana);
         var nuevo = Guid.CreateVersion7();
 
         (await AltaAsync(_a, nuevo, Datos(DniLibre), [Destino(_a), Destino(_b)])).Respuesta.Should().Be(RespuestaEscrituraTrabajador.SuperaCupo);
 
-        await NadaCambiaAsync(version, noGuardados: 1);
+        await NadaCambiaAsync(noGuardados: 1);
         (await AltaAsync(_a, nuevo, Datos(DniLibre), [])).Respuesta.Should().Be(RespuestaEscrituraTrabajador.Creado,
             "el límite impide asignar, no dar de alta");
+    }
+
+    [Fact]
+    public async Task Con_el_limite_del_contrato_lleno_la_correccion_tampoco_queda_a_medias()
+    {
+        await FijarCupoAsync(_b, 1);
+        (await AltaAsync(_b, Guid.CreateVersion7(), Datos("00000003A"), [Destino(_b)])).Respuesta.Should().Be(RespuestaEscrituraTrabajador.Creado);
+        var version = await VersionAsync(_ana);
+        var lleno = await FotoAsync();
+
+        (await CorregirAsync(_a, _ana, version, Ana("Gruista"), [Destino(_c), Destino(_b)])).Respuesta.Should().Be(RespuestaEscrituraTrabajador.SuperaCupo);
+        await NadaCambiaAsync(noGuardados: 0, foto: lleno);
+
+        (await CorregirAsync(_a, _ana, version, Ana() with { Dni = Nie }, [Destino(_c), Destino(_b)]))
+            .Respuesta.Should().Be(RespuestaEscrituraTrabajador.SuperaCupo);
+        await NadaCambiaAsync(noGuardados: 1, foto: lleno);
     }
 
     // ---- Accesos directos del runtime ----
@@ -589,16 +631,23 @@ public class EscrituraTrabajadoresPorTceBajoRuntimeTests : IAsyncLifetime
                 .DarDeAltaAsync(_a, Guid.CreateVersion7(), Datos(DniLibre), TipoContratacion.CuentaAjena, [], Normal))).SqlState.Should().Be("25000");
         }
 
-        async Task ViaInvalidaAsync(TipoViaAccesoAuditoria via, Guid tenantOrigen)
+        async Task ViaInvalidaAsync(TipoViaAccesoAuditoria via, Guid tenantOrigen, Guid? viaId = null)
         {
             await using var contexto = Contexto(_tce.Id, _gestorTce, tenantOrigen);
             (await Assert.ThrowsAsync<PostgresException>(() => new EscritorTrabajadoresContratistasEnBase(contexto)
-                .DarDeAltaAsync(_a, Guid.CreateVersion7(), Datos(DniLibre), TipoContratacion.CuentaAjena, [], new(via, null)))).SqlState.Should().Be("22023");
+                .DarDeAltaAsync(_a, Guid.CreateVersion7(), Datos(DniLibre), TipoContratacion.CuentaAjena, [], new(via, viaId)))).SqlState.Should().Be("22023");
         }
 
         await ViaInvalidaAsync(TipoViaAccesoAuditoria.SesionPrivilegiada, _tce.Id);
         await ViaInvalidaAsync(TipoViaAccesoAuditoria.Desconocida, _tce.Id);
         await ViaInvalidaAsync(TipoViaAccesoAuditoria.Normal, _otroTce.Id);
+        await ViaInvalidaAsync(TipoViaAccesoAuditoria.Normal, _tce.Id, Guid.NewGuid());
+        foreach (var delegada in new[] { TipoViaAccesoAuditoria.OperacionDelegada, TipoViaAccesoAuditoria.EncargoAdministracion })
+        {
+            await ViaInvalidaAsync(delegada, _otroTce.Id);
+            await ViaInvalidaAsync(delegada, _tce.Id, Guid.NewGuid());
+        }
+
         (await ContarAsync("""public."Trabajadores" WHERE "Dni" = @dni""", ("dni", DniLibre))).Should().Be(0);
     }
 
@@ -631,7 +680,7 @@ public class EscrituraTrabajadoresPorTceBajoRuntimeTests : IAsyncLifetime
                 : AltaAsync(_a, Guid.CreateVersion7(), Datos(DniLibre), [Destino(_a)]));
 
             excepcion.MessageText.Should().Contain("Registro caído");
-            await NadaCambiaAsync(version);
+            await NadaCambiaAsync();
         }
     }
 
@@ -688,7 +737,7 @@ public class EscrituraTrabajadoresPorTceBajoRuntimeTests : IAsyncLifetime
         await transaccion.CommitAsync();
 
         (await guardado).Respuesta.Should().Be(RespuestaEscrituraTrabajador.NoEncontrada);
-        await NadaCambiaAsync(version);
+        await NadaCambiaAsync();
     }
 
     [Fact]
@@ -749,17 +798,26 @@ public class EscrituraTrabajadoresPorTceBajoRuntimeTests : IAsyncLifetime
         await contexto.SaveChangesAsync();
     }
 
-    /// <summary>Ana sigue igual y no hay Trabajadores, asignaciones, altas ni registros nuevos, salvo los intentos esperados.</summary>
-    private async Task NadaCambiaAsync(Guid versionDeAna, int noGuardados = 0)
+    /// <summary>
+    /// Todos los Trabajadores, asignaciones, altas y registros de los cuatro Tenants siguen como en <paramref name="foto"/> (por
+    /// defecto, la siembra), salvo los intentos esperados.
+    /// </summary>
+    private async Task NadaCambiaAsync(int noGuardados = 0, string? foto = null)
     {
-        (await VersionAsync(_ana)).Should().Be(versionDeAna);
-        (await ContarAsync("""public."Trabajadores" WHERE "Dni" = @libre OR "Dni" = @nie""", ("libre", DniLibre), ("nie", Nie))).Should().Be(0);
-        (await ContarAsync("""public."AltasTrabajadorPorTce" """)).Should().Be(0);
-        (await ContarAsync(
-            """public."RegistrosAuditoria" WHERE "TenantId" = @tec AND "Accion" = 'AltaPorCliente'""", ("tec", _tec.Id))).Should().Be(0);
+        (await FotoAsync()).Should().Be(foto ?? _siembra);
         foreach (var tenant in new[] { _tce.Id, _tec.Id })
             (await RegistrosAsync(tenant, RegistroAuditoria.AccionTrabajadorNoGuardado)).Should().HaveCount(noGuardados);
     }
+
+    // Sin la fecha de retirada: la pone la Empresa contratista en alguna de estas pruebas, y no es lo que se comprueba.
+    private Task<string> FotoAsync() => EscalarAsync<string>($"""
+        SELECT string_agg(f.linea, E'\n' ORDER BY f.linea) FROM (
+            SELECT concat_ws(' ', 'trabajador', "Id", "Dni", "Nombre", "Apellidos", "Puesto", "Version") AS linea FROM public."Trabajadores"
+            UNION ALL SELECT concat_ws(' ', 'asignacion', "Id", "ContratoAccesoId", "TrabajadorId", "Estado") FROM public."AsignacionesTrabajadorContratoAcceso"
+            UNION ALL SELECT concat_ws(' ', 'alta', "Id") FROM public."AltasTrabajadorPorTce"
+            UNION ALL SELECT concat_ws(' ', 'registro', "TenantId", "Accion", count(*)) FROM public."RegistrosAuditoria"
+                       WHERE "Accion" <> '{RegistroAuditoria.AccionTrabajadorNoGuardado}' GROUP BY "TenantId", "Accion") f
+        """);
 
     private Task<Guid> VersionAsync(Guid trabajador) =>
         EscalarAsync<Guid>("""SELECT "Version" FROM public."Trabajadores" WHERE "Id" = @id""", ("id", trabajador));
@@ -838,14 +896,21 @@ public class EscrituraTrabajadoresPorTceBajoRuntimeTests : IAsyncLifetime
     }
 
     // Sin usuario: identidad propietaria (siembra). Con usuario: cae_app_runtime con contexto firmado.
-    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, Guid? tenantOrigen = null)
+    // Con interceptor: el contexto de un comando completo, con los reintentos de producción.
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, Guid? tenantOrigen = null, IInterceptor? interceptor = null)
     {
         ICurrentUserService? usuarioActual = usuario is { } id
             ? new CurrentUserServiceFalso(id, Roles.Administrador, tenantOrigenId: tenantOrigen ?? tenantId) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
-            n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+            n =>
+            {
+                n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL");
+                if (interceptor is not null) n.EnableRetryOnFailure(3);
+            });
+        if (interceptor is not null)
+            opciones.AddInterceptors(interceptor);
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
         if (usuarioActual is not null)
             opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),

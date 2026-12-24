@@ -1,0 +1,279 @@
+using System.Data.Common;
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadorContratoAcceso;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RetirarTrabajadorContratoAcceso;
+using CaeManager.Application.Inbound.TrabajadoresContratistas;
+using CaeManager.Application.Inbound.TrabajadoresContratistas.Commands;
+using CaeManager.Application.Plataforma;
+using CaeManager.Application.Tenants;
+using CaeManager.Domain.Auditoria;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Trabajadores;
+using CaeManager.Infrastructure.Autorizacion;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Autorizacion;
+using CaeManager.Infrastructure.Inbound.Persistence;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
+using CaeManager.IntegrationTests.Operaciones;
+using CaeManager.Migrations.PostgreSQL.Migrations;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Npgsql;
+using Xunit;
+
+namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
+
+/// <summary>
+/// La escritura con sus comandos completos, la transacción que reintenta como en producción y la Empresa contratista decidiendo a
+/// la vez desde otra conexión; y lo que protege a las funciones: privilegios, límites de intentos y vuelta atrás.
+/// </summary>
+public partial class EscrituraTrabajadoresPorTceBajoRuntimeTests
+{
+    private static readonly TimeSpan Espera = TimeSpan.FromSeconds(60);
+
+    [Fact]
+    public async Task Las_dos_partes_asignan_a_la_vez_y_el_interbloqueo_se_repite_sin_duplicar_ni_perder_nada()
+    {
+        // El Cliente empresarial toma el candado del contrato y espera al contrato, retenido aquí. La Empresa contratista toma
+        // entonces el Trabajador y espera al candado. Al soltar el contrato, cada una espera a la otra y PostgreSQL corta a una.
+        var version = await VersionAsync(_ana);
+        var centro = await EscalarAsync<Guid>("""SELECT "CentroId" FROM public."ContratosAcceso" WHERE "Id" = @b""", ("b", _b));
+        var transacciones = new CuentaTransacciones();
+        await using var control = Contexto(_tce.Id);
+        await using var retencion = await control.Database.BeginTransactionAsync();
+        await control.Database.ExecuteSqlAsync($"""SELECT 1 FROM public."ContratosAcceso" WHERE "Id" = {_b} FOR UPDATE""");
+
+        await using var tce = Contexto(_tce.Id, _gestorTce, interceptor: transacciones);
+        await tce.Database.OpenConnectionAsync();
+        var correccion = Corregir(tce).Handle(
+            new CorregirTrabajadorContratistaCommand(_a, _ana, version, "Ana", "Pérez", DniAna, "Gruista", [_b]), CancellationToken.None);
+        await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, Pid(control), correccion, "la corrección espera al contrato con su candado tomado");
+
+        await using var tec = Contexto(_tec.Id, _adminTec, interceptor: transacciones);
+        var asignacion = Asignar(tec).Handle(new AsignarTrabajadorContratoAccesoCommand(_b, centro, _ana), CancellationToken.None);
+        await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, Pid(tce), asignacion, "la asignación espera al candado con el Trabajador tomado");
+        await retencion.CommitAsync();
+
+        var delCliente = await correccion.WaitAsync(Espera);
+        var deLaContratista = await asignacion.WaitAsync(Espera);
+
+        transacciones.Iniciadas.Should().Be(3, "una de las dos se cortó y se repitió entera; con 2 no habría habido interbloqueo");
+        delCliente.EsExitoso.Should().BeTrue(delCliente.Error.Mensaje);
+        (await EscalarAsync<string>("""SELECT "Puesto" FROM public."Trabajadores" WHERE "Id" = @ana""", ("ana", _ana))).Should().Be("Gruista");
+        (await RegistrosAsync(_tec.Id, RegistroAuditoria.AccionCorreccionPorCliente)).Should().ContainSingle();
+        (await RegistrosAsync(_tce.Id, RegistroAuditoria.AccionCorreccionPorCliente)).Should().ContainSingle();
+        var estado = await EscalarAsync<string>(
+            """SELECT string_agg("Estado"::text, ',') FROM public."AsignacionesTrabajadorContratoAcceso" WHERE "TrabajadorId" = @ana AND "ContratoAccesoId" = @b""",
+            ("ana", _ana), ("b", _b));
+        if (deLaContratista.EsExitoso)
+        {
+            estado.Should().Be("PendienteDeConfirmar", "llegó antes la Empresa contratista, y corregir no confirma lo que asignó ella");
+            delCliente.Valor.ContratosPorConfirmar.Should().Equal(_b);
+        }
+        else
+        {
+            estado.Should().Be("Confirmada", "llegó antes el Cliente empresarial");
+            delCliente.Valor.ContratosPorConfirmar.Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task El_comando_que_encuentra_el_DNI_en_otro_Trabajador_falla_y_deja_confirmado_su_registro()
+    {
+        await using var tce = Contexto(_tce.Id, _gestorTce, interceptor: new CuentaTransacciones());
+
+        var resultado = await DarDeAlta(tce).Handle(
+            new DarDeAltaTrabajadorContratistaCommand(_a, "Marta", "Soler", DniEva, null, TipoContratacion.CuentaAjena, [_a]), CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Should().Be(EscrituraTrabajadorContratistaErrores.DniExistente);
+        await NadaCambiaAsync(noGuardados: 1);
+    }
+
+    [Fact]
+    public async Task La_retirada_que_llega_primero_hace_esperar_al_guardado_en_el_candado_de_la_pareja()
+    {
+        var version = await VersionAsync(_ana);
+        Task<EscrituraTrabajadorLeida>? guardado = null;
+        await using var tec = Contexto(_tec.Id, _adminTec, interceptor: new AntesDelCommit(async pid =>
+        {
+            guardado = CorregirAsync(_a, _ana, version, Ana("Gruista"), [Destino(_b)]);
+            await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, pid, guardado, "la retirada sigue sin confirmar");
+            (await EscalarAsync<string>(
+                "SELECT string_agg(l.locktype, ',') FROM pg_locks l WHERE NOT l.granted AND @pid = ANY (pg_blocking_pids(l.pid))", ("pid", pid)))
+                .Should().Be("advisory", "espera al candado de la pareja, antes de llegar a la fila de la asignación");
+        }));
+
+        var retirada = await Retirar(tec).Handle(new RetirarTrabajadorContratoAccesoCommand(_anaEnA), CancellationToken.None);
+
+        retirada.EsExitoso.Should().BeTrue(retirada.Error.Mensaje);
+        guardado.Should().NotBeNull("la retirada llegó al COMMIT");
+        (await guardado!.WaitAsync(Espera)).Respuesta.Should().Be(RespuestaEscrituraTrabajador.NoEncontrada);
+        await NadaCambiaAsync();
+    }
+
+    [Fact]
+    public async Task Una_anonimizacion_en_curso_hace_esperar_a_la_correccion_que_no_devuelve_los_datos()
+    {
+        var version = await VersionAsync(_ana);
+        await using var tec = Contexto(_tec.Id);
+        await using var transaccion = await tec.Database.BeginTransactionAsync();
+        (await tec.Trabajadores.SingleAsync(t => t.Id == _ana)).Anonimizar(DateTime.UtcNow);
+        await tec.SaveChangesAsync();
+
+        var guardado = CorregirAsync(_a, _ana, version, Ana() with { Dni = Nie }, []);
+        await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, Pid(tec), guardado, "la anonimización sigue sin confirmar");
+        await transaccion.CommitAsync();
+
+        (await guardado.WaitAsync(Espera)).Respuesta.Should().Be(RespuestaEscrituraTrabajador.NoEncontrada);
+        (await ContarAsync("""public."Trabajadores" WHERE "Id" = @ana AND "AnonimizadoEnUtc" IS NOT NULL AND "Dni" IS NULL""", ("ana", _ana)))
+            .Should().Be(1);
+        (await RegistrosAsync(_tec.Id, RegistroAuditoria.AccionCorreccionPorCliente)).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_limite_cuenta_por_persona_en_todos_los_Tenants_y_por_Tenant_entre_todas_las_personas(bool porPersona)
+    {
+        // Por persona: sus intentos en otro Tenant. Por Tenant: los de otra persona en este.
+        var (tenant, usuario, limite, hace) = porPersona
+            ? (_otroTce.Id, _gestorTce, EscrituraTrabajadoresPorTce.LimitePorUsuarioHora, TimeSpan.FromMinutes(50))
+            : (_tce.Id, _gestorOtroTce, EscrituraTrabajadoresPorTce.LimitePorTenantDia, TimeSpan.FromHours(23));
+        Task IntentosAsync(int cuantos, DateTime cuando) => EjecutarAsync(
+            """
+            INSERT INTO public."RegistrosAuditoria" ("Id", "FechaUtc", "TenantId", "EntidadTipo", "EntidadId", "Accion", "UsuarioId",
+                                                     "ActorRealUsuarioId", "ViaAcceso", "TipoActor")
+            SELECT gen_random_uuid(), @cuando, @tenant, 'ContratoAcceso', gen_random_uuid(), 'TrabajadorNoGuardado', @usuario, @usuario, 'Normal', 'Persona'
+              FROM generate_series(1, @cuantos)
+            """, ("cuando", cuando), ("tenant", tenant), ("usuario", usuario), ("cuantos", cuantos));
+
+        await IntentosAsync(limite, DateTime.UtcNow.AddHours(-25));
+        await IntentosAsync(limite - 1, DateTime.UtcNow - hace);
+        (await AltaAsync(_a, Guid.CreateVersion7(), Datos(DniLibre), [])).Respuesta.Should().Be(RespuestaEscrituraTrabajador.Creado,
+            "queda un intento, y los de ayer no cuentan");
+
+        await IntentosAsync(1, DateTime.UtcNow - hace);
+        (await AltaAsync(_a, Guid.CreateVersion7(), Datos("00000003A"), [])).Respuesta.Should().Be(RespuestaEscrituraTrabajador.LimiteDeIntentos);
+    }
+
+    [Fact]
+    public async Task Solo_el_runtime_ejecuta_las_funciones_publicas_y_nadie_las_internas()
+    {
+        async Task<bool> PuedeAsync(string rol, string firma) =>
+            await EscalarAsync<bool>("SELECT has_function_privilege(@rol, 'public.' || @firma, 'EXECUTE')", ("rol", rol), ("firma", firma));
+
+        foreach (var firma in EscrituraTrabajadoresPorTce.FirmasPublicas)
+        {
+            (await PuedeAsync("cae_app_runtime", firma)).Should().BeTrue(firma);
+            (await PuedeAsync("cae_app_soporte", firma)).Should().BeFalse(firma);
+            (await PuedeAsync("cae_app_aprovisionamiento", firma)).Should().BeFalse(firma);
+        }
+
+        foreach (var firma in EscrituraTrabajadoresPorTce.FirmasInternas)
+            foreach (var rol in new[] { "cae_app_runtime", "cae_app_soporte", "cae_app_aprovisionamiento" })
+                (await PuedeAsync(rol, firma)).Should().BeFalse($"{rol} no llama a {firma}");
+    }
+
+    [Fact]
+    public async Task La_vuelta_atras_se_puede_repetir_sin_altas_y_se_niega_en_cuanto_hay_una()
+    {
+        var atras = "BEGIN;\n" + EscrituraTrabajadoresPorTce.Quita + EscrituraTrabajadoresPorTce.Desprotege + "COMMIT;";
+        await EjecutarAsync(atras);
+        (await ContarAsync("pg_proc WHERE proname = 'app_inbound_tce_alta_trabajador'")).Should().Be(0, "control: la vuelta atrás las quitó");
+        await EjecutarAsync("BEGIN;\n" + EscrituraTrabajadoresPorTce.Protege + EscrituraTrabajadoresPorTce.Crea + "COMMIT;");
+
+        var id = Guid.CreateVersion7();
+        (await AltaAsync(_a, id, Datos(DniLibre), [Destino(_a)])).Respuesta.Should().Be(RespuestaEscrituraTrabajador.Creado);
+
+        (await Assert.ThrowsAsync<PostgresException>(() => EjecutarAsync(atras))).MessageText.Should().Contain("revertir perdería quién lo hizo");
+        (await LeerAsync(_a)).Should().Contain(t => t.TrabajadorId == id, "la vuelta atrás negada no quita nada");
+    }
+
+    // ---- Los comandos, con sus dependencias reales ----
+
+    private static int Pid(CaeManagerDbContext contexto) => ((NpgsqlConnection)contexto.Database.GetDbConnection()).ProcessID;
+
+    private DarDeAltaTrabajadorContratistaCommandHandler DarDeAlta(CaeManagerDbContext tce)
+    {
+        var (usuario, alcance, sesion) = DelCliente(tce);
+        return new(new AutorizacionInbound(usuario), alcance, sesion, new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_gestorTce)), tce,
+            new EscritorTrabajadoresContratistasEnBase(tce), new TransaccionDeComando(tce, alcance), alcance, Encendida());
+    }
+
+    private CorregirTrabajadorContratistaCommandHandler Corregir(CaeManagerDbContext tce)
+    {
+        var (usuario, alcance, sesion) = DelCliente(tce);
+        return new(new AutorizacionInbound(usuario), alcance, sesion, new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_gestorTce)), tce,
+            new EscritorTrabajadoresContratistasEnBase(tce), new TransaccionDeComando(tce, alcance), alcance, Encendida());
+    }
+
+    private (CurrentUserServiceFalso Usuario, AlcanceDatosService Alcance, SinSesionPrivilegiada Sesion) DelCliente(CaeManagerDbContext tce)
+    {
+        var usuario = new CurrentUserServiceFalso(_gestorTce, Roles.Administrador, _tce.Id, papel: PapelActivo.TenantDeOrigen);
+        var sesion = new SinSesionPrivilegiada();
+        return (usuario, new AlcanceDatosService(tce, usuario, new TenantActualAmbiental { TenantId = _tce.Id }, sesion), sesion);
+    }
+
+    private static DisponibilidadEscrituraTrabajadoresContratistas Encendida() => new("Development", () => "true", () => null);
+
+    private AsignarTrabajadorContratoAccesoCommandHandler Asignar(CaeManagerDbContext tec) =>
+        new(new PuertaQuePermite(), new SinSesionPrivilegiada(), new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_adminTec)),
+            new CurrentUserServiceFalso(_adminTec, Roles.Administrador, _tec.Id), new TenantActualAmbiental { TenantId = _tec.Id },
+            new CuentaAdministradora(), new LectorContratosVinculadosTecEnBase(tec), tec, new DecisionesTenantTecRepository(tec), tec, tec,
+            new BloqueoTrabajadoresAsignablesEnBase(tec), TimeProvider.System);
+
+    private RetirarTrabajadorContratoAccesoCommandHandler Retirar(CaeManagerDbContext tec) =>
+        new(new PuertaQuePermite(), new SinSesionPrivilegiada(), new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_adminTec)),
+            new CurrentUserServiceFalso(_adminTec, Roles.Administrador, _tec.Id), new TenantActualAmbiental { TenantId = _tec.Id },
+            new CuentaAdministradora(), new DecisionesTenantTecRepository(tec), new TransaccionDeComando(tec), tec, tec, TimeProvider.System);
+
+    /// <summary>Cuántas transacciones han empezado las dos partes: cada repetición abre otra.</summary>
+    private sealed class CuentaTransacciones : DbTransactionInterceptor
+    {
+        private int _iniciadas;
+
+        public int Iniciadas => Volatile.Read(ref _iniciadas);
+
+        public override ValueTask<DbTransaction> TransactionStartedAsync(
+            DbConnection connection, TransactionEndEventData eventData, DbTransaction result, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _iniciadas);
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    private sealed class AntesDelCommit(Func<int, Task> ejecutar) : DbTransactionInterceptor
+    {
+        public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            await ejecutar(((NpgsqlConnection)transaction.Connection!).ProcessID);
+            return result;
+        }
+    }
+
+    /// <summary>La capacidad y la cuenta de la Empresa contratista las prueban <c>DecisionesTenantTecCommandsBajoRuntimeTests</c>.</summary>
+    private sealed class PuertaQuePermite : IAutorizacionInbound
+    {
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) => Task.FromResult(true);
+    }
+
+    private sealed class CuentaAdministradora : IAdministradorDelTenantPropietario
+    {
+        public Task<bool> EsAdministradorEnBaseAsync(Guid usuarioId, Guid tenantId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
+    }
+
+    private sealed class SinSesionPrivilegiada : ISesionPrivilegiadaActual
+    {
+        public Task<SesionPrivilegiadaActiva?> ObtenerAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<SesionPrivilegiadaActiva?>(null);
+
+        public Task<SesionPrivilegiadaActiva?> RevalidarAsync(CancellationToken cancellationToken = default) =>
+            ObtenerAsync(cancellationToken);
+    }
+}
