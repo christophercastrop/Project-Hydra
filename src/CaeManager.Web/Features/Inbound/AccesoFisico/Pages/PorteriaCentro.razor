@@ -606,7 +606,7 @@
                         Olvidar();
                     // El servidor manda sobre lo pintado: si rechaza la entrada, el veredicto de la comprobación ya no vale y no
                     // puede seguir a la vista «Puede entrar». El código vuelve al campo para que otro Intro muestre el veredicto
-                    // actual (en rojo, con la salida de D-4).
+                    // actual (en rojo, con la salida solo si hay una entrada que cerrar).
                     else if (codigo == RegistroAccesoErrores.EntradaNoAutorizada.Codigo)
                     {
                         Olvidar();
