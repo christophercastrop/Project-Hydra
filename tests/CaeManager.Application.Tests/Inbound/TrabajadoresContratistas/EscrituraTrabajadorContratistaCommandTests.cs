@@ -329,6 +329,57 @@ public class EscrituraTrabajadorContratistaCommandTests
         _transaccion.Deshechas.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public async Task Una_incorporacion_al_equipo_sin_bloquear_no_autoriza_y_solo_se_nombra_si_daria_acceso(
+        bool alta, bool duranteLaFuncion, bool conCartera)
+    {
+        var visibles = new List<Guid> { _clienteEmpresarial };
+        var alcance = new CarteraDeEquipo(visibles, [_contrato.CentroId, _otro.CentroId], _usuario);
+        Action incorporar = () =>
+        {
+            alcance.Miembros = [Guid.NewGuid()];
+            if (!conCartera)
+                visibles.Clear();
+        };
+        _escritor.Respuesta = alta ? RespuestaEscrituraTrabajador.Creado : RespuestaEscrituraTrabajador.Corregido;
+        if (duranteLaFuncion)
+            _escritor.AlEscribir = incorporar;
+        else
+            _escritor.AlBloquear = incorporar;
+
+        var resultado = await Ejecutar(alta, alcance);
+
+        resultado.Error.Should().Be(conCartera
+            ? EscrituraTrabajadorContratistaErrores.CambioDeEquipo
+            : EscrituraTrabajadorContratistaErrores.NoEncontrada);
+        _escritor.Bloqueos.Should().Equal(_usuario);
+        _escritor.Llamadas.Should().HaveCount(duranteLaFuncion ? 1 : 0);
+        _transaccion.Deshechas.Should().Be(1);
+        alcance.TomadosPorLaPersona.Should().NotBeEmpty().And.OnlyContain(t => t, "el equipo se acota con las cuentas que retuvo quien escribe");
+    }
+
+    private sealed class CarteraDeEquipo(IReadOnlyList<Guid> clientesEmpresariales, IReadOnlyList<Guid> centros, Guid persona)
+        : AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: clientesEmpresariales, centroIdsVisibles: centros)
+    {
+        public IReadOnlyList<Guid> Miembros { get; set; } = [persona];
+        public List<bool> TomadosPorLaPersona { get; } = [];
+
+        public override Task<IReadOnlyList<Guid>?> ObtenerClientesEmpresarialesConEquipoBloqueadoAsync(
+            EquipoBloqueado equipo, CancellationToken cancellationToken = default)
+        {
+            TomadosPorLaPersona.Add(equipo.LoTomo(persona));
+            return equipo.Acotar(Miembros).Count > 0
+                ? ObtenerClienteIdsVisiblesAsync(cancellationToken)
+                : Task.FromResult<IReadOnlyList<Guid>?>([]);
+        }
+    }
+
     [Fact]
     public async Task Un_reintento_repite_los_mismos_identificadores()
     {

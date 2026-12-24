@@ -60,7 +60,7 @@ public abstract class AutoridadEscrituraTrabajadorContratista(
             return Fallo(EscrituraTrabajadorContratistaErrores.SinActuarEnNombreDeOtro);
 
         Guid[] contratos = [.. contratosDestino.Append(contratoAccesoId).Distinct()];
-        if (await ComprobarAmbitoAsync(contratos, null, cancellationToken) is { } fueraDeAmbito)
+        if (await ComprobarAmbitoAsync(usuarioId, contratos, null, cancellationToken) is { } fueraDeAmbito)
             return Fallo(fueraDeAmbito);
 
         // Fuera del bloque que se reintenta: repetir tras perder la respuesta no puede crear otra asignación.
@@ -74,7 +74,7 @@ public abstract class AutoridadEscrituraTrabajadorContratista(
             if (disponibilidad is not { Disponible: true })
                 return Result.Fallo(EscrituraTrabajadorContratistaErrores.NoDisponible);
             var bloqueados = await Escritor.BloquearCarteraAsync(usuarioId, ct);
-            if (await ComprobarAmbitoAsync(contratos, bloqueados, ct) is { } errorInicial)
+            if (await ComprobarAmbitoAsync(usuarioId, contratos, bloqueados, ct) is { } errorInicial)
                 return Result.Fallo(errorInicial);
 
             var respuesta = await escribir(destinos, via, ct);
@@ -86,7 +86,7 @@ public abstract class AutoridadEscrituraTrabajadorContratista(
                 return Result.Fallo(EscrituraTrabajadorContratistaErrores.LimiteDeIntentos);
 
             // La función también puede esperar. Quien perdió el ámbito no guarda ni conoce la respuesta.
-            if (await ComprobarAmbitoAsync(contratos, bloqueados, ct) is { } errorFinal)
+            if (await ComprobarAmbitoAsync(usuarioId, contratos, bloqueados, ct) is { } errorFinal)
                 return Result.Fallo(errorFinal);
             leida = respuesta;
             return Result.Exito();
@@ -120,16 +120,17 @@ public abstract class AutoridadEscrituraTrabajadorContratista(
 
     /// <summary>
     /// Todos los contratos existen, están en el ámbito efectivo y su Centro se ve; null si es así. Con
-    /// <paramref name="bloqueados"/>, sin nada memorizado y contando solo a los miembros del equipo que quedaron bloqueados.
+    /// <paramref name="bloqueados"/>, los que retuvo <paramref name="usuarioId"/>, sin nada
+    /// memorizado y contando solo a los miembros del equipo que quedaron bloqueados.
     /// </summary>
     private async Task<Error?> ComprobarAmbitoAsync(
-        Guid[] contratos, IReadOnlySet<Guid>? bloqueados, CancellationToken cancellationToken)
+        Guid usuarioId, Guid[] contratos, IReadOnlySet<Guid>? bloqueados, CancellationToken cancellationToken)
     {
         if (bloqueados is null)
             return await TodosVisiblesAsync(null) ? null : EscrituraTrabajadorContratistaErrores.NoEncontrada;
 
         invalidadorAlcance.Invalidar();
-        var equipo = new EquipoBloqueado(bloqueados);
+        var equipo = new EquipoBloqueado(usuarioId, bloqueados);
         if (await TodosVisiblesAsync(equipo))
             return null;
         if (!equipo.HayIncorporaciones)
