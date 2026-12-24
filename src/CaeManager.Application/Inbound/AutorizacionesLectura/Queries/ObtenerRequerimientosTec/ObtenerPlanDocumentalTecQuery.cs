@@ -51,6 +51,8 @@ public sealed record TareaRequerimientoTecDto(Guid RequerimientoId, Guid TipoDoc
     public IReadOnlyList<OpcionFormularioCentroTec> Formularios { get; init; } = [];
     public MotivoBloqueoSubidaTec? MotivoBloqueoSubida { get; init; }
     public string? MotivoRechazo { get; init; }
+    /// <summary>El tipo equivalente cuyo documento cubre la tarea; la subida que se ofrece lo actualiza a él, no al tipo pedido.</summary>
+    public string? TipoQueCubre { get; init; }
 }
 
 public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound autorizacion, ICurrentUserService usuario,
@@ -227,6 +229,7 @@ public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound au
             fila.AdmiteSubida && (alta || original is not null), original)
         {
             MotivoRechazo = fila.RechazoSustituta?.MotivoRechazo,
+            TipoQueCubre = fila.TipoQueCubreNombre,
             MotivoBloqueoSubida = fila.BloqueadoPorVariosOriginales
                 ? MotivoBloqueoSubidaTec.VariosOriginalesVigentes
                 : fila.BloqueadoPorSustitutaRechazada

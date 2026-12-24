@@ -57,6 +57,18 @@ public sealed record VeredictoTecDto(
     bool TipoTceAdmiteTolerancia)
 {
     public IReadOnlyList<RevisionNivelTecDto>? Revisiones { get; init; }
+
+    /// <summary>
+    /// Los niveles visibles de este mismo contrato que el tipo adjudicado cubre por una equivalencia que ese Tenant TCE declara, sin
+    /// los del propio tipo. Vacía también si la función no trae el dato: entonces un equivalente ya decidido no cubre nada.
+    /// </summary>
+    public IReadOnlyList<Guid> RequisitosPorEquivalencia { get; init; } = [];
+
+    /// <summary>
+    /// La evidencia está Aceptada y es de salud: no se dice qué niveles cubre, para no revelar su resultado, y como equivalente
+    /// sigue pendiente de validar. Una Rechazada de salud no va reservada: se comporta como la del tipo pedido.
+    /// </summary>
+    public bool EquivalenciaReservada { get; init; }
 }
 
 public enum EstadoRevisionNivelTec

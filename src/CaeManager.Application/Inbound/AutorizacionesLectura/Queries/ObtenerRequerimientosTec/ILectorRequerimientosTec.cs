@@ -30,9 +30,10 @@ public delegate Task<T> LecturaRequerimientosTec<T>(
 /// <b>Dónde no hay paridad.</b> (1) El modelo de contratación del Trabajador: la aptitud del Tenant TCE no lo conoce y exige
 /// todo a todos, mientras que <see cref="ObtenerRequerimientosTecQueryHandler"/> no enseña al Trabajador un requisito cuya
 /// máscara no incluye su <c>TipoContratacion</c> (decisión pendiente de Chris del 2026-12-03 sobre cómo lo conoce el Tenant
-/// TCE). (2) Las equivalencias: la aptitud acredita un nivel también con un documento de un tipo equivalente, y aquí solo se
-/// nombran (<see cref="RequisitoTecDto.TiposEquivalentesNombres"/>, «Solo texto "también vale"», decisión del 2026-12-03) sin
-/// contar para el estado. La función devuelve una fila por nivel a propósito, para compararla nivel a nivel con la resolución
+/// TCE). (2) La tolerancia de un equivalente: la aptitud la aplica, y <see cref="ObtenerRequerimientosTecQueryHandler"/> no, para
+/// no enseñar cómo configura el Tenant TCE ese tipo; un equivalente vencido dentro de ella sale aquí vencido. Por lo demás, un
+/// tipo equivalente (<see cref="RequisitoTecDto.TiposEquivalentesNombres"/>) cubre su nivel en los dos lados.
+/// La función devuelve una fila por nivel a propósito, para compararla nivel a nivel con la resolución
 /// por capas; la fusión «Cubre N niveles» (clave por tipo de documento decidida el 2026-12-03) la hace
 /// <see cref="ObtenerRequerimientosTecQueryHandler"/> en C#, después de aplicar a cada nivel la máscara y el «No aplica».
 /// </para>
@@ -98,8 +99,7 @@ public interface ILectorRequerimientosTec
 /// </param>
 /// <param name="TiposEquivalentesNombres">
 /// Los nombres, en el catálogo del Tenant TCE, de los tipos de las equivalencias activas del requisito además del suyo,
-/// ordenados. Solo texto («también vale», decisión del 2026-12-03): no cuentan para el estado del requerimiento. Vacío en un
-/// nivel incluido.
+/// ordenados. Un documento propio de uno de ellos cubre este nivel («también vale»). Vacío en un nivel incluido.
 /// </param>
 /// <param name="TratamientoReingreso">Tratamiento efectivo, incluido el corte heredado al conservar. Nulo equivale a conservar.</param>
 /// <param name="ReingresoEnUtc">Instante del corte efectivo o, si no hay corte, de la elección de conservar.</param>
