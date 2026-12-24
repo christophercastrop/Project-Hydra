@@ -18,11 +18,12 @@
     <span class="bandeja-fila-avatar" aria-hidden="true">@ObtenerIniciales(Mensaje.Remitente)</span>
     <div class="bandeja-fila-contenido">
         <div class="bandeja-fila-linea1">
-            <span class="bandeja-fila-titulo">
+            @* Abre la fila con teclado. Sin manejador propio: su clic sube al <li>, y así se abre una sola vez. *@
+            <button type="button" class="bandeja-fila-titulo fila-abrir" aria-current="@(Activa ? "true" : null)">
                 <span class="bandeja-fila-remitente">@Mensaje.Remitente</span>
-                <span class="bandeja-fila-separador">|</span>
+                <span class="bandeja-fila-separador" aria-hidden="true">|</span>
                 <span class="bandeja-fila-asunto">@Mensaje.Asunto</span>
-            </span>
+            </button>
             <span class="bandeja-fila-fecha">@FormatearFechaRelativa(Mensaje.FechaUtc)</span>
         </div>
         @if (DescribirBadge(Mensaje) is { } badge)

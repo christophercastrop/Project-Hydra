@@ -11,6 +11,14 @@ li.fila-conversacion .fila-linea-meta {
     color: var(--color-text-muted);
 }
 
+/* El botón que abre la fila envuelve las líneas de remitente y asunto: las apila con el mismo hueco que el contenido de la fila. */
+.fila-identificacion {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+}
+
 /* La vista previa ocupa su propia fila: con las piezas de la línea no cabe en 240-304 px. */
 .fila-vista-previa {
     flex: 1 1 100%;

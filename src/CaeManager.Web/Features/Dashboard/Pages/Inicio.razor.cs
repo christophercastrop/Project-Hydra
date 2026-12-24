@@ -391,7 +391,7 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
 
                     // El próximo vencimiento solo aporta algo cuando la cola ya está vacía.
                     if (todosLosItems.Count == 0)
-                        proximoVencimiento = (await Mediator.Send(new ObtenerDesgloseDashboardQuery(), token)).ProximoVencimiento;
+                        proximoVencimiento = await Mediator.Send(new ObtenerProximoVencimientoQuery(), token);
 
                     // Solo si el enlace se va a pintar (hay cola) y la cuenta puede abrir
                     // Mi trabajo: un rol sin acceso a /mi-trabajo acabaría en «acceso denegado».

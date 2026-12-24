@@ -33,4 +33,8 @@
   <data name="SubtituloPasoRevisar" xml:space="preserve">
     <value>Revisa i corregeix únicament les dades que {0} no ha pogut confirmar.</value>
   </data>
+  <data name="NombreCampoCentro" xml:space="preserve"><value>Centre</value></data>
+  <data name="NombreCampoFechas" xml:space="preserve"><value>Dates</value></data>
+  <data name="NombreCampoTrabajador" xml:space="preserve"><value>Treballador</value></data>
+  <data name="NombreCampoTipoDocumento" xml:space="preserve"><value>Tipus de document</value></data>
 </root>
