@@ -74,7 +74,8 @@ public class ObtenerLoteReclamacionQueryValidator : AbstractValidator<ObtenerLot
         // Con una selección solo se admiten los Tipos y lo pendiente sin fecha: cualquier otro filtro, también uno futuro, se rechaza.
         RuleFor(q => q.Seleccion)
             .Must((q, seleccion) => q == new ObtenerLoteReclamacionQuery(
-                TipoDocumentoIds: q.TipoDocumentoIds, IncluirPendientesSinFecha: q.IncluirPendientesSinFecha) { Seleccion = seleccion })
+                TipoDocumentoIds: q.TipoDocumentoIds, IncluirPendientesSinFecha: q.IncluirPendientesSinFecha)
+            { Seleccion = seleccion })
             .When(q => q.Seleccion is not null)
             .WithMessage("Una selección de filas no se combina con otro filtro de entidad.");
 }
