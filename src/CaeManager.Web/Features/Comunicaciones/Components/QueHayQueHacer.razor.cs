@@ -11,7 +11,6 @@ public partial class QueHayQueHacer : ComponentBase, IDisposable
     /// <summary>Cuántas tareas se enseñan antes de «Ver todas».</summary>
     internal const int TareasVisibles = 5;
 
-    private readonly string _id = Guid.CreateVersion7().ToString("N");
     private (Guid?, Guid?, object?)? _pedido;
     private CancellationTokenSource? _carga;
     private IReadOnlyList<TareaPorHacerDto>? _tareas;
@@ -31,7 +30,7 @@ public partial class QueHayQueHacer : ComponentBase, IDisposable
     /// </summary>
     [Parameter] public object? Revision { get; set; }
 
-    private string IdTitulo => $"que-hay-que-hacer-{_id}";
+    private string IdTitulo => $"que-hay-que-hacer-{ConversacionId ?? GestionId:N}";
 
     public void Dispose() => Cancelar();
 

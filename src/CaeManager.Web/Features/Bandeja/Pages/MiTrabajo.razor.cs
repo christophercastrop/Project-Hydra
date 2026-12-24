@@ -1,4 +1,3 @@
-using CaeManager.Application.Bandeja.Queries.ObtenerBandejaGestor;
 using CaeManager.Application.Common;
 using System.Globalization;
 using CaeManager.Application.Bandeja.Queries.ObtenerMiTrabajoAgregado;
@@ -602,13 +601,13 @@ public partial class MiTrabajo : CaeManager.Web.Components.PaginaInteractiva, ID
     /// fecha que dio la plataforma, y el texto lo dice. <c>null</c> sin fecha: no se pinta nada. Solo va en la fila y en su
     /// detalle, nunca en la cabecera de un lote, cuyas filas pueden tener fechas distintas.
     /// </summary>
-    private string? RotuloRechazo(ItemBandejaDto item) => item.RechazadaEnUtc is { } instante
+    private string? RotuloRechazo(DateTime? rechazadaEnUtc) => rechazadaEnUtc is { } instante
         ? Textos["RechazoAnotadoEl", instante.EnHoraPeninsular().ToString("dd/MM/yyyy", Cultura)].Value
         : null;
 
     private string ContextoFila(FilaMiTrabajo fila)
     {
-        var partes = new List<string?> { TipoItemBandejaUi.Texto(fila.Item), RotuloRechazo(fila.Item) };
+        var partes = new List<string?> { TipoItemBandejaUi.Texto(fila.Item), RotuloRechazo(fila.Item.RechazadaEnUtc) };
         if (_agrupar == AgruparMiTrabajo.Severidad) partes.Add(fila.TenantNombre);
         if (!(_agrupar == AgruparMiTrabajo.Tenant && _orden == OrdenMiTrabajo.Cliente)) partes.Add(fila.Item.ClienteNombre);
         return string.Join(" · ", partes.Where(p => !string.IsNullOrWhiteSpace(p)));
