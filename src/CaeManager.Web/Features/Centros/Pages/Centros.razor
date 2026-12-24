@@ -412,11 +412,11 @@
                                                 }
                                                 @if (centro.Recuentos.TotalProximas > 0)
                                                 {
-                                                    <VentanaContexto Etiqueta="@EtiquetaDeMotivo(MotivoProximos(centro.Recuentos.TotalProximas), centro.Recuentos.Proximas, "próximo a vencer")"
+                                                    <VentanaContexto Etiqueta="@EtiquetaDeMotivo(MotivoProximos(centro.Recuentos.TotalProximas), centro.Recuentos.Proximas, "por vencer")"
                                                                      Colocacion="VentanaContextoColocacion.AbajoCentro"
                                                                      Interactiva="HayCorregibles(centro, centro.Recuentos.Proximas)"
                                                                      Pie="@PieDeIncidencias(centro, centro.Recuentos.Proximas)"
-                                                                     Titulo="@($"{centro.Recuentos.TotalProximas} {(centro.Recuentos.TotalProximas == 1 ? "documento próximo a vencer" : "documentos próximos a vencer")}")">
+                                                                     Titulo="@($"{centro.Recuentos.TotalProximas} {(centro.Recuentos.TotalProximas == 1 ? "documento por vencer" : "documentos por vencer")}")">
                                                         <Disparador>
                                                             <span class="motivo-recuento motivo-recuento-proximos">@MotivoProximos(centro.Recuentos.TotalProximas)</span>
                                                         </Disparador>

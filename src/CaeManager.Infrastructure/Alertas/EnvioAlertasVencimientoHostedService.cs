@@ -338,8 +338,8 @@ public class EnvioAlertasVencimientoHostedService(
             <p>Resumen diario de documentación pendiente en {Marca.Nombre}:</p>
             <ul>
                 <li><strong>{vencidos}</strong> documento(s) vencido(s)</li>
-                <li><strong>{urgentes}</strong> próximo(s) a vencer (urgente)</li>
-                <li><strong>{proximos}</strong> próximo(s) a vencer</li>
+                <li><strong>{urgentes}</strong> documento(s) por vencer (urgente)</li>
+                <li><strong>{proximos}</strong> documento(s) por vencer</li>
                 <li><strong>{faltantes}</strong> documento(s) obligatorio(s) sin subir</li>
             </ul>
             {enlace}
