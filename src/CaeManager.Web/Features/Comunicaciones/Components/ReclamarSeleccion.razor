@@ -21,7 +21,8 @@
 
 @if (_apertura is { } apertura)
 {
-    <DrawerReclamacionLote @key="apertura" Visible="true" VisibleChanged="visible => CambiarVisibleAsync(apertura, visible)"
+    var claves = new ClavesDeHermanos();
+    <DrawerReclamacionLote @key="claves.De(apertura)" Visible="true" VisibleChanged="visible => CambiarVisibleAsync(apertura, visible)"
                            AmbitosDisponibles="@(new[] { AmbitoAplicacion.Trabajador, AmbitoAplicacion.Empresa })"
                            LotesIniciales="apertura.Lotes" OnReclamacionEnviada="() => AlEnviarseAsync(apertura)" />
 }

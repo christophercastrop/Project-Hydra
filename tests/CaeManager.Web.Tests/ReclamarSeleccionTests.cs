@@ -244,15 +244,17 @@ public class ReclamarSeleccionTests : BunitContext
             await AbrirAsync(Montar(ListadoConSeleccion.Trabajadores, Guid.NewGuid()));
             await AbrirAsync(Montar(ListadoConSeleccion.Centros));
             await AbrirAsync(Montar(ListadoConSeleccion.Centros), () => false);
+            Avisos().Should().Equal(
+                "Files marcades sense res a reclamar: 1 de 1.",
+                "No hi ha res a reclamar a les files marcades.",
+                "La llista o la selecció han canviat mentre es preparava la reclamació. Torna-ho a provar.");
+
             _mediador.Lotes = () => throw new InvalidOperationException("sin base de datos");
             await AbrirAsync(Montar(ListadoConSeleccion.Centros));
             _seleccionados.UnionWith(Enumerable.Range(0, 100).Select(_ => Guid.NewGuid()));
             await AbrirAsync(Montar(ListadoConSeleccion.Centros));
 
-            Avisos().Should().Equal(
-                "Files marcades sense res a reclamar: 1 de 1.",
-                "No hi ha res a reclamar a les files marcades.",
-                "La llista o la selecció han canviat mentre es preparava la reclamació. Torna-ho a provar.",
+            Avisos().Skip(ToastService.MaximoVisibles - 2).Should().Equal(
                 "No hem pogut preparar la reclamació. Torna-ho a provar.",
                 "Pots reclamar fins a 100 files alhora. Desmarca’n algunes i torna-ho a provar.");
         }
