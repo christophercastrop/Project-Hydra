@@ -108,4 +108,7 @@
   <data name="HayMasTrabajadoresContratistas" xml:space="preserve">
     <value>Hay más coincidencias. Escribe el nombre completo o búscalo en la ficha de su Centro.</value>
   </data>
+  <data name="FalloTrabajadoresContratistas" xml:space="preserve">
+    <value>No se han podido consultar y puede que falten resultados. Vuelve a intentarlo.</value>
+  </data>
 </root>

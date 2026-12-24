@@ -108,4 +108,7 @@
   <data name="HayMasTrabajadoresContratistas" xml:space="preserve">
     <value>Hi ha més coincidències. Escriu el nom complet o cerca'l a la fitxa del seu Centre.</value>
   </data>
+  <data name="FalloTrabajadoresContratistas" xml:space="preserve">
+    <value>No s'han pogut consultar i pot ser que faltin resultats. Torna-ho a provar.</value>
+  </data>
 </root>

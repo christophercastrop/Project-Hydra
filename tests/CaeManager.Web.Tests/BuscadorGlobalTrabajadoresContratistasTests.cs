@@ -109,21 +109,51 @@ public class BuscadorGlobalTrabajadoresContratistasTests : BunitContext
         sinLinea.Markup.Should().NotContain("Sanjuán");
     }
 
+    [Theory]
+    [InlineData("es-ES", "pilar", "Trabajadores de Empresas contratistas", "No se han podido consultar y puede que falten resultados.")]
+    [InlineData("es-ES", Dni, "Trabajadores de Empresas contratistas", "No se han podido consultar y puede que falten resultados.")]
+    [InlineData("ca-ES", "pilar", "Treballadors d'Empreses contractistes", "No s'han pogut consultar i pot ser que faltin resultats.")]
+    public async Task Un_fallo_no_se_enseña_como_sin_resultados_ni_tumba_lo_que_si_se_encontro(
+        string idioma, string termino, string grupo, string aviso)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
+            var cut = await AbrirAsync();
+            _buscador.Fallo = new InvalidOperationException("fallo de prueba");
+
+            await EscribirAsync(cut, termino);
+            cut.Find(".buscador-mensaje-error").TextContent.Should().Contain("No se pudo completar la búsqueda");
+
+            _mediador.Resultado = Resultado(new ItemBusquedaDto(Guid.NewGuid(), "Pilar Propia", "Obras del Ebro", $"/trabajadores/{Guid.NewGuid()}"));
+            await EscribirAsync(cut, termino + " ");
+            cut.FindAll(".buscador-mensaje-error").Should().BeEmpty();
+            cut.Find(".buscador-item-titulo").TextContent.Should().Be("Pilar Propia");
+            var fallido = cut.FindAll(".buscador-grupo").Should().ContainSingle(g => g.GetAttribute("aria-label") == grupo).Subject;
+            fallido.QuerySelectorAll("a").Should().BeEmpty();
+            fallido.QuerySelector(".buscador-aviso-grupo")!.TextContent.Should().StartWith(aviso).And.NotContain("fallo de prueba");
+
+            _buscador.Fallo = null;
+            await EscribirAsync(cut, termino);
+            cut.FindAll(".buscador-aviso-grupo").Should().BeEmpty();
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
+    }
+
     [Fact]
-    public async Task Un_fallo_no_se_enseña_como_sin_resultados_ni_tumba_lo_que_si_se_encontro()
+    public async Task Con_el_fallo_no_se_ofrece_crear_al_Trabajador_y_el_teclado_salta_el_grupo_sin_filas()
     {
         var cut = await AbrirAsync();
         _buscador.Fallo = new InvalidOperationException("fallo de prueba");
+        _mediador.Resultado = new([], [new ItemBusquedaDto(Guid.NewGuid(), "Pilar Centro", null, $"/centros/{Guid.NewGuid()}")], [], []);
 
         await EscribirAsync(cut, "pilar");
-        cut.Find(".buscador-mensaje-error").TextContent.Should().Contain("No se pudo completar la búsqueda");
+        cut.Markup.Should().Contain("Crear empresa").And.NotContain("Crear trabajador");
 
-        _mediador.Resultado = Resultado(new ItemBusquedaDto(Guid.NewGuid(), "Pilar Propia", "Obras del Ebro", $"/trabajadores/{Guid.NewGuid()}"));
-        await EscribirAsync(cut, "pilar ");
-        cut.FindAll(".buscador-mensaje-error").Should().BeEmpty();
-        cut.Find(".buscador-item-titulo").TextContent.Should().Be("Pilar Propia");
+        await cut.InvokeAsync(() => cut.Instance.SaltarGrupoDesdeJs(retroceder: false));
+        cut.Find("a.buscador-item-seleccionado").TextContent.Should().Contain("Crear empresa");
     }
-
     [Fact]
     public async Task Cerrar_la_paleta_cancela_la_busqueda_en_curso()
     {

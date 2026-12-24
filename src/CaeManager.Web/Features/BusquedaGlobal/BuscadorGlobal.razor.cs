@@ -303,7 +303,7 @@ public partial class BuscadorGlobal
                     acciones.Add(ComoAccion(new ItemBusquedaDto(Guid.Empty, $"Crear empresa «{termino}»", null, $"/empresas?accion=crear&nombre={terminoCodificado}")));
                 if (_resultado.Centros.Count == 0 && _admiteDestino?.Invoke("/centros") == true)
                     acciones.Add(ComoAccion(new ItemBusquedaDto(Guid.Empty, $"Crear centro «{termino}»", null, $"/centros?accion=crear&nombre={terminoCodificado}")));
-                if (_resultado.Trabajadores.Count == 0 && _conAcceso.Trabajadores.Count == 0 && _admiteDestino?.Invoke("/trabajadores") == true)
+                if (_resultado.Trabajadores.Count == 0 && _conAcceso is { Trabajadores.Count: 0 } && _admiteDestino?.Invoke("/trabajadores") == true)
                     acciones.Add(ComoAccion(new ItemBusquedaDto(Guid.Empty, $"Crear trabajador «{termino}»", null, $"/trabajadores?accion=crear&nombre={terminoCodificado}")));
             }
 
@@ -545,8 +545,9 @@ public partial class BuscadorGlobal
     /// del resaltado.
     /// </summary>
     private IReadOnlyList<GrupoPaleta> GruposVisibles => _admiteDestino is null ? [] : Grupos
+        // Un grupo que nace sin filas solo trae su aviso; uno que se queda sin ellas al filtrar no se enseña.
+        .Where(g => g.Items.Count == 0 ? g.Aviso is not null : g.Items.Any(f => AdmiteFila(f.Item.UrlDestino)))
         .Select(g => g with { Items = [.. g.Items.Where(f => AdmiteFila(f.Item.UrlDestino))] })
-        .Where(g => g.Items.Count > 0)
         .ToList();
 
     private IReadOnlyList<GrupoPaleta> Grupos
@@ -616,11 +617,19 @@ public partial class BuscadorGlobal
     /// <summary>
     /// Trabajadores de Empresas contratistas, una fila por Trabajador y Centro. Sin tipo de historial: un reciente guarda el
     /// título tal cual y se enseñaría sin volver a comprobar el acceso. La dirección solo lleva identificadores. No hay un
-    /// listado de todos los Centros al que mandar un «Ver más», así que el resto se anuncia con un aviso.
+    /// listado de todos los Centros al que mandar un «Ver más», así que el resto se anuncia con un aviso. Si no se pudieron
+    /// leer, el grupo sale solo con el aviso: callarlo haría creer que el Trabajador no existe.
     /// </summary>
     private void AnadirTrabajadoresConAcceso(List<GrupoPaleta> grupos)
     {
-        if (_resultado is null || _conAcceso.Trabajadores.Count == 0) return;
+        if (_resultado is null) return;
+        if (_conAcceso is null)
+        {
+            grupos.Add(new GrupoPaleta(Texto("GrupoTrabajadoresContratistas"), [], Aviso: Texto("FalloTrabajadoresContratistas")));
+            return;
+        }
+
+        if (_conAcceso.Trabajadores.Count == 0) return;
 
         grupos.Add(new GrupoPaleta(Texto("GrupoTrabajadoresContratistas"),
             [.. _conAcceso.Trabajadores.Select(t => new ItemPaleta(
@@ -1339,11 +1348,11 @@ public partial class BuscadorGlobal
             // pintaría encima de la vigente.
             if (generacion != _generacionBusqueda) return;
 
-            // Sin esa parte se enseña lo demás; si no hay nada más, «Sin resultados» sería falso.
+            // Sin esa parte se enseña lo demás con un aviso en su grupo; si no hay nada más, la búsqueda entera ha fallado.
             if (conAcceso is null && !resultado.TieneResultados)
                 throw new InvalidOperationException("No se pudo buscar entre los Trabajadores de Empresas contratistas.");
 
-            _conAcceso = conAcceso ?? TrabajadoresConAccesoEncontrados.Ninguno;
+            _conAcceso = conAcceso;
             _resultado = resultado;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -1382,8 +1391,11 @@ public partial class BuscadorGlobal
         }
     }
 
-    /// <summary>Trabajadores de Empresas contratistas de la última búsqueda; solo cuenta mientras haya <c>_resultado</c>.</summary>
-    private TrabajadoresConAccesoEncontrados _conAcceso = TrabajadoresConAccesoEncontrados.Ninguno;
+    /// <summary>
+    /// Trabajadores de Empresas contratistas de la última búsqueda, o null si no se pudieron leer; solo cuenta mientras haya
+    /// <c>_resultado</c>.
+    /// </summary>
+    private TrabajadoresConAccesoEncontrados? _conAcceso = TrabajadoresConAccesoEncontrados.Ninguno;
 
     /// <summary>
     /// Trabajadores de Empresas contratistas, detrás de la búsqueda principal (el DbContext es del circuito) y con el mismo
