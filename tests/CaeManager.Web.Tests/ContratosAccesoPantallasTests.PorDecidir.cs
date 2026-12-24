@@ -1,6 +1,7 @@
 using Bunit;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
@@ -113,8 +114,8 @@ public partial class ContratosAccesoPantallasTests
     [Fact]
     public void La_columna_de_acciones_del_listado_tiene_texto_para_el_lector_de_pantalla()
     {
-        Preparar();
-        var cut = Render<ContratosAccesoLista>();
+        Preparar(Contrato(fin: FinLejano));
+        var cut = Cargada(Render<ContratosAccesoLista>());
 
         cut.WaitForAssertion(() => cut.Find("th.cac-col-ficha .visually-hidden").TextContent.Trim().Should().NotBeEmpty(),
             TimeSpan.FromSeconds(5));
