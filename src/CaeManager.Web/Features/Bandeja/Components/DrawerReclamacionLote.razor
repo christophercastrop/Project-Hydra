@@ -400,9 +400,14 @@
             _fueraVentana = ids.Count(id => !cubiertos.Contains(id) && !ajenos.Contains(id));
             PrepararRevision();
         }
+        catch (Exception ex) when (apertura != _apertura)
+        {
+            // El fallo es de una apertura anterior: consta (solo el tipo) y no toca lo que se ve ahora.
+            Logger.LogError("Una apertura anterior del drawer de reclamación en lote no pudo preparar los lotes ({TipoDeError}).", ex.GetType().Name);
+        }
         catch (Exception ex)
         {
-            if (apertura == _apertura) _paso = Paso.Error;
+            _paso = Paso.Error;
             Logger.LogError(ex, "El drawer de reclamación en lote no pudo preparar los lotes.");
         }
     }
