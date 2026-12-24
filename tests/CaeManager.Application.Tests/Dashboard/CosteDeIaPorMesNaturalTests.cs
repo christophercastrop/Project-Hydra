@@ -19,7 +19,7 @@ public class CosteDeIaPorMesNaturalTests
 
     private void Gasto(DateTime creadaEnUtc, decimal? extraccion, decimal? ocr = null)
     {
-        var auditoria = AuditoriaExtraccionIa.Crear(Guid.NewGuid().ToString("N"), "Contrato", "proveedor", 100, ocr, extraccion, 1, 90, null);
+        var auditoria = AuditoriaExtraccionIa.Crear($"{Guid.NewGuid():N}{Guid.NewGuid():N}", "Contrato", "proveedor", 100, ocr, extraccion, 1, 90, null);
         typeof(AuditoriaExtraccionIa).GetProperty(nameof(AuditoriaExtraccionIa.CreadaEnUtc))!.SetValue(auditoria, creadaEnUtc);
         _auditorias.ListaAuditoriasExtraccionIa.Add(auditoria);
     }

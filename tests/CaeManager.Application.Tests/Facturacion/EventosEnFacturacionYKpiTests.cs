@@ -25,7 +25,7 @@ namespace CaeManager.Application.Tests.Facturacion;
 /// <see cref="ObtenerResumenFacturacionQuery"/> y la estimación de facturación del catálogo de KPI
 /// (<see cref="ObtenerCatalogoKpisQueryHandler"/>) los excluyen de los tres conceptos de Proyecto (técnicos,
 /// gestiones y días abiertos). Cada test pone una obra y un evento y exige que solo cuente la obra. Las dos consultas
-/// cuentan los técnicos de una obra hasta el mes de su cierre (<see cref="ObraFacturable"/>).
+/// cuentan los técnicos de una obra hasta el mes de su cierre (<see cref="Proyecto.ObraFacturableEnMesQueEmpiezaEl"/>).
 /// </summary>
 public class EventosEnFacturacionYKpiTests
 {
