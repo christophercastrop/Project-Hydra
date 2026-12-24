@@ -165,6 +165,8 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<MemoriasDeAutorizacion>();
         // Decidir la visibilidad y leer después en la misma instantánea: Scoped, como las memorias que descarta.
         services.AddScoped<LecturaConVisibilidad>();
+        // Y su pareja para escribir: el acceso sigue vigente hasta confirmar.
+        services.AddScoped<EscrituraConVisibilidad>();
         services.AddScoped<CaeManager.Application.Notificaciones.IAvisosVisibles, CaeManager.Application.Comunicaciones.AvisosVisibles>();
         // Memoizaciones de lectura del layout (MemoPorContexto): Scoped (petición o circuito), nunca singleton, con
         // clave por usuario y contexto. Cada una se expone también como IMemoPorContexto, la MISMA instancia, para
