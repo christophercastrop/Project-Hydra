@@ -21,9 +21,6 @@
   <data name="Subtitulo" xml:space="preserve">
     <value>Quines Empreses contractistes poden entrar a cada Centre, sota quines condicions i fins quan.</value>
   </data>
-  <data name="BotonDarDeAlta" xml:space="preserve">
-    <value>Donar d&apos;alta</value>
-  </data>
   <data name="BuscadorPlaceholder" xml:space="preserve">
     <value>Filtrar: Contracte, Empresa o Centre</value>
   </data>
@@ -315,9 +312,6 @@
   <data name="BotonContinuar" xml:space="preserve">
     <value>Continuar</value>
   </data>
-  <data name="BotonAtras" xml:space="preserve">
-    <value>Enrere</value>
-  </data>
   <data name="BotonGuardar" xml:space="preserve">
     <value>Desar</value>
   </data>
@@ -450,9 +444,6 @@
   <data name="AltaCentro" xml:space="preserve">
     <value>Centre</value>
   </data>
-  <data name="AltaCentroElegir" xml:space="preserve">
-    <value>Tria un Centre</value>
-  </data>
   <data name="AltaCentroOpcion" xml:space="preserve">
     <value>{0} · {1}</value>
   </data>
@@ -466,7 +457,7 @@
     <value>Inici</value>
   </data>
   <data name="AltaFin" xml:space="preserve">
-    <value>Fi</value>
+    <value>Fi (opcional)</value>
   </data>
   <data name="AltaFinAyuda" xml:space="preserve">
     <value>Sense data de fi, el contracte és indefinit.</value>
@@ -475,25 +466,25 @@
     <value>Què entra al Centre.</value>
   </data>
   <data name="AltaQueEntraAviso" xml:space="preserve">
-    <value>Triar Treballadors, Vehicles i Maquinària arribarà amb la resolució per capes.</value>
+    <value>Aviat podràs triar si hi entren Treballadors, Vehicles o Maquinària.</value>
   </data>
   <data name="AltaCupoTrabajadores" xml:space="preserve">
-    <value>Cupo de Treballadors</value>
+    <value>Màxim de Treballadors per Empresa contractista</value>
   </data>
   <data name="AltaCupoSubcontratas" xml:space="preserve">
-    <value>Cupo de subcontractes</value>
+    <value>Màxim de subcontractes</value>
   </data>
   <data name="AltaSinLimite" xml:space="preserve">
     <value>Sense límit</value>
   </data>
   <data name="AltaNivelSubcontrata" xml:space="preserve">
-    <value>Nivell màxim de subcontracta</value>
+    <value>Nivells de subcontracta</value>
   </data>
   <data name="AltaSinFijar" xml:space="preserve">
     <value>Sense fixar</value>
   </data>
   <data name="AltaMotivoCupo" xml:space="preserve">
-    <value>Motiu del cupo</value>
+    <value>Motiu del límit</value>
   </data>
   <data name="AltaSubcontratas" xml:space="preserve">
     <value>Subcontractes.</value>
@@ -502,25 +493,13 @@
     <value>Donar d&apos;alta els subcontractes d&apos;aquest contracte arribarà més endavant.</value>
   </data>
   <data name="AltaPropiaActividad" xml:space="preserve">
-    <value>Té activitat pròpia al Centre?</value>
+    <value>El treball és de la teva pròpia activitat?</value>
   </data>
   <data name="AltaNotas" xml:space="preserve">
     <value>Notes</value>
   </data>
   <data name="AltaNumeroInvalido" xml:space="preserve">
     <value>Escriu un nombre enter.</value>
-  </data>
-  <data name="AltaRequisitosTitulo" xml:space="preserve">
-    <value>Requisits i control</value>
-  </data>
-  <data name="AltaRequisitosAviso" xml:space="preserve">
-    <value>Els requisits d&apos;aquest contracte i el seu control arribaran amb les plantilles de requisits. Pots donar d&apos;alta el contracte ara.</value>
-  </data>
-  <data name="AltaMotivoEmpresa" xml:space="preserve">
-    <value>Tria una Empresa contractista per continuar.</value>
-  </data>
-  <data name="AltaMotivoContrato" xml:space="preserve">
-    <value>Tria un Centre i la data d&apos;inici per continuar.</value>
   </data>
   <data name="AltaMotivoGuardar" xml:space="preserve">
     <value>Per donar d&apos;alta calen una Empresa contractista amb el seu contacte, un Centre i la data d&apos;inici.</value>
@@ -529,13 +508,13 @@
     <value>Contacte de l&apos;Empresa contractista</value>
   </data>
   <data name="AltaContactoNombre" xml:space="preserve">
-    <value>Nom i cognoms</value>
+    <value>Persona de contacte d'aquest contracte</value>
   </data>
   <data name="AltaContactoCorreo" xml:space="preserve">
-    <value>Correu</value>
+    <value>Correu del contacte</value>
   </data>
   <data name="AltaContactoAyuda" xml:space="preserve">
-    <value>Obligatori sempre.</value>
+    <value>Aquí arriba la invitació per pujar els documents.</value>
   </data>
   <data name="AptosSiguienteVencimiento" xml:space="preserve">
     <value>Següent venciment: {0}</value>
@@ -599,9 +578,6 @@
   </data>
   <data name="AltaBotonDarDeAltaEmpresa" xml:space="preserve">
     <value>Donar d&apos;alta Empresa contractista</value>
-  </data>
-  <data name="AltaBotonDarDeAltaContrato" xml:space="preserve">
-    <value>Donar d&apos;alta contracte d&apos;accés</value>
   </data>
   <data name="AltaEmpresaCreada" xml:space="preserve">
     <value>Empresa contractista «{0}» donada d&apos;alta.</value>
@@ -1480,19 +1456,16 @@
     <value>Venciment el dia {0}</value>
   </data>
   <data name="AltaAvisoAgrupada" xml:space="preserve">
-    <value>Es crearan {0} contractes d’accés, un per Centre.</value>
-  </data>
-  <data name="AltaOtrosCentros" xml:space="preserve">
-    <value>Altres Centres del mateix Client</value>
+    <value>Es crearan {0} contractes, un per Centre.</value>
   </data>
   <data name="AltaBotonAgrupada" xml:space="preserve">
-    <value>Dona d’alta {0} contractes d’accés</value>
+    <value>Donar d'alta {0} contractes</value>
   </data>
   <data name="AltaMaximoCentros" xml:space="preserve">
     <value>Pots triar fins a {0} Centres per alta.</value>
   </data>
   <data name="AltaFalloCentro" xml:space="preserve">
-    <value>No s’ha pogut donar d’alta el contracte d’accés de «{0}». No s’ha creat cap contracte.</value>
+    <value>No s'ha pogut donar d'alta el contracte de «{0}»: {1} No s'ha creat cap contracte.</value>
   </data>
   <data name="ToastAltaAgrupada" xml:space="preserve">
     <value>S’han donat d’alta {0} contractes d’accés.</value>
@@ -1564,4 +1537,94 @@
   <data name="ExportColInicio" xml:space="preserve"><value>Inici</value></data>
   <data name="ExportColFin" xml:space="preserve"><value>Fi</value></data>
   <data name="ExportColMotivo" xml:space="preserve"><value>Motiu</value></data>
+  <data name="AltaBotonAlContrato" xml:space="preserve"><value>Continuar al contracte</value></data>
+  <data name="AltaBotonRevisarRequisitos" xml:space="preserve"><value>Revisar requisits</value></data>
+  <data name="AltaBotonVolver" xml:space="preserve"><value>Tornar al pas anterior</value></data>
+  <data name="AltaDatosTitulo" xml:space="preserve"><value>Dades que ja tens</value></data>
+  <data name="AltaDatosCif" xml:space="preserve"><value>CIF</value></data>
+  <data name="AltaContratosQueTiene" xml:space="preserve"><value>Contractes que ja té</value></data>
+  <data name="AltaContratosMas" xml:space="preserve"><value>I {0} més.</value></data>
+  <data name="AltaContratosNinguno" xml:space="preserve"><value>Cap encara. Aquest serà el primer.</value></data>
+  <data name="AltaPuestos" xml:space="preserve"><value>Llocs de treball d'aquest contracte.</value></data>
+  <data name="AltaPuestosAviso" xml:space="preserve"><value>Els podràs triar quan el catàleg de llocs estigui revisat. Cada lloc sumarà els seus requisits.</value></data>
+  <data name="AltaCentros" xml:space="preserve"><value>Centres</value></data>
+  <data name="AltaBuscarCentro" xml:space="preserve"><value>Cercar Centre</value></data>
+  <data name="AltaCentrosAyuda" xml:space="preserve"><value>Pots triar-ne diversos.</value></data>
+  <data name="AltaCentrosSoloAsigna" xml:space="preserve"><value>No es crea cap contracte: s'assigna al que ja té el Centre.</value></data>
+  <data name="AltaCentrosMezcla" xml:space="preserve"><value>Contractes que es creen: {0}. Als altres Centres s'assigna al contracte general.</value></data>
+  <data name="AltaVariosCentros" xml:space="preserve"><value>{0} Centres</value></data>
+  <data name="AltaGeneralTitulo" xml:space="preserve"><value>{0} ja té un contracte general</value></data>
+  <data name="AltaGeneralAsignar" xml:space="preserve"><value>Assignar al contracte general</value></data>
+  <data name="AltaGeneralPropio" xml:space="preserve"><value>Crear-ne un de propi</value></data>
+  <data name="AltaGeneralYaEsta" xml:space="preserve"><value>{0} ja és al contracte general de {1}. Si en necessita un altre, crea'n un de propi.</value></data>
+  <data name="AltaGeneralResumen" xml:space="preserve"><value>{0}, {1}.</value></data>
+  <data name="AltaGeneralEmpresas" xml:space="preserve"><value>Hi són {0}.</value></data>
+  <data name="AltaGeneralLimites" xml:space="preserve"><value>Treballadors: {0}.</value></data>
+  <data name="AltaGeneralTerminos" xml:space="preserve"><value>El tipus, les dates i els límits són els del contracte general.</value></data>
+  <data name="AltaSoloContratoPropio" xml:space="preserve"><value>El que segueix és només per al contracte propi.</value></data>
+  <data name="AltaNombre" xml:space="preserve"><value>Nom del contracte</value></data>
+  <data name="AltaNombreOpcional" xml:space="preserve"><value>Nom del contracte (opcional)</value></data>
+  <data name="AltaNombreAyuda" xml:space="preserve"><value>Per exemple: manteniment anual o obra de la nau B.</value></data>
+  <data name="AltaNombreRepite" xml:space="preserve"><value>Ja té un contracte en vigor a {0}. El nom els distingeix.</value></data>
+  <data name="AltaComoGeneral" xml:space="preserve"><value>Fer-lo servir com a contracte general del Centre</value></data>
+  <data name="AltaComoGeneralAyuda" xml:space="preserve"><value>Les properes Empreses contractistes s'assignaran a aquest contracte, sense crear-ne un altre.</value></data>
+  <data name="AltaLimites" xml:space="preserve"><value>Límits i subcontractes (opcional)</value></data>
+  <data name="AltaLimitesResumen" xml:space="preserve"><value>Màxim de Treballadors, subcontractes i notes</value></data>
+  <data name="AltaMaximoTrabajadores" xml:space="preserve"><value>Màxim de Treballadors</value></data>
+  <data name="AltaPorEmpresa" xml:space="preserve"><value>Per Empresa contractista</value></data>
+  <data name="AltaPorSubcontratista" xml:space="preserve"><value>Per subcontractista</value></data>
+  <data name="AltaCupoPorSubcontratista" xml:space="preserve"><value>Màxim de Treballadors per subcontractista</value></data>
+  <data name="AltaLimitesAyuda" xml:space="preserve"><value>En blanc, sense límit.</value></data>
+  <data name="AltaLimitesAyudaGeneral" xml:space="preserve"><value>Val per a cada Empresa contractista que s'assigni; el contracte sencer no té límit.</value></data>
+  <data name="AltaPropiaActividadAyuda" xml:space="preserve"><value>Si no ho saps, es tracta com un sí, que és el més exigent.</value></data>
+  <data name="AltaBotonAsignar" xml:space="preserve"><value>Assignar Empresa contractista</value></data>
+  <data name="AltaBotonDarDeAltaYAsignar" xml:space="preserve"><value>Donar d'alta contracte i assignar Empresa contractista</value></data>
+  <data name="AltaMotivoCargandoRequisitos" xml:space="preserve"><value>Espera que es carreguin els requisits.</value></data>
+  <data name="AltaErrorEmpresa" xml:space="preserve"><value>Tria l'Empresa contractista.</value></data>
+  <data name="AltaErrorContacto" xml:space="preserve"><value>Escriu la persona de contacte.</value></data>
+  <data name="AltaErrorCorreo" xml:space="preserve"><value>Escriu un correu complet.</value></data>
+  <data name="AltaErrorCentros" xml:space="preserve"><value>Tria almenys un Centre.</value></data>
+  <data name="AltaErrorFecha" xml:space="preserve"><value>Escriu una data: dd/mm/aaaa.</value></data>
+  <data name="AltaErrorFin" xml:space="preserve"><value>La fi és anterior a l'inici.</value></data>
+  <data name="AltaErrorNombre" xml:space="preserve"><value>Escriu un nom per distingir-lo.</value></data>
+  <data name="AltaErrorNombreLargo" xml:space="preserve"><value>El nom no pot superar {0} caràcters.</value></data>
+  <data name="AltaErrorMotivo" xml:space="preserve"><value>Escriu el motiu del límit.</value></data>
+  <data name="AltaErrorMotivoSinLimite" xml:space="preserve"><value>Has escrit un motiu sense cap límit. Afegeix el límit o esborra el motiu.</value></data>
+  <data name="AltaErrorNumeroPositivo" xml:space="preserve"><value>Escriu un nombre més gran que 0.</value></data>
+  <data name="CondicionesDelGeneral" xml:space="preserve"><value>És el contracte general del Centre: els canvis valen per a totes les seves Empreses contractistes.</value></data>
+  <data name="BotonDarDeAltaDeNuevo" xml:space="preserve"><value>Donar d'alta de nou</value></data>
+  <data name="RequisitosIntro" xml:space="preserve"><value>Ja ve preparat amb la teva configuració. El de l'Empresa contractista se li demana sempre, encara que no tingui Treballadors. Els canvis que facis aquí són només per a aquest contracte.</value></data>
+  <data name="RequisitosErrorTitulo" xml:space="preserve"><value>No s'han pogut carregar els requisits</value></data>
+  <data name="RequisitosErrorTexto" xml:space="preserve"><value>Pots donar d'alta el contracte igualment: es demanarà el que tinguis configurat per al Centre.</value></data>
+  <data name="RequisitosLey" xml:space="preserve"><value>Ho exigeix la llei</value></data>
+  <data name="RequisitosObligatorio" xml:space="preserve"><value>Obligatori</value></data>
+  <data name="RequisitosObligatorioDe" xml:space="preserve"><value>Obligatori: {0}</value></data>
+  <data name="RequisitosDejar" xml:space="preserve"><value>Deixar d'exigir requisit</value></data>
+  <data name="RequisitosDejarDe" xml:space="preserve"><value>Deixar d'exigir: {0}</value></data>
+  <data name="RequisitosVolver" xml:space="preserve"><value>Tornar a exigir requisit</value></data>
+  <data name="RequisitosVolverDe" xml:space="preserve"><value>Tornar a exigir: {0}</value></data>
+  <data name="RequisitosQuitar" xml:space="preserve"><value>Treure requisit</value></data>
+  <data name="RequisitosQuitarDe" xml:space="preserve"><value>Treure: {0}</value></data>
+  <data name="RequisitosMotivo" xml:space="preserve"><value>Motiu</value></data>
+  <data name="RequisitosAutoriza" xml:space="preserve"><value>Qui ho autoritza</value></data>
+  <data name="RequisitosHasta" xml:space="preserve"><value>Fins a (opcional)</value></data>
+  <data name="RequisitosSinTerminar" xml:space="preserve"><value>Acaba de deixar d'exigir aquest requisit o cancel·la per continuar.</value></data>
+  <data name="RequisitosAnadir" xml:space="preserve"><value>Afegir requisit</value></data>
+  <data name="RequisitosElegir" xml:space="preserve"><value>Tria un document</value></data>
+  <data name="RequisitosAnadirAyuda" xml:space="preserve"><value>Només es demana en aquest contracte. La teva configuració continua igual.</value></data>
+  <data name="RequisitosEnTodos" xml:space="preserve"><value>Afegir-lo a tots els Centres triats</value></data>
+  <data name="RequisitosGrupoEmpresa" xml:space="preserve"><value>A l'Empresa contractista</value></data>
+  <data name="RequisitosGrupoTrabajador" xml:space="preserve"><value>A cada Treballador</value></data>
+  <data name="RequisitosGrupoPuesto" xml:space="preserve"><value>A més, pel lloc de treball</value></data>
+  <data name="RequisitosGrupoCentro" xml:space="preserve"><value>A més, pel Centre</value></data>
+  <data name="RequisitosGrupoAnadidos" xml:space="preserve"><value>Afegits per a aquest contracte</value></data>
+  <data name="RequisitosNinguno" xml:space="preserve"><value>Res més</value></data>
+  <data name="RequisitosUno" xml:space="preserve"><value>1 document</value></data>
+  <data name="RequisitosVarios" xml:space="preserve"><value>{0} documents</value></data>
+  <data name="RequisitosExento" xml:space="preserve"><value>No s'exigeix en aquest contracte. {0}. Autoritza: {1}.</value></data>
+  <data name="RequisitosExentoHasta" xml:space="preserve"><value>No s'exigeix fins al {0}. {1}. Autoritza: {2}.</value></data>
+  <data name="RequisitosErrorMotivo" xml:space="preserve"><value>Escriu el motiu.</value></data>
+  <data name="RequisitosErrorAutoriza" xml:space="preserve"><value>Escriu qui ho autoritza.</value></data>
+  <data name="RequisitosErrorHasta" xml:space="preserve"><value>La data no pot ser anterior a avui.</value></data>
+  <data name="RequisitosErrorLargo" xml:space="preserve"><value>No pot superar {0} caràcters.</value></data>
 </root>

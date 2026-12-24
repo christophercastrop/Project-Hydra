@@ -7,3 +7,4 @@
 .cac-col-estado { width: 18%; }
 .cac-col-ficha { width: 6%; text-align: right; }
 .cac-trunc { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }

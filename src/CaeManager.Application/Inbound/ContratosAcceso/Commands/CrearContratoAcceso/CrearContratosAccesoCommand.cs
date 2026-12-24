@@ -31,8 +31,8 @@ public record CrearContratosAccesoCommand(CrearContratoAccesoCommand Primero, IR
         ? Primero with
         {
             CentroId = centroId, Requisitos = eleccion.Requisitos, AsignarAContratoGeneralId = eleccion.AsignarAContratoGeneralId,
-            // En el Centro donde se asigna al contrato general no se crea otro.
-            ComoContratoGeneral = Primero.ComoContratoGeneral && eleccion.AsignarAContratoGeneralId is null
+            // Un Centro tiene un solo contrato general: donde ya lo hay, el nuevo es propio de la Empresa contratista.
+            ComoContratoGeneral = Primero.ComoContratoGeneral && eleccion is { AsignarAContratoGeneralId: null, YaTieneContratoGeneral: false }
         }
         : Primero with { CentroId = centroId };
 
@@ -56,6 +56,9 @@ public record CrearContratosAccesoCommand(CrearContratoAccesoCommand Primero, IR
 /// <summary>Lo que cambia de un Centro a otro en un alta en varios: el contrato general al que se asigna y sus requisitos.</summary>
 public sealed record EleccionDelCentro(Guid? AsignarAContratoGeneralId = null)
 {
+    /// <summary>El contrato de este Centro no se crea como general aunque se haya pedido para los demás.</summary>
+    public bool YaTieneContratoGeneral { get; init; }
+
     public RequisitosDelAlta Requisitos { get; init; } = new();
 }
 

@@ -1,3 +1,4 @@
+using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Tenants.Encargo;
@@ -12,16 +13,22 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerTiposDoc
 
 /// <summary>
 /// Tipos del catálogo del Tenant TCE para incluir un requisito en el contrato de acceso.
-/// Devuelve nulo si no se puede gestionar el contrato y una lista vacía si no hay tipos elegibles.
+/// Devuelve nulo si no se puede gestionar el contrato (o, en el alta, el Centro) y una lista vacía si no hay tipos elegibles.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
-public record ObtenerTiposDocumentoParaIncluirQuery(Guid ContratoAccesoId) : IRequest<IReadOnlyList<TipoDocumentoParaIncluirDto>?>;
+public record ObtenerTiposDocumentoParaIncluirQuery(Guid ContratoAccesoId) : IRequest<IReadOnlyList<TipoDocumentoParaIncluirDto>?>
+{
+    /// <summary>El Centro del contrato que se está dando de alta. Con él no hay contrato guardado que comprobar.</summary>
+    public Guid? CentroDelAltaId { get; private init; }
+
+    public static ObtenerTiposDocumentoParaIncluirQuery ParaElAltaEn(Guid centroId) => new(Guid.Empty) { CentroDelAltaId = centroId };
+}
 
 public sealed record TipoDocumentoParaIncluirDto(Guid Id, string Nombre, AmbitoAplicacion AmbitoAplicacion, bool AdmiteTolerancia);
 
 public class ObtenerTiposDocumentoParaIncluirQueryHandler(
     IContratosAccesoQueryContext contratosContext, ITiposDocumentoQueryContext tiposContext,
-    IAlcanceDatosService alcanceDatos, IAutorizacionInbound autorizacionInbound)
+    ICentrosQueryContext centrosContext, IAlcanceDatosService alcanceDatos, IAutorizacionInbound autorizacionInbound)
     : IRequestHandler<ObtenerTiposDocumentoParaIncluirQuery, IReadOnlyList<TipoDocumentoParaIncluirDto>?>
 {
     public async Task<IReadOnlyList<TipoDocumentoParaIncluirDto>?> Handle(
@@ -30,11 +37,8 @@ public class ObtenerTiposDocumentoParaIncluirQueryHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return null;
 
-        var contrato = await contratosContext.ContratosAcceso.AsNoTracking()
-            .FirstOrDefaultAsync(c => c.Id == request.ContratoAccesoId, cancellationToken);
-        if (contrato is null || !await ContratoAccesoAutorizacion.GestionableAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
-            return null;
-        if (contrato.EstadoEfectivo is EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Cancelado or EstadoContratoAcceso.Rechazado)
+        if (!await (request.CentroDelAltaId is { } centroId
+                ? CentroGestionableAsync(centroId, cancellationToken) : ContratoAjustableAsync(request.ContratoAccesoId, cancellationToken)))
             return null;
 
         return await tiposContext.TiposDocumento.AsNoTracking()
@@ -44,5 +48,22 @@ public class ObtenerTiposDocumentoParaIncluirQueryHandler(
             .Select(t => new TipoDocumentoParaIncluirDto(t.Id, t.Nombre, t.AmbitoAplicacion,
                 ReglaToleranciaRequisito.AdmiteTolerancia(t.Grupo, t.Sensibilidad == SensibilidadDocumental.CategoriaEspecialSalud)))
             .ToListAsync(cancellationToken);
+    }
+
+    private async Task<bool> ContratoAjustableAsync(Guid contratoId, CancellationToken cancellationToken)
+    {
+        var contrato = await contratosContext.ContratosAcceso.AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == contratoId, cancellationToken);
+        return contrato is not null
+            && await ContratoAccesoAutorizacion.GestionableAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken)
+            && contrato.EstadoEfectivo is not (EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Cancelado or EstadoContratoAcceso.Rechazado);
+    }
+
+    private async Task<bool> CentroGestionableAsync(Guid centroId, CancellationToken cancellationToken)
+    {
+        var clienteId = await centrosContext.Centros.AsNoTracking()
+            .Where(c => c.Id == centroId && !c.EstaEliminado).Select(c => (Guid?)c.ClienteId).FirstOrDefaultAsync(cancellationToken);
+        return clienteId is { } cliente && await alcanceDatos.CentroVisibleAsync(centroId, cancellationToken)
+            && await ContratoAccesoAutorizacion.GestionableAsync(cliente, alcanceDatos, cancellationToken);
     }
 }
