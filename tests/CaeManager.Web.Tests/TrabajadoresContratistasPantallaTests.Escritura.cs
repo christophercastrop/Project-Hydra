@@ -254,7 +254,8 @@ public partial class TrabajadoresContratistasPantallaTests
 
         await AbrirAsync(cut, "Carla Cano");
 
-        cut.Markup.Should().Contain("No puedes corregir a este Trabajador.").And.Contain("Rechazado antes").And.NotContain("Sin puesto");
+        cut.Find(".drawer-cuerpo").TextContent.Should().Contain("No puedes corregir a este Trabajador.").And.Contain("Rechazado antes")
+            .And.NotContain("Sin puesto", "sin poder leer sus datos no se sabe si tiene puesto");
         Casilla(cut, Sur).HasAttribute("disabled").Should().BeTrue();
         cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Guardar Trabajador");
         cut.FindComponents<CampoTexto>().Should().NotContain(c => c.Instance.Etiqueta == "Nombre");

@@ -1041,6 +1041,12 @@
   <data name="SeccionContratosAccesoDescripcion" xml:space="preserve">
     <value>Fechas y límites</value>
   </data>
+  <data name="SeccionTrabajadoresValidacion" xml:space="preserve">
+    <value>Trabajadores</value>
+  </data>
+  <data name="SeccionTrabajadoresValidacionDescripcion" xml:space="preserve">
+    <value>Las personas que entran</value>
+  </data>
   <data name="SeccionCentrosValidacion" xml:space="preserve">
     <value>Centros</value>
   </data>
