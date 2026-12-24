@@ -45,8 +45,6 @@ public static class InboundServicios
         servicios.AddScoped<IServicioReglasAviso, ServicioReglasAvisoConBackend>();
         servicios.AddScoped<IServicioGobiernoInbound, ServicioGobiernoInboundSinBackend>();
         servicios.AddScoped<IConfiguracionCadenasInbound, ConfiguracionCadenasInboundConBackend>();
-        servicios.AddScoped<Inicio.TrabajoInboundEnInicio>();
-        servicios.AddScoped<ITrabajoPropioEnInicio>(sp => sp.GetRequiredService<Inicio.TrabajoInboundEnInicio>());
         servicios.AddSingleton(new ComponenteDeInicio(typeof(TrabajoDeHoy), Orden: 50) { AntesDelPanel = true });
         servicios.AddSingleton(new ComponenteDeInicio(typeof(AvisoContratoNuevoAlInicio), Orden: 100));
         servicios.AddSingleton(new ComponenteDeInicio(typeof(AvisoRequerimientosAlInicio), Orden: 105));

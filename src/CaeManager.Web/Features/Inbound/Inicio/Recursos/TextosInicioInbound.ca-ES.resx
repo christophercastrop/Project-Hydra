@@ -46,10 +46,10 @@
     <value>Reclamar documentació</value>
   </data>
   <data name="Paso4Una" xml:space="preserve">
-    <value>1 Empresa contractista amb documents pendents de pujar o vençuts.</value>
+    <value>1 Empresa contractista amb documents pendents de pujar, vençuts o rebutjats.</value>
   </data>
   <data name="Paso4Varias" xml:space="preserve">
-    <value>{0} Empreses contractistes amb documents pendents de pujar o vençuts.</value>
+    <value>{0} Empreses contractistes amb documents pendents de pujar, vençuts o rebutjats.</value>
   </data>
   <data name="Paso4Accion" xml:space="preserve">
     <value>Veure què cal reclamar</value>

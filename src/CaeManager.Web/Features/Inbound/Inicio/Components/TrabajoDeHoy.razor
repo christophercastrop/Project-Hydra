@@ -8,8 +8,10 @@
 @using Microsoft.Extensions.Localization
 @implements IDisposable
 @inject IStringLocalizer<TextosInicioInbound> Textos
-@inject CaeManager.Web.Features.Inbound.Inicio.TrabajoInboundEnInicio Trabajo
+@inject ILineaInboundVigente Linea
+@inject IAutorizacionInbound Autorizacion
 @inject PuertaAccesoDatos Puerta
+@inject Microsoft.Extensions.Options.IOptions<OpcionesValidacionInbound> Opciones
 @inject ISender Mediador
 @inject ILogger<TrabajoDeHoy> Registro
 @inject IAlertaOperativa Alerta
@@ -33,7 +35,7 @@
                     <p><Badge Tono="TonoBadge.Info" Tamano="TamanoBadge.Pequeno">@Textos["EnCurso"]</Badge> @Textos["Paso1Detalle"]</p>
                 </div>
                 <SoloConEscritura>
-                    <Boton Variante="VarianteBoton.Primario" Href="/inbound/contratos?alta=true">
+                    <Boton Variante="VarianteBoton.Primario" Href="/inbound/contratos">
                         <Icono Nombre="mas" Tamano="TamanoIcono.Pequeno" /> @Textos["Paso1Accion"]
                     </Boton>
                 </SoloConEscritura>
@@ -82,7 +84,10 @@
     protected override async Task OnInitializedAsync()
     {
         var token = _salida.Token;
-        _visible = await Trabajo.LoTieneAsync(token);
+        _visible = Opciones.Value.Habilitado && await Linea.EstaVigenteAsync(token)
+            && await Puerta.EjecutarAsync(async () =>
+                await Autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, token)
+                && await Autorizacion.TieneAsync(CapacidadInbound.ValidarInbound, token), token);
         if (!_visible)
             return;
 

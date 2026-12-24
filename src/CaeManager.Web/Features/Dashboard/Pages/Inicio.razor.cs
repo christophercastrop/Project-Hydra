@@ -12,7 +12,6 @@ using CaeManager.Application.Usuarios.Queries.ObtenerNombreCuenta;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitas;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
-using CaeManager.Web.Components.Inicio;
 using CaeManager.Web.Features.Bandeja;
 using CaeManager.Web.Features.Comunicaciones;
 using CaeManager.Web.Services;
@@ -44,8 +43,6 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
     [Inject] private ITenantActual TenantActual { get; set; } = default!;
     [Inject] private IJSRuntime JsRuntime { get; set; } = default!;
     [Inject] private IServiceProvider ServiciosMiTrabajo { get; set; } = default!;
-    [Inject] private IEnumerable<ITrabajoPropioEnInicio> TrabajosPropios { get; set; } = default!;
-    [Inject] private ILogger<Inicio> Registro { get; set; } = default!;
 
     /// <summary>
     /// Mi trabajo oculto para la demo (<see cref="MiTrabajoVisibilidad"/>): Inicio no ofrece ninguna de sus
@@ -98,12 +95,6 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
     /// </summary>
     private IReadOnlyList<ClienteRiesgoDto> _empresasGestionadas = [];
     private BandejaAgrupadaDto? _bandejaAgrupada;
-
-    /// <summary>
-    /// Sin cartera, pero con trabajo de otro módulo en este mismo Inicio (<see cref="ITrabajoPropioEnInicio"/>): no se
-    /// pinta el aviso de cartera. Solo se calcula cuando Inicio iba a decir «Sin cartera asignada».
-    /// </summary>
-    private bool _tieneTrabajoPropio;
 
     /// <summary>
     /// Destino de «Ver todo en Mi trabajo»: el mismo que el enlace «Mi trabajo» del
@@ -373,8 +364,6 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
                 carteraEnOtroTenant = empresasGestionadas.Count > 0;
             }
 
-            var tieneTrabajoPropio = kpis.SinCarteraAsignada && !carteraEnOtroTenant && await TieneTrabajoPropioAsync(token);
-
             if (!kpis.SinCarteraAsignada)
             {
                 var visitas = await Mediator.Send(new ObtenerVisitasQuery(
@@ -426,7 +415,6 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
             _kpis = kpis;
             _carteraEnOtroTenant = carteraEnOtroTenant;
             _activoEsOrigen = activoEsOrigen;
-            _tieneTrabajoPropio = tieneTrabajoPropio;
             _empresasGestionadas = empresasGestionadas;
             _bandejaAgrupada = bandeja;
             _rutaVerTodoMiTrabajo = rutaVerTodoMiTrabajo;
@@ -469,28 +457,6 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
                 }
             }
         }
-    }
-
-    /// <summary>
-    /// Un módulo que falla al contestar no tumba el Inicio (como su bloque, que va en su propio límite de errores): se
-    /// queda el aviso de cartera de siempre.
-    /// </summary>
-    private async Task<bool> TieneTrabajoPropioAsync(CancellationToken token)
-    {
-        foreach (var trabajo in TrabajosPropios)
-        {
-            try
-            {
-                if (await trabajo.LoTieneAsync(token))
-                    return true;
-            }
-            catch (Exception error) when (!token.IsCancellationRequested)
-            {
-                Registro.LogError("No se pudo saber si hay trabajo propio en el Inicio. {Diagnostico}", DiagnosticoExcepcion.Describir(error));
-            }
-        }
-
-        return false;
     }
 
     /// <summary>

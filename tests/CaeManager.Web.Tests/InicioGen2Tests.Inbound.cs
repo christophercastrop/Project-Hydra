@@ -1,4 +1,4 @@
-﻿using Bunit;
+using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
@@ -9,7 +9,6 @@ using CaeManager.Web.Features.Inbound;
 using CaeManager.Web.Features.Inbound.Inicio.Components;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using CaeManager.Web.Features.Inbound.Validacion;
-using CaeManager.Web.Features.IncorporacionCartera.Components;
 using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using MediatR;
@@ -38,7 +37,7 @@ public partial class InicioGen2Tests
         pasos.Should().HaveCount(4);
         pasos[0].GetAttribute("aria-current").Should().Be("step");
         pasos[0].QuerySelector("a.boton-primario")!.TextContent.Trim().Should().Be(alta);
-        pasos[0].QuerySelector("a.boton-primario")!.GetAttribute("href").Should().Be("/inbound/contratos?alta=true");
+        pasos[0].QuerySelector("a.boton-primario")!.GetAttribute("href").Should().Be("/inbound/contratos");
         bloque.FindAll("a.boton-primario").Should().ContainSingle();
         pasos[1].QuerySelector("a")!.GetAttribute("href").Should().Be("/inbound/validacion");
         pasos[1].QuerySelector("[data-cifra]")!.TextContent.Should().Be(cifra);
@@ -156,26 +155,14 @@ public partial class InicioGen2Tests
         pendiente.SetResult(CifrasInbound(1, 1));
     }
 
-    [Theory]
-    [InlineData(PapelActivo.Inbound, false)]
-    [InlineData(PapelActivo.Outbound, true)]
-    public void Quien_valida_sin_cartera_no_lee_que_no_tiene_datos(PapelActivo papel, bool conAviso)
-    {
-        var mediador = PrepararInicioInbound(papel: papel, sinCartera: true);
-
-        var cut = Renderizar(mediador);
-
-        cut.FindComponents<AvisoSinAsignacionCartera>().Should().HaveCount(conAviso ? 1 : 0);
-    }
-
     private static InicioInboundDto CifrasInbound(int? documentos, int? empresas, int sinValorar = 0) =>
         new(new DateOnly(2026, 3, 2), documentos,
             empresas is { } total ? new ReclamacionesInicioInboundDto(total, 0, total, sinValorar) : null);
 
     private MediadorDeInicio PrepararInicioInbound(string rol = Roles.GestorCae, PapelActivo papel = PapelActivo.Inbound,
-        LineaDePrueba? linea = null, bool habilitada = true, bool aviso = false, bool sinCartera = false)
+        LineaDePrueba? linea = null, bool habilitada = true, bool aviso = false)
     {
-        var mediador = new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1, SinCarteraAsignada = sinCartera } };
+        var mediador = new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1 } };
         InboundServicios.Registrar(Services);
         Services.AddLogging();
         Services.AddSingleton<IAlertaOperativa>(new AlertaMudaDeInicio());
