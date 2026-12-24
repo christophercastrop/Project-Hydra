@@ -148,10 +148,27 @@ public class EmpresasContratistasPantallaTests : BunitContext
         var cut = Pintar();
 
         await cut.FindAll("button").First(b => b.TextContent.Contains("Dar de alta Empresa contratista")).ClickAsync(new MouseEventArgs());
-        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Dar de alta").ClickAsync(new MouseEventArgs());
+        await cut.Find("[role=dialog]").QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Dar de alta Empresa contratista")
+            .ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => cut.Find("[data-pieza=alta-empresa-actividad] .campo-mensaje-error").Should().NotBeNull());
         cut.Find("[data-pieza=alta-empresa-spa] .campo-mensaje-error").Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task El_nombre_abre_la_ficha_con_sus_contratos_de_acceso()
+    {
+        var cut = Pintar(Empresa(ConContrato, "Montajes Moncayo S.L."));
+        cut.WaitForAssertion(() => cut.FindAll("tr[data-empresa]").Should().HaveCount(1));
+        cut.Find("tr[data-empresa]").TextContent.Should().Contain("1 contrato");
+
+        await cut.Find("tr[data-empresa] button.nombre-abre-vista-rapida").ClickAsync(new MouseEventArgs());
+
+        var ficha = cut.Find("[role=dialog]");
+        ficha.QuerySelector("[data-pieza=ficha-empresa-contratista]")!.TextContent.Should().Contain("B12345674").And.Contain("No tiene SPA");
+        ficha.QuerySelector("[data-pieza=fila]")!.TextContent.Should()
+            .Contain("Planta Zaragoza Norte").And.Contain("Del ").And.Contain("Activo");
+        ficha.TextContent.Should().NotContain("Solo consulta");
     }
 
     [Fact]
