@@ -74,7 +74,17 @@
             left: anchor(left);
             right: auto;
             margin-top: var(--space-1);
+            /* El panel acaba donde acabe su lista y, como mucho, al borde de la ventana: el alto disponible depende de la
+               fila en la que haya quedado la pastilla. */
+            bottom: var(--space-4);
+            height: auto;
+            max-height: fit-content;
             position-try-fallbacks: flip-inline;
         }
     }
+}
+
+/* Con el menú abierto, la barra de acciones en lote pasa por debajo de él: fija al pie, taparía las últimas opciones. */
+.contenedor-pagina:has(.incidencias-filtro-centro .menu-acciones-panel) ::deep .barra-acciones-lote {
+    z-index: 1029;
 }

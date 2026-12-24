@@ -205,6 +205,15 @@
     @* El modal «Guardar filtro» es de la página, no de una vista concreta. *@
     <FiltrosGuardadosDeListado Conexion="_filtrosGuardados" Pantalla="@PantallaDeFiltrosGuardados" ParametrosDeVista="ParametrosDeVista"
                                OnAplicar="AplicarVistaGuardadaAsync" AlCambiar="StateHasChanged" />
+
+    @* La única acción del lote es eliminar (ICommand que AutorizacionEscrituraBehavior deniega a
+       Consulta): la barra no se le ofrece. La palanca de selección múltiple sigue visible porque
+       vive en la cabecera, compartida y con contenido de lectura, y seleccionar no escribe.
+       Va dentro del contenedor de la página para que la hoja de estilos de esta pantalla la alcance. *@
+    <SoloConEscritura>
+        <BarraAccionesLote Cantidad="_seleccionados.Count" Eliminando="_eliminandoLote"
+                            OnLimpiar="() => _seleccionados.Clear()" OnEliminar="() => _confirmarEliminarLoteVisible = true" />
+    </SoloConEscritura>
 </div>
 
 <DrawerFormulario Visible="_drawerVisible" VisibleChanged="CerrarDrawerAsync"
@@ -263,14 +272,6 @@
     Mensaje="@Textos["ConfirmarEliminarMensaje"]"
     EnProgreso="_eliminando"
     OnConfirmar="ConfirmarEliminarAsync" />
-
-@* La única acción del lote es eliminar (ICommand que AutorizacionEscrituraBehavior deniega a
-   Consulta): la barra no se le ofrece. La palanca de selección múltiple sigue visible porque
-   vive en la cabecera, compartida y con contenido de lectura, y seleccionar no escribe. *@
-<SoloConEscritura>
-    <BarraAccionesLote Cantidad="_seleccionados.Count" Eliminando="_eliminandoLote"
-                        OnLimpiar="() => _seleccionados.Clear()" OnEliminar="() => _confirmarEliminarLoteVisible = true" />
-</SoloConEscritura>
 
 <DialogoConfirmacion
     Visible="_confirmarEliminarLoteVisible"
