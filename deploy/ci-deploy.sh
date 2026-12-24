@@ -1061,8 +1061,11 @@ informar_relevo_fallido() {
 # haya avanzado, así que dos runs pueden llegar aquí en desorden (uno esperó
 # más ejecutor que otro, o una aprobación de producción se dio tarde). Se
 # comprueba bajo el cerrojo y contra el historial que escribe
-# imagenes-retenidas.sh, que es lo que de verdad se instaló: solo pasa el mismo
-# commit o un descendiente suyo. Volver atrás a propósito es volver-atras.sh.
+# imagenes-retenidas.sh, el último despliegue que llegó a sano: solo pasa el
+# mismo commit o un descendiente suyo. Un relevo que conmuta y sale con 1, o un
+# `registrar` fallido, no quedan en el historial. Volver atrás a propósito es
+# volver-atras.sh. El mensaje empieza por «run obsoleto para despliegue» porque
+# scripts/esperar-ci.sh distingue así un descarte de un despliegue fallido.
 #
 # Cierra en fallo: si hay historial y no se puede leer, o git no puede comparar
 # los dos commits, no se despliega. Sin historial (entorno nuevo) solo avisa.
@@ -1084,7 +1087,7 @@ exigir_no_retroceder() {
     git -C "$repo" merge-base --is-ancestor "$ultimo" "$sha" < /dev/null || estado=$?
     case "$estado" in
         0) return 0 ;;
-        1) echo "::error::$sha no es posterior a $ultimo, el último desplegado en $entorno: no se despliega hacia atrás. Para volver a una versión anterior, deploy/volver-atras.sh." >&2 ;;
+        1) echo "::error::run obsoleto para despliegue — $sha no es posterior a $ultimo, el último desplegado en $entorno: no se despliega hacia atrás. Para volver a una versión anterior, deploy/volver-atras.sh." >&2 ;;
         *) echo "::error::git no pudo comparar $sha con $ultimo (código $estado): no se despliega." >&2 ;;
     esac
     return 1

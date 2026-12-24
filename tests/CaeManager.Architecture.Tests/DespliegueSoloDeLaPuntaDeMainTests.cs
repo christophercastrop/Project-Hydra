@@ -155,7 +155,7 @@ public class DespliegueSoloDeLaPuntaDeMainTests
 
     /// <summary>
     /// La comprobación de los jobs de producción no hace nada en el primer intento porque <c>imagen</c> y
-    /// <c>staging</c> ya la hicieron en ese intento. Eso solo es cierto si producción sigue colgando de
+    /// <c>staging</c> ya decidieron en ese intento qué commit se puede desplegar. Eso solo es cierto si producción sigue colgando de
     /// <c>staging</c> por <c>needs:</c> y ningún <c>if:</c> de job hace de puente.
     /// </summary>
     [Theory]
@@ -166,7 +166,7 @@ public class DespliegueSoloDeLaPuntaDeMainTests
         var claves = LineasDelJob(nombreDelJob).Where(l => ClaveDeJob.IsMatch(l)).Select(l => l.Trim()).ToList();
 
         claves.Where(l => l.StartsWith("needs:", StringComparison.Ordinal)).Should().Equal([needsEsperado],
-            "la exención del primer intento se apoya en que staging ya comprobó la punta");
+            "la exención del primer intento se apoya en que staging ya comprobó el commit");
         claves.Should().NotContain(l => l.StartsWith("if:", StringComparison.Ordinal),
             "un `if:` de job podría hacer correr este job aunque staging haya fallado");
     }

@@ -128,12 +128,10 @@ name: Desplegar
 # CONSECUENCIA NUEVA, que el disparador anterior no tenía: REEJECUTAR un run
 # de CI antiguo de `main` vuelve a emitir `completed`, y si sale verde
 # despliega SU commit. Es decir, reejecutar el CI de un commit ya superado
-# devuelve staging a ese commit. No hay forma de distinguir esa reejecución de
-# la de la punta actual —que sí queremos que despliegue, por ejemplo tras un
-# rojo de infraestructura—, así que no se filtra por número de intento. Desde
-# el 2026-09-03 eso ya no despliega: la comprobación de la punta (ver
-# "Rechazo de runs obsoletos") rechaza el run porque su commit ya no es la
-# punta de `main`. La salida es reejecutar el CI del commit más nuevo de
+# devolvería staging a ese commit. Desde el 2026-09-03 no despliega: a un CI
+# reejecutado se le exige que su commit siga siendo la punta de `main` (ver
+# "Rechazo de runs obsoletos"). La de la punta actual, por ejemplo tras un rojo
+# de infraestructura, sí despliega. La salida es reejecutar el CI del commit más nuevo de
 # `main`, o lanzar este workflow a mano. Y ojo con la concurrencia: el grupo
 # `deploy-staging` solo guarda UN despliegue en espera, así que un despliegue
 # que llegue a la cola desplaza al que estuviera esperando (nunca al que ya
@@ -424,7 +422,8 @@ name: Desplegar
 # (`workflow_run` y `workflow_dispatch`), un paso de `imagen` y otro de
 # `staging` comprueban que
 # `SHA_DESPLEGADO` sigue siendo la punta vigente de `main`
-# (`git ls-remote` sobre el repositorio, sin autenticar). Si `main` avanzó
+# (`git ls-remote` sobre el repositorio, sin autenticar), con la excepción del
+# cambio de 2026-12-24, al final de esta sección. Si `main` avanzó
 # desde que ese CI corrió — el caso típico es reejecutar ("rerun") un run de
 # CI antiguo, ver "CONSECUENCIA NUEVA" arriba — el paso falla con "run
 # obsoleto para despliegue" en el log y en el resumen, y no llega a tocar la
@@ -467,7 +466,7 @@ name: Desplegar
 # "efecto secundario de pulsar rerun" que DEC-41 prohíbe. La punta se lee con
 # `git ls-remote` al ejecutar el paso, no del evento. Los jobs de producción
 # repiten la comprobación solo en reruns (`GITHUB_RUN_ATTEMPT` > 1): en el
-# primer intento ya la hicieron `imagen` y `staging`, y exigirla también ahí
+# primer intento ya decidieron `imagen` y `staging`, y exigir la punta también ahí
 # cambiaría qué se puede aprobar cuando main avanza durante la espera, que es
 # otra decisión. Un despliegue manual
 # de un commit que no sea la punta de main no tiene excepción: si hiciera
@@ -490,7 +489,9 @@ name: Desplegar
 # (exigir_no_retroceder en deploy/ci-deploy.sh, bajo el cerrojo de despliegue):
 # solo instala el mismo commit o uno posterior al último desplegado en ese
 # entorno. Esa guarda vale también para una aprobación de producción olvidada
-# que se dé cuando ya hay algo más nuevo en marcha.
+# que se dé cuando ya hay algo más nuevo en marcha. La guarda viaja en el
+# ci-deploy.sh del checkout de /opt/talveg: no rige en el primer despliegue que
+# la trae, ni tras instalar un commit anterior a este cambio.
 on:
   workflow_run:
     workflows: [CI]
