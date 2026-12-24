@@ -12,7 +12,14 @@ public class EventoWebhookConfiguration : IEntityTypeConfiguration<EventoWebhook
         builder.HasKey(e => e.Id);
 
         builder.Property(e => e.PayloadCrudo).IsRequired();
-        builder.Property(e => e.Estado).IsRequired().HasConversion<string>();
+        // Estado, Intentos e IniciadoEnUtc son los testigos de concurrencia del
+        // reclamo, como en TrabajoAnalisisDocumentoConfiguration: solo guarda el
+        // final del evento quien conserva el reclamo que leyó. IniciadoEnUtc, que
+        // cada reclamo renueva, distingue dos con los mismos Intentos: devolver el
+        // evento al apagarse, dejarlo en espera o retenerlo no suman ninguno.
+        builder.Property(e => e.Estado).IsRequired().HasConversion<string>().IsConcurrencyToken();
+        builder.Property(e => e.Intentos).IsConcurrencyToken();
+        builder.Property(e => e.IniciadoEnUtc).IsConcurrencyToken();
         builder.Property(e => e.ErrorProcesado).HasMaxLength(EventoWebhook.LongitudMaximaError);
         builder.Property(e => e.PayloadRedactado).IsRequired().HasDefaultValue(false);
 

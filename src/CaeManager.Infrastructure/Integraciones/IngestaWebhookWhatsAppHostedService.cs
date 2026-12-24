@@ -228,7 +228,7 @@ public class IngestaWebhookWhatsAppHostedService(
                     }
 
                     logger.LogWarning(
-                        "El guardado del evento de webhook de WhatsApp {EventoId} chocó con un cambio simultáneo (ingesta {Ingesta} de {Maximo}); se repite.",
+                        "El guardado del evento de webhook de WhatsApp {EventoId} chocó con un cambio simultáneo (ingesta {Ingesta} de {Maximo}); se repite si su reclamo sigue vigente.",
                         evento.Id, ingestasDelEvento, IngestaWebhookHostedService.MaximoIngestasPorChoque);
                     eventoQueChoco = evento.Id;
                     continue;
