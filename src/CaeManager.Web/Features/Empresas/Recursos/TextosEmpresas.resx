@@ -729,6 +729,9 @@
   <data name="VigenciaPropia" xml:space="preserve">
     <value>Vigencia propia del documento. Ningún Centro lo exige</value>
   </data>
+  <data name="VigenciaPropiaDelTipo" xml:space="preserve">
+    <value>Vigencia propia del tipo de documento</value>
+  </data>
   <data name="VigenciaUnAnio" xml:space="preserve">
     <value>1 año</value>
   </data>

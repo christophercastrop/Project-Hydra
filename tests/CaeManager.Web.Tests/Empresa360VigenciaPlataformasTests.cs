@@ -133,6 +133,37 @@ public class Empresa360VigenciaPlataformasTests : BunitContext
     }
 
     [Fact]
+    public void Vigencia_la_cabecera_nombra_solo_al_Centro_cuya_periodicidad_fija_los_meses_que_rigen()
+    {
+        // El tipo dura 12 meses: el Centro 1 fija esos mismos 12 y el Centro 2, 24, que no alargan nada.
+        var datos = DatosDeVigencia();
+        var cut = RenderizarVigencia(datos with
+        {
+            Columnas = [datos.Columnas[0] with { ExigidoPor = [new(C1, 12, 12), new(C2, 12, 24)] }, .. datos.Columnas.Skip(1)]
+        });
+
+        var cabecera = cut.FindAll(".vigencia-columna-vigencia")[0];
+        cabecera.TextContent.Trim().Should().Be("1 año");
+        cabecera.GetAttribute("title").Should().Contain("La pide Refrielectric S.A. › Planta Zaragoza").And.NotContain("Taller Berriz");
+    }
+
+    [Fact]
+    public void Vigencia_la_cabecera_es_la_propia_del_tipo_si_ningun_Centro_fija_los_meses_que_rigen()
+    {
+        // El tipo dura 12 meses: el Centro 1 no fija periodicidad y el Centro 2 fija 24, que no alargan nada.
+        var datos = DatosDeVigencia();
+        var cut = RenderizarVigencia(datos with
+        {
+            Columnas = [datos.Columnas[0] with { ExigidoPor = [new(C1, 12), new(C2, 12, 24)] }, .. datos.Columnas.Skip(1)]
+        });
+
+        var cabecera = cut.FindAll(".vigencia-columna-vigencia")[0];
+        cabecera.TextContent.Trim().Should().Be("1 año");
+        cabecera.GetAttribute("title").Should().Contain("Vigencia propia del tipo de documento")
+            .And.NotContain("Planta Zaragoza").And.NotContain("Taller Berriz").And.NotContain("Ningún Centro");
+    }
+
+    [Fact]
     public void Vigencia_la_celda_es_un_enlace_a_la_documentacion_del_Trabajador_y_la_que_no_aplica_no_lo_es()
     {
         var cut = RenderizarVigencia();

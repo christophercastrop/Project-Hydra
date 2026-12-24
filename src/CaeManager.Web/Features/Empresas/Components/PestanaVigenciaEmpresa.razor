@@ -357,7 +357,8 @@
         ? meses == 12 ? Textos["VigenciaUnAnio"] : Textos["VigenciaAnios", meses / 12]
         : meses == 1 ? Textos["VigenciaUnMes"] : Textos["VigenciaMeses", meses];
 
-    // Cabecera de columna: la vigencia más corta que pide algún Centro del alcance, y cuáles la piden.
+    // Cabecera de columna: la vigencia más corta que rige en algún Centro del alcance, y qué Centros la fijan con su periodicidad.
+    // Si no la fija ninguno (no tienen periodicidad o es más larga), es la vigencia propia del tipo de documento.
     private (string Texto, string Explicacion) VigenciaDeCabecera(VigenciaColumnaDto columna)
     {
         var enAlcance = columna.ExigidoPor
@@ -371,11 +372,16 @@
 
         var minimo = enAlcance.Min(e => e.VigenciaMeses!.Value);
         var nombres = enAlcance
-            .Where(e => e.VigenciaMeses == minimo)
+            .Where(e => e.PeriodicidadEspecialMeses == minimo)
             .Select(e => _dto!.Centros.FirstOrDefault(c => c.CentroId == e.CentroId))
             .Where(c => c is not null)
             .Select(c => $"{c!.ClienteNombre} › {c.Nombre}")
             .ToList();
+        if (nombres.Count == 0)
+        {
+            return (TextoMeses(minimo), Textos["VigenciaPropiaDelTipo"]);
+        }
+
         var piden = nombres.Count == 1 ? Textos["VigenciaLaPide", nombres[0]] : Textos["VigenciaLaPiden", string.Join(" / ", nombres)];
         return (TextoMeses(minimo), piden);
     }

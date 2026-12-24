@@ -632,6 +632,9 @@
   <data name="VigenciaPropia" xml:space="preserve">
     <value>Vigència pròpia del document. Cap Centre l&apos;exigeix</value>
   </data>
+  <data name="VigenciaPropiaDelTipo" xml:space="preserve">
+    <value>Vigència pròpia del tipus de document</value>
+  </data>
   <data name="VigenciaUnAnio" xml:space="preserve">
     <value>1 any</value>
   </data>

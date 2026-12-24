@@ -865,7 +865,7 @@
     <value>Periodicidad propia</value>
   </data>
   <data name="ReqPeriodicidadAyuda" xml:space="preserve">
-    <value>Cada cuánto se renueva en este Centro. Solo puede adelantar el vencimiento del documento, nunca retrasarlo. Vacío: vale la vigencia del propio documento.</value>
+    <value>Cada cuánto se renueva en este Centro. Solo puede adelantar el vencimiento del documento, nunca retrasarlo, y no afecta a un documento que no caduca. Vacío: vale la vigencia del propio documento.</value>
   </data>
   <data name="ReqToleranciaAyuda" xml:space="preserve">
     <value>Días de margen tras el vencimiento antes de bloquear.</value>

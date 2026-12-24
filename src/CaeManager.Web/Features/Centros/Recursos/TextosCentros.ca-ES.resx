@@ -859,7 +859,7 @@
     <value>Periodicitat pròpia</value>
   </data>
   <data name="ReqPeriodicidadAyuda" xml:space="preserve">
-    <value>Cada quant es renova en aquest centre. Només pot avançar el venciment del document, mai endarrerir-lo. Buit: val la vigència del propi document.</value>
+    <value>Cada quant es renova en aquest centre. Només pot avançar el venciment del document, mai endarrerir-lo, i no afecta un document que no caduca. Buit: val la vigència del propi document.</value>
   </data>
   <data name="ReqToleranciaAyuda" xml:space="preserve">
     <value>Dies de marge després del venciment abans de bloquejar.</value>

@@ -129,13 +129,14 @@ public class ObtenerVigenciaEmpresaQueryTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(6, 6)]
-    [InlineData(24, 12)]
-    public async Task La_periodicidad_del_Centro_viaja_en_la_columna_y_solo_adelanta_la_fecha_del_documento(int periodicidad, int mesesQueRigen)
+    [InlineData(6, 6, EstadoCeldaVigencia.PorVencer)]
+    [InlineData(24, 12, EstadoCeldaVigencia.Vigente)]
+    public async Task La_periodicidad_del_Centro_viaja_en_la_columna_y_solo_adelanta_la_fecha_del_documento(
+        int periodicidad, int mesesQueRigen, EstadoCeldaVigencia estadoEsperado)
     {
         using var reloj = RelojDePrueba.FijarEn(_instante);
-        // El tipo dura 12 meses y el documento, emitido hace 165 días, vence dentro de 200. Con 6 meses el Centro lo adelanta;
-        // con 24 no lo retrasa (VencimientoEfectivo).
+        // El tipo dura 12 meses y el documento, emitido hace 165 días, vence dentro de 200. Con 6 meses el Centro lo adelanta
+        // a menos de 30 días vista, el umbral de «por vencer»; con 24 no lo retrasa (VencimientoEfectivo).
         var e = await SembrarAsync(periodicidadAptitudDelCentro: periodicidad);
 
         var matriz = await ConsultarAsync(e.EmpresaId);
@@ -146,7 +147,7 @@ public class ObtenerVigenciaEmpresaQueryTests : IAsyncLifetime
         var resultado = VigenciaEnAlcance.Resolver(columna, nora.Celdas[0], null, DiaDeNegocio.Hoy(), matriz.UmbralPorVencerDias);
         var hoy = DiaDeNegocio.Hoy();
         resultado.Fecha.Should().Be(periodicidad == 6 ? hoy.AddDays(-165).AddMonths(6) : hoy.AddDays(200));
-        resultado.Estado.Should().NotBe(EstadoCeldaVigencia.Vencido);
+        resultado.Estado.Should().Be(estadoEsperado);
     }
 
     [Fact]
