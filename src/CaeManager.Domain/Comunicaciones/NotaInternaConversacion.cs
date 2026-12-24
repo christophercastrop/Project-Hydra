@@ -22,8 +22,13 @@ namespace CaeManager.Domain.Comunicaciones;
 /// adjuntos (decisión D1 del MVP de mensajería interna). Inmutable una vez
 /// creada: editar y borrar notas no forma parte de este incremento.
 /// </summary>
-public class NotaInternaConversacion : EntidadConTenant
+public class NotaInternaConversacion : EntidadConTenant, CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria
 {
+    // Mismo criterio que DEC-37: el registro de auditoría dice quién cambió la fila y cuándo, sin copiar estos textos. La
+    // marca es del Núcleo; el interceptor no nombra este tipo (ADR-013).
+    IReadOnlyCollection<string> CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
+        [nameof(Texto)];
+
     public const int LongitudMaximaTexto = 4000;
 
     public Guid ConversacionId { get; private set; }

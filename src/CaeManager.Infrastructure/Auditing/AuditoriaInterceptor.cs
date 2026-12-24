@@ -7,13 +7,11 @@ using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Configuracion;
-using CaeManager.Domain.Contactos;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.DocumentosIa;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Plantillas;
-using CaeManager.Domain.Reclamaciones;
 using CaeManager.Domain.Subcontratas;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Visitas;
@@ -125,8 +123,10 @@ namespace CaeManager.Infrastructure.Auditing;
 ///    copia; los códigos de puesto, convenio, actividades y
 ///    riesgos del perfil del Trabajador de Inbound; el contacto de la Empresa contratista del contrato de acceso (nombre y
 ///    correo, B-06), que el Tenant TCE escribe en el alta, y las notas del contrato, sujetas a la política de «Nota interna»;
-///    y, con el criterio DEC-38 del punto 3, el tipo que Vega escribe al leer un adjunto de entrada (lectura de Vega de
-///    Comunicaciones, DN-K), texto de la IA sacado del contenido de un tercero.
+///    con el criterio DEC-38 del punto 3, el tipo que Vega escribe al leer un adjunto de entrada (lectura de Vega de
+///    Comunicaciones, DN-K), texto de la IA sacado del contenido de un tercero;
+///    y, con el criterio DEC-37 del mismo punto, el asunto y el teléfono de una conversación, el texto de una nota interna,
+///    el fragmento que dispara una alerta crítica, la ficha de un contacto y el destinatario de una reclamación documental.
 /// 16. El CIF o NIF del Tenant propietario (<see cref="CaeManager.Domain.Tenants.CifPropietarioTenant"/>, DN-1): su tabla
 ///    no la lee ningún rol de la aplicación y <c>RegistrosAuditoria</c> sí. Ver el comentario de esa entrada.
 /// 17. La dirección de acceso a una plataforma (<see cref="DireccionesDeAccesoPorTipo"/>), solo cuando puede llevar credenciales
@@ -271,20 +271,12 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
         [typeof(SugerenciaGestionCorreo)] = [nameof(SugerenciaGestionCorreo.Resumen)],
         [typeof(SugerenciaVisitaCorreo)] = [nameof(SugerenciaVisitaCorreo.Resumen)],
 
-        // Mismo criterio que DEC-37 para el resto de filas con texto de una conversación o con el contacto de una
-        // persona: el fragmento del correo que dispara una alerta crítica, el asunto y el teléfono del hilo, la nota
-        // interna, la ficha de un contacto, el Trabajador leído en un Documento y el destinatario de una reclamación.
+        // Mismo criterio que DEC-37 para el Trabajador leído en un Documento. El resto de filas con texto de una
+        // conversación o con el contacto de una persona lo declaran ellas mismas (punto 15 del comentario de clase).
         // La fila de origen conserva el valor; el rastro, quién la cambió y cuándo.
         // AuditoriaDeComunicacionesEnmascaraContenidoTests obliga a decidir cada texto nuevo de Comunicaciones.
-        [typeof(AlertaCriticaConversacion)] =
-            [nameof(AlertaCriticaConversacion.TextoDisparador), nameof(AlertaCriticaConversacion.ExpresionDetectada)],
-        [typeof(Conversacion)] = [nameof(Conversacion.Asunto), nameof(Conversacion.TelefonoContacto)],
-        [typeof(NotaInternaConversacion)] = [nameof(NotaInternaConversacion.Texto)],
-        [typeof(ContactoAgenda)] =
-            [nameof(ContactoAgenda.Nombre), nameof(ContactoAgenda.Email), nameof(ContactoAgenda.Telefono), nameof(ContactoAgenda.Notas)],
         [typeof(DeteccionTrabajador)] =
             [nameof(DeteccionTrabajador.Nombre), nameof(DeteccionTrabajador.Apellidos), nameof(DeteccionTrabajador.Dni)],
-        [typeof(ReclamacionDocumental)] = [nameof(ReclamacionDocumental.DestinatarioEmail)],
 
         // Punto 4 del comentario de clase: secretos de autenticación de
         // Identity. PasswordHash y SecurityStamp cambian en el mismo

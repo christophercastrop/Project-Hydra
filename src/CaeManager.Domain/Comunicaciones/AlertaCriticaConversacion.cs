@@ -5,8 +5,13 @@ namespace CaeManager.Domain.Comunicaciones;
 public enum EstadoAlertaCritica { Pendiente, ConfirmadaYDerivada, Descartada }
 
 /// <summary>La única identidad registrada corresponde a la decisión humana de Dirección CAE o Coordinador CAE.</summary>
-public sealed class AlertaCriticaConversacion : EntidadConTenant, IVersionable
+public sealed class AlertaCriticaConversacion : EntidadConTenant, IVersionable, CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria
 {
+    // Mismo criterio que DEC-37: el registro de auditoría dice quién cambió la fila y cuándo, sin copiar estos textos. La
+    // marca es del Núcleo; el interceptor no nombra este tipo (ADR-013).
+    IReadOnlyCollection<string> CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
+        [nameof(TextoDisparador), nameof(ExpresionDetectada)];
+
     public Guid ConversacionId { get; private set; }
     public Guid MensajeId { get; private set; }
     public string TextoDisparador { get; private set; } = string.Empty;
