@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.TieneContratoAccesoVinculado;
+using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Web.Components.Layout;
 using MediatR;
 
