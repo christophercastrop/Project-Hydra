@@ -23,7 +23,8 @@ namespace CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
 /// dos. Trasladar los mensajes renueva siempre la versión de las dos, aunque nada más
 /// cambie en sus filas: quien tuviera una cargada decidió con otros mensajes y choca al
 /// guardar. El registro de una respuesta que el proveedor ya aceptó también choca, y se
-/// repite sobre lo guardado (<c>RegistroEnvioAceptado</c>).
+/// repite sobre lo guardado: la respuesta queda en la conversación de destino, siguiendo el
+/// evento que se escribe aquí (<c>RegistroEnvioAceptado</c>).
 ///
 /// Repetir la vinculación, con doble clic o desde otro circuito que aún tenga cargado
 /// el origen con sus mensajes, no escribe nada: el origen se relee y ya no los tiene.
