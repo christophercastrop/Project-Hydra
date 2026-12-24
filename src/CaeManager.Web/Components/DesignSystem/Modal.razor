@@ -4,7 +4,7 @@
 
 @if (Visible)
 {
-    <div class="modal-superposicion" @onclick="ManejarClicSuperposicionAsync">
+    <div class="modal-superposicion" hidden="@Espera.Apartado" @onclick="ManejarClicSuperposicionAsync">
         <div class="modal-contenido modal-contenido-@Ancho.ToString().ToLowerInvariant()" @onclick:stopPropagation="true" role="dialog" aria-modal="true" aria-labelledby="@_tituloId" tabindex="-1" @ref="_referenciaContenedor" @onkeydown="ManejarTeclaAsync">
             <div class="modal-header">
                 @if (Sobretitulo is null && Subtitulo is null)
@@ -118,12 +118,13 @@
     /// </summary>
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (Visible && !_previoVisible)
+        var aLaVista = Visible && !Espera.Apartado;
+        if (aLaVista && !_previoVisible)
             await ActivarTrampaFocoAsync();
-        else if (!Visible && _previoVisible)
+        else if (!aLaVista && _previoVisible)
             await LiberarTrampaFocoAsync();
 
-        _previoVisible = Visible;
+        _previoVisible = aLaVista;
     }
 
     /// <summary>
@@ -193,6 +194,7 @@
         // pregunta no puede reaparecer sola al volver a abrirlo. Y si una operación empieza o
         // termina con la pregunta abierta, se retira: lo que decía ya no es cierto.
         var cambioLaEspera = Espera.Actualizar(OperacionEnCurso);
+        if (!Visible) Espera.Restituir();
         if (!Visible || cambioLaEspera)
             _confirmandoDescarte = false;
     }
@@ -201,6 +203,9 @@
     {
         _confirmandoDescarte = false;
         if (Espera.Bloquea) return Task.CompletedTask;
+
+        // Antes de avisar a la pantalla: puede rechazar el cierre mientras dure la operación, y la salida ofrecida tiene que serlo.
+        Espera.Apartar();
         return CerrarAsync();
     }
 

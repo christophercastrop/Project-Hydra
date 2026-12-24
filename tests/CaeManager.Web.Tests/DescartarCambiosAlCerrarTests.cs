@@ -31,19 +31,20 @@ public class DescartarCambiosAlCerrarTests : BunitContext
     private bool _visible = true;
     private bool _hayCambios;
     private bool _enCurso;
+    private bool _laPantallaRechazaCerrar;
 
     private IRenderedComponent<IComponent> Renderizar(Contenedor contenedor) => contenedor switch
     {
         Contenedor.Drawer => Render<Drawer>(p => p
             .Add(x => x.Visible, _visible)
-            .Add(x => x.VisibleChanged, v => _visible = v)
+            .Add(x => x.VisibleChanged, v => _visible = v || _laPantallaRechazaCerrar)
             .Add(x => x.Titulo, "Nueva empresa")
             .Add(x => x.OperacionEnCurso, _enCurso)
             .Add(x => x.HayCambios, () => _hayCambios)
             .AddChildContent("<p>Formulario</p>")),
         _ => Render<Modal>(p => p
             .Add(x => x.Visible, _visible)
-            .Add(x => x.VisibleChanged, v => _visible = v)
+            .Add(x => x.VisibleChanged, v => _visible = v || _laPantallaRechazaCerrar)
             .Add(x => x.Titulo, "Guardar filtro")
             .Add(x => x.OperacionEnCurso, _enCurso)
             .Add(x => x.HayCambios, () => _hayCambios)
@@ -150,6 +151,45 @@ public class DescartarCambiosAlCerrarTests : BunitContext
         cut.Find($".{Clase(contenedor)}-cerrar").GetAttribute("aria-disabled").Should().Be("true");
     }
 
+    [Theory]
+    [InlineData(Contenedor.Drawer)]
+    [InlineData(Contenedor.Modal)]
+    public async Task Si_la_pantalla_rechaza_cerrar_el_panel_se_oculta_y_vuelve_al_terminar_la_orden(Contenedor contenedor)
+    {
+        _enCurso = true;
+        _laPantallaRechazaCerrar = true;
+        var cut = Renderizar(contenedor);
+        bool Oculto() => cut.Find($".{Clase(contenedor)}-superposicion").HasAttribute("hidden");
+        _reloj.Avanzar(BotonConEspera.UmbralLentaPorDefecto);
+        await CerrarConAsync(cut, contenedor, "x");
+        Oculto().Should().BeFalse("todavía está preguntando");
+
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Cerrar sin esperar").ClickAsync(new MouseEventArgs());
+        _visible.Should().BeTrue("la pantalla no deja cerrar mientras dura la orden");
+        Oculto().Should().BeTrue("la salida ofrecida tiene que serlo");
+
+        PonerEnCurso(cut, false);
+        Oculto().Should().BeFalse("la orden terminó sin cerrar: hay algo que ver, por ejemplo un error");
+    }
+
+    [Fact]
+    public void El_aviso_tardio_de_una_orden_anterior_no_abre_la_salida_de_la_siguiente()
+    {
+        var enCola = new List<Action>();
+        using var espera = new EsperaDeCierre(Services, accion => { enCola.Add(accion); return Task.CompletedTask; });
+
+        espera.Actualizar(true);
+        _reloj.Avanzar(BotonConEspera.UmbralLentaPorDefecto);
+        espera.Actualizar(false);
+        espera.Actualizar(true);
+        enCola.Should().ContainSingle().Which.Invoke();
+        espera.Bloquea.Should().BeTrue("el aviso era de la orden anterior");
+
+        _reloj.Avanzar(BotonConEspera.UmbralLentaPorDefecto);
+        enCola[1].Invoke();
+        espera.Bloquea.Should().BeFalse();
+    }
+
     private static void PonerEnCurso(IRenderedComponent<IComponent> cut, bool enCurso)
     {
         if (cut is IRenderedComponent<Drawer> drawer)
@@ -239,7 +279,7 @@ public class DescartarCambiosAlCerrarTests : BunitContext
     {
         var cut = Render<Drawer>(p => p
             .Add(x => x.Visible, true)
-            .Add(x => x.VisibleChanged, v => _visible = v)
+            .Add(x => x.VisibleChanged, v => _visible = v || _laPantallaRechazaCerrar)
             .Add(x => x.Titulo, "Nueva empresa"));
 
         await cut.Find(".drawer-cerrar").ClickAsync(new MouseEventArgs());
@@ -254,7 +294,7 @@ public class DescartarCambiosAlCerrarTests : BunitContext
         _hayCambios = true;
         var cut = Render<Drawer>(p => p
             .Add(x => x.Visible, true)
-            .Add(x => x.VisibleChanged, v => _visible = v)
+            .Add(x => x.VisibleChanged, v => _visible = v || _laPantallaRechazaCerrar)
             .Add(x => x.Titulo, "Nueva empresa")
             .Add(x => x.HayCambios, () => _hayCambios));
         await cut.Find(".drawer-cerrar").ClickAsync(new MouseEventArgs());
@@ -272,7 +312,7 @@ public class DescartarCambiosAlCerrarTests : BunitContext
         _hayCambios = true;
         var cut = Render<Modal>(p => p
             .Add(x => x.Visible, true)
-            .Add(x => x.VisibleChanged, v => _visible = v)
+            .Add(x => x.VisibleChanged, v => _visible = v || _laPantallaRechazaCerrar)
             .Add(x => x.Titulo, "Paso obligatorio")
             .Add(x => x.Bloqueante, true)
             .Add(x => x.HayCambios, () => _hayCambios));
@@ -294,7 +334,7 @@ public class DescartarCambiosAlCerrarTests : BunitContext
         _hayCambios = true;
         var cut = Render<Drawer>(p => p
             .Add(x => x.Visible, true)
-            .Add(x => x.VisibleChanged, v => _visible = v)
+            .Add(x => x.VisibleChanged, v => _visible = v || _laPantallaRechazaCerrar)
             .Add(x => x.Titulo, "Nueva empresa")
             .Add(x => x.CerrarAlHacerClicFuera, false)
             .Add(x => x.HayCambios, () => _hayCambios));
