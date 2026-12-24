@@ -176,7 +176,8 @@ public class PorteriaCentroTests : BunitContext
         ResultadoComprobacionCredencial resultado, IReadOnlyList<RequisitoPendienteDto>? pendientes = null,
         Guid? trabajadorId = null, Guid? contratoId = null, DateTime? dentroDesde = null) =>
         new(resultado, false, "Lucía Ferrer Gil", "****678Z", Guid.NewGuid(), "Montajes Moncayo S.L.", new DateOnly(2026, 12, 31),
-            pendientes ?? [], trabajadorId, contratoId) { DentroDesdeUtc = dentroDesde };
+            pendientes ?? [], trabajadorId, contratoId)
+        { DentroDesdeUtc = dentroDesde };
 
     private static RequisitoPendienteDto Pendiente(string nombre, EstadoRequisitoPendiente estado, DateOnly? fecha = null) =>
         new(nombre, SujetoDelRequisitoInbound.Trabajador, estado, fecha, false);
