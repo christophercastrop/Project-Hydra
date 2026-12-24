@@ -109,6 +109,8 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
             [Fila(enCurso, EstadoGestionAutomatica.EnCurso, rechazo: true), Fila(pendiente, EstadoGestionAutomatica.PendienteDeValidar, hechos: 6, validados: 4)],
             new Dictionary<EstadoGestionAutomatica, int> { [EstadoGestionAutomatica.EnCurso] = 1, [EstadoGestionAutomatica.PendienteDeValidar] = 1, [EstadoGestionAutomatica.Cerrada] = 3, [EstadoGestionAutomatica.Sustituida] = 2 });
 
+        // Sin «estado» la lista sale en «En curso», que no enseña la pendiente de validar.
+        Navegacion.NavigateTo("gestiones/automaticas?estado=Todas");
         var cut = Render<GestionesAutomaticas>();
         cut.WaitForAssertion(() => cut.FindAll("tbody tr").Count.Should().Be(2));
 
@@ -240,8 +242,14 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
         cut.Find(".ga-empresa").TextContent.Should().Be("No consta");
     }
 
+    /// <summary>Cada botón de la franja, con sus trozos (cifra y rótulo) en el orden en que salen; los separa el CSS.</summary>
     private static List<string> Franja(IRenderedComponent<GestionesAutomaticas> cut) =>
-        cut.FindAll(".franja-estado button").Select(b => System.Text.RegularExpressions.Regex.Replace(b.TextContent, @"\s+", " ").Trim()).ToList();
+        cut.FindAll(".franja-estado button")
+            .Select(b => string.Join(" ", b.ChildNodes
+                .Where(n => n.NodeType != AngleSharp.Dom.NodeType.Comment)
+                .Select(n => System.Text.RegularExpressions.Regex.Replace(n.TextContent, @"\s+", " ").Trim())
+                .Where(t => t.Length > 0)))
+            .ToList();
 
     private static Task Elegir(IRenderedComponent<GestionesAutomaticas> cut, string etiqueta, string valor)
     {
@@ -256,6 +264,7 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
         var id = Guid.NewGuid();
         m.Listado = new ListadoGestionesAutomaticasDto([Fila(id, EstadoGestionAutomatica.Cerrada, hechos: 6, validados: 6)], Recuentos());
 
+        Navegacion.NavigateTo("gestiones/automaticas?estado=Cerrada");
         var cut = Render<GestionesAutomaticas>();
         cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().NotBeEmpty());
 
@@ -1199,6 +1208,7 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
         public Action? AlMarcar { get; set; }
         public List<CaeManager.Application.Configuracion.Queries.FiltroGuardadoDto> FiltrosGuardados { get; } = [];
         public string? VistaRecordada { get; set; }
+        public TaskCompletionSource VistaGuardada { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public List<object> Enviados { get; } = [];
         public List<Guid> DetallesPedidos { get; } = [];
 
@@ -1245,8 +1255,11 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
                     Enviados.Add(borrado);
                     FiltrosGuardados.RemoveAll(f => f.Id == borrado.Id);
                     return Responder<TResponse>(Result.Exito());
-                case CaeManager.Application.Configuracion.Commands.GuardarVistaRecordada.GuardarVistaRecordadaCommand
-                    or CaeManager.Application.Configuracion.Commands.OlvidarVistaRecordada.OlvidarVistaRecordadaCommand:
+                case CaeManager.Application.Configuracion.Commands.GuardarVistaRecordada.GuardarVistaRecordadaCommand:
+                    Enviados.Add(request);
+                    VistaGuardada.TrySetResult();
+                    return Responder<TResponse>(Result.Exito());
+                case CaeManager.Application.Configuracion.Commands.OlvidarVistaRecordada.OlvidarVistaRecordadaCommand:
                     Enviados.Add(request);
                     return Responder<TResponse>(Result.Exito());
                 default:

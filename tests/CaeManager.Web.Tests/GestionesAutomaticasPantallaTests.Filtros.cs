@@ -190,17 +190,17 @@ public partial class GestionesAutomaticasPantallaTests
     }
 
     [Fact]
-    public void Listado_recuerda_la_vista()
+    public async Task Listado_recuerda_la_vista()
     {
         var m = Montar();
         var cut = Abrir(m);
 
         cut.Find(".franja-estado [data-estado='EnCurso']").Click();
 
-        // La escritura espera al rebote de la pieza.
-        cut.WaitForAssertion(() => m.Enviados.OfType<GuardarVistaRecordadaCommand>().Should().Equal(
-            [new GuardarVistaRecordadaCommand(PantallasConVistaRecordada.GestionesAutomaticas, "{\"estado\":\"Todas\"}")]),
-            TimeSpan.FromSeconds(10));
+        // La escritura espera al rebote de la pieza y no repinta: se espera a que llegue el comando.
+        await m.VistaGuardada.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        m.Enviados.OfType<GuardarVistaRecordadaCommand>().Should().Equal(
+            [new GuardarVistaRecordadaCommand(PantallasConVistaRecordada.GestionesAutomaticas, "{\"estado\":\"Todas\"}")]);
     }
 
     [Fact]
