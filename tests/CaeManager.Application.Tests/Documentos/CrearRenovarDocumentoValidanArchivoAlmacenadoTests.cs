@@ -166,7 +166,8 @@ public class CrearRenovarDocumentoValidanArchivoAlmacenadoTests
 
         var resultado = await handler.Handle(NuevoRenovar(documento.Id, clave) with
         {
-            FechaVencimientoManual = Hoy.AddMonths(mesesEscritos), NoCaduca = false
+            FechaVencimientoManual = Hoy.AddMonths(mesesEscritos),
+            NoCaduca = false
         }, default);
 
         documentos.Documentos.Single(d => d.Id == resultado.Valor).FechaVencimiento.Should().Be(Hoy.AddMonths(mesesEsperados));

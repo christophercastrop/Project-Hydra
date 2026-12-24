@@ -141,7 +141,9 @@ public class ObtenerRevisionesIaPendientesQueryHandler(
                 // menos fiable primero — es lo que más necesita un vistazo humano,
                 // no lo más reciente.
             orderby revision.ConfianzaGeneral ascending, revision.CreadaEnUtc descending
-            select new RevisionIaDocumentoDto(
+            select new
+            {
+                Dto = new RevisionIaDocumentoDto(
                 revision.Id, revision.DocumentoId,
                 trabajador != null
                     ? trabajador.Nombre + " " + trabajador.Apellidos
@@ -163,17 +165,14 @@ public class ObtenerRevisionesIaPendientesQueryHandler(
                 documento.FechaEmision,
                 documento.FechaVencimiento,
                 null,
-                revision.AuditoriaExtraccionIaId,
-                // Mismas condiciones que AplicarDeteccionIaDocumentoCommand.SoloSiLaVigenciaLaFijaElTipo, escritas como
-                // expresión traducible: el tipo fija la vigencia y ni el documento ni la lectura traen un vencimiento anterior al calculado.
-                tipoDocumento.AplicaVencimientoAutomatico && tipoDocumento.VigenciaMeses != null
-                    && (documento.FechaVencimiento == null || documento.FechaVencimiento!.Value >=
-                        documento.FechaEmision.AddMonths(tipoDocumento.VigenciaMeses!.Value))
-                    && (revision.FechaVencimientoDetectada == null || revision.FechaEmisionDetectada == null
-                        || revision.FechaVencimientoDetectada!.Value >=
-                            revision.FechaEmisionDetectada!.Value.AddMonths(tipoDocumento.VigenciaMeses!.Value)));
+                revision.AuditoriaExtraccionIaId, false),
+                documento.FechaEmision,
+                MesesQueFijanLaVigencia = tipoDocumento.AplicaVencimientoAutomatico ? tipoDocumento.VigenciaMeses : null
+            };
 
-        var revisiones = await consulta.ToListAsync(cancellationToken);
+        var revisiones = (await consulta.ToListAsync(cancellationToken))
+            .Select(f => f.Dto with { VigenciaLaFijaElTipo = LaVigenciaLaFijaElTipo(f.Dto, f.FechaEmision, f.MesesQueFijanLaVigencia) })
+            .ToList();
         if (revisiones.Count == 0) return revisiones;
 
         var trabajadorIds = revisiones.Where(r => r.TrabajadorId is not null).Select(r => r.TrabajadorId!.Value).Distinct().ToList();
@@ -224,4 +223,14 @@ public class ObtenerRevisionesIaPendientesQueryHandler(
                 : r)
             .ToList();
     }
+
+    /// <summary>
+    /// Mismas condiciones que <c>AplicarDeteccionIaDocumentoCommand.SoloSiLaVigenciaLaFijaElTipo</c>: el tipo fija la vigencia y
+    /// ni el Documento ni la lectura traen un vencimiento anterior al calculado. En memoria, con la regla del dominio.
+    /// </summary>
+    private static bool LaVigenciaLaFijaElTipo(RevisionIaDocumentoDto revision, DateOnly fechaEmision, int? vigenciaMeses) =>
+        vigenciaMeses is not null
+        && CalculadoraEstadoDocumento.FechaVencimientoPropia(fechaEmision, revision.FechaVencimientoIntroducida, vigenciaMeses) is null
+        && (revision.FechaEmisionDetectada is not { } emisionLeida
+            || CalculadoraEstadoDocumento.FechaVencimientoPropia(emisionLeida, revision.FechaVencimientoDetectada, vigenciaMeses) is null);
 }
