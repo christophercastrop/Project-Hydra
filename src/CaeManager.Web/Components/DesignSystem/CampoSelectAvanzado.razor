@@ -41,10 +41,11 @@
             }
         </div>
     }
-    <button type="button" id="@IdCampo" class="csa-disparador" @ref="_disparador"
+    <button type="button" id="@IdCampo" class="@(TieneError ? "csa-disparador csa-error" : "csa-disparador")" @ref="_disparador"
             role="combobox" aria-haspopup="listbox" aria-expanded="@(_abierto ? "true" : "false")"
             aria-controls="@_idLista" aria-activedescendant="@(_abierto && !EsBuscable ? IdActivo : null)"
             aria-label="@(string.IsNullOrWhiteSpace(Etiqueta) ? EtiquetaAccesible : null)"
+            aria-invalid="@(TieneError ? "true" : null)" aria-describedby="@(TieneError ? IdMensajeError : null)"
             disabled="@Deshabilitado" @onclick="Alternar" @onkeydown="e => ManejarTeclaAsync(e, false)">
         @if (Actual?.Tono is { } tonoActual)
         {
@@ -153,6 +154,10 @@
             }
         </div>
     }
+    @if (TieneError)
+    {
+        <span id="@IdMensajeError" class="campo-mensaje-error" role="alert">@MensajeError</span>
+    }
 </div>
 
 @code {
@@ -203,6 +208,13 @@
     [Parameter] public string Valor { get; set; } = string.Empty;
     [Parameter] public EventCallback<string> ValorChanged { get; set; }
     [Parameter] public bool Deshabilitado { get; set; }
+
+    /// <summary>Error del campo: sale debajo, marca el borde y queda enlazado con el disparador, como en <see cref="CampoTexto"/>.</summary>
+    [Parameter] public string? MensajeError { get; set; }
+
+    private bool TieneError => !string.IsNullOrWhiteSpace(MensajeError);
+
+    private string IdMensajeError => $"{IdCampo}-error";
 
     /// <summary>
     /// Selección múltiple («Panel Formulario TALVEG»): lo elegido sale como chips con «Quitar» sobre el disparador, que pasa a ser

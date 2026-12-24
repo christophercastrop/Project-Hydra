@@ -37,7 +37,7 @@ namespace CaeManager.Infrastructure.Retencion;
 /// humano, es una decisión de autorización nueva (quién autoriza en nombre de
 /// quién) que corresponde elevar, no inventar aquí.
 ///
-/// Mismo patrón de elección de líder, sondeo diario y ámbito de tenant
+/// Sondeo diario, con el mismo patrón de elección de líder y ámbito de tenant
 /// explícito por iteración que <see cref="Alertas.EnvioAlertasVencimientoHostedService"/>
 /// y <see cref="Visitas.VigilanciaVisitasUrgentesHostedService"/>. Siempre
 /// registrado (sin interruptor de configuración propio, igual que

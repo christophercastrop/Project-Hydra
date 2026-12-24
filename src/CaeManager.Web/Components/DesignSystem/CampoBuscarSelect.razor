@@ -11,7 +11,7 @@
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosComunes> Comunes
 <CampoSelectAvanzado Etiqueta="@Etiqueta" Marcador="@Marcador" Valor="@Valor" ValorChanged="ValorChanged"
-                     Deshabilitado="@Deshabilitado" Buscable="true" Opciones="@_opciones"
+                     Deshabilitado="@Deshabilitado" MensajeError="@MensajeError" Buscable="true" Opciones="@_opciones"
                      TextoSinResultados="@Comunes["SelectorSinCoincidencias"]" />
 
 @code {
@@ -23,6 +23,7 @@
     [Parameter] public EventCallback<string> ValorChanged { get; set; }
     [Parameter] public bool Deshabilitado { get; set; }
     [Parameter] public string? Marcador { get; set; }
+    [Parameter] public string? MensajeError { get; set; }
     [Parameter, EditorRequired] public IReadOnlyList<OpcionBuscable> Opciones { get; set; } = [];
 
     /// <summary>

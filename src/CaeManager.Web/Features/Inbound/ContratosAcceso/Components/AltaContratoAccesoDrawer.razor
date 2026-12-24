@@ -1,24 +1,18 @@
-@* Un contrato de acceso por Centro de trabajo. El primer Centro determina el Cliente empresarial de toda el alta. *@
-@using CaeManager.Application.Inbound.ContratosAcceso
+@* Alta de contrato de acceso en tres pasos: Empresa contratista, Contrato y Requisitos y control. En cada Centro elegido se crea un
+   contrato propio o se asigna la Empresa contratista al contrato general que ya tiene. Todos los Centros son del mismo Cliente. *@
 @using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso
-@using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista
-@using CaeManager.Application.Inbound.ContratosAcceso.Queries.CentrosInbound
-@using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasContratistas
-@using CaeManager.Domain.Inbound.ContratosAcceso
 @using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
-@using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios
-@using FluentValidation
 @using Microsoft.Extensions.Localization
 @inject MediatR.IMediator Mediator
 @inject ToastService Toasts
 @inject IStringLocalizer<TextosContratosAcceso> Textos
 
-<DrawerFormulario Visible="Visible" VisibleChanged="CambiarVisibilidadAsync" Titulo="@Textos["AltaTitulo"]" Ancho="AnchoDrawer.Ancho"
+<DrawerFormulario Visible="Visible" VisibleChanged="CambiarVisibilidadAsync" Titulo="@Textos["AltaTitulo"]" Subtitulo="@Subtitulo" Ancho="AnchoDrawer.Ancho"
                   Pasos="_pasos" PasoActual="@_paso" PasosCompletados="_completados" EtiquetaPasos="@Textos["AltaTitulo"]"
-                  OnPasoSeleccionado="IrAPaso" OnSiguiente="SiguienteAsync" OnAtras="Atras"
+                  OnPasoSeleccionado="IrAPasoAsync" OnSiguiente="SiguienteAsync" OnAtras="Atras" GuardarSoloAlFinal="true"
                   MotivoSiguienteDeshabilitado="@MotivoSiguiente" MotivoGuardarDeshabilitado="@MotivoGuardar"
-                  TextoSiguiente="@Textos["BotonContinuar"]" TextoAtras="@Textos["BotonAtras"]" TextoCancelar="@Textos["BotonCancelar"]"
-                  TextoGuardar="@TextoGuardar" TextoGuardarYTerminar="@TextoGuardar"
+                  TextoSiguiente="@(_paso == PasoEmpresa ? Textos["AltaBotonAlContrato"] : Textos["AltaBotonRevisarRequisitos"])"
+                  TextoAtras="@Textos["AltaBotonVolver"]" TextoCancelar="@Textos["BotonCancelar"]" TextoGuardar="@TextoGuardar"
                   HayCambios="() => HayCambiosSinGuardar" Guardando="_guardando" MensajeError="@(AvisoIncertidumbre ?? _mensajeError)"
                   HayErroresDeCampo="@(_errores.Count > 0)" OnGuardar="GuardarAsync">
     @if (_cargandoOpciones)
@@ -27,9 +21,6 @@
     }
     else if (_paso == PasoEmpresa)
     {
-        @* shortcut: alta mínima (B-06: CIF y razón social, con el cotejo de CIF de B-07c, que solo rellena la razón social, y el
-           contacto obligatorio de la tarjeta 1); cablear el domicilio fiscal cuando el cotejo lo devuelva, el país y el teléfono
-           del contacto, que aún no tiene columna. *@
         @if (_empresas.Count == 0)
         {
             <EstadoVacio NombreIcono="empresas" Titulo="@Textos["AltaSinEmpresasTitulo"]" Descripcion="@Textos["AltaSinEmpresasDescripcion"]" />
@@ -37,529 +28,249 @@
         else
         {
             <div>
-                <CampoSelect Etiqueta="@Textos["AltaEmpresaEtiqueta"]" Valor="@_empresaId" ValorChanged="v => { ElegirEmpresa(v); _errores.Remove(nameof(CrearContratoAccesoCommand.EmpresaContratistaId)); }">
-                    <option value="">@Textos["AltaEmpresaElegir"]</option>
-                    @foreach (var empresa in _empresas)
-                    {
-                        <option value="@empresa.Id">@Textos["AltaEmpresaOpcion", empresa.RazonSocial, empresa.Cif ?? "—"]</option>
-                    }
-                </CampoSelect>
-                @if (_errores.TryGetValue(nameof(CrearContratoAccesoCommand.EmpresaContratistaId), out var errorEmpresa))
+                <CampoSelectAvanzado Etiqueta="@Textos["AltaEmpresaEtiqueta"]" Marcador="@Textos["AltaEmpresaElegir"]" Buscable="true"
+                                     Opciones="OpcionesEmpresa" Valor="@_empresaId" ValorChanged="v => { ElegirEmpresa(v); _errores.Remove(CampoEmpresa); }" />
+                @if (ErrorDe(CampoEmpresa) is { } errorEmpresa)
                 {
                     <p class="campo-mensaje-error" aria-live="polite">@errorEmpresa</p>
                 }
             </div>
         }
-        <AltaEmpresaContratistaFormulario @ref="_altaEmpresa" OnDadaDeAlta="EmpresaDadaDeAltaAsync" OnEnCursoCambiado="v => _altaEmpresaEnCurso = v"
-                                          AvisarDatosSinDarDeAlta="_avisoAltaEmpresaSinTerminar" OnDescartado="() => _avisoAltaEmpresaSinTerminar = false" />
+        @if (_altaEmpresaAbierta || _empresas.Count == 0)
+        {
+            <AltaEmpresaContratistaFormulario @ref="_altaEmpresa" OnDadaDeAlta="EmpresaDadaDeAltaAsync" OnEnCursoCambiado="v => _altaEmpresaEnCurso = v"
+                                              AvisarDatosSinDarDeAlta="_avisoAltaEmpresaSinTerminar" OnDescartado="() => _avisoAltaEmpresaSinTerminar = false" />
+        }
+        else
+        {
+            <p class="aca-falta" data-pieza="abrir-alta-empresa">
+                <span>@Textos["AltaEmpresaNuevaTitulo"]</span>
+                <Boton Variante="VarianteBoton.Fantasma" OnClick="() => _altaEmpresaAbierta = true">@Textos["AltaBotonDarDeAltaEmpresa"]</Boton>
+            </p>
+        }
 
-        @* B-06 (DECISION_LOG 2026-11-13; tarjeta 1, «Contacto de la Empresa contratista»): obligatorio siempre en el alta. *@
-        <section class="campo" data-pieza="contacto-contratista" aria-labelledby="alta-contacto-titulo">
-            <h3 id="alta-contacto-titulo">@Textos["AltaContactoTitulo"]</h3>
-            <div>
-                <CampoTexto Etiqueta="@Textos["AltaContactoNombre"]" Valor="@_contactoNombre"
-                            ValorChanged="v => { _contactoNombre = v; _errores.Remove(nameof(CrearContratoAccesoCommand.ContactoNombre)); }"
-                            MensajeError="@ErrorDe(nameof(CrearContratoAccesoCommand.ContactoNombre))" />
-            </div>
+        @if (EmpresaActual is { } elegida)
+        {
+            <section class="aca-datos" data-pieza="datos-que-ya-tienes" aria-labelledby="alta-datos-titulo">
+                <h3 id="alta-datos-titulo">@Textos["AltaDatosTitulo"]</h3>
+                <dl>
+                    <div>
+                        <dt>@Textos["AltaDatosCif"]</dt>
+                        <dd>
+                            @if (elegida.Cif is { Length: > 0 } cif)
+                            {
+                                <BotonCopiar Valor="@cif" Texto="@cif" Etiqueta="@Textos["VincEtiquetaCif"]" EnLinea="true"
+                                             NombreAccesible="@Textos["CopiarCifAria", cif]" Titulo="@Textos["PulsaParaCopiar"]" />
+                            }
+                            else
+                            {
+                                @("—")
+                            }
+                        </dd>
+                    </div>
+                </dl>
+                <h3>@Textos["AltaContratosQueTiene"]</h3>
+                @if (ContratosDeLaEmpresa is { Count: > 0 } suyos)
+                {
+                    <ul>
+                        @foreach (var contrato in suyos.Take(MaximoContratosVisibles))
+                        {
+                            <li>
+                                <span>
+                                    @NombreDelCentro(contrato.CentroId)
+                                    <small>@DescripcionDelContrato(contrato)</small>
+                                </span>
+                                <Badge Tono="ContratoAccesoUi.Tono(contrato.Estado)" Tamano="TamanoBadge.Pequeno">@Textos[ContratoAccesoUi.ClaveEstado(contrato.Estado)]</Badge>
+                            </li>
+                        }
+                    </ul>
+                    @if (suyos.Count > MaximoContratosVisibles)
+                    {
+                        <p class="inbound-secundario">@Textos["AltaContratosMas", suyos.Count - MaximoContratosVisibles]</p>
+                    }
+                }
+                else
+                {
+                    <p class="inbound-secundario">@Textos["AltaContratosNinguno"]</p>
+                }
+            </section>
+        }
+
+        @* shortcut: el catálogo de puestos está vacío hasta que lo proponga el técnico de PRL (D-5). *@
+        <p class="inbound-aviso" data-pieza="aviso-puestos"><InsigniaProximamente /> <span><strong>@Textos["AltaPuestos"]</strong> @Textos["AltaPuestosAviso"]</span></p>
+
+        @* B-06 (DECISION_LOG 2026-11-13): obligatorio siempre en el alta. *@
+        <section class="aca-bloque" data-pieza="contacto-contratista" aria-label="@Textos["AltaContactoTitulo"]">
+            <CampoTexto Etiqueta="@Textos["AltaContactoNombre"]" Valor="@_contactoNombre"
+                        ValorChanged="v => { _contactoNombre = v; _errores.Remove(CampoContacto); }" MensajeError="@ErrorDe(CampoContacto)" />
             <div>
                 <CampoTexto Etiqueta="@Textos["AltaContactoCorreo"]" Type="email" Valor="@_contactoCorreo"
-                            ValorChanged="v => { _contactoCorreo = v; _errores.Remove(nameof(CrearContratoAccesoCommand.ContactoCorreo)); }"
-                            MensajeError="@ErrorDe(nameof(CrearContratoAccesoCommand.ContactoCorreo))" />
+                            ValorChanged="v => { _contactoCorreo = v; _errores.Remove(CampoCorreo); }" MensajeError="@ErrorDe(CampoCorreo)" />
                 <p class="inbound-secundario">@Textos["AltaContactoAyuda"]</p>
             </div>
         </section>
     }
     else if (_paso == PasoContrato)
     {
-        <div>
-            <CampoSelect Etiqueta="@Textos["AltaCentro"]" Valor="@_centroId" ValorChanged="CambiarCentro">
-                <option value="">@Textos["AltaCentroElegir"]</option>
-                @foreach (var centro in _centros)
-                {
-                    <option value="@centro.Id">@Textos["AltaCentroOpcion", centro.Nombre, centro.ClienteEmpresarialRazonSocial]</option>
-                }
-            </CampoSelect>
-            @if (_adicionales.Count > 0)
+        <fieldset class="aca-grupo" data-pieza="centros">
+            <legend>@Textos["AltaCentros"]</legend>
+            @if (_centros.Count > CentrosSinBuscador)
             {
-                <SelectorMultiple @key="_centroId" Etiqueta="@Textos["AltaOtrosCentros"]" Elementos="_adicionales"
-                                  Seleccionados="_marcados" OnAlternar="AlternarCentro" />
+                <CampoTexto Placeholder="@Textos["AltaBuscarCentro"]" Valor="@_buscaCentro" ValorChanged="v => _buscaCentro = v" aria-label="@Textos["AltaBuscarCentro"]" />
             }
+            <div class="lista-seleccion-multiple">
+                @foreach (var centro in CentrosVisibles)
+                {
+                    <label class="campo-checkbox">
+                        <input type="checkbox" data-centro="@centro.Id" checked="@_elegidos.Contains(centro.Id)" disabled="@(!DelMismoCliente(centro))"
+                               @onchange="e => AlternarCentro(centro.Id, e.Value is true)" />
+                        @(VariosClientes ? Textos["AltaCentroOpcion", centro.Nombre, centro.ClienteEmpresarialRazonSocial].Value : centro.Nombre)
+                    </label>
+                }
+            </div>
+            <p class="inbound-secundario" aria-live="polite">@AyudaCentros</p>
             @if (SuperaMaximo)
             {
                 <p class="campo-mensaje-error" aria-live="polite">@AvisoMaximo</p>
             }
-            else if (_marcados.Count > 0)
-            {
-                <p class="inbound-aviso" aria-live="polite">@Textos["AltaAvisoAgrupada", _marcados.Count + 1]</p>
-            }
-            @if (_errores.TryGetValue(nameof(CrearContratoAccesoCommand.CentroId), out var errorCentro))
+            @if (ErrorDe(CampoCentro) is { } errorCentro)
             {
                 <p class="campo-mensaje-error" aria-live="polite">@errorCentro</p>
             }
-        </div>
+        </fieldset>
 
-        <div class="campo">
-            <label>@Textos["AltaTipoContrato"]</label>
-            <div class="lista-seleccion-multiple">
-                @foreach (var tipo in ContratoAccesoUi.Tipos)
-                {
-                    var valor = tipo.ToString();
-                    <label class="campo-checkbox">
-                        <input type="radio" name="alta-tipo" checked="@(_tipo == valor)" @onchange="() => _tipo = valor" />
-                        @Textos[ContratoAccesoUi.ClaveTipo(tipo)]
-                    </label>
-                }
-            </div>
-        </div>
-
-        <div>
-            <CampoFecha Etiqueta="@Textos["AltaInicio"]" Valor="_inicio" ValorChanged="v => { _inicio = v; _errores.Remove(nameof(CrearContratoAccesoCommand.FechaInicio)); }"
-                        NoValido="_inicioNoValido" NoValidoChanged="v => _inicioNoValido = v"
-                        MensajeError="@ErrorDe(nameof(CrearContratoAccesoCommand.FechaInicio))" />
-        </div>
-        <div>
-            <CampoFecha Etiqueta="@Textos["AltaFin"]" Valor="_fin" ValorChanged="v => { _fin = v; _errores.Remove(nameof(CrearContratoAccesoCommand.FechaFin)); }"
-                        NoValido="_finNoValido" NoValidoChanged="v => _finNoValido = v"
-                        Minimo="_inicio" MensajeError="@ErrorDe(nameof(CrearContratoAccesoCommand.FechaFin))" />
-            <p class="inbound-secundario">@Textos["AltaFinAyuda"]</p>
-        </div>
-
-        @* shortcut: sin backend, cablear cuando entre B-15 (resolución por capas: qué entra en el Centro, Trabajadores, Vehículos y Maquinaria). *@
-        <p class="inbound-aviso" data-pieza="aviso-que-entra"><InsigniaProximamente /> <strong>@Textos["AltaQueEntra"]</strong> @Textos["AltaQueEntraAviso"]</p>
-
-        <div>
-            <CampoTexto Etiqueta="@Textos["AltaCupoTrabajadores"]" Type="number" Placeholder="@Textos["AltaSinLimite"]" Valor="@_cupoTrabajadores"
-                        ValorChanged="v => { _cupoTrabajadores = v; _errores.Remove(CampoCupoTrabajadores); }" MensajeError="@ErrorDe(CampoCupoTrabajadores)" />
-        </div>
-        <div>
-            <CampoTexto Etiqueta="@Textos["AltaCupoSubcontratas"]" Type="number" Placeholder="@Textos["AltaSinLimite"]" Valor="@_cupoSubcontratas"
-                        ValorChanged="v => { _cupoSubcontratas = v; _errores.Remove(CampoCupoSubcontratas); }" MensajeError="@ErrorDe(CampoCupoSubcontratas)" />
-        </div>
-        <div>
-            <CampoSelect Etiqueta="@Textos["AltaNivelSubcontrata"]" Valor="@_nivel" ValorChanged="v => { _nivel = v; _errores.Remove(CampoNivel); }">
-                <option value="">@Textos["AltaSinFijar"]</option>
-                @foreach (var nivel in ContratoAccesoUi.Niveles)
-                {
-                    <option value="@nivel">@nivel</option>
-                }
-            </CampoSelect>
-            @if (ErrorDe(CampoNivel) is { } errorNivel)
+        @foreach (var centro in CentrosElegidos)
+        {
+            if (GeneralDe(centro.Id) is { } general)
             {
-                <p class="campo-mensaje-error" aria-live="polite">@errorNivel</p>
+                var esPropio = _propios.Contains(centro.Id);
+                <fieldset class="aca-grupo" data-pieza="contrato-general-del-centro" @key="centro.Id">
+                    <legend>@Textos["AltaGeneralTitulo", centro.Nombre]</legend>
+                    <div class="aca-opciones">
+                        <label>
+                            <input type="radio" name="@($"alta-general-{centro.Id}")" data-general="asignar" checked="@(!esPropio)" @onchange="() => ElegirPropio(centro.Id, false)" />
+                            @Textos["AltaGeneralAsignar"]
+                        </label>
+                        <label>
+                            <input type="radio" name="@($"alta-general-{centro.Id}")" data-general="propio" checked="@esPropio" @onchange="() => ElegirPropio(centro.Id, true)" />
+                            @Textos["AltaGeneralPropio"]
+                        </label>
+                    </div>
+                    <p class="inbound-secundario">@DescripcionDelGeneral(general)</p>
+                    @if (!esPropio && YaEstaEnElGeneral(general))
+                    {
+                        <p class="campo-mensaje-error" aria-live="polite">@Textos["AltaGeneralYaEsta", EmpresaActual?.RazonSocial ?? string.Empty, centro.Nombre]</p>
+                    }
+                </fieldset>
             }
-        </div>
-        <div>
-            <CampoTexto Etiqueta="@Textos["AltaMotivoCupo"]" Valor="@_motivoCupo"
-                        ValorChanged="v => { _motivoCupo = v; _errores.Remove(CampoMotivo); }" MensajeError="@ErrorDe(CampoMotivo)" />
-        </div>
-        @* shortcut: sin backend, cablear cuando entre B-19 (alta de subcontratas, sus dos modos). *@
-        <p class="inbound-aviso" data-pieza="aviso-subcontratas"><InsigniaProximamente /> <strong>@Textos["AltaSubcontratas"]</strong> @Textos["AltaSubcontratasAviso"]</p>
+        }
 
-        <div class="campo">
-            <label>@Textos["AltaPropiaActividad"]</label>
-            <div class="lista-seleccion-multiple">
-                @foreach (var valor in ContratoAccesoUi.PropiasActividad)
-                {
-                    var nombre = valor.ToString();
-                    <label class="campo-checkbox">
-                        <input type="radio" name="alta-propia" checked="@(_propiaActividad == nombre)" @onchange="() => _propiaActividad = nombre" />
-                        @Textos[ContratoAccesoUi.ClavePropiaActividad(valor)]
-                    </label>
-                }
+        @* shortcut: sin backend, cablear cuando entre B-15 (qué entra en el Centro: Trabajadores, Vehículos y Maquinaria). *@
+        <p class="inbound-aviso" data-pieza="aviso-que-entra"><InsigniaProximamente /> <span><strong>@Textos["AltaQueEntra"]</strong> @Textos["AltaQueEntraAviso"]</span></p>
+
+        @if (_elegidos.Count > 0 && !HayPropio)
+        {
+            <p class="inbound-secundario" data-pieza="terminos-del-general">@Textos["AltaGeneralTerminos"]</p>
+        }
+        else
+        {
+            @if (HayAsignado)
+            {
+                <p class="inbound-secundario" data-pieza="solo-contrato-propio">@Textos["AltaSoloContratoPropio"]</p>
+            }
+            <div>
+                <CampoTexto Etiqueta="@(NombreObligatorio ? Textos["AltaNombre"] : Textos["AltaNombreOpcional"])" Valor="@_nombre"
+                            ValorChanged="v => { _nombre = v; _errores.Remove(CampoNombre); }" MensajeError="@ErrorDe(CampoNombre)" data-pieza="nombre-contrato" />
+                <p class="inbound-secundario">@(NombreObligatorio ? Textos["AltaNombreRepite", CentrosQueRepiten] : Textos["AltaNombreAyuda"])</p>
             </div>
-        </div>
-        <div>
-            <CampoTexto Etiqueta="@Textos["AltaNotas"]" Valor="@_notas" ValorChanged="v => _notas = v" MensajeError="@ErrorDe(nameof(CrearContratoAccesoCommand.Notas))" />
-        </div>
+
+            <fieldset class="aca-grupo">
+                <legend>@Textos["AltaTipoContrato"]</legend>
+                <div class="aca-opciones">
+                    @foreach (var tipo in ContratoAccesoUi.Tipos)
+                    {
+                        var valor = tipo.ToString();
+                        <label>
+                            <input type="radio" name="alta-tipo" checked="@(_tipo == valor)" @onchange="() => _tipo = valor" />
+                            @Textos[ContratoAccesoUi.ClaveTipo(tipo)]
+                        </label>
+                    }
+                </div>
+            </fieldset>
+
+            <div class="aca-dos">
+                <CampoFecha Etiqueta="@Textos["AltaInicio"]" Valor="_inicio" ValorChanged="v => { _inicio = v; _errores.Remove(CampoInicio); }"
+                            NoValido="_inicioNoValido" NoValidoChanged="v => _inicioNoValido = v" MensajeError="@ErrorDe(CampoInicio)" />
+                <div>
+                    <CampoFecha Etiqueta="@Textos["AltaFinOpcional"]" Valor="_fin" ValorChanged="v => { _fin = v; _errores.Remove(CampoFin); }"
+                                NoValido="_finNoValido" NoValidoChanged="v => _finNoValido = v" Minimo="_inicio" MensajeError="@ErrorDe(CampoFin)" />
+                    <p class="inbound-secundario">@Textos["AltaFinAyuda"]</p>
+                </div>
+            </div>
+
+            @if (PuedeSerGeneral)
+            {
+                <div data-pieza="como-contrato-general">
+                    <label class="campo-checkbox">
+                        <input type="checkbox" checked="@_comoGeneral" @onchange="e => MarcarComoGeneral(e.Value is true)" />
+                        @Textos["AltaComoGeneral"]
+                    </label>
+                    <p class="inbound-secundario">@Textos["AltaComoGeneralAyuda"]</p>
+                </div>
+            }
+
+            <SeccionPlegable Titulo="@Textos["AltaLimites"]" Resumen="@Textos["AltaLimitesResumen"]" @bind-Abierta="_limitesAbiertos" NumeroErrores="ErroresDeLimites">
+                <div class="aca-bloque">
+                    <fieldset class="aca-grupo">
+                        <legend>@Textos["AltaMaximoTrabajadores"]</legend>
+                        <div class="aca-dos">
+                            <CampoTexto Etiqueta="@Textos["AltaPorEmpresa"]" Type="number" Placeholder="@Textos["AltaSinLimite"]" Valor="@_cupoTrabajadores"
+                                        ValorChanged="v => { _cupoTrabajadores = v; _errores.Remove(CampoCupoTrabajadores); }" MensajeError="@ErrorDe(CampoCupoTrabajadores)" />
+                            <CampoTexto Etiqueta="@Textos["AltaPorSubcontratista"]" Type="number" Placeholder="@Textos["AltaSinLimite"]" Valor="@_cupoSubcontratista"
+                                        ValorChanged="v => { _cupoSubcontratista = v; _errores.Remove(CampoCupoSubcontratista); }" MensajeError="@ErrorDe(CampoCupoSubcontratista)" />
+                        </div>
+                        <p class="inbound-secundario">@Textos["AltaLimitesAyuda"] @(_comoGeneral ? Textos["AltaLimitesAyudaGeneral"].Value : null)</p>
+                    </fieldset>
+                    <CampoTexto Etiqueta="@Textos["AltaCupoSubcontratas"]" Type="number" Placeholder="@Textos["AltaSinLimite"]" Valor="@_cupoSubcontratas"
+                                ValorChanged="v => { _cupoSubcontratas = v; _errores.Remove(CampoCupoSubcontratas); }" MensajeError="@ErrorDe(CampoCupoSubcontratas)" />
+                    <div>
+                        <CampoSelect Etiqueta="@Textos["AltaNivelSubcontrata"]" Valor="@_nivel" ValorChanged="v => { _nivel = v; _errores.Remove(CampoNivel); }">
+                            <option value="">@Textos["AltaSinFijar"]</option>
+                            @foreach (var nivel in ContratoAccesoUi.Niveles)
+                            {
+                                <option value="@nivel">@nivel</option>
+                            }
+                        </CampoSelect>
+                        @if (ErrorDe(CampoNivel) is { } errorNivel)
+                        {
+                            <p class="campo-mensaje-error" aria-live="polite">@errorNivel</p>
+                        }
+                    </div>
+                    <CampoTexto Etiqueta="@Textos["AltaMotivoCupo"]" Valor="@_motivoCupo"
+                                ValorChanged="v => { _motivoCupo = v; _errores.Remove(CampoMotivo); }" MensajeError="@ErrorDe(CampoMotivo)" />
+                    @* shortcut: sin backend, cablear cuando entre B-19 (alta de subcontratas, sus dos modos). *@
+                    <p class="inbound-aviso" data-pieza="aviso-subcontratas"><InsigniaProximamente /> <span><strong>@Textos["AltaSubcontratas"]</strong> @Textos["AltaSubcontratasAviso"]</span></p>
+                    <fieldset class="aca-grupo">
+                        <legend>@Textos["AltaPropiaActividad"]</legend>
+                        <div class="aca-opciones">
+                            @foreach (var valor in ContratoAccesoUi.PropiasActividad)
+                            {
+                                var nombre = valor.ToString();
+                                <label>
+                                    <input type="radio" name="alta-propia" checked="@(_propiaActividad == nombre)" @onchange="() => _propiaActividad = nombre" />
+                                    @Textos[ContratoAccesoUi.ClavePropiaActividad(valor)]
+                                </label>
+                            }
+                        </div>
+                        <p class="inbound-secundario">@Textos["AltaPropiaActividadAyuda"]</p>
+                    </fieldset>
+                    <CampoTexto Etiqueta="@Textos["AltaNotas"]" Valor="@_notas" ValorChanged="v => { _notas = v; _errores.Remove(CampoNotas); }" MensajeError="@ErrorDe(CampoNotas)" />
+                </div>
+            </SeccionPlegable>
+        }
     }
     else
     {
-        @* shortcut: sin backend, cablear cuando entren B-14 (plantillas y atributos del requisito) y B-15 (resolución por capas): añadir
-           requisito, dónde aplica y «No aplica». «No aplica» ya se marca en la fila del requisito, en la pestaña
-           «Requerimientos» del detalle del contrato (PanelRequerimientosContrato); aquí entrará con la tabla de requisitos del paso
-           cuando haya requisitos que listar (tarjeta 3). *@
-        <EstadoVacio NombreIcono="documentos" Titulo="@Textos["AltaRequisitosTitulo"]" Descripcion="@Textos["AltaRequisitosAviso"]" />
+        <RequisitosDelAltaPaso @ref="_pasoRequisitos" Centros="RequisitosElegidos" Cargando="_cargandoRequisitos" OnReintentar="CargarRequisitosAsync" />
     }
 </DrawerFormulario>
-
-@code {
-    private const string PasoEmpresa = "empresa";
-    private const string PasoContrato = "contrato";
-    private const string PasoRequisitos = "requisitos";
-    private const string CampoCupoTrabajadores = "Condiciones.CupoTrabajadores";
-    private const string CampoCupoSubcontratas = "Condiciones.CupoSubcontratas";
-    private const string CampoNivel = "Condiciones.NivelMaxSubcontrata";
-    private const string CampoMotivo = "Condiciones.MotivoCupo";
-
-    [Parameter] public bool Visible { get; set; }
-    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
-
-    /// <summary>El contrato desde el que se da de alta de nuevo (un Finalizado): precarga Empresa contratista y Centro.</summary>
-    [Parameter] public ContratoAccesoFila? Origen { get; set; }
-
-    [Parameter] public EventCallback<Guid> OnCreado { get; set; }
-    [Parameter] public EventCallback<int> OnCreados { get; set; }
-    [Parameter] public EventCallback OnConfirmacionIncierta { get; set; }
-
-    private IReadOnlyList<PasoDefinicion> _pasos = [];
-    private IReadOnlyList<EmpresaContratistaOpcionDto> _empresas = [];
-    private AltaEmpresaContratistaFormulario? _altaEmpresa;
-    private IReadOnlyList<CentroParaAltaContratoAccesoDto> _centros = [];
-    private readonly HashSet<string> _completados = [];
-    private readonly Dictionary<string, string> _errores = [];
-    private string _paso = PasoEmpresa;
-    private string _empresaId = string.Empty;
-    private string _centroId = string.Empty;
-    private IReadOnlyList<ElementoSeleccionable> _adicionales = [];
-    private readonly HashSet<Guid> _marcados = [];
-    private bool SuperaMaximo => _marcados.Count + 1 > CrearContratosAccesoCommand.MaximoCentros;
-    private string AvisoMaximo => Textos["AltaMaximoCentros", CrearContratosAccesoCommand.MaximoCentros].Value;
-    private string TextoGuardar => _marcados.Count == 0 ? Textos["AltaBotonDarDeAltaContrato"].Value
-        : Textos["AltaBotonAgrupada", _marcados.Count + 1].Value;
-    private string _tipo = string.Empty;
-    private string _propiaActividad = string.Empty;
-    private string _nivel = ContratoAccesoUi.NivelPropuesto;
-    private string _cupoTrabajadores = string.Empty;
-    private string _cupoSubcontratas = string.Empty;
-    private string _motivoCupo = string.Empty;
-    private string _notas = string.Empty;
-    private string _contactoNombre = string.Empty;
-    private string _contactoCorreo = string.Empty;
-    private DateOnly? _inicio;
-    private DateOnly? _fin;
-    private bool _inicioNoValido;
-    private bool _finNoValido;
-    private bool _cargandoOpciones;
-    private bool _guardando;
-    private bool _confirmacionIncierta;
-    private string? AvisoIncertidumbre => _confirmacionIncierta ? Textos["AltaConfirmacionIncierta"].Value : null;
-    private bool _eraVisible;
-    private bool _altaEmpresaEnCurso;
-    private bool _avisoAltaEmpresaSinTerminar;
-    private string? _mensajeError;
-
-    protected override async Task OnParametersSetAsync()
-    {
-        _pasos =
-        [
-            new(PasoEmpresa, Textos["PasoEmpresa"].Value),
-            new(PasoContrato, Textos["PasoContrato"].Value),
-            new(PasoRequisitos, Textos["PasoRequisitos"].Value),
-        ];
-
-        // Cada apertura parte de cero (o del contrato de origen) y vuelve a leer las opciones.
-        // _eraVisible se fija antes del await: un re-render durante la carga no debe volver a iniciar el alta y borrar lo escrito.
-        var abriendo = Visible && !_eraVisible;
-        _eraVisible = Visible;
-        if (abriendo)
-            await IniciarAsync();
-    }
-
-    private async Task CambiarVisibilidadAsync(bool visible)
-    {
-        var recargarAlCerrar = !visible && _confirmacionIncierta;
-        await VisibleChanged.InvokeAsync(visible);
-        if (recargarAlCerrar)
-            await OnConfirmacionIncierta.InvokeAsync();
-    }
-
-    // Un error de campo en un paso que no está a la vista no se puede corregir: se vuelve al paso del primer campo con error.
-    private void IrAlPasoDelError()
-    {
-        if (_errores.Count == 0)
-            return;
-
-        // La Empresa contratista y su contacto son el paso 1; Centro, fechas, cupos, nivel y notas viven en el paso 2.
-        _paso = _errores.ContainsKey(nameof(CrearContratoAccesoCommand.EmpresaContratistaId))
-            || _errores.ContainsKey(nameof(CrearContratoAccesoCommand.ContactoNombre))
-            || _errores.ContainsKey(nameof(CrearContratoAccesoCommand.ContactoCorreo))
-            ? PasoEmpresa : PasoContrato;
-    }
-
-    private async Task IniciarAsync()
-    {
-        _paso = PasoEmpresa;
-        _completados.Clear();
-        _errores.Clear();
-        _confirmacionIncierta = false;
-        _mensajeError = null;
-        _empresaId = Origen?.Contrato.EmpresaContratistaId.ToString() ?? string.Empty;
-        _centroId = Origen?.Contrato.CentroId.ToString() ?? string.Empty;
-        _marcados.Clear();
-        _adicionales = [];
-        _tipo = _propiaActividad = _cupoTrabajadores = _cupoSubcontratas = _motivoCupo = _notas = string.Empty;
-        // El contacto no se precarga del contrato de origen: es de cada alta, y la fila del listado no lo trae.
-        _contactoNombre = _contactoCorreo = string.Empty;
-        // El alta propone el nivel por defecto (DECISION_LOG 3585); el Tenant TCE puede cambiarlo o dejarlo sin fijar.
-        _nivel = ContratoAccesoUi.NivelPropuesto;
-        _inicio = _fin = null;
-        _inicioNoValido = _finNoValido = false;
-        _altaEmpresaEnCurso = _avisoAltaEmpresaSinTerminar = false;
-        _altaEmpresa?.Limpiar();
-
-        _cargandoOpciones = true;
-        try
-        {
-            // Empresas contratistas: las Empresas contraparte del Tenant actual (B-06). Una que no esté se da de alta en el
-            // mismo paso (AltaEmpresaContratistaFormulario), que coteja el CIF con las Empresas que ya usan TALVEG (B-07c).
-            _empresas = await Mediator.Send(new ObtenerEmpresasContratistasQuery());
-            _centros = await Mediator.Send(new ObtenerCentrosParaAltaContratoAccesoQuery());
-            CambiarCentro(_centroId);
-        }
-        catch (Exception)
-        {
-            _empresas = [];
-            _centros = [];
-            _mensajeError = Textos["ErrorCargaOpciones"];
-        }
-        finally
-        {
-            _cargandoOpciones = false;
-        }
-    }
-
-    private void CambiarCentro(string valor)
-    {
-        _centroId = valor;
-        _marcados.Clear();
-        _mensajeError = null;
-        _errores.Remove(nameof(CrearContratoAccesoCommand.CentroId));
-        var primero = _centros.FirstOrDefault(c => c.Id.ToString() == valor);
-        _adicionales = primero is null ? [] : _centros
-            .Where(c => c.ClienteEmpresarialId == primero.ClienteEmpresarialId && c.Id != primero.Id)
-            .Select(c => new ElementoSeleccionable(c.Id, c.Nombre)).ToList();
-    }
-
-    private void AlternarCentro((Guid Id, bool Marcado) cambio)
-    {
-        _mensajeError = null;
-        _errores.Remove(nameof(CrearContratoAccesoCommand.CentroId));
-        if (!cambio.Marcado)
-            _marcados.Remove(cambio.Id);
-        else if (_adicionales.Any(c => c.Id == cambio.Id))
-            _marcados.Add(cambio.Id);
-    }
-
-    private bool HayCambiosSinGuardar =>
-        _marcados.Count > 0 || !string.IsNullOrEmpty(_tipo) || !string.IsNullOrEmpty(_propiaActividad) || _nivel != ContratoAccesoUi.NivelPropuesto
-        || !string.IsNullOrEmpty(_cupoTrabajadores) || !string.IsNullOrEmpty(_cupoSubcontratas) || !string.IsNullOrEmpty(_motivoCupo)
-        || !string.IsNullOrEmpty(_notas) || _inicio is not null || _fin is not null
-        || !string.IsNullOrEmpty(_contactoNombre) || !string.IsNullOrEmpty(_contactoCorreo)
-        || (_altaEmpresa?.HayDatosEscritos ?? false)
-        || (Origen is null ? !string.IsNullOrEmpty(_empresaId) || !string.IsNullOrEmpty(_centroId)
-            : _empresaId != Origen.Contrato.EmpresaContratistaId.ToString() || _centroId != Origen.Contrato.CentroId.ToString());
-
-    private string? MotivoSiguiente => _paso switch
-    {
-        _ when _altaEmpresaEnCurso => Textos["AltaMotivoEmpresaEnCurso"].Value,
-        PasoEmpresa when !EmpresaElegida => Textos["AltaMotivoEmpresa"].Value,
-        PasoContrato when SuperaMaximo => AvisoMaximo,
-        PasoContrato when !ContratoCompleto => Textos["AltaMotivoContrato"].Value,
-        _ => null,
-    };
-
-    // «Dar de alta» desde cualquier paso: necesita lo mismo que el comando (Empresa contratista con su contacto, Centro y fecha de
-    // inicio). El contacto no frena «Continuar»: como el resto de lo obligatorio del alta, se exige al dar de alta.
-    private string? MotivoGuardar => AvisoIncertidumbre ?? (_altaEmpresaEnCurso ? Textos["AltaMotivoEmpresaEnCurso"].Value
-        : SuperaMaximo ? AvisoMaximo
-        : EmpresaElegida && ContactoCompleto && ContratoCompleto ? null : Textos["AltaMotivoGuardar"].Value);
-
-    private bool EmpresaElegida => Guid.TryParse(_empresaId, out _);
-
-    // El formato del correo lo comprueba el validador del comando, que devuelve el error al campo.
-    private bool ContactoCompleto => !string.IsNullOrWhiteSpace(_contactoNombre) && !string.IsNullOrWhiteSpace(_contactoCorreo);
-
-    private bool ContratoCompleto => Guid.TryParse(_centroId, out _) && _inicio is not null && !_inicioNoValido && !_finNoValido;
-
-    private string? ErrorDe(string campo) => _errores.GetValueOrDefault(campo);
-
-    private void IrAPaso(string paso)
-    {
-        // Solo hacia atrás o a un paso ya recorrido: avanzar es «Continuar», que valida el paso en el que se está.
-        if (paso == _paso || !(_completados.Contains(paso) || Array.IndexOf(PasosEnOrden, paso) < Array.IndexOf(PasosEnOrden, _paso)))
-            return;
-        if (PuedeSalirDelPaso())
-            _paso = paso;
-    }
-
-    private static readonly string[] PasosEnOrden = [PasoEmpresa, PasoContrato, PasoRequisitos];
-
-    private Task SiguienteAsync()
-    {
-        if (MotivoSiguiente is not null || !PuedeSalirDelPaso())
-            return Task.CompletedTask;
-
-        _completados.Add(_paso);
-        _paso = _paso == PasoEmpresa ? PasoContrato : PasoRequisitos;
-        return Task.CompletedTask;
-    }
-
-    private void Atras() => _paso = _paso == PasoRequisitos ? PasoContrato : PasoEmpresa;
-
-    // El alta de Empresa contratista solo vive en el paso 1: salir de él con algo escrito sin dar de alta lo perdería. Se avisa en
-    // el propio formulario, que ofrece darla de alta o descartar lo escrito, y no se cambia de paso. Mientras el alta está en
-    // curso, tampoco.
-    private bool PuedeSalirDelPaso()
-    {
-        if (_paso != PasoEmpresa)
-            return true;
-        if (_altaEmpresaEnCurso)
-            return false;
-
-        _avisoAltaEmpresaSinTerminar = _altaEmpresa?.HayDatosEscritos ?? false;
-        return !_avisoAltaEmpresaSinTerminar;
-    }
-
-    // El contacto es de la Empresa contratista elegida: si se cambia una Empresa contratista ya elegida por otra (en el selector,
-    // o al dar de alta o reutilizar otra por su CIF), el nombre y el correo escritos para la anterior se vacían, para que el
-    // contrato de la nueva no se guarde con la persona de contacto de la anterior. Lo escrito antes de elegir ninguna se conserva.
-    private void ElegirEmpresa(string empresaId)
-    {
-        if (EmpresaElegida && empresaId != _empresaId)
-        {
-            _contactoNombre = _contactoCorreo = string.Empty;
-            _errores.Remove(nameof(CrearContratoAccesoCommand.ContactoNombre));
-            _errores.Remove(nameof(CrearContratoAccesoCommand.ContactoCorreo));
-        }
-
-        _empresaId = empresaId;
-    }
-
-    // La Empresa contratista dada de alta (o la que ya tenía ese CIF) entra en la lista, queda elegida y se continúa al paso 2.
-    private async Task EmpresaDadaDeAltaAsync(EmpresaContratistaDadaDeAlta empresa)
-    {
-        if (_empresas.All(e => e.Id != empresa.Id))
-            _empresas = [.. _empresas.Append(new EmpresaContratistaOpcionDto(empresa.Id, empresa.RazonSocial, empresa.Cif))
-                .OrderBy(e => e.RazonSocial, StringComparer.CurrentCulture).ThenBy(e => e.Id)];
-
-        ElegirEmpresa(empresa.Id.ToString());
-        _avisoAltaEmpresaSinTerminar = false;
-        _errores.Remove(nameof(CrearContratoAccesoCommand.EmpresaContratistaId));
-        Toasts.Mostrar(empresa.Reutilizada ? Textos["AltaEmpresaReutilizada", empresa.RazonSocial]
-            : Textos["AltaEmpresaCreada", empresa.RazonSocial], TonoToast.Exito);
-        await SiguienteAsync();
-    }
-
-    private async Task GuardarAsync()
-    {
-        if (_confirmacionIncierta)
-            return;
-
-        // Desde el paso 1, «Dar de alta contrato de acceso» tampoco deja atrás una Empresa contratista escrita sin dar de alta.
-        if (!PuedeSalirDelPaso())
-            return;
-
-        _errores.Clear();
-        _mensajeError = null;
-
-        if (SuperaMaximo || !Guid.TryParse(_empresaId, out var empresaId) || !ContactoCompleto || !Guid.TryParse(_centroId, out var centroId)
-            || _inicio is not { } inicio)
-        {
-            _mensajeError = MotivoGuardar;
-            return;
-        }
-
-        var centro = _centros.FirstOrDefault(c => c.Id == centroId);
-        if (centro is null || centro.ClienteEmpresarialId == Guid.Empty)
-        {
-            _errores[nameof(CrearContratoAccesoCommand.CentroId)] = Textos["AltaCentroInvalido"];
-            IrAlPasoDelError();
-            return;
-        }
-
-        if (!TryEntero(_cupoTrabajadores, CampoCupoTrabajadores, out var cupoTrabajadores)
-            | !TryEntero(_cupoSubcontratas, CampoCupoSubcontratas, out var cupoSubcontratas)
-            | !TryEntero(_nivel, CampoNivel, out var nivel))
-        {
-            IrAlPasoDelError();
-            return;
-        }
-
-        var condiciones = new CondicionesContratoAccesoDatos(
-            Tipo: Enum.TryParse<TipoContratoAcceso>(_tipo, out var tipo) ? tipo : null,
-            PropiaActividad: Enum.TryParse<PropiaActividadContrato>(_propiaActividad, out var propia) ? propia : null,
-            NivelMaxSubcontrata: nivel,
-            CupoTrabajadores: cupoTrabajadores,
-            CupoSubcontratas: cupoSubcontratas,
-            MotivoCupo: string.IsNullOrWhiteSpace(_motivoCupo) ? null : _motivoCupo.Trim());
-
-        _guardando = true;
-        try
-        {
-            var primero = new CrearContratoAccesoCommand(
-                centro.ClienteEmpresarialId, centroId, empresaId, inicio, _fin,
-                string.IsNullOrWhiteSpace(_notas) ? null : _notas.Trim(), condiciones,
-                ContactoNombre: _contactoNombre.Trim(), ContactoCorreo: _contactoCorreo.Trim());
-
-            if (_marcados.Count > 0)
-            {
-                var alta = new CrearContratosAccesoCommand(primero, _marcados.ToArray());
-                var agrupada = await Mediator.Send(alta);
-                if (agrupada.EsExitoso)
-                    await OnCreados.InvokeAsync(agrupada.Valor);
-                else if (CrearContratosAccesoCommand.IndiceDelFallo(agrupada.Error) is { } indice)
-                {
-                    var centroFallido = alta.CentroIds[indice];
-                    var nombre = _centros.First(c => c.Id == centroFallido).Nombre;
-                    _mensajeError = Textos["AltaFalloCentro", nombre];
-                    _paso = PasoContrato;
-                }
-                else if (agrupada.Error.Codigo == "ContratoAcceso.CentroNoEncontrado")
-                    _mensajeError = Textos["AltaCentroOEmpresaNoEncontrados"];
-                else
-                    _mensajeError = agrupada.Error.Mensaje;
-                return;
-            }
-
-            var resultado = await Mediator.Send(primero);
-            if (!resultado.EsExitoso)
-            {
-                _mensajeError = resultado.Error.Mensaje;
-                return;
-            }
-
-            await OnCreado.InvokeAsync(resultado.Valor);
-        }
-        catch (CaeManager.Application.Common.ConfirmacionDeComandoInciertaException)
-        {
-            // La recarga puede adelantarse al COMMIT. El formulario queda bloqueado hasta una apertura nueva.
-            _confirmacionIncierta = true;
-            await OnConfirmacionIncierta.InvokeAsync();
-        }
-        catch (ValidationException ex)
-        {
-            foreach (var grupo in ex.Errors.GroupBy(e => e.PropertyName))
-            {
-                var campo = grupo.Key == nameof(CrearContratosAccesoCommand.CentrosAdicionales)
-                    ? nameof(CrearContratoAccesoCommand.CentroId) : grupo.Key;
-                _errores[campo] = grupo.First().ErrorMessage;
-            }
-            _mensajeError = _errores.Count == 0 ? Textos["ErrorGuardar"].Value : null;
-            IrAlPasoDelError();
-        }
-        catch (Exception)
-        {
-            _mensajeError = Textos["ErrorGuardar"];
-        }
-        finally
-        {
-            _guardando = false;
-        }
-    }
-
-    // Un campo numérico vacío es «sin valor»; uno que no es un entero se señala en su campo antes de llamar al comando.
-    private bool TryEntero(string texto, string campo, out int? valor)
-    {
-        valor = null;
-        if (string.IsNullOrWhiteSpace(texto))
-            return true;
-        if (int.TryParse(texto, out var n))
-        {
-            valor = n;
-            return true;
-        }
-
-        _errores[campo] = Textos["AltaNumeroInvalido"];
-        return false;
-    }
-}

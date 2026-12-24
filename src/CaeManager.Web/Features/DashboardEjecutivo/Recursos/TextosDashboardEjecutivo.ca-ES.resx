@@ -154,10 +154,10 @@
     <value>Vigente</value>
   </data>
   <data name="SegmentoProximo" xml:space="preserve">
-    <value>Próximo</value>
+    <value>Per vèncer</value>
   </data>
   <data name="SegmentoUrgente" xml:space="preserve">
-    <value>Urgente</value>
+    <value>Per vèncer (urgent)</value>
   </data>
   <data name="SegmentoVencido" xml:space="preserve">
     <value>Vencido</value>

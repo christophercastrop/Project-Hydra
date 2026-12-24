@@ -80,7 +80,8 @@ public class AvisosCriticosBajoRlsTests
             (await db.NotificacionesUsuario.CountAsync()).Should().Be(0, "la RLS del Tenant propietario no ve los avisos del Operador CAE");
         }
         var job = new AvisosConversacionesCriticasHostedService(arnes.Servicios.GetRequiredService<IServiceScopeFactory>(),
-            new LiderSiempre(), NullLogger<AvisosConversacionesCriticasHostedService>.Instance);
+            new LiderSiempre(), TimeProvider.System, new AlertaOperativaInerte(),
+            NullLogger<AvisosConversacionesCriticasHostedService>.Instance);
         await job.ProcesarAsync(CancellationToken.None);
 
         using (AmbitoTenantExplicito.Establecer(operador.Id))
@@ -155,8 +156,10 @@ public class AvisosCriticosBajoRlsTests
         }
 
         using var actor = AmbitoActorAuditoria.EstablecerSistema();
+        var reloj = new RelojQueSeAdelanta();
         var job = new AvisosConversacionesCriticasHostedService(arnes.Servicios.GetRequiredService<IServiceScopeFactory>(),
-            new LiderSiempre(), NullLogger<AvisosConversacionesCriticasHostedService>.Instance);
+            new LiderSiempre(), reloj, new AlertaOperativaInerte(),
+            NullLogger<AvisosConversacionesCriticasHostedService>.Instance);
 
         await job.ProcesarAsync(CancellationToken.None);
 
@@ -165,6 +168,8 @@ public class AvisosCriticosBajoRlsTests
         (await AvisosAsync(nuevo.Id)).Should().Be(0);
         (await PendienteAsync()).Should().Be(eventoId);
 
+        // El ciclo siguiente, un minuto después: es cuando toca el primer reintento.
+        reloj.Adelanto = TimeSpan.FromMinutes(1);
         await job.ProcesarAsync(CancellationToken.None);
 
         (await AvisosAsync(anterior.Id)).Should().Be(0);
@@ -202,6 +207,12 @@ public class AvisosCriticosBajoRlsTests
         public Task<IReadOnlyDictionary<Guid, string>> ObtenerNombresVisiblesAsync(IReadOnlyCollection<Guid> usuarioIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Guid?> ObtenerTenantDeUsuarioAsync(Guid usuarioId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> EsCuentaActivaConRolAsync(Guid usuarioId, Guid tenantId, string rol, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class RelojQueSeAdelanta : TimeProvider
+    {
+        public TimeSpan Adelanto { get; set; }
+        public override DateTimeOffset GetUtcNow() => System.GetUtcNow() + Adelanto;
     }
 
     private sealed class TenantAmbiental : ITenantActual

@@ -289,13 +289,13 @@
     <value>Documents exigits a {0}</value>
   </data>
   <data name="RecuentoDocumentosUrgentesUno" xml:space="preserve">
-    <value>1 document urgent</value>
+    <value>1 document per vèncer (urgent)</value>
   </data>
   <data name="RecuentoDocumentosUrgentesVarios" xml:space="preserve">
-    <value>{0} documents urgents</value>
+    <value>{0} documents per vèncer (urgent)</value>
   </data>
   <data name="AriaRecuentoDocumentosUrgentesVarios" xml:space="preserve">
-    <value>{0} documents urgents</value>
+    <value>{0} documents per vèncer (urgent)</value>
   </data>
   <data name="BotonDetalles" xml:space="preserve">
     <value>Detalls</value>
@@ -874,7 +874,7 @@
     <value>Edita (e)</value>
   </data>
   <data name="ErrorCargaIncidenciasTitulo" xml:space="preserve">
-    <value>No s'han pogut llegir els vençuts i pròxims dels seus treballadors</value>
+    <value>No s'han pogut llegir els documents vençuts i per vèncer dels seus treballadors</value>
   </data>
   <data name="ErrorCargaIncidenciasDescripcion" xml:space="preserve">
     <value>No vol dir que no n'hi hagi cap. Consulta la pestanya Treballadors o torna a obrir la fitxa.</value>

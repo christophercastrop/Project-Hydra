@@ -5,6 +5,7 @@
     propietario. Mezclar los dos en un mismo botón "Enviar" con un conmutador
     es exactamente el error que hay que hacer imposible.
 *@
+@using CaeManager.Application.Common
 @using CaeManager.Application.Comunicaciones.Commands.CrearNotaInternaConversacion
 @using CaeManager.Domain.Comunicaciones
 @using CaeManager.Web.Features.Comunicaciones.Recursos
@@ -136,9 +137,15 @@
         {
             ToastService.Mostrar(string.Join(" ", ex.Errors.Select(e => e.ErrorMessage).Distinct()), TonoToast.Error);
         }
+        catch (ConfirmacionDeComandoInciertaException ex)
+        {
+            // Pudo guardarse: ni se da por guardada ni se invita a repetirla sin mirar. El texto se queda en el editor.
+            Logger.LogWarning(ex, "No se sabe si se guardó una nota interna en la conversación {ConversacionId}.", conversacionId);
+            ToastService.Mostrar(Textos["ToastNotaSinConfirmar"], TonoToast.Advertencia);
+        }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al guardar una nota interna en la conversación {ConversacionId}.", ConversacionId);
+            Logger.LogError(ex, "Error al guardar una nota interna en la conversación {ConversacionId}.", conversacionId);
             ToastService.Mostrar(Textos["ToastErrorGuardar"], TonoToast.Error);
         }
         finally

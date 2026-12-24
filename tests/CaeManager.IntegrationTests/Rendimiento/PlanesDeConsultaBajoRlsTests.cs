@@ -109,7 +109,8 @@ public class PlanesDeConsultaBajoRlsTests(PlanesDeConsultaBajoRlsTests.Escenario
             // Misma consulta y mismo contexto RLS que AvisosConversacionesCriticasHostedService.ProcesarAsync:
             // ámbito de Tenant explícito, sin usuario ni Tenant de origen.
             comandos = await CapturarAsync(contexto => contexto.Conversaciones
-                .Where(c => c.AvisoCriticaPendienteId != null).Select(c => c.Id).ToListAsync(CancellationToken.None), sinUsuario: true);
+                .Where(c => c.AvisoCriticaPendienteId != null).Select(c => new { c.Id, EventoId = c.AvisoCriticaPendienteId!.Value })
+                .ToListAsync(CancellationToken.None), sinUsuario: true);
 
             await ExplicarAsync("R-17 Conversaciones · AvisoCriticaPendienteId IS NOT NULL", "Conversaciones", comandos,
                 exigirPaginaYRecuento: false, sinUsuario: true);

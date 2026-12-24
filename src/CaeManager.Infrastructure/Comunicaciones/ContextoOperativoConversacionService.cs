@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Operaciones;
+using CaeManager.Application.Usuarios;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Notificaciones;
 using CaeManager.Domain.Operaciones;
@@ -101,6 +102,11 @@ public class ContextoOperativoConversacionService(CaeManagerDbContext db, ITenan
             // Gestor CAE del Operador CAE (muchos no tienen Asignación de Cartera sobre esa Empresa).
             foreach (var rol in new[] { "CoordinadorCae", "DireccionCae" })
                 equipo.UnionWith(await directorio.ObtenerCuentasActivasConRolAsync(operacion.OperadorCaeTenantId, rol, cancellationToken));
+            // Decisión del 2026-12-24: sin ninguna de esas cuentas, al Administrador del Tenant del Operador CAE, que puede
+            // darlas de alta. Nunca al del Tenant propietario cuando el Operador CAE es externo.
+            if (equipo.Count == 0)
+                equipo.UnionWith(await directorio.ObtenerCuentasActivasConRolAsync(
+                    operacion.OperadorCaeTenantId, AutoridadSobreCuentas.Administrador, cancellationToken));
             if (equipo.Count == 0) throw new InvalidOperationException("El Operador CAE no tiene destinatarios activos para el aviso.");
             avisados = await db.NotificacionesUsuario.Where(n => n.EventoOrigenId == eventoId)
                 .Select(n => n.UsuarioDestinatarioId).ToListAsync(cancellationToken);

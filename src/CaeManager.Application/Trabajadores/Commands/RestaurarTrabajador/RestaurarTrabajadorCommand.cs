@@ -7,16 +7,23 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Trabajadores.Commands.RestaurarTrabajador;
 
-/// <summary>Fase D ("Deshacer al eliminar") — ver RestaurarClienteCommand para el razonamiento completo del IgnoreQueryFilters()+TenantId.</summary>
+/// <summary>
+/// Fase D ("Deshacer al eliminar") — ver RestaurarClienteCommand para el razonamiento completo del IgnoreQueryFilters()+TenantId.
+/// Los módulos en los que el Trabajador vuelve a contar pueden impedirlo (<see cref="IReglaAlRestaurarTrabajador"/>).
+/// </summary>
 [AreaDelEncargo("Trabajadores")]
 public record RestaurarTrabajadorCommand(Guid Id) : ICommand;
 
 public class RestaurarTrabajadorCommandHandler(
     ITrabajadoresQueryContext trabajadoresContext, ITenantActual tenantActual,
-    IAlcanceDatosService alcanceDatos, ICatalogoTrabajadoresEmpresaRepository catalogo, IUnitOfWork unitOfWork)
+    IAlcanceDatosService alcanceDatos, ICatalogoTrabajadoresEmpresaRepository catalogo, IUnitOfWork unitOfWork,
+    ITransaccionDeComando transaccion, IEnumerable<IReglaAlRestaurarTrabajador> reglas)
     : IRequestHandler<RestaurarTrabajadorCommand, Result>
 {
-    public async Task<Result> Handle(RestaurarTrabajadorCommand request, CancellationToken cancellationToken)
+    public Task<Result> Handle(RestaurarTrabajadorCommand request, CancellationToken cancellationToken) =>
+        transaccion.EjecutarAsync(ct => RestaurarAsync(request, ct), cancellationToken);
+
+    private async Task<Result> RestaurarAsync(RestaurarTrabajadorCommand request, CancellationToken cancellationToken)
     {
         var trabajador = await trabajadoresContext.Trabajadores
             .IgnoreQueryFilters()
@@ -44,6 +51,13 @@ public class RestaurarTrabajadorCommandHandler(
         trabajador.QuitarCatalogoEliminado(delegacionEliminada, oficioEliminado);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        foreach (var regla in reglas)
+        {
+            var permitido = await regla.ComprobarAsync(trabajador.Id, cancellationToken);
+            if (permitido.EsFallido)
+                return permitido;
+        }
 
         return Result.Exito();
     }

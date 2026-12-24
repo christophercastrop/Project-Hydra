@@ -1,7 +1,9 @@
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerTiposDocumentoParaIncluir;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Application.Tests.TiposDocumento;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using FluentAssertions;
@@ -13,6 +15,7 @@ public class ObtenerTiposDocumentoParaIncluirQueryTests
 {
     private readonly ContratosAccesoQueryContextFalso _contratos = new();
     private readonly TiposDocumentoQueryContextFalso _tipos = new();
+    private readonly CentrosQueryContextFalso _centros = new();
     private readonly ContratoAcceso _contrato = ContratoAcceso.Crear(
         Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 1, 1), null, null);
 
@@ -136,9 +139,33 @@ public class ObtenerTiposDocumentoParaIncluirQueryTests
 
     private Task<IReadOnlyList<TipoDocumentoParaIncluirDto>?> Leer(
         AlcanceDatosServiceFalso? alcance = null, Guid? contratoId = null, CapacidadInbound? capacidad = CapacidadInbound.GestionarInbound) =>
+        Leer(new ObtenerTiposDocumentoParaIncluirQuery(contratoId ?? _contrato.Id), alcance, capacidad);
+
+    private Task<IReadOnlyList<TipoDocumentoParaIncluirDto>?> Leer(
+        ObtenerTiposDocumentoParaIncluirQuery consulta, AlcanceDatosServiceFalso? alcance = null,
+        CapacidadInbound? capacidad = CapacidadInbound.GestionarInbound) =>
         new ObtenerTiposDocumentoParaIncluirQueryHandler(
-                _contratos, _tipos, alcance ?? new AlcanceDatosServiceFalso(), new AutorizacionInboundSoloCon(capacidad))
-            .Handle(new ObtenerTiposDocumentoParaIncluirQuery(contratoId ?? _contrato.Id), CancellationToken.None);
+                _contratos, _tipos, _centros, alcance ?? new AlcanceDatosServiceFalso(), new AutorizacionInboundSoloCon(capacidad))
+            .Handle(consulta, CancellationToken.None);
+
+    [Fact]
+    public async Task En_el_alta_decide_el_Centro_visible_porque_el_contrato_aun_no_existe()
+    {
+        _tipos.ListaTiposDocumento.Add(new TipoDocumento("Acta", null, false, 1, AmbitoAplicacion.Empresa));
+        var clienteEmpresarial = Guid.NewGuid();
+        var centro = new Centro(clienteEmpresarial, clienteEmpresarial, "Planta Norte");
+        _centros.ListaCentros.Add(centro);
+        var consulta = ObtenerTiposDocumentoParaIncluirQuery.ParaElAltaEn(centro.Id);
+
+        (await Leer(consulta)).Should().ContainSingle();
+        (await Leer(consulta, new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [clienteEmpresarial], centroIdsVisibles: [centro.Id])))
+            .Should().ContainSingle();
+        (await Leer(consulta, new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [Guid.NewGuid()], centroIdsVisibles: [centro.Id]))).Should().BeNull();
+        (await Leer(consulta, new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [clienteEmpresarial], centroIdsVisibles: []))).Should().BeNull();
+        (await Leer(consulta, new AlcanceDatosServiceFalso(ladoDeGestion: false))).Should().BeNull();
+        (await Leer(consulta, capacidad: CapacidadInbound.LeerInbound)).Should().BeNull();
+        (await Leer(ObtenerTiposDocumentoParaIncluirQuery.ParaElAltaEn(Guid.NewGuid()))).Should().BeNull();
+    }
 
     private sealed class AutorizacionInboundSoloCon(CapacidadInbound? concedida) : IAutorizacionInbound
     {

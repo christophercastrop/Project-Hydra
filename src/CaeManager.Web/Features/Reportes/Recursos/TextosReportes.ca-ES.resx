@@ -31,7 +31,7 @@
     <value>Incidencias</value>
   </data>
   <data name="InformeIncidenciasDescripcion" xml:space="preserve">
-    <value>Solo los documentos vencidos o urgentes.</value>
+    <value>Només els documents vençuts o per vèncer (urgent).</value>
   </data>
   <data name="InformeAsignacionesTitulo" xml:space="preserve">
     <value>Asignaciones activas</value>
@@ -64,7 +64,7 @@
     <value>Incluir documentos vigentes</value>
   </data>
   <data name="OpcionIncluirVigentesDetalle" xml:space="preserve">
-    <value>Sin ellos el informe solo lista vencidos y urgentes; con ellos, la cobertura completa</value>
+    <value>Sense ells l'informe només llista els vençuts i els per vèncer (urgent); amb ells, la cobertura completa</value>
   </data>
   <data name="BotonGenerarVistaPrevia" xml:space="preserve">
     <value>Generar vista previa</value>
@@ -157,7 +157,7 @@
     <value>incluye los vigentes</value>
   </data>
   <data name="HojaSoloVencidosYUrgentes" xml:space="preserve">
-    <value>solo vencidos y urgentes</value>
+    <value>només vençuts i per vèncer (urgent)</value>
   </data>
   <data name="ConteoDocumentosUno" xml:space="preserve">
     <value>{0} documento</value>
@@ -175,7 +175,7 @@
     <value>No hay documentos que listar con estos filtros.</value>
   </data>
   <data name="HojaVaciaSinVigentes" xml:space="preserve">
-    <value>Ningún documento vencido ni urgente con estos filtros.</value>
+    <value>Cap document vençut ni per vèncer (urgent) amb aquests filtres.</value>
   </data>
   <data name="HojaVaciaAsignaciones" xml:space="preserve">
     <value>No hay asignaciones activas con estos filtros.</value>

@@ -43,7 +43,7 @@
     <value>Lo consultado está al día</value>
   </data>
   <data name="AlDiaIncompletaDetalle" xml:space="preserve">
-    <value>Las empresas de tu cartera que pudimos consultar no tienen bloqueos, documentación pendiente ni vencimientos próximos. Las que no, en el aviso de arriba.</value>
+    <value>Las empresas de tu cartera que pudimos consultar no tienen bloqueos, documentación pendiente ni documentos por vencer. Las que no, en el aviso de arriba.</value>
   </data>
   <data name="TitularSinBloqueosIncompleta" xml:space="preserve">
     <value>Ningún bloqueo en lo consultado</value>
@@ -171,6 +171,9 @@
   <data name="QuitarFiltros" xml:space="preserve">
     <value>Quitar filtros</value>
   </data>
+  <data name="RechazoAnotadoEl" xml:space="preserve">
+    <value>Rechazo anotado el {0}</value>
+  </data>
   <data name="SinCliente" xml:space="preserve">
     <value>Sin Cliente</value>
   </data>
@@ -214,7 +217,7 @@
     <value>Requiere actuación</value>
   </data>
   <data name="SeveridadProximo" xml:space="preserve">
-    <value>Próximo</value>
+    <value>Por vencer</value>
   </data>
   <data name="SeveridadSeguimiento" xml:space="preserve">
     <value>Seguimiento</value>
@@ -301,7 +304,7 @@
     <value>{0} en calendario</value>
   </data>
   <data name="TipoProximo" xml:space="preserve">
-    <value>Próximo</value>
+    <value>Por vencer</value>
   </data>
   <data name="TipoEnPlataforma" xml:space="preserve">
     <value>En plataforma</value>
