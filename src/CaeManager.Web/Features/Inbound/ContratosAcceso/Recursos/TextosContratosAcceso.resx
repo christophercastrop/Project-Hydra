@@ -1531,6 +1531,8 @@
   <data name="GeneralVariasPendientes" xml:space="preserve"><value>{0} pendientes de confirmar</value></data>
   <data name="GeneralUnaSinVincular" xml:space="preserve"><value>{0} Empresa contratista sin vincular</value></data>
   <data name="GeneralVariasSinVincular" xml:space="preserve"><value>{0} Empresas contratistas sin vincular</value></data>
+  <data name="UnaAsignacionPorDecidir" xml:space="preserve"><value>{0} asignación por decidir</value></data>
+  <data name="VariasAsignacionesPorDecidir" xml:space="preserve"><value>{0} asignaciones por decidir</value></data>
   <data name="BotonDarDeAltaContrato" xml:space="preserve"><value>Dar de alta contrato</value></data>
   <data name="BuscadorAria" xml:space="preserve"><value>Filtrar: Contrato, Empresa contratista o Centro</value></data>
   <data name="PulsaParaCopiar" xml:space="preserve"><value>Pulsa para copiar</value></data>

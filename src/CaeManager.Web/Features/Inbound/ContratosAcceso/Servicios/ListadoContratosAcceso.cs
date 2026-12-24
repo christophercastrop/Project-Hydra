@@ -25,6 +25,9 @@ public sealed record ContratoAccesoGrupo(ContratoAccesoFila Principal, IReadOnly
 
     public int EmpresasSinVincular => Filas.Count(f => f.Contrato.EstaAbierto && !f.Contrato.Vinculado);
 
+    /// <summary>En un contrato general, la suma de las de sus Empresas contratistas: cada una tiene su fila.</summary>
+    public int AsignacionesPorDecidir => Filas.Sum(f => f.AsignacionesPorDecidir);
+
     /// <summary>
     /// El estado del conjunto y, en un contrato general, los de las Empresas contratistas que siguen en él y están en otro: por
     /// todos ellos se encuentra y se cuenta el contrato.
@@ -58,7 +61,8 @@ public static class ListadoContratosAcceso
         IMediator mediator, ResolutorContratosAcceso resolutor, CancellationToken cancellationToken = default)
     {
         var contratos = await mediator.Send(new ObtenerContratosAccesoQuery { SoloIndice = true }, cancellationToken);
-        return await resolutor.ResolverAsync(contratos, incluirEmpresasParaBusqueda: true, cancellationToken);
+        var filas = await resolutor.ResolverAsync(contratos, incluirEmpresasParaBusqueda: true, cancellationToken);
+        return await resolutor.AnadirAsignacionesPorDecidirAsync(filas, cancellationToken);
     }
 
     /// <summary>Conserva el orden en el que aparece la primera fila de cada contrato.</summary>
@@ -136,9 +140,15 @@ public static class ListadoContratosAcceso
     public static string? Motivo(ContratoAccesoGrupo grupo, IStringLocalizer<TextosContratosAcceso> textos)
     {
         var contrato = grupo.Contrato;
-        if (contrato.EstaAbierto && contrato.VencidoSinCierre)
-            return textos["EstadoMotivoFinSuperado"].Value;
         List<string> motivos = [];
+        // Va el primero: es lo que se puede resolver.
+        if (grupo.AsignacionesPorDecidir is > 0 and var porDecidir)
+            motivos.Add(textos[porDecidir == 1 ? "UnaAsignacionPorDecidir" : "VariasAsignacionesPorDecidir", porDecidir].Value);
+        if (contrato.EstaAbierto && contrato.VencidoSinCierre)
+        {
+            motivos.Add(textos["EstadoMotivoFinSuperado"].Value);
+            return string.Join(" · ", motivos);
+        }
         if (EnOtroEstado(EstadoContratoAcceso.Suspendido) is > 0 and var suspendidas)
             motivos.Add(textos[suspendidas == 1 ? "GeneralUnaSuspendida" : "GeneralVariasSuspendidas", suspendidas].Value);
         if (EnOtroEstado(EstadoContratoAcceso.PendienteDeConfirmar) is > 0 and var pendientes)
@@ -161,7 +171,7 @@ public static class ListadoContratosAcceso
     /// <summary>Lo correcto va sin pastilla: un contrato Activo del que no hay nada pendiente.</summary>
     public static bool EsCorrecto(ContratoAccesoGrupo grupo) =>
         grupo.Contrato.Estado == EstadoContratoAcceso.Activo && !grupo.Contrato.VencidoSinCierre
-        && grupo.EmpresasSinVincular == 0 && grupo.Estados.Count == 1;
+        && grupo.EmpresasSinVincular == 0 && grupo.Estados.Count == 1 && grupo.AsignacionesPorDecidir == 0;
 
     public static TonoBadge Tono(ContratoAccesoGrupo grupo) =>
         grupo.Contrato.Estado == EstadoContratoAcceso.Activo && !EsCorrecto(grupo)

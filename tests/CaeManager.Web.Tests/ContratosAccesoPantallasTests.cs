@@ -6,6 +6,7 @@ using CaeManager.Application.Empresas.Queries.ObtenerEmpresaPorId;
 using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
 using CaeManager.Application.Inbound.CatalogoBase.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ContarAsignacionesPendientes;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerActividadContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CerrarContratoAcceso;
@@ -149,6 +150,10 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         public string CifEmpresaContratista { get; set; } = "B12345674";
         public bool FallanLosNombres { get; set; }
 
+        /// <summary>Asignaciones de Trabajadores por decidir, por contrato: por defecto, ninguna.</summary>
+        public Dictionary<Guid, int> PorDecidir { get; } = [];
+        public bool FallaElRecuentoPorDecidir { get; init; }
+
         /// <summary>Nombres propios de un contrato, cuando el test necesita varios Centros o Empresas contratistas.</summary>
         public Dictionary<Guid, DatosFilaContratoAccesoDto> NombresPorContrato { get; } = [];
 
@@ -215,6 +220,9 @@ public partial class ContratosAccesoPantallasTests : BunitContext
                 ObtenerAsignacionesContratoAccesoQuery when LeerAsignacionesAsync is { } cargar => (await cargar())!,
                 ObtenerAsignacionesContratoAccesoQuery => Asignaciones!,
                 ObtenerCredencialesContratoAccesoQuery => Credenciales,
+                ContarAsignacionesPendientesPorContratoQuery when FallaElRecuentoPorDecidir =>
+                    throw new InvalidOperationException("sin recuento"),
+                ContarAsignacionesPendientesPorContratoQuery => PorDecidir,
                 DecidirAsignacionTrabajadorCommand c when DecidirAsync is { } decidir => await decidir(c),
                 ObtenerDatosDeFilasContratoAccesoQuery when FallanLosNombres => throw new InvalidOperationException("sin nombres"),
                 ObtenerDatosDeFilasContratoAccesoQuery q => q.ContratoIds.Select(id => NombresPorContrato.GetValueOrDefault(id)

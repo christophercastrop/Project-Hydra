@@ -1,4 +1,6 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ContarAsignacionesPendientes;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
 using MediatR;
@@ -16,13 +18,50 @@ public sealed record ContratoAccesoFila(
 
     /// <summary>Solo con <see cref="ResolutorContratosAcceso.ResolverConParticipantesAsync"/>: por Id de Participación.</summary>
     public IReadOnlyDictionary<Guid, string>? NombresPorParticipacion { get; init; }
+
+    /// <summary>
+    /// Solo en el listado (<see cref="ResolutorContratosAcceso.AnadirAsignacionesPorDecidirAsync"/>). Cero también cuando
+    /// quien mira no puede recibir la cifra o no se pudo leer: la fila no avisa.
+    /// </summary>
+    public int AsignacionesPorDecidir { get; init; }
 }
 
 /// <summary>
 /// Completa las filas con una lectura por lote dentro del ámbito efectivo de Inbound.
 /// </summary>
-public sealed class ResolutorContratosAcceso(IMediator mediator)
+public sealed class ResolutorContratosAcceso(IMediator mediator, ILogger<ResolutorContratosAcceso>? logger = null)
 {
+    private static readonly TimeSpan EsperaMaximaDelRecuento = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Cuántas asignaciones de Trabajadores esperan decisión en cada contrato, con una sola consulta. Es un aviso añadido:
+    /// si el recuento falla, las filas vuelven como llegaron.
+    /// </summary>
+    public async Task<IReadOnlyList<ContratoAccesoFila>> AnadirAsignacionesPorDecidirAsync(
+        IReadOnlyList<ContratoAccesoFila> filas, CancellationToken cancellationToken = default)
+    {
+        if (filas.Count == 0)
+            return filas;
+
+        IReadOnlyDictionary<Guid, int>? pendientes;
+        try
+        {
+            using var tope = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            tope.CancelAfter(EsperaMaximaDelRecuento);
+            pendientes = await mediator.Send(new ContarAsignacionesPendientesPorContratoQuery(), tope.Token);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger?.LogWarning("El listado de contratos sale sin el aviso de asignaciones por decidir. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
+            return filas;
+        }
+
+        return pendientes is null
+            ? filas
+            : filas.Select(f => f with { AsignacionesPorDecidir = pendientes.GetValueOrDefault(f.Contrato.Id) }).ToList();
+    }
+
     public async Task<IReadOnlyList<ContratoAccesoFila>> CompletarPaginaAsync(
         IReadOnlyList<ContratoAccesoFila> filas, CancellationToken cancellationToken = default)
     {
