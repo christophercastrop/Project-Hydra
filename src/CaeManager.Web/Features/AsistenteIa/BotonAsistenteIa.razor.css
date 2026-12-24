@@ -16,12 +16,10 @@
     font: 600 14px/20px var(--font-family);
     box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
     cursor: pointer;
-    transition: transform var(--motion-fast) var(--ease-standard),
-        box-shadow var(--motion-fast) var(--ease-standard);
+    transition: box-shadow var(--motion-fast) var(--ease-standard);
 }
 
 .boton-asistente-ia:hover {
-    transform: translateY(-1px);
     box-shadow: 0 12px 28px rgba(15, 23, 42, 0.22);
 }
 
@@ -81,9 +79,5 @@
 @media (prefers-reduced-motion: reduce) {
     .boton-asistente-ia {
         transition: none;
-    }
-
-    .boton-asistente-ia:hover {
-        transform: none;
     }
 }
