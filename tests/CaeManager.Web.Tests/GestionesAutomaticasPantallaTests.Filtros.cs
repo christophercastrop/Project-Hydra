@@ -84,6 +84,53 @@ public partial class GestionesAutomaticasPantallaTests
         }
     }
 
+    [Theory]
+    [InlineData("Todas")]
+    [InlineData("Cerrada")]
+    public async Task Listado_un_estado_que_no_es_el_de_inicio_se_puede_guardar_solo(string estado)
+    {
+        var m = Montar();
+        var cut = Abrir(m, "?estado=" + estado);
+
+        await PulsarEnFiltrosGuardadosAsync(cut, "Guardar filtro");
+        await cut.Find("[role=dialog] input").InputAsync(new ChangeEventArgs { Value = "Por estado" });
+        await cut.FindAll("[role=dialog] .modal-pie button").Single(b => b.TextContent.Trim() == "Guardar").ClickAsync(new MouseEventArgs());
+
+        m.Enviados.OfType<GuardarFiltroCommand>().Should().ContainSingle()
+            .Which.ValoresJson.Should().Be($"{{\"estado\":\"{estado}\"}}");
+    }
+
+    [Theory]
+    [InlineData("Todas", 3)]
+    [InlineData("Cerrada", 1)]
+    public void Listado_Limpiar_todo_devuelve_el_estado_a_En_curso(string estado, int filasAntes)
+    {
+        var cut = Abrir(Montar(), "?estado=" + estado);
+        Filas(cut, filasAntes);
+
+        cut.Find(".limpiar-filtros-barra").Click();
+
+        Filas(cut, 2);
+        ParametrosDeLaUrl().Should().BeEmpty();
+        cut.FindAll(".limpiar-filtros-barra").Should().BeEmpty("«En curso», la vista de inicio, no es un filtro puesto");
+    }
+
+    [Theory]
+    [InlineData("?estado=Todas", "No hay Gestiones automáticas en tu cartera.")]
+    [InlineData("?estado=Cerrada", "No hay Gestiones con este estado en tu cartera.")]
+    [InlineData("?q=nada", "No hay Gestiones con este estado en tu cartera.")]
+    public void Listado_sin_ninguna_Gestion_no_culpa_a_los_filtros(string consulta, string descripcion)
+    {
+        var m = Montar();
+        m.Listado = new ListadoGestionesAutomaticasDto([], Recuentos());
+        Navegacion.NavigateTo("gestiones/automaticas" + consulta);
+
+        var cut = Render<GestionesAutomaticas>();
+
+        cut.WaitForAssertion(() => cut.Find("[data-estado='vacio']").TextContent.Should()
+            .Contain("Sin Gestiones").And.Contain(descripcion).And.NotContain("con estos filtros"));
+    }
+
     [Fact]
     public void Listado_entra_con_los_filtros_de_la_URL()
     {

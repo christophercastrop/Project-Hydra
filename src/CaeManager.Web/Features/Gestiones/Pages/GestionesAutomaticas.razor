@@ -100,7 +100,8 @@
         @if (Visibles.Count == 0)
         {
             <div data-estado="vacio">
-                @if (HayFiltrosActivos)
+                @* Sin ninguna fila en la cartera, la lista no está vacía por los filtros. *@
+                @if (HayFiltrosActivos && _filas.Count > 0)
                 {
                     <EstadoVacio NombreIcono="filtro" Titulo="@Textos["AutoVacioFiltrosTitulo"]" Descripcion="@Textos["AutoVacioFiltrosDescripcion"]">
                         <Accion>

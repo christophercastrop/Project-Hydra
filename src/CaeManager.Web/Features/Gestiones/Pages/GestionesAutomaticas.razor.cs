@@ -165,12 +165,15 @@ public partial class GestionesAutomaticas
         EscribirUrl();
     }
 
+    /// <summary>El estado cuenta como filtro cuando no es el de inicio: «Todas» o «Cerrada» solas también se guardan.</summary>
     private bool HayFiltrosActivos =>
-        !string.IsNullOrWhiteSpace(_busqueda) || _origen.Length > 0 || _empresa.Length > 0 || _plataforma.Length > 0;
+        !string.IsNullOrWhiteSpace(_busqueda) || _origen.Length > 0 || _empresa.Length > 0 || _plataforma.Length > 0
+        || _estado != EstadoPorDefecto;
 
     private void LimpiarFiltros()
     {
         (_busqueda, _origen, _empresa, _plataforma) = (string.Empty, string.Empty, string.Empty, string.Empty);
+        _estado = EstadoPorDefecto;
         EscribirUrl();
     }
 
