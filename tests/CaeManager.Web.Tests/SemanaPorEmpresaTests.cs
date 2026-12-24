@@ -469,6 +469,35 @@ public class SemanaPorEmpresaTests : BunitContext
             [new(documento, null, "Ana", Guid.NewGuid(), "Documento de la semana", Lunes, EstadoDocumento.Proximo),
              new(ajeno, null, "Ana", Guid.NewGuid(), "Documento ajeno", Lunes, EstadoDocumento.Proximo)], null, []);
 
+    /// <summary>Un documento que vence antes en un Centro sale en los dos días, y los recuentos de la Empresa lo cuentan una vez.</summary>
+    [Fact]
+    public void Un_documento_que_sale_dos_dias_cuenta_una_vez_en_la_Empresa_y_en_cada_dia_que_vence()
+    {
+        var bloqueante = _empresa.Documentos[0];
+        var reclamable = _empresa.Documentos[1];
+        DocumentoSemanaDto EnPlantaNorte(DocumentoSemanaDto documento, DateOnly dia) => documento with
+        {
+            Fecha = dia, Adelanto = new(documento.Fecha, [new(Guid.NewGuid(), "Planta Norte", dia)])
+        };
+        var recibido = new List<SemanaEmpresaDto>();
+        var empresa = _empresa with
+        {
+            Documentos = [.. _empresa.Documentos, EnPlantaNorte(bloqueante, Lunes.AddDays(2)), EnPlantaNorte(reclamable, Lunes.AddDays(3))]
+        };
+        var cut = Render<SemanaPorEmpresa>(p => p.Add(c => c.Lunes, Lunes).Add(c => c.Hoy, Lunes)
+            .Add(c => c.Empresas, [empresa]).Add(c => c.OnReclamar, (SemanaEmpresaDto e) => recibido.Add(e)));
+
+        cut.FindAll("button.semana-celda").Select(e => e.TextContent).Should().Equal("2", "1", "1", "1");
+        cut.Find(".semana-subtitulo").TextContent.Should().Contain("3 documentos esta semana").And.Contain("1 bloquea acceso");
+        cut.Find(".semana-reclamar").TextContent.Should().Contain("Reclamar todos (2)");
+
+        cut.FindAll("button.semana-celda")[2].Click();
+        cut.FindAll(".detalle-dia-fila .vencimiento-centros-linea").Select(e => e.TextContent)
+            .Should().Equal("en Planta Norte", "Vencimiento del documento: 19/10/2026");
+        cut.Find(".detalle-dia-reclamar").Click();
+        recibido.Should().ContainSingle().Which.Documentos.Should().ContainSingle().Which.DocumentoId.Should().Be(reclamable.DocumentoId);
+    }
+
     private sealed class Mediador : IMediator
     {
         public Func<object, object> Responder { get; set; } = _ => throw new NotSupportedException();

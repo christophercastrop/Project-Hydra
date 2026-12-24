@@ -193,7 +193,8 @@
 }
 
 .grupo-cola-fila-compacta-fecha {
-    flex: none;
+    /* Cede ancho solo si nombra un Centro de Trabajo; una fecha sola cabe siempre entera. */
+    flex: 0 1 auto;
     font: var(--font-body-sm);
     color: var(--color-text-muted);
 }

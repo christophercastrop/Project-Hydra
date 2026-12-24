@@ -63,7 +63,7 @@ public partial class SemanaPorEmpresa
 
     private IReadOnlyList<FilaDetalleDia> FilasDelDia => _empresa is { } empresa && _dia is { } dia
         ? DocumentosDelDia(empresa, dia).Select(d => new FilaDetalleDia(
-            d.DocumentoId, d.SujetoNombre, d.TipoDocumentoNombre, TextoEstado(d.Fecha), TonoEstado(d.Fecha), d.Reclamable)).ToArray()
+            d.DocumentoId, d.SujetoNombre, d.TipoDocumentoNombre, TextoEstado(d.Fecha), TonoEstado(d.Fecha), d.Reclamable, Adelanto: d.Adelanto)).ToArray()
         : [];
 
     // El estado de la fila sale de la fecha frente a hoy, igual que el color de la celda (EsVencido); no hay un segundo

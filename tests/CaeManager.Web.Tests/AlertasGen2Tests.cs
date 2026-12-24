@@ -135,6 +135,23 @@ public class AlertasGen2Tests : BunitContext
         return Render<Features.Alertas.Pages.Alertas>();
     }
 
+    /// <summary>La columna Centro sigue siendo la del Cliente empresarial principal; el Centro que adelanta va con la fecha.</summary>
+    [Fact]
+    public async Task La_celda_del_vencimiento_dice_el_Centro_que_lo_adelanta_y_la_fecha_del_documento()
+    {
+        var adelantada = Alerta(EstadoDocumento.Vencido) with
+        {
+            Adelanto = new(new DateOnly(2027, 6, 30), [new(Guid.NewGuid(), "Planta Norte", new DateOnly(2026, 10, 1))])
+        };
+        var cut = RenderizarLista(adelantada);
+        await AbrirGrupos(cut);
+
+        var lineas = cut.FindAll("td .vencimiento-centros-linea");
+        lineas.Select(e => e.TextContent).Should().Equal("en Planta Norte", "Vencimiento del documento: 30/06/2027");
+        lineas[0].Closest("td")!.TextContent.Should().Contain("01/10/2026", "va en la celda de la fecha que manda");
+        cut.Markup.Should().Contain("Centro Zorrotzaurre");
+    }
+
     private static List<string> TitulosDeGrupo(IRenderedComponent<Features.Alertas.Pages.Alertas> cut) =>
         cut.FindAll(".alertas-grupo-titulo").Select(e => e.TextContent.Trim()).ToList();
 

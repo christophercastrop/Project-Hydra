@@ -153,6 +153,24 @@ public class CalendarioReclamarMesTests : BunitContext
         cut.FindAll(".modal-pie").Should().BeEmpty();
     }
 
+    /// <summary>El mismo documento sale el día que vence en un Centro y el de su fecha propia; reclamar desde un día lo pide una vez.</summary>
+    [Fact]
+    public void El_dia_dice_el_Centro_que_adelanta_y_reclamar_pide_el_documento_una_vez()
+    {
+        var porSuFecha = Venc(EbroId, "Montajes Ebro", "Ana Gil") with { FechaVencimiento = Dia10.AddDays(10) };
+        var enElCentro = porSuFecha with
+        {
+            FechaVencimiento = Dia10, Adelanto = new(Dia10.AddDays(10), [new(Guid.NewGuid(), "Planta Norte", Dia10)])
+        };
+        var cut = Renderizar(Roles.GestorCae, porSuFecha, enElCentro);
+
+        cut.FindAll("[role=dialog] .detalle-dia-fila").Should().ContainSingle();
+        cut.FindAll("[role=dialog] .vencimiento-centros-linea").Select(e => e.TextContent)
+            .Should().Equal("en Planta Norte", "Vencimiento del documento: 20/03/2026");
+        cut.Find(".modal-pie button").Click();
+        ComprobarDrawer(cut, EbroId, porSuFecha.DocumentoId);
+    }
+
     private sealed class Mediador(List<object> recibidas, IReadOnlyList<VencimientoCalendarioDto> vencimientos) : IMediator
     {
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
