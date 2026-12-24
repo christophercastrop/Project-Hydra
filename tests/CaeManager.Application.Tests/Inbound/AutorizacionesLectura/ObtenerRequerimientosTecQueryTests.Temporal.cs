@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using CaeManager.Application.Configuracion;
+using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Domain.Configuracion;
