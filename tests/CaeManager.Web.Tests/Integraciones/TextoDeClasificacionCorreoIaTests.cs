@@ -73,10 +73,184 @@ public class TextoDeClasificacionCorreoIaTests
         await ProcesarRelevanciaAsync(
             Conversacion("Alta de 12345678Z", "Y de 87654321X, además de 12345678Z"), captura, repositorio);
 
-        var enviado = TextoEntreMarcas(captura);
-        Regex.Matches(enviado, @"\[DOC_\d\]").Select(m => m.Value).Distinct().Should().HaveCount(2);
-        repositorio.Agregadas.Should().ContainSingle().Which.ResumenSugerido.Should()
-            .Contain("12345678Z").And.Contain("87654321X");
+        // El primer valor que se lee es el del mensaje más reciente; el segundo recibe el número siguiente.
+        TextoEntreMarcas(captura).Should().Contain("Alta de [DOC_2]").And.Contain("Y de [DOC_1], además de [DOC_2]");
+        repositorio.Agregadas.Should().ContainSingle().Which.Resumen.Should().Be("Alta de 87654321X y 12345678Z");
+    }
+
+    /// <summary>
+    /// El HTML no dice si una etiqueta separaba dos palabras o partía una: el identificador se reconoce en los dos casos.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(FormasPorTipoYRuta))]
+    public async Task Un_identificador_se_enmascara_lo_parta_o_lo_pegue_el_HTML(
+        string forma, string identificador, string marcador, Ruta ruta)
+    {
+        var (a, b, c) = (identificador[..4], identificador[4..6], identificador[6..]);
+        var html = forma switch
+        {
+            "pegado por detrás" => $"<span>{identificador}</span><span>Juan</span>",
+            "pegado por delante" => $"<b>Juan</b><span>{identificador}</span>",
+            "pegado por una línea horizontal" => $"{identificador}<hr>Enviado",
+            "pegado por un comentario" => $"{identificador}<!-- nota -->Enviado",
+            "pegado por una etiqueta escapada" => $"{identificador}&lt;i&gt;Juan&lt;/i&gt;",
+            "separado por bloques" => $"<p>{identificador}</p><p>Juan</p>",
+            "partido por una etiqueta" => $"{a}<b>{b}</b>{c}",
+            "partido por una etiqueta escapada" => $"{a}&lt;b&gt;{b}&lt;/b&gt;{c}",
+            "partido por un comentario" => $"{a}<!-- nota -->{b}{c}",
+            "partido y pegado a la vez" => $"<span>{a}</span><span>{b}{c}</span><span>Juan</span>",
+            _ => throw new ArgumentOutOfRangeException(nameof(forma), forma, null),
+        };
+
+        var texto = SinFecha(await TextoEnviadoAsync(ruta, Conversacion($"Alta de {html} en el centro")));
+
+        texto.Should().Contain($"[{marcador}_")
+            .And.NotMatchRegex(@"\d{2}").And.NotContain("@").And.NotContain("ana").And.NotContain("rez");
+    }
+
+    public static TheoryData<string, string, string, Ruta> FormasPorTipoYRuta()
+    {
+        string[] formas =
+        [
+            "pegado por detrás", "pegado por delante", "pegado por una línea horizontal", "pegado por un comentario",
+            "pegado por una etiqueta escapada", "separado por bloques", "partido por una etiqueta",
+            "partido por una etiqueta escapada",
+        ];
+        // Estas dos solo se resuelven entre cifras: un correo electrónico partido así no se puede recomponer.
+        string[] formasEntreCifras = ["partido por un comentario", "partido y pegado a la vez"];
+        (string Identificador, string Marcador)[] conCifras =
+        [
+            ("12345678Z", "DOC"), ("X1234567L", "DOC"), ("AAB123456", "DOC"), ("B12345674", "CIF"), ("612345678", "TEL"),
+        ];
+
+        var casos = new TheoryData<string, string, string, Ruta>();
+        foreach (var ruta in Enum.GetValues<Ruta>())
+        {
+            foreach (var (identificador, marcador) in conCifras)
+                foreach (var forma in formas.Concat(formasEntreCifras))
+                    casos.Add(forma, identificador, marcador, ruta);
+            foreach (var forma in formas)
+                casos.Add(forma, "ana.perez@example.test", "CORREO", ruta);
+        }
+
+        return casos;
+    }
+
+    [Theory]
+    [InlineData("DNI 12345678&nb<b></b>sp;Z", Ruta.Relevancia)]
+    [InlineData("DNI 12345678&nb<b></b>sp;Z", Ruta.Intencion)]
+    [InlineData("612&#3<i></i>2;345&#32;678", Ruta.Relevancia)]
+    [InlineData("612&#3<i></i>2;345&#32;678", Ruta.Intencion)]
+    public async Task Una_entidad_partida_por_una_etiqueta_no_esconde_el_identificador(string html, Ruta ruta)
+    {
+        var texto = SinFecha(await TextoEnviadoAsync(ruta, Conversacion($"Alta de {html}, gracias")));
+
+        texto.Should().NotMatchRegex(@"\d{2}").And.Contain("gracias");
+    }
+
+    [Theory]
+    [InlineData(Ruta.Relevancia)]
+    [InlineData(Ruta.Intencion)]
+    public async Task Un_telefono_en_el_borde_del_HTML_que_se_analiza_no_sale_a_medias(Ruta ruta)
+    {
+        for (var dentro = 1; dentro <= 11; dentro++)
+        {
+            const string inicio = "<p>Necesitamos el alta de un centro.</p><p title='";
+            var texto = "'>" + string.Concat(Enumerable.Repeat("Texto corriente. ", 10));
+            var relleno = new string('x', 200_000 - dentro - LoQueVaDelante(ruta) - inicio.Length - texto.Length);
+
+            var enviado = SinFecha(await TextoEnviadoAsync(
+                ruta, Conversacion(inicio + relleno + texto + "612 345 678 y nada más que decir.")));
+
+            enviado.Should().Contain("Necesitamos el alta de un centro.").And.Contain("Texto corriente.")
+                .And.NotMatchRegex(@"\d{2}", "quedaban {0} caracteres dentro del tope", dentro);
+        }
+    }
+
+    [Theory]
+    [InlineData(Ruta.Relevancia)]
+    [InlineData(Ruta.Intencion)]
+    public async Task Un_telefono_en_el_borde_del_texto_que_se_enmascara_no_sale_a_medias(Ruta ruta)
+    {
+        // Cada dirección ocupa 199 caracteres y su marcador, once: lo que queda tras enmascarar cabe entero en el tope.
+        var direcciones = string.Concat(Enumerable.Repeat(new string('a', 185) + "@example.test ", 239));
+        for (var dentro = 1; dentro <= 11; dentro++)
+        {
+            var relleno = new string('n', 48_000 - dentro - LoQueVaDelante(ruta) - direcciones.Length - 1) + " ";
+
+            var enviado = SinFecha(await TextoEnviadoAsync(
+                ruta, Conversacion(direcciones + relleno + "612 345 678 " + string.Concat(Enumerable.Repeat("fin del hilo ", 50)))));
+
+            enviado.Should().Contain("[CORREO_").And.NotContain("@")
+                .And.NotMatchRegex(@"\d{2}", "quedaban {0} caracteres dentro del tope", dentro);
+            enviado.Length.Should().BeLessThan(TopeDelTexto, "si no, el recorte final taparía lo que se prueba");
+        }
+    }
+
+    [Theory]
+    [InlineData(Ruta.Relevancia)]
+    [InlineData(Ruta.Intencion)]
+    public async Task Sin_texto_seguro_que_enviar_no_hay_peticion(Ruta ruta)
+    {
+        var casiTodoEtiqueta = $"Hola<p title='{new string('x', 200_000)}'>Necesitamos un alta</p>";
+
+        (await CapturarAsync(ruta, Conversacion(casiTodoEtiqueta))).Cuerpo.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(Ruta.Relevancia)]
+    [InlineData(Ruta.Intencion)]
+    public async Task Si_el_analisis_del_HTML_agota_su_plazo_no_hay_peticion(Ruta ruta)
+    {
+        var hostil = "Alta de 12345678Z" + string.Concat(Enumerable.Repeat("<style>", 28_000));
+
+        (await CapturarAsync(ruta, Conversacion(hostil))).Cuerpo.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task La_relevancia_no_envia_los_mensajes_sin_texto()
+    {
+        (await CapturarAsync(Ruta.Relevancia, Conversacion("<p>&nbsp;</p>"))).Cuerpo.Should().BeNull();
+
+        var texto = await TextoEnviadoAsync(Ruta.Relevancia, Conversacion("<p>Alta de un centro</p>", "<img src='logo.png'>"));
+
+        texto.Should().Contain("Alta de un centro");
+        Regex.Matches(texto, "Entrante").Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task Un_mensaje_nuevo_muy_largo_deja_sitio_al_principio_de_los_anteriores()
+    {
+        var largo = string.Concat(Enumerable.Repeat("Texto citado sin novedad. ", 800));
+        var conversacion = Conversacion(
+            $"<p>PETICION PRIMERA</p><p>{largo}</p>", $"<p>PETICION SEGUNDA</p><p>{largo}</p>", $"<p>PETICION NUEVA</p><p>{largo}</p>");
+
+        var texto = await TextoEnviadoPorRelevanciaAsync(conversacion);
+
+        texto.Should().Contain("PETICION PRIMERA").And.Contain("PETICION SEGUNDA").And.Contain("PETICION NUEVA");
+        texto.Length.Should().BeLessThanOrEqualTo(TopeDelTexto);
+    }
+
+    [Fact]
+    public async Task La_relevancia_lee_los_cincuenta_mensajes_mas_recientes()
+    {
+        var conversacion = Conversacion([.. Enumerable.Range(0, 60).Select(i => $"<p>mensaje {i:00}.</p>")]);
+
+        var texto = await TextoEnviadoPorRelevanciaAsync(conversacion);
+
+        texto.Should().Contain("mensaje 59.").And.Contain("mensaje 10.").And.NotContain("mensaje 09.");
+    }
+
+    [Theory]
+    [InlineData(Ruta.Relevancia)]
+    [InlineData(Ruta.Intencion)]
+    public async Task El_espacio_en_blanco_sobrante_no_gasta_el_tope(Ruta ruta)
+    {
+        var hueco = string.Concat(Enumerable.Repeat("<div>&nbsp; \r\n\t</div>", 4_000));
+
+        var texto = await TextoEnviadoAsync(ruta, Conversacion($"<p>Hola</p>{hueco}<p>Alta de un centro</p>"));
+
+        texto.Should().Contain("Hola\nAlta de un centro");
     }
 
     [Fact]
@@ -103,9 +277,34 @@ public class TextoDeClasificacionCorreoIaTests
         texto.Length.Should().BeLessThanOrEqualTo(TopeDelTexto);
     }
 
+    /// <summary>Las dos clasificaciones de un correo entrante que se prueban aquí.</summary>
+    public enum Ruta
+    {
+        Relevancia,
+        Intencion,
+    }
+
+    private const string Asunto = "Coordinación de acceso";
+
+    // La intención se detecta sobre el asunto, un salto de línea y el cuerpo.
+    private static int LoQueVaDelante(Ruta ruta) => ruta == Ruta.Intencion ? Asunto.Length + 1 : 0;
+
+    private static async Task<string> TextoEnviadoAsync(Ruta ruta, Conversacion conversacion) =>
+        TextoEntreMarcas(await CapturarAsync(ruta, conversacion));
+
+    private static async Task<Captura> CapturarAsync(Ruta ruta, Conversacion conversacion)
+    {
+        if (ruta == Ruta.Intencion)
+            return await CapturarIntencionAsync(conversacion);
+
+        var captura = new Captura();
+        await ProcesarRelevanciaAsync(conversacion, captura, new ClasificacionesFalsas());
+        return captura;
+    }
+
     private static Conversacion Conversacion(params string[] cuerpos)
     {
-        var conversacion = new Conversacion("Coordinación de acceso");
+        var conversacion = new Conversacion(Asunto);
         conversacion.AsignarCliente(Guid.NewGuid());
         for (var i = 0; i < cuerpos.Length; i++)
             conversacion.AgregarMensaje(
@@ -115,12 +314,8 @@ public class TextoDeClasificacionCorreoIaTests
 
     private static string SinFecha(string texto) => texto.Replace("2026-01-01", string.Empty, StringComparison.Ordinal);
 
-    private static async Task<string> TextoEnviadoPorRelevanciaAsync(Conversacion conversacion)
-    {
-        var captura = new Captura();
-        await ProcesarRelevanciaAsync(conversacion, captura, new ClasificacionesFalsas());
-        return TextoEntreMarcas(captura);
-    }
+    private static Task<string> TextoEnviadoPorRelevanciaAsync(Conversacion conversacion) =>
+        TextoEnviadoAsync(Ruta.Relevancia, conversacion);
 
     private static async Task ProcesarRelevanciaAsync(Conversacion conversacion, Captura captura, ClasificacionesFalsas repositorio)
     {
@@ -132,7 +327,10 @@ public class TextoDeClasificacionCorreoIaTests
             .ProcesarAsync(conversacion);
     }
 
-    private static async Task<string> TextoEnviadoPorIntencionAsync(Conversacion conversacion)
+    private static Task<string> TextoEnviadoPorIntencionAsync(Conversacion conversacion) =>
+        TextoEnviadoAsync(Ruta.Intencion, conversacion);
+
+    private static async Task<Captura> CapturarIntencionAsync(Conversacion conversacion)
     {
         // El proveedor responde con error: basta con ver qué se le envió, sin llegar a resolver entidades.
         var captura = new Captura(estado: HttpStatusCode.InternalServerError);
@@ -143,7 +341,7 @@ public class TextoDeClasificacionCorreoIaTests
                 deteccion, new IntencionesFalsas(), new InstruccionVigente(), new TenantPropietario(),
                 null!, null!, null!, null!, NullLogger<IntencionConversacionService>.Instance)
             .ProcesarAsync(conversacion);
-        return TextoEntreMarcas(captura);
+        return captura;
     }
 
     private static IOptions<AnthropicOptions> Opciones() => Options.Create(new AnthropicOptions { ApiKey = "prueba" });
