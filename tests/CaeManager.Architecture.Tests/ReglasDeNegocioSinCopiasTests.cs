@@ -427,7 +427,6 @@ public class ReglasDeNegocioSinCopiasTests
         //     sustituirse: el dato referenciado se resuelve aunque sea historial). ---
         // Documentos resuelve en una sola proyección por Id las citas y el historial de Comunicaciones, tras autorizar el lote.
         ["src/CaeManager.Application/Documentos/LectorDocumentosLegibles.cs"] = 1,
-        ["src/CaeManager.Application/Comunicaciones/Deteccion/ClasificacionRuidoMensajeService.cs"] = 1,
         ["src/CaeManager.Application/Visitas/Antelacion/EvaluadorExpedienteVisitaService.cs"] = 1,
         // Una reclamación enviada nombra Documentos que pudieron renovarse después: se resuelve su Trabajador por Id
         // para derivar a qué Empresa empleadora y Delegación se envió, sea o no operativo hoy.

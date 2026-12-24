@@ -1,6 +1,7 @@
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Reclamaciones;
 using CaeManager.Domain.Comunicaciones;
+using CaeManager.Domain.Documentos;
 using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Comunicaciones.Deteccion;
@@ -72,9 +73,11 @@ public class ClasificacionRuidoMensajeService(
         // Dos formas de línea (ReclamacionDocumentalDocumento): un Documento que existía (el par sale de él) y un documento que
         // faltaba (el par se guardó en la propia línea). Las dos son «lo que se reclamó»: la notificación de la plataforma que
         // repite una petición de documento ausente también es una repetición.
+        // La línea de un Documento ya sustituido deja de contar (renovado, por ejemplo): se pidió aquel, y el aviso que llega
+        // después habla del que lo sustituyó. Las demás líneas de la misma reclamación siguen contando.
         var conDocumento = await reclamacionesContext.ReclamacionesDocumentalesDocumento
             .Where(rd => reclamacionIds.Contains(rd.ReclamacionDocumentalId) && rd.DocumentoId != null)
-            .Join(documentosContext.Documentos, rd => rd.DocumentoId, d => d.Id,
+            .Join(documentosContext.Documentos.Operativos(), rd => rd.DocumentoId, d => d.Id,
                 (rd, d) => new DocumentoReclamadoDto(rd.Id, d.TrabajadorId, d.TipoDocumentoId))
             .ToListAsync(cancellationToken);
 
