@@ -14,9 +14,8 @@ namespace CaeManager.Domain.Documentos;
 /// «MULLER». «&amp;» es «Y».</item>
 /// <item>Los espacios no cuentan: «S. L.», «S.L.» y «SL» son lo mismo, y también «Monta Norte» y «Montanorte».</item>
 /// <item>Forma jurídica por familias: «S.L.», «S.L.U.», «S.R.L.», «S.L.P.» y «Sociedad Limitada Unipersonal» son la misma;
-/// «S.A.», otra. Si uno de los dos nombres no la dice, no cuenta. Si las dos la dicen y son distintas, no casan:
-/// «Norte, S.L.» no es «Norte, S.A.». Una forma que no está en la lista se queda en el nombre.</item>
-/// <item>Las cooperativas son una sola familia, lleven o no el apellido autonómico («S. Coop. And.», «S. Coop. Mad.»).</item>
+/// «S.A.», otra. Si los dos nombres la dicen, tiene que ser la misma: «Norte, S.L.» no es «Norte, S.A.».</item>
+/// <item>Las cooperativas se reconocen también con su apellido autonómico («S. Coop. And.», «S. Coop. Mad.»).</item>
 /// <item>«Sal» escrito como una palabra es parte del nombre («Minas de Sal»); «S.A.L.», con puntos o espacios, es la forma
 /// jurídica.</item>
 /// <item>El nombre tiene que ser el mismo entero: «Grupo Norte» no es «Grupo Norte Servicios».</item>

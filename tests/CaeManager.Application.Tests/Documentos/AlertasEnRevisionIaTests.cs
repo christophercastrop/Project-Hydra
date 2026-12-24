@@ -327,7 +327,7 @@ public class AlertasEnRevisionIaTests
 
     /// <summary>
     /// El empleador de punta a punta, con el titular cotejado y sin ninguna otra alerta: solo uno que no es la Empresa del
-    /// Trabajador saca el documento del bloque. Si el documento no lo dice, entra, y el motivo no afirma que coincida. En el
+    /// Trabajador saca el documento del bloque. Si el documento no lo dice, no hay alerta ni se afirma que coincida. En el
     /// motivo no queda nada de lo leído.
     /// </summary>
     [Theory]

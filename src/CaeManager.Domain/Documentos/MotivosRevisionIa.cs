@@ -13,8 +13,7 @@ namespace CaeManager.Domain.Documentos;
 ///
 /// <b>Alerta de empleador.</b> El empleador leído que no es la Empresa del Trabajador (<see cref="EmpleadorNoCoincide"/>;
 /// ver <see cref="CotejoEmpleadorDocumento"/>) es otra alerta. Que no se lea no lo es, y tampoco deja ninguna marca:
-/// muchos documentos no dicen el empleador, y un motivo sin esta alerta no afirma que coincida. Las revisiones anteriores
-/// a este cotejo no se recalculan.
+/// muchos documentos no dicen el empleador, y un motivo sin esta alerta no afirma que coincida.
 ///
 /// <b>Documentos de Trabajador sin cotejo.</b> Una revisión de un Documento de Trabajador entra en bloque solo si su motivo
 /// lleva <see cref="TitularCotejado"/>, que la verificación escribe cuando el nombre leído es el del Trabajador. Las
