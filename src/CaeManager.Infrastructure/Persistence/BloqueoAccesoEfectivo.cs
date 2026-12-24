@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using CaeManager.Application.Clientes;
 using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma;
@@ -29,6 +30,17 @@ namespace CaeManager.Infrastructure.Persistence;
 /// Las filas van con FOR SHARE y por Id: dos escrituras no se esperan entre sí, y cualquier UPDATE o DELETE de una de ellas sí
 /// espera. FOR SHARE pasa por la RLS del Tenant activo como un UPDATE, así que una fila ajena no se bloquea ni se delata. Se
 /// retienen también las suspendidas, programadas y desactivadas, para que ninguna cambie de estado a mitad.
+/// </para>
+///
+/// <para>
+/// <b>Turno:</b> la retirada en espera pasa antes que las escrituras nuevas. PostgreSQL concede un FOR SHARE sobre una fila ya
+/// compartida sin mirar quién espera por ella, así que el turno se comprueba aquí, justo antes de cada FOR SHARE y sobre las
+/// mismas filas: si alguien espera para cambiar una, la escritura no se une y responde lo mismo que con la espera agotada. La
+/// retirada solo espera a las escrituras que ya habían pasado esa comprobación. Quien espera para cambiar una fila mantiene
+/// mientras tanto un bloqueo de tupla en <c>pg_locks</c>, en modo ExclusiveLock o AccessExclusiveLock; el FOR SHARE que espera
+/// usa RowShareLock y no cuenta. PostgreSQL no lo toma si esa transacción ya tenía un bloqueo menor de la misma fila: quien
+/// retira un acceso bloquea o cambia la fila directamente, sin compartirla antes. Los candados de cartera no lo necesitan:
+/// PostgreSQL ya los concede por orden de llegada.
 /// </para>
 ///
 /// <para>
@@ -65,9 +77,11 @@ public class BloqueoAccesoEfectivo(
         {
             var topeAnterior = await CerrojosEstadoMaterializado.FijarTopeDeEsperaAsync(dbContext, TopeDeEspera);
             var cuentas = await BloquearCuentasAsync(usuarioId, cancellationToken);
-            await BloquearFilasAsync(usuarioId, [.. cuentas], propietario, origen, cancellationToken);
+            var retenidas = await RetenerFilasAsync(usuarioId, [.. cuentas], propietario, origen, cancellationToken);
             await CerrojosEstadoMaterializado.FijarTopeDeEsperaAsync(dbContext, topeAnterior);
-            return new EquipoBloqueado(usuarioId, cuentas);
+            return retenidas
+                ? new EquipoBloqueado(usuarioId, cuentas)
+                : Result.Fallo<EquipoBloqueado>(BloqueoAccesoEfectivoErrores.EsperaAgotada);
         }
         catch (Exception ex) when (EsEsperaAgotada(ex))
         {
@@ -88,41 +102,61 @@ public class BloqueoAccesoEfectivo(
         return cuentas;
     }
 
-    private async Task BloquearFilasAsync(
-        Guid usuarioId, Guid[] cuentas, Guid propietario, Guid origen, CancellationToken cancellationToken)
-    {
-        await dbContext.Database.ExecuteSqlAsync(
+    /// <returns>Falso si alguien esperaba ya para cambiar una de las filas: lo retenido hasta ahí se suelta al deshacer.</returns>
+    private async Task<bool> RetenerFilasAsync(
+        Guid usuarioId, Guid[] cuentas, Guid propietario, Guid origen, CancellationToken cancellationToken) =>
+        await RetenerAsync("DelegacionesTenant",
             $"""
-            SELECT 1 FROM "DelegacionesTenant"
-            WHERE "TenantClienteId" = {propietario}
+            "TenantClienteId" = {propietario}
               AND ("TenantConsultoraId" = {origen}
                    OR "Id" IN (SELECT "DelegacionTenantId" FROM "AsignacionesOperadorDelegado" WHERE "UsuarioId" = {usuarioId}))
-            ORDER BY "Id" FOR SHARE
-            """, cancellationToken);
-        await dbContext.Database.ExecuteSqlAsync(
+            """, cancellationToken)
+        && await RetenerAsync("AsignacionesOperadorDelegado",
             $"""
-            SELECT 1 FROM "AsignacionesOperadorDelegado"
-            WHERE "UsuarioId" = {usuarioId}
+            "UsuarioId" = {usuarioId}
               AND "DelegacionTenantId" IN (SELECT "Id" FROM "DelegacionesTenant" WHERE "TenantClienteId" = {propietario})
-            ORDER BY "Id" FOR SHARE
-            """, cancellationToken);
-        await dbContext.Database.ExecuteSqlAsync(
+            """, cancellationToken)
+        && await RetenerAsync("AsignacionesOperacion",
             $"""
-            SELECT 1 FROM "AsignacionesOperacion"
-            WHERE "PropietarioTenantId" = {propietario} AND "OperadorTenantId" = {origen} AND "Estado" <> 'Cerrada'
+            "PropietarioTenantId" = {propietario} AND "OperadorTenantId" = {origen} AND "Estado" <> 'Cerrada'
               AND "Servicio" IN ('Outbound', 'Inbound')
-            ORDER BY "Id" FOR SHARE
-            """, cancellationToken);
-        await dbContext.Database.ExecuteSqlAsync(
+            """, cancellationToken)
+        && await RetenerAsync("AsignacionesCartera",
             $"""
-            SELECT 1 FROM "AsignacionesCartera"
-            WHERE "PropietarioTenantId" = {propietario} AND "UsuarioId" = ANY({cuentas}) AND "Estado" <> 'Cerrada'
+            "PropietarioTenantId" = {propietario} AND "UsuarioId" = ANY({cuentas}) AND "Estado" <> 'Cerrada'
               AND "AsignacionOperacionId" IN (
                   SELECT "Id" FROM "AsignacionesOperacion"
                   WHERE "PropietarioTenantId" = {propietario} AND "OperadorTenantId" = {origen} AND "Servicio" = 'Outbound')
-            ORDER BY "Id" FOR SHARE
             """, cancellationToken);
+
+    /// <summary>
+    /// Retiene las filas de <paramref name="tabla"/> que cumplen <paramref name="filtro"/>, salvo que alguien espere ya para cambiar
+    /// una de ellas. Las dos sentencias llevan el mismo filtro, y sus valores van siempre como parámetros.
+    /// </summary>
+    private async Task<bool> RetenerAsync(string tabla, FormattableString filtro, CancellationToken cancellationToken)
+    {
+        // Las tuplas en espera se leen una sola vez y casi nunca hay ninguna. pg_locks las da por página y número: juntos, su ctid.
+        var hayRetiradaEnEspera = Componer(
+            $"""
+            SELECT EXISTS (
+                SELECT 1 FROM "{tabla}"
+                WHERE ctid = ANY (ARRAY(
+                    SELECT ('(' || page || ',' || tuple || ')')::tid FROM pg_locks
+                    WHERE locktype = 'tuple' AND mode IN ('ExclusiveLock', 'AccessExclusiveLock')
+                      AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                      AND relation = '"{tabla}"'::regclass))
+                  AND (
+            """, filtro, """)) AS "Value" """);
+        if ((await dbContext.Database.SqlQuery<bool>(hayRetiradaEnEspera).ToListAsync(cancellationToken)).Single())
+            return false;
+
+        var retener = Componer($"""SELECT 1 FROM "{tabla}" WHERE """, filtro, """ ORDER BY "Id" FOR SHARE""");
+        await dbContext.Database.ExecuteSqlAsync(retener, cancellationToken);
+        return true;
     }
+
+    private static FormattableString Componer(string antes, FormattableString filtro, string despues) =>
+        FormattableStringFactory.Create(antes + filtro.Format + despues, filtro.GetArguments());
 
     /// <summary>EF envuelve el error transitorio cuando el contexto no tiene estrategia de reintentos.</summary>
     private static bool EsEsperaAgotada(Exception? excepcion) =>

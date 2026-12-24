@@ -13,7 +13,8 @@ namespace CaeManager.Application.Comunicaciones;
 /// <b>En cada intento</b>, dentro de una sola transacción (<see cref="ITransaccionDeComando"/>) y por este orden:
 /// <list type="number">
 /// <item>retiene las delegaciones y asignaciones que dan acceso a la cuenta (<see cref="IBloqueoAccesoEfectivo"/>). Si alguien
-/// las está retirando, espera, con un tope;</item>
+/// las está retirando, espera, con un tope; si la retirada espera a su vez a otra escritura, pasa ella antes y aquí se pide
+/// reintentar;</item>
 /// <item>descarta lo memoizado sobre quién ve qué y vuelve a acotar Comunicaciones si el Tenant activo es solo Inbound
 /// (<see cref="MemoriasDeAutorizacion"/>). Va después de retener: lo leído antes de la espera es de antes de la retirada;</item>
 /// <item>relee cada conversación y comprueba su visibilidad (<see cref="AlcanceDeMensajesDeConversacion.CargarActualAsync"/>),

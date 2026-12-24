@@ -53,6 +53,7 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
     private const string PorSalidaDelEquipo = "Salida del Gestor CAE del equipo";
     private const string PorOperacionDelCoordinador = "Asignación de Operación de un Coordinador CAE sin cartera";
     private const string PorAsignacionHeredada = "Asignación de acceso heredada";
+    private const string PorDelegacionDeOtraOrganizacion = "Delegación de otra organización, con la asignación de acceso heredada";
     private const string PorSoporte = "Revocación por Soporte TALVEG";
 
     /// <summary>Muy por encima del tope de espera del bloqueo, para que lo que se cuelgue falle aquí.</summary>
@@ -63,6 +64,8 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
     private readonly Guid _gestorDelEquipo = Guid.NewGuid();
     private readonly Guid _quienRetira = Guid.NewGuid();
     private Guid _operador;
+    /// <summary>La organización de la delegación que se retira: el Operador CAE externo, salvo en <see cref="PorDelegacionDeOtraOrganizacion"/>.</summary>
+    private Guid _organizacionDelegada;
     private Guid _propietario;
     private Guid _clienteEmpresarial;
     private Guid _hilo;
@@ -74,7 +77,11 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
 
     public static TheoryData<string> Accesos =>
         new([PorCartera, PorOperacion, PorAcuerdoEntreTenants, PorRevocacionEntera, PorCarteraDelEquipo, PorSalidaDelEquipo,
-            PorOperacionDelCoordinador, PorAsignacionHeredada, PorSoporte]);
+            PorOperacionDelCoordinador, PorAsignacionHeredada, PorDelegacionDeOtraOrganizacion, PorSoporte]);
+
+    /// <summary>Las retiradas que solo esperan por una fila, sin tomar antes el candado de cartera.</summary>
+    public static TheoryData<string> RetiradasPorFila =>
+        new([PorOperacion, PorRevocacionEntera, PorCarteraDelEquipo, PorAsignacionHeredada, PorDelegacionDeOtraOrganizacion, PorSoporte]);
 
     public async Task InitializeAsync()
     {
@@ -85,7 +92,7 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
         var propietario = new Tenant("Tenant propietario de la conversación");
         contexto.Tenants.AddRange(operador, propietario);
         await contexto.SaveChangesAsync();
-        (_operador, _propietario) = (operador.Id, propietario.Id);
+        (_operador, _organizacionDelegada, _propietario) = (operador.Id, operador.Id, propietario.Id);
 
         await using var delTenant = CrearPropietario();
         var cliente = Empresa.CrearComoCliente("Cliente empresarial de prueba", "B10380186", false, null, null);
@@ -150,6 +157,41 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
         (await NotasAsync()).Should().Be(1);
 
         (await AnotarAsync(runtime, quien, _hilo)).Error.Codigo.Should().Be(NoEncontrada, "la retirada se aplicó");
+        (await NotasAsync()).Should().Be(1);
+    }
+
+    /// <summary>
+    /// La retirada en espera pasa antes que las escrituras nuevas: la que llega después no se une a la que ya retiene las filas,
+    /// así que la retirada solo espera a esta.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(RetiradasPorFila))]
+    public async Task Con_una_retirada_en_espera_la_escritura_nueva_no_retiene_y_la_retirada_pasa_antes(string acceso)
+    {
+        var usuario = await SembrarAccesoAsync(acceso);
+        await using var retirada = CrearRuntimeDeRetirada(acceso);
+        await using var primera = CrearRuntime(usuario);
+        await using var segunda = CrearRuntime(usuario);
+        var guardado = new GuardadoQueEspera(primera);
+        var anotarPrimera = AnotarAsync(primera, QuienEscribe(acceso, primera, usuario), _hilo, guardado: guardado);
+        await await Task.WhenAny(guardado.Escrita.Task, anotarPrimera).WaitAsync(Tope);
+        guardado.Escrita.Task.IsCompletedSuccessfully.Should().BeTrue("control: la primera nota está escrita y sin confirmar");
+        var retirar = RetirarAsync(retirada, acceso);
+        await EsperarBloqueadoPorAsync(primera, retirar);
+        var quien = QuienEscribe(acceso, segunda, usuario);
+
+        var nueva = await AnotarAsync(segunda, quien, _hilo).WaitAsync(Tope);
+
+        nueva.EsFallido.Should().BeTrue("la retirada ya esperaba");
+        nueva.Error.Should().Be(BloqueoAccesoEfectivoErrores.EsperaAgotada);
+        (await AQuienesEsperaLaRetiradaAsync(primera)).Should().Equal(
+            [ProcesoDe(primera)], "la retirada sigue esperando solo a la primera");
+        (await NotasAsync()).Should().Be(0, "la primera sigue sin confirmar y la nueva no escribió nada");
+        guardado.Confirmar.SetResult();
+
+        (await anotarPrimera.WaitAsync(Tope)).EsExitoso.Should().BeTrue();
+        await retirar.WaitAsync(Tope);
+        (await AnotarAsync(segunda, quien, _hilo).WaitAsync(Tope)).Error.Codigo.Should().Be(NoEncontrada, "la retirada se aplicó");
         (await NotasAsync()).Should().Be(1);
     }
 
@@ -408,8 +450,8 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
             return await SembrarEquipoAsync(yaIncorporado: true);
 
         await SembrarOperacionExternaAsync(AmbitoAsignacion.Universal, conCartera: acceso != PorOperacionDelCoordinador);
-        if (acceso == PorAsignacionHeredada)
-            await SembrarAsignacionHeredadaAsync();
+        if (acceso is PorAsignacionHeredada or PorDelegacionDeOtraOrganizacion)
+            await SembrarAsignacionHeredadaAsync(deOtraOrganizacion: acceso == PorDelegacionDeOtraOrganizacion);
         if (acceso == PorSoporte)
             await AbrirSesionDeSoporteAsync();
         return new CurrentUserServiceFalso(
@@ -417,14 +459,14 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// En los dos accesos cuyo rol sale de la base, el servicio de producción sobre el mismo contexto que escribe: el doble tendría
+    /// En los accesos cuyo rol sale de la base, el servicio de producción sobre el mismo contexto que escribe: el doble tendría
     /// el rol fijo y la retirada no lo cambiaría.
     /// </summary>
     private ICurrentUserService QuienEscribe(string acceso, CaeManagerDbContext runtime, CurrentUserServiceFalso usuario) => acceso switch
     {
         PorOperacionDelCoordinador => ServicioReal(runtime, Roles.CoordinadorCae, new Seleccion(_propietario, _operacion)),
         // Administrador en su Tenant de origen: aquí el rol lo da la asignación heredada, no el de la sesión.
-        PorAsignacionHeredada => ServicioReal(runtime, Roles.Administrador, new Seleccion(_propietario)),
+        PorAsignacionHeredada or PorDelegacionDeOtraOrganizacion => ServicioReal(runtime, Roles.Administrador, new Seleccion(_propietario)),
         _ => usuario
     };
 
@@ -445,10 +487,23 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
             servicios.AddTechoDeRolSinEncargoSembrado().BuildServiceProvider());
     }
 
-    private async Task SembrarAsignacionHeredadaAsync()
+    /// <param name="deOtraOrganizacion">
+    /// La delegación no es la del Tenant de origen de la cuenta: solo cuenta para ella por su asignación heredada.
+    /// </param>
+    private async Task SembrarAsignacionHeredadaAsync(bool deOtraOrganizacion)
     {
         await using var contexto = CrearPropietario();
-        var delegacion = await contexto.DelegacionesTenant.SingleAsync(d => d.TenantClienteId == _propietario);
+        if (deOtraOrganizacion)
+        {
+            var otra = new Tenant("Otra organización de prueba");
+            contexto.Tenants.Add(otra);
+            contexto.DelegacionesTenant.Add(new DelegacionTenant(otra.Id, _propietario));
+            await contexto.SaveChangesAsync();
+            _organizacionDelegada = otra.Id;
+        }
+
+        var delegacion = await contexto.DelegacionesTenant.SingleAsync(
+            d => d.TenantClienteId == _propietario && d.TenantConsultoraId == _organizacionDelegada);
         contexto.AsignacionesOperadorDelegadoConRevocadas.Add(
             new AsignacionOperadorDelegado(delegacion.Id, _usuario, Roles.GestorCae));
         await contexto.SaveChangesAsync();
@@ -566,7 +621,7 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
                 case PorOperacion or PorOperacionDelCoordinador:
                     (await contexto.AsignacionesOperacion.SingleAsync(o => o.Id == _operacion)).Cerrar(MotivoCierreAsignacion.Revocada, DateTime.UtcNow);
                     break;
-                case PorAcuerdoEntreTenants:
+                case PorAcuerdoEntreTenants or PorDelegacionDeOtraOrganizacion:
                     await DesactivarDelegacionAsync(contexto);
                     break;
                 case PorRevocacionEntera:
@@ -607,7 +662,8 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
     private async Task DesactivarDelegacionAsync(CaeManagerDbContext contexto)
     {
         var delegaciones = new DelegacionTenantRepository(contexto);
-        var id = await contexto.DelegacionesTenant.Where(d => d.TenantClienteId == _propietario).Select(d => d.Id).SingleAsync();
+        var id = await contexto.DelegacionesTenant
+            .Where(d => d.TenantClienteId == _propietario && d.TenantConsultoraId == _organizacionDelegada).Select(d => d.Id).SingleAsync();
         (await delegaciones.BloquearYReleerAsync(id)).Should().BeTrue("control: la delegación existe");
         (await delegaciones.ObtenerPorIdAsync(id))!.Desactivar();
     }
@@ -672,7 +728,7 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
     /// <summary>Hasta que alguna sesión espere a la de <paramref name="quienRetiene"/>. Si <paramref name="quienEspera"/> termina antes, no esperó.</summary>
     private async Task EsperarBloqueadoPorAsync(CaeManagerDbContext quienRetiene, Task quienEspera)
     {
-        var retiene = ((NpgsqlConnection)quienRetiene.Database.GetDbConnection()).ProcessID;
+        var retiene = ProcesoDe(quienRetiene);
         await using var observador = CrearPropietario();
         for (var limite = DateTime.UtcNow + Tope; DateTime.UtcNow < limite; await Task.Delay(25))
         {
@@ -688,6 +744,21 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
 
         throw new Xunit.Sdk.XunitException("Nadie esperó a la transacción que retiene las filas.");
     }
+
+    /// <summary>Todas las sesiones a las que espera quien espera a <paramref name="quienRetiene"/>.</summary>
+    private async Task<List<int>> AQuienesEsperaLaRetiradaAsync(CaeManagerDbContext quienRetiene)
+    {
+        var retiene = ProcesoDe(quienRetiene);
+        await using var observador = CrearPropietario();
+        return await observador.Database.SqlQuery<int>(
+            $"""
+            SELECT DISTINCT retiene.pid AS "Value"
+            FROM pg_stat_activity espera CROSS JOIN LATERAL unnest(pg_blocking_pids(espera.pid)) AS retiene(pid)
+            WHERE {retiene} = ANY(pg_blocking_pids(espera.pid))
+            """).ToListAsync();
+    }
+
+    private static int ProcesoDe(CaeManagerDbContext contexto) => ((NpgsqlConnection)contexto.Database.GetDbConnection()).ProcessID;
 
     private static async Task<string> TopeDeEsperaAsync(CaeManagerDbContext contexto) =>
         await contexto.Database.SqlQuery<string>($"""SELECT current_setting('lock_timeout') AS "Value" """).SingleAsync();

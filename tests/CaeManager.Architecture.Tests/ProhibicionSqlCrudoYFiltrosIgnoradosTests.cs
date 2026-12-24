@@ -840,8 +840,12 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // Acceso vigente al guardar: SELECT … FOR SHARE, sin equivalente en EF Core, de las filas que dan acceso a la cuenta
         // (delegaciones, sus asignaciones, Asignaciones de Operación y de Cartera). Son catálogos sin filtro global: cada
         // sentencia va parametrizada y acotada al Tenant propietario activo, la RLS de la conexión la acota además, no devuelve
-        // filas al código y exige una transacción abierta.
-        [("src/CaeManager.Infrastructure/Persistence/BloqueoAccesoEfectivo.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 4,
+        // filas al código y exige una transacción abierta. Las cuatro tablas pasan por la misma línea: lo único que se compone
+        // como texto es el nombre de la tabla, constante en la propia clase.
+        [("src/CaeManager.Infrastructure/Persistence/BloqueoAccesoEfectivo.cs", "await dbContext.Database.ExecuteSqlAsync(retener, cancellationToken);")] = 1,
+        // Y antes de cada una, si alguien espera ya para cambiar una de esas mismas filas (pg_locks, sin equivalente en EF Core):
+        // la retirada en espera pasa antes que las escrituras nuevas. Mismo filtro, mismos parámetros y misma RLS; devuelve un booleano.
+        [("src/CaeManager.Infrastructure/Persistence/BloqueoAccesoEfectivo.cs", "if ((await dbContext.Database.SqlQuery<bool>(hayRetiradaEnEspera).ToListAsync(cancellationToken)).Single())")] = 1,
 
         // D1 de cobros (2026-11-04): mismo candado de asesoramiento, por Tenant y por
         // Subscription de Stripe, entre el webhook, el alta manual y la resincronización.
