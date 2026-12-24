@@ -177,6 +177,7 @@ public class PresentesEnPorteriaTests : BunitContext
     [Theory]
     [InlineData("lucia", "Lucía Ferrer Gil")]
     [InlineData("FERRER", "Lucía Ferrer Gil")]
+    [InlineData("gil lucia", "Lucía Ferrer Gil")]
     [InlineData("  area ", "Pau Serra Vidal")]
     public async Task Busca_por_nombre_o_Empresa_en_lo_ya_recibido_sin_mirar_tildes_ni_mayusculas(string texto, string encontrado)
     {

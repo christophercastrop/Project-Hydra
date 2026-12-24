@@ -246,9 +246,10 @@
 
     private List<PresenteAhoraDto> Visibles(IReadOnlyList<PresenteAhoraDto> presentes)
     {
-        var texto = _busqueda.Trim();
+        // Todas las palabras, en cualquier orden: quien busca puede escribir antes el apellido.
+        var palabras = _busqueda.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         return presentes
-            .Where(p => texto.Length == 0 || TextoDeBusqueda.Contiene(p.Trabajador, texto) || TextoDeBusqueda.Contiene(p.EmpresaContratista, texto))
+            .Where(p => palabras.All(x => TextoDeBusqueda.Contiene(p.Trabajador, x) || TextoDeBusqueda.Contiene(p.EmpresaContratista, x)))
             .ToList();
     }
 
