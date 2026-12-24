@@ -3,7 +3,7 @@ using System.Collections.Concurrent;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using CaeManager.Application.Common;
-using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerCriterioAceptacionInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerLecturaInbound;
 using CaeManager.Domain.Common;
 using CaeManager.Web.Components.DesignSystem;
