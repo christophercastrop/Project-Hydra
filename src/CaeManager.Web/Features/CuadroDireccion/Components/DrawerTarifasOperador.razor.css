@@ -21,6 +21,7 @@
 .tarifas-precio:focus-within { outline: var(--border-focus); outline-offset: 2px; }
 .tarifas-precio[data-invalido="true"] { border-color: var(--color-danger-500); }
 .tarifas-precio input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font-size: 15px; line-height: 20px; font-weight: 500; color: var(--color-text); }
+.tarifas-precio input:focus-visible { box-shadow: none; }
 .tarifas-precio input:disabled { opacity: .55; }
 .tarifas-precio span { font-size: 13px; line-height: 16px; font-weight: 500; color: var(--color-text-muted); }
 .tarifas-error { font-size: 12px; line-height: 16px; color: var(--color-danger-700); }
