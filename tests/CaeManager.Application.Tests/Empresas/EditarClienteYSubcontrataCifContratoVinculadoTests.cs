@@ -57,6 +57,22 @@ public class EditarClienteYSubcontrataCifContratoVinculadoTests
     [Theory]
     [InlineData(Cliente)]
     [InlineData(Subcontrata)]
+    public async Task El_CIF_de_una_subcontratista_de_un_contrato_con_limites_se_rechaza_sin_guardar(string comando)
+    {
+        var empresa = Editable(comando);
+        var puerto = new UsoCifEmpresaContratistaEnMemoria(ConSubcontratistaYLimite(empresa.Id));
+
+        var resultado = await Ejecutar(comando, empresa, puerto, CifNuevo);
+
+        resultado.Error!.Codigo.Should().Be("Empresa.CifDeSubcontratistaConLimite");
+        resultado.Error.Mensaje.Should().Contain("quita sus límites").And.NotContainAny("Tenant", "TEC", "TCE", "Inbound");
+        _unidad.VecesGuardado.Should().Be(0);
+        empresa.Cif.Should().Be(CifActual);
+    }
+
+    [Theory]
+    [InlineData(Cliente)]
+    [InlineData(Subcontrata)]
     public async Task Con_el_contrato_vinculado_finalizado_el_CIF_se_cambia(string comando)
     {
         var empresa = Editable(comando);
@@ -224,6 +240,15 @@ public class EditarClienteYSubcontrataCifContratoVinculadoTests
                 .Handle(new EditarSubcontrataCommand(empresa.Id, razonSocial, cif, [], [], versionVista), default),
             _ => throw new ArgumentOutOfRangeException(nameof(comando)),
         };
+    }
+
+    /// <summary>Un contrato vinculado y con límite de otra Empresa contratista, con <paramref name="empresaId"/> de subcontratista.</summary>
+    internal static ContratoAcceso ConSubcontratistaYLimite(Guid empresaId)
+    {
+        var contrato = ContratoVinculado(Guid.NewGuid());
+        contrato.AnadirParticipacion(empresaId, Hoy.AddDays(-10), participacionPadreId: contrato.Participaciones.Single().Id);
+        typeof(ContratoAcceso).GetProperty(nameof(ContratoAcceso.CupoTrabajadores))!.SetValue(contrato, 5);
+        return contrato;
     }
 
     /// <summary>Un contrato de acceso activo de <paramref name="empresaId"/> como Empresa contratista, ya vinculado.</summary>

@@ -85,6 +85,22 @@ public partial class PuertaLineaInboundBajoRuntimeTests
     }
 
     [Fact]
+    public async Task Renovar_el_contrato_general_hasta_solaparse_con_el_siguiente_se_rechaza_sin_cambiar_nada()
+    {
+        var e = await SembrarEscenarioAsync();
+        var hoy = DiaDeNegocio.Hoy();
+        var general = (await DarDeAltaAsync(Alta(e, e.Moncayo) with { FechaFin = hoy.AddDays(30), ComoContratoGeneral = true })).Valor;
+        var siguiente = await DarDeAltaAsync(Alta(e, e.Ebro) with { FechaInicio = hoy.AddDays(31), ComoContratoGeneral = true });
+        siguiente.EsExitoso.Should().BeTrue(Codigo(siguiente));
+
+        var renovado = await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id],
+            new RenovarContratoAccesoCommand(general, hoy.AddDays(60), await VersionAsync(general)));
+
+        renovado.Error.Codigo.Should().Be(ContratoAccesoErrores.GeneralYaExiste.Codigo);
+        (await FilasAsync()).Single(c => c.Id == general).FechaFin.Should().Be(hoy.AddDays(30));
+    }
+
+    [Fact]
     public async Task El_segundo_contrato_en_el_mismo_Centro_necesita_nombre_y_no_lo_puede_perder()
     {
         var e = await SembrarEscenarioAsync();
