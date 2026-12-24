@@ -229,8 +229,78 @@ public class IncidenteSeguridadPlataformaTests : BunitContext
 
         reintento.Click();
 
-        cut.WaitForAssertion(() => _mediador.PrimerosAvisos.Should().ContainSingle());
+        cut.WaitForAssertion(() => cut.Find("[data-testid=paso-primer-aviso]"));
+        _mediador.PrimerosAvisos.Should().BeEmpty("el primer clic solo muestra el texto");
+        cut.FindAll("textarea").Should().NotBeEmpty();
+        cut.FindAll("button.boton-primario").Should().ContainSingle();
+
+        cut.Find("[data-testid=enviar-paso]").Click();
+
+        cut.WaitForAssertion(() => _mediador.PrimerosAvisos.Should().ContainSingle()
+            .Which.Should().Be(new ConfirmarYEnviarPrimerAvisoCommand(_mediador.Vista!.Incidente.Id, BorradorPrimer)));
         _mediador.Completas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Desde_el_reintento_del_primer_aviso_se_puede_volver_a_la_notificacion_completa_sin_enviar()
+    {
+        _mediador.Vista = Vista(EstadoIncidenteSeguridad.Confirmado, DateTime.UtcNow.AddHours(-1),
+            enviosPrimerAviso: EstadoEnvioAvisoIncidenteSeguridad.Fallido);
+        var cut = Pagina();
+        cut.WaitForAssertion(() => cut.Find("[data-testid=reintentar-primer-aviso]"));
+
+        cut.Find("[data-testid=reintentar-primer-aviso]").Click();
+        cut.WaitForAssertion(() => cut.Find("[data-testid=volver-a-completa]"));
+        cut.Find("[data-testid=volver-a-completa]").Click();
+
+        cut.WaitForAssertion(() => cut.Find("[data-testid=paso-notificacion-completa]"));
+        _mediador.PrimerosAvisos.Should().BeEmpty();
+        _mediador.Completas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Con_envios_fallidos_el_formulario_dice_que_se_repiten_con_el_texto_del_primer_intento()
+    {
+        _mediador.Vista = Vista(EstadoIncidenteSeguridad.Confirmado, DateTime.UtcNow.AddHours(-1),
+            enviosPrimerAviso: EstadoEnvioAvisoIncidenteSeguridad.Fallido);
+        var cut = Pagina();
+        cut.WaitForAssertion(() => cut.Find("[data-testid=reintentar-primer-aviso]"));
+        cut.FindAll("[data-testid=fallidos-texto-original]").Should().BeEmpty("la notificación completa no tiene envíos fallidos");
+
+        cut.Find("[data-testid=reintentar-primer-aviso]").Click();
+
+        cut.WaitForAssertion(() => cut.Find("[data-testid=fallidos-texto-original]").TextContent.Trim().Should().Be(
+            "Los envíos que fallaron se repiten con el texto del primer intento. Los cambios solo llegan a destinatarios nuevos."));
+    }
+
+    [Fact]
+    public void Con_la_notificacion_completa_fallida_su_formulario_tambien_lo_dice()
+    {
+        var vista = Vista(EstadoIncidenteSeguridad.Confirmado, DateTime.UtcNow.AddHours(-1),
+            enviosPrimerAviso: EstadoEnvioAvisoIncidenteSeguridad.Enviado);
+        var fallida = vista.Incidente.Envios[0] with
+        {
+            Id = Guid.NewGuid(),
+            Plantilla = PlantillaAvisoIncidenteSeguridad.NotificacionCompleta,
+            Estado = EstadoEnvioAvisoIncidenteSeguridad.Fallido,
+            EnviadoEnUtc = null,
+        };
+        _mediador.Vista = vista with { Incidente = vista.Incidente with { Envios = [.. vista.Incidente.Envios, fallida] } };
+
+        var cut = Pagina();
+
+        cut.WaitForAssertion(() => cut.Find("[data-testid=paso-notificacion-completa] [data-testid=fallidos-texto-original]"));
+    }
+
+    [Fact]
+    public void Sin_envios_fallidos_el_formulario_no_habla_del_primer_intento()
+    {
+        _mediador.Vista = Vista(EstadoIncidenteSeguridad.Sospechado, confirmadoEnUtc: null);
+
+        var cut = Pagina();
+
+        cut.WaitForAssertion(() => cut.Find("[data-testid=paso-primer-aviso]"));
+        cut.FindAll("[data-testid=fallidos-texto-original]").Should().BeEmpty();
     }
 
     [Fact]

@@ -7,7 +7,8 @@
 @attribute [Authorize]
 @* Página del incidente de seguridad (aviso de violaciones, incremento 3b): el enlace de la alerta lleva aquí.
    El Actor de Plataforma TALVEG decide (confirmar y enviar el primer aviso, pedir más tiempo o descartar) y,
-   tras confirmar, envía la notificación completa. Nada se envía solo: cada envío sale de un clic. La página
+   tras confirmar, envía la notificación completa. Nada se envía solo: cada envío sale de un clic en el botón de
+   envío del formulario que muestra su texto. La página
    no es el enforcement: la consulta falla sin concesión AdminPlataforma global, los comandos exigen además
    segundo factor activo y superado en la sesión, y la RLS y las funciones de la base repiten la comprobación. *@
 @using CaeManager.Application.Seguridad.Incidentes.Aviso
@@ -104,9 +105,10 @@
 
         @* Un solo paso a la vista y un solo primario: el del paso vigente (primer aviso hasta que haya un intento
            hacia algún destinatario; después, la notificación completa, con el reintento del primer aviso como
-           secundario mientras no haya salido a todos). El botón es el mismo; cambian su texto y su comando, así
+           secundario mientras no haya salido a todos). El secundario no envía: muestra el formulario del primer
+           aviso en el lugar del paso vigente. El botón de envío es el mismo; cambian su texto y su comando, así
            que la superficie nunca pinta dos primarios ni se queda sin el suyo. *@
-        @if (PasoVigente() is var paso && paso != PasoAviso.Ninguno)
+        @if (PasoMostrado() is var paso && paso != PasoAviso.Ninguno)
         {
             var esPrimerAviso = paso == PasoAviso.PrimerAviso;
             <section class="incidente-bloque incidente-paso" aria-labelledby="titulo-paso"
@@ -131,17 +133,26 @@
                     <p class="incidente-ayuda" data-testid="aviso-texto-comun">@Textos["TextoComunAyuda"]</p>
                     <FormularioContenidoAviso Contenido="_completa" ConConsecuencias="true" Textos="Textos" ContenidoCambiado="AlCambiarBorrador" />
                 }
+                @if (HayEnviosFallidos(esPrimerAviso ? PlantillaAvisoIncidenteSeguridad.PrimerAviso : PlantillaAvisoIncidenteSeguridad.NotificacionCompleta))
+                {
+                    <p class="incidente-aviso" data-testid="fallidos-texto-original">@Textos["FallidosConTextoOriginal"]</p>
+                }
                 <div class="incidente-acciones">
                     <Boton Variante="VarianteBoton.Primario" data-testid="enviar-paso"
                            Deshabilitado="@(_procesando || _vista.MotivoParaNoDecidir is not null || (!esPrimerAviso && Pendientes().Count > 0))"
-                           Cargando="@_procesando" OnClick="EnviarPasoVigenteAsync">
+                           Cargando="@_procesando" OnClick="EnviarPasoMostradoAsync">
                         @TextoEnviar(paso, incidente.Estado)
                     </Boton>
                     @if (!esPrimerAviso && PrimerAvisoPendiente())
                     {
                         <Boton Variante="VarianteBoton.Secundario" data-testid="reintentar-primer-aviso"
                                Deshabilitado="@(_procesando || _vista.MotivoParaNoDecidir is not null)"
-                               OnClick="ReintentarPrimerAvisoAsync">@Textos["BotonReintentarPrimerAvisoSecundario"]</Boton>
+                               OnClick="MostrarReintentoPrimerAviso">@Textos["BotonReintentarPrimerAvisoSecundario"]</Boton>
+                    }
+                    @if (esPrimerAviso && PasoVigente() == PasoAviso.NotificacionCompleta)
+                    {
+                        <Boton Variante="VarianteBoton.Secundario" data-testid="volver-a-completa" Deshabilitado="@_procesando"
+                               OnClick="VolverALaCompleta">@Textos["BotonVolverACompleta"]</Boton>
                     }
                     @if (esPrimerAviso && incidente.Estado == EstadoIncidenteSeguridad.Sospechado)
                     {

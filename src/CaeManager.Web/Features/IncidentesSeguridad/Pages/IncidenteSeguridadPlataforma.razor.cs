@@ -49,7 +49,7 @@ public partial class IncidenteSeguridadPlataforma : CaeManager.Web.Components.Pa
 
     private VistaIncidenteSeguridad? _vista;
     private BorradorAvisoIncidente _primerAviso = new(), _completa = new();
-    private bool _cargando = true, _procesando, _descartando, _borradoresCargados;
+    private bool _cargando = true, _procesando, _descartando, _borradoresCargados, _reintentandoPrimerAviso;
     private string? _error, _errorCarga, _errorMotivo, _errorDescarte;
     private string _motivo = "";
     private Timer? _reloj;
@@ -195,8 +195,25 @@ public partial class IncidenteSeguridadPlataforma : CaeManager.Web.Components.Pa
         _vista?.Incidente.Estado == EstadoIncidenteSeguridad.Confirmado
         && !TodoEnviado(PlantillaAvisoIncidenteSeguridad.PrimerAviso);
 
-    private Task ReintentarPrimerAvisoAsync() =>
-        EnviarAsync(() => Mediator.Send(new ConfirmarYEnviarPrimerAvisoCommand(IncidenteId, _primerAviso.AContenido())));
+    /// <summary>
+    /// El paso cuyo formulario está a la vista: el vigente o, si se ha pedido reintentar el primer aviso desde la
+    /// notificación completa y sigue pendiente, el del primer aviso.
+    /// </summary>
+    private PasoAviso PasoMostrado()
+    {
+        var vigente = PasoVigente();
+        return _reintentandoPrimerAviso && vigente == PasoAviso.NotificacionCompleta && PrimerAvisoPendiente()
+            ? PasoAviso.PrimerAviso
+            : vigente;
+    }
+
+    private void MostrarReintentoPrimerAviso() => _reintentandoPrimerAviso = true;
+
+    private void VolverALaCompleta() => _reintentandoPrimerAviso = false;
+
+    /// <summary>El reintento de un envío fallido repite el texto guardado en su primer intento, no el del formulario.</summary>
+    private bool HayEnviosFallidos(PlantillaAvisoIncidenteSeguridad plantilla) =>
+        _vista?.Incidente.Envios.Any(e => e.Plantilla == plantilla && e.Estado == EstadoEnvioAvisoIncidenteSeguridad.Fallido) == true;
 
     private string TextoEnviar(PasoAviso paso, EstadoIncidenteSeguridad estado) => paso switch
     {
@@ -205,7 +222,7 @@ public partial class IncidenteSeguridadPlataforma : CaeManager.Web.Components.Pa
         _ => Textos["BotonEnviarCompleta"],
     };
 
-    private Task EnviarPasoVigenteAsync() => PasoVigente() switch
+    private Task EnviarPasoMostradoAsync() => PasoMostrado() switch
     {
         PasoAviso.PrimerAviso =>
             EnviarAsync(() => Mediator.Send(new ConfirmarYEnviarPrimerAvisoCommand(IncidenteId, _primerAviso.AContenido()))),
@@ -239,6 +256,7 @@ public partial class IncidenteSeguridadPlataforma : CaeManager.Web.Components.Pa
                 _error = Textos["EnvioCorrecto", resumen.Enviados + resumen.YaEnviados] + sinDestinatario;
             else
                 ToastService.Mostrar(Textos["EnvioCorrecto", resumen.Enviados + resumen.YaEnviados], TonoToast.Exito);
+            _reintentandoPrimerAviso = false;
             await CargarAsync();
         }
         catch

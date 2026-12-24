@@ -26,6 +26,8 @@
   <data name="PrimerAvisoAyuda" xml:space="preserve"><value>Revisa el texto. Al confirmar, el incidente queda confirmado y el aviso se envía a cada organización afectada. Nada se envía sin este clic.</value></data>
   <data name="BotonReintentarPrimerAviso" xml:space="preserve"><value>Reintentar los envíos pendientes</value></data>
   <data name="BotonReintentarPrimerAvisoSecundario" xml:space="preserve"><value>Reintentar el primer aviso</value></data>
+  <data name="BotonVolverACompleta" xml:space="preserve"><value>Volver a la notificación completa</value></data>
+  <data name="FallidosConTextoOriginal" xml:space="preserve"><value>Los envíos que fallaron se repiten con el texto del primer intento. Los cambios solo llegan a destinatarios nuevos.</value></data>
   <data name="TextoComunAyuda" xml:space="preserve"><value>Este mismo texto lo recibe cada organización afectada: no incluyas datos ni el nombre de otra.</value></data>
   <data name="PrimerAvisoPendienteAyuda" xml:space="preserve"><value>El primer aviso no ha llegado a todos los destinatarios. Puedes reintentarlo aquí mismo; no hace falta esperar a la notificación completa.</value></data>
   <data name="BotonConfirmarYEnviar" xml:space="preserve"><value>Confirmar y enviar el primer aviso</value></data>
