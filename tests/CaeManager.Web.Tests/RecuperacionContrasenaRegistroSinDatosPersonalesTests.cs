@@ -88,6 +88,37 @@ public class RecuperacionContrasenaRegistroSinDatosPersonalesTests
             Fuga, Fuga.ToUpperInvariant(), "fuga", MensajeDelError, "El SMTP rechazó", "usuario desconocido", "Correo.Rechazado");
     }
 
+    /// <summary>El resultado fallido del remitente real, sin excepción de por medio, también devuelve la plaza de la cuenta.</summary>
+    [Fact]
+    public async Task El_envio_fallido_recorrido_por_el_procesador_real_devuelve_la_plaza()
+    {
+        var correo = new EnvioQueFalla(Result.Fallo(Error.Crear("Correo.Rechazado", "El correo no está disponible.")));
+        var proveedor = new ServiceCollection()
+            .AddScoped<UserManager<ApplicationUser>>(_ => new UsuarioExistente(Correo))
+            .AddScoped<IEmailService>(_ => correo)
+            .BuildServiceProvider();
+        var servicio = new RecuperacionContrasena(
+            proveedor.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System, new RegistroQueCapturaTodo<RecuperacionContrasena>());
+
+        await servicio.StartAsync(CancellationToken.None);
+        try
+        {
+            var limite = DateTime.UtcNow.AddSeconds(10);
+            while (correo.Envios <= LimiteSolicitudesPorCuenta.MaximoPorVentana && DateTime.UtcNow < limite)
+            {
+                servicio.Solicitar(Correo, Base);
+                await Task.Delay(10);
+            }
+        }
+        finally
+        {
+            await servicio.StopAsync(CancellationToken.None);
+        }
+
+        correo.Envios.Should().BeGreaterThan(LimiteSolicitudesPorCuenta.MaximoPorVentana,
+            "tras tres envíos fallidos la cuenta puede volver a pedir el enlace");
+    }
+
     private sealed class EnvioQueFalla(Result resultado) : IEmailService
     {
         public int Envios { get; private set; }

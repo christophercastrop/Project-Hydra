@@ -43,7 +43,7 @@
 
         <div class="composer-fallback">
             <CampoTexto Etiqueta="Correo del contacto" Placeholder="cliente@empresa.com" Valor="@EmailFallback" ValorChanged="v => EmailFallbackChanged.InvokeAsync(v)" />
-            <CampoTextarea Valor="@Texto" ValorChanged="v => TextoChanged.InvokeAsync(v)" Filas="3" Placeholder="Escribe tu mensaje…" />
+            <CampoTextarea EtiquetaAccesible="@TextosAccesibles["EtiquetaMensajeContinuacionCorreo"]" Valor="@Texto" ValorChanged="v => TextoChanged.InvokeAsync(v)" Filas="3" Placeholder="Escribe tu mensaje…" />
             <div class="composer-acciones">
                 <Boton Variante="VarianteBoton.Primario" Cargando="Enviando" Deshabilitado="@((string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0 || EnvioBloqueado) || string.IsNullOrWhiteSpace(EmailFallback))"
                        OnClick="() => OnEnviarFallbackCorreo.InvokeAsync()">
@@ -111,7 +111,7 @@
                 }
             </div>
 
-            <CampoTextarea @ref="_campoCorreo" Valor="@Texto" ValorChanged="v => TextoChanged.InvokeAsync(v)" Filas="4" Placeholder="Escribe tu respuesta…" />
+            <CampoTextarea @ref="_campoCorreo" EtiquetaAccesible="@TextosAccesibles["EtiquetaRespuestaCorreo"]" Valor="@Texto" ValorChanged="v => TextoChanged.InvokeAsync(v)" Filas="4" Placeholder="Escribe tu respuesta…" />
 
             @if (AdjuntosPendientes.Count > 0)
             {

@@ -51,7 +51,10 @@ public record DocumentoDetalleDto(
     // con el Id del que lo sustituyó, para que la pantalla diga «sustituido por…» y lleve al vigente. Nulos si el
     // documento sigue en uso. Opcionales y al final: ningún productor cambia.
     Guid? SustitutoId = null,
-    DateTime? SustituidoEn = null);
+    DateTime? SustituidoEn = null,
+    // Solo en tipos con vencimiento automático: la fecha del documento que llega antes que la calculada. La ficha la
+    // precarga para poder corregirla o vaciarla.
+    DateOnly? FechaVencimientoPropia = null);
 
 public class ObtenerDocumentoPorIdQueryHandler(IDocumentosQueryContext documentosContext, IEmpresasQueryContext empresasContext, IProyectosQueryContext proyectosContext, ITiposDocumentoQueryContext tiposDocumentoContext, ITrabajadoresQueryContext trabajadoresContext, IVehiculosQueryContext vehiculosContext, IAlcanceDatosService alcanceDatos)
     : IRequestHandler<ObtenerDocumentoPorIdQuery, DocumentoDetalleDto?>, IVisibilidadFichaDeAuditoria
@@ -100,6 +103,7 @@ public class ObtenerDocumentoPorIdQueryHandler(IDocumentosQueryContext documento
             {
                 t.Nombre,
                 t.AplicaVencimientoAutomatico,
+                t.VigenciaMeses,
                 t.Descripcion,
                 t.CriteriosValidacion,
                 t.SeSolicitaA,
@@ -178,6 +182,10 @@ public class ObtenerDocumentoPorIdQueryHandler(IDocumentosQueryContext documento
             tipoDocumento.Descripcion, tipoDocumento.CriteriosValidacion, tipoDocumento.SeSolicitaA, tipoDocumento.Observaciones,
             documento.Version, tipoDocumento.PerfilDocumentoOficial, documento.EmpresaId, documento.TrabajadorId,
             NombreArchivoDocumento.Suelto(nombreEnArchivo, tipoDocumento.Nombre, documento.FechaEmision, anteriores + 1),
-            documento.SustituidoPorDocumentoId, documento.SustituidoEnUtc);
+            documento.SustituidoPorDocumentoId, documento.SustituidoEnUtc,
+            tipoDocumento.AplicaVencimientoAutomatico
+                ? CalculadoraEstadoDocumento.FechaVencimientoPropia(
+                    documento.FechaEmision, documento.FechaVencimiento, tipoDocumento.VigenciaMeses)
+                : null);
     }
 }

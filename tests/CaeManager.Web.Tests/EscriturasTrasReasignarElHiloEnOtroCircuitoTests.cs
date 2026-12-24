@@ -828,6 +828,7 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
             ((IServiceCollection)servicios).Add(registro);
         servicios.AddSingleton<IUnitOfWork>(circuito);
         servicios.AddSingleton<ITransaccionDeComando>(new TransaccionQueVaciaElContexto(circuito));
+        servicios.AddSingleton<IBloqueoAccesoEfectivo, SinRetenerElAcceso>();
         servicios.AddSingleton<IDescarteCambiosPendientes>(circuito);
         servicios.AddSingleton<IConversacionRepository>(new ConversacionRepository(circuito));
         servicios.AddSingleton<IPropuestaRecordatorioConversacionRepository>(new PropuestaRecordatorioConversacionRepository(circuito));
@@ -891,6 +892,13 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
             new(await cuenta.ObtenerUsuarioActualIdAsync(), null, TipoViaAcceso.Normal, null);
 
         public ActorAuditoria? ObtenerSiYaEstaResuelto() => null;
+    }
+
+    /// <summary>SQLite no tiene FOR SHARE ni candados. Lo que retiene la real lo mide <c>EscrituraConVisibilidadBajoRlsTests</c>.</summary>
+    private sealed class SinRetenerElAcceso : IBloqueoAccesoEfectivo
+    {
+        public Task<Result<EquipoBloqueado>> BloquearAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Exito(new EquipoBloqueado(null, new HashSet<Guid>())));
     }
 
     /// <summary>

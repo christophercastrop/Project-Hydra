@@ -11,7 +11,8 @@
 }
 
 .vz-aside:focus-visible {
-    outline: none;
+    outline: var(--border-focus);
+    outline-offset: -2px;
 }
 
 .vz-sec {

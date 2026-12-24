@@ -127,6 +127,13 @@
     background-color: var(--color-surface-hover);
 }
 
+.menu-acciones-panel ::deep .menu-acciones-item:disabled,
+.menu-acciones-panel ::deep .menu-acciones-item:disabled:hover {
+    background: none;
+    cursor: not-allowed;
+    opacity: 0.55;
+}
+
 /* Pastilla: el panel cae bajo la pastilla, no hacia la izquierda (la primera se saldría de la pantalla). */
 .menu-acciones-panel-izquierda {
     left: 0;

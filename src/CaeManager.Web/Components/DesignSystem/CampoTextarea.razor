@@ -12,6 +12,7 @@
               rows="@Filas"
               placeholder="@Placeholder"
               disabled="@Deshabilitado"
+              aria-label="@(string.IsNullOrWhiteSpace(Etiqueta) ? EtiquetaAccesible : null)"
               aria-invalid="@(TieneError ? "true" : null)"
               aria-describedby="@(TieneError ? IdMensajeError : null)"
               @oninput="ManejarCambioAsync"
@@ -31,6 +32,9 @@
     private ElementReference _refArea;
 
     [Parameter] public string? Etiqueta { get; set; }
+
+    /// <summary>Nombre accesible cuando no hay etiqueta visible.</summary>
+    [Parameter] public string? EtiquetaAccesible { get; set; }
     [Parameter] public string Valor { get; set; } = string.Empty;
     [Parameter] public EventCallback<string> ValorChanged { get; set; }
     [Parameter] public string? Placeholder { get; set; }

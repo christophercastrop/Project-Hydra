@@ -142,7 +142,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IDis
             "Trabajador bloqueado en un Centro por un requisito de acceso que falta o ya no vale",
             "Trabajadores bloqueados en un Centro por un requisito de acceso que falta o ya no vale"),
         new(nameof(TipoItemBandeja.Urgente), "Por vencer", Contador(TipoItemBandeja.Urgente),
-            "documento a punto de vencer", "documentos a punto de vencer"),
+            "documento por vencer (urgente)", "documentos por vencer (urgente)"),
         new(nameof(TipoItemBandeja.RevisionIa), "Revisión IA", Contador(TipoItemBandeja.RevisionIa),
             "lectura de la IA pendiente de confirmar o corregir", "lecturas de la IA pendientes de confirmar o corregir"),
         new(nameof(TipoItemBandeja.DeteccionPendiente), "Detección de personal", Contador(TipoItemBandeja.DeteccionPendiente),
