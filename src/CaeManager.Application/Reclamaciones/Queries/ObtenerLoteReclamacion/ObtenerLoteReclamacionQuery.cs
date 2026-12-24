@@ -53,11 +53,15 @@ namespace CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacion;
 /// <see cref="IPendientesDeReclamacionService"/>). Falso por defecto: ReclamacionesTab y
 /// los demás llamadores siguen viendo exactamente lo de siempre. Con él, un titular
 /// que solo tiene pendientes sin fecha también aparece.
+///
+/// <paramref name="Seleccion"/> acota el lote a las filas marcadas en un listado
+/// (<see cref="SeleccionDeReclamacion"/>); solo resta sobre el alcance. Nula, el lote de
+/// siempre. No se combina con los demás filtros de entidad.
 /// </summary>
 [AreaDelEncargo("Reclamaciones")]
 public record ObtenerLoteReclamacionQuery(
     Guid? CentroId = null, Guid? ClienteId = null, Guid? TrabajadorId = null, IReadOnlyList<Guid>? TipoDocumentoIds = null,
-    bool IncluirPendientesSinFecha = false)
+    bool IncluirPendientesSinFecha = false, SeleccionDeReclamacion? Seleccion = null)
     : IRequest<IReadOnlyList<LoteReclamacionClienteDto>>;
 
 /// <param name="Destinatarios">
@@ -115,13 +119,15 @@ public class ObtenerLoteReclamacionQueryHandler(
 
         var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
         var hoy = DiaDeNegocio.Hoy();
+        var trabajadores = request.Seleccion?.Acotar(trabajadoresContext.Trabajadores) ?? trabajadoresContext.Trabajadores;
+        var centros = request.Seleccion?.Acotar(centrosContext.Centros) ?? centrosContext.Centros;
 
         var filas = await (
             from documento in documentosContext.Documentos.Reclamables(hoy)
             where documento.TrabajadorId != null
             where request.TrabajadorId == null || documento.TrabajadorId == request.TrabajadorId
             where trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(documento.TrabajadorId!.Value)
-            join trabajador in trabajadoresContext.Trabajadores on documento.TrabajadorId!.Value equals trabajador.Id
+            join trabajador in trabajadores on documento.TrabajadorId!.Value equals trabajador.Id
             // Solo Tipos de ámbito Trabajador: la misma regla con la que el envío revalida (TiposDocumentoReclamablesDeTrabajador).
             join tipoDocumento in TiposDocumentoReclamablesDeTrabajador.De(tiposDocumentoContext.TiposDocumento)
                 on documento.TipoDocumentoId equals tipoDocumento.Id
@@ -129,7 +135,7 @@ public class ObtenerLoteReclamacionQueryHandler(
             // que reutilizan el envío a la Empresa empleadora y el «Reclamable» del Mes (AsignacionesReclamables).
             join asignacion in asignacionesReclamables
                 on trabajador.Id equals asignacion.TrabajadorId
-            join centro in centrosContext.Centros on asignacion.CentroId equals centro.Id
+            join centro in centros on asignacion.CentroId equals centro.Id
             where request.CentroId == null || centro.Id == request.CentroId
             where request.ClienteId == null || centro.ClienteId == request.ClienteId
             where request.TipoDocumentoIds == null || request.TipoDocumentoIds.Contains(tipoDocumento.Id)
@@ -196,9 +202,11 @@ public class ObtenerLoteReclamacionQueryHandler(
         // Lo que se pide sin vencimiento (falta, «Sin confirmar» sin fecha), solo si el llamador lo pide: un titular que solo
         // tiene eso también entra en el lote. Mismo alcance y mismo reparto por Cliente que lo de arriba.
         var pendientesPorCliente = request.IncluirPendientesSinFecha
-            ? (await pendientesDeReclamacion.ListarParaClientesAsync(
-                request.CentroId, request.ClienteId, request.TrabajadorId is { } trabajadorPedido ? [trabajadorPedido] : null,
-                request.TipoDocumentoIds, cancellationToken))
+            ? (request.Seleccion is { } seleccion
+                ? await pendientesDeReclamacion.ListarDeSeleccionParaClientesAsync(seleccion, request.TipoDocumentoIds, cancellationToken)
+                : await pendientesDeReclamacion.ListarParaClientesAsync(
+                    request.CentroId, request.ClienteId, request.TrabajadorId is { } trabajadorPedido ? [trabajadorPedido] : null,
+                    request.TipoDocumentoIds, cancellationToken))
                 .ToDictionary(p => p.TitularId)
             : new Dictionary<Guid, PendientesDeUnTitular>();
 

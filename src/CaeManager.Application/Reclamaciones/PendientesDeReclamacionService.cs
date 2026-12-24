@@ -104,6 +104,17 @@ public interface IPendientesDeReclamacionService
         Guid? empresaId, IReadOnlyList<Guid>? tipoDocumentoIds, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Lo pendiente de documentos de Trabajador de las filas marcadas en un listado, con el mismo reparto y el mismo alcance que
+    /// <see cref="ListarParaClientesAsync"/>: la selección solo resta. Lo que falta en un Centro sin marcar no sale.
+    /// </summary>
+    Task<IReadOnlyList<PendientesDeUnTitular>> ListarDeSeleccionParaClientesAsync(
+        SeleccionDeReclamacion seleccion, IReadOnlyList<Guid>? tipoDocumentoIds, CancellationToken cancellationToken);
+
+    /// <summary>Lo mismo para los documentos de las Empresas marcadas, con el alcance de <see cref="ListarParaEmpresasAsync"/>. Una lista vacía no devuelve nada.</summary>
+    Task<IReadOnlyList<PendientesDeUnTitular>> ListarDeSeleccionParaEmpresasAsync(
+        IReadOnlyList<Guid> empresaIds, IReadOnlyList<Guid>? tipoDocumentoIds, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Revalida lo pedido contra la base para un Cliente empresarial: todo o nada. Un pedido que ya no es pendiente (se subió el
     /// documento, se anotó la vigencia, el Trabajador salió del Centro) hace fallar el conjunto, igual que un documento fuera
     /// de la ventana hace fallar el envío por vencimiento.
@@ -139,8 +150,26 @@ public class PendientesDeReclamacionService(
     private sealed record Par(Guid TrabajadorId, string TrabajadorNombre, Guid CentroId, string CentroNombre, Guid ClienteId, string ClienteNombre,
         TipoContratacion TipoContratacion);
 
-    public async Task<IReadOnlyList<PendientesDeUnTitular>> ListarParaClientesAsync(
+    public Task<IReadOnlyList<PendientesDeUnTitular>> ListarParaClientesAsync(
         Guid? centroId, Guid? clienteId, IReadOnlyCollection<Guid>? trabajadorIds, IReadOnlyList<Guid>? tipoDocumentoIds,
+        CancellationToken cancellationToken) =>
+        ListarDeTrabajadoresAsync(
+            trabajadorIds is null
+                ? trabajadoresContext.Trabajadores
+                : trabajadoresContext.Trabajadores.Where(trabajador => trabajadorIds.Contains(trabajador.Id)),
+            centrosContext.Centros
+                .Where(centro => centroId == null || centro.Id == centroId)
+                .Where(centro => clienteId == null || centro.ClienteId == clienteId),
+            tipoDocumentoIds, cancellationToken);
+
+    public Task<IReadOnlyList<PendientesDeUnTitular>> ListarDeSeleccionParaClientesAsync(
+        SeleccionDeReclamacion seleccion, IReadOnlyList<Guid>? tipoDocumentoIds, CancellationToken cancellationToken) =>
+        ListarDeTrabajadoresAsync(
+            seleccion.Acotar(trabajadoresContext.Trabajadores), seleccion.Acotar(centrosContext.Centros), tipoDocumentoIds, cancellationToken);
+
+    /// <summary>El cálculo común: los Trabajadores y los Centros ya vienen acotados a lo pedido; el alcance se aplica aquí, siempre.</summary>
+    private async Task<IReadOnlyList<PendientesDeUnTitular>> ListarDeTrabajadoresAsync(
+        IQueryable<Trabajador> trabajadores, IQueryable<Centro> centros, IReadOnlyList<Guid>? tipoDocumentoIds,
         CancellationToken cancellationToken)
     {
         var trabajadorIdsVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
@@ -155,14 +184,11 @@ public class PendientesDeReclamacionService(
         var pares = await (
             from asignacion in asignacionesContext.Asignaciones
             where asignacion.FechaBaja == null
-            where trabajadorIds == null || trabajadorIds.Contains(asignacion.TrabajadorId)
             where trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(asignacion.TrabajadorId)
             where centroIdsVisibles == null || centroIdsVisibles.Contains(asignacion.CentroId)
-            join trabajador in trabajadoresContext.Trabajadores on asignacion.TrabajadorId equals trabajador.Id
-            join centro in centrosContext.Centros on asignacion.CentroId equals centro.Id
+            join trabajador in trabajadores on asignacion.TrabajadorId equals trabajador.Id
+            join centro in centros on asignacion.CentroId equals centro.Id
             where centro.GestionCae != ModalidadGestionCae.SinGestionCae
-            where centroId == null || centro.Id == centroId
-            where clienteId == null || centro.ClienteId == clienteId
             where clienteIdsVisibles == null || clienteIdsVisibles.Contains(centro.ClienteId)
             join cliente in empresasContext.Empresas on centro.ClienteId equals cliente.Id
             select new Par(
@@ -222,8 +248,17 @@ public class PendientesDeReclamacionService(
             .OrderBy(t => t.TitularNombre)];
     }
 
-    public async Task<IReadOnlyList<PendientesDeUnTitular>> ListarParaEmpresasAsync(
-        Guid? empresaId, IReadOnlyList<Guid>? tipoDocumentoIds, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<PendientesDeUnTitular>> ListarParaEmpresasAsync(
+        Guid? empresaId, IReadOnlyList<Guid>? tipoDocumentoIds, CancellationToken cancellationToken) =>
+        ListarDeEmpresasAsync(empresaId is { } id ? [id] : null, tipoDocumentoIds, cancellationToken);
+
+    public async Task<IReadOnlyList<PendientesDeUnTitular>> ListarDeSeleccionParaEmpresasAsync(
+        IReadOnlyList<Guid> empresaIds, IReadOnlyList<Guid>? tipoDocumentoIds, CancellationToken cancellationToken) =>
+        empresaIds.Count == 0 ? [] : await ListarDeEmpresasAsync(empresaIds, tipoDocumentoIds, cancellationToken);
+
+    /// <param name="empresaIdsPedidas">Null = todas las del alcance de gestión; con valor, solo esas.</param>
+    private async Task<IReadOnlyList<PendientesDeUnTitular>> ListarDeEmpresasAsync(
+        IReadOnlyList<Guid>? empresaIdsPedidas, IReadOnlyList<Guid>? tipoDocumentoIds, CancellationToken cancellationToken)
     {
         // Alcance de GESTIÓN de Empresas, no de lectura: mismo criterio que ObtenerLoteReclamacionEmpresaQuery.
         var empresaIdsVisibles = await alcanceDatos.ObtenerEmpresaIdsParaGestionAsync(cancellationToken);
@@ -233,7 +268,7 @@ public class PendientesDeReclamacionService(
         var sinConfirmar = await (
             from documento in documentosContext.Documentos.SinConfirmarSinFecha()
             where documento.EmpresaId != null
-            where empresaId == null || documento.EmpresaId == empresaId
+            where empresaIdsPedidas == null || empresaIdsPedidas.Contains(documento.EmpresaId!.Value)
             where empresaIdsVisibles == null || empresaIdsVisibles.Contains(documento.EmpresaId!.Value)
             join tipo in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipo.Id
             where tipo.AmbitoAplicacion == AmbitoAplicacion.Empresa
@@ -249,7 +284,7 @@ public class PendientesDeReclamacionService(
         // un Centro que no marca nada «bloquea el acceso» sigue exigiendo. Solo cuentan los Centros donde la Empresa tiene un
         // Trabajador visible con Asignación activa en un Centro visible (los Centros visibles ya son los de los Clientes empresariales
         // visibles): el alcance del lote de Trabajador. Como en el % del Centro, un voluntario inactivo no hace exigible nada a su Empresa.
-        var presencias = await PresenciasVisiblesDeEmpresasAsync(empresaId, empresaIdsVisibles, cancellationToken);
+        var presencias = await PresenciasVisiblesDeEmpresasAsync(empresaIdsPedidas, empresaIdsVisibles, cancellationToken);
         var ausentes = presencias.Count == 0
             ? []
             : (await calculoEstadoCentro.ObtenerParesDeEmpresaExigidosAsync([.. presencias.Select(p => p.CentroId).Distinct()], cancellationToken))
@@ -295,7 +330,7 @@ public class PendientesDeReclamacionService(
     /// (Trabajador y Centro) y la Empresa en el alcance de gestión. Centros sin gestión CAE fuera.
     /// </summary>
     private async Task<HashSet<(Guid CentroId, Guid EmpresaId)>> PresenciasVisiblesDeEmpresasAsync(
-        Guid? empresaId, IReadOnlyList<Guid>? empresaIdsVisibles, CancellationToken cancellationToken)
+        IReadOnlyList<Guid>? empresaIdsPedidas, IReadOnlyList<Guid>? empresaIdsVisibles, CancellationToken cancellationToken)
     {
         var trabajadorIdsVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
         // Por la extensión, como en ListarParaClientesAsync: la macro de un hilo con Empresa llega aquí, y dentro de una
@@ -308,7 +343,9 @@ public class PendientesDeReclamacionService(
             where trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(asignacion.TrabajadorId)
             where centroIdsVisibles == null || centroIdsVisibles.Contains(asignacion.CentroId)
             join trabajador in trabajadoresContext.Trabajadores on asignacion.TrabajadorId equals trabajador.Id
-            where empresaId == null || trabajador.EmpresaId == empresaId || (trabajador.EmpresaId == null && trabajador.SubcontrataId == empresaId)
+            where empresaIdsPedidas == null
+                || (trabajador.EmpresaId != null && empresaIdsPedidas.Contains(trabajador.EmpresaId.Value))
+                || (trabajador.EmpresaId == null && trabajador.SubcontrataId != null && empresaIdsPedidas.Contains(trabajador.SubcontrataId.Value))
             join centro in centrosContext.Centros on asignacion.CentroId equals centro.Id
             where centro.GestionCae != ModalidadGestionCae.SinGestionCae
             select new { asignacion.CentroId, trabajador.EmpresaId, trabajador.SubcontrataId })
