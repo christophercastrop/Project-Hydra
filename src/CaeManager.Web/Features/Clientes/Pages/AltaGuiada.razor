@@ -317,6 +317,7 @@
                         <div class="alerta-formulario" role="alert">
                             La asignación de <strong>@_ultimoTrabajadorNombre</strong> a @_ultimoCentroNombre no se completó.
                             <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno"
+                                   Cargando="@(_asignacionesEnCurso.Contains(_ultimoTrabajadorId!.Value))"
                                    OnClick="() => AsignarTrabajadorRecienCreadoAsync(_ultimoTrabajadorId!.Value, _ultimoTrabajadorNombre, _ultimoCentroId!.Value)">
                                 Reintentar asignación
                             </Boton>
