@@ -1,0 +1,82 @@
+using System.Text.RegularExpressions;
+using FluentAssertions;
+
+namespace CaeManager.Web.Tests;
+
+/// <summary>
+/// Requerimientos (Empresa contratista) y el listado de Empresas contratistas en pantallas estrechas: cada fila se recoloca como
+/// una ficha con la acción en la primera línea, para que «Subir documento» y el botón de la ficha no queden fuera. bUnit no aplica
+/// CSS: estos tests leen el fichero y fijan las reglas; cómo las pinta un navegador no lo comprueban.
+/// </summary>
+public class ListasInboundEnMovilCssTests
+{
+    private const string Movil = "max-width: 767px";
+
+    private static string Css(params string[] ruta)
+    {
+        var directorio = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directorio is not null && !File.Exists(Path.Combine(directorio.FullName, "CaeManager.slnx")))
+            directorio = directorio.Parent;
+
+        directorio.Should().NotBeNull("hay que encontrar la raíz del repositorio para leer el CSS");
+        return File.ReadAllText(Path.Combine([directorio!.FullName, "src", "CaeManager.Web", "Features", "Inbound", .. ruta]));
+    }
+
+    private static string Requerimientos() => Css("TenantTec", "Pages", "Requerimientos.razor.css");
+
+    private static string Empresas() => Css("EmpresaContratista", "Pages", "EmpresasContratistas.razor.css");
+
+    private static string Bloque(string css, string condicion)
+    {
+        var inicio = css.IndexOf($"@media ({condicion}) {{", StringComparison.Ordinal);
+        inicio.Should().BeGreaterThanOrEqualTo(0, $"debe existir el bloque @media ({condicion})");
+        var abre = css.IndexOf('{', inicio);
+        var nivel = 0;
+        for (var i = abre; i < css.Length; i++)
+        {
+            if (css[i] == '{') nivel++;
+            else if (css[i] == '}' && --nivel == 0) return css[(abre + 1)..i];
+        }
+
+        throw new InvalidOperationException($"El bloque @media ({condicion}) no cierra.");
+    }
+
+    private static string Regla(string bloque, string selector)
+    {
+        var m = Regex.Match(bloque, Regex.Escape(selector) + @"\s*\{([^}]*)\}");
+        m.Success.Should().BeTrue($"debe existir la regla «{selector}»");
+        return m.Groups[1].Value;
+    }
+
+    [Theory]
+    [InlineData("req-tabla", "req-accion")]
+    [InlineData("ec-tabla", "ec-ficha")]
+    public void En_movil_la_fila_es_una_ficha_con_la_accion_en_la_primera_linea(string tabla, string accion)
+    {
+        var movil = Bloque(tabla == "req-tabla" ? Requerimientos() : Empresas(), Movil);
+
+        Regla(movil, $".{tabla} tbody tr").Should().Contain("display: grid;").And.Contain("grid-template-columns: minmax(0, 1fr) auto;");
+        Regla(movil, $".{tabla} tbody td").Should().Contain("grid-column: 1 / -1;").And.Contain("white-space: normal;",
+            "list-page.css pone nowrap a todas las celdas en móvil");
+        Regla(movil, $".{tabla} tbody td.{accion}").Should().Contain("grid-column: 2;").And.Contain("grid-row: 1;");
+        Regla(movil, $".{tabla} tbody td.col-estado").Should().Contain("width: auto;").And.Contain("max-width: none;",
+            "list-page.css fija 200 px a la columna de estado");
+    }
+
+    [Fact]
+    public void Las_Empresas_contratistas_no_conservan_en_movil_el_ancho_minimo_de_las_listas()
+    {
+        var movil = Bloque(Empresas(), Movil);
+
+        Regla(movil, ".lista-design.lista-design .tarjeta-listado-contenido > .ec-tabla").Should().Contain("min-width: 0;");
+        Regla(movil, ".ec-tabla tbody td[data-rotulo]::before").Should().Contain("content: attr(data-rotulo)");
+    }
+
+    [Fact]
+    public void Entre_el_movil_y_el_escritorio_Requerimientos_estrecha_las_celdas()
+    {
+        var medio = Bloque(Requerimientos(), "min-width: 768px) and (max-width: 1199px");
+
+        Regex.IsMatch(medio, @"\.req-tabla th,\s*\.req-tabla td\s*\{\s*padding-inline: var\(--space-2\);\s*\}").Should().BeTrue();
+    }
+}
