@@ -489,7 +489,15 @@
     }
     p { margin: 0 0 8px; font-size: 13.5px; white-space: pre-line; }
     h2 { margin: 0 0 6px; font-size: 15px; }
-    .acciones { display: flex; gap: 8px; flex-wrap: wrap; }
+    /* «Parar» va siempre primero y en la esquina que no se mueve: la barra crece hacia arriba y, si los
+       botones no caben en una fila, los demás suben. Donde está «Parar» no sale nunca otro botón. */
+    .acciones { display: flex; gap: 8px; flex-wrap: wrap-reverse; }
+    .aparte { margin-left: auto; }
+    /* Sin sitio para esta barra y la de «Lo he enviado» una junto a otra, esta va arriba y crece hacia abajo. */
+    @media (max-width: 880px) {
+      .barra { top: 16px; bottom: auto; display: flex; flex-direction: column; }
+      .acciones { order: -1; flex-wrap: wrap; margin-bottom: 8px; }
+    }
     button {
       font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 6px;
       border: 1px solid #c9c8c0; background: #fff; color: #15191b; cursor: pointer;
@@ -558,9 +566,9 @@
       };
       caja.append(crear("h2", titulo), crear("p", detalle));
       acciones.append(
+        boton("Parar", "", () => parar(tareaId)),
         boton("Confirmar", "principal", responder(true)),
-        boton("No enviar", "", responder(false)),
-        boton("Parar", "", () => parar(tareaId)));
+        boton("No enviar", "", responder(false)));
     } else if (modo === "progreso") {
       caja.append(crear("p", texto));
       acciones.append(boton("Parar", "", () => parar(tareaId)));
@@ -568,7 +576,7 @@
       latido = setInterval(() => avisar({ accion: "agenteLatido", tareaId }), 5000);
     } else {
       caja.append(crear("p", texto));
-      acciones.append(boton("Cerrar", "", quitarBarra));
+      acciones.append(boton("Cerrar", "aparte", quitarBarra));
     }
     caja.appendChild(acciones);
   }

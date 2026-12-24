@@ -190,3 +190,66 @@ test('el asistente lee el texto que vería una persona y no el que no vería', {
     await new Promise((aceptar) => servidor.close(aceptar));
   }
 });
+
+// Los rectángulos los calcula Chromium. Quien va a pulsar «Parar» no puede acabar en otro botón porque la barra cambie.
+test('«Parar» no se mueve y ningún otro botón ocupa su sitio', { timeout: 60_000 }, async () => {
+  const servidor = createServer((_peticion, respuesta) => {
+    respuesta.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    respuesta.end('<!doctype html><title>Barra</title><body><p>Portal</p></body>');
+  });
+  let navegador;
+  try {
+    await new Promise((aceptar) => servidor.listen(0, '127.0.0.1', aceptar));
+    const origen = `http://127.0.0.1:${servidor.address().port}`;
+    navegador = await chromium.launch({ channel: 'chromium' });
+    const guiones = await Promise.all(['agente-pagina.js', 'content.js'].map((f) => readFile(join(raiz, 'extension', f), 'utf8')));
+    const largo = 'Se enviarà la documentació de formació preventiva del lloc de treball. '.repeat(4);
+    const progreso = { modo: 'progreso', texto: 'Paso 2 de 40' };
+    const confirmar = { modo: 'confirmar', titulo: 'Asignar', detalle: 'Se pulsará «Asignar».', confirmacionId: 'c' };
+    const estados = [progreso, confirmar, { ...progreso, texto: largo }, { ...confirmar, titulo: largo.slice(0, 140), detalle: largo },
+      { modo: 'fin', texto: 'Terminado.' }, { modo: 'fin', texto: largo }];
+
+    for (const [width, height] of [[1280, 860], [881, 700], [880, 700], [480, 700], [320, 640], [240, 640]]) {
+      const pagina = await navegador.newPage({ viewport: { width, height } });
+      await pagina.goto(origen);
+      const medidas = await pagina.evaluate(async ({ guiones, estados, origen }) => {
+        const raices = [];
+        const original = Element.prototype.attachShadow;
+        Element.prototype.attachShadow = function (o) { const r = original.call(this, o); raices.push(r); return r; };
+        const oyentes = [];
+        globalThis.TALVEG_AGENTE = { activo: true, origenesPortal: [origen] };
+        const pendientes = [{ acreditacionId: 'a', documento: 'Formación PRL del puesto', pulsado: true }];
+        globalThis.chrome = { runtime: {
+          sendMessage: async (m) => (m.accion === 'obtenerEnviosPendientes' ? { ok: true, pendientes } : { ok: true }),
+          onMessage: { addListener: (f) => oyentes.push(f) } } };
+        for (const guion of guiones) (0, eval)(guion);
+        await new Promise((r) => setTimeout(r, 50));
+        return estados.map((estado) => {
+          for (const oyente of oyentes) oyente({ accion: 'agenteBarra', tareaId: 't', ...estado }, null, () => {});
+          return raices.filter((r) => r.host.isConnected).flatMap((r) => [...r.querySelectorAll('button')].map((b) => {
+            const { x, y, width, height } = b.getBoundingClientRect();
+            return { nombre: b.textContent, x, y, width, height };
+          }));
+        });
+      }, { guiones, estados, origen });
+      await pagina.close();
+
+      const en = `${width}×${height}`;
+      const { nombre: _, ...sitio } = medidas[0].find((b) => b.nombre === 'Parar');
+      assert.ok(sitio.width > 0 && sitio.x >= 0 && sitio.y >= 0 && sitio.x + sitio.width <= width && sitio.y + sitio.height <= height, `${en}: «Parar» a la vista`);
+      const nombres = medidas.map((botones) => botones.map((b) => b.nombre));
+      assert.ok(nombres[1].includes('Confirmar') && nombres[4].includes('Cerrar') && nombres.every((n) => n.includes('Lo he enviado')),
+        `${en}: control, se miden todos los botones`);
+      medidas.forEach((botones, i) => {
+        for (const { nombre, ...r } of botones) {
+          if (nombre === 'Parar') assert.deepEqual(r, sitio, `${en}, estado ${i}: «Parar» se ha movido`);
+          else assert.ok(r.x >= sitio.x + sitio.width || r.x + r.width <= sitio.x || r.y >= sitio.y + sitio.height || r.y + r.height <= sitio.y,
+            `${en}, estado ${i}: «${nombre}» pisa el sitio de «Parar»`);
+        }
+      });
+    }
+  } finally {
+    await navegador?.close();
+    await new Promise((aceptar) => servidor.close(aceptar));
+  }
+});
