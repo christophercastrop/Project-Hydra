@@ -36,7 +36,8 @@ if [[ ! "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
 fi
 
 cd "$REPO_DIR"
-git fetch origin main --quiet
+# Referencia completa: `main` a secas elegiría antes una etiqueta con ese nombre.
+git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main
 
 if ! git cat-file -e "${SHA}^{commit}" 2>/dev/null; then
   echo "El commit $SHA no existe en el repositorio (comprobado tras git fetch)" >&2

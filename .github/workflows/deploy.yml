@@ -636,6 +636,21 @@ jobs:
           fi
           echo "Punta de main confirmada: $SHA_DESPLEGADO"
 
+      - name: Comprobar que el commit está en main
+        # Antes de traer su código. Clon solo de commits (sin ficheros), aparte
+        # del que se construye: lo reutiliza «Verificar la firma con la misma
+        # función que el VPS». El VPS lo vuelve a comprobar por su cuenta
+        # (deploy/resolve-deploy-sha.sh).
+        run: |
+          set -euo pipefail
+          git init -q --bare "$RUNNER_TEMP/main.git"
+          git -C "$RUNNER_TEMP/main.git" remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git -C "$RUNNER_TEMP/main.git" fetch --quiet --filter=tree:0 origin +refs/heads/main:refs/remotes/origin/main
+          if ! git -C "$RUNNER_TEMP/main.git" merge-base --is-ancestor "$SHA_DESPLEGADO" refs/remotes/origin/main; then
+            echo "::error::$SHA_DESPLEGADO no está en main — no se construye."
+            exit 1
+          fi
+
       - name: Obtener el código del SHA exacto
         # `git fetch` anónimo por el SHA, no actions/checkout: el GITHUB_TOKEN
         # de este job no tiene `contents: read` (ver la cabecera). Da por hecho
@@ -720,14 +735,13 @@ jobs:
         # `source` de ci-deploy.sh (su guarda de BASH_SOURCE impide que corra
         # main): mismas constantes de identidad y misma función que usará el
         # VPS. Si la identidad fijada allí no casa con la real de este job, el
-        # fallo sale aquí y no a mitad de un despliegue. El `origin` es para
+        # fallo sale aquí y no a mitad de un despliegue. El clon de main es para
         # comparar SHA_DESPLEGADO con el commit de main sobre el que corre este
-        # run, cuando main ha avanzado: la función lo trae si le hace falta.
+        # run, cuando main ha avanzado.
         run: |
           set -euo pipefail
-          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           source deploy/ci-deploy.sh
-          COSIGN="$RUNNER_TEMP/cosign" verificar_firma_imagen imagen-despliegue "$SHA_DESPLEGADO" .
+          COSIGN="$RUNNER_TEMP/cosign" verificar_firma_imagen imagen-despliegue "$SHA_DESPLEGADO" "$RUNNER_TEMP/main.git"
 
       - name: Publicar la imagen firmada como artefacto del run
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -200,18 +200,43 @@ if salida="$(verificar_firma_imagen "$DS" "$F2" 2>&1)"; then fallo "aceptó sin 
 printf '%s' "$salida" | grep -q "falta el repositorio" || fallo "mensaje inesperado sin repositorio: $salida"
 echo "OK: sin repositorio no se verifica"
 
-# Clon a medias como el del job `imagen` (`git fetch --depth 1` del commit y
-# `origin` añadido después): la comparación tiene que funcionar también ahí.
-REPO_COMPLETO="$REPO_FIRMA"; REPO_FIRMA="$TMP/firma-runner"
-git -C "$REMOTO_F" config uploadpack.allowAnySHA1InWant true
-git init -q "$REPO_FIRMA"
-git -C "$REPO_FIRMA" fetch -q --depth 1 "file://$REMOTO_F" "$F2"
-git -C "$REPO_FIRMA" checkout -q --detach FETCH_HEAD
-git -C "$REPO_FIRMA" remote add origin "file://$REMOTO_F"
-verificar_firma_imagen "$(envio "$F2" "$F3")" "$F2" "$REPO_FIRMA" > /dev/null || fallo "no funciona con el clon del job imagen"
-echo "OK: funciona con el clon de un solo commit del job imagen"
-espera_rechazo_verificacion "clon del runner: firmada por un workflow anterior" "$(envio "$F2" "$F1")" "$F2" "$F1"
-REPO_FIRMA="$REPO_COMPLETO"
+# Una etiqueta llamada `main` no sustituye a la rama.
+git_f push -q origin "$F_RAMA:refs/tags/main"
+espera_rechazo_verificacion "etiqueta main hacia un commit que no está en main" "$(envio "$F2" "$F_RAMA")" "$F2" "que no está en main"
+verificar_firma_imagen "$(envio "$F2" "$F3")" "$F2" "$REPO_FIRMA" > /dev/null || fallo "una etiqueta main impide desplegar"
+echo "OK: una etiqueta main no cambia el resultado"
+
+# Los pasos REALES del job `imagen`, extraídos de deploy.yml y ejecutados tal
+# cual; solo se sustituye la dirección de GitHub por el remoto de prueba.
+FICHERO_WORKFLOW="$DIR_GUION/../.github/workflows/deploy.yml"
+paso_de_deploy() {
+    tr -d '\r' < "$FICHERO_WORKFLOW" | awk -v n="      - name: $1" '
+        $0==n{en=1;next} en&&/^      - name: /{exit} en&&/^        run: \|$/{r=1;next} en&&r{sub(/^          /,"");print}'
+}
+git -C "$REMOTO_F" config uploadpack.allowFilter true
+P_MAIN="$(paso_de_deploy "Comprobar que el commit está en main")"
+P_FIRMA="$(paso_de_deploy "Verificar la firma con la misma función que el VPS")"
+[ -n "$P_MAIN" ] && [ -n "$P_FIRMA" ] || fallo "no se encontraron los pasos del job imagen en deploy.yml"
+# job_imagen <commit que se despliega> <commit del certificado>
+job_imagen() {
+    local d; d="$(mktemp -d "$TMP/job.XXXXXX")"
+    mkdir -p "$d/temp" "$d/ws/deploy"; cp "$COSIGN_FALSO" "$d/temp/cosign"; cp "$FICHERO_FUENTE" "$d/ws/deploy/"
+    cp -r "$(envio "$1" "$2")" "$d/ws/imagen-despliegue"
+    ( cd "$d/ws"; unset COSIGN
+      export RUNNER_TEMP="$d/temp" GITHUB_REPOSITORY="$REPOSITORIO_FIRMA_IMAGEN" SHA_DESPLEGADO="$1"
+      export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$REMOTO_F.insteadOf" GIT_CONFIG_VALUE_0="https://github.com/$REPOSITORIO_FIRMA_IMAGEN.git"
+      bash -c "$P_MAIN" && bash -c "$P_FIRMA" ) 2>&1
+}
+salida="$(job_imagen "$F2" "$F3")" || fallo "los pasos del job imagen rechazan un commit legítimo con main avanzado: $salida"
+salida="$(job_imagen "$F3" "$F3")" || fallo "los pasos del job imagen rechazan la punta de main: $salida"
+if salida="$(job_imagen "$F_RAMA" "$F_RAMA")"; then fallo "el job imagen acepta un commit que no está en main"; fi
+printf '%s' "$salida" | grep -q "no se construye" || fallo "el commit de fuera de main no se rechaza antes de traer su código: $salida"
+if salida="$(job_imagen "$F2" "$F1")"; then fallo "el job imagen acepta la firma de un workflow anterior"; fi
+printf '%s' "$salida" | grep -q "no contiene $F2" || fallo "mensaje inesperado: $salida"
+L_EN_MAIN="$(grep -n 'name: Comprobar que el commit está en main' "$FICHERO_WORKFLOW" | cut -d: -f1)"
+L_CODIGO="$(grep -n 'name: Obtener el código del SHA exacto' "$FICHERO_WORKFLOW" | head -1 | cut -d: -f1)"
+[ "$L_EN_MAIN" -lt "$L_CODIGO" ] || fallo "deploy.yml trae el código antes de comprobar que está en main"
+echo "OK: los pasos reales del job imagen aceptan main avanzado y rechazan lo que no está en main"
 git_f remote set-url origin "$TMP/no-existe.git"
 espera_rechazo_verificacion "sin poder leer main (falla cerrado)" "$(envio "$F2" "$F3")" "$F2" "git fetch de main falló"
 unset COSIGN
