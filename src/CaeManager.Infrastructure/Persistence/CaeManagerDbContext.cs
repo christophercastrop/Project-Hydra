@@ -111,6 +111,7 @@ public partial class CaeManagerDbContext(
         CaeManager.Application.Calendario.ICalendarioLaboralQueryContext,
         CaeManager.Application.Inbound.CatalogoBase.ICatalogoBaseQueryContext,
         CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext,
+        CaeManager.Application.Inbound.Puestos.IPuestosClienteEmpresarialQueryContext,
         CaeManager.Application.Inbound.Comercial.ILineaInboundQueryContext,
         CaeManager.Application.Comercial.LineaOutbound.ILineaOutboundQueryContext
 {
@@ -132,6 +133,12 @@ public partial class CaeManagerDbContext(
     IQueryable<CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.EquivalenciasDocumentales => EquivalenciasDocumentales.AsNoTracking();
     IQueryable<Guid> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.TiposDocumentoArchivadosIds =>
         TiposDocumento.Where(t => t.Archivado).Select(t => t.Id);
+
+    // Puestos propios de los Clientes empresariales del Tenant propietario y puestos habilitados para cada uno, con RLS por Tenant.
+    public DbSet<CaeManager.Domain.Inbound.Puestos.PuestoClienteEmpresarial> PuestosClienteEmpresarial => Set<CaeManager.Domain.Inbound.Puestos.PuestoClienteEmpresarial>();
+    public DbSet<CaeManager.Domain.Inbound.Puestos.HabilitacionPuestoClienteEmpresarial> HabilitacionesPuestoClienteEmpresarial => Set<CaeManager.Domain.Inbound.Puestos.HabilitacionPuestoClienteEmpresarial>();
+    IQueryable<CaeManager.Domain.Inbound.Puestos.PuestoClienteEmpresarial> CaeManager.Application.Inbound.Puestos.IPuestosClienteEmpresarialQueryContext.PuestosClienteEmpresarial => PuestosClienteEmpresarial.AsNoTracking();
+    IQueryable<CaeManager.Domain.Inbound.Puestos.HabilitacionPuestoClienteEmpresarial> CaeManager.Application.Inbound.Puestos.IPuestosClienteEmpresarialQueryContext.HabilitacionesPuestoClienteEmpresarial => HabilitacionesPuestoClienteEmpresarial.AsNoTracking();
 
     // Capas del contrato de acceso (B-15-esquema), del Tenant TCE con RLS por Tenant: Actividades y riesgos del contrato y
     // ajustes por contrato y requisito. Los lee la resolución por capas de la aptitud Inbound (B-15b).
