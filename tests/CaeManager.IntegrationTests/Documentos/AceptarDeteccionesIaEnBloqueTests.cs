@@ -288,17 +288,22 @@ public class AceptarDeteccionesIaEnBloqueTests : IAsyncLifetime
         using var reloj = RelojDePrueba.FijarEn(_instante);
         var automatico = await SembrarAsync(_visible, _tipoAutomatico);
         var manual = await SembrarAsync(_visible, _tipoManual);
+        var tipoManualConMeses = new TipoDocumento("Formación con vigencia orientativa", 12, false, 4, AmbitoAplicacion.Trabajador, requerido: RequisitoDocumental.Si);
+        _dbContext.TiposDocumento.Add(tipoManualConMeses);
+        var manualConMeses = await SembrarAsync(_visible, tipoManualConMeses);
         var consulta = new ObtenerRevisionesIaPendientesQueryHandler(
             _dbContext, _dbContext, _dbContext, _dbContext,
             new ResolverClientePrincipalService(_dbContext, _dbContext, _dbContext), new AlcanceDatosServiceFalso(trabajadorIds: [_visible.Id]), _dbContext);
 
         var revisiones = await consulta.Handle(new ObtenerRevisionesIaPendientesQuery(), CancellationToken.None);
 
-        revisiones.Should().HaveCount(2, "control positivo: la consulta devuelve las dos");
-        foreach (var (revision, tipo) in new[] { (automatico.Revision, _tipoAutomatico), (manual.Revision, _tipoManual) })
+        revisiones.Should().HaveCount(3, "control positivo: la consulta devuelve las tres");
+        foreach (var (revision, tipo) in new[]
+            { (automatico.Revision, _tipoAutomatico), (manual.Revision, _tipoManual), (manualConMeses.Revision, tipoManualConMeses) })
             revisiones.Single(r => r.Id == revision.Id).VigenciaLaFijaElTipo.Should().Be(tipo.FijaVigenciaDesdeLaEmision, tipo.Nombre);
         revisiones.Single(r => r.Id == automatico.Revision.Id).VigenciaLaFijaElTipo.Should().BeTrue();
         revisiones.Single(r => r.Id == manual.Revision.Id).VigenciaLaFijaElTipo.Should().BeFalse();
+        revisiones.Single(r => r.Id == manualConMeses.Revision.Id).VigenciaLaFijaElTipo.Should().BeFalse();
     }
 
     /// <summary>Lo mismo con el vencimiento que ya consta en el Documento.</summary>

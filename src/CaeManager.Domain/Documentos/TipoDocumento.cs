@@ -30,8 +30,8 @@ public class TipoDocumento : EntidadConTenant
     /// confirmarla a mano, salvo que el Documento traiga una anterior, que es la que vale
     /// (<see cref="CalculadoraEstadoDocumento.ResolverVigencia"/>). La aceptación en bloque de la Revisión IA
     /// exige este criterio y que ni la lectura ni el Documento traigan una fecha anterior: nunca fija una vigencia que el
-    /// Gestor CAE no haya visto. La consulta de revisiones pendientes repite las condiciones como
-    /// expresión SQL; <c>AceptarDeteccionesIaEnBloqueTests</c> comprueba que coinciden.
+    /// Gestor CAE no haya visto. La consulta de revisiones pendientes aplica las mismas condiciones
+    /// en memoria; <c>AceptarDeteccionesIaEnBloqueTests</c> comprueba que coinciden.
     /// </summary>
     public bool FijaVigenciaDesdeLaEmision => AplicaVencimientoAutomatico && VigenciaMeses.HasValue;
     public string? Notas { get; private set; }
