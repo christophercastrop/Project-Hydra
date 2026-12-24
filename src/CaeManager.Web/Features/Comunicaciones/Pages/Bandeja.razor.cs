@@ -1670,10 +1670,11 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             // La página pedida ya no existe (se cerraron o reasignaron filas): se pide la última que sí, una sola vez.
             if (resultado.Elementos.Count == 0 && resultado.TotalElementos > 0 && _pagina > 1)
             {
-                _pagina = (resultado.TotalElementos + TamanoPaginaBandeja - 1) / TamanoPaginaBandeja;
-                consulta = consulta with { Pagina = _pagina };
+                consulta = consulta with { Pagina = (resultado.TotalElementos + TamanoPaginaBandeja - 1) / TamanoPaginaBandeja };
                 resultado = await Mediator.Send(consulta, _ciclo.Token);
                 if (carga != _cargaListaVigente) return;
+                // La página mirada solo cambia con la respuesta en la mano: si la petición falla, sigue la que hay a la vista.
+                _pagina = consulta.Pagina;
             }
 
             // Solo con la lista vacía y sin ningún filtro: «Sin buzones conectados» (L-15). Se resuelve antes de pintar el resultado
@@ -2862,17 +2863,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 return;
             }
 
-            // Por WhatsApp (y al pasar ese hilo a correo, que convierte lo escrito) el redactor es texto: el resumen entra sin
-            // etiquetas. La respuesta de correo sigue como estaba.
-            if (_detalle?.Canal == CanalConversacion.WhatsApp)
-            {
-                var resumen = VariablesPlantillaRespuesta.HtmlATexto(formatos) ?? string.Empty;
-                _textoRespuesta = string.IsNullOrWhiteSpace(_textoRespuesta) ? resumen : $"{_textoRespuesta.TrimEnd()}\n\n{resumen}";
-            }
-            else
-            {
-                _textoRespuesta = string.IsNullOrWhiteSpace(_textoRespuesta) ? formatos : $"{_textoRespuesta}{formatos}";
-            }
+            _textoRespuesta = string.IsNullOrWhiteSpace(_textoRespuesta) ? formatos : $"{_textoRespuesta}{formatos}";
             _respuestaConContenidoAutomatico = true;
         }
         catch (OperationCanceledException)

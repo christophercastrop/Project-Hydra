@@ -942,8 +942,8 @@ else if (_errorCarga is not null)
     // Se abre en el primer adjunto por decidir (si no hay, en el primero): abrir sobre uno ya resuelto sería un documento de solo lectura.
     private int _indiceInicialVisor;
 
-    // Lo resuelto en el visor se avisa a la página al cerrarlo, no en cada resolución: al releer el hilo la página repinta con el esqueleto
-    // de carga, desmonta este panel y con él el visor abierto y las fechas escritas en las otras filas (revisión de la PR-A4, ALTA).
+    // Lo resuelto en el visor se avisa a la página al cerrarlo, no en cada resolución: una sola relectura del hilo por sesión de
+    // revisión, con el visor ya cerrado.
     private bool _cambiosEnVisor;
 
     private void AbrirVisor()
@@ -1008,8 +1008,8 @@ else if (_errorCarga is not null)
     // conserva. Aquí el aviso es el AdjuntoResuelto del visor: se relee el reparto (el adjunto cambia de estado y de grupo) y se avisa a la
     // página, que relee el hilo con sus eventos y sus Documentos, al cerrar el visor (o enseguida si ya se cerró: no quedan adjuntos o
     // la relectura falló). shortcut: el evento del hilo («asignó X desde el Visor de documento») aparece al cerrar el visor y no en cada
-    // resolución, y no existe el evento resumen del lienzo (Pulida-Bandeja.dc.html:1249); mejorarlo cuando la página (Bandeja) se pueda
-    // tocar para que releer el hilo no desmonte este panel.
+    // resolución, y no existe el evento resumen del lienzo (Pulida-Bandeja.dc.html:1249). La página relee el hilo sin desmontar este
+    // panel: avisar en cada resolución es posible si se pide.
     private async Task AlResolverEnVisorAsync(ResolucionAdjuntoVisor resolucion)
     {
         var conversacionId = ConversacionId;
@@ -1219,6 +1219,7 @@ else if (_errorCarga is not null)
         {
             var conversacionId = ConversacionId;
             var asignados = 0;
+            var hayIndeterminado = false;
             var avisado = false;
             var revisiones = filas.ToDictionary(f => f.Adjunto.Id, f => f.Edicion.Revision);
             try
@@ -1262,6 +1263,7 @@ else if (_errorCarga is not null)
                     {
                         // No se sabe si llegó a guardarse: no se pinta como un rechazo corriente ni se invita a reintentar a ciegas.
                         // La duda sobre si se guardó no depende de las fechas: no pasa por la guarda de revisión.
+                        hayIndeterminado = true;
                         _filaSinAsignar = true;
                         edicion.Aviso = Textos["AsignacionIndeterminada"].Value;
                     }
@@ -1276,7 +1278,8 @@ else if (_errorCarga is not null)
             }
 
             if (asignados > 0) AvisarAsignados(asignados);
-            else ToastService.Mostrar(Textos["ToastNadaAsignado"].Value, TonoToast.Error);
+            // Con alguno indeterminado no consta que no se asignara ninguno: su fila ya lo dice.
+            else if (!hayIndeterminado) ToastService.Mostrar(Textos["ToastNadaAsignado"].Value, TonoToast.Error);
             return null;
             }
             catch (Exception) when (asignados > 0 && !avisado)
