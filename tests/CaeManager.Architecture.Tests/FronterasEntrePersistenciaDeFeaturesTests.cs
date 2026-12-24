@@ -562,6 +562,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Dashboard.ObtenerPendientePorPlataformaQueryHandler", "IProveedoresPlataformaCaeQueryContext"),
         ("Dashboard.ObtenerPreferenciaDashboardQueryHandler", "IPreferenciaDashboardUsuarioRepository"),
         // Próximo vencimiento del cierre de Inicio: las tres lecturas que ya hacía el desglose para ese mismo dato.
+        // La periodicidad de un Centro de Trabajo visible puede adelantar el próximo vencimiento (VencimientosEnCentros).
+        ("Dashboard.ObtenerProximoVencimientoQueryHandler", "IAsignacionesQueryContext"),
+        ("Dashboard.ObtenerProximoVencimientoQueryHandler", "ICentrosQueryContext"),
         ("Dashboard.ObtenerProximoVencimientoQueryHandler", "IDocumentosQueryContext"),
         ("Dashboard.ObtenerProximoVencimientoQueryHandler", "ITiposDocumentoQueryContext"),
         ("Dashboard.ObtenerProximoVencimientoQueryHandler", "ITrabajadoresQueryContext"),
