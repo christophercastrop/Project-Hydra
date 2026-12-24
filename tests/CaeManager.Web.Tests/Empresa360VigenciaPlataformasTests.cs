@@ -147,12 +147,28 @@ public class Empresa360VigenciaPlataformasTests : BunitContext
     [Fact]
     public void Vigencia_la_cabecera_no_atribuye_al_Centro_la_vigencia_del_tipo_aunque_su_tope_sea_mas_largo()
     {
-        // El tipo dura 12 meses, pero un documento con fecha manual puede durar más: lo que fija Taller Berriz son 24.
+        // El tipo no vence solo: sus 12 meses son orientativos y un documento con fecha manual puede durar más, así que el tope
+        // son los 24 que fija Taller Berriz. Si el tipo vence solo, manda el menor (prueba siguiente).
         var cabecera = CabeceraDeReconocimiento(new(C1, null), new(C2, 24));
 
         cabecera.TextContent.Trim().Should().Be("máx. 2 años");
         cabecera.GetAttribute("title").Should().Be(
             "Como máximo 2 años desde la emisión. Lo pide Talleres Berriz Coop. › Taller Berriz. Vigencia propia del tipo de documento: 1 año");
+    }
+
+    [Theory]
+    [InlineData(24, "1 año", "Vigencia propia del tipo de documento: 1 año")]
+    [InlineData(12, "máx. 1 año",
+        "Como máximo 1 año desde la emisión. Lo pide Talleres Berriz Coop. › Taller Berriz. Vigencia propia del tipo de documento: 1 año")]
+    [InlineData(6, "máx. 6 meses",
+        "Como máximo 6 meses desde la emisión. Lo pide Talleres Berriz Coop. › Taller Berriz. Vigencia propia del tipo de documento: 1 año")]
+    public void Vigencia_la_cabecera_de_un_tipo_que_vence_solo_rotula_el_menor_entre_el_tipo_y_el_Centro(int mesesDelCentro, string texto, string explicacion)
+    {
+        // El tipo vence solo a los 12 meses de la emisión: un tope de 24 no se puede alcanzar.
+        var cabecera = CabeceraDeReconocimiento(tipoVenceSolo: true, new(C1, null), new(C2, mesesDelCentro));
+
+        cabecera.TextContent.Trim().Should().Be(texto);
+        cabecera.GetAttribute("title").Should().Be(explicacion);
     }
 
     [Fact]
@@ -164,10 +180,14 @@ public class Empresa360VigenciaPlataformasTests : BunitContext
         cabecera.GetAttribute("title").Should().Be("Vigencia propia del tipo de documento: 1 año");
     }
 
-    private IElement CabeceraDeReconocimiento(params VigenciaExigenciaCentroDto[] exigidoPor)
+    private IElement CabeceraDeReconocimiento(params VigenciaExigenciaCentroDto[] exigidoPor) =>
+        CabeceraDeReconocimiento(tipoVenceSolo: false, exigidoPor);
+
+    private IElement CabeceraDeReconocimiento(bool tipoVenceSolo, params VigenciaExigenciaCentroDto[] exigidoPor)
     {
         var datos = DatosDeVigencia();
-        var cut = RenderizarVigencia(datos with { Columnas = [datos.Columnas[0] with { ExigidoPor = exigidoPor }, .. datos.Columnas.Skip(1)] });
+        var columna = datos.Columnas[0] with { ExigidoPor = exigidoPor, FijaVigenciaDesdeLaEmision = tipoVenceSolo };
+        var cut = RenderizarVigencia(datos with { Columnas = [columna, .. datos.Columnas.Skip(1)] });
         return cut.FindAll(".vigencia-columna-vigencia")[0];
     }
 

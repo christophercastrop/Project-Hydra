@@ -163,7 +163,7 @@
 </section>
 
 @code {
-    private const int AnchoColumna = 72;
+    private const int AnchoColumna = 92;
     private static readonly int[] TamanosDePagina = [10, 20, 50];
 
     [Parameter, EditorRequired] public Guid EmpresaId { get; set; }
@@ -335,7 +335,7 @@
         _ => Textos["VigenciaGrupoOpcional"]
     };
 
-    // Una columna mide 72 px como mínimo (cabe «dd/MM/yyyy») y 4 px de hueco; entre grupos hay 12 px más (la maqueta).
+    // Una columna mide 92 px como mínimo (cabe «máx. 18 meses» en la cabecera) y 4 px de hueco; entre grupos hay 12 px más (la maqueta).
     private static string EstiloGrupo(GrupoVista grupo)
     {
         var ancho = grupo.Columnas * AnchoColumna + (grupo.Columnas - 1) * 4;
@@ -358,13 +358,15 @@
         : meses == 1 ? Textos["VigenciaUnMes"] : Textos["VigenciaMeses", meses];
 
     // Cabecera de columna: si algún Centro del alcance impone una periodicidad, la más corta y qué Centros la piden. Es un tope: un
-    // documento con vencimiento anterior vence antes (VigenciaEnAlcance). Si no la impone ninguno, la vigencia propia del tipo.
+    // documento con vencimiento anterior vence antes (VigenciaEnAlcance). Si no la impone ninguno, o el tipo vence solo antes de ese
+    // tope, la vigencia propia del tipo: rotular ahí el tope del Centro prometería una duración que ningún documento alcanza.
     private (string Texto, string Explicacion) VigenciaDeCabecera(VigenciaColumnaDto columna)
     {
         var propia = columna.VigenciaMesesDelTipo is { } delTipo ? TextoMeses(delTipo) : "—";
         string explicacionPropia = Textos["VigenciaPropia", propia];
         var topes = columna.ExigidoPor.Where(e => _centro is not { } elegido || e.CentroId == elegido).ToList();
-        if (topes.Min(e => e.PeriodicidadEspecialMeses) is not { } tope)
+        if (topes.Min(e => e.PeriodicidadEspecialMeses) is not { } tope
+            || (columna.FijaVigenciaDesdeLaEmision && columna.VigenciaMesesDelTipo < tope))
         {
             return (propia, columna.ExigidoPor.Count == 0 ? $"{explicacionPropia}. {Textos["VigenciaNingunCentro"]}" : explicacionPropia);
         }

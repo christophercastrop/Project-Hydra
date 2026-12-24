@@ -64,9 +64,13 @@ public record VigenciaCentroDto(Guid CentroId, string Nombre, string ClienteNomb
 /// <param name="Basico">El tipo básico que es (reconocimiento, EPI, art. 18, art. 19), si lo es: da el nombre corto de la cabecera.</param>
 /// <param name="VigenciaMesesDelTipo">La vigencia propia del tipo; cuando ningún Centro lo exige es la única que hay.</param>
 /// <param name="ExigidoPor">Los Centros que lo exigen a algún Trabajador de la Empresa y la periodicidad que impone cada uno.</param>
+/// <param name="FijaVigenciaDesdeLaEmision">
+/// El tipo vence solo (<c>TipoDocumento.FijaVigenciaDesdeLaEmision</c>): ningún documento suyo dura más que
+/// <paramref name="VigenciaMesesDelTipo"/>. Si no, esos meses son orientativos y una fecha escrita a mano puede durar más.
+/// </param>
 public record VigenciaColumnaDto(
     Guid TipoDocumentoId, string Nombre, TipoDocumentoBase? Basico, GrupoColumnaVigencia Grupo,
-    int? VigenciaMesesDelTipo, IReadOnlyList<VigenciaExigenciaCentroDto> ExigidoPor);
+    int? VigenciaMesesDelTipo, IReadOnlyList<VigenciaExigenciaCentroDto> ExigidoPor, bool FijaVigenciaDesdeLaEmision = false);
 
 /// <param name="PeriodicidadEspecialMeses">La periodicidad que el Centro IMPONE; <c>null</c> si no la define. Es un tope: solo puede adelantar la fecha del documento.</param>
 public record VigenciaExigenciaCentroDto(Guid CentroId, int? PeriodicidadEspecialMeses);
@@ -161,6 +165,7 @@ public class ObtenerVigenciaEmpresaQueryHandler(
                 t.Nombre,
                 t.Orden,
                 t.VigenciaMeses,
+                t.AplicaVencimientoAutomatico,
                 CuentaParaCumplimiento = t.Requerido == RequisitoDocumental.Si,
                 t.TiposContratacionDeSerie
             })
@@ -232,7 +237,8 @@ public class ObtenerVigenciaEmpresaQueryHandler(
                             ? fila.PeriodicidadEspecialMeses
                             : null;
                         return new VigenciaExigenciaCentroDto(centroId, periodicidad);
-                    })])
+                    })],
+                    c.Tipo.AplicaVencimientoAutomatico && c.Tipo.VigenciaMeses.HasValue)
             })
             .OrderBy(c => c.Dto.Grupo)
             .ThenBy(c => c.Dto.Grupo == GrupoColumnaVigencia.Basicos ? OrdenBasico(c.Dto.Basico) : 0)
