@@ -1,5 +1,6 @@
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso;
+using CaeManager.Application.Inbound.TrabajadoresContratistas;
 using CaeManager.Application.Inbound.TrabajadoresContratistas.Queries.ObtenerTrabajadoresContratistas;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Inbound.ContratosAcceso;
@@ -21,6 +22,7 @@ public class ObtenerTrabajadoresContratistasQueryTests
     private readonly Guid _empresa = Guid.NewGuid();
     private readonly ContratosAccesoQueryContextFalso _contratos = new();
     private readonly MediadorFalso _mediador = new();
+    private readonly LectorFalso _lector = new();
 
     private ContratoAcceso Contrato(Guid? cliente = null, bool vinculado = true)
     {
@@ -31,10 +33,14 @@ public class ObtenerTrabajadoresContratistasQueryTests
         return contrato;
     }
 
-    private Task<IReadOnlyList<TrabajadorContratistaDto>?> Consultar(bool ladoDeGestion = true, IAutorizacionInbound? autorizacion = null) =>
+    private Task<IReadOnlyList<TrabajadorContratistaDto>?> Consultar(
+        bool ladoDeGestion = true, IAutorizacionInbound? autorizacion = null, string? despliegueConEscritura = null) =>
         new ObtenerTrabajadoresContratistasQueryHandler(_contratos,
                 new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], ladoDeGestion: ladoDeGestion),
-                autorizacion ?? new AutorizacionInboundQuePermite(), _mediador)
+                autorizacion ?? new AutorizacionInboundQuePermite(), _mediador, _lector,
+                despliegueConEscritura is null
+                    ? null
+                    : new DisponibilidadEscrituraTrabajadoresContratistas("Production", () => "true", () => despliegueConEscritura))
             .Handle(new ObtenerTrabajadoresContratistasQuery(), CancellationToken.None);
 
     private static AsignacionContratoAccesoDto Asignacion(
@@ -93,6 +99,62 @@ public class ObtenerTrabajadoresContratistasQueryTests
         _mediador.Respuestas[contrato.Id] = null;
 
         (await Consultar()).Should().NotBeNull().And.BeEmpty();
+    }
+
+    [Fact]
+    public async Task Con_la_escritura_cerrada_en_produccion_no_pide_la_lectura_que_da_el_DNI_de_los_pendientes()
+    {
+        var contrato = Contrato();
+        _mediador.Respuestas[contrato.Id] = [Asignacion(contrato, Guid.NewGuid(), EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar)];
+
+        var fila = (await Consultar(despliegueConEscritura: "produccion"))!.Should().ContainSingle().Which;
+
+        (fila.Dni, fila.Correccion).Should().Be((null, null));
+        _lector.Pedidos.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Con_la_escritura_abierta_lee_pendientes_y_altas_propias_y_dice_por_que_contrato_se_corrigen()
+    {
+        var (uno, otro) = (Contrato(), Contrato());
+        Contrato(cliente: Guid.NewGuid());
+        var (ana, luis, version) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        TrabajadorDelContratoLeido Leido(Guid trabajador, string apellidos, ContratoAcceso? contrato, string? estado, bool corregible, string? dni) =>
+            new(contrato is null ? null : Guid.NewGuid(), trabajador, "Ana", apellidos, dni, estado, contrato?.CentroId, "Soldadora", version, corregible);
+        _lector.Respuestas[uno.Id] =
+        [
+            Leido(ana, "Pérez", uno, "PendienteDeConfirmar", true, "12345678Z"),
+            Leido(luis, "Abad", null, null, true, "X1234567L"),
+        ];
+        _lector.Respuestas[otro.Id] = [Leido(ana, "Pérez", otro, "Confirmada", true, "12345678Z")];
+
+        var filas = await Consultar(despliegueConEscritura: "staging");
+
+        _mediador.Pedidos.Should().BeEmpty();
+        _lector.Pedidos.Should().BeEquivalentTo([uno.Id, otro.Id]);
+        filas!.Select(f => f.TrabajadorId).Should().Equal(luis, ana);
+        filas![0].Asignaciones.Should().BeEmpty();
+        filas[0].Correccion.Should().Be(new CorreccionDeTrabajadorContratistaDto(uno.Id, version, AdmiteAsignar: true));
+        filas[1].Correccion.Should().Be(new CorreccionDeTrabajadorContratistaDto(otro.Id, version, AdmiteAsignar: true),
+            "la asignación confirmada permite asignar; la pendiente, solo corregir");
+        (filas[1].Dni, filas[1].Puesto).Should().Be(("12345678Z", "Soldadora"));
+
+        _lector.Respuestas.Remove(otro.Id);
+        filas = await Consultar(despliegueConEscritura: "staging");
+        filas![1].Correccion.Should().Be(new CorreccionDeTrabajadorContratistaDto(uno.Id, version, AdmiteAsignar: false));
+    }
+
+    private sealed class LectorFalso : ILectorTrabajadoresContratistas
+    {
+        public Dictionary<Guid, IReadOnlyList<TrabajadorDelContratoLeido>> Respuestas { get; } = [];
+        public List<Guid> Pedidos { get; } = [];
+
+        public Task<IReadOnlyList<TrabajadorDelContratoLeido>> TrabajadoresDelContratoAsync(
+            Guid contratoAccesoId, CancellationToken cancellationToken = default)
+        {
+            Pedidos.Add(contratoAccesoId);
+            return Task.FromResult(Respuestas.GetValueOrDefault(contratoAccesoId, []));
+        }
     }
 
     private sealed class AutorizacionSoloLectura : IAutorizacionInbound

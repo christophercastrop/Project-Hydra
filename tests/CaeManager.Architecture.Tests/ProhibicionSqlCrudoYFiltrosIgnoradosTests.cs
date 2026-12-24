@@ -432,6 +432,20 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorAsignacionesContratoTceEnBase.cs",
             """var filas = await dbContext.Database.SqlQuery<FilaAsignacion>($"SELECT * FROM public.app_inbound_tce_asignaciones_del_contrato_v2({contratoAccesoId}, {reserva})").ToListAsync(cancellationToken);""")] = 1,
 
+        // Dar de alta y corregir Trabajadores del Tenant TEC desde el Tenant TCE, y leer los que puede corregir (paso 5, Chris,
+        // 2026-12-24): funciones de EscrituraTrabajadoresPorTce. El Trabajador es del Tenant TEC y RLS lo oculta a la conexión del
+        // Tenant TCE; las funciones toman el Tenant TCE y el usuario del contexto firmado, exigen contrato, autorización de lectura
+        // y relación con el Trabajador, y registran en los dos Tenants. Todos los valores van interpolados como parámetros de la
+        // consulta, no como texto; la lectura reserva antes su traza, como la de asignaciones.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/EscritorTrabajadoresContratistasEnBase.cs",
+            """return LeerAsync(dbContext.Database.SqlQuery<FilaEscritura>($"SELECT resultado AS \"Resultado\", destinos_pendientes AS \"DestinosPendientes\" FROM public.app_inbound_tce_alta_trabajador({contratoAccesoId}, {trabajadorId}, {datos.Nombre}, {datos.Apellidos}, {datos.Dni}, {datos.Puesto}::text, {tipo}, {contratos}, {asignaciones}, {nombreVia}, {via.Id}::uuid)"), cancellationToken);""")] = 1,
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/EscritorTrabajadoresContratistasEnBase.cs",
+            """return LeerAsync(dbContext.Database.SqlQuery<FilaEscritura>($"SELECT resultado AS \"Resultado\", destinos_pendientes AS \"DestinosPendientes\" FROM public.app_inbound_tce_corregir_trabajador({contratoAccesoId}, {trabajadorId}, {version}, {datos.Nombre}, {datos.Apellidos}, {datos.Dni}, {datos.Puesto}::text, {contratos}, {asignaciones}, {nombreVia}, {via.Id}::uuid)"), cancellationToken);""")] = 1,
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorTrabajadoresContratistasEnBase.cs",
+            """var testigo = (await dbContext.Database.SqlQuery<Guid?>($"SELECT public.app_inbound_reservar_lectura('Asignaciones', {contratoAccesoId}, NULL) AS \"Value\"").ToListAsync(cancellationToken)).Single();""")] = 1,
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorTrabajadoresContratistasEnBase.cs",
+            """var filas = await dbContext.Database.SqlQuery<FilaTrabajador>($"SELECT * FROM public.app_inbound_tce_trabajadores_del_contrato({contratoAccesoId}, {reserva})").ToListAsync(cancellationToken);""")] = 1,
+
         // Mismo patrón para las cuentas de Identity (P1-M1): con RLS en
         // AspNetUsers, el login, la 2FA, la recuperación de contraseña y la
         // revalidación de la cookie buscan una cuenta antes de que exista

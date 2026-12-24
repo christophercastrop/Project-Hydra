@@ -13,27 +13,46 @@ namespace CaeManager.Application.Inbound.TrabajadoresContratistas.Queries.Obtene
 public sealed record AsignacionDeTrabajadorContratistaDto(
     Guid AsignacionId, Guid ContratoAccesoId, Guid CentroId, EstadoAsignacionTrabajadorContrato Estado);
 
+/// <summary>Lo que hace falta para corregir la ficha.</summary>
+/// <param name="ContratoAccesoId">El contrato que da la relación con el Trabajador.</param>
+/// <param name="Version">La versión leída: si cambia antes de guardar, la corrección se rechaza.</param>
+/// <param name="AdmiteAsignar">
+/// Falso si la única relación es una asignación por confirmar: permite corregir, no asignarlo a otro contrato (R2).
+/// </param>
+public sealed record CorreccionDeTrabajadorContratistaDto(Guid ContratoAccesoId, Guid Version, bool AdmiteAsignar);
+
 /// <param name="EmpresaContratistaId">La Empresa contratista del contrato, en el Tenant TCE.</param>
-/// <param name="Dni">Completo si alguna de sus asignaciones está Confirmada (D7); null si no.</param>
+/// <param name="Dni">
+/// Completo si alguna de sus asignaciones está Confirmada (D7). Con la escritura disponible, también si espera confirmación o es
+/// un alta propia sin asignar (R2). Null si no.
+/// </param>
+/// <param name="Asignaciones">Vacía en un alta propia que aún no se ha asignado.</param>
+/// <param name="Correccion">Null si no se puede corregir, siempre así con la escritura apagada.</param>
 public sealed record TrabajadorContratistaDto(
     Guid TrabajadorId, Guid EmpresaContratistaId, string Nombre, string Apellidos, string? Dni,
-    IReadOnlyList<AsignacionDeTrabajadorContratistaDto> Asignaciones);
+    IReadOnlyList<AsignacionDeTrabajadorContratistaDto> Asignaciones, string? Puesto = null,
+    CorreccionDeTrabajadorContratistaDto? Correccion = null);
 
 /// <summary>Los Trabajadores de las Empresas contratistas asignados a los contratos de acceso visibles del Tenant TCE.</summary>
 [AreaDelEncargo("ContratosAcceso")]
 public sealed record ObtenerTrabajadoresContratistasQuery : IRequest<IReadOnlyList<TrabajadorContratistaDto>?>;
 
 /// <summary>
-/// Reúne las asignaciones de cada contrato vinculado del ámbito efectivo. No lee el Tenant TEC por su cuenta: pide cada contrato
-/// a <see cref="ObtenerAsignacionesContratoAccesoQuery"/>, que comprueba otra vez la capacidad, el lado de gestión, el contrato
-/// y el Centro, y deja su traza. Sin <see cref="CapacidadInbound.GestionarInbound"/> o fuera del lado de gestión responde
-/// <c>null</c>. Un contrato que deja de verse a mitad de la lectura no aporta filas. No puede ir dentro de una transacción.
+/// Reúne los Trabajadores de cada contrato vinculado del ámbito efectivo. Con la escritura apagada
+/// (<see cref="DisponibilidadEscrituraTrabajadoresContratistas"/>, o sin registrar) pide cada contrato a
+/// <see cref="ObtenerAsignacionesContratoAccesoQuery"/>, que comprueba otra vez la capacidad, el lado de gestión, el contrato y
+/// el Centro, y solo da el DNI de una asignación Confirmada. Encendida, comprueba el Centro y lee por
+/// <see cref="ILectorTrabajadoresContratistas"/>. Las dos dejan su traza. Sin <see cref="CapacidadInbound.GestionarInbound"/> o
+/// fuera del lado de gestión responde <c>null</c>. Un contrato que deja de verse a mitad de la lectura no aporta filas. No
+/// puede ir dentro de una transacción.
 /// </summary>
 public sealed class ObtenerTrabajadoresContratistasQueryHandler(
     IContratosAccesoQueryContext contratosContext,
     IAlcanceDatosService alcanceDatos,
     IAutorizacionInbound autorizacionInbound,
-    ISender mediador)
+    ISender mediador,
+    ILectorTrabajadoresContratistas lector,
+    DisponibilidadEscrituraTrabajadoresContratistas? disponibilidad = null)
     : IRequestHandler<ObtenerTrabajadoresContratistasQuery, IReadOnlyList<TrabajadorContratistaDto>?>
 {
     public async Task<IReadOnlyList<TrabajadorContratistaDto>?> Handle(
@@ -49,27 +68,63 @@ public sealed class ObtenerTrabajadoresContratistasQueryHandler(
             alcanceDatos, cancellationToken);
         var contratos = await visibles
             .OrderBy(c => c.Id)
-            .Select(c => new { c.Id, c.EmpresaContratistaId })
+            .Select(c => new { c.Id, c.EmpresaContratistaId, c.CentroId })
             .ToListAsync(cancellationToken);
 
-        var filas = new List<(Guid ContratoId, Guid EmpresaId, AsignacionContratoAccesoDto Fila)>();
+        var conEscritura = disponibilidad is { Disponible: true };
+        var filas = new List<Fila>();
         foreach (var contrato in contratos)
         {
             // De una en una: cada lectura reserva y consume su propia traza sobre la misma conexión.
-            var asignaciones = await mediador.Send(new ObtenerAsignacionesContratoAccesoQuery(contrato.Id), cancellationToken);
-            filas.AddRange((asignaciones ?? []).Select(a => (contrato.Id, contrato.EmpresaContratistaId, a)));
+            if (conEscritura)
+            {
+                if (!await alcanceDatos.CentroVisibleAsync(contrato.CentroId, cancellationToken))
+                    continue;
+                var leidas = await lector.TrabajadoresDelContratoAsync(contrato.Id, cancellationToken);
+                filas.AddRange(leidas.Select(l => DeLectura(contrato.Id, contrato.EmpresaContratistaId, l)));
+            }
+            else
+            {
+                var asignaciones = await mediador.Send(new ObtenerAsignacionesContratoAccesoQuery(contrato.Id), cancellationToken);
+                filas.AddRange((asignaciones ?? []).Select(a => new Fila(contrato.EmpresaContratistaId, a.TrabajadorId, a.Nombre,
+                    a.Apellidos, a.Dni, new AsignacionDeTrabajadorContratistaDto(a.AsignacionId, contrato.Id, a.CentroId, a.Estado))));
+            }
         }
 
         return filas
-            .GroupBy(f => (f.Fila.TrabajadorId, f.EmpresaId))
+            .GroupBy(f => (f.TrabajadorId, f.EmpresaId))
             .Select(g => new TrabajadorContratistaDto(
-                g.Key.TrabajadorId, g.Key.EmpresaId, g.First().Fila.Nombre, g.First().Fila.Apellidos,
-                g.Select(f => f.Fila.Dni).FirstOrDefault(d => d is not null),
-                g.Select(f => new AsignacionDeTrabajadorContratistaDto(
-                    f.Fila.AsignacionId, f.ContratoId, f.Fila.CentroId, f.Fila.Estado)).ToList()))
+                g.Key.TrabajadorId, g.Key.EmpresaId, g.First().Nombre, g.First().Apellidos,
+                g.Select(f => f.Dni).FirstOrDefault(d => d is not null),
+                g.Select(f => f.Asignacion).OfType<AsignacionDeTrabajadorContratistaDto>().ToList(),
+                g.Select(f => f.Puesto).FirstOrDefault(p => p is not null),
+                // Primero la relación que además permite asignar a otro contrato.
+                g.Select(f => f.Correccion).OfType<CorreccionDeTrabajadorContratistaDto>()
+                    .OrderByDescending(c => c.AdmiteAsignar).ThenBy(c => c.ContratoAccesoId).FirstOrDefault()))
             .OrderBy(t => t.Apellidos, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(t => t.Nombre, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(t => t.TrabajadorId)
             .ToList();
     }
+
+    private static Fila DeLectura(Guid contratoId, Guid empresaId, TrabajadorDelContratoLeido leida)
+    {
+        AsignacionDeTrabajadorContratistaDto? asignacion = null;
+        if (leida is { AsignacionId: { } asignacionId, CentroId: { } centroId })
+        {
+            asignacion = Enum.TryParse<EstadoAsignacionTrabajadorContrato>(leida.Estado, out var estado)
+                ? new AsignacionDeTrabajadorContratistaDto(asignacionId, contratoId, centroId, estado)
+                : throw new InvalidOperationException($"La asignación {asignacionId} tiene un estado inesperado: {leida.Estado}.");
+        }
+
+        var correccion = leida.Corregible
+            ? new CorreccionDeTrabajadorContratistaDto(
+                contratoId, leida.Version, asignacion?.Estado != EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar)
+            : null;
+        return new Fila(empresaId, leida.TrabajadorId, leida.Nombre, leida.Apellidos, leida.Dni, asignacion, leida.Puesto, correccion);
+    }
+
+    private sealed record Fila(
+        Guid EmpresaId, Guid TrabajadorId, string Nombre, string Apellidos, string? Dni,
+        AsignacionDeTrabajadorContratistaDto? Asignacion, string? Puesto = null, CorreccionDeTrabajadorContratistaDto? Correccion = null);
 }
