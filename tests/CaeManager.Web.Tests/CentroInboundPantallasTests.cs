@@ -32,7 +32,7 @@ namespace CaeManager.Web.Tests;
 /// estados y estados vacíos. Los datos ficticios (Logística Delta Sur S.A. y Montajes Moncayo S.L.) viven solo aquí: sin backend
 /// (B-28) la pantalla real no pinta ninguno. La pantalla 15 con su publicación se prueba en InformacionDelCentroPaginaTests.
 /// </summary>
-public class CentroInboundPantallasTests : BunitContext
+public partial class CentroInboundPantallasTests : BunitContext
 {
     private static readonly Guid CentroId = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000001");
     private static readonly Guid ClienteId = Guid.Parse("dddddddd-0000-0000-0000-000000000001");

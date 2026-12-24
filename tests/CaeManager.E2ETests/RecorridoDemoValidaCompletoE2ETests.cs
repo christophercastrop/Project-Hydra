@@ -382,14 +382,14 @@ public partial class AccesoFisicoRecorridoE2ETests
     private async Task ValidarCertificadoAsync(IPage cliente, FilePayload certificado)
     {
         await AbrirDocumentoAsync(cliente, Demo.Centro, AptitudMedica, Demo.Trabajador);
-        var conclusion = cliente.Locator("#vd-conclusion");
+        var conclusion = cliente.Locator("#vd-conclusion").GetByRole(AriaRole.Radio, new() { Name = "Apto", Exact = true });
         // La conclusión solo se puede elegir después de descargar el certificado completo.
         await Expect(conclusion).ToBeDisabledAsync(new() { Timeout = EsperaMs });
         await ComprobarPdfAsync(cliente, cliente.GetByRole(AriaRole.Link, new() { Name = "Descargar" }), certificado.Buffer);
         await Expect(conclusion).ToBeEnabledAsync(new() { Timeout = EsperaMs });
-        await conclusion.SelectOptionAsync(new SelectOptionValue { Label = "Apto" });
-        await BotonExacto(cliente, "Validar").ClickAsync();
-        await BotonDelDialogo(cliente, "Validar").ClickAsync();
+        await conclusion.CheckAsync();
+        await BotonExacto(cliente, "Validar documento").ClickAsync();
+        await BotonDelDialogo(cliente, "Validar documento").ClickAsync();
         await EsperarAvisoAsync(cliente, "Conclusión registrada.");
         // Es firme desde el primer momento: no hay plazo para deshacerla.
         await Expect(AvisoVeredicto(cliente)).ToHaveCountAsync(0);
@@ -425,8 +425,8 @@ public partial class AccesoFisicoRecorridoE2ETests
 
         await AbrirDocumentoAsync(cliente, Demo.Centro, EntregaEpi, Demo.Trabajador);
         await ComprobarPdfAsync(cliente, cliente.GetByRole(AriaRole.Link, new() { Name = "Descargar" }), justificante.Buffer);
-        await BotonExacto(cliente, "Validar").ClickAsync();
-        await BotonDelDialogo(cliente, "Validar").ClickAsync();
+        await BotonExacto(cliente, "Validar documento").ClickAsync();
+        await BotonDelDialogo(cliente, "Validar documento").ClickAsync();
         await Expect(AvisoVeredicto(cliente)).ToContainTextAsync("Decisión registrada.", new() { Timeout = EsperaMs });
         // Solo el tope del plazo: cuántos segundos quedan al mirar depende de la máquina. Los diez exactos los fijan
         // ValidacionInboundTests (el aviso) y VeredictoInboundTests (el servidor).
