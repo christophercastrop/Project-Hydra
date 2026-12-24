@@ -632,7 +632,7 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
         if (condiciones.CupoSubcontratas is not { } cupo)
             return;
         if (cantidad > cupo)
-            throw new InvalidOperationException("Se supera el cupo de Empresas subcontratadas del contrato de acceso.");
+            throw new InvalidOperationException("Se supera el límite de Empresas subcontratadas del contrato de acceso.");
         if (nueva is null)
             return;
 
@@ -653,7 +653,7 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
         {
             plazas += cambio;
             if (plazas > cupo)
-                throw new InvalidOperationException("El cupo de Empresas subcontratadas se supera desde la fecha de alta solicitada.");
+                throw new InvalidOperationException("El límite de Empresas subcontratadas se supera desde la fecha de alta solicitada.");
         }
     }
 

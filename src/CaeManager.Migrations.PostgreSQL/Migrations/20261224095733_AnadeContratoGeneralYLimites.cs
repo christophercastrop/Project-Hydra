@@ -23,8 +23,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// el contrato no admite asignaciones, falla. No dice la cifra del límite.</item>
     /// </list>
     /// Compatible con la ranura anterior: columnas nuevas que admiten nulo o son generadas, ninguna columna suya pasa a admitirlo
-    /// (<see cref="RespaldoOpcional"/>) y restricciones que cumplen sus escrituras. Hasta que se
-    /// retira, la ranura anterior asigna sin mirar el límite; la confirmación sí lo cumple, porque está en la base.
+    /// (<see cref="RespaldoOpcional"/>) y restricciones que cumplen sus escrituras, con una
+    /// salvedad: si un contrato ya tiene límite por subcontratista, que la ranura anterior no conoce, quitarle desde ella el motivo
+    /// se rechaza (<c>CK_ContratosAcceso_MotivoSiHayCupo</c>) y no se guarda nada. Hasta completar el relevo, los límites nuevos
+    /// rigen en la confirmación, que está en la base.
     /// </summary>
     public partial class AnadeContratoGeneralYLimites : Migration
     {

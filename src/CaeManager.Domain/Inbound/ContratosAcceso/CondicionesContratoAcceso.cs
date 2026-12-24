@@ -56,9 +56,9 @@ public sealed record CondicionesContratoAcceso
             throw new ArgumentException(
                 $"El nivel máximo de subcontrata va de 0 a {NivelSubcontrataMaximo}.", nameof(nivelMaxSubcontrata));
         if (cupoTrabajadores is < 0)
-            throw new ArgumentException("El cupo de Trabajadores no puede ser negativo.", nameof(cupoTrabajadores));
+            throw new ArgumentException("El límite de Trabajadores no puede ser negativo.", nameof(cupoTrabajadores));
         if (cupoSubcontratas is < 0)
-            throw new ArgumentException("El cupo de subcontratas no puede ser negativo.", nameof(cupoSubcontratas));
+            throw new ArgumentException("El límite de subcontratas no puede ser negativo.", nameof(cupoSubcontratas));
 
         if (cupoTrabajadoresSubcontratista is < 1)
             throw new ArgumentException(
@@ -67,12 +67,12 @@ public sealed record CondicionesContratoAcceso
         var motivo = string.IsNullOrWhiteSpace(motivoCupo) ? null : motivoCupo.Trim();
         if (motivo?.Length > LongitudMaximaMotivoCupo)
             throw new ArgumentException(
-                $"El motivo del cupo no puede superar {LongitudMaximaMotivoCupo} caracteres.", nameof(motivoCupo));
+                $"El motivo del límite no puede superar {LongitudMaximaMotivoCupo} caracteres.", nameof(motivoCupo));
         var hayCupo = cupoTrabajadores is not null || cupoSubcontratas is not null || cupoTrabajadoresSubcontratista is not null;
         if (hayCupo && motivo is null)
-            throw new ArgumentException("Si el contrato tiene cupo, el motivo del cupo es obligatorio.", nameof(motivoCupo));
+            throw new ArgumentException("Si el contrato tiene algún límite, el motivo del límite es obligatorio.", nameof(motivoCupo));
         if (!hayCupo && motivo is not null)
-            throw new ArgumentException("Sin cupo no hay motivo de cupo.", nameof(motivoCupo));
+            throw new ArgumentException("Sin límites no hay motivo del límite.", nameof(motivoCupo));
 
         Tipo = tipo;
         PropiaActividad = propiaActividad;
