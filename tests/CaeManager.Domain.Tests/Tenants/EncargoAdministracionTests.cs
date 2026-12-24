@@ -37,7 +37,7 @@ public class EncargoAdministracionTests
         var operacion = OperacionExternaUniversal();
 
         var encargo = EncargoAdministracion.Registrar(
-            operacion, "  " + Clausula + "  ", " 2026-10-09 ",
+            operacion, "  " + Clausula + "  ", " 2026-12-24 ",
             OrigenEncargoAdministracion.AprovisionamientoDePlataforma, ActorReal, Ahora, vigenciaHasta: null);
 
         encargo.PropietarioTenantId.Should().Be(Propietario);

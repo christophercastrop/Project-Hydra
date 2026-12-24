@@ -175,9 +175,9 @@ public class EncargoAdministracion : Entity, IVersionable
     }
 
     /// <summary>
-    /// Sin retirar y dentro de su vigencia <c>[desde, hasta)</c>. Que además
-    /// surta efecto exige que la operación y la cartera sigan vigentes: eso lo
-    /// comprueba quien calcula el techo, con el predicado único de cartera.
+    /// Sin retirar y dentro de su vigencia <c>[desde, hasta)</c>. Dice si la
+    /// constancia sigue en pie, no quién tiene acceso: el encargo no da ni quita
+    /// permisos.
     /// </summary>
     public bool EstaVigente(DateTime ahora) =>
         RetiradoEnUtc is null
