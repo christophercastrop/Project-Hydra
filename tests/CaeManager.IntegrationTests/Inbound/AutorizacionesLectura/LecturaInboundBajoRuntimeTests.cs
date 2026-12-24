@@ -18,6 +18,7 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Migrations.PostgreSQL;
 using CaeManager.Migrations.PostgreSQL.Migrations;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
@@ -613,6 +614,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_documentos_autorizados"] = "p_contrato uuid",
             ["app_inbound_documentos_autorizados_v2"] = "p_contrato uuid",
             ["app_inbound_documentos_autorizados_v3"] = "p_contrato uuid",
+            ["app_inbound_documentos_autorizados_lote"] = "p_contratos uuid[]",
             ["app_inbound_bloquear_fechas_documento"] = "p_contrato uuid, p_documento uuid, p_archivo text",
             ["app_inbound_bloquear_certificado_aptitud"] = "p_contrato uuid, p_documento uuid, p_archivo text",
             ["app_inbound_archivo_autorizado"] = "p_contrato uuid, p_documento uuid",
@@ -849,6 +851,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_documentos_autorizados(uuid)", "SELECT * FROM public.app_inbound_documentos_autorizados(NULL)")]
     [InlineData("app_inbound_documentos_autorizados_v2(uuid)", "SELECT * FROM public.app_inbound_documentos_autorizados_v2(NULL)")]
     [InlineData("app_inbound_documentos_autorizados_v3(uuid)", "SELECT * FROM public.app_inbound_documentos_autorizados_v3(NULL)")]
+    [InlineData("app_inbound_documentos_autorizados_lote(uuid[])", "SELECT * FROM public.app_inbound_documentos_autorizados_lote(NULL)")]
     [InlineData("app_inbound_cierre_reserva_sombra(uuid)", "SELECT public.app_inbound_cierre_reserva_sombra(NULL)")]
     [InlineData("app_inbound_bloquear_fechas_documento(uuid,uuid,text)", "SELECT * FROM public.app_inbound_bloquear_fechas_documento(NULL, NULL, NULL)")]
     [InlineData("app_inbound_bloquear_certificado_aptitud(uuid,uuid,text)", "SELECT * FROM public.app_inbound_bloquear_certificado_aptitud(NULL, NULL, NULL)")]
@@ -1899,6 +1902,8 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         // LecturaVeredictosTecPorAsignacion cambia el tipo de retorno de los veredictos: su Down va primero.
         // AcotaLecturasYReferenciaInbound, posterior, solo añade el tope de 92 días a los ingresos con CREATE OR REPLACE; el
         // Down de EndureceFuncionesDefinerInbound sobrescribe el cuerpo entero, así que no hace falta deshacerla antes.
+        // La auxiliar pasó después a PL/pgSQL con el mismo cuerpo: se parte del texto de esta migración.
+        await EjecutarAsync(conexion, transaccion, LecturasInboundPorLoteSql.AuxiliarAnterior);
         foreach (var operacion in new LecturaVeredictosTecPorAsignacion().DownOperations.OfType<SqlOperation>())
             await EjecutarAsync(conexion, transaccion, operacion.Sql);
         foreach (var operacion in new AnadeAsignacionConfirmadaParaTce().DownOperations.OfType<SqlOperation>())

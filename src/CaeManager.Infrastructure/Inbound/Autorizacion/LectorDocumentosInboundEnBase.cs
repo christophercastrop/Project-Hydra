@@ -67,8 +67,8 @@ public sealed class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext)
         if (ids.Length == 0)
             return new Dictionary<Guid, IReadOnlyList<DocumentoInboundDto>>();
 
-        // EF expande los identificadores al componer la función tabular. Si hacen falta varias
-        // sentencias documentales, se confirman juntas antes de entregar el primer original.
+        // La función del lote admite como mucho 4.096 contratos por llamada, y EF expande los identificadores de la lectura con
+        // cadena completa. Si hacen falta varias sentencias documentales, se confirman juntas antes de entregar el primer original.
         var tamanoLote = TamanoLote;
         if (ids.Length > tamanoLote && ExecutionStrategy.Current is null
             && dbContext.Database.CreateExecutionStrategy() is { RetriesOnFailure: true } estrategia)
@@ -79,15 +79,19 @@ public sealed class LectorDocumentosInboundEnBase(CaeManagerDbContext dbContext)
                 ids, DocumentosAutorizadosAsync, cancellationToken);
         }
 
-        var vigentes = new List<Guid>();
-        foreach (var lote in ids.Chunk(tamanoLote))
-            vigentes.AddRange(await dbContext.FromExpression(ContratosVigentes(lote)).ToArrayAsync(cancellationToken));
+        // La función del lote decide la autoridad en la misma sentencia que lee; la cadena completa la comprueba antes.
+        var pedidos = new List<Guid>();
+        if (!ConCadenaCompleta)
+            pedidos.AddRange(ids);
+        else
+            foreach (var lote in ids.Chunk(tamanoLote))
+                pedidos.AddRange(await dbContext.FromExpression(ContratosVigentes(lote)).ToArrayAsync(cancellationToken));
 
         var filas = new List<DocumentoPorContrato>();
-        await using var transaccion = vigentes.Count > tamanoLote
+        await using var transaccion = pedidos.Count > tamanoLote
             ? await dbContext.Database.BeginTransactionAsync(cancellationToken)
             : null;
-        foreach (var lote in vigentes.Chunk(tamanoLote))
+        foreach (var lote in pedidos.Chunk(tamanoLote))
             filas.AddRange(await dbContext.FromExpression(ConCadenaCompleta ? OriginalesConCadena(lote) : Originales(lote))
                 .ToListAsync(cancellationToken));
         if (transaccion is not null)

@@ -1,6 +1,7 @@
 using CaeManager.Domain.Empresas;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -83,5 +84,54 @@ public partial class LecturaInboundBajoRuntimeTests
         contexto.Add(Nueva());
         await contexto.SaveChangesAsync();
         (await contexto.Set<PropuestaSubcontratacionTec>().CountAsync()).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Propuesta_de_subcontratacion_exige_un_contrato_del_Tenant_TCE_indicado_y_una_Participacion_vigente_hoy()
+    {
+        await using var contexto = Contexto(_contratista.Id, _usuarioContratista);
+        var propia = await contexto.Empresas.SingleAsync(e => e.EsPropia && !e.EstaEliminado);
+        var empresa = Empresa.CrearComoContraparte("Instalaciones", "B10380210");
+        contexto.Empresas.Add(empresa);
+        await contexto.SaveChangesAsync();
+
+        PropuestaSubcontratacionTec Nueva(Guid tenantTce, ContratoAcceso contrato) =>
+            new(tenantTce, contrato.Id, contrato.CentroId, propia, empresa, "Ana", "ana@example.org", _hoy.AddDays(1),
+                _usuarioContratista, DateTime.UtcNow);
+        async Task Rechaza(PropuestaSubcontratacionTec propuesta)
+        {
+            await using var otro = Contexto(_contratista.Id, _usuarioContratista);
+            otro.Add(propuesta);
+            var error = await FluentActions.Awaiting(() => otro.SaveChangesAsync()).Should().ThrowAsync<DbUpdateException>();
+            error.Which.InnerException.Should().BeOfType<PostgresException>()
+                .Which.MessageText.Should().Be("La propuesta de subcontratación no está disponible.");
+        }
+
+        await Rechaza(Nueva(_lector.Id, _deOtroLector));
+        // La lista del Tenant TEC enseña también las Participaciones futuras: solo la vigencia de hoy impide proponer.
+        const string cambiarAlta = """UPDATE public."ParticipacionesContratoAcceso" SET "FechaAlta" = @fecha WHERE "Id" = @id""";
+        var participacion = _vigente.Participaciones.Single();
+        await CambiarFechaAsync(cambiarAlta, participacion.Id, _hoy.AddDays(1));
+        await Rechaza(Nueva(_lector.Id, _vigente));
+        await CambiarFechaAsync(cambiarAlta, participacion.Id, participacion.FechaAlta);
+
+        contexto.AddRange(Nueva(_lector.Id, _vigente), Nueva(_otroLector.Id, _deOtroLector));
+        await contexto.SaveChangesAsync();
+        (await contexto.Set<PropuestaSubcontratacionTec>().Select(p => p.ContratoAccesoId).ToListAsync())
+            .Should().BeEquivalentTo([_vigente.Id, _deOtroLector.Id], "las mismas propuestas valen con el Tenant TCE y la fecha correctos");
+    }
+
+    /// <summary>Cambia una fecha como propietario y sin disparadores, para que solo varíe lo que se responde ese día.</summary>
+    private async Task CambiarFechaAsync(string sql, Guid id, DateOnly fecha)
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+        await EjecutarAsync(conexion, transaccion, "SET LOCAL session_replication_role = replica");
+        await using var comando = new NpgsqlCommand(sql, conexion, transaccion);
+        comando.Parameters.AddWithValue("id", id);
+        comando.Parameters.AddWithValue("fecha", fecha);
+        (await comando.ExecuteNonQueryAsync()).Should().Be(1);
+        await transaccion.CommitAsync();
     }
 }

@@ -37,14 +37,17 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
             | BindingFlags.Public | BindingFlags.NonPublic);
         metodos.Where(m => m.Name != "MapearLecturaDocumentalInbound").Should()
             .OnlyContain(m => m.IsPrivate || (m.IsFamily && !m.IsStatic));
-        foreach (var nombre in new[] { "app_inbound_autorizacion_del_contrato", "app_inbound_documentos_autorizados_v2" })
+        foreach (var (nombre, parametro) in new[]
+                 {
+                     ("app_inbound_autorizacion_del_contrato", typeof(Guid)), ("app_inbound_documentos_autorizados_lote", typeof(Guid[])),
+                 })
         {
             var funcion = db.Model.GetDbFunctions().Single(f => f.Schema == "public" && f.Name == nombre);
             var marcador = funcion.MethodInfo!;
             marcador.DeclaringType.Should().Be(mapeo);
             marcador.IsPrivate.Should().BeTrue();
             marcador.IsStatic.Should().BeTrue();
-            marcador.GetParameters().Select(p => p.ParameterType).Should().Equal(typeof(Guid));
+            marcador.GetParameters().Select(p => p.ParameterType).Should().Equal(parametro);
             var fila = db.Model.FindEntityType(funcion.ReturnType.GetGenericArguments().Single())!;
             fila.ClrType.IsNestedPrivate.Should().BeTrue();
             fila.FindPrimaryKey().Should().BeNull();
@@ -169,8 +172,8 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
         var consultas = new List<string>();
         (await ColaDeLaMuestraAsync(ids, cartera, consultas)).Should().BeEmpty();
         consultas.Should().HaveCount(6);
-        ComprobarFuncionCorrelacionada(consultas[5], "app_inbound_autorizacion_del_contrato");
-        consultas.Should().NotContain(sql => sql.Contains("app_inbound_documentos_autorizados_v2"));
+        ComprobarUnaSolaLlamadaAlLote(consultas[5]);
+        consultas.Should().NotContain(sql => sql.Contains("app_inbound_autorizacion_del_contrato"));
         (await tec.AccesosLecturaInbound.Select(a => a.ContratoAccesoId).ToListAsync()).Should().BeEquivalentTo(
             [_vigente.Id, _sinAutorizacion.Id, _vigente.Id, _sinAutorizacion.Id],
             "ni el contrato fuera de cartera ni la lectura tras la revocación dejan traza");
@@ -249,7 +252,7 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
 
         var entregado = await lector.DocumentosAutorizadosAsync(ids);
 
-        consultas.Count(c => c.Contains("app_inbound_documentos_autorizados_v2", StringComparison.Ordinal)).Should().Be(2);
+        consultas.Count(c => c.Contains("app_inbound_documentos_autorizados_lote", StringComparison.Ordinal)).Should().Be(2);
         entregado.Keys.Should().BeEquivalentTo(ids);
         entregado[_vigente.Id].Select(d => d.DocumentoId).Should().BeEquivalentTo([_deEmpresa, _deTrabajador]);
         entregado[_sinAutorizacion.Id].Select(d => d.DocumentoId).Should().Equal(_deEmpresa);
@@ -304,7 +307,7 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
         fallo.MessageText.Should().Be("Fallo provocado en la traza del segundo contrato");
         entregado.Should().BeNull();
         if (tamanoLote == 1)
-            consultas.Count(c => c.Contains("app_inbound_documentos_autorizados_v2", StringComparison.Ordinal))
+            consultas.Count(c => c.Contains("app_inbound_documentos_autorizados_lote", StringComparison.Ordinal))
                 .Should().Be(1, "el primer lote se ejecutó antes de fallar el segundo");
         (await AccesosEnElTenantPropietarioAsync()).Should().BeEmpty(
             "un bucle de lecturas individuales habría confirmado la primera traza antes del fallo");
@@ -324,16 +327,15 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
 
         await lector.DocumentosAutorizadosAsync([.. ids, ids[0]]);
 
-        captura.Autorizaciones.Order().Should().Equal(ids.Order());
+        captura.Lotes.Should().Equal([.. Enumerable.Repeat(4096, 16), 1], "ninguna llamada pasa del máximo de la función");
         captura.Listados.Order().Should().Equal(ids.Order());
         captura.Transacciones.Should().ContainSingle().Which.Should().NotBeNull();
     }
 
-    // Se inspeccionan los comandos ya traducidos por Npgsql. Se simulan las filas de autorización para
-    // llevar los mismos identificadores hasta el segundo comando sin sembrar 65.537 contratos.
+    // Se inspeccionan los comandos ya traducidos por Npgsql, sin sembrar 65.537 contratos.
     private sealed class CapturarLotes : DbCommandInterceptor
     {
-        public List<Guid> Autorizaciones { get; } = [];
+        public List<int> Lotes { get; } = [];
         public List<Guid> Listados { get; } = [];
         public HashSet<DbTransaction?> Transacciones { get; } = [];
 
@@ -341,31 +343,22 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
             CancellationToken cancellationToken = default)
         {
-            var autoriza = command.CommandText.Contains("app_inbound_autorizacion_del_contrato", StringComparison.Ordinal);
-            if (!autoriza && !command.CommandText.Contains("app_inbound_documentos_autorizados_v2", StringComparison.Ordinal))
+            command.CommandText.Should().NotContain("app_inbound_autorizacion_del_contrato");
+            if (!command.CommandText.Contains("app_inbound_documentos_autorizados_lote", StringComparison.Ordinal))
                 return ValueTask.FromResult(result);
 
-            command.Parameters.Count.Should().BeInRange(1, 65_535);
-            var ids = command.Parameters.Cast<DbParameter>().Select(p => (Guid)p.Value!).ToArray();
+            var ids = command.Parameters.Cast<DbParameter>().Should().ContainSingle().Which.Value.Should().BeOfType<Guid[]>().Subject;
             var filas = new System.Data.DataTable();
             filas.Columns.Add("Id", typeof(Guid));
-            if (autoriza)
-            {
-                Autorizaciones.AddRange(ids);
-                foreach (var id in ids)
-                    filas.Rows.Add(id);
-            }
-            else
-            {
-                Listados.AddRange(ids);
-                Transacciones.Add(command.Transaction);
-            }
+            Lotes.Add(ids.Length);
+            Listados.AddRange(ids);
+            Transacciones.Add(command.Transaction);
             return ValueTask.FromResult(InterceptionResult<DbDataReader>.SuppressWithResult(filas.CreateDataReader()));
         }
     }
 
     [Fact]
-    public async Task La_revocacion_entre_la_autorizacion_y_el_listado_agrupado_no_entrega_originales_ni_deja_traza()
+    public async Task La_revocacion_justo_antes_del_listado_agrupado_no_entrega_originales_ni_deja_traza()
     {
         await using var tec = Contexto(_contratista.Id, _usuarioContratista);
         var consentimiento = await tec.ConsentimientosLecturaDocumental.SingleAsync(c => c.Id == _consentimiento);
@@ -389,7 +382,7 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
             CancellationToken cancellationToken = default)
         {
-            if (command.CommandText.Contains("app_inbound_documentos_autorizados_v2", StringComparison.Ordinal))
+            if (command.CommandText.Contains("app_inbound_documentos_autorizados_lote", StringComparison.Ordinal))
             {
                 consentimiento.Revocar(usuario, DateTime.UtcNow);
                 await tec.SaveChangesAsync(cancellationToken);
@@ -437,7 +430,7 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
     }
 
     [Fact]
-    public async Task La_cola_hace_ocho_consultas_y_deja_un_Listado_por_contrato_incluso_sin_pendientes()
+    public async Task La_cola_hace_siete_consultas_y_deja_un_Listado_por_contrato_incluso_sin_pendientes()
     {
         var ids = new[] { _vigente.Id, _sinAutorizacion.Id, _caducada.Id, _sinEmpresa.Id, _revocada.Id };
         var usuario = new CurrentUserServiceFalso(_usuarioLector, Roles.GestorCae, tenantOrigenId: _lector.Id);
@@ -483,10 +476,9 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
                     [(_vigente.Id, _deEmpresa), (_vigente.Id, _deTrabajador)]);
                 referencia ??= cola;
                 cola.Should().BeEquivalentTo(referencia);
-                consultas.Should().HaveCount(8);
-                consultas[7].Should().Contain("\"ContratosAcceso\"").And.Contain("\"Version\"");
-                ComprobarFuncionCorrelacionada(consultas[5], "app_inbound_autorizacion_del_contrato");
-                ComprobarFuncionCorrelacionada(consultas[6], "app_inbound_documentos_autorizados_v2");
+                consultas.Should().HaveCount(7);
+                consultas[6].Should().Contain("\"ContratosAcceso\"").And.Contain("\"Version\"");
+                ComprobarUnaSolaLlamadaAlLote(consultas[5]);
 
                 trazas.AddRange(contratos);
                 var accesos = await AccesosEnElTenantPropietarioAsync();
@@ -498,10 +490,10 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
         }
     }
 
-    private static void ComprobarFuncionCorrelacionada(string consulta, string funcion)
+    private static void ComprobarUnaSolaLlamadaAlLote(string consulta)
     {
-        consulta.Should().ContainEquivalentOf("(VALUES (").And.ContainEquivalentOf("lateral");
-        consulta.Split(funcion, StringSplitOptions.None).Should().HaveCount(2, "la función aparece una sola vez");
+        consulta.Should().NotContainEquivalentOf("lateral", "una llamada por contrato repetiría la preparación de cada una");
+        consulta.Split("app_inbound_documentos_autorizados_lote", StringSplitOptions.None).Should().HaveCount(2, "la función aparece una sola vez");
     }
 
     // Solo acota los datos de entrada. La consulta conserva los filtros de EF y el lector entre Tenants.

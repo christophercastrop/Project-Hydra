@@ -17,7 +17,7 @@ public abstract class FuncionesLecturaDocumentalInbound
     private static IQueryable<FilaAutorizacionContrato> Autorizacion(Guid contratoAccesoId) =>
         throw new InvalidOperationException("La autorización solo se evalúa en PostgreSQL.");
 
-    private static IQueryable<FilaDocumentoContrato> Documentos(Guid contratoAccesoId) =>
+    private static IQueryable<FilaDocumentoLote> DocumentosDelLote(Guid[] contratoAccesoIds) =>
         throw new InvalidOperationException("El listado solo se evalúa en PostgreSQL.");
 
     private static IQueryable<FilaDocumentoContrato> DocumentosConCadena(Guid contratoAccesoId) =>
@@ -27,8 +27,9 @@ public abstract class FuncionesLecturaDocumentalInbound
     {
         builder.Entity<FilaAutorizacionContrato>().HasNoKey().ToTable((string?)null);
         builder.Entity<FilaDocumentoContrato>().HasNoKey().ToTable((string?)null);
+        builder.Entity<FilaDocumentoLote>().HasNoKey().ToTable((string?)null);
         builder.HasDbFunction(() => Autorizacion(default)).HasSchema("public").HasName("app_inbound_autorizacion_del_contrato");
-        builder.HasDbFunction(() => Documentos(default)).HasSchema("public").HasName("app_inbound_documentos_autorizados_v2");
+        builder.HasDbFunction(() => DocumentosDelLote(default!)).HasSchema("public").HasName("app_inbound_documentos_autorizados_lote");
         builder.HasDbFunction(() => DocumentosConCadena(default)).HasSchema("public").HasName("app_inbound_documentos_autorizados_v3");
     }
 
@@ -41,11 +42,11 @@ public abstract class FuncionesLecturaDocumentalInbound
               where autorizacion.VigenteHoy
               select id;
 
+    // Una sola llamada para todo el lote: la función comprueba la autoridad contrato a contrato.
     protected Expression<Func<IQueryable<DocumentoPorContrato>>> Originales(Guid[] ids) =>
-        () => from id in EF.MultipleParameters(ids).AsQueryable()
-              from d in Documentos(id)
-              orderby id, d.TrabajadorId != null, d.TrabajadorId, d.TipoDocumentoNombre, d.FechaEmision, d.DocumentoId
-              select new DocumentoPorContrato(id, new DocumentoInboundDto(
+        () => from d in DocumentosDelLote(ids)
+              orderby d.ContratoAccesoId, d.TrabajadorId != null, d.TrabajadorId, d.TipoDocumentoNombre, d.FechaEmision, d.DocumentoId
+              select new DocumentoPorContrato(d.ContratoAccesoId, new DocumentoInboundDto(
                   d.DocumentoId, d.TrabajadorId, d.TrabajadorNombre, d.TrabajadorApellidos, d.TrabajadorDni, d.TipoDocumentoNombre,
                   d.FechaEmision, d.FechaVencimiento, (EstadoVigenciaDocumento)d.EstadoVigencia, d.SoloConclusionAptitud,
                   d.SubidoPorQuienLee, d.SubidoUtc)
@@ -71,7 +72,14 @@ public abstract class FuncionesLecturaDocumentalInbound
         public bool VigenteHoy { get; init; }
     }
 
-    private sealed class FilaDocumentoContrato
+    private sealed class FilaDocumentoLote : FilaDocumento
+    {
+        public Guid ContratoAccesoId { get; init; }
+    }
+
+    private sealed class FilaDocumentoContrato : FilaDocumento;
+
+    private abstract class FilaDocumento
     {
         public Guid DocumentoId { get; init; }
         public Guid? TrabajadorId { get; init; }

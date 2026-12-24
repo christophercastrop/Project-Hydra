@@ -81,9 +81,9 @@ public partial class LecturaInboundBajoRuntimeTests
         SolicitudPermisoTrabajoCentro Pedir(Guid trabajador, Guid actor) =>
             new(trabajo, trabajo.Version, _vigente, actividad, zona, trabajador,
                 TipoPermisoTrabajo.EnCaliente, inicio, fin, actor, DateTime.UtcNow);
-        async Task Rechaza(SolicitudPermisoTrabajoCentro solicitud, string restriccion)
+        async Task Rechaza(SolicitudPermisoTrabajoCentro solicitud, string restriccion, Guid? tenant = null, Guid? actor = null)
         {
-            await using var contexto = Contexto(_lector.Id, _usuarioLector);
+            await using var contexto = Contexto(tenant ?? _lector.Id, actor ?? _usuarioLector);
             contexto.Add(solicitud);
             var error = await FluentActions.Awaiting(() => contexto.SaveChangesAsync()).Should().ThrowAsync<DbUpdateException>();
             error.Which.InnerException.Should().BeOfType<PostgresException>().Which.ConstraintName.Should().Be(restriccion);
@@ -91,6 +91,13 @@ public partial class LecturaInboundBajoRuntimeTests
 
         await Rechaza(Pedir(_ana, _usuarioOtroLector), "CK_SolicitudPermisoTrabajo_Autor");
         await Rechaza(Pedir(Guid.NewGuid(), _usuarioLector), "CK_SolicitudPermisoTrabajo_Asignacion");
+        await Rechaza(Pedir(_ana, _usuarioOtroLector), "CK_SolicitudPermisoTrabajo_Vigencia", _otroLector.Id, _usuarioOtroLector);
+        // El trabajo es de pasado mañana. Si el contrato empieza mañana, cubre el trabajo, pero hoy todavía no se lee: esta misma
+        // solicitud se admite más abajo, con la fecha de antes.
+        const string cambiarInicio = """UPDATE public."ContratosAcceso" SET "FechaInicio" = @fecha WHERE "Id" = @id""";
+        await CambiarFechaAsync(cambiarInicio, _vigente.Id, _hoy.AddDays(1));
+        await Rechaza(Pedir(_ana, _usuarioLector), "CK_SolicitudPermisoTrabajo_Asignacion");
+        await CambiarFechaAsync(cambiarInicio, _vigente.Id, _vigente.FechaInicio);
         using var servicios = new ServiceCollection()
             .AddSingleton<IRequestHandler<LineaInboundVigenteQuery, bool>>(new LineaPermisos()).BuildServiceProvider();
         var usuario = new CurrentUserServiceFalso(_usuarioLector, Roles.GestorCae, tenantOrigenId: _lector.Id);
