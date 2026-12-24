@@ -829,9 +829,25 @@ public class Microsoft365GraphClient(
             // siendo ilegible (ErrorApi, abajo).
             using var documento = await JsonDocument.ParseAsync(
                 await respuesta.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
-            var mensaje = documento.RootElement.ValueKind == JsonValueKind.Object
-                ? documento.RootElement.Deserialize<MensajeDetalleGraph>(OpcionesJsonWeb)
-                : null;
+            MensajeDetalleGraph? mensaje = null;
+            if (documento.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                try
+                {
+                    mensaje = documento.RootElement.Deserialize<MensajeDetalleGraph>(OpcionesJsonWeb);
+                }
+                catch (JsonException ex)
+                {
+                    // Un campo con un tipo que no se espera tampoco sirve, pero el cuerpo sí es JSON: espera igual, sin
+                    // gastar los intentos que acabarían descartando el correo.
+                    logger.LogWarning(
+                        "Microsoft Graph devolvió el mensaje {MensajeId} con un campo de tipo inesperado: se reintentará sin darlo por procesado. {Diagnostico}",
+                        mensajeId, DiagnosticoExcepcion.Describir(ex));
+                    return Result.Fallo<MensajeGraphDto>(Error.Crear(
+                        CodigosErrorMicrosoft365.MensajeIncompleto, "Microsoft 365 devolvió el mensaje incompleto."));
+                }
+            }
+
             if (mensaje is null)
             {
                 logger.LogWarning(

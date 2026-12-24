@@ -495,6 +495,24 @@ public class Microsoft365BuzonCompartidoRutasTests
         resultado.Error.Codigo.Should().Be(CodigosErrorMicrosoft365.MensajeIncompleto);
     }
 
+    /// <summary>
+    /// Un campo de tipo inesperado dentro de un objeto válido espera como el que falta: no gasta los intentos que acabarían
+    /// descartando el correo.
+    /// </summary>
+    [Theory]
+    [InlineData("""{"from":"remitente@tenant.com"}""")]
+    [InlineData("""{"receivedDateTime":"ayer"}""")]
+    [InlineData("""{"body":[]}""")]
+    [InlineData("""{"attachments":{}}""")]
+    [InlineData("""{"attachments":[{"id":"a-1","size":"grande"}]}""")]
+    public async Task Un_200_con_un_campo_de_tipo_inesperado_es_un_mensaje_incompleto(string cuerpo)
+    {
+        var resultado = await Cliente(new RespuestaFijaHandler(cuerpo, "application/json")).ObtenerMensajeAsync("token", Compartido, "mensaje-1", CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(CodigosErrorMicrosoft365.MensajeIncompleto);
+    }
+
     [Fact]
     public async Task Un_200_que_no_es_json_sigue_siendo_ilegible()
     {

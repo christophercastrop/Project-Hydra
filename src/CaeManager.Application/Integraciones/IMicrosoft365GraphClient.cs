@@ -313,6 +313,7 @@ public static class CodigosErrorMicrosoft365
     /// (<c>from.emailAddress.address</c>), fecha de recepción, <c>conversationId</c>, cuerpo (<c>body.content</c>, que
     /// puede ser vacío pero no faltar) y la lista de adjuntos pedida con <c>$expand</c> (vacía si no hay), con
     /// <c>id</c> en cada adjunto. No se inventa ninguno: el evento espera, sin gastar intentos, y no se marca procesado.
+    /// Lo mismo si un campo llega con un tipo que no se espera, o si el JSON no es un objeto.
     /// Un adjunto sin <c>name</c> no hace incompleto el mensaje: se lee con un nombre por defecto.
     /// </summary>
     public const string MensajeIncompleto = "Integraciones.Microsoft365.MensajeIncompleto";
