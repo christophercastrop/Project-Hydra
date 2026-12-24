@@ -538,7 +538,7 @@ html[data-menu-compacto] .barra-lateral .nav-item-texto {
 }
 
 /* Conservar en el nombre del enlace tanto el rótulo como la cifra localizada del indicador. */
-html[data-menu-compacto] .barra-lateral .nav-fila[data-enlace="inbound-contratos"] .nav-item-texto {
+html[data-menu-compacto] .barra-lateral .nav-fila[data-enlace="inbound-configuracion"] .nav-item-texto {
     display: block;
     position: absolute;
     width: 1px;

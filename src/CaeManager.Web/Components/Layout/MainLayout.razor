@@ -85,6 +85,15 @@
         <SesionDelCircuito @rendermode="InteractiveServer" />
         <EnlaceVolverAMiTrabajo />
 
+        @* Fila del cuerpo: el panel lateral de «Configuración», cuando la ruta lo lleva, y el contenido. Sin panel,
+           el contenido ocupa todo. *@
+        <div class="area-cuerpo">
+        <AuthorizeView>
+            <Authorized>
+                <PanelConfiguracion @rendermode="InteractiveServer" />
+            </Authorized>
+        </AuthorizeView>
+
         <main class="contenido" id="contenido-principal" tabindex="-1">
             @* P1-E1: un fallo de la página se queda dentro de <main>; barra lateral y
                cabecera siguen vivas. Cubre el renderizado estático y el prerenderizado;
@@ -95,6 +104,7 @@
                 @Body
             </LimiteDeErrores>
         </main>
+        </div>
     </div>
 </div>
 
