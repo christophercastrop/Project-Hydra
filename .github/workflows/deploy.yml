@@ -261,8 +261,12 @@ run-name: Desplegar ${{ github.event_name == 'workflow_run' && github.event.work
 # Fulcio para la identidad OIDC de ESTE job, registrado en Rekor). `staging` y
 # `produccion` envían firma, manifiesto y tarball por stdin del mismo SSH de
 # siempre, y ci-deploy.sh no carga nada sin verificar antes que la firma es de
-# `deploy.yml@refs/heads/main` de este repositorio y del mismo SHA, y que el
-# tarball tiene el hash firmado (ver verificar_firma_imagen en ese fichero).
+# `deploy.yml@refs/heads/main` de este repositorio, que el manifiesto firmado
+# nombra el mismo SHA y que el tarball tiene el hash firmado (ver
+# verificar_firma_imagen en ese fichero). El certificado no lleva ese SHA sino
+# `github.sha`, la punta de main al arrancar este run (ver «Qué SHA se
+# despliega»): si no son el mismo, se exige que el run venga de un CI terminado
+# y que la punta contenga el commit que se despliega.
 # Por eso la clave SSH sola sigue sin bastar para ejecutar código que no haya
 # salido de main: puede reenviar una imagen firmada de un commit de main, no
 # fabricar una.
@@ -716,11 +720,14 @@ jobs:
         # `source` de ci-deploy.sh (su guarda de BASH_SOURCE impide que corra
         # main): mismas constantes de identidad y misma función que usará el
         # VPS. Si la identidad fijada allí no casa con la real de este job, el
-        # fallo sale aquí y no a mitad de un despliegue.
+        # fallo sale aquí y no a mitad de un despliegue. El `origin` es para
+        # comparar SHA_DESPLEGADO con el commit de main sobre el que corre este
+        # run, cuando main ha avanzado: la función lo trae si le hace falta.
         run: |
           set -euo pipefail
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           source deploy/ci-deploy.sh
-          COSIGN="$RUNNER_TEMP/cosign" verificar_firma_imagen imagen-despliegue "$SHA_DESPLEGADO"
+          COSIGN="$RUNNER_TEMP/cosign" verificar_firma_imagen imagen-despliegue "$SHA_DESPLEGADO" .
 
       - name: Publicar la imagen firmada como artefacto del run
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
