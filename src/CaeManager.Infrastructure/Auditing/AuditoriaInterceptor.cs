@@ -52,7 +52,9 @@ namespace CaeManager.Infrastructure.Auditing;
 /// 3. Datos personales de entidades hermanas del mensaje y contenido
 ///    derivado por IA a partir de él (ParticipanteConversacion,
 ///    ContactoWhatsApp, ClasificacionRelevanciaCae, SugerenciaGestionCorreo,
-///    SugerenciaVisitaCorreo) — DEC-37/38 extienden el criterio del punto 2:
+///    SugerenciaVisitaCorreo, Conversacion, NotaInternaConversacion,
+///    AlertaCriticaConversacion, ContactoAgenda, DeteccionTrabajador,
+///    ReclamacionDocumental) — DEC-37/38 extienden el criterio del punto 2:
 ///    ni el remitente en una fila distinta ni un resumen generado a partir
 ///    del correo quedan exentos por ello. Ver el comentario de esas entradas.
 /// 4. Secretos de autenticación de <see cref="ApplicationUser"/>
@@ -121,8 +123,10 @@ namespace CaeManager.Infrastructure.Auditing;
 ///    copia; los códigos de puesto, convenio, actividades y
 ///    riesgos del perfil del Trabajador de Inbound; el contacto de la Empresa contratista del contrato de acceso (nombre y
 ///    correo, B-06), que el Tenant TCE escribe en el alta, y las notas del contrato, sujetas a la política de «Nota interna»;
-///    y, con el criterio DEC-38 del punto 3, el tipo que Vega escribe al leer un adjunto de entrada (lectura de Vega de
-///    Comunicaciones, DN-K), texto de la IA sacado del contenido de un tercero.
+///    con el criterio DEC-38 del punto 3, el tipo que Vega escribe al leer un adjunto de entrada (lectura de Vega de
+///    Comunicaciones, DN-K), texto de la IA sacado del contenido de un tercero;
+///    y, con el criterio DEC-37 del mismo punto, el asunto y el teléfono de una conversación, el texto de una nota interna,
+///    el fragmento que dispara una alerta crítica, la ficha de un contacto y el destinatario de una reclamación documental.
 /// 16. El CIF o NIF del Tenant propietario (<see cref="CaeManager.Domain.Tenants.CifPropietarioTenant"/>, DN-1): su tabla
 ///    no la lee ningún rol de la aplicación y <c>RegistrosAuditoria</c> sí. Ver el comentario de esa entrada.
 /// 17. La dirección de acceso a una plataforma (<see cref="DireccionesDeAccesoPorTipo"/>), solo cuando puede llevar credenciales
@@ -185,7 +189,8 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
 
     private static readonly Dictionary<Type, HashSet<string>> PropiedadesSensiblesPorTipo = new()
     {
-        [typeof(CanalGestionDocumental)] = [nameof(CanalGestionDocumental.Usuario), nameof(CanalGestionDocumental.Contrasena)],
+        [typeof(CanalGestionDocumental)] =
+            [nameof(CanalGestionDocumental.Usuario), nameof(CanalGestionDocumental.Contrasena), nameof(CanalGestionDocumental.EmailsDestinatarios)],
         [typeof(CredencialAccesoEmpresa)] = [nameof(CredencialAccesoEmpresa.Usuario), nameof(CredencialAccesoEmpresa.Contrasena)],
         [typeof(CredencialAccesoSubcontrata)] = [nameof(CredencialAccesoSubcontrata.Usuario), nameof(CredencialAccesoSubcontrata.Contrasena)],
         [typeof(AccesoPlataformaCaeEmpresa)] = [nameof(AccesoPlataformaCaeEmpresa.Usuario), nameof(AccesoPlataformaCaeEmpresa.Contrasena)],
@@ -240,7 +245,12 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
         // de Comunicaciones: /auditoria la lee el rol Administrador, que no es
         // el rol con acceso a la bandeja, y CuerpoHtml puede llegar a 1 MiB
         // (Mensaje.LongitudMaximaCuerpoHtml) en cada alta de mensaje.
-        [typeof(Mensaje)] = [nameof(Mensaje.CuerpoHtml), nameof(Mensaje.Remitente)],
+        // El identificador externo de WhatsApp y el error de entrega los escribe el
+        // proveedor y pueden llevar el teléfono o el correo del contacto.
+        [typeof(Mensaje)] =
+        [
+            nameof(Mensaje.CuerpoHtml), nameof(Mensaje.Remitente), nameof(Mensaje.MensajeExternoId), nameof(Mensaje.ErrorEntrega),
+        ],
         [typeof(AdjuntoMensaje)] = [nameof(AdjuntoMensaje.NombreArchivo), nameof(AdjuntoMensaje.MotivoRechazo)],
         [typeof(RespuestaSugerida)] = [nameof(RespuestaSugerida.Texto), nameof(RespuestaSugerida.TextoHash)],
 
@@ -260,6 +270,13 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
         [typeof(ClasificacionRelevanciaCae)] = [nameof(ClasificacionRelevanciaCae.Resumen)],
         [typeof(SugerenciaGestionCorreo)] = [nameof(SugerenciaGestionCorreo.Resumen)],
         [typeof(SugerenciaVisitaCorreo)] = [nameof(SugerenciaVisitaCorreo.Resumen)],
+
+        // Mismo criterio que DEC-37 para el Trabajador leído en un Documento. El resto de filas con texto de una
+        // conversación o con el contacto de una persona lo declaran ellas mismas (punto 15 del comentario de clase).
+        // La fila de origen conserva el valor; el rastro, quién la cambió y cuándo.
+        // AuditoriaDeComunicacionesEnmascaraContenidoTests obliga a decidir cada texto nuevo de Comunicaciones.
+        [typeof(DeteccionTrabajador)] =
+            [nameof(DeteccionTrabajador.Nombre), nameof(DeteccionTrabajador.Apellidos), nameof(DeteccionTrabajador.Dni)],
 
         // Punto 4 del comentario de clase: secretos de autenticación de
         // Identity. PasswordHash y SecurityStamp cambian en el mismo
