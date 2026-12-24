@@ -74,6 +74,7 @@
     private void AlCambiarDeRuta(object? sender, LocationChangedEventArgs e) =>
         _ = InvokeAsync(async () =>
         {
+            var turno = _turno + 1; // el que va a tomar ActualizarAsync
             try
             {
                 await ActualizarAsync();
@@ -87,6 +88,7 @@
             {
                 // Sin límite por encima (es raíz): se registra y se queda sin panel, no se tumba la pantalla.
                 LimiteDeErrores.Registrar(Servicios, ex);
+                if (turno != _turno) return;
                 _seccion = null;
                 StateHasChanged();
             }

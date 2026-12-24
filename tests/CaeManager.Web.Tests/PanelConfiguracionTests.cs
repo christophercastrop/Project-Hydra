@@ -75,11 +75,13 @@ public class PanelConfiguracionTests : BunitContext
     [Fact]
     public async Task Con_dos_consultas_en_vuelo_queda_el_apartado_de_la_ultima_navegacion()
     {
-        var papel = new TaskCompletionSource<PapelActivo>();
-        var panel = Pintar("inbound/contratos", Roles.GestorCae, new UsuarioRetenido(papel.Task));
+        var primera = new TaskCompletionSource<PapelActivo>();
+        var segunda = new TaskCompletionSource<PapelActivo>();
+        var panel = Pintar("inbound/contratos", Roles.GestorCae, new UsuarioRetenido(primera.Task, segunda.Task));
         Services.GetRequiredService<NavigationManager>().NavigateTo("inbound/centros");
 
-        await panel.InvokeAsync(() => papel.SetResult(PapelActivo.Inbound));
+        await panel.InvokeAsync(() => segunda.SetResult(PapelActivo.Inbound));
+        await panel.InvokeAsync(() => primera.SetResult(PapelActivo.Inbound));
 
         panel.WaitForAssertion(() =>
             panel.Find("a[aria-current=page]").GetAttribute("data-pestana").Should().Be("configuracion-centros"));
@@ -88,7 +90,9 @@ public class PanelConfiguracionTests : BunitContext
     [Fact]
     public async Task Un_fallo_al_navegar_deja_la_pantalla_sin_panel_y_no_se_lleva_el_circuito()
     {
+        var alertas = new AlertasContadas();
         Services.AddLocalization();
+        Services.AddSingleton<IAlertaOperativa>(alertas);
         Services.GetRequiredService<NavigationManager>().NavigateTo("inbound/validacion");
         var fallido = Task.FromException<AuthenticationState>(new InvalidOperationException("sin sesión"));
         var panel = Render<PanelConfiguracion>(p => p.AddCascadingValue(fallido));
@@ -97,11 +101,25 @@ public class PanelConfiguracionTests : BunitContext
 
         panel.FindAll("[data-testid=panel-configuracion]").Should().BeEmpty();
         Renderer.UnhandledException.IsCompleted.Should().BeFalse();
+        alertas.Capturadas.Should().ContainSingle().Which.Message.Should().Be("sin sesión");
     }
 
-    private sealed class UsuarioRetenido(Task<PapelActivo> papel) : ICurrentUserService
+    private sealed class AlertasContadas : IAlertaOperativa
     {
-        public Task<PapelActivo> ObtenerPapelActivoAsync() => papel;
+        public List<Exception> Capturadas { get; } = [];
+        public void Emitir(string mensaje, NivelAlertaOperativa nivel) { }
+        public void CapturarExcepcion(Exception excepcion) => Capturadas.Add(excepcion);
+        public void DejarMigaDePan(string mensaje) { }
+        public IDisposable IniciarAmbitoDeCaptura() => new Nada();
+        private sealed class Nada : IDisposable { public void Dispose() { } }
+    }
+
+    private sealed class UsuarioRetenido(params Task<PapelActivo>[] papeles) : ICurrentUserService
+    {
+        private int _pedidos;
+
+        // Cada consulta se retiene con su propia tarea; de sobra, repite la última.
+        public Task<PapelActivo> ObtenerPapelActivoAsync() => papeles[Math.Min(_pedidos++, papeles.Length - 1)];
         public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(null);
         public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>(null);
         public Task<string?> ObtenerRolOrigenAsync() => ObtenerRolEfectivoAsync();
