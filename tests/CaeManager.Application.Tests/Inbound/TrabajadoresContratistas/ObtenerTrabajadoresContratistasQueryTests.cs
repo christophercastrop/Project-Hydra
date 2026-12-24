@@ -146,6 +146,27 @@ public class ObtenerTrabajadoresContratistasQueryTests
         filas![1].Correccion.Should().Be(new CorreccionDeTrabajadorContratistaDto(uno.Id, version, AdmiteAsignar: false));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_el_Trabajador_cambia_entre_dos_lecturas_sus_datos_y_su_version_salen_de_la_misma(bool primeroElPendiente)
+    {
+        var (uno, otro) = (Contrato(), Contrato());
+        var (pendiente, confirmado) = primeroElPendiente ? (uno, otro) : (otro, uno);
+        var (ana, version) = (Guid.NewGuid(), Guid.NewGuid());
+        _lector.Respuestas[pendiente.Id] =
+            [new(Guid.NewGuid(), ana, "Ana", "Pérez", "X1234567L", "PendienteDeConfirmar", pendiente.CentroId, "Soldadora", Guid.NewGuid(), true)];
+        _lector.Respuestas[confirmado.Id] =
+            [new(Guid.NewGuid(), ana, "Anna", "Peris", "12345678Z", "Confirmada", confirmado.CentroId, null, version, true)];
+
+        var fila = (await Consultar(despliegueConEscritura: "staging"))!.Should().ContainSingle().Which;
+
+        fila.Correccion.Should().Be(new CorreccionDeTrabajadorContratistaDto(confirmado.Id, version, AdmiteAsignar: true));
+        (fila.Nombre, fila.Apellidos, fila.Dni, fila.Puesto).Should().Be(("Anna", "Peris", "12345678Z", null),
+            "mezclarlos guardaría el DNI anterior con la versión nueva");
+        fila.Asignaciones.Should().HaveCount(2);
+    }
+
     [Fact]
     public async Task Con_la_escritura_abierta_no_lee_los_contratos_de_un_Centro_que_no_se_ve()
     {

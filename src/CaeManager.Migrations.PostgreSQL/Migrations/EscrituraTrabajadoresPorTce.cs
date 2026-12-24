@@ -654,6 +654,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         /// <summary>Lo contrario de <see cref="Protege"/>, antes de quitar la columna y la tabla.</summary>
         public static string Desprotege { get; } =
             ("""
+            LOCK TABLE public."AltasTrabajadorPorTce", public."AsignacionesTrabajadorContratoAcceso" IN SHARE ROW EXCLUSIVE MODE;
             DO $$
             BEGIN
                 IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
@@ -669,6 +670,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             """ + Disparador(conProcedencia: false) +
             """
             DROP POLICY asignada_por_tce_solo_por_funcion ON public."AsignacionesTrabajadorContratoAcceso";
+            DROP POLICY aislamiento_tenant ON public."AltasTrabajadorPorTce";
             DROP TRIGGER "TR_AltasTrabajadorPorTce_Inmutable" ON public."AltasTrabajadorPorTce";
             DROP FUNCTION public.alta_trabajador_por_tce_inmutable();
 

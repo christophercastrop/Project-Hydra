@@ -93,14 +93,20 @@ public sealed class ObtenerTrabajadoresContratistasQueryHandler(
 
         return filas
             .GroupBy(f => (f.TrabajadorId, f.EmpresaId))
-            .Select(g => new TrabajadorContratistaDto(
-                g.Key.TrabajadorId, g.Key.EmpresaId, g.First().Nombre, g.First().Apellidos,
-                g.Select(f => f.Dni).FirstOrDefault(d => d is not null),
-                g.Select(f => f.Asignacion).OfType<AsignacionDeTrabajadorContratistaDto>().ToList(),
-                g.Select(f => f.Puesto).FirstOrDefault(p => p is not null),
-                // Primero la relación que además permite asignar a otro contrato.
-                g.Select(f => f.Correccion).OfType<CorreccionDeTrabajadorContratistaDto>()
-                    .OrderByDescending(c => c.AdmiteAsignar).ThenBy(c => c.ContratoAccesoId).FirstOrDefault()))
+            .Select(g =>
+            {
+                // Los datos y la versión con la que se corrigen salen de la misma lectura: cada contrato se lee aparte y la Empresa
+                // contratista puede cambiar al Trabajador entre dos. Primero, la relación que además permite asignar a otro contrato.
+                var ficha = g.OrderByDescending(f => f.Correccion is not null)
+                    .ThenByDescending(f => f.Correccion is { AdmiteAsignar: true })
+                    .ThenBy(f => f.Correccion?.ContratoAccesoId)
+                    .ThenByDescending(f => f.Dni is not null)
+                    .First();
+                return new TrabajadorContratistaDto(
+                    g.Key.TrabajadorId, g.Key.EmpresaId, ficha.Nombre, ficha.Apellidos, ficha.Dni,
+                    g.Select(f => f.Asignacion).OfType<AsignacionDeTrabajadorContratistaDto>().ToList(),
+                    ficha.Puesto, ficha.Correccion);
+            })
             .OrderBy(t => t.Apellidos, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(t => t.Nombre, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(t => t.TrabajadorId)
