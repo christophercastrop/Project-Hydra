@@ -199,7 +199,7 @@
                 AvisoCombinacion="@AvisoCombinacionArchivos"
                 PermitirQuitar="@(_archivoUrlSubidoSinAdoptar is not null && _editandoId is null && !_guardando)"
                 OnQuitar="QuitarArchivoAdjuntoAsync" />
-            @if (_archivoNoAdjuntado && !_subiendoArchivo && _avisoFirmasAlUnir is null)
+            @if (_archivoNoAdjuntado && !_subiendoArchivo && _unionSinConfirmar is null)
             {
                 <span class="campo-mensaje-error">@TextosDrawerGestionDocumento.Texto("ArchivoNoAdjuntado")</span>
                 <Boton Variante="VarianteBoton.Fantasma" OnClick="DescartarArchivoNoAdjuntadoAsync" class="boton-descartar-archivo-no-adjuntado">
@@ -230,11 +230,12 @@
             OnConfirmar="() => _confirmarTipoSospechosoVisible = false" />
 
         <DialogoConfirmacion
-            Visible="_avisoFirmasAlUnir is not null"
+            Visible="_unionSinConfirmar is not null"
             VisibleChanged="v => v ? Task.CompletedTask : DescartarUnionSinConfirmarAsync()"
             Titulo="@TextosUnionArchivosSubidos.Texto("FirmasTitulo")"
-            Mensaje="@(_avisoFirmasAlUnir ?? string.Empty)"
+            Mensaje="@(_unionSinConfirmar?.Aviso ?? string.Empty)"
             TextoBotonConfirmar="@TextosUnionArchivosSubidos.Texto("UnirIgualmente")"
+            TextoBotonDescartar="@TextosUnionArchivosSubidos.Texto("Cancelar")"
             OnConfirmar="ConfirmarUnionSinFirmasAsync" />
     </Dialogos>
 </DrawerFormulario>

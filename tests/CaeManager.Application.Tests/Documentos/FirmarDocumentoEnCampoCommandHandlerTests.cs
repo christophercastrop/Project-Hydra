@@ -22,13 +22,17 @@ public class FirmarDocumentoEnCampoCommandHandlerTests
     private static readonly Guid UsuarioActualId = Guid.NewGuid();
 
     /// <summary>Por defecto, un PDF de una página sin firma digital. Que se detecte en un PDF de verdad lo prueba <c>UnionSobrePdfRealTests</c>.</summary>
-    private sealed class InspectorFalso(IPresupuestoMemoriaDocumentos presupuesto) : IUnidorPdf
+    private sealed class InspectorFalso(PresupuestoMemoriaDocumentos presupuesto) : IUnidorPdf
     {
         public Func<Result<InfoPdfParaUnir>> Respuesta { get; set; } = () => Result.Exito(new InfoPdfParaUnir(1, EstaFirmado: false));
         public int Inspecciones { get; private set; }
         public long ReservadoAlInspeccionar { get; private set; }
 
-        public Task<Result<InfoPdfParaUnir>> InspeccionarAsync(byte[] contenidoPdf, CancellationToken cancellationToken)
+        /// <summary>La de una unión tiene un tope de páginas menor: firmar en campo no la usa.</summary>
+        public Task<Result<InfoPdfParaUnir>> InspeccionarAsync(byte[] contenidoPdf, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<Result<InfoPdfParaUnir>> InspeccionarParaFirmarAsync(byte[] contenidoPdf, CancellationToken cancellationToken)
         {
             Inspecciones++;
             ReservadoAlInspeccionar = presupuesto.Reservado;
@@ -184,6 +188,28 @@ public class FirmarDocumentoEnCampoCommandHandlerTests
         resultado.Error.Codigo.Should().Be(codigo);
         await DebeQuedarIntactoAsync(contexto, documento, urlAnterior);
         contexto.Presupuesto.Reservado.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(ErroresUnirPdf.ConContrasena, "contraseña")]
+    [InlineData(ErroresUnirPdf.DemasiadasPaginas, "2000 páginas")]
+    [InlineData(ErroresUnirPdf.DemasiadoGrande, "50 MB")]
+    [InlineData(ErroresUnirPdf.DemasiadoComplejo, "demasiado complejo")]
+    [InlineData(ErroresUnirPdf.TiempoAgotado, "Inténtalo de nuevo más tarde")]
+    [InlineData(ErroresUnirPdf.Ilegible, "No hemos podido leer")]
+    public async Task Si_no_se_puede_comprobar_la_firma_digital_se_dice_por_que(string motivo, string texto)
+    {
+        var contexto = new Contexto();
+        var documento = await contexto.CrearDocumentoConArchivoAsync(CrearTipoDocumento());
+        var urlAnterior = documento.ArchivoUrl!;
+        contexto.Inspector.Respuesta = () => Result.Fallo<InfoPdfParaUnir>(Error.Crear(motivo, "interno"));
+
+        var resultado = await contexto.CrearHandler().Handle(
+            new FirmarDocumentoEnCampoCommand(documento.Id, TrazoPngBase64, null), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Documento.FirmaEnCampoSinComprobarFirmaDigital");
+        resultado.Error.Mensaje.Should().Contain(texto).And.NotContain("interno");
+        await DebeQuedarIntactoAsync(contexto, documento, urlAnterior);
     }
 
     [Fact]

@@ -56,10 +56,10 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         string? archivoUrl;
         try
         {
-            string? error;
-            (archivoUrl, error) = await GuardarPdfAsync(solicitud.RequerimientoId, solicitud.Archivos, ct);
+            string? error, confirmacion;
+            (archivoUrl, error, confirmacion) = await GuardarPdfAsync(solicitud, ct);
             if (archivoUrl is null)
-                return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: error);
+                return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: error, ConfirmacionUnion: confirmacion);
         }
         catch (PresupuestoMemoriaAgotadoException)
         {
@@ -175,13 +175,14 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         }
     }
 
-    private async Task<(string? Clave, string? Error)> GuardarPdfAsync(
-        Guid requerimientoId, IReadOnlyList<ArchivoSubidaTec> archivos, CancellationToken ct)
+    private async Task<(string? Clave, string? Error, string? ConfirmacionUnion)> GuardarPdfAsync(
+        SolicitudSubidaTec solicitud, CancellationToken ct)
     {
+        var (requerimientoId, archivos) = (solicitud.RequerimientoId, solicitud.Archivos);
         if (archivos.Count == 0)
-            return (null, textos["SbCheckEspera"]);
+            return (null, textos["SbCheckEspera"], null);
         if (archivos.Count > LimitesUnionPdf.MaximoFicheros)
-            return (null, textos["SbCantidad", LimitesUnionPdf.MaximoFicheros]);
+            return (null, textos["SbCantidad", LimitesUnionPdf.MaximoFicheros], null);
 
         string Fallo(int indice, string motivo) =>
             textos["SbFalloArchivo", indice + 1, archivos[indice].NombreArchivo, motivo];
@@ -191,12 +192,12 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         {
             var tamano = archivos[i].Tamano;
             if (tamano <= 0)
-                return (null, Fallo(i, textos["SbVacio"]));
+                return (null, Fallo(i, textos["SbVacio"]), null);
             if (tamano > LimitesArchivoSubido.TamanoMaximoBytes)
-                return (null, Fallo(i, textos["SbCheckTamano", LimitesArchivoSubido.TamanoMaximoMb]));
+                return (null, Fallo(i, textos["SbCheckTamano", LimitesArchivoSubido.TamanoMaximoMb]), null);
             total += tamano;
             if (total > LimitesUnionPdf.TamanoMaximoTotalBytes)
-                return (null, Fallo(i, textos["SbTotal", LimitesUnionPdf.TamanoMaximoTotalMb]));
+                return (null, Fallo(i, textos["SbTotal", LimitesUnionPdf.TamanoMaximoTotalMb]), null);
         }
 
         byte[] pdf;
@@ -213,15 +214,15 @@ public sealed class SubidaDocumentoTenantTecConBackend(
                     await using var flujo = archivo.Abrir(ct);
                     await flujo.ReadExactlyAsync(contenido, ct);
                     if (await flujo.ReadAsync(new byte[1], ct) > 0)
-                        return (null, Fallo(i, textos["SbLongitud"]));
+                        return (null, Fallo(i, textos["SbLongitud"]), null);
                 }
                 catch (EndOfStreamException)
                 {
-                    return (null, Fallo(i, textos["SbLongitud"]));
+                    return (null, Fallo(i, textos["SbLongitud"]), null);
                 }
 
                 if (!ValidadorFirmaArchivo.EsDocumentoValido(contenido, archivo.NombreArchivo))
-                    return (null, Fallo(i, textos["SbFirma"]));
+                    return (null, Fallo(i, textos["SbFirma"]), null);
                 contenidos.Add((contenido, archivo.NombreArchivo));
             }
 
@@ -233,15 +234,12 @@ public sealed class SubidaDocumentoTenantTecConBackend(
                     indice => origen = indice, exigirPaginas: true, ct);
                 pdf = unificado.Contenido;
 
-                // Volver a subir los mismos archivos, en el mismo orden y al mismo requerimiento, confirma el aviso.
+                // Aquí no se guarda nada entre envíos: la confirmación viaja en la solicitud y solo vale para lo que se avisó.
                 if (TextosUnionArchivosSubidos.AvisoDeFirmas([.. contenidos.Select(c => c.NombreArchivo)], unificado.Firmas) is { } aviso)
                 {
                     var huella = HuellaDeLaUnion(requerimientoId, contenidos);
-                    if (_unionAvisada != huella)
-                    {
-                        _unionAvisada = huella;
-                        return (null, $"{aviso} {TextosUnionArchivosSubidos.Texto("SubirOtraVezParaUnir")}");
-                    }
+                    if (solicitud.ConfirmacionUnion != huella)
+                        return (null, $"{aviso} {TextosUnionArchivosSubidos.Texto("SubirOtraVezParaUnir")}", huella);
                 }
             }
             catch (FalloConversionWordPdfException ex) when (origen is int indice
@@ -252,23 +250,21 @@ public sealed class SubidaDocumentoTenantTecConBackend(
                     requerimientoId, ex.Motivo, DiagnosticoExcepcion.Describir(ex));
                 var motivo = ex.Motivo == MotivoFalloConversionWordPdf.TiempoAgotado
                     ? textos["SbWordTiempoAgotado"] : textos["SbNoConvertido"];
-                return (null, Fallo(indice, motivo));
+                return (null, Fallo(indice, motivo), null);
             }
             catch (Exception ex) when (origen is int indice
                 && (ex is InvalidDataException || !ConversorArchivosPdf.EsWord(archivos[indice].NombreArchivo))
                 && ex is not (OperationCanceledException or OutOfMemoryException or PresupuestoMemoriaAgotadoException))
             {
-                return (null, Fallo(indice, textos["SbNoConvertido"]));
+                return (null, Fallo(indice, textos["SbNoConvertido"]), null);
             }
         }
 
         using var flujoPdf = new MemoryStream(pdf);
-        return (await almacenamiento.GuardarAsync(flujoPdf, "documento.pdf", ct), null);
+        return (await almacenamiento.GuardarAsync(flujoPdf, "documento.pdf", ct), null, null);
     }
 
-    /// <summary>La unión de la que ya se avisó que no conserva firmas digitales. Este servicio vive lo que la sesión de la persona.</summary>
-    private string? _unionAvisada;
-
+    /// <summary>Identifica una unión: el requerimiento y el contenido de cada archivo, en su orden.</summary>
     private static string HuellaDeLaUnion(Guid requerimientoId, IReadOnlyList<(byte[] Contenido, string NombreArchivo)> archivos) =>
         string.Join('|', archivos.Select(a => Convert.ToHexString(SHA256.HashData(a.Contenido))).Prepend(requerimientoId.ToString("N")));
 }

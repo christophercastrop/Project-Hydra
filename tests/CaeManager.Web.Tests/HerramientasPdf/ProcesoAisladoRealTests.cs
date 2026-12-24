@@ -153,6 +153,21 @@ public sealed class ProcesoAisladoRealTests
     }
 
     [Fact]
+    public async Task La_inspeccion_previa_a_la_firma_en_campo_cruza_el_proceso_con_mas_paginas_que_una_union()
+    {
+        var largo = UnionSobrePdfRealTests.Pdf(
+            Enumerable.Range(1, LimitesUnionPdf.MaximoPaginasTotales + 1).Select(i => $"Hoja {i}").ToArray());
+        var unidor = new UnidorPdfEnProcesoAparte(Opciones(), new LimitadorProcesosAislados(1),
+            new LanzadorProcesoAislado(NullLogger<LanzadorProcesoAislado>.Instance), NullLogger<UnidorPdfEnProcesoAparte>.Instance);
+
+        var resultado = await unidor.InspeccionarParaFirmarAsync(largo, CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.NumeroPaginas.Should().Be(LimitesUnionPdf.MaximoPaginasTotales + 1);
+        resultado.Valor.EstaFirmado.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task La_subida_dice_de_cada_archivo_en_su_orden_si_lleva_firma_digital()
     {
         var sinFirma = UnionSobrePdfRealTests.Pdf("Anexo");

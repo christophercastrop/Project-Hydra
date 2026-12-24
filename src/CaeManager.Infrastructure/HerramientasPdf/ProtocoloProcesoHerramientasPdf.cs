@@ -33,6 +33,9 @@ internal static class ProtocoloProcesoHerramientasPdf
     public const byte OperacionSubida = 5;
     public const byte OperacionSubidaConPaginas = 6;
 
+    /// <summary>Como <see cref="OperacionInspeccionar"/>, con el tope de páginas de la firma en campo.</summary>
+    public const byte OperacionInspeccionarParaFirmar = 7;
+
     // Los límites de la selección se comprueban antes de convertir. El formulario individual admite
     // hasta veinte originales de 10 MiB y un Word o una imagen pueden crecer al convertirse.
     public const int MaximoBytesPdfSubida = LimitesUnionPdf.MaximoFicheros * LimitesArchivoSubido.TamanoMaximoBytes;
@@ -159,7 +162,7 @@ internal static class ProtocoloProcesoHerramientasPdf
 
         var valido = operacion switch
         {
-            OperacionInspeccionar or OperacionAbrirParaDividir or OperacionExtraerTramo => numero == 1,
+            OperacionInspeccionar or OperacionInspeccionarParaFirmar or OperacionAbrirParaDividir or OperacionExtraerTramo => numero == 1,
             OperacionUnir => numero is >= 1 and <= LimitesUnionPdf.MaximoFicheros,
             _ => false,
         };
@@ -181,7 +184,7 @@ internal static class ProtocoloProcesoHerramientasPdf
                 return null;
         }
 
-        var maximoTotal = operacion is OperacionUnir or OperacionInspeccionar
+        var maximoTotal = operacion is OperacionUnir or OperacionInspeccionar or OperacionInspeccionarParaFirmar
             ? LimitesUnionPdf.TamanoMaximoTotalBytes
             : LimitesDivisionPdf.TamanoMaximoOriginalBytes;
         var pdfs = new List<byte[]>(numero);
@@ -303,7 +306,14 @@ internal static class ProtocoloProcesoHerramientasPdf
     }
 
     /// <summary>La inspección que devolvió el proceso aparte, o <c>null</c> si la respuesta no cuadra.</summary>
-    public static Result<InfoPdfParaUnir>? LeerInspeccion(ReadOnlyMemory<byte> respuesta)
+    public static Result<InfoPdfParaUnir>? LeerInspeccion(ReadOnlyMemory<byte> respuesta) =>
+        LeerInspeccion(respuesta, LimitesUnionPdf.MaximoPaginasTotales);
+
+    /// <summary>Lo mismo para <see cref="OperacionInspeccionarParaFirmar"/>.</summary>
+    public static Result<InfoPdfParaUnir>? LeerInspeccionParaFirmar(ReadOnlyMemory<byte> respuesta) =>
+        LeerInspeccion(respuesta, LimitesUnionPdf.MaximoPaginasFirmaEnCampo);
+
+    private static Result<InfoPdfParaUnir>? LeerInspeccion(ReadOnlyMemory<byte> respuesta, int maximoPaginas)
     {
         var bytes = respuesta.Span;
         if (LeerFallo<InfoPdfParaUnir>(bytes, out var fallo))
@@ -314,7 +324,7 @@ internal static class ProtocoloProcesoHerramientasPdf
 
         var paginas = BinaryPrimitives.ReadInt32LittleEndian(bytes[1..]);
         var estructura = BinaryPrimitives.ReadInt64LittleEndian(bytes[6..]);
-        if (paginas is < 0 or > LimitesUnionPdf.MaximoPaginasTotales || estructura is < 0 or > LimitesUnionPdf.MaximoBytesEstructuraPorPdf)
+        if (paginas < 0 || paginas > maximoPaginas || estructura is < 0 or > LimitesUnionPdf.MaximoBytesEstructuraPorPdf)
             return null;
 
         return Result.Exito(new InfoPdfParaUnir(paginas, bytes[5] == 1, estructura));
@@ -375,6 +385,7 @@ internal static class ProtocoloProcesoHerramientasPdf
         ErroresUnirPdf.DemasiadoGrande => "El PDF supera el tamaño máximo.",
         ErroresUnirPdf.DemasiadasPaginas => "El PDF tiene demasiadas páginas.",
         ErroresUnirPdf.DemasiadoComplejo => "El PDF es demasiado complejo para unirlo.",
+        ErroresUnirPdf.TiempoAgotado => "El análisis del PDF ha tardado demasiado.",
         ErroresDivisorPdf.ConContrasena => "El PDF tiene contraseña.",
         ErroresDivisorPdf.DemasiadoGrande => "El PDF o el tramo supera el tamaño que se puede preparar.",
         ErroresDivisorPdf.DemasiadasPaginas => "El PDF tiene demasiadas páginas.",

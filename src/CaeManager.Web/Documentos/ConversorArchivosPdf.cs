@@ -74,7 +74,8 @@ public static class ConversorArchivosPdf
 
     /// <summary>
     /// Word conserva su cola y su plazo por archivo. Las imágenes se decodifican de una en una. El PDF que devuelve es uno
-    /// nuevo, sin las firmas digitales de los originales: quien une varios avisa antes con <see cref="PdfCombinado.Firmas"/>.
+    /// nuevo, sin las firmas digitales de los originales: quien une varios lee <see cref="PdfCombinado.Firmas"/> y pide
+    /// confirmación antes de adjuntar o guardar el resultado.
     /// </summary>
     public static async Task<PdfCombinado> UnificarAsync(
         IReadOnlyList<(byte[] Contenido, string NombreArchivo)> archivos,

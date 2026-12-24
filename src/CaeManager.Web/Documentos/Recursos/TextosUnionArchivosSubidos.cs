@@ -16,7 +16,7 @@ public sealed class TextosUnionArchivosSubidos
         Recursos.GetString(clave, CultureInfo.CurrentUICulture) ?? clave;
 
     /// <summary>
-    /// El aviso de que el PDF unido no conserva la firma digital de los originales, con los archivos que la llevan y los que
+    /// El aviso de que el PDF unido no conserva la firma electrónica de los originales, con los archivos que la llevan y los que
     /// no se han podido comprobar. <c>null</c> si no hay nada que unir o consta que ninguno la lleva.
     /// </summary>
     public static string? AvisoDeFirmas(IReadOnlyList<string> nombres, IReadOnlyList<FirmaEnArchivoSubido> firmas)
@@ -27,7 +27,8 @@ public sealed class TextosUnionArchivosSubidos
         string? Frase(string clave, FirmaEnArchivoSubido firma)
         {
             var afectados = nombres.Where((_, i) => firmas[i] == firma).Select(nombre => $"«{nombre}»").ToList();
-            return afectados.Count == 0 ? null : string.Format(CultureInfo.CurrentCulture, Texto(clave), string.Join(", ", afectados));
+            return afectados.Count == 0 ? null : string.Format(CultureInfo.CurrentCulture,
+                Texto(clave + (afectados.Count == 1 ? "Una" : "Varias")), string.Join(", ", afectados));
         }
 
         var frases = new[]

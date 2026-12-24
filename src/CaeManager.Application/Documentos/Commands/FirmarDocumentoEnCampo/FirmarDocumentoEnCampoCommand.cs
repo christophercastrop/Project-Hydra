@@ -179,11 +179,11 @@ public class FirmarDocumentoEnCampoCommandHandler(
         {
             // Estampar reescribe el PDF: solo se hace si consta que el archivo vigente no lleva firma digital. La firma en
             // campo es un dibujo en una página más, así que un Documento ya firmado en campo se puede volver a firmar.
-            var inspeccion = await unidorPdf.InspeccionarAsync(original.Contenido, cancellationToken);
+            var inspeccion = await unidorPdf.InspeccionarParaFirmarAsync(original.Contenido, cancellationToken);
             if (inspeccion.EsFallido)
                 return Result.Fallo(Error.Crear(
                     "Documento.FirmaEnCampoSinComprobarFirmaDigital",
-                    $"No hemos podido comprobar si este archivo lleva una firma digital, así que no se puede firmar en campo. Puede estar protegido, dañado o tener más de {LimitesUnionPdf.MaximoPaginasTotales} páginas."));
+                    MotivoSinComprobar(inspeccion.Error.Codigo)));
             if (inspeccion.Valor.EstaFirmado)
                 return Result.Fallo(Error.Crear(
                     "Documento.FirmaEnCampoBloqueadaPorFirmaDigital",
@@ -264,4 +264,19 @@ public class FirmarDocumentoEnCampoCommandHandler(
 
         return Result.Exito();
     }
+
+    /// <summary>Por qué no se ha podido comprobar si el archivo lleva firma digital. En ningún caso se firma.</summary>
+    private static string MotivoSinComprobar(string codigo) => codigo switch
+    {
+        ErroresUnirPdf.ConContrasena => "Este archivo está protegido con contraseña y no se puede firmar en campo.",
+        ErroresUnirPdf.DemasiadasPaginas =>
+            $"Este archivo tiene más de {LimitesUnionPdf.MaximoPaginasFirmaEnCampo} páginas y no se puede firmar en campo.",
+        ErroresUnirPdf.DemasiadoGrande =>
+            $"Este archivo supera los {LimitesUnionPdf.TamanoMaximoTotalMb} MB y no se puede firmar en campo.",
+        ErroresUnirPdf.DemasiadoComplejo =>
+            "Este archivo es demasiado complejo para comprobar si lleva una firma digital y no se puede firmar en campo.",
+        ErroresUnirPdf.TiempoAgotado =>
+            "Comprobar si este archivo lleva una firma digital ha tardado demasiado y no se ha firmado. Inténtalo de nuevo más tarde.",
+        _ => "No hemos podido leer este archivo para comprobar si lleva una firma digital, así que no se puede firmar en campo.",
+    };
 }

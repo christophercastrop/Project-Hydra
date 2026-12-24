@@ -8,7 +8,7 @@ namespace CaeManager.Infrastructure.HerramientasPdf;
 /// <summary>
 /// El lado del proceso aparte: <c>dotnet CaeManager.Web.dll --proceso-herramientas-pdf</c>. Program.cs entra aquí antes de
 /// construir la aplicación (sin configuración, sin base de datos, sin registro), lee una petición de la entrada estándar,
-/// abre los PDF con <see cref="PdfSharpUnidorPdf"/> (Unir y combinar subidas) o <see cref="PdfSharpDivisorPdf"/> (Dividir) y escribe la
+/// abre los PDF con <see cref="PdfSharpUnidorPdf"/> (Unir, combinar subidas e inspeccionar antes de firmar en campo) o <see cref="PdfSharpDivisorPdf"/> (Dividir) y escribe la
 /// respuesta en la salida estándar (<see cref="ProtocoloProcesoHerramientasPdf"/>). Corre con el entorno vacío y el límite
 /// de memoria que le pone <see cref="EjecutorProcesoHerramientasPdf"/>, que además lo mata si pasa de su tiempo. Es el único
 /// sitio desde el que se llama a esos dos motores. Tras combinar, la miniatura de la subida múltiple y la detección
@@ -76,6 +76,10 @@ public static class ProcesoHerramientasPdf
 
                 case ProtocoloProcesoHerramientasPdf.OperacionInspeccionar:
                     ProtocoloProcesoHerramientasPdf.EscribirInspeccion(salida, Unidor().Inspeccionar(peticion.Pdfs[0]));
+                    break;
+
+                case OperacionInspeccionarParaFirmar:
+                    EscribirInspeccion(salida, Unidor().InspeccionarParaFirmar(peticion.Pdfs[0]));
                     break;
 
                 default:

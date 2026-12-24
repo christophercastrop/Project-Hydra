@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Text;
 using Bunit;
@@ -8,6 +9,7 @@ using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelecto
 using CaeManager.Domain.Common;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Documentos;
+using CaeManager.Web.Documentos.Recursos;
 using CaeManager.Web.Features.Documentos.Components;
 using FluentAssertions;
 using MediatR;
@@ -398,6 +400,86 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
         cut.FindAll(".campo-mensaje-error").Should().ContainSingle();
         await PulsarGuardarAsync(cut);
         _mediator.Creados.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Cancelar_la_union_conserva_el_archivo_que_ya_estaba_adjunto()
+    {
+        var cut = await AbrirAltaListaParaGuardarAsync();
+        _almacen.Respuestas.Enqueue("blob-anterior");
+        _almacen.Respuestas.Enqueue("blob-unido");
+        SubirVarios(cut, (CrearPdf(), "anterior.pdf"));
+        cut.WaitForAssertion(() => _mediator.Detectados.Should().ContainSingle());
+        SubirVarios(cut, (CrearPdf(), "anexo.pdf"), (Firmado(), "certificado.pdf"));
+        cut.WaitForAssertion(() => AvisoDeFirmas(cut).Instance.Visible.Should().BeTrue());
+        await PulsarGuardarAsync(cut);
+        _mediator.Creados.Should().BeEmpty("falta decidir la unión");
+
+        await cut.InvokeAsync(() => AvisoDeFirmas(cut).Instance.VisibleChanged.InvokeAsync(false));
+
+        _almacen.Borrados.Should().Equal("blob-unido");
+        cut.FindAll(".campo-mensaje-error").Should().BeEmpty();
+        cut.Markup.Should().Contain("anterior.pdf").And.NotContain("certificado.pdf");
+        await PulsarGuardarAsync(cut);
+        _mediator.Creados.Should().ContainSingle().Which.ArchivoUrl.Should().Be("blob-anterior");
+    }
+
+    [Fact]
+    public async Task Confirmar_la_union_sustituye_y_borra_el_archivo_que_ya_estaba_adjunto()
+    {
+        var cut = await AbrirAltaListaParaGuardarAsync();
+        _almacen.Respuestas.Enqueue("blob-anterior");
+        _almacen.Respuestas.Enqueue("blob-unido");
+        SubirVarios(cut, (CrearPdf(), "anterior.pdf"));
+        cut.WaitForAssertion(() => _mediator.Detectados.Should().ContainSingle());
+        SubirVarios(cut, (CrearPdf(), "anexo.pdf"), (Firmado(), "certificado.pdf"));
+        cut.WaitForAssertion(() => AvisoDeFirmas(cut).Instance.Visible.Should().BeTrue());
+        _almacen.Borrados.Should().BeEmpty();
+
+        await cut.InvokeAsync(() => AvisoDeFirmas(cut).Instance.OnConfirmar.InvokeAsync());
+
+        _almacen.Borrados.Should().Equal("blob-anterior");
+        await PulsarGuardarAsync(cut);
+        _mediator.Creados.Should().ContainSingle().Which.ArchivoUrl.Should().Be("blob-unido");
+    }
+
+    [Fact]
+    public async Task Reabrir_el_formulario_con_la_union_sin_confirmar_borra_los_dos_archivos()
+    {
+        var cut = await AbrirAltaListaParaGuardarAsync();
+        _almacen.Respuestas.Enqueue("blob-anterior");
+        _almacen.Respuestas.Enqueue("blob-unido");
+        SubirVarios(cut, (CrearPdf(), "anterior.pdf"));
+        cut.WaitForAssertion(() => _mediator.Detectados.Should().ContainSingle());
+        SubirVarios(cut, (CrearPdf(), "anexo.pdf"), (Firmado(), "certificado.pdf"));
+        cut.WaitForAssertion(() => AvisoDeFirmas(cut).Instance.Visible.Should().BeTrue());
+
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+
+        _almacen.Borrados.Should().BeEquivalentTo("blob-anterior", "blob-unido");
+        AvisoDeFirmas(cut).Instance.Visible.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("es-ES", "«uno.pdf» lleva firma electrónica.", "Llevan firma electrónica: «uno.pdf», «dos.pdf».", "Cancelar")]
+    [InlineData("ca-ES", "«uno.pdf» porta signatura electrònica.", "Porten signatura electrònica: «uno.pdf», «dos.pdf».", "Cancel·la")]
+    public void El_aviso_concuerda_con_el_numero_de_archivos_en_los_dos_idiomas(string cultura, string uno, string varios, string cancelar)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+        try
+        {
+            string[] nombres = ["uno.pdf", "dos.pdf"];
+            TextosUnionArchivosSubidos.AvisoDeFirmas(nombres, [FirmaEnArchivoSubido.ConFirma, FirmaEnArchivoSubido.SinFirma])
+                .Should().StartWith(uno);
+            TextosUnionArchivosSubidos.AvisoDeFirmas(nombres, [FirmaEnArchivoSubido.ConFirma, FirmaEnArchivoSubido.ConFirma])
+                .Should().StartWith(varios);
+            TextosUnionArchivosSubidos.Texto("Cancelar").Should().Be(cancelar);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
     }
 
     [Fact]

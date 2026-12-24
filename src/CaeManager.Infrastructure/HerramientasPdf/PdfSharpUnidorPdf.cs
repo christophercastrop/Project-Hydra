@@ -3,6 +3,7 @@ using CaeManager.Application.HerramientasPdf;
 using CaeManager.Domain.Common;
 using Microsoft.Extensions.Logging;
 using PdfSharp.Pdf;
+using PdfSharp.Pdf.Advanced;
 using PdfSharp.Pdf.IO;
 
 namespace CaeManager.Infrastructure.HerramientasPdf;
@@ -20,8 +21,9 @@ namespace CaeManager.Infrastructure.HerramientasPdf;
 /// de excepción no se registran porque pueden reproducir contenido del documento.
 ///
 /// Un PDF unido es un documento nuevo: copia las páginas y no conserva la firma electrónica de ninguno. La firma se detecta
-/// por la estructura del PDF ya abierto, sin validarla: un campo <c>/FT /Sig</c> con valor, o un diccionario de firma
-/// (<c>/Type /Sig</c> o <c>/DocTimeStamp</c>) con <c>/ByteRange</c>. PDFsharp decodifica los nombres (<c>/Byte#52ange</c>
+/// por la estructura del PDF ya abierto, sin validarla: un diccionario con <c>/ByteRange</c> y <c>/Contents</c> (o
+/// <c>/Type /Sig</c> o <c>/DocTimeStamp</c>), o un campo cuyo valor es uno. Ni <c>/Type</c> ni el <c>/FT</c> del propio campo
+/// son obligatorios (ISO 32000-1, 12.7.3.1 y 12.8.1), así que no se exigen. PDFsharp decodifica los nombres (<c>/Byte#52ange</c>
 /// es <c>/ByteRange</c>), así que un nombre codificado no esconde la firma, y un comentario con esas letras no la finge.
 /// Sirve para avisar de que se pierde y para no estampar una firma en campo sobre un PDF que la lleva.
 /// </summary>
@@ -43,6 +45,7 @@ public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
             return ProtocoloProcesoHerramientasPdf.SinPaginas;
 
         var firma = EstadoSegunFirma(origen);
+        QuitarValoresDeFirma(origen);
         foreach (var pagina in origen.Pages)
             destino.AddPage(pagina);
         return firma;
@@ -78,9 +81,16 @@ public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
         return sinSaber ? ProtocoloProcesoHerramientasPdf.IncorporadoSinSaberFirma : ProtocoloProcesoHerramientasPdf.Incorporado;
     }
 
-    public Result<InfoPdfParaUnir> Inspeccionar(byte[] contenidoPdf)
+    public Result<InfoPdfParaUnir> Inspeccionar(byte[] contenidoPdf) =>
+        Inspeccionar(contenidoPdf, LimitesUnionPdf.MaximoPaginasTotales);
+
+    /// <summary>La inspección previa a la firma en campo, que admite más páginas que una unión.</summary>
+    public Result<InfoPdfParaUnir> InspeccionarParaFirmar(byte[] contenidoPdf) =>
+        Inspeccionar(contenidoPdf, LimitesUnionPdf.MaximoPaginasFirmaEnCampo);
+
+    private Result<InfoPdfParaUnir> Inspeccionar(byte[] contenidoPdf, int maximoPaginas)
     {
-        var abierto = Abrir(contenidoPdf);
+        var abierto = Abrir(contenidoPdf, maximoPaginas);
         if (!abierto.EsExitoso)
             return Result.Fallo<InfoPdfParaUnir>(abierto.Error);
 
@@ -108,7 +118,7 @@ public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
 
             foreach (var contenido in pdfs)
             {
-                var abierto = Abrir(contenido);
+                var abierto = Abrir(contenido, LimitesUnionPdf.MaximoPaginasTotales);
                 if (!abierto.EsExitoso)
                     return Result.Fallo<PdfUnido>(abierto.Error);
 
@@ -119,6 +129,7 @@ public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
                 if (paginas > LimitesUnionPdf.MaximoPaginasTotales)
                     return Fallo<PdfUnido>(ErroresUnirPdf.DemasiadasPaginas, "El PDF unido tiene demasiadas páginas.");
 
+                QuitarValoresDeFirma(origen);
                 foreach (var pagina in origen.Pages)
                     unido.AddPage(pagina);
             }
@@ -139,7 +150,7 @@ public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
         }
     }
 
-    private Result<(PdfDocument Documento, long BytesEstructura)> Abrir(byte[] contenidoPdf)
+    private Result<(PdfDocument Documento, long BytesEstructura)> Abrir(byte[] contenidoPdf, int maximoPaginas)
     {
         if (contenidoPdf.Length == 0)
             return Fallo<(PdfDocument, long)>(ErroresUnirPdf.Ilegible, "El PDF está vacío.");
@@ -147,7 +158,7 @@ public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
         if (contenidoPdf.Length > LimitesUnionPdf.TamanoMaximoTotalBytes)
             return Fallo<(PdfDocument, long)>(ErroresUnirPdf.DemasiadoGrande, "El PDF supera el tamaño máximo.");
 
-        if (LectorRecuentoPaginasPdfSinAbrir.IntentarLeerRecuentoDePaginasSinAbrir(contenidoPdf) is > LimitesUnionPdf.MaximoPaginasTotales)
+        if (LectorRecuentoPaginasPdfSinAbrir.IntentarLeerRecuentoDePaginasSinAbrir(contenidoPdf) is { } declaradas && declaradas > maximoPaginas)
             return Fallo<(PdfDocument, long)>(ErroresUnirPdf.DemasiadasPaginas, "El PDF tiene demasiadas páginas.");
 
         var cifrado = contenidoPdf.AsSpan().IndexOf("/Encrypt"u8) >= 0;
@@ -187,7 +198,7 @@ public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
                 : Fallo<(PdfDocument, long)>(ErroresUnirPdf.Ilegible, "No hemos podido leer este PDF.");
         }
 
-        if (documento.PageCount > LimitesUnionPdf.MaximoPaginasTotales)
+        if (documento.PageCount > maximoPaginas)
         {
             documento.Dispose();
             return Fallo<(PdfDocument, long)>(ErroresUnirPdf.DemasiadasPaginas, "El PDF tiene demasiadas páginas.");
@@ -196,23 +207,47 @@ public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
         return Result.Exito((documento, bytesEstructura));
     }
 
-    /// <summary>
-    /// Recorre los objetos ya cargados (acotados por <see cref="AcotadorEstructuraPdf"/>): firmado si hay un campo de firma
-    /// con valor o un diccionario de firma con su rango firmado.
-    /// </summary>
+    /// <summary>Recorre los objetos ya cargados (acotados por <see cref="AcotadorEstructuraPdf"/>).</summary>
     private static bool EstaFirmado(PdfDocument documento) => documento.Internals.GetAllObjects().Any(EsFirma);
 
-    private static bool EsFirma(PdfObject objeto)
+    private static bool EsFirma(PdfObject objeto) => objeto is PdfDictionary diccionario
+        && (EsDiccionarioDeFirma(diccionario) || ValorDelCampo(diccionario) is { } valor && EsDiccionarioDeFirma(valor));
+
+    private static bool EsDiccionarioDeFirma(PdfDictionary diccionario) => diccionario.Elements.ContainsKey(RangoFirmado)
+        && (diccionario.Elements.ContainsKey("/Contents") || diccionario.Elements.GetName("/Type") is "/Sig" or "/DocTimeStamp");
+
+    /// <summary>
+    /// Importar una página copia sus anotaciones, y con el recuadro de una firma visible viaja su valor: el PDF nuevo
+    /// parecería firmado con una firma que ya no vale. El recuadro y su dibujo se conservan; se vacía todo diccionario con
+    /// rango firmado, que solo lo tienen las firmas, y se suelta del campo que lo usa.
+    /// </summary>
+    private static void QuitarValoresDeFirma(PdfDocument documento)
     {
-        if (objeto is not PdfDictionary diccionario)
-            return false;
+        var diccionarios = documento.Internals.GetAllObjects().OfType<PdfDictionary>().ToList();
+        var firmas = new List<PdfDictionary>();
+        foreach (var diccionario in diccionarios)
+        {
+            if (diccionario.Elements.ContainsKey(RangoFirmado))
+                firmas.Add(diccionario);
+            if (ValorDelCampo(diccionario) is { } valor && valor.Elements.ContainsKey(RangoFirmado))
+            {
+                firmas.Add(valor);
+                diccionario.Elements.Remove("/V");
+            }
+        }
 
-        if (diccionario.Elements.GetName("/FT") == "/Sig" && diccionario.Elements.GetDictionary("/V") is { } valor
-            && valor.Elements.ContainsKey("/ByteRange"))
-            return true;
-
-        return diccionario.Elements.GetName("/Type") is "/Sig" or "/DocTimeStamp" && diccionario.Elements.ContainsKey("/ByteRange");
+        foreach (var firma in firmas)
+            firma.Elements.Clear();
     }
+
+    /// <summary>El <c>/V</c> de un campo si es un diccionario. Un campo de texto lo tiene de otro tipo, y no lanza.</summary>
+    private static PdfDictionary? ValorDelCampo(PdfDictionary campo)
+    {
+        var valor = campo.Elements["/V"];
+        return (valor is PdfReference referencia ? referencia.Value : valor) as PdfDictionary;
+    }
+
+    private const string RangoFirmado = "/ByteRange";
 
     private static Result<T> Fallo<T>(string codigo, string mensaje) => Result.Fallo<T>(Error.Crear(codigo, mensaje));
 }

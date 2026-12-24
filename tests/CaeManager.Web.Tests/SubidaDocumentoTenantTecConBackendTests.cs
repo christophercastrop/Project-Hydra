@@ -277,30 +277,44 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
     }
 
     [Fact]
-    public async Task Al_unir_un_PDF_con_firma_digital_avisa_sin_guardar_y_repetir_la_subida_lo_confirma()
+    public async Task Al_unir_un_PDF_con_firma_avisa_sin_guardar_y_solo_lo_confirma_la_solicitud_que_trae_ese_aviso()
     {
         var fila = Fila("Formación en altura", "Luis Gómez Ara");
-        var mediador = new MediadorDePrueba([fila]);
+        var otraFila = Fila("Otra formación", "Luis Gómez Ara");
+        var mediador = new MediadorDePrueba([fila, otraFila]);
         var almacen = new AlmacenEnMemoria();
         var adaptador = Adaptador(mediador, almacen);
-        var firmado = HerramientasPdf.UnionSobrePdfRealTests.ConCampoDeFirma(PdfDeUnaPagina());
-        SolicitudSubidaTec Con(params ArchivoSubidaTec[] archivos) => new(fila.Id, archivos, Emision, null, null);
-        var solicitud = Con(Archivo("certificado.pdf", firmado), Archivo("anexo.pdf", PdfDeUnaPagina(90)));
+        var certificado = Archivo("certificado.pdf", HerramientasPdf.UnionSobrePdfRealTests.ConCampoDeFirma(PdfDeUnaPagina()));
+        var anexo = Archivo("anexo.pdf", PdfDeUnaPagina(90));
+        var solicitud = new SolicitudSubidaTec(fila.Id, [certificado, anexo], Emision, null, null);
 
         var primera = await adaptador.SubirAsync(solicitud);
 
         primera.Resultado.Should().Be(ResultadoSubidaTec.Error);
         primera.Mensaje.Should().Contain("«certificado.pdf»").And.NotContain("anexo.pdf").And.Contain("vuelve a pulsar «Subir documento»");
+        primera.ConfirmacionUnion.Should().NotBeNullOrEmpty();
+
+        // Sin el aviso confirmado, o confirmado para otra unión, se vuelve a avisar aunque sea la misma sesión.
+        foreach (var (caso, otra) in new (string, SolicitudSubidaTec)[]
+        {
+            ("sin confirmar", solicitud),
+            ("otro archivo", solicitud with { Archivos = [certificado, Archivo("anexo.pdf", PdfDeUnaPagina(180))], ConfirmacionUnion = primera.ConfirmacionUnion }),
+            ("otro orden", solicitud with { Archivos = [anexo, certificado], ConfirmacionUnion = primera.ConfirmacionUnion }),
+            ("un archivo más", solicitud with { Archivos = [certificado, anexo, anexo], ConfirmacionUnion = primera.ConfirmacionUnion }),
+            ("otro requerimiento", solicitud with { RequerimientoId = otraFila.Id, ConfirmacionUnion = primera.ConfirmacionUnion }),
+        })
+        {
+            var respuesta = await adaptador.SubirAsync(otra);
+            respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error, caso);
+            respuesta.ConfirmacionUnion.Should().NotBeNullOrEmpty(caso);
+        }
         almacen.IntentosDeGuardado.Should().Be(0);
         mediador.Subidas.Should().BeEmpty();
 
-        // Otros archivos no quedan confirmados por el aviso anterior.
-        (await adaptador.SubirAsync(Con(Archivo("certificado.pdf", firmado), Archivo("otro.pdf", PdfDeUnaPagina(180)))))
-            .Resultado.Should().Be(ResultadoSubidaTec.Error);
-        (await adaptador.SubirAsync(solicitud)).Resultado.Should().Be(ResultadoSubidaTec.Error);
-        almacen.IntentosDeGuardado.Should().Be(0);
+        var confirmada = await adaptador.SubirAsync(solicitud with { ConfirmacionUnion = primera.ConfirmacionUnion });
 
-        (await adaptador.SubirAsync(solicitud)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        confirmada.Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        confirmada.ConfirmacionUnion.Should().BeNull();
         mediador.Subidas.Should().ContainSingle();
         almacen.Guardados.Should().ContainSingle();
     }

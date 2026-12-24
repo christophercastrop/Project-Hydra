@@ -136,6 +136,9 @@ public sealed class UnionSobrePdfRealTests
         Incorporar(Pdf("Uno")).Should().Be(ProtocoloProcesoHerramientasPdf.Incorporado);
         Incorporar(ConCampoDeFirma(Pdf("Uno"))).Should().Be(ProtocoloProcesoHerramientasPdf.IncorporadoConFirma);
         Incorporar(PdfConFirmaIndeterminada()).Should().Be(ProtocoloProcesoHerramientasPdf.IncorporadoSinSaberFirma);
+        Incorporar(PdfACano("<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>", "<< /FT /Tx /T (Nombre) /V (Ana) >>"))
+            .Should().Be(ProtocoloProcesoHerramientasPdf.Incorporado, "el valor de un campo de texto no es una firma ni una duda");
         Incorporar(PdfConFirmaIndeterminada("<< /Type /Sig /ByteRange [0 1 2 3] >>")).Should().Be(
             ProtocoloProcesoHerramientasPdf.IncorporadoConFirma, "una firma reconocida cuenta aunque otro objeto no se deje leer");
 
@@ -148,19 +151,81 @@ public sealed class UnionSobrePdfRealTests
         }
     }
 
-    [Fact]
-    public void Una_firma_visible_en_la_pagina_tampoco_pasa_al_PDF_unido()
+    [Theory]
+    [InlineData("<< /FT /Sig /V 5 0 R >>", "<< /Filter /Adobe.PPKLite /ByteRange [0 10 20 30] /Contents <00> >>")]
+    [InlineData("<< /T (Hijo) /V 5 0 R >>", "<< /Filter /Adobe.PPKLite /ByteRange [0 10 20 30] /Contents <00> >>")]
+    [InlineData("<< /T (Hijo) /V << /ByteRange [0 10 20 30] /Contents <00> >> >>", "<< >>")]
+    [InlineData("<< >>", "<< /Type /DocTimeStamp /ByteRange [0 10 20 30] /Contents <00> >>")]
+    public void Una_firma_sin_tipo_o_con_el_tipo_de_campo_heredado_se_detecta(string campo, string valor)
     {
-        // El campo de firma y su recuadro en la página son el mismo objeto, como en una firma visible corriente.
         var firmado = PdfACano(
-            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /SigFlags 3 >> >>",
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>",
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Annots [4 0 R] >>",
-            "<< /Type /Annot /Subtype /Widget /Rect [50 50 200 100] /P 3 0 R /FT /Sig /T (Firma) /V 5 0 R >>",
-            "<< /Type /Sig /Filter /Adobe.PPKLite /ByteRange [0 10 20 30] /Contents <00> >>");
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>",
+            campo, valor);
+
+        _unidor.Inspeccionar(firmado).Valor.EstaFirmado.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Inspeccionar_para_firmar_en_campo_admite_mas_paginas_que_una_union_y_tambien_ve_la_firma()
+    {
+        var largo = Pdf(Enumerable.Range(1, LimitesUnionPdf.MaximoPaginasTotales + 1).Select(i => $"Hoja {i}").ToArray());
+
+        _unidor.Inspeccionar(largo).Error.Codigo.Should().Be(ErroresUnirPdf.DemasiadasPaginas, "control: la unión no lo admite");
+        _unidor.InspeccionarParaFirmar(largo).Valor.EstaFirmado.Should().BeFalse();
+        _unidor.InspeccionarParaFirmar(ConCampoDeFirma(largo)).Valor.EstaFirmado.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Una firma visible corriente: el campo y su recuadro en la página son el mismo objeto, o el recuadro es hijo del campo
+    /// que lleva el valor. La página tiene además un enlace.
+    /// </summary>
+    internal static byte[] PdfConFirmaVisible(bool recuadroHijo = false) => PdfACano(
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /SigFlags 3 >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        $"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Annots [{(recuadroHijo ? 7 : 4)} 0 R 6 0 R] >>",
+        recuadroHijo
+            ? "<< /FT /Sig /T (Firma) /V 5 0 R /Kids [7 0 R] >>"
+            : "<< /Type /Annot /Subtype /Widget /Rect [50 50 200 100] /P 3 0 R /FT /Sig /T (Firma) /V 5 0 R >>",
+        "<< /Type /Sig /Filter /Adobe.PPKLite /ByteRange [0 10 20 30] /Contents <00> >>",
+        "<< /Type /Annot /Subtype /Link /Rect [10 10 40 40] /A << /S /URI /URI (https://ejemplo.test) >> >>",
+        "<< /Type /Annot /Subtype /Widget /Rect [50 50 200 100] /P 3 0 R /Parent 4 0 R >>");
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Una_firma_visible_en_la_pagina_tampoco_pasa_al_PDF_unido(bool recuadroHijo)
+    {
+        var firmado = PdfConFirmaVisible(recuadroHijo);
         _unidor.Inspeccionar(firmado).Valor.EstaFirmado.Should().BeTrue("control: el original lleva firma");
 
-        _unidor.Inspeccionar(_unidor.Unir([firmado, Pdf("Otro")]).Valor.Contenido).Valor.EstaFirmado.Should().BeFalse();
+        ComprobarSinFirmaYConSusAnotaciones(_unidor.Unir([firmado, Pdf("Otro")]).Valor.Contenido);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Una_firma_visible_no_pasa_al_PDF_de_una_subida_que_despues_se_puede_firmar_en_campo(bool recuadroHijo)
+    {
+        using var destino = new PdfSharp.Pdf.PdfDocument();
+        PdfSharpUnidorPdf.IncorporarSubida(destino, PdfConFirmaVisible(recuadroHijo), exigirPaginas: true)
+            .Should().Be(ProtocoloProcesoHerramientasPdf.IncorporadoConFirma, "quitarla del resultado no quita el aviso");
+        using var salida = new MemoryStream();
+        destino.Save(salida, closeStream: false);
+
+        ComprobarSinFirmaYConSusAnotaciones(salida.ToArray());
+    }
+
+    private void ComprobarSinFirmaYConSusAnotaciones(byte[] pdf)
+    {
+        _unidor.InspeccionarParaFirmar(pdf).Valor.EstaFirmado.Should().BeFalse();
+        Encoding.Latin1.GetString(pdf).Should().NotContain("/ByteRange");
+        using var flujo = new MemoryStream(pdf);
+        using var documento = PdfReader.Open(flujo, PdfDocumentOpenMode.Import);
+        var anotaciones = documento.Pages[0].Elements.GetArray("/Annots")!;
+        Enumerable.Range(0, anotaciones.Elements.Count).Select(i => anotaciones.Elements.GetDictionary(i)!.Elements.GetName("/Subtype"))
+            .Should().Equal("/Widget", "/Link");
     }
 
     // ---- Coste de la estructura (bombas PDF)

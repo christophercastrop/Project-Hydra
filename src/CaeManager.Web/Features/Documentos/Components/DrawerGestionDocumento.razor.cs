@@ -124,10 +124,15 @@ public partial class DrawerGestionDocumento : ComponentBase
     private bool _archivoNoAdjuntado;
 
     /// <summary>
-    /// Se unieron varios archivos y alguno lleva firma digital, o no se sabe: el PDF unido no la conserva. Mientras la persona
-    /// no lo confirme, el unido espera en el almacén sin adjuntar (<see cref="_archivoNoAdjuntado"/> sigue bloqueando Guardar).
+    /// Se unieron varios archivos y alguno lleva firma electrónica, o no se sabe: el PDF unido no la conserva. Mientras la
+    /// persona no lo confirme, el unido espera en el almacén sin adjuntar: <see cref="_archivoNoAdjuntado"/> bloquea Guardar y lo
+    /// que ya estuviera adjunto no se toca, porque cancelar la unión vuelve a ello.
     /// </summary>
-    private string? _avisoFirmasAlUnir;
+    private UnionSinConfirmar? _unionSinConfirmar;
+
+    /// <param name="BloqueadoAntes">Antes de elegir estos archivos ya había otro que no se adjuntó.</param>
+    private sealed record UnionSinConfirmar(
+        string ArchivoUrl, IReadOnlyList<ArchivoAdjuntoVista> Archivos, string Aviso, bool BloqueadoAntes);
 
     /// <summary>
     /// Los archivos de la última subida que sí se adjuntó (nombre y tamaño de lo que eligió el
@@ -548,6 +553,7 @@ public partial class DrawerGestionDocumento : ComponentBase
     private bool HayCambiosSinGuardar =>
         _drawerVisible
         && (_subiendoArchivo
+            || _unionSinConfirmar is not null
             || (_vencimientoManualNoValido && RequiereVencimientoManual)
             || _emisionNoValida
             || (_instantaneaAlAbrir is not null && InstantaneaFormulario() != _instantaneaAlAbrir));
@@ -585,11 +591,15 @@ public partial class DrawerGestionDocumento : ComponentBase
     /// </summary>
     private async Task DescartarArchivoSinAdoptarAsync()
     {
-        _avisoFirmasAlUnir = null;
-        if (_archivoUrlSubidoSinAdoptar is not { } huerfano) return;
-
+        var huerfanos = new[] { _unionSinConfirmar?.ArchivoUrl, _archivoUrlSubidoSinAdoptar }.OfType<string>().ToList();
+        _unionSinConfirmar = null;
         _archivoUrlSubidoSinAdoptar = null;
+        foreach (var huerfano in huerfanos)
+            await EliminarHuerfanoAsync(huerfano);
+    }
 
+    private async Task EliminarHuerfanoAsync(string huerfano)
+    {
         try
         {
             await AlmacenamientoArchivos.EliminarAsync(huerfano);
@@ -652,9 +662,12 @@ public partial class DrawerGestionDocumento : ComponentBase
     {
         // Con un guardado en curso el formulario está a punto de cerrarse o de cargar el siguiente
         // documento de la serie: un archivo elegido ahora acabaría adjunto al documento equivocado.
-        if (_guardando) return;
+        // Con una unión sin confirmar, primero se decide esa.
+        if (_guardando || _unionSinConfirmar is not null) return;
 
         if (e.FileCount == 0) return;
+
+        var bloqueadoAntes = _archivoNoAdjuntado;
 
         // Hasta que el almacén confirme, lo elegido no está adjunto: cualquier salida
         // anticipada o excepción de aquí abajo deja el formulario sin poder guardarse.
@@ -742,13 +755,16 @@ public partial class DrawerGestionDocumento : ComponentBase
             // Desde aquí solo hace falta el PDF unificado: los originales se sueltan ya.
             contenidos.Clear();
 
-            // Elegir un segundo archivo sustituye la clave del primero: si no
-            // se descarta aquí, el primero se queda en almacenamiento sin que
-            // nada vuelva a nombrarlo.
-            await DescartarArchivoSinAdoptarAsync();
-            // La clave anterior ya no existe: si el almacén falla ahora, el formulario no
-            // puede seguir apuntando a ella.
-            _archivoUrl = _archivoUrlDelDocumento;
+            if (avisoFirmas is null)
+            {
+                // Elegir un segundo archivo sustituye la clave del primero: si no
+                // se descarta aquí, el primero se queda en almacenamiento sin que
+                // nada vuelva a nombrarlo.
+                await DescartarArchivoSinAdoptarAsync();
+                // La clave anterior ya no existe: si el almacén falla ahora, el formulario no
+                // puede seguir apuntando a ella.
+                _archivoUrl = _archivoUrlDelDocumento;
+            }
 
             // La reserva de la lectura se devuelve antes de guardar, como la vista previa de
             // la Subida múltiple: el almacenamiento reserva por su cuenta el claro y el
@@ -761,11 +777,13 @@ public partial class DrawerGestionDocumento : ComponentBase
             reserva = null;
 
             using var flujoPdf = new MemoryStream(pdfUnificado);
-            _archivoUrl = await AlmacenamientoArchivos.GuardarAsync(flujoPdf, "documento.pdf");
-            _archivoUrlSubidoSinAdoptar = _archivoUrl;
-            _archivosElegidos = archivos.Select(archivo => new ArchivoAdjuntoVista(archivo.Name, archivo.Size)).ToList();
-            if (avisoFirmas is null)
-                AdjuntarArchivoSubido();
+            var archivoUrl = await AlmacenamientoArchivos.GuardarAsync(flujoPdf, "documento.pdf");
+            var elegidos = archivos.Select(archivo => new ArchivoAdjuntoVista(archivo.Name, archivo.Size)).ToList();
+            // Lo que estuviera adjunto sigue en su sitio, y la detección de campos espera también a que se confirme.
+            if (avisoFirmas is not null)
+                _unionSinConfirmar = new UnionSinConfirmar(archivoUrl, elegidos, avisoFirmas, bloqueadoAntes);
+            else
+                AdjuntarArchivoSubido(archivoUrl, elegidos);
 
             // El formulario se cerró mientras se subía (la X, o salir confirmando el aviso de
             // cambios sin guardar): nadie va a adoptar este archivo.
@@ -775,14 +793,7 @@ public partial class DrawerGestionDocumento : ComponentBase
                 return;
             }
 
-            // La detección espera también a que se confirme la unión.
-            if (avisoFirmas is not null)
-            {
-                _avisoFirmasAlUnir = avisoFirmas;
-                return;
-            }
-
-            if (DetectaCamposAlAdjuntar)
+            if (avisoFirmas is null && DetectaCamposAlAdjuntar)
             {
                 // La detección IA deriva del PDF texto, páginas rasterizadas y su base64: se
                 // reserva de nuevo, ya sin el guardado en curso. Es de mejor esfuerzo, como
@@ -835,8 +846,11 @@ public partial class DrawerGestionDocumento : ComponentBase
     private bool DetectaCamposAlAdjuntar => _editandoId is null && _ambitoAplicacion == nameof(AmbitoAplicacion.Trabajador);
 
     /// <summary>El archivo ya guardado queda adjunto. Al renovar, las fechas del archivo anterior dejan de valer.</summary>
-    private void AdjuntarArchivoSubido()
+    private void AdjuntarArchivoSubido(string archivoUrl, IReadOnlyList<ArchivoAdjuntoVista> elegidos)
     {
+        _archivoUrl = archivoUrl;
+        _archivoUrlSubidoSinAdoptar = archivoUrl;
+        _archivosElegidos = elegidos;
         QuitarBloqueoArchivoNoAdjuntado();
         if (_editandoId is not null)
         {
@@ -846,23 +860,27 @@ public partial class DrawerGestionDocumento : ComponentBase
     }
 
     /// <summary>
-    /// «Unir igualmente»: el PDF unido queda adjunto. La detección de campos lo vuelve a leer del almacén, porque el formulario
+    /// «Unir igualmente»: el PDF unido queda adjunto y sustituye al que se hubiera subido antes. La detección de campos lo vuelve a leer del almacén, porque el formulario
     /// no lo retiene en memoria mientras se decide, y es de mejor esfuerzo como en una subida sin aviso.
     /// </summary>
     private async Task ConfirmarUnionSinFirmasAsync()
     {
-        if (_avisoFirmasAlUnir is null || _archivoUrlSubidoSinAdoptar is not { } archivoUrl) return;
+        if (_unionSinConfirmar is not { } union) return;
 
-        _avisoFirmasAlUnir = null;
-        AdjuntarArchivoSubido();
-        if (!DetectaCamposAlAdjuntar) return;
+        var sustituido = _archivoUrlSubidoSinAdoptar;
+        _unionSinConfirmar = null;
+        AdjuntarArchivoSubido(union.ArchivoUrl, union.Archivos);
 
         _subiendoArchivo = true;
         try
         {
+            if (sustituido is not null)
+                await EliminarHuerfanoAsync(sustituido);
+            if (!DetectaCamposAlAdjuntar || !_drawerVisible) return;
+
             using var esperaCorta = new CancellationTokenSource(EsperaMaximaReservaDeteccion);
             using var lectura = await LecturaAlmacenadaParaAnalisis.LeerAsync(AlmacenamientoArchivos,
-                Servicios.GetRequiredService<IPresupuestoMemoriaDocumentos>(), archivoUrl, esperaCorta.Token);
+                Servicios.GetRequiredService<IPresupuestoMemoriaDocumentos>(), union.ArchivoUrl, esperaCorta.Token);
             if (_drawerVisible)
                 await DetectarCamposAsync(lectura.Contenido);
         }
@@ -876,14 +894,18 @@ public partial class DrawerGestionDocumento : ComponentBase
         }
     }
 
-    /// <summary>No se unen: se borra el PDF unido y el formulario queda como con cualquier archivo que no se adjuntó.</summary>
+    /// <summary>
+    /// No se unen: se borra el PDF unido. Si ya había un archivo adjunto de antes, sigue adjunto; si no, el formulario queda como
+    /// con cualquier archivo que no se adjuntó.
+    /// </summary>
     private async Task DescartarUnionSinConfirmarAsync()
     {
-        if (_avisoFirmasAlUnir is null) return;
+        if (_unionSinConfirmar is not { } union) return;
 
-        _archivoUrl = _archivoUrlDelDocumento;
-        _archivosElegidos = [];
-        await DescartarArchivoSinAdoptarAsync();
+        _unionSinConfirmar = null;
+        if (!union.BloqueadoAntes && _archivoUrlSubidoSinAdoptar is not null)
+            QuitarBloqueoArchivoNoAdjuntado();
+        await EliminarHuerfanoAsync(union.ArchivoUrl);
     }
 
     /// <summary>
