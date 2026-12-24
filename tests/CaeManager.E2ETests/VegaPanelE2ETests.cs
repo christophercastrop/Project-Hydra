@@ -82,6 +82,25 @@ public class VegaPanelE2ETests(WebAppFixtureConVega fixture)
         await PlegarAsync(page);
     }
 
+    /// <summary>
+    /// Lo que ve el navegador, no el árbol de renderizado: al enviar, la caja queda vacía aunque lo escrito
+    /// nunca se hubiera pintado desde el servidor, y vuelve a tener el foco para seguir escribiendo.
+    /// </summary>
+    [Fact]
+    public async Task Al_enviar_la_caja_se_vacia_y_conserva_el_foco()
+    {
+        await using var contexto = await fixture.Browser.NewContextAsync();
+        var page = await contexto.NewPageAsync();
+        await Ayudas.IniciarSesionAsync(page, fixture.BaseUrl, Ayudas.EmailAdministrador, Ayudas.ContrasenaAdministrador);
+        await AbrirAsync(page);
+
+        await Campo(page).PressSequentiallyAsync("¿Qué caduca este mes?");
+        await Campo(page).PressAsync("Enter");
+
+        await Expect(Campo(page)).ToHaveValueAsync("");
+        await Expect(Campo(page)).ToBeFocusedAsync();
+    }
+
     private static ILocator Panel(IPage page) => page.GetByRole(AriaRole.Complementary, new() { Name = "Vega", Exact = true });
     private static ILocator Campo(IPage page) => Panel(page).GetByRole(AriaRole.Textbox, new() { Name = "Mensaje para Vega" });
 

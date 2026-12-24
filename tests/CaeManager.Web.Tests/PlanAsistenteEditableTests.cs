@@ -4,6 +4,7 @@ using CaeManager.Application.AsistenteIa.Edicion;
 using CaeManager.Application.AsistenteIa.Ordenes;
 using CaeManager.Application.AsistenteIa.Queries.ProponerPlan;
 using CaeManager.Domain.AsistenteIa;
+using CaeManager.Domain.Centros;
 using CaeManager.Web.Features.AsistenteIa;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components.Web;
@@ -56,6 +57,50 @@ public class PlanAsistenteEditableTests : BunitContext
         cut.Find(".plan-tenants select").Change(TenantC.TenantId.ToString());
 
         elegido.Should().Be(TenantC.TenantId);
+    }
+
+    [Fact]
+    public void Tras_un_cambio_no_admitido_el_desplegable_de_Tenant_es_otro_y_vuelve_a_ensenar_el_del_plan()
+    {
+        var vista = Vista(new TenantDestinoDto(SituacionTenantDestino.Elegir, null, [TenantA, TenantB, TenantC], "Elige"));
+        vista.TenantPantalla = TenantB.TenantId;
+        var cut = Render<PlanAsistente>(p => p.Add(x => x.Vista, vista));
+        string? Manejador() => cut.Find(".plan-tenants select").GetAttribute("blazor:onchange");
+
+        var antes = Manejador();
+        cut.Render();
+        Manejador().Should().Be(antes, "repintar conserva el elemento, y con él lo que se hubiera elegido");
+
+        vista.Rechazos++;
+        cut.Render();
+
+        Manejador().Should().NotBe(antes, "solo un elemento nuevo deja de enseñar la opción que no se admitió");
+        cut.FindAll(".plan-tenants select option").Single(o => o.HasAttribute("selected"))
+            .GetAttribute("value").Should().Be(TenantB.TenantId.ToString());
+    }
+
+    [Fact]
+    public void El_tope_de_un_texto_del_plan_es_el_de_ese_dato()
+    {
+        var orden = CatalogoOrdenesAsistente.PorId(CatalogoOrdenesAsistente.AltaCentro)!;
+        var datos = orden.Campos
+            .Select(c => new DatoPropuestoDto(c.Nombre, c.Descripcion, c.Obligatorio, null, null, null, 0, null))
+            .ToList();
+        var vista = new VistaPlanAsistente
+        {
+            TextoOrden = "Da de alta un Centro",
+            Plan = new PlanPropuestoDto(SituacionPlan.Propuesto, orden.Id, 90, datos,
+                new TenantDestinoDto(SituacionTenantDestino.Unico, TenantA, [], "El Tenant abierto."), Ejecutable: true, Limitacion: null),
+            TareaId = Guid.NewGuid(),
+            Version = Guid.NewGuid(),
+            Cartera = [TenantA],
+            FocoDado = true,
+        };
+
+        var cut = Render<PlanAsistente>(p => p.Add(x => x.Vista, vista));
+
+        cut.Find($"#plan-{vista.TareaId:N}-{TiposDatoPlan.CampoNombre}").GetAttribute("maxlength")
+            .Should().Be(Centro.LongitudMaximaNombre.ToString());
     }
 
     [Fact]
