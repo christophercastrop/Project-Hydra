@@ -6,6 +6,7 @@ using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
+using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ContarAsignacionesPendientes;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Application.Plataforma;
@@ -337,6 +338,56 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         {
             Publicar($"AVISO (no bloquea, H-5): NO cumple el umbral de la § 2. {aviso.Message}");
         }
+    }
+
+    [Fact]
+    public async Task La_cola_por_lote_da_los_mismos_documentos_en_el_mismo_orden_que_contrato_a_contrato()
+    {
+        async Task<IReadOnlyList<DocumentoPendienteInboundDto>> ColaAsync(bool porLote)
+        {
+            await using var db = ContextoTce();
+            var lector = new LectorDocumentosInboundEnBase(db);
+            return await new ObtenerColaValidacionInboundQueryHandler(
+                    db, new AlcanceDatosServiceFalso(), UsuarioGestora(), porLote ? lector : new LectorContratoAContrato(lector),
+                    db, db, db, db, db, new AutorizacionInboundQuePermite(), db, indice: db)
+                .Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+        }
+
+        var antes = await ColaAsync(porLote: false);
+        var despues = await ColaAsync(porLote: true);
+
+        antes.Should().NotBeEmpty("control: sin documentos, las dos colas coincidirían sin probar nada");
+        antes.Should().HaveCount(PerfilVolumenInbound.PendientesEnLaCola, "control: la siembra dice cuántos quedan por validar");
+        despues.Should().BeEquivalentTo(antes, opciones => opciones.WithStrictOrdering());
+        await using var contexto = ContextoTce();
+        (await contexto.PendientesValidacionInbound.CountAsync()).Should().Be(0,
+            "la siembra no escribe ese índice: la cola sale de los originales, no de él");
+    }
+
+    /// <summary>El listado de varios contratos leído de uno en uno, para compararlo con el del lote.</summary>
+    private sealed class LectorContratoAContrato(ILectorDocumentosInbound lector) : ILectorDocumentosInbound
+    {
+        public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<DocumentoInboundDto>>> DocumentosAutorizadosAsync(
+            IReadOnlyCollection<Guid> contratoAccesoIds, CancellationToken cancellationToken = default)
+        {
+            var porContrato = new Dictionary<Guid, IReadOnlyList<DocumentoInboundDto>>();
+            foreach (var id in contratoAccesoIds.Distinct())
+            {
+                if (await lector.DocumentosAutorizadosAsync(id, cancellationToken) is { Count: > 0 } documentos)
+                    porContrato.Add(id, documentos);
+            }
+
+            return porContrato;
+        }
+
+        public Task<IReadOnlyList<DocumentoInboundDto>> DocumentosAutorizadosAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default) =>
+            lector.DocumentosAutorizadosAsync(contratoAccesoId, cancellationToken);
+
+        public Task<AutorizacionInboundDto?> AutorizacionDelContratoAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default) =>
+            lector.AutorizacionDelContratoAsync(contratoAccesoId, cancellationToken);
+
+        public Task<ArchivoInboundDto?> ArchivoAutorizadoAsync(Guid contratoAccesoId, Guid documentoId, CancellationToken cancellationToken = default) =>
+            lector.ArchivoAutorizadoAsync(contratoAccesoId, documentoId, cancellationToken);
     }
 
     [Fact]
