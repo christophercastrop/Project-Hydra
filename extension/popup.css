@@ -4,7 +4,7 @@ body {
   padding: 12px;
   font-family: system-ui, sans-serif;
   font-size: 13px;
-  color: #1a1a1a;
+  color: #161e27;
 }
 
 h1 {
@@ -37,7 +37,7 @@ button {
 button.enlace {
   background: none;
   border: none;
-  color: #0b5cff;
+  color: #235bc2;
   text-decoration: underline;
   padding: 0;
   margin: 0 0 0 6px;
@@ -45,17 +45,17 @@ button.enlace {
 }
 
 .error {
-  color: #b3261e;
+  color: #991b1b;
   margin-top: 6px;
 }
 
 .ayuda {
-  color: #555;
+  color: #46566c;
   margin: 6px 0 0;
 }
 
 .estado-conexion {
-  color: #555;
+  color: #46566c;
 }
 
 details {
@@ -73,7 +73,7 @@ summary {
 
 .titulo-cliente {
   margin: 4px 0;
-  color: #555;
+  color: #46566c;
 }
 
 .fila-documento {
@@ -82,7 +82,7 @@ summary {
   justify-content: space-between;
   gap: 8px;
   padding: 4px 0;
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid #cfd8e3;
 }
 
 .fila-documento button {
@@ -94,9 +94,9 @@ summary {
 }
 
 .aviso-conector-inactivo {
-  color: #92400e;
-  background: #fff7ed;
-  border: 1px solid #fed7aa;
+  color: #b45309;
+  background: #fff8eb;
+  border: 1px solid #f59e0b;
   border-radius: 4px;
   padding: 4px 6px;
   margin: 4px 0;

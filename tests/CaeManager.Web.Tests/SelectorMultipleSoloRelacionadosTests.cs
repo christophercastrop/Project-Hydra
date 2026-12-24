@@ -2,6 +2,7 @@ using Bunit;
 using CaeManager.Web.Components.DesignSystem;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
 
@@ -12,6 +13,8 @@ namespace CaeManager.Web.Tests;
 /// </summary>
 public class SelectorMultipleSoloRelacionadosTests : BunitContext
 {
+    public SelectorMultipleSoloRelacionadosTests() => Services.AddLocalization();
+
     private static readonly Guid A = Guid.NewGuid();
     private static readonly Guid B = Guid.NewGuid();
     private static readonly Guid C = Guid.NewGuid();
@@ -24,6 +27,18 @@ public class SelectorMultipleSoloRelacionadosTests : BunitContext
 
     private static string[] Listados(IRenderedComponent<SelectorMultiple> cut) =>
         cut.FindAll(".lista-seleccion-multiple label").Select(l => l.TextContent.Trim()).ToArray();
+
+    [Fact]
+    public void El_grupo_toma_su_nombre_del_rotulo_y_el_buscador_tiene_el_suyo()
+    {
+        var cut = Render<SelectorMultiple>(p => p
+            .Add(c => c.Etiqueta, "Empresas")
+            .Add(c => c.Elementos, [new ElementoSeleccionable(A, "Alfa")]));
+
+        var idRotulo = cut.Find("[role=group]").GetAttribute("aria-labelledby");
+        cut.Find($"#{idRotulo}").TextContent.Should().Be("Empresas");
+        cut.Find("input[placeholder='Buscar…']").GetAttribute("aria-label").Should().Be("Buscar en la lista");
+    }
 
     [Fact]
     public async Task Por_defecto_solo_relacionados_muestra_solo_los_marcados()

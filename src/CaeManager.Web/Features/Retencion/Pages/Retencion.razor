@@ -143,6 +143,7 @@
                                 @if (solicitud.Estado == EstadoSolicitudPurga.PendienteDeRevision)
                                 {
                                     <Boton Tamano="TamanoBoton.Pequeno" Variante="VarianteBoton.Fantasma"
+                                           Cargando="_marcandoAvisadoId == solicitud.Id" Deshabilitado="_marcandoAvisadoId is not null"
                                            OnClick="() => MarcarAvisadoAsync(solicitud)">
                                         He avisado a la organización
                                     </Boton>
