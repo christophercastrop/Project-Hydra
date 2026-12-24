@@ -94,7 +94,7 @@
     <value>Ninguna coincide con la búsqueda ni con el nivel de servicio seleccionado.</value>
   </data>
   <data name="VacioTitulo" xml:space="preserve">
-    <value>Aún no hay subcontratas</value>
+    <value>Todavía no hay subcontratas</value>
   </data>
   <data name="VacioDescripcion" xml:space="preserve">
     <value>Crea la primera para poder dar de alta a sus trabajadores.</value>
