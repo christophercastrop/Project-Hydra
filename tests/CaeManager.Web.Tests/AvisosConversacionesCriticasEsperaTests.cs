@@ -30,6 +30,7 @@ public class AvisosConversacionesCriticasEsperaTests : HiloReasignadoEnOtroCircu
     private readonly ContextoDePrueba _contexto = new();
     private readonly RegistroQueCapturaTodo<AvisosConversacionesCriticasHostedService> _registro = new();
     private bool _fallaLaLectura;
+    private Guid? _otroTenantConPlazoAgotado;
 
     [Theory]
     [InlineData(60.0)]
@@ -137,6 +138,20 @@ public class AvisosConversacionesCriticasEsperaTests : HiloReasignadoEnOtroCircu
     }
 
     [Fact]
+    public async Task Un_plazo_agotado_al_leer_un_Tenant_no_deja_sin_aviso_al_siguiente()
+    {
+        await MarcarCriticaAsync();
+        _otroTenantConPlazoAgotado = Guid.NewGuid();
+        using var servicio = CrearServicio();
+
+        await servicio.ProcesarAsync(CancellationToken.None);
+
+        _registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning)
+            .Which.Contenido.Should().Contain($"TenantId={_otroTenantConPlazoAgotado}");
+        _contexto.Intentos.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Una_parada_del_servicio_no_cuenta_como_fallo_y_un_plazo_agotado_si()
     {
         await MarcarCriticaAsync();
@@ -175,16 +190,21 @@ public class AvisosConversacionesCriticasEsperaTests : HiloReasignadoEnOtroCircu
 
     private AvisosConversacionesCriticasHostedService CrearServicio()
     {
-        var tenant = new Tenant("Tenant propietario de prueba");
-        typeof(Tenant).GetProperty(nameof(Tenant.Id))!.SetValue(tenant, _tenant);
         var tenants = new TenantsQueryContextFalso();
-        tenants.ListaTenants.Add(tenant);
+        foreach (var id in new[] { _otroTenantConPlazoAgotado, _tenant }.OfType<Guid>())
+        {
+            var tenant = new Tenant("Tenant propietario de prueba");
+            typeof(Tenant).GetProperty(nameof(Tenant.Id))!.SetValue(tenant, id);
+            tenants.ListaTenants.Add(tenant);
+        }
 
         var servicios = new ServiceCollection()
             .AddSingleton<ITenantsQueryContext>(tenants)
             .AddSingleton<IContextoOperativoConversacionService>(_contexto)
             .AddScoped(_ => _fallaLaLectura
                 ? throw new IOException("sin conexión")
+                : _otroTenantConPlazoAgotado is { } agotado && AmbitoTenantExplicito.TenantIdActual == agotado
+                ? throw new TaskCanceledException("plazo agotado")
                 : CrearContexto(new TenantActualAmbiental { TenantId = AmbitoTenantExplicito.TenantIdActual }))
             .BuildServiceProvider();
         return new(servicios.GetRequiredService<IServiceScopeFactory>(), new SinLider(), _reloj, _alerta, _registro);

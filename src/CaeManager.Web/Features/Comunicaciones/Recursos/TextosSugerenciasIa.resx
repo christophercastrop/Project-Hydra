@@ -34,6 +34,7 @@
     <value>Revisa y corrige únicamente los datos que {0} no pudo confirmar.</value>
   </data>
   <data name="NombreCampoCentro" xml:space="preserve"><value>Centro</value></data>
+  <data name="NombreCampoFechas" xml:space="preserve"><value>Fechas</value></data>
   <data name="NombreCampoTrabajador" xml:space="preserve"><value>Trabajador</value></data>
   <data name="NombreCampoTipoDocumento" xml:space="preserve"><value>Tipo de documento</value></data>
 </root>

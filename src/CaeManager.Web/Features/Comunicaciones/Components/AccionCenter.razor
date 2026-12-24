@@ -181,7 +181,7 @@
                 TextosSugerencias["NombreCampoCentro"], centroNombreEditado, s.CentroNombre, s.ConfianzaCentro, centroRequiere,
                 centroRequiere ? EditorCentro() : null),
             new CampoRevision(
-                "Fechas", FormatearFechas(_fechaInicioEditada, _fechaFinEditada), FormatearFechas(s.FechaInicioSugerida, s.FechaFinSugerida),
+                TextosSugerencias["NombreCampoFechas"], FormatearFechas(_fechaInicioEditada, _fechaFinEditada), FormatearFechas(s.FechaInicioSugerida, s.FechaFinSugerida),
                 s.ConfianzaFechas, fechasRequieren, fechasRequieren ? EditorFechas() : null),
         ];
     }
