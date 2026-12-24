@@ -187,6 +187,23 @@ public class CatalogoSeccionesMenuTests
             "la pestaña no puede ofrecer lo que la pantalla niega ni esconder lo que permite");
     }
 
+    [Theory]
+    [InlineData("inbound-config-requisitos", "configuracion-requisitos")]
+    [InlineData("inbound-config-contratos", "configuracion-contratos")]
+    [InlineData("inbound-config-centros", "configuracion-centros")]
+    [InlineData("inbound-config-empresas-contratistas", "configuracion-empresas-contratistas")]
+    public void La_lupa_ofrece_cada_apartado_de_Configuracion_con_la_ruta_el_rotulo_y_los_roles_de_su_pestana(string subopcionId, string pestanaId)
+    {
+        var subopcion = CatalogoMenuLateral.Subopciones.Single(s => s.Id == subopcionId);
+        var pestana = CatalogoSeccionesMenu.Secciones.SelectMany(s => s.Pestanas).Single(p => p.Id == pestanaId);
+
+        subopcion.EnlaceId.Should().Be("inbound-configuracion");
+        subopcion.Ruta.Should().Be(pestana.Ruta);
+        subopcion.ClaveRotulo.Should().Be(pestana.ClaveRotulo);
+        foreach (var rol in Roles.Todos)
+            subopcion.Condicion!(Contexto(rol)).Should().Be(RolesDe(pestana.Roles).Contains(rol), "la lupa ofrece al rol {0} lo mismo que el panel", rol);
+    }
+
     [Fact]
     public void Todos_los_documentos_es_la_pantalla_Documentos_abierta_a_todo_usuario_autenticado()
     {

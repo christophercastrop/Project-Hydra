@@ -70,8 +70,8 @@ public sealed class CarnesTenantTecEstadoFilaTests : BunitContext
 
         cut.Find("table").ClassList.Should().Contain("cr-tabla");
         cut.Find("tbody td.req-accion").QuerySelectorAll(accion).Should().ContainSingle();
-        cut.FindAll("tbody td[data-rotulo]").Should().ContainSingle()
-            .Which.GetAttribute("data-rotulo").Should().NotBeNullOrWhiteSpace();
+        cut.FindAll("tbody td[data-rotulo]").Select(td => td.GetAttribute("data-rotulo"))
+            .Should().Equal("Cliente", "Fecha de los datos");
     }
 
     [Fact]
