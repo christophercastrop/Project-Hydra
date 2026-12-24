@@ -197,6 +197,11 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ContratosAcceso.Queries.ObtenerLecturaInbound.ObtenerArchivoInboundQueryHandler"] = CapacidadInbound.LeerInbound,
         // Pide primero ValidarInbound (la de la cola) y, solo si la tiene, LeerInbound: con la puerta que niega, solo la primera.
         ["ContratosAcceso.Queries.ObtenerLecturaInbound.ObtenerArchivoParaValidarInboundQueryHandler"] = CapacidadInbound.ValidarInbound,
+        ["Puestos.Commands.CrearPuesto.CrearPuestoCommandHandler"] = CapacidadInbound.GestionarInbound,
+        ["Puestos.Commands.EditarPuesto.EditarPuestoCommandHandler"] = CapacidadInbound.GestionarInbound,
+        ["Puestos.Commands.HabilitarPuesto.HabilitarPuestoCommandHandler"] = CapacidadInbound.GestionarInbound,
+        // Pide primero LeerInbound y, solo si la tiene, GestionarInbound (PuedeGestionar).
+        ["Puestos.Queries.ObtenerPuestosQueryHandler"] = CapacidadInbound.LeerInbound,
         ["Requisitos.Commands.AjustesContrato.AcabarAjusteRequisitoContratoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["Requisitos.Commands.AjustesContrato.AnularAjusteRequisitoContratoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["Requisitos.Commands.AjustesContrato.CambiarAjusteRequisitoContratoCommandHandler"] = CapacidadInbound.GestionarInbound,
@@ -356,6 +361,10 @@ public class HandlersInboundDeniegaSinCapacidadTests
         // Los presentes ahora de un Centro: ninguno, con el total a cero y sin recuento por Empresa contratista.
         if (respuesta is CaeManager.Application.Inbound.AccesoFisico.Presentes.PresentesAhoraDto presentes)
             return presentes.Total == 0 && presentes.Presentes.Count == 0 && presentes.PorEmpresaContratista.Count == 0;
+        // Los puestos de un Cliente empresarial: ningún Cliente empresarial, ningún puesto y sin ofrecer el alta.
+        if (respuesta is CaeManager.Application.Inbound.Puestos.Queries.PuestosDto puestos)
+            return !puestos.PuedeGestionar && puestos.ClienteEmpresarialId is null && puestos.Clientes.Count == 0
+                && puestos.Puestos.Count == 0 && puestos.TiposParaPedir.Count == 0;
         // ResultadoPaginado<T>: sin elementos y con total cero.
         var elementos = tipoRespuesta.GetProperty("Elementos")?.GetValue(respuesta) as System.Collections.IEnumerable;
         var total = tipoRespuesta.GetProperty("TotalElementos")?.GetValue(respuesta) as int?;
