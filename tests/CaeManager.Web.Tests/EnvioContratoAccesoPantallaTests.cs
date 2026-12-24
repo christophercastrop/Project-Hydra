@@ -114,6 +114,19 @@ public sealed class EnvioContratoAccesoPantallaTests : BunitContext
             { Nombre = "Mantenimiento anual", Requisitos = new RequisitosDelAlta() });
     }
 
+    [Theory]
+    [InlineData(false, "Elige la nueva fecha de fin del contrato de Montajes.")]
+    [InlineData(true, "Elige la nueva fecha de fin del contrato general del Centro. Vale para todas sus Empresas contratistas.")]
+    public void Renovar_dice_a_quien_alcanza_la_nueva_fecha(bool general, string mensaje)
+    {
+        Preparar(new MediadorPorFuncion(_ => Result.Exito()));
+
+        var cut = Render<DialogoRenovarContrato>(p => p.Add(d => d.Visible, true).Add(d => d.ContratoId, Guid.NewGuid())
+            .Add(d => d.Empresa, "Montajes").Add(d => d.EsGeneral, general));
+
+        cut.Find("[role=dialog]").TextContent.Should().Contain(mensaje);
+    }
+
     [Fact]
     public async Task Renovar_envia_la_version_leida_y_un_conflicto_se_ensena_dentro_y_pide_volver_a_leer()
     {

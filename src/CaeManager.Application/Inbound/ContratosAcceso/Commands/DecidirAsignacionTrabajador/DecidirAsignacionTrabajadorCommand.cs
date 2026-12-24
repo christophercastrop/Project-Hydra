@@ -72,7 +72,7 @@ public static class DecisionAsignacionTrabajadorErrores
 
     public static readonly Error SuperaCupo = Error.Crear(
         "AsignacionTrabajador.SuperaCupo",
-        "El contrato de acceso ha llegado a su límite de Trabajadores. Podrás confirmar a este Trabajador cuando quede una plaza o amplíes el límite.");
+        "La empresa de este Trabajador ha llegado a su límite de Trabajadores en el contrato de acceso. Podrás confirmar a este Trabajador cuando quede una plaza o amplíes el límite.");
 
     public static readonly Error YaRechazada = Error.Crear(
         "AsignacionTrabajador.YaRechazada",

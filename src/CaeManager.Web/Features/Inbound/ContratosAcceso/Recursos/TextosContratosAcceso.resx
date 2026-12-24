@@ -889,7 +889,7 @@
     <value>Esta asignación ya está rechazada y no se puede confirmar. La Empresa contratista tiene que volver a asignar al Trabajador.</value>
   </data>
   <data name="AsigExceso" xml:space="preserve">
-    <value>El contrato ha llegado a su límite de Trabajadores. Podrás confirmarla cuando quede una plaza o amplíes el límite.</value>
+    <value>La empresa del Trabajador ha llegado a su límite de Trabajadores en este contrato. Podrás confirmar la asignación cuando quede una plaza o amplíes el límite.</value>
   </data>
   <data name="AsigSoloLectura" xml:space="preserve">
     <value>Esta decisión solo la puede tomar una persona con su propia cuenta y permiso de gestión, no en nombre de otra ni desde un acceso de soporte.</value>
@@ -1588,6 +1588,9 @@
   <data name="AltaErrorMotivo" xml:space="preserve"><value>Escribe el motivo del límite.</value></data>
   <data name="AltaErrorMotivoSinLimite" xml:space="preserve"><value>Has escrito un motivo sin ningún límite. Añade el límite o borra el motivo.</value></data>
   <data name="AltaErrorNumeroPositivo" xml:space="preserve"><value>Escribe un número mayor que 0.</value></data>
+  <data name="FinDelGeneral" xml:space="preserve"><value>Es el contrato general del Centro: la fecha de fin vale para todas sus Empresas contratistas.</value></data>
+  <data name="FinAnteriorEnElGeneral" xml:space="preserve"><value>No se puede acortar el contrato general: otra de sus Empresas contratistas tiene una Participación que empieza después del nuevo fin. Anúlala o retírala antes.</value></data>
+  <data name="RenovarMensajeGeneral" xml:space="preserve"><value>Elige la nueva fecha de fin del contrato general del Centro. Vale para todas sus Empresas contratistas.</value></data>
   <data name="CondicionesDelGeneral" xml:space="preserve"><value>Es el contrato general del Centro: los cambios valen para todas sus Empresas contratistas.</value></data>
   <data name="BotonDarDeAltaDeNuevo" xml:space="preserve"><value>Dar de alta de nuevo</value></data>
   <data name="RequisitosIntro" xml:space="preserve"><value>Ya viene preparado con tu configuración. Lo de la Empresa contratista se le pide siempre, aunque aún no tenga Trabajadores. Los cambios que hagas aquí son solo para este contrato.</value></data>

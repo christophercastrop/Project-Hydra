@@ -889,7 +889,7 @@
     <value>Aquesta assignació ja està rebutjada i no es pot confirmar. L’Empresa contractista ha de tornar a assignar el Treballador.</value>
   </data>
   <data name="AsigExceso" xml:space="preserve">
-    <value>El contracte ha arribat al seu límit de Treballadors. Podràs confirmar-la quan quedi una plaça o ampliïs el límit.</value>
+    <value>L'empresa del Treballador ha arribat al seu límit de Treballadors en aquest contracte. Podràs confirmar l'assignació quan quedi una plaça o ampliïs el límit.</value>
   </data>
   <data name="AsigSoloLectura" xml:space="preserve">
     <value>Només pot prendre aquesta decisió una persona amb el seu compte i permís de gestió, no en nom d’una altra ni des d’un accés de suport.</value>
@@ -1588,6 +1588,9 @@
   <data name="AltaErrorMotivo" xml:space="preserve"><value>Escriu el motiu del límit.</value></data>
   <data name="AltaErrorMotivoSinLimite" xml:space="preserve"><value>Has escrit un motiu sense cap límit. Afegeix el límit o esborra el motiu.</value></data>
   <data name="AltaErrorNumeroPositivo" xml:space="preserve"><value>Escriu un nombre més gran que 0.</value></data>
+  <data name="FinDelGeneral" xml:space="preserve"><value>És el contracte general del Centre: la data de fi val per a totes les seves Empreses contractistes.</value></data>
+  <data name="FinAnteriorEnElGeneral" xml:space="preserve"><value>No es pot escurçar el contracte general: una altra de les seves Empreses contractistes té una Participació que comença després de la nova data de fi. Anul·la-la o retira-la abans.</value></data>
+  <data name="RenovarMensajeGeneral" xml:space="preserve"><value>Tria la nova data de fi del contracte general del Centre. Val per a totes les seves Empreses contractistes.</value></data>
   <data name="CondicionesDelGeneral" xml:space="preserve"><value>És el contracte general del Centre: els canvis valen per a totes les seves Empreses contractistes.</value></data>
   <data name="BotonDarDeAltaDeNuevo" xml:space="preserve"><value>Donar d'alta de nou</value></data>
   <data name="RequisitosIntro" xml:space="preserve"><value>Ja ve preparat amb la teva configuració. El de l'Empresa contractista se li demana sempre, encara que no tingui Treballadors. Els canvis que facis aquí són només per a aquest contracte.</value></data>

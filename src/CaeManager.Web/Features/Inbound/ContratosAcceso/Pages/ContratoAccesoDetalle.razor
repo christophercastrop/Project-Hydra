@@ -281,6 +281,7 @@
     var clavesDialogos = new ClavesDeHermanos();
     <DialogoRenovarContrato @key="clavesDialogos.De(f.Contrato.Id)" Visible="_renovando" VisibleChanged="v => { if (visita == _visita) _renovando = v; }"
                             ContratoId="@f.Contrato.Id" Version="@f.Contrato.Version" FinActual="@f.Contrato.FechaFin" Empresa="@f.EmpresaNombre"
+                            EsGeneral="@(f.Contrato.ContratoGeneralId is not null)"
                             OnRenovado="fecha => SiSigueEnLaFicha(() => RenovadoAsync(fecha))" OnFallo="() => SiSigueEnLaFicha(RefrescarTrasFalloAsync)" />
 
     @if (PuedeDarDeAltaDeNuevo)

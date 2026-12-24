@@ -1,3 +1,4 @@
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using FluentAssertions;
 using Xunit;
@@ -70,6 +71,22 @@ public class ContratoGeneralTests
         segunda.AdoptarTerminosDelGeneral(general, OrigenCambioVigencia.Edicion, Guid.NewGuid(), Ahora).Should().BeFalse("ya coincide");
         FluentActions.Invoking(() => segunda.AdoptarTerminosDelGeneral(General(), OrigenCambioVigencia.Edicion, Guid.NewGuid(), Ahora))
             .Should().Throw<InvalidOperationException>("es otro contrato general");
+    }
+
+    [Theory]
+    [InlineData(OrigenCambioVigencia.Renovacion, RegistroAuditoria.AccionRenovado)]
+    [InlineData(OrigenCambioVigencia.Edicion, null)]
+    public void Renovar_el_general_se_registra_como_renovacion_en_cada_fila(OrigenCambioVigencia origen, string? accion)
+    {
+        var general = General();
+        var segunda = ContratoAcceso.CrearEnGeneral(general, Guid.NewGuid(), null);
+        ((IAccionAuditoriaPropia)segunda).ConsumirAccionAuditoria();
+        general.Renovar(Fin.AddMonths(6), Guid.NewGuid(), Ahora);
+
+        segunda.AdoptarTerminosDelGeneral(general, origen, Guid.NewGuid(), Ahora).Should().BeTrue();
+
+        segunda.FechaFin.Should().Be(Fin.AddMonths(6));
+        ((IAccionAuditoriaPropia)segunda).ConsumirAccionAuditoria().Should().Be(accion);
     }
 
     [Fact]

@@ -296,6 +296,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
         {
             ExigirParticipacionesDentroDe(referencia.FechaFin);
             CambiarFin(referencia.FechaFin, origen, usuarioId, ahoraUtc);
+            if (origen == OrigenCambioVigencia.Renovacion)
+                _accionAuditoria = RegistroAuditoria.AccionRenovado;
             cambia = true;
         }
         if (referencia.Condiciones != Condiciones)
