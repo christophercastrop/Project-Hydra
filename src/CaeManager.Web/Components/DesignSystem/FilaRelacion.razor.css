@@ -224,7 +224,12 @@ a.fila-relacion-nombre:focus-visible,
 }
 
 /* La columna de estado es fija (152 px): un rótulo más largo, como «Vencido · en tolerancia hasta 31/12»,
-   parte en dos líneas en vez de montarse sobre las acciones. */
+   parte en dos líneas en vez de montarse sobre las acciones. Si hay varias etiquetas, bajan de línea antes de partirse. */
+.fila-relacion-rejilla:not(.fila-relacion-compacta) > .fila-relacion-estado {
+    flex-wrap: wrap;
+    gap: var(--space-1);
+}
+
 .fila-relacion-rejilla:not(.fila-relacion-compacta) > .fila-relacion-estado ::deep .badge {
     max-width: 100%;
     white-space: normal;
