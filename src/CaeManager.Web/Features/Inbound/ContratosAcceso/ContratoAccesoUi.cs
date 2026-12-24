@@ -44,9 +44,29 @@ public static class ContratoAccesoUi
     public static int EmpresasParticipantes(ContratoAccesoDto contrato) => contrato.Participaciones
         .Where(p => p.Estado == EstadoParticipacionContrato.Activa).Select(p => p.EmpresaContratistaId).Distinct().Count();
 
-    /// <summary>Si las fechas del contrato incluyen ese día. No mira el estado ni el vínculo.</summary>
-    public static bool FechasIncluyen(ContratoAccesoDto contrato, DateOnly dia) =>
-        contrato.FechaInicio <= dia && (contrato.FechaFin is not { } fin || dia <= fin);
+    /// <summary>
+    /// Si la Empresa contratista del contrato, la única que se puede vincular, conserva su Participación ese día aunque aún no
+    /// haya empezado. Sin Participaciones consultadas no se afirma que falte.
+    /// </summary>
+    public static bool PrincipalSigueEnElContrato(ContratoAccesoDto contrato, DateOnly dia) =>
+        !contrato.ParticipacionesCargadas || ParticipacionesDeLaPrincipal(contrato, dia).Any();
+
+    /// <summary>El criterio de <c>ParticipacionContratoAcceso.VigenteEn</c> para la Empresa contratista del contrato.</summary>
+    public static bool PrincipalParticipa(ContratoAccesoDto contrato, DateOnly dia) =>
+        !contrato.ParticipacionesCargadas || ParticipacionesDeLaPrincipal(contrato, dia).Any(p => p.FechaAlta <= dia);
+
+    private static IEnumerable<ParticipacionContratoAccesoDto> ParticipacionesDeLaPrincipal(ContratoAccesoDto contrato, DateOnly dia) =>
+        contrato.Participaciones.Where(p => p.EmpresaContratistaId == contrato.EmpresaContratistaId
+            && (p.Estado == EstadoParticipacionContrato.Activa
+                || (p.Estado == EstadoParticipacionContrato.Retirada && dia < p.FechaRetirada)));
+
+    /// <summary>
+    /// Si el contrato, estando Activo, da acceso ese día: vínculo, fechas y Participación de su Empresa contratista. No mira el
+    /// estado, que es lo que cambia al suspender o reanudar.
+    /// </summary>
+    public static bool DariaAcceso(ContratoAccesoDto contrato, DateOnly dia) =>
+        contrato.Vinculado && contrato.FechaInicio <= dia && (contrato.FechaFin is not { } fin || dia <= fin)
+        && PrincipalParticipa(contrato, dia);
 
     public static bool PuedeEditarFinONotas(ContratoAccesoDto contrato) => contrato.EstaAbierto
         && (contrato.Estado == EstadoContratoAcceso.Activo

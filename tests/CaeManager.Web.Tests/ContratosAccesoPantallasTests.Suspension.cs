@@ -19,6 +19,16 @@ public partial class ContratosAccesoPantallasTests
 
     private IRenderedComponent<ContratoAccesoDetalle> AbrirFicha() => Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
 
+    private static ContratoAccesoDto ConPrincipal(EstadoContratoAcceso estado = EstadoContratoAcceso.Activo, DateOnly? fin = null,
+        Guid? id = null, DateOnly? inicio = null, bool vinculado = true)
+    {
+        var contrato = Contrato(estado, fin, id, inicio, vinculado);
+        return contrato with { Participaciones = [Principal(EstadoParticipacionContrato.Activa, contrato.FechaInicio)] };
+    }
+
+    private static ParticipacionContratoAccesoDto Principal(EstadoParticipacionContrato estado, DateOnly alta, DateOnly? retirada = null) =>
+        new(Guid.NewGuid(), EmpresaId, estado, alta, retirada);
+
     private static List<string> Botones(IRenderedComponent<ContratoAccesoDetalle> cut) =>
         cut.FindAll("button").Select(b => b.TextContent.Trim()).ToList();
 
@@ -41,7 +51,7 @@ public partial class ContratosAccesoPantallasTests
     public void Suspender_y_Reanudar_dependen_del_estado_y_no_son_el_boton_primario(
         EstadoContratoAcceso estado, bool suspender, bool reanudar)
     {
-        Preparar(Contrato(estado, fin: FinLejano));
+        Preparar(ConPrincipal(estado, fin: FinLejano));
 
         var cut = AbrirFicha();
 
@@ -56,7 +66,7 @@ public partial class ContratosAccesoPantallasTests
     public void Quien_solo_consulta_no_puede_suspender_ni_reanudar(EstadoContratoAcceso estado)
     {
         this.ConRolDeEscritura(Roles.Consulta);
-        Preparar(Contrato(estado, fin: FinLejano));
+        Preparar(ConPrincipal(estado, fin: FinLejano));
 
         var cut = AbrirFicha();
 
@@ -70,7 +80,7 @@ public partial class ContratosAccesoPantallasTests
     public async Task La_orden_solo_sale_al_confirmar_y_lleva_la_version_leida(
         EstadoContratoAcceso estado, string boton, AccionSuspensionContrato accion)
     {
-        var mediador = Preparar(Contrato(estado, fin: FinLejano));
+        var mediador = Preparar(ConPrincipal(estado, fin: FinLejano));
         var cut = AbrirFicha();
 
         await PedirAsync(cut, boton);
@@ -85,7 +95,7 @@ public partial class ContratosAccesoPantallasTests
     [Fact]
     public async Task Cancelar_la_confirmacion_no_suspende()
     {
-        var mediador = Preparar(Contrato(fin: FinLejano));
+        var mediador = Preparar(ConPrincipal(fin: FinLejano));
         var cut = AbrirFicha();
 
         await PedirAsync(cut, Suspender);
@@ -98,7 +108,7 @@ public partial class ContratosAccesoPantallasTests
     [Fact]
     public async Task Suspender_dice_lo_que_pasa_con_la_entrada_las_credenciales_la_documentacion_y_el_aviso()
     {
-        Preparar(Contrato(fin: FinLejano));
+        Preparar(ConPrincipal(fin: FinLejano));
         var cut = AbrirFicha();
 
         await PedirAsync(cut, Suspender);
@@ -120,7 +130,7 @@ public partial class ContratosAccesoPantallasTests
         var raiz = Guid.NewGuid();
         ParticipacionContratoAccesoDto Otra(EstadoParticipacionContrato estado, Guid? padre = null) =>
             new(Guid.NewGuid(), Guid.NewGuid(), estado, alta, null) { ParticipacionPadreId = padre, NivelSubcontratacion = padre is null ? 0 : 1 };
-        Preparar(Contrato(fin: FinLejano) with
+        Preparar(ConPrincipal(fin: FinLejano) with
         {
             ContratoGeneralId = Guid.NewGuid(),
             Participaciones =
@@ -144,11 +154,11 @@ public partial class ContratosAccesoPantallasTests
     public async Task La_Empresa_contratista_principal_ya_retirada_no_cuenta_como_afectada()
     {
         var alta = new DateOnly(2020, 1, 1);
-        Preparar(Contrato(fin: FinLejano) with
+        Preparar(ConPrincipal(fin: FinLejano) with
         {
             Participaciones =
             [
-                new(Guid.NewGuid(), EmpresaId, EstadoParticipacionContrato.Retirada, alta, null),
+                Principal(EstadoParticipacionContrato.Retirada, alta, new DateOnly(2021, 1, 1)),
                 new(Guid.NewGuid(), Guid.NewGuid(), EstadoParticipacionContrato.Activa, alta, null),
             ],
         });
@@ -156,7 +166,37 @@ public partial class ContratosAccesoPantallasTests
 
         await PedirAsync(cut, Suspender);
 
-        Consecuencias(cut).Should().NotContain(c => c.StartsWith("Afecta a"));
+        cut.Markup.Should().Contain("no da acceso al Centro ahora y tampoco lo dará");
+        Consecuencias(cut).Should().Equal(
+            "Quien ya esté dentro podrá registrar su salida.",
+            "Las credenciales emitidas no se anulan, pero no servirán para entrar con este contrato. Tampoco podrás emitir ni regenerar credenciales con él.",
+            "La fecha de fin no cambia.",
+            "Montajes Moncayo S.L. no recibirá ningún aviso.");
+    }
+
+    public static TheoryData<EstadoParticipacionContrato, DateOnly, DateOnly?, bool> ParticipacionesDeLaPrincipal => new()
+    {
+        { EstadoParticipacionContrato.Activa, new DateOnly(2020, 1, 1), null, true },
+        { EstadoParticipacionContrato.Retirada, new DateOnly(2020, 1, 1), new DateOnly(2098, 1, 1), true },
+        { EstadoParticipacionContrato.Retirada, new DateOnly(2020, 1, 1), new DateOnly(2021, 1, 1), false },
+        { EstadoParticipacionContrato.Activa, new DateOnly(2098, 1, 1), null, false },
+        { EstadoParticipacionContrato.Anulada, new DateOnly(2020, 1, 1), null, false },
+    };
+
+    [Theory]
+    [MemberData(nameof(ParticipacionesDeLaPrincipal))]
+    public async Task Reanudar_solo_promete_acceso_si_la_Empresa_contratista_principal_participa_hoy(
+        EstadoParticipacionContrato estado, DateOnly alta, DateOnly? retirada, bool daAcceso)
+    {
+        Preparar(ConPrincipal(EstadoContratoAcceso.Suspendido, fin: FinLejano) with { Participaciones = [Principal(estado, alta, retirada)] });
+        var cut = AbrirFicha();
+
+        await PedirAsync(cut, Reanudar);
+
+        cut.Markup.Should().Contain(daAcceso
+            ? "volverá a dar acceso al Centro"
+            : "no dará acceso al Centro mientras esa Empresa contratista no participe en él");
+        Consecuencias(cut).Contains("Las credenciales que sigan vigentes volverán a servir.").Should().Be(daAcceso);
     }
 
     [Theory]
@@ -165,7 +205,7 @@ public partial class ContratosAccesoPantallasTests
     [InlineData(2020, 2099, false)]
     public async Task Suspender_un_contrato_que_no_da_acceso_no_anuncia_que_lo_pierde(int inicio, int fin, bool vinculado)
     {
-        Preparar(Contrato(fin: new DateOnly(fin, 12, 31), inicio: new DateOnly(inicio, 1, 1), vinculado: vinculado));
+        Preparar(ConPrincipal(fin: new DateOnly(fin, 12, 31), inicio: new DateOnly(inicio, 1, 1), vinculado: vinculado));
         var cut = AbrirFicha();
 
         await PedirAsync(cut, Suspender);
@@ -178,7 +218,7 @@ public partial class ContratosAccesoPantallasTests
     public async Task En_catalan_la_confirmacion_dice_lo_mismo()
     {
         using var _ = new CulturaTemporal("ca-ES");
-        Preparar(Contrato(fin: FinLejano));
+        Preparar(ConPrincipal(fin: FinLejano));
         var cut = AbrirFicha();
 
         await PedirAsync(cut, "Suspendre contracte");
@@ -192,7 +232,7 @@ public partial class ContratosAccesoPantallasTests
     public async Task Al_pasar_a_otra_ficha_con_el_dialogo_abierto_no_se_suspende_ninguno_de_los_dos()
     {
         var otro = Guid.NewGuid();
-        var mediador = Preparar(Contrato(fin: FinLejano), Contrato(fin: FinLejano, id: otro));
+        var mediador = Preparar(ConPrincipal(fin: FinLejano), ConPrincipal(fin: FinLejano, id: otro));
         var cut = AbrirFicha();
 
         await PedirAsync(cut, Suspender);
@@ -205,7 +245,7 @@ public partial class ContratosAccesoPantallasTests
     [Fact]
     public async Task Sin_vincular_no_habla_de_credenciales_ni_de_la_cuenta_de_la_Empresa_contratista()
     {
-        Preparar(Contrato(fin: FinLejano, vinculado: false));
+        Preparar(ConPrincipal(fin: FinLejano, vinculado: false));
         var cut = AbrirFicha();
 
         await PedirAsync(cut, Suspender);
@@ -225,7 +265,7 @@ public partial class ContratosAccesoPantallasTests
     public async Task Reanudar_solo_promete_acceso_si_el_contrato_puede_darlo(
         int inicio, int fin, bool vinculado, string esperado, bool sirvenLasCredenciales)
     {
-        Preparar(Contrato(EstadoContratoAcceso.Suspendido, new DateOnly(fin, 12, 31), inicio: new DateOnly(inicio, 1, 1), vinculado: vinculado));
+        Preparar(ConPrincipal(EstadoContratoAcceso.Suspendido, new DateOnly(fin, 12, 31), inicio: new DateOnly(inicio, 1, 1), vinculado: vinculado));
         var cut = AbrirFicha();
 
         await PedirAsync(cut, Reanudar);
@@ -243,7 +283,7 @@ public partial class ContratosAccesoPantallasTests
         var estado = EstadoContratoAcceso.Activo;
         var mediador = Preparar(new MediadorDePrueba
         {
-            LeerContratoAsync = _ => Task.FromResult<ContratoAccesoDto?>(Contrato(estado, fin: FinLejano)),
+            LeerContratoAsync = _ => Task.FromResult<ContratoAccesoDto?>(ConPrincipal(estado, fin: FinLejano)),
             RespuestaSuspension = _ =>
             {
                 estado = EstadoContratoAcceso.Suspendido;
@@ -269,7 +309,7 @@ public partial class ContratosAccesoPantallasTests
     {
         Preparar(new MediadorDePrueba
         {
-            Contratos = [Contrato(EstadoContratoAcceso.Suspendido, fin: FinLejano)],
+            Contratos = [ConPrincipal(EstadoContratoAcceso.Suspendido, fin: FinLejano)],
             RespuestaSuspension = _ => throw new InvalidOperationException("sin base de datos"),
         });
         var cut = AbrirFicha();
