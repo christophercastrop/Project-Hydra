@@ -38,7 +38,7 @@ public partial class DelegacionesGen2Tests
         await BotonConTexto(cut, "Abrir acceso").ClickAsync(new MouseEventArgs());
         cut.FindAll("[role=dialog]").Should().NotBeEmpty("el test necesita el modal de acceso abierto");
 
-        await cut.SalirYComprobarQueNoPreguntaAsync(Navegacion, "horas y permisos por defecto no son un cambio");
+        await cut.SalirYComprobarQueNoPreguntaAsync(Navegacion, "las horas por defecto no son un cambio");
 
         await EscribirEnElModalAsync(cut, "Incidencia de importación");
 
@@ -88,6 +88,22 @@ public partial class DelegacionesGen2Tests
         await motivo.BlurAsync(new FocusEventArgs());
 
         cut.FindAll(".modal-aviso").Should().BeEmpty("escribir de nuevo retira el error anterior");
+    }
+
+    [Fact]
+    public async Task El_acceso_de_Soporte_se_abre_siempre_en_solo_lectura_sin_elegir_permisos()
+    {
+        var (cut, mediador, _) = Renderizar(esAdministradorPlataforma: false, Delegacion(soporte: true, activa: false));
+        await BotonConTexto(cut, "Abrir acceso").ClickAsync(new MouseEventArgs());
+
+        cut.FindAll("[role=dialog] select").Should().BeEmpty("no hay permisos que elegir");
+        cut.Find("[role=dialog]").TextContent.Should().Contain("solo lectura").And.NotContain("modificación");
+
+        await EscribirEnElModalAsync(cut, "Incidencia de importación");
+        await BotonDelModal(cut, "Abrir acceso").ClickAsync(new MouseEventArgs());
+
+        mediador.Enviadas.Select(x => x.Peticion).OfType<AbrirAccesoSoporteCommand>().Should().ContainSingle()
+            .Which.Rol.Should().Be(RolesSoporte.SoloLectura);
     }
 
     [Fact]
@@ -142,7 +158,7 @@ public partial class DelegacionesGen2Tests
         var (cut, _, _) = Renderizar(esAdministradorPlataforma: false, Delegacion(soporte: true, activa: false));
         await BotonConTexto(cut, "Abrir acceso").ClickAsync(new MouseEventArgs());
         await BotonConTexto(cut, "Cancelar").ClickAsync(new MouseEventArgs());
-        cut.FindAll("[role=dialog]").Should().BeEmpty("horas y permisos por defecto no son un cambio: Cancelar cierra");
+        cut.FindAll("[role=dialog]").Should().BeEmpty("las horas por defecto no son un cambio: Cancelar cierra");
         PreguntaDescartar(cut).Should().BeFalse();
 
         await BotonConTexto(cut, "Abrir acceso").ClickAsync(new MouseEventArgs());

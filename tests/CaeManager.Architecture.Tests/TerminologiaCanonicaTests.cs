@@ -545,7 +545,10 @@ public class TerminologiaCanonicaTests
         // AccesoFisicoDemoSeeder.cs, el mismo que lleva InboundDemoSeeder.cs.
         // 411 → 412 (2026-12-03, B-15, siembra de volumen de Inbound): el alias de DelegacionDemoSeeder en
         // InboundVolumenSeeder.cs, el mismo que lleva InboundDemoSeeder.cs.
-        ["Delegacion"] = 412,
+        // 412 → 413 (2026-12-24, acceso de Soporte TALVEG solo en lectura): PropositoDelegacion.Soporte en
+        // CurrentUserService.ResolverRolViaHeredadaAsync, que fija el rol efectivo por el propósito. Es el enum de dominio
+        // que ya existe, sin nombre canónico; renombrarlo es un incremento propio.
+        ["Delegacion"] = 413,
         // 72 (antes 71): el selector de empresa gestionada también se ofrece en el cajón de navegación
         // móvil (NavegacionMovil), que bajo 1024 px es la única forma de alcanzarlo. Es un segundo
         // anfitrión del mismo componente, no un identificador nuevo; el renombrado sigue siendo un

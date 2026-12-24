@@ -18,28 +18,27 @@ namespace CaeManager.Application.Tenants.Commands.AbrirAccesoSoporte;
 /// del día X al Y por la incidencia Z".
 /// </summary>
 /// <summary>
-/// <paramref name="Rol"/> es con qué permisos se entra en el tenant del
-/// cliente. <c>Consulta</c> —solo lectura— es lo que basta para reproducir la
-/// mayoría de incidencias y lo que menos expone; los de escritura solo cuando
-/// haga falta reproducir una acción, porque escribir en datos reales de un
-/// cliente para diagnosticar es delicado.
+/// <paramref name="Rol"/> es con qué permisos se entra en los datos del Tenant
+/// propietario. Solo se admite <c>Consulta</c> —solo lectura— (decisión D-2,
+/// 2026-08-29): Soporte TALVEG mira para diagnosticar, no modifica datos de
+/// otra organización.
 /// </summary>
 [AreaDelEncargo("Tenants")]
 public record AbrirAccesoSoporteCommand(
     Guid DelegacionTenantId, string Motivo, int HorasDeVentana, string Rol = RolesSoporte.SoloLectura) : ICommand;
 
 /// <summary>
-/// Roles con los que puede entrar soporte. Coinciden con los que admite
-/// <c>CrearAsignacionOperadorDelegadoCommandValidator</c>: Administrador y
-/// DireccionCae quedan fuera a propósito — se opera dentro del alcance del
-/// workspace, nunca con privilegios de administración sobre la organización
-/// del cliente.
+/// Roles con los que puede entrar Soporte TALVEG: solo el de lectura. Soporte
+/// TALVEG no es un Operador CAE ni un Gestor CAE. La regla vale para toda
+/// delegación de propósito Soporte, venga la asignación de donde venga: la
+/// resolución del rol efectivo (<c>CurrentUserService</c>) devuelve siempre
+/// <see cref="SoloLectura"/> en ellas, también si la fila guarda otro rol.
 /// </summary>
 public static class RolesSoporte
 {
     public const string SoloLectura = "Consulta";
 
-    public static readonly string[] Admitidos = [SoloLectura, "GestorCae", "CoordinadorCae"];
+    public static readonly string[] Admitidos = [SoloLectura];
 }
 
 public class AbrirAccesoSoporteCommandValidator : AbstractValidator<AbrirAccesoSoporteCommand>
@@ -124,6 +123,14 @@ public class AbrirAccesoSoporteCommandHandler(
             return Result.Fallo(Error.Crear(
                 "Soporte.SinDobleFactor", "Activa la autenticación en dos pasos en tu cuenta antes de abrir un acceso de soporte."));
 
+        // TOTP reciente en ESTA sesión, igual que AbrirSesionPrivilegiadaCommand:
+        // tener el 2FA activado no prueba que se usara para entrar. Falla en
+        // cerrado si la sesión no lo superó o la verificación ya no es reciente.
+        if (!await currentUserService.SuperoTotpEnSesionAsync())
+            return Result.Fallo(Error.Crear(
+                "Soporte.TotpNoVerificado",
+                "Cierra sesión, vuelve a entrar con tu código de autenticación y abre entonces el acceso de soporte."));
+
         var ahora = DateTime.UtcNow;
         try
         {
@@ -143,9 +150,8 @@ public class AbrirAccesoSoporteCommandHandler(
         // viva pero inservible, y obligaría a un segundo paso que nadie
         // entendería.
         //
-        // Se rehace la asignación en vez de conservar la anterior porque el
-        // rol puede cambiar entre visitas: una vez basta con leer y la
-        // siguiente hace falta reproducir una acción.
+        // Se rehace la asignación en vez de conservar la anterior porque esta
+        // puede llevar otro rol, y la ventana se abre siempre en solo lectura.
         var asignacionPrevia = await asignacionRepositorio
             .ObtenerPorDelegacionYUsuarioAsync(delegacion.Id, usuarioId.Value, cancellationToken);
 

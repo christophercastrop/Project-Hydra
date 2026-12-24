@@ -440,7 +440,7 @@
                  OnGuardar="AbrirAccesoSoporteAsync" TextoGuardar="Abrir acceso" TextoCancelar="Cancelar">
     @if (_delegacionSoporteAAbrir is not null)
     {
-        <p>El acceso a <strong>@_delegacionSoporteAAbrir.ClienteNombre</strong> queda registrado en su actividad.</p>
+        <p>El acceso a <strong>@_delegacionSoporteAAbrir.ClienteNombre</strong> es de solo lectura y queda registrado en su actividad.</p>
         <CampoTexto Etiqueta="Motivo"
                     Valor="@_motivoSoporte"
                     ValorChanged="v => { _motivoSoporte = v; _errorSoporte = null; }"
@@ -449,13 +449,6 @@
                     Type="number"
                     Valor="@_horasSoporte"
                     ValorChanged="v => { _horasSoporte = v; _errorSoporte = null; }" />
-        <CampoSelect Etiqueta="Permisos"
-                     Valor="@_rolSoporte"
-                     ValorChanged="v => { _rolSoporte = v; _errorSoporte = null; }">
-            <option value="Consulta">Solo lectura</option>
-            <option value="GestorCae">Acceso con modificación</option>
-            <option value="CoordinadorCae">Acceso con modificación avanzado</option>
-        </CampoSelect>
     }
 </ModalFormulario>
 
