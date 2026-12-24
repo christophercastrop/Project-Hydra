@@ -306,6 +306,7 @@ public class CentroInboundPantallasTests : BunitContext
         await cut.FindAll("[role=tab]").First(t => t.TextContent.Contains("Empresas contratistas")).ClickAsync(new MouseEventArgs());
 
         cut.Markup.Should().Contain("Montajes Moncayo S.L.").And.Contain("B12345674");
+        cut.Find("tbody button[aria-label='Copiar el CIF de Montajes Moncayo S.L.']").Should().NotBeNull("el CIF de la fila se copia");
         cut.Find($"a[href='/inbound/contratos/{ContratoId}']").Should().NotBeNull();
         cut.Markup.Should().Contain("Activo");
     }
