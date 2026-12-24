@@ -17,11 +17,13 @@ public class ProcesarItemLoteGeneracionCommandHandler(
     IProyectosQueryContext proyectosContext,
     IAlcanceDatosService alcanceDatos,
     IMediator mediator,
+    ITransaccionDeComando transaccion,
     IUnitOfWork unitOfWork)
     : IRequestHandler<ProcesarItemLoteGeneracionCommand, Result>
 {
     public async Task<Result> Handle(ProcesarItemLoteGeneracionCommand request, CancellationToken cancellationToken)
     {
+        _ = transaccion;
         var item = await itemRepositorio.ObtenerPorIdAsync(request.ItemGeneracionDocumentoId, cancellationToken);
         if (item is null)
             return ItemNoEncontrado();

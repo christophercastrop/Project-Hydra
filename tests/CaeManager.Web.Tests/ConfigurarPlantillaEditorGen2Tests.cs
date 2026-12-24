@@ -11,6 +11,7 @@ using CaeManager.Application.Empresas.Queries.ObtenerEmpresasParaSelector;
 using CaeManager.Application.Plantillas.Commands.ConfirmarPlantillaDocumentoVersion;
 using CaeManager.Application.Plantillas.Commands.GuardarElementosPlantilla;
 using CaeManager.Application.Plantillas.Queries.DetectarCamposPlantilla;
+using CaeManager.Application.Plantillas.Queries.ObtenerLotesEnCursoDeVersion;
 using CaeManager.Application.Plantillas.Queries.ObtenerPlantillaDocumentoVersion;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector;
@@ -92,6 +93,7 @@ public partial class ConfigurarPlantillaEditorGen2Tests : BunitContext
             ObtenerEmpresasParaSelectorQuery => (IReadOnlyList<EmpresaSelectorDto>)[],
             ObtenerCentrosConActividadDeEmpresaQuery => (IReadOnlyList<CentroConActividadDto>)[],
             ObtenerPlantillaDocumentoVersionQuery => Version,
+            ObtenerLotesEnCursoDeVersionQuery => (IReadOnlyList<LoteEnCursoDto>)[],
             DetectarCamposPlantillaQuery => Result.Exito((IReadOnlyList<PlantillaElementoCandidatoDto>)[]),
             GuardarElementosPlantillaCommand => GuardadoLanza
                 ? throw new InvalidOperationException("Fallo simulado al guardar los elementos.")

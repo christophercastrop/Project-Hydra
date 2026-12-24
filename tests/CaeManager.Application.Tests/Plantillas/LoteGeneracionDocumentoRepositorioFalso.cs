@@ -10,6 +10,18 @@ public class LoteGeneracionDocumentoRepositorioFalso : ILoteGeneracionDocumentoR
 
     public Task<LoteGeneracionDocumento?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         Task.FromResult(Lista.FirstOrDefault(l => l.Id == id));
+
+    public int Bloqueos { get; private set; }
+
+    // Lo que otro circuito confirma mientras este espera el bloqueo del lote.
+    public Action? MientrasEsperaElBloqueo { get; set; }
+
+    public Task<LoteGeneracionDocumento?> BloquearYObtenerActualAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        Bloqueos++;
+        MientrasEsperaElBloqueo?.Invoke();
+        return ObtenerPorIdAsync(id, cancellationToken);
+    }
 }
 
 public class ItemGeneracionDocumentoRepositorioFalso : IItemGeneracionDocumentoRepository
@@ -20,4 +32,7 @@ public class ItemGeneracionDocumentoRepositorioFalso : IItemGeneracionDocumentoR
 
     public Task<ItemGeneracionDocumento?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         Task.FromResult(Lista.FirstOrDefault(i => i.Id == id));
+
+    public Task<ItemGeneracionDocumento?> ObtenerPorIdActualizadoAsync(Guid id, CancellationToken cancellationToken = default) =>
+        ObtenerPorIdAsync(id, cancellationToken);
 }
