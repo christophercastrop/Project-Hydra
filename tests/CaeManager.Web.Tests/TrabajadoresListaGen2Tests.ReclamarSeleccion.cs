@@ -1,4 +1,5 @@
 using CaeManager.Application.Reclamaciones;
+using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadores;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Features.Comunicaciones;
 using Microsoft.AspNetCore.Components;
@@ -10,18 +11,19 @@ namespace CaeManager.Web.Tests;
 public partial class TrabajadoresListaGen2Tests
 {
     [Theory]
-    [InlineData(Roles.GestorCae, true)]
-    [InlineData(Roles.Consulta, false)]
-    public async Task Reclamar_documentacion_de_las_filas_marcadas_solo_con_escritura(string rol, bool conEscritura)
+    [InlineData(Roles.GestorCae, true, true)]
+    [InlineData(Roles.GestorCae, true, false)]
+    [InlineData(Roles.Consulta, false, true)]
+    public async Task Reclamar_documentacion_de_las_filas_marcadas_solo_con_escritura(string rol, bool conEscritura, bool conAccion)
     {
-        ComunicacionesServicios.Registrar(Services);
+        if (conAccion) ComunicacionesServicios.Registrar(Services);
         this.ConRolDeEscritura(rol);
         var trabajador = Trabajador("Ana", "Gil Soto");
-        var mediador = new MediatorFalso { Almacen = { trabajador } };
+        var mediador = new MediatorFalso { Almacen = { trabajador, Trabajador("Luis", "Mora Rey") } };
         var cut = Renderizar(mediador);
 
         await RecorridoReclamarSeleccion.ComprobarAsync(
             cut, Services.GetRequiredService<NavigationManager>(), r => mediador.Retener = r, mediador.Enviadas,
-            OrigenSeleccionReclamacion.Trabajadores, trabajador.Dto.Id, "Ana Gil Soto", conEscritura);
+            OrigenSeleccionReclamacion.Trabajadores, typeof(ObtenerTrabajadoresQuery), trabajador.Dto.Id, "Ana Gil Soto", "Luis Mora Rey", conEscritura, conAccion);
     }
 }

@@ -465,13 +465,14 @@
             @if (_accionDeSeleccion?.Rotulo is { } rotuloDeAccion)
             {
                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_accionDeSeleccion.Preparando"
-                       OnClick="AbrirAccionDeSeleccionAsync">
+                       disabled="@false" aria-disabled="@(_accionDeSeleccion.Preparando ? "true" : null)"
+                       aria-busy="@(_accionDeSeleccion.Preparando ? "true" : null)" OnClick="AbrirAccionDeSeleccionAsync">
                     @rotuloDeAccion
                 </Boton>
             }
         </AccionesExtra>
     </BarraAccionesLote>
-    <AccionDeListado @ref="_accionDeSeleccion" Listado="ListadoConSeleccion.Trabajadores" OnTerminada="() => _seleccionados.Clear()" />
+    <AccionDeListado @ref="_accionDeSeleccion" Listado="ListadoConSeleccion.Trabajadores" OnTerminada="ids => _seleccionados.ExceptWith(ids)" />
 </SoloConEscritura>
 
 <DialogoConfirmacion

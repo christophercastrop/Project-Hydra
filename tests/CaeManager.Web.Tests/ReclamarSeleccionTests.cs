@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Reflection;
 using Bunit;
 using CaeManager.Application.Contactos;
 using CaeManager.Application.Reclamaciones;
@@ -11,6 +12,7 @@ using CaeManager.Web.Components.Seleccion;
 using CaeManager.Web.Features.Bandeja.Components;
 using CaeManager.Web.Features.Comunicaciones;
 using CaeManager.Web.Features.Comunicaciones.Components;
+using CaeManager.Web.Features.Inbound;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components;
@@ -72,7 +74,11 @@ public class ReclamarSeleccionTests : BunitContext
     {
         _seleccionados.UnionWith(marcados);
         return Render<ReclamarSeleccion>(p => p.Add(x => x.Listado, listado)
-            .Add(x => x.OnTerminada, EventCallback.Factory.Create(this, () => _enviados++)));
+            .Add(x => x.OnTerminada, EventCallback.Factory.Create<IReadOnlyCollection<Guid>>(this, ids =>
+            {
+                _enviados++;
+                _seleccionados.ExceptWith(ids);
+            })));
     }
 
     private Task AbrirAsync(IRenderedComponent<ReclamarSeleccion> cut, Func<bool>? sigueVigente = null) =>
@@ -247,15 +253,58 @@ public class ReclamarSeleccionTests : BunitContext
         _enviados.Should().Be(0, "puede quedar otro lote por revisar");
         await cut.InvokeAsync(() => cajon.VisibleChanged.InvokeAsync(false));
         _enviados.Should().Be(1);
+        _seleccionados.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task La_fila_que_se_marca_mientras_se_prepara_no_impide_abrir_y_sigue_marcada_tras_el_envio()
+    {
+        Guid ana = Guid.NewGuid(), luis = Guid.NewGuid();
+        var retenida = new TaskCompletionSource<IReadOnlyList<LoteReclamacionAgrupadoDto>>();
+        _mediador.Lotes = () => retenida.Task;
+        var cut = Montar(ListadoConSeleccion.Trabajadores, ana);
+
+        var pendiente = AbrirAsync(cut);
+        _seleccionados.Add(luis);
+        await cut.InvokeAsync(() => retenida.SetResult([Lote(Guid.NewGuid(), ana)]));
+        await pendiente;
+        Avisos().Should().BeEmpty();
+        var cajon = cut.FindComponent<DrawerReclamacionLote>().Instance;
+        await cut.InvokeAsync(() => cajon.OnReclamacionEnviada.InvokeAsync());
+        await cut.InvokeAsync(() => cajon.VisibleChanged.InvokeAsync(false));
+
+        _mediador.Consultas.Should().ContainSingle().Which.Ids.Should().Equal(ana);
+        _seleccionados.Should().Equal(luis);
+    }
+
+    /// <summary>Los listados pintan una sola acción: si otro módulo registra la suya, hay que decidir antes cómo conviven.</summary>
+    [Fact]
+    public void Entre_todos_los_modulos_de_la_aplicacion_hay_una_sola_accion_de_seleccion()
+    {
+        var modulos = typeof(ComunicacionesServicios).Assembly.GetTypes()
+            .Where(t => t.Name.EndsWith("Servicios", StringComparison.Ordinal))
+            .Select(t => t.GetMethod("Registrar", BindingFlags.Public | BindingFlags.Static))
+            .OfType<MethodInfo>()
+            .Where(m => m.GetParameters() is [var primero, ..] && primero.ParameterType == typeof(IServiceCollection))
+            .ToList();
+        modulos.Select(m => m.DeclaringType).Should().Contain([typeof(ComunicacionesServicios), typeof(InboundServicios)]);
+
+        var servicios = new ServiceCollection();
+        foreach (var modulo in modulos)
+            modulo.Invoke(null, [servicios, .. modulo.GetParameters().Skip(1).Select(p => p.DefaultValue)]);
+
+        servicios.Where(d => d.ServiceType == typeof(AccionDeSeleccion)).Should().ContainSingle();
     }
 }
 
 /// <summary>El recorrido que comparten los cuatro listados, contra la página real: botón, consulta con su origen y suerte de la selección.</summary>
 internal static class RecorridoReclamarSeleccion
 {
+    /// <param name="consultaDeLista">La consulta con la que la página carga la lista.</param>
+    /// <param name="otroNombre">Otra fila de la lista, que se marca con los lotes en vuelo.</param>
     public static async Task ComprobarAsync<TPagina>(
         IRenderedComponent<TPagina> cut, NavigationManager navegacion, Action<Func<object, Task<object>?>> retener, IEnumerable<object> enviadas,
-        OrigenSeleccionReclamacion origen, Guid id, string nombre, bool conEscritura) where TPagina : IComponent
+        OrigenSeleccionReclamacion origen, Type consultaDeLista, Guid id, string nombre, string otroNombre, bool conEscritura, bool conAccion) where TPagina : IComponent
     {
         var respuesta = Task.FromResult<object>((IReadOnlyList<LoteReclamacionAgrupadoDto>)[ReclamarSeleccionTests.Lote(id, id)]);
         retener(p => p is ObtenerLoteReclamacionDeSeleccionQuery ? respuesta : null);
@@ -268,8 +317,14 @@ internal static class RecorridoReclamarSeleccion
             cut.Markup.Should().NotContain("Reclamar documentación");
             return;
         }
+        if (!conAccion)
+        {
+            cut.FindAll(".barra-acciones-lote").Should().ContainSingle();
+            cut.Markup.Should().NotContain("Reclamar documentación", "sin un módulo que registre la acción no hay botón");
+            return;
+        }
 
-        // Cerrar sin enviar conserva la selección; cerrar tras un envío la suelta.
+        // Cerrar sin enviar conserva la selección.
         await Boton(cut).ClickAsync(new MouseEventArgs());
         var consulta = enviadas.OfType<ObtenerLoteReclamacionDeSeleccionQuery>().Should().ContainSingle().Subject;
         consulta.Origen.Should().Be(origen);
@@ -278,23 +333,41 @@ internal static class RecorridoReclamarSeleccion
         cut.FindComponents<DrawerReclamacionLote>().Should().BeEmpty();
         cut.FindAll(".barra-acciones-lote").Should().ContainSingle();
 
+        // Con los lotes en vuelo el botón se ve cargando y no repite la consulta, pero no se deshabilita: perdería el foco. La fila que
+        // se marca entretanto no va en lo reclamado y sigue marcada cuando lo enviado se suelta.
+        var lotes = new TaskCompletionSource<object>();
+        retener(p => p is ObtenerLoteReclamacionDeSeleccionQuery ? lotes.Task : null);
+        var apertura = Boton(cut).ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Boton(cut).GetAttribute("aria-busy").Should().Be("true"));
+        Boton(cut).QuerySelectorAll(".boton-spinner").Should().ContainSingle();
+        Boton(cut).GetAttribute("aria-disabled").Should().Be("true");
+        Boton(cut).HasAttribute("disabled").Should().BeFalse();
         await Boton(cut).ClickAsync(new MouseEventArgs());
+        await Casilla(cut, otroNombre).ChangeAsync(new ChangeEventArgs { Value = true });
+        await cut.InvokeAsync(() => lotes.SetResult(respuesta.Result));
+        await apertura;
+        enviadas.OfType<ObtenerLoteReclamacionDeSeleccionQuery>().Should().HaveCount(2).And.OnlyContain(c => c.Ids.Single() == id);
+        Boton(cut).HasAttribute("aria-busy").Should().BeFalse();
+        Boton(cut).HasAttribute("aria-disabled").Should().BeFalse();
         var cajon = cut.FindComponent<DrawerReclamacionLote>().Instance;
         await cut.InvokeAsync(() => cajon.OnReclamacionEnviada.InvokeAsync());
         await cut.InvokeAsync(() => cajon.VisibleChanged.InvokeAsync(false));
-        cut.FindAll(".barra-acciones-lote").Should().BeEmpty("lo enviado suelta la selección");
+        Casilla(cut, nombre).HasAttribute("checked").Should().BeFalse("lo enviado se suelta");
+        Casilla(cut, otroNombre).HasAttribute("checked").Should().BeTrue("se marcó después");
 
-        // La lista se recarga con los lotes en vuelo: el cajón no se abre.
+        // Los lotes vuelven con la recarga de la lista aún en vuelo, cuando la selección todavía es la misma: el cajón no se abre.
         var retenida = new TaskCompletionSource<object>();
-        retener(p => p is ObtenerLoteReclamacionDeSeleccionQuery ? retenida.Task : null);
+        var recarga = new TaskCompletionSource<object>();
+        retener(p => p is ObtenerLoteReclamacionDeSeleccionQuery ? retenida.Task : p.GetType() == consultaDeLista ? recarga.Task : null);
         await Casilla(cut, nombre).ChangeAsync(new ChangeEventArgs { Value = true });
-        var boton = cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Reclamar documentación", StringComparison.Ordinal));
-        var pendiente = cut.InvokeAsync(() => boton.Instance.OnClick.InvokeAsync());
+        var cargas = enviadas.Count(p => p.GetType() == consultaDeLista);
+        var pendiente = Boton(cut).ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => enviadas.OfType<ObtenerLoteReclamacionDeSeleccionQuery>().Should().HaveCount(3));
         await cut.InvokeAsync(() => navegacion.NavigateTo(navegacion.GetUriWithQueryParameter("q", nombre)));
-        cut.WaitForAssertion(() => cut.Markup.Should().NotContain("aria-busy=\"true\""));
+        cut.WaitForAssertion(() => enviadas.Count(p => p.GetType() == consultaDeLista).Should().BeGreaterThan(cargas));
         await cut.InvokeAsync(() => retenida.SetResult(respuesta.Result));
         await pendiente;
-        enviadas.OfType<ObtenerLoteReclamacionDeSeleccionQuery>().Should().HaveCount(3);
+        recarga.Task.IsCompleted.Should().BeFalse();
         cut.Services.GetRequiredService<ToastService>().Mensajes.Should().Contain(m => m.Mensaje.StartsWith("La lista o la selección han cambiado", StringComparison.Ordinal));
         cut.FindComponents<DrawerReclamacionLote>().Should().BeEmpty();
     }

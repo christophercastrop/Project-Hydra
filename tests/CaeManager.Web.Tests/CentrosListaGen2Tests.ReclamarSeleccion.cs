@@ -1,3 +1,4 @@
+using CaeManager.Application.Centros.Queries.ObtenerCentros;
 using CaeManager.Application.Reclamaciones;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Features.Comunicaciones;
@@ -10,11 +11,12 @@ namespace CaeManager.Web.Tests;
 public partial class CentrosListaGen2Tests
 {
     [Theory]
-    [InlineData(Roles.GestorCae, true)]
-    [InlineData(Roles.Consulta, false)]
-    public async Task Reclamar_documentacion_de_las_filas_marcadas_solo_con_escritura(string rol, bool conEscritura)
+    [InlineData(Roles.GestorCae, true, true)]
+    [InlineData(Roles.GestorCae, true, false)]
+    [InlineData(Roles.Consulta, false, true)]
+    public async Task Reclamar_documentacion_de_las_filas_marcadas_solo_con_escritura(string rol, bool conEscritura, bool conAccion)
     {
-        ComunicacionesServicios.Registrar(Services);
+        if (conAccion) ComunicacionesServicios.Registrar(Services);
         this.ConRolDeEscritura(rol);
         var fila = Centro("Centro Logístico Norte");
         var cut = Renderizar(fila, Centro("Centro Logístico Sur"));
@@ -22,6 +24,6 @@ public partial class CentrosListaGen2Tests
 
         await RecorridoReclamarSeleccion.ComprobarAsync(
             cut, Services.GetRequiredService<NavigationManager>(), r => mediador.Retener = r, mediador.Enviadas,
-            OrigenSeleccionReclamacion.Centros, fila.Id, "Centro Logístico Norte", conEscritura);
+            OrigenSeleccionReclamacion.Centros, typeof(ObtenerCentrosQuery), fila.Id, "Centro Logístico Norte", "Centro Logístico Sur", conEscritura, conAccion);
     }
 }

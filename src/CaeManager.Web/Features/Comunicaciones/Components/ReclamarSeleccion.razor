@@ -30,8 +30,11 @@
     /// <summary>De qué listado son los identificadores que recibe <see cref="AbrirAsync"/>.</summary>
     [Parameter, EditorRequired] public ListadoConSeleccion Listado { get; set; }
 
-    /// <summary>Se dispara al cerrar el cajón si se envió algo: el momento de soltar la selección, no antes (puede quedar otro lote por revisar).</summary>
-    [Parameter] public EventCallback OnTerminada { get; set; }
+    /// <summary>
+    /// Se dispara al cerrar el cajón si se envió algo, con las filas reclamadas: el momento de soltarlas, no antes (puede quedar otro
+    /// lote por revisar). Las que se marcaron mientras se preparaba no van en ella.
+    /// </summary>
+    [Parameter] public EventCallback<IReadOnlyCollection<Guid>> OnTerminada { get; set; }
 
     /// <summary>Mientras se calculan los lotes: el botón de la página se muestra cargando.</summary>
     public bool Preparando { get; private set; }
@@ -40,6 +43,7 @@
     private bool _desechado;
     private bool _enviado;
     private IReadOnlyList<LoteReclamacionAgrupadoDto>? _lotes;
+    private IReadOnlyCollection<Guid> _reclamadas = [];
 
     private OrigenSeleccionReclamacion Origen => Listado switch
     {
@@ -87,6 +91,7 @@
             {
                 _enviado = false;
                 _lotes = lotes;
+                _reclamadas = ids;
             }
 
             AvisarDeLoNoReclamable(ids, lotes);
@@ -147,7 +152,7 @@
         if (_enviado)
         {
             _enviado = false;
-            await OnTerminada.InvokeAsync();
+            await OnTerminada.InvokeAsync(_reclamadas);
         }
     }
 

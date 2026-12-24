@@ -16,7 +16,7 @@ public enum ListadoConSeleccion
 /// </summary>
 /// <param name="Componente">
 /// Componente Blazor que implementa <see cref="IAccionDeSeleccion"/> y recibe los parámetros <c>Listado</c>
-/// (<see cref="ListadoConSeleccion"/>) y <c>OnTerminada</c> (<c>EventCallback</c>: el momento de soltar la selección).
+/// (<see cref="ListadoConSeleccion"/>) y <c>OnTerminada</c> (<c>EventCallback&lt;IReadOnlyCollection&lt;Guid&gt;&gt;</c>: las filas que hay que soltar).
 /// </param>
 /// <param name="Rotulo">El texto del botón, en el idioma de quien mira.</param>
 public sealed record AccionDeSeleccion(Type Componente, Func<string> Rotulo);
