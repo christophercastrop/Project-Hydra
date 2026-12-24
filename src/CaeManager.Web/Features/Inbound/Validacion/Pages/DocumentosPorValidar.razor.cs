@@ -457,11 +457,20 @@ public partial class DocumentosPorValidar : IDisposable
     {
         if (_loteHecho is not { } lote) return;
         var respuesta = await Servicio.DeshacerLoteAsync(lote.LoteId);
-        // Si falla, el aviso se queda con su botón: es la única vía para volver a intentarlo.
-        if (respuesta.Aceptada) _loteHecho = null;
-        Toast.Mostrar(respuesta.Aceptada ? TextosValidacion["LoteDeshecho"] : respuesta.Mensaje ?? TextosValidacion["ErrorDeshacerLote"]);
+        if (respuesta.Aceptada)
+        {
+            _loteHecho = null;
+            Toast.Mostrar(TextosValidacion["LoteDeshecho"]);
+            await CargarAsync();
+            return;
+        }
+
+        // Si falla, el aviso se queda con su botón: es la única vía para volver a intentarlo. Si el plazo venció mientras tanto, el
+        // aviso se cierra y el texto no puede pedir otro intento; por eso se mira después de releer, justo antes de cerrarlo.
         await CargarAsync();
-        if (!respuesta.Aceptada && _avisoLote is { } aviso) await aviso.ReactivarAsync();
+        var vencido = _avisoLote is not { Vencido: false };
+        Toast.Mostrar(respuesta.Mensaje ?? TextosValidacion[vencido ? "ErrorDeshacer" : "ErrorDeshacerLote"]);
+        if (_avisoLote is { } aviso) await aviso.ReactivarAsync();
     }
 
     private AvisoDeshacer? _avisoLote;

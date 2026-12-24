@@ -256,7 +256,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         {
             // El primero se añade desde el enlace de la plantilla, que ya trae el panel abierto.
             if (tipo != tipos[0])
-                await gestora.Locator("[data-keytip-contenedor=N]").GetByRole(AriaRole.Button, new() { Name = "Añadir", Exact = true }).ClickAsync();
+                await gestora.Locator("[data-keytip-contenedor=N]").GetByRole(AriaRole.Button, new() { Name = "Añadir requisito", Exact = true }).ClickAsync();
             await alta.GetByRole(AriaRole.Searchbox).FillAsync(tipo);
             await alta.GetByRole(AriaRole.Option, new() { Name = tipo }).ClickAsync();
             await BotonDelDialogo(gestora, "Guardar").ClickAsync();

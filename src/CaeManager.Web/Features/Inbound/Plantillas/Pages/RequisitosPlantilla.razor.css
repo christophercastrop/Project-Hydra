@@ -1,11 +1,14 @@
 /* Editar requisito (tarjeta 9): lista de requisitos de una plantilla. */
 .rq-volver { margin: 0 0 var(--space-4); }
+.rq-boton-corto { display: none; }
 .rq-ayuda { margin: 0 0 var(--space-3); }
 .rq-tabla { min-width: 0; width: 100%; table-layout: fixed; }
 .rq-col-entidad { width: 140px; }
 .rq-col-vigencia { width: 170px; }
 .rq-col-obligatorio { width: 110px; }
 .rq-col-acc { width: 170px; text-align: right; white-space: nowrap; }
+/* La pastilla del origen no parte línea por defecto: «Propio de tu organización» se salía de su columna y tapaba la entidad. */
+.rq-tabla ::deep .estado-fila .badge { white-space: normal; }
 .pl-fijo { font-size: 12px; color: var(--color-text-muted); white-space: nowrap; }
 .pl-prin { display: block; overflow-wrap: anywhere; font-weight: 600; color: var(--color-text); }
 .pl-sec { display: block; font: 400 13px/18px var(--font-family); color: var(--color-text-muted); }
@@ -16,6 +19,8 @@
 /* Fichas apiladas (lista-design.css): la casilla con zona de 44 px. */
 @media (max-width: 640px) {
     .rq-obligatorio { min-height: 44px; }
+    .rq-boton-largo { display: none; }
+    .rq-boton-corto { display: inline; }
 }
 
 /* Con el menú y el panel de Configuración el hueco no da para las columnas fijas y «Editar» y «Retirar» quedaban fuera:
