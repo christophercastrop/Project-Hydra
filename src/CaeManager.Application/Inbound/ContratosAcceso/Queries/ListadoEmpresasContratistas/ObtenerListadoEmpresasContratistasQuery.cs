@@ -25,7 +25,8 @@ public class ObtenerListadoEmpresasContratistasQueryHandler(
     IContratosAccesoQueryContext contratosContext,
     IEmpresasQueryContext empresasContext,
     IAlcanceDatosService alcanceDatos,
-    IAutorizacionInbound autorizacionInbound)
+    IAutorizacionInbound autorizacionInbound,
+    ITenantActual tenantActual)
     : IRequestHandler<ObtenerListadoEmpresasContratistasQuery, IReadOnlyList<EmpresaContratistaListadoDto>>
 {
     public async Task<IReadOnlyList<EmpresaContratistaListadoDto>> Handle(
@@ -35,14 +36,19 @@ public class ObtenerListadoEmpresasContratistasQueryHandler(
             || !await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
             return [];
 
+        // Defensa en profundidad sobre el filtro global y la RLS, como en el selector: sin Tenant resuelto, falla cerrado.
+        if (tenantActual.TenantId is not { } tenantId)
+            return [];
+
         var visibles = await ContratoAccesoAutorizacion.VisiblesAsync(
             contratosContext.ContratosAcceso.AsNoTracking(), alcanceDatos, cancellationToken);
-        var conContratoVisible = await visibles.SelectMany(c => c.Participaciones)
+        var conContratoVisible = await visibles.Where(c => c.TenantId == tenantId).SelectMany(c => c.Participaciones)
             .Where(p => p.Estado == EstadoParticipacionContrato.Activa)
             .Select(p => p.EmpresaContratistaId).Distinct().ToListAsync(cancellationToken);
 
         return await AlcanceEmpresasContratistas
             .Elegibles(empresasContext.Empresas.AsNoTracking(), empresasContext.RelacionesEmpresariales, conContratoVisible)
+            .Where(e => e.TenantId == tenantId)
             .OrderBy(e => e.RazonSocial)
             .Select(e => new EmpresaContratistaListadoDto(e.Id, e.RazonSocial, e.Cif, e.Cnae, e.OrganizacionSpa))
             .ToListAsync(cancellationToken);

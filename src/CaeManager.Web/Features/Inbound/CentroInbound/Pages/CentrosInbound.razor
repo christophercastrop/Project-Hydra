@@ -50,6 +50,8 @@
                 </div>
                 <PastillaFiltro Etiqueta="@Textos["Cliente"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_cliente"
                                 ValorChanged="v => _cliente = v" Opciones="OpcionesCliente" />
+                <PastillaFiltro Etiqueta="@Textos["EmpresaContratista"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_empresa"
+                                ValorChanged="v => _empresa = v" Opciones="OpcionesEmpresa" />
             </div>
 
             <FranjaEstado Opciones="OpcionesEstado" Valor="@_estado" ValorChanged="v => _estado = v" Recuentos="Recuentos"
@@ -68,6 +70,11 @@
                     {
                         var chip = Textos["ChipCentrosCliente", _cliente].Value;
                         <ChipFiltro Etiqueta="@chip" EtiquetaAccesible="@Textos["QuitarFiltroCentros", chip]" OnQuitar="() => _cliente = string.Empty" />
+                    }
+                    @if (_empresa.Length > 0)
+                    {
+                        var chip = Textos["ChipCentrosEmpresa", _empresa].Value;
+                        <ChipFiltro Etiqueta="@chip" EtiquetaAccesible="@Textos["QuitarFiltroCentros", chip]" OnQuitar="() => _empresa = string.Empty" />
                     }
                     <button type="button" class="limpiar-filtros-barra" @onclick="LimpiarFiltros">@Comunes["LimpiarTodo"]</button>
                 </div>
@@ -92,6 +99,7 @@
                             <th scope="col">@Textos["EmpresasContratistas"]</th>
                             <th scope="col">@Textos["Contratos"]</th>
                             <th scope="col" class="col-estado">@Textos["Estado"]</th>
+                            <th scope="col"><span class="sr-only">@Textos["Ficha360"]</span></th>
                         </tr></thead>
                         <tbody>
                         @foreach (var fila in visibles)
@@ -99,12 +107,19 @@
                             <tr @key="fila.CentroId" data-centro="@fila.CentroId" class="fila-pulsable" @onclick="() => Navegacion.NavigateTo(Ficha(fila))">
                                 <td><a class="enlace-nombre-fila nombre-fila-entidad" href="@Ficha(fila)" @onclick:stopPropagation="true">@(fila.Nombre ?? Textos["CentroNoDisponible"].Value)</a></td>
                                 <td>@(fila.Cliente ?? "—")</td>
-                                <td>@fila.EmpresasConContratoActivo @Textos["ConContratoActivo"]</td>
+                                <td>
+                                    @fila.EmpresasConContratoActivo @Textos["ConContratoActivo"]
+                                    @if (fila.Empresas is { Count: > 0 } empresas)
+                                    {
+                                        <div class="inbound-secundario" data-pieza="empresas-del-centro">@string.Join(" · ", empresas)</div>
+                                    }
+                                </td>
                                 <td>@fila.Contratos</td>
                                 <td class="col-estado">
                                     <EstadoFila Tono="Tono(fila.Estado)" Texto="@TextoEstado(fila.Estado)"
                                                 Correcto="fila.Estado == EstadoCentro.ConContratoActivo" Motivo="@Motivo(fila)" />
                                 </td>
+                                <td @onclick:stopPropagation="true"><Boton360 Nombre="@(fila.Nombre ?? Textos["CentroNoDisponible"].Value)" OnClick="() => Navegacion.NavigateTo(Ficha(fila))" /></td>
                             </tr>
                         }
                         </tbody>
@@ -126,7 +141,7 @@
     private enum EstadoCentro { PorRevisar, ConContratoActivo, SinContratoActivo }
 
     private sealed record FilaCentro(Guid CentroId, string? Nombre, string? Cliente, int EmpresasConContratoActivo, int Contratos,
-        EstadoCentro Estado, int SinVincular = 0, int EsperanContratista = 0, int FinSuperado = 0, int Suspendidos = 0);
+        EstadoCentro Estado, int SinVincular = 0, int EsperanContratista = 0, int FinSuperado = 0, int Suspendidos = 0, IReadOnlyList<string>? Empresas = null);
 
     [Inject] private MediatR.IMediator Mediator { get; set; } = default!;
     [Inject] private CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios.ResolutorContratosAcceso Resolutor { get; set; } = default!;
@@ -141,6 +156,7 @@
     // Búsqueda y Cliente, sin el estado: cada cifra de la franja dice cuántos Centros quedarían al marcar solo ese estado.
     private IEnumerable<FilaCentro> SinFiltroDeEstado => _filas.Where(f =>
         (_cliente.Length == 0 || f.Cliente == _cliente)
+        && (_empresa.Length == 0 || f.Empresas?.Contains(_empresa) == true)
         && (string.IsNullOrWhiteSpace(_busqueda) || Contiene(f.Nombre) || Contiene(f.Cliente)));
 
     private IReadOnlyList<FilaCentro> Visibles
@@ -157,6 +173,9 @@
 
     private IReadOnlyList<OpcionEstado> OpcionesCliente => _filas.Where(f => f.Cliente is not null).Select(f => f.Cliente!).Distinct()
         .Order(StringComparer.CurrentCultureIgnoreCase).Select(c => new OpcionEstado(c, c)).ToList();
+
+    private IReadOnlyList<OpcionEstado> OpcionesEmpresa => _filas.SelectMany(f => f.Empresas ?? []).Distinct()
+        .Order(StringComparer.CurrentCultureIgnoreCase).Select(e => new OpcionEstado(e, e)).ToList();
 
     private IReadOnlyList<OpcionFranjaEstado> OpcionesEstado =>
         Enum.GetValues<EstadoCentro>().Select(e => new OpcionFranjaEstado(TextoEstado(e), Tono(e), e.ToString())).ToList();
@@ -210,7 +229,8 @@
         var primero = contratos.First();
         return new FilaCentro(centroId, primero.CentroNombre, primero.ClienteNombre,
             activos.Select(f => f.Contrato.EmpresaContratistaId).Distinct().Count(), contratos.Count, estado,
-            sinVincular, esperanContratista, finSuperado, suspendidos);
+            sinVincular, esperanContratista, finSuperado, suspendidos,
+            activos.Select(f => f.EmpresaNombre).OfType<string>().Distinct().Order(StringComparer.CurrentCultureIgnoreCase).ToList());
     }
 
     private RenderFragment BotonCrear => @<SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="() => _altaAbierta = true">@Textos["AltaCentroAbrir"]</Boton></SoloConEscritura>;
