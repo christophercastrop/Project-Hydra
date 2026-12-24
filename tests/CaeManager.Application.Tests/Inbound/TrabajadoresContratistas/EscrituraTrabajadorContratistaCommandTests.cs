@@ -367,13 +367,15 @@ public class EscrituraTrabajadorContratistaCommandTests
     private sealed class CarteraDeEquipo(IReadOnlyList<Guid> clientesEmpresariales, IReadOnlyList<Guid> centros, Guid persona)
         : AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: clientesEmpresariales, centroIdsVisibles: centros)
     {
+        private readonly Guid _persona = persona;
+
         public IReadOnlyList<Guid> Miembros { get; set; } = [persona];
         public List<bool> TomadosPorLaPersona { get; } = [];
 
         public override Task<IReadOnlyList<Guid>?> ObtenerClientesEmpresarialesConEquipoBloqueadoAsync(
             EquipoBloqueado equipo, CancellationToken cancellationToken = default)
         {
-            TomadosPorLaPersona.Add(equipo.LoTomo(persona));
+            TomadosPorLaPersona.Add(equipo.LoTomo(_persona));
             return equipo.Acotar(Miembros).Count > 0
                 ? ObtenerClienteIdsVisiblesAsync(cancellationToken)
                 : Task.FromResult<IReadOnlyList<Guid>?>([]);
