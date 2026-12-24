@@ -104,6 +104,18 @@ public class ModalFormularioTests : BunitContext
     }
 
     [Fact]
+    public void La_X_no_cierra_mientras_se_guarda_y_sigue_activa_con_un_error_a_la_vista()
+    {
+        _mensaje = "No se pudo guardar.";
+        var cut = Renderizar();
+        cut.Find(".modal-cerrar").HasAttribute("aria-disabled").Should().BeFalse("con un error visible la X es la salida");
+
+        cut.Render(p => p.Add(x => x.Guardando, true));
+
+        cut.Find(".modal-cerrar").HasAttribute("aria-disabled").Should().BeTrue("la orden ya enviada seguiría su curso");
+    }
+
+    [Fact]
     public void Guardando_deshabilita_Cancelar_y_pone_el_spinner_en_Guardar()
     {
         _guardando = true;

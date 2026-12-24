@@ -16,7 +16,7 @@
     <value>Assignacions</value>
   </data>
   <data name="ColumnaTrabajador" xml:space="preserve">
-    <value>Trabajador</value>
+    <value>Treballador</value>
   </data>
   <data name="ColumnaCentro" xml:space="preserve">
     <value>Centro</value>
@@ -28,7 +28,7 @@
     <value>Data d'alta</value>
   </data>
   <data name="ColumnaEstado" xml:space="preserve">
-    <value>Estado</value>
+    <value>Estat</value>
   </data>
   <data name="EstadoActiva" xml:space="preserve">
     <value>Activa</value>

@@ -141,7 +141,8 @@ public sealed class ServicioRegistroAlta(
     /// <summary>Bytes aleatorios del token: 256 bits, en Base64url (43 caracteres).</summary>
     private const int BytesToken = 32;
 
-    public async Task IniciarAsync(DatosRegistroAlta datos, Uri basePublica, CancellationToken cancellationToken)
+    /// <returns><c>false</c> si el correo que tocaba (el enlace o el aviso de cuenta existente) no se pudo enviar.</returns>
+    public async Task<bool> IniciarAsync(DatosRegistroAlta datos, Uri basePublica, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(datos);
         ArgumentNullException.ThrowIfNull(basePublica);
@@ -153,7 +154,7 @@ public sealed class ServicioRegistroAlta(
                 CuerpoCuentaExistente(basePublica), cancellationToken);
             if (avisoCuenta.EsFallido)
                 logger.LogWarning("No se pudo enviar el aviso de cuenta existente del alta autónoma.");
-            return;
+            return avisoCuenta.EsExitoso;
         }
 
         var token = NuevoToken();
@@ -165,6 +166,8 @@ public sealed class ServicioRegistroAlta(
         var envio = await remitente.EnviarAsync(solicitud.Correo!, AsuntoVerificacion, CuerpoVerificacion(enlace), cancellationToken);
         if (envio.EsFallido)
             logger.LogWarning("No se pudo enviar el enlace de verificación de la Solicitud de alta {SolicitudAltaId}.", solicitud.Id);
+
+        return envio.EsExitoso;
     }
 
     /// <summary>
