@@ -33,7 +33,7 @@
     </CampoSelect>
     @if (Opciones.Count == 0)
     {
-        <p class="inbound-secundario">@Textos["AltaSinReferencias"]</p>
+        <p class="inbound-secundario">@Textos[Referencias[_nivel].Count == 0 ? "AltaNivelSinOpciones" : "AltaSinReferencias"]</p>
     }
 </DrawerFormulario>
 

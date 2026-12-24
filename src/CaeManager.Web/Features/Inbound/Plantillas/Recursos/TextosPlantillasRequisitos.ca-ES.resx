@@ -214,7 +214,10 @@
     <value>Tria a què s&apos;aplica la plantilla.</value>
   </data>
   <data name="AltaSinReferencias" xml:space="preserve">
-    <value>No queda res per triar en aquest nivell: tot el que veus ja té la seva plantilla.</value>
+    <value>Totes les opcions d&apos;aquest nivell ja tenen plantilla.</value>
+  </data>
+  <data name="AltaNivelSinOpciones" xml:space="preserve">
+    <value>Encara no hi ha cap opció per triar en aquest nivell.</value>
   </data>
   <data name="RequisitosTitulo" xml:space="preserve">
     <value>Requisits</value>

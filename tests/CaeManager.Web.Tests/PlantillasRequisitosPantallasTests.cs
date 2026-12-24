@@ -459,6 +459,26 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.WaitForAssertion(() => cut.Find("tr[data-plantilla]").GetAttribute("aria-selected").Should().Be("true"));
     }
 
+    // ------------------------------------------------------------ Añadir plantilla sin nada que elegir
+
+    [Fact]
+    public async Task Anadir_plantilla_distingue_un_nivel_sin_opciones_de_uno_en_el_que_todas_tienen_plantilla()
+    {
+        Preparar();
+        var cut = Cargada(Render<PlantillasRequisitos>());
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").ClickAsync(new());
+
+        // Actividad: la única del catálogo ya tiene su plantilla.
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Todas las opciones de este nivel ya tienen plantilla.")
+            .And.NotContain("Todavía no hay ninguna opción");
+
+        // Riesgo: el catálogo no trae ninguno.
+        await cut.FindAll("input[name=alta-nivel]").Single(r => r.ParentElement!.TextContent.Trim() == "Riesgo")
+            .ChangeAsync(new ChangeEventArgs { Value = true });
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Todavía no hay ninguna opción para elegir en este nivel.")
+            .And.NotContain("ya tienen plantilla");
+    }
+
     // ------------------------------------------------------------ Escritura: errores, versión y opciones que admite el dominio
 
     private IRenderedComponent<RequisitosPlantilla> AbrirEdicion(string nombre)
