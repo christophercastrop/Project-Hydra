@@ -1,0 +1,9 @@
+@namespace CaeManager.Web
+@inherits LayoutComponentBase
+<style>
+    .am { display: flex; height: 100dvh; } .am aside.am-menu { width: 260px; flex: none; background: var(--color-surface); border-right: 1px solid var(--color-border-strong); padding: 16px; box-sizing: border-box; }
+    .am-principal { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; } .am-barra { height: 64px; flex: none; border-bottom: 1px solid var(--color-border-strong); }
+    .am main { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; }
+    @@media (max-width: 1023px) { .am aside.am-menu { display: none; } .am-barra { height: 56px; } }
+</style>
+<div class="am"><aside class="am-menu">Menu lateral</aside><div class="am-principal"><header class="am-barra"><CaeManager.Web.Features.BusquedaGlobal.BuscadorGlobal /></header><main id="contenido-principal" tabindex="-1">@Body</main></div></div>

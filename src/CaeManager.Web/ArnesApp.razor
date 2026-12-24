@@ -1,0 +1,62 @@
+@namespace CaeManager.Web
+
+<!DOCTYPE html>
+@* lang = la cultura de interfaz que RequestLocalization resolvió para esta
+   petición (es-ES, o ca-ES con Localizacion:CatalanHabilitado; ver
+   CulturaUsuarioCookie), no un valor fijo. *@
+<html lang="@System.Globalization.CultureInfo.CurrentUICulture.Name" data-theme="light">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <base href="/" />
+    <ResourcePreloader />
+    <script src="@Assets["js/menu-lateral-inicio.js"]"></script>
+    <link rel="stylesheet" href="@Assets["css/tokens.css"]" />
+    <link rel="stylesheet" href="@Assets["css/base.css"]" />
+    <link rel="stylesheet" href="@Assets["css/list-page.css"]" />
+    <link rel="stylesheet" href="@Assets["css/lista-design.css"]" />
+    <link rel="stylesheet" href="@Assets["css/dashboard.css"]" />
+    <link rel="stylesheet" href="@Assets["css/importacion.css"]" />
+    <link rel="stylesheet" href="@Assets["css/workspace.css"]" />
+    <link rel="stylesheet" href="@Assets["css/legal.css"]" />
+    <link rel="stylesheet" href="@Assets["css/configuracion.css"]" />
+    <link rel="stylesheet" href="@Assets["app.css"]" />
+    <link rel="stylesheet" href="@Assets["CaeManager.Web.styles.css"]" />
+    <ImportMap />
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <link rel="alternate icon" type="image/png" href="favicon.png" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+    <HeadOutlet />
+</head>
+
+<body>
+    <ArnesRutas @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+    
+    @* Antes de blazor.web.js, a propósito: los oyentes de popstate de window corren en el orden en que se
+       registraron (el modo captura no adelanta a nadie cuando el destino es window), y este tiene que ver «atrás»
+       antes de que Blazor avise al circuito del cambio de URL. Lo fija AvisoSalidaDelNavegadorE2ETests. *@
+    <script src="@Assets["js/aviso-salida-navegador.js"]"></script>
+    <script src="@Assets["_framework/blazor.web.js"]"></script>
+    <script src="@Assets["js/microinteracciones.js"]"></script>
+    <script src="@Assets["js/campo-fecha.js"]"></script>
+    <script src="@Assets["js/destello-fila.js"]"></script>
+    <script src="@Assets["js/viaje-ficha.js"]"></script>
+    <script src="@Assets["js/tooltip.js"]"></script>
+    <script src="@Assets["js/ventana-contexto.js"]"></script>
+    <script src="@Assets["js/menu-lateral.js"]"></script>
+    <script src="@Assets["js/cabecera.js"]"></script>
+    <script src="@Assets["js/panel-redimensionable.js"]"></script>
+    <script src="@Assets["js/pestanas-fundido.js"]"></script>
+    <script src="@Assets["js/acceso-agua.js"]"></script>
+    <script src="@Assets["js/acceso-contrasena.js"]"></script>
+    <script src="@Assets["js/acceso-doble-envio.js"]"></script>
+    <script src="@Assets["js/reto-prueba-trabajo.js"]"></script>
+    <script src="@Assets["js/actividad-sesion.js"]"></script>
+    @* Los diálogos lo importan al abrirse, pero cargado aquí empieza a anotar el foco desde el principio: así sabe a
+       quién devolverlo al cerrar aunque, cuando se active la trampa, el foco ya esté dentro del diálogo (#2194). *@
+    <script type="module" src="@Assets["js/dialogo-foco.js"]"></script>
+    <script type="module" src="@Assets["js/foco-listado.js"]"></script>
+</body>
+
+</html>
