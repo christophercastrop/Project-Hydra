@@ -467,7 +467,11 @@ public class EstadoMaterializadoCoincideConRecalculoCompletoTests(EstadoMaterial
                         orderby p.Id
                         select new
                         {
-                            p.CentroId, p.TitularId, p.TipoDocumentoId, DocumentoId = d.Id, d.FechaEmision, d.FechaVencimiento,
+                            p.CentroId,
+                            p.TitularId,
+                            p.TipoDocumentoId,
+                            DocumentoId = d.Id,
+                            d.FechaVencimiento,
                             r.PeriodicidadEspecialMeses
                         })
                     .FirstOrDefaultAsync();
