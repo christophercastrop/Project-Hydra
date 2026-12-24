@@ -69,7 +69,7 @@ public class CorreoLegibleSinImagenesTests
         TextoPlanoDeCorreo.DesdeHtml(html).Should().Contain("Restablecer mi contraseña (https://app.talveg.es/cuenta/");
         Regex.Matches(html, Regex.Escape("https://app.talveg.es/cuenta/restablecer-contrasena?userId=1&amp;code=abc"))
             .Should().HaveCount(3, "el enlace del botón, el de la dirección visible y la dirección escrita como texto");
-        html.Should().Contain("color:#FFFFFF").And.Contain("bgcolor=\"#122A21\"");
+        html.Should().Contain("color:#F2EEE1").And.Contain("bgcolor=\"#122A21\"").And.Contain("border-radius:7px");
         ProblemasSinImagenes(html).Should().BeEmpty();
     }
 

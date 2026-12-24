@@ -35,11 +35,17 @@ internal class TestAsyncQueryable<T>(IQueryable<T> interna) : IOrderedQueryable<
     public Expression Expression => interna.Expression;
     public IQueryProvider Provider { get; } = new TestAsyncQueryProvider<T>(interna.Provider);
 
-    public IEnumerator<T> GetEnumerator() => interna.GetEnumerator();
-    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => interna.GetEnumerator();
+    // Una vez por consulta: LINQ to Objects guarda lo compilado en ella, y una consulta usada como subconsulta se enumera por fila.
+    private readonly Lazy<IQueryable<T>> _compilable = new(() => interna.Expression is ConstantExpression
+        ? interna
+        : interna.Provider.CreateQuery<T>(SubconsultasEnMemoria.Compilables(interna.Expression)));
+
+    public IEnumerator<T> GetEnumerator() => _compilable.Value.GetEnumerator();
+
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 
     public IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
-        new TestAsyncEnumerator<T>(interna.GetEnumerator());
+        new TestAsyncEnumerator<T>(GetEnumerator());
 }
 
 internal class TestAsyncQueryProvider<T>(IQueryProvider interno) : IAsyncQueryProvider
@@ -48,15 +54,15 @@ internal class TestAsyncQueryProvider<T>(IQueryProvider interno) : IAsyncQueryPr
 
     public IQueryable<TElement> CreateQuery<TElement>(Expression expression) => new TestAsyncQueryable<TElement>(interno.CreateQuery<TElement>(expression));
 
-    public object? Execute(Expression expression) => interno.Execute(expression);
+    public object? Execute(Expression expression) => interno.Execute(SubconsultasEnMemoria.Compilables(expression));
 
-    public TResult Execute<TResult>(Expression expression) => interno.Execute<TResult>(expression);
+    public TResult Execute<TResult>(Expression expression) => interno.Execute<TResult>(SubconsultasEnMemoria.Compilables(expression));
 
     // Desenvuelve TResult de Task<TResult> — es lo que Async LINQ (FirstOrDefaultAsync, AnyAsync…) espera del proveedor.
     public TResult ExecuteAsync<TResult>(Expression expression, CancellationToken cancellationToken = default)
     {
         var tipoResultado = typeof(TResult).GetGenericArguments().FirstOrDefault() ?? typeof(TResult);
-        var resultado = interno.Execute(expression);
+        var resultado = Execute(expression);
         var metodoFromResult = typeof(Task).GetMethod(nameof(Task.FromResult))!.MakeGenericMethod(tipoResultado);
         return (TResult)metodoFromResult.Invoke(null, [resultado])!;
     }

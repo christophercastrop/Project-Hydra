@@ -1,3 +1,4 @@
+using CaeManager.Architecture.Tests.Soporte;
 using FluentAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -48,19 +49,26 @@ public class HerramientasPdfAbrenEnProcesoAparteTests
     private static bool EsGenerado(string ruta) =>
         ruta.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(p => p is "bin" or "obj");
 
-    private static List<(string Fichero, SyntaxNode Raiz)> Fuentes(IEnumerable<string> directorios) =>
+    private static List<(string Fichero, string Texto)> Fuentes(IEnumerable<string> directorios) =>
         directorios
             .SelectMany(d => Directory.GetFiles(Path.Combine(RaizDelRepositorio(), d), "*.cs", SearchOption.AllDirectories))
             .Where(f => !EsGenerado(f))
-            .Select(f => (Path.GetFileName(f), CSharpSyntaxTree.ParseText(File.ReadAllText(f)).GetRoot()))
+            .Select(f => (Path.GetFileName(f), File.ReadAllText(f)))
             .ToList();
+
+    /// <summary>El árbol de los fuentes que pueden nombrar alguno de <paramref name="nombres"/>; los demás no se analizan.</summary>
+    private static IEnumerable<(string Fichero, SyntaxNode Raiz)> Arboles(
+        IEnumerable<(string Fichero, string Texto)> fuentes, params string[] nombres) =>
+        fuentes
+            .Where(f => PrefiltroDeFuentes.PuedeNombrarAlguno(f.Texto, nombres))
+            .Select(f => (f.Fichero, CSharpSyntaxTree.ParseText(f.Texto).GetRoot()));
 
     /// <summary>Identificadores de código: <c>DescendantNodes</c> no entra en la documentación ni en los comentarios.</summary>
     private static IEnumerable<string> Identificadores(SyntaxNode raiz) =>
         raiz.DescendantNodes().OfType<SimpleNameSyntax>().Select(n => n.Identifier.ValueText);
 
-    private static List<string> Implementaciones(List<(string Fichero, SyntaxNode Raiz)> fuentes, string puerto) =>
-        fuentes
+    private static List<string> Implementaciones(List<(string Fichero, string Texto)> fuentes, string puerto) =>
+        Arboles(fuentes, puerto)
             .SelectMany(f => f.Raiz.DescendantNodes().OfType<TypeDeclarationSyntax>())
             .Where(t => t.BaseList?.Types.Any(b => b.Type is SimpleNameSyntax { Identifier.ValueText: var nombre } && nombre == puerto) == true)
             .Select(t => t.Identifier.ValueText)
@@ -72,7 +80,7 @@ public class HerramientasPdfAbrenEnProcesoAparteTests
         var fuentes = Fuentes(["src"]);
         fuentes.Should().HaveCountGreaterThan(500, "si baja de golpe, el escáner dejó de mirar src");
 
-        var quienLosNombra = fuentes
+        var quienLosNombra = Arboles(fuentes, Motores)
             .Where(f => Identificadores(f.Raiz).Any(Motores.Contains))
             .Select(f => f.Fichero)
             .Distinct()
@@ -95,10 +103,10 @@ public class HerramientasPdfAbrenEnProcesoAparteTests
         var raiz = RaizDelRepositorio();
         var fuentes = Directory.GetFiles(Path.Combine(raiz, "src"), "*.cs", SearchOption.AllDirectories)
             .Where(f => !EsGenerado(f))
-            .Select(f => (Fichero: Path.GetRelativePath(raiz, f).Replace('\\', '/'), Raiz: CSharpSyntaxTree.ParseText(File.ReadAllText(f)).GetRoot()))
+            .Select(f => (Fichero: Path.GetRelativePath(raiz, f).Replace('\\', '/'), Texto: File.ReadAllText(f)))
             .ToList();
 
-        var llamadas = fuentes
+        var llamadas = Arboles(fuentes, "ProcesoHerramientasPdf")
             .SelectMany(f => f.Raiz.DescendantNodes().OfType<InvocationExpressionSyntax>()
                 .Where(i => i.Expression is MemberAccessExpressionSyntax
                 {
@@ -123,7 +131,7 @@ public class HerramientasPdfAbrenEnProcesoAparteTests
     {
         var fuentes = Fuentes(DirectoriosDeLaHerramienta);
 
-        var conPdfReader = fuentes
+        var conPdfReader = Arboles(fuentes, "PdfReader")
             .Where(f => Identificadores(f.Raiz).Contains("PdfReader"))
             .Select(f => f.Fichero)
             .ToList();
