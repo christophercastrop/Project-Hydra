@@ -100,7 +100,7 @@ public class AbrirAccesoSoporteCommandTests
         new AbrirAccesoSoporteCommandHandler(
             _delegaciones, _asignaciones, _tenants, _registro,
             new CurrentUserServiceFalso(_usuarioId, "Administrador", _plataforma.Id, tieneDobleFactorActivo: true, superoTotp: superoTotp),
-            _unidad)
+            _unidad, new TransaccionDeComandoFalsa())
         .Handle(Comando("Consulta"), CancellationToken.None);
 
     private sealed class RegistroActividadFalso : IRegistroActividadSoporteRepository

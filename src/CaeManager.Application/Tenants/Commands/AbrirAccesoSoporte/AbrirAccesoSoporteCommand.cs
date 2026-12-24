@@ -16,6 +16,10 @@ namespace CaeManager.Application.Tenants.Commands.AbrirAccesoSoporte;
 /// Exige motivo y duración porque es Hydra entrando en datos de los que
 /// responde el cliente. Ese par es lo que permite responder después "entramos
 /// del día X al Y por la incidencia Z".
+///
+/// La ventana es de una sola persona: abrirla retira todas las filas vivas de la
+/// delegación y deja solo la de quien abre. Mientras otra persona tenga la suya
+/// vigente, no se abre.
 /// </summary>
 /// <summary>
 /// <paramref name="Rol"/> es con qué permisos se entra en los datos del Tenant
@@ -87,14 +91,18 @@ public class AbrirAccesoSoporteCommandHandler(
     ITenantsQueryContext dbContext,
     IRegistroActividadSoporteRepository registroRepositorio,
     ICurrentUserService currentUserService,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    ITransaccionDeComando transaccion)
     : IRequestHandler<AbrirAccesoSoporteCommand, Result>
 {
+    private static readonly Error NoEncontrada =
+        Error.Crear("DelegacionTenant.NoEncontrada", "No encontramos esa delegación de soporte.");
+
     public async Task<Result> Handle(AbrirAccesoSoporteCommand request, CancellationToken cancellationToken)
     {
         var delegacion = await repositorio.ObtenerPorIdAsync(request.DelegacionTenantId, cancellationToken);
         if (delegacion is null || delegacion.Proposito is not PropositoDelegacion.Soporte)
-            return Result.Fallo(Error.Crear("DelegacionTenant.NoEncontrada", "No encontramos esa delegación de soporte."));
+            return Result.Fallo(NoEncontrada);
 
         // Solo desde el tenant marcado como plataforma. Se comprueba contra el
         // tenant de ORIGEN, nunca contra ITenantActual: ese refleja el
@@ -108,7 +116,7 @@ public class AbrirAccesoSoporteCommandHandler(
         var esPlataforma = await AutorizacionAccesoSoporte.EsTenantOrigenPlataformaAsync(tenantOrigenId, dbContext, cancellationToken);
 
         if (!esPlataforma || delegacion.TenantConsultoraId != tenantOrigenId!.Value)
-            return Result.Fallo(Error.Crear("DelegacionTenant.NoEncontrada", "No encontramos esa delegación de soporte."));
+            return Result.Fallo(NoEncontrada);
 
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
         if (usuarioId is null)
@@ -131,7 +139,50 @@ public class AbrirAccesoSoporteCommandHandler(
                 "Soporte.TotpNoVerificado",
                 "Cierra sesión, vuelve a entrar con tu código de autenticación y abre entonces el acceso de soporte."));
 
+        // El registro pertenece al tenant VISITADO, no al de plataforma: es el
+        // cliente quien debe poder consultar qué se hizo en sus datos. Sin
+        // este ámbito explícito, el interceptor lo sellaría contra Hydra y el
+        // cliente no lo vería nunca. Se abre ANTES de la transacción, como en
+        // DesactivarDelegacionTenantCommand: el Tenant se firma al abrirla.
+        using (AmbitoTenantExplicito.Establecer(delegacion.TenantClienteId))
+        {
+            return await transaccion.EjecutarAsync(
+                ct => AbrirAsync(request, usuarioId.Value, ct), cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Bloquea la delegación y relee su estado ANTES de decidir. Dos personas que abren a la vez se ponen en
+    /// fila: la segunda espera a que la primera confirme y encuentra ya su ventana vigente y su fila. Lo que la
+    /// autoridad miró fuera (propósito y extremos de la delegación) no cambia nunca, así que la relectura no la
+    /// invalida.
+    /// </summary>
+    private async Task<Result> AbrirAsync(
+        AbrirAccesoSoporteCommand request, Guid usuarioId, CancellationToken cancellationToken)
+    {
+        if (!await repositorio.BloquearYReleerAsync(request.DelegacionTenantId, cancellationToken))
+            return Result.Fallo(NoEncontrada);
+        var delegacion = await repositorio.ObtenerPorIdAsync(request.DelegacionTenantId, cancellationToken);
+        if (delegacion is null)
+            return Result.Fallo(NoEncontrada);
+
+        var filasVivas = await asignacionRepositorio.ObtenerVivasPorDelegacionAsync(delegacion.Id, cancellationToken);
+
+        // La hora se toma con el bloqueo ya conseguido: la espera puede haber
+        // consumido lo que quedaba de la ventana anterior.
         var ahora = DateTime.UtcNow;
+
+        // La fila de quien abrió la ventana vigente nace con ella. Si no es de
+        // quien pide abrir, la ventana es de otra persona y se dice así; si es
+        // la suya, responde ActivarParaSoporte, más abajo.
+        if (delegacion.EstaVigente(ahora)
+            && filasVivas.Any(a => a.UsuarioId != usuarioId)
+            && !filasVivas.Any(a => a.UsuarioId == usuarioId && a.CreadoEnUtc >= delegacion.ActivadaEnUtc))
+            return Result.Fallo(Error.Crear(
+                "Soporte.VentanaDeOtraPersona",
+                "Otra persona de Soporte TALVEG tiene abierto el acceso a esta organización. " +
+                "Podrás abrir el tuyo cuando lo cierre o cuando caduque."));
+
         try
         {
             delegacion.ActivarParaSoporte(request.Motivo, ahora.AddHours(request.HorasDeVentana), ahora);
@@ -150,28 +201,19 @@ public class AbrirAccesoSoporteCommandHandler(
         // viva pero inservible, y obligaría a un segundo paso que nadie
         // entendería.
         //
-        // Se rehace la asignación en vez de conservar la anterior porque esta
-        // puede llevar otro rol, y la ventana se abre siempre en solo lectura.
-        var asignacionPrevia = await asignacionRepositorio
-            .ObtenerPorDelegacionYUsuarioAsync(delegacion.Id, usuarioId.Value, cancellationToken);
+        // Se retiran todas las filas vivas: la ventana es solo de quien la abre.
+        // La propia también se rehace, porque la anterior puede llevar otro rol
+        // y la ventana se abre siempre en solo lectura.
+        foreach (var fila in filasVivas)
+            asignacionRepositorio.Eliminar(fila);
 
-        if (asignacionPrevia is not null)
-            asignacionRepositorio.Eliminar(asignacionPrevia);
+        asignacionRepositorio.Agregar(new AsignacionOperadorDelegado(delegacion.Id, usuarioId, request.Rol));
 
-        asignacionRepositorio.Agregar(new AsignacionOperadorDelegado(delegacion.Id, usuarioId.Value, request.Rol));
+        registroRepositorio.Agregar(RegistroActividadSoporte.PorViaHeredada(
+            usuarioId, delegacion.Id, TipoActividadSoporte.AccesoConcedido,
+            $"Ventana de {request.HorasDeVentana} hora(s). Motivo: {request.Motivo}"));
 
-        // El registro pertenece al tenant VISITADO, no al de plataforma: es el
-        // cliente quien debe poder consultar qué se hizo en sus datos. Sin
-        // este ámbito explícito, el interceptor lo sellaría contra Hydra y el
-        // cliente no lo vería nunca.
-        using (AmbitoTenantExplicito.Establecer(delegacion.TenantClienteId))
-        {
-            registroRepositorio.Agregar(RegistroActividadSoporte.PorViaHeredada(
-                usuarioId.Value, delegacion.Id, TipoActividadSoporte.AccesoConcedido,
-                $"Ventana de {request.HorasDeVentana} hora(s). Motivo: {request.Motivo}"));
-
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-        }
+        await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Exito();
     }
