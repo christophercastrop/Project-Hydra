@@ -239,14 +239,88 @@ public class EnlacesADocumentosExistentesTests
             UseShellExecute = false,
             StandardOutputEncoding = Encoding.UTF8,
         };
-        using var proceso = Process.Start(inicio)
-            ?? throw new InvalidOperationException("no se pudo arrancar git");
-        var salida = proceso.StandardOutput.ReadToEnd();
-        var error = proceso.StandardError.ReadToEnd();
-        proceso.WaitForExit();
-        if (proceso.ExitCode != 0)
-            throw new InvalidOperationException($"git ls-files salió con {proceso.ExitCode}: {error}");
+        var (codigo, salida, error) = Ejecutar(inicio, LimiteDeGit);
+        if (codigo != 0)
+            throw new InvalidOperationException($"git ls-files salió con {codigo}: {error}");
         return salida.Split('\0', StringSplitOptions.RemoveEmptyEntries).ToList();
+    }
+
+    /// <summary>
+    /// Cota para que un git que no termina dé un rojo con diagnóstico en vez de dejar la suite colgada. No es una medida
+    /// de rapidez: el listado tarda milisegundos.
+    /// </summary>
+    private static readonly TimeSpan LimiteDeGit = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// Ejecuta un proceso leyendo a la vez su salida y su error. Leer una entera antes de empezar con la otra bloquea a los
+    /// dos: si el proceso llena la tubería que nadie lee, se queda escribiendo y nunca cierra la que sí se lee. La cota
+    /// incluye la lectura porque un proceso hijo puede heredar la tubería y mantenerla abierta tras salir git.
+    /// </summary>
+    private static (int Codigo, string Salida, string Error) Ejecutar(ProcessStartInfo inicio, TimeSpan limite)
+    {
+        using var proceso = Process.Start(inicio)
+            ?? throw new InvalidOperationException($"no se pudo arrancar {inicio.FileName}");
+        var reloj = Stopwatch.StartNew();
+        var salida = proceso.StandardOutput.ReadToEndAsync();
+        var error = proceso.StandardError.ReadToEndAsync();
+
+        try
+        {
+            var leido = Task.WhenAll(salida, error).Wait(limite);
+            var resto = limite - reloj.Elapsed;
+            if (leido && proceso.WaitForExit(resto > TimeSpan.Zero ? resto : TimeSpan.Zero))
+                return (proceso.ExitCode, salida.Result, error.Result);
+
+            throw new TimeoutException(
+                $"{inicio.FileName} no terminó en {limite}: proceso {(proceso.HasExited ? "terminado" : "vivo")}, "
+                + $"salida {(salida.IsCompleted ? "cerrada" : "abierta")}, error {(error.IsCompleted ? "cerrado" : "abierto")}.");
+        }
+        finally
+        {
+            // También si falla la lectura. Si el proceso ya salió y quien retiene la tubería es un hijo suyo, ese hijo
+            // no se puede localizar desde aquí y queda vivo: lo delata el mensaje («proceso terminado», salida abierta).
+            if (!proceso.HasExited)
+                proceso.Kill(entireProcessTree: true);
+        }
+    }
+
+    private static ProcessStartInfo Git(params string[] argumentos)
+    {
+        var inicio = new ProcessStartInfo("git")
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        foreach (var argumento in argumentos)
+            inicio.ArgumentList.Add(argumento);
+        return inicio;
+    }
+
+    [Theory]
+    [InlineData("head -c 300000 /dev/zero >&2; echo fin", false)]
+    [InlineData("head -c 300000 /dev/zero; echo fin >&2", true)]
+    public async Task Un_proceso_que_llena_una_tuberia_antes_de_cerrar_la_otra_no_bloquea_la_lectura(string orden, bool llenaLaSalida)
+    {
+        // 300.000 bytes no caben en la tubería (64 KiB en Linux, menos en Windows): sin leer las dos a la vez, no termina.
+        // La cota del test es propia: una lectura secuencial se quedaría bloqueada antes de llegar a la de Ejecutar.
+        var (codigo, salida, error) = await Task.Run(() => Ejecutar(Git("-c", $"alias.llena=!{orden}", "llena"), LimiteDeGit))
+            .WaitAsync(LimiteDeGit + TimeSpan.FromSeconds(30));
+
+        codigo.Should().Be(0);
+        var (llena, corta) = llenaLaSalida ? (salida, error) : (error, salida);
+        llena.Length.Should().BeGreaterThanOrEqualTo(300_000);
+        corta.Trim().Should().Be("fin");
+    }
+
+    [Fact]
+    public void Un_proceso_que_no_termina_da_un_fallo_con_diagnostico_en_vez_de_colgar_la_suite()
+    {
+        // Espera órdenes por una entrada que nadie cierra: no termina nunca por su cuenta.
+        var ejecutar = () => Ejecutar(Git("hash-object", "--stdin"), TimeSpan.FromSeconds(1));
+
+        ejecutar.Should().Throw<TimeoutException>().WithMessage("*git no terminó*proceso vivo*");
     }
 
     private static string RaizDelRepositorio()
