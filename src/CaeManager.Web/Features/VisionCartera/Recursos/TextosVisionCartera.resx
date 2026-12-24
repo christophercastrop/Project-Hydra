@@ -103,7 +103,7 @@
     <value>Cómo se calcula</value>
   </data>
   <data name="DetalleTasaOrganizacion" xml:space="preserve">
-    <value>Tasa de cada organización: documentos que aún no han entrado en su aviso de «Por vencer», sobre todos los que tienen fecha de vencimiento. Es solo documental: los Trabajadores bloqueados y los Centros de Trabajo con bloqueo de la plataforma CAE se cuentan aparte y una organización con alguno no está en verde. Sin ningún documento, la tasa es 0 % si sus Centros de Trabajo exigen documentación; si no exigen ninguna, la organización sale «sin datos».</value>
+    <value>Tasa de cada organización: documentos de trabajador al día (vigentes, por vencer —válidos hoy— y sin caducidad) sobre todos los documentos de trabajador; los de vigencia sin confirmar cuentan como no conformes. Es solo documental: los Trabajadores bloqueados y los Centros de Trabajo con bloqueo de la plataforma CAE se cuentan aparte y una organización con alguno no está en verde. Sin ningún documento, la tasa es 0 % si sus Centros de Trabajo exigen documentación; si no exigen ninguna, la organización sale «sin datos».</value>
   </data>
   <data name="SinCumplimientoTitulo" xml:space="preserve">
     <value>Sin cumplimiento que medir</value>

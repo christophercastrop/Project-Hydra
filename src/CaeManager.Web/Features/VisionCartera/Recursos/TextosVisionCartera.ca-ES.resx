@@ -103,7 +103,7 @@
     <value>Com es calcula</value>
   </data>
   <data name="DetalleTasaOrganizacion" xml:space="preserve">
-    <value>Taxa de cada organització: documents que encara no han entrat en el seu avís de «Per vèncer», sobre tots els que tenen data de venciment. És només documental: els Treballadors bloquejats i els Centres de Treball amb bloqueig de la plataforma CAE es compten a part i una organització amb algun no està en verd. Sense cap document, la taxa és 0 % si els seus Centres de Treball exigeixen documentació; si no n'exigeixen cap, l'organització surt «sense dades».</value>
+    <value>Taxa de cada organització: documents de treballador al dia (vigents, per vèncer —vàlids avui— i sense caducitat) sobre tots els documents de treballador; els de vigència sense confirmar compten com a no conformes. És només documental: els Treballadors bloquejats i els Centres de Treball amb bloqueig de la plataforma CAE es compten a part i una organització amb algun no està en verd. Sense cap document, la taxa és 0 % si els seus Centres de Treball exigeixen documentació; si no n'exigeixen cap, l'organització surt «sense dades».</value>
   </data>
   <data name="SinCumplimientoTitulo" xml:space="preserve">
     <value>Sin cumplimiento que medir</value>

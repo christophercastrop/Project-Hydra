@@ -43,7 +43,7 @@
     <value>Lo consultado está al día</value>
   </data>
   <data name="AlDiaIncompletaDetalle" xml:space="preserve">
-    <value>Las empresas de tu cartera que pudimos consultar no tienen bloqueos, documentación pendiente ni vencimientos próximos. Las que no, en el aviso de arriba.</value>
+    <value>Las empresas de tu cartera que pudimos consultar no tienen bloqueos, documentación pendiente ni documentos por vencer. Las que no, en el aviso de arriba.</value>
   </data>
   <data name="TitularSinBloqueosIncompleta" xml:space="preserve">
     <value>Ningún bloqueo en lo consultado</value>

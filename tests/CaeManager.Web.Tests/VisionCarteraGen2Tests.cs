@@ -432,7 +432,8 @@ public class VisionCarteraGen2Tests : BunitContext
         ventana.GetAttribute("role").Should().Be("note");
         var etiqueta = ventana.GetAttribute("aria-label")!;
         etiqueta.Should().StartWith("Media ponderada por el volumen de documentos con vencimiento de cada una de las organizaciones que la forman (3).");
-        etiqueta.Should().Contain("Tasa de cada organización:").And.Contain("se cuentan aparte");
+        etiqueta.Should().Contain("Tasa de cada organización:").And.Contain("se cuentan aparte")
+            .And.Contain("por vencer —válidos hoy—", "un documento por vencer cuenta como al día (CumplimientoDocumental.EsConforme)");
         ventana.QuerySelector(".ventana-contexto-panel")!.TextContent.Should().Contain("Media ponderada").And.Contain("Tasa de cada organización:");
         ventana.QuerySelector(".ventana-contexto-titulo")!.TextContent.Should().Be("Cómo se calcula");
         ventana.QuerySelector("svg").Should().NotBeNull("el icono de información es el disparador visible");

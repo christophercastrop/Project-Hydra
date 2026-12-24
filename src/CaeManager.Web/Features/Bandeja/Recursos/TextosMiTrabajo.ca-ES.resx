@@ -43,7 +43,7 @@
     <value>El que hem consultat està al dia</value>
   </data>
   <data name="AlDiaIncompletaDetalle" xml:space="preserve">
-    <value>Les empreses de la teva cartera que hem pogut consultar no tenen bloquejos, documentació pendent ni venciments propers. Les que no, a l’avís de dalt.</value>
+    <value>Les empreses de la teva cartera que hem pogut consultar no tenen bloquejos, documentació pendent ni documents per vèncer. Les que no, a l’avís de dalt.</value>
   </data>
   <data name="TitularSinBloqueosIncompleta" xml:space="preserve">
     <value>Cap bloqueig en el que hem consultat</value>
