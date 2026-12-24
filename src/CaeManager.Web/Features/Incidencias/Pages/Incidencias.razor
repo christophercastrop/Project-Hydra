@@ -234,8 +234,8 @@
     else
     {
         @* El Centro solo se elige al crear: EditarIncidenciaCommand no lo lleva. *@
-        <div class="campo">
-            <label>@Textos["EtiquetaCentro"]</label>
+        <div class="campo" role="group" aria-labelledby="incidencia-centro-fijado">
+            <label id="incidencia-centro-fijado">@Textos["EtiquetaCentro"]</label>
             <p class="texto-vacio-seccion">@_centroNombreEnEdicion</p>
         </div>
     }

@@ -85,7 +85,7 @@
     <value>Centre</value>
   </data>
   <data name="EtiquetaTrabajador" xml:space="preserve">
-    <value>Trabajador</value>
+    <value>Treballador</value>
   </data>
   <data name="EtiquetaTipo" xml:space="preserve">
     <value>Tipus</value>
@@ -94,13 +94,13 @@
     <value>Gravetat</value>
   </data>
   <data name="ColumnaFecha" xml:space="preserve">
-    <value>Fecha</value>
+    <value>Data</value>
   </data>
   <data name="EtiquetaEstado" xml:space="preserve">
     <value>Estat</value>
   </data>
   <data name="ColumnaAcciones" xml:space="preserve">
-    <value>Acciones</value>
+    <value>Accions</value>
   </data>
   <data name="EstadoResuelta" xml:space="preserve">
     <value>Resolta</value>
@@ -181,7 +181,7 @@
     <value>Cancelar</value>
   </data>
   <data name="BotonGuardar" xml:space="preserve">
-    <value>Guardar</value>
+    <value>Desar</value>
   </data>
   <data name="ConfirmarEliminarTitulo" xml:space="preserve">
     <value>Vols eliminar la incidència de {0}?</value>

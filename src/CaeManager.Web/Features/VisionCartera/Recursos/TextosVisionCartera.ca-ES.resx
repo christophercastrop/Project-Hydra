@@ -139,7 +139,7 @@
     <value>Organización</value>
   </data>
   <data name="ColumnaVencidos" xml:space="preserve">
-    <value>Vencidos</value>
+    <value>Vençuts</value>
   </data>
   <data name="ColumnaUrgentes" xml:space="preserve">
     <value>Per vèncer (urgent)</value>
@@ -148,7 +148,7 @@
     <value>Cumplimiento documental</value>
   </data>
   <data name="ColumnaAcciones" xml:space="preserve">
-    <value>Acciones</value>
+    <value>Accions</value>
   </data>
   <data name="RepartoFilaSinCartera" xml:space="preserve">
     <value>{0}, sin empresas asignadas a ti</value>
@@ -157,10 +157,10 @@
     <value>sin cartera</value>
   </data>
   <data name="BarraSinRiesgo" xml:space="preserve">
-    <value>sin riesgo</value>
+    <value>sense risc</value>
   </data>
   <data name="LeyendaVencidos" xml:space="preserve">
-    <value>Vencidos</value>
+    <value>Vençuts</value>
   </data>
   <data name="LeyendaUrgentes" xml:space="preserve">
     <value>Per vèncer (urgent), segons l'avís de cada organització</value>
@@ -310,7 +310,7 @@
     <value>No están en verde {0}: tienen algún bloqueo.</value>
   </data>
   <data name="CeldaSinDatos" xml:space="preserve">
-    <value>Sin datos</value>
+    <value>Sense dades</value>
   </data>
   <data name="TituloCumplimientoSinDatos" xml:space="preserve">
     <value>{0}: sin documentos de Trabajador ni documentación exigida por sus Centros de Trabajo, así que no hay cumplimiento que medir</value>
@@ -322,7 +322,7 @@
     <value>{0} Centros de Trabajo con bloqueo de la plataforma CAE</value>
   </data>
   <data name="BarraSinDatos" xml:space="preserve">
-    <value>sin datos</value>
+    <value>sense dades</value>
   </data>
   <data name="BarraBloqueada" xml:space="preserve">
     <value>bloqueada</value>

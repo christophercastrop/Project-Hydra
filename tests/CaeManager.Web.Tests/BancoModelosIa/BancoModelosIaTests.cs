@@ -526,7 +526,7 @@ public class BancoModelosIaTests(ITestOutputHelper salida)
         var casos = CorpusBancoModelosIa.Casos.Where(c => c.Ruta == RutaIa.RelevanciaCaeDeConversacion).Take(2).ToList();
 
         var resultados = await EjecutorBancoModelosIa.EjecutarAsync(
-            ParametrosDePrueba, "clave-de-prueba", casos, _ => new SondaAnthropic(new RedCaida()) { EsperaEntreIntentos = TimeSpan.Zero });
+            ParametrosDePrueba, "clave-de-prueba", casos, _ => new RedCaida(), esperaEntreIntentos: TimeSpan.Zero);
 
         resultados.Should().HaveCount(2).And.OnlyContain(r => r.Puntuacion == 0 && r.EstadoHttp == 0 && r.Intentos == 3);
         ValidacionDelInstrumento.Problemas(ParametrosDePrueba, resultados).Should().Contain(p => p.Contains("la red falló"));
