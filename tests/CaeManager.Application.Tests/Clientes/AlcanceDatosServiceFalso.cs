@@ -22,7 +22,7 @@ public class AlcanceDatosServiceFalso(
     /// Por defecto igual que el acceso total, como la implementación por defecto de la interfaz. El test que simule un
     /// alcance del Tenant entero sin acceso total pasa <c>alcanzaElTenantEntero: true</c>.
     /// </summary>
-    public Task<bool> AlcanzaElTenantEnteroAsync(CancellationToken cancellationToken = default) =>
+    Task<bool> IAlcanceDatosService.AlcanzaElTenantEnteroAsync(CancellationToken cancellationToken) =>
         Task.FromResult(alcanzaElTenantEntero ?? tieneAccesoTotal);
 
     /// <summary>
