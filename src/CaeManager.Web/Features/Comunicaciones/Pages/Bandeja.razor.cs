@@ -1667,6 +1667,15 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             // vuelve aquí ya no es la lista que el gestor está mirando.
             if (carga != _cargaListaVigente) return;
 
+            // La página pedida ya no existe (se cerraron o reasignaron filas): se pide la última que sí, una sola vez.
+            if (resultado.Elementos.Count == 0 && resultado.TotalElementos > 0 && _pagina > 1)
+            {
+                _pagina = (resultado.TotalElementos + TamanoPaginaBandeja - 1) / TamanoPaginaBandeja;
+                consulta = consulta with { Pagina = _pagina };
+                resultado = await Mediator.Send(consulta, _ciclo.Token);
+                if (carga != _cargaListaVigente) return;
+            }
+
             // Solo con la lista vacía y sin ningún filtro: «Sin buzones conectados» (L-15). Se resuelve antes de pintar el resultado
             // para que la lista no pase por un «No quedan conversaciones» que luego se corrige.
             var sinBuzones = resultado.TotalElementos == 0 && sinFiltrosAlPedir && await NoHayBuzonConectadoAsync(_ciclo.Token);
