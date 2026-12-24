@@ -543,7 +543,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
         var cut = Cargada();
 
         ConsultaDelEnlace(cut.Find("a[download]").GetAttribute("href")!).Should().Be(
-            new ObtenerBitacoraIngresosQuery(Desde: DesdePorDefecto, Hasta: HastaPorDefecto));
+            new ObtenerBitacoraIngresosQuery(Desde: DesdePorDefecto, Hasta: HastaPorDefecto) { ConRecuentos = false });
     }
 
     [Fact]
