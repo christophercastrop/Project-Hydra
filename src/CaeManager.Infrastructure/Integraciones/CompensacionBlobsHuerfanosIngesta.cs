@@ -21,8 +21,8 @@ internal static class CompensacionBlobsHuerfanosIngesta
         Guid tenantPropietarioId, IReadOnlyList<string> claves, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Falló el guardado final de la ingesta de un mensaje de WhatsApp. El guardado previo a la respuesta automática pudo
-    /// confirmar adjuntos y también pudo ser el que falló: si la ingesta no se completó, no se borra nada.
+    /// Falló el guardado final de la ingesta de un aviso de WhatsApp. Un guardado previo al final pudo confirmar adjuntos y
+    /// también pudo ser el que falló: si la ingesta no se completó, no se borra nada.
     /// </summary>
     public static async Task CompensarWhatsAppAsync(
         EventoWebhook evento, IReadOnlyList<string> archivosGuardados, Exception falloGuardado,
@@ -41,7 +41,7 @@ internal static class CompensacionBlobsHuerfanosIngesta
     }
 
     /// <summary>
-    /// Falló el único guardado de la ingesta: el de correo, que no tiene ninguno intermedio, o el final de WhatsApp.
+    /// Falló el único guardado de la ingesta de un correo, que no tiene ninguno intermedio, o uno de la de WhatsApp.
     /// </summary>
     public static async Task CompensarGuardadoFallidoAsync(
         EventoWebhook evento, IReadOnlyList<string> archivosGuardados, Exception falloGuardado,
@@ -78,8 +78,8 @@ internal static class CompensacionBlobsHuerfanosIngesta
     }
 
     /// <summary>
-    /// La ingesta de un mensaje de WhatsApp se cortó (apagado o excepción) sin llegar a su guardado final. El guardado previo a
-    /// la respuesta automática pudo confirmar adjuntos, o fallar con resultado incierto: no se borra nada.
+    /// La ingesta de un mensaje de WhatsApp se cortó (apagado o excepción) sin llegar a su guardado final. Un guardado
+    /// previo pudo confirmar adjuntos, o fallar con resultado incierto: no se borra nada.
     /// </summary>
     public static void ConservarWhatsAppCortado(EventoWebhook evento, IReadOnlyList<string> archivosGuardados, ILogger logger)
     {
@@ -91,11 +91,15 @@ internal static class CompensacionBlobsHuerfanosIngesta
     /// La ingesta de WhatsApp falló a mitad y descartó lo que no había guardado; el fallo del evento sí se guardó. Se borra lo
     /// que ningún mensaje guardado use, salvo que <paramref name="falloDelGuardadoPrevio"/> deje la duda de si se confirmó.
     /// </summary>
-    public static Task CompensarWhatsAppDescartadoAsync(
+    public static async Task CompensarWhatsAppDescartadoAsync(
         EventoWebhook evento, IReadOnlyList<string> archivosGuardados, Exception? falloDelGuardadoPrevio,
-        IServiceScopeFactory ambitoFactory, ILogger logger) => falloDelGuardadoPrevio is null
-            ? CompensarCorreoCortadoAsync(evento, archivosGuardados, ambitoFactory, logger)
-            : CompensarGuardadoFallidoAsync(evento, archivosGuardados, falloDelGuardadoPrevio, ambitoFactory, logger);
+        IServiceScopeFactory ambitoFactory, ILogger logger)
+    {
+        if (falloDelGuardadoPrevio is not null)
+            await CompensarGuardadoFallidoAsync(evento, archivosGuardados, falloDelGuardadoPrevio, ambitoFactory, logger);
+        else if (archivosGuardados.Count > 0)
+            await EliminarNoReferenciadosAsync(evento, archivosGuardados, ambitoFactory, logger);
+    }
 
     private static async Task EliminarNoReferenciadosAsync(
         EventoWebhook evento, IReadOnlyList<string> archivosGuardados, IServiceScopeFactory ambitoFactory, ILogger logger)
