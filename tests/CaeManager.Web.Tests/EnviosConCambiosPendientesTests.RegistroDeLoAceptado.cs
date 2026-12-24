@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacion;
-using CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
 using CaeManager.Application.Integraciones;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
@@ -160,25 +159,24 @@ public partial class EnviosConCambiosPendientesTests
             .Should().Be(TipoParticipanteOrigen.Desconocido);
     }
 
-    /// <summary>La vinculación simultánea mueve los mensajes que ya había; el que estaba saliendo se queda en el hilo vinculado, con su traza. Solo una conversación de WhatsApp puede vincularse a otra.</summary>
+    /// <summary>
+    /// La vinculación simultánea mueve los mensajes que ya había; el que estaba saliendo se registra donde están ahora. Solo una
+    /// conversación de WhatsApp puede vincularse a otra.
+    /// </summary>
     [Theory]
     [InlineData(WhatsApp)]
     [InlineData(Migracion)]
-    public async Task Si_la_conversacion_se_vincula_a_otra_entre_medias_el_mensaje_queda_en_ella_y_se_traza(string via)
+    public async Task Si_la_conversacion_se_vincula_a_otra_entre_medias_el_mensaje_queda_en_la_de_destino(string via)
     {
         await using var circuito = await AbrirAsync(via);
-        ProveedorDe(via).AlAceptar = async () =>
-        {
-            await using var otro = CrearContexto(_tenant);
-            (await EscriturasTrasReasignarElHiloEnOtroCircuitoTests.EnviarAsync(
-                new VincularConversacionCommand(_hiloId, _otroHiloId), otro, Cartera)).EsExitoso.Should().BeTrue();
-        };
+        ProveedorDe(via).AlAceptar = () => VincularAsync(_hiloId, _otroHiloId);
 
         (await EnviarAceptadoAsync(Peticion(via), circuito)).EsExitoso.Should().BeTrue();
 
+        await SoloConstaEnAsync(_otroHiloId);
         await using var lectura = CrearContexto(_tenant);
-        (await SalientesAsync(lectura)).Should().Be(1);
-        _trazas.Todas.Should().ContainSingle(t => t.Contains("se vinculó a otra") && t.Contains(_hiloId.ToString()));
+        (await lectura.ParticipantesConversacion.CountAsync(p => p.ConversacionId == _otroHiloId)).Should().Be(via == Migracion ? 1 : 0);
+        _trazas.Todas.Should().NotContain(t => t.Contains("se vinculó a otra"));
     }
 
     /// <summary>La relectura usa el Tenant del circuito: si ya no es el propietario de la conversación, no se escribe en ninguno.</summary>
