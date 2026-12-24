@@ -58,8 +58,10 @@
                             ValorChanged="CambiarTipoFiltroAsync" Opciones="OpcionesTipo" />
             <PastillaFiltro Etiqueta="@Textos["EtiquetaGravedad"]" TextoTodos="@Textos["OpcionTodas"]" Valor="@_gravedadFiltro"
                             ValorChanged="CambiarGravedadFiltroAsync" Opciones="OpcionesGravedad" />
-            <PastillaFiltro Etiqueta="@Textos["EtiquetaCentro"]" TextoTodos="@Textos["OpcionTodos"]" Valor="@_centroFiltro"
-                            ValorChanged="CambiarCentroFiltroAsync" Opciones="OpcionesCentro" />
+            <div class="incidencias-filtro-centro">
+                <PastillaFiltro Etiqueta="@Textos["EtiquetaCentro"]" TextoTodos="@Textos["OpcionTodos"]" Valor="@_centroFiltro"
+                                ValorChanged="CambiarCentroFiltroAsync" Opciones="OpcionesCentro" />
+            </div>
         </Pastillas>
         <Estados>
             <FranjaEstado Opciones="OpcionesEstado" Valor="@_estadoFiltro" ValorChanged="CambiarEstadoAsync"

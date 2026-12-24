@@ -9,3 +9,39 @@
 .incidencia-tipo-codigo { display: flex; flex-direction: column; gap: var(--space-1); }
 .incidencia-nombre-tipo { font: var(--font-body-md); font-weight: 600; color: var(--color-text); }
 .incidencia-referencia { font: var(--font-caption); color: var(--color-text-muted); }
+
+/* Filtro de Centro: su rótulo lleva Centro, Cliente empresarial y Empresa, así que la pastilla y sus opciones parten de línea. */
+.incidencias-filtro-centro { min-width: 0; max-width: 100%; }
+
+.incidencias-filtro-centro ::deep .menu-acciones .menu-acciones-disparador.menu-acciones-disparador-pastilla {
+    max-width: 100%;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+}
+
+.incidencias-filtro-centro ::deep .menu-acciones-panel {
+    width: max-content;
+    max-width: min(420px, calc(100vw - 2 * var(--space-4)));
+    max-height: 60vh;
+    overflow-y: auto;
+}
+
+.incidencias-filtro-centro ::deep .menu-acciones-panel .menu-acciones-item {
+    flex-shrink: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* En móvil la pastilla puede quedar a media fila: el panel se ancla a los bordes de la pantalla, no a ella. */
+@media (max-width: 767px) {
+    .incidencias-filtro-centro ::deep .menu-acciones-panel {
+        position: fixed;
+        top: auto;
+        left: var(--space-4);
+        right: var(--space-4);
+        width: auto;
+        max-width: none;
+    }
+}
