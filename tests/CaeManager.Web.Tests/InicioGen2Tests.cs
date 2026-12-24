@@ -1139,7 +1139,7 @@ public partial class InicioGen2Tests : BunitContext
     }
 
     [Fact]
-    public void El_proximo_vencimiento_se_pide_una_vez_sin_cola_y_ninguna_con_cola()
+    public void Sin_cola_el_proximo_vencimiento_se_pide_una_vez_por_carga()
     {
         var sinCola = new MediadorDeInicio
         {
@@ -1147,7 +1147,11 @@ public partial class InicioGen2Tests : BunitContext
         };
         Renderizar(sinCola).Find(".inicio-cierre-texto").TextContent.Should().Contain("Próximo vencimiento");
         sinCola.PeticionesProximoVencimiento.Should().Be(sinCola.Bandejas).And.BeGreaterThan(0);
+    }
 
+    [Fact]
+    public void Con_cola_no_se_pide_el_proximo_vencimiento()
+    {
         var conCola = new MediadorDeInicio(Item("v1", TipoItemBandeja.Vencido, Refrielectric, "Refrielectric S.A."));
         Renderizar(conCola);
         conCola.Bandejas.Should().BeGreaterThan(0, "control: la carga llegó a leer la bandeja");

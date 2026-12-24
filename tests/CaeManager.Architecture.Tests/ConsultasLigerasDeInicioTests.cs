@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using CaeManager.Application.Dashboard.Queries;
 using CaeManager.Domain.Documentos;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -27,7 +28,7 @@ public class ConsultasLigerasDeInicioTests
             .ContarPorDia(contexto.AprobacionesDocumento, contexto.Documentos, [TrabajadorVisible]).ToQueryString();
 
         sql.Should().Contain("AT TIME ZONE 'Europe/Madrid'").And.Contain("GROUP BY").And.MatchRegex(@"(?i)count\(");
-        UnaSentenciaConTenantYAlcance(sql);
+        UnaSentenciaConTenantYAlcance(sql, "AprobacionesDocumento", "Documentos");
     }
 
     [Fact]
@@ -40,12 +41,23 @@ public class ConsultasLigerasDeInicioTests
             [TrabajadorVisible], new DateOnly(2026, 12, 23)).ToQueryString();
 
         sql.Should().MatchRegex(@"(?i)min\(").And.Contain("\"SustituidoEnUtc\" IS NULL");
-        UnaSentenciaConTenantYAlcance(sql);
+        UnaSentenciaConTenantYAlcance(sql, "Documentos", "Trabajadores", "TiposDocumento");
     }
 
-    private static void UnaSentenciaConTenantYAlcance(string sql)
+    /// <summary>
+    /// El filtro de Tenant se exige en cada aparición de cada tabla (por su alias), no una vez en toda la sentencia: la
+    /// subconsulta de la fecha mínima vuelve a leer las mismas tablas y necesita el suyo.
+    /// </summary>
+    private static void UnaSentenciaConTenantYAlcance(string sql, params string[] tablas)
     {
-        sql.Should().Contain("\"TenantId\"", "el filtro de Tenant del modelo sigue dentro de la sentencia");
+        var lecturas = Regex.Matches(sql, @"\b(?:FROM|JOIN)\s+""(?<tabla>\w+)""\s+AS\s+(?<alias>\w+)");
+        lecturas.Select(l => l.Groups["tabla"].Value).Distinct().Should().BeEquivalentTo(tablas, "control: son las tablas que lee la sentencia");
+        foreach (Match lectura in lecturas)
+        {
+            var (tabla, alias) = (lectura.Groups["tabla"].Value, lectura.Groups["alias"].Value);
+            sql.Should().Contain(alias + ".\"TenantId\" = ", "la lectura de «{0}» lleva su propio filtro de Tenant", tabla);
+        }
+
         sql.Should().Contain(TrabajadorVisible.ToString(), "el alcance de cartera se aplica en la sentencia, no en memoria");
         sql.Trim().TrimEnd(';').Should().NotContain(";", "es una sola sentencia");
     }
