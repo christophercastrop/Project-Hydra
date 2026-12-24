@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Reflection;
 using System.Security.Claims;
+using System.Text.Json;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Services;
 using FluentAssertions;
@@ -785,6 +786,28 @@ public class CaducidadSesionTests
         reloj.Ahora = reloj.Ahora.AddMinutes(20);
         (await Pedir(cliente, "/yo", ticket)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await Pedir(cliente, "/yo", conMarca)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    /// <summary>Una marca con un plazo que el ajuste ya no admite cuenta como actividad, pero no aporta su plazo.</summary>
+    [Theory]
+    [InlineData(30, 25, HttpStatusCode.OK)]
+    [InlineData(480, 9, HttpStatusCode.OK)]
+    [InlineData(480, 25, HttpStatusCode.Unauthorized)]
+    public async Task La_marca_de_actividad_no_aporta_un_plazo_fuera_del_rango_vigente(int plazo, int minutos, HttpStatusCode esperado)
+    {
+        var (app, cliente, reloj) = await ArrancarAsync(
+            claimsExtra: [new Claim(TenantClaimsPrincipalFactory.TipoClaimMinutosInactividad, "10")]);
+        await using var _ = app;
+        var ticket = CookieDe(await cliente.GetAsync("/entrar"))!;
+        var momento = Ahora.AddMinutes(1);
+        var opciones = app.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get("aplicacion");
+        var sid = SignInManagerCuentaDesactivada.LeerSid(Formato(app).Unprotect(ticket.Split('=', 2)[1])!.Principal);
+        var marca = opciones.DataProtectionProvider!.CreateProtector("Talveg.ActividadSesion.v1", opciones.Cookie.Name!)
+            .Protect(JsonSerializer.Serialize(new { Sid = sid, Inicio = Ahora, Momento = momento, Minutos = plazo }));
+
+        reloj.Ahora = momento.AddMinutes(minutos);
+
+        (await Pedir(cliente, "/yo", $"{ticket}; Talveg.ActividadSesion={marca}")).StatusCode.Should().Be(esperado);
     }
 
     /// <summary>La cookie aplica el plazo del Tenant igual que el circuito, en las dos direcciones.</summary>
