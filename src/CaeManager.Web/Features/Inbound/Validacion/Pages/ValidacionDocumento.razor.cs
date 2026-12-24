@@ -500,6 +500,11 @@ public partial class ValidacionDocumento : IDisposable
         _pagina = 0;
     }
 
+    // Con el foco dentro del visor los atajos no llegan a la pantalla: el botón que lo sigue lo trae aquí.
+    private ElementReference _decision;
+
+    private Task EnfocarDecisionAsync() => _decision.FocusAsync().AsTask();
+
     private static string EstiloCaja(CajaDato caja) =>
         string.Create(CultureInfo.InvariantCulture, $"left:{caja.X * 100:0.##}%;top:{caja.Y * 100:0.##}%;width:{caja.Ancho * 100:0.##}%;height:{caja.Alto * 100:0.##}%");
 

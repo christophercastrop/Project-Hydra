@@ -46,7 +46,7 @@
     <value>Mentre actues en nom d'un altre usuari no es pot validar.</value>
   </data>
   <data name="Descargar" xml:space="preserve">
-    <value>Descarregar</value>
+    <value>Descarregar el document</value>
   </data>
   <data name="DestinosNoDisponibles" xml:space="preserve">
     <value>Validar per a altres Centres encara no està disponible.</value>
@@ -88,13 +88,13 @@
     <value>Sense lectura amb IA</value>
   </data>
   <data name="SinPaginasConDescarga" xml:space="preserve">
-    <value>El document no es pot mostrar. Descarrega'l per revisar-lo.</value>
+    <value>No s'ha pogut mostrar el document. Descarrega'l per revisar-lo.</value>
   </data>
   <data name="SinPaginasNiDescarga" xml:space="preserve">
     <value>El document encara no es pot mostrar ni descarregar aquí.</value>
   </data>
   <data name="SinPropuesta" xml:space="preserve">
-    <value>Descarrega el document i comprova les dades.</value>
+    <value>Revisa el document i comprova les dades.</value>
   </data>
   <data name="TipoFueraDeCatalogo" xml:space="preserve">
     <value>«{0}» no és al teu catàleg de tipus de document: encara no es pot registrar el veredicte.</value>
@@ -731,5 +731,20 @@
   </data>
   <data name="RegistradaSinAplicar" xml:space="preserve">
     <value>Encara sense aplicar: pots desfer-ho fins que s'acabi el compte enrere.</value>
+  </data>
+  <data name="VisorCargando" xml:space="preserve">
+    <value>Carregant el document…</value>
+  </data>
+  <data name="VisorVerCertificado" xml:space="preserve">
+    <value>Veure el certificat</value>
+  </data>
+  <data name="VisorCertificadoSinAbrir" xml:space="preserve">
+    <value>El certificat no es mostra fins que l'obris. Revisa'l i tria després la seva conclusió.</value>
+  </data>
+  <data name="VisorVolver" xml:space="preserve">
+    <value>Tornar a la decisió</value>
+  </data>
+  <data name="VisorAtajos" xml:space="preserve">
+    <value>Amb el focus dins del document, aquestes dreceres no responen. Prem Tab fins a sortir del document i tria «Tornar a la decisió».</value>
   </data>
 </root>

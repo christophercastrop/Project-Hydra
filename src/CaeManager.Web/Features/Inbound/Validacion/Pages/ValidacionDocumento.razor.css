@@ -35,11 +35,12 @@
 }
 .vd-chip-activo { border-color: var(--color-primary-500); color: var(--color-primary-500); font-weight: 600; background: var(--color-surface-subtle); }
 
-.vd-columnas { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(300px, 340px); gap: var(--space-2); align-items: start; }
-@media (max-width: 1100px) { .vd-columnas { grid-template-columns: minmax(0, 1fr); } }
+/* El documento, a la izquierda y a todo el alto; a la derecha, los datos de la ficha y, debajo, la decisión. */
+.vd-columnas { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: var(--space-2); align-items: start; }
 
 .vd-visor, .vd-datos, .vd-lateral { border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-surface); padding: var(--space-2); }
 .vd-datos, .vd-lateral { display: flex; flex-direction: column; gap: var(--space-2); }
+.vd-visor { grid-row: 1 / span 2; position: sticky; top: 0; display: flex; flex-direction: column; box-sizing: border-box; height: calc(100dvh - 210px); min-height: 420px; overflow: auto; }
 .vd-visor-barra { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); font-size: 12px; margin-bottom: var(--space-2); }
 .vd-archivo { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vd-leyenda { display: inline-flex; align-items: center; gap: 4px; color: var(--color-text-muted); }
@@ -109,4 +110,15 @@
 .vd-atajos kbd {
     display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px solid var(--color-border-strong); border-bottom-width: 2px;
     border-radius: 4px; font: 600 12px/18px var(--font-family); text-align: center; background: var(--color-surface);
+}
+.vd-atajos-visor { margin: var(--space-2) 0 0; font-size: 13px; }
+
+/* Los botones no se pierden de vista aunque la decisión sea más larga que la pantalla. Sin caja propia, la sección deja que se
+   peguen al borde inferior durante todo el recorrido de la columna. */
+.vd-acciones { display: contents; }
+.vd-botones { position: sticky; bottom: 0; z-index: 1; padding: var(--space-2) 0; background: var(--color-surface); border-top: 1px solid var(--color-border-strong); }
+
+@media (max-width: 1100px) {
+    .vd-columnas { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+    .vd-visor { grid-row: auto; position: static; height: 55dvh; min-height: 280px; }
 }

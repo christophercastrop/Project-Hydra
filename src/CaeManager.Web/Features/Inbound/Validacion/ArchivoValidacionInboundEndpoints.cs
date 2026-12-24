@@ -25,8 +25,16 @@ namespace CaeManager.Web.Features.Inbound.Validacion;
 /// Cartera, o un Documento no autorizado, revocado, sustituido, de un tipo de salud sin marca o de un contrato de otro
 /// Tenant TCE: la respuesta no dice si existe. Cada apertura que da lectura deja su fila <c>Apertura</c> en
 /// <c>AccesosLecturaInbound</c> del Tenant TEC, escrita por la propia función de la base, con los mismos datos que el
-/// <c>Listado</c>. Cabeceras como la de Outbound: sin caché, <c>inline</c> con nombre, y el <c>nosniff</c> y el
-/// <c>X-Frame-Options: DENY</c> de toda la aplicación (no se incrusta: la pantalla no tiene visor).
+/// <c>Listado</c>. Cabeceras como la de Outbound: sin caché, <c>inline</c> con nombre, y el <c>nosniff</c> de toda la
+/// aplicación.
+/// </para>
+///
+/// <para>
+/// El visor de la pantalla (<c>VisorDocumentoValidacion</c>) pide esta misma ruta con <c>visor</c>: misma consulta, mismo acceso
+/// y misma fila <c>Apertura</c> que la descarga. Solo la respuesta que le entrega un PDF, un JPEG o un PNG se puede incrustar, y
+/// solo en el mismo origen; la descarga, toda negativa y cualquier otro tipo siguen con el <c>X-Frame-Options: DENY</c> de la
+/// aplicación. Sin <c>Accept-Ranges</c>, para que el lector de PDF del navegador no vuelva a pedir el archivo por trozos: cada
+/// petición es una apertura registrada.
 /// </para>
 /// </summary>
 public static class ArchivoValidacionInboundEndpoints
@@ -52,6 +60,18 @@ public static class ArchivoValidacionInboundEndpoints
     public static string Ruta(Guid contratoAccesoId, Guid documentoId, Guid apertura) =>
         $"{Ruta(contratoAccesoId, documentoId)}?apertura={apertura}";
 
+    /// <summary>
+    /// La dirección de descarga de una pantalla (la que lleva su apertura), pedida por su visor. El identificador solo sirve
+    /// para contarle a ese visor qué ha pasado con su petición (<see cref="AperturasValidacionInbound.AvisarAlVisor"/>): no concede nada.
+    /// </summary>
+    public static string ParaVisor(string rutaConApertura, Guid visor) => $"{rutaConApertura}&visor={visor}";
+
+    /// <summary>
+    /// Lista cerrada: el PDF y las imágenes que admite la subida, según el tipo que entrega el servidor. Un tipo que pueda
+    /// ejecutar contenido (HTML, SVG, XML) o desconocido no se incrusta.
+    /// </summary>
+    private static bool SeIncrusta(string tipoMime) => tipoMime is "application/pdf" or "image/jpeg" or "image/png";
+
     public static IEndpointRouteBuilder MapArchivoValidacionInboundEndpoints(this IEndpointRouteBuilder endpoints)
     {
         // Solo la cookie de sesión, como /documentos/{id}/archivo: ni token de extensión ni clave de la API.
@@ -69,7 +89,7 @@ public static class ArchivoValidacionInboundEndpoints
         Guid contratoAccesoId, Guid documentoId, HttpContext contexto, ISender mediator,
         IOptions<OpcionesValidacionInbound> opciones, ILoggerFactory fabricaRegistro,
         [FromServices] AperturasValidacionInbound aperturas, [FromServices] ICurrentUserService usuarioActual,
-        CancellationToken cancellationToken, Guid? apertura = null)
+        CancellationToken cancellationToken, Guid? apertura = null, Guid? visor = null)
     {
         // Apagada, ni se lee: la apertura deja traza en el Tenant TEC, como el listado de la cola.
         if (!opciones.Value.Habilitado)
@@ -90,9 +110,17 @@ public static class ArchivoValidacionInboundEndpoints
         if (archivo is null)
             return Results.NotFound();
 
+        // Dentro de un iframe, un tipo que el navegador no pinta se descargaría solo: no sale ningún byte y la pantalla ofrece
+        // la descarga, que sí lo entrega.
+        if (visor is { } sinIncrustar && !SeIncrusta(archivo.TipoMime))
+        {
+            aperturas.AvisarAlVisor(sinIncrustar, EntregaAlVisor.NoSeIncrusta);
+            return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+        }
+
         CabecerasArchivoSensible.ProhibirCache(contexto);
 
-        // En línea y con nombre propio, como Outbound: el enlace «Descargar» lleva el atributo download y el navegador lo
+        // En línea y con nombre propio, como Outbound: el enlace de descarga lleva el atributo download y el navegador lo
         // aplica sobre inline. El nombre no lleva nada del Tenant TEC: ni la referencia del almacén ni el Trabajador o la Empresa a la que se refiere
         // el Documento.
         var disposicion = new ContentDispositionHeaderValue("inline");
@@ -100,27 +128,44 @@ public static class ArchivoValidacionInboundEndpoints
         contexto.Response.Headers.ContentDisposition = disposicion.ToString();
 
         var entrega = Results.File(archivo.Contenido, archivo.TipoMime);
-        if (apertura is not { } pantalla || await usuarioActual.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
-            return entrega;
-        var huella = aperturas.Empezar(usuarioId, pantalla, contratoAccesoId, documentoId, archivo.Contenido);
-        return new EntregaCompleta(entrega,
-            () => aperturas.Terminar(usuarioId, pantalla, contratoAccesoId, documentoId, huella));
+        Action? alTerminar = null, alCortarse = null;
+        if (apertura is { } pantalla && await usuarioActual.ObtenerUsuarioActualIdAsync() is { } usuarioId)
+        {
+            var huella = aperturas.Empezar(usuarioId, pantalla, contratoAccesoId, documentoId, archivo.Contenido);
+            alTerminar = () => aperturas.Terminar(usuarioId, pantalla, contratoAccesoId, documentoId, huella);
+        }
+
+        if (visor is { } incrustado)
+        {
+            contexto.PermitirIncrustacionEnMismoOrigen();
+            aperturas.AvisarAlVisor(incrustado, EntregaAlVisor.Empezada);
+            alCortarse = () => aperturas.AvisarAlVisor(incrustado, EntregaAlVisor.Cortada);
+        }
+
+        return new EntregaCompleta(entrega, alTerminar, alCortarse);
     }
 
     /// <summary>
-    /// Avisa solo si el servidor terminó de escribir la respuesta. Si la conexión se corta antes, la entrega lanza o deja
-    /// cancelada la petición, y no avisa. Los últimos bytes pueden quedar en el búfer de salida: no prueba que llegaran al navegador.
+    /// Avisa de que terminó solo si el servidor acabó de escribir la respuesta. Si la conexión se corta antes, la entrega lanza o
+    /// deja cancelada la petición, y avisa del corte. Los últimos bytes pueden quedar en el búfer de salida: no prueba que llegaran al navegador.
     /// </summary>
-    private sealed class EntregaCompleta(IResult entrega, Action alTerminar) : IResult
+    private sealed class EntregaCompleta(IResult entrega, Action? alTerminar, Action? alCortarse) : IResult
     {
         public async Task ExecuteAsync(HttpContext httpContext)
         {
-            await entrega.ExecuteAsync(httpContext);
-            if (httpContext.RequestAborted.IsCancellationRequested)
-                return;
-            await httpContext.Response.Body.FlushAsync(httpContext.RequestAborted);
-            if (!httpContext.RequestAborted.IsCancellationRequested)
-                alTerminar();
+            var completa = false;
+            try
+            {
+                await entrega.ExecuteAsync(httpContext);
+                if (httpContext.RequestAborted.IsCancellationRequested)
+                    return;
+                await httpContext.Response.Body.FlushAsync(httpContext.RequestAborted);
+                completa = !httpContext.RequestAborted.IsCancellationRequested;
+            }
+            finally
+            {
+                (completa ? alTerminar : alCortarse)?.Invoke();
+            }
         }
     }
 

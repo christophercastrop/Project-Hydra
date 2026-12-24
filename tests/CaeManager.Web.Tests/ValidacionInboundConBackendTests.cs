@@ -1092,15 +1092,77 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         cut.Find("section.vd-datos").TextContent.Should().Contain("Ana Pérez").And.Contain("12345678Z").And.Contain("No detectado",
             "sin lectura con IA se ve de quién es el documento por la ficha, sin inventar lo que pone el documento");
-        cut.Markup.Should().Contain("Descarga el documento y comprueba los datos.").And.NotContain("Propuesta de la IA");
+        cut.Markup.Should().Contain("Revisa el documento y comprueba los datos.").And.NotContain("Propuesta de la IA");
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().BeFalse();
 
-        // Demo P6: «Descargar» lleva al endpoint Inbound del par (contrato, Documento original) de la fila, no al de Outbound.
+        // Demo P6: «Descargar documento» lleva al endpoint Inbound del par (contrato, Documento original) de la fila, no al de Outbound.
         var descargar = cut.Find("a.vd-descargar");
         descargar.GetAttribute("href").Should().StartWith($"/inbound/validacion/contratos/{Contrato}/documentos/{DocA}/archivo?apertura=");
         descargar.HasAttribute("download").Should().BeTrue();
+        descargar.TextContent.Should().Be("Descargar documento");
         cut.Markup.Should().NotContain("El documento todavía no se puede mostrar ni descargar aquí.");
     }
+
+    /// <summary>
+    /// Cada petición del visor es una apertura registrada en el Tenant propietario: decidir no puede repetirla, y otro documento
+    /// es otro visor.
+    /// </summary>
+    [Fact]
+    public async Task El_visor_ensena_la_misma_descarga_no_se_recarga_mientras_se_decide_y_cambia_con_el_documento()
+    {
+        var cut = Detalle(DocA);
+        var visor = cut.FindComponent<VisorDocumentoValidacion>().Instance;
+        var direccion = Direccion(cut);
+        direccion.Should().StartWith(cut.Find("a.vd-descargar").GetAttribute("href") + "&visor=");
+        cut.Find("iframe").GetAttribute("title").Should().NotContainAny("Ana Pérez", "12345678Z");
+
+        Pulsar(cut, "Rechazar");
+        cut.Find("select[aria-label]").Change(cut.FindAll("select[aria-label] option")[^1].GetAttribute("value"));
+        cut.Find("#vd-explicacion-rechazo").Input("Falta la firma");
+        Pulsar(cut, "Cancelar");
+        Pulsar(cut, "Validar");
+        Confirmar(cut);
+        await cut.InvokeAsync(() => _reloj.Avanzar(PasadoElPlazo));
+
+        Direccion(cut).Should().Be(direccion);
+        cut.FindComponent<VisorDocumentoValidacion>().Instance.Should().BeSameAs(visor);
+
+        cut.Render(p => p.Add(x => x.Id, Fila(DocB)));
+
+        Direccion(cut).Should().Contain(DocB.ToString()).And.NotContain(DocA.ToString());
+        cut.FindComponent<VisorDocumentoValidacion>().Instance.Should().NotBeSameAs(visor);
+    }
+
+    [Fact]
+    public void Un_certificado_no_se_carga_al_abrir_la_ficha_ni_al_pasar_al_siguiente()
+    {
+        _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
+        _mediador.Cola[1] = _mediador.Cola[1] with { SoloConclusionAptitud = true };
+        var cut = Detalle(DocA);
+        cut.FindAll("iframe").Should().BeEmpty();
+
+        Pulsar(cut, "Ver certificado");
+        Direccion(cut).Should().Contain(DocA.ToString());
+
+        cut.Render(p => p.Add(x => x.Id, Fila(DocB)));
+        cut.FindAll("iframe").Should().BeEmpty("abrir uno no abre el siguiente");
+        cut.Find("a.vd-descargar").TextContent.Should().Be("Descargar documento");
+    }
+
+    [Fact]
+    public void Volver_a_la_decision_le_da_el_foco_y_la_ayuda_de_atajos_explica_como_salir_del_documento()
+    {
+        var cut = Detalle(DocA);
+
+        Pulsar(cut, "Volver a la decisión");
+
+        cut.Find("aside.vd-lateral").GetAttribute("tabindex").Should().Be("-1");
+        JSInterop.VerifyFocusAsyncInvoke();
+        Pulsar(cut, "Atajos (?)");
+        cut.Find(".vd-atajos-visor").TextContent.Should().Contain("Pulsa Tab hasta salir del documento").And.Contain("«Volver a la decisión»");
+    }
+
+    private static string Direccion(IRenderedComponent<ValidacionDocumento> cut) => cut.Find("iframe").GetAttribute("src")!;
 
     [Theory]
     [InlineData(ConclusionAptitud.Apto, "Apto")]

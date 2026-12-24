@@ -32,6 +32,7 @@ public class ValidacionInboundTests : BunitContext
         Services.AddLocalization();
         Services.AddScoped<ToastService>();
         Services.AddScoped<IServicioValidacionInbound>(_ => _servicio);
+        Services.AddSingleton<AperturasValidacionInbound>();
         Services.AddScoped<ColaEnCursoValidacion>();
         Services.AddScoped<FilasPorValidarEnPantalla>();
         Services.AddSingleton<CaeManager.Application.Common.ITenantActual>(new TenantEfectivoDePrueba(Guid.NewGuid()));

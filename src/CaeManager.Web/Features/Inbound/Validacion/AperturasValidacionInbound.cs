@@ -3,14 +3,30 @@ using Microsoft.Extensions.Caching.Memory;
 
 namespace CaeManager.Web.Features.Inbound.Validacion;
 
+/// <summary>Lo que el servidor sabe del archivo que ha pedido el visor de la pantalla de validación.</summary>
+public enum EntregaAlVisor
+{
+    /// <summary>Acceso concedido y tipo que se puede incrustar: el archivo sale hacia el navegador.</summary>
+    Empezada,
+
+    /// <summary>La respuesta se cortó antes de terminar.</summary>
+    Cortada,
+
+    /// <summary>Acceso concedido, pero de un tipo que no se incrusta: solo se puede descargar.</summary>
+    NoSeIncrusta,
+}
+
 /// <summary>
-/// La huella del último archivo que cada pantalla de validación entregó completo a su usuario. La descarga llega por HTTP
+/// La huella del último archivo que cada pantalla de validación entregó completo a su usuario, lo haya pedido el visor o el
+/// enlace de descarga. El archivo llega por HTTP
 /// (<see cref="ArchivoValidacionInboundEndpoints"/>) y el veredicto por el circuito: este recuerdo los une con el identificador
 /// que la pantalla pone en el enlace. La conclusión del certificado queda ligada a la huella que había al elegirla, y
 /// <c>RegistrarEvidenciaInboundCommand</c> compara esa huella con la de lo que se copia.
 /// Una descarga a medias no cuenta: al empezar a entregar otro archivo se olvida el anterior, y el nuevo solo se anota al terminar.
 /// No da autoridad ni guarda el archivo. Vive en memoria: si falta (caducó, la descarga se cortó o la sirvió otra instancia
 /// durante un relevo), el certificado no se valida hasta descargarlo otra vez y volver a elegir la conclusión.
+/// También avisa al visor de qué ha pasado con su petición (<see cref="EntregaAlVisor"/>): el evento load de un iframe salta
+/// igual con un 404 que con el documento, así que no dice si se ve. Ese aviso no se guarda.
 /// </summary>
 public sealed class AperturasValidacionInbound : IDisposable
 {
@@ -18,6 +34,7 @@ public sealed class AperturasValidacionInbound : IDisposable
     private readonly MemoryCache _huellas = new(new MemoryCacheOptions { SizeLimit = 50_000 });
 
     private event Action<Guid>? Cambio;
+    private event Action<Guid, EntregaAlVisor>? Entrega;
 
     private sealed record Clave(Guid UsuarioId, Guid Apertura, Guid ContratoAccesoId, Guid DocumentoId);
 
@@ -54,6 +71,23 @@ public sealed class AperturasValidacionInbound : IDisposable
 
         Cambio += Avisar;
         return new Baja(() => Cambio -= Avisar);
+    }
+
+    /// <summary>
+    /// El endpoint cuenta qué ha pasado con lo que pidió ese visor. En una negativa no avisa: quien la recibe no debe distinguirla.
+    /// </summary>
+    public void AvisarAlVisor(Guid visor, EntregaAlVisor entrega) => Entrega?.Invoke(visor, entrega);
+
+    /// <summary>Lo que pasa con la petición de ese visor. Corre en el hilo de la petición: el aviso no puede esperar ni lanzar.</summary>
+    public IDisposable AlEntregarAlVisor(Guid visor, Action<EntregaAlVisor> aviso)
+    {
+        void Avisar(Guid avisado, EntregaAlVisor entrega)
+        {
+            if (avisado == visor) aviso(entrega);
+        }
+
+        Entrega += Avisar;
+        return new Baja(() => Entrega -= Avisar);
     }
 
     private sealed class Baja(Action quitar) : IDisposable

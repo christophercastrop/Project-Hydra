@@ -1,0 +1,181 @@
+@namespace CaeManager.Web.Features.Inbound.Validacion.Components
+@using CaeManager.Web.Features.Inbound.Validacion.Recursos
+@implements IAsyncDisposable
+@inject AperturasValidacionInbound Aperturas
+@inject TimeProvider Reloj
+@inject IJSRuntime JsRuntime
+@inject Microsoft.Extensions.Localization.IStringLocalizer<TextosValidacionInbound> TextosValidacion
+@* El documento original junto a la decisión, en el lector del propio navegador. Una instancia es un documento: quien la pinta
+   le da una clave. La dirección se fija al crearla y no cambia, porque cada petición deja una apertura en el registro de
+   accesos del Tenant propietario. El iframe es hijo único de su marco para que ningún otro cambio lo vuelva a insertar. *@
+
+<div class="vdv">
+    @if (_estado == Estado.SinAbrir)
+    {
+        <div class="vdv-aviso">
+            <p>@TextosValidacion["VisorCertificadoSinAbrir"]</p>
+            <Boton Variante="VarianteBoton.Secundario" OnClick="VerCertificadoAsync">@TextosValidacion["VisorVerCertificado"]</Boton>
+        </div>
+    }
+    else if (_estado == Estado.Fallo)
+    {
+        <div class="vdv-aviso">
+            <p role="alert">@TextosValidacion["SinPaginasConDescarga"]</p>
+        </div>
+    }
+    else
+    {
+        <div @ref="_hueco" class="vdv-hueco" tabindex="-1">
+            <div class="vdv-marco">
+                @if (_estado is Estado.Cargando or Estado.Visible)
+                {
+                    <iframe @ref="_iframe" class="vdv-iframe" src="@_direccion" title="@TipoDocumento" @onload="AlTerminarCargaAsync"></iframe>
+                }
+            </div>
+            @if (_estado != Estado.Visible)
+            {
+                <p class="vdv-cargando" role="status">@TextosValidacion["VisorCargando"]</p>
+            }
+        </div>
+        <button type="button" class="vdv-volver" @onclick="OnVolverADecision">@TextosValidacion["VisorVolver"]</button>
+    }
+</div>
+
+@code {
+    /// <summary>La dirección de descarga de la pantalla, con su apertura: el visor pide la misma.</summary>
+    [Parameter, EditorRequired] public string Url { get; set; } = string.Empty;
+
+    /// <summary>El nombre accesible del visor: el tipo de documento, sin el nombre ni el identificador del titular.</summary>
+    [Parameter, EditorRequired] public string TipoDocumento { get; set; } = string.Empty;
+
+    /// <summary>Un certificado de aptitud solo se pide cuando el Gestor CAE pulsa «Ver certificado».</summary>
+    [Parameter] public bool EsCertificado { get; set; }
+
+    [Parameter] public EventCallback OnVolverADecision { get; set; }
+
+    private enum Estado { SinAbrir, Preparando, Cargando, Visible, Fallo }
+
+    /// <summary>Lo que se espera a que el servidor empiece a entregar antes de decir que no se ha podido.</summary>
+    internal static readonly TimeSpan PlazoDeCarga = TimeSpan.FromSeconds(30);
+
+    private readonly Guid _visor = Guid.NewGuid();
+    private readonly CancellationTokenSource _plazo = new();
+    private Estado _estado;
+    private string _direccion = string.Empty;
+    private IDisposable? _avisos;
+    private IJSObjectReference? _modulo;
+    private ElementReference _hueco;
+    private ElementReference _iframe;
+    private bool _enfocarHueco;
+    private bool _desechado;
+
+    protected override void OnInitialized()
+    {
+        _direccion = ArchivoValidacionInboundEndpoints.ParaVisor(Url, _visor);
+        _avisos = Aperturas.AlEntregarAlVisor(_visor, entrega => _ = InvokeAsync(() => Recibir(entrega)));
+        _estado = EsCertificado ? Estado.SinAbrir : Estado.Preparando;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && _estado == Estado.Preparando) await AbrirAsync();
+        if (_enfocarHueco && _estado == Estado.Cargando)
+        {
+            // El botón pulsado ya no existe: sin esto, el foco se pierde.
+            _enfocarHueco = false;
+            await _hueco.FocusAsync();
+        }
+    }
+
+    private async Task VerCertificadoAsync()
+    {
+        if (_estado != Estado.SinAbrir) return;
+        _estado = Estado.Preparando;
+        _enfocarHueco = true;
+        await AbrirAsync();
+    }
+
+    private async Task AbrirAsync()
+    {
+        // Sin lector de PDF, el navegador descargaría el archivo por su cuenta: no se le pide.
+        var sinLector = await SinLectorDePdfAsync();
+        if (_desechado) return;
+        _estado = sinLector ? Estado.Fallo : Estado.Cargando;
+        if (!sinLector) _ = VigilarPlazoAsync();
+        StateHasChanged();
+    }
+
+    private async Task<bool> SinLectorDePdfAsync()
+    {
+        try
+        {
+            _modulo = await JsRuntime.InvokeAsync<IJSObjectReference>("import", "./js/visor-validacion-inbound.js");
+            return await _modulo.InvokeAsync<bool>("sinLectorDePdf");
+        }
+        catch (Exception error) when (error is JSException or JSDisconnectedException or TaskCanceledException)
+        {
+            // Si no se puede saber, se intenta: la entrega y el plazo dicen si ha ido bien.
+            return false;
+        }
+    }
+
+    private void Recibir(EntregaAlVisor entrega)
+    {
+        if (_desechado || _estado is not (Estado.Cargando or Estado.Visible)) return;
+        _estado = entrega == EntregaAlVisor.Empezada ? Estado.Visible : Estado.Fallo;
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// El load salta igual con el documento que con una negativa. Si salta sin que el servidor haya empezado a entregar, lo que
+    /// hay en el marco no es el documento.
+    /// </summary>
+    private async Task AlTerminarCargaAsync()
+    {
+        if (_estado == Estado.Cargando) _estado = Estado.Fallo;
+        if (_estado != Estado.Visible || _modulo is null) return;
+        try
+        {
+            await _modulo.InvokeVoidAsync("ajustarImagen", _iframe);
+        }
+        catch (Exception error) when (error is JSException or JSDisconnectedException or TaskCanceledException)
+        {
+            // La imagen se ve igual, a su tamaño y con desplazamiento.
+        }
+    }
+
+    private async Task VigilarPlazoAsync()
+    {
+        try
+        {
+            await Task.Delay(PlazoDeCarga, Reloj, _plazo.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        await InvokeAsync(() =>
+        {
+            if (_desechado || _estado != Estado.Cargando) return;
+            _estado = Estado.Fallo;
+            StateHasChanged();
+        });
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _desechado = true;
+        _avisos?.Dispose();
+        await _plazo.CancelAsync();
+        _plazo.Dispose();
+        try
+        {
+            if (_modulo is not null) await _modulo.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+            // El circuito puede estar ya desconectado al navegar: no es un error real.
+        }
+    }
+}

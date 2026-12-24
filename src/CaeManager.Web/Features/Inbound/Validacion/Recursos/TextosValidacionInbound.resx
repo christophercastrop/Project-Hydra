@@ -46,7 +46,7 @@
     <value>Mientras actúas en nombre de otro usuario no se puede validar.</value>
   </data>
   <data name="Descargar" xml:space="preserve">
-    <value>Descargar</value>
+    <value>Descargar documento</value>
   </data>
   <data name="DestinosNoDisponibles" xml:space="preserve">
     <value>Validar para otros Centros no está disponible todavía.</value>
@@ -88,13 +88,13 @@
     <value>Sin lectura con IA</value>
   </data>
   <data name="SinPaginasConDescarga" xml:space="preserve">
-    <value>El documento no se puede mostrar. Descárgalo para revisarlo.</value>
+    <value>No se ha podido mostrar el documento. Descárgalo para revisarlo.</value>
   </data>
   <data name="SinPaginasNiDescarga" xml:space="preserve">
     <value>El documento todavía no se puede mostrar ni descargar aquí.</value>
   </data>
   <data name="SinPropuesta" xml:space="preserve">
-    <value>Descarga el documento y comprueba los datos.</value>
+    <value>Revisa el documento y comprueba los datos.</value>
   </data>
   <data name="TipoFueraDeCatalogo" xml:space="preserve">
     <value>«{0}» no está en tu catálogo de tipos de documento: no se puede registrar el veredicto todavía.</value>
@@ -731,5 +731,20 @@
   </data>
   <data name="RegistradaSinAplicar" xml:space="preserve">
     <value>Todavía sin aplicar: puedes deshacerlo hasta que acabe la cuenta atrás.</value>
+  </data>
+  <data name="VisorCargando" xml:space="preserve">
+    <value>Cargando documento…</value>
+  </data>
+  <data name="VisorVerCertificado" xml:space="preserve">
+    <value>Ver certificado</value>
+  </data>
+  <data name="VisorCertificadoSinAbrir" xml:space="preserve">
+    <value>El certificado no se muestra hasta que lo abras. Revísalo y elige después su conclusión.</value>
+  </data>
+  <data name="VisorVolver" xml:space="preserve">
+    <value>Volver a la decisión</value>
+  </data>
+  <data name="VisorAtajos" xml:space="preserve">
+    <value>Con el foco dentro del documento, estos atajos no responden. Pulsa Tab hasta salir del documento y elige «Volver a la decisión».</value>
   </data>
 </root>
