@@ -92,6 +92,9 @@ public class ShellDesplazaContenidoTests
         if (Valor(DeclaracionesSinMedia(css, ".area-principal"), "min-height") != "0")
             defectos.Add(".area-principal no deja encoger la columna (min-height: 0)");
 
+        if (Valor(DeclaracionesSinMedia(css, ".area-cuerpo"), "min-height") != "0")
+            defectos.Add(".area-cuerpo no deja encoger la fila del panel y el contenido (min-height: 0)");
+
         var contenido = DeclaracionesSinMedia(css, ".contenido");
         if (Valor(contenido, "min-height") != "0")
             defectos.Add(".contenido no puede encoger por debajo de su contenido (min-height: 0)");
@@ -101,7 +104,7 @@ public class ShellDesplazaContenidoTests
 
         // Ningún @media (salvo print) puede tocar la altura ni el overflow de la cadena: un «arreglo para móvil» con
         // min-height: 100vh devolvería el desplazamiento al documento solo en ese ancho, y aquí nadie lo vería.
-        var eslabones = new[] { ".shell", ".area-principal", ".contenido" };
+        var eslabones = new[] { ".shell", ".area-principal", ".area-cuerpo", ".contenido" };
         foreach (var r in Analizar(css).Where(r => r.Media is not null && r.Media != "@media print"))
         {
             if (!r.Selector.Split(',').Any(s => eslabones.Contains(s.Trim()))) continue;
@@ -212,7 +215,7 @@ public class ShellDesplazaContenidoTests
     public void El_detector_ve_cada_eslabon_que_falta()
     {
         const string bueno = ".shell { display: flex; height: 100vh; height: 100dvh; } "
-            + ".area-principal { flex: 1; min-height: 0; } .contenido { flex: 1; min-height: 0; overflow-y: auto; }";
+            + ".area-principal { flex: 1; min-height: 0; } .area-cuerpo { flex: 1; min-height: 0; } .contenido { flex: 1; min-height: 0; overflow-y: auto; }";
 
         DefectosDeLaCadena(bueno).Should().BeEmpty();
         DefectosDeLaCadena(bueno.Replace("height: 100vh; height: 100dvh;", "min-height: 100vh;"))
@@ -221,6 +224,8 @@ public class ShellDesplazaContenidoTests
             .Should().Contain(d => d.Contains("vuelve a crecer"));
         DefectosDeLaCadena(bueno.Replace(".area-principal { flex: 1; min-height: 0; }", ".area-principal { flex: 1; }"))
             .Should().ContainSingle(d => d.StartsWith(".area-principal"));
+        DefectosDeLaCadena(bueno.Replace(".area-cuerpo { flex: 1; min-height: 0; }", ".area-cuerpo { flex: 1; }"))
+            .Should().ContainSingle(d => d.StartsWith(".area-cuerpo"));
         DefectosDeLaCadena(bueno.Replace(".contenido { flex: 1; min-height: 0;", ".contenido { flex: 1;"))
             .Should().ContainSingle(d => d.Contains("encoger por debajo"));
         DefectosDeLaCadena(bueno.Replace("overflow-y: auto;", string.Empty))

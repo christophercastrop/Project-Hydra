@@ -21,24 +21,33 @@ namespace CaeManager.Web.Components.Layout;
 /// pleno no abre (<see cref="PaginasExcluidasDelEncargo"/>): quien administra por ese encargo no ve la
 /// pestaña, porque la pantalla se la negaría. Solo puede ocultar, nunca mostrar.
 /// </param>
+/// <param name="ClaveDescripcion">Línea de ayuda bajo el rótulo; solo la pinta el panel lateral.</param>
+/// <param name="ClaveGrupo">Encabezado bajo el que se agrupa en el panel lateral.</param>
 public sealed record PestanaSeccionMenu(
     string Id,
     string ClaveRotulo,
     string Ruta,
     string Roles,
     Func<string, string?, bool> EstaActiva,
-    Type? Pagina = null);
+    Type? Pagina = null,
+    string? ClaveDescripcion = null,
+    string? ClaveGrupo = null);
 
 /// <summary>
 /// Una sección con pestañas (entrega de Design del 2026-10-17, <c>SECC</c> de <c>marco-talveg.js</c>):
 /// varias pantallas bajo una sola entrada del menú lateral.
 /// </summary>
 /// <param name="EnlaceId">La entrada del menú lateral bajo la que vive; de ella salen el grupo y las migas.</param>
+/// <param name="ConPanel">
+/// La sección se pinta como panel lateral junto al contenido (<c>PanelConfiguracion</c>) y no como barra bajo la
+/// cabecera; en las migas su nivel no es un enlace, porque no tiene una pantalla propia que abran todos sus roles.
+/// </param>
 public sealed record SeccionMenu(
     string Id,
     string ClaveRotulo,
     string EnlaceId,
-    IReadOnlyList<PestanaSeccionMenu> Pestanas);
+    IReadOnlyList<PestanaSeccionMenu> Pestanas,
+    bool ConPanel = false);
 
 /// <summary>Una sección con las pestañas que ve quien mira, y cuál es la actual.</summary>
 public sealed record SeccionVisible(SeccionMenu Seccion, IReadOnlyList<PestanaVisible> Pestanas);
@@ -77,6 +86,9 @@ public static class CatalogoSeccionesMenu
     /// <summary>Id de la sección Documentos: ya no tiene barra de pestañas (PR8); <c>BarraSeccion</c> no la pinta y el catálogo solo sirve a migas y menú lateral.</summary>
     internal const string IdSeccionDocumentos = "documentos";
 
+    /// <summary>Id de la sección «Configuración» de la validación de contratistas: panel lateral, no barra.</summary>
+    internal const string IdSeccionConfiguracionValidacion = "configuracion-validacion";
+
     private static bool EsRuta(string ruta, string destino) =>
         ruta.Equals(destino, StringComparison.OrdinalIgnoreCase)
         || ruta.StartsWith(destino + "/", StringComparison.OrdinalIgnoreCase);
@@ -104,6 +116,25 @@ public static class CatalogoSeccionesMenu
             new("documentos-revision-ia", "MenuSubDocumentosRevisionIa", "documentos/revision-ia", RolesDeRevisionIa,
                 EsRevisionIa),
         ]),
+
+        // «Configuración» de la validación de contratistas (lienzo «Inbound · Configuración», 2026-12-24): reúne bajo una
+        // sola entrada del menú lo que se pide, para qué contratos y en qué Centros, y quién entra. Cada apartado lleva
+        // los roles de su pantalla. «Usuarios» nunca queda activo aquí: al abrirlo se está en la sección Equipo.
+        new(IdSeccionConfiguracionValidacion, "SeccionConfiguracionValidacion", "inbound-configuracion",
+        [
+            new("configuracion-requisitos", "SeccionRequisitos", "inbound/plantillas", RolesDeRevisionIa,
+                (ruta, _) => EsRuta(ruta, "inbound/plantillas"),
+                ClaveDescripcion: "SeccionRequisitosDescripcion", ClaveGrupo: "SeccionGrupoQueSePide"),
+            new("configuracion-contratos", "SeccionContratosAcceso", "inbound/contratos", RolesDeIncidencias,
+                (ruta, _) => EsRuta(ruta, "inbound/contratos"),
+                ClaveDescripcion: "SeccionContratosAccesoDescripcion", ClaveGrupo: "SeccionGrupoQueSePide"),
+            new("configuracion-centros", "SeccionCentrosValidacion", "inbound/centros", RolesDeIncidencias,
+                (ruta, _) => EsRuta(ruta, "inbound/centros"),
+                ClaveDescripcion: "SeccionCentrosValidacionDescripcion", ClaveGrupo: "SeccionGrupoQueSePide"),
+            new("configuracion-usuarios", "SeccionUsuarios", "usuarios", RolesDeUsuarios,
+                (_, _) => false,
+                ClaveDescripcion: "SeccionUsuariosDescripcion", ClaveGrupo: "SeccionGrupoQuienEntra"),
+        ], ConPanel: true),
 
         // Equipo: Usuarios y Roles. El enlace del menú es «usuarios» (Administración) o «usuarios-equipo»
         // (Coordinador CAE); la sección cuelga del primero, que es el que da el grupo a las migas.
