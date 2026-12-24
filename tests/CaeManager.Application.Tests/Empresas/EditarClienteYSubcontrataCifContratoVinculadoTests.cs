@@ -70,6 +70,27 @@ public class EditarClienteYSubcontrataCifContratoVinculadoTests
         empresa.Cif.Should().Be(CifActual);
     }
 
+    // Con el contrato suspendido los límites no se pueden cambiar: proponerlo sin decir el primer paso no lleva a ninguna parte.
+    [Theory]
+    [InlineData("es-ES", "suspendido", "reanudarlo")]
+    [InlineData("ca-ES", "suspès", "repren")]
+    public void Los_avisos_que_proponen_cambiar_el_limite_dicen_que_antes_hay_que_reanudar_el_contrato(
+        string idioma, string estado, string paso)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(idioma);
+
+            DuplicadosEmpresa.ErrorCifSuperaLimite().Mensaje.Should().Contain(estado).And.Contain(paso);
+            DuplicadosEmpresa.ErrorCifDeSubcontratistaConLimite().Mensaje.Should().Contain(estado).And.Contain(paso);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
     [Theory]
     [InlineData(Cliente)]
     [InlineData(Subcontrata)]

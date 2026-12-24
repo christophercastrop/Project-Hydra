@@ -14,7 +14,7 @@ public class PlazasAlRestaurarTrabajador(
     IConsentimientoLecturaQueryContext asignaciones, ILectorContratosVinculadosTec contratosVinculados) : IReglaAlRestaurarTrabajador
 {
     private static readonly Error SinPlaza = Error.Crear("Trabajador.SinPlazaAlRestaurar",
-        "No se puede restaurar este Trabajador: sigue asignado a un contrato de acceso en el que su empresa ya ha llegado a su límite. Retira antes de ese contrato a otro Trabajador de la misma empresa o pide al Cliente de ese contrato que suba el límite.");
+        "No se puede restaurar este Trabajador: sigue asignado a un contrato de acceso en el que su empresa ya ha llegado a su límite. Retira antes de ese contrato a otro Trabajador de la misma empresa o pide al Cliente de ese contrato que suba el límite; si el contrato está suspendido, antes tiene que reanudarlo.");
 
     public async Task<Result> ComprobarAsync(Guid trabajadorId, CancellationToken cancellationToken)
     {
