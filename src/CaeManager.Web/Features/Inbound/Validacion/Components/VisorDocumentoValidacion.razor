@@ -56,7 +56,7 @@
     private enum Estado { SinAbrir, Preparando, Cargando, Visible, Fallo }
 
     /// <summary>Lo que se espera a que el servidor empiece a entregar antes de decir que no se ha podido.</summary>
-    internal static readonly TimeSpan PlazoDeCarga = TimeSpan.FromSeconds(30);
+    public static readonly TimeSpan PlazoDeCarga = TimeSpan.FromSeconds(30);
 
     private readonly Guid _visor = Guid.NewGuid();
     private readonly CancellationTokenSource _plazo = new();
