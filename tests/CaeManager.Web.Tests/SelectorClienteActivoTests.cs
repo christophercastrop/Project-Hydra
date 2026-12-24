@@ -1066,7 +1066,7 @@ public class SelectorClienteActivoTests : BunitContext
         var sinPapel = Guid.NewGuid();
         DosPapelesSobreNorte();
         _lista = [.. _lista, Gestionado(sinPapel, "Empresa Este")];
-        _listaPorPapel = [.. _listaPorPapel, Gestionado(sinPapel, "Empresa Este")];
+        _listaPorPapel = [.. _listaPorPapel!, Gestionado(sinPapel, "Empresa Este")];
         var cut = Renderizar(seleccionado: Sur);
         await Abrir(cut);
 

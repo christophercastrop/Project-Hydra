@@ -183,7 +183,7 @@ public partial class SelectorClienteActivo
         && _entradas.Any(c => !c.EsOrigen && c.Servicio == CaeManager.Domain.Operaciones.ServicioCae.Outbound)
         && _entradas.Any(c => !c.EsOrigen && c.Servicio == CaeManager.Domain.Operaciones.ServicioCae.Inbound);
 
-    /// <summary>Acredita, Valida y, al final sin título, las entradas sin papel.</summary>
+    /// <summary>Primero, sin título, las entradas sin papel; después los grupos Acredita y Valida.</summary>
     private IEnumerable<(CaeManager.Domain.Operaciones.ServicioCae? Papel, IReadOnlyList<ClienteAutorizadoDto> Clientes)> GruposPorPapel
     {
         get
