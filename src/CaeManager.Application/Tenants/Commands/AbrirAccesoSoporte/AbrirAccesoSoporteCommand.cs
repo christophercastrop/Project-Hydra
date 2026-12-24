@@ -17,9 +17,7 @@ namespace CaeManager.Application.Tenants.Commands.AbrirAccesoSoporte;
 /// responde el cliente. Ese par es lo que permite responder después "entramos
 /// del día X al Y por la incidencia Z".
 ///
-/// La ventana es de una sola persona: abrirla retira todas las filas vivas de la
-/// delegación y deja solo la de quien abre. Mientras otra persona tenga la suya
-/// vigente, no se abre.
+/// Abrir y cerrar la ventana retiran las filas de las demás personas.
 /// </summary>
 /// <summary>
 /// <paramref name="Rol"/> es con qué permisos se entra en los datos del Tenant
@@ -166,7 +164,7 @@ public class AbrirAccesoSoporteCommandHandler(
         if (delegacion is null)
             return Result.Fallo(NoEncontrada);
 
-        var filasVivas = await asignacionRepositorio.ObtenerVivasPorDelegacionAsync(delegacion.Id, cancellationToken);
+        var filasVivas = await asignacionRepositorio.ObtenerVivasDelAccesoAsync(delegacion.Id, cancellationToken);
 
         // La hora se toma con el bloqueo ya conseguido: la espera puede haber
         // consumido lo que quedaba de la ventana anterior.

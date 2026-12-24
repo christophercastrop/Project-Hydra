@@ -83,7 +83,7 @@ public class CerrarAccesoSoporteCommandHandler(
         // Desactivar la delegación ya corta el acceso. Se retiran también sus
         // filas vivas, sean de quien sean: la ventana siguiente empieza sin
         // ninguna y quien la abra crea la suya.
-        foreach (var fila in await asignacionRepositorio.ObtenerVivasPorDelegacionAsync(delegacion.Id, cancellationToken))
+        foreach (var fila in await asignacionRepositorio.ObtenerVivasDelAccesoAsync(delegacion.Id, cancellationToken))
             asignacionRepositorio.Eliminar(fila);
 
         registroRepositorio.Agregar(RegistroActividadSoporte.PorViaHeredada(

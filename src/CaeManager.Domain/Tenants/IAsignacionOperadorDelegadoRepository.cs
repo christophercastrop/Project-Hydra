@@ -15,7 +15,7 @@ public interface IAsignacionOperadorDelegadoRepository
     /// lee después de <see cref="IDelegacionTenantRepository.BloquearYReleerAsync"/>, para ver las que otro
     /// comando acaba de confirmar.
     /// </summary>
-    Task<IReadOnlyList<AsignacionOperadorDelegado>> ObtenerVivasPorDelegacionAsync(
+    Task<IReadOnlyList<AsignacionOperadorDelegado>> ObtenerVivasDelAccesoAsync(
         Guid delegacionTenantId, CancellationToken cancellationToken = default);
 
     void Agregar(AsignacionOperadorDelegado asignacion);

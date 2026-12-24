@@ -89,6 +89,22 @@ public class VentanaDeSoporteDeUnaSolaPersonaTests
     }
 
     [Fact]
+    public async Task Una_fila_propia_anterior_a_la_ventana_vigente_no_la_hace_propia()
+    {
+        var filaDeB = new AsignacionOperadorDelegado(_soporte.Id, _personaB, "Consulta");
+        _asignaciones.Agregar(filaDeB);
+        _soporte.ActivarParaSoporte(
+            "Incidencia de prueba", filaDeB.CreadoEnUtc.AddHours(2), filaDeB.CreadoEnUtc.AddTicks(1));
+        _asignaciones.Agregar(new AsignacionOperadorDelegado(_soporte.Id, _personaA, "Consulta"));
+
+        var resultado = await AbrirAsync(_personaB);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Soporte.VentanaDeOtraPersona", "la ventana vigente la abrió A, después de esa fila");
+        _unidad.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
     public async Task La_misma_persona_no_prorroga_su_ventana_vigente_y_la_reabre_cuando_caduca()
     {
         VentanaVigenteDe(_personaA);

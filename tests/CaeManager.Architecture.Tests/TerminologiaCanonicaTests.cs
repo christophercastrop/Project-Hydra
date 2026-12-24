@@ -548,7 +548,11 @@ public class TerminologiaCanonicaTests
         // 412 → 413 (2026-12-24, acceso de Soporte TALVEG solo en lectura): PropositoDelegacion.Soporte en
         // CurrentUserService.ResolverRolViaHeredadaAsync, que fija el rol efectivo por el propósito. Es el enum de dominio
         // que ya existe, sin nombre canónico; renombrarlo es un incremento propio.
-        ["Delegacion"] = 413,
+        // 413 → 415 (2026-12-24, filas del acceso de Soporte TALVEG): +2 usos de DelegacionTenantId, que ya existía, ningún
+        // nombre nuevo con el término. AbrirAccesoSoporteCommand y CerrarAccesoSoporteCommand bloquean y releen por ese Id
+        // (+3) y dejan de llamar a ObtenerPorDelegacionYUsuarioAsync (−2), y AsignacionOperadorDelegadoRepository filtra por él
+        // en ObtenerVivasDelAccesoAsync (+1). Baja con la migración de DelegacionTenant, que es un incremento propio.
+        ["Delegacion"] = 415,
         // 72 (antes 71): el selector de empresa gestionada también se ofrece en el cajón de navegación
         // móvil (NavegacionMovil), que bajo 1024 px es la única forma de alcanzarlo. Es un segundo
         // anfitrión del mismo componente, no un identificador nuevo; el renombrado sigue siendo un

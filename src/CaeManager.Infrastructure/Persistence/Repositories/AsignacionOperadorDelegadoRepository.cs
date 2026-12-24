@@ -17,7 +17,7 @@ public class AsignacionOperadorDelegadoRepository(CaeManagerDbContext dbContext)
         dbContext.AsignacionesOperadorDelegado.FirstOrDefaultAsync(
             a => a.DelegacionTenantId == delegacionTenantId && a.UsuarioId == usuarioId, cancellationToken);
 
-    public async Task<IReadOnlyList<AsignacionOperadorDelegado>> ObtenerVivasPorDelegacionAsync(
+    public async Task<IReadOnlyList<AsignacionOperadorDelegado>> ObtenerVivasDelAccesoAsync(
         Guid delegacionTenantId, CancellationToken cancellationToken = default) =>
         await dbContext.AsignacionesOperadorDelegado
             .Where(a => a.DelegacionTenantId == delegacionTenantId)
