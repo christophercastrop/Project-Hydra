@@ -290,6 +290,31 @@ public class KpisDashboardConPendientesTests
         kpis.TasaCumplimientoDocumental.Should().Be(0);
     }
 
+    /// <summary>
+    /// Un documento que se acerca al vencimiento que le pone un Centro solo puede bajar la tasa. Con uno sin confirmar es donde podría
+    /// subir: si la fecha del Centro lo pusiera al día, entraría en el numerador justo al empezar a avisar.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 100)]
+    [InlineData(false, 50)]
+    public async Task Acercarse_al_vencimiento_en_un_Centro_nunca_sube_el_porcentaje(bool conFechaPropia, int tasaLejos)
+    {
+        var tasas = new List<int>();
+        foreach (var dias in new[] { 60, 31, 30, 8, 7, 1, 0, -1 })
+        {
+            var (mundo, tipo, _, _) = ConCentroQueAdelanta();
+            VenceEnElCentro(mundo, tipo, dias,
+                conFechaPropia ? VigenciaDocumento.VenceEl(DiaDeNegocio.Hoy().AddYears(1)) : VigenciaDocumento.SinConfirmar);
+            mundo.DocumentoDe(mundo.TrabajadoresContexto.ListaTrabajadores[0], mundo.Tipo(RequisitoDocumental.Si, nombre: "Sin periodicidad"));
+            tasas.Add((await Handler(mundo, new AlcanceDatosServiceFalso()).Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None))
+                .TasaCumplimientoDocumental);
+        }
+
+        tasas.Should().BeInDescendingOrder();
+        tasas[0].Should().Be(tasaLejos);
+        tasas[^1].Should().Be(50, "ya vencido en el Centro, uno de los dos no está al día");
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
