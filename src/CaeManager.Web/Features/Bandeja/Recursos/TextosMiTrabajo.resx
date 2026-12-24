@@ -171,6 +171,9 @@
   <data name="QuitarFiltros" xml:space="preserve">
     <value>Quitar filtros</value>
   </data>
+  <data name="RechazoAnotadoEl" xml:space="preserve">
+    <value>Rechazo anotado el {0}</value>
+  </data>
   <data name="SinCliente" xml:space="preserve">
     <value>Sin Cliente</value>
   </data>

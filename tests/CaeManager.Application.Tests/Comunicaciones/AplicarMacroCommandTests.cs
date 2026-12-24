@@ -186,6 +186,85 @@ public class AplicarMacroCommandTests
         ambiguo.Valor.Should().EndWith("{{fecha de la visita}}");
     }
 
+    [Theory]
+    [InlineData("B10380186", true, true, "B10380186|20/10/2026|22/10/2026")]
+    [InlineData(null, true, true, "{{CIF de la Empresa}}|20/10/2026|22/10/2026")]
+    [InlineData("B10380186", false, true, "{{CIF de la Empresa}}|20/10/2026|22/10/2026")]
+    [InlineData("B10380186", true, false, "B10380186|{{fecha de la visita}}|{{fin de la visita}}")]
+    public async Task Rellena_el_CIF_y_el_fin_de_la_visita_y_deja_por_rellenar_lo_que_no_consta_o_no_es_de_la_cartera(
+        string? cif, bool empresaEnCartera, bool centroEnCartera, string esperado)
+    {
+        var empresa = new Empresa("Empresa Norte", cif);
+        var destinataria = new Empresa("Empresa Sur");
+        _empresas.ListaEmpresas.AddRange([empresa, destinataria]);
+        var centro = new CaeManager.Domain.Centros.Centro(destinataria.Id, empresa.Id, "Centro de trabajo");
+        _centros.ListaCentros.Add(centro);
+        var conversacion = new Conversacion("Visita", clienteId: destinataria.Id);
+        var macro = new MacroRespuesta("Primera petición", "{{CIF de la Empresa}}|{{fecha de la visita}}|{{fin de la visita}}");
+        _comunicaciones.ListaConversaciones.Add(conversacion);
+        _comunicaciones.ListaMacrosRespuesta.Add(macro);
+        _comunicaciones.ListaParticipantesConversacion.Add(
+            new(conversacion.Id, "empresa@example.com", RolParticipante.Para, TipoParticipanteOrigen.Empresa, empresa.Id));
+        var visita = new Visita(centro.Id, new(2026, 10, 20), new(2026, 10, 22), null);
+        _visitas.Lista.Add(visita);
+        _comunicaciones.ListaEventosConversacion.Add(new(conversacion.Id, TipoEventoConversacion.VisitaCreada, visita.Id, DateTime.UtcNow));
+        // La Empresa sigue siendo visible en lectura: lo que decide es la cartera de gestión.
+        List<Guid> empresasEnCartera = empresaEnCartera ? [empresa.Id] : [];
+        List<Guid> centrosEnCartera = centroEnCartera ? [centro.Id] : [];
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [destinataria.Id],
+            trabajadorIdsVisibles: [], centroIdsVisibles: centrosEnCartera, empresaIdsVisibles: [empresa.Id],
+            empresaIdsParaGestion: empresasEnCartera, centroIdsParaGestion: centrosEnCartera);
+
+        var resultado = await Handler(alcance).Handle(new(conversacion.Id, macro.Id), CancellationToken.None);
+
+        resultado.Valor.Should().Be(esperado);
+    }
+
+    [Theory]
+    [InlineData("B10380186")]
+    [InlineData("12345678Z")]
+    public async Task Rellena_el_CIF_de_la_Empresa_a_la_que_esta_anclado_el_hilo(string identificacion)
+    {
+        var empresa = new Empresa("Empresa Norte", identificacion);
+        _empresas.ListaEmpresas.Add(empresa);
+        var conversacion = new Conversacion("Consulta", empresaId: empresa.Id);
+        var macro = new MacroRespuesta("Primera petición", "{{CIF de la Empresa}}");
+        _comunicaciones.ListaConversaciones.Add(conversacion);
+        _comunicaciones.ListaMacrosRespuesta.Add(macro);
+
+        var resultado = await Handler().Handle(new(conversacion.Id, macro.Id), CancellationToken.None);
+
+        resultado.Valor.Should().Be(identificacion);
+    }
+
+    [Fact]
+    public async Task Con_varias_Empresas_o_varias_visitas_en_el_hilo_no_elige_CIF_ni_fin_de_la_visita()
+    {
+        var una = new Empresa("Empresa Norte", "B10380186");
+        var otra = new Empresa("Empresa Este", "B10380194");
+        var destinataria = new Empresa("Empresa Sur");
+        _empresas.ListaEmpresas.AddRange([una, otra, destinataria]);
+        var centro = new CaeManager.Domain.Centros.Centro(destinataria.Id, una.Id, "Centro de trabajo");
+        _centros.ListaCentros.Add(centro);
+        var conversacion = new Conversacion("Visita", clienteId: destinataria.Id);
+        var macro = new MacroRespuesta("Primera petición", "{{CIF de la Empresa}}|{{fin de la visita}}");
+        _comunicaciones.ListaConversaciones.Add(conversacion);
+        _comunicaciones.ListaMacrosRespuesta.Add(macro);
+        _comunicaciones.ListaParticipantesConversacion.AddRange([
+            new(conversacion.Id, "norte@example.com", RolParticipante.Para, TipoParticipanteOrigen.Empresa, una.Id),
+            new(conversacion.Id, "este@example.com", RolParticipante.Para, TipoParticipanteOrigen.Empresa, otra.Id)]);
+        foreach (var dia in new[] { 20, 21 })
+        {
+            var visita = new Visita(centro.Id, new(2026, 10, dia), new(2026, 10, 22), null);
+            _visitas.Lista.Add(visita);
+            _comunicaciones.ListaEventosConversacion.Add(new(conversacion.Id, TipoEventoConversacion.VisitaCreada, visita.Id, DateTime.UtcNow));
+        }
+
+        var resultado = await Handler().Handle(new(conversacion.Id, macro.Id), CancellationToken.None);
+
+        resultado.Valor.Should().Be("{{CIF de la Empresa}}|{{fin de la visita}}");
+    }
+
     [Fact]
     public async Task Aplicar_rellena_el_Cliente_empresarial_y_registra_la_plantilla_sin_enviar_mensajes()
     {

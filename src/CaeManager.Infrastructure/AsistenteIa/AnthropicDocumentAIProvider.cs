@@ -47,7 +47,7 @@ public class AnthropicDocumentAIProvider(
         adicional, sin explicaciones, sin bloques de código markdown — solo
         el objeto JSON, con exactamente estos campos:
 
-        {"tipoDetectado": "...", "campos": {"fechaEmision": "YYYY-MM-DD" o ausente, "fechaVencimiento": "YYYY-MM-DD" o ausente, "tieneFirma": "true"/"false" o ausente, "nombreDocumento": "..." o ausente, "nombreEmpresa": "..." o ausente, "cifEmpresa": "..." o ausente, "rolEmpresa": "principal"/"subcontratada" o ausente, "nombreTrabajador": "..." o ausente, "documentoIdentidadTrabajador": "..." o ausente, "tipoCertificacion": "..." o ausente, "articuloLey": "..." o ausente, "especificoPuestoTrabajo": "true"/"false" o ausente, "nombreDeCampo": "valor", ...}, "esDocumentoCae": true/false, "confianzaGeneral": 0-100, "notasValidacion": "..." o null}
+        {"tipoDetectado": "...", "campos": {"fechaEmision": "YYYY-MM-DD" o ausente, "fechaVencimiento": "YYYY-MM-DD" o ausente, "tieneFirma": "true"/"false" o ausente, "nombreDocumento": "..." o ausente, "nombreEmpresa": "..." o ausente, "cifEmpresa": "..." o ausente, "rolEmpresa": "principal"/"subcontratada" o ausente, "nombreTrabajador": "..." o ausente, "documentoIdentidadTrabajador": "..." o ausente, "nombreEmpleador": "..." o ausente, "identificadorFiscalEmpleador": "..." o ausente, "tipoCertificacion": "..." o ausente, "articuloLey": "..." o ausente, "especificoPuestoTrabajo": "true"/"false" o ausente, "nombreDeCampo": "valor", ...}, "esDocumentoCae": true/false, "confianzaGeneral": 0-100, "notasValidacion": "..." o null}
 
         Reglas:
         - "fechaEmision"/"fechaVencimiento" (si aparecen explícitas, formato
@@ -78,6 +78,18 @@ public class AnthropicDocumentAIProvider(
           completo y número de documento de identidad (DNI, NIE o
           pasaporte, tal cual aparece, sin normalizar el formato) del
           trabajador al que se refiere el documento, si aplica.
+        - "nombreEmpleador"/"identificadorFiscalEmpleador": razón social e
+          identificación fiscal de la empresa que el documento presenta
+          como empleadora de ese trabajador (la empresa a la que
+          pertenece), copiadas tal cual aparecen. No es empleadora la
+          entidad que emite, firma o imparte (centro de formación,
+          servicio de prevención, servicio médico, mutua, organismo
+          público) ni el cliente o contratista principal para el que se
+          presta el servicio, salvo que el documento diga que el
+          trabajador es su empleado. Si el documento no dice quién es la
+          empleadora, omite los dos campos: no la deduzcas. El número
+          personal o de identidad del trabajador (por ejemplo, el número
+          personal de un A1) nunca va en "identificadorFiscalEmpleador".
         - "tipoCertificacion": solo si el documento es una certificación o
           acreditación de formación (p. ej. "trabajo en altura", "espacios
           confinados", "plataformas elevadoras"), indica de qué tipo.

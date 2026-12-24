@@ -69,6 +69,11 @@ public partial class BotonCopiar : ComponentBase, IAsyncDisposable
     // El texto localizado se pide solo al avisar: quien pinta el botón no necesita registrar la localización.
     [Inject] private IServiceProvider Servicios { get; set; } = default!;
 
+    private static readonly TimeSpan DuracionConfirmacion = TimeSpan.FromMilliseconds(1600);
+
+    // Opcional, como en BotonConEspera: quien pinta el botón no necesita registrar un reloj.
+    private TimeProvider Reloj => Servicios.GetService(typeof(TimeProvider)) as TimeProvider ?? TimeProvider.System;
+
     private IJSObjectReference? _modulo;
     private bool _copiado;
     private CancellationTokenSource? _confirmacion;
@@ -132,7 +137,7 @@ public partial class BotonCopiar : ComponentBase, IAsyncDisposable
     {
         try
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(1600), token);
+            await Task.Delay(DuracionConfirmacion, Reloj, token);
             await InvokeAsync(() =>
             {
                 if (token.IsCancellationRequested) return;

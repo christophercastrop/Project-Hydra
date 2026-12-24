@@ -23,6 +23,12 @@ public class RouterExtraccionMetadatosDocumentoIaService(IDocumentAIRouterServic
     /// <summary>El nombre completo del trabajador que pide el prompt de <c>AnthropicDocumentAIProvider</c>.</summary>
     internal const string ClaveNombreTrabajador = "nombreTrabajador";
 
+    /// <summary>El empleador del trabajador que pide el mismo prompt; no es <c>nombreEmpresa</c>, que puede ser quien emite el documento.</summary>
+    internal const string ClaveNombreEmpleador = "nombreEmpleador";
+
+    /// <summary>Ver <see cref="ClaveNombreEmpleador"/>.</summary>
+    internal const string ClaveIdentificadorEmpleador = "identificadorFiscalEmpleador";
+
     public async Task<Result<MetadatosDocumentoExtraidosDto>> ExtraerAsync(
         byte[] contenidoPdf, string nombreTipoDocumento, Guid? documentoId = null, CancellationToken cancellationToken = default)
     {
@@ -41,8 +47,12 @@ public class RouterExtraccionMetadatosDocumentoIaService(IDocumentAIRouterServic
             resultado.Valor.NotasValidacion,
             resultado.Valor.Contraste,
             resultado.Valor.PaginasSinLeer,
-            campos.GetValueOrDefault(ClaveNombreTrabajador) is { } nombre && !string.IsNullOrWhiteSpace(nombre) ? nombre.Trim() : null));
+            LeerTexto(campos.GetValueOrDefault(ClaveNombreTrabajador)),
+            LeerTexto(campos.GetValueOrDefault(ClaveNombreEmpleador)),
+            LeerTexto(campos.GetValueOrDefault(ClaveIdentificadorEmpleador))));
     }
+
+    private static string? LeerTexto(string? valor) => string.IsNullOrWhiteSpace(valor) ? null : valor.Trim();
 
     private static DateOnly? ParsearFecha(string? valor) =>
         !string.IsNullOrWhiteSpace(valor) && DateOnly.TryParse(valor, out var fecha) ? fecha : null;
