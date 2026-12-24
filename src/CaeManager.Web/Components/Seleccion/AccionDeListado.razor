@@ -16,7 +16,7 @@
 @code {
     [Parameter, EditorRequired] public ListadoConSeleccion Listado { get; set; }
 
-    /// <summary>Se dispara cuando la acción se ha hecho, con las filas a las que se hizo: la página suelta esas y solo esas.</summary>
+    /// <summary>Se dispara al terminar la acción, con las filas para las que se pidió: la página suelta esas y conserva las que se marcaron después.</summary>
     [Parameter] public EventCallback<IReadOnlyCollection<Guid>> OnTerminada { get; set; }
 
     /// <summary>El texto del botón; nulo si ningún módulo registra la acción, y entonces no hay botón.</summary>

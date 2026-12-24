@@ -24,6 +24,6 @@ public partial class TrabajadoresListaGen2Tests
 
         await RecorridoReclamarSeleccion.ComprobarAsync(
             cut, Services.GetRequiredService<NavigationManager>(), r => mediador.Retener = r, mediador.Enviadas,
-            OrigenSeleccionReclamacion.Trabajadores, typeof(ObtenerTrabajadoresQuery), trabajador.Dto.Id, "Ana Gil Soto", "Luis Mora Rey", conEscritura, conAccion);
+            OrigenSeleccionReclamacion.Trabajadores, typeof(ObtenerTrabajadoresQuery), trabajador.Dto.Id, "Ana Gil Soto", "Luis Mora Rey", conEscritura, conAccion, seleccionSinEscritura: false);
     }
 }

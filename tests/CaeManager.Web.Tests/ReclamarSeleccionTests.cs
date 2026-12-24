@@ -43,11 +43,13 @@ public class ReclamarSeleccionTests : BunitContext
     private sealed class Mediador : IMediator
     {
         public List<ObtenerLoteReclamacionDeSeleccionQuery> Consultas { get; } = [];
+        public CancellationToken Token { get; private set; }
         public Func<Task<IReadOnlyList<LoteReclamacionAgrupadoDto>>> Lotes { get; set; } = () => Task.FromResult<IReadOnlyList<LoteReclamacionAgrupadoDto>>([]);
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             Consultas.Add((ObtenerLoteReclamacionDeSeleccionQuery)(object)request);
+            Token = cancellationToken;
             return (TResponse)await Lotes();
         }
 
@@ -161,6 +163,30 @@ public class ReclamarSeleccionTests : BunitContext
 
         _mediador.Consultas.Should().BeEmpty();
         Avisos().Should().Equal("Puedes reclamar hasta 100 filas a la vez. Desmarca algunas e inténtalo de nuevo.");
+
+        _seleccionados.Remove(_seleccionados.First());
+        await AbrirAsync(cut);
+        _mediador.Consultas.Should().ContainSingle().Which.Ids.Should().HaveCount(100);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_la_pagina_se_retira_con_la_consulta_en_vuelo_la_cancela_y_no_dice_nada(bool falla)
+    {
+        var retenida = new TaskCompletionSource<IReadOnlyList<LoteReclamacionAgrupadoDto>>();
+        _mediador.Lotes = () => retenida.Task;
+        var pendiente = AbrirAsync(Montar(ListadoConSeleccion.Trabajadores, Guid.NewGuid()));
+        _mediador.Token.IsCancellationRequested.Should().BeFalse();
+
+        await DisposeComponentsAsync();
+        _mediador.Token.IsCancellationRequested.Should().BeTrue();
+        if (falla) retenida.SetException(new InvalidOperationException("sin base de datos"));
+        else retenida.SetResult([]);
+        await pendiente;
+
+        Avisos().Should().BeEmpty();
+        _enviados.Should().Be(0);
     }
 
     [Theory]
@@ -277,6 +303,70 @@ public class ReclamarSeleccionTests : BunitContext
         _seleccionados.Should().Equal(luis);
     }
 
+    [Fact]
+    public async Task Con_el_cajon_abierto_no_se_abre_otro_ni_se_repite_la_consulta()
+    {
+        Devuelve(Lote(Guid.NewGuid(), Guid.NewGuid()));
+        var cut = Montar(ListadoConSeleccion.Centros, Guid.NewGuid());
+        await AbrirAsync(cut);
+        var cajon = cut.FindComponent<DrawerReclamacionLote>().Instance;
+
+        await AbrirAsync(cut);
+
+        _mediador.Consultas.Should().ContainSingle();
+        cut.FindComponent<DrawerReclamacionLote>().Instance.Should().BeSameAs(cajon);
+    }
+
+    [Fact]
+    public async Task Al_enviar_un_lote_de_varios_y_cerrar_se_sueltan_todas_las_filas_pedidas()
+    {
+        Guid ana = Guid.NewGuid(), luis = Guid.NewGuid(), sinNada = Guid.NewGuid();
+        Devuelve(Lote(Guid.NewGuid(), ana), Lote(Guid.NewGuid(), luis));
+        var cut = Montar(ListadoConSeleccion.Trabajadores, ana, luis, sinNada);
+
+        await AbrirAsync(cut);
+        var cajon = cut.FindComponent<DrawerReclamacionLote>().Instance;
+        await cut.InvokeAsync(() => cajon.OnReclamacionEnviada.InvokeAsync());
+        _seleccionados.Should().HaveCount(3, "queda otro lote por revisar");
+        await cut.InvokeAsync(() => cajon.VisibleChanged.InvokeAsync(false));
+
+        _enviados.Should().Be(1);
+        _seleccionados.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_envio_que_termina_con_su_cajon_ya_cerrado_no_toca_el_que_se_abrio_despues()
+    {
+        Devuelve(Lote(Guid.NewGuid(), Guid.NewGuid()));
+        var cut = Montar(ListadoConSeleccion.Centros, Guid.NewGuid());
+        await AbrirAsync(cut);
+        var primero = cut.FindComponent<DrawerReclamacionLote>().Instance;
+        await cut.InvokeAsync(() => primero.VisibleChanged.InvokeAsync(false));
+        await AbrirAsync(cut);
+        var segundo = cut.FindComponent<DrawerReclamacionLote>().Instance;
+        segundo.Should().NotBeSameAs(primero);
+
+        await cut.InvokeAsync(() => primero.OnReclamacionEnviada.InvokeAsync());
+        await cut.InvokeAsync(() => primero.VisibleChanged.InvokeAsync(false));
+        cut.FindComponent<DrawerReclamacionLote>().Instance.Should().BeSameAs(segundo);
+
+        await cut.InvokeAsync(() => segundo.VisibleChanged.InvokeAsync(false));
+        _enviados.Should().Be(0, "en el segundo no se envió nada");
+        _seleccionados.Should().ContainSingle();
+    }
+
+    /// <summary>bUnit no calcula estilos: se mira la hoja. Sin <c>disabled</c>, el aspecto de botón ocupado lo pone la barra.</summary>
+    [Fact]
+    public void El_boton_ocupado_de_la_barra_se_ve_como_deshabilitado()
+    {
+        var dir = AppContext.BaseDirectory;
+        while (dir is not null && !File.Exists(Path.Combine(dir, "CaeManager.slnx")))
+            dir = Path.GetDirectoryName(dir);
+        var css = File.ReadAllText(Path.Combine(dir!, "src", "CaeManager.Web", "Components", "DesignSystem", "BarraAccionesLote.razor.css"));
+
+        css.Should().MatchRegex(@"\.barra-acciones-lote ::deep \.boton\[aria-disabled=""true""\]\s*\{[^}]*opacity:\s*0\.55;[^}]*pointer-events:\s*none;");
+    }
+
     /// <summary>Los listados pintan una sola acción: si otro módulo registra la suya, hay que decidir antes cómo conviven.</summary>
     [Fact]
     public void Entre_todos_los_modulos_de_la_aplicacion_hay_una_sola_accion_de_seleccion()
@@ -302,14 +392,23 @@ internal static class RecorridoReclamarSeleccion
 {
     /// <param name="consultaDeLista">La consulta con la que la página carga la lista.</param>
     /// <param name="otroNombre">Otra fila de la lista, que se marca con los lotes en vuelo.</param>
+    /// <param name="seleccionSinEscritura">Si la página ofrece «Selección múltiple» a quien no puede escribir (Trabajadores no).</param>
     public static async Task ComprobarAsync<TPagina>(
         IRenderedComponent<TPagina> cut, NavigationManager navegacion, Action<Func<object, Task<object>?>> retener, IEnumerable<object> enviadas,
-        OrigenSeleccionReclamacion origen, Type consultaDeLista, Guid id, string nombre, string otroNombre, bool conEscritura, bool conAccion) where TPagina : IComponent
+        OrigenSeleccionReclamacion origen, Type consultaDeLista, Guid id, string nombre, string otroNombre, bool conEscritura, bool conAccion, bool seleccionSinEscritura = true) where TPagina : IComponent
     {
         var respuesta = Task.FromResult<object>((IReadOnlyList<LoteReclamacionAgrupadoDto>)[ReclamarSeleccionTests.Lote(id, id)]);
         retener(p => p is ObtenerLoteReclamacionDeSeleccionQuery ? respuesta : null);
 
-        await cut.Find("header.cabecera-pagina button[aria-label='Selección múltiple']").ClickAsync(new MouseEventArgs());
+        var seleccion = cut.FindAll("header.cabecera-pagina button[aria-label='Selección múltiple']");
+        seleccion.Should().HaveCount(conEscritura || seleccionSinEscritura ? 1 : 0);
+        if (seleccion.Count == 0)
+        {
+            cut.FindAll("input[type=checkbox][aria-label^='Seleccionar']").Should().BeEmpty("sin escritura no se puede marcar ninguna fila");
+            cut.Markup.Should().NotContain("Reclamar documentación");
+            return;
+        }
+        await seleccion[0].ClickAsync(new MouseEventArgs());
         await Casilla(cut, nombre).ChangeAsync(new ChangeEventArgs { Value = true });
         if (!conEscritura)
         {

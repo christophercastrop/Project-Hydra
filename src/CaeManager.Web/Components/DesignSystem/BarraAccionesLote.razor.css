@@ -34,6 +34,13 @@
     }
 }
 
+/* La acción que prepara lo que va a abrir no lleva `disabled` mientras tanto (perdería el foco): se ve como el disabled de Boton y sin
+   su hover ni su active, que se fijan en :not(:disabled). Mismo criterio que «Reintentar» de BotonPaqueteEmpresa. */
+.barra-acciones-lote ::deep .boton[aria-disabled="true"] {
+    opacity: 0.55;
+    pointer-events: none;
+}
+
 /* Aparta la acción destructiva de «Cancelar» (D-29). */
 .barra-acciones-lote-separador {
     align-self: stretch;

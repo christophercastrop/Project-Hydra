@@ -19,11 +19,11 @@
 @inject ToastService ToastService
 @inject Microsoft.Extensions.Logging.ILogger<ReclamarSeleccion> Logger
 
-@if (_lotes is not null)
+@if (_apertura is { } apertura)
 {
-    <DrawerReclamacionLote Visible="true" VisibleChanged="CambiarVisibleAsync"
+    <DrawerReclamacionLote @key="apertura" Visible="true" VisibleChanged="visible => CambiarVisibleAsync(apertura, visible)"
                            AmbitosDisponibles="@(new[] { AmbitoAplicacion.Trabajador, AmbitoAplicacion.Empresa })"
-                           LotesIniciales="_lotes" OnReclamacionEnviada="AlEnviarse" />
+                           LotesIniciales="apertura.Lotes" OnReclamacionEnviada="() => apertura.Enviada = true" />
 }
 
 @code {
@@ -31,8 +31,8 @@
     [Parameter, EditorRequired] public ListadoConSeleccion Listado { get; set; }
 
     /// <summary>
-    /// Se dispara al cerrar el cajón si se envió algo, con las filas reclamadas: el momento de soltarlas, no antes (puede quedar otro
-    /// lote por revisar). Las que se marcaron mientras se preparaba no van en ella.
+    /// Se dispara al cerrar el cajón si se envió algún lote, con todas las filas que se pidieron al abrirlo, también las de los lotes
+    /// que no se enviaron: el momento de soltarlas, no antes (puede quedar otro lote por revisar). Las que se marcaron después no van.
     /// </summary>
     [Parameter] public EventCallback<IReadOnlyCollection<Guid>> OnTerminada { get; set; }
 
@@ -41,9 +41,18 @@
 
     private readonly CancellationTokenSource _ciclo = new();
     private bool _desechado;
-    private bool _enviado;
-    private IReadOnlyList<LoteReclamacionAgrupadoDto>? _lotes;
-    private IReadOnlyCollection<Guid> _reclamadas = [];
+    private Apertura? _apertura;
+
+    /// <summary>
+    /// Una apertura del cajón. Cada cajón avisa solo a la suya: si se cierra con un envío en curso, lo que ese envío diga al terminar
+    /// no cierra ni da por enviado el cajón que se abra después.
+    /// </summary>
+    private sealed class Apertura(IReadOnlyList<LoteReclamacionAgrupadoDto> lotes, IReadOnlyCollection<Guid> filas)
+    {
+        public IReadOnlyList<LoteReclamacionAgrupadoDto> Lotes { get; } = lotes;
+        public IReadOnlyCollection<Guid> Filas { get; } = filas;
+        public bool Enviada { get; set; }
+    }
 
     private OrigenSeleccionReclamacion Origen => Listado switch
     {
@@ -57,11 +66,11 @@
     /// <summary>
     /// Abre el cajón con los lotes de las filas marcadas, o avisa si no hay ninguno. <paramref name="seleccionados"/> es la
     /// selección viva de la página: si al volver la consulta alguna de las filas pedidas ya no está marcada, o
-    /// <paramref name="sigueVigente"/> dice que la lista se ha recargado, el cajón no se abre y se avisa.
+    /// <paramref name="sigueVigente"/> dice que la lista se ha recargado, el cajón no se abre y se avisa. Con el cajón ya abierto no hace nada.
     /// </summary>
     public async Task AbrirAsync(IReadOnlyCollection<Guid> seleccionados, Func<bool> sigueVigente)
     {
-        if (Preparando || _desechado || seleccionados.Count == 0)
+        if (Preparando || _desechado || _apertura is not null || seleccionados.Count == 0)
             return;
 
         if (seleccionados.Count > ObtenerLoteReclamacionDeSeleccionQueryValidator.MaximoDeFilas)
@@ -88,11 +97,7 @@
             }
 
             if (lotes.Count > 0)
-            {
-                _enviado = false;
-                _lotes = lotes;
-                _reclamadas = ids;
-            }
+                _apertura = new Apertura(lotes, ids);
 
             AvisarDeLoNoReclamable(ids, lotes);
         }
@@ -141,19 +146,14 @@
             ToastService.Mostrar(TextosReclamarSeleccion.Formato("FilasSinNada", sinNada, ids.Count), TonoToast.Advertencia);
     }
 
-    private void AlEnviarse() => _enviado = true;
-
-    private async Task CambiarVisibleAsync(bool visible)
+    private async Task CambiarVisibleAsync(Apertura apertura, bool visible)
     {
-        if (visible)
+        if (visible || !ReferenceEquals(_apertura, apertura))
             return;
 
-        _lotes = null;
-        if (_enviado)
-        {
-            _enviado = false;
-            await OnTerminada.InvokeAsync(_reclamadas);
-        }
+        _apertura = null;
+        if (apertura.Enviada)
+            await OnTerminada.InvokeAsync(apertura.Filas);
     }
 
     public void Dispose()
