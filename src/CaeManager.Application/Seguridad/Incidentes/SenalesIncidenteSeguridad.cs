@@ -10,6 +10,16 @@ namespace CaeManager.Application.Seguridad.Incidentes;
 /// Singleton: los contadores de ventana viven aquí. Registrar el incidente va por
 /// <see cref="IRegistroIncidentesSeguridad"/>; solo un incidente <b>nuevo</b> encola la
 /// alerta (una repetición dentro de la ventana de deduplicación no vuelve a avisar).
+///
+/// <para>
+/// De los Tenants afectados del incidente salen los destinatarios de sus avisos, así que la
+/// extracción masiva vuelve a registrarse cuando, ya detectada, alcanza un Tenant que aún no
+/// consta: la función lo une al incidente abierto y responde que no es nuevo, sin otra alerta.
+/// Si no puede agrupar (sin usuario en el contexto, con otro usuario del contexto, con el
+/// incidente ya descartado o pasada la ventana de deduplicación) abre otro, que lleva todos los
+/// Tenants del episodio y sí avisa. El número de llamadas por episodio lo acota
+/// <see cref="VentanaDeslizantePorSujeto.MaximoEtiquetas"/>.
+/// </para>
 /// </remarks>
 public sealed class SenalesIncidenteSeguridad(
     IRegistroIncidentesSeguridad registro,
@@ -18,9 +28,11 @@ public sealed class SenalesIncidenteSeguridad(
     TimeProvider reloj,
     ILogger<SenalesIncidenteSeguridad> logger) : ISenalesIncidenteSeguridad
 {
-    private readonly VentanaDeslizantePorSujeto _filasExportadas = new();
-    private readonly VentanaDeslizantePorSujeto _documentosSensibles = new();
-    private readonly VentanaDeslizantePorSujeto _rechazosOtroTenant = new();
+    private readonly VentanaDeslizantePorSujeto _filasExportadas = new(registraEtiquetasNuevas: true);
+    private readonly VentanaDeslizantePorSujeto _documentosSensibles = new(registraEtiquetasNuevas: true);
+
+    // Sus etiquetas son los Tenants pedidos, que elige quien envía la petición: solo evidencia.
+    private readonly VentanaDeslizantePorSujeto _rechazosOtroTenant = new(registraEtiquetasNuevas: false);
 
     public static string SujetoUsuario(Guid usuarioId) => $"usuario:{usuarioId:D}";
 
@@ -54,23 +66,22 @@ public sealed class SenalesIncidenteSeguridad(
         var o = opciones.Value;
         var sujeto = SujetoUsuario(usuarioId);
         var ahora = reloj.GetUtcNow().UtcDateTime;
-        if (!_rechazosOtroTenant.Sumar(sujeto, 1, o.UmbralRechazosOtroTenant, o.VentanaRechazosOtroTenant, ahora, tenantObjetivoId))
+        if (_rechazosOtroTenant.Sumar(sujeto, 1, o.UmbralRechazosOtroTenant, o.VentanaRechazosOtroTenant, ahora, tenantObjetivoId) is not { } deteccion)
             return Task.CompletedTask;
 
         return RegistrarAsync(
             SenalIncidenteSeguridad.AccesoRepetidoAOtroTenant, sujeto,
             () =>
             {
-                var objetivos = _rechazosOtroTenant.EtiquetasEnVentana(sujeto);
                 var evidencia = new EvidenciaIncidenteSeguridad()
                     .Con("usuario_id", usuarioId)
                     .Con("tenant_origen_id", tenantOrigenId)
-                    .Con("rechazos_en_ventana", _rechazosOtroTenant.SumaActual(sujeto))
+                    .Con("rechazos_en_ventana", deteccion.Suma)
                     .Con("minutos_ventana", (long)o.VentanaRechazosOtroTenant.TotalMinutes)
                     .Con("umbral", (long)o.UmbralRechazosOtroTenant);
-                return ([tenantOrigenId], ConLista(evidencia, "tenants_objetivo_ids", objetivos));
+                return ([tenantOrigenId], ConLista(evidencia, "tenants_objetivo_ids", deteccion.Etiquetas));
             },
-            alFallar: () => _rechazosOtroTenant.Desmarcar(sujeto, ReintentarDesde()));
+            alFallar: () => _rechazosOtroTenant.RegistroFallido(sujeto, deteccion, ReintentarDesde()));
     }
 
     private Task ExtraccionAsync(
@@ -79,17 +90,17 @@ public sealed class SenalesIncidenteSeguridad(
     {
         var o = opciones.Value;
         var sujeto = SujetoUsuario(actorRealUsuarioId);
-        if (!ventana.Sumar(sujeto, peso, umbral, o.VentanaExtraccion, reloj.GetUtcNow().UtcDateTime, tenantId))
+        if (ventana.Sumar(sujeto, peso, umbral, o.VentanaExtraccion, reloj.GetUtcNow().UtcDateTime, tenantId) is not { } deteccion)
             return Task.CompletedTask;
 
         return RegistrarAsync(
             SenalIncidenteSeguridad.ExtraccionMasiva, sujeto,
-            () => (ventana.EtiquetasEnVentana(sujeto), new EvidenciaIncidenteSeguridad()
+            () => (deteccion.Etiquetas, new EvidenciaIncidenteSeguridad()
                 .Con("usuario_id", actorRealUsuarioId)
-                .Con(claveRecuento, ventana.SumaActual(sujeto))
+                .Con(claveRecuento, deteccion.Suma)
                 .Con("minutos_ventana", (long)o.VentanaExtraccion.TotalMinutes)
                 .Con("umbral", (long)umbral)),
-            alFallar: () => ventana.Desmarcar(sujeto, ReintentarDesde()));
+            alFallar: () => ventana.RegistroFallido(sujeto, deteccion, ReintentarDesde()));
     }
 
     /// <summary>Enfriamiento tras un registro fallido antes de reintentarlo.</summary>
@@ -114,8 +125,8 @@ public sealed class SenalesIncidenteSeguridad(
     /// armarlos tampoco puede romper la operación que disparó la señal.
     /// </param>
     /// <param name="alFallar">
-    /// Qué hacer si el registro falla: desmarcar la ventana, para que la operación
-    /// siguiente vuelva a intentarlo en vez de perder la señal hasta que la ventana pase.
+    /// Qué hacer si el registro falla: devolver a la ventana lo que quedó sin registrar, para
+    /// que una operación posterior lo reintente en vez de perder la señal o un Tenant afectado.
     /// </param>
     private async Task RegistrarAsync(
         SenalIncidenteSeguridad senal, string sujeto,
@@ -148,7 +159,7 @@ public sealed class SenalesIncidenteSeguridad(
             return;
         }
 
-        // Fuera del try: el incidente ya está registrado, y desmarcar la ventana por un
+        // Fuera del try: el incidente ya está registrado, y devolverlo a la ventana por un
         // fallo de aquí haría que el reintento lo agrupara sin volver a encolar la alerta.
         // Encolar no lanza (contrato de IAlertaIncidenteSeguridad).
         if (resultado.EsNuevo)

@@ -14,59 +14,149 @@ public class VentanaDeslizantePorSujetoTests
     private static readonly DateTime Ahora = new(2026, 10, 26, 12, 0, 0, DateTimeKind.Utc);
     private static readonly TimeSpan Hora = TimeSpan.FromHours(1);
 
+    private static VentanaDeslizantePorSujeto Crear(bool registraEtiquetasNuevas = true) => new(registraEtiquetasNuevas);
+
+    private static Guid Tenant(int n) => new(n, 0, 0, new byte[8]);
+
     [Fact]
     public void Salta_al_alcanzar_el_umbral_y_solo_una_vez_por_ventana()
     {
-        var ventana = new VentanaDeslizantePorSujeto();
+        var ventana = Crear();
 
-        ventana.Sumar("u", 3_000, 5_000, Hora, Ahora).Should().BeFalse();
-        ventana.Sumar("u", 2_000, 5_000, Hora, Ahora.AddMinutes(10)).Should().BeTrue("3.000 + 2.000 alcanza el umbral");
-        ventana.Sumar("u", 2_000, 5_000, Hora, Ahora.AddMinutes(20)).Should().BeFalse("ya avisó en esta ventana");
-        ventana.SumaActual("u").Should().Be(7_000);
+        ventana.Sumar("u", 3_000, 5_000, Hora, Ahora).Should().BeNull();
+        ventana.Sumar("u", 2_500, 5_000, Hora, Ahora.AddMinutes(10)).Should().NotBeNull("3.000 + 2.500 alcanza el umbral")
+            .And.Subject.As<VentanaDeslizantePorSujeto.Deteccion>().Suma.Should().Be(5_500);
+        ventana.Sumar("u", 2_000, 5_000, Hora, Ahora.AddMinutes(20)).Should().BeNull("ya avisó en esta ventana");
     }
 
     [Fact]
     public void Lo_que_sale_de_la_ventana_deja_de_contar()
     {
-        var ventana = new VentanaDeslizantePorSujeto();
+        var ventana = Crear();
 
-        ventana.Sumar("u", 4_000, 5_000, Hora, Ahora).Should().BeFalse();
-        ventana.Sumar("u", 4_000, 5_000, Hora, Ahora.AddMinutes(61)).Should().BeFalse("las primeras 4.000 ya salieron de la ventana");
-        ventana.SumaActual("u").Should().Be(4_000);
+        ventana.Sumar("u", 4_000, 5_000, Hora, Ahora).Should().BeNull();
+        ventana.Sumar("u", 4_000, 5_000, Hora, Ahora.AddMinutes(61)).Should().BeNull("las primeras 4.000 ya salieron de la ventana");
+        ventana.Sumar("u", 1_000, 5_000, Hora, Ahora.AddMinutes(62))!.Suma.Should().Be(5_000);
     }
 
     [Fact]
     public void Tras_pasar_la_ventana_avisada_puede_volver_a_saltar()
     {
-        var ventana = new VentanaDeslizantePorSujeto();
+        var ventana = Crear();
 
-        ventana.Sumar("u", 5_000, 5_000, Hora, Ahora).Should().BeTrue();
-        ventana.Sumar("u", 5_000, 5_000, Hora, Ahora.AddMinutes(61)).Should().BeTrue();
+        ventana.Sumar("u", 5_000, 5_000, Hora, Ahora).Should().NotBeNull();
+        ventana.Sumar("u", 5_000, 5_000, Hora, Ahora.AddMinutes(61)).Should().NotBeNull();
     }
 
     [Fact]
     public void Los_sujetos_no_se_mezclan_y_las_etiquetas_se_devuelven_distintas_y_ordenadas()
     {
-        var ventana = new VentanaDeslizantePorSujeto();
-        var a = Guid.Parse("00000000-0000-0000-0000-00000000000a");
-        var b = Guid.Parse("00000000-0000-0000-0000-00000000000b");
+        var ventana = Crear();
 
-        ventana.Sumar("u1", 1, 3, Hora, Ahora, b);
-        ventana.Sumar("u1", 1, 3, Hora, Ahora, a);
-        ventana.Sumar("u1", 1, 3, Hora, Ahora, b);
-        ventana.Sumar("u2", 1, 3, Hora, Ahora, a).Should().BeFalse("u2 lleva uno, no tres");
-
-        ventana.EtiquetasEnVentana("u1").Should().Equal(a, b);
-        ventana.EtiquetasEnVentana("nadie").Should().BeEmpty();
+        ventana.Sumar("u1", 1, 3, Hora, Ahora, Tenant(2)).Should().BeNull();
+        ventana.Sumar("u1", 1, 3, Hora, Ahora, Tenant(1)).Should().BeNull();
+        ventana.Sumar("u2", 1, 3, Hora, Ahora, Tenant(3)).Should().BeNull("u2 lleva uno, no tres");
+        ventana.Sumar("u1", 1, 3, Hora, Ahora, Tenant(2))!.Etiquetas.Should().Equal(Tenant(1), Tenant(2));
     }
 
     [Theory]
     [InlineData(0, 5)]
     [InlineData(5, 0)]
     public void Peso_o_umbral_no_positivos_no_cuentan(long peso, long umbral)
-        => new VentanaDeslizantePorSujeto().Sumar("u", peso, umbral, Hora, Ahora).Should().BeFalse();
-}
+        => Crear().Sumar("u", peso, umbral, Hora, Ahora).Should().BeNull();
 
+    [Fact]
+    public void Una_etiqueta_nueva_tras_el_umbral_vuelve_a_saltar_aunque_la_suma_haya_bajado()
+    {
+        var ventana = Crear();
+        ventana.Sumar("u", 99, 100, Hora, Ahora, Tenant(1)).Should().BeNull();
+        ventana.Sumar("u", 1, 100, Hora, Ahora.AddMinutes(50), Tenant(1)).Should().NotBeNull();
+
+        var segunda = ventana.Sumar("u", 1, 100, Hora, Ahora.AddMinutes(70), Tenant(2));
+
+        segunda.Should().NotBeNull("el episodio sigue abierto aunque en la ventana ya solo queden 2");
+        segunda!.Reclamadas.Should().Equal(Tenant(2));
+        segunda.Etiquetas.Should().Equal(Tenant(2), Tenant(1));
+        segunda.Suma.Should().Be(100, "la evidencia guarda la mayor suma del episodio");
+    }
+
+    [Fact]
+    public void Sin_registrar_etiquetas_nuevas_una_etiqueta_solo_es_evidencia()
+    {
+        var ventana = Crear(registraEtiquetasNuevas: false);
+        ventana.Sumar("u", 1, 2, Hora, Ahora, Tenant(1)).Should().BeNull();
+        ventana.Sumar("u", 1, 2, Hora, Ahora, Tenant(2))!.Etiquetas.Should().Equal(Tenant(1), Tenant(2));
+
+        ventana.Sumar("u", 1, 2, Hora, Ahora, Tenant(3)).Should().BeNull();
+    }
+
+    [Fact]
+    public void Un_fallo_devuelve_solo_lo_que_reclamo_esa_deteccion()
+    {
+        var ventana = Crear();
+        ventana.Sumar("u", 5, 5, Hora, Ahora, Tenant(1)).Should().NotBeNull();
+        var segunda = ventana.Sumar("u", 1, 5, Hora, Ahora, Tenant(2))!;
+        ventana.Sumar("u", 1, 5, Hora, Ahora, Tenant(2)).Should().BeNull("el registro de ese Tenant está en curso");
+
+        ventana.RegistroFallido("u", segunda, Ahora.AddSeconds(30));
+
+        ventana.Sumar("u", 1, 5, Hora, Ahora.AddSeconds(29), Tenant(3)).Should().BeNull("sigue en enfriamiento");
+        ventana.Sumar("u", 1, 5, Hora, Ahora.AddSeconds(30), Tenant(1))!.Reclamadas.Should().Equal(Tenant(2), Tenant(3));
+    }
+
+    [Fact]
+    public void Un_registro_fallido_se_reintenta_aunque_la_ventana_haya_pasado()
+    {
+        var ventana = Crear();
+        var primera = ventana.Sumar("u", 5, 5, Hora, Ahora, Tenant(1))!;
+        // Mientras el registro está en curso, otra operación da por terminado el episodio.
+        ventana.Sumar("u", 1, 5, Hora, Ahora.AddMinutes(61), Tenant(2)).Should().BeNull();
+        ventana.RegistroFallido("u", primera, Ahora.AddMinutes(62));
+
+        var reintento = ventana.Sumar("u", 1, 5, Hora, Ahora.AddMinutes(63), Tenant(2));
+
+        reintento.Should().NotBeNull();
+        reintento!.Reclamadas.Should().Equal(Tenant(1), Tenant(2));
+        reintento.Suma.Should().Be(5);
+        ventana.Sumar("u", 1, 5, Hora, Ahora.AddMinutes(64), Tenant(2)).Should().BeNull("una vez registrado, el episodio termina");
+    }
+
+    [Fact]
+    public void Las_etiquetas_nuevas_dejan_de_saltar_una_vez_superado_el_tope_del_incidente()
+    {
+        var ventana = Crear();
+
+        var saltos = Enumerable.Range(1, 500).Count(n => ventana.Sumar("u", 1, 1, Hora, Ahora, Tenant(n)) is not null);
+
+        saltos.Should().Be(VentanaDeslizantePorSujeto.MaximoEtiquetas);
+    }
+
+    [Fact]
+    public void Las_entradas_conservadas_tienen_tope_y_no_cambian_la_deteccion_siguiente()
+    {
+        var ventana = Crear();
+        var tope = VentanaDeslizantePorSujeto.MinimoEntradasConservadas;
+        for (var i = 0; i < tope + 500; i++)
+            ventana.Sumar("u", 1, 5, Hora, Ahora.AddMinutes(30));
+
+        ventana.Sumar("u", 1, 5, Hora, Ahora.AddMinutes(90))!.Suma.Should().Be(tope);
+    }
+
+    [Fact]
+    public void Muchas_operaciones_simultaneas_reclaman_cada_etiqueta_una_sola_vez()
+    {
+        var ventana = Crear();
+        var detecciones = new System.Collections.Concurrent.ConcurrentBag<VentanaDeslizantePorSujeto.Deteccion>();
+
+        Parallel.For(0, 4_000, i =>
+        {
+            if (ventana.Sumar("u", 1, 100, Hora, Ahora, Tenant(i % 20)) is { } deteccion)
+                detecciones.Add(deteccion);
+        });
+
+        detecciones.SelectMany(d => d.Reclamadas).Should().BeEquivalentTo(Enumerable.Range(0, 20).Select(Tenant));
+    }
+}
 public class EvidenciaIncidenteSeguridadTests
 {
     [Fact]
@@ -220,6 +310,119 @@ public class SenalesIncidenteSeguridadTests
         await senales.DocumentoSensibleAbiertoAsync(usuario, Guid.NewGuid());
         _registro.Llamadas.Should().HaveCount(2, "sin desmarcar, la ventana seguiría avisada una hora y la señal se perdería");
         _alerta.Encolados.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Un_Tenant_que_aparece_despues_de_la_deteccion_se_registra_sin_repetir_la_alerta()
+    {
+        _opciones.UmbralDocumentosSensibles = 2;
+        var senales = Crear();
+        var usuario = Guid.NewGuid();
+        var (a, b, c) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        await senales.DocumentoSensibleAbiertoAsync(usuario, a);
+        await senales.DocumentoSensibleAbiertoAsync(usuario, b);
+        _registro.Llamadas.Should().ContainSingle().Which.Tenants.Should().BeEquivalentTo([a, b]);
+        var primero = _registro.UltimoId;
+
+        _registro.SiguienteEsNuevo = false;
+        _reloj.Ahora += TimeSpan.FromMinutes(1);
+        await senales.DocumentoSensibleAbiertoAsync(usuario, c);
+
+        _registro.Llamadas.Should().HaveCount(2, "el tercer Tenant también tiene que recibir el aviso");
+        _registro.Llamadas[1].Tenants.Should().BeEquivalentTo([a, b, c]);
+        _alerta.Encolados.Should().Equal(primero);
+
+        foreach (var conocido in new[] { a, b, c })
+            await senales.DocumentoSensibleAbiertoAsync(usuario, conocido);
+        _registro.Llamadas.Should().HaveCount(2, "los tres ya constan en el incidente");
+    }
+
+    [Fact]
+    public async Task La_exportacion_registra_tambien_un_Tenant_posterior_a_la_deteccion()
+    {
+        var senales = Crear();
+        var usuario = Guid.NewGuid();
+        var (a, b) = (Guid.NewGuid(), Guid.NewGuid());
+
+        await senales.ExportacionAsync(usuario, a, 5_000);
+        await senales.ExportacionAsync(usuario, b, 1);
+
+        _registro.Llamadas.Should().HaveCount(2);
+        _registro.Llamadas[1].Tenants.Should().BeEquivalentTo([a, b]);
+    }
+
+    [Fact]
+    public async Task Si_falla_el_registro_de_un_Tenant_posterior_lo_reintenta_el_suceso_siguiente()
+    {
+        _opciones.UmbralDocumentosSensibles = 1;
+        var senales = Crear();
+        var usuario = Guid.NewGuid();
+        var (a, b) = (Guid.NewGuid(), Guid.NewGuid());
+        await senales.DocumentoSensibleAbiertoAsync(usuario, a);
+
+        _registro.Fallar = true;
+        await senales.DocumentoSensibleAbiertoAsync(usuario, b);
+        _registro.Llamadas.Should().HaveCount(2);
+
+        _registro.Fallar = false;
+        _registro.SiguienteEsNuevo = false;
+        _reloj.Ahora += SenalesIncidenteSeguridad.EsperaTrasFallo;
+        await senales.DocumentoSensibleAbiertoAsync(usuario, a);
+
+        _registro.Llamadas.Should().HaveCount(3, "el Tenant cuyo registro falló sigue pendiente, aunque el suceso sea de otro");
+        _registro.Llamadas[2].Tenants.Should().BeEquivalentTo([a, b]);
+        await senales.DocumentoSensibleAbiertoAsync(usuario, b);
+        _registro.Llamadas.Should().HaveCount(3, "el reintento ya lo registró");
+        _alerta.Encolados.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Una_ventana_nueva_empieza_de_cero()
+    {
+        _opciones.UmbralDocumentosSensibles = 2;
+        var senales = Crear();
+        var usuario = Guid.NewGuid();
+        var (a, b) = (Guid.NewGuid(), Guid.NewGuid());
+        await senales.DocumentoSensibleAbiertoAsync(usuario, a);
+        await senales.DocumentoSensibleAbiertoAsync(usuario, a);
+        _registro.Llamadas.Should().ContainSingle();
+
+        _reloj.Ahora += TimeSpan.FromMinutes(_opciones.MinutosVentanaExtraccion + 1);
+        await senales.DocumentoSensibleAbiertoAsync(usuario, b);
+        _registro.Llamadas.Should().ContainSingle("por debajo del umbral, un Tenant nuevo no registra nada");
+
+        await senales.DocumentoSensibleAbiertoAsync(usuario, b);
+        _registro.Llamadas.Should().HaveCount(2);
+        _registro.Llamadas[1].Tenants.Should().Equal([b], "el Tenant de la ventana anterior no se arrastra");
+    }
+
+    [Fact]
+    public async Task El_Tenant_que_supera_el_tope_viaja_en_la_llamada_para_que_la_base_marque_la_lista_truncada()
+    {
+        _opciones.UmbralDocumentosSensibles = 1;
+        var senales = Crear();
+        var usuario = Guid.NewGuid();
+        var tenants = Enumerable.Range(1, 60).Select(n => new Guid(n, 0, 0, new byte[8])).ToList();
+
+        foreach (var tenant in tenants)
+            await senales.DocumentoSensibleAbiertoAsync(usuario, tenant);
+
+        _registro.Llamadas.Should().HaveCount(VentanaDeslizantePorSujeto.MaximoEtiquetas);
+        _registro.Llamadas[^1].Tenants.Should().HaveCount(IncidenteSeguridadSospechado.MaximoTenantsAfectados)
+            .And.Contain(tenants[VentanaDeslizantePorSujeto.MaximoEtiquetas - 1]);
+    }
+
+    [Fact]
+    public async Task Pedir_mas_Tenants_ajenos_tras_la_deteccion_no_vuelve_a_registrar()
+    {
+        var senales = Crear();
+        var usuario = Guid.NewGuid();
+        var origen = Guid.NewGuid();
+
+        for (var i = 0; i < 20; i++)
+            await senales.AccesoAOtroTenantRechazadoAsync(usuario, origen, Guid.NewGuid());
+
+        _registro.Llamadas.Should().ContainSingle().Which.Tenants.Should().Equal(origen);
     }
 
     [Fact]
