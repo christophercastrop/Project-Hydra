@@ -568,7 +568,7 @@
     <value>Obligatorio: {0}</value>
   </data>
   <data name="ObligatorioAyuda" xml:space="preserve">
-    <value>Obligatorio: sin el documento no se puede entrar. Sin marcar, solo avisa. El cambio vale para lo que se pida a partir de ahora.</value>
+    <value>Obligatorio: sin el documento no se puede entrar. Sin marcar, no impide por sí solo la entrada. El cambio vale para lo que se pida a partir de ahora.</value>
   </data>
   <data name="CriterioDe" xml:space="preserve">
     <value>Se comprueba: {0}</value>

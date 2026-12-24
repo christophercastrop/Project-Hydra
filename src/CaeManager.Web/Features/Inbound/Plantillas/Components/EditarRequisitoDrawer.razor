@@ -1,6 +1,7 @@
 @* Editar requisito (tarjeta 9): añadir un requisito a la plantilla (del catálogo de tipos de documento del Tenant TCE o propio) o editar
    los atributos de uno. Las equivalencias documentales se guardan por separado. La sugerencia de
    parecidos es BuscarRequisitosParecidosQuery. *@
+@using CaeManager.Domain.Inbound.CatalogoBase
 @using CaeManager.Application.Inbound.Requisitos.Commands.AnadirRequisitoAPlantilla
 @using CaeManager.Application.Inbound.Requisitos.Commands.CrearRequisitoPropio
 @using CaeManager.Application.Inbound.Requisitos.Commands.EditarRequisitoPlantilla
@@ -270,7 +271,7 @@
 
     <div class="campo">
         <label class="campo-checkbox">
-            <input type="checkbox" @bind="_obligatorio" aria-describedby="e-obligatorio" /> @Textos["ColObligatorio"]
+            <input type="checkbox" @bind="_obligatorio" disabled="@(Requisito?.NivelOrigen == NivelExigencia.N1)" aria-describedby="e-obligatorio" /> @Textos["ColObligatorio"]
         </label>
         <p class="cfg-ayuda" id="e-obligatorio">@Textos["ObligatorioAyuda"]</p>
     </div>

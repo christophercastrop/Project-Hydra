@@ -10,6 +10,7 @@ using CaeManager.Application.Inbound.Requisitos.Commands.EditarRequisitoPlantill
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarEquivalenciaDocumental;
 using CaeManager.Application.Inbound.Requisitos.Queries;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
+using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
@@ -429,6 +430,36 @@ public class PlantillasRequisitosPantallasTests : BunitContext
 
         legal.HasAttribute("checked").Should().BeTrue();
         legal.HasAttribute("disabled").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Cambiar_Obligatorio_envia_el_valor_de_la_casilla_y_no_el_contrario_de_lo_leido()
+    {
+        var mediador = Preparar();
+        var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
+        var leido = mediador.Detalle!.Requisitos.Single(r => r.Id == ReqPropioId).BloqueaAcceso;
+
+        // La casilla llega con el valor ya guardado (por ejemplo, tras un intento fallido): no hay nada que cambiar.
+        await cut.Find(Casilla("Registro de entrega de EPI")).ChangeAsync(new ChangeEventArgs { Value = leido });
+
+        mediador.Enviadas.OfType<EditarRequisitoPlantillaCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Un_requisito_de_nivel_legal_no_se_puede_desmarcar_aunque_su_origen_sea_otro()
+    {
+        var mediador = Preparar();
+        mediador.Detalle = mediador.Detalle! with
+        {
+            Requisitos = mediador.Detalle.Requisitos
+                .Select(r => r.Id == ReqPropioId ? r with { NivelOrigen = NivelExigencia.N1 } : r).ToList()
+        };
+
+        var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
+
+        cut.Find(Casilla("Registro de entrega de EPI")).HasAttribute("disabled").Should().BeTrue();
     }
 
     [Fact]

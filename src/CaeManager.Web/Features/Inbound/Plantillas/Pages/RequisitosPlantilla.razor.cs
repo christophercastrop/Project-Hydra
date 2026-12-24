@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Requisitos.Commands.EditarRequisitoPlantilla;
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarRequisitoPlantilla;
 using CaeManager.Application.Inbound.Requisitos.Queries;
+using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Web.Components.DesignSystem;
@@ -68,32 +69,33 @@ public partial class RequisitosPlantilla
     private string? Descripcion(RequisitoPlantillaDto r) =>
         _refs.Tipos.TryGetValue(r.TipoDocumentoId, out var tipo) && !string.IsNullOrWhiteSpace(tipo.Descripcion) ? tipo.Descripcion : null;
 
-    // El criterio escrito en el requisito manda; sin él vale el del documento.
-    private string? Criterio(RequisitoPlantillaDto r)
-    {
-        var criterio = !string.IsNullOrWhiteSpace(r.Criterio) ? r.Criterio
-            : _refs.Tipos.TryGetValue(r.TipoDocumentoId, out var tipo) ? tipo.CriteriosValidacion : null;
-        return string.IsNullOrWhiteSpace(criterio) ? null : criterio;
-    }
+    // Solo el criterio escrito en el requisito: es el único con el que se valida (ObtenerCriterioAceptacionInboundQuery).
+    private static string? Criterio(RequisitoPlantillaDto r) => string.IsNullOrWhiteSpace(r.Criterio) ? null : r.Criterio;
 
+    // Lo legal (nivel N1, venga del origen que venga) no deja de bloquear el acceso.
     private bool PuedeCambiar(RequisitoPlantillaDto r) =>
-        _puedeEscribir && PuedeEditar && !_enProgreso && r.Origen != OrigenRequisito.LegalN1;
+        _puedeEscribir && PuedeEditar && !_enProgreso && r.Origen != OrigenRequisito.LegalN1 && r.NivelOrigen != NivelExigencia.N1;
 
     // Edita solo «Obligatorio». Lo demás se devuelve tal como se leyó; bloqueo de pago, base normativa y período de liquidación
     // se conservan al omitirlos (AtributosRequisito). La Version leída impide pisar un cambio ajeno.
-    private async Task CambiarObligatorioAsync(RequisitoPlantillaDto r)
+    private async Task CambiarObligatorioAsync(Guid requisitoId, bool obligatorio)
     {
-        if (!PuedeCambiar(r) || _plantilla is null)
+        // El requisito y la Version salen de la misma lectura, sin esperas en medio: una relectura en curso no puede
+        // juntar datos viejos con la Version nueva.
+        var plantilla = _plantilla;
+        var r = plantilla?.Requisitos.FirstOrDefault(x => x.Id == requisitoId);
+        if (plantilla is null || r is null || !PuedeCambiar(r) || r.BloqueaAcceso == obligatorio)
             return;
+        var version = plantilla.Version;
 
         _enProgreso = true;
         try
         {
-            var atributos = new AtributosRequisito(r.Origen, r.ModoVigencia, r.VigenciaMeses, r.ToleranciaDias, !r.BloqueaAcceso,
+            var atributos = new AtributosRequisito(r.Origen, r.ModoVigencia, r.VigenciaMeses, r.ToleranciaDias, obligatorio,
                 r.Criterio, r.SePideA, r.TiposContratacion, r.Equivalencias, r.AmbitoDocumento);
             Domain.Common.Result resultado;
             using (await _serie.TomarAsync(CancellationToken.None))
-                resultado = await Mediator.Send(new EditarRequisitoPlantillaCommand(_plantilla.Id, r.Id, atributos, _plantilla.Version));
+                resultado = await Mediator.Send(new EditarRequisitoPlantillaCommand(plantilla.Id, r.Id, atributos, version));
 
             if (resultado.EsExitoso)
                 ToastService.Mostrar(Textos["ToastRequisitoGuardado"], TonoToast.Exito);
@@ -224,7 +226,10 @@ public partial class RequisitosPlantilla
     {
         _drawerVisible = false;
         ToastService.Mostrar(Textos[alta ? "ToastRequisitoAnadido" : "ToastRequisitoGuardado"], TonoToast.Exito);
+        // Hasta releer no se cambia nada: las filas que se ven son las de antes de guardar.
+        _enProgreso = true;
         await CargarAsync();
+        _enProgreso = false;
     }
 
     // Solo ante un conflicto de versión (el panel avisa con OnFallo): la plantilla cambió desde que se leyó.

@@ -568,7 +568,7 @@
     <value>Obligatori: {0}</value>
   </data>
   <data name="ObligatorioAyuda" xml:space="preserve">
-    <value>Obligatori: sense el document no es pot entrar. Sense marcar, només avisa. El canvi val per al que es demani a partir d'ara.</value>
+    <value>Obligatori: sense el document no es pot entrar. Sense marcar, no impedeix per si sol l'entrada. El canvi val per al que es demani a partir d'ara.</value>
   </data>
   <data name="CriterioDe" xml:space="preserve">
     <value>Es comprova: {0}</value>

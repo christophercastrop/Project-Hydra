@@ -2,6 +2,7 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.CatalogoBase;
 using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -60,6 +61,9 @@ public class EditarRequisitoPlantillaCommandHandler(
             tipos, catalogo, requisito.TipoDocumentoId, requisito.RequisitoBaseId, cancellationToken);
         if (error is not null)
             return Result.Fallo(error);
+
+        if (requisito is { NivelOrigen: NivelExigencia.N1, BloqueaAcceso: true } && !request.Atributos.BloqueaAcceso)
+            return Result.Fallo(PlantillaRequisitosErrores.Invalido("Lo que exige la ley no deja de ser obligatorio."));
 
         try
         {

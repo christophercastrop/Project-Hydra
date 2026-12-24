@@ -109,9 +109,9 @@
                             </td>
                             <td data-rotulo="@Textos["ColObligatorio"]">
                                 <label class="campo-checkbox rq-obligatorio">
-                                    <input type="checkbox" checked="@r.BloqueaAcceso" disabled="@(!PuedeCambiar(r))"
+                                    <input type="checkbox" disabled="@(!PuedeCambiar(r))"
                                            aria-label="@Textos["ObligatorioAria", NombreRequisito(r)]"
-                                           @onchange="() => CambiarObligatorioAsync(r)" />
+                                           @bind:get="r.BloqueaAcceso" @bind:set="valor => CambiarObligatorioAsync(r.Id, valor)" />
                                 </label>
                             </td>
                             <td class="rq-col-acc">
@@ -124,7 +124,7 @@
                                     <SoloConEscritura>
                                         @if (PuedeEditar)
                                         {
-                                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" class="nombre-abre-vista-rapida" OnClick="() => AbrirEditar(r)"
+                                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" class="nombre-abre-vista-rapida" OnClick="() => AbrirEditar(r)" Deshabilitado="_enProgreso"
                                                aria-label="@Textos["AccionEditarAria", NombreRequisito(r)]">@Textos["BotonEditar"]</Boton>
                                         <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => _retirando = r"
                                                aria-label="@Textos["AccionRetirarAria", NombreRequisito(r)]">@Textos["BotonRetirar"]</Boton>

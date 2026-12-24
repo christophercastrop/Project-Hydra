@@ -439,6 +439,25 @@ public class PlantillaRequisitosHandlersTests
     }
 
     [Fact]
+    public async Task Lo_que_exige_la_ley_no_deja_de_ser_obligatorio_aunque_se_pida_por_comando()
+    {
+        var plantilla = PlantillaDe(PlantillaRequisitos.ParaCentro(_centro.Id));
+        var requisitoBase = new RequisitoBase("requisito-legal", "Exigencia legal", "Fundamento", NivelExigencia.N1);
+        _catalogo.Requisitos.Add(requisitoBase);
+        var requisito = plantilla.AnadirRequisito(TipoGuardado(), requisitoBase, ConBase);
+        requisito.NivelOrigen.Should().Be(NivelExigencia.N1);
+        requisito.BloqueaAcceso.Should().BeTrue();
+
+        var resultado = await new EditarRequisitoPlantillaCommandHandler(_plantillas, _tipos, _catalogo, Acotado(), _unitOfWork, new AutorizacionInboundQuePermite(), new(true)).Handle(
+            new EditarRequisitoPlantillaCommand(plantilla.Id, requisito.Id, ConBase with { BloqueaAcceso = false }, plantilla.Version),
+            CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("PlantillaRequisitos.Invalido");
+        requisito.BloqueaAcceso.Should().BeTrue();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Durante_el_relevo_sin_lectores_compatibles_no_se_escriben_revisiones()
     {
         var plantilla = PlantillaDe(PlantillaRequisitos.ParaCentro(_centro.Id));
