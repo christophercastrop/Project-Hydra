@@ -15,7 +15,8 @@ namespace CaeManager.Web.Features.Inbound.AccesoFisico.Pages;
 /// pagina en cliente, y la autoridad es la de la consulta (LeerInbound y Asignación de Cartera). Los filtros se guardan como el
 /// texto con el que viajan a la exportación y se convierten con <see cref="BitacoraIngresosEndpoints.Consulta"/>: la tabla y el
 /// fichero parten de la misma consulta, así que la cifra de la pantalla es la del fichero. Siempre hay un rango: al abrir, los
-/// últimos <see cref="DiasPorDefecto"/> días; si alguien borra una fecha, se pide y no se consulta.
+/// últimos <see cref="DiasPorDefecto"/> días, que avanzan con el día de negocio en cada lectura mientras nadie cambie las fechas;
+/// si alguien borra una, se pide y no se consulta.
 /// </summary>
 public partial class BitacoraIngresos
 {
@@ -180,6 +181,9 @@ public partial class BitacoraIngresos
         var solicitud = ++_solicitud;
         _cargando = true;
         _errorCarga = false;
+        // Con la pantalla abierta de un día para otro, el rango de partida sigue siendo el de hoy.
+        if (!DesdeCambiado && !HastaCambiado && !FechaIncompleta)
+            PonerRangoPorDefecto();
         if (SinConsulta)
         {
             // Sin consulta: el mensaje de la fecha o del rango ocupa su lugar.

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Security.Claims;
 using Bunit;
@@ -210,6 +211,59 @@ public class BitacoraIngresosPantallaTests : BunitContext
         Campo(cut, "Desde").Instance.Valor.Should().Be(BitacoraIngresosUi.Dia(DesdePorDefecto));
         Campo(cut, "Hasta").Instance.Valor.Should().Be(BitacoraIngresosUi.Dia(HastaPorDefecto));
         cut.FindComponents<ChipFiltro>().Should().BeEmpty("el rango de partida no es un filtro que quitar");
+    }
+
+    private sealed class RelojQueAvanza(DateTimeOffset ahora) : TimeProvider
+    {
+        public DateTimeOffset Ahora { get; set; } = ahora;
+
+        public override DateTimeOffset GetUtcNow() => Ahora;
+    }
+
+    // Los recuentos son del periodo, no del historial: una entrada anterior sin salida no está en la cifra.
+    [Theory]
+    [InlineData("es-ES", "Del 24/11/2026 al 23/12/2026 · Registros: 2 · Entradas sin salida: 1")]
+    [InlineData("ca-ES", "Del 24/11/2026 al 23/12/2026 · Registres: 2 · Entrades sense sortida: 1")]
+    public void El_recuento_dice_el_periodo_que_cuenta(string idioma, string texto)
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojQueAvanza(new(2026, 12, 23, 11, 0, 0, TimeSpan.Zero)));
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
+            Preparar([Ingreso("Ana Pérez", new DateTime(2026, 12, 22, 7, 0, 0, DateTimeKind.Utc), null)], total: 2, sinSalida: 1);
+
+            Cargada().Find("[data-pieza=resumen-bitacora]").TextContent.Should().Be(texto);
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
+    }
+
+    // 22:59 UTC son las 23:59 en Madrid: dos minutos después ha cambiado el día de negocio y el de UTC no.
+    [Theory]
+    [InlineData(null, null, "2026-11-25", "2026-12-24")]
+    [InlineData("Desde", "2026-12-01", "2026-12-01", "2026-12-23")]
+    [InlineData("Hasta", "2026-12-20", "2026-11-24", "2026-12-20")]
+    public async Task Al_cambiar_de_dia_con_la_pantalla_abierta_el_rango_avanza_si_nadie_ha_cambiado_las_fechas(
+        string? campo, string? valor, string desde, string hasta)
+    {
+        var reloj = new RelojQueAvanza(new(2026, 12, 23, 22, 59, 0, TimeSpan.Zero));
+        using var fijado = DiaDeNegocio.FijarRelojEnEsteFlujo(reloj);
+        var mediador = Preparar([Ingreso("Ana Pérez", new DateTime(2026, 12, 22, 7, 0, 0, DateTimeKind.Utc), null)]);
+        var cut = Cargada();
+        mediador.UltimaConsulta.Should().Match<ObtenerBitacoraIngresosQuery>(q =>
+            q.Desde == new DateOnly(2026, 11, 24) && q.Hasta == new DateOnly(2026, 12, 23));
+        if (campo is not null)
+            await Cambiar(cut, () => Campo(cut, campo).Instance.ValorChanged.InvokeAsync(valor!));
+
+        reloj.Ahora = reloj.Ahora.AddMinutes(2);
+        await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("ana"));
+
+        mediador.UltimaConsulta.Desde.Should().Be(DateOnly.Parse(desde));
+        mediador.UltimaConsulta.Hasta.Should().Be(DateOnly.Parse(hasta));
+        Campo(cut, "Desde").Instance.Valor.Should().Be(desde);
+        Campo(cut, "Hasta").Instance.Valor.Should().Be(hasta);
+        cut.FindComponents<ChipFiltro>().Select(c => c.Instance.Etiqueta.Split(':')[0])
+            .Where(e => e is "Desde" or "Hasta").Should().Equal(campo is null ? Array.Empty<string>() : [campo]);
     }
 
     [Theory]

@@ -212,7 +212,7 @@
     }
     else if (_ingresos.Count > 0)
     {
-        <p class="inbound-secundario" data-pieza="resumen-bitacora">@Textos["Resumen", _total, _sinSalida]</p>
+        <p class="inbound-secundario" data-pieza="resumen-bitacora">@Textos["Resumen", _total, _sinSalida, BitacoraIngresosUi.DiaLegible(DiaDesde!.Value), BitacoraIngresosUi.DiaLegible(DiaHasta!.Value)]</p>
         <TarjetaListado>
             <Contenido>
                 <table class="tabla-datos" aria-label="@Textos["TituloPagina"]">

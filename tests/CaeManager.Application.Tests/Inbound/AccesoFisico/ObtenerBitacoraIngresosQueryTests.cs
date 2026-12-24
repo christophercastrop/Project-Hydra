@@ -1,3 +1,5 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Tests.Clientes;
@@ -11,6 +13,9 @@ using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using FluentAssertions;
+using MediatR;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Inbound.AccesoFisico;
@@ -359,6 +364,46 @@ public class ObtenerBitacoraIngresosQueryTests
                  })
         {
             validador.Validate(sinLimite).IsValid.Should().BeFalse($"{sinLimite.Desde} a {sinLimite.Hasta} no acota la lectura");
+        }
+    }
+
+    /// <summary>
+    /// Con el registro de <c>AddApplication</c>: MediatR, el validador y el behavior que lo ejecuta. Los demás behaviors piden
+    /// Infrastructure y no entran.
+    /// </summary>
+    [Fact]
+    public async Task Por_MediatR_una_consulta_sin_las_dos_fechas_se_rechaza_antes_de_llegar_al_handler()
+    {
+        IServiceCollection servicios = new ServiceCollection();
+        foreach (var registro in new ServiceCollection().AddApplication().Where(d =>
+                     d.ServiceType != typeof(IPipelineBehavior<,>) || d.ImplementationType == typeof(ValidationBehavior<,>)))
+            servicios.Add(registro);
+        var handler = new HandlerQueAnota();
+        servicios.RemoveAll<IRequestHandler<ObtenerBitacoraIngresosQuery, BitacoraIngresosDto>>();
+        servicios.AddSingleton<IRequestHandler<ObtenerBitacoraIngresosQuery, BitacoraIngresosDto>>(handler);
+        servicios.AddLogging();
+        await using var proveedor = servicios.BuildServiceProvider();
+        await using var ambito = proveedor.CreateAsyncScope();
+        var mediador = ambito.ServiceProvider.GetRequiredService<IMediator>();
+
+        var sinFechas = () => mediador.Send(new ObtenerBitacoraIngresosQuery());
+
+        (await sinFechas.Should().ThrowAsync<FluentValidation.ValidationException>())
+            .Which.Errors.Should().ContainSingle().Which.ErrorMessage.Should().Be("Indica las fechas Desde y Hasta.");
+        handler.Recibidas.Should().BeEmpty();
+        var acotada = new ObtenerBitacoraIngresosQuery(Desde: Dia, Hasta: Dia);
+        await mediador.Send(acotada);
+        handler.Recibidas.Should().Equal(acotada);
+    }
+
+    private sealed class HandlerQueAnota : IRequestHandler<ObtenerBitacoraIngresosQuery, BitacoraIngresosDto>
+    {
+        public List<ObtenerBitacoraIngresosQuery> Recibidas { get; } = [];
+
+        public Task<BitacoraIngresosDto> Handle(ObtenerBitacoraIngresosQuery request, CancellationToken cancellationToken)
+        {
+            Recibidas.Add(request);
+            return Task.FromResult(new BitacoraIngresosDto(new ResultadoPaginado<IngresoBitacoraDto>([], 0, 1, 25), 0));
         }
     }
 

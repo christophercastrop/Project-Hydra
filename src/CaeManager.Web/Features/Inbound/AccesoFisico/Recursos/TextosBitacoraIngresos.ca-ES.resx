@@ -50,7 +50,7 @@
     <value>Entrades i sortides registrades a la porteria en llegir el QR del Treballador</value>
   </data>
   <data name="Resumen" xml:space="preserve">
-    <value>Registres: {0} · Entrades sense sortida: {1}</value>
+    <value>Del {2} al {3} · Registres: {0} · Entrades sense sortida: {1}</value>
   </data>
   <data name="BuscadorPlaceholder" xml:space="preserve">
     <value>Filtra per Treballador</value>
