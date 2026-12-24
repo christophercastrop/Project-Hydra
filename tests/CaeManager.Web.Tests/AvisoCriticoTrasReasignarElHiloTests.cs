@@ -133,6 +133,7 @@ public class AvisoCriticoTrasReasignarElHiloTests : HiloReasignadoEnOtroCircuito
     [Theory]
     [InlineData("CoordinadorCae", "DireccionCae", "Administrador")]
     [InlineData("DireccionCae", "Administrador")]
+    [InlineData("CoordinadorCae", "Administrador")]
     [InlineData("Administrador")]
     public async Task El_Administrador_del_Operador_CAE_solo_recibe_el_aviso_si_no_hay_Coordinador_ni_Direccion_CAE(params string[] roles)
     {

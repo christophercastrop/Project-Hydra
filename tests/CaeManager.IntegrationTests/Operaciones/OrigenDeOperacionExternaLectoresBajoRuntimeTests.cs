@@ -3,6 +3,7 @@ using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Usuarios.Commands.EliminarUsuarioPendiente;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Infrastructure.Autorizacion;
@@ -10,6 +11,7 @@ using CaeManager.Infrastructure.Comunicaciones;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -134,6 +136,47 @@ public partial class OrigenDeOperacionExternaBajoRuntimeTests
         await AfirmarVigentesAsync(operacion.AsignacionOperacionId);
 
         (await AvisarCriticaAsync(operacion)).Should().Contain("ya no está vigente");
+    }
+
+    /// <summary>
+    /// Decisión del 2026-12-24, con el directorio real y la RLS: sin Coordinador CAE ni Dirección CAE, el aviso va al
+    /// Administrador del Tenant del Operador CAE. Quien ejecuta es el Administrador del Tenant propietario, cuya propia
+    /// cuenta sí ve la RLS: no lo recibe.
+    /// </summary>
+    [Fact]
+    public async Task El_aviso_critico_sin_equipo_llega_al_Administrador_del_Operador_CAE_y_no_al_del_propietario()
+    {
+        var administradorOperador = await SembrarUsuarioAsync("admin-operador", _operador, Roles.Administrador);
+        var conversacion = new Conversacion("Asunto", _cliente);
+        conversacion.CambiarPrioridad(PrioridadConversacion.Critica);
+        var eventoId = conversacion.AvisoCriticaPendienteId!.Value;
+        await using (var sembrado = ContextoPropietarioDeLaBase(_propietario))
+        {
+            sembrado.Conversaciones.Add(conversacion);
+            await sembrado.SaveChangesAsync();
+        }
+
+        var operacion = await ResolverContextoOperativoAsync();
+        operacion!.OperadorCaeTenantId.Should().Be(_operador, "control: la lleva el Operador CAE externo");
+        using (var ambito = _arnes.Servicios.CreateScope())
+        {
+            var servicios = ambito.ServiceProvider;
+            var contexto = servicios.GetRequiredService<CaeManagerDbContext>();
+            var tenant = servicios.GetRequiredService<ITenantActual>();
+            var sesion = FijarSesion(_administradorPropietario, Roles.Administrador);
+            using (AmbitoTenantExplicito.Establecer(_propietario))
+                await new ContextoOperativoConversacionService(contexto, tenant, Directorio(servicios, contexto, tenant, sesion),
+                        new NotificacionUsuarioRepository(contexto), contexto, new TransaccionDeComando(contexto))
+                    .AvisarCriticaAsync(operacion, eventoId, CancellationToken.None);
+        }
+
+        await using var verificacion = ContextoPropietarioDeLaBase();
+        var avisos = await verificacion.NotificacionesUsuario.IgnoreQueryFilters().Where(n => n.EventoOrigenId == eventoId).ToListAsync();
+        var aviso = avisos.Should().ContainSingle().Which;
+        aviso.UsuarioDestinatarioId.Should().Be(administradorOperador.Id);
+        aviso.TenantId.Should().Be(_operador);
+        (await verificacion.Conversaciones.IgnoreQueryFilters().SingleAsync(c => c.Id == conversacion.Id))
+            .AvisoCriticaPendienteId.Should().BeNull();
     }
 
     // ── Medida de los lectores ───────────────────────────────────────────────
