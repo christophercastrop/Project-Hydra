@@ -51,7 +51,7 @@ public partial class InicioGen2Tests
     [InlineData(null, null, 0, null, null)]
     [InlineData(0, 0, 0, null, null)]
     [InlineData(1, 0, 2, "1 documento por validar.", null)]
-    [InlineData(2, 3, 2, "2 documentos por validar.", "3 Empresas contratistas con documentos sin subir, vencidos o rechazados.")]
+    [InlineData(2, 3, 2, "2 documentos por validar.", "3 Empresas contratistas con documentación pendiente.")]
     public void Una_cifra_que_no_se_puede_afirmar_no_se_pinta(
         int? documentos, int? empresas, int sinValorar, string? validar, string? reclamar)
     {
