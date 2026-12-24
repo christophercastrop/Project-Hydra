@@ -198,7 +198,7 @@ public class CentroSinGestionCaeTests
         var handler = new ObtenerFormatosRequeridosCentroQueryHandler(_centros, _tipos, new AlcanceDatosServiceFalso());
 
         (await handler.Handle(new ObtenerFormatosRequeridosCentroQuery(_conGestion.Id), CancellationToken.None))
-            .Should().Contain("renovación al menos cada 24 mes(es) en este centro");
+            .Should().Contain("renovación al menos cada 24 mes(es) en este centro, salvo que el documento no caduque");
     }
 
     [Fact]
