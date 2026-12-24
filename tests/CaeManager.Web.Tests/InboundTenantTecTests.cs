@@ -1362,7 +1362,7 @@ public sealed class InboundTenantTecTests : BunitContext
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => new SubidaDoble(true,
             new RespuestaSubidaTec(ResultadoSubidaTec.Subido, siguiente.Id, siguiente.Nombre)));
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, actual.Id));
-        cut.FindAll($"tr[data-requerimiento='{siguiente.Id}'] .req-accion button").Should().BeEmpty();
+        siguiente.Accion.Should().Be(AccionRequerimientoTec.Ninguna);
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"),
             InputFileContent.CreateFromText("%PDF", "segunda.pdf"));
         EscribirEmision(cut);

@@ -1578,6 +1578,6 @@
     <value>Gestionar</value>
   </data>
   <data name="ReqGestionarEtiqueta" xml:space="preserve">
-    <value>Gestionar {0}, {1}</value>
+    <value>Gestionar {0}, {1}, {2}, {3}</value>
   </data>
 </root>

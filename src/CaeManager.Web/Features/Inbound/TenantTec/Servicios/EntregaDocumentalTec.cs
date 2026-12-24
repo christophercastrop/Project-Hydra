@@ -50,14 +50,14 @@ internal sealed class EntregaDocumentalTec
     /// <summary>Fecha de inicio de cada contrato que trae el panorama, también sin consentimiento.</summary>
     public IReadOnlyDictionary<Guid, DateOnly> Inicios => _inicios;
 
-    public static Task<EntregaDocumentalTec> ConsultarAsync(IMediator mediator, CancellationToken ct) =>
+    public static Task<EntregaDocumentalTec> ConsultarAsync(ISender mediator, CancellationToken ct) =>
         ConsultarAsync(mediator, refresco: false, propagarDenegacion: false, ct);
 
-    public static Task<EntregaDocumentalTec> ConsultarAsync(IMediator mediator, bool refresco, CancellationToken ct) =>
+    public static Task<EntregaDocumentalTec> ConsultarAsync(ISender mediator, bool refresco, CancellationToken ct) =>
         ConsultarAsync(mediator, refresco, propagarDenegacion: true, ct);
 
     private static async Task<EntregaDocumentalTec> ConsultarAsync(
-        IMediator mediator, bool refresco, bool propagarDenegacion, CancellationToken ct)
+        ISender mediator, bool refresco, bool propagarDenegacion, CancellationToken ct)
     {
         QuienLeeDto? panorama;
         try

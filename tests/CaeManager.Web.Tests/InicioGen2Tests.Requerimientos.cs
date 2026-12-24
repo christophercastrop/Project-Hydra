@@ -4,6 +4,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Application.Dashboard.Queries;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Domain.Documentos;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.Inicio;
@@ -49,7 +50,8 @@ public partial class InicioGen2Tests
 
     /// <param name="respuesta">Las filas, o la tarea que las traerá.</param>
     private IRenderedComponent<Inicio> ConLecturaDeRequerimientos(object respuesta,
-        string rol = Roles.Administrador, string cultura = "es-ES", bool esTec = true, ProximoVencimientoDto? proximo = null)
+        string rol = Roles.Administrador, string cultura = "es-ES", bool esTec = true, ProximoVencimientoDto? proximo = null,
+        QuienLeeDto? panorama = null)
     {
         var registro = InboundServicios.Registrar(new ServiceCollection())
             .Select(d => d.ImplementationInstance).OfType<ComponenteDeInicio>()
@@ -58,7 +60,7 @@ public partial class InicioGen2Tests
         Services.AddLogging();
         var filtro = new FiltroTec(esTec);
         Services.AddSingleton<IEsTenantTecInbound>(filtro);
-        var lector = new MediadorPorFuncion(_ => respuesta);
+        var lector = new MediadorPorFuncion(p => p is ObtenerQuienLeeQuery ? panorama : respuesta);
         Services.AddSingleton<ISender>(lector);
 
         var cut = Renderizar(new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1 }, ProximoVencimiento = proximo },
@@ -66,7 +68,8 @@ public partial class InicioGen2Tests
         cut.FindComponents<AvisoRequerimientosAlInicio>().Should().ContainSingle();
         filtro.Consultas.Should().Be(rol == Roles.Administrador ? 1 : 0);
         if (rol == Roles.Administrador && esTec)
-            lector.Enviadas.Should().ContainSingle().Which.Should().Be(new ObtenerRequerimientosTecQuery(ConVeredictos: true, AvisarSinPermiso: false));
+            lector.Enviadas.OfType<ObtenerRequerimientosTecQuery>().Should().ContainSingle().Which
+                .Should().Be(new ObtenerRequerimientosTecQuery(ConVeredictos: true, AvisarSinPermiso: false));
         else
             lector.Enviadas.Should().BeEmpty();
         return cut;
@@ -186,8 +189,7 @@ public partial class InicioGen2Tests
     public void Inicio_usa_la_vigencia_calculada_por_Requerimientos(EstadoDocumento estado)
     {
         var fila = Fila("Seguro", SujetoRequerimientoTec.Empresa, "Montajes", true,
-            estadoDocumento: estado, vence: new DateOnly(2027, 1, 8),
-            veredicto: new VeredictoRequerimientoTecDto(EstadoVeredictoTec.Aceptada, null, DateTime.UtcNow, Guid.NewGuid()));
+            estadoDocumento: estado, vence: new DateOnly(2027, 1, 8));
         var enlace = ConRequerimientos([fila]).FindAll(EnlacesRequerimientos).Single();
         enlace.TextContent.Should().Contain("Vence el 08/01/2027");
         enlace.GetAttribute("href").Should().Be($"/inbound/requerimientos?detalle={fila.Id}");
@@ -207,16 +209,18 @@ public partial class InicioGen2Tests
     }
 
     [Theory]
-    [InlineData(EstadoDocumento.Urgente)]
-    [InlineData(EstadoDocumento.Vencido)]
-    public void Lo_que_no_esta_en_Por_gestionar_no_se_anuncia_en_Inicio(EstadoDocumento estado)
+    [InlineData(EstadoLecturaTenantTce.Lee, 0)]
+    [InlineData(EstadoLecturaTenantTce.SinConsentimiento, 1)]
+    public void Un_documento_que_vence_deja_de_anunciarse_cuando_el_Cliente_ya_puede_validarlo(EstadoLecturaTenantTce lectura, int avisos)
     {
-        // Sin veredicto, el documento está entregado y espera: la lista tampoco lo pone por gestionar.
         var fila = Fila("Seguro", SujetoRequerimientoTec.Empresa, "Montajes", true,
-            estadoDocumento: estado, vence: new DateOnly(2027, 1, 8));
+            estadoDocumento: EstadoDocumento.Urgente, vence: new DateOnly(2027, 1, 8));
 
-        ConRequerimientos([fila]).FindComponent<AvisoRequerimientosAlInicio>().Markup.Should().BeEmpty();
+        var cut = ConLecturaDeRequerimientos(new[] { fila }, panorama: LecturaParaEntregaTec.Panorama(fila.ContratoAccesoId, lectura));
+
+        cut.FindAll(EnlacesRequerimientos).Should().HaveCount(avisos);
     }
+
     [Fact]
     public void Un_documento_validado_vigente_no_genera_aviso()
     {

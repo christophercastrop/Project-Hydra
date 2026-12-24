@@ -611,7 +611,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
 
         cut.WaitForAssertion(() =>
         {
-            cut.Find("tbody tr").TextContent.Should().Contain("Incompleto").And.Contain(motivo);
+            cut.Find("tbody tr").TextContent.Should().Contain("Incompleto").And.NotContain(motivo);
             var formulario = cut.Find("[role=dialog]");
             formulario.QuerySelectorAll(".det-historial li").Should().ContainSingle().Which.TextContent.Should().Contain("Incompleto");
             formulario.QuerySelector(".det-motivo")!.TextContent.Should().Contain("Marcado como incompleto").And.Contain(motivo);

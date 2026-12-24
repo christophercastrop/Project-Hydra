@@ -102,8 +102,6 @@ public sealed class RequerimientosTenantTecOrdenYFiltrosTests : BunitContext
         var porVencer = Fila("Sustituto pendiente", EstadoRequerimientoTec.Validado, VigenciaRequerimientoTec.Proximo, new DateOnly(2027, 1, 1));
         var cut = Pintar(
             porVencer with { Sustituta = new SustitutaTec(EstadoRequerimientoTec.PendienteDeValidar) },
-            Fila("Sustituto guardado", EstadoRequerimientoTec.Validado, VigenciaRequerimientoTec.Vencido, new DateOnly(2026, 1, 1)) with
-            { Sustituta = new SustitutaTec(EstadoRequerimientoTec.Guardado) },
             Fila("A validar", EstadoRequerimientoTec.PendienteDeValidar),
             Fila("Guardado", EstadoRequerimientoTec.Guardado),
             Fila("Vigente", EstadoRequerimientoTec.Validado, VigenciaRequerimientoTec.Vigente, new DateOnly(2027, 1, 1)));
@@ -111,7 +109,20 @@ public sealed class RequerimientosTenantTecOrdenYFiltrosTests : BunitContext
         Nombres(cut).Should().BeEmpty();
         cut.Markup.Should().Contain("No te queda nada por gestionar").And.NotContain("No tienes requerimientos");
         VerTodos(cut);
-        Nombres(cut).Should().HaveCount(5);
+        Nombres(cut).Should().HaveCount(4);
+    }
+
+    [Fact]
+    public void Un_documento_Guardado_no_quita_de_Por_gestionar_lo_que_vence()
+    {
+        // «Guardado» es que el Cliente todavía no puede leerlo: no hay nadie validándolo.
+        var cut = Pintar(
+            Fila("Sustituto guardado", EstadoRequerimientoTec.Validado, VigenciaRequerimientoTec.Vencido, new DateOnly(2026, 1, 1)) with
+            { Sustituta = new SustitutaTec(EstadoRequerimientoTec.Guardado) },
+            Fila("Guardado por vencer", EstadoRequerimientoTec.Guardado, VigenciaRequerimientoTec.Proximo, new DateOnly(2027, 1, 1)),
+            Fila("Guardado sin fecha", EstadoRequerimientoTec.Guardado));
+
+        Nombres(cut).Should().Equal("Sustituto guardado", "Guardado por vencer");
     }
 
     [Fact]
@@ -164,7 +175,7 @@ public sealed class RequerimientosTenantTecOrdenYFiltrosTests : BunitContext
         fila.QuerySelectorAll(".boton-primario").Should().BeEmpty();
         var boton = fila.QuerySelector(".req-accion button")!;
         boton.TextContent.Trim().Should().Be("Gestionar");
-        boton.GetAttribute("aria-label").Should().Be("Gestionar Formación, Ana Pérez");
+        boton.GetAttribute("aria-label").Should().Be($"Gestionar Formación, Ana Pérez, {ClienteUno}, Centro Uno");
     }
 
     [Fact]

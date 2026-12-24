@@ -152,7 +152,7 @@ public partial class AccesoFisicoRecorridoE2ETests
             paso = "Después del paso 33: la Empresa contratista ve el documento «Validado»";
             var acreditado = await RequerimientoAsync(contratista, EntregaEpi, "Validado");
             paso = "Después del paso 33: la Empresa contratista ve el vencimiento del documento validado";
-            await Expect(acreditado).ToContainTextAsync($"hasta {Fecha(vencimiento)}", new() { Timeout = EsperaMs });
+            await Expect(acreditado.Locator("td[data-celda=vence]")).ToContainTextAsync(Fecha(vencimiento), new() { Timeout = EsperaMs });
             paso = "Paso 34: mostrar el resultado favorable";
             await ComprobarAptitudAsync(cliente, centro, Demo.Trabajador, Demo.Contratista, bloqueo: null);
             await ComprobarCertificadoSinConclusionAsync(contratista);
@@ -171,7 +171,7 @@ public partial class AccesoFisicoRecorridoE2ETests
             var sustituido = await RequerimientoAsync(contratista, EntregaEpi);
             await Expect(sustituido.Locator("[data-sustituta]")).ToContainTextAsync("Pendiente de validar", new() { Timeout = EsperaMs });
             await Expect(sustituido).ToContainTextAsync("Validado");
-            await Expect(sustituido).ToContainTextAsync($"hasta {Fecha(vencimiento)}");
+            await Expect(sustituido.Locator("td[data-celda=vence]")).ToContainTextAsync(Fecha(vencimiento));
 
             paso = "Paso 38: demostrar que el anterior sigue valiendo";
             await ComprobarAptitudAsync(cliente, centro, Demo.Trabajador, Demo.Contratista, bloqueo: null);
@@ -180,7 +180,7 @@ public partial class AccesoFisicoRecorridoE2ETests
             paso = "Paso 39: validar la renovación";
             await ValidarEntregaEpiAsync(cliente, renovado, esRenovacion: true);
             var relevado = await RequerimientoAsync(contratista, EntregaEpi, "Validado");
-            await Expect(relevado).ToContainTextAsync($"hasta {Fecha(vencimientoNuevo)}", new() { Timeout = EsperaMs });
+            await Expect(relevado.Locator("td[data-celda=vence]")).ToContainTextAsync(Fecha(vencimientoNuevo), new() { Timeout = EsperaMs });
             await Expect(relevado.Locator("[data-sustituta]")).ToHaveCountAsync(0);
             await ComprobarAptitudAsync(cliente, centro, Demo.Trabajador, Demo.Contratista, bloqueo: null);
             await ComprobarPuedeEntrarAsync(porteria, centro, token);
@@ -371,6 +371,7 @@ public partial class AccesoFisicoRecorridoE2ETests
     private async Task<ILocator> RequerimientoAsync(IPage contratista, string tipo, string? estado = null)
     {
         await AbrirAsync(contratista, "requerimientos");
+        await Ayudas.VerTodosLosRequerimientosAsync(contratista);
         var fila = contratista.GetByRole(AriaRole.Row, new() { Name = Demo.Trabajador })
             .Filter(new() { Has = BotonExacto(contratista, tipo) });
         await Expect(fila).ToContainTextAsync(Demo.Centro, new() { Timeout = EsperaMs });

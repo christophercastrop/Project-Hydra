@@ -58,24 +58,28 @@ public static class PresentacionTenantTec
     public const string SituacionVencido = nameof(VigenciaRequerimientoTec.Vencido);
 
     /// <summary>
-    /// «Por gestionar»: lo que espera algo del Tenant TEC. Lo rechazado, incompleto o por subir y, con el documento Validado, el
-    /// otro documento devuelto, la corrección para el pago o la vigencia vencida o por vencer. Sale de la lista al subir el nuevo.
+    /// «Por gestionar»: lo que espera algo del Tenant TEC. Lo rechazado, incompleto o por subir; la vigencia vencida o por vencer
+    /// y, con el documento Validado, el otro documento devuelto o la corrección para el pago. Sale de la lista cuando el nuevo
+    /// queda pendiente de que el Tenant TCE lo valide; «Guardado» no sale, porque el Tenant TCE todavía no puede leerlo.
     /// La lista, el recuento de su pestaña y el aviso de Inicio usan este mismo criterio.
     /// </summary>
     public static bool PorGestionar(EstadoRequerimientoTec estado, VigenciaRequerimientoTec vigencia, SustitutaTec? sustituta,
         EstadoRequerimientoTec? revisionParaElPago) => estado switch
         {
             EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto or EstadoRequerimientoTec.PendienteDeSubir => true,
+            EstadoRequerimientoTec.Guardado => PideAtencion(vigencia),
             EstadoRequerimientoTec.Validado => sustituta?.Estado switch
             {
                 EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto => true,
-                EstadoRequerimientoTec.PendienteDeValidar or EstadoRequerimientoTec.Guardado => false,
-                _ => revisionParaElPago is not null
-                    || vigencia is VigenciaRequerimientoTec.Proximo or VigenciaRequerimientoTec.Urgente
-                        or VigenciaRequerimientoTec.Vencido or VigenciaRequerimientoTec.VencidoEnTolerancia,
+                EstadoRequerimientoTec.PendienteDeValidar => false,
+                _ => revisionParaElPago is not null || PideAtencion(vigencia),
             },
             _ => false,
         };
+
+    private static bool PideAtencion(VigenciaRequerimientoTec vigencia) =>
+        vigencia is VigenciaRequerimientoTec.Proximo or VigenciaRequerimientoTec.Urgente
+            or VigenciaRequerimientoTec.Vencido or VigenciaRequerimientoTec.VencidoEnTolerancia;
 
     public static bool PorGestionar(RequerimientoTec r) => PorGestionar(r.Estado, r.Vigencia, r.Sustituta, r.RevisionParaElPago);
 

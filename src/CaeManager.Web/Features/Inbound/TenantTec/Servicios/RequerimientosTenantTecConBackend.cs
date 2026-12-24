@@ -46,7 +46,7 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
         EstadoRequerimientoTec Estado, bool ConDocumento, VeredictoRequerimientoTecDto? Rechazo,
         SustitutaTec? Sustituta, EstadoRequerimientoTec? RevisionParaElPago, VigenciaRequerimientoTec Vigencia);
 
-    // Inicio no necesita distinguir «Guardado» de «Pendiente de validar». Ambos quedan fuera de las correcciones.
+    // Sin lectura vigente acreditada, un documento sin veredicto es «Guardado»; Inicio usa esta misma situación.
     internal static Situacion SituacionDe(RequerimientoTecDto f, EstadoEntregaTec entrega)
     {
         var conDocumentoVigente = f.Estado == EstadoRequerimientoTecSinVeredicto.PendienteDeValidar;

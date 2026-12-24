@@ -36,9 +36,11 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(ribera.GetByRole(AriaRole.Row, new() { Name = trabajador })).ToContainTextAsync("Pendiente de confirmar", new() { Timeout = EsperaMs });
 
         await AbrirAsync(ribera, "requerimientos");
+        // Al guardar sin consentimiento la fila sale de «Por gestionar»; en «Todos» se sigue viendo.
+        await Ayudas.VerTodosLosRequerimientosAsync(ribera);
         var fila = ribera.GetByRole(AriaRole.Row, new() { Name = trabajador })
             .Filter(new() { Has = ribera.GetByRole(AriaRole.Button, new() { Name = "Formación PRL del puesto", Exact = true }) });
-        await fila.GetByRole(AriaRole.Button, new() { Name = "Subir documento", Exact = true }).ClickAsync();
+        await fila.GetByRole(AriaRole.Button, new() { NameRegex = new Regex("^Gestionar ") }).ClickAsync();
         await Expect(dialogo).ToContainTextAsync(aviso);
         var hoy = Ayudas.HoyDeNegocio();
         await SubirPdfAsync(ribera, "formacion.pdf", hoy.AddDays(-1), hoy.AddMonths(6));
@@ -327,6 +329,7 @@ public partial class AccesoFisicoRecorridoE2ETests
     private async Task<ILocator> RequerimientoDeMarinaAsync(IPage moncayo)
     {
         await AbrirAsync(moncayo, "requerimientos");
+        await Ayudas.VerTodosLosRequerimientosAsync(moncayo);
         var fila = moncayo.GetByRole(AriaRole.Row, new() { Name = Marina })
             .Filter(new() { Has = moncayo.GetByRole(AriaRole.Button, new() { Name = Altura, Exact = true }) });
         await Expect(fila).ToContainTextAsync(CentroHuesca, new() { Timeout = EsperaMs });
@@ -337,7 +340,7 @@ public partial class AccesoFisicoRecorridoE2ETests
     {
         var fila = await RequerimientoDeMarinaAsync(moncayo);
         await Expect(fila).ToContainTextAsync(estadoPrevio, new() { Timeout = EsperaMs });
-        await fila.GetByRole(AriaRole.Button, new() { Name = "Subir documento", Exact = true }).ClickAsync();
+        await fila.GetByRole(AriaRole.Button, new() { NameRegex = new Regex("^Gestionar ") }).ClickAsync();
         var subida = moncayo.GetByRole(AriaRole.Dialog);
         await Expect(subida).ToBeVisibleAsync();
         await Expect(subida).Not.ToContainTextAsync("se guardan en tu organización");

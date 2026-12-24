@@ -70,14 +70,23 @@
             if (ct.IsCancellationRequested || Tenant.TenantId != tenantId)
                 return;
 
+            // Las mismas filas que «Por gestionar» de Requerimientos. «Guardado» y «Pendiente de validar» solo se distinguen
+            // sabiendo si el Tenant TCE puede leer, así que solo se pregunta cuando esa diferencia cambia alguna fila.
+            EntregaDocumentalTec? entrega = null;
+            if (filas.Any(f => EstaPorGestionar(f, EstadoEntregaTec.NoDisponible) != EstaPorGestionar(f, EstadoEntregaTec.LecturaVigente)))
+            {
+                entrega = await EntregaDocumentalTec.ConsultarAsync(Mediador, ct);
+                if (ct.IsCancellationRequested || Tenant.TenantId != tenantId)
+                    return;
+            }
+
             foreach (var fila in filas)
             {
-                // Las mismas filas que «Por gestionar» de Requerimientos.
-                var s = RequerimientosTenantTecConBackend.SituacionDe(fila, EstadoEntregaTec.NoDisponible);
-                if (!PresentacionTenantTec.PorGestionar(s.Estado, s.Vigencia, s.Sustituta, s.RevisionParaElPago))
+                var suEntrega = entrega?.ParaContrato(fila.ContratoAccesoId) ?? EstadoEntregaTec.NoDisponible;
+                if (!EstaPorGestionar(fila, suEntrega))
                     continue;
 
-                var situacion = Describir(fila);
+                var situacion = Describir(fila, RequerimientosTenantTecConBackend.SituacionDe(fila, suEntrega));
                 if (situacion.Length > 0)
                     _avisos.Add(new(fila.Id, fila.TipoDocumentoNombre, fila.SujetoNombre, fila.ClienteEmpresarialNombre, fila.CentroNombre, situacion));
             }
@@ -106,9 +115,14 @@
     private void Declarar(string? texto) =>
         Pendientes?.Declarar(texto is null ? null : new(texto, "/inbound/requerimientos", Textos["AvInicioVer"]));
 
-    private string Describir(RequerimientoTecDto fila)
+    private static bool EstaPorGestionar(RequerimientoTecDto fila, EstadoEntregaTec entrega)
     {
-        var s = RequerimientosTenantTecConBackend.SituacionDe(fila, EstadoEntregaTec.NoDisponible);
+        var s = RequerimientosTenantTecConBackend.SituacionDe(fila, entrega);
+        return PresentacionTenantTec.PorGestionar(s.Estado, s.Vigencia, s.Sustituta, s.RevisionParaElPago);
+    }
+
+    private string Describir(RequerimientoTecDto fila, RequerimientosTenantTecConBackend.Situacion s)
+    {
         var partes = new List<string>();
         if (s.Estado is EstadoRequerimientoTec.PendienteDeSubir or EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto)
             partes.Add(PresentacionTenantTec.Estado(Textos, s.Estado));
