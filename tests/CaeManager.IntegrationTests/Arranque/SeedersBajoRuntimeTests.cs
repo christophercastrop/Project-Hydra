@@ -32,8 +32,43 @@ namespace CaeManager.IntegrationTests.Arranque;
 /// Las demás llegan en un incremento aparte.
 /// </para>
 /// </summary>
-public class SeedersBajoRuntimeTests
+public class SeedersBajoRuntimeTests(SeedersBajoRuntimeTests.DemoSembrada demo) : IClassFixture<SeedersBajoRuntimeTests.DemoSembrada>
 {
+    /// <summary>La siembra de demo, hecha una sola vez y solo si algún test la pide; su fallo lo ve cada test que la espera.</summary>
+    public sealed class DemoSembrada : IAsyncLifetime
+    {
+        private readonly Lazy<Task> _siembra;
+        private ArnesDeArranqueRuntime? _arnes;
+
+        public DemoSembrada() => _siembra = new Lazy<Task>(SembrarAsync);
+
+        internal ArnesDeArranqueRuntime Arnes => _arnes!;
+
+        public Task SembrarUnaVezAsync() => _siembra.Value;
+
+        public Task InitializeAsync() => Task.CompletedTask;
+
+        public async Task DisposeAsync()
+        {
+            if (_arnes is not null)
+                await _arnes.DisposeAsync();
+        }
+
+        private async Task SembrarAsync()
+        {
+            _arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: true);
+            using var ambito = _arnes.Servicios.CreateScope();
+            var sp = ambito.ServiceProvider;
+            await DelegacionDemoSeeder.SeedAsync(
+                sp.GetRequiredService<CaeManagerDbContext>(),
+                sp.GetRequiredService<UserManager<ApplicationUser>>(),
+                sp.GetRequiredService<IUserStore<ApplicationUser>>(),
+                sp.GetRequiredService<IConfiguration>(),
+                EntornoDePrueba.Desarrollo,
+                NullLogger.Instance);
+        }
+    }
+
     /// <summary>
     /// La cadena completa de datos de demo, sin excepción. Es la pregunta que
     /// abría el bloque: ¿puede el arranque tenant-scoped correr bajo la identidad
@@ -42,17 +77,7 @@ public class SeedersBajoRuntimeTests
     [Fact]
     public async Task DelegacionDemoSeeder_se_ejecuta_completo_sin_violar_ninguna_politica()
     {
-        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: true);
-        using var ambito = arnes.Servicios.CreateScope();
-        var sp = ambito.ServiceProvider;
-
-        var ejecutar = async () => await DelegacionDemoSeeder.SeedAsync(
-            sp.GetRequiredService<CaeManagerDbContext>(),
-            sp.GetRequiredService<UserManager<ApplicationUser>>(),
-            sp.GetRequiredService<IUserStore<ApplicationUser>>(),
-            sp.GetRequiredService<IConfiguration>(),
-            EntornoDePrueba.Desarrollo,
-            NullLogger.Instance);
+        var ejecutar = demo.SembrarUnaVezAsync;
 
         await ejecutar.Should().NotThrowAsync();
     }
@@ -81,18 +106,9 @@ public class SeedersBajoRuntimeTests
     [Fact]
     public async Task DelegacionDemoSeeder_crea_las_cuentas_de_direccion_cae_y_de_gestor_del_guion()
     {
-        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: true);
-        using var ambito = arnes.Servicios.CreateScope();
-        var sp = ambito.ServiceProvider;
-        var gestorUsuarios = sp.GetRequiredService<UserManager<ApplicationUser>>();
-
-        await DelegacionDemoSeeder.SeedAsync(
-            sp.GetRequiredService<CaeManagerDbContext>(),
-            gestorUsuarios,
-            sp.GetRequiredService<IUserStore<ApplicationUser>>(),
-            sp.GetRequiredService<IConfiguration>(),
-            EntornoDePrueba.Desarrollo,
-            NullLogger.Instance);
+        await demo.SembrarUnaVezAsync();
+        using var ambito = demo.Arnes.Servicios.CreateScope();
+        var gestorUsuarios = ambito.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
 
         var esperados = new (string Email, string Rol)[]
         {

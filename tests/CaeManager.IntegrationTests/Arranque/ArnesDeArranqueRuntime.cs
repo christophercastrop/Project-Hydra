@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using CaeManager.Application.Common;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Persistence;
@@ -56,13 +55,15 @@ internal sealed class ArnesDeArranqueRuntime : IAsyncDisposable
     /// apuntando a la identidad de tráfico.
     ///
     /// <para>
-    /// Llamado desde <c>Arranque/</c> o <c>Migraciones/</c>, migra de verdad una base vacía. Desde cualquier otra carpeta la
-    /// base llega ya migrada, como clon de la plantilla, y ese <c>MigrateAsync</c> no aplica nada: ahí migrar es preparar, no
-    /// lo que se prueba. Es la regla de <see cref="BaseDatosPostgresDePruebas.CadenaConexionUnica"/>, con el fichero que
-    /// llama a este método y no el del arnés.
+    /// La base llega ya migrada, como clon de la plantilla, y ese <c>MigrateAsync</c> no aplica nada: lo que miden los tests que
+    /// usan este arnés empieza después de migrar, y la plantilla se migra igual que aquí, como propietario. El arranque que
+    /// también migra lo prueban <c>IdentidadDeBootstrapTests</c>, <c>ConexionRuntimeRealTests</c> y <c>Migraciones/</c>, con su
+    /// propia base sin crear.
     /// </para>
     /// </summary>
-    /// <param name="ficheroLlamante">Lo rellena el compilador. No se pasa a mano.</param>
+    /// <param name="baseSinMigrar">
+    /// <c>true</c> si lo que se prueba es el propio migrador: la base no existe y las migraciones se aplican aquí de verdad.
+    /// </param>
     internal static async Task<ArnesDeArranqueRuntime> CrearAsync(
         bool datosDePruebaActivos,
         bool segundoTenantActivo = false,
@@ -70,9 +71,11 @@ internal sealed class ArnesDeArranqueRuntime : IAsyncDisposable
         IActorAuditoria? actorAuditoriaPersonalizado = null,
         ICurrentUserService? currentUserServicePersonalizado = null,
         Action<IServiceCollection>? serviciosAdicionales = null,
-        [CallerFilePath] string ficheroLlamante = "")
+        bool baseSinMigrar = false)
     {
-        var cadenaPropietario = BaseDatosPostgresDePruebas.CadenaConexionUnica(ficheroLlamante);
+        var cadenaPropietario = baseSinMigrar
+            ? BaseDatosPostgresDePruebas.CadenaConexionDeBaseVacia()
+            : BaseDatosPostgresDePruebas.CadenaConexionDeClon();
 
         {
             var construccion = new DbContextOptionsBuilder<CaeManagerDbContext>()
