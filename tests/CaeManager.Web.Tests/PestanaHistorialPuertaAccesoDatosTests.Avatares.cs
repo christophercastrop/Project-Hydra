@@ -61,7 +61,7 @@ public partial class PestanaHistorialPuertaAccesoDatosTests
 
         var cut = Render<PestanaHistorial>(p => p.Add(x => x.EntidadTipo, "Trabajador").Add(x => x.EntidadId, entidadId));
 
-        cut.Find(".workspace-historial-usuario").TextContent.Should().Be("Cliente empresarial");
+        cut.Find(".workspace-historial-usuario").TextContent.Should().Be("Cliente");
         cut.Markup.Should().NotContain(RegistroAuditoria.AccionCorreccionPorCliente, "la acción se dice con su texto, no con su código");
         almacen.Buscados.Should().BeEmpty();
     }

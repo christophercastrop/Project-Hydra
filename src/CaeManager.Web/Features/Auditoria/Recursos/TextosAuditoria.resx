@@ -226,10 +226,10 @@
     <value>Contrato de acceso rechazado</value>
   </data>
   <data name="Accion_AltaPorCliente" xml:space="preserve">
-    <value>Alta de trabajador por el Cliente empresarial</value>
+    <value>Alta de trabajador por el Cliente</value>
   </data>
   <data name="Accion_CorreccionPorCliente" xml:space="preserve">
-    <value>Corrección de trabajador por el Cliente empresarial</value>
+    <value>Corrección de trabajador por el Cliente</value>
   </data>
   <data name="Accion_TrabajadorNoGuardado" xml:space="preserve">
     <value>Trabajador sin guardar</value>
@@ -244,7 +244,7 @@
     <value>Asignación de trabajador a contrato</value>
   </data>
   <data name="AutorClienteEmpresarial" xml:space="preserve">
-    <value>Cliente empresarial</value>
+    <value>Cliente</value>
   </data>
   <data name="Accion_AsignacionConfirmada" xml:space="preserve">
     <value>Asignación de trabajador confirmada</value>

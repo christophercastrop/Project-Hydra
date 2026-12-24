@@ -89,7 +89,7 @@ public partial class TrabajadoresContratistasPantallaTests : BunitContext
 
     private static ContratoAccesoDto Contrato(Guid empresaId) =>
         new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), empresaId, new DateOnly(2020, 1, 1), new DateOnly(2099, 12, 31), null, true, true, null,
-            Guid.NewGuid(), EstadoContratoAcceso.Activo, TipoContratoAcceso.Recurrente, PropiaActividadContrato.Si, 1, 10, null, null, []);
+            Guid.NewGuid(), EstadoContratoAcceso.Activo, TipoContratoAcceso.Recurrente, PropiaActividadContrato.Si, 1, 10, null, null, [], Vinculado: true);
 
     private static TrabajadorContratistaDto Trabajador(
         string nombre, string apellidos, string? dni, params (ContratoAccesoDto Contrato, EstadoAsignacionTrabajadorContrato Estado)[] asignaciones) =>

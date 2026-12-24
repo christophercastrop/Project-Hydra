@@ -346,7 +346,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                        FROM (VALUES (p_tec, NULL::uuid, 'Desconocida', NULL::uuid), (p_tce, p_usuario, p_via, p_via_id)) AS t(tenant, usuario, via, via_id);
                 END LOOP;
                 INSERT INTO public."RecalculosPendientes" ("Id", "Ambito", "EntidadId", "Motivo", "CreadoEnUtc", "IntentoEnUtc", "Intentos", "TenantId")
-                SELECT pg_catalog.gen_random_uuid(), r.ambito, r.id, p_accion, pg_catalog.now(), NULL, 0, p_tec
+                SELECT public.app_inbound_nuevo_id(), r.ambito, r.id, p_accion, pg_catalog.now(), NULL, 0, p_tec
                   FROM (SELECT 1::smallint AS ambito, t."Id" AS id FROM public."Trabajadores" t WHERE t."TenantId" = p_tec AND t."Id" = p_trabajador
                         UNION ALL
                         SELECT 2::smallint, t."EmpresaId" FROM public."Trabajadores" t WHERE t."TenantId" = p_tec AND t."Id" = p_trabajador) r

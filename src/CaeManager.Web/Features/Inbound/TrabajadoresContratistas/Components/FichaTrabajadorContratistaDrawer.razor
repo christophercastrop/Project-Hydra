@@ -10,7 +10,7 @@
                   SinContenido="@(EsAlta && _empresas.Count == 0 ? SinEmpresas : null)" MotivoGuardarDeshabilitado="@(EsAlta && _empresas.Count == 0 ? Textos["SinEmpresasTitulo"].Value : null)" MostrarGuardar="@(EsAlta || PuedeCorregir)"
                   AvisoFijo="@(DocumentoCambiado ? AvisoDocumento : null)" PieExtra="@(_pideRecargar ? BotonRecargar : null)"
                   TextoGuardar="@Textos[EsAlta ? "DarDeAlta" : "GuardarTrabajador"]"
-                  TextoCancelar="@Textos[EsAlta || PuedeCorregir ? "Cancelar" : "Cerrar"]" OnGuardar="GuardarAsync">
+                  TextoCancelar="@(EsAlta || PuedeCorregir ? Textos["Cancelar"] : Textos["Cerrar"])" OnGuardar="GuardarAsync">
     @if (EsAlta)
     {
         <div>
