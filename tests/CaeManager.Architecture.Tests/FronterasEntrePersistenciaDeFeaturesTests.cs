@@ -563,6 +563,10 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Dashboard.ObtenerPendientePorPlataformaQueryHandler", "IDocumentosQueryContext"),
         ("Dashboard.ObtenerPendientePorPlataformaQueryHandler", "IProveedoresPlataformaCaeQueryContext"),
         ("Dashboard.ObtenerPreferenciaDashboardQueryHandler", "IPreferenciaDashboardUsuarioRepository"),
+        // Próximo vencimiento del cierre de Inicio: las tres lecturas que ya hacía el desglose para ese mismo dato.
+        ("Dashboard.ObtenerProximoVencimientoQueryHandler", "IDocumentosQueryContext"),
+        ("Dashboard.ObtenerProximoVencimientoQueryHandler", "ITiposDocumentoQueryContext"),
+        ("Dashboard.ObtenerProximoVencimientoQueryHandler", "ITrabajadoresQueryContext"),
         ("Dashboard.ObtenerPulsoEquipoQueryHandler", "IDocumentosQueryContext"),
         // Dividir PDF lee el catálogo de la Empresa gestionada para reconocer tipo y titular; no escribe en esas features.
         ("HerramientasPdf.ObtenerCatalogoDivisionPdfQueryHandler", "IEmpresasQueryContext"),
