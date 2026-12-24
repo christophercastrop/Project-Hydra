@@ -4,9 +4,14 @@
         <label for="@_id">@Etiqueta</label>
     }
     <select id="@_id" class="campo-select" value="@Valor" disabled="@Deshabilitado" @onchange="ManejarCambioAsync"
-            aria-label="@(string.IsNullOrWhiteSpace(Etiqueta) ? EtiquetaAccesible : null)">
+            aria-label="@(string.IsNullOrWhiteSpace(Etiqueta) ? EtiquetaAccesible : null)"
+            aria-invalid="@(TieneError ? "true" : null)" aria-describedby="@(TieneError ? IdMensajeError : null)">
         @ChildContent
     </select>
+    @if (TieneError)
+    {
+        <span id="@IdMensajeError" class="campo-mensaje-error" role="alert">@MensajeError</span>
+    }
 </div>
 
 @code {
@@ -19,7 +24,11 @@
     [Parameter] public string Valor { get; set; } = string.Empty;
     [Parameter] public EventCallback<string> ValorChanged { get; set; }
     [Parameter] public bool Deshabilitado { get; set; }
+    [Parameter] public string? MensajeError { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private bool TieneError => !string.IsNullOrWhiteSpace(MensajeError);
+    private string IdMensajeError => $"{_id}-error";
 
     private Task ManejarCambioAsync(ChangeEventArgs e) => Deshabilitado ? Task.CompletedTask : ValorChanged.InvokeAsync(e.Value?.ToString() ?? string.Empty);
 }

@@ -189,6 +189,12 @@
   <data name="EditarCorreoNoSeCambiaAqui" xml:space="preserve">
     <value>El correu identifica el compte i no es canvia des d'aquí. Mentre el compte estigui pendent d'activar, es corregeix amb «Corregeix el correu» al menú de la seva fila.</value>
   </data>
+  <data name="EditarRolSinElegir" xml:space="preserve">
+    <value>Tria un rol</value>
+  </data>
+  <data name="EditarRolObligatorio" xml:space="preserve">
+    <value>Aquest compte no té rol. Tria'n un abans de desar.</value>
+  </data>
   <data name="AltaCorreoAyudaActivacion" xml:space="preserve">
     <value>Rebrà l'enllaç d'activació.</value>
   </data>
