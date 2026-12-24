@@ -2,6 +2,7 @@
 @using CaeManager.Application.Inbound.Autorizacion
 @using CaeManager.Application.Inbound.ContratosAcceso.Informes
 @using CaeManager.Domain.Common
+@using CaeManager.Web.Components.Inicio
 @using CaeManager.Web.Features.Inbound.Inicio.Recursos
 @using CaeManager.Web.Features.Inbound.Validacion
 @using MediatR
@@ -21,7 +22,8 @@
    abrir su listado. Solo se pinta una cifra mayor que cero: un cero afirmaría que no queda nada, y la consulta no lo puede
    sostener (Trabajadores sin ningún documento, Participaciones sin valorar o un contrato que cambia mientras se lee). La
    tarea del correo no tiene cifra ni botón: no hay
-   consulta ni pantalla de correo para quien valida. *@
+   consulta ni pantalla de correo para quien valida. El recuento de documentos es la lectura larga: se pide aparte, cuando el
+   panel del Inicio ya ha cargado, y mientras tanto, o si falla, la tarea lo dice en vez de callar. *@
 @if (_visible)
 {
     <section class="in-hoy" aria-labelledby="in-hoy-titulo">
@@ -44,9 +46,17 @@
                 <span class="in-n" aria-hidden="true">2</span>
                 <div class="in-txt">
                     <h3>@Textos["Paso2Titulo"]</h3>
-                    @if (_cifras?.DocumentosPorValidar is > 0 and var documentos)
+                    @if (_recuento == EstadoRecuento.Contando)
                     {
-                        <p data-cifra="documentos">@Contar(documentos, "Paso2Uno", "Paso2Varios")</p>
+                        <p role="status" data-recuento="contando">@Textos["Paso2Contando"]</p>
+                    }
+                    else if (_recuento == EstadoRecuento.NoDisponible)
+                    {
+                        <p role="status" data-recuento="no-disponible">@Textos["Paso2SinContar"]</p>
+                    }
+                    else if (_documentos > 0)
+                    {
+                        <p data-cifra="documentos">@Contar(_documentos, "Paso2Uno", "Paso2Varios")</p>
                     }
                 </div>
                 <Boton Variante="VarianteBoton.Secundario" Href="/inbound/validacion">
@@ -63,7 +73,7 @@
                 <span class="in-n" aria-hidden="true">4</span>
                 <div class="in-txt">
                     <h3>@Textos["Paso4Titulo"]</h3>
-                    @if (_cifras?.Reclamaciones?.EmpresasConPendientes is > 0 and var empresas)
+                    @if (_reclamaciones?.EmpresasConPendientes is > 0 and var empresas)
                     {
                         <p data-cifra="reclamaciones">@Contar(empresas, "Paso4Una", "Paso4Varias")</p>
                     }
@@ -78,12 +88,25 @@
 
 @code {
     private readonly CancellationTokenSource _salida = new();
+    private CancellationToken _token;
     private bool _visible;
-    private InicioInboundDto? _cifras;
+    private ReclamacionesInicioInboundDto? _reclamaciones;
+    private EstadoRecuento _recuento = EstadoRecuento.Contando;
+    private int _documentos;
+    private bool _puedeContar;
+
+    private enum EstadoRecuento
+    {
+        Contando,
+        Contado,
+        NoDisponible,
+    }
+
+    [CascadingParameter(Name = ComponentesDeInicio.CascadaPanelListo)] private bool PanelListo { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
-        var token = _salida.Token;
+        var token = _token = _salida.Token;
         _visible = Opciones.Value.Habilitado && await Linea.EstaVigenteAsync(token)
             && await Puerta.EjecutarAsync(async () =>
                 await Autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, token)
@@ -94,20 +117,48 @@
         // Las tareas y sus enlaces no esperan a las cifras.
         StateHasChanged();
 
+        _reclamaciones = (await LeerAsync(ParteInicioInbound.Reclamaciones))?.Reclamaciones;
+        _puedeContar = true;
+    }
+
+    // Blazor vuelve a llamar aquí al terminar OnInitializedAsync y cada vez que cambia PanelListo. El recuento se pide una sola vez
+    // por visita: deja una traza por contrato en cada Tenant propietario, y recargar el panel no debe repetirlas.
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!_puedeContar || !PanelListo || _token.IsCancellationRequested)
+            return;
+
+        _puedeContar = false;
+        // Aquí un recuento nulo solo puede ser un fallo: el bloque no se pinta sin la validación habilitada ni sin la capacidad.
+        if ((await LeerAsync(ParteInicioInbound.DocumentosPorValidar))?.DocumentosPorValidar is { } documentos)
+        {
+            _documentos = documentos;
+            _recuento = EstadoRecuento.Contado;
+        }
+        else
+        {
+            _recuento = EstadoRecuento.NoDisponible;
+        }
+    }
+
+    private async Task<InicioInboundDto?> LeerAsync(ParteInicioInbound parte)
+    {
         try
         {
-            _cifras = await Puerta.EjecutarAsync(() => Mediador.Send(new ObtenerInicioInboundQuery(), token), token);
-        }
-        catch (Exception error) when (!token.IsCancellationRequested)
-        {
-            var diagnostico = DiagnosticoExcepcion.Describir(error);
-            Registro.LogError("No se pudieron calcular las cifras del Inicio Inbound. {Diagnostico}", diagnostico);
-            Alerta.CapturarExcepcionSinMensaje(error, "Inbound.Inicio.CifrasNoCalculadas");
+            return await Puerta.EjecutarAsync(() => Mediador.Send(new ObtenerInicioInboundQuery(parte), _token), _token);
         }
         catch (OperationCanceledException)
         {
-            // Se salió de la pantalla: no queda nada que pintar.
+            // Se salió de la pantalla o se cortó el circuito: no es un fallo que registrar.
         }
+        catch (Exception error) when (!_token.IsCancellationRequested)
+        {
+            var diagnostico = DiagnosticoExcepcion.Describir(error);
+            Registro.LogError("No se pudieron calcular las cifras del Inicio Inbound ({Parte}). {Diagnostico}", parte, diagnostico);
+            Alerta.CapturarExcepcionSinMensaje(error, "Inbound.Inicio.CifrasNoCalculadas");
+        }
+
+        return null;
     }
 
     private LocalizedString Contar(int total, string uno, string varios) =>
