@@ -49,7 +49,8 @@ public class AnthropicDeteccionRelevanciaCaeService(
         de identidad, CIF, correos electrónicos y teléfonos están sustituidos por marcadores como
         [DOC_1] o [TEL_1]: nunca intentes deducir su valor real.
 
-        De cada mensaje se incluye el principio, en texto plano; los más largos llegan cortados.
+        Los mensajes llegan en texto plano. De los más largos solo se incluye el principio, y de un
+        hilo extenso pueden faltar los más antiguos.
 
         Devuelve exclusivamente un objeto JSON, sin texto adicional, sin explicaciones, sin bloques
         de código markdown, con este formato exacto:

@@ -42,7 +42,7 @@ public static partial class TextoPlanoDeCorreoEntrante
     /// <summary>
     /// Igual que <see cref="De"/>, pero donde había una etiqueta en línea queda una costura en vez de
     /// nada: solo con el HTML no se sabe si separaba dos palabras o partía una, y
-    /// <see cref="EnmascaradorIdentificadores.EnmascararConCosturas"/> prueba las dos lecturas.
+    /// <see cref="EnmascaradorIdentificadores.EnmascararConCosturas"/> prueba las lecturas posibles.
     /// <para>
     /// Con <c>Cortado</c>, el HTML pasaba de <see cref="TopeDelHtmlBruto"/> y el final del texto puede ser
     /// medio identificador. Si el análisis agota su plazo, lanza <see cref="RegexMatchTimeoutException"/>.
@@ -51,6 +51,9 @@ public static partial class TextoPlanoDeCorreoEntrante
     public static (string Texto, bool Cortado) ConCosturas(string? html)
     {
         var bruto = html ?? string.Empty;
+        // Una imagen incrustada pesa más que todo el texto del mensaje: que no gaste el tope.
+        if (bruto.Length > TopeDelHtmlBruto)
+            bruto = RegexImagenIncrustada().Replace(bruto, " ");
         var cortado = bruto.Length > TopeDelHtmlBruto;
         var texto = RegexCostura().Replace(cortado ? bruto[..TopeDelHtmlBruto] : bruto, " ");
 
@@ -58,15 +61,15 @@ public static partial class TextoPlanoDeCorreoEntrante
         if (cortado)
             texto = QuitarEtiquetaSinCerrar(texto);
         texto = RegexEtiquetaDeBloque().Replace(texto, " ");
-        texto = RegexEtiqueta().Replace(texto, Costura(CosturaDeEtiqueta));
+        texto = RegexEtiquetaConCosturas().Replace(texto, Costura(CosturaDeEtiqueta));
         texto = Decodificar(RegexOtraMarca().Replace(texto, Costura(CosturaDeInvisible)));
 
         // «612&lt;b&gt;345…»: el HTML citado como texto también lleva etiquetas.
         texto = RegexBloqueNoVisible().Replace(texto, Costura(CosturaDeInvisible));
         texto = RegexEtiquetaDeBloque().Replace(texto, " ");
-        texto = RegexEtiqueta().Replace(texto, Costura(CosturaDeEtiquetaEscapada));
+        texto = RegexEtiquetaConCosturas().Replace(texto, Costura(CosturaDeEtiquetaEscapada));
 
-        return (Decodificar(Decodificar(texto)), cortado);
+        return (Decodificar(Decodificar(texto), conCosturas: true), cortado);
     }
 
     /// <summary>El texto con un espacio en cada costura, para buscar nombres en él.</summary>
@@ -103,13 +106,17 @@ public static partial class TextoPlanoDeCorreoEntrante
         return sinCerrar < 0 ? texto : texto[..sinCerrar];
     }
 
-    // Una entidad partida por una etiqueta («&nb<b></b>sp;») se junta para poder decodificarla; la
-    // costura pasa detrás.
-    private static string Decodificar(string texto) =>
-        WebUtility.HtmlDecode(RegexEntidadConCostura().Replace(texto, m =>
+    // Una entidad partida por una etiqueta («&nb<b></b>sp;») se junta para poder decodificarla, y el
+    // carácter queda entre costuras: puede ser parte de la palabra o no serlo. Lo mismo, con
+    // conCosturas, para una entidad entera que venía escapada varias veces.
+    private static string Decodificar(string texto, bool conCosturas = false) =>
+        WebUtility.HtmlDecode(RegexEntidad().Replace(texto, m =>
         {
             var entidad = RegexCostura().Replace(m.Value, string.Empty);
-            return WebUtility.HtmlDecode(entidad) == entidad ? m.Value : entidad + m.Value.First(EsCostura);
+            if (WebUtility.HtmlDecode(entidad) == entidad || (!conCosturas && entidad.Length == m.Length))
+                return m.Value;
+            var costura = m.Value.FirstOrDefault(EsCostura, CosturaDeEtiqueta);
+            return $"{costura}{entidad}{costura}";
         }));
 
     private static string Costura(char c) => c.ToString();
@@ -126,6 +133,13 @@ public static partial class TextoPlanoDeCorreoEntrante
     [GeneratedRegex(@"</?\s*[a-zA-Z][^>]*>", RegexOptions.None, 1000)]
     private static partial Regex RegexEtiqueta();
 
+    // La misma, cuando dentro de los ángulos ya se ha sustituido algo: «<<!-- -->b>».
+    [GeneratedRegex(@"</?[\s\uE000-\uE002]*[a-zA-Z][^>]*>", RegexOptions.None, 1000)]
+    private static partial Regex RegexEtiquetaConCosturas();
+
+    [GeneratedRegex(@"data:[a-z]+/[a-z0-9.+\-]+;base64,[a-z0-9+/=]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
+    private static partial Regex RegexImagenIncrustada();
+
     // Lo que queda entre ángulos sin ser una etiqueta: «<!DOCTYPE …>», «<?xml …>», «<![endif]>».
     [GeneratedRegex(@"<[^>]*>", RegexOptions.None, 1000)]
     private static partial Regex RegexOtraMarca();
@@ -136,6 +150,6 @@ public static partial class TextoPlanoDeCorreoEntrante
     [GeneratedRegex(@"[\s\uE000-\uE002]+", RegexOptions.None, 1000)]
     private static partial Regex RegexEspacioOCosturas();
 
-    [GeneratedRegex(@"&[#\w\uE000-\uE002]{0,40}[\uE000-\uE002][#\w\uE000-\uE002]{0,40};", RegexOptions.None, 1000)]
-    private static partial Regex RegexEntidadConCostura();
+    [GeneratedRegex(@"&[#\w\s+\uE000-\uE002]{1,80};", RegexOptions.None, 1000)]
+    private static partial Regex RegexEntidad();
 }

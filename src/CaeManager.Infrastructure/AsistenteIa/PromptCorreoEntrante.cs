@@ -15,6 +15,8 @@ namespace CaeManager.Infrastructure.AsistenteIa;
 /// (caracteres invisibles y nombres de campo de la respuesta), por la retirada de
 /// marcas de delimitación y por <see cref="EnmascaradorIdentificadores"/> (DNI, NIE,
 /// pasaporte, CIF, correos y teléfonos se sustituyen por marcadores y no salen de TALVEG).
+/// En <see cref="PrepararAcotado"/> las marcas se retiran al final: hasta que el enmascarado no
+/// resuelve qué hacía cada etiqueta, una marca puede estar partida.
 /// </para>
 /// <para>
 /// <b>Mitigación, no garantía.</b> Lo que de verdad acota el daño está en el código que
@@ -165,8 +167,8 @@ internal static partial class PromptCorreoEntrante
     /// Prepara los mensajes de un hilo, en orden cronológico, sin que lo que sale pase de
     /// <paramref name="longitudMaxima"/>. Cada mensaje pasa a texto plano y conserva su principio
     /// —en un correo la petición nueva va arriba y el histórico citado debajo—. El tope se reparte
-    /// desde el más reciente: cada uno ocupa como mucho la mitad de lo que queda libre, para que los
-    /// anteriores conserven también el suyo, y el resultado mantiene el orden.
+    /// desde el más reciente: si no caben todos, cada uno ocupa como mucho la mitad de lo que queda
+    /// libre, para que los anteriores conserven también el suyo. El resultado mantiene el orden.
     /// <para>
     /// El recorte va <b>después</b> de enmascarar: al revés, un documento o un teléfono partido por el
     /// corte dejaría de reconocerse y saldría a medias.
@@ -179,21 +181,14 @@ internal static partial class PromptCorreoEntrante
         IReadOnlyList<(string Encabezado, string Cuerpo)> mensajes, int longitudMaxima)
     {
         var preparado = new TextoEnmascarado(string.Empty, []);
-        var trozos = new List<string>();
-        var libre = longitudMaxima;
-
+        var textos = new List<string>();
         try
         {
-            var masAntiguo = Math.Max(0, mensajes.Count - MensajesQueSeLeen);
-            for (var i = mensajes.Count - 1; i >= masAntiguo && libre >= MinimoPorMensaje; i--)
+            foreach (var mensaje in mensajes.TakeLast(MensajesQueSeLeen).Reverse())
             {
-                preparado = PrepararMensaje(mensajes[i], preparado);
-                if (preparado.Texto.Length == 0)
-                    continue;
-
-                var trozo = Recortar(preparado.Texto, i > masAntiguo ? libre / 2 : libre);
-                trozos.Add(trozo);
-                libre -= trozo.Length + SeparadorDeMensajes.Length;
+                preparado = PrepararMensaje(mensaje, preparado);
+                if (preparado.Texto.Length > 0)
+                    textos.Add(preparado.Texto);
             }
         }
         catch (RegexMatchTimeoutException)
@@ -201,8 +196,17 @@ internal static partial class PromptCorreoEntrante
             return null;
         }
 
-        if (trozos.Count == 0)
+        if (textos.Count == 0)
             return null;
+
+        var trozos = new List<string>();
+        var libre = longitudMaxima;
+        for (var i = 0; i < textos.Count && (libre >= MinimoPorMensaje || libre >= textos[i].Length); i++)
+        {
+            var anteriores = textos.Skip(i + 1).Sum(t => t.Length + SeparadorDeMensajes.Length);
+            trozos.Add(Recortar(textos[i], Math.Max(libre / 2, libre - anteriores)));
+            libre -= trozos[i].Length + SeparadorDeMensajes.Length;
+        }
 
         trozos.Reverse();
         var texto = string.Join(SeparadorDeMensajes, trozos);
@@ -218,9 +222,10 @@ internal static partial class PromptCorreoEntrante
         if (cuerpo.Length > TopeDelTextoAEnmascarar)
             (cuerpo, cortado) = (Recortar(cuerpo, TopeDelTextoAEnmascarar), true);
 
-        cuerpo = Enmascarado(cuerpo);
-        if (cortado)
-            cuerpo = SinElFinal(cuerpo);
+        // Se quita lo que el corte pudo dejar a medias: antes de enmascarar, la última palabra, que con
+        // sus costuras aún es una sola (un correo electrónico largo); después, lo que ocupa el
+        // identificador más largo que admite espacios.
+        cuerpo = cortado ? SinElFinal(Enmascarado(SinElFinal(cuerpo, 0)), MargenTrasElCorte) : Enmascarado(cuerpo);
         if (string.IsNullOrWhiteSpace(cuerpo))
             return previo with { Texto = string.Empty };
 
@@ -239,12 +244,10 @@ internal static partial class PromptCorreoEntrante
         TextoPlanoDeCorreoEntrante.ColapsarEspacios(NeutralizadorTextoExterno.Neutralizar(
             NeutralizadorTextoExterno.RepararSustitutos(texto).Normalize(NormalizationForm.FormKC), [])).Trim();
 
-    // El final de un texto cortado puede ser medio identificador, que ya no se reconoce: se quita más
-    // de lo que ocupa el más largo que admite espacios y, después, la palabra que quede a medias (un
-    // correo electrónico puede ser más largo, pero no lleva espacios).
-    private static string SinElFinal(string texto)
+    // Sin los últimos caracteres ni la palabra que quede a medias.
+    private static string SinElFinal(string texto, int caracteres)
     {
-        var fin = texto.Length - MargenTrasElCorte;
+        var fin = texto.Length - caracteres;
         while (fin > 0 && !char.IsWhiteSpace(texto[fin - 1]))
             fin--;
         return fin > 0 ? texto[..fin].TrimEnd() : string.Empty;
@@ -293,7 +296,7 @@ internal static partial class PromptCorreoEntrante
 
     // Topes de PrepararAcotado: mensajes del hilo que se leen, hueco por debajo del cual ya no se añade
     // otro, texto de cada uno que se enmascara y lo que se descarta al final del que se corta.
-    private const int MensajesQueSeLeen = 50;
+    private const int MensajesQueSeLeen = 20;
     private const int MinimoPorMensaje = 200;
     private const int TopeDelTextoAEnmascarar = 48_000;
     private const int MargenTrasElCorte = 64;
