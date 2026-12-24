@@ -495,7 +495,7 @@ public class ObtenerCentrosQueryHandler(
     /// vencer, el documento vale y lo que falta es acreditarlo en la plataforma del Centro.
     /// </para>
     /// </summary>
-    private static RecuentosCentroDto Desglosar(ResultadoEstadoCentro resultado)
+    internal static RecuentosCentroDto Desglosar(ResultadoEstadoCentro resultado)
     {
         var vencidas = new List<IncidenciaCentroDto>();
         var proximas = new List<IncidenciaCentroDto>();

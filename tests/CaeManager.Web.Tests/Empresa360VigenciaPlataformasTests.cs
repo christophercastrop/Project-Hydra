@@ -165,7 +165,7 @@ public class Empresa360VigenciaPlataformasTests : BunitContext
     public void Vigencia_la_cabecera_de_un_tipo_que_vence_solo_rotula_el_menor_entre_el_tipo_y_el_Centro(int mesesDelCentro, string texto, string explicacion)
     {
         // El tipo vence solo a los 12 meses de la emisión: un tope de 24 no se puede alcanzar.
-        var cabecera = CabeceraDeReconocimiento(tipoVenceSolo: true, new(C1, null), new(C2, mesesDelCentro));
+        var cabecera = CabeceraDeTipoQueVenceSolo(new(C1, null), new(C2, mesesDelCentro));
 
         cabecera.TextContent.Trim().Should().Be(texto);
         cabecera.GetAttribute("title").Should().Be(explicacion);
@@ -181,9 +181,12 @@ public class Empresa360VigenciaPlataformasTests : BunitContext
     }
 
     private IElement CabeceraDeReconocimiento(params VigenciaExigenciaCentroDto[] exigidoPor) =>
-        CabeceraDeReconocimiento(tipoVenceSolo: false, exigidoPor);
+        PintarCabecera(tipoVenceSolo: false, exigidoPor);
 
-    private IElement CabeceraDeReconocimiento(bool tipoVenceSolo, params VigenciaExigenciaCentroDto[] exigidoPor)
+    private IElement CabeceraDeTipoQueVenceSolo(params VigenciaExigenciaCentroDto[] exigidoPor) =>
+        PintarCabecera(tipoVenceSolo: true, exigidoPor);
+
+    private IElement PintarCabecera(bool tipoVenceSolo, VigenciaExigenciaCentroDto[] exigidoPor)
     {
         var datos = DatosDeVigencia();
         var columna = datos.Columnas[0] with { ExigidoPor = exigidoPor, FijaVigenciaDesdeLaEmision = tipoVenceSolo };

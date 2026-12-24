@@ -1,4 +1,5 @@
 using CaeManager.Application.Centros;
+using CaeManager.Application.Centros.Queries.ObtenerCentros;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Integraciones;
@@ -78,6 +79,8 @@ public class CausaVencidoDeOtraEmpresaTests
         causa.TipoDocumentoId.Should().Be(_seguro.Id);
         causa.FechaVencimiento.Should().Be(Ayer);
         causa.OtraEmpresaId.Should().Be(_subcontrata.Id);
+        ObtenerCentrosQueryHandler.Desglosar(resultado).Vencidas.Should().ContainSingle()
+            .Which.OtraEmpresaId.Should().Be(_subcontrata.Id, "la lista no debe atribuirlo a la Empresa del Centro");
     }
 
     [Fact]
@@ -176,7 +179,10 @@ public class CausaVencidoDeOtraEmpresaTests
 
     private void Asignar(Empresa empresa, string nombre, string dni)
     {
-        var trabajador = Trabajador.DeEmpresa(empresa.Id, nombre, "Demo", dni);
+        // Como en producción: el Trabajador de una Subcontrata lleva SubcontrataId, no EmpresaId.
+        var trabajador = empresa == _subcontrata
+            ? Trabajador.DeSubcontrata(empresa.Id, nombre, "Demo", dni)
+            : Trabajador.DeEmpresa(empresa.Id, nombre, "Demo", dni);
         _trabajadores.ListaTrabajadores.Add(trabajador);
         _asignaciones.ListaAsignaciones.Add(new Asignacion(trabajador.Id, _centro.Id, Hoy.AddDays(-10)));
     }
