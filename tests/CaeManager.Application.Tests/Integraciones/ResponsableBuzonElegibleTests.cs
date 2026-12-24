@@ -94,8 +94,11 @@ public sealed class CuentasActivasSalvo : IDirectorioDestinosCartera
     /// <summary><c>null</c>: la cuenta no es alcanzable desde el Tenant activo.</summary>
     public Dictionary<Guid, DestinoCartera?> Distintas { get; } = [];
 
+    /// <summary>Con él, ninguna cuenta se puede leer.</summary>
+    public Exception? FalloAlLeer { get; set; }
+
     public Task<DestinoCartera?> ObtenerAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Distintas.TryGetValue(usuarioId, out var cuenta) ? cuenta : new DestinoCartera(true, "Administrador", null, false));
+        FalloAlLeer is { } fallo ? Task.FromException<DestinoCartera?>(fallo) : Task.FromResult(Distintas.TryGetValue(usuarioId, out var cuenta) ? cuenta : new DestinoCartera(true, "Administrador", null, false));
 }
 
 /// <summary>

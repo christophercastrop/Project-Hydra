@@ -143,6 +143,33 @@ public class AsignacionDeConversacionesDeWhatsAppTests
         (await IngerirAsync(conexion, fallosPrevios)).EjecutivoAsignadoId.Should().Be(siguiente);
     }
 
+    /// <summary>No poder leer las cuentas no es que nadie pueda atender: el evento queda para reintentarse y entonces se asigna.</summary>
+    [Fact]
+    public async Task Si_no_se_pueden_leer_las_cuentas_el_evento_se_reintenta_y_no_entra_sin_asignar()
+    {
+        var gestor = Guid.NewGuid();
+        var conexion = Linea(ModoAsignacionLinea.GestorFijo, gestor);
+        var evento = new EventoWebhook(conexion.Id, "{}");
+        _cuentas.FalloAlLeer = new InvalidOperationException("Corte de la base de datos.");
+
+        await CrearServicio(ConUnMensaje()).ProcesarAsync(evento, CancellationToken.None);
+
+        evento.Intentos.Should().Be(1);
+        evento.Estado.Should().Be(EstadoEventoWebhook.Pendiente);
+        _conversaciones.Conversaciones.Should().BeEmpty();
+
+        _cuentas.FalloAlLeer = null;
+        await CrearServicio(ConUnMensaje()).ProcesarAsync(evento, CancellationToken.None);
+
+        _conversaciones.Conversaciones.Should().ContainSingle().Which.EjecutivoAsignadoId.Should().Be(gestor);
+    }
+
+    private static WhatsAppCloudApiClientFalso ConUnMensaje() => new()
+    {
+        NotificacionADevolver = new NotificacionWhatsAppDto(
+            PhoneNumberId, [new("wamid.1", Telefono, "Contacto", "text", "Hola", null, null, null, DateTime.UtcNow)], []),
+    };
+
     private IngestaWebhookWhatsAppService CrearServicio(WhatsAppCloudApiClientFalso whatsApp) =>
         new(_conexiones, _lineas, _conversaciones, _contactos, _empresas, whatsApp,
             new FileStorageServiceFalso(), new UnitOfWorkFalso(), new AlertaCriticaServiceFalso(), _registro,
@@ -153,16 +180,11 @@ public class AsignacionDeConversacionesDeWhatsAppTests
     /// <summary>Ingiere un mensaje del teléfono y devuelve la conversación nueva a la que fue.</summary>
     private async Task<Conversacion> IngerirAsync(ConexionIntegracion conexion, int fallosPrevios = 0)
     {
-        var whatsApp = new WhatsAppCloudApiClientFalso
-        {
-            NotificacionADevolver = new NotificacionWhatsAppDto(
-                PhoneNumberId, [new("wamid.1", Telefono, "Contacto", "text", "Hola", null, null, null, DateTime.UtcNow)], []),
-        };
         var evento = new EventoWebhook(conexion.Id, "{}");
         for (var i = 0; i < fallosPrevios; i++) evento.RegistrarFallo("Corte de la base de datos.");
         evento.Intentos.Should().Be(fallosPrevios, "control del instrumento");
 
-        await CrearServicio(whatsApp).ProcesarAsync(evento, CancellationToken.None);
+        await CrearServicio(ConUnMensaje()).ProcesarAsync(evento, CancellationToken.None);
 
         evento.Estado.Should().Be(EstadoEventoWebhook.Completado, "descartar a alguien no es un fallo de la ingesta");
         return _conversaciones.Conversaciones.Single(c => c.TelefonoContacto == Telefono);
