@@ -8,6 +8,7 @@
 *@
 @implements IAsyncDisposable
 @inject IJSRuntime JS
+@inject IServiceProvider Servicios
 
 @if (Visible)
 {
@@ -23,7 +24,7 @@
                     @BajoTitulo
                 </div>
                 @AccionesCabecera
-                <button type="button" class="drawer-cerrar" aria-label="Cerrar" @onclick="SolicitarCierreAsync"><Icono Nombre="cerrar" /></button>
+                <button type="button" class="drawer-cerrar" aria-label="Cerrar" aria-disabled="@(Espera.Bloquea ? "true" : null)" @onclick="SolicitarCierreAsync"><Icono Nombre="cerrar" /></button>
             </div>
             @if (Pasos is not null)
             {
@@ -46,7 +47,7 @@
 
     @if (_confirmandoDescarte)
     {
-        <ConfirmarDescartarCambios AlSeguir="SeguirEditando" AlDescartar="DescartarYCerrarAsync" />
+        <ConfirmarDescartarCambios OperacionEnCurso="OperacionEnCurso" AlSeguir="SeguirEditando" AlDescartar="DescartarYCerrarAsync" />
     }
 }
 
@@ -92,6 +93,21 @@
     /// pierda lo que el usuario ya había escrito.
     /// </summary>
     [Parameter] public bool CerrarAlHacerClicFuera { get; set; } = true;
+
+    /// <summary>
+    /// Hay una operación en curso (un guardado, una confirmación). La X y <see cref="SolicitarCierreAsync"/> se ignoran, sin preguntar,
+    /// hasta que tarda más de lo habitual (<see cref="EsperaDeCierre"/>); desde entonces preguntan «¿Cerrar sin esperar?», que avisa
+    /// de que puede completarse igualmente. A diferencia de <see cref="CerrarAlHacerClicFuera"/>, que también es falso con un error a
+    /// la vista: ahí la X sigue siendo la salida.
+    /// </summary>
+    [Parameter] public bool OperacionEnCurso { get; set; }
+
+    private EsperaDeCierre? _espera;
+    private EsperaDeCierre Espera => _espera ??= new(Servicios, accion => InvokeAsync(() =>
+    {
+        accion();
+        StateHasChanged();
+    }));
 
     /// <summary>
     /// True solo si el mousedown que originó el click en curso empezó en la
@@ -161,7 +177,11 @@
     /// </summary>
     public Task SolicitarCierreAsync()
     {
-        if (HayCambios?.Invoke() == true)
+        // La X lleva aria-disabled y no disabled, que le quitaría el foco: el clic llega, y se ignora aquí.
+        if (Espera.Bloquea) return Task.CompletedTask;
+
+        // Con la operación en marcha se pregunta haya o no cambios: lo que hay que decir es que puede completarse igualmente.
+        if (Espera.EnCurso || HayCambios?.Invoke() == true)
         {
             _confirmandoDescarte = true;
             return Task.CompletedTask;
@@ -175,14 +195,17 @@
     protected override void OnParametersSet()
     {
         // Cerrado desde fuera mientras preguntaba (p. ej. terminó un guardado): la
-        // pregunta no puede reaparecer sola al volver a abrirlo.
-        if (!Visible)
+        // pregunta no puede reaparecer sola al volver a abrirlo. Y si una operación empieza o
+        // termina con la pregunta abierta, se retira: lo que decía ya no es cierto.
+        var cambioLaEspera = Espera.Actualizar(OperacionEnCurso);
+        if (!Visible || cambioLaEspera)
             _confirmandoDescarte = false;
     }
 
     private Task DescartarYCerrarAsync()
     {
         _confirmandoDescarte = false;
+        if (Espera.Bloquea) return Task.CompletedTask;
         return CerrarAsync();
     }
 
@@ -214,5 +237,9 @@
         }
     }
 
-    public async ValueTask DisposeAsync() => await LiberarTrampaFocoAsync();
+    public async ValueTask DisposeAsync()
+    {
+        _espera?.Dispose();
+        await LiberarTrampaFocoAsync();
+    }
 }

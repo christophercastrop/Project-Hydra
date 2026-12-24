@@ -521,15 +521,14 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
     public async Task Descargar_el_documento_entrega_el_PDF_al_navegador_y_si_no_existe_lo_dice()
     {
         var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
-        modulo.SetupVoid("descargarPdf", _ => true);
+        modulo.SetupVoid("descargarPdf", _ => true).SetVoidResult();
         var cut = Mostrar(Fila());
 
         var fila = _servicio.Filas.Single();
         await cut.Find("[data-accion=descargar-documento]").ClickAsync(new MouseEventArgs());
         await cut.WaitForAssertionAsync(() => modulo.Invocations["descargarPdf"].Should().ContainSingle(), Plazo);
         _servicio.Descargas.Should().Equal(fila.VersionId);
-        // Sin comprobar aquí la ausencia de error: el JSInterop de bUnit no serializa DotNetStreamReference y la llamada acaba
-        // en excepción después de registrarse, igual que en CarnesTenantTecTests; lo observable es que se entrega una vez.
+        cut.FindAll("[data-pieza=error-descarga]").Should().BeEmpty("una entrega que termina bien no deja error");
 
         _servicio.Descarga = null;
         await cut.Find("[data-accion=descargar-documento]").ClickAsync(new MouseEventArgs());

@@ -41,7 +41,7 @@ public class CajasFichaTests : BunitContext
     {
         var modulo = JSInterop.SetupModule(Modulo);
         modulo.Setup<string[]?>("leerOrden", _ => true).SetResult([]);
-        modulo.SetupVoid("guardarOrden", _ => true);
+        modulo.SetupVoid("guardarOrden", _ => true).SetVoidResult();
         var cut = Render<CajasFicha>(p => p.Add(x => x.Cajas, [Caja("a"), Caja("b")]).Add(x => x.ClaveOrden, "centro-1"));
         cut.WaitForAssertion(() => modulo.Invocations["leerOrden"].Should().ContainSingle());
 

@@ -295,7 +295,7 @@
     <value>Tarifes desades ({0}). Els mesos sense tancar es recalculen amb elles; els tancats conserven la seva.</value>
   </data>
   <data name="ErrorGuardarTarifas" xml:space="preserve">
-    <value>No hem pogut desar les tarifes.</value>
+    <value>No hem pogut desar les tarifes. Torna-ho a provar.</value>
   </data>
   <data name="ExcelHoja" xml:space="preserve">
     <value>Facturació</value>

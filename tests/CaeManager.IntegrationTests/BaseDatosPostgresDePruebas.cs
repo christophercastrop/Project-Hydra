@@ -126,8 +126,8 @@ internal static class BaseDatosPostgresDePruebas
     /// <c>Arranque/</c> o de <c>Migraciones/</c> (ver <see cref="MigraPorSiMismo"/>),
     /// no se clona nada y la base no existe hasta que ese código la cree: ahí
     /// migrar es lo que se prueba, o se migra por pasos desde un esquema
-    /// intermedio. Alcanza a todo test que pase por <c>ArnesDeArranqueRuntime</c>, y
-    /// con él a <c>ArnesPilotoOutbound</c>, que pide su base a través de ese arnés.
+    /// intermedio. <c>ArnesDeArranqueRuntime</c> no pasa por esta regla: pide un clon
+    /// salvo que se le diga <c>baseSinMigrar</c>.
     /// </para>
     ///
     /// <para>
@@ -140,10 +140,14 @@ internal static class BaseDatosPostgresDePruebas
     /// <param name="ficheroLlamante">Lo rellena el compilador. No se pasa a mano.</param>
     internal static string CadenaConexionUnica([CallerFilePath] string ficheroLlamante = "")
     {
-        var cadena = CadenaConexionDeBaseVacia();
-        if (!MigraPorSiMismo(ficheroLlamante))
-            PlantillaMigradaDePruebas.DeLaSuite.Clonar(cadena);
+        return MigraPorSiMismo(ficheroLlamante) ? CadenaConexionDeBaseVacia() : CadenaConexionDeClon();
+    }
 
+    /// <summary>Cadena de una base nueva, clon de la plantilla migrada, pida quien la pida.</summary>
+    internal static string CadenaConexionDeClon()
+    {
+        var cadena = CadenaConexionDeBaseVacia();
+        PlantillaMigradaDePruebas.DeLaSuite.Clonar(cadena);
         return cadena;
     }
 

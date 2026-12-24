@@ -110,13 +110,18 @@
         transform var(--motion-fast) var(--ease-standard);
 }
 
-.drawer-cerrar:hover {
+.drawer-cerrar:hover:not([aria-disabled="true"]) {
     color: var(--color-text);
     background-color: var(--color-surface-hover);
 }
 
-.drawer-cerrar:active {
+.drawer-cerrar:active:not([aria-disabled="true"]) {
     transform: scale(0.9);
+}
+
+.drawer-cerrar[aria-disabled="true"] {
+    opacity: 0.6;
+    cursor: not-allowed;
 }
 
 /* Indicador de pasos (DrawerFormulario en modo pasos): fijo, bajo la cabecera. */

@@ -40,15 +40,36 @@ namespace CaeManager.Infrastructure.Operaciones;
 public class ExpiracionAsignacionesHostedService(
     IServiceScopeFactory ambitoFactory,
     IEleccionLiderService eleccionLider,
-    ILogger<ExpiracionAsignacionesHostedService> logger)
+    ILogger<ExpiracionAsignacionesHostedService> logger,
+    TimeProvider? reloj = null)
     : BackgroundService
 {
+    private readonly TimeProvider _reloj = reloj ?? TimeProvider.System;
+
     /// <summary>
-    /// Una hora. La vigencia de una asignación se fija en días, así que no hace
-    /// falta más resolución; y menos convertiría en ruido un trabajo que casi
-    /// siempre no encuentra nada.
+    /// Espera máxima entre dos ciclos. La vigencia de una asignación se fija en días, así que
+    /// no hace falta más resolución que esta y el cambio de día de Madrid
+    /// (<see cref="EsperaHastaLaSiguienteComprobacion"/>); menos convertiría en ruido un trabajo
+    /// que casi siempre no encuentra nada.
     /// </summary>
-    private static readonly TimeSpan IntervaloSondeo = TimeSpan.FromHours(1);
+    public static readonly TimeSpan IntervaloMaximo = TimeSpan.FromHours(1);
+
+    /// <summary>Margen tras la medianoche de Madrid, para que el ciclo caiga ya en el día nuevo.</summary>
+    public static readonly TimeSpan MargenTrasMedianoche = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// Cuánto esperar desde <paramref name="ahora"/> hasta el ciclo siguiente: hasta el primer segundo del día
+    /// siguiente de Madrid, o <see cref="IntervaloMaximo"/> si llega antes. Un apoyo de cartera acaba a la
+    /// medianoche de Madrid de su último día (<c>VigenciaDeApoyo</c>), y se cierra entonces, no en el ciclo
+    /// horario siguiente.
+    /// </summary>
+    public static TimeSpan EsperaHastaLaSiguienteComprobacion(DateTimeOffset ahora)
+    {
+        var medianoche = new DateTimeOffset(DiaDeNegocio.InicioEnUtc(DiaDeNegocio.De(ahora).AddDays(1)), TimeSpan.Zero);
+        var hastaMedianoche = medianoche - ahora + MargenTrasMedianoche;
+        var espera = hastaMedianoche < IntervaloMaximo ? hastaMedianoche : IntervaloMaximo;
+        return espera < MargenTrasMedianoche ? MargenTrasMedianoche : espera;
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -58,12 +79,17 @@ public class ExpiracionAsignacionesHostedService(
         // interno —ni uno añadido después— se queda fuera por olvido.
         using var ambitoActor = AmbitoActorAuditoria.EstablecerSistema();
 
-        using var temporizador = new PeriodicTimer(IntervaloSondeo);
-
-        await EjecutarCicloAsync(stoppingToken);
-
-        while (await temporizador.WaitForNextTickAsync(stoppingToken))
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            var diaDelCiclo = DiaDeNegocio.Hoy(_reloj);
             await EjecutarCicloAsync(stoppingToken);
+
+            // Un ciclo que empezó antes de medianoche y acabó después no vio lo que venció con el día.
+            if (DiaDeNegocio.Hoy(_reloj) != diaDelCiclo)
+                continue;
+
+            await Task.Delay(EsperaHastaLaSiguienteComprobacion(_reloj.GetUtcNow()), _reloj, stoppingToken);
+        }
     }
 
     private async Task EjecutarCicloAsync(CancellationToken stoppingToken)
@@ -172,17 +198,15 @@ public class ExpiracionAsignacionesHostedService(
         // el índice dentro de la misma transacción. Dos guardados ordenados lo
         // evitan sin necesidad de tocar el esquema.
         //
-        // Un pase por servicio, cada uno en su propia transacción y Outbound primero (B-02a, sexta
-        // revisión de Codex). Antes las asignaciones de los dos servicios se guardaban juntas: un
-        // conflicto de versión en una Inbound que alguien cambiaba a la vez deshacía también el
-        // cierre de las Outbound y el borrado de su fila heredada, y la fila seguía autorizando el
-        // Tenant hasta otro ciclo. Ahora un fallo en un pase no deshace ni impide el otro. Cada
-        // asignación cae en un solo pase —la cartera, por el servicio de su operación—, así que la
-        // partición no deja nada fuera ni lo cierra dos veces. TransaccionDeComando abre cada
-        // transacción dentro de la estrategia de reintentos y se une a la de fuera si quien llama ya
-        // tiene una (solo en pruebas; entonces los dos pases confirman o caen juntos).
+        // Un pase por servicio y Outbound primero (B-02a, sexta revisión de Codex): un conflicto de versión en
+        // una Inbound que alguien cambia a la vez no deshace el cierre de las Outbound ni el borrado de su fila
+        // heredada. Cada asignación cae en un solo pase —la cartera, por el servicio de su operación—, así que la
+        // partición no deja nada fuera ni lo cierra dos veces.
         //
-        // Solo se activan las programadas de un servicio cuyo cierre se confirmó: con el cierre
+        // Dentro del pase, el cierre va por unidades, cada una en su propia transacción (CerrarExpiradasAsync):
+        // el mismo conflicto en una asignación tampoco deshace el cierre de las demás de su servicio.
+        //
+        // Solo se activan las programadas de un servicio cuyo cierre se confirmó entero: con un cierre
         // caído, una operación vencida seguiría figurando vigente y la activación de sus carteras
         // la tomaría por viva. Y cada servicio activa justo después de su propio cierre, no al final
         // de todos (medio previo de la PR #2215): antes la activación de Outbound esperaba al cierre
@@ -194,29 +218,10 @@ public class ExpiracionAsignacionesHostedService(
         var activadas = 0;
         foreach (var deOutbound in PasesPorServicio)
         {
-            try
-            {
-                var delPase = 0;
-                var cierre = await new TransaccionDeComando(dbContext).EjecutarAsync(async ct =>
-                {
-                    delPase = await CerrarExpiradasAsync(dbContext, ahora, deOutbound, ct);
-                    return Result.Exito();
-                }, stoppingToken);
-                if (cierre.EsFallido)
-                    throw new InvalidOperationException($"El cierre de asignaciones expiradas falló: {cierre.Error}");
-                cerradas += delPase;
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                // Lo que el pase caído dejó en memoria no puede colarse en el guardado del siguiente.
-                dbContext.ChangeTracker.Clear();
-                fallos.Add(ex);
+            var fallosAntesDelPase = fallos.Count;
+            cerradas += await CerrarExpiradasAsync(dbContext, ahora, deOutbound, fallos, stoppingToken);
+            if (fallos.Count > fallosAntesDelPase)
                 continue;
-            }
 
             try
             {
@@ -242,7 +247,7 @@ public class ExpiracionAsignacionesHostedService(
     }
 
     /// <summary>
-    /// Los pases del ciclo, en orden: <c>true</c> es el de <see cref="CatalogoIncorporacionCartera.Servicio"/>
+    /// Los pases del ciclo, uno por servicio y en orden: <c>true</c> es el de <see cref="CatalogoIncorporacionCartera.Servicio"/>
     /// (Outbound), <c>false</c> el de cualquier otro servicio. Outbound va primero: es el que retira filas
     /// heredadas, que autorizan el Tenant por sí solas.
     /// </summary>
@@ -257,57 +262,133 @@ public class ExpiracionAsignacionesHostedService(
             ? dbContext.AsignacionesOperacion.Where(o => o.Servicio == CatalogoIncorporacionCartera.Servicio)
             : dbContext.AsignacionesOperacion.Where(o => o.Servicio != CatalogoIncorporacionCartera.Servicio);
 
+    /// <summary>
+    /// Cierra lo vencido de un servicio por unidades, cada una en su propia transacción: una operación vencida con
+    /// todas sus carteras vigentes, o una cartera vencida cuya operación sigue viva. Lo que falla en una unidad se
+    /// añade a <paramref name="fallos"/> y no deshace ni impide las demás; la que falló sigue vencida y se vuelve a
+    /// intentar en el ciclo siguiente. Una operación y sus carteras van juntas porque una cartera vigente bajo una
+    /// operación cerrada concedería acceso sin nada que lo ampare.
+    ///
+    /// <see cref="TransaccionDeComando"/> abre cada transacción dentro de la estrategia de reintentos y se une a la de
+    /// fuera si quien llama ya tiene una (solo en pruebas; entonces todo confirma o cae junto). Cada intento lee de
+    /// nuevo su unidad: lo que otro cerró o prorrogó entretanto ya no se toca.
+    /// </summary>
     private static async Task<int> CerrarExpiradasAsync(
-        CaeManagerDbContext dbContext, DateTime ahora, bool deOutbound, CancellationToken stoppingToken)
+        CaeManagerDbContext dbContext, DateTime ahora, bool deOutbound, List<Exception> fallos,
+        CancellationToken stoppingToken)
     {
         var operacionesDelPase = OperacionesDelPase(dbContext, deOutbound);
-
-        var carteras = await dbContext.AsignacionesCartera
-            .Where(c => c.Estado == EstadoAsignacion.Vigente
-                        && c.VigenciaHasta != null && ahora >= c.VigenciaHasta
-                        && operacionesDelPase.Any(o => o.Id == c.AsignacionOperacionId))
-            .ToListAsync(stoppingToken);
-
-        var operaciones = await operacionesDelPase
+        var operacionesExpiradas = operacionesDelPase
             .Where(o => o.Estado == EstadoAsignacion.Vigente
-                        && o.VigenciaHasta != null && ahora >= o.VigenciaHasta)
-            .ToListAsync(stoppingToken);
+                        && o.VigenciaHasta != null && ahora >= o.VigenciaHasta);
 
-        // Las carteras de una operación que expira se cierran con ella: una
-        // cartera vigente bajo una operación cerrada concedería acceso sin nada
-        // que lo ampare.
-        var idsOperacionesExpiradas = operaciones.Select(o => o.Id).ToHashSet();
-        var carterasHuerfanas = idsOperacionesExpiradas.Count == 0
-            ? []
-            : await dbContext.AsignacionesCartera
-                .Where(c => c.Estado == EstadoAsignacion.Vigente
-                            && idsOperacionesExpiradas.Contains(c.AsignacionOperacionId))
+        List<(Guid? OperacionId, Guid? CarteraId)> unidades;
+        try
+        {
+            var idsOperaciones = await operacionesExpiradas
+                .OrderBy(o => o.VigenciaHasta).ThenBy(o => o.Id)
+                .Select(o => o.Id)
                 .ToListAsync(stoppingToken);
+            var idsCarteras = await dbContext.AsignacionesCartera
+                .Where(c => c.Estado == EstadoAsignacion.Vigente
+                            && c.VigenciaHasta != null && ahora >= c.VigenciaHasta
+                            && operacionesDelPase.Any(o => o.Id == c.AsignacionOperacionId)
+                            && !operacionesExpiradas.Any(o => o.Id == c.AsignacionOperacionId))
+                .OrderBy(c => c.VigenciaHasta).ThenBy(c => c.Id)
+                .Select(c => c.Id)
+                .ToListAsync(stoppingToken);
+            unidades =
+            [
+                .. idsOperaciones.Select(id => ((Guid?)id, (Guid?)null)),
+                .. idsCarteras.Select(id => ((Guid?)null, (Guid?)id)),
+            ];
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            fallos.Add(ex);
+            return 0;
+        }
 
-        foreach (var cartera in carteras.Concat(carterasHuerfanas).DistinctBy(c => c.Id))
+        var total = 0;
+        foreach (var (operacionId, carteraId) in unidades)
+        {
+            try
+            {
+                var deLaUnidad = 0;
+                var cierre = await new TransaccionDeComando(dbContext).EjecutarAsync(async ct =>
+                {
+                    deLaUnidad = 0;
+                    var operacion = operacionId is null
+                        ? null
+                        : await operacionesExpiradas.SingleOrDefaultAsync(o => o.Id == operacionId, ct);
+
+                    // Con la operación vencida caen todas sus carteras. Si se prorrogó tras el listado, solo las que
+                    // vencieron por su propia fecha, que el listado de carteras no recogió por colgar de ella.
+                    var operacionVencida = operacion is not null;
+                    var carteras = await dbContext.AsignacionesCartera
+                        .Where(c => c.Estado == EstadoAsignacion.Vigente
+                                    && (c.AsignacionOperacionId == operacionId || c.Id == carteraId)
+                                    && (operacionVencida || (c.VigenciaHasta != null && ahora >= c.VigenciaHasta)))
+                        .ToListAsync(ct);
+
+                    deLaUnidad = await CerrarUnidadAsync(dbContext, operacion, carteras, ahora, deOutbound, ct);
+                    return Result.Exito();
+                }, stoppingToken);
+                if (cierre.EsFallido)
+                    throw new InvalidOperationException($"El cierre de asignaciones expiradas falló: {cierre.Error}");
+                total += deLaUnidad;
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // Lo que la unidad caída dejó en memoria no puede colarse en el guardado de la siguiente.
+                dbContext.ChangeTracker.Clear();
+                fallos.Add(ex);
+            }
+        }
+
+        return total;
+    }
+
+    /// <summary>
+    /// Cierra una unidad ya leída (ver <see cref="CerrarExpiradasAsync"/>) y retira las filas heredadas que se quedan
+    /// sin cartera que las sostenga. Dentro de la transacción de la unidad. Devuelve cuántas asignaciones cerró.
+    /// </summary>
+    private static async Task<int> CerrarUnidadAsync(
+        CaeManagerDbContext dbContext, AsignacionOperacion? operacion, List<AsignacionCartera> carteras,
+        DateTime ahora, bool deOutbound, CancellationToken stoppingToken)
+    {
+        if (operacion is null && carteras.Count == 0)
+            return 0;
+
+        foreach (var cartera in carteras)
             cartera.Cerrar(MotivoCierreAsignacion.Expirada, ahora);
 
-        // Una cartera externa del Tenant entero que se cierra en este pase se lleva la fila
-        // heredada de Operador Delegado, igual que una retirada: esa fila autoriza el Tenant por
-        // sí sola, y sin borrarla la cartera quedaría cerrada y el acceso intacto. Vale tanto
-        // para la que caduca por su propia fecha —un apoyo con fecha de fin— como para la que
-        // cae en cascada porque expira su operación (B-02a, cuarta revisión de Codex: antes esta
-        // segunda conservaba la fila mientras la delegación siguiera activa). Cuentan como
-        // cerradas todas las de este pase: aún figuran vigentes en la base y, sin excluirlas,
-        // sostendrían la fila de quien pierde las dos a la vez. La operación que expira en este
-        // pase tampoco sostiene nada: RetirarFilaHeredadaSiSobraAsync exige la operación de la
-        // otra cartera dentro de su vigencia, con el mismo instante.
+        // Una cartera externa del Tenant entero que se cierra aquí se lleva la fila heredada de Operador
+        // Delegado, igual que una retirada: esa fila autoriza el Tenant por sí sola, y sin borrarla la cartera
+        // quedaría cerrada y el acceso intacto. Vale tanto para la que caduca por su propia fecha —un apoyo con
+        // fecha de fin— como para la que cae en cascada porque expira su operación (B-02a, cuarta revisión de
+        // Codex). Las que se cierran aquí aún figuran vigentes en la base y se excluyen por Id. Otra cartera
+        // vencida de la misma persona, que se cierra en otra unidad, tampoco sostiene la fila, se haya cerrado ya
+        // o no: RetirarFilaHeredadaSiSobraAsync exige que la otra cartera y su operación estén dentro de su
+        // vigencia, con el mismo instante.
         //
         // Solo las carteras de Outbound mueven la fila (B-02a): la fila heredada abre Outbound, y
         // una cartera de otro servicio que caduca no puede quitar un acceso de Outbound que no
         // concedió. Por eso solo el pase de Outbound decide filas heredadas: en él todas las
         // carteras cuelgan de una operación Outbound, y en el otro no hay titular que decidir. Que
         // una cartera de otro servicio tampoco la sostenga lo decide RetirarFilaHeredadaSiSobraAsync.
-        var cerradasEnElPase = carteras.Concat(carterasHuerfanas).DistinctBy(c => c.Id).ToList();
-        var cerradas = cerradasEnElPase.Select(c => c.Id).ToList();
+        var cerradas = carteras.Select(c => c.Id).ToList();
         List<(Guid PropietarioTenantId, Guid OperadorTenantId, Guid UsuarioId)> titulares = !deOutbound
             ? []
-            : cerradasEnElPase
+            : carteras
                 .Where(c => c.OperadorTenantId != c.PropietarioTenantId && c.Ambito.EsUniversal)
                 .Select(c => (c.PropietarioTenantId, c.OperadorTenantId, c.UsuarioId))
                 .Distinct()
@@ -328,14 +409,10 @@ public class ExpiracionAsignacionesHostedService(
                 dbContext, propietarioTenantId, operadorTenantId, usuarioId, cerradas, ahora, stoppingToken);
         }
 
-        foreach (var operacion in operaciones)
-            operacion.Cerrar(MotivoCierreAsignacion.Expirada, ahora);
+        operacion?.Cerrar(MotivoCierreAsignacion.Expirada, ahora);
+        await dbContext.SaveChangesAsync(stoppingToken);
 
-        var total = carteras.Count + carterasHuerfanas.Count + operaciones.Count;
-        if (total > 0)
-            await dbContext.SaveChangesAsync(stoppingToken);
-
-        return total;
+        return carteras.Count + (operacion is null ? 0 : 1);
     }
 
     /// <summary>

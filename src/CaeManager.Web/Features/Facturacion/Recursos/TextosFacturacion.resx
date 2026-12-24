@@ -295,7 +295,7 @@
     <value>Tarifas guardadas ({0}). Los meses sin cerrar se recalculan con ellas; los cerrados conservan la suya.</value>
   </data>
   <data name="ErrorGuardarTarifas" xml:space="preserve">
-    <value>No pudimos guardar las tarifas.</value>
+    <value>No pudimos guardar las tarifas. Vuelve a intentarlo.</value>
   </data>
   <data name="ExcelHoja" xml:space="preserve">
     <value>Facturación</value>
