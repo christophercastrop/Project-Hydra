@@ -1,0 +1,160 @@
+using CaeManager.Domain.Comunicaciones;
+using CaeManager.Domain.Integraciones;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace CaeManager.Web.Tests;
+
+/// <summary>
+/// Un aviso de WhatsApp con dos mensajes que falla a mitad, o cuya respuesta automática no se registra a la primera: nada se
+/// guarda a medias, se avisa una vez de cada mensaje guardado y lo que Meta aceptó no se vuelve a enviar.
+/// </summary>
+public partial class IngestaRepetidaTrasUnChoqueTests
+{
+    [Fact]
+    public async Task Si_falla_el_segundo_mensaje_de_WhatsApp_no_se_guarda_nada_a_medias_y_al_retomarlo_entran_enteros()
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: false);
+        FallaAlDescargarElSegundo();
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(EstadoEventoWebhook.Pendiente, Intentos: 1, Entrantes: 0, Salientes: 0, Adjuntos: 0));
+        _avisosDeWhatsApp.Should().Be(0);
+        _almacen.Subidas.Should().ContainSingle("control: el primero se descargó");
+        _almacen.Borradas.Should().Equal(_almacen.Subidas, "ningún mensaje guardado lo usa");
+
+        await RetomarElDeWhatsAppAsync(yaNoFalla: true);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(EstadoEventoWebhook.Completado, Intentos: 1, Entrantes: 2, Salientes: 0, Adjuntos: 2));
+        _avisosDeWhatsApp.Should().Be(2);
+        _almacen.Borradas.Should().ContainSingle("lo de esta ingesta se conserva");
+    }
+
+    /// <summary>Un mensaje que falla siempre no puede arrastrar a los demás cuando el evento se descarte.</summary>
+    [Fact]
+    public async Task Si_el_segundo_mensaje_de_WhatsApp_vuelve_a_fallar_el_primero_ya_queda_guardado_y_avisado_una_vez()
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: false);
+        FallaAlDescargarElSegundo();
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        await RetomarElDeWhatsAppAsync(yaNoFalla: false);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(EstadoEventoWebhook.Pendiente, Intentos: 2, Entrantes: 1, Salientes: 0, Adjuntos: 1));
+        _avisosDeWhatsApp.Should().Be(1);
+
+        await RetomarElDeWhatsAppAsync(yaNoFalla: true);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(EstadoEventoWebhook.Completado, Intentos: 2, Entrantes: 2, Salientes: 0, Adjuntos: 2));
+        _avisosDeWhatsApp.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Si_falla_el_segundo_mensaje_tras_la_respuesta_automatica_se_avisa_del_primero_y_no_se_responde_otra_vez()
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: true);
+        FallaAlDescargarElSegundo();
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(EstadoEventoWebhook.Pendiente, Intentos: 1, Entrantes: 1, Salientes: 1, Adjuntos: 1));
+        _avisosDeWhatsApp.Should().Be(1, "el primero se guardó antes de responder");
+        _almacen.Borradas.Should().BeEmpty("el archivo es de un mensaje guardado");
+
+        await RetomarElDeWhatsAppAsync(yaNoFalla: true);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(EstadoEventoWebhook.Completado, Intentos: 1, Entrantes: 2, Salientes: 1, Adjuntos: 2));
+        _avisosDeWhatsApp.Should().Be(2);
+        Meta.Aceptados.Should().Be(1);
+    }
+
+    /// <summary>Alguien se asigna la conversación mientras Meta acepta la respuesta automática.</summary>
+    [Fact]
+    public async Task Si_la_conversacion_cambia_mientras_sale_la_respuesta_automatica_se_registra_sin_volver_a_enviarla()
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: true);
+        Meta.AlAceptar = async () =>
+        {
+            await using (var otro = CrearContexto(_tenant))
+                _hiloId = (await otro.Conversaciones.SingleAsync(c => c.TelefonoContacto == Telefono)).Id;
+            await CambiarElHiloAsync();
+        };
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(EstadoEventoWebhook.Completado, Intentos: 0, Entrantes: 1, Salientes: 1, Adjuntos: 1));
+        _avisosDeWhatsApp.Should().Be(1);
+        Meta.Aceptados.Should().Be(1);
+        _automatizaciones.Ejecuciones.Should().Equal(true);
+    }
+
+    [Fact]
+    public async Task Si_la_respuesta_automatica_no_se_puede_registrar_el_evento_se_completa_y_no_se_vuelve_a_enviar()
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: true);
+        await using (var contexto = CrearContexto(_tenant))
+            await contexto.Database.ExecuteSqlRawAsync("""
+                CREATE TRIGGER "SinSalientes" BEFORE INSERT ON "Mensajes" WHEN NEW."MensajeExternoId" = 'wamid.enviado'
+                BEGIN SELECT RAISE(ABORT, 'no se admite'); END;
+                """);
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(EstadoEventoWebhook.Completado, Intentos: 0, Entrantes: 1, Salientes: 0, Adjuntos: 1));
+        _avisosDeWhatsApp.Should().Be(1);
+        Meta.Aceptados.Should().Be(1);
+    }
+
+    /// <summary>El guardado final no se confirma, pero el primer mensaje ya constaba: al retomarlo se salta y no se avisaría de él.</summary>
+    [Fact]
+    public async Task Si_falla_el_guardado_final_tras_la_respuesta_automatica_se_avisa_de_lo_que_ya_constaba()
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: true);
+        Meta.LlegaOtro = true;
+        _alGuardarLoIngerido = () => throw new InvalidOperationException("No se puede guardar.");
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(EstadoEventoWebhook.Procesando, Intentos: 0, Entrantes: 1, Salientes: 1, Adjuntos: 1));
+        _avisosDeWhatsApp.Should().Be(1);
+
+        _alGuardarLoIngerido = () => Task.CompletedTask;
+        await RetomarElDeWhatsAppAsync(yaNoFalla: true);
+
+        (await LeerIngestaAsync()).Entrantes.Should().Be(2);
+        _avisosDeWhatsApp.Should().Be(2);
+        Meta.Aceptados.Should().Be(1);
+    }
+
+    private void FallaAlDescargarElSegundo()
+    {
+        Meta.LlegaOtroDocumento = true;
+        Meta.AlDescargarElSegundo = () => throw new InvalidOperationException("Falla la descarga.");
+    }
+
+    private async Task RetomarElDeWhatsAppAsync(bool yaNoFalla)
+    {
+        if (yaNoFalla)
+            Meta.AlDescargarElSegundo = null;
+        await using (var contexto = CrearContexto(_tenant))
+            await contexto.EventosWebhook.ExecuteUpdateAsync(s => s
+                .SetProperty(e => e.Estado, EstadoEventoWebhook.Pendiente)
+                .SetProperty(e => e.SiguienteIntentoEnUtc, (DateTime?)null));
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+    }
+
+    private sealed record Ingesta(EstadoEventoWebhook Estado, int Intentos, int Entrantes, int Salientes, int Adjuntos);
+
+    private async Task<Ingesta> LeerIngestaAsync()
+    {
+        await using var lectura = CrearContexto(_tenant);
+        var evento = await lectura.EventosWebhook.SingleAsync();
+        return new(
+            evento.Estado, evento.Intentos,
+            await lectura.Mensajes.CountAsync(m => m.Direccion == DireccionMensaje.Entrante),
+            await lectura.Mensajes.CountAsync(m => m.Direccion == DireccionMensaje.Saliente),
+            await lectura.AdjuntosMensaje.CountAsync());
+    }
+}
