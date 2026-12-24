@@ -418,9 +418,9 @@ internal static class RecorridoReclamarSeleccion
     /// <param name="consultaDeLista">La consulta con la que la página carga la lista.</param>
     /// <param name="otroNombre">Otra fila de la lista, que se marca con los lotes en vuelo.</param>
     /// <param name="seleccionSinEscritura">Si la página ofrece «Selección múltiple» a quien no puede escribir (Trabajadores no).</param>
-    public static async Task ComprobarAsync<TPagina>(
-        IRenderedComponent<TPagina> cut, NavigationManager navegacion, Action<Func<object, Task<object>?>> retener, IEnumerable<object> enviadas,
-        OrigenSeleccionReclamacion origen, Type consultaDeLista, Guid id, string nombre, string otroNombre, bool conEscritura, bool conAccion, bool seleccionSinEscritura = true) where TPagina : IComponent
+    public static async Task ComprobarAsync(
+        IRenderedComponent<IComponent> cut, NavigationManager navegacion, Action<Func<object, Task<object>?>> retener, IEnumerable<object> enviadas,
+        OrigenSeleccionReclamacion origen, Type consultaDeLista, Guid id, string nombre, string otroNombre, bool conEscritura, bool conAccion, bool seleccionSinEscritura = true)
     {
         var respuesta = Task.FromResult<object>((IReadOnlyList<LoteReclamacionAgrupadoDto>)[ReclamarSeleccionTests.Lote(id, id)]);
         retener(p => p is ObtenerLoteReclamacionDeSeleccionQuery ? respuesta : null);
@@ -496,9 +496,9 @@ internal static class RecorridoReclamarSeleccion
         cut.FindComponents<DrawerReclamacionLote>().Should().BeEmpty();
     }
 
-    private static AngleSharp.Dom.IElement Casilla<TPagina>(IRenderedComponent<TPagina> cut, string nombre) where TPagina : IComponent =>
+    private static AngleSharp.Dom.IElement Casilla(IRenderedComponent<IComponent> cut, string nombre) =>
         cut.Find($"input[type=checkbox][aria-label^='Seleccionar'][aria-label$='{nombre}']");
 
-    private static AngleSharp.Dom.IElement Boton<TPagina>(IRenderedComponent<TPagina> cut) where TPagina : IComponent =>
+    private static AngleSharp.Dom.IElement Boton(IRenderedComponent<IComponent> cut) =>
         cut.FindAll(".barra-acciones-lote button").Single(b => b.TextContent.Trim() == "Reclamar documentación");
 }
