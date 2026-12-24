@@ -3,6 +3,7 @@ using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Trabajadores;
+using CaeManager.Domain.Visitas;
 using FluentAssertions;
 using Xunit;
 
@@ -95,6 +96,40 @@ public class CriterioPurgaTrabajadoresTests
         EsPurgable(trabajador).Should().BeFalse();
     }
 
+    [Fact]
+    public void La_ultima_Visita_retrasa_el_inicio_del_plazo()
+    {
+        var trabajador = TrabajadorConBaja(Corte.AddYears(-2));
+
+        EsPurgableCon(trabajador, VisitasDePrueba.Hasta(Corte).Con(trabajador)).Should().BeTrue("termina el mismo día de corte");
+        EsPurgableCon(trabajador, VisitasDePrueba.Hasta(Corte.AddDays(1)).Con(trabajador)).Should().BeFalse();
+        EsPurgableCon(trabajador, VisitasDePrueba.Hasta(Corte.AddYears(20)).Con(trabajador)).Should().BeFalse("una Visita futura también cuenta");
+        EsPurgableCon(EnPapelera(null, UltimoInstanteDelCorte), VisitasDePrueba.Hasta(Corte.AddDays(1)).Con(trabajador))
+            .Should().BeTrue("la Visita es de otro Trabajador");
+        var enPapelera = EnPapelera(null, UltimoInstanteDelCorte);
+        EsPurgableCon(enPapelera, VisitasDePrueba.Hasta(Corte.AddDays(1)).Con(trabajador, enPapelera)).Should().BeFalse("también si el cese es la papelera");
+    }
+
+    [Fact]
+    public void Una_Visita_cancelada_en_la_papelera_o_sin_el_Trabajador_no_cuenta()
+    {
+        var trabajador = TrabajadorConBaja(Corte.AddYears(-2));
+        var posterior = Corte.AddYears(1);
+
+        EsPurgableCon(trabajador, VisitasDePrueba.Hasta(posterior).Con(trabajador)).Should().BeFalse("control: esta sí cuenta");
+        EsPurgableCon(trabajador, VisitasDePrueba.Cancelada(posterior).Con(trabajador)).Should().BeTrue();
+        EsPurgableCon(trabajador, VisitasDePrueba.EnPapelera(posterior).Con(trabajador)).Should().BeTrue();
+        EsPurgableCon(trabajador, VisitasDePrueba.Hasta(posterior).Con()).Should().BeTrue("se le quitó de la Visita");
+    }
+
+    [Fact]
+    public void Una_Visita_sin_baja_ni_papelera_no_es_un_cese()
+    {
+        var contratado = TrabajadorConBaja(null);
+
+        EsPurgableCon(contratado, VisitasDePrueba.Hasta(Corte.AddYears(-10)).Con(contratado)).Should().BeFalse();
+    }
+
     /// <summary>
     /// Las dos expresiones del cese dicen lo mismo: un Trabajador es purgable cuando lo es, con el mismo plazo, un
     /// Documento suyo todavía vigente y emitido antes, que solo puede entrar por el cese.
@@ -108,37 +143,53 @@ public class CriterioPurgaTrabajadoresTests
         tipo.FijarPlazoRetencionDocumentos(anios);
         var fechas = new DateOnly?[] { null, Corte.AddYears(-1), Corte, Corte.AddDays(1), Corte.AddYears(1) };
         var papeleras = new DateTime?[] { null, UltimoInstanteDelCorte, UltimoInstanteDelCorte.AddSeconds(1), UltimoInstanteDelCorte.AddYears(1) };
+        var visitas = new Visita?[]
+        {
+            null, VisitasDePrueba.Hasta(Corte), VisitasDePrueba.Hasta(Corte.AddDays(1)), VisitasDePrueba.Hasta(hoy.AddYears(1)),
+            VisitasDePrueba.Cancelada(Corte.AddDays(1)),
+        };
         var purgables = 0;
+        var retrasadosPorLaVisita = 0;
 
         foreach (var baja in fechas)
             foreach (var papelera in papeleras)
                 foreach (var finAsignacion in fechas)
-                    foreach (var conActiva in new[] { false, true })
+                    foreach (var (conActiva, visita) in visitas.SelectMany(v => new[] { (false, v), (true, v) }))
                     {
                         var trabajador = papelera is { } p ? EnPapelera(baja, p) : TrabajadorConBaja(baja);
                         var asignaciones = new List<Asignacion>();
                         if (finAsignacion is { } fin) asignaciones.Add(Baja(trabajador, fin));
                         if (conActiva) asignaciones.Add(Activa(trabajador));
+                        var finesDeVisita = visita?.Con(trabajador) ?? VisitasDePrueba.Ninguna;
                         var documento = Documento.DeTrabajador(
                             trabajador.Id, tipo.Id, new DateOnly(2015, 1, 1), VigenciaDocumento.VenceEl(hoy.AddYears(1)));
 
                         var porDocumentos = CriterioPurgaDocumentos.Candidatos(
                             new[] { documento }.AsQueryable(), new[] { tipo }.AsQueryable(), new[] { trabajador }.AsQueryable(),
-                            asignaciones.AsQueryable(), anios, hoy).Any();
-                        var porTrabajadores = EsPurgable(trabajador, Corte, [.. asignaciones]);
+                            asignaciones.AsQueryable(), finesDeVisita, anios, hoy).Any();
+                        var porTrabajadores = EsPurgableCon(trabajador, finesDeVisita, [.. asignaciones]);
 
                         porTrabajadores.Should().Be(porDocumentos,
-                            $"baja {baja}, papelera {papelera}, fin de Asignación {finAsignacion}, con activa {conActiva}");
+                            $"baja {baja}, papelera {papelera}, fin de Asignación {finAsignacion}, con activa {conActiva}, " +
+                            $"Visita hasta {visita?.FechaFin}, cancelada {visita?.EstaCancelada}");
                         if (porTrabajadores) purgables++;
+                        else if (EsPurgable(trabajador, Corte, [.. asignaciones])) retrasadosPorLaVisita++;
                     }
 
         purgables.Should().BePositive("control: la rejilla tiene ceses cumplidos");
+        retrasadosPorLaVisita.Should().BePositive("control: la rejilla tiene ceses que solo retrasa la Visita");
     }
 
     private static bool EsPurgable(Trabajador trabajador) => EsPurgable(trabajador, Corte);
 
     private static bool EsPurgable(Trabajador trabajador, DateOnly corte, params Asignacion[] asignaciones) =>
-        CriterioPurgaTrabajadores.Purgables(new[] { trabajador }.AsQueryable(), asignaciones.AsQueryable(), corte).Any();
+        CriterioPurgaTrabajadores.Purgables(
+            new[] { trabajador }.AsQueryable(), asignaciones.AsQueryable(), VisitasDePrueba.Ninguna, corte).Any();
+
+    private static bool EsPurgableCon(
+        Trabajador trabajador, IQueryable<FinDeVisitaDeTrabajador> finesDeVisita, params Asignacion[] asignaciones) =>
+        CriterioPurgaTrabajadores.Purgables(
+            new[] { trabajador }.AsQueryable(), asignaciones.AsQueryable(), finesDeVisita, Corte).Any();
 
     private static Trabajador TrabajadorConBaja(DateOnly? baja)
     {

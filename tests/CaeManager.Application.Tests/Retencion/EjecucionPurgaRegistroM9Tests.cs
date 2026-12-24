@@ -60,6 +60,7 @@ public sealed class EjecucionPurgaRegistroM9Tests
         public IQueryable<SolicitudPurga> SolicitudesPurga => new[] { solicitud }.AsQueryable();
         public IQueryable<DocumentoPropuestoPurga> DocumentosPropuestosPurga =>
             new TestAsyncQueryable<DocumentoPropuestoPurga>(propuestos.AsQueryable());
+        public IQueryable<FinDeVisitaDeTrabajador> FinesDeVisita => Array.Empty<FinDeVisitaDeTrabajador>().AsQueryable();
 
         public Task BorrarPerfilesTrabajadorAsync(
             Guid tenantId, IReadOnlyList<Guid> trabajadorIds, CancellationToken cancellationToken) =>

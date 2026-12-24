@@ -8,6 +8,7 @@ using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Retencion;
 using CaeManager.Domain.Trabajadores;
+using CaeManager.Domain.Visitas;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Repositories;
@@ -175,6 +176,27 @@ public class DeteccionPurgaTests : IAsyncLifetime
             .SingleAsync(s => s.TipoDato == TipoDatoPurgable.TrabajadoresDadosDeBaja);
 
         solicitud.RegistrosAfectados.Should().Be(1, "solo uno tiene los cinco años cumplidos");
+    }
+
+    /// <summary>
+    /// La última Visita no cancelada retrasa el plazo, con la traducción a SQL real. La cancelada y la que está en la
+    /// papelera no cuentan, aunque la consulta ignore los filtros globales para alcanzar a los Trabajadores de la papelera.
+    /// </summary>
+    [Fact]
+    public async Task Solo_retrasa_la_propuesta_una_Visita_vigente_que_termina_despues_del_corte()
+    {
+        var cese = _hoy.AddYears(-CincoAnios - 1);
+        var corte = _hoy.AddYears(-CincoAnios);
+        await SembrarVisitaAsync(await SembrarTrabajadorAsync(cese, dni: "AB1234501"), corte);
+        await SembrarVisitaAsync(await SembrarTrabajadorAsync(cese, dni: "AB1234502"), corte.AddDays(1));
+        await SembrarVisitaAsync(await SembrarTrabajadorAsync(cese, dni: "AB1234503"), corte.AddDays(1), v => v.Cancelar(DateTime.UtcNow, null));
+        await SembrarVisitaAsync(await SembrarTrabajadorAsync(cese, dni: "AB1234504"), corte.AddDays(1), v => v.MarcarComoEliminado(Guid.NewGuid()));
+        await SembrarVisitaAsync(await SembrarTrabajadorAsync(cese, dni: "AB1234505"), _hoy.AddMonths(1));
+
+        await using var contexto = CrearContexto();
+
+        (await CrearServicio(contexto).DiagnosticarAsync(_hoy)).TrabajadoresPurgables
+            .Should().Be(3, "solo retrasan el plazo la Visita que termina un día después del corte y la futura");
     }
 
     [Fact]
@@ -494,9 +516,20 @@ public class DeteccionPurgaTests : IAsyncLifetime
         return trabajador.Id;
     }
 
+    private async Task SembrarVisitaAsync(Guid trabajadorId, DateOnly fechaFin, Action<Visita>? despues = null)
+    {
+        await using var contexto = CrearContexto();
+        var visita = new Visita(_centroId, fechaFin, fechaFin, null);
+        contexto.Visitas.Add(visita);
+        await contexto.SaveChangesAsync();
+        contexto.VisitasTrabajadores.Add(new VisitaTrabajador(visita.Id, trabajadorId));
+        despues?.Invoke(visita);
+        await contexto.SaveChangesAsync();
+    }
+
     private DeteccionPurgaService CrearServicio(
         CaeManagerDbContext contexto, int? aniosTrabajadores = CincoAnios, Guid? tenant = null) =>
-        new(contexto, contexto, contexto, contexto, contexto,
+        new(contexto, contexto, contexto, contexto, contexto, contexto,
             new SolicitudPurgaRepository(contexto),
             Options.Create(new RetencionDatosOptions
             {

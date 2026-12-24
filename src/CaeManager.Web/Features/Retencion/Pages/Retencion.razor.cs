@@ -381,8 +381,9 @@ public partial class Retencion : CaeManager.Web.Components.PaginaIntegrableConfi
     /// solo los que hoy sigan cumpliendo su plazo (R4: la lista es el tope; lo que ya no lo cumple se conserva); la
     /// fecha de corte de la propuesta solo informa, porque cada Documento cuenta con el plazo de su tipo o el del Tenant
     /// propietario. En Trabajadores la ejecución vuelve a seleccionar por la fecha de corte a quienes constan de baja en
-    /// la Empresa o están en la papelera, sin Asignaciones activas, así que se dice de dónde sale el número. Ese número
-    /// es el tope: si hoy cumplen la regla más, la ejecución se rechaza y pide volver a detectar.
+    /// la Empresa o están en la papelera, sin Asignaciones activas ni Visitas posteriores al corte, así que se dice de
+    /// dónde sale el número. Ese número es el tope: si hoy cumplen la regla más, la ejecución se rechaza y pide volver a
+    /// detectar.
     /// </para>
     /// </summary>
     private string MensajeEjecutar => _aEjecutar is not { } solicitud

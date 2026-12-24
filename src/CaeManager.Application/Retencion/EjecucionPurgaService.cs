@@ -189,7 +189,8 @@ public class EjecucionPurgaService(
         var documentos = await CriterioPurgaDocumentos.Purgables(
                 propuestos, tiposDocumentoContext.TiposDocumento.Where(t => t.TenantId == tenantId),
                 trabajadoresContext.Trabajadores.IgnoreQueryFilters().Where(t => t.TenantId == tenantId),
-                asignacionesContext.Asignaciones.Where(a => a.TenantId == tenantId), aniosTenant, hoy)
+                asignacionesContext.Asignaciones.Where(a => a.TenantId == tenantId),
+                retencionContext.FinesDeVisita.Where(f => f.TenantId == tenantId), aniosTenant, hoy)
             .ToListAsync(cancellationToken);
 
         // El orden importa y antes estaba al revés. Anonimizar primero borra
@@ -279,7 +280,9 @@ public class EjecucionPurgaService(
             .IgnoreQueryFilters()
             .Where(t => t.TenantId == tenantId);
         return CriterioPurgaTrabajadores
-            .Purgables(candidatos, asignacionesContext.Asignaciones.Where(a => a.TenantId == tenantId), fechaCorte)
+            .Purgables(
+                candidatos, asignacionesContext.Asignaciones.Where(a => a.TenantId == tenantId),
+                retencionContext.FinesDeVisita.Where(f => f.TenantId == tenantId), fechaCorte)
             .ToListAsync(cancellationToken);
     }
 
