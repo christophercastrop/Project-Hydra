@@ -1,3 +1,4 @@
+using System.Globalization;
 using CaeManager.Application.Bandeja.Queries.ObtenerBandejaGestor;
 using CaeManager.Application.Bandeja.Queries.ObtenerMiTrabajoAgregado;
 using CaeManager.Web.Features.Bandeja.Recursos;
@@ -71,6 +72,45 @@ public sealed record FilaCarteraMiTrabajo(Guid TenantId, string Nombre, int Tota
 public sealed class MiTrabajoVista
 {
     private readonly IReadOnlyList<FilaMiTrabajo> _cartera;
+
+    // La página pregunta lo mismo muchas veces en cada pintado (grupos, filas visibles, un recuento por chip, titular…) y la
+    // cartera de esta instancia no cambia: se guarda la última respuesta. La clave lleva una COPIA de lo desplegado, porque la
+    // página reutiliza y modifica sus conjuntos, y la cultura, porque los rótulos y la búsqueda dependen de ella.
+    private ClaveAmbito? _claveAmbito;
+    private IReadOnlyList<FilaMiTrabajo> _ambito = [];
+    private Dictionary<TipoTareaMiTrabajo, int>? _porChip;
+    private ClaveFiltro? _claveFiltro;
+    private IReadOnlyList<FilaMiTrabajo>? _alcance;
+    private IReadOnlyList<FilaMiTrabajo>? _visibles;
+    private IReadOnlyList<GrupoMiTrabajo>? _grupos;
+
+    private sealed record ClaveAmbito(Guid? TenantId, string Busqueda, string Cultura);
+
+    private sealed record ClaveFiltro(FiltroMiTrabajo Escalares, string Cultura, string[] Abiertos, Guid[] Tenants, SeveridadMiTrabajo[] Severidades)
+    {
+        public static ClaveFiltro De(FiltroMiTrabajo filtro) => new(
+            filtro with { Abiertos = null, TenantsAbiertos = null, SeveridadesAbiertas = null }, CulturaActual,
+            [.. filtro.Abiertos ?? new HashSet<string>()], [.. filtro.TenantsAbiertos ?? new HashSet<Guid>()],
+            [.. filtro.SeveridadesAbiertas ?? new HashSet<SeveridadMiTrabajo>()]);
+
+        public bool Vale(FiltroMiTrabajo filtro) =>
+            Escalares == (filtro with { Abiertos = null, TenantsAbiertos = null, SeveridadesAbiertas = null }) && Cultura == CulturaActual
+            && Iguales(Abiertos, filtro.Abiertos) && Iguales(Tenants, filtro.TenantsAbiertos) && Iguales(Severidades, filtro.SeveridadesAbiertas);
+
+        private static bool Iguales<T>(T[] copia, IReadOnlySet<T>? actual) => actual is null ? copia.Length == 0 : actual.SetEquals(copia);
+    }
+
+    private static string CulturaActual => $"{CultureInfo.CurrentCulture.Name}|{CultureInfo.CurrentUICulture.Name}";
+
+    /// <summary>Olvida lo guardado si el filtro ya no es el de la última pregunta.</summary>
+    private void Situar(FiltroMiTrabajo filtro)
+    {
+        if (_claveFiltro?.Vale(filtro) == true) return;
+        _claveFiltro = ClaveFiltro.De(filtro);
+        _alcance = null;
+        _visibles = null;
+        _grupos = null;
+    }
 
     public MiTrabajoVista(MiTrabajoAgregadoDto datos)
     {
@@ -148,8 +188,17 @@ public sealed class MiTrabajoVista
     }
 
     /// <summary>Tenant elegido + búsqueda, nunca la severidad: base de los recuentos de los chips.</summary>
-    public IReadOnlyList<FilaMiTrabajo> Ambito(FiltroMiTrabajo filtro) =>
-        _cartera.Where(f => (filtro.TenantId is null || f.TenantId == filtro.TenantId) && CoincideBusqueda(f, filtro.Busqueda)).ToList();
+    public IReadOnlyList<FilaMiTrabajo> Ambito(FiltroMiTrabajo filtro)
+    {
+        var clave = new ClaveAmbito(filtro.TenantId, filtro.Busqueda, CulturaActual);
+        if (clave != _claveAmbito)
+        {
+            _ambito = _cartera.Where(f => (filtro.TenantId is null || f.TenantId == filtro.TenantId) && CoincideBusqueda(f, filtro.Busqueda)).ToList();
+            _porChip = null;
+            _claveAmbito = clave;
+        }
+        return _ambito;
+    }
 
     /// <summary>
     /// Chip de tipo propio de la fila, sale solo del Tipo del ítem y no mira la severidad: un Vencido que además bloquea un
@@ -188,7 +237,9 @@ public sealed class MiTrabajoVista
     public int ContarTipo(FiltroMiTrabajo filtro, TipoTareaMiTrabajo? tipo)
     {
         var ambito = Ambito(filtro);
-        return tipo is { } t ? ambito.Count(f => EnChip(f, t)) : ambito.Count;
+        if (tipo is not { } t) return ambito.Count;
+        _porChip ??= ambito.Select(ChipDeTarea).OfType<TipoTareaMiTrabajo>().GroupBy(chip => chip).ToDictionary(g => g.Key, g => g.Count());
+        return _porChip.GetValueOrDefault(t);
     }
 
     public int Contar(FiltroMiTrabajo filtro, SeveridadMiTrabajo? severidad)
@@ -198,8 +249,12 @@ public sealed class MiTrabajoVista
     }
 
     /// <summary>Filas que casan con todos los filtros, antes de aplicar ningún pliegue.</summary>
-    public IReadOnlyList<FilaMiTrabajo> Alcance(FiltroMiTrabajo filtro) =>
-        Ambito(filtro).Where(f => (filtro.Severidad is null || f.Severidad == filtro.Severidad) && (filtro.Tipo is not { } tipo || EnChip(f, tipo))).ToList();
+    public IReadOnlyList<FilaMiTrabajo> Alcance(FiltroMiTrabajo filtro)
+    {
+        Situar(filtro);
+        return _alcance ??= Ambito(filtro)
+            .Where(f => (filtro.Severidad is null || f.Severidad == filtro.Severidad) && (filtro.Tipo is not { } tipo || EnChip(f, tipo))).ToList();
+    }
 
     /// <summary>
     /// Filas que se pintan, en orden de pantalla — la misma secuencia que
@@ -212,6 +267,12 @@ public sealed class MiTrabajoVista
     /// en esto al mockup, donde el pliegue se aplicaba después del filtro).
     /// </summary>
     public IReadOnlyList<FilaMiTrabajo> Visibles(FiltroMiTrabajo filtro)
+    {
+        Situar(filtro);
+        return _visibles ??= CalcularVisibles(filtro);
+    }
+
+    private IReadOnlyList<FilaMiTrabajo> CalcularVisibles(FiltroMiTrabajo filtro)
     {
         var abiertos = filtro.Abiertos ?? new HashSet<string>();
         var tenantsAbiertos = filtro.TenantsAbiertos ?? new HashSet<Guid>();
@@ -236,6 +297,12 @@ public sealed class MiTrabajoVista
     }
 
     public IReadOnlyList<GrupoMiTrabajo> Grupos(FiltroMiTrabajo filtro)
+    {
+        Situar(filtro);
+        return _grupos ??= CalcularGrupos(filtro);
+    }
+
+    private IReadOnlyList<GrupoMiTrabajo> CalcularGrupos(FiltroMiTrabajo filtro)
     {
         var abiertos = filtro.Abiertos ?? new HashSet<string>();
         var tenantsAbiertos = filtro.TenantsAbiertos ?? new HashSet<Guid>();
