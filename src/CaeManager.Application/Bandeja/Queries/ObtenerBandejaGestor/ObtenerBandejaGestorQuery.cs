@@ -175,6 +175,11 @@ public enum TipoItemBandeja
 /// la lista entera de todas las plataformas.
 /// </param>
 /// <param name="VisitaId">Solo en <c>VisitaUrgente</c>: la Visita concreta, para que «Ver visita» abra su ficha (<c>/visitas/{id}</c>) y no la lista entera.</param>
+/// <param name="RechazadaEnUtc">
+/// Solo PlataformaRechazada: cuándo se anotó en TALVEG el rechazo cuyo motivo va en el subtítulo (ver
+/// <c>AcreditacionDrillDownDto.RechazadaEnUtc</c>). No es una fecha límite: <see cref="Ordenar"/> no la lee y no
+/// sustituye a <paramref name="Fecha"/>. <c>null</c> si no consta o si quien mira no lee el motivo.
+/// </param>
 public record ItemBandejaDto(
     string Id,
     TipoItemBandeja Tipo,
@@ -199,7 +204,8 @@ public record ItemBandejaDto(
     Guid? AcreditacionId = null,
     Guid? VisitaId = null,
     string? CentroNombre = null,
-    bool EsPropagacionPendiente = false);
+    bool EsPropagacionPendiente = false,
+    DateTime? RechazadaEnUtc = null);
 
 public class ObtenerBandejaGestorQueryHandler(
     IMediator mediator, IConfiguracionQueryContext configuracionContext, MemoParametrosSistema? memoParametros = null)
@@ -393,7 +399,8 @@ public class ObtenerBandejaGestorQueryHandler(
             ProveedorNombre: x.proveedor.ProveedorNombre,
             AcreditacionId: x.d.AcreditacionId,
             CentroNombre: x.d.CentroNombre,
-            EsPropagacionPendiente: x.d.Estado == EstadoAcreditacion.PendienteDeSubir)));
+            EsPropagacionPendiente: x.d.Estado == EstadoAcreditacion.PendienteDeSubir,
+            RechazadaEnUtc: x.d.RechazadaEnUtc)));
 
         // Aquí todavía no se sabe qué Rechazada cierra su Centro de Trabajo
         // (RechazoBloqueaCentro sin calcular): este orden vale para la cola

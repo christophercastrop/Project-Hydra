@@ -177,6 +177,8 @@ public partial class Centro360Gen2Tests : BunitContext
             RestaurarCentroCommand => Result.Exito(),
             CaeManager.Application.Centros.Commands.EditarFichaCentro.EditarFichaCentroCommand c => GuardarFicha(c),
             CaeManager.Application.Centros.Commands.GuardarNotaInternaCentro.GuardarNotaInternaCentroCommand c => GuardarNota(c.Id, c.Notas),
+            CaeManager.Application.Visitas.Queries.ObtenerComoSeEntraEnCentro.ObtenerComoSeEntraEnCentroQuery =>
+                new CaeManager.Application.Visitas.Queries.ObtenerComoSeEntraEnCentro.ComoSeEntraEnCentroDto([], null, []),
             _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}.")
         };
 
@@ -261,6 +263,33 @@ public partial class Centro360Gen2Tests : BunitContext
         // producción: InteractiveServer, ya interactivo.
         SetRendererInfo(new RendererInfo("Server", isInteractive: true));
         return mediador;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Como_se_entra_aqui_va_en_el_lateral_tras_Informacion_y_solo_para_el_equipo(bool equipo)
+    {
+        var id = Guid.NewGuid();
+        CaeManager.Web.Features.Visitas.VisitasServicios.Registrar(Services);
+        var mediador = Registrar(new MediatorFalso());
+        mediador.Detalles[id] = Detalle(id, "Centro Norte") with { NotaInternaVisible = equipo };
+
+        var cut = Renderizar(id);
+
+        var titulos = cut.Find(".cuerpo-con-lateral-lateral").QuerySelectorAll(".tarjeta-titulo")
+            .Select(t => t.TextContent.Trim()).ToList();
+        if (equipo)
+        {
+            titulos.Take(2).Should().Equal("Información", "Cómo se entra aquí");
+            mediador.Enviadas.OfType<CaeManager.Application.Visitas.Queries.ObtenerComoSeEntraEnCentro.ObtenerComoSeEntraEnCentroQuery>()
+                .Should().ContainSingle().Which.CentroId.Should().Be(id);
+        }
+        else
+        {
+            titulos.Should().NotContain("Cómo se entra aquí");
+            mediador.Enviadas.Should().NotContain(q => q is CaeManager.Application.Visitas.Queries.ObtenerComoSeEntraEnCentro.ObtenerComoSeEntraEnCentroQuery);
+        }
     }
 
     private IRenderedComponent<CentroDetalle> Renderizar(Guid centroId) =>
