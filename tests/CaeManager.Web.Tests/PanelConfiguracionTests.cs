@@ -42,8 +42,18 @@ public class PanelConfiguracionTests : BunitContext
     [Theory]
     [InlineData("inbound/contratos/6f1d9c2e-0b7a-4a55-9d0e-2f6a3b1c8e01")]
     [InlineData("inbound/validacion")]
+    [InlineData("inbound/centros/6f1d9c2e-0b7a-4a55-9d0e-2f6a3b1c8e01")]
+    [InlineData("inbound/plantillas/6f1d9c2e-0b7a-4a55-9d0e-2f6a3b1c8e01/requisitos/6f1d9c2e-0b7a-4a55-9d0e-2f6a3b1c8e02/formulario")]
     public void No_se_pinta_en_una_ficha_ni_fuera_de_la_seccion(string ruta) =>
         Pintar(ruta, Roles.GestorCae).FindAll("[data-testid=panel-configuracion]").Should().BeEmpty();
+
+    [Fact]
+    public void Se_pinta_en_los_requisitos_de_una_plantilla_con_Requisitos_marcado()
+    {
+        var panel = Pintar("inbound/plantillas/6f1d9c2e-0b7a-4a55-9d0e-2f6a3b1c8e01/requisitos?anadir=true", Roles.GestorCae);
+
+        panel.Find("a[aria-current=page]").GetAttribute("data-pestana").Should().Be("configuracion-requisitos");
+    }
 
     [Fact]
     public void Con_papel_Inbound_no_ofrece_Usuarios_que_la_pantalla_denegaria() =>
