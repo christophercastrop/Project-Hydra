@@ -2631,24 +2631,23 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private static readonly IComparer<Guid> OrdenUuidPostgres = Comparer<Guid>.Create(UltimoMensajeEntrante.CompararComoPostgres);
 
     /// <summary>
-    /// Mensaje que contestaría una sugerencia: el último entrante del hilo abierto, con el mismo desempate que el servidor
+    /// Mensaje que contestaría una sugerencia: el último entrante no automático del hilo abierto, con el mismo desempate que el servidor
     /// (<see cref="UltimoMensajeEntrante"/>): a igual FechaUtc, el Id mayor en orden de uuid de PostgreSQL.
     /// </summary>
     private Guid? UltimoMensajeEntranteId => _detalle?.Mensajes
-        .Where(m => m.Direccion == DireccionMensaje.Entrante)
+        .Where(m => m.Direccion == DireccionMensaje.Entrante && !m.EsAutomatico)
         .OrderByDescending(m => m.FechaUtc)
         .ThenByDescending(m => m.Id, OrdenUuidPostgres)
         .Select(m => (Guid?)m.Id)
         .FirstOrDefault();
 
     /// <summary>
-    /// Se ofrece pedir una sugerencia si la conversación sigue viva y su último mensaje es del contacto. Es la misma regla que
-    /// aplica GenerarRespuestaSugeridaCommand (que además ignora los mensajes automáticos, que este DTO no distingue): aquí
-    /// solo decide si se muestra el botón; el servidor decide en firme.
+    /// Se ofrece pedir una sugerencia si la conversación sigue viva y su último mensaje no automático es del contacto. Es la
+    /// misma regla que aplica GenerarRespuestaSugeridaCommand: aquí solo decide si se muestra el botón; el servidor decide en firme.
     /// </summary>
     private bool PuedeSugerirRespuesta =>
         _detalle is { Estado: not (EstadoConversacion.Resuelta or EstadoConversacion.Cerrada) } detalle
-        && detalle.Mensajes.OrderByDescending(m => m.FechaUtc).FirstOrDefault()?.Direccion == DireccionMensaje.Entrante;
+        && detalle.Mensajes.Where(m => !m.EsAutomatico).OrderByDescending(m => m.FechaUtc).FirstOrDefault()?.Direccion == DireccionMensaje.Entrante;
 
     /// <summary>«Insertar para revisar»: el texto va al redactor y no se envía nada. Si ya había algo, el panel ha preguntado antes.</summary>
     private Task InsertarSugerenciaAsync(RespuestaSugeridaPanel.SugerenciaDeLaSeleccion aviso)
