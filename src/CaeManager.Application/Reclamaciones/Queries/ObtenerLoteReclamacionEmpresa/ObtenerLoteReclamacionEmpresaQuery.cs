@@ -8,6 +8,7 @@ using CaeManager.Application.Empresas;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacion;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Documentos;
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -46,6 +47,15 @@ public record ObtenerLoteReclamacionEmpresaQuery(
     Guid? EmpresaId = null, IReadOnlyList<Guid>? TipoDocumentoIds = null, bool IncluirPendientesSinFecha = false,
     IReadOnlyList<Guid>? EmpresaIds = null)
     : IRequest<IReadOnlyList<LoteReclamacionEmpresaDto>>;
+
+public class ObtenerLoteReclamacionEmpresaQueryValidator : AbstractValidator<ObtenerLoteReclamacionEmpresaQuery>
+{
+    public ObtenerLoteReclamacionEmpresaQueryValidator() =>
+        RuleFor(q => q.EmpresaId)
+            .Null()
+            .When(q => q.EmpresaIds is not null)
+            .WithMessage("Una selección de Empresas no se combina con una Empresa concreta.");
+}
 
 public record LoteReclamacionEmpresaDto(
     Guid EmpresaId,

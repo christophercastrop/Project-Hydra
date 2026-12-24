@@ -24,7 +24,7 @@ public record ObtenerLoteReclamacionDeSeleccionQuery(OrigenSeleccionReclamacion 
 
 public class ObtenerLoteReclamacionDeSeleccionQueryValidator : AbstractValidator<ObtenerLoteReclamacionDeSeleccionQuery>
 {
-    /// <summary>La página más larga de un listado: la selección vive dentro de una página.</summary>
+    /// <summary>La página más larga de un listado: la selección vive dentro de una página. Cuenta todo lo pedido, repetidos incluidos.</summary>
     public const int MaximoDeFilas = 100;
 
     public ObtenerLoteReclamacionDeSeleccionQueryValidator()
@@ -32,7 +32,7 @@ public class ObtenerLoteReclamacionDeSeleccionQueryValidator : AbstractValidator
         RuleFor(q => q.Origen).IsInEnum();
         RuleFor(q => q.Ids).NotNull();
         RuleFor(q => q.Ids)
-            .Must(ids => ids.Distinct().Count() <= MaximoDeFilas)
+            .Must(ids => ids.Count <= MaximoDeFilas)
             .When(q => q.Ids is not null)
             .WithMessage($"No se pueden reclamar más de {MaximoDeFilas} filas a la vez.");
     }

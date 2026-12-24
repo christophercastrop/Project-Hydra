@@ -279,6 +279,9 @@ src/CaeManager.Application/Reclamaciones/Queries/ObtenerReclamacionAEmpresaEmple
 src/CaeManager.Application/Reclamaciones/Queries/ObtenerReclamacionesEnviadas/ObtenerReclamacionesEnviadasQuery.cs :: ClienteId = 6
 src/CaeManager.Application/Reclamaciones/Queries/ObtenerReclamacionesEnviadas/ObtenerReclamacionesEnviadasQuery.cs :: ObtenerClienteIdsVisiblesAsync = 1
 src/CaeManager.Application/Reclamaciones/Queries/ObtenerReclamacionesEnviadas/ObtenerReclamacionesEnviadasQuery.cs :: clienteIdsVisibles = 3
+# Destinatarios de lo que le queda a un lote del Cliente empresarial tras ceder lo de los Trabajadores de Empresa (2026-12-24):
+# la clave de la agenda es el titular del lote, LoteReclamacionClienteDto.ClienteId, que ya existía.
+src/CaeManager.Application/Reclamaciones/ReclamacionEmpresaEmpleadoraService.cs :: ClienteId = 2
 src/CaeManager.Application/Reclamaciones/Queries/ObtenerReclamacionesSinRespuesta/ObtenerReclamacionesSinRespuestaQuery.cs :: ClienteId = 7
 src/CaeManager.Application/Reclamaciones/Queries/ObtenerReclamacionesSinRespuesta/ObtenerReclamacionesSinRespuestaQuery.cs :: ObtenerClienteIdsVisiblesAsync = 1
 src/CaeManager.Application/Reclamaciones/Queries/ObtenerReclamacionesSinRespuesta/ObtenerReclamacionesSinRespuestaQuery.cs :: clienteIdsVisibles = 3

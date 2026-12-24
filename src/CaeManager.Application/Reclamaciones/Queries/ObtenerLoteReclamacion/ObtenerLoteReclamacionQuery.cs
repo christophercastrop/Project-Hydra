@@ -10,6 +10,7 @@ using CaeManager.Application.Empresas;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Documentos;
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -63,6 +64,17 @@ public record ObtenerLoteReclamacionQuery(
     Guid? CentroId = null, Guid? ClienteId = null, Guid? TrabajadorId = null, IReadOnlyList<Guid>? TipoDocumentoIds = null,
     bool IncluirPendientesSinFecha = false, SeleccionDeReclamacion? Seleccion = null)
     : IRequest<IReadOnlyList<LoteReclamacionClienteDto>>;
+
+public class ObtenerLoteReclamacionQueryValidator : AbstractValidator<ObtenerLoteReclamacionQuery>
+{
+    public ObtenerLoteReclamacionQueryValidator() =>
+        // Con una selección solo se admiten los Tipos y lo pendiente sin fecha: cualquier otro filtro, también uno futuro, se rechaza.
+        RuleFor(q => q.Seleccion)
+            .Must((q, seleccion) => q == new ObtenerLoteReclamacionQuery(
+                TipoDocumentoIds: q.TipoDocumentoIds, IncluirPendientesSinFecha: q.IncluirPendientesSinFecha, Seleccion: seleccion))
+            .When(q => q.Seleccion is not null)
+            .WithMessage("Una selección de filas no se combina con otro filtro de entidad.");
+}
 
 /// <param name="Destinatarios">
 /// A quién le toca cada cosa según la agenda, con nombre, email y el motivo por

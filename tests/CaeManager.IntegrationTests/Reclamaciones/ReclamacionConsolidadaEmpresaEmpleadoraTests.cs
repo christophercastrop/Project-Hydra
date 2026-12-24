@@ -721,6 +721,7 @@ public partial class ReclamacionConsolidadaEmpresaEmpleadoraTests : IAsyncLifeti
         public ObtenerReclamacionPreventivaEmpresaQueryHandler Preventiva { get; }
         public ObtenerPendientesDeSubirAPlataformaEmpresaQueryHandler PendientesDePlataforma { get; }
         public EnviarReclamacionEmpresaEmpleadoraCommandHandler Envio { get; }
+        public EnviarReclamacionCommandHandler EnvioAlCliente { get; }
         public ObtenerLoteReclamacionDeSeleccionQueryHandler DeSeleccion { get; }
 
         public Arnes(CaeManagerDbContext c, IAlcanceDatosService alcance, Guid? conversacionId = null)
@@ -739,13 +740,14 @@ public partial class ReclamacionConsolidadaEmpresaEmpleadoraTests : IAsyncLifeti
                 Mediador, alcance, c, c, c, c, new CalculoEstadoCentroService(c, c, c, c, c, c, c, c, c), servicio);
             Preventiva = new ObtenerReclamacionPreventivaEmpresaQueryHandler(Mediador, alcance, c, c, c, c, servicio);
             DeSeleccion = new ObtenerLoteReclamacionDeSeleccionQueryHandler(Mediador, servicio);
+            var registro = new RegistroEnvioReclamacionService(
+                c, Correo, new ReclamacionDocumentalRepository(c), new CurrentUserServiceFalso(Guid.NewGuid()),
+                new CorreoDelActorRealFalso(), Mediador, NullLogger<RegistroEnvioReclamacionService>.Instance, c,
+                new EnvioReclamacionRepository(c), c);
             Envio = new EnviarReclamacionEmpresaEmpleadoraCommandHandler(
-                c, c, c, c, c, c, alcance, servicio,
-                new RegistroEnvioReclamacionService(
-                    c, Correo, new ReclamacionDocumentalRepository(c), new CurrentUserServiceFalso(Guid.NewGuid()),
-                    new CorreoDelActorRealFalso(), Mediador, NullLogger<RegistroEnvioReclamacionService>.Instance, c,
-                    new EnvioReclamacionRepository(c), c),
-                PendientesDeReclamacionFabrica.Crear(c, alcance));
+                c, c, c, c, c, c, alcance, servicio, registro, PendientesDeReclamacionFabrica.Crear(c, alcance));
+            EnvioAlCliente = new EnviarReclamacionCommandHandler(
+                c, c, c, c, c, c, alcance, agenda, registro, PendientesDeReclamacionFabrica.Crear(c, alcance));
         }
     }
 

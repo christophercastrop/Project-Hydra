@@ -1,3 +1,4 @@
+using CaeManager.Application.Contactos;
 using CaeManager.Application.Reclamaciones;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacion;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionDeSeleccion;
@@ -15,6 +16,7 @@ using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Configuracion;
+using CaeManager.Domain.Contactos;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Trabajadores;
@@ -38,7 +40,8 @@ public class ObtenerLoteReclamacionDeSeleccionTests
     private readonly AsignacionesQueryContextFalso _asignaciones = new();
     private readonly CentrosQueryContextFalso _centros = new();
     private readonly ReclamacionesQueryContextFalso _reclamaciones = new();
-    private readonly ResolucionDestinatariosAgendaServiceFalso _agenda = new();
+    private readonly ContactosAgendaQueryContextFalso _contactos = new();
+    private readonly ResolucionDestinatariosAgendaService _agenda;
     private readonly MediatorFalso _mediator = new();
 
     private readonly Empresa _clienteNorte = Empresa.CrearComoCliente("Cliente Norte", "B12345674", false, null, null);
@@ -57,6 +60,7 @@ public class ObtenerLoteReclamacionDeSeleccionTests
 
     public ObtenerLoteReclamacionDeSeleccionTests()
     {
+        _agenda = new ResolucionDestinatariosAgendaService(_contactos, _tipos);
         _norte = new Centro(_clienteNorte.Id, _alfa.Id, "Centro Norte");
         _sur = new Centro(_clienteSur.Id, _beta.Id, "Centro Sur");
         _ana = Trabajador.DeEmpresa(_alfa.Id, "Ana", "Pérez", "00000000T");
@@ -171,6 +175,35 @@ public class ObtenerLoteReclamacionDeSeleccionTests
     }
 
     [Fact]
+    public async Task En_una_seleccion_mixta_el_lote_del_Cliente_empresarial_se_dirige_a_quien_recibe_lo_que_lleva()
+    {
+        // La altura solo la tiene Ana, que va a su Empresa; al Cliente Norte le queda lo de Sara: el certificado y la formación.
+        _documentos.ListaDocumentos.Add(Documento.DeTrabajador(
+            _ana.Id, _altura.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.VenceEl(DiaDeNegocio.Hoy().AddDays(10))));
+        var delCertificado = Contacto("Dueña del certificado", _certificado.Id, _formacion.Id);
+        var deLaAltura = Contacto("Dueño de la altura", _altura.Id);
+
+        var soloAna = await Mediador(new AlcanceDatosServiceFalso()).Send(new ObtenerLoteReclamacionQuery(Seleccion: new(OrigenSeleccionReclamacion.Trabajadores, [_ana.Id])));
+        var lotes = await LotesAsync(OrigenSeleccionReclamacion.Trabajadores, [_ana.Id, _sara.Id]);
+
+        soloAna.Single(l => l.ClienteId == _clienteNorte.Id).Destinatarios!.Select(d => d.ContactoId).Should().Contain(deLaAltura.Id, "control: la agenda sí asigna la altura");
+        var delCliente = lotes.Single(l => l.TitularId == _clienteNorte.Id);
+        TrabajadoresDe([delCliente]).Should().Equal(_sara.Id);
+        var destinatario = delCliente.Destinatarios.Should().ContainSingle().Subject;
+        destinatario.ContactoId.Should().Be(delCertificado.Id);
+        destinatario.MotivoTipos.Should().BeEquivalentTo("Certificado médico", "Formación");
+    }
+
+    private ContactoAgenda Contacto(string nombre, params Guid[] tipoDocumentoIds)
+    {
+        var contacto = ContactoAgenda.DeCliente(_clienteNorte.Id, nombre, "contacto@cliente.example");
+        contacto.EstablecerTiposDocumento(tipoDocumentoIds);
+        _contactos.ListaContactosAgenda.Add(contacto);
+        _contactos.ListaContactosAgendaTiposDocumento.AddRange(contacto.TiposDocumento);
+        return contacto;
+    }
+
+    [Fact]
     public async Task Los_identificadores_repetidos_cuentan_una_vez()
     {
         var lotes = await LotesAsync(OrigenSeleccionReclamacion.Trabajadores, [_ana.Id, _ana.Id]);
@@ -235,13 +268,13 @@ public class ObtenerLoteReclamacionDeSeleccionTests
         new ObtenerLoteReclamacionDeSeleccionQueryValidator().Validate(new ObtenerLoteReclamacionDeSeleccionQuery(origen, ids)).IsValid;
 
     [Fact]
-    public void Admite_hasta_cien_identificadores_distintos()
+    public void Admite_hasta_cien_identificadores()
     {
         List<Guid> cien = [.. Enumerable.Range(0, 100).Select(_ => Guid.NewGuid())];
 
         EsValida(OrigenSeleccionReclamacion.Trabajadores, []).Should().BeTrue();
         EsValida(OrigenSeleccionReclamacion.Trabajadores, cien).Should().BeTrue();
-        EsValida(OrigenSeleccionReclamacion.Trabajadores, [.. cien, cien[0]]).Should().BeTrue("un repetido cuenta una vez");
+        EsValida(OrigenSeleccionReclamacion.Trabajadores, [.. cien, cien[0]]).Should().BeFalse("el tope cuenta los identificadores pedidos, también los repetidos");
         EsValida(OrigenSeleccionReclamacion.Trabajadores, [.. cien, Guid.NewGuid()]).Should().BeFalse();
         EsValida(OrigenSeleccionReclamacion.Trabajadores, null!).Should().BeFalse();
     }
@@ -251,4 +284,33 @@ public class ObtenerLoteReclamacionDeSeleccionTests
     [InlineData(5)]
     public void Rechaza_un_origen_no_admitido(int origen) =>
         EsValida((OrigenSeleccionReclamacion)origen, [Guid.NewGuid()]).Should().BeFalse();
+
+    [Fact]
+    public void El_lote_de_Trabajador_no_combina_una_seleccion_con_otro_filtro_de_entidad()
+    {
+        var validador = new ObtenerLoteReclamacionQueryValidator();
+        var id = Guid.NewGuid();
+        var conSeleccion = new ObtenerLoteReclamacionQuery(
+            TipoDocumentoIds: [id], IncluirPendientesSinFecha: true, Seleccion: new(OrigenSeleccionReclamacion.Trabajadores, [id]));
+
+        validador.Validate(conSeleccion).IsValid.Should().BeTrue();
+        validador.Validate(conSeleccion with { CentroId = id }).IsValid.Should().BeFalse();
+        validador.Validate(conSeleccion with { ClienteId = id }).IsValid.Should().BeFalse();
+        validador.Validate(conSeleccion with { TrabajadorId = id }).IsValid.Should().BeFalse();
+        validador.Validate(new ObtenerLoteReclamacionQuery(id, id, id, [id], true)).IsValid.Should().BeTrue("sin selección los filtros se combinan como siempre");
+        validador.Validate(new ObtenerLoteReclamacionQuery()).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void El_lote_de_Empresa_no_combina_una_seleccion_con_una_Empresa_concreta()
+    {
+        var validador = new ObtenerLoteReclamacionEmpresaQueryValidator();
+        var id = Guid.NewGuid();
+
+        validador.Validate(new ObtenerLoteReclamacionEmpresaQuery(id, EmpresaIds: [id])).IsValid.Should().BeFalse();
+        validador.Validate(new ObtenerLoteReclamacionEmpresaQuery(id, EmpresaIds: [])).IsValid.Should().BeFalse();
+        validador.Validate(new ObtenerLoteReclamacionEmpresaQuery(EmpresaIds: [id])).IsValid.Should().BeTrue();
+        validador.Validate(new ObtenerLoteReclamacionEmpresaQuery(id)).IsValid.Should().BeTrue();
+        validador.Validate(new ObtenerLoteReclamacionEmpresaQuery()).IsValid.Should().BeTrue();
+    }
 }
