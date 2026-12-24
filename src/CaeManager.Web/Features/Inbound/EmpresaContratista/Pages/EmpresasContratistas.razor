@@ -94,65 +94,69 @@
         {
             <TarjetaListado>
                 <Contenido>
-                    <table class="tabla-datos ec-tabla" aria-label="@Textos["Titulo"]">
-                        <thead><tr>
-                            <th scope="col">@Textos["ColEmpresa"]</th>
-                            <th scope="col">@Textos["ColContratos"]</th>
-                            <th scope="col">@Textos["ColTrabajadores"]</th>
-                            <th scope="col">@Textos["ColCumplimiento"]</th>
-                            <th scope="col" class="col-estado">@Textos["ColEstado"]</th>
-                            <th scope="col" aria-label="@Textos["ColFicha"]"></th>
-                        </tr></thead>
-                        <tbody>
-                        @foreach (var fila in visibles)
-                        {
-                            <tr @key="fila.Empresa.Id" data-empresa="@fila.Empresa.Id">
-                                <td>
-                                    <button type="button" class="enlace-nombre-fila nombre-fila-entidad nombre-abre-vista-rapida"
-                                            aria-label="@Textos["AbrirFicha", Nombre(fila.Empresa)]"
-                                            @onclick="() => _ficha = fila.Empresa.Id">@Nombre(fila.Empresa)</button>
-                                    @if (fila.Empresa.Cif is { Length: > 0 } cif)
-                                    {
-                                        <div class="inbound-secundario">
-                                            <BotonCopiar EnLinea="true" Valor="@cif" Texto="@cif" TerminoResaltado="@_busqueda"
-                                                         NombreAccesible="@Textos["CopiarCif", Nombre(fila.Empresa)]" />
-                                        </div>
-                                    }
-                                </td>
-                                <td data-rotulo="@(fila.Contratos.Count == 0 ? Textos["ColContratos"].Value : null)">
-                                    @CuantosContratos(fila.Contratos.Count)
-                                    @if (fila.Centros.Count > 0)
-                                    {
-                                        <div class="inbound-secundario">@string.Join(" · ", fila.Centros)</div>
-                                    }
-                                </td>
-                                <td data-trabajadores="" data-rotulo="@Textos["ColTrabajadores"]">@(fila.Trabajadores?.ToString() ?? "—")</td>
-                                <td data-rotulo="@Textos["ColCumplimiento"]">
-                                    @if (fila.Porcentaje is { } porcentaje)
-                                    {
-                                        <BarraCumplimiento Porcentaje="porcentaje" Texto="@($"{porcentaje} %")" Etiqueta="@($"{porcentaje} %")" />
-                                    }
-                                    else
-                                    {
-                                        @("—")
-                                    }
-                                </td>
-                                <td class="col-estado" data-rotulo="@(fila.Estado is null ? Textos["ColEstado"].Value : null)">
-                                    @if (fila.Estado is { } estado)
-                                    {
-                                        <EstadoFila Tono="Tono(estado)" Texto="@TextoEstado(estado)" Correcto="estado == Estado.AlDia"
-                                                    Motivo="@Motivo(fila)" />
-                                    }
-                                    else
-                                    {
-                                        @("—")
-                                    }
-                                </td>
-                                <td class="ec-ficha"><Boton360 Nombre="@Nombre(fila.Empresa)" OnClick="() => _ficha = fila.Empresa.Id" /></td>
-                            </tr>
-                        }
-                        </tbody>
-                    </table>
+                    @* La tabla se recoloca según el hueco que le queda, no según la ventana: con el menú y el panel de
+                       Configuración, a 1024 px le quedan menos de 500. *@
+                    <div class="ec-contenedor">
+                        <table class="tabla-datos ec-tabla" aria-label="@Textos["Titulo"]">
+                            <thead><tr>
+                                <th scope="col">@Textos["ColEmpresa"]</th>
+                                <th scope="col">@Textos["ColContratos"]</th>
+                                <th scope="col">@Textos["ColTrabajadores"]</th>
+                                <th scope="col">@Textos["ColCumplimiento"]</th>
+                                <th scope="col" class="col-estado">@Textos["ColEstado"]</th>
+                                <th scope="col" aria-label="@Textos["ColFicha"]"></th>
+                            </tr></thead>
+                            <tbody>
+                            @foreach (var fila in visibles)
+                            {
+                                <tr @key="fila.Empresa.Id" data-empresa="@fila.Empresa.Id">
+                                    <td>
+                                        <button type="button" class="enlace-nombre-fila nombre-fila-entidad nombre-abre-vista-rapida"
+                                                aria-label="@Textos["AbrirFicha", Nombre(fila.Empresa)]"
+                                                @onclick="() => _ficha = fila.Empresa.Id">@Nombre(fila.Empresa)</button>
+                                        @if (fila.Empresa.Cif is { Length: > 0 } cif)
+                                        {
+                                            <div class="inbound-secundario">
+                                                <BotonCopiar EnLinea="true" Valor="@cif" Texto="@cif" TerminoResaltado="@_busqueda"
+                                                             NombreAccesible="@Textos["CopiarCif", Nombre(fila.Empresa)]" />
+                                            </div>
+                                        }
+                                    </td>
+                                    <td data-rotulo="@(fila.Contratos.Count == 0 ? Textos["ColContratos"].Value : null)">
+                                        @CuantosContratos(fila.Contratos.Count)
+                                        @if (fila.Centros.Count > 0)
+                                        {
+                                            <div class="inbound-secundario">@string.Join(" · ", fila.Centros)</div>
+                                        }
+                                    </td>
+                                    <td data-trabajadores="" data-rotulo="@Textos["ColTrabajadores"]">@(fila.Trabajadores?.ToString() ?? "—")</td>
+                                    <td data-rotulo="@Textos["ColCumplimiento"]">
+                                        @if (fila.Porcentaje is { } porcentaje)
+                                        {
+                                            <BarraCumplimiento Porcentaje="porcentaje" Texto="@($"{porcentaje} %")" Etiqueta="@($"{porcentaje} %")" />
+                                        }
+                                        else
+                                        {
+                                            @("—")
+                                        }
+                                    </td>
+                                    <td class="col-estado" data-rotulo="@(fila.Estado is null ? Textos["ColEstado"].Value : null)">
+                                        @if (fila.Estado is { } estado)
+                                        {
+                                            <EstadoFila Tono="Tono(estado)" Texto="@TextoEstado(estado)" Correcto="estado == Estado.AlDia"
+                                                        Motivo="@Motivo(fila)" />
+                                        }
+                                        else
+                                        {
+                                            @("—")
+                                        }
+                                    </td>
+                                    <td class="ec-ficha"><Boton360 Nombre="@Nombre(fila.Empresa)" OnClick="() => _ficha = fila.Empresa.Id" /></td>
+                                </tr>
+                            }
+                            </tbody>
+                        </table>
+                    </div>
                 </Contenido>
             </TarjetaListado>
         }
@@ -288,7 +292,8 @@
         var suyas = contrato.Participaciones.Where(p => p.EmpresaContratistaId == empresaId).ToList();
         var activas = suyas.Where(p => p.Estado == EstadoParticipacionContrato.Activa).ToList();
         if (activas.Count == 0)
-            return (TextosParticipacion[suyas.Any(p => p.Estado == EstadoParticipacionContrato.Retirada) ? "Retirada" : "Anulada"], TonoBadge.Neutro);
+            var retirada = suyas.Any(p => p.Estado == EstadoParticipacionContrato.Retirada);
+            return (retirada ? TextosParticipacion["Retirada"] : TextosParticipacion["Anulada"], TonoBadge.Neutro);
 
         // «Futura» solo si el contrato está Activo y esta Empresa contratista entra más tarde que él; en el resto manda el contrato.
         var hoy = CaeManager.Domain.Common.DiaDeNegocio.Hoy();

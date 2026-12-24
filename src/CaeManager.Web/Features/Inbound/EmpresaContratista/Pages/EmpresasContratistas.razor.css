@@ -1,11 +1,17 @@
-/* Móvil: con 860 px de mínimo el botón de la ficha y el estado quedaban fuera de la pantalla. Como en el listado de
-   Trabajadores, cada fila pasa a ser una ficha: la Empresa y su botón en la primera línea y el resto debajo. */
-@media (max-width: 767px) {
-    /* lista-design.css (.lista-design.lista-design .tarjeta-listado-contenido > *) fija ese mínimo: se gana con más especificidad. */
-    .lista-design.lista-design .tarjeta-listado-contenido > .ec-tabla {
-        min-width: 0;
-    }
+/* Con 860 px de mínimo, o con la tabla más ancha que su hueco, el botón de la ficha y el estado quedaban fuera de la
+   vista. Como en el listado de Trabajadores, cada fila pasa a ser una ficha: la Empresa y su botón en la primera línea y el
+   resto debajo. Se decide por el ancho del hueco (@container) porque el menú y el panel de Configuración lo estrechan: a
+   1024 px de ventana queda menos sitio que a 700 sin ellos. */
+.ec-contenedor {
+    container-type: inline-size;
+}
 
+/* lista-design.css (.lista-design.lista-design .tarjeta-listado-contenido > *) fija ese mínimo: se gana con más especificidad. */
+.lista-design.lista-design .tarjeta-listado-contenido > .ec-contenedor {
+    min-width: 0;
+}
+
+@container (max-width: 739px) {
     .ec-tabla thead {
         position: absolute;
         width: 1px;

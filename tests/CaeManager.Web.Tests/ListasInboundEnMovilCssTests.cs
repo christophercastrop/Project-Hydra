@@ -28,10 +28,12 @@ public class ListasInboundEnMovilCssTests
 
     private static string Empresas() => Css("EmpresaContratista", "Pages", "EmpresasContratistas.razor.css");
 
-    private static string Bloque(string css, string condicion)
+    private const string HuecoEstrecho = "max-width: 739px";
+
+    private static string Bloque(string css, string condicion, string regla = "@media")
     {
-        var inicio = css.IndexOf($"@media ({condicion}) {{", StringComparison.Ordinal);
-        inicio.Should().BeGreaterThanOrEqualTo(0, $"debe existir el bloque @media ({condicion})");
+        var inicio = css.IndexOf($"{regla} ({condicion}) {{", StringComparison.Ordinal);
+        inicio.Should().BeGreaterThanOrEqualTo(0, $"debe existir el bloque {regla} ({condicion})");
         var abre = css.IndexOf('{', inicio);
         var nivel = 0;
         for (var i = abre; i < css.Length; i++)
@@ -40,7 +42,7 @@ public class ListasInboundEnMovilCssTests
             else if (css[i] == '}' && --nivel == 0) return css[(abre + 1)..i];
         }
 
-        throw new InvalidOperationException($"El bloque @media ({condicion}) no cierra.");
+        throw new InvalidOperationException($"El bloque {regla} ({condicion}) no cierra.");
     }
 
     private static string Regla(string bloque, string selector)
@@ -56,7 +58,12 @@ public class ListasInboundEnMovilCssTests
     [InlineData("cr-tabla", "req-accion")]
     public void En_movil_la_fila_es_una_ficha_con_la_accion_en_la_primera_linea(string tabla, string accion)
     {
-        var movil = Bloque(tabla switch { "req-tabla" => Requerimientos(), "cr-tabla" => Credenciales(), _ => Empresas() }, Movil);
+        var movil = tabla switch
+        {
+            "req-tabla" => Bloque(Requerimientos(), Movil),
+            "cr-tabla" => Bloque(Credenciales(), Movil),
+            _ => Bloque(Empresas(), HuecoEstrecho, "@container"),
+        };
 
         Regla(movil, $".{tabla} thead").Should().Contain("position: absolute;").And.NotContain("display: none",
             "la cabecera se oculta a la vista, no a los lectores de pantalla");
@@ -70,12 +77,17 @@ public class ListasInboundEnMovilCssTests
     }
 
     [Fact]
-    public void Las_Empresas_contratistas_no_conservan_en_movil_el_ancho_minimo_de_las_listas()
+    public void Las_Empresas_contratistas_se_recolocan_por_el_hueco_que_les_queda_y_no_por_la_ventana()
     {
-        var movil = Bloque(Empresas(), Movil);
+        // El menú y el panel de Configuración estrechan el contenido: a 1024 px de ventana un corte por ancho de ventana no
+        // saltaba y el botón de la ficha quedaba fuera de la vista.
+        var css = Empresas();
 
-        Regla(movil, ".lista-design.lista-design .tarjeta-listado-contenido > .ec-tabla").Should().Contain("min-width: 0;");
-        Regla(movil, ".ec-tabla tbody td[data-rotulo]::before").Should().Contain("content: attr(data-rotulo)");
+        Regla(css, ".ec-contenedor").Should().Contain("container-type: inline-size;");
+        Regla(css, ".lista-design.lista-design .tarjeta-listado-contenido > .ec-contenedor").Should().Contain("min-width: 0;");
+        Regla(Bloque(css, HuecoEstrecho, "@container"), ".ec-tabla tbody td[data-rotulo]::before")
+            .Should().Contain("content: attr(data-rotulo)");
+        css.Should().NotContain("@media");
     }
 
     [Fact]
