@@ -29,7 +29,8 @@ namespace CaeManager.E2ETests;
 /// AbrirAccesoSoporteCommandHandler exige que el tenant de ORIGEN del
 /// llamador tenga EsPlataforma=true (solo el tenant #1) y que la cuenta
 /// tenga 2FA activo — únicamente Ayudas.EmailAdministrador cumple ambas
-/// condiciones entre los usuarios sembrados.
+/// condiciones entre los usuarios sembrados. Exige además haber superado el
+/// TOTP en esta sesión, y Ayudas.IniciarSesionAsync entra con ese código.
 ///
 /// Colección propia (WebAppFixtureParaSoporte, no "AppCollection"): abrir
 /// el acceso deja una AsignacionOperadorDelegado nueva que sobrevive a
@@ -74,7 +75,7 @@ public class FlujoSoporteTests(WebAppFixtureParaSoporte fixture)
         var modalAbrir = page.GetByRole(AriaRole.Dialog, new PageGetByRoleOptions { Name = "Abrir acceso de soporte", Exact = true });
         await modalAbrir.WaitForAsync(new LocatorWaitForOptions { Timeout = 10_000 });
         await modalAbrir.GetByLabel("Motivo", new LocatorGetByLabelOptions { Exact = true }).FillAsync("E2E: verificación del flujo de soporte (P1-19)");
-        // Horas de acceso y Permisos se dejan con su valor por defecto (4 horas, Solo lectura).
+        // Las horas de acceso se dejan con su valor por defecto (4). El acceso es siempre de solo lectura.
         await modalAbrir.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Abrir acceso", Exact = true }).ClickAsync();
 
         await modalAbrir.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden, Timeout = 10_000 });
