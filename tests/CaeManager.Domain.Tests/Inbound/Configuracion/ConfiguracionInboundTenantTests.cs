@@ -26,7 +26,9 @@ public class ConfiguracionInboundTenantTests
         Enum.GetValues<CadenaInbound>().Select(c => (int)c).Should().Equal(Enumerable.Range(1, 10));
         CambioConfiguracionInbound.CodigosDeAjuste.Should().Equal(
             "C-1", "C-2", "C-3", "C-4", "C-5", "C-6", "C-7", "C-8", "C-9", "C-10", "AltaPorCif", "AltaSubcontratacion",
-            "PlazoRegistrosAccesoDias");
+            "PlazoRegistrosAccesoDias", "RechazoNoVisualizables");
+        CambioConfiguracionInbound.CodigosDeAjuste.Should()
+            .OnlyContain(c => c.Length <= CambioConfiguracionInbound.LongitudMaximaAjuste, "el código cabe en su columna");
         Enum.GetNames<ModoCadena>().Should().Equal("Apagada", "SoloProponer", "Activa");
     }
 
@@ -48,6 +50,35 @@ public class ConfiguracionInboundTenantTests
         cambio.Ajuste.Should().Be("PlazoRegistrosAccesoDias");
         cambio.ValorAnterior.Should().Be("SinConfigurar");
         cambio.ValorNuevo.Should().Be("90");
+    }
+
+    [Fact]
+    public void El_rechazo_de_no_visualizables_nace_desactivado_y_solo_un_cambio_efectivo_deja_historial()
+    {
+        var configuracion = ConfiguracionInboundTenant.PorOmision();
+        configuracion.RechazarAutomaticamenteDocumentosNoVisualizables.Should().BeFalse();
+        configuracion.CambiarRechazoNoVisualizables(false, Usuario, Ahora).Should().BeFalse();
+        FluentActions.Invoking(() => configuracion.CambiarRechazoNoVisualizables(true, Guid.Empty, Ahora))
+            .Should().Throw<InvalidOperationException>();
+        FluentActions.Invoking(() => configuracion.CambiarRechazoNoVisualizables(true, Usuario, DateTime.SpecifyKind(Ahora, DateTimeKind.Local)))
+            .Should().Throw<ArgumentException>();
+        configuracion.RechazarAutomaticamenteDocumentosNoVisualizables.Should().BeFalse();
+        configuracion.NumeroVersion.Should().Be(0);
+        configuracion.Historial.Should().BeEmpty();
+
+        configuracion.CambiarRechazoNoVisualizables(true, Usuario, Ahora).Should().BeTrue();
+        configuracion.CambiarRechazoNoVisualizables(true, Usuario, Ahora).Should().BeFalse();
+        configuracion.RechazarAutomaticamenteDocumentosNoVisualizables.Should().BeTrue();
+        configuracion.NumeroVersion.Should().Be(1);
+        var cambio = configuracion.Historial.Single();
+        cambio.Ajuste.Should().Be("RechazoNoVisualizables");
+        cambio.ValorAnterior.Should().Be("Desactivado");
+        cambio.ValorNuevo.Should().Be("Activado");
+        cambio.CambiadoPorUsuarioId.Should().Be(Usuario);
+
+        configuracion.CambiarRechazoNoVisualizables(false, Usuario, Ahora).Should().BeTrue();
+        configuracion.RechazarAutomaticamenteDocumentosNoVisualizables.Should().BeFalse();
+        configuracion.NumeroVersion.Should().Be(2);
     }
 
     [Fact]

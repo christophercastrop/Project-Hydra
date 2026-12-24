@@ -25,9 +25,21 @@ public class CambioConfiguracionInbound : EntidadConTenant
     public const string CodigoAltaSubcontratacion = "AltaSubcontratacion";
     public const string CodigoPlazoRegistrosAcceso = "PlazoRegistrosAccesoDias";
 
-    /// <summary>Códigos de las cadenas y de las modalidades de alta del Tenant TCE.</summary>
+    /// <summary>
+    /// Código de <see cref="ConfiguracionInboundTenant.RechazarAutomaticamenteDocumentosNoVisualizables"/>: más corto que la
+    /// propiedad porque el código cabe en <see cref="LongitudMaximaAjuste"/>. Sus valores son <see cref="ValorActivado"/> y
+    /// <see cref="ValorDesactivado"/>.
+    /// </summary>
+    public const string CodigoRechazoNoVisualizables = "RechazoNoVisualizables";
+
+    /// <summary>Los dos valores de un ajuste de sí o no en el historial.</summary>
+    public const string ValorActivado = "Activado";
+    public const string ValorDesactivado = "Desactivado";
+
+    /// <summary>Códigos de todos los ajustes del Tenant TCE: las cadenas, las modalidades de alta, el plazo y el rechazo automático.</summary>
     public static IReadOnlyList<string> CodigosDeAjuste { get; } =
-        [.. Enum.GetValues<CadenaInbound>().Select(CodigoDe), CodigoAltaPorCif, CodigoAltaSubcontratacion, CodigoPlazoRegistrosAcceso];
+        [.. Enum.GetValues<CadenaInbound>().Select(CodigoDe), CodigoAltaPorCif, CodigoAltaSubcontratacion, CodigoPlazoRegistrosAcceso,
+            CodigoRechazoNoVisualizables];
 
     public Guid ConfiguracionInboundTenantId { get; private set; }
     public int VersionAnterior { get; private set; }

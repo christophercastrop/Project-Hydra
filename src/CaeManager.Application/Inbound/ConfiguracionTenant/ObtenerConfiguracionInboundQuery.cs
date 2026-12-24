@@ -41,6 +41,7 @@ public sealed record ConfiguracionInboundDto(
 {
     public ModoAltaSubcontratacion AltaSubcontratacion { get; init; } = ConfiguracionInboundTenant.AltaSubcontratacionPorOmision;
     public int? PlazoRegistrosAccesoDias { get; init; }
+    public bool RechazarAutomaticamenteDocumentosNoVisualizables { get; init; }
 }
 
 /// <summary>
@@ -102,7 +103,8 @@ public class ObtenerConfiguracionInboundQueryHandler(
             historial)
         {
             AltaSubcontratacion = configuracion.AltaSubcontratacion,
-            PlazoRegistrosAccesoDias = configuracion.PlazoRegistrosAccesoDias
+            PlazoRegistrosAccesoDias = configuracion.PlazoRegistrosAccesoDias,
+            RechazarAutomaticamenteDocumentosNoVisualizables = configuracion.RechazarAutomaticamenteDocumentosNoVisualizables
         };
     }
 }

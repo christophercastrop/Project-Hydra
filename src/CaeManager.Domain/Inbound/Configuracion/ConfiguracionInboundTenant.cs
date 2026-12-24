@@ -69,7 +69,8 @@ public enum ModoAltaSubcontratacion
 /// Tenant TCE (índice único en <c>TenantId</c>), que es su Tenant propietario.
 ///
 /// <para>
-/// Incluye los interruptores C-1 a C-10, el alta por CIF (IN-01) y el alta de Empresas subcontratadas (Q-25). El SLA
+/// Incluye los interruptores C-1 a C-10, el alta por CIF (IN-01), el alta de Empresas subcontratadas (Q-25), el plazo de los
+/// registros de acceso y el rechazo automático de documentos que no se pueden mostrar. El SLA
 /// de validación (IN-15), el modo de devolución automática por IA (CA-11) y las reglas de aviso (CA-19, B-31) no entran
 /// hasta que se fijen sus valores; el efecto por requisito (IN-06) vive en el requisito, no aquí.
 /// </para>
@@ -117,6 +118,12 @@ public class ConfiguracionInboundTenant : EntidadBase
 
     /// <summary>Preferencia del Tenant TCE para entradas y salidas. Sin configurar por omisión. No habilita purgas.</summary>
     public int? PlazoRegistrosAccesoDias { get; private set; }
+
+    /// <summary>
+    /// Si un documento que no se puede mostrar (dañado, con contraseña o de un formato no admitido) se rechaza solo.
+    /// Desactivado por omisión: queda sin validar hasta que alguien lo revise. Aquí solo se guarda la preferencia.
+    /// </summary>
+    public bool RechazarAutomaticamenteDocumentosNoVisualizables { get; private set; }
 
     /// <summary>
     /// Los cambios hechos en esta instancia, solo inserción. No lo carga el repositorio: el historial completo se lee de su
@@ -233,6 +240,26 @@ public class ConfiguracionInboundTenant : EntidadBase
         return true;
 
         static string Valor(int? valor) => valor?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "SinConfigurar";
+    }
+
+    /// <summary>
+    /// Activa o desactiva el rechazo automático de documentos que no se pueden mostrar. Devuelve si hubo cambio: con el mismo
+    /// valor no sube la versión ni deja historial.
+    /// </summary>
+    public bool CambiarRechazoNoVisualizables(bool rechazar, Guid usuarioId, DateTime ahoraUtc)
+    {
+        ExigirUsuario(usuarioId);
+        ExigirUtc(ahoraUtc);
+        if (RechazarAutomaticamenteDocumentosNoVisualizables == rechazar)
+            return false;
+        var cambio = PrepararCambio(CambioConfiguracionInbound.CodigoRechazoNoVisualizables,
+            Valor(RechazarAutomaticamenteDocumentosNoVisualizables), Valor(rechazar), usuarioId, ahoraUtc);
+        RechazarAutomaticamenteDocumentosNoVisualizables = rechazar;
+        Registrar(cambio);
+        return true;
+
+        static string Valor(bool activado) =>
+            activado ? CambioConfiguracionInbound.ValorActivado : CambioConfiguracionInbound.ValorDesactivado;
     }
 
     private static void ExigirUtc(DateTime ahoraUtc)

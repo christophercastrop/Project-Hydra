@@ -82,7 +82,8 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests : IAsyncLifetime
             "ModoDocumentoCaducado", "ModoContratoFinalizado", "ModoNuevaVersionInformacionCentro", "ModoAltaDeSujeto",
             "ModoAccidenteOParalizacion", "ModoPermisoDeTrabajoAbierto", "ModoCambioDeActividadOCentro",
             "ModoRequisitoQueBloqueaPagoIncumplido", "ModoSlaDeValidacionRoto", "ModoCierreDelDia", "AltaPorCif",
-            "AltaSubcontratacion", "PlazoRegistrosAccesoDias", "NumeroVersion", "Version",
+            "AltaSubcontratacion", "PlazoRegistrosAccesoDias", "RechazarAutomaticamenteDocumentosNoVisualizables",
+            "NumeroVersion", "Version",
         };
         foreach (var columna in editables)
             (await ColumnaAsync(propietario, "cae_app_runtime", Configuraciones, columna)).Should().BeTrue(columna);
@@ -276,7 +277,26 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests : IAsyncLifetime
             .Select(c => c.ValorNuevo).ToListAsync()).Should().Equal("90", "60", "SinConfigurar");
     }
 
+    [Fact]
+    public async Task El_rechazo_de_no_visualizables_se_guarda_solo_para_el_Tenant_TCE_y_conserva_su_historial()
+    {
+        await GuardarCambioAsync(_tceX.Id, _usuarioX, c => c.CambiarRechazoNoVisualizables(true, _usuarioX, DateTime.UtcNow));
+        await GuardarCambioAsync(_tceY.Id, _usuarioY, c => c.CambiarAltaPorCif(ModoAltaPorCif.Automatica, _usuarioY, DateTime.UtcNow));
+        await using (var otro = Contexto(_tceY.Id, _usuarioY))
+            (await otro.ConfiguracionesInboundTenant.IgnoreQueryFilters().SingleAsync())
+                .RechazarAutomaticamenteDocumentosNoVisualizables.Should().BeFalse();
+        await using (var db = Contexto(_tceX.Id, _usuarioX))
+            (await db.ConfiguracionesInboundTenant.SingleAsync()).RechazarAutomaticamenteDocumentosNoVisualizables.Should().BeTrue();
+        await GuardarCambioAsync(_tceX.Id, _usuarioX, c => c.CambiarRechazoNoVisualizables(false, _usuarioX, DateTime.UtcNow));
+        await using var final = Contexto(_tceX.Id, _usuarioX);
+        (await final.ConfiguracionesInboundTenant.SingleAsync()).RechazarAutomaticamenteDocumentosNoVisualizables.Should().BeFalse();
+        (await final.CambiosConfiguracionInbound.IgnoreQueryFilters().OrderBy(c => c.VersionNueva)
+            .Select(c => c.ValorNuevo).ToListAsync()).Should().Equal("Activado", "Desactivado");
+    }
+
     [Theory]
+    [InlineData(1, 2, "RechazoNoVisualizables", "Desactivado", "Activa", "CK_CambiosConfiguracionInbound_ValoresDelAjuste")]
+    [InlineData(1, 2, "C-1", "Desactivado", "Activado", "CK_CambiosConfiguracionInbound_ValoresDelAjuste")]
     [InlineData(1, 2, "PlazoRegistrosAccesoDias", "SinConfigurar", "0", "CK_CambiosConfiguracionInbound_ValoresDelAjuste")]
     [InlineData(1, 2, "PlazoRegistrosAccesoDias", "2147483648", "90", "CK_CambiosConfiguracionInbound_ValoresDelAjuste")]
     [InlineData(1, 1, "C-1", "Apagada", "Activa", "CK_CambiosConfiguracionInbound_VersionConsecutiva")]

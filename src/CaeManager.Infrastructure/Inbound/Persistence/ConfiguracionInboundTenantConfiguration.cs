@@ -41,6 +41,7 @@ public class ConfiguracionInboundTenantConfiguration : IEntityTypeConfiguration<
         builder.Property(c => c.AltaPorCif).HasConversion<string>().HasMaxLength(30);
         builder.Property(c => c.AltaSubcontratacion).HasConversion<string>().HasMaxLength(30)
             .HasDefaultValue(ConfiguracionInboundTenant.AltaSubcontratacionPorOmision);
+        builder.Property(c => c.RechazarAutomaticamenteDocumentosNoVisualizables).HasDefaultValue(false);
 
         // Una por Tenant TCE: dos primeros cambios que se cruzan dejan pasar uno solo.
         builder.HasIndex(c => c.TenantId).IsUnique().HasDatabaseName("IX_ConfiguracionesInboundTenant_TenantId");

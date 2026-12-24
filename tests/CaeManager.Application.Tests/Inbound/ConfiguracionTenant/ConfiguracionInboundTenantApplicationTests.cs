@@ -96,6 +96,66 @@ public class ConfiguracionInboundTenantApplicationTests
         _unidad.Guardados.Should().Be(0);
     }
 
+    private CambiarRechazoNoVisualizablesCommandHandler HandlerRechazo(Usuario usuario, bool linea = true) =>
+        new(_repositorio, usuario, _unidad, _descarte, new RelojFijo(Ahora), new EmisorLinea(linea), new AutorizacionInbound(usuario));
+
+    [Fact]
+    public async Task El_rechazo_de_no_visualizables_comparte_version_con_las_cadenas_y_rechaza_una_pantalla_antigua()
+    {
+        var handler = HandlerRechazo(_usuario);
+        (await handler.Handle(new(false, 0), default)).EsExitoso.Should().BeTrue();
+        _repositorio.Altas.Should().Be(0, "ya estaba desactivado: no hay cambio que guardar");
+        (await Handler().Handle(Comando(), default)).EsExitoso.Should().BeTrue();
+        (await handler.Handle(new(true, 0), default)).Error.Should().Be(ConfiguracionInboundErrores.Conflicto);
+        _repositorio.Guardada!.RechazarAutomaticamenteDocumentosNoVisualizables.Should().BeFalse();
+        (await handler.Handle(new(true, 1), default)).EsExitoso.Should().BeTrue();
+        var guardada = _repositorio.Guardada!;
+        var dto = await QueryHandler(new QueryContextFalso([guardada], [.. guardada.Historial]))
+            .Handle(new ObtenerConfiguracionInboundQuery(), default);
+        dto!.RechazarAutomaticamenteDocumentosNoVisualizables.Should().BeTrue();
+        dto.NumeroVersion.Should().Be(2);
+        dto.Historial.First().Should().BeEquivalentTo(new
+        {
+            Ajuste = "RechazoNoVisualizables", ValorAnterior = "Desactivado", ValorNuevo = "Activado", CambiadoPorUsuarioId = _usuario.Id,
+        });
+        _unidad.Guardados.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("GestorCae", PapelActivo.TenantDeOrigen)]
+    [InlineData("DireccionCae", PapelActivo.TenantDeOrigen)]
+    [InlineData("Consulta", PapelActivo.TenantDeOrigen)]
+    [InlineData("Administrador", PapelActivo.Inbound)]
+    [InlineData("Administrador", PapelActivo.Outbound)]
+    [InlineData("GestorCae", PapelActivo.Inbound)]
+    public async Task Sin_GobernarInbound_no_se_cambia_el_rechazo_de_no_visualizables(string rol, PapelActivo papel)
+    {
+        var resultado = await HandlerRechazo(new Usuario(rol, papel)).Handle(new(true, 0), default);
+
+        resultado.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        _repositorio.Lecturas.Should().Be(0);
+        _unidad.Guardados.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Sin_la_linea_Inbound_vigente_no_se_cambia_el_rechazo_de_no_visualizables()
+    {
+        var resultado = await HandlerRechazo(_usuario, linea: false).Handle(new(true, 0), default);
+
+        resultado.Error.Should().Be(ConfiguracionInboundErrores.SinLineaInbound);
+        _repositorio.Lecturas.Should().Be(0);
+        _unidad.Guardados.Should().Be(0);
+    }
+
+    [Fact]
+    public void El_validador_del_rechazo_de_no_visualizables_no_admite_una_version_negativa()
+    {
+        var validador = new CambiarRechazoNoVisualizablesCommandValidator();
+
+        validador.Validate(new CambiarRechazoNoVisualizablesCommand(true, -1)).IsValid.Should().BeFalse();
+        validador.Validate(new CambiarRechazoNoVisualizablesCommand(true, 0)).IsValid.Should().BeTrue();
+    }
+
     [Fact]
     public async Task El_primer_cambio_da_de_alta_la_configuracion_con_la_version_1_y_su_historial()
     {
@@ -272,6 +332,7 @@ public class ConfiguracionInboundTenantApplicationTests
         dto.Cadenas.Should().OnlyContain(c => c.Modo == ModoCadena.Apagada);
         dto.AltaPorCif.Should().Be(ModoAltaPorCif.ConAceptacion);
         dto.AltaSubcontratacion.Should().Be(ModoAltaSubcontratacion.RequiereConfirmacion);
+        dto.RechazarAutomaticamenteDocumentosNoVisualizables.Should().BeFalse();
         dto.Historial.Should().BeEmpty();
     }
 

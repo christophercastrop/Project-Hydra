@@ -58,6 +58,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         // Configuración de Inbound del Tenant TCE (IN-40b): gobierno, solo el Administrador en su propio Tenant.
         ["ConfiguracionTenant.CambiarAltaSubcontratacionCommandHandler"] = CapacidadInbound.GobernarInbound,
         ["ConfiguracionTenant.CambiarPlazoRegistrosAccesoCommandHandler"] = CapacidadInbound.GobernarInbound,
+        ["ConfiguracionTenant.CambiarRechazoNoVisualizablesCommandHandler"] = CapacidadInbound.GobernarInbound,
         ["ConfiguracionTenant.CambiarInterruptorCadenaInboundCommandHandler"] = CapacidadInbound.GobernarInbound,
         ["ConfiguracionTenant.ObtenerConfiguracionInboundQueryHandler"] = CapacidadInbound.GobernarInbound,
         ["ConfiguracionCentro.ObtenerPreparacionCentroQueryHandler"] = CapacidadInbound.GestionarInbound,

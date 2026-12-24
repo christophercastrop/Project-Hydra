@@ -27,6 +27,7 @@ public class CambioConfiguracionInboundConfiguration : IEntityTypeConfiguration<
             var cif = Lista(Enum.GetNames<ModoAltaPorCif>());
             var subcontratacion = Lista(Enum.GetNames<ModoAltaSubcontratacion>());
             var cadena = Lista(Enum.GetNames<ModoCadena>());
+            var siONo = Lista([CambioConfiguracionInbound.ValorDesactivado, CambioConfiguracionInbound.ValorActivado]);
             t.HasCheckConstraint(
                 "CK_CambiosConfiguracionInbound_ValoresDelAjuste",
                 $"CASE WHEN \"{ajuste}\" = '{CambioConfiguracionInbound.CodigoAltaPorCif}' " +
@@ -35,6 +36,8 @@ public class CambioConfiguracionInboundConfiguration : IEntityTypeConfiguration<
                 $"THEN \"{anterior}\" IN ({subcontratacion}) AND \"{nuevo}\" IN ({subcontratacion}) " +
                 $"WHEN \"{ajuste}\" = '{CambioConfiguracionInbound.CodigoPlazoRegistrosAcceso}' " +
                 $"THEN {Plazo(anterior)} AND {Plazo(nuevo)} " +
+                $"WHEN \"{ajuste}\" = '{CambioConfiguracionInbound.CodigoRechazoNoVisualizables}' " +
+                $"THEN \"{anterior}\" IN ({siONo}) AND \"{nuevo}\" IN ({siONo}) " +
                 $"ELSE \"{anterior}\" IN ({cadena}) AND \"{nuevo}\" IN ({cadena}) END");
         });
         builder.HasKey(h => h.Id);
