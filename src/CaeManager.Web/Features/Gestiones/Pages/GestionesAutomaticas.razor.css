@@ -15,3 +15,7 @@
 ::deep .ga-chip { margin-right: 4px; }
 
 @media (max-width: 900px) { .ga-oculta-estrecha { display: none; } }
+
+/* En móvil la tabla compartida no parte líneas (list-page.css) y el título de la Gestión, que es una
+   frase entera, se salía de la pantalla: aquí sí parte, para leerse sin desplazar de lado. */
+@media (max-width: 767px) { .ga-titulo-fila, .ga-empresa { white-space: normal; width: 240px; } }
