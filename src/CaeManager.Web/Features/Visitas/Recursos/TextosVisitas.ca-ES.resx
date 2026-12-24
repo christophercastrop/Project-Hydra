@@ -1003,10 +1003,10 @@
     <value>No consta cap altre fil d'una Visita anterior que puguis obrir.</value>
   </data>
   <data name="ComoSeEntraHilo" xml:space="preserve">
-    <value>Visita del {0}</value>
+    <value>Conversa de la Visita del {0}</value>
   </data>
   <data name="ComoSeEntraHiloCancelada" xml:space="preserve">
-    <value>Visita del {0} (cancel·lada)</value>
+    <value>Conversa de la Visita del {0} (cancel·lada)</value>
   </data>
   <data name="ComoSeEntraHilosLimite" xml:space="preserve">
     <value>Només els fils dels quals va néixer una Visita; no són totes les converses del Centre.</value>

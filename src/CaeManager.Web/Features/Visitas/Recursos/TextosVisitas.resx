@@ -1003,10 +1003,10 @@
     <value>No consta ningún otro hilo de una Visita anterior que puedas abrir.</value>
   </data>
   <data name="ComoSeEntraHilo" xml:space="preserve">
-    <value>Visita del {0}</value>
+    <value>Conversación de la Visita del {0}</value>
   </data>
   <data name="ComoSeEntraHiloCancelada" xml:space="preserve">
-    <value>Visita del {0} (cancelada)</value>
+    <value>Conversación de la Visita del {0} (cancelada)</value>
   </data>
   <data name="ComoSeEntraHilosLimite" xml:space="preserve">
     <value>Solo los hilos de los que nació una Visita; no son todas las conversaciones del Centro.</value>

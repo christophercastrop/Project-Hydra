@@ -18,19 +18,19 @@
     padding-top: var(--space-4);
 }
 
+.como-se-entra h3,
 .como-se-entra h4,
-.como-se-entra h5,
 .como-se-entra p,
 .como-se-entra ul {
     margin: 0;
 }
 
-.como-se-entra h4 {
+.como-se-entra h3 {
     font: var(--font-label-md);
     color: var(--color-text-muted);
 }
 
-.como-se-entra h5 {
+.como-se-entra h4 {
     font: var(--font-label-md);
     margin-top: var(--space-2);
 }

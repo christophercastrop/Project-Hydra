@@ -31,7 +31,7 @@
         {
             <div class="como-se-entra">
                 <section data-pieza="canal">
-                    <h4>@Textos["ComoSeEntraCanal"]</h4>
+                    <h3>@Textos["ComoSeEntraCanal"]</h3>
                     @if (SinGestionCae)
                     {
                         <p class="como-se-entra-ausente">@Textos["ComoSeEntraSinGestionCae"]</p>
@@ -71,7 +71,7 @@
                 </section>
 
                 <section data-pieza="ultima-visita">
-                    <h4>@Textos["ComoSeEntraUltimaVisita"]</h4>
+                    <h3>@Textos["ComoSeEntraUltimaVisita"]</h3>
                     @if (datos.UltimaVisita is not { } visita)
                     {
                         <p class="como-se-entra-ausente">@Textos["ComoSeEntraSinVisita"]</p>
@@ -100,7 +100,7 @@
                             <a href="@RutaHilo(conversacion.ConversacionId)"
                                aria-label="@Textos["ComoSeEntraAbrirConversacionDe", Fecha(visita.FechaInicio)]">@Textos["ComoSeEntraAbrirConversacion"]</a>
 
-                            <h5>@Textos["ComoSeEntraEnviados"]</h5>
+                            <h4>@Textos["ComoSeEntraEnviados"]</h4>
                             @if (conversacion.AdjuntosEnviados is not { } enviados)
                             {
                                 <p class="como-se-entra-ausente" data-enviados="sin-atribuir">@Textos["ComoSeEntraEnviadosSinAtribuir"]</p>
@@ -133,7 +133,7 @@
                         var yaEnlazado = datos.UltimaVisita?.Conversacion?.ConversacionId;
                         var hilos = datos.UltimosHilos.Where(h => h.ConversacionId != yaEnlazado).ToList();
                     }
-                    <h4>@Textos[yaEnlazado is null ? "ComoSeEntraHilos" : "ComoSeEntraOtrosHilos"]</h4>
+                    <h3>@Textos[yaEnlazado is null ? "ComoSeEntraHilos" : "ComoSeEntraOtrosHilos"]</h3>
                     @if (hilos.Count == 0)
                     {
                         <p class="como-se-entra-ausente">@Textos[yaEnlazado is null ? "ComoSeEntraSinHilos" : "ComoSeEntraSinOtrosHilos"]</p>

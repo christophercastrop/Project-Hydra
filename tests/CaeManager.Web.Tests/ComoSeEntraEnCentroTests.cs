@@ -51,7 +51,7 @@ public class ComoSeEntraEnCentroTests : BunitContext
             Conversacion([new("TC2 agosto.pdf", new DateTime(2026, 8, 25, 9, 0, 0, DateTimeKind.Utc))], id: hilo),
             "Ana Pérez", "Luis Gómez");
         Responder(
-            [Canal(), Canal(TipoCanalGestion.Correo, principal: false, etiqueta: "Avisos")], visita,
+            [Canal(), Canal(TipoCanalGestion.Email, principal: false, etiqueta: "Avisos")], visita,
             [new(hilo, visita.VisitaId, visita.FechaInicio, false), new(otro, Guid.NewGuid(), new(2026, 5, 3), true)]);
 
         var cut = Renderizar();
@@ -71,7 +71,7 @@ public class ComoSeEntraEnCentroTests : BunitContext
         cut.FindAll($"a[href='/comunicaciones?conversacion={hilo}']").Should().ContainSingle();
         cut.Find("[data-pieza='hilos']").TextContent.Should().Contain("Otros hilos");
         cut.Find($"[data-pieza='hilos'] a[href='/comunicaciones?conversacion={otro}']").TextContent
-            .Should().Be("Visita del 03/05/2026 (cancelada)");
+            .Should().Be("Conversación de la Visita del 03/05/2026 (cancelada)");
     }
 
     [Fact]
@@ -150,7 +150,7 @@ public class ComoSeEntraEnCentroTests : BunitContext
     [Fact]
     public void Un_canal_de_correo_ensena_sus_destinatarios()
     {
-        Responder([Canal(TipoCanalGestion.Correo, url: null, correos: "accesos@centro.example")]);
+        Responder([Canal(TipoCanalGestion.Email, url: null, correos: "accesos@centro.example")]);
 
         Renderizar().Markup.Should().Contain("Gestión por correo").And.Contain("Para: accesos@centro.example")
             .And.NotContain("credenciales");

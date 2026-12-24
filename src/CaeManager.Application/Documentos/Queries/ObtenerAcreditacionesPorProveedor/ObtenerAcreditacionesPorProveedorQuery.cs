@@ -279,7 +279,8 @@ public class ObtenerAcreditacionesPorProveedorQueryHandler(
                     .Select(g => new
                     {
                         AcreditacionId = g.Key,
-                        Ultimo = g.OrderByDescending(r => r.FechaUtc).Select(r => new { r.MotivoLiteral, r.FechaUtc }).First()
+                        Ultimo = g.OrderByDescending(r => r.FechaUtc).ThenByDescending(r => r.Id)
+                            .Select(r => new { r.MotivoLiteral, r.FechaUtc }).First()
                     })
                     .ToListAsync(cancellationToken))
                 .ToDictionary(x => x.AcreditacionId, x => (Motivo: x.Ultimo.MotivoLiteral, x.Ultimo.FechaUtc));
