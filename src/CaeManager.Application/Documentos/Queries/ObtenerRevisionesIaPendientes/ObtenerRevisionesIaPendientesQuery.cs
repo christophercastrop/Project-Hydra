@@ -24,8 +24,8 @@ public record ObtenerRevisionesIaPendientesQuery : IRequest<IReadOnlyList<Revisi
 
 /// <param name="PropietarioNombre">El trabajador ("Nombre Apellidos") o la razón social de la Empresa, según el ámbito del Documento.</param>
 /// <param name="VigenciaLaFijaElTipo">
-/// El tipo calcula el vencimiento desde la emisión (<c>TipoDocumento.FijaVigenciaDesdeLaEmision</c>) y la IA no leyó uno
-/// anterior al calculado, que es el que valdría: condición para aceptar la lectura en bloque.
+/// El tipo calcula el vencimiento desde la emisión (<c>TipoDocumento.FijaVigenciaDesdeLaEmision</c>) y ni la lectura ni
+/// el Documento traen uno anterior al calculado, que es el que valdría: condición para aceptar la lectura en bloque.
 /// </param>
 /// <param name="ClienteId">
 /// Empresa titular del Centro de Trabajo de la Asignación activa más reciente entre los Centros

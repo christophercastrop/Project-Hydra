@@ -36,8 +36,8 @@ public sealed record VersionLecturaIa(string Motivo, DateOnly? FechaEmisionDetec
 /// </summary>
 /// <param name="SoloSiLaVigenciaLaFijaElTipo">
 /// La usa la aceptación en bloque (<c>AceptarDeteccionesIaEnBloqueCommand</c>): solo se acepta si el tipo
-/// calcula la vigencia desde la emisión (<see cref="TipoDocumento.FijaVigenciaDesdeLaEmision"/>) y la IA no leyó un
-/// vencimiento anterior al calculado. Si no, aceptar tomaría el vencimiento que leyó la IA o dejaría «sin confirmar»
+/// calcula la vigencia desde la emisión (<see cref="TipoDocumento.FijaVigenciaDesdeLaEmision"/>) y ni la lectura ni el
+/// Documento traen un vencimiento anterior al calculado. Si no, aceptar tomaría el vencimiento que leyó la IA o dejaría «sin confirmar»
 /// una vigencia que el Gestor CAE pudo haber anotado a mano; eso se decide mirando el documento, una revisión cada vez.
 /// </param>
 /// <param name="SoloSinAlertaDeterminista">

@@ -589,7 +589,7 @@ else
     private void IniciarEdicionInformacion()
     {
         if (_detalle is null) return;
-        // Este panel corrige el mismo registro sin sustituir el archivo: conserva ambas fechas.
+        // Este panel corrige el mismo registro sin sustituir el archivo: se precargan sus fechas.
         _fechaEmisionEditada = _detalle.FechaEmision.ToString("yyyy-MM-dd");
         // Con vencimiento automático solo se precarga la fecha propia: reenviar la calculada sería escribirla, y al
         // corregir la emisión se quedaría la antigua.

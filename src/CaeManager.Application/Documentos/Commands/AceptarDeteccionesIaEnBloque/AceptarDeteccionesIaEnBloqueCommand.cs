@@ -16,7 +16,7 @@ namespace CaeManager.Application.Documentos.Commands.AceptarDeteccionesIaEnBloqu
 /// decisión humana de la auditoría por Documento, todas con el usuario actual—, de modo que cada elemento es una
 /// transacción propia: uno que falla no deshace los demás ni los bloquea. Se envía con
 /// <see cref="AplicarDeteccionIaDocumentoCommand.SoloSiLaVigenciaLaFijaElTipo"/>: en bloque solo entran las revisiones
-/// cuyo tipo calcula la vigencia desde la emisión y sin un vencimiento leído anterior al calculado; las demás (la vigencia
+/// cuyo tipo calcula la vigencia desde la emisión y sin un vencimiento, leído o propio del Documento, anterior al calculado; las demás (la vigencia
 /// la confirma el Gestor CAE a mano) fallan con
 /// <see cref="CodigosRevisionIa.CodigoVigenciaARevisarIndividualmente"/> y se aceptan de una en una. También con
 /// <see cref="AplicarDeteccionIaDocumentoCommand.SoloSinAlertaDeterminista"/>: una revisión con alerta determinista o

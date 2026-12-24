@@ -783,8 +783,8 @@ public partial class RevisionIaTab : ComponentBase, IDisposable
         _ => true
     };
 
-    // Aceptable en bloque = hay fecha de emisión leída, el tipo calcula el vencimiento desde ella, la IA no leyó uno
-    // anterior al calculado (las dos cosas, en VigenciaLaFijaElTipo) y no hay alerta
+    // Aceptable en bloque = hay fecha de emisión leída, el tipo calcula el vencimiento desde ella, ni la lectura ni
+    // el Documento traen uno anterior al calculado (todo, en VigenciaLaFijaElTipo) y no hay alerta
     // determinista ni lectura parcial: lo único que el servidor deja aceptar sin que nadie vea la lectura. La vigencia que
     // confirma el Gestor CAE a mano y las alertas se aceptan de una en una, con el motivo a la vista. El servidor lo impone
     // igual (AplicarDeteccionIaDocumentoCommand): este predicado solo evita ofrecer lo que rechazaría. Un Documento de Trabajador

@@ -73,12 +73,28 @@ public class CorregirRevisionIaDocumentoCommandHandlerTests
         revision.Resuelta.Should().BeFalse();
     }
 
-    private static async Task<(Documento Documento, RevisionIaDocumento Revision, Result Resultado)> CorregirConVencimientoGuardadoAsync(string guardado)
+    [Theory]
+    [InlineData("2026-12-01", "2026-06-30", "2026-06-30")] // leído anterior al calculado: vale el leído
+    [InlineData("2026-06-30", "2026-08-31", "2026-06-30")] // el propio llega antes que el leído
+    [InlineData("2026-08-31", "2026-06-30", "2026-06-30")] // el leído llega antes que el propio
+    [InlineData("2026-12-01", "2030-01-01", "2027-02-10")] // leído posterior: manda la calculada
+    [InlineData("2026-12-01", "2026-02-09", "2027-02-10")] // leído anterior a la emisión confirmada: no cuenta
+    public async Task Corregir_la_emision_tiene_en_cuenta_el_vencimiento_leido(string guardado, string leido, string esperado)
+    {
+        var (documento, _, resultado) = await CorregirConVencimientoGuardadoAsync(guardado, leido);
+
+        resultado.EsExitoso.Should().BeTrue();
+        documento.FechaVencimiento.Should().Be(DateOnly.ParseExact(esperado, "yyyy-MM-dd"));
+    }
+
+    private static async Task<(Documento Documento, RevisionIaDocumento Revision, Result Resultado)> CorregirConVencimientoGuardadoAsync(
+        string guardado, string? leido = null)
     {
         var tipo = new TipoDocumento("Formación", 12, true, 1, AmbitoAplicacion.Trabajador, RequisitoDocumental.Si);
         var documento = Documento.DeTrabajador(Guid.NewGuid(), tipo.Id, new DateOnly(2025, 12, 1),
             VigenciaDocumento.VenceEl(DateOnly.ParseExact(guardado, "yyyy-MM-dd")));
-        var revision = RevisionIaDocumento.Crear(documento.Id, 65, null, null, null, null, "Confianza baja");
+        var revision = RevisionIaDocumento.Crear(documento.Id, 65, null, null,
+            leido is null ? null : DateOnly.ParseExact(leido, "yyyy-MM-dd"), null, "Confianza baja");
         var documentos = new DocumentoRepositorioFalso();
         documentos.Agregar(documento);
         var tipos = new TiposDocumentoQueryContextFalso();
