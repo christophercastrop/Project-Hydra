@@ -72,6 +72,33 @@ public class PanelConfiguracionTests : BunitContext
         panel.FindAll("[data-testid=panel-configuracion]").Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Con_dos_consultas_en_vuelo_queda_el_apartado_de_la_ultima_navegacion()
+    {
+        var papel = new TaskCompletionSource<PapelActivo>();
+        var panel = Pintar("inbound/contratos", Roles.GestorCae, new UsuarioRetenido(papel.Task));
+        Services.GetRequiredService<NavigationManager>().NavigateTo("inbound/centros");
+
+        await panel.InvokeAsync(() => papel.SetResult(PapelActivo.Inbound));
+
+        panel.WaitForAssertion(() =>
+            panel.Find("a[aria-current=page]").GetAttribute("data-pestana").Should().Be("configuracion-centros"));
+    }
+
+    [Fact]
+    public async Task Un_fallo_al_navegar_deja_la_pantalla_sin_panel_y_no_se_lleva_el_circuito()
+    {
+        Services.AddLocalization();
+        Services.GetRequiredService<NavigationManager>().NavigateTo("inbound/validacion");
+        var fallido = Task.FromException<AuthenticationState>(new InvalidOperationException("sin sesión"));
+        var panel = Render<PanelConfiguracion>(p => p.AddCascadingValue(fallido));
+
+        await panel.InvokeAsync(() => Services.GetRequiredService<NavigationManager>().NavigateTo("inbound/centros"));
+
+        panel.FindAll("[data-testid=panel-configuracion]").Should().BeEmpty();
+        Renderer.UnhandledException.IsCompleted.Should().BeFalse();
+    }
+
     private sealed class UsuarioRetenido(Task<PapelActivo> papel) : ICurrentUserService
     {
         public Task<PapelActivo> ObtenerPapelActivoAsync() => papel;

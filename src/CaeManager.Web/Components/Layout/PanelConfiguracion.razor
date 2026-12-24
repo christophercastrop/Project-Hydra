@@ -61,12 +61,13 @@
 
     protected override void OnInitialized() => Navigation.LocationChanged += AlCambiarDeRuta;
 
-    // La identidad nueva invalida el contexto leÃ­do: se vuelve a pedir en la siguiente pantalla con panel.
+    // La identidad nueva invalida el contexto leído: se vuelve a pedir en la siguiente pantalla con panel.
     protected override Task OnParametersSetAsync()
     {
         if (_estadoEvaluado is not null && ReferenceEquals(_estadoEvaluado, EstadoAutenticacion)) return Task.CompletedTask;
         _estadoEvaluado = EstadoAutenticacion;
         _contexto = null;
+        _seccion = null;
         return ActualizarAsync();
     }
 
@@ -78,13 +79,20 @@
                 await ActualizarAsync();
                 StateHasChanged();
             }
+            catch (OperationCanceledException)
+            {
+                // Cancelar no es fallar: el panel se vuelve a pedir en la siguiente navegación.
+            }
             catch (Exception ex)
             {
-                await DispatchExceptionAsync(ex);
+                // Sin límite por encima (es raíz): se registra y se queda sin panel, no se tumba la pantalla.
+                LimiteDeErrores.Registrar(Servicios, ex);
+                _seccion = null;
+                StateHasChanged();
             }
         });
 
-    // La consulta puede terminar despuÃ©s de otra navegaciÃ³n o de otra identidad: solo escribe la Ãºltima pedida.
+    // La consulta puede terminar después de otra navegación o de otra identidad: solo escribe la última pedida.
     private async Task ActualizarAsync()
     {
         var turno = ++_turno;
