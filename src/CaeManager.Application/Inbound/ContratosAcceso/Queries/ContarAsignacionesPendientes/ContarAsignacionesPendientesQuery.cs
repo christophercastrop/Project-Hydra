@@ -11,9 +11,20 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ContarAsignacio
 [AreaDelEncargo("ContratosAcceso")]
 public record ContarAsignacionesPendientesQuery : IRequest<int?>;
 
+/// <summary>
+/// El mismo recuento, con la misma autoridad y el mismo alcance, repartido por contrato de acceso (Id). <c>null</c> sin
+/// permiso; un contrato fuera de alcance, cerrado o sin vincular no figura.
+/// </summary>
+[AreaDelEncargo("ContratosAcceso")]
+public record ContarAsignacionesPendientesPorContratoQuery : IRequest<IReadOnlyDictionary<Guid, int>?>;
+
 public interface IContadorAsignacionesPendientesTce
 {
     Task<int> ContarAsync(IQueryable<Guid> contratosVisibles, CancellationToken cancellationToken);
+
+    /// <summary>En una sola consulta. Sin contratos visibles, vacío.</summary>
+    Task<IReadOnlyDictionary<Guid, int>> ContarPorContratoAsync(
+        IQueryable<Guid> contratosVisibles, CancellationToken cancellationToken);
 }
 
 public class ContarAsignacionesPendientesQueryHandler(
@@ -27,6 +38,21 @@ public class ContarAsignacionesPendientesQueryHandler(
     : IRequestHandler<ContarAsignacionesPendientesQuery, int?>
 {
     public async Task<int?> Handle(ContarAsignacionesPendientesQuery request, CancellationToken cancellationToken)
+    {
+        var contratos = await ContratosContablesAsync(contratosContext, alcanceDatos, autorizacionInbound, tenantActual,
+            sesionPrivilegiada, actorAuditoria, cancellationToken);
+        return contratos is null ? null : await contador.ContarAsync(contratos, cancellationToken);
+    }
+
+    /// <summary>
+    /// La autoridad y el alcance de los dos recuentos (el total del menú y el reparto por contrato del listado): los Ids de
+    /// los contratos que se pueden contar, o <c>null</c> si quien pregunta no puede recibir ninguna cifra. Un solo sitio para
+    /// que no diverjan.
+    /// </summary>
+    internal static async Task<IQueryable<Guid>?> ContratosContablesAsync(
+        IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos,
+        IAutorizacionInbound autorizacionInbound, ITenantActual tenantActual, ISesionPrivilegiadaActual sesionPrivilegiada,
+        IActorAuditoria actorAuditoria, CancellationToken cancellationToken)
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken)
             || tenantActual.TenantId is not { } tenantId
@@ -49,6 +75,25 @@ public class ContarAsignacionesPendientesQueryHandler(
         if (centros is not null)
             visibles = visibles.Where(c => centros.Contains(c.CentroId));
 
-        return await contador.ContarAsync(visibles.Select(c => c.Id), cancellationToken);
+        return visibles.Select(c => c.Id);
+    }
+}
+
+public class ContarAsignacionesPendientesPorContratoQueryHandler(
+    IContratosAccesoQueryContext contratosContext,
+    IAlcanceDatosService alcanceDatos,
+    IAutorizacionInbound autorizacionInbound,
+    ITenantActual tenantActual,
+    ISesionPrivilegiadaActual sesionPrivilegiada,
+    IActorAuditoria actorAuditoria,
+    IContadorAsignacionesPendientesTce contador)
+    : IRequestHandler<ContarAsignacionesPendientesPorContratoQuery, IReadOnlyDictionary<Guid, int>?>
+{
+    public async Task<IReadOnlyDictionary<Guid, int>?> Handle(
+        ContarAsignacionesPendientesPorContratoQuery request, CancellationToken cancellationToken)
+    {
+        var contratos = await ContarAsignacionesPendientesQueryHandler.ContratosContablesAsync(contratosContext,
+            alcanceDatos, autorizacionInbound, tenantActual, sesionPrivilegiada, actorAuditoria, cancellationToken);
+        return contratos is null ? null : await contador.ContarPorContratoAsync(contratos, cancellationToken);
     }
 }

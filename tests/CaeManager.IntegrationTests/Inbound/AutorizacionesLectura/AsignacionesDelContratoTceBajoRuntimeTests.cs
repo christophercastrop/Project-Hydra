@@ -1,5 +1,8 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ContarAsignacionesPendientes;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso;
+using CaeManager.Application.Plataforma;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
@@ -8,8 +11,10 @@ using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Tenants;
 using CaeManager.Domain.Trabajadores;
+using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -171,6 +176,72 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
 
         (await PendientesAsync()).Should().Be(0);
         (await TrazasAsync()).Should().BeEmpty("el contador no entrega datos individuales");
+    }
+
+    [Fact]
+    public async Task El_recuento_por_contrato_da_a_cada_Gestora_CAE_solo_los_contratos_de_su_cartera()
+    {
+        // Un segundo contrato del mismo Tenant, de otro Cliente empresarial, y una Asignación de Cartera por Gestora CAE.
+        Guid otroContrato;
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            var primero = await contexto.ContratosAcceso.SingleAsync(c => c.Id == _contrato);
+            var otraPropia = new Empresa("Segundo Cliente empresarial propia", "B10380202");
+            contexto.Empresas.Add(otraPropia);
+            var centro = new Centro(otraPropia.Id, otraPropia.Id, "Segundo Centro de trabajo");
+            contexto.Centros.Add(centro);
+            await contexto.SaveChangesAsync();
+            var contrato = ContratoAcceso.Crear(
+                otraPropia.Id, centro.Id, primero.EmpresaContratistaId, _hoy.AddDays(-10), null, null);
+            contrato.VincularTenantContratista(_tec.Id);
+            contexto.ContratosAcceso.Add(contrato);
+
+            var ahora = DateTime.UtcNow;
+            foreach (var (gestora, clienteEmpresarialId) in new[]
+                     {
+                         (_gestorTce, primero.ClienteEmpresarialId), (_otroGestorTce, otraPropia.Id),
+                     })
+            {
+                var operacion = AsignacionOperacion.Interna(_tce.Id, ServicioCae.Outbound,
+                    AmbitoAsignacion.DeRelacionCliente(clienteEmpresarialId), ahora, null, ahora);
+                contexto.AsignacionesOperacion.Add(operacion);
+                contexto.AsignacionesCartera.Add(
+                    AsignacionCartera.Interna(operacion, gestora, AmbitoAsignacion.Universal, ahora, null, ahora));
+            }
+
+            await contexto.SaveChangesAsync();
+            otroContrato = contrato.Id;
+        }
+
+        await using (var contexto = Contexto(_tec.Id, _adminTec))
+        {
+            contexto.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+                _tce.Id, otroContrato, await CentroDelContratoAsync(otroContrato), _trabajadorAna, _adminTec, DateTime.UtcNow));
+            await contexto.SaveChangesAsync();
+        }
+
+        (await PorContratoAsync(_gestorTce)).Should().BeEquivalentTo(new Dictionary<Guid, int> { [_contrato] = 3 });
+        (await PorContratoAsync(_otroGestorTce)).Should().BeEquivalentTo(new Dictionary<Guid, int> { [otroContrato] = 1 });
+
+        (await DecidirAsync(_ana, confirmar: true)).Should().Be("Confirmada");
+
+        (await PorContratoAsync(_gestorTce)).Should().BeEquivalentTo(new Dictionary<Guid, int> { [_contrato] = 2 });
+        (await PorContratoAsync(_otroGestorTce)).Should().BeEquivalentTo(new Dictionary<Guid, int> { [otroContrato] = 1 });
+        (await TrazasAsync()).Should().BeEmpty("el recuento por contrato no entrega datos individuales");
+    }
+
+    // El handler real, con el alcance real de una Gestora CAE del Tenant TCE, bajo cae_app_runtime.
+    private async Task<IReadOnlyDictionary<Guid, int>?> PorContratoAsync(Guid gestora)
+    {
+        var usuario = new CurrentUserServiceFalso(
+            gestora, Roles.GestorCae, tenantOrigenId: _tce.Id, papel: PapelActivo.TenantDeOrigen);
+        var tenant = new TenantActualAmbiental { TenantId = _tce.Id };
+        var sesion = new SesionPrivilegiadaAusente();
+        await using var contexto = Contexto(_tce.Id, gestora);
+        var handler = new ContarAsignacionesPendientesPorContratoQueryHandler(contexto,
+            new AlcanceDatosService(contexto, usuario, tenant, sesion), new AutorizacionInbound(usuario), tenant, sesion,
+            new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(gestora)), new ContadorAsignacionesPendientesTceEnBase());
+        return await handler.Handle(new ContarAsignacionesPendientesPorContratoQuery(), CancellationToken.None);
     }
 
     [Theory]
