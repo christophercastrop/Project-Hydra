@@ -252,8 +252,8 @@ public partial class ValidacionDocumento : IDisposable
     /// <summary>Por qué no se puede rechazar ni marcar incompleto, si no depende de lo que haga el Gestor CAE en la pantalla.</summary>
     private string? MotivoSoloValidar =>
         !PuedeActuar || PuedeRechazarOMarcarIncompleto ? null
-        : _doc is { SoloConclusionAptitud: true } ? TextosValidacion["SoloSePuedeValidar"]
-        : TextosValidacion["FechasInvertidas"];
+        : _doc is { SoloConclusionAptitud: true } ? TextosValidacion["SoloSePuedeValidar"].Value
+        : TextosValidacion["FechasInvertidas"].Value;
 
     private string? SiguienteTexto
     {
