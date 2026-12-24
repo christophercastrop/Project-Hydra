@@ -249,7 +249,7 @@ public class CoherenciaDelCumplimientoEntreSuperficiesTests : IAsyncLifetime
         ComprobarPorcentaje("Lista de Centros · Centro B", enLista.GetValueOrDefault(_centroB), 100);
         ComprobarPorcentaje("Lista de Centros · Centro C", enLista.GetValueOrDefault(_centroC), 40);
 
-        var panel = new ObtenerEstadoCentroQueryHandler(calculoCentro, alcance);
+        var panel = new ObtenerEstadoCentroQueryHandler(calculoCentro, c, alcance);
         ComprobarPorcentaje("Estado del Centro A (panel)", (await panel.Handle(new ObtenerEstadoCentroQuery(_centroA), CancellationToken.None))?.CumplimientoPorcentaje, 60);
         ComprobarPorcentaje("Estado del Centro C (panel)", (await panel.Handle(new ObtenerEstadoCentroQuery(_centroC), CancellationToken.None))?.CumplimientoPorcentaje, 40);
 

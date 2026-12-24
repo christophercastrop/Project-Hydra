@@ -73,7 +73,7 @@ public class ObtenerEstadoCentroQueryTests
     }
 
     private ObtenerEstadoCentroQueryHandler Handler(ICalculoEstadoCentroService calculo, AlcanceDatosServiceFalso alcance) =>
-        new(calculo, alcance);
+        new(calculo, _centros, alcance);
 
     /// <summary>El cálculo de verdad, sin Trabajadores ni Tipos de documento: ningún Centro tiene causas.</summary>
     private CalculoEstadoCentroService CalculoReal()
