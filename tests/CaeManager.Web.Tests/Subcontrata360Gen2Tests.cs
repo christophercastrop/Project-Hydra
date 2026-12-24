@@ -328,7 +328,7 @@ public partial class Subcontrata360Gen2Tests : BunitContext
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("No se pudieron leer los documentos vencidos y por vencer de sus trabajadores"));
         cut.Markup.Should().NotContain("tienen documentación propia");
-        cut.Markup.Should().NotContain("Documentación no modelada a nivel de Subcontrata");
+        cut.Markup.Should().NotContain("Los documentos están en cada trabajador");
         cut.Find(".cabecera-subcontrata-360 a.boton-360-pagina").Should().NotBeNull("un fallo de la fila no es un fallo de la ficha");
         Boton(cut, "Ver sus trabajadores").Should().NotBeNull("el camino a sus trabajadores se conserva");
     }
