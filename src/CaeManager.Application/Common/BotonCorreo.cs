@@ -55,8 +55,8 @@ public static class BotonCorreo
         return $"""
             <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width:auto;border-collapse:separate;margin:6px 0 14px;">
               <tr>
-                <td bgcolor="#122A21" style="background-color:#122A21;border-radius:4px;padding:14px 24px;border-bottom:0;">
-                  <a href="{urlHtml}" style="display:inline-block;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:bold;line-height:1.2;color:#FFFFFF;text-decoration:none;">{textoHtml}</a>
+                <td bgcolor="#122A21" style="background-color:#122A21;border-radius:7px;padding:14px 24px;border-bottom:0;">
+                  <a href="{urlHtml}" style="display:inline-block;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:bold;line-height:1.2;color:#F2EEE1;text-decoration:none;">{textoHtml}</a>
                 </td>
               </tr>
             </table>

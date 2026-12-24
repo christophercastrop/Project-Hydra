@@ -145,7 +145,7 @@ public interface ICalculoEstadoCentroService
     /// <summary>
     /// Los pares de <see cref="ObtenerParesExigidosAsync"/> de esos Centros que son de esos Trabajadores, sin calcular los de
     /// los demás: un par depende solo de su Trabajador, su Centro y su Tipo (recálculo por par del estado materializado).
-    /// Por defecto filtra el resultado completo; el servicio real lee las Asignaciones y los requisitos del Centro igual, pero solo carga los documentos y construye los pares de esos Trabajadores.
+    /// Por defecto filtra el resultado completo; el servicio real lee los requisitos del Centro igual, pero solo las Asignaciones, los documentos y los pares de esos Trabajadores.
     /// </summary>
     async Task<IReadOnlyList<ParDocumentalExigido>> ObtenerParesExigidosDeTrabajadoresAsync(
         IReadOnlyList<Guid> centroIds, IReadOnlyCollection<Guid> trabajadorIds, CancellationToken cancellationToken)
@@ -1020,14 +1020,19 @@ public class CalculoEstadoCentroService(
         if (centroIds.Count == 0)
             return [];
 
-        var asignacionesActivas = (await (
-            from asignacion in AsignacionesQueCuentan()
+        var asignacionesQueCuentan = AsignacionesQueCuentan();
+        if (soloTrabajadores is not null)
+        {
+            var ids = soloTrabajadores.ToList();
+            asignacionesQueCuentan = asignacionesQueCuentan.Where(a => ids.Contains(a.TrabajadorId));
+        }
+
+        var asignacionesActivas = await (
+            from asignacion in asignacionesQueCuentan
             where asignacion.FechaBaja == null && conGestionCae.Contains(asignacion.CentroId)
             join trabajador in trabajadoresContext.Trabajadores on asignacion.TrabajadorId equals trabajador.Id
             select new { asignacion.CentroId, asignacion.TrabajadorId, trabajador.EmpresaId, trabajador.TipoContratacion })
-            .ToListAsync(cancellationToken))
-            .Where(a => soloTrabajadores is null || soloTrabajadores.Contains(a.TrabajadorId))
-            .ToList();
+            .ToListAsync(cancellationToken);
 
         if (asignacionesActivas.Count == 0)
             return [];
