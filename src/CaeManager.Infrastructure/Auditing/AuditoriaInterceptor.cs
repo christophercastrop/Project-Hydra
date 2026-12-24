@@ -7,11 +7,13 @@ using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Configuracion;
+using CaeManager.Domain.Contactos;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.DocumentosIa;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Plantillas;
+using CaeManager.Domain.Reclamaciones;
 using CaeManager.Domain.Subcontratas;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Visitas;
@@ -52,7 +54,9 @@ namespace CaeManager.Infrastructure.Auditing;
 /// 3. Datos personales de entidades hermanas del mensaje y contenido
 ///    derivado por IA a partir de él (ParticipanteConversacion,
 ///    ContactoWhatsApp, ClasificacionRelevanciaCae, SugerenciaGestionCorreo,
-///    SugerenciaVisitaCorreo) — DEC-37/38 extienden el criterio del punto 2:
+///    SugerenciaVisitaCorreo, Conversacion, NotaInternaConversacion,
+///    AlertaCriticaConversacion, ContactoAgenda, DeteccionTrabajador,
+///    ReclamacionDocumental) — DEC-37/38 extienden el criterio del punto 2:
 ///    ni el remitente en una fila distinta ni un resumen generado a partir
 ///    del correo quedan exentos por ello. Ver el comentario de esas entradas.
 /// 4. Secretos de autenticación de <see cref="ApplicationUser"/>
@@ -260,6 +264,21 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
         [typeof(ClasificacionRelevanciaCae)] = [nameof(ClasificacionRelevanciaCae.Resumen)],
         [typeof(SugerenciaGestionCorreo)] = [nameof(SugerenciaGestionCorreo.Resumen)],
         [typeof(SugerenciaVisitaCorreo)] = [nameof(SugerenciaVisitaCorreo.Resumen)],
+
+        // Mismo criterio que DEC-37 para el resto de filas con texto de una conversación o con el contacto de una
+        // persona: el fragmento del correo que dispara una alerta crítica, el asunto y el teléfono del hilo, la nota
+        // interna, la ficha de un contacto, el Trabajador leído en un Documento y el destinatario de una reclamación.
+        // La fila de origen conserva el valor; el rastro, quién la cambió y cuándo.
+        // AuditoriaDeComunicacionesEnmascaraContenidoTests obliga a decidir cada texto nuevo de Comunicaciones.
+        [typeof(AlertaCriticaConversacion)] =
+            [nameof(AlertaCriticaConversacion.TextoDisparador), nameof(AlertaCriticaConversacion.ExpresionDetectada)],
+        [typeof(Conversacion)] = [nameof(Conversacion.Asunto), nameof(Conversacion.TelefonoContacto)],
+        [typeof(NotaInternaConversacion)] = [nameof(NotaInternaConversacion.Texto)],
+        [typeof(ContactoAgenda)] =
+            [nameof(ContactoAgenda.Nombre), nameof(ContactoAgenda.Email), nameof(ContactoAgenda.Telefono), nameof(ContactoAgenda.Notas)],
+        [typeof(DeteccionTrabajador)] =
+            [nameof(DeteccionTrabajador.Nombre), nameof(DeteccionTrabajador.Apellidos), nameof(DeteccionTrabajador.Dni)],
+        [typeof(ReclamacionDocumental)] = [nameof(ReclamacionDocumental.DestinatarioEmail)],
 
         // Punto 4 del comentario de clase: secretos de autenticación de
         // Identity. PasswordHash y SecurityStamp cambian en el mismo
