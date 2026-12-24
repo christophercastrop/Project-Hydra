@@ -38,6 +38,12 @@ internal sealed record RequisitoExigido(
 {
     public bool NoAplica => Niveles.Count == 0;
 
+    /// <summary>
+    /// Si lo que se pide es el certificado de aptitud: lo dice la marca <see cref="TipoDocumento.SoloConclusionAptitud"/> del tipo
+    /// propio del requisito, no un nombre libre, un equivalente ni una evidencia. Por eso no depende de la causa.
+    /// </summary>
+    internal bool EsReconocimientoMedico { get; init; }
+
     // En una serie de días, hasta la desaparición de un bloqueo podría revelar una fecha de salud.
     public bool ReservadoEnPrevision(IReadOnlyList<EvidenciaInbound> delSujeto) =>
         SoloBloqueoRevelaSalud || Niveles.Any(n => n.RevelaSalud || delSujeto.Any(e => e.SoloConclusionAptitud
@@ -59,6 +65,9 @@ internal sealed record RequisitoValorado(
 {
     internal IReadOnlyList<IReadOnlySet<Guid>> TiposPorNivelBloqueado { get; init; } = [];
     internal bool HayRevalidacionPendiente { get; init; }
+
+    /// <inheritdoc cref="RequisitoExigido.EsReconocimientoMedico"/>
+    internal bool EsReconocimientoMedico { get; init; }
 
     public CausaNoAptitudInbound? CausaParaMostrar =>
         !RevelaSalud && !HayRevalidacionPendiente && Resultado.Causa == CausaNoAptitudInbound.SinDocumentoValidado
@@ -144,7 +153,10 @@ internal sealed class ExigenciasDelCentro(
                     })
                     .ToList();
                 return new RequisitoExigido(nombre, r.TipoDocumentoId, niveles,
-                    niveles.Any(n => n.TiposSoloBloqueo?.Any(RevelaSalud) == true));
+                    niveles.Any(n => n.TiposSoloBloqueo?.Any(RevelaSalud) == true))
+                {
+                    EsReconocimientoMedico = tipo is { RevelaSalud: true, SoloConclusionAptitud: true }
+                };
             })
             .OrderBy(x => x.Nombre, StringComparer.CurrentCultureIgnoreCase).ThenBy(x => x.TipoDocumentoId)
             .ToList();
@@ -654,6 +666,7 @@ internal static class ValoradorRequisitoInbound
                 return new RequisitoValorado(efectivo.Nombre, sujeto, peor, revelaSalud, !revelaSalud && porNivel.Any(n => n.HayRechazada),
                     Tratamiento: participacion?.TratamientoCorte)
                 {
+                    EsReconocimientoMedico = efectivo.EsReconocimientoMedico,
                     HayRevalidacionPendiente = !revelaSalud && porNivel.Any(n => n.EnRevision),
                     TiposPorNivelBloqueado = revelaSalud || peor.Estado != EstadoAptitudInbound.NoApto ? []
                         : efectivo.Niveles.Where((_, i) => porNivel[i].Resultado.Estado == EstadoAptitudInbound.NoApto && !porNivel[i].EnRevision)

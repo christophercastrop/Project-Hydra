@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using CaeManager.Application.Inbound.AccesoFisico.Comprobar;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Migrations.PostgreSQL.Migrations;
 using FluentAssertions;
@@ -78,6 +79,19 @@ public class PrimerAccesoAutorizacionUnicaTests
         DisponibilidadAutorizacionUnica.Clave.Replace(":", "__").Should().Be("Inbound__AutorizacionUnica__Habilitada");
         new DisponibilidadAutorizacionUnica("Production", () => "true", () => Valor(azul, "Despliegue__Identificador"))
             .Disponible.Should().Be(disponible, "aunque la opción llegara copiada al fichero de entorno de producción");
+    }
+
+    // Decisión del 2026-12-24: el rótulo del reconocimiento médico en portería sigue apagado en producción hasta que lo revise el
+    // DPD. En el Compose de staging la opción es opcional: sin ella, también está apagado.
+    [Theory]
+    [InlineData("docker-compose.produccion.yml")]
+    [InlineData(".env.example")]
+    [InlineData(".env.staging.example")]
+    [InlineData("docker-compose.rec196-override.yml")]
+    public void Fuera_del_Compose_de_staging_nada_enciende_el_reconocimiento_medico_en_porteria(string fichero)
+    {
+        Lineas(fichero).Should().NotContain(l => l.Contains("PorteriaReconocimientoMedico", StringComparison.OrdinalIgnoreCase));
+        DisponibilidadReconocimientoMedicoEnPorteria.Clave.Should().Be("Inbound:PorteriaReconocimientoMedico:Habilitada");
     }
 
     // Chris, 2026-12-21 (D1): la validación de documentos de contratistas se enciende en cada despliegue

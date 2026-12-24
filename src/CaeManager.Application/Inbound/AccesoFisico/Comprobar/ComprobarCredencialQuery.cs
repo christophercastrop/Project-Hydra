@@ -67,14 +67,23 @@ public enum EstadoRequisitoPendiente
 
 /// <summary>
 /// Un requisito que bloquea y no está en Apto. La revisión pendiente deriva a coordinación sin permitir la entrada.
-/// En portería todos los requisitos que revelan salud se agrupan sin nombre, sujeto, estado ni fecha.
+/// En portería todos los requisitos que revelan salud se agrupan sin nombre, sujeto, estado ni fecha, salvo
+/// <see cref="EsReconocimientoMedico"/>.
 /// </summary>
 public record RequisitoPendienteDto(
     string? Requisito,
     SujetoDelRequisitoInbound? SujetoDelRequisito,
     EstadoRequisitoPendiente? Estado,
     DateOnly? FechaVencimiento,
-    bool ConsulteACoordinacion);
+    bool ConsulteACoordinacion)
+{
+    /// <summary>
+    /// Solo en portería, con <see cref="ResultadoComprobacionCredencial.NoAutorizado"/> y donde está encendido
+    /// (<see cref="DisponibilidadReconocimientoMedicoEnPorteria"/>): falta el reconocimiento médico. La pantalla lo rotula con un texto
+    /// fijo; lo demás va vacío, igual para cualquier causa.
+    /// </summary>
+    public bool EsReconocimientoMedico { get; init; }
+}
 
 /// <summary>
 /// La respuesta de <see cref="ComprobarCredencialQuery"/>. Con <see cref="ResultadoComprobacionCredencial.CredencialNoValida"/>, siempre
@@ -189,7 +198,8 @@ public record ComprobarCredencialQuery(string? Token, Guid CentroId) : IRequest<
 /// <para>
 /// <b>Proyecciones (D-1).</b> La portería ve nombre, DNI parcial, Empresa contratista (la de la participación vigente que da el estado y los
 /// pendientes), fecha máxima, resultado y los requisitos pendientes con su estado y fecha; los que revelan salud (art. 9 RGPD) salen
-/// en una sola entrada genérica al final, sin nombre, sujeto, estado ni fecha. La proyección completa
+/// en una sola entrada genérica al final, sin nombre, sujeto, estado ni fecha. Si no está autorizado y falta el reconocimiento
+/// médico, donde está encendido sale además que falta, sin la causa (decisión del 2026-12-24). La proyección completa
 /// lleva además el documento entero, el Trabajador, el contrato y el nombre de los requisitos de salud, con
 /// <see cref="EstadoRequisitoPendiente.NoAcreditado"/> y sin fecha.
 /// </para>
@@ -218,7 +228,8 @@ public class ComprobarCredencialQueryHandler(
     ILectorUltimoRegistroAcceso registros,
     IPendientesValidacionInboundQueryContext indice,
     IVeredictosInboundQueryContext veredictos,
-    TimeProvider? reloj = null)
+    TimeProvider? reloj = null,
+    DisponibilidadReconocimientoMedicoEnPorteria? reconocimientoMedico = null)
     : IRequestHandler<ComprobarCredencialQuery, Result<ComprobacionCredencialDto>>
 {
     public async Task<Result<ComprobacionCredencialDto>> Handle(ComprobarCredencialQuery request, CancellationToken cancellationToken)
@@ -340,7 +351,10 @@ public class ComprobarCredencialQueryHandler(
         var pendientes = await DistinguirSubidasAsync(comprobada, aptitud.Pendientes, corte, cancellationToken);
         return Result.Exito(new ComprobacionCredencialDto(
             comprobada.Resultado, completa, credencial.SujetoNombre, documento, empresaId, empresa, comprobada.LimiteContractualDelPase,
-            completa ? Completos(pendientes) : DePorteria(pendientes),
+            completa
+                ? Completos(pendientes)
+                : DePorteria(pendientes, comprobada.Resultado == ResultadoComprobacionCredencial.NoAutorizado
+                    && reconocimientoMedico?.Disponible == true),
             completa ? credencial.TrabajadorOrigenId : null,
             completa ? aptitud.Dto.ContratoAccesoId : null)
         {
@@ -406,16 +420,24 @@ public class ComprobarCredencialQueryHandler(
 
     /// <summary>
     /// D-1: los requisitos con su estado; los que revelan salud, en una sola entrada genérica (ni cuántos son, ni cuál, ni su estado),
-    /// siempre al final: en el lugar del primero, su posición en el orden por nombre delataría cuál es.
+    /// siempre al final: en el lugar del primero, su posición en el orden por nombre delataría cuál es. Con
+    /// <paramref name="nombrarReconocimiento"/>, el reconocimiento médico sale en su propia entrada, la última, sin nada más que
+    /// eso (decisión del 2026-12-24); lo que revele salud sin ser con certeza ese requisito sigue en la genérica.
     /// </summary>
-    private static List<RequisitoPendienteDto> DePorteria(IReadOnlyList<RequisitoPendienteEvaluado> pendientes)
+    private static List<RequisitoPendienteDto> DePorteria(
+        IReadOnlyList<RequisitoPendienteEvaluado> pendientes, bool nombrarReconocimiento)
     {
+        bool SeNombra(RequisitoPendienteEvaluado p) =>
+            nombrarReconocimiento && p.EsReconocimientoMedico && p.Estado == EstadoAptitudInbound.NoApto;
+
         var lista = pendientes
             .Where(p => !p.RevelaSalud)
             .Select(p => new RequisitoPendienteDto(p.Nombre, p.Sujeto, Estado(p), p.Vencimiento, p.PendienteDeValidar))
             .ToList();
-        if (pendientes.Any(p => p.RevelaSalud))
+        if (pendientes.Any(p => p.RevelaSalud && !SeNombra(p)))
             lista.Add(new RequisitoPendienteDto(null, null, null, null, ConsulteACoordinacion: true));
+        if (pendientes.Any(p => p.RevelaSalud && SeNombra(p)))
+            lista.Add(new RequisitoPendienteDto(null, null, null, null, ConsulteACoordinacion: false) { EsReconocimientoMedico = true });
         return lista;
     }
 

@@ -4,7 +4,8 @@ using CaeManager.Application.Inbound.ConsentimientoLectura;
 namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 
 /// <summary>
-/// Qué despliegue es este, para <see cref="DisponibilidadAutorizacionUnica"/>. La configuración trata como la misma clave
+/// Qué despliegue es este, para <see cref="DisponibilidadAutorizacionUnica"/> y
+/// <see cref="CaeManager.Application.Inbound.AccesoFisico.Comprobar.DisponibilidadReconocimientoMedicoEnPorteria"/>. La configuración trata como la misma clave
 /// <c>Despliegue__Identificador</c>, <c>DESPLIEGUE__IDENTIFICADOR</c> y <c>Despliegue:Identificador</c>, y en Linux pueden coexistir
 /// con valores distintos: cuál gana depende del orden en que se lean. Por eso se miran todas las variables del proceso y todos
 /// los orígenes de configuración, y si no dicen lo mismo se responde «produccion», que está siempre cerrado.

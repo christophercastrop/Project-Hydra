@@ -1,5 +1,7 @@
 using System.Collections;
+using CaeManager.Application.Inbound.AccesoFisico.Comprobar;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
+using CaeManager.Web.Features.Inbound.AccesoFisico;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
@@ -50,6 +52,49 @@ public class IdentificadorDeDespliegueTests
             using var proveedor = servicios.BuildServiceProvider();
 
             proveedor.GetRequiredService<DisponibilidadAutorizacionUnica>().Disponible.Should().Be(disponible);
+        }
+        finally
+        {
+            foreach (var (clave, valor) in antes)
+                Environment.SetEnvironmentVariable(clave, valor);
+        }
+    }
+
+    // El rótulo del reconocimiento médico en portería: su propia opción, con el mismo identificador de despliegue.
+    [Theory]
+    [InlineData("Production", "true", "staging", null, true)]
+    [InlineData("Production", "true", "staging", "staging", true)]
+    [InlineData("Development", "true", null, null, true)]
+    [InlineData("Production", "true", "produccion", null, false)]
+    [InlineData("Production", "true", "produccion", "staging", false)]
+    [InlineData("Production", "true", "staging", "produccion", false)]
+    [InlineData("Production", "true", "staging", "", false)]
+    [InlineData("Production", "true", null, null, false)]
+    [InlineData("Development", "true", "produccion", null, false)]
+    [InlineData("Development", "true", "otro", "staging", false)]
+    [InlineData("Production", null, "staging", null, false)]
+    [InlineData("Development", "false", null, null, false)]
+    public void La_porteria_solo_nombra_el_reconocimiento_medico_donde_esta_encendido(
+        string entorno, string? opcion, string? una, string? otra, bool disponible)
+    {
+        // Con la otra opción encendida: no sirve para esta.
+        Dictionary<string, string?> variables = new()
+        {
+            [Opcion] = "true", ["Inbound__PorteriaReconocimientoMedico__Habilitada"] = opcion,
+            ["Despliegue__Identificador"] = una, ["Despliegue:Identificador"] = otra
+        };
+        var antes = variables.Keys.ToDictionary(k => k, Environment.GetEnvironmentVariable);
+        try
+        {
+            foreach (var (clave, valor) in variables)
+                Environment.SetEnvironmentVariable(clave, valor);
+            var servicios = new ServiceCollection();
+            servicios.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddEnvironmentVariables().Build());
+            servicios.AddSingleton<IHostEnvironment>(new HostingEnvironment { EnvironmentName = entorno });
+            servicios.AddInboundPorteria();
+            using var proveedor = servicios.BuildServiceProvider();
+
+            proveedor.GetRequiredService<DisponibilidadReconocimientoMedicoEnPorteria>().Disponible.Should().Be(disponible);
         }
         finally
         {

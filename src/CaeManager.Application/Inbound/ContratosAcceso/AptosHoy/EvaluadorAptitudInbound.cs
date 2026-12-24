@@ -44,6 +44,9 @@ internal sealed record RequisitoPendienteEvaluado(
 {
     internal IReadOnlyList<IReadOnlySet<Guid>> TiposPorNivelBloqueado { get; init; } = [];
     internal bool PendienteDeValidar { get; init; }
+
+    /// <inheritdoc cref="RequisitoExigido.EsReconocimientoMedico"/>
+    internal bool EsReconocimientoMedico { get; init; }
 }
 
 /// <summary>El resultado de evaluar el Centro: un Trabajador por entrada y lo necesario para citar su contrato.</summary>
@@ -388,6 +391,7 @@ internal sealed class EvaluadorAptitudInbound(
                 e.RevelaSalud, e.HayRechazada)
             {
                 TiposPorNivelBloqueado = e.TiposPorNivelBloqueado,
+                EsReconocimientoMedico = e.EsReconocimientoMedico,
                 PendienteDeValidar = e.HayRevalidacionPendiente && e.TiposPorNivelBloqueado.Count == 0
             })
             .ToList();

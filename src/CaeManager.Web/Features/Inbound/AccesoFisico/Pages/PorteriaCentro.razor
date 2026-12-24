@@ -8,7 +8,8 @@
    parcial, Empresa contratista, fecha máxima, desde cuándo está dentro si esta credencial puede cerrar su entrada, y los requisitos
    pendientes con su estado; un requisito que revela salud sale como una línea genérica, sin nombre, estado ni fecha: «Acceso
    denegado, consulte a coordinación» en rojo (rótulo de D-1) y «Requisito pendiente, consulte a coordinación» cuando el veredicto
-   deja entrar (ámbar), para no contradecirlo. *@
+   deja entrar (ámbar), para no contradecirlo. Si no puede entrar y el servidor dice que falta el reconocimiento médico, sale ese
+   rótulo fijo y nada más (decisión del 2026-12-24): la portería no recibe la causa. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.ControlAcceso)]
@@ -165,7 +166,13 @@
                             <ul class="porteria-pendientes" data-pieza="porteria-pendientes">
                                 @foreach (var pendiente in c.RequisitosPendientes)
                                 {
-                                    @if (pendiente.ConsulteACoordinacion)
+                                    @if (pendiente.EsReconocimientoMedico)
+                                    {
+                                        <li data-pendiente="requisito">
+                                            <span class="porteria-pendiente-nombre">@Textos["PendienteReconocimientoMedico"]</span>
+                                        </li>
+                                    }
+                                    else if (pendiente.ConsulteACoordinacion)
                                     {
                                         <li data-pendiente="coordinacion">@ConsulteACoordinacion(c.Resultado)</li>
                                     }

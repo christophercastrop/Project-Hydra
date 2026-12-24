@@ -374,6 +374,7 @@ CaeManager.Web.Features.Inbound.Validacion.ValidacionInboundServiceCollectionExt
     builder.Services, builder.Configuration);
 // Pantallas del Tenant TEC (Inbound): servicios sin backend hasta que entren B-09, B-11 y B-20.
 CaeManager.Web.Features.Inbound.TenantTec.Servicios.InboundTenantTecServiceCollectionExtensions.AddInboundTenantTec(builder.Services);
+CaeManager.Web.Features.Inbound.AccesoFisico.PorteriaServiceCollectionExtensions.AddInboundPorteria(builder.Services);
 builder.Services.AddScoped<BusquedaGlobalService>();
 builder.Services.AddScoped<AsistenteIaService>();
 builder.Services.AddScoped<DisponibilidadAsistente>();

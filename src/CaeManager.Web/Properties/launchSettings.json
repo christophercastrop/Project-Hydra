@@ -9,7 +9,8 @@
         "environmentVariables": {
           "ASPNETCORE_ENVIRONMENT": "Development",
           "Observabilidad__ServerTiming__Habilitado": "true",
-          "Inbound__Validacion__Habilitado": "true"
+          "Inbound__Validacion__Habilitado": "true",
+          "Inbound__PorteriaReconocimientoMedico__Habilitada": "true"
         }
       },
       "https": {
@@ -20,7 +21,8 @@
         "environmentVariables": {
           "ASPNETCORE_ENVIRONMENT": "Development",
           "Observabilidad__ServerTiming__Habilitado": "true",
-          "Inbound__Validacion__Habilitado": "true"
+          "Inbound__Validacion__Habilitado": "true",
+          "Inbound__PorteriaReconocimientoMedico__Habilitada": "true"
         }
       }
     }

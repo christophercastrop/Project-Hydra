@@ -120,6 +120,9 @@
   <data name="PendienteConsulteACoordinacionTolerancia" xml:space="preserve">
     <value>Requisito pendiente, consulte a coordinación</value>
   </data>
+  <data name="PendienteReconocimientoMedico" xml:space="preserve">
+    <value>Reconocimiento médico</value>
+  </data>
   <data name="EstadoSinDocumentoValidado" xml:space="preserve">
     <value>Sin documento validado</value>
   </data>
