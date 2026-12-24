@@ -20,21 +20,27 @@
            que es la única identidad que hay— en negrita con la fecha, y debajo el
            asunto entero en su propia línea. «Cliente | Asunto» en una sola línea
            truncaba los dos en la columna de la lista. *@
-        <div class="bandeja-fila-linea1">
-            <span class="bandeja-fila-remitente" title="@(Conversacion.ClienteRazonSocial ?? Conversacion.RemitentePrincipal)">@(Conversacion.ClienteRazonSocial ?? Conversacion.RemitentePrincipal)</span>
-            <span class="bandeja-fila-fecha">@FormatearFechaRelativa(Conversacion.FechaUltimoMensajeUtc)</span>
-        </div>
-        <div class="bandeja-fila-linea2">
-            <span class="bandeja-fila-asunto" title="@Conversacion.Asunto">@Conversacion.Asunto</span>
-            @* Clip de adjuntos (lienzo L-12), solo el icono como en el lienzo; el número va en el nombre accesible y en el título. No cuenta las imágenes en línea (la firma, una captura pegada): las deja fuera el dato (salvo en los adjuntos ingeridos antes de existir la marca, que no se rellenó). *@
-            @if (Conversacion.TotalAdjuntos > 0)
-            {
-                var conAdjuntos = TextosPlazo["ConAdjuntos", Conversacion.TotalAdjuntos].Value;
-                <span class="fila-adjuntos" role="img" aria-label="@conAdjuntos" title="@conAdjuntos">
-                    <Icono Nombre="adjunto" Tamano="TamanoIcono.Pequeno" />
-                </span>
-            }
-        </div>
+        @* Abre la fila con teclado. Sin manejador propio: su clic sube al <li>, y así se abre una sola vez. El nombre es remitente y asunto;
+           la fecha y los adjuntos van en la descripción. *@
+        <button type="button" class="fila-abrir fila-identificacion" aria-current="@(Activa ? "true" : null)"
+                aria-labelledby="@($"{IdFila}-remitente {IdFila}-asunto")"
+                aria-describedby="@(Conversacion.TotalAdjuntos > 0 ? $"{IdFila}-fecha {IdFila}-adjuntos" : $"{IdFila}-fecha")">
+            <span class="bandeja-fila-linea1">
+                <span id="@IdFila-remitente" class="bandeja-fila-remitente" title="@(Conversacion.ClienteRazonSocial ?? Conversacion.RemitentePrincipal)">@(Conversacion.ClienteRazonSocial ?? Conversacion.RemitentePrincipal)</span>
+                <span id="@IdFila-fecha" class="bandeja-fila-fecha">@FormatearFechaRelativa(Conversacion.FechaUltimoMensajeUtc)</span>
+            </span>
+            <span class="bandeja-fila-linea2">
+                <span id="@IdFila-asunto" class="bandeja-fila-asunto" title="@Conversacion.Asunto">@Conversacion.Asunto</span>
+                @* Clip de adjuntos (lienzo L-12), solo el icono como en el lienzo; el número va en el nombre accesible y en el título. No cuenta las imágenes en línea (la firma, una captura pegada): las deja fuera el dato (salvo en los adjuntos ingeridos antes de existir la marca, que no se rellenó). *@
+                @if (Conversacion.TotalAdjuntos > 0)
+                {
+                    var conAdjuntos = TextosPlazo["ConAdjuntos", Conversacion.TotalAdjuntos].Value;
+                    <span id="@IdFila-adjuntos" class="fila-adjuntos" role="img" aria-label="@conAdjuntos" title="@conAdjuntos">
+                        <Icono Nombre="adjunto" Tamano="TamanoIcono.Pequeno" />
+                    </span>
+                }
+            </span>
+        </button>
         @* Vista «Propuestas» (lienzo L-16): la propuesta de recordatorio de Vega sobre el hilo, «Propuesto por Vega», a quién saldría y «Revisar propuesta».
            Solo con la consulta de esa vista (el servidor rellena RecordatorioPropuesto). «Revisar propuesta» es una acción de escritura (aprobar o descartar):
            solo con un rol que escribe; Consulta ve la fila sin ella. El botón no maneja el clic: sube a la fila, que abre la conversación con la fila «Propuesto»
@@ -107,6 +113,8 @@
     /// <summary>Fila marcada por j/k (todavía no abierta): lleva la clase que <c>atajos-lista.js</c> usa para darle foco de DOM.</summary>
     [Parameter] public bool Enfocada { get; set; }
     [Parameter] public EventCallback<Guid> OnSeleccionar { get; set; }
+
+    private string IdFila => $"fila-conversacion-{Conversacion.Id:N}";
 
     /// <summary>
     /// Buzón en forma corta: «Mi buzón personal» si el hilo entró por el buzón personal del usuario; si no, el nombre de la conexión. Null si el hilo no
