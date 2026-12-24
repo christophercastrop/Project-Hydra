@@ -37,4 +37,16 @@ public class ComposerBarAccesibilidadTests : BunitContext
         cut.Find("textarea.composer-whatsapp-input").GetAttribute("aria-label").Should().Be("Mensaje de WhatsApp");
         cut.Find("button.composer-boton-enviar-circular").GetAttribute("aria-label").Should().Be("Enviar mensaje");
     }
+
+    [Theory]
+    [InlineData(CanalConversacion.Correo, true, "Respuesta por correo")]
+    [InlineData(CanalConversacion.WhatsApp, false, "Mensaje para continuar por correo")]
+    public void El_cuadro_de_texto_de_correo_tiene_nombre_accesible(CanalConversacion canal, bool ventanaAbierta, string nombre)
+    {
+        var cut = Render<ComposerBar>(p => p
+            .Add(c => c.Canal, canal)
+            .Add(c => c.VentanaAbierta, ventanaAbierta));
+
+        cut.Find("textarea.campo-textarea").GetAttribute("aria-label").Should().Be(nombre);
+    }
 }

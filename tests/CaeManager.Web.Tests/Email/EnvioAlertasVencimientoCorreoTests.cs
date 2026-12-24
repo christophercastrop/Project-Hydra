@@ -30,6 +30,8 @@ public class EnvioAlertasVencimientoCorreoTests
 
         cuerpo.Should().Contain($"<a href=\"{esperado}\"");
         cuerpo.Should().Contain("Ver el detalle en Alertas");
+        cuerpo.Should().Contain("<strong>0</strong> documento(s) por vencer (urgente)</li>")
+            .And.Contain("<strong>1</strong> documento(s) por vencer</li>");
     }
 
     [Theory]
