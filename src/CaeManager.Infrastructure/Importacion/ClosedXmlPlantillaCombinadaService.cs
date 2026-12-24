@@ -506,7 +506,4 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
             if (valor?.Length > maximo) return $"«{campo}» supera los {maximo} caracteres permitidos.";
         return null;
     }
-
-
-
 }

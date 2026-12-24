@@ -225,7 +225,7 @@ public class EmpresaTests
     {
         var empresa = Empresa.CrearComoCliente("Cliente Actual S.A.", "B12345674", false, notas: "Nota", ejecutivoUsuarioId: null);
 
-        var actualizar = () => empresa.ActualizarComoCliente("Otro Nombre S.A.", "B00000000", true, notas: null);
+        var actualizar = () => empresa.ActualizarComoCliente("Otro Nombre S.A.", "B12345678", true, notas: null);
 
         actualizar.Should().Throw<ArgumentException>();
         (empresa.RazonSocial, empresa.Cif, empresa.EsCritico, empresa.Notas).Should().Be(("Cliente Actual S.A.", "B12345674", false, "Nota"));
