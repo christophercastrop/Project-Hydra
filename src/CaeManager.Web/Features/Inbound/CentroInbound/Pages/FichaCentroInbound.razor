@@ -222,7 +222,14 @@
                                     <tr @key="fila.TrabajadorId" data-trabajador="@fila.TrabajadorId">
                                         <td><span class="nombre-fila-entidad">@fila.Nombre</span><div class="inbound-secundario">@fila.DniParcial</div></td>
                                         <td>
-                                            @fila.EmpresaContratista
+                                            @if (_contratos.Any(c => c.Contrato.Id == fila.ContratoAccesoId))
+                                            {
+                                                <a href="@($"/inbound/contratos/{fila.ContratoAccesoId}")">@fila.EmpresaContratista</a>
+                                            }
+                                            else
+                                            {
+                                                @fila.EmpresaContratista
+                                            }
                                             @if (conRequisito)
                                             {
                                                 <div class="inbound-secundario">@fila.TipoDeContrato</div>
@@ -243,6 +250,10 @@
                                                 {
                                                     @(string.IsNullOrWhiteSpace(fila.RequisitoQueBloquea) ? Textos["SinRequisitosQueImpidanLaEntrada"].Value : fila.RequisitoQueBloquea)
                                                     <div class="inbound-secundario">@fila.Detalle</div>
+                                                }
+                                                @if (fila.Estado == EstadoAptitudHoy.NoApto)
+                                                {
+                                                    <div><a href="@($"/inbound/validacion?centro={CentroId}&trabajador={fila.TrabajadorId}")">@Textos["VerDocumentosPorValidar"]</a></div>
                                                 }
                                             </td>
                                         }

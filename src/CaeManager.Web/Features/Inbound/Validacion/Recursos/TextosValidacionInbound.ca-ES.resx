@@ -375,9 +375,6 @@
   <data name="RevisarLectura" xml:space="preserve">
     <value>Comprova les dades al document.</value>
   </data>
-  <data name="ConfirmarValidacion" xml:space="preserve">
-    <value>Prem Validar per confirmar o Esc per cancel·lar.</value>
-  </data>
   <data name="AtajosTeclado" xml:space="preserve">
     <value>Dreceres de teclat</value>
   </data>
@@ -388,7 +385,7 @@
     <value>Validar (si hi ha errors o alguna dada sense detectar, demana confirmació)</value>
   </data>
   <data name="AtajoRechazar" xml:space="preserve">
-    <value>Rebutjar (torna a prémer R per confirmar)</value>
+    <value>Obrir el rebuig (torna a prémer R per confirmar)</value>
   </data>
   <data name="AtajoIncompleto" xml:space="preserve">
     <value>Marcar com a incomplet (torna a prémer I per confirmar)</value>
@@ -481,7 +478,7 @@
     <value>El venciment no pot ser anterior a l'emissió.</value>
   </data>
   <data name="AyudaRechazar" xml:space="preserve">
-    <value>Revisa el motiu i torna a prémer Rebutjar (R) per confirmar.</value>
+    <value>Tria un motiu pel seu número, revisa el text i prem Ctrl+Retorn per rebutjar.</value>
   </data>
   <data name="AyudaIncompleto" xml:space="preserve">
     <value>Tria què falta i torna a prémer Marcar com a incomplet (I) per confirmar.</value>
@@ -731,5 +728,62 @@
   </data>
   <data name="RegistradaSinAplicar" xml:space="preserve">
     <value>Encara sense aplicar: pots desfer-ho fins que s'acabi el compte enrere.</value>
+  </data>
+  <data name="ValidarDocumento" xml:space="preserve">
+    <value>Validar document</value>
+  </data>
+  <data name="RechazarDocumento" xml:space="preserve">
+    <value>Rebutjar document</value>
+  </data>
+  <data name="TextoIlegible" xml:space="preserve">
+    <value>No es llegeix bé. Puja una còpia completa i nítida.</value>
+  </data>
+  <data name="TextoEquivocado" xml:space="preserve">
+    <value>Aquest fitxer no és {0}. Puja el que es demana.</value>
+  </data>
+  <data name="TextoDatos" xml:space="preserve">
+    <value>Les dades no coincideixen amb la fitxa. Revisa el nom i el DNI o el CIF.</value>
+  </data>
+  <data name="TextoFueraVigencia" xml:space="preserve">
+    <value>El document està vençut. Puja'n un en vigor.</value>
+  </data>
+  <data name="TextoFirma" xml:space="preserve">
+    <value>Falta la signatura o el segell. Puja el document signat.</value>
+  </data>
+  <data name="TextoFormato" xml:space="preserve">
+    <value>Puja el document en PDF.</value>
+  </data>
+  <data name="Intro" xml:space="preserve">
+    <value>Retorn</value>
+  </data>
+  <data name="AtajoMotivo" xml:space="preserve">
+    <value>Triar el motiu del rebuig</value>
+  </data>
+  <data name="AtajoEnviarRechazo" xml:space="preserve">
+    <value>Rebutjar document des del text</value>
+  </data>
+  <data name="AyudaConfirmarValidar" xml:space="preserve">
+    <value>Retorn per validar, Esc per cancel·lar.</value>
+  </data>
+  <data name="AyudaConfirmarCertificado" xml:space="preserve">
+    <value>Prem «Validar document» per confirmar o Esc per cancel·lar.</value>
+  </data>
+  <data name="FiltroPersona" xml:space="preserve">
+    <value>Només els documents de {0} a {1}.</value>
+  </data>
+  <data name="FiltroPersonaYEmpresa" xml:space="preserve">
+    <value>Només els documents de {0} i de {1} a {2}.</value>
+  </data>
+  <data name="FiltroPersonaDesconocida" xml:space="preserve">
+    <value>Cua filtrada per Treballador.</value>
+  </data>
+  <data name="QuitarFiltroPersona" xml:space="preserve">
+    <value>Treure el filtre</value>
+  </data>
+  <data name="SinDocumentosDePersona" xml:space="preserve">
+    <value>{0} no té documents per validar a {1}.</value>
+  </data>
+  <data name="SinDocumentosConEsteFiltro" xml:space="preserve">
+    <value>No hi ha documents per validar amb aquest filtre.</value>
   </data>
 </root>

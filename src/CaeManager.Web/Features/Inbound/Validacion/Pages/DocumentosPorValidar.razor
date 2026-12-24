@@ -72,7 +72,19 @@
             </Herramientas>
         </BarraFiltros>
 
-        @if (!_hayBase)
+        @if (_persona is not null)
+        {
+            <div class="dpv-filtro-persona" data-filtro-persona="">
+                <span>@TextoFiltroPersona</span>
+                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="QuitarFiltroDePersona">@TextosValidacion["QuitarFiltroPersona"]</Boton>
+            </div>
+        }
+
+        @if (SinDocumentosDeLaPersona)
+        {
+            <EstadoVacio NombreIcono="vacio" Titulo="@TextoSinDocumentosDePersona" />
+        }
+        else if (!_hayBase)
         {
             <EstadoVacio NombreIcono="vacio" Titulo="@TextosValidacion["ColaVacia"]"
                          Descripcion="@TextosValidacion["ColaVaciaDetalle"]" />

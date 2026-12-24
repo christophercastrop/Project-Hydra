@@ -382,4 +382,7 @@
   <data name="Ficha360" xml:space="preserve"><value>Fitxa 360</value></data>
   <data name="TrabajadoresAsignados" xml:space="preserve"><value>Treballadors assignats</value></data>
   <data name="SinAsignar" xml:space="preserve"><value>Sense assignar</value></data>
+  <data name="VerDocumentosPorValidar" xml:space="preserve">
+    <value>Veure documents per validar</value>
+  </data>
 </root>
