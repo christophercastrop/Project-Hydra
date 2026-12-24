@@ -47,7 +47,36 @@ public class ReglasAgenteExtensionTests
     [InlineData("Guardar el alta", ClasesConfirmacionAgente.Alta)]
     [InlineData("Continuar", ClasesConfirmacionAgente.Envio)]
     public void La_clase_de_la_confirmacion_sale_de_la_etiqueta_del_boton(string etiqueta, string clase) =>
-        Pulsar(Pagina(Dni, BotonAlta with { Etiqueta = etiqueta })).Accion!.Confirmacion!.Clase.Should().Be(clase);
+        Pulsar(Pagina(Dni, BotonAlta with { Etiqueta = etiqueta }, ListaDeCentros("o1"))).Accion!.Confirmacion!.Clase.Should().Be(clase);
+
+    private static ElementoLeido ListaDeCentros(string? valor, string formulario = "f1") => new("e5", "lista", "Centro *", formulario, valor,
+        [new OpcionLeida("o1", "Centro Demo Norte"), new OpcionLeida("o2", "Centro Demo Sur")]);
+
+    [Theory]
+    [InlineData("o1", TiposAccionAgente.PedirConfirmacion)]
+    [InlineData("CENTRO DEMO NORTE", TiposAccionAgente.PedirConfirmacion)]
+    [InlineData("o2", TiposAccionAgente.PedirAyuda)]
+    [InlineData("Centro Demo Sur", TiposAccionAgente.PedirAyuda)]
+    [InlineData("", TiposAccionAgente.PedirAyuda)]
+    public void Una_asignacion_solo_se_envia_con_el_Centro_de_la_tarea_elegido(string valor, string accion) =>
+        Pulsar(Pagina(Dni, BotonAlta with { Etiqueta = "Asignar" }, ListaDeCentros(valor))).Accion!.Tipo.Should().Be(accion);
+
+    [Fact]
+    public void Una_asignacion_sin_campo_de_Centro_en_su_formulario_pide_ayuda()
+    {
+        var boton = BotonAlta with { Etiqueta = "Asignar" };
+
+        Pulsar(Pagina(Dni, boton)).Accion!.Tipo.Should().Be(TiposAccionAgente.PedirAyuda);
+        Pulsar(Pagina(Dni, boton, ListaDeCentros("o1", "f2"))).Accion!.Tipo
+            .Should().Be(TiposAccionAgente.PedirAyuda, "el Centro elegido en otro formulario no es el que se envía");
+    }
+
+    [Theory]
+    [InlineData("", TiposAccionAgente.PedirConfirmacion)]
+    [InlineData("o1", TiposAccionAgente.PedirConfirmacion)]
+    [InlineData("o2", TiposAccionAgente.PedirAyuda)]
+    public void Ningun_otro_envio_lleva_un_Centro_distinto_del_de_la_tarea(string valor, string accion) =>
+        Pulsar(Pagina(Dni, BotonAlta with { Etiqueta = "Continuar" }, ListaDeCentros(valor))).Accion!.Tipo.Should().Be(accion);
 
     [Fact]
     public void Regla_1_la_lectura_no_puede_librar_de_confirmacion_a_un_boton_que_no_envia_un_GET()

@@ -275,6 +275,9 @@ public static partial class ReglasAgenteExtension
             return Ayuda("El DNI del formulario no coincide solo con el del Trabajador de la tarea. Revísalo antes de seguir.");
 
         var clase = Clase(elemento, delFormulario, propuesta.Clase);
+        if (!CentroEsElDeLaTarea(clase, delFormulario, datos.Centro))
+            return Ayuda($"El Centro del formulario no es «{datos.Centro}», el de la tarea. Revísalo antes de seguir.");
+
         var titulo = clase switch
         {
             ClasesConfirmacionAgente.Alta => $"Dar de alta a {datos.Trabajador} en {datos.Plataforma}",
@@ -288,6 +291,20 @@ public static partial class ReglasAgenteExtension
             new AccionAgente(TiposAccionAgente.PedirConfirmacion, elemento.Ref, Huella: formulario.Huella,
                 Confirmacion: new ConfirmacionAgente(pendiente.Id, clase, titulo, detalle)),
             null, pendiente);
+    }
+
+    // El Centro que se envía es el de la tarea, diga lo que diga la página o la propuesta. Una asignación tiene que llevarlo
+    // elegido y a la vista; en los demás envíos, un campo de Centro puede ir vacío, pero no con otro valor.
+    private static bool CentroEsElDeLaTarea(string clase, List<ElementoLeido> delFormulario, string? centro)
+    {
+        var elegidos = delFormulario
+            .Where(e => e.Tipo is "lista" or "texto" && Regex.IsMatch(SinTildesEnMinusculas(e.Etiqueta), @"\bcentro\b"))
+            .Select(e => Comparable(ValorVisible(e)))
+            .Where(v => v.Length > 0)
+            .ToList();
+
+        return (elegidos.Count > 0 || clase != ClasesConfirmacionAgente.Asignacion)
+            && elegidos.All(v => v == Comparable(centro));
     }
 
     // Lo que dice la página pesa más que la clase propuesta: el título es lo que lee quien confirma.
