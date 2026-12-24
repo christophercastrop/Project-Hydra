@@ -62,7 +62,8 @@ public class EvidenciaValorableTests
                 var evidencia = EvidenciaInbound.Registrar(
                     new EvidenciaInbound.Procedencia(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), Guid.NewGuid(),
                     new EvidenciaInbound.Sujeto(Guid.NewGuid(), "Pilar Sanjuán", "12345678Z"),
-                    new DateOnly(2026, 6, 1), null, true, ConclusionAptitud.Apto, null, Guid.NewGuid(),
+                    new DateOnly(2026, 6, 1), null, true, ConclusionAptitud.Apto,
+                    new EvidenciaInbound.ArchivoCopiado("copias/original.pdf", new string('a', 64)), Guid.NewGuid(),
                     new DateTime(2026, 6, 3, 8, 0, 0, DateTimeKind.Utc));
                 typeof(EvidenciaInbound).GetProperty(nameof(EvidenciaInbound.SoloConclusionAptitud))!.SetValue(evidencia, solo);
                 typeof(EvidenciaInbound).GetProperty(nameof(EvidenciaInbound.ConclusionAptitud))!.SetValue(evidencia, conclusion);
