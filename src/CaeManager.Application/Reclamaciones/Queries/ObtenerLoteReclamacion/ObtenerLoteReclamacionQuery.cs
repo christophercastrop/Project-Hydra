@@ -121,6 +121,7 @@ public class ObtenerLoteReclamacionQueryHandler(
         var hoy = DiaDeNegocio.Hoy();
         var trabajadores = request.Seleccion?.Acotar(trabajadoresContext.Trabajadores) ?? trabajadoresContext.Trabajadores;
         var centros = request.Seleccion?.Acotar(centrosContext.Centros) ?? centrosContext.Centros;
+        var clientesEmpresariales = request.Seleccion?.AcotarClientesEmpresariales(empresasContext.Empresas) ?? empresasContext.Empresas;
 
         var filas = await (
             from documento in documentosContext.Documentos.Reclamables(hoy)
@@ -139,7 +140,7 @@ public class ObtenerLoteReclamacionQueryHandler(
             where request.CentroId == null || centro.Id == request.CentroId
             where request.ClienteId == null || centro.ClienteId == request.ClienteId
             where request.TipoDocumentoIds == null || request.TipoDocumentoIds.Contains(tipoDocumento.Id)
-            join cliente in empresasContext.Empresas on centro.ClienteId equals cliente.Id
+            join cliente in clientesEmpresariales on centro.ClienteId equals cliente.Id
             select new
             {
                 cliente.Id,

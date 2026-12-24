@@ -10,6 +10,7 @@ using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Empresas;
 using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Reclamaciones;
@@ -160,17 +161,18 @@ public class PendientesDeReclamacionService(
             centrosContext.Centros
                 .Where(centro => centroId == null || centro.Id == centroId)
                 .Where(centro => clienteId == null || centro.ClienteId == clienteId),
-            tipoDocumentoIds, cancellationToken);
+            empresasContext.Empresas, tipoDocumentoIds, cancellationToken);
 
     public Task<IReadOnlyList<PendientesDeUnTitular>> ListarDeSeleccionParaClientesAsync(
         SeleccionDeReclamacion seleccion, IReadOnlyList<Guid>? tipoDocumentoIds, CancellationToken cancellationToken) =>
         ListarDeTrabajadoresAsync(
-            seleccion.Acotar(trabajadoresContext.Trabajadores), seleccion.Acotar(centrosContext.Centros), tipoDocumentoIds, cancellationToken);
+            seleccion.Acotar(trabajadoresContext.Trabajadores), seleccion.Acotar(centrosContext.Centros),
+            seleccion.AcotarClientesEmpresariales(empresasContext.Empresas), tipoDocumentoIds, cancellationToken);
 
-    /// <summary>El cálculo común: los Trabajadores y los Centros ya vienen acotados a lo pedido; el alcance se aplica aquí, siempre.</summary>
+    /// <summary>El cálculo común: los Trabajadores, los Centros y los Clientes empresariales ya vienen acotados a lo pedido; el alcance se aplica aquí, siempre.</summary>
     private async Task<IReadOnlyList<PendientesDeUnTitular>> ListarDeTrabajadoresAsync(
-        IQueryable<Trabajador> trabajadores, IQueryable<Centro> centros, IReadOnlyList<Guid>? tipoDocumentoIds,
-        CancellationToken cancellationToken)
+        IQueryable<Trabajador> trabajadores, IQueryable<Centro> centros, IQueryable<Empresa> clientesEmpresariales,
+        IReadOnlyList<Guid>? tipoDocumentoIds, CancellationToken cancellationToken)
     {
         var trabajadorIdsVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
         // Centros y Clientes empresariales por las extensiones: Comunicaciones llega aquí desde la macro de una respuesta
@@ -190,7 +192,7 @@ public class PendientesDeReclamacionService(
             join centro in centros on asignacion.CentroId equals centro.Id
             where centro.GestionCae != ModalidadGestionCae.SinGestionCae
             where clienteIdsVisibles == null || clienteIdsVisibles.Contains(centro.ClienteId)
-            join cliente in empresasContext.Empresas on centro.ClienteId equals cliente.Id
+            join cliente in clientesEmpresariales on centro.ClienteId equals cliente.Id
             select new Par(
                 trabajador.Id, trabajador.Nombre + " " + trabajador.Apellidos, centro.Id, centro.Nombre, cliente.Id, cliente.RazonSocial,
                 trabajador.TipoContratacion))
