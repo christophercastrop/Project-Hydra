@@ -141,6 +141,9 @@
   <data name="BotonAnadir" xml:space="preserve">
     <value>Añadir</value>
   </data>
+  <data name="BotonAnadirRequisito" xml:space="preserve">
+    <value>Añadir requisito</value>
+  </data>
   <data name="BotonEditar" xml:space="preserve">
     <value>Editar</value>
   </data>
@@ -311,6 +314,12 @@
   </data>
   <data name="ToleranciaSin" xml:space="preserve">
     <value>Sin tolerancia</value>
+  </data>
+  <data name="ToleranciaUnDia" xml:space="preserve">
+    <value>1 día</value>
+  </data>
+  <data name="ToleranciaUnDiaRotulada" xml:space="preserve">
+    <value>Tolerancia: 1 día</value>
   </data>
   <data name="ToleranciaDias" xml:space="preserve">
     <value>{0} días</value>

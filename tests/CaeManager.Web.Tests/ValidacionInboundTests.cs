@@ -940,6 +940,82 @@ public partial class ValidacionInboundTests : BunitContext
     }
 
     [Fact]
+    public async Task Tras_un_Deshacer_fallido_la_cuenta_atras_sigue_y_al_llegar_a_cero_cierra_el_aviso_una_vez()
+    {
+        var vencidos = 0;
+        IRenderedComponent<AvisoDeshacer>? cut = null;
+        cut = Render<AvisoDeshacer>(p => p.Add(a => a.Mensaje, "OK").Add(a => a.Segundos, 4).Add(a => a.Intervalo, TimeSpan.FromMilliseconds(250))
+            .Add(a => a.OnDeshacer, () => cut!.Instance.ReactivarAsync())
+            .Add(a => a.OnVencido, () => { vencidos++; }));
+
+        await cut.Find("button").ClickAsync(new());
+
+        vencidos.Should().Be(0, "la operación falló con tiempo por delante");
+        cut.Instance.Vencido.Should().BeFalse();
+        await cut.WaitForAssertionAsync(() => cut.Find("button").TextContent.Trim().Should().Be("Deshacer (0 s)"), TimeSpan.FromSeconds(10));
+        await cut.WaitForAssertionAsync(() => vencidos.Should().Be(1), TimeSpan.FromSeconds(10));
+        cut.Find("button").HasAttribute("disabled").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Si_el_plazo_vence_con_el_Deshacer_en_vuelo_el_aviso_espera_a_la_respuesta_para_cerrarse()
+    {
+        var vencidos = 0;
+        var respuesta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        IRenderedComponent<AvisoDeshacer>? cut = null;
+        cut = Render<AvisoDeshacer>(p => p.Add(a => a.Mensaje, "OK").Add(a => a.Segundos, 1).Add(a => a.Intervalo, TimeSpan.FromMilliseconds(500))
+            .Add(a => a.OnDeshacer, async () => { await respuesta.Task; await cut!.Instance.ReactivarAsync(); })
+            .Add(a => a.OnVencido, () => { vencidos++; }));
+
+        var pulsacion = cut.Find("button").ClickAsync(new());
+        await cut.WaitForAssertionAsync(() => cut.Find("button").TextContent.Trim().Should().Be("Deshacer (0 s)"), TimeSpan.FromSeconds(10));
+        vencidos.Should().Be(0, "la llamada sigue en vuelo: todavía puede salir bien");
+
+        respuesta.SetResult();
+        await pulsacion;
+
+        vencidos.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(false, "No se pudo deshacer el lote. Vuelve a intentarlo.")]
+    [InlineData(true, "No se pudo deshacer: ya ha pasado el plazo.")]
+    public async Task Si_deshacer_el_lote_falla_el_texto_solo_pide_reintentar_mientras_queda_plazo(bool venceEnVuelo, string esperado)
+    {
+        ComponentFactories.Add<AvisoDeshacer>(() => new AvisoConReloj(venceEnVuelo));
+        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(
+            Fila(IdA, "Aptitud médica", "Ana Pérez", "Montajes Ebro", ResultadoLectura.Correcto),
+            Fila(IdC, "Aptitud médica", "Marta Soler", "Montajes Ebro", ResultadoLectura.Correcto)));
+        _servicio.LotePendiente = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cut = Render<DocumentosPorValidar>();
+        CasillaDe(cut, "Ana Pérez").Change(true);
+        _servicio.Lote = RespuestaValidacion<LoteRegistrado>.Correcta(new LoteRegistrado(Guid.NewGuid(), 1, 1));
+        ConfirmarLote(cut);
+
+        var pulsacion = cut.Find(".avd button").ClickAsync(new());
+        await cut.WaitForAssertionAsync(() => _servicio.Llamadas.Should().Contain("deshacer lote"));
+        if (venceEnVuelo)
+            await cut.WaitForAssertionAsync(() => cut.Find(".avd button").TextContent.Trim().Should().Be("Deshacer (0 s)"), TimeSpan.FromSeconds(10));
+        _servicio.LotePendiente.SetResult(RespuestaValidacion<LoteRegistrado>.NoDisponible);
+        await pulsacion;
+
+        Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje).Should().Contain(esperado)
+            .And.NotContain(venceEnVuelo ? "No se pudo deshacer el lote. Vuelve a intentarlo." : "No se pudo deshacer: ya ha pasado el plazo.");
+        cut.FindAll(".avd").Should().HaveCount(venceEnVuelo ? 0 : 1);
+    }
+
+    /// <summary>El aviso con el reloj de la prueba: vence en medio segundo o no vence, sin esperar los diez segundos reales.</summary>
+    private sealed class AvisoConReloj(bool vence) : AvisoDeshacer
+    {
+        protected override void OnInitialized()
+        {
+            Segundos = vence ? 1 : 10;
+            Intervalo = vence ? TimeSpan.FromMilliseconds(500) : TimeSpan.FromMinutes(1);
+            base.OnInitialized();
+        }
+    }
+
+    [Fact]
     public async Task Con_un_veredicto_en_vuelo_no_se_navega_a_otro_documento()
     {
         _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(
@@ -1197,6 +1273,8 @@ public partial class ValidacionInboundTests : BunitContext
 
         public Task<AplicacionVeredicto> AplicarVencidoAsync(Guid veredictoId) => Task.FromResult(AplicacionVeredicto.Aplicado);
 
+        public TaskCompletionSource<RespuestaValidacion<LoteRegistrado>>? LotePendiente { get; set; }
+
         public List<IReadOnlyList<Guid>> IdsDeLote { get; } = [];
 
         public Task<RespuestaValidacion<LoteRegistrado>> ValidarLoteAsync(IReadOnlyList<Guid> documentoIds, CancellationToken cancellationToken = default)
@@ -1208,7 +1286,7 @@ public partial class ValidacionInboundTests : BunitContext
         public Task<RespuestaValidacion<LoteRegistrado>> DeshacerLoteAsync(Guid loteId, CancellationToken cancellationToken = default)
         {
             Llamadas.Add("deshacer lote");
-            return Task.FromResult(RespuestaValidacion<LoteRegistrado>.NoDisponible);
+            return LotePendiente?.Task ?? Task.FromResult(RespuestaValidacion<LoteRegistrado>.NoDisponible);
         }
     }
 }
