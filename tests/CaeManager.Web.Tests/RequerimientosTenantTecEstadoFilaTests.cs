@@ -202,8 +202,8 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
     [Fact]
     public void La_fila_marca_la_tabla_y_la_celda_de_la_accion_para_recolocarlas_en_movil()
     {
-        var cut = Pantalla(Fila(EstadoRequerimientoTec.PendienteDeSubir, VigenciaRequerimientoTec.SinVigencia)
-            with { Accion = AccionRequerimientoTec.Subir, AdmiteSubida = true });
+        var fila = Fila(EstadoRequerimientoTec.PendienteDeSubir, VigenciaRequerimientoTec.SinVigencia) with { Accion = AccionRequerimientoTec.Subir, AdmiteSubida = true };
+        var cut = Pantalla(fila);
 
         cut.Find("table").ClassList.Should().Contain("req-tabla");
         cut.Find("tbody tr td.req-accion button").TextContent.Trim().Should().Be("Subir documento");
