@@ -97,7 +97,41 @@ public class EncargoAdministracionComponentesTests : BunitContext
         var fila = cut.FindAll("[data-testid=encargo-vigente]").Should().ContainSingle("el retirado ya no gobierna nada").Subject;
         fila.TextContent.Should().Contain(Operador).And.Contain(Clausula).And.Contain("Vigente").And.Contain("Sin fecha de fin");
         cut.Markup.Should().NotContain("Operador CAE externo anterior");
-        cut.Markup.Should().Contain("administran por encargo").And.NotContain("es administrador de");
+        cut.Markup.Should().Contain("Deja constancia de la cláusula del contrato").And.NotContain("es administrador de");
+    }
+
+    /// <summary>
+    /// Desde la decisión de Chris del 2026-10-20 el encargo no da ni quita permisos: las personas del
+    /// Operador CAE externo con acceso entran con su perfil de origen, también el de Administrador.
+    /// </summary>
+    [Fact]
+    public void El_panel_no_niega_la_gestion_de_cuentas()
+    {
+        _mediator.Encargos = [Encargo()];
+
+        var panel = Render<EncargoAdministracionPanel>().Find("[data-testid=encargo-administracion]");
+
+        panel.TextContent.Should().Contain("No da ni quita acceso")
+            .And.Contain("El Operador CAE externo no puede registrar ni retirar este encargo.");
+        panel.TextContent.Should().NotContain("cuentas de Administrador");
+    }
+
+    /// <summary>
+    /// Retirar el encargo no quita el acceso de nadie. El Administrador del Tenant propietario no
+    /// revoca él mismo la autorización del Operador CAE externo: la pide a Soporte TALVEG.
+    /// </summary>
+    [Fact]
+    public async Task El_dialogo_de_retirar_no_promete_perdida_de_acceso_y_dice_a_quien_pedirla()
+    {
+        _mediator.Encargos = [Encargo()];
+        var cut = Render<EncargoAdministracionPanel>();
+
+        await cut.Find("[data-testid=encargo-retirar]").ClickAsync(new());
+
+        var mensaje = cut.FindComponent<DialogoConfirmacion>().Instance.Mensaje;
+        mensaje.Should().Contain($"Las personas de {Operador} conservan su acceso y su perfil.")
+            .And.Contain($"pide a Soporte TALVEG que retire la autorización de {Operador} como Operador CAE externo");
+        mensaje.Should().NotContain("volverán a entrar").And.NotContain("dejan de ver");
     }
 
     /// <summary>
