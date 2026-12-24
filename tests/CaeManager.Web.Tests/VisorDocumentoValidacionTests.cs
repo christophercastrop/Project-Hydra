@@ -126,16 +126,16 @@ public class VisorDocumentoValidacionTests : BunitContext
         cut.Find("[role=alert]").TextContent.Should().Be(NoSeHaPodido);
     }
 
-    /// <summary>«Ver certificado» deja de existir al pulsarlo: el foco pasa a lo que ocupa su sitio, también si no se puede mostrar.</summary>
+    /// <summary>«Ver certificado» deja de existir al pulsarlo: el foco pasa a la raíz, que no cambia con el estado.</summary>
     [Fact]
-    public void Si_el_certificado_no_se_puede_mostrar_el_foco_va_al_aviso()
+    public void El_foco_no_se_pierde_aunque_el_certificado_no_se_pueda_mostrar()
     {
         JSInterop.SetupModule("./js/visor-validacion-inbound.js").Setup<bool>("sinLectorDePdf").SetResult(true);
         var cut = Visor(esCertificado: true);
 
         cut.Find("button").Click();
 
-        cut.Find("[role=alert]").GetAttribute("tabindex").Should().Be("-1");
+        cut.Find("[role=alert]").Closest(".vdv")!.GetAttribute("tabindex").Should().Be("-1");
         JSInterop.VerifyFocusAsyncInvoke();
     }
 

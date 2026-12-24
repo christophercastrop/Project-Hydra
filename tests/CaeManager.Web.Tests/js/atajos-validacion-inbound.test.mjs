@@ -33,7 +33,11 @@ function escenaTeclado(t) {
     const documentoAnterior = globalThis.document;
     globalThis.document = {
         addEventListener: (tipo, manejar, captura) => oyentes.push({ tipo, manejar, captura: !!captura }),
-        removeEventListener: (tipo, manejar) => oyentes.splice(oyentes.findIndex((o) => o.tipo === tipo && o.manejar === manejar), 1),
+        // Como el navegador: sin la misma fase no se quita nada.
+        removeEventListener: (tipo, manejar, captura) => {
+            const i = oyentes.findIndex((o) => o.tipo === tipo && o.manejar === manejar && o.captura === !!captura);
+            if (i >= 0) oyentes.splice(i, 1);
+        },
         querySelectorAll: () => [],
     };
     t.after(() => {
