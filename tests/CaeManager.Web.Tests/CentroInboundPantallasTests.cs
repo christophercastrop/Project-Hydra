@@ -337,6 +337,7 @@ public class CentroInboundPantallasTests : BunitContext
         filas.Should().HaveCount(3);
         filas[0].Should().Contain("Pilar Sanjuán Aznar").And.Contain("No apto para el acceso").And.Contain("No puede entrar hoy").And.Contain("Certificado de aptitud");
         filas[1].Should().Contain("Iván Bescós Lacasa").And.Contain("Vencido · en tolerancia").And.Contain("Puede entrar hoy");
+        cut.FindAll("tbody tr")[1].QuerySelector(".badge-tolerancia").Should().NotBeNull("«en tolerancia» lleva su tono propio, no el de «por vencer»");
         filas[2].Should().Contain("Javier Lasheras Pueyo").And.Contain("Apto para el acceso")
             .And.Contain("Sin requisitos que impidan la entrada", "pueden faltar requisitos no bloqueantes");
         cut.Markup.Should().Contain("***4512**");
