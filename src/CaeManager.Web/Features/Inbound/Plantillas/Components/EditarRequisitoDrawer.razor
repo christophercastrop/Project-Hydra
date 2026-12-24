@@ -227,10 +227,9 @@
     @if (AdmiteEquivalencias)
     {
         <div class="campo">
-            <span class="cfg-etq">@Textos["CampoEquivalencias"]</span>
-            <p class="cfg-ayuda">@Textos["EquivalenciasAyuda", AtributosRequisito.MaximoEquivalencias]</p>
-            <CampoTextarea Valor="@_equivalencias" ValorChanged="v => { _equivalencias = v; _errores.Remove(CampoEquivalencias); }" Filas="3"
+            <CampoTextarea Etiqueta="@Textos["CampoEquivalencias"]" Valor="@_equivalencias" ValorChanged="v => { _equivalencias = v; _errores.Remove(CampoEquivalencias); }" Filas="3"
                            MensajeError="@ErrorDe(CampoEquivalencias)" />
+            <p class="cfg-ayuda">@Textos["EquivalenciasAyuda", AtributosRequisito.MaximoEquivalencias]</p>
         </div>
     }
 
@@ -277,10 +276,9 @@
     </div>
 
     <div class="campo">
-        <span class="cfg-etq">@Textos["CampoCriterio"]</span>
-        <p class="cfg-ayuda">@Textos["CriterioAyuda"]</p>
-        <CampoTextarea Valor="@_criterio" ValorChanged="v => { _criterio = v; _errores.Remove(CampoCriterio); }" Filas="5"
+        <CampoTextarea Etiqueta="@Textos["CampoCriterio"]" Valor="@_criterio" ValorChanged="v => { _criterio = v; _errores.Remove(CampoCriterio); }" Filas="5"
                        MensajeError="@ErrorDe(CampoCriterio)" />
+        <p class="cfg-ayuda">@Textos["CriterioAyuda"]</p>
         <span class="cfg-cont cifras">@_criterio.Length / @AtributosRequisito.LongitudMaximaCriterio</span>
     </div>
 
