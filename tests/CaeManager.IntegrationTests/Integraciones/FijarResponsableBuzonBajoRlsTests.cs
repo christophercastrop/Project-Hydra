@@ -292,7 +292,76 @@ public class FijarResponsableBuzonBajoRlsTests : IAsyncLifetime
         (await IngerirPorWhatsAppAsync(sinElegibles, "222")).Should().BeNull("nadie del grupo puede atenderla y el mensaje entra igual");
     }
 
-    /// <summary>Los datos que cambian son de la línea, que no lleva versión; la que se compara y se renueva es la de su conexión.</summary>
+    /// <summary>
+    /// La cuenta de un Operador CAE externo no es del Tenant de la línea: sin usuario en el contexto, RLS solo la deja leer por
+    /// su delegación. Con ella vigente y cartera sobre el Tenant entero atiende, también una conversación sin Cliente
+    /// empresarial; desactivada la delegación, no. El Gestor CAE propio sin cartera no atiende ninguna de las dos.
+    /// </summary>
+    [Fact]
+    public async Task La_ingesta_de_WhatsApp_sin_usuario_asigna_bajo_RLS_a_un_Gestor_CAE_de_un_Operador_CAE_externo_con_delegacion_vigente()
+    {
+        var (externo, delegacion) = await SembrarGestorDeOperadorExternoAsync();
+        Guid conCliente, sinCliente, trasDesactivarla;
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            var clienteEmpresarial = await _propietario.ConexionesIntegracion.Where(c => c.Id == _buzonPropio)
+                .Select(c => c.ClienteId).SingleAsync();
+            conCliente = await SembrarLineaAsync("444", clienteEmpresarial, _gestorSinCartera, externo);
+            sinCliente = await SembrarLineaAsync("555", null, _gestorSinCartera, externo);
+            trasDesactivarla = await SembrarLineaAsync("666", null, _gestorSinCartera, externo);
+        }
+
+        (await IngerirPorWhatsAppAsync(conCliente, "444")).Should().Be(externo);
+        (await IngerirPorWhatsAppAsync(sinCliente, "555")).Should().Be(externo);
+
+        delegacion.Desactivar();
+        await _propietario.SaveChangesAsync();
+        (await IngerirPorWhatsAppAsync(trasDesactivarla, "666")).Should().BeNull();
+    }
+
+    private async Task<(Guid Gestor, DelegacionTenant Delegacion)> SembrarGestorDeOperadorExternoAsync()
+    {
+        var operador = new Tenant("Operador CAE externo de prueba");
+        _propietario.Tenants.Add(operador);
+        await _propietario.SaveChangesAsync();
+
+        var gestor = Guid.NewGuid();
+        var rol = await _propietario.Roles.AsNoTracking().Where(r => r.Name == Roles.GestorCae).Select(r => r.Id).SingleAsync();
+        _propietario.Users.Add(new ApplicationUser
+        {
+            Id = gestor,
+            TenantId = operador.Id,
+            UserName = $"{gestor:N}@caemanager.local",
+            NormalizedUserName = $"{gestor:N}@CAEMANAGER.LOCAL",
+            Email = $"{gestor:N}@caemanager.local",
+            NormalizedEmail = $"{gestor:N}@CAEMANAGER.LOCAL",
+            NombreCompleto = "Gestor CAE del Operador CAE externo",
+            EmailConfirmed = true,
+            SecurityStamp = Guid.NewGuid().ToString(),
+            ConcurrencyStamp = Guid.NewGuid().ToString(),
+        });
+        _propietario.UserRoles.Add(new IdentityUserRole<Guid> { UserId = gestor, RoleId = rol });
+        var delegacion = new DelegacionTenant(operador.Id, _tenantSesion);
+        _propietario.DelegacionesTenant.Add(delegacion);
+        _propietario.AsignacionesOperadorDelegadoConRevocadas.Add(new AsignacionOperadorDelegado(delegacion.Id, gestor, Roles.GestorCae));
+        await _propietario.SaveChangesAsync();
+
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenantSesion);
+        var ahora = DateTime.UtcNow;
+        var operacion = AsignacionOperacion.Externa(
+            _tenantSesion, operador.Id, ServicioCae.Outbound, AmbitoAsignacion.Universal, ahora, null, ahora);
+        OperacionExternaAmparada.Agregar(_propietario, operacion, delegacion);
+        _propietario.AsignacionesCartera.Add(AsignacionCartera.Externa(
+            operacion, gestor, Roles.GestorCae, AmbitoAsignacion.Universal, ahora, null, ahora));
+        await _propietario.SaveChangesAsync();
+        return (gestor, delegacion);
+    }
+
+    /// <summary>
+    /// Los datos que cambian son de la línea, que no lleva versión; la que se compara y se renueva es la de su conexión. Cada
+    /// edición conserva a quien ya estaba y añade a alguien distinto: ninguna toca una fila de la otra, así que solo pueden
+    /// chocar por esa versión.
+    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -326,10 +395,11 @@ public class FijarResponsableBuzonBajoRlsTests : IAsyncLifetime
 
         (await _propietario.LineasWhatsApp.IgnoreQueryFilters().AsNoTracking().Where(l => l.ConexionIntegracionId == conexionId)
                 .SelectMany(l => l.MiembrosPool).Select(m => m.UsuarioId).ToListAsync())
-            .Should().Equal(_gestorConCartera);
+            .Should().BeEquivalentTo([_gestorSinCartera, _gestorConCartera]);
     }
 
-    private async Task<Result> EditarLineaAsync(CaeManagerDbContext runtime, Guid conexionId, Guid version, Guid miembro)
+    /// <summary>Conserva a quien sembró la prueba y añade a <paramref name="nuevo"/>.</summary>
+    private async Task<Result> EditarLineaAsync(CaeManagerDbContext runtime, Guid conexionId, Guid version, Guid nuevo)
     {
         var lineaId = await runtime.LineasWhatsApp.AsNoTracking()
             .Where(l => l.ConexionIntegracionId == conexionId).Select(l => l.Id).SingleAsync();
@@ -341,7 +411,7 @@ public class FijarResponsableBuzonBajoRlsTests : IAsyncLifetime
                 new LineaWhatsAppRepository(runtime), new ConexionIntegracionRepository(runtime), directorio, ActorAdministrador(), runtime)
             .Handle(
                 new ActualizarLineaWhatsAppCommand(
-                    lineaId, version, null, ModoAsignacionLinea.PoolInbound, null, [miembro], null),
+                    lineaId, version, null, ModoAsignacionLinea.PoolInbound, null, [_gestorSinCartera, nuevo], null),
                 CancellationToken.None);
     }
 

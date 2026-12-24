@@ -38,7 +38,10 @@ public class EdicionDeUnaLineaDeWhatsAppEnDosCircuitosTests : HiloReasignadoEnOt
         (await LeerMiembrosAsync(lineaId)).Should().BeEquivalentTo([_primero, _segundo]);
     }
 
-    /// <summary>La otra persona guarda entre la comparación y la escritura: lo detecta la base, no la comparación.</summary>
+    /// <summary>
+    /// La otra persona guarda entre la comparación y la escritura: lo detecta la base, no la comparación. Cada una añade a
+    /// alguien distinto y ninguna toca una fila de la otra, así que solo pueden chocar por la versión de la conexión.
+    /// </summary>
     [Fact]
     public async Task Dos_ediciones_a_la_vez_no_se_guardan_las_dos()
     {
@@ -50,14 +53,14 @@ public class EdicionDeUnaLineaDeWhatsAppEnDosCircuitosTests : HiloReasignadoEnOt
             if (seCruzo) return;
             seCruzo = true;
             await using var otro = CrearContexto(_tenant);
-            (await EditarAsync(otro, lineaId, versionDePartida, _segundo)).EsExitoso.Should().BeTrue();
+            (await EditarAsync(otro, lineaId, versionDePartida, _primero, _segundo)).EsExitoso.Should().BeTrue();
         })], []);
 
-        await FluentActions.Awaiting(() => EditarAsync(circuito, lineaId, versionDePartida, _tercero))
+        await FluentActions.Awaiting(() => EditarAsync(circuito, lineaId, versionDePartida, _primero, _tercero))
             .Should().ThrowAsync<DbUpdateConcurrencyException>("ConcurrenciaBehavior la traduce al mismo aviso");
 
         seCruzo.Should().BeTrue("control del instrumento");
-        (await LeerMiembrosAsync(lineaId)).Should().BeEquivalentTo([_segundo]);
+        (await LeerMiembrosAsync(lineaId)).Should().BeEquivalentTo([_primero, _segundo]);
     }
 
     [Fact]
