@@ -24,8 +24,10 @@ public class IngestaWebhookWhatsAppServiceTests
     private readonly EmpresaRepositorioFalso _clientes = new();
     private readonly WhatsAppCloudApiClientFalso _whatsApp = new();
     private readonly UnitOfWorkFalso _unitOfWork = new();
-    private readonly DescarteCambiosPendientesFalso _descarte = new();
+    private readonly DescarteCambiosPendientesFalso _descarte;
     private readonly EventoWebhookRepositorioFalso _eventos = new();
+
+    public IngestaWebhookWhatsAppServiceTests() => _descarte = new(_conversaciones);
 
     private IngestaWebhookWhatsAppService CrearServicio(IUnitOfWork? unitOfWork = null) =>
         new(_conexiones, _lineas, _conversaciones, _contactos, _clientes, _whatsApp,
@@ -168,19 +170,26 @@ public class IngestaWebhookWhatsAppServiceTests
     /// WhatsApp y solo falla el guardado posterior, el evento se admite
     /// como procesado — reintentarlo reenviaría el auto-mensaje duplicado.
     /// </summary>
-    [Fact]
-    public async Task Un_fallo_al_registrar_el_auto_triage_ya_enviado_no_hace_fallar_el_evento()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_fallo_al_registrar_el_auto_triage_ya_enviado_no_hace_fallar_el_evento(bool sinWamid)
     {
+        _whatsApp.SinWamid = sinWamid;
+        var guardado = new UnitOfWorkFallaAlSegundoGuardadoFalso(_conversaciones);
         var conexion = CrearLinea(ModoAsignacionLinea.PoolInbound, pool: [Guid.NewGuid()], mensajeAutoTriage: "¿Empresa?");
         ConfigurarNotificacion([MensajeTexto("wamid.1")]);
 
         var evento = new EventoWebhook(conexion.Id, "{}");
-        await CrearServicio(new UnitOfWorkFallaAlSegundoGuardadoFalso()).ProcesarAsync(evento, CancellationToken.None);
+        await CrearServicio(guardado).ProcesarAsync(evento, CancellationToken.None);
 
         _whatsApp.EnviosRealizados.Should().ContainSingle("el auto-mensaje ya salió de verdad por WhatsApp");
         evento.Estado.Should().Be(EstadoEventoWebhook.Completado, "un reintento reenviaría el auto-triage duplicado");
         _descarte.VecesDescartado.Should().Be(1);
         _eventos.IntentosAlVolverASeguir.Should().ContainSingle();
+        guardado.Llamadas.Should().Be(3, "el entrante, el registro que falla y su repetición");
+        _conversaciones.Conversaciones.Should().ContainSingle().Which.Mensajes.Where(m => m.Direccion == DireccionMensaje.Saliente)
+            .Should().ContainSingle().Which.MensajeExternoId.Should().Be(sinWamid ? null : "wamid.enviado-1");
     }
 
     private sealed class UnitOfWorkQueFallaFalso : IUnitOfWork
@@ -189,16 +198,18 @@ public class IngestaWebhookWhatsAppServiceTests
             throw new InvalidOperationException("Fallo simulado de guardado.");
     }
 
-    private sealed class UnitOfWorkFallaAlSegundoGuardadoFalso : IUnitOfWork
+    private sealed class UnitOfWorkFallaAlSegundoGuardadoFalso(ConversacionRepositorioFalso conversaciones) : IUnitOfWork
     {
-        private int _llamadas;
+        public int Llamadas { get; private set; }
 
-        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {
-            _llamadas++;
-            if (_llamadas == 2)
+            Llamadas++;
+            if (Llamadas == 2)
                 throw new InvalidOperationException("Fallo simulado de guardado.");
-            return Task.FromResult(1);
+            foreach (var conversacion in conversaciones.Conversaciones)
+                await conversaciones.ObtenerActualPorIdAsync(conversacion.Id, cancellationToken); // fija qué mensajes constan.
+            return 1;
         }
     }
 

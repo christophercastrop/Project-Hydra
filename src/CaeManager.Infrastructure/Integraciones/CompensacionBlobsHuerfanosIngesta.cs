@@ -50,12 +50,7 @@ internal static class CompensacionBlobsHuerfanosIngesta
         if (archivosGuardados.Count == 0)
             return;
 
-        // La clase 23 de SQLSTATE identifica un rechazo por integridad.
-        // Una desconexión o cancelación puede dejar un commit en curso.
-        var guardadoRechazado = falloGuardado is DbUpdateConcurrencyException
-            || (falloGuardado is DbUpdateException { InnerException: PostgresException postgres }
-                && postgres.SqlState.StartsWith("23", StringComparison.Ordinal));
-        if (!guardadoRechazado)
+        if (!EsRechazoCierto(falloGuardado))
         {
             AvisarConservacion(logger, evento.Id, "ResultadoGuardadoIncierto", archivosGuardados.Count);
             return;
@@ -63,6 +58,13 @@ internal static class CompensacionBlobsHuerfanosIngesta
 
         await EliminarNoReferenciadosAsync(evento, archivosGuardados, ambitoFactory, logger);
     }
+
+    /// <summary>
+    /// La clase 23 de SQLSTATE identifica un rechazo por integridad. Una desconexión o cancelación puede dejar un commit en curso.
+    /// </summary>
+    private static bool EsRechazoCierto(Exception falloGuardado) => falloGuardado is DbUpdateConcurrencyException
+        || (falloGuardado is DbUpdateException { InnerException: PostgresException postgres }
+            && postgres.SqlState.StartsWith("23", StringComparison.Ordinal));
 
     /// <summary>
     /// La ingesta de un correo se cortó (apagado o excepción) antes de su único guardado: consta que no se guardó nada, sea
@@ -88,15 +90,17 @@ internal static class CompensacionBlobsHuerfanosIngesta
     }
 
     /// <summary>
-    /// La ingesta de WhatsApp falló a mitad y descartó lo que no había guardado; el fallo del evento sí se guardó. Se borra lo
-    /// que ningún mensaje guardado use, salvo que <paramref name="falloDelGuardadoPrevio"/> deje la duda de si se confirmó.
+    /// La ingesta de WhatsApp descartó lo que no había guardado: falló algún mensaje, o chocó un guardado previo y se repite. Se
+    /// borra lo que ningún mensaje guardado use, salvo que alguno de <paramref name="fallosDeGuardadosPrevios"/> deje la duda de
+    /// si se confirmó.
     /// </summary>
     public static async Task CompensarWhatsAppDescartadoAsync(
-        EventoWebhook evento, IReadOnlyList<string> archivosGuardados, Exception? falloDelGuardadoPrevio,
+        EventoWebhook evento, IReadOnlyList<string> archivosGuardados, IReadOnlyList<Exception> fallosDeGuardadosPrevios,
         IServiceScopeFactory ambitoFactory, ILogger logger)
     {
-        if (falloDelGuardadoPrevio is not null)
-            await CompensarGuardadoFallidoAsync(evento, archivosGuardados, falloDelGuardadoPrevio, ambitoFactory, logger);
+        var incierto = fallosDeGuardadosPrevios.FirstOrDefault(f => !EsRechazoCierto(f));
+        if (incierto is not null)
+            await CompensarGuardadoFallidoAsync(evento, archivosGuardados, incierto, ambitoFactory, logger);
         else if (archivosGuardados.Count > 0)
             await EliminarNoReferenciadosAsync(evento, archivosGuardados, ambitoFactory, logger);
     }

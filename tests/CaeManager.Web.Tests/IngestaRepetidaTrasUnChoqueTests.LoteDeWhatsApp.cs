@@ -1,5 +1,6 @@
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
+using CaeManager.Infrastructure.Integraciones;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -12,6 +13,10 @@ namespace CaeManager.Web.Tests;
 /// </summary>
 public partial class IngestaRepetidaTrasUnChoqueTests
 {
+    private const string GuardadoSinAdjunto = "se guardó sin su adjunto";
+
+    private readonly List<string> _trazasDeLaIngesta = [];
+
     [Fact]
     public async Task Si_falla_el_segundo_mensaje_de_WhatsApp_no_se_guarda_nada_a_medias_y_al_retomarlo_entran_enteros()
     {
@@ -127,6 +132,80 @@ public partial class IngestaRepetidaTrasUnChoqueTests
         _avisosDeWhatsApp.Should().Be(2);
         Meta.Aceptados.Should().Be(1);
     }
+
+    [Fact]
+    public async Task Si_el_primer_mensaje_de_WhatsApp_falla_siempre_el_siguiente_entra_y_del_primero_queda_su_texto()
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: false);
+        Meta.LlegaOtroDocumento = true;
+        Meta.AlDescargarElPrimero = () => throw new InvalidOperationException("Falla la descarga.");
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(EstadoEventoWebhook.Pendiente, Intentos: 1, Entrantes: 0, Salientes: 0, Adjuntos: 0));
+
+        for (var intentos = 2; intentos < EventoWebhook.MaximoIntentos; intentos++)
+        {
+            await RetomarElDeWhatsAppAsync(yaNoFalla: false);
+
+            (await LeerIngestaAsync()).Should().Be(new Ingesta(EstadoEventoWebhook.Pendiente, intentos, Entrantes: 1, Salientes: 0, Adjuntos: 1));
+            _avisosDeWhatsApp.Should().Be(1, "del segundo, una sola vez");
+        }
+        _trazasDeLaIngesta.Should().NotContain(t => t.Contains(GuardadoSinAdjunto));
+
+        await RetomarElDeWhatsAppAsync(yaNoFalla: false);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(
+            EstadoEventoWebhook.DescartadoDefinitivo, EventoWebhook.MaximoIntentos, Entrantes: 2, Salientes: 0, Adjuntos: 1));
+        _avisosDeWhatsApp.Should().Be(2);
+        _almacen.Subidas.Should().ContainSingle();
+        _almacen.Borradas.Should().BeEmpty();
+        _trazasDeLaIngesta.Should().ContainSingle(t => t.Contains(GuardadoSinAdjunto));
+    }
+
+    [Fact]
+    public async Task En_el_ultimo_intento_queda_el_mensaje_que_falla_sin_adjunto_ni_respuesta_automatica()
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: true);
+        await using (var contexto = CrearContexto(_tenant))
+            await contexto.EventosWebhook.ExecuteUpdateAsync(s => s.SetProperty(e => e.Intentos, EventoWebhook.MaximoIntentos - 1));
+        Meta.AlDescargarElPrimero = () => throw new InvalidOperationException("Falla la descarga.");
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(
+            EstadoEventoWebhook.DescartadoDefinitivo, EventoWebhook.MaximoIntentos, Entrantes: 1, Salientes: 0, Adjuntos: 0));
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.Mensajes.SingleAsync()).CuerpoHtml.Should().Contain("informe.pdf");
+        _avisosDeWhatsApp.Should().Be(1);
+        Meta.Aceptados.Should().Be(0);
+        _trazasDeLaIngesta.Should().ContainSingle(t => t.Contains(GuardadoSinAdjunto));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_choca_el_guardado_de_un_mensaje_se_repite_sin_gastar_un_intento_hasta_el_tope(bool chocaSiempre)
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: false);
+        await using (var contexto = CrearContexto(_tenant))
+            await contexto.EventosWebhook.ExecuteUpdateAsync(s => s.SetProperty(e => e.Intentos, 1));
+        Meta.LlegaOtroDocumento = true;
+        Meta.AlDescargarElPrimero = () =>
+        {
+            if (chocaSiempre || Meta.Recibidos == 1)
+                CambiarElHilo();
+        };
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        Meta.Recibidos.Should().Be(chocaSiempre ? IngestaWebhookHostedService.MaximoIngestasPorChoque : 2);
+        (await LeerIngestaAsync()).Should().Be(chocaSiempre
+            ? new Ingesta(EstadoEventoWebhook.Pendiente, Intentos: 2, Entrantes: 1, Salientes: 0, Adjuntos: 1)
+            : new Ingesta(EstadoEventoWebhook.Completado, Intentos: 1, Entrantes: 2, Salientes: 0, Adjuntos: 2));
+        _avisosDeWhatsApp.Should().Be(chocaSiempre ? 1 : 2);
+        _almacen.Borradas.Should().HaveCount(chocaSiempre ? 3 : 1, "los archivos del mensaje que chocó");
+    }
+
+    private void CambiarElHilo() => CambiarElHiloAsync().GetAwaiter().GetResult();
 
     private void FallaAlDescargarElSegundo()
     {

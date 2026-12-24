@@ -49,7 +49,7 @@ public class CompensacionWhatsAppBajoRlsTests
             FalloGuardado.ConfirmacionIncierta => new TimeoutException("Resultado del guardado final incierto tras subir huerfano.pdf."),
             FalloGuardado.Integridad => new DbUpdateException("Guardado final rechazado por integridad.",
                 new PostgresException("Restricción de prueba.", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation)),
-            FalloGuardado.Intermedio => new DbUpdateConcurrencyException("Guardado intermedio rechazado tras subir confirmado.pdf."),
+            FalloGuardado.Intermedio => new DbUpdateException("Guardado intermedio rechazado tras subir confirmado.pdf."),
             _ => new DbUpdateConcurrencyException("Guardado final rechazado por concurrencia."),
         };
         await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, serviciosAdicionales: servicios =>

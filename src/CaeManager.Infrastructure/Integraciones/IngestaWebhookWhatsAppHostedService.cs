@@ -167,6 +167,7 @@ public class IngestaWebhookWhatsAppHostedService(
                 }
 
                 var ingesta = ambito.ServiceProvider.GetRequiredService<IngestaWebhookWhatsAppService>();
+                ingesta.SeRepiteSiChoca = ingestasDelEvento < IngestaWebhookHostedService.MaximoIngestasPorChoque;
                 IReadOnlyList<MensajeWhatsAppRecibidoEvent> avisos;
                 try
                 {
@@ -185,6 +186,18 @@ public class IngestaWebhookWhatsAppHostedService(
                     CompensacionBlobsHuerfanosIngesta.ConservarWhatsAppCortado(evento, ingesta.ArchivosGuardados, logger);
                     await PublicarAvisosAsync(ambito.ServiceProvider, ingesta.AvisosGuardados);
                     throw new OperationCanceledException(stoppingToken);
+                }
+                catch (Exception ex) when (ingesta.EsChoqueRepetible(ex))
+                {
+                    // Chocó un guardado previo: se repite como cuando choca el final, con el mismo tope y sin gastar un intento.
+                    await CompensacionBlobsHuerfanosIngesta.CompensarWhatsAppDescartadoAsync(
+                        evento, ingesta.ArchivosGuardados, ingesta.FallosDeGuardadosPrevios, ambitoFactory, logger);
+                    await PublicarAvisosAsync(ambito.ServiceProvider, ingesta.AvisosGuardados);
+                    logger.LogWarning(
+                        "Un guardado previo del evento de webhook de WhatsApp {EventoId} chocó con un cambio simultáneo (ingesta {Ingesta} de {Maximo}); se repite.",
+                        evento.Id, ingestasDelEvento, IngestaWebhookHostedService.MaximoIngestasPorChoque);
+                    eventoQueChoco = evento.Id;
+                    continue;
                 }
                 catch (Exception ex)
                 {
@@ -242,7 +255,7 @@ public class IngestaWebhookWhatsAppHostedService(
                 // La ingesta falló y descartó lo que no había guardado: sus archivos no los usa ningún mensaje.
                 if (evento.Estado != EstadoEventoWebhook.Completado)
                     await CompensacionBlobsHuerfanosIngesta.CompensarWhatsAppDescartadoAsync(
-                        evento, ingesta.ArchivosGuardados, ingesta.FalloDelGuardadoPrevio, ambitoFactory, logger);
+                        evento, ingesta.ArchivosGuardados, ingesta.FallosDeGuardadosPrevios, ambitoFactory, logger);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

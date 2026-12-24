@@ -1459,6 +1459,7 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
     /// <summary>El registro de la propia ingesta, que falla si se le pide: es lo primero que hace al anotar un fallo del evento.</summary>
     private void AlRegistrarLaIngesta(LogLevel nivel, string texto)
     {
+        _trazasDeLaIngesta.Add(texto);
         if (_noSePuedeAnotarElFallo && _parada.IsCancellationRequested)
             throw new InvalidOperationException("No se puede anotar el fallo.");
     }
@@ -1837,6 +1838,9 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
         /// <summary>Al descargar el segundo documento, con el primero ya ingerido y sin guardar.</summary>
         public Action? AlDescargarElSegundo { get; set; }
 
+        /// <summary>Al descargar el primero, con su conversación ya leída.</summary>
+        public Action? AlDescargarElPrimero { get; set; }
+
         private NotificacionWhatsAppDto Recibir()
         {
             Recibidos++;
@@ -1854,6 +1858,8 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
         {
             if (mediaId == "media-2")
                 AlDescargarElSegundo?.Invoke();
+            else
+                AlDescargarElPrimero?.Invoke();
             return Task.FromResult(Result.Exito(new MediaDescargadoWhatsAppDto([1], "application/pdf")));
         }
 

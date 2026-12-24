@@ -4,6 +4,7 @@ using CaeManager.Application.Comunicaciones.Eventos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Application.Integraciones;
@@ -48,9 +49,12 @@ public class IngestaWebhookWhatsAppService(
     /// <summary>Uno para registrar la respuesta automática y otro, con la conversación recién leída, por si alguien la cambió.</summary>
     private const int MaximoRegistrosDeLaRespuesta = 2;
 
+    private const string FalloDeLaIngesta = "No se pudo procesar el evento de webhook de WhatsApp.";
+
     private readonly List<string> _archivosGuardados = [];
     private readonly List<MensajeWhatsAppRecibidoEvent> _avisosPorGuardar = [];
     private readonly List<MensajeWhatsAppRecibidoEvent> _avisosGuardados = [];
+    private readonly List<Exception> _fallosDeGuardadosPrevios = [];
 
     /// <summary>
     /// Claves exclusivas de este intento, incluidas las que pudieron quedar referenciadas en un guardado
@@ -71,16 +75,29 @@ public class IngestaWebhookWhatsAppService(
     /// </summary>
     public IReadOnlyList<MensajeWhatsAppRecibidoEvent> AvisosGuardados => _avisosGuardados;
 
-    /// <summary>El fallo del guardado previo al final, si lo hubo: puede no saberse si llegó a confirmarse.</summary>
-    public Exception? FalloDelGuardadoPrevio { get; private set; }
+    /// <summary>Los fallos de los guardados previos al final: de alguno puede no saberse si llegó a confirmarse.</summary>
+    public IReadOnlyList<Exception> FallosDeGuardadosPrevios => _fallosDeGuardadosPrevios;
+
+    /// <summary>Quien la llama repetirá la ingesta entera si un guardado previo al final choca con un cambio simultáneo.</summary>
+    public bool SeRepiteSiChoca { get; set; }
+
+    /// <summary>
+    /// Si <paramref name="fallo"/>, que sale de <see cref="ProcesarAsync"/> sin anotarse en el evento, es de los que se repiten.
+    /// Como al chocar el guardado final, no lo es si ya se intentó la respuesta automática.
+    /// </summary>
+    public bool EsChoqueRepetible(Exception fallo) =>
+        SeRepiteSiChoca && !RespuestaAutomaticaIntentada
+        && fallo is DbUpdateConcurrencyException && _fallosDeGuardadosPrevios.Contains(fallo);
 
     public async Task<IReadOnlyList<MensajeWhatsAppRecibidoEvent>> ProcesarAsync(
         EventoWebhook evento, CancellationToken cancellationToken)
     {
         try
         {
-            await IngerirNotificacionAsync(evento, cancellationToken);
-            evento.MarcarProcesado();
+            if (await IngerirNotificacionAsync(evento, cancellationToken))
+                evento.MarcarProcesado();
+            else
+                evento.RegistrarFallo(FalloDeLaIngesta);
             return [.. _avisosGuardados, .. _avisosPorGuardar];
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -89,13 +106,13 @@ public class IngestaWebhookWhatsAppService(
             // IngestaWebhookService.ProcesarAsync para el mismo razonamiento.
             throw;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!EsChoqueRepetible(ex))
         {
             logger.LogWarning("Fallo procesando el evento de webhook de WhatsApp {EventoId} (intento {Intento}). {Diagnostico}",
                 evento.Id, evento.Intentos + 1, DiagnosticoExcepcion.Describir(ex));
             // Un mensaje a medias guardado con su wamid no se completaría nunca: el reintento lo saltaría.
             SoltarLoNoGuardado(evento);
-            evento.RegistrarFallo("No se pudo procesar el evento de webhook de WhatsApp.");
+            evento.RegistrarFallo(FalloDeLaIngesta);
             return _avisosGuardados;
         }
     }
@@ -104,6 +121,7 @@ public class IngestaWebhookWhatsAppService(
     {
         descarteCambios.DescartarCambiosPendientes();
         eventoRepositorio.VolverASeguir(evento);
+        _avisosPorGuardar.Clear();
     }
 
     /// <summary>Un guardado previo al final. No atiende al apagado: lo que confirma tiene que constar también aquí.</summary>
@@ -115,7 +133,7 @@ public class IngestaWebhookWhatsAppService(
         }
         catch (Exception ex)
         {
-            FalloDelGuardadoPrevio = ex;
+            _fallosDeGuardadosPrevios.Add(ex);
             throw;
         }
 
@@ -123,36 +141,79 @@ public class IngestaWebhookWhatsAppService(
         _avisosPorGuardar.Clear();
     }
 
-    private async Task IngerirNotificacionAsync(
+    /// <summary>Devuelve si se ingirieron enteros todos los mensajes.</summary>
+    private async Task<bool> IngerirNotificacionAsync(
         EventoWebhook evento, CancellationToken cancellationToken)
     {
         var conexion = await conexionRepositorio.ObtenerPorIdAsync(evento.ConexionIntegracionId, cancellationToken);
         if (conexion is null || conexion.Estado != EstadoConexionIntegracion.Habilitada)
-            return; // la línea se deshabilitó entre medias — se descarta sin reintentar.
+            return true; // la línea se deshabilitó entre medias — se descarta sin reintentar.
 
         var linea = await lineaRepositorio.ObtenerPorConexionAsync(conexion.Id, cancellationToken);
         if (linea is null)
-            return;
+            return true;
 
         var notificacion = whatsAppClient.ExtraerNotificacion(evento.PayloadCrudo, linea.PhoneNumberId);
 
+        var enteros = true;
         foreach (var mensaje in notificacion.Mensajes)
         {
-            // Si este evento ya falló, cada mensaje entero se guarda antes de seguir: uno que falle siempre no puede
-            // llevarse a los demás cuando el evento se descarte.
-            if (evento.Intentos > 0 && _avisosPorGuardar.Count > 0)
-                await GuardarLoIngeridoAsync();
+            if (evento.Intentos == 0)
+            {
+                await IngerirMensajeAsync(evento, conexion, linea, mensaje, soloElMensaje: false, cancellationToken);
+                continue;
+            }
 
-            await IngerirMensajeAsync(evento, conexion, linea, mensaje, cancellationToken);
+            // Este evento ya falló: cada mensaje se guarda por separado, para que uno que falle siempre no se lleve a los demás
+            // cuando el evento se descarte. Y en el último intento, del que falla se guarda al menos el mensaje.
+            if (await IngerirYGuardarAsync(evento, conexion, linea, mensaje, soloElMensaje: false, cancellationToken))
+                continue;
+
+            enteros = false;
+            if (evento.Intentos + 1 >= EventoWebhook.MaximoIntentos)
+                await IngerirYGuardarAsync(evento, conexion, linea, mensaje, soloElMensaje: true, cancellationToken);
         }
 
         foreach (var estado in notificacion.Estados)
             await AplicarEstadoAsync(conexion.Id, estado, cancellationToken);
+
+        return enteros;
     }
 
-    /// <summary>Un mensaje duplicado se descarta; de los demás queda su aviso.</summary>
+    /// <summary>Si el mensaje falla, descarta solo lo suyo y devuelve false. Un apagado y un choque que se repite salen.</summary>
+    private async Task<bool> IngerirYGuardarAsync(
+        EventoWebhook evento, ConexionIntegracion conexion, LineaWhatsApp linea, MensajeEntranteWhatsAppDto mensaje,
+        bool soloElMensaje, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await IngerirMensajeAsync(evento, conexion, linea, mensaje, soloElMensaje, cancellationToken);
+            if (_avisosPorGuardar.Count > 0)
+            {
+                var conversacionId = _avisosPorGuardar[^1].ConversacionId;
+                await GuardarLoIngeridoAsync();
+                if (soloElMensaje && mensaje.MediaId is not null)
+                    logger.LogWarning("Un mensaje del evento de webhook de WhatsApp {EventoId} se guardó sin su adjunto en la conversación {ConversacionId}: era el último intento.",
+                        evento.Id, conversacionId);
+            }
+            return true;
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested && !EsChoqueRepetible(ex))
+        {
+            logger.LogWarning("Fallo ingiriendo un mensaje del evento de webhook de WhatsApp {EventoId} (intento {Intento}); se sigue con los demás. {Diagnostico}",
+                evento.Id, evento.Intentos + 1, DiagnosticoExcepcion.Describir(ex));
+            SoltarLoNoGuardado(evento);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Un mensaje duplicado se descarta; de los demás queda su aviso. Con <paramref name="soloElMensaje"/> no se busca nada en
+    /// él, no se descarga su adjunto y no se responde.
+    /// </summary>
     private async Task IngerirMensajeAsync(
-        EventoWebhook evento, ConexionIntegracion conexion, LineaWhatsApp linea, MensajeEntranteWhatsAppDto mensaje, CancellationToken cancellationToken)
+        EventoWebhook evento, ConexionIntegracion conexion, LineaWhatsApp linea, MensajeEntranteWhatsAppDto mensaje,
+        bool soloElMensaje, CancellationToken cancellationToken)
     {
         // Meta reintenta webhooks agresivamente — el wamid es la clave de
         // idempotencia (índice único {TenantId, MensajeExternoId}).
@@ -173,6 +234,12 @@ public class IngestaWebhookWhatsAppService(
 
         var mensajeCreado = conversacion.AgregarMensaje(
             DireccionMensaje.Entrante, conversacion.Canal, mensaje.Telefono, CuerpoParaPersistir(mensaje), mensaje.FechaUtc, mensaje.Wamid);
+
+        if (soloElMensaje)
+        {
+            _avisosPorGuardar.Add(new MensajeWhatsAppRecibidoEvent(evento.TenantId, conversacion.Id));
+            return;
+        }
 
         await alertaCritica.ProcesarAsync(mensajeCreado, cancellationToken);
         await intenciones.ProcesarAsync(conversacion, cancellationToken);
@@ -198,7 +265,7 @@ public class IngestaWebhookWhatsAppService(
             // respuesta sin enviar, o enviada y sin registrar.
             cancellationToken.ThrowIfCancellationRequested();
             await GuardarLoIngeridoAsync();
-            await EnviarAutoTriageAsync(evento, conexion.Id, linea, conversacion, autoMensaje);
+            await EnviarAutoTriageAsync(evento, linea, conversacion, autoMensaje);
         }
     }
 
@@ -303,14 +370,14 @@ public class IngestaWebhookWhatsAppService(
 
     /// <summary>Mejor esfuerzo — si el auto-mensaje falla, la conversación queda en triage igualmente y un gestor la atenderá a mano.</summary>
     private async Task EnviarAutoTriageAsync(
-        EventoWebhook evento, Guid conexionId, LineaWhatsApp linea, Conversacion conversacion, string autoMensaje)
+        EventoWebhook evento, LineaWhatsApp linea, Conversacion conversacion, string autoMensaje)
     {
         RespuestaAutomaticaIntentada = true;
         var envio = await whatsAppClient.EnviarTextoAsync(
             linea.TokenAcceso, linea.PhoneNumberId, conversacion.TelefonoContacto!, autoMensaje, CancellationToken.None);
         if (envio.EsFallido)
         {
-            logger.LogWarning("No se pudo enviar el auto-mensaje de triage por la línea {LineaId} ({CodigoError}).",
+            logger.LogWarning("No consta que el auto-mensaje de triage por la línea {LineaId} se enviara ({CodigoError}); no se repite.",
                 linea.Id, envio.Error.Codigo);
             return;
         }
@@ -318,6 +385,7 @@ public class IngestaWebhookWhatsAppService(
         // Lo pendiente en el contexto es solo este registro: el entrante se guardó antes de enviar. Se repite el registro,
         // nunca el envío, y lo que un intento deja sin guardar se suelta para que el guardado final no lo arrastre.
         var aceptadoEnUtc = DateTime.UtcNow;
+        var registroId = Guid.NewGuid();
         var destino = conversacion;
         for (var intento = 1; ; intento++)
         {
@@ -325,15 +393,16 @@ public class IngestaWebhookWhatsAppService(
             {
                 if (intento > 1)
                 {
-                    // Un guardado cuya confirmación se perdió ya lo dejó registrado.
-                    if (await conversacionRepositorio.ExisteMensajeExternoAsync(conexionId, envio.Valor, CancellationToken.None))
-                        return;
                     destino = await conversacionRepositorio.ObtenerPorIdAsync(conversacion.Id, CancellationToken.None)
                         ?? throw new InvalidOperationException("La conversación de la respuesta automática ya no está.");
+                    // Un guardado cuya confirmación se perdió ya lo dejó registrado. Por su Id: Meta puede no dar el wamid.
+                    if (destino.Mensajes.Any(m => m.Id == registroId))
+                        return;
                 }
 
                 destino.AgregarMensaje(
-                        DireccionMensaje.Saliente, destino.Canal, linea.NumeroTelefono, autoMensaje, aceptadoEnUtc, envio.Valor)
+                        DireccionMensaje.Saliente, destino.Canal, linea.NumeroTelefono, autoMensaje, aceptadoEnUtc, envio.Valor,
+                        mensajeId: registroId)
                     .ActualizarEstadoEntrega(EstadoEntregaMensaje.Enviado);
                 await unitOfWork.SaveChangesAsync(CancellationToken.None);
                 return;
