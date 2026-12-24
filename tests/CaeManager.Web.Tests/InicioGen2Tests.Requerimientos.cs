@@ -78,7 +78,7 @@ public partial class InicioGen2Tests
     public void Si_falla_saber_si_es_una_contratista_el_Inicio_no_dice_que_no_hay_nada_pendiente(bool denegada, string cierre)
     {
         var filtro = new EsTenantTecPorContratoVinculado(new MediadorPorFuncion(
-            _ => throw (denegada ? new UnauthorizedAccessException() : new InvalidOperationException("Fallo"))));
+            _ => throw (denegada ? (Exception)new UnauthorizedAccessException() : new InvalidOperationException("Fallo"))));
 
         var cut = ConComprobacion(filtro);
 

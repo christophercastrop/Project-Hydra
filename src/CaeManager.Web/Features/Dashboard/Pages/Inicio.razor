@@ -119,7 +119,7 @@
                     <span class="inicio-seccion-meta">@resumenAtencion</span>
                 }
             </div>
-            @{ var sinAtencion = bandeja.Grupos.Count == 0 && bandeja.SinGrupo.Count == 0; }
+            var sinAtencion = bandeja.Grupos.Count == 0 && bandeja.SinGrupo.Count == 0;
             @if (sinAtencion && PendientesDeModulos.Actual is { } pendiente)
             {
                 @* La cola está vacía, pero un módulo tiene trabajo que la cola no cuenta: ni marca de éxito ni «nada pendiente». *@
