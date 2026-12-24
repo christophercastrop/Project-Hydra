@@ -1,4 +1,5 @@
 using System.Reflection;
+using CaeManager.Application.Clientes;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Deteccion;
@@ -140,7 +141,11 @@ public class IngestaEnUnaConversacionCargadaTests : HiloReasignadoEnOtroCircuito
         new ConexionIntegracionRepository(contexto), new LineaWhatsAppRepository(contexto), new ConversacionRepository(contexto),
         new ContactoWhatsAppRepository(contexto), Doble.De<IEmpresaRepository>(), meta, almacenamiento, contexto,
         alertaCritica ?? SinEfecto.De<IAlertaCriticaService>(), registro ?? NullLogger<IngestaWebhookWhatsAppService>.Instance,
-        SinEfecto.De<IIntencionConversacionService>(), contexto, new EventoWebhookRepository(contexto));
+        SinEfecto.De<IIntencionConversacionService>(), contexto, new EventoWebhookRepository(contexto), TodosPuedenAtender());
+
+    // Una cuenta activa con el rol Administrador no llega a preguntar por carteras ni por Empresas.
+    private static ResponsableBuzonElegible TodosPuedenAtender() => new(
+        Doble.De<IDirectorioDestinosCartera>(new DestinoCartera(true, "Administrador", null, false)), null!, null!, null!, null!, null!);
 
     /// <summary>Una conversación con un mensaje y el evento, ya reclamado, que trae el segundo.</summary>
     private async Task<Guid> SembrarAsync(CanalConversacion canal, DateTime fechaDelSegundo)

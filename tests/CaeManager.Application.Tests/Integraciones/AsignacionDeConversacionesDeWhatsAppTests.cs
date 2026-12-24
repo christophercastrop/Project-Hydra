@@ -146,7 +146,9 @@ public class AsignacionDeConversacionesDeWhatsAppTests
     private IngestaWebhookWhatsAppService CrearServicio(WhatsAppCloudApiClientFalso whatsApp) =>
         new(_conexiones, _lineas, _conversaciones, _contactos, _empresas, whatsApp,
             new FileStorageServiceFalso(), new UnitOfWorkFalso(), new AlertaCriticaServiceFalso(), _registro,
-            new IntencionConversacionServiceFalso(), new DescarteCambiosPendientesFalso(_conversaciones), new EventoWebhookRepositorioFalso());
+            new IntencionConversacionServiceFalso(), new DescarteCambiosPendientesFalso(_conversaciones), new EventoWebhookRepositorioFalso(),
+            ResponsableBuzonElegibleDePrueba.ConCuentas(
+                _cuentas, _operaciones, _tenant, ResponsableBuzonElegibleDePrueba.EmpresasDelTenant(_clientesEmpresarialesDelTenant)));
 
     /// <summary>Ingiere un mensaje del teléfono y devuelve la conversación nueva a la que fue.</summary>
     private async Task<Conversacion> IngerirAsync(ConexionIntegracion conexion, int fallosPrevios = 0)

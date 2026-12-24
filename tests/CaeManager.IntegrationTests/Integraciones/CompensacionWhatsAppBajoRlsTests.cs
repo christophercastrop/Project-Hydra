@@ -254,6 +254,8 @@ public class CompensacionWhatsAppBajoRlsTests
         servicios.AddScoped<IConversacionRepository, ConversacionRepository>();
         servicios.AddScoped<IContactoWhatsAppRepository, ContactoWhatsAppRepository>();
         servicios.AddScoped<IEmpresaRepository, EmpresaRepository>();
+        servicios.AddScoped(sp => FijarResponsableBuzonBajoRlsTests.Elegibilidad(
+            sp.GetRequiredService<CaeManagerDbContext>(), sp.GetRequiredService<ITenantActual>()));
         servicios.AddScoped<IngestaWebhookWhatsAppService>();
     }
 

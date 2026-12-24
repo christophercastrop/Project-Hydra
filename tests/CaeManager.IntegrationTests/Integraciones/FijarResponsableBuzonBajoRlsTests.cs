@@ -376,7 +376,7 @@ public class FijarResponsableBuzonBajoRlsTests : IAsyncLifetime
             Proveedor.De<IAlertaCriticaService>(new() { ["ProcesarAsync"] = Task.CompletedTask }),
             NullLogger<IngestaWebhookWhatsAppService>.Instance,
             Proveedor.De<IIntencionConversacionService>(new() { ["ProcesarAsync"] = Task.CompletedTask }),
-            runtime, new EventoWebhookRepository(runtime));
+            runtime, new EventoWebhookRepository(runtime), Elegibilidad(runtime, tenant));
         await servicio.ProcesarAsync(evento, CancellationToken.None);
         evento.Estado.Should().Be(EstadoEventoWebhook.Completado);
         await runtime.SaveChangesAsync();
@@ -421,7 +421,7 @@ public class FijarResponsableBuzonBajoRlsTests : IAsyncLifetime
             new TransaccionDeComando(runtime), new BloqueoCarteraUsuario(runtime));
     }
 
-    private static ResponsableBuzonElegible Elegibilidad(CaeManagerDbContext runtime, ITenantActual tenant)
+    internal static ResponsableBuzonElegible Elegibilidad(CaeManagerDbContext runtime, ITenantActual tenant)
     {
         var directorio = new DirectorioUsuariosTenant(null!, runtime, tenant, new PuertaAccesoDatos(), runtime, null!);
         return new ResponsableBuzonElegible(directorio, directorio, runtime, runtime, runtime, tenant);

@@ -21,7 +21,15 @@ public enum MotivoResponsableNoElegible
 /// <summary>
 /// ¿Puede esta cuenta atender lo que entra por este buzón? La misma regla al fijar el responsable y al ingerir
 /// cada conversación nueva, porque rol, cuenta y cartera cambian después de fijarlo. Se pregunta por un tercero,
-/// sin sesión: en la ingesta no hay usuario, solo el Tenant propietario del buzón como Tenant activo.
+/// sin sesión: en la ingesta no hay usuario, solo el Tenant propietario del buzón como Tenant activo. Vale también para
+/// una línea de WhatsApp, que pregunta por el Cliente empresarial de cada conversación
+/// (<see cref="EvaluarParaClienteEmpresarialAsync"/>).
+///
+/// <para>
+/// Las cuentas se leen bajo RLS. Quien no se ve desde el Tenant activo es <see cref="MotivoResponsableNoElegible.NoAlcanzable"/>,
+/// y sin Tenant activo no se ve ninguna: quien llama tiene que haber leído ya la conexión en ese mismo contexto, que sin
+/// Tenant activo tampoco se vería. Una lectura que falla lanza; nunca se responde como que nadie puede atender.
+/// </para>
 ///
 /// <list type="number">
 /// <item>alcanzable desde el Tenant activo (propia o Operador CAE externo delegado vigente);</item>
@@ -81,13 +89,30 @@ public class ResponsableBuzonElegible(
     /// leen una sola vez, no una por buzón. Es lo que usa el selector de Responsable, que pregunta por buzones × cuentas.
     /// </summary>
     /// <returns>Por buzón (su Id), <c>null</c> si puede atenderlo; si no, por qué.</returns>
-    public async Task<IReadOnlyDictionary<Guid, MotivoResponsableNoElegible?>> EvaluarAsync(
-        Guid usuarioId, IReadOnlyCollection<ConexionIntegracion> buzones, CancellationToken cancellationToken)
+    public Task<IReadOnlyDictionary<Guid, MotivoResponsableNoElegible?>> EvaluarAsync(
+        Guid usuarioId, IReadOnlyCollection<ConexionIntegracion> buzones, CancellationToken cancellationToken) =>
+        EvaluarConsultasAsync(usuarioId, buzones.Select(b => new Consulta(b.Id, b.ClienteId)).ToList(), cancellationToken);
+
+    /// <summary>
+    /// La misma regla para una conversación cuyo Cliente empresarial no tiene por qué ser el de su conexión: en una línea de
+    /// WhatsApp lo dice el contacto conocido. <c>null</c>: todavía sin identificar, y como en un buzón sin Cliente
+    /// empresarial decide solo el rol.
+    /// </summary>
+    /// <returns><c>null</c> si puede atenderla; si no, por qué.</returns>
+    public async Task<MotivoResponsableNoElegible?> EvaluarParaClienteEmpresarialAsync(
+        Guid usuarioId, Guid? clienteEmpresarial, CancellationToken cancellationToken) =>
+        (await EvaluarConsultasAsync(usuarioId, [new Consulta(Guid.Empty, clienteEmpresarial)], cancellationToken))[Guid.Empty];
+
+    /// <summary>Lo que se pregunta de una cuenta: con qué clave se responde y sobre qué Cliente empresarial.</summary>
+    private readonly record struct Consulta(Guid Clave, Guid? ClienteEmpresarial);
+
+    private async Task<IReadOnlyDictionary<Guid, MotivoResponsableNoElegible?>> EvaluarConsultasAsync(
+        Guid usuarioId, IReadOnlyCollection<Consulta> consultas, CancellationToken cancellationToken)
     {
         var resultado = new Dictionary<Guid, MotivoResponsableNoElegible?>();
         void Todos(MotivoResponsableNoElegible? motivo)
         {
-            foreach (var buzon in buzones) resultado[buzon.Id] = motivo;
+            foreach (var consulta in consultas) resultado[consulta.Clave] = motivo;
         }
 
         var destino = await directorioDestinos.ObtenerAsync(usuarioId, cancellationToken);
@@ -118,11 +143,11 @@ public class ResponsableBuzonElegible(
         }
 
         var alcancePorCliente = new Dictionary<Guid, bool>();
-        foreach (var buzon in buzones)
+        foreach (var consulta in consultas)
         {
-            if (buzon.ClienteId is not { } clienteEmpresarial)
+            if (consulta.ClienteEmpresarial is not { } clienteEmpresarial)
             {
-                resultado[buzon.Id] = null;
+                resultado[consulta.Clave] = null;
                 continue;
             }
 
@@ -130,7 +155,7 @@ public class ResponsableBuzonElegible(
                 alcancePorCliente[clienteEmpresarial] = alcanza =
                     await AlcanzaAsync(usuarioId, destino, acceso, clienteEmpresarial, ahora, cancellationToken);
 
-            resultado[buzon.Id] = alcanza ? null : MotivoResponsableNoElegible.SinCarteraSobreLaEmpresa;
+            resultado[consulta.Clave] = alcanza ? null : MotivoResponsableNoElegible.SinCarteraSobreLaEmpresa;
         }
 
         return resultado;
