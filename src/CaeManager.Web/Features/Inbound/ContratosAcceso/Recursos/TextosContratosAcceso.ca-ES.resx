@@ -1638,4 +1638,16 @@
   <data name="GrupoVariosFinSuperado" xml:space="preserve">
     <value>{0} amb la fi superada</value>
   </data>
+  <data name="VistaSinVincularTodavia" xml:space="preserve">
+    <value>Encara sense vincular</value>
+  </data>
+  <data name="VistaSinCuentaTexto" xml:space="preserve">
+    <value>Ara no es pot vincular cap organització amb el CIF {0}. El més habitual és que no tingui compte o que falti acreditar el seu CIF. El contracte continua donat d'alta.</value>
+  </data>
+  <data name="VistaReintentarVinculo" xml:space="preserve">
+    <value>Torna a intentar la vinculació</value>
+  </data>
+  <data name="VistaVinculadoTexto" xml:space="preserve">
+    <value>{0} ja veu aquest contracte.</value>
+  </data>
 </root>

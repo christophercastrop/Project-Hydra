@@ -1,8 +1,11 @@
 using Bunit;
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.InvitarAlAltaTec;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEstadoInvitacionAltaTec;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
@@ -93,7 +96,7 @@ public partial class ContratosAccesoPantallasTests
 
     private static string Ficha => $"/inbound/contratos/{ContratoId}";
 
-    /// <summary>Solo consulta: cada acción es un enlace a la ficha, y abrir, recorrer y usar el panel no envía ningún comando.</summary>
+    /// <summary>Las acciones de la ficha siguen siendo enlaces a ella, y abrir y recorrer el panel no envía ningún comando.</summary>
     [Theory]
     [InlineData(EstadoContratoAcceso.Activo, true, "Editar fin y notas,Renovar contrato")]
     [InlineData(EstadoContratoAcceso.PendienteDeConfirmar, true, "Editar notas")]
@@ -179,7 +182,109 @@ public partial class ContratosAccesoPantallasTests
         cut.Find(Paso).TextContent.Should().Contain(esperado);
         var accion = cut.FindAll($"{Paso} .boton").Should().ContainSingle().Subject;
         accion.TextContent.Trim().Should().Be("Vincular contrato");
-        accion.GetAttribute("href").Should().Be(Ficha);
+        accion.HasAttribute("href").Should().BeFalse("vincular se hace en el propio panel");
+    }
+
+    // ------------------------------------------------------------ Vincular desde la vista rápida
+
+    private const string DialogoVinculo = "[data-pieza=dialogo-vincular]";
+
+    private static async Task ConfirmarVinculoAsync(IRenderedComponent<ContratoAccesoWorkspacePanel> cut)
+    {
+        await PulsarAsync(cut, "Vincular contrato");
+        cut.WaitForAssertion(() => cut.Find(DialogoVinculo));
+        await cut.Find(".modal-pie button.boton-primario").ClickAsync(new MouseEventArgs());
+    }
+
+    private static List<string> AccionesDelPaso(IRenderedComponent<ContratoAccesoWorkspacePanel> cut, string variante) =>
+        cut.FindAll($"{Paso} button.boton-{variante}").Select(b => b.TextContent.Trim()).ToList();
+
+    [Fact]
+    public async Task Vincular_desde_la_vista_rapida_pide_confirmacion_y_ensena_el_resultado()
+    {
+        var mediador = new MediadorDePrueba { Contratos = [SinVincular()] };
+        mediador.AlVincular = () => mediador.Contratos = [Contrato(fin: FinFuturo)];
+        var cut = VistaRapida(mediador);
+
+        await PulsarAsync(cut, "Vincular contrato");
+        cut.WaitForAssertion(() => cut.Find(DialogoVinculo));
+        mediador.Enviadas.OfType<VincularTenantContratistaCommand>().Should().BeEmpty("antes se confirma");
+        await cut.Find(".modal-pie button.boton-primario").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.Find(Paso).GetAttribute("data-paso").Should().Be("vinculado"));
+        cut.Find(Paso).GetAttribute("role").Should().Be("status");
+        cut.Find(Paso).TextContent.Should().Contain("Vinculado").And.Contain("Montajes Moncayo S.L. ya ve este contrato.");
+        cut.FindAll(DialogoVinculo).Should().BeEmpty();
+        mediador.Enviadas.OfType<VincularTenantContratistaCommand>().Should().ContainSingle()
+            .Which.CifConfirmado.Should().Be("B12345674");
+    }
+
+    /// <summary>
+    /// «Sin cuenta» y «CIF sin acreditar» llegan como el mismo resultado (lo comprueba la prueba de la función en base de datos): la
+    /// pantalla nombra las dos causas sin afirmar ninguna.
+    /// </summary>
+    [Fact]
+    public async Task Sin_coincidencia_la_vista_nombra_las_dos_causas_y_deja_invitar_o_reintentar()
+    {
+        var mediador = ConInvitacion(new(null, null, false, true, Habilitada: true));
+        mediador.RespuestaVinculo = Result.Fallo(VinculoTenantContratistaErrores.SinCoincidencia);
+        var cut = VistaRapida(mediador);
+
+        await ConfirmarVinculoAsync(cut);
+
+        cut.WaitForAssertion(() => cut.Find(Paso).GetAttribute("data-paso").Should().Be("sin-cuenta"));
+        cut.FindAll(DialogoVinculo).Should().BeEmpty();
+        cut.Find($"{Paso} p").TextContent.Should().Be(
+            "Ahora no se puede vincular ninguna organización con el CIF B12345674. " +
+            "Lo más habitual es que no tenga cuenta o que falte acreditar su CIF. El contrato sigue dado de alta.");
+        AccionesDelPaso(cut, "primario").Should().Equal("Enviar invitación al alta");
+        AccionesDelPaso(cut, "secundario").Should().Equal("Reintentar vinculación");
+
+        await PulsarAsync(cut, "Reintentar vinculación");
+        cut.WaitForAssertion(() => cut.Find(DialogoVinculo).GetAttribute("data-fase").Should().Be("Confirmar"));
+    }
+
+    [Fact]
+    public async Task La_invitacion_se_envia_desde_el_panel_y_no_se_vuelve_a_ofrecer()
+    {
+        var mediador = ConInvitacion(new(null, null, false, true, Habilitada: true));
+        mediador.RespuestaVinculo = Result.Fallo(VinculoTenantContratistaErrores.SinCoincidencia);
+        mediador.InvitarAsync = _ =>
+        {
+            mediador.LeerInvitacionAsync = _ => Task.FromResult<EstadoInvitacionAltaTecDto?>(
+                new(EstadoInvitacionAltaTecInbound.Enviada, Guid.NewGuid(), false, true, Habilitada: true));
+            return Task.FromResult(Result.Exito());
+        };
+        var cut = VistaRapida(mediador);
+        await ConfirmarVinculoAsync(cut);
+        cut.WaitForAssertion(() => cut.Find(Paso).GetAttribute("data-paso").Should().Be("sin-cuenta"));
+
+        await PulsarAsync(cut, "Enviar invitación al alta");
+
+        cut.WaitForAssertion(() => cut.Find(Paso).TextContent.Should().Contain("Se ha enviado la invitación al alta."));
+        AccionesDelPaso(cut, "primario").Should().BeEmpty();
+        var orden = mediador.Enviadas.OfType<InvitarAlAltaTecCommand>().Should().ContainSingle().Subject;
+        orden.ContratoAccesoId.Should().Be(ContratoId);
+        orden.Version.Should().Be(VersionContrato);
+    }
+
+    [Fact]
+    public async Task Si_al_vincular_el_contrato_ya_no_admite_vinculo_la_confirmacion_se_cierra()
+    {
+        var mediador = new MediadorDePrueba
+        {
+            Contratos = [SinVincular()],
+            RespuestaVinculo = Result.Fallo(VinculoTenantContratistaErrores.CifModificado),
+        };
+        var cut = VistaRapida(mediador);
+        await PulsarAsync(cut, "Vincular contrato");
+        cut.WaitForAssertion(() => cut.Find(DialogoVinculo));
+        mediador.Contratos = [Contrato(fin: FinFuturo)];
+
+        await cut.Find(".modal-pie button.boton-primario").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.FindAll(DialogoVinculo).Should().BeEmpty());
+        cut.FindAll(Paso).Should().BeEmpty();
     }
 
     [Fact]
@@ -506,7 +611,8 @@ public partial class ContratosAccesoPantallasTests
         foreach (var clave in (string[])["PasoVincularTexto", "MotivoSinVincular",
                      "VistaRapida", "VistaRapidaAria", "VistaEditar", "VistaSinDato", "VistaErrorCarga", "VistaPestanaInformacion",
                      "VistaPestanaDocumentacion", "VistaPestanaHistorial", "VistaTrabajadoresTexto", "VistaAbrirTrabajadores", "VistaDocumentacionTexto",
-                     "VistaAbrirRequerimientos"])
+                     "VistaAbrirRequerimientos",
+                     "VistaSinVincularTodavia", "VistaSinCuentaTexto", "VistaReintentarVinculo", "VistaVinculadoTexto"])
         {
             propios.GetString(clave).Should().NotBeNullOrWhiteSpace(clave);
             textos[clave].Value.Should().NotContainAny("Tenant", "TCE", "TEC", "Inbound", "Outbound");
