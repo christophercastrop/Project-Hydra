@@ -28,6 +28,7 @@ on:
 # nunca saltados: «Build, format y tests», «Detectar migraciones EF olvidadas»,
 # «Build de la imagen de despliegue» y «Prueba de mutación — SHA determinista en
 # el despliegue». «CodeQL (resultado)» hace lo mismo en seguridad-codigo.yml.
+# «Tests E2E (Playwright)», que no es obligatorio, también sale en rojo.
 # Al marcarla como lista (`ready_for_review`) corre todo. Relanzar un run de
 # cuando era borrador conserva su evento, y por tanto sigue en rojo. Lo vigila
 # scripts/ci-borrador.tests.sh.
@@ -1376,6 +1377,8 @@ jobs:
       # verdad es el paso siguiente, que si no encuentra Summary.json falla
       # por su cuenta (ver su comentario) — el fallo del informe no queda
       # silenciado, solo no duplica el mensaje de error.
+      # En borrador no hay cobertura que leer: este paso y los dos siguientes no
+      # corren, y el check ya está en rojo por «Exigir…».
       # XmlSummary (ademas de MarkdownSummaryGithub y JsonSummary) porque es
       # el unico reporttype de reportgenerator que trae el desglose POR CLASE
       # en un fichero unico y manejable (515 KB en la muestra del
@@ -1387,7 +1390,7 @@ jobs:
       # coveragereport/Summary.json y coveragereport-web/Summary.json, sin
       # tocar.
       - name: Informe de cobertura
-        if: always()
+        if: always() && github.event.pull_request.draft != true
         continue-on-error: true
         env:
           INTEGRACION: ${{ steps.exigir.outputs.integracion }}
@@ -1415,7 +1418,7 @@ jobs:
       # arriba: es visibilidad nueva, no reemplaza ningun gate existente, y
       # un fallo aqui no debe tumbar un job cuyos tests ya pasaron.
       - name: Informe de cobertura por capas y por zona de riesgo (REC-210)
-        if: always()
+        if: always() && github.event.pull_request.draft != true
         continue-on-error: true
         run: |
           python3 scripts/informe-cobertura-por-capas.py \
@@ -1433,7 +1436,7 @@ jobs:
       # trinquete por capa (REC-210), y eso exige que el artefacto de una
       # ejecucion de hace semanas siga descargable cuando llegue la segunda.
       - name: Publicar el informe de cobertura por capas
-        if: always()
+        if: always() && github.event.pull_request.draft != true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: informe-cobertura-por-capas
@@ -1891,8 +1894,9 @@ jobs:
   # scripts/e2e-pesos-por-coleccion.txt; cada bloque calcula el mismo plan por
   # separado y se queda con su parte.
   #
-  # El check OBLIGATORIO de main sigue siendo «Tests E2E (Playwright)», que
-  # ahora es el job `e2e-tests` de más abajo: agrega estos cuatro bloques y
+  # El check que resume los E2E sigue siendo «Tests E2E (Playwright)», que
+  # ahora es el job `e2e-tests` de más abajo (no está en la regla de main: lo
+  # exige «Build, format y tests», que sí): agrega estos cuatro bloques y
   # comprueba que entre los cuatro ejecutaron la suite entera, una sola vez.
   e2e-bloques:
     name: Tests E2E (bloque ${{ matrix.bloque }} de 4)
@@ -2165,10 +2169,10 @@ jobs:
           if-no-files-found: warn
 
   # AGREGADOR DE LOS BLOQUES DE E2E. Conserva el nombre «Tests E2E
-  # (Playwright)», que es un check obligatorio de main.
+  # (Playwright)», que «Build, format y tests» (obligatorio en main) exige.
   #
   # `if: always()` es deliberado, por el mismo motivo que en «Build, format y
-  # tests»: un job obligatorio que se salta cuenta como aprobado. Aquí el job
+  # tests», que lo exige: saltado no puede contar como aprobado. Aquí el job
   # corre siempre y es su primer paso el que decide: los bloques en `success`,
   # o saltados SOLO fuera de `merge_group`, con `alcance` en success y su
   # salida `e2e` en `false` (scripts/ci-exigir-dependencias.sh en modo

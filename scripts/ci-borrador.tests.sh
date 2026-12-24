@@ -60,6 +60,14 @@ igual "«Build, format y tests» recibe si la PR es un borrador" 1 "$(grep -cxF 
 igual "«Tests E2E (Playwright)» recibe si la PR es un borrador" 1 "$(grep -cxF '          BORRADOR: ${{ github.event.pull_request.draft == true }}' <<< "$(job "$CI" e2e-tests)" || true)"
 igual "«CodeQL (resultado)» recibe si la PR es un borrador" 1 "$(grep -cxF '          BORRADOR: ${{ github.event.pull_request.draft == true }}' <<< "$(job "$SEG" codeql-resultado)" || true)"
 
+# Leen la cobertura, que en borrador no existe: sin la condición, cada push a un
+# borrador deja anotaciones de error que no dicen nada. Solo ellos la llevan: en un
+# paso que decide el resultado, taparía el rojo.
+for paso in "Informe de cobertura" "Informe de cobertura por capas y por zona de riesgo (REC-210)" "Publicar el informe de cobertura por capas"; do
+  igual "«$paso» no corre en borrador" "        if: always() && github.event.pull_request.draft != true" "$(grep -xFA1 -- "      - name: $paso" <<< "$(job "$CI" build-and-test)" | sed -n '2p')"
+done
+igual "«Build, format y tests» no salta ningún otro paso en borrador" 3 "$(literal "$(job "$CI" build-and-test)" 'pull_request.draft != true')"
+
 echo "=== Ningún obligatorio puede saltarse ==="
 # Los ocho de la regla de main (2026-12-24). Si uno pasa a tener `if:` o `needs:`
 # a nivel de job sin `always()`, puede quedar saltado, que GitHub da por bueno.

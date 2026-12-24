@@ -25,10 +25,9 @@
 #   - Cualquier otra combinación —failure, cancelled, skipped sin ese permiso,
 #     vacío, un valor que no se conoce— es rojo.
 #
-# Los E2E ya son un check obligatorio por sí mismos; se exigen también aquí
-# como segunda barrera, porque un job obligatorio que se salta cuenta como
-# aprobado y este agregador es el único sitio que puede decir «en el grupo de
-# fusión, saltado es rojo».
+# Los E2E no son un check obligatorio por sí mismos (regla de main, 2026-12-24):
+# solo bloquean la fusión porque se exigen aquí. Este agregador es además el
+# único sitio que puede decir «en el grupo de fusión, saltado es rojo».
 #
 # Salida `integracion` en $GITHUB_OUTPUT: `ejecutada` o `saltada` (y `e2e`,
 # igual). Los pasos del agregador que leen artefactos de integración (reparto
@@ -46,8 +45,8 @@
 # Entradas (entorno): EVENTO, BORRADOR, R_COMPILACION, R_FORMATO, R_EXTENSION, R_BORDE,
 # R_INTEGRACION, R_E2E, R_ALCANCE, ALCANCE_INTEGRACION, ALCANCE_E2E.
 #
-# MODO SOLO_E2E=1. Lo usa el job «Tests E2E (Playwright)», check obligatorio
-# de main, que agrega los bloques de E2E: aplica la regla de los pesados
+# MODO SOLO_E2E=1. Lo usa el job «Tests E2E (Playwright)», que no es obligatorio
+# en main y agrega los bloques de E2E: aplica la regla de los pesados
 # a R_E2E (resultado de la matriz de bloques) y nada más. Entradas: EVENTO,
 # R_E2E, R_ALCANCE, ALCANCE_E2E. Salida: solo `e2e`. Desde ese cambio el job
 # «Build, format y tests» recibe en R_E2E el resultado del agregador, que ya
@@ -76,7 +75,7 @@ echo "Tests E2E: ${R_E2E:-<vacío>}"
 echo "Alcance del CI: ${R_ALCANCE:-<vacío>} (integracion=${ALCANCE_INTEGRACION:-<vacío>}, e2e=${ALCANCE_E2E:-<vacío>})"
 
 rojo() {
-  echo "::error::$1 Este check obligatorio falla a propósito en vez de quedarse sin ejecutar, porque un check obligatorio omitido cuenta como aprobado."
+  echo "::error::$1 Este check falla a propósito en vez de quedarse sin ejecutar, porque un check obligatorio omitido cuenta como aprobado."
   exit 1
 }
 
