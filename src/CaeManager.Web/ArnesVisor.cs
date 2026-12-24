@@ -125,7 +125,7 @@ public static class ArnesVisor
         {
             object? respuesta = request switch
             {
-                ObtenerArchivoParaValidarInboundQuery archivo => Archivo(archivo.DocumentoOrigenId),
+                ObtenerArchivoParaValidarInboundQuery archivo => Archivo(archivo.DocumentoId),
                 ObtenerCriterioAceptacionInboundQuery => null,
                 ObtenerCatalogoBaseQuery => new CatalogoBaseDto([], []),
                 ObtenerCentrosParaGestionInboundQuery => new List<CentroSelectorDto> { new(Contrato, "Planta Zaragoza Norte", "Cliente ficticio S.A.", "Montajes Moncayo S.L.", Usuario) },
