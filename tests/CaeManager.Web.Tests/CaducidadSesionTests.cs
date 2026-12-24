@@ -766,16 +766,7 @@ public class CaducidadSesionTests
     [Fact]
     public async Task Al_recargar_tras_veinte_minutos_la_marca_del_circuito_aporta_el_plazo_ampliado_del_Tenant()
     {
-        const string tipo = TenantClaimsPrincipalFactory.TipoClaimMinutosInactividad;
-        Task Revalidar(CookieValidatePrincipalContext contexto)
-        {
-            var claims = contexto.Principal!.Claims.Where(c => c.Type != tipo).Append(new Claim(tipo, "30"));
-            contexto.ReplacePrincipal(new ClaimsPrincipal(new ClaimsIdentity(claims, "aplicacion")));
-            contexto.ShouldRenew = true;
-            return Task.CompletedTask;
-        }
-
-        var (app, cliente, reloj) = await ArrancarAsync(Revalidar, [new Claim(tipo, "10")]);
+        var (app, cliente, reloj) = await ArrancarAsync(RevalidarConTreintaMinutos, [new Claim(TenantClaimsPrincipalFactory.TipoClaimMinutosInactividad, "10")]);
         await using var _ = app;
         var ticket = CookieDe(await cliente.GetAsync("/entrar"))!;
         reloj.Ahora = Ahora.AddMinutes(1);
@@ -788,6 +779,16 @@ public class CaducidadSesionTests
         (await Pedir(cliente, "/yo", conMarca)).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
+    /// <summary>El Tenant pasó de diez a treinta minutos después de emitir el ticket: el principal releído trae ya el nuevo.</summary>
+    private static Task RevalidarConTreintaMinutos(CookieValidatePrincipalContext contexto)
+    {
+        const string tipo = TenantClaimsPrincipalFactory.TipoClaimMinutosInactividad;
+        var claims = contexto.Principal!.Claims.Where(c => c.Type != tipo).Append(new Claim(tipo, "30"));
+        contexto.ReplacePrincipal(new ClaimsPrincipal(new ClaimsIdentity(claims, "aplicacion")));
+        contexto.ShouldRenew = true;
+        return Task.CompletedTask;
+    }
+
     /// <summary>Una marca con un plazo que el ajuste ya no admite cuenta como actividad, pero no aporta su plazo.</summary>
     [Theory]
     [InlineData(30, 25, HttpStatusCode.OK)]
@@ -796,7 +797,7 @@ public class CaducidadSesionTests
     public async Task La_marca_de_actividad_no_aporta_un_plazo_fuera_del_rango_vigente(int plazo, int minutos, HttpStatusCode esperado)
     {
         var (app, cliente, reloj) = await ArrancarAsync(
-            claimsExtra: [new Claim(TenantClaimsPrincipalFactory.TipoClaimMinutosInactividad, "10")]);
+            RevalidarConTreintaMinutos, [new Claim(TenantClaimsPrincipalFactory.TipoClaimMinutosInactividad, "10")]);
         await using var _ = app;
         var ticket = CookieDe(await cliente.GetAsync("/entrar"))!;
         var momento = Ahora.AddMinutes(1);
