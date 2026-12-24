@@ -215,6 +215,10 @@ public class ValidacionInboundConBackendTests : BunitContext
     private static void Pulsar(IRenderedComponent<ValidacionDocumento> cut, string texto) =>
         cut.FindAll("button").First(b => b.TextContent.Trim() == texto).Click();
 
+    // El botón lleva el texto del idioma en curso.
+    private static void PulsarValidar(IRenderedComponent<ValidacionDocumento> cut) =>
+        Pulsar(cut, CultureInfo.CurrentUICulture.Name == "ca-ES" ? "Validar document" : "Validar documento");
+
     private static void ElegirConclusion(IRenderedComponent<ValidacionDocumento> cut, string conclusion) =>
         cut.Find($"#vd-conclusion input[value={conclusion}]").Change(conclusion);
 
@@ -1511,7 +1515,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         {
             var cut = Detalle(DocA);
             _mediador.Respuesta = Result.Fallo<Guid>(EvidenciaInboundErrores.EmisionFutura);
-            Pulsar(cut, "Validar documento");
+            PulsarValidar(cut);
             Confirmar(cut);
             Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje).Should().Contain(aviso);
 
@@ -1870,7 +1874,7 @@ public class ValidacionInboundConBackendTests : BunitContext
             System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
             var cut = Detalle(DocA);
 
-            Pulsar(cut, "Validar documento");
+            PulsarValidar(cut);
             Confirmar(cut);
 
             _mediador.Comandos.Should().ContainSingle();
@@ -1931,14 +1935,14 @@ public class ValidacionInboundConBackendTests : BunitContext
             _mediador.Cola[0] = _mediador.Cola[0] with { FechaVencimiento = corregido };
             _mediador.Respuesta = Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
             var visor = Direccion(cut);
-            Pulsar(cut, "Validar documento");
+            PulsarValidar(cut);
             Confirmar(cut);
 
             cut.FindAll("#vd-fechas-original dd").Last().TextContent.Should().Be("01/06/2027");
             Direccion(cut).Should().NotBe(visor, "el original puede haber cambiado: tras un conflicto se vuelve a pedir, y es otra apertura");
             Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje).Should().Contain(aviso);
             _mediador.Respuesta = Result.Exito(Guid.NewGuid());
-            Pulsar(cut, "Validar documento");
+            PulsarValidar(cut);
             Confirmar(cut);
             _mediador.Comandos.Select(c => c.FechasVistas.Vencimiento).Should().Equal(new DateOnly(2027, 3, 1), corregido);
         });

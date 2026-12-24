@@ -158,7 +158,7 @@
                 }
                 @if (_anterior is null && doc.Paginas.Count == 0 && !string.IsNullOrEmpty(doc.UrlDescarga))
                 {
-                    @* Con clave propia: otro documento es otro visor, y tras un conflicto se vuelve a pedir el original, que puede haber cambiado.
+                    @* Con clave propia: otro documento es otro visor, y también si el original puede haber cambiado (_conflictos).
                        Ningún otro cambio de la pantalla lo vuelve a crear. *@
                     var clavesVisor = new ClavesDeHermanos();
                     <VisorDocumentoValidacion @key="clavesVisor.De((doc.UrlDescarga, _conflictos))" Url="@doc.UrlDescarga" TipoDocumento="@doc.Requerimiento"
@@ -216,20 +216,22 @@
                     }
                 </div>
 
-                @foreach (var dato in doc.DatosAVerificar)
-                {
-                    <article class="@($"vd-dato vd-dato-{LogicaValidacionInbound.ClaseResultado(dato.Resultado)}")">
-                        <header><strong>@dato.Etiqueta</strong> <span class="@($"vd-estado vd-estado-{LogicaValidacionInbound.ClaseResultado(dato.Resultado)}")">@TextoIa(dato.Resultado)</span></header>
-                        <dl class="vd-comparacion">
-                            <div><dt>@TextosValidacion["Ficha"]</dt><dd>@dato.ValorFicha</dd></div>
-                            <div><dt>@TextosValidacion["Documento"]</dt><dd>@(dato.ValorDocumento ?? TextosValidacion["NoDetectado"].Value)</dd></div>
-                        </dl>
-                        @if (dato.Resultado == ResultadoLectura.SinDetectar && !string.IsNullOrWhiteSpace(dato.Nota))
-                        {
-                            <p class="vd-mut">@dato.Nota</p>
-                        }
-                    </article>
-                }
+                <div class="vd-tarjetas">
+                    @foreach (var dato in doc.DatosAVerificar)
+                    {
+                        <article class="@($"vd-dato vd-dato-{LogicaValidacionInbound.ClaseResultado(dato.Resultado)}")">
+                            <header><strong>@dato.Etiqueta</strong> <span class="@($"vd-estado vd-estado-{LogicaValidacionInbound.ClaseResultado(dato.Resultado)}")">@TextoIa(dato.Resultado)</span></header>
+                            <dl class="vd-comparacion">
+                                <div><dt>@TextosValidacion["Ficha"]</dt><dd>@dato.ValorFicha</dd></div>
+                                <div><dt>@TextosValidacion["Documento"]</dt><dd>@(dato.ValorDocumento ?? TextosValidacion["NoDetectado"].Value)</dd></div>
+                            </dl>
+                            @if (dato.Resultado == ResultadoLectura.SinDetectar && !string.IsNullOrWhiteSpace(dato.Nota))
+                            {
+                                <p class="vd-mut">@dato.Nota</p>
+                            }
+                        </article>
+                    }
+                </div>
 
                 @if (doc.Chequeos.Count > 0)
                 {
@@ -295,16 +297,11 @@
                     </div>
                 }
 
-                <section class="vd-bloque">
-                    <h3 class="vd-h3">@TextosValidacion["EmpresaContratista"]</h3>
-                    <p class="vd-valor">@doc.EmpresaContratista <span class="vd-mut">@TextoProcedencia(doc.RolEmpresaContratista)</span></p>
-                    <p class="vd-mut">@TextosValidacion["EtiquetaCif"] @doc.CifEmpresaContratista</p>
-                </section>
-
+                @* Las fechas van primero: con el nombre y el DNI, son lo que se compara con el documento. *@
                 <section class="vd-bloque" tabindex="0" aria-labelledby="vd-fechas"
                          aria-describedby="@(fechaMala is null ? "vd-fechas-original vd-ayuda-fechas" : "vd-fechas-original vd-ayuda-fechas vd-fecha-mala")">
                     <h3 class="vd-h3" id="vd-fechas">@TextosValidacion["Fechas"]</h3>
-                    <dl class="vd-contexto" id="vd-fechas-original">
+                    <dl class="vd-contexto vd-contexto-fechas" id="vd-fechas-original">
                         <div><dt>@TextosValidacion["Emision"]</dt><dd>@LogicaValidacionInbound.TextoFecha(doc.Emision)</dd></div>
                         <div>
                             <dt>@TextosValidacion["Vencimiento"]</dt>
@@ -320,6 +317,12 @@
                     {
                         <p class="vd-error" id="vd-fecha-mala" role="alert">@fechaMala</p>
                     }
+                </section>
+
+                <section class="vd-bloque">
+                    <h3 class="vd-h3">@TextosValidacion["EmpresaContratista"]</h3>
+                    <p class="vd-valor">@doc.EmpresaContratista <span class="vd-mut">@TextoProcedencia(doc.RolEmpresaContratista)</span></p>
+                    <p class="vd-mut">@TextosValidacion["EtiquetaCif"] @doc.CifEmpresaContratista</p>
                 </section>
 
                 <section class="vd-bloque">
