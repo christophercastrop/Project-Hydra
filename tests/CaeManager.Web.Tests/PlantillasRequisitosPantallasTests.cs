@@ -1390,6 +1390,24 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     [Fact]
+    public void En_el_listado_la_tolerancia_bajo_la_vigencia_lleva_su_rotulo()
+    {
+        var mediador = Preparar();
+        mediador.Detalle = mediador.Detalle! with
+        {
+            Requisitos =
+            [
+                Requisito(ReqPropioId, TipoPropioId, OrigenRequisito.PropioTenant, EntidadRequisito.Trabajador) with { ToleranciaDias = 15 },
+            ],
+        };
+
+        var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
+
+        cut.WaitForAssertion(() => cut.FindAll($"tr[data-requisito='{ReqPropioId}'] .pl-sec")
+            .Select(e => e.TextContent.Trim()).Should().Contain("Tolerancia: 15 días"));
+    }
+
+    [Fact]
     public void En_el_listado_la_insignia_de_Se_pide_a_sale_solo_en_los_requisitos_de_la_Empresa_contratista()
     {
         var mediador = Preparar();
