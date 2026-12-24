@@ -1,5 +1,6 @@
 /* Editar requisito (tarjeta 9): lista de requisitos de una plantilla. */
-.rq-volver { margin: 0 0 var(--space-3); }
+.rq-volver { margin: 0 0 var(--space-4); }
+.rq-ayuda { margin: 0 0 var(--space-3); }
 .rq-tabla { min-width: 0; width: 100%; table-layout: fixed; }
 .rq-col-entidad { width: 140px; }
 .rq-col-vigencia { width: 170px; }
