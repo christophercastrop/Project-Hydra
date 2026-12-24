@@ -28,7 +28,7 @@
     <value>Cerca per centre, treballador o descripció…</value>
   </data>
   <data name="OpcionTodas" xml:space="preserve">
-    <value>Todas</value>
+    <value>Totes</value>
   </data>
   <data name="AriaQuitarFiltroEstado" xml:space="preserve">
     <value>Treure el filtre d'estat</value>
@@ -82,16 +82,16 @@
     <value>Seleccionar la incidència de {0} del {1}</value>
   </data>
   <data name="EtiquetaCentro" xml:space="preserve">
-    <value>Centro</value>
+    <value>Centre</value>
   </data>
   <data name="EtiquetaTrabajador" xml:space="preserve">
     <value>Trabajador</value>
   </data>
   <data name="EtiquetaTipo" xml:space="preserve">
-    <value>Tipo</value>
+    <value>Tipus</value>
   </data>
   <data name="EtiquetaGravedad" xml:space="preserve">
-    <value>Gravedad</value>
+    <value>Gravetat</value>
   </data>
   <data name="ColumnaFecha" xml:space="preserve">
     <value>Fecha</value>
@@ -154,19 +154,19 @@
     <value>Cap — incidència general del centre</value>
   </data>
   <data name="TipoAccidente" xml:space="preserve">
-    <value>Accidente</value>
+    <value>Accident</value>
   </data>
   <data name="TipoIncumplimiento" xml:space="preserve">
     <value>Incompliment</value>
   </data>
   <data name="GravedadLeve" xml:space="preserve">
-    <value>Leve</value>
+    <value>Lleu</value>
   </data>
   <data name="GravedadGrave" xml:space="preserve">
-    <value>Grave</value>
+    <value>Greu</value>
   </data>
   <data name="GravedadMuyGrave" xml:space="preserve">
-    <value>Muy grave</value>
+    <value>Molt greu</value>
   </data>
   <data name="EtiquetaFechaOcurrencia" xml:space="preserve">
     <value>Data d'ocurrència</value>
