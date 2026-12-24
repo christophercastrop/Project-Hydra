@@ -233,7 +233,7 @@ public partial class ContratosAccesoPantallasTests
 
         await ConfirmarVinculoAsync(cut);
 
-        cut.WaitForAssertion(() => cut.Find(Paso).GetAttribute("data-paso").Should().Be("sin-cuenta"));
+        cut.WaitForAssertion(() => cut.Find(Paso).GetAttribute("data-paso").Should().Be("sin-coincidencia"));
         cut.FindAll(DialogoVinculo).Should().BeEmpty();
         cut.Find($"{Paso} p").TextContent.Should().Be(
             "Ahora no se puede vincular ninguna organización con el CIF B12345674. " +
@@ -258,7 +258,7 @@ public partial class ContratosAccesoPantallasTests
         };
         var cut = VistaRapida(mediador);
         await ConfirmarVinculoAsync(cut);
-        cut.WaitForAssertion(() => cut.Find(Paso).GetAttribute("data-paso").Should().Be("sin-cuenta"));
+        cut.WaitForAssertion(() => cut.Find(Paso).GetAttribute("data-paso").Should().Be("sin-coincidencia"));
 
         await PulsarAsync(cut, "Enviar invitación al alta");
         cut.Find(".modal-contenido").TextContent.Should().Contain("Enviaremos un correo a la persona de contacto de Montajes Moncayo S.L.");
@@ -281,7 +281,7 @@ public partial class ContratosAccesoPantallasTests
         mediador.InvitarAsync = _ => envio.Task;
         var cut = VistaRapida(mediador);
         await ConfirmarVinculoAsync(cut);
-        cut.WaitForAssertion(() => cut.Find(Paso).GetAttribute("data-paso").Should().Be("sin-cuenta"));
+        cut.WaitForAssertion(() => cut.Find(Paso).GetAttribute("data-paso").Should().Be("sin-coincidencia"));
         await PulsarAsync(cut, "Enviar invitación al alta");
         cut.Find(".inbound-sin-caja").Attributes.Should().Contain(a => a.Name.Contains("onkeydown:stoppropagation", StringComparison.OrdinalIgnoreCase),
             "el Escape de la pregunta no debe cerrar el panel");
@@ -303,21 +303,21 @@ public partial class ContratosAccesoPantallasTests
         mediador.InvitarAsync = _ => throw new InvalidOperationException("sin red");
         var cut = VistaRapida(mediador);
         await ConfirmarVinculoAsync(cut);
-        cut.WaitForAssertion(() => cut.Find(Paso).GetAttribute("data-paso").Should().Be("sin-cuenta"));
+        cut.WaitForAssertion(() => cut.Find(Paso).GetAttribute("data-paso").Should().Be("sin-coincidencia"));
         await PulsarAsync(cut, "Enviar invitación al alta");
         await cut.Find(".modal-pie button.boton-primario").ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => AccionesDelPaso(cut, "secundario").Should().Equal("Actualizar la ficha", "Reintentar vinculación"));
+        cut.WaitForAssertion(() => AccionesDelPaso(cut, "secundario").Should().Equal("Actualizar", "Reintentar vinculación"));
         AccionesDelPaso(cut, "primario").Should().BeEmpty("puede haber salido");
 
-        await PulsarAsync(cut, "Actualizar la ficha");
+        await PulsarAsync(cut, "Actualizar");
 
         cut.WaitForAssertion(() => AccionesDelPaso(cut, "primario").Should().Equal("Enviar invitación al alta"));
-        cut.Find(Paso).GetAttribute("data-paso").Should().Be("sin-cuenta");
+        cut.Find(Paso).GetAttribute("data-paso").Should().Be("sin-coincidencia");
     }
 
     [Fact]
-    public async Task Vincular_avisa_al_listado_y_el_resultado_sobrevive_a_una_relectura_fallida()
+    public async Task Vincular_emite_el_aviso_de_guardado_y_el_resultado_sobrevive_a_una_relectura_fallida()
     {
         var fallar = false;
         var actual = SinVincular();
@@ -720,7 +720,7 @@ public partial class ContratosAccesoPantallasTests
                      "VistaRapida", "VistaRapidaAria", "VistaEditar", "VistaSinDato", "VistaErrorCarga", "VistaPestanaInformacion",
                      "VistaPestanaDocumentacion", "VistaPestanaHistorial", "VistaTrabajadoresTexto", "VistaAbrirTrabajadores", "VistaDocumentacionTexto",
                      "VistaAbrirRequerimientos",
-                     "VistaSinVincularTodavia", "VistaSinCuentaTexto", "VistaReintentarVinculo", "VistaVinculadoTexto"])
+                     "VistaSinVincularTodavia", "VistaSinCuentaTexto", "VistaActualizar", "VistaActualizarEstado", "VistaReintentarVinculo", "VistaVinculadoTexto"])
         {
             propios.GetString(clave).Should().NotBeNullOrWhiteSpace(clave);
             textos[clave].Value.Should().NotContainAny("Tenant", "TCE", "TEC", "Inbound", "Outbound");

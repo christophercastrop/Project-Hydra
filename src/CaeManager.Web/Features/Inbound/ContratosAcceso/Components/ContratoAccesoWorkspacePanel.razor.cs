@@ -77,7 +77,7 @@ public partial class ContratoAccesoWorkspacePanel
     private string? _avisoInvitacion;
     private ElementReference _resultado;
 
-    private bool SinCuentaALaVista => _puedeEscribir && _cifSinCoincidencia is { } cif && _fila?.EmpresaCif == cif;
+    private bool SinCoincidenciaALaVista => _puedeEscribir && _cifSinCoincidencia is { } cif && _fila?.EmpresaCif == cif;
 
     private string Empresa => _fila?.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value;
 
@@ -245,6 +245,9 @@ public partial class ContratoAccesoWorkspacePanel
 
     private Task ReleerAsync() => CargarAsync(conservar: true);
 
+    // El aviso de un diálogo pintado en una visita anterior no hace nada.
+    private Task SiSigueAqui(int visita, Func<Task> accion) => visita == _visita ? accion() : Task.CompletedTask;
+
     private void PedirInvitacion()
     {
         if (_invitando || !PuedeInvitar) return;
@@ -307,7 +310,7 @@ public partial class ContratoAccesoWorkspacePanel
             if (lectura != _lectura) return;
             // Puede haber salido: no se ofrece repetirla hasta volver a leer el contrato.
             _invitacion = null;
-            _avisoInvitacion = Textos["InvActualizarEstado"];
+            _avisoInvitacion = Textos["VistaActualizarEstado"];
             return;
         }
         finally
@@ -344,7 +347,7 @@ public partial class ContratoAccesoWorkspacePanel
     {
         // El diálogo se cierra al terminar: el foco va al resultado, no al botón que ya no está.
         if (!_enfocarResultado || _vinculando || _resultado.Context is null) return;
-        if (!_recienVinculado && !SinCuentaALaVista) return;
+        if (!_recienVinculado && !SinCoincidenciaALaVista) return;
         _enfocarResultado = false;
         try
         {

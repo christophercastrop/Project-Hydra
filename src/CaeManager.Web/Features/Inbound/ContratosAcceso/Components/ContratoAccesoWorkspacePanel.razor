@@ -101,21 +101,20 @@ else
     @if (_puedeEscribir)
     {
         var visita = _visita;
-        Task SiSigueAqui(Func<Task> accion) => visita == _visita ? accion() : Task.CompletedTask;
         @* El Escape de estas preguntas es suyo: sin este corte sube al aside del panel de contexto, que lo toma por «cerrar el panel». *@
         <div class="inbound-sin-caja" @onkeydown:stopPropagation="true">
             <DialogoVincularContrato @key="claves.De((nameof(DialogoVincularContrato), contrato.Id))" Visible="_vinculando"
                                      VisibleChanged="v => { if (visita == _visita) _vinculando = v; }" ContratoId="@contrato.Id"
                                      Version="@contrato.Version" Fila="_fila" PuedeInvitar="PuedeInvitar"
-                                     OnVinculado="() => SiSigueAqui(VinculadoAsync)"
+                                     OnVinculado="() => SiSigueAqui(visita, VinculadoAsync)"
                                      OnSinCoincidencia="cif => { if (visita == _visita) SinCoincidencia(cif); }"
-                                     OnFallo="() => SiSigueAqui(RefrescarVinculoAsync)" OnActualizar="() => SiSigueAqui(CargarAsync)" />
+                                     OnFallo="() => SiSigueAqui(visita, RefrescarVinculoAsync)" OnActualizar="() => SiSigueAqui(visita, CargarAsync)" />
             <DialogoConfirmacion @key="claves.De((nameof(DialogoConfirmacion), contrato.Id))" Visible="_confirmandoInvitacion"
                                  VisibleChanged="v => { if (visita == _visita && !_invitando) _confirmandoInvitacion = v; }"
                                  Titulo="@Textos[InvitacionAltaUi.ClaveBoton(_invitacion)]" Mensaje="@Textos["InvConfirmacion", Empresa]"
                                  TextoBotonConfirmar="@Textos[InvitacionAltaUi.ClaveBoton(_invitacion)]" TextoBotonDescartar="@Textos["InvCancelar"]"
                                  VarianteConfirmar="VarianteBoton.Primario" EnProgreso="_invitando"
-                                 OnConfirmar="() => SiSigueAqui(InvitarAsync)" />
+                                 OnConfirmar="() => SiSigueAqui(visita, InvitarAsync)" />
         </div>
     }
 }
@@ -136,10 +135,10 @@ else
                 <p>@Textos["VistaVinculadoTexto", Empresa]</p>
             </section>
         }
-        else if (SinCuentaALaVista && ContratoAccesoUi.AdmiteVinculo(contrato))
+        else if (SinCoincidenciaALaVista && ContratoAccesoUi.AdmiteVinculo(contrato))
         {
             <section class="inbound-paso" role="status" tabindex="-1" @ref="_resultado" aria-label="@Textos["VincTarjetaTitulo"]"
-                     data-pieza="siguiente-paso" data-paso="sin-cuenta">
+                     data-pieza="siguiente-paso" data-paso="sin-coincidencia">
                 <Badge Tono="TonoBadge.Advertencia">@Textos["VistaSinVincularTodavia"]</Badge>
                 <p>@Textos["VistaSinCuentaTexto", _cifSinCoincidencia!]</p>
                 @if (PuedeInvitar)
@@ -150,14 +149,12 @@ else
                 <div class="inbound-paso-acciones">
                     @if (PuedeInvitar)
                     {
-                        <Boton Variante="VarianteBoton.Primario" Cargando="_invitando" OnClick="PedirInvitacion">
-                            <Icono Nombre="correo" Tamano="TamanoIcono.Pequeno" />
-                            @Textos[InvitacionAltaUi.ClaveBoton(_invitacion)]
-                        </Boton>
+                        @BotonPrincipal("correo", Textos[InvitacionAltaUi.ClaveBoton(_invitacion)],
+                            alPulsar: EventCallback.Factory.Create(this, PedirInvitacion), cargando: _invitando)
                     }
                     @if (_invitacion is null && (_errorInvitacion || _avisoInvitacion is not null))
                     {
-                        <Boton Variante="VarianteBoton.Secundario" OnClick="ReleerAsync">@Textos["VincBotonActualizar"]</Boton>
+                        <Boton Variante="VarianteBoton.Secundario" OnClick="ReleerAsync">@Textos["VistaActualizar"]</Boton>
                     }
                     <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_invitando" OnClick="AbrirVinculo">@Textos["VistaReintentarVinculo"]</Boton>
                 </div>
@@ -183,10 +180,7 @@ else
                     <Badge Tono="TonoBadge.Advertencia">@Textos["MotivoSinVincular"]</Badge>
                     <p>@Textos["PasoVincularTexto"]</p>
                     @Invitacion(ofrecer: false)
-                    <Boton Variante="VarianteBoton.Primario" OnClick="AbrirVinculo">
-                        <Icono Nombre="conectar" Tamano="TamanoIcono.Pequeno" />
-                        @Textos["VincBotonVincular"]
-                    </Boton>
+                    @BotonPrincipal("conectar", Textos["VincBotonVincular"], alPulsar: EventCallback.Factory.Create(this, AbrirVinculo))
                 }
             </section>
         }
@@ -217,13 +211,16 @@ else
         @EstadoDeLaInvitacion(ofrecer)
         @if (ofrecer && PuedeInvitar)
         {
-            @BotonPrincipal("correo", Textos[InvitacionAltaUi.ClaveBoton(_invitacion)])
+            @BotonPrincipal("correo", Textos[InvitacionAltaUi.ClaveBoton(_invitacion)], href: RutaFicha())
         }
     </text>;
 
-    /// <summary>El primario de una persona física: lleva a la ficha, donde se envía la invitación.</summary>
-    private RenderFragment BotonPrincipal(string icono, string texto) =>
-        @<Boton Variante="VarianteBoton.Primario" Href="@RutaFicha()">
+    /// <summary>
+    /// El único primario del recuadro: cada rama pinta como mucho este. El de una persona física no lleva orden sino la ruta de la ficha,
+    /// donde se envía la invitación.
+    /// </summary>
+    private RenderFragment BotonPrincipal(string icono, string texto, string? href = null, EventCallback alPulsar = default, bool cargando = false) =>
+        @<Boton Variante="VarianteBoton.Primario" Href="@href" OnClick="alPulsar" Cargando="cargando">
             <Icono Nombre="@icono" Tamano="TamanoIcono.Pequeno" />
             @texto
         </Boton>;

@@ -1644,6 +1644,12 @@
   <data name="VistaSinCuentaTexto" xml:space="preserve">
     <value>Ara no es pot vincular cap organització amb el CIF {0}. El més habitual és que no tingui compte o que falti acreditar el seu CIF. El contracte continua donat d'alta.</value>
   </data>
+  <data name="VistaActualizar" xml:space="preserve">
+    <value>Actualitza</value>
+  </data>
+  <data name="VistaActualizarEstado" xml:space="preserve">
+    <value>Torneu a consultar l'estat abans d'enviar una altra invitació.</value>
+  </data>
   <data name="VistaReintentarVinculo" xml:space="preserve">
     <value>Torna a intentar la vinculació</value>
   </data>
