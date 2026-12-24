@@ -12,9 +12,11 @@ public enum EstadoAsignacionTrabajadorContrato { PendienteDeConfirmar, Confirmad
 /// <summary>
 /// Asignación de un Trabajador del Tenant TEC a un contrato de acceso de un Tenant TCE y a su Centro (CA-22, condición C4;
 /// B-09a2). Es del Tenant TEC, su Tenant propietario. La crea él, o el Tenant TCE desde su lista de Trabajadores
-/// (<see cref="AsignadaPorTenantTce"/>), que la confirma en el mismo acto; retirarla es solo del Tenant TEC. La RLS la oculta al Tenant TCE, que solo la lee por la función
-/// <c>app_inbound_tce_asignaciones_del_contrato_v2</c> (con testigo de una reserva confirmada y el gate C1 a C3,
-/// nombre y apellidos del Trabajador en los tres estados y el DNI solo si está Confirmada, D7). Con el consentimiento vigente
+/// (<see cref="AsignadaPorTenantTce"/>), que la confirma en el mismo acto; retirarla es solo del Tenant TEC. La RLS la oculta
+/// al Tenant TCE, que solo la lee por dos funciones con testigo de una reserva confirmada:
+/// <c>app_inbound_tce_asignaciones_del_contrato_v2</c> (gate C1 a C3, nombre y apellidos del Trabajador en los tres estados y
+/// el DNI solo si está Confirmada, D7) y <c>app_inbound_tce_trabajadores_del_contrato</c>, la de su lista de Trabajadores, que
+/// da el DNI también con la asignación pendiente (Chris, 2026-12-24, R2). Con el consentimiento vigente
 /// (<see cref="ConsentimientoLecturaDocumental"/>), sin revocación para ese Tenant TCE (<see cref="RevocacionLecturaTenantTce"/>)
 /// y con el contrato aceptado (contrato Activo o Finalizado más la <see cref="ConfirmacionTenantTce"/> vigente en estado
 /// Confirmado), el Tenant TCE lee los Documentos de este Trabajador por ese contrato solo si la asignación está vigente y
