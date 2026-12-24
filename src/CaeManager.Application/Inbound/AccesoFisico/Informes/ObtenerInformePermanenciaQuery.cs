@@ -142,7 +142,7 @@ public class ObtenerInformePermanenciaQueryHandler(
         var sinSalida = 0;
         var permanencia = TimeSpan.Zero;
 
-        await foreach (var ingreso in LeerPorLotesAsync(universo, cancellationToken))
+        await foreach (var ingreso in LeerPorLotesAsync(SinMedioDeSalida(universo), cancellationToken))
         {
             var trabajador = (ingreso.TenantOrigenId, ingreso.TrabajadorOrigenId);
             DateOnly? dia = null;
@@ -181,6 +181,23 @@ public class ObtenerInformePermanenciaQueryHandler(
             Totales = new(trabajadores.Count, empresasContratistas.Count, porCentro.Count, conSalida, sinSalida, permanencia),
         };
     }
+
+    // El informe lee todos los ingresos del periodo y no dice cómo se registró la salida: sin esa columna, cada fila busca su
+    // salida una sola vez.
+    private static IQueryable<IngresoBitacoraDto> SinMedioDeSalida(IQueryable<IngresoBitacoraDto> universo) =>
+        universo.Select(i => new IngresoBitacoraDto
+        {
+            EntradaId = i.EntradaId,
+            EntradaUtc = i.EntradaUtc,
+            SalidaUtc = i.SalidaUtc,
+            Trabajador = i.Trabajador,
+            TenantOrigenId = i.TenantOrigenId,
+            TrabajadorOrigenId = i.TrabajadorOrigenId,
+            EmpresaContratistaId = i.EmpresaContratistaId,
+            EmpresaContratista = i.EmpresaContratista,
+            CentroId = i.CentroId,
+            Centro = i.Centro,
+        });
 
     // Con reintentos EF puede almacenar el resultado de cada consulta, incluso al enumerar de forma asíncrona.
     // El cursor sigue el orden de la bitácora y distingue entradas del mismo instante sin usar desplazamientos.
