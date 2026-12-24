@@ -89,6 +89,10 @@ public class TieneContratoAccesoVinculadoQueryTests
         }
 
         // Basta con que el contrato esté vinculado: el handler no mira si da lectura hoy.
+        public Task<IReadOnlyList<LimiteTrabajadoresSuperado>> LimitesSuperadosAsync(
+            Guid contratoAccesoId, IReadOnlyCollection<Guid> trabajadorIds, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Aquí no se asigna.");
+
         public Task<bool> ContratoAdmiteAsignacionesAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Aquí no se asigna.");
 

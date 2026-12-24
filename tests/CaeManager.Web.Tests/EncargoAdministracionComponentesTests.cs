@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using System.Security.Claims;
 using Bunit;
+using CaeManager.Application.Configuracion.Commands.ActualizarConfiguracionOperativa;
 using CaeManager.Application.Configuracion.Commands.ActualizarPresupuestoIa;
 using CaeManager.Application.Configuracion.Queries;
 using CaeManager.Application.Tenants.Commands.RegistrarEncargoAdministracion;
@@ -324,6 +325,22 @@ public class EncargoAdministracionComponentesTests : BunitContext
         _mediator.Comandos.Should().ContainSingle().Which.Should().BeOfType<ActualizarPresupuestoIaCommand>();
     }
 
+    [Fact]
+    public async Task Las_dos_casillas_de_medicion_llegan_marcadas_al_guardar()
+    {
+        ComoUsuario(porEncargo: true);
+        var cut = Render<ParametrosSistemaPanel>();
+        cut.WaitForAssertion(() => cut.FindAll("input[type=checkbox]").Should().HaveCount(2));
+
+        await cut.FindAll("input[type=checkbox]")[0].ChangeAsync(new() { Value = true });
+        await cut.FindAll("input[type=checkbox]")[1].ChangeAsync(new() { Value = true });
+        await cut.FindAll("button").Last().ClickAsync(new());
+
+        var comando = _mediator.Comandos.Should().ContainSingle().Which.Should().BeOfType<ActualizarConfiguracionOperativaCommand>().Subject;
+        comando.MedicionTiempoActiva.Should().BeTrue();
+        comando.ExcluirFueraDeJornadaEnMetricas.Should().BeTrue();
+    }
+
     // ------------------------------------------------------------------ dobles
 
     private sealed class Autenticacion(bool porEncargo, bool pleno) : AuthenticationStateProvider
@@ -374,6 +391,7 @@ public class EncargoAdministracionComponentesTests : BunitContext
                     respuesta = new ParametroSistemaDto(30, 7, new TimeOnly(8, 0), new TimeOnly(17, 0), 160, false, 300, false, 50m);
                     break;
                 case ActualizarPresupuestoIaCommand:
+                case ActualizarConfiguracionOperativaCommand:
                     Comandos.Add(request);
                     respuesta = Result.Exito();
                     break;

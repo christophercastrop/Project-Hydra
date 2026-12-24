@@ -40,10 +40,18 @@ public class ContratoAccesoConfiguration : IEntityTypeConfiguration<ContratoAcce
                 "CK_ContratosAcceso_CuposNoNegativos",
                 $"(\"{nameof(ContratoAcceso.CupoTrabajadores)}\" IS NULL OR \"{nameof(ContratoAcceso.CupoTrabajadores)}\" >= 0) " +
                 $"AND (\"{nameof(ContratoAcceso.CupoSubcontratas)}\" IS NULL OR \"{nameof(ContratoAcceso.CupoSubcontratas)}\" >= 0)");
+            t.HasCheckConstraint(
+                "CK_ContratosAcceso_CupoSubcontratistaPositivo",
+                $"\"{nameof(ContratoAcceso.CupoTrabajadoresSubcontratista)}\" IS NULL " +
+                $"OR \"{nameof(ContratoAcceso.CupoTrabajadoresSubcontratista)}\" > 0");
+            t.HasCheckConstraint(
+                "CK_ContratosAcceso_NombreNoEnBlanco",
+                $"\"{nameof(ContratoAcceso.Nombre)}\" IS NULL OR \"{nameof(ContratoAcceso.Nombre)}\" ~ '[^[:space:]]'");
             // El motivo, si lo hay, no está en blanco: el dominio recorta y trata uno en blanco como ausente.
             t.HasCheckConstraint(
                 "CK_ContratosAcceso_MotivoSiHayCupo",
-                $"(\"{nameof(ContratoAcceso.CupoTrabajadores)}\" IS NULL AND \"{nameof(ContratoAcceso.CupoSubcontratas)}\" IS NULL) " +
+                $"(\"{nameof(ContratoAcceso.CupoTrabajadores)}\" IS NULL AND \"{nameof(ContratoAcceso.CupoSubcontratas)}\" IS NULL " +
+                $"AND \"{nameof(ContratoAcceso.CupoTrabajadoresSubcontratista)}\" IS NULL) " +
                 $"= (\"{nameof(ContratoAcceso.MotivoCupo)}\" IS NULL) " +
                 $"AND (\"{nameof(ContratoAcceso.MotivoCupo)}\" IS NULL OR \"{nameof(ContratoAcceso.MotivoCupo)}\" ~ '[^[:space:]]')");
             // Un Finalizado tiene siempre su cierre real. El Reabrir de la ranura anterior durante el relevo azul/verde no
@@ -75,6 +83,7 @@ public class ContratoAccesoConfiguration : IEntityTypeConfiguration<ContratoAcce
             .HasFilter("\"OrdenAltaRequisitos\" > 0");
 
         builder.Property(c => c.Notas).HasMaxLength(ContratoAcceso.LongitudMaximaNotas);
+        builder.Property(c => c.Nombre).HasMaxLength(ContratoAcceso.LongitudMaximaNombre);
 
         // Texto, como el estado de EvidenciasInbound. Sin valor por defecto en el modelo, a propósito: EF manda siempre el
         // estado. El DEFAULT 'Activo' de la columna lo pone la migración solo para las altas de la ranura anterior, que no
@@ -87,6 +96,7 @@ public class ContratoAccesoConfiguration : IEntityTypeConfiguration<ContratoAcce
         builder.Property(c => c.ContactoNombre).HasMaxLength(ContratoAcceso.LongitudMaximaContactoNombre);
         builder.Property(c => c.ContactoCorreo).HasMaxLength(ContratoAcceso.LongitudMaximaContactoCorreo);
         builder.Ignore(c => c.Condiciones);
+        builder.Ignore(c => c.EsGeneral);
 
         // Cascade y no Restrict: la única vía que borra un contrato es la retirada de un Tenant de demostración
         // (RetiradaTenantDemoService), y la ranura anterior la ejecuta sin conocer el historial; con Restrict fallaría a
@@ -108,6 +118,15 @@ public class ContratoAccesoConfiguration : IEntityTypeConfiguration<ContratoAcce
             .HasPrincipalKey(c => new { c.TenantId, c.Id, c.ClienteEmpresarialId })
             .OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(c => c.Participaciones).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        // Contrato general del Centro: una Empresa contratista está una sola vez en él mientras su fila siga abierta. Que no
+        // haya dos generales solapados en un Centro lo impone EX_ContratosAcceso_GeneralUnicoPorCentro, que crea la migración
+        // AnadeContratoGeneralYLimites (EF no modela restricciones de exclusión). ContratoGeneralId no es FK: agrupa filas y
+        // la primera puede retirarse sin que acabe el contrato general.
+        builder.HasIndex(c => new { c.TenantId, c.ContratoGeneralId, c.EmpresaContratistaId }).IsUnique()
+            .HasDatabaseName("UX_ContratosAcceso_EmpresaEnGeneral")
+            .HasFilter("\"ContratoGeneralId\" IS NOT NULL AND NOT \"EstaEliminado\" AND \"FechaCierreReal\" IS NULL " +
+                "AND \"Estado\" IN ('PendienteDeConfirmar', 'Activo', 'Suspendido')");
 
         // Sin índice único por (Centro, Empresa contratista): los contratos solapados no se prohíben (D-20, DECISION_LOG
         // 2026-11-14). Estos dos índices sirven a las lecturas por Centro y por Empresa contratista.

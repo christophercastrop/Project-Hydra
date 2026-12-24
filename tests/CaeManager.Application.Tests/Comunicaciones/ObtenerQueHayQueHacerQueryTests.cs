@@ -101,13 +101,15 @@ public class ObtenerQueHayQueHacerQueryTests
     {
         var entrante = Mensaje(DireccionMensaje.Entrante);
 
-        var antes = await DelHilo(Hilo([entrante]));
+        var hilo = Hilo([entrante]);
+        var antes = await DelHilo(hilo);
         var fallido = await DelHilo(Hilo([entrante, Mensaje(DireccionMensaje.Saliente, 5, EstadoEntregaMensaje.Fallido)]));
         var despues = await DelHilo(Hilo([entrante, Mensaje(DireccionMensaje.Saliente, 5)]));
 
         var tarea = antes.Should().ContainSingle().Subject;
         tarea.Tipo.Should().Be(TipoTareaPorHacer.ContestarMensaje);
         tarea.Fuente.Id.Should().Be(entrante.Id);
+        tarea.Fuente.ConversacionId.Should().Be(hilo.Id);
         tarea.Fuente.Detalle.Should().Be("contratista@ejemplo.test");
         fallido.Should().ContainSingle(t => t.Tipo == TipoTareaPorHacer.ContestarMensaje, "lo que no salió no contesta");
         despues.Should().BeEmpty();
@@ -146,6 +148,7 @@ public class ObtenerQueHayQueHacerQueryTests
             (TipoTareaPorHacer.PedirDocumento, falta),
             (TipoTareaPorHacer.RenovarDocumento, vence),
             (TipoTareaPorHacer.ConfirmarVigencia, sinConfirmar));
+        tareas.Should().OnlyContain(t => t.Fuente.ConversacionId == null, "una tarea de Visita abre la Visita");
         tareas.Should().OnlyContain(t => t.Fuente.Id == primera.Id && t.TrabajadorNombre == "Ana García"
             && t.Acceso!.Destino == "acceso@ejemplo.test" && t.Acceso.Contacto == "Marta");
         tareas.Select(t => t.Fecha).Should().Equal([null, VenceEnElCentro, null],

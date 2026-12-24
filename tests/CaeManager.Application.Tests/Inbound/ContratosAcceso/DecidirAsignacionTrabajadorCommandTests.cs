@@ -46,8 +46,8 @@ public class DecidirAsignacionTrabajadorCommandTests
             sesion ?? new SesionFija(null), new ActorFijo(actor ?? ActorAuditoria.Normal(_usuario)), _repositorio, _decisor,
             _auditoria, transaccion ?? _transaccion, alcance as IInvalidadorAlcance ?? new InvalidadorAlcanceInerte());
 
-    private DecidirAsignacionTrabajadorCommand Confirmar(bool superarCupo = false) =>
-        new(_contrato.Id, _asignacion, DecisionAsignacionTrabajador.Confirmar, superarCupo);
+    private DecidirAsignacionTrabajadorCommand Confirmar() =>
+        new(_contrato.Id, _asignacion, DecisionAsignacionTrabajador.Confirmar);
 
     private DecidirAsignacionTrabajadorCommand Rechazar() =>
         new(_contrato.Id, _asignacion, DecisionAsignacionTrabajador.Rechazar);
@@ -117,7 +117,7 @@ public class DecidirAsignacionTrabajadorCommandTests
             .Handle(Confirmar(), CancellationToken.None);
 
         resultado.Valor.Should().Be(ResultadoDecisionAsignacionTrabajador.Confirmada);
-        _decisor.Llamadas.Should().Equal((_contrato.Id, _asignacion, true, false));
+        _decisor.Llamadas.Should().Equal((_contrato.Id, _asignacion, true));
     }
 
     [Fact]
@@ -133,33 +133,19 @@ public class DecidirAsignacionTrabajadorCommandTests
             .IsValid.Should().BeFalse();
     }
 
-    // ── Cupo (D4) ───────────────────────────────────────────────────────────────────────
+    // ── Límite de Trabajadores ───────────────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task Superar_el_cupo_sin_confirmacion_explicita_no_escribe_y_lo_dice()
+    public async Task Con_el_limite_lleno_no_confirma_no_audita_y_lo_dice()
     {
         _decisor.Respuesta = RespuestaDecisionAsignacion.SuperaCupo;
 
-        var resultado = await Handler().Handle(Confirmar(superarCupo: false), CancellationToken.None);
+        var resultado = await Handler().Handle(Confirmar(), CancellationToken.None);
 
         resultado.Error.Should().Be(DecisionAsignacionTrabajadorErrores.SuperaCupo);
-        _decisor.Llamadas.Should().Equal((_contrato.Id, _asignacion, true, false));
+        _decisor.Llamadas.Should().Equal((_contrato.Id, _asignacion, true));
         _auditoria.Registros.Should().BeEmpty();
         _transaccion.Deshechas.Should().Be(1);
-    }
-
-    [Fact]
-    public async Task Con_la_confirmacion_explicita_confirma_por_encima_del_cupo_y_la_auditoria_lo_dice()
-    {
-        _decisor.Respuesta = RespuestaDecisionAsignacion.ConfirmadaSuperandoCupo;
-
-        var resultado = await Handler().Handle(Confirmar(superarCupo: true), CancellationToken.None);
-
-        resultado.Valor.Should().Be(ResultadoDecisionAsignacionTrabajador.Confirmada);
-        _decisor.Llamadas.Should().Equal((_contrato.Id, _asignacion, true, true));
-        var registro = _auditoria.Registros.Should().ContainSingle().Which;
-        registro.Accion.Should().Be(RegistroAuditoria.AccionAsignacionConfirmada);
-        JsonDocument.Parse(registro.DatosDespues!).RootElement.GetProperty("SuperandoCupo").GetBoolean().Should().BeTrue();
     }
 
     // ── Transiciones y auditoría ───────────────────────────────────────────────────────
@@ -189,7 +175,7 @@ public class DecidirAsignacionTrabajadorCommandTests
         antesJson.GetProperty("Estado").GetString().Should().Be(antes);
         despuesJson.GetProperty("Estado").GetString().Should().Be(despues);
         despuesJson.GetProperty("ContratoAccesoId").GetGuid().Should().Be(_contrato.Id);
-        despuesJson.GetProperty("SuperandoCupo").GetBoolean().Should().BeFalse();
+        despuesJson.TryGetProperty("SuperandoCupo", out _).Should().BeFalse("el límite ya no se supera");
         registro.DatosDespues.Should().NotContain("Trabajador");
     }
 
@@ -248,7 +234,7 @@ public class DecidirAsignacionTrabajadorCommandTests
 
         await Handler().Handle(Rechazar(), CancellationToken.None);
 
-        _decisor.Llamadas.Should().Equal((_contrato.Id, _asignacion, false, false));
+        _decisor.Llamadas.Should().Equal((_contrato.Id, _asignacion, false));
     }
 
     // ── La cartera, otra vez bajo el bloqueo de la función y en cada intento (issue #2118) ──
@@ -286,7 +272,6 @@ public class DecidirAsignacionTrabajadorCommandTests
     /// </summary>
     [Theory]
     [InlineData(RespuestaDecisionAsignacion.Confirmada, true)]
-    [InlineData(RespuestaDecisionAsignacion.ConfirmadaSuperandoCupo, true)]
     [InlineData(RespuestaDecisionAsignacion.Rechazada, false)]
     [InlineData(RespuestaDecisionAsignacion.RechazadaTrasConfirmar, false)]
     [InlineData(RespuestaDecisionAsignacion.SinCambios, true)]
@@ -493,15 +478,15 @@ public class DecidirAsignacionTrabajadorCommandTests
         }
 
         public RespuestaDecisionAsignacion Respuesta { get; set; } = RespuestaDecisionAsignacion.NoEncontrada;
-        public List<(Guid Contrato, Guid Asignacion, bool Confirmar, bool SuperarCupo)> Llamadas { get; } = [];
+        public List<(Guid Contrato, Guid Asignacion, bool Confirmar)> Llamadas { get; } = [];
 
         /// <summary>Lo que otra transacción confirma mientras la función espera los bloqueos del contrato y la asignación.</summary>
         public Action? AlDecidir { get; set; }
 
         public Task<RespuestaDecisionAsignacion> DecidirAsync(
-            Guid contratoAccesoId, Guid asignacionId, bool confirmar, bool superarCupo, CancellationToken cancellationToken = default)
+            Guid contratoAccesoId, Guid asignacionId, bool confirmar, CancellationToken cancellationToken = default)
         {
-            Llamadas.Add((contratoAccesoId, asignacionId, confirmar, superarCupo));
+            Llamadas.Add((contratoAccesoId, asignacionId, confirmar));
             AlDecidir?.Invoke();
             return Task.FromResult(Respuesta);
         }

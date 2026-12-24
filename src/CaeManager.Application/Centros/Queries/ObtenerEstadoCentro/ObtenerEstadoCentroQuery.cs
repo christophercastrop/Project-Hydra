@@ -3,10 +3,14 @@ using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Centros.Queries.ObtenerEstadoCentro;
 
-/// <summary>Respalda el badge de cumplimiento y su desglose en el Context Workspace de Centro (ver CalculoEstadoCentroService).</summary>
+/// <summary>
+/// Respalda el badge de cumplimiento y su desglose en el Context Workspace de Centro (ver CalculoEstadoCentroService).
+/// Devuelve <c>null</c> si el Centro no existe en el ámbito de quien consulta o no es visible, sin distinguir cuál.
+/// </summary>
 [AreaDelEncargo("Centros")]
 public record ObtenerEstadoCentroQuery(Guid CentroId) : IRequest<EstadoCentroDto?>;
 
@@ -21,12 +25,15 @@ public record EstadoCentroDto(EstadoCentro Estado, IReadOnlyList<CausaEstadoCent
 /// <param name="BloqueaAcceso">Solo con <paramref name="PendienteEnPlataforma"/>: el Centro marca el tipo «bloquea el acceso», así que el Pendiente bloquea a personas (no al Centro: <paramref name="Bloqueante"/> sigue falso).</param>
 public record CausaEstadoCentroDto(string Descripcion, EstadoDocumento? Estado, bool Bloqueante, bool PendienteEnPlataforma = false, bool BloqueaAcceso = false);
 
-public class ObtenerEstadoCentroQueryHandler(ICalculoEstadoCentroService calculoEstadoCentro, IAlcanceDatosService alcanceDatos)
+public class ObtenerEstadoCentroQueryHandler(
+    ICalculoEstadoCentroService calculoEstadoCentro, ICentrosQueryContext centrosContext, IAlcanceDatosService alcanceDatos)
     : IRequestHandler<ObtenerEstadoCentroQuery, EstadoCentroDto?>
 {
     public async Task<EstadoCentroDto?> Handle(ObtenerEstadoCentroQuery request, CancellationToken cancellationToken)
     {
-        if (!await alcanceDatos.CentroVisibleAsync(request.CentroId, cancellationToken))
+        // Con alcance total, CentroVisibleAsync admite cualquier id: que exista lo decide el filtro global de Tenant y eliminados.
+        if (!await alcanceDatos.CentroVisibleAsync(request.CentroId, cancellationToken)
+            || !await centrosContext.Centros.AnyAsync(c => c.Id == request.CentroId, cancellationToken))
             return null;
 
         var resultados = await calculoEstadoCentro.CalcularAsync([request.CentroId], cancellationToken);

@@ -45,15 +45,20 @@ public class CentroWorkspacePanelSinDatosTests : BunitContext
 
     private MediatorFalso? _mediator;
 
-    private sealed class MediatorFalso(CentroDetalleDto detalle, EstadoCentroDto estado, UltimaReclamacionClienteDto? ultimaReclamacion) : IMediator
+    private sealed class MediatorFalso(CentroDetalleDto detalle, EstadoCentroDto? estado, UltimaReclamacionClienteDto? ultimaReclamacion) : IMediator
     {
         /// <summary>Cuántas veces se preguntó por la última reclamación al Cliente.</summary>
         public int PeticionesUltimaReclamacion { get; private set; }
+
+        /// <summary>Cuántas veces se preguntó por el estado del Centro.</summary>
+        public int PeticionesEstado { get; private set; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             if (request is ObtenerUltimaReclamacionClienteQuery)
                 PeticionesUltimaReclamacion++;
+            if (request is ObtenerEstadoCentroQuery)
+                PeticionesEstado++;
 
             object? valor = request switch
             {
@@ -114,12 +119,20 @@ public class CentroWorkspacePanelSinDatosTests : BunitContext
     private IRenderedComponent<CentroWorkspacePanel> Montar(
         EstadoCentro estado, int? cumplimiento, UltimaReclamacionClienteDto? ultimaReclamacion = null, string rol = Roles.GestorCae)
     {
+        var cut = MontarCon(new EstadoCentroDto(estado, [], cumplimiento), ultimaReclamacion, rol);
+        cut.WaitForAssertion(() => cut.Find(".workspace-cabecera-entidad .badge"));
+        return cut;
+    }
+
+    private IRenderedComponent<CentroWorkspacePanel> MontarCon(
+        EstadoCentroDto? estado, UltimaReclamacionClienteDto? ultimaReclamacion = null, string rol = Roles.GestorCae)
+    {
         this.ConRolDeEscritura(rol);
         var centroId = Guid.NewGuid();
         var detalle = new CentroDetalleDto(
             centroId, Guid.NewGuid(), "Refrielectric S.A.", Guid.NewGuid(), "Montajes Ebro S.L.",
             "Centro Logístico Norte", "C-001", null, null, null, Guid.NewGuid());
-        _mediator = new MediatorFalso(detalle, new EstadoCentroDto(estado, [], cumplimiento), ultimaReclamacion);
+        _mediator = new MediatorFalso(detalle, estado, ultimaReclamacion);
         Services.AddScoped<IMediator>(_ => _mediator);
         Services.AddScoped<ToastService>();
         Services.AddScoped<ContextWorkspaceService>();
@@ -130,11 +143,9 @@ public class CentroWorkspacePanelSinDatosTests : BunitContext
         Services.AddLocalization();
         Services.GetRequiredService<NavigationManager>().NavigateTo("/centros?ficha=norte&pestana=informacion");
 
-        var cut = Render<CentroWorkspacePanel>(p => p
+        return Render<CentroWorkspacePanel>(p => p
             .Add(c => c.EntidadId, centroId)
             .Add(c => c.PestanaActiva, "informacion"));
-        cut.WaitForAssertion(() => cut.Find(".workspace-cabecera-entidad .badge"));
-        return cut;
     }
 
     private string TextoDelBadgeDeEstado(EstadoCentro estado, int? cumplimiento) =>
@@ -150,6 +161,17 @@ public class CentroWorkspacePanelSinDatosTests : BunitContext
         EstadoCentro estado, int? cumplimiento, string esperado)
     {
         TextoDelBadgeDeEstado(estado, cumplimiento).Should().Be(esperado);
+    }
+
+    /// <summary>La consulta responde <c>null</c> si el Centro no existe o no es visible: la cabecera no enseña ningún estado.</summary>
+    [Fact]
+    public void Sin_estado_del_Centro_la_cabecera_no_pinta_badge()
+    {
+        var cut = MontarCon(estado: null);
+
+        cut.WaitForAssertion(() => _mediator!.PeticionesEstado.Should().Be(1, "control: el panel preguntó por el estado"));
+        cut.Find(".workspace-cabecera-entidad").TextContent.Should().Contain("Centro Logístico Norte", "control: la cabecera está pintada");
+        cut.FindAll(".workspace-cabecera-entidad .badge").Should().BeEmpty();
     }
 
     [Theory]

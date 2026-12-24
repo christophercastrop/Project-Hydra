@@ -336,4 +336,26 @@ public class RequisitosOla1Tests
 
         FluentActions.Invoking(() => EquivalenciaDocumental.Crear(tipo, requisito)).Should().Throw<ArgumentException>();
     }
+
+    /// <summary>En el alta basta con motivo y quién autoriza (Chris, 2026-12-24). El respaldo se completa después y ya no se quita.</summary>
+    [Fact]
+    public void Lo_decidido_en_el_alta_no_pide_respaldo_pero_nunca_alcanza_a_lo_legal_ni_pierde_el_que_tenga()
+    {
+        static ExcepcionRequisito EnElAlta(RequisitoPlantilla requisito, string motivo = "Motivo", string autoriza = "Ana Ruiz") =>
+            ExcepcionRequisito.MarcarEnElAlta(Guid.NewGuid(), requisito, motivo, autoriza, Guid.NewGuid(), null, Hoy);
+
+        var excepcion = EnElAlta(Requisito());
+        excepcion.AutorizadoPorCargo.Should().BeNull();
+        excepcion.DocumentoRespaldoId.Should().BeNull();
+        excepcion.VigenteDesde.Should().Be(Hoy);
+
+        FluentActions.Invoking(() => EnElAlta(Requisito(), motivo: " ")).Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => EnElAlta(Requisito(), autoriza: "")).Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => EnElAlta(Requisito(OrigenRequisito.Actividad, NivelExigencia.N1))).Should().Throw<InvalidOperationException>();
+
+        excepcion.Editar("Otro motivo", "Ana Ruiz", null, null, Hoy, null, Hoy);
+        FluentActions.Invoking(() => excepcion.Editar("Motivo", "Ana Ruiz", "Directora", null, Hoy, null, Hoy)).Should().Throw<ArgumentException>();
+        excepcion.Editar("Motivo", "Ana Ruiz", "Directora", Guid.NewGuid(), Hoy, null, Hoy);
+        FluentActions.Invoking(() => excepcion.Editar("Motivo", "Ana Ruiz", null, null, Hoy, null, Hoy)).Should().Throw<ArgumentException>();
+    }
 }

@@ -73,6 +73,11 @@
     border-color: var(--color-primary-500);
 }
 
+.csa-disparador.csa-error,
+.csa-disparador.csa-error:hover:not(:disabled) {
+    border-color: var(--color-danger-500);
+}
+
 .csa-disparador:focus-visible,
 .csa-abierto .csa-disparador {
     outline: var(--border-focus);

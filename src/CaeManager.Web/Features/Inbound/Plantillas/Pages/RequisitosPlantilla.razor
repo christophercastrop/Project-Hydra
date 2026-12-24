@@ -9,6 +9,7 @@
 @using CaeManager.Web.Recursos
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosPlantillasRequisitos> Textos
+@inject IStringLocalizer<TextosComunes> Comunes
 
 <LimiteDeErrores Pagina="this">
 <PageTitle>@Textos["RequisitosTitulo"] — @Marca.Nombre</PageTitle>
@@ -58,32 +59,60 @@
     }
     else
     {
+        <section class="barra-filtros-pastillas" aria-label="@Comunes["FiltrarEstaPantalla"]">
+            <div class="barra-filtros-pastillas-fila">
+                <div class="barra-filtros-buscador-pantalla">
+                    <span class="barra-filtros-buscador-icono" aria-hidden="true"><Icono Nombre="buscar" Tamano="TamanoIcono.Pequeno" /></span>
+                    <CampoTexto Placeholder="@Textos["BuscadorRequisitos"]" Valor="@_busqueda" ValorChanged="v => _busqueda = v ?? string.Empty"
+                                aria-label="@Textos["BuscadorRequisitos"]" data-filtro-pantalla="" />
+                </div>
+            </div>
+        </section>
+
+        <p class="inbound-secundario">@Textos["ObligatorioAyuda"]</p>
+
         <TarjetaListado>
             <Contenido>
-                <table class="tabla-datos rq-tabla" aria-label="@Textos["RequisitosTitulo"]">
+                <table class="tabla-datos rq-tabla tabla-apilada-movil" aria-label="@Textos["RequisitosTitulo"]">
                     <thead><tr>
                         <th scope="col">@Textos["ColRequisito"]</th>
                         <th scope="col" class="col-estado">@Textos["ColOrigen"]</th>
                         <th scope="col" class="rq-col-entidad">@Textos["CampoEntidad"]</th>
                         <th scope="col" class="rq-col-vigencia">@Textos["CampoVigencia"]</th>
+                        <th scope="col" class="rq-col-obligatorio">@Textos["ColObligatorio"]</th>
                         <th scope="col" class="rq-col-acc"><span class="sr-only">@Textos["ColAccion"]</span></th>
                     </tr></thead>
                     <tbody>
-                    @foreach (var r in Activos)
+                    @foreach (var r in Visibles)
                     {
                         <tr @key="r.Id" data-requisito="@r.Id" class="@(_puedeEscribir && PuedeEditar && r.Origen != OrigenRequisito.LegalN1 ? "fila-pulsable" : null)">
                             <td>
-                                <span class="pl-prin rq-trunc" title="@NombreRequisito(r)">@NombreRequisito(r)</span>
+                                <span class="pl-prin">@NombreRequisito(r)</span>
+                                @if (Descripcion(r) is { } descripcion)
+                                {
+                                    <span class="pl-sec" data-pieza="descripcion">@descripcion</span>
+                                }
+                                @if (Criterio(r) is { } criterio)
+                                {
+                                    <span class="pl-sec" data-pieza="criterio">@Textos["CriterioDe", criterio]</span>
+                                }
                             </td>
-                            <td class="col-estado">
+                            <td class="col-estado" data-rotulo="@Textos["ColOrigen"]">
                                 @* El origen es la pastilla; a quién se le pide de menos y las equivalencias, su motivo en una línea. *@
                                 <EstadoFila Tono="PlantillaRequisitosUi.TonoOrigen(r.Origen)" Texto="@Textos[PlantillaRequisitosUi.ClaveOrigen(r.Origen)]"
                                             Motivo="@Matices(r)" />
                             </td>
-                            <td>@Textos[PlantillaRequisitosUi.ClaveEntidad(r.Entidad)]</td>
-                            <td>
+                            <td data-rotulo="@Textos["CampoEntidad"]">@Textos[PlantillaRequisitosUi.ClaveEntidad(r.Entidad)]</td>
+                            <td data-rotulo="@Textos["CampoVigencia"]">
                                 @PlantillaRequisitosUi.Vigencia(r, Textos)
                                 <span class="pl-sec">@PlantillaRequisitosUi.Tolerancia(r, Textos)</span>
+                            </td>
+                            <td data-rotulo="@Textos["ColObligatorio"]">
+                                <label class="campo-checkbox rq-obligatorio">
+                                    <input type="checkbox" disabled="@(!PuedeCambiar(r))"
+                                           aria-label="@Textos["ObligatorioAria", NombreRequisito(r)]"
+                                           @bind:get="r.BloqueaAcceso" @bind:set="valor => CambiarObligatorioAsync(r.Id, valor)" />
+                                </label>
                             </td>
                             <td class="rq-col-acc">
                                 @if (r.Origen == OrigenRequisito.LegalN1)
@@ -95,7 +124,7 @@
                                     <SoloConEscritura>
                                         @if (PuedeEditar)
                                         {
-                                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" class="nombre-abre-vista-rapida" OnClick="() => AbrirEditar(r)"
+                                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" class="nombre-abre-vista-rapida" OnClick="() => AbrirEditar(r)" Deshabilitado="_enProgreso"
                                                aria-label="@Textos["AccionEditarAria", NombreRequisito(r)]">@Textos["BotonEditar"]</Boton>
                                         <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => _retirando = r"
                                                aria-label="@Textos["AccionRetirarAria", NombreRequisito(r)]">@Textos["BotonRetirar"]</Boton>
@@ -107,6 +136,10 @@
                     }
                     </tbody>
                 </table>
+                @if (Visibles.Count == 0 && HayFiltrosActivos)
+                {
+                    <p class="pl-sin-coincidencias" data-pieza="sin-coincidencias">@Textos["RequisitosSinCoincidencias"]</p>
+                }
             </Contenido>
         </TarjetaListado>
             <AtajosListaTeclado />

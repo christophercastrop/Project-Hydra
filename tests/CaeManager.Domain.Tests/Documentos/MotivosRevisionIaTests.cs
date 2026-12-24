@@ -95,6 +95,8 @@ public class MotivosRevisionIaTests
     [InlineData(MotivosRevisionIa.IdentidadFiscalAmbiguaEnLista)]
     [InlineData(MotivosRevisionIa.TitularNoCoincide)]
     [InlineData(MotivosRevisionIa.TitularNoLeido)]
+    [InlineData(MotivosRevisionIa.EmpleadorNoCoincide)]
+    [InlineData("[Empleador no coincide]")]
     [InlineData(MotivosRevisionIa.TipoNoCoincide)]
     [InlineData(MotivosRevisionIa.TipoNoLeido)]
     [InlineData(MotivosRevisionIa.FechaIntroducidaNoCoincide)]
@@ -145,6 +147,7 @@ public class MotivosRevisionIaTests
         "Lectura parcial: 26 página(s) sin leer; un «no apto», una restricción o un dato que figure solo en ellas no se habrá detectado",
         "El nombre leído en el documento no es el del Trabajador",
         "No se leyó en el documento el nombre de la persona a la que se refiere",
+        "El empleador leído no es el del Trabajador",
         "El tipo detectado no coincide con el nombre ni los alias del tipo de documento",
         "No se pudo determinar el tipo real del documento",
         "La fecha de emisión introducida no coincide con la detectada en el documento",

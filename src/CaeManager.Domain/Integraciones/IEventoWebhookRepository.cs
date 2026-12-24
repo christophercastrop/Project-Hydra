@@ -33,7 +33,9 @@ public interface IEventoWebhookRepository
     ///
     /// Null, sin escribir nada, si otro lo resolvió o lo recuperó, aunque ya lo haya vuelto a reclamar: repetirlo lo
     /// procesaría dos veces. <paramref name="intentosAlReclamar"/> identifica el reclamo, porque recuperar un evento ajeno
-    /// siempre suma uno a los intentos. Exige un contexto sin cambios pendientes y descarta lo que tuviera rastreado.
+    /// siempre suma uno a los intentos, y las salidas que no lo suman solo las guarda el propio reclamo al terminar. No se mira
+    /// <see cref="EventoWebhook.IniciadoEnUtc"/>: un aplazamiento (<see cref="AplazarRecuperacionAsync"/>) la cambia sin quitarle
+    /// el evento a nadie. Exige un contexto sin cambios pendientes y descarta lo que tuviera rastreado.
     /// </summary>
     Task<EventoWebhook?> RenovarReclamoAsync(Guid id, int intentosAlReclamar, CancellationToken cancellationToken = default);
 
@@ -74,7 +76,10 @@ public interface IEventoWebhookRepository
     ///
     /// No cambia el estado ni <see cref="EventoWebhook.Intentos"/>: no se ha vuelto a ingerir, y sumarlos lo descartaría sin
     /// hacerlo. La marca adelantada no es un reclamo nuevo, solo un plazo: nadie más lo está ingiriendo, y si quien lo reclamó
-    /// sigue vivo, el reclamo continúa siendo suyo.
+    /// sigue vivo, el reclamo continúa siendo suyo: su guardado final choca, porque la marca que leyó ya no es la guardada. La
+    /// ingesta se repite tras renovarlo (<see cref="RenovarReclamoAsync"/>) solo si se completó, le quedan repeticiones y, en
+    /// WhatsApp, no se intentó la respuesta automática; si no, el evento sigue en Procesando hasta que se recupere, y eso gasta
+    /// un intento.
     /// </summary>
     Task AplazarRecuperacionAsync(Guid id, TimeSpan umbral, DateTime ahoraUtc, CancellationToken cancellationToken = default);
 
@@ -130,4 +135,11 @@ public interface IEventoWebhookRepository
     Task<IReadOnlyList<string>> ObtenerPayloadsDeRecuperacionesEnCursoAsync(Guid conexionId, CancellationToken cancellationToken = default);
 
     void Agregar(EventoWebhook evento);
+
+    /// <summary>
+    /// Vuelve a seguir <paramref name="evento"/>, reclamado en este contexto, después de descartar todo lo que tenía cargado
+    /// (<c>IDescarteCambiosPendientes</c>): sin esto, lo que se le cambie no se guarda. Hay que llamarlo antes de cambiarlo,
+    /// porque lo que tenga al volver cuenta como lo ya guardado. No relee la fila.
+    /// </summary>
+    void VolverASeguir(EventoWebhook evento);
 }

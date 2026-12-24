@@ -170,7 +170,7 @@ public class AcuseAutomaticoBuzonService(
         if (envio.EsFallido)
         {
             logger.LogWarning(
-                "No se envió el acuse de la conversación {ConversacionId} ({CodigoError}).", conversacion.Id, envio.Error.Codigo);
+                "El acuse de la conversación {ConversacionId} no consta como enviado ({CodigoError}).", conversacion.Id, envio.Error.Codigo);
             return;
         }
 
