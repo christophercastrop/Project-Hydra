@@ -23,7 +23,7 @@ internal sealed record NivelRequisitoExigido(
     internal Guid? RequisitoId { get; init; }
     internal CoberturasRevalidacionInbound? Revalidaciones { get; init; }
 
-    internal RestriccionCobertura Restriccion(EvidenciaInbound evidencia, Guid? participacionId) =>
+    internal RestriccionCobertura Restriccion(IEvidenciaValorable evidencia, Guid? participacionId) =>
         RequisitoId is { } id && Revalidaciones is not null
             ? Revalidaciones.Restriccion(id, evidencia, participacionId) : RestriccionCobertura.Ninguna;
 }
@@ -39,7 +39,7 @@ internal sealed record RequisitoExigido(
     public bool NoAplica => Niveles.Count == 0;
 
     // En una serie de días, hasta la desaparición de un bloqueo podría revelar una fecha de salud.
-    public bool ReservadoEnPrevision(IReadOnlyList<EvidenciaInbound> delSujeto) =>
+    public bool ReservadoEnPrevision(IReadOnlyList<IEvidenciaValorable> delSujeto) =>
         SoloBloqueoRevelaSalud || Niveles.Any(n => n.RevelaSalud || delSujeto.Any(e => e.SoloConclusionAptitud
             && (n.Tipos.Contains(e.TipoDocumentoId) || n.TiposSoloBloqueo?.Contains(e.TipoDocumentoId) == true)));
 }
@@ -92,7 +92,7 @@ internal sealed class ExigenciasDelCentro(
     // También se protege un tipo ausente del catálogo, tanto si acredita como si solo bloquea.
     private bool RevelaSalud(Guid id) => Tipo(id)?.RevelaSalud != false;
 
-    internal bool ReservadoEnPrevia(NivelExigido nivel, IEnumerable<EvidenciaInbound> evidencias) =>
+    internal bool ReservadoEnPrevia(NivelExigido nivel, IEnumerable<IEvidenciaValorable> evidencias) =>
         ReservadoPorTipo(nivel, evidencias.Where(e => e.SoloConclusionAptitud).Select(e => e.TipoDocumentoId));
 
     internal bool ReservadoPorTipo(NivelExigido nivel, IEnumerable<Guid> tiposConConclusion)
@@ -214,14 +214,14 @@ internal static class ValoradorRequisitoInbound
     /// La lista original conserva los «No apto» del Centro, que también cuentan desde otros contratos.
     /// La lectura requiere usuario firmado y se hace una vez por Tenant TEC en el lote.
     /// </summary>
-    public static Task<IReadOnlyList<EvidenciaInbound>> FiltrarTrabajadoresConfirmadosAsync(
-        IContratosAccesoQueryContext contratosContext, IReadOnlyList<EvidenciaInbound> evidencias,
+    public static Task<IReadOnlyList<IEvidenciaValorable>> FiltrarTrabajadoresConfirmadosAsync(
+        IContratosAccesoQueryContext contratosContext, IReadOnlyList<IEvidenciaValorable> evidencias,
         Guid centroId, Guid? trabajadorId, CancellationToken cancellationToken,
         ISet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>? reemisiones = null) =>
         FiltrarConfirmadosDelLoteAsync(contratosContext, evidencias, trabajadorId, _ => centroId, cancellationToken, reemisiones);
 
-    internal static async Task<IReadOnlyList<EvidenciaInbound>> FiltrarConfirmadosDelLoteAsync(
-        IContratosAccesoQueryContext contratosContext, IReadOnlyList<EvidenciaInbound> evidencias,
+    internal static async Task<IReadOnlyList<IEvidenciaValorable>> FiltrarConfirmadosDelLoteAsync(
+        IContratosAccesoQueryContext contratosContext, IReadOnlyList<IEvidenciaValorable> evidencias,
         Guid? trabajadorId, Func<Guid, Guid> centroDelContrato, CancellationToken cancellationToken,
         ISet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>? reemisiones = null)
     {
@@ -293,9 +293,9 @@ internal static class ValoradorRequisitoInbound
     /// los que no (Suspendido, Finalizado, Cancelado, no vigentes), solo de los que <paramref name="visible"/> deja ver. Decisión
     /// del 2026-11-17 (P3, ronda 7), sin cambios: ver el handler de «Aptos hoy».
     /// </summary>
-    public static async Task<ILookup<Guid, EvidenciaInbound>> NoAptosDelCentroAsync(
+    public static async Task<ILookup<Guid, IEvidenciaValorable>> NoAptosDelCentroAsync(
         IContratosAccesoQueryContext contratosContext, IEvidenciasInboundQueryContext evidenciasContext, Guid centroId,
-        IReadOnlyList<ContratoAcceso> candidatos, IReadOnlyList<EvidenciaInbound> evidencias, Guid? trabajadorId,
+        IReadOnlyList<ContratoAcceso> candidatos, IReadOnlyList<IEvidenciaValorable> evidencias, Guid? trabajadorId,
         Func<ContratoAcceso, Task<bool>> visible, CancellationToken cancellationToken)
     {
         var candidatoIds = candidatos.Select(c => c.Id).ToList();
@@ -313,8 +313,8 @@ internal static class ValoradorRequisitoInbound
         return noAptos.ToLookup(e => e.TrabajadorOrigenId!.Value);
     }
 
-    internal static async Task<IEnumerable<EvidenciaInbound>> NoAptosAceptadosAsync(
-        IEvidenciasInboundQueryContext evidenciasContext, List<Guid> otrosIds, IReadOnlyList<EvidenciaInbound> evidencias,
+    internal static async Task<IEnumerable<IEvidenciaValorable>> NoAptosAceptadosAsync(
+        IEvidenciasInboundQueryContext evidenciasContext, List<Guid> otrosIds, IReadOnlyList<IEvidenciaValorable> evidencias,
         Guid? trabajadorId, CancellationToken cancellationToken)
     {
         var evidenciasDeOtros = otrosIds.Count == 0
@@ -322,6 +322,7 @@ internal static class ValoradorRequisitoInbound
             : await evidenciasContext.EvidenciasInbound.AsNoTracking()
                 .Where(e => otrosIds.Contains(e.ContratoAccesoId) && e.SoloConclusionAptitud && e.TrabajadorOrigenId != null
                     && (trabajadorId == null || e.TrabajadorOrigenId == trabajadorId))
+                .Select(EvidenciaValorable.DeEvidencia)
                 .ToListAsync(cancellationToken);
         return evidencias.Concat(evidenciasDeOtros)
             .Where(e => e.TrabajadorOrigenId is not null && EsNoApto(e) && EvidenciasInboundProyeccion.EstaAceptada(e));
@@ -584,7 +585,7 @@ internal static class ValoradorRequisitoInbound
     /// marcado <see cref="RequisitoValorado.NoAplica"/>, también ante un «No apto» ajeno de su tipo (Q12).
     /// </summary>
     public static List<RequisitoValorado> Evaluar(
-        IReadOnlyList<RequisitoExigido> exigidos, IReadOnlyList<EvidenciaInbound> delSujeto, DateOnly hoy, SujetoDelRequisitoInbound sujeto,
+        IReadOnlyList<RequisitoExigido> exigidos, IReadOnlyList<IEvidenciaValorable> delSujeto, DateOnly hoy, SujetoDelRequisitoInbound sujeto,
         IReadOnlySet<Guid>? ajenas = null, ParticipacionContratoAcceso? participacion = null, ContratoAcceso? contrato = null) =>
         exigidos
             .Select(efectivo =>
@@ -668,7 +669,7 @@ internal static class ValoradorRequisitoInbound
     /// del «No apto» ajeno que lo provoca: el que bloquea y, si no hay, el de la emisión más reciente (el que fija el corte).
     /// </summary>
     private static ResultadoRequisito MejorDe(
-        NivelRequisitoExigido exigido, IReadOnlyList<EvidenciaInbound> candidatas, IReadOnlySet<Guid> ajenas, DateOnly hoy)
+        NivelRequisitoExigido exigido, IReadOnlyList<IEvidenciaValorable> candidatas, IReadOnlySet<Guid> ajenas, DateOnly hoy)
     {
         var conAjenas = Calcular(exigido, candidatas, hoy);
         var delTipoAjenas = candidatas.Where(e => ajenas.Contains(e.Id)).ToList();
@@ -687,7 +688,7 @@ internal static class ValoradorRequisitoInbound
         return conAjenas with { ContratoAjenoId = provoca.ContratoAccesoId };
     }
 
-    private static ResultadoRequisito Calcular(NivelRequisitoExigido exigido, IReadOnlyList<EvidenciaInbound> lista, DateOnly hoy)
+    private static ResultadoRequisito Calcular(NivelRequisitoExigido exigido, IReadOnlyList<IEvidenciaValorable> lista, DateOnly hoy)
     {
         if (lista.Count == 0)
             return new ResultadoRequisito(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.SinDocumentoValidado, null);
@@ -737,7 +738,7 @@ internal static class ValoradorRequisitoInbound
         },
     };
 
-    private static ResultadoRequisito Valorar(NivelRequisitoExigido exigido, EvidenciaInbound evidencia, DateOnly hoy)
+    private static ResultadoRequisito Valorar(NivelRequisitoExigido exigido, IEvidenciaValorable evidencia, DateOnly hoy)
     {
         // Una conclusión «No apto» transcrita no acredita nada, aunque la evidencia esté Aceptada y en plazo: solo se sabe
         // que no acredita, no por qué.
@@ -789,7 +790,7 @@ internal static class ValoradorRequisitoInbound
     /// (el requisito no la fija y el documento no la trae) se da por vigente: falla cerrado. Con varias vigencias, sigue vigente
     /// mientras lo esté con alguna.
     /// </summary>
-    private static bool EsNoAptoVigente(NivelRequisitoExigido exigido, EvidenciaInbound evidencia, DateOnly hoy) =>
+    private static bool EsNoAptoVigente(NivelRequisitoExigido exigido, IEvidenciaValorable evidencia, DateOnly hoy) =>
         EsNoApto(evidencia)
         && exigido.Vigencias.Any(v => VigenteSinTolerancia(VencimientoDe(v, evidencia.FechaEmision, evidencia.FechaVencimiento), hoy));
 
@@ -798,9 +799,10 @@ internal static class ValoradorRequisitoInbound
 
     private static readonly Expression<Func<EvidenciaInbound, bool>> NoAptoEnConsulta =
         e => e.SoloConclusionAptitud && e.ConclusionAptitud == ConclusionAptitud.NoApto;
-    private static readonly Func<EvidenciaInbound, bool> NoAptoEnMemoria = NoAptoEnConsulta.Compile();
 
-    public static bool EsNoApto(EvidenciaInbound evidencia) => NoAptoEnMemoria(evidencia);
+    /// <summary>La misma pregunta que <see cref="NoAptoEnConsulta"/>, sobre una evidencia ya leída.</summary>
+    public static bool EsNoApto(IEvidenciaValorable evidencia) =>
+        evidencia.SoloConclusionAptitud && evidencia.ConclusionAptitud == ConclusionAptitud.NoApto;
 
     internal readonly record struct Certificado(
         Guid ContratoId, Guid OriginalId, Guid TipoId, Guid? TrabajadorId, DateOnly Emision, DateOnly? Vencimiento);
