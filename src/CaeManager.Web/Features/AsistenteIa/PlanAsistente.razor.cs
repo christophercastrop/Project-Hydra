@@ -4,6 +4,7 @@ using CaeManager.Application.AsistenteIa.Ordenes;
 using CaeManager.Application.AsistenteIa.Queries.ProponerPlan;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.JSInterop;
 
 namespace CaeManager.Web.Features.AsistenteIa;
 
@@ -30,11 +31,14 @@ public partial class PlanAsistente
     /// <summary>Esc con el foco en un botón del plan, que detiene la propagación del teclado: el panel lo pliega.</summary>
     [Parameter] public EventCallback OnEscape { get; set; }
 
+    [Inject] private IJSRuntime JsRuntime { get; set; } = default!;
+
     private ElementReference _botonConfirmar;
 
     /// <summary>
     /// Confirmar recibe el foco al aparecer un plan confirmable (marco-talveg.js): Enter lo confirma.
-    /// Solo la primera vez que aparece (<see cref="VistaPlanAsistente.FocoDado"/>), nunca al volver a montarlo.
+    /// Solo la primera vez que aparece (<see cref="VistaPlanAsistente.FocoDado"/>), nunca al volver a montarlo, y
+    /// solo si el foco está dentro de Vega o en ninguna parte (vega.js).
     /// </summary>
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -42,7 +46,8 @@ public partial class PlanAsistente
         Vista.FocoDado = true;
         try
         {
-            await _botonConfirmar.FocusAsync();
+            await using var modulo = await JsRuntime.InvokeAsync<IJSObjectReference>("import", "./js/vega.js");
+            await modulo.InvokeVoidAsync("enfocarSiEstaLibre", _botonConfirmar, true);
         }
         catch (Exception excepcion) when (excepcion is Microsoft.JSInterop.JSException or Microsoft.JSInterop.JSDisconnectedException or InvalidOperationException)
         {

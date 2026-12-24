@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Infrastructure.AsistenteIa;
 using CaeManager.Infrastructure.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -21,4 +22,13 @@ public sealed class DisponibilidadAsistente(
     public bool AgenteDisponible => anthropic.Value.AgenteActivo && !string.IsNullOrWhiteSpace(anthropic.Value.ApiKey);
 
     public bool Alguna => PreguntasDisponibles || AgenteDisponible;
+
+    /// <summary>
+    /// Vega es de Outbound (registro de módulos de ADR-013): con papel Inbound o con una operación que ya no autoriza
+    /// no se ofrecen ni el botón ni el panel, igual que se niegan las páginas de Outbound
+    /// (<see cref="CriterioDePapel"/>). El botón y el panel preguntan aquí. Es presentación: lo que Vega ejecuta lo
+    /// cierra Application.
+    /// </summary>
+    public static async Task<bool> AdmiteAlPapelActivoAsync(ICurrentUserService usuario) =>
+        CriterioDePapel.AdmiteLoQueNoEsInbound(await usuario.ObtenerPapelActivoAsync());
 }

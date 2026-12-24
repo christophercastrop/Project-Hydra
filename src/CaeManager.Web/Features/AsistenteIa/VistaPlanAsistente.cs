@@ -41,6 +41,12 @@ public sealed class VistaPlanAsistente
     public string? ErrorGuardado { get; set; }
 
     /// <summary>
+    /// Cambios que el servidor no ha admitido. Es la clave de los controles del plan: se vuelven a crear con lo que
+    /// el plan sigue teniendo, porque lo que se ve tiene que ser lo que se ejecutaría.
+    /// </summary>
+    public int Rechazos { get; set; }
+
+    /// <summary>
     /// Confirmar ya recibió el foco una vez. Vive en la vista (en el hilo) y no en el componente:
     /// al volver a montar el panel, un plan viejo no roba el foco a la pantalla.
     /// </summary>

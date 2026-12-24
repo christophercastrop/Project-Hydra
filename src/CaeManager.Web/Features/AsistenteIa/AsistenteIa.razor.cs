@@ -88,10 +88,15 @@ public partial class AsistenteIa : IDisposable
     /// habilitar el botón "Enviar"). Reflejar _pregunta de vuelta en el
     /// value del mismo textarea que la genera es lo que permite que, bajo
     /// latencia, un render en cola se aplique tarde y borre visualmente lo
-    /// que el usuario ya escribió. Solo se toca al limpiar tras enviar
-    /// (reinicio externo legítimo).
+    /// que el usuario ya escribió. Solo se toca al reiniciar el campo desde
+    /// fuera. Vaciarlo tras enviar no basta con esto: como el último valor
+    /// pintado ya era vacío, Blazor no ve diferencia y no toca lo tecleado,
+    /// así que además se crea un campo nuevo (<see cref="_versionCampo"/>).
     /// </summary>
     private string _valorMostrado = string.Empty;
+
+    /// <summary>Clave del textarea: sube al vaciarlo tras enviar. El elemento nuevo se vuelve a preparar en vega.js.</summary>
+    private int _versionCampo;
 
     private bool _sesionPrivilegiada = true;
     private bool _enviando;
@@ -141,11 +146,13 @@ public partial class AsistenteIa : IDisposable
         && (PantallaCompleta || (AsistenteIaService.Abierto && !_enRutaPantallaCompleta));
 
     /// <summary>
-    /// El asistente es de Outbound (registro de módulos de ADR-013): con papel Inbound o con una operación que ya no
-    /// autoriza no se pinta, igual que se niegan las páginas de Outbound (<see cref="CriterioDePapel"/>). Falso mientras
-    /// no se conoce el papel: el primer render no enseña el panel.
+    /// Lo que dice <see cref="DisponibilidadAsistente.AdmiteAlPapelActivoAsync"/>, el mismo criterio que usa el botón.
+    /// Falso mientras no se conoce el papel: el primer render no enseña el panel.
     /// </summary>
     private bool _papelAdmiteElAsistente;
+
+    private bool _papelConocido;
+    private bool _atajoPreparado;
 
     /// <summary>
     /// Comprueba el Tenant efectivo frente al de la conversación. Si ha cambiado (revocación de
@@ -207,7 +214,8 @@ public partial class AsistenteIa : IDisposable
     {
         _sesionPrivilegiada = (await ActorAuditoria.ObtenerAsync()).Via == TipoViaAcceso.SesionPrivilegiada;
         _tenantOrigenId = await UsuarioActual.ObtenerTenantOrigenIdAsync();
-        _papelAdmiteElAsistente = CriterioDePapel.AdmiteLoQueNoEsInbound(await UsuarioActual.ObtenerPapelActivoAsync());
+        _papelAdmiteElAsistente = await DisponibilidadAsistente.AdmiteAlPapelActivoAsync(UsuarioActual);
+        _papelConocido = true;
         if (_papelAdmiteElAsistente && PantallaCompleta)
             await CargarEmpresaAsync();
     }
@@ -217,28 +225,18 @@ public partial class AsistenteIa : IDisposable
         if (_desechado) return;
 
         if (firstRender)
-        {
             _modulo = await JsRuntime.InvokeAsync<IJSObjectReference>("import", "./js/vega.js");
-            if (!PantallaCompleta && Disponibilidad.Alguna)
-            {
-                _referenciaDotNet = DotNetObjectReference.Create(this);
-                _suscripcionAtajo = await _modulo.InvokeAsync<IJSObjectReference>("registrarAtajo", _referenciaDotNet);
 
-                // Abierto o plegado se recuerda por pestaña: si esta pestaña lo dejó abierto,
-                // se vuelve a abrir sin robar el foco a la pantalla que se acaba de cargar.
-                if (!_enRutaPantallaCompleta && await _modulo.InvokeAsync<bool>("estaAbierto"))
-                {
-                    _accionPendiente = AccionTrasRender.MarcarAbiertoSinFoco;
-                    AsistenteIaService.Abrir();
-                }
-                else if (_enRutaPantallaCompleta)
-                {
-                    await _modulo.InvokeVoidAsync("marcarAbierto", false);
-                }
-            }
+        // El atajo, el «abierto» recordado y la acción pendiente esperan a conocer el papel: sin panel que
+        // enseñar, marcar Vega como abierta estrecharía la pantalla y retiraría el botón.
+        if (_modulo is null || !_papelConocido) return;
+
+        if (!_atajoPreparado)
+        {
+            _atajoPreparado = true;
+            if (!PantallaCompleta && Disponibilidad.Alguna && _papelAdmiteElAsistente)
+                await PrepararAtajoAsync(_modulo);
         }
-
-        if (_modulo is null) return;
 
         // El Tenant efectivo cambió al pintar: la pastilla se lee de nuevo para la Empresa vigente.
         if (Visible && !_empresaCargada)
@@ -253,10 +251,10 @@ public partial class AsistenteIa : IDisposable
         _accionPendiente = AccionTrasRender.Ninguna;
         switch (accion)
         {
-            case AccionTrasRender.MarcarAbiertoSinFoco:
+            case AccionTrasRender.MarcarAbiertoSinFoco when Visible:
                 await _modulo.InvokeVoidAsync("marcarAbierto", true);
                 break;
-            case AccionTrasRender.MarcarAbiertoYEnfocarCampo:
+            case AccionTrasRender.MarcarAbiertoYEnfocarCampo when Visible:
                 await _modulo.InvokeVoidAsync("marcarAbierto", true);
                 await _modulo.InvokeVoidAsync("enfocar", _campo);
                 break;
@@ -264,6 +262,24 @@ public partial class AsistenteIa : IDisposable
                 await _modulo.InvokeVoidAsync("marcarAbierto", false);
                 await _modulo.InvokeVoidAsync("enfocarBoton");
                 break;
+        }
+    }
+
+    private async Task PrepararAtajoAsync(IJSObjectReference modulo)
+    {
+        _referenciaDotNet = DotNetObjectReference.Create(this);
+        _suscripcionAtajo = await modulo.InvokeAsync<IJSObjectReference>("registrarAtajo", _referenciaDotNet);
+
+        // Abierto o plegado se recuerda por pestaña: si esta pestaña lo dejó abierto,
+        // se vuelve a abrir sin robar el foco a la pantalla que se acaba de cargar.
+        if (!_enRutaPantallaCompleta && await modulo.InvokeAsync<bool>("estaAbierto"))
+        {
+            _accionPendiente = AccionTrasRender.MarcarAbiertoSinFoco;
+            AsistenteIaService.Abrir();
+        }
+        else if (_enRutaPantallaCompleta)
+        {
+            await modulo.InvokeVoidAsync("marcarAbierto", false);
         }
     }
 
@@ -283,7 +299,7 @@ public partial class AsistenteIa : IDisposable
     [JSInvokable]
     public Task AlternarDesdeJs()
     {
-        if (Disponibilidad.Alguna && !PantallaCompleta && !_enRutaPantallaCompleta)
+        if (Disponibilidad.Alguna && _papelAdmiteElAsistente && !PantallaCompleta && !_enRutaPantallaCompleta)
             AsistenteIaService.Alternar();
         return Task.CompletedTask;
     }
@@ -485,6 +501,7 @@ public partial class AsistenteIa : IDisposable
         Hilo.Add(new EntradaHilo(TipoEntradaHilo.Usuario, texto));
         _pregunta = string.Empty;
         _valorMostrado = string.Empty;
+        _versionCampo++;
         _enviando = true;
         StateHasChanged();
         if (_modulo is not null)
@@ -512,6 +529,26 @@ public partial class AsistenteIa : IDisposable
         finally
         {
             _enviando = false;
+            await DevolverFocoAlCampoAsync();
+        }
+    }
+
+    /// <summary>
+    /// Tras enviar, el campo es otro y ha estado deshabilitado: recupera el foco si nadie lo tiene (vega.js). Quien
+    /// se ha puesto a escribir en otro sitio lo conserva, y un plan recién llegado se lo queda en «Confirmar».
+    /// </summary>
+    private async Task DevolverFocoAlCampoAsync()
+    {
+        if (_desechado || _modulo is null || !Visible || _verBorradores) return;
+
+        StateHasChanged();
+        try
+        {
+            await _modulo.InvokeVoidAsync("enfocarSiEstaLibre", _campo, false);
+        }
+        catch (JSDisconnectedException)
+        {
+            // El circuito se cerró mientras se esperaba la respuesta: no hay campo al que volver.
         }
     }
 
@@ -721,6 +758,7 @@ public partial class AsistenteIa : IDisposable
         if (resultado.EsFallido)
         {
             vista.ErrorGuardado = resultado.Error.Mensaje;
+            vista.Rechazos++;
             return;
         }
 
@@ -840,10 +878,12 @@ public partial class AsistenteIa : IDisposable
             if (propuesta.EsFallido)
             {
                 vista.ErrorGuardado = propuesta.Error.Mensaje;
+                vista.Rechazos++;
             }
             else if (propuesta.Valor.Situacion != SituacionPlan.Propuesto)
             {
                 vista.ErrorGuardado = Textos["OrdenNoEntendida"];
+                vista.Rechazos++;
             }
             else
             {

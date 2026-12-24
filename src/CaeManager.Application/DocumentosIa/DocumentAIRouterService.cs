@@ -165,6 +165,32 @@ public class DocumentAIRouterService(
             return Result.Fallo<ExtraccionEstructuradaDto>(texto.Error);
         }
 
+        // Las primeras páginas y la última de un escaneado largo pueden estar en blanco: antes de
+        // dar el documento por vacío se lee el resto.
+        if (SinTexto(texto.Valor) && texto.Valor.LecturaProgresiva is { PuedeAmpliar: true } enBlanco)
+        {
+            texto = await AmpliarLecturaEscaneadaAsync(enBlanco, cancellationToken);
+            if (texto.EsFallido)
+            {
+                await RegistrarAuditoriaAsync(
+                    hash, tipoEsperado, "ninguno", cronometro.ElapsedMilliseconds,
+                    enBlanco.CosteOcr, costeEstimado: null, clasificacion.Valor.TotalPaginas, 0, texto.Error.Mensaje, documentoId, cancellationToken,
+                    proveedoresInvocados: CombinarProveedoresInvocados(enBlanco.ProveedorOcr.Codigo));
+                return Result.Fallo<ExtraccionEstructuradaDto>(texto.Error);
+            }
+        }
+
+        // Sin texto no hay nada que estructurar: pedirlo pagaría una llamada que solo puede inventar.
+        if (SinTexto(texto.Valor))
+        {
+            const string mensaje = "No hemos encontrado texto en este documento.";
+            await RegistrarAuditoriaAsync(
+                hash, tipoEsperado, "ninguno", cronometro.ElapsedMilliseconds,
+                texto.Valor.CosteEstimadoOcr, costeEstimado: null, texto.Valor.PaginasLeidas ?? clasificacion.Valor.TotalPaginas, 0, mensaje, documentoId, cancellationToken,
+                proveedoresInvocados: CombinarProveedoresInvocados(texto.Valor.ProveedorOcrCodigo));
+            return Result.Fallo<ExtraccionEstructuradaDto>(Error.Crear("DocumentAIRouter.DocumentoSinTexto", mensaje));
+        }
+
         var proveedoresEstructuracion = proveedores.ObtenerPorCapacidad(CapacidadesProveedorIa.ExtraccionEstructurada);
         if (proveedoresEstructuracion.Count == 0)
         {
@@ -469,6 +495,9 @@ public class DocumentAIRouterService(
 
         return new ResultadoEstructuracion(error, "ninguno", costeAcumulado, nota, null, null, proveedoresInvocados);
     }
+
+    private static bool SinTexto(TextoExtraidoDto texto) =>
+        string.IsNullOrWhiteSpace(texto.Texto) && string.IsNullOrWhiteSpace(texto.TextoCompleto);
 
     private async Task<Result<TextoExtraidoDto>> ObtenerTextoAsync(
         ClasificacionDocumentoDto clasificacion, byte[] contenido, string nombreArchivo, CancellationToken cancellationToken)
