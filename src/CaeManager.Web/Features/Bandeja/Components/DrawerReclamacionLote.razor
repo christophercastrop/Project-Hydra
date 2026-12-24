@@ -20,6 +20,7 @@
 @using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacionEmpresa
 @using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacionEmpresaEmpleadora
 @using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionPorFiltro
+@using CaeManager.Domain.Common
 @using CaeManager.Domain.Documentos
 @using CaeManager.Web.Features.Bandeja.Recursos
 @using CaeManager.Web.Features.Documentos
@@ -45,7 +46,7 @@
         else if (_paso == Paso.Error)
         {
             <EstadoVacio Titulo="@TextosMiTrabajo.Texto("ReclamacionErrorPreparar")" Descripcion="@TextosMiTrabajo.Texto("ReclamacionErrorPrepararDetalle")">
-                <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="ResolverDocumentosInicialesAsync">@TextosMiTrabajo.Texto("ReclamacionReintentar")</Boton></Accion>
+                <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="ReintentarAsync">@TextosMiTrabajo.Texto("ReclamacionReintentar")</Boton></Accion>
             </EstadoVacio>
         }
         else if (_paso == Paso.SinResultados)
@@ -315,6 +316,17 @@
     private int _fueraTrabajadores;
     private int _fueraVentana;
 
+    /// <summary>
+    /// Número de la apertura en curso: sube al abrir y al cerrar. Toda espera del cajón lo toma al empezar y lo compara al
+    /// volver; si ha cambiado, lo que llega es de una apertura anterior y no toca el estado de la actual. <see cref="Visible"/>
+    /// no basta: el cajón puede haberse cerrado y vuelto a abrir para otro titular entretanto.
+    /// </summary>
+    private int _apertura;
+    private bool _visibleAnterior;
+
+    /// <summary>El filtro que se está resolviendo o que no se pudo resolver: es lo que repite «Reintentar».</summary>
+    private FiltroLoteDocumental? _filtroResuelto;
+
     // Lo que no entra en el cajón, con el motivo: de Trabajadores (se reclaman desde «Gestionar» de cada Trabajador) o fuera de la ventana
     // de reclamación (o ya renovado / sin alcance de gestión: ningún lote de la Empresa los trae).
     private RenderFragment AvisosFuera => __builder =>
@@ -351,6 +363,7 @@
 
     private async Task ResolverDocumentosInicialesAsync()
     {
+        var apertura = _apertura;
         _paso = Paso.Cargando;
         try
         {
@@ -368,7 +381,7 @@
                     var titular = TitularIdInicial!.Value;
                     var entidad = ambito == AmbitoAplicacion.Empresa ? titular : (Guid?)null;
                     var autorizados = await Mediator.Send(new ObtenerLoteReclamacionPorFiltroQuery(new(ambito, [], entidad), PorEmpresaEmpleadora: true));
-                    if (!Visible) return;
+                    if (apertura != _apertura) return;
                     ajenos.AddRange(autorizados.Where(l => l.TitularId != titular && l.Ambito == AmbitoAplicacion.Trabajador)
                         .SelectMany(l => l.Documentos.Select(d => d.DocumentoId)));
                     lotes.AddRange(autorizados
@@ -389,7 +402,7 @@
         }
         catch (Exception ex)
         {
-            _paso = Paso.Error;
+            if (apertura == _apertura) _paso = Paso.Error;
             Logger.LogError(ex, "El drawer de reclamación en lote no pudo preparar los lotes.");
         }
     }
@@ -399,14 +412,38 @@
         if (!Visible || _paso != Paso.Seleccion) return;
 
         _filtroElegidoDifiere = _selector?.DifiereDeLoInicial() == true;
+        await ResolverFiltroAsync(filtro);
+    }
+
+    private async Task ResolverFiltroAsync(FiltroLoteDocumental filtro)
+    {
+        var apertura = _apertura;
+        _filtroResuelto = filtro;
         _paso = Paso.Cargando;
         StateHasChanged();
 
-        // «Gestionar»: lo de un Trabajador de Empresa se reclama a su Empresa, por Delegación (decisión de Chris, 2026-10-18).
-        _lotes = await Mediator.Send(new ObtenerLoteReclamacionPorFiltroQuery(filtro, IncluirPendientesSinFecha, PorEmpresaEmpleadora: true));
+        try
+        {
+            // «Gestionar»: lo de un Trabajador de Empresa se reclama a su Empresa, por Delegación (decisión de Chris, 2026-10-18).
+            var lotes = await Mediator.Send(new ObtenerLoteReclamacionPorFiltroQuery(filtro, IncluirPendientesSinFecha, PorEmpresaEmpleadora: true));
+            if (apertura != _apertura) return;
 
-        PrepararRevision();
+            _lotes = lotes;
+            PrepararRevision();
+        }
+        catch (Exception ex)
+        {
+            // Solo el tipo: el mensaje de la excepción puede llevar datos de la consulta.
+            Logger.LogError("El drawer de reclamación en lote no pudo resolver el filtro elegido ({TipoDeError}).", ex.GetType().Name);
+            if (apertura == _apertura) _paso = Paso.Error;
+        }
     }
+
+    /// <summary>Repite la carga que falló: la del filtro elegido o la de los documentos con los que se abrió el cajón.</summary>
+    private Task ReintentarAsync() =>
+        _paso != Paso.Error ? Task.CompletedTask
+        : _filtroResuelto is { } filtro ? ResolverFiltroAsync(filtro)
+        : ResolverDocumentosInicialesAsync();
 
     private void PrepararRevision()
     {
@@ -628,12 +665,33 @@
 
     private EnvioPendiente? _envioPendiente;
 
-    // Un cajón que el padre cierra (otra navegación, p. ej. /bandeja?pedir=) no deja una confirmación suya flotando ni la
-    // devuelve al reabrir: lo anunciado era de una pantalla que ya no está.
+    // Abrir y cerrar empiezan de cero, lo decida el usuario o el padre (otra navegación, p. ej. /bandeja?pedir=): ni una
+    // confirmación flotando, ni la revisión de la apertura anterior al reabrir.
     protected override void OnParametersSet()
     {
-        if (!Visible && !_enviando)
-            _envioPendiente = null;
+        if (Visible == _visibleAnterior) return;
+
+        _visibleAnterior = Visible;
+        Reiniciar();
+    }
+
+    /// <summary>
+    /// Cambia de apertura y deja el cajón como recién abierto. <c>_enviando</c> no se toca: mientras un envío siga en curso no
+    /// puede salir otro (el DbContext no admite uso concurrente), y lo suelta el propio envío al terminar.
+    /// </summary>
+    private void Reiniciar()
+    {
+        _apertura++;
+        _envioPendiente = null;
+        _enviandoTitularId = null;
+        _filtroResuelto = null;
+        _errorDelSelector = null;
+        _paso = Paso.Seleccion;
+        _lotes = [];
+        _filtroElegidoDifiere = false;
+        _fueraTrabajadores = 0;
+        _fueraVentana = 0;
+        _inicialesPedidos = 0;
     }
 
     private string MensajeConfirmacionEnvio => _envioPendiente is not { } envio
@@ -713,56 +771,48 @@
             return;
         }
 
+        var apertura = _apertura;
         _enviando = true;
         _enviandoTitularId = envio.Clave;
         try
         {
-            // Un comando por ámbito del titular (ver
-            // ObtenerLoteReclamacionPorFiltroQuery): con Trabajador el titular
-            // es el Cliente resuelto vía Centro; con Empresa es la Empresa
-            // contraparte dueña de sus propios documentos. Sin CentroId en los
-            // dos casos: el selector no acota por Centro.
-            var resultado = envio.EmpresaEmpleadora is { } destino
-                ? await Mediator.Send(new EnviarReclamacionEmpresaEmpleadoraCommand(
-                    envio.TitularId, destino.DelegacionEmpresaId, envio.DocumentoIds, ContactoIdsSeleccionados: envio.ContactoIds,
-                    Pendientes: envio.Pendientes, CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia))
-                : envio.Ambito == AmbitoAplicacion.Empresa
-                ? await Mediator.Send(new EnviarReclamacionEmpresaCommand(
-                    envio.TitularId, envio.DocumentoIds, ContactoIdsSeleccionados: envio.ContactoIds, Pendientes: envio.Pendientes,
-                    CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia))
-                : await Mediator.Send(new EnviarReclamacionCommand(
-                    envio.TitularId, envio.DocumentoIds, CentroId: null, ContactoIdsSeleccionados: envio.ContactoIds, Pendientes: envio.Pendientes,
-                    CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia));
+            Result<EnvioReclamacionResultado> resultado;
+            try
+            {
+                resultado = await EnviarAsync(envio);
+            }
+            catch (Exception ex) when (apertura != _apertura)
+            {
+                // El cajón de este envío ya se cerró: se avisa de que no consta el resultado, sin tirar la pantalla de la apertura actual.
+                Logger.LogError("Un envío de reclamación en lote falló con su cajón ya cerrado ({TipoDeError}).", ex.GetType().Name);
+                ToastService.Mostrar(TextosMiTrabajo.Formato("ReclamacionEnvioSinConfirmar", envio.TitularNombre), TonoToast.Error);
+                return;
+            }
 
+            // El resultado se dice y la cola se refresca aunque el cajón se haya cerrado: el correo es el mismo. Lo que ya no se
+            // toca es el cajón, que puede estar abierto para otro titular.
             if (resultado.EsFallido)
             {
                 // Un fallo es un fallo: el correo no salió, no salió a todos o salió y no se pudo registrar, y la pantalla lo
                 // dice, nunca «enviada». En este último caso el aviso dice si se puede repetir: el reintento solo la registra sin
                 // volver a mandar el correo si consta lo que salió y no ha pasado la ventana de reintento.
                 // El diálogo se cierra para que el aviso se vea y el lote sigue ahí.
-                _envioPendiente = null;
+                if (apertura == _apertura) _envioPendiente = null;
                 ToastService.MostrarError(resultado.Error);
 
                 // Envío parcial: la parte entregada YA está en el historial. Dejar el lote entero invitaría a reclamar otra vez
                 // a quien ya lo recibió, así que sale de la lista y la cola se refresca.
                 if (resultado.Error.Codigo == RegistroEnvioReclamacionService.CodigoEnvioParcial)
                 {
-                    _lotes = [.. _lotes.Where(l => Clave(l) != envio.Clave)];
-                    await OnReclamacionEnviada.InvokeAsync();
-                    if (_lotes.Count == 0)
-                        await CerrarAsync(false);
+                    await RetirarLoteEnviadoAsync(envio.Clave, apertura);
                 }
 
                 return;
             }
 
-            _envioPendiente = null;
+            if (apertura == _apertura) _envioPendiente = null;
             ToastService.Mostrar($"Reclamación enviada a {envio.TitularNombre}.", TonoToast.Exito);
-            _lotes = [.. _lotes.Where(l => Clave(l) != envio.Clave)];
-            await OnReclamacionEnviada.InvokeAsync();
-
-            if (_lotes.Count == 0)
-                await CerrarAsync(false);
+            await RetirarLoteEnviadoAsync(envio.Clave, apertura);
         }
         finally
         {
@@ -771,18 +821,43 @@
         }
     }
 
+    // Un comando por ámbito del titular (ver
+    // ObtenerLoteReclamacionPorFiltroQuery): con Trabajador el titular
+    // es el Cliente resuelto vía Centro; con Empresa es la Empresa
+    // contraparte dueña de sus propios documentos. Sin CentroId en los
+    // dos casos: el selector no acota por Centro.
+    private Task<Result<EnvioReclamacionResultado>> EnviarAsync(EnvioPendiente envio) =>
+        envio.EmpresaEmpleadora is { } destino
+            ? Mediator.Send(new EnviarReclamacionEmpresaEmpleadoraCommand(
+                envio.TitularId, destino.DelegacionEmpresaId, envio.DocumentoIds, ContactoIdsSeleccionados: envio.ContactoIds,
+                Pendientes: envio.Pendientes, CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia))
+            : envio.Ambito == AmbitoAplicacion.Empresa
+            ? Mediator.Send(new EnviarReclamacionEmpresaCommand(
+                envio.TitularId, envio.DocumentoIds, ContactoIdsSeleccionados: envio.ContactoIds, Pendientes: envio.Pendientes,
+                CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia))
+            : Mediator.Send(new EnviarReclamacionCommand(
+                envio.TitularId, envio.DocumentoIds, CentroId: null, ContactoIdsSeleccionados: envio.ContactoIds, Pendientes: envio.Pendientes,
+                CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia));
+
+    /// <summary>
+    /// Quita del cajón el lote ya entregado, avisa al llamador y, si era el último, cierra; todo menos el aviso, solo si el
+    /// cajón sigue en la apertura del envío.
+    /// </summary>
+    private async Task RetirarLoteEnviadoAsync(ClaveDeLote enviado, int apertura)
+    {
+        if (apertura == _apertura)
+            _lotes = [.. _lotes.Where(l => Clave(l) != enviado)];
+
+        await OnReclamacionEnviada.InvokeAsync();
+
+        if (apertura == _apertura && _lotes.Count == 0)
+            await CerrarAsync(false);
+    }
+
     private Task CerrarAsync(bool visible)
     {
         if (!visible)
-        {
-            _envioPendiente = null;
-            _paso = Paso.Seleccion;
-            _lotes = [];
-            _filtroElegidoDifiere = false;
-            _fueraTrabajadores = 0;
-            _fueraVentana = 0;
-            _inicialesPedidos = 0;
-        }
+            Reiniciar();
 
         return VisibleChanged.InvokeAsync(visible);
     }

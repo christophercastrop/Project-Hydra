@@ -172,8 +172,14 @@ public class ObtenerTrabajadoresQueryHandler(
     private async Task<ResultadoPaginado<TrabajadorListaDto>> ManejarAsync(
         ObtenerTrabajadoresQuery request, bool permitirEstadoMaterializado, CancellationToken cancellationToken)
     {
+        // El texto se busca aquí y no tras los cruces: solo mira columnas de Trabajador, y es la búsqueda del buscador global.
+        var trabajadores = string.IsNullOrWhiteSpace(request.Busqueda)
+            ? trabajadoresContext.Trabajadores
+            : trabajadoresContext.Trabajadores.QueCoincidenCon(
+                request.Busqueda, conAlias: true, conDocumento: !request.BusquedaSinDni);
+
         var consulta =
-            from trabajador in trabajadoresContext.Trabajadores
+            from trabajador in trabajadores
             join empresa in empresasContext.Empresas on trabajador.EmpresaId equals empresa.Id into empresasCoincidentes
             from empresa in empresasCoincidentes.DefaultIfEmpty()
             join subcontrata in empresasContext.Empresas on trabajador.SubcontrataId equals subcontrata.Id into subcontratasCoincidentes
@@ -207,15 +213,6 @@ public class ObtenerTrabajadoresQueryHandler(
         if (request.TrabajadorId is not null)
             consulta = consulta.Where(x => x.trabajador.Id == request.TrabajadorId);
 
-        if (!string.IsNullOrWhiteSpace(request.Busqueda))
-        {
-            var busqueda = request.Busqueda;
-            consulta = consulta.Where(x =>
-                TextoDeBusqueda.Contiene(x.trabajador.Nombre, busqueda) ||
-                TextoDeBusqueda.Contiene(x.trabajador.Apellidos, busqueda) ||
-                (!request.BusquedaSinDni && TextoDeBusqueda.Contiene(x.trabajador.Dni, busqueda)) ||
-                (x.trabajador.Alias != null && TextoDeBusqueda.Contiene(x.trabajador.Alias, busqueda)));
-        }
 
         if (request.EmpresaId is not null)
             consulta = consulta.Where(x => x.trabajador.EmpresaId == request.EmpresaId);
