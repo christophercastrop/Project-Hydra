@@ -54,16 +54,19 @@ namespace CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacion;
 /// <see cref="IPendientesDeReclamacionService"/>). Falso por defecto: ReclamacionesTab y
 /// los demás llamadores siguen viendo exactamente lo de siempre. Con él, un titular
 /// que solo tiene pendientes sin fecha también aparece.
-///
-/// <paramref name="Seleccion"/> acota el lote a las filas marcadas en un listado
-/// (<see cref="SeleccionDeReclamacion"/>); solo resta sobre el alcance. Nula, el lote de
-/// siempre. No se combina con los demás filtros de entidad.
 /// </summary>
 [AreaDelEncargo("Reclamaciones")]
 public record ObtenerLoteReclamacionQuery(
     Guid? CentroId = null, Guid? ClienteId = null, Guid? TrabajadorId = null, IReadOnlyList<Guid>? TipoDocumentoIds = null,
-    bool IncluirPendientesSinFecha = false, SeleccionDeReclamacion? Seleccion = null)
-    : IRequest<IReadOnlyList<LoteReclamacionClienteDto>>;
+    bool IncluirPendientesSinFecha = false)
+    : IRequest<IReadOnlyList<LoteReclamacionClienteDto>>
+{
+    /// <summary>
+    /// Acota el lote a las filas marcadas en un listado; solo resta sobre el alcance. Nula, el lote de siempre. No se combina con los
+    /// demás filtros de entidad. Es propiedad y no parámetro para que quien no la usa no dependa de su tipo.
+    /// </summary>
+    public SeleccionDeReclamacion? Seleccion { get; init; }
+}
 
 public class ObtenerLoteReclamacionQueryValidator : AbstractValidator<ObtenerLoteReclamacionQuery>
 {
@@ -71,7 +74,7 @@ public class ObtenerLoteReclamacionQueryValidator : AbstractValidator<ObtenerLot
         // Con una selección solo se admiten los Tipos y lo pendiente sin fecha: cualquier otro filtro, también uno futuro, se rechaza.
         RuleFor(q => q.Seleccion)
             .Must((q, seleccion) => q == new ObtenerLoteReclamacionQuery(
-                TipoDocumentoIds: q.TipoDocumentoIds, IncluirPendientesSinFecha: q.IncluirPendientesSinFecha, Seleccion: seleccion))
+                TipoDocumentoIds: q.TipoDocumentoIds, IncluirPendientesSinFecha: q.IncluirPendientesSinFecha) { Seleccion = seleccion })
             .When(q => q.Seleccion is not null)
             .WithMessage("Una selección de filas no se combina con otro filtro de entidad.");
 }
