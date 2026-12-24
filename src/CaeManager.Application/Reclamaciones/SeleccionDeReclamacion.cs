@@ -1,4 +1,5 @@
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Trabajadores;
 
 namespace CaeManager.Application.Reclamaciones;
@@ -43,9 +44,21 @@ public sealed record SeleccionDeReclamacion(OrigenSeleccionReclamacion Origen, I
         return Origen switch
         {
             OrigenSeleccionReclamacion.Centros => centros.Where(c => ids.Contains(c.Id)),
-            OrigenSeleccionReclamacion.ClientesEmpresariales => centros.Where(c => ids.Contains(c.ClienteId)),
-            OrigenSeleccionReclamacion.Trabajadores or OrigenSeleccionReclamacion.Empresas => centros,
+            OrigenSeleccionReclamacion.Trabajadores or OrigenSeleccionReclamacion.Empresas
+                or OrigenSeleccionReclamacion.ClientesEmpresariales => centros,
             _ => throw new ArgumentOutOfRangeException(nameof(Origen), Origen, null),
         };
+    }
+
+    /// <summary>
+    /// Las Empresas en posición de Cliente empresarial del Centro. No acota con el origen Empresas: esas son las empleadoras, y las
+    /// filtra el Trabajador.
+    /// </summary>
+    internal IQueryable<Empresa> AcotarClientesEmpresariales(IQueryable<Empresa> clientesEmpresariales)
+    {
+        var ids = Ids;
+        return Origen == OrigenSeleccionReclamacion.ClientesEmpresariales
+            ? clientesEmpresariales.Where(e => ids.Contains(e.Id))
+            : clientesEmpresariales;
     }
 }

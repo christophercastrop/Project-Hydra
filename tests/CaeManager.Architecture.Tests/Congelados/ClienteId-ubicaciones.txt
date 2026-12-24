@@ -283,8 +283,6 @@ src/CaeManager.Application/Reclamaciones/Queries/ObtenerReclamacionesSinRespuest
 src/CaeManager.Application/Reclamaciones/Queries/ObtenerReclamacionesSinRespuesta/ObtenerReclamacionesSinRespuestaQuery.cs :: ObtenerClienteIdsVisiblesAsync = 1
 src/CaeManager.Application/Reclamaciones/Queries/ObtenerReclamacionesSinRespuesta/ObtenerReclamacionesSinRespuestaQuery.cs :: clienteIdsVisibles = 3
 src/CaeManager.Application/Reclamaciones/Queries/ObtenerUltimaReclamacionCliente/ObtenerUltimaReclamacionClienteQuery.cs :: ClienteId = 5
-# Reclamar las filas marcadas en un listado: el filtro por Cliente empresarial del Centro vive solo aquí.
-src/CaeManager.Application/Reclamaciones/SeleccionDeReclamacion.cs :: ClienteId = 1
 src/CaeManager.Application/RelacionesEmpresariales/GuardDeCierreDeArista.cs :: ClienteId = 1
 src/CaeManager.Application/RelacionesEmpresariales/GuardDeCierreDeArista.cs :: clienteId = 3
 src/CaeManager.Application/RelacionesEmpresariales/IGuardDeCierreDeArista.cs :: clienteId = 1
