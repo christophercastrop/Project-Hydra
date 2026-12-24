@@ -218,6 +218,34 @@ public sealed class DividirPdfPantallaTests : BunitContext
             Result.Fallo<byte[]>(Error.Crear("Prueba.SinVista", "Sin vista previa en esta prueba."));
     }
 
+    /// <summary>Sin vista previa, pero la vista a tamaño de lectura del paso Asignar no responde hasta que el test la suelta.</summary>
+    private sealed class VistaGrandeRetenida : IRasterizadorPaginasPdfService
+    {
+        private readonly SinVistaPrevia _sinVista = new();
+        private int _enVuelo;
+
+        public ManualResetEventSlim Soltar { get; } = new();
+
+        public int EnVuelo => Volatile.Read(ref _enVuelo);
+
+        public Result<byte[]> RasterizarPagina(byte[] contenidoPdf, int indicePagina, CancellationToken cancellationToken = default) =>
+            _sinVista.RasterizarPagina(contenidoPdf, indicePagina, cancellationToken);
+
+        public Result<byte[]> RasterizarMiniatura(byte[] contenidoPdf, int indicePagina, int anchoPixeles, CancellationToken cancellationToken = default)
+        {
+            if (anchoPixeles > AnchoMaximoMiniatura)
+            {
+                Interlocked.Increment(ref _enVuelo);
+                Soltar.Wait(cancellationToken);
+            }
+
+            return RasterizarPagina(contenidoPdf, indicePagina, cancellationToken);
+        }
+
+        /// <summary>Entre el ancho de la miniatura (168) y el de la vista a tamaño de lectura (720).</summary>
+        private const int AnchoMaximoMiniatura = 400;
+    }
+
     private sealed class Disponibilidad(bool disponible) : IDisponibilidadHerramientasPdf
     {
         public ValueTask<bool> EstaDisponibleAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(disponible);
@@ -283,7 +311,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         Services.AddScoped<ICurrentUserService>(_ => new UsuarioFalso(rol));
         Services.AddScoped<ITenantActual>(_ => tenant ?? new TenantFijo(tenantId ?? TenantAId));
         Services.AddScoped<PuertaAccesoDatos>();
-        Services.AddScoped<IRasterizadorPaginasPdfService, SinVistaPrevia>();
+        Services.TryAddScoped<IRasterizadorPaginasPdfService, SinVistaPrevia>();
         Services.AddSingleton<IDisponibilidadHerramientasPdf>(new Disponibilidad(disponible));
         Services.AddSingleton<ILogger<DividirPdf>>(_ => logger ?? NullLogger<DividirPdf>.Instance);
         Services.AddScoped<AuthenticationStateProvider>(_ => new AutenticacionFalsa(rol));
@@ -593,6 +621,9 @@ public sealed class DividirPdfPantallaTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll(".marca-omitir input").Should().NotBeEmpty());
         cut.Find(".marca-omitir input").Change(true);
         Pulsar(cut, "Revisar y crear");
+        // El paso Asignar pide además la vista a tamaño de lectura de cada tramo, con su propia reserva del original y sin
+        // que la pantalla la espere. Revisar ya no pide más.
+        await EsperarSinReservaAsync(() => _presupuesto.Reservado, "las vistas a tamaño de lectura ya soltaron su reserva");
 
         Pulsar(cut, "Crear 1 documento");
 
@@ -603,6 +634,45 @@ public sealed class DividirPdfPantallaTests : BunitContext
             retenida
                 ? "el proceso aparte que no consta terminado puede seguir referenciando el original: su reserva entera se retiene"
                 : "con el lote completo, la reserva del original se devuelve");
+    }
+
+    /// <summary>
+    /// La vista a tamaño de lectura que sigue en marcha al terminar el lote conserva su reserva, y solo la suya: el lote ha
+    /// devuelto la del original.
+    /// </summary>
+    [Fact]
+    public async Task Con_una_vista_a_tamano_de_lectura_en_vuelo_el_lote_de_Guardar_devuelve_lo_suyo_y_queda_solo_lo_de_la_vista()
+    {
+        var vistas = new VistaGrandeRetenida();
+        Services.AddSingleton<IRasterizadorPaginasPdfService>(vistas);
+        try
+        {
+            var cut = Renderizar();
+            cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo").Should().ContainSingle());
+            await SubirAsync(cut);
+            await EsperarSinReservaAsync(() => _presupuesto.Reservado, "las vistas previas ya soltaron su reserva");
+            cut.Find("button.tijera[aria-label='Quitar la división tras la página 3']").Click();
+            Pulsar(cut, "Guardar en TALVEG");
+            PonerEmision(cut);
+            Pulsar(cut, "Siguiente documento");
+            cut.WaitForAssertion(() => cut.FindAll(".marca-omitir input").Should().NotBeEmpty());
+            cut.Find(".marca-omitir input").Change(true);
+            Pulsar(cut, "Revisar y crear");
+
+            Pulsar(cut, "Crear 1 documento");
+
+            cut.WaitForAssertion(() => cut.Markup.Should().Contain("1 documento creado"));
+            _mediador.Creaciones.Should().ContainSingle();
+            // Dos tramos vistos en Asignar, dos vistas del original de 3 bytes.
+            _presupuesto.Reservado.Should().Be(2 * 3, "el lote devolvió su reserva y las dos vistas siguen con la suya");
+        }
+        finally
+        {
+            vistas.Soltar.Set();
+        }
+
+        await EsperarSinReservaAsync(() => _presupuesto.Reservado, "cada vista suelta su reserva al terminar");
+        vistas.EnVuelo.Should().Be(2, "el control: las dos vistas llegaron a quedar retenidas");
     }
 
     private sealed class RegistroEspia : ILogger<DividirPdf>

@@ -239,14 +239,77 @@ public class EnlacesADocumentosExistentesTests
             UseShellExecute = false,
             StandardOutputEncoding = Encoding.UTF8,
         };
-        using var proceso = Process.Start(inicio)
-            ?? throw new InvalidOperationException("no se pudo arrancar git");
-        var salida = proceso.StandardOutput.ReadToEnd();
-        var error = proceso.StandardError.ReadToEnd();
-        proceso.WaitForExit();
-        if (proceso.ExitCode != 0)
-            throw new InvalidOperationException($"git ls-files salió con {proceso.ExitCode}: {error}");
+        var (codigo, salida, error) = Ejecutar(inicio, LimiteDeGit);
+        if (codigo != 0)
+            throw new InvalidOperationException($"git ls-files salió con {codigo}: {error}");
         return salida.Split('\0', StringSplitOptions.RemoveEmptyEntries).ToList();
+    }
+
+    /// <summary>
+    /// Cota para que un git que no termina dé un rojo con diagnóstico en vez de dejar la suite colgada. No es una medida
+    /// de rapidez: el listado tarda milisegundos.
+    /// </summary>
+    private static readonly TimeSpan LimiteDeGit = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// Ejecuta un proceso leyendo a la vez su salida y su error. Leer una entera antes de empezar con la otra bloquea a los
+    /// dos: si el proceso llena la tubería que nadie lee, se queda escribiendo y nunca cierra la que sí se lee. La cota
+    /// incluye la lectura porque un proceso hijo puede heredar la tubería y mantenerla abierta tras salir git.
+    /// </summary>
+    private static (int Codigo, string Salida, string Error) Ejecutar(ProcessStartInfo inicio, TimeSpan limite)
+    {
+        using var proceso = Process.Start(inicio)
+            ?? throw new InvalidOperationException($"no se pudo arrancar {inicio.FileName}");
+        var reloj = Stopwatch.StartNew();
+        var salida = proceso.StandardOutput.ReadToEndAsync();
+        var error = proceso.StandardError.ReadToEndAsync();
+
+        var leido = Task.WhenAll(salida, error).Wait(limite);
+        var resto = limite - reloj.Elapsed;
+        if (leido && proceso.WaitForExit(resto > TimeSpan.Zero ? resto : TimeSpan.Zero))
+            return (proceso.ExitCode, salida.Result, error.Result);
+
+        var habiaTerminado = proceso.HasExited;
+        if (!habiaTerminado)
+            proceso.Kill(entireProcessTree: true);
+        throw new TimeoutException(
+            $"{inicio.FileName} no terminó en {limite}: proceso {(habiaTerminado ? "terminado" : "vivo")}, "
+            + $"salida {(salida.IsCompleted ? "cerrada" : "abierta")}, error {(error.IsCompleted ? "cerrado" : "abierto")}.");
+    }
+
+    private static ProcessStartInfo Git(params string[] argumentos)
+    {
+        var inicio = new ProcessStartInfo("git")
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        foreach (var argumento in argumentos)
+            inicio.ArgumentList.Add(argumento);
+        return inicio;
+    }
+
+    [Fact]
+    public void Un_proceso_que_llena_el_error_antes_de_cerrar_la_salida_no_bloquea_la_lectura()
+    {
+        // 300.000 bytes no caben en la tubería (64 KiB en Linux, menos en Windows): sin leer el error a la vez, no termina.
+        var (codigo, salida, error) = Ejecutar(
+            Git("-c", "alias.llena=!head -c 300000 /dev/zero >&2; echo fin", "llena"), LimiteDeGit);
+
+        codigo.Should().Be(0);
+        salida.Trim().Should().Be("fin");
+        error.Length.Should().BeGreaterThanOrEqualTo(300_000);
+    }
+
+    [Fact]
+    public void Un_proceso_que_no_termina_da_un_fallo_con_diagnostico_en_vez_de_colgar_la_suite()
+    {
+        // Espera órdenes por una entrada que nadie cierra: no termina nunca por su cuenta.
+        var ejecutar = () => Ejecutar(Git("hash-object", "--stdin"), TimeSpan.FromSeconds(1));
+
+        ejecutar.Should().Throw<TimeoutException>().WithMessage("*git no terminó*proceso vivo*");
     }
 
     private static string RaizDelRepositorio()

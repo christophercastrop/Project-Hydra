@@ -24,6 +24,8 @@ public class BotonCopiarTests : BunitContext
     [Fact]
     public async Task El_dni_confirma_la_copia_con_toast_y_check_durante_1600_ms()
     {
+        var reloj = new RelojManual();
+        Services.AddSingleton<TimeProvider>(reloj);
         var modulo = JSInterop.SetupModule(Modulo);
         modulo.SetupVoid("copiarAlPortapapeles", _ => true).SetVoidResult();
         var cut = Render<BotonCopiar>(p => p.Add(c => c.Valor, "12345678Z")
@@ -33,10 +35,75 @@ public class BotonCopiarTests : BunitContext
         await cut.Find("button").ClickAsync(new MouseEventArgs());
         Toasts().Should().ContainSingle(t => t.Mensaje == "DNI 12345678Z copiado al portapapeles");
         cut.Find(".boton-copiar-confirmacion svg polyline").GetAttribute("points").Should().Be("20 6 9 17 4 12");
-        await Task.Delay(800);
+
+        reloj.Avanzar(TimeSpan.FromMilliseconds(1599));
+        reloj.Pendientes.Should().Be(1, "la confirmación sigue contando su tiempo con el reloj inyectado");
         cut.FindAll(".boton-copiar-confirmacion").Should().ContainSingle();
-        cut.WaitForAssertion(() => cut.FindAll(".boton-copiar-confirmacion").Should().BeEmpty(), TimeSpan.FromSeconds(3));
+
+        reloj.Avanzar(TimeSpan.FromMilliseconds(1));
+        reloj.Pendientes.Should().Be(0);
+        cut.WaitForAssertion(() => cut.FindAll(".boton-copiar-confirmacion").Should().BeEmpty());
     }
+
+    /// <summary>
+    /// Reloj que solo avanza cuando el test lo pide. Con el del sistema, el test dormía 800 ms y exigía que el icono siguiera:
+    /// con la máquina cargada esos 800 ms reales pasaban de los 1600 de la confirmación.
+    /// </summary>
+    private sealed class RelojManual : TimeProvider
+    {
+        private readonly List<Temporizador> _temporizadores = [];
+        private TimeSpan _ahora;
+
+        public int Pendientes
+        {
+            get { lock (_temporizadores) return _temporizadores.Count; }
+        }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            lock (_temporizadores)
+            {
+                var temporizador = new Temporizador(this, () => callback(state), _ahora + dueTime);
+                _temporizadores.Add(temporizador);
+                return temporizador;
+            }
+        }
+
+        public void Avanzar(TimeSpan intervalo)
+        {
+            List<Temporizador> vencidos;
+            lock (_temporizadores)
+            {
+                _ahora += intervalo;
+                vencidos = _temporizadores.Where(t => t.Vence <= _ahora).ToList();
+                _temporizadores.RemoveAll(vencidos.Contains);
+            }
+
+            foreach (var vencido in vencidos)
+                vencido.Disparar();
+        }
+
+        private sealed class Temporizador(RelojManual reloj, Action disparar, TimeSpan vence) : ITimer
+        {
+            public TimeSpan Vence => vence;
+
+            public void Disparar() => disparar();
+
+            public bool Change(TimeSpan dueTime, TimeSpan period) => throw new NotSupportedException();
+
+            public void Dispose()
+            {
+                lock (reloj._temporizadores) reloj._temporizadores.Remove(this);
+            }
+
+            public ValueTask DisposeAsync()
+            {
+                Dispose();
+                return ValueTask.CompletedTask;
+            }
+        }
+    }
+
     private const string Modulo = "./js/clipboard.js";
 
     public BotonCopiarTests()
