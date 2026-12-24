@@ -520,7 +520,7 @@
     <value>El veredicto no se puede registrar todavía: la validación no está disponible.</value>
   </data>
   <data name="ErrorVeredicto" xml:space="preserve">
-    <value>No se pudo registrar el veredicto.</value>
+    <value>No se pudo registrar el veredicto. Vuelve a intentarlo.</value>
   </data>
   <data name="DeshacerSinConfirmar" xml:space="preserve">
     <value>No se ha podido confirmar si la decisión se ha deshecho.</value>
@@ -694,7 +694,7 @@
     <value>Lote deshecho: los documentos vuelven a la cola.</value>
   </data>
   <data name="ErrorDeshacerLote" xml:space="preserve">
-    <value>No se pudo deshacer el lote.</value>
+    <value>No se pudo deshacer el lote. Recarga la página y vuelve a intentarlo.</value>
   </data>
   <data name="DeshacerSegundos" xml:space="preserve">
     <value>Deshacer ({0} s)</value>

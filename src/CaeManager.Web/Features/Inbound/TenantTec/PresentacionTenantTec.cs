@@ -76,7 +76,7 @@ public static class PresentacionTenantTec
         : r.Vigencia == VigenciaRequerimientoTec.SinVigencia ? TonoBadge.Advertencia
         : TonoVigencia(r.Vigencia);
 
-    /// <summary>La vigencia en una línea, bajo el estado: «Próximo · hasta 04/03/2027 · 2 vigencias». Nula si no hay nada que decir.</summary>
+    /// <summary>La vigencia en una línea, bajo el estado: «Por vencer · hasta 04/03/2027 · 2 vigencias». Nula si no hay nada que decir.</summary>
     public static string? LineaVigencia(IStringLocalizer<TextosInboundTenantTec> textos, RequerimientoTec r)
     {
         if (r.Hasta is null && r.Vigencia == VigenciaRequerimientoTec.SinVigencia && r.Estado != EstadoRequerimientoTec.Validado)
@@ -129,6 +129,10 @@ public static class PresentacionTenantTec
         VigenciaRequerimientoTec.VencidoEnTolerancia => textos["VigTolerancia"],
         _ => textos["VigSin"],
     };
+
+    /// <summary>Próximo y Urgente se rotulan igual, «Por vencer» (decisión del 2026-11-19): en el filtro son una sola opción.</summary>
+    public static string OpcionVigencia(VigenciaRequerimientoTec vigencia) =>
+        (vigencia == VigenciaRequerimientoTec.Urgente ? VigenciaRequerimientoTec.Proximo : vigencia).ToString();
 
     public static TonoBadge TonoVigencia(VigenciaRequerimientoTec vigencia) => vigencia switch
     {

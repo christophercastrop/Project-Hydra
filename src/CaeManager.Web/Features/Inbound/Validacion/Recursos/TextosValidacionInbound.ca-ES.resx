@@ -520,7 +520,7 @@
     <value>Encara no es pot registrar el veredicte: la validació no està disponible.</value>
   </data>
   <data name="ErrorVeredicto" xml:space="preserve">
-    <value>No s'ha pogut registrar el veredicte.</value>
+    <value>No s'ha pogut registrar el veredicte. Torna-ho a provar.</value>
   </data>
   <data name="DeshacerSinConfirmar" xml:space="preserve">
     <value>No s'ha pogut confirmar si la decisió s'ha desfet.</value>
@@ -694,7 +694,7 @@
     <value>Lot desfet: els documents tornen a la cua.</value>
   </data>
   <data name="ErrorDeshacerLote" xml:space="preserve">
-    <value>No s'ha pogut desfer el lot.</value>
+    <value>No s'ha pogut desfer el lot. Recarrega la pàgina i torna-ho a provar.</value>
   </data>
   <data name="DeshacerSegundos" xml:space="preserve">
     <value>Desfer ({0} s)</value>

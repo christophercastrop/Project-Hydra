@@ -5,6 +5,7 @@ using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Web.Components.DesignSystem;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.JSInterop;
 
 namespace CaeManager.Web.Features.Inbound.Validacion.Pages;
 
@@ -107,6 +108,10 @@ public partial class ValidacionDocumento : IDisposable
     private bool _selectorAbierto;
     private string _busquedaPendientes = string.Empty;
     private string _filtroEntidad = string.Empty;
+    private ElementReference _campoBusquedaPendientes;
+    private bool _enfocarBuscador;
+    private ElementReference _botonPendientes;
+    private bool _devolverFocoAlBoton;
 
     private int _indice => Math.Max(0, _ids.ToList().IndexOf(Id));
 
@@ -259,7 +264,19 @@ public partial class ValidacionDocumento : IDisposable
     private Guid? PrimerPendiente(Guid? excluir = null) =>
         _ids.Where(x => x != excluir && !_resueltos.Contains(x)).Select(x => (Guid?)x).FirstOrDefault();
 
-    private void AlternarSelector() => _selectorAbierto = !_selectorAbierto;
+    // El panel se declara diálogo: al abrirlo, el foco pasa a su buscador; al cerrarlo con Esc, vuelve al botón.
+    private void AlternarSelector() => _enfocarBuscador = _selectorAbierto = !_selectorAbierto;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        ElementReference? destino = _enfocarBuscador && _selectorAbierto ? _campoBusquedaPendientes
+            : _devolverFocoAlBoton ? _botonPendientes : null;
+        if (destino is not { } elemento) return;
+        _enfocarBuscador = _devolverFocoAlBoton = false;
+        // Mover el foco es una comodidad: si el navegador ya no está, no debe tumbar la pantalla.
+        try { await elemento.FocusAsync(); }
+        catch (Exception ex) when (ex is JSDisconnectedException or JSException) { }
+    }
 
     private void ActualizarRecorrido(bool conservarAbierto = false)
     {
@@ -510,6 +527,16 @@ public partial class ValidacionDocumento : IDisposable
 
     private static string EstiloCaja(CajaDato caja) =>
         string.Create(CultureInfo.InvariantCulture, $"left:{caja.X * 100:0.##}%;top:{caja.Y * 100:0.##}%;width:{caja.Ancho * 100:0.##}%;height:{caja.Alto * 100:0.##}%");
+
+    // La caja trae la clave del campo; el nombre que se lee es el del dato o el chequeo con esa clave.
+    private string NombreCampo(CajaDato caja) =>
+        _doc?.DatosAVerificar.FirstOrDefault(d => string.Equals(d.Campo, caja.Campo, StringComparison.OrdinalIgnoreCase))?.Etiqueta
+        ?? _doc?.Chequeos.FirstOrDefault(c => string.Equals(c.Campo, caja.Campo, StringComparison.OrdinalIgnoreCase))?.Etiqueta
+        ?? caja.Campo;
+
+    // La página recorta lo que sobresale: junto al borde superior o derecho el nombre se coloca hacia dentro.
+    private static string ClaseNombreCaja(CajaDato caja) =>
+        "vd-caja-nombre" + (caja.Y < 0.05 ? " vd-caja-nombre-debajo" : "") + (caja.X > 0.6 ? " vd-caja-nombre-derecha" : "");
 
     private string TextoVeredicto(VeredictoRegistrado veredicto) => veredicto.Veredicto switch
     {
@@ -945,6 +972,7 @@ public partial class ValidacionDocumento : IDisposable
                 break;
             case "Escape":
                 CancelarModo();
+                _devolverFocoAlBoton = _selectorAbierto;
                 _selectorAbierto = false;
                 break;
         }

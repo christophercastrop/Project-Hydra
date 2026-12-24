@@ -76,6 +76,81 @@ public partial class ValidacionInboundTests : BunitContext
         historial.QuerySelector("p")!.TextContent.Trim().Should().Be("Este documento no tiene versiones anteriores.");
     }
 
+    [Theory]
+    [InlineData("es-ES", "No se pudo registrar el veredicto. Vuelve a intentarlo.", "No se pudo deshacer el lote. Recarga la página y vuelve a intentarlo.")]
+    [InlineData("ca-ES", "No s'ha pogut registrar el veredicte. Torna-ho a provar.", "No s'ha pogut desfer el lot. Recarrega la pàgina i torna-ho a provar.")]
+    public async Task Los_errores_sin_mensaje_del_servidor_dicen_que_hacer(string cultura, string veredicto, string lote)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+            _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(Fila(IdA, "Aptitud médica", "Ana Pérez", "Montajes Ebro", ResultadoLectura.Correcto)));
+            _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
+            _servicio.Veredicto = new RespuestaValidacion<VeredictoRegistrado>(true, null);
+            var cut = Render<ValidacionDocumento>(p => p.Add(d => d.Id, IdA));
+
+            await cut.InvokeAsync(() => cut.FindComponent<AtajosValidacion>().Instance.OnAtajo.InvokeAsync("v"));
+
+            Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which.Mensaje.Should().Be(veredicto);
+            Services.GetRequiredService<IStringLocalizer<TextosValidacionInbound>>()["ErrorDeshacerLote"].Value.Should().Be(lote);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Fact]
+    public void Cada_marca_sobre_el_documento_lleva_el_nombre_del_campo_y_dice_si_tiene_error()
+    {
+        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(Fila(IdA, "Aptitud médica", "Ana Pérez", "Montajes Ebro", ResultadoLectura.ConError, 1)));
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA, ResultadoLectura.ConError) with
+        {
+            Paginas =
+            [
+                new PaginaDocumento("/img/p1.png", "Página 1",
+                [
+                    new CajaDato("titular", 0, 0.1, 0.3, 0.4, 0.05, ResultadoLectura.Correcto, null),
+                    new CajaDato("firma", 0, 0.7, 0.01, 0.2, 0.05, ResultadoLectura.ConError, "No se ve el sello")
+                ])
+            ]
+        });
+
+        var marcas = Render<ValidacionDocumento>(p => p.Add(d => d.Id, IdA)).FindAll(".vd-caja");
+
+        marcas.Select(m => (m.TextContent.Trim(), m.GetAttribute("aria-label"), m.GetAttribute("title"), m.GetAttribute("role")))
+            .Should().Equal(("Titular", "Titular: Correcto", "Titular", "img"),
+                ("Firma y sello", "Firma y sello: Con error", "Firma y sello: No se ve el sello", "img"));
+        marcas[1].ClassList.Should().Contain("vd-caja-error");
+        marcas[0].QuerySelector(".vd-caja-nombre")!.ClassList.Should().BeEquivalentTo(["vd-caja-nombre"], "lejos de los bordes va encima y a la izquierda");
+        marcas[1].QuerySelector(".vd-caja-nombre")!.ClassList.Should().Contain(["vd-caja-nombre-debajo", "vd-caja-nombre-derecha"],
+            "junto al borde superior derecho la página recortaría el nombre");
+    }
+
+    [Fact]
+    public async Task Al_abrir_Pendientes_el_foco_pasa_al_buscador_del_panel()
+    {
+        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(Fila(IdA, "Aptitud médica", "Ana Pérez", "Montajes Ebro", ResultadoLectura.Correcto)));
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
+        var cut = Render<ValidacionDocumento>(p => p.Add(d => d.Id, IdA));
+        JSInterop.Invocations["Blazor._internal.domWrapper.focus"].Should().BeEmpty("cerrado el panel no se mueve el foco");
+
+        await Pulsar(cut, "Pendientes");
+
+        var foco = JSInterop.VerifyFocusAsyncInvoke();
+        Referencia(cut.Find("input[type=search]")).Should().Be(((Microsoft.AspNetCore.Components.ElementReference)foco.Arguments[0]!).Id);
+
+        await cut.InvokeAsync(() => cut.FindComponent<AtajosValidacion>().Instance.OnAtajo.InvokeAsync("Escape"));
+
+        cut.FindAll("input[type=search]").Should().BeEmpty();
+        var vuelta = JSInterop.VerifyFocusAsyncInvoke(calledTimes: 2)[1];
+        Referencia(cut.Find(".vd-pendientes-boton")).Should().Be(((Microsoft.AspNetCore.Components.ElementReference)vuelta.Arguments[0]!).Id);
+
+        static string? Referencia(AngleSharp.Dom.IElement elemento) =>
+            elemento.Attributes.Single(a => a.Name.StartsWith("blazor:elementreference")).Value;
+    }
+
     // ---------------------------------------------------------------- Documentos por validar (tarjeta 10)
 
     [Fact]
