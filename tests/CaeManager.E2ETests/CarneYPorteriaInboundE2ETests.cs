@@ -56,7 +56,8 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
         ConIdentidadDeLauraAsync(async (contrato, trabajadora, original, serie) =>
         {
             await using var contextoTec = await fixture.Browser.NewContextAsync(new() { AcceptDownloads = true });
-            await using var contextoTce = await fixture.Browser.NewContextAsync();
+            await using var navegadorConLector = await fixture.LanzarChromiumConLectorDePdfAsync();
+            await using var contextoTce = await navegadorConLector.NewContextAsync();
             await using var contextoPorteria = await fixture.Browser.NewContextAsync();
             var tec = await EntrarAsync(contextoTec, "usuario.moncayo.inbound@caemanager.local");
             var gestora = await EntrarAsync(contextoTce, "gestora.deltasur.inbound@caemanager.local");
@@ -278,6 +279,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
             .Filter(new() { Has = gestora.GetByRole(AriaRole.Cell, new() { Name = Zaragoza, Exact = true }) });
         await fila.Locator("a.dpv-titular").ClickAsync();
         await Expect(gestora.Locator(".vd-archivo")).ToHaveTextAsync(Formacion, new() { Timeout = EsperaMs });
+        await ComprobarDocumentoALaVistaAsync(gestora);
         await gestora.GetByLabel("Al terminar, pasar al siguiente").UncheckAsync();
         await gestora.GetByRole(AriaRole.Button, new() { Name = "Validar documento", Exact = true }).ClickAsync();
         await Boton(gestora.GetByRole(AriaRole.Dialog), "Validar documento").ClickAsync();
@@ -287,6 +289,22 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
         await Expect(aviso).ToBeHiddenAsync(new() { Timeout = EsperaMs });
         await AbrirAsync(gestora, "inbound/validacion");
         await Expect(Ayudas.DesplegableAgrupar(gestora)).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+    }
+
+    /// <summary>El documento se ve solo, sin descargarlo, y verlo deja una única apertura en el Tenant propietario.</summary>
+    private async Task ComprobarDocumentoALaVistaAsync(IPage gestora)
+    {
+        var visor = gestora.Locator(".vdv");
+        await Expect(visor.Locator("iframe")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        // «Cargando documento…» se quita cuando el servidor empieza a entregar; si no puede mostrarse, sale un aviso.
+        await Expect(visor.GetByRole(AriaRole.Status)).ToHaveCountAsync(0, new() { Timeout = EsperaMs });
+        await Expect(visor.GetByRole(AriaRole.Alert)).ToHaveCountAsync(0);
+
+        var descarga = await gestora.Locator("a.vd-descargar").GetAttributeAsync("href") ?? throw new InvalidOperationException();
+        var documento = Regex.Match(descarga, "/documentos/([0-9a-fA-F-]{36})/archivo").Groups[1].Value;
+        Assert.Equal("1", await fixture.LeerValorSqlAsync(
+            """SELECT count(*) FROM "AccesosLecturaInbound" WHERE "Tipo" = 'Apertura' AND "DocumentoId" = CAST(@documento AS uuid)""",
+            ("documento", documento)));
     }
 
     [Fact]
