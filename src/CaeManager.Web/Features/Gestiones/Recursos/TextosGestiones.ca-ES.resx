@@ -728,4 +728,7 @@
   <data name="AutoNoConsta" xml:space="preserve">
     <value>No consta</value>
   </data>
+  <data name="AutoCargando" xml:space="preserve">
+    <value>Carregant</value>
+  </data>
 </root>
