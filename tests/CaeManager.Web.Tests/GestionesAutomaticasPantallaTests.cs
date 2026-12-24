@@ -141,6 +141,8 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
         cut.Find(".contenedor-pagina header.cabecera-pagina h1.titulo-pagina").TextContent.Should().Be("Gestiones automáticas");
         cut.Find(".contenedor-pagina p.ga-entradilla").TextContent.Should().NotBeNullOrWhiteSpace();
         cut.FindAll(".ga-cabecera").Should().BeEmpty("la cabecera a mano se sustituyó por la del design system");
+        cut.FindAll("[data-filtro-pantalla]").Should().ContainSingle("control positivo: el buscador anuncia la tecla F");
+        cut.HasComponent<AtajosListaTeclado>().Should().BeTrue("sin él la tecla F que se anuncia no hace nada");
     }
 
     [Fact]

@@ -269,7 +269,7 @@ public class FacturacionOperadorPaginaTests : BunitContext
         detalle.Should().Contain("Extranjeros gestionados").And.Contain("40,00 € / extranjero").And.Contain("560 €");
         detalle.Should().Contain("Centros nuevos").And.Contain("25,00 € / Centro");
         detalle.Should().Contain("Obras nuevas").And.Contain("No se cobra");
-        detalle.Should().NotContain("Cliente empresarial nuevo");
+        detalle.Should().NotContain("Cliente nuevo").And.NotContain("Clientes nuevos");
         Texto(cut.Find(".fct-metricas")).Should().Contain("198 normales + 14 de extranjero");
     }
 

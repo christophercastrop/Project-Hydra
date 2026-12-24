@@ -13,7 +13,7 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="TituloPagina" xml:space="preserve">
-    <value>Alertas</value>
+    <value>Alertes</value>
   </data>
   <data name="Kicker" xml:space="preserve">
     <value>Reclamació</value>
@@ -82,7 +82,7 @@
     <value>Treballador / Empresa</value>
   </data>
   <data name="ColumnaDocumento" xml:space="preserve">
-    <value>Documento</value>
+    <value>Document</value>
   </data>
   <data name="ColumnaVencimiento" xml:space="preserve">
     <value>Venciment</value>
@@ -94,13 +94,13 @@
     <value>Tipus de document</value>
   </data>
   <data name="ColumnaSeveridad" xml:space="preserve">
-    <value>Severidad</value>
+    <value>Severitat</value>
   </data>
   <data name="ColumnaCentro" xml:space="preserve">
-    <value>Centro</value>
+    <value>Centre</value>
   </data>
   <data name="ColumnaArchivo" xml:space="preserve">
-    <value>Archivo</value>
+    <value>Arxiu</value>
   </data>
   <data name="CasillaIncluirDocumento" xml:space="preserve">
     <value>Incloure {0} a la reclamació</value>
@@ -127,19 +127,19 @@
     <value>Vençut</value>
   </data>
   <data name="FiltroEstadoUrgente" xml:space="preserve">
-    <value>Urgente</value>
+    <value>Urgent</value>
   </data>
   <data name="FiltroEstadoProximo" xml:space="preserve">
-    <value>Próximo</value>
+    <value>Pròxim</value>
   </data>
   <data name="AgruparPorEtiqueta" xml:space="preserve">
-    <value>Agrupar por</value>
+    <value>Agrupar per</value>
   </data>
   <data name="AgruparSeveridad" xml:space="preserve">
-    <value>Severidad</value>
+    <value>Severitat</value>
   </data>
   <data name="AgruparMotivo" xml:space="preserve">
-    <value>Motivo</value>
+    <value>Motiu</value>
   </data>
   <data name="ErrorCargaTitulo" xml:space="preserve">
     <value>No s'han pogut carregar les alertes.</value>
@@ -163,7 +163,7 @@
     <value>Veure PDF</value>
   </data>
   <data name="SinAdjunto" xml:space="preserve">
-    <value>Sin adjunto</value>
+    <value>Sense adjunt</value>
   </data>
   <data name="BotonGestionar" xml:space="preserve">
     <value>Gestionar</value>

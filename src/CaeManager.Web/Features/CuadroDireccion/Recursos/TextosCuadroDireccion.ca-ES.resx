@@ -319,13 +319,13 @@
     <value>Marca lo que quieres ver en esta pestaña y ordénalo con las flechas o arrastrando el asa de cada tarjeta.</value>
   </data>
   <data name="PersonalizarRestablecer" xml:space="preserve">
-    <value>Restablecer esta pestaña</value>
+    <value>Restablir aquesta pestanya</value>
   </data>
   <data name="MoverArriba" xml:space="preserve">
-    <value>Apujar «{0}»</value>
+    <value>Puja «{0}»</value>
   </data>
   <data name="MoverAbajo" xml:space="preserve">
-    <value>Bajar «{0}»</value>
+    <value>Baixa «{0}»</value>
   </data>
   <data name="ArrastrarAsa" xml:space="preserve">
     <value>Arrastrar «{0}»</value>

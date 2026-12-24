@@ -54,6 +54,8 @@
     }
     else
     {
+        @* Solo «f», que enfoca el buscador en el navegador: la tabla se recorre con Tab. *@
+        <AtajosListaTeclado />
         <BarraFiltros Busqueda="@_busqueda" BusquedaChanged="v => _busqueda = v"
                       PlaceholderBuscador="@Textos["AutoFiltrarPlaceholder"]"
                       HayFiltrosActivos="HayFiltrosActivos" OnLimpiarTodo="LimpiarFiltros">
