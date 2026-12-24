@@ -566,9 +566,11 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
     /// datos» sobre un contexto que sí los tiene sería peor que los ceros.
     /// Es lo que ve, p. ej., un Operador CAE en su propio Tenant, donde todo el
     /// contenido vive en los Tenants propietarios que opera por delegación.
+    /// Un pendiente declarado por un módulo también es algo que enseñar.
     /// </summary>
     private bool SinNingunDatoEnEsteContexto =>
         _kpis is { } k
+        && PendientesDeModulos.Actual is null
         && k.TrabajadoresActivos == 0 && k.Centros == 0
         && k.DocumentosVigentes == 0 && k.DocumentosVencidos == 0
         && k.DocumentosUrgentes == 0 && k.DocumentosProximos == 0

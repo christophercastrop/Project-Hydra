@@ -766,7 +766,7 @@
     <value>Los archivos se combinan en un único PDF en el orden de la lista.</value>
   </data>
   <data name="SbMismoDocumento" xml:space="preserve">
-    <value>Confirmo que los {0} archivos son páginas del mismo documento de {1}.</value>
+    <value>Confirmo que los {0} archivos son páginas del mismo documento ({1}).</value>
   </data>
   <data name="SbDespues" xml:space="preserve">
     <value>Mover después</value>

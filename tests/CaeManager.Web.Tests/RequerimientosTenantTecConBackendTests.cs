@@ -945,6 +945,21 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         filas.Select(f => f.Impedimento).Should().Equal(ImpedimentoSubidaTec.VariosVigentes, null, null, null, null);
     }
 
+    [Theory]
+    [InlineData(EstadoDocumento.Vigente, null)]
+    [InlineData(EstadoDocumento.Vencido, ImpedimentoSubidaTec.VariosVigentes)]
+    public async Task Con_el_documento_validado_la_ficha_solo_da_un_motivo_si_queda_algo_que_entregar(
+        EstadoDocumento estado, ImpedimentoSubidaTec? esperado)
+    {
+        var fila = NoAdmite(Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true,
+            estadoDocumento: estado, veredicto: Aceptado()), 2, "GeneralTec");
+
+        var r = (await Adaptador(new MediadorDePrueba([fila])).ListarAsync()).Should().ContainSingle().Subject;
+
+        r.Estado.Should().Be(EstadoRequerimientoTec.Validado);
+        r.Impedimento.Should().Be(esperado);
+    }
+
     [Fact]
     public async Task En_el_certificado_de_aptitud_el_motivo_es_el_mismo_con_cualquier_veredicto()
     {
