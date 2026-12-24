@@ -425,6 +425,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     {
         var original = new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid());
         var dto = CubiertoPorEquivalente(RechazadoPor("Falta la firma.")) with { OriginalRechazado = original };
+        dto.OriginalParaCotejo!.DocumentoId.Should().Be(original.DocumentoId, "control: la fila ofrece corregir el equivalente");
         var subida = new SubidaQueAnota();
         Services.AddSingleton<IMediator>(new MediadorDePrueba([dto]));
         Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
@@ -444,7 +445,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         cut.WaitForAssertion(() => subida.Recibida.Should().NotBeNull());
         subida.Recibida!.RequerimientoId.Should().Be(dto.Id);
         subida.Recibida.DocumentoQueCubre.Should().Be(pedido ? null : "Formación en altura");
-        subida.Recibida.Original.Should().Be(pedido ? null : original);
+        subida.Recibida.Original.Should().Be(pedido ? null : dto.OriginalParaCotejo);
         subida.Recibida.EsperabaAlta.Should().Be(pedido);
     }
 
