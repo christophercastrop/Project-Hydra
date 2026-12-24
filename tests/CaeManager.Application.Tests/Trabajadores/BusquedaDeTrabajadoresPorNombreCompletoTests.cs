@@ -12,6 +12,7 @@ using CaeManager.Application.Vehiculos;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Proyectos;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Vehiculos;
 using FluentAssertions;
@@ -34,6 +35,7 @@ public class BusquedaDeTrabajadoresPorNombreCompletoTests
     private readonly DocumentosQueryContextFalso _documentos = new();
     private readonly TiposDocumentoQueryContextFalso _tipos = new();
     private readonly ProyectosQueryContextFalso _proyectos = new();
+    private readonly VehiculosFalsos _vehiculos = new();
     private readonly Empresa _empresa = new("Montajes Ebro S.L.");
     private readonly Trabajador _maria;
     private readonly Trabajador _guion;
@@ -158,9 +160,54 @@ public class BusquedaDeTrabajadoresPorNombreCompletoTests
         resultado.Documentos.Select(d => d.Id).Should().Equal(documento.Id);
     }
 
+    /// <summary>Las otras cuatro ramas de Documentos: el Tipo, sin acentos, con el alcance de su titular.</summary>
+    [Theory]
+    [InlineData(AmbitoAplicacion.Cliente)]
+    [InlineData(AmbitoAplicacion.Empresa)]
+    [InlineData(AmbitoAplicacion.Vehiculo)]
+    [InlineData(AmbitoAplicacion.Proyecto)]
+    public async Task Los_Documentos_de_cada_titular_se_encuentran_por_su_Tipo_y_dentro_de_la_cartera(AmbitoAplicacion ambito)
+    {
+        var propia = new Empresa("Obras Tajo S.L.");
+        var ajena = new Empresa("Obras Duero S.L.");
+        _empresas.ListaEmpresas.AddRange([propia, ajena]);
+        var tipo = new TipoDocumento("Autorización de montaje", null, false, 1, ambito);
+        _tipos.ListaTiposDocumento.Add(tipo);
+        var vehiculoPropio = Vehiculo.DeEmpresa(propia.Id, "Furgoneta", "Kangoo", "4821KLM");
+        var vehiculoAjeno = Vehiculo.DeEmpresa(ajena.Id, "Furgoneta", "Berlingo", "7310JHB");
+        _vehiculos.Lista.AddRange([vehiculoPropio, vehiculoAjeno]);
+        var proyectoPropio = Proyecto.Crear(propia.Id, Guid.NewGuid(), "Obra propia", new DateOnly(2026, 1, 1), null, null);
+        var proyectoAjeno = Proyecto.Crear(ajena.Id, Guid.NewGuid(), "Obra ajena", new DateOnly(2026, 1, 1), null, null);
+        _proyectos.ListaProyectos.AddRange([proyectoPropio, proyectoAjeno]);
+
+        Documento DocumentoDe(Empresa empresa, Vehiculo vehiculo, Proyecto proyecto)
+        {
+            var emision = new DateOnly(2026, 1, 1);
+            return ambito switch
+            {
+                AmbitoAplicacion.Cliente => Documento.DeCliente(empresa.Id, tipo.Id, emision, VigenciaDocumento.NoCaduca),
+                AmbitoAplicacion.Empresa => Documento.DeEmpresa(empresa.Id, tipo.Id, emision, VigenciaDocumento.NoCaduca),
+                AmbitoAplicacion.Vehiculo => Documento.DeVehiculo(vehiculo.Id, tipo.Id, emision, VigenciaDocumento.NoCaduca),
+                _ => Documento.DeProyecto(proyecto.Id, tipo.Id, emision, VigenciaDocumento.NoCaduca)
+            };
+        }
+
+        var enCartera = DocumentoDe(propia, vehiculoPropio, proyectoPropio);
+        var fuera = DocumentoDe(ajena, vehiculoAjeno, proyectoAjeno);
+        _documentos.ListaDocumentos.AddRange([enCartera, fuera]);
+
+        var conCartera = await BuscarGlobalAsync("autorizacion de MONTAJE", new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: false, trabajadorIdsVisibles: [], empresaIdsVisibles: [propia.Id], clienteIdsVisibles: [propia.Id],
+            subcontrataIdsVisibles: [], centroIdsVisibles: [], vehiculoIdsVisibles: [vehiculoPropio.Id]));
+        conCartera.Documentos.Select(d => d.Id).Should().Equal(enCartera.Id);
+
+        (await BuscarGlobalAsync("autorizacion de MONTAJE")).Documentos.Select(d => d.Id)
+            .Should().BeEquivalentTo([enCartera.Id, fuera.Id], "control positivo: el término casa también con el de fuera");
+    }
+
     private Task<ResultadoBusquedaGlobalDto> BuscarGlobalAsync(string termino, IAlcanceDatosService? alcance = null) =>
         new BuscarGlobalQueryHandler(
-                _centros, _empresas, _trabajadores, _documentos, _tipos, new VehiculosVacios(), _proyectos,
+                _centros, _empresas, _trabajadores, _documentos, _tipos, _vehiculos, _proyectos,
                 alcance ?? new AlcanceDatosServiceFalso(), new MediatorFalso(),
                 CaeManager.Application.Tests.Common.PoliticaNotaInternaPruebas.Con("GestorCae"))
             .Handle(new BuscarGlobalQuery(termino), CancellationToken.None);
@@ -173,8 +220,9 @@ public class BusquedaDeTrabajadoresPorNombreCompletoTests
         return [.. (await handler.Handle(consulta, CancellationToken.None)).Elementos];
     }
 
-    private sealed class VehiculosVacios : IVehiculosQueryContext
+    private sealed class VehiculosFalsos : IVehiculosQueryContext
     {
-        public IQueryable<Vehiculo> Vehiculos => new Integraciones.TestAsyncQueryable<Vehiculo>(Array.Empty<Vehiculo>().AsQueryable());
+        public List<Vehiculo> Lista { get; } = [];
+        public IQueryable<Vehiculo> Vehiculos => new Integraciones.TestAsyncQueryable<Vehiculo>(Lista.AsQueryable());
     }
 }
