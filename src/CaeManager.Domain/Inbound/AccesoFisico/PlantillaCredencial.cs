@@ -36,6 +36,20 @@ public enum CampoOpcionalCredencial
 }
 
 /// <summary>
+/// El color de la tarjeta del carné, de una lista cerrada de seis: ninguno es rojo, verde ni ámbar, que en TALVEG indican
+/// estados. Se guarda la clave, no el tono. La base repite la lista en <c>CK_PlantillasCredencial_ColorPermitido</c>.
+/// </summary>
+public enum ColorCarne
+{
+    Azul,
+    Petroleo,
+    Ciruela,
+    Pizarra,
+    Vino,
+    Cafe,
+}
+
+/// <summary>
 /// Plantilla de credencial del Tenant TCE (AF-16a): qué campos lleva el carné de los Trabajadores que entran a sus Centros.
 /// Una por Tenant TCE (índice único en <c>TenantId</c>), que es su Tenant propietario. Nombre del Trabajador, puesto y QR
 /// van siempre (<see cref="CamposFijos"/>) y no se guardan: no son configurables.
@@ -70,6 +84,9 @@ public class PlantillaCredencial : EntidadBase
 
     /// <summary>Solo con <see cref="CampoOpcionalCredencial.TextoLibre"/> activo; nulo en otro caso.</summary>
     public string? TextoLibre { get; private set; }
+
+    /// <summary>El color de la tarjeta; azul mientras el Tenant TCE no elige otro.</summary>
+    public ColorCarne Color { get; private set; } = ColorCarne.Azul;
 
     public Guid ActualizadaPorUsuarioId { get; private set; }
     public DateTime ActualizadaEnUtc { get; private set; }
@@ -120,6 +137,19 @@ public class PlantillaCredencial : EntidadBase
 
         _camposOpcionales = activos.Order().Select(c => c.ToString()).ToList();
         TextoLibre = texto;
+        ActualizadaPorUsuarioId = usuarioId;
+        ActualizadaEnUtc = ahoraUtc;
+    }
+
+    /// <summary>Cambia solo el color. Lanza <see cref="InvalidOperationException"/> si no es uno de los seis.</summary>
+    public void CambiarColor(ColorCarne color, Guid usuarioId, DateTime ahoraUtc)
+    {
+        if (usuarioId == Guid.Empty)
+            throw new InvalidOperationException("Falta el usuario que configura la plantilla de credencial.");
+        if (!Enum.IsDefined(color))
+            throw new InvalidOperationException("Elige uno de los colores disponibles para el carné.");
+
+        Color = color;
         ActualizadaPorUsuarioId = usuarioId;
         ActualizadaEnUtc = ahoraUtc;
     }

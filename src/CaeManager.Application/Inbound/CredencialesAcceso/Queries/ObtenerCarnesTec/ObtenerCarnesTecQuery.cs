@@ -5,6 +5,7 @@ using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.AccesoFisico;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -28,7 +29,8 @@ public sealed record CarneTecDto(
     IReadOnlyList<CentroCarneTecDto> Centros,
     bool Disponible,
     DateTime FechaDatosUtc,
-    IReadOnlyList<string> Tokens)
+    IReadOnlyList<string> Tokens,
+    ColorCarne Color = ColorCarne.Azul)
 {
     public DateOnly? ValidoHasta => Centros.Max(c => c.ValidoHastaQr);
 }
@@ -118,6 +120,8 @@ public class ObtenerCarnesTecQueryHandler(
         if (DiaDeNegocio.Hoy() != hoy || actuales.Any(grupo => grupo.Any(f => DiaDeNegocio.De(f.FechaDatosUtc) != hoy)))
             return [];
 
+        // Solo la descarga dibuja la tarjeta.
+        var colores = request.FirmarQr ? await lector.ColoresAsync(cancellationToken) : new Dictionary<Guid, ColorCarne>();
         // El día de la descarga ya cuenta: un año justo acaba la víspera.
         var tope = hoy.AddYears(VigenciaMaximaAnios).AddDays(-1);
         var carnes = new List<CarneTecDto>();
@@ -158,7 +162,8 @@ public class ObtenerCarnesTecQueryHandler(
                     primera.Disponible ? c.ValidoHastaQr : null)).ToList(),
                 primera.Disponible,
                 primera.FechaDatosUtc,
-                tokens));
+                tokens,
+                colores.GetValueOrDefault(primera.CredencialId)));
         }
 
         if (!await PermitidoAsync(tenant, usuario, cancellationToken))

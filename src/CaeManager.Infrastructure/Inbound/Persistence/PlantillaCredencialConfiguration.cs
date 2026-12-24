@@ -16,6 +16,10 @@ public class PlantillaCredencialConfiguration : IEntityTypeConfiguration<Plantil
                 "CK_PlantillasCredencial_SoloCamposPermitidos",
                 "\"CamposOpcionales\" <@ ARRAY['Foto', 'EmpresaContratista', 'CentrosAutorizados', 'FechaValidez', " +
                 "'DocumentoIdentidadParcial', 'LogotipoCliente', 'TelefonoEmergenciasCentro', 'TextoLibre']::text[]");
+            // Repite ColorCarne: un color nuevo es una migración.
+            t.HasCheckConstraint(
+                "CK_PlantillasCredencial_ColorPermitido",
+                "\"Color\" IN ('Azul', 'Petroleo', 'Ciruela', 'Pizarra', 'Vino', 'Cafe')");
             // El texto libre existe, y no está en blanco, si y solo si su campo está activo.
             t.HasCheckConstraint(
                 "CK_PlantillasCredencial_TextoLibreCoherente",
@@ -29,6 +33,9 @@ public class PlantillaCredencialConfiguration : IEntityTypeConfiguration<Plantil
             .IsRequired();
         builder.Ignore(p => p.CamposOpcionales);
         builder.Property(p => p.TextoLibre).HasMaxLength(PlantillaCredencial.LongitudMaximaTextoLibre);
+        // El valor por omisión de la base cubre las altas de la ranura anterior, que no conoce la columna.
+        builder.Property(p => p.Color).HasConversion<string>().HasMaxLength(16).HasDefaultValue(ColorCarne.Azul)
+            .HasSentinel(ColorCarne.Azul);
 
         // Una por Tenant TCE: dos altas que se cruzan dejan pasar una sola (el comando responde el conflicto).
         builder.HasIndex(p => p.TenantId).IsUnique().HasDatabaseName("IX_PlantillasCredencial_TenantId");

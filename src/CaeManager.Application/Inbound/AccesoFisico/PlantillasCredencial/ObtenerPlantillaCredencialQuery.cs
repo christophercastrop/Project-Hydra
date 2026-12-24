@@ -21,7 +21,8 @@ public sealed record PlantillaCredencialDto(
     string? TextoLibre,
     bool EsPorOmision,
     DateTime? ActualizadaEnUtc,
-    Guid? Version);
+    Guid? Version,
+    ColorCarne Color = ColorCarne.Azul);
 
 /// <summary>
 /// La plantilla de credencial del Tenant TCE activo, o la de por omisión si no hay ninguna guardada. Nulo sin
@@ -49,6 +50,6 @@ public class ObtenerPlantillaCredencialQueryHandler(
         var plantilla = guardada ?? PlantillaCredencial.PorOmision();
         return new PlantillaCredencialDto(
             PlantillaCredencial.CamposFijos, plantilla.CamposOpcionales, plantilla.TextoLibre, guardada is null,
-            guardada?.ActualizadaEnUtc, guardada?.Version);
+            guardada?.ActualizadaEnUtc, guardada?.Version, plantilla.Color);
     }
 }

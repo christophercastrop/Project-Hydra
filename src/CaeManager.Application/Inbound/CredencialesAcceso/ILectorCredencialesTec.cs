@@ -1,3 +1,5 @@
+using CaeManager.Domain.Inbound.AccesoFisico;
+
 namespace CaeManager.Application.Inbound.CredencialesAcceso;
 
 /// <summary>
@@ -14,6 +16,13 @@ namespace CaeManager.Application.Inbound.CredencialesAcceso;
 public interface ILectorCredencialesTec
 {
     Task<IReadOnlyList<CredencialTecDto>> CredencialesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// El color que cada Tenant TCE eligió para sus carnés, por credencial, por la función <c>app_inbound_tec_colores_carne()</c>:
+    /// solo de las credenciales disponibles que devuelve <see cref="CredencialesAsync"/>. Una credencial que falta no dice por
+    /// qué y lleva el color por omisión.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, ColorCarne>> ColoresAsync(CancellationToken cancellationToken = default);
 }
 
 /// <summary>

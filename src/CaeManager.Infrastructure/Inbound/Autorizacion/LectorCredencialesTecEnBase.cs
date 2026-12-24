@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.CredencialesAcceso;
+using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -27,6 +28,21 @@ public class LectorCredencialesTecEnBase(CaeManagerDbContext dbContext) : ILecto
                     : null,
                 f.CentroId, f.CentroNombre, f.Disponible ? f.VigenteHasta : null, f.FechaDatosUtc))
             .ToList();
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, ColorCarne>> ColoresAsync(CancellationToken cancellationToken = default)
+    {
+        var filas = await dbContext.Database.SqlQuery<FilaColor>($"""SELECT * FROM public.app_inbound_tec_colores_carne()""").ToListAsync(cancellationToken);
+
+        // Una clave que esta versión no conoce lleva el color por omisión: el color no puede impedir descargar un carné.
+        return filas.ToDictionary(f => f.CredencialId,
+            f => Enum.TryParse<ColorCarne>(f.Color, out var color) && Enum.IsDefined(color) ? color : ColorCarne.Azul);
+    }
+
+    private sealed class FilaColor
+    {
+        public Guid CredencialId { get; init; }
+        public string Color { get; init; } = string.Empty;
     }
 
     // La forma de las filas que devuelve la función: los nombres de propiedad son los de sus columnas de salida.
