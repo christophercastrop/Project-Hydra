@@ -213,7 +213,6 @@ public class ObtenerTrabajadoresQueryHandler(
         if (request.TrabajadorId is not null)
             consulta = consulta.Where(x => x.trabajador.Id == request.TrabajadorId);
 
-
         if (request.EmpresaId is not null)
             consulta = consulta.Where(x => x.trabajador.EmpresaId == request.EmpresaId);
 

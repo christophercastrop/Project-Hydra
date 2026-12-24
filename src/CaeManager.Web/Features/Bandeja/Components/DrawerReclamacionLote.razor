@@ -30,7 +30,8 @@
 @inject Microsoft.Extensions.Logging.ILogger<DrawerReclamacionLote> Logger
 
 <DrawerFormulario @key="_montaje" HayCambios="() => HayCambiosSinGuardar" Visible="Visible" VisibleChanged="CerrarAsync" Titulo="Reclamar en lote"
-                  Guardando="_enviando" MostrarGuardar="@(_paso == Paso.Seleccion)" TextoGuardar="Continuar" TextoCancelar="Cancelar"
+                  Guardando="EnviandoDesdeAqui" MotivoGuardarDeshabilitado="@(_enviando && !EnviandoDesdeAqui ? TextosMiTrabajo.Texto("ReclamacionOtroEnvioEnCurso") : null)"
+                  MostrarGuardar="@(_paso == Paso.Seleccion)" TextoGuardar="Continuar" TextoCancelar="Cancelar"
                   OnGuardar="ContinuarAsync" MensajeError="@(_paso == Paso.Seleccion ? _errorDelSelector : null)">
     <ChildContent>
         @if (_paso == Paso.Seleccion)
@@ -227,6 +228,13 @@
     private readonly Dictionary<ClaveDeLote, HashSet<Guid>> _contactosPorTitular = [];
     private readonly Dictionary<ClaveDeLote, ExtraDeTitular> _extraPorTitular = [];
     private bool _enviando;
+    private int _aperturaDelEnvio;
+
+    /// <summary>
+    /// El envío en curso es de lo que se ve. El de una apertura anterior también impide enviar otro, pero el formulario lo explica con
+    /// su motivo: ni «guarda» ni acaba «hecho» por algo que no es suyo, y se puede cerrar sin más.
+    /// </summary>
+    private bool EnviandoDesdeAqui => _enviando && _aperturaDelEnvio == _apertura;
     private ClaveDeLote? _enviandoTitularId;
     private SelectorLoteDocumental? _selector;
     private bool _filtroElegidoDifiere;
@@ -331,11 +339,10 @@
     private int _montaje;
 
     /// <summary>
-    /// Lotes entregados desde que empezó la última carga, sean de esta apertura o de una anterior. Una carga pedida antes de que
-    /// constara el envío todavía los trae, y ofrecerlos invitaría a repetir el correo. Una carga nueva los vacía: manda lo que
-    /// diga la base.
+    /// Envíos entregados desde que empezó la última carga, sean de esta apertura o de una anterior. Lo que esa carga traiga de ellos
+    /// se calculó sin contarlos, y ofrecerlo invitaría a repetir el correo. Una carga nueva los vacía: manda lo que diga la base.
     /// </summary>
-    private readonly HashSet<ClaveDeLote> _entregados = [];
+    private readonly List<EnvioPendiente> _entregados = [];
 
     /// <summary>El filtro que se está resolviendo o que no se pudo resolver: es lo que repite «Reintentar».</summary>
     private FiltroLoteDocumental? _filtroResuelto;
@@ -467,7 +474,7 @@
 
     private void PrepararRevision()
     {
-        _lotes = [.. _lotes.Where(l => !_entregados.Contains(Clave(l)))];
+        _lotes = [.. _lotes.Select(SinLoEntregado).OfType<LoteReclamacionAgrupadoDto>()];
         if (_lotes.Count == 0)
         {
             _paso = Paso.SinResultados;
@@ -795,6 +802,7 @@
 
         var apertura = _apertura;
         _enviando = true;
+        _aperturaDelEnvio = apertura;
         _enviandoTitularId = envio.Clave;
         try
         {
@@ -826,7 +834,7 @@
                 // a quien ya lo recibió, así que sale de la lista y la cola se refresca.
                 if (resultado.Error.Codigo == RegistroEnvioReclamacionService.CodigoEnvioParcial)
                 {
-                    await RetirarLoteEnviadoAsync(envio.Clave, apertura);
+                    await RetirarLoteEnviadoAsync(envio, apertura);
                 }
 
                 return;
@@ -834,7 +842,7 @@
 
             if (apertura == _apertura) _envioPendiente = null;
             ToastService.Mostrar($"Reclamación enviada a {envio.TitularNombre}.", TonoToast.Exito);
-            await RetirarLoteEnviadoAsync(envio.Clave, apertura);
+            await RetirarLoteEnviadoAsync(envio, apertura);
         }
         finally
         {
@@ -862,21 +870,55 @@
                 CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia));
 
     /// <summary>
-    /// Quita del cajón el lote ya entregado y avisa al llamador. También si el cajón se ha vuelto a abrir y lo ofrece otra vez:
-    /// ahí solo sale esa tarjeta, y lo demás (los otros lotes, lo marcado en ellos) queda como estaba. Si era el último, el cajón
-    /// del envío se cierra; el que se abrió después sigue abierto y dice que no queda nada.
+    /// Quita del cajón lo ya entregado y avisa al llamador. En la apertura del envío sale su tarjeta entera y, si era la última, el
+    /// cajón se cierra. Si se ha vuelto a abrir, ahí solo salen los documentos entregados: lo que ofrezca de más al mismo titular, los
+    /// otros lotes y lo marcado en ellos quedan como estaban, y sigue abierto aunque no quede nada, diciéndolo.
     /// </summary>
-    private async Task RetirarLoteEnviadoAsync(ClaveDeLote enviado, int apertura)
+    private async Task RetirarLoteEnviadoAsync(EnvioPendiente enviado, int apertura)
     {
         _entregados.Add(enviado);
-        _lotes = [.. _lotes.Where(l => Clave(l) != enviado)];
-        if (apertura != _apertura && _paso == Paso.Revision && _lotes.Count == 0)
-            _paso = Paso.SinResultados;
+        if (apertura == _apertura)
+            _lotes = [.. _lotes.Where(l => Clave(l) != enviado.Clave)];
+        else if (_paso == Paso.Revision)
+            RetirarDeLaRevision(enviado);
 
         await OnReclamacionEnviada.InvokeAsync();
 
         if (apertura == _apertura && _lotes.Count == 0)
             await CerrarAsync(false);
+    }
+
+    /// <summary>Quita de la revisión a la vista lo que entregó un envío de una apertura anterior; no cuenta como un cambio de quien revisa.</summary>
+    private void RetirarDeLaRevision(EnvioPendiente enviado)
+    {
+        var clave = enviado.Clave;
+        var sinCambios = _revisionInicialPorTitular.GetValueOrDefault(clave) == ValoresRevision(clave);
+
+        _lotes = [.. _lotes.Select(SinLoEntregado).OfType<LoteReclamacionAgrupadoDto>()];
+        if (_lotes.Count == 0)
+        {
+            _paso = Paso.SinResultados;
+            return;
+        }
+
+        if (_lotes.FirstOrDefault(l => Clave(l) == clave) is not { } lote) return;
+
+        _seleccionPorTitular[clave].IntersectWith(lote.Documentos.Select(d => d.DocumentoId));
+        _seleccionPendientesPorTitular[clave].IntersectWith((lote.PendientesSinFecha ?? []).Select(p => p.Clave));
+        if (sinCambios) _revisionInicialPorTitular[clave] = ValoresRevision(clave);
+    }
+
+    /// <summary>El lote sin los documentos que ya se entregaron a ese mismo destino, o null si no le queda ninguno.</summary>
+    private LoteReclamacionAgrupadoDto? SinLoEntregado(LoteReclamacionAgrupadoDto lote)
+    {
+        var entregados = _entregados.Where(e => e.Clave == Clave(lote)).ToList();
+        if (entregados.Count == 0) return lote;
+
+        var documentos = lote.Documentos.Where(d => !entregados.Any(e => e.DocumentoIds.Contains(d.DocumentoId))).ToList();
+        var pendientes = lote.PendientesSinFecha?.Where(p => !entregados.Any(e => e.Pendientes.Contains(p.ComoPedido()))).ToList();
+        return documentos.Count == 0 && pendientes is not { Count: > 0 }
+            ? null
+            : lote with { Documentos = documentos, PendientesSinFecha = pendientes };
     }
 
     private Task CerrarAsync(bool visible)
