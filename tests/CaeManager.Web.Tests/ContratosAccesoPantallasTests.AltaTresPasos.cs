@@ -1,5 +1,6 @@
 using Bunit;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerTiposDocumentoParaIncluir;
 using CaeManager.Application.Inbound.ContratosAcceso.QueSeLePedira;
 using CaeManager.Domain.Common;
