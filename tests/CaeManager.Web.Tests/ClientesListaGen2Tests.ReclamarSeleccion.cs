@@ -1,0 +1,24 @@
+using CaeManager.Application.Reclamaciones;
+using CaeManager.Infrastructure.Identity;
+using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace CaeManager.Web.Tests;
+
+/// <summary>«Reclamar documentación» de las filas marcadas, con y sin escritura (<see cref="RecorridoReclamarSeleccion"/>).</summary>
+public partial class ClientesListaGen2Tests
+{
+    [Theory]
+    [InlineData(Roles.GestorCae, true)]
+    [InlineData(Roles.Consulta, false)]
+    public async Task Reclamar_documentacion_de_las_filas_marcadas_solo_con_escritura(string rol, bool conEscritura)
+    {
+        var fila = Cliente("Refrielectric S.A.");
+        var mediador = new MediatorFalso { Almacen = { fila, Cliente("Montajes Ebro S.L.") } };
+        var cut = Renderizar(mediador, rol: rol);
+
+        await RecorridoReclamarSeleccion.ComprobarAsync(
+            cut, Services.GetRequiredService<NavigationManager>(), r => mediador.Retener = r, mediador.Enviadas,
+            OrigenSeleccionReclamacion.ClientesEmpresariales, fila.Id, "Refrielectric S.A.", conEscritura);
+    }
+}
