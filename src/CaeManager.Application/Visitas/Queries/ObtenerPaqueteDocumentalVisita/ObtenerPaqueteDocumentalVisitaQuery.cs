@@ -1,5 +1,6 @@
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos.PaqueteDocumental;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Visitas.GestionPorCorreo;
@@ -76,6 +77,14 @@ public class ObtenerPaqueteDocumentalVisitaQueryHandler(
         "PaqueteDocumental.RolSinDescarga",
         "Tu rol no permite descargar ni enviar la documentación de una visita — solo consultarla.");
 
+    public static readonly Error DemasiadoGrande = Error.Crear(
+        "PaqueteDocumental.DemasiadoGrande",
+        $"El paquete pasa de {ArmadoPaqueteDocumental.MaximoArchivos} archivos. Descarga los documentos por separado.");
+
+    public static readonly Error DemasiadoPesado = Error.Crear(
+        "PaqueteDocumental.DemasiadoPesado",
+        $"El paquete pasa de {ArmadoPaqueteDocumental.MaximoBytes / (1024 * 1024)} MB. Descarga los documentos por separado.");
+
     // Los mismos literales que AutorizacionEscrituraBehavior, por el mismo motivo:
     // Application no referencia Infrastructure.Identity.Roles.
     private static readonly string[] RolesQueObtienenElPaquete =
@@ -112,7 +121,20 @@ public class ObtenerPaqueteDocumentalVisitaQueryHandler(
         if (await CanalCorreoDeCentro.ResolverAsync(centrosContext, visita.CentroId, cancellationToken) is null)
             return Result.Fallo<PaqueteDocumentalDescargaDto>(ObtenerSolicitudAccesoCorreoQueryHandler.CentroNoGestionadoPorCorreo);
 
-        var paquete = await paqueteDocumental.ConstruirAsync(request.VisitaId, cancellationToken);
+        PaqueteDocumentalZip? paquete;
+        try
+        {
+            paquete = await paqueteDocumental.ConstruirAsync(request.VisitaId, cancellationToken);
+        }
+        catch (PaqueteDocumentalDemasiadoGrandeException)
+        {
+            return Result.Fallo<PaqueteDocumentalDescargaDto>(DemasiadoGrande);
+        }
+        catch (PaqueteDocumentalDemasiadoPesadoException)
+        {
+            return Result.Fallo<PaqueteDocumentalDescargaDto>(DemasiadoPesado);
+        }
+
         if (paquete is null)
             return Result.Fallo<PaqueteDocumentalDescargaDto>(SinDocumentos);
 

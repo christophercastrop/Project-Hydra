@@ -1,6 +1,8 @@
 using CaeManager.Domain.Common;
 using System.IO.Compression;
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos.PaqueteDocumental;
+using CaeManager.Application.Empresas.PaqueteDocumental;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Comunicaciones;
@@ -66,6 +68,7 @@ public class PaqueteDocumentalVisitaServiceTests
         new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [ClienteEmpresarial]));
 
     private bool _tenantSoloInbound;
+    private long _maximoBytesZip = ArmadoPaqueteDocumental.MaximoBytes;
 
     private readonly Empresa _empresa = new("Contratista Demo SL", "B12345674");
     private readonly Centro _centro;
@@ -1120,6 +1123,92 @@ public class PaqueteDocumentalVisitaServiceTests
         _logger.Entradas[1].Mensaje.Should().Contain(nameof(IOException));
     }
 
+    [Fact]
+    public async Task La_descarga_entrega_un_paquete_con_el_maximo_de_archivos()
+    {
+        SembrarTipos(ArmadoPaqueteDocumental.MaximoArchivos);
+        _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
+
+        var resultado = await DescargarAsync(new AlcanceDatosServiceFalso());
+
+        resultado.EsExitoso.Should().BeTrue();
+        LeerZip(resultado.Valor.Contenido).Should().HaveCount(ArmadoPaqueteDocumental.MaximoArchivos);
+    }
+
+    [Fact]
+    public async Task La_descarga_responde_demasiado_grande_por_encima_del_maximo_de_archivos()
+    {
+        SembrarTipos(ArmadoPaqueteDocumental.MaximoArchivos + 1);
+        _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
+
+        var resultado = await DescargarAsync(new AlcanceDatosServiceFalso());
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Should().Be(ObtenerPaqueteDocumentalVisitaQueryHandler.DemasiadoGrande);
+        resultado.Error.Mensaje.Should().Contain("200 archivos");
+        _registro.Registrados.Should().BeEmpty("no se entregó ningún documento");
+    }
+
+    [Fact]
+    public async Task La_descarga_responde_demasiado_pesado_por_encima_del_maximo_de_bytes()
+    {
+        SembrarDocumento();
+        _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
+        _maximoBytesZip = 10;
+
+        var resultado = await DescargarAsync(new AlcanceDatosServiceFalso());
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Should().Be(ObtenerPaqueteDocumentalVisitaQueryHandler.DemasiadoPesado);
+        resultado.Error.Mensaje.Should().Contain("200 MB");
+        _registro.Registrados.Should().BeEmpty("no se entregó ningún documento");
+    }
+
+    [Fact]
+    public void Los_topes_del_paquete_de_la_Visita_son_los_del_paquete_de_Empresa()
+    {
+        CrearServicio().MaximoBytesZip.Should().Be(PaqueteDocumentalEmpresaService.MaximoBytes).And.Be(200L * 1024 * 1024);
+        ArmadoPaqueteDocumental.MaximoArchivos.Should().Be(IPaqueteDocumentalEmpresaService.MaximoArchivos).And.Be(200);
+    }
+
+    /// <summary>
+    /// <c>CrearVisitaCommand</c> trata cualquier excepción de aquí como un fallo de armado: conserva la Visita y lo registra
+    /// (<c>Los_tres_fallos_posteriores_al_alta_se_registran_con_el_id_de_visita</c>).
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_envio_automatico_no_adjunta_nada_por_encima_de_los_topes(bool porArchivos)
+    {
+        if (porArchivos) SembrarTipos(ArmadoPaqueteDocumental.MaximoArchivos + 1);
+        else
+        {
+            SembrarDocumento();
+            _maximoBytesZip = 10;
+        }
+        var archivosIniciales = _almacenamiento.ArchivosGuardados;
+
+        var enviar = () => GenerarAsync();
+
+        if (porArchivos) await enviar.Should().ThrowAsync<PaqueteDocumentalDemasiadoGrandeException>();
+        else await enviar.Should().ThrowAsync<PaqueteDocumentalDemasiadoPesadoException>();
+        _conversacion.Mensajes.Should().BeEmpty();
+        _almacenamiento.ArchivosGuardados.Should().Be(archivosIniciales, "no se guarda ningún zip");
+        _registro.Registrados.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    /// <summary>Un documento vigente de «Ana» por cada tipo: tantos archivos en el paquete como <paramref name="cantidad"/>.</summary>
+    private void SembrarTipos(int cantidad)
+    {
+        for (var i = 1; i <= cantidad; i++)
+        {
+            var tipo = NuevoTipo($"Tipo {i:000}", AmbitoAplicacion.Trabajador);
+            _tipos.ListaTiposDocumento.Add(tipo);
+            DocumentoDeTrabajador(_ana, tipo, Hoy, VigenciaDocumento.NoCaduca, $"documento-{i}");
+        }
+    }
+
     private void SembrarDocumento() => DocumentoDeTrabajador(_ana, _epi, Hoy, VigenciaDocumento.NoCaduca, "documento");
 
     private void Aplicar(RechazoPrevio caso)
@@ -1147,7 +1236,10 @@ public class PaqueteDocumentalVisitaServiceTests
     private PaqueteDocumentalVisitaService CrearServicio() =>
         new(_visitas, _centros, _documentos, _tipos, _empresas, _trabajadores, _conversaciones, _almacenamiento, _registro,
             _alcance, MemoriasDePrueba.Crear(_alcance, cierraPorSoloInbound: () => _tenantSoloInbound), _comunicaciones, _unitOfWork,
-            _descarte, _logger);
+            _descarte, _logger)
+        {
+            MaximoBytesZip = _maximoBytesZip,
+        };
 
     private Task<PaqueteDocumentalZip?> ConstruirAsync() => CrearServicio().ConstruirAsync(_visita.Id);
 

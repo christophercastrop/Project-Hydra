@@ -21,13 +21,21 @@ namespace CaeManager.IntegrationTests;
 /// Dos barreras, ninguna dependiente de que alguien se acuerde: las carpetas
 /// <c>Arranque/</c> y <c>Migraciones/</c> nunca reciben clon (lo decide
 /// <see cref="BaseDatosPostgresDePruebas.MigraPorSiMismo"/> con el fichero que
-/// llama), y fuera de ellas este test pone en rojo al fichero que pida un clon y
-/// además maneje el migrador o cree la base.
+/// llama), y este test pone en rojo al fichero que pida un clon y además maneje el
+/// migrador o cree la base. El arnés de arranque pide un clon desde cualquier carpeta,
+/// salvo con <c>baseSinMigrar: true</c>, y le alcanza la misma comprobación.
 /// </para>
 /// </summary>
 public partial class ClonDeLaPlantillaSoloParaQuienNoMigraTests
 {
     private const string PideClon = "CadenaConexionUnica(";
+
+    /// <summary>
+    /// Las puertas que entregan un clon también dentro de <c>Arranque/</c> y <c>Migraciones/</c>. La del arnés deja de serlo si la
+    /// llamada pide <c>baseSinMigrar: true</c>.
+    /// </summary>
+    [GeneratedRegex(@"\bCadenaConexionDeClon\(|\bArnesPilotoOutbound\.CrearAsync\(|\bArnesDeArranqueRuntime\.CrearAsync\((?![^;]*\bbaseSinMigrar:\s*true\b)")]
+    private static partial Regex PideClonEnCualquierCarpeta();
 
     /// <summary>
     /// Ficheros fuera de <c>Arranque/</c> y <c>Migraciones/</c> cuyo objeto es la
@@ -81,18 +89,24 @@ public partial class ClonDeLaPlantillaSoloParaQuienNoMigraTests
     {
         var ficheros = FicherosDeLaSuite();
         var quePidenClon = ficheros.Where(f => f.Texto.Contains(PideClon, StringComparison.Ordinal)).ToList();
+        var quePidenClonSiempre = ficheros.Where(f => PideClonEnCualquierCarpeta().IsMatch(f.Texto)).ToList();
 
         // Controles del instrumento: lee los fuentes de verdad, y los patrones
         // encuentran lo que hoy se sabe que hay en Migraciones/.
         quePidenClon.Count.Should().BeGreaterThan(200, "casi toda la suite prepara su base con CadenaConexionUnica");
         ficheros.Where(f => f.Ruta.StartsWith("Migraciones/", StringComparison.Ordinal) && MigraElMismo().IsMatch(f.Texto))
             .Should().HaveCountGreaterThanOrEqualTo(5, "los patrones tienen que reconocer a los tests de migración por pasos");
+        quePidenClonSiempre.Count.Should().BeGreaterThan(50, "los tests que usan el arnés de arranque piden un clon desde cualquier carpeta");
+        PideClonEnCualquierCarpeta().IsMatch("await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, baseSinMigrar: true);")
+            .Should().BeFalse("control: quien pide la base sin migrar no recibe un clon");
 
         var infractores = quePidenClon
             .Where(f => !BaseDatosPostgresDePruebas.MigraPorSiMismo($"/_/tests/CaeManager.IntegrationTests/{f.Ruta}"))
+            .Concat(quePidenClonSiempre)
             .Where(f => MigraElMismo().IsMatch(f.Texto)
                         || MigranComoObjetoDeLaPrueba.Contains(f.Ruta, StringComparer.Ordinal))
             .Select(f => f.Ruta)
+            .Distinct()
             .ToList();
 
         infractores.Should().BeEmpty(

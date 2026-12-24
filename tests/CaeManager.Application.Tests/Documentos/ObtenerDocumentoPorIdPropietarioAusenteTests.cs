@@ -47,6 +47,32 @@ public class ObtenerDocumentoPorIdPropietarioAusenteTests
         resultado.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(true, "2026-06-30", "2026-06-30")] // llega antes que la calculada: es propia
+    [InlineData(true, "2027-03-01", null)] // es la calculada
+    [InlineData(false, "2026-06-30", null)] // sin vencimiento automático no hay calculada con la que comparar
+    public async Task El_detalle_separa_el_vencimiento_propio_del_calculado(bool automatico, string vencimiento, string? propia)
+    {
+        var tipo = new TipoDocumento("Certificado", 12, automatico, 1, AmbitoAplicacion.Empresa,
+            RequisitoDocumental.Si, NaturalezaJuridica.PracticaSector);
+        var empresa = new CaeManager.Domain.Empresas.Empresa("Empresa de prueba", "B12345674");
+        var vence = DateOnly.ParseExact(vencimiento, "yyyy-MM-dd");
+        var documento = Documento.DeEmpresa(empresa.Id, tipo.Id, new DateOnly(2026, 3, 1), VigenciaDocumento.VenceEl(vence));
+        var documentos = new DocumentosQueryContextFalso();
+        documentos.ListaDocumentos.Add(documento);
+        var tipos = new TiposDocumentoQueryContextFalso();
+        tipos.ListaTiposDocumento.Add(tipo);
+        var empresas = new EmpresasQueryContextFalso();
+        empresas.ListaEmpresas.Add(empresa);
+        var handler = new ObtenerDocumentoPorIdQueryHandler(
+            documentos, empresas, null!, tipos, null!, null!, new AlcanceDatosServiceFalso(tieneAccesoTotal: true));
+
+        var detalle = await handler.Handle(new ObtenerDocumentoPorIdQuery(documento.Id), default);
+
+        detalle!.FechaVencimiento.Should().Be(vence);
+        detalle.FechaVencimientoPropia.Should().Be(propia is null ? null : DateOnly.ParseExact(propia, "yyyy-MM-dd"));
+    }
+
     private sealed class VehiculosVacios : IVehiculosQueryContext
     {
         public IQueryable<Vehiculo> Vehiculos => new TestAsyncQueryable<Vehiculo>(Array.Empty<Vehiculo>().AsQueryable());

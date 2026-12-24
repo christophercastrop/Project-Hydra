@@ -260,6 +260,16 @@ contrato "el agregador de E2E recibe el resultado de los bloques" 1 "$(grep -cF 
 contrato "el agregador de E2E recibe el resultado y la salida de alcance" 2 "$(grep -cE '^          (R_ALCANCE: \$\{\{ needs\.alcance\.result \}\}|ALCANCE_E2E: \$\{\{ needs\.alcance\.outputs\.e2e \}\})$' <<< "$e2e_pasos" || true)"
 contrato "cuatro pasos del agregador de E2E se saltan solo con e2e == saltada" 4 "$(grep -cF -- "        if: steps.exigir.outputs.e2e != 'saltada'" <<< "$e2e_pasos" || true)"
 contrato "ningún paso exige e2e == 'ejecutada'" 0 "$(cuenta "steps.exigir.outputs.e2e == 'ejecutada'")"
+# Con este artefacto, ci-alcance.sh se salta integración y E2E en main. Si se publicara sin haberlas ejecutado, o para
+# otro árbol, llegaría a staging un commit que nadie ha probado, con todo en verde.
+arbol="$(sed -n '/^      - name: Anotar el árbol probado$/,/^  migraciones-pendientes:$/p' <<< "$yml")"
+contrato "el árbol se anota y se publica en los dos últimos pasos del agregador" 2 "$(grep -cE '^      - ' <<< "$arbol" || true)"
+contrato "el árbol solo se anota en una PR para la que alcance pidió integración y E2E" 1 "$(grep -cxF "        if: github.event_name == 'pull_request' && needs.alcance.outputs.integracion == 'true' && needs.alcance.outputs.e2e == 'true'" <<< "$arbol" || true)"
+contrato "el árbol anotado es el del commit que probó el run" 1 "$(grep -cxF '          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"' <<< "$arbol" || true)"
+contrato "el árbol anotado se lee de HEAD" 1 "$(grep -cxF "          arbol=\"\$(git rev-parse 'HEAD^{tree}')\"" <<< "$arbol" || true)"
+contrato "el árbol solo se publica si se anotó" 1 "$(grep -cxF "        if: steps.arbol-probado.outcome == 'success'" <<< "$arbol" || true)"
+contrato "el artefacto lleva el árbol anotado en el nombre" 1 "$(grep -cxF '          name: arbol-probado-${{ steps.arbol-probado.outputs.arbol }}' <<< "$arbol" || true)"
+contrato "ni anotar ni publicar corren tras un paso en rojo ni se toleran en rojo" 0 "$(grep -cE 'always\(|failure\(|cancelled\(|continue-on-error' <<< "$arbol" || true)"
 contrato "el agregador general sigue recibiendo el resultado del job e2e-tests" 1 "$(cuenta '          R_E2E: ${{ needs.e2e-tests.result }}')"
 e2e_bloques="$(sed -n '/^  e2e-bloques:$/,/^  e2e-tests:$/p' <<< "$yml")"
 # Único continue-on-error admitido: el del primer intento de descargar la compilación compartida, para que corra el

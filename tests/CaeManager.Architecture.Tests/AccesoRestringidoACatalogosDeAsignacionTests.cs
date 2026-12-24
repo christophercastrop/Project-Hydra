@@ -173,6 +173,12 @@ public class AccesoRestringidoACatalogosDeAsignacionTests
         // de su sesión).
         "src/CaeManager.Infrastructure/Autorizacion/AlcanceDatosService.cs",
 
+        // Retiene con FOR SHARE, sin devolver ninguna fila, las que dan acceso al usuario que ESCRIBE. La operación, por
+        // PropietarioTenantId = el Tenant activo y OperadorTenantId = su Tenant de origen; la cartera, por PropietarioTenantId =
+        // el Tenant activo, las cuentas retenidas (la suya y las de su equipo) y esa misma posición en la operación Outbound de
+        // la que cuelga.
+        "src/CaeManager.Infrastructure/Persistence/BloqueoAccesoEfectivo.cs",
+
         // La misma pregunta, hecha sobre OTROS: qué alcanza cada cuenta del
         // tenant, para poder pintarlo en /usuarios. Aplica las dos mitades del
         // filtro de posición, con la única diferencia que impone la pregunta —
