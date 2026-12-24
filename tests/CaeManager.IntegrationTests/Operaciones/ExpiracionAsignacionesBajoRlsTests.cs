@@ -599,6 +599,160 @@ public class ExpiracionAsignacionesBajoRlsTests
     }
 
     /// <summary>
+    /// Dentro de un mismo servicio, un conflicto de versión en una operación vencida no deja abiertas las demás
+    /// asignaciones vencidas de su Tenant propietario: la otra cartera se cierra y su fila heredada se retira en este
+    /// ciclo. La operación que chocó y su cartera quedan como estaban, las dos, y las cierra el ciclo siguiente. La que
+    /// choca es la primera que se intenta.
+    /// </summary>
+    [Fact]
+    public async Task Un_conflicto_en_una_operacion_Outbound_no_impide_cerrar_las_demas_vencidas_del_mismo_servicio()
+    {
+        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false);
+
+        var ahora = DateTime.UtcNow;
+        var hace3h = ahora.AddHours(-3);
+        var operadorExterno = new Tenant("Operador CAE externo del cierre por unidades", PerfilVocabularioTenant.Consultora);
+        var propietario = new Tenant("Propietario con dos operaciones Outbound", PerfilVocabularioTenant.ClienteDirecto);
+        await using (var propietarioBd = CrearContextoPropietario(arnes.CadenaPropietario))
+        {
+            propietarioBd.Tenants.AddRange(operadorExterno, propietario);
+            await propietarioBd.SaveChangesAsync();
+        }
+
+        var cliente = await SembrarClienteAsync(arnes.CadenaPropietario, propietario.Id, "B10380228");
+        var deLaQueChoca = Guid.NewGuid();
+        var titular = Guid.NewGuid();
+        var vinculo = new DelegacionTenant(operadorExterno.Id, propietario.Id);
+
+        var queChoca = AsignacionOperacion.Externa(
+            propietario.Id, operadorExterno.Id, ServicioCae.Outbound, AmbitoAsignacion.DeRelacionCliente(cliente),
+            vigenciaDesde: hace3h, vigenciaHasta: null, ahora: hace3h);
+        var viva = AsignacionOperacion.Externa(
+            propietario.Id, operadorExterno.Id, ServicioCae.Outbound, AmbitoAsignacion.Universal,
+            vigenciaDesde: hace3h, vigenciaHasta: null, ahora: hace3h);
+        var carteraDeLaQueChoca = AsignacionCartera.Externa(
+            queChoca, deLaQueChoca, Roles.GestorCae, AmbitoAsignacion.Universal,
+            vigenciaDesde: hace3h, vigenciaHasta: null, ahora: hace3h);
+        var carteraQueCaduca = AsignacionCartera.Externa(
+            viva, titular, Roles.GestorCae, AmbitoAsignacion.Universal,
+            vigenciaDesde: hace3h, vigenciaHasta: ahora.AddHours(-1), ahora: hace3h);
+
+        await using (var propietarioBd = CrearContextoPropietario(arnes.CadenaPropietario))
+        {
+            propietarioBd.DelegacionesTenant.Add(vinculo);
+            OperacionExternaAmparada.Agregar(propietarioBd, queChoca, vinculo);
+            OperacionExternaAmparada.Agregar(propietarioBd, viva, vinculo);
+            // Se emite sin fecha de fin para que su cartera nazca bajo una operación vigente.
+            propietarioBd.Entry(queChoca).Property(o => o.VigenciaHasta).CurrentValue = ahora.AddHours(-2);
+            propietarioBd.AsignacionesCartera.AddRange(carteraDeLaQueChoca, carteraQueCaduca);
+            propietarioBd.AsignacionesOperadorDelegadoConRevocadas.AddRange(
+                new AsignacionOperadorDelegado(vinculo.Id, deLaQueChoca, Roles.GestorCae),
+                new AsignacionOperadorDelegado(vinculo.Id, titular, Roles.GestorCae));
+            await propietarioBd.SaveChangesAsync();
+        }
+
+        async Task<EstadoAsignacion> EstadoDe(AsignacionCartera cartera)
+        {
+            await using var lectura = CrearContextoPropietario(arnes.CadenaPropietario);
+            return await lectura.AsignacionesCartera.Where(c => c.Id == cartera.Id).Select(c => c.Estado).SingleAsync();
+        }
+
+        async Task<List<Guid>> FilasHeredadasAsync()
+        {
+            await using var lectura = CrearContextoPropietario(arnes.CadenaPropietario);
+            return await lectura.AsignacionesOperadorDelegadoConRevocadas.IgnoreQueryFilters()
+                .Select(f => f.UsuarioId).ToListAsync();
+        }
+
+        var conflicto = new ConflictoDeVersionEnServicio(arnes.CadenaPropietario, ServicioCae.Outbound);
+        await using (var pase = CrearContextoPropietario(arnes.CadenaPropietario, conflicto))
+        {
+            var ciclo = () => ExpiracionAsignacionesHostedService.ProcesarParaPruebasAsync(
+                pase, NullLogger<ExpiracionAsignacionesHostedService>.Instance, CancellationToken.None);
+
+            (await ciclo.Should().ThrowAsync<AggregateException>("el job informa de la unidad que falló"))
+                .Which.InnerExceptions.Should().ContainSingle().Which.Should().BeOfType<DbUpdateConcurrencyException>();
+        }
+
+        conflicto.Provocado.Should().BeTrue("precondición: el cierre de la operación chocó con el cambio simultáneo");
+        (await EstadoDe(carteraQueCaduca)).Should().Be(EstadoAsignacion.Cerrada, "el conflicto es de otra unidad");
+        (await EstadoDe(carteraDeLaQueChoca)).Should().Be(EstadoAsignacion.Vigente,
+            "la operación que chocó y su cartera se cierran juntas o no se cierran");
+        (await FilasHeredadasAsync()).Should().Contain(deLaQueChoca).And.NotContain(titular);
+
+        await using (var siguiente = CrearContextoPropietario(arnes.CadenaPropietario))
+        {
+            await ExpiracionAsignacionesHostedService.ProcesarParaPruebasAsync(
+                siguiente, NullLogger<ExpiracionAsignacionesHostedService>.Instance, CancellationToken.None);
+        }
+
+        (await EstadoDe(carteraDeLaQueChoca)).Should().Be(EstadoAsignacion.Cerrada, "el ciclo siguiente la cierra con su operación");
+        (await FilasHeredadasAsync()).Should().NotContain(deLaQueChoca);
+    }
+
+    /// <summary>
+    /// Una operación que se prorroga entre el listado y su turno sigue vigente, pero su cartera vencida por fecha propia
+    /// se cierra en este mismo ciclo y se lleva su fila heredada.
+    /// </summary>
+    [Fact]
+    public async Task Una_operacion_prorrogada_durante_el_pase_sigue_viva_y_su_cartera_vencida_se_cierra()
+    {
+        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false);
+
+        var ahora = DateTime.UtcNow;
+        var hace3h = ahora.AddHours(-3);
+        var operadorExterno = new Tenant("Operador CAE externo de la prórroga", PerfilVocabularioTenant.Consultora);
+        var propietario = new Tenant("Propietario con una operación prorrogada", PerfilVocabularioTenant.ClienteDirecto);
+        await using (var propietarioBd = CrearContextoPropietario(arnes.CadenaPropietario))
+        {
+            propietarioBd.Tenants.AddRange(operadorExterno, propietario);
+            await propietarioBd.SaveChangesAsync();
+        }
+
+        var cliente = await SembrarClienteAsync(arnes.CadenaPropietario, propietario.Id, "B10380228");
+        var titular = Guid.NewGuid();
+        var vinculo = new DelegacionTenant(operadorExterno.Id, propietario.Id);
+        var primera = AsignacionOperacion.Externa(
+            propietario.Id, operadorExterno.Id, ServicioCae.Outbound, AmbitoAsignacion.DeRelacionCliente(cliente),
+            vigenciaDesde: hace3h, vigenciaHasta: null, ahora: hace3h);
+        var prorrogada = AsignacionOperacion.Externa(
+            propietario.Id, operadorExterno.Id, ServicioCae.Outbound, AmbitoAsignacion.Universal,
+            vigenciaDesde: hace3h, vigenciaHasta: null, ahora: hace3h);
+        var vencida = AsignacionCartera.Externa(
+            prorrogada, titular, Roles.GestorCae, AmbitoAsignacion.Universal,
+            vigenciaDesde: hace3h, vigenciaHasta: ahora.AddHours(-1), ahora: hace3h);
+
+        await using (var propietarioBd = CrearContextoPropietario(arnes.CadenaPropietario))
+        {
+            propietarioBd.DelegacionesTenant.Add(vinculo);
+            OperacionExternaAmparada.Agregar(propietarioBd, primera, vinculo);
+            OperacionExternaAmparada.Agregar(propietarioBd, prorrogada, vinculo);
+            // La que vence antes va primero: su guardado es el momento en que se prorroga la otra.
+            propietarioBd.Entry(primera).Property(o => o.VigenciaHasta).CurrentValue = ahora.AddHours(-2);
+            propietarioBd.Entry(prorrogada).Property(o => o.VigenciaHasta).CurrentValue = ahora.AddHours(-1);
+            propietarioBd.AsignacionesCartera.Add(vencida);
+            propietarioBd.AsignacionesOperadorDelegadoConRevocadas.Add(
+                new AsignacionOperadorDelegado(vinculo.Id, titular, Roles.GestorCae));
+            await propietarioBd.SaveChangesAsync();
+        }
+
+        var prorroga = new ProrrogaAlCerrarOtra(arnes.CadenaPropietario, primera.Id, prorrogada.Id, ahora.AddDays(1));
+        await using (var pase = CrearContextoPropietario(arnes.CadenaPropietario, prorroga))
+        {
+            await ExpiracionAsignacionesHostedService.ProcesarParaPruebasAsync(
+                pase, NullLogger<ExpiracionAsignacionesHostedService>.Instance, CancellationToken.None);
+        }
+
+        prorroga.Hecha.Should().BeTrue("precondición: la prórroga cayó entre el listado y el turno de la operación");
+        await using var lectura = CrearContextoPropietario(arnes.CadenaPropietario);
+        (await lectura.AsignacionesOperacion.SingleAsync(o => o.Id == primera.Id)).Estado.Should().Be(EstadoAsignacion.Cerrada);
+        (await lectura.AsignacionesOperacion.SingleAsync(o => o.Id == prorrogada.Id)).Estado.Should().Be(EstadoAsignacion.Vigente);
+        (await lectura.AsignacionesCartera.SingleAsync(c => c.Id == vencida.Id)).Estado.Should().Be(EstadoAsignacion.Cerrada);
+        (await lectura.AsignacionesOperadorDelegadoConRevocadas.IgnoreQueryFilters().Select(f => f.UsuarioId).ToListAsync())
+            .Should().NotContain(titular);
+    }
+
+    /// <summary>
     /// La otra mitad de la separación por servicio (revisión puente de la ronda 6): si el pase que cae es el de
     /// Outbound, el de Inbound confirma igual, y no se activa ninguna programada de Outbound. Con el cierre caído, la
     /// operación Outbound vencida sigue figurando vigente, y activar la cartera programada bajo ella le daría acceso
@@ -749,6 +903,27 @@ public class ExpiracionAsignacionesBajoRlsTests
                 await using var otra = CrearContextoPropietario(cadenaPropietario);
                 await otra.AsignacionesOperacion.Where(o => o.Id == objetivo.Entity.Id)
                     .ExecuteUpdateAsync(s => s.SetProperty(o => o.Version, Guid.NewGuid()), cancellationToken);
+            }
+
+            return result;
+        }
+    }
+
+    /// <summary>Al guardar el cierre de una operación, otra conexión prorroga una segunda.</summary>
+    private sealed class ProrrogaAlCerrarOtra(
+        string cadenaPropietario, Guid alCerrar, Guid prorrogada, DateTime hasta) : SaveChangesInterceptor
+    {
+        public bool Hecha { get; private set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (!Hecha && eventData.Context!.ChangeTracker.Entries<AsignacionOperacion>()
+                    .Any(e => e.State == EntityState.Modified && e.Entity.Id == alCerrar))
+            {
+                await using var otra = CrearContextoPropietario(cadenaPropietario);
+                Hecha = await otra.AsignacionesOperacion.Where(o => o.Id == prorrogada)
+                    .ExecuteUpdateAsync(s => s.SetProperty(o => o.VigenciaHasta, hasta), cancellationToken) == 1;
             }
 
             return result;

@@ -92,8 +92,8 @@
                 FechaNoValida="_validoHastaNoValido" FechaNoValidaChanged="v => AlCambiarFechaNoValida(ref _validoHastaNoValido, v)" />
     <CampoTextarea Etiqueta="@Textos["RotuloObservaciones"]" Valor="@_observaciones" ValorChanged="v => _observaciones = v" Filas="3" />
 
-    <div class="campo">
-        <label>@Textos["RotuloEvidenciaVerificacion"] *</label>
+    <div class="campo" role="group" aria-labelledby="verificacion-externa-evidencia">
+        <label id="verificacion-externa-evidencia">@Textos["RotuloEvidenciaVerificacion"] *</label>
         <p class="texto-ayuda-campo">@Textos["AyudaEvidenciaVerificacion"]</p>
         <ZonaSoltarArchivo
             OnChange="ManejarEvidenciaSeleccionadaAsync"

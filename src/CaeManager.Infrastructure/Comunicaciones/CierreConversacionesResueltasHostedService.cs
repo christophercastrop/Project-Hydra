@@ -30,6 +30,11 @@ namespace CaeManager.Infrastructure.Comunicaciones;
 /// de <c>Conversaciones</c> solo deja ver y escribir las filas de ese Tenant; nunca una identidad que se salte la RLS.
 /// </para>
 ///
+/// <para>
+/// <b>Una Conversación cada vez</b>: cada cierre se guarda aparte. Si alguien cambia una Conversación mientras se cierra,
+/// solo esa espera al pase siguiente, que vuelve a mirar si sigue Resuelta; las demás de su Tenant se cierran en este.
+/// </para>
+///
 /// Sin interruptor por Tenant: es una regla de la bandeja, no una automatización opcional (mismo criterio que el cierre de
 /// eventos terminados en <c>CatalogoAutomatizaciones</c>). Envuelto en elección de líder: dos réplicas cerrando la misma
 /// fila chocarían contra el token de concurrencia.
@@ -128,13 +133,44 @@ public class CierreConversacionesResueltasHostedService(
         var limite = ahoraUtc - Conversacion.PlazoCierreAutomaticoTrasResolucion;
         var candidatas = await dbContext.Conversaciones
             .Where(c => c.Estado == EstadoConversacion.Resuelta && c.EstadoDesdeUtc <= limite)
+            .OrderBy(c => c.EstadoDesdeUtc)
+            .Select(c => c.Id)
             .ToListAsync(stoppingToken);
 
-        var cerradas = candidatas.Count(c => c.CerrarSiResueltaHaceMasDelPlazo(ahoraUtc));
+        var cerradas = 0;
+        foreach (var conversacionId in candidatas)
+        {
+            stoppingToken.ThrowIfCancellationRequested();
+            try
+            {
+                var conversacion = await dbContext.Conversaciones
+                    .FirstOrDefaultAsync(c => c.Id == conversacionId, stoppingToken);
+                if (conversacion is null || !conversacion.CerrarSiResueltaHaceMasDelPlazo(ahoraUtc))
+                    continue;
+
+                await dbContext.SaveChangesAsync(stoppingToken);
+                cerradas++;
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(
+                    "No se cerró la conversación resuelta {ConversacionId} del Tenant propietario {TenantId}; se reintenta en el pase siguiente. {Diagnostico}",
+                    conversacionId, tenantId, DiagnosticoExcepcion.Describir(ex));
+            }
+            finally
+            {
+                // Lo que quedó a medias en una fila no puede entrar en el guardado de la siguiente.
+                dbContext.ChangeTracker.Clear();
+            }
+        }
+
         if (cerradas == 0)
             return;
 
-        await dbContext.SaveChangesAsync(stoppingToken);
         logger.LogInformation(
             "Cierre de conversaciones resueltas: {Cerradas} cerradas en el Tenant propietario {TenantId}.",
             cerradas, tenantId);

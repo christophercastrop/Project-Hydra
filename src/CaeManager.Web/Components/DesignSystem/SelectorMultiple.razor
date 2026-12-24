@@ -4,10 +4,14 @@
     elementos (Clientes/Empresas en los drawers de Empresas/Subcontratas).
     Ver Project-Hydra-Negocio/tecnico/docs/archive/design/UX_PATTERNS.md.
 *@
-<div class="campo" tabindex="-1" @ref="_raiz" role="group" aria-label="@(string.IsNullOrWhiteSpace(Etiqueta) ? null : Etiqueta)">
+@using CaeManager.Web.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosComunes> Comunes
+
+<div class="campo" tabindex="-1" @ref="_raiz" role="group" aria-labelledby="@(string.IsNullOrWhiteSpace(Etiqueta) ? null : $"{_idBase}-rotulo")">
     @if (!string.IsNullOrWhiteSpace(Etiqueta))
     {
-        <label>@Etiqueta</label>
+        <label id="@($"{_idBase}-rotulo")">@Etiqueta</label>
     }
 
     @if (Elementos.Count == 0)
@@ -17,7 +21,7 @@
     else
     {
         <div class="selector-multiple-controles">
-            <CampoTexto Placeholder="Buscar…" Valor="@_busqueda" ValorChanged="CambiarBusquedaAsync" />
+            <CampoTexto aria-label="@Comunes["SelectorBuscarEtiqueta"]" Placeholder="@Comunes["SelectorBuscarMarcador"]" Valor="@_busqueda" ValorChanged="CambiarBusquedaAsync" />
             <label class="campo-checkbox" for="@($"{_idBase}-relacionados")">
                 <input type="checkbox" id="@($"{_idBase}-relacionados")"
                        checked="@SoloRelacionadosEfectivo"

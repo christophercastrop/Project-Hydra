@@ -282,6 +282,10 @@ public class PaqueteDocumentalVisitaService(
             return null;
         }
 
+        // Un archivo por grupo. Antes de abrir ninguno: por encima del tope no se arma nada ni se registra ningún acceso.
+        if (gruposAEnviar.Count > ArmadoPaqueteDocumental.MaximoArchivos)
+            throw new PaqueteDocumentalDemasiadoGrandeException(gruposAEnviar.Count);
+
         var tiposDocumentoIds = gruposAEnviar.SelectMany(g => g).Select(d => d.TipoDocumentoId).Distinct().ToList();
         var nombresTipoDocumento = await tiposDocumentoContext.TiposDocumento
             .Where(t => tiposDocumentoIds.Contains(t.Id))
@@ -351,9 +355,12 @@ public class PaqueteDocumentalVisitaService(
                 ? $"{trabajador.Nombre} {trabajador.Apellidos}"
                 : razonSocialEmpresa ?? "Empresa";
             return (carpeta, $"{tipoNombre} - {titular}");
-        }, almacenamiento, logger, cancellationToken);
+        }, almacenamiento, logger, cancellationToken, MaximoBytesZip);
 
         if (zip is null) return null;
         return (zip.Value.Bytes, zip.Value.Documentos.Select(d => new DocumentoEnPaquete(d.DocumentoId, d.TipoDocumentoId)).ToList());
     }
+
+    /// <summary>El tope que se aplica; solo los tests lo bajan, para probar el corte sin armar 200 MiB.</summary>
+    internal long MaximoBytesZip { get; init; } = ArmadoPaqueteDocumental.MaximoBytes;
 }

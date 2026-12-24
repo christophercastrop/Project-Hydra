@@ -1,5 +1,6 @@
 @* Gráfico de barras apiladas con una línea opcional sobre su propio eje, o su versión compacta (minigráfico). Sin texto propio: todo llega por parámetros. El texto (eje Y, meses, valores) es HTML sobre el plano y no texto SVG: el SVG se estira sin conservar la proporción y deformaría las letras. *@
-<figure class="gs @(Compacto ? "gs-compacto" : null)" role="img" aria-label="@EtiquetaAria" data-grafico="@Id">
+@* Solo el compacto es una imagen: role="img" oculta lo que tiene dentro, y el gráfico completo tiene zonas enfocables con la cifra de cada posición. *@
+<figure class="gs @(Compacto ? "gs-compacto" : null)" role="@(Compacto ? "img" : null)" aria-label="@EtiquetaAria" data-grafico="@Id">
     @if (Compacto && SinTendencia)
     {
         @if (!string.IsNullOrEmpty(TextoSinTendencia))
@@ -72,14 +73,14 @@
                 {
                     @foreach (var barra in GeometriaBarras.Where(b => b.Valor is not null))
                     {
-                        <span class="gs-valor" style="@Posicion(barra.X + barra.Ancho / 2, barra.Y)">@barra.Valor</span>
+                        <span class="gs-valor" aria-hidden="true" style="@Posicion(barra.X + barra.Ancho / 2, barra.Y)">@barra.Valor</span>
                     }
                 }
                 <div class="gs-zonas">
                     @foreach (var i in Posiciones)
                     {
-                        <div class="gs-zona" tabindex="0" style="left:@PorcentajeIzquierda(i)%;width:@Texto(PorcentajeAncho)%" data-zona="@i">
-                            <div class="gs-tip" role="tooltip">@TextoTip(i)</div>
+                        <div class="gs-zona" tabindex="0" role="img" aria-label="@TextoTip(i)" style="left:@PorcentajeIzquierda(i)%;width:@Texto(PorcentajeAncho)%" data-zona="@i">
+                            <div class="gs-tip" aria-hidden="true">@TextoTip(i)</div>
                         </div>
                     }
                 </div>

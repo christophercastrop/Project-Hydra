@@ -45,7 +45,8 @@
 }
 
 .vz-pn:focus-visible {
-    outline: none;
+    outline: var(--border-focus);
+    outline-offset: -2px;
 }
 
 .vz-cab {
