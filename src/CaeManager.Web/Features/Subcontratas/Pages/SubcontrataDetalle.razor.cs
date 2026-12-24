@@ -814,6 +814,10 @@ public partial class SubcontrataDetalle : CaeManager.Web.Components.PaginaIntera
 
     private bool HayCentrosDondeVerificar => _supervision is { CentrosSeleccionables.Count: > 0 };
 
+    /// <summary>Solo se ofrece verificar donde el formulario admite el Centro.</summary>
+    private bool SePuedeVerificarEn(Guid centroId) =>
+        _supervision?.CentrosSeleccionables.Any(c => c.CentroId == centroId) == true;
+
     /// <summary>Con problema se ofrece «Verificar»; sin problema, «Ver evidencia».</summary>
     internal static bool PideVerificar(EstadoSupervision estado) =>
         estado is EstadoSupervision.SinVerificar or EstadoSupervision.NoValido or EstadoSupervision.Vencido or EstadoSupervision.Urgente;

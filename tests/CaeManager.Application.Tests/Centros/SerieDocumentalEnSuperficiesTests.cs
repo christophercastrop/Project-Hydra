@@ -256,6 +256,23 @@ public class SerieDocumentalEnSuperficiesTests
         (await Centro()).FaltaVinculoConElCliente.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task En_un_Centro_cuyo_titular_es_la_Empresa_propia_no_falta_vinculo_ni_se_puede_verificar()
+    {
+        var propio = new Centro(_proveedora.Id, _proveedora.Id, "Oficina propia");
+        _centros.ListaCentros.Add(propio);
+        _asignaciones.ListaAsignaciones.Add(new Asignacion(_cuentaAjena.Id, propio.Id, Hoy.AddDays(-10)));
+
+        var supervision = (await new ObtenerSupervisionSubcontrataQueryHandler(
+                _subcontratas, _asignaciones, _trabajadores, _centros, _empresas, _tipos, _configuracion,
+                new AlcanceDatosServiceFalso(), _proyectos)
+            .Handle(new ObtenerSupervisionSubcontrataQuery(_subcontrata.Id), CancellationToken.None))!;
+
+        var centro = supervision.Centros.Should().ContainSingle(c => c.CentroId == propio.Id).Subject;
+        centro.FaltaVinculoConElCliente.Should().BeFalse("no hay Cliente empresarial que vincular");
+        supervision.CentrosSeleccionables.Should().BeEmpty();
+    }
+
     // ---- Visita: expediente y documentación ----
 
     private Visita VisitaCon(params Trabajador[] participantes)

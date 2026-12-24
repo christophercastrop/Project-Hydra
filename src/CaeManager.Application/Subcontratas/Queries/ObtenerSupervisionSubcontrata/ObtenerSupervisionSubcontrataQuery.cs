@@ -188,7 +188,15 @@ public class ObtenerSupervisionSubcontrataQueryHandler(
             from centro in centrosVisibles
             where centroIds.Contains(centro.Id)
             join cliente in empresasContext.Empresas on centro.ClienteId equals cliente.Id
-            select new { centro.Id, centro.Nombre, ClienteRazonSocial = cliente.RazonSocial, centro.GestionCae })
+            select new
+            {
+                centro.Id,
+                centro.Nombre,
+                ClienteRazonSocial = cliente.RazonSocial,
+                centro.GestionCae,
+                // Un Centro propio tiene como titular a la Empresa propia: no hay Cliente empresarial que vincular.
+                TitularEsClienteEmpresarial = cliente.EsCritico != null
+            })
             .ToListAsync(cancellationToken);
 
         // El portal del titular exige documentación de la empresa subcontratista
@@ -273,7 +281,7 @@ public class ObtenerSupervisionSubcontrataQueryHandler(
             // (p. ej. tipo cambiado de ámbito) no se muestran — el hecho sigue
             // en la base de datos, la vista se limita al checklist vivo.
             resultado.Add(new SupervisionCentroDto(centro.Id, centro.Nombre, centro.ClienteRazonSocial, tipos,
-                FaltaVinculoConElCliente: !centrosVinculados.Contains(centro.Id)));
+                FaltaVinculoConElCliente: centro.TitularEsClienteEmpresarial && !centrosVinculados.Contains(centro.Id)));
         }
 
         return new SupervisionSubcontrataDto(resultado, OrdenarSeleccionables(centrosSeleccionables));

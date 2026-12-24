@@ -209,7 +209,7 @@
                                                         <Badge Tono="TonoEstadoSupervision(tipo.Estado)">@TextoEstadoSupervision(tipo.Estado)</Badge>
                                                     </Estado>
                                                     <Acciones>
-                                                        @if (!centro.FaltaVinculoConElCliente && PideVerificar(tipo.Estado))
+                                                        @if (PideVerificar(tipo.Estado) && SePuedeVerificarEn(centro.CentroId))
                                                         {
                                                             <SoloConEscritura>
                                                                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno"

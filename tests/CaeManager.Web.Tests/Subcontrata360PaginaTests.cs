@@ -994,6 +994,20 @@ public class Subcontrata360PaginaTests : BunitContext
     }
 
     [Fact]
+    public void Un_Centro_donde_no_se_puede_verificar_y_sin_vinculo_que_falte_queda_sin_boton_y_sin_aviso()
+    {
+        Montar(ajustar: m => m.Supervision = new SupervisionSubcontrataDto(
+            [new SupervisionCentroDto(CentroId, "Oficina propia", "Empresa propia S.L.",
+                [new SupervisionTipoDto(Guid.NewGuid(), "Formación Art. 19", Exigido: true, EstadoSupervision.SinVerificar, null)])],
+            [new CentroSeleccionableDto(Guid.NewGuid(), "Nave Lugo", "Tyrell Iberia S.L.")]));
+
+        var cut = Renderizar("?pestana=supervision");
+
+        cut.Find(".fila-relacion").TextContent.Should().Contain("Formación Art. 19").And.NotContain("Falta vincular");
+        cut.FindAll(".fila-relacion button").Should().NotContain(b => b.TextContent.Trim() == "Gestionar");
+    }
+
+    [Fact]
     public void Sin_vinculo_con_el_Cliente_la_fila_no_ofrece_gestionar_y_lo_explica()
     {
         var otroCentroId = Guid.NewGuid();
