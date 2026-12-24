@@ -24,8 +24,9 @@ public enum TipoIdentificadorEnmascarado
 /// <summary>
 /// Un identificador retirado del texto. <see cref="ValorOriginal"/> es el tramo tal
 /// como se escribió, para devolverlo al texto; <see cref="ValorNormalizado"/> es el
-/// que consumen las validaciones y los Commands (sin espacios, guiones ni puntos, en
-/// mayúsculas, y el DNI de siete dígitos completado con el cero).
+/// que consumen las validaciones y los Commands (sin espacios, guiones ni puntos, sin
+/// el prefijo de país «ES», en mayúsculas, y el DNI de siete dígitos completado con el
+/// cero).
 /// </summary>
 public sealed record IdentificadorEnmascarado(
     string Marcador,
@@ -57,6 +58,12 @@ public sealed record TextoEnmascarado(string Texto, IReadOnlyList<IdentificadorE
 /// cubre los nueve dígitos españoles que empiezan por 6, 7, 8 o 9, seguidos, en sus
 /// agrupaciones habituales o con el prefijo provincial entre paréntesis, y los números
 /// con prefijo internacional (<c>+</c> o <c>00</c>); una cifra de otra forma no se toca.
+/// <para>
+/// Reconoce el formato de IVA intracomunitario español: «ES» delante de un CIF, un DNI o
+/// un NIE, pegado o separado, se retira junto con el identificador, y el mismo
+/// identificador con y sin prefijo recibe el mismo marcador. «es» en minúscula y
+/// separado por un espacio es el verbo («el DNI es…») y se queda en el texto.
+/// </para>
 /// <para>
 /// Medido con el proveedor (propuesta del asistente, § 4.3.5): con marcadores la
 /// selección acierta igual que en claro. Lo que <b>no</b> se enmascara, a propósito:
@@ -218,6 +225,14 @@ public static partial class EnmascaradorIdentificadores
             return valor.Trim().ToLowerInvariant();
 
         var compacto = RegexSeparadores().Replace(valor, string.Empty).ToUpperInvariant();
+
+        // El prefijo de país no forma parte del identificador: «ESB12345674» y «B12345674»
+        // son la misma empresa. Ningún CIF, DNI ni NIE empieza por dos letras, así que un
+        // «ES» delante solo puede ser el prefijo.
+        if (tipo is TipoIdentificadorEnmascarado.DocumentoPersona or TipoIdentificadorEnmascarado.NifEmpresa
+            && compacto.StartsWith(PrefijoPais, StringComparison.Ordinal))
+            compacto = compacto[PrefijoPais.Length..];
+
         if (tipo == TipoIdentificadorEnmascarado.DocumentoPersona && char.IsDigit(compacto[0]))
         {
             var digitos = compacto.TakeWhile(char.IsDigit).Count();
@@ -255,20 +270,65 @@ public static partial class EnmascaradorIdentificadores
     [GeneratedRegex(@"(?:(?<![\p{L}\p{N}@])(?:(?:\+|00)[1-9](?:[ .\-()]{0,3}\d){6,14}|[6-9]\d{8}|[6-9]\d{2}(?<s1>[ .\-])\d{3}\k<s1>\d{3}|[6-9]\d{2}(?<s2>[ .\-])\d{2}\k<s2>\d{2}\k<s2>\d{2}|[6-9]\d(?<s3>[ .\-])\d{3}\k<s3>\d{2}\k<s3>\d{2})|(?<![\p{N}@])(?:\([6-9]\d\)[ .\-]?(?:\d{7}|\d{3}(?<p1>[ .\-])\d{2}\k<p1>\d{2})|\([6-9]\d{2}\)[ .\-]?(?:\d{6}|\d{3}(?<p2>[ .\-])\d{3}|\d{2}(?<p3>[ .\-])\d{2}\k<p3>\d{2})))(?![\p{L}\p{N}@])")]
     private static partial Regex RegexTelefono();
 
-    [GeneratedRegex(@"(?<![\p{L}\p{N}])[XYZ][\s\-]?\d{7}[\s\-]?[A-Z](?![\p{L}\p{N}])", RegexOptions.IgnoreCase)]
+    private const string PrefijoPais = "ES";
+
+    // Piezas comunes de CIF, DNI y NIE. Todas tienen longitud máxima y ninguna repite sin
+    // tope, así que cada posición del texto se examina en un número acotado de pasos.
+
+    // El guion y las rayas con que un procesador de texto lo sustituye.
+    private const string Guion = @"\-\u2010-\u2015\u2212";
+
+    // Espacio de la misma línea, también el duro y el fino.
+    private const string Espacio = @"\p{Zs}\t";
+
+    // Donde puede empezar un identificador: tras algo que no sea letra ni número, o pegado
+    // al rótulo que dice qué es («NIF12345678Z»), que se queda en el texto.
+    private const string Inicio = @"(?:(?<![\p{L}\p{N}])|(?<=(?<![\p{L}\p{N}])(?:CIF|DNI|NIE|NIF)))";
+
+    private const string Final = @"(?![\p{L}\p{N}])";
+
+    // Prefijo de país, opcional: pegado o con guion en cualquier grafía; con espacio o punto,
+    // solo en mayúsculas, porque «es» suelto en minúscula es el verbo.
+    private const string Pais = "(?:ES[" + Guion + "]?|(?-i:ES)[." + Espacio + "])?";
+
+    // Los dos grupos de tres cifras que siguen a la primera agrupación, con el mismo tipo de
+    // separador en los dos. Un número con más grupos por delante («3.12.345.678») no casa por
+    // la mitad.
+    private const string Miles =
+        @"(?:(?<!\p{N}\.\d{1,2})\.\d{3}\.\d{3}"
+        + @"|(?<!\p{N}[" + Guion + @"]\d{1,2})[" + Guion + @"]\d{3}[" + Guion + @"]\d{3}"
+        + "|[" + Espacio + @"]\d{3}[" + Espacio + @"]\d{3})";
+
+    // La letra final de un DNI o un NIE: pegada, tras un separador o, en mayúscula, tras un
+    // guion entre espacios («12345678 - Z»).
+    private const string LetraPersona =
+        @"(?:[\s." + Guion + @"]?[A-Z]|(?:\s[" + Guion + @"]\s?|[" + Guion + @"]\s)(?-i:[A-Z]))";
+
+    private const string LetraEmpresa = "[ABCDEFGHJNPQRSUVW]";
+
+    [GeneratedRegex(Inicio + Pais + @"[XYZ][\s." + Guion + @"]?(?:\d{7}|\d" + Miles + ")" + LetraPersona + Final, RegexOptions.IgnoreCase)]
     private static partial Regex RegexNie();
 
     // Siete u ocho dígitos y una letra. El de siete existe: el cero de delante se
-    // omite a menudo al escribirlo. También con puntos de miles: «12.345.678-Z».
-    [GeneratedRegex(@"(?<![\p{L}\p{N}.])(?:\d{7,8}|\d{1,2}\.\d{3}\.\d{3})[\s\-]?[A-Z](?![\p{L}\p{N}])", RegexOptions.IgnoreCase)]
+    // omite a menudo al escribirlo. También agrupado en miles: «12.345.678-Z».
+    [GeneratedRegex(Inicio + Pais + @"(?:(?<!\p{N}\.)\d{7,8}|\d{1,2}" + Miles + ")" + LetraPersona + Final, RegexOptions.IgnoreCase)]
     private static partial Regex RegexDni();
 
     // Sin letra solo cuando lo precede la palabra que dice qué es: siete u ocho
     // dígitos sueltos pueden ser cualquier otra cosa.
-    [GeneratedRegex(@"\b(?:DNI|NIF|NIE|documento)\b\s*(?:n[º°o.]*\s*)?:?\s*(?<valor>\d{7,8}|\d{1,2}\.\d{3}\.\d{3})(?![\p{L}\p{N}])", RegexOptions.IgnoreCase)]
+    // Entre la palabra y el valor no hay dos tramos de espacios seguidos: el recorrido es lineal.
+    [GeneratedRegex(@"\b(?:(?:DNI|NIF|NIE)(?!\p{L})|documento\b)\s*(?:n[º°o.]*\s*)?(?::\s*)?(?<valor>" + Pais + @"(?:\d{7,8}|\d{1,2}" + Miles + "))" + Final, RegexOptions.IgnoreCase)]
     private static partial Regex RegexDniSinLetraTrasPalabraClave();
 
-    [GeneratedRegex(@"(?<![\p{L}\p{N}])[ABCDEFGHJNPQRSUVW][\s\-]?\d{7}[\s\-]?[0-9A-J](?![\p{L}\p{N}])", RegexOptions.IgnoreCase)]
+    // Letra, siete dígitos y un control que es dígito o letra. Con el control numérico, la
+    // agrupación habitual lo incluye: «B-12.345.674». Agrupado y con un espacio tras la
+    // letra, esta va en mayúscula: «asciende a 12.345.678 euros» es un importe.
+    [GeneratedRegex(
+        Inicio + Pais + "(?:"
+        + "(?:" + LetraEmpresa + @"[\s" + Guion + "]?|(?-i:" + LetraEmpresa + @")\.)\d{7}(?:[\s" + Guion + @"]?[0-9]|[\s." + Guion + "]?[A-J])"
+        + "|(?:" + LetraEmpresa + "[." + Guion + "]?|(?-i:" + LetraEmpresa + ")[" + Espacio + "])"
+        + @"(?:\d{2}" + Miles + @"|\d" + Miles + @"(?:[\s" + Guion + @"]?[0-9]|[\s." + Guion + "]?[A-J]))"
+        + ")" + Final, RegexOptions.IgnoreCase)]
     private static partial Regex RegexCif();
 
     // Formato del pasaporte español y del número de soporte de la TIE.
@@ -279,9 +339,9 @@ public static partial class EnmascaradorIdentificadores
     // lo precede, y el valor tiene que llevar algún dígito («pasaporte francés» no
     // es un número). La búsqueda del dígito va acotada a los doce caracteres del
     // valor: sin tope recorrería hasta el final cualquier ristra de letras.
-    [GeneratedRegex(@"\bpasaporte\b\s*(?:n[º°o.]*\s*)?:?\s*(?<valor>(?=[A-Z0-9]{0,11}\d)[A-Z0-9]{5,12})(?![\p{L}\p{N}])", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\bpasaporte\b\s*(?:n[º°o.]*\s*)?(?::\s*)?(?<valor>(?=[A-Z0-9]{0,11}\d)[A-Z0-9]{5,12})(?![\p{L}\p{N}])", RegexOptions.IgnoreCase)]
     private static partial Regex RegexPasaporteTrasPalabraClave();
 
-    [GeneratedRegex(@"[\s\-.()]")]
+    [GeneratedRegex(@"[\s.()" + Guion + "]")]
     private static partial Regex RegexSeparadores();
 }
