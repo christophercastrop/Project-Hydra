@@ -72,10 +72,13 @@ case "${args[0]:-}" in
         echo "MOCK gh: graphql no reconocido: $todo" >&2
         exit 1
         ;;
-      *branches/main/protection*)
-        siguiente "BRANCH_PROTECTION"; exit $?
-        ;;
     esac
+    # `gh api [--paginate] repos/…/rules/branches/main`. La protección clásica
+    # (`branches/main/protection`) no se simula a propósito: en el repositorio
+    # real da 404, y aquí cae en "comando no reconocido" con error.
+    if [[ "$todo" == *"/rules/branches/main "* ]]; then
+      siguiente "REGLAS_MAIN"; exit $?
+    fi
     ;;
   run)
     case "${args[1]:-}" in
