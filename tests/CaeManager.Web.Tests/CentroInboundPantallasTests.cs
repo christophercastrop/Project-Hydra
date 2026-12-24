@@ -1144,4 +1144,17 @@ public class CentroInboundPantallasTests : BunitContext
         cut.FindAll(".cabecera-pagina-kicker").Should().BeEmpty("el grupo del menú ya está en las migas: Outbound tampoco pone antetítulo");
     }
 
+    [Fact]
+    public async Task El_listado_de_Centros_rotula_las_celdas_que_en_ficha_se_quedan_sin_cabecera()
+    {
+        Preparar(contratos: [Contrato()]);
+
+        var cut = await CargadaAsync(Render<CentrosInbound>());
+
+        var cabeceras = cut.FindAll("table.cen-tabla thead th").Select(th => th.TextContent.Trim()).ToArray();
+        cut.FindAll("table.cen-tabla tbody tr:first-child td[data-rotulo]").Select(td => td.GetAttribute("data-rotulo"))
+            .Should().Equal([cabeceras[1], cabeceras[2], cabeceras[3]]);
+        cut.Find("table.cen-tabla tbody tr:first-child td.cen-ficha").QuerySelector("button").Should().NotBeNull();
+    }
+
 }

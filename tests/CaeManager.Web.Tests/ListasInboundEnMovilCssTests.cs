@@ -4,7 +4,7 @@ using FluentAssertions;
 namespace CaeManager.Web.Tests;
 
 /// <summary>
-/// Requerimientos (Empresa contratista) y el listado de Empresas contratistas en pantallas estrechas: cada fila se recoloca como
+/// Requerimientos y carnés (Empresa contratista) y los listados de Empresas contratistas y de Centros en huecos estrechos: cada fila se recoloca como
 /// una ficha con la acción en la primera línea, para que «Subir documento» y el botón de la ficha no queden fuera. bUnit no aplica
 /// CSS: estos tests leen el fichero y fijan las reglas; cómo las pinta un navegador no lo comprueban.
 /// </summary>
@@ -29,6 +29,8 @@ public class ListasInboundEnMovilCssTests
     private static string Empresas() => Css("EmpresaContratista", "Pages", "EmpresasContratistas.razor.css");
 
     private const string HuecoEstrecho = "max-width: 739px";
+
+    private static string Centros() => Css("CentroInbound", "Pages", "CentrosInbound.razor.css");
 
     private static string Bloque(string css, string condicion, string regla = "@media")
     {
@@ -56,12 +58,14 @@ public class ListasInboundEnMovilCssTests
     [InlineData("req-tabla", "req-accion")]
     [InlineData("ec-tabla", "ec-ficha")]
     [InlineData("cr-tabla", "req-accion")]
+    [InlineData("cen-tabla", "cen-ficha")]
     public void En_movil_la_fila_es_una_ficha_con_la_accion_en_la_primera_linea(string tabla, string accion)
     {
         var movil = tabla switch
         {
             "req-tabla" => Bloque(Requerimientos(), Movil),
             "cr-tabla" => Bloque(Credenciales(), Movil),
+            "cen-tabla" => Bloque(Centros(), HuecoEstrecho, "@container"),
             _ => Bloque(Empresas(), HuecoEstrecho, "@container"),
         };
 
@@ -76,18 +80,20 @@ public class ListasInboundEnMovilCssTests
             "list-page.css fija 200 px a la columna de estado");
     }
 
-    [Fact]
-    public void Las_Empresas_contratistas_se_recolocan_por_el_hueco_que_les_queda_y_no_por_la_ventana()
+    [Theory]
+    [InlineData("ec")]
+    [InlineData("cen")]
+    public void Los_listados_del_panel_se_recolocan_por_el_hueco_que_les_queda_y_no_por_la_ventana(string listado)
     {
         // El menú y el panel de Configuración estrechan el contenido: a 1024 px de ventana un corte por ancho de ventana no
         // saltaba y el botón de la ficha quedaba fuera de la vista.
-        var css = Empresas();
+        var css = listado == "ec" ? Empresas() : Centros();
 
-        Regla(css, ".ec-contenedor").Should().Contain("container-type: inline-size;");
-        Regla(css, ".lista-design.lista-design .tarjeta-listado-contenido > .ec-contenedor").Should().Contain("min-width: 0;");
-        Regla(Bloque(css, HuecoEstrecho, "@container"), ".ec-tabla tbody td[data-rotulo]::before")
+        Regla(css, $".{listado}-contenedor").Should().Contain("container-type: inline-size;");
+        Regla(css, $".lista-design.lista-design .tarjeta-listado-contenido > .{listado}-contenedor").Should().Contain("min-width: 0;");
+        Regla(Bloque(css, HuecoEstrecho, "@container"), $".{listado}-tabla tbody td[data-rotulo]::before")
             .Should().Contain("content: attr(data-rotulo)");
-        css.Should().NotContain("@media");
+        css.Should().NotContain($"@media (max-width");
     }
 
     [Fact]
