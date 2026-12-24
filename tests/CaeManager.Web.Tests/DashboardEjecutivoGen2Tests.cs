@@ -346,7 +346,7 @@ public class DashboardEjecutivoGen2Tests : BunitContext
         enviadas.Should().OnlyContain(e => e.Token.CanBeCanceled,
             "todas las llamadas de la carga llevan el token del ciclo de la página");
         enviadas.Select(e => e.Peticion.GetType().Name).Should().NotContain(
-            ["ObtenerDesgloseDashboardQuery", "ObtenerKpisBpoQuery"], "lo documental y las incidencias no se pintan en esta pantalla, así que no se piden");
+            ["ObtenerKpisBpoQuery"], "las incidencias no se pintan en esta pantalla, así que no se piden");
     }
 
     [Fact]

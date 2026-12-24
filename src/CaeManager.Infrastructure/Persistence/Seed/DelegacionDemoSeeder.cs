@@ -836,8 +836,8 @@ public static class DelegacionDemoSeeder
             dbContext.Tenants.Add(tenant);
 
             // Todo tenant necesita su propia fila de ParametroSistema —
-            // ObtenerKpisDashboardQuery/ObtenerDesgloseDashboardQuery la
-            // leen con SingleAsync() y fallan si no existe ninguna. Al
+            // ObtenerKpisDashboardQuery y las demás consultas con umbrales
+            // la leen con SingleAsync() y fallan si no existe ninguna. Al
             // tenant #1 se la da un HasData de migración; un tenant
             // creado en tiempo de ejecución (como este) tiene que
             // sembrarla explícitamente — mismos umbrales por defecto que

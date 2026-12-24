@@ -1,6 +1,5 @@
 using CaeManager.Application.Configuracion;
 using System.Reflection;
-using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.Alertas;
 using CaeManager.Infrastructure.Coordinacion;
 using Microsoft.Extensions.DependencyInjection;
@@ -112,21 +111,20 @@ public class RegistroAutomatizacionesServiceTests
             .BuildServiceProvider();
         var tenantId = Guid.NewGuid();
         var reloj = new RelojFijo(DateTimeOffset.Parse(primerInstante));
-        using var tiempo = DiaDeNegocio.FijarRelojEnEsteFlujo(reloj);
 
-        var primero = new EnvioFalso(servicios.GetRequiredService<IServiceScopeFactory>());
+        var primero = new EnvioFalso(servicios.GetRequiredService<IServiceScopeFactory>(), reloj);
         await ProcesarAsync(primero, tenantId);
         primero.Envios.Should().Be(1);
         // El registro usa UTC real: fijamos el instante persistido de la ejecución simulada.
         var estado = await repositorio.ObtenerPorTrabajoAsync(CatalogoAutomatizaciones.AlertasVencimientoDiarias);
         estado!.RegistrarEjecucion(reloj.GetUtcNow().UtcDateTime, true);
 
-        var segundo = new EnvioFalso(servicios.GetRequiredService<IServiceScopeFactory>());
+        var segundo = new EnvioFalso(servicios.GetRequiredService<IServiceScopeFactory>(), reloj);
         await ProcesarAsync(segundo, tenantId);
         segundo.Envios.Should().Be(0, "un segundo arranque del mismo día no repite el envío");
 
         reloj.Instante = DateTimeOffset.Parse(siguienteInstante);
-        var siguiente = new EnvioFalso(servicios.GetRequiredService<IServiceScopeFactory>());
+        var siguiente = new EnvioFalso(servicios.GetRequiredService<IServiceScopeFactory>(), reloj);
         await ProcesarAsync(siguiente, tenantId);
         (primero.Envios + segundo.Envios + siguiente.Envios).Should().Be(enviosEsperados);
     }
@@ -144,7 +142,7 @@ public class RegistroAutomatizacionesServiceTests
             .AddSingleton<IEstadoAutomatizacionRepository>(repositorio)
             .AddSingleton<IRegistroAutomatizacionesService>(new RegistroAutomatizacionesService(repositorio, new UnitOfWorkFalso()))
             .BuildServiceProvider();
-        var servicio = new EnvioFalso(servicios.GetRequiredService<IServiceScopeFactory>(), mensajeError: mensajeError);
+        var servicio = new EnvioFalso(servicios.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System, mensajeError: mensajeError);
 
         await ProcesarAsync(servicio, Guid.NewGuid());
 
@@ -157,7 +155,7 @@ public class RegistroAutomatizacionesServiceTests
     public async Task La_excepcion_del_resumen_persiste_codigo_correlacion_y_recuento_sin_datos_personales()
     {
         const string direccion = "persona@example.test";
-        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(DateTimeOffset.UtcNow));
+        var reloj = new RelojFijo(DateTimeOffset.UtcNow);
         var repositorio = new EstadoAutomatizacionRepositorioFalso();
         using var servicios = new ServiceCollection()
             .AddSingleton<IEstadoAutomatizacionRepository>(repositorio)
@@ -167,7 +165,7 @@ public class RegistroAutomatizacionesServiceTests
         var tenantId = Guid.NewGuid();
 
         var excepcion = await Record.ExceptionAsync(() =>
-            ProcesarAsync(new EnvioFalso(ambitos, new IOException($"Fallo para {direccion}")), tenantId));
+            ProcesarAsync(new EnvioFalso(ambitos, reloj, new IOException($"Fallo para {direccion}")), tenantId));
 
         var estado = (await repositorio.ObtenerPorTrabajoAsync(CatalogoAutomatizaciones.AlertasVencimientoDiarias))!;
         estado.UltimoResultadoExitoso.Should().BeFalse();
@@ -179,7 +177,7 @@ public class RegistroAutomatizacionesServiceTests
         campos[2].Should().Be("1");
         excepcion.Should().BeNull();
 
-        await ProcesarAsync(new EnvioFalso(ambitos), tenantId);
+        await ProcesarAsync(new EnvioFalso(ambitos, reloj), tenantId);
 
         estado.UltimoResultadoExitoso.Should().BeTrue();
         estado.UltimoMensajeError.Should().BeNull();
@@ -197,9 +195,9 @@ public class RegistroAutomatizacionesServiceTests
     }
 
     // Doble de la frontera de envío: jamás resuelve IEmailService ni abre conexiones.
-    private sealed class EnvioFalso(IServiceScopeFactory ambitos, Exception? fallo = null, string? mensajeError = null)
+    private sealed class EnvioFalso(IServiceScopeFactory ambitos, TimeProvider reloj, Exception? fallo = null, string? mensajeError = null)
         : EnvioAlertasVencimientoHostedService(
-        ambitos, new LiderFalso(), Options.Create(new AlertasPorCorreoOptions()),
+        ambitos, new LiderFalso(), Options.Create(new AlertasPorCorreoOptions()), reloj,
         NullLogger<EnvioAlertasVencimientoHostedService>.Instance)
     {
         public int Envios { get; private set; }

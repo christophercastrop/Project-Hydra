@@ -52,7 +52,7 @@
                         @($"{Textos[filtro.Clave]} {Contar(filtro.Estado)}")
                     </Boton>
                 }
-                <span class="inbound-secundario">@Textos["AsigTotal", Total(Confirmadas)]</span>
+                <span class="inbound-secundario">@Textos["AsigTotal", Confirmadas]</span>
             </div>
             @if (PuedeDecidir && _seleccion.Count > 0)
             {
@@ -162,10 +162,8 @@
     var fila = _propuesta[0];
     var rechazo = _dialogo == Dialogo.Rechazo;
     var confirmada = fila.Estado == EstadoAsignacionTrabajadorContrato.Confirmada;
-    var bloque = _dialogo == Dialogo.Bloque;
-    var completa = bloque && _caben == _propuesta.Length;
     <Modal Visible="true" VisibleChanged="CerrarDialogo" Titulo="@Titulo" Bloqueante="_ocupado"
-           Sobretitulo="@Textos[rechazo ? (confirmada ? "AsigMenu" : "AsigIrreversible") : completa ? "AsigVarias" : "AsigExceso"]">
+           Sobretitulo="@Textos[rechazo ? (confirmada ? "AsigMenu" : "AsigIrreversible") : "AsigVarias"]">
         <ChildContent>
             @if (rechazo)
             {
@@ -176,43 +174,27 @@
                     {
                         <p>@Textos["AsigFechaConfirmada", Fecha(fecha)]</p>
                     }
-                    <p>@Textos["AsigPasarian", Total(Confirmadas), Total(Confirmadas - 1)]</p>
+                    <p>@Textos["AsigPasarian", Confirmadas, Confirmadas - 1]</p>
                 }
                 <p>@Textos["AsigSinMotivo", Empresa]</p>
             }
-            else if (bloque)
-            {
-                if (!completa)
-                {
-                    <p class="asig-alerta">@Textos[_caben == 1 ? "AsigPlaza" : "AsigPlazas", _caben, _propuesta.Length, Total(Confirmadas)]</p>
-                }
-                <ul>
-                    @for (var i = 0; i < _propuesta.Length; i++)
-                    {
-                        <li>@Nombre(_propuesta[i]) · @(completa ? Textos["AsigFecha", Fecha(_propuesta[i].AsignadaEnUtc)] : Destino(i))</li>
-                    }
-                </ul>
-                <p>@Textos[completa ? "AsigDespues" : "AsigUnaAUna", Total(Confirmadas + _caben)]</p>
-                <p>@Textos["AsigIndependientes"]</p>
-            }
             else
             {
-                <p class="asig-alerta">@Textos["AsigSupera", Total(Confirmadas), Total(Confirmadas + 1)]</p>
-                <dl>
-                    <dt>@Textos["AsigContrato"]</dt><dd>@(Centro ?? Textos["CentroNoDisponible"].Value)</dd>
-                    <dt>@Textos["ColEmpresa"]</dt><dd>@Empresa</dd>
-                </dl>
-                <p>@Textos["AsigIgualmente"]</p>
+                <ul>
+                    @foreach (var propuesta in _propuesta)
+                    {
+                        <li>@Nombre(propuesta) · @Textos["AsigFecha", Fecha(propuesta.AsignadaEnUtc)]</li>
+                    }
+                </ul>
+                <p>@Textos["AsigDespues"]</p>
+                <p>@Textos["AsigIndependientes"]</p>
             }
         </ChildContent>
         <Pie>
             <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_ocupado" OnClick="Cerrar">@Textos["BotonCancelar"]</Boton>
-            @if (!bloque || _caben > 0)
-            {
-                <Boton Variante="@(rechazo ? VarianteBoton.Destructivo : VarianteBoton.Primario)" Cargando="_ocupado" OnClick="AceptarAsync">
-                    @(bloque ? Confirmar(_caben) : Textos[rechazo ? "AsigRechazar" : "AsigSuperar"].Value)
-                </Boton>
-            }
+            <Boton Variante="@(rechazo ? VarianteBoton.Destructivo : VarianteBoton.Primario)" Cargando="_ocupado" OnClick="AceptarAsync">
+                @(rechazo ? Textos["AsigRechazar"].Value : Confirmar(_propuesta.Length))
+            </Boton>
         </Pie>
     </Modal>
 }

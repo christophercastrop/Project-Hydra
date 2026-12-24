@@ -664,6 +664,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<TransaccionDeComando>();
         services.AddScoped<ITransaccionDeComando>(sp => sp.GetRequiredService<TransaccionDeComando>());
         services.AddScoped<CaeManager.Application.Clientes.IBloqueoCarteraUsuario, BloqueoCarteraUsuario>();
+        services.AddScoped<IBloqueoAccesoEfectivo, BloqueoAccesoEfectivo>();
         services.AddScoped<CaeManager.Application.Comercial.Common.IBloqueoSuscripcionStripe, BloqueoSuscripcionStripe>();
         services.AddScoped<CaeManager.Application.Tenants.IBloqueoEstadoOperativoTenant, BloqueoEstadoOperativoTenant>();
         services.AddScoped<CaeManager.Application.Cumplimiento.Subencargados.ICerrojoAltasTenantPropietario, CerrojoAltasTenantPropietario>();
@@ -892,6 +893,9 @@ public static class InfrastructureServiceCollectionExtensions
         // ADR-013, mecanismo 10: Inbound nombra en la consulta de accesos del Núcleo las copias que registra con el Id de su evidencia.
         services.AddScoped<CaeManager.Application.Auditoria.IContribucionTitulosDocumentoSensible,
             CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.TitulosEvidenciasInbound>();
+        // ADR-013, mecanismo 10: al restaurar un Trabajador, Inbound impide que supere el límite de un contrato de acceso.
+        services.AddScoped<CaeManager.Application.Trabajadores.IReglaAlRestaurarTrabajador,
+            CaeManager.Application.Inbound.ConsentimientoLectura.PlazasAlRestaurarTrabajador>();
         // ADR-013, mecanismo 10 (K-17): Inbound aporta sus claves de archivo a los barridos del Núcleo. La declaración de
         // módulos hace que la reparación de adjuntos falle cerrada si a uno le falta su contribución.
         services.AddSingleton(new CaeManager.Infrastructure.FileStorage.ModulosConReferenciasArchivo(
@@ -1302,8 +1306,8 @@ public static class InfrastructureServiceCollectionExtensions
         // identidad de la sesión.
         services.AddScoped<ICorreoDelActorReal, CorreoDelActorRealDesdeIdentity>();
 
-        // Resumen diario de alertas de vencimiento por correo (Issue #2):
-        // apagado por defecto — ver AlertasPorCorreoOptions. Independiente
+        // Resumen de alertas de vencimiento por correo (Issue #2), a las 7:00
+        // de Madrid: apagado por defecto — ver AlertasPorCorreoOptions. Independiente
         // de si Smtp:* está configurado (IEmailService ya degrada solo si
         // no lo está); este interruptor decide si el job en sí corre.
         var opcionesAlertasPorCorreo = new AlertasPorCorreoOptions();

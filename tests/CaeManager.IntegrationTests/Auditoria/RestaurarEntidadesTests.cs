@@ -447,7 +447,8 @@ public class RestaurarEntidadesTests : IAsyncLifetime
 
         await using var contextoRestaurar = CrearContexto(_tenant);
         var handler = new RestaurarTrabajadorCommandHandler(
-            contextoRestaurar, new TenantActualAmbiental { TenantId = _tenant }, new AlcanceDatosServiceFalso(), new CaeManager.Infrastructure.Persistence.Repositories.CatalogoTrabajadoresEmpresaRepository(contextoRestaurar), contextoRestaurar);
+            contextoRestaurar, new TenantActualAmbiental { TenantId = _tenant }, new AlcanceDatosServiceFalso(), new CaeManager.Infrastructure.Persistence.Repositories.CatalogoTrabajadoresEmpresaRepository(contextoRestaurar), contextoRestaurar,
+            new TransaccionDeComando(contextoRestaurar), []);
 
         var resultado = await handler.Handle(new RestaurarTrabajadorCommand(trabajadorId), CancellationToken.None);
 
@@ -505,7 +506,8 @@ public class RestaurarEntidadesTests : IAsyncLifetime
 
         var restaurar = new RestaurarTrabajadorCommandHandler(
             contextoRestaurar, tenantActual, alcanceRestaurar,
-            new CatalogoTrabajadoresEmpresaRepository(contextoRestaurar), contextoRestaurar);
+            new CatalogoTrabajadoresEmpresaRepository(contextoRestaurar), contextoRestaurar,
+            new TransaccionDeComando(contextoRestaurar), []);
         var resultado = await restaurar.Handle(new RestaurarTrabajadorCommand(trabajadorId), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
@@ -557,7 +559,8 @@ public class RestaurarEntidadesTests : IAsyncLifetime
         var alcanceRestaurar = new AlcanceDatosService(contextoRestaurar, usuario, tenantActual, new SesionPrivilegiadaAusente());
         var handler = new RestaurarTrabajadorCommandHandler(
             contextoRestaurar, tenantActual, alcanceRestaurar,
-            new CatalogoTrabajadoresEmpresaRepository(contextoRestaurar), contextoRestaurar);
+            new CatalogoTrabajadoresEmpresaRepository(contextoRestaurar), contextoRestaurar,
+            new TransaccionDeComando(contextoRestaurar), []);
 
         var resultado = await handler.Handle(new RestaurarTrabajadorCommand(trabajadorId), CancellationToken.None);
 
@@ -586,7 +589,8 @@ public class RestaurarEntidadesTests : IAsyncLifetime
 
         await using var contextoAtacante = CrearContexto(_otroTenant);
         var handler = new RestaurarTrabajadorCommandHandler(
-            contextoAtacante, new TenantActualAmbiental { TenantId = _otroTenant }, new AlcanceDatosServiceFalso(), new CaeManager.Infrastructure.Persistence.Repositories.CatalogoTrabajadoresEmpresaRepository(contextoAtacante), contextoAtacante);
+            contextoAtacante, new TenantActualAmbiental { TenantId = _otroTenant }, new AlcanceDatosServiceFalso(), new CaeManager.Infrastructure.Persistence.Repositories.CatalogoTrabajadoresEmpresaRepository(contextoAtacante), contextoAtacante,
+            new TransaccionDeComando(contextoAtacante), []);
 
         var resultado = await handler.Handle(new RestaurarTrabajadorCommand(trabajadorId), CancellationToken.None);
 

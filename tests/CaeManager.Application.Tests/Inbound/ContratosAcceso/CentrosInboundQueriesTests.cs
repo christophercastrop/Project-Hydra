@@ -177,7 +177,7 @@ public class CentrosInboundQueriesTests
             alcance, usuario, new TenantActualFijo(_tenantPropietario), new UnitOfWorkFalso(), new AutorizacionInbound(usuario),
             new TransaccionDeComandoFalsa(), new Requisitos.CatalogoBaseQueryContextFalso(),
             new RetirarConFechaCommandsTests.ActividadesFalsas(), TimeProvider.System,
-            new SinRiesgosDeOrigen(), new ActorAuditoriaFijoFalso(), new Common.AlcanceMemoizadoFalso(alcance));
+            new SinRiesgosDeOrigen(), new ActorAuditoriaFijoFalso(), new Common.AlcanceMemoizadoFalso(alcance), requisitos: null!);
         var ofrecidos = (await SelectorAsync(alcance)).Select(c => c.Id).ToHashSet();
         ofrecidos.Should().BeEquivalentTo([_visible.Id, _otroCentroDelTenant.Id, _centroDeOtroCliente.Id]);
 

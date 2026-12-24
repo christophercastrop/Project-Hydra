@@ -79,7 +79,12 @@ public class ActualizarContratoAccesoCommandHandler(
 
         try
         {
-            contrato.Actualizar(request.FechaFin, request.Notas, usuarioId, reloj.GetUtcNow().UtcDateTime);
+            var ahora = reloj.GetUtcNow().UtcDateTime;
+            var cambiaElFin = request.FechaFin != contrato.FechaFin;
+            contrato.Actualizar(request.FechaFin, request.Notas, usuarioId, ahora);
+            // Las notas son de esta Empresa contratista; el fin, de todo el contrato general.
+            if (cambiaElFin)
+                await ContratoGeneral.PropagarAsync(contrato, OrigenCambioVigencia.Edicion, usuarioId, ahora, repositorio, cancellationToken);
         }
         catch (ParticipacionPosteriorAlNuevoFinException)
         {
@@ -94,7 +99,8 @@ public class ActualizarContratoAccesoCommandHandler(
             return Result.Fallo(ContratoAccesoErrores.TransicionNoPermitida(ex.Message));
         }
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        if (await ContratoGeneral.GuardarAsync(contrato, unitOfWork, cancellationToken) is { } choque)
+            return Result.Fallo(choque);
 
         return Result.Exito();
     }

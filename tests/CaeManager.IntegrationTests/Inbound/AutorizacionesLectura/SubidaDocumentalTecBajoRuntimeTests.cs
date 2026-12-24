@@ -130,7 +130,7 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         await using (var tce = Runtime(Tce))
         {
             var decision = await new DecisorAsignacionTrabajadorTceEnBase(tce)
-                .DecidirAsync(fila.ContratoAccesoId, asignacion.Id, confirmar: false, superarCupo: false);
+                .DecidirAsync(fila.ContratoAccesoId, asignacion.Id, confirmar: false);
             decision.Should().Be(RespuestaDecisionAsignacion.RechazadaTrasConfirmar);
         }
 
@@ -631,7 +631,7 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         else
         {
             (await new DecisorAsignacionTrabajadorTceEnBase(otra)
-                    .DecidirAsync(fila.ContratoAccesoId, asignacionId, confirmar: false, superarCupo: false))
+                    .DecidirAsync(fila.ContratoAccesoId, asignacionId, confirmar: false))
                 .Should().Be(RespuestaDecisionAsignacion.RechazadaTrasConfirmar);
         }
 
@@ -709,7 +709,7 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         {
             await using var tce = Runtime(Tce);
             (await new DecisorAsignacionTrabajadorTceEnBase(tce)
-                .DecidirAsync(fila.ContratoAccesoId, anterior.Id, confirmar: false, superarCupo: false))
+                .DecidirAsync(fila.ContratoAccesoId, anterior.Id, confirmar: false))
                 .Should().Be(RespuestaDecisionAsignacion.RechazadaTrasConfirmar);
         }
 

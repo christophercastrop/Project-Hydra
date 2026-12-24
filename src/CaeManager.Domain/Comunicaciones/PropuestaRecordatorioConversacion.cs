@@ -94,7 +94,8 @@ public class PropuestaRecordatorioConversacion : EntidadBase
 
     /// <summary>
     /// El Gestor CAE aprueba el envío. Se marca antes de enviar, y se guarda, para que dos aprobaciones simultáneas no
-    /// envíen dos correos: la segunda choca con el token de concurrencia. Si el envío falla, <see cref="LiberarTrasEnvioFallido"/>.
+    /// envíen dos correos: la segunda choca con el token de concurrencia. Si consta que el correo no salió,
+    /// <see cref="LiberarTrasEnvioFallido"/>; si no se sabe, se queda Aprobada para que no salga dos veces.
     /// </summary>
     public Result Aprobar(DateTime ahoraUtc)
     {

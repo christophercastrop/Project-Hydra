@@ -275,7 +275,7 @@ public partial class DocumentosGen2Tests
 
         cut.WaitForAssertion(() => NombresDeVinculo(cut).Should().Equal("Cliente Norte", "Sin Cliente"));
         var norte = CabeceraDeVinculo(cut, ClienteNorteId.ToString());
-        ResumenDeVinculo(norte).Should().Equal("3 vencidos", "1 urgente");
+        ResumenDeVinculo(norte).Should().Equal("3 vencidos", "1 por vencer (urgente)");
         norte.QuerySelector(".grupo-lista-subtitulo")!.TextContent.Trim().Should().Be("Cliente · 12 documentos");
         cut.FindAll(".documentos-abrir-portal").Should().BeEmpty("«Abrir portal» es de los grupos por Plataforma CAE");
         cut.FindAll(".documentos-anotar-vigencia").Should().BeEmpty();

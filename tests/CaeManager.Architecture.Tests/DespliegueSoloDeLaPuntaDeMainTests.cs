@@ -5,8 +5,11 @@ using Xunit;
 namespace CaeManager.Architecture.Tests;
 
 /// <summary>
-/// El workflow de despliegue solo despliega la punta vigente de <c>main</c>, también por la vía
-/// manual (<c>workflow_dispatch</c>) y también al reejecutar un run antiguo, entero o solo un job.
+/// El workflow de despliegue exige la punta vigente de <c>main</c> por la vía manual
+/// (<c>workflow_dispatch</c>) y al reejecutar un run o un CI antiguos, enteros o solo un job. La única
+/// excepción (2026-12-24) es el primer intento de un run disparado por el primer intento del CI de ese
+/// commit: que <c>main</c> haya avanzado no lo descarta, y que no se instale hacia atrás lo garantiza
+/// <c>exigir_no_retroceder</c> en el VPS (deploy/ci-deploy-imagen.tests.sh).
 ///
 /// <para>
 /// <b>Por qué.</b> Hasta el 2026-12-06 el paso «Comprobar que el SHA sigue siendo la punta de main»
@@ -39,6 +42,9 @@ public class DespliegueSoloDeLaPuntaDeMainTests
         "set -euo pipefail",
         LecturaDeLaPunta,
         "if [ \"$PUNTA_ACTUAL\" != \"$SHA_DESPLEGADO\" ]; then",
+        "if [ \"$CI_EN_PRIMER_INTENTO\" = \"true\" ] && [ \"$GITHUB_RUN_ATTEMPT\" = \"1\" ]; then",
+        "exit 0",
+        "fi",
         "{",
         "} >> \"$GITHUB_STEP_SUMMARY\"",
         "exit 1",
@@ -149,7 +155,7 @@ public class DespliegueSoloDeLaPuntaDeMainTests
 
     /// <summary>
     /// La comprobación de los jobs de producción no hace nada en el primer intento porque <c>imagen</c> y
-    /// <c>staging</c> ya la hicieron en ese intento. Eso solo es cierto si producción sigue colgando de
+    /// <c>staging</c> ya decidieron en ese intento qué commit se puede desplegar. Eso solo es cierto si producción sigue colgando de
     /// <c>staging</c> por <c>needs:</c> y ningún <c>if:</c> de job hace de puente.
     /// </summary>
     [Theory]
@@ -160,7 +166,7 @@ public class DespliegueSoloDeLaPuntaDeMainTests
         var claves = LineasDelJob(nombreDelJob).Where(l => ClaveDeJob.IsMatch(l)).Select(l => l.Trim()).ToList();
 
         claves.Where(l => l.StartsWith("needs:", StringComparison.Ordinal)).Should().Equal([needsEsperado],
-            "la exención del primer intento se apoya en que staging ya comprobó la punta");
+            "la exención del primer intento se apoya en que staging ya comprobó el commit");
         claves.Should().NotContain(l => l.StartsWith("if:", StringComparison.Ordinal),
             "un `if:` de job podría hacer correr este job aunque staging haya fallado");
     }
@@ -189,6 +195,33 @@ public class DespliegueSoloDeLaPuntaDeMainTests
             .Which.Trim().Should().Be(
                 "SHA_DESPLEGADO: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}",
                 "bajo workflow_dispatch se despliega github.sha, que es lo que la comprobación compara con la punta");
+    }
+
+    [Fact]
+    public void Solo_el_primer_intento_de_un_CI_de_main_se_libra_de_exigir_la_punta()
+    {
+        File.ReadAllLines(RutaDelWorkflow())
+            .Where(l => l.TrimStart().StartsWith("CI_EN_PRIMER_INTENTO:", StringComparison.Ordinal))
+            .Should().ContainSingle("redefinirla en un job o en un paso abriría la excepción a un rerun o a la vía manual")
+            .Which.Should().Be(
+                "  CI_EN_PRIMER_INTENTO: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.run_attempt == 1 }}",
+                "un CI reejecutado lleva run_attempt mayor que 1, y workflow_dispatch no es workflow_run");
+    }
+
+    [Fact]
+    public void El_titulo_del_run_lleva_el_commit_que_despliega_y_el_vigia_lo_busca_por_el()
+    {
+        // headSha de un run de workflow_run es la punta de main al dispararse: el vigía daría por desplegada otra fusión.
+        File.ReadAllLines(RutaDelWorkflow())
+            .Where(l => l.StartsWith("run-name:", StringComparison.Ordinal))
+            .Should().ContainSingle()
+            .Which.Should().Be(
+                "run-name: Desplegar ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}",
+                "la misma expresión que SHA_DESPLEGADO");
+
+        File.ReadAllText(Path.Combine(RaizDelRepositorio(), "scripts", "esperar-ci.sh"))
+            .Should().Contain("""select(.displayTitle==\"Desplegar $sha\")""")
+            .And.NotContain("select(.headSha==");
     }
 
     private static void ComprobarPaso(string[] job, string nombreDelPaso, string[] controlEsperado, string nombreDelJob)

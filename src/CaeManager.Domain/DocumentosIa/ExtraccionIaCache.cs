@@ -68,8 +68,8 @@ public class ExtraccionIaCache : EntidadConTenant
     /// fuera permitiría invalidar (o peor, no invalidar) la caché sin dejar
     /// rastro en el historial.
     /// </summary>
-    // 2026-11-22: el prompt estructurado pide «esDocumentoCae» y ExtraccionEstructuradaDto lo lleva (DN-K).
-    public const string VersionPipelineActual = "2026-11-22";
+    // 2026-12-24: el prompt estructurado pide el empleador del trabajador, aparte de la empresa que emite el documento.
+    public const string VersionPipelineActual = "2026-12-24";
 
     public string HashSha256 { get; private set; } = string.Empty;
 
