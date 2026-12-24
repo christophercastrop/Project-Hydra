@@ -368,9 +368,7 @@
             else
             {
                 <p class="bandeja-vista-personal-descripcion">
-                    Correo que llega a tu buzón personal de Microsoft 365, no al de ningún Cliente empresarial — notificaciones de
-                    plataformas externas a tu nombre, correo interno y correo que no reconocemos. Solo lectura: no hay
-                    Composer aquí, no hay ninguna gestión CAE que atender.
+                    @TextosLista["BuzonPersonalDescripcion"]
                 </p>
 
                 <div class="bandeja-lista">
@@ -389,7 +387,7 @@
                     else if (_mensajesBuzonPersonal.Count == 0)
                     {
                         <EstadoVacio Titulo="Sin buzón personal conectado"
-                                     Descripcion="Pide a un administrador que conecte tu buzón personal desde Integraciones, o todavía no ha llegado ningún correo." />
+                                     Descripcion="@TextosLista["BuzonPersonalVacioDescripcion"]" />
                     }
                     else
                     {

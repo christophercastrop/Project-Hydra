@@ -70,8 +70,9 @@ public class EnvioAlertasVencimientoHostedService(
         public static readonly Intento NingunoHoy = new(0, DateTimeOffset.MaxValue);
     }
 
-    // shortcut: esta memoria es del proceso y del día _dia; al reiniciar o cambiar de líder, el Tenant que no quedó correcto se
-    // envía otra vez a todos sus destinatarios. Lo mejora guardar la entrega por destinatario y día (necesita migración).
+    // shortcut: esta memoria es del proceso y del día _dia; al reiniciar, al cambiar de líder o con dos instancias vivas (la
+    // anterior de un despliegue, mientras termina), el Tenant que no quedó correcto se envía otra vez a todos sus destinatarios.
+    // Lo mejora guardar la entrega por destinatario y día (necesita migración).
     private DateOnly _dia;
     private Intento _cicloCompleto;
     private readonly Dictionary<Guid, Intento> _porTenant = [];

@@ -178,7 +178,7 @@
         return
         [
             new CampoRevision(
-                "Centro", centroNombreEditado, s.CentroNombre, s.ConfianzaCentro, centroRequiere,
+                TextosSugerencias["NombreCampoCentro"], centroNombreEditado, s.CentroNombre, s.ConfianzaCentro, centroRequiere,
                 centroRequiere ? EditorCentro() : null),
             new CampoRevision(
                 "Fechas", FormatearFechas(_fechaInicioEditada, _fechaFinEditada), FormatearFechas(s.FechaInicioSugerida, s.FechaFinSugerida),
@@ -268,10 +268,10 @@
         return
         [
             new CampoRevision(
-                "Trabajador", trabajadorNombreEditado, s.TrabajadorNombre, s.ConfianzaTrabajador, trabajadorRequiere,
+                TextosSugerencias["NombreCampoTrabajador"], trabajadorNombreEditado, s.TrabajadorNombre, s.ConfianzaTrabajador, trabajadorRequiere,
                 trabajadorRequiere ? EditorTrabajador() : null, Obligatorio: true),
             new CampoRevision(
-                "Tipo de documento", tipoDocumentoNombreEditado, s.TipoDocumentoNombre, s.ConfianzaTipoDocumento, tipoDocumentoRequiere,
+                TextosSugerencias["NombreCampoTipoDocumento"], tipoDocumentoNombreEditado, s.TipoDocumentoNombre, s.ConfianzaTipoDocumento, tipoDocumentoRequiere,
                 tipoDocumentoRequiere ? EditorTipoDocumento() : null, Obligatorio: true),
         ];
     }

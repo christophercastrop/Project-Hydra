@@ -16,7 +16,7 @@ namespace CaeManager.Infrastructure.Comunicaciones;
 /// <para>
 /// Mira cada minuto qué está pendiente. El aviso que no se puede entregar se reintenta a los 1, 2, 4, 8 y, desde ahí, cada 15
 /// minutos. Con <see cref="FallosParaAlertar"/> fallos seguidos, unos 15 minutos sin entregarse, avisa a la guardia por
-/// <see cref="IAlertaOperativa"/>, una vez al día por conversación. Un evento nuevo de la misma conversación empieza de cero.
+/// <see cref="IAlertaOperativa"/>, una vez al día por conversación mientras siga sin entregarse. Un evento nuevo de la misma conversación empieza de cero.
 /// </para>
 /// </summary>
 public class AvisosConversacionesCriticasHostedService(IServiceScopeFactory scopes, IEleccionLiderService lider,
@@ -33,7 +33,7 @@ public class AvisosConversacionesCriticasHostedService(IServiceScopeFactory scop
 
     private sealed record Espera(Guid EventoId, int Fallos, DateTimeOffset NoAntesDe, DateOnly? AvisadoElDia);
 
-    // shortcut: memoria del proceso; al reiniciar o cambiar de líder se empieza de cero, que adelanta un reintento y puede repetir
+    // shortcut: memoria del proceso; al reiniciar, al cambiar de líder o con dos instancias vivas se empieza de cero, que adelanta un reintento y puede repetir
     // la alerta del día. Persistirla solo compensa si esas repeticiones llegan a molestar a la guardia.
     private readonly Dictionary<(Guid TenantId, Guid ConversacionId), Espera> _esperas = [];
 
@@ -121,7 +121,7 @@ public class AvisosConversacionesCriticasHostedService(IServiceScopeFactory scop
                     }
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested || ex is not OperationCanceledException)
             {
                 logger.LogWarning(
                     "No se pudieron reintentar los avisos del Tenant propietario {TenantId}. {Diagnostico}",

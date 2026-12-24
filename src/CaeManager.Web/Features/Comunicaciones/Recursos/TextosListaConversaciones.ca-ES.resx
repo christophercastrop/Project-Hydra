@@ -68,6 +68,8 @@
   <data name="OrigenConversaciones" xml:space="preserve"><value>Origen de les converses</value></data>
   <data name="NavClientes" xml:space="preserve"><value>Clients</value></data>
   <data name="NavBuzonPersonal" xml:space="preserve"><value>La meva bústia personal</value></data>
+  <data name="BuzonPersonalDescripcion" xml:space="preserve"><value>Correu que arriba a la teva bústia personal de Microsoft 365, no a la de cap Client empresarial: notificacions de plataformes externes al teu nom, correu intern i correu que no reconeixem. Només lectura: des d'aquí no es respon, perquè no hi ha cap gestió CAE per atendre.</value></data>
+  <data name="BuzonPersonalVacioDescripcion" xml:space="preserve"><value>Demana a un administrador que connecti la teva bústia personal des d'Integracions. Si ja està connectada, encara no ha arribat cap correu.</value></data>
   <data name="VerTabla" xml:space="preserve"><value>Taula</value></data>
   <data name="VerComoLista" xml:space="preserve"><value>Veure com a llista</value></data>
   <data name="Cargando" xml:space="preserve"><value>Carregant…</value></data>

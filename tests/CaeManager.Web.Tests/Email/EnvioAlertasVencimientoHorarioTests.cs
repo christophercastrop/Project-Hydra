@@ -15,7 +15,7 @@ namespace CaeManager.Web.Tests.Email;
 
 /// <summary>
 /// El resumen de vencimientos sale a las 7:00 de Madrid, o al arrancar ese mismo día, y lo que falla se reintenta el mismo día
-/// solo a quien no lo recibió. Se recorre el bucle real (paso y espera) con un reloj simulado; el cálculo de alertas, el
+/// solo a quien no lo recibió. Se recorren el paso y la espera del bucle con un reloj simulado, y una prueba arranca el servicio; el cálculo de alertas, el
 /// directorio y el correo son dobles.
 /// </summary>
 public sealed class EnvioAlertasVencimientoHorarioTests : IDisposable
@@ -210,6 +210,22 @@ public sealed class EnvioAlertasVencimientoHorarioTests : IDisposable
         _entorno.EnviosA(Berta).Should().Equal(LasSiete, LasSiete.AddMinutes(45));
     }
 
+    [Fact]
+    public async Task El_servicio_en_marcha_envia_a_las_siete_reintenta_y_sigue_al_dia_siguiente()
+    {
+        _entorno.Rechazados.Add(Berta);
+        var servicio = Arrancar("2026-12-24T03:30:00Z");
+        _entorno.Reloj.AvanzarSoloHasta(LasSieteDelDiaSiguiente);
+
+        await servicio.StartAsync(CancellationToken.None);
+        await _entorno.Reloj.Llegada.WaitAsync(TimeSpan.FromSeconds(30));
+        await servicio.StopAsync(CancellationToken.None);
+
+        _entorno.EnviosA(Ana).Should().Equal(LasSiete, LasSieteDelDiaSiguiente);
+        _entorno.EnviosA(Berta).Should().Equal(
+            LasSiete, LasSiete.AddMinutes(15), LasSiete.AddMinutes(45), LasSiete.AddMinutes(105), LasSieteDelDiaSiguiente);
+    }
+
     private ServicioDePrueba Arrancar(string instante)
     {
         _entorno.Reloj.Instante = Utc(instante);
@@ -235,8 +251,36 @@ public sealed class EnvioAlertasVencimientoHorarioTests : IDisposable
 
     private sealed class RelojMovil : TimeProvider
     {
+        private readonly TaskCompletionSource _llegada = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private DateTimeOffset _hasta;
+
         public DateTimeOffset Instante { get; set; }
+        public Task Llegada => _llegada.Task;
         public override DateTimeOffset GetUtcNow() => Instante;
+
+        /// <summary>Cada espera se cumple al momento y adelanta el reloj; la que se pida ya en <paramref name="hasta"/> no vence.</summary>
+        public void AvanzarSoloHasta(DateTimeOffset hasta) => _hasta = hasta;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            if (Instante >= _hasta)
+            {
+                _llegada.TrySetResult();
+            }
+            else
+            {
+                Instante += dueTime;
+                ThreadPool.QueueUserWorkItem(_ => callback(state));
+            }
+            return new Temporizador();
+        }
+
+        private sealed class Temporizador : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+            public void Dispose() { }
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
     }
 
     private sealed class ServicioDePrueba(IServiceScopeFactory ambitos, Entorno entorno)
