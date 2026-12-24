@@ -455,17 +455,22 @@ public class CaducidadSesionTests
     private static async Task<string> SoloSenalesTrasOchoHoras(HttpClient cliente, RelojManual reloj)
     {
         var cookie = CookieDe(await cliente.GetAsync("/entrar"))!;
-        reloj.Ahora = Ahora.AddMinutes(479);
-        using var senal = await Pedir(cliente, CaducidadSesion.RutaSenalInteraccion, cookie, HttpMethod.Post);
+        // Una señal cada 29 minutos, dentro del plazo máximo, y la última justo antes de que venza el ticket.
+        for (var minuto = 29; minuto < 479 + 29; minuto += 29)
+        {
+            reloj.Ahora = Ahora.AddMinutes(Math.Min(minuto, 479));
+            using var senal = await Pedir(cliente, CaducidadSesion.RutaSenalInteraccion, cookie, HttpMethod.Post);
+            cookie = ConActividad(cookie, senal);
+        }
+
         reloj.Ahora = Ahora.AddMinutes(481);
-        return ConActividad(cookie, senal);
+        return cookie;
     }
 
     [Fact]
     public async Task Solo_la_revalidacion_renueva_por_ocho_horas_el_ticket_reactivado()
     {
         var (app, cliente, reloj) = await ArrancarAsync(contexto => RevalidarSello(contexto, revocada: false),
-            [new Claim(TenantClaimsPrincipalFactory.TipoClaimMinutosInactividad, "480")],
             configurar: opciones => OmitirRevalidacionDeStampEnRuta.Configurar(opciones, "/Error"));
         await using var servidor = app;
         var cookie = await SoloSenalesTrasOchoHoras(cliente, reloj);
@@ -491,8 +496,7 @@ public class CaducidadSesionTests
         bool permitirRefresco, int horas, HttpStatusCode esperado)
     {
         // Sin validador ni la protección adicional de /Error, para aislar OnCheckSlidingExpiration.
-        var (app, cliente, reloj) = await ArrancarAsync(claimsExtra:
-            [new Claim(TenantClaimsPrincipalFactory.TipoClaimMinutosInactividad, "480")]);
+        var (app, cliente, reloj) = await ArrancarAsync();
         await using var servidor = app;
         var cookie = await SoloSenalesTrasOchoHoras(cliente, reloj);
         var partes = cookie.Split("; ");
@@ -709,10 +713,12 @@ public class CaducidadSesionTests
     [Theory]
     [InlineData("10", 9, true)]
     [InlineData("10", 10, false)]
-    [InlineData("45", 44, true)]
-    [InlineData("45", 45, false)]
-    [InlineData("480", 479, true)]
-    [InlineData("481", 31, false)]
+    [InlineData("20", 19, true)]
+    [InlineData("20", 20, false)]
+    [InlineData("30", 29, true)]
+    [InlineData("31", 30, false)]
+    [InlineData("480", 29, true)]
+    [InlineData("480", 30, false)]
     [InlineData("4", 29, true)]
     [InlineData("4", 30, false)]
     [InlineData("no-es-un-numero", 31, false)]
@@ -762,7 +768,7 @@ public class CaducidadSesionTests
         const string tipo = TenantClaimsPrincipalFactory.TipoClaimMinutosInactividad;
         Task Revalidar(CookieValidatePrincipalContext contexto)
         {
-            var claims = contexto.Principal!.Claims.Where(c => c.Type != tipo).Append(new Claim(tipo, "60"));
+            var claims = contexto.Principal!.Claims.Where(c => c.Type != tipo).Append(new Claim(tipo, "30"));
             contexto.ReplacePrincipal(new ClaimsPrincipal(new ClaimsIdentity(claims, "aplicacion")));
             contexto.ShouldRenew = true;
             return Task.CompletedTask;
@@ -785,8 +791,10 @@ public class CaducidadSesionTests
     [Theory]
     [InlineData("10", 9, HttpStatusCode.OK)]
     [InlineData("10", 11, HttpStatusCode.Unauthorized)]
-    [InlineData("60", 59, HttpStatusCode.OK)]
-    [InlineData("60", 61, HttpStatusCode.Unauthorized)]
+    [InlineData("30", 29, HttpStatusCode.OK)]
+    [InlineData("30", 31, HttpStatusCode.Unauthorized)]
+    [InlineData("480", 29, HttpStatusCode.OK)] // Un ticket emitido con un máximo anterior.
+    [InlineData("480", 31, HttpStatusCode.Unauthorized)]
     public async Task La_cookie_aplica_el_plazo_del_Tenant(string plazo, int minutos, HttpStatusCode esperado)
     {
         var (app, cliente, reloj) = await ArrancarAsync(claimsExtra:

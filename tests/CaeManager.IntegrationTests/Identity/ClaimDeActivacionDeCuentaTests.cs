@@ -142,14 +142,14 @@ public class ClaimDeActivacionDeCuentaTests : IAsyncLifetime
     [Fact]
     public async Task Si_el_Tenant_lo_exige_cualquier_perfil_sin_dos_factores_queda_a_medio_activar()
     {
-        await AjustarTenantAsync(minutos: 45, exigeTodos: true);
+        await AjustarTenantAsync(minutos: 20, exigeTodos: true);
 
         var principal = await PrincipalDeAsync(
             "gestor-exigido@x.test", Roles.GestorCae, debeCambiarContrasena: false, dosFactores: false);
 
         RequiereActivacion(principal).Should().BeTrue();
         MotivoPendiente(principal).Should().Be(TenantClaimsPrincipalFactory.ActivacionPendienteDosFactores);
-        principal.FindFirst(TenantClaimsPrincipalFactory.TipoClaimMinutosInactividad)?.Value.Should().Be("45");
+        principal.FindFirst(TenantClaimsPrincipalFactory.TipoClaimMinutosInactividad)?.Value.Should().Be("20");
     }
 
     [Fact]
@@ -188,14 +188,31 @@ public class ClaimDeActivacionDeCuentaTests : IAsyncLifetime
     [Fact]
     public async Task Rige_el_ajuste_del_Tenant_propietario_aunque_se_visite_otro()
     {
-        await AjustarTenantAsync(45, exigeTodos: true);
+        await AjustarTenantAsync(20, exigeTodos: true);
 
         var principal = await PrincipalDeAsync(
             "gestor-visita@x.test", Roles.GestorCae, debeCambiarContrasena: false, dosFactores: false,
             tenantVisitado: Guid.NewGuid());
 
         MotivoPendiente(principal).Should().Be(TenantClaimsPrincipalFactory.ActivacionPendienteDosFactores);
-        principal.FindFirst(TenantClaimsPrincipalFactory.TipoClaimMinutosInactividad)?.Value.Should().Be("45");
+        principal.FindFirst(TenantClaimsPrincipalFactory.TipoClaimMinutosInactividad)?.Value.Should().Be("20");
+    }
+
+    /// <summary>Una fila guardada con un máximo anterior: la sesión nace con el máximo vigente, sin reescribir la fila.</summary>
+    [Fact]
+    public async Task Un_plazo_del_Tenant_por_encima_del_maximo_vale_el_maximo()
+    {
+        await AjustarTenantAsync(minutos: 20, exigeTodos: false);
+        using (var ambito = _servicios.CreateScope())
+        using (AmbitoTenantExplicito.Establecer(_tenant))
+            (await ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>().ParametrosSistema
+                .Where(p => p.TenantId == _tenant)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.MinutosInactividadSesion, 480))).Should().Be(1);
+
+        var principal = await PrincipalDeAsync(
+            "plazo-anterior@x.test", Roles.GestorCae, debeCambiarContrasena: false, dosFactores: false);
+
+        principal.FindFirst(TenantClaimsPrincipalFactory.TipoClaimMinutosInactividad)?.Value.Should().Be("30");
     }
 
     [Fact]

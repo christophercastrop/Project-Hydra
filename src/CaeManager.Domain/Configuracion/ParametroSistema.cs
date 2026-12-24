@@ -11,7 +11,7 @@ public class ParametroSistema : EntidadConTenant
 {
     public const int MinutosInactividadSesionPorDefecto = 30;
     public const int MinimoMinutosInactividadSesion = 5;
-    public const int MaximoMinutosInactividadSesion = 480;
+    public const int MaximoMinutosInactividadSesion = 30;
 
     public int UmbralAmbarDias { get; private set; }
     public int UmbralRojoDias { get; private set; }
@@ -61,6 +61,8 @@ public class ParametroSistema : EntidadConTenant
     /// Minutos sin interacción tras los que se cierra la sesión de las cuentas de este Tenant
     /// (decisión del 2026-10-28; ASVS 4.0.3 V3.3.2). Lo lleva cada sesión en su ticket y lo
     /// aplica <c>CaducidadSesion</c>. No mueve el tope de 12 horas desde el inicio de sesión.
+    /// El máximo es de 30 minutos (decisión del 2026-10-31). La fila puede guardar un valor de un máximo anterior:
+    /// quien la lea para aplicarlo o mostrarlo pasa por <see cref="MinutosInactividadSesionVigentes"/>.
     /// </summary>
     public int MinutosInactividadSesion { get; private set; } = MinutosInactividadSesionPorDefecto;
 
@@ -163,6 +165,10 @@ public class ParametroSistema : EntidadConTenant
 
     public static bool MinutosInactividadSesionValidos(int minutos) =>
         minutos is >= MinimoMinutosInactividadSesion and <= MaximoMinutosInactividadSesion;
+
+    /// <summary>Los minutos que rigen para un valor guardado: el propio valor, con el máximo vigente como tope.</summary>
+    public static int MinutosInactividadSesionVigentes(int minutosGuardados) =>
+        Math.Min(minutosGuardados, MaximoMinutosInactividadSesion);
 
     /// <summary>
     /// Cambia el plazo de inactividad y la exigencia de segundo factor. No toca
