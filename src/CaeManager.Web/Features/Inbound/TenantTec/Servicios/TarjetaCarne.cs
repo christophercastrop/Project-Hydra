@@ -76,8 +76,8 @@ public sealed class TarjetaCarne(
     private sealed record DatosDelante(IReadOnlyList<Bloque> Bloques, bool EmpresaDetras);
 
     // Único sitio que decide qué datos de la persona van delante. El nombre va siempre entero y los demás ceden por orden: antes
-    // de encoger un nombre corriente se recorta el puesto; con uno largo, la Empresa pasa detrás, el puesto se queda en una línea
-    // y el nombre baja de letra; por debajo de 2 mm, solo cuando el puesto ya ha salido de la tarjeta.
+    // de encogerlo se recorta el puesto y la Empresa pasa detrás; con uno largo, el puesto se queda en una línea y el nombre baja
+    // de letra; por debajo de 2 mm, solo cuando el puesto ya ha salido de la tarjeta.
     private DatosDelante MedirDelante()
     {
         var normal = LetraSinPartirPalabras(carne.TrabajadorNombre, carne.TrabajadorNombre.Length > 22 ? 2.6 : 4.2);
@@ -87,7 +87,6 @@ public sealed class TarjetaCarne(
                 : null;
         return Colocar(normal, normal, Puesto(int.MaxValue), empresa)
             ?? Colocar(normal, normal, Puesto(2), empresa)
-            ?? Colocar(normal, TextoMinimoMm, Puesto(2), empresa)
             ?? Colocar(normal, TextoMinimoMm, Puesto(2), null)
             ?? Colocar(TextoMinimoMm, NombreMinimoConPuestoMm, Puesto(1), null)
             ?? Colocar(TextoMinimoMm, NombreMinimoMm, null, null)

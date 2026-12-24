@@ -666,6 +666,7 @@ public sealed class CarnesTenantTecTests : BunitContext
     public static TheoryData<string, double, int, bool> PasosDelReparto => new()
     {
         { "Ana Ruiz Calvo", 4.2, 2, true },
+        { "MARCO GÓMEZ MUÑOZ MORA", 4, 2, false },
         { Concepcion(5), 2.6, 2, true },
         { Concepcion(6), 2.6, 2, false },
         { Concepcion(8), 2.3, 1, false },
