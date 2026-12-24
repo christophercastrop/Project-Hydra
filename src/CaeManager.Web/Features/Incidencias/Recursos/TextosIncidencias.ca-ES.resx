@@ -97,13 +97,13 @@
     <value>Fecha</value>
   </data>
   <data name="EtiquetaEstado" xml:space="preserve">
-    <value>Estado</value>
+    <value>Estat</value>
   </data>
   <data name="ColumnaAcciones" xml:space="preserve">
     <value>Acciones</value>
   </data>
   <data name="EstadoResuelta" xml:space="preserve">
-    <value>Resuelta</value>
+    <value>Resolta</value>
   </data>
   <data name="EstadoSinResolver" xml:space="preserve">
     <value>Sense resoldre</value>
