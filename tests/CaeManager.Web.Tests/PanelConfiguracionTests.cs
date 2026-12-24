@@ -61,6 +61,28 @@ public class PanelConfiguracionTests : BunitContext
     }
 
     [Fact]
+    public async Task Una_consulta_que_termina_tarde_no_pinta_el_panel_sobre_otra_pantalla()
+    {
+        var papel = new TaskCompletionSource<PapelActivo>();
+        var panel = Pintar("inbound/contratos", Roles.GestorCae, new UsuarioRetenido(papel.Task));
+        Services.GetRequiredService<NavigationManager>().NavigateTo("inbound/validacion");
+
+        await panel.InvokeAsync(() => papel.SetResult(PapelActivo.Inbound));
+
+        panel.FindAll("[data-testid=panel-configuracion]").Should().BeEmpty();
+    }
+
+    private sealed class UsuarioRetenido(Task<PapelActivo> papel) : ICurrentUserService
+    {
+        public Task<PapelActivo> ObtenerPapelActivoAsync() => papel;
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(null);
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>(null);
+        public Task<string?> ObtenerRolOrigenAsync() => ObtenerRolEfectivoAsync();
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(null);
+        public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
+    }
+
+    [Fact]
     public void Sigue_a_la_navegacion()
     {
         var panel = Pintar("inbound/validacion", Roles.GestorCae);

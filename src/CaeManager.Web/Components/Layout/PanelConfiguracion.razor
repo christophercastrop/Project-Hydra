@@ -57,28 +57,42 @@
     private SeccionVisible? _seccion;
     private ContextoMenuLateral? _contexto;
     private Task<AuthenticationState>? _estadoEvaluado;
+    private int _turno;
 
     protected override void OnInitialized() => Navigation.LocationChanged += AlCambiarDeRuta;
 
-    // La identidad nueva invalida el contexto leído: se vuelve a pedir en la siguiente pantalla con panel.
-    protected override async Task OnParametersSetAsync()
+    // La identidad nueva invalida el contexto leÃ­do: se vuelve a pedir en la siguiente pantalla con panel.
+    protected override Task OnParametersSetAsync()
     {
-        if (_estadoEvaluado is not null && ReferenceEquals(_estadoEvaluado, EstadoAutenticacion)) return;
+        if (_estadoEvaluado is not null && ReferenceEquals(_estadoEvaluado, EstadoAutenticacion)) return Task.CompletedTask;
         _estadoEvaluado = EstadoAutenticacion;
         _contexto = null;
-        _seccion = await ResolverAsync(Navigation.Uri);
+        return ActualizarAsync();
     }
 
     private void AlCambiarDeRuta(object? sender, LocationChangedEventArgs e) =>
         _ = InvokeAsync(async () =>
         {
-            var seccion = await ResolverAsync(e.Location);
-            if (e.Location != Navigation.Uri) return;
-            _seccion = seccion;
-            StateHasChanged();
+            try
+            {
+                await ActualizarAsync();
+                StateHasChanged();
+            }
+            catch (Exception ex)
+            {
+                await DispatchExceptionAsync(ex);
+            }
         });
 
-    private async Task<SeccionVisible?> ResolverAsync(string uri)
+    // La consulta puede terminar despuÃ©s de otra navegaciÃ³n o de otra identidad: solo escribe la Ãºltima pedida.
+    private async Task ActualizarAsync()
+    {
+        var turno = ++_turno;
+        var seccion = await ResolverAsync(Navigation.Uri, turno);
+        if (turno == _turno)
+            _seccion = seccion;
+    }
+    private async Task<SeccionVisible?> ResolverAsync(string uri, int turno)
     {
         var ruta = Navigation.ToBaseRelativePath(uri).Split('?', '#')[0].Trim('/');
         var consulta = QueryHelpers.ParseQuery(new Uri(uri).Query);
@@ -90,13 +104,20 @@
             return null;
 
         // El mismo contexto que la paleta y los atajos: roles, lente de demo y papel activo en el Tenant.
-        _contexto ??= await AdmisionDeDestinos.ContextoAsync(EstadoAutenticacion, Servicios, consultarPlataforma: false);
-        var seccion = CatalogoSeccionesMenu.Resolver(ruta, pestana, _contexto);
+        var contexto = _contexto;
+        if (contexto is null)
+        {
+            contexto = await AdmisionDeDestinos.ContextoAsync(EstadoAutenticacion, Servicios, consultarPlataforma: false);
+            if (contexto is null || turno != _turno) return null;
+            _contexto = contexto;
+        }
+
+        var seccion = CatalogoSeccionesMenu.Resolver(ruta, pestana, contexto);
         if (seccion is null || !seccion.Pestanas.Any(v => v.Activa && v.Pestana.Ruta.Equals(ruta, StringComparison.OrdinalIgnoreCase)))
             return null;
 
         // Con papel Inbound las páginas del Núcleo y de Outbound se deniegan (Usuarios entre ellas): no se ofrecen.
-        return _contexto.ConPapelInbound
+        return contexto.ConPapelInbound
             ? seccion with { Pestanas = [.. seccion.Pestanas.Where(v => RutaTrasCambioDeTenant.SeAbreConPapelInbound(v.Pestana.Ruta))] }
             : seccion;
     }
