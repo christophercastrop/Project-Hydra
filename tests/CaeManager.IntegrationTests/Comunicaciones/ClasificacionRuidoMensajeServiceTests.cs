@@ -31,6 +31,7 @@ public class ClasificacionRuidoMensajeServiceTests : IAsyncLifetime
     private Guid _trabajadorReclamadoId;
     private Guid _trabajadorSinReclamarId;
     private Guid _tipoDocumentoId;
+    private Guid _documentoReclamadoId;
 
     public async Task InitializeAsync()
     {
@@ -63,6 +64,7 @@ public class ClasificacionRuidoMensajeServiceTests : IAsyncLifetime
         _trabajadorReclamadoId = trabajadorReclamado.Id;
         _trabajadorSinReclamarId = trabajadorSinReclamar.Id;
         _tipoDocumentoId = tipoDocumento.Id;
+        _documentoReclamadoId = documentoReclamado.Id;
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
@@ -131,6 +133,61 @@ public class ClasificacionRuidoMensajeServiceTests : IAsyncLifetime
         var clasificaciones = await contexto.ClasificacionesRuidoDetalleGestion.ToListAsync();
         clasificaciones.Should().HaveCount(2, "el que vencía y el que faltaba: los dos se reclamaron formalmente");
         clasificaciones.Should().Contain(c => c.DetalleSugerenciaGestionCorreoId == detalleSinReclamar.Id);
+    }
+
+    /// <summary>
+    /// Renovado el Documento que se reclamó, aquella reclamación ya está atendida: el aviso que llega después habla del
+    /// Documento nuevo y no es una repetición.
+    /// </summary>
+    [Fact]
+    public async Task No_marca_como_repeticion_lo_reclamado_cuyo_Documento_ya_se_renovo()
+    {
+        await RenovarElDocumentoReclamadoAsync();
+        var sugerencia = await SembrarSugerenciaConDosItemsAsync();
+
+        await using var contexto = CrearContexto();
+        await CrearServicio(contexto).ProcesarAsync(sugerencia, _clienteId, esNotificacionAutomatica: true);
+        await contexto.SaveChangesAsync();
+
+        (await contexto.ClasificacionesRuidoDetalleGestion.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task En_una_misma_reclamacion_las_lineas_sin_renovar_siguen_siendo_repeticion()
+    {
+        await using (var siembra = CrearContexto())
+        {
+            var hoy = DiaDeNegocio.Hoy();
+            var sinRenovar = Documento.DeTrabajador(_trabajadorSinReclamarId, _tipoDocumentoId, hoy, VigenciaDocumento.VenceEl(hoy.AddMonths(1)));
+            siembra.Documentos.Add(sinRenovar);
+            await siembra.SaveChangesAsync();
+
+            siembra.ReclamacionesDocumentales.Add(ReclamacionDocumental.ParaCliente(
+                _clienteId, Guid.NewGuid(), "cliente@ejemplo.com", DateTime.UtcNow, [_documentoReclamadoId, sinRenovar.Id]));
+            await siembra.SaveChangesAsync();
+        }
+
+        await RenovarElDocumentoReclamadoAsync();
+        var sugerencia = await SembrarSugerenciaConDosItemsAsync();
+        var detalleSinRenovar = sugerencia.Detalles.Single(d => d.TrabajadorId == _trabajadorSinReclamarId);
+
+        await using var contexto = CrearContexto();
+        await CrearServicio(contexto).ProcesarAsync(sugerencia, _clienteId, esNotificacionAutomatica: true);
+        await contexto.SaveChangesAsync();
+
+        var clasificaciones = await contexto.ClasificacionesRuidoDetalleGestion.ToListAsync();
+        clasificaciones.Should().ContainSingle().Which.DetalleSugerenciaGestionCorreoId.Should().Be(detalleSinRenovar.Id);
+    }
+
+    private async Task RenovarElDocumentoReclamadoAsync()
+    {
+        await using var contexto = CrearContexto();
+        var anterior = await contexto.Documentos.SingleAsync(d => d.Id == _documentoReclamadoId);
+        var hoy = DiaDeNegocio.Hoy();
+        var renovado = Documento.DeTrabajador(_trabajadorReclamadoId, _tipoDocumentoId, hoy, VigenciaDocumento.VenceEl(hoy.AddYears(1)));
+        contexto.Documentos.Add(renovado);
+        anterior.SustituirPor(renovado, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+        await contexto.SaveChangesAsync();
     }
 
     [Fact]
