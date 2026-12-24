@@ -7,6 +7,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Plantillas;
+using CaeManager.Application.Tests.Reportes;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerEstadoTipoDocumento;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Configuracion;
@@ -479,7 +480,7 @@ public class ObtenerEstadoTipoDocumentoQueryTests
             .Handle(new ObtenerFichaDocumento360Query(documento.Id), CancellationToken.None);
 
         var enTipo = tipo360!.Filas.Should().ContainSingle().Which.Centros.Should().ContainSingle().Subject;
-        var enDocumento = documento360!.Centros.Should().ContainSingle().Subject;
+        var enDocumento = documento360!.DondeSeExige.Should().ContainSingle().Subject;
         (enTipo.Estado, enTipo.EnToleranciaHasta).Should().Be((EstadoDocumento.EnTolerancia, (DateOnly?)hoy.AddDays(7)));
         (enDocumento.Estado, enDocumento.EnToleranciaHasta).Should().Be((EstadoDocumento.EnTolerancia, (DateOnly?)hoy.AddDays(7)));
     }
