@@ -670,6 +670,12 @@ public partial class AltaGuiada : CaeManager.Web.Components.PaginaInteractiva
     }
 
     /// <summary>
+    /// Trabajadores cuya asignación está en vuelo. Por Trabajador y no un único indicador: el reintento de uno, desde el
+    /// aviso o desde el resumen, no puede tragarse la asignación del siguiente que se cree mientras tanto.
+    /// </summary>
+    private readonly HashSet<Guid> _asignacionesEnCurso = [];
+
+    /// <summary>
     /// Asigna al Trabajador recién creado (ya persistido, ver
     /// <see cref="GuardarTrabajadorAsync"/>) al centro de este asistente. Un
     /// fallo aquí —de red, de autorización, lo que sea— no deshace ni oculta
@@ -678,6 +684,8 @@ public partial class AltaGuiada : CaeManager.Web.Components.PaginaInteractiva
     /// </summary>
     private async Task AsignarTrabajadorRecienCreadoAsync(Guid trabajadorId, string trabajadorNombre, Guid centroId)
     {
+        if (!_asignacionesEnCurso.Add(trabajadorId)) return;
+
         try
         {
             var resultadoAsignacion = await Mediator.Send(
@@ -704,6 +712,7 @@ public partial class AltaGuiada : CaeManager.Web.Components.PaginaInteractiva
         }
         finally
         {
+            _asignacionesEnCurso.Remove(trabajadorId);
             // Necesario para el reintento: se llama desde la acción de un
             // toast, fuera del ciclo normal de eventos de este componente, y
             // sin esto el resumen del paso no reflejaría el nuevo estado.

@@ -130,6 +130,18 @@
   <data name="DescartarCambiosConfirmar" xml:space="preserve">
     <value>Descartar cambios</value>
   </data>
+  <data name="CerrarSinEsperarTitulo" xml:space="preserve">
+    <value>¿Cerrar sin esperar?</value>
+  </data>
+  <data name="CerrarSinEsperarMensaje" xml:space="preserve">
+    <value>La operación sigue en curso y puede completarse aunque cierres. Si esta ventana no se cierra, recarga la página. Antes de repetir la operación, comprueba el resultado.</value>
+  </data>
+  <data name="CerrarSinEsperarSeguir" xml:space="preserve">
+    <value>Seguir esperando</value>
+  </data>
+  <data name="CerrarSinEsperarConfirmar" xml:space="preserve">
+    <value>Cerrar sin esperar</value>
+  </data>
   <data name="Proximamente" xml:space="preserve">
     <value>Próximamente</value>
   </data>

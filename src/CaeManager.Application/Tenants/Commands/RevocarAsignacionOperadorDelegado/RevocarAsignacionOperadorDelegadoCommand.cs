@@ -37,7 +37,7 @@ public class RevocarAsignacionOperadorDelegadoCommandValidator : AbstractValidat
 {
     public RevocarAsignacionOperadorDelegadoCommandValidator()
     {
-        RuleFor(c => c.AsignacionId).NotEmpty().WithMessage("Indica el operador que quieres retirar.");
+        RuleFor(c => c.AsignacionId).NotEmpty().WithMessage("Indica el acceso que quieres retirar.");
     }
 }
 

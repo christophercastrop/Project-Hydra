@@ -21,8 +21,32 @@ namespace CaeManager.IntegrationTests.Arranque;
 /// un conjunto suficiente para revisar toda la pantalla de Comunicaciones y la de Buzones; es idempotente, no deja nada que un
 /// servicio de fondo pueda leer o enviar y no hace nada con la guarda <c>DatosPrueba:Activo</c> apagada.
 /// </summary>
-public class ComunicacionesDemoCompletaSeederTests
+public class ComunicacionesDemoCompletaSeederTests(ComunicacionesDemoCompletaSeederTests.DemoSembrada demo)
+    : IClassFixture<ComunicacionesDemoCompletaSeederTests.DemoSembrada>
 {
+    /// <summary>
+    /// La demo sembrada una vez, para los tests que solo leen lo que dejó la siembra. El que apaga la guarda y los que vuelven
+    /// a sembrar crean su propia base.
+    /// </summary>
+    public sealed class DemoSembrada : IAsyncLifetime
+    {
+        internal ArnesDeArranqueRuntime Arnes { get; private set; } = null!;
+
+        internal AlmacenDeSiembraInboundEnMemoria Almacen { get; } = new();
+
+        public async Task InitializeAsync()
+        {
+            Arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: true);
+            await SembrarDemoAsync(Arnes, Almacen);
+        }
+
+        public async Task DisposeAsync()
+        {
+            if (Arnes is not null)
+                await Arnes.DisposeAsync();
+        }
+    }
+
     private const string MarcaCorreo = "demo-comunicaciones-";
     private const string MarcaWhatsApp = "+3460022200";
 
@@ -97,11 +121,9 @@ public class ComunicacionesDemoCompletaSeederTests
     [Fact]
     public async Task Cada_adjunto_sembrado_tiene_su_contenido_en_el_almacen_para_poder_asignarlo_o_descargarlo()
     {
-        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: true);
-        var almacen = new AlmacenDeSiembraInboundEnMemoria();
-        await SembrarDemoAsync(arnes, almacen);
+        var almacen = demo.Almacen;
 
-        var c = (await LeerConjuntoAsync(arnes))!;
+        var c = (await LeerConjuntoAsync(demo.Arnes))!;
 
         c.Adjuntos.Should().HaveCount(7);
         c.Adjuntos.Should().OnlyContain(a => almacen.Archivos.ContainsKey(a.ArchivoUrl), "ninguno apunta a un archivo inexistente");
@@ -135,11 +157,9 @@ public class ComunicacionesDemoCompletaSeederTests
     [Fact]
     public async Task Siembra_el_conjunto_completo_en_el_Tenant_de_la_demo_y_cubre_toda_la_pantalla()
     {
-        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: true);
-        var almacen = new AlmacenDeSiembraInboundEnMemoria();
-        await SembrarDemoAsync(arnes, almacen);
+        var almacen = demo.Almacen;
 
-        var c = (await LeerConjuntoAsync(arnes))!;
+        var c = (await LeerConjuntoAsync(demo.Arnes))!;
 
         c.Conversaciones.Should().HaveCount(16, "13 de correo y 3 de WhatsApp");
         c.Conversaciones.Count(x => x.Canal == CanalConversacion.Correo).Should().Be(13);
@@ -194,10 +214,7 @@ public class ComunicacionesDemoCompletaSeederTests
     [Fact]
     public async Task Los_canales_sembrados_estan_deshabilitados_y_sin_credencial_para_que_ningun_servicio_de_fondo_los_toque()
     {
-        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: true);
-        await SembrarDemoAsync(arnes, new AlmacenDeSiembraInboundEnMemoria());
-
-        var c = (await LeerConjuntoAsync(arnes))!;
+        var c = (await LeerConjuntoAsync(demo.Arnes))!;
 
         c.Conexiones.Should().HaveCount(3, "un buzón compartido, uno personal y una línea de WhatsApp");
         c.Conexiones.Select(x => x.Proveedor).Should().Contain([ProveedorIntegracion.Microsoft365, ProveedorIntegracion.WhatsApp]);

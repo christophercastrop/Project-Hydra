@@ -173,9 +173,9 @@ run-name: Desplegar ${{ github.event_name == 'workflow_run' && github.event.work
 #
 # CONSECUENCIA AL LEER LA LISTA DE RUNS: la interfaz atribuye cada run de
 # `Desplegar` a la punta de `main`, porque eso es lo que vale `github.sha`
-# bajo `workflow_run`. El SHA realmente desplegado está en el log del job
-# ("Desplegar SHA exacto a ..."). No deduzcas qué se desplegó del encabezado
-# del run.
+# bajo `workflow_run`. El SHA realmente desplegado está en el título del
+# run (`run-name`, desde el 2026-12-24) y en el log del job ("Desplegando a ...
+# el commit ..."). No lo deduzcas del commit que la interfaz muestra al lado.
 #
 # --- Producción -------------------------------------------------------------
 #
