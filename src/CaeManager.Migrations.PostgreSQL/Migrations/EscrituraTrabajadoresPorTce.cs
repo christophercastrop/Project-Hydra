@@ -14,7 +14,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <para>
     /// Orden de bloqueo: <c>inbound.asignacion</c>, contratos, <c>inbound.vigencia_asignacion</c>, consentimiento,
     /// asignaciones, Trabajador y Participaciones, cada grupo por Id. El Trabajador se toma siempre <c>FOR NO KEY UPDATE</c>,
-    /// también al solo asignar: así el bloqueo no sube a mitad de la transacción. El candado del límite de intentos es el último. Un 40P01
+    /// también al solo asignar: así el bloqueo no sube a mitad de la transacción. Los dos candados del límite de intentos son los últimos. Un 40P01
     /// deshace la transacción entera y lo repite <c>ITransaccionDeComando</c>.
     /// </para>
     /// <para>
@@ -168,7 +168,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                    AND EXISTS (SELECT 1 FROM public."ParticipacionesContratoAcceso" pa
                                 WHERE pa."TenantId" = p_tce AND pa."ContratoAccesoId" = p_contrato
                                   AND pa."TenantContratistaId" = p_tec
-                                  AND NOT pa."EstaEliminado" AND pa."Estado" = 'Activa'));
+                                  AND NOT pa."EstaEliminado" AND pa."Estado" = 'Activa' AND pa."FechaAlta" <= p_hoy));
             $$;
 
             -- La única Empresa propia viva del Tenant TEC; NULL con cero o más de una.
@@ -271,15 +271,19 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             END;
             $$;
 
-            -- Antes de mirar el DNI: agotado, responde lo mismo exista o no.
+            -- Antes de mirar el DNI: agotado, responde lo mismo exista o no. Los dos candados, siempre en este orden y hasta el
+            -- final de la transacción, ponen en fila los intentos del Tenant TCE y los de la persona, que cuentan en todos.
             CREATE FUNCTION public.app_inbound_tce_exigir_limite_dni(p_tce uuid, p_usuario uuid)
                 RETURNS void
                 LANGUAGE plpgsql VOLATILE
                 SET search_path TO 'pg_catalog', 'pg_temp'
                 AS $$
             DECLARE
-                v_ahora timestamp with time zone := pg_catalog.clock_timestamp();
+                v_ahora timestamp with time zone;
             BEGIN
+                PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('app_inbound_tce_trabajador:tenant:' || p_tce::text, 0));
+                PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('app_inbound_tce_trabajador:usuario:' || p_usuario::text, 0));
+                v_ahora := pg_catalog.clock_timestamp();
                 IF (SELECT pg_catalog.count(*) FROM public."RegistrosAuditoria" r
                      WHERE r."Accion" = '{{AccionNoGuardado}}' AND r."UsuarioId" = p_usuario
                        AND r."FechaUtc" > v_ahora - interval '1 hour') >= {{LimitePorUsuarioHora}}

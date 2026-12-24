@@ -13,19 +13,13 @@
                   TextoCancelar="@(EsAlta || PuedeCorregir ? Textos["Cancelar"] : Textos["Cerrar"])" OnGuardar="GuardarAsync">
     @if (EsAlta)
     {
-        <div>
-            <CampoSelect Etiqueta="@Textos["EmpresaContratista"]" Valor="@_empresaId" ValorChanged="ElegirEmpresa">
-                <option value="">@Textos["EligeEmpresaOpcion"]</option>
-                @foreach (var empresa in _empresas)
-                {
-                    <option value="@empresa.Id">@empresa.Texto</option>
-                }
-            </CampoSelect>
-            @if (ErrorDe(CampoEmpresa) is { } errorEmpresa)
+        <CampoSelect Etiqueta="@Textos["EmpresaContratista"]" Valor="@_empresaId" ValorChanged="ElegirEmpresa" MensajeError="@ErrorDe(CampoEmpresa)">
+            <option value="">@Textos["EligeEmpresaOpcion"]</option>
+            @foreach (var empresa in _empresas)
             {
-                <p class="campo-mensaje-error" aria-live="polite">@errorEmpresa</p>
+                <option value="@empresa.Id">@empresa.Texto</option>
             }
-        </div>
+        </CampoSelect>
     }
     else
     {
@@ -82,17 +76,13 @@
     @if (PideContratoDelAlta)
     {
         <div data-pieza="contrato-del-alta">
-            <CampoSelect Etiqueta="@Textos["ContratoDelAlta"]" Valor="@_contratoDelAlta" ValorChanged="v => Escribir(CampoContrato, () => _contratoDelAlta = v)">
+            <CampoSelect Etiqueta="@Textos["ContratoDelAlta"]" Valor="@_contratoDelAlta" ValorChanged="v => Escribir(CampoContrato, () => _contratoDelAlta = v)" MensajeError="@ErrorDe(CampoContrato)">
                 <option value="">@Textos["EligeContratoOpcion"]</option>
                 @foreach (var opcion in _contratos)
                 {
                     <option value="@opcion.ContratoId">@opcion.Centro · @opcion.Detalle</option>
                 }
             </CampoSelect>
-            @if (ErrorDe(CampoContrato) is { } errorContrato)
-            {
-                <p class="campo-mensaje-error" aria-live="polite">@errorContrato</p>
-            }
         </div>
     }
     @if (CentrosLlenos.Length > 0)

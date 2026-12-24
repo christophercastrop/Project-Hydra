@@ -121,7 +121,8 @@ public partial class FichaTrabajadorContratistaDrawer
     private static bool AdmiteEscritura(ContratoAccesoFila fila) =>
         fila.Contrato is { Vinculado: true, Estado: EstadoContratoAcceso.Activo, FechaCierreReal: null, VigenteHoy: true }
         && (!fila.Contrato.ParticipacionesCargadas || fila.Contrato.Participaciones.Any(p =>
-            p.EmpresaContratistaId == fila.Contrato.EmpresaContratistaId && p.Estado == EstadoParticipacionContrato.Activa));
+            p.EmpresaContratistaId == fila.Contrato.EmpresaContratistaId && p.Estado == EstadoParticipacionContrato.Activa
+            && p.FechaAlta <= DiaDeNegocio.Hoy()));
 
     private IReadOnlyList<OpcionContrato> OpcionesDeContratos()
     {
@@ -141,7 +142,11 @@ public partial class FichaTrabajadorContratistaDrawer
         var contrato = fila.Contrato;
         var ocupadas = Trabajadores.Count(t => t.Asignaciones.Any(
             a => a.ContratoAccesoId == contrato.Id && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada));
-        var lleno = estados.Count == 0 && contrato.CupoTrabajadores is { } cupo && ocupadas >= cupo;
+        // La base cuenta aparte a los Trabajadores de las subcontratistas y esta pantalla no los distingue: si las hay, o no se
+        // sabe, se dice el límite sin la cuenta y decide la base.
+        var haySubcontratistas = !contrato.ParticipacionesCargadas || contrato.Participaciones.Any(
+            p => p.ParticipacionPadreId is not null && p.Estado == EstadoParticipacionContrato.Activa);
+        var lleno = estados.Count == 0 && !haySubcontratistas && contrato.CupoTrabajadores is { } cupo && ocupadas >= cupo;
         var asignado = estados.Contains(EstadoAsignacionTrabajadorContrato.Confirmada);
         // Lo que rechazó el propio Cliente lo puede volver a asignar. Lo que retiró la Empresa contratista no llega en la lista
         // (R3): si se marca, la base lo niega.
@@ -149,7 +154,9 @@ public partial class FichaTrabajadorContratistaDrawer
             : estados.Contains(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar) ? Textos["SiguePorConfirmar"].Value
             : lleno ? Textos["LimiteLleno"].Value
             : null;
-        var plazas = contrato.CupoTrabajadores is { } maximo ? Textos["PlazasOcupadas", ocupadas, maximo].Value : Textos["SinLimite"].Value;
+        var plazas = contrato.CupoTrabajadores is not { } maximo ? Textos["SinLimite"].Value
+            : haySubcontratistas ? Textos["LimiteSinCuenta", maximo].Value
+            : Textos["PlazasOcupadas", ocupadas, maximo].Value;
         var rechazado = motivo is null && estados.Contains(EstadoAsignacionTrabajadorContrato.Rechazada) ? Textos["RechazadoAntes"].Value : null;
         var desde = Textos["ContratoDesde", contrato.FechaInicio.ToString("dd/MM/yyyy")].Value;
         return new OpcionContrato(contrato.Id, fila.CentroNombre ?? Textos["CentroNoDisponible"].Value,

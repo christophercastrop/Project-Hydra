@@ -257,6 +257,7 @@ public partial class EscrituraTrabajadoresPorTceBajoRuntimeTests : IAsyncLifetim
     [InlineData("Participación retirada")]
     [InlineData("Participación eliminada")]
     [InlineData("Participación con retirada futura")]
+    [InlineData("Participación con alta futura")]
     [InlineData("Consentimiento revocado")]
     [InlineData("Par rechazado")]
     [InlineData("Línea no vigente")]
@@ -310,6 +311,11 @@ public partial class EscrituraTrabajadoresPorTceBajoRuntimeTests : IAsyncLifetim
                        SET "Estado" = 'Retirada', "FechaRetirada" = @fecha, "RetiradaPorUsuarioId" = @usuario, "RetiradaEnUtc" = now()
                      WHERE "ContratoAccesoId" = @a AND "Estado" = 'Activa'
                     """, ("fecha", fecha), ("usuario", _gestorTce), ("a", _a))).Should().Be(1);
+                break;
+            case "Participación con alta futura":
+                (await EjecutarAsync(
+                    """UPDATE public."ParticipacionesContratoAcceso" SET "FechaAlta" = @fecha WHERE "ContratoAccesoId" = @a AND "Estado" = 'Activa'""",
+                    ("fecha", _hoy.AddDays(5)), ("a", _a))).Should().Be(1);
                 break;
             case "Consentimiento revocado":
                 await using (var contexto = Contexto(_tec.Id, _adminTec))
@@ -444,6 +450,37 @@ public partial class EscrituraTrabajadoresPorTceBajoRuntimeTests : IAsyncLifetim
         foreach (var contrato in new[] { _a, _b })
             (await CorregirAsync(contrato, id, await VersionAsync(id), Datos(DniLibre, "Otro"), [Destino(contrato)]))
                 .Respuesta.Should().Be(RespuestaEscrituraTrabajador.NoEncontrada);
+    }
+
+    [Fact]
+    public async Task Con_el_contrato_finalizado_el_DNI_solo_sale_de_lo_confirmado_y_no_se_corrige_nada()
+    {
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            (await contexto.ContratosAcceso.SingleAsync(c => c.Id == _a)).Finalizar(_hoy, _hoy);
+            await contexto.SaveChangesAsync();
+        }
+
+        var filas = await LeerAsync(_a);
+
+        var ana = filas.Single(t => t.TrabajadorId == _ana);
+        (ana.Dni, ana.Estado, ana.Version, ana.Corregible).Should().Be((DniAna, "Confirmada", null, false));
+        var luis = filas.Single(t => t.TrabajadorId == _luis);
+        (luis.Dni, luis.Estado, luis.Puesto, luis.Version, luis.Corregible).Should().Be((null, "PendienteDeConfirmar", null, null, false),
+            "sin poder corregirlo, el DNI de quien espera confirmación no sale");
+    }
+
+    [Fact]
+    public async Task Con_el_consentimiento_revocado_la_lectura_no_devuelve_ningun_Trabajador()
+    {
+        (await LeerAsync(_a)).Should().HaveCount(2, "control: Ana y Luis");
+        await using (var contexto = Contexto(_tec.Id, _adminTec))
+        {
+            (await contexto.ConsentimientosLecturaDocumental.SingleAsync()).Revocar(_adminTec, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+
+        (await LeerAsync(_a)).Should().BeEmpty();
     }
 
     // ---- Corrección ----

@@ -177,6 +177,9 @@
   <data name="PlazasOcupadas" xml:space="preserve">
     <value>{0} de {1} Trabajadores</value>
   </data>
+  <data name="LimiteSinCuenta" xml:space="preserve">
+    <value>Límite: {0} Trabajadores</value>
+  </data>
   <data name="SinLimite" xml:space="preserve">
     <value>Sin límite</value>
   </data>

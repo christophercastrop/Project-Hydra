@@ -117,12 +117,14 @@ public partial class TrabajadoresContratistasPantallaTests
     [InlineData("no vigente")]
     [InlineData("participación retirada")]
     [InlineData("cerrado")]
+    [InlineData("participación futura")]
     public async Task El_alta_sin_asignar_no_usa_un_contrato_que_no_admite_escritura(string caso)
     {
         var noAdmite = caso switch
         {
             "no vigente" => Norte with { FechaInicio = new DateOnly(2098, 1, 1), VigenteHoy = false },
             "cerrado" => Norte with { FechaCierreReal = new DateOnly(2024, 1, 1) },
+            "participación futura" => Norte with { Participaciones = [Norte.Participaciones[0] with { FechaAlta = new DateOnly(2098, 1, 1) }] },
             _ => Norte with
             {
                 Participaciones = [Norte.Participaciones[0] with { Estado = EstadoParticipacionContrato.Retirada, FechaRetirada = new DateOnly(2024, 1, 1) }]
@@ -200,6 +202,32 @@ public partial class TrabajadoresContratistasPantallaTests
         Casilla(cut, lleno).HasAttribute("disabled").Should().BeTrue();
         Casilla(cut, Sur).HasAttribute("disabled").Should().BeFalse();
         cut.Markup.Should().Contain("Límite alcanzado en Planta Norte. Puedes dar de alta al Trabajador, pero no asignarlo");
+    }
+
+    [Fact]
+    public async Task Con_Trabajadores_de_subcontratistas_se_dice_el_limite_sin_cuenta_y_decide_la_base()
+    {
+        var conSubcontratista = Norte with
+        {
+            CupoTrabajadores = 1,
+            Participaciones =
+            [
+                .. Norte.Participaciones,
+                new(Guid.NewGuid(), Guid.NewGuid(), EstadoParticipacionContrato.Activa, new DateOnly(2020, 1, 1), null)
+                {
+                    ParticipacionPadreId = Norte.Participaciones[0].Id, NivelSubcontratacion = 1
+                }
+            ]
+        };
+        _mediador.Contratos = [conSubcontratista, Sur, Este];
+        ConTresTrabajadores();
+        var cut = await ConEscrituraAsync();
+        await PulsarAsync(cut, "Dar de alta Trabajador");
+        await ElegirEmpresaAsync(cut, EmpresaId);
+
+        Casilla(cut, conSubcontratista).HasAttribute("disabled").Should().BeFalse();
+        cut.Find($"label[data-contrato='{conSubcontratista.Id}']").TextContent.Should().Contain("Límite: 1 Trabajadores");
+        cut.Markup.Should().NotContain("Límite alcanzado");
     }
 
     [Fact]

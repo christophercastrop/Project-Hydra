@@ -143,13 +143,7 @@ public partial class EscrituraTrabajadoresPorTceBajoRuntimeTests
         var (tenant, usuario, limite, hace) = porPersona
             ? (_otroTce.Id, _gestorTce, EscrituraTrabajadoresPorTce.LimitePorUsuarioHora, TimeSpan.FromMinutes(50))
             : (_tce.Id, _gestorOtroTce, EscrituraTrabajadoresPorTce.LimitePorTenantDia, TimeSpan.FromHours(23));
-        Task IntentosAsync(int cuantos, DateTime cuando) => EjecutarAsync(
-            """
-            INSERT INTO public."RegistrosAuditoria" ("Id", "FechaUtc", "TenantId", "EntidadTipo", "EntidadId", "Accion", "UsuarioId",
-                                                     "ActorRealUsuarioId", "ViaAcceso", "TipoActor")
-            SELECT gen_random_uuid(), @cuando, @tenant, 'ContratoAcceso', gen_random_uuid(), 'TrabajadorNoGuardado', @usuario, @usuario, 'Normal', 'Persona'
-              FROM generate_series(1, @cuantos)
-            """, ("cuando", cuando), ("tenant", tenant), ("usuario", usuario), ("cuantos", cuantos));
+        Task IntentosAsync(int cuantos, DateTime cuando) => SembrarIntentosAsync(tenant, usuario, cuantos, cuando);
 
         await IntentosAsync(limite, DateTime.UtcNow.AddHours(-25));
         await IntentosAsync(limite - 1, DateTime.UtcNow - hace);
@@ -158,6 +152,27 @@ public partial class EscrituraTrabajadoresPorTceBajoRuntimeTests
 
         await IntentosAsync(1, DateTime.UtcNow - hace);
         (await AltaAsync(_a, Guid.CreateVersion7(), Datos("00000003A"), [])).Respuesta.Should().Be(RespuestaEscrituraTrabajador.LimiteDeIntentos);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_intento_sin_confirmar_hace_esperar_al_siguiente_que_ya_lo_cuenta(bool enOtroTenant)
+    {
+        await SembrarIntentosAsync(_tce.Id, _gestorTce, EscrituraTrabajadoresPorTce.LimitePorUsuarioHora - 1, DateTime.UtcNow.AddMinutes(-5));
+        await using var tce = Contexto(_tce.Id, _gestorTce);
+        await using var transaccion = await tce.Database.BeginTransactionAsync();
+        (await new EscritorTrabajadoresContratistasEnBase(tce)
+            .DarDeAltaAsync(_a, Guid.CreateVersion7(), Datos(DniEva), TipoContratacion.CuentaAjena, [], Normal))
+            .Respuesta.Should().Be(RespuestaEscrituraTrabajador.DniExistente, "gasta el último intento");
+
+        var siguiente = enOtroTenant
+            ? AltaAsync(_deOtroTce, Guid.CreateVersion7(), Datos(DniEva), [], _otroTce.Id)
+            : AltaAsync(_b, Guid.CreateVersion7(), Datos(DniEva), []);
+        await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, Pid(tce), siguiente, "el intento anterior sigue sin confirmar");
+        await transaccion.CommitAsync();
+
+        (await siguiente.WaitAsync(Espera)).Respuesta.Should().Be(RespuestaEscrituraTrabajador.LimiteDeIntentos);
     }
 
     [Fact]
@@ -194,6 +209,14 @@ public partial class EscrituraTrabajadoresPorTceBajoRuntimeTests
     }
 
     // ---- Los comandos, con sus dependencias reales ----
+
+    private Task SembrarIntentosAsync(Guid tenant, Guid usuario, int cuantos, DateTime cuando) => EjecutarAsync(
+        """
+        INSERT INTO public."RegistrosAuditoria" ("Id", "FechaUtc", "TenantId", "EntidadTipo", "EntidadId", "Accion", "UsuarioId",
+                                                 "ActorRealUsuarioId", "ViaAcceso", "TipoActor")
+        SELECT gen_random_uuid(), @cuando, @tenant, 'ContratoAcceso', gen_random_uuid(), 'TrabajadorNoGuardado', @usuario, @usuario, 'Normal', 'Persona'
+          FROM generate_series(1, @cuantos)
+        """, ("cuando", cuando), ("tenant", tenant), ("usuario", usuario), ("cuantos", cuantos));
 
     private static int Pid(CaeManagerDbContext contexto) => ((NpgsqlConnection)contexto.Database.GetDbConnection()).ProcessID;
 
