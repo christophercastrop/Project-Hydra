@@ -47,6 +47,7 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
 {
     private const string Funcion = "public.app_inbound_tec_credenciales()";
+    private const string FuncionColores = "public.app_inbound_tec_colores_carne()";
     private const string FuncionAsignacionesTce = "public.app_inbound_tce_asignaciones_confirmadas(uuid, uuid, uuid)";
     private const string FuncionCotejo = "public.app_inbound_tce_coteja_identidad(uuid, uuid, uuid, uuid)";
     private const string HuellaFicticia = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -712,8 +713,28 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Should().NotBeEmpty("control: con su propio token, el Tenant TEC sí lee");
     }
 
+    [Fact]
+    public async Task El_color_del_carne_solo_lo_lee_el_Tenant_TEC_de_la_credencial_en_vigor()
+    {
+        (await ColoresComoRuntimeAsync(_tec.Id, _usuarioTec)).Should().BeEmpty("un Tenant TCE sin plantilla no da color");
+
+        await GuardarColorAsync(_tce.Id, ColorCarne.Ciruela);
+        await GuardarColorAsync(_otroTec.Id, ColorCarne.Vino);
+        var enVigor = (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Where(f => f.Disponible).Select(f => f.CredencialId).Distinct().ToArray();
+        enVigor.Should().Contain(_credencialConCarne).And.NotContain(_credencialRevocada, "control: hay de los dos lados");
+
+        var colores = await ColoresComoRuntimeAsync(_tec.Id, _usuarioTec);
+
+        colores.Keys.Should().BeEquivalentTo(enVigor, "la revocada y las que excluye el gate se omiten, sin decir por qué");
+        colores.Values.Should().OnlyContain(c => c == ColorCarne.Ciruela, "el color es el del Tenant TCE que emitió el carné, no el de otro Tenant");
+        (await ColoresComoRuntimeAsync(_otroTec.Id, _usuarioOtroTec)).Should().BeEmpty("otro Tenant TEC no ve el color de un carné ajeno");
+        (await ColoresComoRuntimeAsync(_otroTec.Id, _usuarioOtroTec, $"SET LOCAL app.tenant_id = '{_tec.Id}';"))
+            .Should().BeEmpty("el Tenant TEC sale del contexto firmado, no de la GUC");
+    }
+
     [Theory]
     [InlineData("SELECT * FROM " + Funcion, false)]
+    [InlineData("SELECT * FROM " + FuncionColores, false)]
     [InlineData("SELECT * FROM public.app_inbound_tce_asignaciones_confirmadas(@tec, NULL, NULL)", true)]
     [InlineData("SELECT * FROM public.app_inbound_tce_coteja_identidad(@tec, NULL, NULL, NULL)", true)]
     public async Task Sin_contexto_firmado_o_sin_usuario_lanza_42501(string consulta, bool esLecturaTce)
@@ -769,8 +790,10 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
             "P-4: ni quién emitió o revocó, ni por qué, ni la instantánea del sujeto; y el token lo firma la aplicación");
     }
 
-    [Fact]
-    public async Task Es_SECURITY_DEFINER_con_search_path_fijo_y_solo_la_ejecuta_el_runtime()
+    [Theory]
+    [InlineData(Funcion)]
+    [InlineData(FuncionColores)]
+    public async Task Es_SECURITY_DEFINER_con_search_path_fijo_y_solo_la_ejecuta_el_runtime(string funcion)
     {
         await using var conexion = new NpgsqlConnection(_cadena);
         await conexion.OpenAsync();
@@ -781,7 +804,7 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
                    has_function_privilege('cae_app_runtime', p.oid, 'EXECUTE'),
                    has_function_privilege('cae_app_soporte', p.oid, 'EXECUTE'),
                    has_function_privilege('cae_app_aprovisionamiento', p.oid, 'EXECUTE')
-            FROM pg_proc p WHERE p.oid = '{Funcion}'::regprocedure;
+            FROM pg_proc p WHERE p.oid = '{funcion}'::regprocedure;
             """, conexion);
 
         await using var lector = await comando.ExecuteReaderAsync();
@@ -1061,6 +1084,36 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         }
 
         return filas;
+    }
+
+    // El lector de producción sobre una conexión de cae_app_runtime con el contexto firmado.
+    private async Task<IReadOnlyDictionary<Guid, ColorCarne>> ColoresComoRuntimeAsync(Guid tenant, Guid usuario, string? antes = null)
+    {
+        await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+        await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenant, tenantOrigenId: tenant, usuarioId: usuario,
+            local: true, transaccion: transaccion);
+        if (antes is not null)
+        {
+            await using var previo = new NpgsqlCommand(antes, conexion, transaccion);
+            await previo.ExecuteNonQueryAsync();
+        }
+
+        await using var contexto = new CaeManagerDbContext(
+            new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(conexion).Options, new EphemeralDataProtectionProvider(),
+            new TenantActualAmbiental { TenantId = tenant });
+        await contexto.Database.UseTransactionAsync(transaccion);
+        return await new LectorCredencialesTecEnBase(contexto).ColoresAsync();
+    }
+
+    private async Task GuardarColorAsync(Guid tenant, ColorCarne color)
+    {
+        await using var contexto = Contexto(tenant);
+        var plantilla = PlantillaCredencial.Crear([], null, _gestorTce, Antes);
+        plantilla.CambiarColor(color, _gestorTce, Antes);
+        contexto.PlantillasCredencial.Add(plantilla);
+        await contexto.SaveChangesAsync();
     }
 
     private async Task<bool> CredencialExisteAsync(Guid credencial)

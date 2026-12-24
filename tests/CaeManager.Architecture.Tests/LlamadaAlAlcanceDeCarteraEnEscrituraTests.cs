@@ -539,6 +539,10 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
             "Centros: solo si AlcanzaElTenantEnteroAsync, como las plantillas de requisitos por Actividad o por riesgo; una " +
             "cartera acotada no decide lo que llevan los carnés de los Centros de otro Gestor CAE",
             Guardas: [new(typeof(IAlcanceDatosService), nameof(IAlcanceDatosService.AlcanzaElTenantEnteroAsync))]),
+        ["AccesoFisico.CambiarColorCarneCommandHandler"] = new(
+            "cambia el color de la misma plantilla, también una por Tenant y común a los carnés de todos sus Centros: solo si " +
+            "AlcanzaElTenantEnteroAsync, igual que el resto de la plantilla",
+            Guardas: [new(typeof(IAlcanceDatosService), nameof(IAlcanceDatosService.AlcanzaElTenantEnteroAsync))]),
 
         // ── Alta de una raíz nueva: no hay fila existente cuya cartera mirar ────────────────────
         ["Clientes.CrearClienteCommandHandler"] = new(

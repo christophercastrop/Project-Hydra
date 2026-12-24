@@ -144,6 +144,43 @@ public class LecturaCredencialesTecTests
                 "el carné solo se lee por la consulta que exige ParticipanteTec y Administrador");
     }
 
+    /// <summary>
+    /// El color del carné (<c>app_inbound_tec_colores_carne()</c>) es la segunda lectura entre Tenants del carné: no repite
+    /// el gate, se apoya en la primera, y no saca de la plantilla nada más que la clave del color.
+    /// </summary>
+    [Fact]
+    public void El_color_del_carne_se_apoya_en_las_credenciales_en_vigor_y_solo_devuelve_la_clave()
+    {
+        var cuerpo = CuerpoDe(AnadeColorCarne.CreaFuncionColoresCarne, "CREATE FUNCTION public.app_inbound_tec_colores_carne()");
+
+        cuerpo.Should().Contain("RETURNS TABLE(\"CredencialId\" uuid, \"Color\" text)", "ni el Tenant TCE, ni los campos, ni el texto libre")
+            .And.Contain("LANGUAGE sql VOLATILE SECURITY DEFINER")
+            .And.Contain("SET search_path TO 'pg_catalog', 'pg_temp'")
+            .And.Contain("SELECT DISTINCT f.\"CredencialId\", p.\"Color\"::text")
+            .And.Contain("FROM public.app_inbound_tec_credenciales() f")
+            .And.Contain("JOIN public.\"PlantillasCredencial\" p ON p.\"TenantId\" = f.\"TenantTceId\" AND NOT p.\"EstaEliminado\"")
+            .And.Contain("WHERE f.\"Disponible\";", "una credencial revocada no enseña su color");
+        Regex.Matches(cuerpo, @"\bpublic\.").Should().HaveCount(3, "la propia función, las credenciales y la plantilla: ninguna otra tabla");
+    }
+
+    [Fact]
+    public void La_migracion_del_color_solo_da_EXECUTE_al_runtime_y_su_Down_la_borra_antes_que_la_columna()
+    {
+        var migracion = new AnadeColorCarne();
+        var up = string.Join('\n', migracion.UpOperations.OfType<SqlOperation>().Select(o => o.Sql));
+
+        up.Should().Contain("REVOKE ALL ON FUNCTION public.app_inbound_tec_colores_carne() FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;")
+            .And.Contain("GRANT EXECUTE ON FUNCTION public.app_inbound_tec_colores_carne() TO cae_app_runtime;")
+            .And.Contain("GRANT UPDATE (\"Color\") ON TABLE public.\"PlantillasCredencial\" TO cae_app_runtime;")
+            .And.Contain("p.oid = 'public.app_inbound_tec_credenciales()'::regprocedure", "el propietario es el de la función en la que se apoya");
+        Regex.Matches(up, @"GRANT\s").Should().HaveCount(2, "la columna y la función, los dos al runtime");
+        Regex.Matches(up, @"CREATE\s").Should().ContainSingle("no crea tablas ni políticas");
+
+        migracion.DownOperations[0].Should().BeOfType<SqlOperation>()
+            .Which.Sql.Should().Be("DROP FUNCTION IF EXISTS public.app_inbound_tec_colores_carne();", "la función lee la columna");
+        migracion.DownOperations.OfType<DropColumnOperation>().Should().ContainSingle().Which.Name.Should().Be("Color");
+    }
+
     private static string CuerpoDe(string sql, string cabecera)
     {
         var inicio = sql.IndexOf(cabecera, StringComparison.Ordinal);

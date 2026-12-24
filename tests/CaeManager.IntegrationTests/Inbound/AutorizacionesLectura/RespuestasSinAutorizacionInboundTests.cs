@@ -433,6 +433,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         [typeof(CambiarPlazoRegistrosAccesoCommand)] = "Configura el plazo de los registros de acceso del Tenant TCE activo.",
         [typeof(CambiarInterruptorCadenaInboundCommand)] = "Configura una cadena del Tenant actual por enumeración.",
         [typeof(CrearOActualizarPlantillaCredencialCommand)] = "Plantilla única por Tenant. El Guid es de concurrencia.",
+        [typeof(CambiarColorCarneCommand)] = "Plantilla única por Tenant. El Guid es de concurrencia.",
         [typeof(RotarClaveFirmaCredencialesCommand)] = "Rota la clave vigente sin seleccionar una clave por identificador.",
         [typeof(ContratarLineaInboundCommand)] = "Aprovisionamiento por Pagador TALVEG en Stripe, sin identificador de fila Inbound.",
         [typeof(CorregirLineaInboundCommand)] = "Corrige la línea del Tenant de aprovisionamiento por Pagador TALVEG en Stripe.",

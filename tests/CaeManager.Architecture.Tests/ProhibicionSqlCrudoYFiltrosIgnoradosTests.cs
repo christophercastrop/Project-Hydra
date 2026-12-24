@@ -364,6 +364,12 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorCredencialesTecEnBase.cs",
             """"var filas = await dbContext.Database.SqlQuery<FilaCredencial>($"""SELECT * FROM public.app_inbound_tec_credenciales() f WHERE (f."FechaDatosUtc" AT TIME ZONE 'Europe/Madrid')::date = (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date""").ToListAsync(cancellationToken);"""")] = 1,
 
+        // Color del carné: app_inbound_tec_colores_carne() de la migración AnadeColorCarne, sin parámetros. La plantilla es del
+        // Tenant TCE y RLS la oculta a la conexión del Tenant TEC; la función se apoya en app_inbound_tec_credenciales(), que toma
+        // el Tenant TEC del contexto firmado, y solo devuelve la clave del color de las credenciales en vigor.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorCredencialesTecEnBase.cs",
+            """"var filas = await dbContext.Database.SqlQuery<FilaColor>($"""SELECT * FROM public.app_inbound_tec_colores_carne()""").ToListAsync(cancellationToken);"""")] = 1,
+
         // Mis ingresos (AF-15): app_inbound_tec_ingresos(p_desde, p_hasta) de la migración AnadeLecturaIngresosTec. La
         // bitácora es del Tenant TCE y RLS la oculta a la conexión del Tenant TEC; la función toma el Tenant TEC del contexto
         // firmado, exige el gate D10 y no devuelve quién registró, ni el punto de acceso, ni el veredicto. Los dos parámetros

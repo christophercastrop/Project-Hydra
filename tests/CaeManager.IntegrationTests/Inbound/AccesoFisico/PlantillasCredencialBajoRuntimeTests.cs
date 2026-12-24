@@ -92,7 +92,7 @@ public class PlantillasCredencialBajoRuntimeTests : IAsyncLifetime
         (await Tabla("cae_app_runtime", "INSERT")).Should().BeTrue();
         (await Tabla("cae_app_runtime", "DELETE")).Should().BeFalse("la plantilla se reconfigura, no se borra");
         (await Tabla("cae_app_runtime", "TRUNCATE")).Should().BeFalse();
-        foreach (var columna in new[] { "CamposOpcionales", "TextoLibre", "ActualizadaPorUsuarioId", "ActualizadaEnUtc", "Version" })
+        foreach (var columna in new[] { "CamposOpcionales", "TextoLibre", "Color", "ActualizadaPorUsuarioId", "ActualizadaEnUtc", "Version" })
             (await Columna("cae_app_runtime", columna)).Should().BeTrue(columna);
         foreach (var columna in new[] { "Id", "TenantId", "CreadoEnUtc", "EstaEliminado", "EliminadoEnUtc", "EliminadoPorUsuarioId" })
             (await Columna("cae_app_runtime", columna)).Should().BeFalse($"{columna}: ni el Tenant ni la identidad se reescriben");
@@ -197,7 +197,43 @@ public class PlantillasCredencialBajoRuntimeTests : IAsyncLifetime
         restriccion.Should().Be("CK_PlantillasCredencial_TextoLibreCoherente");
     }
 
-    private async Task<string> InsertarComoPropietarioAsync(string campos, string? texto)
+    [Theory]
+    [InlineData("Talveg")]
+    [InlineData("azul")]
+    [InlineData("#5B2347")]
+    [InlineData("")]
+    public async Task El_CHECK_rechaza_un_color_fuera_de_los_seis_aunque_se_salte_el_dominio(string color)
+    {
+        var restriccion = await InsertarComoPropietarioAsync("{Foto}", null, color);
+
+        restriccion.Should().Be("CK_PlantillasCredencial_ColorPermitido");
+    }
+
+    [Fact]
+    public async Task Los_seis_colores_se_guardan_y_se_leen_por_el_repositorio_y_sin_elegir_ninguno_es_azul()
+    {
+        await GuardarAsync(_tceX.Id, _usuarioX, [CampoOpcionalCredencial.Foto], null);
+        (await ColorAsync()).Should().Be(ColorCarne.Azul);
+
+        foreach (var color in Enum.GetValues<ColorCarne>().OrderDescending())
+        {
+            await using (var contexto = Contexto(_tceX.Id, _usuarioX))
+            {
+                (await new PlantillaCredencialRepository(contexto).ObtenerAsync())!.CambiarColor(color, _usuarioX, DateTime.UtcNow);
+                await contexto.SaveChangesAsync();
+            }
+
+            (await ColorAsync()).Should().Be(color);
+        }
+
+        async Task<ColorCarne> ColorAsync()
+        {
+            await using var contexto = Contexto(_tceX.Id, _usuarioX);
+            return (await new PlantillaCredencialRepository(contexto).ObtenerAsync())!.Color;
+        }
+    }
+
+    private async Task<string> InsertarComoPropietarioAsync(string campos, string? texto, string color = "Azul")
     {
         await using var propietario = new NpgsqlConnection(_cadena);
         await propietario.OpenAsync();
@@ -205,11 +241,12 @@ public class PlantillasCredencialBajoRuntimeTests : IAsyncLifetime
             """
             INSERT INTO "PlantillasCredencial"
                 ("Id", "TenantId", "CamposOpcionales", "TextoLibre", "ActualizadaPorUsuarioId", "ActualizadaEnUtc",
-                 "CreadoEnUtc", "Version", "EstaEliminado")
-            VALUES (gen_random_uuid(), @tenant, @campos::text[], @texto, gen_random_uuid(), now(), now(), gen_random_uuid(), false);
+                 "CreadoEnUtc", "Version", "EstaEliminado", "Color")
+            VALUES (gen_random_uuid(), @tenant, @campos::text[], @texto, gen_random_uuid(), now(), now(), gen_random_uuid(), false, @color);
             """, propietario);
         orden.Parameters.AddWithValue("tenant", _tceX.Id);
         orden.Parameters.AddWithValue("campos", campos);
+        orden.Parameters.AddWithValue("color", color);
         orden.Parameters.AddWithValue("texto", (object?)texto ?? DBNull.Value);
         var fallo = await FluentActions.Awaiting(() => orden.ExecuteNonQueryAsync()).Should().ThrowAsync<PostgresException>();
         fallo.Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
