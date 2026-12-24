@@ -1,4 +1,6 @@
 using CaeManager.Application.BusquedaGlobal.Queries.ContarVencenEstaSemana;
+using CaeManager.Domain.Asignaciones;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
@@ -93,6 +95,55 @@ public class ContarVencenEstaSemanaDeEmpresaTests : IAsyncLifetime
             clienteIds: [], empresaIds: [Guid.NewGuid()], subcontrataIds: [], trabajadorIds: [_trabajadorEnCartera]));
 
         recuento.Should().BeNull("null es «no calculado», no un 0 que confirme que la Empresa existe");
+    }
+
+    /// <summary>
+    /// Lo que adelanta la periodicidad de un Centro de Trabajo, contra PostgreSQL: la consulta es una unión de una rama por
+    /// periodicidad (o una sola, si hay demasiadas) y por sujeto, y solo aquí se comprueba que se traduce. Un documento de Trabajador y
+    /// uno de Empresa vencen hoy en el Centro y dentro de un año por su fecha.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(8)]
+    public async Task Cuenta_lo_que_vence_antes_en_un_Centro_visible(int otrasPeriodicidades)
+    {
+        const int meses = 48; // Cuatro años justos: devuelve siempre el mismo día.
+        var hoy = DiaDeNegocio.Hoy();
+        Guid centroId;
+        await using (var contexto = CrearContexto())
+        {
+            var clienteEmpresarial = Empresa.CrearComoCliente("Cliente SA", "B10380186", false, null, null);
+            contexto.Empresas.Add(clienteEmpresarial);
+            var centro = new Centro(clienteEmpresarial.Id, _empresa, "Planta Norte");
+            contexto.Centros.Add(centro);
+            var deTrabajador = new TipoDocumento("Aptitud médica", 12, true, 96, AmbitoAplicacion.Trabajador);
+            var deEmpresa = new TipoDocumento("Seguro", 12, true, 97, AmbitoAplicacion.Empresa);
+            var otros = Enumerable.Range(0, otrasPeriodicidades)
+                .Select(i => new TipoDocumento($"Otro {i}", 12, true, 100 + i, AmbitoAplicacion.Trabajador)).ToList();
+            contexto.TiposDocumento.AddRange([deTrabajador, deEmpresa, .. otros]);
+            await contexto.SaveChangesAsync();
+
+            contexto.Asignaciones.Add(new Asignacion(_trabajadorEnCartera, centro.Id, hoy.AddMonths(-6)));
+            contexto.TiposDocumentoCentros.AddRange(
+            [
+                new TipoDocumentoCentro(deTrabajador.Id, centro.Id, periodicidadEspecialMeses: meses),
+                new TipoDocumentoCentro(deEmpresa.Id, centro.Id, periodicidadEspecialMeses: meses),
+                .. otros.Select((tipo, i) => new TipoDocumentoCentro(tipo.Id, centro.Id, periodicidadEspecialMeses: i + 1)),
+            ]);
+            var vigencia = VigenciaDocumento.VenceEl(hoy.AddYears(1));
+            contexto.Documentos.AddRange(
+                Documento.DeTrabajador(_trabajadorEnCartera, deTrabajador.Id, hoy.AddMonths(-meses), vigencia),
+                Documento.DeEmpresa(_empresa, deEmpresa.Id, hoy.AddMonths(-meses), vigencia));
+            await contexto.SaveChangesAsync();
+            centroId = centro.Id;
+        }
+
+        (await ContarAsync(new AlcanceDatosServiceFalso(
+            empresaIds: [_empresa], trabajadorIds: [_trabajadorEnCartera], centroIds: [centroId])))
+            .Should().Be(4, "los dos de siempre y los dos que adelanta el Centro");
+        (await ContarAsync(new AlcanceDatosServiceFalso(
+            empresaIds: [_empresa], trabajadorIds: [_trabajadorEnCartera], centroIds: [])))
+            .Should().Be(2, "sin ver el Centro, su plazo ni cuenta ni se revela");
     }
 
     private async Task<int?> ContarAsync(AlcanceDatosServiceFalso alcance)
