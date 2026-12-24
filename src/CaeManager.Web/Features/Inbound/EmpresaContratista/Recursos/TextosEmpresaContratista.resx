@@ -31,6 +31,7 @@
   <data name="EstadoSinContratos" xml:space="preserve"><value>Sin contratos en vigor</value></data>
   <data name="MotivoUnRequisito" xml:space="preserve"><value>1 requisito sin cumplir</value></data>
   <data name="MotivoVariosRequisitos" xml:space="preserve"><value>{0} requisitos sin cumplir</value></data>
+  <data name="EmpresaNoDisponible" xml:space="preserve"><value>Empresa no disponible</value></data>
   <data name="CentroNoDisponible" xml:space="preserve"><value>Centro no disponible</value></data>
   <data name="AbrirFicha" xml:space="preserve"><value>Abrir la ficha de {0}</value></data>
   <data name="Cerrar" xml:space="preserve"><value>Cerrar</value></data>
@@ -39,7 +40,7 @@
   <data name="FichaSpa" xml:space="preserve"><value>Servicio de prevención ajeno</value></data>
   <data name="SinDato" xml:space="preserve"><value>Sin anotar</value></data>
   <data name="FichaContratos" xml:space="preserve"><value>Contratos de acceso</value></data>
-  <data name="FichaSinContratos" xml:space="preserve"><value>Todavía no tiene contratos. Los datos de arriba se usarán en cada uno.</value></data>
+  <data name="FichaSinContratos" xml:space="preserve"><value>Todavía no tiene contratos.</value></data>
   <data name="FichaVigencia" xml:space="preserve"><value>Desde {0}</value></data>
   <data name="FichaVigenciaHasta" xml:space="preserve"><value>Del {0} al {1}</value></data>
   <data name="AltaTitulo" xml:space="preserve"><value>Dar de alta Empresa contratista</value></data>
@@ -52,11 +53,9 @@
   <data name="AltaYaUsaTalveg" xml:space="preserve"><value>{0} ya usa TALVEG. Hemos rellenado sus datos.</value></data>
   <data name="AltaRazonSocial" xml:space="preserve"><value>Razón social</value></data>
   <data name="AltaActividad" xml:space="preserve"><value>Actividad de la Empresa contratista (CNAE)</value></data>
-  <data name="AltaActividadAyuda" xml:space="preserve"><value>Con ella se proponen los puestos de cada contrato.</value></data>
   <data name="AltaActividadMarcador" xml:space="preserve"><value>Busca por código o actividad</value></data>
   <data name="AltaActividadObligatoria" xml:space="preserve"><value>Elige la actividad para continuar.</value></data>
   <data name="AltaSpa" xml:space="preserve"><value>Servicio de prevención ajeno (SPA)</value></data>
-  <data name="AltaSpaAyuda" xml:space="preserve"><value>Se le pedirá el documento que dice cómo organiza la prevención.</value></data>
   <data name="AltaSpaMarcador" xml:space="preserve"><value>Busca el SPA</value></data>
   <data name="AltaSinSpa" xml:space="preserve"><value>No tiene SPA</value></data>
   <data name="AltaSinSpaDescripcion" xml:space="preserve"><value>Lleva la prevención con medios propios</value></data>

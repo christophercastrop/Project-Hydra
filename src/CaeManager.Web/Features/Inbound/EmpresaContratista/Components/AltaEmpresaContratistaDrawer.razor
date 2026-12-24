@@ -29,10 +29,6 @@
         {
             <p class="campo-mensaje-error" aria-live="polite">@errorCnae</p>
         }
-        else
-        {
-            <p class="inbound-secundario">@Textos["AltaActividadAyuda"]</p>
-        }
     </div>
     <div data-pieza="alta-empresa-spa">
         <CampoSelectAvanzado Etiqueta="@Textos["AltaSpa"]" Opciones="OpcionesSpa" Valor="@_spa" Buscable="true"
@@ -42,10 +38,6 @@
         @if (ErrorDe(CampoSpa) is { } errorSpa)
         {
             <p class="campo-mensaje-error" aria-live="polite">@errorSpa</p>
-        }
-        else if (_spa.Length > 0)
-        {
-            <p class="inbound-secundario">@Textos["AltaSpaAyuda"]</p>
         }
     </div>
 </DrawerFormulario>
@@ -86,7 +78,7 @@
             ? Conocidas.FirstOrDefault(e => ValidadorIdentificacion.Normalizar(e.Cif) == cif) : null;
 
     private string AyudaCif =>
-        YaEnLista is { } conocida ? Textos["AltaYaEnLista", conocida.RazonSocial].Value
+        YaEnLista is { } conocida ? Textos["AltaYaEnLista", conocida.RazonSocial ?? _cif].Value
         : _coincidencia is { } coincidencia ? Textos["AltaYaUsaTalveg", coincidencia.RazonSocial].Value
         : ValidadorIdentificacion.Normalizar(_cif) is { } cif && ValidadorIdentificacion.EsIdentificacionFiscalValida(cif)
             ? Textos["AltaNoEnLista"].Value : Textos["AltaCifAyuda"].Value;

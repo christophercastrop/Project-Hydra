@@ -98,7 +98,7 @@ public partial class FichaCentroInbound
                 return;
             }
 
-            var resueltos = await Resolutor.ResolverAsync(await Mediator.Send(new ObtenerContratosAccesoQuery(centroId)));
+            var resueltos = await Resolutor.ResolverConParticipantesAsync(await Mediator.Send(new ObtenerContratosAccesoQuery(centroId)));
             var contratos = resueltos
                 .OrderBy(f => f.Contrato.Estado is Domain.Inbound.ContratosAcceso.EstadoContratoAcceso.Rechazado
                     or Domain.Inbound.ContratosAcceso.EstadoContratoAcceso.Cancelado ? 1 : 0)
@@ -234,7 +234,20 @@ public partial class FichaCentroInbound
 
     private int EmpresasConContratoActivo => _contratos
         .Where(c => c.Contrato.Estado == EstadoContratoAcceso.Activo)
-        .Select(c => c.Contrato.EmpresaContratistaId).Distinct().Count();
+        .SelectMany(c => c.Contrato.Participaciones.Where(p => p.Estado == CaeManager.Domain.Inbound.ContratosAcceso.EstadoParticipacionContrato.Activa))
+        .Select(p => p.EmpresaContratistaId).Distinct().Count();
+
+    // Las Empresas que participan hoy en el contrato; sin ninguna (contrato cerrado), la del alta.
+    private string EmpresasDelContrato(ContratoAccesoFila fila)
+    {
+        var noDisponible = TextosContrato["EmpresaNoDisponible"].Value;
+        var nombres = fila.Contrato.Participaciones
+            .Where(p => p.Estado == CaeManager.Domain.Inbound.ContratosAcceso.EstadoParticipacionContrato.Activa)
+            .Select(p => (p.EmpresaContratistaId == fila.Contrato.EmpresaContratistaId
+                ? fila.EmpresaNombre : fila.NombresPorParticipacion?.GetValueOrDefault(p.Id)) ?? noDisponible)
+            .Distinct().ToList();
+        return nombres.Count == 0 ? fila.EmpresaNombre ?? noDisponible : string.Join(" · ", nombres);
+    }
 
     private string ResumenContratos => Textos["ResumenContratos",
         _contratos.Count(c => c.Contrato.Estado == EstadoContratoAcceso.PendienteDeConfirmar),

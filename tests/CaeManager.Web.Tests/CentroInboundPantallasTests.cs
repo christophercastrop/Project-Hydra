@@ -752,6 +752,13 @@ public class CentroInboundPantallasTests : BunitContext
         var cut = await CargadaAsync(Render<CentrosInbound>());
 
         cut.Markup.Should().Contain("Montajes Moncayo S.L.").And.Contain("Pinturas Ebro S.L.");
+        cut.Find("tbody tr").TextContent.Should().Contain("2 con contrato activo");
+
+        var ficha = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+        ficha.Find("[data-kpi=empresas]").TextContent.Should().Contain("2 con contrato activo");
+        await ficha.FindAll("[role=tab]").First(t => t.TextContent.Contains("Empresas contratistas")).ClickAsync(new MouseEventArgs());
+        ficha.Find($"[data-contrato='{ContratoId}'] td:nth-child(1)").TextContent.Should()
+            .Contain("Montajes Moncayo S.L.").And.Contain("Pinturas Ebro S.L.");
     }
 
     [Fact]

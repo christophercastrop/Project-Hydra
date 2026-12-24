@@ -103,12 +103,12 @@
                         {
                             <tr @key="fila.Empresa.Id" data-empresa="@fila.Empresa.Id">
                                 <td>
-                                    <span class="nombre-fila-entidad">@fila.Empresa.RazonSocial</span>
+                                    <span class="nombre-fila-entidad">@Nombre(fila.Empresa)</span>
                                     @if (fila.Empresa.Cif is { Length: > 0 } cif)
                                     {
                                         <div class="inbound-secundario">
                                             <BotonCopiar EnLinea="true" Valor="@cif" Texto="@cif" TerminoResaltado="@_busqueda"
-                                                         NombreAccesible="@Textos["CopiarCif", fila.Empresa.RazonSocial]" />
+                                                         NombreAccesible="@Textos["CopiarCif", Nombre(fila.Empresa)]" />
                                         </div>
                                     }
                                 </td>
@@ -141,7 +141,7 @@
                                         @("—")
                                     }
                                 </td>
-                                <td><Boton360 Nombre="@fila.Empresa.RazonSocial" OnClick="() => _ficha = fila.Empresa.Id" /></td>
+                                <td><Boton360 Nombre="@Nombre(fila.Empresa)" OnClick="() => _ficha = fila.Empresa.Id" /></td>
                             </tr>
                         }
                         </tbody>
@@ -154,16 +154,19 @@
 
 @if (_filas.FirstOrDefault(f => f.Empresa.Id == _ficha) is { } abierta)
 {
-    <DrawerLectura Visible="true" VisibleChanged="v => _ficha = null" Titulo="@abierta.Empresa.RazonSocial" TextoCerrar="@Textos["Cerrar"]"
+    <DrawerLectura Visible="true" VisibleChanged="v => _ficha = null" Titulo="@Nombre(abierta.Empresa)" TextoCerrar="@Textos["Cerrar"]"
                    SoloConsulta="true">
-        <dl data-pieza="ficha-empresa-contratista">
-            <dt>@Textos["FichaCif"]</dt>
-            <dd>@(abierta.Empresa.Cif ?? Textos["SinDato"].Value)</dd>
-            <dt>@Textos["FichaActividad"]</dt>
-            <dd>@Actividad(abierta.Empresa.Cnae)</dd>
-            <dt>@Textos["FichaSpa"]</dt>
-            <dd>@Spa(abierta.Empresa.OrganizacionSpa)</dd>
-        </dl>
+        @if (abierta.Empresa.RazonSocial is not null)
+        {
+            <dl data-pieza="ficha-empresa-contratista">
+                <dt>@Textos["FichaCif"]</dt>
+                <dd>@(abierta.Empresa.Cif ?? Textos["SinDato"].Value)</dd>
+                <dt>@Textos["FichaActividad"]</dt>
+                <dd>@Actividad(abierta.Empresa.Cnae)</dd>
+                <dt>@Textos["FichaSpa"]</dt>
+                <dd>@Spa(abierta.Empresa.OrganizacionSpa)</dd>
+            </dl>
+        }
         <h3>@Textos["FichaContratos"]</h3>
         @if (abierta.TodosLosContratos.Count == 0)
         {
@@ -249,6 +252,8 @@
         cnae is null ? Textos["SinDato"].Value
         : CatalogoCnae.Clases.TryGetValue(cnae, out var nombre) ? $"{cnae} · {nombre}" : cnae;
 
+    private string Nombre(EmpresaContratistaListadoDto empresa) => empresa.RazonSocial ?? Textos["EmpresaNoDisponible"].Value;
+
     private string Spa(string? spa) =>
         spa == DarDeAltaEmpresaContratistaCommand.SinSpa ? Textos["AltaSinSpa"].Value : spa ?? Textos["SinDato"].Value;
 
@@ -281,11 +286,14 @@
             var informe = await Mediator.Send(new ObtenerInformeCumplimientoInboundQuery());
             var totales = informe?.TotalesPorEmpresaContratista.ToDictionary(t => t.EmpresaContratistaId) ?? [];
 
+            var hoy = CaeManager.Domain.Common.DiaDeNegocio.Hoy();
             _filas = empresas.Select(empresa =>
             {
-                var suyos = resueltos.Where(f => f.Contrato.Participaciones.Any(p =>
-                    p.EmpresaContratistaId == empresa.Id && p.Estado == EstadoParticipacionContrato.Activa)).ToList();
-                var enVigor = suyos.Where(f => f.Contrato.Estado == EstadoContratoAcceso.Activo && f.Contrato.VigenteHoy).ToList();
+                // La ficha enseña todos sus contratos; las cifras, solo aquellos en los que hoy participa.
+                var suyos = resueltos.Where(f => f.Contrato.Participaciones.Any(p => p.EmpresaContratistaId == empresa.Id)).ToList();
+                var enVigor = suyos.Where(f => f.Contrato.Estado == EstadoContratoAcceso.Activo && f.Contrato.VigenteHoy
+                    && f.Contrato.Participaciones.Any(p => p.EmpresaContratistaId == empresa.Id
+                        && p.Estado == EstadoParticipacionContrato.Activa && p.FechaAlta <= hoy)).ToList();
                 var suTotal = enVigor.Count == 0 ? null : totales.GetValueOrDefault(empresa.Id);
                 // El informe solo cuenta los contratos vinculados con su Empresa principal en un Centro visible.
                 var cubierto = enVigor.All(f => f.Contrato.Vinculado && f.Contrato.EmpresaContratistaId == empresa.Id
@@ -300,7 +308,7 @@
                     enVigor.Select(f => f.CentroNombre ?? Textos["CentroNoDisponible"].Value).Distinct().ToList(),
                     enVigor.Count == 0 ? 0 : cubierto ? suTotal?.TrabajadoresConfirmados : null,
                     total == 0 ? null : alDia * 100 / total, sinCumplir, estado);
-            }).OrderBy(f => f.Estado ?? Estado.AlDia).ThenBy(f => f.Empresa.RazonSocial, StringComparer.CurrentCultureIgnoreCase).ToList();
+            }).OrderBy(f => f.Estado ?? Estado.AlDia).ThenBy(f => Nombre(f.Empresa), StringComparer.CurrentCultureIgnoreCase).ToList();
         }
         catch (Exception)
         {

@@ -284,8 +284,8 @@
                                 var contrato = fila.Contrato;
                                 <tr @key="contrato.Id" data-contrato="@contrato.Id">
                                     <td>
-                                        <a class="enlace-nombre-fila nombre-fila-entidad" href="@($"/inbound/contratos/{contrato.Id}")">@(fila.EmpresaNombre ?? TextosContrato["EmpresaNoDisponible"].Value)</a>
-                                        @if (!string.IsNullOrWhiteSpace(fila.EmpresaCif))
+                                        <a class="enlace-nombre-fila nombre-fila-entidad" href="@($"/inbound/contratos/{contrato.Id}")">@EmpresasDelContrato(fila)</a>
+                                        @if (!string.IsNullOrWhiteSpace(fila.EmpresaCif) && EmpresasDelContrato(fila) == fila.EmpresaNombre)
                                         {
                                             <div class="inbound-secundario">@fila.EmpresaCif</div>
                                         }

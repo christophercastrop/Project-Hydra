@@ -71,10 +71,12 @@ public class ObtenerListadoEmpresasContratistasQueryTests
             tieneAccesoTotal: false, clienteIdsVisibles: [_clienteA.Id],
             empresaIdsVisibles: laPuedeLeer ? [_subcontrataB.Id] : [], subcontrataIdsVisibles: []);
 
-        var ids = (await ListarAsync(alcance, papel: PapelActivo.TenantDeOrigen)).Select(e => e.Id).ToList();
+        var filas = await ListarAsync(alcance, papel: PapelActivo.TenantDeOrigen);
 
-        ids.Contains(_subcontrataB.Id).Should().Be(laPuedeLeer);
-        ids.Should().NotContain(_libre.Id);
+        var fila = filas.Should().ContainSingle(e => e.Id == _subcontrataB.Id, "la fila de un contrato visible se conserva").Subject;
+        (fila.RazonSocial is not null).Should().Be(laPuedeLeer);
+        (fila.Cif is not null).Should().Be(laPuedeLeer);
+        filas.Select(e => e.Id).Should().NotContain(_libre.Id);
     }
 
     private sealed class UsuarioConPapel(PapelActivo papel) : ICurrentUserService

@@ -21,7 +21,7 @@ public class EmpresasContratistasPantallaTests : BunitContext
     private static readonly Guid ConContrato = Guid.Parse("cccccccc-0000-0000-0000-000000000001");
     private static readonly Guid SinContrato = Guid.Parse("cccccccc-0000-0000-0000-000000000002");
 
-    private sealed class Mediador(IReadOnlyList<EmpresaContratistaListadoDto> empresas, bool vinculado, InformeCumplimientoInboundDto? informe) : IMediator
+    private sealed class Mediador(IReadOnlyList<EmpresaContratistaListadoDto> empresas, bool vinculado, InformeCumplimientoInboundDto? informe, bool vigente, bool principal, string? centro) : IMediator
     {
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -31,13 +31,13 @@ public class EmpresasContratistasPantallaTests : BunitContext
                 ObtenerListadoEmpresasContratistasQuery => (object)empresas,
                 ObtenerContratosAccesoQuery => (IReadOnlyList<ContratoAccesoDto>)
                 [
-                    new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), ConContrato, new DateOnly(2020, 1, 1), new DateOnly(2099, 12, 31),
-                        null, true, true, null, Guid.NewGuid(), EstadoContratoAcceso.Activo, TipoContratoAcceso.Recurrente,
+                    new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), principal ? ConContrato : Guid.NewGuid(), new DateOnly(2020, 1, 1), new DateOnly(2099, 12, 31),
+                        null, true, vigente, null, Guid.NewGuid(), EstadoContratoAcceso.Activo, TipoContratoAcceso.Recurrente,
                         PropiaActividadContrato.Si, 1, 10, null, null,
                         [new ParticipacionContratoAccesoDto(Guid.NewGuid(), ConContrato, EstadoParticipacionContrato.Activa, new DateOnly(2020, 1, 1), null)], vinculado),
                 ],
                 ObtenerDatosDeFilasContratoAccesoQuery q => q.ContratoIds.Select(id => new DatosFilaContratoAccesoDto(
-                    id, "Montajes Moncayo S.L.", "B12345674", "Planta Zaragoza Norte", "Logística Delta Sur S.A.")).ToList(),
+                    id, "Montajes Moncayo S.L.", "B12345674", centro, "Logística Delta Sur S.A.")).ToList(),
                 // Quien no valida no recibe informe: la fila no puede presumir ningún estado.
                 ObtenerInformeCumplimientoInboundQuery => informe!,
                 _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}."),
@@ -56,12 +56,17 @@ public class EmpresasContratistasPantallaTests : BunitContext
         Pintar(vinculado: true, informe: null, empresas);
 
     private IRenderedComponent<EmpresasContratistas> Pintar(
-        bool vinculado, InformeCumplimientoInboundDto? informe, params EmpresaContratistaListadoDto[] empresas)
+        bool vinculado, InformeCumplimientoInboundDto? informe, params EmpresaContratistaListadoDto[] empresas) =>
+        Pintar(vinculado, informe, vigente: true, principal: true, "Planta Zaragoza Norte", empresas);
+
+    private IRenderedComponent<EmpresasContratistas> Pintar(
+        bool vinculado, InformeCumplimientoInboundDto? informe, bool vigente, bool principal, string? centro,
+        params EmpresaContratistaListadoDto[] empresas)
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         this.ConRolDeEscritura();
-        Services.AddScoped<IMediator>(_ => new Mediador(empresas, vinculado, informe));
+        Services.AddScoped<IMediator>(_ => new Mediador(empresas, vinculado, informe, vigente, principal, centro));
         Services.AddScoped<ResolutorContratosAcceso>();
         Services.AddScoped<CaeManager.Web.Components.DesignSystem.ToastService>();
         Services.AddScoped<CaeManager.Application.Common.ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());
@@ -107,6 +112,34 @@ public class EmpresasContratistasPantallaTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll("tr[data-empresa]").Should().HaveCount(1));
         cut.Find("td.col-estado").TextContent.Should().Contain(estado);
         cut.Find("[data-trabajadores]").TextContent.Trim().Should().Be(trabajadores);
+    }
+
+    [Theory]
+    [InlineData(false, true, true, "Sin contratos en vigor")]
+    [InlineData(true, false, true, "—")]
+    [InlineData(true, true, false, "—")]
+    public void Un_contrato_que_no_esta_en_vigor_o_que_el_informe_no_cuenta_no_da_Al_dia(
+        bool vigente, bool principal, bool centroVisible, string estado)
+    {
+        var informe = InformeCumplimientoInboundDto.Vacio with
+        {
+            TotalesPorEmpresaContratista =
+                [new CumplimientoEmpresaContratistaDto(ConContrato, "Montajes Moncayo S.L.", new RecuentoCumplimientoInbound(2, 0, 0, 0))],
+        };
+
+        var cut = Pintar(vinculado: true, informe, vigente, principal, centroVisible ? "Planta Zaragoza Norte" : null,
+            Empresa(ConContrato, "Montajes Moncayo S.L."));
+
+        cut.WaitForAssertion(() => cut.FindAll("tr[data-empresa]").Should().HaveCount(1));
+        cut.Find("td.col-estado").TextContent.Should().Contain(estado);
+    }
+
+    [Fact]
+    public void Una_Empresa_sin_datos_legibles_sale_como_no_disponible()
+    {
+        var cut = Pintar(new EmpresaContratistaListadoDto(ConContrato, null, null, null, null));
+
+        cut.WaitForAssertion(() => cut.Find("tr[data-empresa]").TextContent.Should().Contain("Empresa no disponible"));
     }
 
     [Fact]
