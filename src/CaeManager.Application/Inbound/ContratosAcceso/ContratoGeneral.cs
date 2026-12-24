@@ -14,6 +14,7 @@ internal static class ContratoGeneral
 {
     private const string ViolacionDeUnicidad = "23505";
     private const string UnaVezPorEmpresa = "UX_ContratosAcceso_EmpresaEnGeneral";
+    private const string UnicoPorCentro = "EX_ContratosAcceso_GeneralUnicoPorCentro";
 
     /// <summary>
     /// Lleva a las demás filas abiertas el fin, las condiciones y el nombre de la que se acaba de editar. Quien llama tiene la
@@ -78,7 +79,8 @@ internal static class ContratoGeneral
             await unitOfWork.SaveChangesAsync(cancellationToken);
             return null;
         }
-        catch (DbUpdateException ex) when (contrato.ContratoGeneralId is not null && RetirarConFechaContrato.EsSolape(ex))
+        catch (DbUpdateException ex) when (contrato.ContratoGeneralId is not null && RetirarConFechaContrato.EsSolape(ex)
+            && ex.InnerException?.Data["ConstraintName"] is UnicoPorCentro)
         {
             return ContratoAccesoErrores.GeneralYaExiste;
         }
