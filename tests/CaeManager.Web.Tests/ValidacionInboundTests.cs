@@ -75,6 +75,9 @@ public partial class ValidacionInboundTests : BunitContext
 
         historial.QuerySelector("summary")!.TextContent.Trim().Should().Be("Historial (0)");
         historial.QuerySelector("p")!.TextContent.Trim().Should().Be("Este documento no tiene versiones anteriores.");
+        historial.HasAttribute("open").Should().BeFalse();
+        historial.Invoking(h => h.TriggerEvent("ontoggle", EventArgs.Empty)).Should().Throw<MissingEventHandlerException>(
+            "si la pantalla respondiera a toggle cambiando «open», el desplegable se abriría y cerraría sin parar");
     }
 
     [Theory]
@@ -137,7 +140,9 @@ public partial class ValidacionInboundTests : BunitContext
         var cut = Render<ValidacionDocumento>(p => p.Add(d => d.Id, IdA));
         JSInterop.Invocations["Blazor._internal.domWrapper.focus"].Should().BeEmpty("cerrado el panel no se mueve el foco");
 
+        cut.Find(".vd-pendientes-boton").HasAttribute("data-lleva-al-texto").Should().BeTrue("lo que se teclee hasta que llegue el foco es la búsqueda");
         await Pulsar(cut, "Pendientes");
+        cut.Find(".vd-pendientes-boton").HasAttribute("data-lleva-al-texto").Should().BeFalse("cerrar el panel no lleva a ningún campo");
 
         var foco = JSInterop.VerifyFocusAsyncInvoke();
         foco.Arguments[0].ShouldBeElementReferenceTo(cut.Find("input[type=search]"));

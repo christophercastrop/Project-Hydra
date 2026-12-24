@@ -105,7 +105,6 @@ public partial class ValidacionDocumento : IDisposable
 
     private int _pagina;
     private VersionAnterior? _anterior;
-    private bool _historialAbierto;
     private bool _criterioExpandido;
     private static readonly int[] SinOpcionesTamano = [];
     private bool _selectorAbierto;
@@ -121,6 +120,10 @@ public partial class ValidacionDocumento : IDisposable
     private Guid? AnteriorId => Vecino(-1);
 
     private Guid? SiguienteId => Vecino(1);
+
+    // Adónde se va con J, K, «Anterior» o «Siguiente», y si el documento cargado se abrió así: puede ser de paso.
+    private Guid? _pasandoA;
+    private bool _alPasar;
 
     private CancellationTokenSource? _lectura;
     private bool _errorSelector;
@@ -401,6 +404,8 @@ public partial class ValidacionDocumento : IDisposable
     {
         _lectura?.Cancel();
         using var lectura = _lectura = new CancellationTokenSource();
+        _alPasar = _pasandoA == Id;
+        _pasandoA = null;
         _errorSelector = false;
         _cargando = true;
         _error = false;
@@ -503,15 +508,16 @@ public partial class ValidacionDocumento : IDisposable
         return destino >= 0 && destino < lista.Count ? lista[destino] : null;
     }
 
-    private void IrAnterior()
+    private void IrAnterior() => PasarA(AnteriorId);
+
+    private void IrSiguiente() => PasarA(SiguienteId);
+
+    private void PasarA(Guid? destino)
     {
         // Con un veredicto en vuelo no se navega: el resultado volvería a un documento que ya no se ve.
-        if (!_enviando && AnteriorId is { } id) Navegacion.NavigateTo($"/inbound/validacion/{id}");
-    }
-
-    private void IrSiguiente()
-    {
-        if (!_enviando && SiguienteId is { } id) Navegacion.NavigateTo($"/inbound/validacion/{id}");
+        if (_enviando || destino is not { } id) return;
+        _pasandoA = id;
+        Navegacion.NavigateTo($"/inbound/validacion/{id}");
     }
 
     private void AbrirPendiente(Guid id)
@@ -756,9 +762,17 @@ public partial class ValidacionDocumento : IDisposable
         if (!TextoRetocado) _explicacion = propuesto;
         _textoPropuesto = propuesto;
         _motivo = motivo;
-        // El texto tiene que estar pintado antes de llevar el foco a su final.
+        await EnfocarExplicacionAsync();
+    }
+
+    private async Task EnfocarExplicacionAsync()
+    {
+        // El texto tiene que estar pintado antes de llevar el foco a su final, y al pulsar un botón no se pinta hasta que su
+        // manejador cede el paso.
         StateHasChanged();
-        if (_atajos is not null) await _atajos.EnfocarAlFinalAsync("vd-explicacion-rechazo");
+        await Task.Yield();
+        if (_atajos is not null)
+            await _atajos.EnfocarAlFinalAsync(_modo == ModoVeredicto.Rechazando ? "vd-explicacion-rechazo" : "vd-explicacion-incompleto");
     }
 
     // Ctrl+Intro desde el texto. Una tecla mantenida no repite el envío.
@@ -845,12 +859,16 @@ public partial class ValidacionDocumento : IDisposable
             {
                 _conflictos++;
                 var borrador = (Modo: _modo, _motivo, _falta, _explicacion, _textoPropuesto);
+                var recuperado = false;
                 await CargarAsync(() =>
                 {
-                    if (_doc?.Id == documentoId && PuedeRechazarOMarcarIncompleto
-                        && borrador.Modo is ModoVeredicto.Rechazando or ModoVeredicto.Incompleto)
-                        (_modo, _motivo, _falta, _explicacion, _textoPropuesto) = borrador;
+                    if (_doc?.Id != documentoId || !PuedeRechazarOMarcarIncompleto
+                        || borrador.Modo is not (ModoVeredicto.Rechazando or ModoVeredicto.Incompleto)) return;
+                    (_modo, _motivo, _falta, _explicacion, _textoPropuesto) = borrador;
+                    recuperado = true;
                 });
+                // Releer el documento quitó el campo en el que se escribía: sin devolverle el foco, seguir escribiendo serían atajos.
+                if (recuperado && !_desechada && documentoId == Id) await EnfocarExplicacionAsync();
             }
             await PonerColaAlDiaAsync();
         }
@@ -957,8 +975,9 @@ public partial class ValidacionDocumento : IDisposable
             return;
         }
 
-        // Con la confirmación de Validar abierta, el teclado solo la cierra: confirmar exige pulsar el botón,
-        // para que quien tiene la tecla apretada (o la pulsa dos veces) no la salte sin haberla leído.
+        // Con la confirmación de Validar abierta, los atajos solo la cierran. Se confirma con un clic o con Intro en el botón que
+        // tenga el foco («Validar documento», o el de salir si es un certificado); atajos-validacion-inbound.js frena ahí Espacio y
+        // la tecla mantenida, para que pulsar dos veces no la salte sin haberla leído.
         if (_confirmandoValidar)
         {
             if (tecla == "Escape") _confirmandoValidar = false;

@@ -34,7 +34,14 @@
     /// <summary>Lleva el foco a un campo de texto, con el cursor detrás de lo escrito.</summary>
     public async Task EnfocarAlFinalAsync(string id)
     {
-        if (_modulo is { } modulo) await modulo.InvokeVoidAsync("enfocarAlFinal", id);
+        // Mover el foco es una comodidad: si el navegador ya no está, no debe tumbar la pantalla.
+        try
+        {
+            if (_modulo is { } modulo) await modulo.InvokeVoidAsync("enfocarAlFinal", id);
+        }
+        catch (Exception error) when (error is JSException or JSDisconnectedException or TaskCanceledException)
+        {
+        }
     }
 
     [JSInvokable]
