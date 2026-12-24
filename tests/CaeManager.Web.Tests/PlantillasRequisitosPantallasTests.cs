@@ -10,6 +10,7 @@ using CaeManager.Application.Inbound.Requisitos.Commands.EditarRequisitoPlantill
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarEquivalenciaDocumental;
 using CaeManager.Application.Inbound.Requisitos.Queries;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
+using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
@@ -110,8 +111,8 @@ public class PlantillasRequisitosPantallasTests : BunitContext
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
-            await Task.Yield();
             Enviadas.Add(request);
+            await Task.Yield();
             if (request is ObtenerPlantillaRequisitosPorIdQuery porId && LecturaDetalle is { } lectura)
                 return (TResponse)(object?)(await lectura(porId))!;
             if (request is ObtenerPlantillaRequisitosPorIdQuery && CargaDetalle is { } carga)
@@ -501,6 +502,85 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent.Should().Contain(texto));
         if (contratos == 1)
             cut.Find("[role=dialog]").TextContent.Should().NotContain("1 contratos");
+    }
+
+    // ------------------------------------------------------------ «Obligatorio», buscador y descripción por documento
+
+    private static string Casilla(string nombre) => $"input[type=checkbox][aria-label='Obligatorio: {nombre}']";
+
+    [Fact]
+    public async Task Desmarcar_Obligatorio_envia_solo_ese_cambio_con_la_Version_leida()
+    {
+        var mediador = Preparar();
+        var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
+        var leido = mediador.Detalle!.Requisitos.Single(r => r.Id == ReqPropioId);
+
+        await cut.Find(Casilla("Registro de entrega de EPI")).ChangeAsync(new ChangeEventArgs { Value = false });
+
+        var enviado = mediador.Enviadas.OfType<EditarRequisitoPlantillaCommand>().Should().ContainSingle().Which;
+        enviado.RequisitoId.Should().Be(ReqPropioId);
+        enviado.Version.Should().Be(VersionPlantilla);
+        enviado.Atributos.Should().BeEquivalentTo(new AtributosRequisito(leido.Origen, leido.ModoVigencia, leido.VigenciaMeses,
+            leido.ToleranciaDias, false, leido.Criterio, leido.SePideA, leido.TiposContratacion, leido.Equivalencias, leido.AmbitoDocumento));
+    }
+
+    [Fact]
+    public void Lo_que_pone_TALVEG_sale_marcado_y_fijo()
+    {
+        Preparar();
+        var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
+
+        var legal = cut.Find($"tr[data-requisito='{ReqLegalId}'] input[type=checkbox]");
+
+        legal.HasAttribute("checked").Should().BeTrue();
+        legal.HasAttribute("disabled").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Cambiar_Obligatorio_envia_el_valor_de_la_casilla_y_no_el_contrario_de_lo_leido()
+    {
+        var mediador = Preparar();
+        var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
+        var leido = mediador.Detalle!.Requisitos.Single(r => r.Id == ReqPropioId).BloqueaAcceso;
+
+        // La casilla llega con el valor ya guardado (por ejemplo, tras un intento fallido): no hay nada que cambiar.
+        await cut.Find(Casilla("Registro de entrega de EPI")).ChangeAsync(new ChangeEventArgs { Value = leido });
+
+        mediador.Enviadas.OfType<EditarRequisitoPlantillaCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Un_requisito_de_nivel_legal_no_se_puede_desmarcar_aunque_su_origen_sea_otro()
+    {
+        var mediador = Preparar();
+        mediador.Detalle = mediador.Detalle! with
+        {
+            Requisitos = mediador.Detalle.Requisitos
+                .Select(r => r.Id == ReqPropioId ? r with { NivelOrigen = NivelExigencia.N1, BloqueaAcceso = true } : r).ToList()
+        };
+
+        var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
+
+        cut.Find(Casilla("Registro de entrega de EPI")).HasAttribute("disabled").Should().BeTrue();
+    }
+
+    [Fact]
+    public void El_buscador_deja_solo_los_documentos_que_casan_y_dice_cuando_no_hay_ninguno()
+    {
+        Preparar();
+        var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
+        cut.WaitForAssertion(() => cut.FindAll("tr[data-requisito]").Should().HaveCount(2));
+
+        cut.Find("input[aria-label='Filtrar por documento']").Input("epi");
+        cut.WaitForAssertion(() => cut.FindAll("tr[data-requisito]").Should().ContainSingle()
+            .Which.GetAttribute("data-requisito").Should().Be(ReqPropioId.ToString()));
+
+        cut.Find("input[aria-label='Filtrar por documento']").Input("zzz");
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=sin-coincidencias]").Should().ContainSingle());
     }
 
     // ------------------------------------------------------------ Escritura: errores, versión y opciones que admite el dominio

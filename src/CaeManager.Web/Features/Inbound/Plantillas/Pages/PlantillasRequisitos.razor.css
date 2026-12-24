@@ -19,13 +19,17 @@
 }
 .pl-cab-acciones { display: flex; gap: var(--space-2); flex: none; }
 .pl-nota { margin: 0; padding: var(--space-3); border-radius: var(--radius-md); background: var(--color-surface-subtle); font: var(--font-body-md); color: var(--color-text-muted); }
-.pl-trunc { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-tol { display: block; font: var(--font-body-md); }
-.pl-cand { display: block; font: var(--font-body-sm); font-weight: 400; color: var(--color-text-muted); white-space: nowrap; }
+.pl-cand { display: block; font: var(--font-body-sm); font-weight: 400; color: var(--color-text-muted); }
 .pl-fijo { font: var(--font-body-sm); font-weight: 400; color: var(--color-text-muted); white-space: nowrap; }
 .pl-sin-coincidencias { margin: 0; padding: var(--space-6) var(--space-4); text-align: center; }
-.pl-prin { font-weight: 600; color: var(--color-text); }
+.pl-prin { display: block; overflow-wrap: anywhere; font-weight: 600; color: var(--color-text); }
 .pl-sec { display: block; font: var(--font-body-md); color: var(--color-text-muted); }
 
 /* «Decisión del Cliente» va como texto secundario bajo «Tolerancia tras el vencimiento» (Plantillas.dc.html), en su propia línea. */
 .pl-th-sec { display: block; font-weight: 400; }
+
+/* Fichas apiladas (lista-design.css): el nombre, que abre la vista rápida, con zona de 44 px. */
+@media (max-width: 640px) {
+    .pl-fila { min-height: 44px; justify-content: center; }
+}

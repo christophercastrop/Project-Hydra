@@ -2,6 +2,7 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.CatalogoBase;
 using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -52,6 +53,10 @@ public class AnadirRequisitoAPlantillaCommandHandler(
             tipos, catalogo, request.TipoDocumentoId, request.RequisitoBaseId, cancellationToken);
         if (error is not null)
             return Result.Fallo<Guid>(error);
+
+        // Lo que exige la ley (N1) no se da de alta sin bloquear el acceso.
+        if (requisitoBase?.Nivel == NivelExigencia.N1 && !request.Atributos.BloqueaAcceso)
+            return Result.Fallo<Guid>(PlantillaRequisitosErrores.Invalido("Lo que exige la ley es obligatorio."));
 
         RequisitoPlantilla requisito;
         try

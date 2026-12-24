@@ -1,6 +1,7 @@
 @* Editar requisito (tarjeta 9): añadir un requisito a la plantilla (del catálogo de tipos de documento del Tenant TCE o propio) o editar
    los atributos de uno. Las equivalencias documentales se guardan por separado. La sugerencia de
    parecidos es BuscarRequisitosParecidosQuery. *@
+@using CaeManager.Domain.Inbound.CatalogoBase
 @using CaeManager.Application.Inbound.Requisitos.Commands.AnadirRequisitoAPlantilla
 @using CaeManager.Application.Inbound.Requisitos.Commands.CrearRequisitoPropio
 @using CaeManager.Application.Inbound.Requisitos.Commands.EditarRequisitoPlantilla
@@ -269,6 +270,13 @@
     </div>
 
     <div class="campo">
+        <label class="campo-checkbox">
+            <input type="checkbox" @bind="_obligatorio" disabled="@(Requisito is { NivelOrigen: NivelExigencia.N1, BloqueaAcceso: true })" aria-describedby="e-obligatorio" /> @Textos["ColObligatorio"]
+        </label>
+        <p class="cfg-ayuda" id="e-obligatorio">@Textos["ObligatorioAyuda"]</p>
+    </div>
+
+    <div class="campo">
         <span class="cfg-etq">@Textos["CampoCriterio"]</span>
         <p class="cfg-ayuda">@Textos["CriterioAyuda"]</p>
         <CampoTextarea Valor="@_criterio" ValorChanged="v => { _criterio = v; _errores.Remove(CampoCriterio); }" Filas="5"
@@ -320,6 +328,7 @@
     private ModoVigenciaRequisito _modo = ModoVigenciaRequisito.LaPoneElDocumento;
     private string _meses = string.Empty;
     private int _tolerancia;
+    private bool _obligatorio = true;
     private string _criterio = string.Empty;
     private string? _mensajeError;
     private bool _guardando;
@@ -383,11 +392,11 @@
         : null;
 
     private bool HayCambiosSinGuardar => EsAlta
-        ? _tipoId is not null || _propio || !string.IsNullOrWhiteSpace(_criterio)
+        ? _tipoId is not null || _propio || !_obligatorio || !string.IsNullOrWhiteSpace(_criterio)
         : Requisito is { } r && (_destinatario != r.SePideA || _contrataciones != r.TiposContratacion
             || _equivalencias != string.Join('\n', r.Equivalencias) || _modo != r.ModoVigencia
             || _meses != (r.VigenciaMeses?.ToString() ?? string.Empty) || _tolerancia != (r.ToleranciaDias ?? 0)
-            || _criterio != (r.Criterio ?? string.Empty));
+            || _criterio != (r.Criterio ?? string.Empty) || _obligatorio != r.BloqueaAcceso);
 
     protected override Task OnParametersSetAsync()
     {
@@ -413,6 +422,7 @@
                 _meses = r.VigenciaMeses?.ToString() ?? string.Empty;
                 _tolerancia = r.ToleranciaDias ?? 0;
                 _criterio = r.Criterio ?? string.Empty;
+                _obligatorio = r.BloqueaAcceso;
             }
             else
             {
@@ -423,6 +433,7 @@
                 _meses = string.Empty;
                 _tolerancia = 0;
                 _criterio = string.Empty;
+                _obligatorio = true;
             }
         }
         _eraVisible = Visible;
@@ -554,7 +565,7 @@
             ModoVigencia: _modo,
             VigenciaMeses: vigencia,
             ToleranciaDias: ToleranciaElegida > 0 ? ToleranciaElegida : null,
-            BloqueaAcceso: Requisito?.BloqueaAcceso ?? true,
+            BloqueaAcceso: _obligatorio,
             Criterio: string.IsNullOrWhiteSpace(_criterio) ? null : _criterio.Trim(),
             SePideA: sePideA,
             TiposContratacion: EntidadActual == EntidadRequisito.Trabajador ? _contrataciones : TiposContratacion.Todos,

@@ -247,8 +247,15 @@ public class DiskFileStorageService : IFileStorageService
         // limpieza de huérfanos para los dos llamadores de la ingesta de
         // webhooks (ver CompensacionBlobsHuerfanosIngesta) — el resto de los
         // llamadores de GuardarAsync no tiene ese mecanismo. Con el
-        // temporal, lo peor que deja una interrupción es el `.tmp` huérfano;
-        // la ruta final nunca existe a medias.
+        // temporal, si el proceso se interrumpe antes del Move queda como
+        // mucho el `.tmp` huérfano y la ruta final no existe.
+        //
+        // Antes del Move se vuelca a disco el contenido del temporal
+        // (Flush(flushToDisk: true)), para que el nombre definitivo no se dé
+        // a datos que solo estén en la caché del sistema operativo. El
+        // volcado cubre el contenido del fichero, no el cambio de nombre: el
+        // directorio no se vuelca, así que una caída del host puede deshacer
+        // el Move aunque el identificador ya se hubiera devuelto.
         var rutaTemporal = $"{rutaCompleta}.tmp-{Guid.NewGuid():N}";
         try
         {
@@ -260,6 +267,9 @@ public class DiskFileStorageService : IFileStorageService
             {
                 await salida.WriteAsync(MarcaFormatoV2, cancellationToken);
                 await salida.WriteAsync(cifrado, cancellationToken);
+                // Síncrono: no hay variante asíncrona del volcado a disco. Si falla, el temporal se retira como en
+                // cualquier otro fallo de escritura y el nombre definitivo no llega a existir.
+                salida.Flush(flushToDisk: true);
             }
             File.Move(rutaTemporal, rutaCompleta);
         }
