@@ -34,9 +34,8 @@ public class AuditoriaDeComunicacionesEnmascaraContenidoTests
     [
         "AdjuntoMensaje.TipoContenido", "AdjuntoMensaje.ArchivoUrl",
         "Conversacion.Etiquetas", "Conversacion.HiloExternoId",
-        "LecturaVegaAdjunto.TipoDetectado", "LecturaVegaAdjunto.Modelo", "LecturaVegaAdjunto.MotivoFallo",
+        "LecturaVegaAdjunto.Modelo", "LecturaVegaAdjunto.MotivoFallo",
         "MacroRespuesta.Titulo", "MacroRespuesta.CuerpoHtml",
-        "Mensaje.MensajeExternoId", "Mensaje.ErrorEntrega",
     ];
 
     public static TheoryData<string, string[]> Entidades() => new()
@@ -74,6 +73,19 @@ public class AuditoriaDeComunicacionesEnmascaraContenidoTests
 
         json.Should().NotContain("0034600111222");
         Comprobar(json, [nameof(Conversacion.TelefonoContacto)]);
+    }
+
+    [Fact]
+    public void El_identificador_externo_de_un_mensaje_se_registra_enmascarado()
+    {
+        using var contexto = CrearContexto();
+        contexto.Add(new Mensaje(Guid.NewGuid(), DireccionMensaje.Entrante, CanalConversacion.WhatsApp, "34600111222", "x",
+            DateTime.UtcNow, "wamid.marca-de-prueba"));
+
+        var json = Registro(contexto, nameof(Mensaje)).DatosDespues!;
+
+        json.Should().NotContain("wamid.marca-de-prueba").And.NotContain("34600111222");
+        Comprobar(json, [nameof(Mensaje.MensajeExternoId), nameof(Mensaje.Remitente)]);
     }
 
     [Fact]

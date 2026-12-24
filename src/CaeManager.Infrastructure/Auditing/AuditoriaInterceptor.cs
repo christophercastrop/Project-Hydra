@@ -189,7 +189,8 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
 
     private static readonly Dictionary<Type, HashSet<string>> PropiedadesSensiblesPorTipo = new()
     {
-        [typeof(CanalGestionDocumental)] = [nameof(CanalGestionDocumental.Usuario), nameof(CanalGestionDocumental.Contrasena)],
+        [typeof(CanalGestionDocumental)] =
+            [nameof(CanalGestionDocumental.Usuario), nameof(CanalGestionDocumental.Contrasena), nameof(CanalGestionDocumental.EmailsDestinatarios)],
         [typeof(CredencialAccesoEmpresa)] = [nameof(CredencialAccesoEmpresa.Usuario), nameof(CredencialAccesoEmpresa.Contrasena)],
         [typeof(CredencialAccesoSubcontrata)] = [nameof(CredencialAccesoSubcontrata.Usuario), nameof(CredencialAccesoSubcontrata.Contrasena)],
         [typeof(AccesoPlataformaCaeEmpresa)] = [nameof(AccesoPlataformaCaeEmpresa.Usuario), nameof(AccesoPlataformaCaeEmpresa.Contrasena)],
@@ -244,7 +245,12 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
         // de Comunicaciones: /auditoria la lee el rol Administrador, que no es
         // el rol con acceso a la bandeja, y CuerpoHtml puede llegar a 1 MiB
         // (Mensaje.LongitudMaximaCuerpoHtml) en cada alta de mensaje.
-        [typeof(Mensaje)] = [nameof(Mensaje.CuerpoHtml), nameof(Mensaje.Remitente)],
+        // El identificador externo de WhatsApp y el error de entrega los escribe el
+        // proveedor y pueden llevar el teléfono o el correo del contacto.
+        [typeof(Mensaje)] =
+        [
+            nameof(Mensaje.CuerpoHtml), nameof(Mensaje.Remitente), nameof(Mensaje.MensajeExternoId), nameof(Mensaje.ErrorEntrega),
+        ],
         [typeof(AdjuntoMensaje)] = [nameof(AdjuntoMensaje.NombreArchivo), nameof(AdjuntoMensaje.MotivoRechazo)],
         [typeof(RespuestaSugerida)] = [nameof(RespuestaSugerida.Texto), nameof(RespuestaSugerida.TextoHash)],
 
