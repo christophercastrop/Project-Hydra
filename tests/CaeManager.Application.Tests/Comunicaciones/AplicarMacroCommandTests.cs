@@ -186,6 +186,37 @@ public class AplicarMacroCommandTests
         ambiguo.Valor.Should().EndWith("{{fecha de la visita}}");
     }
 
+    [Theory]
+    [InlineData("B10380186", true, "B10380186|22/10/2026")]
+    [InlineData(null, true, "{{CIF de la Empresa}}|22/10/2026")]
+    [InlineData("B10380186", false, "{{CIF de la Empresa}}|22/10/2026")]
+    public async Task Rellena_el_CIF_y_el_fin_de_la_visita_y_deja_por_rellenar_lo_que_no_consta_o_no_es_visible(
+        string? cif, bool empresaVisible, string esperado)
+    {
+        var empresa = new Empresa("Empresa Norte", cif);
+        var destinataria = new Empresa("Empresa Sur");
+        _empresas.ListaEmpresas.AddRange([empresa, destinataria]);
+        var centro = new CaeManager.Domain.Centros.Centro(destinataria.Id, empresa.Id, "Centro de trabajo");
+        _centros.ListaCentros.Add(centro);
+        var conversacion = new Conversacion("Visita", clienteId: destinataria.Id);
+        var macro = new MacroRespuesta("Primera petición", "{{CIF de la Empresa}}|{{fin de la visita}}");
+        _comunicaciones.ListaConversaciones.Add(conversacion);
+        _comunicaciones.ListaMacrosRespuesta.Add(macro);
+        _comunicaciones.ListaParticipantesConversacion.Add(
+            new(conversacion.Id, "empresa@example.com", RolParticipante.Para, TipoParticipanteOrigen.Empresa, empresa.Id));
+        var visita = new Visita(centro.Id, new(2026, 10, 20), new(2026, 10, 22), null);
+        _visitas.Lista.Add(visita);
+        _comunicaciones.ListaEventosConversacion.Add(new(conversacion.Id, TipoEventoConversacion.VisitaCreada, visita.Id, DateTime.UtcNow));
+        List<Guid> empresasVisibles = empresaVisible ? [empresa.Id] : [];
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [destinataria.Id],
+            trabajadorIdsVisibles: [], centroIdsVisibles: [centro.Id], empresaIdsVisibles: empresasVisibles,
+            empresaIdsParaGestion: empresasVisibles, centroIdsParaGestion: [centro.Id]);
+
+        var resultado = await Handler(alcance).Handle(new(conversacion.Id, macro.Id), CancellationToken.None);
+
+        resultado.Valor.Should().Be(esperado);
+    }
+
     [Fact]
     public async Task Aplicar_rellena_el_Cliente_empresarial_y_registra_la_plantilla_sin_enviar_mensajes()
     {

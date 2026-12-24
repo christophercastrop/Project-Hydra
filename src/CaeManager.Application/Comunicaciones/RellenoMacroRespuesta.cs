@@ -48,7 +48,7 @@ public class RellenoMacroRespuesta(
             .Where(e => e.ConversacionId == conversacion.Id && e.Tipo == TipoEventoConversacion.VisitaCreada)
             .Select(e => e.ReferenciaId);
         var visitasDelHilo = await visitas.Visitas.Where(v => visitaIds.Contains(v.Id))
-            .Select(v => new { v.CentroId, v.FechaInicio }).ToListAsync(cancellationToken);
+            .Select(v => new { v.CentroId, v.FechaInicio, v.FechaFin }).ToListAsync(cancellationToken);
         if (centroId is null && visitasDelHilo.Select(v => v.CentroId).Distinct().Count() == 1)
             centroId = visitasDelHilo[0].CentroId;
         if (centroId is { } centro && !await alcanceDatos.CentroVisibleAsync(centro, cancellationToken)) centroId = null;
@@ -70,13 +70,16 @@ public class RellenoMacroRespuesta(
         }
 
         // Solo datos vinculados al hilo. Varias visitas o participantes no se eligen al azar.
+        var visita = visitasDelHilo.Count == 1 && visitasDelHilo[0].CentroId == centroId ? visitasDelHilo[0] : null;
         var valores = new Dictionary<string, string?>
         {
             ["Empresa"] = await empresas.Empresas.Where(e => e.Id == empresaId).Select(e => e.RazonSocial).FirstOrDefaultAsync(cancellationToken),
+            ["CIF de la Empresa"] = await empresas.Empresas.Where(e => e.Id == empresaId).Select(e => e.Cif).FirstOrDefaultAsync(cancellationToken),
             ["Cliente empresarial"] = await empresas.Empresas.Where(e => e.Id == conversacion.ClienteId).Select(e => e.RazonSocial).FirstOrDefaultAsync(cancellationToken),
             ["Centro"] = await centros.Centros.Where(c => c.Id == centroId).Select(c => c.Nombre).FirstOrDefaultAsync(cancellationToken),
             ["Trabajador"] = await trabajadores.Trabajadores.Where(t => t.Id == trabajadorId).Select(t => t.Nombre + " " + t.Apellidos).FirstOrDefaultAsync(cancellationToken),
-            ["fecha de la visita"] = visitasDelHilo.Count == 1 && visitasDelHilo[0].CentroId == centroId ? visitasDelHilo[0].FechaInicio.ToString("dd/MM/yyyy") : null,
+            ["fecha de la visita"] = visita?.FechaInicio.ToString("dd/MM/yyyy"),
+            ["fin de la visita"] = visita?.FechaFin.ToString("dd/MM/yyyy"),
             ["documentos pendientes"] = nombresPendientes.Count > 0 ? string.Join(", ", nombresPendientes.Distinct().Order()) : null
         };
 
