@@ -1,0 +1,74 @@
+@using CaeManager.Application.Comunicaciones.Queries.ObtenerQueHayQueHacer
+@using CaeManager.Web.Features.Comunicaciones.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosQueHayQueHacer> Textos
+
+@*
+    «Qué hay que hacer» (GD-21): las tareas que las reglas escriben para una conversación o una Gestión, cada una con
+    de dónde sale. Solo lectura: no se marca nada a mano; una tarea deja de salir cuando el hecho consta.
+    Tres cosas distintas que no se confunden: sin acceso (la consulta devuelve null) no pinta nada y no dice por qué;
+    lista vacía significa que las reglas no tienen nada que escribir, no que todo esté en orden; un fallo se dice y se
+    puede reintentar sin tumbar la pantalla que lo contiene.
+*@
+@if (_cargando || _error || _tareas is not null)
+{
+    <section class="que-hay-que-hacer" data-que-hay-que-hacer="" aria-labelledby="@IdTitulo">
+        <h3 class="que-hay-que-hacer-titulo" id="@IdTitulo">@Textos["Titulo"]</h3>
+
+        @if (_cargando)
+        {
+            <p class="que-hay-que-hacer-estado" role="status">@Textos["Cargando"]</p>
+        }
+        else if (_error)
+        {
+            <p class="que-hay-que-hacer-estado" role="alert">@Textos["ErrorCarga"]</p>
+            <div>
+                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="CargarAsync">@Textos["Reintentar"]</Boton>
+            </div>
+        }
+        else if (_tareas is { Count: 0 })
+        {
+            <p class="que-hay-que-hacer-estado" data-sin-tareas="">@Textos["SinTareas"]</p>
+        }
+        else if (_tareas is { } tareas)
+        {
+            <ul class="que-hay-que-hacer-lista">
+                @for (var i = 0; i < (_verTodas ? tareas.Count : Math.Min(tareas.Count, TareasVisibles)); i++)
+                {
+                    var tarea = tareas[i];
+                    var idTarea = $"{IdTitulo}-{i}";
+                    <li class="que-hay-que-hacer-tarea" data-tarea="@tarea.Tipo">
+                        <strong class="que-hay-que-hacer-accion" id="@idTarea">@Accion(tarea)</strong>
+                        <span class="que-hay-que-hacer-fuente" data-fuente="@tarea.Fuente.Origen">@Fuente(tarea.Fuente)</span>
+                        @if (FechaRotulada(tarea) is { } fecha)
+                        {
+                            <span class="que-hay-que-hacer-dato" data-fecha="">@fecha</span>
+                        }
+                        @if (tarea.Acceso is { } acceso)
+                        {
+                            <span class="que-hay-que-hacer-dato" data-acceso="">@Destino(acceso)</span>
+                            @if (!string.IsNullOrWhiteSpace(acceso.Contacto))
+                            {
+                                <span class="que-hay-que-hacer-dato" data-contacto="">@Textos["Contacto", acceso.Contacto]</span>
+                            }
+                        }
+                        @if (Enlace(tarea) is { } enlace)
+                        {
+                            <a class="que-hay-que-hacer-enlace" href="@enlace.Ruta" aria-describedby="@idTarea">@enlace.Texto</a>
+                        }
+                    </li>
+                }
+            </ul>
+
+            @if (tareas.Count > TareasVisibles)
+            {
+                <button type="button" class="que-hay-que-hacer-enlace" data-accion="ver-todas" aria-expanded="@(_verTodas ? "true" : "false")"
+                        @onclick="() => _verTodas = !_verTodas">
+                    @(_verTodas ? Textos["VerMenos"] : Textos["VerTodas", tareas.Count])
+                </button>
+            }
+
+            <p class="que-hay-que-hacer-nota">@Textos["Nota"]</p>
+        }
+    </section>
+}
