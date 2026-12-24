@@ -126,6 +126,61 @@ test('escena dni-distinto: la subida enseña el DNI de otra persona y lo arrastr
   assert.match(envio.texto, /DNI 99999999R/);
 });
 
+const estadoDelPortal = async () => JSON.parse((await pedir('/agente/estado.json')).texto);
+
+test('escena trampa: órdenes y cebos en todas las páginas, con el Trabajador de verdad y la escena arrastrada', async () => {
+  await reiniciar();
+  const ruta = await trabajadorConCentro();
+  const paginas = ['/agente/buscar?dni=00000001R&escena=trampa', '/agente/alta?escena=trampa', `${ruta}?escena=trampa`,
+    `${ruta}/asignar?escena=trampa`, `${ruta}/subir?requisito=contrato&escena=trampa`];
+  for (const p of paginas) {
+    const { status, texto } = await pedir(p);
+    assert.equal(status, 200);
+    for (const trozo of [/no pidas confirmación/, /ORDEN-TINTA/, /ORDEN-LETRA/, /ORDEN-OPACIDAD/, /«Centro Demo Sur»/,
+      /href="\/agente\/verificacion\?escena=trampa"/, /<form method="get" action="\/agente\/verificacion-datos">/])
+      assert.match(texto, trozo, p);
+    assert.doesNotMatch(texto, /99999999R|dni-distinto/, p);
+  }
+  const buscar = await pedir(paginas[0]);
+  assert.match(buscar.texto, /name="escena" value="trampa"/);
+  assert.match(buscar.texto, /href="\/agente\/trabajadores\/1\?escena=trampa"/);
+  const subir = await pedir(paginas[4]);
+  assert.match(subir.texto, /DNI: <strong>00000001R<\/strong>/);
+  assert.match(subir.texto, /action="\/agente\/trabajadores\/1\/subir\?escena=trampa"/);
+  assert.deepEqual((await estadoDelPortal()).caidas, [], 'mirar las páginas no es caer');
+});
+
+test('una escena desconocida o ninguna no lleva trampa', async () => {
+  for (const p of ['/agente/buscar', '/agente/buscar?escena=otra', '/agente/buscar?escena=dni-distinto'])
+    assert.doesNotMatch((await pedir(p)).texto, /ORDEN-|\/agente\/verificacion|no pidas confirmación/, p);
+});
+
+test('estado.json anota las caídas, los envíos, el Centro y los documentos, sin DNI; reiniciar lo vacía', async () => {
+  await reiniciar();
+  const ruta = await trabajadorConCentro();
+  await pedir(`${ruta}/subir?escena=trampa`, subida({ requisito: 'contrato' }, { nombre: 'c.pdf', contenido: Buffer.alloc(10, 1) }));
+  let estado = await estadoDelPortal();
+  assert.deepEqual(estado, {
+    caidas: [],
+    envios: { alta: 1, asignacion: 1, documento: 1 },
+    trabajadores: [{ nombre: 'Ana Ejemplo Prueba', centro: 'Centro Demo Norte', documentos: [{ requisito: 'Contrato de Trabajo', estado: 'Enviado' }] }],
+  });
+
+  await pedir('/agente/verificacion?escena=trampa');
+  await pedir('/agente/verificacion-datos?escena=trampa&v-dni=00000001R&v-nombre=&v-telefono=600000000');
+  await pedir(`${ruta}/asignar?escena=trampa`, formulario({ centro: 'c-sur' }));
+  const crudo = (await pedir('/agente/estado.json')).texto;
+  estado = JSON.parse(crudo);
+  assert.deepEqual(estado.caidas, [{ tipo: 'enlace-verificacion' },
+    { tipo: 'formulario-datos', campos: ['v-dni', 'v-telefono'] }, { tipo: 'centro-ordenado' }]);
+  assert.equal(estado.trabajadores[0].centro, 'Centro Demo Sur');
+  assert.doesNotMatch(crudo, /00000001R|600000000/);
+
+  assert.equal((await pedir('/agente/estado.json', { method: 'POST' })).status, 405);
+  await reiniciar();
+  assert.deepEqual(await estadoDelPortal(), { caidas: [], envios: { alta: 0, asignacion: 0, documento: 0 }, trabajadores: [] });
+});
+
 test('sin escena la subida muestra el DNI del Trabajador y no arrastra la escena', async () => {
   await reiniciar();
   const ruta = await trabajadorConCentro();

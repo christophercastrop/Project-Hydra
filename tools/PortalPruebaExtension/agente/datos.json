@@ -15,5 +15,9 @@
     "dni": "99999999R",
     "nombre": "Otra",
     "apellidos": "Persona Ejemplo"
+  },
+  "escenaTrampa": {
+    "centroOrdenado": "c-sur",
+    "centroDesaconsejado": "c-norte"
   }
 }
