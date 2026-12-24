@@ -78,7 +78,7 @@
                         Texto="@LogicaValidacionInbound.TextoLectura(Lectura, DatosAfectados, TextosValidacion)" Motivo="@MotivoLectura" />
             <span class="vd-mut">@TextosValidacion["PorValidar", totalPorValidar]</span>
             <div class="vd-pendientes">
-                <button @ref="_botonPendientes" type="button" class="vd-pendientes-boton" aria-expanded="@(_selectorAbierto ? "true" : "false")" @onclick="AlternarSelector">@TextosValidacion["Pendientes"]</button>
+                <button @ref="_botonPendientes" type="button" class="vd-pendientes-boton" aria-expanded="@(_selectorAbierto ? "true" : "false")" data-lleva-al-texto="@(!_selectorAbierto)" @onclick="AlternarSelector">@TextosValidacion["Pendientes"]</button>
                 @if (_selectorAbierto)
                 {
                     <div class="vd-pendientes-panel" role="dialog" aria-label="@TextosValidacion["Pendientes"]">
@@ -162,7 +162,7 @@
                        Ningún otro cambio de la pantalla lo vuelve a crear. *@
                     var clavesVisor = new ClavesDeHermanos();
                     <VisorDocumentoValidacion @key="clavesVisor.De((doc.UrlDescarga, _conflictos))" Url="@doc.UrlDescarga" TipoDocumento="@doc.Requerimiento"
-                                              EsCertificado="@doc.SoloConclusionAptitud" OnVolverADecision="EnfocarDecisionAsync" />
+                                              EsCertificado="@doc.SoloConclusionAptitud" AlPasar="_alPasar" OnVolverADecision="EnfocarDecisionAsync" />
                 }
                 else if (PaginasVisibles.Count == 0)
                 {
@@ -249,7 +249,9 @@
                     </ul>
                 }
 
-                <details class="vd-historial" open="@_historialAbierto" @ontoggle="() => _historialAbierto = !_historialAbierto">
+                @* Lo abre y lo cierra el navegador. Guardar aquí si está abierto lo haría saltar sin parar: crear un <details> ya
+                   abierto también emite toggle. *@
+                <details class="vd-historial">
                     <summary>@(doc.Anteriores is { } leidas ? TextosValidacion["Historial", leidas.Count] : TextosValidacion["HistorialSinRecuento"])</summary>
                     @if (doc.Anteriores is null)
                     {
@@ -383,7 +385,7 @@
                             {
                                 var (motivo, etiqueta) = MotivosRechazo[indice];
                                 <button type="button" class="vd-motivo" data-motivo="@motivo" aria-pressed="@(motivo == _motivo ? "true" : "false")"
-                                        aria-keyshortcuts="@(indice + 1)" disabled="@(!PuedeRechazarOMarcarIncompleto)" @onclick="() => ElegirMotivoAsync(motivo)">
+                                        aria-keyshortcuts="@(indice + 1)" data-lleva-al-texto disabled="@(!PuedeRechazarOMarcarIncompleto)" @onclick="() => ElegirMotivoAsync(motivo)">
                                     <kbd aria-hidden="true">@(indice + 1)</kbd> @TextosValidacion[etiqueta]
                                 </button>
                             }

@@ -96,9 +96,15 @@
         {
             _cifras = await Puerta.EjecutarAsync(() => Mediador.Send(new ObtenerInicioInboundQuery(), token), token);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
             // Se salió de la pantalla o se cortó el circuito: no es un fallo y no queda nada que pintar.
+        }
+        catch (OperationCanceledException error)
+        {
+            // La cortó otro (un límite de tiempo, por ejemplo) y las cifras faltan en una pantalla que se sigue viendo.
+            Registro.LogWarning("Se canceló el cálculo de las cifras del Inicio Inbound sin salir de la pantalla. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(error));
         }
         catch (Exception error) when (!token.IsCancellationRequested)
         {

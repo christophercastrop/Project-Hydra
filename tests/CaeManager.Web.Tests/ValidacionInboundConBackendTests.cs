@@ -1156,6 +1156,38 @@ public class ValidacionInboundConBackendTests : BunitContext
         cut.FindComponent<VisorDocumentoValidacion>().Instance.Should().NotBeSameAs(visor);
     }
 
+    /// <summary>
+    /// Pedir el archivo lo lee entero y lo registra como abierto: pasando deprisa no se pide el que no se llega a ver. El primero
+    /// y el que se elige de la lista se piden al momento.
+    /// </summary>
+    [Theory]
+    [InlineData("Siguiente (J)", "j")]
+    [InlineData("Anterior (K)", "k")]
+    public async Task Al_pasar_de_un_documento_a_otro_el_archivo_se_pide_tras_una_espera_y_no_si_se_sigue_de_largo(string boton, string tecla)
+    {
+        var ids = PrepararEmpate(4);
+        if (tecla == "k") Array.Reverse(ids);
+        var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, ids[0]));
+        cut.FindAll("iframe").Should().ContainSingle("el primero se pide al momento");
+
+        Pulsar(cut, boton);
+        cut.Render(p => p.Add(x => x.Id, ids[1]));
+        await cut.InvokeAsync(() => _reloj.Avanzar(VisorDocumentoValidacion.EsperaAlPasar - TimeSpan.FromMilliseconds(1)));
+        cut.FindAll("iframe").Should().BeEmpty();
+        cut.Find(".vdv [role=status]").TextContent.Should().Be("Cargando documento…");
+
+        await cut.InvokeAsync(() => cut.FindComponent<AtajosValidacion>().Instance.RecibirAtajo(tecla));
+        cut.Render(p => p.Add(x => x.Id, ids[2]));
+        await cut.InvokeAsync(() => _reloj.Avanzar(TimeSpan.FromMilliseconds(1)));
+        cut.FindAll("iframe").Should().BeEmpty("vence la espera del que se dejó atrás, que ya no se pide");
+
+        await cut.InvokeAsync(() => _reloj.Avanzar(VisorDocumentoValidacion.EsperaAlPasar));
+        Direccion(cut).Should().StartWith(cut.Find("a.vd-descargar").GetAttribute("href"));
+
+        cut.Render(p => p.Add(x => x.Id, ids[3]));
+        cut.FindAll("iframe").Should().ContainSingle("elegido de la lista o por enlace, no es de paso");
+    }
+
     [Fact]
     public void Un_certificado_no_se_carga_al_abrir_la_ficha_ni_al_pasar_al_siguiente()
     {
@@ -2004,10 +2036,15 @@ public class ValidacionInboundConBackendTests : BunitContext
     [InlineData("Marcar incompleto", "Falta un anexo")]
     public void Tras_un_conflicto_se_conserva_el_borrador_y_se_reintenta_con_las_fechas_nuevas(string accion, string opcion)
     {
+        var modulo = JSInterop.SetupModule("./js/atajos-validacion-inbound.js");
+        modulo.Mode = JSRuntimeMode.Loose;
         var cut = Detalle(DocA);
         Pulsar(cut, accion);
         Elegir(cut, opcion);
         cut.Find("textarea").Input("Revisa la segunda página.");
+        // Elegir un motivo ya lleva el foco al texto; aquí cuenta el de después del conflicto.
+        var focosAntes = accion == "Rechazar documento" ? 1 : 0;
+        cut.WaitForAssertion(() => Focos().Should().HaveCount(focosAntes));
         var corregido = new DateOnly(2027, 6, 1);
         _mediador.Cola[0] = _mediador.Cola[0] with { FechaVencimiento = corregido };
         _mediador.Respuesta = Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
@@ -2015,10 +2052,14 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         Elegido(cut).Should().Be(opcion);
         cut.Find("textarea").GetAttribute("value").Should().Be("Revisa la segunda página.");
+        cut.WaitForAssertion(() => Focos().Should().HaveCount(focosAntes + 1)
+            .And.Subject.Last().Should().Be(cut.Find("textarea").Id, "releer el documento quitó el campo en el que se escribía"));
         _mediador.Respuesta = Result.Exito(Guid.NewGuid());
         Pulsar(cut, accion);
         _mediador.Comandos.Select(c => c.FechasVistas.Vencimiento).Should().Equal(new DateOnly(2027, 3, 1), corregido);
         _mediador.Comandos.Last().Rechazo.Should().Be(_mediador.Comandos.First().Rechazo);
+
+        string[] Focos() => modulo.Invocations.Where(i => i.Identifier == "enfocarAlFinal").Select(i => (string)i.Arguments[0]!).ToArray();
     }
 
     [Fact]

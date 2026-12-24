@@ -107,6 +107,8 @@ public partial class ValidacionInboundTests
         Explicacion(cut).Should().Be(texto);
         cut.Find($"[data-motivo='{motivo}']").QuerySelector("kbd")!.TextContent.Should().Be(numero.ToString());
         modulo.Invocations.Should().Contain(i => i.Identifier == "enfocarAlFinal" && (string)i.Arguments[0]! == "vd-explicacion-rechazo");
+        cut.FindAll("[data-motivo]").Should().OnlyContain(b => b.HasAttribute("data-lleva-al-texto"),
+            "hasta que llega el foco, el navegador guarda lo que se teclea en vez de tomarlo por atajos");
         _servicio.Llamadas.Should().BeEmpty("elegir el motivo no rechaza");
     }
 
