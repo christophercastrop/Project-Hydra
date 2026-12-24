@@ -36,6 +36,16 @@ public sealed class ExcepcionRequisito : EntidadBase
 
     public const int LongitudMaximaAutorizador = 150;
 
+    /// <summary>
+    /// Lo que se guarda como cargo cuando no hay respaldo, con <see cref="Guid.Empty"/> como documento. Las columnas no admiten
+    /// nulo, para que una versión anterior de la aplicación pueda leer la fila.
+    /// </summary>
+    public const string CargoSinIndicar = "Sin indicar";
+
+    private string _autorizadoPorCargo = CargoSinIndicar;
+
+    private Guid? _documentoRespaldoId = Guid.Empty;
+
     public Guid ContratoAccesoId { get; private set; }
 
     public Guid RequisitoId { get; private set; }
@@ -56,13 +66,14 @@ public sealed class ExcepcionRequisito : EntidadBase
 
     public string AutorizadoPorNombre { get; private set; } = string.Empty;
 
-    public string? AutorizadoPorCargo { get; private set; }
+    /// <summary>Nulo si no hay <see cref="DocumentoRespaldoId"/>.</summary>
+    public string? AutorizadoPorCargo => DocumentoRespaldoId is null ? null : _autorizadoPorCargo;
 
     /// <summary>
     /// Documento de respaldo de quien autorizó la excepción, del mismo Tenant TCE (D-23). Nulo solo en la decidida al dar de
     /// alta el contrato y aún sin completar.
     /// </summary>
-    public Guid? DocumentoRespaldoId { get; private set; }
+    public Guid? DocumentoRespaldoId => _documentoRespaldoId == Guid.Empty ? null : _documentoRespaldoId;
 
     public Guid MarcadoPorUsuarioId { get; private set; }
 
@@ -165,8 +176,8 @@ public sealed class ExcepcionRequisito : EntidadBase
 
         Motivo = motivoLimpio;
         AutorizadoPorNombre = nombre;
-        AutorizadoPorCargo = cargo;
-        DocumentoRespaldoId = documentoRespaldoId;
+        _autorizadoPorCargo = cargo ?? CargoSinIndicar;
+        _documentoRespaldoId = documentoRespaldoId ?? Guid.Empty;
         VigenteDesde = vigenteDesde;
         VigenteHasta = vigenteHasta;
     }

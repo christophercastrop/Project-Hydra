@@ -454,6 +454,9 @@
     <value>Inicio</value>
   </data>
   <data name="AltaFin" xml:space="preserve">
+    <value>Fin</value>
+  </data>
+  <data name="AltaFinOpcional" xml:space="preserve">
     <value>Fin (opcional)</value>
   </data>
   <data name="AltaFinAyuda" xml:space="preserve">

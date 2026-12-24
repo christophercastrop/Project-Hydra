@@ -76,6 +76,19 @@ public class RequisitosDelAltaTests
     }
 
     [Fact]
+    public async Task Un_requisito_de_vehiculo_o_maquina_no_se_cambia_desde_el_alta()
+    {
+        var (aplicador, mediador) = Crear(Fila(Propio, NivelExigencia.N3) with { Entidad = EntidadRequisito.VehiculoOMaquina });
+
+        (await AplicarAsync(aplicador, new RequisitosDelAlta { Cambiados = [new(Propio, false)] }))
+            .Error.Should().Be(AplicadorRequisitosDelAlta.SeleccionInvalida);
+        (await AplicarAsync(aplicador, new RequisitosDelAlta { NoExigidos = [new(Propio, "Motivo", "Ana Ruiz")] }))
+            .Error.Should().Be(AplicadorRequisitosDelAlta.SeleccionInvalida);
+
+        mediador.Enviadas.OfType<CrearAjusteRequisitoContratoCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task La_obligatoriedad_solo_ajusta_las_capas_que_cambian_y_un_anadido_es_solo_de_este_contrato()
     {
         var cambia = Fila(Propio, NivelExigencia.N3);

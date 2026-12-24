@@ -92,7 +92,8 @@ public sealed class AplicadorRequisitosDelAlta(
         var lectura = await mediador.Send(new ObtenerRequisitosNoAplicaContratoQuery(contrato.Id), cancellationToken);
         if (lectura is null)
             return Result.Fallo(ContratoAccesoErrores.NoEncontrado);
-        var porTipo = lectura.Requisitos.Where(r => !r.ExcluidoPorPais).ToLookup(r => r.TipoDocumentoId);
+        // Los de vehículos y máquinas no se ofrecen en el alta, así que tampoco se cambian desde ella.
+        var porTipo = lectura.Requisitos.Where(r => !r.ExcluidoPorPais && r.Entidad != EntidadRequisito.VehiculoOMaquina).ToLookup(r => r.TipoDocumentoId);
 
         var hoy = DiaDeNegocio.Hoy(reloj);
         foreach (var cambio in cambios.NoExigidos)

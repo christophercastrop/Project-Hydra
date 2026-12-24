@@ -53,7 +53,11 @@ public partial class ContratosAccesoLista
 
     private IReadOnlyDictionary<string, string?> CriteriosExportar => new Dictionary<string, string?>
     {
-        ["q"] = _busqueda, ["empresa"] = _empresa, ["centro"] = _centro, ["tipo"] = _tipo, ["estado"] = _estado,
+        ["q"] = _busqueda,
+        ["empresa"] = _empresa,
+        ["centro"] = _centro,
+        ["tipo"] = _tipo,
+        ["estado"] = _estado,
     };
 
     // La franja solo ofrece los estados que tienen contratos, y siempre el que esté marcado.

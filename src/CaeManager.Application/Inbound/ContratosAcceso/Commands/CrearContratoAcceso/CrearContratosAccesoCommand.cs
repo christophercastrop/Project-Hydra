@@ -30,7 +30,9 @@ public record CrearContratosAccesoCommand(CrearContratoAccesoCommand Primero, IR
     internal CrearContratoAccesoCommand ParaElCentro(Guid centroId) => PorCentro.TryGetValue(centroId, out var eleccion)
         ? Primero with
         {
-            CentroId = centroId, Requisitos = eleccion.Requisitos, AsignarAContratoGeneralId = eleccion.AsignarAContratoGeneralId,
+            CentroId = centroId,
+            Requisitos = eleccion.Requisitos,
+            AsignarAContratoGeneralId = eleccion.AsignarAContratoGeneralId,
             // Un Centro tiene un solo contrato general: donde ya lo hay, el nuevo es propio de la Empresa contratista.
             ComoContratoGeneral = Primero.ComoContratoGeneral && eleccion is { AsignarAContratoGeneralId: null, YaTieneContratoGeneral: false }
         }

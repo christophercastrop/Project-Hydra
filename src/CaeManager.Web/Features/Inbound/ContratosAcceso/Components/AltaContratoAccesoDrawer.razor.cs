@@ -502,6 +502,9 @@ public partial class AltaContratoAccesoDrawer
     // El contacto es de la Empresa contratista elegida: si se cambia una ya elegida por otra (en el selector, o al dar de alta o
     // reutilizar otra por su CIF), el nombre y el correo escritos para la anterior se vacían, para que el contrato de la nueva no
     // se guarde con la persona de contacto de la anterior. Lo escrito antes de elegir ninguna se conserva.
+    private IReadOnlyList<OpcionSelect> OpcionesEmpresa =>
+        [.. _empresas.Select(e => new OpcionSelect(e.Id.ToString(), e.RazonSocial, e.Cif))];
+
     private void ElegirEmpresa(string empresaId)
     {
         if (EmpresaActual is not null && empresaId != _empresaId)
@@ -574,7 +577,8 @@ public partial class AltaContratoAccesoDrawer
             else
                 await GuardarUnoAsync(primero with
                 {
-                    AsignarAContratoGeneralId = GeneralAlQueSeAsigna(primerCentro.Id), Requisitos = RequisitosDe(primerCentro.Id),
+                    AsignarAContratoGeneralId = GeneralAlQueSeAsigna(primerCentro.Id),
+                    Requisitos = RequisitosDe(primerCentro.Id),
                 });
         }
         catch (ConfirmacionDeComandoInciertaException)

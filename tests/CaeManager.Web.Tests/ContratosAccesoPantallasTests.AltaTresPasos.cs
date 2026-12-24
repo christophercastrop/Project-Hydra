@@ -44,7 +44,7 @@ public partial class ContratosAccesoPantallasTests
 
     private static async Task ElegirEmpresaYContactoAsync(IRenderedComponent<ContratosAccesoLista> cut)
     {
-        await cut.Find(".drawer-superposicion select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
+        await ElegirEmpresaDelAltaAsync(cut, EmpresaId);
         await EscribirContactoAsync(cut, 0, "Ana Pérez");
         await EscribirContactoAsync(cut, 1, "ana@example.com");
         await BotonPie(cut, "Continuar al contrato").ClickAsync(new MouseEventArgs());

@@ -29,6 +29,18 @@ internal static class ContratoGeneral
     }
 
     /// <summary>
+    /// Si la Empresa contratista tiene en el Centro otro contrato sin cerrar ni vencer: entonces hace falta el nombre para
+    /// distinguirlos.
+    /// </summary>
+    public static Task<bool> HayOtroVigenteAsync(IQueryable<ContratoAcceso> contratos, Guid centroId, Guid empresaContratistaId,
+        Guid? salvo, DateOnly hoy, CancellationToken cancellationToken) =>
+        contratos.AnyAsync(c => c.CentroId == centroId && c.EmpresaContratistaId == empresaContratistaId && c.Id != salvo
+            && c.FechaCierreReal == null
+            && (c.Estado == EstadoContratoAcceso.PendienteDeConfirmar || c.Estado == EstadoContratoAcceso.Activo
+                || c.Estado == EstadoContratoAcceso.Suspendido)
+            && (c.FechaFin == null || c.FechaFin >= hoy), cancellationToken);
+
+    /// <summary>
     /// Guarda y responde como error de negocio los dos choques de la base: otro contrato general del Centro en esas fechas
     /// (<c>EX_ContratosAcceso_GeneralUnicoPorCentro</c>) y la misma Empresa contratista dos veces en él
     /// (<c>UX_ContratosAcceso_EmpresaEnGeneral</c>).
@@ -44,7 +56,7 @@ internal static class ContratoGeneral
         {
             return ContratoAccesoErrores.GeneralYaExiste;
         }
-        catch (DbUpdateException ex) when (contrato.ContratoGeneralId is not null && !contrato.EsGeneral
+        catch (DbUpdateException ex) when (contrato.ContratoGeneralId is { } general && general != contrato.Id
             && ex.InnerException is DbException { SqlState: ViolacionDeUnicidad })
         {
             return ContratoAccesoErrores.EmpresaYaEnGeneral;

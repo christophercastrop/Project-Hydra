@@ -20,7 +20,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <c>app_inbound_tec_participacion_asignable</c>, en la misma transacción: su candado serializa las asignaciones del
     /// contrato y su FOR SHARE hace esperar a un cambio de límites. Sin filas, caben.</item>
     /// </list>
-    /// Compatible con la ranura anterior: columnas nuevas que admiten nulo y restricciones que cumplen sus escrituras. Hasta que se
+    /// Compatible con la ranura anterior: columnas nuevas que admiten nulo o son generadas, ninguna columna suya pasa a admitirlo
+    /// (<see cref="RespaldoOpcional"/>) y restricciones que cumplen sus escrituras. Hasta que se
     /// retira, la ranura anterior asigna sin mirar el límite; la confirmación sí lo cumple, porque está en la base.
     /// </summary>
     public partial class AnadeContratoGeneralYLimites : Migration
@@ -33,6 +34,28 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                                     daterange("FechaInicio", "FechaFin", '[]') WITH &&)
                 WHERE ("ContratoGeneralId" IS NOT NULL AND NOT "EstaEliminado" AND "FechaCierreReal" IS NULL
                        AND "Estado" IN ('PendienteDeConfirmar', 'Activo', 'Suspendido'));
+            """;
+
+        // Lo decidido al dar de alta el contrato no tiene documento de respaldo. La columna sigue sin admitir nulo, para que la ranura
+        // anterior pueda leer la fila, y la FK pasa a una columna generada que sí es nula cuando no hay documento.
+        public const string RespaldoOpcional =
+            """
+            ALTER TABLE public."ExcepcionesRequisito" DROP CONSTRAINT "FK_ExcepcionesRequisito_Documentos_TenantId_DocumentoRespaldoId";
+            ALTER TABLE public."ExcepcionesRequisito"
+                ADD COLUMN "RespaldoReferenciadoId" uuid
+                GENERATED ALWAYS AS (NULLIF("DocumentoRespaldoId", '00000000-0000-0000-0000-000000000000'::uuid)) STORED;
+            ALTER TABLE public."ExcepcionesRequisito"
+                ADD CONSTRAINT "FK_ExcepcionesRequisito_Documentos_TenantId_DocumentoRespaldoId"
+                FOREIGN KEY ("TenantId", "RespaldoReferenciadoId") REFERENCES public."Documentos" ("TenantId", "Id") ON DELETE RESTRICT;
+            """;
+
+        public const string RespaldoObligatorio =
+            """
+            ALTER TABLE public."ExcepcionesRequisito" DROP CONSTRAINT "FK_ExcepcionesRequisito_Documentos_TenantId_DocumentoRespaldoId";
+            ALTER TABLE public."ExcepcionesRequisito" DROP COLUMN "RespaldoReferenciadoId";
+            ALTER TABLE public."ExcepcionesRequisito"
+                ADD CONSTRAINT "FK_ExcepcionesRequisito_Documentos_TenantId_DocumentoRespaldoId"
+                FOREIGN KEY ("TenantId", "DocumentoRespaldoId") REFERENCES public."Documentos" ("TenantId", "Id") ON DELETE RESTRICT;
             """;
 
         // Si el Trabajador es de la propia Empresa contratista y, si no, de qué subcontratista. Usa t y e.
@@ -110,7 +133,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         SELECT c."Id", c."CentroId", c."CupoTrabajadores", c."CupoTrabajadoresSubcontratista"
                           FROM public."ContratosAcceso" c
                          WHERE c."Id" = p_contrato
-                           AND c."TenantContratistaId" = v_tec AND c."TenantId" <> v_tec AND NOT c."EstaEliminado"),
+                           AND c."TenantContratistaId" = v_tec AND c."TenantId" <> v_tec AND NOT c."EstaEliminado"
+                           -- Las mismas condiciones que app_inbound_tec_participacion_asignable: sin ellas no se dice ningún límite.
+                           AND c."Estado" IN ('PendienteDeConfirmar', 'Activo', 'Suspendido') AND c."FechaCierreReal" IS NULL
+                           AND EXISTS (SELECT 1 FROM public."ParticipacionesContratoAcceso" pa
+                                        WHERE pa."TenantId" = c."TenantId" AND pa."ContratoAccesoId" = c."Id"
+                                          AND pa."TenantContratistaId" = v_tec AND NOT pa."EstaEliminado" AND pa."Estado" = 'Activa')
+                           AND EXISTS (SELECT 1 FROM public."ProductosContratados" pc
+                                        WHERE pc."TenantId" = c."TenantId" AND pc."Linea" = 'Inbound'
+                                          AND pc."Estado" = 'Vigente' AND NOT pc."EstaEliminado"
+                                          AND pc."VigenteDesdeUtc" <= pg_catalog.clock_timestamp())),
                     grupos AS (
                         SELECT x.propio, pg_catalog.count(*)::integer AS plazas
                           FROM (SELECT {{EsPropio}} AS propio, {{Subcontratista}} AS subcontratista,
@@ -150,10 +182,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                    OR pg_catalog.row_security_active('public."ExcepcionesRequisito"'::regclass) THEN
                     RAISE EXCEPTION 'La reversión tiene que ver los contratos y las excepciones de todos los Tenants.';
                 END IF;
-                IF EXISTS (SELECT 1 FROM public."ExcepcionesRequisito" WHERE "AutorizadoPorCargo" IS NULL OR "DocumentoRespaldoId" IS NULL)
+                IF EXISTS (SELECT 1 FROM public."ExcepcionesRequisito" WHERE "RespaldoReferenciadoId" IS NULL)
                    OR EXISTS (SELECT 1 FROM public."ContratosAcceso"
-                               WHERE "ContratoGeneralId" IS NOT NULL OR "CupoTrabajadoresSubcontratista" IS NOT NULL) THEN
-                    RAISE EXCEPTION 'Hay contratos generales, límites por subcontratista o requisitos no exigidos en el alta: revertir los perdería.';
+                               WHERE "ContratoGeneralId" IS NOT NULL OR "CupoTrabajadoresSubcontratista" IS NOT NULL
+                                  OR "Nombre" IS NOT NULL) THEN
+                    RAISE EXCEPTION 'Hay contratos generales o con nombre, límites por subcontratista o requisitos no exigidos en el alta: revertir los perdería.';
                 END IF;
             END;
             $sin_datos$;
@@ -175,24 +208,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             migrationBuilder.DropCheckConstraint(
                 name: "CK_ContratosAcceso_MotivoSiHayCupo",
                 table: "ContratosAcceso");
-
-            migrationBuilder.AlterColumn<Guid>(
-                name: "DocumentoRespaldoId",
-                table: "ExcepcionesRequisito",
-                type: "uuid",
-                nullable: true,
-                oldClrType: typeof(Guid),
-                oldType: "uuid");
-
-            migrationBuilder.AlterColumn<string>(
-                name: "AutorizadoPorCargo",
-                table: "ExcepcionesRequisito",
-                type: "character varying(150)",
-                maxLength: 150,
-                nullable: true,
-                oldClrType: typeof(string),
-                oldType: "character varying(150)",
-                oldMaxLength: 150);
 
             migrationBuilder.AddColumn<Guid>(
                 name: "ContratoGeneralId",
@@ -216,7 +231,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             migrationBuilder.AddCheckConstraint(
                 name: "CK_ExcepcionesRequisito_CargoConRespaldo",
                 table: "ExcepcionesRequisito",
-                sql: "(\"AutorizadoPorCargo\" IS NULL) = (\"DocumentoRespaldoId\" IS NULL)");
+                sql: "\"DocumentoRespaldoId\" <> '00000000-0000-0000-0000-000000000000' OR \"AutorizadoPorCargo\" = 'Sin indicar'");
 
             migrationBuilder.CreateIndex(
                 name: "UX_ContratosAcceso_EmpresaEnGeneral",
@@ -240,6 +255,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 table: "ContratosAcceso",
                 sql: "\"Nombre\" IS NULL OR \"Nombre\" ~ '[^[:space:]]'");
 
+            migrationBuilder.Sql(RespaldoOpcional);
             migrationBuilder.Sql(ContratoGeneralUnico);
             migrationBuilder.Sql(DecisionConLimites);
             migrationBuilder.Sql(FuncionLimitesSuperados);
@@ -253,6 +269,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             migrationBuilder.Sql(AcotaDecisionesYRequerimientosInbound.DecisionAcotada);
             migrationBuilder.Sql("ALTER TABLE public.\"ContratosAcceso\" DROP CONSTRAINT \"EX_ContratosAcceso_GeneralUnicoPorCentro\";");
 
+            migrationBuilder.Sql(RespaldoObligatorio);
             migrationBuilder.DropCheckConstraint(
                 name: "CK_ExcepcionesRequisito_CargoConRespaldo",
                 table: "ExcepcionesRequisito");
@@ -284,26 +301,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             migrationBuilder.DropColumn(
                 name: "Nombre",
                 table: "ContratosAcceso");
-
-            migrationBuilder.AlterColumn<Guid>(
-                name: "DocumentoRespaldoId",
-                table: "ExcepcionesRequisito",
-                type: "uuid",
-                nullable: false,
-                oldClrType: typeof(Guid),
-                oldType: "uuid",
-                oldNullable: true);
-
-            migrationBuilder.AlterColumn<string>(
-                name: "AutorizadoPorCargo",
-                table: "ExcepcionesRequisito",
-                type: "character varying(150)",
-                maxLength: 150,
-                nullable: false,
-                oldClrType: typeof(string),
-                oldType: "character varying(150)",
-                oldMaxLength: 150,
-                oldNullable: true);
 
             migrationBuilder.AddCheckConstraint(
                 name: "CK_ContratosAcceso_MotivoSiHayCupo",

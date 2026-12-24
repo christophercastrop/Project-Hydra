@@ -30,8 +30,15 @@ public class ContratoGeneralTests
         segunda.EsGeneral.Should().BeTrue();
         segunda.Should().BeEquivalentTo(new
         {
-            general.ClienteEmpresarialId, general.CentroId, EmpresaContratistaId = empresa, general.FechaInicio, general.FechaFin,
-            general.Nombre, general.Condiciones, Notas = (string?)null, Estado = EstadoContratoAcceso.PendienteDeConfirmar,
+            general.ClienteEmpresarialId,
+            general.CentroId,
+            EmpresaContratistaId = empresa,
+            general.FechaInicio,
+            general.FechaFin,
+            general.Nombre,
+            general.Condiciones,
+            Notas = (string?)null,
+            Estado = EstadoContratoAcceso.PendienteDeConfirmar,
         });
     }
 

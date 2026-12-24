@@ -11,7 +11,8 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 /// «No aplica» de un requisito en un contrato de acceso (B-16), del Tenant TCE. Además de estas FK compuestas, la migración
 /// <c>AnadeEsquemaRequisitosOla1</c> añade en SQL la FK (<c>TenantId</c>, <c>RequisitoId</c>, <c>NivelOrigenRequisito</c>)
 /// hacia el requisito con <c>ON UPDATE CASCADE</c>: EF no la modela porque haría de solo lectura el nivel del requisito, y es
-/// la que mantiene la copia del nivel que lee el CHECK de N1.
+/// la que mantiene la copia del nivel que lee el CHECK de N1. También en SQL va la FK hacia el documento de respaldo
+/// (<c>AnadeContratoGeneralYLimites</c>): cuelga de una columna generada, nula cuando no hay respaldo.
 /// </summary>
 public class ExcepcionRequisitoConfiguration : IEntityTypeConfiguration<ExcepcionRequisito>
 {
@@ -24,10 +25,11 @@ public class ExcepcionRequisitoConfiguration : IEntityTypeConfiguration<Excepcio
             t.HasCheckConstraint(
                 "CK_ExcepcionesRequisito_NuncaN1",
                 $"\"{nameof(ExcepcionRequisito.NivelOrigenRequisito)}\" IN ('{nameof(NivelExigencia.N2)}', '{nameof(NivelExigencia.N3)}')");
-            // El cargo y el documento de respaldo van juntos: solo faltan, los dos, en lo decidido al dar de alta el contrato.
+            // El cargo y el documento de respaldo solo faltan juntos, en lo decidido al dar de alta el contrato.
             t.HasCheckConstraint(
                 "CK_ExcepcionesRequisito_CargoConRespaldo",
-                $"(\"{nameof(ExcepcionRequisito.AutorizadoPorCargo)}\" IS NULL) = (\"{nameof(ExcepcionRequisito.DocumentoRespaldoId)}\" IS NULL)");
+                $"\"{nameof(ExcepcionRequisito.DocumentoRespaldoId)}\" <> '{Guid.Empty}' " +
+                $"OR \"{nameof(ExcepcionRequisito.AutorizadoPorCargo)}\" = '{ExcepcionRequisito.CargoSinIndicar}'");
             t.HasCheckConstraint("CK_ExcepcionesRequisito_Vigencia", $"\"{hasta}\" IS NULL OR \"{hasta}\" >= \"{desde}\"");
             t.HasCheckConstraint(
                 "CK_ExcepcionesRequisito_TextosObligatorios",
@@ -38,10 +40,15 @@ public class ExcepcionRequisitoConfiguration : IEntityTypeConfiguration<Excepcio
         builder.Property(e => e.NivelOrigenRequisito).HasConversion<string>().HasMaxLength(10);
         builder.Property(e => e.Motivo).HasMaxLength(ExcepcionRequisito.LongitudMaximaMotivo).IsRequired();
         builder.Property(e => e.AutorizadoPorNombre).HasMaxLength(ExcepcionRequisito.LongitudMaximaAutorizador).IsRequired();
-        builder.Property(e => e.AutorizadoPorCargo).HasMaxLength(ExcepcionRequisito.LongitudMaximaAutorizador);
+        // Por el campo: las dos columnas siguen sin admitir nulo, y la propiedad traduce los valores que dicen «sin respaldo».
+        builder.Property(e => e.AutorizadoPorCargo).HasField("_autorizadoPorCargo").UsePropertyAccessMode(PropertyAccessMode.Field)
+            .HasMaxLength(ExcepcionRequisito.LongitudMaximaAutorizador).IsRequired();
+        builder.Property(e => e.DocumentoRespaldoId).HasField("_documentoRespaldoId").UsePropertyAccessMode(PropertyAccessMode.Field)
+            .IsRequired();
 
         builder.HasIndex(e => new { e.TenantId, e.ContratoAccesoId, e.RequisitoId });
         builder.HasIndex(e => new { e.TenantId, e.RequisitoId });
+        builder.HasIndex(e => new { e.TenantId, e.DocumentoRespaldoId });
 
         builder.HasOne<ContratoAcceso>().WithMany()
             .HasForeignKey(e => new { e.TenantId, e.ContratoAccesoId })
@@ -50,10 +57,6 @@ public class ExcepcionRequisitoConfiguration : IEntityTypeConfiguration<Excepcio
         builder.HasOne<RequisitoPlantilla>().WithMany()
             .HasForeignKey(e => new { e.TenantId, e.RequisitoId })
             .HasPrincipalKey(r => new { r.TenantId, r.Id })
-            .OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<Documento>().WithMany()
-            .HasForeignKey(e => new { e.TenantId, e.DocumentoRespaldoId })
-            .HasPrincipalKey(d => new { d.TenantId, d.Id })
             .OnDelete(DeleteBehavior.Restrict);
 
         // Filtro global (soft delete + tenant) centralizado en CaeManagerDbContext.OnModelCreating.

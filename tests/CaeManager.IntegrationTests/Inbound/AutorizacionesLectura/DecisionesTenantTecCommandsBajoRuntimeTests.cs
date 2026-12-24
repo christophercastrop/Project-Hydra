@@ -13,6 +13,7 @@ using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAvisos
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RetirarTrabajadorContratoAcceso;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants;
+using CaeManager.Application.Trabajadores.Commands.RestaurarTrabajador;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
@@ -632,6 +633,37 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         primera.EsExitoso.Should().BeTrue();
         (await segunda!).Error.Codigo.Should().Be("DecisionesTenantTec.LimiteAlcanzado");
         (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(1);
+    }
+
+    /// <summary>Un Trabajador eliminado deja libre su plaza: si otro la ocupa, no vuelve hasta que quede una.</summary>
+    [Fact]
+    public async Task Restaurar_un_Trabajador_no_supera_el_limite()
+    {
+        await FijarLimitesAsync(_pendiente, porEmpresa: 1, porSubcontratista: null);
+        var (bea, _, _, _) = await CrearTrabajadoresConSubcontratistasAsync();
+        (await AsignarAsync(_ana)).EsExitoso.Should().BeTrue();
+        await using (var contexto = Contexto(_tec.Id))
+        {
+            (await contexto.Trabajadores.SingleAsync(t => t.Id == _ana)).MarcarComoEliminado(_usuarioTec);
+            await contexto.SaveChangesAsync();
+        }
+        (await AsignarAsync(bea)).EsExitoso.Should().BeTrue();
+
+        (await RestaurarAsync()).Error.Codigo.Should().Be("Trabajador.SinPlazaAlRestaurar");
+        await using (var contexto = Contexto(_tec.Id))
+            (await contexto.Trabajadores.IgnoreQueryFilters().SingleAsync(t => t.Id == _ana)).EstaEliminado.Should().BeTrue();
+
+        await FijarLimitesAsync(_pendiente, porEmpresa: 2, porSubcontratista: null);
+        (await RestaurarAsync()).EsExitoso.Should().BeTrue();
+
+        async Task<Result> RestaurarAsync()
+        {
+            await using var contexto = Contexto(_tec.Id, _usuarioTec);
+            return await new RestaurarTrabajadorCommandHandler(contexto, new TenantActualAmbiental { TenantId = _tec.Id },
+                new AlcanceDatosServiceFalso(), new CatalogoTrabajadoresEmpresaRepository(contexto), contexto,
+                new TransaccionDeComando(contexto), contexto, new LectorContratosVinculadosTecEnBase(contexto))
+                .Handle(new RestaurarTrabajadorCommand(_ana), default);
+        }
     }
 
     private Task<CaeManager.Domain.Common.Result<Guid>> AsignarAsync(Guid trabajador) => EjecutarAsync(_tec.Id, _usuarioTec, p =>

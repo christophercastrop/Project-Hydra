@@ -240,7 +240,9 @@ public class DelegacionYOficioEmpresaRlsTests : IAsyncLifetime
         await using var contexto = CrearContexto(_tenantA);
         var handler = new Application.Trabajadores.Commands.RestaurarTrabajador.RestaurarTrabajadorCommandHandler(
             contexto, new TenantActualAmbiental { TenantId = _tenantA }, new AlcanceDatosServiceFalso(),
-            new Infrastructure.Persistence.Repositories.CatalogoTrabajadoresEmpresaRepository(contexto), contexto);
+            new Infrastructure.Persistence.Repositories.CatalogoTrabajadoresEmpresaRepository(contexto), contexto,
+            new Infrastructure.Persistence.TransaccionDeComando(contexto), contexto,
+            new Infrastructure.Inbound.Autorizacion.LectorContratosVinculadosTecEnBase(contexto));
 
         (await handler.Handle(new(trabajadorId), CancellationToken.None)).EsExitoso.Should().BeTrue();
 

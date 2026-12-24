@@ -87,7 +87,8 @@ public class CrearContratoAccesoAlcanceContratistaTests
                 new RetirarConFechaCommandsTests.ActividadesFalsas(), TimeProvider.System,
                 new SinRiesgosDeOrigen(), new ActorAuditoriaFijoFalso(), new Common.AlcanceMemoizadoFalso(alcance), requisitos: null!)
             .Handle((ajustar ?? (c => c))(new CrearContratoAccesoCommand(_clienteA.Id, _centroDeA.Id, contratista.Id, Inicio, null, null,
-                ContactoNombre: "Javier Lacasa Pérez", ContactoCorreo: "administracion@contratista.example") { Nombre = nombre }), CancellationToken.None);
+                ContactoNombre: "Javier Lacasa Pérez", ContactoCorreo: "administracion@contratista.example")
+            { Nombre = nombre }), CancellationToken.None);
 
     private void DebeRechazarseSinNombrarla(Result<Guid> resultado, Empresa contratista)
     {

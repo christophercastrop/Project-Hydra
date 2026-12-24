@@ -105,7 +105,8 @@ public sealed class EnvioContratoAccesoPantallaTests : BunitContext
         await PulsarAsync("Dar de alta contrato");
 
         var condiciones = new CondicionesContratoAccesoDatos(TipoContratoAcceso.Recurrente, PropiaActividadContrato.Si,
-            NivelMaxSubcontrata: 2, CupoTrabajadores: 12, CupoSubcontratas: 4, MotivoCupo: "Aforo") { CupoTrabajadoresSubcontratista = 3 };
+            NivelMaxSubcontrata: 2, CupoTrabajadores: 12, CupoSubcontratas: 4, MotivoCupo: "Aforo")
+        { CupoTrabajadoresSubcontratista = 3 };
         mediador.Enviadas.OfType<CrearContratoAccesoCommand>().Should().ContainSingle().Which.Should().BeEquivalentTo(
             new CrearContratoAccesoCommand(clienteEmpresarial, centro, empresaContratista, inicio, fin, "Turno de tarde", condiciones,
                 ContactoNombre: "Javier Lacasa Pérez", ContactoCorreo: "administracion@montajessur.example")

@@ -10940,9 +10940,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         {
                             t.HasCheckConstraint("CK_DecisionRevalidacion_Nivel", "\"HuellaNivelSha256\" ~ '^[0-9a-f]{64}$'");
 
-                            t.HasCheckConstraint("CK_DecisionRevalidacion_Rechazo", "(\"Tipo\" = 'Validado' AND \"CausaRechazo\" IS NULL AND \"MotivoRechazo\" IS NULL)\r\nOR (\"Tipo\" = 'Rechazado' AND \"CausaRechazo\" IS NOT NULL AND \"CausaRechazo\" IN\r\n    ('Ilegible','DocumentoEquivocado','DatosErroneos','CaducadoAlPresentar','FaltaFirmaOSello','FormatoNoAdmitido','Otro','Incompleto')\r\n    AND \"MotivoRechazo\" IS NOT NULL AND \"MotivoRechazo\" ~ '[^[:space:]\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]')");
+                            t.HasCheckConstraint("CK_DecisionRevalidacion_Rechazo", "(\"Tipo\" = 'Validado' AND \"CausaRechazo\" IS NULL AND \"MotivoRechazo\" IS NULL)\nOR (\"Tipo\" = 'Rechazado' AND \"CausaRechazo\" IS NOT NULL AND \"CausaRechazo\" IN\n    ('Ilegible','DocumentoEquivocado','DatosErroneos','CaducadoAlPresentar','FaltaFirmaOSello','FormatoNoAdmitido','Otro','Incompleto')\n    AND \"MotivoRechazo\" IS NOT NULL AND \"MotivoRechazo\" ~ '[^[:space:]\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]')");
 
-                            t.HasCheckConstraint("CK_DecisionRevalidacion_Ventana", "\"EfectivoDesdeUtc\" = \"RegistradoEnUtc\" + interval '10 seconds' AND (\r\n    (\"Estado\" = 'EnVentana' AND \"CerradaEnUtc\" IS NULL AND \"CerradaPorUsuarioId\" IS NULL)\r\n    OR (\"CerradaEnUtc\" IS NOT NULL AND \"CerradaPorUsuarioId\" IS NOT NULL AND (\r\n        (\"Estado\" = 'Deshecho' AND \"CerradaPorUsuarioId\" = \"RegistradoPorUsuarioId\"\r\n            AND \"CerradaEnUtc\" BETWEEN \"RegistradoEnUtc\" AND \"EfectivoDesdeUtc\")\r\n        OR (\"Estado\" IN ('Materializado', 'Descartado') AND \"CerradaEnUtc\" > \"EfectivoDesdeUtc\"))))");
+                            t.HasCheckConstraint("CK_DecisionRevalidacion_Ventana", "\"EfectivoDesdeUtc\" = \"RegistradoEnUtc\" + interval '10 seconds' AND (\n    (\"Estado\" = 'EnVentana' AND \"CerradaEnUtc\" IS NULL AND \"CerradaPorUsuarioId\" IS NULL)\n    OR (\"CerradaEnUtc\" IS NOT NULL AND \"CerradaPorUsuarioId\" IS NOT NULL AND (\n        (\"Estado\" = 'Deshecho' AND \"CerradaPorUsuarioId\" = \"RegistradoPorUsuarioId\"\n            AND \"CerradaEnUtc\" BETWEEN \"RegistradoEnUtc\" AND \"EfectivoDesdeUtc\")\n        OR (\"Estado\" IN ('Materializado', 'Descartado') AND \"CerradaEnUtc\" > \"EfectivoDesdeUtc\"))))");
                         });
                 });
 
@@ -11233,7 +11233,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.ToTable("RevalidacionesRequisitoInbound", null, t =>
                         {
-                            t.HasCheckConstraint("CK_Revalidacion_Original", "\"TenantOrigenId\" <> \"TenantId\" AND \"HuellaSha256\" ~ '^[0-9a-f]{64}$'\r\nAND (\"FechaVencimiento\" IS NULL OR \"FechaVencimiento\" >= \"FechaEmision\")\r\nAND \"RevisionId\" <> '00000000-0000-0000-0000-000000000000'::uuid\r\nAND \"VersionEvidencia\" <> '00000000-0000-0000-0000-000000000000'::uuid");
+                            t.HasCheckConstraint("CK_Revalidacion_Original", "\"TenantOrigenId\" <> \"TenantId\" AND \"HuellaSha256\" ~ '^[0-9a-f]{64}$'\nAND (\"FechaVencimiento\" IS NULL OR \"FechaVencimiento\" >= \"FechaEmision\")\nAND \"RevisionId\" <> '00000000-0000-0000-0000-000000000000'::uuid\nAND \"VersionEvidencia\" <> '00000000-0000-0000-0000-000000000000'::uuid");
                         });
                 });
 
@@ -12161,6 +12161,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<string>("AutorizadoPorCargo")
+                        .IsRequired()
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
 
@@ -12176,6 +12177,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid?>("DocumentoRespaldoId")
+                        .IsRequired()
                         .HasColumnType("uuid");
 
                     b.Property<DateTime?>("EliminadoEnUtc")
@@ -12229,7 +12231,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.ToTable("ExcepcionesRequisito", null, t =>
                         {
-                            t.HasCheckConstraint("CK_ExcepcionesRequisito_CargoConRespaldo", "(\"AutorizadoPorCargo\" IS NULL) = (\"DocumentoRespaldoId\" IS NULL)");
+                            t.HasCheckConstraint("CK_ExcepcionesRequisito_CargoConRespaldo", "\"DocumentoRespaldoId\" <> '00000000-0000-0000-0000-000000000000' OR \"AutorizadoPorCargo\" = 'Sin indicar'");
 
                             t.HasCheckConstraint("CK_ExcepcionesRequisito_NuncaN1", "\"NivelOrigenRequisito\" IN ('N2', 'N3')");
 
@@ -18452,12 +18454,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
-
-                    b.HasOne("CaeManager.Domain.Documentos.Documento", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId", "DocumentoRespaldoId")
-                        .HasPrincipalKey("TenantId", "Id")
-                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("CaeManager.Domain.Inbound.Requisitos.RequisitoPlantilla", null)
                         .WithMany()

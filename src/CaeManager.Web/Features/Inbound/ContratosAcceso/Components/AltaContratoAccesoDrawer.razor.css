@@ -12,6 +12,11 @@
 .aca-bloque { display: flex; flex-direction: column; gap: var(--space-4); }
 .aca-grupo { min-width: 0; margin: 0; padding: 0; border: 0; }
 .aca-grupo legend { margin-bottom: var(--space-2); padding: 0; font: var(--font-label-md); }
+.aca-opciones { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.aca-opciones label { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: 0 var(--space-3); border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); cursor: pointer; }
+.aca-opciones input { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--color-primario-fondo); }
+.aca-opciones label:has(input:checked) { border-color: var(--color-primary-400); background-color: var(--color-primary-50); color: var(--color-primary-700); }
+.aca-opciones label:focus-within { outline: 2px solid var(--color-primary-500); outline-offset: 2px; }
 .aca-dos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); align-items: start; }
 
 @media (max-width: 640px) {

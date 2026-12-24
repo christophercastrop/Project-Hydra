@@ -332,7 +332,8 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     {
         var primero = Contrato(fin: new DateOnly(2099, 12, 31)) with { ContratoGeneralId = ContratoId };
         var segundo = Contrato(fin: new DateOnly(2099, 12, 31), id: Guid.NewGuid(), vinculado: segundaVinculada)
-            with { ContratoGeneralId = ContratoId, EmpresaContratistaId = EmpresaNuevaId };
+            with
+        { ContratoGeneralId = ContratoId, EmpresaContratistaId = EmpresaNuevaId };
         return (primero, segundo);
     }
 
@@ -1657,7 +1658,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     public async Task Sin_Centro_ni_fecha_de_inicio_no_se_llega_a_los_requisitos()
     {
         var cut = await AbrirAltaAsync();
-        await cut.Find(".drawer-superposicion select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
+        await ElegirEmpresaDelAltaAsync(cut, EmpresaId);
         await EscribirContactoAsync(cut, 0, "Ana Pérez");
         await EscribirContactoAsync(cut, 1, "ana@example.com");
         await BotonPie(cut, "Continuar al contrato").ClickAsync(new MouseEventArgs());
@@ -1666,6 +1667,18 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
         cut.Markup.Should().Contain("Elige al menos un Centro.").And.Contain("Escribe una fecha: dd/mm/aaaa.");
         cut.FindAll("[data-pieza=requisitos-del-alta]").Should().BeEmpty();
+    }
+
+    private static async Task ElegirEmpresaDelAltaAsync(IRenderedComponent<ContratosAccesoLista> cut, Guid empresaId)
+    {
+        await cut.Find(".drawer-superposicion .csa-disparador").ClickAsync(new MouseEventArgs());
+        await cut.Find($".drawer-superposicion li[role=option][data-valor='{empresaId}']").ClickAsync(new MouseEventArgs());
+    }
+
+    private static async Task<IReadOnlyList<string>> EmpresasDelAltaAsync(IRenderedComponent<ContratosAccesoLista> cut)
+    {
+        await cut.Find(".drawer-superposicion .csa-disparador").ClickAsync(new MouseEventArgs());
+        return [.. cut.FindAll(".drawer-superposicion li[role=option] .csa-texto").Select(o => string.Join(' ', o.TextContent.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)))];
     }
 
     private async Task<IRenderedComponent<ContratosAccesoLista>> AbrirAltaAsync(MediadorDePrueba? mediador = null)
@@ -1717,8 +1730,9 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     {
         var cut = await AbrirAltaAsync();
 
-        cut.FindAll("select option").Select(o => o.TextContent.Trim())
-            .Should().Equal("Elige una Empresa contratista", "Montajes Moncayo S.L. (B12345674)");
+        cut.Find(".drawer-superposicion .csa-disparador").TextContent.Trim().Should().Be("Elige una Empresa contratista");
+        (await EmpresasDelAltaAsync(cut)).Should().Equal("Montajes Moncayo S.L. B12345674");
+        await cut.Find(".drawer-superposicion .csa-disparador").ClickAsync(new MouseEventArgs());
         cut.FindAll("[data-pieza=alta-empresa-contratista]").Should().BeEmpty("se abre a petición");
         await cut.Find("[data-pieza=abrir-alta-empresa] button").ClickAsync(new MouseEventArgs());
         var alta = cut.Find("[data-pieza=alta-empresa-contratista]");
@@ -1751,7 +1765,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     // Empresa contratista y contacto en el paso 1; Centro y fecha de inicio en el paso 2. Deja el cajón en el paso 2.
     private static async Task RellenarAltaAsync(IRenderedComponent<ContratosAccesoLista> cut, string nombre, string correo)
     {
-        await cut.Find(".drawer-superposicion select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
+        await ElegirEmpresaDelAltaAsync(cut, EmpresaId);
         if (nombre.Length > 0)
             await EscribirContactoAsync(cut, 0, nombre);
         if (correo.Length > 0)
@@ -1770,7 +1784,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     public async Task Sin_el_contacto_entero_y_valido_no_se_pasa_del_paso_1(string nombre, string correo)
     {
         var cut = await AbrirAltaAsync();
-        await cut.Find(".drawer-superposicion select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
+        await ElegirEmpresaDelAltaAsync(cut, EmpresaId);
         await EscribirContactoAsync(cut, 0, nombre);
         await EscribirContactoAsync(cut, 1, correo);
 
@@ -2053,7 +2067,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
             ],
         };
         var cut = await AbrirAltaAsync(mediador);
-        await cut.Find(".drawer-superposicion select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
+        await ElegirEmpresaDelAltaAsync(cut, EmpresaId);
         await EscribirContactoAsync(cut, 0, "Javier Lacasa Pérez");
         await EscribirContactoAsync(cut, 1, "administracion@montajesmoncayo.example");
 
@@ -2086,7 +2100,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
                 new EmpresaContratistaDadaDeAlta(EmpresaNuevaId, "Andamios Aragón S.L.", "B10380186", Reutilizada: reutilizada)),
         };
         var cut = await AbrirAltaAsync(mediador);
-        await cut.Find(".drawer-superposicion select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
+        await ElegirEmpresaDelAltaAsync(cut, EmpresaId);
         await EscribirContactoAsync(cut, 0, "Javier Lacasa Pérez");
         await EscribirContactoAsync(cut, 1, "administracion@montajesmoncayo.example");
 
@@ -2111,7 +2125,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         await EscribirContactoAsync(cut, 0, "Javier Lacasa Pérez");
         await EscribirContactoAsync(cut, 1, "administracion@montajesmoncayo.example");
 
-        await cut.Find(".drawer-superposicion select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
+        await ElegirEmpresaDelAltaAsync(cut, EmpresaId);
         await CompletarPaso2Async(cut);
         await DarDeAltaAsync(cut);
 
@@ -2197,9 +2211,8 @@ public partial class ContratosAccesoPantallasTests : BunitContext
             .Which.Should().Be(new DarDeAltaEmpresaContratistaCommand("B10380186", "Andamios Aragón S.L."));
 
         await BotonPie(cut, "Volver al paso anterior").ClickAsync(new MouseEventArgs());
-        cut.Find("select").GetAttribute("value").Should().Be(EmpresaNuevaId.ToString());
-        cut.FindAll("select option").Select(o => o.TextContent.Trim()).Should().Equal(
-            "Elige una Empresa contratista", "Andamios Aragón S.L. (B10380186)", "Montajes Moncayo S.L. (B12345674)");
+        cut.Find(".drawer-superposicion .csa-disparador").TextContent.Trim().Should().Be("Andamios Aragón S.L.");
+        (await EmpresasDelAltaAsync(cut)).Should().Equal("Andamios Aragón S.L. B10380186", "Montajes Moncayo S.L. B12345674");
         cut.FindAll("[data-pieza=alta-empresa-contratista]").Should().BeEmpty("tras el alta el formulario se cierra");
     }
 
@@ -2396,7 +2409,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
             EsperaCotejo = (CifQueYaUsaTalveg, espera),
         };
         var cut = await AbrirAltaAsync(mediador);
-        await cut.Find(".drawer-superposicion select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
+        await ElegirEmpresaDelAltaAsync(cut, EmpresaId);
 
         var enVuelo = EscribirEnAltaEmpresaAsync(cut, 0, CifQueYaUsaTalveg);
         EsperarCotejosEnviados(mediador, 1);
@@ -2472,7 +2485,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     public async Task Salir_del_paso_1_con_una_Empresa_contratista_escrita_sin_dar_de_alta_avisa_y_no_cambia_de_paso()
     {
         var cut = await AbrirAltaAsync();
-        await cut.Find(".drawer-superposicion select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
+        await ElegirEmpresaDelAltaAsync(cut, EmpresaId);
         await EscribirContactoAsync(cut, 0, "Ana Pérez");
         await EscribirContactoAsync(cut, 1, "ana@example.com");
         await EscribirEmpresaNuevaAsync(cut);
@@ -2495,7 +2508,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     public async Task Salir_del_paso_1_sin_nada_escrito_en_el_alta_de_Empresa_contratista_no_avisa()
     {
         var cut = await AbrirAltaAsync();
-        await cut.Find(".drawer-superposicion select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
+        await ElegirEmpresaDelAltaAsync(cut, EmpresaId);
         await EscribirContactoAsync(cut, 0, "Ana Pérez");
         await EscribirContactoAsync(cut, 1, "ana@example.com");
 
@@ -2510,7 +2523,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     {
         var espera = new TaskCompletionSource();
         var cut = await AbrirAltaAsync(new MediadorDePrueba { EsperaAltaEmpresa = espera });
-        await cut.Find(".drawer-superposicion select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
+        await ElegirEmpresaDelAltaAsync(cut, EmpresaId);
         await EscribirContactoAsync(cut, 0, "Ana Pérez");
         await EscribirContactoAsync(cut, 1, "ana@example.com");
         await EscribirEmpresaNuevaAsync(cut);
@@ -2545,7 +2558,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     public async Task El_alta_ofrece_niveles_de_0_a_5_y_propone_el_3()
     {
         var cut = await AbrirAltaAsync();
-        await cut.Find(".drawer-superposicion select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
+        await ElegirEmpresaDelAltaAsync(cut, EmpresaId);
         await EscribirContactoAsync(cut, 0, "Ana Pérez");
         await EscribirContactoAsync(cut, 1, "ana@example.com");
         await BotonPie(cut, "Continuar al contrato").ClickAsync(new MouseEventArgs());

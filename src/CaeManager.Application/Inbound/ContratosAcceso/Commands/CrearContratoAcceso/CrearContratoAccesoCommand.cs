@@ -205,7 +205,8 @@ public class CrearContratoAccesoCommandHandler(
         Result<Guid> RechazarCentro(Error error) => Result.Fallo<Guid>(indiceEnGrupo is { } indice
             ? CrearContratosAccesoCommand.FalloEnCentro(indice, error) : error);
 
-        if (!await ContratoAccesoAutorizacion.VisibleAsync(request.ClienteEmpresarialId, alcanceDatos, cancellationToken))
+        // Dar de alta es gestionar: verlo no basta, y el Centro tiene que estar también al alcance de quien lo pide.
+        if (!await ContratoAccesoAutorizacion.GestionableAsync(request.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo<Guid>(noEncontrado);
 
         var centro = await centrosContext.Centros
@@ -224,6 +225,9 @@ public class CrearContratoAccesoCommandHandler(
             return RechazarCentro(Error.Crear(
                 "ContratoAcceso.CentroNoPerteneceACliente", "Este Centro de trabajo no pertenece al Cliente seleccionado."));
         }
+
+        if (!await alcanceDatos.CentroVisibleAsync(request.CentroId, cancellationToken))
+            return RechazarCentro(noEncontrado);
 
         // La Empresa contratista debe cumplir B-06 aunque figure en el selector por A-2 (DECISION_LOG, 2026-12-12).
         // Además del filtro global y la RLS, se comprueba el Tenant propietario. Sin él se deniega el alta.
@@ -329,7 +333,8 @@ public class CrearContratoAccesoCommandHandler(
             repositorio.Agregar(contrato);
             try
             {
-                await unitOfWork.SaveChangesAsync(cancellationToken);
+                if (await ContratoGeneral.GuardarAsync(contrato, unitOfWork, cancellationToken) is { } choque)
+                    return RechazarCentro(choque);
             }
             catch (DbUpdateException ex) when (SeleccionRiesgosContrato.CatalogoRetirado(ex))
             {
@@ -379,12 +384,10 @@ public class CrearContratoAccesoCommandHandler(
         {
             if (string.IsNullOrWhiteSpace(alta.Nombre))
             {
-                var hoy = DiaDeNegocio.De(reloj.GetUtcNow());
-                if (await contratosContext.ContratosAcceso.AnyAsync(c => c.CentroId == alta.CentroId
-                        && c.EmpresaContratistaId == alta.EmpresaContratistaId && c.FechaCierreReal == null
-                        && (c.Estado == EstadoContratoAcceso.PendienteDeConfirmar || c.Estado == EstadoContratoAcceso.Activo
-                            || c.Estado == EstadoContratoAcceso.Suspendido)
-                        && (c.FechaFin == null || c.FechaFin >= hoy), ct))
+                // Con el Centro bloqueado, de dos altas a la vez sin nombre la segunda ya ve la primera.
+                await repositorio.BloquearVigenciaDelCentroAsync(alta.CentroId, ct);
+                if (await ContratoGeneral.HayOtroVigenteAsync(contratosContext.ContratosAcceso, alta.CentroId,
+                        alta.EmpresaContratistaId, null, DiaDeNegocio.De(reloj.GetUtcNow()), ct))
                     return Result.Fallo<ContratoAcceso>(ContratoAccesoErrores.NombreObligatorio);
             }
             return Result.Exito(ContratoAcceso.Crear(alta.ClienteEmpresarialId, alta.CentroId, alta.EmpresaContratistaId,

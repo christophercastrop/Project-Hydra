@@ -28,13 +28,8 @@
         else
         {
             <div>
-                <CampoSelect Etiqueta="@Textos["AltaEmpresaEtiqueta"]" Valor="@_empresaId" ValorChanged="v => { ElegirEmpresa(v); _errores.Remove(CampoEmpresa); }">
-                    <option value="">@Textos["AltaEmpresaElegir"]</option>
-                    @foreach (var empresa in _empresas)
-                    {
-                        <option value="@empresa.Id">@Textos["AltaEmpresaOpcion", empresa.RazonSocial, empresa.Cif ?? "—"]</option>
-                    }
-                </CampoSelect>
+                <CampoSelectAvanzado Etiqueta="@Textos["AltaEmpresaEtiqueta"]" Marcador="@Textos["AltaEmpresaElegir"]" Buscable="true"
+                                     Opciones="OpcionesEmpresa" Valor="@_empresaId" ValorChanged="v => { ElegirEmpresa(v); _errores.Remove(CampoEmpresa); }" />
                 @if (ErrorDe(CampoEmpresa) is { } errorEmpresa)
                 {
                     <p class="campo-mensaje-error" aria-live="polite">@errorEmpresa</p>
@@ -151,12 +146,12 @@
                 var esPropio = _propios.Contains(centro.Id);
                 <fieldset class="aca-grupo" data-pieza="contrato-general-del-centro" @key="centro.Id">
                     <legend>@Textos["AltaGeneralTitulo", centro.Nombre]</legend>
-                    <div class="lista-seleccion-multiple">
-                        <label class="campo-checkbox">
+                    <div class="aca-opciones">
+                        <label>
                             <input type="radio" name="@($"alta-general-{centro.Id}")" data-general="asignar" checked="@(!esPropio)" @onchange="() => ElegirPropio(centro.Id, false)" />
                             @Textos["AltaGeneralAsignar"]
                         </label>
-                        <label class="campo-checkbox">
+                        <label>
                             <input type="radio" name="@($"alta-general-{centro.Id}")" data-general="propio" checked="@esPropio" @onchange="() => ElegirPropio(centro.Id, true)" />
                             @Textos["AltaGeneralPropio"]
                         </label>
@@ -191,11 +186,11 @@
 
             <fieldset class="aca-grupo">
                 <legend>@Textos["AltaTipoContrato"]</legend>
-                <div class="lista-seleccion-multiple lista-seleccion-multiple-natural">
+                <div class="aca-opciones">
                     @foreach (var tipo in ContratoAccesoUi.Tipos)
                     {
                         var valor = tipo.ToString();
-                        <label class="campo-checkbox">
+                        <label>
                             <input type="radio" name="alta-tipo" checked="@(_tipo == valor)" @onchange="() => _tipo = valor" />
                             @Textos[ContratoAccesoUi.ClaveTipo(tipo)]
                         </label>
@@ -207,7 +202,7 @@
                 <CampoFecha Etiqueta="@Textos["AltaInicio"]" Valor="_inicio" ValorChanged="v => { _inicio = v; _errores.Remove(CampoInicio); }"
                             NoValido="_inicioNoValido" NoValidoChanged="v => _inicioNoValido = v" MensajeError="@ErrorDe(CampoInicio)" />
                 <div>
-                    <CampoFecha Etiqueta="@Textos["AltaFin"]" Valor="_fin" ValorChanged="v => { _fin = v; _errores.Remove(CampoFin); }"
+                    <CampoFecha Etiqueta="@Textos["AltaFinOpcional"]" Valor="_fin" ValorChanged="v => { _fin = v; _errores.Remove(CampoFin); }"
                                 NoValido="_finNoValido" NoValidoChanged="v => _finNoValido = v" Minimo="_inicio" MensajeError="@ErrorDe(CampoFin)" />
                     <p class="inbound-secundario">@Textos["AltaFinAyuda"]</p>
                 </div>
@@ -257,11 +252,11 @@
                     <p class="inbound-aviso" data-pieza="aviso-subcontratas"><InsigniaProximamente /> <strong>@Textos["AltaSubcontratas"]</strong> @Textos["AltaSubcontratasAviso"]</p>
                     <fieldset class="aca-grupo">
                         <legend>@Textos["AltaPropiaActividad"]</legend>
-                        <div class="lista-seleccion-multiple">
+                        <div class="aca-opciones">
                             @foreach (var valor in ContratoAccesoUi.PropiasActividad)
                             {
                                 var nombre = valor.ToString();
-                                <label class="campo-checkbox">
+                                <label>
                                     <input type="radio" name="alta-propia" checked="@(_propiaActividad == nombre)" @onchange="() => _propiaActividad = nombre" />
                                     @Textos[ContratoAccesoUi.ClavePropiaActividad(valor)]
                                 </label>
