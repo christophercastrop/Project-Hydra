@@ -122,6 +122,9 @@
             _contexto = contexto;
         }
 
+        // Sin la línea contratada el menú no ofrece la sección y el servidor niega sus pantallas: tampoco hay panel.
+        if (!contexto.LineaInboundVigente) return null;
+
         var seccion = CatalogoSeccionesMenu.Resolver(ruta, pestana, contexto);
         if (seccion is null || !seccion.Pestanas.Any(v => v.Activa && v.Pestana.Ruta.Equals(ruta, StringComparison.OrdinalIgnoreCase)))
             return null;

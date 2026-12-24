@@ -1,5 +1,7 @@
 using System.Security.Claims;
 using Bunit;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
+using CaeManager.Web.Features.Inbound;
 using CaeManager.Application.Common;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.Layout;
@@ -14,9 +16,10 @@ namespace CaeManager.Web.Tests;
 /// <summary>El panel lateral de «Configuración»: dónde se pinta, qué apartados ofrece y cuál marca.</summary>
 public class PanelConfiguracionTests : BunitContext
 {
-    private IRenderedComponent<PanelConfiguracion> Pintar(string ruta, string rol, ICurrentUserService? usuario = null)
+    private IRenderedComponent<PanelConfiguracion> Pintar(string ruta, string rol, ICurrentUserService? usuario = null, bool linea = true)
     {
         Services.AddLocalization();
+        Services.AddSingleton<ILineaInboundVigente>(new Linea(linea));
         if (usuario is not null)
             Services.AddSingleton(usuario);
         Services.GetRequiredService<NavigationManager>().NavigateTo(ruta);
@@ -103,6 +106,15 @@ public class PanelConfiguracionTests : BunitContext
         Renderer.UnhandledException.IsCompleted.Should().BeFalse();
         alertas.Capturadas.Should().ContainSingle().Which.Message.Should().Be("sin sesión");
     }
+
+    private sealed class Linea(bool vigente) : ILineaInboundVigente
+    {
+        public Task<bool> EstaVigenteAsync(CancellationToken cancellationToken = default) => Task.FromResult(vigente);
+    }
+
+    [Fact]
+    public void Sin_la_linea_contratada_no_hay_panel() =>
+        Pintar("inbound/contratos", Roles.GestorCae, linea: false).FindAll("[data-testid=panel-configuracion]").Should().BeEmpty();
 
     private sealed class AlertasContadas : IAlertaOperativa
     {
