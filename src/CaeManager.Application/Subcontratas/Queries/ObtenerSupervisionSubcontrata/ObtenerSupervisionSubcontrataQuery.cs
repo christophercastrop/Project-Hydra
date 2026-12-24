@@ -50,7 +50,8 @@ public record SupervisionSubcontrataDto(
     IReadOnlyList<CentroSeleccionableDto> CentrosSeleccionables);
 
 public record SupervisionCentroDto(
-    Guid CentroId, string CentroNombre, string ClienteRazonSocial, IReadOnlyList<SupervisionTipoDto> Tipos);
+    Guid CentroId, string CentroNombre, string ClienteRazonSocial, IReadOnlyList<SupervisionTipoDto> Tipos,
+    bool FaltaVinculoConElCliente = false);
 
 public record SupervisionTipoDto(
     Guid TipoDocumentoId,

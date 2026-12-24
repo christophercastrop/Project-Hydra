@@ -286,6 +286,23 @@ public class VistaRecordadaEnListadosTests : BunitContext
         Ultima<ObtenerEmpresasQuery>().Should().Match<ObtenerEmpresasQuery>(q => q.Busqueda == null && q.EstadoDocumental == "Vencido" && q.Pagina == 1);
     }
 
+    /// <summary>La vista recordada conserva cada valor que ofrece la franja de estado de Empresas.</summary>
+    [Theory]
+    [InlineData("Vencido")]
+    [InlineData("Faltante")]
+    [InlineData("Urgente,Proximo")]
+    [InlineData("SinConfirmar")]
+    [InlineData("Vigente,SinCaducidad")]
+    public void Empresas_la_vista_recordada_conserva_cada_valor_de_la_franja(string estado)
+    {
+        var recordada = ConVistaRecordada(PantallasConVistaRecordada.Empresas, ("estado", estado));
+
+        var cut = Renderizar<Empresas>("empresas");
+
+        LaUrlQuedaCon(cut, PantallasConVistaRecordada.Empresas, recordada);
+        Ultima<ObtenerEmpresasQuery>().EstadoDocumental.Should().Be(estado);
+    }
+
     [Fact]
     public async Task Empresas_restablecer_vista_limpia_la_url_y_olvida()
     {

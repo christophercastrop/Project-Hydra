@@ -335,6 +335,20 @@ public partial class Vehiculo360PaginaTests : BunitContext
         return (id, mediador);
     }
 
+    [Fact]
+    public void Con_la_Empresa_eliminada_la_ficha_la_nombra_sin_enlace()
+    {
+        var empresaId = Guid.NewGuid();
+        var (id, mediador) = CamionGrua(empresaId);
+        mediador.Detalles[id] = mediador.Detalles[id] with { EmpleadorNombre = "Empresa eliminada", EmpleadorEliminado = true };
+        Registrar(mediador);
+
+        var cut = Renderizar(id);
+
+        cut.Find(".cabecera-identidad").TextContent.Should().Contain("Empresa eliminada");
+        cut.FindAll($"a[href='/empresas/{empresaId}']").Should().BeEmpty("la ficha de una Empresa eliminada no abre");
+    }
+
     private static List<string> Textos(IEnumerable<IElement> elementos) =>
         elementos.Select(e => e.TextContent.Trim()).ToList();
 

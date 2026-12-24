@@ -64,7 +64,7 @@ internal static class FotoDeAcceso
         Func<Guid, string> centro, Func<Guid, string> trabajador, Func<Guid, string> empresa, Func<Guid, string> tipo)
     {
         var evaluacionDeAcceso = new EvaluacionDeAccesoPorCentroService(c, c, c, c, c, alcance);
-        var filas = await new ObtenerDocumentacionBloqueantePendienteQueryHandler(c, c, c, evaluacionDeAcceso)
+        var filas = await new ObtenerDocumentacionBloqueantePendienteQueryHandler(c, c, c, c, c, evaluacionDeAcceso)
             .Handle(new ObtenerDocumentacionBloqueantePendienteQuery(), CancellationToken.None);
 
         var miTrabajo = filas

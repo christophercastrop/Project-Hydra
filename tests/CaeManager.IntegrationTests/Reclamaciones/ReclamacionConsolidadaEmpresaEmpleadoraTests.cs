@@ -727,7 +727,7 @@ public class ReclamacionConsolidadaEmpresaEmpleadoraTests : IAsyncLifetime
             Mediador = new MediadorDeReclamaciones(
                 new ObtenerLoteReclamacionQueryHandler(c, c, c, c, c, c, c, c, alcance, agenda, PendientesDeReclamacionFabrica.Crear(c, alcance)),
                 new ObtenerLoteReclamacionEmpresaQueryHandler(c, c, c, c, c, alcance, agenda, PendientesDeReclamacionFabrica.Crear(c, alcance)),
-                new ObtenerDocumentacionBloqueantePendienteQueryHandler(c, c, c, new EvaluacionDeAccesoPorCentroService(c, c, c, c, c, alcance)),
+                new ObtenerDocumentacionBloqueantePendienteQueryHandler(c, c, c, c, c, new EvaluacionDeAccesoPorCentroService(c, c, c, c, c, alcance)),
                 conversacionId ?? Guid.NewGuid());
             PendientesDePlataforma = new ObtenerPendientesDeSubirAPlataformaEmpresaQueryHandler(Mediador, alcance, c);
             var servicio = new ReclamacionEmpresaEmpleadoraService(

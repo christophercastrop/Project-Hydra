@@ -50,6 +50,9 @@ public record VehiculoDetalleDto(
     public string? Poliza { get; init; }
     public string? Recibo { get; init; }
     public IReadOnlyList<ConductorVehiculoDto> Conductores { get; init; } = [];
+
+    /// <summary>La Empresa del Vehículo está eliminada: la ficha la nombra así y no enlaza con ella.</summary>
+    public bool EmpleadorEliminado { get; init; }
 }
 
 public record ConductorVehiculoDto(Guid TrabajadorId, string NombreCompleto);

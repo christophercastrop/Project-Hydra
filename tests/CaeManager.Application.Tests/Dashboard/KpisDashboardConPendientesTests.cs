@@ -10,6 +10,7 @@ using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Visitas;
 using FluentAssertions;
 
@@ -192,6 +193,26 @@ public class KpisDashboardConPendientesTests
 
         kpis.DocumentosEmpresaVigentes.Should().Be(1);
         kpis.TienePendientesDocumentales.Should().BeFalse();
+    }
+
+    /// <summary>El voluntario sin actividad en curso está inactivo: no se le cuenta como bloqueado.</summary>
+    [Theory]
+    [InlineData(TipoContratacion.Voluntario, 0)]
+    [InlineData(TipoContratacion.CuentaAjena, 1)]
+    public async Task Un_voluntario_inactivo_no_cuenta_como_trabajador_bloqueado(TipoContratacion contratacion, int bloqueados)
+    {
+        var mundo = new MundoAcreditaciones();
+        var centro = mundo.Centro();
+        var trabajador = mundo.Trabajador();
+        trabajador.CambiarTipoContratacion(contratacion);
+        var tipo = mundo.Tipo(RequisitoDocumental.Si);
+        mundo.TiposDocumentoContexto.ListaTiposDocumentoCentros.Add(
+            new TipoDocumentoCentro(tipo.Id, centro.Id, incluido: true, bloqueaAcceso: true));
+        mundo.Asignacion(trabajador, centro);
+
+        var kpis = await Handler(mundo, new AlcanceDatosServiceFalso()).Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None);
+
+        kpis.TrabajadoresBloqueados.Should().Be(bloqueados);
     }
 
     private static ObtenerKpisDashboardQueryHandler Handler(MundoAcreditaciones mundo, AlcanceDatosServiceFalso alcance,

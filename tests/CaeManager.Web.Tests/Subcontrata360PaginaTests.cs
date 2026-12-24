@@ -994,6 +994,40 @@ public class Subcontrata360PaginaTests : BunitContext
     }
 
     [Fact]
+    public void Sin_vinculo_con_el_Cliente_la_fila_no_ofrece_gestionar_y_lo_explica()
+    {
+        var otroCentroId = Guid.NewGuid();
+        Montar(ajustar: m => m.Supervision = new SupervisionSubcontrataDto(
+            [new SupervisionCentroDto(CentroId, "Almacén Vigo", "Cyberdyne Ibérica S.A.",
+                [new SupervisionTipoDto(Guid.NewGuid(), "Formación Art. 19", Exigido: true, EstadoSupervision.SinVerificar, null)],
+                FaltaVinculoConElCliente: true)],
+            [new CentroSeleccionableDto(otroCentroId, "Nave Lugo", "Tyrell Iberia S.L.")]));
+
+        var cut = Renderizar("?pestana=supervision");
+
+        cut.FindAll(".fila-relacion button").Should().NotContain(b => b.TextContent.Trim() == "Gestionar");
+        cut.Find(".fila-relacion").TextContent.Should()
+            .Contain("Falta vincular la Subcontrata con el Cliente empresarial Cyberdyne Ibérica S.A.");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_formulario_de_verificacion_no_preselecciona_otro_Centro_que_el_pedido(bool pedidoSeleccionable)
+    {
+        var otroCentroId = Guid.NewGuid();
+        Montar();
+        var cut = Render<DrawerVerificacionExternaSubcontrata>(p => p
+            .Add(x => x.SubcontrataId, SubcontrataId)
+            .Add(x => x.CentrosSeleccionables, [new CentroSeleccionableDto(otroCentroId, "Nave Lugo", "Tyrell Iberia S.L.")]));
+
+        await cut.InvokeAsync(() => cut.Instance.AbrirAsync(pedidoSeleccionable ? otroCentroId : Guid.NewGuid()));
+
+        var centro = cut.FindComponents<CampoSelect>().First();
+        centro.Instance.Valor.Should().Be(pedidoSeleccionable ? otroCentroId.ToString() : string.Empty);
+    }
+
+    [Fact]
     public void La_pestana_de_la_URL_que_no_existe_cae_en_Trabajadores()
     {
         Montar();

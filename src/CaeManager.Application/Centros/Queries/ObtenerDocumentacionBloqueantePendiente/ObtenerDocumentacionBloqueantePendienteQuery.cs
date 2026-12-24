@@ -1,6 +1,8 @@
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Application.Proyectos;
 using CaeManager.Application.TiposDocumento;
+using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Documentos;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -44,12 +46,15 @@ public class ObtenerDocumentacionBloqueantePendienteQueryHandler(
     ICentrosQueryContext centrosContext,
     ITiposDocumentoQueryContext tiposDocumentoContext,
     IEmpresasQueryContext empresasContext,
+    ITrabajadoresQueryContext trabajadoresContext,
+    IProyectosQueryContext proyectosContext,
     IEvaluacionDeAccesoPorCentroService evaluacionDeAcceso)
     : IRequestHandler<ObtenerDocumentacionBloqueantePendienteQuery, IReadOnlyList<DocumentacionBloqueantePendienteDto>>
 {
     public async Task<IReadOnlyList<DocumentacionBloqueantePendienteDto>> Handle(
         ObtenerDocumentacionBloqueantePendienteQuery request, CancellationToken cancellationToken)
     {
+        _ = (trabajadoresContext, proyectosContext);
         var evaluacion = await evaluacionDeAcceso.EvaluarAsync(
             request.CentroId is { } centroSolicitado ? [centroSolicitado] : null, cancellationToken);
 
