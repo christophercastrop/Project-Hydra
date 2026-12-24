@@ -101,7 +101,7 @@ public static class CriterioPurgaDocumentos
     private static (DateOnly Corte, DateTime SustituidoAntesDeUtc) Corte(DateOnly hoy, int anios)
     {
         var corte = hoy.AddYears(-anios);
-        return (corte, DiaDeNegocio.InicioEnUtc(corte.AddDays(1)));
+        return (corte, CriterioPurgaTrabajadores.FinDelDiaEnUtc(corte));
     }
 
     private sealed class Fila

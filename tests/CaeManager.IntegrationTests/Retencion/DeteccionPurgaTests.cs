@@ -2,6 +2,7 @@
 using CaeManager.Application.Retencion;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
@@ -152,6 +153,31 @@ public class DeteccionPurgaTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Un_trabajador_contratado_no_se_propone_aunque_terminaran_todas_sus_Asignaciones()
+    {
+        await SembrarTrabajadorAsync(fechaBaja: _hoy.AddYears(-CincoAnios).AddDays(-1), deBajaEnLaEmpresa: false);
+
+        await using var contexto = CrearContexto();
+
+        (await CrearServicio(contexto).DetectarAsync(_hoy)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Un_trabajador_nunca_asignado_se_propone_desde_su_baja_en_la_Empresa()
+    {
+        await SembrarTrabajadorAsync(fechaBaja: _hoy.AddYears(-CincoAnios), conAsignacion: false);
+        await SembrarTrabajadorAsync(fechaBaja: _hoy.AddYears(-CincoAnios).AddDays(1), conAsignacion: false, dni: "87654321X");
+
+        await using var contexto = CrearContexto();
+        await CrearServicio(contexto).DetectarAsync(_hoy);
+
+        var solicitud = await contexto.SolicitudesPurga
+            .SingleAsync(s => s.TipoDato == TipoDatoPurgable.TrabajadoresDadosDeBaja);
+
+        solicitud.RegistrosAfectados.Should().Be(1, "solo uno tiene los cinco años cumplidos");
+    }
+
+    [Fact]
     public async Task Un_trabajador_todavia_de_alta_nunca_se_propone()
     {
         // Mientras dure la relación no hay hito del que contar.
@@ -170,11 +196,14 @@ public class DeteccionPurgaTests : IAsyncLifetime
     /// de retención — un trabajador dado de baja Y eliminado lógicamente (el
     /// caso más claro de "ya no hay relación") no entraba nunca en la purga.
     /// Decisión confirmada por el propietario: las filas EstaEliminado sí
-    /// deben purgarse.
+    /// deben purgarse. El plazo cuenta desde la fecha más tardía, que aquí es
+    /// el envío a la papelera, de hoy: se detecta primero en un día que lo deja
+    /// fuera del corte y después en uno que lo deja dentro.
     /// </summary>
     [Fact]
     public async Task Un_trabajador_de_baja_y_eliminado_logicamente_tambien_se_propone()
     {
+        var dentroDelCorte = DiaDeNegocio.Hoy().AddYears(CincoAnios).AddDays(1);
         var trabajadorId = await SembrarTrabajadorAsync(fechaBaja: _hoy.AddYears(-CincoAnios).AddDays(-1));
 
         await using (var contextoEliminar = CrearContexto())
@@ -185,7 +214,9 @@ public class DeteccionPurgaTests : IAsyncLifetime
         }
 
         await using var contexto = CrearContexto();
-        await CrearServicio(contexto).DetectarAsync(_hoy);
+        (await CrearServicio(contexto).DetectarAsync(dentroDelCorte.AddDays(-3)))
+            .Should().Be(0, "la baja cumplió los cinco años, pero el envío a la papelera todavía no");
+        await CrearServicio(contexto).DetectarAsync(dentroDelCorte);
 
         var solicitud = await contexto.SolicitudesPurga
             .SingleAsync(s => s.TipoDato == TipoDatoPurgable.TrabajadoresDadosDeBaja);
@@ -436,16 +467,21 @@ public class DeteccionPurgaTests : IAsyncLifetime
         return documento.Id;
     }
 
-    private async Task<Guid> SembrarTrabajadorAsync(DateOnly? fechaBaja)
+    /// <summary>Con <paramref name="fechaBaja"/>, ese día terminan su Asignación y, salvo que se diga, su relación con la Empresa.</summary>
+    private async Task<Guid> SembrarTrabajadorAsync(
+        DateOnly? fechaBaja, bool deBajaEnLaEmpresa = true, bool conAsignacion = true, string dni = "12345678Z")
     {
         await using var contexto = CrearContexto();
 
         var empresaId = await contexto.Empresas.Select(e => e.Id).FirstAsync();
         var trabajador = Trabajador.DeEmpresa(
-            empresaId, "Manuel", "Moreno", "12345678Z", new DateOnly(1985, 1, 1), null, null, null);
+            empresaId, "Manuel", "Moreno", dni, new DateOnly(1985, 1, 1), null, null, null);
+        if (deBajaEnLaEmpresa)
+            trabajador.ActualizarFicha(null, null, new DateOnly(1985, 1, 1), null, null, null, fechaBaja, null, null, null, null);
 
         contexto.Trabajadores.Add(trabajador);
         await contexto.SaveChangesAsync();
+        if (!conAsignacion) return trabajador.Id;
 
         // El alta va antes que la baja, también cuando la baja es muy antigua.
         var fechaAlta = fechaBaja is { } b && b < _hoy.AddYears(-12) ? b.AddYears(-1) : _hoy.AddYears(-12);

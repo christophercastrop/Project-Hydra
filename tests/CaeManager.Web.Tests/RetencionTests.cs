@@ -404,23 +404,27 @@ public class RetencionTests : BunitContext
     }
 
     /// <summary>
-    /// Una propuesta de Documentos anterior a la lista de propuestos falla cerrada en el servicio, que el comando devuelve
+    /// Una propuesta de Documentos anterior a la lista de propuestos, o una de Trabajadores en la que hoy cumplen la regla
+    /// más de los que registró, falla cerrada en el servicio, que el comando devuelve
     /// como <c>SolicitudPurga.NoEjecutable</c>. La pantalla lo trata como rechazo limpio: enseña el motivo, no anuncia
     /// nada anonimizado y deja el diálogo abierto para cancelar.
     /// </summary>
-    [Fact]
-    public async Task Una_propuesta_de_Documentos_sin_lista_no_se_da_por_ejecutada_y_dice_por_que()
+    [Theory]
+    [InlineData(TipoDatoPurgable.Documentos, EjecucionPurgaService.SinListaDePropuestos)]
+    [InlineData(TipoDatoPurgable.TrabajadoresDadosDeBaja, EjecucionPurgaService.MasTrabajadoresQueLosPropuestos)]
+    public async Task Una_propuesta_que_no_acredita_lo_que_propuso_no_se_da_por_ejecutada_y_dice_por_que(
+        TipoDatoPurgable tipoDato, string motivo)
     {
         var (cut, mediator) = Renderizar(
-            politicaActiva: true, solicitudes: [ListaParaEjecutar(TipoDatoPurgable.Documentos)],
-            alEjecutar: _ => Result.Fallo<int>(Error.Crear("SolicitudPurga.NoEjecutable", EjecucionPurgaService.SinListaDePropuestos)));
+            politicaActiva: true, solicitudes: [ListaParaEjecutar(tipoDato)],
+            alEjecutar: _ => Result.Fallo<int>(Error.Crear("SolicitudPurga.NoEjecutable", motivo)));
 
         await BotonConTexto(cut, "Ejecutar ahora").ClickAsync(new MouseEventArgs());
         await BotonDelDialogo(cut, "Destruir definitivamente").ClickAsync(new MouseEventArgs());
 
         var mensajes = Services.GetRequiredService<ToastService>().Mensajes;
         mensajes.Should().ContainSingle(m => m.Tono == TonoToast.Error)
-            .Which.Mensaje.Should().Contain("no guarda qué Documentos se propusieron");
+            .Which.Mensaje.Should().Contain(motivo);
         mensajes.Should().NotContain(m => m.Tono == TonoToast.Exito);
         mediator.Enviados.OfType<EjecutarPurgaCommand>().Should().ContainSingle();
         cut.FindAll("[role=dialog]").Should().NotBeEmpty("un rechazo limpio deja el diálogo abierto para cancelar");

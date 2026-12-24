@@ -164,26 +164,20 @@ public class DeteccionPurgaService(
     }
 
     /// <summary>
-    /// Mismo criterio que en Documentos: IgnoreQueryFilters() + Where(TenantId)
-    /// explícito para alcanzar también a los Trabajadores dados de baja
-    /// (soft-delete) — son justamente el caso que esta categoría existe
-    /// para cubrir (P0-3 de Project-Hydra-Negocio/MATURITY_REVIEW.md). Las
-    /// subconsultas sobre Asignaciones no necesitan el mismo tratamiento:
-    /// Asignacion no tiene soft-delete y su filtro de tenant normal ya es
-    /// el correcto.
-    ///
-    /// Con subconsultas y no con un 'let': EF no traduce un IQueryable
-    /// proyectado, y dejarlo así traería todas las asignaciones a memoria.
+    /// Los Trabajadores con el plazo cumplido desde su cese (<see cref="CriterioPurgaTrabajadores"/>). Mismo
+    /// tratamiento que en Documentos: IgnoreQueryFilters() + Where(TenantId) explícito para alcanzar también a los
+    /// que están en la papelera, que es una de las formas del cese (P0-3 de
+    /// Project-Hydra-Negocio/MATURITY_REVIEW.md). IgnoreQueryFilters() vale para la consulta entera, así que las
+    /// Asignaciones llevan también su TenantId a mano.
     /// </summary>
-    private Task<int> ContarTrabajadoresPurgablesAsync(Guid tenantId, DateOnly limite, CancellationToken cancellationToken) =>
-        trabajadoresContext.Trabajadores
+    private Task<int> ContarTrabajadoresPurgablesAsync(Guid tenantId, DateOnly corte, CancellationToken cancellationToken)
+    {
+        var trabajadores = trabajadoresContext.Trabajadores
             .IgnoreQueryFilters()
-            .Where(t => t.TenantId == tenantId)
-            .Where(t => t.AnonimizadoEnUtc == null)
-            .Where(t => asignacionesContext.Asignaciones.Any(a => a.TrabajadorId == t.Id))
-            .Where(t => !asignacionesContext.Asignaciones.Any(a => a.TrabajadorId == t.Id && a.FechaBaja == null))
-            .Where(t => asignacionesContext.Asignaciones
-                .Where(a => a.TrabajadorId == t.Id)
-                .Max(a => a.FechaBaja) <= limite)
+            .Where(t => t.TenantId == tenantId);
+
+        return CriterioPurgaTrabajadores
+            .Purgables(trabajadores, asignacionesContext.Asignaciones.Where(a => a.TenantId == tenantId), corte)
             .CountAsync(cancellationToken);
+    }
 }

@@ -8,6 +8,7 @@ using CaeManager.Application.Visitas;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.DocumentosIa;
 using CaeManager.Domain.Retencion;
+using CaeManager.Domain.Trabajadores;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -24,10 +25,13 @@ namespace CaeManager.Application.Retencion;
 /// servicio: aunque alguien lo invocara por error, una propuesta sin autorizar
 /// no se ejecuta.
 ///
-/// Se usa la <see cref="SolicitudPurga.FechaCorte"/> guardada y no "hoy": la
-/// propuesta se revisó y autorizó sobre un conjunto concreto de registros, y
-/// ejecutarla no puede llevarse por delante nada que no estuviera en él por el
-/// tiempo transcurrido entre la autorización y la ejecución. En Documentos, desde que
+/// Se usa la <see cref="SolicitudPurga.FechaCorte"/> guardada y no "hoy": el
+/// tiempo transcurrido entre la autorización y la ejecución no añade registros a
+/// lo autorizado. En Trabajadores se vuelve a seleccionar con esa fecha y los datos
+/// de hoy: el conjunto puede variar si entretanto se registró una baja anterior al
+/// corte o un reingreso, pero nadie se anonimiza sin cumplir la regla
+/// (<see cref="CriterioPurgaTrabajadores"/>), y si son más que los que registró la propuesta no se
+/// anonimiza a nadie (<see cref="MasTrabajadoresQueLosPropuestos"/>). En Documentos, desde que
 /// el plazo va por Tenant propietario y por tipo (decisión del 2026-11-18, R4), ni
 /// siquiera la fecha basta: la lista de <see cref="DocumentoPropuestoPurga"/> que guardó
 /// la detección es el tope, nunca se amplía, y de ella se purga solo lo que hoy sigue
@@ -58,6 +62,11 @@ public class EjecucionPurgaService(
     public const string SinListaDePropuestos =
         "Esta propuesta de Documentos es anterior al plazo de conservación por Tenant propietario y no guarda qué " +
         "Documentos se propusieron: no se ejecuta. Cancélala y vuelve a buscar datos purgables.";
+
+    /// <summary>Por qué no se ejecuta una solicitud de Trabajadores cuando cumplen la regla más de los que registró.</summary>
+    public const string MasTrabajadoresQueLosPropuestos =
+        "Ahora cumplen el plazo más Trabajadores que los que registró esta propuesta: no se ejecuta. " +
+        "Cancélala y vuelve a buscar datos purgables.";
 
     /// <summary>Devuelve cuántos registros se anonimizaron.</summary>
     public async Task<int> EjecutarAsync(Guid solicitudId, DateOnly hoy, CancellationToken cancellationToken = default)
@@ -99,6 +108,14 @@ public class EjecucionPurgaService(
                 .AnyAsync(p => p.SolicitudPurgaId == solicitud.Id && p.TenantId == tenantId, cancellationToken))
             throw new InvalidOperationException(SinListaDePropuestos);
 
+        // La propuesta de Trabajadores guarda cuántos eran, no quiénes: con más de los registrados, alguno no estaba
+        // en lo autorizado. Se comprueba antes de tocar nada y sobre la misma lista que se anonimiza después.
+        IReadOnlyList<Trabajador> trabajadores = solicitud.TipoDato == TipoDatoPurgable.TrabajadoresDadosDeBaja
+            ? await TrabajadoresPurgablesAsync(tenantId, solicitud.FechaCorte, cancellationToken)
+            : [];
+        if (trabajadores.Count > solicitud.RegistrosAfectados)
+            throw new InvalidOperationException(MasTrabajadoresQueLosPropuestos);
+
         // Lanza si no está autorizada o si no ha llegado la fecha. Se deja
         // propagar a propósito: llegar aquí sin autorización es un error de
         // programación, no un caso de negocio que haya que tragar.
@@ -109,7 +126,7 @@ public class EjecucionPurgaService(
         var resultado = solicitud.TipoDato switch
         {
             TipoDatoPurgable.Documentos => await AnonimizarDocumentosAsync(tenantId, solicitud.Id, hoy, ahora, cancellationToken),
-            TipoDatoPurgable.TrabajadoresDadosDeBaja => await AnonimizarTrabajadoresAsync(tenantId, solicitud.FechaCorte, ahora, cancellationToken),
+            TipoDatoPurgable.TrabajadoresDadosDeBaja => await AnonimizarTrabajadoresAsync(tenantId, trabajadores, ahora, cancellationToken),
             _ => new ResultadoAnonimizacion(0, 0, [], [])
         };
 
@@ -253,21 +270,22 @@ public class EjecucionPurgaService(
         return new ResultadoAnonimizacion(documentos.Count, anonimizados, incidencias, []);
     }
 
-    private async Task<ResultadoAnonimizacion> AnonimizarTrabajadoresAsync(
-        Guid tenantId, DateOnly fechaCorte, DateTime ahora, CancellationToken cancellationToken)
+    private Task<List<Trabajador>> TrabajadoresPurgablesAsync(
+        Guid tenantId, DateOnly fechaCorte, CancellationToken cancellationToken)
     {
-        // Mismo criterio que AnonimizarDocumentosAsync — ver comentario ahí.
-        var trabajadores = await trabajadoresContext.Trabajadores
+        // La misma regla que la detección (CriterioPurgaTrabajadores), con la fecha de corte de la propuesta y los datos
+        // de hoy. IgnoreQueryFilters() + Where(TenantId) explícito — ver el comentario de AnonimizarDocumentosAsync.
+        var candidatos = trabajadoresContext.Trabajadores
             .IgnoreQueryFilters()
-            .Where(t => t.TenantId == tenantId)
-            .Where(t => t.AnonimizadoEnUtc == null)
-            .Where(t => asignacionesContext.Asignaciones.Any(a => a.TrabajadorId == t.Id))
-            .Where(t => !asignacionesContext.Asignaciones.Any(a => a.TrabajadorId == t.Id && a.FechaBaja == null))
-            .Where(t => asignacionesContext.Asignaciones
-                .Where(a => a.TrabajadorId == t.Id)
-                .Max(a => a.FechaBaja) <= fechaCorte)
+            .Where(t => t.TenantId == tenantId);
+        return CriterioPurgaTrabajadores
+            .Purgables(candidatos, asignacionesContext.Asignaciones.Where(a => a.TenantId == tenantId), fechaCorte)
             .ToListAsync(cancellationToken);
+    }
 
+    private async Task<ResultadoAnonimizacion> AnonimizarTrabajadoresAsync(
+        Guid tenantId, IReadOnlyList<Trabajador> trabajadores, DateTime ahora, CancellationToken cancellationToken)
+    {
         foreach (var trabajador in trabajadores)
             trabajador.Anonimizar(ahora);
 
