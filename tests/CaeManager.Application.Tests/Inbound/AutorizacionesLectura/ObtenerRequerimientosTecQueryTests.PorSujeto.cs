@@ -8,6 +8,7 @@ using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Trabajadores;
@@ -47,6 +48,39 @@ public partial class ObtenerRequerimientosTecQueryTests
         }
     }
 
+    // La baja con veredicto es la única vía por la que llega un original de una Empresa que no es la propia.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_original_de_baja_solo_acredita_a_la_Empresa_a_la_que_pertenece(bool esDeLaPropia)
+    {
+        var otra = Empresa.CrearComoContraparte("Montajes Ebro S.L.", "B12345674");
+        _empresas.ListaEmpresas.Add(otra);
+        var requisito = Requisito(_seguro.Nombre, "Empresa");
+        _requisitos.Add(requisito);
+        Asignar(trabajadores: [_asignado]);
+        DocumentoDe(_asignado, _seguro, VigenciaDocumento.NoCaduca);
+        var baja = Documento.DeEmpresa(esDeLaPropia ? _propia.Id : otra.Id, _seguro.Id, _hoy.AddMonths(-1), VigenciaDocumento.VenceEl(_hoy.AddDays(90)));
+        Veredicto(requisito, baja, EstadoVeredictoTec.Aceptada, Validada);
+        _veredictos.Bajas[baja.Id] = new(baja.TipoDocumentoId, null, baja.EmpresaId, baja.CreadoEnUtc);
+
+        var fila = (await Leer()).Single();
+
+        fila.SujetoId.Should().Be(_propia.Id);
+        fila.DocumentosVigentes.Should().Be(0, "el documento del Trabajador, aunque sea de ese tipo, no es de la Empresa");
+        if (esDeLaPropia)
+        {
+            fila.Veredicto!.DocumentoOrigenId.Should().Be(baja.Id);
+            fila.DocumentoVencimiento.Should().Be(_hoy.AddDays(90));
+        }
+        else
+        {
+            fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
+            fila.Veredicto.Should().BeNull();
+            fila.DocumentoVencimiento.Should().BeNull();
+        }
+    }
+
     private ObtenerRequerimientosTecQueryHandler HandlerSoloCon(Guid sujetoId)
     {
         var asignaciones = new AsignacionesContratoQueryContextFalso();
@@ -73,7 +107,7 @@ public partial class ObtenerRequerimientosTecQueryTests
         var epiHomonimo = new TipoDocumento("Entrega de EPI", null, false, 4, AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.DatosPersonales);
         _tipos.ListaTiposDocumento.AddRange([epi, epiHomonimo]);
         var plantilla = Enumerable.Range(0, trabajadores)
-            .Select(i => Trabajador.DeEmpresa(_propia.Id, $"Nombre{i}", $"Apellido{i}", $"{i:00000000}X")).ToList();
+            .Select(i => Trabajador.DeEmpresa(_propia.Id, $"Nombre{i}", $"Apellido{i}", $"PAS{i:00000}")).ToList();
         _trabajadores.ListaTrabajadores.AddRange(plantilla);
 
         TratamientoRequisitosReingreso?[] tratamientos = [null, TratamientoRequisitosReingreso.Conservar, TratamientoRequisitosReingreso.Limpiar];
