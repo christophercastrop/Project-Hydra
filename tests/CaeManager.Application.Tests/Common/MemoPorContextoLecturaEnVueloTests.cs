@@ -18,7 +18,11 @@ public class MemoPorContextoLecturaEnVueloTests
     private static readonly ClaveContextoMemo Clave =
         new(Guid.NewGuid(), Guid.NewGuid(), "GestorCae", Guid.NewGuid(), null);
 
-    private sealed class MemoDePrueba(TimeProvider? reloj = null) : MemoPorContexto<string>(reloj);
+    /// <summary>
+    /// Sin reloj propio, uno parado: con el del sistema, una pausa de la máquina de <see cref="MemoPorContexto.Caducidad"/>
+    /// o más entre dos llamadas caduca la entrada y el test cuenta un cálculo de más. La caducidad se prueba aparte.
+    /// </summary>
+    private sealed class MemoDePrueba(TimeProvider? reloj = null) : MemoPorContexto<string>(reloj ?? new RelojManual());
 
     /// <summary>Reloj monotónico que solo avanza cuando el test lo pide.</summary>
     private sealed class RelojManual : TimeProvider
@@ -202,7 +206,7 @@ public class MemoPorContextoLecturaEnVueloTests
             .Should().Be("hija+hija");
     }
 
-    private sealed class OtroMemoDePrueba : MemoPorContexto<string>;
+    private sealed class OtroMemoDePrueba() : MemoPorContexto<string>(new RelojManual());
 
     /// <summary>
     /// Dos memos que se piden uno al otro desde flujos hermanos dentro de la misma puerta reentrante: si cada

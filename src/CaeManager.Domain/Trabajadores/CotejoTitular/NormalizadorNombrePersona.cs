@@ -93,7 +93,7 @@ public static class NormalizadorNombrePersona
         return palabras.Select(QuitarDiacriticosSalvoDieresisAlemana).Where(p => p.Length > 0).ToList();
     }
 
-    private static PalabraNombre Transcribir(string palabra)
+    internal static PalabraNombre Transcribir(string palabra)
     {
         var transliterada = new StringBuilder(palabra.Length + 2);
         var sinDieresis = new StringBuilder(palabra.Length + 1);
@@ -113,7 +113,7 @@ public static class NormalizadorNombrePersona
         return new PalabraNombre(transliterada.ToString(), sinDieresis.ToString());
     }
 
-    private static string QuitarDiacriticosSalvoDieresisAlemana(string palabra)
+    internal static string QuitarDiacriticosSalvoDieresisAlemana(string palabra)
     {
         // ß (y su mayúscula ẞ) pasa a SS antes de descomponer; ToUpperInvariant deja la ß minúscula tal cual. Las
         // letras que FormD no descompone se pliegan como en la zona legible por máquina (ICAO 9303): Ł→L, Đ→D, Æ→AE,

@@ -34,7 +34,7 @@ namespace CaeManager.Web.Tests;
 /// nada de lo que sale de TALVEG sale dos veces. Tampoco se pierde ni se corta trabajo si el proceso se apaga a mitad, si un
 /// evento falla siempre o si no se sabe si un guardado llegó a confirmarse.
 /// </summary>
-public class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
+public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCircuito
 {
     private const string Telefono = "+34600000000";
 

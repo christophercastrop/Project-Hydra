@@ -3,7 +3,6 @@ using System.Reflection;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Commands.ResponderConversacion;
-using CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
 using CaeManager.Application.Integraciones;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
@@ -288,12 +287,12 @@ public partial class EnviosConCambiosPendientesTests
 
     /// <summary>
     /// Vincular una conversación que ya estaba Cerrada le quita los mensajes y renueva su versión: el primer guardado choca y el
-    /// siguiente registra el mensaje aceptado una sola vez.
+    /// siguiente registra el mensaje aceptado una sola vez, en la de destino.
     /// </summary>
     [Theory]
     [InlineData(WhatsApp)]
     [InlineData(Migracion)]
-    public async Task Si_se_vincula_a_otra_una_conversacion_ya_cerrada_tambien_se_traza(string via)
+    public async Task Si_se_vincula_a_otra_una_conversacion_ya_cerrada_el_mensaje_tambien_queda_en_la_de_destino(string via)
     {
         var guardado = new FallaElRegistro(ProveedorDe(via), veces: 0);
         await using var circuito = await AbrirAsync(via, guardado);
@@ -303,19 +302,13 @@ public partial class EnviosConCambiosPendientesTests
             await otro.SaveChangesAsync();
         }
 
-        ProveedorDe(via).AlAceptar = async () =>
-        {
-            await using var otro = CrearContexto(_tenant);
-            (await EscriturasTrasReasignarElHiloEnOtroCircuitoTests.EnviarAsync(
-                new VincularConversacionCommand(_hiloId, _otroHiloId), otro, Cartera)).EsExitoso.Should().BeTrue();
-        };
+        ProveedorDe(via).AlAceptar = () => VincularAsync(_hiloId, _otroHiloId);
 
         (await EnviarAceptadoAsync(Peticion(via), circuito)).EsExitoso.Should().BeTrue();
 
         guardado.Intentos.Should().Be(2, "el primer guardado choca con la vinculación y el segundo lo registra");
-        await using var lectura = CrearContexto(_tenant);
-        (await SalientesAsync(lectura)).Should().Be(1);
-        _trazas.Todas.Should().ContainSingle(t => t.Contains("se vinculó a otra") && t.Contains(_hiloId.ToString()));
+        await SoloConstaEnAsync(_otroHiloId);
+        _trazas.Todas.Should().NotContain(t => t.Contains("se vinculó a otra"));
     }
 
     [Theory]
@@ -393,6 +386,9 @@ public partial class EnviosConCambiosPendientesTests
         /// <summary>Entre comprobar de quién es el hilo y bloquearlo.</summary>
         public Func<Task>? AlBloquear { get; set; }
 
+        /// <summary>Antes de bloquear por su Id la conversación de la que salió el mensaje o la que se quedó con los suyos.</summary>
+        public Func<Guid, Task>? AlBloquearPorId { get; set; }
+
         protected override object? Invoke(MethodInfo? metodo, object?[]? argumentos)
         {
             if (metodo!.Name == nameof(IConversacionRepository.ObtenerPorIdAsync) && AlReleer is not null)
@@ -405,6 +401,8 @@ public partial class EnviosConCambiosPendientesTests
                 AlBuscarElHilo?.Invoke();
             if (metodo.Name == nameof(IConversacionRepository.BloquearSiConservaTitularAsync) && AlBloquear is not null)
                 return BloquearAsync((Conversacion)argumentos![0]!, (CancellationToken)argumentos[1]!);
+            if (metodo.Name == nameof(IConversacionRepository.BloquearYRenovarVersionAsync) && AlBloquearPorId is not null)
+                return BloquearPorIdAsync((Guid)argumentos![0]!, (CancellationToken)argumentos[1]!);
             return metodo.Invoke(Real, BindingFlags.DoNotWrapExceptions, null, argumentos, null);
         }
 
@@ -412,6 +410,12 @@ public partial class EnviosConCambiosPendientesTests
         {
             await AlBloquear!();
             return await Real.BloquearSiConservaTitularAsync(conversacion, cancellationToken);
+        }
+
+        private async Task<bool> BloquearPorIdAsync(Guid id, CancellationToken cancellationToken)
+        {
+            await AlBloquearPorId!(id);
+            return await Real.BloquearYRenovarVersionAsync(id, cancellationToken);
         }
 
         private async Task<Conversacion?> ReleerAsync(Guid id)
