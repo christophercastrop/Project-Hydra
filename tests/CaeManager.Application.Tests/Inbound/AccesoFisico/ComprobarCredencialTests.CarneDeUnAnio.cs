@@ -17,7 +17,7 @@ namespace CaeManager.Application.Tests.Inbound.AccesoFisico;
 public partial class ComprobarCredencialTests
 {
     // Propiedad y no campo: Hoy es un campo estático de otro fichero de esta clase parcial y el orden de inicio no está garantizado.
-    private static DateOnly UnAnioDespues => Hoy.AddYears(1);
+    private static DateOnly UltimoDiaDelAnio => Hoy.AddYears(1).AddDays(-1);
 
     [Theory]
     [InlineData("credencial revocada", ResultadoComprobacionCredencial.CredencialNoValida)]
@@ -36,7 +36,7 @@ public partial class ComprobarCredencialTests
         string cambio, ResultadoComprobacionCredencial esperado)
     {
         EnRegla();
-        var token = Token(fechaMaxima: UnAnioDespues);
+        var token = Token(fechaMaxima: UltimoDiaDelAnio);
         (await ComprobarOk(token)).Resultado.Should().Be(ResultadoComprobacionCredencial.Autorizado, "control: antes del cambio vale");
         (await Entrar(token)).EsExitoso.Should().BeTrue("control: antes del cambio entra");
         (await Salir(token)).EsExitoso.Should().BeTrue();
@@ -84,7 +84,7 @@ public partial class ComprobarCredencialTests
     public async Task Un_codigo_firmado_a_un_ano_no_entra_en_un_Centro_dado_de_baja()
     {
         EnRegla();
-        var token = Token(fechaMaxima: UnAnioDespues);
+        var token = Token(fechaMaxima: UltimoDiaDelAnio);
         (await ComprobarOk(token)).Resultado.Should().Be(ResultadoComprobacionCredencial.Autorizado, "control: antes de la baja vale");
 
         _asignaciones.CentroEliminado = _centro;
@@ -98,7 +98,7 @@ public partial class ComprobarCredencialTests
     public async Task Un_codigo_firmado_a_un_ano_no_entra_al_dia_siguiente_del_fin_de_un_contrato_que_se_acorto()
     {
         EnRegla();
-        var token = Token(fechaMaxima: UnAnioDespues);
+        var token = Token(fechaMaxima: UltimoDiaDelAnio);
         _contrato.Actualizar(Hoy, CambioNotasContrato.Conservar, _portero, Ahora.UtcDateTime);
 
         (await Entrar(token)).EsExitoso.Should().BeTrue("el último día del contrato todavía se entra");

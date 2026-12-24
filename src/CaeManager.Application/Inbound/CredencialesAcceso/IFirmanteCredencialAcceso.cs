@@ -22,8 +22,8 @@ namespace CaeManager.Application.Inbound.CredencialesAcceso;
 public interface IFirmanteCredencialAcceso
 {
     /// <summary>
-    /// Un token por cada grupo de hasta <c>MaxCentrosPorToken</c> Centros; si caben todos, uno solo; por encima del tope,
-    /// un token por Centro (D-8).
+    /// Un token por cada grupo de hasta <c>MaxCentrosPorToken</c> Centros, tres como mucho; si caben todos, uno solo; por
+    /// encima del tope, un token por Centro (D-8).
     /// </summary>
     IReadOnlyList<string> Firmar(CredencialParaFirmar credencial);
 

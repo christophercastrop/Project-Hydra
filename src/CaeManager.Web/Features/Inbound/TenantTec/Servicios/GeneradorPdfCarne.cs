@@ -12,14 +12,29 @@ public sealed record TextosCarnePdf(
 
 /// <summary>Los textos propios de las dos caras de la tarjeta y la indicación para recortarla.</summary>
 public sealed record TextosTarjetaCarne(
-    string Nombre, string Documento, string AccesoHasta, string CentrosYFin, Func<int, string> VariosCentros,
+    string Nombre, string AccesoHasta, string CentrosYFin, Func<int, string> VariosCentros,
     string EmpresaContratista, string LlevaDocumento, string Pie, string Recortar);
 
-/// <summary>Un nombre no cabe entero en la tarjeta con la letra mínima: el PDF no se genera y la pantalla lo dice.</summary>
-public sealed class TextoNoCabeEnElCarneException : InvalidOperationException;
+/// <summary>Los datos que la tarjeta nunca corta.</summary>
+public enum DatoDelCarne
+{
+    Nombre,
+    Puesto,
+    Empresa,
+}
+
+/// <summary>
+/// Un dato que no se corta no cabe entero en la tarjeta con la letra mínima: el PDF no se genera y la pantalla dice cuál es.
+/// Sin dato, lo que no cabe es un texto fijo.
+/// </summary>
+public sealed class TextoNoCabeEnElCarneException(DatoDelCarne? dato) : InvalidOperationException
+{
+    public DatoDelCarne? Dato { get; } = dato;
+}
 
 /// <summary>
 /// El PDF del carné de un Trabajador (tarjeta 40, AF-04): una página por QR firmado (uno, o uno por Centro si no caben, D-8).
+/// Si los nombres de los Centros de un QR no caben en una tarjeta, una página por Centro con ese mismo QR, que los firma todos.
 /// Arriba, las dos caras de la tarjeta a tamaño real para recortar (<see cref="TarjetaCarne"/>, modelo «Todo delante»). Debajo,
 /// los mismos datos sin recortar ningún nombre: la Empresa, el puesto, el fin de acceso de cada Centro cuando tiene fecha, la
 /// fecha de los datos, el último día firmado del QR (junto a cada Centro si difiere), que la portería comprueba los documentos en
@@ -40,6 +55,20 @@ public static class GeneradorPdfCarne
     public static IReadOnlyList<CentroCarneTecDto> CentrosDeLaPagina(CarneTecDto carne, int indice) =>
         carne.Tokens.Count == 1 ? carne.Centros : [carne.Centros[indice]];
 
+    private static IEnumerable<(string Token, IReadOnlyList<CentroCarneTecDto> Centros)> Paginas(
+        XGraphics medidas, CarneTecDto carne, TextosTarjetaCarne textos)
+    {
+        for (var indice = 0; indice < carne.Tokens.Count; indice++)
+        {
+            var centros = CentrosDeLaPagina(carne, indice);
+            IEnumerable<IReadOnlyList<CentroCarneTecDto>> tarjetas = new TarjetaCarne(medidas, carne, centros, textos).CabenLosCentros
+                ? [centros]
+                : centros.Select(c => (IReadOnlyList<CentroCarneTecDto>)[c]);
+            foreach (var tarjeta in tarjetas)
+                yield return (carne.Tokens[indice], tarjeta);
+        }
+    }
+
     public static byte[] Generar(CarneTecDto carne, TextosCarnePdf textos)
     {
         ArgumentNullException.ThrowIfNull(carne);
@@ -54,11 +83,11 @@ public static class GeneradorPdfCarne
         var fuenteDato = new XFont(EmbeddedFontResolver.NombreFuente, 10, XFontStyleEx.Regular);
         var fuenteAviso = new XFont(EmbeddedFontResolver.NombreFuente, 9, XFontStyleEx.Italic);
 
-        for (var indice = 0; indice < carne.Tokens.Count; indice++)
+        using var medidas = XGraphics.CreateMeasureContext(new XSize(TarjetaCarne.Ancho, TarjetaCarne.Alto),
+            XGraphicsUnit.Point, XPageDirection.Downwards, documento.RenderEvents);
+        foreach (var (token, centros) in Paginas(medidas, carne, textos.Tarjeta))
         {
             var pagina = documento.AddPage();
-            using var medidas = XGraphics.CreateMeasureContext(new XSize(pagina.Width.Point, pagina.Height.Point),
-                XGraphicsUnit.Point, XPageDirection.Downwards, documento.RenderEvents);
             var ancho = pagina.Width.Point - (2 * Margen);
             var lineas = new List<(string Texto, XFont Fuente, XBrush Color, double Y)>();
             var y = Margen;
@@ -84,7 +113,6 @@ public static class GeneradorPdfCarne
                 Linea($"{textos.Empresa}: {carne.EmpresaNombre}", fuenteDato, XBrushes.Black, 16);
             if (!string.IsNullOrWhiteSpace(carne.Puesto))
                 Linea($"{textos.Puesto}: {carne.Puesto}", fuenteDato, XBrushes.Black, 16);
-            var centros = CentrosDeLaPagina(carne, indice);
             var validezPorCentro = PresentacionTenantTec.MuestraValidezQrPorCentro(centros);
             // Sin el fin del contrato: puede ser posterior a la fecha que acepta el código, y el papel no promete más que él.
             var rotulos = centros.Select(centro => PresentacionTenantTec.CentroDelCarne(
@@ -106,7 +134,7 @@ public static class GeneradorPdfCarne
             foreach (var linea in lineas)
                 graficos.DrawString(linea.Texto, linea.Fuente, linea.Color, new XPoint(Margen, linea.Y));
             var tarjeta = new TarjetaCarne(graficos, carne, centros, textos.Tarjeta);
-            tarjeta.DibujarDelante(Margen, yTarjeta, carne.Tokens[indice]);
+            tarjeta.DibujarDelante(Margen, yTarjeta, token);
             tarjeta.DibujarDetras(Margen + TarjetaCarne.Ancho + SeparacionCaras, yTarjeta);
         }
 

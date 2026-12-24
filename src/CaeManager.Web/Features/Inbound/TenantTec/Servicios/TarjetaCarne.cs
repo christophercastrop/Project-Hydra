@@ -9,9 +9,10 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// <summary>
 /// Las dos caras de la tarjeta del carné, modelo «Todo delante»: cara, datos y QR en la misma cara, y los Centros detrás. Tarjeta
 /// CR80 vertical a tamaño real, con todas las medidas en milímetros. No imprime ningún estado: el papel no puede saber si la
-/// credencial sigue vigente, y lo dice el pie. Ningún nombre se corta: uno largo baja de letra hasta el mínimo del diseño y
-/// ocupa más líneas. Los únicos rectángulos del PDF son los módulos del QR; el resto se dibuja con trazados, para que un lector
-/// del PDF pueda reconstruir el código.
+/// credencial sigue vigente, y lo dice el pie. Un nombre largo baja de letra hasta el mínimo del diseño y ocupa más líneas. Si ni
+/// así cabe, solo el del Cliente empresarial y el del Centro se cortan con puntos suspensivos: la hoja los lleva completos junto
+/// a la tarjeta. Los únicos rectángulos del PDF son los módulos del QR; el resto se dibuja con trazados, para que un lector del
+/// PDF pueda reconstruir el código.
 /// </summary>
 public sealed class TarjetaCarne(
     XGraphics graficos, CarneTecDto carne, IReadOnlyList<CentroCarneTecDto> centros, TextosTarjetaCarne textos)
@@ -25,6 +26,8 @@ public sealed class TarjetaCarne(
     private const double TextoMinimoMm = 2.5;
     private const double IzquierdaDatosMm = 23.4;
     private const double AnchoDatosMm = AnchoMm - IzquierdaDatosMm - 1.6;
+    private const double IzquierdaDetrasMm = 4;
+    private const double MargenFilaMm = 1.4;
 
     public const double Ancho = AnchoMm * PuntosPorMm;
     public const double Alto = AltoMm * PuntosPorMm;
@@ -48,26 +51,17 @@ public sealed class TarjetaCarne(
         Retrato();
 
         const double separacion = 0.6;
-        var hayDocumento = !string.IsNullOrEmpty(carne.DocumentoParcial);
-        var partes = new List<(string Texto, double Letra, bool Negrita)> { (carne.TrabajadorNombre, carne.TrabajadorNombre.Length > 22 ? 2.6 : 4.2, true) };
+        var partes = new List<Parte> { new(carne.TrabajadorNombre, carne.TrabajadorNombre.Length > 22 ? 2.6 : 4.2, true, Dato: DatoDelCarne.Nombre) };
         if (!string.IsNullOrWhiteSpace(carne.Puesto))
-            partes.Add((carne.Puesto, 2.6, true));
+            partes.Add(new(carne.Puesto, 2.6, true, Dato: DatoDelCarne.Puesto));
         if (carne.EmpresaNombre.Length > 0 && !_empresaDetras)
-            partes.Add((carne.EmpresaNombre, 2.5, false));
-        var bloques = Encajar(AnchoDatosMm, (hayDocumento ? 20.8 : 24.8) - separacion, [.. partes]);
+            partes.Add(new(carne.EmpresaNombre, 2.5, false, Dato: DatoDelCarne.Empresa));
+        var bloques = Encajar(AnchoDatosMm, 24.8 - separacion, [.. partes]);
         var yDatos = 15.4;
         for (var i = 0; i < bloques.Count; i++)
         {
             Escribir(bloques[i], i == 0 ? Tinta : bloques[i].Negrita ? _color : Gris, IzquierdaDatosMm, yDatos);
             yDatos += bloques[i].Alto + (i == 0 ? separacion : 0);
-        }
-
-        if (hayDocumento)
-        {
-            var rotulo = Fuente(2.5, false);
-            Texto(textos.Documento, rotulo, Gris, IzquierdaDatosMm, 39.6);
-            Texto(carne.DocumentoParcial!.Replace("****", "···· "), Fuente(3.3, true), Tinta,
-                IzquierdaDatosMm + EnMm(graficos.MeasureString(textos.Documento, rotulo).Width) + 1, 39.6);
         }
 
         const double altoFranja = 44.6;
@@ -77,55 +71,76 @@ public sealed class TarjetaCarne(
         CerrarCara(estado);
     }
 
+    /// <summary>Si los nombres de todos los Centros caben enteros detrás. Con uno solo siempre se imprime la tarjeta.</summary>
+    public bool CabenLosCentros =>
+        centros.Count == 1 || (MedirDetras().Nombres is { Cabe: true } nombres && !nombres.Bloques.Any(b => b.Recortado));
+
     public void DibujarDetras(double x, double y)
     {
-        const double izquierda = 4;
-        const double ancho = AnchoMm - (2 * izquierda);
-        const double pieInferior = 78.2;
         var estado = AbrirCara(x, y);
         Franja(0, _empresaDetras ? 23 : 28, desde: 0.5);
         Emisor(4, 4, 3, XBrushes.White, conBorde: false);
 
-        var pie = Encajar(ancho, 14.6, (textos.Pie, 2.5, false))[0];
-        var documento = Encajar(ancho, 6, (textos.LlevaDocumento, 2.5, false))[0];
-        var yPie = pieInferior - pie.Alto;
-        var yDocumento = yPie - documento.Alto - 1.2;
-
-        var yCentros = _empresaDetras ? 24.6 : 31;
-        if (_empresaDetras)
+        var detras = MedirDetras();
+        if (detras.Empresa is [var rotulo, var empresa])
         {
-            var empresa = Encajar(ancho, 12, (textos.EmpresaContratista, 2.7, true), (carne.EmpresaNombre, 2.5, false));
-            Escribir(empresa[0], _color, izquierda, yCentros);
-            Escribir(empresa[1], Tinta, izquierda, yCentros + empresa[0].Alto);
-            yCentros += empresa.Sum(b => b.Alto) + 1.2;
+            Escribir(rotulo, _color, IzquierdaDetrasMm, ArribaDetrasMm);
+            Escribir(empresa, Tinta, IzquierdaDetrasMm, ArribaDetrasMm + rotulo.Alto);
         }
 
-        var titulo = Encajar(ancho, 3.4, (textos.CentrosYFin, 2.7, true))[0];
-        Escribir(titulo, _color, izquierda, yCentros);
-        yCentros += titulo.Alto + 0.4;
-        const double margenFila = 1.4;
-        var porFecha = centros.OrderBy(c => c.ValidoHastaQr ?? DateOnly.MaxValue).ThenBy(c => c.Nombre, StringComparer.CurrentCulture).ToArray();
-        var fechas = porFecha.Select(c => c.ValidoHastaQr is { } hasta ? PresentacionTenantTec.Fecha(hasta) : string.Empty).ToArray();
+        Escribir(detras.Titulo, _color, IzquierdaDetrasMm, detras.YTitulo);
+        var yCentros = detras.YCentros;
         var fuenteFecha = Fuente(2.5, false);
-        var anchoFecha = fechas.Max(f => EnMm(graficos.MeasureString(f, fuenteFecha).Width));
-        var nombres = Encajar(ancho - anchoFecha - 2, yDocumento - 1 - yCentros - (margenFila * porFecha.Length),
-            [.. porFecha.Select(c => (c.Nombre, 2.5, false))]);
-        for (var i = 0; i < porFecha.Length; i++)
+        var nombres = Exigir(detras.Nombres);
+        for (var i = 0; i < nombres.Count; i++)
         {
-            Escribir(nombres[i], Tinta, izquierda, yCentros + 0.6);
-            Texto(fechas[i], fuenteFecha, Tinta, AnchoMm - izquierda - EnMm(graficos.MeasureString(fechas[i], fuenteFecha).Width), yCentros + 0.6 + (2.5 * 0.95));
-            yCentros += nombres[i].Alto + margenFila;
-            graficos.DrawLine(new XPen(Borde, 0.5), Pt(izquierda), Pt(yCentros), Pt(AnchoMm - izquierda), Pt(yCentros));
+            var fecha = detras.Fechas[i];
+            Escribir(nombres[i], Tinta, IzquierdaDetrasMm, yCentros + 0.6);
+            Texto(fecha, fuenteFecha, Tinta, AnchoMm - IzquierdaDetrasMm - EnMm(graficos.MeasureString(fecha, fuenteFecha).Width), yCentros + 0.6 + (2.5 * 0.95));
+            yCentros += nombres[i].Alto + MargenFilaMm;
+            graficos.DrawLine(new XPen(Borde, 0.5), Pt(IzquierdaDetrasMm), Pt(yCentros), Pt(AnchoMm - IzquierdaDetrasMm), Pt(yCentros));
         }
 
-        Escribir(documento, Gris, izquierda, yDocumento);
-        Escribir(pie, Gris, izquierda, yPie);
+        Escribir(detras.Documento, Gris, IzquierdaDetrasMm, detras.YDocumento);
+        Escribir(detras.Pie, Gris, IzquierdaDetrasMm, detras.YPie);
 
         Banda(AltoMm - 5.6, 5.6);
         var tira = Fuente(2.5, true);
         Texto(textos.Nombre, tira, XBrushes.White, (AnchoMm - EnMm(graficos.MeasureString(textos.Nombre, tira).Width)) / 2, AltoMm - 1.9);
         CerrarCara(estado);
     }
+
+    private sealed record CaraDetras(
+        IReadOnlyList<Bloque> Empresa, Bloque Titulo, double YTitulo, Reparto Nombres, IReadOnlyList<string> Fechas, double YCentros,
+        Bloque Documento, double YDocumento, Bloque Pie, double YPie);
+
+    // Lo que ocupa la cara de detrás, sin dibujar: decide si los Centros caben en una tarjeta.
+    private CaraDetras MedirDetras()
+    {
+        const double ancho = AnchoMm - (2 * IzquierdaDetrasMm);
+        const double pieInferior = 78.2;
+        var pie = Encajar(ancho, 14.6, new Parte(textos.Pie, 2.5, false))[0];
+        var documento = Encajar(ancho, 6, new Parte(textos.LlevaDocumento, 2.5, false))[0];
+        var yPie = pieInferior - pie.Alto;
+        var yDocumento = yPie - documento.Alto - 1.2;
+
+        IReadOnlyList<Bloque> empresa = _empresaDetras
+            ? Encajar(ancho, 12, new Parte(textos.EmpresaContratista, 2.7, true), new Parte(carne.EmpresaNombre, 2.5, false, Dato: DatoDelCarne.Empresa))
+            : [];
+        var yTitulo = ArribaDetrasMm + (_empresaDetras ? empresa.Sum(b => b.Alto) + 1.2 : 0);
+        var titulo = Encajar(ancho, 3.4, new Parte(textos.CentrosYFin, 2.7, true))[0];
+        var yCentros = yTitulo + titulo.Alto + 0.4;
+
+        var porFecha = centros.OrderBy(c => c.ValidoHastaQr ?? DateOnly.MaxValue).ThenBy(c => c.Nombre, StringComparer.CurrentCulture).ToArray();
+        var fechas = porFecha.Select(c => c.ValidoHastaQr is { } hasta ? PresentacionTenantTec.Fecha(hasta) : string.Empty).ToArray();
+        var fuenteFecha = Fuente(2.5, false);
+        var anchoFecha = fechas.Max(f => EnMm(graficos.MeasureString(f, fuenteFecha).Width));
+        var nombres = Repartir(ancho - anchoFecha - 2, yDocumento - 1 - yCentros - (MargenFilaMm * porFecha.Length), 0,
+            [.. porFecha.Select(c => new Parte(c.Nombre, 2.5, false, Recortable: true))]);
+        return new(empresa, titulo, yTitulo, nombres, fechas, yCentros, documento, yDocumento, pie, yPie);
+    }
+
+    private double ArribaDetrasMm => _empresaDetras ? 24.6 : 31;
 
     private XGraphicsState AbrirCara(double x, double y)
     {
@@ -156,7 +171,8 @@ public sealed class TarjetaCarne(
         var ancho = AnchoMm - xTexto - derecha;
         // Con la letra mínima el texto puede pasar de la caja del logotipo, sin llegar a los datos de la persona.
         const double holgura = 2.4;
-        var bloques = Encajar(ancho, lado, holgura, (carne.ClienteNombre, 3.7, true), (sitio, 2.5, false));
+        var bloques = Encajar(ancho, lado, holgura,
+            new Parte(carne.ClienteNombre, 3.7, true, Recortable: true), new Parte(sitio, 2.5, false, Recortable: true));
         var altoTexto = bloques.Sum(b => b.Alto);
         var yNombre = Math.Min(arriba + ((lado - altoTexto) / 2), arriba + lado + 0.6 - altoTexto);
         Escribir(bloques[0], color, xTexto, yNombre);
@@ -171,7 +187,7 @@ public sealed class TarjetaCarne(
         Centrado(Iniciales(carne.TrabajadorNombre), Fuente(9, true), x, y, ancho, alto);
     }
 
-    // La primera que vence de las que firma este código: con otra, la tarjeta prometería días que algún Centro no da.
+    // La primera que vence de los Centros de esta tarjeta: con otra, prometería días que alguno de ellos no da.
     private void FechaDeAcceso()
     {
         if (centros.Min(c => c.ValidoHastaQr) is not { } fecha)
@@ -259,21 +275,31 @@ public sealed class TarjetaCarne(
         }
     }
 
-    private sealed record Bloque(IReadOnlyList<string> Lineas, double Letra, bool Negrita)
+    /// <summary>Un texto de la tarjeta con su letra preferida en milímetros. <c>Dato</c> es lo que se dice en pantalla si no cabe.</summary>
+    private readonly record struct Parte(string Texto, double Letra, bool Negrita, bool Recortable = false, DatoDelCarne? Dato = null);
+
+    private sealed record Bloque(IReadOnlyList<string> Lineas, double Letra, bool Negrita, bool Recortado = false)
     {
         public double Alto => Lineas.Count * Letra * 1.15;
     }
 
+    private sealed record Reparto(IReadOnlyList<Bloque> Bloques, bool Cabe, DatoDelCarne? NoCabe);
+
+    private IReadOnlyList<Bloque> Encajar(double ancho, double alto, params Parte[] partes) => Encajar(ancho, alto, 0, partes);
+
+    private IReadOnlyList<Bloque> Encajar(double ancho, double alto, double holguraConLetraMinima, params Parte[] partes) =>
+        Exigir(Repartir(ancho, alto, holguraConLetraMinima, partes));
+
+    private static IReadOnlyList<Bloque> Exigir(Reparto reparto) =>
+        reparto.Cabe ? reparto.Bloques : throw new TextoNoCabeEnElCarneException(reparto.NoCabe);
+
     /// <summary>
     /// Reparte los textos en líneas y baja la letra de todos hasta que quepan juntos en el alto, sin pasar de
-    /// <see cref="TextoMinimoMm"/>. Solo parte una palabra si ni con esa letra cabe en una línea. Si no caben, no hay tarjeta:
-    /// nunca sale un nombre cortado ni ilegible.
+    /// <see cref="TextoMinimoMm"/>. Solo parte una palabra si ni con esa letra cabe en una línea. Si con la letra mínima no
+    /// caben, corta con puntos suspensivos los que lo admiten, empezando por el más largo. Los demás nunca se cortan: el reparto
+    /// dice cuál no cabe.
     /// </summary>
-    private IReadOnlyList<Bloque> Encajar(double ancho, double alto, params (string Texto, double Letra, bool Negrita)[] partes) =>
-        Encajar(ancho, alto, 0, partes);
-
-    private IReadOnlyList<Bloque> Encajar(
-        double ancho, double alto, double holguraConLetraMinima, params (string Texto, double Letra, bool Negrita)[] partes)
+    private Reparto Repartir(double ancho, double alto, double holguraConLetraMinima, Parte[] partes)
     {
         const double paso = 0.1;
         var margen = partes.Max(p => p.Letra) - TextoMinimoMm;
@@ -282,7 +308,7 @@ public sealed class TarjetaCarne(
             var enElMinimo = reduccion >= margen;
             var palabrasEnteras = true;
             var bloques = new List<Bloque>();
-            foreach (var (texto, preferida, negrita) in partes)
+            foreach (var (texto, preferida, negrita, _, _) in partes)
             {
                 var letra = Math.Max(TextoMinimoMm, preferida - reduccion);
                 var fuente = Fuente(letra, negrita);
@@ -291,11 +317,38 @@ public sealed class TarjetaCarne(
                 bloques.Add(new(GeneradorPdfCarne.Ajustar(graficos, texto, fuente, Pt(ancho)), letra, negrita));
             }
 
-            if ((palabrasEnteras || enElMinimo) && bloques.Sum(b => b.Alto) <= alto + (enElMinimo ? holguraConLetraMinima : 0))
-                return bloques;
             if (enElMinimo)
-                throw new TextoNoCabeEnElCarneException();
+                return Recortar(bloques, partes, ancho, alto + holguraConLetraMinima);
+            if (palabrasEnteras && bloques.Sum(b => b.Alto) <= alto)
+                return new(bloques, true, null);
         }
+    }
+
+    private Reparto Recortar(List<Bloque> bloques, Parte[] partes, double ancho, double alto)
+    {
+        while (bloques.Sum(b => b.Alto) > alto)
+        {
+            var i = Enumerable.Range(0, partes.Length).Where(n => partes[n].Recortable && bloques[n].Lineas.Count > 1)
+                .OrderByDescending(n => bloques[n].Lineas.Count).Cast<int?>().FirstOrDefault();
+            if (i is not { } largo)
+                return new(bloques, false, partes.Zip(bloques).Where(p => p.First.Dato is not null)
+                    .OrderByDescending(p => p.Second.Lineas.Count).Select(p => p.First.Dato).FirstOrDefault());
+            bloques[largo] = bloques[largo] with { Lineas = [.. bloques[largo].Lineas.SkipLast(1)], Recortado = true };
+        }
+
+        for (var i = 0; i < bloques.Count; i++)
+            if (bloques[i].Recortado)
+                bloques[i] = bloques[i] with { Lineas = [.. bloques[i].Lineas.SkipLast(1), ConPuntos(bloques[i], ancho)] };
+        return new(bloques, true, null);
+    }
+
+    private string ConPuntos(Bloque bloque, double ancho)
+    {
+        var fuente = Fuente(bloque.Letra, bloque.Negrita);
+        var linea = bloque.Lineas[^1];
+        while (linea.Length > 1 && graficos.MeasureString(linea + "…", fuente).Width > Pt(ancho))
+            linea = linea[..^1].TrimEnd();
+        return linea + "…";
     }
 
     private void Escribir(Bloque bloque, XBrush color, double x, double y)

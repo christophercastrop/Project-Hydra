@@ -1515,11 +1515,13 @@
   <data name="ReqQuitarFiltro" xml:space="preserve"><value>Quitar el filtro de {0}</value></data>
   <data name="SbVencimientoAyuda" xml:space="preserve"><value>Si este tipo de documento calcula el vencimiento a partir de la emisión, se aplica el calculado y no el que escribas aquí.</value></data>
   <data name="CrPdfNombre" xml:space="preserve"><value>Carné de acceso</value></data>
-  <data name="CrPdfDocumento" xml:space="preserve"><value>DNI</value></data>
   <data name="CrPdfAccesoHasta" xml:space="preserve"><value>Acceso hasta</value></data>
   <data name="CrPdfCentrosYFin" xml:space="preserve"><value>Centros y fin de acceso</value></data>
   <data name="CrPdfVariosCentros" xml:space="preserve"><value>{0} Centros</value></data>
-  <data name="CrErrorNombreNoCabe" xml:space="preserve"><value>No se ha generado el carné porque un nombre no cabe en la tarjeta. Revisa el nombre de la persona, su puesto y el de tu empresa. Si son correctos, avisa a quien gestiona el centro.</value></data>
+  <data name="CrErrorNoCabeNombre" xml:space="preserve"><value>No se ha generado el carné porque el nombre de la persona no cabe en la tarjeta. Revísalo y, si es correcto, avisa a quien gestiona el centro.</value></data>
+  <data name="CrErrorNoCabePuesto" xml:space="preserve"><value>No se ha generado el carné porque el puesto de la persona no cabe en la tarjeta. Revísalo y, si es correcto, avisa a quien gestiona el centro.</value></data>
+  <data name="CrErrorNoCabeEmpresa" xml:space="preserve"><value>No se ha generado el carné porque el nombre de tu empresa no cabe en la tarjeta. Revísalo y, si es correcto, avisa a quien gestiona el centro.</value></data>
+  <data name="CrValidoSiDescargas" xml:space="preserve"><value>Si lo descargas hoy, vale hasta el {0}</value></data>
   <data name="CrPdfEmpresaContratista" xml:space="preserve"><value>Empresa contratista</value></data>
   <data name="CrPdfLlevaDocumento" xml:space="preserve"><value>Lleva siempre tu documento de identidad.</value></data>
   <data name="CrPdfPie" xml:space="preserve"><value>Emitido el {0}. El estado se comprueba en TALVEG al escanear. Si lo pierdes, avisa a tu empresa.</value></data>

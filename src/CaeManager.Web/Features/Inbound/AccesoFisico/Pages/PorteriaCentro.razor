@@ -138,7 +138,8 @@
                             {
                                 <div><dt>@Textos["DatoEmpresa"]</dt><dd data-dato="empresa">@c.EmpresaContratista</dd></div>
                             }
-                            @if (c.FechaMaxima is { } fechaMaxima)
+                            @* En tolerancia, el fin del contrato no es la fecha hasta la que puede entrar. *@
+                            @if (c.FechaMaxima is { } fechaMaxima && c.Resultado != ResultadoComprobacionCredencial.AutorizadoEnTolerancia)
                             {
                                 <div><dt>@Textos["DatoFechaMaxima"]</dt><dd data-dato="fecha-maxima">@Fecha(fechaMaxima)</dd></div>
                             }

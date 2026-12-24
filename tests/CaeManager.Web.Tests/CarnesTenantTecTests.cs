@@ -31,7 +31,7 @@ public sealed class CarnesTenantTecTests : BunitContext
         "Carné de acceso", "Empresa", "Puesto", "Centros", "Datos a 23/11/2026",
         fecha => $"Carné válido hasta el {PresentacionTenantTec.Fecha(fecha)}", "Portería comprueba los documentos en cada entrada.",
         "Descargar el carné no registra la entrada.",
-        new TextosTarjetaCarne("Carné de acceso", "DNI", "Acceso hasta", "Centros y fin de acceso", n => $"{n} Centros",
+        new TextosTarjetaCarne("Carné de acceso", "Acceso hasta", "Centros y fin de acceso", n => $"{n} Centros",
             "Empresa contratista", "Lleva siempre tu documento de identidad.",
             "Emitido el 23/11/2026. El estado se comprueba en TALVEG al escanear. Si lo pierdes, avisa a tu empresa.",
             "Imprime al 100 %, recorta las dos caras y pégalas por detrás."));
@@ -90,7 +90,7 @@ public sealed class CarnesTenantTecTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().HaveCount(2));
         var filas = cut.FindAll("tbody tr");
         filas[0].TextContent.Should().Contain("Logística Delta Sur").And.Contain("Planta Zaragoza Norte · Almacén Plaza")
-            .And.Contain("Carné válido hasta el");
+            .And.Contain("Si lo descargas hoy, vale hasta el");
         filas[0].QuerySelectorAll("button").Should().ContainSingle().Which.TextContent.Should().Contain("Descargar carné");
         filas[1].TextContent.Should().Contain("Frío Industrial Cierzo").And.Contain("No disponible");
         filas[1].QuerySelectorAll("button").Should().BeEmpty("un carné no disponible no se descarga");
@@ -259,7 +259,7 @@ public sealed class CarnesTenantTecTests : BunitContext
         var fila = cut.Find("tbody tr");
         fila.TextContent.Should().Contain("Luis Gómez Ara").And.Contain("Montajes Moncayo S.L.")
             .And.Contain("23/11/2026 · 09:30", "las 08:30 UTC son las 09:30 en la Península en noviembre")
-            .And.Contain("Carné válido hasta el 24/11/2026");
+            .And.Contain("Si lo descargas hoy, vale hasta el 24/11/2026");
         cut.Markup.Should().Contain("Portería comprueba los documentos en cada entrada. Si los datos cambian, descarga el carné de nuevo.")
             .And.NotContain("día anterior", "el atajo de la descarga anticipada vive en la consulta, no en la pantalla");
     }
@@ -275,7 +275,7 @@ public sealed class CarnesTenantTecTests : BunitContext
 
         cut.WaitForElement("tbody td:nth-child(3)").TextContent.Trim().Should().Be(
             "Planta Norte (Fin: 23/11/2026) · Almacén Plaza (Fin: 31/01/2027) · Taller Central");
-        cut.Find("tbody td:nth-child(5)").TextContent.Trim().Should().Be("Carné válido hasta el 24/11/2026");
+        cut.Find("tbody td:nth-child(5)").TextContent.Trim().Should().Be("Si lo descargas hoy, vale hasta el 24/11/2026");
     }
 
     [Fact]
@@ -296,7 +296,7 @@ public sealed class CarnesTenantTecTests : BunitContext
 
             cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().HaveCount(2));
             var texto = cut.Find(".contenedor-pagina").TextContent;
-            texto.Should().Contain("Carnets dels meus treballadors").And.Contain("Descarregar carnet").And.Contain("Carnet vàlid fins al 24/11/2026")
+            texto.Should().Contain("Carnets dels meus treballadors").And.Contain("Descarregar carnet").And.Contain("Si el descarregues avui, val fins al 24/11/2026")
                 .And.Contain("Porteria comprova els documents a cada entrada.");
             texto.Should().NotContainAny("Tenant", "TCE", "TEC", "Inbound", "Outbound", "Emitida", "Revocada");
             cut.FindAll("tbody tr")[1].QuerySelectorAll("button").Should().BeEmpty();
@@ -389,9 +389,9 @@ public sealed class CarnesTenantTecTests : BunitContext
         cut.WaitForAssertion(() => modulo.Invocations["descargarPdf"].Should().ContainSingle());
         string[] enPantalla =
         [
-            "Planta Norte (Fin: 23/11/2026 · Carné válido hasta el 23/11/2026)",
-            "Almacén Plaza (Fin: 31/01/2027 · Carné válido hasta el 24/11/2026)",
-            "Taller Central (Carné válido hasta el 24/11/2026)",
+            "Planta Norte (Fin: 23/11/2026 · Si lo descargas hoy, vale hasta el 23/11/2026)",
+            "Almacén Plaza (Fin: 31/01/2027 · Si lo descargas hoy, vale hasta el 24/11/2026)",
+            "Taller Central (Si lo descargas hoy, vale hasta el 24/11/2026)",
         ];
         string[] enPapel =
         [
@@ -409,7 +409,7 @@ public sealed class CarnesTenantTecTests : BunitContext
 
         var centrosEnPantalla = cut.Find("tbody td:nth-child(3)").TextContent.Trim();
         centrosEnPantalla.Should().Be(string.Join(" · ", enPantalla));
-        cut.Find("tbody td:nth-child(5)").TextContent.Should().NotContain("Carné válido hasta el");
+        cut.Find("tbody td:nth-child(5)").TextContent.Should().NotContain("vale hasta el");
     }
 
     private static CarneTecDto CarneConDistintasFechas(params string[] tokens) =>
@@ -462,14 +462,7 @@ public sealed class CarnesTenantTecTests : BunitContext
         var pdf = GeneradorPdfCarne.Generar(carne, TextosPdf);
         using var documento = PdfPigDocument.Open(pdf, new UglyToad.PdfPig.ParsingOptions { ClipPaths = false });
         var pagina = documento.GetPages().Should().ContainSingle().Subject;
-        var areaVisible = pagina.CropBox.Bounds;
-        foreach (var letra in pagina.Letters.Where(letra => !string.IsNullOrWhiteSpace(letra.Value)))
-            ComprobarDentro(letra.BoundingBox);
-
-        var tramosQr = pagina.Paths.Where(trazado => trazado.IsFilled).ToArray();
-        tramosQr.Should().NotBeEmpty("el QR vectorial está dibujado");
-        foreach (var tramo in tramosQr)
-            ComprobarDentro(Assert.IsType<PdfRectangle>(tramo.GetBoundingRectangle()));
+        ComprobarQueTodoQuedaDentro(pagina);
 
         var texto = string.Join(" ", pagina.GetWords().Select(palabra => palabra.Text));
         for (var i = 1; i <= 3; i++)
@@ -478,6 +471,165 @@ public sealed class CarnesTenantTecTests : BunitContext
             texto.Should().Contain($"Planta {i} (Carné válido hasta el {validoHasta})");
         }
         texto.Should().Contain(TextosPdf.FechaDatos).And.Contain(TextosPdf.Aviso);
+    }
+
+    [Fact]
+    public void Con_ocho_Centros_de_nombres_larguisimos_sale_una_tarjeta_por_Centro_y_nada_queda_fuera_de_la_pagina()
+    {
+        var carne = CarneDeNombresLargos() with
+        {
+            Centros = Enumerable.Range(1, 8).Select(i => new CentroCarneTecDto(
+                $"{new string('W', 180)} Planta {i}", new DateOnly(2027, 1, i), i == 1 ? FechaMaximaQr.AddDays(-1) : FechaMaximaQr))
+                .ToArray(),
+        };
+
+        var pdf = GeneradorPdfCarne.Generar(carne, TextosPdf);
+        using var documento = PdfPigDocument.Open(pdf, new UglyToad.PdfPig.ParsingOptions { ClipPaths = false });
+        documento.NumberOfPages.Should().Be(8);
+        for (var i = 1; i <= 8; i++)
+        {
+            var pagina = documento.GetPage(i);
+            ComprobarQueTodoQuedaDentro(pagina);
+            var hoja = TextoDeLaHoja(pagina);
+            hoja.Should().Contain($"{new string('W', 180)}Planta{i}", "la hoja lleva el nombre entero").And.NotContain("…");
+            hoja.Should().Contain(SinEspacios($"Carné válido hasta el {(i == 1 ? "23/11/2026" : "24/11/2026")}"));
+        }
+    }
+
+    [Fact]
+    public void Una_hoja_con_mas_texto_del_que_cabe_en_un_A4_crece_y_no_pierde_nada()
+    {
+        var nombre = string.Join(' ', Enumerable.Repeat("Planta", 500));
+        var carne = CarneFirmado(1);
+        carne = carne with { Centros = [carne.Centros[0] with { Nombre = nombre }] };
+
+        using var documento = PdfPigDocument.Open(GeneradorPdfCarne.Generar(carne, TextosPdf), new UglyToad.PdfPig.ParsingOptions { ClipPaths = false });
+        var pagina = documento.GetPages().Should().ContainSingle().Subject;
+
+        using var documentoVacio = new PdfSharp.Pdf.PdfDocument();
+        pagina.CropBox.Bounds.Height.Should().BeGreaterThan(documentoVacio.AddPage().Height.Point);
+        ComprobarQueTodoQuedaDentro(pagina);
+        TextoDeLaHoja(pagina).Should().Contain(SinEspacios(nombre)).And.Contain(SinEspacios(TextosPdf.Aviso));
+    }
+
+    public static TheoryData<string> NombresDe200 => new() { "Centro", "Cliente empresarial", "los dos" };
+
+    [Theory]
+    [MemberData(nameof(NombresDe200))]
+    public void Un_nombre_de_200_caracteres_no_impide_el_carne_se_corta_en_la_tarjeta_y_sale_entero_en_la_hoja(string caso)
+    {
+        var largo = string.Concat(Enumerable.Repeat("Planta de tratamiento de aguas ", 7))[..200];
+        var carne = CarneFirmado(1);
+        if (caso != "Centro")
+            carne = carne with { ClienteNombre = largo };
+        if (caso != "Cliente empresarial")
+            carne = carne with { Centros = [carne.Centros[0] with { Nombre = largo }] };
+
+        var pdf = GeneradorPdfCarne.Generar(carne, TextosPdf with { Titulo = $"Carné de acceso · {carne.ClienteNombre}" });
+
+        CaeManager.E2ETests.LectorQrDeCarnePdf.LeerToken(pdf).Should().Be(carne.Tokens[0]);
+        using var documento = PdfPigDocument.Open(pdf);
+        var pagina = documento.GetPages().Should().ContainSingle().Subject;
+        var caras = Caras(pagina).Select(c => LetrasDe(pagina, c)).ToArray();
+        caras.Should().OnlyContain(letras => TextoDe(letras).Contains("…"), "la tarjeta avisa de que el nombre sigue");
+        TextoDe(caras[0]).Should().Contain(SinEspacios(carne.TrabajadorNombre)).And.Contain("Accesohasta24/11/2026").And.Contain("Plantadetratamiento");
+        TextoDe(caras[1]).Should().Contain("24/11/2026").And.Contain("Plantadetratamiento");
+        caras.SelectMany(letras => letras).Min(l => l.FontSize).Should().BeGreaterThan((2.5 * PuntosPorMm) - 0.05);
+        TextoDeLaHoja(pagina).Should().Contain(SinEspacios(carne.ClienteNombre)).And.Contain(SinEspacios(carne.Centros[0].Nombre)).And.NotContain("…");
+    }
+
+    [Fact]
+    public void Tres_Centros_que_no_caben_juntos_dan_una_tarjeta_por_Centro_con_el_mismo_codigo_y_sin_cortar_su_nombre()
+    {
+        var carne = CarneFirmado(3);
+        carne = carne with
+        {
+            Centros = [.. Enumerable.Range(1, 3).Select(i => new CentroCarneTecDto(
+                $"Centro logístico de tratamiento y distribución de residuos {i}", FechaMaximaQr.AddYears(2), FechaMaximaQr.AddDays(i)))],
+        };
+        carne.Centros.Should().OnlyContain(c => c.Nombre.Length == 60);
+
+        var pdf = GeneradorPdfCarne.Generar(carne, TextosPdf);
+
+        carne.Tokens.Should().ContainSingle("un código firma los tres Centros");
+        using var documento = PdfPigDocument.Open(pdf);
+        documento.NumberOfPages.Should().Be(3);
+        for (var i = 0; i < 3; i++)
+        {
+            CaeManager.E2ETests.LectorQrDeCarnePdf.LeerToken(PaginaSuelta(pdf, i)).Should().Be(carne.Tokens[0]);
+            var pagina = documento.GetPage(i + 1);
+            var caras = Caras(pagina).Select(c => TextoDe(LetrasDe(pagina, c))).ToArray();
+            var fecha = PresentacionTenantTec.Fecha(carne.Centros[i].ValidoHastaQr!.Value);
+            caras[0].Should().Contain($"Accesohasta{fecha}", "delante va la fecha del Centro de esa tarjeta").And.NotContain("3Centros");
+            caras[1].Should().Contain(SinEspacios(carne.Centros[i].Nombre)).And.Contain(fecha).And.NotContain("…");
+            foreach (var otro in carne.Centros.Where(c => c != carne.Centros[i]))
+                pagina.Text.Should().NotContain(PresentacionTenantTec.Fecha(otro.ValidoHastaQr!.Value));
+        }
+    }
+
+    [Theory]
+    [InlineData("es-ES", DatoDelCarne.Nombre, "No se ha generado el carné porque el nombre de la persona no cabe en la tarjeta.")]
+    [InlineData("es-ES", DatoDelCarne.Puesto, "No se ha generado el carné porque el puesto de la persona no cabe en la tarjeta.")]
+    [InlineData("es-ES", DatoDelCarne.Empresa, "No se ha generado el carné porque el nombre de tu empresa no cabe en la tarjeta.")]
+    [InlineData("ca-ES", DatoDelCarne.Nombre, "No s'ha generat el carnet perquè el nom de la persona no cap a la targeta.")]
+    [InlineData("ca-ES", DatoDelCarne.Puesto, "No s'ha generat el carnet perquè el lloc de treball de la persona no cap a la targeta.")]
+    [InlineData("ca-ES", DatoDelCarne.Empresa, "No s'ha generat el carnet perquè el nom de la teva empresa no cap a la targeta.")]
+    public void Si_el_carne_no_cabe_la_pantalla_dice_que_dato_es_y_no_descarga_nada(string cultura, DatoDelCarne dato, string aviso)
+    {
+        var anterior = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture);
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.CurrentUICulture =
+                System.Globalization.CultureInfo.GetCultureInfo(cultura);
+            var largo = new string('W', 250);
+            var carne = CarneFirmado(1);
+            carne = dato switch
+            {
+                DatoDelCarne.Nombre => carne with { TrabajadorNombre = largo },
+                DatoDelCarne.Puesto => carne with { Puesto = largo },
+                _ => carne with { EmpresaNombre = largo },
+            };
+            Services.AddScoped<ICarnesTenantTec>(_ => new CarnesDoble([carne]));
+            var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
+
+            var cut = Render<Credenciales>();
+            cut.WaitForElement("tbody tr button").Click();
+
+            cut.WaitForElement("[role=alert]").TextContent.Should().StartWith(aviso);
+            modulo.Invocations.Where(i => i.Identifier == "descargarPdf").Should().BeEmpty();
+        }
+        finally
+        {
+            (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture) = anterior;
+        }
+    }
+
+    private static byte[] PaginaSuelta(byte[] pdf, int indice)
+    {
+        using var origen = PdfReader.Open(new MemoryStream(pdf), PdfDocumentOpenMode.Import);
+        using var suelta = new PdfSharp.Pdf.PdfDocument();
+        suelta.AddPage(origen.Pages[indice]);
+        using var flujo = new MemoryStream();
+        suelta.Save(flujo, false);
+        return flujo.ToArray();
+    }
+
+    private static string TextoDeLaHoja(UglyToad.PdfPig.Content.Page pagina)
+    {
+        var enTarjeta = Caras(pagina).SelectMany(c => LetrasDe(pagina, c)).ToHashSet(ReferenceEqualityComparer.Instance);
+        return TextoDe(pagina.Letters.Where(l => !string.IsNullOrWhiteSpace(l.Value) && !enTarjeta.Contains(l)));
+    }
+
+    private static void ComprobarQueTodoQuedaDentro(UglyToad.PdfPig.Content.Page pagina)
+    {
+        var areaVisible = pagina.CropBox.Bounds;
+        foreach (var letra in pagina.Letters.Where(letra => !string.IsNullOrWhiteSpace(letra.Value)))
+            ComprobarDentro(letra.BoundingBox);
+
+        var tramosQr = pagina.Paths.Where(trazado => trazado.IsFilled).ToArray();
+        tramosQr.Should().NotBeEmpty("el QR vectorial está dibujado");
+        foreach (var tramo in tramosQr)
+            ComprobarDentro(Assert.IsType<PdfRectangle>(tramo.GetBoundingRectangle()));
 
         void ComprobarDentro(PdfRectangle limites)
         {
@@ -493,7 +645,6 @@ public sealed class CarnesTenantTecTests : BunitContext
         {
             EmpresaNombre = "Montajes e Instalaciones Frigoríficas del Moncayo S.L.",
             Puesto = "Técnica de mantenimiento eléctrico",
-            DocumentoParcial = "****193D",
         };
 
     [Fact]
@@ -518,7 +669,8 @@ public sealed class CarnesTenantTecTests : BunitContext
     {
         var carne = CarneDeNombresLargos() with { TrabajadorNombre = new string('W', 250) };
 
-        FluentActions.Invoking(() => GeneradorPdfCarne.Generar(carne, TextosPdf)).Should().Throw<TextoNoCabeEnElCarneException>();
+        FluentActions.Invoking(() => GeneradorPdfCarne.Generar(carne, TextosPdf)).Should().Throw<TextoNoCabeEnElCarneException>()
+            .Which.Dato.Should().Be(DatoDelCarne.Nombre);
     }
 
     private const double PuntosPorMm = 72 / 25.4;
@@ -561,29 +713,59 @@ public sealed class CarnesTenantTecTests : BunitContext
     [Fact]
     public void Un_carne_ya_emitido_con_ocho_Centros_se_sigue_verificando_con_el_tope_de_hoy()
     {
-        ConFirmantes((antes, hoy) =>
+        ConFirmante((llavero, hoy) =>
         {
             var centros = Enumerable.Range(1, 8)
                 .Select(_ => new CaeManager.Application.Inbound.CredencialesAcceso.CentroConFechaMaxima(Guid.NewGuid(), FechaMaximaQr)).ToList();
-            var emitido = antes.Firmar(new(Guid.NewGuid(), 12, centros)).Should().ContainSingle().Subject;
+            // El firmante ya no puede emitir ocho: se compone como los de antes, con la misma clave.
+            var (kid, privada) = llavero.ActivaParaFirmar(FechaMaximaQr);
+            using (privada)
+            {
+                var cuerpo = CaeManager.Infrastructure.Inbound.FormatoTokenCredencial.Cuerpo(kid, Guid.NewGuid(), 12, centros);
+                var emitido = CaeManager.Infrastructure.Inbound.FormatoTokenCredencial.Componer(cuerpo,
+                    CaeManager.Infrastructure.Inbound.FormatoTokenCredencial.NormalizarSBaja(privada.SignData(
+                        CaeManager.Infrastructure.Inbound.FormatoTokenCredencial.Bytes(cuerpo),
+                        System.Security.Cryptography.HashAlgorithmName.SHA256,
+                        System.Security.Cryptography.DSASignatureFormat.IeeeP1363FixedFieldConcatenation)));
 
-            hoy.Verificar(emitido)!.Centros.Should().BeEquivalentTo(centros);
-            hoy.Firmar(new(Guid.NewGuid(), 12, centros.Take(4).ToList())).Should().HaveCount(4, "uno nuevo de cuatro Centros no cabe en una tarjeta");
+                hoy.Verificar(emitido)!.Centros.Should().BeEquivalentTo(centros);
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData(1, 3, 3)]
+    [InlineData(3, 3, 1)]
+    [InlineData(3, 4, 4)]
+    [InlineData(8, 3, 1)]
+    [InlineData(8, 4, 4)]
+    [InlineData(100_000, 8, 8)]
+    public void Ningun_codigo_nuevo_lleva_mas_de_tres_Centros_diga_lo_que_diga_la_configuracion(int configurado, int centros, int codigos)
+    {
+        ConFirmante((llavero, _) =>
+        {
+            var firmante = new CaeManager.Infrastructure.Inbound.FirmanteCredencialAcceso(llavero, Microsoft.Extensions.Options.Options.Create(
+                new CaeManager.Infrastructure.Inbound.OpcionesFirmaCredencialAcceso { MaxCentrosPorToken = configurado }));
+
+            var emitidos = firmante.Firmar(new(Guid.NewGuid(), 12, Enumerable.Range(1, centros)
+                .Select(_ => new CaeManager.Application.Inbound.CredencialesAcceso.CentroConFechaMaxima(Guid.NewGuid(), FechaMaximaQr)).ToList()));
+
+            emitidos.Should().HaveCount(codigos);
+            emitidos.Should().OnlyContain(t => firmante.Verificar(t)!.Centros.Count <= 3);
         });
     }
 
     [Fact]
-    public void La_tarjeta_lleva_el_DNI_parcial_la_fecha_y_la_emision_y_ningun_estado()
+    public void La_tarjeta_lleva_la_fecha_y_la_emision_y_ni_el_documento_de_identidad_ni_ningun_estado()
     {
         var carne = CarneFirmado(1);
 
         using var documento = PdfPigDocument.Open(GeneradorPdfCarne.Generar(carne, TextosPdf));
         var texto = documento.GetPage(1).Text;
 
-        texto.Should().Contain("···· 193D").And.NotContain("****", "la tarjeta enseña puntos, como el diseño");
         texto.Should().Contain("Acceso hasta").And.Contain("24/11/2026").And.Contain("Emitido el 23/11/2026")
             .And.Contain("Centros y fin de acceso").And.Contain("Lleva siempre tu");
-        texto.Should().NotContainAny("Vigente", "Disponible", "Emitida", "Revocada", "Apto", "Tenant", "TCE", "TEC");
+        texto.Should().NotContainAny("DNI", "NIE", "Vigente", "Disponible", "Emitida", "Revocada", "Apto", "Tenant", "TCE", "TEC");
     }
 
     [Fact]
@@ -602,7 +784,7 @@ public sealed class CarnesTenantTecTests : BunitContext
 
     public static TheoryData<string> DatosQueFaltanOSobran => new()
     {
-        "completo", "sin puesto", "sin Empresa", "sin DNI", "sin fecha", "nombre largo", "Cliente empresarial largo", "Centros largos", "todo largo",
+        "completo", "sin puesto", "sin Empresa", "sin fecha", "nombre largo", "Cliente empresarial largo", "Centros largos", "todo largo",
     };
 
     [Theory]
@@ -614,7 +796,6 @@ public sealed class CarnesTenantTecTests : BunitContext
         {
             "sin puesto" => completo with { Puesto = null },
             "sin Empresa" => completo with { EmpresaNombre = string.Empty },
-            "sin DNI" => completo with { DocumentoParcial = null },
             "sin fecha" => completo with { Centros = [.. completo.Centros.Select(c => c with { ValidoHastaQr = null })] },
             "todo largo" => CarneDeNombresLargos(),
             "nombre largo" => completo with { TrabajadorNombre = "María de los Ángeles Fernández de Córdoba y Martínez de Irujo" },
@@ -631,8 +812,9 @@ public sealed class CarnesTenantTecTests : BunitContext
         var caras = Caras(pagina);
         var (delante, detras) = (LetrasDe(pagina, caras[0]), LetrasDe(pagina, caras[1]));
 
-        TextoDe(delante).Should().Contain(SinEspacios(carne.TrabajadorNombre)).And.Contain(SinEspacios(carne.ClienteNombre))
-            .And.Contain(SinEspacios(carne.Puesto ?? "DNI")).And.NotContain("…");
+        TextoDe(delante).Should().Contain(SinEspacios(carne.TrabajadorNombre)).And.Contain(SinEspacios(carne.ClienteNombre)).And.NotContain("…");
+        if (carne.Puesto is { } puesto)
+            TextoDe(delante).Should().Contain(SinEspacios(puesto));
         if (carne.EmpresaNombre.Length > 0)
             TextoDe([.. delante, .. detras]).Should().Contain(SinEspacios(carne.EmpresaNombre));
         TextoDe(detras).Should().Contain(SinEspacios(carne.ClienteNombre)).And.Contain(SinEspacios(TextosPdf.Tarjeta.Pie)).And.NotContain("…");
@@ -670,27 +852,24 @@ public sealed class CarnesTenantTecTests : BunitContext
     private static CarneTecDto CarneFirmado(int centros)
     {
         IReadOnlyList<string> tokens = [];
-        ConFirmantes((_, hoy) => tokens = hoy.Firmar(new(Guid.NewGuid(), 12, Enumerable.Range(1, centros)
+        ConFirmante((_, hoy) => tokens = hoy.Firmar(new(Guid.NewGuid(), 12, Enumerable.Range(1, centros)
             .Select(_ => new CaeManager.Application.Inbound.CredencialesAcceso.CentroConFechaMaxima(Guid.NewGuid(), FechaMaximaQr)).ToList())));
         return Carne("Ana Ruiz Calvo", "Logística Delta Sur S.A.", true, [.. tokens]) with
         {
-            DocumentoParcial = "****193D",
             Centros = [.. Enumerable.Range(1, centros).Select(i => new CentroCarneTecDto($"Planta {i}", FechaMaximaQr, FechaMaximaQr))],
         };
     }
 
-    /// <summary>Dos firmantes sobre el mismo llavero: el de antes, con ocho Centros por código, y el de hoy, con el tope por omisión.</summary>
-    private static void ConFirmantes(
-        Action<CaeManager.Infrastructure.Inbound.FirmanteCredencialAcceso, CaeManager.Infrastructure.Inbound.FirmanteCredencialAcceso> accion)
+    /// <summary>El firmante real con el tope por omisión, y su llavero.</summary>
+    private static void ConFirmante(
+        Action<CaeManager.Infrastructure.Inbound.LlaveroCredencialAcceso, CaeManager.Infrastructure.Inbound.FirmanteCredencialAcceso> accion)
     {
         var directorio = Path.Combine(Path.GetTempPath(), $"carne-{Guid.NewGuid():N}");
         try
         {
             var llavero = new CaeManager.Infrastructure.Inbound.LlaveroCredencialAcceso(Path.Combine(directorio, "llavero.json"),
                 new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
-            CaeManager.Infrastructure.Inbound.FirmanteCredencialAcceso Con(CaeManager.Infrastructure.Inbound.OpcionesFirmaCredencialAcceso opciones) =>
-                new(llavero, Microsoft.Extensions.Options.Options.Create(opciones));
-            accion(Con(new() { MaxCentrosPorToken = 8 }), Con(new()));
+            accion(llavero, new(llavero, Microsoft.Extensions.Options.Options.Create(new CaeManager.Infrastructure.Inbound.OpcionesFirmaCredencialAcceso())));
         }
         finally
         {

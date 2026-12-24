@@ -2,7 +2,6 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
-using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Common;
@@ -16,9 +15,7 @@ namespace CaeManager.Application.Inbound.CredencialesAcceso.Queries.ObtenerCarne
 /// compartido entre Tenants TCE. <see cref="Tokens"/> son los QR firmados (uno, o uno por Centro si no caben, D-8) y solo
 /// llegan con <see cref="Disponible"/> si se pidió la firma. Un carné no disponible no dice por qué. <see cref="FechaDatosUtc"/>
 /// es la fecha de los datos (D-2). <see cref="ValidoHasta"/> es la fecha máxima de los QR, incluso al listar sin firmar.
-/// <see cref="DocumentoParcial"/> son los cuatro últimos caracteres del DNI o NIE del Trabajador propio, ya enmascarados
-/// (<see cref="DniParcialAptosHoy"/>), y solo llega con los QR firmados: la lista no lo necesita. El documento completo no
-/// sale nunca de esta consulta.
+/// El documento de identidad del Trabajador no sale de esta consulta, ni entero ni en parte.
 /// </summary>
 public sealed record CarneTecDto(
     Guid CredencialId,
@@ -31,8 +28,7 @@ public sealed record CarneTecDto(
     IReadOnlyList<CentroCarneTecDto> Centros,
     bool Disponible,
     DateTime FechaDatosUtc,
-    IReadOnlyList<string> Tokens,
-    string? DocumentoParcial = null)
+    IReadOnlyList<string> Tokens)
 {
     public DateOnly? ValidoHasta => Centros.Max(c => c.ValidoHastaQr);
 }
@@ -48,7 +44,7 @@ public sealed record CentroCarneTecDto(string Nombre, DateOnly? FinAcceso, DateO
 /// Firmar es aquí: la clave privada vive en la aplicación (AF-03).
 ///
 /// <para>
-/// Fecha máxima que se firma: el último día del contrato en ese Centro, con un máximo de un año desde el día de la descarga;
+/// Fecha máxima que se firma: el último día del contrato en ese Centro, con un máximo de un año contando el día de la descarga;
 /// un contrato sin fecha de fin lleva ese máximo (DECISION_LOG 2026-12-24, punto 1). La fecha no autoriza la entrada: la
 /// portería recalcula el veredicto en el servidor en cada lectura (P-3), así que revocar o regenerar la credencial, cerrar o
 /// acortar el contrato, retirar la participación o la asignación, dar de baja el Centro o corregir el documento de identidad
@@ -80,7 +76,7 @@ public class ObtenerCarnesTecQueryHandler(
     : IRequestHandler<ObtenerCarnesTecQuery, IReadOnlyList<CarneTecDto>>
 {
     /// <summary>
-    /// Máximo de vigencia del código, en años desde el día de la descarga (DECISION_LOG 2026-12-24, punto 1).
+    /// Máximo de vigencia del código, en años, contando el día de la descarga (DECISION_LOG 2026-12-24, punto 1).
     /// </summary>
     /// <remarks>
     /// Límite: el gate D10 de app_inbound_tec_credenciales() exige que el contrato ya haya empezado, así que el carné de un
@@ -103,7 +99,7 @@ public class ObtenerCarnesTecQueryHandler(
         var trabajadorIds = filas.Select(f => f.TrabajadorOrigenId).Distinct().ToList();
         var trabajadores = await trabajadoresContext.Trabajadores
             .Where(t => trabajadorIds.Contains(t.Id) && !t.EstaEliminado && t.AnonimizadoEnUtc == null)
-            .Select(t => new { t.Id, t.Nombre, t.Apellidos, t.Puesto, t.EmpresaId, t.Dni })
+            .Select(t => new { t.Id, t.Nombre, t.Apellidos, t.Puesto, t.EmpresaId })
             .ToDictionaryAsync(t => t.Id, cancellationToken);
 
         var empresaIds = trabajadores.Values.Where(t => t.EmpresaId is not null).Select(t => t.EmpresaId!.Value).Distinct().ToList();
@@ -122,7 +118,8 @@ public class ObtenerCarnesTecQueryHandler(
         if (DiaDeNegocio.Hoy() != hoy || actuales.Any(grupo => grupo.Any(f => DiaDeNegocio.De(f.FechaDatosUtc) != hoy)))
             return [];
 
-        var tope = hoy.AddYears(VigenciaMaximaAnios);
+        // El día de la descarga ya cuenta: un año justo acaba la víspera.
+        var tope = hoy.AddYears(VigenciaMaximaAnios).AddDays(-1);
         var carnes = new List<CarneTecDto>();
         foreach (var previa in filas.GroupBy(f => f.CredencialId))
         {
@@ -161,8 +158,7 @@ public class ObtenerCarnesTecQueryHandler(
                     primera.Disponible ? c.ValidoHastaQr : null)).ToList(),
                 primera.Disponible,
                 primera.FechaDatosUtc,
-                tokens,
-                tokens.Count > 0 ? DniParcialAptosHoy.Enmascarar(trabajador.Dni) : null));
+                tokens));
         }
 
         if (!await PermitidoAsync(tenant, usuario, cancellationToken))

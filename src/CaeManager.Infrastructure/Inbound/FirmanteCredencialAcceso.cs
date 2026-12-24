@@ -11,12 +11,12 @@ public sealed class OpcionesFirmaCredencialAcceso
 
     /// <summary>
     /// Cada Centro añade ~41 caracteres al QR y encoge sus módulos. Tres es lo que admite una tarjeta; por encima, un token (y una
-    /// tarjeta) por Centro. Solo limita lo que se emite: la verificación no lo consulta y acepta los códigos ya emitidos con más.
+    /// tarjeta) por Centro. Se puede bajar, no subir (<see cref="TopeMaximoAbsoluto"/>). Solo limita lo que se emite: la verificación no lo consulta y acepta los códigos ya emitidos con más.
     /// </summary>
-    public int MaxCentrosPorToken { get; set; } = 3;
+    public int MaxCentrosPorToken { get; set; } = TopeMaximoAbsoluto;
 
-    /// <summary>Techo del tope: 40 Centros (~1.800 caracteres) caben con holgura en los 4.096 que acepta la verificación.</summary>
-    public const int TopeMaximoAbsoluto = 40;
+    /// <summary>Lo que admite una tarjeta: ningún código sale con más Centros, diga lo que diga la configuración.</summary>
+    public const int TopeMaximoAbsoluto = 3;
 }
 
 /// <summary>
@@ -37,7 +37,6 @@ public sealed class FirmanteCredencialAcceso(
             || credencial.Centros.Select(c => c.CentroId).Distinct().Count() != credencial.Centros.Count)
             throw new ArgumentException("Los Centros deben ser al menos uno, sin repetir.", nameof(credencial));
 
-        // Cada Centro suma ~41 caracteres y Analizar rechaza más de 4096: el tope configurado nunca pasa de TopeMaximoAbsoluto.
         var tope = Math.Clamp(opciones.Value.MaxCentrosPorToken, 1, OpcionesFirmaCredencialAcceso.TopeMaximoAbsoluto);
         var grupos = credencial.Centros.Count <= tope
             ? [credencial.Centros]

@@ -120,10 +120,8 @@ public class LecturaCredencialesTecTests
     {
         typeof(CredencialTecDto).GetProperties().Select(p => p.Name).Should().BeEquivalentTo(Columnas);
         typeof(CarneTecDto).GetProperties().Should().NotContain(
-            p => p.Name.Contains("Usuario") || p.Name.Contains("Gestor") || p.Name.Contains("Motivo") || p.Name.Contains("Dni")
-                || (p.Name.Contains("Documento") && p.Name != nameof(CarneTecDto.DocumentoParcial)),
-            "P-4: el carné no dice quién del Tenant TCE emitió o revocó ni por qué, y del DNI solo lleva los cuatro últimos "
-            + "caracteres, ya enmascarados al salir de la consulta");
+            p => p.Name.Contains("Usuario") || p.Name.Contains("Gestor") || p.Name.Contains("Motivo") || p.Name.Contains("Dni") || p.Name.Contains("Documento"),
+            "P-4: el carné no dice quién del Tenant TCE emitió o revocó ni por qué, ni lleva el documento de identidad");
     }
 
     [Fact]

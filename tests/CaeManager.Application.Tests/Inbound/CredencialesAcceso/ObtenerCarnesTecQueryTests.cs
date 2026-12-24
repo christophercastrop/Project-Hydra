@@ -169,7 +169,7 @@ public class ObtenerCarnesTecQueryTests
         var acabaMasTarde = Guid.NewGuid();
         var acabaElDiaDelTope = Guid.NewGuid();
         var acabaDespuesDelTope = Guid.NewGuid();
-        var tope = _hoy.AddYears(1);
+        var tope = _hoy.AddYears(1).AddDays(-1);
         var filas = new[]
         {
             Fila(credencial, true, sinFin, null),
@@ -210,6 +210,27 @@ public class ObtenerCarnesTecQueryTests
         ObtenerCarnesTecQueryHandler.VigenciaMaximaAnios.Should().Be(1, "DECISION_LOG 2026-12-24, punto 1");
     }
 
+    [Theory]
+    [InlineData("2026-12-24", "2027-12-23")]
+    [InlineData("2027-03-01", "2028-02-29")]
+    [InlineData("2027-06-15", "2028-06-14")]
+    [InlineData("2028-02-28", "2029-02-27")]
+    [InlineData("2028-02-29", "2029-02-27")]
+    [InlineData("2028-03-01", "2029-02-28")]
+    public async Task El_ano_cuenta_el_dia_de_la_descarga_tambien_si_cruza_un_29_de_febrero(string hoy, string ultimoDia)
+    {
+        var dia = DateOnly.Parse(hoy, System.Globalization.CultureInfo.InvariantCulture);
+        var ahora = DiaDeNegocio.InicioEnUtc(dia).AddHours(10);
+        using var _ = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojMovil(new DateTimeOffset(ahora, TimeSpan.Zero)));
+        var fila = Fila(Guid.NewGuid(), true, Guid.NewGuid(), null) with { FechaDatosUtc = ahora };
+
+        var carne = (await Handler(new LectorFalso([fila])).Handle(new ObtenerCarnesTecQuery(), default)).Should().ContainSingle().Subject;
+
+        var esperado = DateOnly.Parse(ultimoDia, System.Globalization.CultureInfo.InvariantCulture);
+        carne.ValidoHasta.Should().Be(esperado);
+        _firmante.Firmadas.Should().ContainSingle().Which.Centros.Should().ContainSingle().Which.FechaMaxima.Should().Be(esperado);
+    }
+
     [Fact]
     public async Task Listar_sin_firmar_conserva_la_disponibilidad_y_las_fechas_de_la_descarga()
     {
@@ -223,22 +244,19 @@ public class ObtenerCarnesTecQueryTests
         var descarga = (await handler.Handle(new ObtenerCarnesTecQuery(), default)).Single();
         _firmante.Firmadas.Should().ContainSingle();
         descarga.Tokens.Should().NotBeEmpty();
-        listado.DocumentoParcial.Should().BeNull("la lista no enseña el documento de identidad");
-        listado.Should().BeEquivalentTo(descarga, opciones => opciones.Excluding(c => c.Tokens).Excluding(c => c.DocumentoParcial));
+        listado.Should().BeEquivalentTo(descarga, opciones => opciones.Excluding(c => c.Tokens));
     }
 
     [Fact]
-    public async Task Del_DNI_solo_salen_los_cuatro_ultimos_caracteres_y_solo_con_el_QR_firmado()
+    public async Task El_documento_de_identidad_no_sale_en_el_carne_ni_entero_ni_en_parte()
     {
         var disponible = Fila(Guid.NewGuid(), true, Guid.NewGuid(), null);
         var retirado = Fila(Guid.NewGuid(), false, Guid.NewGuid(), null);
 
         var carnes = await Handler(new LectorFalso([disponible, retirado])).Handle(new ObtenerCarnesTecQuery(), default);
 
-        carnes.Single(c => c.Disponible).DocumentoParcial.Should().Be("****678Z");
-        carnes.Single(c => !c.Disponible).DocumentoParcial.Should().BeNull();
-        System.Text.Json.JsonSerializer.Serialize(carnes).Should().NotContain("12345678").And.NotContain("5678Z",
-            "ningún otro campo del carné lleva el documento completo");
+        carnes.Should().HaveCount(2);
+        System.Text.Json.JsonSerializer.Serialize(carnes).Should().NotContain("12345678").And.NotContain("678Z");
     }
 
     [Fact]
