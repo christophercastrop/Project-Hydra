@@ -7,14 +7,15 @@ using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.AccesoFisico;
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 
 /// <param name="Trabajador">Texto que contiene el nombre del Trabajador (sin distinguir mayúsculas).</param>
-/// <param name="Desde">Primer día de negocio (hora peninsular) de la entrada, incluido.</param>
-/// <param name="Hasta">Último día de negocio de la entrada, incluido.</param>
+/// <param name="Desde">Primer día de negocio (hora peninsular) de la entrada, incluido. Obligatorio salvo con <see cref="SoloOpciones"/>.</param>
+/// <param name="Hasta">Último día de negocio de la entrada, incluido. Obligatorio salvo con <see cref="SoloOpciones"/>.</param>
 /// <param name="ConRecuentos">Calcula las entradas sin salida del universo; la exportación no lo necesita.</param>
 /// <param name="RegistradoHastaUtc">
 /// Corte de registro: solo cuentan los registros que el servidor guardó hasta ese instante (<c>RegistradoEnUtc</c>, que
@@ -32,6 +33,28 @@ public record ObtenerBitacoraIngresosQuery(
 {
     /// <summary>Solo los valores distintos de los filtros de todos los ingresos visibles, sin paginar.</summary>
     public bool SoloOpciones { get; init; }
+
+    /// <summary>
+    /// ¿Acotan las dos fechas la lectura? Los extremos del calendario no acotan nada (el handler los ignora), así que cuentan
+    /// como una fecha sin poner.
+    /// </summary>
+    public static bool RangoCompleto(DateOnly? desde, DateOnly? hasta) =>
+        desde is { } d && d > DateOnly.MinValue && hasta is { } h && h < DateOnly.MaxValue;
+}
+
+/// <summary>
+/// La bitácora no se lee entera: sin las dos fechas se rechaza antes de leer nada, venga de la pantalla o de una descarga. Las
+/// opciones de los filtros no llevan fechas, porque no emparejan entradas y salidas.
+/// </summary>
+public class ObtenerBitacoraIngresosQueryValidator : AbstractValidator<ObtenerBitacoraIngresosQuery>
+{
+    public ObtenerBitacoraIngresosQueryValidator()
+    {
+        RuleFor(q => q)
+            .Must(q => q.SoloOpciones || ObtenerBitacoraIngresosQuery.RangoCompleto(q.Desde, q.Hasta))
+            .WithName("Desde")
+            .WithMessage("Indica las fechas Desde y Hasta.");
+    }
 }
 
 /// <summary>

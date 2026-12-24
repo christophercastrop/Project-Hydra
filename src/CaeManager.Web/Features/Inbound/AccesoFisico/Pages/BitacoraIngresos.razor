@@ -82,7 +82,7 @@
 
             @if (FechaIncompleta)
             {
-                @* Un texto a medias llega al filtro como «»: sin este aviso la tabla y el fichero serían los de la bitácora entera. *@
+                @* Un texto a medias llega al filtro como «»: sin este aviso parecería una fecha borrada. *@
                 <p class="campo-mensaje-error" role="alert" data-pieza="error-fecha-incompleta">@Textos["ErrorFechaIncompleta"]</p>
             }
             else if (RangoInvalido)
@@ -109,15 +109,15 @@
                         var chip = Textos["ChipEmpresa", NombreDe(_opcionesEmpresa, _empresa)].Value;
                         <ChipFiltro Etiqueta="@chip" EtiquetaAccesible="@Textos["QuitarFiltro", chip]" OnQuitar="() => CambiarEmpresaAsync(string.Empty)" />
                     }
-                    @if (DiaDesde is { } desde)
+                    @if (DesdeCambiado && DiaDesde is { } desde)
                     {
                         var chip = Textos["ChipDesde", BitacoraIngresosUi.DiaLegible(desde)].Value;
-                        <ChipFiltro Etiqueta="@chip" EtiquetaAccesible="@Textos["QuitarFiltro", chip]" OnQuitar="() => CambiarDesdeAsync(string.Empty)" />
+                        <ChipFiltro Etiqueta="@chip" EtiquetaAccesible="@Textos["QuitarFiltro", chip]" OnQuitar="() => CambiarDesdeAsync(_desdePorDefecto)" />
                     }
-                    @if (DiaHasta is { } hasta)
+                    @if (HastaCambiado && DiaHasta is { } hasta)
                     {
                         var chip = Textos["ChipHasta", BitacoraIngresosUi.DiaLegible(hasta)].Value;
-                        <ChipFiltro Etiqueta="@chip" EtiquetaAccesible="@Textos["QuitarFiltro", chip]" OnQuitar="() => CambiarHastaAsync(string.Empty)" />
+                        <ChipFiltro Etiqueta="@chip" EtiquetaAccesible="@Textos["QuitarFiltro", chip]" OnQuitar="() => CambiarHastaAsync(_hastaPorDefecto)" />
                     }
                     <button type="button" class="limpiar-filtros-barra" @onclick="LimpiarFiltrosAsync">@Comunes["LimpiarTodo"]</button>
                 </div>
@@ -135,14 +135,14 @@
             <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="ReintentarAsync">@Textos["BotonReintentar"]</Boton></Accion>
         </EstadoVacio>
     }
+    else if (FaltaFecha)
+    {
+        @* Sin las dos fechas no se consulta, y se dice por qué en vez de leer la bitácora entera. *@
+        <EstadoVacio NombreIcono="vacio" Titulo="@Textos["ResPedirRangoTitulo"]" Descripcion="@Textos["ResPedirRangoDescripcion"]" />
+    }
     else if (SinConsulta)
     {
         @* El mensaje de la fecha o del rango ya está sobre la tabla: no se consulta ni se pinta una lista que no corresponde a ningún filtro. *@
-    }
-    else if (EsResumen && _informe is null)
-    {
-        @* El informe pide las dos fechas: sin ellas no se consulta, y se dice por qué en vez de enseñar una tabla sin rango. *@
-        <EstadoVacio NombreIcono="vacio" Titulo="@Textos["ResPedirRangoTitulo"]" Descripcion="@Textos["ResPedirRangoDescripcion"]" />
     }
     else if (EsResumen && _informe is { } informe)
     {

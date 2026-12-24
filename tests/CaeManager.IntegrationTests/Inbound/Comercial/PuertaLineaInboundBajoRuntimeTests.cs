@@ -182,7 +182,8 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
         (await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], new ObtenerCredencialesContratoAccesoQuery(contrato.Valor)))
             .Should().NotBeNull("null es la respuesta para un contrato que no se ve")
             .And.Match<CredencialesContratoDto>(c => c.PuedeGestionar);
-        var bitacora = await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id], new ObtenerBitacoraIngresosQuery());
+        var bitacora = await EnviarComoAdministradorAsync(_tce.Id, [_tce.Id],
+            new ObtenerBitacoraIngresosQuery(Desde: DiaDeNegocio.Hoy().AddDays(-1), Hasta: DiaDeNegocio.Hoy()));
         bitacora.Ingresos.Elementos.Should().ContainSingle()
             .Which.Should().Match<IngresoBitacoraDto>(x => x.EntradaId == entradaId && x.Centro == "Nave norte");
     }

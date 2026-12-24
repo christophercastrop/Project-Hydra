@@ -22,7 +22,7 @@ namespace CaeManager.Web.Features.Inbound.AccesoFisico;
 /// la nueva. Los roles son los
 /// de la página (<see cref="RolesDeListados"/>): el rol de control de acceso y el rol Cliente no descargan, y la consulta pide
 /// además <c>LeerInbound</c> y la Asignación de Cartera. Columnas: las de la maqueta salvo «Portería», que la bitácora todavía no
-/// guarda (los puntos de acceso son de AF-13a). El CSV escapa fórmulas como la liquidación del Operador CAE externo
+/// guarda (los puntos de acceso son de AF-13a). Sin las dos fechas no hay descarga (400), como en el informe de permanencia. El CSV escapa fórmulas como la liquidación del Operador CAE externo
 /// (<see cref="TextoCsv"/>), con su propio separador y sin depender de Facturación. El rastro de exportación anota los filtros,
 /// salvo el texto del filtro de Trabajador, que es un dato personal: de él solo queda que lo hubo.
 /// </summary>
@@ -143,6 +143,8 @@ public static class BitacoraIngresosEndpoints
         string? centro = null, string? empresa = null, string? trabajador = null, string? desde = null, string? hasta = null)
     {
         var consulta = Consulta(centro, empresa, trabajador, desde, hasta) with { RegistradoHastaUtc = reloj.GetUtcNow().UtcDateTime };
+        if (!ObtenerBitacoraIngresosQuery.RangoCompleto(consulta.Desde, consulta.Hasta))
+            return Results.BadRequest();
         var filas = await FilasAsync(mediator, consulta, textos, cancellationToken);
 
         var texto = new StringBuilder();
@@ -160,6 +162,8 @@ public static class BitacoraIngresosEndpoints
         string? centro = null, string? empresa = null, string? trabajador = null, string? desde = null, string? hasta = null)
     {
         var consulta = Consulta(centro, empresa, trabajador, desde, hasta) with { RegistradoHastaUtc = reloj.GetUtcNow().UtcDateTime };
+        if (!ObtenerBitacoraIngresosQuery.RangoCompleto(consulta.Desde, consulta.Hasta))
+            return Results.BadRequest();
         var filas = await FilasAsync(mediator, consulta, textos, cancellationToken);
 
         var (libro, escritas) = await LibroDeListado.EscribirAsync(

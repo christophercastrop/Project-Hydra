@@ -7,6 +7,7 @@ using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 using CaeManager.Application.Inbound.AccesoFisico.Informes;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Tenants.Queries.ObtenerPerfilVocabularioActual;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
@@ -40,6 +41,10 @@ public class BitacoraIngresosPantallaTests : BunitContext
         Services.AddLocalization();
         this.ConRolDeEscritura();
     }
+
+    private static DateOnly HastaPorDefecto => DiaDeNegocio.Hoy();
+
+    private static DateOnly DesdePorDefecto => HastaPorDefecto.AddDays(-29);
 
     private static IngresoBitacoraDto Ingreso(string trabajador, DateTime entradaUtc, DateTime? salidaUtc, string? empresa = "Montajes Moncayo S.L.") =>
         new()
@@ -194,13 +199,47 @@ public class BitacoraIngresosPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Pide_a_la_consulta_la_primera_pagina_con_recuentos_y_sin_filtros()
+    public void Al_abrir_pide_los_ultimos_30_dias_y_el_rango_se_ve_y_se_puede_editar()
     {
         var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);
 
-        Cargada();
+        var cut = Cargada();
 
-        mediador.UltimaConsulta.Should().Be(new ObtenerBitacoraIngresosQuery(Pagina: 1, TamanoPagina: 20, ConRecuentos: true));
+        mediador.UltimaConsulta.Should().Be(new ObtenerBitacoraIngresosQuery(
+            Desde: DesdePorDefecto, Hasta: HastaPorDefecto, Pagina: 1, TamanoPagina: 20, ConRecuentos: true));
+        Campo(cut, "Desde").Instance.Valor.Should().Be(BitacoraIngresosUi.Dia(DesdePorDefecto));
+        Campo(cut, "Hasta").Instance.Valor.Should().Be(BitacoraIngresosUi.Dia(HastaPorDefecto));
+        cut.FindComponents<ChipFiltro>().Should().BeEmpty("el rango de partida no es un filtro que quitar");
+    }
+
+    [Theory]
+    [InlineData("Desde", false)]
+    [InlineData("Hasta", false)]
+    [InlineData("Desde", true)]
+    [InlineData("Hasta", true)]
+    public async Task Una_fecha_borrada_se_pide_y_no_se_consulta_ni_se_ofrece_exportar(string campo, bool resumen)
+    {
+        var mediador = PrepararInforme();
+        var cut = Cargada();
+        if (resumen)
+        {
+            cut.Find("button[data-vista=resumen]").Click();
+            cut.WaitForAssertion(() => cut.Find("table[data-tabla=resumen]"), TimeSpan.FromSeconds(5));
+        }
+        var enviadas = mediador.Enviadas.Count;
+
+        await Cambiar(cut, () => Campo(cut, campo).Instance.ValorChanged.InvokeAsync(string.Empty));
+
+        cut.Markup.Should().Contain("Elige el rango de fechas").And.Contain("indica Desde y Hasta");
+        cut.FindAll("tbody tr").Should().BeEmpty();
+        cut.FindAll("a[download]").Should().BeEmpty();
+        cut.FindComponent<CabeceraListado>().Instance.Menu.Should().BeNull("sin las dos fechas tampoco se ofrece el CSV");
+        mediador.Enviadas.Should().HaveCount(enviadas, "sin las dos fechas no se lee nada");
+
+        cut.Find("button.limpiar-filtros-barra").Click();
+
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().NotBeEmpty(), TimeSpan.FromSeconds(5));
+        Campo(cut, campo).Instance.Valor.Should().Be(BitacoraIngresosUi.Dia(campo == "Desde" ? DesdePorDefecto : HastaPorDefecto));
     }
 
     [Fact]
@@ -210,7 +249,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
 
         var cut = Cargada();
 
-        cut.Markup.Should().Contain("Todavía no hay registros").And.NotContain("Quitar los filtros");
+        cut.Markup.Should().Contain("Sin registros en estas fechas").And.NotContain("Quitar los filtros");
     }
 
     [Fact]
@@ -221,7 +260,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
 
         await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("nadie"));
 
-        cut.Markup.Should().Contain("Sin resultados").And.NotContain("Todavía no hay registros");
+        cut.Markup.Should().Contain("Sin resultados").And.NotContain("Sin registros en estas fechas");
         cut.FindAll("button").Count(b => b.TextContent.Trim() == "Quitar los filtros").Should().Be(1);
         mediador.UltimaConsulta.Trabajador.Should().Be("nadie");
     }
@@ -285,14 +324,14 @@ public class BitacoraIngresosPantallaTests : BunitContext
 
         var cut = Cargada();
 
-        cut.Markup.Should().Contain("La bitácora no está disponible").And.NotContain("Todavía no hay registros");
+        cut.Markup.Should().Contain("La bitácora no está disponible").And.NotContain("Sin registros en estas fechas");
         cut.FindAll("a[download]").Should().BeEmpty("sin tabla no se ofrece un fichero que la pantalla no enseña");
         cut.FindComponent<CabeceraListado>().Instance.Menu.Should().BeNull("tampoco el CSV");
 
         mediador.FallaLaBitacora = false;
         cut.FindAll("button").First(b => b.TextContent.Trim() == "Reintentar").Click();
 
-        cut.WaitForAssertion(() => cut.Find("a[download]").GetAttribute("href").Should().Be(BitacoraIngresosEndpoints.RutaExcel),
+        cut.WaitForAssertion(() => cut.Find("a[download]").GetAttribute("href").Should().StartWith(BitacoraIngresosEndpoints.RutaExcel),
             TimeSpan.FromSeconds(5));
         cut.FindComponent<CabeceraListado>().Instance.Menu.Should().NotBeNull("al volver a cargar, la exportación vuelve");
         Pastilla(cut, "Empresa contratista").Instance.Opciones.Should().NotBeEmpty("al volver a cargar, también vuelven los filtros");
@@ -394,15 +433,17 @@ public class BitacoraIngresosPantallaTests : BunitContext
     }
 
     [Fact]
-    public async Task Quitar_los_filtros_vuelve_a_la_consulta_sin_criterios()
+    public async Task Quitar_los_filtros_vuelve_a_los_ultimos_30_dias()
     {
         var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);
         var cut = Cargada();
         await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("ana"));
+        await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync("2026-11-01"));
 
         cut.Find("button.limpiar-filtros-barra").Click();
 
-        cut.WaitForAssertion(() => mediador.UltimaConsulta.Trabajador.Should().BeNull(), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => mediador.UltimaConsulta.Should().Be(new ObtenerBitacoraIngresosQuery(
+            Desde: DesdePorDefecto, Hasta: HastaPorDefecto, Pagina: 1, TamanoPagina: 20, ConRecuentos: true)), TimeSpan.FromSeconds(5));
     }
 
     [Fact]
@@ -423,7 +464,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
         await Cambiar(cut, () => chipCentro.Instance.OnQuitar.InvokeAsync());
 
         mediador.UltimaConsulta.Should().Be(new ObtenerBitacoraIngresosQuery(
-            Trabajador: "ana", Desde: new DateOnly(2026, 11, 1), Pagina: 1, TamanoPagina: 20, ConRecuentos: true));
+            Trabajador: "ana", Desde: new DateOnly(2026, 11, 1), Hasta: HastaPorDefecto, Pagina: 1, TamanoPagina: 20, ConRecuentos: true));
         cut.FindComponents<ChipFiltro>().Select(c => c.Instance.Etiqueta ?? string.Empty).Should().HaveCount(2)
             .And.NotContain(e => e.Contains("Planta Zaragoza Norte"));
     }
@@ -449,10 +490,10 @@ public class BitacoraIngresosPantallaTests : BunitContext
         ConsultaDelEnlace(cut.Find("a[download]").GetAttribute("href")!).Trabajador.Should().BeNull("ni el fichero");
     }
 
-    // Un texto a medias en «Desde» llega a la página como «» con la marca de no válido; «Limpiar todo» deja ambas en su valor
-    // vacío. Sin recrear el campo, el texto seguiría a la vista mientras la tabla y la exportación van sin fecha.
+    // Un texto a medias en «Desde» llega a la página como «» con la marca de no válido; «Limpiar todo» repone el rango
+    // de partida. Sin recrear el campo, el texto seguiría a la vista mientras la tabla y la exportación van con otra fecha.
     [Fact]
-    public async Task Limpiar_todo_vacia_tambien_la_fecha_a_medias_que_el_campo_sigue_enseñando()
+    public async Task Limpiar_todo_repone_tambien_la_fecha_a_medias_que_el_campo_sigue_enseñando()
     {
         var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);
         var cut = Cargada();
@@ -469,7 +510,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
         cut.WaitForAssertion(() => mediador.UltimaConsulta.Trabajador.Should().BeNull(), TimeSpan.FromSeconds(5));
         cut.WaitForAssertion(() => cut.FindAll("[data-pieza=error-fecha-incompleta]").Should().BeEmpty(), TimeSpan.FromSeconds(5));
         cut.FindAll(".campo-mensaje-error").Should().BeEmpty("el campo recreado ya no enseña el texto a medias, que es lo que la tabla y la exportación usan");
-        cut.WaitForAssertion(() => cut.Find("a[download]").GetAttribute("href").Should().NotContain("desde="), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => cut.Find("a[download]").GetAttribute("href").Should().Contain("desde=" + BitacoraIngresosUi.Dia(DesdePorDefecto)), TimeSpan.FromSeconds(5));
     }
 
     // ------------------------------------------------------------ Exportación
@@ -495,13 +536,14 @@ public class BitacoraIngresosPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Sin_filtros_el_enlace_de_exportacion_no_lleva_criterios()
+    public void Sin_filtros_el_enlace_de_exportacion_lleva_el_rango_de_la_tabla()
     {
         Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);
 
         var cut = Cargada();
 
-        cut.Find("a[download]").GetAttribute("href").Should().Be(BitacoraIngresosEndpoints.RutaExcel);
+        ConsultaDelEnlace(cut.Find("a[download]").GetAttribute("href")!).Should().Be(
+            new ObtenerBitacoraIngresosQuery(Desde: DesdePorDefecto, Hasta: HastaPorDefecto));
     }
 
     [Fact]
@@ -618,17 +660,16 @@ public class BitacoraIngresosPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Sin_las_dos_fechas_el_resumen_pide_el_rango_y_no_consulta_ni_ofrece_descarga()
+    public void El_resumen_abre_con_el_mismo_rango_que_el_listado()
     {
         var mediador = PrepararInforme();
         var cut = Cargada();
 
         cut.Find("button[data-vista=resumen]").Click();
 
-        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Elige el rango de fechas"), TimeSpan.FromSeconds(5));
-        cut.FindAll("table[data-tabla=resumen]").Should().BeEmpty();
-        cut.FindAll("a[download]").Should().BeEmpty("sin informe no hay PDF que descargar");
-        mediador.Enviadas.OfType<ObtenerInformePermanenciaQuery>().Should().BeEmpty();
+        cut.WaitForAssertion(() => cut.Find("table[data-tabla=resumen]"), TimeSpan.FromSeconds(5));
+        mediador.Enviadas.OfType<ObtenerInformePermanenciaQuery>().Should().ContainSingle()
+            .Which.Should().Be(new ObtenerInformePermanenciaQuery(DesdePorDefecto, HastaPorDefecto));
     }
 
     // La decisión del módulo: la media por día solo existe por Trabajador. En la Empresa contratista y en el Centro el informe
@@ -691,7 +732,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
         cut.FindComponents<ChipFiltro>().Should().HaveCount(2, "solo las dos fechas");
 
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Limpiar todo").Click();
-        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Elige el rango de fechas"), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Campo(cut, "Desde").Instance.Valor.Should().Be(BitacoraIngresosUi.Dia(DesdePorDefecto)), TimeSpan.FromSeconds(5));
         cut.Find("button[data-vista=registros]").Click();
 
         cut.WaitForAssertion(() => Buscador(cut).Instance.Valor.Should().Be("ana"), TimeSpan.FromSeconds(5));
