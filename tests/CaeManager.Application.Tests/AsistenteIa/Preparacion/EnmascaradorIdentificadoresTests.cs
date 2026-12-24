@@ -227,14 +227,13 @@ public class EnmascaradorIdentificadoresTests
     [Fact]
     public void Entre_dos_identificadores_contiguos_no_queda_ninguna_cifra_ni_parte_local()
     {
-        // El IBAN no se enmascara; está en la lista porque no puede impedir que se retire
-        // el identificador que tiene al lado.
-        const string iban = "ES91 2100 0418 4502 0005 1332";
+        // Un tipo de la lista puede ir junto a cualquier otro sin impedir que se retire su
+        // vecino: cada uno queda junto a otro igual que queda solo.
         (string Escrito, string Valor)[] identificadores =
         [
             ("marta.gil@ejemplo.es", "correo1"), ("INFO@EMPRESA.ES", "correo2"),
             ("612345678", "tel1"), ("912 345 678", "tel2"), ("+34 612 345 678", "tel3"), ("(91) 234 56 78", "tel4"),
-            (iban, "iban"),
+            ("ES91 2100 0418 4502 0005 1332", "cuenta"),
             ("X1234567L", "nie"), ("X-1234567-L", "nie"), ("ESX1234567L", "nie"), ("X 1 234 567 L", "nie"),
             ("12345678Z", "dni"), ("12.345.678-Z", "dni"), ("12 345 678 Z", "dni"), ("ES 12345678Z", "dni"),
             ("DNI 12345678", "dniSinLetra"), ("DNI 12.345.678", "dniSinLetra"),
@@ -242,6 +241,13 @@ public class EnmascaradorIdentificadoresTests
             ("PAA123456", "pasaporte1"), ("pasaporte 7K4410392", "pasaporte2"),
         ];
         string[] separadores = [" ", "  ", "\n", "\t", ", ", ";", ":", "/", "-", " - ", "\u2013", " \u2013 ", ".", ". ", " y "];
+
+        static string SinMarcadores(string enmascarado) =>
+            System.Text.RegularExpressions.Regex.Replace(enmascarado, @"\[[A-Z]+_\d+\]", "|");
+        static string Cifras(string t) => string.Concat(t.Where(char.IsDigit));
+
+        var cifrasSolo = identificadores.ToDictionary(
+            i => i.Escrito, i => Cifras(SinMarcadores(EnmascaradorIdentificadores.Enmascarar(i.Escrito).Texto)));
 
         var fallos = new List<string>();
         foreach (var primero in identificadores)
@@ -251,14 +257,10 @@ public class EnmascaradorIdentificadoresTests
             var texto = primero.Escrito + separador + segundo.Escrito;
             var r = EnmascaradorIdentificadores.Enmascarar(texto);
 
-            var resto = System.Text.RegularExpressions.Regex.Replace(r.Texto, @"\[[A-Z]+_\d+\]", "|");
-            var cifras = string.Concat(resto.Where(char.IsDigit));
-            var cifrasPermitidas = primero.Escrito == iban || segundo.Escrito == iban ? iban.Replace(" ", "") : "";
-            if (primero.Escrito == iban && segundo.Escrito == iban)
-                cifrasPermitidas += cifrasPermitidas;
+            var resto = SinMarcadores(r.Texto);
             var restaurado = primero.Valor == segundo.Valor || r.Restaurar(r.Texto) == texto;
 
-            if (!string.Concat(cifrasPermitidas.Where(char.IsDigit)).Contains(cifras, StringComparison.Ordinal)
+            if (!(cifrasSolo[primero.Escrito] + cifrasSolo[segundo.Escrito]).Contains(Cifras(resto), StringComparison.Ordinal)
                 || resto.Contains("marta", StringComparison.Ordinal) || resto.Contains("gil", StringComparison.Ordinal)
                 || resto.Contains("INFO", StringComparison.Ordinal) || !restaurado)
                 fallos.Add($"{texto} => {r.Texto}");

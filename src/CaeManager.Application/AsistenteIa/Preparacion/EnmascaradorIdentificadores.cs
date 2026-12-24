@@ -193,7 +193,7 @@ public static partial class EnmascaradorIdentificadores
     /// <summary>
     /// Los tramos que se retiran, ordenados y sin solaparse. Primero se colocan los de las
     /// formas básicas y después los de las formas ampliadas (prefijo de país y otras
-    /// grafías), que pueden absorber a uno básico pero nunca descubrir lo que ya cubría.
+    /// grafías), que pueden absorber a uno básico.
     /// </summary>
     private static List<Tramo> BuscarTramos(string texto)
     {
@@ -235,8 +235,8 @@ public static partial class EnmascaradorIdentificadores
         .Select(x => x.t);
 
     /// <summary>
-    /// Añade un tramo a los elegidos sin solaparlos y sin dejar a la vista nada de ninguno:
-    /// lo que el tramo tenga fuera de los que ya están se retira también.
+    /// Añade un tramo a los elegidos sin solaparlos: lo que tenga fuera de los que ya están
+    /// se retira también.
     /// </summary>
     private static void Colocar(List<Tramo> elegidos, Tramo tramo, string texto, bool ampliado)
     {
@@ -493,9 +493,9 @@ public static partial class EnmascaradorIdentificadores
     private const string Pais =
         @"(?:ES|(?<![\p{L}\p{N}][.@])ES[" + Guion + @"]|(?<![\p{L}\p{N}][.@])(?-i:ES)[." + Espacio + "])?";
 
-    // Los dos grupos de tres cifras que siguen a la primera agrupación. Un número con más
-    // grupos por delante («3.12.345.678») no casa por la mitad. Con espacios puede ser
-    // también un importe o una lista de números, y se exige el control.
+    // Los dos grupos de tres cifras que siguen a la primera agrupación, que es la que
+    // empieza el número. Con espacios puede ser también un importe o una lista de números,
+    // y decide el control.
     private const string MilesConPunto = @"(?<!\p{N}\.\d{1,2})\.\d{3}\.\d{3}";
     private const string MilesConGuion = @"(?<!\p{N}[" + Guion + @"]\d{1,2})[" + Guion + @"]\d{3}[" + Guion + @"]\d{3}";
     private const string MilesConEspacio = "[" + Espacio + @"]\d{3}[" + Espacio + @"]\d{3}";
@@ -526,9 +526,9 @@ public static partial class EnmascaradorIdentificadores
     private static partial Regex RegexNieAmpliado();
 
     // Tras una cifra y un punto («1.12345678Z», el primero de una lista) la letra va pegada
-    // o con guion: con un espacio podría ser un decimal seguido de una palabra. Las cifras
-    // agrupadas con espacios cuentan sin letra solo si detrás va otro identificador, igual
-    // que «12345678 B-12345674».
+    // o con guion, para distinguirlo de un decimal seguido de una palabra. Las cifras
+    // agrupadas con espacios y seguidas de otro identificador son un documento sin letra,
+    // igual que en «12345678 B-12345674».
     private const string OtroIdentificadorDetras = @"(?=\s[A-Z][\s" + Guion + @"]?\d{7})";
 
     [GeneratedRegex(

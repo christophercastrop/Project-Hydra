@@ -155,12 +155,10 @@ internal static partial class PromptCorreoEntrante
         var enmascarado = EnmascaradorIdentificadores.Enmascarar(
             PromptDocumental.RetirarMarcas(NeutralizadorTextoExterno.Neutralizar(compatible, camposDeLaRespuesta)));
 
-        // Segunda pasada, más laxa que la del enmascarador compartido: admite hasta dos
-        // separadores entre cifra y cifra, en cualquier agrupación y con cualquier letra
-        // final, como en «1 2 3 4 5 6 7 8 Z». Aquel cubre las agrupaciones habituales y en
-        // las ambiguas exige la letra de control, porque también lee órdenes con importes y
-        // referencias. Lo que casa aquí se oculta sin marcador restaurable: el modelo no lo
-        // necesita y no debe salir de TALVEG.
+        // Segunda pasada, propia del correo: oculta las cifras con forma de documento de
+        // identidad, con separadores entre ellas o sin ellos, salvo las fechas. Lo que casa
+        // aquí se oculta sin marcador restaurable: el modelo no lo necesita y no debe salir
+        // de TALVEG.
         return enmascarado with { Texto = RegexDocumentoResidual().Replace(enmascarado.Texto, OcultarSiEsDocumento) };
     }
 
