@@ -2,6 +2,7 @@ using Bunit;
 using CaeManager.Application.Contactos;
 using CaeManager.Application.Reclamaciones;
 using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacion;
+using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacionEmpresaEmpleadora;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionPorFiltro;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector;
@@ -224,7 +225,7 @@ public class DrawerReclamacionLoteAperturasTests : BunitContext
 
         await SoltarAsync(cut, () => _mediador.Envio.SetResult(Rechazado("Reclamacion.EnvioFallido")), envio);
 
-        Avisos.Should().ContainSingle().Which.Should().Match<ToastMensaje>(m => m.Tono == TonoToast.Error && m.Mensaje.Contains(MotivoDelRechazo));
+        Avisos.Should().ContainSingle().Which.Should().Match<ToastMensaje>(m => m.Tono == TonoToast.Error && m.Mensaje == LoteA.TitularNombre + ": " + MotivoDelRechazo, "con otro titular a la vista, el aviso dice de quién era");
         _reclamacionesEnviadas.Should().Be(0, "no salió nada: no hay cola que refrescar");
         _cambiosDeVisible.Should().BeEmpty();
         cut.FindAll(".selector-lote-documental").Should().ContainSingle();
@@ -268,19 +269,56 @@ public class DrawerReclamacionLoteAperturasTests : BunitContext
     {
         var otroDocumento = LoteA.Documentos[0] with { DocumentoId = Guid.NewGuid(), TipoDocumentoNombre = "Aptitud médica" };
         var falta = new DocumentoPendienteDto(null, Guid.NewGuid(), "Luis Mora", Guid.NewGuid(), "Entrega de EPI", MotivoPendienteDeReclamacion.Ausente);
-        var (cut, envio) = await EnviarYReabrirConLotesAsync(
-            LoteA with { Documentos = [LoteA.Documentos[0], otroDocumento], PendientesSinFecha = [falta] });
-        BotonEnviar(cut).TextContent.Trim().Should().Be("Enviar (3)");
+        var faltaPedida = falta with { TipoDocumentoId = Guid.NewGuid(), TipoDocumentoNombre = "Carné de carretillero" };
+        var (cut, envio) = await EnviarYReabrirAsync(
+            LoteA with { PendientesSinFecha = [faltaPedida] },
+            c => ReabrirConLotes(c, LoteA with { Documentos = [LoteA.Documentos[0], otroDocumento], PendientesSinFecha = [faltaPedida, falta] }));
+        BotonEnviar(cut).TextContent.Trim().Should().Be("Enviar (4)");
 
         await SoltarAsync(cut, () => _mediador.Envio.SetResult(Entregado()), envio);
 
         var tarjeta = cut.FindAll(".tarjeta-reclamacion").Should().ContainSingle().Which;
-        tarjeta.TextContent.Should().Contain("Aptitud médica").And.Contain("Entrega de EPI").And.NotContain("Curso de altura");
+        tarjeta.TextContent.Should().Contain("Aptitud médica").And.Contain("Entrega de EPI").And.NotContain("Curso de altura").And.NotContain("Carné de carretillero");
         BotonEnviar(cut).TextContent.Trim().Should().Be("Enviar (2)", "lo entregado tampoco cuenta en la selección");
 
         // Y nadie ha tocado nada: cerrar no pregunta por cambios.
         await Boton(cut, "Cancelar").ClickAsync(new MouseEventArgs());
         _cambiosDeVisible.Should().Equal(false);
+    }
+
+    [Fact]
+    public async Task Entregar_a_una_Delegacion_no_retira_la_tarjeta_de_otra_ni_la_de_la_agenda_de_su_Empresa()
+    {
+        var aSevilla = LoteA with { EmpresaEmpleadora = new(Guid.NewGuid(), "Sevilla") };
+        var aCadiz = LoteA with { EmpresaEmpleadora = new(Guid.NewGuid(), "Cádiz") };
+        var aLaAgenda = LoteA with { EmpresaEmpleadora = new(null, null) };
+        var (cut, envio) = await EnviarYReabrirAsync(aSevilla, c => ReabrirConLotes(c, aSevilla, aCadiz, aLaAgenda, LoteA));
+        cut.FindAll(".tarjeta-reclamacion").Should().HaveCount(4);
+
+        await SoltarAsync(cut, () => _mediador.Envio.SetResult(Entregado()), envio);
+
+        cut.FindAll(".tarjeta-reclamacion").Should().HaveCount(3).And.NotContain(t => t.TextContent.Contains("Sevilla"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_envio_que_termina_con_el_cajon_ya_retirado_de_la_pantalla_se_avisa_y_no_pide_cerrar_nada(bool seRompe)
+    {
+        var (cut, envio) = await EnviarAsync(LoteA);
+        var aviso = Services.GetRequiredService<ToastService>();
+        await DisposeComponentsAsync();
+
+        await Renderer.Dispatcher.InvokeAsync(() =>
+        {
+            if (seRompe) _mediador.Envio.SetException(new InvalidOperationException(SecretoDeLaExcepcion));
+            else _mediador.Envio.SetResult(Entregado());
+        });
+        await envio.WaitAsync(TimeSpan.FromSeconds(10));
+
+        aviso.Mensajes.Should().ContainSingle().Which.Mensaje.Should()
+            .Contain(LoteA.TitularNombre).And.Contain(seRompe ? "No sabemos si la reclamación" : "Reclamación enviada");
+        _cambiosDeVisible.Should().BeEmpty("la pantalla ya puede tener abierto otro cajón");
     }
 
     [Fact]
@@ -310,7 +348,7 @@ public class DrawerReclamacionLoteAperturasTests : BunitContext
     [Fact]
     public async Task Una_carga_pedida_antes_de_terminar_el_envio_no_trae_de_vuelta_lo_entregado_y_una_posterior_si()
     {
-        var (cut, envio) = await EnviarYReabrirAsync(c => c.Render(p => ConDocumentos(p.Add(x => x.LotesIniciales, null), LoteA.TitularId, DocumentoA)));
+        var (cut, envio) = await EnviarYReabrirAsync(LoteA, c => c.Render(p => ConDocumentos(p.Add(x => x.LotesIniciales, null), LoteA.TitularId, DocumentoA)));
         _mediador.Cargas.Should().ContainSingle("la apertura actual ya ha pedido lo suyo");
 
         await SoltarAsync(cut, () => _mediador.Envio.SetResult(Entregado()), envio);
@@ -427,24 +465,34 @@ public class DrawerReclamacionLoteAperturasTests : BunitContext
     /// <summary>Envía el lote del primer titular, cierra con el envío en curso y abre el cajón para otro, eligiendo.</summary>
     private async Task<(IRenderedComponent<DrawerReclamacionLote> Cut, Task Envio)> EnviarYReabrirParaOtroAsync()
     {
-        var (cut, envio) = await EnviarYReabrirAsync(c => Reabrir(c, TrabajadorB));
+        var (cut, envio) = await EnviarYReabrirAsync(LoteA, c => Reabrir(c, TrabajadorB));
         EsperarSelector(cut);
         return (cut, envio);
     }
 
     /// <summary>Lo mismo, pero lo abre directamente en la revisión de estos lotes.</summary>
     private Task<(IRenderedComponent<DrawerReclamacionLote> Cut, Task Envio)> EnviarYReabrirConLotesAsync(params LoteReclamacionAgrupadoDto[] lotes) =>
-        EnviarYReabrirAsync(c => c.Render(p => p.Add(x => x.Visible, true).Add(x => x.LotesIniciales, lotes)));
+        EnviarYReabrirAsync(LoteA, c => ReabrirConLotes(c, lotes));
 
-    private async Task<(IRenderedComponent<DrawerReclamacionLote> Cut, Task Envio)> EnviarYReabrirAsync(Action<IRenderedComponent<DrawerReclamacionLote>> reabrir)
+    private static void ReabrirConLotes(IRenderedComponent<DrawerReclamacionLote> cut, params LoteReclamacionAgrupadoDto[] lotes) =>
+        cut.Render(p => p.Add(x => x.Visible, true).Add(x => x.LotesIniciales, lotes));
+
+    private async Task<(IRenderedComponent<DrawerReclamacionLote> Cut, Task Envio)> EnviarYReabrirAsync(
+        LoteReclamacionAgrupadoDto enviado, Action<IRenderedComponent<DrawerReclamacionLote>> reabrir)
     {
-        var cut = Render<DrawerReclamacionLote>(p => { Comunes(p); p.Add(x => x.LotesIniciales, [LoteA]); });
+        var (cut, envio) = await EnviarAsync(enviado);
+        await CerrarAsync(cut, cierraElUsuario: false);
+        reabrir(cut);
+        return (cut, envio);
+    }
+
+    /// <summary>Abre el cajón con este lote y lo envía; vuelve con el envío retenido.</summary>
+    private async Task<(IRenderedComponent<DrawerReclamacionLote> Cut, Task Envio)> EnviarAsync(LoteReclamacionAgrupadoDto enviado)
+    {
+        var cut = Render<DrawerReclamacionLote>(p => { Comunes(p); p.Add(x => x.LotesIniciales, [enviado]); });
         await BotonEnviar(cut).ClickAsync(new MouseEventArgs());
         var envio = cut.FindAll(".modal-pie button").Single(b => b.TextContent.Trim() == "Enviar reclamación").ClickAsync(new MouseEventArgs());
         _mediador.EnviosRecibidos.Should().Be(1);
-
-        await CerrarAsync(cut, cierraElUsuario: false);
-        reabrir(cut);
         return (cut, envio);
     }
 
@@ -491,7 +539,7 @@ public class DrawerReclamacionLoteAperturasTests : BunitContext
                     Filtros.Add(consulta.Filtro);
                     Cargas.Add(carga);
                     return (TResponse)await carga.Task;
-                case EnviarReclamacionCommand:
+                case EnviarReclamacionCommand or EnviarReclamacionEmpresaEmpleadoraCommand:
                     EnviosRecibidos++;
                     return (TResponse)(object)await Envio.Task;
                 default:

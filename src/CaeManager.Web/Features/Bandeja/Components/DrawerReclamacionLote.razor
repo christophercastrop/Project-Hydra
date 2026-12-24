@@ -25,6 +25,7 @@
 @using CaeManager.Web.Features.Bandeja.Recursos
 @using CaeManager.Web.Features.Documentos
 @using MediatR
+@implements IDisposable
 @inject IMediator Mediator
 @inject ToastService ToastService
 @inject Microsoft.Extensions.Logging.ILogger<DrawerReclamacionLote> Logger
@@ -325,7 +326,7 @@
     private int _fueraVentana;
 
     /// <summary>
-    /// Número de la apertura en curso: sube al abrir y al cerrar. Toda espera del cajón lo toma al empezar y lo compara al
+    /// Número de la apertura en curso: sube al abrir, al cerrar y al retirar el cajón de la pantalla. Toda espera del cajón lo toma al empezar y lo compara al
     /// volver; si ha cambiado, lo que llega es de una apertura anterior y no toca el estado de la actual. <see cref="Visible"/>
     /// no basta: el cajón puede haberse cerrado y vuelto a abrir para otro titular entretanto.
     /// </summary>
@@ -723,6 +724,9 @@
         _inicialesPedidos = 0;
     }
 
+    /// <summary>Retirar el cajón sin pasar por <c>Visible = false</c> (la pantalla cambia de registro) también termina su apertura.</summary>
+    public void Dispose() => _apertura++;
+
     private string MensajeConfirmacionEnvio => _envioPendiente is not { } envio
         ? string.Empty
         : envio.CorreosAdicionales.Count == 0 && envio.CorreosEnCopia.Count == 0
@@ -828,7 +832,8 @@
                 // volver a mandar el correo si consta lo que salió y no ha pasado la ventana de reintento.
                 // El diálogo se cierra para que el aviso se vea y el lote sigue ahí.
                 if (apertura == _apertura) _envioPendiente = null;
-                ToastService.MostrarError(resultado.Error);
+                // Con otra apertura a la vista, el aviso dice de quién era el envío.
+                ToastService.MostrarError(apertura == _apertura ? null : envio.TitularNombre, resultado.Error);
 
                 // Envío parcial: la parte entregada YA está en el historial. Dejar el lote entero invitaría a reclamar otra vez
                 // a quien ya lo recibió, así que sale de la lista y la cola se refresca.
