@@ -1,7 +1,9 @@
 // Lo que el asistente ve y hace DENTRO de la página de la plataforma, según el
-// contrato del paso del agente (demo local). Tres reglas que no dependen de lo
+// contrato del paso del agente (demo local). Cuatro reglas que no dependen de lo
 // que mande el servidor:
 //   - nunca lee contraseñas, campos ocultos, cookies ni almacenamiento;
+//   - solo lee el texto que vería una persona en la página, y no pulsa lo que
+//     una persona no vería;
 //   - nunca ejecuta código recibido: solo un catálogo cerrado de acciones;
 //   - un botón que exige confirmación no se pulsa sin la autorización de la
 //     persona y sin que el formulario siga igual (huella).
@@ -37,6 +39,242 @@
   const atributo = (el, nombre) => el.getAttribute(nombre) ?? "";
   const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
 
+  // --- Lo que ve una persona --------------------------------------------------
+  // El texto que nadie puede ver (transparente, minúsculo, del color del fondo,
+  // recortado o fuera de la página) no se lee. Ante la duda —una imagen de fondo,
+  // un color que no se sabe interpretar— el texto se da por visible: perder texto
+  // legítimo dejaría al asistente sin entender la página.
+  const OPACIDAD_MINIMA = 0.1;
+  const ALTO_MINIMO = 7; // px de una línea; el texto legible más pequeño ronda los 10
+  const CONTRASTE_MINIMO = 1.25; // WCAG pide 4,5; el gris más claro en uso ronda 1,6
+  const DIFERENCIA_MINIMA = 48; // por canal: rojo sobre verde contrasta poco y se lee
+
+  const colores = new Map();
+  let lienzo = null;
+
+  // [r, g, b, alfa] o null si no se sabe interpretar.
+  function colorDe(texto) {
+    const rgb = /^rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)$/.exec(texto ?? "");
+    if (rgb) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3]), Number(rgb[4] ?? 1)];
+    if (!colores.has(texto)) {
+      let color = null;
+      try {
+        // oklch(), color()…: lo convierte el navegador pintando un píxel.
+        lienzo ??= new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
+        lienzo.clearRect(0, 0, 1, 1);
+        lienzo.fillStyle = texto;
+        lienzo.fillRect(0, 0, 1, 1);
+        const [r, g, b, a] = lienzo.getImageData(0, 0, 1, 1).data;
+        color = [r, g, b, a / 255];
+      } catch { /* sin conversión: no se sabe */ }
+      colores.set(texto, color);
+    }
+    return colores.get(texto);
+  }
+
+  const mezclar = ([r, g, b, a], fondo) => [r, g, b].map((c, i) => c * a + fondo[i] * (1 - a)).concat(1);
+
+  function luminancia(color) {
+    const [r, g, b] = color.slice(0, 3).map((c) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  function seDistinguen(uno, otro) {
+    const [claro, oscuro] = [luminancia(uno), luminancia(otro)].sort((a, b) => b - a);
+    return (claro + 0.05) / (oscuro + 0.05) >= CONTRASTE_MINIMO
+      || [0, 1, 2].some((i) => Math.abs(uno[i] - otro[i]) >= DIFERENCIA_MINIMA);
+  }
+
+  // Los colores de una capa de imagen: [] si no pinta nada, null si no se sabe.
+  function coloresDeImagen(imagen) {
+    if (!imagen || imagen === "none") return [];
+    if (/url\(|image|element\(|paint\(/i.test(imagen)) return null;
+    const tonos = (imagen.match(/rgba?\([^)]*\)/g) ?? []).map(colorDe);
+    if (tonos.length === 0) return null;
+    if (tonos.every((c) => c[3] === 0)) return [];
+    return tonos.every((c) => c[3] >= 0.99) ? tonos : null;
+  }
+
+  // Recortes que dejan un elemento en nada, el patrón de los textos solo para lectores.
+  function recortadoDelTodo(estilo) {
+    const clip = /^rect\(([-\d.]+)px, ([-\d.]+)px, ([-\d.]+)px, ([-\d.]+)px\)$/.exec(estilo.clip ?? "");
+    if (clip && estilo.position !== "static" && (clip[2] - clip[4] <= 1 || clip[3] - clip[1] <= 1)) return true;
+    const inset = /^inset\(([\d.]+)%/.exec(estilo.clipPath ?? "");
+    return Boolean(inset && Number(inset[1]) >= 50) || /^circle\(0(px|%)?[ )]/.test(estilo.clipPath ?? "");
+  }
+
+  // Una mirada a la página: guarda los estilos ya consultados, así que vale para
+  // una sola lectura y no se conserva entre dos.
+  function mirar() {
+    const estilos = new Map();
+    const opacidades = new Map();
+    const rango = document.createRange();
+    let pintados = null;
+
+    const estilo = (el) => {
+      if (!estilos.has(el)) estilos.set(el, getComputedStyle(el));
+      return estilos.get(el);
+    };
+
+    function opacidad(el) {
+      if (!el) return 1;
+      if (!opacidades.has(el)) opacidades.set(el, Number(estilo(el).opacity ?? 1) * opacidad(el.parentElement));
+      return opacidades.get(el);
+    }
+
+    function fondoDeLaPagina() {
+      const esquema = getComputedStyle(document.documentElement).colorScheme ?? "";
+      const oscuro = /dark/.test(esquema) && (!/light/.test(esquema) || matchMedia("(prefers-color-scheme: dark)").matches);
+      return oscuro ? [18, 18, 18, 1] : [255, 255, 255, 1];
+    }
+
+    // Los colores que puede haber detrás del texto de un elemento, o null si no se sabe.
+    function fondosDe(el) {
+      const capas = [];
+      let bases = null;
+      for (let nodo = el; nodo && !bases; nodo = nodo.parentElement) {
+        const { backgroundColor, backgroundImage, backgroundClip } = estilo(nodo);
+        if (/text/.test(backgroundClip ?? "")) continue; // pinta las letras, no lo de detrás
+        const imagen = coloresDeImagen(backgroundImage);
+        const color = colorDe(backgroundColor);
+        if (!imagen || !color) return null;
+        if (imagen.length) bases = imagen;
+        else if (color[3] >= 0.99) bases = [color];
+        else if (color[3] > 0) capas.unshift(color);
+      }
+      return (bases ?? [fondoDeLaPagina()]).map((base) => capas.reduce((fondo, capa) => mezclar(capa, fondo), base));
+    }
+
+    // Lo que pinta un fondo sin ser antepasado del texto: una foto o un velo colocados detrás.
+    function destacaSobre(tinta, { backgroundColor, backgroundImage }) {
+      const imagen = coloresDeImagen(backgroundImage);
+      const color = colorDe(backgroundColor);
+      return !imagen || !color || imagen.some((c) => seDistinguen(tinta, c)) || (color[3] > 0.1 && seDistinguen(tinta, color));
+    }
+
+    function fondoAjeno(el, tinta, caja) {
+      for (let nodo = el; nodo; nodo = nodo.parentElement) {
+        for (const parte of ["::before", "::after"]) {
+          const adorno = getComputedStyle(nodo, parte);
+          if (adorno.content && !["none", "normal"].includes(adorno.content) && destacaSobre(tinta, adorno)) return true;
+        }
+      }
+      pintados ??= [...document.querySelectorAll("body *")].filter((otro) =>
+        /^(img|video|canvas|svg|picture)$/i.test(otro.tagName) || estilo(otro).backgroundImage !== "none"
+        || (colorDe(estilo(otro).backgroundColor)?.[3] ?? 1) > 0.1);
+      const [x, y] = [(caja.left + caja.right) / 2, (caja.top + caja.bottom) / 2];
+      return pintados.some((otro) => {
+        if (otro.contains(el) || el.contains(otro) || opacidad(otro) < OPACIDAD_MINIMA) return false;
+        const r = otro.getBoundingClientRect();
+        return r.left <= x && x <= r.right && r.top <= y && y <= r.bottom
+          && (/^(img|video|canvas|svg|picture)$/i.test(otro.tagName) || destacaSobre(tinta, estilo(otro)));
+      });
+    }
+
+    function colorSeVe(el, caja) {
+      const { webkitTextFillColor, color, backgroundClip } = estilo(el);
+      const tinta = colorDe(webkitTextFillColor || color);
+      if (!tinta || (tinta[3] < 1 && /text/.test(backgroundClip ?? ""))) return true;
+      const fondos = fondosDe(el);
+      if (!fondos || fondos.some((fondo) => seDistinguen(mezclar(tinta, fondo), fondo))) return true;
+      return tinta[3] >= OPACIDAD_MINIMA && fondoAjeno(el, tinta, caja);
+    }
+
+    // Si una persona puede llegar a ver esa caja, aunque tenga que desplazarse: ni
+    // recortada por un contenedor ni fuera de la página.
+    function alcanzable(el, { left, top, right, bottom }) {
+      let colocacion = "";
+      for (let nodo = el; nodo; nodo = nodo.parentElement) {
+        const propio = estilo(nodo);
+        if (recortadoDelTodo(propio)) return false;
+        if (nodo === document.body || nodo === document.documentElement) continue; // desplazan la ventana
+        const contiene = colocacion === ""
+          || (colocacion === "absolute" && (propio.position !== "static" || (propio.transform ?? "none") !== "none"));
+        if (!contiene) continue;
+        colocacion = "";
+        const [enX, enY] = [propio.overflowX ?? "visible", propio.overflowY ?? "visible"];
+        if (propio.display !== "inline" && (enX !== "visible" || enY !== "visible")) {
+          const caja = nodo.getBoundingClientRect();
+          if (/auto|scroll/.test(enX)) {
+            if (propio.direction !== "rtl" && right - caja.left + nodo.scrollLeft <= 0) return false;
+            [left, right] = [caja.left, caja.right];
+          } else if (enX !== "visible") [left, right] = [Math.max(left, caja.left), Math.min(right, caja.right)];
+          if (/auto|scroll/.test(enY)) {
+            if (bottom - caja.top + nodo.scrollTop <= 0) return false;
+            [top, bottom] = [caja.top, caja.bottom];
+          } else if (enY !== "visible") [top, bottom] = [Math.max(top, caja.top), Math.min(bottom, caja.bottom)];
+          if (right - left <= 1 || bottom - top <= 1) return false;
+        }
+        if (propio.position === "absolute" || propio.position === "fixed") colocacion = propio.position;
+      }
+
+      if (colocacion === "fixed") return right > 0 && bottom > 0 && left < innerWidth && top < innerHeight;
+      const raiz = document.documentElement;
+      const x = scrollX + (document.body?.scrollLeft || 0);
+      const y = scrollY + (document.body?.scrollTop || 0);
+      const sinDesplazarX = [raiz, document.body].some((n) => n && /hidden|clip/.test(estilo(n).overflowX ?? ""));
+      const ancho = sinDesplazarX ? raiz.clientWidth : raiz.scrollWidth;
+      return (raiz.dir === "rtl" || right + x > 0) && bottom + y > 0 && !(left + x >= ancho);
+    }
+
+    function textoSeVe(nodo) {
+      const el = nodo.parentElement;
+      if ((estilo(el).visibility ?? "visible") !== "visible" || opacidad(el) < OPACIDAD_MINIMA) return false;
+      if (el.checkVisibility?.() === false && estilo(el).display !== "contents") return false; // content-visibility: hidden
+      rango.selectNodeContents(nodo);
+      const linea = [...rango.getClientRects()].find((r) => r.width > 0 && r.height > 0);
+      if (!linea || linea.height < ALTO_MINIMO) return false;
+      const caja = rango.getBoundingClientRect();
+      return alcanzable(el, caja) && colorSeVe(el, caja);
+    }
+
+    // El innerText de un elemento, solo con lo que se ve.
+    function textoVisible(raiz) {
+      const trozos = [];
+      const recorrer = (nodo) => {
+        if (nodo.nodeType === 3) {
+          if (!nodo.nodeValue.trim()) trozos.push(" ");
+          else if (textoSeVe(nodo)) trozos.push(nodo.nodeValue.replace(/\s+/g, " "));
+          return;
+        }
+        if (nodo.nodeType !== 1 || /^(script|style|noscript|template|textarea)$/i.test(nodo.tagName)) return;
+        const { display } = estilo(nodo);
+        if (display === "none") return;
+        if (/^br$/i.test(nodo.tagName)) return void trozos.push("\n");
+        if (/^select$/i.test(nodo.tagName)) {
+          // Las opciones no tienen caja propia mientras la lista está cerrada.
+          if (visible(nodo) && opacidad(nodo) >= OPACIDAD_MINIMA) trozos.push("\n", [...nodo.options].map(textoDe).join("\n"), "\n");
+          return;
+        }
+        const separador = display === "table-cell" ? "\t" : /^(inline|contents)/.test(display ?? "inline") ? "" : "\n";
+        trozos.push(separador);
+        // Un desplegable cerrado solo enseña su resumen.
+        const cerrado = /^details$/i.test(nodo.tagName) && !nodo.open;
+        (cerrado ? [...nodo.children].filter((h) => /^summary$/i.test(h.tagName)).slice(0, 1) : nodo.childNodes).forEach(recorrer);
+        trozos.push(separador);
+      };
+      recorrer(raiz);
+      return trozos.join("").replace(/[^\S\n]+/g, " ").replace(/ ?\n\s*/g, "\n").trim();
+    }
+
+    // Un botón o un enlace que una persona no encontraría no existe para el asistente.
+    // Los campos no pasan por aquí: muchos portales esconden el de archivo tras un botón
+    // propio, y lo que lleven dentro se envía igual, así que hay que comprobarlo.
+    function mandoSeVe(el) {
+      let caja = el.getBoundingClientRect();
+      if (caja.width <= 1 || caja.height <= 1) caja = [...(el.children ?? [])].map((h) => h.getBoundingClientRect())
+        .find((r) => r.width > 1 && r.height > 1) ?? caja;
+      if (opacidad(el) < OPACIDAD_MINIMA || !alcanzable(el, caja)) return false;
+      return !textoDe(el) || textoVisible(el) !== "" || tieneDibujo(el);
+    }
+
+    const tieneDibujo = (el) => Boolean(el.querySelector("img, svg, canvas, picture, i"))
+      || estilo(el).backgroundImage !== "none"
+      || ["::before", "::after"].some((p) => !["none", "normal", undefined].includes(getComputedStyle(el, p).content));
+
+    return { textoVisible, mandoSeVe };
+  }
+
   // null = no se lee ni se toca. Se decide por el tipo ANTES de mirar ningún valor.
   function tipoDe(el) {
     const etiqueta = el.tagName.toUpperCase();
@@ -55,19 +293,25 @@
     return "texto";
   }
 
-  const controles = () => [...document.querySelectorAll(SELECTOR)].filter((el) => tipoDe(el) && visible(el));
+  const esMando = (tipo) => tipo === "boton" || tipo === "enlace";
+  const disponible = (el, mirada) => visible(el) && (!esMando(tipoDe(el)) || mirada.mandoSeVe(el));
+  const controles = (mirada = mirar()) =>
+    [...document.querySelectorAll(SELECTOR)].filter((el) => tipoDe(el) && disponible(el, mirada));
 
-  function etiquetaDe(el) {
+  // Un control puede tener el rótulo solo para lectores de pantalla: a falta de texto
+  // visible vale ese, porque sin rótulo no se sabría qué es.
+  function etiquetaDe(el, mirada = mirar()) {
+    const rotulo = (nodo) => nodo ? mirada.textoVisible(nodo).replace(/\s+/g, " ") || textoDe(nodo) : "";
     const tipo = tipoDe(el);
     const propia = atributo(el, "aria-label");
-    const candidatas = tipo === "boton" || tipo === "enlace"
-      ? [propia, textoDe(el), el.tagName.toUpperCase() === "INPUT" ? el.value : "", atributo(el, "title")]
-      : [propia, textoDe(el.labels?.[0]), atributo(el, "placeholder"), atributo(el, "name"), atributo(el, "title")];
+    const candidatas = esMando(tipo)
+      ? [propia, rotulo(el), el.tagName.toUpperCase() === "INPUT" ? el.value : "", atributo(el, "title")]
+      : [propia, rotulo(el.labels?.[0]), atributo(el, "placeholder"), atributo(el, "name"), atributo(el, "title")];
     return String(candidatas.find((c) => c) ?? "").slice(0, 200);
   }
 
   function valorDe(el, tipo) {
-    if (tipo === "boton" || tipo === "enlace") return "";
+    if (esMando(tipo)) return "";
     if (tipo === "casilla") return el.checked ? "marcada" : "";
     if (tipo === "archivo") return [...(el.files ?? [])].map((f) => f.name).join(", ");
     if (tipo === "lista") return el.value ? textoDe(el.options[el.selectedIndex]) : "";
@@ -102,14 +346,16 @@
   const destinoPropio = (el) =>
     mismoOrigen(atributo(el, "formaction") || atributo(el.form, "action") || location.href);
 
-  // Lo que cubre la huella: texto visible del formulario, valores visibles y nombres
-  // de archivo. Síncrono a propósito: se vuelve a comparar justo antes de pulsar.
+  // Lo que cubre la huella: todo el texto del formulario (también el que no se ve),
+  // valores visibles y nombres de archivo. Síncrono a propósito: se vuelve a comparar
+  // justo antes de pulsar.
   function contenidoDe(formulario) {
+    const mirada = mirar();
     return JSON.stringify([
       textoDe(formulario),
-      controles()
+      controles(mirada)
         .filter((el) => el.form === formulario)
-        .map((el) => [tipoDe(el), etiquetaDe(el), valorDe(el, tipoDe(el))]),
+        .map((el) => [tipoDe(el), etiquetaDe(el, mirada), valorDe(el, tipoDe(el))]),
     ]);
   }
 
@@ -124,17 +370,18 @@
       formularios.push({
         ref: referencia(formulario, "f"),
         metodo: (atributo(formulario, "method") || "get").toLowerCase(),
-        texto: textoDe(formulario).slice(0, 1500),
+        texto: mirar().textoVisible(formulario).replace(/\s+/g, " ").slice(0, 1500),
         huella: await sha256(contenidoDe(formulario)),
       });
     }
 
-    const elementos = controles().slice(0, 150).map((el) => {
+    const mirada = mirar(); // después del último await: nada cambia mientras se lee
+    const elementos = controles(mirada).slice(0, 150).map((el) => {
       const tipo = tipoDe(el);
       return {
         ref: referencia(el, "e"),
         tipo,
-        etiqueta: etiquetaDe(el),
+        etiqueta: etiquetaDe(el, mirada),
         formulario: el.form ? referencia(el.form, "f") : null,
         valor: valorDe(el, tipo),
         opciones: tipo === "lista"
@@ -148,7 +395,7 @@
     return {
       url: location.href,
       titulo: document.title,
-      texto: String(document.body?.innerText ?? "").slice(0, 6000),
+      texto: document.body ? mirada.textoVisible(document.body).slice(0, 6000) : "",
       formularios,
       elementos,
     };
@@ -175,7 +422,7 @@
     }
 
     const el = nodoDeRef.get(accion.ref);
-    const tipo = el?.isConnected && visible(el) ? tipoDe(el) : null;
+    const tipo = el?.isConnected && disponible(el, mirar()) ? tipoDe(el) : null;
     if (!tipo) return fallo("Ese elemento ya no está en la página.");
     if (el.disabled) return fallo("Ese elemento está desactivado.");
 
@@ -200,7 +447,7 @@
 
       case "pulsar": {
         if (tipo !== "boton" && tipo !== "enlace" && tipo !== "casilla") return fallo("Eso no se pulsa.");
-        if (PROHIBIDO.test(etiquetaDe(el))) return fallo("El asistente no da de baja, quita ni sustituye nada.");
+        if (PROHIBIDO.test(`${etiquetaDe(el)} ${textoDe(el)}`)) return fallo("El asistente no da de baja, quita ni sustituye nada.");
         if (tipo === "enlace" && !mismoOrigen(atributo(el, "href"))) return fallo("Ese enlace lleva a otro sitio.");
         if (tipo === "boton" && el.form && !destinoPropio(el)) return fallo("Ese formulario se envía a otro sitio.");
 

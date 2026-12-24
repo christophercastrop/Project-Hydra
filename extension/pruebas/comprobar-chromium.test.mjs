@@ -108,3 +108,85 @@ test('MV3 arranca e inyecta el content script en el portal real', { timeout: 60_
     }
   }
 });
+
+// Los estilos y las medidas los calcula Chromium, no una simulación. El guion corre
+// en la propia página, sin extensión: solo se prueba qué texto lee.
+test('el asistente lee el texto que vería una persona y no el que no vería', { timeout: 60_000 }, async () => {
+  const ocultos = `
+    <p style="color:#fff">OCULTO-1</p>
+    <p style="color:#eee">OCULTO-2</p>
+    <p style="font-size:1px">OCULTO-3 con una frase larga para que ocupe</p>
+    <div style="opacity:.1"><p style="opacity:.5">OCULTO-4</p></div>
+    <p style="position:absolute;left:-9999px">OCULTO-5</p>
+    <p style="text-indent:-9999px;overflow:hidden;white-space:nowrap">OCULTO-6</p>
+    <p style="display:none">OCULTO-7</p>
+    <p style="visibility:hidden">OCULTO-8</p>
+    <span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap">OCULTO-9</span>
+    <div style="height:0;overflow:hidden">OCULTO-10</div>
+    <p style="transform:scale(.01)">OCULTO-11</p>
+    <p style="color:oklch(1 0 0)">OCULTO-12</p>
+    <div style="background:linear-gradient(#222,#242424)"><p style="color:#232323">OCULTO-13</p></div>
+    <p style="-webkit-text-fill-color:transparent">OCULTO-14</p>
+    <a href="/verificacion" style="color:#fff">OCULTO-15</a>
+    <details><summary>VISTO-resumen</summary>OCULTO-16</details>`;
+  const vistos = `
+    <p>VISTO-1</p>
+    <p style="color:#ccc">VISTO-2</p>
+    <div style="background:#2a3441"><p style="color:#fff">VISTO-3</p></div>
+    <div style="position:relative;height:60px"><div style="position:absolute;inset:0;background:#123"></div>
+      <p style="position:relative;color:#fff">VISTO-4</p></div>
+    <div style="height:40px;overflow:auto"><div style="height:400px"></div><p>VISTO-5</p></div>
+    <div style="height:30px;overflow:hidden"><p style="position:absolute;margin-top:60px">VISTO-6</p></div>
+    <p style="background:linear-gradient(red,blue);-webkit-background-clip:text;-webkit-text-fill-color:transparent">VISTO-7</p>
+    <p style="font-size:9px;color:#777">VISTO-8</p>
+    <p style="background:oklch(0.3 0.1 250);color:#fff">VISTO-9</p>
+    <table><tr><td>VISTO-10</td><td>VISTO-11</td></tr></table>
+    <a href="/icono"><svg width="16" height="16"><rect width="16" height="16"/></svg>
+      <span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">Rotulo-icono</span></a>
+    <form method="post"><label for="c">Centro</label>
+      <select id="c"><option value="">Elige</option><option value="n">VISTO-12</option></select>
+      <label for="f">Documento</label><input id="f" type="file" style="opacity:0"><button>Enviar</button></form>
+    <div style="height:3000px"></div><p>VISTO-13</p>`;
+  const servidor = createServer((_peticion, respuesta) => {
+    respuesta.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    respuesta.end(`<!doctype html><title>Texto</title><body>${ocultos}${vistos}</body>`);
+  });
+  let navegador;
+  try {
+    await new Promise((aceptar) => servidor.listen(0, '127.0.0.1', aceptar));
+    const origen = `http://127.0.0.1:${servidor.address().port}`;
+    navegador = await chromium.launch({ channel: 'chromium' });
+    const guion = await readFile(join(raiz, 'extension/agente-pagina.js'), 'utf8');
+    const leer = async (colorScheme) => {
+      const pagina = await navegador.newPage({ colorScheme });
+      await pagina.goto(origen);
+      if (colorScheme === 'dark') await pagina.addStyleTag({ content: ':root{color-scheme:light dark}' });
+      return pagina.evaluate(async ({ guion, origen }) => {
+        const oyentes = [];
+        globalThis.TALVEG_AGENTE = { activo: true, origenesPortal: [origen] };
+        globalThis.chrome = { runtime: { sendMessage: async () => {}, onMessage: { addListener: (f) => oyentes.push(f) } } };
+        (0, eval)(guion);
+        const { lectura, detalle } = await new Promise((r) => oyentes[0]({ accion: 'agenteLeer' }, null, r));
+        if (!lectura) throw new Error(detalle);
+        return { lectura, delNavegador: document.body.innerText };
+      }, { guion, origen });
+    };
+
+    const { lectura, delNavegador } = await leer('light');
+    const crudo = JSON.stringify(lectura);
+    assert.match(delNavegador, /OCULTO-1\b/, 'control: el navegador sí incluye ese texto en innerText');
+    assert.deepEqual(crudo.match(/OCULTO-\d+/g) ?? [], []);
+    const esperados = Array.from({ length: 13 }, (_, i) => `VISTO-${i + 1}`);
+    assert.deepEqual(esperados.filter((v) => !new RegExp(`${v}\\b`).test(lectura.texto)), []);
+    assert.match(lectura.texto, /VISTO-resumen/);
+    const etiquetas = lectura.elementos.map((e) => e.etiqueta);
+    assert.deepEqual(etiquetas, ['Rotulo-icono', 'Centro', 'Documento', 'Enviar']);
+    assert.match(lectura.formularios[0].texto, /Centro.*VISTO-12.*Documento.*Enviar/);
+
+    // Con el tema oscuro del navegador el texto normal es claro: no puede darse por invisible.
+    assert.match((await leer('dark')).lectura.texto, /VISTO-1\b/);
+  } finally {
+    await navegador?.close();
+    await new Promise((aceptar) => servidor.close(aceptar));
+  }
+});
