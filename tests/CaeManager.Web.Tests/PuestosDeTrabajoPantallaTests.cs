@@ -79,8 +79,9 @@ public class PuestosDeTrabajoPantallaTests : BunitContext
     public async Task Los_filtros_y_la_busqueda_acotan_la_lista()
     {
         var cut = Cargada();
-        cut.FindAll(".franja-estado button").Select(b => b.TextContent.Trim()).Should().HaveCount(3)
-            .And.Contain(t => t.StartsWith("Todos")).And.Contain(t => t.StartsWith("De su actividad")).And.Contain(t => t.StartsWith("Comunes"));
+        // Cada opción lleva su recuento: el total detrás de «Todos» y el de cada origen delante de su nombre.
+        cut.FindAll(".franja-estado button").Select(b => b.TextContent.Trim())
+            .Should().Equal("Todos2", "1De su actividad", "1Comunes");
 
         await cut.Find("[data-estado='comunes']").ClickAsync(new());
         Filas(cut).Should().Equal(ComunId.ToString());
