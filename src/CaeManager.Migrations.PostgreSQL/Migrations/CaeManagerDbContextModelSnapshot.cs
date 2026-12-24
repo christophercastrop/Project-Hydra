@@ -8319,6 +8319,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.Property<Guid>("ActualizadaPorUsuarioId")
                         .HasColumnType("uuid");
+                    b.Property<string>("Color")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("Azul");
+
 
                     b.Property<DateTime>("CreadoEnUtc")
                         .HasColumnType("timestamp with time zone");
@@ -8356,6 +8363,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.ToTable("PlantillasCredencial", null, t =>
                         {
+                            t.HasCheckConstraint("CK_PlantillasCredencial_ColorPermitido", "\"Color\" IN ('Azul', 'Petroleo', 'Ciruela', 'Pizarra', 'Vino', 'Cafe')");
+
                             t.HasCheckConstraint("CK_PlantillasCredencial_SoloCamposPermitidos", "\"CamposOpcionales\" <@ ARRAY['Foto', 'EmpresaContratista', 'CentrosAutorizados', 'FechaValidez', 'DocumentoIdentidadParcial', 'LogotipoCliente', 'TelefonoEmergenciasCentro', 'TextoLibre']::text[]");
 
                             t.HasCheckConstraint("CK_PlantillasCredencial_TextoLibreCoherente", "CASE WHEN 'TextoLibre' = ANY (\"CamposOpcionales\") THEN \"TextoLibre\" IS NOT NULL AND btrim(\"TextoLibre\") <> '' ELSE \"TextoLibre\" IS NULL END");
