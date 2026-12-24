@@ -11,6 +11,8 @@
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso
 @using CaeManager.Domain.Empresas
 @using CaeManager.Domain.Inbound.ContratosAcceso
+@using CaeManager.Web.Features.Inbound.ContratosAcceso
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
 @using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios
 @using CaeManager.Web.Features.Inbound.EmpresaContratista.Components
 @using CaeManager.Web.Features.Inbound.EmpresaContratista.Recursos
@@ -20,6 +22,7 @@
 @inject ResolutorContratosAcceso Resolutor
 @inject ToastService ToastService
 @inject IStringLocalizer<TextosEmpresaContratista> Textos
+@inject IStringLocalizer<TextosContratosAcceso> TextosContrato
 @inject IStringLocalizer<TextosComunes> Comunes
 
 <LimiteDeErrores Pagina="this">
@@ -103,7 +106,9 @@
                         {
                             <tr @key="fila.Empresa.Id" data-empresa="@fila.Empresa.Id">
                                 <td>
-                                    <span class="nombre-fila-entidad">@Nombre(fila.Empresa)</span>
+                                    <button type="button" class="enlace-nombre-fila nombre-fila-entidad nombre-abre-vista-rapida"
+                                            aria-label="@Textos["AbrirFicha", Nombre(fila.Empresa)]"
+                                            @onclick="() => _ficha = fila.Empresa.Id">@Nombre(fila.Empresa)</button>
                                     @if (fila.Empresa.Cif is { Length: > 0 } cif)
                                     {
                                         <div class="inbound-secundario">
@@ -113,7 +118,7 @@
                                     }
                                 </td>
                                 <td>
-                                    @fila.Contratos.Count
+                                    @CuantosContratos(fila.Contratos.Count)
                                     @if (fila.Centros.Count > 0)
                                     {
                                         <div class="inbound-secundario">@string.Join(" · ", fila.Centros)</div>
@@ -154,18 +159,25 @@
 
 @if (_filas.FirstOrDefault(f => f.Empresa.Id == _ficha) is { } abierta)
 {
-    <DrawerLectura Visible="true" VisibleChanged="v => _ficha = null" Titulo="@Nombre(abierta.Empresa)" TextoCerrar="@Textos["Cerrar"]"
-                   SoloConsulta="true">
+    <DrawerLectura Visible="true" VisibleChanged="v => _ficha = null" Titulo="@Nombre(abierta.Empresa)">
         @if (abierta.Empresa.RazonSocial is not null)
         {
-            <dl data-pieza="ficha-empresa-contratista">
-                <dt>@Textos["FichaCif"]</dt>
-                <dd>@(abierta.Empresa.Cif ?? Textos["SinDato"].Value)</dd>
-                <dt>@Textos["FichaActividad"]</dt>
-                <dd>@Actividad(abierta.Empresa.Cnae)</dd>
-                <dt>@Textos["FichaSpa"]</dt>
-                <dd>@Spa(abierta.Empresa.OrganizacionSpa)</dd>
-            </dl>
+            <div data-pieza="ficha-empresa-contratista">
+                <RejillaDatos>
+                    <DatoRejilla Ancho="true" Etiqueta="@Textos["FichaCif"]">
+                        @if (abierta.Empresa.Cif is { Length: > 0 } cif)
+                        {
+                            <BotonCopiar EnLinea="true" Valor="@cif" Texto="@cif" NombreAccesible="@Textos["CopiarCif", Nombre(abierta.Empresa)]" />
+                        }
+                        else
+                        {
+                            @Textos["SinDato"]
+                        }
+                    </DatoRejilla>
+                    <DatoRejilla Ancho="true" Etiqueta="@Textos["FichaActividad"]" Valor="@Actividad(abierta.Empresa.Cnae)" />
+                    <DatoRejilla Ancho="true" Etiqueta="@Textos["FichaSpa"]" Valor="@Spa(abierta.Empresa.OrganizacionSpa)" />
+                </RejillaDatos>
+            </div>
         }
         <h3>@Textos["FichaContratos"]</h3>
         @if (abierta.TodosLosContratos.Count == 0)
@@ -174,15 +186,18 @@
         }
         else
         {
-            <ul>
+            <ListaRelaciones Etiqueta="@Textos["FichaContratos"]">
                 @foreach (var contrato in abierta.TodosLosContratos)
                 {
-                    <li @key="contrato.Contrato.Id">
-                        <a href="@($"/inbound/contratos/{contrato.Contrato.Id}")">@(contrato.CentroNombre ?? Textos["CentroNoDisponible"].Value)</a>
-                        <div class="inbound-secundario">@Vigencia(contrato)</div>
-                    </li>
+                    <FilaRelacion @key="contrato.Contrato.Id" Nombre="@(contrato.CentroNombre ?? Textos["CentroNoDisponible"].Value)"
+                                  Href="@($"/inbound/contratos/{contrato.Contrato.Id}")">
+                        <Detalle>@DetalleContrato(contrato)</Detalle>
+                        <Derecha>
+                            <Badge Tono="ContratoAccesoUi.Tono(contrato.Contrato.Estado)" Tamano="TamanoBadge.Pequeno">@TextosContrato[ContratoAccesoUi.ClaveEstado(contrato.Contrato.Estado)]</Badge>
+                        </Derecha>
+                    </FilaRelacion>
                 }
-            </ul>
+            </ListaRelaciones>
         }
     </DrawerLectura>
 }
@@ -257,9 +272,24 @@
     private string Spa(string? spa) =>
         spa == DarDeAltaEmpresaContratistaCommand.SinSpa ? Textos["AltaSinSpa"].Value : spa ?? Textos["SinDato"].Value;
 
-    private string Vigencia(ContratoAccesoFila contrato) => contrato.Contrato.FechaFin is { } fin
-        ? Textos["FichaVigenciaHasta", contrato.Contrato.FechaInicio.ToString("d"), fin.ToString("d")].Value
-        : Textos["FichaVigencia", contrato.Contrato.FechaInicio.ToString("d")].Value;
+    private string CuantosContratos(int cuantos) => cuantos switch
+    {
+        0 => Textos["SinContratosEnVigor"].Value,
+        1 => Textos["UnContrato"].Value,
+        _ => Textos["VariosContratos", cuantos].Value,
+    };
+
+    // Tipo, vigencia y cupo en una línea, con los mismos rótulos que la pantalla de contratos de acceso.
+    private string DetalleContrato(ContratoAccesoFila fila)
+    {
+        var contrato = fila.Contrato;
+        var vigencia = contrato.FechaFin is { } fin
+            ? Textos["FichaVigenciaHasta", contrato.FechaInicio.ToString("d"), fin.ToString("d")].Value
+            : Textos["FichaVigencia", contrato.FechaInicio.ToString("d")].Value;
+        var tipo = contrato.Tipo is { } t ? TextosContrato[ContratoAccesoUi.ClaveTipo(t)].Value : null;
+        return string.Join(" · ", new[] { tipo, vigencia, ContratoAccesoUi.TextoCupo(contrato.CupoTrabajadores, TextosContrato) }
+            .Where(parte => !string.IsNullOrWhiteSpace(parte)));
+    }
 
     private RenderFragment BotonAlta => @<SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="() => _altaAbierta = true">@Textos["Alta"]</Boton></SoloConEscritura>;
 
