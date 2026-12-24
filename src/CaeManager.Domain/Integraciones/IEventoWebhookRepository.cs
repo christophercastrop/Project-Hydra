@@ -76,8 +76,10 @@ public interface IEventoWebhookRepository
     ///
     /// No cambia el estado ni <see cref="EventoWebhook.Intentos"/>: no se ha vuelto a ingerir, y sumarlos lo descartaría sin
     /// hacerlo. La marca adelantada no es un reclamo nuevo, solo un plazo: nadie más lo está ingiriendo, y si quien lo reclamó
-    /// sigue vivo, el reclamo continúa siendo suyo: su guardado final choca, porque la marca que leyó ya no es la guardada, y la
-    /// ingesta se repite tras renovarlo (<see cref="RenovarReclamoAsync"/>).
+    /// sigue vivo, el reclamo continúa siendo suyo: su guardado final choca, porque la marca que leyó ya no es la guardada. La
+    /// ingesta se repite tras renovarlo (<see cref="RenovarReclamoAsync"/>) solo si se completó, le quedan repeticiones y, en
+    /// WhatsApp, no se intentó la respuesta automática; si no, el evento sigue en Procesando hasta que se recupere, y eso gasta
+    /// un intento.
     /// </summary>
     Task AplazarRecuperacionAsync(Guid id, TimeSpan umbral, DateTime ahoraUtc, CancellationToken cancellationToken = default);
 

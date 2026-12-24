@@ -106,6 +106,55 @@ public partial class IngestaRepetidaTrasUnChoqueTests
         delOtro.Estado.Should().Be(EstadoEventoWebhook.Procesando);
     }
 
+    /// <summary>Solo difiere el estado: el evento que se liberó tarde ya está completado, con los mismos intentos y sin marca.</summary>
+    [Fact]
+    public async Task Liberar_un_retenido_que_otro_ya_completo_choca_solo_por_el_estado()
+    {
+        await SembrarBuzonAsync();
+        await using (var espera = CrearContexto(_tenant))
+        {
+            (await espera.EventosWebhook.SingleAsync()).EsperarVerificacion(
+                "sin verificar", DateTime.UtcNow + EventoWebhook.TopeEsperaVerificacion + TimeSpan.FromMinutes(1));
+            await espera.SaveChangesAsync();
+        }
+
+        await using var tardio = CrearContexto(_tenant);
+        var retenido = await tardio.EventosWebhook.SingleAsync();
+        await using (var otro = CrearContexto(_tenant))
+        {
+            var suyo = await otro.EventosWebhook.SingleAsync();
+            suyo.Liberar();
+            suyo.MarcarEnProceso();
+            suyo.MarcarProcesado();
+            await otro.SaveChangesAsync();
+        }
+
+        (await LeerEventoAsync()).Should().Be((EstadoEventoWebhook.Completado, retenido.Intentos, retenido.IniciadoEnUtc), "control");
+        retenido.Liberar();
+        await tardio.Invoking(c => c.SaveChangesAsync()).Should().ThrowAsync<DbUpdateConcurrencyException>();
+        (await LeerEventoAsync()).Estado.Should().Be(EstadoEventoWebhook.Completado);
+    }
+
+    /// <summary>Solo difieren los intentos: otro proceso lo recuperó y lo reclamó, y escribió la misma marca de inicio.</summary>
+    [Fact]
+    public async Task Terminar_un_evento_que_otro_recupero_y_reclamo_con_la_misma_marca_choca_solo_por_los_intentos()
+    {
+        await SembrarBuzonAsync();
+        await using var tardio = CrearContexto(_tenant);
+        var antiguo = await tardio.EventosWebhook.SingleAsync();
+        antiguo.MarcarEnProceso();
+        await tardio.SaveChangesAsync();
+        await RecuperarYReclamarEnOtroProcesoAsync(termina: false);
+        await using (var otro = CrearContexto(_tenant))
+            await otro.EventosWebhook.ExecuteUpdateAsync(s => s.SetProperty(e => e.IniciadoEnUtc, antiguo.IniciadoEnUtc));
+
+        var delOtro = await LeerEventoAsync();
+        delOtro.Should().Be((antiguo.Estado, antiguo.Intentos + 1, antiguo.IniciadoEnUtc), "control");
+        antiguo.MarcarProcesado();
+        await tardio.Invoking(c => c.SaveChangesAsync()).Should().ThrowAsync<DbUpdateConcurrencyException>();
+        (await LeerEventoAsync()).Should().Be(delOtro);
+    }
+
     private Task SembrarAsync(bool deWhatsApp) => deWhatsApp ? SembrarLineaAsync(conRespuestaDeTriaje: false) : SembrarBuzonAsync();
 
     private async Task<(EstadoEventoWebhook Estado, int Intentos, DateTime? IniciadoEnUtc)> RecuperarYReclamarEnOtroProcesoAsync(bool termina)

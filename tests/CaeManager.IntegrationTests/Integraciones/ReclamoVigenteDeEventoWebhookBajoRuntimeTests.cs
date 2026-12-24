@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -38,7 +39,7 @@ public class ReclamoVigenteDeEventoWebhookBajoRuntimeTests
 
         var delAntiguo = await new EventoWebhookRepository(bdAntiguo).ReclamarSiguientePendienteAsync(proveedor);
         await bdNuevo.EventosWebhook.ExecuteUpdateAsync(s => s.SetProperty(e => e.IniciadoEnUtc, DateTime.UtcNow.AddMinutes(-20)));
-        (await new EventoWebhookRepository(bdNuevo).RecuperarEstancadoAsync(delAntiguo!.Id, Umbral, DateTime.UtcNow))
+        (await new EventoWebhookRepository(bdNuevo).RecuperarEstancadoAsync(delAntiguo!.Id, Umbral))
             .Should().NotBeNull("control: lo recupera");
         await bdNuevo.EventosWebhook.ExecuteUpdateAsync(s => s.SetProperty(e => e.SiguienteIntentoEnUtc, (DateTime?)null));
         bdNuevo.ChangeTracker.Clear();
