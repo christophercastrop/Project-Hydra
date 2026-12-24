@@ -217,7 +217,7 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
         }
 
         var barra = cut.FindComponent<BarraFiltros>();
-        await cut.InvokeAsync(() => barra.Instance.BusquedaChanged.InvokeAsync("PEREZ"));
+        await cut.InvokeAsync(() => barra.Instance.BusquedaChanged.InvokeAsync("inigo"));
         cut.FindAll("tbody tr").Count.Should().Be(1, "la búsqueda no distingue tildes ni mayúsculas");
         Franja(cut)[0].Should().Be("Todas 1");
 

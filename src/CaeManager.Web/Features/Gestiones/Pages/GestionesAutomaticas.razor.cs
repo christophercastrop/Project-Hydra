@@ -1,4 +1,4 @@
-using System.Globalization;
+using CaeManager.Application.Common;
 using CaeManager.Application.Gestiones.Queries.GestionesAutomaticas;
 using CaeManager.Domain.Gestiones;
 using CaeManager.Web.Components;
@@ -196,9 +196,7 @@ public partial class GestionesAutomaticas
         && (string.IsNullOrWhiteSpace(_busqueda)
             || Contiene(TituloDe(fila)) || Contiene(fila.EmpresaGestionadaNombre) || fila.Plataformas.Any(Contiene));
 
-    private bool Contiene(string? texto) =>
-        texto is not null && CultureInfo.CurrentCulture.CompareInfo.IndexOf(
-            texto, _busqueda.Trim(), CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
+    private bool Contiene(string? texto) => TextoDeBusqueda.Contiene(texto, _busqueda.Trim());
 
     private IReadOnlyList<OpcionFranjaEstado> OpcionesEstado =>
         Estados.Select(e => new OpcionFranjaEstado(

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Web;
 using Bunit;
 using CaeManager.Application.Configuracion;
@@ -55,6 +56,32 @@ public partial class GestionesAutomaticasPantallaTests
             .ClickAsync(new MouseEventArgs());
         await cut.FindAll(".barra-filtros-pastillas [role=menuitem]")
             .Single(i => i.TextContent.Trim() == item).ClickAsync(new MouseEventArgs());
+    }
+
+    [Fact]
+    public void Listado_la_busqueda_sin_tildes_encuentra_la_enie_tambien_con_cultura_es_ES()
+    {
+        var anterior = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("es-ES");
+        try
+        {
+            var m = Montar();
+            m.Listado = new ListadoGestionesAutomaticasDto(
+                [
+                    Fila(Guid.NewGuid(), EstadoGestionAutomatica.EnCurso) with { TitularNombre = "Begoña Muñoz" },
+                    Fila(Guid.NewGuid(), EstadoGestionAutomatica.EnCurso)
+                ],
+                Recuentos());
+            Navegacion.NavigateTo("gestiones/automaticas?q=munoz");
+
+            var cut = Render<GestionesAutomaticas>();
+
+            Filas(cut, 1);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = anterior;
+        }
     }
 
     [Fact]
