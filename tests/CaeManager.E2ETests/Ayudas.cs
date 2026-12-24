@@ -1184,6 +1184,10 @@ public static class Ayudas
     /// </summary>
     public static ILocator DesplegableAgrupar(IPage page) => page.Locator(".barra-filtros-pastillas [data-keytip-nombre='Agrupar']");
 
+    /// <summary>Requerimientos abre en «Por gestionar»; lo que espera al Cliente o está al día se ve en «Todos».</summary>
+    public static Task VerTodosLosRequerimientosAsync(IPage page) =>
+        page.GetByRole(AriaRole.Tab, new() { NameRegex = new Regex("^Todos") }).ClickAsync();
+
     /// <summary>
     /// Elige una opción del desplegable «Agrupar» por su texto («Sin agrupar», «Por Cliente») y espera a que
     /// su pastilla diga el rótulo esperado.
@@ -1193,10 +1197,6 @@ public static class Ayudas
     /// cerrado, confirma <c>aria-expanded</c> antes de tocar la opción y da la acción por hecha cuando el
     /// panel se cierra.
     /// </summary>
-    /// <summary>Requerimientos abre en «Por gestionar»; lo que espera al Cliente o está al día se ve en «Todos».</summary>
-    public static Task VerTodosLosRequerimientosAsync(IPage page) =>
-        page.GetByRole(AriaRole.Tab, new() { NameRegex = new Regex("^Todos") }).ClickAsync();
-
     public static async Task ElegirAgrupacionAsync(IPage page, string opcion, Regex rotuloEsperado)
     {
         var agrupar = DesplegableAgrupar(page);
