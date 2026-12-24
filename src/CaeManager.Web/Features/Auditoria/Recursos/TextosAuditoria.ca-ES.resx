@@ -225,6 +225,27 @@
   <data name="Accion_ContratoRechazado" xml:space="preserve">
     <value>Contracte d&apos;accés rebutjat</value>
   </data>
+  <data name="Accion_AltaPorCliente" xml:space="preserve">
+    <value>Alta de treballador pel Client empresarial</value>
+  </data>
+  <data name="Accion_CorreccionPorCliente" xml:space="preserve">
+    <value>Correcció de treballador pel Client empresarial</value>
+  </data>
+  <data name="Accion_TrabajadorNoGuardado" xml:space="preserve">
+    <value>Treballador sense desar</value>
+  </data>
+  <data name="Entidad_TrabajadorContratista" xml:space="preserve">
+    <value>Treballador d'Empresa contractista</value>
+  </data>
+  <data name="Entidad_ContratoAcceso" xml:space="preserve">
+    <value>Contracte d'accés</value>
+  </data>
+  <data name="Entidad_AsignacionTrabajadorContratoAcceso" xml:space="preserve">
+    <value>Assignació de treballador a contracte</value>
+  </data>
+  <data name="AutorClienteEmpresarial" xml:space="preserve">
+    <value>Client empresarial</value>
+  </data>
   <data name="Accion_AsignacionConfirmada" xml:space="preserve">
     <value>Assignació de treballador confirmada</value>
   </data>

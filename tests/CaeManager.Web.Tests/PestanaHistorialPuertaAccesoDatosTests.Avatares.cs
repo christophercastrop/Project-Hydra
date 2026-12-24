@@ -1,6 +1,7 @@
 using Bunit;
 using CaeManager.Application.Auditoria.Queries;
 using CaeManager.Application.Common;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Workspace;
@@ -45,5 +46,23 @@ public partial class PestanaHistorialPuertaAccesoDatosTests
         cut.FindComponents<AvatarUsuario>().Should().HaveCount(3)
             .And.OnlyContain(a => a.Instance.UsarIniciales && a.Instance.Tamano == TamanoAvatarUsuario.Pequeno);
         almacen.Buscados.Should().BeEquivalentTo([personaId.ToString(), eliminadoId.ToString()]);
+    }
+
+    [Fact]
+    public void Un_cambio_del_Cliente_empresarial_no_se_atribuye_a_Sistema_ni_a_una_persona()
+    {
+        var entidadId = Guid.NewGuid();
+        var almacen = new AlmacenUsuarios([]);
+        var fila = new RegistroAuditoriaListaDto(Guid.NewGuid(), "Trabajador", entidadId, RegistroAuditoria.AccionCorreccionPorCliente,
+            null, DateTime.UtcNow, false, false, PorClienteEmpresarial: true);
+        Services.AddScoped<IMediator>(_ => new MediatorHistorial([fila], almacen));
+        Services.AddLocalization();
+        Services.AddScoped<PuertaAccesoDatos>();
+
+        var cut = Render<PestanaHistorial>(p => p.Add(x => x.EntidadTipo, "Trabajador").Add(x => x.EntidadId, entidadId));
+
+        cut.Find(".workspace-historial-usuario").TextContent.Should().Be("Cliente empresarial");
+        cut.Markup.Should().NotContain(RegistroAuditoria.AccionCorreccionPorCliente, "la acción se dice con su texto, no con su código");
+        almacen.Buscados.Should().BeEmpty();
     }
 }

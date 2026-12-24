@@ -159,7 +159,7 @@ public static class AuditoriaEndpoints
             string nombreUsuario;
             if (registro.UsuarioId is null)
             {
-                nombreUsuario = "Sistema";
+                nombreUsuario = registro.PorClienteEmpresarial ? textos["AutorClienteEmpresarial"].Value : "Sistema";
             }
             else if (!usuariosPorId.TryGetValue(registro.UsuarioId.Value, out nombreUsuario!))
             {
