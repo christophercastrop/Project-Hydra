@@ -9,7 +9,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// ranura anterior, y un CHECK con los seis colores. <c>app_inbound_tec_colores_carne()</c> da al Tenant TEC el color de sus
     /// credenciales en vigor y nada más de la plantilla: se apoya en <c>app_inbound_tec_credenciales()</c>, que exige el contexto
     /// firmado (42501), pone el Tenant TEC desde él y aplica el gate D10. Una credencial ajena, revocada o de un Tenant TCE sin
-    /// plantilla se omite, sin distinguir el caso.
+    /// plantilla se omite, sin distinguir el caso. Tiene el mismo propietario que la función en la que se apoya.
     /// </summary>
     public partial class AnadeColorCarne : Migration
     {
@@ -27,6 +27,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             $$;
             REVOKE ALL ON FUNCTION public.app_inbound_tec_colores_carne() FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
             GRANT EXECUTE ON FUNCTION public.app_inbound_tec_colores_carne() TO cae_app_runtime;
+            DO $propiedad$
+            DECLARE
+                v_propietario name;
+            BEGIN
+                SELECT pg_catalog.pg_get_userbyid(p.proowner) INTO STRICT v_propietario
+                  FROM pg_catalog.pg_proc p
+                 WHERE p.oid = 'public.app_inbound_tec_credenciales()'::regprocedure;
+                EXECUTE pg_catalog.format('ALTER FUNCTION public.app_inbound_tec_colores_carne() OWNER TO %I', v_propietario);
+            END;
+            $propiedad$;
             """;
 
         /// <inheritdoc />

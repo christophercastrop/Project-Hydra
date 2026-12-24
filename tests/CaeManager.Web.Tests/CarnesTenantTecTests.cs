@@ -4,6 +4,8 @@ using Bunit;
 using CaeManager.Application.Inbound.CredencialesAcceso.Queries.ObtenerCarnesTec;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Trabajadores;
+using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Web.Features.Inbound;
 using CaeManager.Web.Features.Inbound.TenantTec;
 using CaeManager.Web.Features.Inbound.TenantTec.Pages;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
@@ -978,6 +980,31 @@ public sealed class CarnesTenantTecTests : BunitContext
         var horizontales = letras.Where(l => l.TextOrientation == UglyToad.PdfPig.Content.TextOrientation.Horizontal).ToArray();
         foreach (var a in horizontales)
             horizontales.Where(b => b.StartBaseLine.Y < a.StartBaseLine.Y - 1).Should().NotContain(b => Solapan(a.BoundingBox, b.BoundingBox));
+    }
+
+    public static TheoryData<ColorCarne> Colores => new(Enum.GetValues<ColorCarne>());
+
+    [Theory]
+    [MemberData(nameof(Colores))]
+    public void La_tarjeta_se_dibuja_con_los_tonos_de_su_color_y_el_QR_sigue_en_negro(ColorCarne color)
+    {
+        var carne = CarneFirmado(1) with { Color = color };
+        var pdf = GeneradorPdfCarne.Generar(carne, TextosPdf);
+
+        using var documento = PdfPigDocument.Open(pdf);
+        var rellenos = documento.GetPage(1).Paths.Where(t => t.IsFilled && t.FillColor is not null)
+            .Select(t => t.FillColor!.ToRGBValues()).Distinct().ToArray();
+
+        rellenos.Should().Contain(c => Es(c, TonosCarne.De(color).Fuerte)).And.Contain(c => Es(c, TonosCarne.De(color).Claro));
+        foreach (var otro in Enum.GetValues<ColorCarne>().Where(c => c != color))
+            rellenos.Should().NotContain(c => Es(c, TonosCarne.De(otro).Fuerte));
+        CaeManager.E2ETests.LectorQrDeCarnePdf.LeerToken(pdf).Should().Be(carne.Tokens[0]);
+    }
+
+    private static bool Es((double R, double G, double B) relleno, string hex)
+    {
+        double Canal(int desde) => Convert.ToInt32(hex.Substring(desde, 2), 16) / 255d;
+        return Math.Abs(relleno.R - Canal(1)) < 0.002 && Math.Abs(relleno.G - Canal(3)) < 0.002 && Math.Abs(relleno.B - Canal(5)) < 0.002;
     }
 
     // El borde de cada cara es el único trazado del PDF con el alto de la tarjeta; de izquierda a derecha, delante y detrás.

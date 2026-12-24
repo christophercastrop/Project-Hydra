@@ -40,13 +40,12 @@ public sealed class TarjetaCarne(
     public const double Ancho = AnchoMm * PuntosPorMm;
     public const double Alto = AltoMm * PuntosPorMm;
 
-    private static readonly XColor Fuerte = XColor.FromArgb(0x1C, 0x2F, 0x7C);
-    private static readonly XColor Claro = XColor.FromArgb(0xDD, 0xE5, 0xFF);
     private static readonly XBrush Tinta = new XSolidBrush(XColor.FromArgb(0x16, 0x1E, 0x27));
     private static readonly XBrush Gris = new XSolidBrush(XColor.FromArgb(0x46, 0x56, 0x6C));
     private static readonly XColor Borde = XColor.FromArgb(0xCB, 0xD5, 0xE1);
 
-    private readonly XBrush _color = new XSolidBrush(Fuerte);
+    private readonly XBrush _color = Pincel(TonosCarne.De(carne.Color).Fuerte);
+    private readonly XBrush _claro = Pincel(TonosCarne.De(carne.Color).Claro);
 
     private DatosDelante? _datos;
 
@@ -213,6 +212,9 @@ public sealed class TarjetaCarne(
 
     private double ArribaDetrasMm => Datos.EmpresaDetras ? 24.6 : 31;
 
+    private static XSolidBrush Pincel(string hex) => new(XColor.FromArgb(
+        Convert.ToInt32(hex[1..3], 16), Convert.ToInt32(hex[3..5], 16), Convert.ToInt32(hex[5..7], 16)));
+
     private XGraphicsState AbrirCara(double x, double y)
     {
         var estado = graficos.Save();
@@ -254,7 +256,7 @@ public sealed class TarjetaCarne(
     private void Retrato()
     {
         const double x = 3, y = 16.4, ancho = 18.5, alto = 22.8;
-        graficos.DrawPath(new XSolidBrush(Claro), Redondeado(x, y, ancho, alto, 1.8));
+        graficos.DrawPath(_claro, Redondeado(x, y, ancho, alto, 1.8));
         Centrado(Iniciales(carne.TrabajadorNombre), Fuente(9, true), x, y, ancho, alto);
     }
 
