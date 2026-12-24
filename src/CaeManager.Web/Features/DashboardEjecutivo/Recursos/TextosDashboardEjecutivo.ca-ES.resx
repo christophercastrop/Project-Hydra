@@ -25,10 +25,10 @@
     <value>Periodo</value>
   </data>
   <data name="EtiquetaFechaInicio" xml:space="preserve">
-    <value>Desde</value>
+    <value>Des de</value>
   </data>
   <data name="EtiquetaFechaFin" xml:space="preserve">
-    <value>Hasta</value>
+    <value>Fins a</value>
   </data>
   <data name="PresetMesActual" xml:space="preserve">
     <value>Mes en curso</value>
@@ -124,7 +124,7 @@
     <value>Todo lo registrado desde el principio: no depende del periodo elegido.</value>
   </data>
   <data name="ValorDiasMedios" xml:space="preserve">
-    <value>{0:F1} días</value>
+    <value>{0:F1} dies</value>
   </data>
   <data name="PistaTasaPonderada" xml:space="preserve">
     <value>Ponderada por el volumen de documentos de cada organización</value>
@@ -160,7 +160,7 @@
     <value>Urgente</value>
   </data>
   <data name="SegmentoVencido" xml:space="preserve">
-    <value>Vencido</value>
+    <value>Vençut</value>
   </data>
   <data name="UnidadDocumentosConVigencia" xml:space="preserve">
     <value>documentos con vigencia</value>
@@ -196,7 +196,7 @@
     <value>Empresa</value>
   </data>
   <data name="ColumnaVencidos" xml:space="preserve">
-    <value>Vencidos</value>
+    <value>Vençuts</value>
   </data>
   <data name="ColumnaUrgentes" xml:space="preserve">
     <value>Urgentes</value>

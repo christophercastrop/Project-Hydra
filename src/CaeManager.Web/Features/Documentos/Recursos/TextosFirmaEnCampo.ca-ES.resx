@@ -13,7 +13,7 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="TituloSinFirmas" xml:space="preserve">
-    <value>Sin firmas</value>
+    <value>Sense signatures</value>
   </data>
   <data name="DescripcionSinFirmas" xml:space="preserve">
     <value>Ningú no ha signat encara aquest document.</value>
