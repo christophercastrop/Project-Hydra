@@ -2,6 +2,7 @@ using Bunit;
 using CaeManager.Web.Features.Inbound.TenantTec.Pages;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using FluentAssertions;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
@@ -72,7 +73,7 @@ public sealed class RequerimientosTenantTecOrdenYFiltrosTests : BunitContext
     }
 
     [Fact]
-    public void Al_cambiar_de_Cliente_los_filtros_siguen_puestos_y_a_la_vista()
+    public async Task Al_cambiar_de_Cliente_los_filtros_siguen_puestos_y_a_la_vista()
     {
         var cut = Pintar(
             Fila("Formación uno", EstadoRequerimientoTec.PendienteDeSubir),
@@ -81,7 +82,8 @@ public sealed class RequerimientosTenantTecOrdenYFiltrosTests : BunitContext
             Fila("Formación dos validada", EstadoRequerimientoTec.Validado, cliente: ClienteDos),
             Fila("Seguro dos", EstadoRequerimientoTec.PendienteDeSubir, cliente: ClienteDos));
         AbrirPestana(cut, ClienteUno);
-        cut.Find("[data-filtro-pantalla]").Input("Formación");
+        // El buscador avisa con retardo: se espera a que la lista se filtre.
+        await cut.Find("[data-filtro-pantalla]").InputAsync(new ChangeEventArgs { Value = "Formación" });
         cut.Find("[data-estado=PendienteDeSubir]").Click();
         Nombres(cut).Should().Equal("Formación uno");
 
