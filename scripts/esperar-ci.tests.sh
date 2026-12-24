@@ -55,6 +55,10 @@ nueva_fixture_dir() {
 # ejecutar <numero-PR> [flags del guion...]  -> deja CODIGO y SALIDA (stdout)
 # --intervalo-s 1 y el timeout corto vía variable de entorno (solo de test,
 # ver esperar-ci.sh) mantienen cada escenario en el orden de 1-2 s reales.
+# El plazo corre en reloj real: el corto (2 s por defecto) es solo para los
+# escenarios que esperan TIMEOUT o que se deciden en la primera vuelta. Los que
+# necesitan más vueltas llevan 600, que no los alarga (salen al ver su
+# desenlace) y evita un TIMEOUT falso con la máquina cargada.
 ejecutar() {
   local pr="$1"; shift
   set +e
@@ -94,14 +98,14 @@ assert_veredicto() {
 }
 
 BP3=("Check A" "Check B" "Check C")
-fixture_branch_protection() {
-  fixture BRANCH_PROTECTION "$1" "${BP3[@]}"
+fixture_reglas_main() {
+  fixture REGLAS_MAIN "$1" "${BP3[@]}"
 }
 
 echo "=== --hasta checks: VERDE cuando los tres obligatorios pasan ==="
 nueva_fixture_dir
 fixture PR_VIEW 1 "OPEN	AAA	CLEAN		"
-fixture_branch_protection 1
+fixture_reglas_main 1
 fixture PR_CHECKS 1 $'Check A\tpass' $'Check B\tpass' $'Check C\tpass'
 ejecutar 100 --hasta checks
 assert_veredicto "los tres obligatorios en verde -> VERDE" VERDE 0 "AAA"
@@ -113,7 +117,7 @@ echo "=== Revisión Codex de #2106, ronda 2: 'gh pr checks' que escribe filas y 
 # (el estado de gh se pierde y sale VERDE).
 nueva_fixture_dir
 fixture PR_VIEW 1 "OPEN	AAA	CLEAN		"
-fixture_branch_protection 1
+fixture_reglas_main 1
 fixture PR_CHECKS 1 "MOCK_PARCIAL_ERROR" $'Check A\tpass' $'Check B\tpass' $'Check C\tpass'
 ejecutar 153 --hasta checks
 assert_veredicto "filas en pass seguidas de un fallo de gh -> TIMEOUT, no VERDE" TIMEOUT 3 "sin una lectura completa"
@@ -122,7 +126,7 @@ assert_veredicto "filas en pass seguidas de un fallo de gh -> TIMEOUT, no VERDE"
 # ronda 3): no se degrada a TIMEOUT.
 nueva_fixture_dir
 fixture PR_VIEW 1 "OPEN	AAA	CLEAN		"
-fixture_branch_protection 1
+fixture_reglas_main 1
 fixture PR_CHECKS 1 "MOCK_PARCIAL_ERROR" $'Check A\tpass' $'Check B\tfail'
 ejecutar 155 --hasta checks
 assert_veredicto "fila fail con gh saliendo con error -> ROJO, no TIMEOUT" ROJO 1 "Check B"
@@ -130,31 +134,31 @@ assert_veredicto "fila fail con gh saliendo con error -> ROJO, no TIMEOUT" ROJO 
 # Si la siguiente lectura sale entera, el vigía sigue y da VERDE.
 nueva_fixture_dir
 fixture PR_VIEW 1 "OPEN	AAA	CLEAN		"
-fixture_branch_protection 1
+fixture_reglas_main 1
 fixture PR_CHECKS 1 "MOCK_PARCIAL_ERROR" $'Check A\tpass'
 fixture PR_CHECKS 2 $'Check A\tpass' $'Check B\tpass' $'Check C\tpass'
-TIMEOUT_S_PRUEBA=20 ejecutar 154 --hasta checks
+TIMEOUT_S_PRUEBA=600 ejecutar 154 --hasta checks
 assert_veredicto "lectura parcial descartada y la siguiente entera -> VERDE" VERDE 0 "AAA"
 
 echo
 echo "=== Alcance del CI (2026-10-09): un obligatorio saltado cuenta como satisfecho; cancelado o pendiente, no ==="
 nueva_fixture_dir
 fixture PR_VIEW 1 "OPEN	AAA	CLEAN		"
-fixture_branch_protection 1
+fixture_reglas_main 1
 fixture PR_CHECKS 1 $'Check A	pass' $'Check B	skipping' $'Check C	pass'
 ejecutar 150 --hasta checks
 assert_veredicto "dos en pass y uno en skipping -> VERDE" VERDE 0 "AAA"
 
 nueva_fixture_dir
 fixture PR_VIEW 1 "OPEN	AAA	CLEAN		"
-fixture_branch_protection 1
+fixture_reglas_main 1
 fixture PR_CHECKS 1 $'Check A	pass' $'Check B	skipping' $'Check C	cancel'
 ejecutar 151 --hasta checks
 assert_veredicto "skipping no tapa un cancel -> ROJO" ROJO 1 "Check C"
 
 nueva_fixture_dir
 fixture PR_VIEW 1 "OPEN	AAA	CLEAN		"
-fixture_branch_protection 1
+fixture_reglas_main 1
 fixture PR_CHECKS 1 $'Check A	pass' $'Check B	skipping' $'Check C	pending'
 ejecutar 152 --hasta checks
 assert_veredicto "skipping no tapa un pending -> TIMEOUT, no VERDE" TIMEOUT 3 ""
@@ -164,14 +168,14 @@ echo "=== 'Condición que termina antes': NO da VERDE con checks solo parcialmen
 nueva_fixture_dir
 fixture PR_VIEW 1 "OPEN	AAA	CLEAN		"
 fixture PR_VIEW 2 "OPEN	AAA	CLEAN		"
-fixture_branch_protection 1
-fixture_branch_protection 2
+fixture_reglas_main 1
+fixture_reglas_main 2
 # Primera consulta: A ya en pass, B y C aún pendientes — un guion que se
 # conformara con "al menos uno en pass" o "el primero de la lista" daría
 # VERDE aquí, que sería falso.
 fixture PR_CHECKS 1 $'Check A\tpass' $'Check B\tpending' $'Check C\tpending'
 fixture PR_CHECKS 2 $'Check A\tpass' $'Check B\tpass' $'Check C\tpass'
-TIMEOUT_S_PRUEBA=20 ejecutar 101 --hasta checks
+TIMEOUT_S_PRUEBA=600 ejecutar 101 --hasta checks
 assert_veredicto "solo tras la segunda vuelta, con los tres en pass, sale VERDE" VERDE 0 ""
 PRUEBAS=$((PRUEBAS + 1))
 if grep -q "aún no completos" "$TMP_ROOT/ultimo-stderr.log"; then
@@ -185,7 +189,7 @@ echo
 echo "=== 'Datos del árbol equivocado': un check CANCELADO en el HEAD vigente es ROJO, no 'sigue corriendo' ==="
 nueva_fixture_dir
 fixture PR_VIEW 1 "OPEN	AAA	CLEAN		"
-fixture_branch_protection 1
+fixture_reglas_main 1
 fixture PR_CHECKS 1 $'Check A\tpass' $'Check B\tcancel' $'Check C\tpending'
 ejecutar 102 --hasta checks
 assert_veredicto "check B cancelado -> ROJO inmediato" ROJO 1 "Check B"
@@ -194,7 +198,7 @@ echo
 echo "=== check obligatorio ausente: nunca aparece -> TIMEOUT lo nombra, no un falso 'terminado' ==="
 nueva_fixture_dir
 fixture PR_VIEW 1 "OPEN	AAA	CLEAN		"
-fixture_branch_protection 1
+fixture_reglas_main 1
 # Check C nunca llega a existir como check run (workflow que nunca se disparó).
 fixture PR_CHECKS 1 $'Check A\tpass' $'Check B\tpass'
 ejecutar 103 --hasta checks
@@ -211,7 +215,7 @@ echo
 echo "=== 'Campo parecido, mecanismo distinto': mergeStateStatus=CLEAN NO es estar en cola ni fusionada ==="
 nueva_fixture_dir
 fixture PR_VIEW 1 "OPEN	AAA	CLEAN		"
-fixture_branch_protection 1
+fixture_reglas_main 1
 fixture PR_CHECKS 1 $'Check A\tpass' $'Check B\tpass' $'Check C\tpass'
 # mergeStateStatus se queda en CLEAN (mergeable, sin conflicto) en TODAS las
 # vueltas de fase merge — eso no implica fusión. Solo el cambio de PR_VIEW a
@@ -220,21 +224,21 @@ fixture PR_VIEW 2 "OPEN	AAA	CLEAN		"
 fixture PR_VIEW 3 "MERGED	AAA	MERGED	SHAFUSION	2026-09-17T10:00:00Z"
 fixture MERGE_QUEUE 1 $'QUEUED\tSINT1\tPENDING'
 fixture MERGE_QUEUE 2 $'AWAITING_CHECKS\tSINT1\tSUCCESS'
-TIMEOUT_S_PRUEBA=20 ejecutar 105 --hasta merge
+TIMEOUT_S_PRUEBA=600 ejecutar 105 --hasta merge
 assert_veredicto "espera la fusión real, no el mergeStateStatus" VERDE 0 "SHAFUSION"
 
 echo
 echo "=== EXPULSADA_DE_COLA: mergeQueueEntry pasa a NULL con un evento de expulsión reciente ==="
 nueva_fixture_dir
 fixture PR_VIEW 1 "OPEN	AAA	CLEAN		"
-fixture_branch_protection 1
+fixture_reglas_main 1
 fixture PR_CHECKS 1 $'Check A\tpass' $'Check B\tpass' $'Check C\tpass'
 fixture PR_VIEW 2 "OPEN	AAA	CLEAN		"
 fixture PR_VIEW 3 "OPEN	AAA	CLEAN		"
 fixture MERGE_QUEUE 1 $'QUEUED\tSINT1\tPENDING'
 fixture MERGE_QUEUE 2 "NULL"
 fixture TIMELINE 1 $'2099-01-01T00:00:00Z\tfailed_checks'
-TIMEOUT_S_PRUEBA=6 ejecutar 106 --hasta merge
+TIMEOUT_S_PRUEBA=600 ejecutar 106 --hasta merge
 assert_veredicto "expulsión detectada por el evento de timeline, no adivinada" EXPULSADA_DE_COLA 2 "failed_checks"
 
 echo
@@ -255,7 +259,7 @@ fixtures_carrera_fusion() {
   for i in 1 2 3 4 5; do fixture PR_VIEW "$i" "$PR_ABIERTA"; done
   fixture PR_VIEW 6 "$1"
   fixture PR_VIEW 7 "$2"
-  fixture_branch_protection 1
+  fixture_reglas_main 1
   fixture PR_CHECKS 1 $'Check A\tpass' $'Check B\tpass' $'Check C\tpass'
   fixture MERGE_QUEUE 1 "NULL"
 }
@@ -263,14 +267,14 @@ fixtures_carrera_fusion() {
 echo "=== Salida de cola con motivo 'merged' y la PR ya MERGED: VERDE con su commit de fusión, no EXPULSADA ==="
 fixtures_carrera_fusion "$PR_FUSIONADA" "$PR_FUSIONADA"
 fixture TIMELINE 1 $'2099-01-01T00:00:00Z\tmerged'
-TIMEOUT_S_PRUEBA=20 ejecutar 120 --hasta merge
+TIMEOUT_S_PRUEBA=600 ejecutar 120 --hasta merge
 assert_veredicto "motivo=merged + PR MERGED -> VERDE (regresión #758)" VERDE 0 "SHAFUSION"
 
 echo
 echo "=== Motivo 'merged' pero la PR aún figura OPEN: no es expulsión, se espera y acaba VERDE ==="
 fixtures_carrera_fusion "$PR_ABIERTA" "$PR_FUSIONADA"
 fixture TIMELINE 1 $'2099-01-01T00:00:00Z\tmerged'
-TIMEOUT_S_PRUEBA=30 ejecutar 121 --hasta merge
+TIMEOUT_S_PRUEBA=600 ejecutar 121 --hasta merge
 assert_veredicto "motivo=merged con la PR aún sin reflejarlo -> espera, luego VERDE" VERDE 0 "SHAFUSION"
 
 echo
@@ -292,7 +296,7 @@ echo
 echo "=== El estado real de la PR manda sobre el motivo: MERGED con motivo 'manual' -> VERDE ==="
 fixtures_carrera_fusion "$PR_FUSIONADA" "$PR_FUSIONADA"
 fixture TIMELINE 1 $'2099-01-01T00:00:00Z\tmanual'
-TIMEOUT_S_PRUEBA=20 ejecutar 123 --hasta merge
+TIMEOUT_S_PRUEBA=600 ejecutar 123 --hasta merge
 assert_veredicto "PR MERGED en la relectura -> VERDE aunque el motivo no sea 'merged'" VERDE 0 "SHAFUSION"
 
 echo
@@ -304,7 +308,7 @@ n=124
 for motivo in failed_checks merge_conflict checks_timed_out manual motivo_nuevo_de_github ""; do
   fixtures_carrera_fusion "$PR_ABIERTA" "$PR_ABIERTA"
   fixture TIMELINE 1 $'2099-01-01T00:00:00Z\t'"$motivo"
-  TIMEOUT_S_PRUEBA=20 ejecutar "$n" --hasta merge
+  TIMEOUT_S_PRUEBA=600 ejecutar "$n" --hasta merge
   assert_veredicto "motivo='$motivo' con la PR OPEN -> EXPULSADA_DE_COLA" EXPULSADA_DE_COLA 2 "motivo=\"$motivo\""
   n=$((n + 1))
 done
@@ -313,7 +317,7 @@ echo
 echo "=== auto-merge NO es cola: mergeQueueEntry siempre NULL, sin evento de expulsión -> TIMEOUT, nunca VERDE ni EXPULSADA ==="
 nueva_fixture_dir
 fixture PR_VIEW 1 "OPEN	AAA	CLEAN		"
-fixture_branch_protection 1
+fixture_reglas_main 1
 fixture PR_CHECKS 1 $'Check A\tpass' $'Check B\tpass' $'Check C\tpass'
 fixture PR_VIEW 2 "OPEN	AAA	CLEAN		"
 fixture MERGE_QUEUE 1 "NULL"
@@ -360,7 +364,7 @@ fixture RUN_LIST 1 $'993\tcompleted\tfailure\t2026-09-17T10:05:00Z'
 fixture RUN_VIEW_JOBS 1 $'Desplegar a staging\tcompleted\tfailure'
 fixture RUN_LOG_FAILED 1 "MOCK_ERROR"
 fixture RUN_LOG_FAILED 2 '::error::run obsoleto para despliegue — SHAVIEJO ya no es la punta de main (SHANUEVO)'
-TIMEOUT_S_PRUEBA=20 ejecutar 125 --hasta despliegue
+TIMEOUT_S_PRUEBA=600 ejecutar 125 --hasta despliegue
 assert_veredicto "log ilegible una vez y luego obsoleto -> OBSOLETO tras reintentar" OBSOLETO 4 "993"
 
 # Si el log no se puede leer nunca, INDETERMINADO: no se sabe si es ROJO u OBSOLETO.
@@ -369,7 +373,7 @@ fixture PR_VIEW 1 "MERGED	AAA	MERGED	SHAVIEJO	2026-09-17T10:00:00Z"
 fixture RUN_LIST 1 $'992\tcompleted\tfailure\t2026-09-17T10:05:00Z'
 fixture RUN_VIEW_JOBS 1 $'Desplegar a staging\tcompleted\tfailure'
 fixture RUN_LOG_FAILED 1 "MOCK_ERROR"
-TIMEOUT_S_PRUEBA=40 ejecutar 126 --hasta despliegue
+TIMEOUT_S_PRUEBA=600 ejecutar 126 --hasta despliegue
 assert_veredicto "log siempre ilegible -> INDETERMINADO, no ROJO" INDETERMINADO 5 "run_log_failed"
 
 echo
@@ -380,7 +384,7 @@ fixture RUN_LIST 1 "NINGUNO"
 fixture RUN_LIST 2 "NINGUNO"
 fixture RUN_LIST 3 $'1000\tcompleted\tsuccess\t2026-09-17T10:06:00Z'
 fixture RUN_VIEW_JOBS 1 $'Desplegar a staging\tcompleted\tsuccess'
-TIMEOUT_S_PRUEBA=20 ejecutar 111 --hasta despliegue
+TIMEOUT_S_PRUEBA=600 ejecutar 111 --hasta despliegue
 assert_veredicto "espera a que el run de Desplegar exista antes de fallar u opinar" VERDE 0 "1000"
 
 echo
@@ -402,7 +406,7 @@ fixture RUN_LIST 2 $'995\tin_progress\t\t2026-09-17T10:05:00Z'
 # las vueltas de RUN_LIST de este escenario, pero el job de staging ya
 # concluyó en la primera consulta de jobs.
 fixture RUN_VIEW_JOBS 1 $'Desplegar a staging\tcompleted\tsuccess' $'Aprobar despliegue a producción\tin_progress\t'
-TIMEOUT_S_PRUEBA=6 ejecutar 113 --hasta despliegue
+TIMEOUT_S_PRUEBA=600 ejecutar 113 --hasta despliegue
 assert_veredicto "staging ya en verde aunque el run siga esperando aprobación -> VERDE, no TIMEOUT" VERDE 0 "995"
 
 echo
@@ -417,7 +421,7 @@ fixture RUN_LIST 2 $'994\tcompleted\tsuccess\t2026-09-17T10:05:00Z'
 # poder leer los jobs de verdad (segunda vuelta) debe decidir.
 fixture RUN_VIEW_JOBS 1 "MOCK_ERROR"
 fixture RUN_VIEW_JOBS 2 $'Desplegar a staging\tcompleted\tsuccess'
-TIMEOUT_S_PRUEBA=6 ejecutar 114 --hasta despliegue
+TIMEOUT_S_PRUEBA=600 ejecutar 114 --hasta despliegue
 assert_veredicto "fallo de lectura de jobs no se disfraza de VERDE por la agregada" VERDE 0 "994"
 PRUEBAS=$((PRUEBAS + 1))
 if grep -q "sin inferir nada de la conclusión agregada" "$TMP_ROOT/ultimo-stderr.log"; then
@@ -428,20 +432,42 @@ else
 fi
 
 echo
-echo "=== Revisión Codex (2026-09-17), P2: un fallo de API leyendo branch protection NO se confunde con 'cero checks obligatorios' ==="
+echo "=== Revisión Codex (2026-09-17), P2: un fallo de API leyendo las reglas de main NO se confunde con 'cero checks obligatorios' ==="
 nueva_fixture_dir
 fixture PR_VIEW 1 "OPEN	AAA	CLEAN		"
-# Las tres primeras consultas a branch protection fallan (403/rate-limit
-# simulados); a la cuarta ya se habría agotado el margen de reintentos (3) y
-# el guion debe salir con el código de error de ENTORNO (64), nunca con
-# VEREDICTO: TIMEOUT — que dejaría pensar que el problema fue esperar a CI.
-fixture BRANCH_PROTECTION 1 "MOCK_ERROR"
-fixture BRANCH_PROTECTION 2 "MOCK_ERROR"
-fixture BRANCH_PROTECTION 3 "MOCK_ERROR"
+# Las tres primeras consultas a las reglas de main fallan (403/rate-limit
+# simulados), que es todo el margen de reintentos: el guion debe decir que no
+# pudo leer, nunca VEREDICTO: TIMEOUT — que dejaría pensar que el problema fue
+# esperar a CI.
+fixture REGLAS_MAIN 1 "MOCK_ERROR"
+fixture REGLAS_MAIN 2 "MOCK_ERROR"
+fixture REGLAS_MAIN 3 "MOCK_ERROR"
 TIMEOUT_S_PRUEBA=600 ejecutar 115 --hasta checks
 # 2026-09-24: con la PR ya leída, esto dejó de ser 64 sin veredicto — es
 # INDETERMINADO (5), nunca TIMEOUT: el problema fue leer la API, no esperar.
-assert_veredicto "fallo persistente de branch protection -> INDETERMINADO, no TIMEOUT ni 64 mudo" INDETERMINADO 5 "lectura=branch_protection"
+assert_veredicto "fallo persistente leyendo las reglas de main -> INDETERMINADO, no TIMEOUT ni 64 mudo" INDETERMINADO 5 "lectura=reglas_main"
+
+echo
+echo "=== 2026-12-24: las reglas de main responden bien pero SIN obligatorios -> INDETERMINADO, ni VERDE ni TIMEOUT ==="
+# Es lo que devuelve el endpoint de reglas si la rama no tiene ningún ruleset.
+# Todos los checks informados están en pass: con la lista vacía, nada los exige.
+nueva_fixture_dir
+fixture PR_VIEW 1 "OPEN	AAA	CLEAN		"
+fixture_vacia REGLAS_MAIN 1
+fixture PR_CHECKS 1 $'Check A\tpass' $'Check B\tpass' $'Check C\tpass'
+TIMEOUT_S_PRUEBA=600 ejecutar 118 --hasta checks
+assert_veredicto "lista de obligatorios vacía -> INDETERMINADO, no VERDE" INDETERMINADO 5 "lectura=reglas_main"
+
+# Una lectura cortada a medias trae solo parte de los obligatorios: se descarta
+# entera. Con Check C pendiente, fiarse de ella daría un VERDE falso.
+nueva_fixture_dir
+fixture PR_VIEW 1 "OPEN	AAA	CLEAN		"
+fixture REGLAS_MAIN 1 "MOCK_PARCIAL_ERROR" "Check A" "Check B"
+fixture_reglas_main 2
+fixture PR_CHECKS 1 $'Check A\tpass' $'Check B\tpass' $'Check C\tpending'
+fixture PR_CHECKS 2 $'Check A\tpass' $'Check B\tpass' $'Check C\tfail'
+TIMEOUT_S_PRUEBA=600 ejecutar 119 --hasta checks
+assert_veredicto "lista de obligatorios a medias descartada -> manda Check C" ROJO 1 "Check C"
 
 echo
 echo "=== 2ª pasada de Codex (2026-09-17), P2: HEAD sustituido en la ventana estrecha ENTRE leer los checks y declarar VERDE ==="
@@ -460,11 +486,11 @@ fixture PR_VIEW 3 "OPEN	BBB	CLEAN		"
 # (relectura previa al VERDE de esa vuelta): ambas confirman BBB.
 fixture PR_VIEW 4 "OPEN	BBB	CLEAN		"
 fixture PR_VIEW 5 "OPEN	BBB	CLEAN		"
-fixture_branch_protection 1
-fixture_branch_protection 2
+fixture_reglas_main 1
+fixture_reglas_main 2
 fixture PR_CHECKS 1 $'Check A\tpass' $'Check B\tpass' $'Check C\tpass'
 fixture PR_CHECKS 2 $'Check A\tpass' $'Check B\tpass' $'Check C\tpass'
-TIMEOUT_S_PRUEBA=20 ejecutar 116 --hasta checks
+TIMEOUT_S_PRUEBA=600 ejecutar 116 --hasta checks
 assert_veredicto "el VERDE final habla del HEAD BBB, no del AAA ya sustituido" VERDE 0 "BBB"
 PRUEBAS=$((PRUEBAS + 1))
 if [[ "$SALIDA" != *"VEREDICTO: VERDE"*"AAA"* ]]; then
@@ -478,7 +504,7 @@ echo
 echo "=== 2ª pasada de Codex (2026-09-17), P2: fallo de GraphQL en la cola NO se confunde con TIMEOUT ==="
 nueva_fixture_dir
 fixture PR_VIEW 1 "OPEN	AAA	CLEAN		"
-fixture_branch_protection 1
+fixture_reglas_main 1
 fixture PR_CHECKS 1 $'Check A\tpass' $'Check B\tpass' $'Check C\tpass'
 fixture PR_VIEW 2 "OPEN	AAA	CLEAN		"
 fixture PR_VIEW 3 "OPEN	AAA	CLEAN		"
@@ -512,7 +538,7 @@ fixture PR_VIEW 1 "OPEN	AAA	CLEAN		"
 fixture PR_VIEW 2 "MOCK_ERROR"
 fixture PR_VIEW 3 "OPEN	AAA	CLEAN		"
 fixture PR_VIEW 4 "OPEN	AAA	CLEAN		"
-fixture_branch_protection 1
+fixture_reglas_main 1
 fixture PR_CHECKS 1 $'Check A\tpass' $'Check B\tpass' $'Check C\tpass'
 TIMEOUT_S_PRUEBA=600 ejecutar 131 --hasta checks
 assert_veredicto "un gh pr view fallido a mitad de fase checks no mata al vigía" VERDE 0 "AAA"
@@ -530,7 +556,7 @@ fixture PR_VIEW 4 "OPEN	AAA	CLEAN		"
 fixture PR_VIEW 5 "MOCK_ERROR"
 fixture PR_VIEW 6 "MOCK_ERROR"
 fixture PR_VIEW 7 "MERGED	AAA	MERGED	SHAFUSION	2026-09-24T10:00:00Z"
-fixture_branch_protection 1
+fixture_reglas_main 1
 fixture PR_CHECKS 1 $'Check A\tpass' $'Check B\tpass' $'Check C\tpass'
 fixture MERGE_QUEUE 1 $'AWAITING_CHECKS\tSINT1\tPENDING'
 TIMEOUT_S_PRUEBA=600 ejecutar 132 --hasta merge
@@ -552,7 +578,7 @@ fixture PR_VIEW 3 "OPEN	AAA	CLEAN		"
 fixture PR_VIEW 4 "OPEN	AAA	BLOCKED		"
 # 5 en adelante: el mock repite la última fixture, así que gh falla siempre.
 fixture PR_VIEW 5 "MOCK_ERROR"
-fixture_branch_protection 1
+fixture_reglas_main 1
 fixture PR_CHECKS 1 $'Check A\tpass' $'Check B\tpass' $'Check C\tpass'
 # El timeout global (600 s) queda muy por encima de los 5 intentos (~5 s, o
 # ~1 min en una máquina cargada): la salida tiene que venir del tope de

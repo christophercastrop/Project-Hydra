@@ -75,16 +75,12 @@ else
             @Textos["MedicionDescripcion"]
         </p>
 
-        <label class="campo-checkbox">
-            <input type="checkbox" @bind="_medicionTiempoActiva" /> @Textos["MedicionActivarEtiqueta"]
-        </label>
+        <CampoCasilla @bind-Valor="_medicionTiempoActiva">@Textos["MedicionActivarEtiqueta"]</CampoCasilla>
 
         <CampoTexto Etiqueta="@Textos["SegundosSinFocoEtiqueta"]" Type="number" Valor="@_segundosInactividadPausa" ValorChanged="v => _segundosInactividadPausa = v"
                     MensajeError="@ObtenerErrorOperativa(nameof(ActualizarConfiguracionOperativaCommand.SegundosInactividadPausa))" />
 
-        <label class="campo-checkbox">
-            <input type="checkbox" @bind="_excluirFueraDeJornadaEnMetricas" /> @Textos["ExcluirFueraJornadaEtiqueta"]
-        </label>
+        <CampoCasilla @bind-Valor="_excluirFueraDeJornadaEnMetricas">@Textos["ExcluirFueraJornadaEtiqueta"]</CampoCasilla>
 
         <div class="acciones-formulario">
             <Boton Variante="VarianteBoton.Primario" OnClick="GuardarOperativaAsync" Cargando="_guardandoOperativa">@Textos["BotonGuardarCambios"]</Boton>

@@ -96,8 +96,8 @@ public sealed record NoAplicaVigenteDto(
     Guid? SujetoId,
     string Motivo,
     string AutorizadoPorNombre,
-    string AutorizadoPorCargo,
-    Guid DocumentoRespaldoId,
+    string? AutorizadoPorCargo,
+    Guid? DocumentoRespaldoId,
     DateOnly VigenteDesde,
     DateOnly? VigenteHasta,
     string? DocumentoRespaldoTipoNombre = null);

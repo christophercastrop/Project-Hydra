@@ -140,7 +140,7 @@ public class PilotoOutboundOtraVersionTests(ITestOutputHelper salida)
 
     /// <summary>Lo que la autoverificación dice de un documento cuyo vencimiento ya no sale de su emisión.</summary>
     private const string DiscrepanciaDeFecha =
-        "Documentos · vencimiento que no es la emisión más los meses de su Tipo: medido 1, esperado 0.";
+        "Documentos · sin vencimiento o posterior a la emisión más los meses de su Tipo: medido 1, esperado 0.";
 
     private static string Prefijo(TenantPilotoOutbound tenant) => $"{tenant.Clave} «{tenant.Nombre}»";
 
