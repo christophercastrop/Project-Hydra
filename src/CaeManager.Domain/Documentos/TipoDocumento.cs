@@ -25,11 +25,13 @@ public class TipoDocumento : EntidadConTenant
     public bool AplicaVencimientoAutomatico { get; private set; }
 
     /// <summary>
-    /// La fecha de vencimiento de un Documento de este tipo es siempre un cálculo desde su emisión
-    /// (<see cref="AplicaVencimientoAutomatico"/> con <see cref="VigenciaMeses"/>): nadie tiene que
-    /// confirmarla a mano. Es el criterio de la aceptación en bloque de la Revisión IA, que nunca fija
-    /// una vigencia que el Gestor CAE no haya visto. La consulta de revisiones pendientes repite este
-    /// predicado como expresión SQL; <c>AceptarDeteccionesIaEnBloqueTests</c> comprueba que coinciden.
+    /// La fecha de vencimiento de un Documento de este tipo se calcula desde su emisión
+    /// (<see cref="AplicaVencimientoAutomatico"/> con <see cref="VigenciaMeses"/>) y nadie tiene que
+    /// confirmarla a mano, salvo que el Documento traiga una anterior, que es la que vale
+    /// (<see cref="CalculadoraEstadoDocumento.ResolverVigencia"/>). La aceptación en bloque de la Revisión IA
+    /// exige este criterio y que ni la lectura ni el Documento traigan una fecha anterior: nunca fija una vigencia que el
+    /// Gestor CAE no haya visto. La consulta de revisiones pendientes aplica las mismas condiciones
+    /// en memoria; <c>AceptarDeteccionesIaEnBloqueTests</c> comprueba que coinciden.
     /// </summary>
     public bool FijaVigenciaDesdeLaEmision => AplicaVencimientoAutomatico && VigenciaMeses.HasValue;
     public string? Notas { get; private set; }

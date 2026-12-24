@@ -254,7 +254,7 @@ public class FronteraDeTenantEnGestionDeUsuariosTests : IAsyncLifetime
         using var ambito = _servicios.CreateScope();
         var servicio = new EnvioAlertasVencimientoHostedService(
             _servicios.GetRequiredService<IServiceScopeFactory>(), null!, Options.Create(new AlertasPorCorreoOptions()),
-            NullLogger<EnvioAlertasVencimientoHostedService>.Instance);
+            TimeProvider.System, NullLogger<EnvioAlertasVencimientoHostedService>.Instance);
         var directorio = ambito.ServiceProvider.GetRequiredService<DirectorioUsuariosTenant>();
 
         var error = await servicio.EnviarResumenAsync(correo, directorio, "Asunto", "Cuerpo", _tenantPropio, CancellationToken.None);

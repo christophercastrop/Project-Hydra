@@ -484,7 +484,7 @@ public class EnviarReclamacionCommandHandlerTests
         registro.UltimosDocumentosQueFaltan.Should().Equal(new DocumentoQueFaltaPedido(tipo.Id, escenario.Trabajador.Id));
         registro.UltimoCuerpoHtml.Should().Contain(Cod("Formación PRL")).And.Contain(Cod("Juan Pérez"))
             .And.Contain("faltan. Por favor").And.Contain(">Falta<")
-            .And.NotContain("Falta confirmar su vigencia").And.NotContain("próximos a vencer");
+            .And.NotContain("Falta confirmar su vigencia").And.NotContain("están por vencer");
         escenario.Entorno.Agenda.UltimaLlamadaResolverAsync!.Value.TipoDocumentoIds.Should().Contain(tipo.Id,
             "la agenda decide a quién se le pide también lo que falta");
     }
@@ -526,7 +526,7 @@ public class EnviarReclamacionCommandHandlerTests
         escenario.Entorno.RegistroEnvio.VecesLlamado.Should().Be(1, "un solo envío, no uno por cada forma");
         escenario.Entorno.RegistroEnvio.UltimosDocumentoIds.Should().Equal(vence.Id);
         escenario.Entorno.RegistroEnvio.UltimosDocumentosQueFaltan.Should().HaveCount(1);
-        escenario.Entorno.RegistroEnvio.UltimoCuerpoHtml.Should().Contain("próximos a vencer").And.Contain(Cod("Formación PRL")).And.Contain(">Falta<");
+        escenario.Entorno.RegistroEnvio.UltimoCuerpoHtml.Should().Contain("están por vencer").And.Contain(Cod("Formación PRL")).And.Contain(">Falta<");
     }
 
     [Fact]

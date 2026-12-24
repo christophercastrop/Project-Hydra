@@ -200,9 +200,15 @@ public sealed class EstadoDivisionPdf
         Rangos
             .Select(rango => (Rango: rango, Asignacion: Asignacion(rango)))
             .Where(t => t.Asignacion.ListaParaCrear)
-            .Select(t => new TramoACrear(
-                t.Rango.Inicial, t.Rango.Final, t.Asignacion.Clase!.Value, t.Asignacion.TitularId!.Value,
-                t.Asignacion.TipoDocumentoId!.Value, t.Asignacion.FechaEmision!.Value,
-                t.Asignacion.SinCaducidad ? null : t.Asignacion.FechaCaducidad, t.Asignacion.SinCaducidad))
+            .Select(t =>
+            {
+                // Con vencimiento automático la caducidad no se ve: la escrita para otro tipo no puede viajar.
+                var caducidadALaVista = Tipo(t.Asignacion.TipoDocumentoId) is not { VencimientoAutomatico: true };
+                var sinCaducidad = caducidadALaVista && t.Asignacion.SinCaducidad;
+                return new TramoACrear(
+                    t.Rango.Inicial, t.Rango.Final, t.Asignacion.Clase!.Value, t.Asignacion.TitularId!.Value,
+                    t.Asignacion.TipoDocumentoId!.Value, t.Asignacion.FechaEmision!.Value,
+                    caducidadALaVista && !sinCaducidad ? t.Asignacion.FechaCaducidad : null, sinCaducidad);
+            })
             .ToList();
 }

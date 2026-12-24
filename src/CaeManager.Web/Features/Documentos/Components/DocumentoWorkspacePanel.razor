@@ -76,12 +76,16 @@ else
                     <div class="formulario-documento-360">
                         <CampoTexto Etiqueta="Fecha de emisión" Type="date" Valor="@_fechaEmisionEditada" ValorChanged="v => _fechaEmisionEditada = v"
                                     FechaNoValida="_emisionNoValida" FechaNoValidaChanged="v => _emisionNoValida = v" />
-                        @if (!_detalle.TipoDocumentoAplicaVencimientoAutomatico)
+                        @* FechaNoValidaChanged: un vencimiento a medias llega como «» y RenovarDocumentoCommand lo
+                           guardaría como «sin vencimiento». *@
+                        <CampoTexto Etiqueta="Fecha de vencimiento" Type="date" Valor="@_fechaVencimientoEditada" ValorChanged="v => _fechaVencimientoEditada = v"
+                                    FechaNoValida="_vencimientoNoValido" FechaNoValidaChanged="AlCambiarVencimientoNoValido" />
+                        @if (_detalle.TipoDocumentoAplicaVencimientoAutomatico)
                         {
-                            @* FechaNoValidaChanged: un vencimiento a medias llega como «» y RenovarDocumentoCommand lo
-                               guardaría como «sin vencimiento». *@
-                            <CampoTexto Etiqueta="Fecha de vencimiento" Type="date" Valor="@_fechaVencimientoEditada" ValorChanged="v => _fechaVencimientoEditada = v"
-                                        FechaNoValida="_vencimientoNoValido" FechaNoValidaChanged="AlCambiarVencimientoNoValido" />
+                            <p class="texto-vacio-seccion" data-ayuda="vencimiento-automatico">@TextosDocumento["Documento360VencimientoAutomaticoAyuda"]</p>
+                        }
+                        else
+                        {
                             @* Sin fecha y sin marcar, la vigencia queda «sin confirmar»: marcar
                                es la única forma de declarar que el documento no caduca. *@
                             <label class="campo-checkbox">
@@ -585,12 +589,16 @@ else
     private void IniciarEdicionInformacion()
     {
         if (_detalle is null) return;
-        // Este panel corrige el mismo registro sin sustituir el archivo: conserva ambas fechas.
+        // Este panel corrige el mismo registro sin sustituir el archivo: se precargan sus fechas.
         _fechaEmisionEditada = _detalle.FechaEmision.ToString("yyyy-MM-dd");
-        _fechaVencimientoEditada = _detalle.FechaVencimiento?.ToString("yyyy-MM-dd") ?? string.Empty;
+        // Con vencimiento automático solo se precarga la fecha propia: reenviar la calculada sería escribirla, y al
+        // corregir la emisión se quedaría la antigua.
+        var automatico = _detalle.TipoDocumentoAplicaVencimientoAutomatico;
+        _fechaVencimientoEditada = (automatico ? _detalle.FechaVencimientoPropia : _detalle.FechaVencimiento)
+            ?.ToString("yyyy-MM-dd") ?? string.Empty;
         // Editar solo fechas o comentarios no puede perder la confirmación
         // de «no caduca»: se precarga y viaja de vuelta en el comando.
-        _noCaducaEditado = _detalle.EstadoVigencia == EstadoVigenciaDocumento.NoCaduca;
+        _noCaducaEditado = !automatico && _detalle.EstadoVigencia == EstadoVigenciaDocumento.NoCaduca;
         _comentariosEditados = _detalle.Comentarios ?? string.Empty;
         _mensajeErrorInformacion = null;
         _vencimientoNoValido = false;
@@ -613,7 +621,7 @@ else
                 _mensajeErrorInformacion = _emisionNoValida ? Comunes["CampoFechaCorregirAntes"] : "Introduce una fecha de emisión válida.";
                 return;
             }
-            if (_vencimientoNoValido && !detalle.TipoDocumentoAplicaVencimientoAutomatico)
+            if (_vencimientoNoValido)
             {
                 _mensajeErrorInformacion = Comunes["CampoFechaCorregirAntes"];
                 return;
@@ -625,7 +633,7 @@ else
                 return;
             }
             var resultado = await Mediator.Send(new RenovarDocumentoCommand(detalle.Id, fechaEmision, fechaVencimiento, null, string.IsNullOrWhiteSpace(_comentariosEditados) ? null : _comentariosEditados, detalle.Version,
-                NoCaduca: !detalle.TipoDocumentoAplicaVencimientoAutomatico && _noCaducaEditado));
+                NoCaduca: _noCaducaEditado, VencimientoRevisado: true));
             if (resultado.EsFallido)
             {
                 if (generacion == _generacion) _mensajeErrorInformacion = resultado.Error.Mensaje;
