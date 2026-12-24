@@ -92,32 +92,73 @@ public class ObtenerConversacionesFiltroCanalTests
         correoConLaBusquedaDeWhatsApp.TotalElementos.Should().Be(0, "el canal no amplía lo que deja pasar otro filtro");
     }
 
-    public static TheoryData<ObtenerConversacionesQuery> ConsultasContadas => new()
+    /// <summary>Cada consulta con lo que cuenta en <see cref="EscenarioDeRecuentos"/>; ninguna cuenta cero, que saldría sin llegar al recuento.</summary>
+    public static TheoryData<ObtenerConversacionesQuery, int> ConsultasContadas => new()
     {
-        new ObtenerConversacionesQuery(),
-        new ObtenerConversacionesQuery(Canal: CanalConversacion.Correo),
-        new ObtenerConversacionesQuery(Canal: CanalConversacion.WhatsApp),
-        new ObtenerConversacionesQuery(GrupoEstado: GrupoEstadoConversacion.Abiertas),
-        new ObtenerConversacionesQuery(GrupoEstado: GrupoEstadoConversacion.Archivadas),
-        new ObtenerConversacionesQuery(SoloSinAsignar: true),
-        new ObtenerConversacionesQuery(SoloAsignadasAMi: true),
-        new ObtenerConversacionesQuery(SoloEsperandoCliente: true),
-        new ObtenerConversacionesQuery(Busqueda: "trabajador"),
+        { new ObtenerConversacionesQuery(), 4 },
+        { new ObtenerConversacionesQuery(Canal: CanalConversacion.Correo), 3 },
+        { new ObtenerConversacionesQuery(Canal: CanalConversacion.WhatsApp), 1 },
+        { new ObtenerConversacionesQuery(GrupoEstado: GrupoEstadoConversacion.Abiertas), 3 },
+        { new ObtenerConversacionesQuery(GrupoEstado: GrupoEstadoConversacion.Archivadas), 1 },
+        { new ObtenerConversacionesQuery(SoloSinAsignar: true), 3 },
+        { new ObtenerConversacionesQuery(SoloAsignadasAMi: true), 1 },
+        { new ObtenerConversacionesQuery(SoloEsperandoCliente: true), 1 },
+        { new ObtenerConversacionesQuery(Busqueda: "trabajador"), 1 },
     };
 
     [Theory]
     [MemberData(nameof(ConsultasContadas))]
-    public async Task Solo_recuento_cuenta_lo_mismo_que_la_lista_y_no_trae_filas(ObtenerConversacionesQuery consulta)
+    public async Task Solo_recuento_cuenta_lo_mismo_que_la_lista_y_no_trae_filas(ObtenerConversacionesQuery consulta, int esperadas)
     {
-        var (handler, _, _, _) = Escenario();
+        var (handler, _) = EscenarioDeRecuentos();
 
         var lista = await handler.Handle(consulta, CancellationToken.None);
-        var recuento = await handler.Handle(consulta with { SoloRecuento = true, TamanoPagina = 1 }, CancellationToken.None);
+        var recuento = await handler.Handle(consulta with { SoloRecuento = true }, CancellationToken.None);
 
-        recuento.TotalElementos.Should().Be(lista.TotalElementos);
+        lista.TotalElementos.Should().Be(esperadas);
+        lista.Elementos.Should().HaveCount(esperadas);
+        recuento.TotalElementos.Should().Be(esperadas);
         recuento.Elementos.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Solo_recuento_no_lee_los_mensajes_que_la_lista_si_necesita()
+    {
+        var (handler, comunicaciones) = EscenarioDeRecuentos();
+        comunicaciones.ExcepcionAlLeerMensajes = new InvalidOperationException("Se han leído los mensajes.");
+        var consulta = new ObtenerConversacionesQuery(GrupoEstado: GrupoEstadoConversacion.Abiertas);
+
+        var recuento = await handler.Handle(consulta with { SoloRecuento = true }, CancellationToken.None);
+        var lista = () => handler.Handle(consulta, CancellationToken.None);
+
+        recuento.TotalElementos.Should().Be(3);
+        await lista.Should().ThrowAsync<InvalidOperationException>("control del instrumento: la lista sí lee los mensajes de sus filas");
+    }
+
+    private static (ObtenerConversacionesQueryHandler Handler, ComunicacionesQueryContextFalso Comunicaciones) EscenarioDeRecuentos()
+    {
+        var comunicaciones = new ComunicacionesQueryContextFalso();
+        var usuarioId = Guid.NewGuid();
+
+        var asignada = new Conversacion("Certificado de la contrata");
+        asignada.Asignar(usuarioId);
+        var respondida = new Conversacion("Alta de un trabajador");
+        var resuelta = new Conversacion("Visita terminada");
+        resuelta.CambiarEstado(EstadoConversacion.Resuelta).EsExitoso.Should().BeTrue();
+        var whatsApp = Conversacion.CrearWhatsApp("+34600111222", Guid.NewGuid(), clienteId: null, ejecutivoId: null);
+        comunicaciones.ListaConversaciones.AddRange([asignada, respondida, resuelta, whatsApp]);
+        comunicaciones.ListaMensajes.AddRange([
+            new Mensaje(asignada.Id, DireccionMensaje.Entrante, CanalConversacion.Correo, "uno@ejemplo.test", "<p>Uno</p>", Fecha),
+            new Mensaje(respondida.Id, DireccionMensaje.Saliente, CanalConversacion.Correo, "dos@ejemplo.test", "<p>Dos</p>", Fecha),
+            new Mensaje(resuelta.Id, DireccionMensaje.Entrante, CanalConversacion.Correo, "tres@ejemplo.test", "<p>Tres</p>", Fecha),
+            new Mensaje(whatsApp.Id, DireccionMensaje.Entrante, CanalConversacion.WhatsApp, "+34600111222", "Aviso", Fecha)]);
+
+        var handler = new ObtenerConversacionesQueryHandler(
+            new EmpresasQueryContextFalso(), comunicaciones, new IntegracionesQueryContextFalso(), new CentrosQueryContextFalso(),
+            new GestionesVacias(), new VisitasVacias(), new AlcanceDatosServiceFalso(), new CurrentUserServiceFalso(usuarioId, "GestorCae"),
+            new SinTenant(), LecturaConVisibilidadPruebas.Sobre(comunicaciones));
+        return (handler, comunicaciones);
+    }
     private sealed class VisitasVacias : IVisitasQueryContext
     {
         public IQueryable<Visita> Visitas => new TestAsyncQueryable<Visita>(new List<Visita>().AsQueryable());

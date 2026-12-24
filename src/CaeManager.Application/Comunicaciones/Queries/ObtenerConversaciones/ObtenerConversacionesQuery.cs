@@ -66,7 +66,8 @@ namespace CaeManager.Application.Comunicaciones.Queries.ObtenerConversaciones;
 /// cada fila trae además <see cref="ConversacionListaDto.RecordatorioPropuesto"/> y a quién saldría el recordatorio.
 ///
 /// <see cref="SoloRecuento"/> es para las cifras de los chips de canal y del selector de vistas: aplica la misma visibilidad y los mismos
-/// filtros, devuelve el total y deja <c>Elementos</c> vacío, sin leer nada de las filas.
+/// filtros, devuelve el total y deja <c>Elementos</c> vacío, sin leer los datos de las filas (con <see cref="SoloFueraDeSla"/>, el propio
+/// filtro sigue leyendo las conversaciones vivas y sus mensajes para calcular los plazos).
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]
 public record ObtenerConversacionesQuery(

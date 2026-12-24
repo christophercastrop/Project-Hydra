@@ -156,14 +156,14 @@ public class ObtenerConversacionesFiltroEstadoTests
     }
 
     [Fact]
-    public async Task El_recuento_de_una_vista_es_la_misma_consulta_con_una_fila()
+    public async Task El_recuento_de_una_vista_es_la_misma_consulta_sin_filas()
     {
         var escenario = new Escenario();
 
-        var recuento = await escenario.Lista(new ObtenerConversacionesQuery(GrupoEstado: GrupoEstadoConversacion.Abiertas, TamanoPagina: 1));
+        var recuento = await escenario.Lista(new ObtenerConversacionesQuery(GrupoEstado: GrupoEstadoConversacion.Abiertas, SoloRecuento: true));
 
         recuento.TotalElementos.Should().Be(4);
-        recuento.Elementos.Should().HaveCount(1);
+        recuento.Elementos.Should().BeEmpty();
     }
 
     [Fact]

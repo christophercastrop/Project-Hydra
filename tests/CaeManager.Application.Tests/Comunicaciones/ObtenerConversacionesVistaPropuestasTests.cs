@@ -108,12 +108,12 @@ public class ObtenerConversacionesVistaPropuestasTests
     }
 
     [Fact]
-    public async Task El_recuento_de_la_vista_es_la_misma_consulta_con_una_sola_fila_y_coincide_con_la_lista()
+    public async Task El_recuento_de_la_vista_es_la_misma_consulta_sin_filas_y_coincide_con_la_lista()
     {
         var escenario = new Escenario();
 
         var lista = await escenario.Lista(new ObtenerConversacionesQuery(SoloConRecordatorioPropuesto: true));
-        var recuento = await escenario.Lista(new ObtenerConversacionesQuery(SoloConRecordatorioPropuesto: true, Pagina: 1, TamanoPagina: 1));
+        var recuento = await escenario.Lista(new ObtenerConversacionesQuery(SoloConRecordatorioPropuesto: true, SoloRecuento: true));
 
         recuento.TotalElementos.Should().Be(1).And.Be(lista.TotalElementos);
     }
@@ -131,13 +131,13 @@ public class ObtenerConversacionesVistaPropuestasTests
         // La cartera tiene solo una de las dos Empresas con propuesta pendiente (y, en ella, conversaciones sin propuesta pendiente).
         var lista = await escenario.Lista(new ObtenerConversacionesQuery(SoloConRecordatorioPropuesto: true), escenario.EmpresaVisible);
         var recuento = await escenario.Lista(
-            new ObtenerConversacionesQuery(SoloConRecordatorioPropuesto: true, TamanoPagina: 1), escenario.EmpresaVisible);
+            new ObtenerConversacionesQuery(SoloConRecordatorioPropuesto: true, SoloRecuento: true), escenario.EmpresaVisible);
 
         lista.Elementos.Select(c => c.Id).Should().Equal([escenario.ConPropuestaPendiente],
             "solo la propuesta de la Empresa en cartera: la de la otra queda fuera por la cartera, y las demás de la cartera por el filtro");
         lista.TotalElementos.Should().Be(1);
         recuento.TotalElementos.Should().Be(1, "el recuento sale de la misma visibilidad que la lista");
-        recuento.Elementos.Select(c => c.Id).Should().Equal([escenario.ConPropuestaPendiente]);
+        recuento.Elementos.Should().BeEmpty();
     }
 
     /// <summary>
