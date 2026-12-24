@@ -30,6 +30,10 @@
     cursor: not-allowed;
 }
 
+.campo-input-error {
+    border-color: var(--color-danger-500);
+}
+
 /* iOS hace zoom al enfocar un input con letra < 16px: mismo ajuste que CampoTexto. */
 @media (max-width: 767px) {
     .campo-input {

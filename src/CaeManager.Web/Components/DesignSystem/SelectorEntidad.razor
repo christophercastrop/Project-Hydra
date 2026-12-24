@@ -16,7 +16,7 @@
     <div class="selector-entidad-envoltorio" @onkeydown:stopPropagation="ListaALaVista">
         <input id="@_id"
                type="text"
-               class="campo-input"
+               class="@(TieneError ? "campo-input campo-input-error" : "campo-input")"
                role="combobox"
                aria-expanded="@(_abierto ? "true" : "false")"
                aria-controls="@_listaId"
@@ -26,6 +26,8 @@
                value="@_filtro"
                placeholder="@Placeholder"
                disabled="@Deshabilitado"
+               aria-invalid="@(TieneError ? "true" : null)"
+               aria-describedby="@(TieneError ? IdMensajeError : null)"
                @oninput="ManejarEntradaAsync"
                @onfocus="AbrirAsync"
                @onblur="CerrarAsync"
@@ -62,7 +64,7 @@
     </div>
     @if (TieneError)
     {
-        <span class="campo-mensaje-error" role="alert">@MensajeError</span>
+        <span id="@IdMensajeError" class="campo-mensaje-error" role="alert">@MensajeError</span>
     }
 </div>
 
@@ -104,6 +106,7 @@
     [Parameter] public bool PermiteVaciar { get; set; }
 
     private bool TieneError => !string.IsNullOrWhiteSpace(MensajeError);
+    private string IdMensajeError => $"{_id}-error";
 
     private bool ListaALaVista => _abierto && (FilasFiltradas.Count > 0 || MostrarFilaCrear);
 
