@@ -397,6 +397,55 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Esta plantilla todavía no tiene requisitos."));
     }
 
+    // ------------------------------------------------------------ «Obligatorio», buscador y descripción por documento
+
+    private static string Casilla(string nombre) => $"input[type=checkbox][aria-label='Obligatorio: {nombre}']";
+
+    [Fact]
+    public async Task Desmarcar_Obligatorio_envia_solo_ese_cambio_con_la_Version_leida()
+    {
+        var mediador = Preparar();
+        var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
+        var leido = mediador.Detalle!.Requisitos.Single(r => r.Id == ReqPropioId);
+
+        await cut.Find(Casilla("Registro de entrega de EPI")).ChangeAsync(new ChangeEventArgs { Value = false });
+
+        var enviado = mediador.Enviadas.OfType<EditarRequisitoPlantillaCommand>().Should().ContainSingle().Which;
+        enviado.RequisitoId.Should().Be(ReqPropioId);
+        enviado.Version.Should().Be(VersionPlantilla);
+        enviado.Atributos.Should().BeEquivalentTo(new AtributosRequisito(leido.Origen, leido.ModoVigencia, leido.VigenciaMeses,
+            leido.ToleranciaDias, false, leido.Criterio, leido.SePideA, leido.TiposContratacion, leido.Equivalencias, leido.AmbitoDocumento));
+    }
+
+    [Fact]
+    public void Lo_que_pone_TALVEG_sale_marcado_y_fijo()
+    {
+        Preparar();
+        var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
+
+        var legal = cut.Find($"tr[data-requisito='{ReqLegalId}'] input[type=checkbox]");
+
+        legal.HasAttribute("checked").Should().BeTrue();
+        legal.HasAttribute("disabled").Should().BeTrue();
+    }
+
+    [Fact]
+    public void El_buscador_deja_solo_los_documentos_que_casan_y_dice_cuando_no_hay_ninguno()
+    {
+        Preparar();
+        var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
+        cut.WaitForAssertion(() => cut.FindAll("tr[data-requisito]").Should().HaveCount(2));
+
+        cut.Find("input[aria-label='Filtrar por documento']").Input("epi");
+        cut.WaitForAssertion(() => cut.FindAll("tr[data-requisito]").Should().ContainSingle()
+            .Which.GetAttribute("data-requisito").Should().Be(ReqPropioId.ToString()));
+
+        cut.Find("input[aria-label='Filtrar por documento']").Input("zzz");
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=sin-coincidencias]").Should().ContainSingle());
+    }
+
     // ------------------------------------------------------------ Escritura: errores, versión y opciones que admite el dominio
 
     private IRenderedComponent<RequisitosPlantilla> AbrirEdicion(string nombre)

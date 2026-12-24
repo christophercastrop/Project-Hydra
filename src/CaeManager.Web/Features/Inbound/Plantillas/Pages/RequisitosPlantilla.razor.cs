@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Requisitos.Commands.EditarRequisitoPlantilla;
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarRequisitoPlantilla;
 using CaeManager.Application.Inbound.Requisitos.Queries;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -49,6 +50,65 @@ public partial class RequisitosPlantilla
     private string? _errorRetirar;
 
     private IReadOnlyList<RequisitoPlantillaDto> Activos => _plantilla?.Requisitos.Where(r => r.Activo).ToList() ?? [];
+
+    private string _busqueda = string.Empty;
+
+    /// <summary>Los activos que casan con el buscador, por nombre, otro nombre del documento, descripción o criterio.</summary>
+    private IReadOnlyList<RequisitoPlantillaDto> Visibles =>
+        string.IsNullOrWhiteSpace(_busqueda) ? Activos : Activos.Where(r => Casa(r, _busqueda.Trim())).ToList();
+
+    private bool Casa(RequisitoPlantillaDto r, string texto)
+    {
+        var alias = _refs.Tipos.TryGetValue(r.TipoDocumentoId, out var tipo) ? tipo.Aliases : [];
+        return new[] { NombreRequisito(r), Descripcion(r), Criterio(r) }.Concat(alias)
+            .Any(c => c is not null && System.Globalization.CultureInfo.CurrentCulture.CompareInfo.IndexOf(
+                c, texto, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0);
+    }
+
+    private string? Descripcion(RequisitoPlantillaDto r) =>
+        _refs.Tipos.TryGetValue(r.TipoDocumentoId, out var tipo) && !string.IsNullOrWhiteSpace(tipo.Descripcion) ? tipo.Descripcion : null;
+
+    // El criterio escrito en el requisito manda; sin él vale el del documento.
+    private string? Criterio(RequisitoPlantillaDto r)
+    {
+        var criterio = !string.IsNullOrWhiteSpace(r.Criterio) ? r.Criterio
+            : _refs.Tipos.TryGetValue(r.TipoDocumentoId, out var tipo) ? tipo.CriteriosValidacion : null;
+        return string.IsNullOrWhiteSpace(criterio) ? null : criterio;
+    }
+
+    private bool PuedeCambiar(RequisitoPlantillaDto r) =>
+        _puedeEscribir && PuedeEditar && !_enProgreso && r.Origen != OrigenRequisito.LegalN1;
+
+    // Edita solo «Obligatorio». Lo demás se devuelve tal como se leyó; bloqueo de pago, base normativa y período de liquidación
+    // se conservan al omitirlos (AtributosRequisito). La Version leída impide pisar un cambio ajeno.
+    private async Task CambiarObligatorioAsync(RequisitoPlantillaDto r)
+    {
+        if (!PuedeCambiar(r) || _plantilla is null)
+            return;
+
+        _enProgreso = true;
+        try
+        {
+            var atributos = new AtributosRequisito(r.Origen, r.ModoVigencia, r.VigenciaMeses, r.ToleranciaDias, !r.BloqueaAcceso,
+                r.Criterio, r.SePideA, r.TiposContratacion, r.Equivalencias, r.AmbitoDocumento);
+            Domain.Common.Result resultado;
+            using (await _serie.TomarAsync(CancellationToken.None))
+                resultado = await Mediator.Send(new EditarRequisitoPlantillaCommand(_plantilla.Id, r.Id, atributos, _plantilla.Version));
+
+            if (resultado.EsExitoso)
+                ToastService.Mostrar(Textos["ToastRequisitoGuardado"], TonoToast.Exito);
+            else
+                ToastService.Mostrar(resultado.Error.Mensaje, TonoToast.Error);
+        }
+        catch (Exception)
+        {
+            ToastService.Mostrar(Textos["ErrorGuardar"], TonoToast.Error);
+        }
+
+        // Se relee siempre: la casilla tiene que enseñar lo guardado, también cuando el cambio falló.
+        await CargarAsync();
+        _enProgreso = false;
+    }
 
     private string NombrePlantilla => _plantilla is null ? string.Empty
         : _plantilla.Tipo == TipoPlantillaRequisitos.ExigenciasClienteEmpresarial

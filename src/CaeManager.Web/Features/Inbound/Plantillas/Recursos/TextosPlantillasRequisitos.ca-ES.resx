@@ -558,4 +558,22 @@
   <data name="AlcanceSinEleccion" xml:space="preserve">
     <value>No es pot triar a quins contractes d'accés s'aplica aquest canvi.</value>
   </data>
+  <data name="BuscadorRequisitos" xml:space="preserve">
+    <value>Filtra per document</value>
+  </data>
+  <data name="ColObligatorio" xml:space="preserve">
+    <value>Obligatori</value>
+  </data>
+  <data name="ObligatorioAria" xml:space="preserve">
+    <value>Obligatori: {0}</value>
+  </data>
+  <data name="ObligatorioAyuda" xml:space="preserve">
+    <value>Obligatori: sense el document no es pot entrar. Sense marcar, només avisa. El canvi val per al que es demani a partir d'ara.</value>
+  </data>
+  <data name="CriterioDe" xml:space="preserve">
+    <value>Es comprova: {0}</value>
+  </data>
+  <data name="RequisitosSinCoincidencias" xml:space="preserve">
+    <value>Cap document coincideix amb la cerca.</value>
+  </data>
 </root>

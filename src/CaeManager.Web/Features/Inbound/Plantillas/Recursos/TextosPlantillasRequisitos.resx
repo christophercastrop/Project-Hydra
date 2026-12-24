@@ -558,4 +558,22 @@
   <data name="AlcanceSinEleccion" xml:space="preserve">
     <value>No se puede elegir a qué contratos de acceso se aplica este cambio.</value>
   </data>
+  <data name="BuscadorRequisitos" xml:space="preserve">
+    <value>Filtrar por documento</value>
+  </data>
+  <data name="ColObligatorio" xml:space="preserve">
+    <value>Obligatorio</value>
+  </data>
+  <data name="ObligatorioAria" xml:space="preserve">
+    <value>Obligatorio: {0}</value>
+  </data>
+  <data name="ObligatorioAyuda" xml:space="preserve">
+    <value>Obligatorio: sin el documento no se puede entrar. Sin marcar, solo avisa. El cambio vale para lo que se pida a partir de ahora.</value>
+  </data>
+  <data name="CriterioDe" xml:space="preserve">
+    <value>Se comprueba: {0}</value>
+  </data>
+  <data name="RequisitosSinCoincidencias" xml:space="preserve">
+    <value>Ningún documento coincide con la búsqueda.</value>
+  </data>
 </root>
