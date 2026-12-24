@@ -16,7 +16,7 @@
     <value>Encargo de administración</value>
   </data>
   <data name="PanelDescripcion" xml:space="preserve">
-    <value>Deja constancia de la cláusula del contrato por la que el Operador CAE externo administra esta organización. No da ni quita acceso: las personas del Operador CAE externo que tienen acceso entran con el perfil que tienen en su organización.</value>
+    <value>Deja constancia de la cláusula del contrato por la que el Operador CAE externo administra esta organización. No da ni quita acceso, ni cambia el perfil con el que entran las personas del Operador CAE externo.</value>
   </data>
   <data name="PanelExclusiones" xml:space="preserve">
     <value>El Operador CAE externo no puede registrar ni retirar este encargo.</value>
@@ -70,7 +70,7 @@
     <value>¿Retirar el Encargo de administración de «{0}»?</value>
   </data>
   <data name="RetirarMensaje" xml:space="preserve">
-    <value>Se retira la constancia del encargo. Las personas de {0} conservan su acceso y su perfil. Para quitárselos, pide a Soporte TALVEG que retire la autorización de {0} como Operador CAE externo. Podrás registrar otro encargo más adelante.</value>
+    <value>Se retira la constancia del encargo. No cambia el acceso ni el perfil de las personas de {0}. Para que dejen de acceder a esta organización, Soporte TALVEG tiene que retirar la autorización de {0} como Operador CAE externo. Se puede registrar otro encargo más adelante.</value>
   </data>
   <data name="ToastRetirado" xml:space="preserve">
     <value>Encargo de administración retirado.</value>

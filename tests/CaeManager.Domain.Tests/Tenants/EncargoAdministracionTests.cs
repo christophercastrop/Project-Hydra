@@ -44,7 +44,7 @@ public class EncargoAdministracionTests
         encargo.OperadorTenantId.Should().Be(Operador);
         encargo.AsignacionOperacionId.Should().Be(operacion.Id);
         encargo.ClausulaContrato.Should().Be(Clausula, "la cláusula se guarda recortada");
-        encargo.VersionTexto.Should().Be("2026-10-09");
+        encargo.VersionTexto.Should().Be("2026-12-24");
         encargo.Origen.Should().Be(OrigenEncargoAdministracion.AprovisionamientoDePlataforma);
         encargo.RegistradoPorUsuarioId.Should().Be(ActorReal);
         encargo.RegistradoEnUtc.Should().Be(Ahora);

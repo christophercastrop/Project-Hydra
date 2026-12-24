@@ -16,8 +16,10 @@ public sealed record AutoridadParaElEncargo(Guid ActorRealUsuarioId, OrigenEncar
 ///
 /// <para>
 /// Solo dos actores, y ninguno se decide con el rol efectivo —que dentro de un
-/// Tenant propietario con encargo vigente puede ser Administrador para una
-/// persona del Operador CAE externo, justo a quien hay que dejar fuera—:
+/// Tenant propietario puede ser Administrador para una persona del Operador CAE
+/// externo que lo opera, justo a quien hay que dejar fuera: desde la decisión de
+/// Chris del 2026-10-20 ese rol es su perfil de origen, y el encargo deja
+/// constancia y no da ni quita permisos—:
 /// <list type="bullet">
 /// <item><b>Plataforma</b>: una Sesión Privilegiada vigente sobre ESE Tenant
 /// propietario, con la capacidad <see cref="CapacidadPrivilegio.Aprovisionamiento"/>
