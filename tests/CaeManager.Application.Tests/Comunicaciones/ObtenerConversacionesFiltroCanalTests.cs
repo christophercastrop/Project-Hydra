@@ -92,6 +92,32 @@ public class ObtenerConversacionesFiltroCanalTests
         correoConLaBusquedaDeWhatsApp.TotalElementos.Should().Be(0, "el canal no amplía lo que deja pasar otro filtro");
     }
 
+    public static TheoryData<ObtenerConversacionesQuery> ConsultasContadas => new()
+    {
+        new ObtenerConversacionesQuery(),
+        new ObtenerConversacionesQuery(Canal: CanalConversacion.Correo),
+        new ObtenerConversacionesQuery(Canal: CanalConversacion.WhatsApp),
+        new ObtenerConversacionesQuery(GrupoEstado: GrupoEstadoConversacion.Abiertas),
+        new ObtenerConversacionesQuery(GrupoEstado: GrupoEstadoConversacion.Archivadas),
+        new ObtenerConversacionesQuery(SoloSinAsignar: true),
+        new ObtenerConversacionesQuery(SoloAsignadasAMi: true),
+        new ObtenerConversacionesQuery(SoloEsperandoCliente: true),
+        new ObtenerConversacionesQuery(Busqueda: "trabajador"),
+    };
+
+    [Theory]
+    [MemberData(nameof(ConsultasContadas))]
+    public async Task Solo_recuento_cuenta_lo_mismo_que_la_lista_y_no_trae_filas(ObtenerConversacionesQuery consulta)
+    {
+        var (handler, _, _, _) = Escenario();
+
+        var lista = await handler.Handle(consulta, CancellationToken.None);
+        var recuento = await handler.Handle(consulta with { SoloRecuento = true, TamanoPagina = 1 }, CancellationToken.None);
+
+        recuento.TotalElementos.Should().Be(lista.TotalElementos);
+        recuento.Elementos.Should().BeEmpty();
+    }
+
     private sealed class VisitasVacias : IVisitasQueryContext
     {
         public IQueryable<Visita> Visitas => new TestAsyncQueryable<Visita>(new List<Visita>().AsQueryable());

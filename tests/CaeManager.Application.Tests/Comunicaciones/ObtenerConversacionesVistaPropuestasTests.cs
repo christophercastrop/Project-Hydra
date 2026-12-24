@@ -20,7 +20,7 @@ namespace CaeManager.Application.Tests.Comunicaciones;
 /// Vista «Propuestas» de la bandeja (lienzo «Pulida: bandeja de la cartera», L-16; decisión D3: reutiliza los recordatorios propuestos que ya
 /// existen). <c>SoloConRecordatorioPropuesto</c> deja las conversaciones con un recordatorio propuesto pendiente, con la definición única de
 /// <c>RecordatoriosPropuestosPendientes</c>, la misma que usa la fila «Propuesto» del hilo; se suma con AND a la visibilidad (R-3a) y a los
-/// demás filtros, y nunca amplía lo que se ve. El recuento de la vista es esta misma consulta con una sola fila (<c>TamanoPagina: 1</c>).
+/// demás filtros, y nunca amplía lo que se ve. El recuento de la vista es esta misma consulta con <c>SoloRecuento</c>.
 /// </summary>
 public class ObtenerConversacionesVistaPropuestasTests
 {
