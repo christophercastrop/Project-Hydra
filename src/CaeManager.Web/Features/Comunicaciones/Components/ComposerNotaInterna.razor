@@ -138,7 +138,7 @@
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al guardar una nota interna en la conversación {ConversacionId}.", ConversacionId);
+            Logger.LogError("Error al guardar una nota interna en la conversación {ConversacionId}. {Diagnostico}", ConversacionId, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(Textos["ToastErrorGuardar"], TonoToast.Error);
         }
         finally

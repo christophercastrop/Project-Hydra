@@ -129,11 +129,11 @@ public partial class DocumentoWorkspacePanelTests : BunitContext
 
     private sealed class LoggerCaptura : ILogger<DocumentoWorkspacePanel>
     {
-        public List<(LogLevel Nivel, Exception? Excepcion)> Entradas { get; } = [];
+        public List<(LogLevel Nivel, string Mensaje, Exception? Excepcion)> Entradas { get; } = [];
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => true;
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            Entradas.Add((logLevel, exception));
+            Entradas.Add((logLevel, formatter(state, exception), exception));
     }
 
     [Fact]
@@ -151,7 +151,8 @@ public partial class DocumentoWorkspacePanelTests : BunitContext
 
         cut.Markup.Should().Contain("No pudimos comprobar la validación del documento")
             .And.NotContain("Sin validación automática", "un fallo de lectura no es «sin perfil oficial»");
-        logger.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error && e.Excepcion is InvalidOperationException);
+        logger.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error
+            && e.Excepcion == null && e.Mensaje.Contains(nameof(InvalidOperationException)));
     }
 
     [Fact]

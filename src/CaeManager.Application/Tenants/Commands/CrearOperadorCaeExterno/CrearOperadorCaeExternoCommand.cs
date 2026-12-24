@@ -310,9 +310,9 @@ public class CrearOperadorCaeExternoCommandHandler(
                 // Como en /usuarios, ante un duplicado el Actor de Plataforma TALVEG
                 // puede saber que el correo está en uso, pero no en qué Tenant.
                 if (empresaPropia is null)
-                    logger.LogError(ex, "El alta del Operador CAE externo no pudo escribir la cuenta de su primer Administrador; no se creó el Tenant.");
+                    logger.LogError("El alta del Operador CAE externo no pudo escribir la cuenta de su primer Administrador; no se creó el Tenant. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
                 else
-                    logger.LogError(ex, "No se pudo escribir la cuenta del primer Administrador del Tenant propietario.");
+                    logger.LogError("No se pudo escribir la cuenta del primer Administrador del Tenant propietario. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
                 return Result.Fallo<TenantPropietarioCreado>(empresaPropia is not null && cuentas.EsConflictoDeCorreo(ex)
                     ? ErroresCrearTenantPropietario.PrimerAdministradorNoCreado : falloCuenta);
             }

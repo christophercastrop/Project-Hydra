@@ -376,7 +376,7 @@ else
             // la releída tras una acción, se conserva la lista anterior (al cambiar de Documento ya se vació en ReiniciarParaNuevaEntidad).
             if (carga != _cargaAcreditaciones) return;
             _acreditacionesDesfasadas = _acreditaciones is not null;
-            Logger.LogWarning(ex, "No se pudieron leer las acreditaciones del Documento {DocumentoId}.", id);
+            Logger.LogWarning("No se pudieron leer las acreditaciones del Documento {DocumentoId}. {Diagnostico}", id, DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -547,7 +547,7 @@ else
         {
             if (carga != _cargaCabecera) return;
             _error = true;
-            Logger.LogError(ex, "No se pudo cargar la ficha del Documento {DocumentoId}.", id);
+            Logger.LogError("No se pudo cargar la ficha del Documento {DocumentoId}. {Diagnostico}", id, DiagnosticoExcepcion.Describir(ex));
         }
         finally
         {
@@ -574,7 +574,7 @@ else
             // Sin esto «Sin validación automática» sería indistinguible de una lectura fallida.
             if (carga != _cargaValidacion) return;
             _errorValidacion = true;
-            Logger.LogError(ex, "No se pudo leer la validación oficial del Documento {DocumentoId}.", id);
+            Logger.LogError("No se pudo leer la validación oficial del Documento {DocumentoId}. {Diagnostico}", id, DiagnosticoExcepcion.Describir(ex));
         }
         finally
         {

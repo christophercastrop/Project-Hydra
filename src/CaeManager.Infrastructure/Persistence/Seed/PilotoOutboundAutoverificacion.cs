@@ -584,8 +584,8 @@ public static class PilotoOutboundAutoverificacion
         catch (Exception ex) when (!escribio && ex is not OperationCanceledException)
         {
             logger.LogWarning(
-                ex, "Piloto Outbound, no se ha podido medir el lote ya sembrado y el arranque sigue sin esa comprobación: {Motivo}",
-                ex.Message);
+                "Piloto Outbound, no se ha podido medir el lote ya sembrado y el arranque sigue sin esa comprobación: {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
         }
     }
 
