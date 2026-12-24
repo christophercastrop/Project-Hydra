@@ -127,6 +127,11 @@ jobs:
           trap-caching: false
 
       - name: Analizar
+        env:
+          # CodeQL restaura cada proyecto suelto (`--no-dependencies`), y con CI=true
+          # el modo bloqueado de Directory.Build.props lo rechaza (NU1004). Aquí no
+          # se compila ni se publica nada; el resto de la CI sigue bloqueada.
+          CI: "false"
         uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
           category: "/language:${{ matrix.lenguaje }}"
