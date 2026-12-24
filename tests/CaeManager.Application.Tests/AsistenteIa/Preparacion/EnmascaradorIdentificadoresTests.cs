@@ -233,25 +233,32 @@ public class EnmascaradorIdentificadoresTests
         [
             ("marta.gil@ejemplo.es", "correo1"), ("INFO@EMPRESA.ES", "correo2"),
             ("612345678", "tel1"), ("912 345 678", "tel2"), ("+34 612 345 678", "tel3"), ("(91) 234 56 78", "tel4"),
-            ("ES91 2100 0418 4502 0005 1332", "cuenta"),
             ("X1234567L", "nie"), ("X-1234567-L", "nie"), ("ESX1234567L", "nie"), ("X 1 234 567 L", "nie"),
             ("12345678Z", "dni"), ("12.345.678-Z", "dni"), ("12 345 678 Z", "dni"), ("ES 12345678Z", "dni"),
             ("DNI 12345678", "dniSinLetra"), ("DNI 12.345.678", "dniSinLetra"),
             ("B12345674", "cif"), ("B-12345674", "cif"), ("ES B12345674", "cif"), ("B-12.345.674", "cif"), ("P1234567A", "cif2"),
             ("PAA123456", "pasaporte1"), ("pasaporte 7K4410392", "pasaporte2"),
         ];
+        (string Escrito, string Valor)[] contiguos = [.. identificadores, ("ES91 2100 0418 4502 0005 1332", "cuenta")];
         string[] separadores = [" ", "  ", "\n", "\t", ", ", ";", ":", "/", "-", " - ", "\u2013", " \u2013 ", ".", ". ", " y "];
 
         static string SinMarcadores(string enmascarado) =>
             System.Text.RegularExpressions.Regex.Replace(enmascarado, @"\[[A-Z]+_\d+\]", "|");
         static string Cifras(string t) => string.Concat(t.Where(char.IsDigit));
 
-        var cifrasSolo = identificadores.ToDictionary(
-            i => i.Escrito, i => Cifras(SinMarcadores(EnmascaradorIdentificadores.Enmascarar(i.Escrito).Texto)));
+        static bool QuedaParteLocal(string t) =>
+            t.Contains("marta", StringComparison.Ordinal) || t.Contains("gil", StringComparison.Ordinal)
+            || t.Contains("INFO", StringComparison.Ordinal);
+
+        var solos = contiguos.ToDictionary(
+            i => i.Escrito, i => SinMarcadores(EnmascaradorIdentificadores.Enmascarar(i.Escrito).Texto));
+
+        identificadores.Where(i => Cifras(solos[i.Escrito]).Length > 0 || QuedaParteLocal(solos[i.Escrito]))
+            .Should().BeEmpty();
 
         var fallos = new List<string>();
-        foreach (var primero in identificadores)
-        foreach (var segundo in identificadores)
+        foreach (var primero in contiguos)
+        foreach (var segundo in contiguos)
         foreach (var separador in separadores)
         {
             var texto = primero.Escrito + separador + segundo.Escrito;
@@ -260,9 +267,8 @@ public class EnmascaradorIdentificadoresTests
             var resto = SinMarcadores(r.Texto);
             var restaurado = primero.Valor == segundo.Valor || r.Restaurar(r.Texto) == texto;
 
-            if (!(cifrasSolo[primero.Escrito] + cifrasSolo[segundo.Escrito]).Contains(Cifras(resto), StringComparison.Ordinal)
-                || resto.Contains("marta", StringComparison.Ordinal) || resto.Contains("gil", StringComparison.Ordinal)
-                || resto.Contains("INFO", StringComparison.Ordinal) || !restaurado)
+            if (!Cifras(solos[primero.Escrito] + solos[segundo.Escrito]).Contains(Cifras(resto), StringComparison.Ordinal)
+                || QuedaParteLocal(resto) || !restaurado)
                 fallos.Add($"{texto} => {r.Texto}");
         }
 
@@ -390,10 +396,12 @@ public class EnmascaradorIdentificadoresTests
     [InlineData("A 12.345.678 euros asciende la obra")]
     [InlineData("ASCIENDE A 12.345.678 EUROS")]
     [InlineData("apartado 3.12.345.678A")]
-    [InlineData("IBAN ES91 2100 0418 4502 0005 1332")]
-    [InlineData("IBAN ES91-2100-0418-4502-0005-1332")]
-    [InlineData("IBAN ES9121000418450200051332")]
-    [InlineData("IBAN ES91 2100 0418 45 0200051332 a nombre de Ana")]
+    [InlineData("expediente 2026/0012345 de la obra")]
+    [InlineData("expediente 4502 0005 1332 a nombre de Ana")]
+    [InlineData("expediente 4502-0005-1332")]
+    [InlineData("expediente ES20260012345678")]
+    [InlineData("referencia ES20-2026-0045-0012")]
+    [InlineData("importe total de 1 234 567 890 euros")]
     public void Lo_que_no_es_un_identificador_no_se_toca(string texto)
     {
         // Enmascarar de más también es un fallo: un Centro o una fecha enmascarados
