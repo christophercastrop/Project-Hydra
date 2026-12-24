@@ -61,4 +61,5 @@
   <data name="Contacto" xml:space="preserve"><value>Contacte: {0}</value></data>
   <data name="AbrirCentro" xml:space="preserve"><value>Obrir el Centre</value></data>
   <data name="AbrirVisita" xml:space="preserve"><value>Obrir la Visita</value></data>
+  <data name="AbrirConversacion" xml:space="preserve"><value>Obrir la conversa</value></data>
 </root>

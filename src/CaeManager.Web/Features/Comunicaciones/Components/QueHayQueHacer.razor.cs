@@ -172,8 +172,8 @@ public partial class QueHayQueHacer : ComponentBase, IDisposable
         : Textos["AccesoPlataforma", acceso.Destino];
 
     /// <summary>
-    /// Solo rutas que existen y que se pueden construir con lo que trae la tarea. La fuente de un mensaje es el Id del
-    /// mensaje, no el de su conversación, y una Gestión manual no tiene página propia: esas van sin enlace.
+    /// Solo rutas que existen y que se pueden construir con lo que trae la tarea. Una tarea de mensaje abre su
+    /// conversación, salvo dentro de ella misma; una Gestión manual no tiene página propia y va sin enlace.
     /// </summary>
     private (string Ruta, string Texto)? Enlace(TareaPorHacerDto tarea) => tarea.Tipo switch
     {
@@ -183,6 +183,8 @@ public partial class QueHayQueHacer : ComponentBase, IDisposable
             or TipoTareaPorHacer.RenovarDocumento or TipoTareaPorHacer.ConfirmarVigencia
             when tarea.Fuente.Origen == OrigenTareaPorHacer.Visita
             => ($"/visitas/{tarea.Fuente.Id}", Textos["AbrirVisita"].Value),
+        _ when tarea.Fuente.ConversacionId is { } conversacionId && conversacionId != ConversacionId
+            => ($"/comunicaciones?conversacion={conversacionId}", Textos["AbrirConversacion"].Value),
         _ => null
     };
 

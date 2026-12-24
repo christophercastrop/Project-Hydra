@@ -58,6 +58,7 @@ public class QueHayQueHacerTests : BunitContext
 
     private static readonly Guid FuenteId = Guid.CreateVersion7();
     private static readonly Guid CentroId = Guid.CreateVersion7();
+    private static readonly Guid HiloId = Guid.CreateVersion7();
 
     /// <summary>Una tarea con todos sus nombres, como la escribe la consulta para su origen.</summary>
     private static TareaPorHacerDto Tarea(TipoTareaPorHacer tipo, string? centro = "Nave Sur", string? trabajador = "Ana Pérez",
@@ -72,7 +73,8 @@ public class QueHayQueHacerTests : BunitContext
             _ => OrigenTareaPorHacer.Visita
         };
         var detalle = origen == OrigenTareaPorHacer.Mensaje ? "Marta Ruiz" : centro;
-        return new(tipo, new FuenteTareaPorHacer(origen, FuenteId, new DateOnly(2026, 12, 3), detalle),
+        return new(tipo, new FuenteTareaPorHacer(origen, FuenteId, new DateOnly(2026, 12, 3), detalle,
+                origen == OrigenTareaPorHacer.Mensaje ? HiloId : null),
             centro is null ? null : CentroId, centro, null, trabajador, null, documento, fecha, acceso);
     }
 
@@ -247,17 +249,27 @@ public class QueHayQueHacerTests : BunitContext
         enlace.GetAttribute("href").Should().Be($"/{ruta}/{(ruta == "centros" ? CentroId : FuenteId)}");
     }
 
-    /// <summary>La fuente de un mensaje no es el Id de su conversación y una Gestión manual no tiene página propia.</summary>
     [Theory]
     [InlineData(TipoTareaPorHacer.ContestarMensaje)]
     [InlineData(TipoTareaPorHacer.RevisarVisitaPropuesta)]
     [InlineData(TipoTareaPorHacer.AveriguarDatosDeVisitaPropuesta)]
     [InlineData(TipoTareaPorHacer.RevisarGestionPropuesta)]
     [InlineData(TipoTareaPorHacer.AnotarVisitaPedida)]
-    [InlineData(TipoTareaPorHacer.CompletarGestion)]
-    public void La_tarea_sin_destino_claro_va_sin_enlace(TipoTareaPorHacer tipo)
+    public void La_tarea_de_un_mensaje_abre_su_conversacion_salvo_dentro_de_ella(TipoTareaPorHacer tipo)
     {
         Devuelve(Tarea(tipo));
+
+        var enlace = Renderizar().Find("[data-tarea] a");
+        enlace.TextContent.Trim().Should().Be("Abrir la conversación");
+        enlace.GetAttribute("href").Should().Be($"/comunicaciones?conversacion={HiloId}");
+
+        Render<QueHayQueHacer>(p => p.Add(x => x.ConversacionId, HiloId)).FindAll("a").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Una_Gestion_no_tiene_pagina_propia_y_va_sin_enlace()
+    {
+        Devuelve(Tarea(TipoTareaPorHacer.CompletarGestion));
 
         Renderizar().FindAll("a").Should().BeEmpty();
     }
