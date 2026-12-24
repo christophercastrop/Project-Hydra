@@ -78,6 +78,12 @@ if (args is [CaeManager.Infrastructure.HerramientasPdf.ProcesoHerramientasPdf.Ar
     Environment.Exit(CaeManager.Infrastructure.HerramientasPdf.ProcesoHerramientasPdf.Ejecutar(entradaProcesoPdf, salidaProcesoPdf));
 }
 
+if (args is ["--arnes", ..])
+{
+    await CaeManager.Web.ArnesVisor.CorrerAsync(args);
+    Environment.Exit(0);
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 // S-B-6: en Production no se arranca con la válvula que deja el tráfico en la
