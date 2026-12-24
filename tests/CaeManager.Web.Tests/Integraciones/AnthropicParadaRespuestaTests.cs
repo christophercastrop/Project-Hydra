@@ -61,6 +61,36 @@ public sealed class AnthropicParadaRespuestaTests
         resultado.Valor.Texto.Should().Be("Texto completo del documento");
     }
 
+    [Theory]
+    [InlineData("""{"content":[{"type":"text","text":""}],"stop_reason":"end_turn"}""")]
+    [InlineData("""{"content":[],"stop_reason":"end_turn"}""")]
+    public async Task Ocr_de_una_pagina_en_blanco_terminado_con_normalidad_es_un_texto_vacio(string cuerpo)
+    {
+        var proveedor = new AnthropicDocumentAIProvider(new HttpClient(new ManejadorFijo(cuerpo)), Opciones, NullLogger<AnthropicDocumentAIProvider>.Instance);
+
+        var resultado = await proveedor.ExtraerTextoAsync([1, 2, 3], "documento.pdf");
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Texto.Should().BeEmpty();
+    }
+
+    /// <summary>El vacío solo vale al leer texto: ni al estructurar, ni sin motivo de parada, ni con uno que no sea el fin de turno.</summary>
+    [Theory]
+    [InlineData(true, """{"content":[],"stop_reason":"end_turn"}""")]
+    [InlineData(false, """{"content":[]}""")]
+    [InlineData(false, """{"content":[],"stop_reason":"refusal"}""")]
+    [InlineData(false, """{"content":[],"stop_reason":"max_tokens"}""")]
+    public async Task Fuera_de_una_lectura_de_texto_terminada_una_respuesta_vacia_sigue_siendo_un_fallo(bool estructurada, string cuerpo)
+    {
+        var proveedor = new AnthropicDocumentAIProvider(new HttpClient(new ManejadorFijo(cuerpo)), Opciones, NullLogger<AnthropicDocumentAIProvider>.Instance);
+
+        var fallido = estructurada
+            ? (await proveedor.ExtraerEstructuradoAsync("texto", "Reconocimiento médico")).EsFallido
+            : (await proveedor.ExtraerTextoAsync([1, 2, 3], "documento.pdf")).EsFallido;
+
+        fallido.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Clasificacion_declinada_por_el_modelo_falla_con_codigo_propio()
     {
