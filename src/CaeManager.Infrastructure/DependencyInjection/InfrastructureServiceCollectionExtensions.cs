@@ -375,6 +375,10 @@ public static class InfrastructureServiceCollectionExtensions
             configuration.GetSection(RetencionEventosWebhookOptions.SeccionConfiguracion));
         services.AddHostedService<RedaccionPayloadWebhookHostedService>();
 
+        // Aviso al Administrador de los eventos Retenidos fuera de ese mismo plazo:
+        // registrado siempre y ajeno al interruptor de la redacción.
+        services.AddHostedService<AvisoCorreoRetenidoHostedService>();
+
         // Particiones mensuales futuras de la auditoría (P1-M2): siempre
         // registrado; sin él, los eventos acaban en la partición por defecto.
         services.AddHostedService<ParticionesEventosHostedService>();

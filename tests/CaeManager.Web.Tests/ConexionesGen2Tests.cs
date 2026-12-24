@@ -755,7 +755,10 @@ public class ConexionesGen2Tests : BunitContext
         avisoNoRecuperado.Closest("tr")!.TextContent.Should().Contain("norecuperado@ejemplo.test");
         avisoNoRecuperado.TextContent.Should().Contain("02/11/2026 10:30", "la fecha se muestra en hora peninsular");
         avisoNoRecuperado.TextContent.Should().Contain("desaparece cuando se ha recuperado todo", "la recuperación del hueco lo limpia");
-        avisoRetenido.TextContent.Should().Contain("Se ingerirá en cuanto se compruebe");
+        avisoRetenido.TextContent.Should().Contain("Se ingerirá en cuanto se compruebe")
+            .And.Contain("puedes pulsar Reactivar")
+            .And.Contain("contacta con el soporte de TALVEG")
+            .And.NotContain("vuelve a conectar", "otra conexión no libera el correo retenido de esta");
         cut.FindAll("[data-testid=aviso-recuperacion-detenida]").Should().BeEmpty("ninguna recuperación está detenida");
     }
 
@@ -868,7 +871,8 @@ public class ConexionesGen2Tests : BunitContext
     }
 
     /// <summary>
-    /// Una conexión Deshabilitada no ingiere nada: su aviso de correo retenido no promete que el correo vaya a entrar.
+    /// Una conexión Deshabilitada no ingiere nada y ninguna acción de la pantalla libera su correo retenido: el aviso no
+    /// promete que vaya a entrar ni aconseja Reactivar o volver a conectar, y remite a soporte.
     /// </summary>
     [Fact]
     public void El_aviso_de_correo_retenido_de_una_conexion_desconectada_no_promete_ingesta()
@@ -877,8 +881,8 @@ public class ConexionesGen2Tests : BunitContext
         var cut = Renderizar(new MediadorFalso { Conexiones = [desconectada] });
 
         var aviso = cut.FindAll("[data-testid=aviso-correo-retenido]").Should().ContainSingle().Subject;
-        aviso.TextContent.Should().Contain("mientras siga desconectado no se ingerirá");
-        aviso.TextContent.Should().NotContain("Se ingerirá en cuanto");
+        aviso.TextContent.Should().Contain("ya no se ingerirá por sí solo").And.Contain("Contacta con el soporte de TALVEG");
+        aviso.TextContent.Should().NotContain("Se ingerirá en cuanto").And.NotContain("Reactivar").And.NotContain("volver a conectar");
     }
 
     [Fact]

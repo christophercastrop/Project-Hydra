@@ -40,10 +40,10 @@
     <value>Recuperació aturada a {0}: massa correus en el mateix segon o pàgina parcial de Graph. El correu rebut des d'aquell moment pot no haver entrat a l'aplicació; revisa'l a la mateixa bústia de Microsoft 365.</value>
   </data>
   <data name="AvisoCorreoRetenido" xml:space="preserve">
-    <value>Hi ha correu retingut: va arribar mentre no es podia comprovar aquesta bústia i fa més de tres dies que espera. S'ingerirà quan es comprovi; si l'avís continua, desconnecta la bústia i torna-la a connectar.</value>
+    <value>Hi ha correu retingut: va arribar mentre no es podia comprovar aquesta bústia i fa més de tres dies que espera. S'ingerirà quan es comprovi; ho intentem de manera automàtica. Si la connexió està amb error, també pots prémer Reactivar. Si l'avís continua, contacta amb el servei de suport de TALVEG.</value>
   </data>
   <data name="AvisoCorreoRetenidoDesconectada" xml:space="preserve">
-    <value>Hi ha correu retingut que va arribar abans de desconnectar aquesta bústia: mentre continuï desconnectada no s'ingerirà. Revisa'l a la mateixa bústia de Microsoft 365.</value>
+    <value>Hi ha correu retingut que va arribar abans de desconnectar aquesta bústia i ja no s'ingerirà per si sol. Contacta amb el servei de suport de TALVEG.</value>
   </data>
   <data name="AvisoCorreoDescartado" xml:space="preserve">
     <value>No hem pogut llegir algun correu d'aquesta bústia després de diversos intents i no es recupera sol. Revisa'l a la mateixa bústia de Microsoft 365.</value>
