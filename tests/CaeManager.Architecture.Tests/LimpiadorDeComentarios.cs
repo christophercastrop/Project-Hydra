@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text;
 
 namespace CaeManager.Architecture.Tests;
@@ -39,6 +40,23 @@ internal static class LimpiadorDeComentarios
         private readonly StringBuilder _sb = new(t.Length);
         private int _i;
 
+        // Los únicos caracteres que cada recorrido mira: el tramo hasta el siguiente se copia de una vez.
+        private static readonly SearchValues<char> ParadasDeCodigo = SearchValues.Create("/$@\"'");
+        private static readonly SearchValues<char> ParadasDeBloque = SearchValues.Create("/$@\"'{}()[]:");
+        private static readonly SearchValues<char> ParadasDeCadenaCruda = SearchValues.Create("\"{");
+        private static readonly SearchValues<char> ParadasDeCadenaNormal = SearchValues.Create("\"\\{}\n\r\u0085\u2028\u2029");
+        private static readonly SearchValues<char> ParadasDeMarcado = SearchValues.Create("@<");
+
+        /// <summary>Copia hasta la siguiente parada, sin consumirla, y dice si queda texto.</summary>
+        private bool CopiarHasta(SearchValues<char> paradas)
+        {
+            var largo = t.AsSpan(_i).IndexOfAny(paradas);
+            if (largo < 0) largo = t.Length - _i;
+            _sb.Append(t, _i, largo);
+            _i += largo;
+            return _i < t.Length;
+        }
+
         private char Sig(int desplazamiento = 1) => _i + desplazamiento < t.Length ? t[_i + desplazamiento] : '\0';
 
         public string CSharp()
@@ -55,8 +73,9 @@ internal static class LimpiadorDeComentarios
         {
             var llaves = 0;
             var parentesis = 0;
+            var paradas = hueco ? ParadasDeBloque : ParadasDeCodigo;
 
-            while (_i < t.Length)
+            while (CopiarHasta(paradas))
             {
                 var c = t[_i];
 
@@ -150,7 +169,7 @@ internal static class LimpiadorDeComentarios
             _sb.Append(t, _i, apertura - _i);
             _i = apertura;
 
-            while (_i < t.Length)
+            while (CopiarHasta(ParadasDeCadenaCruda))
             {
                 var c = t[_i];
 
@@ -189,7 +208,7 @@ internal static class LimpiadorDeComentarios
             _sb.Append(t, _i, posicionComilla + 1 - _i);
             _i = posicionComilla + 1;
 
-            while (_i < t.Length)
+            while (CopiarHasta(ParadasDeCadenaNormal))
             {
                 var c = t[_i];
 
@@ -251,7 +270,7 @@ internal static class LimpiadorDeComentarios
         /// </summary>
         public string Razor()
         {
-            while (_i < t.Length)
+            while (CopiarHasta(ParadasDeMarcado))
             {
                 var c = t[_i];
 
@@ -353,7 +372,7 @@ internal static class LimpiadorDeComentarios
         {
             var profundidad = 0;
 
-            while (_i < t.Length)
+            while (CopiarHasta(ParadasDeBloque))
             {
                 var c = t[_i];
 

@@ -46,7 +46,7 @@
     <value>Abiertos</value>
   </data>
   <data name="FiltroCerrados" xml:space="preserve">
-    <value>Cerrados</value>
+    <value>Tancats</value>
   </data>
   <data name="PlaceholderBusqueda" xml:space="preserve">
     <value>Cerca per nom de projecte o centre…</value>
@@ -100,7 +100,7 @@
     <value>Fi prevista</value>
   </data>
   <data name="ColumnaAcciones" xml:space="preserve">
-    <value>Acciones</value>
+    <value>Accions</value>
   </data>
   <data name="FinIndefinido" xml:space="preserve">
     <value>Indefinido</value>

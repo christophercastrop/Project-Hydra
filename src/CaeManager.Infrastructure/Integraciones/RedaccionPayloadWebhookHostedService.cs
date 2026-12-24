@@ -1,7 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Tenants;
 using CaeManager.Domain.Integraciones;
-using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Coordinacion;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,8 +14,9 @@ namespace CaeManager.Infrastructure.Integraciones;
 /// Redacta el payload crudo de <see cref="EventoWebhook"/> ya resuelto
 /// (Completado/DescartadoDefinitivo) pasado <see cref="RetencionEventosWebhookOptions.DiasRetencion"/>
 /// (auditoría módulo 6). Sondeo diario de sobra: la retención se cuenta en
-/// días, no en minutos. Envuelto en elección de líder e iterado por tenant,
-/// mismo patrón que <see cref="RenovacionSuscripcionWebhookHostedService"/>.
+/// días, no en minutos. Envuelto en elección de líder e iterado por Tenant
+/// propietario —todos, también los suspendidos—, con el mismo patrón que
+/// <see cref="RenovacionSuscripcionWebhookHostedService"/>.
 /// </summary>
 public class RedaccionPayloadWebhookHostedService(
     IServiceScopeFactory ambitoFactory, IEleccionLiderService eleccionLider,
@@ -67,16 +67,17 @@ public class RedaccionPayloadWebhookHostedService(
 
     private async Task RedactarTodosLosTenantsAsync(CancellationToken stoppingToken)
     {
-        List<Guid> tenantsActivos;
+        // Todos los Tenants, no solo los activos: el plazo de retención se cuenta desde que se recibió el evento y no
+        // depende del estado de su Tenant propietario.
+        List<Guid> tenants;
         using (var ambito = ambitoFactory.CreateScope())
         {
-            tenantsActivos = await ambito.ServiceProvider.GetRequiredService<ITenantsQueryContext>()
-                .Tenants.Where(t => t.Estado == EstadoTenant.Activo)
-                .Select(t => t.Id)
+            tenants = await ambito.ServiceProvider.GetRequiredService<ITenantsQueryContext>()
+                .Tenants.Select(t => t.Id)
                 .ToListAsync(stoppingToken);
         }
 
-        foreach (var tenantId in tenantsActivos)
+        foreach (var tenantId in tenants)
         {
             stoppingToken.ThrowIfCancellationRequested();
 

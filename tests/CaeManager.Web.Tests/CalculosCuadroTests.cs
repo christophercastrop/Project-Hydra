@@ -216,6 +216,21 @@ public class CalculosCuadroTests : BunitContext
     }
 
     [Fact]
+    public void Cada_zona_enfocable_del_grafico_dice_su_cifra_a_un_lector_de_pantalla()
+    {
+        var cut = Render<GraficoSerie>(ps => ps
+            .Add(p => p.EtiquetaAria, "Evolución")
+            .Add(p => p.Etiquetas, ["Sep", "Oct"])
+            .Add(p => p.Barras, [new SerieGrafico("A", "var(--a)", [10, 20])]));
+
+        cut.Find("figure").HasAttribute("role").Should().BeFalse("role=img ocultaría las zonas de dentro");
+        cut.Find("figure").GetAttribute("aria-label").Should().Be("Evolución");
+        var zonas = cut.FindAll("[tabindex='0']");
+        zonas.Select(z => z.GetAttribute("aria-label")).Should().Equal("Sep · A: 10", "Oct · A: 20");
+        zonas.Should().OnlyContain(z => z.GetAttribute("role") == "img", "un div sin rol no admite nombre");
+    }
+
+    [Fact]
     public void El_grafico_resalta_las_barras_pedidas_y_el_compacto_solo_dibuja_la_linea()
     {
         var resaltado = Render<GraficoSerie>(ps => ps

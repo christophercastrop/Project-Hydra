@@ -110,56 +110,58 @@ else
                         <Boton Variante="VarianteBoton.Primario" Tamano="TamanoBoton.Pequeno" Cargando="_guardandoInformacion" OnClick="GuardarInformacionAsync">Guardar</Boton>
                     </div>
 
-                    <div class="campo">
-                        <label>Credenciales de acceso a Plataforma CAE</label>
-                    </div>
-                    @if (_mensajeErrorCredenciales is not null)
-                    {
-                        <div class="alerta-formulario" role="alert">@_mensajeErrorCredenciales</div>
-                    }
-                    <div class="campo-con-boton">
-                        <CampoTexto Etiqueta="URL" Valor="@_credencialUrl" ValorChanged="v => _credencialUrl = v" />
-                        @if (_urlAccesoOculta && string.IsNullOrWhiteSpace(_credencialUrl))
+                    <div role="group" aria-labelledby="empresa-credenciales">
+                        <div class="campo">
+                            <label id="empresa-credenciales">Credenciales de acceso a Plataforma CAE</label>
+                        </div>
+                        @if (_mensajeErrorCredenciales is not null)
                         {
-                            <BotonCopiar ValorAsync="ObtenerDireccionParaCopiarAsync" Etiqueta="@Textos["CredencialCopiarUrlGuardada"]" />
+                            <div class="alerta-formulario" role="alert">@_mensajeErrorCredenciales</div>
                         }
-                        else
+                        <div class="campo-con-boton">
+                            <CampoTexto Etiqueta="URL" Valor="@_credencialUrl" ValorChanged="v => _credencialUrl = v" />
+                            @if (_urlAccesoOculta && string.IsNullOrWhiteSpace(_credencialUrl))
+                            {
+                                <BotonCopiar ValorAsync="ObtenerDireccionParaCopiarAsync" Etiqueta="@Textos["CredencialCopiarUrlGuardada"]" />
+                            }
+                            else
+                            {
+                                <BotonCopiar Valor="@_credencialUrl" Etiqueta="la URL" />
+                            }
+                        </div>
+                        @if (_urlAccesoOculta)
                         {
-                            <BotonCopiar Valor="@_credencialUrl" Etiqueta="la URL" />
+                            <p class="texto-ayuda-campo" data-direccion-oculta="">@Textos["CredencialDireccionOcultaAyuda"]</p>
+                            <label class="campo-checkbox">
+                                <input type="checkbox" data-quitar-direccion="" @bind="_quitarDireccionGuardada" /> @Textos["CredencialQuitarDireccion"]
+                            </label>
                         }
-                    </div>
-                    @if (_urlAccesoOculta)
-                    {
-                        <p class="texto-ayuda-campo" data-direccion-oculta="">@Textos["CredencialDireccionOcultaAyuda"]</p>
-                        <label class="campo-checkbox">
-                            <input type="checkbox" data-quitar-direccion="" @bind="_quitarDireccionGuardada" /> @Textos["CredencialQuitarDireccion"]
-                        </label>
-                    }
-                    <div class="campo-con-boton">
-                        <CampoTexto Etiqueta="Empresa / Cliente / Proveedor" Valor="@_credencialCampoEmpresa" ValorChanged="v => _credencialCampoEmpresa = v" />
-                        <BotonCopiar Valor="@_credencialCampoEmpresa" Etiqueta="este campo" />
-                    </div>
-                    <div class="campo-con-boton">
-                        <CampoTexto Etiqueta="Usuario" Valor="@_credencialUsuario" ValorChanged="v => _credencialUsuario = v" />
-                        <BotonCopiar Valor="@_credencialUsuario" Etiqueta="el usuario" />
-                    </div>
-                    <div class="campo-con-boton">
-                        <CampoTexto Etiqueta="Contraseña" Type="password" Placeholder="@(_hayCredencialGuardada ? "Vacío = conserva la actual" : string.Empty)" Valor="@_credencialContrasena" ValorChanged="v => _credencialContrasena = v" />
-                        <BotonCopiar ValorAsync="ObtenerContrasenaParaCopiarAsync" Etiqueta="la contraseña" />
-                    </div>
-                    @if (_hayCredencialGuardada)
-                    {
+                        <div class="campo-con-boton">
+                            <CampoTexto Etiqueta="Empresa / Cliente / Proveedor" Valor="@_credencialCampoEmpresa" ValorChanged="v => _credencialCampoEmpresa = v" />
+                            <BotonCopiar Valor="@_credencialCampoEmpresa" Etiqueta="este campo" />
+                        </div>
+                        <div class="campo-con-boton">
+                            <CampoTexto Etiqueta="Usuario" Valor="@_credencialUsuario" ValorChanged="v => _credencialUsuario = v" />
+                            <BotonCopiar Valor="@_credencialUsuario" Etiqueta="el usuario" />
+                        </div>
+                        <div class="campo-con-boton">
+                            <CampoTexto Etiqueta="Contraseña" Type="password" Placeholder="@(_hayCredencialGuardada ? "Vacío = conserva la actual" : string.Empty)" Valor="@_credencialContrasena" ValorChanged="v => _credencialContrasena = v" />
+                            <BotonCopiar ValorAsync="ObtenerContrasenaParaCopiarAsync" Etiqueta="la contraseña" />
+                        </div>
+                        @if (_hayCredencialGuardada)
+                        {
+                            <div class="workspace-acciones-edicion">
+                                <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="AbrirBorrarContrasena">
+                                    Borrar contraseña
+                                </Boton>
+                            </div>
+                        }
+                        <CampoTextarea Etiqueta="Notas" Valor="@_credencialNotas" ValorChanged="v => _credencialNotas = v" Filas="3" />
                         <div class="workspace-acciones-edicion">
-                            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="AbrirBorrarContrasena">
-                                Borrar contraseña
+                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_guardandoCredenciales" OnClick="GuardarCredencialesAsync">
+                                Guardar credenciales
                             </Boton>
                         </div>
-                    }
-                    <CampoTextarea Etiqueta="Notas" Valor="@_credencialNotas" ValorChanged="v => _credencialNotas = v" Filas="3" />
-                    <div class="workspace-acciones-edicion">
-                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_guardandoCredenciales" OnClick="GuardarCredencialesAsync">
-                            Guardar credenciales
-                        </Boton>
                     </div>
                 }
                 else

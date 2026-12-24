@@ -148,7 +148,7 @@
     <value>Cumplimiento documental</value>
   </data>
   <data name="ColumnaAcciones" xml:space="preserve">
-    <value>Acciones</value>
+    <value>Accions</value>
   </data>
   <data name="RepartoFilaSinCartera" xml:space="preserve">
     <value>{0}, sin empresas asignadas a ti</value>
