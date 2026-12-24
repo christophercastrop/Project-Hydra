@@ -35,9 +35,12 @@ internal class TestAsyncQueryable<T>(IQueryable<T> interna) : IOrderedQueryable<
     public Expression Expression => interna.Expression;
     public IQueryProvider Provider { get; } = new TestAsyncQueryProvider<T>(interna.Provider);
 
-    public IEnumerator<T> GetEnumerator() => (interna.Expression is ConstantExpression
+    // Una vez por consulta: LINQ to Objects guarda lo compilado en ella, y una consulta usada como subconsulta se enumera por fila.
+    private readonly Lazy<IQueryable<T>> _compilable = new(() => interna.Expression is ConstantExpression
         ? interna
-        : interna.Provider.CreateQuery<T>(SubconsultasEnMemoria.Compilables(interna.Expression))).GetEnumerator();
+        : interna.Provider.CreateQuery<T>(SubconsultasEnMemoria.Compilables(interna.Expression)));
+
+    public IEnumerator<T> GetEnumerator() => _compilable.Value.GetEnumerator();
 
     System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 

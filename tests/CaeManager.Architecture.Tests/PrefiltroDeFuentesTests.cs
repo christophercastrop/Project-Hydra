@@ -21,7 +21,7 @@ public class PrefiltroDeFuentesTests
     [InlineData("class C { object F() => new Lector\u00ADBuscado(); }")]
     [InlineData("class C { object F() => new Lector\u200DBuscado(); }")]
     [InlineData("class C { string F() => \"X.LectorBuscado\"; }")]
-    [InlineData("class C { string F() => \"X.\\x4CectorBuscado\"; }")]
+    [InlineData("class C { string F() => \"X.\\x004CectorBuscado\"; }")]
     [InlineData("class C { string F() => $\"X.\\u004CectorBuscado{1}\"; }")]
     [InlineData("class C { string F() => \"\"\"X.LectorBuscado\"\"\"; }")]
     public void Un_nombre_que_Roslyn_reconoce_nunca_se_descarta(string fuente)
