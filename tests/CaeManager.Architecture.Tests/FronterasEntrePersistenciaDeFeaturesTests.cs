@@ -519,9 +519,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // Visitas de Trabajador extranjero del mes: unidades de la tarifa del Operador CAE (decisión de Chris, 2026-10-20).
         ("Dashboard.ObtenerCuadroDireccionQueryHandler", "IVisitasQueryContext"),
         // Solo comprueba que el Operador CAE opera hoy al Tenant beneficiario antes de fijarle una tarifa.
-        ("Dashboard.FijarTarifaOperadorCaeCommandHandler", "IOperacionesQueryContext"),
+        ("Dashboard.FijarTarifasOperadorCaeCommandHandler", "IOperacionesQueryContext"),
         // Y que esa operación sigue amparada por su DelegacionTenant de origen (AmparoDeOrigen).
-        ("Dashboard.FijarTarifaOperadorCaeCommandHandler", "ITenantsQueryContext"),
+        ("Dashboard.FijarTarifasOperadorCaeCommandHandler", "ITenantsQueryContext"),
         // Acota la valoración del Operador CAE a la vigencia de su Asignación de Operación en cada mes.
         ("Dashboard.ObtenerSerieCuadroDireccionQueryHandler", "IOperacionesQueryContext"),
         ("Dashboard.ObtenerFacturacionOperadorCaeQueryHandler", "IOperacionesQueryContext"),

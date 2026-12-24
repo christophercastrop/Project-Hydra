@@ -1203,6 +1203,9 @@
   <data name="TarifasPrecioInvalido" xml:space="preserve">
     <value>El preu ha de ser un nombre de 0 a 999.999,99 amb com a màxim dos decimals.</value>
   </data>
+  <data name="TarifasErrorGuardar" xml:space="preserve">
+    <value>No hem pogut desar les tarifes. Torna-ho a provar.</value>
+  </data>
   <data name="TarifasSinCambios" xml:space="preserve">
     <value>No hi ha canvis per desar.</value>
   </data>

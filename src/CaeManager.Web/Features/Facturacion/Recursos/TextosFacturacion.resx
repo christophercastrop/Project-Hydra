@@ -435,9 +435,6 @@
   <data name="ErrorRevisaPrecios" xml:space="preserve">
     <value>Revisa los precios marcados: no se ha guardado ninguna tarifa.</value>
   </data>
-  <data name="ErrorGuardadoParcial" xml:space="preserve">
-    <value>Se guardaron {0}, pero no {1}: {2}</value>
-  </data>
   <data name="ExtranjerosEnExcel" xml:space="preserve">
     <value>Excel: {0} filas</value>
   </data>

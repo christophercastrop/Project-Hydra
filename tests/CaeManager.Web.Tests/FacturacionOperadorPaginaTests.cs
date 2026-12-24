@@ -98,7 +98,7 @@ public class FacturacionOperadorPaginaTests : BunitContext
         public Func<MarcarCobroLiquidacionOperadorCaeCommand, Result> AlMarcar { get; set; } = _ => Result.Exito();
 
         public Exception? ErrorEnSerie { get; set; }
-        public Func<FijarTarifaOperadorCaeCommand, Result> AlFijar { get; set; } = _ => Result.Exito();
+        public Func<FijarTarifasOperadorCaeCommand, Result> AlFijar { get; set; } = _ => Result.Exito();
 
         /// <summary>Las líneas con las que la serie valoró a Ebro: 14 × 40 = 560, 2 × 25 = 50 y una Obra sin cobrar.</summary>
         public IReadOnlyList<LineaFacturacionCuadroDto> LineasDeEbro { get; set; } =
@@ -147,11 +147,11 @@ public class FacturacionOperadorPaginaTests : BunitContext
                                 new CobroLiquidacionOperadorCaeDto(c.TenantBeneficiarioId, c.Estado, c.ReferenciaFacturaEmisor, Ahora, Guid.NewGuid())],
                         };
                     return marca;
-                case FijarTarifaOperadorCaeCommand c:
+                case FijarTarifasOperadorCaeCommand c:
                     var resultado = AlFijar(c);
                     // Lo que se guarda queda guardado: la siguiente lectura de las tarifas ya lo trae.
                     if (!resultado.EsFallido)
-                        Tarifas = [.. Tarifas ?? [], new TarifaOperadorCaeDto(c.PropietarioTenantId, c.Concepto, c.PrecioUnitario, c.MonedaIso, c.Activa, Ahora)];
+                        Tarifas = [.. Tarifas ?? [], .. c.Conceptos.Select(x => new TarifaOperadorCaeDto(c.PropietarioTenantId, x.Concepto, x.PrecioUnitario, c.MonedaIso, x.Activa, Ahora))];
                     return resultado;
                 default:
                     throw new NotSupportedException($"Petición no prevista en este test: {peticion.GetType().Name}.");
@@ -460,11 +460,19 @@ public class FacturacionOperadorPaginaTests : BunitContext
         await cut.FindAll(".fct-precio input")[1].ChangeAsync(new ChangeEventArgs { Value = "25" });
         await cut.FindAll("button").Single(b => Texto(b) == "Guardar tarifas").ClickAsync(new MouseEventArgs());
 
-        var enviados = mediador.Enviados.OfType<FijarTarifaOperadorCaeCommand>().ToList();
-        enviados.Should().Equal(
-            new FijarTarifaOperadorCaeCommand(Rubén, ConceptoTarifaOperadorCae.VisitaTrabajadorExtranjero, 36m, "EUR", true),
-            new FijarTarifaOperadorCaeCommand(Rubén, ConceptoTarifaOperadorCae.CentroNuevo, 25m, "EUR", true),
-            new FijarTarifaOperadorCaeCommand(Rubén, ConceptoTarifaOperadorCae.ObraNueva, 0m, "EUR", false));
+        EnvioUnico(mediador, Rubén, "EUR").Should().Equal(
+            new ConceptoDeTarifaOperadorCae(ConceptoTarifaOperadorCae.VisitaTrabajadorExtranjero, 36m, true),
+            new ConceptoDeTarifaOperadorCae(ConceptoTarifaOperadorCae.CentroNuevo, 25m, true),
+            new ConceptoDeTarifaOperadorCae(ConceptoTarifaOperadorCae.ObraNueva, 0m, false));
+    }
+
+    /// <summary>Los conceptos del único comando enviado: las tarifas de una Empresa se guardan todas o ninguna.</summary>
+    private static IReadOnlyList<ConceptoDeTarifaOperadorCae> EnvioUnico(MediadorControlado mediador, Guid empresa, string moneda)
+    {
+        var comando = mediador.Enviados.OfType<FijarTarifasOperadorCaeCommand>().Should().ContainSingle().Subject;
+        comando.PropietarioTenantId.Should().Be(empresa);
+        comando.MonedaIso.Should().Be(moneda);
+        return comando.Conceptos;
     }
 
     [Fact]
@@ -485,7 +493,7 @@ public class FacturacionOperadorPaginaTests : BunitContext
         cut.FindAll("button").Should().Contain(b => Texto(b) == "Guardar tarifas");
     }
 
-    // ------------------------------------------------------------------ drawer: editar, moneda, validación y fallo a medias
+    // ------------------------------------------------------------------ drawer: editar, moneda, validación y fallo al guardar
 
     private static async Task AbrirTarifasDeEbroAsync(IRenderedComponent<FacturacionPagina> cut) =>
         await cut.Find(".fct-detalle-cabecera button").ClickAsync(new MouseEventArgs());
@@ -503,8 +511,8 @@ public class FacturacionOperadorPaginaTests : BunitContext
         await cut.FindAll(".fct-precio input")[0].ChangeAsync(new ChangeEventArgs { Value = "42.5" });
         await GuardarAsync(cut);
 
-        mediador.Enviados.OfType<FijarTarifaOperadorCaeCommand>().Should().Equal(
-            new FijarTarifaOperadorCaeCommand(Ebro, ConceptoTarifaOperadorCae.VisitaTrabajadorExtranjero, 42.5m, "EUR", true));
+        EnvioUnico(mediador, Ebro, "EUR").Should().Equal(
+            new ConceptoDeTarifaOperadorCae(ConceptoTarifaOperadorCae.VisitaTrabajadorExtranjero, 42.5m, true));
         var aviso = Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Subject.Mensaje;
         aviso.Should().Contain("trabajador extranjero gestionado").And.Contain("meses sin cerrar").And.Contain("cerrados conservan");
         aviso.Should().NotContain("desde octubre", "la versión vale desde ahora y recalcula los meses sin cerrar, no solo el actual");
@@ -522,10 +530,10 @@ public class FacturacionOperadorPaginaTests : BunitContext
         cut.Find(".fct-aviso-moneda").TextContent.Should().Contain("EUR").And.Contain("USD").And.Contain("no se convierten");
         await GuardarAsync(cut);
 
-        mediador.Enviados.OfType<FijarTarifaOperadorCaeCommand>().Should().Equal(
-            new FijarTarifaOperadorCaeCommand(Ebro, ConceptoTarifaOperadorCae.VisitaTrabajadorExtranjero, 40m, "USD", true),
-            new FijarTarifaOperadorCaeCommand(Ebro, ConceptoTarifaOperadorCae.CentroNuevo, 25m, "USD", true),
-            new FijarTarifaOperadorCaeCommand(Ebro, ConceptoTarifaOperadorCae.ObraNueva, 120m, "USD", false));
+        EnvioUnico(mediador, Ebro, "USD").Should().Equal(
+            new ConceptoDeTarifaOperadorCae(ConceptoTarifaOperadorCae.VisitaTrabajadorExtranjero, 40m, true),
+            new ConceptoDeTarifaOperadorCae(ConceptoTarifaOperadorCae.CentroNuevo, 25m, true),
+            new ConceptoDeTarifaOperadorCae(ConceptoTarifaOperadorCae.ObraNueva, 120m, false));
     }
 
     [Theory]
@@ -546,7 +554,7 @@ public class FacturacionOperadorPaginaTests : BunitContext
 
         await GuardarAsync(cut);
 
-        mediador.Enviados.OfType<FijarTarifaOperadorCaeCommand>().Should().BeEmpty("se valida todo antes de enviar nada");
+        mediador.Enviados.OfType<FijarTarifasOperadorCaeCommand>().Should().BeEmpty("se valida todo antes de enviar nada");
         cut.Find(".fct-error-precio").TextContent.Should().Contain(mensaje);
         cut.Markup.Should().Contain("no se ha guardado ninguna tarifa");
         cut.FindAll("button").Should().Contain(b => Texto(b) == "Guardar tarifas", "el drawer sigue abierto");
@@ -561,19 +569,34 @@ public class FacturacionOperadorPaginaTests : BunitContext
         await cut.FindAll(".fct-precio input")[0].ChangeAsync(new ChangeEventArgs { Value = "36,5" });
         await GuardarAsync(cut);
 
-        mediador.Enviados.OfType<FijarTarifaOperadorCaeCommand>().Should().ContainSingle()
-            .Which.PrecioUnitario.Should().Be(36.5m);
+        EnvioUnico(mediador, Ebro, "EUR").Should().ContainSingle().Which.PrecioUnitario.Should().Be(36.5m);
+    }
+
+    /// <summary>La casilla de un concepto que no se cobra está deshabilitada: su precio ni bloquea el guardado ni se envía.</summary>
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("-5")]
+    [InlineData("1.234")]
+    public async Task El_precio_no_valido_de_un_concepto_que_no_se_cobra_no_bloquea_y_se_conserva_el_vigente(string escrito)
+    {
+        var (cut, mediador) = Renderizar(new Escenario());
+        await AbrirTarifasDeEbroAsync(cut);
+        await cut.FindAll(".fct-precio input")[1].ChangeAsync(new ChangeEventArgs { Value = escrito });
+        await cut.FindAll("input[role=switch]")[1].ChangeAsync(new ChangeEventArgs { Value = false });
+
+        await GuardarAsync(cut);
+
+        EnvioUnico(mediador, Ebro, "EUR").Should().Equal(new ConceptoDeTarifaOperadorCae(ConceptoTarifaOperadorCae.CentroNuevo, 25m, false));
+        cut.FindAll(".fct-error-precio").Should().BeEmpty();
     }
 
     [Fact]
-    public async Task Si_un_comando_falla_a_mitad_se_recargan_las_tarifas_se_dice_cuales_se_guardaron_y_reintentar_solo_envia_lo_que_falta()
+    public async Task Si_el_guardado_falla_no_se_guarda_ninguna_tarifa_el_drawer_lo_dice_y_reintentar_las_envia_todas()
     {
         var llamadas = 0;
         var escenario = new Escenario
         {
-            AlFijar = _ => ++llamadas == 2
-                ? Result.Fallo(Error.Crear("TarifaOperadorCae.EmpresaNoGestionada", "Tu organización no gestiona hoy a esta empresa."))
-                : Result.Exito(),
+            AlFijar = _ => ++llamadas == 1 ? throw new InvalidOperationException("detalle interno") : Result.Exito(),
         };
         var (cut, mediador) = Renderizar(escenario);
         await cut.FindAll("[role=option]")[1].ClickAsync(new MouseEventArgs());
@@ -584,18 +607,16 @@ public class FacturacionOperadorPaginaTests : BunitContext
 
         await GuardarAsync(cut);
 
-        mediador.Enviados.OfType<FijarTarifaOperadorCaeCommand>().Select(c => c.Concepto).Should().Equal(
-            ConceptoTarifaOperadorCae.VisitaTrabajadorExtranjero, ConceptoTarifaOperadorCae.CentroNuevo);
-        mediador.Enviados.OfType<ObtenerTarifasOperadorCaeQuery>().Should().HaveCount(2, "tras el fallo se recargan las tarifas");
-        cut.Markup.Should().Contain("Se guardaron trabajador extranjero gestionado")
-            .And.Contain("pero no centros nuevos, obras nuevas")
-            .And.Contain("no gestiona hoy a esta empresa");
-        Services.GetRequiredService<ToastService>().Mensajes.Should().BeEmpty("no hay toast de éxito si faltó algo");
+        EnvioUnico(mediador, Rubén, "EUR").Should().HaveCount(3);
+        cut.FindAll("button").Should().Contain(b => Texto(b) == "Guardar tarifas", "el drawer sigue abierto");
+        cut.Markup.Should().Contain("No pudimos guardar las tarifas").And.NotContain("detalle interno");
+        Services.GetRequiredService<ToastService>().Mensajes.Should().BeEmpty("no hay toast de éxito si no se guardó");
 
-        // Reintentar: la primera ya está guardada y no se vuelve a enviar.
         await GuardarAsync(cut);
 
-        mediador.Enviados.OfType<FijarTarifaOperadorCaeCommand>().Select(c => c.Concepto).Skip(2).Should().Equal(
-            ConceptoTarifaOperadorCae.CentroNuevo, ConceptoTarifaOperadorCae.ObraNueva);
+        var envios = mediador.Enviados.OfType<FijarTarifasOperadorCaeCommand>().ToList();
+        envios.Should().HaveCount(2);
+        envios[1].Conceptos.Should().Equal(envios[0].Conceptos);
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle();
     }
 }

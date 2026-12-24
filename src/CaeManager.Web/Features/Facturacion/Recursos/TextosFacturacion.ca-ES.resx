@@ -435,9 +435,6 @@
   <data name="ErrorRevisaPrecios" xml:space="preserve">
     <value>Revisa els preus marcats: no s&apos;ha desat cap tarifa.</value>
   </data>
-  <data name="ErrorGuardadoParcial" xml:space="preserve">
-    <value>S&apos;han desat {0}, però no {1}: {2}</value>
-  </data>
   <data name="ExtranjerosEnExcel" xml:space="preserve">
     <value>Excel: {0} files</value>
   </data>

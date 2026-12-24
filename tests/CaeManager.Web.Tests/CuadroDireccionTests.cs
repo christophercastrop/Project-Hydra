@@ -67,7 +67,8 @@ public partial class CuadroDireccionTests : BunitContext
         public Func<FacturacionOperadorCaeDto>? Facturacion { get; init; }
         public Func<ExtranjerosDelMesDto>? Extranjeros { get; init; }
         public Func<ConteoExtranjerosCobrablesDelMesDto>? Conteo { get; init; }
-        public List<FijarTarifaOperadorCaeCommand> TarifasFijadas { get; } = [];
+        public List<FijarTarifasOperadorCaeCommand> TarifasFijadas { get; } = [];
+        public Func<FijarTarifasOperadorCaeCommand, Result> AlFijarTarifas { get; set; } = _ => Result.Exito();
         public Func<EmpresasGestionadasDelMesDto>? Gestionadas { get; init; }
         public List<ContarExtranjerosCobrablesDelMesQuery> ConteosPedidos { get; } = [];
         public List<ObtenerExtranjerosDeEmpresasGestionadasDelMesQuery> ExtranjerosGestionadosPedidos { get; } = [];
@@ -130,7 +131,7 @@ public partial class CuadroDireccionTests : BunitContext
                 ObtenerExtranjerosDelMesQuery q => Extranjeros?.Invoke() ?? new ExtranjerosDelMesDto(q.Anyo, q.Mes, [], 0),
                 ContarExtranjerosCobrablesDelMesQuery q => RegistrarConteo(q),
                 ObtenerEmpresasGestionadasDelMesQuery => Gestionadas?.Invoke() ?? EmpresasGestionadasDelMesDto.Ninguna,
-                FijarTarifaOperadorCaeCommand c => RegistrarTarifa(c),
+                FijarTarifasOperadorCaeCommand c => RegistrarTarifa(c),
                 _ => throw new NotSupportedException($"Consulta no prevista en este test: {request.GetType().Name}.")
             };
             return Task.FromResult((TResponse)respuesta!);
@@ -142,10 +143,10 @@ public partial class CuadroDireccionTests : BunitContext
             return Serie?.Invoke(q) ?? new SerieCuadroDireccionDto([], [], 0);
         }
 
-        private Result RegistrarTarifa(FijarTarifaOperadorCaeCommand c)
+        private Result RegistrarTarifa(FijarTarifasOperadorCaeCommand c)
         {
             TarifasFijadas.Add(c);
-            return Result.Exito();
+            return AlFijarTarifas(c);
         }
 
         private Result Registrar(ReabrirMesCuadroDireccionCommand c)

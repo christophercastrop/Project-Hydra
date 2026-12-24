@@ -1203,6 +1203,9 @@
   <data name="TarifasPrecioInvalido" xml:space="preserve">
     <value>El precio debe ser un número de 0 a 999.999,99 con como mucho dos decimales.</value>
   </data>
+  <data name="TarifasErrorGuardar" xml:space="preserve">
+    <value>No pudimos guardar las tarifas. Vuelve a intentarlo.</value>
+  </data>
   <data name="TarifasSinCambios" xml:space="preserve">
     <value>No hay cambios que guardar.</value>
   </data>

@@ -501,9 +501,9 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
             "el informe ya sale filtrado por la cartera (mismo motivo que en EscriturasSobreEntidadesConCarteraTests)"),
 
         // ── Plano Comercial del Operador CAE, no filas de una cartera ───────────────────────────
-        ["Dashboard.FijarTarifaOperadorCaeCommandHandler"] = new(
-            "fija la tarifa que el Operador CAE externo cobra a una Empresa gestionada: una fila del Tenant de origen " +
-            "del Operador, no de la Empresa gestionada; la guardan el rol efectivo en origen (Administrador o Dirección " +
+        ["Dashboard.FijarTarifasOperadorCaeCommandHandler"] = new(
+            "fija las tarifas que el Operador CAE externo cobra a una Empresa gestionada: filas del Tenant de origen " +
+            "del Operador, no de la Empresa gestionada; las guardan el rol efectivo en origen (Administrador o Dirección " +
             "CAE, AutorizacionTarifasOperadorCae) y una Asignación de Operación vigente del Operador sobre esa Empresa",
             Guardas:
             [

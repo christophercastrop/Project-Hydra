@@ -156,7 +156,7 @@ public class LimiteTenantTecClasificacionTests
         var crearCentro = Commands.Single(c => c.Name == "CrearCentroCommand");
         var editarCentro = Commands.Single(c => c.Name == "EditarCentroCommand");
         var crearEmpresa = Commands.Single(c => c.Name == "CrearEmpresaCommand");
-        var fijarTarifa = Commands.Single(c => c.Name == "FijarTarifaOperadorCaeCommand");
+        var fijarTarifa = Commands.Single(c => c.Name == "FijarTarifasOperadorCaeCommand");
         var crearSubcontrata = Commands.Single(c => c.Name == "CrearSubcontrataCommand");
         var editarSubcontrata = Commands.Single(c => c.Name == "EditarSubcontrataCommand");
         var restaurarSubcontrata = Commands.Single(c => c.Name == "RestaurarSubcontrataCommand");
@@ -278,7 +278,7 @@ public class LimiteTenantTecClasificacionTests
     /// <summary>
     /// Los Commands declarados en un fichero (<c>record</c> o <c>class</c> cuyo nombre acaba en <c>Command</c>). Se leen del
     /// contenido y no del nombre del fichero: un fichero que agrupa varios (Dashboard/TarifasOperadorCae/TarifasOperadorCae.cs
-    /// con FijarTarifaOperadorCaeCommand) no se llama como ninguno de ellos (G4 de la ronda 4).
+    /// con FijarTarifasOperadorCaeCommand) no se llama como ninguno de ellos (G4 de la ronda 4).
     /// </summary>
     private static readonly Regex DeclaracionDeCommand = new(@"\b(?:record|class)\s+(\w+Command)\b");
 
@@ -304,7 +304,7 @@ public class LimiteTenantTecClasificacionTests
             .Distinct()
             .ToList();
         llamadores.Should().Contain(
-            ["CrearCentroCommand", "CrearUsuarioCommand", "AsumirPrincipalDeOperacionCommand", "FijarTarifaOperadorCaeCommand"],
+            ["CrearCentroCommand", "CrearUsuarioCommand", "AsumirPrincipalDeOperacionCommand", "FijarTarifasOperadorCaeCommand"],
             "control positivo: el detector ve los Commands que llaman a las altas, también los declarados en un fichero que no "
             + "se llama como ellos");
 
@@ -316,12 +316,12 @@ public class LimiteTenantTecClasificacionTests
     public void El_detector_de_Commands_declarados_lee_el_contenido_y_no_el_nombre_del_fichero()
     {
         CommandsDeclarados(
-                "public sealed record FijarTarifaOperadorCaeCommand(Guid Id) : ICommand;\n"
-                + "public sealed class FijarTarifaOperadorCaeCommandHandler : IRequestHandler<FijarTarifaOperadorCaeCommand, Result>\n"
+                "public sealed record FijarTarifasOperadorCaeCommand(Guid Id) : ICommand;\n"
+                + "public sealed class FijarTarifasOperadorCaeCommandHandler : IRequestHandler<FijarTarifasOperadorCaeCommand, Result>\n"
                 + "public record class OtroCommand;\n"
                 + "// public record ComentadoCommand;\n"
                 + "public class OtroCommandValidator : AbstractValidator<OtroCommand>")
-            .Should().Equal("FijarTarifaOperadorCaeCommand", "OtroCommand");
+            .Should().Equal("FijarTarifasOperadorCaeCommand", "OtroCommand");
     }
 
     [Fact]
