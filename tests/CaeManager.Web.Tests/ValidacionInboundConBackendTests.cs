@@ -1360,6 +1360,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
         _mediador.Respuesta = Result.Fallo<Guid>(EvidenciaInboundErrores.OriginalNoExaminado);
         var cut = Detalle(DocA);
+        Pulsar(cut, "Ver certificado");
         Descargar(cut, [1]);
         ElegirConclusion(cut, nameof(ConclusionAptitud.Apto));
         Pulsar(cut, "Validar documento");
@@ -1368,6 +1369,9 @@ public class ValidacionInboundConBackendTests : BunitContext
         _mediador.Transcripciones.Should().ContainSingle();
         _mediador.Transcripciones.Clear();
         PideRepetirLaConclusion(cut);
+        cut.FindAll("iframe").Should().BeEmpty("lo que enseñaba el visor ya no es el original");
+        Pulsar(cut, "Ver certificado");
+        cut.FindAll("iframe").Should().ContainSingle();
     }
 
     private static Guid Apertura(IRenderedComponent<ValidacionDocumento> cut)

@@ -85,7 +85,14 @@
         if (_estado != Estado.SinAbrir) return;
         _estado = Estado.Preparando;
         // El botón pulsado va a desaparecer. El foco pasa a la raíz, que sigue ahí se vea o no el certificado.
-        await _raiz.FocusAsync();
+        try
+        {
+            await _raiz.FocusAsync();
+        }
+        catch (Exception error) when (error is JSException or JSDisconnectedException or TaskCanceledException)
+        {
+            // Mover el foco no condiciona ver el certificado.
+        }
         await AbrirAsync();
     }
 

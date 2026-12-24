@@ -780,7 +780,12 @@ public partial class ValidacionDocumento : IDisposable
             if (respuesta.Valor is not { } registrado)
             {
                 recargar = respuesta.EsConflicto;
-                if (respuesta.RepetirConclusion && !_desechada && documentoId == Id) BorrarConclusion();
+                if (respuesta.RepetirConclusion && !_desechada && documentoId == Id)
+                {
+                    // El certificado examinado no es el original de ahora: el visor deja de enseñarlo y vuelve a ofrecer «Ver certificado».
+                    BorrarConclusion();
+                    _conflictos++;
+                }
                 Toast.Mostrar(respuesta.Mensaje ?? TextosValidacion["ErrorVeredicto"]);
                 return;
             }
