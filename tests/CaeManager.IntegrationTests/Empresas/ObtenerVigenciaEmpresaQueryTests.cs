@@ -128,21 +128,25 @@ public class ObtenerVigenciaEmpresaQueryTests : IAsyncLifetime
         pablo.Celdas[1].Estado.Should().Be(EstadoCeldaVigencia.NoAplica);
     }
 
-    [Fact]
-    public async Task La_periodicidad_del_Centro_viaja_en_la_columna_y_manda_sobre_la_fecha_del_documento()
+    [Theory]
+    [InlineData(6, 6)]
+    [InlineData(24, 12)]
+    public async Task La_periodicidad_del_Centro_viaja_en_la_columna_y_solo_adelanta_la_fecha_del_documento(int periodicidad, int mesesQueRigen)
     {
         using var reloj = RelojDePrueba.FijarEn(_instante);
-        // El tipo dura 12 meses; este Centro pide 24. La regla del dominio (VencimientoEfectivo) dice emisión + 24 meses.
-        var e = await SembrarAsync(periodicidadAptitudDelCentro: 24);
+        // El tipo dura 12 meses y el documento, emitido hace 165 días, vence dentro de 200. Con 6 meses el Centro lo adelanta;
+        // con 24 no lo retrasa (VencimientoEfectivo).
+        var e = await SembrarAsync(periodicidadAptitudDelCentro: periodicidad);
 
         var matriz = await ConsultarAsync(e.EmpresaId);
 
         var columna = matriz.Columnas[0];
-        columna.ExigidoPor.Should().ContainSingle().Which.Should().Be(new VigenciaExigenciaCentroDto(e.CentroId, 24, 24));
+        columna.ExigidoPor.Should().ContainSingle().Which.Should().Be(new VigenciaExigenciaCentroDto(e.CentroId, mesesQueRigen, periodicidad));
         var nora = matriz.Filas.Single(f => f.Nombre == "Nora Vidal");
         var resultado = VigenciaEnAlcance.Resolver(columna, nora.Celdas[0], null, DiaDeNegocio.Hoy(), matriz.UmbralPorVencerDias);
-        resultado.Fecha.Should().Be(DiaDeNegocio.Hoy().AddDays(-165).AddMonths(24));
-        resultado.Estado.Should().Be(EstadoCeldaVigencia.Vigente);
+        var hoy = DiaDeNegocio.Hoy();
+        resultado.Fecha.Should().Be(periodicidad == 6 ? hoy.AddDays(-165).AddMonths(6) : hoy.AddDays(200));
+        resultado.Estado.Should().NotBe(EstadoCeldaVigencia.Vencido);
     }
 
     [Fact]

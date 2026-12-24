@@ -68,15 +68,66 @@ public class ReglaBloqueoDeAccesoTests
     }
 
     [Fact]
-    public void Una_periodicidad_especial_del_centro_cuenta_desde_la_fecha_de_emision_y_sustituye_al_vencimiento_del_documento()
+    public void Una_periodicidad_especial_mas_larga_que_el_vencimiento_del_documento_no_lo_alarga()
     {
-        // El documento trae un vencimiento propio ya pasado (12 meses), pero este Centro admite 36 meses desde la emision.
-        var emision = new DateOnly(2025, 10, 3).AddYears(-1).AddDays(1);
-        var documento = new DocumentoParaAcceso(VigenciaDocumento.VenceEl(Hoy.AddDays(-1)), emision);
+        // El documento vencio ayer. Que este Centro admita 36 meses desde la emision no lo hace valer mas de lo que dice.
+        var documento = new DocumentoParaAcceso(VigenciaDocumento.VenceEl(Hoy.AddDays(-1)), Hoy.AddYears(-1));
 
-        ReglaBloqueoDeAcceso.VencimientoEfectivo(documento, 36).Should().Be(emision.AddMonths(36));
-        ReglaBloqueoDeAcceso.ValidoParaAcceder(documento, Cond(), Hoy).Should().BeFalse("con el vencimiento propio estaria vencido");
-        ReglaBloqueoDeAcceso.ValidoParaAcceder(documento, Cond(periodicidadMeses: 36), Hoy).Should().BeTrue("este Centro acepta 36 meses");
+        ReglaBloqueoDeAcceso.VencimientoEfectivo(documento, 36).Should().Be(Hoy.AddDays(-1));
+        ReglaBloqueoDeAcceso.ValidoParaAcceder(documento, Cond(periodicidadMeses: 36), Hoy).Should().BeFalse("ya vencio por su propia fecha");
+        ReglaBloqueoDeAcceso.Evaluar([documento], Cond(periodicidadMeses: 36), Hoy).Situacion.Should().Be(SituacionDeRequisitoBloqueante.Vencido);
+    }
+
+    [Theory]
+    [InlineData("mas corta: manda la del Centro", 6, 6)]
+    [InlineData("igual: las dos fechas coinciden", 12, 12)]
+    [InlineData("mas larga: manda la del documento", 24, 12)]
+    [InlineData("el Centro no impone ninguna: manda la del documento", null, 12)]
+    public void El_vencimiento_efectivo_es_la_fecha_que_llega_antes(string caso, int? periodicidadMeses, int mesesEsperados)
+    {
+        var emision = new DateOnly(2026, 3, 15);
+        var documento = new DocumentoParaAcceso(VigenciaDocumento.VenceEl(emision.AddMonths(12)), emision);
+
+        ReglaBloqueoDeAcceso.VencimientoEfectivo(documento, periodicidadMeses).Should().Be(emision.AddMonths(mesesEsperados), caso);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(600)]
+    public void Con_periodicidad_No_caduca_sigue_sin_vencer_y_Sin_confirmar_vence_por_emision_mas_meses(int periodicidadMeses)
+    {
+        var emision = Hoy.AddYears(-2);
+
+        ReglaBloqueoDeAcceso.VencimientoEfectivo(new DocumentoParaAcceso(VigenciaDocumento.NoCaduca, emision), periodicidadMeses)
+            .Should().BeNull();
+        ReglaBloqueoDeAcceso.VencimientoEfectivo(new DocumentoParaAcceso(VigenciaDocumento.SinConfirmar, emision), periodicidadMeses)
+            .Should().Be(emision.AddMonths(periodicidadMeses), "es la unica fecha que se conoce");
+    }
+
+    [Fact]
+    public void La_tolerancia_se_suma_a_la_fecha_que_llega_antes()
+    {
+        // Emitido hace 14 meses y vencido por su fecha hace 10 dias: con 24 meses la tolerancia cuenta desde su propia fecha.
+        var documento = new DocumentoParaAcceso(VigenciaDocumento.VenceEl(Hoy.AddDays(-10)), Hoy.AddMonths(-14));
+
+        ReglaBloqueoDeAcceso.ValidoParaAccederHasta(documento, Cond(periodicidadMeses: 24, toleranciaDias: 15)).Should().Be(Hoy.AddDays(5));
+        ReglaBloqueoDeAcceso.EnToleranciaHasta(documento, Cond(periodicidadMeses: 24, toleranciaDias: 15), Hoy).Should().Be(Hoy.AddDays(5));
+        ReglaBloqueoDeAcceso.ValidoParaAcceder(documento, Cond(periodicidadMeses: 24, toleranciaDias: 9), Hoy).Should().BeFalse();
+        // Con 12 meses el Centro lo adelanta a hace dos meses y la tolerancia se suma a esa fecha.
+        ReglaBloqueoDeAcceso.ValidoParaAccederHasta(documento, Cond(periodicidadMeses: 12, toleranciaDias: 15))
+            .Should().Be(Hoy.AddMonths(-14).AddMonths(12).AddDays(15));
+    }
+
+    [Theory]
+    [InlineData(null, null, null)]
+    [InlineData(12, null, 12)]
+    [InlineData(null, 24, 24)]
+    [InlineData(12, 24, 12)]
+    [InlineData(12, 6, 6)]
+    [InlineData(12, 12, 12)]
+    public void Los_meses_que_se_rotulan_son_los_menos_entre_los_del_Tipo_y_los_del_Centro(int? delTipo, int? delCentro, int? esperado)
+    {
+        ReglaBloqueoDeAcceso.MesesDeVigenciaQueRigen(delTipo, delCentro).Should().Be(esperado);
     }
 
     [Fact]
@@ -246,11 +297,15 @@ public class ReglaBloqueoDeAccesoTests
         var centinela = new DocumentoParaAcceso(VigenciaDocumento.VenceEl(DateOnly.MaxValue), Hoy.AddYears(-1));
         var emisionTardia = new DocumentoParaAcceso(VigenciaDocumento.VenceEl(Hoy), DateOnly.MaxValue);
         var normal = new DocumentoParaAcceso(VigenciaDocumento.VenceEl(Hoy), Hoy.AddYears(-1));
+        var sinConfirmar = new DocumentoParaAcceso(VigenciaDocumento.SinConfirmar, Hoy.AddYears(-1));
 
         ReglaBloqueoDeAcceso.ValidoParaAcceder(centinela, Cond(toleranciaDias: 15), Hoy).Should().BeTrue();
         ReglaBloqueoDeAcceso.ValidoParaAccederHasta(centinela, Cond(toleranciaDias: 365)).Should().Be(DateOnly.MaxValue);
         ReglaBloqueoDeAcceso.ValidoParaAcceder(normal, Cond(periodicidadMeses: int.MaxValue), Hoy).Should().BeTrue();
-        ReglaBloqueoDeAcceso.VencimientoEfectivo(normal, int.MaxValue).Should().Be(DateOnly.MaxValue);
+        ReglaBloqueoDeAcceso.VencimientoEfectivo(normal, int.MaxValue).Should().Be(Hoy, "la periodicidad nunca alarga la fecha del documento");
+        ReglaBloqueoDeAcceso.VencimientoEfectivo(sinConfirmar, int.MaxValue).Should().Be(DateOnly.MaxValue);
+        ReglaBloqueoDeAcceso.ValidoParaAccederHasta(sinConfirmar, Cond(int.MaxValue, toleranciaDias: 365)).Should().Be(DateOnly.MaxValue);
+        ReglaBloqueoDeAcceso.VencimientoEfectivo(centinela, 12).Should().Be(Hoy, "emitido hace un año: el Centro si lo acorta");
         ReglaBloqueoDeAcceso.ValidoParaAcceder(emisionTardia, Cond(periodicidadMeses: 12, toleranciaDias: 15), Hoy).Should().BeTrue();
         ReglaBloqueoDeAcceso.Evaluar([centinela, emisionTardia], Cond(periodicidadMeses: 12, toleranciaDias: 365), Hoy).Situacion
             .Should().Be(SituacionDeRequisitoBloqueante.Cumplido);

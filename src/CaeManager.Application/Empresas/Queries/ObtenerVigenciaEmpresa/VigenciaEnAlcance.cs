@@ -11,8 +11,8 @@ namespace CaeManager.Application.Empresas.Queries.ObtenerVigenciaEmpresa;
 /// <item>Con documento que ningún Centro del alcance exige: opcional (<see cref="Exigida"/> falso), con su propia fecha.</item>
 /// <item>Con la vigencia sin confirmar: <see cref="EstadoCeldaVigencia.SinConfirmar"/>.</item>
 /// <item>En otro caso, el vencimiento efectivo de <see cref="ReglaBloqueoDeAcceso.VencimientoEfectivo"/> (la misma regla que decide el
-/// acceso, para que la vista y el bloqueo no diverjan): si el Centro define una periodicidad especial, vence en emisión + esos meses
-/// y SUSTITUYE a la fecha del documento; si no, vale la del documento; «no caduca» nunca vence. Con varios Centros en el alcance manda
+/// acceso, para que la vista y el bloqueo no diverjan): si el Centro define una periodicidad especial, la fecha que llegue antes entre
+/// la del documento y emisión + esos meses; si no, vale la del documento; «no caduca» nunca vence. Con varios Centros en el alcance manda
 /// el vencimiento más temprano. Vencida si ya pasó, «por vencer» dentro del umbral de Parámetros del sistema.</item>
 /// </list>
 /// </summary>

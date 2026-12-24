@@ -59,7 +59,7 @@ public class ObtenerFormatosRequeridosCentroQueryHandler(
             if (!string.IsNullOrWhiteSpace(tipo.Descripcion))
                 linea += $" — {WebUtility.HtmlEncode(tipo.Descripcion)}";
             if (tipo.PeriodicidadEspecialMeses is { } meses)
-                linea += $" (renovación cada {meses} mes(es) en este centro)";
+                linea += $" (renovación al menos cada {meses} mes(es) en este centro)";
             if (tipo.BloqueaAcceso)
                 linea += " — imprescindible para el acceso";
             cuerpo.Append($"<li>{linea}</li>");

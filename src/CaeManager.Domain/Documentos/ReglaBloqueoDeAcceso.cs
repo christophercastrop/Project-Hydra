@@ -89,12 +89,12 @@ public readonly record struct ResultadoDeRequisito(
 /// </list>
 ///
 /// <para>
-/// <b>Vencimiento efectivo en un Centro</b> (<see cref="VencimientoEfectivo"/>): si el Centro define una periodicidad
-/// especial para el Tipo, el documento vence en la <b>fecha de emisión + esos meses</b> (sustituye al vencimiento que
-/// trae el documento); si no, es el vencimiento del propio documento. «No caduca» nunca vence, tenga el Centro la
+/// <b>Vencimiento efectivo en un Centro</b> (<see cref="VencimientoEfectivo"/>, decisión del 2026-12-24): si el Centro
+/// define una periodicidad especial para el Tipo, el documento vence en la fecha que llegue antes: su propio vencimiento
+/// o la <b>fecha de emisión + esos meses</b>. La periodicidad del Centro <b>solo puede acortar</b> el vencimiento, nunca
+/// alargarlo; sin ella, vale el vencimiento del propio documento. «No caduca» nunca vence, tenga el Centro la
 /// periodicidad que tenga. Un documento «Sin confirmar» no tiene vencimiento propio y no bloquea, salvo que el Centro
-/// imponga periodicidad (entonces vence por emisión + meses, porque la vigencia la define el Centro y no hace falta
-/// confirmar la del documento).
+/// imponga periodicidad (entonces vence por emisión + meses, la única fecha que se conoce).
 /// </para>
 ///
 /// <para>
@@ -126,18 +126,32 @@ public static class ReglaBloqueoDeAcceso
         delCentro ?? delClienteEmpresarial ?? 0;
 
     /// <summary>
-    /// Cuándo vence el documento PARA ESTE CENTRO, o <c>null</c> si no vence (o no se sabe cuándo).
+    /// Cuándo vence el documento PARA ESTE CENTRO, o <c>null</c> si no vence (o no se sabe cuándo). Con periodicidad del
+    /// Centro es la fecha más temprana entre el vencimiento propio, si se conoce, y la emisión más esos meses. Es la única
+    /// definición de la regla: quien necesite esta fecha la pide aquí. La tolerancia se suma después
+    /// (<see cref="ValidoParaAccederHasta"/>).
     /// </summary>
     public static DateOnly? VencimientoEfectivo(DocumentoParaAcceso documento, int? periodicidadEspecialMeses)
     {
         if (documento.Vigencia.Estado == EstadoVigenciaDocumento.NoCaduca)
             return null;
 
-        if (periodicidadEspecialMeses is { } meses)
-            return SumarMeses(documento.FechaEmision, meses);
+        var delDocumento = documento.Vigencia.FechaVencimiento;
+        if (periodicidadEspecialMeses is not { } meses)
+            return delDocumento;
 
-        return documento.Vigencia.FechaVencimiento;
+        var porPeriodicidad = SumarMeses(documento.FechaEmision, meses);
+        return delDocumento is { } propio && propio < porPeriodicidad ? propio : porPeriodicidad;
     }
+
+    /// <summary>
+    /// Los meses de vigencia que rigen para un Tipo en un Centro, para rotular: los del Tipo o la periodicidad del Centro,
+    /// los que sean menos (<see cref="VencimientoEfectivo"/> tampoco deja alargar); si solo se conoce uno, ese.
+    /// </summary>
+    public static int? MesesDeVigenciaQueRigen(int? vigenciaMesesDelTipo, int? periodicidadEspecialMeses) =>
+        vigenciaMesesDelTipo is { } delTipo && periodicidadEspecialMeses is { } delCentro
+            ? Math.Min(delTipo, delCentro)
+            : vigenciaMesesDelTipo ?? periodicidadEspecialMeses;
 
     /// <summary>Último día en que el documento vale para acceder a este Centro; <c>null</c> si no vence.</summary>
     public static DateOnly? ValidoParaAccederHasta(DocumentoParaAcceso documento, CondicionesDeAccesoDelCentro condiciones) =>

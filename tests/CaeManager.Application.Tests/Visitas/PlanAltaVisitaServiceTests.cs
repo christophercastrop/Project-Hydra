@@ -237,6 +237,15 @@ public class PlanAltaVisitaServiceTests
     }
 
     [Fact]
+    public async Task Una_periodicidad_del_Centro_mas_larga_no_alarga_un_Documento_que_caduca_antes_del_fin()
+    {
+        DocumentoDeAna(_formacion, VigenciaDocumento.VenceEl(Fin.AddDays(-1)), emision: new DateOnly(2026, 1, 1));
+        _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(_formacion.Id, _centro.Id, incluido: true, periodicidadEspecialMeses: 60));
+
+        (await CalcularAsync()).Gestiones.Should().ContainSingle().Which.Motivo.Should().Be(MotivoGestionPrevista.CaducaAntesDelFin);
+    }
+
+    [Fact]
     public async Task Un_Centro_sin_gestion_CAE_no_da_Gestiones_pero_si_asigna()
     {
         _centro.EstablecerGestionCae(ModalidadGestionCae.SinGestionCae);

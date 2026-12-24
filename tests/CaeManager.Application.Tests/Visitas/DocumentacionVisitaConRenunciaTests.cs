@@ -89,7 +89,9 @@ public class DocumentacionVisitaConRenunciaTests
     [InlineData(-30, 3, null, EstadoDocumento.Urgente, CoberturaDeVisita.Cubierto)]
     [InlineData(-30, 2, null, EstadoDocumento.Urgente, CoberturaDeVisita.VenceAntes)]
     [InlineData(-240, 125, 6, EstadoDocumento.Vigente, CoberturaDeVisita.VenceAntes)]
-    [InlineData(-240, -5, 12, EstadoDocumento.Vencido, CoberturaDeVisita.Cubierto)]
+    [InlineData(-240, -5, 12, EstadoDocumento.Vencido, CoberturaDeVisita.VenceAntes)]
+    [InlineData(-240, 2, 24, EstadoDocumento.Urgente, CoberturaDeVisita.VenceAntes)]
+    [InlineData(-240, 125, 24, EstadoDocumento.Vigente, CoberturaDeVisita.Cubierto)]
     public async Task La_cobertura_usa_la_periodicidad_del_Centro_y_el_fin_de_la_Visita(
         int emitido, int vence, int? periodicidadMeses, EstadoDocumento estado, CoberturaDeVisita cobertura)
     {
@@ -101,9 +103,9 @@ public class DocumentacionVisitaConRenunciaTests
 
         item.Estado.Should().Be(estado);
         item.Cobertura.Should().Be(cobertura);
-        // La fecha que justifica renovar es la de este Centro: con periodicidad, emisión + meses y no la del Documento.
+        // La fecha que justifica renovar es la de este Centro: la del Documento, salvo que su periodicidad la adelante (6 meses).
         DateOnly? vencimientoEnElCentro = cobertura != CoberturaDeVisita.VenceAntes ? null
-            : periodicidadMeses is { } meses ? Hoy.AddDays(emitido).AddMonths(meses) : Hoy.AddDays(vence);
+            : periodicidadMeses == 6 ? Hoy.AddDays(emitido).AddMonths(6) : Hoy.AddDays(vence);
         item.VencimientoEnElCentro.Should().Be(vencimientoEnElCentro);
     }
 

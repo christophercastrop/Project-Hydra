@@ -443,6 +443,73 @@ public class EstadoMaterializadoCoincideConRecalculoCompletoTests(EstadoMaterial
     }
 
     /// <summary>
+    /// El vencimiento guardado sigue la regla de <c>ReglaBloqueoDeAcceso.VencimientoEfectivo</c>: una periodicidad del Centro más
+    /// larga que la vigencia del documento no lo retrasa. Deja el requisito como estaba.
+    /// </summary>
+    [Fact]
+    public async Task El_vencimiento_guardado_no_pasa_del_vencimiento_del_documento_aunque_el_Centro_admita_mas_meses()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        string? probado = null;
+        foreach (var tenant in fixture.Tenants)
+        {
+            probado = await fixture.Arnes.EnTenantAsync(tenant, async (db, sp) =>
+            {
+                var par = await (
+                        from p in db.Set<EstadoRequisito>().AsNoTracking()
+                        where p.AmbitoTitular == AmbitoAplicacion.Trabajador
+                        join r in db.TiposDocumentoCentros on new { p.CentroId, p.TipoDocumentoId } equals new { r.CentroId, r.TipoDocumentoId }
+                        where r.Incluido
+                        join d in db.Documentos.Operativos() on p.DocumentoEfectivoId equals (Guid?)d.Id
+                        where d.EstadoVigencia == EstadoVigenciaDocumento.VenceEnFecha
+                              && d.FechaEmision > hoy.AddYears(-5) && d.FechaEmision < hoy
+                              && d.FechaVencimiento > hoy.AddDays(60) && d.FechaVencimiento < hoy.AddYears(10)
+                        orderby p.Id
+                        select new
+                        {
+                            p.CentroId, p.TitularId, p.TipoDocumentoId, DocumentoId = d.Id, d.FechaEmision, d.FechaVencimiento,
+                            r.PeriodicidadEspecialMeses
+                        })
+                    .FirstOrDefaultAsync();
+                if (par is null)
+                    return (string?)null;
+
+                async Task<DateOnly?> GuardadoConAsync(int? meses)
+                {
+                    await db.TiposDocumentoCentros.Where(r => r.CentroId == par.CentroId && r.TipoDocumentoId == par.TipoDocumentoId)
+                        .ExecuteUpdateAsync(s => s.SetProperty(r => r.PeriodicidadEspecialMeses, meses));
+                    db.ChangeTracker.Clear();
+                    await sp.GetRequiredService<IRecalculoEstadoMaterializado>()
+                        .RecalcularAsync(RaicesDeRecalculo.DeTrabajadores(par.TitularId), CancellationToken.None);
+                    db.ChangeTracker.Clear();
+                    return await db.Set<EstadoRequisito>().AsNoTracking()
+                        .Where(p => p.CentroId == par.CentroId && p.AmbitoTitular == AmbitoAplicacion.Trabajador
+                                    && p.TitularId == par.TitularId && p.TipoDocumentoId == par.TipoDocumentoId)
+                        .Select(p => p.VencimientoEfectivo)
+                        .SingleAsync();
+                }
+
+                try
+                {
+                    // 300 meses desde la emisión quedan siempre después del vencimiento del documento elegido.
+                    (await GuardadoConAsync(300)).Should().Be(par.FechaVencimiento, "el Centro no puede retrasar el vencimiento del documento");
+                }
+                finally
+                {
+                    await GuardadoConAsync(par.PeriodicidadEspecialMeses);
+                }
+
+                return $"Tenant {tenant}, documento {par.DocumentoId}";
+            });
+            if (probado is not null)
+                break;
+        }
+
+        probado.Should().NotBeNull("hace falta un requisito propio de un Centro con un documento de Trabajador que venza en una fecha");
+        salida.WriteLine(probado);
+    }
+
+    /// <summary>
     /// Los métodos de pares por titular de <see cref="ICalculoEstadoCentroService"/> devuelven exactamente el subconjunto de
     /// los métodos completos: ni un par de más, ni uno de menos, ni un estado distinto. Con todos los Centros del Tenant y con
     /// la mitad, y con un titular que no existe en la lista.

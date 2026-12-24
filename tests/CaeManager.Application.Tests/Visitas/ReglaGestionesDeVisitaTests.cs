@@ -85,6 +85,15 @@ public class ReglaGestionesDeVisitaTests
     }
 
     [Fact]
+    public void Una_periodicidad_del_Centro_mas_larga_no_alarga_un_Documento_que_caduca_antes_del_fin()
+    {
+        var plan = Calcular([Ana], [Formacion], [Doc(Ana, Formacion, VigenciaDocumento.VenceEl(Fin.AddDays(-1)))],
+            periodicidad: new() { [Formacion.TipoDocumentoId] = 60 });
+
+        plan.Gestiones.Should().ContainSingle().Which.Motivo.Should().Be(MotivoGestionPrevista.CaducaAntesDelFin);
+    }
+
+    [Fact]
     public void Lo_que_el_Centro_no_exige_no_da_Gestion()
     {
         // Opcional no es obligatorio de serie; Formación está excluida en este Centro; Epis solo se pide de serie a cuenta ajena.

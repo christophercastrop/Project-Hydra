@@ -68,17 +68,17 @@ public class VigenciaEnAlcanceTests
     }
 
     [Fact]
-    public void La_periodicidad_del_Centro_sustituye_a_la_fecha_del_documento_tambien_si_la_alarga()
+    public void La_periodicidad_del_Centro_no_alarga_la_fecha_del_documento()
     {
-        // Misma regla que ReglaBloqueoDeAcceso.VencimientoEfectivo: el tipo dura 12 meses, el Centro pide 24 y el documento
-        // trae vencimiento a los 12 (ya pasado). En ese Centro vale hasta emisión + 24 meses.
+        // Misma regla que ReglaBloqueoDeAcceso.VencimientoEfectivo: el Centro admite 24 meses y el documento trae vencimiento
+        // a los 12 (ya pasado). En ese Centro también está vencido desde su propia fecha.
         var emision = Hoy.AddMonths(-13);
         var celda = Documento(emision.AddMonths(12), emision, exigidaPor: [Zaragoza]);
 
         var resultado = VigenciaEnAlcance.Resolver(Columna(24, null), celda, null, Hoy, 30);
 
-        resultado.Fecha.Should().Be(emision.AddMonths(24));
-        resultado.Estado.Should().Be(EstadoCeldaVigencia.Vigente);
+        resultado.Fecha.Should().Be(emision.AddMonths(12));
+        resultado.Estado.Should().Be(EstadoCeldaVigencia.Vencido);
     }
 
     [Fact]

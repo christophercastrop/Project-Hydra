@@ -191,6 +191,17 @@ public class CentroSinGestionCaeTests
     }
 
     [Fact]
+    public async Task Los_formatos_requeridos_dicen_la_periodicidad_del_centro_como_un_minimo()
+    {
+        var tipo = _tipos.ListaTiposDocumento.Single().Id;
+        _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(tipo, _conGestion.Id, incluido: true, periodicidadEspecialMeses: 24));
+        var handler = new ObtenerFormatosRequeridosCentroQueryHandler(_centros, _tipos, new AlcanceDatosServiceFalso());
+
+        (await handler.Handle(new ObtenerFormatosRequeridosCentroQuery(_conGestion.Id), CancellationToken.None))
+            .Should().Contain("renovación al menos cada 24 mes(es) en este centro");
+    }
+
+    [Fact]
     public async Task El_cumplimiento_y_la_documentacion_de_la_subcontrata_no_cuentan_el_centro_sin_gestion_cae()
     {
         var pepe = TrabajadorDeSubcontrata();

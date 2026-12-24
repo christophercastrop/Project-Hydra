@@ -829,10 +829,10 @@
     <value>Treure l'ajust de {0}</value>
   </data>
   <data name="ReqMetaRenovacion" xml:space="preserve">
-    <value>Renovació cada {0} mesos</value>
+    <value>Renovació almenys cada {0} mesos</value>
   </data>
   <data name="ReqMetaRenovacionMensual" xml:space="preserve">
-    <value>Renovació cada mes</value>
+    <value>Renovació almenys cada mes</value>
   </data>
   <data name="ReqMetaBloquea" xml:space="preserve">
     <value>Bloqueja l'accés</value>
@@ -859,7 +859,7 @@
     <value>Periodicitat pròpia</value>
   </data>
   <data name="ReqPeriodicidadAyuda" xml:space="preserve">
-    <value>Cada quant es renova en aquest centre. Buit: val la vigència del propi document.</value>
+    <value>Cada quant es renova en aquest centre. Només pot avançar el venciment del document, mai endarrerir-lo. Buit: val la vigència del propi document.</value>
   </data>
   <data name="ReqToleranciaAyuda" xml:space="preserve">
     <value>Dies de marge després del venciment abans de bloquejar.</value>

@@ -68,8 +68,8 @@ public record VigenciaColumnaDto(
     Guid TipoDocumentoId, string Nombre, TipoDocumentoBase? Basico, GrupoColumnaVigencia Grupo,
     int? VigenciaMesesDelTipo, IReadOnlyList<VigenciaExigenciaCentroDto> ExigidoPor);
 
-/// <param name="VigenciaMeses">Los meses de vigencia que rigen en ese Centro (su periodicidad o, si no la define, la del tipo): para rotular.</param>
-/// <param name="PeriodicidadEspecialMeses">Solo la periodicidad que el Centro IMPONE; <c>null</c> si no la define (manda el documento).</param>
+/// <param name="VigenciaMeses">Los meses de vigencia que rigen en ese Centro (la menor entre su periodicidad y la del tipo, o la única que haya): para rotular.</param>
+/// <param name="PeriodicidadEspecialMeses">Solo la periodicidad que el Centro IMPONE; <c>null</c> si no la define. Solo puede adelantar la fecha del documento.</param>
 public record VigenciaExigenciaCentroDto(Guid CentroId, int? VigenciaMeses, int? PeriodicidadEspecialMeses = null);
 
 /// <param name="Celdas">Una por columna, en el mismo orden que <see cref="VigenciaEmpresaDto.Columnas"/>.</param>
@@ -232,7 +232,8 @@ public class ObtenerVigenciaEmpresaQueryHandler(
                         var periodicidad = filasDeLosCentros.TryGetValue((c.Tipo.Id, centroId), out var fila) && fila.Incluido
                             ? fila.PeriodicidadEspecialMeses
                             : null;
-                        return new VigenciaExigenciaCentroDto(centroId, periodicidad ?? c.Tipo.VigenciaMeses, periodicidad);
+                        return new VigenciaExigenciaCentroDto(
+                            centroId, ReglaBloqueoDeAcceso.MesesDeVigenciaQueRigen(c.Tipo.VigenciaMeses, periodicidad), periodicidad);
                     })])
             })
             .OrderBy(c => c.Dto.Grupo)
