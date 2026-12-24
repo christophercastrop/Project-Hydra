@@ -164,12 +164,14 @@ public partial class InicioGen2Tests
         var pendiente = new TaskCompletionSource<InicioInboundDto?>();
         mediador.InicioInboundPendiente = pendiente.Task;
 
-        Renderizar(mediador);
-        var bloque = Render<TrabajoDeHoyObservado>();
+        // En el sitio del bloque del Inicio, no además: la consulta pendiente retiene la puerta que otro bloque pediría.
+        ComponentFactories.Add<TrabajoDeHoy>(() => new TrabajoDeHoyObservado());
+
+        var bloque = Renderizar(mediador).FindComponent<TrabajoDeHoy>();
 
         bloque.FindAll("ol > li").Should().HaveCount(4);
         bloque.FindAll("[data-cifra]").Should().BeEmpty();
-        var inicio = bloque.Instance.Inicio;
+        var inicio = bloque.Instance.Should().BeOfType<TrabajoDeHoyObservado>().Which.Inicio;
         var token = mediador.TokenInicioInbound;
         token.IsCancellationRequested.Should().BeFalse();
         await DisposeComponentsAsync();

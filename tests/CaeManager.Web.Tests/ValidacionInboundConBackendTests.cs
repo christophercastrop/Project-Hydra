@@ -2083,9 +2083,9 @@ public class ValidacionInboundConBackendTests : BunitContext
         await _mediador.InicioLectura;
         try
         {
-            await Teclear("j");
+            await Teclear(cut, "j");
             navegacion.Uri.Should().Be(antes, "se perdería el texto escrito");
-            cut.FindAll("button").Single(b => b.TextContent.Trim() == "Siguiente (J)").HasAttribute("disabled").Should().BeTrue();
+            cut.FindAll("button").Select(b => b.TextContent.Trim()).Should().NotContain("Siguiente (J)", "no hay documento a la vista");
         }
         finally
         {
@@ -2094,10 +2094,80 @@ public class ValidacionInboundConBackendTests : BunitContext
         }
 
         cut.Find("textarea").GetAttribute("value").Should().Be("Revisa la segunda página.");
-        await Teclear("j");
+        await Teclear(cut, "j");
         navegacion.Uri.Should().EndWith(ids[1].ToString(), "recuperado el borrador, los atajos vuelven");
+    }
 
-        Task Teclear(string tecla) => cut.InvokeAsync(() => cut.FindComponent<AtajosValidacion>().Instance.RecibirAtajo(tecla));
+    private static Task Teclear(IRenderedComponent<ValidacionDocumento> cut, string tecla) =>
+        cut.InvokeAsync(() => cut.FindComponent<AtajosValidacion>().Instance.RecibirAtajo(tecla));
+
+    /// <summary>Un rechazo que choca, con el borrador ya recuperado y el navegador sin contestar a la petición de foco.</summary>
+    private async Task<(IRenderedComponent<ValidacionDocumento> Cut, JSRuntimeInvocationHandler Foco, Task Decision)>
+        BorradorRecuperadoSinFoco(Guid id)
+    {
+        var modulo = JSInterop.SetupModule("./js/atajos-validacion-inbound.js");
+        var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, id));
+        Pulsar(cut, "Rechazar documento");
+        await Elegir(cut, "Datos erróneos");
+        cut.Find("textarea").Input("Revisa la segunda página.");
+        var pedido = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var foco = modulo.SetupVoid("enfocarAlFinal", _ => pedido.TrySetResult() || pedido.Task.IsCompleted);
+        _mediador.Respuesta = Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
+
+        var decision = PulsarYEsperar(cut, "Rechazar documento");
+        await pedido.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        return (cut, foco, decision);
+    }
+
+    [Fact]
+    public async Task Hasta_que_el_foco_vuelve_al_borrador_ni_se_pasa_de_documento_ni_se_repite_el_rechazo()
+    {
+        var ids = PrepararEmpate(2);
+        var navegacion = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
+        var antes = navegacion.Uri;
+        var (cut, foco, decision) = await BorradorRecuperadoSinFoco(ids[0]);
+        try
+        {
+            var siguiente = cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Siguiente (J)"));
+            siguiente.Instance.Deshabilitado.Should().BeTrue();
+            await cut.InvokeAsync(() => siguiente.Instance.OnClick.InvokeAsync());
+            navegacion.Uri.Should().Be(antes, "se perdería el texto escrito");
+            await Teclear(cut, "r");
+            _mediador.Comandos.Should().ContainSingle("la erre era del texto, no otro rechazo");
+        }
+        finally
+        {
+            foco.SetVoidResult();
+            await decision;
+        }
+
+        cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Siguiente (J)")).Instance.Deshabilitado.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Un_segundo_conflicto_sigue_protegido_cuando_acaba_de_recuperarse_el_primero()
+    {
+        var ids = PrepararEmpate(2);
+        var navegacion = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
+        var antes = navegacion.Uri;
+        var (cut, foco, primera) = await BorradorRecuperadoSinFoco(ids[0]);
+        var espera = _mediador.RetenerLectura();
+        var segunda = PulsarYEsperar(cut, "Rechazar documento");
+        await _mediador.InicioLectura;
+        try
+        {
+            foco.SetVoidResult();
+            await primera;
+            await Teclear(cut, "j");
+            navegacion.Uri.Should().Be(antes, "el segundo borrador aún no ha vuelto");
+        }
+        finally
+        {
+            espera.TrySetResult();
+            await segunda;
+        }
+
+        cut.Find("textarea").GetAttribute("value").Should().Be("Revisa la segunda página.");
     }
 
     [Fact]

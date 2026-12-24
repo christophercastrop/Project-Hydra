@@ -16,10 +16,13 @@ internal sealed class PersonaEnCentroFalsa : IPersonaEnCentroPorValidar
     public PersonaEnCentro? Respuesta { get; set; } = PersonaEnCentro.Desconocida;
     public List<(string? Centro, string? Trabajador)> Peticiones { get; } = [];
 
-    public Task<PersonaEnCentro?> ResolverAsync(string? centro, string? trabajador, CancellationToken cancellationToken = default)
+    public TaskCompletionSource? Espera { get; set; }
+
+    public async Task<PersonaEnCentro?> ResolverAsync(string? centro, string? trabajador, CancellationToken cancellationToken = default)
     {
         Peticiones.Add((centro, trabajador));
-        return Task.FromResult(Respuesta);
+        if (Espera is { } espera) await espera.Task.WaitAsync(cancellationToken);
+        return Respuesta;
     }
 }
 
@@ -313,6 +316,31 @@ public partial class ValidacionInboundTests
         await cut.Find("[data-filtro-persona] button").ClickAsync(new());
 
         Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith("/inbound/validacion");
+        cut.Markup.Should().Contain("Luis Gil");
+        cut.FindAll("[data-filtro-persona]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Buscar_mientras_se_averigua_de_quien_se_trata_no_deja_la_cola_entera()
+    {
+        Personas.Respuesta = new PersonaEnCentro(Filtro(false), "Ana Pérez", "Planta Norte");
+        var cut = ColaDeLaPersona(
+            DeTrabajador(IdA, "Ana Pérez", Persona, ContratoAqui), DeTrabajador(IdC, "Ana Ruiz", OtraPersona, ContratoAqui));
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        var direccion = navegacion.Uri;
+        await cut.Find("[data-filtro-persona] button").ClickAsync(new());
+        cut.Markup.Should().Contain("Ana Ruiz");
+        Personas.Espera = new();
+        await cut.InvokeAsync(() => navegacion.NavigateTo(direccion));
+        Personas.Peticiones.Should().HaveCount(2, "se ha vuelto a la dirección de la persona");
+
+        var buscar = cut.InvokeAsync(() => cut.FindComponent<BarraFiltros>().Instance.BusquedaChanged.InvokeAsync("ana"));
+        Personas.Espera.SetResult();
+        await buscar;
+
+        cut.Markup.Should().Contain("Ana Pérez").And.NotContain("Ana Ruiz");
+        cut.FindAll("[data-filtro-persona]").Should().ContainSingle();
+        cut.FindComponent<BarraFiltros>().Instance.Busqueda.Should().Be("ana");
     }
 
     [Fact]
