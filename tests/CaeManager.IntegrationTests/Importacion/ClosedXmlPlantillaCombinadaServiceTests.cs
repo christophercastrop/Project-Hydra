@@ -252,6 +252,151 @@ public class ClosedXmlPlantillaCombinadaServiceTests
         omitido.Motivo.Should().Contain("No se encontró el Cliente");
     }
 
+    /// <summary>En las cuatro hojas, la fila en blanco se salta sin decir nada, la que trae datos sin nombre se omite con su motivo y lo de debajo se lee.</summary>
+    [Fact]
+    public async Task Cada_hoja_se_lee_mas_alla_de_una_fila_en_blanco_y_omite_la_que_no_trae_nombre()
+    {
+        var libro = NuevoLibroBase();
+        EscribirClienteValido(libro, fila: 2, "Cliente Norte S.A.");
+        libro.Worksheets.Worksheet("Clientes").Cell(3, 1).Value = "   ";
+        libro.Worksheets.Worksheet("Clientes").Cell(4, 2).Value = "P1234567D";
+        EscribirClienteValido(libro, fila: 5, "Cliente Sur S.A.");
+        libro.Worksheets.Worksheet("Clientes").Cell(5, 2).Value = "A58818501";
+
+        EscribirEmpresaValida(libro, fila: 2, "Empresa Sur S.L.");
+        libro.Worksheets.Worksheet("Empresas").Cell(4, 2).Value = "Cliente Norte S.A.";
+        EscribirEmpresaValida(libro, fila: 5, "Empresa Este S.L.");
+
+        EscribirCentro(libro, fila: 2, "Planta Norte");
+        EscribirCentro(libro, fila: 4, nombre: null);
+        EscribirCentro(libro, fila: 5, "Planta Sur");
+
+        EscribirTrabajador(libro, fila: 2, DniValido);
+        libro.Worksheets.Worksheet("Trabajadores").Cell(4, 3).Value = "11111111H";
+        EscribirTrabajador(libro, fila: 5, "99999999R");
+
+        var plan = await AnalizarAsync(libro);
+
+        plan.Clientes.Select(c => c.Fila).Should().Equal(2, 5);
+        plan.Empresas.Select(e => e.Fila).Should().Equal(2, 5);
+        plan.Centros.Select(c => c.Fila).Should().Equal(2, 5);
+        plan.Trabajadores.Select(t => t.Fila).Should().Equal(2, 5);
+        plan.Omitidos.Select(o => (o.Hoja, o.Fila)).Should().Equal(("Clientes", 4), ("Empresas", 4), ("Centros", 4), ("Trabajadores", 4));
+        plan.Omitidos.Should().OnlyContain(o => o.Motivo.StartsWith("Falta") && o.Descripcion.Length > 0);
+    }
+
+    /// <summary>
+    /// Un campo que no cabe omite su fila con un motivo que lo nombra, y la fila siguiente entra: también cuando repite la
+    /// clave de la omitida, que no llegó a ocuparla.
+    /// </summary>
+    [Theory]
+    [InlineData("Clientes", 1, "Razón social", 200)]
+    [InlineData("Empresas", 1, "Razón social", 200)]
+    [InlineData("Centros", 1, "Nombre", 200)]
+    [InlineData("Centros", 4, "Código", 50)]
+    [InlineData("Centros", 5, "Dirección", 300)]
+    [InlineData("Centros", 6, "Contacto", 500)]
+    [InlineData("Trabajadores", 1, "Nombre", 100)]
+    [InlineData("Trabajadores", 2, "Apellidos", 150)]
+    [InlineData("Trabajadores", 6, "Email", 200)]
+    public async Task Un_campo_demasiado_largo_omite_solo_su_fila_y_nombra_el_campo(string hoja, int columna, string campo, int maximo)
+    {
+        var libro = NuevoLibroBase();
+        EscribirClienteValido(libro, fila: 2, "Cliente Norte S.A.");
+        EscribirEmpresaValida(libro, fila: 2, "Empresa Sur S.L.");
+        if (hoja == "Clientes") EscribirClienteValido(libro, fila: 4, "Cliente Norte S.A.");
+        libro.Worksheets.Worksheet("Clientes").Cell(hoja == "Clientes" ? 2 : 9, 2).Value = hoja == "Clientes" ? "B12345674" : Blank.Value;
+        if (hoja == "Empresas") EscribirEmpresaValida(libro, fila: 4, "Empresa Sur S.L.");
+        if (hoja == "Centros") { EscribirCentro(libro, 2, "Planta Norte"); EscribirCentro(libro, 4, "Planta Norte"); }
+        if (hoja == "Trabajadores") { EscribirTrabajador(libro, 2, DniValido); EscribirTrabajador(libro, 4, DniValido); }
+        libro.Worksheets.Worksheet(hoja).Cell(2, columna).Value = new string('A', maximo + 1);
+
+        var plan = await AnalizarAsync(libro);
+
+        var omitido = plan.Omitidos.Should().ContainSingle().Subject;
+        (omitido.Hoja, omitido.Fila).Should().Be((hoja, 2));
+        omitido.Motivo.Should().Be($"«{campo}» supera los {maximo} caracteres permitidos.");
+        omitido.Descripcion.Length.Should().BeLessThan(200);
+        IEnumerable<int> filas = hoja switch
+        {
+            "Clientes" => plan.Clientes.Select(c => c.Fila),
+            "Empresas" => plan.Empresas.Select(e => e.Fila),
+            "Centros" => plan.Centros.Select(c => c.Fila),
+            _ => plan.Trabajadores.Select(t => t.Fila),
+        };
+        filas.Should().Equal(4);
+    }
+
+    [Fact]
+    public async Task Un_campo_con_la_longitud_maxima_exacta_se_importa()
+    {
+        var libro = NuevoLibroBase();
+        EscribirClienteValido(libro, fila: 2, "Cliente Norte S.A.");
+        EscribirEmpresaValida(libro, fila: 2, "Empresa Sur S.L.");
+        EscribirCentro(libro, 2, "Planta Norte");
+        libro.Worksheets.Worksheet("Centros").Cell(2, 5).Value = new string('A', 300);
+
+        var plan = await AnalizarAsync(libro);
+
+        plan.Omitidos.Should().BeEmpty();
+        plan.Centros.Should().ContainSingle();
+    }
+
+    /// <summary>El plan lleva los Clientes citados que no se encontraron, y el aviso dice lo que eso cambia con «Reemplazar».</summary>
+    [Fact]
+    public async Task Un_Cliente_citado_que_no_se_encuentra_viaja_como_descartado_y_el_aviso_dice_que_no_se_cierra_nada()
+    {
+        var libro = NuevoLibroBase();
+        EscribirClienteValido(libro, fila: 2, "Cliente Norte S.A.");
+        EscribirEmpresaValida(libro, fila: 2, "Empresa Sur S.L.");
+        libro.Worksheets.Worksheet("Empresas").Cell(2, 2).Value = "Cliente Norte S.A.;Cliente Nrote S.A.";
+        var empresas = new EmpresasQueryContextFalso();
+        empresas.ListaEmpresas.Add(new Empresa("Empresa Sur S.L."));
+
+        var plan = await AnalizarAsync(libro, empresas);
+
+        var empresa = plan.Empresas.Should().ContainSingle().Subject;
+        empresa.ClientesAsociados.Should().Equal("Cliente Norte S.A.");
+        empresa.ClientesDescartados.Should().Equal("Cliente Nrote S.A.");
+        plan.Omitidos.Should().BeEmpty();
+        plan.Advertencias.Should().ContainSingle().Which.Motivo.Should()
+            .Contain("se omitió esta asociación").And.Contain("Con «Reemplazar» no se cerrará ninguna");
+    }
+
+    /// <summary>
+    /// La segunda fila de una misma Empresa se omite por duplicada, pero los Clientes que cita siguen en el archivo: no
+    /// pueden contar como quitados. Si no cita ninguno distinto, no cambia nada.
+    /// </summary>
+    [Theory]
+    [InlineData("Cliente Sur S.A.", new[] { "Cliente Sur S.A." })]
+    [InlineData("Cliente Norte S.A.", new string[0])]
+    public async Task Los_Clientes_de_una_fila_de_Empresa_duplicada_viajan_como_descartados(string citados, string[] descartados)
+    {
+        var libro = NuevoLibroBase();
+        EscribirClienteValido(libro, fila: 2, "Cliente Norte S.A.");
+        EscribirClienteValido(libro, fila: 3, "Cliente Sur S.A.");
+        libro.Worksheets.Worksheet("Clientes").Cell(3, 2).Value = "A58818501";
+        EscribirEmpresaValida(libro, fila: 2, "Empresa Sur S.L.");
+        libro.Worksheets.Worksheet("Empresas").Cell(2, 2).Value = "Cliente Norte S.A.";
+        EscribirEmpresaValida(libro, fila: 3, "EMPRESA SUR S.L.");
+        libro.Worksheets.Worksheet("Empresas").Cell(3, 2).Value = citados;
+
+        var plan = await AnalizarAsync(libro);
+
+        var empresa = plan.Empresas.Should().ContainSingle().Subject;
+        empresa.ClientesAsociados.Should().Equal("Cliente Norte S.A.");
+        empresa.ClientesDescartados.Should().Equal(descartados);
+        plan.Omitidos.Should().ContainSingle().Which.Motivo.Should().Contain("Razón social duplicada");
+    }
+
+    private static void EscribirCentro(XLWorkbook libro, int fila, string? nombre)
+    {
+        var hoja = libro.Worksheets.Worksheet("Centros");
+        if (nombre is not null) hoja.Cell(fila, 1).Value = nombre;
+        hoja.Cell(fila, 2).Value = "Cliente Norte S.A.";
+        hoja.Cell(fila, 3).Value = "Empresa Sur S.L.";
+    }
+
     private static void EscribirClienteValido(XLWorkbook libro, int fila, string razonSocial)
     {
         var hoja = libro.Worksheets.Worksheet("Clientes");
