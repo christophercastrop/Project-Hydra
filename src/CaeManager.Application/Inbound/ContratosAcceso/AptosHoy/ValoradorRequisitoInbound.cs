@@ -797,7 +797,7 @@ internal static class ValoradorRequisitoInbound
     private static bool VigenteSinTolerancia(DateOnly? vencimiento, DateOnly hoy) =>
         vencimiento is not { } dia || hoy.DayNumber <= dia.DayNumber;
 
-    private static readonly Expression<Func<EvidenciaInbound, bool>> NoAptoEnConsulta =
+    internal static readonly Expression<Func<EvidenciaInbound, bool>> NoAptoEnConsulta =
         e => e.SoloConclusionAptitud && e.ConclusionAptitud == ConclusionAptitud.NoApto;
 
     /// <summary>La misma pregunta que <see cref="NoAptoEnConsulta"/>, sobre una evidencia ya leída.</summary>

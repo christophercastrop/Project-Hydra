@@ -6,9 +6,9 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 /// <summary>
 /// Copia de lectura de una evidencia con solo las columnas de <see cref="IEvidenciaValorable"/>. El historial de un Centro puede
 /// tener decenas de miles de evidencias, y todas cuentan: un rechazo o una versión relevada cambian el resultado, así que se
-/// acotan las columnas y no las filas.
+/// acotan las columnas y no las filas. Es una clase, como la entidad: se compara por referencia y su texto no enumera los datos.
 /// </summary>
-internal sealed record EvidenciaValorable : IEvidenciaValorable
+internal sealed class EvidenciaValorable : IEvidenciaValorable
 {
     public required Guid Id { get; init; }
     public required Guid TenantId { get; init; }
