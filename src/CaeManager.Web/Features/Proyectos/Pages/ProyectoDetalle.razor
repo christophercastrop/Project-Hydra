@@ -179,21 +179,21 @@
                             }
                             @if (!_cargandoRequisitosEvento)
                             {
-                            <SoloConEscritura>
-                                <CampoSelect Etiqueta="@Textos["EtiquetaAnadirRequisito"]" Valor="@_tipoDocumentoAAnadir" ValorChanged="v => _tipoDocumentoAAnadir = v">
-                                    <option value="">@Textos["OpcionElegirTipoDocumento"]</option>
-                                    @foreach (var tipo in TiposDocumentoAnadibles)
+                                <SoloConEscritura>
+                                    <CampoSelect Etiqueta="@Textos["EtiquetaAnadirRequisito"]" Valor="@_tipoDocumentoAAnadir" ValorChanged="v => _tipoDocumentoAAnadir = v">
+                                        <option value="">@Textos["OpcionElegirTipoDocumento"]</option>
+                                        @foreach (var tipo in TiposDocumentoAnadibles)
+                                        {
+                                            <option value="@tipo.Id">@tipo.Nombre</option>
+                                        }
+                                    </CampoSelect>
+                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_guardandoRequisito" OnClick="AnadirRequisitoEventoAsync">@Textos["AccionAnadirRequisito"]</Boton>
+                                    @if (_requisitosEvento.Count > 0)
                                     {
-                                        <option value="@tipo.Id">@tipo.Nombre</option>
+                                        <CampoTexto Etiqueta="@Textos["EtiquetaNombrePlantilla"]" Valor="@_nombrePlantilla" ValorChanged="v => _nombrePlantilla = v" />
+                                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_guardandoRequisito" OnClick="GuardarPlantillaRequisitosAsync">@Textos["AccionGuardarPlantilla"]</Boton>
                                     }
-                                </CampoSelect>
-                                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_guardandoRequisito" OnClick="AnadirRequisitoEventoAsync">@Textos["AccionAnadirRequisito"]</Boton>
-                                @if (_requisitosEvento.Count > 0)
-                                {
-                                    <CampoTexto Etiqueta="@Textos["EtiquetaNombrePlantilla"]" Valor="@_nombrePlantilla" ValorChanged="v => _nombrePlantilla = v" />
-                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_guardandoRequisito" OnClick="GuardarPlantillaRequisitosAsync">@Textos["AccionGuardarPlantilla"]</Boton>
-                                }
-                            </SoloConEscritura>
+                                </SoloConEscritura>
                             }
                         </Tarjeta>
                     }
