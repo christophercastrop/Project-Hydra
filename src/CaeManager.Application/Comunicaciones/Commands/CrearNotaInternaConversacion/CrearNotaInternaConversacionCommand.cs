@@ -4,7 +4,6 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using FluentValidation;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Comunicaciones.Commands.CrearNotaInternaConversacion;
 
@@ -36,44 +35,38 @@ public class CrearNotaInternaConversacionCommandValidator : AbstractValidator<Cr
 /// escalón de <b>alcance</b>: solo sobre un hilo que el usuario puede ver, con el
 /// mismo criterio que responderlo (<see cref="AlcanceDatosServiceExtensions.ConversacionVisibleAsync"/>).
 ///
+/// Las delegaciones y asignaciones que dan el acceso se retienen hasta confirmar (<see cref="EscrituraConVisibilidad"/>): si
+/// alguna se retira antes y sin ella no se alcanza la conversación, la nota no se guarda; si la nota va primero, la retirada
+/// espera a que se confirme.
+///
 /// La conversación se relee (<see cref="AlcanceDeMensajesDeConversacion.CargarActualAsync"/>): la nota no
 /// la modifica, así que una copia antigua del circuito no es un conflicto. Su versión sí se compara al
 /// guardar, sin renovarla: si otra persona la reasigna mientras tanto, la nota no se guarda.
 /// </summary>
 public class CrearNotaInternaConversacionCommandHandler(
-    IConversacionRepository conversaciones,
+    EscrituraConVisibilidad escritura,
     INotaInternaConversacionRepository repositorio,
-    IAlcanceDatosService alcanceDatos,
     ICurrentUserService currentUserService,
-    IUnitOfWork unitOfWork,
-    IDescarteCambiosPendientes descarteCambios)
+    IUnitOfWork unitOfWork)
     : IRequestHandler<CrearNotaInternaConversacionCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(CrearNotaInternaConversacionCommand request, CancellationToken cancellationToken)
     {
-        var carga = await alcanceDatos.CargarActualAsync(
-            conversaciones, request.ConversacionId,
-            Error.Crear("Conversacion.NoEncontrada", "No encontramos esta conversación."), cancellationToken);
-        if (carga.EsFallido)
-            return Result.Fallo<Guid>(carga.Error);
+        var notaId = Guid.Empty;
+        var resultado = await escritura.EjecutarAsync(
+            [request.ConversacionId], Error.Crear("Conversacion.NoEncontrada", "No encontramos esta conversación."),
+            async (_, dentro) =>
+            {
+                if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } autorId)
+                    return Result.Fallo(Error.Crear("NotaInterna.SinAutor", "No pudimos identificar al autor de la nota."));
 
-        if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } autorId)
-            return Result.Fallo<Guid>(Error.Crear("NotaInterna.SinAutor", "No pudimos identificar al autor de la nota."));
+                var nota = new NotaInternaConversacion(request.ConversacionId, autorId, request.Texto, DateTime.UtcNow);
+                repositorio.Agregar(nota);
+                await unitOfWork.SaveChangesAsync(dentro);
+                notaId = nota.Id;
+                return Result.Exito();
+            }, cancellationToken);
 
-        var nota = new NotaInternaConversacion(request.ConversacionId, autorId, request.Texto, DateTime.UtcNow);
-        repositorio.Agregar(nota);
-        conversaciones.ExigirMismaVersionAlGuardar(carga.Valor);
-        try
-        {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException)
-        {
-            // La nota no puede quedar pendiente: el siguiente comando del circuito la guardaría.
-            descarteCambios.DescartarCambiosPendientes();
-            throw;
-        }
-
-        return Result.Exito(nota.Id);
+        return resultado.EsExitoso ? Result.Exito(notaId) : Result.Fallo<Guid>(resultado.Error);
     }
 }

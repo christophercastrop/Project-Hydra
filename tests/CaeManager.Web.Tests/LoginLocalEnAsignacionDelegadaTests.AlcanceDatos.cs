@@ -57,6 +57,37 @@ public partial class LoginLocalEnAsignacionDelegadaTests
         }
     }
 
+    /// <summary>
+    /// El bloqueo del acceso retiene el equipo de la cuenta que lo tomó. Dentro del marco, el ámbito efectivo de esa cuenta
+    /// se acota a lo retenido; el de otro Coordinador CAE que se resuelva en el mismo flujo conserva su equipo entero.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_equipo_bloqueado_solo_acota_a_la_cuenta_que_tomo_el_bloqueo(bool loTomoOtraCuenta)
+    {
+        var clienteEmpresarialId = Guid.NewGuid();
+        using var escenario = await Escenario.CrearAsync(Roles.GestorCae, Roles.CoordinadorCae, esSso: true);
+        await escenario.AplicarMiddlewareAsync();
+        var tenantActual = new TenantActualAmbiental { TenantId = escenario.TenantVisitado };
+        var gestorDelEquipo = Guid.NewGuid();
+        var ahora = DateTime.UtcNow;
+        var operacion = AsignacionOperacion.Externa(escenario.TenantVisitado, escenario.TenantOrigen,
+            ServicioCae.Outbound, AmbitoAsignacion.DeRelacionCliente(clienteEmpresarialId), ahora.AddHours(-1), null, ahora);
+        var cartera = AsignacionCartera.Externa(operacion, gestorDelEquipo, Roles.GestorCae,
+            AmbitoAsignacion.Universal, ahora.AddHours(-1), null, ahora);
+        await using var db = new ContextoDeCarteras(escenario, tenantActual, [operacion], [cartera],
+            [new ApplicationUser { Id = gestorDelEquipo, CoordinadorUsuarioId = escenario.Usuario }]);
+        var alcance = new AlcanceDatosService(db, escenario.Servicio, tenantActual, new SesionPrivilegiadaAusente());
+        // El Gestor CAE del equipo no está entre las cuentas retenidas.
+        var equipo = new EquipoBloqueado(loTomoOtraCuenta ? Guid.NewGuid() : escenario.Usuario, new HashSet<Guid>());
+
+        using (AmbitoEquipoBloqueado.Fijar(equipo))
+            (await alcance.ObtenerClienteIdsVisiblesAsync()).Should().Equal(loTomoOtraCuenta ? [clienteEmpresarialId] : []);
+
+        equipo.HayIncorporaciones.Should().Be(!loTomoOtraCuenta);
+    }
+
     [Theory]
     [InlineData(Roles.Cliente)]
     [InlineData("")]
