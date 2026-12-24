@@ -76,7 +76,7 @@ public interface IConversacionRepository
 
     /// <summary>
     /// Como <see cref="BloquearSiConservaTitularAsync"/>, sea de quien sea y aunque esté cerrada: para un mensaje que ya ha salido
-    /// de esa misma conversación. False si no se ve desde este contexto. Se lee después: la copia que ya estuviera cargada no
+    /// de esa misma conversación, o de otra que se vinculó a ella mientras salía. False si no se ve desde este contexto. Se lee después: la copia que ya estuviera cargada no
     /// recibe la versión nueva. Exige una transacción abierta.
     /// </summary>
     Task<bool> BloquearYRenovarVersionAsync(Guid conversacionId, CancellationToken cancellationToken = default);

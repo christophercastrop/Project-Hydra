@@ -58,7 +58,7 @@
     <value>Total vencidas</value>
   </data>
   <data name="ExcelColumnaTotalProximas" xml:space="preserve">
-    <value>Total próximas</value>
+    <value>Total por vencer</value>
   </data>
   <data name="TituloPagina" xml:space="preserve">
     <value>Subcontratas</value>
@@ -130,13 +130,13 @@
     <value>{0} documentos vencidos</value>
   </data>
   <data name="RecuentoDocumentosProximosUno" xml:space="preserve">
-    <value>1 documento próximo a vencer</value>
+    <value>1 documento por vencer</value>
   </data>
   <data name="RecuentoDocumentosProximosVarios" xml:space="preserve">
-    <value>{0} documentos próximos a vencer</value>
+    <value>{0} documentos por vencer</value>
   </data>
   <data name="AriaRecuentoDocumentosProximosVarios" xml:space="preserve">
-    <value>{0} documentos próximos a vencer</value>
+    <value>{0} documentos por vencer</value>
   </data>
   <data name="AriaAvisoUnUrgenteEnProximos" xml:space="preserve">
     <value>1 urgente</value>
@@ -256,7 +256,7 @@
     <value>Alta</value>
   </data>
   <data name="AriaListaIncidencias" xml:space="preserve">
-    <value>Documentos vencidos y próximos a vencer de sus trabajadores</value>
+    <value>Documentos vencidos y por vencer de sus trabajadores</value>
   </data>
   <data name="PestanaInformacion" xml:space="preserve">
     <value>Información</value>
@@ -289,13 +289,13 @@
     <value>Documentos exigidos a {0}</value>
   </data>
   <data name="RecuentoDocumentosUrgentesUno" xml:space="preserve">
-    <value>1 documento urgente</value>
+    <value>1 documento por vencer (urgente)</value>
   </data>
   <data name="RecuentoDocumentosUrgentesVarios" xml:space="preserve">
-    <value>{0} documentos urgentes</value>
+    <value>{0} documentos por vencer (urgente)</value>
   </data>
   <data name="AriaRecuentoDocumentosUrgentesVarios" xml:space="preserve">
-    <value>{0} documentos urgentes</value>
+    <value>{0} documentos por vencer (urgente)</value>
   </data>
   <data name="BotonDetalles" xml:space="preserve">
     <value>Detalles</value>
@@ -868,7 +868,7 @@
     <value>Editar (e)</value>
   </data>
   <data name="ErrorCargaIncidenciasTitulo" xml:space="preserve">
-    <value>No se pudieron leer los vencidos y próximos de sus trabajadores</value>
+    <value>No se pudieron leer los documentos vencidos y por vencer de sus trabajadores</value>
   </data>
   <data name="ErrorCargaIncidenciasDescripcion" xml:space="preserve">
     <value>No significa que no haya ninguno. Consulta la pestaña Trabajadores o vuelve a abrir la ficha.</value>

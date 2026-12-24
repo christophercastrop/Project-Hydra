@@ -699,6 +699,23 @@
     outline-offset: -2px;
 }
 
+/* Botón que abre la fila con teclado (las dos filas de la lista): sin aspecto de botón, con foco visible. */
+.bandeja-lista ::deep .fila-abrir {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.bandeja-lista ::deep .fila-abrir:focus-visible {
+    outline: 2px solid var(--color-primary-500);
+    outline-offset: 3px;
+    border-radius: var(--radius-sm);
+}
+
 .bandeja-lista ::deep .bandeja-fila-esperando:not(.bandeja-fila-activa) {
     border-left-color: var(--color-warning-500);
 }

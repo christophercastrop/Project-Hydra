@@ -68,6 +68,20 @@ public class MotivosRevisionIaTests
         revision.Motivo.Should().StartWith(MotivosRevisionIa.CertificadoEnNegativo).And.Contain(discrepancia);
     }
 
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public void Un_reproceso_con_otra_emision_retira_el_vencimiento_leido_con_la_anterior(int dias, bool seConserva)
+    {
+        var emision = new DateOnly(2026, 8, 4);
+        var vencimiento = emision.AddMonths(6);
+        var revision = RevisionIaDocumento.Crear(Guid.NewGuid(), 0, null, emision, vencimiento, null, "Sin firma");
+
+        revision.ActualizarLecturaOficial("Sin firma", emision.AddDays(dias));
+
+        revision.FechaVencimientoDetectada.Should().Be(seConserva ? vencimiento : null);
+    }
+
     [Fact]
     public void Un_reproceso_sin_alerta_sustituye_o_retira_la_fecha_y_respeta_la_revision_resuelta()
     {
@@ -95,6 +109,8 @@ public class MotivosRevisionIaTests
     [InlineData(MotivosRevisionIa.IdentidadFiscalAmbiguaEnLista)]
     [InlineData(MotivosRevisionIa.TitularNoCoincide)]
     [InlineData(MotivosRevisionIa.TitularNoLeido)]
+    [InlineData(MotivosRevisionIa.EmpleadorNoCoincide)]
+    [InlineData("[Empleador no coincide]")]
     [InlineData(MotivosRevisionIa.TipoNoCoincide)]
     [InlineData(MotivosRevisionIa.TipoNoLeido)]
     [InlineData(MotivosRevisionIa.FechaIntroducidaNoCoincide)]
@@ -145,6 +161,7 @@ public class MotivosRevisionIaTests
         "Lectura parcial: 26 página(s) sin leer; un «no apto», una restricción o un dato que figure solo en ellas no se habrá detectado",
         "El nombre leído en el documento no es el del Trabajador",
         "No se leyó en el documento el nombre de la persona a la que se refiere",
+        "El empleador leído no es el del Trabajador",
         "El tipo detectado no coincide con el nombre ni los alias del tipo de documento",
         "No se pudo determinar el tipo real del documento",
         "La fecha de emisión introducida no coincide con la detectada en el documento",

@@ -850,10 +850,10 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
 
     private string TextoCaducidad(EstadoDivisionPdf division, AsignacionTramo asignacion)
     {
-        if (asignacion.SinCaducidad)
-            return Textos["SinCaducidad"];
         if (division.Tipo(asignacion.TipoDocumentoId) is { VencimientoAutomatico: true })
             return Textos["CaducidadAutomaticaCorta"];
+        if (asignacion.SinCaducidad)
+            return Textos["SinCaducidad"];
         return asignacion.FechaCaducidad?.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) ?? Textos["SinFecha"];
     }
 

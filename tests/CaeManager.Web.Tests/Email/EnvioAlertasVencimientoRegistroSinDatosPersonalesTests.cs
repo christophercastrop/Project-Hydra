@@ -127,7 +127,7 @@ public class EnvioAlertasVencimientoRegistroSinDatosPersonalesTests
     private static EnvioAlertasVencimientoHostedService CrearServicio(RegistroCapturador registro, IEleccionLiderService? lider = null) =>
         new(new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             lider ?? new LiderQueLanza(new InvalidOperationException("sin uso")),
-            Options.Create(new AlertasPorCorreoOptions()), registro);
+            Options.Create(new AlertasPorCorreoOptions()), new RelojManual(), registro);
 
     private sealed class CorreoQueFalla(Error error) : IEmailService
     {
@@ -138,7 +138,7 @@ public class EnvioAlertasVencimientoRegistroSinDatosPersonalesTests
     }
 
     private sealed class ServicioConUnTenant(IServiceScopeFactory ambitos, RegistroCapturador registro, Guid tenantId)
-        : EnvioAlertasVencimientoHostedService(ambitos, new LiderQueEjecuta(), Options.Create(new AlertasPorCorreoOptions()), registro)
+        : EnvioAlertasVencimientoHostedService(ambitos, new LiderQueEjecuta(), Options.Create(new AlertasPorCorreoOptions()), new RelojManual(), registro)
     {
         protected override Task<List<Guid>> ObtenerTenantsActivosAsync(CancellationToken stoppingToken) =>
             Task.FromResult(new List<Guid> { tenantId });

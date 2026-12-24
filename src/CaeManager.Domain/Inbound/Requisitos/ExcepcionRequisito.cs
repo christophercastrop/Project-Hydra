@@ -22,12 +22,29 @@ namespace CaeManager.Domain.Inbound.Requisitos;
 /// Qué requisitos alcanzan a un contrato (las capas) lo resuelve <see cref="ResolucionRequisitosPorCapas"/> (B-15): un «No
 /// aplica» vigente quita a su sujeto, o a todos si no lo indica, el nivel del requisito al que apunta, y solo ese.
 /// </para>
+///
+/// <para>
+/// <b>Lo decidido en el alta del contrato (Chris, 2026-12-24).</b> Al dar de alta el contrato, dejar de exigir un requisito
+/// pide solo motivo y quién lo autoriza (<see cref="MarcarEnElAlta"/>): el cargo y el documento de respaldo quedan nulos
+/// hasta que alguien los complete con <see cref="Editar"/>. Fuera del alta siguen siendo obligatorios (D-23), y uno que ya
+/// los tiene no los pierde. Los requisitos N1 no se dejan de exigir por ninguna de las dos vías.
+/// </para>
 /// </summary>
 public sealed class ExcepcionRequisito : EntidadBase
 {
     public const int LongitudMaximaMotivo = 500;
 
     public const int LongitudMaximaAutorizador = 150;
+
+    /// <summary>
+    /// Lo que se guarda como cargo cuando no hay respaldo, con <see cref="Guid.Empty"/> como documento. Las columnas no admiten
+    /// nulo, para que una versión anterior de la aplicación pueda leer la fila.
+    /// </summary>
+    public const string CargoSinIndicar = "Sin indicar";
+
+    private string _autorizadoPorCargo = CargoSinIndicar;
+
+    private Guid? _documentoRespaldoId = Guid.Empty;
 
     public Guid ContratoAccesoId { get; private set; }
 
@@ -49,10 +66,14 @@ public sealed class ExcepcionRequisito : EntidadBase
 
     public string AutorizadoPorNombre { get; private set; } = string.Empty;
 
-    public string AutorizadoPorCargo { get; private set; } = string.Empty;
+    /// <summary>Nulo si no hay <see cref="DocumentoRespaldoId"/>.</summary>
+    public string? AutorizadoPorCargo => DocumentoRespaldoId is null ? null : _autorizadoPorCargo;
 
-    /// <summary>Documento de respaldo de quien autorizó la excepción, del mismo Tenant TCE (D-23: obligatorio).</summary>
-    public Guid DocumentoRespaldoId { get; private set; }
+    /// <summary>
+    /// Documento de respaldo de quien autorizó la excepción, del mismo Tenant TCE (D-23). Nulo solo en la decidida al dar de
+    /// alta el contrato y aún sin completar.
+    /// </summary>
+    public Guid? DocumentoRespaldoId => _documentoRespaldoId == Guid.Empty ? null : _documentoRespaldoId;
 
     public Guid MarcadoPorUsuarioId { get; private set; }
 
@@ -70,6 +91,29 @@ public sealed class ExcepcionRequisito : EntidadBase
         string autorizadoPorCargo, Guid documentoRespaldoId, Guid marcadoPorUsuarioId, DateOnly vigenteDesde,
         DateOnly? vigenteHasta, DateOnly hoy)
     {
+        var excepcion = Nueva(contratoAccesoId, requisito, sujetoId, marcadoPorUsuarioId, vigenteDesde, hoy);
+        excepcion.Aplicar(motivo, autorizadoPorNombre, autorizadoPorCargo, documentoRespaldoId, vigenteDesde, vigenteHasta, hoy,
+            exigeRespaldo: true);
+        return excepcion;
+    }
+
+    /// <summary>
+    /// La que se decide al dar de alta el contrato: para todos los sujetos del requisito, desde hoy, con motivo y quién lo
+    /// autoriza. Sin cargo ni documento de respaldo.
+    /// </summary>
+    public static ExcepcionRequisito MarcarEnElAlta(
+        Guid contratoAccesoId, RequisitoPlantilla requisito, string motivo, string autorizadoPorNombre, Guid marcadoPorUsuarioId,
+        DateOnly? vigenteHasta, DateOnly hoy)
+    {
+        var excepcion = Nueva(contratoAccesoId, requisito, sujetoId: null, marcadoPorUsuarioId, hoy, hoy);
+        excepcion.Aplicar(motivo, autorizadoPorNombre, null, null, hoy, vigenteHasta, hoy, exigeRespaldo: false);
+        return excepcion;
+    }
+
+    private static ExcepcionRequisito Nueva(
+        Guid contratoAccesoId, RequisitoPlantilla requisito, Guid? sujetoId, Guid marcadoPorUsuarioId, DateOnly vigenteDesde,
+        DateOnly hoy)
+    {
         ArgumentNullException.ThrowIfNull(requisito);
         if (contratoAccesoId == Guid.Empty)
             throw new ArgumentException("El «No aplica» es de un contrato de acceso.", nameof(contratoAccesoId));
@@ -84,7 +128,7 @@ public sealed class ExcepcionRequisito : EntidadBase
                 "El sujeto concreto es un Trabajador o un vehículo o máquina; en un requisito de Empresa no se indica.", nameof(sujetoId));
 
         ReglaNoAplicaRequisito.ValidarDesde(vigenteDesde, hoy);
-        var excepcion = new ExcepcionRequisito
+        return new ExcepcionRequisito
         {
             ContratoAccesoId = contratoAccesoId,
             RequisitoId = requisito.Id,
@@ -92,32 +136,35 @@ public sealed class ExcepcionRequisito : EntidadBase
             SujetoId = sujetoId,
             MarcadoPorUsuarioId = marcadoPorUsuarioId,
         };
-        excepcion.Aplicar(motivo, autorizadoPorNombre, autorizadoPorCargo, documentoRespaldoId, vigenteDesde, vigenteHasta, hoy);
-        return excepcion;
     }
 
-    /// <summary>Editar (D-23). Retirar es esto mismo con <paramref name="vigenteHasta"/> = <paramref name="hoy"/>.</summary>
+    /// <summary>
+    /// Editar (D-23). Retirar es esto mismo con <paramref name="vigenteHasta"/> = <paramref name="hoy"/>. El cargo y el documento
+    /// de respaldo solo pueden seguir vacíos, los dos, en la que se decidió al dar de alta el contrato y aún no los tiene.
+    /// </summary>
     public void Editar(
-        string motivo, string autorizadoPorNombre, string autorizadoPorCargo, Guid documentoRespaldoId, DateOnly vigenteDesde,
+        string motivo, string autorizadoPorNombre, string? autorizadoPorCargo, Guid? documentoRespaldoId, DateOnly vigenteDesde,
         DateOnly? vigenteHasta, DateOnly hoy)
     {
         if (VigenteHasta is { } fin && fin < hoy)
             throw new InvalidOperationException("Un «No aplica» vencido no se edita: se marca otro.");
         if (vigenteDesde != VigenteDesde)
             throw new ArgumentException("El «No aplica» conserva el día en que se marcó (Q11).", nameof(vigenteDesde));
-        Aplicar(motivo, autorizadoPorNombre, autorizadoPorCargo, documentoRespaldoId, vigenteDesde, vigenteHasta, hoy);
+        var sigueSinRespaldo = DocumentoRespaldoId is null && documentoRespaldoId is null && string.IsNullOrWhiteSpace(autorizadoPorCargo);
+        Aplicar(motivo, autorizadoPorNombre, autorizadoPorCargo, documentoRespaldoId, vigenteDesde, vigenteHasta, hoy,
+            exigeRespaldo: !sigueSinRespaldo);
     }
 
     public bool EstaVigente(DateOnly dia) => VigenteDesde <= dia && (VigenteHasta is null || dia <= VigenteHasta);
 
     private void Aplicar(
-        string motivo, string autorizadoPorNombre, string autorizadoPorCargo, Guid documentoRespaldoId, DateOnly vigenteDesde,
-        DateOnly? vigenteHasta, DateOnly hoy)
+        string motivo, string autorizadoPorNombre, string? autorizadoPorCargo, Guid? documentoRespaldoId, DateOnly vigenteDesde,
+        DateOnly? vigenteHasta, DateOnly hoy, bool exigeRespaldo)
     {
         var motivoLimpio = Obligatorio(motivo, LongitudMaximaMotivo, nameof(motivo), "el motivo");
         var nombre = Obligatorio(autorizadoPorNombre, LongitudMaximaAutorizador, nameof(autorizadoPorNombre), "quién lo autoriza");
-        var cargo = Obligatorio(autorizadoPorCargo, LongitudMaximaAutorizador, nameof(autorizadoPorCargo), "el cargo de quien lo autoriza");
-        if (documentoRespaldoId == Guid.Empty)
+        var cargo = !exigeRespaldo ? null : Obligatorio(autorizadoPorCargo, LongitudMaximaAutorizador, nameof(autorizadoPorCargo), "el cargo de quien lo autoriza");
+        if (exigeRespaldo && (documentoRespaldoId is null || documentoRespaldoId == Guid.Empty))
             throw new ArgumentException("El documento de respaldo es obligatorio (D-23).", nameof(documentoRespaldoId));
         if (vigenteHasta is { } hasta)
         {
@@ -129,8 +176,8 @@ public sealed class ExcepcionRequisito : EntidadBase
 
         Motivo = motivoLimpio;
         AutorizadoPorNombre = nombre;
-        AutorizadoPorCargo = cargo;
-        DocumentoRespaldoId = documentoRespaldoId;
+        _autorizadoPorCargo = cargo ?? CargoSinIndicar;
+        _documentoRespaldoId = documentoRespaldoId ?? Guid.Empty;
         VigenteDesde = vigenteDesde;
         VigenteHasta = vigenteHasta;
     }

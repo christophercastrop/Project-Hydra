@@ -319,7 +319,7 @@ public class ReportesGen2Tests : BunitContext
         mediador.Enviados.OfType<GenerarInformeVigenciaQuery>().Single()
             .Should().Be(new GenerarInformeVigenciaQuery(ClienteA, null, false));
         cut.FindAll(".metadato-hoja-informe").Select(Texto).Last()
-            .Should().Be($"Abarca: {NombreA} · todo el Cliente · solo vencidos y urgentes · 2 documentos");
+            .Should().Be($"Abarca: {NombreA} · todo el Cliente · solo vencidos y por vencer (urgente) · 2 documentos");
         Descargas(cut).Should().Contain($"/reportes/vigencia.pdf?clienteId={ClienteA}&incluirVigentes=false");
     }
 
@@ -706,7 +706,7 @@ public class ReportesGen2Tests : BunitContext
         await Generar(cut);
 
         cut.FindAll(".tabla-hoja-informe").Should().BeEmpty();
-        Texto(cut.Find(".vacio-hoja-informe")).Should().Be("Ningún documento vencido ni urgente con estos filtros.");
+        Texto(cut.Find(".vacio-hoja-informe")).Should().Be("Ningún documento vencido ni por vencer (urgente) con estos filtros.");
         cut.FindAll(".metadato-hoja-informe").Select(Texto).Last().Should().EndWith("· 0 documentos");
     }
 

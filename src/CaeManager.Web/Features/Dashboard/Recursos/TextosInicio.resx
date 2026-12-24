@@ -82,7 +82,7 @@
     <value>Documentos vencidos</value>
   </data>
   <data name="CarteraCifraUrgentes" xml:space="preserve">
-    <value>Documentos urgentes</value>
+    <value>Documentos por vencer (urgente)</value>
   </data>
   <data name="CarteraColumnaEmpresa" xml:space="preserve">
     <value>Empresa gestionada</value>
@@ -91,7 +91,7 @@
     <value>Vencidos</value>
   </data>
   <data name="CarteraColumnaUrgentes" xml:space="preserve">
-    <value>Urgentes</value>
+    <value>Por vencer (urgente)</value>
   </data>
   <data name="CarteraColumnaCumplimiento" xml:space="preserve">
     <value>Cumplimiento documental</value>

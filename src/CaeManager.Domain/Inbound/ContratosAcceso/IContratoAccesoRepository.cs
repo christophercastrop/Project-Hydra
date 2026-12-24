@@ -32,5 +32,13 @@ public interface IContratoAccesoRepository
 
     Task<ContratoAcceso?> ObtenerConParticipacionesPorIdAsync(Guid id, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Las filas abiertas de un contrato general, una por Empresa contratista, releídas con seguimiento y con sus participaciones.
+    /// Se llama con la vigencia del Centro bloqueada (<see cref="BloquearVigenciaDelCentroAsync"/>), que serializa las altas en el
+    /// contrato general con los cambios de sus fechas y condiciones. <paramref name="excepto"/> es la fila que ya se está editando.
+    /// </summary>
+    Task<IReadOnlyList<ContratoAcceso>> ReleerAbiertosDelGeneralAsync(
+        Guid contratoGeneralId, Guid? excepto = null, CancellationToken cancellationToken = default);
+
     void Agregar(ContratoAcceso contrato);
 }

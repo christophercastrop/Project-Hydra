@@ -1701,6 +1701,20 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         asignado.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(ResultadoAsignacionTec.LimiteDeLaEmpresa, "límite de Trabajadores de tu empresa")]
+    [InlineData(ResultadoAsignacionTec.LimiteDeLaSubcontratista, "límite de Trabajadores de una subcontratista")]
+    public void Drawer_si_no_caben_dice_que_limite_y_conserva_la_seleccion(ResultadoAsignacionTec resultado, string texto)
+    {
+        var cut = PintarDrawer(new AsignacionesDoble(null) { Resultado = resultado }, Detalle());
+
+        Marcar(cut, MarcosId);
+        Primario(cut).Click();
+
+        cut.Markup.Should().Contain("No se ha asignado a nadie").And.Contain(texto).And.NotContain("Incidencia al asignar");
+        cut.Find("[data-seleccionados]").TextContent.Should().Be("1 seleccionado");
+    }
+
     [Fact]
     public void Drawer_si_el_servicio_lanza_es_el_mismo_error()
     {
@@ -1828,6 +1842,13 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         (await Adaptador(new MediadorFijo(alAsignar: Result.Fallo<IReadOnlyList<Guid>>(Error.Crear("Otro.Fallo", "x"))))
             .AsignarAsync(ContratoId, CentroId, [MarcosId])).Should().Be(ResultadoAsignacionTec.Error);
     }
+
+    [Theory]
+    [InlineData(false, ResultadoAsignacionTec.LimiteDeLaEmpresa)]
+    [InlineData(true, ResultadoAsignacionTec.LimiteDeLaSubcontratista)]
+    public async Task El_adaptador_distingue_el_limite_que_se_supera(bool deSubcontratista, ResultadoAsignacionTec esperado) =>
+        (await Adaptador(new MediadorFijo(alAsignar: Result.Fallo<IReadOnlyList<Guid>>(DecisionesTenantTecErrores.LimiteAlcanzado(deSubcontratista))))
+            .AsignarAsync(ContratoId, CentroId, [MarcosId])).Should().Be(esperado);
 
     [Fact]
     public async Task El_adaptador_manda_el_Command_de_retirar_con_la_asignacion_y_dice_Hecho()

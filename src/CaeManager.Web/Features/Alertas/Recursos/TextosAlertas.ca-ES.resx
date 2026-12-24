@@ -127,10 +127,10 @@
     <value>Vençut</value>
   </data>
   <data name="FiltroEstadoUrgente" xml:space="preserve">
-    <value>Urgent</value>
+    <value>Per vèncer (urgent)</value>
   </data>
   <data name="FiltroEstadoProximo" xml:space="preserve">
-    <value>Pròxim</value>
+    <value>Per vèncer</value>
   </data>
   <data name="AgruparPorEtiqueta" xml:space="preserve">
     <value>Agrupar per</value>

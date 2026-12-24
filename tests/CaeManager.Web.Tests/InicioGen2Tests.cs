@@ -1139,6 +1139,34 @@ public partial class InicioGen2Tests : BunitContext
             "la maqueta deja «Ver todo en Mi trabajo →» siempre visible, también con la cola vacía");
     }
 
+    [Fact]
+    public void Sin_cola_el_proximo_vencimiento_se_pide_una_vez_por_carga()
+    {
+        var sinCola = new MediadorDeInicio
+        {
+            ProximoVencimiento = new ProximoVencimientoDto("A. García", "Formación PRL", new DateOnly(2026, 8, 28), 12)
+        };
+        Renderizar(sinCola).Find(".inicio-cierre-texto").TextContent.Should().Contain("Próximo vencimiento");
+        sinCola.PeticionesProximoVencimiento.Should().Be(sinCola.Bandejas).And.BeGreaterThan(0);
+    }
+
+    [Fact]
+    public void Con_cola_no_se_pide_el_proximo_vencimiento()
+    {
+        var conCola = new MediadorDeInicio(Item("v1", TipoItemBandeja.Vencido, Refrielectric, "Refrielectric S.A."));
+        Renderizar(conCola);
+        conCola.Bandejas.Should().BeGreaterThan(0, "control: la carga llegó a leer la bandeja");
+        conCola.PeticionesProximoVencimiento.Should().Be(0, "con cola no se anuncia el próximo vencimiento");
+    }
+
+    [Fact]
+    public void Sin_cola_ni_proximo_vencimiento_el_cierre_no_anuncia_ninguno()
+    {
+        var cierre = Renderizar(new MediadorDeInicio()).Find(".inicio-cierre-texto").TextContent;
+
+        cierre.Should().StartWith("Nada pendiente ahora mismo.").And.NotContain("Próximo vencimiento");
+    }
+
     // ------------------------------------------- reclamado y sin respuesta
 
     /// <summary>
@@ -1737,6 +1765,8 @@ public partial class InicioGen2Tests : BunitContext
         /// <summary>Cifras de la visión de cartera por Tenant; sin entrada, todo a cero y 100 %.</summary>
         public IReadOnlyDictionary<Guid, ClienteRiesgoDto> RiesgoPorTenant { get; init; } = new Dictionary<Guid, ClienteRiesgoDto>();
 
+        /// <summary>Cuántas veces se pidió el próximo vencimiento: solo tiene sentido con la cola vacía.</summary>
+        public int PeticionesProximoVencimiento { get; private set; }
         public int PeticionesAutorizados { get; private set; }
         public int PeticionesVision { get; private set; }
 
@@ -1802,8 +1832,9 @@ public partial class InicioGen2Tests : BunitContext
                     return Retenidas.TryGetValue(Bandejas, out var retenida)
                         ? Esperar<TResponse>(retenida.Task)
                         : Task.FromResult((TResponse)(object)ObtenerBandejaAgrupadaQueryHandler.Agrupar(Items));
-                case ObtenerDesgloseDashboardQuery:
-                    return Task.FromResult((TResponse)(object)new DesgloseDashboardDto([], [], [], ProximoVencimiento));
+                case ObtenerProximoVencimientoQuery:
+                    PeticionesProximoVencimiento++;
+                    return Task.FromResult((TResponse)(object?)ProximoVencimiento!);
                 case ObtenerPulsoEquipoQuery:
                     Pulsos++;
                     return Task.FromResult((TResponse)(object)new PulsoEquipoDto(0, 0, 0, null, false));

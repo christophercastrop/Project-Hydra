@@ -28,6 +28,10 @@
                         NoValido="_finNoValido" NoValidoChanged="v => _finNoValido = v"
                         Minimo="Contrato.FechaInicio" Deshabilitado="_guardando" />
             <p class="inbound-secundario">@Textos["AltaFinAyuda"]</p>
+            @if (Contrato.ContratoGeneralId is not null)
+            {
+                <p class="inbound-aviso" data-pieza="aviso-contrato-general">@Textos["FinDelGeneral"]</p>
+            }
             @if (FinPasado)
             {
                 <p class="inbound-aviso" role="status">@Textos["AvisoFinPasado"]</p>
@@ -163,6 +167,7 @@
             return Textos["FinAnteriorAParticipacion", empresa, ContratoAccesoUi.Fecha(fila.FechaAlta)];
         }
 
-        return Textos["ErrorGuardar"];
+        // En un contrato general, la Participación que lo impide puede ser de otra de sus Empresas contratistas.
+        return Textos[Contrato.ContratoGeneralId is null ? "ErrorGuardar" : "FinAnteriorEnElGeneral"];
     }
 }
