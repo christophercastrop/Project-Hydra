@@ -315,6 +315,9 @@
   <data name="ToleranciaDias" xml:space="preserve">
     <value>{0} días</value>
   </data>
+  <data name="ToleranciaDiasRotulada" xml:space="preserve">
+    <value>Tolerancia: {0} días</value>
+  </data>
   <data name="ToleranciaNoVence" xml:space="preserve">
     <value>No vence</value>
   </data>
