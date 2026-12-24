@@ -592,7 +592,7 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
     private async Task<Guid> SembrarHiloDeBuzonAsync(string direccion, Guid propietarioDelBuzon)
     {
         await using var contexto = CrearPropietario();
-        var buzon = new ConexionIntegracion(direccion, "Buzón personal", gestorPropietarioId: propietarioDelBuzon);
+        var buzon = new ConexionIntegracion(direccion, $"Buzón {direccion}", gestorPropietarioId: propietarioDelBuzon);
         contexto.ConexionesIntegracion.Add(buzon);
         await contexto.SaveChangesAsync();
         var hilo = new Conversacion("Recibido en un buzón personal");
