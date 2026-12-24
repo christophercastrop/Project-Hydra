@@ -61,7 +61,9 @@ internal enum ResultadoRegistro
 /// que decidió sin conocerlo no prospera.
 /// Si entre medias otra persona vinculó a otra la conversación de la que salió, el intento siguiente escribe donde están ahora sus
 /// mensajes (<see cref="DestinoDeVinculacion"/>), con todo lo que lleva; si no se puede determinar, en la suya, y queda una traza.
-/// Si lo que falla es averiguarlo en el intento que bloquea, su transacción ya no sirve: otro, en una nueva, escribe en la suya.
+/// Si en el último de los que comparan no se puede cargar esa otra, o en el que bloquea no se puede averiguar cuál es, bloquearla o
+/// cargarla, queda un intento, en una transacción nueva, que escribe en la suya. Comparte <see cref="Tope"/> con los demás: si lo
+/// agotan antes, no se ejecuta.
 /// Con él guardado, la fecha del último mensaje de la conversación se adelanta aparte, sin tocar nada más de ella.
 /// Cuando no se consigue queda una traza para reconciliarlo a mano, sin datos personales.
 /// </para>
@@ -96,7 +98,10 @@ internal sealed class RegistroEnvioAceptado(
     /// <summary>Para lo que se hace después de los intentos, también con <see cref="Tope"/> agotado.</summary>
     private static readonly TimeSpan TopeDelFinal = TimeSpan.FromSeconds(5);
 
-    /// <summary>El intento que bloquea no pudo averiguar a cuál se vinculó la conversación: no llegó a guardar nada.</summary>
+    /// <summary>
+    /// El intento en curso falló al averiguar a cuál se vinculó la conversación, al bloquearla o al cargarla: no llegó a guardar
+    /// nada. Empieza en falso en cada uno.
+    /// </summary>
     private bool _falloAlSeguirElVinculo;
 
     /// <param name="anadirMensaje">
@@ -118,7 +123,18 @@ internal sealed class RegistroEnvioAceptado(
             var guardada = intento > MaximoIntentos + 1
                 ? null
                 : await DondeRegistrarAsync(conversacion.Id, envio, intento, cancellationToken);
-            var destino = await repositorio.ObtenerPorIdAsync(guardada?.ConversacionId ?? conversacion.Id, cancellationToken);
+            var destinoId = guardada?.ConversacionId ?? conversacion.Id;
+            Conversacion? destino;
+            try
+            {
+                destino = await repositorio.ObtenerPorIdAsync(destinoId, cancellationToken);
+            }
+            catch (Exception) when (destinoId != conversacion.Id)
+            {
+                _falloAlSeguirElVinculo = true;
+                throw;
+            }
+
             if (destino is null || destino.TenantId != envio.TenantPropietarioId)
                 return null;
             // Lo decidido vale para esa versión: si alguien la guardó antes de cargarla, el guardado no chocaría.
@@ -138,7 +154,6 @@ internal sealed class RegistroEnvioAceptado(
         Guid origenId, EnvioAceptado envio, int intento, CancellationToken cancellationToken)
     {
         var vinculacion = new DestinoDeVinculacion(repositorio, comunicaciones);
-        _falloAlSeguirElVinculo = false;
         try
         {
             var hallada = await vinculacion.BuscarAsync(origenId, envio.TenantPropietarioId, cancellationToken);
@@ -242,6 +257,7 @@ internal sealed class RegistroEnvioAceptado(
             // Una repetición de la base: no se sabe si la vez anterior llegó a confirmarse.
             guardadoIncierto |= guardando;
             guardando = false;
+            _falloAlSeguirElVinculo = false;
 
             if (!await SigueLaIdentidadAsync(envio))
                 return (Paso.OtraIdentidad, null);
@@ -309,11 +325,15 @@ internal sealed class RegistroEnvioAceptado(
         // Los intentos van seguidos: ante un corte, la espera la ponen los reintentos de la base, dentro del tope.
         for (var intento = 1; intento <= MaximoIntentos + 2 && !reloj.IsCancellationRequested; intento++)
         {
-            // Basta con que choque el último de los que comparan: los anteriores pueden haber fallado por otra causa. El que
-            // bloquea solo se repite, sin seguir el vínculo, si no pudo averiguarlo.
-            if ((intento == MaximoIntentos + 1 && fallo is not DbUpdateConcurrencyException)
-                || (intento > MaximoIntentos + 1 && !_falloAlSeguirElVinculo))
-                break;
+            // Basta con que choque el último de los que comparan: los anteriores pueden haber fallado por otra causa. Si lo que
+            // falló en el anterior fue seguir el vínculo, el que queda es el que bloquea sin seguirlo.
+            if (intento > MaximoIntentos)
+            {
+                if (_falloAlSeguirElVinculo)
+                    intento = MaximoIntentos + 2;
+                else if (intento > MaximoIntentos + 1 || fallo is not DbUpdateConcurrencyException)
+                    break;
+            }
 
             guardando = false;
             try

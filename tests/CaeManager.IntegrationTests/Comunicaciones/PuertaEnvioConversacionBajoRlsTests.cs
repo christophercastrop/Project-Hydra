@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Reflection;
 using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
@@ -25,6 +26,7 @@ using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -479,11 +481,7 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         var guardado = new GuardadoConAviso(circuito, async numero =>
         {
             if (numero < 3)
-            {
-                await using var asigna = CrearRuntime();
-                (await new ConversacionRepository(asigna).ObtenerPorIdAsync(origen))!.Asignar(Guid.NewGuid());
-                await asigna.SaveChangesAsync();
-            }
+                await AsignarDesdeOtroContextoAsync(origen);
             else if (numero == 3)
                 await VincularDesdeOtroContextoAsync(origen, destino);
             else
@@ -503,6 +501,29 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         (await MensajesGuardadosAsync(destino)).Should().Be(3, "los dos entrantes y la respuesta");
         await using var propietario = CrearPropietario();
         (await propietario.Conversaciones.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id == destino)).ClienteId.Should().Be(_clientePropio);
+    }
+
+    /// <summary>Un error de la base al bloquear la de destino aborta la transacción: la respuesta consta en la suya, en otra.</summary>
+    [Fact]
+    public async Task Si_la_base_falla_al_bloquear_la_de_destino_la_respuesta_consta_en_la_suya()
+    {
+        var destino = await SembrarAsync(horasDesdeElEntrante: 2);
+        var origen = await SembrarAsync(horasDesdeElEntrante: 1, telefono: "+34600333444");
+        var fallo = new ErrorAlBloquear(destino);
+        await using var circuito = CrearRuntime(ademas: fallo);
+        var guardado = new GuardadoConAviso(circuito, numero => numero switch
+        {
+            < 3 => AsignarDesdeOtroContextoAsync(origen),
+            3 => VincularDesdeOtroContextoAsync(origen, destino),
+            _ => Task.CompletedTask
+        });
+
+        (await Responder(circuito, unidad: guardado).Handle(new ResponderConversacionWhatsAppCommand(origen, "Hola"), CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
+
+        (guardado.Guardados, fallo.Errores).Should().Be((4, 1), "control del instrumento: tres choques, el error y el que escribe en la suya");
+        (await MensajesGuardadosAsync(origen)).Should().Be(1);
+        (await MensajesGuardadosAsync(destino)).Should().Be(2, "los dos entrantes");
     }
 
     /// <summary>
@@ -701,6 +722,13 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
             .EsExitoso.Should().BeTrue();
     }
 
+    private async Task AsignarDesdeOtroContextoAsync(Guid conversacionId)
+    {
+        await using var otra = CrearRuntime();
+        (await new ConversacionRepository(otra).ObtenerPorIdAsync(conversacionId))!.Asignar(Guid.NewGuid());
+        await otra.SaveChangesAsync();
+    }
+
     private async Task VincularDesdeOtroContextoAsync(Guid origen, Guid destino)
     {
         await using var otra = CrearRuntime();
@@ -750,8 +778,9 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         return new CaeManagerDbContext(opciones, _proteccion, tenant);
     }
 
-    private CaeManagerDbContext CrearRuntime(Guid? usuarioId = null, string rol = Roles.Administrador)
+    private CaeManagerDbContext CrearRuntime(Guid? usuarioId = null, string rol = Roles.Administrador, IInterceptor? ademas = null)
     {
+        IInterceptor[] otros = ademas is null ? [] : [ademas];
         var usuario = new CurrentUserServiceFalso(usuarioId ?? Guid.NewGuid(), rol, tenantOrigenId: _tenant);
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion))
@@ -759,8 +788,28 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
                 new TenantSelladoInterceptor(_tenantDeLaPeticion),
                 new ConcurrenciaOptimistaInterceptor(),
                 new TenantRlsConnectionInterceptor(_tenantDeLaPeticion, new SinClienteActivo(), usuario, BaseDatosPostgresDePruebas.FirmanteContextoRls))
+            .AddInterceptors(otros)
             .Options;
         return new CaeManagerDbContext(opciones, _proteccion, _tenantDeLaPeticion);
+    }
+
+    /// <summary>La primera vez que se bloquea esa conversación, la base devuelve un error de verdad.</summary>
+    private sealed class ErrorAlBloquear(Guid conversacionId) : DbCommandInterceptor
+    {
+        public int Errores { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Errores == 0 && eventData.CommandSource == CommandSource.ExecuteUpdate
+                && command.Parameters.Cast<DbParameter>().Any(p => Equals(p.Value, conversacionId)))
+            {
+                Errores++;
+                command.CommandText = "SELECT 1/0";
+            }
+
+            return ValueTask.FromResult(result);
+        }
     }
 
     /// <summary>«Anotar» pregunta quién es el autor con la conversación ya cargada y sin guardar: ahí ocurre lo de otra persona.</summary>

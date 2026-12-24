@@ -1,6 +1,8 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
+using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -79,23 +81,36 @@ public partial class EnviosConCambiosPendientesTests
     }
 
     /// <summary>
-    /// En el intento que bloquea, la de destino cambia de titular entre buscarla y bloquearla, o no se puede averiguar cuál es. El
-    /// cambio va por la conexión del circuito: SQLite no deja escribir a otra con la transacción abierta.
+    /// En el intento que bloquea, la de destino cambia de titular entre buscarla y bloquearla, o algo falla al seguir el vínculo: tras
+    /// un fallo, la transacción ya no sirve y se escribe en otra. El cambio va por la conexión del circuito porque SQLite no deja
+    /// escribir a otra con la transacción abierta.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Si_el_ultimo_intento_no_puede_escribir_en_la_de_destino_el_mensaje_queda_en_la_suya_y_se_traza(bool cambiaDeTitular)
+    [InlineData("cambia de titular", 1)]
+    [InlineData("no se puede averiguar cuál es", 2)]
+    [InlineData("no se puede cargar", 2)]
+    public async Task Si_el_intento_que_bloquea_no_puede_escribir_en_la_de_destino_el_mensaje_queda_en_la_suya_y_se_traza(
+        string motivo, int transaccionesEsperadas)
     {
         var choques = 0;
         await using var circuito = await AbrirAsync(WhatsApp, ChocanLosQueComparan(
             () => ++choques < 3 ? AsignarDesdeOtroCircuitoAsync(Guid.NewGuid()) : VincularAsync(_hiloId, _otroHiloId), via: WhatsApp));
+        var transacciones = new CuentaTransacciones(circuito);
         var ocurrido = false;
+
+        void FallarUnaVez()
+        {
+            if (choques < 3 || ocurrido)
+                return;
+            ocurrido = true;
+            throw new InvalidOperationException("La base no responde.");
+        }
 
         (await EnviarAceptadoAsync(Peticion(WhatsApp), circuito, servicios =>
         {
+            servicios.AddSingleton<ITransaccionDeComando>(transacciones);
             var aviso = ConAviso(servicios, circuito);
-            if (cambiaDeTitular)
+            if (motivo == "cambia de titular")
                 aviso.AlBloquearPorId = async id =>
                 {
                     if (id != _otroHiloId)
@@ -104,18 +119,65 @@ public partial class EnviosConCambiosPendientesTests
                     Guid? otroTitular = Guid.NewGuid();
                     await circuito.Conversaciones.Where(c => c.Id == id).ExecuteUpdateAsync(s => s.SetProperty(c => c.ClienteId, otroTitular));
                 };
-            else
-                aviso.AlLeerElAncla = () =>
+            else if (motivo == "no se puede cargar")
+                aviso.AlReleer = () =>
                 {
-                    if (choques < 3 || ocurrido)
-                        return;
-                    ocurrido = true;
-                    throw new InvalidOperationException("La base no responde.");
+                    FallarUnaVez();
+                    return Task.CompletedTask;
                 };
+            else
+                aviso.AlLeerElAncla = FallarUnaVez;
         })).EsExitoso.Should().BeTrue();
 
         (choques, ocurrido).Should().Be((3, true), "control del instrumento");
+        transacciones.Abiertas.Should().Be(transaccionesEsperadas);
         await ConstaEnLaSuyaConTrazaAsync();
+    }
+
+    /// <summary>
+    /// Falla la carga en los dos intentos que comparan y siguen al primero. Si era la de destino, queda la suya; si ya era la suya,
+    /// no hay otra en la que escribir ni más intentos.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_no_se_puede_cargar_al_comparar_solo_la_de_destino_da_otro_intento(bool vinculada)
+    {
+        await using var circuito = await AbrirAsync(WhatsApp);
+        ProveedorDe(WhatsApp).AlAceptar = () =>
+            vinculada ? VincularAsync(_hiloId, _otroHiloId) : AsignarDesdeOtroCircuitoAsync(Guid.NewGuid());
+        var transacciones = new CuentaTransacciones(circuito);
+        var cargas = 0;
+
+        (await EnviarAceptadoAsync(Peticion(WhatsApp), circuito, servicios =>
+        {
+            servicios.AddSingleton<ITransaccionDeComando>(transacciones);
+            ConAviso(servicios, circuito).AlReleer = () =>
+                ++cargas <= 2 ? throw new InvalidOperationException("La base no responde.") : Task.CompletedTask;
+        })).EsExitoso.Should().BeTrue("repetirlo lo enviaría otra vez");
+
+        (cargas, transacciones.Abiertas).Should().Be(vinculada ? (3, 1) : (2, 0));
+        if (vinculada)
+            await ConstaEnLaSuyaConTrazaAsync();
+        else
+            _trazas.Errores.Should().ContainSingle();
+    }
+
+    private sealed class CuentaTransacciones(CaeManagerDbContext circuito) : ITransaccionDeComando
+    {
+        private readonly TransaccionDeComando _real = new(circuito);
+
+        public int Abiertas { get; private set; }
+
+        public Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            Abiertas++;
+            return _real.EjecutarAsync(operacion, cancellationToken);
+        }
+
+        public Task<Result> EjecutarConRecuperacionAsync(
+            Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
     }
 
     private async Task ConstaEnLaSuyaConTrazaAsync()
