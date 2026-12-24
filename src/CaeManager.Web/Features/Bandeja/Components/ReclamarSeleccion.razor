@@ -1,0 +1,150 @@
+@*
+    «Reclamar documentación» de la barra de selección de un listado (Trabajadores, Empresas, Centros y Clientes empresariales):
+    calcula los lotes de las filas marcadas y los abre en DrawerReclamacionLote, un correo por destinatario. No envía nada por
+    sí mismo: cada tarjeta sale con el Command de siempre, que vuelve a validar documentos, alcance y destinatarios.
+
+    Va fuera de BarraAccionesLote, que desaparece sin selección, y dentro de SoloConEscritura. La página lo guarda con @ref, pone
+    el botón en AccionesExtra y llama a AbrirAsync.
+*@
+@using CaeManager.Application.Reclamaciones
+@using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionDeSeleccion
+@using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionPorFiltro
+@using CaeManager.Domain.Documentos
+@using CaeManager.Web.Features.Bandeja.Recursos
+@using MediatR
+@implements IDisposable
+@inject IMediator Mediator
+@inject ToastService ToastService
+@inject Microsoft.Extensions.Logging.ILogger<ReclamarSeleccion> Logger
+
+@if (_lotes is not null)
+{
+    <DrawerReclamacionLote Visible="true" VisibleChanged="CambiarVisibleAsync"
+                           AmbitosDisponibles="@(new[] { AmbitoAplicacion.Trabajador, AmbitoAplicacion.Empresa })"
+                           LotesIniciales="_lotes" OnReclamacionEnviada="AlEnviarse" />
+}
+
+@code {
+    /// <summary>El rótulo del botón que la página pone en la barra de selección.</summary>
+    public static string Rotulo => TextosReclamarSeleccion.Texto("Boton");
+
+    /// <summary>De qué listado son los identificadores que recibe <see cref="AbrirAsync"/>.</summary>
+    [Parameter, EditorRequired] public OrigenSeleccionReclamacion Origen { get; set; }
+
+    /// <summary>Se dispara al cerrar el cajón si se envió algo: el momento de soltar la selección, no antes (puede quedar otro lote por revisar).</summary>
+    [Parameter] public EventCallback OnEnviado { get; set; }
+
+    /// <summary>Mientras se calculan los lotes: el botón de la página se muestra cargando.</summary>
+    public bool Preparando { get; private set; }
+
+    private readonly CancellationTokenSource _ciclo = new();
+    private bool _desechado;
+    private bool _enviado;
+    private IReadOnlyList<LoteReclamacionAgrupadoDto>? _lotes;
+
+    /// <summary>
+    /// Abre el cajón con los lotes de las filas marcadas, o avisa si no hay ninguno. <paramref name="seleccionados"/> es la
+    /// selección viva de la página: si al volver la consulta alguna de las filas pedidas ya no está marcada, o
+    /// <paramref name="sigueVigente"/> dice que la lista se ha recargado, el cajón no se abre.
+    /// </summary>
+    public async Task AbrirAsync(IReadOnlyCollection<Guid> seleccionados, Func<bool> sigueVigente)
+    {
+        if (Preparando || _desechado || seleccionados.Count == 0)
+            return;
+
+        if (seleccionados.Count > ObtenerLoteReclamacionDeSeleccionQueryValidator.MaximoDeFilas)
+        {
+            ToastService.Mostrar(
+                TextosReclamarSeleccion.Formato("DemasiadasFilas", ObtenerLoteReclamacionDeSeleccionQueryValidator.MaximoDeFilas),
+                TonoToast.Advertencia);
+            return;
+        }
+
+        List<Guid> ids = [.. seleccionados];
+        bool SigueSiendoLaSeleccion() => !_desechado && sigueVigente() && ids.All(seleccionados.Contains);
+
+        Preparando = true;
+        try
+        {
+            var lotes = await Mediator.Send(new ObtenerLoteReclamacionDeSeleccionQuery(Origen, ids), _ciclo.Token);
+            if (!SigueSiendoLaSeleccion())
+                return;
+
+            if (lotes.Count > 0)
+            {
+                _enviado = false;
+                _lotes = lotes;
+            }
+
+            AvisarDeLoNoReclamable(ids, lotes);
+        }
+        catch (Exception) when (_desechado)
+        {
+            // La página se retiró mientras se preparaba: no hay nada que decir.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudieron preparar los lotes de la selección ({Origen}).", Origen);
+            ToastService.Mostrar(TextosReclamarSeleccion.Texto("ErrorPreparar"), TonoToast.Error);
+        }
+        finally
+        {
+            if (!_desechado)
+            {
+                Preparando = false;
+                StateHasChanged();
+            }
+        }
+    }
+
+    /// <summary>
+    /// En Trabajadores y Empresas la fila es la dueña de lo que se reclama, así que se dice cuántas no aportan nada, sin nombrarlas ni
+    /// decir por qué. En Centros y Clientes empresariales la fila solo delimita a sus Trabajadores: se avisa si no sale ningún lote.
+    /// </summary>
+    private void AvisarDeLoNoReclamable(List<Guid> ids, IReadOnlyList<LoteReclamacionAgrupadoDto> lotes)
+    {
+        IEnumerable<Guid?>? conAlgo = Origen switch
+        {
+            OrigenSeleccionReclamacion.Trabajadores => lotes.SelectMany(l =>
+                l.Documentos.Select(d => (Guid?)d.TrabajadorId).Concat((l.PendientesSinFecha ?? []).Select(p => (Guid?)p.TrabajadorId))),
+            OrigenSeleccionReclamacion.Empresas => lotes.Select(l => (Guid?)l.TitularId),
+            _ => null,
+        };
+
+        if (conAlgo is null)
+        {
+            if (lotes.Count == 0)
+                ToastService.Mostrar(TextosReclamarSeleccion.Texto("NadaQueReclamar"), TonoToast.Advertencia);
+            return;
+        }
+
+        var sinNada = ids.Select(id => (Guid?)id).Except(conAlgo).Count();
+        if (sinNada > 0)
+            ToastService.Mostrar(TextosReclamarSeleccion.Formato("FilasSinNada", sinNada, ids.Count), TonoToast.Advertencia);
+    }
+
+    private void AlEnviarse() => _enviado = true;
+
+    private async Task CambiarVisibleAsync(bool visible)
+    {
+        if (visible)
+            return;
+
+        _lotes = null;
+        if (_enviado)
+        {
+            _enviado = false;
+            await OnEnviado.InvokeAsync();
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_desechado)
+            return;
+
+        _desechado = true;
+        _ciclo.Cancel();
+        _ciclo.Dispose();
+    }
+}

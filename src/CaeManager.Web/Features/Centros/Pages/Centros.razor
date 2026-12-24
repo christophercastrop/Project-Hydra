@@ -23,6 +23,8 @@
 @using FluentValidation
 @using MediatR
 @using CaeManager.Web.Features.IncorporacionCartera.Components
+@using CaeManager.Application.Reclamaciones
+@using CaeManager.Web.Features.Bandeja.Components
 @inject IMediator Mediator
 @inject IStringLocalizer<TextosCentros> Textos
 @inject ToastService ToastService
@@ -545,8 +547,13 @@
             <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => _drawerAsignacion.AbrirAsync(_seleccionados)">
                 Asignar a centros seleccionados…
             </Boton>
+            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="@(_reclamarSeleccion?.Preparando == true)"
+                   OnClick="ReclamarSeleccionAsync">
+                @ReclamarSeleccion.Rotulo
+            </Boton>
         </AccionesExtra>
     </BarraAccionesLote>
+    <ReclamarSeleccion @ref="_reclamarSeleccion" Origen="OrigenSeleccionReclamacion.Centros" OnEnviado="() => _seleccionados.Clear()" />
 </SoloConEscritura>
 
 <DrawerAsignacionMasiva @ref="_drawerAsignacion" OnGuardado="ManejarAsignacionMasivaGuardadaAsync" />

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Boton" xml:space="preserve">
+    <value>Reclamar documentació</value>
+  </data>
+  <data name="FilasSinNada" xml:space="preserve">
+    <value>Files marcades sense res a reclamar: {0} de {1}.</value>
+  </data>
+  <data name="NadaQueReclamar" xml:space="preserve">
+    <value>No hi ha res a reclamar a les files marcades.</value>
+  </data>
+  <data name="DemasiadasFilas" xml:space="preserve">
+    <value>Pots reclamar fins a {0} files alhora. Desmarca’n algunes i torna-ho a provar.</value>
+  </data>
+  <data name="ErrorPreparar" xml:space="preserve">
+    <value>No hem pogut preparar la reclamació. Torna-ho a provar.</value>
+  </data>
+</root>

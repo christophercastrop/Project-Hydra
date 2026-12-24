@@ -102,6 +102,15 @@ public partial class Centros : CaeManager.Web.Components.PaginaInteractiva
 
     private readonly HashSet<Guid> _seleccionados = [];
 
+    private CaeManager.Web.Features.Bandeja.Components.ReclamarSeleccion? _reclamarSeleccion;
+
+    /// <summary>«Reclamar documentación»: si la lista se recarga mientras se preparan los lotes, el cajón no se abre.</summary>
+    private Task ReclamarSeleccionAsync()
+    {
+        var carga = _cargasIniciadas;
+        return _reclamarSeleccion?.AbrirAsync(_seleccionados, () => !_desechado && carga == _cargasIniciadas) ?? Task.CompletedTask;
+    }
+
     /// <summary>
     /// Los checkboxes de fila solo se pintan con esto activo (§ 0.9) — son
     /// ruido permanente para una acción ocasional.
