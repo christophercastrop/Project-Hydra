@@ -128,6 +128,20 @@ public static class VencimientosEnCentros
     }
 
     /// <summary>
+    /// Las fechas en las que un Documento vence dentro de un rango, para las vistas por día: la propia (sin adelanto) y una por cada
+    /// fecha en la que vence en algún Centro, con los Centros de ese día. Un mismo Documento puede salir varios días.
+    /// </summary>
+    public static IEnumerable<(DateOnly Fecha, VencimientoAdelantado? Adelanto)> Hitos(
+        DateOnly? fechaDelDocumento, VencimientoAdelantado? adelanto, DateOnly desde, DateOnly hasta)
+    {
+        if (fechaDelDocumento is { } propia && propia >= desde && propia <= hasta)
+            yield return (propia, null);
+
+        foreach (var dia in (adelanto?.Centros ?? []).Where(c => c.Fecha >= desde && c.Fecha <= hasta).GroupBy(c => c.Fecha))
+            yield return (dia.Key, new VencimientoAdelantado(fechaDelDocumento, dia.ToList()));
+    }
+
+    /// <summary>
     /// La primera emisión con la que un Documento puede vencer desde <paramref name="desde"/> en un Centro que pide renovarlo a los
     /// <paramref name="meses"/>. Solo es una cota: cuenta por meses de calendario enteros, así que nunca deja fuera un vencimiento de
     /// verdad (sumar meses recorta el día a fin de mes, y deshacerlo exacto no es posible), aunque traiga alguno de más.

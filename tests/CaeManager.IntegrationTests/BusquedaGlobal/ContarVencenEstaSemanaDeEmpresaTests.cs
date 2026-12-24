@@ -98,7 +98,7 @@ public class ContarVencenEstaSemanaDeEmpresaTests : IAsyncLifetime
     private async Task<int?> ContarAsync(AlcanceDatosServiceFalso alcance)
     {
         await using var contexto = CrearContexto();
-        var handler = new ContarVencenEstaSemanaDeEmpresaQueryHandler(contexto, contexto, contexto, alcance);
+        var handler = new ContarVencenEstaSemanaDeEmpresaQueryHandler(contexto, contexto, contexto, contexto, contexto, contexto, alcance);
         return await handler.Handle(new ContarVencenEstaSemanaDeEmpresaQuery(_empresa), CancellationToken.None);
     }
 

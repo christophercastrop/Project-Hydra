@@ -2,6 +2,7 @@ using CaeManager.Application.Alertas.Queries.ObtenerAlertas;
 using CaeManager.Application.Bandeja.Queries.ObtenerBandejaAgrupada;
 using CaeManager.Application.Bandeja.Queries.ObtenerBandejaGestor;
 using CaeManager.Application.Bandeja.Queries.ObtenerMiTrabajoAgregado;
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.Queries.ObtenerAcreditacionesPorProveedor;
 using CaeManager.Domain.Documentos;
 using FluentAssertions;
@@ -188,7 +189,7 @@ public class ObtenerMiTrabajoAgregadoQueryHandlerTests
         var vencida = AceptadaVencida();
         var acreditacion = vencida.Clientes.Single().Documentos.Single();
 
-        var item = ObtenerMiTrabajoAgregadoQueryHandler.MapearVencidasEnPlataforma([vencida], [])
+        var item = ObtenerMiTrabajoAgregadoQueryHandler.MapearVencidasEnPlataforma([vencida], [], Hoy)
             .Should().ContainSingle().Subject;
 
         item.Tipo.Should().Be(TipoItemBandeja.PlataformaVencida);
@@ -215,7 +216,7 @@ public class ObtenerMiTrabajoAgregadoQueryHandlerTests
                 Acreditacion(EstadoAcreditacion.Aceptada, EstadoVigenciaEnPlataforma.SinConfirmar, null, vencida: false),
                 Acreditacion(EstadoAcreditacion.Aceptada, EstadoVigenciaEnPlataforma.NoVenceAqui, null, vencida: false),
             ],
-            []).Should().BeEmpty();
+            [], Hoy).Should().BeEmpty();
     }
 
     /// <summary>
@@ -230,7 +231,7 @@ public class ObtenerMiTrabajoAgregadoQueryHandlerTests
     public void MapearVencidasEnPlataforma_solo_toma_aceptadas(EstadoAcreditacion estado)
     {
         ObtenerMiTrabajoAgregadoQueryHandler.MapearVencidasEnPlataforma(
-            [Acreditacion(estado, EstadoVigenciaEnPlataforma.VenceEnFecha, Hoy.AddDays(-5), vencida: true)], [])
+            [Acreditacion(estado, EstadoVigenciaEnPlataforma.VenceEnFecha, Hoy.AddDays(-5), vencida: true)], [], Hoy)
             .Should().BeEmpty();
     }
 
@@ -252,9 +253,35 @@ public class ObtenerMiTrabajoAgregadoQueryHandlerTests
 
         var resultado = ObtenerMiTrabajoAgregadoQueryHandler.MapearVencidasEnPlataforma(
             [AceptadaVencida(documentoVencido), AceptadaVencida(documentoUrgente)],
-            alertas);
+            alertas, Hoy);
 
         resultado.Should().ContainSingle().Which.DocumentoId.Should().Be(documentoUrgente);
+    }
+
+    /// <summary>
+    /// Un Documento vencido solo por la periodicidad de un Centro de Trabajo sigue valiendo en los demás: no puede ocultar una
+    /// acreditación vencida en plataforma. Si además venció por su propia fecha, la oculta como siempre.
+    /// </summary>
+    [Theory]
+    [InlineData(30, true)]
+    [InlineData(0, true)]
+    [InlineData(-1, false)]
+    [InlineData(null, true)]
+    public void MapearVencidasEnPlataforma_no_se_oculta_por_un_vencimiento_que_solo_adelanta_un_Centro(int? diasDelDocumento, bool sale)
+    {
+        var documentoId = Guid.NewGuid();
+        var fechaDelCentro = Hoy.AddDays(-10);
+        var alerta = Alerta(EstadoDocumento.Vencido) with
+        {
+            DocumentoId = documentoId,
+            FechaVencimiento = fechaDelCentro,
+            Adelanto = new VencimientoAdelantado(
+                diasDelDocumento is { } dias ? Hoy.AddDays(dias) : null,
+                [new CentroConPlazo(Guid.NewGuid(), "Planta Norte", fechaDelCentro)]),
+        };
+
+        ObtenerMiTrabajoAgregadoQueryHandler.MapearVencidasEnPlataforma([AceptadaVencida(documentoId)], [alerta], Hoy)
+            .Should().HaveCount(sale ? 1 : 0);
     }
 
     /// <summary>
