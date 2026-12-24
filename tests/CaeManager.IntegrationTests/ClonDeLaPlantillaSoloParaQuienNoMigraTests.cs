@@ -25,6 +25,11 @@ namespace CaeManager.IntegrationTests;
 /// migrador o cree la base. El arnés de arranque pide un clon desde cualquier carpeta,
 /// salvo con <c>baseSinMigrar: true</c>, y le alcanza la misma comprobación.
 /// </para>
+///
+/// <para>
+/// El test de una migración que parte de todo aplicado lo dice al pedir la base: <c>CadenaConexionDeClonQueSeDeshace</c>,
+/// <c>CadenaConexionDeClonAnteriorA</c> o <c>CadenaConexionDeClonDeshechaHasta</c>. Quien necesite partir de cero no las usa.
+/// </para>
 /// </summary>
 public partial class ClonDeLaPlantillaSoloParaQuienNoMigraTests
 {

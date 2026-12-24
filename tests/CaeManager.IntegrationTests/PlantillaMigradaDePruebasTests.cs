@@ -66,6 +66,42 @@ public class PlantillaMigradaDePruebasTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task La_base_anterior_a_una_migracion_la_deja_sin_aplicar_y_migrar_aplica_justo_esa()
+    {
+        var todas = PlantillaMigradaDePruebas.MigracionesDelEnsamblado();
+        var ultima = todas[^1];
+
+        var cadena = BaseDatosPostgresDePruebas.CadenaConexionDeClonAnteriorA(ultima);
+        var otra = BaseDatosPostgresDePruebas.CadenaConexionDeClonAnteriorA(ultima);
+        _basesCreadas.AddRange(new[] { cadena, otra }.Select(c => new NpgsqlConnectionStringBuilder(c).Database!));
+
+        (await HistorialAsync(cadena)).Should().Equal(todas.SkipLast(1), "todo aplicado menos la migración pedida");
+        PlantillaMigradaDePruebas.DeshechaHasta(todas[^2]).PlantillasConstruidas.Should().BeLessThanOrEqualTo(1,
+            "la segunda base sale de la misma plantilla");
+
+        await BaseDatosPostgresDePruebas.MigrarAsync(cadena);
+
+        (await HistorialAsync(cadena)).Should().Equal(todas);
+        (await HistorialAsync(otra)).Should().Equal(todas.SkipLast(1), "cada test tiene su base: migrar una no toca la otra");
+
+        var desconocida = () => BaseDatosPostgresDePruebas.CadenaConexionDeClonAnteriorA("29990101000000_NoExiste");
+        desconocida.Should().Throw<InvalidOperationException>().WithMessage("*29990101000000_NoExiste*");
+    }
+
+    private static async Task<List<string>> HistorialAsync(string cadena)
+    {
+        await using var conexion = new NpgsqlConnection(cadena);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand(
+            "SELECT \"MigrationId\" FROM \"__EFMigrationsHistory\" ORDER BY \"MigrationId\" COLLATE \"C\"", conexion);
+        await using var lector = await comando.ExecuteReaderAsync();
+        var ids = new List<string>();
+        while (await lector.ReadAsync())
+            ids.Add(lector.GetString(0));
+        return ids;
+    }
+
+    [Fact]
     public async Task Una_provisional_abandonada_no_se_usa_nunca_y_la_sustituye_una_construccion_completa()
     {
         var plantilla = new PlantillaMigradaDePruebas(_discriminador, MigrarDeMentiraAsync);
