@@ -76,9 +76,13 @@ public record ObtenerCentrosQuery(
 /// Desglosar), y la tabla de documentos del bloque Empresa (Centro 360)
 /// necesita el valor real para pintar el badge correcto.
 /// </param>
+/// <param name="OtraEmpresaId">
+/// La Empresa del documento vencido cuando no es la del Centro (<see cref="CausaEstadoCentro.OtraEmpresaId"/>): el bloque
+/// de la Empresa del Centro no debe enseñarlo como suyo.
+/// </param>
 public record IncidenciaCentroDto(
     string Descripcion, AmbitoCausa Ambito, EstadoDocumento? Estado,
-    Guid? DocumentoId, Guid? TipoDocumentoId, DateOnly? FechaVencimiento, Guid? TrabajadorId = null)
+    Guid? DocumentoId, Guid? TipoDocumentoId, DateOnly? FechaVencimiento, Guid? TrabajadorId = null, Guid? OtraEmpresaId = null)
 {
     /// <summary>
     /// El documento sigue vigente y solo vence pronto (<see cref="EstadoDocumento.Urgente"/> o
@@ -500,7 +504,8 @@ public class ObtenerCentrosQueryHandler(
         foreach (var causa in resultado.Causas)
         {
             var incidencia = new IncidenciaCentroDto(
-                causa.Descripcion, causa.Ambito, causa.Estado, causa.DocumentoId, causa.TipoDocumentoId, causa.FechaVencimiento, causa.TrabajadorId);
+                causa.Descripcion, causa.Ambito, causa.Estado, causa.DocumentoId, causa.TipoDocumentoId, causa.FechaVencimiento, causa.TrabajadorId,
+                causa.OtraEmpresaId);
             if (causa.PendienteEnPlataforma)
             {
                 pendientesEnPlataforma.Add(incidencia);
