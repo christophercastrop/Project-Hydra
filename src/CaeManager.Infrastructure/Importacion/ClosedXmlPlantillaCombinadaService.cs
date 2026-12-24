@@ -46,6 +46,7 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
     private const int PrimeraFilaDatos = 2;
     private const string MarcadorEjemplo = "EJEMPLO";
     private const char SeparadorLista = ';';
+    private const string AvisoNoSeCierraNada = "Con «Reemplazar» no se cierra ninguna asociación de esta Empresa.";
 
     /// <summary>
     /// Separador interno para componer una clave única (Cliente+Centro) al
@@ -234,7 +235,8 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
             return resultado;
         }
 
-        var nombresVistos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Por cada Empresa ya leída, los Clientes de su fila y los que el archivo cita sin que se asocien (ClientesDescartados).
+        var vistas = new Dictionary<string, (List<string> Asociados, List<string> Descartados)>(StringComparer.OrdinalIgnoreCase);
 
         for (var fila = PrimeraFilaDatos; ; fila++)
         {
@@ -242,33 +244,44 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
             if (string.IsNullOrWhiteSpace(razonSocial)) break;
             if (razonSocial.StartsWith(MarcadorEjemplo, StringComparison.OrdinalIgnoreCase)) continue;
 
-            if (!nombresVistos.Add(razonSocial))
+            var citados = (TextoCelda(hoja.Cell(fila, 2)) ?? "")
+                .Split(SeparadorLista, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
+            if (vistas.TryGetValue(razonSocial, out var primera))
             {
-                omitidos.Add(new ItemImportacionDto(HojaEmpresas, fila, razonSocial, "Razón social duplicada dentro del propio archivo."));
+                // La fila no se importa, pero lo que cita sigue en el archivo: sus Clientes no cuentan como quitados.
+                // Se anotan sin mirar si existen, que es lo que el motivo no debe revelar.
+                var soloEnEsta = citados.Except(primera.Asociados, StringComparer.OrdinalIgnoreCase).ToList();
+                primera.Descartados.AddRange(soloEnEsta);
+                omitidos.Add(new ItemImportacionDto(HojaEmpresas, fila, razonSocial,
+                    "Razón social duplicada dentro del propio archivo." + (soloEnEsta.Count == 0
+                        ? ""
+                        : $" Los Clientes que solo cita esta fila no se asocian ({string.Join("; ", soloEnEsta)}). {AvisoNoSeCierraNada}")));
                 continue;
             }
 
-            var clientesTexto = TextoCelda(hoja.Cell(fila, 2));
+            var yaExiste = nombresEmpresasExistentes.Contains(razonSocial);
             var clientesAsociados = new List<string>();
+            var clientesDescartados = new List<string>();
 
-            if (!string.IsNullOrWhiteSpace(clientesTexto))
+            foreach (var nombreCliente in citados)
             {
-                foreach (var nombreCliente in clientesTexto.Split(SeparadorLista, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                if (nombresClientesDisponibles.Contains(nombreCliente))
                 {
-                    if (nombresClientesDisponibles.Contains(nombreCliente))
-                    {
-                        clientesAsociados.Add(nombreCliente);
-                    }
-                    else
-                    {
-                        advertencias.Add(new ItemImportacionDto(
-                            HojaEmpresas, fila, $"{razonSocial} — {nombreCliente}",
-                            $"No se encontró el Cliente \"{nombreCliente}\" (ni en el sistema ni en la hoja Clientes de este archivo) — se omitió esta asociación."));
-                    }
+                    clientesAsociados.Add(nombreCliente);
+                    continue;
                 }
+
+                // Con autoridad acotada «no se encontró» abarca también lo que queda fuera del ámbito: mismo aviso y mismo efecto.
+                clientesDescartados.Add(nombreCliente);
+                advertencias.Add(new ItemImportacionDto(
+                    HojaEmpresas, fila, $"{razonSocial} — {nombreCliente}",
+                    $"No se encontró el Cliente \"{nombreCliente}\" (ni en el sistema ni en la hoja Clientes de este archivo) — se omitió esta asociación."
+                        + (yaExiste ? $" {AvisoNoSeCierraNada}" : "")));
             }
 
-            resultado.Add(new EmpresaCombinadaImportadaDto(razonSocial, clientesAsociados, nombresEmpresasExistentes.Contains(razonSocial), fila));
+            vistas[razonSocial] = (clientesAsociados, clientesDescartados);
+            resultado.Add(new EmpresaCombinadaImportadaDto(razonSocial, clientesAsociados, yaExiste, fila, clientesDescartados));
         }
 
         return resultado;

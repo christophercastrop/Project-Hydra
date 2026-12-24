@@ -468,7 +468,17 @@ public class EjecutarImportacionCombinadaCommandHandler(
             // coherente esta lista en memoria — y el propio repositorio
             // comprueba también su ChangeTracker, doble red para el mismo
             // índice único parcial.
-            if (reemplazar)
+            // Solo hay bajas por ausencia si la fila se leyó entera: con un Cliente citado que el análisis descartó, lo que
+            // falta puede ser justo ese nombre. El aviso va siempre que se quiso reemplazar, sin mirar si había alguna
+            // Relación que cerrar ni por qué se descartó el nombre: una oculta o uno de fuera del ámbito se delatarían.
+            var descartados = fila.ClientesDescartados ?? [];
+            var cierraPorAusencia = reemplazar && descartados.Count == 0;
+            if (reemplazar && !esNueva && !cierraPorAusencia)
+                advertenciasEnEscritura.Add(new ItemImportacionDto("Empresas", fila.Fila, fila.RazonSocial,
+                    "No se cerró ninguna asociación de esta Empresa: el archivo cita para ella Clientes que no se han asociado " +
+                    $"({string.Join("; ", descartados)}). Corrige esos nombres y vuelve a importar para cerrar las que falten."));
+
+            if (cierraPorAusencia)
             {
                 // Una Relación con un Cliente empresarial fuera del ámbito ni se cierra ni delata su existencia: se deja intacta.
                 foreach (var ec in asociacionesDeLaEmpresa)
@@ -491,7 +501,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
 
             // El contador solo mira las Relaciones que el acto ve: una oculta (Cliente empresarial fuera del ámbito) lo delataría.
             var relacionesVisibles = asociacionesDeLaEmpresa.Count(ec => { var (_, idCliente) = ec; return ambito.Cliente(idCliente); });
-            if (!esNueva && (nuevasAsociaciones > 0 || (reemplazar && relacionesVisibles != clienteIdsDeseados.Count)))
+            if (!esNueva && (nuevasAsociaciones > 0 || (cierraPorAusencia && relacionesVisibles != clienteIdsDeseados.Count)))
                 empresasActualizadas++;
         }
 

@@ -360,7 +360,7 @@ public class ClosedXmlPlantillaCombinadaServiceTests
         empresa.ClientesDescartados.Should().Equal("Cliente Nrote S.A.");
         plan.Omitidos.Should().BeEmpty();
         plan.Advertencias.Should().ContainSingle().Which.Motivo.Should()
-            .Contain("se omitió esta asociación").And.Contain("Con «Reemplazar» no se cerrará ninguna");
+            .Contain("se omitió esta asociación").And.Contain("Con «Reemplazar» no se cierra ninguna");
     }
 
     /// <summary>
