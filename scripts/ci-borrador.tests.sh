@@ -70,6 +70,8 @@ obligatorio() {
     igual "$2 corre siempre, aunque falle lo anterior" 1 "$(cuenta "$texto" '^    if: (always\(\)|\$\{\{ always\(\) \}\})$')"
   else
     igual "$2 no tiene condición ni dependencias" 0 "$(cuenta "$texto" '^    (if|needs):')"
+    # Un paso saltado en borrador dejaría el check en verde sin haber mirado nada.
+    igual "$2 no salta ningún paso en borrador" 0 "$(literal "$texto" 'pull_request.draft != true')"
   fi
 }
 obligatorio "$CI" build-and-test "Build, format y tests" siempre
@@ -82,9 +84,9 @@ obligatorio "$CI" paquetes-vulnerables "Paquetes NuGet vulnerables" libre
 obligatorio "$SEG" codeql-resultado "CodeQL (resultado)" siempre
 
 echo "=== Fuera de una PR en borrador, nada cambia ==="
-# En un push `github.event.pull_request` no existe: la expresión vale null, que
-# en Actions no es igual a `true`. Con `== false` o `!draft` mal escrito, main
-# podría dejar de probarse. Solo se admiten estas dos formas.
+# En un push `github.event.pull_request` no existe: la expresión vale null, y
+# null no es igual a `true`, así que todo corre. Se fija una sola forma de
+# escribirla para que la regla se compruebe de un vistazo.
 for par in "ci.yml|$CI" "seguridad-codigo.yml|$SEG"; do
   usos="$(grep -vE '^ *#' <<< "${par#*|}" | grep -F 'pull_request.draft' || true)"
   igual "${par%%|*}: toda condición de borrador compara con true" 0 "$(grep -cvE 'github\.event\.pull_request\.draft (==|!=) true' <<< "$usos" || true)"

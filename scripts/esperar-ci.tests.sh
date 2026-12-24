@@ -164,6 +164,55 @@ ejecutar 152 --hasta checks
 assert_veredicto "skipping no tapa un pending -> TIMEOUT, no VERDE" TIMEOUT 3 ""
 
 echo
+echo "=== PR recién sacada de borrador (2026-12-24): el rojo del run del borrador no es firme mientras corre el nuevo ==="
+RUN_URL="https://github.com/$REPO_TEST/actions/runs"
+rojo_borrador=$'Check A\tfail\t'"$RUN_URL/100/job/1"$'\tCI'
+verdes_nuevos=($'Check A\tpass\t'"$RUN_URL/200/job/9"$'\tCI' $'Check B\tpass' $'Check C\tpass')
+escenario_borrador() {
+  nueva_fixture_dir
+  fixture PR_VIEW 1 $'OPEN\tAAA\tCLEAN\t\t'
+  fixture_reglas_main 1
+}
+
+escenario_borrador
+fixture PR_CHECKS 1 "$rojo_borrador" $'Check B\tpass' $'Check C\tpass'
+fixture PR_CHECKS 2 "${verdes_nuevos[@]}"
+fixture RUNS_SIN_TERMINAR 1 $'200\tCI'
+TIMEOUT_S_PRUEBA=600 ejecutar 160 --hasta checks
+assert_veredicto "rojo del borrador y luego verde del run nuevo -> VERDE" VERDE 0 "AAA"
+
+escenario_borrador
+fixture PR_CHECKS 1 "$rojo_borrador" $'Check B\tpass' $'Check C\tpass'
+fixture RUNS_SIN_TERMINAR 1 $'200\tCI'
+ejecutar 161 --hasta checks
+assert_veredicto "rojo del borrador con el run nuevo sin acabar -> TIMEOUT, nunca VERDE" TIMEOUT 3 "Check A=fail"
+
+escenario_borrador
+fixture PR_CHECKS 1 "$rojo_borrador" $'Check B\tpass' $'Check C\tpass'
+fixture RUNS_SIN_TERMINAR 1 $'200\tOtro workflow' $'100\tCI' $'90\tCI'
+ejecutar 162 --hasta checks
+assert_veredicto "otro workflow, el mismo run o uno anterior no aplazan el rojo -> ROJO" ROJO 1 "Check A"
+
+escenario_borrador
+fixture PR_CHECKS 1 "$rojo_borrador" $'Check B\tfail\t'"$RUN_URL/200/job/8"$'\tCI' $'Check C\tpass'
+fixture RUNS_SIN_TERMINAR 1 $'200\tCI'
+ejecutar 165 --hasta checks
+assert_veredicto "un rojo aplazado no tapa el rojo del run nuevo -> ROJO" ROJO 1 "Check B"
+
+escenario_borrador
+fixture PR_CHECKS 1 "$rojo_borrador" $'Check B\tpass' $'Check C\tpass'
+fixture PR_CHECKS 2 "${verdes_nuevos[@]}"
+fixture_vacia RUNS_SIN_TERMINAR 1
+TIMEOUT_S_PRUEBA=600 ejecutar 163 --hasta checks
+assert_veredicto "el run nuevo termina entre las dos lecturas -> VERDE" VERDE 0 "AAA"
+
+escenario_borrador
+fixture PR_CHECKS 1 "$rojo_borrador" $'Check B\tpass' $'Check C\tpass'
+fixture RUNS_SIN_TERMINAR 1 "MOCK_ERROR"
+ejecutar 164 --hasta checks
+assert_veredicto "sin poder leer los runs no se decide -> TIMEOUT" TIMEOUT 3 "Check A=fail"
+
+echo
 echo "=== 'Condición que termina antes': NO da VERDE con checks solo parcialmente en pass ==="
 nueva_fixture_dir
 fixture PR_VIEW 1 "OPEN	AAA	CLEAN		"

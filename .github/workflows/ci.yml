@@ -224,6 +224,9 @@ jobs:
   # emite nada, la comparación `!= 'false'` es cierta y el job corre. Y en
   # `merge_group` ni siquiera se mira esa salida.
   #
+  # En una PR en borrador esta decisión no se aplica: sin compilación compartida
+  # no corre ningún pesado, y los agregadores salen en rojo (ver BORRADOR arriba).
+  #
   # `!cancelled()` y no `always()`: hace falta una función de estado para que
   # el job no se salte cuando `alcance` falla, pero con `always()` un run
   # cancelado por un push nuevo arrancaría igualmente los pesados.
