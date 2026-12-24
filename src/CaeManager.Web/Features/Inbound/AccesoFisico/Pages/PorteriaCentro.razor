@@ -622,9 +622,15 @@
                     // La credencial dejó de valer: no hay nada que repetir con ella.
                     else if (codigo == RegistroAccesoErrores.CredencialNoValida.Codigo)
                         Olvidar();
-                    // Otro puesto cerró la entrada después de leer: ya no hay salida que ofrecer ni hora que enseñar.
+                    // Otro puesto cerró la entrada después de leer: ya no hay salida que ofrecer ni hora que enseñar. Una comprobación
+                    // de «solo salida» (Centro de baja) no tenía nada más que ofrecer y se retira entera; el aviso queda a la vista.
                     else if (codigo == RegistroAccesoErrores.SinEntradaAbierta.Codigo)
-                        _comprobacion = comprobada with { DentroDesdeUtc = null };
+                    {
+                        if (comprobada.SoloSalida)
+                            Olvidar();
+                        else
+                            _comprobacion = comprobada with { DentroDesdeUtc = null };
+                    }
                 }
                 return true;
             }

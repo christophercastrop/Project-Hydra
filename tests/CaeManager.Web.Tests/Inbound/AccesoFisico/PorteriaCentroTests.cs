@@ -1743,6 +1743,24 @@ public class PorteriaCentroTests : BunitContext
     }
 
     [Fact]
+    public async Task Si_otro_puesto_cierra_la_entrada_en_un_Centro_de_baja_la_salida_deja_de_ofrecerse_y_el_aviso_queda()
+    {
+        _mediador.MisCentros = [new(CentroId, "Planta Zaragoza Norte") { SoloSalida = true }];
+        _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.SoloSalidaDe("Lucía Ferrer Gil", "12345678Z"));
+        _mediador.Registro = Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.SinEntradaAbierta);
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+        cut.Find("[data-accion=registrar-salida]").Click();
+
+        cut.WaitForAssertion(() => cut.Find(".alerta-formulario").TextContent
+            .Should().Contain("No consta una entrada abierta en este Centro"), Plazo);
+        cut.FindAll("[data-accion=registrar-salida], [data-accion=registrar-entrada]").Should().BeEmpty();
+        cut.Markup.Should().NotContain("Lucía Ferrer Gil", "sin salida que confirmar no queda a la vista de quién era");
+        cut.FindAll("[data-pieza=porteria-codigo]").Should().ContainSingle("se puede leer otra credencial");
+        Enviadas<RegistrarSalidaCommand>().Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task Un_Centro_que_no_le_asignaron_no_se_ofrece_y_muestra_el_estado_de_no_asignado()
     {
         var cut = await AbrirAsync(OtroCentroId);
