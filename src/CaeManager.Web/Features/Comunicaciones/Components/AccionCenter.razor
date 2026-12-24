@@ -18,8 +18,10 @@
 @using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector
 @using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento
 @using CaeManager.Web.Recursos
+@using CaeManager.Web.Features.Comunicaciones.Recursos
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosComunes> Comunes
+@inject IStringLocalizer<TextosSugerenciasIa> TextosSugerencias
 
 @if (TieneAlgo)
 {
@@ -185,7 +187,7 @@
     }
 
     private RenderFragment EditorCentro() => @<div class="accion-editor-centro">
-        <CampoSelect Valor="@_centroEditado" ValorChanged="v => _centroEditado = v">
+        <CampoSelect EtiquetaAccesible="@TextosSugerencias["NombreCampoCentro"]" Valor="@_centroEditado" ValorChanged="v => _centroEditado = v">
             <option value="">Sin determinar — se elige después en el formulario…</option>
             @foreach (var centro in CentrosDisponibles)
             {
@@ -274,7 +276,7 @@
         ];
     }
 
-    private RenderFragment EditorTrabajador() => @<CampoSelect Valor="@_trabajadorEditado" ValorChanged="v => _trabajadorEditado = v">
+    private RenderFragment EditorTrabajador() => @<CampoSelect EtiquetaAccesible="@TextosSugerencias["NombreCampoTrabajador"]" Valor="@_trabajadorEditado" ValorChanged="v => _trabajadorEditado = v">
         <option value="">Selecciona un trabajador…</option>
         @foreach (var trabajador in EtiquetasSelectorTrabajador.Construir(TrabajadoresDisponibles))
         {
@@ -282,7 +284,7 @@
         }
     </CampoSelect>;
 
-    private RenderFragment EditorTipoDocumento() => @<CampoSelect Valor="@_tipoDocumentoEditado" ValorChanged="v => _tipoDocumentoEditado = v">
+    private RenderFragment EditorTipoDocumento() => @<CampoSelect EtiquetaAccesible="@TextosSugerencias["NombreCampoTipoDocumento"]" Valor="@_tipoDocumentoEditado" ValorChanged="v => _tipoDocumentoEditado = v">
         <option value="">Selecciona un tipo de documento…</option>
         @foreach (var tipo in TiposDocumentoDisponibles)
         {
