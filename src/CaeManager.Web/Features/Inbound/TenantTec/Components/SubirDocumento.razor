@@ -510,7 +510,7 @@
     // No bloquea nada nuevo: con una emisión válida, un vencimiento anterior a ella también es anterior a hoy. Solo dice la causa exacta.
     private string? VencimientoAntesDeEmision =>
         _emision is { } emision && _vencimiento is { } vencimiento && vencimiento < emision
-            ? Textos["SbVencimientoAntesDeEmision", PresentacionTenantTec.Fecha(vencimiento), PresentacionTenantTec.Fecha(emision)]
+            ? Textos["SbVencimientoAntesDeEmision", PresentacionTenantTec.Fecha(vencimiento), PresentacionTenantTec.Fecha(emision)].Value
             : null;
 
     // Por qué «Subir documento» no se puede pulsar, siempre con motivo: sin backend, sin archivo, con varios sin confirmar que son un mismo documento, sin fecha de emisión o con una comprobación en error.
