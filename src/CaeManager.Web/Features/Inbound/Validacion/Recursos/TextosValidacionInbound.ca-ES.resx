@@ -694,7 +694,7 @@
     <value>Lot desfet: els documents tornen a la cua.</value>
   </data>
   <data name="ErrorDeshacerLote" xml:space="preserve">
-    <value>No s'ha pogut desfer el lot. Recarrega la pàgina i torna-ho a provar.</value>
+    <value>No s'ha pogut desfer el lot. Torna-ho a provar.</value>
   </data>
   <data name="DeshacerSegundos" xml:space="preserve">
     <value>Desfer ({0} s)</value>

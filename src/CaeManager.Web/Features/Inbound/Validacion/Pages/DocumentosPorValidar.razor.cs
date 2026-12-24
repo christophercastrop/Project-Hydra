@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Workspace;
+using CaeManager.Web.Features.Inbound.Validacion.Components;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 
@@ -456,10 +457,14 @@ public partial class DocumentosPorValidar : IDisposable
     {
         if (_loteHecho is not { } lote) return;
         var respuesta = await Servicio.DeshacerLoteAsync(lote.LoteId);
-        _loteHecho = null;
+        // Si falla, el aviso se queda con su botón: es la única vía para volver a intentarlo.
+        if (respuesta.Aceptada) _loteHecho = null;
         Toast.Mostrar(respuesta.Aceptada ? TextosValidacion["LoteDeshecho"] : respuesta.Mensaje ?? TextosValidacion["ErrorDeshacerLote"]);
         await CargarAsync();
+        if (!respuesta.Aceptada && _avisoLote is { } aviso) await aviso.ReactivarAsync();
     }
+
+    private AvisoDeshacer? _avisoLote;
 
     // Vencido el plazo de Deshacer, la lista se relee: ya puede enseñar en qué quedó el lote.
     private Task CerrarAvisoLote()

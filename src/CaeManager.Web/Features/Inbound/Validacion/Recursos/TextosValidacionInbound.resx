@@ -694,7 +694,7 @@
     <value>Lote deshecho: los documentos vuelven a la cola.</value>
   </data>
   <data name="ErrorDeshacerLote" xml:space="preserve">
-    <value>No se pudo deshacer el lote. Recarga la página y vuelve a intentarlo.</value>
+    <value>No se pudo deshacer el lote. Vuelve a intentarlo.</value>
   </data>
   <data name="DeshacerSegundos" xml:space="preserve">
     <value>Deshacer ({0} s)</value>

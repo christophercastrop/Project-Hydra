@@ -77,8 +77,8 @@ public partial class ValidacionInboundTests : BunitContext
     }
 
     [Theory]
-    [InlineData("es-ES", "No se pudo registrar el veredicto. Vuelve a intentarlo.", "No se pudo deshacer el lote. Recarga la página y vuelve a intentarlo.")]
-    [InlineData("ca-ES", "No s'ha pogut registrar el veredicte. Torna-ho a provar.", "No s'ha pogut desfer el lot. Recarrega la pàgina i torna-ho a provar.")]
+    [InlineData("es-ES", "No se pudo registrar el veredicto. Vuelve a intentarlo.", "No se pudo deshacer el lote. Vuelve a intentarlo.")]
+    [InlineData("ca-ES", "No s'ha pogut registrar el veredicte. Torna-ho a provar.", "No s'ha pogut desfer el lot. Torna-ho a provar.")]
     public async Task Los_errores_sin_mensaje_del_servidor_dicen_que_hacer(string cultura, string veredicto, string lote)
     {
         var anterior = CultureInfo.CurrentUICulture;
@@ -915,6 +915,27 @@ public partial class ValidacionInboundTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll($"tr[data-documento='{IdA}']").Should().BeEmpty());
         cut.FindAll($"tr[data-documento='{IdC}']").Should().ContainSingle();
         cut.FindComponents<AvisoDeshacer>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_deshacer_el_lote_falla_el_boton_Deshacer_sigue_disponible()
+    {
+        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(
+            Fila(IdA, "Aptitud médica", "Ana Pérez", "Montajes Ebro", ResultadoLectura.Correcto),
+            Fila(IdC, "Aptitud médica", "Marta Soler", "Montajes Ebro", ResultadoLectura.Correcto)));
+        var cut = Render<DocumentosPorValidar>();
+        CasillaDe(cut, "Ana Pérez").Change(true);
+        _servicio.Lote = RespuestaValidacion<LoteRegistrado>.Correcta(new LoteRegistrado(Guid.NewGuid(), 1, 1));
+        ConfirmarLote(cut);
+
+        // El doble responde a Deshacer como no disponible: la operación falla.
+        await cut.FindComponent<AvisoDeshacer>().Find("button").ClickAsync(new());
+
+        _servicio.Llamadas.Should().ContainSingle(l => l == "deshacer lote");
+        await cut.WaitForAssertionAsync(() => cut.FindComponent<AvisoDeshacer>().Find("button").HasAttribute("disabled").Should().BeFalse());
+
+        await cut.FindComponent<AvisoDeshacer>().Find("button").ClickAsync(new());
+        _servicio.Llamadas.Where(l => l == "deshacer lote").Should().HaveCount(2);
     }
 
     [Fact]
