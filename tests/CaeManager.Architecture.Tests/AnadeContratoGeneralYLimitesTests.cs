@@ -30,11 +30,10 @@ public class AnadeContratoGeneralYLimitesTests
             .And.BeLessThan(sql.IndexOf("INTO v_propio, v_subcontratista", StringComparison.Ordinal), "se cuenta con el contrato bloqueado");
     }
 
-    [Theory]
-    [InlineData("app_inbound_tec_limites_superados(uuid, uuid[])")]
-    [InlineData("app_inbound_tce_ocupacion_contratos(uuid[])")]
-    public void Las_funciones_nuevas_solo_las_ejecuta_el_runtime_con_contexto_firmado(string firma)
+    [Fact]
+    public void La_funcion_nueva_solo_la_ejecuta_el_runtime_con_contexto_firmado()
     {
+        const string firma = "app_inbound_tec_limites_superados(uuid, uuid[])";
         var nombre = firma[..firma.IndexOf('(')];
         var sql = _migracion.UpOperations.OfType<SqlOperation>()
             .Single(o => o.Sql.StartsWith($"CREATE FUNCTION public.{nombre}(", StringComparison.Ordinal)).Sql;

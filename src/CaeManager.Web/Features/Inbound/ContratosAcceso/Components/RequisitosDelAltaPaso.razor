@@ -27,11 +27,12 @@
         }
         else
         {
+            var claves = new ClavesDeHermanos();
             <div class="rda-grupos">
                 @foreach (var grupo in Grupos(centro))
                 {
                     var abierto = _abiertos.Contains(grupo.Clave);
-                    <section class="rda-grupo" data-grupo="@grupo.Clave" @key="(centro.CentroId, grupo.Clave)">
+                    <section class="rda-grupo" data-grupo="@grupo.Clave" @key="claves.De((centro.CentroId, grupo.Clave))">
                         <h3>
                             <button type="button" class="rda-abre" aria-expanded="@(abierto ? "true" : "false")" @onclick="() => Alternar(grupo.Clave)">
                                 <span class="@(abierto ? "rda-chevron" : "rda-chevron rda-chevron-plegado")" aria-hidden="true"><Icono Nombre="chevron" Tamano="TamanoIcono.Pequeno" /></span>
@@ -45,7 +46,7 @@
                                 @foreach (var requisito in grupo.Requisitos)
                                 {
                                     var id = requisito.TipoDocumentoId;
-                                    <li @key="id" data-requisito="@id">
+                                    <li @key="requisito.TipoDocumentoId" data-requisito="@id">
                                         @if (centro.NoExigido(id) is { } exento)
                                         {
                                             <div class="rda-fila rda-no">
@@ -129,7 +130,7 @@
             @if (centro.TiposDisponibles is { Count: > 0 } disponibles)
             {
                 <div data-pieza="anadir-requisito">
-                    <CampoSelectAvanzado @key="(centro.CentroId, centro.Anadidos.Count)" Etiqueta="@Textos["RequisitosAnadir"]" Marcador="@Textos["RequisitosElegir"]" Buscable="true"
+                    <CampoSelectAvanzado @key="claves.De((centro.CentroId, centro.Anadidos.Count))" Etiqueta="@Textos["RequisitosAnadir"]" Marcador="@Textos["RequisitosElegir"]" Buscable="true"
                                          Opciones="@([.. disponibles.Select(t => new OpcionSelect(t.Id.ToString(), t.Nombre))])" ValorChanged="v => Anadir(centro, v)" />
                     <p class="inbound-secundario">@Textos["RequisitosAnadirAyuda"]</p>
                     @if (Centros.Count > 1)

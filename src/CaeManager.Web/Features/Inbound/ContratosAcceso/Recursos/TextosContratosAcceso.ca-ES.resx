@@ -1527,7 +1527,7 @@
   <data name="BotonDarDeAltaContrato" xml:space="preserve"><value>Donar d'alta contracte</value></data>
   <data name="BuscadorAria" xml:space="preserve"><value>Filtrar: Contracte, Empresa contractista o Centre</value></data>
   <data name="PulsaParaCopiar" xml:space="preserve"><value>Prem per copiar</value></data>
-  <data name="CopiarCifAria" xml:space="preserve"><value>Copiar el CIF {0}</value></data>
+  <data name="CopiarCifAria" xml:space="preserve"><value>Copia el CIF {0}</value></data>
   <data name="ExportColInicio" xml:space="preserve"><value>Inici</value></data>
   <data name="ExportColFin" xml:space="preserve"><value>Fi</value></data>
   <data name="ExportColMotivo" xml:space="preserve"><value>Motiu</value></data>

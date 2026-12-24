@@ -19,8 +19,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// contrato, contando las asignaciones pendientes y las confirmadas. Es exacta porque se llama después de
     /// <c>app_inbound_tec_participacion_asignable</c>, en la misma transacción: su candado serializa las asignaciones del
     /// contrato y su FOR SHARE hace esperar a un cambio de límites. Sin filas, caben.</item>
-    /// <item><c>app_inbound_tce_ocupacion_contratos</c> da al Tenant TCE cuántas plazas están ocupadas, solo cifras y solo de los
-    /// contratos cuyas asignaciones ya puede leer.</item>
     /// </list>
     /// Compatible con la ranura anterior: columnas nuevas que admiten nulo y restricciones que cumplen sus escrituras. Hasta que se
     /// retira, la ranura anterior asigna sin mirar el límite; la confirmación sí lo cumple, porque está en la base.
@@ -139,56 +137,19 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             GRANT EXECUTE ON FUNCTION public.app_inbound_tec_limites_superados(uuid, uuid[]) TO cae_app_runtime;
             """.ReplaceLineEndings("\n");
 
-        // Mismo filtro que app_inbound_tce_asignaciones_pendientes: contrato Activo del Tenant TCE con lectura vigente.
-        public static readonly string FuncionOcupacionContratos =
-            $$"""
-            CREATE FUNCTION public.app_inbound_tce_ocupacion_contratos(p_contratos uuid[])
-                RETURNS TABLE("ContratoAccesoId" uuid, "DeLaEmpresaContratista" integer, "MaximoDeUnaSubcontratista" integer)
-                LANGUAGE plpgsql STABLE SECURITY DEFINER
-                SET search_path TO 'pg_catalog', 'pg_temp'
-                AS $$
-            #variable_conflict use_column
-            DECLARE
-                v_tce uuid;
-                v_hoy date;
-            BEGIN
-            {{Guardia}}
-                v_tce := public.app_ctx_tenant_id();
-                v_hoy := (pg_catalog.clock_timestamp() AT TIME ZONE 'Europe/Madrid')::date;
-                RETURN QUERY
-                    WITH ocupadas AS (
-                        SELECT c."Id" AS contrato, {{EsPropio}} AS propio, {{Subcontratista}} AS subcontratista,
-                               pg_catalog.count(t."Id")::integer AS plazas
-                          FROM public."ContratosAcceso" c
-                          LEFT JOIN public."AsignacionesTrabajadorContratoAcceso" a
-                            ON a."TenantTceId" = c."TenantId" AND a."ContratoAccesoId" = c."Id"
-                           AND a."CentroId" = c."CentroId" AND a."TenantId" = c."TenantContratistaId"
-                           AND a."RetiradaEnUtc" IS NULL AND a."Estado" IN ('PendienteDeConfirmar', 'Confirmada')
-                          LEFT JOIN public."Trabajadores" t
-                            ON t."TenantId" = a."TenantId" AND t."Id" = a."TrabajadorId"
-                           AND NOT t."EstaEliminado" AND t."AnonimizadoEnUtc" IS NULL
-                          {{ConEmpleadora}}
-                         WHERE c."TenantId" = v_tce AND c."Id" = ANY(p_contratos)
-                           AND c."Estado" = 'Activo' AND c."FechaCierreReal" IS NULL AND c."TenantContratistaId" <> v_tce
-                           AND EXISTS (SELECT 1 FROM public.app_inbound_lectura_del_contrato(v_tce, c."Id", v_hoy) l
-                                        WHERE l.tenant_contratista = c."TenantContratistaId" AND l.centro_id = c."CentroId")
-                         GROUP BY 1, 2, 3)
-                    SELECT o.contrato,
-                           COALESCE(pg_catalog.sum(o.plazas) FILTER (WHERE o.propio), 0)::integer,
-                           COALESCE(pg_catalog.max(o.plazas) FILTER (WHERE NOT o.propio), 0)::integer
-                      FROM ocupadas o
-                     GROUP BY o.contrato;
-            END;
-            $$;
-            REVOKE ALL ON FUNCTION public.app_inbound_tce_ocupacion_contratos(uuid[]) FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;
-            GRANT EXECUTE ON FUNCTION public.app_inbound_tce_ocupacion_contratos(uuid[]) TO cae_app_runtime;
-            """.ReplaceLineEndings("\n");
-
         // Volver atrás no puede inventar un cargo, un respaldo ni un límite del contrato entero: si ya hay datos nuevos, se para.
+        // Quita FORCE mientras cuenta: con FORCE ni el propietario vería las filas de los demás Tenants.
         public const string SinDatosNuevos =
             """
+            LOCK TABLE public."ContratosAcceso", public."ExcepcionesRequisito" IN ACCESS EXCLUSIVE MODE;
+            ALTER TABLE ONLY public."ContratosAcceso" NO FORCE ROW LEVEL SECURITY;
+            ALTER TABLE ONLY public."ExcepcionesRequisito" NO FORCE ROW LEVEL SECURITY;
             DO $sin_datos$
             BEGIN
+                IF pg_catalog.row_security_active('public."ContratosAcceso"'::regclass)
+                   OR pg_catalog.row_security_active('public."ExcepcionesRequisito"'::regclass) THEN
+                    RAISE EXCEPTION 'La reversión tiene que ver los contratos y las excepciones de todos los Tenants.';
+                END IF;
                 IF EXISTS (SELECT 1 FROM public."ExcepcionesRequisito" WHERE "AutorizadoPorCargo" IS NULL OR "DocumentoRespaldoId" IS NULL)
                    OR EXISTS (SELECT 1 FROM public."ContratosAcceso"
                                WHERE "ContratoGeneralId" IS NOT NULL OR "CupoTrabajadoresSubcontratista" IS NOT NULL) THEN
@@ -196,6 +157,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 END IF;
             END;
             $sin_datos$;
+            ALTER TABLE ONLY public."ContratosAcceso" FORCE ROW LEVEL SECURITY;
+            ALTER TABLE ONLY public."ExcepcionesRequisito" FORCE ROW LEVEL SECURITY;
             """;
 
         private static string UnaSolaVez(string texto, string anterior, string nuevo)
@@ -280,14 +243,12 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             migrationBuilder.Sql(ContratoGeneralUnico);
             migrationBuilder.Sql(DecisionConLimites);
             migrationBuilder.Sql(FuncionLimitesSuperados);
-            migrationBuilder.Sql(FuncionOcupacionContratos);
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.Sql(SinDatosNuevos);
-            migrationBuilder.Sql("DROP FUNCTION public.app_inbound_tce_ocupacion_contratos(uuid[]);");
             migrationBuilder.Sql("DROP FUNCTION public.app_inbound_tec_limites_superados(uuid, uuid[]);");
             migrationBuilder.Sql(AcotaDecisionesYRequerimientosInbound.DecisionAcotada);
             migrationBuilder.Sql("ALTER TABLE public.\"ContratosAcceso\" DROP CONSTRAINT \"EX_ContratosAcceso_GeneralUnicoPorCentro\";");

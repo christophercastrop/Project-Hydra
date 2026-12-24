@@ -61,9 +61,9 @@ public class ObtenerTiposDocumentoParaIncluirQueryHandler(
 
     private async Task<bool> CentroGestionableAsync(Guid centroId, CancellationToken cancellationToken)
     {
-        var clienteId = await centrosContext.Centros.AsNoTracking()
+        var clienteEmpresarialId = await centrosContext.Centros.AsNoTracking()
             .Where(c => c.Id == centroId && !c.EstaEliminado).Select(c => (Guid?)c.ClienteId).FirstOrDefaultAsync(cancellationToken);
-        return clienteId is { } cliente && await alcanceDatos.CentroVisibleAsync(centroId, cancellationToken)
+        return clienteEmpresarialId is { } cliente && await alcanceDatos.CentroVisibleAsync(centroId, cancellationToken)
             && await ContratoAccesoAutorizacion.GestionableAsync(cliente, alcanceDatos, cancellationToken);
     }
 }

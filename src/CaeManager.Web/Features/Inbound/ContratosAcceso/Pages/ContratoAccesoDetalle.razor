@@ -181,7 +181,7 @@
                 <div class="inbound-kpi">
                     <span class="inbound-kpi-etiqueta">@Textos["AsigConfirmadasTitulo"]</span>
                     <span class="inbound-kpi-valor">@TotalConfirmadas</span>
-                    <span class="inbound-secundario">@string.Join(" · ", ContratoAccesoUi.TextosLimites(contrato, Textos))</span>
+                    <span class="inbound-secundario">@ContratoAccesoUi.LineaLimites(contrato, Textos)</span>
                 </div>
                 <div class="inbound-kpi">
                     <span class="inbound-kpi-etiqueta">@Textos["AsigPorDecidir"]</span>
@@ -201,7 +201,7 @@
                 <div class="inbound-kpi">
                     <span class="inbound-kpi-etiqueta">@Textos["KpiTrabajadores"]</span>
                     <span class="inbound-kpi-valor">@(_actividad is { } a1 ? a1.TrabajadoresAsignados.ToString() : Textos["SinDato"].Value)</span>
-                    <span class="inbound-secundario">@string.Join(" · ", ContratoAccesoUi.TextosLimites(contrato, Textos))</span>
+                    <span class="inbound-secundario">@ContratoAccesoUi.LineaLimites(contrato, Textos)</span>
                 </div>
                 <div class="inbound-kpi">
                     <span class="inbound-kpi-etiqueta">@Textos["KpiSubcontratas"]</span>

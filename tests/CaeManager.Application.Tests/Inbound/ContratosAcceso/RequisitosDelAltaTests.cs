@@ -1,0 +1,161 @@
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato;
+using CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.CatalogoBase;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Trabajadores;
+using FluentAssertions;
+using MediatR;
+using Xunit;
+
+namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
+
+/// <summary>Los cambios del paso «Requisitos y control»: lo que exige la ley no se quita, y nada se rechaza en silencio.</summary>
+public class RequisitosDelAltaTests
+{
+    private static readonly Guid Ley = Guid.NewGuid();
+    private static readonly Guid Propio = Guid.NewGuid();
+    private static readonly ContratoAcceso Contrato =
+        ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2020, 1, 1), null, null);
+
+    private static RequisitoNoAplicaContratoDto Fila(Guid tipo, NivelExigencia nivel, bool bloquea = true) => new(
+        Guid.NewGuid(), Guid.NewGuid(), TipoPlantillaRequisitos.DeCentro, tipo, "Documento", EntidadRequisito.Trabajador,
+        TiposContratacion.Todos, OrigenRequisito.PropioTenant, nivel, bloquea, nivel != NivelExigencia.N1, []);
+
+    private static (AplicadorRequisitosDelAlta Aplicador, Mediador Mediador) Crear(params RequisitoNoAplicaContratoDto[] filas)
+    {
+        var mediador = new Mediador(filas);
+        // Ninguno de estos caminos llega a guardar una excepción: usar un repositorio sería un fallo.
+        return (new AplicadorRequisitosDelAlta(mediador, null!, null!, null!, TimeProvider.System), mediador);
+    }
+
+    private static Task<Result> AplicarAsync(AplicadorRequisitosDelAlta aplicador, RequisitosDelAlta cambios) =>
+        aplicador.AplicarAsync(Contrato, cambios, Guid.NewGuid(), CancellationToken.None);
+
+    [Fact]
+    public async Task Sin_cambios_no_lee_ni_escribe()
+    {
+        var (aplicador, mediador) = Crear();
+
+        (await AplicarAsync(aplicador, new RequisitosDelAlta())).EsExitoso.Should().BeTrue();
+
+        mediador.Enviadas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Lo_que_exige_la_ley_ni_se_quita_ni_deja_de_ser_obligatorio_aunque_otra_capa_tambien_lo_pida()
+    {
+        var (aplicador, mediador) = Crear(Fila(Ley, NivelExigencia.N3), Fila(Ley, NivelExigencia.N1));
+
+        var quitar = await AplicarAsync(aplicador, new RequisitosDelAlta { NoExigidos = [new(Ley, "Motivo", "Ana Ruiz")] });
+        var aflojar = await AplicarAsync(aplicador, new RequisitosDelAlta { Cambiados = [new(Ley, false)] });
+
+        quitar.Error.Should().Be(AplicadorRequisitosDelAlta.ExigidoPorLey);
+        aflojar.Error.Should().Be(AplicadorRequisitosDelAlta.ExigidoPorLey);
+        mediador.Enviadas.OfType<CrearAjusteRequisitoContratoCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Lo_que_no_se_pide_o_ya_se_pide_o_va_dos_veces_se_rechaza()
+    {
+        var (aplicador, mediador) = Crear(Fila(Propio, NivelExigencia.N3));
+        RequisitosDelAlta[] invalidos =
+        [
+            new() { NoExigidos = [new(Guid.NewGuid(), "Motivo", "Ana Ruiz")] },
+            new() { Cambiados = [new(Guid.NewGuid(), true)] },
+            new() { Anadidos = [new(Propio, true)] },
+            new() { NoExigidos = [new(Propio, "Motivo", "Ana Ruiz")], Cambiados = [new(Propio, true)] },
+        ];
+
+        foreach (var cambios in invalidos)
+            (await AplicarAsync(aplicador, cambios)).Error.Should().Be(AplicadorRequisitosDelAlta.SeleccionInvalida);
+
+        mediador.Enviadas.OfType<CrearAjusteRequisitoContratoCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task La_obligatoriedad_solo_ajusta_las_capas_que_cambian_y_un_anadido_es_solo_de_este_contrato()
+    {
+        var cambia = Fila(Propio, NivelExigencia.N3);
+        var nuevo = Guid.NewGuid();
+        var (aplicador, mediador) = Crear(cambia, Fila(Propio, NivelExigencia.N3, bloquea: false));
+
+        (await AplicarAsync(aplicador, new RequisitosDelAlta { Cambiados = [new(Propio, false)], Anadidos = [new(nuevo, true)] }))
+            .EsExitoso.Should().BeTrue();
+
+        var ajustes = mediador.Enviadas.OfType<CrearAjusteRequisitoContratoCommand>().ToList();
+        ajustes.Should().HaveCount(2).And.OnlyContain(a => a.ContratoAccesoId == Contrato.Id);
+        ajustes[0].RequisitoId.Should().Be(cambia.RequisitoId);
+        ajustes[1].TipoDocumentoId.Should().Be(nuevo);
+        ajustes[1].RequisitoId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Un_ajuste_rechazado_devuelve_su_error_y_no_sigue()
+    {
+        var (aplicador, mediador) = Crear(Fila(Propio, NivelExigencia.N3));
+        mediador.Ajuste = Result.Fallo<Guid>(Error.Crear("Ajuste.Rechazado", "No se puede."));
+
+        var resultado = await AplicarAsync(aplicador, new RequisitosDelAlta { Cambiados = [new(Propio, false)], Anadidos = [new(Guid.NewGuid(), true)] });
+
+        resultado.Error.Codigo.Should().Be("Ajuste.Rechazado");
+        mediador.Enviadas.OfType<CrearAjusteRequisitoContratoCommand>().Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("", "Ana Ruiz", false)]
+    [InlineData("Motivo", " ", false)]
+    [InlineData("Motivo", "Ana Ruiz", true)]
+    public void Dejar_de_exigir_pide_motivo_y_quien_lo_autoriza(string motivo, string autoriza, bool vale) =>
+        new RequisitosDelAltaValidator().Validate(new RequisitosDelAlta { NoExigidos = [new(Propio, motivo, autoriza)] }).IsValid.Should().Be(vale);
+
+    [Fact]
+    public void Varios_Centros_solo_crean_el_general_donde_no_lo_hay_y_cada_uno_lleva_sus_requisitos()
+    {
+        Guid nuevo = Guid.NewGuid(), conGeneral = Guid.NewGuid(), asignado = Guid.NewGuid(), general = Guid.NewGuid();
+        var requisitos = new RequisitosDelAlta { Cambiados = [new(Propio, true)] };
+        var alta = new CrearContratosAccesoCommand(
+            new CrearContratoAccesoCommand(Guid.NewGuid(), nuevo, Guid.NewGuid(), new DateOnly(2027, 1, 1), null, null) { ComoContratoGeneral = true },
+            [conGeneral, asignado])
+        {
+            PorCentro = new Dictionary<Guid, EleccionDelCentro>
+            {
+                [nuevo] = new() { Requisitos = requisitos },
+                [conGeneral] = new() { YaTieneContratoGeneral = true },
+                [asignado] = new(general) { YaTieneContratoGeneral = true },
+            },
+        };
+
+        alta.ParaElCentro(nuevo).ComoContratoGeneral.Should().BeTrue();
+        alta.ParaElCentro(nuevo).Requisitos.Should().BeSameAs(requisitos);
+        alta.ParaElCentro(conGeneral).ComoContratoGeneral.Should().BeFalse("un Centro tiene un solo contrato general");
+        alta.ParaElCentro(conGeneral).AsignarAContratoGeneralId.Should().BeNull();
+        alta.ParaElCentro(asignado).AsignarAContratoGeneralId.Should().Be(general);
+        alta.ParaElCentro(asignado).ComoContratoGeneral.Should().BeFalse();
+    }
+
+    private sealed class Mediador(RequisitoNoAplicaContratoDto[] filas) : ISender
+    {
+        public List<object> Enviadas { get; } = [];
+        public Result<Guid> Ajuste { get; set; } = Result.Exito(Guid.NewGuid());
+
+        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        {
+            Enviadas.Add(request);
+            object respuesta = request switch
+            {
+                ObtenerRequisitosNoAplicaContratoQuery q => new RequisitosNoAplicaContratoDto(q.ContratoAccesoId, false, new DateOnly(2026, 12, 24), filas),
+                CrearAjusteRequisitoContratoCommand => Ajuste,
+                _ => throw new InvalidOperationException(request.GetType().Name),
+            };
+            return Task.FromResult((TResponse)respuesta);
+        }
+
+        public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest => throw new NotSupportedException();
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+}

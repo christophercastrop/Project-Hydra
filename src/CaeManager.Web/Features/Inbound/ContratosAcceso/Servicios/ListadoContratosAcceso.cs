@@ -117,6 +117,9 @@ public static class ListadoContratosAcceso
     public static string EmpresaDe(ContratoAccesoFila fila, IStringLocalizer<TextosContratosAcceso> textos) =>
         fila.EmpresaNombre ?? textos["EmpresaNoDisponible"].Value;
 
+    public static string NombresDe(IEnumerable<ContratoAccesoFila> filas, IStringLocalizer<TextosContratosAcceso> textos) =>
+        string.Join(", ", filas.Select(f => EmpresaDe(f, textos)));
+
     public static IReadOnlyList<string> Limites(ContratoAccesoGrupo grupo, IStringLocalizer<TextosContratosAcceso> textos) =>
         ContratoAccesoUi.TextosLimites(grupo.Contrato, textos);
 

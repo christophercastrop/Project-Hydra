@@ -126,7 +126,7 @@
                                 }
                                 else
                                 {
-                                    var nombres = string.Join(", ", grupo.Empresas.Select(f => ListadoContratosAcceso.EmpresaDe(f, Textos)));
+                                    var nombres = ListadoContratosAcceso.NombresDe(grupo.Empresas, Textos);
                                     <div>@Textos["VariasEmpresas", grupo.Empresas.Count]</div>
                                     <div class="inbound-secundario cac-trunc" title="@nombres">@nombres</div>
                                 }

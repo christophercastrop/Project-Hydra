@@ -198,6 +198,9 @@ public static class ContratoAccesoUi
         if (contrato.CupoTrabajadoresSubcontratista is { } porSubcontratista) limites.Add(textos["LimitePorSubcontratista", porSubcontratista]);
         return limites.Count > 0 ? limites : [textos["CupoSinLimite"]];
     }
+
+    public static string LineaLimites(ContratoAccesoDto contrato, IStringLocalizer<TextosContratosAcceso> textos) =>
+        string.Join(" · ", TextosLimites(contrato, textos));
 }
 
 /// <summary>Cómo se corrige un vínculo equivocado desde la pantalla (ver <see cref="ContratoAccesoUi.SalidaParaCorregir"/>).</summary>
