@@ -121,6 +121,8 @@ jobs:
           languages: ${{ matrix.lenguaje }}
           build-mode: none
           queries: security-extended
+          # Vacío en los otros dos lenguajes: se analizan enteros.
+          config-file: ${{ matrix.lenguaje == 'csharp' && './.github/codeql/csharp.yml' || '' }}
           # Job con escritura: sin las cachés de dependencias ni TRAP, que saldrían
           # de la caché de Actions (RunnerPropioSinSecretosNiEscrituraTests).
           dependency-caching: false
