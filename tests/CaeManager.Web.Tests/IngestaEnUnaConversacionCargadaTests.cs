@@ -140,7 +140,7 @@ public class IngestaEnUnaConversacionCargadaTests : HiloReasignadoEnOtroCircuito
         new ConexionIntegracionRepository(contexto), new LineaWhatsAppRepository(contexto), new ConversacionRepository(contexto),
         new ContactoWhatsAppRepository(contexto), Doble.De<IEmpresaRepository>(), meta, almacenamiento, contexto,
         SinEfecto.De<IAlertaCriticaService>(), registro ?? NullLogger<IngestaWebhookWhatsAppService>.Instance,
-        SinEfecto.De<IIntencionConversacionService>());
+        SinEfecto.De<IIntencionConversacionService>(), contexto, new EventoWebhookRepository(contexto));
 
     /// <summary>Una conversación con un mensaje y el evento, ya reclamado, que trae el segundo.</summary>
     private async Task<Guid> SembrarAsync(CanalConversacion canal, DateTime fechaDelSegundo)

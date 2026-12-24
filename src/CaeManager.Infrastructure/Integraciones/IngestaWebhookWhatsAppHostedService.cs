@@ -176,13 +176,14 @@ public class IngestaWebhookWhatsAppHostedService(
                 catch (Exception ex) when (stoppingToken.IsCancellationRequested)
                 {
                     // Apagado normal, salga o no una cancelación — ver IngestaWebhookHostedService para el mismo razonamiento. Lo
-                    // que confirmó el guardado previo a la respuesta automática se queda, y al retomarlo se reconoce por su wamid.
+                    // que confirmó un guardado previo se queda y se avisa ahora: al retomarlo se reconoce por su wamid y se salta.
                     if (ex is not OperationCanceledException)
                         logger.LogError(
                             "La ingesta del evento de webhook de WhatsApp {EventoId} del Tenant propietario {TenantId} falló durante el apagado; vuelve a la cola. {Diagnostico}",
                             evento.Id, tenantId, DiagnosticoExcepcion.Describir(ex));
                     await EventosWebhookEnProceso.DevolverAPendienteAsync(evento.Id, intentosAlReclamar, ambitoFactory, logger);
                     CompensacionBlobsHuerfanosIngesta.ConservarWhatsAppCortado(evento, ingesta.ArchivosGuardados, logger);
+                    await PublicarAvisosAsync(ambito.ServiceProvider, ingesta.AvisosGuardados);
                     throw new OperationCanceledException(stoppingToken);
                 }
                 catch (Exception ex)
@@ -193,6 +194,7 @@ public class IngestaWebhookWhatsAppHostedService(
                         "No se pudo ingerir el evento de webhook de WhatsApp {EventoId} del Tenant propietario {TenantId}; se sigue con los demás. {Diagnostico}",
                         evento.Id, tenantId, DiagnosticoExcepcion.Describir(ex));
                     CompensacionBlobsHuerfanosIngesta.ConservarWhatsAppCortado(evento, ingesta.ArchivosGuardados, logger);
+                    await PublicarAvisosAsync(ambito.ServiceProvider, ingesta.AvisosGuardados);
                     continue;
                 }
 
@@ -202,9 +204,10 @@ public class IngestaWebhookWhatsAppHostedService(
                 }
                 catch (Exception ex)
                 {
-                    // El guardado previo a la respuesta automática pudo confirmar adjuntos.
+                    // Un guardado previo pudo confirmar mensajes, con sus adjuntos.
                     await CompensacionBlobsHuerfanosIngesta.CompensarWhatsAppAsync(
                         evento, ingesta.ArchivosGuardados, ex, ambitoFactory, logger);
+                    await PublicarAvisosAsync(ambito.ServiceProvider, ingesta.AvisosGuardados);
 
                     // Un choque de versión se repite enseguida, como en IngestaWebhookHostedService, con dos salvedades. Si en
                     // esta ingesta se intentó la respuesta automática de triaje, ya no es solo un guardado deshecho: repetirla
@@ -234,22 +237,12 @@ public class IngestaWebhookWhatsAppHostedService(
                     continue;
                 }
 
-                // Tras el commit: los suscriptores (tiempo real de la UI) ya
-                // pueden leer el mensaje. Un suscriptor que falle no debe frenar
-                // la cola — cada publicación va en su propio try/catch.
-                var publicador = ambito.ServiceProvider.GetRequiredService<IPublisher>();
-                foreach (var aviso in avisos)
-                {
-                    try
-                    {
-                        await publicador.Publish(aviso, stoppingToken);
-                    }
-                    catch (Exception ex)
-                    {
-                        logger.LogWarning("Falló la publicación del aviso de mensaje WhatsApp de la conversación {ConversacionId}. {Diagnostico}",
-                            aviso.ConversacionId, DiagnosticoExcepcion.Describir(ex));
-                    }
-                }
+                await PublicarAvisosAsync(ambito.ServiceProvider, avisos);
+
+                // La ingesta falló y descartó lo que no había guardado: sus archivos no los usa ningún mensaje.
+                if (evento.Estado != EstadoEventoWebhook.Completado)
+                    await CompensacionBlobsHuerfanosIngesta.CompensarWhatsAppDescartadoAsync(
+                        evento, ingesta.ArchivosGuardados, ingesta.FalloDelGuardadoPrevio, ambitoFactory, logger);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -277,6 +270,30 @@ public class IngestaWebhookWhatsAppHostedService(
             await RegistrarEjecucionAsync(tenantId, exitosa: true, stoppingToken, elementosAfectados: procesadosEnEsteTick);
 
         return huboActividad;
+    }
+
+    /// <summary>
+    /// Tras el commit: los suscriptores (tiempo real de la UI) ya pueden leer el mensaje. Un suscriptor que falle no debe frenar
+    /// la cola: cada publicación va en su propio try/catch. Sin el apagado: el mensaje ya consta y nadie volvería a avisar de él.
+    /// </summary>
+    private async Task PublicarAvisosAsync(IServiceProvider servicios, IReadOnlyList<MensajeWhatsAppRecibidoEvent> avisos)
+    {
+        if (avisos.Count == 0)
+            return;
+
+        var publicador = servicios.GetRequiredService<IPublisher>();
+        foreach (var aviso in avisos)
+        {
+            try
+            {
+                await publicador.Publish(aviso, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning("Falló la publicación del aviso de mensaje WhatsApp de la conversación {ConversacionId}. {Diagnostico}",
+                    aviso.ConversacionId, DiagnosticoExcepcion.Describir(ex));
+            }
+        }
     }
 
     private async Task RegistrarEjecucionAsync(

@@ -317,4 +317,6 @@ public partial class EventoWebhookRepository(CaeManagerDbContext dbContext) : IE
             .ToListAsync(cancellationToken);
 
     public void Agregar(EventoWebhook evento) => dbContext.EventosWebhook.Add(evento);
+
+    public void VolverASeguir(EventoWebhook evento) => dbContext.EventosWebhook.Attach(evento);
 }

@@ -130,4 +130,11 @@ public interface IEventoWebhookRepository
     Task<IReadOnlyList<string>> ObtenerPayloadsDeRecuperacionesEnCursoAsync(Guid conexionId, CancellationToken cancellationToken = default);
 
     void Agregar(EventoWebhook evento);
+
+    /// <summary>
+    /// Vuelve a seguir <paramref name="evento"/>, reclamado en este contexto, después de descartar todo lo que tenía cargado
+    /// (<c>IDescarteCambiosPendientes</c>): sin esto, lo que se le cambie no se guarda. Hay que llamarlo antes de cambiarlo,
+    /// porque lo que tenga al volver cuenta como lo ya guardado. No relee la fila.
+    /// </summary>
+    void VolverASeguir(EventoWebhook evento);
 }

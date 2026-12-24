@@ -24,10 +24,13 @@ public class IngestaWebhookWhatsAppServiceTests
     private readonly EmpresaRepositorioFalso _clientes = new();
     private readonly WhatsAppCloudApiClientFalso _whatsApp = new();
     private readonly UnitOfWorkFalso _unitOfWork = new();
+    private readonly DescarteCambiosPendientesFalso _descarte = new();
+    private readonly EventoWebhookRepositorioFalso _eventos = new();
 
     private IngestaWebhookWhatsAppService CrearServicio(IUnitOfWork? unitOfWork = null) =>
         new(_conexiones, _lineas, _conversaciones, _contactos, _clientes, _whatsApp,
-            new FileStorageServiceFalso(), unitOfWork ?? _unitOfWork, new CaeManager.Application.Tests.Comunicaciones.AlertaCriticaServiceFalso(), NullLogger<IngestaWebhookWhatsAppService>.Instance, new CaeManager.Application.Tests.Comunicaciones.IntencionConversacionServiceFalso());
+            new FileStorageServiceFalso(), unitOfWork ?? _unitOfWork, new CaeManager.Application.Tests.Comunicaciones.AlertaCriticaServiceFalso(), NullLogger<IngestaWebhookWhatsAppService>.Instance, new CaeManager.Application.Tests.Comunicaciones.IntencionConversacionServiceFalso(),
+            _descarte, _eventos);
 
     private ConexionIntegracion CrearLinea(
         ModoAsignacionLinea modo, Guid? comercialId = null, IReadOnlyList<Guid>? pool = null,
@@ -154,6 +157,9 @@ public class IngestaWebhookWhatsAppServiceTests
 
         _whatsApp.EnviosRealizados.Should().BeEmpty("el entrante debe quedar persistido antes de disparar un envío real");
         evento.Estado.Should().Be(EstadoEventoWebhook.Pendiente, "un fallo de guardado se reintenta, no se da por procesado");
+        _descarte.VecesDescartado.Should().Be(1, "lo que no se guardó no puede ir en el guardado final");
+        _eventos.IntentosAlVolverASeguir.Should().Equal([0], "el evento se sigue de nuevo antes de anotarle el fallo");
+        evento.Intentos.Should().Be(1);
     }
 
     /// <summary>
@@ -173,6 +179,8 @@ public class IngestaWebhookWhatsAppServiceTests
 
         _whatsApp.EnviosRealizados.Should().ContainSingle("el auto-mensaje ya salió de verdad por WhatsApp");
         evento.Estado.Should().Be(EstadoEventoWebhook.Completado, "un reintento reenviaría el auto-triage duplicado");
+        _descarte.VecesDescartado.Should().Be(1);
+        _eventos.IntentosAlVolverASeguir.Should().ContainSingle();
     }
 
     private sealed class UnitOfWorkQueFallaFalso : IUnitOfWork
