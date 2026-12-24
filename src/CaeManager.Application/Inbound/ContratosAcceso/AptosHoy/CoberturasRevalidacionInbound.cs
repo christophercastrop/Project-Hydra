@@ -48,7 +48,7 @@ internal sealed class CoberturasRevalidacionInbound
         return new(filas.Where(r => actuales.GetValueOrDefault(r.RequisitoId) == r.RevisionId));
     }
 
-    internal RestriccionCobertura Restriccion(Guid requisitoId, EvidenciaInbound evidencia, Guid? participacionId)
+    internal RestriccionCobertura Restriccion(Guid requisitoId, IEvidenciaValorable evidencia, Guid? participacionId)
     {
         if (evidencia.SoloConclusionAptitud || evidencia.Estado != EstadoEvidenciaInbound.Aceptada)
             return RestriccionCobertura.Ninguna;

@@ -43,7 +43,7 @@ public sealed class SuscriptorCumplimientoInbound(
 
         // Se leen todas las entradas antes del instante que compartimos con la marca de despacho.
         Func<DateOnly, ExigenciasDelCentro>? exigenciasEn = null;
-        ILookup<Guid, EvidenciaInbound>? noAptosDelCentro = null;
+        ILookup<Guid, IEvidenciaValorable>? noAptosDelCentro = null;
         List<EvidenciaInbound> delContrato = [];
         if (!soloVigencia && contrato is { Estado: EstadoContratoAcceso.Activo })
         {
@@ -107,7 +107,7 @@ public sealed class SuscriptorCumplimientoInbound(
             }
 
             void Valorar(ParticipacionContratoAcceso participacion, Guid? trabajador,
-                IReadOnlyList<EvidenciaInbound> delSujeto, IReadOnlyList<EvidenciaInbound> ajenas)
+                IReadOnlyList<IEvidenciaValorable> delSujeto, IReadOnlyList<IEvidenciaValorable> ajenas)
             {
                 var exigidos = exigencias.De(contrato, trabajador.HasValue ? EntidadRequisito.Trabajador : EntidadRequisito.Empresa, trabajador);
                 var valorados = ValoradorRequisitoInbound.Evaluar(exigidos, delSujeto, hoy,
