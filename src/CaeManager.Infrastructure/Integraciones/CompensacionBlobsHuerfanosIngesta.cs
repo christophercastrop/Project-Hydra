@@ -21,7 +21,7 @@ internal static class CompensacionBlobsHuerfanosIngesta
         Guid tenantPropietarioId, IReadOnlyList<string> claves, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Falló el guardado final de la ingesta de un aviso de WhatsApp. Un guardado previo al final pudo confirmar adjuntos y
+    /// Falló el guardado final de la ingesta de un evento de webhook de WhatsApp. Un guardado previo al final pudo confirmar adjuntos y
     /// también pudo ser el que falló: si la ingesta no se completó, no se borra nada.
     /// </summary>
     public static async Task CompensarWhatsAppAsync(

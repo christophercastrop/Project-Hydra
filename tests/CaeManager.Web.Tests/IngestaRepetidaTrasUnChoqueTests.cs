@@ -443,10 +443,12 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
             (await lectura.Mensajes.CountAsync(m => m.Direccion == DireccionMensaje.Saliente)).Should().Be(1, "la respuesta salió");
             (await lectura.EventosWebhook.SingleAsync()).Estado.Should().Be(EstadoEventoWebhook.Pendiente);
         }
+        _avisosDeWhatsApp.Should().Be(1, "al retomarlo se salta: solo se puede avisar ahora");
 
         _parada = new();
         await EjecutarUnCicloAsync(ServicioDeWhatsApp);
 
+        _avisosDeWhatsApp.Should().Be(2);
         Meta.Aceptados.Should().Be(1);
         _almacen.Borradas.Should().BeEmpty("el archivo es de un mensaje guardado");
         await using var retomado = CrearContexto(_tenant);
@@ -1460,7 +1462,7 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
     private void AlRegistrarLaIngesta(LogLevel nivel, string texto)
     {
         _trazasDeLaIngesta.Add(texto);
-        if (_noSePuedeAnotarElFallo && _parada.IsCancellationRequested)
+        if (_noSePuedeAnotarElFallo)
             throw new InvalidOperationException("No se puede anotar el fallo.");
     }
 
@@ -1526,7 +1528,8 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
             .AddScoped(sp => IngestaEnUnaConversacionCargadaTests.IngestaDeCorreo(
                 sp.GetRequiredService<CaeManagerDbContext>(), _graph, _almacen, new Registro<IngestaWebhookService>(AlRegistrarLaIngesta)))
             .AddScoped(sp => IngestaEnUnaConversacionCargadaTests.IngestaDeWhatsApp(
-                sp.GetRequiredService<CaeManagerDbContext>(), _meta, _almacen, new Registro<IngestaWebhookWhatsAppService>(AlRegistrarLaIngesta)))
+                sp.GetRequiredService<CaeManagerDbContext>(), _meta, _almacen, new Registro<IngestaWebhookWhatsAppService>(AlRegistrarLaIngesta),
+                _hayUnCasoCritico ? new ApuntaUnCasoCritico(sp.GetRequiredService<CaeManagerDbContext>(), _tenant) : null))
             .AddScoped(sp => AcusesDelLoteTrasUnChoqueTests.Servicio(sp.GetRequiredService<CaeManagerDbContext>(), _tenant, _graph))
             .BuildServiceProvider();
 

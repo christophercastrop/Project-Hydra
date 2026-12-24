@@ -1,6 +1,8 @@
+using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Infrastructure.Integraciones;
+using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -8,14 +10,19 @@ using Xunit;
 namespace CaeManager.Web.Tests;
 
 /// <summary>
-/// Un aviso de WhatsApp con dos mensajes que falla a mitad, o cuya respuesta automática no se registra a la primera: nada se
+/// Un evento de webhook de WhatsApp con dos mensajes que falla a mitad, o cuya respuesta automática no se registra a la primera: nada se
 /// guarda a medias, se avisa una vez de cada mensaje guardado y lo que Meta aceptó no se vuelve a enviar.
 /// </summary>
 public partial class IngestaRepetidaTrasUnChoqueTests
 {
     private const string GuardadoSinAdjunto = "se guardó sin su adjunto";
 
+    private const string SinBuscarUnCasoCritico = "Tampoco se buscó en él un caso crítico";
+
     private readonly List<string> _trazasDeLaIngesta = [];
+
+    /// <summary>Todo mensaje que se analice deja una alerta crítica.</summary>
+    private bool _hayUnCasoCritico;
 
     [Fact]
     public async Task Si_falla_el_segundo_mensaje_de_WhatsApp_no_se_guarda_nada_a_medias_y_al_retomarlo_entran_enteros()
@@ -180,6 +187,73 @@ public partial class IngestaRepetidaTrasUnChoqueTests
         _trazasDeLaIngesta.Should().ContainSingle(t => t.Contains(GuardadoSinAdjunto));
     }
 
+    /// <summary>Tras el último intento nadie vuelve a mirar el mensaje: un adjunto que no se descarga no puede callar un caso crítico.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task En_el_ultimo_intento_se_busca_un_caso_critico_y_si_no_se_puede_guardar_queda_el_mensaje_y_su_rastro(bool laAlertaSeGuarda)
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: true);
+        await using (var contexto = CrearContexto(_tenant))
+        {
+            await contexto.EventosWebhook.ExecuteUpdateAsync(s => s.SetProperty(e => e.Intentos, EventoWebhook.MaximoIntentos - 1));
+            if (!laAlertaSeGuarda)
+                await contexto.Database.ExecuteSqlRawAsync("""
+                    CREATE TRIGGER "SinAlertas" BEFORE INSERT ON "AlertasCriticasConversacion"
+                    BEGIN SELECT RAISE(ABORT, 'no se admite'); END;
+                    """);
+        }
+        _hayUnCasoCritico = true;
+        Meta.AlDescargarElPrimero = () => throw new InvalidOperationException("Falla la descarga.");
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(
+            EstadoEventoWebhook.DescartadoDefinitivo, EventoWebhook.MaximoIntentos, Entrantes: 1, Salientes: 0, Adjuntos: 0));
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.AlertasCriticasConversacion.CountAsync()).Should().Be(laAlertaSeGuarda ? 1 : 0);
+        _avisosDeWhatsApp.Should().Be(1);
+        _trazasDeLaIngesta.Should().ContainSingle(t => t.Contains(GuardadoSinAdjunto))
+            .Which.Contains(SinBuscarUnCasoCritico).Should().Be(!laAlertaSeGuarda);
+    }
+
+    /// <summary>El primero ya consta cuando choca el segundo: al repetir la ingesta se salta, así que se avisa de él antes.</summary>
+    [Fact]
+    public async Task Si_choca_el_segundo_mensaje_se_avisa_del_primero_antes_de_repetir()
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: false);
+        await using (var contexto = CrearContexto(_tenant))
+            await contexto.EventosWebhook.ExecuteUpdateAsync(s => s.SetProperty(e => e.Intentos, 1));
+        Meta.LlegaOtroDocumento = true;
+        Meta.AlDescargarElSegundo = () =>
+        {
+            if (Meta.Recibidos == 1)
+                CambiarElHilo();
+        };
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        Meta.Recibidos.Should().Be(2, "control: se repite");
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(EstadoEventoWebhook.Completado, Intentos: 1, Entrantes: 2, Salientes: 0, Adjuntos: 2));
+        _avisosDeWhatsApp.Should().Be(2);
+        _almacen.Borradas.Should().ContainSingle("el archivo del mensaje que chocó");
+    }
+
+    [Fact]
+    public async Task Si_la_ingesta_no_puede_ni_anotar_su_fallo_se_avisa_de_lo_que_ya_constaba()
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: true);
+        FallaAlDescargarElSegundo();
+        _noSePuedeAnotarElFallo = true;
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        _errores.Should().ContainSingle("control: la excepción sale de la ingesta");
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(EstadoEventoWebhook.Procesando, Intentos: 0, Entrantes: 1, Salientes: 1, Adjuntos: 1));
+        _avisosDeWhatsApp.Should().Be(1);
+        _almacen.Borradas.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -222,6 +296,15 @@ public partial class IngestaRepetidaTrasUnChoqueTests
                 .SetProperty(e => e.Estado, EstadoEventoWebhook.Pendiente)
                 .SetProperty(e => e.SiguienteIntentoEnUtc, (DateTime?)null));
         await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+    }
+
+    private sealed class ApuntaUnCasoCritico(CaeManagerDbContext contexto, Guid tenant) : IAlertaCriticaService
+    {
+        public Task ProcesarAsync(Mensaje mensaje, CancellationToken cancellationToken)
+        {
+            contexto.Add(new AlertaCriticaConversacion(mensaje, "Texto", "expresión", tenant, DateTime.UtcNow));
+            return Task.CompletedTask;
+        }
     }
 
     private sealed record Ingesta(EstadoEventoWebhook Estado, int Intentos, int Entrantes, int Salientes, int Adjuntos);

@@ -184,7 +184,7 @@ public class IngestaWebhookWhatsAppHostedService(
                             evento.Id, tenantId, DiagnosticoExcepcion.Describir(ex));
                     await EventosWebhookEnProceso.DevolverAPendienteAsync(evento.Id, intentosAlReclamar, ambitoFactory, logger);
                     CompensacionBlobsHuerfanosIngesta.ConservarWhatsAppCortado(evento, ingesta.ArchivosGuardados, logger);
-                    await PublicarAvisosAsync(ambito.ServiceProvider, ingesta.AvisosGuardados);
+                    await PublicarAvisosAsync(ingesta.AvisosGuardados);
                     throw new OperationCanceledException(stoppingToken);
                 }
                 catch (Exception ex) when (ingesta.EsChoqueRepetible(ex))
@@ -192,7 +192,7 @@ public class IngestaWebhookWhatsAppHostedService(
                     // Chocó un guardado previo: se repite como cuando choca el final, con el mismo tope y sin gastar un intento.
                     await CompensacionBlobsHuerfanosIngesta.CompensarWhatsAppDescartadoAsync(
                         evento, ingesta.ArchivosGuardados, ingesta.FallosDeGuardadosPrevios, ambitoFactory, logger);
-                    await PublicarAvisosAsync(ambito.ServiceProvider, ingesta.AvisosGuardados);
+                    await PublicarAvisosAsync(ingesta.AvisosGuardados);
                     logger.LogWarning(
                         "Un guardado previo del evento de webhook de WhatsApp {EventoId} chocó con un cambio simultáneo (ingesta {Ingesta} de {Maximo}); se repite.",
                         evento.Id, ingestasDelEvento, IngestaWebhookHostedService.MaximoIngestasPorChoque);
@@ -207,7 +207,7 @@ public class IngestaWebhookWhatsAppHostedService(
                         "No se pudo ingerir el evento de webhook de WhatsApp {EventoId} del Tenant propietario {TenantId}; se sigue con los demás. {Diagnostico}",
                         evento.Id, tenantId, DiagnosticoExcepcion.Describir(ex));
                     CompensacionBlobsHuerfanosIngesta.ConservarWhatsAppCortado(evento, ingesta.ArchivosGuardados, logger);
-                    await PublicarAvisosAsync(ambito.ServiceProvider, ingesta.AvisosGuardados);
+                    await PublicarAvisosAsync(ingesta.AvisosGuardados);
                     continue;
                 }
 
@@ -220,7 +220,7 @@ public class IngestaWebhookWhatsAppHostedService(
                     // Un guardado previo pudo confirmar mensajes, con sus adjuntos.
                     await CompensacionBlobsHuerfanosIngesta.CompensarWhatsAppAsync(
                         evento, ingesta.ArchivosGuardados, ex, ambitoFactory, logger);
-                    await PublicarAvisosAsync(ambito.ServiceProvider, ingesta.AvisosGuardados);
+                    await PublicarAvisosAsync(ingesta.AvisosGuardados);
 
                     // Un choque de versión se repite enseguida, como en IngestaWebhookHostedService, con dos salvedades. Si en
                     // esta ingesta se intentó la respuesta automática de triaje, ya no es solo un guardado deshecho: repetirla
@@ -250,7 +250,7 @@ public class IngestaWebhookWhatsAppHostedService(
                     continue;
                 }
 
-                await PublicarAvisosAsync(ambito.ServiceProvider, avisos);
+                await PublicarAvisosAsync(avisos);
 
                 // La ingesta falló y descartó lo que no había guardado: sus archivos no los usa ningún mensaje.
                 if (evento.Estado != EstadoEventoWebhook.Completado)
@@ -288,13 +288,15 @@ public class IngestaWebhookWhatsAppHostedService(
     /// <summary>
     /// Tras el commit: los suscriptores (tiempo real de la UI) ya pueden leer el mensaje. Un suscriptor que falle no debe frenar
     /// la cola: cada publicación va en su propio try/catch. Sin el apagado: el mensaje ya consta y nadie volvería a avisar de él.
+    /// En un ámbito propio: el de la ingesta puede tener a medias lo que no se guardó, y un suscriptor no debe verlo ni guardarlo.
     /// </summary>
-    private async Task PublicarAvisosAsync(IServiceProvider servicios, IReadOnlyList<MensajeWhatsAppRecibidoEvent> avisos)
+    private async Task PublicarAvisosAsync(IReadOnlyList<MensajeWhatsAppRecibidoEvent> avisos)
     {
         if (avisos.Count == 0)
             return;
 
-        var publicador = servicios.GetRequiredService<IPublisher>();
+        using var ambito = ambitoFactory.CreateScope();
+        var publicador = ambito.ServiceProvider.GetRequiredService<IPublisher>();
         foreach (var aviso in avisos)
         {
             try
