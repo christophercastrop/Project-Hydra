@@ -433,10 +433,10 @@
     <value>Si tu acceso está acotado a una cartera, solo aparecen los trabajadores con una asignación activa en uno de sus centros.</value>
   </data>
   <data name="DocumentacionNoModeladaTitulo" xml:space="preserve">
-    <value>Documentación no modelada a nivel de Subcontrata</value>
+    <value>Los documentos están en cada trabajador</value>
   </data>
   <data name="DocumentacionNoModeladaDescripcion" xml:space="preserve">
-    <value>El modelo de datos actual solo asocia Documentos a Trabajador, Cliente, Empresa o Vehículo — consulta la pestaña Documentación de cada Trabajador de esta subcontrata.</value>
+    <value>Abre uno de los trabajadores de esta subcontrata para ver su documentación.</value>
   </data>
   <data name="BotonVerSusTrabajadores" xml:space="preserve">
     <value>Ver sus trabajadores</value>

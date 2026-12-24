@@ -433,10 +433,10 @@
     <value>Si el teu accés està limitat a una cartera, només apareixen els treballadors amb una assignació activa en un dels seus centres.</value>
   </data>
   <data name="DocumentacionNoModeladaTitulo" xml:space="preserve">
-    <value>Documentació no modelada a escala de Subcontracta</value>
+    <value>Els documents són a cada treballador</value>
   </data>
   <data name="DocumentacionNoModeladaDescripcion" xml:space="preserve">
-    <value>El model de dades actual només associa Documents a Treballador, Client, Empresa o Vehicle — consulta la pestanya Documentació de cada Treballador d'aquesta subcontracta.</value>
+    <value>Obre un dels treballadors d'aquesta subcontracta per veure'n la documentació.</value>
   </data>
   <data name="BotonVerSusTrabajadores" xml:space="preserve">
     <value>Veure els seus treballadors</value>

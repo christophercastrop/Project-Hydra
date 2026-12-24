@@ -661,6 +661,23 @@ public class Subcontrata360PaginaTests : BunitContext
     }
 
     [Fact]
+    public void Una_Supervisada_dice_donde_estan_los_documentos_y_lleva_a_sus_trabajadores()
+    {
+        Montar();
+        var cut = Renderizar("?pestana=gestion");
+
+        var vacio = cut.Find(".subcontrata360-seccion .estado-vacio").TextContent;
+        vacio.Should().Contain("Los documentos están en cada trabajador")
+            .And.NotContain("modelo de datos");
+
+        Boton(cut, "Ver sus trabajadores").Click();
+
+        cut.WaitForAssertion(() => cut.FindAll("[role=tab]")
+            .Single(t => t.GetAttribute("aria-selected") == "true")
+            .TextContent.Trim().Should().StartWith("Trabajadores"));
+        Navegacion.Uri.Should().NotContain("pestana=");
+    }
+    [Fact]
     public void Eliminar_pregunta_antes_y_al_confirmar_vuelve_al_listado()
     {
         var mediador = Montar();
