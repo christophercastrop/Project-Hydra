@@ -360,9 +360,9 @@ public class LocalizacionInfraestructuraTests
     }
 
     [Theory]
-    [InlineData("es-ES")]
-    [InlineData("ca-ES")]
-    public void TextosComunes_resuelve_sus_claves_en_cada_cultura_soportada(string cultura)
+    [InlineData("es-ES", "Volver")]
+    [InlineData("ca-ES", "Tornar")]
+    public void TextosComunes_resuelve_sus_claves_en_cada_cultura_soportada(string cultura, string esperado)
     {
         var culturaUiPrevia = CultureInfo.CurrentUICulture;
         try
@@ -372,7 +372,7 @@ public class LocalizacionInfraestructuraTests
             var texto = Textos()["Volver"];
 
             texto.ResourceNotFound.Should().BeFalse();
-            texto.Value.Should().Be("Volver");
+            texto.Value.Should().Be(esperado);
         }
         finally
         {

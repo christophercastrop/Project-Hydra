@@ -52,6 +52,43 @@ public class SelectorEntidadTests : BunitContext
     }
 
     [Fact]
+    public async Task Escape_con_la_lista_a_la_vista_solo_cierra_la_lista_y_el_siguiente_cierra_el_panel()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        var visible = true;
+        var cut = Render<Drawer>(p => p
+            .Add(x => x.Visible, true)
+            .Add(x => x.VisibleChanged, v => visible = v)
+            .AddChildContent<SelectorEntidad>(s => s.Add(x => x.Opciones, TresClientes)));
+        await cut.Find("input").FocusAsync(new FocusEventArgs());
+        cut.FindAll(".selector-entidad-opcion").Should().HaveCount(3);
+
+        await cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" });
+
+        cut.FindAll(".selector-entidad-opcion").Should().BeEmpty();
+        visible.Should().BeTrue("ese Escape era de la lista");
+
+        await cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" });
+        visible.Should().BeFalse("sin lista que cerrar, Escape es del panel");
+    }
+
+    [Fact]
+    public async Task Escape_sin_opciones_que_ensenar_llega_al_panel()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        var visible = true;
+        var cut = Render<Drawer>(p => p
+            .Add(x => x.Visible, true)
+            .Add(x => x.VisibleChanged, v => visible = v)
+            .AddChildContent<SelectorEntidad>(s => s.Add(x => x.Opciones, [])));
+        await cut.Find("input").FocusAsync(new FocusEventArgs());
+
+        await cut.Find("input").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" });
+
+        visible.Should().BeFalse();
+    }
+
+    [Fact]
     public void Clicar_una_opcion_notifica_su_Id_y_muestra_su_texto()
     {
         string? valorNotificado = null;

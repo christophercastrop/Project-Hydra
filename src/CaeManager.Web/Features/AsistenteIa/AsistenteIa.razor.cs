@@ -976,15 +976,24 @@ public partial class AsistenteIa : IDisposable
         }
     }
 
+    private bool _descartandoBorrador;
+
     private async Task DescartarBorradorAsync(Guid tareaId)
     {
-        if (TenantEfectivoCambiado()) return;
-
-        var resultado = await Mediator.Send(new DescartarTareaAsistenteCommand(tareaId));
-        if (resultado.EsFallido)
-            _mensajeError = resultado.Error.Mensaje;
-        else
-            await CargarBorradoresAsync();
+        if (_descartandoBorrador || TenantEfectivoCambiado()) return;
+        _descartandoBorrador = true;
+        try
+        {
+            var resultado = await Mediator.Send(new DescartarTareaAsistenteCommand(tareaId));
+            if (resultado.EsFallido)
+                _mensajeError = resultado.Error.Mensaje;
+            else
+                await CargarBorradoresAsync();
+        }
+        finally
+        {
+            _descartandoBorrador = false;
+        }
     }
 
     /// <summary>

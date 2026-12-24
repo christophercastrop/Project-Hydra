@@ -9,7 +9,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  # SIN `merge_group` desde el 2026-12-02: el repositorio personal (cuenta Free)
+  # SIN `merge_group` desde el 2026-12-02: el repositorio personal
   # no tiene cola de fusión, así que el evento no llega nunca. Las condiciones
   # `github.event_name == 'merge_group'` de los jobs y de los guiones se quedan
   # (no cambian nada sin el evento): si vuelve a haber cola, basta con devolver
@@ -147,27 +147,27 @@ jobs:
   # etiquetas o una cadena entre comillas). Con un valor inválido `fromJSON`
   # falla y el workflow entero no arranca: se nota enseguida, pero en rojo.
   #
-  # Sin cola de fusión, ni protección de rama, ni rulesets (cuenta Free; el
-  # repositorio es público desde el 2026-12-02): nada impone que el agregador
-  # «Build, format y tests» esté en verde antes de fusionar. Es disciplina, no
-  # un control. Por eso, sin la variable de repositorio COLA_DE_FUSION=true,
+  # Sin cola de fusión. Desde el 2026-12-12 una regla de `main` exige que el
+  # agregador «Build, format y tests» esté en verde antes de fusionar, pero no que
+  # la rama esté al día con main. Por eso, sin la variable de repositorio COLA_DE_FUSION=true,
   # ci-alcance.sh corre integración y E2E en todo `pull_request` salvo en las
   # PR que solo tocan tests de arquitectura o bUnit (no entran en esas suites
   # ni en el trinquete del núcleo), y k6, que no es obligatorio, solo con la
   # etiqueta «CI: completo» o un cambio de infraestructura: no hay grupo de
-  # fusión que pruebe después lo que la PR se saltara. Y sin `merge_group`, en
-  # un push a main nunca encuentra un grupo verde para su SHA, así que en main
-  # los pesados corren siempre.
+  # fusión que pruebe después lo que la PR se saltara. En un push a main,
+  # integración y E2E se saltan solo si la CI de una PR ya los pasó sobre un
+  # árbol de ficheros idéntico (artefacto `arbol-probado-<árbol>`, que publica
+  # «Build, format y tests»); si main avanzó antes de fusionar, corren.
   #
   # Con el repositorio público los minutos alojados no cuentan, pero la cuenta
-  # Free tiene un tope de 20 jobs simultáneos: con muchas PR a la vez lo que
+  # tiene un tope de jobs simultáneos (40 con Pro, desde el 2026-12-24): con muchas PR a la vez lo que
   # marca el ritmo son los minutos-job de cada run, no su reloj.
   #
   # Los comentarios de este fichero que hablan de «required status checks», de
   # «checks obligatorios», de la «protección de rama» o de la cola de fusión
-  # describen el diseño medido en HydraProyect, donde las tres existían. En el
-  # repositorio personal no hay ninguna: ese razonamiento solo vale si vuelven,
-  # y un job saltado o en rojo hoy no bloquea nada por sí mismo.
+  # describen el diseño medido en HydraProyect. En el repositorio personal hay
+  # checks obligatorios (la regla de `main`), pero no cola de fusión: lo que se
+  # dice de la cola solo vale si vuelve.
   #
   # Los tests de integración eran el camino crítico del CI: medido el
   # 2026-08-29, 1138 s de los 1354 s que duraba "Build, format y tests" —el
@@ -195,7 +195,8 @@ jobs:
   #   - en `merge_group` corren SIEMPRE: el grupo es la puerta, y lo que llega
   #     a main pasa exactamente lo mismo que antes;
   #   - en `push` a main se saltan solo si la API confirma que ese mismo SHA ya
-  #     pasó el CI completo en un grupo de fusión;
+  #     pasó el CI completo en un grupo de fusión; sin cola, integración y E2E
+  #     se saltan solo si una PR ya los pasó sobre un árbol idéntico;
   #   - en `pull_request`, solo si la variable COLA_DE_FUSION es `true`, corren
   #     si el diff toca rutas sensibles o la PR lleva la etiqueta «CI: completo».
   #     Sin cola de fusión (el repositorio personal, desde 2026-11-30) corren
@@ -804,7 +805,7 @@ jobs:
       # job, unos 3 de ellos recompilando lo que «Compilar (warnings como
       # errores)» de este job ya acaba de compilar (la solución entera, Web.Tests
       # incluido, y con -warnaserror, que aquel job no pasaba). Con el repositorio
-      # público el recurso escaso son los 20 jobs simultáneos de la cuenta, así
+      # público el recurso escaso son los jobs simultáneos de la cuenta, así
       # que aquí corren con --no-build sobre esa compilación, como ya hace
       # scripts/preflight.ps1. Mismos tests, mismo filtro de cobertura, mismo
       # artefacto `cobertura-web` (lo exige el trinquete de la Web de «Build,
@@ -1212,7 +1213,8 @@ jobs:
 
       # ALCANCE: este paso y los que llevan la misma condicion leen artefactos
       # que solo existen si los bloques de integracion corrieron. En una PR
-      # ligera o en un `push` ya verificado por la cola no corren, y entonces
+      # ligera o en un `push` ya verificado (por la cola, o por una PR con el
+      # mismo árbol) no corren, y entonces
       # no hay reparto que comprobar ni cobertura de integracion que sumar: el
       # trinquete del nucleo, medido sobre dos suites en vez de tres, caeria
       # por un motivo que no es una perdida de cobertura. Se saltan de forma
@@ -1371,7 +1373,7 @@ jobs:
           dotnet reportgenerator -reports:"coverage/**/coverage.cobertura.xml" -targetdir:coveragereport -reporttypes:"MarkdownSummaryGithub;JsonSummary;XmlSummary"
           echo "## Núcleo (Domain + Application + Infrastructure)" >> "$GITHUB_STEP_SUMMARY"
           if [ "$INTEGRACION" != "ejecutada" ]; then
-            echo "> **Cifra parcial**: en este run no corrieron los tests de integración (alcance del CI), así que el núcleo solo cuenta las suites unitarias. El trinquete del núcleo se mide en el grupo de fusión o, sin cola, en el push a main." >> "$GITHUB_STEP_SUMMARY"
+            echo "> **Cifra parcial**: en este run no corrieron los tests de integración (alcance del CI), así que el núcleo solo cuenta las suites unitarias. El trinquete del núcleo se mide en el grupo de fusión o, sin cola, en el push a main o en la PR que probó ese mismo árbol." >> "$GITHUB_STEP_SUMMARY"
           fi
           cat coveragereport/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
           dotnet reportgenerator -reports:"coverage-web/**/coverage.cobertura.xml" -targetdir:coveragereport-web -reporttypes:"MarkdownSummaryGithub;JsonSummary;XmlSummary"
@@ -1538,6 +1540,36 @@ jobs:
             echo "::error::La cobertura de línea de la Web (${cobertura}%) cayó por debajo del umbral ratchet (${umbral}%). Sube el umbral solo cuando la cobertura real mejore de forma sostenida — nunca lo bajes para que pase este PR."
             exit 1
           fi
+
+      # ÁRBOL PROBADO. Deja constancia de qué ficheros exactos pasaron
+      # integración y E2E en esta PR: el árbol del commit de fusión que se ha
+      # probado. Si el commit que llega a main tiene ese mismo árbol,
+      # scripts/ci-alcance.sh no los repite. Va el último y sin `always()`: solo
+      # existe si todo lo anterior, trinquetes incluidos, terminó en verde. La
+      # condición mira la decisión de `alcance` y no la salida de «Exigir…»: el
+      # agregador de E2E termina en `success` también cuando se saltaron con
+      # permiso. Pedidos los dos y con «Exigir…» en verde, se ejecutaron.
+      - name: Anotar el árbol probado
+        id: arbol-probado
+        if: github.event_name == 'pull_request' && needs.alcance.outputs.integracion == 'true' && needs.alcance.outputs.e2e == 'true'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          arbol="$(git rev-parse 'HEAD^{tree}')"
+          [[ "$arbol" =~ ^[0-9a-f]{40}$ ]]
+          echo "$arbol" > arbol-probado.txt
+          echo "arbol=$arbol" >> "$GITHUB_OUTPUT"
+          echo "Árbol probado: $arbol"
+
+      - name: Publicar el árbol probado
+        if: steps.arbol-probado.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arbol-probado-${{ steps.arbol-probado.outputs.arbol }}
+          path: arbol-probado.txt
+          retention-days: 14
+          if-no-files-found: error
+          overwrite: true
 
   migraciones-pendientes:
     name: Detectar migraciones EF olvidadas
@@ -2663,13 +2695,19 @@ jobs:
       # Alcance del CI y agregador «Build, format y tests» (2026-10-09): con un
       # `gh` falso. ci-alcance fija que un `push` solo se salta los jobs
       # pesados con un run `merge_group` verde de ESTE workflow, repositorio y
-      # SHA, y que cualquier duda es «corre todo»; ci-exigir-dependencias
+      # SHA, o integración y E2E con un run de PR verde sobre el mismo árbol, y
+      # que cualquier duda es «corre todo»; ci-exigir-dependencias
       # recorre la tabla de verdad entera del check obligatorio.
       - name: scripts/ci-alcance.tests.sh
         run: bash scripts/ci-alcance.tests.sh
 
       - name: scripts/ci-exigir-dependencias.tests.sh
         run: bash scripts/ci-exigir-dependencias.tests.sh
+
+      # «CodeQL (resultado)» solo da verde si el análisis corrió: ejecuta su
+      # guion, sacado de seguridad-codigo.yml, con cada combinación.
+      - name: scripts/codeql-resultado.tests.sh
+        run: bash scripts/codeql-resultado.tests.sh
 
       # Reparto de los E2E en bloques por colección: fuentes sintéticos
       # (partial, dos clases en un fichero, subespacios, clase sin colección,
