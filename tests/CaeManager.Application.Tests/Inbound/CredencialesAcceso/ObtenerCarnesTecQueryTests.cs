@@ -6,6 +6,7 @@ using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 using Xunit;
@@ -40,6 +41,15 @@ public class ObtenerCarnesTecQueryTests
         Func<IReadOnlyList<CredencialTecDto>>? releer = null) : ILectorCredencialesTec
     {
         public int Llamadas { get; private set; }
+
+        public Dictionary<Guid, ColorCarne> Colores { get; } = [];
+        public int LecturasDeColor { get; private set; }
+
+        public Task<IReadOnlyDictionary<Guid, ColorCarne>> ColoresAsync(CancellationToken cancellationToken = default)
+        {
+            LecturasDeColor++;
+            return Task.FromResult<IReadOnlyDictionary<Guid, ColorCarne>>(Colores);
+        }
 
         public Task<IReadOnlyList<CredencialTecDto>> CredencialesAsync(CancellationToken cancellationToken = default)
         {
@@ -102,6 +112,29 @@ public class ObtenerCarnesTecQueryTests
 
         carnes.Should().ContainSingle().Which.FechaDatosUtc.Should().Be(ahora.FechaDatosUtc);
         _firmante.Firmadas.Should().ContainSingle().Which.CredencialId.Should().Be(estable.CredencialId);
+    }
+
+    [Fact]
+    public async Task El_carne_firmado_lleva_el_color_de_su_credencial_y_azul_si_la_empresa_no_ha_elegido()
+    {
+        var conColor = Fila(Guid.NewGuid(), true, Guid.NewGuid(), null);
+        var sinColor = Fila(Guid.NewGuid(), true, Guid.NewGuid(), null);
+        var lector = new LectorFalso([conColor, sinColor]) { Colores = { [conColor.CredencialId] = ColorCarne.Ciruela } };
+
+        var carnes = await Handler(lector).Handle(new(), default);
+
+        carnes.Single(c => c.CredencialId == conColor.CredencialId).Color.Should().Be(ColorCarne.Ciruela);
+        carnes.Single(c => c.CredencialId == sinColor.CredencialId).Color.Should().Be(ColorCarne.Azul);
+    }
+
+    [Fact]
+    public async Task La_lista_sin_firmar_no_lee_los_colores()
+    {
+        var lector = new LectorFalso([Fila(Guid.NewGuid(), true, Guid.NewGuid(), null)]);
+
+        (await Handler(lector).Handle(new(FirmarQr: false), default)).Should().ContainSingle();
+
+        lector.LecturasDeColor.Should().Be(0);
     }
 
     private sealed class PuertaRevocable : IAutorizacionInbound

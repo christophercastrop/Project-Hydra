@@ -221,7 +221,7 @@
 
     // El instante de consulta cambia en cada lectura. Solo la descarga vuelve a consultar con firma.
     private static bool MismoCarne(CarneTecDto a, CarneTecDto b) =>
-        a with { Centros = b.Centros, FechaDatosUtc = b.FechaDatosUtc, Tokens = b.Tokens } == b
+        a with { Centros = b.Centros, FechaDatosUtc = b.FechaDatosUtc, Tokens = b.Tokens, Color = b.Color } == b
         && a.Centros.SequenceEqual(b.Centros);
 
     private static string FechaDatos(CarneTecDto c) =>

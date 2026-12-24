@@ -145,6 +145,43 @@ public class PlantillaCredencialTests
     }
 
     [Fact]
+    public void El_carne_es_azul_mientras_no_se_elige_color()
+    {
+        PlantillaCredencial.PorOmision().Color.Should().Be(ColorCarne.Azul);
+        PlantillaCredencial.Crear([], null, Usuario, Ahora).Color.Should().Be(ColorCarne.Azul);
+        Enum.GetNames<ColorCarne>().Should().Equal("Azul", "Petroleo", "Ciruela", "Pizarra", "Vino", "Cafe");
+    }
+
+    [Fact]
+    public void Cambiar_el_color_no_toca_los_campos_y_configurar_los_campos_no_toca_el_color()
+    {
+        var plantilla = PlantillaCredencial.Crear([CampoOpcionalCredencial.TextoLibre], "Casco", Usuario, Ahora);
+        var otro = Guid.NewGuid();
+
+        plantilla.CambiarColor(ColorCarne.Ciruela, otro, Ahora.AddHours(1));
+
+        plantilla.Color.Should().Be(ColorCarne.Ciruela);
+        plantilla.CamposOpcionales.Should().Equal(CampoOpcionalCredencial.TextoLibre);
+        plantilla.TextoLibre.Should().Be("Casco");
+        plantilla.ActualizadaPorUsuarioId.Should().Be(otro);
+        plantilla.ActualizadaEnUtc.Should().Be(Ahora.AddHours(1));
+
+        plantilla.Configurar([], null, Usuario, Ahora.AddHours(2));
+        plantilla.Color.Should().Be(ColorCarne.Ciruela);
+    }
+
+    [Fact]
+    public void Un_color_fuera_de_la_lista_o_sin_usuario_se_rechaza_y_deja_el_anterior()
+    {
+        var plantilla = PlantillaCredencial.Crear([], null, Usuario, Ahora);
+
+        plantilla.Invoking(p => p.CambiarColor((ColorCarne)6, Usuario, Ahora)).Should().Throw<InvalidOperationException>();
+        plantilla.Invoking(p => p.CambiarColor(ColorCarne.Vino, Guid.Empty, Ahora)).Should().Throw<InvalidOperationException>();
+
+        plantilla.Color.Should().Be(ColorCarne.Azul);
+    }
+
+    [Fact]
     public void Configurar_sustituye_la_configuracion_entera()
     {
         var plantilla = PlantillaCredencial.Crear(

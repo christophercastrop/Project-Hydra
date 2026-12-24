@@ -248,6 +248,131 @@ public class PlantillaCredencialTests
         (await handler.Handle(new ObtenerPlantillaCredencialQuery(), default)).Should().BeNull();
     }
 
+    private CambiarColorCarneCommandHandler HandlerColor(
+        string rol = "GestorCae", PapelActivo papel = PapelActivo.TenantDeOrigen, bool tenantEntero = true)
+    {
+        var usuario = new Usuario(rol, papel);
+        return new(_repositorio, new AlcanceDatosServiceFalso(tieneAccesoTotal: tenantEntero), usuario, _unidad, _descarte,
+            new RelojFijo(Ahora), new AutorizacionInbound(usuario));
+    }
+
+    [Theory]
+    [InlineData("GestorCae", PapelActivo.TenantDeOrigen)]
+    [InlineData("Administrador", PapelActivo.TenantDeOrigen)]
+    [InlineData("CoordinadorCae", PapelActivo.Inbound)]
+    public async Task Elegir_color_sin_plantilla_la_crea_solo_con_los_campos_fijos(string rol, PapelActivo papel)
+    {
+        var resultado = await HandlerColor(rol, papel).Handle(new(ColorCarne.Vino, null), default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        _repositorio.Altas.Should().Be(1);
+        _repositorio.Guardada!.Color.Should().Be(ColorCarne.Vino);
+        _repositorio.Guardada.CamposOpcionales.Should().BeEmpty();
+        _unidad.Guardados.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Cambiar_el_color_conserva_los_campos_y_cambiar_los_campos_conserva_el_color()
+    {
+        await Handler().Handle(Comando("Casco", CampoOpcionalCredencial.Foto, CampoOpcionalCredencial.TextoLibre), default);
+
+        (await HandlerColor().Handle(new(ColorCarne.Cafe, _repositorio.Guardada!.Version), default)).EsExitoso.Should().BeTrue();
+
+        _repositorio.Altas.Should().Be(1);
+        _repositorio.Guardada.CamposOpcionales.Should().Equal(CampoOpcionalCredencial.Foto, CampoOpcionalCredencial.TextoLibre);
+        _repositorio.Guardada.TextoLibre.Should().Be("Casco");
+
+        (await Handler().Handle(Edicion(null, CampoOpcionalCredencial.Foto), default)).EsExitoso.Should().BeTrue();
+
+        _repositorio.Guardada.Color.Should().Be(ColorCarne.Cafe);
+    }
+
+    [Theory]
+    [InlineData("ControlAcceso", PapelActivo.TenantDeOrigen)]
+    [InlineData("Consulta", PapelActivo.TenantDeOrigen)]
+    [InlineData("Administrador", PapelActivo.Outbound)]
+    [InlineData("GestorCae", PapelActivo.Outbound)]
+    public async Task Sin_gestion_del_Tenant_TCE_no_se_cambia_el_color(string rol, PapelActivo papel)
+    {
+        var resultado = await HandlerColor(rol, papel).Handle(new(ColorCarne.Vino, null), default);
+
+        resultado.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        _repositorio.Guardada.Should().BeNull();
+        _unidad.Guardados.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Una_cartera_acotada_no_cambia_el_color_del_Tenant_entero()
+    {
+        var resultado = await HandlerColor(tenantEntero: false).Handle(new(ColorCarne.Vino, null), default);
+
+        resultado.Error.Should().Be(PlantillaCredencialErrores.SinAlcance);
+        _repositorio.Guardada.Should().BeNull();
+        _unidad.Guardados.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Un_color_fuera_de_los_seis_se_rechaza_en_el_validador_y_en_el_comando()
+    {
+        var validador = new CambiarColorCarneCommandValidator();
+        validador.Validate(new CambiarColorCarneCommand((ColorCarne)6, null)).IsValid.Should().BeFalse();
+        validador.Validate(new CambiarColorCarneCommand(ColorCarne.Azul, Guid.Empty)).IsValid.Should().BeFalse();
+        Enum.GetValues<ColorCarne>().Should().HaveCount(6)
+            .And.OnlyContain(c => validador.Validate(new CambiarColorCarneCommand(c, null)).IsValid);
+
+        var resultado = await HandlerColor().Handle(new((ColorCarne)6, null), default);
+
+        resultado.Error.Codigo.Should().Be("PlantillaCredencial.Invalida");
+        _repositorio.Guardada.Should().BeNull();
+        _unidad.Guardados.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Elegir_color_sobre_un_diseno_que_ya_no_es_el_guardado_es_conflicto_y_no_pisa()
+    {
+        await HandlerColor().Handle(new(ColorCarne.Pizarra, null), default);
+
+        (await HandlerColor().Handle(new(ColorCarne.Vino, null), default)).Error.Should().Be(PlantillaCredencialErrores.Conflicto);
+        (await HandlerColor().Handle(new(ColorCarne.Vino, Guid.NewGuid()), default)).Error.Codigo
+            .Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+
+        _repositorio.Guardada!.Color.Should().Be(ColorCarne.Pizarra);
+        _unidad.Guardados.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Dos_personas_que_eligen_color_a_la_vez_reciben_conflicto(bool primeraVez)
+    {
+        if (!primeraVez)
+            await HandlerColor().Handle(new(ColorCarne.Pizarra, null), default);
+        _unidad.ExcepcionAlGuardar = primeraVez
+            ? new DbUpdateException("duplicada", new ErrorDeBase("23505"))
+            : new DbUpdateConcurrencyException("otra edición");
+
+        var resultado = await HandlerColor().Handle(new(ColorCarne.Vino, _repositorio.Guardada?.Version), default);
+
+        resultado.Error.Should().Be(PlantillaCredencialErrores.Conflicto);
+        _descarte.Descartes.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task La_lectura_devuelve_el_color_guardado_y_azul_sin_plantilla()
+    {
+        var guardada = PlantillaCredencial.Crear([], null, Guid.NewGuid(), Ahora.UtcDateTime);
+        guardada.CambiarColor(ColorCarne.Petroleo, Guid.NewGuid(), Ahora.UtcDateTime);
+
+        foreach (var (plantillas, esperado) in new (List<PlantillaCredencial>, ColorCarne)[]
+                 { ([guardada], ColorCarne.Petroleo), ([], ColorCarne.Azul) })
+        {
+            var handler = new ObtenerPlantillaCredencialQueryHandler(new QueryContextFalso(plantillas), new AlcanceDatosServiceFalso(),
+                new AutorizacionInbound(new Usuario("GestorCae", PapelActivo.TenantDeOrigen)));
+
+            (await handler.Handle(new ObtenerPlantillaCredencialQuery(), default))!.Color.Should().Be(esperado);
+        }
+    }
+
     private sealed class Usuario(string? rol, PapelActivo papel) : ICurrentUserService
     {
         private readonly Guid _id = Guid.NewGuid();
