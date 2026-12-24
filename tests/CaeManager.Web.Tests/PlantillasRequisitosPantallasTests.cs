@@ -606,9 +606,12 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         return cut;
     }
 
-    private static Task EscribirEquivalenciasAsync(IRenderedComponent<RequisitosPlantilla> cut, string texto) =>
-        cut.FindAll("span.cfg-etq").Single(s => s.TextContent.Trim() == "Equivalencias para extranjeros")
-            .ParentElement!.QuerySelector("textarea")!.InputAsync(new ChangeEventArgs { Value = texto });
+    // El campo se localiza por su etiqueta asociada (<label for>): si dejara de estarlo, la prueba falla aquí.
+    private static Task EscribirEquivalenciasAsync(IRenderedComponent<RequisitosPlantilla> cut, string texto)
+    {
+        var etiqueta = cut.FindAll("label").Single(l => l.TextContent.Trim() == "Equivalencias para extranjeros");
+        return cut.Find($"textarea#{etiqueta.GetAttribute("for")}").InputAsync(new ChangeEventArgs { Value = texto });
+    }
 
     private static void Guardar(IRenderedComponent<RequisitosPlantilla> cut) =>
         cut.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar").Click();
