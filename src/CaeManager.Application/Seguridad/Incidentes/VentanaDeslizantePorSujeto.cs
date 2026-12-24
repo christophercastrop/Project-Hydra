@@ -84,6 +84,12 @@ public sealed class VentanaDeslizantePorSujeto(bool registraEtiquetasNuevas)
         DateTime DetectadoEnUtc, bool EsPrimera, Guid? PrimerIncidenteId)
     {
         internal Episodio? Episodio { get; init; }
+
+        /// <summary>
+        /// Cada detección de una serie lleva los Tenants de las anteriores. El reintento de un episodio
+        /// terminado lleva solo los que faltaban, así que va en una serie propia.
+        /// </summary>
+        internal object Serie { get; init; } = new();
     }
 
     /// <summary>
@@ -221,7 +227,7 @@ public sealed class VentanaDeslizantePorSujeto(bool registraEtiquetasNuevas)
             var deteccion = new Deteccion(
                 [.. reclamadas, .. resto.Union(SoloEvidencia).Order()], reclamadas, _sumaMaxima, _sumaEsMinima,
                 DetectadoEnUtc, _primeraPorRegistrar, _primeraPorRegistrar ? null : PrimerIncidenteId)
-            { Episodio = this };
+            { Episodio = this, Serie = abierto ? this : new object() };
 
             _registradas.UnionWith(_pendientes);
             _pendientes.Clear();
@@ -237,18 +243,29 @@ public sealed class VentanaDeslizantePorSujeto(bool registraEtiquetasNuevas)
         }
 
         /// <summary>
-        /// Se queda con lo que otro episodio terminado tiene por registrar: con la base caída durante
-        /// varias ventanas no se acumula un episodio por ventana.
+        /// Se queda con lo que otro episodio terminado tiene por registrar, y lo deja vacío: con la base
+        /// caída durante varias ventanas no se acumula un episodio por ventana. Un Tenant pendiente del
+        /// otro sigue pendiente aunque conste ya en este, porque es de otra detección.
         /// </summary>
         public void Absorber(Episodio otro)
         {
             foreach (var etiqueta in otro._pendientes.Order())
-                AnadirPendiente(etiqueta);
+            {
+                if (_pendientes.Count >= MaximoEtiquetas)
+                    break;
+                _registradas.Remove(etiqueta);
+                _pendientes.Add(etiqueta);
+            }
+            SoloEvidencia = SoloEvidencia.Union(otro.SoloEvidencia).Take(MinimoEntradasConservadas).ToList();
             _primeraPorRegistrar |= otro._primeraPorRegistrar;
             AnotarSuma(otro._sumaMaxima, otro._sumaEsMinima);
             if (otro.DetectadoEnUtc < DetectadoEnUtc)
                 DetectadoEnUtc = otro.DetectadoEnUtc;
             PrimerIncidenteId ??= otro.PrimerIncidenteId;
+
+            otro._pendientes.Clear();
+            otro._primeraPorRegistrar = false;
+            otro.SoloEvidencia = [];
         }
     }
 

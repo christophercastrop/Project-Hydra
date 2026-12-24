@@ -25,7 +25,7 @@ namespace CaeManager.Application.Seguridad.Incidentes;
 /// nuevo, sin otra alerta. Si no puede agrupar (sin usuario en el contexto, con otro usuario del
 /// contexto, con el incidente ya descartado o pasada la ventana de deduplicación) abre otro, que
 /// cita en su evidencia el primero y lleva todos los Tenants del episodio (solo los que faltaban, si
-/// es el reintento de un episodio terminado). De la alerta de ese incidente aparte decide
+/// es el reintento de un episodio terminado). Cuándo alerta ese incidente aparte lo decide
 /// <see cref="LimiteAlertasPorSujeto"/>.
 /// </para>
 /// </remarks>
@@ -34,7 +34,7 @@ public sealed class SenalesIncidenteSeguridad(
     IAlertaIncidenteSeguridad alerta,
     IOptions<OpcionesIncidentesSeguridad> opciones,
     TimeProvider reloj,
-    ILogger<SenalesIncidenteSeguridad> logger) : ISenalesIncidenteSeguridad
+    ILogger<SenalesIncidenteSeguridad> logger) : ISenalesIncidenteSeguridad, IAlertasAplazadasIncidenteSeguridad
 {
     private readonly VentanaDeslizantePorSujeto _filasExportadas = new(registraEtiquetasNuevas: true);
     private readonly VentanaDeslizantePorSujeto _documentosSensibles = new(registraEtiquetasNuevas: true);
@@ -119,7 +119,7 @@ public sealed class SenalesIncidenteSeguridad(
                 {
                     ventana.RegistroHecho(sujeto, deteccion, resultado.IncidenteId);
                     return _alertasExtraccion.Decidir(
-                        sujeto, resultado, deteccion.EsPrimera, reloj.GetUtcNow().UtcDateTime, o.VentanaDeduplicacion);
+                        sujeto, resultado, deteccion, reloj.GetUtcNow().UtcDateTime, o.VentanaDeduplicacion);
                 });
         }
     }
@@ -136,6 +136,20 @@ public sealed class SenalesIncidenteSeguridad(
             evidencia.Con("recuento_es_minimo", true);
         return evidencia;
     }
+
+    public void EncolarVencidas() => EncolarAplazadas(_alertasExtraccion.SacarVencidas(reloj.GetUtcNow().UtcDateTime));
+
+    public void EncolarTodas() => EncolarAplazadas(_alertasExtraccion.SacarTodas(reloj.GetUtcNow().UtcDateTime));
+
+    private void EncolarAplazadas(IReadOnlyList<Guid> incidentes)
+    {
+        foreach (var incidenteId in incidentes)
+        {
+            alerta.Encolar(incidenteId);
+            logger.LogWarning("Encolada la alerta aplazada del incidente de seguridad sospechado {IncidenteId}.", incidenteId);
+        }
+    }
+
     /// <summary>Enfriamiento tras un registro fallido antes de reintentarlo.</summary>
     public static readonly TimeSpan EsperaTrasFallo = TimeSpan.FromSeconds(30);
 
@@ -214,7 +228,7 @@ public sealed class SenalesIncidenteSeguridad(
         else if (resultado.EsNuevo)
         {
             logger.LogWarning(
-                "Incidente de seguridad sospechado {IncidenteId} registrado sin alerta propia: amplía una detección de la señal {Senal} que ya alertó hace poco.",
+                "Incidente de seguridad sospechado {IncidenteId} registrado con la alerta aplazada: amplía una detección de la señal {Senal} que ya alertó hace poco.",
                 resultado.IncidenteId, senal);
         }
         else

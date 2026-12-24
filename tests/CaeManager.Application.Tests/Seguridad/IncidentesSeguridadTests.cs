@@ -151,6 +151,65 @@ public class VentanaDeslizantePorSujetoTests
     }
 
     [Fact]
+    public void Con_la_base_caida_dos_ventanas_los_dos_episodios_se_reintentan_juntos_sin_perder_Tenants()
+    {
+        var ventana = Crear();
+        ventana.Sumar("u", 5, 5, Hora, Ahora, Tenant(1)).Should().ContainSingle("esta se registra");
+        Fallan(ventana, ventana.Sumar("u", 1, 5, Hora, Ahora.AddMinutes(1), Tenant(2)), Ahora.AddMinutes(2));
+        var segundaVentana = ventana.Sumar("u", 5, 5, Hora, Ahora.AddMinutes(62), Tenant(1));
+        segundaVentana.Should().HaveCount(2);
+        Fallan(ventana, segundaVentana, Ahora.AddMinutes(63));
+
+        var detecciones = ventana.Sumar("u", 5, 5, Hora, Ahora.AddMinutes(124), Tenant(3));
+
+        detecciones.Should().HaveCount(2, "la del episodio abierto y una sola por los dos terminados");
+        detecciones[0].Etiquetas.Should().Equal(Tenant(3));
+        detecciones[1].Etiquetas.Should().Equal([Tenant(1), Tenant(2)],
+            "el Tenant 1 falló en la segunda ventana, aunque constara en la primera");
+        detecciones[1].DetectadoEnUtc.Should().Be(Ahora);
+        detecciones[1].EsPrimera.Should().BeTrue("falló la detección que abría el segundo episodio");
+    }
+
+    [Fact]
+    public void Lo_que_un_episodio_cede_a_otro_no_se_reintenta_dos_veces()
+    {
+        var ventana = Crear();
+        Fallan(ventana, ventana.Sumar("u", 5, 5, Hora, Ahora, Tenant(9)), Ahora.AddMinutes(1));
+        var segundaVentana = ventana.Sumar("u", 5, 5, Hora, Ahora.AddMinutes(62), Tenant(1));
+        segundaVentana.Should().HaveCount(2);
+        Fallan(ventana, [segundaVentana[1]], Ahora.AddMinutes(63));
+        Fallan(ventana, ventana.Sumar("u", 1, 5, Hora, Ahora.AddMinutes(63), Tenant(2)), Ahora.AddMinutes(64));
+        ventana.Sumar("u", 1, 5, Hora, Ahora.AddMinutes(124), Tenant(3)).Should().ContainSingle()
+            .Which.Etiquetas.Should().Equal(Tenant(2), Tenant(9));
+
+        Fallan(ventana, [segundaVentana[0]], Ahora.AddMinutes(125));
+
+        ventana.Sumar("u", 1, 5, Hora, Ahora.AddMinutes(126), Tenant(3)).Should().ContainSingle()
+            .Which.Etiquetas.Should().Equal([Tenant(1)], "el Tenant 2 ya se reintentó con el otro episodio");
+    }
+
+    [Fact]
+    public void La_evidencia_de_un_episodio_cedido_a_otro_se_conserva()
+    {
+        var ventana = Crear(registraEtiquetasNuevas: false);
+        Fallan(ventana, ventana.Sumar("u", 1, 1, Hora, Ahora, Tenant(1)), Ahora.AddMinutes(1));
+        Fallan(ventana, ventana.Sumar("u", 1, 1, Hora, Ahora.AddMinutes(62), Tenant(2)), Ahora.AddMinutes(63));
+
+        var detecciones = ventana.Sumar("u", 1, 1, Hora, Ahora.AddMinutes(124), Tenant(3));
+
+        detecciones.Should().HaveCount(2);
+        detecciones[1].Etiquetas.Should().Equal(Tenant(1), Tenant(2));
+    }
+
+    private static void Fallan(
+        VentanaDeslizantePorSujeto ventana, IReadOnlyList<VentanaDeslizantePorSujeto.Deteccion> detecciones, DateTime reintentarDesde)
+    {
+        detecciones.Should().NotBeEmpty();
+        foreach (var deteccion in detecciones)
+            ventana.RegistroFallido("u", deteccion, reintentarDesde);
+    }
+
+    [Fact]
     public void Las_etiquetas_nuevas_dejan_de_saltar_una_vez_superado_el_tope_del_incidente()
     {
         var ventana = Crear();
@@ -213,51 +272,114 @@ public class LimiteAlertasPorSujetoTests
     private static readonly DateTime Ahora = new(2026, 10, 26, 12, 0, 0, DateTimeKind.Utc);
     private static readonly TimeSpan Hora = TimeSpan.FromHours(1);
 
+    private readonly LimiteAlertasPorSujeto _limite = new();
+    private readonly object _episodio = new();
+
     [Fact]
-    public void Si_la_deteccion_agrupada_llega_antes_que_la_ampliacion_que_creo_el_incidente_esta_no_omite_su_alerta()
+    public void Si_la_deteccion_agrupada_llega_antes_que_la_ampliacion_que_creo_el_incidente_esta_no_aplaza_su_alerta()
     {
-        var limite = new LimiteAlertasPorSujeto();
         var incidente = Guid.NewGuid();
-        limite.Decidir("u", new IncidenteRegistrado(Guid.NewGuid(), true), esPrimera: true, Ahora, Hora).Alertar.Should().BeTrue();
+        Abre("u", Guid.NewGuid(), Ahora).Alertar.Should().BeTrue();
 
-        limite.Decidir("u", new IncidenteRegistrado(incidente, false), esPrimera: true, Ahora.AddMinutes(1), Hora).Alertar.Should().BeFalse();
+        Abre("u", incidente, Ahora.AddMinutes(1), esNuevo: false).Alertar.Should().BeFalse();
 
-        limite.Decidir("u", new IncidenteRegistrado(incidente, true), esPrimera: false, Ahora.AddMinutes(1), Hora)
+        Amplia("u", incidente, Ahora.AddMinutes(1), _episodio, tenants: 2)
             .Alertar.Should().BeTrue("una detección que abre episodio cuenta con esa alerta");
     }
 
     [Fact]
-    public void Con_la_lista_llena_no_se_omite_la_alerta()
+    public void Con_la_lista_llena_no_se_aplaza_la_alerta()
     {
-        var limite = new LimiteAlertasPorSujeto();
-        limite.Decidir("u", new IncidenteRegistrado(Guid.NewGuid(), true), esPrimera: true, Ahora, Hora);
+        Abre("u", Guid.NewGuid(), Ahora);
         for (var i = 0; i < LimiteAlertasPorSujeto.MaximoIncidentes; i++)
-            limite.Decidir("u", new IncidenteRegistrado(Guid.NewGuid(), true), esPrimera: false, Ahora, Hora).Alertar.Should().BeFalse();
+            Amplia("u", Guid.NewGuid(), Ahora, _episodio, tenants: i + 2).Alertar.Should().BeFalse();
 
-        var decision = limite.Decidir("u", new IncidenteRegistrado(Guid.NewGuid(), true), esPrimera: false, Ahora, Hora);
+        var decision = Amplia("u", Guid.NewGuid(), Ahora, new object(), tenants: 2);
 
         decision.Alertar.Should().BeTrue();
         decision.SinAlertaPropia.Should().Be(LimiteAlertasPorSujeto.MaximoIncidentes);
     }
 
     [Fact]
-    public void Un_incidente_sin_alerta_propia_se_recuerda_mientras_la_base_pueda_agrupar_en_el()
+    public void Un_incidente_sustituido_se_recuerda_mientras_la_base_pueda_agrupar_en_el()
     {
-        var limite = new LimiteAlertasPorSujeto();
         var (dentro, fuera) = (Guid.NewGuid(), Guid.NewGuid());
         foreach (var (sujeto, incidente) in new[] { ("u1", dentro), ("u2", fuera) })
         {
-            limite.Decidir(sujeto, new IncidenteRegistrado(Guid.NewGuid(), true), esPrimera: true, Ahora, Hora);
-            limite.Decidir(sujeto, new IncidenteRegistrado(incidente, true), esPrimera: false, Ahora, Hora).Alertar.Should().BeFalse();
+            var episodio = new object();
+            Abre(sujeto, Guid.NewGuid(), Ahora);
+            Amplia(sujeto, incidente, Ahora, episodio, tenants: 2).Alertar.Should().BeFalse();
+            Amplia(sujeto, Guid.NewGuid(), Ahora, episodio, tenants: 3).SinAlertaPropia.Should().Be(2);
         }
+        _limite.SacarVencidas(Ahora.AddMinutes(10)).Should().HaveCount(2).And.NotContain([dentro, fuera]);
 
-        limite.Decidir("u1", new IncidenteRegistrado(dentro, false), esPrimera: true, Ahora + Hora, Hora).Alertar.Should().BeTrue();
+        Abre("u1", dentro, Ahora + Hora, esNuevo: false).Alertar.Should().BeTrue();
 
         var despues = Ahora + Hora + LimiteAlertasPorSujeto.EntreAlertas + TimeSpan.FromSeconds(1);
-        limite.Decidir("u2", new IncidenteRegistrado(Guid.NewGuid(), true), esPrimera: true, despues, Hora)
+        Abre("u2", Guid.NewGuid(), despues)
             .SinAlertaPropia.Should().Be(0, "pasada la ventana de deduplicación, la base ya no lo devuelve");
     }
+
+    [Fact]
+    public void Otra_ampliacion_sustituye_a_la_aplazada_sin_mover_su_hora_y_la_que_sale_cuenta_para_el_limite()
+    {
+        var completa = Guid.NewGuid();
+        Abre("u", Guid.NewGuid(), Ahora);
+        Amplia("u", Guid.NewGuid(), Ahora.AddMinutes(2), _episodio, tenants: 2);
+        Amplia("u", completa, Ahora.AddMinutes(8), _episodio, tenants: 4);
+        Amplia("u", Guid.NewGuid(), Ahora.AddMinutes(8), _episodio, tenants: 3)
+            .Alertar.Should().BeFalse("llegó más tarde, pero lleva menos Tenants que la aplazada");
+
+        _limite.SacarVencidas(Ahora.AddMinutes(10).AddSeconds(-1)).Should().BeEmpty();
+        _limite.SacarVencidas(Ahora.AddMinutes(10)).Should().Equal(completa);
+        _limite.SacarVencidas(Ahora.AddMinutes(30)).Should().BeEmpty("solo había una");
+
+        var siguiente = Guid.NewGuid();
+        Abre("v", Guid.NewGuid(), Ahora.AddMinutes(30));
+        Amplia("v", Guid.NewGuid(), Ahora.AddMinutes(35), new object(), tenants: 2);
+        _limite.SacarVencidas(Ahora.AddMinutes(40)).Should().ContainSingle();
+        Amplia("v", siguiente, Ahora.AddMinutes(45), new object(), tenants: 2).Alertar.Should().BeFalse("alertó hace cinco minutos");
+        _limite.SacarVencidas(Ahora.AddMinutes(49)).Should().BeEmpty();
+        _limite.SacarVencidas(Ahora.AddMinutes(50)).Should().Equal(siguiente);
+    }
+
+    [Fact]
+    public void Dos_episodios_del_mismo_sujeto_tienen_cada_uno_su_alerta_aplazada_y_salen_de_una_en_una()
+    {
+        var (deUno, deOtro) = (Guid.NewGuid(), Guid.NewGuid());
+        Abre("u", Guid.NewGuid(), Ahora);
+        Amplia("u", deUno, Ahora.AddMinutes(1), _episodio, tenants: 2);
+        Amplia("u", deOtro, Ahora.AddMinutes(2), new object(), tenants: 3);
+
+        _limite.SacarVencidas(Ahora.AddMinutes(10)).Should().Equal(deOtro);
+        _limite.SacarVencidas(Ahora.AddMinutes(19)).Should().BeEmpty();
+        _limite.SacarVencidas(Ahora.AddMinutes(20)).Should().Equal(deUno);
+        _limite.SacarVencidas(Ahora.AddMinutes(30)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Al_parar_salen_todas_las_aplazadas_sin_esperar_a_su_hora_y_una_sola_vez()
+    {
+        var (deUno, deOtro) = (Guid.NewGuid(), Guid.NewGuid());
+        Abre("u", Guid.NewGuid(), Ahora);
+        Amplia("u", deUno, Ahora.AddMinutes(1), _episodio, tenants: 2);
+        Amplia("u", deOtro, Ahora.AddMinutes(1), new object(), tenants: 2);
+
+        _limite.SacarTodas(Ahora.AddMinutes(2)).Should().BeEquivalentTo([deUno, deOtro]);
+        _limite.SacarTodas(Ahora.AddMinutes(2)).Should().BeEmpty();
+        _limite.SacarVencidas(Ahora.AddMinutes(10)).Should().BeEmpty();
+    }
+
+    private LimiteAlertasPorSujeto.Decision Abre(string sujeto, Guid incidente, DateTime momento, bool esNuevo = true)
+        => _limite.Decidir(sujeto, new IncidenteRegistrado(incidente, esNuevo), Deteccion(esPrimera: true, new object(), 1), momento, Hora);
+
+    private LimiteAlertasPorSujeto.Decision Amplia(string sujeto, Guid incidente, DateTime momento, object episodio, int tenants)
+        => _limite.Decidir(sujeto, new IncidenteRegistrado(incidente, true), Deteccion(esPrimera: false, episodio, tenants), momento, Hora);
+
+    private static VentanaDeslizantePorSujeto.Deteccion Deteccion(bool esPrimera, object episodio, int tenants)
+        => new(Enumerable.Range(0, tenants).Select(_ => Guid.NewGuid()).ToList(), [], tenants, false, Ahora, esPrimera, null) { Serie = episodio };
 }
+
 public class EvidenciaIncidenteSeguridadTests
 {
     [Fact]
@@ -451,11 +573,11 @@ public class SenalesIncidenteSeguridadTests
 
         _reloj.Ahora += TimeSpan.FromMinutes(9);
         await senales.DocumentoSensibleAbiertoAsync(usuario, Guid.NewGuid());
-        var sinAlerta = _registro.UltimoId;
-        _registro.Llamadas.Should().HaveCount(2, "el incidente queda registrado aunque no alerte");
+        var aplazado = _registro.UltimoId;
+        _registro.Llamadas.Should().HaveCount(2, "el incidente queda registrado aunque su alerta espere");
         _alerta.Encolados.Should().Equal([primero], "hace menos de diez minutos de la alerta anterior");
-        capturador.Entradas.Should().ContainSingle(e => e.Contenido.Contains("sin alerta propia"))
-            .Which.Contenido.Should().Contain(sinAlerta.ToString()).And.NotContain(usuario.ToString());
+        capturador.Entradas.Should().ContainSingle(e => e.Contenido.Contains("con la alerta aplazada"))
+            .Which.Contenido.Should().Contain(aplazado.ToString()).And.NotContain(usuario.ToString());
         using (var evidencia = JsonDocument.Parse(_registro.Llamadas[1].Evidencia))
         {
             evidencia.RootElement.GetProperty("continua_deteccion_anterior").GetBoolean().Should().BeTrue();
@@ -466,6 +588,67 @@ public class SenalesIncidenteSeguridadTests
         await senales.DocumentoSensibleAbiertoAsync(usuario, Guid.NewGuid());
         _alerta.Encolados.Should().Equal(primero, _registro.UltimoId);
         capturador.Entradas.Should().ContainSingle(e => e.Contenido.Contains("siguen sin alerta propia"));
+
+        senales.EncolarVencidas();
+        senales.EncolarTodas();
+        _alerta.Encolados.Should().HaveCount(2, "la última alerta ya es de un incidente con todos los Tenants del aplazado");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_cesa_la_actividad_la_alerta_aplazada_sale_a_los_diez_minutos_y_una_sola_vez(bool conUsuarioEnContexto)
+    {
+        _opciones.UmbralDocumentosSensibles = 1;
+        if (conUsuarioEnContexto)
+            SimularAgrupacionDeLaBase(); // sin usuario, cada registro abre su incidente
+        var senales = Crear();
+        var usuario = Guid.NewGuid();
+        var (a, b, c) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        await senales.DocumentoSensibleAbiertoAsync(usuario, a);
+        var primero = _registro.UltimoId;
+        _usuarioDelContexto = 2;
+        _reloj.Ahora += TimeSpan.FromMinutes(4);
+        await senales.DocumentoSensibleAbiertoAsync(usuario, b);
+        _reloj.Ahora += TimeSpan.FromMinutes(2);
+        await senales.DocumentoSensibleAbiertoAsync(usuario, c);
+        var ultimo = _registro.UltimoId;
+        _registro.Llamadas[^1].Tenants.Should().BeEquivalentTo([a, b, c]);
+
+        _reloj.Ahora += TimeSpan.FromMinutes(4) - TimeSpan.FromSeconds(1);
+        senales.EncolarVencidas();
+        _alerta.Encolados.Should().Equal([primero], "aún no han pasado diez minutos de la primera");
+
+        _reloj.Ahora += TimeSpan.FromSeconds(1);
+        senales.EncolarVencidas();
+        _alerta.Encolados.Should().Equal([primero, ultimo], "sale sin que haya más actividad, y por el incidente que lleva los tres Tenants");
+
+        _reloj.Ahora += TimeSpan.FromHours(3);
+        senales.EncolarVencidas();
+        senales.EncolarTodas();
+        _alerta.Encolados.Should().HaveCount(2);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task En_una_parada_ordenada_la_alerta_aplazada_sale_sin_esperar(bool conUsuarioEnContexto)
+    {
+        _opciones.UmbralDocumentosSensibles = 1;
+        if (conUsuarioEnContexto)
+            SimularAgrupacionDeLaBase();
+        var senales = Crear();
+        var usuario = Guid.NewGuid();
+        await senales.DocumentoSensibleAbiertoAsync(usuario, Guid.NewGuid());
+        var primero = _registro.UltimoId;
+        _usuarioDelContexto = 2;
+        await senales.DocumentoSensibleAbiertoAsync(usuario, Guid.NewGuid());
+        _alerta.Encolados.Should().Equal(primero);
+
+        senales.EncolarTodas();
+        senales.EncolarTodas();
+
+        _alerta.Encolados.Should().Equal(primero, _registro.UltimoId);
     }
 
     [Fact]
@@ -538,7 +721,9 @@ public class SenalesIncidenteSeguridadTests
         _alerta.Encolados.Should().Equal([primero, segundo], "exportaciones y documentos comparten la señal y el estado de alertas");
 
         await senales.ExportacionAsync(usuario, a, 1);
-        _alerta.Encolados.Should().HaveCount(2, "ese incidente ya alertó");
+        _reloj.Ahora += LimiteAlertasPorSujeto.EntreAlertas;
+        senales.EncolarVencidas();
+        _alerta.Encolados.Should().HaveCount(2, "ese incidente ya alertó, y con eso se cancela su alerta aplazada");
     }
 
     [Fact]
