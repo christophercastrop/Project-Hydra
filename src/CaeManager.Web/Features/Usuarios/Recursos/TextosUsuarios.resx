@@ -253,7 +253,7 @@
     <value>Aún no has elegido avatar: te ven con tus iniciales.</value>
   </data>
   <data name="AvatarErrorGuardar" xml:space="preserve">
-    <value>No pudimos guardar el avatar.</value>
+    <value>No pudimos guardar el avatar. Vuelve a intentarlo.</value>
   </data>
   <data name="AvatarCargando" xml:space="preserve">
     <value>Cargando tu avatar</value>

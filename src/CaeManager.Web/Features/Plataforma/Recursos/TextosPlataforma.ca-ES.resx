@@ -22,7 +22,7 @@
     <value>Administrador</value>
   </data>
   <data name="RestablecerCampoCorreo" xml:space="preserve">
-    <value>Correo</value>
+    <value>Correu</value>
   </data>
   <data name="RestablecerCampoVerificacion" xml:space="preserve">
     <value>Verificación en dos pasos</value>

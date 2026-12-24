@@ -30,12 +30,14 @@ public class RecuperacionContrasenaLimitesTests
     }
 
     private static RecuperacionContrasena Crear(
-        Func<string, Uri, CancellationToken, Task>? procesador = null, TimeSpan? limite = null, TimeProvider? reloj = null, ILogger<RecuperacionContrasena>? registro = null) =>
+        Func<string, Uri, CancellationToken, Task>? procesador = null, TimeSpan? limite = null, TimeProvider? reloj = null, ILogger<RecuperacionContrasena>? registro = null,
+        TimeSpan? plazoAlParar = null) =>
         new(new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             reloj ?? TimeProvider.System, registro ?? new Registro())
         {
             ProcesadorDePrueba = procesador,
             TiempoMaximoPorEnvio = limite ?? TimeSpan.FromSeconds(30),
+            PlazoAlParar = plazoAlParar ?? TimeSpan.FromSeconds(5),
         };
 
     [Fact]
@@ -216,6 +218,113 @@ public class RecuperacionContrasenaLimitesTests
         {
             await servicio.StopAsync(CancellationToken.None);
         }
+    }
+
+    [Fact]
+    public void Una_plaza_devuelta_vuelve_a_valer_en_su_ventana_y_no_en_la_siguiente()
+    {
+        var reloj = new Reloj();
+        var limite = new LimiteSolicitudesPorCuenta(reloj);
+        var ventana = limite.Consumir("ANA@EXAMPLE.TEST");
+        limite.Consumir("ANA@EXAMPLE.TEST");
+        limite.Consumir("ANA@EXAMPLE.TEST");
+        limite.HayCupo("ANA@EXAMPLE.TEST").Should().BeFalse("precondición: las tres plazas están gastadas");
+
+        limite.Devolver("ANA@EXAMPLE.TEST", ventana);
+        limite.HayCupo("ANA@EXAMPLE.TEST").Should().BeTrue();
+
+        reloj.Ahora += TimeSpan.FromHours(1);
+        for (var i = 0; i < LimiteSolicitudesPorCuenta.MaximoPorVentana; i++)
+            limite.Consumir("ANA@EXAMPLE.TEST");
+        limite.Devolver("ANA@EXAMPLE.TEST", ventana);
+        limite.HayCupo("ANA@EXAMPLE.TEST").Should().BeFalse("la plaza era de la ventana anterior");
+    }
+
+    [Fact]
+    public void Devolver_la_plaza_de_un_correo_sin_ventana_no_hace_nada()
+    {
+        var limite = new LimiteSolicitudesPorCuenta(new Reloj());
+
+        limite.Devolver("NADIE@EXAMPLE.TEST", 0);
+
+        limite.CuentasEnMemoria.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_envio_que_falla_devuelve_su_plaza_y_la_suma_de_intentos_sigue_acotada(bool agotaElTiempo)
+    {
+        var intentos = 0;
+        var servicio = Crear(async (_, _, ct) =>
+        {
+            Interlocked.Increment(ref intentos);
+            if (!agotaElTiempo) throw new IOException("El correo no está disponible.");
+            await Task.Delay(Timeout.Infinite, ct);
+        }, limite: agotaElTiempo ? TimeSpan.FromMilliseconds(20) : null);
+        const int Maximo = LimiteSolicitudesPorCuenta.MaximoPorVentana + LimiteSolicitudesPorCuenta.MaximoDevolucionesPorVentana;
+
+        await servicio.StartAsync(CancellationToken.None);
+        try
+        {
+            await EsperarAsync(() =>
+            {
+                servicio.Solicitar("ANA@EXAMPLE.TEST", Base);
+                return Volatile.Read(ref intentos) >= Maximo;
+            });
+
+            for (var i = 0; i < 10; i++)
+            {
+                servicio.Solicitar("ANA@EXAMPLE.TEST", Base);
+                await Task.Delay(20);
+            }
+        }
+        finally
+        {
+            await servicio.StopAsync(CancellationToken.None);
+        }
+
+        intentos.Should().Be(Maximo, "tres plazas y tres devoluciones por correo y hora, por mucho que falle el envío");
+    }
+
+    [Fact]
+    public async Task Al_parar_se_atiende_lo_que_ya_estaba_encolado()
+    {
+        var procesados = new ConcurrentQueue<string>();
+        var registro = new Registro();
+        var servicio = Crear(async (correo, _, ct) =>
+        {
+            await Task.Delay(20, ct);
+            procesados.Enqueue(correo);
+        }, registro: registro, plazoAlParar: TimeSpan.FromSeconds(20));
+        for (var i = 0; i < 5; i++) servicio.Solicitar($"CUENTA{i}@EXAMPLE.TEST", Base);
+
+        await servicio.StartAsync(CancellationToken.None);
+        await servicio.StopAsync(CancellationToken.None);
+
+        procesados.Should().HaveCount(5, "quien pidió el enlace ya vio la respuesta");
+        registro.Entradas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Al_parar_con_el_correo_colgado_no_se_espera_mas_que_el_plazo_y_se_registra_cuantas_quedan()
+    {
+        var registro = new Registro();
+        var empezada = new TaskCompletionSource();
+        var servicio = Crear(async (_, _, ct) =>
+        {
+            empezada.TrySetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+        }, registro: registro, plazoAlParar: TimeSpan.FromMilliseconds(100));
+        for (var i = 0; i < 3; i++) servicio.Solicitar($"CUENTA{i}@EXAMPLE.TEST", Base);
+
+        await servicio.StartAsync(CancellationToken.None);
+        await empezada.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await servicio.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+
+        var aviso = registro.Entradas.Should().ContainSingle().Which;
+        aviso.Nivel.Should().Be(LogLevel.Warning);
+        aviso.Mensaje.Should().Contain("3 recuperaciones").And.NotContain("@");
     }
 
     private static async Task EsperarAsync(Func<bool> condicion)
