@@ -9,6 +9,9 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    # `ready_for_review`: al salir de borrador corre todo sobre la cabeza actual.
+    # Los otros tres son los de por defecto, que se pierden al escribir `types`.
+    types: [opened, synchronize, reopened, ready_for_review]
   # SIN `merge_group` desde el 2026-12-02: el repositorio personal
   # no tiene cola de fusión, así que el evento no llega nunca. Las condiciones
   # `github.event_name == 'merge_group'` de los jobs y de los guiones se quedan
@@ -16,6 +19,18 @@ on:
   # aquí `merge_group:` y poner COLA_DE_FUSION=true (ver scripts/ci-alcance.sh).
   # Sin este disparador, una cola que exija estos checks se quedaría colgada
   # en silencio — no falla, espera.
+
+# BORRADOR (Chris, 2026-12-24). Una PR en borrador se empuja para guardar y enseñar el
+# avance, sin gastar la CI entera: no compila, no prueba y no construye la imagen.
+# Sí corre lo barato (secretos, licencias, paquetes vulnerables, guardas de orden
+# de migraciones, arneses de la extensión y proxy de borde). GitHub da por
+# aprobado un check obligatorio saltado, así que los que no corren salen en ROJO,
+# nunca saltados: «Build, format y tests», «Detectar migraciones EF olvidadas»,
+# «Build de la imagen de despliegue» y «Prueba de mutación — SHA determinista en
+# el despliegue». «CodeQL (resultado)» hace lo mismo en seguridad-codigo.yml.
+# Al marcarla como lista (`ready_for_review`) corre todo. Relanzar un run de
+# cuando era borrador conserva su evento, y por tanto sigue en rojo. Lo vigila
+# scripts/ci-borrador.tests.sh.
 
 # Cancela ejecuciones anteriores del mismo PR/rama cuando llega un push nuevo
 # — evita gastar minutos de CI en un estado ya obsoleto. La cola de merge queda
@@ -676,7 +691,8 @@ jobs:
     runs-on: ${{ fromJSON(vars.RUNNER_PESADO || '"ubuntu-latest"') }}
     timeout-minutes: 20
     needs: alcance
-    if: ${{ !cancelled() && (github.event_name == 'merge_group' || needs.alcance.outputs.integracion != 'false' || needs.alcance.outputs.e2e != 'false' || needs.alcance.outputs.carga != 'false') }}
+    # En borrador no compila, y sin compilación en verde no corren integración, E2E ni k6.
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && (github.event_name == 'merge_group' || needs.alcance.outputs.integracion != 'false' || needs.alcance.outputs.e2e != 'false' || needs.alcance.outputs.carga != 'false') }}
     permissions:
       contents: read
     outputs:
@@ -727,6 +743,7 @@ jobs:
 
   compilacion-y-unitarios:
     name: Compilación y tests unitarios
+    if: ${{ github.event.pull_request.draft != true }}
     runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     # Techo del job entero. Medido el 2026-12-02 (run 46951406283, alojado de
     # 4 núcleos): 8,8 min sin bUnit, más ~4 de los tests de componentes que
@@ -904,6 +921,7 @@ jobs:
   # formato sigue bloqueando la rama exactamente igual que antes.
   formato:
     name: Verificar formato
+    if: ${{ github.event.pull_request.draft != true }}
     runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     permissions:
       contents: read
@@ -1176,6 +1194,7 @@ jobs:
         id: exigir
         env:
           EVENTO: ${{ github.event_name }}
+          BORRADOR: ${{ github.event.pull_request.draft == true }}
           R_COMPILACION: ${{ needs.compilacion-y-unitarios.result }}
           R_FORMATO: ${{ needs.formato.result }}
           R_EXTENSION: ${{ needs.extension-arneses.result }}
@@ -1612,6 +1631,13 @@ jobs:
           python3 scripts/verificar-orden-migraciones.py "$base" HEAD
           python3 scripts/verificar-modelo-migracion.py "$base" HEAD
 
+      # Ver BORRADOR en la cabecera del fichero.
+      - name: En borrador no se prueba (rojo a propósito)
+        if: github.event.pull_request.draft == true
+        run: |
+          echo "::error::PR en borrador: este check obligatorio no ha corrido. Corre entero al marcarla como lista para revisar."
+          exit 1
+
       - name: Instalar .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
@@ -1637,6 +1663,13 @@ jobs:
     permissions:
       contents: read
     steps:
+      # Ver BORRADOR en la cabecera del fichero.
+      - name: En borrador no se prueba (rojo a propósito)
+        if: github.event.pull_request.draft == true
+        run: |
+          echo "::error::PR en borrador: este check obligatorio no ha corrido. Corre entero al marcarla como lista para revisar."
+          exit 1
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -2160,6 +2193,7 @@ jobs:
         env:
           SOLO_E2E: "1"
           EVENTO: ${{ github.event_name }}
+          BORRADOR: ${{ github.event.pull_request.draft == true }}
           R_E2E: ${{ needs.e2e-bloques.result }}
           R_ALCANCE: ${{ needs.alcance.result }}
           ALCANCE_E2E: ${{ needs.alcance.outputs.e2e }}
@@ -2565,12 +2599,23 @@ jobs:
     permissions:
       contents: read
     steps:
+      # Ver BORRADOR en la cabecera del fichero.
+      - name: En borrador no se prueba (rojo a propósito)
+        if: github.event.pull_request.draft == true
+        run: |
+          echo "::error::PR en borrador: este check obligatorio no ha corrido. Corre entero al marcarla como lista para revisar."
+          exit 1
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
       - name: deploy/resolve-deploy-sha.tests.sh
         run: bash deploy/resolve-deploy-sha.tests.sh
+
+      # Una PR en borrador no puede dejar en verde ni saltado un obligatorio que no corrió.
+      - name: scripts/ci-borrador.tests.sh
+        run: bash scripts/ci-borrador.tests.sh
 
       # apt de verdad (indextargets, sin red ni root) sobre fuentes temporales:
       # #15501, Enabled: no, terceros, suites en otro fichero, espejos de reserva,

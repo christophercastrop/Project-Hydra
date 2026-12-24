@@ -10,6 +10,7 @@
 #   2. E2E: el mismo producto para el resultado de E2E y la salida `e2e`.
 #   3. Compilación, formato y arneses en cada valor distinto de success, en dos
 #      contextos que por lo demás darían verde.
+#   3c. PR en borrador: rojo en los dos modos, con todo lo demás en verde o saltado.
 #   4. Modo SOLO_E2E (el del agregador «Tests E2E (Playwright)»): el mismo
 #      producto para el resultado de los bloques, sin ninguna otra entrada.
 #
@@ -129,6 +130,17 @@ done
 # Y en success no estorba: el mismo contexto de PR ligera sigue en saltada/saltada.
 R_BORDE_PRUEBA=success correr pull_request success success success skipped skipped success false false
 comprobar "proxy de borde en success con pesados saltados por alcance" saltada saltada
+
+echo "=== Barrido 3c: en borrador, rojo siempre ==="
+for contexto in "success success success true true" "skipped skipped success false false"; do
+  read -r int e2e alc alc_int alc_e2e <<< "$contexto"
+  BORRADOR=true correr pull_request success success success "$int" "$e2e" "$alc" "$alc_int" "$alc_e2e"
+  comprobar "PR en borrador ($contexto)" rojo rojo
+  BORRADOR=true SOLO_E2E=1 correr pull_request success success success "$int" "$e2e" "$alc" "$alc_int" "$alc_e2e"
+  comprobar "PR en borrador, modo SOLO_E2E ($contexto)" rojo rojo
+done
+BORRADOR=false correr pull_request success success success success success success true true
+comprobar "PR lista para revisar con todo en verde" ejecutada ejecutada
 
 echo "=== Barrido 4: modo SOLO_E2E (agregador de los bloques de E2E): evento × bloques × alcance × salida ==="
 # En este modo solo cuenta R_E2E: compilación, formato, arneses e integración

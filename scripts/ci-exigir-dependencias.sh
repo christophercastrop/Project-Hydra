@@ -39,7 +39,11 @@
 # `!= 'saltada'` y no `== 'ejecutada'` a propósito: si esta salida faltara
 # (paso renombrado, escritura fallida), corren.
 #
-# Entradas (entorno): EVENTO, R_COMPILACION, R_FORMATO, R_EXTENSION, R_BORDE,
+# PR EN BORRADOR (BORRADOR=true): rojo siempre, en los dos modos, sea cual sea el
+# resultado de lo demás. En borrador no se compila ni se prueba (ver BORRADOR en
+# la cabecera de ci.yml), y un verde aquí diría lo contrario.
+#
+# Entradas (entorno): EVENTO, BORRADOR, R_COMPILACION, R_FORMATO, R_EXTENSION, R_BORDE,
 # R_INTEGRACION, R_E2E, R_ALCANCE, ALCANCE_INTEGRACION, ALCANCE_E2E.
 #
 # MODO SOLO_E2E=1. Lo usa el job «Tests E2E (Playwright)», check obligatorio
@@ -51,6 +55,7 @@
 set -uo pipefail
 
 EVENTO="${EVENTO:-}"
+BORRADOR="${BORRADOR:-}"
 R_COMPILACION="${R_COMPILACION:-}"
 R_FORMATO="${R_FORMATO:-}"
 R_EXTENSION="${R_EXTENSION:-}"
@@ -77,6 +82,10 @@ rojo() {
 
 if [[ -z "$EVENTO" ]]; then
   rojo "No se sabe qué evento disparó el run."
+fi
+
+if [[ "$BORRADOR" == "true" ]]; then
+  rojo "PR en borrador: no se ha compilado ni probado. Todo corre al marcarla como lista para revisar."
 fi
 
 if [[ "${SOLO_E2E:-}" != "1" && ( "$R_COMPILACION" != "success" || "$R_FORMATO" != "success" || "$R_EXTENSION" != "success" || "$R_BORDE" != "success" ) ]]; then

@@ -24,6 +24,10 @@ name: Seguridad del código
 # SARIF (`upload: never`). Los hallazgos se publican en el run de la PR y en el
 # push a main.
 #
+# En una PR en borrador CodeQL, el SBOM y ZAP no corren y «CodeQL (resultado)»
+# sale en ROJO; zizmor sí corre. Al marcarla como lista corre todo (ver BORRADOR
+# en la cabecera de ci.yml).
+#
 # El check que se mira es el job agregador, no los de la matriz: el nombre del
 # agregador es estable aunque cambien los lenguajes, y un job de matriz saltado
 # (PR de fork o de Dependabot) no se publica con su nombre expandido, así que
@@ -47,6 +51,9 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    # `ready_for_review`: al salir de borrador corre todo sobre la cabeza actual.
+    # Los otros tres son los de por defecto, que se pierden al escribir `types`.
+    types: [opened, synchronize, reopened, ready_for_review]
   # Sin `merge_group` desde el 2026-12-02: sin cola de fusión el evento no llega
   # (ver el `on:` de ci.yml). Si vuelve la cola, se devuelve aquí también.
   # Semanal: CodeQL actualiza sus consultas y ZAP sus reglas aunque el código
@@ -85,6 +92,7 @@ jobs:
     # analizan igualmente en el push a main.
     if: >-
       vars.GHAS_DISPONIBLE == 'true' &&
+      github.event.pull_request.draft != true &&
       (github.event_name != 'pull_request' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
        github.actor != 'dependabot[bot]'))
@@ -187,11 +195,16 @@ jobs:
         env:
           RESULTADO: ${{ needs.codeql.result }}
           ZIZMOR: ${{ needs.zizmor.result }}
+          BORRADOR: ${{ github.event.pull_request.draft == true }}
           SIN_PERMISO_DE_SUBIDA: ${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') }}
         run: |
           echo "zizmor: $ZIZMOR · matriz de CodeQL: $RESULTADO"
           if [ "$ZIZMOR" != "success" ]; then
             echo "::error::zizmor no pasó ($ZIZMOR): hallazgos de severidad media o mayor en los workflows, o el análisis no terminó."
+            exit 1
+          fi
+          if [ "$BORRADOR" = "true" ]; then
+            echo "::error::PR en borrador: CodeQL no ha corrido. Corre al marcarla como lista para revisar."
             exit 1
           fi
           if [ "$RESULTADO" = "success" ]; then
@@ -211,7 +224,7 @@ jobs:
   sbom:
     name: SBOM CycloneDX
     # No es obligatorio: en la cola de fusión solo corre CodeQL.
-    if: github.event_name != 'merge_group'
+    if: github.event_name != 'merge_group' && github.event.pull_request.draft != true
     runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -251,7 +264,7 @@ jobs:
   zap-baseline:
     name: ZAP baseline (instancia local)
     # No es obligatorio: en la cola de fusión solo corre CodeQL.
-    if: github.event_name != 'merge_group'
+    if: github.event_name != 'merge_group' && github.event.pull_request.draft != true
     runs-on: ${{ fromJSON(vars.RUNNER_PESADO || '"ubuntu-latest"') }}
     permissions:
       contents: read
