@@ -174,7 +174,7 @@ public partial class IngestaRepetidaTrasUnChoqueTests
         (await LeerIngestaAsync()).Should().Be(new Ingesta(
             EstadoEventoWebhook.DescartadoDefinitivo, EventoWebhook.MaximoIntentos, Entrantes: 1, Salientes: 0, Adjuntos: 0));
         await using var lectura = CrearContexto(_tenant);
-        (await lectura.Mensajes.SingleAsync()).CuerpoHtml.Should().Contain("informe.pdf");
+        (await lectura.Mensajes.SingleAsync(m => m.Id != _mensajeEntranteId)).CuerpoHtml.Should().Contain("informe.pdf");
         _avisosDeWhatsApp.Should().Be(1);
         Meta.Aceptados.Should().Be(0);
         _trazasDeLaIngesta.Should().ContainSingle(t => t.Contains(GuardadoSinAdjunto));
@@ -226,13 +226,14 @@ public partial class IngestaRepetidaTrasUnChoqueTests
 
     private sealed record Ingesta(EstadoEventoWebhook Estado, int Intentos, int Entrantes, int Salientes, int Adjuntos);
 
+    /// <summary>Sin contar el mensaje entrante que siembra <see cref="HiloReasignadoEnOtroCircuito"/>.</summary>
     private async Task<Ingesta> LeerIngestaAsync()
     {
         await using var lectura = CrearContexto(_tenant);
         var evento = await lectura.EventosWebhook.SingleAsync();
         return new(
             evento.Estado, evento.Intentos,
-            await lectura.Mensajes.CountAsync(m => m.Direccion == DireccionMensaje.Entrante),
+            await lectura.Mensajes.CountAsync(m => m.Direccion == DireccionMensaje.Entrante && m.Id != _mensajeEntranteId),
             await lectura.Mensajes.CountAsync(m => m.Direccion == DireccionMensaje.Saliente),
             await lectura.AdjuntosMensaje.CountAsync());
     }

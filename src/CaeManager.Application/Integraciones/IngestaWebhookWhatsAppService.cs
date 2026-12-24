@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Application.Comunicaciones.Eventos;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
@@ -92,6 +93,8 @@ public class IngestaWebhookWhatsAppService(
     public async Task<IReadOnlyList<MensajeWhatsAppRecibidoEvent>> ProcesarAsync(
         EventoWebhook evento, CancellationToken cancellationToken)
     {
+        _avisosPorGuardar.Clear();
+        _avisosGuardados.Clear();
         try
         {
             if (await IngerirNotificacionAsync(evento, cancellationToken))
@@ -385,7 +388,7 @@ public class IngestaWebhookWhatsAppService(
         // Lo pendiente en el contexto es solo este registro: el entrante se guardó antes de enviar. Se repite el registro,
         // nunca el envío, y lo que un intento deja sin guardar se suelta para que el guardado final no lo arrastre.
         var aceptadoEnUtc = DateTime.UtcNow;
-        var registroId = Guid.NewGuid();
+        var registroId = IdentificadorEntidad.Nuevo();
         var destino = conversacion;
         for (var intento = 1; ; intento++)
         {
