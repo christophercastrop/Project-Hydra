@@ -421,7 +421,7 @@ public class IngestaWebhookWhatsAppService(
 
                 destino.AgregarMensaje(
                         DireccionMensaje.Saliente, destino.Canal, linea.NumeroTelefono, autoMensaje, aceptadoEnUtc, envio.Valor,
-                        mensajeId: registroId)
+                        esAutomatico: true, mensajeId: registroId)
                     .ActualizarEstadoEntrega(EstadoEntregaMensaje.Enviado);
                 await unitOfWork.SaveChangesAsync(CancellationToken.None);
                 return;
