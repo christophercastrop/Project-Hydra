@@ -253,7 +253,7 @@
     <value>Encara no has triat avatar: et veuen amb les teves inicials.</value>
   </data>
   <data name="AvatarErrorGuardar" xml:space="preserve">
-    <value>No hem pogut desar l'avatar.</value>
+    <value>No hem pogut desar l'avatar. Torna-ho a provar.</value>
   </data>
   <data name="AvatarCargando" xml:space="preserve">
     <value>Carregant el teu avatar</value>
