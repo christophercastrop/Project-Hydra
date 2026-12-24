@@ -186,6 +186,10 @@
                                             <Boton Variante="@(EsUrgente(r) ? VarianteBoton.Primario : VarianteBoton.Secundario)" Tamano="TamanoBoton.Pequeno"
                                                    OnClick="() => IrASubir(r.Id)">@Textos["Subir"]</Boton>
                                             break;
+                                        case AccionRequerimientoTec.SubirOtro:
+                                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno"
+                                                   OnClick="() => IrASubir(r.Id)">@Textos["SubirOtro"]</Boton>
+                                            break;
                                         case AccionRequerimientoTec.Firmar:
                                             @* La firma no tiene pantalla propia en este incremento: abre el detalle. *@
                                             <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno"

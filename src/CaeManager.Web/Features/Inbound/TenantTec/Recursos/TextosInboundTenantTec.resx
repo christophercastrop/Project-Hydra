@@ -909,6 +909,9 @@
   <data name="SbDocumentoSustituido" xml:space="preserve">
     <value>Documento que se sustituye: subido el {0}, emitido el {1}.</value>
   </data>
+  <data name="SbSustituyePendiente" xml:space="preserve">
+    <value>Ya hay un documento subido. Si subes otro, lo sustituye y {0} tendrá que revisar el nuevo.</value>
+  </data>
   <data name="SbTitulo" xml:space="preserve">
     <value>Subir documento</value>
   </data>
@@ -920,6 +923,9 @@
   </data>
   <data name="Subir" xml:space="preserve">
     <value>Subir documento</value>
+  </data>
+  <data name="SubirOtro" xml:space="preserve">
+    <value>Subir otro documento</value>
   </data>
   <data name="VigProximo" xml:space="preserve">
     <value>Próximo</value>

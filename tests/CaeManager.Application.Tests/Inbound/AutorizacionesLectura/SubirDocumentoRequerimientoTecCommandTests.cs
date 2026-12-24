@@ -2120,6 +2120,42 @@ public class SubirDocumentoRequerimientoTecCommandTests
             .Which.TipoDocumentoId.Should().Be(aptitud.Id);
     }
 
+    /// <summary>
+    /// La aceptación de un certificado de aptitud no llega a la Empresa contratista (la calla la función de veredictos), así que
+    /// este recorrido es el mismo esté o no validado el que se sustituye.
+    /// </summary>
+    [Fact]
+    public async Task Sustituir_un_certificado_de_aptitud_a_la_espera_deja_uno_solo_vigente_y_la_fila_sigue_igual()
+    {
+        var requisito = Requisito("Certificado de aptitud médica");
+        Asignar(_asignado);
+        var aptitud = new TipoDocumento("Certificado de aptitud médica", null, false, 5, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
+        aptitud.EstablecerSoloConclusionAptitud(true);
+        _tipos.ListaTiposDocumento.Add(aptitud);
+        var original = Documento.DeTrabajador(_asignado.Id, aptitud.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(12)));
+        _documentos.ListaDocumentos.Add(original);
+        var (handler, mediador, _) = Montar();
+        var (renovar, repositorio) = RenovacionReal(original);
+        mediador.AlRenovar = renovar.Handle;
+        var antes = (await mediador.Send(Abrir)).Should().ContainSingle().Subject;
+        antes.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeValidar, "control");
+        antes.OriginalParaCotejo!.DocumentoId.Should().Be(original.Id);
+
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        original.EstaSustituido.Should().BeTrue();
+        var nuevo = repositorio.Documentos.Where(d => !d.EstaSustituido).Should().ContainSingle().Subject;
+        nuevo.Id.Should().NotBe(original.Id);
+        _documentos.ListaDocumentos.Clear();
+        _documentos.ListaDocumentos.AddRange(repositorio.Documentos);
+        var despues = (await mediador.Send(Abrir)).Should().ContainSingle().Subject;
+        (despues.Estado, despues.AdmiteSubida, despues.DocumentosVigentes, despues.Veredicto)
+            .Should().Be((antes.Estado, antes.AdmiteSubida, antes.DocumentosVigentes, antes.Veredicto));
+        despues.OriginalParaCotejo!.DocumentoId.Should().Be(nuevo.Id);
+    }
+
     [Fact]
     public async Task Un_tipo_archivado_del_mismo_nombre_no_cuenta_y_se_usa_el_activo()
     {

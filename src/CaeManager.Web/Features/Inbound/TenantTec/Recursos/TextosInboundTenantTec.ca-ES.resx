@@ -909,6 +909,9 @@
   <data name="SbDocumentoSustituido" xml:space="preserve">
     <value>Document que se substitueix: pujat el {0}, emès el {1}.</value>
   </data>
+  <data name="SbSustituyePendiente" xml:space="preserve">
+    <value>Ja hi ha un document pujat. Si en puges un altre, el substitueix i {0} haurà de revisar el nou.</value>
+  </data>
   <data name="SbTitulo" xml:space="preserve">
     <value>Puja un document</value>
   </data>
@@ -920,6 +923,9 @@
   </data>
   <data name="Subir" xml:space="preserve">
     <value>Puja un document</value>
+  </data>
+  <data name="SubirOtro" xml:space="preserve">
+    <value>Puja un altre document</value>
   </data>
   <data name="VigProximo" xml:space="preserve">
     <value>Proper</value>
