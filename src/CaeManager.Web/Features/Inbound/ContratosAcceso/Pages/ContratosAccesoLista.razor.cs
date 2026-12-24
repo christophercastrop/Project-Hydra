@@ -82,6 +82,7 @@ public partial class ContratosAccesoLista
     protected override async Task OnInitializedAsync()
     {
         WorkspaceService.OnCambio += AlCambiarVistaRapida;
+        WorkspaceService.OnEntidadGuardada += AlGuardarEntidad;
         _opcionesEstado = ContratoAccesoUi.Franja(Textos);
         _opcionesTipo = Enum.GetValues<TipoContratoAcceso>()
             .Select(t => new OpcionEstado(t.ToString(), Textos[ContratoAccesoUi.ClaveTipo(t)].Value)).ToList();
@@ -104,7 +105,23 @@ public partial class ContratosAccesoLista
 
     private void AlCambiarVistaRapida() => _ = InvokeAsync(StateHasChanged);
 
-    public void Dispose() => WorkspaceService.OnCambio -= AlCambiarVistaRapida;
+    // Lo guardado en la Vista rápida (por ejemplo, vincular el contrato) puede cambiar su estado y los recuentos de la franja.
+    private void AlGuardarEntidad(EntidadWorkspace tipo, Guid id)
+    {
+        if (tipo != EntidadWorkspace.ContratoAcceso)
+            return;
+        _ = InvokeAsync(async () =>
+        {
+            await CargarAsync();
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        WorkspaceService.OnCambio -= AlCambiarVistaRapida;
+        WorkspaceService.OnEntidadGuardada -= AlGuardarEntidad;
+    }
 
     private Task CargarAsync() => ActualizarAsync(recargarIndice: true);
 

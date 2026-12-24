@@ -35,7 +35,10 @@ public record CrearContratoAccesoCommand(
     public IReadOnlyList<Guid> ActividadIds { get; init; } = [];
     public SeleccionRiesgosContrato? RiesgosDeOrigen { get; init; }
 
-    /// <summary>Nombre del contrato. Obligatorio si la Empresa contratista ya tiene otro en vigor en ese Centro.</summary>
+    /// <summary>
+    /// Nombre del contrato. Obligatorio si la Empresa contratista ya tiene otro en vigor en ese Centro, salvo al asignarla a un
+    /// contrato general, que conserva el suyo.
+    /// </summary>
     public string? Nombre { get; init; }
 
     /// <summary>El contrato nace como contrato general del Centro. Solo puede haber uno en cada fecha.</summary>

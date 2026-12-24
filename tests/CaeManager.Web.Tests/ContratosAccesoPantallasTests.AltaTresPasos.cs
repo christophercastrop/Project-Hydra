@@ -7,6 +7,7 @@ using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 using CaeManager.Infrastructure.Identity;
@@ -95,6 +96,28 @@ public partial class ContratosAccesoPantallasTests
         var cut = Cargada(Render<ContratosAccesoLista>());
 
         cut.FindComponent<AltaContratoAccesoDrawer>().Instance.Visible.Should().Be(abre);
+    }
+
+    [Theory]
+    [InlineData(EntidadWorkspace.ContratoAcceso, true)]
+    [InlineData(EntidadWorkspace.Trabajador, false)]
+    public async Task Al_guardar_un_contrato_en_la_Vista_rapida_el_listado_se_relee(EntidadWorkspace guardada, bool relee)
+    {
+        var mediador = new MediadorDePrueba { Contratos = [Contrato(fin: new DateOnly(2099, 12, 31))] };
+        Preparar(mediador);
+        var cut = Cargada(Render<ContratosAccesoLista>());
+        var antes = mediador.Enviadas.Count;
+
+        await cut.InvokeAsync(() => Workspace.NotificarEntidadGuardada(guardada, Guid.NewGuid()));
+        if (relee)
+            cut.WaitForAssertion(() => mediador.Enviadas.Count.Should().BeGreaterThan(antes));
+        else
+            mediador.Enviadas.Count.Should().Be(antes);
+
+        cut.Instance.Dispose();
+        var tras = mediador.Enviadas.Count;
+        await cut.InvokeAsync(() => Workspace.NotificarEntidadGuardada(EntidadWorkspace.ContratoAcceso, Guid.NewGuid()));
+        mediador.Enviadas.Count.Should().Be(tras, "una pantalla cerrada no vuelve a leer");
     }
 
     [Fact]
