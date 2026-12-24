@@ -270,10 +270,25 @@ html[data-menu-compacto] .barra-lateral > ::deep :not(.marca):not(nav):not(.sele
     overflow: hidden;
 }
 
+/* Fila bajo la cabecera: panel lateral de sección (si lo hay) y contenido. En móvil el panel pasa arriba. */
+.area-cuerpo {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+}
+
+@media (max-width: 640px) {
+    .area-cuerpo {
+        flex-direction: column;
+    }
+}
+
 /* min-height: 0 deja que .contenido encoja por debajo de su contenido dentro de la columna
    flex acotada: sin él volvería a medir todo su contenido y desplazaría el documento. */
 .contenido {
     flex: 1;
+    min-width: 0;
     min-height: 0;
     overflow-y: auto;
 }
@@ -283,6 +298,10 @@ html[data-menu-compacto] .barra-lateral > ::deep :not(.marca):not(nav):not(.sele
     .shell,
     .barra-lateral {
         height: auto;
+    }
+
+    .area-cuerpo {
+        display: block;
     }
 
     .contenido {

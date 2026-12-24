@@ -187,6 +187,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ContratosAcceso.Queries.ObtenerContratoAccesoPorId.ObtenerContratoAccesoPorIdQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.Queries.ObtenerActividadContratosAcceso.ObtenerActividadContratosAccesoQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.Queries.ObtenerContratosAcceso.ObtenerContratosAccesoQueryHandler"] = CapacidadInbound.LeerInbound,
+        ["ContratosAcceso.Queries.ListadoEmpresasContratistas.ObtenerListadoEmpresasContratistasQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso.ObtenerDatosDeFilasContratoAccesoQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.Queries.ObtenerEmpresasContratistas.ObtenerEmpresasContratistasQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato.ObtenerRequisitosNoAplicaContratoQueryHandler"] = CapacidadInbound.LeerInbound,

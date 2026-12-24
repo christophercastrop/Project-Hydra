@@ -168,6 +168,15 @@
         var rutaSeccion = "/" + seccion.Pestanas[0].Ruta;
         var nivelSeccion = new Nivel(Textos[seccion.ClaveRotulo], rutaSeccion);
 
+        // Sección con panel lateral: su nivel no sube a ninguna parte y la pestaña se nombra siempre.
+        if (seccion.ConPanel)
+        {
+            var sinEnlace = nivelSeccion with { Ruta = null };
+            return new Miga(grupo.TituloEn(Textos), Guid.TryParse(resto, out _)
+                ? [sinEnlace, new Nivel(Textos[pestana.ClaveRotulo], "/" + pestana.Ruta), new Nivel(Textos["CabeceraMigaFicha"], null)]
+                : [sinEnlace, new Nivel(Textos[pestana.ClaveRotulo], null)]);
+        }
+
         var esPrimera = seccion.Pestanas[0] == pestana;
         if (Guid.TryParse(resto, out _))
             return new Miga(grupo.TituloEn(Textos), esPrimera

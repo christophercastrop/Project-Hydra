@@ -1635,7 +1635,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         null, true, false, PerfilVocabularioTenant.Consultora, false, LineaInboundVigente: true);
 
     [Fact]
-    public void Plantillas_de_requisitos_cuelga_de_Validacion_de_contratistas_y_su_enlace_coincide_con_los_roles_de_sus_paginas()
+    public void Configuracion_lleva_a_Plantillas_de_requisitos_solo_a_los_roles_de_sus_paginas()
     {
         foreach (var pagina in new[] { typeof(PlantillasRequisitos), typeof(RequisitosPlantilla), typeof(FormularioCamposRequisito) })
         {
@@ -1644,7 +1644,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
             foreach (var rol in new[] { Roles.Administrador, Roles.DireccionCae, Roles.CoordinadorCae, Roles.GestorCae, Roles.Consulta })
             {
                 var grupos = CatalogoMenuLateral.Visibles(ContextoMenu(rol));
-                var enlace = grupos.SelectMany(g => g.Enlaces).SingleOrDefault(e => e.Ruta == "inbound/plantillas");
+                var enlace = grupos.SelectMany(g => g.Enlaces).SingleOrDefault(e => e.RutaPara(ContextoMenu(rol)) == "inbound/plantillas");
                 (enlace is not null).Should().Be(roles.Contains(rol), $"el menú y el [Authorize] de {pagina.Name} deben coincidir para {rol}");
                 if (enlace is not null)
                     grupos.Single(g => g.Enlaces.Contains(enlace)).Grupo.Id.Should().Be("inbound");

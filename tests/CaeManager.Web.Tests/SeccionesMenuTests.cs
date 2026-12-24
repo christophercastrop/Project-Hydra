@@ -143,6 +143,22 @@ public class CatalogoSeccionesMenuTests
             .Should().Equal("documentos-todos", "documentos-revision-ia");
     }
 
+    // --- «Configuración» de la validación de contratistas: panel lateral -----------------------------
+
+    [Theory]
+    [InlineData(Roles.Administrador, "configuracion-requisitos configuracion-contratos configuracion-centros configuracion-usuarios")]
+    [InlineData(Roles.DireccionCae, "configuracion-requisitos configuracion-contratos configuracion-centros configuracion-usuarios")]
+    [InlineData(Roles.CoordinadorCae, "configuracion-requisitos configuracion-contratos configuracion-centros configuracion-usuarios")]
+    [InlineData(Roles.GestorCae, "configuracion-requisitos configuracion-contratos configuracion-centros")]
+    [InlineData(Roles.Consulta, "configuracion-contratos configuracion-centros")]
+    public void Configuracion_ofrece_a_cada_rol_solo_los_apartados_cuya_pantalla_le_abre(string rol, string esperados)
+    {
+        var seccion = CatalogoSeccionesMenu.Resolver("inbound/centros", null, Contexto(rol));
+
+        Ids(seccion).Should().Equal(esperados.Split(' '));
+        Activa(seccion).Should().Be("configuracion-centros");
+    }
+
     // --- Los roles del catálogo son los de la pantalla de destino -----------------------------------
 
     private static string[] RolesDe(Type pagina) =>
@@ -158,6 +174,10 @@ public class CatalogoSeccionesMenuTests
     [InlineData("documentos-revision-ia", typeof(Features.Documentos.Pages.RevisionIa))]
     [InlineData("equipo-usuarios", typeof(Features.Usuarios.Pages.Usuarios))]
     [InlineData("equipo-roles", typeof(Features.GestionRoles.Pages.Roles))]
+    [InlineData("configuracion-requisitos", typeof(Features.Inbound.Plantillas.Pages.PlantillasRequisitos))]
+    [InlineData("configuracion-contratos", typeof(Features.Inbound.ContratosAcceso.Pages.ContratosAccesoLista))]
+    [InlineData("configuracion-centros", typeof(Features.Inbound.CentroInbound.Pages.CentrosInbound))]
+    [InlineData("configuracion-usuarios", typeof(Features.Usuarios.Pages.Usuarios))]
     public void Los_roles_de_cada_pestana_son_exactamente_los_del_Authorize_de_su_pantalla(string id, Type pagina)
     {
         var pestana = CatalogoSeccionesMenu.Secciones.SelectMany(s => s.Pestanas).Single(p => p.Id == id);

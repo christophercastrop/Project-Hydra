@@ -378,4 +378,8 @@
   <data name="MotivoVariosFinSuperado" xml:space="preserve">
     <value>{0} contractes amb la fi superada</value>
   </data>
+  <data name="ChipCentrosEmpresa" xml:space="preserve"><value>Empresa contractista: {0}</value></data>
+  <data name="Ficha360" xml:space="preserve"><value>Fitxa 360</value></data>
+  <data name="TrabajadoresAsignados" xml:space="preserve"><value>Treballadors assignats</value></data>
+  <data name="SinAsignar" xml:space="preserve"><value>Sense assignar</value></data>
 </root>
