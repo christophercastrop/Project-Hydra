@@ -17,7 +17,10 @@ public partial class TrabajadoresContratistas
 
     /// <param name="Centros">Los de sus asignaciones por confirmar o confirmadas; una rechazada no asigna a ningún Centro.</param>
     private sealed record FilaTrabajador(Guid TrabajadorId, Guid EmpresaId, string Nombre, string? Dni, string? Empresa,
-        IReadOnlyList<CentroDeFila> Centros, EstadoTrabajador Estado);
+        IReadOnlyList<CentroDeFila> Centros, EstadoTrabajador Estado)
+    {
+        public string? NombresDeCentros => Centros.Count == 0 ? null : string.Join(", ", Centros.Select(c => c.Nombre));
+    }
 
     [Inject] private IMediator Mediator { get; set; } = default!;
     [Inject] private ResolutorContratosAcceso Resolutor { get; set; } = default!;

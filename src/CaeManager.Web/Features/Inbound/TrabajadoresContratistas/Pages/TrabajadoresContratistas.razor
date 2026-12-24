@@ -78,6 +78,7 @@
         </section>
 
         var visibles = Visibles;
+        var claves = new ClavesDeHermanos();
         if (visibles.Count == 0)
         {
             <EstadoVacio NombreIcono="vacio" Titulo="@Textos["SinResultados"]" Descripcion="@Textos["SinResultadosDescripcion"]">
@@ -99,11 +100,11 @@
                         <tbody>
                         @foreach (var fila in visibles)
                         {
-                            <tr @key="(fila.TrabajadorId, fila.EmpresaId)" data-trabajador="@fila.TrabajadorId">
+                            <tr @key="claves.De((fila.TrabajadorId, fila.EmpresaId))" data-trabajador="@fila.TrabajadorId">
                                 <td><span class="nombre-fila-entidad">@fila.Nombre</span></td>
                                 <td>@(fila.Dni ?? Textos["DniAlConfirmar"].Value)</td>
                                 <td>@(fila.Empresa ?? Textos["EmpresaNoDisponible"].Value)</td>
-                                <td>@(fila.Centros.Count == 0 ? Textos["SinAsignar"].Value : string.Join(", ", fila.Centros.Select(c => c.Nombre)))</td>
+                                <td>@(fila.NombresDeCentros ?? Textos["SinAsignar"].Value)</td>
                                 <td class="col-estado">
                                     <EstadoFila Tono="Tono(fila.Estado)" Texto="@TextoEstado(fila.Estado)" Correcto="fila.Estado == EstadoTrabajador.Confirmado" />
                                 </td>
