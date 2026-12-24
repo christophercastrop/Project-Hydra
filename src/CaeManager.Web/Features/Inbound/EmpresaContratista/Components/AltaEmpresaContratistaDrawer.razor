@@ -1,0 +1,207 @@
+@* Alta de una Empresa contratista, separada del alta de sus contratos de acceso. Actividad (CNAE) y servicio de prevención ajeno son
+   obligatorios aquí. Se monta al abrir y se desmonta al cerrar, así que sus campos empiezan siempre vacíos. El cotejo del CIF es el
+   mismo que el del alta incrustada en un contrato: una ayuda que, si falla, no impide el alta. *@
+@using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista
+@using CaeManager.Application.Inbound.ContratosAcceso.Queries.CotejarCifEmpresaContratista
+@using CaeManager.Application.Inbound.ContratosAcceso.Queries.ListadoEmpresasContratistas
+@using CaeManager.Domain.Common
+@using CaeManager.Domain.Empresas
+@using CaeManager.Web.Features.Inbound.EmpresaContratista.Recursos
+@using FluentValidation
+@using Microsoft.Extensions.Localization
+@inject MediatR.IMediator Mediator
+@inject IStringLocalizer<TextosEmpresaContratista> Textos
+
+<DrawerFormulario Visible="true" VisibleChanged="VisibleChanged" Titulo="@Textos["AltaTitulo"]"
+                  TextoGuardar="@Textos["AltaGuardar"]" TextoCancelar="@Textos["AltaCancelar"]"
+                  HayCambios="() => HayCambios" Guardando="_guardando" MensajeError="@_mensajeError"
+                  HayErroresDeCampo="@(_errores.Count > 0)" OnGuardar="GuardarAsync">
+    <CampoTexto Etiqueta="@Textos["AltaCif"]" Valor="@_cif" ValorChanged="CifCambiadoAsync" MensajeError="@ErrorDe(CampoCif)" />
+    <p class="inbound-secundario" role="status" data-pieza="alta-empresa-cotejo">@AyudaCif</p>
+    <CampoTexto Etiqueta="@Textos["AltaRazonSocial"]" Valor="@_razonSocial"
+                ValorChanged="v => Cambiar(CampoRazonSocial, () => _razonSocial = v)" MensajeError="@ErrorDe(CampoRazonSocial)"
+                maxlength="@Empresa.LongitudMaximaRazonSocial" />
+    <div data-pieza="alta-empresa-actividad">
+        <CampoSelectAvanzado Etiqueta="@Textos["AltaActividad"]" Opciones="Actividades" Valor="@_cnae" Buscable="true"
+                             Marcador="@Textos["AltaActividadMarcador"]" TextoSinResultados="@Textos["AltaSinResultados"]"
+                             ValorChanged="v => Cambiar(CampoCnae, () => _cnae = v)" />
+        @if (ErrorDe(CampoCnae) is { } errorCnae)
+        {
+            <p class="campo-mensaje-error" aria-live="polite">@errorCnae</p>
+        }
+    </div>
+    <div data-pieza="alta-empresa-spa">
+        <CampoSelectAvanzado Etiqueta="@Textos["AltaSpa"]" Opciones="OpcionesSpa" Valor="@_spa" Buscable="true"
+                             Marcador="@Textos["AltaSpaMarcador"]" TextoSinResultados="@Textos["AltaSinResultados"]"
+                             PermitirCrear="true" OnCrear="AnadirSpaAsync" TextoCrear="@(t => Textos["AltaSpaCrear", t].Value)"
+                             ValorChanged="v => Cambiar(CampoSpa, () => _spa = v)" />
+        @if (ErrorDe(CampoSpa) is { } errorSpa)
+        {
+            <p class="campo-mensaje-error" aria-live="polite">@errorSpa</p>
+        }
+    </div>
+</DrawerFormulario>
+
+@code {
+    private const string CampoCif = nameof(DarDeAltaEmpresaContratistaCommand.Cif);
+    private const string CampoRazonSocial = nameof(DarDeAltaEmpresaContratistaCommand.RazonSocial);
+    private const string CampoCnae = nameof(DarDeAltaEmpresaContratistaCommand.Cnae);
+    private const string CampoSpa = nameof(DarDeAltaEmpresaContratistaCommand.OrganizacionSpa);
+
+    private static readonly IReadOnlyList<OpcionSelect> Actividades =
+        CatalogoCnae.Clases.Select(c => new OpcionSelect(c.Key, $"{c.Key} · {c.Value}")).ToList();
+
+    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+
+    /// <summary>Las Empresas contratistas que ya ve quien da el alta: de ellas salen los SPA ofrecidos y el aviso de «ya está».</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<EmpresaContratistaListadoDto> Conocidas { get; set; } = [];
+
+    [Parameter] public EventCallback<EmpresaContratistaDadaDeAlta> OnDadaDeAlta { get; set; }
+
+    private readonly Dictionary<string, string> _errores = [];
+    private readonly List<string> _spaAnadidos = [];
+    private readonly Dictionary<string, CoincidenciaCifDto?> _cotejados = [];
+    private string _cif = string.Empty;
+    private string _razonSocial = string.Empty;
+    private string _cnae = string.Empty;
+    private string _spa = string.Empty;
+    private string? _razonSocialRellenada;
+    private CoincidenciaCifDto? _coincidencia;
+    private int _versionCotejo;
+    private string? _mensajeError;
+    private bool _guardando;
+
+    private bool HayCambios => _cif.Length + _razonSocial.Length + _cnae.Length + _spa.Length > 0;
+
+    private EmpresaContratistaListadoDto? YaEnLista =>
+        ValidadorIdentificacion.Normalizar(_cif) is { } cif
+            ? Conocidas.FirstOrDefault(e => ValidadorIdentificacion.Normalizar(e.Cif) == cif) : null;
+
+    private string AyudaCif =>
+        YaEnLista is { } conocida ? Textos["AltaYaEnLista", conocida.RazonSocial ?? _cif].Value
+        : _coincidencia is { } coincidencia ? Textos["AltaYaUsaTalveg", coincidencia.RazonSocial].Value
+        : ValidadorIdentificacion.Normalizar(_cif) is { } cif && ValidadorIdentificacion.EsIdentificacionFiscalValida(cif)
+            ? Textos["AltaNoEnLista"].Value : Textos["AltaCifAyuda"].Value;
+
+    private IReadOnlyList<OpcionSelect> OpcionesSpa =>
+        new[]
+        {
+            new OpcionSelect(DarDeAltaEmpresaContratistaCommand.SinSpa, Textos["AltaSinSpa"],
+                Descripcion: Textos["AltaSinSpaDescripcion"])
+        }
+        .Concat(Conocidas.Select(e => e.OrganizacionSpa).OfType<string>().Concat(_spaAnadidos)
+            .Where(s => s != DarDeAltaEmpresaContratistaCommand.SinSpa)
+            .Distinct(StringComparer.CurrentCultureIgnoreCase)
+            .Order(StringComparer.CurrentCultureIgnoreCase)
+            .Select(s => new OpcionSelect(s, s)))
+        .ToList();
+
+    private string? ErrorDe(string campo) => _errores.GetValueOrDefault(campo);
+
+    private void Cambiar(string campo, Action asignar)
+    {
+        asignar();
+        _errores.Remove(campo);
+        _mensajeError = null;
+    }
+
+    private Task<OpcionSelect?> AnadirSpaAsync(string texto)
+    {
+        var nombre = texto.Trim();
+        if (nombre.Length == 0 || nombre.Length > Empresa.LongitudMaximaCampoFicha)
+            return Task.FromResult<OpcionSelect?>(null);
+
+        _spaAnadidos.Add(nombre);
+        return Task.FromResult<OpcionSelect?>(new OpcionSelect(nombre, nombre));
+    }
+
+    private async Task CifCambiadoAsync(string valor)
+    {
+        Cambiar(CampoCif, () => _cif = valor);
+
+        // Lo que rellenó el cotejo del CIF anterior ya no vale.
+        if (_razonSocialRellenada is not null && _razonSocial == _razonSocialRellenada)
+            _razonSocial = string.Empty;
+        _razonSocialRellenada = null;
+        _coincidencia = null;
+        var version = ++_versionCotejo;
+
+        var cif = ValidadorIdentificacion.Normalizar(valor);
+        if (cif is null || !ValidadorIdentificacion.EsIdentificacionFiscalValida(cif) || YaEnLista is not null)
+            return;
+
+        if (!_cotejados.TryGetValue(cif, out var coincidencia))
+        {
+            try
+            {
+                var resultado = await Mediator.Send(new CotejarCifEmpresaContratistaQuery(cif));
+                if (resultado.EsFallido)
+                    return;
+                coincidencia = _cotejados[cif] = resultado.Valor.Coincidencia;
+            }
+            catch (Exception)
+            {
+                return;
+            }
+        }
+
+        if (version != _versionCotejo || coincidencia is null)
+            return;
+
+        _coincidencia = coincidencia;
+        if (string.IsNullOrWhiteSpace(_razonSocial))
+        {
+            _razonSocial = _razonSocialRellenada = coincidencia.RazonSocial;
+            _errores.Remove(CampoRazonSocial);
+        }
+    }
+
+    private async Task GuardarAsync()
+    {
+        if (_guardando) return;
+        _mensajeError = null;
+        _errores.Clear();
+        if (string.IsNullOrWhiteSpace(_cif)) _errores[CampoCif] = Textos["AltaObligatorioCif"];
+        if (string.IsNullOrWhiteSpace(_razonSocial)) _errores[CampoRazonSocial] = Textos["AltaObligatorioRazonSocial"];
+        if (_cnae.Length == 0) _errores[CampoCnae] = Textos["AltaActividadObligatoria"];
+        if (_spa.Length == 0) _errores[CampoSpa] = Textos["AltaSpaObligatorio"];
+        if (_errores.Count > 0) return;
+
+        _guardando = true;
+        try
+        {
+            var resultado = await Mediator.Send(
+                new DarDeAltaEmpresaContratistaCommand(_cif.Trim(), _razonSocial.Trim(), _cnae, _spa));
+            if (resultado.EsFallido)
+            {
+                // Los errores de identidad (CIF o razón social repetidos, de baja o de la Empresa propia) van a su campo.
+                var campo = resultado.Error.Codigo switch
+                {
+                    "Empresa.CifDeBaja" or "Empresa.CifDuplicado" or "EmpresaContratista.EsEmpresaPropia" => CampoCif,
+                    "Empresa.RazonSocialDuplicada" or "Empresa.RazonSocialDeBaja" => CampoRazonSocial,
+                    _ => null,
+                };
+                if (campo is null)
+                    _mensajeError = resultado.Error.Mensaje;
+                else
+                    _errores[campo] = resultado.Error.Mensaje;
+                return;
+            }
+
+            await OnDadaDeAlta.InvokeAsync(resultado.Valor);
+        }
+        catch (ValidationException ex)
+        {
+            foreach (var grupo in ex.Errors.GroupBy(e => e.PropertyName))
+                _errores[grupo.Key] = grupo.First().ErrorMessage;
+        }
+        catch (Exception)
+        {
+            _mensajeError = Textos["AltaError"];
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+}

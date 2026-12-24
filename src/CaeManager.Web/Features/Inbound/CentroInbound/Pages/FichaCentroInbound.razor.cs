@@ -1,5 +1,6 @@
 using CaeManager.Application.Inbound.ContratosAcceso.QueSeLePedira;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.CentrosInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerActividadContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
@@ -37,6 +38,7 @@ public partial class FichaCentroInbound
     private IReadOnlyList<ContratoAccesoFila> _contratos = [];
     private IReadOnlyList<TrabajadorAptoHoy>? _aptos;
     private IReadOnlyDictionary<Guid, int> _aptosPorContrato = new Dictionary<Guid, int>();
+    private IReadOnlyDictionary<Guid, int>? _asignados;
     private QueSeLePediraInboundDto? _requisitos;
     private IReadOnlyList<DocumentoInformacionCentro>? _informacion;
     private IReadOnlyList<PestanaDefinicion> _pestanas = [];
@@ -96,7 +98,7 @@ public partial class FichaCentroInbound
                 return;
             }
 
-            var resueltos = await Resolutor.ResolverAsync(await Mediator.Send(new ObtenerContratosAccesoQuery(centroId)));
+            var resueltos = await Resolutor.ResolverConParticipantesAsync(await Mediator.Send(new ObtenerContratosAccesoQuery(centroId)));
             var contratos = resueltos
                 .OrderBy(f => f.Contrato.Estado is Domain.Inbound.ContratosAcceso.EstadoContratoAcceso.Rechazado
                     or Domain.Inbound.ContratosAcceso.EstadoContratoAcceso.Cancelado ? 1 : 0)
@@ -111,7 +113,12 @@ public partial class FichaCentroInbound
             if (carga != _carga)
                 return;
 
+            var asignados = await AsignadosAsync(contratos);
+            if (carga != _carga)
+                return;
+
             _hoy = hoy;
+            _asignados = asignados;
             _centro = centro;
             _contratos = contratos;
             _aptos = aptos;
@@ -154,6 +161,19 @@ public partial class FichaCentroInbound
         {
             if (carga == _carga)
                 _cargando = false;
+        }
+    }
+
+    private async Task<IReadOnlyDictionary<Guid, int>?> AsignadosAsync(IReadOnlyList<ContratoAccesoFila> contratos)
+    {
+        try
+        {
+            return await Mediator.Send(new ObtenerActividadContratosAccesoQuery(contratos.Select(f => f.Contrato.Id).ToList()));
+        }
+        catch (Exception)
+        {
+            // Sin esta lectura la columna queda sin dato; el resto de la ficha sigue disponible.
+            return null;
         }
     }
 
@@ -214,7 +234,20 @@ public partial class FichaCentroInbound
 
     private int EmpresasConContratoActivo => _contratos
         .Where(c => c.Contrato.Estado == EstadoContratoAcceso.Activo)
-        .Select(c => c.Contrato.EmpresaContratistaId).Distinct().Count();
+        .SelectMany(c => c.Contrato.Participaciones.Where(p => p.Estado == CaeManager.Domain.Inbound.ContratosAcceso.EstadoParticipacionContrato.Activa))
+        .Select(p => p.EmpresaContratistaId).Distinct().Count();
+
+    // Las Empresas que participan hoy en el contrato; sin ninguna (contrato cerrado), la del alta.
+    private string EmpresasDelContrato(ContratoAccesoFila fila)
+    {
+        var noDisponible = TextosContrato["EmpresaNoDisponible"].Value;
+        var nombres = fila.Contrato.Participaciones
+            .Where(p => p.Estado == CaeManager.Domain.Inbound.ContratosAcceso.EstadoParticipacionContrato.Activa)
+            .Select(p => (p.EmpresaContratistaId == fila.Contrato.EmpresaContratistaId
+                ? fila.EmpresaNombre : fila.NombresPorParticipacion?.GetValueOrDefault(p.Id)) ?? noDisponible)
+            .Distinct().ToList();
+        return nombres.Count == 0 ? fila.EmpresaNombre ?? noDisponible : string.Join(" · ", nombres);
+    }
 
     private string ResumenContratos => Textos["ResumenContratos",
         _contratos.Count(c => c.Contrato.Estado == EstadoContratoAcceso.PendienteDeConfirmar),

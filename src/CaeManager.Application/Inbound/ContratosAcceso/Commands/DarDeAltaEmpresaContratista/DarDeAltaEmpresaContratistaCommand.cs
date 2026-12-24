@@ -18,8 +18,13 @@ public sealed record EmpresaContratistaDadaDeAlta(Guid Id, string RazonSocial, s
 /// del alta del contrato de acceso: la usa el paso 1 de ese alta y la podrá usar cualquier otra pantalla de Inbound.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
-public record DarDeAltaEmpresaContratistaCommand(string Cif, string RazonSocial)
-    : ICommand<EmpresaContratistaDadaDeAlta>, IComandoInbound;
+public record DarDeAltaEmpresaContratistaCommand(
+    string Cif, string RazonSocial, string? Cnae = null, string? OrganizacionSpa = null)
+    : ICommand<EmpresaContratistaDadaDeAlta>, IComandoInbound
+{
+    /// <summary>Lo que se guarda cuando la Empresa contratista no tiene Servicio de prevención ajeno.</summary>
+    public const string SinSpa = "No tiene SPA";
+}
 
 public class DarDeAltaEmpresaContratistaCommandValidator : AbstractValidator<DarDeAltaEmpresaContratistaCommand>
 {
@@ -35,6 +40,14 @@ public class DarDeAltaEmpresaContratistaCommandValidator : AbstractValidator<Dar
             .NotEmpty().WithMessage("La razón social es obligatoria.")
             .MaximumLength(Empresa.LongitudMaximaRazonSocial)
             .WithMessage($"La razón social no puede superar {Empresa.LongitudMaximaRazonSocial} caracteres.");
+
+        // Opcionales para el Command: la importación y el alta dentro de un contrato no los traen.
+        RuleFor(c => c.Cnae)
+            .Must(c => CatalogoCnae.Clases.ContainsKey(c!))
+            .WithMessage("Elige una actividad de la CNAE.")
+            .When(c => !string.IsNullOrWhiteSpace(c.Cnae));
+        RuleFor(c => c.OrganizacionSpa).MaximumLength(Empresa.LongitudMaximaCampoFicha)
+            .WithMessage($"El nombre del SPA no puede superar {Empresa.LongitudMaximaCampoFicha} caracteres.");
     }
 }
 
@@ -94,7 +107,9 @@ public class DarDeAltaEmpresaContratistaCommandHandler(
         if (await ErrorDeRazonSocialAsync(razonSocial, idsElegibles, cancellationToken) is { } razonSocialDuplicada)
             return Result.Fallo<EmpresaContratistaDadaDeAlta>(razonSocialDuplicada);
 
-        var empresa = Empresa.CrearComoContraparte(razonSocial, request.Cif);
+        var empresa = Empresa.CrearComoContraparte(razonSocial, request.Cif, request.Cnae);
+        if (!string.IsNullOrWhiteSpace(request.OrganizacionSpa))
+            empresa.ActualizarFicha(null, null, null, null, request.OrganizacionSpa, null, null, null, null, null, null, null, null, null, null);
         repositorio.Agregar(empresa);
         try
         {
