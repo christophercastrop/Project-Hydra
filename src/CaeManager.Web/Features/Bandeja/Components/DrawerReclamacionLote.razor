@@ -29,7 +29,7 @@
 @inject ToastService ToastService
 @inject Microsoft.Extensions.Logging.ILogger<DrawerReclamacionLote> Logger
 
-<DrawerFormulario HayCambios="() => HayCambiosSinGuardar" Visible="Visible" VisibleChanged="CerrarAsync" Titulo="Reclamar en lote"
+<DrawerFormulario @key="_montaje" HayCambios="() => HayCambiosSinGuardar" Visible="Visible" VisibleChanged="CerrarAsync" Titulo="Reclamar en lote"
                   Guardando="_enviando" MostrarGuardar="@(_paso == Paso.Seleccion)" TextoGuardar="Continuar" TextoCancelar="Cancelar"
                   OnGuardar="ContinuarAsync" MensajeError="@(_paso == Paso.Seleccion ? _errorDelSelector : null)">
     <ChildContent>
@@ -324,6 +324,19 @@
     private int _apertura;
     private bool _visibleAnterior;
 
+    /// <summary>
+    /// Clave del formulario del kit: cambia solo al abrir, así que cada apertura lo estrena. Un «Continuar» en curso de la anterior
+    /// deja ocupado su formulario, no el de ahora. Al cerrar no cambia: el mismo que tomó el foco es el que lo devuelve.
+    /// </summary>
+    private int _montaje;
+
+    /// <summary>
+    /// Lotes entregados desde que empezó la última carga, sean de esta apertura o de una anterior. Una carga pedida antes de que
+    /// constara el envío todavía los trae, y ofrecerlos invitaría a repetir el correo. Una carga nueva los vacía: manda lo que
+    /// diga la base.
+    /// </summary>
+    private readonly HashSet<ClaveDeLote> _entregados = [];
+
     /// <summary>El filtro que se está resolviendo o que no se pudo resolver: es lo que repite «Reintentar».</summary>
     private FiltroLoteDocumental? _filtroResuelto;
 
@@ -364,6 +377,7 @@
     private async Task ResolverDocumentosInicialesAsync()
     {
         var apertura = _apertura;
+        _entregados.Clear();
         _paso = Paso.Cargando;
         try
         {
@@ -424,6 +438,7 @@
     {
         var apertura = _apertura;
         _filtroResuelto = filtro;
+        _entregados.Clear();
         _paso = Paso.Cargando;
         StateHasChanged();
 
@@ -452,7 +467,7 @@
 
     private void PrepararRevision()
     {
-
+        _lotes = [.. _lotes.Where(l => !_entregados.Contains(Clave(l)))];
         if (_lotes.Count == 0)
         {
             _paso = Paso.SinResultados;
@@ -677,6 +692,7 @@
         if (Visible == _visibleAnterior) return;
 
         _visibleAnterior = Visible;
+        if (Visible) _montaje++;
         Reiniciar();
     }
 
@@ -690,6 +706,7 @@
         _envioPendiente = null;
         _enviandoTitularId = null;
         _filtroResuelto = null;
+        _entregados.Clear();
         _errorDelSelector = null;
         _paso = Paso.Seleccion;
         _lotes = [];
@@ -845,13 +862,16 @@
                 CorreosAdicionales: envio.CorreosAdicionales, CorreosEnCopia: envio.CorreosEnCopia));
 
     /// <summary>
-    /// Quita del cajón el lote ya entregado, avisa al llamador y, si era el último, cierra; todo menos el aviso, solo si el
-    /// cajón sigue en la apertura del envío.
+    /// Quita del cajón el lote ya entregado y avisa al llamador. También si el cajón se ha vuelto a abrir y lo ofrece otra vez:
+    /// ahí solo sale esa tarjeta, y lo demás (los otros lotes, lo marcado en ellos) queda como estaba. Si era el último, el cajón
+    /// del envío se cierra; el que se abrió después sigue abierto y dice que no queda nada.
     /// </summary>
     private async Task RetirarLoteEnviadoAsync(ClaveDeLote enviado, int apertura)
     {
-        if (apertura == _apertura)
-            _lotes = [.. _lotes.Where(l => Clave(l) != enviado)];
+        _entregados.Add(enviado);
+        _lotes = [.. _lotes.Where(l => Clave(l) != enviado)];
+        if (apertura != _apertura && _paso == Paso.Revision && _lotes.Count == 0)
+            _paso = Paso.SinResultados;
 
         await OnReclamacionEnviada.InvokeAsync();
 

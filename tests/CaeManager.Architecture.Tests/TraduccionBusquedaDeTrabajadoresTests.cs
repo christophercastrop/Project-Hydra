@@ -36,10 +36,17 @@ public class TraduccionBusquedaDeTrabajadoresTests
     {
         var sql = Sql("maria lopez", conAlias: true, conDocumento: true);
 
-        var porParametro = Regex.Matches(sql, Comparacion)
-            .GroupBy(c => c.Groups["parametro"].Value, c => c.Groups["columna"].Value)
-            .Select(g => string.Join(",", g.Distinct().Order()));
-        porParametro.Should().BeEquivalentTo("Apellidos,Nombre", "Apellidos,Nombre", "Alias,Dni");
+        var comparaciones = Regex.Matches(sql, Comparacion);
+        comparaciones.Select(c => c.Groups["columna"].Value).Should().BeEquivalentTo(
+            ["Nombre", "Apellidos", "Nombre", "Apellidos", "Dni", "Alias"], "el documento y el alias se comparan una vez, no una por palabra");
+
+        // El documento y el alias, con un valor que no es ninguna de las dos palabras: el término entero.
+        var deLasPalabras = comparaciones.Where(c => c.Groups["columna"].Value is "Nombre" or "Apellidos")
+            .Select(c => c.Groups["parametro"].Value).ToHashSet();
+        deLasPalabras.Should().HaveCount(2);
+        comparaciones.Where(c => c.Groups["columna"].Value is "Dni" or "Alias")
+            .Select(c => c.Groups["parametro"].Value).Should().NotContain(p => deLasPalabras.Contains(p));
+        sql.Should().Contain("='maria lopez'", "es el valor del parámetro con el que se comparan");
     }
 
     [Fact]

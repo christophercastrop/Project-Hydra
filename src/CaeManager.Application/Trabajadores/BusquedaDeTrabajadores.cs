@@ -1,5 +1,7 @@
+using System.Linq.Expressions;
 using CaeManager.Application.Common;
 using CaeManager.Domain.Trabajadores;
+using Microsoft.EntityFrameworkCore.Query;
 
 namespace CaeManager.Application.Trabajadores;
 
@@ -25,16 +27,27 @@ public static class BusquedaDeTrabajadores
     public static IQueryable<Trabajador> QueCoincidenCon(
         this IQueryable<Trabajador> trabajadores, string termino, bool conAlias, bool conDocumento)
     {
-        // «Todas las palabras, o el alias, o el documento», repartido palabra a palabra: (A y B) o C = (A o C) y (B o C).
-        foreach (var palabra in TextoDeBusqueda.Palabras(termino))
-        {
-            trabajadores = trabajadores.Where(t =>
-                TextoDeBusqueda.Contiene(t.Nombre, palabra) ||
-                TextoDeBusqueda.Contiene(t.Apellidos, palabra) ||
-                (conDocumento && TextoDeBusqueda.Contiene(t.Dni, termino)) ||
-                (conAlias && t.Alias != null && TextoDeBusqueda.Contiene(t.Alias, termino)));
-        }
+        var palabras = TextoDeBusqueda.Palabras(termino);
+        if (palabras.Count == 0) return trabajadores;
 
-        return trabajadores;
+        // Un solo predicado: todas las palabras en el nombre completo, o el documento, o el alias. Los dos últimos, una sola vez
+        // y con el término entero. Se compone aquí porque el número de palabras no se conoce al escribir la lambda.
+        var trabajador = Expression.Parameter(typeof(Trabajador), "t");
+        var coincide = palabras
+            .Select(palabra => Sobre(trabajador, t =>
+                TextoDeBusqueda.Contiene(t.Nombre, palabra) || TextoDeBusqueda.Contiene(t.Apellidos, palabra)))
+            .Aggregate(Expression.AndAlso);
+
+        if (conDocumento)
+            coincide = Expression.OrElse(coincide, Sobre(trabajador, t => TextoDeBusqueda.Contiene(t.Dni, termino)));
+
+        if (conAlias)
+            coincide = Expression.OrElse(coincide, Sobre(trabajador, t => t.Alias != null && TextoDeBusqueda.Contiene(t.Alias, termino)));
+
+        return trabajadores.Where(Expression.Lambda<Func<Trabajador, bool>>(coincide, trabajador));
     }
+
+    /// <summary>El cuerpo de la condición, escrito sobre el parámetro común: EF lo traduce como una sola lambda.</summary>
+    private static Expression Sobre(ParameterExpression trabajador, Expression<Func<Trabajador, bool>> condicion) =>
+        ReplacingExpressionVisitor.Replace(condicion.Parameters[0], trabajador, condicion.Body);
 }
