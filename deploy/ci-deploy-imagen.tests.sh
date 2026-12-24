@@ -185,6 +185,7 @@ echo "=== Caso 6: orden en main() — SHA, disco, recibir, verificar, y solo ent
 # en vez de llegar al `fallo` que nombra la línea que falta.
 linea() { grep -n -x -- "$1" "$FICHERO_FUENTE" | head -1 | cut -d: -f1 || true; }
 L_SHA="$(linea 'if ! \[\[ "\${SHA:-}" =~ ^\[0-9a-f\]{40}\$ \]\]; then')"
+L_NO_RETROCEDER="$(linea 'exigir_no_retroceder /opt/talveg "\$ENTORNO" "\$SHA" || exit 1')"
 L_LIBERAR="$(linea 'bash /opt/talveg/deploy/liberar-disco.sh < /dev/null')"
 L_ESPACIO="$(linea 'exigir_espacio_para_recibir /var/tmp || exit 1')"
 L_MKTEMP="$(linea 'DIR_IMAGEN="\$(mktemp -d /var/tmp/ci-deploy-imagen.XXXXXX)"')"
@@ -196,10 +197,10 @@ L_RESOLVER="$(linea 'bash /opt/talveg/deploy/resolve-deploy-sha.sh /opt/talveg "
 L_CARGAR="$(linea '    if ! cargar_imagen_verificada "\$DIR_IMAGEN" "\$SHA"; then')"
 L_EXPORT="$(linea '    export IMAGEN_TAG="\$SHA"')"
 L_UP="$(linea '    if ! bash /opt/talveg/deploy/relevo-app.sh desplegar "\$ENTORNO" "\$SHA" < /dev/null; then')"
-for v in L_SHA L_LIBERAR L_ESPACIO L_MKTEMP L_TRAP L_RECIBIR L_VERIFICAR L_ESPACIO_CARGA L_RESOLVER L_CARGAR L_EXPORT L_UP; do
+for v in L_SHA L_NO_RETROCEDER L_LIBERAR L_ESPACIO L_MKTEMP L_TRAP L_RECIBIR L_VERIFICAR L_ESPACIO_CARGA L_RESOLVER L_CARGAR L_EXPORT L_UP; do
     [ -n "${!v}" ] || fallo "no se localizó $v (línea exacta) en ci-deploy.sh"
 done
-ordenadas=(L_SHA L_LIBERAR L_ESPACIO L_MKTEMP L_TRAP L_RECIBIR L_VERIFICAR L_ESPACIO_CARGA L_RESOLVER L_CARGAR L_EXPORT L_UP)
+ordenadas=(L_SHA L_NO_RETROCEDER L_LIBERAR L_ESPACIO L_MKTEMP L_TRAP L_RECIBIR L_VERIFICAR L_ESPACIO_CARGA L_RESOLVER L_CARGAR L_EXPORT L_UP)
 for (( k=1; k<${#ordenadas[@]}; k++ )); do
     a="${ordenadas[k-1]}"; b="${ordenadas[k]}"
     [ "${!a}" -lt "${!b}" ] || fallo "$a (${!a}) no va antes que $b (${!b})"
@@ -208,7 +209,51 @@ done
 if grep -nE 'docker compose .*[[:space:]]build([[:space:]]|$)' "$FICHERO_FUENTE" | grep -v '^[0-9]*:[[:space:]]*#'; then
     fallo "ci-deploy.sh vuelve a compilar en el VPS"
 fi
-echo "OK: SHA < liberar disco < espacio < mktemp+trap < recibir < verificar < espacio expandido < checkout < cargar < export < up --no-build; sin build en el VPS"
+echo "OK: SHA < no retroceder < liberar disco < espacio < mktemp+trap < recibir < verificar < espacio expandido < checkout < cargar < export < up --no-build; sin build en el VPS"
+
+echo "=== Caso 6a: exigir_no_retroceder, con un repositorio git y un historial reales ==="
+REPO_PRUEBA="$TMP/repo"; REMOTO="$TMP/remoto.git"
+git init -q --bare "$REMOTO"
+git init -q "$REPO_PRUEBA"
+git_prueba() { git -C "$REPO_PRUEBA" -c user.name=prueba -c user.email=prueba@example.invalid "$@"; }
+git_prueba checkout -q -b main
+git_prueba remote add origin "$REMOTO"
+commit_prueba() { git_prueba commit -q --allow-empty -m "$1"; git_prueba rev-parse HEAD; }
+C1="$(commit_prueba uno)"; C2="$(commit_prueba dos)"; C3="$(commit_prueba tres)"
+git_prueba checkout -q -b rama "$C1"
+C_RAMA="$(commit_prueba divergente)"
+git_prueba checkout -q main
+git_prueba push -q origin main
+mkdir -p "$REPO_PRUEBA/deploy"; cp "$DIR_GUION/imagenes-retenidas.sh" "$REPO_PRUEBA/deploy/"
+export DIR_HISTORIAL_DESPLIEGUES="$TMP/historial"; mkdir -p "$DIR_HISTORIAL_DESPLIEGUES"
+en_marcha() { : > "$DIR_HISTORIAL_DESPLIEGUES/staging"; for s in "$@"; do echo "2026-12-24T00:00:00Z $s" >> "$DIR_HISTORIAL_DESPLIEGUES/staging"; done; }
+espera_retroceso() {
+    local descripcion="$1" sha="$2" patron="$3" salida
+    if salida="$(exigir_no_retroceder "$REPO_PRUEBA" staging "$sha" 2>&1)"; then fallo "$descripcion: se aceptó"; fi
+    printf '%s' "$salida" | grep -q "$patron" || fallo "$descripcion: mensaje inesperado: $salida"
+    echo "OK: $descripcion"
+}
+en_marcha "$C1" "$C2"
+exigir_no_retroceder "$REPO_PRUEBA" staging "$C3" || fallo "rechazó un commit posterior"
+exigir_no_retroceder "$REPO_PRUEBA" staging "$C2" || fallo "rechazó volver a desplegar el mismo commit"
+echo "OK: pasan el mismo commit y uno posterior"
+espera_retroceso "un commit anterior al desplegado" "$C1" "no se despliega hacia atrás"
+espera_retroceso "un commit que no desciende del desplegado" "$C_RAMA" "no se despliega hacia atrás"
+espera_retroceso "un commit que no existe" "$SHA_OTRO" "no pudo comparar"
+# Cuenta la última línea, no la más reciente de main.
+en_marcha "$C3" "$C1"
+exigir_no_retroceder "$REPO_PRUEBA" staging "$C2" || fallo "no comparó con el último desplegado"
+echo "OK: compara con la última entrada del historial"
+printf 'basura\n' > "$DIR_HISTORIAL_DESPLIEGUES/staging"
+espera_retroceso "historial sin ninguna entrada válida" "$C3" "no se pudo leer el último despliegue"
+en_marcha "$C1"
+git_prueba remote set-url origin "$TMP/no-existe.git"
+espera_retroceso "git fetch fallido" "$C3" "git fetch de main falló"
+rm "$DIR_HISTORIAL_DESPLIEGUES/staging"
+salida="$(exigir_no_retroceder "$REPO_PRUEBA" staging "$C1" 2>&1)" || fallo "bloqueó un entorno sin historial"
+printf '%s' "$salida" | grep -q "no tiene historial" || fallo "no avisó de que falta el historial"
+echo "OK: un entorno sin historial solo avisa"
+unset DIR_HISTORIAL_DESPLIEGUES
 
 echo "=== Caso 6b: el productor REAL de deploy.yml es compatible con recibir_imagen_firmada ==="
 # Se extrae de deploy.yml el bloque `{ ... } | ssh` de cada job y se ejecuta

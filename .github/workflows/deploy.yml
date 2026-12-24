@@ -473,6 +473,24 @@ name: Desplegar
 # de un commit que no sea la punta de main no tiene excepción: si hiciera
 # falta, es una decisión nueva, no una rama de este paso. Lo fija
 # DespliegueSoloDeLaPuntaDeMainTests.
+#
+# CAMBIO 2026-12-24: que main avance ya no descarta un despliegue legítimo.
+# Exigir la punta en todos los intentos rechazaba, además de los reruns, cada
+# commit que pasaba su CI con otra fusión ya hecha detrás. Medido del
+# 2026-12-20 al 2026-12-24: 8 de 27 despliegues murieron así, sin construir la
+# imagen, y con fusiones seguidas staging solo avanzaba en los huecos. Ahora
+# `imagen` y `staging` aceptan un commit que ya no es la punta únicamente si
+# se cumplen las dos cosas:
+#   - el run lo disparó el PRIMER intento del CI de ese commit en main
+#     (CI_EN_PRIMER_INTENTO), y
+#   - es el primer intento de este mismo run (GITHUB_RUN_ATTEMPT).
+# Reejecutar un CI antiguo, reejecutar este run o la vía manual siguen
+# exigiendo la punta: lo que DEC-41 prohíbe no cambia. Que un run lento no
+# devuelva el entorno a un commit anterior lo garantiza el VPS
+# (exigir_no_retroceder en deploy/ci-deploy.sh, bajo el cerrojo de despliegue):
+# solo instala el mismo commit o uno posterior al último desplegado en ese
+# entorno. Esa guarda vale también para una aprobación de producción olvidada
+# que se dé cuando ya hay algo más nuevo en marcha.
 on:
   workflow_run:
     workflows: [CI]
@@ -501,6 +519,10 @@ env:
   # El commit que se despliega. Ver "Qué SHA se despliega" en la cabecera:
   # bajo `workflow_run` es el commit que superó CI, no la punta de `main`.
   SHA_DESPLEGADO: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+  # `true` solo si a este run lo disparó el PRIMER intento de un CI de main. Un
+  # CI reejecutado o la vía manual dan `false` y siguen exigiendo la punta de
+  # main (ver «Rechazo de runs obsoletos», cambio de 2026-12-24).
+  CI_EN_PRIMER_INTENTO: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.run_attempt == 1 }}
 
 jobs:
   imagen:
@@ -584,6 +606,10 @@ jobs:
           set -euo pipefail
           PUNTA_ACTUAL="$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/main | cut -f1)"
           if [ "$PUNTA_ACTUAL" != "$SHA_DESPLEGADO" ]; then
+            if [ "$CI_EN_PRIMER_INTENTO" = "true" ] && [ "$GITHUB_RUN_ATTEMPT" = "1" ]; then
+              echo "::notice::main ya va por $PUNTA_ACTUAL; se despliega $SHA_DESPLEGADO, que acaba de pasar su CI. El VPS rechaza un commit que no sea posterior al desplegado."
+              exit 0
+            fi
             echo "::error::run obsoleto para despliegue — $SHA_DESPLEGADO ya no es la punta de main ($PUNTA_ACTUAL)"
             {
               echo "### 🛑 Despliegue omitido: run obsoleto"
@@ -865,6 +891,10 @@ jobs:
           set -euo pipefail
           PUNTA_ACTUAL="$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/main | cut -f1)"
           if [ "$PUNTA_ACTUAL" != "$SHA_DESPLEGADO" ]; then
+            if [ "$CI_EN_PRIMER_INTENTO" = "true" ] && [ "$GITHUB_RUN_ATTEMPT" = "1" ]; then
+              echo "::notice::main ya va por $PUNTA_ACTUAL; se despliega $SHA_DESPLEGADO, que acaba de pasar su CI. El VPS rechaza un commit que no sea posterior al desplegado."
+              exit 0
+            fi
             echo "::error::run obsoleto para despliegue — $SHA_DESPLEGADO ya no es la punta de main ($PUNTA_ACTUAL)"
             {
               echo "### 🛑 Despliegue omitido: run obsoleto"
@@ -945,7 +975,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$GITHUB_RUN_ATTEMPT" = "1" ]; then
-            echo "Primer intento del run: imagen y staging ya comprobaron la punta de main."
+            echo "Primer intento del run: imagen y staging ya comprobaron qué commit se puede desplegar."
             exit 0
           fi
           PUNTA_ACTUAL="$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/main | cut -f1)"
@@ -1121,7 +1151,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$GITHUB_RUN_ATTEMPT" = "1" ]; then
-            echo "Primer intento del run: imagen y staging ya comprobaron la punta de main."
+            echo "Primer intento del run: imagen y staging ya comprobaron qué commit se puede desplegar."
             exit 0
           fi
           PUNTA_ACTUAL="$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/main | cut -f1)"

@@ -5,8 +5,11 @@ using Xunit;
 namespace CaeManager.Architecture.Tests;
 
 /// <summary>
-/// El workflow de despliegue solo despliega la punta vigente de <c>main</c>, también por la vía
-/// manual (<c>workflow_dispatch</c>) y también al reejecutar un run antiguo, entero o solo un job.
+/// El workflow de despliegue exige la punta vigente de <c>main</c> por la vía manual
+/// (<c>workflow_dispatch</c>) y al reejecutar un run o un CI antiguos, enteros o solo un job. La única
+/// excepción (2026-12-24) es el primer intento de un run disparado por el primer intento del CI de ese
+/// commit: que <c>main</c> haya avanzado no lo descarta, y que no se instale hacia atrás lo garantiza
+/// <c>exigir_no_retroceder</c> en el VPS (deploy/ci-deploy-imagen.tests.sh).
 ///
 /// <para>
 /// <b>Por qué.</b> Hasta el 2026-12-06 el paso «Comprobar que el SHA sigue siendo la punta de main»
@@ -39,6 +42,9 @@ public class DespliegueSoloDeLaPuntaDeMainTests
         "set -euo pipefail",
         LecturaDeLaPunta,
         "if [ \"$PUNTA_ACTUAL\" != \"$SHA_DESPLEGADO\" ]; then",
+        "if [ \"$CI_EN_PRIMER_INTENTO\" = \"true\" ] && [ \"$GITHUB_RUN_ATTEMPT\" = \"1\" ]; then",
+        "exit 0",
+        "fi",
         "{",
         "} >> \"$GITHUB_STEP_SUMMARY\"",
         "exit 1",
@@ -189,6 +195,17 @@ public class DespliegueSoloDeLaPuntaDeMainTests
             .Which.Trim().Should().Be(
                 "SHA_DESPLEGADO: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}",
                 "bajo workflow_dispatch se despliega github.sha, que es lo que la comprobación compara con la punta");
+    }
+
+    [Fact]
+    public void Solo_el_primer_intento_de_un_CI_de_main_se_libra_de_exigir_la_punta()
+    {
+        File.ReadAllLines(RutaDelWorkflow())
+            .Where(l => l.TrimStart().StartsWith("CI_EN_PRIMER_INTENTO:", StringComparison.Ordinal))
+            .Should().ContainSingle("redefinirla en un job o en un paso abriría la excepción a un rerun o a la vía manual")
+            .Which.Should().Be(
+                "  CI_EN_PRIMER_INTENTO: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.run_attempt == 1 }}",
+                "un CI reejecutado lleva run_attempt mayor que 1, y workflow_dispatch no es workflow_run");
     }
 
     private static void ComprobarPaso(string[] job, string nombreDelPaso, string[] controlEsperado, string nombreDelJob)

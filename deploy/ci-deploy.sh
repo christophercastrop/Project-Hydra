@@ -1055,6 +1055,41 @@ informar_relevo_fallido() {
     return 0
 }
 
+# Un despliegue nunca devuelve un entorno a un commit anterior al que tiene.
+#
+# Desde el 2026-12-24 deploy.yml despliega un commit que pasó su CI aunque main
+# haya avanzado, así que dos runs pueden llegar aquí en desorden (uno esperó
+# más ejecutor que otro, o una aprobación de producción se dio tarde). Se
+# comprueba bajo el cerrojo y contra el historial que escribe
+# imagenes-retenidas.sh, que es lo que de verdad se instaló: solo pasa el mismo
+# commit o un descendiente suyo. Volver atrás a propósito es volver-atras.sh.
+#
+# Cierra en fallo: si hay historial y no se puede leer, o git no puede comparar
+# los dos commits, no se despliega. Sin historial (entorno nuevo) solo avisa.
+exigir_no_retroceder() {
+    local repo="$1" entorno="$2" sha="$3" ultimo estado=0
+    if [ ! -e "${DIR_HISTORIAL_DESPLIEGUES:-/var/lib/talveg/despliegues}/$entorno" ]; then
+        echo "::warning::$entorno no tiene historial de despliegues: no se puede comprobar que $sha sea posterior al desplegado." >&2
+        return 0
+    fi
+    if ! ultimo="$(bash "$repo/deploy/imagenes-retenidas.sh" ultimo "$entorno" < /dev/null)"; then
+        echo "::error::no se pudo leer el último despliegue de $entorno: no se despliega $sha sin saber si retrocede." >&2
+        return 1
+    fi
+    [ "$sha" != "$ultimo" ] || return 0
+    if ! git -C "$repo" fetch origin main --quiet < /dev/null; then
+        echo "::error::git fetch de main falló: no se puede comparar $sha con $ultimo." >&2
+        return 1
+    fi
+    git -C "$repo" merge-base --is-ancestor "$ultimo" "$sha" < /dev/null || estado=$?
+    case "$estado" in
+        0) return 0 ;;
+        1) echo "::error::$sha no es posterior a $ultimo, el último desplegado en $entorno: no se despliega hacia atrás. Para volver a una versión anterior, deploy/volver-atras.sh." >&2 ;;
+        *) echo "::error::git no pudo comparar $sha con $ultimo (código $estado): no se despliega." >&2 ;;
+    esac
+    return 1
+}
+
 main() {
 exigir_modo_permitido_para_clave "$@" || exit 1
 
@@ -1126,6 +1161,9 @@ if ! [[ "${SHA:-}" =~ ^[0-9a-f]{40}$ ]]; then
     echo "SHA inválido: '${SHA:-}' — se esperaba un hash completo de 40 caracteres hexadecimales" >&2
     exit 1
 fi
+
+# Antes de recibir cientos de MB y sin tocar el checkout: solo lee.
+exigir_no_retroceder /opt/talveg "$ENTORNO" "$SHA" || exit 1
 
 # Mantener el disco por debajo del umbral ANTES de recibir la imagen (hasta
 # MAX_BYTES_IMAGEN en /var/tmp) y antes de `docker load`. Un disco lleno deja
