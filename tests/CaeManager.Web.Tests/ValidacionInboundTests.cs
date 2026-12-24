@@ -119,6 +119,7 @@ public class ValidacionInboundTests : BunitContext
             .Should().Equal(("Titular", "Titular: Correcto", "Titular", "img"),
                 ("Firma y sello", "Firma y sello: Con error", "Firma y sello: No se ve el sello", "img"));
         marcas[1].ClassList.Should().Contain("vd-caja-error");
+        marcas[0].QuerySelector(".vd-caja-nombre")!.ClassList.Should().BeEquivalentTo(["vd-caja-nombre"], "lejos de los bordes va encima y a la izquierda");
         marcas[1].QuerySelector(".vd-caja-nombre")!.ClassList.Should().Contain(["vd-caja-nombre-debajo", "vd-caja-nombre-derecha"],
             "junto al borde superior derecho la página recortaría el nombre");
     }
@@ -134,8 +135,16 @@ public class ValidacionInboundTests : BunitContext
         await Pulsar(cut, "Pendientes");
 
         var foco = JSInterop.VerifyFocusAsyncInvoke();
-        cut.Find("input[type=search]").Attributes.Single(a => a.Name.StartsWith("blazor:elementreference")).Value
-            .Should().Be(((Microsoft.AspNetCore.Components.ElementReference)foco.Arguments[0]!).Id);
+        Referencia(cut.Find("input[type=search]")).Should().Be(((Microsoft.AspNetCore.Components.ElementReference)foco.Arguments[0]!).Id);
+
+        await cut.InvokeAsync(() => cut.FindComponent<AtajosValidacion>().Instance.OnAtajo.InvokeAsync("Escape"));
+
+        cut.FindAll("input[type=search]").Should().BeEmpty();
+        var vuelta = JSInterop.VerifyFocusAsyncInvoke(calledTimes: 2)[1];
+        Referencia(cut.Find(".vd-pendientes-boton")).Should().Be(((Microsoft.AspNetCore.Components.ElementReference)vuelta.Arguments[0]!).Id);
+
+        static string? Referencia(AngleSharp.Dom.IElement elemento) =>
+            elemento.Attributes.Single(a => a.Name.StartsWith("blazor:elementreference")).Value;
     }
 
     // ---------------------------------------------------------------- Documentos por validar (tarjeta 10)
