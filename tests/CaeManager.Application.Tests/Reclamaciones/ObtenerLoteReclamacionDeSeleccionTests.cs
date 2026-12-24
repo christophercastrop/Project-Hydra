@@ -6,6 +6,7 @@ using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionEmpresa
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionPorFiltro;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerReclamacionAEmpresaEmpleadora;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Empresas;
 using CaeManager.Application.Tests.Plantillas;
