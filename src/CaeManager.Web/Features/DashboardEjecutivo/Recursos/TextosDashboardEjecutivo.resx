@@ -85,7 +85,7 @@
     <value>Organizaciones incluidas</value>
   </data>
   <data name="AlertaPresupuestoIaInicio" xml:space="preserve">
-    <value>Presupuesto de IA superado este período en:</value>
+    <value>Presupuesto mensual de IA superado en algún mes del periodo, contado entero, en:</value>
   </data>
   <data name="AlertaPresupuestoIaSinBloqueo" xml:space="preserve">
     <value>No se ha bloqueado ni degradado nada — ajusta el límite en</value>
@@ -145,10 +145,10 @@
     <value>Tono invertido: un porcentaje alto es el problema</value>
   </data>
   <data name="PistaPresupuestoIaUna" xml:space="preserve">
-    <value>1 organización sobre su presupuesto de IA</value>
+    <value>1 organización superó su presupuesto mensual de IA</value>
   </data>
   <data name="PistaPresupuestoIaVarias" xml:space="preserve">
-    <value>{0} organizaciones sobre su presupuesto de IA</value>
+    <value>{0} organizaciones superaron su presupuesto mensual de IA</value>
   </data>
   <data name="SegmentoVigente" xml:space="preserve">
     <value>Vigente</value>
@@ -268,7 +268,7 @@
     <value>{0:F2} € de coste estimado de IA documental (OCR más extracción) en el periodo consultado, sumando las {1} de este panel.</value>
   </data>
   <data name="DetalleCosteIaExcedido" xml:space="preserve">
-    <value>{0:F2} € de coste estimado de IA documental (OCR más extracción) en el periodo consultado, sumando las {1} de este panel; {2} por encima de su presupuesto.</value>
+    <value>{0:F2} € de coste estimado de IA documental (OCR más extracción) en el periodo consultado, sumando las {1} de este panel; {2} por encima de su presupuesto mensual en algún mes, contado entero.</value>
   </data>
   <data name="PulsoEtiquetaFacturacion" xml:space="preserve">
     <value>Facturación estimada</value>

@@ -445,7 +445,7 @@ public partial class DashboardEjecutivo : CaeManager.Web.Components.PaginaIntera
         // el único portador del significado (02 § 8).
         CatalogoKpis.FalsosAvisos when PorcentajeFalsosAvisos is { } fa => TonoPorcentaje(100 - fa),
         // Aviso al operador (Horizonte 2.7): límite blando de gasto en IA por
-        // tenant, superado — ver ParametroSistema.PresupuestoMensualIaUsd.
+        // tenant, superado en algún mes natural — ver ParametroSistema.PresupuestoMensualIaUsd.
         // No bloquea nada, solo cambia el semáforo de la tile a rojo.
         CatalogoKpis.CosteMesActualIa when TenantsConPresupuestoIaExcedido.Count > 0 => TonoBadge.Peligro,
         _ => TonoBadge.Neutro
@@ -502,7 +502,7 @@ public partial class DashboardEjecutivo : CaeManager.Web.Components.PaginaIntera
         _ => TonoBadge.Peligro
     };
 
-    /// <summary>Tenants (de entre los que este operador ve en el fan-out) cuyo gasto de IA del período supera su presupuesto mensual configurado — vacío si ninguno tiene presupuesto configurado o si todos están dentro.</summary>
+    /// <summary>Tenants (de entre los que este operador ve en el fan-out) cuyo gasto de IA supera su presupuesto mensual configurado en algún mes natural de los que toca el período — vacío si ninguno tiene presupuesto configurado o si todos están dentro.</summary>
     private IReadOnlyList<string> TenantsConPresupuestoIaExcedido => _valores?.TenantsConPresupuestoIaExcedido ?? [];
 
     /// <summary>

@@ -48,6 +48,11 @@ public record CatalogoKpisValoresDto(
     int TotalIncidenciasResueltas,
     double? ConfianzaMediaIa,
     decimal CosteIaMesActual,
+    /// <summary>
+    /// El mayor gasto de IA (USD) de los meses naturales que toca el periodo, cada mes contado entero aunque el periodo
+    /// solo coja unos días. Cero si no hay presupuesto configurado: solo sirve para compararse con él.
+    /// </summary>
+    decimal MayorCosteIaEnUnMesNatural,
     double? TiempoMedioProcesamientoIaMs,
     int TotalAuditoriasIaMes,
     decimal FacturacionEstimadaMesActual,
@@ -58,8 +63,12 @@ public record CatalogoKpisValoresDto(
     /// </summary>
     decimal? PresupuestoMensualIaUsd = null)
 {
-    /// <summary>Aviso al operador (Horizonte 2.7): true cuando hay presupuesto configurado y el gasto del período lo supera. No bloquea nada — solo enciende el aviso visual del Dashboard Ejecutivo.</summary>
-    public bool PresupuestoIaExcedido => PresupuestoMensualIaUsd is { } presupuesto && CosteIaMesActual > presupuesto;
+    /// <summary>
+    /// Aviso al operador (Horizonte 2.7): true cuando hay presupuesto configurado y algún mes natural de los que toca el
+    /// periodo lo supera. El presupuesto es mensual, así que se compara mes a mes y no con la suma del periodo. No bloquea
+    /// nada — solo enciende el aviso visual del Dashboard Ejecutivo.
+    /// </summary>
+    public bool PresupuestoIaExcedido => PresupuestoMensualIaUsd is { } presupuesto && MayorCosteIaEnUnMesNatural > presupuesto;
 }
 
 /// <summary>
@@ -107,6 +116,9 @@ public class ObtenerCatalogoKpisQueryHandler(
         var bpo = await mediator.Send(new ObtenerKpisBpoQuery(request.Periodo), cancellationToken);
 
         var presupuestoMensualIaUsd = (await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken)).PresupuestoMensualIaUsd;
+        var mayorCosteIaMensual = presupuestoMensualIaUsd is null
+            ? 0m
+            : await CalcularMayorCosteIaMensualAsync(request.Periodo, cancellationToken);
 
         return new CatalogoKpisValoresDto(
             Documental: documental,
@@ -120,6 +132,7 @@ public class ObtenerCatalogoKpisQueryHandler(
             TotalIncidenciasResueltas: totalIncidenciasResueltas,
             ConfianzaMediaIa: confianzaMedia,
             CosteIaMesActual: costeMes,
+            MayorCosteIaEnUnMesNatural: mayorCosteIaMensual,
             TiempoMedioProcesamientoIaMs: tiempoMedioMs,
             TotalAuditoriasIaMes: totalAuditoriasMes,
             FacturacionEstimadaMesActual: facturacionEstimada,
@@ -215,6 +228,26 @@ public class ObtenerCatalogoKpisQueryHandler(
         var tiempoMedioMs = await auditoriasQuery.AverageAsync(a => (double)a.TiempoProcesamientoMs, cancellationToken);
 
         return (confianzaMedia, costeMes, tiempoMedioMs, totalAuditoriasMes);
+    }
+
+    /// <summary>
+    /// El mayor gasto de IA de los meses naturales que toca el periodo. Cada mes se suma entero, también los días que el
+    /// periodo deja fuera: el presupuesto es de un mes natural y medio mes no dice si se ha superado.
+    /// </summary>
+    internal async Task<decimal> CalcularMayorCosteIaMensualAsync(PeriodoKpi periodo, CancellationToken cancellationToken)
+    {
+        var mayor = 0m;
+        foreach (var (anyo, mes) in periodo.MesesQueAbarca())
+        {
+            var inicio = CorteDeMesDeNegocio.InicioEnUtc(anyo, mes);
+            var fin = CorteDeMesDeNegocio.FinEnUtc(anyo, mes);
+            var costeDelMes = await documentosIaContext.AuditoriasExtraccionIa
+                .Where(a => a.CreadaEnUtc >= inicio && a.CreadaEnUtc < fin)
+                .SumAsync(a => (a.CosteEstimado ?? 0) + (a.CosteEstimadoOcr ?? 0), cancellationToken);
+            mayor = Math.Max(mayor, costeDelMes);
+        }
+
+        return mayor;
     }
 
     /// <summary>

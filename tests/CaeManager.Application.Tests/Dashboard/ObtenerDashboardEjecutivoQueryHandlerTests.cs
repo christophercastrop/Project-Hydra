@@ -70,7 +70,8 @@ public class ObtenerDashboardEjecutivoQueryHandlerTests
         double? tiempoMedioResolucionDias = null, int totalIncidenciasResueltas = 0,
         double? confianzaMediaIa = null, decimal costeIaMes = 0m, double? tiempoMedioMsIa = null, int totalAuditoriasIaMes = 0,
         decimal facturacionEstimada = 0m, KpisBpoDto? bpo = null, decimal? presupuestoMensualIaUsd = null,
-        int empresaVencidos = 0, int empresaUrgentes = 0, int empresaProximos = 0, int empresaVigentes = 0) =>
+        int empresaVencidos = 0, int empresaUrgentes = 0, int empresaProximos = 0, int empresaVigentes = 0,
+        decimal? mayorCosteIaMensual = null) =>
         new(
             Documental: new KpisDashboardDto(trabajadoresActivos, centros, vencidos, urgentes, proximos, vigentes, visitas, 0,
                 DocumentosSinConfirmar: sinConfirmar, DocumentosSinCaducidad: sinCaducidad,
@@ -86,6 +87,7 @@ public class ObtenerDashboardEjecutivoQueryHandlerTests
             TotalIncidenciasResueltas: totalIncidenciasResueltas,
             ConfianzaMediaIa: confianzaMediaIa,
             CosteIaMesActual: costeIaMes,
+            MayorCosteIaEnUnMesNatural: mayorCosteIaMensual ?? costeIaMes,
             TiempoMedioProcesamientoIaMs: tiempoMedioMsIa,
             TotalAuditoriasIaMes: totalAuditoriasIaMes,
             FacturacionEstimadaMesActual: facturacionEstimada,
@@ -363,11 +365,23 @@ public class ObtenerDashboardEjecutivoQueryHandlerTests
     }
 
     [Fact]
-    public void Marca_excedido_cuando_el_gasto_del_periodo_supera_el_presupuesto_configurado()
+    public void Marca_excedido_cuando_el_gasto_de_un_mes_supera_el_presupuesto_configurado()
     {
         var valores = Valores(costeIaMes: 150m, presupuestoMensualIaUsd: 100m);
 
         valores.PresupuestoIaExcedido.Should().BeTrue();
+    }
+
+    /// <summary>El presupuesto es de un mes: manda el mes que más gastó, no la suma del periodo ni el trozo consultado.</summary>
+    [Theory]
+    [InlineData(60, 20, false)] // tres meses de 20 con un límite de 50: el periodo suma más, ningún mes lo supera.
+    [InlineData(100, 60, true)] // un mes de 60 dentro de un periodo más largo.
+    [InlineData(10, 60, true)]  // unos días de un mes que, entero, gastó 60.
+    public void El_presupuesto_se_compara_con_el_mes_que_mas_gasto(decimal costePeriodo, decimal mayorMes, bool excedido)
+    {
+        var valores = Valores(costeIaMes: costePeriodo, mayorCosteIaMensual: mayorMes, presupuestoMensualIaUsd: 50m);
+
+        valores.PresupuestoIaExcedido.Should().Be(excedido);
     }
 
     [Fact]
