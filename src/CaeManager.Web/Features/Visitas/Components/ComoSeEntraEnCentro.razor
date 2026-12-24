@@ -1,0 +1,226 @@
+@using CaeManager.Application.Centros.Queries.ObtenerCanalesGestionDeCentro
+@using CaeManager.Application.Visitas.Queries.ObtenerComoSeEntraEnCentro
+@using CaeManager.Domain.Centros
+@using CaeManager.Domain.Comunicaciones
+@using CaeManager.Web.Features.Visitas.Recursos
+@using MediatR
+@using Microsoft.Extensions.Localization
+@inject IMediator Mediator
+@inject IStringLocalizer<TextosVisitas> Textos
+@implements IDisposable
+
+@*
+    «Cómo se entra aquí» (GD-2b), solo lectura, en el lateral de Centro 360. La visibilidad la decide la consulta: null no pinta
+    nada y no se explica por qué. Los límites de cada dato (hilos, Trabajadores previstos, ficheros enviados) van escritos en
+    pantalla: sin ellos, una lista corta se leería como «esto es todo».
+*@
+@if (_cargando || _error || _datos is not null)
+{
+    <Tarjeta Compacta="true" Titulo="@Textos["ComoSeEntraTitulo"]">
+        @if (_cargando)
+        {
+            <EstadoCargando Filas="3" />
+        }
+        else if (_error)
+        {
+            <EstadoVacio Titulo="@Textos["ComoSeEntraError"]">
+                <Accion><Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="CargarAsync">@Textos["ComoSeEntraReintentar"]</Boton></Accion>
+            </EstadoVacio>
+        }
+        else if (_datos is { } datos)
+        {
+            <div class="como-se-entra">
+                <section data-pieza="canal">
+                    <h4>@Textos["ComoSeEntraCanal"]</h4>
+                    @if (SinGestionCae)
+                    {
+                        <p class="como-se-entra-ausente">@Textos["ComoSeEntraSinGestionCae"]</p>
+                    }
+                    else
+                    {
+                        @if (datos.Canales.Count == 0)
+                        {
+                            <p class="como-se-entra-ausente">@Textos["ComoSeEntraSinCanales"]</p>
+                        }
+                        else
+                        {
+                            var canal = datos.Canales[0];
+                            <p class="como-se-entra-destacado">
+                                <span>@NombreDeCanal(canal)</span>
+                                @if (canal.EsPrincipal)
+                                {
+                                    <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Textos["ComoSeEntraCanalPrincipal"]</Badge>
+                                }
+                            </p>
+                            <p>@canal.EtiquetaProposito</p>
+                            @if (canal.Tipo == TipoCanalGestion.Plataforma)
+                            {
+                                <p class="como-se-entra-ayuda">@Textos[canal.TieneCredenciales ? "ComoSeEntraConCredenciales" : "ComoSeEntraSinCredenciales"]</p>
+                            }
+                            else if (!string.IsNullOrWhiteSpace(canal.EmailsDestinatarios))
+                            {
+                                <p class="como-se-entra-ayuda">@Textos["ComoSeEntraDestinatarios", canal.EmailsDestinatarios]</p>
+                            }
+                            @if (canal.UrlAccesoOculta)
+                            {
+                                <p class="como-se-entra-ayuda" data-direccion-oculta="">@Textos["ComoSeEntraDireccionOculta"]</p>
+                            }
+                        }
+                        <a href="@($"/centros/{CentroId}?pestana=ficha")">@(datos.Canales.Count > 1 ? Textos["ComoSeEntraVerCanalesVarios", datos.Canales.Count] : Textos["ComoSeEntraVerCanales"])</a>
+                    }
+                </section>
+
+                <section data-pieza="ultima-visita">
+                    <h4>@Textos["ComoSeEntraUltimaVisita"]</h4>
+                    @if (datos.UltimaVisita is not { } visita)
+                    {
+                        <p class="como-se-entra-ausente">@Textos["ComoSeEntraSinVisita"]</p>
+                    }
+                    else
+                    {
+                        <p class="como-se-entra-destacado">
+                            <span>@Fecha(visita.FechaInicio) – @Fecha(visita.FechaFin)</span>
+                            <Boton360 Nombre="@Textos["ComoSeEntraVisitaNombre", Fecha(visita.FechaInicio), Fecha(visita.FechaFin)].Value" Href="@($"/visitas/{visita.VisitaId}")" />
+                        </p>
+                        <p>@Textos["ComoSeEntraTrabajadores", visita.Trabajadores.Count == 0 ? Textos["ComoSeEntraNoConsta"].Value : string.Join(" · ", visita.Trabajadores)]</p>
+                        <p class="como-se-entra-ayuda">@Textos["ComoSeEntraPrevisionNoAcredita"]</p>
+                        <p>@Textos[visita.DocumentacionGestionada ? "ComoSeEntraDocumentacionGestionada" : "ComoSeEntraDocumentacionNoConsta"]</p>
+
+                        @if (visita.Conversacion is not { } conversacion)
+                        {
+                            <p class="como-se-entra-ausente">@Textos["ComoSeEntraSinHiloDeVisita"]</p>
+                        }
+                        else
+                        {
+                            <p>@Textos[ClaveDePeticion(conversacion.CanalDeOrigen)]</p>
+                            @if (conversacion.PrimerEntranteDelHiloUtc is { } primero)
+                            {
+                                <p class="como-se-entra-ayuda">@Textos["ComoSeEntraPrimerRecibido", Fecha(primero)]</p>
+                            }
+                            <a href="@RutaHilo(conversacion.ConversacionId)"
+                               aria-label="@Textos["ComoSeEntraAbrirConversacionDe", Fecha(visita.FechaInicio)]">@Textos["ComoSeEntraAbrirConversacion"]</a>
+
+                            <h5>@Textos["ComoSeEntraEnviados"]</h5>
+                            @if (conversacion.AdjuntosEnviados is not { } enviados)
+                            {
+                                <p class="como-se-entra-ausente" data-enviados="sin-atribuir">@Textos["ComoSeEntraEnviadosSinAtribuir"]</p>
+                            }
+                            else if (enviados.Count == 0)
+                            {
+                                <p class="como-se-entra-ausente" data-enviados="ninguno">@Textos["ComoSeEntraEnviadosNinguno"]</p>
+                            }
+                            else
+                            {
+                                <ul data-enviados="lista">
+                                    @foreach (var adjunto in VerRestantes.Recortar(enviados, _enviadosCompletos))
+                                    {
+                                        <li>
+                                            <span>@adjunto.NombreArchivo</span>
+                                            <span class="como-se-entra-ayuda">@Fecha(adjunto.EnviadoEnUtc)</span>
+                                        </li>
+                                    }
+                                </ul>
+                                <VerRestantes Total="enviados.Count" Completa="_enviadosCompletos" OnVerRestantes="() => _enviadosCompletos = true" />
+                                <p class="como-se-entra-ayuda">@Textos["ComoSeEntraEnviadosLimite"]</p>
+                            }
+                        }
+                    }
+                </section>
+
+                <section data-pieza="hilos">
+                    @{
+                        // El hilo de la última Visita ya tiene su enlace arriba: aquí solo los demás.
+                        var yaEnlazado = datos.UltimaVisita?.Conversacion?.ConversacionId;
+                        var hilos = datos.UltimosHilos.Where(h => h.ConversacionId != yaEnlazado).ToList();
+                    }
+                    <h4>@Textos[yaEnlazado is null ? "ComoSeEntraHilos" : "ComoSeEntraOtrosHilos"]</h4>
+                    @if (hilos.Count == 0)
+                    {
+                        <p class="como-se-entra-ausente">@Textos[yaEnlazado is null ? "ComoSeEntraSinHilos" : "ComoSeEntraSinOtrosHilos"]</p>
+                    }
+                    else
+                    {
+                        <ul>
+                            @foreach (var hilo in hilos)
+                            {
+                                <li @key="hilo.ConversacionId">
+                                    <a href="@RutaHilo(hilo.ConversacionId)">@Textos[hilo.EstaCancelada ? "ComoSeEntraHiloCancelada" : "ComoSeEntraHilo", Fecha(hilo.FechaInicioVisita)]</a>
+                                </li>
+                            }
+                        </ul>
+                    }
+                    <p class="como-se-entra-ayuda">@Textos["ComoSeEntraHilosLimite"]</p>
+                </section>
+            </div>
+        }
+    </Tarjeta>
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid CentroId { get; set; }
+
+    /// <summary>El Centro no requiere gestión CAE: no hay canal que anotar, igual que dice la tarjeta de canales.</summary>
+    [Parameter] public bool SinGestionCae { get; set; }
+
+    private readonly CancellationTokenSource _ciclo = new();
+    private Guid? _centroCargado;
+    private int _carga;
+    private ComoSeEntraEnCentroDto? _datos;
+    private bool _cargando = true;
+    private bool _error;
+    private bool _enviadosCompletos;
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (_centroCargado == CentroId) return Task.CompletedTask;
+        _centroCargado = CentroId;
+        return CargarAsync();
+    }
+
+    private async Task CargarAsync()
+    {
+        var carga = ++_carga;
+        _cargando = true;
+        _error = false;
+        _datos = null;
+        _enviadosCompletos = false;
+        try
+        {
+            var datos = await Mediator.Send(new ObtenerComoSeEntraEnCentroQuery(CentroId), _ciclo.Token);
+            if (carga == _carga) _datos = datos;
+        }
+        catch (OperationCanceledException) when (_ciclo.IsCancellationRequested) { }
+        catch (Exception)
+        {
+            // El fallo lo registra el pipeline de MediatR; aquí es contexto y no tumba Centro 360.
+            if (carga == _carga) _error = true;
+        }
+        finally
+        {
+            if (carga == _carga) _cargando = false;
+        }
+    }
+
+    private string NombreDeCanal(CanalGestionResumenDto canal) => canal.Tipo == TipoCanalGestion.Plataforma
+        ? canal.ProveedorPlataformaCaeNombre ?? Textos["ComoSeEntraPlataformaSinResolver"].Value
+        : Textos["ComoSeEntraPorCorreo"].Value;
+
+    private static string ClaveDePeticion(CanalConversacion? canal) => canal switch
+    {
+        CanalConversacion.Correo => "ComoSeEntraPeticionPorCorreo",
+        CanalConversacion.WhatsApp => "ComoSeEntraPeticionPorWhatsApp",
+        _ => "ComoSeEntraPeticionSinCanal"
+    };
+
+    private static string Fecha(DateOnly fecha) => fecha.ToString("dd/MM/yyyy");
+
+    private static string Fecha(DateTime instanteUtc) => instanteUtc.EnHoraPeninsular().ToString("dd/MM/yyyy");
+
+    private static string RutaHilo(Guid conversacionId) => $"/comunicaciones?conversacion={conversacionId}";
+
+    public void Dispose()
+    {
+        _ciclo.Cancel();
+        _ciclo.Dispose();
+    }
+}
