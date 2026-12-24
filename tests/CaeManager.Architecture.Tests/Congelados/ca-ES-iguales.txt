@@ -102,7 +102,6 @@ src/CaeManager.Web/Features/CuadroDireccion/Recursos/TextosCuadroDireccion.resx 
 src/CaeManager.Web/Features/CuadroDireccion/Recursos/TextosCuadroDireccion.resx :: ParetoNota = 1
 src/CaeManager.Web/Features/CuadroDireccion/Recursos/TextosCuadroDireccion.resx :: ParetoTitulo = 1
 src/CaeManager.Web/Features/CuadroDireccion/Recursos/TextosCuadroDireccion.resx :: PersonalizarAyuda = 1
-src/CaeManager.Web/Features/CuadroDireccion/Recursos/TextosCuadroDireccion.resx :: PersonalizarRestablecer = 1
 src/CaeManager.Web/Features/CuadroDireccion/Recursos/TextosCuadroDireccion.resx :: PersonalizarTitulo = 1
 src/CaeManager.Web/Features/CuadroDireccion/Recursos/TextosCuadroDireccion.resx :: PestanaComparativa = 1
 src/CaeManager.Web/Features/CuadroDireccion/Recursos/TextosCuadroDireccion.resx :: PestanaComunicaciones = 1
