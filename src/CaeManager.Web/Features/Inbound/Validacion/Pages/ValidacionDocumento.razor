@@ -78,7 +78,7 @@
                         Texto="@LogicaValidacionInbound.TextoLectura(Lectura, DatosAfectados, TextosValidacion)" Motivo="@MotivoLectura" />
             <span class="vd-mut">@TextosValidacion["PorValidar", totalPorValidar]</span>
             <div class="vd-pendientes">
-                <button @ref="_botonPendientes" type="button" class="vd-pendientes-boton"aria-expanded="@(_selectorAbierto ? "true" : "false")" @onclick="AlternarSelector">@TextosValidacion["Pendientes"]</button>
+                <button @ref="_botonPendientes" type="button" class="vd-pendientes-boton" aria-expanded="@(_selectorAbierto ? "true" : "false")" @onclick="AlternarSelector">@TextosValidacion["Pendientes"]</button>
                 @if (_selectorAbierto)
                 {
                     <div class="vd-pendientes-panel" role="dialog" aria-label="@TextosValidacion["Pendientes"]">
@@ -164,7 +164,7 @@
                         @foreach (var caja in pagina.Cajas.Where(c => c.Resultado != ResultadoLectura.SinDetectar))
                         {
                             var campo = NombreCampo(caja);
-                            var estadoCampo = TextosValidacion[caja.Resultado == ResultadoLectura.ConError ? "ConError" : "Correcto"].Value;
+                            var estadoCampo = LogicaValidacionInbound.TextoIa(caja.Resultado, TextosValidacion);
                             @* El nombre va escrito en la marca y el estado, en el trazo (discontinuo si hay error) y en su nombre
                                accesible: el color solo no distingue bien de mal. *@
                             <span class="@($"vd-caja vd-caja-{LogicaValidacionInbound.ClaseResultado(caja.Resultado)}")" role="img"
