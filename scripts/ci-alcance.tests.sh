@@ -24,6 +24,8 @@ todo="$*"
 echo "$todo" >> "$FIXTURE_DIR/llamadas.log"
 case "$todo" in
   *"/actions/workflows/ci.yml/runs?"*) f="$FIXTURE_DIR/runs" ;;
+  *"/actions/artifacts?name="*)        f="$FIXTURE_DIR/artefactos" ;;
+  *"/actions/runs/"*)                  id="${todo#*/actions/runs/}"; f="$FIXTURE_DIR/run-${id%% *}" ;;
   *"/issues/"*"/labels"*)              f="$FIXTURE_DIR/labels" ;;
   *"/pulls/"*"/files"*)                f="$FIXTURE_DIR/files" ;;
   *) echo "MOCK gh: llamada no prevista: $todo" >&2; exit 1 ;;
@@ -33,11 +35,23 @@ esac
 cat "$f"
 MOCK
 chmod +x "$TMP/bin/gh"
+# `git` simulado: solo contesta a las dos preguntas que hace el guion.
+cat > "$TMP/bin/git" <<'MOCK'
+#!/bin/bash
+case "$*" in
+  "rev-parse HEAD")          echo "${GIT_CABEZA:-}" ;;
+  "rev-parse HEAD^{tree}")   echo "${GIT_ARBOL:-}" ;;
+  *) echo "MOCK git: llamada no prevista: $*" >&2; exit 1 ;;
+esac
+[[ "${GIT_FALLA:-}" != "1" ]]
+MOCK
+chmod +x "$TMP/bin/git"
 
 REPO="Owner/repo-de-prueba"
 SHA="1111111111111111111111111111111111111111"
 OTRO="2222222222222222222222222222222222222222"
 RUTA=".github/workflows/ci.yml"
+ARBOL="3333333333333333333333333333333333333333"
 PRUEBAS=0
 FALLOS=0
 
@@ -52,7 +66,7 @@ correr() {
   # COLA_ENV sin definir = hay cola (el caso de las pruebas de pull_request de
   # abajo); COLA_ENV="" o cualquier otro valor = sin cola.
   FIXTURE_DIR="$FIXTURE_DIR" PATH="$TMP/bin:$PATH" EVENTO="$1" PR_NUMERO="${2:-}" CI_ALCANCE_ESPERA_PUSH_S=0 \
-    COLA_DE_FUSION="${COLA_ENV-true}" \
+    COLA_DE_FUSION="${COLA_ENV-true}" GIT_CABEZA="${CABEZA_ENV-$SHA}" GIT_ARBOL="${ARBOL_ENV-$ARBOL}" \
     GITHUB_REPOSITORY="${REPO_ENV-$REPO}" GITHUB_SHA="${SHA_ENV-$SHA}" GITHUB_OUTPUT="$FIXTURE_DIR/out" \
     bash "$SCRIPT" > "$FIXTURE_DIR/stdout" 2> "$FIXTURE_DIR/stderr"
   CODIGO=$?
@@ -133,6 +147,82 @@ nuevo; fx runs "$(run_tsv "$SHA" merge_group success "$RUTA" "$REPO" "$REPO")"
 SHA_ENV="" correr push; assert "push: sin SHA en el entorno" "$TODO"
 nuevo; fx runs "$(run_tsv "$SHA" merge_group success "$RUTA" "$REPO" "$REPO")"
 REPO_ENV="" correr push; assert "push: sin repositorio en el entorno" "$TODO"
+
+echo "=== push sin cola de fusión: ¿una PR ya probó este mismo árbol? ==="
+SOLO_K6="false false true"
+AHORA="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+# artefacto NOMBRE RUN REPO REPO_CABEZA [CADUCADO]
+artefacto() { printf '%s|%s|%s|%s|%s' "$1" "${5-false}" "$2" "$3" "$4"; }
+run_pr() { printf '%s|%s|%s|%s|%s|%s|%s' "${CREADO-$AHORA}" "$@"; }
+BUENO="$(artefacto "arbol-probado-$ARBOL" 501 9 9)"
+RUN_BUENO="$(run_pr pull_request completed success "$RUTA" "$REPO" "$REPO")"
+pushsc() { COLA_ENV="" GITHUB_RUN_ATTEMPT="${INTENTO-1}" correr push; }
+
+nuevo; fx artefactos "$BUENO"; fx run-501 "$RUN_BUENO"; pushsc
+assert "mismo árbol probado por una PR en verde: solo k6" "$SOLO_K6"
+PRUEBAS=$((PRUEBAS + 1))
+if grep -q "artifacts?name=arbol-probado-$ARBOL&" "$FIXTURE_DIR/llamadas.log"; then echo "OK: pregunta por el árbol de este commit"; else FALLOS=$((FALLOS + 1)); echo "FALLO: no preguntó por el árbol de este commit" >&2; fi
+for intento in 2 ""; do
+  nuevo; fx artefactos "$BUENO"; fx run-501 "$RUN_BUENO"; INTENTO="$intento" pushsc
+  assert "rerun de main, o intento desconocido ('$intento')" "$TODO"
+done
+nuevo; fx_vacia artefactos; pushsc
+assert "main avanzó o push directo: nadie probó este árbol" "$TODO"
+nuevo; fx artefactos MOCK_ERROR; pushsc
+assert "no se pueden leer los artefactos" "$TODO"
+nuevo; fx artefactos "$BUENO"; pushsc
+assert "no se puede leer el run del artefacto" "$TODO"
+nuevo; fx artefactos "$(artefacto "arbol-probado-$OTRO" 501 9 9)"; fx run-501 "$RUN_BUENO"; pushsc
+assert "artefacto de otro árbol" "$TODO"
+nuevo; fx artefactos "$(artefacto "arbol-probado-$ARBOL" 501 9 7)"; fx run-501 "$RUN_BUENO"; pushsc
+assert "artefacto publicado desde un fork" "$TODO"
+nuevo; fx artefactos "$(artefacto "arbol-probado-$ARBOL" 501 "" "")"; fx run-501 "$RUN_BUENO"; pushsc
+assert "artefacto sin repositorio" "$TODO"
+nuevo; fx artefactos "$(artefacto "arbol-probado-$ARBOL" "" 9 9)"; pushsc
+assert "artefacto sin run" "$TODO"
+for caducado in true ""; do
+  nuevo; fx artefactos "$(artefacto "arbol-probado-$ARBOL" 501 9 9 "$caducado")"; fx run-501 "$RUN_BUENO"; pushsc
+  assert "artefacto caducado o sin ese dato ('$caducado')" "$TODO"
+done
+for creado in "" "no es una fecha" "$(date -u -d '73 hours ago' +%Y-%m-%dT%H:%M:%SZ)"; do
+  nuevo; fx artefactos "$BUENO"; fx run-501 "$(CREADO="$creado" run_pr pull_request completed success "$RUTA" "$REPO" "$REPO")"; pushsc
+  assert "run viejo o sin fecha ('$creado')" "$TODO"
+done
+nuevo; fx artefactos "$BUENO"; fx run-501 "$(CREADO="$(date -u -d '71 hours ago' +%Y-%m-%dT%H:%M:%SZ)" run_pr pull_request completed success "$RUTA" "$REPO" "$REPO")"; pushsc
+assert "run de hace 71 horas" "$SOLO_K6"
+# El `gh` falso devuelve la respuesta ya filtrada: aquí se fija el texto de los dos filtros.
+for filtro in "[.name, (.expired | tostring), .workflow_run.id, .workflow_run.repository_id, .workflow_run.head_repository_id]" \
+              "[.created_at, .event, .status, .conclusion, .path, .repository.full_name, .head_repository.full_name]"; do
+  PRUEBAS=$((PRUEBAS + 1))
+  if grep -qF -- "$filtro" "$SCRIPT"; then echo "OK: filtro $filtro"; else FALLOS=$((FALLOS + 1)); echo "FALLO: falta el filtro $filtro" >&2; fi
+done
+nuevo; fx artefactos "basura sin separadores"; pushsc
+assert "respuesta con forma inesperada" "$TODO"
+for caso in "push completed success $RUTA $REPO $REPO" "pull_request completed failure $RUTA $REPO $REPO" \
+            "pull_request completed cancelled $RUTA $REPO $REPO" "pull_request in_progress success $RUTA $REPO $REPO" \
+            "pull_request completed success .github/workflows/otro.yml $REPO $REPO" \
+            "pull_request completed success $RUTA Otro/repo $REPO" "pull_request completed success $RUTA $REPO Fork/repo-de-prueba"; do
+  read -r -a campos <<< "$caso"
+  nuevo; fx artefactos "$BUENO"; fx run-501 "$(run_pr "${campos[@]}")"; pushsc
+  assert "run que no vale como prueba ($caso)" "$TODO"
+done
+nuevo; fx artefactos "$BUENO"; fx run-501 "$(run_pr pull_request completed "" "$RUTA" "$REPO" "$REPO")"; pushsc
+assert "run sin conclusión" "$TODO"
+nuevo; fx artefactos "$BUENO" "$(artefacto "arbol-probado-$ARBOL" 502 9 9)"
+fx run-501 "$(run_pr pull_request completed failure "$RUTA" "$REPO" "$REPO")"; fx run-502 "$RUN_BUENO"; pushsc
+assert "dos runs, el segundo es el bueno" "$SOLO_K6"
+nuevo; fx artefactos "$BUENO"; fx run-501 "$RUN_BUENO"; CABEZA_ENV="$OTRO" pushsc
+assert "el checkout no está en el commit del push" "$TODO"
+nuevo; fx artefactos "$BUENO"; fx run-501 "$RUN_BUENO"; ARBOL_ENV="" pushsc
+assert "no se puede leer el árbol" "$TODO"
+nuevo; fx artefactos "$BUENO"; fx run-501 "$RUN_BUENO"; GIT_FALLA=1 pushsc
+assert "git falla" "$TODO"
+nuevo; fx artefactos "$BUENO"; fx run-501 "$RUN_BUENO"; SHA_ENV="" pushsc
+assert "sin SHA en el entorno" "$TODO"
+nuevo; fx artefactos "$BUENO"; fx run-501 "$RUN_BUENO"; REPO_ENV="" pushsc
+assert "sin repositorio en el entorno" "$TODO"
+nuevo; fx_vacia runs; fx artefactos "$BUENO"; fx run-501 "$RUN_BUENO"; correr push
+assert "con cola de fusión manda el grupo, no el árbol" "$TODO"
 
 echo "=== pull_request ==="
 pr() { nuevo; fx labels "${ETIQUETAS[@]}"; fx files "$@"; correr pull_request 77; }

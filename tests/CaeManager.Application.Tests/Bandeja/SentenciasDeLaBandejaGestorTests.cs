@@ -321,7 +321,8 @@ public class SentenciasDeLaBandejaGestorTests
         p.Sembrar(_deOtroTenant, Documento.DeEmpresa(_empresaPropietaria.Id, p.TipoEmpresa.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca));
 
         var resultado = await p.Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
-            centroIdsParaGestion: [_enCartera.Id, _conClienteOculto.Id, _deOtroTenant.Id])).Handle(new(), CancellationToken.None);
+            centroIdsParaGestion: [_enCartera.Id, _conClienteOculto.Id, _deOtroTenant.Id],
+            empresaIdsParaGestion: [_empresaPropietaria.Id])).Handle(new(), CancellationToken.None);
 
         Filas(resultado).Should().BeEquivalentTo(new[]
         {
@@ -339,7 +340,7 @@ public class SentenciasDeLaBandejaGestorTests
         var p = new EscenarioPlataformas(this);
 
         var resultado = await p.Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
-            centroIdsParaGestion: [_conClienteOculto.Id])).Handle(new(), CancellationToken.None);
+            centroIdsParaGestion: [_conClienteOculto.Id], empresaIdsParaGestion: [_empresaPropietaria.Id])).Handle(new(), CancellationToken.None);
 
         Filas(resultado).Should().BeEquivalentTo(new[]
         {

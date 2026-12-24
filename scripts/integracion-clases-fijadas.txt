@@ -32,7 +32,17 @@
 # 46460518864, la tercera más pesada tras SeedersBajoRuntimeTests y la propia
 # PilotoOutboundOtraVersionTests) pasa también al bloque 4. El efecto se mide
 # en el CI de la PR que lo introduce (ci/github-personal-r2).
+#
+# Medido el 2026-12-24 en cinco runs verdes de main (23 y 24 de diciembre): 27,5
+# / 41,7 / 42,2 / 41,7 min de paso. Con el tramo de reloj de cada clase (de su
+# primera a su última prueba, que incluye la preparación que xUnit no cuenta), la
+# carga es de 196 / 288 / 288 / 280 min de hilo, y los cuatro bloques rinden igual
+# (unos 7 hilos de 8). Tres de las clases más pesadas pasan al bloque 1: carga
+# prevista 252 / 269 / 266 / 265.
 CaeManager.IntegrationTests.Arranque.SeedersBajoRuntimeTests 3
+CaeManager.IntegrationTests.Tenants.EncargoAdministracionBajoRuntimeTests 1
+CaeManager.IntegrationTests.Tenants.AutorizarOperadorCaeExternoRlsTests 1
+CaeManager.IntegrationTests.Migraciones.AnadePrincipalALasCarterasTests 1
 CaeManager.IntegrationTests.Arranque.DelegacionDemoSeederSobreBaseConDatosPreviosTests 4
 CaeManager.IntegrationTests.Arranque.PilotoOutboundOtraVersionTests 4
 CaeManager.IntegrationTests.Arranque.DatosPruebaSeederUnaEmpresaPropiaTests 4

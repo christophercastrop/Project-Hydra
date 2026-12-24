@@ -47,6 +47,16 @@ public class EstadoFilaTests : BunitContext
     }
 
     [Theory]
+    [InlineData(TonoBadge.Tolerancia, 1)]
+    [InlineData(TonoBadge.Advertencia, 0)]
+    public void En_tolerancia_lleva_siempre_su_icono(TonoBadge tono, int iconos)
+    {
+        var cut = Render<EstadoFila>(p => p.Add(c => c.Tono, tono).Add(c => c.Texto, "Estado"));
+
+        cut.FindAll(".estado-fila .badge svg").Should().HaveCount(iconos);
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]

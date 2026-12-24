@@ -55,7 +55,7 @@
     <value>, matrícula {0}</value>
   </data>
   <data name="EtiquetaNombre" xml:space="preserve">
-    <value>Nombre</value>
+    <value>Nom</value>
   </data>
   <data name="EtiquetaMatricula" xml:space="preserve">
     <value>Matrícula</value>
@@ -103,7 +103,7 @@
     <value>Cancelar</value>
   </data>
   <data name="BotonGuardar" xml:space="preserve">
-    <value>Guardar</value>
+    <value>Desar</value>
   </data>
   <data name="ConfirmarEliminarLoteTitulo" xml:space="preserve">
     <value>Vols eliminar {0} vehicle(s)?</value>

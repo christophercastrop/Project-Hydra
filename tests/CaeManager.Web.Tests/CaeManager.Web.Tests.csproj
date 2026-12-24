@@ -70,6 +70,7 @@
     <Compile Include="..\CaeManager.Application.Tests\CurrentUserServiceFalso.cs" Link="PuertaConector\CurrentUserServiceFalso.cs" />
     <Compile Include="..\CaeManager.Application.Tests\Comercial\TenantsQueryContextFalso.cs" Link="Integraciones\TenantsQueryContextFalso.cs" />
     <Compile Include="..\CaeManager.Application.Tests\Integraciones\IntegracionesQueryContextFalso.cs" Link="Integraciones\IntegracionesQueryContextFalso.cs" />
+    <Compile Include="..\CaeManager.Application.Tests\Integraciones\SubconsultasEnMemoria.cs" Link="Integraciones\SubconsultasEnMemoria.cs" />
     <Compile Include="..\CaeManager.Application.Tests\Clientes\AlcanceDatosServiceFalso.cs" Link="Inbound\AlcanceDatosServiceFalso.cs" />
     <Compile Include="..\CaeManager.Application.Tests\Inbound\ReglasAviso\DatosReglasAviso.cs" Link="Inbound\DatosReglasAviso.cs" />
   </ItemGroup>

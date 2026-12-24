@@ -92,8 +92,8 @@ public class ObtenerVehiculosQueryHandler(
             consulta = consulta.Where(x => x.vehiculo.SubcontrataId == request.SubcontrataId);
 
         // Filtrar u ordenar por el estado documental obliga a conocer, de cada
-        // Vehículo visible, el peor vencimiento de sus Documentos — pero ese
-        // agregado (MIN por propietario) se pide a SQL con una subconsulta
+        // Vehículo visible, el peor estado de sus Documentos — pero ese agregado
+        // (MIN de EstadoDocumentalFiltro.ClaveDeDocumento) se pide a SQL con una subconsulta
         // correlacionada en vez de materializar todos los Vehículos visibles
         // (hallazgo Módulo 8, PR #389 § 4.1), igual que ObtenerTrabajadoresQuery.
         var necesitaEstadoCompleto =
@@ -108,7 +108,8 @@ public class ObtenerVehiculosQueryHandler(
             var limiteRojo = hoy.AddDays(parametros.UmbralRojoDias);
             var limiteAmbar = hoy.AddDays(parametros.UmbralAmbarDias);
 
-            var conFecha =
+            var claveDeDocumento = EstadoDocumentalFiltro.ClaveDeDocumento(hoy, limiteRojo, limiteAmbar);
+            var conClave =
                 from x in consulta
                 select new
                 {
@@ -117,86 +118,62 @@ public class ObtenerVehiculosQueryHandler(
                     x.vehiculo.Modelo,
                     x.vehiculo.NumeroPlaca,
                     x.EmpleadorNombre,
-                    PeorFecha = documentosContext.Documentos.Where(DocumentoOperativo.Expresion)
+                    // Una sola subconsulta por Vehículo: la peor clave de sus documentos (EstadoDocumentalFiltro.ClaveDeDocumento).
+                    ClaveEstado = documentosContext.Documentos.Where(DocumentoOperativo.Expresion)
                         .Where(d => d.VehiculoId == x.vehiculo.Id)
-                        .Min(d => (DateOnly?)d.FechaVencimiento),
-                    // MIN ignora las fechas nulas, que son a la vez «no caduca» y «sin
-                    // confirmar»: lo sin confirmar se cuenta aparte para no perderlo.
-                    HaySinConfirmar = documentosContext.Documentos.Where(DocumentoOperativo.Expresion)
-                        .Any(d => d.VehiculoId == x.vehiculo.Id && d.EstadoVigencia == EstadoVigenciaDocumento.SinConfirmar)
+                        .Select(claveDeDocumento)
+                        .Min(clave => (int?)clave) ?? EstadoDocumentalFiltro.ClaveSinCaducidad
                 };
 
-            // La clave de estado es la misma expresión con la que se ordena (EstadoDocumentalFiltro.ClaveOrden:
-            // 0 Vencido, 1 Urgente, 2 Próximo, 3 Sin confirmar, 4 Vigente, 5 Sin caducidad), escrita en línea
-            // porque tiene que traducirse a SQL. Contar y filtrar por ella garantiza que la franja de estado, el
-            // filtro y el orden parten las filas igual.
+            // Contar, filtrar y ordenar por la misma clave (EstadoDocumentalFiltro.ClaveOrden) garantiza que la franja de
+            // estado, el filtro y el orden parten las filas igual.
             //
             // Los recuentos se toman ANTES de filtrar por estado y después de todos los demás filtros: cada
             // cifra de la franja dice cuántas filas quedarían al marcar solo ese estado.
             IReadOnlyDictionary<string, int>? recuentosPorEstado = null;
+            Dictionary<int, int>? cantidadesPorClave = null;
             if (request.ConRecuentosPorEstado)
             {
-                recuentosPorEstado = EstadoDocumentalFiltro.RecuentosPorEstado(await conFecha
-                    .GroupBy(x =>
-                        x.PeorFecha != null && x.PeorFecha < hoy ? 0
-                    : x.PeorFecha != null && x.PeorFecha <= limiteRojo ? 1
-                    : x.PeorFecha != null && x.PeorFecha <= limiteAmbar ? 2
-                    : x.HaySinConfirmar ? 3
-                    : x.PeorFecha != null ? 4
-                    : 5)
+                cantidadesPorClave = await conClave
+                    .GroupBy(x => x.ClaveEstado)
                     .Select(grupo => new { Clave = grupo.Key, Filas = grupo.Count() })
-                    .ToDictionaryAsync(grupo => grupo.Clave, grupo => grupo.Filas, cancellationToken));
+                    .ToDictionaryAsync(grupo => grupo.Clave, grupo => grupo.Filas, cancellationToken);
+                recuentosPorEstado = EstadoDocumentalFiltro.RecuentosPorEstado(cantidadesPorClave);
             }
 
             // Varios estados a la vez (la franja deja marcar más de uno). null: el filtro no descarta nada
             // (vacío o sin ningún valor conocido). Lista vacía: ninguna fila — «sin documentos» (este listado
             // nunca produce un estado null: sin Documentos cae en Sin caducidad) o un estado que un propietario
             // nunca tiene (Faltante, En tolerancia). Un filtro válido pero no aplicable devuelve nada, no todo.
-            if (EstadoDocumentalFiltro.ClavesDeOrden(request.EstadoDocumental) is { } clavesPedidas)
-            {
-                conFecha = conFecha.Where(x => clavesPedidas.Contains(
-                    x.PeorFecha != null && x.PeorFecha < hoy ? 0
-                    : x.PeorFecha != null && x.PeorFecha <= limiteRojo ? 1
-                    : x.PeorFecha != null && x.PeorFecha <= limiteAmbar ? 2
-                    : x.HaySinConfirmar ? 3
-                    : x.PeorFecha != null ? 4
-                    : 5));
-            }
+            var clavesPedidas = EstadoDocumentalFiltro.ClavesDeOrden(request.EstadoDocumental);
+            if (clavesPedidas is not null)
+                conClave = conClave.Where(x => clavesPedidas.Contains(x.ClaveEstado));
 
-            var totalConEstado = await conFecha.CountAsync(cancellationToken);
+            // La franja ya contó todas las claves antes del filtro: sumar las pedidas da el total sin otra pasada.
+            var totalConEstado = cantidadesPorClave is not null
+                ? cantidadesPorClave.Where(p => clavesPedidas is null || clavesPedidas.Contains(p.Key)).Sum(p => p.Value)
+                : await conClave.CountAsync(cancellationToken);
 
             // Este camino se toma también solo para contar por estado (la franja lo pide siempre), así que el
             // orden no puede darse por supuesto: por estado si es la columna pedida, y si no por la misma lista
             // blanca que el camino sin estado.
             var porEstado = request.Descendente
-                ? conFecha.OrderByDescending(x =>
-                    x.PeorFecha != null && x.PeorFecha < hoy ? 0
-                    : x.PeorFecha != null && x.PeorFecha <= limiteRojo ? 1
-                    : x.PeorFecha != null && x.PeorFecha <= limiteAmbar ? 2
-                    : x.HaySinConfirmar ? 3
-                    : x.PeorFecha != null ? 4
-                    : 5)
-                : conFecha.OrderBy(x =>
-                    x.PeorFecha != null && x.PeorFecha < hoy ? 0
-                    : x.PeorFecha != null && x.PeorFecha <= limiteRojo ? 1
-                    : x.PeorFecha != null && x.PeorFecha <= limiteAmbar ? 2
-                    : x.HaySinConfirmar ? 3
-                    : x.PeorFecha != null ? 4
-                    : 5);
+                ? conClave.OrderByDescending(x => x.ClaveEstado)
+                : conClave.OrderBy(x => x.ClaveEstado);
             var ordenaPorEstado = string.Equals(
                 request.OrdenarPor, nameof(VehiculoListaDto.EstadoDocumental), StringComparison.Ordinal);
             var ordenadaConEstado = ordenaPorEstado
                 ? porEstado.ThenBy(x => x.Nombre)
                 : (request.OrdenarPor, request.Descendente) switch
                 {
-                    (nameof(VehiculoListaDto.Nombre), true) => conFecha.OrderByDescending(x => x.Nombre),
-                    (nameof(VehiculoListaDto.Modelo), false) => conFecha.OrderBy(x => x.Modelo).ThenBy(x => x.Nombre),
-                    (nameof(VehiculoListaDto.Modelo), true) => conFecha.OrderByDescending(x => x.Modelo).ThenBy(x => x.Nombre),
-                    (nameof(VehiculoListaDto.NumeroPlaca), false) => conFecha.OrderBy(x => x.NumeroPlaca),
-                    (nameof(VehiculoListaDto.NumeroPlaca), true) => conFecha.OrderByDescending(x => x.NumeroPlaca),
-                    (nameof(VehiculoListaDto.EmpleadorNombre), false) => conFecha.OrderBy(x => x.EmpleadorNombre).ThenBy(x => x.Nombre),
-                    (nameof(VehiculoListaDto.EmpleadorNombre), true) => conFecha.OrderByDescending(x => x.EmpleadorNombre).ThenBy(x => x.Nombre),
-                    _ => conFecha.OrderBy(x => x.Nombre)
+                    (nameof(VehiculoListaDto.Nombre), true) => conClave.OrderByDescending(x => x.Nombre),
+                    (nameof(VehiculoListaDto.Modelo), false) => conClave.OrderBy(x => x.Modelo).ThenBy(x => x.Nombre),
+                    (nameof(VehiculoListaDto.Modelo), true) => conClave.OrderByDescending(x => x.Modelo).ThenBy(x => x.Nombre),
+                    (nameof(VehiculoListaDto.NumeroPlaca), false) => conClave.OrderBy(x => x.NumeroPlaca),
+                    (nameof(VehiculoListaDto.NumeroPlaca), true) => conClave.OrderByDescending(x => x.NumeroPlaca),
+                    (nameof(VehiculoListaDto.EmpleadorNombre), false) => conClave.OrderBy(x => x.EmpleadorNombre).ThenBy(x => x.Nombre),
+                    (nameof(VehiculoListaDto.EmpleadorNombre), true) => conClave.OrderByDescending(x => x.EmpleadorNombre).ThenBy(x => x.Nombre),
+                    _ => conClave.OrderBy(x => x.Nombre)
                 };
             var ordenadaFinal = ordenadaConEstado.ThenBy(x => x.Id);
 
@@ -209,7 +186,7 @@ public class ObtenerVehiculosQueryHandler(
                 await ConDesgloseAsync(
                     paginaConEstado.Select(x => new VehiculoListaDto(
                         x.Id, x.Nombre, x.Modelo, x.NumeroPlaca, x.EmpleadorNombre,
-                        CalculoEstadoDocumentalService.PeorEstado(x.PeorFecha, x.HaySinConfirmar, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias)))
+                        EstadoDocumentalFiltro.EstadoDeClave(x.ClaveEstado)))
                         .ToList(),
                     request, cancellationToken),
                 totalConEstado, request.Pagina, request.TamanoPagina)

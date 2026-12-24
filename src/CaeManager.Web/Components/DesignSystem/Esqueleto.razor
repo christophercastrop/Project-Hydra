@@ -8,6 +8,8 @@
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosComunes> Comunes
 
+@* El anuncio va fuera del bloque aria-busy, como en EstadoCargando. *@
+<span class="esqueleto-anuncio" role="status">@Comunes["Cargando"]</span>
 <div class="esqueleto esqueleto-@Forma.ToString().ToLowerInvariant()" aria-busy="true" aria-label="@Comunes["Cargando"]">
     @foreach (var _ in Enumerable.Range(0, Cantidad))
     {

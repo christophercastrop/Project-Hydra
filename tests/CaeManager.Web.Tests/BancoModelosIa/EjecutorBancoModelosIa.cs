@@ -282,9 +282,11 @@ public static class EjecutorBancoModelosIa
     /// para que la latencia no incluya abrir TCP y TLS en cada caso (el
     /// producto reutiliza conexiones).
     /// </summary>
+    /// <param name="esperaEntreIntentos">La de la sonda; sin indicarla, la de una medición real.</param>
     public static async Task<IReadOnlyList<ResultadoCaso>> EjecutarAsync(
         ParametrosBanco parametros, string apiKey, IEnumerable<CasoBanco> casos,
-        Func<CasoBanco, HttpMessageHandler> transportePorCaso, CancellationToken cancellationToken = default)
+        Func<CasoBanco, HttpMessageHandler> transportePorCaso, CancellationToken cancellationToken = default,
+        TimeSpan? esperaEntreIntentos = null)
     {
         var opciones = Options.Create(ConstruirOpciones(parametros, apiKey));
         var tarifa = TarifasAnthropic.Para(parametros);
@@ -293,7 +295,9 @@ public static class EjecutorBancoModelosIa
         foreach (var caso in casos.Where(c => parametros.Rutas is null || parametros.Rutas.Contains(c.Ruta)))
         {
             // Sin `using`: eliminar la sonda eliminaría el transporte que envuelve, y es compartido.
-            var sonda = new SondaAnthropic(transportePorCaso(caso));
+            var sonda = esperaEntreIntentos is { } espera
+                ? new SondaAnthropic(transportePorCaso(caso)) { EsperaEntreIntentos = espera }
+                : new SondaAnthropic(transportePorCaso(caso));
             using var http = new HttpClient(sonda, disposeHandler: false) { Timeout = TimeSpan.FromMinutes(10) };
             var servicios = new ServiciosAnthropic(
                 new AnthropicDeteccionRelevanciaCaeService(http, opciones, NullLogger<AnthropicDeteccionRelevanciaCaeService>.Instance),

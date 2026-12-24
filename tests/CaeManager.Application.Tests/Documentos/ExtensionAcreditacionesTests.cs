@@ -28,7 +28,7 @@ public class ExtensionAcreditacionesTests
         var centro = new Centro(Guid.NewGuid(), Guid.NewGuid(), "Centro de Trabajo");
         var canal = CanalGestionDocumental.DePlataforma(centro.Id, "Portal", proveedor.Id, null, null, null);
         var tipo = new TipoDocumento("Certificado", null, false, 1, AmbitoAplicacion.Empresa, RequisitoDocumental.Si);
-        var documento = Documento.DeCliente(Guid.NewGuid(), tipo.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca);
+        var documento = Documento.DeEmpresa(Guid.NewGuid(), tipo.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca);
         var acreditacion = new AcreditacionDocumentoPlataforma(documento.Id, canal.Id);
         acreditacion.Rechazar(CausaRechazoAcreditacion.Ilegible, "Ilegible", DateTime.UtcNow);
         documentos.ListaDocumentos.Add(documento);
@@ -74,7 +74,7 @@ public class ExtensionAcreditacionesTests
         foreach (var proveedor in new[] { nalanda, dokify, sinDominios })
         {
             var canal = CanalGestionDocumental.DePlataforma(centro.Id, $"Portal {proveedor.Nombre}", proveedor.Id, null, null, null);
-            var documento = Documento.DeCliente(Guid.NewGuid(), tipo.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca);
+            var documento = Documento.DeEmpresa(Guid.NewGuid(), tipo.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca);
             centros.ListaCanalesGestionDocumental.Add(canal);
             documentos.ListaDocumentos.Add(documento);
             documentos.ListaAcreditacionesDocumentoPlataforma.Add(new AcreditacionDocumentoPlataforma(documento.Id, canal.Id));
@@ -128,7 +128,7 @@ public class ExtensionAcreditacionesTests
         foreach (var proveedor in new[] { twind, sabentis, legacy })
         {
             var canal = CanalGestionDocumental.DePlataforma(centro.Id, $"Portal {proveedor.Nombre}", proveedor.Id, null, null, null);
-            var documento = Documento.DeCliente(Guid.NewGuid(), tipo.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca);
+            var documento = Documento.DeEmpresa(Guid.NewGuid(), tipo.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca);
             centros.ListaCanalesGestionDocumental.Add(canal);
             documentos.ListaDocumentos.Add(documento);
             documentos.ListaAcreditacionesDocumentoPlataforma.Add(new AcreditacionDocumentoPlataforma(documento.Id, canal.Id));
