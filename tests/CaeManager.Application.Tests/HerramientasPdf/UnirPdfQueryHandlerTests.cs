@@ -716,7 +716,8 @@ public class UnirPdfQueryHandlerTests
         PresupuestoLibre().Should().BeFalse();
         _logger.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Critical)
             .Which.Should().Match<(LogLevel Nivel, string Mensaje, Exception? Excepcion)>(e =>
-                e.Excepcion is AccesoDocumentoSensibleNoRegistradoException && e.Mensaje.Contains(seguro.Id.ToString()));
+                e.Excepcion == null && e.Mensaje.Contains(nameof(AccesoDocumentoSensibleNoRegistradoException))
+                && e.Mensaje.Contains(seguro.Id.ToString()));
     }
 
     [Fact]

@@ -18,7 +18,6 @@ public partial class RegistrosSinExcepcionTests
         ["src/CaeManager.Infrastructure/Persistence/Seed/CredencialesDemoInboundAdministrativa.cs"] = 1,
         ["src/CaeManager.Infrastructure/Persistence/Seed/InboundDemoSeeder.cs"] = 1,
         ["src/CaeManager.Infrastructure/Persistence/Seed/InboundVolumenSeeder.cs"] = 2,
-        ["src/CaeManager.Infrastructure/Persistence/Seed/PilotoOutboundAutoverificacion.cs"] = 1,
         ["src/CaeManager.Web/Features/Inbound/TenantTec/Components/AsignacionesSinContratoVisible.razor"] = 2,
         ["src/CaeManager.Web/Features/Inbound/TenantTec/Components/AsignarTrabajadoresDrawer.razor"] = 1,
         ["src/CaeManager.Web/Features/Inbound/TenantTec/Components/AvisoContratoNuevo.razor"] = 1,
@@ -58,6 +57,11 @@ public partial class RegistrosSinExcepcionTests
     [InlineData("logger.LogWarning(\n    error, \"x {Id}\", id);", 1)]
     [InlineData("Logger.LogError(exception: fallo, \"x\");", 1)]
     [InlineData("Logger.LogError(ex, $\"x\");", 1)]
+    [InlineData("logger.LogError(ex.InnerException, \"x\");", 1)]
+    [InlineData("logger.LogError(ex.GetBaseException(), \"x\");", 1)]
+    [InlineData("logger.LogError(ex, Plantilla, id);", 1)]
+    [InlineData("logger.Log(LogLevel.Error, ex, \"x\");", 1)]
+    [InlineData("logger.LogWarning(plantilla, id);", 0)]
     [InlineData("logger.LogError(\"x {Diagnostico}\", DiagnosticoExcepcion.Describir(ex));", 0)]
     [InlineData("logger.LogInformation(EventoDatosCompletos, \"x\");", 0)]
     public void El_detector_distingue_la_excepcion_del_diagnostico_y_del_evento(string llamada, int esperadas) =>
@@ -65,7 +69,11 @@ public partial class RegistrosSinExcepcionTests
 
     private static int Contar(string fuente) => LlamadaConExcepcion().Matches(fuente).Count;
 
-    // Un EventId de este repositorio se llama Evento*; cualquier otro identificador en primera posición es la excepción.
-    [GeneratedRegex(@"\.Log(?:Trace|Debug|Information|Warning|Error|Critical)\(\s*(?:exception:\s*)?(?!Evento[A-Z])[A-Za-z_]\w*\s*,\s*[$@""]")]
+    // Un EventId de este repositorio se llama Evento*, y una plantilla recibida, plantilla o mensaje. Cualquier otro
+    // identificador o miembro en primera posición (o tras el nivel, en Log) es la excepción si le sigue un texto, y
+    // también si le sigue un nombre cuando empieza en minúscula.
+    [GeneratedRegex("""
+        \.Log(?:(?:Trace|Debug|Information|Warning|Error|Critical)\(\s*|\(\s*[\w.]+\s*,\s*)(?:exception:\s*)?(?!Evento[A-Z]|plantilla\b|mensaje\b)(?:[A-Za-z_]\w*(?:\.\w+(?:\(\))?)*\s*,\s*[$@"]|[a-z_]\w*(?:\.\w+(?:\(\))?)*\s*,\s*[A-Za-z_])
+        """)]
     private static partial Regex LlamadaConExcepcion();
 }
