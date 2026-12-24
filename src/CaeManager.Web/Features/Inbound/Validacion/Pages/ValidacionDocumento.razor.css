@@ -43,9 +43,10 @@
 .vd-visor-barra { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); font-size: 12px; margin-bottom: var(--space-2); }
 .vd-archivo { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vd-leyenda { display: inline-flex; align-items: center; gap: 4px; color: var(--color-text-muted); }
-.vd-punto { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
-.vd-punto-ok { background: var(--color-success-500); }
-.vd-punto-error { background: var(--color-danger-500); }
+/* La leyenda repite el trazo de las marcas, no solo su color: continuo si es correcto, discontinuo si hay error. */
+.vd-punto { width: 18px; height: 12px; box-sizing: border-box; border: 2px solid; border-radius: 2px; display: inline-block; }
+.vd-punto-ok { border-color: var(--color-success-500); }
+.vd-punto-error { border-color: var(--color-danger-500); border-style: dashed; }
 .vd-descargar { margin-left: auto; color: var(--color-primary-500); font-size: 13px; }
 .vd-anterior { display: flex; justify-content: space-between; gap: var(--space-2); padding: 8px 10px; margin-bottom: var(--space-2); border-radius: var(--radius-sm); background: var(--color-warning-50); color: var(--color-warning-700); font-size: 13px; }
 .vd-sin-paginas { padding: var(--space-2); text-align: center; }
@@ -53,7 +54,13 @@
 .vd-pagina img { display: block; width: 100%; height: auto; }
 .vd-caja { position: absolute; border: 2px solid; border-radius: 2px; pointer-events: auto; }
 .vd-caja-ok { border-color: var(--color-success-500); background: rgba(34, 197, 94, 0.12); }
-.vd-caja-error { border-color: var(--color-danger-500); background: rgba(239, 68, 68, 0.12); }
+.vd-caja-error { border-color: var(--color-danger-500); border-style: dashed; background: rgba(239, 68, 68, 0.12); }
+.vd-caja-nombre {
+    position: absolute; left: -2px; bottom: 100%; padding: 0 4px; white-space: nowrap; font: var(--font-body-sm); font-weight: 600;
+    background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-border-control); border-radius: var(--radius-sm);
+}
+.vd-caja-nombre-debajo { bottom: auto; top: 100%; }
+.vd-caja-nombre-derecha { left: auto; right: -2px; }
 
 .vd-criterio p { margin: 4px 0; font-size: 13px; }
 .vd-criterio .vd-criterio-ausente { color: var(--color-text-muted); font-style: italic; }

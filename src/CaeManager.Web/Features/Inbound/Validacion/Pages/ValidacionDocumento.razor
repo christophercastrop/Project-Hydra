@@ -82,7 +82,7 @@
                 @if (_selectorAbierto)
                 {
                     <div class="vd-pendientes-panel" role="dialog" aria-label="@TextosValidacion["Pendientes"]">
-                        <input class="vd-campo" type="search" placeholder="@TextosValidacion["Buscar"]" aria-label="@TextosValidacion["BuscarPendientes"]" value="@_busquedaPendientes"
+                        <input @ref="_campoBusquedaPendientes" class="vd-campo" type="search" placeholder="@TextosValidacion["Buscar"]" aria-label="@TextosValidacion["BuscarPendientes"]" value="@_busquedaPendientes"
                                @oninput="BuscarPendientes" />
                         <div class="vd-filtros-entidad" role="group" aria-label="@TextosValidacion["EntidadPendientes"]">
                             @foreach (var (clave, etiqueta) in FiltrosEntidad)
@@ -163,8 +163,13 @@
                         <img src="@pagina.UrlImagen" alt="@pagina.Alt" />
                         @foreach (var caja in pagina.Cajas.Where(c => c.Resultado != ResultadoLectura.SinDetectar))
                         {
-                            <span class="@($"vd-caja vd-caja-{LogicaValidacionInbound.ClaseResultado(caja.Resultado)}")" title="@caja.Nota"
-                                  style="@EstiloCaja(caja)"></span>
+                            var campo = NombreCampo(caja);
+                            var estadoCampo = TextosValidacion[caja.Resultado == ResultadoLectura.ConError ? "ConError" : "Correcto"].Value;
+                            @* El nombre va escrito en la marca y el estado, en el trazo (discontinuo si hay error) y en su nombre
+                               accesible: el color solo no distingue bien de mal. *@
+                            <span class="@($"vd-caja vd-caja-{LogicaValidacionInbound.ClaseResultado(caja.Resultado)}")" role="img"
+                                  aria-label="@($"{campo}: {estadoCampo}")" title="@(string.IsNullOrWhiteSpace(caja.Nota) ? campo : $"{campo}: {caja.Nota}")"
+                                  style="@EstiloCaja(caja)"><span class="@ClaseNombreCaja(caja)" aria-hidden="true">@campo</span></span>
                         }
                     </div>
                 }

@@ -97,6 +97,47 @@ public class ValidacionInboundTests : BunitContext
         }
     }
 
+    [Fact]
+    public void Cada_marca_sobre_el_documento_lleva_el_nombre_del_campo_y_dice_si_tiene_error()
+    {
+        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(Fila(IdA, "Aptitud médica", "Ana Pérez", "Montajes Ebro", ResultadoLectura.ConError, 1)));
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA, ResultadoLectura.ConError) with
+        {
+            Paginas =
+            [
+                new PaginaDocumento("/img/p1.png", "Página 1",
+                [
+                    new CajaDato("titular", 0, 0.1, 0.3, 0.4, 0.05, ResultadoLectura.Correcto, null),
+                    new CajaDato("firma", 0, 0.7, 0.01, 0.2, 0.05, ResultadoLectura.ConError, "No se ve el sello")
+                ])
+            ]
+        });
+
+        var marcas = Render<ValidacionDocumento>(p => p.Add(d => d.Id, IdA)).FindAll(".vd-caja");
+
+        marcas.Select(m => (m.TextContent.Trim(), m.GetAttribute("aria-label"), m.GetAttribute("title"), m.GetAttribute("role")))
+            .Should().Equal(("Titular", "Titular: Correcto", "Titular", "img"),
+                ("Firma y sello", "Firma y sello: Con error", "Firma y sello: No se ve el sello", "img"));
+        marcas[1].ClassList.Should().Contain("vd-caja-error");
+        marcas[1].QuerySelector(".vd-caja-nombre")!.ClassList.Should().Contain(["vd-caja-nombre-debajo", "vd-caja-nombre-derecha"],
+            "junto al borde superior derecho la página recortaría el nombre");
+    }
+
+    [Fact]
+    public async Task Al_abrir_Pendientes_el_foco_pasa_al_buscador_del_panel()
+    {
+        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(Fila(IdA, "Aptitud médica", "Ana Pérez", "Montajes Ebro", ResultadoLectura.Correcto)));
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
+        var cut = Render<ValidacionDocumento>(p => p.Add(d => d.Id, IdA));
+        JSInterop.Invocations["Blazor._internal.domWrapper.focus"].Should().BeEmpty("cerrado el panel no se mueve el foco");
+
+        await Pulsar(cut, "Pendientes");
+
+        var foco = JSInterop.VerifyFocusAsyncInvoke();
+        cut.Find("input[type=search]").Attributes.Single(a => a.Name.StartsWith("blazor:elementreference")).Value
+            .Should().Be(((Microsoft.AspNetCore.Components.ElementReference)foco.Arguments[0]!).Id);
+    }
+
     // ---------------------------------------------------------------- Documentos por validar (tarjeta 10)
 
     [Fact]
