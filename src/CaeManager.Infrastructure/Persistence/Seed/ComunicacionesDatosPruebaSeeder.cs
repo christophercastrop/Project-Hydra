@@ -617,7 +617,7 @@ public static class ComunicacionesDatosPruebaSeeder
         triage.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.WhatsApp, "+34600111003",
             "<p>Hola, llamo de parte de la contrata de climatización, ¿me podéis ayudar con un acceso?</p>", ahora.AddHours(-6));
         var autoTriage = triage.AgregarMensaje(DireccionMensaje.Saliente, CanalConversacion.WhatsApp, "+34600000002",
-            "<p>Hola, soy el buzón CAE de demo. Indícanos por favor de qué cliente y consulta se trata.</p>", ahora.AddHours(-6));
+            "<p>Hola, soy el buzón CAE de demo. Indícanos por favor de qué cliente y consulta se trata.</p>", ahora.AddHours(-6), esAutomatico: true);
         autoTriage.ActualizarEstadoEntrega(EstadoEntregaMensaje.Entregado);
         triage.AlinearFechaConLosMensajes();
         dbContext.Conversaciones.Add(triage);
