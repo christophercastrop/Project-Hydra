@@ -431,6 +431,19 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
         _ => Textos["OrigenPlataforma"].Value
     };
 
+    /// <summary>
+    /// Tono de «Documentación por gestionar»: rojo solo cuando se ha comprobado que faltan papeles; con la
+    /// documentación completa, o mientras no se sabe (cargando o sin poder leerla), es trabajo pendiente.
+    /// «Completa» es la misma cuenta que <c>VisitaListaDto.DocumentacionCompleta</c> en el listado.
+    /// </summary>
+    private TonoBadge TonoPorGestionar =>
+        _documentacion is { } documentacion
+        && !(documentacion.TrabajadoresNoEncontrados == 0
+             && DocumentacionExigidaEnVisita.EnRegla(documentacion.Empresa)
+             && documentacion.Trabajadores.All(t => DocumentacionExigidaEnVisita.EnRegla(t.Documentacion)))
+            ? TonoBadge.Peligro
+            : TonoBadge.Advertencia;
+
     // ---------------------------------------------------------------- Anillo
 
     /// <summary>

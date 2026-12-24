@@ -796,6 +796,21 @@ public partial class Visita360PaginaTests : BunitContext
     private static string Cabecera(IRenderedComponent<VisitaDetalle> cut) =>
         cut.Find("[data-pieza=cabecera-identidad]").TextContent;
 
+    [Theory]
+    [InlineData(true, "badge-advertencia")]
+    [InlineData(false, "badge-peligro")]
+    public void Por_gestionar_va_en_rojo_solo_cuando_faltan_papeles(bool documentacionCompleta, string tono)
+    {
+        var documentacion = documentacionCompleta
+            ? new DocumentacionVisitaDto(Guid.NewGuid(), new(EstadoDocumento.Vigente, [Documento("RNT", EstadoDocumento.Vigente)]), [])
+            : DocumentacionConIncidencias();
+        var (cut, _) = Montar(Detalle(), documentacion: documentacion);
+
+        cut.FindAll("[data-pieza=cabecera-identidad] .badge")
+            .Single(b => b.TextContent.Trim() == "Documentación por gestionar")
+            .ClassList.Should().Contain(tono);
+    }
+
     [Fact]
     public void La_cabecera_dice_por_gestionar_hasta_que_la_visita_tiene_la_marca()
     {
