@@ -3,6 +3,7 @@ using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Cumplimiento;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.DocumentosIa.Common;
+using CaeManager.Application.Empresas;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Common;
@@ -66,6 +67,7 @@ namespace CaeManager.Application.Documentos.Verificacion;
 public class VerificacionIaDocumentoService(
     IDocumentosQueryContext documentosContext, ITiposDocumentoQueryContext tiposDocumentoContext,
     ITrabajadoresQueryContext trabajadoresContext,
+    IEmpresasQueryContext empresasContext,
     IFileStorageService almacenamiento,
     IExtraccionMetadatosDocumentoIaService extraccion,
     IRevisionIaDocumentoRepository revisionRepositorio,
@@ -181,7 +183,14 @@ public class VerificacionIaDocumentoService(
             .Where(t => t.Id == documento.TrabajadorId)
             .Select(t => new TitularEsperado(t.Nombre + " " + t.Apellidos, t.Alias))
             .FirstOrDefaultAsync(cancellationToken);
-        var motivos = ComputarMotivos(documento, tipoDocumento, extraido, titular);
+
+        // La Empresa del Trabajador, para la alerta de empleador, con el mismo criterio.
+        var empleador = await trabajadoresContext.Trabajadores
+            .Where(t => t.Id == documento.TrabajadorId)
+            .Join(empresasContext.Empresas, t => t.EmpresaId ?? t.SubcontrataId, e => (Guid?)e.Id,
+                (_, e) => new EmpleadorEsperado(e.RazonSocial, e.Cif))
+            .FirstOrDefaultAsync(cancellationToken);
+        var motivos = ComputarMotivos(documento, tipoDocumento, extraido, titular, empleador);
 
         // Las entidades se construyen fuera de la transacción: si la
         // estrategia de reintentos repite la operación, volver a Agregar la
@@ -278,12 +287,15 @@ public class VerificacionIaDocumentoService(
     /// la confianza y las discrepancias aportan motivos; el tipo detectado se coteja
     /// con el nombre y los alias del catálogo, y el nombre leído con el Trabajador
     /// (<see cref="CotejoTitularDocumento"/>; <paramref name="titular"/> null = no hay
-    /// con quién cotejar, que cuenta como «no coincide»). Las alertas deterministas
+    /// con quién cotejar, que cuenta como «no coincide»). El empleador leído se coteja con la
+    /// Empresa del Trabajador (<see cref="CotejoEmpleadorDocumento"/>; <paramref name="empleador"/>
+    /// null = no hay con quién cotejar, y un empleador leído no coincide); si el documento no lo
+    /// dice, no hay alerta ni se afirma que coincida. Las alertas deterministas
     /// (<see cref="MotivosRevisionIa"/>) van primero: el motivo persistido se recorta
     /// por el final, y de ellas depende que la revisión no se acepte en bloque. Entre
     /// ellas, primero las que la pantalla no enseña en otro sitio: el tipo, la fecha y la
-    /// firma también salen en la comparación campo a campo de la Revisión IA, el nombre
-    /// leído no. La marca <see cref="MotivosRevisionIa.TitularCotejado"/> va la última:
+    /// firma también salen en la comparación campo a campo de la Revisión IA, el nombre y el
+    /// empleador leídos no. La marca <see cref="MotivosRevisionIa.TitularCotejado"/> va la última:
     /// si el recorte se la lleva, la revisión no entra en bloque.
     ///
     /// Todo Documento que llega aquí es de Trabajador (<see cref="ProcesarDocumentoAsync"/>)
@@ -291,7 +303,8 @@ public class VerificacionIaDocumentoService(
     /// (<see cref="MotivosRevisionIa.TipoNoLeido"/>): sin tipo no hay con qué cotejar el del catálogo.
     /// </summary>
     internal static List<string> ComputarMotivos(
-        Documento documento, TipoDocumento tipoDocumento, MetadatosDocumentoExtraidosDto extraido, TitularEsperado? titular)
+        Documento documento, TipoDocumento tipoDocumento, MetadatosDocumentoExtraidosDto extraido, TitularEsperado? titular,
+        EmpleadorEsperado? empleador = null)
     {
         var motivos = new List<string>();
 
@@ -322,6 +335,11 @@ public class VerificacionIaDocumentoService(
             motivos.Add(MotivosRevisionIa.TitularNoCoincide);
         else if (cotejo == ResultadoCotejoNombreTitular.SinNombreLeido)
             motivos.Add(MotivosRevisionIa.TitularNoLeido);
+
+        if (CotejoEmpleadorDocumento.Cotejar(
+                extraido.NombreEmpleadorDetectado, extraido.IdentificadorEmpleadorDetectado,
+                empleador?.RazonSocial ?? string.Empty, empleador?.IdentificadorFiscal) == ResultadoCotejoEmpleador.NoCoincide)
+            motivos.Add(MotivosRevisionIa.EmpleadorNoCoincide);
 
         var tipoLeido = !string.IsNullOrWhiteSpace(extraido.TipoDetectado);
         if (tipoLeido
@@ -361,3 +379,6 @@ public class VerificacionIaDocumentoService(
 
 /// <summary>El nombre oficial («Nombre Apellidos») y el alias del Trabajador al que se subió el Documento.</summary>
 public sealed record TitularEsperado(string NombreOficial, string? Alias);
+
+/// <summary>La razón social y el identificador fiscal, si consta, de la Empresa del Trabajador al que se subió el Documento.</summary>
+public sealed record EmpleadorEsperado(string RazonSocial, string? IdentificadorFiscal);

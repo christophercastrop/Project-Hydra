@@ -58,7 +58,7 @@
     <value>Documentos de tus contratos de acceso</value>
   </data>
   <data name="AvVence" xml:space="preserve">
-    <value>Vence pronto</value>
+    <value>Por vencer</value>
   </data>
   <data name="AvVenceEl" xml:space="preserve">
     <value>Vence el {0}</value>
@@ -922,7 +922,7 @@
     <value>Subir documento</value>
   </data>
   <data name="VigProximo" xml:space="preserve">
-    <value>Próximo</value>
+    <value>Por vencer</value>
   </data>
   <data name="VigSin" xml:space="preserve">
     <value>Sin vigencia</value>
@@ -931,7 +931,7 @@
     <value>Vencido · en tolerancia</value>
   </data>
   <data name="VigUrgente" xml:space="preserve">
-    <value>Urgente</value>
+    <value>Por vencer</value>
   </data>
   <data name="VigVencido" xml:space="preserve">
     <value>Vencido</value>

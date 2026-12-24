@@ -128,6 +128,7 @@ public class IdentificadoresDeEntidadUuidV7Tests
         // Correlación de un fallo SMTP en el log cuando no hay TraceId de petición; no se persiste.
         ["src/CaeManager.Infrastructure/Email/SmtpEmailService.cs"] = 1,
         // Qué pantalla de validación abrió el archivo: clave efímera en memoria, junto con el usuario. No se persiste ni concede nada.
+        ["src/CaeManager.Web/Features/Inbound/Validacion/Components/VisorDocumentoValidacion.razor"] = 1, // Identificador en memoria del visor; no se guarda ni concede acceso.
         ["src/CaeManager.Web/Features/Inbound/Validacion/ServicioValidacionInboundConBackend.cs"] = 1,
         // Claves locales de UI: toasts y filas de la subida masiva.
         ["src/CaeManager.Web/Components/DesignSystem/ToastService.cs"] = 1,

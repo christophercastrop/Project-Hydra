@@ -3,6 +3,7 @@ using CaeManager.Application.Cumplimiento;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.Verificacion;
 using CaeManager.Application.DocumentosIa.Common;
+using CaeManager.Application.Empresas;
 using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.HerramientasPdf;
@@ -88,7 +89,7 @@ public class OmisionesDeAnalisisIaTests
                 RevisionIaDocumento.Crear(documento.Id, 50, null, null, null, null, "Confianza baja (50%)"));
 
         var servicio = new VerificacionIaDocumentoService(
-            _mundo.DocumentosContexto, _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto,
+            _mundo.DocumentosContexto, _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto, Prohibido<IEmpresasQueryContext>(),
             Prohibido<IFileStorageService>(), Prohibido<IExtraccionMetadatosDocumentoIaService>(),
             Prohibido<IRevisionIaDocumentoRepository>(), Prohibido<IAuditoriaExtraccionIaRepository>(),
             new Instruccion(_tratamientoHabilitado), new TenantFijo(_tenantId), Prohibido<ITransaccionDocumentoBloqueado>(),

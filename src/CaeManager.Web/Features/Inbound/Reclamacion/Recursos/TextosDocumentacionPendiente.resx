@@ -22,7 +22,7 @@
     <value>Lo que le falta a cada Empresa contratista y lo que vence en los próximos 30 días.</value>
   </data>
   <data name="Resumen" xml:space="preserve">
-    <value>Documentos pendientes: {0} · Próximos a vencer: {1}</value>
+    <value>Documentos pendientes: {0} · Por vencer: {1}</value>
   </data>
   <data name="SinValorarUna" xml:space="preserve">
     <value>La revisión de tu cartera está incompleta. Queda 1 Participación de Empresa contratista sin valorar.</value>
@@ -43,7 +43,7 @@
     <value>Pendientes</value>
   </data>
   <data name="ColProximos" xml:space="preserve">
-    <value>Próximos a vencer</value>
+    <value>Por vencer</value>
   </data>
   <data name="ColAcciones" xml:space="preserve">
     <value>Acciones</value>
@@ -79,7 +79,7 @@
     <value>Documentos pendientes</value>
   </data>
   <data name="DetalleProximos" xml:space="preserve">
-    <value>Próximos a vencer</value>
+    <value>Por vencer</value>
   </data>
   <data name="SujetoEmpresa" xml:space="preserve">
     <value>Empresa contratista</value>

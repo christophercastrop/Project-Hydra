@@ -279,8 +279,8 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
         await fila.Locator("a.dpv-titular").ClickAsync();
         await Expect(gestora.Locator(".vd-archivo")).ToHaveTextAsync(Formacion, new() { Timeout = EsperaMs });
         await gestora.GetByLabel("Al terminar, pasar al siguiente").UncheckAsync();
-        await gestora.GetByRole(AriaRole.Button, new() { Name = "Validar", Exact = true }).ClickAsync();
-        await Boton(gestora.GetByRole(AriaRole.Dialog), "Validar").ClickAsync();
+        await gestora.GetByRole(AriaRole.Button, new() { Name = "Validar documento", Exact = true }).ClickAsync();
+        await Boton(gestora.GetByRole(AriaRole.Dialog), "Validar documento").ClickAsync();
         var aviso = gestora.Locator(".avd-mensaje");
         await Expect(aviso).ToContainTextAsync("Decisión registrada.", new() { Timeout = EsperaMs });
         // Una lectura de la cola tras vencer «Deshacer» materializa el veredicto.

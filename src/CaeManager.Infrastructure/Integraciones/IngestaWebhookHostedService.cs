@@ -44,8 +44,8 @@ public class IngestaWebhookHostedService(
     /// Veces que se ingiere un evento si su guardado choca con la versión de lo que otra persona acaba de cambiar, contando la
     /// primera. Se repite enseguida y en un ámbito nuevo, que lee lo ya confirmado: esperar <see cref="UmbralEstancado"/> puede
     /// dejar fuera de plazo el acuse de otro correo del mismo evento. Cada repetición renueva el reclamo y tiene su propio
-    /// umbral. Agotadas, el evento se queda en Procesando y lo recupera <see cref="RecuperarEstancadosAsync"/>, como con
-    /// cualquier otro fallo del guardado.
+    /// umbral. Si el evento ya es de otro reclamo, ni se renueva ni se repite: lo termina quien lo tiene. Agotadas, el evento
+    /// se queda en Procesando y lo recupera <see cref="RecuperarEstancadosAsync"/>, como con cualquier otro fallo del guardado.
     /// </summary>
     internal const int MaximoIngestasPorChoque = 3;
 
@@ -236,7 +236,7 @@ public class IngestaWebhookHostedService(
                     }
 
                     logger.LogWarning(
-                        "El guardado del evento de webhook {EventoId} chocó con un cambio simultáneo (ingesta {Ingesta} de {Maximo}); se repite.",
+                        "El guardado del evento de webhook {EventoId} chocó con un cambio simultáneo (ingesta {Ingesta} de {Maximo}); se repite si su reclamo sigue vigente.",
                         evento.Id, ingestasDelEvento, MaximoIngestasPorChoque);
                     eventoQueChoco = evento.Id;
                     continue;
