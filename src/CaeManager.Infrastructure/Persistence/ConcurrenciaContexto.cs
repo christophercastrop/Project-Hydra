@@ -273,7 +273,7 @@ public static class ConcurrenciaContexto
     /// sin cargar navegaciones. Desacoplar no saca la instancia de la colección de un principal rastreado, y el siguiente
     /// DetectChanges la volvería a adjuntar: para un <typeparamref name="T"/> con navegación de colección inversa, usa
     /// <see cref="RecargarColeccionAsync"/> desde el principal. No la tienen <c>Asignacion</c>, <c>TipoDocumento</c>,
-    /// <c>TipoDocumentoCentro</c> ni <c>ContactoWhatsApp</c>; compruébalo antes de añadir otro llamador.
+    /// <c>TipoDocumentoCentro</c>, <c>ContactoWhatsApp</c> ni <c>LineaWhatsApp</c>; compruébalo antes de añadir otro llamador.
     /// </para>
     /// </summary>
     public static async Task<List<T>> ListarActualesAsync<T>(

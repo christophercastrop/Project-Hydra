@@ -53,11 +53,11 @@ public class ActualizarLineaWhatsAppCommandHandler(
             return Result.Fallo(Error.Crear(
                 "Autorizacion.SoloAdministrador", "Solo un administrador puede configurar líneas de WhatsApp."));
 
-        var linea = await lineaRepositorio.ObtenerPorIdAsync(request.LineaId, cancellationToken);
+        var linea = await lineaRepositorio.ObtenerActualPorIdAsync(request.LineaId, cancellationToken);
         if (linea is null)
             return Result.Fallo(Error.Crear("Integraciones.WhatsApp.LineaNoEncontrada", "No encontramos esta línea."));
 
-        var conexion = await conexionRepositorio.ObtenerPorIdAsync(linea.ConexionIntegracionId, cancellationToken);
+        var conexion = await conexionRepositorio.ObtenerActualPorIdAsync(linea.ConexionIntegracionId, cancellationToken);
         if (conexion is null)
             return Result.Fallo(Error.Crear("Integraciones.WhatsApp.LineaNoEncontrada", "No encontramos esta línea."));
 
@@ -77,6 +77,7 @@ public class ActualizarLineaWhatsAppCommandHandler(
         linea.ConfigurarAsignacion(request.Modo, request.ComercialAsignadoId);
         linea.ReemplazarMiembrosPool(request.Modo == ModoAsignacionLinea.PoolInbound ? request.MiembrosPool : []);
         linea.EstablecerMensajeAutoTriage(request.MensajeAutoTriage);
+        conexion.RegistrarEdicionDeLinea();
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Exito();

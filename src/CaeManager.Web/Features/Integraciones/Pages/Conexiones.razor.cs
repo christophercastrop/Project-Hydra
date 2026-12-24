@@ -270,6 +270,9 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
             if (resultadoError is not null)
             {
                 _errorLinea = resultadoError.Mensaje;
+                // El aviso pide volver a abrir la línea: sin releer el listado se abriría otra vez con la versión antigua.
+                if (resultadoError.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+                    await RecargarSinPropagarAsync();
                 return;
             }
 
