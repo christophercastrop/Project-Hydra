@@ -71,7 +71,7 @@ public class DocumentoIdentidadEnPapeleraTests : IAsyncLifetime
         var resultado = await new CorregirDocumentoIdentidadTrabajadorCommandHandler(
                 new TrabajadorRepository(contexto), Alcance(tenantEntero), contexto)
             .Handle(new CorregirDocumentoIdentidadTrabajadorCommand(
-                alta.Valor, Documento, (await contexto.Trabajadores.SingleAsync(t => t.Id == alta.Valor)).Version), CancellationToken.None);
+                alta.Valor, (await contexto.Trabajadores.SingleAsync(t => t.Id == alta.Valor)).Version, Documento), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Trabajador.DniDuplicado");
         resultado.Error.Mensaje.Should().Be(tenantEntero ? MensajePapelera : MensajeCorreccion);

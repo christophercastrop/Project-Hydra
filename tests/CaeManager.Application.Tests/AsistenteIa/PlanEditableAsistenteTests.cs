@@ -154,8 +154,8 @@ public class PlanEditableAsistenteTests
         var activo = await CompletarAsync(await TareaConPlanAsync(), ValoresCompletos());
 
         enPapelera.Valor.Plan.Confirmable.Should().BeFalse();
-        var aviso = enPapelera.Valor.Plan.Avisos.Single(a => a.Campo == TiposDatoPlan.CampoTrabajador);
-        var avisoActivo = activo.Valor.Plan.Avisos.Single(a => a.Campo == TiposDatoPlan.CampoTrabajador);
+        var aviso = enPapelera.Valor.Plan.Avisos!.Single(a => a.Campo == TiposDatoPlan.CampoTrabajador);
+        var avisoActivo = activo.Valor.Plan.Avisos!.Single(a => a.Campo == TiposDatoPlan.CampoTrabajador);
         if (tenantEntero)
             aviso.Texto.Should().Be("Ya existe un Trabajador con ese documento en la papelera. Un Administrador puede restaurarlo desde Auditoría.");
         else
