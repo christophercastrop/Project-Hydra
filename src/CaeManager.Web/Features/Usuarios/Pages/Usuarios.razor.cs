@@ -497,7 +497,8 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
 
                 foreach (var usuario in visibles)
                 {
-                    var activo = usuario.LockoutEnd is null || usuario.LockoutEnd < DateTimeOffset.UtcNow;
+                    // El bloqueo de unos minutos por contraseñas fallidas no desactiva la cuenta.
+                    var activo = !usuario.EstaDesactivada(DateTimeOffset.UtcNow);
                     string rol;
                     var esOperadorDelegado = rolesDelegados.TryGetValue(usuario.Id, out var rolDelegado);
                     if (esOperadorDelegado)
