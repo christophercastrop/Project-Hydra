@@ -30,6 +30,11 @@
     @* Sin alta: las gestiones se crean desde los caminos ya existentes. *@
     <CabeceraListado Titulo="@Textos["TituloPagina"]" Contador="@(_cargando || _errorCarga ? null : (int?)_totalElementos)"
                          RutaExportar="/gestiones/exportar.xlsx" CriteriosExportar="CriteriosExportar">
+            @* Entrada a las Gestiones automáticas (lista por pasos). La página de destino tiene los mismos roles y la misma
+               marca de Outbound que esta, así que quien ve el enlace puede abrirla. *@
+            <DatoCabecera>
+                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Href="gestiones/automaticas" data-enlace-automaticas="">@Textos["EnlaceGestionesAutomaticas"]</Boton>
+            </DatoCabecera>
             <Menu>
                 <CaeManager.Web.Exportacion.EntradasExportar Ruta="/gestiones/exportar.xlsx" />
             </Menu>

@@ -15,6 +15,9 @@
   <data name="TituloPagina" xml:space="preserve">
     <value>Gestiones</value>
   </data>
+  <data name="EnlaceGestionesAutomaticas" xml:space="preserve">
+    <value>Ver Gestiones automáticas</value>
+  </data>
   <data name="Kicker" xml:space="preserve">
     <value>Operación</value>
   </data>
