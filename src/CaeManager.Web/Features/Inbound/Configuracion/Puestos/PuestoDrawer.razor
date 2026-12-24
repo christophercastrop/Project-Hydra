@@ -1,0 +1,110 @@
+@* Crear un puesto propio del Cliente empresarial o editar uno: nombre, ocupación (CNO-11) opcional y documentos que se piden. *@
+@using CaeManager.Application.Inbound.Puestos
+@using CaeManager.Application.Inbound.Puestos.Commands.CrearPuesto
+@using CaeManager.Application.Inbound.Puestos.Commands.EditarPuesto
+@using CaeManager.Application.Inbound.Puestos.Queries
+@using CaeManager.Domain.Common
+@using CaeManager.Domain.Inbound.Puestos
+@using CaeManager.Web.Features.Inbound.Configuracion.Recursos
+@using FluentValidation
+@using Microsoft.Extensions.Localization
+@inject MediatR.IMediator Mediator
+@inject IStringLocalizer<TextosPuestos> Textos
+
+<DrawerFormulario Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@Textos[Puesto is null ? "CrearTitulo" : "EditarTitulo"]"
+                  TextoGuardar="@Textos[Puesto is null ? "BotonCrear" : "BotonGuardar"]" TextoCancelar="@Textos["BotonCancelar"]"
+                  HayCambios="() => HayCambios" Guardando="_guardando" MensajeError="@_mensajeError"
+                  HayErroresDeCampo="@(_errorNombre is not null || _errorCno is not null)" OnGuardar="GuardarAsync">
+    <CampoTexto Etiqueta="@Textos["CampoNombre"]" Valor="@_nombre" ValorChanged="v => { _nombre = v; _errorNombre = null; }"
+                MensajeError="@_errorNombre" maxlength="@PuestoClienteEmpresarial.LongitudMaximaNombre" />
+    <CampoTexto Etiqueta="@Textos["CampoCno"]" Valor="@_cno" ValorChanged="v => { _cno = v; _errorCno = null; }" OnBlur="ComprobarCno"
+                MensajeError="@_errorCno" maxlength="@PuestoClienteEmpresarial.LongitudCno" inputmode="numeric" />
+    <CampoSelectAvanzado Id="puesto-documentos" Etiqueta="@Textos["CampoDocumentos"]" Opciones="_opciones" Multiple="true" Buscable="true"
+                         Valores="_documentos" ValoresChanged="v => _documentos = v" Marcador="@Textos["DocumentosMarcador"]" />
+</DrawerFormulario>
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+    [Parameter, EditorRequired] public Guid ClienteEmpresarialId { get; set; }
+
+    /// <summary>El que se edita; nulo para crear uno.</summary>
+    [Parameter] public PuestoDto? Puesto { get; set; }
+
+    /// <summary>Tipos de documento de Trabajador que se pueden añadir.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<DocumentoDePuestoDto> Tipos { get; set; } = [];
+
+    [Parameter] public EventCallback OnGuardado { get; set; }
+
+    private string _nombre = string.Empty;
+    private string _cno = string.Empty;
+    private IReadOnlyList<string> _documentos = [];
+    private IReadOnlyList<OpcionSelect> _opciones = [];
+    private string? _errorNombre;
+    private string? _errorCno;
+    private string? _mensajeError;
+    private bool _guardando;
+    private bool _eraVisible;
+
+    private bool HayCambios =>
+        _nombre != (Puesto?.Nombre ?? string.Empty) || _cno != (Puesto?.CodigoCno ?? string.Empty)
+        || !_documentos.ToHashSet().SetEquals(DocumentosDe(Puesto));
+
+    private static IEnumerable<string> DocumentosDe(PuestoDto? puesto) =>
+        puesto?.Documentos.Select(d => d.TipoDocumentoId.ToString()) ?? [];
+
+    protected override void OnParametersSet()
+    {
+        if (Visible && !_eraVisible)
+        {
+            _nombre = Puesto?.Nombre ?? string.Empty;
+            _cno = Puesto?.CodigoCno ?? string.Empty;
+            _documentos = DocumentosDe(Puesto).ToList();
+            // Un documento que ya se pide sigue en la lista aunque su tipo se haya archivado: si no, guardar lo quitaría sin verlo.
+            _opciones = Tipos.Concat(Puesto?.Documentos ?? []).Select(t => new OpcionSelect(t.TipoDocumentoId.ToString(), t.Nombre))
+                .DistinctBy(o => o.Valor).OrderBy(o => o.Texto, StringComparer.CurrentCultureIgnoreCase).ToList();
+            _errorNombre = _errorCno = _mensajeError = null;
+        }
+        _eraVisible = Visible;
+    }
+
+    private void ComprobarCno() =>
+        _errorCno = PuestoClienteEmpresarial.EsCnoValido(_cno) ? null : Textos["ErrorCno"].Value;
+
+    private async Task GuardarAsync()
+    {
+        _mensajeError = null;
+        _errorNombre = string.IsNullOrWhiteSpace(_nombre) ? Textos["ErrorNombre"].Value : null;
+        ComprobarCno();
+        if (_errorNombre is not null || _errorCno is not null)
+            return;
+
+        _guardando = true;
+        try
+        {
+            var datos = new DatosPuesto(_nombre, _cno, _documentos.Select(Guid.Parse).ToList());
+            Result resultado = Puesto is { Version: { } version }
+                ? await Mediator.Send(new EditarPuestoCommand(Puesto.Id, datos, version))
+                : await Mediator.Send(new CrearPuestoCommand(ClienteEmpresarialId, datos));
+            if (!resultado.EsExitoso)
+            {
+                _mensajeError = resultado.Error.Mensaje;
+                return;
+            }
+
+            await OnGuardado.InvokeAsync();
+        }
+        catch (ValidationException ex)
+        {
+            _mensajeError = ex.Errors.FirstOrDefault()?.ErrorMessage ?? Textos["ErrorGuardar"].Value;
+        }
+        catch (Exception)
+        {
+            _mensajeError = Textos["ErrorGuardar"];
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+}

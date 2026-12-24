@@ -1,0 +1,10 @@
+.pt-filtros { align-items: flex-end; flex-wrap: wrap; }
+.pt-cliente { margin: 0; font: var(--font-body-md); font-weight: 600; color: var(--color-text); }
+.pt-nota { margin: 0; padding: var(--space-3); border-radius: var(--radius-md); background: var(--color-surface-subtle); font: var(--font-body-md); color: var(--color-text-muted); }
+.pt-tabla { width: 100%; }
+.pt-tabla td { white-space: normal; overflow-wrap: anywhere; }
+.pt-col-habilitado { width: 110px; text-align: center; }
+.pt-nombre { border: 0; background: none; padding: 0; text-align: left; cursor: pointer; font: var(--font-body-md); font-weight: 600; color: var(--color-primary-500); }
+.pt-nombre:hover { text-decoration: underline; color: var(--color-primary-700); }
+.pt-nombre-fijo { font-weight: 600; color: var(--color-text); }
+.pt-sec { display: block; font: var(--font-body-md); font-weight: 400; color: var(--color-text-muted); }

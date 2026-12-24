@@ -1,0 +1,138 @@
+@page "/inbound/puestos"
+@* Puestos de un Cliente empresarial: los propios, con los documentos que se piden, y los del catálogo común. Sin prerender, como el
+   resto de listados interactivos. No hay columna «Trabajadores»: ningún dato une todavía a un Trabajador con un puesto propio. *@
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits CaeManager.Web.Components.PaginaInteractiva
+@attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae}")]
+@using CaeManager.Web.Features.Inbound.Configuracion.Recursos
+@using CaeManager.Web.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosPuestos> Textos
+@inject IStringLocalizer<TextosComunes> Comunes
+
+<LimiteDeErrores Pagina="this">
+<PageTitle>@Textos["TituloPagina"] — @Marca.Nombre</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@($"{Textos["TituloPagina"]} — {Marca.Nombre}")" />
+
+<div class="contenedor-pagina lista-design">
+    <CabeceraListado Titulo="@Textos["TituloPagina"]" Contador="@(_cargando || _errorCarga ? null : _datos.Puestos.Count)">
+        <Primaria>
+            @if (PuedeCrear)
+            {
+                <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="AbrirAlta">@Textos["BotonCrear"]</Boton></SoloConEscritura>
+            }
+        </Primaria>
+    </CabeceraListado>
+
+    @if (_cargando)
+    {
+        <EstadoCargando Filas="5" />
+    }
+    else if (_errorCarga)
+    {
+        <EstadoVacio Titulo="@Textos["ErrorCargaTitulo"]" Descripcion="@Textos["ErrorCargaDetalle"]">
+            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="() => CargarAsync(_datos.ClienteEmpresarialId)">@Textos["BotonReintentar"]</Boton></Accion>
+        </EstadoVacio>
+    }
+    else if (_datos.ClienteEmpresarialId is null)
+    {
+        <EstadoVacio NombreIcono="empresas" Titulo="@Textos["SinClientesTitulo"]" Descripcion="@Textos["SinClientesDescripcion"]" />
+    }
+    else
+    {
+        <section class="barra-filtros-pastillas" aria-label="@Comunes["FiltrarEstaPantalla"]">
+            <div class="barra-filtros-pastillas-fila pt-filtros">
+                @if (_datos.Clientes.Count > 1)
+                {
+                    <CampoSelectAvanzado Id="puestos-cliente" Etiqueta="@Textos["CampoCliente"]" Opciones="_opcionesCliente"
+                                         Valor="@_datos.ClienteEmpresarialId.ToString()" ValorChanged="CambiarClienteAsync" Buscable="true" />
+                }
+                else
+                {
+                    <p class="pt-cliente"><span class="pt-sec">@Textos["CampoCliente"]</span> @_datos.Clientes[0].Nombre</p>
+                }
+                <CampoSelectAvanzado Id="puestos-buscar" Etiqueta="@Textos["Buscador"]" Opciones="_opcionesPuesto" Valor="@_puestoBuscado"
+                                     ValorChanged="Buscar" Marcador="@Textos["BuscadorTodos"]" Buscable="true" />
+            </div>
+            <FranjaEstado Opciones="_opcionesOrigen" Valor="@_origen" ValorChanged="CambiarOrigen" Recuentos="_recuentos"
+                          EtiquetaAccesible="@Textos["FiltroOrigenEtiqueta"]" />
+        </section>
+
+        @if (_datos.Puestos.All(p => p.EsPropio))
+        {
+            <p class="pt-nota" data-pieza="catalogo-vacio">@Textos["CatalogoVacio"]</p>
+        }
+
+        @if (_datos.Puestos.Count == 0)
+        {
+            <EstadoVacio NombreIcono="trabajadores" Titulo="@Textos["VacioTitulo"]" Descripcion="@Textos["VacioDescripcion"]">
+                <Accion>
+                    @if (PuedeCrear)
+                    {
+                        <SoloConEscritura><Boton Variante="VarianteBoton.Secundario" OnClick="AbrirAlta">@Textos["BotonCrear"]</Boton></SoloConEscritura>
+                    }
+                </Accion>
+            </EstadoVacio>
+        }
+        else if (_visibles.Count == 0)
+        {
+            <EstadoVacio NombreIcono="vacio" Titulo="@Textos["VacioFiltros"]">
+                <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="LimpiarFiltros">@Textos["BotonQuitarFiltros"]</Boton></Accion>
+            </EstadoVacio>
+        }
+        else
+        {
+            <TarjetaListado>
+                <Contenido>
+                    <table class="tabla-datos pt-tabla" aria-label="@Textos["TituloPagina"]">
+                        <thead><tr>
+                            <th scope="col">@Textos["ColPuesto"]</th>
+                            <th scope="col">@Textos["ColDocumentos"]</th>
+                            <th scope="col" class="pt-col-habilitado">@Textos["ColHabilitado"]</th>
+                        </tr></thead>
+                        <tbody>
+                        @foreach (var puesto in _visibles)
+                        {
+                            <tr @key="puesto.Id" data-puesto="@puesto.Id">
+                                <td>
+                                    @if (puesto.EsPropio && _puedeGestionar)
+                                    {
+                                        <button type="button" class="pt-nombre" aria-label="@Textos["EditarAria", puesto.Nombre]" @onclick="() => AbrirEdicion(puesto)">@puesto.Nombre</button>
+                                    }
+                                    else
+                                    {
+                                        <span class="pt-nombre-fijo">@puesto.Nombre</span>
+                                    }
+                                    <span class="pt-sec">@SubtituloDe(puesto)</span>
+                                </td>
+                                <td>
+                                    @if (puesto.Documentos.Count > 0)
+                                    {
+                                        @string.Join(", ", puesto.Documentos.Select(d => d.Nombre))
+                                    }
+                                    else
+                                    {
+                                        <span class="pt-sec">@Textos[puesto.EsPropio ? "SinDocumentos" : "SinDocumentosComun"]</span>
+                                    }
+                                </td>
+                                <td class="pt-col-habilitado">
+                                    <input type="checkbox" checked="@EstaHabilitado(puesto)" disabled="@(!_puedeGestionar || _cambiando is not null)"
+                                           aria-label="@Textos["HabilitadoAria", puesto.Nombre]"
+                                           @onchange="e => CambiarHabilitadoAsync(puesto, e.Value is true)" />
+                                </td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </Contenido>
+            </TarjetaListado>
+        }
+    }
+</div>
+
+@if (_puedeGestionar && _datos.ClienteEmpresarialId is { } clienteId)
+{
+    <PuestoDrawer Visible="_drawerVisible" VisibleChanged="v => _drawerVisible = v" ClienteEmpresarialId="clienteId" Puesto="_editado"
+                  Tipos="_datos.TiposParaPedir" OnGuardado="GuardadoAsync" />
+}
+</LimiteDeErrores>

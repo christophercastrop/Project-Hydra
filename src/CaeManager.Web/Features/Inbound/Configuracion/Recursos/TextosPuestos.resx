@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <data name="TituloPagina" xml:space="preserve">
+    <value>Puestos de trabajo</value>
+  </data>
+  <data name="BotonCrear" xml:space="preserve">
+    <value>Crear puesto</value>
+  </data>
+  <data name="BotonGuardar" xml:space="preserve">
+    <value>Guardar cambios</value>
+  </data>
+  <data name="BotonCancelar" xml:space="preserve">
+    <value>Cancelar</value>
+  </data>
+  <data name="BotonReintentar" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+  <data name="BotonQuitarFiltros" xml:space="preserve">
+    <value>Quitar filtros</value>
+  </data>
+  <data name="CampoCliente" xml:space="preserve">
+    <value>Cliente</value>
+  </data>
+  <data name="Buscador" xml:space="preserve">
+    <value>Buscar por puesto, oficio u ocupación (CNO-11)</value>
+  </data>
+  <data name="BuscadorTodos" xml:space="preserve">
+    <value>Todos los puestos</value>
+  </data>
+  <data name="FiltroOrigenEtiqueta" xml:space="preserve">
+    <value>Filtrar por tipo de puesto</value>
+  </data>
+  <data name="FiltroPropios" xml:space="preserve">
+    <value>De su actividad</value>
+  </data>
+  <data name="FiltroComunes" xml:space="preserve">
+    <value>Comunes</value>
+  </data>
+  <data name="ColPuesto" xml:space="preserve">
+    <value>Puesto</value>
+  </data>
+  <data name="ColDocumentos" xml:space="preserve">
+    <value>Documentos que se piden</value>
+  </data>
+  <data name="ColHabilitado" xml:space="preserve">
+    <value>Habilitado</value>
+  </data>
+  <data name="OrigenPropio" xml:space="preserve">
+    <value>De su actividad</value>
+  </data>
+  <data name="OrigenComun" xml:space="preserve">
+    <value>Común</value>
+  </data>
+  <data name="Ocupacion" xml:space="preserve">
+    <value>CNO-11 {0}</value>
+  </data>
+  <data name="SinDocumentos" xml:space="preserve">
+    <value>No se pide ninguno</value>
+  </data>
+  <data name="SinDocumentosComun" xml:space="preserve">
+    <value>Sin documentos indicados</value>
+  </data>
+  <data name="HabilitadoAria" xml:space="preserve">
+    <value>Habilitar «{0}»</value>
+  </data>
+  <data name="EditarAria" xml:space="preserve">
+    <value>Editar «{0}»</value>
+  </data>
+  <data name="CatalogoVacio" xml:space="preserve">
+    <value>Todavía no hay puestos comunes. Puedes crear los propios de este Cliente.</value>
+  </data>
+  <data name="VacioTitulo" xml:space="preserve">
+    <value>Este Cliente todavía no tiene puestos</value>
+  </data>
+  <data name="VacioDescripcion" xml:space="preserve">
+    <value>Crea el primero e indica qué documentos se piden a quien lo ocupa.</value>
+  </data>
+  <data name="VacioFiltros" xml:space="preserve">
+    <value>Ningún puesto coincide con los filtros</value>
+  </data>
+  <data name="SinClientesTitulo" xml:space="preserve">
+    <value>No tienes ningún Cliente a tu cargo</value>
+  </data>
+  <data name="SinClientesDescripcion" xml:space="preserve">
+    <value>Los puestos se guardan por Cliente. Cuando tengas uno a tu cargo, los verás aquí.</value>
+  </data>
+  <data name="ErrorCargaTitulo" xml:space="preserve">
+    <value>No se han podido cargar los puestos</value>
+  </data>
+  <data name="ErrorCargaDetalle" xml:space="preserve">
+    <value>Vuelve a intentarlo en unos segundos.</value>
+  </data>
+  <data name="ErrorGuardar" xml:space="preserve">
+    <value>No se ha podido guardar. Vuelve a intentarlo.</value>
+  </data>
+  <data name="CrearTitulo" xml:space="preserve">
+    <value>Crear puesto</value>
+  </data>
+  <data name="EditarTitulo" xml:space="preserve">
+    <value>Editar puesto</value>
+  </data>
+  <data name="CampoNombre" xml:space="preserve">
+    <value>Nombre del puesto</value>
+  </data>
+  <data name="CampoCno" xml:space="preserve">
+    <value>Ocupación (CNO-11), cuatro cifras. Opcional</value>
+  </data>
+  <data name="CampoDocumentos" xml:space="preserve">
+    <value>Documentos que se piden al Trabajador</value>
+  </data>
+  <data name="DocumentosMarcador" xml:space="preserve">
+    <value>Añadir documento</value>
+  </data>
+  <data name="ErrorNombre" xml:space="preserve">
+    <value>Escribe el nombre del puesto.</value>
+  </data>
+  <data name="ErrorCno" xml:space="preserve">
+    <value>El código de ocupación tiene cuatro cifras.</value>
+  </data>
+  <data name="ToastCreado" xml:space="preserve">
+    <value>Puesto creado</value>
+  </data>
+  <data name="ToastGuardado" xml:space="preserve">
+    <value>Cambios guardados</value>
+  </data>
+  <data name="ToastHabilitado" xml:space="preserve">
+    <value>«{0}» está habilitado</value>
+  </data>
+  <data name="ToastDeshabilitado" xml:space="preserve">
+    <value>«{0}» ya no está habilitado</value>
+  </data>
+</root>

@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <data name="TituloPagina" xml:space="preserve">
+    <value>Llocs de treball</value>
+  </data>
+  <data name="BotonCrear" xml:space="preserve">
+    <value>Crea un lloc</value>
+  </data>
+  <data name="BotonGuardar" xml:space="preserve">
+    <value>Desa els canvis</value>
+  </data>
+  <data name="BotonCancelar" xml:space="preserve">
+    <value>Cancel·la</value>
+  </data>
+  <data name="BotonReintentar" xml:space="preserve">
+    <value>Torna-ho a provar</value>
+  </data>
+  <data name="BotonQuitarFiltros" xml:space="preserve">
+    <value>Treu els filtres</value>
+  </data>
+  <data name="CampoCliente" xml:space="preserve">
+    <value>Client</value>
+  </data>
+  <data name="Buscador" xml:space="preserve">
+    <value>Cerca per lloc, ofici o ocupació (CNO-11)</value>
+  </data>
+  <data name="BuscadorTodos" xml:space="preserve">
+    <value>Tots els llocs</value>
+  </data>
+  <data name="FiltroOrigenEtiqueta" xml:space="preserve">
+    <value>Filtra per tipus de lloc</value>
+  </data>
+  <data name="FiltroPropios" xml:space="preserve">
+    <value>De la seva activitat</value>
+  </data>
+  <data name="FiltroComunes" xml:space="preserve">
+    <value>Comuns</value>
+  </data>
+  <data name="ColPuesto" xml:space="preserve">
+    <value>Lloc</value>
+  </data>
+  <data name="ColDocumentos" xml:space="preserve">
+    <value>Documents que es demanen</value>
+  </data>
+  <data name="ColHabilitado" xml:space="preserve">
+    <value>Habilitat</value>
+  </data>
+  <data name="OrigenPropio" xml:space="preserve">
+    <value>De la seva activitat</value>
+  </data>
+  <data name="OrigenComun" xml:space="preserve">
+    <value>Comú</value>
+  </data>
+  <data name="Ocupacion" xml:space="preserve">
+    <value>CNO-11 {0}</value>
+  </data>
+  <data name="SinDocumentos" xml:space="preserve">
+    <value>No se'n demana cap</value>
+  </data>
+  <data name="SinDocumentosComun" xml:space="preserve">
+    <value>Sense documents indicats</value>
+  </data>
+  <data name="HabilitadoAria" xml:space="preserve">
+    <value>Habilita «{0}»</value>
+  </data>
+  <data name="EditarAria" xml:space="preserve">
+    <value>Edita «{0}»</value>
+  </data>
+  <data name="CatalogoVacio" xml:space="preserve">
+    <value>Encara no hi ha llocs comuns. Pots crear els propis d'aquest Client.</value>
+  </data>
+  <data name="VacioTitulo" xml:space="preserve">
+    <value>Aquest Client encara no té llocs</value>
+  </data>
+  <data name="VacioDescripcion" xml:space="preserve">
+    <value>Crea el primer i indica quins documents es demanen a qui l'ocupa.</value>
+  </data>
+  <data name="VacioFiltros" xml:space="preserve">
+    <value>Cap lloc no coincideix amb els filtres</value>
+  </data>
+  <data name="SinClientesTitulo" xml:space="preserve">
+    <value>No tens cap Client a càrrec teu</value>
+  </data>
+  <data name="SinClientesDescripcion" xml:space="preserve">
+    <value>Els llocs es desen per Client. Quan en tinguis un a càrrec teu, els veuràs aquí.</value>
+  </data>
+  <data name="ErrorCargaTitulo" xml:space="preserve">
+    <value>No s'han pogut carregar els llocs</value>
+  </data>
+  <data name="ErrorCargaDetalle" xml:space="preserve">
+    <value>Torna-ho a provar d'aquí a uns segons.</value>
+  </data>
+  <data name="ErrorGuardar" xml:space="preserve">
+    <value>No s'ha pogut desar. Torna-ho a provar.</value>
+  </data>
+  <data name="CrearTitulo" xml:space="preserve">
+    <value>Crea un lloc</value>
+  </data>
+  <data name="EditarTitulo" xml:space="preserve">
+    <value>Edita el lloc</value>
+  </data>
+  <data name="CampoNombre" xml:space="preserve">
+    <value>Nom del lloc</value>
+  </data>
+  <data name="CampoCno" xml:space="preserve">
+    <value>Ocupació (CNO-11), quatre xifres. Opcional</value>
+  </data>
+  <data name="CampoDocumentos" xml:space="preserve">
+    <value>Documents que es demanen al Treballador</value>
+  </data>
+  <data name="DocumentosMarcador" xml:space="preserve">
+    <value>Afegeix un document</value>
+  </data>
+  <data name="ErrorNombre" xml:space="preserve">
+    <value>Escriu el nom del lloc.</value>
+  </data>
+  <data name="ErrorCno" xml:space="preserve">
+    <value>El codi d'ocupació té quatre xifres.</value>
+  </data>
+  <data name="ToastCreado" xml:space="preserve">
+    <value>Lloc creat</value>
+  </data>
+  <data name="ToastGuardado" xml:space="preserve">
+    <value>Canvis desats</value>
+  </data>
+  <data name="ToastHabilitado" xml:space="preserve">
+    <value>«{0}» està habilitat</value>
+  </data>
+  <data name="ToastDeshabilitado" xml:space="preserve">
+    <value>«{0}» ja no està habilitat</value>
+  </data>
+</root>
