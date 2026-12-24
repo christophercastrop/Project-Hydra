@@ -5,7 +5,16 @@ using System.Text.Encodings.Web;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerLecturaInbound;
+using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
+using CaeManager.Application.Inbound.CatalogoBase.Queries;
+using CaeManager.Application.Inbound.InformacionCentro;
+using CaeManager.Application.Inbound.Requisitos.Queries;
+using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Trabajadores;
+using CaeManager.Web.Features.Inbound.Plantillas.Servicios;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Inbound.Validacion;
@@ -24,6 +33,7 @@ public static class ArnesVisor
 
     public static async Task CorrerAsync(string[] args)
     {
+        if (args.Length > 4) System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = System.Globalization.CultureInfo.DefaultThreadCurrentCulture = System.Globalization.CultureInfo.GetCultureInfo(args[4]);
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = args[1], ApplicationName = "CaeManager.Web" });
         builder.Configuration["Inbound:Validacion:Habilitado"] = "true";
         builder.WebHost.UseUrls(args[2]).UseStaticWebAssets();
@@ -38,6 +48,7 @@ public static class ArnesVisor
         builder.Services.AddSingleton<ITenantActual, TenantArnes>();
         builder.Services.AddScoped<ContextWorkspaceService>();
         builder.Services.AddSingleton<IPersonaEnCentroPorValidar>(new PersonaArnes(mediador));
+        builder.Services.AddScoped<ResolutorPlantillasRequisitos>().AddScoped<IUsoDePlantillasRequisitos, UsoDePlantillasRequisitosNoDisponible>();
         builder.Services.AddAuthentication("Identity.Application").AddScheme<AuthenticationSchemeOptions, SesionArnes>("Identity.Application", null);
         builder.Services.AddAuthorization();
         builder.Services.AddCascadingAuthenticationState();
@@ -116,6 +127,16 @@ public static class ArnesVisor
             {
                 ObtenerArchivoParaValidarInboundQuery archivo => Archivo(archivo.DocumentoOrigenId),
                 ObtenerCriterioAceptacionInboundQuery => null,
+                ObtenerCatalogoBaseQuery => new CatalogoBaseDto([], []),
+                ObtenerCentrosParaGestionInboundQuery => new List<CentroSelectorDto> { new(Contrato, "Planta Zaragoza Norte", "Cliente ficticio S.A.", "Montajes Moncayo S.L.", Usuario) },
+                ObtenerTiposDocumentoQuery => Tipos,
+                ObtenerEquivalenciasDocumentalesQuery => new EquivalenciasDocumentalesDto([], true, true),
+                ObtenerPlantillaRequisitosPorIdQuery => new PlantillaRequisitosDto(Contrato, TipoPlantillaRequisitos.DeCentro, Contrato, true, Usuario,
+                [
+                    Req(0, OrigenRequisito.PropioTenant, EntidadRequisito.Trabajador, 12, 1), Req(1, OrigenRequisito.PropioTenant, EntidadRequisito.Trabajador, 24, 15),
+                    Req(2, OrigenRequisito.PropioTenant, EntidadRequisito.Empresa, 12, null), Req(3, OrigenRequisito.LegalN1, EntidadRequisito.Trabajador, 12, null),
+                    Req(4, OrigenRequisito.ExigenciaN3, EntidadRequisito.VehiculoOMaquina, 1, null),
+                ], PuedeEditar: true),
                 ObtenerColaValidacionInboundQuery => Cola.Where(d => !_resueltos.Contains(d.DocumentoOrigenId)).ToList(),
                 _ => typeof(TResponse) == typeof(Result<int>) ? Result.Exito(0)
                     : typeof(TResponse) == typeof(Result<Guid>) ? Result.Exito(Guid.NewGuid())
@@ -123,6 +144,13 @@ public static class ArnesVisor
             };
             return Task.FromResult((TResponse)respuesta!);
         }
+
+        private static readonly List<TipoDocumentoListaDto> Tipos = [.. new[] { "Certificado de aptitud médica", "Formación PRL del puesto", "Seguro de responsabilidad civil", "Entrega de EPI", "Inspección técnica del vehículo" }
+            .Select((nombre, i) => new TipoDocumentoListaDto(Guid.Parse($"00000000-0000-0000-0000-0000000000e{i}"), nombre, null, false, 0, AmbitoAplicacion.Trabajador, RequisitoDocumental.No, NaturalezaJuridica.RequisitoCliente, null, null, null, null, false, false, false, default, []))];
+
+        private static RequisitoPlantillaDto Req(int n, OrigenRequisito origen, EntidadRequisito entidad, int meses, int? tolerancia) =>
+            new(Guid.Parse($"00000000-0000-0000-0000-0000000000b{n}"), Tipos[n].Id, null, entidad, origen, ModoVigenciaRequisito.Fija, meses, tolerancia, true,
+                n == 0 ? "Apto para trabajos en altura." : null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec, true);
 
         private ContenidoArchivoInboundDto? Archivo(Guid id) => id.ToString()[^1] switch
         {
