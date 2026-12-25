@@ -122,6 +122,15 @@ public partial class Empresas : CaeManager.Web.Components.PaginaInteractiva, IDi
 
     private readonly HashSet<Guid> _seleccionados = [];
 
+    private CaeManager.Web.Components.Seleccion.AccionDeListado? _accionDeSeleccion;
+
+    /// <summary>La acción registrada sobre lo marcado: si la lista se recarga mientras se prepara, no se abre.</summary>
+    private Task AbrirAccionDeSeleccionAsync()
+    {
+        var carga = _cargaVigente;
+        return _accionDeSeleccion?.AbrirAsync(_seleccionados, () => EsVigente(carga)) ?? Task.CompletedTask;
+    }
+
     /// <summary>
     /// Los checkboxes de fila solo se pintan con esto activo (Centro 360,
     /// Project-Hydra-Negocio/tecnico/docs/ux-audit/PLAN-EJECUCION-UX.md § 0.9) — son ruido permanente para una acción
