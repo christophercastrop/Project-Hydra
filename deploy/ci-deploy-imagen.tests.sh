@@ -220,9 +220,11 @@ echo "OK: con una etiqueta main se sigue trayendo la rama"
 # Los pasos REALES del job `imagen`, extraídos de deploy.yml y ejecutados tal
 # cual; solo se sustituye la dirección de GitHub por el remoto de prueba.
 FICHERO_WORKFLOW="$DIR_GUION/../.github/workflows/deploy.yml"
+# awk lee la entrada entera (`fin`, no `exit`): si sale antes, `tr` puede recibir
+# SIGPIPE y, con pipefail, tumbar el guion con 141 según la carga de la máquina.
 paso_de_deploy() {
     tr -d '\r' < "$FICHERO_WORKFLOW" | awk -v n="      - name: $1" '
-        $0==n{en=1;next} en&&/^      - name: /{exit} en&&/^        run: \|$/{r=1;next} en&&r{sub(/^          /,"");print}'
+        fin{next} $0==n{en=1;next} en&&/^      - name: /{fin=1;next} en&&/^        run: \|$/{r=1;next} en&&r{sub(/^          /,"");print}'
 }
 git -C "$REMOTO_F" config uploadpack.allowFilter true
 P_MAIN="$(paso_de_deploy "Comprobar que el commit está en main")"
