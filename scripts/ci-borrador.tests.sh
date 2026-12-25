@@ -70,11 +70,18 @@ for paso in "Informe de cobertura" "Informe de cobertura por capas y por zona de
 done
 igual "«Build, format y tests» no salta ningún otro paso en borrador" 3 "$(literal "$(job "$TEXTO_CI" build-and-test)" 'pull_request.draft != true')"
 
-echo "=== Ningún obligatorio puede saltarse ==="
+echo "=== Ningún obligatorio puede saltarse ni tolerar un rojo ==="
+# tolerados TEXTO_DEL_JOB -> los pasos con continue-on-error, en orden y separados por «|»
+tolerados() {
+  awk '/^      - /{p=$0; sub(/^      - (name: )?/, "", p)} /^    steps:/{s=1}
+       /^ *(- )?["\047]?continue-on-error["\047]? *:/{l = l (l=="" ? "" : "|") (s ? p : "el job entero")} END{print l}' <<< "$1"
+}
 # Los ocho de la regla de main (2026-12-24). Si uno pasa a tener `if:` o `needs:`
 # a nivel de job sin `always()`, puede quedar saltado, que GitHub da por bueno.
+# obligatorio WORKFLOW ID NOMBRE siempre|libre [PASOS_TOLERADOS]
 obligatorio() {
   local texto; texto="$(job "$1" "$2")"
+  igual "$2 solo tolera en rojo los pasos previstos" "${5:-}" "$(tolerados "$texto")"
   igual "$2 es «$3»" 1 "$(grep -cxF "    name: $3" <<< "$texto" || true)"
   if [[ "$4" == siempre ]]; then
     igual "$2 corre siempre, aunque falle lo anterior" 1 "$(cuenta "$texto" '^    if: (always\(\)|\$\{\{ always\(\) \}\})$')"
@@ -84,14 +91,31 @@ obligatorio() {
     igual "$2 no salta ningún paso en borrador" 0 "$(literal "$texto" 'pull_request.draft != true')"
   fi
 }
-obligatorio "$TEXTO_CI" build-and-test "Build, format y tests" siempre
+obligatorio "$TEXTO_CI" build-and-test "Build, format y tests" siempre "Informe de cobertura|Informe de cobertura por capas y por zona de riesgo (REC-210)"
 obligatorio "$TEXTO_CI" migraciones-pendientes "Detectar migraciones EF olvidadas" libre
-obligatorio "$TEXTO_CI" docker-build "Build de la imagen de despliegue" libre
+obligatorio "$TEXTO_CI" docker-build "Build de la imagen de despliegue" libre "Construir imagen Docker|Construir imagen Docker (segundo intento, espejo de reserva)"
 obligatorio "$TEXTO_CI" gitleaks "Escaneo de secretos (gitleaks)" libre
 obligatorio "$TEXTO_CI" deploy-script-tests "Prueba de mutación — SHA determinista en el despliegue" libre
 obligatorio "$TEXTO_CI" licencias-dependencias "Licencias de dependencias" libre
 obligatorio "$TEXTO_CI" paquetes-vulnerables "Paquetes NuGet vulnerables" libre
 obligatorio "$TEXTO_SEG" codeql-resultado "CodeQL (resultado)" siempre
+
+# El paso que decide el resultado, con todas sus claves: un `if:` o cualquier otra
+# que se le añada cambia la lista. La última línea también se fija, porque en YAML una
+# más sangrada seguiría la orden.
+# decide TEXTO ID PASO CLAVES ÚLTIMA_LÍNEA
+decide() {
+  local paso
+  paso="$(job "$1" "$2" | awk -v n="      - name: $3" '$0 == n {d=1; print; next} d && /^      - / {exit} d && NF')"
+  igual "$2: el paso que decide no lleva más claves que las suyas" "$4" "$(grep -E '^        [^ ]' <<< "$paso" | sed -E 's/^ +([^:]*):.*/\1/' | paste -sd' ' -)"
+  igual "$2: el paso que decide acaba donde debe" "$5" "$(tail -n 1 <<< "$paso")"
+}
+decide "$TEXTO_CI" build-and-test "Exigir que las dependencias hayan pasado" "id env run" "        run: bash scripts/ci-exigir-dependencias.sh"
+decide "$TEXTO_CI" e2e-tests "Exigir que los bloques de E2E terminaron como deben" "id env run" "        run: bash scripts/ci-exigir-dependencias.sh"
+# La imagen tolera sus dos builds: este paso es el que convierte el doble fallo en rojo.
+decide "$TEXTO_CI" docker-build "Fallar si los dos intentos del build fallaron" "if run" "          exit 1"
+igual "docker-build: el doble fallo del build es rojo" 1 "$(grep -cxF "        if: steps.construir-imagen.outcome == 'failure' && steps.construir-imagen-reintento.outcome != 'success'" <<< "$(job "$TEXTO_CI" docker-build)" || true)"
+decide "$TEXTO_SEG" codeql-resultado "Comprobar zizmor y la matriz de CodeQL" "env run" "          exit 1"
 
 echo "=== Fuera de una PR en borrador, nada cambia ==="
 # En un push `github.event.pull_request` no existe: la expresión vale null, y

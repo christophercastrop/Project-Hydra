@@ -1138,7 +1138,8 @@ jobs:
     # Fuera del grupo de fusion se admite que integracion o E2E esten
     # «skipped» SOLO si el job `alcance` termino en success con la salida de
     # ese job en `false`, es decir, si lo salto a proposito (ver el bloque
-    # ALCANCE mas arriba). Los E2E estan en `needs` como segunda barrera.
+    # ALCANCE mas arriba). Los E2E no son obligatorios en main por si mismos:
+    # que esten en este `needs` es lo unico que bloquea la fusion por ellos.
     # `e2e-tests` es desde el reparto en bloques un agregador que corre
     # siempre y aplica el mismo en su primer paso: aqui llega `success` tanto
     # si los bloques corrieron como si se saltaron con permiso, y cualquier

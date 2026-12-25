@@ -259,7 +259,7 @@ done
 contrato "los tres jobs pesados dependen de alcance y de la compilación compartida" 3 "$(grep -cE '^    needs: \[alcance, compilacion-compartida\]$' <<< "$yml" || true)"
 contrato "los tres jobs pesados descargan el artefacto por la salida de la compilación, no por su propio run_attempt, en sus dos intentos" 6 "$(cuenta '          name: ${{ needs.compilacion-compartida.outputs.artefacto }}')"
 
-# Agregador de los bloques de E2E: conserva el nombre del check obligatorio.
+# Agregador de los bloques de E2E. No es obligatorio en main: lo exige «Build, format y tests».
 e2e_agregador="$(sed -n '/^  e2e-tests:$/,/^    steps:$/p' <<< "$yml")"
 contrato "un único job se llama «Tests E2E (Playwright)»" 1 "$(grep -cE '^    name: Tests E2E \(Playwright\)$' <<< "$yml" || true)"
 contrato "ese nombre es el del job e2e-tests" 1 "$(grep -cE '^    name: Tests E2E \(Playwright\)$' <<< "$e2e_agregador" || true)"
