@@ -61,6 +61,9 @@ public partial class RegistrosSinExcepcionTests
     [InlineData("logger.LogError(ex.GetBaseException(), \"x\");", 1)]
     [InlineData("logger.LogError(ex, Plantilla, id);", 1)]
     [InlineData("logger.Log(LogLevel.Error, ex, \"x\");", 1)]
+    [InlineData("logger.Log(grave ? LogLevel.Error : LogLevel.Warning,\n    ex, \"x\");", 1)]
+    [InlineData("logger.Log(Nivel(codigo), ex, \"x\");", 1)]
+    [InlineData("logger.Log(grave ? LogLevel.Error : LogLevel.Warning, \"x {Diagnostico}\", DiagnosticoExcepcion.Describir(ex));", 0)]
     [InlineData("logger.LogWarning(plantilla, id);", 0)]
     [InlineData("logger.LogError(\"x {Diagnostico}\", DiagnosticoExcepcion.Describir(ex));", 0)]
     [InlineData("logger.LogInformation(EventoDatosCompletos, \"x\");", 0)]
@@ -73,7 +76,7 @@ public partial class RegistrosSinExcepcionTests
     // identificador o miembro en primera posición (o tras el nivel, en Log) es la excepción si le sigue un texto, y
     // también si le sigue un nombre cuando empieza en minúscula.
     [GeneratedRegex("""
-        \.Log(?:(?:Trace|Debug|Information|Warning|Error|Critical)\(\s*|\(\s*[\w.]+\s*,\s*)(?:exception:\s*)?(?!Evento[A-Z]|plantilla\b|mensaje\b)(?:[A-Za-z_]\w*(?:\.\w+(?:\(\))?)*\s*,\s*[$@"]|[a-z_]\w*(?:\.\w+(?:\(\))?)*\s*,\s*[A-Za-z_])
+        \.Log(?:(?:Trace|Debug|Information|Warning|Error|Critical)\(\s*|\(\s*[^,;]+,\s*)(?:exception:\s*)?(?!Evento[A-Z]|plantilla\b|mensaje\b)(?:[A-Za-z_]\w*(?:\.\w+(?:\(\))?)*\s*,\s*[$@"]|[a-z_]\w*(?:\.\w+(?:\(\))?)*\s*,\s*[A-Za-z_])
         """)]
     private static partial Regex LlamadaConExcepcion();
 }

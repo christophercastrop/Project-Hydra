@@ -190,7 +190,7 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
     private static readonly Dictionary<Type, HashSet<string>> PropiedadesSensiblesPorTipo = new()
     {
         [typeof(CanalGestionDocumental)] =
-            [nameof(CanalGestionDocumental.Usuario), nameof(CanalGestionDocumental.Contrasena), nameof(CanalGestionDocumental.EmailsDestinatarios)],
+            [nameof(CanalGestionDocumental.Usuario), nameof(CanalGestionDocumental.Contrasena), nameof(CanalGestionDocumental.EmailsDestinatarios), nameof(CanalGestionDocumental.NombreContacto)],
         [typeof(CredencialAccesoEmpresa)] = [nameof(CredencialAccesoEmpresa.Usuario), nameof(CredencialAccesoEmpresa.Contrasena)],
         [typeof(CredencialAccesoSubcontrata)] = [nameof(CredencialAccesoSubcontrata.Usuario), nameof(CredencialAccesoSubcontrata.Contrasena)],
         [typeof(AccesoPlataformaCaeEmpresa)] = [nameof(AccesoPlataformaCaeEmpresa.Usuario), nameof(AccesoPlataformaCaeEmpresa.Contrasena)],

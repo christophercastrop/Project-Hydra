@@ -47,7 +47,7 @@ public class AuditoriaDeComunicacionesEnmascaraContenidoTests
         { nameof(ContactoAgenda), [nameof(ContactoAgenda.Nombre), nameof(ContactoAgenda.Email), nameof(ContactoAgenda.Telefono), nameof(ContactoAgenda.Notas)] },
         { nameof(DeteccionTrabajador), [nameof(DeteccionTrabajador.Nombre), nameof(DeteccionTrabajador.Apellidos), nameof(DeteccionTrabajador.Dni)] },
         { nameof(ReclamacionDocumental), [nameof(ReclamacionDocumental.DestinatarioEmail)] },
-        { nameof(CanalGestionDocumental), [nameof(CanalGestionDocumental.EmailsDestinatarios)] },
+        { nameof(CanalGestionDocumental), [nameof(CanalGestionDocumental.EmailsDestinatarios), nameof(CanalGestionDocumental.NombreContacto)] },
     };
 
     [Theory]
@@ -130,7 +130,7 @@ public class AuditoriaDeComunicacionesEnmascaraContenidoTests
         nameof(ReclamacionDocumental) => ReclamacionDocumental.ParaCliente(
             Guid.NewGuid(), Guid.NewGuid(), "marca-de-contenido@ejemplo.com", DateTime.UtcNow, [Guid.NewGuid()]),
         nameof(CanalGestionDocumental) => CanalGestionDocumental.PorEmail(
-            Guid.NewGuid(), "Entrega de documentación", "marca-de-contenido@ejemplo.com", nombreContacto: null),
+            Guid.NewGuid(), "Entrega de documentación", "marca-de-contenido@ejemplo.com", nombreContacto: Marca),
         _ => throw new ArgumentOutOfRangeException(nameof(tipo), tipo, null),
     };
 
