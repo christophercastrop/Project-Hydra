@@ -18,6 +18,8 @@ namespace CaeManager.Application.Tests.Retencion;
 public class AutoridadPurgaRetencionTests
 {
     private static readonly DateOnly Hoy = DiaDeNegocio.Hoy();
+    private static readonly IOptions<RetencionDatosOptions> PoliticaActiva =
+        Options.Create(new RetencionDatosOptions { Activa = true });
 
     public static TheoryData<string?> RolesSinPermiso() =>
         new() { "GestorCae", "DireccionCae", "CoordinadorCae", "Consulta", "Cliente", null };
@@ -27,9 +29,8 @@ public class AutoridadPurgaRetencionTests
     public async Task Quien_no_es_Administrador_no_busca_diagnostica_ni_ejecuta(string? rol)
     {
         var usuario = new UsuarioConRolEfectivo(rol);
-        var activa = Options.Create(new RetencionDatosOptions { Activa = true });
 
-        (await new BuscarDatosPurgablesCommandHandler(null!, activa, usuario).Handle(new BuscarDatosPurgablesCommand(), default))
+        (await new BuscarDatosPurgablesCommandHandler(null!, PoliticaActiva, usuario).Handle(new BuscarDatosPurgablesCommand(), default))
             .Error.Should().Be(AutoridadPurgaRetencion.SoloAdministrador);
         (await new DiagnosticarDatosPurgablesCommandHandler(null!, usuario).Handle(new DiagnosticarDatosPurgablesCommand(), default))
             .Error.Should().Be(AutoridadPurgaRetencion.SoloAdministrador);
@@ -50,7 +51,7 @@ public class AutoridadPurgaRetencionTests
         [
             await new MarcarTenantAvisadoCommandHandler(repositorio, usuario, unidad)
                 .Handle(new MarcarTenantAvisadoCommand(solicitud.Id), default),
-            await new ProgramarPurgaCommandHandler(repositorio, usuario, unidad)
+            await new ProgramarPurgaCommandHandler(repositorio, PoliticaActiva, usuario, unidad)
                 .Handle(new ProgramarPurgaCommand(solicitud.Id, Hoy), default),
             await new CancelarPurgaCommandHandler(repositorio, usuario, unidad)
                 .Handle(new CancelarPurgaCommand(solicitud.Id, "Se conserva"), default),
@@ -73,7 +74,7 @@ public class AutoridadPurgaRetencionTests
             .Handle(new MarcarTenantAvisadoCommand(solicitud.Id), default)).EsExitoso.Should().BeTrue();
         solicitud.Estado.Should().Be(EstadoSolicitudPurga.TenantAvisado);
 
-        (await new ProgramarPurgaCommandHandler(repositorio, usuario, unidad)
+        (await new ProgramarPurgaCommandHandler(repositorio, PoliticaActiva, usuario, unidad)
             .Handle(new ProgramarPurgaCommand(solicitud.Id, Hoy), default)).EsExitoso.Should().BeTrue();
         solicitud.Estado.Should().Be(EstadoSolicitudPurga.Programada);
 

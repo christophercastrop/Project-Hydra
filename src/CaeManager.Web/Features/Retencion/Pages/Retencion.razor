@@ -4,6 +4,7 @@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.Administrador)]
 @inherits CaeManager.Web.Components.PaginaIntegrableConfiguracionBase
+@using CaeManager.Application.Retencion
 @using CaeManager.Domain.Retencion
 
 <LimiteDeErrores Pagina="this">
@@ -53,7 +54,7 @@
             <p class="aviso-politica-retencion-texto">
                 La política de retención se fija en la configuración del despliegue, no desde ninguna pantalla.
                 Mientras esté desactivada no se puede crear ninguna propuesta, y por eso el botón de buscar está
-                deshabilitado.
+                deshabilitado; las que ya existan no se pueden autorizar ni ejecutar, solo descartar.
             </p>
 
             <div class="diagnostico-retencion">
@@ -114,6 +115,16 @@
     {
         <AtajosListaTeclado OnAtajo="ManejarAtajoAsync" />
 
+        @* Con la política apagada ya lo dice el aviso de arriba. *@
+        @if (HayAbiertasCon(PoliticaPurgaVigente.TrabajadoresSinPlazo))
+        {
+            <p class="aviso-purga">@Textos["PropuestasDeTrabajadoresSinPlazo"]</p>
+        }
+        @if (HayAbiertasCon(PoliticaPurgaVigente.PlazoDeTrabajadoresAlargado))
+        {
+            <p class="aviso-purga">@Textos["PropuestasDeTrabajadoresPlazoAlargado"]</p>
+        }
+
         <TarjetaListado>
                     <Contenido>
 <table class="tabla-datos">
@@ -152,7 +163,7 @@
                                 @if (!solicitud.EstaResuelta && solicitud.Estado != EstadoSolicitudPurga.Programada)
                                 {
                                     <Boton Tamano="TamanoBoton.Pequeno" Variante="VarianteBoton.Secundario"
-                                           OnClick="() => AbrirProgramar(solicitud)">
+                                           Deshabilitado="!PuedeAvanzar(solicitud)" OnClick="() => AbrirProgramar(solicitud)">
                                         Autorizar
                                     </Boton>
                                 }
@@ -160,7 +171,7 @@
                                 @if (solicitud.PuedeEjecutarseHoy)
                                 {
                                     <Boton Tamano="TamanoBoton.Pequeno" Variante="VarianteBoton.Destructivo"
-                                           OnClick="() => AbrirEjecutar(solicitud)">
+                                           Deshabilitado="!PuedeAvanzar(solicitud)" OnClick="() => AbrirEjecutar(solicitud)">
                                         Ejecutar ahora
                                     </Boton>
                                 }

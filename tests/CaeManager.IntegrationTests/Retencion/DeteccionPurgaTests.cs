@@ -2,11 +2,13 @@
 using CaeManager.Application.Retencion;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Retencion;
 using CaeManager.Domain.Trabajadores;
+using CaeManager.Domain.Visitas;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Repositories;
@@ -152,6 +154,52 @@ public class DeteccionPurgaTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Un_trabajador_contratado_no_se_propone_aunque_terminaran_todas_sus_Asignaciones()
+    {
+        await SembrarTrabajadorAsync(fechaBaja: _hoy.AddYears(-CincoAnios).AddDays(-1), deBajaEnLaEmpresa: false);
+
+        await using var contexto = CrearContexto();
+
+        (await CrearServicio(contexto).DetectarAsync(_hoy)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Un_trabajador_nunca_asignado_se_propone_desde_su_baja_en_la_Empresa()
+    {
+        await SembrarTrabajadorAsync(fechaBaja: _hoy.AddYears(-CincoAnios), conAsignacion: false);
+        await SembrarTrabajadorAsync(fechaBaja: _hoy.AddYears(-CincoAnios).AddDays(1), conAsignacion: false, dni: "87654321X");
+
+        await using var contexto = CrearContexto();
+        await CrearServicio(contexto).DetectarAsync(_hoy);
+
+        var solicitud = await contexto.SolicitudesPurga
+            .SingleAsync(s => s.TipoDato == TipoDatoPurgable.TrabajadoresDadosDeBaja);
+
+        solicitud.RegistrosAfectados.Should().Be(1, "solo uno tiene los cinco años cumplidos");
+    }
+
+    /// <summary>
+    /// La última Visita no cancelada retrasa el plazo, con la traducción a SQL real. La cancelada y la que está en la
+    /// papelera no cuentan, aunque la consulta ignore los filtros globales para alcanzar a los Trabajadores de la papelera.
+    /// </summary>
+    [Fact]
+    public async Task Solo_retrasa_la_propuesta_una_Visita_vigente_que_termina_despues_del_corte()
+    {
+        var cese = _hoy.AddYears(-CincoAnios - 1);
+        var corte = _hoy.AddYears(-CincoAnios);
+        await SembrarVisitaAsync(await SembrarTrabajadorAsync(cese, dni: "AB1234501"), corte);
+        await SembrarVisitaAsync(await SembrarTrabajadorAsync(cese, dni: "AB1234502"), corte.AddDays(1));
+        await SembrarVisitaAsync(await SembrarTrabajadorAsync(cese, dni: "AB1234503"), corte.AddDays(1), v => v.Cancelar(DateTime.UtcNow, null));
+        await SembrarVisitaAsync(await SembrarTrabajadorAsync(cese, dni: "AB1234504"), corte.AddDays(1), v => v.MarcarComoEliminado(Guid.NewGuid()));
+        await SembrarVisitaAsync(await SembrarTrabajadorAsync(cese, dni: "AB1234505"), _hoy.AddMonths(1));
+
+        await using var contexto = CrearContexto();
+
+        (await CrearServicio(contexto).DiagnosticarAsync(_hoy)).TrabajadoresPurgables
+            .Should().Be(3, "solo retrasan el plazo la Visita que termina un día después del corte y la futura");
+    }
+
+    [Fact]
     public async Task Un_trabajador_todavia_de_alta_nunca_se_propone()
     {
         // Mientras dure la relación no hay hito del que contar.
@@ -170,11 +218,14 @@ public class DeteccionPurgaTests : IAsyncLifetime
     /// de retención — un trabajador dado de baja Y eliminado lógicamente (el
     /// caso más claro de "ya no hay relación") no entraba nunca en la purga.
     /// Decisión confirmada por el propietario: las filas EstaEliminado sí
-    /// deben purgarse.
+    /// deben purgarse. El plazo cuenta desde la fecha más tardía, que aquí es
+    /// el envío a la papelera, de hoy: se detecta primero en un día que lo deja
+    /// fuera del corte y después en uno que lo deja dentro.
     /// </summary>
     [Fact]
     public async Task Un_trabajador_de_baja_y_eliminado_logicamente_tambien_se_propone()
     {
+        var dentroDelCorte = DiaDeNegocio.Hoy().AddYears(CincoAnios).AddDays(1);
         var trabajadorId = await SembrarTrabajadorAsync(fechaBaja: _hoy.AddYears(-CincoAnios).AddDays(-1));
 
         await using (var contextoEliminar = CrearContexto())
@@ -185,7 +236,9 @@ public class DeteccionPurgaTests : IAsyncLifetime
         }
 
         await using var contexto = CrearContexto();
-        await CrearServicio(contexto).DetectarAsync(_hoy);
+        (await CrearServicio(contexto).DetectarAsync(dentroDelCorte.AddDays(-3)))
+            .Should().Be(0, "la baja cumplió los cinco años, pero el envío a la papelera todavía no");
+        await CrearServicio(contexto).DetectarAsync(dentroDelCorte);
 
         var solicitud = await contexto.SolicitudesPurga
             .SingleAsync(s => s.TipoDato == TipoDatoPurgable.TrabajadoresDadosDeBaja);
@@ -214,15 +267,19 @@ public class DeteccionPurgaTests : IAsyncLifetime
         solicitud.RegistrosAfectados.Should().Be(1);
     }
 
-    [Fact]
-    public async Task Sin_plazo_configurado_no_se_purga_ningun_trabajador()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task Sin_plazo_configurado_no_se_purga_ningun_trabajador(int? aniosTrabajadores)
     {
         // Null desactiva la categoría sin tocar la de documentos: es la
-        // salvaguarda para datos de salud si la revisión legal lo pide.
+        // salvaguarda para datos de salud si la revisión legal lo pide. Un
+        // cero o un negativo no es un plazo: se trata igual.
         await SembrarTrabajadorAsync(fechaBaja: _hoy.AddYears(-20));
 
         await using var contexto = CrearContexto();
-        await CrearServicio(contexto, aniosTrabajadores: null).DetectarAsync(_hoy);
+        await CrearServicio(contexto, aniosTrabajadores).DetectarAsync(_hoy);
 
         (await contexto.SolicitudesPurga.CountAsync(s => s.TipoDato == TipoDatoPurgable.TrabajadoresDadosDeBaja))
             .Should().Be(0);
@@ -266,8 +323,10 @@ public class DeteccionPurgaTests : IAsyncLifetime
         resultado.Total.Should().Be(0);
     }
 
-    [Fact]
-    public async Task Diagnosticar_respeta_el_plazo_de_trabajadores_desactivado()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    public async Task Diagnosticar_respeta_el_plazo_de_trabajadores_desactivado(int? aniosTrabajadores)
     {
         // Mismo criterio que Sin_plazo_configurado_no_se_purga_ningun_trabajador,
         // aplicado al diagnóstico: null sigue significando "esta categoría no
@@ -275,7 +334,7 @@ public class DeteccionPurgaTests : IAsyncLifetime
         await SembrarTrabajadorAsync(fechaBaja: _hoy.AddYears(-20));
 
         await using var contexto = CrearContexto();
-        var resultado = await CrearServicio(contexto, aniosTrabajadores: null).DiagnosticarAsync(_hoy);
+        var resultado = await CrearServicio(contexto, aniosTrabajadores).DiagnosticarAsync(_hoy);
 
         resultado.TrabajadoresPurgables.Should().Be(0);
     }
@@ -436,16 +495,21 @@ public class DeteccionPurgaTests : IAsyncLifetime
         return documento.Id;
     }
 
-    private async Task<Guid> SembrarTrabajadorAsync(DateOnly? fechaBaja)
+    /// <summary>Con <paramref name="fechaBaja"/>, ese día terminan su Asignación y, salvo que se diga, su relación con la Empresa.</summary>
+    private async Task<Guid> SembrarTrabajadorAsync(
+        DateOnly? fechaBaja, bool deBajaEnLaEmpresa = true, bool conAsignacion = true, string dni = "12345678Z")
     {
         await using var contexto = CrearContexto();
 
         var empresaId = await contexto.Empresas.Select(e => e.Id).FirstAsync();
         var trabajador = Trabajador.DeEmpresa(
-            empresaId, "Manuel", "Moreno", "12345678Z", new DateOnly(1985, 1, 1), null, null, null);
+            empresaId, "Manuel", "Moreno", dni, new DateOnly(1985, 1, 1), null, null, null);
+        if (deBajaEnLaEmpresa)
+            trabajador.ActualizarFicha(null, null, new DateOnly(1985, 1, 1), null, null, null, fechaBaja, null, null, null, null);
 
         contexto.Trabajadores.Add(trabajador);
         await contexto.SaveChangesAsync();
+        if (!conAsignacion) return trabajador.Id;
 
         // El alta va antes que la baja, también cuando la baja es muy antigua.
         var fechaAlta = fechaBaja is { } b && b < _hoy.AddYears(-12) ? b.AddYears(-1) : _hoy.AddYears(-12);
@@ -458,9 +522,20 @@ public class DeteccionPurgaTests : IAsyncLifetime
         return trabajador.Id;
     }
 
+    private async Task SembrarVisitaAsync(Guid trabajadorId, DateOnly fechaFin, Action<Visita>? despues = null)
+    {
+        await using var contexto = CrearContexto();
+        var visita = new Visita(_centroId, fechaFin, fechaFin, null);
+        contexto.Visitas.Add(visita);
+        await contexto.SaveChangesAsync();
+        contexto.VisitasTrabajadores.Add(new VisitaTrabajador(visita.Id, trabajadorId));
+        despues?.Invoke(visita);
+        await contexto.SaveChangesAsync();
+    }
+
     private DeteccionPurgaService CrearServicio(
         CaeManagerDbContext contexto, int? aniosTrabajadores = CincoAnios, Guid? tenant = null) =>
-        new(contexto, contexto, contexto, contexto, contexto,
+        new(contexto, contexto, contexto, contexto, contexto, contexto,
             new SolicitudPurgaRepository(contexto),
             Options.Create(new RetencionDatosOptions
             {

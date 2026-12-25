@@ -144,6 +144,9 @@
   <data name="Rev_SoloConsulta" xml:space="preserve">
     <value>Con el rol Consulta puedes ver la revisión, pero no cambiarla.</value>
   </data>
+  <data name="AdjuntoSinDescargaPorRol" xml:space="preserve">
+    <value>Tu rol no permite descargarlo</value>
+  </data>
   <data name="Rev_Error" xml:space="preserve">
     <value>No se pudo completar. Comprueba el estado del adjunto.</value>
   </data>

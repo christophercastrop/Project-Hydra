@@ -693,6 +693,22 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         almacen.Eliminados.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task El_rechazo_por_la_fecha_de_emision_se_marca_para_pintarlo_junto_a_la_fecha_y_borra_el_PDF()
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var mediador = new MediadorDePrueba([fila], Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.EmisionDaDocumentoVencido));
+        var almacen = new AlmacenEnMemoria();
+
+        var respuesta = await Adaptador(mediador, almacen).SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
+
+        respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
+        respuesta.EnFechaEmision.Should().BeTrue();
+        respuesta.ListaObsoleta.Should().BeFalse();
+        respuesta.Mensaje.Should().NotBeNullOrWhiteSpace();
+        almacen.Eliminados.Should().ContainSingle();
+    }
+
     [Theory]
     [InlineData("RequerimientoTec.OriginalCambiado", true)]
     [InlineData("RequerimientoTec.RequisitoNoEncontrado", true)]
@@ -856,6 +872,8 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
 
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, fila.Id));
         cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent.Should().Contain("Formación en altura"));
+        // La pantalla abre en «Por gestionar» y la fila subida sale de ahí: se sigue en «Todos».
+        cut.FindAll("[role=tab]")[1].Click();
         FilaDe(cut, "Formación en altura").TextContent.Should().Contain("Pendiente de subir");
         if (lectura != EstadoLecturaTenantTce.Lee)
             cut.Find("[role=dialog]").TextContent.Should().Contain(mensaje);
@@ -865,6 +883,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
             InputFileContent.CreateFromText("sin firma", "incorrecto.pdf"),
             InputFileContent.CreateFromBinary(PdfDeUnaPagina(180), "reverso.pdf", contentType: "application/pdf"));
         cut.FindAll(".sub-campos input")[0].Input(Emision.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+        cut.Find("#sub-mismo-documento").Change(true);
         BotonDelDialogo(cut, "Subir documento").Click();
 
         cut.WaitForAssertion(() => cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("2 (incorrecto.pdf)"));
@@ -872,6 +891,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         mediador.Subidas.Should().BeEmpty();
         cut.FindAll(".sub-archivos li")[1].QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Quitar").Click();
         BotonDelDialogo(cut, "Mover después").Click();
+        cut.Find("#sub-mismo-documento").Change(true);
         BotonDelDialogo(cut, "Subir documento").Click();
 
         cut.WaitForAssertion(() => cut.Find(".sub-hecho").TextContent.Should().Contain(mensaje));
