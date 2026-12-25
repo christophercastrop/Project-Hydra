@@ -15,6 +15,7 @@
 @using CaeManager.Web.Features.Alertas.Recursos
 @using CaeManager.Web.Features.Bandeja.Components
 @using CaeManager.Web.Features.Documentos
+@using CaeManager.Web.Features.Documentos.Components
 @using CaeManager.Web.Recursos
 @using MediatR
 @using Microsoft.Extensions.Localization
@@ -382,6 +383,7 @@
                                             <td>@(alerta.CentroNombre ?? "—")</td>
                                             <td>
                                                 <TextoFechaCopiable Fecha="alerta.FechaVencimiento">@(alerta.FechaVencimiento?.ToString("dd/MM/yyyy") ?? "—")</TextoFechaCopiable>
+                                                <VencimientoEnCentros Adelanto="alerta.Adelanto" />
                                             </td>
                                             <td>
                                                 @if (alerta.DocumentoId is not null && alerta.ArchivoUrl is not null)

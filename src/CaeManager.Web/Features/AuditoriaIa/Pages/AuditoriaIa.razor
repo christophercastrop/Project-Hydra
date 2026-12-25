@@ -88,7 +88,7 @@
                         <th>Proveedor</th>
                         <th class="celda-numerica-auditoria-ia">Páginas</th>
                         <th class="celda-numerica-auditoria-ia">Confianza</th>
-                        <th class="celda-numerica-auditoria-ia">Coste OCR</th>
+                        <th class="celda-numerica-auditoria-ia">Coste de lectura</th>
                         <th class="celda-numerica-auditoria-ia">Coste extracción</th>
                         <th class="celda-numerica-auditoria-ia">Tiempo (ms)</th>
                         <th>Decisión humana</th>
@@ -166,7 +166,7 @@
                                                 <dd>@(registro.FechaDecisionUtc is { } fechaDecision ? FormatearFecha(fechaDecision) : "—")</dd>
                                             </div>
                                             <div class="detalle-auditoria-ia-dato">
-                                                <dt>Versión de pipeline</dt>
+                                                <dt>Versión del proceso</dt>
                                                 <dd>@registro.VersionPipeline</dd>
                                             </div>
                                             <div class="detalle-auditoria-ia-dato">

@@ -272,7 +272,7 @@ public class FacturacionOperadorPaginaTests : BunitContext
         detalle.Should().Contain("Extranjeros gestionados").And.Contain("40,00 € / extranjero").And.Contain("560 €");
         detalle.Should().Contain("Centros nuevos").And.Contain("25,00 € / Centro");
         detalle.Should().Contain("Obras nuevas").And.Contain("No se cobra");
-        detalle.Should().NotContain("Cliente empresarial nuevo");
+        detalle.Should().NotContain("Cliente nuevo").And.NotContain("Clientes nuevos");
         Texto(cut.Find(".fct-metricas")).Should().Contain("198 normales + 14 de extranjero");
     }
 
@@ -407,11 +407,11 @@ public class FacturacionOperadorPaginaTests : BunitContext
     {
         var (cut, _) = Renderizar(new Escenario());
 
-        var pestana = cut.FindAll("[role=tab]").Single(t => Texto(t).Contains("Por Cliente empresarial"));
+        var pestana = cut.FindAll("[role=tab]").Single(t => Texto(t).Contains("Por Cliente"));
         pestana.HasAttribute("disabled").Should().BeTrue();
         pestana.QuerySelector(".insignia-proximamente")!.TextContent.Should().Be("Próximamente", "la insignia común, no una píldora propia de la pantalla");
         pestana.QuerySelector(".fct-insignia").Should().BeNull();
-        System.Text.RegularExpressions.Regex.Replace(Texto(pestana), @"\s+", " ").Should().Be("Por Cliente empresarial Próximamente", "el nombre accesible lleva un espacio entre la etiqueta y la insignia");
+        System.Text.RegularExpressions.Regex.Replace(Texto(pestana), @"\s+", " ").Should().Be("Por Cliente Próximamente", "el nombre accesible lleva un espacio entre la etiqueta y la insignia");
         cut.FindAll("[role=tab]").Count(t => t.QuerySelector(".insignia-proximamente") is not null).Should().Be(1);
         pestana.GetAttribute("title").Should().NotBeNullOrWhiteSpace("el texto de ayuda dice qué hará la función");
     }

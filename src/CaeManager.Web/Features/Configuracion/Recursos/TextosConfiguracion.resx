@@ -307,7 +307,7 @@
     <value>Presupuesto de IA</value>
   </data>
   <data name="PresupuestoDescripcion" xml:space="preserve">
-    <value>Límite blando (no bloqueante) de gasto estimado en IA documental por mes natural. Superarlo no detiene ni degrada nada: solo enciende un aviso en el Dashboard Ejecutivo para que el operador lo vea antes de que aparezca en la factura. Déjalo en blanco para desactivar el aviso.</value>
+    <value>Límite blando (no bloqueante) de gasto estimado en IA documental por mes natural. Superarlo no detiene ni degrada nada: solo enciende un aviso en el Dashboard Ejecutivo para que lo veas antes de que aparezca en la factura. Déjalo en blanco para desactivar el aviso.</value>
   </data>
   <data name="PresupuestoMensualEtiqueta" xml:space="preserve">
     <value>Presupuesto mensual (USD)</value>

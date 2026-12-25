@@ -6,9 +6,11 @@ using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Application.Tests.Proyectos;
+using CaeManager.Application.Tests.Reportes;
 using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadores;
 using CaeManager.Application.Vehiculos;
+using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
@@ -35,6 +37,7 @@ public class PaletaDatosDeSujetoTests
     private readonly DocumentosQueryContextFalso _documentos = new();
     private readonly TiposDocumentoQueryContextFalso _tipos = new();
     private readonly ProyectosQueryContextFalso _proyectos = new();
+    private readonly AsignacionesQueryContextFalso _asignaciones = new();
     private readonly MediatorFalso _mediador = new();
     private readonly Guid _empresaId = Guid.NewGuid();
     private int _siguienteDni = 10_000_000;
@@ -156,7 +159,7 @@ public class PaletaDatosDeSujetoTests
     }
 
     private ContarVencenEstaSemanaDeEmpresaQueryHandler Contador(IAlcanceDatosService alcance) =>
-        new(_documentos, _trabajadores, _proyectos, alcance);
+        new(_documentos, _trabajadores, _proyectos, _tipos, _asignaciones, _centros, alcance);
 
     [Fact]
     public async Task Vencen_esta_semana_cuenta_de_hoy_al_domingo_la_empresa_y_sus_trabajadores_en_cartera()
@@ -277,6 +280,43 @@ public class PaletaDatosDeSujetoTests
         resultado.Empresas.Should().HaveCount(5);
         resultado.ListadoVerMasEmpresas.Should().Be("empresas");
         resultado.Empresas.Should().OnlyContain(e => e.UrlDestino.StartsWith("/empresas?q="));
+    }
+
+    /// <summary>
+    /// La semana cuenta también lo que vence por la periodicidad de un Centro de Trabajo visible, y cada documento una vez aunque
+    /// venza esta semana por las dos fechas o en dos Centros.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 365, true, 1)]   // Solo por el Centro.
+    [InlineData(0, 0, true, 1)]     // El mismo día por las dos.
+    [InlineData(-1, 0, true, 1)]    // En el Centro ya venció, pero por su fecha vence hoy: ningún aviso desaparece.
+    [InlineData(-1, 365, true, 0)]  // En el Centro ya venció: no «vence».
+    [InlineData(0, 365, false, 0)]  // El Centro no se ve.
+    public async Task Vencen_esta_semana_cuenta_una_vez_lo_que_adelanta_un_Centro_visible(
+        int diasEnElCentro, int diasDelDocumento, bool centroVisible, int esperados)
+    {
+        const int meses = 48; // Cuatro años justos: devuelve siempre el mismo día.
+        var hoy = DiaDeNegocio.Hoy();
+        var tipo = new TipoDocumento("Formación PRL", 12, true, 1, AmbitoAplicacion.Trabajador);
+        _tipos.ListaTiposDocumento.Add(tipo);
+        var trabajador = Trabajador.DeEmpresa(_empresaId, "Ana", "Garcia", OtroDni());
+        _trabajadores.ListaTrabajadores.Add(trabajador);
+        var centros = new[] { "Planta Norte", "Planta Sur" }.Select(n => new Centro(Guid.NewGuid(), _empresaId, n)).ToList();
+        foreach (var centro in centros)
+        {
+            _centros.ListaCentros.Add(centro);
+            _asignaciones.ListaAsignaciones.Add(new Asignacion(trabajador.Id, centro.Id, hoy.AddMonths(-6)));
+            _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(tipo.Id, centro.Id, periodicidadEspecialMeses: meses));
+        }
+        _documentos.ListaDocumentos.Add(Documento.DeTrabajador(trabajador.Id, tipo.Id,
+            hoy.AddDays(diasEnElCentro).AddMonths(-meses), VigenciaDocumento.VenceEl(hoy.AddDays(diasDelDocumento))));
+
+        var recuento = await Contador(new AlcanceDatosServiceFalso(
+                tieneAccesoTotal: false, empresaIdsVisibles: [_empresaId], trabajadorIdsVisibles: [trabajador.Id],
+                centroIdsVisibles: centroVisible ? [.. centros.Select(c => c.Id)] : []))
+            .Handle(new ContarVencenEstaSemanaDeEmpresaQuery(_empresaId), CancellationToken.None);
+
+        recuento.Should().Be(esperados);
     }
 
     private Documento VenceHoy(Guid trabajadorId) => Documento.DeTrabajador(

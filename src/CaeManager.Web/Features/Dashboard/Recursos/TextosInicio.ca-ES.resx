@@ -132,4 +132,10 @@
   <data name="PendientesSinComprobar" xml:space="preserve">
     <value>No s’han pogut comprovar tots els teus pendents.</value>
   </data>
+  <data name="ErrorCargaTitulo" xml:space="preserve">
+    <value>No hem pogut carregar el tauler</value>
+  </data>
+  <data name="ErrorCargaDescripcion" xml:space="preserve">
+    <value>Torna-ho a provar d'aquí a uns segons.</value>
+  </data>
 </root>
