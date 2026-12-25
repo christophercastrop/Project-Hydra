@@ -344,7 +344,7 @@ public class VencimientosMesReclamableTests
     }
 
     [Fact]
-    public async Task El_estado_es_el_del_dia_en_el_Centro_y_la_reclamacion_sigue_mirando_la_fecha_propia()
+    public async Task El_estado_y_la_reclamacion_usan_la_fecha_del_Centro()
     {
         QueVenceEnElCentro(Hoy, VigenciaDocumento.VenceEl(Hoy.AddYears(1)));
 
@@ -352,7 +352,7 @@ public class VencimientosMesReclamableTests
 
         fila.FechaVencimiento.Should().Be(Hoy);
         fila.Estado.Should().Be(EstadoDocumento.Urgente);
-        fila.Reclamable.Should().BeFalse();
+        fila.Reclamable.Should().BeTrue();
     }
 
     [Fact]

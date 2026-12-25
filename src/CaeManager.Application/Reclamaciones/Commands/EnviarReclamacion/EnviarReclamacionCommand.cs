@@ -42,9 +42,8 @@ namespace CaeManager.Application.Reclamaciones.Commands.EnviarReclamacion;
 /// revalida contra el alcance real y no contra lo que la UI ofreció.
 /// </summary>
 /// <param name="CentroId">
-/// Acota la resolución de destinatarios a la agenda de ese Centro antes de caer
-/// a la del Cliente — lo rellena el disparo desde Centro 360. Null desde
-/// /documentos, que reclama por Cliente completo.
+/// Centro 360 acota los plazos a ese Centro y consulta su agenda antes de la del Cliente empresarial.
+/// Sin Centro concreto la agenda es la del Cliente empresarial.
 /// </param>
 /// <param name="ContactoIdsSeleccionados">
 /// Contactos marcados a mano en la pantalla. Null/vacío = "los que resuelva la
@@ -70,7 +69,11 @@ public record EnviarReclamacionCommand(
     IReadOnlyList<Guid>? ContactoIdsSeleccionados = null,
     IReadOnlyList<PendienteSinFecha>? Pendientes = null,
     IReadOnlyList<string>? CorreosAdicionales = null,
-    IReadOnlyList<string>? CorreosEnCopia = null) : ICommand<EnvioReclamacionResultado>;
+    IReadOnlyList<string>? CorreosEnCopia = null) : ICommand<EnvioReclamacionResultado>
+{
+    /// <summary>Centros elegidos para los plazos del Trabajador. Se intersectan con los visibles al enviar.</summary>
+    public IReadOnlyList<Guid>? CentrosParaPlazos { get; init; }
+}
 
 public class EnviarReclamacionCommandHandler(
     IEmpresasQueryContext empresasContext,
@@ -140,14 +143,21 @@ public class EnviarReclamacionCommandHandler(
         // petición.
         var hoy = DiaDeNegocio.Hoy();
 
-        // Con una lista vacía (solo se piden pendientes) la consulta no devuelve nada y no hay nada que revalidar por la ventana.
-        var filas = await (
-            from documento in documentosContext.Documentos.Reclamables(hoy)
+        var idsParaPlazos = idsSolicitados.Concat(pedidos.Select(p => p.DocumentoId).OfType<Guid>()).Distinct().ToList();
+        var documentos = documentosContext.Documentos.Operativos()
+            .Where(d => idsParaPlazos.Contains(d.Id) && d.TrabajadorId != null)
+            .Where(d => trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(d.TrabajadorId!.Value));
+        var adelantos = await pendientesDeReclamacion.LeerAdelantosAsync(
+            documentos, null, hoy, request.CentroId is { } centroPedido ? [centroPedido] : request.CentrosParaPlazos, cancellationToken);
+        if (pedidos.Any(p => p.DocumentoId is { } id && adelantos.ParaClienteEmpresarial(id, cliente.Id) is not null))
+            return Result.Fallo<ReclamacionPreparada>(PendientesDeReclamacionService.ErrorDesactualizados());
+
+        var filas = (await (
+            from documento in documentos.Reclamables(hoy, adelantos)
             where idsSolicitados.Contains(documento.Id)
-            where documento.TrabajadorId != null
-            where trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(documento.TrabajadorId!.Value)
             join trabajador in trabajadoresContext.Trabajadores on documento.TrabajadorId!.Value equals trabajador.Id
-            join tipoDocumento in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipoDocumento.Id
+            join tipoDocumento in TiposDocumentoReclamablesDeTrabajador.De(tiposDocumentoContext.TiposDocumento)
+                on documento.TipoDocumentoId equals tipoDocumento.Id
             join asignacion in asignacionesContext.Asignaciones on trabajador.Id equals asignacion.TrabajadorId
             where asignacion.FechaBaja == null
             where centroIdsVisibles == null || centroIdsVisibles.Contains(asignacion.CentroId)
@@ -166,7 +176,21 @@ public class EnviarReclamacionCommandHandler(
                 documento.FechaVencimiento
             })
             .Distinct()
-            .ToListAsync(cancellationToken);
+            .ToListAsync(cancellationToken))
+            .Select(f =>
+            {
+                var centro = adelantos.ParaClienteEmpresarial(f.DocumentoId, cliente.Id);
+                return new
+                {
+                    f.DocumentoId,
+                    f.TrabajadorNombre,
+                    f.TipoDocumentoId,
+                    TipoDocumentoNombre = VentanaReclamacion.RotuloDocumento(f.TipoDocumentoNombre, centro),
+                    FechaVencimiento = centro?.Fecha ?? f.FechaVencimiento
+                };
+            })
+            .Where(f => VentanaReclamacion.EsReclamable(f.FechaVencimiento, hoy))
+            .ToList();
 
         if (idsSolicitados.Count > 0 && filas.Count == 0)
         {

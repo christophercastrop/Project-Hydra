@@ -113,10 +113,17 @@ public class EnviarReclamacionEmpresaCommandHandler(
         // Cliente de la misma Empresa contraparte entraría en el lote.
         var hoy = DiaDeNegocio.Hoy();
 
+        var idsParaPlazos = idsSolicitados.Concat(pedidos.Select(p => p.DocumentoId).OfType<Guid>()).Distinct().ToList();
+        var documentos = documentosContext.Documentos.Operativos()
+            .Where(d => idsParaPlazos.Contains(d.Id) && d.EmpresaId == request.EmpresaId);
+        var adelantos = await pendientesDeReclamacion.LeerAdelantosAsync(
+            null, documentos, hoy, null, cancellationToken);
+        if (pedidos.Any(p => p.DocumentoId is { } id && adelantos.ContainsKey(id)))
+            return Result.Fallo<ReclamacionPreparada>(PendientesDeReclamacionService.ErrorDesactualizados());
+
         var filas = await (
-            from documento in documentosContext.Documentos.Reclamables(hoy)
+            from documento in documentos.Reclamables(hoy, adelantos)
             where idsSolicitados.Contains(documento.Id)
-            where documento.EmpresaId == request.EmpresaId
             join tipoDocumento in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipoDocumento.Id
             where tipoDocumento.AmbitoAplicacion == AmbitoAplicacion.Empresa
             select new
@@ -190,7 +197,11 @@ public class EnviarReclamacionEmpresaCommandHandler(
 
         var asunto = EnviarReclamacionCommandHandler.ConstruirAsunto(empresa.RazonSocial);
         var cuerpoHtml = ConstruirCuerpoHtml(
-            empresa.RazonSocial, filas.Select(f => (f.TipoDocumentoNombre, f.FechaVencimiento!.Value)), pendientes.Valor);
+            empresa.RazonSocial, filas.Select(f =>
+            {
+                var centro = adelantos.ParaEmpresa(f.DocumentoId);
+                return (VentanaReclamacion.RotuloDocumento(f.TipoDocumentoNombre, centro), centro?.Fecha ?? f.FechaVencimiento!.Value);
+            }), pendientes.Valor);
 
         return Result.Exito(new ReclamacionPreparada(
             request.EmpresaId, empresa.RazonSocial, documentoIds, destinatarios,

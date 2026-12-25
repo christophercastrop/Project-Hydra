@@ -294,7 +294,7 @@ public partial class ReclamarParaAcceso : CaeManager.Web.Components.PaginaIntera
             {
                 var vencimiento = documento.FechaVencimiento.ToString(CultureInfo.CurrentCulture);
                 Anadir(documento.TrabajadorId, documento.TrabajadorNombre, new FilaReclamable(
-                    $"doc:{documento.DocumentoId}", documento.TipoDocumentoNombre, Textos["DocumentoVencimiento", vencimiento],
+                    $"doc:{documento.DocumentoId}", documento.Rotulo, Textos["DocumentoVencimiento", vencimiento],
                     EstadoDocumentoUi.Tono(documento.Estado), EstadoDocumentoUi.Texto(documento.Estado)));
             }
 

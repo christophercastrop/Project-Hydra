@@ -120,11 +120,19 @@ public class ReclamacionEmpresaEmpleadoraService(
                 trabajador.DelegacionEmpresaId is { } delegacionId && delegaciones.ContainsKey(delegacionId) ? delegacionId : null);
         }
 
-        var documentos = lotesCliente.SelectMany(l => l.Documentos).DistinctBy(d => d.DocumentoId)
+        IReadOnlyList<Guid>? centrosParaPlazos = lotesCliente.Any(l => l.CentrosParaPlazos is null)
+            ? null : lotesCliente.SelectMany(l => l.CentrosParaPlazos!).Distinct().ToList();
+        var documentos = lotesCliente.SelectMany(l => l.Documentos)
+            .GroupBy(d => d.DocumentoId)
+            .Select(g => g.OrderBy(d => d.FechaVencimiento)
+                .ThenBy(d => d.Centro?.CentroNombre, StringComparer.Ordinal).ThenBy(d => d.Centro?.CentroId).First())
             .Select(d => (Destino: Destino(d.TrabajadorId), Documento: d))
             .Where(x => x.Destino is not null)
             .ToList();
-        var pendientes = lotesCliente.SelectMany(l => l.PendientesSinFecha ?? []).DistinctBy(p => p.Clave)
+        var conVencimiento = documentos.Select(x => x.Documento.DocumentoId).ToHashSet();
+        var pendientes = lotesCliente.SelectMany(l => l.PendientesSinFecha ?? [])
+            .Where(p => p.DocumentoId is not { } id || !conVencimiento.Contains(id))
+            .DistinctBy(p => p.Clave)
             .Select(p => (Destino: Destino(p.TrabajadorId), Pendiente: p))
             .Where(x => x.Destino is not null)
             .ToList();
@@ -162,7 +170,10 @@ public class ReclamacionEmpresaEmpleadoraService(
                         ultima?.ConversacionId,
                         destinatarios,
                         [.. pendientes.Where(x => x.Destino == c).Select(x => x.Pendiente)],
-                        new DestinoEmpresaEmpleadoraDto(delegacion?.Id, delegacion?.Nombre));
+                        new DestinoEmpresaEmpleadoraDto(delegacion?.Id, delegacion?.Nombre))
+                    {
+                        CentrosParaPlazos = centrosParaPlazos
+                    };
                 })
                 .OrderByDescending(l => l.Documentos.Any(d => d.Estado == EstadoDocumento.Vencido))
                 .ThenBy(l => l.TitularNombre)

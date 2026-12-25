@@ -65,6 +65,8 @@ public record LoteReclamacionAgrupadoDto(
     IReadOnlyList<DocumentoPendienteDto>? PendientesSinFecha = null,
     DestinoEmpresaEmpleadoraDto? EmpresaEmpleadora = null)
 {
+    public IReadOnlyList<Guid>? CentrosParaPlazos { get; init; }
+
     /// <summary>
     /// Identifica el lote en pantalla. El titular no basta: la Empresa empleadora puede tener un lote por Delegación y otro
     /// para su agenda, y un Cliente y una Empresa distintos nunca comparten Id pero sí el ámbito del DTO.
@@ -79,7 +81,10 @@ public record LoteReclamacionAgrupadoDto(
     /// <summary>El lote de documentos de Trabajador que se reclama a su Cliente empresarial.</summary>
     internal static LoteReclamacionAgrupadoDto De(LoteReclamacionClienteDto lote) => new(
         lote.ClienteId, lote.RazonSocialCliente, AmbitoAplicacion.Trabajador,
-        lote.UltimaReclamacionFechaUtc, lote.Documentos, lote.UltimaReclamacionConversacionId, lote.Destinatarios, lote.PendientesSinFecha);
+        lote.UltimaReclamacionFechaUtc, lote.Documentos, lote.UltimaReclamacionConversacionId, lote.Destinatarios, lote.PendientesSinFecha)
+    {
+        CentrosParaPlazos = lote.CentrosParaPlazos
+    };
 
     /// <summary>El lote de documentos de una Empresa, que se reclama a ella misma.</summary>
     internal static LoteReclamacionAgrupadoDto De(LoteReclamacionEmpresaDto lote) => new(

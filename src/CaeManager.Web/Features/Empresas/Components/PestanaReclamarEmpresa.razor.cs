@@ -203,7 +203,7 @@ public partial class PestanaReclamarEmpresa
 
                 var categoria = documento.Estado == EstadoDocumento.Vencido ? Categoria.Vencido : Categoria.PorVencer;
                 filas.Add(new Fila(
-                    $"doc:{documento.DocumentoId}", lote.Clave, documento.TrabajadorId, documento.TrabajadorNombre, documento.TipoDocumentoNombre,
+                    $"doc:{documento.DocumentoId}", lote.Clave, documento.TrabajadorId, documento.TrabajadorNombre, documento.Rotulo,
                     categoria, Textos["DocumentoVencimiento", documento.FechaVencimiento.ToString(CultureInfo.CurrentCulture)],
                     EstadoDocumentoUi.Tono(documento.Estado), EstadoDocumentoUi.Texto(documento.Estado)));
             }

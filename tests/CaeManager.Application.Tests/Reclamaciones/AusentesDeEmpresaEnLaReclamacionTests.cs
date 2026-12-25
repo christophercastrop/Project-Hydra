@@ -242,6 +242,37 @@ public class AusentesDeEmpresaEnLaReclamacionTests
     // ---- Flujo 1: el lote de reclamación de la Empresa ----
 
     [Fact]
+    public async Task El_lote_y_el_envio_de_Empresa_usan_el_plazo_visible_tambien_sin_fecha_propia()
+    {
+        _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(_plan.Id, _centro.Id, periodicidadEspecialMeses: 6));
+        var documento = Documento.DeEmpresa(_contratista.Id, _plan.Id, DiaDeNegocio.Hoy().AddYears(-1), VigenciaDocumento.SinConfirmar);
+        _documentos.ListaDocumentos.Add(documento);
+        var configuracion = new ConfiguracionQueryContextFalso();
+        configuracion.ListaParametrosSistema.Add(new ParametroSistema(30, 7));
+        var alcance = new AlcanceDatosServiceFalso();
+        var consulta = new ObtenerLoteReclamacionEmpresaQueryHandler(
+            configuracion, _documentos, _tipos, _empresas, new ReclamacionesQueryContextFalso(), alcance, _agenda, Servicio(alcance));
+        var lote = (await consulta.Handle(new(_contratista.Id, IncluirPendientesSinFecha: true), default)).Single();
+
+        var plazo = documento.FechaEmision.AddMonths(6);
+        lote.Documentos.Should().ContainSingle().Which.FechaVencimiento.Should().Be(plazo);
+        lote.PendientesSinFecha.Should().BeEmpty();
+        var pedido = new EnviarReclamacionEmpresaCommand(_contratista.Id, [documento.Id]);
+        var envio = new EnviarReclamacionEmpresaCommandHandler(_empresas, _documentos, _tipos, alcance, _agenda, _registro, Servicio(alcance));
+        var preparada = await envio.PrepararAsync(pedido, default);
+        preparada.EsExitoso.Should().BeTrue();
+        preparada.Valor.CuerpoHtml.Should().Contain(_centro.Nombre).And.Contain(plazo.ToString("dd/MM/yyyy"));
+
+        var comoPendiente = new EnviarReclamacionEmpresaCommand(_contratista.Id, [], Pendientes: [PendienteSinFecha.SinConfirmar(documento.Id)]);
+        (await envio.PrepararAsync(comoPendiente, default)).EsFallido.Should().BeTrue();
+
+        var sinCentros = new AlcanceDatosServiceFalso(false, empresaIdsVisibles: [_contratista.Id], centroIdsVisibles: []);
+        var restringido = new EnviarReclamacionEmpresaCommandHandler(_empresas, _documentos, _tipos, sinCentros, _agenda, _registro, Servicio(sinCentros));
+        (await restringido.PrepararAsync(pedido, default)).EsFallido.Should().BeTrue();
+        (await restringido.PrepararAsync(comoPendiente, default)).EsExitoso.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task El_lote_de_la_Empresa_ofrece_el_documento_que_falta_aunque_no_bloquee_el_acceso()
     {
         ElCentroExigeSinBloquear(_plan);

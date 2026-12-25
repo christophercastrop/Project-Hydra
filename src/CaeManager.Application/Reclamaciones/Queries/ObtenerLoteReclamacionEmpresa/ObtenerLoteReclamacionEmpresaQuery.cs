@@ -26,8 +26,8 @@ namespace CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionEmp
 /// Cliente, porque un Documento de Trabajador no dice a quién hay que
 /// reclamárselo; aquí el titular ES el propietario del documento
 /// (<c>Documento.EmpresaId</c>), sin ningún salto intermedio. Mismos
-/// criterios de reclamable —ventana de 3 meses, sin filtrar por Estado (ver
-/// el comentario de su hermana sobre por qué)— y misma forma de salida.
+/// criterios de reclamación (fecha propia o plazo de un Centro visible, sin filtrar por Estado)
+/// y misma forma de salida.
 ///
 /// El ámbito se comprueba contra el TipoDocumento y no contra
 /// <c>Documento.Ambito</c>: esa propiedad se calcula en C# (no se traduce a
@@ -92,18 +92,19 @@ public class ObtenerLoteReclamacionEmpresaQueryHandler(
 
         var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
         var hoy = DiaDeNegocio.Hoy();
-        var documentos = documentosContext.Documentos.Reclamables(hoy);
+        var documentos = documentosContext.Documentos.Operativos()
+            .Where(d => d.EmpresaId != null && (request.EmpresaId == null || d.EmpresaId == request.EmpresaId))
+            .Where(d => empresaIdsVisibles == null || empresaIdsVisibles.Contains(d.EmpresaId!.Value))
+            .Where(d => request.TipoDocumentoIds == null || request.TipoDocumentoIds.Contains(d.TipoDocumentoId));
         if (request.EmpresaIds is { } empresaIds)
             documentos = documentos.Where(d => d.EmpresaId != null && empresaIds.Contains(d.EmpresaId.Value));
 
+        var adelantos = await pendientesDeReclamacion.LeerAdelantosAsync(
+            null, documentos, hoy, null, cancellationToken);
         var filas = await (
-            from documento in documentos
-            where documento.EmpresaId != null
-            where request.EmpresaId == null || documento.EmpresaId == request.EmpresaId
-            where empresaIdsVisibles == null || empresaIdsVisibles.Contains(documento.EmpresaId!.Value)
+            from documento in documentos.Reclamables(hoy, adelantos)
             join tipoDocumento in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipoDocumento.Id
             where tipoDocumento.AmbitoAplicacion == AmbitoAplicacion.Empresa
-            where request.TipoDocumentoIds == null || request.TipoDocumentoIds.Contains(tipoDocumento.Id)
             join empresa in empresasContext.Empresas on documento.EmpresaId!.Value equals empresa.Id
             select new
             {
@@ -141,12 +142,15 @@ public class ObtenerLoteReclamacionEmpresaQueryHandler(
             .Select(grupo => (
                 Empresa: grupo.Key,
                 Documentos: grupo
-                    .Select(f => new DocumentoReclamableDto(
-                        f.DocumentoId, null, null, f.TipoDocumentoId, f.TipoDocumentoNombre,
-                        f.FechaVencimiento!.Value,
-                        // Solo filas con fecha (filtro SQL): siempre VenceEnFecha.
-                        CalculadoraEstadoDocumento.Calcular(
-                            VigenciaDocumento.VenceEl(f.FechaVencimiento!.Value), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias)))
+                    .Select(f =>
+                    {
+                        var centro = adelantos.ParaEmpresa(f.DocumentoId);
+                        var fecha = centro?.Fecha ?? f.FechaVencimiento!.Value;
+                        return new DocumentoReclamableDto(
+                            f.DocumentoId, null, null, f.TipoDocumentoId, f.TipoDocumentoNombre, fecha,
+                            CalculadoraEstadoDocumento.Calcular(
+                                VigenciaDocumento.VenceEl(fecha), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias), centro);
+                    })
                     .OrderBy(d => d.FechaVencimiento)
                     .ToList()))
             .Where(x => x.Documentos.Count > 0)
@@ -157,7 +161,10 @@ public class ObtenerLoteReclamacionEmpresaQueryHandler(
             ? (request.EmpresaIds is { } empresaIdsMarcadas
                 ? await pendientesDeReclamacion.ListarDeSeleccionParaEmpresasAsync(empresaIdsMarcadas, request.TipoDocumentoIds, cancellationToken)
                 : await pendientesDeReclamacion.ListarParaEmpresasAsync(request.EmpresaId, request.TipoDocumentoIds, cancellationToken))
-                .ToDictionary(p => p.TitularId)
+                .ToDictionary(p => p.TitularId, p => p with
+                {
+                    Pendientes = [.. p.Pendientes.Where(d => d.DocumentoId is not { } id || !adelantos.ContainsKey(id))]
+                })
             : new Dictionary<Guid, PendientesDeUnTitular>();
 
         var titulares = documentosPorEmpresa

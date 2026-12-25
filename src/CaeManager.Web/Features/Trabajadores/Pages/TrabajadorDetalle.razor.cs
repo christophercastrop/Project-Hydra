@@ -1065,12 +1065,8 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
     }
 
     /// <summary>
-    /// Solo cuentan documentos que existen (<c>DocumentoId != null</c>), no vigentes y reclamables según
-    /// <see cref="VentanaReclamacion"/> (con FechaVencimiento y dentro de la ventana): un Faltante no tiene fila de
-    /// Documento que reclamar, y un «Sin confirmar» sin fecha no tiene vencimiento que renovar. «Gestionar» reclama una
-    /// renovación; lo que falta y lo «Sin confirmar» sin fecha se piden con «Gestionar» (Centro 360 y Mi trabajo), que
-    /// viaja por las Pendientes del mismo envío. No replica el resto de filtros del envío (asignación activa,
-    /// alcance, Centro con gestión CAE): el envío los revalida.
+    /// La renovación se pide por Cliente empresarial, con los plazos de sus Centros visibles.
+    /// Los pendientes sin vencimiento se piden desde «Gestionar».
     /// </summary>
     private async Task ReclamarFaltantesAsync()
     {
@@ -1083,14 +1079,11 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
             return;
         }
 
-        // Solo se ofrece lo que el envío acepta (VentanaReclamacion: con FechaVencimiento y dentro de la
-        // ventana). Un «Sin confirmar» sin fecha no tiene vencimiento que renovar: este botón no lo incluye
-        // (se pide con «Gestionar» en Centro 360) y, si es lo único pendiente, se explica por qué.
         var hoy = DiaDeNegocio.Hoy();
         var clientes = _centros
             .SelectMany(c => c.Documentos
-                .Where(d => d.DocumentoId is not null && d.Estado != EstadoDocumento.Vigente
-                            && VentanaReclamacion.EsReclamable(d.FechaVencimiento, hoy))
+                .Where(d => d.DocumentoId is not null && (d.Estado != EstadoDocumento.Vigente || d.AdelantoReclamable is not null)
+                            && VentanaReclamacion.EsReclamable(d.AdelantoReclamable ?? d.FechaVencimiento, hoy))
                 .Select(d => (c.ClienteId, c.ClienteRazonSocial, DocumentoId: d.DocumentoId!.Value)))
             .GroupBy(x => (x.ClienteId, x.ClienteRazonSocial))
             .Select(g => new ClienteReclamableDto(g.Key.ClienteId, g.Key.ClienteRazonSocial, g.Select(x => x.DocumentoId).Distinct().ToList()))

@@ -219,6 +219,45 @@ public class ReclamacionEmpresaEmpleadoraTests
     }
 
     [Fact]
+    public async Task La_Empresa_empleadora_recibe_una_renovacion_por_el_primer_plazo_y_el_Centro_que_lo_fija()
+    {
+        var otro = new Empresa("Empresa Oeste");
+        var oeste = new Centro(otro.Id, _contratista.Id, "Planta Oeste");
+        _empresas.ListaEmpresas.Add(otro);
+        _centros.ListaCentros.Add(oeste);
+        _asignaciones.ListaAsignaciones.Add(new Asignacion(_anaSevilla.Id, oeste.Id, Hoy));
+        _tipos.ListaTiposDocumentoCentros.AddRange([
+            new TipoDocumentoCentro(_tipo.Id, _centro.Id, periodicidadEspecialMeses: 8),
+            new TipoDocumentoCentro(_tipo.Id, oeste.Id, periodicidadEspecialMeses: 4)
+        ]);
+        var documento = Documento.DeTrabajador(_anaSevilla.Id, _tipo.Id, Hoy.AddYears(-1), VigenciaDocumento.SinConfirmar);
+        _documentos.ListaDocumentos.Add(documento);
+
+        var lotes = await LoteDeTrabajador().Handle(new(TrabajadorId: _anaSevilla.Id, IncluirPendientesSinFecha: true), default);
+        var porEmpresa = await Servicio().ReagruparAsync(lotes.OrderByDescending(l => l.Documentos.FirstOrDefault()?.FechaVencimiento).ToList(), default);
+        var lote = porEmpresa.LotesEmpresaEmpleadora.Should().ContainSingle().Which;
+        var plazo = documento.FechaEmision.AddMonths(4);
+        lote.Documentos.Should().ContainSingle().Which.FechaVencimiento.Should().Be(plazo);
+        lote.PendientesSinFecha.Should().BeEmpty();
+
+        var envio = await Handler().PrepararAsync(new(_contratista.Id, _sevilla.Id, [documento.Id]), default);
+
+        envio.EsExitoso.Should().BeTrue();
+        envio.Valor.CuerpoHtml.Should().Contain(oeste.Nombre).And.Contain(plazo.ToString("dd/MM/yyyy")).And.NotContain(_centro.Nombre);
+
+        var delNorte = await LoteDeTrabajador().Handle(new(CentroId: _centro.Id, TrabajadorId: _anaSevilla.Id), default);
+        var acotado = (await Servicio().ReagruparAsync(delNorte, default)).LotesEmpresaEmpleadora.Single();
+        acotado.CentrosParaPlazos.Should().Equal(_centro.Id);
+        var desdeCentro = await Handler().PrepararAsync(new(_contratista.Id, _sevilla.Id, [documento.Id])
+        {
+            CentrosParaPlazos = acotado.CentrosParaPlazos
+        }, default);
+        desdeCentro.EsExitoso.Should().BeTrue();
+        desdeCentro.Valor.CuerpoHtml.Should().Contain(_centro.Nombre).And.NotContain(oeste.Nombre)
+            .And.Contain(acotado.Documentos.Single().FechaVencimiento.ToString("dd/MM/yyyy"));
+    }
+
+    [Fact]
     public async Task El_envio_a_la_Delegacion_registra_a_la_Empresa_con_documentos_de_Trabajador_y_va_al_contacto_de_reclamacion()
     {
         var documento = DocumentoQueVence(_anaSevilla);

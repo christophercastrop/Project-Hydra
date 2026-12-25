@@ -113,6 +113,86 @@ public class EnviarReclamacionCommandHandlerTests
         new(Guid.NewGuid(), nombre, "ana@contratista.test", ["RLC"]);
 
     [Fact]
+    public async Task Cada_Cliente_empresarial_recibe_solo_el_nombre_y_el_plazo_de_su_Centro()
+    {
+        var e = ConstruirEscenario();
+        var otro = new Empresa("Empresa Sur");
+        var sur = new Centro(otro.Id, e.Centro.EmpresaId, "Planta <Sur>");
+        e.Entorno.Empresas.ListaEmpresas.Add(otro);
+        e.Entorno.Centros.ListaCentros.Add(sur);
+        e.Entorno.Asignaciones.ListaAsignaciones.Add(new Asignacion(e.Trabajador.Id, sur.Id, Hoy));
+        e.Entorno.TiposDocumento.ListaTiposDocumentoCentros.AddRange([
+            new TipoDocumentoCentro(e.TipoDocumento.Id, e.Centro.Id, periodicidadEspecialMeses: 6),
+            new TipoDocumentoCentro(e.TipoDocumento.Id, sur.Id, periodicidadEspecialMeses: 4)
+        ]);
+        var documento = AgregarDocumento(e, Hoy.AddYears(1));
+        e.Entorno.Agenda.RespuestaResolverAsync = [Contacto()];
+        var handler = e.Entorno.CrearHandler();
+
+        var norte = await handler.PrepararAsync(new(e.Cliente.Id, [documento.Id]), default);
+        var alSur = await handler.PrepararAsync(new(otro.Id, [documento.Id]), default);
+
+        norte.EsExitoso.Should().BeTrue();
+        alSur.EsExitoso.Should().BeTrue();
+        var plazoNorte = documento.FechaEmision.AddMonths(6).ToString("dd/MM/yyyy");
+        var plazoSur = documento.FechaEmision.AddMonths(4).ToString("dd/MM/yyyy");
+        norte.Valor.CuerpoHtml.Should().Contain(e.Centro.Nombre).And.Contain(plazoNorte)
+            .And.NotContain("Planta").And.NotContain(plazoSur);
+        alSur.Valor.CuerpoHtml.Should().Contain("Planta &lt;Sur&gt;").And.Contain(plazoSur)
+            .And.NotContain(e.Centro.Nombre).And.NotContain(plazoNorte);
+    }
+
+    [Fact]
+    public async Task Para_el_Cliente_empresarial_sin_plazo_de_Centro_solo_cuenta_la_fecha_propia()
+    {
+        var e = ConstruirEscenario();
+        var otro = new Empresa("Empresa Este");
+        var este = new Centro(otro.Id, e.Centro.EmpresaId, "Centro Este");
+        e.Entorno.Empresas.ListaEmpresas.Add(otro);
+        e.Entorno.Centros.ListaCentros.Add(este);
+        e.Entorno.Asignaciones.ListaAsignaciones.Add(new Asignacion(e.Trabajador.Id, este.Id, Hoy));
+        e.Entorno.TiposDocumento.ListaTiposDocumentoCentros.Add(
+            new TipoDocumentoCentro(e.TipoDocumento.Id, este.Id, periodicidadEspecialMeses: 6));
+        e.Entorno.Agenda.RespuestaResolverAsync = [Contacto()];
+        var lejano = AgregarDocumento(e, Hoy.AddYears(1));
+        var proximo = AgregarDocumento(e, Hoy.AddDays(10));
+        var handler = e.Entorno.CrearHandler();
+
+        var porCentro = await handler.PrepararAsync(new(otro.Id, [lejano.Id]), default);
+        var porFechaPropia = await handler.PrepararAsync(new(e.Cliente.Id, [proximo.Id]), default);
+        var mixto = await handler.PrepararAsync(new(e.Cliente.Id, [proximo.Id, lejano.Id]), default);
+
+        porCentro.EsExitoso.Should().BeTrue();
+        porCentro.Valor.CuerpoHtml.Should().Contain(este.Nombre);
+        porFechaPropia.EsExitoso.Should().BeTrue();
+        porFechaPropia.Valor.CuerpoHtml.Should().Contain(Hoy.AddDays(10).ToString("dd/MM/yyyy"))
+            .And.NotContain(este.Nombre).And.NotContain(lejano.FechaEmision.AddMonths(6).ToString("dd/MM/yyyy"));
+        mixto.EsFallido.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task El_plazo_del_Centro_visible_se_revalida_al_enviar_a_su_Cliente_empresarial()
+    {
+        var e = ConstruirEscenario();
+        var otro = new Centro(e.Cliente.Id, e.Centro.EmpresaId, "Centro Este");
+        e.Entorno.Centros.ListaCentros.Add(otro);
+        e.Entorno.Asignaciones.ListaAsignaciones.Add(new Asignacion(e.Trabajador.Id, otro.Id, Hoy));
+        e.Entorno.TiposDocumento.ListaTiposDocumentoCentros.Add(
+            new TipoDocumentoCentro(e.TipoDocumento.Id, otro.Id, periodicidadEspecialMeses: 6));
+        var documento = AgregarDocumento(e, Hoy.AddYears(1));
+        e.Entorno.Agenda.RespuestaResolverAsync = [Contacto()];
+        var pedido = new EnviarReclamacionCommand(e.Cliente.Id, [documento.Id]);
+        var soloNorte = new AlcanceDatosServiceFalso(false, [e.Cliente.Id], [e.Trabajador.Id], centroIdsVisibles: [e.Centro.Id]);
+
+        var ambos = await e.Entorno.CrearHandler().PrepararAsync(pedido, default);
+        var norte = await e.Entorno.CrearHandler(soloNorte).PrepararAsync(pedido, default);
+
+        ambos.EsExitoso.Should().BeTrue();
+        ambos.Valor.CuerpoHtml.Should().Contain(otro.Nombre);
+        norte.EsFallido.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Envio_exitoso_devuelve_los_documentos_y_destinatarios_realmente_enviados()
     {
         var escenario = ConstruirEscenario();

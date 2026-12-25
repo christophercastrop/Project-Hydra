@@ -129,12 +129,25 @@ public class SemanaPorEmpresaTests
         _trabajadores.ListaTrabajadores.Add(trabajador);
         var propio = Documento(empresa.Id, Lunes);
         var deTrabajador = Documento(trabajador.Id, Lunes, true);
+        var centro = new Centro(Guid.NewGuid(), empresa.Id, "Planta Norte");
+        _centros.ListaCentros.Add(centro);
+        _asignaciones.ListaAsignaciones.Add(new Asignacion(trabajador.Id, centro.Id, Lunes));
 
         var fila = (await Handler().Handle(new(Lunes), default)).Single();
 
         fila.Documentos.Single(d => d.DocumentoId == propio.Id).Should().Match<DocumentoSemanaDto>(d => d.Reclamable && !d.DeTrabajador);
         fila.Documentos.Single(d => d.DocumentoId == deTrabajador.Id).Should().Match<DocumentoSemanaDto>(d => d.Reclamable && d.DeTrabajador,
             "el documento de un Trabajador de Empresa se reclama a su Empresa empleadora (decisión de 2026-10-18)");
+    }
+
+    [Fact]
+    public async Task El_documento_del_Trabajador_sin_asignacion_se_muestra_sin_ofrecer_reclamarlo()
+    {
+        DocumentoDeTrabajador(Empresa(), Lunes.AddYears(-1), VigenciaDocumento.VenceEl(Lunes));
+
+        var fila = (await Handler().Handle(new(Lunes), default)).Single().Documentos.Single();
+
+        fila.Reclamable.Should().BeFalse();
     }
 
     [Fact]
@@ -266,7 +279,7 @@ public class SemanaPorEmpresaTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Un_documento_que_solo_vence_esta_semana_en_un_Centro_sale_pero_no_se_ofrece_reclamarlo(bool sinConfirmar)
+    public async Task Un_documento_que_solo_vence_esta_semana_en_un_Centro_se_ofrece_para_reclamar(bool sinConfirmar)
     {
         var empresa = Empresa();
         DateOnly? propia = sinConfirmar ? null : DiaDeNegocio.Hoy().AddYears(1);
@@ -277,7 +290,7 @@ public class SemanaPorEmpresaTests
 
         fila.Fecha.Should().Be(Lunes.AddDays(2));
         fila.Adelanto!.FechaDelDocumento.Should().Be(propia);
-        fila.Reclamable.Should().BeFalse("la reclamación sigue mirando la fecha propia del documento");
+        fila.Reclamable.Should().BeTrue();
     }
 
     [Fact]

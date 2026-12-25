@@ -246,11 +246,11 @@ else
                         {
                             <tr @key="documento.DocumentoId">
                                 <td>
-                                    <input type="checkbox" aria-label="@($"Incluir {documento.TipoDocumentoNombre} de {documento.TrabajadorNombre}, vencimiento {documento.FechaVencimiento:dd/MM/yyyy}, en la reclamación")" checked="@seleccionados.Contains(documento.DocumentoId)"
+                                    <input type="checkbox" aria-label="@($"Incluir {documento.Rotulo} de {documento.TrabajadorNombre}, vencimiento {documento.FechaVencimiento:dd/MM/yyyy}, en la reclamación")" checked="@seleccionados.Contains(documento.DocumentoId)"
                                            @onchange="e => AlternarSeleccion(lote.Clave, documento.DocumentoId, (bool)e.Value!)" />
                                 </td>
                                 <td>@documento.TrabajadorNombre</td>
-                                <td>@documento.TipoDocumentoNombre</td>
+                                <td>@documento.Rotulo</td>
                                 <td>@documento.FechaVencimiento.ToString("dd/MM/yyyy")</td>
                                 <td><Badge Tono="EstadoDocumentoUi.Tono(documento.Estado)" ConIcono>@EstadoDocumentoUi.Texto(documento.Estado)</Badge></td>
                             </tr>
@@ -698,7 +698,7 @@ else
             lote.EmpresaEmpleadora?.DelegacionEmpresaNombre is { } delegacion ? $"{lote.TitularNombre} ({delegacion})" : lote.TitularNombre,
             lote.Documentos
                 .Where(d => seleccionados.Contains(d.DocumentoId))
-                .Select(d => (d.TrabajadorNombre ?? string.Empty, d.TipoDocumentoNombre, d.FechaVencimiento)));
+                .Select(d => (d.TrabajadorNombre ?? string.Empty, d.Rotulo, d.FechaVencimiento)));
     }
 
     private void AbrirRevision(LoteReclamacionAgrupadoDto lote)

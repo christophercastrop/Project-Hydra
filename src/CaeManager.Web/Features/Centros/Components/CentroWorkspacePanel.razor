@@ -689,7 +689,7 @@ else
                         {
                             <tr @key="documento.DocumentoId">
                                 <td>@documento.TrabajadorNombre</td>
-                                <td>@documento.TipoDocumentoNombre</td>
+                                <td>@documento.Rotulo</td>
                                 <td>@documento.FechaVencimiento.ToString("dd/MM/yyyy")</td>
                                 <td><Badge Tono="EstadoDocumentoUi.Tono(documento.Estado)" ConIcono>@EstadoDocumentoUi.Texto(documento.Estado)</Badge></td>
                             </tr>

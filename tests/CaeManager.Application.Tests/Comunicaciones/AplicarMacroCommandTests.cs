@@ -1,3 +1,5 @@
+using CaeManager.Application.Documentos;
+using CaeManager.Domain.Documentos;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Commands.AplicarMacro;
 using CaeManager.Application.Tests.Clientes;
@@ -326,6 +328,10 @@ public class AplicarMacroCommandTests
 
     private sealed class PendientesFalsos : IPendientesDeReclamacionService
     {
+        public Task<IReadOnlyDictionary<Guid, VencimientoAdelantado>> LeerAdelantosAsync(
+            IQueryable<Documento>? deTrabajador, IQueryable<Documento>? deEmpresa, DateOnly hoy,
+            IReadOnlyList<Guid>? centrosPedidos, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public IReadOnlyList<PendientesDeUnTitular> PorEmpresa { get; set; } = [];
         public Guid? EmpresaConsultada { get; private set; }
         public Task<IReadOnlyList<PendientesDeUnTitular>> ListarParaEmpresasAsync(Guid? empresaId, IReadOnlyList<Guid>? tipos, CancellationToken ct)
@@ -344,6 +350,6 @@ public class AplicarMacroCommandTests
         public Task<IReadOnlyList<PendientesDeUnTitular>> ListarDeSeleccionParaEmpresasAsync(IReadOnlyList<Guid> empresaIds, IReadOnlyList<Guid>? tipos, CancellationToken ct) => throw new NotSupportedException();
         public Task<Result<IReadOnlyList<DocumentoPendienteDto>>> ResolverParaClienteAsync(Guid id, IReadOnlyList<PendienteSinFecha> pedidos, CancellationToken ct) => throw new NotSupportedException();
         public Task<Result<IReadOnlyList<DocumentoPendienteDto>>> ResolverParaEmpresaAsync(Guid id, IReadOnlyList<PendienteSinFecha> pedidos, CancellationToken ct) => throw new NotSupportedException();
-        public Task<IReadOnlySet<Guid>> DocumentoIdsAunSinConfirmarSinFechaAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyDictionary<Guid, VencimientoAdelantado?>> SinConfirmarConPlazosAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) => throw new NotSupportedException();
     }
 }
