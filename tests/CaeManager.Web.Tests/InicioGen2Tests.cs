@@ -1147,7 +1147,7 @@ public partial class InicioGen2Tests : BunitContext
         {
             ProximoVencimiento = new ProximoVencimientoDto("A. García", "Formación PRL", dia, 12)
             {
-                Adelanto = new(dia.AddDays(60), [new(Guid.NewGuid(), "Planta Norte", dia)])
+                Adelanto = new(dia.AddDays(60), [new(Guid.NewGuid(), "Planta Norte", dia, Guid.NewGuid())])
             }
         });
 
