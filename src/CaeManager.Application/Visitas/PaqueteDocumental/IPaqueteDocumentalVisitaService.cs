@@ -1,8 +1,9 @@
 namespace CaeManager.Application.Visitas.PaqueteDocumental;
 
 /// <summary>
-/// Genera un zip con la documentación vigente de la Empresa y de los
-/// Trabajadores de una Visita, y lo deja adjunto en un mensaje saliente
+/// Genera un zip con la documentación vigente de la Empresa del Centro, de los Trabajadores
+/// asistentes y de sus Empresas subcontratistas con Relación Empresarial vigente con la
+/// Empresa del Centro. Lo deja adjunto en un mensaje saliente
 /// automático dentro de la conversación de correo que originó la solicitud
 /// — cierra "cuando se programe una visita que no es por plataforma sino
 /// por correo se cree un ticket que adjunte automáticamente en un zip los

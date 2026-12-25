@@ -71,17 +71,13 @@ public class ListaYPanelDeVisitaDicenLoMismoTests
         await ComprobarAsync(listos: 1, completa: true, EstadoDocumento.Vigente);
     }
 
-    /// <summary>
-    /// El criterio sigue siendo «en regla hoy»: la periodicidad del Centro cambia la cobertura hasta el fin de la Visita, no el
-    /// estado. Si «listo» pasa a ser «cubierto hasta que acabe la Visita», este caso cambia en los dos sitios a la vez.
-    /// </summary>
     [Fact]
-    public async Task La_periodicidad_mas_corta_del_Centro_no_cambia_hoy_ni_la_fila_ni_el_panel()
+    public async Task El_plazo_del_Centro_cuenta_para_estar_listo_y_se_conserva_el_estado_del_Documento()
     {
         _tipos.Datos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(_aptitud.Id, _centro.Id, incluido: true, periodicidadEspecialMeses: 6));
         Documento(_aptitud, emitidoHaceDias: 240, venceEnDias: 125);
 
-        await ComprobarAsync(listos: 1, completa: true, EstadoDocumento.Vigente);
+        await ComprobarAsync(listos: 0, completa: true, EstadoDocumento.Vigente);
     }
 
     [Fact]
@@ -130,13 +126,25 @@ public class ListaYPanelDeVisitaDicenLoMismoTests
         await ComprobarAsync(listos: 0, completa: false, EstadoDocumento.Faltante);
     }
 
-    /// <summary>Criterio estricto de siempre en el listado: lo que está a punto de vencer no basta para darlo por preparado.</summary>
     [Fact]
-    public async Task Lo_proximo_a_vencer_sigue_sin_contar_como_listo()
+    public async Task Un_Trabajador_con_un_Documento_por_vencer_que_cubre_la_Visita_esta_listo()
     {
         Documento(_aptitud, emitidoHaceDias: 340, venceEnDias: 20);
 
-        await ComprobarAsync(listos: 0, completa: false, EstadoDocumento.Proximo);
+        await ComprobarAsync(listos: 1, completa: false, EstadoDocumento.Proximo);
+    }
+
+    [Fact]
+    public async Task El_Documento_que_vence_el_ultimo_dia_cubre_la_Visita_hasta_que_se_alarga_un_dia()
+    {
+        _visita.Actualizar(Hoy.AddDays(1), Hoy.AddDays(3), null);
+        Documento(_aptitud, emitidoHaceDias: 30, venceEnDias: 3);
+
+        await ComprobarAsync(listos: 1, completa: false, EstadoDocumento.Urgente);
+
+        _visita.Actualizar(_visita.FechaInicio, Hoy.AddDays(4), null);
+
+        await ComprobarAsync(listos: 0, completa: false, EstadoDocumento.Urgente);
     }
 
     [Fact]
@@ -239,7 +247,7 @@ public class ListaYPanelDeVisitaDicenLoMismoTests
         fila.DocumentacionCompleta.Should().Be(completa);
         fila.PeorEstadoDocumental.Should().Be(peor);
 
-        panel.Trabajadores.Count(t => DocumentacionExigidaEnVisita.EnRegla(t.Documentacion)).Should().Be(listos, "la fila y el panel dicen lo mismo");
+        panel.Trabajadores.Count(t => DocumentacionExigidaEnVisita.EstaListo(t.Documentacion)).Should().Be(listos, "la fila y el panel dicen lo mismo");
         panel.Trabajadores.Select(t => t.Documentacion).Prepend(panel.Empresa).All(DocumentacionExigidaEnVisita.EnRegla).Should().Be(completa);
         panel.Trabajadores.Select(t => t.Documentacion.PeorEstado).Prepend(panel.Empresa.PeorEstado)
             .MinBy(SeveridadEstadoDocumento.Rango).Should().Be(peor);
