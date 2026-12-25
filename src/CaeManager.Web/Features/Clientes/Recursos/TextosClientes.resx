@@ -712,4 +712,10 @@
   <data name="PlataformaCaeQuitarDireccion" xml:space="preserve"><value>Quitar la dirección guardada</value></data>
   <data name="PlataformaCaeRevisaDatos" xml:space="preserve"><value>Revisa los datos de la plataforma.</value></data>
   <data name="PlataformaCaeDireccionRechazada" xml:space="preserve"><value>La dirección del portal no puede llevar usuario, contraseña ni el signo «@». El usuario y la contraseña se guardan aparte, en el acceso de cada Empresa.</value></data>
+  <data name="DetalleBloqueanteDeEmpresaUno" xml:space="preserve">
+    <value>1 documento de Empresa bloquea el acceso</value>
+  </data>
+  <data name="DetalleBloqueantesDeEmpresaVarios" xml:space="preserve">
+    <value>{0} documentos de Empresa bloquean el acceso</value>
+  </data>
 </root>

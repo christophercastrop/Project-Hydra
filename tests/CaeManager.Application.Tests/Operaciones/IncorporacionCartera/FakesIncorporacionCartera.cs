@@ -418,7 +418,8 @@ public class CatalogoIncorporacionCarteraFalso : ICatalogoIncorporacionCartera
         if (CarterasVivas.Any(c => c.Cartera.AsignacionOperacionId == asignacionOperacionId && c.Cartera.EsPrincipal))
             return Task.FromResult(false);
         var i = CarterasVivas.FindIndex(c => c.OperadorTenantId == operadorTenantId
-                                             && c.Cartera.AsignacionOperacionId == asignacionOperacionId && c.Cartera.UsuarioId == usuarioId);
+                                             && c.Cartera.AsignacionOperacionId == asignacionOperacionId && c.Cartera.UsuarioId == usuarioId
+                                             && c.Cartera.VigenciaHasta is null);
         if (i < 0) return Task.FromResult(false);
         Marcar(i, true);
         return Task.FromResult(true);
@@ -434,6 +435,8 @@ public class CatalogoIncorporacionCarteraFalso : ICatalogoIncorporacionCartera
         if (CarterasVivas.Any(c => c.Cartera.AsignacionOperacionId == asignacionOperacionId && c.Cartera.EsPrincipal))
             return Task.FromResult(ResultadoRelevoPrincipal.SinRelevo);
         var i = CarterasVivas.FindIndex(c => c.Cartera.AsignacionOperacionId == asignacionOperacionId && c.Cartera.UsuarioId == coordinadorUsuarioId);
+        if (i >= 0 && CarterasVivas[i].Cartera.VigenciaHasta is not null)
+            return Task.FromResult(ResultadoRelevoPrincipal.SinRelevo); // como el catálogo real: no se marca ni se alarga
         if (i >= 0)
         {
             Marcar(i, true);

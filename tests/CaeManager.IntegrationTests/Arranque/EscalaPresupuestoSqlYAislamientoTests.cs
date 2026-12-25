@@ -606,7 +606,7 @@ public class EscalaPresupuestoSqlYAislamientoTests(EscalaYAislamientoFixture fix
         { "Conversación", 22, true }, // medido: 20, antes de la instantánea
         { "Gestiones", 5, false }, // medido: 3; el Tenant medido no tiene Gestiones
         { "Alertas", 11, false }, // medido: 10 (9 + la sentencia de sondeo del lector) y una más, inferida: los requisitos con periodicidad de Centro, que en esta siembra no hay; sin alertas en el Tenant medido
-        { "Inicio: KPIs", 24, true }, // antes medido 24 (23 + sondeo), techo 26; R-04 junta los recuentos gemelos: esperado 22
+        { "Inicio: KPIs", 24, true }, // antes medido 24 (23 + sondeo), techo 26; R-04 junta los recuentos gemelos: esperado 22, y 23 con la lectura de los requisitos con periodicidad de Centro
         { "Inicio: próximas visitas", 10, true }, // medido: 8; más la lectura de las exigencias por Centro: 9, inferido sin medir
         { "Inicio: bandeja agrupada", 33, true }, // medido: 31 (30 + sondeo)
         { "Buscador global", 8, true }, // medido: 6 en CI, donde «ser» sí encuentra resultados en el Tenant medido
@@ -726,7 +726,7 @@ public class EscalaPresupuestoSqlYAislamientoTests(EscalaYAislamientoFixture fix
         foreach (var (pantalla, maximo) in new (string, int)[]
         {
             ("Alertas", 7),
-            ("Inicio: KPIs", 10), // R-04: 11 -> 9 esperado (dos recuentos gemelos menos)
+            ("Inicio: KPIs", 10), // R-04: 11 -> 9 esperado (dos recuentos gemelos menos); 10 con los requisitos con periodicidad de Centro
             ("Inicio: bandeja agrupada", 28),
             ("Mi trabajo", 250),
             ("Empresas", 21),
