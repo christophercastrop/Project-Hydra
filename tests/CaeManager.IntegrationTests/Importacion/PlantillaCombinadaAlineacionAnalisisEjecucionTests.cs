@@ -1,6 +1,9 @@
 using CaeManager.Application.Importacion;
 using CaeManager.Application.Importacion.Commands.EjecutarImportacionCombinada;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.RelacionesEmpresariales;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Importacion;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
@@ -241,6 +244,85 @@ public class PlantillaCombinadaAlineacionAnalisisEjecucionTests : IAsyncLifetime
         var empresa = await verificacion.Empresas.SingleAsync(e => e.RazonSocial == razonSocial);
         empresa.EsCritico.Should().NotBeNull();
         empresa.NivelServicio.Should().Be("Estándar", "reemplazar sobrescribe los campos de la hoja, no los de otra hoja");
+    }
+
+    /// <summary>
+    /// Del Excel a la base, con «Reemplazar»: la celda cita mal un Cliente empresarial con el que ya hay una Relación
+    /// Empresarial. El nombre se descarta con aviso, el Cliente que sí se encontró se asocia y la Relación sigue vigente.
+    /// </summary>
+    [Fact]
+    public async Task Al_reemplazar_un_Cliente_mal_citado_no_cierra_la_Relacion_Empresarial_vigente()
+    {
+        var norte = Empresa.CrearComoCliente("Cliente Norte S.A.", "B12345674", esCritico: false, notas: null, ejecutivoUsuarioId: null);
+        var sur = Empresa.CrearComoCliente("Cliente Sur S.A.", "A58818501", esCritico: false, notas: null, ejecutivoUsuarioId: null);
+        var proveedora = new Empresa(EmpresaProveedora);
+        await SembrarAsync(norte, sur, proveedora);
+        await using (var seed = CrearContexto())
+        {
+            seed.RelacionesEmpresariales.Add(RelacionEmpresarial.Crear(proveedora.Id, norte.Id, DateTime.UtcNow.AddDays(-1)));
+            await seed.SaveChangesAsync();
+        }
+
+        var libro = NuevoLibroBase();
+        var hojaEmpresas = libro.Worksheets.Worksheet("Empresas");
+        hojaEmpresas.Cell(2, 1).Value = EmpresaProveedora;
+        hojaEmpresas.Cell(2, 2).Value = "Cliente Nrote S.A.;Cliente Sur S.A.";
+
+        var plan = await AnalizarAsync(libro);
+        var resultado = await EjecutarAsync(plan, reemplazar: true);
+
+        resultado.EmpresasActualizadas.Should().Be(1);
+        resultado.Omitidos.Should().BeEmpty();
+        resultado.Advertencias.Should().HaveCount(2, "la asociación descartada y que no se ha cerrado ninguna");
+        await using var verificacion = CrearContexto();
+        (await verificacion.RelacionesEmpresariales.Where(r => r.ProveedoraId == proveedora.Id && r.VigenciaHasta == null)
+            .Select(r => r.ClienteId).ToListAsync()).Should().BeEquivalentTo(new[] { norte.Id, sur.Id });
+    }
+
+    /// <summary>
+    /// Un campo que la base no admite omite su fila y el resto del archivo se guarda: la dirección de un Centro (el dominio
+    /// no la limita) y el correo al actualizar un Trabajador, cuya ficha queda como estaba.
+    /// </summary>
+    [Fact]
+    public async Task Un_campo_demasiado_largo_omite_su_fila_y_el_resto_del_archivo_se_guarda()
+    {
+        var cliente = Empresa.CrearComoCliente("Cliente Norte S.A.", "B12345674", esCritico: false, notas: null, ejecutivoUsuarioId: null);
+        var proveedora = new Empresa(EmpresaProveedora);
+        await SembrarAsync(cliente, proveedora);
+        var nacimiento = new DateOnly(1980, 1, 1);
+        await using (var seed = CrearContexto())
+        {
+            seed.Trabajadores.Add(Trabajador.DeEmpresa(proveedora.Id, "Marta", "Ruiz", "12345678Z", nacimiento, "actual@ejemplo.es"));
+            await seed.SaveChangesAsync();
+        }
+
+        var libro = NuevoLibroBase();
+        EscribirCentro(libro, "Cliente Norte S.A.", EmpresaProveedora);
+        var hojaCentros = libro.Worksheets.Worksheet("Centros");
+        hojaCentros.Cell(2, 5).Value = new string('A', Centro.LongitudMaximaDireccion + 1);
+        hojaCentros.Cell(3, 1).Value = "Centro Sur";
+        hojaCentros.Cell(3, 2).Value = "Cliente Norte S.A.";
+        hojaCentros.Cell(3, 3).Value = EmpresaProveedora;
+
+        var plan = await AnalizarAsync(libro);
+        // El correo se pone en el plan a mano: el análisis ya omite esa fila, y aquí se mira la escritura.
+        plan = plan with
+        {
+            Trabajadores =
+            [
+                new TrabajadorImportadoDto(EmpresaProveedora, "Marta", "Ruiz", "12345678Z", new DateOnly(1990, 5, 5),
+                    new string('a', Trabajador.LongitudMaximaEmail + 1), YaExiste: true, Hoja: "Trabajadores", Fila: 2),
+            ],
+        };
+        var resultado = await EjecutarAsync(plan, reemplazar: true);
+
+        resultado.CentrosCreados.Should().Be(1);
+        resultado.TrabajadoresActualizados.Should().Be(0);
+        resultado.Omitidos.Select(o => (o.Hoja, o.Fila)).Should().Equal(("Centros", 2), ("Trabajadores", 2));
+        await using var verificacion = CrearContexto();
+        (await verificacion.Centros.Select(c => c.Nombre).ToListAsync()).Should().Equal("Centro Sur");
+        var trabajador = await verificacion.Trabajadores.SingleAsync();
+        (trabajador.FechaNacimiento, trabajador.Email).Should().Be((nacimiento, "actual@ejemplo.es"));
     }
 
     /// <summary>

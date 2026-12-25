@@ -4,7 +4,7 @@ using CaeManager.Domain.Trabajadores;
 namespace CaeManager.Application.Importacion;
 
 /// <summary>Resultado de buscar un nombre en un <see cref="CatalogoPorNombre{TValor}"/>.</summary>
-internal enum ResultadoBusquedaPorNombre
+public enum ResultadoBusquedaPorNombre
 {
     NoExiste,
     Unico,
@@ -25,8 +25,10 @@ internal enum ResultadoBusquedaPorNombre
 /// o dos razones sociales / Tipos de documento que solo difieren en mayúsculas (los índices únicos de la base
 /// distinguen mayúsculas), son datos legítimos: la fila que los cite se omite con su causal propia, y las demás
 /// filas del archivo siguen.
+///
+/// Es pública porque los lectores de Excel de Infrastructure resuelven nombres dentro del archivo con la misma regla.
 /// </summary>
-internal sealed class CatalogoPorNombre<TValor>
+public sealed class CatalogoPorNombre<TValor>
 {
     private readonly Dictionary<string, List<TValor>> _entradas = new(StringComparer.OrdinalIgnoreCase);
     private readonly IEqualityComparer<TValor> _igualdad;
