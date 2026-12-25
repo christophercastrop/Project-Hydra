@@ -9,11 +9,12 @@ namespace CaeManager.Infrastructure.Identity;
 /// Capa extra de control para roles editores: mientras el login por
 /// Microsoft (Entra ID) esté configurado, una sesión de una cuenta cuyo Tenant
 /// propietario es <see cref="AzureAdOptions.TenantHydraId"/> que no se haya
-/// autenticado por ese camino queda sin permisos de edición general — un rol editor pasa a
-/// <see cref="Roles.Consulta"/> (solo lectura) —, y nunca con más alcance que
-/// su rol real: Cliente conserva su rol y una cuenta sin rol sigue sin él (ver
-/// <c>RolLimitado</c>). El login local con contraseña sigue
-/// funcionando (no se bloquea), pero deja de dar permisos de edición. Solo el
+/// autenticado por ese camino queda sin la escritura de los roles editores — un rol
+/// editor pasa a <see cref="Roles.Consulta"/> (solo lectura) —, y nunca con más alcance que
+/// su rol real: Cliente y Control de acceso conservan su rol y una cuenta sin rol sigue sin él
+/// (ver <c>RolLimitado</c>). El login local con contraseña sigue
+/// funcionando (no se bloquea), pero deja de dar permisos de edición, salvo a la portería, que
+/// registra entradas y salidas (decisión de Chris, 2026-12-25). Solo el
 /// inicio con Microsoft añade <see cref="MetodoLoginSso"/> al iniciar sesión: el
 /// callback (ver IdentityEndpointsExtensions) cuando Microsoft acredita la MFA, y
 /// <see cref="SignInManagerCuentaDesactivada.ConMarcaDeInicioConMicrosoft"/> en la
@@ -155,14 +156,17 @@ public class RestriccionLoginLocalClaimsTransformation : IClaimsTransformation
 
     /// <summary>
     /// El rol que deja la restricción: nunca uno con más alcance que el real, porque la restricción
-    /// solo existe para quitar escritura (defecto corregido el 2026-10-22: un usuario de Cliente,
+    /// solo existe para quitar la escritura de los roles editores (defecto corregido el 2026-10-22: un usuario de Cliente,
     /// acotado a su Cliente empresarial, pasaba a Consulta y veía el Tenant entero).
     /// <list type="bullet">
     /// <item>Cliente se conserva: ya es de solo lectura y su alcance, por
     /// <c>ApplicationUser.ClienteId</c>, solo existe con ese rol. Gana sobre cualquier otro rol que
     /// trajera la sesión (estado que no debería existir), por ser el más acotado.</item>
     /// <item>Los roles editores y Consulta quedan en Consulta (solo lectura).</item>
-    /// <item>Con el rol único de Control de acceso se pueden registrar entradas y salidas en los Centros asignados.</item>
+    /// <item>Control de acceso se conserva (decisión de Chris, 2026-12-25): sigue registrando entradas y salidas
+    /// en los Centros que tiene asignados y no gana ninguna otra escritura de negocio. Solo si es el único rol de la sesión, como lo exige
+    /// <c>IComandoDeControlAcceso</c>: junto a un rol editor o Consulta queda en Consulta, y junto a uno
+    /// desconocido, sin rol.</item>
     /// <item>Sin rol, o solo con roles desconocidos, la sesión sigue sin rol (fallo cerrado): darle
     /// Consulta le abriría el Tenant entero.</item>
     /// </list>
