@@ -16,9 +16,14 @@ public class MediatorFalso : IMediator
     /// <summary>Si se informa, el Send tipado la lanza en vez de devolver <see cref="Respuesta"/>.</summary>
     public Exception? Excepcion { get; set; }
 
+    /// <summary>Si se informa, el Send tipado reenvía aquí la petición (a un handler real, por ejemplo) y devuelve su resultado.</summary>
+    public Func<object, Task>? Despachar { get; set; }
+
     public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
     {
         Enviados.Add(request);
+        if (Despachar is not null)
+            return (Task<TResponse>)Despachar(request);
         if (Excepcion is not null)
             return Task.FromException<TResponse>(Excepcion);
         return Task.FromResult((TResponse)Respuesta!);
