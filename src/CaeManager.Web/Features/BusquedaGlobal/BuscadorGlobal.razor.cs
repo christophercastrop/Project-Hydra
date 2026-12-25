@@ -647,14 +647,15 @@ public partial class BuscadorGlobal
                 new ItemBusquedaDto(t.TrabajadorId, t.Nombre, null,
                     $"/{AdmisionDeDestinos.RutaCentrosDeValidacion}/{t.CentroId}?trabajador={t.TrabajadorId}"),
                 null, "trabajadores",
-                $"{t.EmpresaContratista} · {t.Centro} · {t.Estado}",
+                // El estado va delante: en una pantalla estrecha el final se corta.
+                $"{t.Estado} · {t.EmpresaContratista} · {t.Centro}",
                 "abrir ficha"))],
             Aviso: aviso is null ? null : Texto(aviso)));
     }
 
     private string? AvisosAnunciados(IReadOnlyList<GrupoPaleta> grupos) =>
         ConsultaVacia || _buscando || _errorBusqueda is not null ? null
-            : string.Join(" ", grupos.Select(g => g.Aviso).Where(a => a is not null));
+            : string.Join(" ", grupos.Where(g => g.Aviso is not null).Select(g => $"{g.Titulo}: {g.Aviso}"));
 
     /// <summary>
     /// «Ver más →» del grupo Entidades: el listado del primer módulo (en el orden del grupo) que tiene más

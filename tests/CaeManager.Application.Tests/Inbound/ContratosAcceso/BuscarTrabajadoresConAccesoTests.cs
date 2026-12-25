@@ -293,21 +293,30 @@ public class BuscarTrabajadoresConAccesoTests
     }
 
     /// <summary>
-    /// Dos contratos vigentes en el mismo Centro con identidades distintas: el anterior deja fuera al Trabajador. La búsqueda
-    /// encuentra por el nombre que la ficha enseña a ese mismo actor, y solo por ese.
+    /// Dos contratos vigentes en el mismo Centro con identidades y Empresas distintas: el anterior deja fuera al Trabajador, por lo
+    /// suyo o porque su «No apto» ya caducado corta el apto anterior del otro. La búsqueda encuentra por el nombre que la ficha
+    /// enseña a ese mismo actor, y solo por ese, y cita la Empresa del mismo contrato.
     /// </summary>
     [Theory]
-    [InlineData(true, "Pilar Anterior", "sanjuán")]
-    [InlineData(false, "Pilar Sanjuán Aznar", "anterior")]
-    public async Task Con_varios_contratos_cita_y_encuentra_la_identidad_que_enseña_la_ficha(bool valida, string enseñado, string otro)
+    [InlineData(true, false, "Pilar Anterior", "sanjuán")]
+    [InlineData(true, true, "Pilar Anterior", "sanjuán")]
+    [InlineData(false, false, "Pilar Sanjuán Aznar", "anterior")]
+    [InlineData(false, true, "Pilar Sanjuán Aznar", "anterior")]
+    public async Task Con_varios_contratos_cita_y_encuentra_la_identidad_que_enseña_la_ficha(
+        bool valida, bool porElCorte, string enseñado, string otro)
     {
         IAutorizacionInbound autorizacion = valida ? new AutorizacionInboundQuePermite() : new SoloLectura();
         var reciente = TenantDeEntidad.Fijar(
             ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 6, 1), null, null), _tenant);
         reciente.VincularTenantContratista(_tenantContratista);
         _contratos.ListaContratos.Add(reciente);
-        Dar(_pilar, "Pilar Anterior", conclusion: ConclusionAptitud.NoApto);
-        Dar(_pilar, "Pilar Sanjuán Aznar", contrato: reciente);
+        _mediador.EmpresaPorContrato[_contrato.Id] = "Empresa del anterior";
+        _mediador.EmpresaPorContrato[reciente.Id] = "Empresa del reciente";
+        Dar(_pilar, "Pilar Anterior", conclusion: ConclusionAptitud.NoApto, emision: new DateOnly(2026, 9, 1),
+            vencimiento: porElCorte ? new DateOnly(2026, 10, 1) : null);
+        if (porElCorte)
+            Dar(_pilar, "Pilar Anterior", emision: new DateOnly(2026, 10, 15));
+        Dar(_pilar, "Pilar Sanjuán Aznar", contrato: reciente, emision: new DateOnly(2026, 3, 1));
 
         var fila = (await Buscar(enseñado[6..], autorizacion: autorizacion)).Trabajadores.Should().ContainSingle().Subject;
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo());
@@ -316,7 +325,9 @@ public class BuscarTrabajadoresConAccesoTests
             .Handle(new ObtenerAptosHoyDelCentroQuery(_centro), CancellationToken.None)).Should().ContainSingle().Subject;
 
         enLaFicha.Nombre.Should().Be(enseñado, "control: es el nombre que da la ficha del Centro");
-        (fila.Nombre, fila.Estado).Should().Be((enLaFicha.Nombre, enLaFicha.Estado));
+        enLaFicha.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        (fila.Nombre, fila.Estado, fila.EmpresaContratista).Should().Be(
+            (enLaFicha.Nombre, enLaFicha.Estado, _mediador.EmpresaPorContrato[enLaFicha.ContratoAccesoId]));
         (await Buscar(otro, autorizacion: autorizacion)).Should().BeEquivalentTo(TrabajadoresConAccesoDto.Vacio);
     }
 
@@ -441,13 +452,14 @@ public class BuscarTrabajadoresConAccesoTests
     }
 
     private void Dar(Guid trabajador, string nombre, ConclusionAptitud conclusion = ConclusionAptitud.Apto, ContratoAcceso? contrato = null,
-        string documento = "12345678Z", DateTimeOffset? validada = null, Guid? tenantContratista = null)
+        string documento = "12345678Z", DateTimeOffset? validada = null, Guid? tenantContratista = null,
+        DateOnly? emision = null, DateOnly? vencimiento = null)
     {
         var tec = tenantContratista ?? _tenantContratista;
         contrato ??= _contrato;
         _evidencias.Add(EvidenciaInbound.Registrar(
             new EvidenciaInbound.Procedencia(contrato.Id, tec, Guid.NewGuid(), Guid.NewGuid()), _aptitud.Id,
-            new EvidenciaInbound.Sujeto(trabajador, nombre, documento), new DateOnly(2026, 9, 1), null, soloConclusionAptitud: true,
+            new EvidenciaInbound.Sujeto(trabajador, nombre, documento), emision ?? new DateOnly(2026, 9, 1), vencimiento, soloConclusionAptitud: true,
             conclusion, new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
             Guid.NewGuid(), (validada ?? Ahora).UtcDateTime));
         if (_contratos.AsignacionesIndividuales.All(a => a.ContratoAccesoId != contrato.Id || a.TrabajadorId != trabajador))
@@ -459,6 +471,7 @@ public class BuscarTrabajadoresConAccesoTests
     {
         public List<object> Enviados { get; } = [];
         public bool EmpresasVisibles { get; set; } = true;
+        public Dictionary<Guid, string> EmpresaPorContrato { get; } = [];
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -469,7 +482,7 @@ public class BuscarTrabajadoresConAccesoTests
                 .Select(c => new DatosFilaContratoAccesoDto(c.Id, null, null, "Centro", null)
                 {
                     NombresPorParticipacion = EmpresasVisibles
-                        ? c.Participaciones.ToDictionary(p => p.Id, _ => "Empresa contratista")
+                        ? c.Participaciones.ToDictionary(p => p.Id, _ => EmpresaPorContrato.GetValueOrDefault(c.Id, "Empresa contratista"))
                         : new Dictionary<Guid, string>()
                 }).ToList();
             return Task.FromResult((TResponse)datos);

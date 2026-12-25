@@ -33,7 +33,7 @@ public sealed record TrabajadoresConAccesoDto(IReadOnlyList<TrabajadorConAccesoD
     public bool Incompleta { get; init; }
 
     /// <summary>
-    /// Se escribió un DNI/NIE completo y el actor solo puede buscar por nombre. Depende de su perfil y del formato de lo escrito,
+    /// Se escribió un DNI/NIE completo y el actor solo puede buscar por nombre. Depende de su rol y del formato de lo escrito,
     /// nunca de los datos: no se consulta nada.
     /// </summary>
     public bool SoloPorNombre { get; init; }

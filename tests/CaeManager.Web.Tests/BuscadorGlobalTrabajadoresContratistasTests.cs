@@ -55,7 +55,7 @@ public class BuscadorGlobalTrabajadoresContratistasTests : BunitContext
             cut.Find(".buscador-grupo").GetAttribute("aria-label").Should().Be(grupo);
             cut.FindAll(".buscador-item-titulo").Take(2).Select(t => t.TextContent).Should().Equal("Pilar Sanjuán", "Pilar Sanjuán");
             cut.FindAll(".buscador-item-subtitulo").Take(2).Select(t => t.TextContent)
-                .Should().Equal("Montajes Moncayo · Planta Norte · Apto para el acceso", "Montajes Moncayo · Planta Norte · No apto para el acceso");
+                .Should().Equal("Apto para el acceso · Montajes Moncayo · Planta Norte", "No apto para el acceso · Montajes Moncayo · Planta Norte");
             cut.FindAll(".buscador-aviso-grupo").Should().BeEmpty();
         }
         finally { CultureInfo.CurrentUICulture = anterior; }
@@ -175,9 +175,13 @@ public class BuscadorGlobalTrabajadoresContratistasTests : BunitContext
         cut.Markup.Should().NotContain("Sanjuán");
     }
 
-    [Fact]
-    public async Task Si_los_destinos_no_se_resuelven_a_tiempo_se_trata_como_un_fallo_y_no_como_sin_resultados()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_los_destinos_no_se_resuelven_a_tiempo_se_trata_como_un_fallo_y_no_como_sin_resultados(bool hayOtros)
     {
+        if (hayOtros)
+            _mediador.Resultado = Resultado(new ItemBusquedaDto(Guid.NewGuid(), "Pilar Propia", "Obras del Ebro", $"/trabajadores/{Guid.NewGuid()}"));
         var (cut, _) = await AbrirSinEsperarAsync(new TaskCompletionSource<bool>(), tope: TimeSpan.FromMilliseconds(200));
 
         await EscribirAsync(cut, "pilar").WaitAsync(Plazo);
@@ -241,7 +245,7 @@ public class BuscadorGlobalTrabajadoresContratistasTests : BunitContext
             await EscribirAsync(cut, termino);
             cut.FindAll(".buscador-vacio").Should().BeEmpty("un fallo no es «Sin resultados»");
             cut.Find(".buscador-aviso-grupo").TextContent.Should().StartWith(aviso);
-            cut.Find("[role=status][data-aviso]").TextContent.Should().StartWith(aviso, "el lector de pantalla también lo oye");
+            cut.Find("[role=status][data-aviso]").TextContent.Should().StartWith($"{grupo}: {aviso}", "el lector de pantalla también lo oye");
 
             _mediador.Resultado = Resultado(new ItemBusquedaDto(Guid.NewGuid(), "Pilar Propia", "Obras del Ebro", $"/trabajadores/{Guid.NewGuid()}"));
             await EscribirAsync(cut, termino + " ");
