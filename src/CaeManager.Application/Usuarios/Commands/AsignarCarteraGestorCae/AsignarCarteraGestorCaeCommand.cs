@@ -43,7 +43,8 @@ namespace CaeManager.Application.Usuarios.Commands.AsignarCarteraGestorCae;
 /// (<see cref="RelevoDePrincipalDeCartera"/>): se marca su cartera viva o se le emite una de
 /// Coordinador CAE. Las carteras de apoyo no se tocan. Sin Coordinador CAE a quien relevar se
 /// escala al único Coordinador CAE, Dirección CAE o Administrador del Operador CAE
-/// (<see cref="EscaladoDePrincipalDeCartera"/>); si no hay uno solo, la operación queda sin principal.
+/// (<see cref="EscaladoDePrincipalDeCartera"/>); si no hay uno solo, o quien la recibiría solo tiene ahí un
+/// acceso con fecha de fin, la operación queda sin principal.
 /// </para>
 /// </summary>
 [AreaDelEncargo("Usuarios")]

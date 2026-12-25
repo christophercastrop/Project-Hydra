@@ -33,7 +33,8 @@ namespace CaeManager.Application.Operaciones.IncorporacionCartera.Commands;
 /// Si la cartera retirada era la principal de su Asignación de Operación, la marca pasa en la
 /// misma transacción al Coordinador CAE de esa persona (<see cref="RelevoDePrincipalDeCartera"/>);
 /// sin Coordinador CAE a quien relevar se escala (<see cref="EscaladoDePrincipalDeCartera"/>) y,
-/// si no hay una sola persona a quien asignarla, la operación queda sin principal.
+/// si no hay una sola persona a quien asignarla, o solo tiene ahí un acceso con fecha de fin, la
+/// operación queda sin principal.
 /// </para>
 /// </summary>
 [AreaDelEncargo("Operaciones")]
