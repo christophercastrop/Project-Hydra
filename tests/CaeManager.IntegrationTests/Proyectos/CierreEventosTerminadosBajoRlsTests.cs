@@ -244,7 +244,7 @@ public class CierreEventosTerminadosBajoRlsTests
         {
             var runtime = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
             (await new CerrarProyectoCommandHandler(new ProyectoRepository(runtime), new ProyectoTecnicoRepository(runtime),
-                    new AlcanceDatosServiceFalso(tieneAccesoTotal: true), runtime)
+                    new AlcanceDatosServiceFalso(), runtime)
                 .Handle(new CerrarProyectoCommand(obra.Id, hoy.AddDays(-7)), CancellationToken.None)).EsExitoso.Should().BeTrue();
         }
 
