@@ -22,6 +22,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
 using Xunit;
 using Proveedor = CaeManager.IntegrationTests.Integraciones.AdjuntoRecibidoConCaracterNuloTests.Proveedor;
 
@@ -319,6 +320,100 @@ public class FijarResponsableBuzonBajoRlsTests : IAsyncLifetime
         (await IngerirPorWhatsAppAsync(trasDesactivarla, "666")).Should().BeNull();
     }
 
+    /// <summary>Entre elegir al Gestor CAE y guardar se analiza el mensaje: su Asignación de Cartera se retira justo ahí.</summary>
+    [Fact]
+    public async Task La_ingesta_de_WhatsApp_no_asigna_a_quien_perdio_su_cartera_despues_de_elegirlo()
+    {
+        var conexion = await SembrarLineaDelGestorConCarteraAsync("777");
+
+        var asignada = await IngerirPorWhatsAppAsync(conexion, "777", alAnalizar: async () =>
+            (await _propietario.AsignacionesCartera.IgnoreQueryFilters().Where(c => c.Id == _carteraPropia)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.Estado, EstadoAsignacion.Suspendida))).Should().Be(1, "control"));
+
+        asignada.Should().BeNull("al guardar ya no podía atenderla, y el mensaje entra igual");
+    }
+
+    /// <summary>
+    /// Con la conversación escrita y sin confirmar, quien va a retirar el acceso espera por otra conexión del runtime: por la fila
+    /// de la Asignación de Cartera o por el candado de la cuenta, que es el que toma quien la desactiva o le cambia el rol.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Retirar_el_acceso_espera_a_que_se_confirme_la_conversacion_que_se_asigna(bool porLaCuenta)
+    {
+        var conexion = await SembrarLineaDelGestorConCarteraAsync("888");
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenantSesion);
+        await using var otro = CrearRuntime(new TenantActualPorAmbito(), new CurrentUserServiceFalso());
+        Task? retirada = null;
+
+        var asignada = await IngerirPorWhatsAppAsync(conexion, "888", delante: new AlGuardarLaPrimeraVez(async runtime =>
+        {
+            retirada = RetirarAsync(otro, porLaCuenta);
+            await EsperarBloqueadoPorAsync(runtime, retirada);
+        }));
+
+        asignada.Should().Be(_gestorConCartera);
+        retirada.Should().NotBeNull("control: la conversación se guardó por la transacción que retiene");
+        await retirada!.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    private async Task<Guid> SembrarLineaDelGestorConCarteraAsync(string phoneNumberId)
+    {
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenantSesion);
+        return await SembrarLineaAsync(phoneNumberId, null, _gestorConCartera);
+    }
+
+    private async Task RetirarAsync(CaeManagerDbContext runtime, bool porLaCuenta)
+    {
+        await using var transaccion = await runtime.Database.BeginTransactionAsync();
+        if (porLaCuenta)
+            await new BloqueoCarteraUsuario(runtime).BloquearExclusivoAsync(_gestorConCartera);
+        else
+            (await runtime.AsignacionesCartera.Where(c => c.Id == _carteraPropia)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.Estado, EstadoAsignacion.Suspendida))).Should().Be(1, "control: el runtime ve la fila");
+        await transaccion.CommitAsync();
+    }
+
+    private async Task EsperarBloqueadoPorAsync(CaeManagerDbContext quienRetiene, Task quienEspera)
+    {
+        var retiene = ((NpgsqlConnection)quienRetiene.Database.GetDbConnection()).ProcessID;
+        await using var observador = new NpgsqlConnection(_cadenaConexion);
+        await observador.OpenAsync();
+        for (var limite = DateTime.UtcNow.AddSeconds(30); DateTime.UtcNow < limite && !quienEspera.IsCompleted; await Task.Delay(25))
+        {
+            await using var consulta = new NpgsqlCommand(
+                "SELECT count(*)::int FROM pg_stat_activity WHERE @retiene = ANY(pg_blocking_pids(pid))", observador);
+            consulta.Parameters.AddWithValue("retiene", retiene);
+            if ((int)(await consulta.ExecuteScalarAsync())! > 0) return;
+        }
+
+        if (quienEspera.IsFaulted) await quienEspera;
+        throw new Xunit.Sdk.XunitException("La retirada no esperó a la transacción que asigna la conversación.");
+    }
+
+    /// <summary>Solo el primer guardado: es el de la conversación; el del evento va después y ya no retiene nada.</summary>
+    private sealed class AlGuardarLaPrimeraVez(Func<CaeManagerDbContext, Task> accion) : SaveChangesInterceptor
+    {
+        private bool _hecho;
+
+        public override async ValueTask<int> SavedChangesAsync(
+            SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
+        {
+            if (!_hecho)
+            {
+                _hecho = true;
+                await accion((CaeManagerDbContext)eventData.Context!);
+            }
+            return result;
+        }
+    }
+
+    private sealed class AnalisisQue(Func<Task>? accion) : IAlertaCriticaService
+    {
+        public Task ProcesarAsync(Mensaje mensaje, CancellationToken cancellationToken) => accion?.Invoke() ?? Task.CompletedTask;
+    }
+
     private async Task<(Guid Gestor, DelegacionTenant Delegacion)> SembrarGestorDeOperadorExternoAsync()
     {
         var operador = new Tenant("Operador CAE externo de prueba");
@@ -427,12 +522,13 @@ public class FijarResponsableBuzonBajoRlsTests : IAsyncLifetime
     }
 
     /// <summary>A quién quedó asignada la conversación que abre un mensaje nuevo por esa línea.</summary>
-    private async Task<Guid?> IngerirPorWhatsAppAsync(Guid conexionId, string phoneNumberId)
+    private async Task<Guid?> IngerirPorWhatsAppAsync(
+        Guid conexionId, string phoneNumberId, Func<Task>? alAnalizar = null, params IInterceptor[] delante)
     {
         const string telefono = "+34600000001";
         using var ambito = AmbitoTenantExplicito.Establecer(_tenantSesion);
         var tenant = new TenantActualPorAmbito();
-        await using var runtime = CrearRuntime(tenant, new CurrentUserServiceFalso());
+        await using var runtime = CrearRuntime(tenant, new CurrentUserServiceFalso(), delante);
         var meta = Proveedor.De<IWhatsAppCloudApiClient>(new()
         {
             [nameof(IWhatsAppCloudApiClient.ExtraerNotificacion)] = new NotificacionWhatsAppDto(phoneNumberId,
@@ -443,10 +539,10 @@ public class FijarResponsableBuzonBajoRlsTests : IAsyncLifetime
         var servicio = new IngestaWebhookWhatsAppService(
             new ConexionIntegracionRepository(runtime), new LineaWhatsAppRepository(runtime), new ConversacionRepository(runtime),
             new ContactoWhatsAppRepository(runtime), new EmpresaRepository(runtime), meta, Proveedor.De<IFileStorageService>(), runtime,
-            Proveedor.De<IAlertaCriticaService>(new() { ["ProcesarAsync"] = Task.CompletedTask }),
+            new AnalisisQue(alAnalizar),
             NullLogger<IngestaWebhookWhatsAppService>.Instance,
             Proveedor.De<IIntencionConversacionService>(new() { ["ProcesarAsync"] = Task.CompletedTask }),
-            runtime, new EventoWebhookRepository(runtime), Elegibilidad(runtime, tenant));
+            runtime, new EventoWebhookRepository(runtime), Elegibilidad(runtime, tenant), Retenida(runtime, tenant), new TransaccionDeComando(runtime));
         await servicio.ProcesarAsync(evento, CancellationToken.None);
         evento.Estado.Should().Be(EstadoEventoWebhook.Completado);
         await runtime.SaveChangesAsync();
@@ -496,6 +592,12 @@ public class FijarResponsableBuzonBajoRlsTests : IAsyncLifetime
         var directorio = new DirectorioUsuariosTenant(null!, runtime, tenant, new PuertaAccesoDatos(), runtime, null!);
         return new ResponsableBuzonElegible(directorio, directorio, runtime, runtime, runtime, tenant);
     }
+
+    /// <summary>La misma regla con el bloqueo real, sin sesión: la cuenta es la de quien va a atender.</summary>
+    internal static ElegibilidadRetenida Retenida(CaeManagerDbContext runtime, ITenantActual tenant) => new(
+        new DirectorioUsuariosTenant(null!, runtime, tenant, new PuertaAccesoDatos(), runtime, null!),
+        new BloqueoAccesoEfectivo(runtime, tenant, new CurrentUserServiceFalso(), new SesionPrivilegiadaAusente(), new BloqueoCarteraUsuario(runtime)),
+        Elegibilidad(runtime, tenant));
 
     private Task<Guid?> LeerResponsableAsync(Guid conexionId) =>
         _propietario.ConexionesIntegracion.IgnoreQueryFilters().AsNoTracking()

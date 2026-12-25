@@ -36,6 +36,8 @@ public class AsignacionDeConversacionesDeWhatsAppTests
     private readonly CuentasActivasSalvo _cuentas = new();
     private readonly AlertaCriticaServiceFalso _alertas = new();
     private readonly Registro _registro = new();
+    private readonly BloqueoDeCuentaFalso _bloqueo = new();
+    private readonly TransaccionDeComandoFalsa _transaccion = new();
     private OperacionesEnMemoria _operaciones = new([], []);
     private Empresa[] _clientesEmpresarialesDelTenant = [];
 
@@ -247,6 +249,76 @@ public class AsignacionDeConversacionesDeWhatsAppTests
         evento.Estado.Should().Be(EstadoEventoWebhook.Completado);
     }
 
+    /// <summary>
+    /// Entre elegir a alguien y guardar se descarga y se analiza el mensaje. Lo que vale es si puede atenderla al guardar, con su
+    /// acceso ya retenido, también si el evento viene de fallar.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    [InlineData(false, EventoWebhook.MaximoIntentos - 1)]
+    public async Task Si_la_persona_elegida_deja_de_poder_atender_antes_de_guardar_se_asigna_a_la_siguiente_o_a_nadie(
+        bool hayOtra, int fallosPrevios)
+    {
+        var (elegida, otra) = (Guid.NewGuid(), Guid.NewGuid());
+        var conexion = Linea(ModoAsignacionLinea.PoolInbound, grupo: hayOtra ? [elegida, otra] : [elegida]);
+        ConCarga(conexion, otra, 1);
+        _bloqueo.AntesDeRetener = cuenta =>
+        {
+            if (cuenta == elegida)
+                _cuentas.Distintas[elegida] = Desactivada;
+        };
+
+        var conversacion = await IngerirAsync(conexion, fallosPrevios);
+
+        conversacion.EjecutivoAsignadoId.Should().Be(hayOtra ? otra : null);
+        conversacion.Mensajes.Should().ContainSingle("el mensaje entra igual");
+        _bloqueo.Retenidas.Select(r => r.Usuario).Should().Equal(hayOtra ? [elegida, otra] : [elegida]);
+        _transaccion.Confirmadas.Should().Be(1);
+        _registro.Avisos.Should().ContainSingle(a => a.Contains(elegida.ToString()));
+    }
+
+    /// <summary>Sin poder confirmarlo no se asigna a nadie a ciegas: el evento se reintenta, y solo en el último intento entra sin asignar, entero.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(EventoWebhook.MaximoIntentos - 1)]
+    public async Task Si_el_acceso_de_la_persona_elegida_esta_cambiando_el_evento_se_reintenta_y_en_el_ultimo_intento_entra_sin_asignar(int fallosPrevios)
+    {
+        var conexion = Linea(ModoAsignacionLinea.GestorFijo, Guid.NewGuid());
+        var evento = ConFallosPrevios(conexion, fallosPrevios);
+        _bloqueo.CambioEnCurso = true;
+        _transaccion.AlDeshacer = _conversaciones.Conversaciones.Clear;
+        var whatsApp = new WhatsAppCloudApiClientFalso
+        {
+            NotificacionADevolver = new NotificacionWhatsAppDto(PhoneNumberId,
+                [new MensajeEntranteWhatsAppDto("wamid.doc", Telefono, "Contacto", "document", null,
+                    "media-1", "informe.pdf", "application/pdf", DateTime.UtcNow)], []),
+            MediaADevolver = new MediaDescargadoWhatsAppDto([1, 2, 3], "application/pdf"),
+        };
+
+        var avisos = await CrearServicio(whatsApp).ProcesarAsync(evento, CancellationToken.None);
+
+        _transaccion.Confirmadas.Should().Be(0);
+        if (fallosPrevios < EventoWebhook.MaximoIntentos - 1)
+        {
+            evento.Estado.Should().Be(EstadoEventoWebhook.Pendiente);
+            evento.Intentos.Should().Be(fallosPrevios + 1);
+            avisos.Should().BeEmpty();
+            _conversaciones.Conversaciones.Should().BeEmpty();
+            return;
+        }
+
+        evento.Estado.Should().Be(EstadoEventoWebhook.Completado);
+        avisos.Should().ContainSingle();
+        var conversacion = _conversaciones.Conversaciones.Should().ContainSingle().Subject;
+        conversacion.Id.Should().Be(avisos[0].ConversacionId);
+        conversacion.EjecutivoAsignadoId.Should().BeNull();
+        conversacion.Mensajes.Should().ContainSingle().Which.Adjuntos.Should().ContainSingle("el documento no se pierde");
+        _registro.Errores.Should().ContainSingle(e => e.Contains("sin asignar") && e.Contains(evento.Id.ToString()));
+    }
+
     /// <summary>Un lote que se quedó a medias: lo ya guardado conserva su asignación y lo que falta se asigna con la misma regla.</summary>
     [Fact]
     public async Task Al_retomar_un_lote_a_medias_solo_se_asigna_lo_que_faltaba()
@@ -310,12 +382,15 @@ public class AsignacionDeConversacionesDeWhatsAppTests
         _cuentas.Distintas[gestor] = new DestinoCartera(true, "GestorCae", null, true, operador, "GestorCae");
     }
 
-    private IngestaWebhookWhatsAppService CrearServicio(WhatsAppCloudApiClientFalso whatsApp) =>
-        new(_conexiones, _lineas, _conversaciones, _contactos, _empresas, whatsApp,
+    private IngestaWebhookWhatsAppService CrearServicio(WhatsAppCloudApiClientFalso whatsApp)
+    {
+        var elegibilidad = ResponsableBuzonElegibleDePrueba.ConCuentas(
+            _cuentas, _operaciones, _tenant, ResponsableBuzonElegibleDePrueba.EmpresasDelTenant(_clientesEmpresarialesDelTenant));
+        return new(_conexiones, _lineas, _conversaciones, _contactos, _empresas, whatsApp,
             new FileStorageServiceFalso(), new UnitOfWorkFalso(), _alertas, _registro,
             new IntencionConversacionServiceFalso(), new DescarteCambiosPendientesFalso(_conversaciones), new EventoWebhookRepositorioFalso(),
-            ResponsableBuzonElegibleDePrueba.ConCuentas(
-                _cuentas, _operaciones, _tenant, ResponsableBuzonElegibleDePrueba.EmpresasDelTenant(_clientesEmpresarialesDelTenant)));
+            elegibilidad, ResponsableBuzonElegibleDePrueba.Reteniendo(_cuentas, elegibilidad, _bloqueo), _transaccion);
+    }
 
     /// <summary>Ingiere un mensaje del teléfono y devuelve la conversación nueva a la que fue.</summary>
     private async Task<Conversacion> IngerirAsync(ConexionIntegracion conexion, int fallosPrevios = 0)

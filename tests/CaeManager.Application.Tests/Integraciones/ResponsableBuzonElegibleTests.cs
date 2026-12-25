@@ -8,6 +8,7 @@ using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Configuracion;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Usuarios;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Operaciones;
@@ -39,6 +40,11 @@ public static class ResponsableBuzonElegibleDePrueba
         return new(cuentas, new EquipoFalso([]), operaciones, DelegacionesEnMemoria.VigentesDe(operaciones),
             empresas ?? new EmpresasQueryContextFalso(), new TenantActualFijo(tenantActual));
     }
+
+    /// <summary>La misma regla reteniendo el acceso, como al guardar una asignación.</summary>
+    public static ElegibilidadRetenida Reteniendo(
+        IDirectorioDestinosCartera cuentas, ResponsableBuzonElegible elegibilidad, BloqueoDeCuentaFalso? bloqueo = null) =>
+        new(cuentas, bloqueo ?? new BloqueoDeCuentaFalso(), elegibilidad);
 
     public static Empresa ClienteEmpresarial() => Empresa.CrearComoCliente("Montajes Springfield", "B12345674", false, null, null);
 
@@ -85,6 +91,33 @@ public static class ResponsableBuzonElegibleDePrueba
             Guid coordinadorUsuarioId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<MiembroDeEquipo>>(
                 equipo.Select(id => new MiembroDeEquipo(id, "gestor@ejemplo.test", "Gestor", true, false)).ToList());
+    }
+}
+
+/// <summary>Anota qué cuentas se retienen y deja que la prueba confirme un cambio de otra persona justo antes. Lo que retiene el real lo mide la integración.</summary>
+public sealed class BloqueoDeCuentaFalso : IBloqueoAccesoEfectivo
+{
+    public List<(Guid Usuario, Guid TenantOrigen)> Retenidas { get; } = [];
+
+    public Action<Guid>? AntesDeRetener { get; set; }
+
+    /// <summary>Alguien está cambiando el acceso de cualquier cuenta y no termina.</summary>
+    public bool CambioEnCurso { get; set; }
+
+    /// <summary>El equipo que queda retenido, además de la cuenta.</summary>
+    public IReadOnlyList<Guid> Equipo { get; set; } = [];
+
+    public Task<Result<EquipoBloqueado>> BloquearAsync(CancellationToken cancellationToken = default) =>
+        throw new InvalidOperationException("La cuenta que se retiene es la de quien va a atender, no la de la sesión.");
+
+    public Task<Result<EquipoBloqueado>> BloquearCuentaAsync(
+        Guid usuarioId, Guid tenantOrigenId, CancellationToken cancellationToken = default)
+    {
+        AntesDeRetener?.Invoke(usuarioId);
+        Retenidas.Add((usuarioId, tenantOrigenId));
+        return Task.FromResult(CambioEnCurso
+            ? Result.Fallo<EquipoBloqueado>(BloqueoAccesoEfectivoErrores.EsperaAgotada)
+            : new EquipoBloqueado(usuarioId, new HashSet<Guid>([usuarioId, .. Equipo])));
     }
 }
 

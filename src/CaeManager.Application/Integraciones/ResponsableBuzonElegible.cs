@@ -104,11 +104,15 @@ public class ResponsableBuzonElegible(
     /// y Dirección CAE por su rol, y Coordinador CAE y Gestor CAE solo con un ámbito efectivo del Tenant entero. Consulta
     /// la ve, pero no gestiona. La Sesión Privilegiada y la lente de demo no cuentan: se pregunta por un tercero.
     /// </summary>
+    /// <param name="retenido">
+    /// El equipo cuya cartera retiene la transacción en curso (<see cref="ElegibilidadRetenida"/>): quien se incorpore después no
+    /// cuenta, porque la suya podría retirarse antes de confirmar.
+    /// </param>
     /// <returns><c>null</c> si puede atenderla; si no, por qué.</returns>
     public async Task<MotivoResponsableNoElegible?> EvaluarParaClienteEmpresarialAsync(
-        Guid usuarioId, Guid? clienteEmpresarial, CancellationToken cancellationToken) =>
+        Guid usuarioId, Guid? clienteEmpresarial, CancellationToken cancellationToken, EquipoBloqueado? retenido = null) =>
         (await EvaluarConsultasAsync(
-            usuarioId, [new Consulta(Guid.Empty, clienteEmpresarial, EsConversacion: true)], cancellationToken))[Guid.Empty];
+            usuarioId, [new Consulta(Guid.Empty, clienteEmpresarial, EsConversacion: true)], cancellationToken, retenido))[Guid.Empty];
 
     /// <summary>
     /// Lo que se pregunta de una cuenta: con qué clave se responde y sobre qué Cliente empresarial. Sin él, un buzón solo
@@ -117,7 +121,7 @@ public class ResponsableBuzonElegible(
     private readonly record struct Consulta(Guid Clave, Guid? ClienteEmpresarial, bool EsConversacion = false);
 
     private async Task<IReadOnlyDictionary<Guid, MotivoResponsableNoElegible?>> EvaluarConsultasAsync(
-        Guid usuarioId, IReadOnlyCollection<Consulta> consultas, CancellationToken cancellationToken)
+        Guid usuarioId, IReadOnlyCollection<Consulta> consultas, CancellationToken cancellationToken, EquipoBloqueado? retenido = null)
     {
         var resultado = new Dictionary<Guid, MotivoResponsableNoElegible?>();
         void Todos(MotivoResponsableNoElegible? motivo)
@@ -162,7 +166,7 @@ public class ResponsableBuzonElegible(
                 continue;
             }
 
-            ambitos ??= await AmbitosEfectivosAsync(usuarioId, destino, acceso, ahora, cancellationToken);
+            ambitos ??= await AmbitosEfectivosAsync(usuarioId, destino, acceso, ahora, retenido, cancellationToken);
             var elTenantEntero = ambitos.Contains(null);
 
             if (consulta.ClienteEmpresarial is not { } clienteEmpresarial)
@@ -223,7 +227,8 @@ public class ResponsableBuzonElegible(
     /// valor, el Cliente empresarial al que se acota. Sin ninguno, no alcanza nada.
     /// </summary>
     private async Task<IReadOnlyList<Guid?>> AmbitosEfectivosAsync(
-        Guid usuarioId, DestinoCartera destino, AccesoEfectivo acceso, DateTime ahora, CancellationToken cancellationToken)
+        Guid usuarioId, DestinoCartera destino, AccesoEfectivo acceso, DateTime ahora, EquipoBloqueado? retenido,
+        CancellationToken cancellationToken)
     {
         // Decisión del 2026-10-20: en un Tenant beneficiario, el Coordinador CAE de la organización que lo opera
         // entero lo alcanza sin cartera (AlcanceDatosService.ObtenerAlcanceRealAsync).
@@ -238,7 +243,10 @@ public class ResponsableBuzonElegible(
         // AlcanceDatosService.ObtenerCarteraParaCoordinadorAsync.
         IReadOnlyCollection<Guid> personas = [usuarioId];
         if (acceso.Rol == RolCoordinadorCae && !destino.EsOperadorDelegado)
-            personas = [usuarioId, .. (await equipoCoordinador.ObtenerEquipoAsync(usuarioId, cancellationToken)).Select(m => m.Id)];
+        {
+            var equipo = (await equipoCoordinador.ObtenerEquipoAsync(usuarioId, cancellationToken)).Select(m => m.Id).ToList();
+            personas = [usuarioId, .. retenido?.Acotar(equipo) ?? equipo];
+        }
 
         return await TenantsBeneficiariosAutorizados.AmbitosEfectivosDeCarteraAsync(
             operaciones, tenants, personas, propietarioTenantId, operadorTenantId, ahora, cancellationToken);

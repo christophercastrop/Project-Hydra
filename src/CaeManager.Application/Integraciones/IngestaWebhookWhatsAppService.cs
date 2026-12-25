@@ -32,8 +32,10 @@ namespace CaeManager.Application.Integraciones;
 /// la conversación (<see cref="ResponsableBuzonElegible"/>, la misma regla
 /// que el correo) o, si no se conoce, ver la cola de triaje: quien no puede
 /// se descarta, se sigue con el siguiente y, si no queda nadie, la
-/// conversación queda sin asignar. Si no se puede comprobar, el evento se
-/// reintenta. En el último intento la conversación entra sin asignar,
+/// conversación queda sin asignar. Se elige antes de descargar y analizar el
+/// mensaje y se vuelve a comprobar al guardar, en la misma transacción y
+/// reteniendo lo que da acceso a esa cuenta (<see cref="ElegibilidadRetenida"/>).
+/// Si no se puede comprobar, el evento se reintenta. En el último intento la conversación entra sin asignar,
 /// se deja constancia y se sigue procesando el mensaje completo.
 ///
 /// Devuelve los avisos de mensaje nuevo para que el hosted service los
@@ -55,7 +57,9 @@ public class IngestaWebhookWhatsAppService(
     IIntencionConversacionService intenciones,
     IDescarteCambiosPendientes descarteCambios,
     IEventoWebhookRepository eventoRepositorio,
-    ResponsableBuzonElegible elegibilidadResponsable)
+    ResponsableBuzonElegible elegibilidadResponsable,
+    ElegibilidadRetenida elegibilidadRetenida,
+    ITransaccionDeComando transaccion)
 {
     /// <summary>Uno para registrar la respuesta automática y otro, con la conversación recién leída, por si alguien la cambió.</summary>
     private const int MaximoRegistrosDeLaRespuesta = 2;
@@ -69,6 +73,10 @@ public class IngestaWebhookWhatsAppService(
     private readonly List<MensajeWhatsAppRecibidoEvent> _avisosPorGuardar = [];
     private readonly List<MensajeWhatsAppRecibidoEvent> _avisosGuardados = [];
     private readonly List<Exception> _fallosDeGuardadosPrevios = [];
+    private readonly List<AsignacionPorConfirmar> _asignacionesPorConfirmar = [];
+
+    /// <summary>El último guardado se deshizo sin llegar a saber quién puede atender una conversación nueva.</summary>
+    private bool _asignacionSinComprobar;
 
     /// <summary>
     /// Claves exclusivas de este intento, incluidas las que pudieron quedar referenciadas en un guardado
@@ -108,10 +116,19 @@ public class IngestaWebhookWhatsAppService(
     {
         _avisosPorGuardar.Clear();
         _avisosGuardados.Clear();
+        _asignacionesPorConfirmar.Clear();
         try
         {
             if (await IngerirNotificacionAsync(evento, cancellationToken))
+            {
+                // El guardado final es de quien llama y no comprueba nada: una asignación nueva se confirma aquí.
+                if (_asignacionesPorConfirmar.Count > 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    await GuardarLoIngeridoAsync();
+                }
                 evento.MarcarProcesado();
+            }
             else
                 evento.RegistrarFallo(FalloDeLaIngesta);
             return [.. _avisosGuardados, .. _avisosPorGuardar];
@@ -138,6 +155,7 @@ public class IngestaWebhookWhatsAppService(
         descarteCambios.DescartarCambiosPendientes();
         eventoRepositorio.VolverASeguir(evento);
         _avisosPorGuardar.Clear();
+        _asignacionesPorConfirmar.Clear();
     }
 
     /// <summary>Un guardado previo al final. No atiende al apagado: lo que confirma tiene que constar también aquí.</summary>
@@ -145,7 +163,10 @@ public class IngestaWebhookWhatsAppService(
     {
         try
         {
-            await unitOfWork.SaveChangesAsync(CancellationToken.None);
+            if (_asignacionesPorConfirmar.Count == 0)
+                await unitOfWork.SaveChangesAsync(CancellationToken.None);
+            else
+                await GuardarConfirmandoLasAsignacionesAsync();
         }
         catch (Exception ex)
         {
@@ -155,7 +176,79 @@ public class IngestaWebhookWhatsAppService(
 
         _avisosGuardados.AddRange(_avisosPorGuardar);
         _avisosPorGuardar.Clear();
+        _asignacionesPorConfirmar.Clear();
     }
+
+    /// <summary>
+    /// Guarda las conversaciones nuevas con la asignación comprobada en la misma transacción. Entre elegir a alguien y guardar
+    /// se descarga y se analiza el mensaje: si mientras tanto dejó de poder atenderla, se elige a otra persona de la línea o a
+    /// nadie. Si alguien está cambiando ese acceso, o el guardado se deshizo por un corte, sale como un choque con un cambio
+    /// simultáneo: la transacción vacía el contexto, así que hay que repetir la ingesta y no solo el guardado.
+    /// </summary>
+    private async Task GuardarConfirmandoLasAsignacionesAsync()
+    {
+        var empezado = false;
+        var resultado = await transaccion.EjecutarConRecuperacionAsync(async ct =>
+        {
+            if (empezado)
+                throw new DbUpdateConcurrencyException("El guardado de la ingesta se deshizo y hay que repetirla.");
+            empezado = true;
+
+            _asignacionSinComprobar = true;
+            foreach (var pendiente in _asignacionesPorConfirmar)
+            {
+                var elegido = await ElegirReteniendoAsync(pendiente, ct);
+                if (elegido.EsFallido)
+                    return elegido;
+                pendiente.Conversacion.Asignar(elegido.Valor);
+            }
+            _asignacionSinComprobar = false;
+
+            await unitOfWork.SaveChangesAsync(ct);
+            return Result.Exito();
+        }, CancellationToken.None);
+
+        if (resultado.EsFallido)
+            throw new DbUpdateConcurrencyException("Alguien está cambiando el acceso de quien iba a atender la conversación.");
+    }
+
+    /// <summary>Empieza por quien ya se eligió; solo si ya no puede se vuelve a preguntar por los demás.</summary>
+    private async Task<Result<Guid?>> ElegirReteniendoAsync(AsignacionPorConfirmar pendiente, CancellationToken cancellationToken)
+    {
+        var elegido = await PuedeAtenderlaAsync(pendiente.Elegido);
+        if (elegido.EsFallido || elegido.Valor)
+            return elegido.EsFallido ? Result.Fallo<Guid?>(elegido.Error) : pendiente.Elegido;
+
+        await foreach (var usuarioId in CandidatosAsync(pendiente.GestorDeReferencia, pendiente.Linea, cancellationToken))
+        {
+            if (usuarioId == pendiente.Elegido)
+                continue;
+
+            var siguiente = await PuedeAtenderlaAsync(usuarioId);
+            if (siguiente.EsFallido)
+                return Result.Fallo<Guid?>(siguiente.Error);
+            if (siguiente.Valor)
+                return usuarioId;
+        }
+
+        return Result.Exito<Guid?>(null);
+
+        async Task<Result<bool>> PuedeAtenderlaAsync(Guid usuarioId)
+        {
+            var motivo = await elegibilidadRetenida.EvaluarParaClienteEmpresarialAsync(
+                usuarioId, pendiente.Conversacion.ClienteId, cancellationToken);
+            if (motivo.EsFallido)
+                return Result.Fallo<bool>(motivo.Error);
+            if (motivo.Valor is { } noPuede)
+                AvisarDescarte(pendiente.Linea, usuarioId, noPuede);
+            return motivo.Valor is null;
+        }
+    }
+
+    private void AvisarDescarte(LineaWhatsApp linea, Guid usuarioId, MotivoResponsableNoElegible motivo) =>
+        logger.LogWarning(
+            "La conversación nueva de la conexión {ConexionId} no se asigna a {UsuarioId}: no puede atenderla ({Motivo}).",
+            linea.ConexionIntegracionId, usuarioId, motivo);
 
     /// <summary>Devuelve si se ingirieron enteros todos los mensajes.</summary>
     private async Task<bool> IngerirNotificacionAsync(
@@ -186,6 +279,11 @@ public class IngestaWebhookWhatsAppService(
             if (await IngerirYGuardarAsync(evento, conexion, linea, mensaje, Alcance.Entero, cancellationToken))
                 continue;
 
+            // Si en el último intento lo único que falta es saber quién puede atenderla, entra entero y sin asignar.
+            if (_asignacionSinComprobar && evento.Intentos + 1 >= EventoWebhook.MaximoIntentos
+                && await IngerirYGuardarAsync(evento, conexion, linea, mensaje, Alcance.Entero, cancellationToken, sinAsignar: true))
+                continue;
+
             enteros = false;
             if (evento.Intentos + 1 >= EventoWebhook.MaximoIntentos
                 && !await IngerirYGuardarAsync(evento, conexion, linea, mensaje, Alcance.SinAdjuntoNiRespuesta, cancellationToken))
@@ -201,11 +299,12 @@ public class IngestaWebhookWhatsAppService(
     /// <summary>Si el mensaje falla, descarta solo lo suyo y devuelve false. Un apagado y un choque que se repite salen.</summary>
     private async Task<bool> IngerirYGuardarAsync(
         EventoWebhook evento, ConexionIntegracion conexion, LineaWhatsApp linea, MensajeEntranteWhatsAppDto mensaje,
-        Alcance alcance, CancellationToken cancellationToken)
+        Alcance alcance, CancellationToken cancellationToken, bool sinAsignar = false)
     {
+        _asignacionSinComprobar = false;
         try
         {
-            await IngerirMensajeAsync(evento, conexion, linea, mensaje, alcance, cancellationToken);
+            await IngerirMensajeAsync(evento, conexion, linea, mensaje, alcance, cancellationToken, sinAsignar);
             if (_avisosPorGuardar.Count > 0)
             {
                 var conversacionId = _avisosPorGuardar[^1].ConversacionId;
@@ -245,7 +344,7 @@ public class IngestaWebhookWhatsAppService(
     /// </summary>
     private async Task IngerirMensajeAsync(
         EventoWebhook evento, ConexionIntegracion conexion, LineaWhatsApp linea, MensajeEntranteWhatsAppDto mensaje,
-        Alcance alcance, CancellationToken cancellationToken)
+        Alcance alcance, CancellationToken cancellationToken, bool sinAsignar = false)
     {
         // Meta reintenta webhooks agresivamente — el wamid es la clave de
         // idempotencia (índice único {TenantId, MensajeExternoId}).
@@ -258,10 +357,12 @@ public class IngestaWebhookWhatsAppService(
         var esNueva = conversacion is null;
         if (conversacion is null)
         {
-            var destino = await ResolverAsignacionAsync(evento, conexion, linea, mensaje.Telefono, cancellationToken);
+            var destino = await ResolverAsignacionAsync(evento, conexion, linea, mensaje.Telefono, sinAsignar, cancellationToken);
             conversacion = Conversacion.CrearWhatsApp(
                 mensaje.Telefono, conexion.Id, destino.ClienteId, destino.EjecutivoId);
             conversacionRepositorio.Agregar(conversacion);
+            if (destino.EjecutivoId is { } elegido)
+                _asignacionesPorConfirmar.Add(new AsignacionPorConfirmar(conversacion, elegido, destino.GestorDeReferencia, linea));
         }
 
         var mensajeCreado = conversacion.AgregarMensaje(
@@ -298,11 +399,15 @@ public class IngestaWebhookWhatsAppService(
         }
     }
 
-    private sealed record DestinoAsignacion(Guid? ClienteId, Guid? EjecutivoId);
+    private sealed record DestinoAsignacion(Guid? ClienteId, Guid? EjecutivoId, Guid? GestorDeReferencia = null);
+
+    /// <summary>Una conversación nueva sin guardar, con quien se eligió al empezar a ingerir su mensaje.</summary>
+    private sealed record AsignacionPorConfirmar(
+        Conversacion Conversacion, Guid Elegido, Guid? GestorDeReferencia, LineaWhatsApp Linea);
 
     private async Task<DestinoAsignacion> ResolverAsignacionAsync(
         EventoWebhook evento, ConexionIntegracion conexion, LineaWhatsApp linea, string telefono,
-        CancellationToken cancellationToken)
+        bool sinAsignar, CancellationToken cancellationToken)
     {
         // Leg 2: si el contacto es desconocido, el ClienteId de la conexión
         // (línea dedicada a un cliente, § 12.2) resuelve el cliente y el modo
@@ -320,6 +425,14 @@ public class IngestaWebhookWhatsAppService(
                 (clienteEmpresarial, gestorDeReferencia) = (cliente.Id, cliente.EjecutivoUsuarioId);
         }
 
+        if (sinAsignar)
+        {
+            logger.LogError(
+                "No se pudo confirmar quién puede atender la conversación nueva de la conexión {ConexionId} (evento {EventoId}): entra sin asignar porque es el último intento.",
+                linea.ConexionIntegracionId, evento.Id);
+            return new DestinoAsignacion(clienteEmpresarial, null);
+        }
+
         try
         {
             await foreach (var usuarioId in CandidatosAsync(gestorDeReferencia, linea, cancellationToken))
@@ -327,11 +440,9 @@ public class IngestaWebhookWhatsAppService(
                 var motivo = await elegibilidadResponsable.EvaluarParaClienteEmpresarialAsync(
                     usuarioId, clienteEmpresarial, cancellationToken);
                 if (motivo is null)
-                    return new DestinoAsignacion(clienteEmpresarial, usuarioId);
+                    return new DestinoAsignacion(clienteEmpresarial, usuarioId, gestorDeReferencia);
 
-                logger.LogWarning(
-                    "La conversación nueva de la conexión {ConexionId} no se asigna a {UsuarioId}: no puede atenderla ({Motivo}).",
-                    linea.ConexionIntegracionId, usuarioId, motivo);
+                AvisarDescarte(linea, usuarioId, motivo.Value);
             }
         }
         catch (Exception ex) when (evento.Intentos + 1 >= EventoWebhook.MaximoIntentos && !cancellationToken.IsCancellationRequested)

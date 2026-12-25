@@ -22,13 +22,15 @@ public class AsignarEjecutivoConversacionCommandValidator : AbstractValidator<As
 
 /// <summary>
 /// La cuenta debe ser visible en el Tenant activo. En WhatsApp también debe poder atender al Cliente empresarial
-/// de la conversación o, si todavía no se ha identificado, la cola de triaje.
+/// de la conversación o, si todavía no se ha identificado, la cola de triaje, y lo que le da ese acceso queda retenido
+/// hasta confirmar (<see cref="ElegibilidadRetenida"/>).
 /// </summary>
 public class AsignarEjecutivoConversacionCommandHandler(
     IConversacionRepository repositorio,
     IAlcanceDatosService alcanceDatos,
     IDirectorioUsuariosService directorioUsuarios,
-    ResponsableBuzonElegible elegibilidadResponsable,
+    ElegibilidadRetenida elegibilidadResponsable,
+    ITransaccionDeComando transaccion,
     IUnitOfWork unitOfWork)
     : IRequestHandler<AsignarEjecutivoConversacionCommand, Result>
 {
@@ -36,6 +38,15 @@ public class AsignarEjecutivoConversacionCommandHandler(
         "CaeManager.Application.Common.Recursos.ErroresAccesoEfectivo", typeof(AsignarEjecutivoConversacionCommandHandler).Assembly);
 
     public async Task<Result> Handle(AsignarEjecutivoConversacionCommand request, CancellationToken cancellationToken)
+    {
+        // Antes de abrir: un fallo dentro vacía el contexto y perdería lo que el circuito tuviera sin guardar.
+        if (repositorio.HayCambiosPendientes())
+            return Result.Fallo(AlcanceDeMensajesDeConversacion.CambiosSinGuardar);
+
+        return await transaccion.EjecutarAsync(ct => AsignarAsync(request, ct), cancellationToken);
+    }
+
+    private async Task<Result> AsignarAsync(AsignarEjecutivoConversacionCommand request, CancellationToken cancellationToken)
     {
         var carga = await alcanceDatos.CargarParaModificarAsync(
             repositorio, request.ConversacionId, PuertaEnvioConversacion.NoEncontrada, cancellationToken);
@@ -49,11 +60,17 @@ public class AsignarEjecutivoConversacionCommandHandler(
                 return Result.Fallo(Error.Crear(
                     "AsignarEjecutivoConversacion.EjecutivoNoValido", "No encontramos a ese usuario en tu organización."));
 
-            if (conversacion.Canal == CanalConversacion.WhatsApp
-                && await elegibilidadResponsable.EvaluarParaClienteEmpresarialAsync(
-                    ejecutivoId, conversacion.ClienteId, cancellationToken) is not null)
-                return Result.Fallo(Error.Crear(
-                    "AsignarEjecutivoConversacion.NoPuedeAtender", Textos.GetString("NoPuedeAtenderConversacion")!));
+            if (conversacion.Canal == CanalConversacion.WhatsApp)
+            {
+                var motivo = await elegibilidadResponsable.EvaluarParaClienteEmpresarialAsync(
+                    ejecutivoId, conversacion.ClienteId, cancellationToken);
+                if (motivo.EsFallido)
+                    return Result.Fallo(Error.Crear(
+                        "AsignarEjecutivoConversacion.CambioEnCurso", Textos.GetString("CambioEnCursoDeOtraPersona")!));
+                if (motivo.Valor is not null)
+                    return Result.Fallo(Error.Crear(
+                        "AsignarEjecutivoConversacion.NoPuedeAtender", Textos.GetString("NoPuedeAtenderConversacion")!));
+            }
         }
 
         conversacion.Asignar(request.EjecutivoId);
