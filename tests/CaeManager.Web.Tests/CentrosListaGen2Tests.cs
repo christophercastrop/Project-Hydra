@@ -365,6 +365,32 @@ public partial class CentrosListaGen2Tests : BunitContext
     };
 
     /// <summary>
+    /// Un documento vencido de otra Empresa (una Subcontrata) se cuenta en el motivo y se nombra en su ventana, pero no
+    /// entra en el bloque de la Empresa del Centro, que lo enseñaría como suyo. Los dos documentos son del mismo tipo.
+    /// </summary>
+    [Fact]
+    public void El_vencido_de_otra_Empresa_esta_en_la_ventana_del_motivo_y_no_en_el_bloque_de_la_Empresa_del_Centro()
+    {
+        var tipoId = Guid.NewGuid();
+        var delCentro = new IncidenciaCentroDto(
+            "Seguro RC — Empresa", AmbitoCausa.Empresa, EstadoDocumento.Vencido, Guid.NewGuid(), tipoId, null);
+        var deOtraEmpresa = new IncidenciaCentroDto(
+            "Seguro RC — Subcontrata Demo SL", AmbitoCausa.Empresa, EstadoDocumento.Vencido, Guid.NewGuid(), tipoId, null, OtraEmpresaId: Guid.NewGuid());
+        var cut = Renderizar(Centro("Nave Norte", EstadoCentro.Vencido) with
+        {
+            Recuentos = new RecuentosCentroDto([delCentro, deOtraEmpresa], [])
+        });
+
+        cut.FindAll(".ranura-recuento button.ventana-contexto-elemento").Select(b => b.TextContent.Trim())
+            .Should().Equal("Seguro RC — Empresa", "Seguro RC — Subcontrata Demo SL");
+
+        cut.Find(".boton-expandir-fila").Click();
+
+        cut.FindComponent<Bunit.TestDoubles.Stub<AcordeonAsignacionesCentro>>().Instance
+            .Parameters.Get(x => x.IncidenciasEmpresa).Should().Equal(delCentro);
+    }
+
+    /// <summary>
     /// Decisión del 2026-10-21 (#1530): las filas desplegables nacen contraídas. Con un único Centro la lista no se
     /// autodespliega: «Expandir todo» ofrece abrir, el chevron está cerrado y no hay detalle (Empresa y Trabajadores)
     /// montado hasta que el usuario lo pide.

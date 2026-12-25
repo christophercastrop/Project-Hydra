@@ -55,7 +55,7 @@ public class EstadoRequisito : EntidadConTenant
     /// <summary>Resumen del estado en la Plataforma CAE; el detalle por canal está en <see cref="EstadoEnPlataforma"/>.</summary>
     public EstadoAcreditacion? EstadoPlataforma { get; private set; }
 
-    /// <summary>Vencimiento con la periodicidad del Centro aplicada.</summary>
+    /// <summary>Vencimiento con la periodicidad del Centro aplicada, que solo puede adelantarlo (<see cref="ReglaBloqueoDeAcceso.VencimientoEfectivo"/>).</summary>
     public DateOnly? VencimientoEfectivo { get; private set; }
 
     /// <summary>Primer día en que el estado cambia solo por el paso del tiempo; null si no cambia.</summary>

@@ -249,22 +249,22 @@ public class PendienteEnPlataformaCoherenciaBajoRlsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task C_si_el_documento_aun_vale_en_ese_Centro_por_su_periodicidad_el_pendiente_cuenta_aunque_el_documento_este_vencido()
+    public async Task C_una_periodicidad_del_Centro_mas_larga_no_alarga_un_documento_vencido_y_el_pendiente_no_cuenta()
     {
-        // Periodicidad especial de 24 meses: emitido hace 14 meses y vencido a nivel documento (venció hace 30 días), pero aún
-        // vale 10 meses más en este Centro.
+        // Periodicidad especial de 24 meses: emitido hace 14 meses y vencido por su propia fecha hace 30 días. El Centro solo
+        // puede acortar esa fecha, así que aquí también está vencido.
         var formacion = await TipoAsync("Formación 60h", AmbitoAplicacion.Trabajador, RequisitoDocumental.Si, bloquea: true, periodicidadMeses: 24);
         var ana = await TrabajadorAsignadoAsync("Ana", "77189989B");
         var documento = await DocumentoDeTrabajadorAsync(ana, formacion, _hoy.AddMonths(-14), _hoy.AddDays(-30));
         await AcreditarAsync(documento, Acreditacion.SinSubir);
 
         var estado = (await Calculo().CalcularAsync([_centroId], CancellationToken.None))[_centroId];
-        estado.Causas.Should().Contain(c => c.PendienteEnPlataforma && c.TrabajadorId == ana,
-            "el documento vale en este Centro y está sin subir a su plataforma");
+        estado.Causas.Where(c => c.PendienteEnPlataforma).Should().BeEmpty(
+            "vencido es causa más grave que estar sin subir: no se cuenta como Pendiente");
 
         var evaluacion = await Evaluacion().EvaluarAsync(null, CancellationToken.None);
         evaluacion.Requisitos.Should().ContainSingle().Which.Resultado.Situacion.Should().Be(
-            SituacionDeRequisitoBloqueante.PendienteDeSubirAPlataforma);
+            SituacionDeRequisitoBloqueante.Vencido);
     }
 
     // ---- D ----
