@@ -101,6 +101,12 @@ public partial class Delegaciones : CaeManager.Web.Components.PaginaIntegrableCo
     private AccesoSoporteTalvegDto? _verActividadDeSesion;
     private IReadOnlyList<ActividadSoporteDto> _actividad = [];
     private bool _cargandoActividad;
+
+    /// <summary>La lectura de actividad falló: el cajón lo dice, en vez de afirmar que no hubo ninguna.</summary>
+    private bool _errorActividad;
+
+    /// <summary>Número de la última lectura de actividad pedida: solo esa escribe en el cajón.</summary>
+    private int _lecturaActividad;
     private AsignacionLista? _delegacionSoporteAAbrir;
     private string _motivoSoporte = string.Empty;
     private string _horasSoporte = "4";
@@ -691,16 +697,18 @@ public partial class Delegaciones : CaeManager.Web.Components.PaginaIntegrableCo
     private async Task VerActividadAsync(AsignacionLista delegacion)
     {
         var generacion = PrepararEntidad(delegacion.Id);
+        var lectura = ++_lecturaActividad;
         var token = _cicloCarga.Token;
         _verActividadDe = delegacion;
         _verActividadDeSesion = null;
         _actividad = [];
+        _errorActividad = false;
         _cargandoActividad = true;
         StateHasChanged();
         try
         {
             var actividad = await Mediator.Send(ObtenerActividadSoporteQuery.PorViaHeredada(delegacion.Id), token);
-            if (EsEntidadVigente(generacion, delegacion.Id))
+            if (EsLecturaVigente(lectura, generacion, delegacion.Id))
             {
                 _actividad = actividad;
             }
@@ -710,20 +718,29 @@ public partial class Delegaciones : CaeManager.Web.Components.PaginaIntegrableCo
         }
         catch (Exception ex)
         {
-            if (EsEntidadVigente(generacion, delegacion.Id))
+            if (EsLecturaVigente(lectura, generacion, delegacion.Id))
             {
+                _errorActividad = true;
                 Logger.LogError("Error al cargar la actividad de soporte de la delegación {DelegacionId}. {Diagnostico}", delegacion.Id, DiagnosticoExcepcion.Describir(ex));
                 ToastService.Mostrar("No pudimos cargar la actividad registrada.", TonoToast.Error);
             }
         }
         finally
         {
-            if (EsEntidadVigente(generacion, delegacion.Id))
+            if (EsLecturaVigente(lectura, generacion, delegacion.Id))
             {
                 _cargandoActividad = false;
             }
         }
     }
+
+    private bool EsLecturaVigente(int lectura, int generacion, Guid id) =>
+        lectura == _lecturaActividad && EsEntidadVigente(generacion, id);
+
+    private Task ReintentarActividadAsync() =>
+        _verActividadDeSesion is { } sesion ? VerActividadDeSesionAsync(sesion)
+        : _verActividadDe is { } delegacion ? VerActividadAsync(delegacion)
+        : Task.CompletedTask;
 
     /// <summary>
     /// Lecturas de Soporte TALVEG en una Sesión Privilegiada sobre el Tenant propietario
@@ -733,16 +750,18 @@ public partial class Delegaciones : CaeManager.Web.Components.PaginaIntegrableCo
     private async Task VerActividadDeSesionAsync(AccesoSoporteTalvegDto acceso)
     {
         var generacion = PrepararEntidad(acceso.SesionId);
+        var lectura = ++_lecturaActividad;
         var token = _cicloCarga.Token;
         _verActividadDe = null;
         _verActividadDeSesion = acceso;
         _actividad = [];
+        _errorActividad = false;
         _cargandoActividad = true;
         StateHasChanged();
         try
         {
             var actividad = await Mediator.Send(ObtenerActividadSoporteQuery.PorSesionPrivilegiada(acceso.SesionId), token);
-            if (EsEntidadVigente(generacion, acceso.SesionId))
+            if (EsLecturaVigente(lectura, generacion, acceso.SesionId))
             {
                 _actividad = actividad;
             }
@@ -752,15 +771,16 @@ public partial class Delegaciones : CaeManager.Web.Components.PaginaIntegrableCo
         }
         catch (Exception ex)
         {
-            if (EsEntidadVigente(generacion, acceso.SesionId))
+            if (EsLecturaVigente(lectura, generacion, acceso.SesionId))
             {
+                _errorActividad = true;
                 Logger.LogError("Error al cargar la actividad de la Sesión Privilegiada {SesionId}. {Diagnostico}", acceso.SesionId, DiagnosticoExcepcion.Describir(ex));
                 ToastService.Mostrar("No pudimos cargar la actividad registrada.", TonoToast.Error);
             }
         }
         finally
         {
-            if (EsEntidadVigente(generacion, acceso.SesionId))
+            if (EsLecturaVigente(lectura, generacion, acceso.SesionId))
             {
                 _cargandoActividad = false;
             }

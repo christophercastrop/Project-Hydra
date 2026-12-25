@@ -1,4 +1,6 @@
+using AngleSharp.Dom;
 using Bunit;
+using CaeManager.Application.Centros.Commands.MarcarCanalGestionPrincipal;
 using CaeManager.Application.Centros.Queries.ObtenerCanalesGestionDeCentro;
 using CaeManager.Application.Centros.Queries.ObtenerCentroPorId;
 using CaeManager.Application.Centros.Queries.ObtenerEstadoCentro;
@@ -15,6 +17,7 @@ using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Centros.Components;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -33,8 +36,18 @@ public class CentroWorkspacePanelCanalesSoloEscrituraTests : BunitContext
 {
     private sealed class MediatorFalso(CentroDetalleDto detalle) : IMediator
     {
+        public int MarcadosPrincipal { get; private set; }
+
+        public TaskCompletionSource<Result> MarcarEnVuelo { get; } = new();
+
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
+            if (request is MarcarCanalGestionPrincipalCommand)
+            {
+                MarcadosPrincipal++;
+                return (Task<TResponse>)(object)MarcarEnVuelo.Task;
+            }
+
             object? valor = request switch
             {
                 ObtenerCentroPorIdQuery => detalle,
@@ -96,12 +109,14 @@ public class CentroWorkspacePanelCanalesSoloEscrituraTests : BunitContext
         public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default) => throw NoDeberia();
     }
 
+    private MediatorFalso _mediador = null!;
+
     private IRenderedComponent<CentroWorkspacePanel> AbrirPestanaPlataforma(string rol)
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         this.ConRolDeEscritura(rol);
         var centroId = Guid.NewGuid();
-        var mediador = new MediatorFalso(new CentroDetalleDto(
+        var mediador = _mediador = new MediatorFalso(new CentroDetalleDto(
             centroId, Guid.NewGuid(), "Refrielectric S.A.", Guid.NewGuid(), "Montajes Ebro S.L.",
             "Centro Logístico Norte", "C-001", null, null, null, Guid.NewGuid()));
         Services.AddScoped<IMediator>(_ => mediador);
@@ -143,5 +158,22 @@ public class CentroWorkspacePanelCanalesSoloEscrituraTests : BunitContext
         botones.Count(b => b == "Eliminar").Should().Be(2);
         botones.Count(b => b == "Marcar principal").Should().Be(1, "el principal ya lo es");
         botones.Should().Contain("Añadir acceso");
+    }
+
+    [Fact]
+    public async Task Dos_clics_en_Marcar_principal_mandan_una_sola_orden()
+    {
+        var cut = AbrirPestanaPlataforma(Roles.GestorCae);
+        IElement Marcar() => cut.FindAll("button").Single(b => b.TextContent.Contains("Marcar principal"));
+
+        var primero = Marcar().ClickAsync(new MouseEventArgs());
+        Marcar().HasAttribute("disabled").Should().BeTrue("la orden está en vuelo");
+        var segundo = Marcar().ClickAsync(new MouseEventArgs());
+        await cut.InvokeAsync(() => _mediador.MarcarEnVuelo.SetResult(Result.Exito()));
+        await primero;
+        await segundo;
+
+        _mediador.MarcadosPrincipal.Should().Be(1);
+        Marcar().HasAttribute("disabled").Should().BeFalse("al terminar se puede volver a usar");
     }
 }

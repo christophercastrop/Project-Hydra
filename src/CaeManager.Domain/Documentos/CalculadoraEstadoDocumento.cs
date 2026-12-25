@@ -115,8 +115,10 @@ public static class CalculadoraEstadoDocumento
 
     /// <summary>
     /// Calcula la fecha de vencimiento de un documento a partir de su fecha de
-    /// emisión y la vigencia en meses del TipoDocumento (o de la periodicidad
-    /// especial de un RequisitoDocumental, si el llamador la pasa en su lugar).
+    /// emisión y la vigencia en meses del TipoDocumento. La periodicidad especial
+    /// de un Centro no se pasa aquí en lugar de esa vigencia: solo puede adelantar
+    /// el vencimiento guardado, y eso lo decide
+    /// <see cref="ReglaBloqueoDeAcceso.VencimientoEfectivo"/>.
     /// </summary>
     public static DateOnly? CalcularFechaVencimiento(DateOnly fechaEmision, int? vigenciaMeses) =>
         vigenciaMeses.HasValue ? fechaEmision.AddMonths(vigenciaMeses.Value) : null;

@@ -25,10 +25,10 @@
     <value>Periodo</value>
   </data>
   <data name="EtiquetaFechaInicio" xml:space="preserve">
-    <value>Desde</value>
+    <value>Des de</value>
   </data>
   <data name="EtiquetaFechaFin" xml:space="preserve">
-    <value>Hasta</value>
+    <value>Fins a</value>
   </data>
   <data name="PresetMesActual" xml:space="preserve">
     <value>Mes en curso</value>
@@ -85,16 +85,16 @@
     <value>Organitzacions incloses</value>
   </data>
   <data name="AlertaPresupuestoIaInicio" xml:space="preserve">
-    <value>Presupuesto de IA superado este período en:</value>
+    <value>Pressupost mensual d'IA superat en algun mes del període, comptat sencer, a:</value>
   </data>
   <data name="AlertaPresupuestoIaSinBloqueo" xml:space="preserve">
-    <value>No se ha bloqueado ni degradado nada — ajusta el límite en</value>
+    <value>No s'ha bloquejat ni degradat res — ajusta el límit a</value>
   </data>
   <data name="EnlaceAjustes" xml:space="preserve">
     <value>Configuración</value>
   </data>
   <data name="AlertaPresupuestoIaCierre" xml:space="preserve">
-    <value>si sigue siendo el esperado.</value>
+    <value>si continua sent l'esperat.</value>
   </data>
   <data name="SeccionFueraDelPeriodo" xml:space="preserve">
     <value>Al margen del periodo</value>
@@ -124,7 +124,7 @@
     <value>Todo lo registrado desde el principio: no depende del periodo elegido.</value>
   </data>
   <data name="ValorDiasMedios" xml:space="preserve">
-    <value>{0:F1} días</value>
+    <value>{0:F1} dies</value>
   </data>
   <data name="PistaTasaPonderada" xml:space="preserve">
     <value>Ponderada por el volumen de documentos de cada organización</value>
@@ -145,10 +145,10 @@
     <value>Tono invertido: un porcentaje alto es el problema</value>
   </data>
   <data name="PistaPresupuestoIaUna" xml:space="preserve">
-    <value>1 organización sobre su presupuesto de IA</value>
+    <value>1 organització ha superat el seu pressupost mensual d'IA</value>
   </data>
   <data name="PistaPresupuestoIaVarias" xml:space="preserve">
-    <value>{0} organizaciones sobre su presupuesto de IA</value>
+    <value>{0} organitzacions han superat el seu pressupost mensual d'IA</value>
   </data>
   <data name="SegmentoVigente" xml:space="preserve">
     <value>Vigente</value>
@@ -160,7 +160,7 @@
     <value>Per vèncer (urgent)</value>
   </data>
   <data name="SegmentoVencido" xml:space="preserve">
-    <value>Vencido</value>
+    <value>Vençut</value>
   </data>
   <data name="UnidadDocumentosConVigencia" xml:space="preserve">
     <value>documentos con vigencia</value>
@@ -196,7 +196,7 @@
     <value>Empresa</value>
   </data>
   <data name="ColumnaVencidos" xml:space="preserve">
-    <value>Vencidos</value>
+    <value>Vençuts</value>
   </data>
   <data name="ColumnaUrgentes" xml:space="preserve">
     <value>Urgentes</value>
@@ -265,10 +265,10 @@
     <value>Coste de IA</value>
   </data>
   <data name="DetalleCosteIaDentro" xml:space="preserve">
-    <value>{0:F2} € de coste estimado de IA documental (OCR más extracción) en el periodo consultado, sumando las {1} de este panel.</value>
+    <value>{0:F2} USD de cost estimat d'IA documental (OCR més extracció) en el període consultat, sumant les {1} d'aquest panell.</value>
   </data>
   <data name="DetalleCosteIaExcedido" xml:space="preserve">
-    <value>{0:F2} € de coste estimado de IA documental (OCR más extracción) en el periodo consultado, sumando las {1} de este panel; {2} por encima de su presupuesto.</value>
+    <value>{0:F2} USD de cost estimat d'IA documental (OCR més extracció) en el període consultat, sumant les {1} d'aquest panell; {2} per sobre del seu pressupost mensual en algun mes, comptat sencer.</value>
   </data>
   <data name="PulsoEtiquetaFacturacion" xml:space="preserve">
     <value>Facturación estimada</value>

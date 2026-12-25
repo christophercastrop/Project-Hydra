@@ -58,7 +58,7 @@
     <value>Tancat</value>
   </data>
   <data name="EstadoCerradoDetalle" xml:space="preserve">
-    <value>Unitats i tarifes congelades en el tancament.</value>
+    <value>Tarifes congelades en el tancament, i també els Centres, Obres i estrangers de la quota, excepte en les Empreses la gestió de les quals va començar o acabar dins del mes, que es tornen a comptar en viu; l'Excel d'estrangers els compta en viu.</value>
   </data>
   <data name="EstadoSinCerrar" xml:space="preserve">
     <value>Sense tancar</value>
@@ -280,7 +280,7 @@
     <value>$ / unitat</value>
   </data>
   <data name="DrawerNota" xml:space="preserve">
-    <value>Els canvis valen des d&apos;ara: els mesos sense tancar, l&apos;actual inclòs, es calculen amb la tarifa en vigor; els mesos tancats conserven les unitats i la tarifa que tenien en tancar-se. El Client empresarial nou no es cobra.</value>
+    <value>Els canvis valen des d'ara: els mesos sense xifres desades, l'actual inclòs, es calculen amb la tarifa en vigor. Els mesos amb xifres desades conserven la seva tarifa, els seus Centres, les seves Obres i els estrangers de la quota; si la gestió de l'Empresa va començar o acabar dins del mes, conserven la tarifa i la resta es torna a comptar en viu. L'Excel d'estrangers els compta sempre en viu. El Client empresarial nou no es cobra.</value>
   </data>
   <data name="GuardarTarifas" xml:space="preserve">
     <value>Desar tarifes</value>
@@ -295,7 +295,7 @@
     <value>Tarifes desades ({0}). Els mesos sense tancar es recalculen amb elles; els tancats conserven la seva.</value>
   </data>
   <data name="ErrorGuardarTarifas" xml:space="preserve">
-    <value>No hem pogut desar les tarifes.</value>
+    <value>No hem pogut desar les tarifes. Torna-ho a provar.</value>
   </data>
   <data name="ExcelHoja" xml:space="preserve">
     <value>Facturació</value>
@@ -434,9 +434,6 @@
   </data>
   <data name="ErrorRevisaPrecios" xml:space="preserve">
     <value>Revisa els preus marcats: no s&apos;ha desat cap tarifa.</value>
-  </data>
-  <data name="ErrorGuardadoParcial" xml:space="preserve">
-    <value>S&apos;han desat {0}, però no {1}: {2}</value>
   </data>
   <data name="ExtranjerosEnExcel" xml:space="preserve">
     <value>Excel: {0} files</value>

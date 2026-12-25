@@ -616,6 +616,66 @@ public class EjecucionPurgaTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// El cese del Trabajador inicia el plazo de sus Documentos aunque sigan vigentes, con la traducción a SQL real. De
+    /// los dos propuestos, el del Trabajador que reingresa antes de ejecutar se conserva, y el de quien terminó sus
+    /// Asignaciones pero sigue contratado no llega a proponerse.
+    /// </summary>
+    [Fact]
+    public async Task El_Documento_vigente_de_un_Trabajador_cesado_se_propone_y_un_reingreso_lo_conserva()
+    {
+        var cese = _hoy.AddYears(-6);
+        Guid tipoId, cesadoId, reingresaId, contratadoId;
+        await using (var contexto = CrearContexto())
+        {
+            var empresaId = await contexto.Empresas.Select(e => e.Id).FirstAsync();
+            var tipo = new TipoDocumento(
+                "Formación del cese", 12, aplicaVencimientoAutomatico: false, 2, AmbitoAplicacion.Trabajador, requerido: RequisitoDocumental.Si);
+            var cesado = Trabajador.DeEmpresa(empresaId, "Manuel", "Moreno", "AB1234567", new DateOnly(1985, 1, 1), null, null, null);
+            var reingresa = Trabajador.DeEmpresa(empresaId, "Lucía", "Vidal", "AB1234568", new DateOnly(1986, 1, 1), null, null, null);
+            var contratado = Trabajador.DeEmpresa(empresaId, "Pablo", "Soler", "AB1234569", new DateOnly(1987, 1, 1), null, null, null);
+            foreach (var trabajador in new[] { cesado, reingresa })
+                trabajador.ActualizarFicha(null, null, trabajador.FechaNacimiento, null, null, null, cese, null, null, null, null);
+            contexto.TiposDocumento.Add(tipo);
+            contexto.Trabajadores.AddRange(cesado, reingresa, contratado);
+            await contexto.SaveChangesAsync();
+            (tipoId, cesadoId, reingresaId, contratadoId) = (tipo.Id, cesado.Id, reingresa.Id, contratado.Id);
+
+            foreach (var id in new[] { cesadoId, reingresaId, contratadoId })
+            {
+                var asignacion = new Asignacion(id, _centroId, cese.AddYears(-1));
+                asignacion.DarDeBaja(cese);
+                contexto.Asignaciones.Add(asignacion);
+            }
+            await contexto.SaveChangesAsync();
+        }
+
+        Guid delCesado, delQueReingresa;
+        await using (var contexto = CrearContexto())
+        {
+            var documentos = new[] { cesadoId, reingresaId, contratadoId }.Select(id => Documento.DeTrabajador(
+                id, tipoId, cese.AddMonths(-1), VigenciaDocumento.VenceEl(_hoy.AddYears(1)), $"tenant/{id}.pdf")).ToArray();
+            contexto.Documentos.AddRange(documentos);
+            await contexto.SaveChangesAsync();
+            (delCesado, delQueReingresa) = (documentos[0].Id, documentos[1].Id);
+        }
+
+        var solicitudId = await DetectarYProgramarDocumentosAsync([delCesado, delQueReingresa]);
+
+        await using (var contexto = CrearContexto())
+        {
+            contexto.Asignaciones.Add(new Asignacion(reingresaId, _centroId, _hoy.AddDays(-1)));
+            await contexto.SaveChangesAsync();
+        }
+
+        await using (var contextoEjecucion = CrearContexto())
+            (await CrearEjecucion(contextoEjecucion).EjecutarAsync(solicitudId, _hoy)).Should().Be(1);
+
+        await using var verificacion = CrearContexto();
+        (await verificacion.Documentos.IgnoreQueryFilters().SingleAsync(d => d.Id == delCesado)).EstaAnonimizado.Should().BeTrue();
+        (await verificacion.Documentos.IgnoreQueryFilters().SingleAsync(d => d.Id == delQueReingresa)).EstaAnonimizado.Should().BeFalse();
+    }
+
+    /// <summary>
     /// Alargar el plazo del Tenant propietario después de la detección protege lo propuesto que, con el plazo nuevo,
     /// todavía no lo ha cumplido: la ejecución lee el plazo de hoy, no el de la detección.
     /// </summary>

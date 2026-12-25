@@ -77,6 +77,8 @@ public partial class ContratosAccesoLista
     private int TotalPaginas => Math.Max(1, (int)Math.Ceiling(_visibles.Count / (double)_tamanoPagina));
 
     private IReadOnlyList<ContratoAccesoGrupo> Pagina { get; set; } = [];
+    // La pantalla ya no está: lo que termine después no abre nada sobre la siguiente.
+    private bool _cerrada;
     private bool _paginaPendiente;
     private bool _indicePendiente;
 
@@ -120,6 +122,7 @@ public partial class ContratosAccesoLista
 
     public void Dispose()
     {
+        _cerrada = true;
         WorkspaceService.OnCambio -= AlCambiarVistaRapida;
         WorkspaceService.OnEntidadGuardada -= AlGuardarEntidad;
     }
@@ -269,7 +272,13 @@ public partial class ContratosAccesoLista
             _altaVisible = false;
     }
 
-    private Task AltaCreadaAsync(Guid id) => AltaAgrupadaCreadaAsync(1);
+    // Con un solo contrato se abre su Vista rápida, donde se da el paso que le falta: vincularlo con la Empresa contratista.
+    private async Task AltaCreadaAsync(Guid id)
+    {
+        await AltaAgrupadaCreadaAsync(1);
+        if (!_cerrada)
+            await WorkspaceService.AbrirVistaRapidaDeContratoAsync(id, Textos);
+    }
 
     private async Task AltaAgrupadaCreadaAsync(int cantidad)
     {

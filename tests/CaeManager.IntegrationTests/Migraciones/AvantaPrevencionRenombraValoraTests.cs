@@ -26,7 +26,7 @@ public class AvantaPrevencionRenombraValoraTests : IAsyncLifetime
     private const string MigracionDelCambio = "20261002152423_AvantaPrevencionRenombraValora";
     private static readonly Guid IdValora = new("6000000b-0000-0000-0000-000000000001");
 
-    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionDeClonAnteriorA(MigracionDelCambio);
 
     /// <summary>La migración inmediatamente anterior a la del cambio: así la constante no caduca cuando entre otra posterior.</summary>
     private string MigracionAnterior
@@ -41,15 +41,9 @@ public class AvantaPrevencionRenombraValoraTests : IAsyncLifetime
         }
     }
 
-    public async Task InitializeAsync()
-    {
-        await BaseDatosPostgresDePruebas.MigrarAsync(_cadena);
-
-        // Se deshace hasta la migración anterior a la del cambio: la base queda como estaba en staging y
-        // producción antes de desplegarlo.
-        await using var contexto = NuevoContexto();
-        await contexto.GetService<IMigrator>().MigrateAsync(MigracionAnterior);
-    }
+    // La base llega deshecha hasta la migración anterior a la del cambio, como estaba en staging y
+    // producción antes de desplegarlo.
+    public Task InitializeAsync() => Task.CompletedTask;
 
     public async Task DisposeAsync() => await BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
 

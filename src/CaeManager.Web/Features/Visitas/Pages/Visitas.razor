@@ -442,8 +442,8 @@
     }
     else
     {
-        <div class="campo">
-            <label>@Textos["EtiquetaCentro"]</label>
+        <div class="campo" role="group" aria-labelledby="visita-centro-fijado">
+            <label id="visita-centro-fijado">@Textos["EtiquetaCentro"]</label>
             <p class="texto-vacio-seccion">@_centroNombreEnEdicion</p>
         </div>
     }
@@ -690,8 +690,8 @@
 
             @if (_detalle.Tramo is { } tramo)
             {
-                <div class="campo">
-                    <label>@Textos["DetalleAntelacion"]</label>
+                <div class="campo" role="group" aria-labelledby="visita-detalle-antelacion">
+                    <label id="visita-detalle-antelacion">@Textos["DetalleAntelacion"]</label>
                     <p class="texto-vacio-seccion">
                         <Badge Tono="@AntelacionVisitaUi.Tono(tramo)">@AntelacionVisitaUi.Texto(tramo)</Badge>
                         @AntelacionVisitaUi.TextoAtribucion(_detalle.Atribucion)
@@ -703,8 +703,8 @@
             }
             @if (!string.IsNullOrWhiteSpace(_detalle.Notas))
             {
-                <div class="campo">
-                    <label>@Textos["EtiquetaNotas"]</label>
+                <div class="campo" role="group" aria-labelledby="visita-detalle-notas">
+                    <label id="visita-detalle-notas">@Textos["EtiquetaNotas"]</label>
                     <p class="texto-vacio-seccion">@_detalle.Notas</p>
                 </div>
             }

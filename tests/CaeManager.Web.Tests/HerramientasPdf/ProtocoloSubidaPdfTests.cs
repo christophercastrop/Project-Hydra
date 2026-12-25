@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
+using CaeManager.Application.Common;
 using CaeManager.Infrastructure.HerramientasPdf;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -119,7 +120,27 @@ public class ProtocoloSubidaPdfTests
         return ProcesoHerramientasPdf.Ejecutar(entrada, salida);
     }
 
-    private static Task<byte[]> LeerAsync(byte[] respuesta, int codigo = ProcesoHerramientasPdf.CodigoRespuestaEscrita)
+    [Theory]
+    [InlineData(Incorporado, FirmaEnArchivoSubido.SinFirma)]
+    [InlineData(IncorporadoConFirma, FirmaEnArchivoSubido.ConFirma)]
+    [InlineData(IncorporadoSinSaberFirma, FirmaEnArchivoSubido.NoSeSabe)]
+    public async Task Los_tres_estados_de_incorporacion_entregan_el_PDF_y_dicen_si_llevaba_firma(byte estado, FirmaEnArchivoSubido firma)
+    {
+        using var salida = new MemoryStream();
+        EjecutarSubida(salida);
+        var respuesta = salida.ToArray();
+        respuesta[0] = estado;
+
+        var resultado = await CombinarAsync(respuesta, ProcesoHerramientasPdf.CodigoRespuestaEscrita);
+
+        resultado.Firmas.Should().Equal(firma);
+        resultado.Contenido.Should().Equal(respuesta[1..^sizeof(int)]);
+    }
+
+    private static async Task<byte[]> LeerAsync(byte[] respuesta, int codigo = ProcesoHerramientasPdf.CodigoRespuestaEscrita) =>
+        (await CombinarAsync(respuesta, codigo)).Contenido;
+
+    private static Task<PdfCombinado> CombinarAsync(byte[] respuesta, int codigo)
     {
         var combinador = new CombinadorPdfSubida(new OpcionesProcesoHerramientasPdf(), new LimitadorProcesosAislados(1),
             new Lanzador(respuesta, codigo), NullLogger<CombinadorPdfSubida>.Instance);

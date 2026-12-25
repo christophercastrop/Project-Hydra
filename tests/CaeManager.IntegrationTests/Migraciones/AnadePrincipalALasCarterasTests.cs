@@ -32,7 +32,7 @@ public class AnadePrincipalALasCarterasTests : IAsyncLifetime
 {
     private const string MigracionDelCambio = "20261008172124_AnadePrincipalALasCarteras";
 
-    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionDeClonAnteriorA(MigracionDelCambio);
     private readonly Tenant _operador = new("Operador CAE externo de la marca");
 
     // Una cartera por caso; el usuario identifica el caso.
@@ -65,9 +65,6 @@ public class AnadePrincipalALasCarterasTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await BaseDatosPostgresDePruebas.MigrarAsync(_cadena);
-        await DeshacerElCambioAsync();
-
         await using (var contexto = NuevoContexto(null))
         {
             contexto.Tenants.Add(_operador);

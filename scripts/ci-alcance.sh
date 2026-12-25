@@ -36,6 +36,8 @@
 #                 diff toca las rutas de abajo o si la PR lleva la etiqueta
 #                 `CI: completo`. k6 solo con la etiqueta o si cambia la propia
 #                 infraestructura de CI.
+#                 Con la PR en borrador nada de esto corre todavía, diga lo que
+#                 diga este guion (ver BORRADOR en ci.yml).
 #   otro evento   Todo.
 #
 # FALLO CERRADO = CORRER. Cada salida es `true` salvo que este guion pueda
@@ -366,7 +368,7 @@ alcance_pr_sin_cola() {
   local txt_p="no corren: la PR solo toca tests de arquitectura o bUnit" txt_c="no corre en la PR (no obligatoria; corre en main)"
   [[ -n "$porque_pesados" ]] && txt_p="corren por «$porque_pesados»"
   [[ -n "$porque_carga" ]] && txt_c="corre por «$porque_carga»"
-  motivo="PR #$PR_NUMERO sin cola de fusión — integración y E2E: $txt_p; k6: $txt_c. Etiqueta «$ETIQUETA_COMPLETO» para forzarlo todo."
+  motivo="PR #$PR_NUMERO sin cola de fusión — integración y E2E: $txt_p; k6: $txt_c. Etiqueta «$ETIQUETA_COMPLETO» para forzarlo todo. En borrador no corre nada de esto hasta marcarla como lista."
   emitir
 }
 

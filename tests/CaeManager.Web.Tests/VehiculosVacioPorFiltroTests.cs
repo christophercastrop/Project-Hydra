@@ -178,7 +178,7 @@ public partial class VehiculosVacioPorFiltroTests : BunitContext
 
         cut.Markup.Should().Contain("Ningún vehículo con estos filtros");
         cut.Markup.Should().Contain("Quitar los filtros");
-        cut.Markup.Should().NotContain("Aún no hay vehículos",
+        cut.Markup.Should().NotContain("Todavía no hay vehículos",
             "mandar a crear a quien acaba de buscar una matrícula termina en un vehículo duplicado");
     }
 
@@ -188,7 +188,7 @@ public partial class VehiculosVacioPorFiltroTests : BunitContext
         var cut = Renderizar(estado: nameof(CaeManager.Domain.Documentos.EstadoDocumento.Vencido));
 
         cut.Markup.Should().Contain("Ningún vehículo con estos filtros");
-        cut.Markup.Should().NotContain("Aún no hay vehículos");
+        cut.Markup.Should().NotContain("Todavía no hay vehículos");
     }
 
     [Fact]
@@ -196,7 +196,7 @@ public partial class VehiculosVacioPorFiltroTests : BunitContext
     {
         var cut = Renderizar();
 
-        cut.Markup.Should().Contain("Aún no hay vehículos");
+        cut.Markup.Should().Contain("Todavía no hay vehículos");
         cut.Markup.Should().Contain("Crea el primero para empezar a gestionar su documentación.");
         cut.Markup.Should().NotContain("Ningún vehículo con estos filtros");
     }
@@ -236,7 +236,7 @@ public partial class VehiculosVacioPorFiltroTests : BunitContext
         cut.Find(".estado-vacio button").Click();
 
         cut.Markup.Should().NotContain("Ningún vehículo con estos filtros");
-        cut.Markup.Should().Contain("Aún no hay vehículos",
+        cut.Markup.Should().Contain("Todavía no hay vehículos",
             "sin filtros y sin registros, el estado correcto vuelve a ser el de la lista vacía de verdad");
     }
 
@@ -247,7 +247,7 @@ public partial class VehiculosVacioPorFiltroTests : BunitContext
             Guid.NewGuid(), "Furgoneta de obra", "Transit", "1234-ABC", "Montajes Ebro S.L."));
 
         cut.Markup.Should().NotContain("Ningún vehículo con estos filtros");
-        cut.Markup.Should().NotContain("Aún no hay vehículos");
+        cut.Markup.Should().NotContain("Todavía no hay vehículos");
         cut.Markup.Should().Contain("1234-ABC");
     }
 
@@ -331,7 +331,7 @@ public partial class VehiculosVacioPorFiltroTests : BunitContext
     }
 
     // P0-9a (FS-03 a FS-06): con alcance cero —sin ninguna Asignación de Cartera
-    // vigente en este Tenant— el vacío no es «Aún no hay vehículos»: la pantalla dice que
+    // vigente en este Tenant— el vacío no es «Todavía no hay vehículos»: la pantalla dice que
     // falta la Asignación de Cartera y a quién pedirla.
     private bool _alcanceCero;
 
@@ -344,7 +344,7 @@ public partial class VehiculosVacioPorFiltroTests : BunitContext
 
         cut.Find("[data-estado=sin-asignacion-cartera]").TextContent
             .Should().Contain("No tienes empresas asignadas").And.Contain("Coordinador CAE");
-        cut.Markup.Should().NotContain("Aún no hay vehículos");
+        cut.Markup.Should().NotContain("Todavía no hay vehículos");
         cut.Markup.Should().NotContain("+ Nuevo vehículo", "invitar a crear con alcance cero termina en un duplicado");
     }
 
@@ -355,7 +355,7 @@ public partial class VehiculosVacioPorFiltroTests : BunitContext
 
         var cut = Renderizar();
 
-        cut.Markup.Should().Contain("Aún no hay vehículos");
+        cut.Markup.Should().Contain("Todavía no hay vehículos");
         cut.Markup.Should().Contain("+ Nuevo vehículo");
         cut.FindAll("[data-estado=sin-asignacion-cartera]").Should().BeEmpty();
     }

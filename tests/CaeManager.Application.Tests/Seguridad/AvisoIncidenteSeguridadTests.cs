@@ -381,6 +381,20 @@ public class AvisoIncidenteSeguridadTests
         conContacto.Should().NotContain("como Administradores");
     }
 
+    [Theory]
+    [InlineData(SenalIncidenteSeguridad.ExtraccionMasiva, "filas_exportadas_en_ventana", "exportó", "1.000 filas")]
+    [InlineData(SenalIncidenteSeguridad.ExtraccionMasiva, "documentos_sensibles_en_ventana", "abrió o descargó", "1.000 documentos")]
+    [InlineData(SenalIncidenteSeguridad.AccesoRepetidoAOtroTenant, "rechazos_en_ventana", "pidió", "1000 veces")]
+    public void La_descripcion_dice_al_menos_solo_si_el_recuento_es_un_minimo(
+        SenalIncidenteSeguridad senal, string clave, string verbo, string recuento)
+    {
+        var exacto = new EvidenciaIncidenteSeguridad().Con(clave, 1_000L).Con("minutos_ventana", 60L).Con("umbral", 5L);
+        PlantillaAvisoIncidente.DescripcionSenal(senal, exacto.ComoJson()).Should().Contain($"{verbo} {recuento}");
+
+        var minimo = exacto.Con("recuento_es_minimo", true);
+        PlantillaAvisoIncidente.DescripcionSenal(senal, minimo.ComoJson()).Should().Contain($"{verbo} al menos {recuento}");
+    }
+
     [Fact]
     public void El_primer_aviso_omite_las_consecuencias_y_anuncia_la_completa_dentro_de_las_36_horas()
     {

@@ -468,7 +468,7 @@
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al aprobar el recordatorio de la conversación {ConversacionId}.", conversacionId);
+            Logger.LogError("Error al aprobar el recordatorio de la conversación {ConversacionId}. {Diagnostico}", conversacionId, DiagnosticoExcepcion.Describir(ex));
             MostrarError(conversacionId, Textos["ErrorNoEnviado"]);
         }
         finally
@@ -510,7 +510,7 @@
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al descartar el recordatorio de la conversación {ConversacionId}.", conversacionId);
+            Logger.LogError("Error al descartar el recordatorio de la conversación {ConversacionId}. {Diagnostico}", conversacionId, DiagnosticoExcepcion.Describir(ex));
             MostrarError(conversacionId, Textos["ErrorNoDescartado"]);
         }
         finally
@@ -539,7 +539,7 @@
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al deshacer el descarte del recordatorio de la conversación {ConversacionId}.", conversacionId);
+            Logger.LogError("Error al deshacer el descarte del recordatorio de la conversación {ConversacionId}. {Diagnostico}", conversacionId, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(Textos["ToastErrorDeshacer"], TonoToast.Error);
             return;
         }
@@ -565,7 +565,7 @@
         catch (Exception ex)
         {
             // Ya está restaurado: solo falló repintar la fila, que aparecerá al recargar el hilo.
-            Logger.LogError(ex, "Error al recargar el recordatorio restaurado de la conversación {ConversacionId}.", conversacionId);
+            Logger.LogError("Error al recargar el recordatorio restaurado de la conversación {ConversacionId}. {Diagnostico}", conversacionId, DiagnosticoExcepcion.Describir(ex));
         }
     }
 

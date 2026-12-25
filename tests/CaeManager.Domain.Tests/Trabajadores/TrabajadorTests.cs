@@ -125,4 +125,26 @@ public class TrabajadorTests
 
         trabajador.Dni.Should().BeNull();
     }
+
+    /// <summary>Un dato no válido no deja al Trabajador a medio modificar: se valida todo antes de asignar.</summary>
+    [Theory]
+    [InlineData(Trabajador.LongitudMaximaApellidos + 1, 1, 1, 1)]
+    [InlineData(1, Trabajador.LongitudMaximaEmail + 1, 1, 1)]
+    [InlineData(1, 1, Trabajador.LongitudMaximaTelefono + 1, 1)]
+    [InlineData(1, 1, 1, Trabajador.LongitudMaximaPuesto + 1)]
+    public void Actualizar_con_un_campo_demasiado_largo_no_cambia_nada(int apellidos, int email, int telefono, int puesto)
+    {
+        var nacimiento = new DateOnly(1980, 1, 1);
+        var trabajador = Trabajador.DeEmpresa(Guid.NewGuid(), "Lucía", "Fernández", "99999999R", nacimiento, "actual@ejemplo.es");
+        trabajador.Actualizar("Lucía", "Fernández", nacimiento, "actual@ejemplo.es", "Observaciones", "Alias", "600000000", "Soldadora");
+
+        var actualizar = () => trabajador.Actualizar("Otro", new string('A', apellidos), new DateOnly(1990, 5, 5),
+            new string('e', email), "Otras", "Otro alias", new string('6', telefono), new string('P', puesto));
+
+        actualizar.Should().Throw<ArgumentException>();
+        (trabajador.Nombre, trabajador.Apellidos, trabajador.FechaNacimiento, trabajador.Email).Should()
+            .Be(("Lucía", "Fernández", nacimiento, "actual@ejemplo.es"));
+        (trabajador.Observaciones, trabajador.Alias, trabajador.Telefono, trabajador.Puesto).Should()
+            .Be(("Observaciones", "Alias", "600000000", "Soldadora"));
+    }
 }

@@ -1,6 +1,7 @@
 using CaeManager.Domain.Common;
 using CaeManager.Application.Common;
 using Npgsql;
+using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Commands.EnviarMensajeNuevo;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Integraciones.Commands.ReconocerAvisoHueco;
@@ -390,7 +391,7 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
         try
         {
             var resultado = await Mediator.Send(new EnviarMensajeNuevoCommand(
-                _conexionSeleccionadaId.Value, destinatarios, _redactarAsunto, _redactarCuerpo,
+                _conexionSeleccionadaId.Value, destinatarios, _redactarAsunto, VariablesPlantillaRespuesta.TextoPlanoAHtml(_redactarCuerpo),
                 Adjuntos: _redactarAdjuntos.Count > 0 ? _redactarAdjuntos.ToList() : null));
 
             if (resultado.EsFallido)

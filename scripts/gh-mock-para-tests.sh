@@ -80,6 +80,11 @@ case "${args[0]:-}" in
     if [[ "$todo" == "api --paginate repos/"*"/rules/branches/main "* ]]; then
       siguiente "REGLAS_MAIN"; exit $?
     fi
+    # Runs sin terminar de un commit. Sin fixture, ninguno.
+    if [[ "$todo" == "api repos/"*"/actions/runs?head_sha="*"&event=pull_request&per_page=100 "* ]]; then
+      [[ -d "$FIXTURE_DIR/RUNS_SIN_TERMINAR" ]] || exit 0
+      siguiente "RUNS_SIN_TERMINAR"; exit $?
+    fi
     ;;
   run)
     case "${args[1]:-}" in

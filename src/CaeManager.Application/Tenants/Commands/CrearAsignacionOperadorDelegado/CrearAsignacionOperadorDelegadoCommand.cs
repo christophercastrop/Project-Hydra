@@ -51,11 +51,11 @@ public class CrearAsignacionOperadorDelegadoCommandValidator : AbstractValidator
     public CrearAsignacionOperadorDelegadoCommandValidator()
     {
         RuleFor(c => c.DelegacionTenantId).NotEmpty().WithMessage("Selecciona la delegación.");
-        RuleFor(c => c.UsuarioId).NotEmpty().WithMessage("Selecciona el Operador Delegado.");
+        RuleFor(c => c.UsuarioId).NotEmpty().WithMessage("Selecciona la persona a la que das acceso.");
         RuleFor(c => c.Rol)
             .NotEmpty().WithMessage("Selecciona un rol.")
             .Must(rol => RolesValidosParaOperadorDelegado.Contains(rol))
-            .WithMessage("Ese rol no está disponible para un Operador Delegado.");
+            .WithMessage("Ese rol no está disponible para un acceso delegado. Elige otro.");
     }
 }
 
@@ -96,7 +96,7 @@ public class CrearAsignacionOperadorDelegadoCommandHandler(
                 usuarioId.Value, tenantPropietarioId, cancellationToken))
             return Result.Fallo<Guid>(Error.Crear(
                 "AsignacionOperadorDelegado.NoAutorizado",
-                "Solo un administrador de la organización que delega puede autorizar a un operador sobre sus datos."));
+                "Solo un administrador de la organización que delega puede dar acceso a sus datos."));
 
         // Cuarto sitio del mismo hallazgo de Codex sobre el incremento 1b (ver
         // ReactivarDelegacionTenantCommand y AutorizarOperadorCaeExternoQueries):
@@ -114,7 +114,7 @@ public class CrearAsignacionOperadorDelegadoCommandHandler(
         if (esPlataforma)
             return Result.Fallo<Guid>(Error.Crear(
                 "AsignacionOperadorDelegado.NoAutorizado",
-                "Solo un administrador de la organización que delega puede autorizar a un operador sobre sus datos."));
+                "Solo un administrador de la organización que delega puede dar acceso a sus datos."));
 
         // La fila solo se escribe con un extremo de la delegación como Tenant activo
         // (extremos_de_la_delegacion). Esta guarda solo restringe: la autoridad ya se

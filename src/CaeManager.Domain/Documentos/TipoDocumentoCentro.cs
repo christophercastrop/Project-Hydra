@@ -14,8 +14,9 @@ namespace CaeManager.Domain.Documentos;
 /// EmpresaCliente): desvincular es una baja física.
 ///
 /// Absorbe también lo que antes vivía en RequisitoDocumental (retirado en el mismo
-/// lote): <see cref="PeriodicidadEspecialMeses"/> (vigencia de ESTE Centro para el Tipo,
-/// contada desde la fecha de emisión del Documento; null = el Centro no impone una propia),
+/// lote): <see cref="PeriodicidadEspecialMeses"/> (vigencia máxima que admite ESTE Centro para el Tipo,
+/// contada desde la fecha de emisión del Documento: puede adelantar su vencimiento, nunca retrasarlo;
+/// null = el Centro no impone una propia),
 /// <see cref="BloqueaAcceso"/> (el Tipo es un requisito bloqueante de ESTE Centro: su falta,
 /// o que ya no valga con las condiciones de este Centro, impide el acceso a este Centro) y
 /// <see cref="ToleranciaDias"/> (personalización de ESTE Centro de los días que el documento sigue
@@ -105,7 +106,7 @@ public class TipoDocumentoCentro : EntidadConTenant
     private void EstablecerPeriodicidadEspecial(int? meses)
     {
         if (meses is <= 0)
-            throw new ArgumentException("La periodicidad especial debe ser un número entero de meses mayor que cero, o vacío si no vence.", nameof(meses));
+            throw new ArgumentException("La periodicidad especial debe ser un número entero de meses mayor que cero, o vacío para usar la vigencia del propio documento.", nameof(meses));
 
         PeriodicidadEspecialMeses = meses;
     }

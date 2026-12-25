@@ -37,14 +37,14 @@ public class EncargoAdministracionTests
         var operacion = OperacionExternaUniversal();
 
         var encargo = EncargoAdministracion.Registrar(
-            operacion, "  " + Clausula + "  ", " 2026-10-09 ",
+            operacion, "  " + Clausula + "  ", " 2026-12-24 ",
             OrigenEncargoAdministracion.AprovisionamientoDePlataforma, ActorReal, Ahora, vigenciaHasta: null);
 
         encargo.PropietarioTenantId.Should().Be(Propietario);
         encargo.OperadorTenantId.Should().Be(Operador);
         encargo.AsignacionOperacionId.Should().Be(operacion.Id);
         encargo.ClausulaContrato.Should().Be(Clausula, "la cláusula se guarda recortada");
-        encargo.VersionTexto.Should().Be("2026-10-09");
+        encargo.VersionTexto.Should().Be("2026-12-24");
         encargo.Origen.Should().Be(OrigenEncargoAdministracion.AprovisionamientoDePlataforma);
         encargo.RegistradoPorUsuarioId.Should().Be(ActorReal);
         encargo.RegistradoEnUtc.Should().Be(Ahora);

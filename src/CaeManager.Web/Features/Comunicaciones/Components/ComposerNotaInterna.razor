@@ -140,12 +140,12 @@
         catch (ConfirmacionDeComandoInciertaException ex)
         {
             // Pudo guardarse: ni se da por guardada ni se invita a repetirla sin mirar. El texto se queda en el editor.
-            Logger.LogWarning(ex, "No se sabe si se guardó una nota interna en la conversación {ConversacionId}.", conversacionId);
+            Logger.LogWarning("No se sabe si se guardó una nota interna en la conversación {ConversacionId}. {Diagnostico}", conversacionId, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(Textos["ToastNotaSinConfirmar"], TonoToast.Advertencia);
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al guardar una nota interna en la conversación {ConversacionId}.", conversacionId);
+            Logger.LogError("Error al guardar una nota interna en la conversación {ConversacionId}. {Diagnostico}", conversacionId, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(Textos["ToastErrorGuardar"], TonoToast.Error);
         }
         finally

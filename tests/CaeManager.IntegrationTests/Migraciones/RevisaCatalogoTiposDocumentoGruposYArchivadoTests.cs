@@ -55,7 +55,7 @@ public class RevisaCatalogoTiposDocumentoGruposYArchivadoTests : IAsyncLifetime
     private static readonly string[] NombresTiposNuevos =
         ["Alta en el RETA", "Plan de emergencia y evacuación", "Documento requerido por el Cliente empresarial"];
 
-    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionDeClonAnteriorA(MigracionDelCambio);
     private readonly Tenant _a = new("Tenant A del catálogo revisado");
     private readonly Tenant _b = new("Tenant B del catálogo revisado");
     private readonly Tenant _c = new("Tenant C sin catálogo propio");
@@ -79,12 +79,7 @@ public class RevisaCatalogoTiposDocumentoGruposYArchivadoTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await BaseDatosPostgresDePruebas.MigrarAsync(_cadena);
-
-        // Se deshace hasta la migración anterior: la base queda como en staging y producción antes de desplegarla.
-        await using (var contexto = NuevoContexto(null))
-            await contexto.GetService<IMigrator>().MigrateAsync(MigracionAnterior);
-
+        // La base llega deshecha hasta la migración anterior, como en staging y producción antes de desplegarla.
         await SembrarBasePreviaAsync();
     }
 

@@ -28,7 +28,7 @@
     <value>Cerca per centre, treballador o descripció…</value>
   </data>
   <data name="OpcionTodas" xml:space="preserve">
-    <value>Todas</value>
+    <value>Totes</value>
   </data>
   <data name="AriaQuitarFiltroEstado" xml:space="preserve">
     <value>Treure el filtre d'estat</value>
@@ -82,28 +82,28 @@
     <value>Seleccionar la incidència de {0} del {1}</value>
   </data>
   <data name="EtiquetaCentro" xml:space="preserve">
-    <value>Centro</value>
+    <value>Centre</value>
   </data>
   <data name="EtiquetaTrabajador" xml:space="preserve">
-    <value>Trabajador</value>
+    <value>Treballador</value>
   </data>
   <data name="EtiquetaTipo" xml:space="preserve">
-    <value>Tipo</value>
+    <value>Tipus</value>
   </data>
   <data name="EtiquetaGravedad" xml:space="preserve">
-    <value>Gravedad</value>
+    <value>Gravetat</value>
   </data>
   <data name="ColumnaFecha" xml:space="preserve">
-    <value>Fecha</value>
+    <value>Data</value>
   </data>
   <data name="EtiquetaEstado" xml:space="preserve">
-    <value>Estado</value>
+    <value>Estat</value>
   </data>
   <data name="ColumnaAcciones" xml:space="preserve">
-    <value>Acciones</value>
+    <value>Accions</value>
   </data>
   <data name="EstadoResuelta" xml:space="preserve">
-    <value>Resuelta</value>
+    <value>Resolta</value>
   </data>
   <data name="EstadoSinResolver" xml:space="preserve">
     <value>Sense resoldre</value>
@@ -127,7 +127,7 @@
     <value>Cap incidència amb aquests filtres</value>
   </data>
   <data name="VacioFiltrosDescripcion" xml:space="preserve">
-    <value>Cap coincideix amb la cerca ni amb l'estat seleccionat.</value>
+    <value>Cap coincideix amb la cerca ni amb els filtres seleccionats.</value>
   </data>
   <data name="BotonQuitarFiltros" xml:space="preserve">
     <value>Treure els filtres</value>
@@ -154,19 +154,19 @@
     <value>Cap — incidència general del centre</value>
   </data>
   <data name="TipoAccidente" xml:space="preserve">
-    <value>Accidente</value>
+    <value>Accident</value>
   </data>
   <data name="TipoIncumplimiento" xml:space="preserve">
     <value>Incompliment</value>
   </data>
   <data name="GravedadLeve" xml:space="preserve">
-    <value>Leve</value>
+    <value>Lleu</value>
   </data>
   <data name="GravedadGrave" xml:space="preserve">
-    <value>Grave</value>
+    <value>Greu</value>
   </data>
   <data name="GravedadMuyGrave" xml:space="preserve">
-    <value>Muy grave</value>
+    <value>Molt greu</value>
   </data>
   <data name="EtiquetaFechaOcurrencia" xml:space="preserve">
     <value>Data d'ocurrència</value>
@@ -181,7 +181,7 @@
     <value>Cancelar</value>
   </data>
   <data name="BotonGuardar" xml:space="preserve">
-    <value>Guardar</value>
+    <value>Desar</value>
   </data>
   <data name="ConfirmarEliminarTitulo" xml:space="preserve">
     <value>Vols eliminar la incidència de {0}?</value>
@@ -256,4 +256,11 @@
   <data name="CopiarReferenciaIncidencia" xml:space="preserve"><value>Copia la referència de la incidència ({0})</value></data>
   <data name="ChipBusqueda" xml:space="preserve"><value>Cerca: &quot;{0}&quot;</value></data>
   <data name="AriaQuitarBusqueda" xml:space="preserve"><value>Treu la cerca</value></data>
+  <data name="AriaQuitarFiltroCentro" xml:space="preserve"><value>Treu el filtre de centre</value></data>
+  <data name="AriaQuitarFiltroGravedad" xml:space="preserve"><value>Treu el filtre de gravetat</value></data>
+  <data name="AriaQuitarFiltroTipo" xml:space="preserve"><value>Treu el filtre de tipus</value></data>
+  <data name="ChipCentro" xml:space="preserve"><value>Centre: {0}</value></data>
+  <data name="ChipGravedad" xml:space="preserve"><value>Gravetat: {0}</value></data>
+  <data name="ChipTipo" xml:space="preserve"><value>Tipus: {0}</value></data>
+  <data name="OpcionTodos" xml:space="preserve"><value>Tots</value></data>
 </root>

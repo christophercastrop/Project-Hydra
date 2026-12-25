@@ -123,11 +123,10 @@ else
     /// </summary>
     internal static void Registrar(IServiceProvider servicios, Exception excepcion)
     {
-        // El tipo y la pila van al log y a Sentry, que es donde se diagnostican; la
-        // plantilla no interpola el mensaje de la excepción para no copiarlo a un
-        // campo estructurado más.
+        // El tipo y la pila van al log y a Sentry, que es donde se diagnostican; el
+        // log lleva DiagnosticoExcepcion, que no copia el mensaje de la excepción.
         servicios.GetRequiredService<ILogger<LimiteDeErrores>>()
-            .LogError(excepcion, "Excepción no controlada contenida por un límite de errores de la interfaz.");
+            .LogError("Excepción no controlada contenida por un límite de errores de la interfaz. {Diagnostico}", DiagnosticoExcepcion.Describir(excepcion));
 
         // Serilog sustituye a los proveedores de ILogger (UseSerilog, Program.cs), así
         // que el LogError de arriba no llega al proveedor de Sentry: la captura es

@@ -77,6 +77,7 @@ Application.Plantillas.Commands.GenerarDocumentoIndividual.GenerarDocumentoIndiv
 Application.Plantillas.Commands.ProcesarItemLoteGeneracion.ProcesarItemLoteGeneracionCommandHandler :: -> Outbound = 1
 Application.Plantillas.Queries.ObtenerDocumentosGenerados.ObtenerDocumentosGeneradosQueryHandler :: -> Outbound = 1
 Application.Plantillas.Queries.ObtenerLoteGeneracionDocumentos.ObtenerLoteGeneracionDocumentosQueryHandler :: -> Outbound = 1
+Application.Plantillas.Queries.ObtenerLotesEnCursoDeVersion.ObtenerLotesEnCursoDeVersionQueryHandler :: -> Outbound = 1
 Application.Plantillas.Queries.ObtenerTotalDocumentosGeneradosConAvisos.ObtenerTotalDocumentosGeneradosConAvisosQueryHandler :: -> Outbound = 1
 Application.Retencion.EjecucionPurgaService :: -> Outbound = 2
 Application.Telemetria.Commands.RegistrarTramoGestion.RegistrarTramoGestionCommandHandler :: -> Outbound = 2

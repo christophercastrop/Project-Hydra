@@ -5,7 +5,6 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using Xunit;
 
@@ -29,18 +28,13 @@ public class TransicionLineaBaseCompactadaTests : IAsyncLifetime
 {
     private const string VersionPrevia = "10.0.0-historial-previo";
 
-    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    // Las migraciones posteriores a la línea base llegan deshechas para que la base «previa» que
+    // fabrican los tests tenga solo el esquema de la línea base y el MigrateAsync del migrador
+    // aplique las posteriores de verdad, como en un servidor real.
+    private readonly string _cadena =
+        BaseDatosPostgresDePruebas.CadenaConexionDeClonDeshechaHasta(TransicionLineaBaseCompactada.IdLineaBase);
 
-    public async Task InitializeAsync()
-    {
-        await BaseDatosPostgresDePruebas.MigrarAsync(_cadena);
-
-        // Las migraciones posteriores a la línea base ya dejaron su esquema: se deshacen para que la
-        // base «previa» que fabrican los tests tenga solo el esquema de la línea base y el
-        // MigrateAsync del migrador aplique las posteriores de verdad, como en un servidor real.
-        await using var contexto = NuevoContexto();
-        await contexto.GetService<IMigrator>().MigrateAsync(TransicionLineaBaseCompactada.IdLineaBase);
-    }
+    public Task InitializeAsync() => Task.CompletedTask;
 
     /// <summary>Todas las migraciones del ensamblado: la línea base y las posteriores a ella.</summary>
     private List<string> TodasLasMigraciones()

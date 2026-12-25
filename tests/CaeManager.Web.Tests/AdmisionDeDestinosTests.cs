@@ -266,6 +266,26 @@ public class AdmisionDeDestinosTests
         admite("/direccion?x=1").Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(Roles.Administrador, true)]
+    [InlineData(Roles.DireccionCae, true)]
+    [InlineData(Roles.CoordinadorCae, true)]
+    [InlineData(Roles.GestorCae, true)]
+    [InlineData(Roles.Consulta, true)]
+    [InlineData(Roles.Cliente, false)]
+    [InlineData(Roles.ControlAcceso, false)]
+    [InlineData(null, false)]
+    public void La_ficha_del_Centro_de_validacion_exige_la_linea_vigente_y_los_roles_de_su_pagina(string? rol, bool admitida)
+    {
+        var ficha = $"/inbound/centros/{Guid.NewGuid()}?trabajador={Guid.NewGuid()}";
+        var contexto = ContextoDe(rol);
+
+        AdmisionDeDestinos.Predicado(contexto with { LineaInboundVigente = true })(ficha).Should().Be(admitida);
+        AdmisionDeDestinos.Predicado(contexto with { LineaInboundVigente = true, ConPapelInbound = true })(ficha).Should().Be(admitida);
+        AdmisionDeDestinos.Predicado(contexto)(ficha).Should().BeFalse("sin la línea contratada la página no se ofrece");
+        AdmisionDeDestinos.Predicado(contexto with { LineaInboundVigente = true })("/inbound/centros/otra-cosa").Should().BeFalse();
+    }
+
     [Fact]
     public void Una_ruta_desconocida_no_se_ofrece()
     {

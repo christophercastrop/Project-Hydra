@@ -33,7 +33,7 @@ public class ConvierteCarterasPorClienteATenantEnteroTests : IAsyncLifetime
 {
     private const string MigracionDelCambio = "20261002185604_ConvierteCarterasPorClienteATenantEntero";
 
-    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionDeClonAnteriorA(MigracionDelCambio);
 
     private readonly Tenant _interno = new("Tenant interno de la conversión");
     private readonly Tenant _propietario = new("Tenant propietario de la conversión");
@@ -77,13 +77,8 @@ public class ConvierteCarterasPorClienteATenantEnteroTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await BaseDatosPostgresDePruebas.MigrarAsync(_cadena);
-
-        // Se deshace hasta la migración anterior a la del cambio: la base queda como estaba en staging y
+        // La base llega deshecha hasta la migración anterior a la del cambio, como estaba en staging y
         // producción antes de desplegarlo.
-        await using (var contexto = ContextoParaMigrar())
-            await contexto.GetService<IMigrator>().MigrateAsync(MigracionAnterior);
-
         await using (var contexto = NuevoContexto(null))
         {
             contexto.Tenants.AddRange(_interno, _propietario, _operador, _ajeno);
