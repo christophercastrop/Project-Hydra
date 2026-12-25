@@ -655,7 +655,7 @@ public partial class BuscadorGlobal
 
     private string? AvisosAnunciados(IReadOnlyList<GrupoPaleta> grupos) =>
         ConsultaVacia || _buscando || _errorBusqueda is not null ? null
-            : string.Join(" ", grupos.Where(g => g.Aviso is not null).Select(g => $"{g.Titulo}: {g.Aviso}"));
+            : string.Join(' ', grupos.Where(g => g.Aviso is not null).Select(g => $"{g.Titulo}: {g.Aviso}"));
 
     /// <summary>
     /// «Ver más →» del grupo Entidades: el listado del primer módulo (en el orden del grupo) que tiene más
