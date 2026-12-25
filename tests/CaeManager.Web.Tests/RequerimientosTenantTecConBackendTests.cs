@@ -1414,7 +1414,8 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
 
-        var cut = PintarTodos();
+        // Sin requerimientos no hay vistas que ofrecer: la pantalla solo dice que no hay ninguno.
+        var cut = Render<Requerimientos>();
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("No tienes requerimientos"));
         cut.FindAll("table").Should().BeEmpty();

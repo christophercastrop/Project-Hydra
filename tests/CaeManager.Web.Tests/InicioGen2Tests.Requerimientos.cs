@@ -258,7 +258,8 @@ public partial class InicioGen2Tests
         await cut.InvokeAsync(seleccion.Retirar);
 
         pendientes.Actual.Should().BeNull();
-        cambios.Should().Be(5, "la espera, comprobando, el recuento, la respuesta y la retirada");
+        pendientes.SinComprobar.Should().BeTrue("tras la retirada no se puede afirmar que no hay nada pendiente");
+        cambios.Should().Be(6, "la espera, comprobando, el recuento, la respuesta y las dos de la retirada");
     }
 
     [Theory]

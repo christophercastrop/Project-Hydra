@@ -166,8 +166,9 @@
         _ = InvokeAsync(() =>
         {
             _avisos.Clear();
+            // El resto del Inicio aún enseña lo del Tenant anterior: no puede pasar a decir que no hay nada pendiente.
+            Pendientes?.MarcarSinComprobar(true);
             Declarar(null);
-            Pendientes?.MarcarSinComprobar(false);
             StateHasChanged();
         });
     }

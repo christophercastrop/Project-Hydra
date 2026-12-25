@@ -167,7 +167,7 @@ public partial class AccesoFisicoRecorridoE2ETests
             var vencimientoNuevo = hoy.AddDays(-5).AddMonths(12);
             await SubirDocumentoAsync(await RequerimientoAsync(contratista, EntregaEpi, "Validado"), contratista,
                 renovado, hoy.AddDays(-5), vencimientoNuevo,
-                $"Mientras {Demo.Cliente} no valide el nuevo, el documento validado sigue contando, como máximo hasta el {Fecha(vencimiento)}. El nuevo lo revisará cada empresa que pida este documento.");
+                $"Mientras {Demo.Cliente} no valide el nuevo, el documento validado sigue contando, como máximo hasta el {Fecha(vencimiento)}. El nuevo lo revisará cada Cliente que pida este documento.");
             var sustituido = await RequerimientoAsync(contratista, EntregaEpi);
             await Expect(sustituido.Locator("[data-sustituta]")).ToContainTextAsync("Pendiente de validar", new() { Timeout = EsperaMs });
             await Expect(sustituido).ToContainTextAsync("Validado");

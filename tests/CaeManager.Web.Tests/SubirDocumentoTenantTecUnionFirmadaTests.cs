@@ -52,7 +52,11 @@ public sealed class SubirDocumentoTenantTecUnionFirmadaTests : BunitContext
         cut.FindComponent<InputFile>().UploadFiles(
             InputFileContent.CreateFromText("%PDF", "uno.pdf"), InputFileContent.CreateFromText("%PDF", "dos.pdf"));
         cut.FindAll(".sub-campos input")[0].Input("02/01/2024");
+        ConfirmarMismoDocumento(cut);
     }
+
+    // Con varios archivos no se envía sin confirmar que son un mismo documento, y cambiar la lista retira la confirmación.
+    private static void ConfirmarMismoDocumento(IRenderedComponent<SubirDocumento> cut) => cut.Find("#sub-mismo-documento").Change(true);
 
     private IRenderedComponent<SubirDocumento> Abrir()
     {
@@ -104,6 +108,9 @@ public sealed class SubirDocumentoTenantTecUnionFirmadaTests : BunitContext
                 break;
         }
 
+        // Al quitar queda un solo archivo y ya no hay nada que confirmar.
+        if (cambio != "quitar")
+            ConfirmarMismoDocumento(cut);
         Subir(cut);
 
         _subida.Confirmaciones.Should().Equal(null, null);
