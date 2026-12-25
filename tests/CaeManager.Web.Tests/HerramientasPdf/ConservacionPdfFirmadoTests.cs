@@ -459,6 +459,16 @@ public sealed class ConservacionPdfFirmadoTests
     }
 
     [Fact]
+    public void Un_sello_de_tiempo_con_mas_certificados_de_los_que_hacen_falta_no_se_conserva()
+    {
+        Incorporar(ConCertificados(49)).Should().Be(SeConserva, "control");
+        Incorporar(ConCertificados(50)).Should().Be(SeReescribe);
+
+        static byte[] ConCertificados(int otros) => PdfFirmadoDePrueba.Crear(subFiltro: "/ETSI.RFC3161", digitosFirma: 100_000,
+            firmar: datos => PdfFirmadoDePrueba.ConOtrosCertificados(VerificadorFirmaPdfCoberturaYSelloTests.SellarDocumento(datos), otros));
+    }
+
+    [Fact]
     public void Un_archivo_con_mas_firmas_de_las_que_se_comprueban_se_reescribe()
     {
         byte[] Con(int campos) => PdfFirmadoDePrueba.Crear(

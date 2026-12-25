@@ -95,7 +95,9 @@ internal static class ConservacionPdfFirmado
         presupuesto.GastarSinInterpretar(pdf.Length + contenido.Length);
         var firmado = VerificadorFirmaPdfService.ExtraerRangoFirmado(pdf, firma.ByteRange);
         if (firma.SubFilter == SelloDeTiempoDelDocumento)
-            return Rfc3161TimestampToken.TryDecode(contenido, out var sello, out _) && sello.VerifySignatureForData(firmado, out _);
+            return Rfc3161TimestampToken.TryDecode(contenido, out var sello, out _)
+                && sello.AsSignedCms().Certificates.Count <= MaximoCertificadosPorFirma
+                && sello.VerifySignatureForData(firmado, out _);
         if (!VerificadorFirmaPdfService.SubFiltersSoportados.Contains(firma.SubFilter))
             return false;
 

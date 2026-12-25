@@ -75,15 +75,20 @@ internal static class PdfFirmadoDePrueba
             cms.ComputeSignature(new CmsSigner(i == 0 ? Certificado : CrearCertificado()) { IncludeOption = X509IncludeOption.EndCertOnly });
         if (conContrafirma)
             cms.SignerInfos[0].ComputeCounterSignature(new CmsSigner(CrearCertificado()) { IncludeOption = X509IncludeOption.None });
-        if (otrosCertificados > 0)
+        return ConOtrosCertificados(cms.Encode(), otrosCertificados);
+    }
+
+    /// <summary>La misma firma, o el mismo sello, con certificados que no son de quien firma.</summary>
+    public static byte[] ConOtrosCertificados(byte[] firma, int cuantos)
+    {
+        var cms = new SignedCms();
+        cms.Decode(firma);
+        using var clave = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        for (var i = 0; i < cuantos; i++)
         {
-            using var clave = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-            for (var i = 0; i < otrosCertificados; i++)
-            {
-                using var otro = new CertificateRequest($"CN=Otro {i}", clave, HashAlgorithmName.SHA256)
-                    .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
-                cms.AddCertificate(otro);
-            }
+            using var otro = new CertificateRequest($"CN=Otro {i}", clave, HashAlgorithmName.SHA256)
+                .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+            cms.AddCertificate(otro);
         }
 
         return cms.Encode();
