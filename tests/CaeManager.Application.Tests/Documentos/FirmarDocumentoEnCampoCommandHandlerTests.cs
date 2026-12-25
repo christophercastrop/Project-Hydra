@@ -250,7 +250,7 @@ public class FirmarDocumentoEnCampoCommandHandlerTests
         var documento = await contexto.CrearDocumentoConArchivoAsync(CrearTipoDocumento());
         contexto.Almacenamiento.ExcepcionAlAbrir = new InvalidOperationException("no debe abrirse");
 
-        var resultado = await contexto.CrearHandler(alcanceDatos: new AlcanceDatosServiceFalso(tieneAccesoTotal: false)).Handle(
+        var resultado = await contexto.CrearHandler(alcanceDatos: new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: [])).Handle(
             new FirmarDocumentoEnCampoCommand(documento.Id, TrazoPngBase64, null), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Documento.NoEncontrado");

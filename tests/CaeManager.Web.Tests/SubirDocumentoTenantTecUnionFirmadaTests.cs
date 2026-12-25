@@ -1,5 +1,6 @@
 using AngleSharp.Dom;
 using Bunit;
+using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.TenantTec.Components;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using FluentAssertions;
@@ -128,16 +129,14 @@ public sealed class SubirDocumentoTenantTecUnionFirmadaTests : BunitContext
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Un_aviso_que_llega_con_el_formulario_cerrado_no_confirma_nada_al_repetir(bool otroRequerimiento)
+    public async Task Un_aviso_que_llega_con_el_formulario_cerrado_no_confirma_nada_al_repetir(bool otroRequerimiento)
     {
         var enCurso = new TaskCompletionSource<RespuestaSubidaTec>();
         _subida.Respuestas.Enqueue(enCurso.Task);
         var cut = Abrir();
         Subir(cut);
 
-        cut.Find(".drawer-cerrar").Click();
-        foreach (var boton in cut.FindAll("button").Where(b => b.TextContent.Trim() is "Descartar" or "Descartar cambios").Take(1))
-            boton.Click();
+        await cut.InvokeAsync(() => cut.FindComponent<DrawerFormulario>().Instance.VisibleChanged.InvokeAsync(false));
         cut.Render(p => p.Add(x => x.Visible, false));
         cut.Render(p =>
         {
@@ -145,7 +144,7 @@ public sealed class SubirDocumentoTenantTecUnionFirmadaTests : BunitContext
                 p.Add(x => x.Requerimiento, Requerimiento(Guid.NewGuid()));
             p.Add(x => x.Visible, true);
         });
-        cut.InvokeAsync(() => enCurso.SetResult(Avisa));
+        await cut.InvokeAsync(() => enCurso.SetResult(Avisa));
         cut.WaitForAssertion(() => cut.FindAll("[role=dialog] input[type=file]").Should().Contain(i => !i.HasAttribute("disabled")));
         cut.FindAll(".sub-archivos li").Should().BeEmpty("el formulario se cerró y vuelve a empezar");
         Rellenar(cut);

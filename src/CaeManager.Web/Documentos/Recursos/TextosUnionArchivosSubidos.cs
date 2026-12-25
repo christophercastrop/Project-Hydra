@@ -24,17 +24,17 @@ public sealed class TextosUnionArchivosSubidos
         if (nombres.Count < 2)
             return null;
 
-        string? Frase(string clave, FirmaEnArchivoSubido firma)
+        string? Frase(string claveUna, string claveVarias, FirmaEnArchivoSubido firma)
         {
             var afectados = nombres.Where((_, i) => firmas[i] == firma).Select(nombre => $"«{nombre}»").ToList();
             return afectados.Count == 0 ? null : string.Format(CultureInfo.CurrentCulture,
-                Texto(clave + (afectados.Count == 1 ? "Una" : "Varias")), string.Join(", ", afectados));
+                Texto(afectados.Count == 1 ? claveUna : claveVarias), string.Join(", ", afectados));
         }
 
         var frases = new[]
         {
-            Frase("FirmasSePierden", FirmaEnArchivoSubido.ConFirma),
-            Frase("FirmasSinComprobar", FirmaEnArchivoSubido.NoSeSabe),
+            Frase("FirmasSePierdenUna", "FirmasSePierdenVarias", FirmaEnArchivoSubido.ConFirma),
+            Frase("FirmasSinComprobarUna", "FirmasSinComprobarVarias", FirmaEnArchivoSubido.NoSeSabe),
         }.OfType<string>().ToList();
         return frases.Count == 0 ? null : string.Join(" ", frases);
     }
