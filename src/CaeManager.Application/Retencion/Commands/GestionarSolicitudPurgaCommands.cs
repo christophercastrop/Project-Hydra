@@ -8,18 +8,6 @@ using Microsoft.Extensions.Options;
 
 namespace CaeManager.Application.Retencion.Commands;
 
-/// <summary>Lo que se contesta con la política de retención apagada (<see cref="RetencionDatosOptions.Activa"/>).</summary>
-public static class PoliticaRetencionDesactivada
-{
-    private const string Codigo = "Retencion.Desactivada";
-
-    public static readonly Error AlBuscar = Error.Crear(Codigo,
-        "La política de retención está desactivada. Usa el diagnóstico para ver qué sería purgable, o actívala en la configuración para poder crear propuestas.");
-
-    public static readonly Error AlAutorizarOEjecutar = Error.Crear(Codigo,
-        "La política de retención está desactivada: no se puede autorizar ni ejecutar ninguna propuesta. Puedes descartarla.");
-}
-
 /// <summary>
 /// Lanza el barrido que busca datos con el plazo cumplido y crea las
 /// propuestas correspondientes.
@@ -49,7 +37,9 @@ public class BuscarDatosPurgablesCommandHandler(
             return Result.Fallo<int>(AutoridadPurgaRetencion.SoloAdministrador);
 
         if (!opciones.Value.Activa)
-            return Result.Fallo<int>(PoliticaRetencionDesactivada.AlBuscar);
+            return Result.Fallo<int>(Error.Crear(
+                "Retencion.Desactivada",
+                "La política de retención está desactivada. Usa el diagnóstico para ver qué sería purgable, o actívala en la configuración para poder crear propuestas."));
 
         var creadas = await deteccion.DetectarAsync(DiaDeNegocio.Hoy(), cancellationToken);
 
@@ -113,8 +103,8 @@ public class MarcarTenantAvisadoCommandHandler(
 
 /// <summary>
 /// Autoriza la destrucción y fija cuándo puede ejecutarse. Es el único camino
-/// hacia la ejecución. Exige la política activa (<see cref="RetencionDatosOptions.Activa"/>),
-/// también para una propuesta que ya existía.
+/// hacia la ejecución. Exige que la política de hoy admita la propuesta
+/// (<see cref="PoliticaPurgaVigente"/>), aunque ya existiera.
 /// </summary>
 [AreaDelEncargo("Retencion")]
 public record ProgramarPurgaCommand(Guid SolicitudId, DateOnly FechaEjecucion) : ICommand;
@@ -137,12 +127,13 @@ public class ProgramarPurgaCommandHandler(
         if (!await AutoridadPurgaRetencion.PuedeGestionarAsync(currentUserService))
             return Result.Fallo(AutoridadPurgaRetencion.SoloAdministrador);
 
-        if (!opciones.Value.Activa)
-            return Result.Fallo(PoliticaRetencionDesactivada.AlAutorizarOEjecutar);
-
         var solicitud = await repositorio.ObtenerPorIdAsync(request.SolicitudId, cancellationToken);
         if (solicitud is null)
             return Result.Fallo(Error.Crear("SolicitudPurga.NoEncontrada", "No encontramos esa solicitud."));
+
+        var hoy = DiaDeNegocio.Hoy();
+        if (PoliticaPurgaVigente.Impedimento(opciones.Value, solicitud, hoy) is { } impedimento)
+            return Result.Fallo(impedimento);
 
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
         if (usuarioId is null)
@@ -152,7 +143,7 @@ public class ProgramarPurgaCommandHandler(
         {
             // La atribución no es un adorno: destruir datos personales tiene
             // que quedar imputado a una persona concreta.
-            solicitud.Programar(request.FechaEjecucion, usuarioId.Value, DiaDeNegocio.Hoy());
+            solicitud.Programar(request.FechaEjecucion, usuarioId.Value, hoy);
         }
         catch (ArgumentException ex)
         {
@@ -213,23 +204,20 @@ public class CancelarPurgaCommandHandler(
 /// <summary>
 /// Ejecuta una purga cuya fecha ya llegó. Sigue siendo una acción explícita
 /// aunque esté autorizada: es irreversible, y que la fecha llegue no es razón
-/// para que ocurra sin que nadie mire. Con la política apagada no se ejecuta, aunque
-/// la propuesta se autorizara cuando estaba activa; descartarla sí se puede.
+/// para que ocurra sin que nadie mire. <see cref="EjecucionPurgaService"/> vuelve a
+/// comprobar la política (<see cref="PoliticaPurgaVigente"/>), aunque la propuesta
+/// ya estuviera autorizada.
 /// </summary>
 [AreaDelEncargo("Retencion")]
 public record EjecutarPurgaCommand(Guid SolicitudId) : ICommand<int>;
 
-public class EjecutarPurgaCommandHandler(
-    EjecucionPurgaService ejecucion, IOptions<RetencionDatosOptions> opciones, ICurrentUserService currentUserService)
+public class EjecutarPurgaCommandHandler(EjecucionPurgaService ejecucion, ICurrentUserService currentUserService)
     : IRequestHandler<EjecutarPurgaCommand, Result<int>>
 {
     public async Task<Result<int>> Handle(EjecutarPurgaCommand request, CancellationToken cancellationToken)
     {
         if (!await AutoridadPurgaRetencion.PuedeGestionarAsync(currentUserService))
             return Result.Fallo<int>(AutoridadPurgaRetencion.SoloAdministrador);
-
-        if (!opciones.Value.Activa)
-            return Result.Fallo<int>(PoliticaRetencionDesactivada.AlAutorizarOEjecutar);
 
         try
         {

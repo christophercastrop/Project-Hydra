@@ -262,6 +262,7 @@ public class UnifiedTimelineTests : BunitContext
 
         cut.Find("a.timeline-adjunto-chip").GetAttribute("href").Should().Be($"/comunicaciones/adjuntos/{adjuntoId}/archivo");
         cut.Markup.Should().NotContain("Tu rol no permite descargarlo");
+        cut.FindAll(".timeline-adjunto-actualizar-documento").Should().ContainSingle();
     }
 
     [Fact]
@@ -271,6 +272,7 @@ public class UnifiedTimelineTests : BunitContext
 
         cut.Markup.Should().NotContain("/comunicaciones/adjuntos/");
         cut.Find("span.timeline-adjunto-chip").TextContent.Should().Contain("Paquete.zip").And.Contain("Tu rol no permite descargarlo");
+        cut.FindAll(".timeline-adjunto-actualizar-documento").Should().BeEmpty("leerlo para detectar qué contiene sigue la misma regla");
     }
 
     private IRenderedComponent<UnifiedTimeline> RenderizarAdjunto(AdjuntoDetalleDto adjunto) =>

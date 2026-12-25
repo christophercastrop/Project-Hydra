@@ -22,7 +22,7 @@ namespace CaeManager.Infrastructure.Integraciones;
 /// <summary>
 /// Avisa en la campana al Administrador del Tenant propietario cuando una conexión tiene algún <see cref="EventoWebhook"/>
 /// <see cref="EstadoEventoWebhook.Retenido"/> recibido hace más de <see cref="RetencionEventosWebhookOptions.DiasRetencion"/>
-/// días. Un evento Retenido no se borra ni se redacta por antigüedad: su salida la decide una persona.
+/// días. Un evento Retenido no se borra ni se redacta por antigüedad: vuelve a la cola cuando su conexión se verifica y, si eso no llega, alguien tiene que mirarlo.
 ///
 /// Es un servicio propio, y no parte de <see cref="RedaccionPayloadWebhookHostedService"/>, porque no depende de
 /// <see cref="RetencionEventosWebhookOptions.Activa"/>: con la redacción apagada el aviso sale igual.

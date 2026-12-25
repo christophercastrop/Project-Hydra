@@ -151,7 +151,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 new TransaccionDeComando(contextoEjecucion),
                 new EnmascaradoAuditoriaTrabajadorAnonimizado(contextoEjecucion),
                 new AlertaOperativaFalsa(),
-                NullLogger<EjecucionPurgaService>.Instance);
+                Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions { Activa = true, AniosRetencionTrabajadores = 5 }), NullLogger<EjecucionPurgaService>.Instance);
 
             var afectados = await servicioEjecucion.EjecutarAsync(solicitudId, hoy);
             afectados.Should().Be(1);
@@ -293,7 +293,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 new TransaccionDeComando(contextoEjecucion),
                 new EnmascaradoAuditoriaTrabajadorAnonimizado(contextoEjecucion),
                 new AlertaOperativaFalsa(),
-                NullLogger<EjecucionPurgaService>.Instance);
+                Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions { Activa = true, AniosRetencionTrabajadores = 5 }), NullLogger<EjecucionPurgaService>.Instance);
 
             var ejecutar = () => servicioEjecucion.EjecutarAsync(solicitudId, _hoy);
             await ejecutar.Should().ThrowAsync<Npgsql.PostgresException>()
@@ -399,7 +399,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 new TransaccionDeComando(contextoEjecucion),
                 new EnmascaradoAuditoriaTrabajadorAnonimizado(contextoEjecucion),
                 new AlertaOperativaFalsa(),
-                NullLogger<EjecucionPurgaService>.Instance);
+                Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions { Activa = true, AniosRetencionTrabajadores = 5 }), NullLogger<EjecucionPurgaService>.Instance);
 
             // Antes de la corrección, esto lanzaba DbUpdateException (23505)
             // al llegar al segundo trabajador y tumbaba la purga entera.
@@ -469,7 +469,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 new TransaccionDeComando(contextoEjecucion),
                 new EnmascaradoAuditoriaTrabajadorAnonimizado(contextoEjecucion),
                 alertas,
-                NullLogger<EjecucionPurgaService>.Instance);
+                Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions { Activa = true, AniosRetencionTrabajadores = 5 }), NullLogger<EjecucionPurgaService>.Instance);
 
             var afectados = await servicioEjecucion.EjecutarAsync(solicitudId, _hoy);
             afectados.Should().Be(0, "no se purgó nada: el archivo sigue estando");
@@ -523,7 +523,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 new TransaccionDeComando(contextoEjecucion),
                 new EnmascaradoAuditoriaTrabajadorAnonimizado(contextoEjecucion),
                 alertas,
-                NullLogger<EjecucionPurgaService>.Instance);
+                Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions { Activa = true, AniosRetencionTrabajadores = 5 }), NullLogger<EjecucionPurgaService>.Instance);
 
             (await servicioEjecucion.EjecutarAsync(solicitudId, _hoy)).Should().Be(1);
         }
@@ -582,7 +582,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 new TransaccionDeComando(contextoEjecucion),
                 new EnmascaradoAuditoriaTrabajadorAnonimizado(contextoEjecucion),
                 new AlertaOperativaFalsa(),
-                NullLogger<EjecucionPurgaService>.Instance);
+                Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions { Activa = true, AniosRetencionTrabajadores = 5 }), NullLogger<EjecucionPurgaService>.Instance);
 
             (await servicioEjecucion.EjecutarAsync(solicitudId, _hoy)).Should().Be(1);
         }
@@ -1001,7 +1001,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
         new TransaccionDeComando(contexto),
         new EnmascaradoAuditoriaTrabajadorAnonimizado(contexto),
         new AlertaOperativaFalsa(),
-        NullLogger<EjecucionPurgaService>.Instance);
+        Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions { Activa = true, AniosRetencionTrabajadores = 5 }), NullLogger<EjecucionPurgaService>.Instance);
 
     private CaeManagerDbContext CrearContexto(
         bool tenantEnLaSesion = true, bool comoRuntime = false, SaveChangesInterceptor? interceptorGuardado = null)

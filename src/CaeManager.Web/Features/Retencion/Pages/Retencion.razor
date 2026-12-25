@@ -152,7 +152,7 @@
                                 @if (!solicitud.EstaResuelta && solicitud.Estado != EstadoSolicitudPurga.Programada)
                                 {
                                     <Boton Tamano="TamanoBoton.Pequeno" Variante="VarianteBoton.Secundario"
-                                           OnClick="() => AbrirProgramar(solicitud)">
+                                           Deshabilitado="!PuedeAvanzar(solicitud)" OnClick="() => AbrirProgramar(solicitud)">
                                         Autorizar
                                     </Boton>
                                 }
@@ -160,7 +160,7 @@
                                 @if (solicitud.PuedeEjecutarseHoy)
                                 {
                                     <Boton Tamano="TamanoBoton.Pequeno" Variante="VarianteBoton.Destructivo"
-                                           OnClick="() => AbrirEjecutar(solicitud)">
+                                           Deshabilitado="!PuedeAvanzar(solicitud)" OnClick="() => AbrirEjecutar(solicitud)">
                                         Ejecutar ahora
                                     </Boton>
                                 }

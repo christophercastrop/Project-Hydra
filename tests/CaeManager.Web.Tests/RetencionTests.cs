@@ -456,6 +456,27 @@ public class RetencionTests : BunitContext
 
     // ---------------------------------------------------------------- Autorizar y descartar
 
+    /// <summary>
+    /// Una propuesta que ya existía no avanza con la política apagada, ni la de Trabajadores sin plazo para ellos: los
+    /// botones salen deshabilitados y «Descartar» no. La última fila de cada tipo es el control.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 5, TipoDatoPurgable.Documentos, false)]
+    [InlineData(true, null, TipoDatoPurgable.TrabajadoresDadosDeBaja, false)]
+    [InlineData(true, null, TipoDatoPurgable.Documentos, true)]
+    [InlineData(true, 5, TipoDatoPurgable.TrabajadoresDadosDeBaja, true)]
+    public void Autorizar_y_ejecutar_dependen_de_la_politica_y_descartar_no(
+        bool politicaActiva, int? aniosTrabajadores, TipoDatoPurgable tipo, bool disponibles)
+    {
+        var (cut, _) = Renderizar(politicaActiva, aniosTrabajadores: aniosTrabajadores,
+            solicitudes: [PendienteDeRevision() with { TipoDato = tipo }, ListaParaEjecutar(tipo) with { Id = Guid.NewGuid() }]);
+
+        BotonConTexto(cut, "Autorizar").HasAttribute("disabled").Should().Be(!disponibles);
+        BotonConTexto(cut, "Ejecutar ahora").HasAttribute("disabled").Should().Be(!disponibles);
+        cut.FindAll("button").Where(b => b.TextContent.Trim() == "Descartar").Should().HaveCount(2)
+            .And.OnlyContain(b => !b.HasAttribute("disabled"));
+    }
+
     [Fact]
     public async Task Autorizar_envia_la_fecha_elegida_para_esa_propuesta()
     {

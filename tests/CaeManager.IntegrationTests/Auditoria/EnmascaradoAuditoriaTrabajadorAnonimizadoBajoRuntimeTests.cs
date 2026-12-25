@@ -436,7 +436,7 @@ public class EnmascaradoAuditoriaTrabajadorAnonimizadoBajoRuntimeTests
                 new ExtraccionIaCacheRepository(contexto), new AlmacenamientoSinArchivos(),
                 ambito.ServiceProvider.GetRequiredService<ITenantActual>(), contexto,
                 new TransaccionDeComando(contexto), new EnmascaradoAuditoriaTrabajadorAnonimizado(contexto),
-                new AlertaOperativaSinEfecto(), NullLogger<EjecucionPurgaService>.Instance);
+                new AlertaOperativaSinEfecto(), Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions { Activa = true, AniosRetencionTrabajadores = 5 }), NullLogger<EjecucionPurgaService>.Instance);
             return await ejecucion.EjecutarAsync(solicitudId, _hoy);
         }
     }

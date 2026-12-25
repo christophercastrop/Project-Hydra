@@ -11,6 +11,7 @@ using CaeManager.Domain.Retencion;
 using CaeManager.Domain.Trabajadores;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace CaeManager.Application.Retencion;
 
@@ -23,7 +24,8 @@ namespace CaeManager.Application.Retencion;
 /// solicitud esté programada y que su fecha haya llegado— y ambas las impone
 /// el propio agregado (<see cref="SolicitudPurga.Ejecutar"/>), no este
 /// servicio: aunque alguien lo invocara por error, una propuesta sin autorizar
-/// no se ejecuta.
+/// no se ejecuta. Además exige que la política de retención de hoy la admita
+/// (<see cref="PoliticaPurgaVigente"/>).
 ///
 /// Se usa la <see cref="SolicitudPurga.FechaCorte"/> guardada y no "hoy": el
 /// tiempo transcurrido entre la autorización y la ejecución no añade registros a
@@ -56,6 +58,7 @@ public class EjecucionPurgaService(
     ITransaccionDeComando transaccion,
     IEnmascaradoAuditoriaTrabajadorAnonimizado enmascaradoAuditoria,
     IAlertaOperativa alertaOperativa,
+    IOptions<RetencionDatosOptions> opciones,
     ILogger<EjecucionPurgaService> logger)
 {
     /// <summary>Por qué no se ejecuta una solicitud de Documentos sin lista de propuestos.</summary>
@@ -99,6 +102,10 @@ public class EjecucionPurgaService(
     {
         var solicitud = await solicitudRepositorio.ObtenerPorIdAsync(solicitudId, cancellationToken);
         if (solicitud is null) return null;
+
+        // La política pudo cambiar después de autorizar: se comprueba aquí, donde se destruye, y no solo en quien llama.
+        if (PoliticaPurgaVigente.Impedimento(opciones.Value, solicitud, hoy) is { } impedimento)
+            throw new InvalidOperationException(impedimento.Mensaje);
 
         // Falla cerrada: una solicitud de Documentos sin lista de propuestos es anterior al plazo por Tenant
         // propietario (R4) y no dice qué Documentos se autorizaron. No se ejecuta ni se cierra como ejecutada; se

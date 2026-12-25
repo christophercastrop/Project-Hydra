@@ -10,6 +10,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Retencion;
 using FluentAssertions;
+using Microsoft.Extensions.Options;
 
 namespace CaeManager.Application.Tests.Retencion;
 
@@ -40,7 +41,8 @@ public sealed class EjecucionPurgaRegistroM9Tests
             solicitudRepositorio: retencion, extraccionIaCacheRepositorio: null!, almacenamiento: new AlmacenQueNoBorra(),
             tenantActual: new TenantActualFijo(tenantPropietarioId), unitOfWork: new UnitOfWorkFalso(),
             transaccion: new TransaccionDeComandoFalsa(), enmascaradoAuditoria: null!,
-            alertaOperativa: new AlertaOperativaInerte(), logger: registro);
+            alertaOperativa: new AlertaOperativaInerte(),
+            opciones: Options.Create(new RetencionDatosOptions { Activa = true }), logger: registro);
 
         (await servicio.EjecutarAsync(solicitud.Id, hoy)).Should().Be(0);
 

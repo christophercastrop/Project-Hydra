@@ -73,6 +73,10 @@ public partial class Retencion : CaeManager.Web.Components.PaginaIntegrableConfi
     /// <summary>La misma condición que comprueba <see cref="BuscarDatosPurgablesCommandHandler"/>.</summary>
     private bool PoliticaActiva => OpcionesRetencion.Value.PoliticaAprobadaYEfectiva;
 
+    /// <summary>Con la política apagada, o sin plazo para los Trabajadores, una propuesta que ya existía solo se descarta. Lo decide el servidor.</summary>
+    private bool PuedeAvanzar(SolicitudPurgaDto solicitud) =>
+        PoliticaActiva && (TrabajadoresEnPolitica || solicitud.TipoDato != TipoDatoPurgable.TrabajadoresDadosDeBaja);
+
     /// <summary>
     /// Sin plazo para trabajadores la categoría está desactivada y el
     /// diagnóstico devuelve 0 sin haber contado nada: pintar ese 0 diría que
