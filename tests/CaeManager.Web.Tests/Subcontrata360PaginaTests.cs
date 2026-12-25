@@ -774,7 +774,7 @@ public class Subcontrata360PaginaTests : BunitContext
         else
         {
             tab.TextContent.Should().StartWith(gestionada ? "Gestión" : "Plataformas");
-            tab.TextContent.Should().Contain(gestionada ? "documentos con problema en la gestión" : "documentos con problema en la supervisión");
+            tab.TextContent.Should().Contain(gestionada ? "documentos con problema en la gestión" : "incidencias en la supervisión");
             tab.TextContent.Should().Contain("1");
         }
         cut.FindAll("[role=tab]").Should().HaveCount(gestionada ? 7 : 8);
@@ -1063,6 +1063,8 @@ public class Subcontrata360PaginaTests : BunitContext
         var chips = cut.FindAll("button.subcontrata360-filtro");
         chips[0].TextContent.Should().Contain("1", "el vínculo ausente cuenta una vez por Centro");
         chips[0].GetAttribute("aria-pressed").Should().Be("true");
+        cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Plataformas")).TextContent.Should()
+            .Contain("1").And.Contain("incidencias en la supervisión");
         cut.Markup.Split(aviso).Length.Should().Be(2, "se dice una vez, no en cada fila");
         cut.FindAll(".fila-relacion").Should().BeEmpty("en «Solo incidencias» no hay tipos que verificar");
 

@@ -772,7 +772,7 @@
     <value>centres amb activitat</value>
   </data>
   <data name="GlosaSupervision" xml:space="preserve">
-    <value>documents amb problema a la supervisió</value>
+    <value>incidències a la supervisió</value>
   </data>
   <data name="GlosaTrabajadores" xml:space="preserve">
     <value>treballadors</value>
