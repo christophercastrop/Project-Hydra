@@ -164,11 +164,11 @@ internal static partial class PromptCorreoEntrante
     }
 
     /// <summary>
-    /// Prepara los mensajes de un hilo, en orden cronológico, sin que lo que sale pase de
+    /// Recibe los mensajes de un hilo en orden cronológico y los envía del más reciente al más antiguo sin pasar de
     /// <paramref name="longitudMaxima"/>. Cada mensaje pasa a texto plano y conserva su principio
     /// —en un correo la petición nueva va arriba y el histórico citado debajo—. El tope se reparte
     /// desde el más reciente: si no caben todos, cada uno ocupa como mucho la mitad de lo que queda
-    /// libre, para que los anteriores conserven también el suyo. El resultado mantiene el orden.
+    /// libre, para que los anteriores conserven también el suyo.
     /// <para>
     /// El recorte va <b>después</b> de enmascarar: al revés, un documento o un teléfono partido por el
     /// corte dejaría de reconocerse y saldría a medias.
@@ -208,7 +208,6 @@ internal static partial class PromptCorreoEntrante
             libre -= trozos[i].Length + SeparadorDeMensajes.Length;
         }
 
-        trozos.Reverse();
         var texto = string.Join(SeparadorDeMensajes, trozos);
         // Solo se restauran los marcadores que han salido.
         return new TextoEnmascarado(
@@ -222,19 +221,17 @@ internal static partial class PromptCorreoEntrante
         if (cuerpo.Length > TopeDelTextoAEnmascarar)
             (cuerpo, cortado) = (Recortar(cuerpo, TopeDelTextoAEnmascarar), true);
 
-        // Se quita lo que el corte pudo dejar a medias: antes de enmascarar, la última palabra, que con
-        // sus costuras aún es una sola (un correo electrónico largo); después, lo que ocupa el
-        // identificador más largo que admite espacios.
-        cuerpo = cortado ? SinElFinal(Enmascarado(SinElFinal(cuerpo, 0)), MargenTrasElCorte) : Enmascarado(cuerpo);
+        cuerpo = Enmascarado(cuerpo, cortado ? MargenTrasElCorte : 0).TrimEnd();
         if (string.IsNullOrWhiteSpace(cuerpo))
             return previo with { Texto = string.Empty };
 
         var encabezado = Enmascarado(Normalizado(TextoPlanoDeCorreoEntrante.ConCosturas(mensaje.Encabezado).Texto));
         return previo with { Texto = encabezado.Length > 0 ? $"{encabezado}\n{cuerpo}" : cuerpo };
 
-        string Enmascarado(string texto)
+        string Enmascarado(string texto, int margenFinal = 0)
         {
-            previo = EnmascaradorIdentificadores.EnmascararConCosturas(previo, texto, DocumentosResiduales, DocumentoOculto);
+            previo = EnmascaradorIdentificadores.EnmascararConCosturas(
+                previo, texto, DocumentosResiduales, DocumentoOculto, margenFinal);
             return PromptDocumental.RetirarMarcas(previo.Texto);
         }
     }
@@ -243,15 +240,6 @@ internal static partial class PromptCorreoEntrante
     private static string Normalizado(string texto) =>
         TextoPlanoDeCorreoEntrante.ColapsarEspacios(NeutralizadorTextoExterno.Neutralizar(
             NeutralizadorTextoExterno.RepararSustitutos(texto).Normalize(NormalizationForm.FormKC), [])).Trim();
-
-    // Sin los últimos caracteres ni la palabra que quede a medias.
-    private static string SinElFinal(string texto, int caracteres)
-    {
-        var fin = texto.Length - caracteres;
-        while (fin > 0 && !char.IsWhiteSpace(texto[fin - 1]))
-            fin--;
-        return fin > 0 ? texto[..fin].TrimEnd() : string.Empty;
-    }
 
     private static IEnumerable<(int Inicio, int Longitud)> DocumentosResiduales(string texto) =>
         RegexDocumentoResidual().Matches(texto)

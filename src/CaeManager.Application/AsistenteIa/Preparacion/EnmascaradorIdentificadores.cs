@@ -100,32 +100,42 @@ public static partial class EnmascaradorIdentificadores
     /// <summary>
     /// Enmascara un texto de <see cref="TextoPlanoDeCorreoEntrante.ConCosturas"/>, donde cada costura es una
     /// etiqueta que pudo separar dos palabras («612345678|Juan») o partir una («612|345|678»). El texto se
-    /// lee de las tres formas de <see cref="Lectura"/> y se oculta <b>todo</b> lo que se reconozca en
-    /// cualquiera de ellas. El resultado ya no lleva costuras.
+    /// lee de las formas de <see cref="Lectura"/> y se oculta <b>todo</b> lo que se reconozca en
+    /// cualquiera de ellas o directamente entre costuras. El resultado ya no lleva costuras.
     /// <para>
     /// La tabla continúa la de <paramref name="previo"/>: el mismo valor conserva su marcador en todos los
     /// textos de una salida y uno nuevo recibe el siguiente número libre. <paramref name="otrosTramos"/> busca,
     /// en lo que esta clase no reconoció, lo que se oculta con <paramref name="sinMarcador"/>.
+    /// Si el texto está cortado, <paramref name="margenFinal"/> reserva caracteres de contexto
+    /// para reconocer identificadores y la salida termina en una palabra completa.
     /// </para>
     /// </summary>
     public static TextoEnmascarado EnmascararConCosturas(
         TextoEnmascarado previo,
         string texto,
         Func<string, IEnumerable<(int Inicio, int Longitud)>> otrosTramos,
-        string sinMarcador)
+        string sinMarcador,
+        int margenFinal = 0)
     {
         texto = DesactivarMarcadores(texto);
+        var limite = FinDeSalida(texto, margenFinal);
         var salida = Leer(texto, Lectura.Unida);
-        var hallazgos = new[] { salida, Leer(texto, Lectura.Separada), Leer(texto, Lectura.CifrasUnidas) }
+        var lecturas = new List<TextoLeido> { salida, Leer(texto, Lectura.Separada), Leer(texto, Lectura.CifrasUnidas) };
+        if (texto.Contains(TextoPlanoDeCorreoEntrante.CosturaDeBloque))
+            lecturas.Add(Leer(texto.Replace(TextoPlanoDeCorreoEntrante.CosturaDeBloque,
+                TextoPlanoDeCorreoEntrante.CosturaDeEtiqueta), Lectura.Unida));
+
+        var hallazgos = lecturas
             .DistinctBy(v => v.Texto)
             .SelectMany(v => Hallazgos(v, otrosTramos))
+            .Concat(IdentificadoresEntreCosturas(texto))
             .OrderBy(h => h.Inicio)
             .ToList();
 
         var tabla = new TablaMarcadores(previo.Identificadores);
         var resultado = new System.Text.StringBuilder(salida.Texto.Length);
         var cursor = 0;
-        for (var i = 0; i < hallazgos.Count;)
+        for (var i = 0; i < hallazgos.Count && hallazgos[i].Inicio < limite;)
         {
             // Los que se solapan se ocultan juntos: quedarse con uno dejaría a la vista el resto del otro.
             var (inicio, fin, mejor) = (hallazgos[i].Inicio, hallazgos[i].Fin, hallazgos[i]);
@@ -138,13 +148,34 @@ public static partial class EnmascaradorIdentificadores
 
             for (; cursor < salida.Texto.Length && salida.Origen[cursor] < inicio; cursor++)
                 resultado.Append(salida.Texto[cursor]);
+            if (fin > limite)
+            {
+                limite = inicio;
+                break;
+            }
             resultado.Append(mejor.Tipo is { } tipo ? tabla.MarcadorDe(mejor.Valor, tipo) : sinMarcador);
             while (cursor < salida.Texto.Length && salida.Origen[cursor] < fin)
                 cursor++;
         }
 
-        resultado.Append(salida.Texto, cursor, salida.Texto.Length - cursor);
+        for (; cursor < salida.Texto.Length && salida.Origen[cursor] < limite; cursor++)
+            resultado.Append(salida.Texto[cursor]);
         return new TextoEnmascarado(resultado.ToString(), [.. previo.Identificadores, .. tabla.Identificadores]);
+    }
+
+    private static int FinDeSalida(string texto, int margen)
+    {
+        var fin = texto.Length;
+        if (margen <= 0)
+            return fin;
+
+        // El margen se mide desde el corte original, sin contar etiquetas ni sustituir valores por marcadores.
+        while (fin > 0 && margen > 0)
+            if (!TextoPlanoDeCorreoEntrante.EsCostura(texto[--fin]))
+                margen--;
+        while (fin > 0 && !char.IsWhiteSpace(texto[fin - 1]))
+            fin--;
+        return fin;
     }
 
     /// <summary>Qué se supone que hacía cada etiqueta al leer un texto con costuras.</summary>
@@ -167,6 +198,37 @@ public static partial class EnmascaradorIdentificadores
     private sealed record Hallazgo(int Inicio, int Fin, string Valor, TipoIdentificadorEnmascarado? Tipo)
     {
         public int Peso => Tipo is null ? 0 : Valor.Length;
+    }
+
+    // Cada costura puede delimitar un identificador o unir dos de sus caracteres. Para los formatos
+    // compactos de ocho o nueve caracteres (DNI, NIE, CIF, pasaporte, TIE y teléfono nacional) se
+    // prueban los dos tamaños desde cada comienzo posible con las mismas reglas que en texto plano.
+    private static IEnumerable<Hallazgo> IdentificadoresEntreCosturas(string texto)
+    {
+        var caracteres = new char[9];
+        for (var inicio = 0; inicio < texto.Length; inicio++)
+        {
+            if (!char.IsLetterOrDigit(texto[inicio]) || (inicio > 0 && char.IsLetterOrDigit(texto[inicio - 1])))
+                continue;
+
+            var longitud = 0;
+            for (var i = inicio; i < texto.Length && longitud < caracteres.Length; i++)
+            {
+                if (TextoPlanoDeCorreoEntrante.EsCostura(texto[i]))
+                    continue;
+                if (!char.IsLetterOrDigit(texto[i]))
+                    break;
+
+                caracteres[longitud++] = texto[i];
+                if (longitud < 8 || i - inicio + 1 == longitud || (i + 1 < texto.Length && char.IsLetterOrDigit(texto[i + 1])))
+                    continue;
+
+                var valor = new string(caracteres, 0, longitud);
+                foreach (var tramo in BuscarTramos(valor))
+                    if (tramo.Longitud == longitud)
+                        yield return new Hallazgo(inicio, i + 1, valor, tramo.Tipo);
+            }
+        }
     }
 
     private static TextoLeido Leer(string texto, Lectura lectura)

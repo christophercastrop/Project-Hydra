@@ -41,13 +41,13 @@ public class TextoDeClasificacionCorreoIaTests
     public async Task La_relevancia_conserva_el_principio_de_cada_mensaje_y_prioriza_los_recientes()
     {
         var largo = string.Concat(Enumerable.Repeat("Texto citado sin novedad. ", 800));
-        var conversacion = Conversacion($"<p>PETICION ANTIGUA</p><p>{largo}</p>", "<p>PETICION NUEVA</p>");
+        var conversacion = Conversacion($"<p>PETICION ANTIGUA</p><p>{largo}</p>", "<p>PETICION NUEVA: rectificamos la fecha</p>");
 
         var texto = await TextoEnviadoPorRelevanciaAsync(conversacion);
 
-        texto.Should().Contain("PETICION ANTIGUA").And.Contain("PETICION NUEVA");
-        texto.IndexOf("PETICION ANTIGUA", StringComparison.Ordinal)
-            .Should().BeLessThan(texto.IndexOf("PETICION NUEVA", StringComparison.Ordinal), "el orden sigue siendo cronológico");
+        texto.Should().Contain("PETICION ANTIGUA").And.Contain("PETICION NUEVA: rectificamos la fecha");
+        texto.IndexOf("PETICION NUEVA", StringComparison.Ordinal)
+            .Should().BeLessThan(texto.IndexOf("PETICION ANTIGUA", StringComparison.Ordinal));
         texto.Length.Should().BeLessThanOrEqualTo(TopeDelTexto);
     }
 
@@ -142,6 +142,12 @@ public class TextoDeClasificacionCorreoIaTests
     [InlineData("612345678&#<b></b>65;", "[TEL_1]")]
     [InlineData("612345678&amp;amp;#65;", "[TEL_1]")]
     [InlineData("AAB<<!---->b>123456", "[DOC_1]")]
+    [InlineData("<b>AAB</b>123456<hr>Enviado", "[DOC_1] Enviado")]
+    [InlineData("<b>AAB</b>123456<span>Enviado</span>", "[DOC_1]Enviado")]
+    [InlineData("A<i>A</i>B<!-- nota -->123&lt;b&gt;456<hr/>Enviado", "[DOC_1] Enviado")]
+    [InlineData("AAB<hr>123456<hr>Enviado", "[DOC_1] Enviado")]
+    [InlineData("ana.pe<hr>rez@example.test y Norte<hr>Sur", "[CORREO_1] y Norte Sur")]
+    [InlineData("B12<b>345</b>674<span>8 avisos</span>", "[CIF_1]8 avisos")]
     [InlineData("DNI 12 345 678 Z", "[DOC_OCULTO]")]
     [InlineData("１２３４５６７８Ｚ", "[DOC_1]")]
     [InlineData("612&#8203;345&#8203;678", "[TEL_1]")]
@@ -196,6 +202,17 @@ public class TextoDeClasificacionCorreoIaTests
             enviado.Should().Contain("Necesitamos el alta de un centro.").And.Contain("Texto corriente.")
                 .And.NotMatchRegex(@"\d{2}", "quedaban {0} caracteres dentro del tope", dentro);
         }
+    }
+
+    [Theory]
+    [InlineData(Ruta.Relevancia)]
+    [InlineData(Ruta.Intencion)]
+    public async Task Se_conserva_la_peticion_completa_anterior_a_un_bloque_continuo_largo(Ruta ruta)
+    {
+        const string peticion = "Necesitamos el alta del centro";
+        var texto = await TextoEnviadoAsync(ruta, Conversacion(peticion + " " + new string('x', 50_000)));
+
+        texto.Should().EndWith(peticion).And.NotContain("xxxx");
     }
 
     [Theory]
@@ -267,13 +284,16 @@ public class TextoDeClasificacionCorreoIaTests
     [Fact]
     public async Task Un_mensaje_nuevo_muy_largo_deja_sitio_al_principio_de_los_anteriores()
     {
-        var largo = string.Concat(Enumerable.Repeat("Texto citado sin novedad. ", 800));
-        var conversacion = Conversacion(
-            $"<p>PETICION PRIMERA</p><p>{largo}</p>", $"<p>PETICION SEGUNDA</p><p>{largo}</p>", $"<p>PETICION NUEVA</p><p>{largo}</p>");
+        static string Mensaje(string orden) =>
+            $"<p>PETICION {orden}</p><p>{new string('a', 2_500)} TRAMO {orden} " +
+            $"{new string('b', 2_500)} FONDO {orden} {new string('c', 8_000)}</p>";
+        var conversacion = Conversacion(Mensaje("PRIMERA"), Mensaje("SEGUNDA"), Mensaje("NUEVA"));
 
         var texto = await TextoEnviadoPorRelevanciaAsync(conversacion);
 
         texto.Should().Contain("PETICION PRIMERA").And.Contain("PETICION SEGUNDA").And.Contain("PETICION NUEVA");
+        texto.Should().Contain("TRAMO PRIMERA").And.Contain("TRAMO SEGUNDA").And.Contain("TRAMO NUEVA");
+        texto.Should().Contain("FONDO NUEVA").And.NotContain("FONDO SEGUNDA").And.NotContain("FONDO PRIMERA");
         texto.Length.Should().BeLessThanOrEqualTo(TopeDelTexto);
     }
 

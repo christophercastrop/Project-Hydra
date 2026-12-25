@@ -17,8 +17,9 @@ public static partial class TextoPlanoDeCorreoEntrante
     internal const char CosturaDeEtiqueta = '\uE000';
     internal const char CosturaDeEtiquetaEscapada = '\uE001';
     internal const char CosturaDeInvisible = '\uE002';
+    internal const char CosturaDeBloque = '\uE003';
 
-    internal static bool EsCostura(char c) => c is >= CosturaDeEtiqueta and <= CosturaDeInvisible;
+    internal static bool EsCostura(char c) => c is >= CosturaDeEtiqueta and <= CosturaDeBloque;
 
     /// <summary>Las etiquetas de bloque pasan a espacio, las demás se quitan y las entidades se decodifican.</summary>
     public static string De(string texto)
@@ -61,6 +62,7 @@ public static partial class TextoPlanoDeCorreoEntrante
         if (cortado)
             texto = QuitarEtiquetaSinCerrar(texto);
         texto = RegexEtiquetaDeBloque().Replace(texto, " ");
+        texto = RegexSeparadorHorizontal().Replace(texto, Costura(CosturaDeBloque));
         texto = RegexEtiquetaConCosturas().Replace(texto, Costura(CosturaDeEtiqueta));
         texto = Decodificar(RegexOtraMarca().Replace(texto, Costura(CosturaDeInvisible)));
 
@@ -130,11 +132,15 @@ public static partial class TextoPlanoDeCorreoEntrante
     [GeneratedRegex(@"</?\s*(?:td|th|tr|p|div|br|li|ul|ol|table|tbody|thead|h[1-6]|blockquote)\b[^>]*>", RegexOptions.IgnoreCase, 1000)]
     private static partial Regex RegexEtiquetaDeBloque();
 
+    // Separa el texto visible y admite también la lectura unida al buscar identificadores.
+    [GeneratedRegex(@"</?\s*hr\b[^>]*>", RegexOptions.IgnoreCase, 1000)]
+    private static partial Regex RegexSeparadorHorizontal();
+
     [GeneratedRegex(@"</?\s*[a-zA-Z][^>]*>", RegexOptions.None, 1000)]
     private static partial Regex RegexEtiqueta();
 
     // La misma, cuando dentro de los ángulos ya se ha sustituido algo: «<<!-- -->b>».
-    [GeneratedRegex(@"</?[\s\uE000-\uE002]*[a-zA-Z][^>]*>", RegexOptions.None, 1000)]
+    [GeneratedRegex(@"</?[\s\uE000-\uE003]*[a-zA-Z][^>]*>", RegexOptions.None, 1000)]
     private static partial Regex RegexEtiquetaConCosturas();
 
     [GeneratedRegex(@"data:[a-z]+/[a-z0-9.+\-]+;base64,[a-z0-9+/=]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
@@ -144,12 +150,12 @@ public static partial class TextoPlanoDeCorreoEntrante
     [GeneratedRegex(@"<[^>]*>", RegexOptions.None, 1000)]
     private static partial Regex RegexOtraMarca();
 
-    [GeneratedRegex(@"[\uE000-\uE002]", RegexOptions.None, 1000)]
+    [GeneratedRegex(@"[\uE000-\uE003]", RegexOptions.None, 1000)]
     private static partial Regex RegexCostura();
 
-    [GeneratedRegex(@"[\s\uE000-\uE002]+", RegexOptions.None, 1000)]
+    [GeneratedRegex(@"[\s\uE000-\uE003]+", RegexOptions.None, 1000)]
     private static partial Regex RegexEspacioOCosturas();
 
-    [GeneratedRegex(@"&[#\w\s+\uE000-\uE002]{1,80};", RegexOptions.None, 1000)]
+    [GeneratedRegex(@"&[#\w\s+\uE000-\uE003]{1,80};", RegexOptions.None, 1000)]
     private static partial Regex RegexEntidad();
 }

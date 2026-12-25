@@ -1,7 +1,8 @@
-using CaeManager.Domain.Common;
+using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Reclamaciones;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
@@ -150,6 +151,37 @@ public class ClasificacionRuidoMensajeServiceTests : IAsyncLifetime
         await contexto.SaveChangesAsync();
 
         (await contexto.ClasificacionesRuidoDetalleGestion.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task La_lectura_cuenta_solo_las_lineas_vigentes_si_se_renueva_un_documento_durante_la_ingesta()
+    {
+        await using var ingesta = CrearContexto();
+        ingesta.ReclamacionesDocumentales.Add(ReclamacionDocumental.ParaCliente(
+            _clienteId, Guid.NewGuid(), "contacto@example.test", DateTime.UtcNow, [],
+            documentosQueFaltan: [new DocumentoQueFaltaPedido(_tipoDocumentoId, _trabajadorSinReclamarId)]));
+        await ingesta.SaveChangesAsync();
+
+        var sugerencia = await SembrarSugerenciaConDosItemsAsync();
+        await CrearServicio(ingesta).ProcesarAsync(sugerencia, _clienteId, esNotificacionAutomatica: true);
+        await RenovarElDocumentoReclamadoAsync();
+        await ingesta.SaveChangesAsync();
+
+        await using var lectura = CrearContexto();
+        (await lectura.ClasificacionesRuidoDetalleGestion.CountAsync()).Should().Be(2);
+        IComunicacionesQueryContext comunicaciones = lectura;
+        var pendiente = sugerencia.Detalles.Single(d => d.TrabajadorId == _trabajadorSinReclamarId);
+        var repeticiones = await comunicaciones.ClasificacionesRuidoDetalleGestion
+            .Select(c => c.DetalleSugerenciaGestionCorreoId)
+            .ToListAsync();
+        repeticiones.Should().ContainSingle().Which.Should().Be(pendiente.Id);
+
+        var repetidosEnLista = await comunicaciones.DetallesSugerenciaGestionCorreo
+            .Where(d => d.SugerenciaGestionCorreoId == sugerencia.Id && comunicaciones.ClasificacionesRuidoDetalleGestion
+                .Any(c => c.DetalleSugerenciaGestionCorreoId == d.Id && !c.ConfirmadaManualmente))
+            .Select(d => d.Id)
+            .ToListAsync();
+        repetidosEnLista.Should().BeEquivalentTo(repeticiones);
     }
 
     [Fact]
