@@ -22,7 +22,7 @@
     <value>Qué Empresas contratistas pueden entrar en cada Centro, bajo qué condiciones y hasta cuándo.</value>
   </data>
   <data name="BuscadorPlaceholder" xml:space="preserve">
-    <value>Filtrar: Contrato, Empresa o Centro</value>
+    <value>Filtrar: Contrato, Empresa contratista o Centro</value>
   </data>
   <data name="FiltroCentro" xml:space="preserve">
     <value>Centro</value>
@@ -1537,7 +1537,7 @@
   <data name="ColEmpresas" xml:space="preserve"><value>Empresas contratistas</value></data>
   <data name="ColLimite" xml:space="preserve"><value>Límite de Trabajadores</value></data>
   <data name="ColFicha" xml:space="preserve"><value>Ficha 360</value></data>
-  <data name="FiltroEmpresa" xml:space="preserve"><value>Empresa</value></data>
+  <data name="FiltroEmpresa" xml:space="preserve"><value>Empresa contratista</value></data>
   <data name="ChipEmpresa" xml:space="preserve"><value>Empresa contratista: {0}</value></data>
   <data name="QuitarEmpresa" xml:space="preserve"><value>Quitar el filtro de Empresa contratista</value></data>
   <data name="NombrePorTipo" xml:space="preserve"><value>Contrato {0}</value></data>

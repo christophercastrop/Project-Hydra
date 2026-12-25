@@ -22,7 +22,7 @@
     <value>Quines Empreses contractistes poden entrar a cada Centre, sota quines condicions i fins quan.</value>
   </data>
   <data name="BuscadorPlaceholder" xml:space="preserve">
-    <value>Filtrar: Contracte, Empresa o Centre</value>
+    <value>Filtrar: Contracte, Empresa contractista o Centre</value>
   </data>
   <data name="FiltroCentro" xml:space="preserve">
     <value>Centre</value>
@@ -1537,7 +1537,7 @@
   <data name="ColEmpresas" xml:space="preserve"><value>Empreses contractistes</value></data>
   <data name="ColLimite" xml:space="preserve"><value>Límit de Treballadors</value></data>
   <data name="ColFicha" xml:space="preserve"><value>Fitxa 360</value></data>
-  <data name="FiltroEmpresa" xml:space="preserve"><value>Empresa</value></data>
+  <data name="FiltroEmpresa" xml:space="preserve"><value>Empresa contractista</value></data>
   <data name="ChipEmpresa" xml:space="preserve"><value>Empresa contractista: {0}</value></data>
   <data name="QuitarEmpresa" xml:space="preserve"><value>Treure el filtre d'Empresa contractista</value></data>
   <data name="NombrePorTipo" xml:space="preserve"><value>Contracte {0}</value></data>
