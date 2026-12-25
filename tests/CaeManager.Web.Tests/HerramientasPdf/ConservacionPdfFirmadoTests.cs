@@ -391,6 +391,37 @@ public sealed class ConservacionPdfFirmadoTests
     }
 
     [Fact]
+    public void Una_firma_con_una_contrafirma_que_no_se_puede_comprobar_se_conserva() =>
+        Incorporar(PdfFirmadoDePrueba.Crear(firmar: datos => PdfFirmadoDePrueba.Firmar(datos, conContrafirma: true)))
+            .Should().Be(SeConserva, "del archivo solo responde la firma, y es íntegra");
+
+    [Fact]
+    public void Los_campos_que_comparten_una_lista_de_hijos_no_la_recorren_cada_vez()
+    {
+        const int campos = 4_000;
+        var hijos = $"[{string.Concat(Enumerable.Repeat("4 0 R ", 1_000_000))}]";
+
+        Incorporar(PdfFirmadoDePrueba.Crear(
+            campos: string.Join(' ', Enumerable.Range(7, campos).Select(i => $"{i} 0 R")),
+            objetos: [hijos, .. Enumerable.Repeat("<< /T (Grupo) /Kids 6 0 R >>", campos)])).Should().Be(SeConserva);
+    }
+
+    [Fact]
+    public void Lo_que_no_se_comprueba_en_su_plazo_se_reescribe()
+    {
+        using var destino = new PdfDocument();
+        PdfSharpUnidorPdf.IncorporarSubida(destino, PdfFirmadoDePrueba.Crear(), exigirPaginas: true, esLaUnica: true, TimeSpan.Zero)
+            .Should().Be(SeReescribe);
+        destino.PageCount.Should().Be(1);
+
+        using var fin = new ManualResetEventSlim();
+        ConservacionPdfFirmado.EnPlazo(() => { fin.Wait(); return true; }, TimeSpan.FromMilliseconds(10)).Should().BeNull();
+        fin.Set();
+        ConservacionPdfFirmado.EnPlazo(() => true, Timeout.InfiniteTimeSpan).Should().BeTrue();
+        ConservacionPdfFirmado.EnPlazo(() => false, Timeout.InfiniteTimeSpan).Should().BeFalse();
+    }
+
+    [Fact]
     public void Una_firma_con_mas_certificados_de_los_que_hacen_falta_no_se_conserva()
     {
         Incorporar(PdfFirmadoDePrueba.Crear(digitosFirma: 100_000, firmar: datos => PdfFirmadoDePrueba.Firmar(datos, otrosCertificados: 49)))

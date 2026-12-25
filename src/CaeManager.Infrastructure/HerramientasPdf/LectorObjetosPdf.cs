@@ -73,6 +73,7 @@ internal sealed class LectorObjetosPdf
     private int _objetos;
     private long _descomprimidos;
     private long _pasos;
+    private byte[]? _bloque;
     private bool _cifrado;
     private bool _conFlujosDeObjetos;
 
@@ -330,7 +331,7 @@ internal sealed class LectorObjetosPdf
     {
         using var origen = new ZLibStream(new MemoryStream(_datos, inicio, longitud, writable: false), CompressionMode.Decompress);
         using var destino = new MemoryStream();
-        var bloque = new byte[81_920];
+        var bloque = _bloque ??= new byte[81_920];
         int leidos;
         while ((leidos = origen.Read(bloque)) > 0)
         {

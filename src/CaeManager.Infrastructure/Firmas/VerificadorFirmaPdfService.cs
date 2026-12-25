@@ -502,13 +502,15 @@ public class VerificadorFirmaPdfService(
 
         var firmas = new List<FirmaLocalizada>();
         var visitados = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
+        // Varios campos pueden nombrar la misma lista: se recorre una vez.
+        var listasVistas = new HashSet<PdfArray>(ReferenceEqualityComparer.Instance);
         var pendientes = new Stack<(PdfArray Campos, int Profundidad)>();
         pendientes.Push((camposRaiz, 0));
 
         while (pendientes.Count > 0)
         {
             var (campos, profundidad) = pendientes.Pop();
-            if (profundidad > ProfundidadMaximaCamposAcroForm) continue;
+            if (profundidad > ProfundidadMaximaCamposAcroForm || !listasVistas.Add(campos)) continue;
 
             foreach (var elemento in campos)
             {

@@ -18,7 +18,7 @@ namespace CaeManager.Infrastructure.HerramientasPdf;
 /// </list>
 /// Ante cualquier duda dice que no, y el archivo se reescribe con aviso a quien lo sube. No dice que el firmante sea de
 /// confianza ni que su certificado valga: eso es de <see cref="VerificadorFirmaPdfService"/>, que lo mira sobre lo guardado.
-/// Solo corre en el proceso aparte (<see cref="ProcesoHerramientasPdf"/>), con su límite de memoria y de tiempo.
+/// Solo corre en el proceso aparte (<see cref="ProcesoHerramientasPdf"/>), con su límite de memoria y de tiempo, y con un plazo propio (<see cref="EnPlazo"/>).
 /// </summary>
 internal static class ConservacionPdfFirmado
 {
@@ -28,13 +28,32 @@ internal static class ConservacionPdfFirmado
     private const int MaximoFirmas = 50;
     private const int MaximoCertificadosPorFirma = 50;
 
+    /// <summary>
+    /// Lo que puede durar la comprobación. Cada recorrido tiene ya su tope; este es para lo que no se haya previsto, y deja el
+    /// resto del plazo del proceso para reescribir el archivo.
+    /// </summary>
+    public static readonly TimeSpan Plazo = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// Lo que responde <paramref name="comprobar"/>, o <c>null</c> si no acaba en el plazo. Entonces sigue en marcha hasta que
+    /// termine el proceso, así que lo que esté usando no se puede volver a tocar.
+    /// </summary>
+    public static bool? EnPlazo(Func<bool> comprobar, TimeSpan plazo)
+    {
+        var respuesta = false;
+        var hilo = new Thread(() => respuesta = comprobar()) { IsBackground = true };
+        hilo.Start();
+        return hilo.Join(plazo) ? respuesta : null;
+    }
+
     /// <param name="documento">El documento abierto de <paramref name="pdf"/>, antes de modificarlo.</param>
-    /// <param name="diccionarios">Todos los de <paramref name="documento"/>, también los escritos dentro de otro objeto.</param>
+    /// <param name="listarDiccionarios">Todos los de <paramref name="documento"/>, también los escritos dentro de otro objeto.</param>
     public static bool SePuedeConservar(
-        byte[] pdf, PdfDocument documento, IReadOnlyList<PdfDictionary> diccionarios, Func<PdfDictionary, bool> esDiccionarioDeFirma)
+        byte[] pdf, PdfDocument documento, Func<IReadOnlyList<PdfDictionary>> listarDiccionarios, Func<PdfDictionary, bool> esDiccionarioDeFirma)
     {
         try
         {
+            var diccionarios = listarDiccionarios();
             return pdf.AsSpan().StartsWith(ProtocoloProcesoHerramientasPdf.CabeceraPdf)
                 && !ContenidoActivoPdf.PuedeLlevar(pdf)
                 && diccionarios.Count(EsCampoDeFirma) <= MaximoFirmas
@@ -82,7 +101,8 @@ internal static class ConservacionPdfFirmado
         // Una firma de PDF lleva un solo firmante (perfil PAdES), y cada uno vuelve a recorrer lo firmado.
         if (cms.SignerInfos.Count != 1 || cms.Certificates.Count > MaximoCertificadosPorFirma)
             return false;
-        cms.CheckSignature(verifySignatureOnly: true);
+        // Solo la del firmante: las contrafirmas que lleve dentro no dicen nada del archivo.
+        cms.SignerInfos[0].CheckSignature(verifySignatureOnly: true);
         return true;
     }
 }

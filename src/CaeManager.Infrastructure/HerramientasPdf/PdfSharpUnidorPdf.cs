@@ -32,7 +32,8 @@ public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
 {
     // La subida admite protección solo de propietario y no aplica el límite de 500 páginas de Unir.
     // «esLaUnica»: solo entonces se puede entregar el archivo tal como llegó, y solo entonces se comprueba si procede.
-    internal static byte IncorporarSubida(PdfDocument destino, byte[] pdf, bool exigirPaginas, bool esLaUnica = false)
+    internal static byte IncorporarSubida(PdfDocument destino, byte[] pdf, bool exigirPaginas, bool esLaUnica = false,
+        TimeSpan? plazoParaConservar = null)
     {
         var restantes = ProtocoloProcesoHerramientasPdf.MaximoPaginasSubida - destino.PageCount;
         if (LectorRecuentoPaginasPdfSinAbrir.IntentarLeerRecuentoDePaginasSinAbrir(pdf) is long declaradas
@@ -47,14 +48,34 @@ public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
             return ProtocoloProcesoHerramientasPdf.SinPaginas;
 
         var firma = EstadoSegunFirma(origen);
+        if (!esLaUnica || firma != ProtocoloProcesoHerramientasPdf.IncorporadoConFirma)
+        {
+            Incorporar(destino, origen);
+            return firma;
+        }
+
         // Antes de quitar los valores de firma, que se vacían en este mismo documento.
-        if (esLaUnica && firma == ProtocoloProcesoHerramientasPdf.IncorporadoConFirma
-            && ConservacionPdfFirmado.SePuedeConservar(pdf, origen, [.. Diccionarios(origen)], EsDiccionarioDeFirma))
-            firma = ProtocoloProcesoHerramientasPdf.IncorporadoConFirmaQueSeConserva;
+        var seConserva = ConservacionPdfFirmado.EnPlazo(
+            () => ConservacionPdfFirmado.SePuedeConservar(pdf, origen, () => [.. Diccionarios(origen)], EsDiccionarioDeFirma),
+            plazoParaConservar ?? ConservacionPdfFirmado.Plazo);
+        if (seConserva is not null)
+        {
+            Incorporar(destino, origen);
+            return seConserva.Value ? ProtocoloProcesoHerramientasPdf.IncorporadoConFirmaQueSeConserva : firma;
+        }
+
+        // La comprobación puede seguir leyendo ese documento: se incorpora otro abierto de los mismos bytes.
+        using var otroFlujo = new MemoryStream(pdf);
+        using var otro = PdfReader.Open(otroFlujo, PdfDocumentOpenMode.Import);
+        Incorporar(destino, otro);
+        return firma;
+    }
+
+    private static void Incorporar(PdfDocument destino, PdfDocument origen)
+    {
         QuitarValoresDeFirma(origen);
         foreach (var pagina in origen.Pages)
             destino.AddPage(pagina);
-        return firma;
     }
 
     /// <summary>

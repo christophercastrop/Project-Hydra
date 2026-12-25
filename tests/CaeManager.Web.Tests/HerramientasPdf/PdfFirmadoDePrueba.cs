@@ -68,11 +68,13 @@ internal static class PdfFirmadoDePrueba
 
     public static byte[] Firmar(byte[] datos) => Firmar(datos, firmantes: 1);
 
-    public static byte[] Firmar(byte[] datos, int firmantes = 1, int otrosCertificados = 0)
+    public static byte[] Firmar(byte[] datos, int firmantes = 1, int otrosCertificados = 0, bool conContrafirma = false)
     {
         var cms = new SignedCms(new ContentInfo(datos), detached: true);
         for (var i = 0; i < firmantes; i++)
             cms.ComputeSignature(new CmsSigner(i == 0 ? Certificado : CrearCertificado()) { IncludeOption = X509IncludeOption.EndCertOnly });
+        if (conContrafirma)
+            cms.SignerInfos[0].ComputeCounterSignature(new CmsSigner(CrearCertificado()) { IncludeOption = X509IncludeOption.None });
         if (otrosCertificados > 0)
         {
             using var clave = ECDsa.Create(ECCurve.NamedCurves.nistP256);
