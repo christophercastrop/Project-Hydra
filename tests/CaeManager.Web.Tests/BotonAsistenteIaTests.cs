@@ -30,8 +30,28 @@ public class BotonAsistenteIaTests : BunitContext
         _modulo.Mode = JSRuntimeMode.Loose;
     }
 
-    private void ConClave(bool clave) =>
+    private void ConPapel(PapelActivo papel) =>
+        Services.AddSingleton<ICurrentUserService>(new UsuarioDeVegaDePrueba(Guid.NewGuid(), papel));
+
+    private void ConClave(bool clave, PapelActivo papel = PapelActivo.SinPapel)
+    {
         Services.AddSingleton<IOptions<AnthropicOptions>>(Options.Create(new AnthropicOptions { ApiKey = clave ? "sk-ant-clave-de-prueba" : null }));
+        ConPapel(papel);
+    }
+
+    [Theory]
+    [InlineData(PapelActivo.Inbound)]
+    [InlineData(PapelActivo.OperacionQueYaNoAutoriza)]
+    public void No_se_ofrece_Vega_con_un_papel_que_no_admite_el_panel(PapelActivo papel)
+    {
+        ConClave(true, papel);
+        _modulo.Setup<bool>("pistaVista", _ => true).SetResult(false);
+
+        var cut = Render<BotonAsistenteIa>();
+
+        cut.FindAll("button.boton-asistente-ia").Should().BeEmpty();
+        cut.FindAll(".vega-pista").Should().BeEmpty();
+    }
 
     [Fact]
     public void No_se_renderiza_nada_si_no_hay_ApiKey_configurada()

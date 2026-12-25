@@ -183,7 +183,7 @@ public sealed class RevisionPlanAsistente(
     /// El límite del Command que recibirá el texto, no uno propio: un plan que se puede
     /// confirmar no puede acabar rechazado por el validador del Command al ejecutar.
     /// </summary>
-    internal static int LongitudMaxima(string campo) => Math.Min(TiposDatoPlan.LongitudMaximaTexto, campo switch
+    public static int LongitudMaxima(string campo) => Math.Min(TiposDatoPlan.LongitudMaximaTexto, campo switch
     {
         TiposDatoPlan.CampoNombre => Domain.Centros.Centro.LongitudMaximaNombre,
         TiposDatoPlan.CampoDireccion => Domain.Centros.Centro.LongitudMaximaDireccion,
