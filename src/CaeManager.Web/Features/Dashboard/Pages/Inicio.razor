@@ -41,7 +41,7 @@
 
     @if (_error)
     {
-        <EstadoVacio Titulo="No pudimos cargar el dashboard" Descripcion="Intenta nuevamente en unos segundos.">
+        <EstadoVacio Titulo="@Textos["ErrorCargaTitulo"]" Descripcion="@Textos["ErrorCargaDescripcion"]">
             <Accion>
                 <Boton Variante="VarianteBoton.Primario" OnClick="CargarAsync">Reintentar</Boton>
             </Accion>
@@ -324,12 +324,18 @@
                            «abrir en pestaña nueva» sin JavaScript. El clic en el resto de la fila
                            se conserva para el ratón; el del enlace no se propaga a la fila, o el
                            mismo clic navegaría dos veces (y Ctrl+clic movería también esta pestaña).
-                           Destino: el listado de Visitas. Hoy una Visita concreta no tiene
-                           dirección propia —solo se abre desde dentro del listado—, así que la
-                           fila no puede llevar a la suya hasta que exista. *@
-                        <tr class="fila-clicable" @onclick="@(() => NavigationManager.NavigateTo(RutaVisitas))">
+                           Destino: la página de esa Visita (/visitas/{id}). Quien no puede
+                           abrirla ve la fila sin enlace ni clic: acabaría en «acceso denegado». *@
+                        <tr class="@(_abreFichaDeVisita ? "fila-clicable" : null)" @onclick="@(() => AbrirVisita(visita.Id))">
                             <td class="dashboard-visita-centro">
-                                <a class="enlace-nombre-fila nombre-fila-entidad" href="@RutaVisitas" @onclick:stopPropagation="true">@visita.CentroNombre</a>
+                                @if (_abreFichaDeVisita)
+                                {
+                                    <a class="enlace-nombre-fila nombre-fila-entidad" href="@RutaVisita(visita.Id)" @onclick:stopPropagation="true">@visita.CentroNombre</a>
+                                }
+                                else
+                                {
+                                    <span class="nombre-fila-entidad">@visita.CentroNombre</span>
+                                }
                             </td>
                             <td>@visita.ClienteRazonSocial</td>
                             <td>@visita.FechaInicio.ToString("dd/MM/yyyy") – @visita.FechaFin.ToString("dd/MM/yyyy")</td>

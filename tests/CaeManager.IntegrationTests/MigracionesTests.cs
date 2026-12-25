@@ -79,6 +79,7 @@ public class MigracionesTests : IAsyncLifetime
         _dbContext.Empresas.Add(cliente);
         await _dbContext.SaveChangesAsync();
 
+        _dbContext.ChangeTracker.Clear();
         var recuperado = await _dbContext.Empresas.FindAsync(cliente.Id);
 
         recuperado.Should().NotBeNull();
@@ -136,6 +137,7 @@ public class MigracionesTests : IAsyncLifetime
         _dbContext.Tenants.Add(tenant);
         await _dbContext.SaveChangesAsync();
 
+        _dbContext.ChangeTracker.Clear();
         var recuperado = await _dbContext.Tenants.FindAsync(tenant.Id);
 
         recuperado.Should().NotBeNull();
@@ -153,6 +155,7 @@ public class MigracionesTests : IAsyncLifetime
         _dbContext.Empresas.Add(cliente);
         await _dbContext.SaveChangesAsync();
 
+        _dbContext.ChangeTracker.Clear();
         var recuperado = await _dbContext.Empresas.FindAsync(cliente.Id);
 
         recuperado!.TenantId.Should().Be(TenantSeedData.IdPorDefecto);

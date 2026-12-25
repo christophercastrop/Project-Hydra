@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma.Commands.ConcederPrivilegio;
 using CaeManager.Application.Plataforma.Commands.RevocarConcesionPrivilegio;
 using CaeManager.Application.Plataforma.Queries.ObtenerGestionAprovisionamiento;
@@ -65,7 +66,7 @@ public partial class ConcederAprovisionamiento
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "No se pudieron consultar las concesiones de aprovisionamiento.");
+            Logger.LogError("No se pudieron consultar las concesiones de aprovisionamiento. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _error = Textos["GestionErrorCarga"];
         }
         finally
@@ -123,7 +124,7 @@ public partial class ConcederAprovisionamiento
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "No se pudo completar la gestión de aprovisionamiento.");
+            Logger.LogError("No se pudo completar la gestión de aprovisionamiento. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _datos = null;
             _error = Textos["GestionComprobar"];
         }

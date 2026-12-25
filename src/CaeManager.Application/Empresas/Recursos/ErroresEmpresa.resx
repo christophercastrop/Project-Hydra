@@ -8,6 +8,8 @@
   <data name="CifDeBajaEnImportacion" xml:space="preserve"><value>La fila de Clientes con CIF {0} coincide con una empresa dada de baja. Restáurala antes de importar.</value></data>
   <data name="CifDuplicado" xml:space="preserve"><value>Ya existe una empresa con este CIF.</value></data>
   <data name="CifConContratoVinculado" xml:space="preserve"><value>No se puede cambiar el CIF: esta empresa tiene un contrato de acceso vinculado sin finalizar. Finaliza ese contrato y da de alta otro.</value></data>
+  <data name="CifSuperaLimite" xml:space="preserve"><value>No se puede cambiar el CIF: con el nuevo se superaría el límite de Trabajadores de un contrato de acceso en el que están asignados los de esta empresa. Retira antes alguna asignación o pide al Cliente de ese contrato que suba el límite; si el contrato está suspendido, antes tiene que reanudarlo.</value></data>
+  <data name="CifDeSubcontratistaConLimite" xml:space="preserve"><value>No se puede cambiar el CIF: esta empresa es subcontratista en un contrato de acceso con límite de Trabajadores, y el CIF decide en qué límite cuentan los suyos. Retírala antes de ese contrato o quita los límites de Trabajadores del contrato; si está suspendido, antes hay que reanudarlo.</value></data>
   <data name="RazonSocialDeBaja" xml:space="preserve"><value>Ya existe una empresa dada de baja con esta razón social. Restáurala en lugar de crear otra.</value></data>
   <data name="RazonSocialDuplicada" xml:space="preserve"><value>Ya existe una empresa con esta razón social.</value></data>
 </root>

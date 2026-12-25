@@ -114,7 +114,7 @@ public class BotonVarianteYUnSoloPrimarioTests
         ["src/CaeManager.Web/Features/Subcontratas/Pages/Subcontratas.razor"] = 3,
         ["src/CaeManager.Web/Features/TiposDocumento/Pages/TiposDocumento.razor"] = 3,
         ["src/CaeManager.Web/Features/Trabajadores/Components/TrabajadorWorkspacePanel.razor"] = 3,
-        ["src/CaeManager.Web/Features/Trabajadores/Pages/TrabajadorDetalle.razor"] = 4,
+        ["src/CaeManager.Web/Features/Trabajadores/Pages/TrabajadorDetalle.razor"] = 3,
         ["src/CaeManager.Web/Features/Trabajadores/Pages/Trabajadores.razor"] = 3,
         ["src/CaeManager.Web/Features/Usuarios/Pages/MiFirma.razor"] = 3,
         ["src/CaeManager.Web/Features/Usuarios/Pages/Usuarios.razor"] = 2,

@@ -127,7 +127,7 @@ public class AplicarDeteccionIaDocumentoTests : IAsyncLifetime
             hoy.AddYears(-1), VigenciaDocumento.NoCaduca, ArchivoDePrueba);
         _dbContext.Documentos.Add(documento);
         await _dbContext.SaveChangesAsync();
-        var revision = RevisionIaDocumento.Crear(documento.Id, 92, "Certificado", hoy, hoy.AddMonths(6),
+        var revision = RevisionIaDocumento.Crear(documento.Id, 92, "Certificado", hoy, hoy.AddMonths(18),
             true, MotivosRevisionIa.TitularCotejado);
         _dbContext.RevisionesIaDocumento.Add(revision);
         await _dbContext.SaveChangesAsync();
@@ -169,8 +169,10 @@ public class AplicarDeteccionIaDocumentoTests : IAsyncLifetime
         (await _dbContext.Documentos.SingleAsync(d => d.Id == documento.Id)).FechaEmision.Should().Be(hoy.AddYears(-1));
     }
 
-    [Fact]
-    public async Task Renueva_el_documento_con_la_fecha_detectada_y_recalcula_el_vencimiento_automatico()
+    [Theory]
+    [InlineData(6, 6)] // la leída llega antes que los 12 meses del tipo
+    [InlineData(18, 12)] // la leída llega después: la calculada es el máximo
+    public async Task Renueva_el_documento_con_la_fecha_detectada_y_vence_en_la_que_llegue_antes(int mesesLeidos, int mesesEsperados)
     {
         using var reloj = RelojDePrueba.FijarEn(_instante);
         var fechaOriginal = DiaDeNegocio.Hoy().AddYears(-1);
@@ -180,18 +182,17 @@ public class AplicarDeteccionIaDocumentoTests : IAsyncLifetime
 
         var fechaDetectada = DiaDeNegocio.Hoy();
         var revision = RevisionIaDocumento.Crear(
-            documento.Id, 92, "Apto médico", fechaDetectada, fechaDetectada.AddMonths(6), true, "Confianza baja");
+            documento.Id, 92, "Apto médico", fechaDetectada, fechaDetectada.AddMonths(mesesLeidos), true, "Confianza baja");
         _dbContext.RevisionesIaDocumento.Add(revision);
         await _dbContext.SaveChangesAsync();
 
         var resultado = await CrearHandler().Handle(new AplicarDeteccionIaDocumentoCommand(revision.Id), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
+        _dbContext.ChangeTracker.Clear();
         var documentoActualizado = await _dbContext.Documentos.SingleAsync(d => d.Id == documento.Id);
         documentoActualizado.FechaEmision.Should().Be(fechaDetectada);
-        // El tipo calcula vigencia automática (12 meses) — el vencimiento
-        // real ignora el que detectó la IA (6 meses), igual que RenovarDocumentoCommand.
-        documentoActualizado.FechaVencimiento.Should().Be(fechaDetectada.AddMonths(12));
+        documentoActualizado.FechaVencimiento.Should().Be(fechaDetectada.AddMonths(mesesEsperados));
 
         (await _dbContext.RevisionesIaDocumento.SingleAsync(r => r.Id == revision.Id)).Resuelta.Should().BeTrue();
         var aprobacion = await _dbContext.AprobacionesDocumento.SingleAsync(a => a.DocumentoId == documento.Id);
@@ -272,6 +273,7 @@ public class AplicarDeteccionIaDocumentoTests : IAsyncLifetime
         var resultado = await CrearHandler().Handle(new AplicarDeteccionIaDocumentoCommand(revision.Id), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
+        _dbContext.ChangeTracker.Clear();
         var auditoriaActualizada = await _dbContext.AuditoriasExtraccionIa.SingleAsync(a => a.Id == auditoria.Id);
         auditoriaActualizada.DecisionHumana.Should().Be(DecisionHumanaIa.ConfirmadaManual);
         auditoriaActualizada.UsuarioDecisionId.Should().Be(_usuarioId);
@@ -295,6 +297,7 @@ public class AplicarDeteccionIaDocumentoTests : IAsyncLifetime
         var resultado = await CrearHandler().Handle(new AplicarDeteccionIaDocumentoCommand(revision.Id), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
+        _dbContext.ChangeTracker.Clear();
         (await _dbContext.Documentos.SingleAsync(d => d.Id == documento.Id)).FechaVencimiento.Should().Be(vencimientoDetectado);
     }
 

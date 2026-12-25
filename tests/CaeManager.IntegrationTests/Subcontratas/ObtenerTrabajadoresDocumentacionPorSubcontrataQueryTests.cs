@@ -162,6 +162,36 @@ public class ObtenerTrabajadoresDocumentacionPorSubcontrataQueryTests : IAsyncLi
     }
 
     [Fact]
+    public async Task Cada_trabajador_muestra_y_puntua_solo_lo_que_se_le_exige_a_el()
+    {
+        Guid enA, enB;
+        await using (var contexto = CrearContexto())
+        {
+            var primero = Trabajador.DeSubcontrata(_subcontrataId, "Iker", "Sanz", "12345678Z");
+            var segundo = Trabajador.DeSubcontrata(_subcontrataId, "Raul", "Ortega", "77189989B");
+            contexto.Trabajadores.AddRange(primero, segundo);
+            await contexto.SaveChangesAsync();
+            (enA, enB) = (primero.Id, segundo.Id);
+
+            var hoy = DiaDeNegocio.Hoy();
+            contexto.Asignaciones.AddRange(new Asignacion(enA, _centroAId, hoy), new Asignacion(enB, _centroBId, hoy));
+            contexto.Documentos.AddRange(
+                Documento.DeTrabajador(enA, _tipoAId, hoy, VigenciaDocumento.VenceEl(hoy.AddYears(1))),
+                // Vencido de un Tipo que solo se le exige a su compañero.
+                Documento.DeTrabajador(enA, _tipoBId, hoy.AddDays(-400), VigenciaDocumento.VenceEl(hoy.AddDays(-5))));
+            await contexto.SaveChangesAsync();
+        }
+
+        var resultado = await EjecutarAsync();
+
+        var fila = resultado.Single(f => f.TrabajadorId == enA);
+        fila.Documentos.Should().ContainSingle().Which.TipoDocumentoId.Should().Be(_tipoAId);
+        fila.PeorEstado.Should().Be(EstadoDocumento.Vigente);
+        resultado.Single(f => f.TrabajadorId == enB).Documentos.Should().ContainSingle()
+            .Which.TipoDocumentoId.Should().Be(_tipoBId);
+    }
+
+    [Fact]
     public async Task Un_trabajador_fuera_de_la_cartera_visible_no_aparece()
     {
         Guid trabajadorVisibleId, trabajadorFueraDeCarteraId;

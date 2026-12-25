@@ -36,6 +36,22 @@ namespace CaeManager.Infrastructure.Persistence.ContextoRls;
 /// </para>
 ///
 /// <para>
+/// <b>Relectura fallida.</b> Un error al volver a leer la clave no dice nada de
+/// la que ya está en memoria, que la base sigue validando: mientras le quede
+/// más vigencia que <see cref="Ttl"/> se firma con ella y se reintenta pasada
+/// <see cref="EsperaTrasFallo"/>. Cada fallo se registra como error y, si el
+/// chequeo de <c>/salud</c> tampoco puede leerla, responde Degraded. Tope: la
+/// última firma es anterior a su <c>valida_hasta</c> menos <see cref="Ttl"/>, así
+/// que ningún token sobrevive a su clave. Solo cubre el error de lectura: si la
+/// lectura termina sin clave, porque la base no tiene ninguna vigente o porque
+/// este proceso no puede usar ninguna de las que tiene, o si la base rechaza la
+/// clave por desconocida o retirada (<see cref="InvalidarClave"/>), la clave en
+/// memoria se descarta. La autoridad
+/// es la base, que busca la clave cada vez que valida un token: el de una clave
+/// retirada no da acceso a ninguna fila aunque este proceso la conserve.
+/// </para>
+///
+/// <para>
 /// <b>Registro de respaldo solo con cadena propietaria.</b> Si el proceso tiene
 /// <c>ConnectionStrings:CaeManagerDb</c> (desarrollo y tests de integración, con
 /// una base por test que ningún migrador ha preparado) y no encuentra clave, la
@@ -63,6 +79,7 @@ public sealed class FirmanteContextoRls
     private readonly IDataProtectionProvider _proteccion;
     private readonly TimeProvider _reloj;
     private readonly ILogger _log;
+    private readonly Func<NpgsqlConnection, CancellationToken, Task<ClaveContextoLeida?>> _leerClave;
     private readonly ConcurrentDictionary<string, ClaveEnMemoria> _clavePorBase = new();
     private readonly ConcurrentDictionary<string, DateTimeOffset> _falloPorBase = new();
     private readonly SemaphoreSlim _lectura = new(1, 1);
@@ -81,6 +98,16 @@ public sealed class FirmanteContextoRls
     public FirmanteContextoRls(
         string? cadenaPropietaria, IDataProtectionProvider proteccion, TimeProvider reloj,
         TimeSpan ttl, TimeSpan rotacion, ILogger? log = null)
+        : this(cadenaPropietaria, proteccion, reloj, ttl, rotacion, log,
+            (conexion, ct) => ClaveContextoRls.LeerVigenteAsync(conexion, proteccion, ct))
+    {
+    }
+
+    /// <summary>Con la lectura de la clave sustituible, para probar sus fallos sin una base de datos.</summary>
+    internal FirmanteContextoRls(
+        string? cadenaPropietaria, IDataProtectionProvider proteccion, TimeProvider reloj,
+        TimeSpan ttl, TimeSpan rotacion, ILogger? log,
+        Func<NpgsqlConnection, CancellationToken, Task<ClaveContextoLeida?>> leerClave)
     {
         if (ttl <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(ttl));
         if (rotacion <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(rotacion));
@@ -88,6 +115,7 @@ public sealed class FirmanteContextoRls
         _proteccion = proteccion;
         _reloj = reloj;
         _log = log ?? NullLogger.Instance;
+        _leerClave = leerClave;
         Ttl = ttl;
         Rotacion = rotacion;
     }
@@ -252,11 +280,13 @@ public sealed class FirmanteContextoRls
     /// (42501 «clave desconocida o retirada»: tabla de claves restaurada de una
     /// copia, borrada a mano o de otra base). Requisito P2 de la revisión de
     /// #887 para «contraer»: sin esto, la clave en memoria seguiría firmando
-    /// tokens que la base rechaza hasta la siguiente relectura (hasta
-    /// <see cref="Rotacion"/>), y desde «contraer» eso es tráfico sin filas.
+    /// tokens que la base rechaza hasta la siguiente relectura que termine bien
+    /// (<see cref="Rotacion"/> o más), y desde «contraer» eso es tráfico sin filas.
     /// Se descarta la clave de esa base y se marca el token de la conexión como
     /// vencido, para que el siguiente comando fuera de transacción lo vuelva a
-    /// firmar con la clave que lea de nuevo. El comando que falló no se repite.
+    /// firmar con la clave que lea de nuevo. Si la última lectura falló hace menos
+    /// de <see cref="EsperaTrasFallo"/>, la relectura espera a que pase ese plazo y
+    /// mientras tanto no se firma. El comando que falló no se repite.
     /// </summary>
     public void InvalidarClave(DbConnection conexion)
     {
@@ -280,32 +310,40 @@ public sealed class FirmanteContextoRls
             return null;
 
         return TokenContextoRls.Construir(
-            clave.Leida.Id, clave.Leida.Bytes, contexto, conexion.ProcessID,
+            clave.Id, clave.Bytes, contexto, conexion.ProcessID,
             _reloj.GetUtcNow() + Ttl, RandomNumberGenerator.GetHexString(32, lowercase: true));
     }
 
-    private async Task<ClaveEnMemoria?> ClaveParaAsync(NpgsqlConnection conexion, CancellationToken ct)
+    /// <summary>La clave con la que firmar ahora en esta conexión, o <c>null</c> si no se puede firmar.</summary>
+    internal async Task<ClaveContextoLeida?> ClaveParaAsync(NpgsqlConnection conexion, CancellationToken ct)
     {
         var baseDeDatos = $"{conexion.Host}:{conexion.Port}/{conexion.Database}";
         if (_clavePorBase.TryGetValue(baseDeDatos, out var clave) && !DebeReleer(clave))
-            return clave;
+            return clave.Leida;
 
         await _lectura.WaitAsync(ct);
         try
         {
             if (_clavePorBase.TryGetValue(baseDeDatos, out clave) && !DebeReleer(clave))
-                return clave;
+                return clave.Leida;
 
             // Tras un fallo no se reintenta en cada comando: el error ya está
-            // registrado y /salud lo enseña.
+            // registrado. Entretanto se firma con la clave anterior, si aún sirve.
             if (_falloPorBase.TryGetValue(baseDeDatos, out var falloEn)
                 && _reloj.GetUtcNow() - falloEn < EsperaTrasFallo)
-                return null;
+                return ClaveAnteriorUtilizable(baseDeDatos);
 
             ClaveContextoLeida? leida;
             try
             {
-                leida = await ClaveContextoRls.LeerVigenteAsync(conexion, _proteccion, ct);
+                leida = await _leerClave(conexion, ct);
+
+                // La base no tiene clave vigente o este proceso no puede usar
+                // ninguna de las que tiene: en ambos casos la anterior se
+                // descarta ya, también si el registro de abajo falla.
+                if (leida is null)
+                    _clavePorBase.TryRemove(baseDeDatos, out _);
+
                 if (leida is null && _cadenaPropietaria is not null)
                 {
                     var cadena = new NpgsqlConnectionStringBuilder(_cadenaPropietaria);
@@ -313,15 +351,31 @@ public sealed class FirmanteContextoRls
                         cadena.Database = conexion.Database;
                     await ClaveContextoRls.RegistrarAsync(
                         cadena.ConnectionString, _proteccion, ClaveContextoRls.VigenciaPorDefecto, ct);
-                    leida = await ClaveContextoRls.LeerVigenteAsync(conexion, _proteccion, ct);
+                    leida = await _leerClave(conexion, ct);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // Falla cerrado también ante un error de lectura o de registro:
-                // no firma, lo registra y espera antes de reintentar, en vez de
-                // tumbar la apertura de la conexión desde el interceptor.
+                // Un error de lectura o de registro no tumba la apertura de la
+                // conexión desde el interceptor: se registra y se espera antes
+                // de reintentar. Se sigue firmando con la clave anterior si le
+                // queda más vigencia que la duración del token; si no, falla
+                // cerrado. Se consulta AHORA en memoria, no la copia de antes de
+                // leer: si InvalidarClave la descartó mientras tanto ya no está,
+                // y este camino de error nunca la vuelve a guardar. Una lectura
+                // correcta en vuelo sí guarda lo que leyó: si esa clave ya no
+                // vale, la base la rechaza y se descarta otra vez.
                 _falloPorBase[baseDeDatos] = _reloj.GetUtcNow();
+                if (ClaveAnteriorUtilizable(baseDeDatos) is { } anterior)
+                {
+                    _log.LogError(
+                        "No se pudo volver a leer la clave del contexto RLS en {BaseDeDatos}: se sigue firmando con la " +
+                        "anterior, válida hasta {ValidaHasta}, y se reintentará. {CodigoError} {Diagnostico}",
+                        baseDeDatos, anterior.ValidaHasta, "ContextoRls.RelecturaClaveFallida",
+                        CaeManager.Application.Common.DiagnosticoExcepcion.Describir(ex));
+                    return anterior;
+                }
+
                 _clavePorBase.TryRemove(baseDeDatos, out _);
                 _log.LogError(
                     "Contexto RLS sin firmar en {BaseDeDatos}: no se pudo leer ni registrar la clave. {CodigoError} {Diagnostico}",
@@ -331,7 +385,7 @@ public sealed class FirmanteContextoRls
 
             // Una clave que caduca antes que el token daría 42501 a mitad de su
             // vida: no se usa.
-            if (leida is null || leida.ValidaHasta - _reloj.GetUtcNow() <= Ttl)
+            if (leida is null || !CubreUnToken(leida))
             {
                 _falloPorBase[baseDeDatos] = _reloj.GetUtcNow();
                 _clavePorBase.TryRemove(baseDeDatos, out _);
@@ -345,7 +399,7 @@ public sealed class FirmanteContextoRls
             _falloPorBase.TryRemove(baseDeDatos, out _);
             clave = new ClaveEnMemoria(leida, _reloj.GetUtcNow());
             _clavePorBase[baseDeDatos] = clave;
-            return clave;
+            return leida;
         }
         finally
         {
@@ -354,7 +408,18 @@ public sealed class FirmanteContextoRls
     }
 
     private bool DebeReleer(ClaveEnMemoria clave) =>
-        _reloj.GetUtcNow() - clave.LeidaEn >= Rotacion || clave.Leida.ValidaHasta - _reloj.GetUtcNow() <= Ttl;
+        _reloj.GetUtcNow() - clave.LeidaEn >= Rotacion || !CubreUnToken(clave.Leida);
+
+    /// <summary>¿Le queda a la clave más vigencia que la duración de un token firmado ahora?</summary>
+    private bool CubreUnToken(ClaveContextoLeida clave) => clave.ValidaHasta - _reloj.GetUtcNow() > Ttl;
+
+    /// <summary>
+    /// La clave que sigue en memoria, aunque toque releerla, si todavía cubre un
+    /// token entero. <c>null</c> si no la hay, porque nunca se leyó o porque se
+    /// descartó, o si caduca antes.
+    /// </summary>
+    private ClaveContextoLeida? ClaveAnteriorUtilizable(string baseDeDatos) =>
+        _clavePorBase.TryGetValue(baseDeDatos, out var clave) && CubreUnToken(clave.Leida) ? clave.Leida : null;
 
     private sealed record ClaveEnMemoria(ClaveContextoLeida Leida, DateTimeOffset LeidaEn);
 

@@ -274,7 +274,11 @@ public static class InfrastructureServiceCollectionExtensions
             sp => sp.GetRequiredService<CaeManager.Infrastructure.Seguridad.Incidentes.ColaAlertasIncidenteSeguridad>());
         services.AddHostedService<CaeManager.Infrastructure.Seguridad.Incidentes.EnvioAlertasIncidenteSeguridadHostedService>();
         services.AddSingleton<CaeManager.Application.Seguridad.Incidentes.IRegistroIncidentesSeguridad, CaeManager.Infrastructure.Seguridad.Incidentes.RegistroIncidentesSeguridadEnBase>();
-        services.AddSingleton<CaeManager.Application.Seguridad.Incidentes.ISenalesIncidenteSeguridad, CaeManager.Application.Seguridad.Incidentes.SenalesIncidenteSeguridad>();
+        services.AddSingleton<CaeManager.Application.Seguridad.Incidentes.SenalesIncidenteSeguridad>();
+        services.AddSingleton<CaeManager.Application.Seguridad.Incidentes.ISenalesIncidenteSeguridad>(
+            sp => sp.GetRequiredService<CaeManager.Application.Seguridad.Incidentes.SenalesIncidenteSeguridad>());
+        services.AddSingleton<CaeManager.Application.Seguridad.Incidentes.IAlertasAplazadasIncidenteSeguridad>(
+            sp => sp.GetRequiredService<CaeManager.Application.Seguridad.Incidentes.SenalesIncidenteSeguridad>());
 
         services.Configure<AzureAdOptions>(configuration.GetSection(AzureAdOptions.SeccionConfiguracion));
         services.AddTransient<IClaimsTransformation, RestriccionLoginLocalClaimsTransformation>();
@@ -664,6 +668,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<TransaccionDeComando>();
         services.AddScoped<ITransaccionDeComando>(sp => sp.GetRequiredService<TransaccionDeComando>());
         services.AddScoped<CaeManager.Application.Clientes.IBloqueoCarteraUsuario, BloqueoCarteraUsuario>();
+        services.AddScoped<IBloqueoAccesoEfectivo, BloqueoAccesoEfectivo>();
         services.AddScoped<CaeManager.Application.Comercial.Common.IBloqueoSuscripcionStripe, BloqueoSuscripcionStripe>();
         services.AddScoped<CaeManager.Application.Tenants.IBloqueoEstadoOperativoTenant, BloqueoEstadoOperativoTenant>();
         services.AddScoped<CaeManager.Application.Cumplimiento.Subencargados.ICerrojoAltasTenantPropietario, CerrojoAltasTenantPropietario>();
@@ -866,6 +871,11 @@ public static class InfrastructureServiceCollectionExtensions
         // Asignaciones confirmables: el Tenant TCE lee las asignaciones de su contrato por app_inbound_reservar_lectura y
         // app_inbound_tce_asignaciones_del_contrato_v2 (DEFINER, VOLATILE; traza confirmada antes de entregar datos).
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso.ILectorAsignacionesContratoTce, LectorAsignacionesContratoTceEnBase>();
+        // Trabajadores de las Empresas contratistas, paso 5: el Tenant TCE los da de alta, los corrige y los asigna, y lee los que puede
+        // corregir, por app_inbound_tce_alta_trabajador, _corregir_trabajador y _trabajadores_del_contrato (DEFINER). Apagado salvo
+        // DisponibilidadEscrituraTrabajadoresContratistas.
+        services.AddScoped<CaeManager.Application.Inbound.TrabajadoresContratistas.Commands.IEscritorTrabajadoresContratistas, EscritorTrabajadoresContratistasEnBase>();
+        services.AddScoped<CaeManager.Application.Inbound.TrabajadoresContratistas.Queries.ObtenerTrabajadoresContratistas.ILectorTrabajadoresContratistas, LectorTrabajadoresContratistasEnBase>();
         // Elegibilidad del Tenant TEC de la referencia del atajo (DN-1 (a)): app_inbound_tenant_tec_elegible_para_contrato, solo un booleano.
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista.ITenantTecDeReferenciaElegible, TenantTecDeReferenciaElegibleEnBase>();
         // Bloqueo del atajo (DECISION_LOG 2026-12-06): FOR SHARE de la Empresa contratista frente al FOR UPDATE del cambio de CIF.
@@ -892,6 +902,9 @@ public static class InfrastructureServiceCollectionExtensions
         // ADR-013, mecanismo 10: Inbound nombra en la consulta de accesos del Núcleo las copias que registra con el Id de su evidencia.
         services.AddScoped<CaeManager.Application.Auditoria.IContribucionTitulosDocumentoSensible,
             CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.TitulosEvidenciasInbound>();
+        // ADR-013, mecanismo 10: al restaurar un Trabajador, Inbound impide que supere el límite de un contrato de acceso.
+        services.AddScoped<CaeManager.Application.Trabajadores.IReglaAlRestaurarTrabajador,
+            CaeManager.Application.Inbound.ConsentimientoLectura.PlazasAlRestaurarTrabajador>();
         // ADR-013, mecanismo 10 (K-17): Inbound aporta sus claves de archivo a los barridos del Núcleo. La declaración de
         // módulos hace que la reparación de adjuntos falle cerrada si a uno le falta su contribución.
         services.AddSingleton(new CaeManager.Infrastructure.FileStorage.ModulosConReferenciasArchivo(
@@ -1302,8 +1315,8 @@ public static class InfrastructureServiceCollectionExtensions
         // identidad de la sesión.
         services.AddScoped<ICorreoDelActorReal, CorreoDelActorRealDesdeIdentity>();
 
-        // Resumen diario de alertas de vencimiento por correo (Issue #2):
-        // apagado por defecto — ver AlertasPorCorreoOptions. Independiente
+        // Resumen de alertas de vencimiento por correo (Issue #2), a las 7:00
+        // de Madrid: apagado por defecto — ver AlertasPorCorreoOptions. Independiente
         // de si Smtp:* está configurado (IEmailService ya degrada solo si
         // no lo está); este interruptor decide si el job en sí corre.
         var opcionesAlertasPorCorreo = new AlertasPorCorreoOptions();

@@ -263,7 +263,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
 
     private static async Task ConfirmarAsync(CaeManagerDbContext db, AsignacionTrabajadorContratoAcceso asignacion) =>
         (await new DecisorAsignacionTrabajadorTceEnBase(db)
-            .DecidirAsync(asignacion.ContratoAccesoId, asignacion.Id, confirmar: true, superarCupo: false))
+            .DecidirAsync(asignacion.ContratoAccesoId, asignacion.Id, confirmar: true))
             .Should().Be(RespuestaDecisionAsignacion.Confirmada);
 
     private sealed class PausaAntesDeConsultarAsignaciones : DbCommandInterceptor

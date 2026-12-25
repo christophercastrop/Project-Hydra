@@ -13,7 +13,7 @@ public interface IPlantillaCredencialQueryContext
     IQueryable<PlantillaCredencial> PlantillasCredencial { get; }
 }
 
-/// <param name="EsPorOmision">El Tenant TCE no ha guardado ninguna: el carné lleva solo los campos fijos.</param>
+/// <param name="EsPorOmision">El Tenant TCE no ha guardado ninguna: no hay campos opcionales elegidos.</param>
 /// <param name="Version">La que el comando espera de vuelta; nula en la de por omisión.</param>
 public sealed record PlantillaCredencialDto(
     IReadOnlyList<string> CamposFijos,

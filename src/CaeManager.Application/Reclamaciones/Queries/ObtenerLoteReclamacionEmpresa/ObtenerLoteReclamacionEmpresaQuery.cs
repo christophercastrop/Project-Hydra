@@ -8,6 +8,7 @@ using CaeManager.Application.Empresas;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacion;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Documentos;
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -40,10 +41,21 @@ namespace CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionEmp
 /// Añade lo que se pide sin vencimiento (documentos de Empresa que faltan y «Sin confirmar» sin fecha,
 /// <see cref="LoteReclamacionEmpresaDto.PendientesSinFecha"/>). Falso por defecto: quien no lo pide ve lo de siempre.
 /// </param>
+/// <param name="EmpresaIds">Null = sin selección; con valor = solo esas Empresas, siempre dentro del alcance de gestión, y una lista vacía no devuelve ninguna. No se combina con <paramref name="EmpresaId"/>.</param>
 [AreaDelEncargo("Reclamaciones")]
 public record ObtenerLoteReclamacionEmpresaQuery(
-    Guid? EmpresaId = null, IReadOnlyList<Guid>? TipoDocumentoIds = null, bool IncluirPendientesSinFecha = false)
+    Guid? EmpresaId = null, IReadOnlyList<Guid>? TipoDocumentoIds = null, bool IncluirPendientesSinFecha = false,
+    IReadOnlyList<Guid>? EmpresaIds = null)
     : IRequest<IReadOnlyList<LoteReclamacionEmpresaDto>>;
+
+public class ObtenerLoteReclamacionEmpresaQueryValidator : AbstractValidator<ObtenerLoteReclamacionEmpresaQuery>
+{
+    public ObtenerLoteReclamacionEmpresaQueryValidator() =>
+        RuleFor(q => q.EmpresaId)
+            .Null()
+            .When(q => q.EmpresaIds is not null)
+            .WithMessage("Una selección de Empresas no se combina con una Empresa concreta.");
+}
 
 public record LoteReclamacionEmpresaDto(
     Guid EmpresaId,
@@ -80,9 +92,12 @@ public class ObtenerLoteReclamacionEmpresaQueryHandler(
 
         var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
         var hoy = DiaDeNegocio.Hoy();
+        var documentos = documentosContext.Documentos.Reclamables(hoy);
+        if (request.EmpresaIds is { } empresaIds)
+            documentos = documentos.Where(d => d.EmpresaId != null && empresaIds.Contains(d.EmpresaId.Value));
 
         var filas = await (
-            from documento in documentosContext.Documentos.Reclamables(hoy)
+            from documento in documentos
             where documento.EmpresaId != null
             where request.EmpresaId == null || documento.EmpresaId == request.EmpresaId
             where empresaIdsVisibles == null || empresaIdsVisibles.Contains(documento.EmpresaId!.Value)
@@ -139,8 +154,9 @@ public class ObtenerLoteReclamacionEmpresaQueryHandler(
 
         // Lo que se pide sin vencimiento, solo si el llamador lo pide: una Empresa que solo tiene eso también entra en el lote.
         var pendientesPorEmpresa = request.IncluirPendientesSinFecha
-            ? (await pendientesDeReclamacion.ListarParaEmpresasAsync(
-                request.EmpresaId, request.TipoDocumentoIds, cancellationToken))
+            ? (request.EmpresaIds is { } empresaIdsMarcadas
+                ? await pendientesDeReclamacion.ListarDeSeleccionParaEmpresasAsync(empresaIdsMarcadas, request.TipoDocumentoIds, cancellationToken)
+                : await pendientesDeReclamacion.ListarParaEmpresasAsync(request.EmpresaId, request.TipoDocumentoIds, cancellationToken))
                 .ToDictionary(p => p.TitularId)
             : new Dictionary<Guid, PendientesDeUnTitular>();
 

@@ -83,17 +83,19 @@ public class ReclamacionEmpresaEmpleadoraService(
         bool EsDeEmpresa(Guid? trabajadorId) => trabajadorId is { } id && deEmpresa.ContainsKey(id);
 
         // Lo que no es de un Trabajador de Empresa sigue yendo al Cliente, como hasta ahora.
-        var restoCliente = lotesCliente
-            .Select(l => l with
+        var restos = lotesCliente
+            .Select(l => (Original: l, Resto: l with
             {
                 Documentos = [.. l.Documentos.Where(d => !EsDeEmpresa(d.TrabajadorId))],
                 PendientesSinFecha = [.. (l.PendientesSinFecha ?? []).Where(p => !EsDeEmpresa(p.TrabajadorId))],
-            })
-            .Where(l => l.Documentos.Count > 0 || l.PendientesSinFecha!.Count > 0)
+            }))
+            .Where(x => x.Resto.Documentos.Count > 0 || x.Resto.PendientesSinFecha!.Count > 0)
             .ToList();
 
         if (deEmpresa.Count == 0)
-            return new([], restoCliente);
+            return new([], [.. restos.Select(x => x.Resto)]);
+
+        var restoCliente = await ConDestinatariosDeLoQueQuedaAsync(restos, cancellationToken);
 
         var empresaIdsGestion = await alcanceDatos.ObtenerEmpresaIdsParaGestionAsync(cancellationToken);
         var empresaIds = deEmpresa.Values.Select(t => t.EmpresaId).Distinct()
@@ -167,6 +169,27 @@ public class ReclamacionEmpresaEmpleadoraService(
                 .ThenBy(l => l.EmpresaEmpleadora!.DelegacionEmpresaNombre is null)
                 .ThenBy(l => l.EmpresaEmpleadora!.DelegacionEmpresaNombre)],
             restoCliente);
+    }
+
+    /// <summary>
+    /// Un lote del Cliente empresarial que cede lo de los Trabajadores de Empresa se dirige a quien recibe los Tipos que le
+    /// quedan, con la misma resolución que <c>EnviarReclamacionCommand</c>; uno que no cede nada conserva sus destinatarios.
+    /// Se resuelve para el Cliente empresarial entero, sin Centro, que es como se ofrecen y se envían los lotes reagrupados.
+    /// </summary>
+    private async Task<IReadOnlyList<LoteReclamacionClienteDto>> ConDestinatariosDeLoQueQuedaAsync(
+        IReadOnlyList<(LoteReclamacionClienteDto Original, LoteReclamacionClienteDto Resto)> lotes, CancellationToken cancellationToken)
+    {
+        var tiposPorTitular = lotes
+            .Where(x => x.Resto.Documentos.Count < x.Original.Documentos.Count
+                || x.Resto.PendientesSinFecha!.Count < (x.Original.PendientesSinFecha?.Count ?? 0))
+            .ToDictionary(
+                x => x.Resto.ClienteId,
+                IReadOnlyList<Guid> (x) => x.Resto.Documentos.Select(d => d.TipoDocumentoId)
+                    .Concat(x.Resto.PendientesSinFecha!.Select(p => p.TipoDocumentoId))
+                    .Distinct().ToList());
+        var destinatarios = await resolucionDestinatarios.ResolverParaClientesAsync(centroId: null, tiposPorTitular, cancellationToken);
+
+        return [.. lotes.Select(x => destinatarios.TryGetValue(x.Resto.ClienteId, out var suyos) ? x.Resto with { Destinatarios = suyos } : x.Resto)];
     }
 
     /// <summary>

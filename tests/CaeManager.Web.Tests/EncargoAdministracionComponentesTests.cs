@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using System.Globalization;
 using System.Security.Claims;
 using Bunit;
 using CaeManager.Application.Configuracion.Commands.ActualizarConfiguracionOperativa;
@@ -12,11 +13,13 @@ using CaeManager.Domain.Tenants;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Configuracion.Components;
 using CaeManager.Web.Features.EncargoDeAdministracion;
+using CaeManager.Web.Features.EncargoDeAdministracion.Recursos;
 using CaeManager.Web.Services;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
 
 namespace CaeManager.Web.Tests;
 
@@ -97,7 +100,85 @@ public class EncargoAdministracionComponentesTests : BunitContext
         var fila = cut.FindAll("[data-testid=encargo-vigente]").Should().ContainSingle("el retirado ya no gobierna nada").Subject;
         fila.TextContent.Should().Contain(Operador).And.Contain(Clausula).And.Contain("Vigente").And.Contain("Sin fecha de fin");
         cut.Markup.Should().NotContain("Operador CAE externo anterior");
-        cut.Markup.Should().Contain("administran por encargo").And.NotContain("es administrador de");
+        cut.Markup.Should().Contain("Deja constancia de la cláusula del contrato").And.NotContain("es administrador de");
+    }
+
+    /// <summary>
+    /// Desde la decisión de Chris del 2026-10-20 el encargo no da ni quita permisos: las personas del
+    /// Operador CAE externo con acceso entran con su perfil de origen, también el de Administrador.
+    /// </summary>
+    [Fact]
+    public void El_panel_no_niega_la_gestion_de_cuentas()
+    {
+        _mediator.Encargos = [Encargo()];
+
+        var panel = Render<EncargoAdministracionPanel>().Find("[data-testid=encargo-administracion]");
+
+        panel.TextContent.Should().Contain("No da ni quita acceso")
+            .And.Contain("El Operador CAE externo no puede registrar ni retirar este encargo.");
+        panel.TextContent.Should().NotContain("cuentas de Administrador");
+    }
+
+    /// <summary>
+    /// Retirar el encargo no cambia el acceso de nadie. La autorización del Operador CAE externo la
+    /// retira Soporte TALVEG; la frase vale para los dos que leen el diálogo, el Administrador del
+    /// Tenant propietario y Soporte TALVEG.
+    /// </summary>
+    [Fact]
+    public async Task El_dialogo_de_retirar_no_promete_perdida_de_acceso_y_dice_quien_la_retira()
+    {
+        _mediator.Encargos = [Encargo()];
+        var cut = Render<EncargoAdministracionPanel>();
+
+        await cut.Find("[data-testid=encargo-retirar]").ClickAsync(new());
+
+        var mensaje = cut.FindComponent<DialogoConfirmacion>().Instance.Mensaje;
+        mensaje.Should().Contain($"No cambia el acceso ni el perfil de las personas de {Operador}.")
+            .And.Contain($"Soporte TALVEG tiene que retirar la autorización de {Operador} como Operador CAE externo");
+        mensaje.Should().NotContain("volverán a entrar").And.NotContain("dejan de ver");
+    }
+
+    /// <summary>
+    /// Texto entero en los dos idiomas: cualquier redacción que prometa dar, quitar o rebajar acceso
+    /// por registrar o retirar el encargo deja de coincidir.
+    /// </summary>
+    [Theory]
+    [InlineData("es-ES", "PanelDescripcion",
+        "Deja constancia de la cláusula del contrato por la que el Operador CAE externo administra esta organización. " +
+        "No da ni quita acceso, ni cambia el perfil con el que entran las personas del Operador CAE externo.")]
+    [InlineData("ca-ES", "PanelDescripcion",
+        "Deixa constància de la clàusula del contracte per la qual l'Operador CAE extern administra aquesta organització. " +
+        "No dona ni treu accés, ni canvia el perfil amb què entren les persones de l'Operador CAE extern.")]
+    [InlineData("es-ES", "RetirarMensaje",
+        "Se retira la constancia del encargo. No cambia el acceso ni el perfil de las personas de " + Operador + ". " +
+        "Para que dejen de acceder a esta organización, Soporte TALVEG tiene que retirar la autorización de " + Operador +
+        " como Operador CAE externo. Se puede registrar otro encargo más adelante.")]
+    [InlineData("ca-ES", "RetirarMensaje",
+        "Es retira la constància de l'encàrrec. No canvia l'accés ni el perfil de les persones de " + Operador + ". " +
+        "Perquè deixin d'accedir a aquesta organització, Suport TALVEG ha de retirar l'autorització de " + Operador +
+        " com a Operador CAE extern. Es pot registrar un altre encàrrec més endavant.")]
+    [InlineData("es-ES", "DrawerExplicacion",
+        "Deja constancia de que " + Operador + " administra esta organización por encargo. Indica la cláusula del " +
+        "contrato que lo ampara: queda guardada con el encargo y no se puede cambiar después. Para corregirla se " +
+        "retira el encargo y se registra otro.")]
+    [InlineData("ca-ES", "DrawerExplicacion",
+        "Deixa constància que " + Operador + " administra aquesta organització per encàrrec. Indica la clàusula del " +
+        "contracte que l'empara: queda desada amb l'encàrrec i no es pot canviar després. Per corregir-la es retira " +
+        "l'encàrrec i se'n registra un altre.")]
+    public void Los_textos_del_encargo_dicen_que_deja_constancia_en_los_dos_idiomas(string cultura, string clave, string esperado)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = new System.Globalization.CultureInfo(cultura);
+
+            Services.GetRequiredService<IStringLocalizer<TextosEncargoAdministracion>>()[clave, Operador].Value
+                .Should().Be(esperado);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
     }
 
     /// <summary>
@@ -325,6 +406,51 @@ public class EncargoAdministracionComponentesTests : BunitContext
         _mediator.Comandos.Should().ContainSingle().Which.Should().BeOfType<ActualizarPresupuestoIaCommand>();
     }
 
+    /// <summary>
+    /// Un campo numérico entrega y admite siempre punto decimal, sea cual sea el idioma de quien lo usa:
+    /// el importe se pinta y se lee así también con la cultura es-ES.
+    /// </summary>
+    [Fact]
+    public async Task El_presupuesto_de_IA_con_decimales_se_pinta_y_se_guarda_con_el_formato_del_campo()
+    {
+        var anterior = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("es-ES");
+        try
+        {
+            ComoUsuario(porEncargo: false);
+            _mediator.Presupuesto = 100.5m;
+            var cut = Render<ParametrosSistemaPanel>();
+            cut.WaitForAssertion(() => cut.FindAll("input[type=number]").Should().HaveCount(5));
+
+            cut.FindAll("input[type=number]")[4].GetAttribute("value").Should().Be("100.50");
+            cut.FindAll("input[type=number]")[4].Input("250.75");
+            await cut.FindAll("input[type=number]")[4].BlurAsync(new());
+            await cut.FindAll("button").Last().ClickAsync(new());
+
+            _mediator.Comandos.Should().ContainSingle()
+                .Which.Should().BeOfType<ActualizarPresupuestoIaCommand>()
+                .Which.PresupuestoMensualIaUsd.Should().Be(250.75m);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = anterior;
+        }
+    }
+
+    [Fact]
+    public async Task El_rechazo_de_validacion_del_presupuesto_de_IA_se_muestra_con_su_mensaje()
+    {
+        const string rechazo = "El presupuesto mensual de IA no puede ser negativo.";
+        ComoUsuario(porEncargo: false);
+        _mediator.RechazoDelPresupuesto = rechazo;
+        var cut = Render<ParametrosSistemaPanel>();
+        cut.WaitForAssertion(() => cut.FindAll("input[type=number]").Should().HaveCount(5));
+
+        await cut.FindAll("button").Last().ClickAsync(new());
+
+        cut.Markup.Should().Contain(rechazo);
+    }
+
     [Fact]
     public async Task Las_dos_casillas_de_medicion_llegan_marcadas_al_guardar()
     {
@@ -365,6 +491,8 @@ public class EncargoAdministracionComponentesTests : BunitContext
         public Func<RegistrarEncargoAdministracionCommand, Result<Guid>> AlRegistrar { get; set; } = _ => Result.Exito(Guid.NewGuid());
         public List<object> Consultas { get; } = [];
         public List<object> Comandos { get; } = [];
+        public decimal? Presupuesto { get; set; } = 50m;
+        public string? RechazoDelPresupuesto { get; set; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -388,8 +516,11 @@ public class EncargoAdministracionComponentesTests : BunitContext
                     respuesta = AlRegistrar(registrar);
                     break;
                 case ObtenerParametroSistemaQuery:
-                    respuesta = new ParametroSistemaDto(30, 7, new TimeOnly(8, 0), new TimeOnly(17, 0), 160, false, 300, false, 50m);
+                    respuesta = new ParametroSistemaDto(30, 7, new TimeOnly(8, 0), new TimeOnly(17, 0), 160, false, 300, false, Presupuesto);
                     break;
+                case ActualizarPresupuestoIaCommand when RechazoDelPresupuesto is not null:
+                    throw new FluentValidation.ValidationException(
+                        [new FluentValidation.Results.ValidationFailure("PresupuestoMensualIaUsd", RechazoDelPresupuesto)]);
                 case ActualizarPresupuestoIaCommand:
                 case ActualizarConfiguracionOperativaCommand:
                     Comandos.Add(request);

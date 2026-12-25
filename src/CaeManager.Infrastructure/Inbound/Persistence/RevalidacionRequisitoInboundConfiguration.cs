@@ -17,7 +17,7 @@ public sealed class RevalidacionRequisitoInboundConfiguration : IEntityTypeConfi
                 AND ("FechaVencimiento" IS NULL OR "FechaVencimiento" >= "FechaEmision")
                 AND "RevisionId" <> '00000000-0000-0000-0000-000000000000'::uuid
                 AND "VersionEvidencia" <> '00000000-0000-0000-0000-000000000000'::uuid
-                """);
+                """.ReplaceLineEndings("\n"));
         });
         builder.HasKey(s => s.Id);
         builder.Property(s => s.HuellaSha256).HasMaxLength(EvidenciaInbound.LongitudHuellaSha256);
@@ -53,7 +53,7 @@ public sealed class DecisionRevalidacionInboundConfiguration : IEntityTypeConfig
                 OR ("Tipo" = 'Rechazado' AND "CausaRechazo" IS NOT NULL AND "CausaRechazo" IN
                     ('Ilegible','DocumentoEquivocado','DatosErroneos','CaducadoAlPresentar','FaltaFirmaOSello','FormatoNoAdmitido','Otro','Incompleto')
                     AND "MotivoRechazo" IS NOT NULL AND "MotivoRechazo" ~ '[^[:space:]\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]')
-                """);
+                """.ReplaceLineEndings("\n"));
             t.HasCheckConstraint("CK_DecisionRevalidacion_Ventana", """
                 "EfectivoDesdeUtc" = "RegistradoEnUtc" + interval '10 seconds' AND (
                     ("Estado" = 'EnVentana' AND "CerradaEnUtc" IS NULL AND "CerradaPorUsuarioId" IS NULL)
@@ -61,7 +61,7 @@ public sealed class DecisionRevalidacionInboundConfiguration : IEntityTypeConfig
                         ("Estado" = 'Deshecho' AND "CerradaPorUsuarioId" = "RegistradoPorUsuarioId"
                             AND "CerradaEnUtc" BETWEEN "RegistradoEnUtc" AND "EfectivoDesdeUtc")
                         OR ("Estado" IN ('Materializado', 'Descartado') AND "CerradaEnUtc" > "EfectivoDesdeUtc"))))
-                """);
+                """.ReplaceLineEndings("\n"));
         });
         builder.HasKey(d => d.Id);
         // El disparador abre la ventana con el reloj de PostgreSQL después de esperar los bloqueos.

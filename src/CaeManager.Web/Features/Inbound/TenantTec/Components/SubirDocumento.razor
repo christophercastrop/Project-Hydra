@@ -269,6 +269,9 @@
     private string _comentarios = string.Empty;
     private bool _subiendo;
     private string? _error;
+    // El aviso de que unir estos archivos pierde su firma electrónica, tal como se ha enseñado aquí. Repetir el envío lo confirma;
+    // cualquier cambio en los archivos o en el requerimiento, un cierre u otro resultado lo olvidan.
+    private string? _confirmacionUnion;
     private RespuestaSubidaTec? _respuesta;
     private Guid? _requerimientoVisto;
     // El original que se veía al abrir. Releer la lista con el formulario abierto no lo cambia: quien sube decidió sobre este.
@@ -343,6 +346,7 @@
         _vencimientoNoValida = false;
         _comentarios = string.Empty;
         _error = null;
+        _confirmacionUnion = null;
         _respuesta = null;
         _exigeReabrir = false;
     }
@@ -375,6 +379,7 @@
         if (_subiendo || _respuesta is not null || selector != _selectores[0] || e.FileCount == 0)
             return;
 
+        _confirmacionUnion = null;
         if (e.FileCount > LimitesUnionPdf.MaximoFicheros - _archivos.Count)
         {
             _error = Textos["SbNoAnadidos", LimitesUnionPdf.MaximoFicheros];
@@ -402,6 +407,7 @@
         if (_subiendo || _respuesta is not null || indice < 0 || destino < 0 || destino >= _archivos.Count)
             return;
 
+        _confirmacionUnion = null;
         _archivos.RemoveAt(indice);
         if (desplazamiento != 0)
         {
@@ -495,12 +501,14 @@
         _versionEnvio = version;
         _subiendo = true;
         _error = null;
+        var confirmacionUnion = _confirmacionUnion;
+        _confirmacionUnion = null;
         try
         {
             var archivos = _archivos.Select(a => new ArchivoSubidaTec(a.Archivo.Name, a.Archivo.Size,
                 ct => a.Archivo.OpenReadStream(TamanoMaximo, ct))).ToArray();
             var respuesta = await Subida.SubirAsync(new SolicitudSubidaTec(
-                id, archivos, _emision, _vencimiento, string.IsNullOrWhiteSpace(_comentarios) ? null : _comentarios.Trim(), _original, _esperabaAlta));
+                id, archivos, _emision, _vencimiento, string.IsNullOrWhiteSpace(_comentarios) ? null : _comentarios.Trim(), _original, _esperabaAlta, confirmacionUnion));
 
             _listaObsoleta |= respuesta.ListaObsoleta;
 
@@ -550,6 +558,7 @@
             {
                 // El motivo claro del servidor, si lo da; si no, el genérico.
                 _error = string.IsNullOrWhiteSpace(respuesta.Mensaje) ? Textos["SbError"] : respuesta.Mensaje;
+                _confirmacionUnion = respuesta.ConfirmacionUnion;
             }
         }
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)

@@ -34,7 +34,8 @@ public sealed class EjecucionPurgaRegistroM9Tests
         var tipos = new TiposDocumentoQueryContextFalso { ListaTiposDocumento = { tipo } };
         var registro = new RegistroQueCapturaTodo<EjecucionPurgaService>();
         var servicio = new EjecucionPurgaService(
-            asignacionesContext: null!, documentosContext: documentos, trabajadoresContext: null!, visitasContext: null!,
+            asignacionesContext: new AsignacionesQueryContextFalso(), documentosContext: documentos,
+            trabajadoresContext: new Plantillas.TrabajadoresQueryContextFalso(), visitasContext: null!,
             retencionContext: retencion, configuracionContext: new ConfiguracionQueryContextFalso(), tiposDocumentoContext: tipos,
             solicitudRepositorio: retencion, extraccionIaCacheRepositorio: null!, almacenamiento: new AlmacenQueNoBorra(),
             tenantActual: new TenantActualFijo(tenantPropietarioId), unitOfWork: new UnitOfWorkFalso(),

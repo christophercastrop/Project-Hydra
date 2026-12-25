@@ -177,8 +177,8 @@
 }
 
 .vigencia-columna {
-    flex: 1 1 72px;
-    min-width: 72px;
+    flex: 1 1 92px;
+    min-width: 92px;
     height: 100%;
     box-sizing: border-box;
     display: flex;
@@ -254,8 +254,8 @@
 }
 
 .vigencia-celda-caja {
-    flex: 1 1 72px;
-    min-width: 72px;
+    flex: 1 1 92px;
+    min-width: 92px;
     display: flex;
 }
 

@@ -1,0 +1,3 @@
+/* Bajo la fecha que manda, en una celda, una tarjeta o un detalle: un nombre de Centro largo parte línea en vez de ensancharlos. */
+.vencimiento-centros { display: block; max-width: 32ch; font: var(--font-caption); color: var(--color-text-muted); white-space: normal; overflow-wrap: anywhere; }
+.vencimiento-centros-linea { display: block; }

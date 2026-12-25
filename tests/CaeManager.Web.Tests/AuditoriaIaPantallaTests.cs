@@ -341,11 +341,21 @@ public class AuditoriaIaPantallaTests : BunitContext
         // bUnit observa que las celdas llevan la clase; no evalúa su alineación visual.
         var cabeceras = cut.FindAll("table.tabla-datos thead th");
         cabeceras.Where(th => th.ClassList.Contains("celda-numerica-auditoria-ia")).Select(th => th.TextContent)
-            .Should().Equal("Páginas", "Confianza", "Coste OCR", "Coste extracción", "Tiempo (ms)");
+            .Should().Equal("Páginas", "Confianza", "Coste de lectura", "Coste extracción", "Tiempo (ms)");
 
         var tiempo = FilaDe(cut, "Evaluación de riesgos").QuerySelectorAll("td")[7];
         tiempo.ClassList.Should().Contain("celda-numerica-auditoria-ia");
         tiempo.TextContent.Should().Be("12.040");
+    }
+
+    [Fact]
+    public void El_coste_de_cada_extraccion_se_rotula_en_USD_y_sin_dato_es_una_raya()
+    {
+        _mediador.Filas.Add(Fila("Evaluación de riesgos"));
+        var celdas = FilaDe(Renderizar(), "Evaluación de riesgos").QuerySelectorAll("td");
+
+        celdas[5].TextContent.Should().Be("—", "esa fila no tiene coste de OCR");
+        celdas[6].TextContent.Should().Be("0,0100 USD");
     }
 
     [Fact]

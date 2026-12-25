@@ -65,8 +65,9 @@ public class ConsultasAccesoTecBajoRuntimeTests : EscenarioAccesoInbound
             (carne.ClienteNombre, carne.TrabajadorNombre, carne.EmpresaNombre).Should().Be((tce.Tenant.Nombre, $"{nombre} Vidal", $"Montajes {zona}"));
             carne.Centros.Should().ContainSingle().Which.Nombre.Should().Be($"Nave {zona}");
             carne.Tokens.Should().Equal("QR propio");
+            // Contrato sin fecha de fin: el código lleva el máximo, un año contando hoy.
             firmante.Firmadas.Should().ContainSingle().Which.Should().BeEquivalentTo(new CredencialParaFirmar(
-                acceso.Credencial.Id, acceso.Credencial.Serie, [new CentroConFechaMaxima(acceso.Contrato.CentroId, Hoy.AddDays(1))]));
+                acceso.Credencial.Id, acceso.Credencial.Serie, [new CentroConFechaMaxima(acceso.Contrato.CentroId, Hoy.AddYears(1).AddDays(-1))]));
 
             var ingreso = ingresos.Should().ContainSingle().Which;
             (ingreso.TenantTceId, ingreso.CentroId, ingreso.TrabajadorId).Should().Be((tce.Id, acceso.Contrato.CentroId, acceso.Trabajador));

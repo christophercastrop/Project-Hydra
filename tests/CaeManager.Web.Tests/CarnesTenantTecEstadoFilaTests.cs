@@ -93,7 +93,7 @@ public sealed class CarnesTenantTecEstadoFilaTests : BunitContext
         var estado = cut.FindComponent<EstadoFila>().Instance;
         estado.Correcto.Should().BeTrue();
         estado.Motivo.Should().BeNull();
-        CeldaEstado(cut).QuerySelector("[data-pieza=estado-correcto]")!.TextContent.Trim().Should().Be("Fecha límite del QR · 24/11/2026");
+        CeldaEstado(cut).QuerySelector("[data-pieza=estado-correcto]")!.TextContent.Trim().Should().Be("Si lo descargas hoy, vale hasta el 24/11/2026");
         CeldaEstado(cut).QuerySelectorAll(".badge, .estado-fila-motivo").Should().BeEmpty();
     }
 

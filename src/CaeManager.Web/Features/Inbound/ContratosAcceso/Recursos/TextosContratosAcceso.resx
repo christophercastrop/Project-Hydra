@@ -21,11 +21,8 @@
   <data name="Subtitulo" xml:space="preserve">
     <value>Qué Empresas contratistas pueden entrar en cada Centro, bajo qué condiciones y hasta cuándo.</value>
   </data>
-  <data name="BotonDarDeAlta" xml:space="preserve">
-    <value>Dar de alta</value>
-  </data>
   <data name="BuscadorPlaceholder" xml:space="preserve">
-    <value>Buscar por Empresa contratista, CIF o Centro</value>
+    <value>Filtrar: Contrato, Empresa contratista o Centro</value>
   </data>
   <data name="FiltroCentro" xml:space="preserve">
     <value>Centro</value>
@@ -33,14 +30,8 @@
   <data name="FiltroTipo" xml:space="preserve">
     <value>Tipo</value>
   </data>
-  <data name="FiltroPendiente" xml:space="preserve">
-    <value>Pendiente</value>
-  </data>
   <data name="FiltroTodos" xml:space="preserve">
     <value>Todos</value>
-  </data>
-  <data name="PendienteVence" xml:space="preserve">
-    <value>Vence en 30 días</value>
   </data>
   <data name="FranjaEstadoEtiqueta" xml:space="preserve">
     <value>Estado del contrato de acceso</value>
@@ -54,9 +45,6 @@
   <data name="ChipTipo" xml:space="preserve">
     <value>Tipo: {0}</value>
   </data>
-  <data name="ChipPendiente" xml:space="preserve">
-    <value>Pendiente: {0}</value>
-  </data>
   <data name="QuitarBusqueda" xml:space="preserve">
     <value>Quitar la búsqueda</value>
   </data>
@@ -65,9 +53,6 @@
   </data>
   <data name="QuitarTipo" xml:space="preserve">
     <value>Quitar el filtro de tipo</value>
-  </data>
-  <data name="QuitarPendiente" xml:space="preserve">
-    <value>Quitar el filtro de pendiente</value>
   </data>
   <data name="EstadoPendienteDeConfirmar" xml:space="preserve">
     <value>Pendiente de confirmar</value>
@@ -132,9 +117,6 @@
   <data name="ColTrabajadores" xml:space="preserve">
     <value>Trabajadores</value>
   </data>
-  <data name="ColPendiente" xml:space="preserve">
-    <value>Pendiente</value>
-  </data>
   <data name="ColEstado" xml:space="preserve">
     <value>Estado</value>
   </data>
@@ -169,7 +151,13 @@
     <value>Desde {0}</value>
   </data>
   <data name="CupoLimitado" xml:space="preserve">
-    <value>Cupo de {0}</value>
+    <value>Límite de {0}</value>
+  </data>
+  <data name="LimitePorEmpresa" xml:space="preserve">
+    <value>{0} por Empresa contratista</value>
+  </data>
+  <data name="LimitePorSubcontratista" xml:space="preserve">
+    <value>{0} por subcontratista</value>
   </data>
   <data name="CupoSinLimite" xml:space="preserve">
     <value>Sin límite</value>
@@ -188,15 +176,6 @@
   </data>
   <data name="TrabajadoresDeCupo" xml:space="preserve">
     <value>{0} · {1}</value>
-  </data>
-  <data name="PendienteAlDia" xml:space="preserve">
-    <value>Al día</value>
-  </data>
-  <data name="PendienteSolicitudes" xml:space="preserve">
-    <value>{0} solicitudes</value>
-  </data>
-  <data name="PendienteRequerimientos" xml:space="preserve">
-    <value>{0} requerimientos</value>
   </data>
   <data name="EstadoMotivoEsperaContratista" xml:space="preserve">
     <value>Espera a la Empresa contratista</value>
@@ -268,13 +247,10 @@
     <value>Paginación de contratos de acceso</value>
   </data>
   <data name="VacioFiltrosTitulo" xml:space="preserve">
-    <value>Ningún contrato de acceso coincide con los filtros.</value>
+    <value>Ningún resultado con estos filtros</value>
   </data>
   <data name="VacioFiltrosDescripcion" xml:space="preserve">
-    <value>Prueba a quitar algún filtro o a cambiar la búsqueda.</value>
-  </data>
-  <data name="BotonQuitarFiltros" xml:space="preserve">
-    <value>Quitar filtros</value>
+    <value>Prueba con otras palabras o quita algún filtro.</value>
   </data>
   <data name="VacioTitulo" xml:space="preserve">
     <value>Aún no hay contratos de acceso</value>
@@ -332,12 +308,6 @@
   </data>
   <data name="BotonCancelar" xml:space="preserve">
     <value>Cancelar</value>
-  </data>
-  <data name="BotonContinuar" xml:space="preserve">
-    <value>Continuar</value>
-  </data>
-  <data name="BotonAtras" xml:space="preserve">
-    <value>Atrás</value>
   </data>
   <data name="BotonGuardar" xml:space="preserve">
     <value>Guardar</value>
@@ -432,6 +402,28 @@
   <data name="FinalizarMensajeSuspendido" xml:space="preserve">
     <value>El contrato de {0} está suspendido: terminará hoy ({1}) y no volverá a dar acceso al Centro. No se puede deshacer.</value>
   </data>
+  <data name="BotonSuspender" xml:space="preserve"><value>Suspender contrato</value></data>
+  <data name="BotonReanudar" xml:space="preserve"><value>Reanudar contrato</value></data>
+  <data name="SuspenderMensaje" xml:space="preserve"><value>Mientras esté suspendido, el contrato de {0} no dará acceso al Centro. Sus Trabajadores no podrán entrar, salvo que otro contrato activo se lo permita.</value></data>
+  <data name="SuspenderMensajeSinAcceso" xml:space="preserve"><value>El contrato de {0} no da acceso al Centro ahora y tampoco lo dará mientras esté suspendido.</value></data>
+  <data name="SuspenderDelGeneral" xml:space="preserve"><value>Es el contrato general del Centro: solo se suspende para {0}; las demás Empresas contratistas asignadas siguen como están.</value></data>
+  <data name="SuspenderSalida" xml:space="preserve"><value>Quien ya esté dentro podrá registrar su salida.</value></data>
+  <data name="SuspenderCredenciales" xml:space="preserve"><value>Las credenciales emitidas no se anulan, pero no servirán para entrar con este contrato. Tampoco podrás emitir ni regenerar credenciales con él.</value></data>
+  <data name="SuspenderDocumentacion" xml:space="preserve"><value>Dejarás de ver los documentos que recibes por este contrato hasta que lo reanudes. Las copias de los certificados de aptitud ya validados se conservan y se pueden seguir abriendo.</value></data>
+  <data name="SuspenderFechaFin" xml:space="preserve"><value>La fecha de fin no cambia.</value></data>
+  <data name="SuspenderSinAvisoVinculada" xml:space="preserve"><value>{0} no recibirá ningún aviso. En su cuenta verá el contrato como «{1}».</value></data>
+  <data name="SuspensionSinAviso" xml:space="preserve"><value>{0} no recibirá ningún aviso.</value></data>
+  <data name="SuspensionAfectaAVarias" xml:space="preserve"><value>Afecta a las {0} Empresas contratistas que participan en este contrato.</value></data>
+  <data name="ReanudarMensaje" xml:space="preserve"><value>El contrato de {0} volverá a dar acceso al Centro a los Trabajadores que cumplan los requisitos.</value></data>
+  <data name="ReanudarMensajeVencido" xml:space="preserve"><value>El contrato de {0} terminó el {1}. Aunque lo reanudes, no dará acceso al Centro hasta que lo renueves.</value></data>
+  <data name="ReanudarMensajeVencidoSinVincular" xml:space="preserve"><value>El contrato de {0} terminó el {1}. Aunque lo reanudes, no dará acceso al Centro hasta que lo renueves y esté vinculado.</value></data>
+  <data name="ReanudarMensajeSinParticipacion" xml:space="preserve"><value>El contrato de {0} volverá a estar activo, pero no dará acceso al Centro mientras esa Empresa contratista no participe en él.</value></data>
+  <data name="ReanudarMensajeSinVincular" xml:space="preserve"><value>El contrato de {0} volverá a estar activo, pero no dará acceso al Centro hasta que esté vinculado.</value></data>
+  <data name="ReanudarMensajeSinEmpezar" xml:space="preserve"><value>El contrato de {0} dará acceso al Centro desde el {1} a los Trabajadores que cumplan los requisitos.</value></data>
+  <data name="ReanudarDelGeneral" xml:space="preserve"><value>Es el contrato general del Centro: solo se reanuda para {0}; las demás Empresas contratistas asignadas siguen como están.</value></data>
+  <data name="ReanudarCredenciales" xml:space="preserve"><value>Las credenciales que sigan vigentes volverán a servir.</value></data>
+  <data name="ToastSuspendido" xml:space="preserve"><value>Contrato suspendido</value></data>
+  <data name="ToastReanudado" xml:space="preserve"><value>Contrato reanudado</value></data>
   <data name="EliminarTitulo" xml:space="preserve">
     <value>Eliminar contrato</value>
   </data>
@@ -471,9 +463,6 @@
   <data name="AltaCentro" xml:space="preserve">
     <value>Centro</value>
   </data>
-  <data name="AltaCentroElegir" xml:space="preserve">
-    <value>Elige un Centro</value>
-  </data>
   <data name="AltaCentroOpcion" xml:space="preserve">
     <value>{0} · {1}</value>
   </data>
@@ -489,6 +478,9 @@
   <data name="AltaFin" xml:space="preserve">
     <value>Fin</value>
   </data>
+  <data name="AltaFinOpcional" xml:space="preserve">
+    <value>Fin (opcional)</value>
+  </data>
   <data name="AltaFinAyuda" xml:space="preserve">
     <value>Sin fecha de fin, el contrato es indefinido.</value>
   </data>
@@ -496,25 +488,25 @@
     <value>Qué entra en el Centro.</value>
   </data>
   <data name="AltaQueEntraAviso" xml:space="preserve">
-    <value>Elegir Trabajadores, Vehículos y Maquinaria llegará con la resolución por capas.</value>
+    <value>Pronto podrás elegir si entran Trabajadores, Vehículos o Maquinaria.</value>
   </data>
   <data name="AltaCupoTrabajadores" xml:space="preserve">
-    <value>Cupo de Trabajadores</value>
+    <value>Máximo de Trabajadores por Empresa contratista</value>
   </data>
   <data name="AltaCupoSubcontratas" xml:space="preserve">
-    <value>Cupo de subcontratas</value>
+    <value>Máximo de subcontratas</value>
   </data>
   <data name="AltaSinLimite" xml:space="preserve">
     <value>Sin límite</value>
   </data>
   <data name="AltaNivelSubcontrata" xml:space="preserve">
-    <value>Nivel máximo de subcontrata</value>
+    <value>Niveles de subcontrata</value>
   </data>
   <data name="AltaSinFijar" xml:space="preserve">
     <value>Sin fijar</value>
   </data>
   <data name="AltaMotivoCupo" xml:space="preserve">
-    <value>Motivo del cupo</value>
+    <value>Motivo del límite</value>
   </data>
   <data name="AltaSubcontratas" xml:space="preserve">
     <value>Subcontratas.</value>
@@ -523,7 +515,7 @@
     <value>Dar de alta las subcontratas de este contrato llegará más adelante.</value>
   </data>
   <data name="AltaPropiaActividad" xml:space="preserve">
-    <value>¿Tiene actividad propia en el Centro?</value>
+    <value>¿El trabajo es de tu propia actividad?</value>
   </data>
   <data name="AltaNotas" xml:space="preserve">
     <value>Notas</value>
@@ -531,32 +523,17 @@
   <data name="AltaNumeroInvalido" xml:space="preserve">
     <value>Escribe un número entero.</value>
   </data>
-  <data name="AltaRequisitosTitulo" xml:space="preserve">
-    <value>Requisitos y control</value>
-  </data>
-  <data name="AltaRequisitosAviso" xml:space="preserve">
-    <value>Los requisitos de este contrato y su control llegarán con las plantillas de requisitos. Puedes dar de alta el contrato ahora.</value>
-  </data>
-  <data name="AltaMotivoEmpresa" xml:space="preserve">
-    <value>Elige una Empresa contratista para continuar.</value>
-  </data>
-  <data name="AltaMotivoContrato" xml:space="preserve">
-    <value>Elige un Centro y la fecha de inicio para continuar.</value>
-  </data>
-  <data name="AltaMotivoGuardar" xml:space="preserve">
-    <value>Para dar de alta hacen falta una Empresa contratista con su contacto, un Centro y la fecha de inicio.</value>
-  </data>
   <data name="AltaContactoTitulo" xml:space="preserve">
     <value>Contacto de la Empresa contratista</value>
   </data>
   <data name="AltaContactoNombre" xml:space="preserve">
-    <value>Nombre y apellidos</value>
+    <value>Persona de contacto de este contrato</value>
   </data>
   <data name="AltaContactoCorreo" xml:space="preserve">
-    <value>Correo</value>
+    <value>Correo del contacto</value>
   </data>
   <data name="AltaContactoAyuda" xml:space="preserve">
-    <value>Obligatorio siempre.</value>
+    <value>Aquí llega la invitación para subir los documentos.</value>
   </data>
   <data name="AptosSiguienteVencimiento" xml:space="preserve">
     <value>Siguiente vencimiento: {0}</value>
@@ -620,9 +597,6 @@
   </data>
   <data name="AltaBotonDarDeAltaEmpresa" xml:space="preserve">
     <value>Dar de alta Empresa contratista</value>
-  </data>
-  <data name="AltaBotonDarDeAltaContrato" xml:space="preserve">
-    <value>Dar de alta contrato de acceso</value>
   </data>
   <data name="AltaEmpresaCreada" xml:space="preserve">
     <value>Empresa contratista «{0}» dada de alta.</value>
@@ -825,9 +799,6 @@
   <data name="VincTextoNoVinculado" xml:space="preserve">
     <value>Este contrato no está unido a la cuenta de {0} en TALVEG.</value>
   </data>
-  <data name="AsigMaximo" xml:space="preserve">
-    <value>Máximo del contrato</value>
-  </data>
   <data name="AsigAsignadasPor" xml:space="preserve">
     <value>Asignadas por {0}</value>
   </data>
@@ -861,9 +832,6 @@
   <data name="AsigRechazadas" xml:space="preserve">
     <value>Rechazadas</value>
   </data>
-  <data name="AsigDe" xml:space="preserve">
-    <value>{0} de {1}</value>
-  </data>
   <data name="AsigTotal" xml:space="preserve">
     <value>Asignaciones confirmadas · {0}</value>
   </data>
@@ -882,23 +850,11 @@
   <data name="AsigOculto" xml:space="preserve">
     <value>No se muestra</value>
   </data>
-  <data name="AsigPreguntaExceso" xml:space="preserve">
-    <value>¿Confirmar la asignación de {0}?</value>
-  </data>
   <data name="AsigPreguntaRechazo" xml:space="preserve">
     <value>¿Rechazar la asignación de {0}?</value>
   </data>
-  <data name="AsigSinPlazas" xml:space="preserve">
-    <value>No cabe ninguna de las asignaciones seleccionadas</value>
-  </data>
   <data name="AsigPreguntaBloque" xml:space="preserve">
     <value>¿Confirmar las {0} asignaciones seleccionadas?</value>
-  </data>
-  <data name="AsigCabeUna" xml:space="preserve">
-    <value>¿Confirmar solo la asignación que cabe?</value>
-  </data>
-  <data name="AsigCaben" xml:space="preserve">
-    <value>¿Confirmar solo las {0} asignaciones que caben?</value>
   </data>
   <data name="AsigFalloLecturaPrevia" xml:space="preserve">
     <value>No hemos podido comprobar el contrato. No se ha cambiado nada. Vuelve a intentarlo.</value>
@@ -923,9 +879,6 @@
   </data>
   <data name="AsigNoEncontrada" xml:space="preserve">
     <value>No encontramos esta asignación entre las de tus contratos de acceso.</value>
-  </data>
-  <data name="AsigCambioMaximo" xml:space="preserve">
-    <value>Ha cambiado el máximo del contrato. Revisa las asignaciones antes de confirmar.</value>
   </data>
   <data name="AsigIncidencia" xml:space="preserve">
     <value>{0} · {1}</value>
@@ -958,7 +911,7 @@
     <value>Esta asignación ya está rechazada y no se puede confirmar. La Empresa contratista tiene que volver a asignar al Trabajador.</value>
   </data>
   <data name="AsigExceso" xml:space="preserve">
-    <value>Supera el máximo del contrato</value>
+    <value>La empresa del Trabajador ha llegado a su límite de Trabajadores en este contrato. Podrás confirmar la asignación cuando quede una plaza o amplíes el límite.</value>
   </data>
   <data name="AsigSoloLectura" xml:space="preserve">
     <value>Esta decisión solo la puede tomar una persona con su propia cuenta y permiso de gestión, no en nombre de otra ni desde un acceso de soporte.</value>
@@ -1068,38 +1021,11 @@
   <data name="AsigSinMotivo" xml:space="preserve">
     <value>{0} verá la asignación como rechazada y la fecha. No se le indica ningún motivo. No cambian las demás asignaciones del contrato.</value>
   </data>
-  <data name="AsigPlaza" xml:space="preserve">
-    <value>Solo cabe {0} de las {1} seleccionadas. Hay {2} asignaciones confirmadas.</value>
-  </data>
-  <data name="AsigPlazas" xml:space="preserve">
-    <value>Caben {0} de las {1} seleccionadas. Hay {2} asignaciones confirmadas.</value>
-  </data>
-  <data name="AsigSeConfirma" xml:space="preserve">
-    <value>Se confirma</value>
-  </data>
-  <data name="AsigQueda" xml:space="preserve">
-    <value>Queda pendiente</value>
-  </data>
   <data name="AsigDespues" xml:space="preserve">
-    <value>Pasarás a ver su DNI y sus documentos por este contrato. Quedarán {0} asignaciones confirmadas.</value>
-  </data>
-  <data name="AsigUnaAUna" xml:space="preserve">
-    <value>Para confirmar las que quedan pendientes superando el máximo, hazlo una a una desde la lista, con confirmación expresa.</value>
+    <value>Pasarás a ver su DNI y sus documentos por este contrato.</value>
   </data>
   <data name="AsigIndependientes" xml:space="preserve">
-    <value>Cada asignación se confirma por separado. Si alguna ya no se puede confirmar, por ejemplo porque la Empresa contratista la ha retirado, las demás se confirman igualmente y te lo diremos.</value>
-  </data>
-  <data name="AsigSupera" xml:space="preserve">
-    <value>Confirmarla supera el máximo de Trabajadores del contrato. Hoy hay {0} asignaciones confirmadas. Con esta serían {1}.</value>
-  </data>
-  <data name="AsigContrato" xml:space="preserve">
-    <value>Contrato</value>
-  </data>
-  <data name="AsigIgualmente" xml:space="preserve">
-    <value>Puedes confirmarla igualmente. Si no, déjala pendiente y amplía antes el máximo del contrato.</value>
-  </data>
-  <data name="AsigSuperar" xml:space="preserve">
-    <value>Confirmar y superar el máximo</value>
+    <value>Cada asignación se confirma por separado. Si alguna no se puede confirmar, por ejemplo porque se ha llegado al límite de Trabajadores o la Empresa contratista la ha retirado, las demás se confirman igualmente y te lo diremos.</value>
   </data>
   <data name="CertTitulo" xml:space="preserve">
     <value>Certificados de aptitud</value>
@@ -1261,7 +1187,7 @@
     <value>Nueva, serie {0}</value>
   </data>
   <data name="CredEmitirNotaCarne" xml:space="preserve">
-    <value>El carné incluye el nombre, los Centros y el código QR. También muestra la empresa y el puesto cuando constan. Nunca datos médicos.</value>
+    <value>El carné incluye el nombre de la persona, el de tu empresa, los Centros con la fecha hasta la que vale en cada uno y el código QR. También muestra la empresa y el puesto de la persona cuando constan. Nunca su documento de identidad ni datos médicos.</value>
   </data>
   <data name="CredEmitirNotaDescarga" xml:space="preserve">
     <value>TALVEG no envía el carné al Trabajador: lo gestiona {0} en «Carnés de mis trabajadores».</value>
@@ -1549,19 +1475,16 @@
     <value>Vencimiento el {0}</value>
   </data>
   <data name="AltaAvisoAgrupada" xml:space="preserve">
-    <value>Se crearán {0} contratos de acceso, uno por Centro.</value>
-  </data>
-  <data name="AltaOtrosCentros" xml:space="preserve">
-    <value>Otros Centros del mismo Cliente</value>
+    <value>Se crearán {0} contratos, uno por Centro.</value>
   </data>
   <data name="AltaBotonAgrupada" xml:space="preserve">
-    <value>Dar de alta {0} contratos de acceso</value>
+    <value>Dar de alta {0} contratos</value>
   </data>
   <data name="AltaMaximoCentros" xml:space="preserve">
     <value>Puedes elegir hasta {0} Centros por alta.</value>
   </data>
   <data name="AltaFalloCentro" xml:space="preserve">
-    <value>No se pudo dar de alta el contrato de acceso de «{0}». No se ha creado ningún contrato.</value>
+    <value>No se pudo dar de alta el contrato de «{0}»: {1} No se ha creado ningún contrato.</value>
   </data>
   <data name="ToastAltaAgrupada" xml:space="preserve">
     <value>Se han dado de alta {0} contratos de acceso.</value>
@@ -1614,28 +1537,138 @@
   <data name="VistaAbrirRequerimientos" xml:space="preserve">
     <value>Ver documentos requeridos</value>
   </data>
-  <data name="GrupoUnRechazado" xml:space="preserve">
-    <value>1 rechazado</value>
+  <data name="VistaSinVincularTodavia" xml:space="preserve">
+    <value>Sin vincular todavía</value>
   </data>
-  <data name="GrupoVariosRechazados" xml:space="preserve">
-    <value>{0} rechazados</value>
+  <data name="VistaSinCuentaTexto" xml:space="preserve">
+    <value>Ahora no se puede vincular ninguna organización con el CIF {0}. Lo más habitual es que no tenga cuenta o que falte acreditar su CIF. El contrato sigue dado de alta.</value>
   </data>
-  <data name="GrupoUnPorConfirmar" xml:space="preserve">
-    <value>1 pendiente de confirmar</value>
+  <data name="VistaActualizar" xml:space="preserve">
+    <value>Actualizar</value>
   </data>
-  <data name="GrupoVariosPorConfirmar" xml:space="preserve">
-    <value>{0} pendientes de confirmar</value>
+  <data name="VistaActualizarEstado" xml:space="preserve">
+    <value>Vuelve a consultar el estado antes de enviar otra invitación.</value>
   </data>
-  <data name="GrupoUnSuspendido" xml:space="preserve">
-    <value>1 suspendido</value>
+  <data name="VistaReintentarVinculo" xml:space="preserve">
+    <value>Reintentar vinculación</value>
   </data>
-  <data name="GrupoVariosSuspendidos" xml:space="preserve">
-    <value>{0} suspendidos</value>
+  <data name="VistaVinculadoTexto" xml:space="preserve">
+    <value>{0} ya ve este contrato.</value>
   </data>
-  <data name="GrupoUnFinSuperado" xml:space="preserve">
-    <value>1 con el fin superado</value>
-  </data>
-  <data name="GrupoVariosFinSuperado" xml:space="preserve">
-    <value>{0} con el fin superado</value>
-  </data>
+  <data name="ColContrato" xml:space="preserve"><value>Contrato</value></data>
+  <data name="ColEmpresas" xml:space="preserve"><value>Empresas contratistas</value></data>
+  <data name="ColLimite" xml:space="preserve"><value>Límite de Trabajadores</value></data>
+  <data name="ColFicha" xml:space="preserve"><value>Ficha 360</value></data>
+  <data name="FiltroEmpresa" xml:space="preserve"><value>Empresa contratista</value></data>
+  <data name="ChipEmpresa" xml:space="preserve"><value>Empresa contratista: {0}</value></data>
+  <data name="QuitarEmpresa" xml:space="preserve"><value>Quitar el filtro de Empresa contratista</value></data>
+  <data name="NombrePorTipo" xml:space="preserve"><value>Contrato {0}</value></data>
+  <data name="ContratoGeneral" xml:space="preserve"><value>Contrato general</value></data>
+  <data name="VariasEmpresas" xml:space="preserve"><value>{0} Empresas contratistas</value></data>
+  <data name="GeneralUnaSuspendida" xml:space="preserve"><value>{0} suspendida</value></data>
+  <data name="GeneralVariasSuspendidas" xml:space="preserve"><value>{0} suspendidas</value></data>
+  <data name="GeneralUnaPendiente" xml:space="preserve"><value>{0} pendiente de confirmar</value></data>
+  <data name="GeneralVariasPendientes" xml:space="preserve"><value>{0} pendientes de confirmar</value></data>
+  <data name="GeneralUnaSinVincular" xml:space="preserve"><value>{0} Empresa contratista sin vincular</value></data>
+  <data name="GeneralVariasSinVincular" xml:space="preserve"><value>{0} Empresas contratistas sin vincular</value></data>
+  <data name="BotonDarDeAltaContrato" xml:space="preserve"><value>Dar de alta contrato</value></data>
+  <data name="BuscadorAria" xml:space="preserve"><value>Filtrar: Contrato, Empresa contratista o Centro</value></data>
+  <data name="PulsaParaCopiar" xml:space="preserve"><value>Pulsa para copiar</value></data>
+  <data name="CopiarCifAria" xml:space="preserve"><value>Copiar el CIF {0}</value></data>
+  <data name="ExportColInicio" xml:space="preserve"><value>Inicio</value></data>
+  <data name="ExportColFin" xml:space="preserve"><value>Fin</value></data>
+  <data name="ExportColMotivo" xml:space="preserve"><value>Motivo</value></data>
+  <data name="AltaBotonAlContrato" xml:space="preserve"><value>Continuar al contrato</value></data>
+  <data name="AltaBotonRevisarRequisitos" xml:space="preserve"><value>Revisar requisitos</value></data>
+  <data name="AltaBotonVolver" xml:space="preserve"><value>Volver al paso anterior</value></data>
+  <data name="AltaDatosTitulo" xml:space="preserve"><value>Datos que ya tienes</value></data>
+  <data name="AltaDatosCif" xml:space="preserve"><value>CIF</value></data>
+  <data name="AltaContratosQueTiene" xml:space="preserve"><value>Contratos que ya tiene</value></data>
+  <data name="AltaContratosMas" xml:space="preserve"><value>Y {0} más.</value></data>
+  <data name="AltaContratosNinguno" xml:space="preserve"><value>Ninguno todavía. Este será el primero.</value></data>
+  <data name="AltaPuestos" xml:space="preserve"><value>Puestos de trabajo de este contrato.</value></data>
+  <data name="AltaPuestosAviso" xml:space="preserve"><value>Podrás elegirlos cuando el catálogo de puestos esté revisado. Cada puesto sumará sus requisitos.</value></data>
+  <data name="AltaCentros" xml:space="preserve"><value>Centros</value></data>
+  <data name="AltaBuscarCentro" xml:space="preserve"><value>Buscar Centro</value></data>
+  <data name="AltaCentrosAyuda" xml:space="preserve"><value>Puedes elegir varios.</value></data>
+  <data name="AltaCentrosSoloAsigna" xml:space="preserve"><value>No se crea ningún contrato: se asigna al que ya tiene el Centro.</value></data>
+  <data name="AltaCentrosMezcla" xml:space="preserve"><value>Contratos que se crean: {0}. En los demás Centros se asigna al contrato general.</value></data>
+  <data name="AltaVariosCentros" xml:space="preserve"><value>{0} Centros</value></data>
+  <data name="AltaGeneralTitulo" xml:space="preserve"><value>{0} ya tiene un contrato general</value></data>
+  <data name="AltaGeneralAsignar" xml:space="preserve"><value>Asignar al contrato general</value></data>
+  <data name="AltaGeneralPropio" xml:space="preserve"><value>Crear uno propio</value></data>
+  <data name="AltaGeneralYaEsta" xml:space="preserve"><value>{0} ya está en el contrato general de {1}. Si necesita otro, crea uno propio.</value></data>
+  <data name="AltaGeneralResumen" xml:space="preserve"><value>{0}, {1}.</value></data>
+  <data name="AltaGeneralEmpresas" xml:space="preserve"><value>Están en él {0}.</value></data>
+  <data name="AltaGeneralLimites" xml:space="preserve"><value>Trabajadores: {0}.</value></data>
+  <data name="AltaGeneralTerminos" xml:space="preserve"><value>El tipo, las fechas y los límites son los del contrato general.</value></data>
+  <data name="AltaSoloContratoPropio" xml:space="preserve"><value>Lo que sigue es solo para el contrato propio.</value></data>
+  <data name="AltaNombre" xml:space="preserve"><value>Nombre del contrato</value></data>
+  <data name="AltaNombreOpcional" xml:space="preserve"><value>Nombre del contrato (opcional)</value></data>
+  <data name="AltaNombreAyuda" xml:space="preserve"><value>Por ejemplo: mantenimiento anual u obra de la nave B.</value></data>
+  <data name="AltaNombreRepite" xml:space="preserve"><value>Ya tiene un contrato en vigor en {0}. El nombre los distingue.</value></data>
+  <data name="AltaComoGeneral" xml:space="preserve"><value>Usarlo como contrato general del Centro</value></data>
+  <data name="AltaComoGeneralAyuda" xml:space="preserve"><value>Las próximas Empresas contratistas se asignarán a este contrato, sin crear otro.</value></data>
+  <data name="AltaLimites" xml:space="preserve"><value>Límites y subcontratas (opcional)</value></data>
+  <data name="AltaLimitesResumen" xml:space="preserve"><value>Máximo de Trabajadores, subcontratas y notas</value></data>
+  <data name="AltaMaximoTrabajadores" xml:space="preserve"><value>Máximo de Trabajadores</value></data>
+  <data name="AltaPorEmpresa" xml:space="preserve"><value>Por Empresa contratista</value></data>
+  <data name="AltaPorSubcontratista" xml:space="preserve"><value>Por subcontratista</value></data>
+  <data name="AltaCupoPorSubcontratista" xml:space="preserve"><value>Máximo de Trabajadores por subcontratista</value></data>
+  <data name="AltaLimitesAyuda" xml:space="preserve"><value>En blanco, sin límite.</value></data>
+  <data name="AltaLimitesAyudaGeneral" xml:space="preserve"><value>Vale para cada Empresa contratista que se asigne; el contrato entero no tiene límite.</value></data>
+  <data name="AltaPropiaActividadAyuda" xml:space="preserve"><value>Si no lo sabes, se trata como un sí, que es lo más exigente.</value></data>
+  <data name="AltaBotonAsignar" xml:space="preserve"><value>Asignar Empresa contratista</value></data>
+  <data name="AltaBotonDarDeAltaYAsignar" xml:space="preserve"><value>Dar de alta contrato y asignar Empresa contratista</value></data>
+  <data name="AltaMotivoCargandoRequisitos" xml:space="preserve"><value>Espera a que se carguen los requisitos.</value></data>
+  <data name="AltaErrorEmpresa" xml:space="preserve"><value>Elige la Empresa contratista.</value></data>
+  <data name="AltaErrorContacto" xml:space="preserve"><value>Escribe la persona de contacto.</value></data>
+  <data name="AltaErrorCorreo" xml:space="preserve"><value>Escribe un correo completo.</value></data>
+  <data name="AltaErrorCentros" xml:space="preserve"><value>Elige al menos un Centro.</value></data>
+  <data name="AltaErrorFecha" xml:space="preserve"><value>Escribe una fecha: dd/mm/aaaa.</value></data>
+  <data name="AltaErrorFin" xml:space="preserve"><value>El fin es anterior al inicio.</value></data>
+  <data name="AltaErrorNombre" xml:space="preserve"><value>Escribe un nombre para distinguirlo.</value></data>
+  <data name="AltaErrorNombreLargo" xml:space="preserve"><value>El nombre no puede superar {0} caracteres.</value></data>
+  <data name="AltaErrorMotivo" xml:space="preserve"><value>Escribe el motivo del límite.</value></data>
+  <data name="AltaErrorMotivoSinLimite" xml:space="preserve"><value>Has escrito un motivo sin ningún límite. Añade el límite o borra el motivo.</value></data>
+  <data name="AltaErrorNumeroPositivo" xml:space="preserve"><value>Escribe un número mayor que 0.</value></data>
+  <data name="FinDelGeneral" xml:space="preserve"><value>Es el contrato general del Centro: la fecha de fin vale para todas sus Empresas contratistas.</value></data>
+  <data name="FinAnteriorEnElGeneral" xml:space="preserve"><value>No se puede acortar el contrato general: otra de sus Empresas contratistas tiene una Participación que empieza después del nuevo fin. Anúlala o retírala antes.</value></data>
+  <data name="RenovarMensajeGeneral" xml:space="preserve"><value>Elige la nueva fecha de fin del contrato general del Centro. Vale para todas sus Empresas contratistas.</value></data>
+  <data name="CondicionesDelGeneral" xml:space="preserve"><value>Es el contrato general del Centro: los cambios valen para todas sus Empresas contratistas.</value></data>
+  <data name="BotonDarDeAltaDeNuevo" xml:space="preserve"><value>Dar de alta de nuevo</value></data>
+  <data name="RequisitosIntro" xml:space="preserve"><value>Ya viene preparado con tu configuración. Lo de la Empresa contratista se le pide siempre, aunque aún no tenga Trabajadores. Los cambios que hagas aquí son solo para este contrato.</value></data>
+  <data name="RequisitosErrorTitulo" xml:space="preserve"><value>No se pudieron cargar los requisitos</value></data>
+  <data name="RequisitosErrorTexto" xml:space="preserve"><value>Puedes dar de alta el contrato igualmente: se pedirá lo que tengas configurado para el Centro.</value></data>
+  <data name="RequisitosLey" xml:space="preserve"><value>Lo exige la ley</value></data>
+  <data name="RequisitosObligatorio" xml:space="preserve"><value>Obligatorio</value></data>
+  <data name="RequisitosObligatorioDe" xml:space="preserve"><value>Obligatorio: {0}</value></data>
+  <data name="RequisitosDejar" xml:space="preserve"><value>Dejar de exigir requisito</value></data>
+  <data name="RequisitosDejarDe" xml:space="preserve"><value>Dejar de exigir: {0}</value></data>
+  <data name="RequisitosVolver" xml:space="preserve"><value>Volver a exigir requisito</value></data>
+  <data name="RequisitosVolverDe" xml:space="preserve"><value>Volver a exigir: {0}</value></data>
+  <data name="RequisitosQuitar" xml:space="preserve"><value>Quitar requisito</value></data>
+  <data name="RequisitosQuitarDe" xml:space="preserve"><value>Quitar: {0}</value></data>
+  <data name="RequisitosMotivo" xml:space="preserve"><value>Motivo</value></data>
+  <data name="RequisitosAutoriza" xml:space="preserve"><value>Quién lo autoriza</value></data>
+  <data name="RequisitosHasta" xml:space="preserve"><value>Hasta (opcional)</value></data>
+  <data name="RequisitosSinTerminar" xml:space="preserve"><value>Termina de dejar de exigir este requisito o cancela para seguir.</value></data>
+  <data name="RequisitosAnadir" xml:space="preserve"><value>Añadir requisito</value></data>
+  <data name="RequisitosElegir" xml:space="preserve"><value>Elige un documento</value></data>
+  <data name="RequisitosAnadirAyuda" xml:space="preserve"><value>Solo se pide en este contrato. Tu configuración sigue igual.</value></data>
+  <data name="RequisitosEnTodos" xml:space="preserve"><value>Añadirlo en todos los Centros elegidos</value></data>
+  <data name="RequisitosGrupoEmpresa" xml:space="preserve"><value>A la Empresa contratista</value></data>
+  <data name="RequisitosGrupoTrabajador" xml:space="preserve"><value>A cada Trabajador</value></data>
+  <data name="RequisitosGrupoPuesto" xml:space="preserve"><value>Además, por el puesto</value></data>
+  <data name="RequisitosGrupoCentro" xml:space="preserve"><value>Además, por el Centro</value></data>
+  <data name="RequisitosGrupoAnadidos" xml:space="preserve"><value>Añadidos para este contrato</value></data>
+  <data name="RequisitosNinguno" xml:space="preserve"><value>Nada más</value></data>
+  <data name="RequisitosUno" xml:space="preserve"><value>1 documento</value></data>
+  <data name="RequisitosVarios" xml:space="preserve"><value>{0} documentos</value></data>
+  <data name="RequisitosExento" xml:space="preserve"><value>No se exige en este contrato. {0}. Autoriza: {1}.</value></data>
+  <data name="RequisitosExentoHasta" xml:space="preserve"><value>No se exige hasta el {0}. {1}. Autoriza: {2}.</value></data>
+  <data name="RequisitosErrorMotivo" xml:space="preserve"><value>Escribe el motivo.</value></data>
+  <data name="RequisitosErrorAutoriza" xml:space="preserve"><value>Escribe quién lo autoriza.</value></data>
+  <data name="RequisitosErrorHasta" xml:space="preserve"><value>La fecha no puede ser anterior a hoy.</value></data>
+  <data name="RequisitosErrorLargo" xml:space="preserve"><value>No puede superar {0} caracteres.</value></data>
 </root>

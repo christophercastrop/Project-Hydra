@@ -278,6 +278,20 @@ public partial class FiltrosGuardadosEnListadosTests : BunitContext
         cut.FindAll(".chip-filtro").Should().BeEmpty("el chip de la búsqueda desaparece con ella");
     }
 
+    [Theory]
+    [InlineData("Faltante")]
+    [InlineData("Vencido,Faltante")]
+    public async Task Empresas_un_filtro_guardado_con_Falta_se_aplica_entero(string estado)
+    {
+        ConFiltroGuardado("Sin papeles", $"{{\"estado\":\"{estado}\"}}");
+        var cut = Renderizar<Empresas>("empresas?estado=Urgente");
+
+        var url = await AplicarAsync(cut, "Sin papeles");
+
+        url.Should().BeEquivalentTo(new Dictionary<string, string> { ["estado"] = estado });
+        Ultima<ObtenerEmpresasQuery>().EstadoDocumental.Should().Be(estado);
+    }
+
     [Fact]
     public async Task Empresas_un_estado_guardado_que_ya_no_existe_se_ignora()
     {

@@ -18,7 +18,10 @@ namespace CaeManager.Infrastructure.Persistence.ContextoRls;
 /// <see cref="ClaveContextoRls.AvisoCaducidad"/> de vigencia es Degraded (200):
 /// todavía firma, y relanzar el migrador la renueva. Un error al LEER la clave
 /// sigue siendo Degraded: la caída de la base ya la enseña el check de NpgSql
-/// como Unhealthy. Este resultado degradado se devuelve sin adjuntar la excepción.
+/// como Unhealthy, y el firmante sigue firmando con la clave que ya tenga en
+/// memoria mientras cubra un token (ver <see cref="FirmanteContextoRls"/>). La
+/// lectura es propia de cada sondeo, no la del firmante. Este resultado
+/// degradado se devuelve sin adjuntar la excepción.
 /// </para>
 /// </summary>
 public sealed class ClaveContextoRlsHealthCheck(
@@ -45,7 +48,7 @@ public sealed class ClaveContextoRlsHealthCheck(
             // y cortaría el sondeo del despliegue. La caída de la base ya la
             // enseña el check de NpgSql; este solo avisa de la clave.
             log.LogError(
-                "No se pudo leer la clave del contexto RLS: las conexiones no llevan contexto firmado. {CodigoError} {Diagnostico}",
+                "No se pudo leer la clave del contexto RLS: solo se firma si el proceso conserva una clave anterior vigente. {CodigoError} {Diagnostico}",
                 "ContextoRls.LecturaClaveFallida", CaeManager.Application.Common.DiagnosticoExcepcion.Describir(ex));
             return HealthCheckResult.Degraded("No se pudo leer la clave del contexto RLS.");
         }

@@ -37,9 +37,10 @@ public record DashboardEjecutivoDto(
     decimal? FacturacionEstimadaMesActual,
     KpisBpoDto Bpo,
     /// <summary>
-    /// Aviso al operador (Horizonte 2.7): tenants cuyo gasto estimado de IA del período
-    /// supera el <c>PresupuestoMensualIaUsd</c> que tienen configurado — vacío si ninguno
-    /// tiene presupuesto configurado o si todos están dentro. No bloquea nada.
+    /// Aviso al operador (Horizonte 2.7): tenants cuyo gasto estimado de IA supera el
+    /// <c>PresupuestoMensualIaUsd</c> que tienen configurado en algún mes natural de los que toca el
+    /// período, contado entero — vacío si ninguno tiene presupuesto configurado o si todos están
+    /// dentro. No bloquea nada.
     /// </summary>
     IReadOnlyList<string> TenantsConPresupuestoIaExcedido);
 

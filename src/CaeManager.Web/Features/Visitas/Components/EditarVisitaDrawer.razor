@@ -26,8 +26,8 @@
                  HayCambios="() => HayCambiosSinGuardar" Guardando="_guardando" MensajeError="@_mensajeErrorFormulario"
                  HayErroresDeCampo="@(_erroresCampo.Count > 0)" OnGuardar="GuardarAsync"
                  TextoGuardar="@Textos["BotonGuardar"]" TextoCancelar="@Textos["BotonCancelar"]">
-    <div class="campo">
-        <label>@Textos["EtiquetaCentro"]</label>
+    <div class="campo" role="group" aria-labelledby="editar-visita-centro">
+        <label id="editar-visita-centro">@Textos["EtiquetaCentro"]</label>
         <p class="texto-vacio-seccion">@_centroNombre</p>
     </div>
 

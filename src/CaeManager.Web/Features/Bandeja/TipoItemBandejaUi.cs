@@ -1,5 +1,7 @@
 using CaeManager.Application.Bandeja.Queries.ObtenerBandejaAgrupada;
 using CaeManager.Application.Bandeja.Queries.ObtenerBandejaGestor;
+using CaeManager.Application.Reclamaciones;
+using CaeManager.Domain.Common;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Bandeja.Recursos;
 
@@ -126,11 +128,14 @@ public static class TipoItemBandejaUi
     /// ObtenerLoteReclamacionQuery); el resto de tipos (RevisionIa,
     /// RequisitoPendiente, visitas, detecciones, PlataformaPendiente) no son
     /// "algo que se le pide a alguien por correo", son otra clase de trabajo.
+    /// Si la fecha la adelanta un Centro, el envío sigue mirando la propia del documento
+    /// (<see cref="VentanaReclamacion"/>): fuera de esa ventana no se ofrece lo que dejaría fuera.
     /// </summary>
     public static bool EsReclamable(ItemBandejaDto item) =>
         item.Tipo is TipoItemBandeja.Faltante or TipoItemBandeja.Vencido or TipoItemBandeja.Urgente
         && item.TrabajadorId is not null
-        && item.TipoDocumentoId is not null;
+        && item.TipoDocumentoId is not null
+        && (item.Adelanto is null || VentanaReclamacion.EsReclamable(item.Adelanto.FechaDelDocumento, DiaDeNegocio.Hoy()));
 
     /// <summary>
     /// «Bloquea acceso» solo cuando de verdad bloquea.

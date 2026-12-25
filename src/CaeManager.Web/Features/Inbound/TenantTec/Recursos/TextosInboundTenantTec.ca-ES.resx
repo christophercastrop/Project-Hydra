@@ -162,8 +162,11 @@
   <data name="CrVacioTitulo" xml:space="preserve">
     <value>Encara no hi ha carnets</value>
   </data>
+  <data name="CrPorteriaComprueba" xml:space="preserve">
+    <value>Porteria comprova els documents a cada entrada.</value>
+  </data>
   <data name="CrValidoHasta" xml:space="preserve">
-    <value>Data límit del QR · {0}</value>
+    <value>Carnet vàlid fins al {0}</value>
   </data>
   <data name="DetALaVista" xml:space="preserve">
     <value>A la vista</value>
@@ -1228,6 +1231,12 @@
   <data name="AcVacioTexto" xml:space="preserve">
     <value>Tots els teus Treballadors ja estan assignats a aquest contracte, o encara no n&apos;has donat d&apos;alta cap.</value>
   </data>
+  <data name="AcLimiteEmpresa" xml:space="preserve">
+    <value>No s'ha assignat ningú: se supera el límit de Treballadors de la teva empresa en aquest contracte, que compta també els d'una subcontractista que no hi figura. Treu-ne algun de la selecció o retira abans una assignació.</value>
+  </data>
+  <data name="AcLimiteSubcontratista" xml:space="preserve">
+    <value>No s'ha assignat ningú: se supera el límit de Treballadors d'una subcontractista en aquest contracte. Treu algun dels seus de la selecció o retira abans una assignació.</value>
+  </data>
   <data name="AcErrorTitulo" xml:space="preserve">
     <value>Incidència en assignar els Treballadors</value>
   </data>
@@ -1511,4 +1520,14 @@
   <data name="ReqQuitarBusqueda" xml:space="preserve"><value>Treu la cerca</value></data>
   <data name="ReqQuitarFiltro" xml:space="preserve"><value>Treu el filtre: {0}</value></data>
   <data name="SbVencimientoAyuda" xml:space="preserve"><value>Si aquest tipus de document calcula el venciment a partir de l’emissió, s’aplica el calculat i no el que escriguis aquí.</value></data>
+  <data name="CrPdfNombre" xml:space="preserve"><value>Carnet d'accés</value></data>
+  <data name="CrPdfAccesoHasta" xml:space="preserve"><value>Accés fins al</value></data>
+  <data name="CrPdfCentrosYFin" xml:space="preserve"><value>Centres i fi d'accés</value></data>
+  <data name="CrPdfVariosCentros" xml:space="preserve"><value>{0} Centres</value></data>
+  <data name="CrErrorNoCabeNombre" xml:space="preserve"><value>No s&apos;ha generat el carnet perquè el nom de la persona no cap a la targeta. Revisa&apos;l i, si és correcte, avisa qui gestiona el centre.</value></data>
+  <data name="CrValidoSiDescargas" xml:space="preserve"><value>Si el descarregues avui, val fins al {0}</value></data>
+  <data name="CrPdfEmpresaContratista" xml:space="preserve"><value>Empresa contractista</value></data>
+  <data name="CrPdfLlevaDocumento" xml:space="preserve"><value>Porta sempre el teu document d'identitat.</value></data>
+  <data name="CrPdfPie" xml:space="preserve"><value>Emès el {0}. L'estat es comprova a TALVEG en escanejar. Si el perds, avisa la teva empresa.</value></data>
+  <data name="CrPdfRecortar" xml:space="preserve"><value>Imprimeix al 100 %, retalla les dues cares i enganxa-les pel darrere.</value></data>
 </root>

@@ -94,8 +94,15 @@ public static class DiaDeNegocio
     /// hora en España son a las 02:00/03:00, nunca a medianoche, así que la
     /// medianoche local existe siempre y no es ambigua.
     /// </summary>
-    public static DateTime InicioEnUtc(DateOnly dia) =>
-        TimeZoneInfo.ConvertTimeToUtc(dia.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified), Zona);
+    public static DateTime InicioEnUtc(DateOnly dia) => EnUtc(dia, TimeOnly.MinValue);
+
+    /// <summary>
+    /// El instante UTC en que son las <paramref name="hora"/> de Madrid del día <paramref name="dia"/>. En un cambio de
+    /// hora no es <c>InicioEnUtc(dia)</c> más la hora: ese día dura 23 o 25 horas. No sirve para una hora entre las 02:00 y
+    /// las 03:00, que el día del cambio no existe (lanza) o se repite.
+    /// </summary>
+    public static DateTime EnUtc(DateOnly dia, TimeOnly hora) =>
+        TimeZoneInfo.ConvertTimeToUtc(dia.ToDateTime(hora, DateTimeKind.Unspecified), Zona);
 
     /// <summary>
     /// Fija el reloj de <see cref="Hoy()"/> para el flujo asíncrono actual y sus

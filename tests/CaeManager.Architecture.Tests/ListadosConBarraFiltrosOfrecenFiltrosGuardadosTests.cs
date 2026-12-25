@@ -9,7 +9,7 @@ namespace CaeManager.Architecture.Tests;
 /// Todo listado que monta <c>BarraFiltros</c> ofrece filtros guardados: le pasa la lista
 /// (<c>FiltrosGuardados</c>), «Guardar filtro» (<c>OnGuardarFiltro</c>) y el gesto de aplicar uno
 /// (<c>OnAplicarFiltroGuardado</c>). Hasta el cierre de listados N1 solo lo hacían Trabajadores,
-/// Clientes empresariales y Documentos; ahora son diez, y los siete nuevos lo hacen con la pieza
+/// Clientes empresariales y Documentos; ahora son quince, y doce lo hacen con la pieza
 /// compartida <c>FiltrosGuardadosDeListado</c> y una lista blanca <c>ParametrosDeVista</c>.
 ///
 /// <para>
@@ -34,7 +34,7 @@ public class ListadosConBarraFiltrosOfrecenFiltrosGuardadosTests
         CarpetaDeFeatures + "Inbound/Validacion/Pages/DocumentosPorValidar.razor"
     ];
 
-    /// <summary>Los doce que ya los tienen: control positivo de que el recorrido ve lo que dice ver.</summary>
+    /// <summary>Los catorce que ya los tienen: control positivo de que el recorrido ve lo que dice ver.</summary>
     private static readonly string[] ListadosConocidos =
     [
         CarpetaDeFeatures + "Centros/Pages/Centros.razor",
@@ -42,6 +42,7 @@ public class ListadosConBarraFiltrosOfrecenFiltrosGuardadosTests
         CarpetaDeFeatures + "Documentos/Pages/Documentos.razor",
         CarpetaDeFeatures + "Empresas/Pages/Empresas.razor",
         CarpetaDeFeatures + "Gestiones/Pages/Gestiones.razor",
+        CarpetaDeFeatures + "Gestiones/Pages/GestionesAutomaticas.razor",
         CarpetaDeFeatures + "Incidencias/Pages/Incidencias.razor",
         CarpetaDeFeatures + "Usuarios/Pages/Usuarios.razor",
         CarpetaDeFeatures + "Delegaciones/Pages/Delegaciones.razor",
@@ -52,12 +53,13 @@ public class ListadosConBarraFiltrosOfrecenFiltrosGuardadosTests
         CarpetaDeFeatures + "Visitas/Pages/Visitas.razor",
     ];
 
-    /// <summary>Los ocho que usan la pieza compartida.</summary>
+    /// <summary>Los doce que usan la pieza compartida.</summary>
     private static readonly string[] ListadosConLaPiezaCompartida =
     [
         CarpetaDeFeatures + "Centros/Pages/Centros.razor",
         CarpetaDeFeatures + "Empresas/Pages/Empresas.razor",
         CarpetaDeFeatures + "Gestiones/Pages/Gestiones.razor",
+        CarpetaDeFeatures + "Gestiones/Pages/GestionesAutomaticas.razor",
         CarpetaDeFeatures + "Incidencias/Pages/Incidencias.razor",
         CarpetaDeFeatures + "Usuarios/Pages/Usuarios.razor",
         CarpetaDeFeatures + "Delegaciones/Pages/Delegaciones.razor",
@@ -96,7 +98,7 @@ public class ListadosConBarraFiltrosOfrecenFiltrosGuardadosTests
         select $"{fichero.Key}: <BarraFiltros> sin {atributo}=";
 
     [Fact]
-    public void El_recorrido_ve_los_diez_listados_con_barra_de_filtros()
+    public void El_recorrido_ve_los_catorce_listados_con_barra_de_filtros()
     {
         var barras = BarrasPorFichero();
 
@@ -134,7 +136,7 @@ public class ListadosConBarraFiltrosOfrecenFiltrosGuardadosTests
     }
 
     [Fact]
-    public void Los_ocho_listados_de_la_pieza_compartida_declaran_su_lista_blanca_y_se_la_pasan()
+    public void Los_doce_listados_de_la_pieza_compartida_declaran_su_lista_blanca_y_se_la_pasan()
     {
         var piezas = Aperturas("FiltrosGuardadosDeListado");
 

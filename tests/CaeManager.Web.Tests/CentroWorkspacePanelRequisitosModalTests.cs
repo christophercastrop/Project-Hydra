@@ -344,8 +344,8 @@ public class CentroWorkspacePanelRequisitosModalTests : BunitContext
             Propio(RlcId, "RLC (TC1)", AmbitoAplicacion.Empresa, meses: 1));
 
         var metas = cut.FindAll(".requisitos-fila").ToDictionary(Nombre, f => f.QuerySelector(".requisitos-meta")!.TextContent.Trim());
-        metas["Seguro de responsabilidad civil"].Should().Be("Renovación cada 12 meses · Tolerancia tras vencer: 10 día(s), fijada en este Centro · Bloquea el acceso");
-        metas["RLC (TC1)"].Should().Be("Renovación cada mes");
+        metas["Seguro de responsabilidad civil"].Should().Be("Renovación al menos cada 12 meses · Tolerancia tras vencer: 10 día(s), fijada en este Centro · Bloquea el acceso");
+        metas["RLC (TC1)"].Should().Be("Renovación al menos cada mes");
     }
 
     [Fact]
@@ -436,7 +436,7 @@ public class CentroWorkspacePanelRequisitosModalTests : BunitContext
         envio.ToleranciaDias.Should().Be(10);
         _avisos.Should().ContainSingle().Which.Should().Be((EntidadWorkspace.Centro, envio.CentroId));
         cut.WaitForAssertion(() => cut.FindAll(".requisitos-edicion").Should().BeEmpty("al guardar se cierra el panel"));
-        cut.WaitForAssertion(() => cut.Find(".requisitos-meta").TextContent.Should().Contain("Renovación cada 12 meses"));
+        cut.WaitForAssertion(() => cut.Find(".requisitos-meta").TextContent.Should().Contain("Renovación al menos cada 12 meses"));
     }
 
     [Fact]

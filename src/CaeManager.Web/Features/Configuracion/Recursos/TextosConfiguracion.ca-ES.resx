@@ -265,13 +265,13 @@
     <value>Llindars d'alerta</value>
   </data>
   <data name="UmbralesDescripcion" xml:space="preserve">
-    <value>Dies restants fins al venciment a partir dels quals un document passa a "Pròxim" o "Urgent". Correspon a la secció "Umbrales de alerta" del full Parametros de l'Excel original.</value>
+    <value>Dies restants fins al venciment a partir dels quals un document passa a «Per vèncer» i, més a prop de la data, a l'avís urgent. Correspon a la secció "Umbrales de alerta" del full Parametros de l'Excel original.</value>
   </data>
   <data name="UmbralProximoEtiqueta" xml:space="preserve">
-    <value>Llindar pròxim (dies)</value>
+    <value>Avís de «Per vèncer» (dies)</value>
   </data>
   <data name="UmbralUrgenteEtiqueta" xml:space="preserve">
-    <value>Llindar urgent (dies)</value>
+    <value>Avís urgent (dies)</value>
   </data>
   <data name="BotonGuardarCambios" xml:space="preserve">
     <value>Desar els canvis</value>
@@ -307,7 +307,7 @@
     <value>Pressupost d'IA</value>
   </data>
   <data name="PresupuestoDescripcion" xml:space="preserve">
-    <value>Límit flexible (no blocant) de despesa estimada en IA documental per mes natural. Superar-lo no atura ni degrada res: només activa un avís al Dashboard Executiu perquè l'operador el vegi abans que aparegui a la factura. Deixa'l en blanc per desactivar l'avís.</value>
+    <value>Límit flexible (no blocant) de despesa estimada en IA documental per mes natural. Superar-lo no atura ni degrada res: només activa un avís al Dashboard Executiu perquè el vegis abans que aparegui a la factura. Deixa'l en blanc per desactivar l'avís.</value>
   </data>
   <data name="PresupuestoMensualEtiqueta" xml:space="preserve">
     <value>Pressupost mensual (USD)</value>

@@ -540,13 +540,6 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private Task RecargarSiMismaAperturaAsync(int apertura) =>
         apertura == _aperturaVigente ? CargarDetalleAsync() : Task.CompletedTask;
 
-    /// <summary>El callback lleva la apertura del momento en que se pinta, no la del momento en que el hijo lo invoca.</summary>
-    private EventCallback RecargaDeEstaApertura()
-    {
-        var apertura = _aperturaVigente;
-        return EventCallback.Factory.Create(this, () => RecargarSiMismaAperturaAsync(apertura));
-    }
-
     /// <summary>
     /// El recordatorio propuesto es de una versión de la conversación que el hilo no enseña: se vuelve a leer sin desmontar lo que se esté
     /// escribiendo. Con otra apertura, nada.
@@ -1042,7 +1035,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     {
         var hayMensajes = _hayMensajesSinRevisar;
         _hayMensajesSinRevisar = false;
-        await CargarListaAsync();
+        await LeerListaAsync(deFondo: true);
         // Refresco ligero: NO pasa por SeleccionarConversacionAsync para no perder lo que el Gestor CAE esté escribiendo a mitad
         // de una respuesta cuando llega un mensaje nuevo.
         if (hayMensajes) await RevisarHiloAbiertoAsync();
@@ -1502,7 +1495,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         return Task.CompletedTask;
     }
 
-    /// <summary>Como <see cref="RecargaDeEstaApertura"/>: lleva la apertura del momento en que se pinta el componente.</summary>
+    /// <summary>Como <see cref="RelecturaDeEstaApertura"/>: lleva la apertura del momento en que se pinta el componente.</summary>
     private EventCallback<RechazoDeAcceso> RechazoEnEstaApertura()
     {
         var apertura = _aperturaVigente;
@@ -1571,13 +1564,28 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             await CargarListaAsync();
     }
 
-    private async Task CargarBuzonPersonalAsync()
+    /// <summary>La consulta de la lista que está pintada: una relectura de fondo de esa misma consulta se hace en el sitio.</summary>
+    private ObtenerConversacionesQuery? _listaPintada;
+    private bool _buzonPersonalPintado;
+
+    /// <summary>La última relectura de fondo falló: la lista anterior sigue a la vista y puede faltar lo más reciente.</summary>
+    private bool _listaSinActualizar;
+
+    private Task CargarBuzonPersonalAsync() => LeerBuzonPersonalAsync(deFondo: false);
+
+    private async Task LeerBuzonPersonalAsync(bool deFondo)
     {
         if (_ciclo.IsCancellationRequested) return;
+        // En el sitio solo con la lista ya a la vista: sin esqueleto, y si falla no se retira.
+        var enSitio = deFondo && !_cargandoLista && !_errorCargaLista && _buzonPersonalPintado;
         var carga = ++_cargaListaVigente;
-        _cargandoLista = true;
-        _errorCargaLista = false;
-        StateHasChanged();
+        if (!enSitio)
+        {
+            _cargandoLista = true;
+            _errorCargaLista = false;
+            _listaSinActualizar = false;
+            StateHasChanged();
+        }
 
         try
         {
@@ -1585,6 +1593,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             if (carga != _cargaListaVigente) return;
 
             _mensajesBuzonPersonal = mensajes.Where(m => !_cerradasDelBuzonPersonal.Contains(m.ConversacionId)).ToList();
+            _buzonPersonalPintado = true;
+            _listaSinActualizar = false;
         }
         catch (OperationCanceledException)
         {
@@ -1597,7 +1607,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 DiagnosticoExcepcion.Describir(ex));
             if (carga != _cargaListaVigente) return;
 
-            _errorCargaLista = true;
+            if (enSitio) _listaSinActualizar = true;
+            else _errorCargaLista = true;
         }
         finally
         {
@@ -1609,34 +1620,54 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
     }
 
-    private async Task CargarListaAsync()
+    private Task CargarListaAsync() => LeerListaAsync(deFondo: false);
+
+    /// <param name="deFondo">La pide la página sola (aviso de tiempo real o refresco de plazos), no la persona.</param>
+    private async Task LeerListaAsync(bool deFondo)
     {
         // En «Mi buzón personal» la lista de la vista es el buzón: un aviso de tiempo real, un reintento o una acción sobre un
         // hilo abierto desde el buzón no puede cargar la lista de Clientes, que además dejaría de ser vigente la carga del buzón en
         // vuelo y apagaría su indicador con el buzón vacío (inventario de la revisión Codex r6 de la #2167).
         if (_vista == "personal")
         {
-            await CargarBuzonPersonalAsync();
+            await LeerBuzonPersonalAsync(deFondo);
             return;
         }
 
         if (_ciclo.IsCancellationRequested) return;
+        var consulta = ConsultaLista(_vistaLista, _canalFiltro, _pagina, TamanoPaginaBandeja);
+        // Con los mismos filtros y página que lo pintado, la relectura de fondo no enseña el esqueleto ni vacía las cifras.
+        var enSitio = deFondo && !_cargandoLista && !_errorCargaLista && _listaPintada == consulta;
         var carga = ++_cargaListaVigente;
-        _cargandoLista = true;
-        _errorCargaLista = false;
-        _recuentosCanal = new int?[3];
-        StateHasChanged();
+        if (!enSitio)
+        {
+            _cargandoLista = true;
+            _errorCargaLista = false;
+            _listaSinActualizar = false;
+            _recuentosCanal = new int?[3];
+            StateHasChanged();
+        }
 
         try
         {
             // Los filtros de la consulta que se envía, no los de cuando vuelve: «sin filtros» es una propiedad de esta carga.
             var sinFiltrosAlPedir = !HayFiltrosActivos;
-            var resultado = await Mediator.Send(ConsultaLista(_vistaLista, _canalFiltro, _pagina, TamanoPaginaBandeja), _ciclo.Token);
+            var resultado = await Mediator.Send(consulta, _ciclo.Token);
 
             // Guarda de carga vigente: si mientras esta consulta viajaba se
             // pidió otra —otro filtro, otra página, la otra vista—, lo que
             // vuelve aquí ya no es la lista que el gestor está mirando.
             if (carga != _cargaListaVigente) return;
+
+            // La página pedida ya no existe (se cerraron o reasignaron filas): se pide la última que sí, una sola vez.
+            if (resultado.Elementos.Count == 0 && resultado.TotalElementos > 0 && _pagina > 1)
+            {
+                consulta = consulta with { Pagina = (resultado.TotalElementos + consulta.TamanoPagina - 1) / consulta.TamanoPagina };
+                resultado = await Mediator.Send(consulta, _ciclo.Token);
+                if (carga != _cargaListaVigente) return;
+                // La página mirada solo cambia con la respuesta en la mano: si la petición falla, sigue la que hay a la vista.
+                _pagina = consulta.Pagina;
+            }
 
             // Solo con la lista vacía y sin ningún filtro: «Sin buzones conectados» (L-15). Se resuelve antes de pintar el resultado
             // para que la lista no pase por un «No quedan conversaciones» que luego se corrige.
@@ -1651,6 +1682,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             _conversaciones = SinCerradas(resultado.Elementos, carga);
             _totalConversaciones = resultado.TotalElementos - (resultado.Elementos.Count - _conversaciones.Count);
             _cargaListaAplicada = carga;
+            _listaPintada = consulta;
+            _listaSinActualizar = false;
         }
         catch (OperationCanceledException)
         {
@@ -1665,7 +1698,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 DiagnosticoExcepcion.Describir(ex));
             if (carga != _cargaListaVigente) return;
 
-            _errorCargaLista = true;
+            if (enSitio) _listaSinActualizar = true;
+            else _errorCargaLista = true;
         }
         finally
         {
@@ -1678,7 +1712,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
         // La lista ya se ve: las cifras (chips de canal y, con el panel abierto, las del selector de vistas) se piden después y no se
         // esperan aquí; un fallo suyo no tumba la lista.
-        if (carga == _cargaListaVigente && !_errorCargaLista) _ = CargarRecuentosTrasListaAsync(carga);
+        if (carga == _cargaListaVigente && !_errorCargaLista && !_listaSinActualizar) _ = CargarRecuentosTrasListaAsync(carga);
     }
 
     /// <summary>
@@ -1715,7 +1749,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
         return new ObtenerConversacionesQuery(
             Intencion: Enum.TryParse<IntencionCae>(_intencionFiltro, out var intencion) ? intencion : null,
-            Estado: string.IsNullOrEmpty(_estadoFiltro) ? null : Enum.Parse<EstadoConversacion>(_estadoFiltro),
+            // Llega de la URL sin validar: un valor que no es un estado no filtra (la consulta se construye fuera del try).
+            Estado: Enum.TryParse<EstadoConversacion>(_estadoFiltro, out var estado) ? estado : null,
             Anio: anio,
             Mes: mes,
             ClienteId: Guid.TryParse(_clienteIdFiltro, out var clienteId) ? clienteId : null,
@@ -2187,12 +2222,13 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         {
             if (!await _ambitoConversacion.ConfirmarAbandonoAsync() || _ciclo.IsCancellationRequested) return;
             var vigencia = CapturarVigencia();
-            _pagina++;
+            var paginaPedida = ++_pagina;
             // Un refresco de fondo no invalida esta carga: lo que cuenta es que la lista aplicada
             // sea posterior a la petición y que el Gestor CAE no haya navegado a otra conversación
             // (ni reabierto la misma: comparar el id dejaba pasar A→B→A).
             var cargada = await RecargarListaFrescaAsync();
-            if (cargada && MismaApertura(vigencia) && _conversaciones.FirstOrDefault() is { } siguiente)
+            // Si esa página ya no existe, la carga vuelve a una anterior: su primera fila no es la siguiente conversación.
+            if (cargada && _pagina == paginaPedida && MismaApertura(vigencia) && _conversaciones.FirstOrDefault() is { } siguiente)
                 await SeleccionarConversacionAsync(siguiente.Id);
         }
     }
@@ -2594,24 +2630,23 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private static readonly IComparer<Guid> OrdenUuidPostgres = Comparer<Guid>.Create(UltimoMensajeEntrante.CompararComoPostgres);
 
     /// <summary>
-    /// Mensaje que contestaría una sugerencia: el último entrante del hilo abierto, con el mismo desempate que el servidor
+    /// Mensaje que contestaría una sugerencia: el último entrante no automático del hilo abierto, con el mismo desempate que el servidor
     /// (<see cref="UltimoMensajeEntrante"/>): a igual FechaUtc, el Id mayor en orden de uuid de PostgreSQL.
     /// </summary>
     private Guid? UltimoMensajeEntranteId => _detalle?.Mensajes
-        .Where(m => m.Direccion == DireccionMensaje.Entrante)
+        .Where(m => m.Direccion == DireccionMensaje.Entrante && !m.EsAutomatico)
         .OrderByDescending(m => m.FechaUtc)
         .ThenByDescending(m => m.Id, OrdenUuidPostgres)
         .Select(m => (Guid?)m.Id)
         .FirstOrDefault();
 
     /// <summary>
-    /// Se ofrece pedir una sugerencia si la conversación sigue viva y su último mensaje es del contacto. Es la misma regla que
-    /// aplica GenerarRespuestaSugeridaCommand (que además ignora los mensajes automáticos, que este DTO no distingue): aquí
-    /// solo decide si se muestra el botón; el servidor decide en firme.
+    /// Se ofrece pedir una sugerencia si la conversación sigue viva y su último mensaje no automático es del contacto. Es la
+    /// misma regla que aplica GenerarRespuestaSugeridaCommand: aquí solo decide si se muestra el botón; el servidor decide en firme.
     /// </summary>
     private bool PuedeSugerirRespuesta =>
         _detalle is { Estado: not (EstadoConversacion.Resuelta or EstadoConversacion.Cerrada) } detalle
-        && detalle.Mensajes.OrderByDescending(m => m.FechaUtc).FirstOrDefault()?.Direccion == DireccionMensaje.Entrante;
+        && detalle.Mensajes.Where(m => !m.EsAutomatico).OrderByDescending(m => m.FechaUtc).FirstOrDefault()?.Direccion == DireccionMensaje.Entrante;
 
     /// <summary>«Insertar para revisar»: el texto va al redactor y no se envía nada. Si ya había algo, el panel ha preguntado antes.</summary>
     private Task InsertarSugerenciaAsync(RespuestaSugeridaPanel.SugerenciaDeLaSeleccion aviso)
@@ -3045,7 +3080,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             if (!await AsegurarSugerenciaRevisadaAsync(conversacionId, enviado.Texto)) return;
 
             var resultado = await Mediator.Send(new MigrarConversacionACorreoCommand(
-                conversacionId, enviado.EmailFallback!.Trim(), enviado.Texto, sugerenciaDeVega), _ciclo.Token);
+                conversacionId, enviado.EmailFallback!.Trim(), VariablesPlantillaRespuesta.TextoPlanoAHtml(enviado.Texto), sugerenciaDeVega), _ciclo.Token);
             if (resultado.EsFallido)
             {
                 await RechazarAsync(resultado.Error, enviado.Vigencia);
@@ -3938,7 +3973,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         try
         {
             var resultado = await Mediator.Send(new EnviarMensajeNuevoCommand(
-                _conexionRedactarId.Value, destinatarios, _redactarAsunto, _redactarCuerpo), _ciclo.Token);
+                _conexionRedactarId.Value, destinatarios, _redactarAsunto, VariablesPlantillaRespuesta.TextoPlanoAHtml(_redactarCuerpo)), _ciclo.Token);
 
             if (resultado.EsFallido)
             {

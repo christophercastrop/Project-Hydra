@@ -69,7 +69,8 @@ public class ExtraccionIaCache : EntidadConTenant
     /// rastro en el historial.
     /// </summary>
     // 2026-12-24: el prompt estructurado pide el empleador del trabajador, aparte de la empresa que emite el documento.
-    public const string VersionPipelineActual = "2026-12-24";
+    // 2026-12-25: las páginas en las que no se encuentra texto cuentan como sin leer y un documento sin texto no se estructura.
+    public const string VersionPipelineActual = "2026-12-25";
 
     public string HashSha256 { get; private set; } = string.Empty;
 

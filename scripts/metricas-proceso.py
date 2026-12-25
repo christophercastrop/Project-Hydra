@@ -347,7 +347,7 @@ def metricas_de_ci(args, ramas_lote):
     if lote[1]:
         txt += f"; lote: {lote[0]} rojos en {lote[1]} runs de {lote[2]} ramas"
     f4 = fila("M4", "Rojos de CI por PR", txt, "INSTRUMENTO",
-              ventana + "; no ve rojos locales previos al push ni un rojo seguido de un re-run verde (gh da la conclusión final)",
+              ventana + "; no ve rojos locales previos al push ni un rojo seguido de un re-run verde (gh da la conclusión final); desde 2026-12-24 cuenta también los runs de PR en borrador, en rojo a propósito",
               round(100 * ramas[0] / ramas[1], 1) if ramas[1] else None)
     pu_f, pu_n = por_evento.get("push", (0, 0))
     runs_main = [r for r in runs if r["event"] == "push" and r["headBranch"] == "main"]

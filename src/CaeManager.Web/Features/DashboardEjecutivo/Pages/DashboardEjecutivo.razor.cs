@@ -424,7 +424,7 @@ public partial class DashboardEjecutivo : CaeManager.Web.Components.PaginaIntera
         CatalogoKpis.IncidenciasAbiertas => _valores!.IncidenciasAbiertas.ToString(),
         CatalogoKpis.TiempoMedioResolucionIncidencias => _valores!.TiempoMedioResolucionIncidenciasDias is { } d ? Textos["ValorDiasMedios", d].Value : "—",
         CatalogoKpis.ConfianzaMediaIa => _valores!.ConfianzaMediaIa is { } c ? $"{c:F0}%" : "—",
-        CatalogoKpis.CosteMesActualIa => $"{_valores!.CosteIaMesActual:F2} €",
+        CatalogoKpis.CosteMesActualIa => $"{_valores!.CosteIaMesActual:F2} USD",
         CatalogoKpis.TiempoMedioProcesamientoIa => _valores!.TiempoMedioProcesamientoIaMs is { } t ? $"{t:F0} ms" : "—",
         CatalogoKpis.FacturacionEstimadaMesActual => ValorFacturacion,
         CatalogoKpis.PalancaIa => PorcentajePalancaIa is { } pi ? $"{pi}%" : "—",
@@ -445,7 +445,7 @@ public partial class DashboardEjecutivo : CaeManager.Web.Components.PaginaIntera
         // el único portador del significado (02 § 8).
         CatalogoKpis.FalsosAvisos when PorcentajeFalsosAvisos is { } fa => TonoPorcentaje(100 - fa),
         // Aviso al operador (Horizonte 2.7): límite blando de gasto en IA por
-        // tenant, superado — ver ParametroSistema.PresupuestoMensualIaUsd.
+        // tenant, superado en algún mes natural — ver ParametroSistema.PresupuestoMensualIaUsd.
         // No bloquea nada, solo cambia el semáforo de la tile a rojo.
         CatalogoKpis.CosteMesActualIa when TenantsConPresupuestoIaExcedido.Count > 0 => TonoBadge.Peligro,
         _ => TonoBadge.Neutro
@@ -477,7 +477,7 @@ public partial class DashboardEjecutivo : CaeManager.Web.Components.PaginaIntera
     /// <summary>
     /// El indicador no tiene todavía con qué medirse: ninguna lectura de IA en el periodo, ninguna sugerencia resuelta o
     /// ninguna visita con antelación medida. Es la misma condición que hoy pinta «—» en <see cref="ValorTile"/>; no se
-    /// recalcula nada. «Coste IA del mes» queda fuera a propósito: 0,00 € es una suma real (ningún gasto), no una ausencia.
+    /// recalcula nada. «Coste IA del mes» queda fuera a propósito: 0,00 USD es una suma real (ningún gasto), no una ausencia.
     /// </summary>
     private bool TileSinMedir(string codigo) => codigo switch
     {
@@ -502,7 +502,7 @@ public partial class DashboardEjecutivo : CaeManager.Web.Components.PaginaIntera
         _ => TonoBadge.Peligro
     };
 
-    /// <summary>Tenants (de entre los que este operador ve en el fan-out) cuyo gasto de IA del período supera su presupuesto mensual configurado — vacío si ninguno tiene presupuesto configurado o si todos están dentro.</summary>
+    /// <summary>Tenants (de entre los que este operador ve en el fan-out) cuyo gasto de IA supera su presupuesto mensual configurado en algún mes natural de los que toca el período — vacío si ninguno tiene presupuesto configurado o si todos están dentro.</summary>
     private IReadOnlyList<string> TenantsConPresupuestoIaExcedido => _valores?.TenantsConPresupuestoIaExcedido ?? [];
 
     /// <summary>

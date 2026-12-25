@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.CambiarSuspensionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CerrarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EliminarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.InvitarAlAltaTec;
@@ -21,8 +22,8 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 
 /// <summary>
 /// Detalle de un contrato de acceso (tarjeta 11 de Inbound). Una lectura (<see cref="ObtenerContratoAccesoPorIdQuery"/>) y las
-/// acciones de B-05 permiten editar fin y notas, renovar, fijar condiciones, finalizar, eliminar, vincular con la Empresa
-/// contratista e invitarla al alta. Cada acción lleva la <c>Version</c> leída para detectar cambios concurrentes.
+/// acciones de B-05 permiten editar fin y notas, renovar, fijar condiciones, suspender, reanudar, finalizar, eliminar, vincular
+/// con la Empresa contratista e invitarla al alta. Cada acción lleva la <c>Version</c> leída para detectar cambios concurrentes.
 /// Los botones se ofrecen según el estado efectivo del contrato. La autoridad es la de cada Command.
 /// </summary>
 public partial class ContratoAccesoDetalle
@@ -32,6 +33,8 @@ public partial class ContratoAccesoDetalle
         Ninguna,
         Invitar,
         Finalizar,
+        Suspender,
+        Reanudar,
         Eliminar,
     }
 
@@ -65,14 +68,7 @@ public partial class ContratoAccesoDetalle
     private int _revisionTrabajadores;
     private int Pendientes => _asignaciones?.Count(a => a.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar) ?? 0;
     private int Rechazadas => _asignaciones?.Count(a => a.Estado == EstadoAsignacionTrabajadorContrato.Rechazada) ?? 0;
-    private string TotalConfirmadas
-    {
-        get
-        {
-            var confirmadas = _asignaciones?.Count(a => a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada) ?? 0;
-            return _fila?.Contrato.CupoTrabajadores is { } cupo ? Textos["AsigDe", confirmadas, cupo].Value : confirmadas.ToString();
-        }
-    }
+    private int TotalConfirmadas => _asignaciones?.Count(a => a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada) ?? 0;
     private readonly SerieDeLecturas _serie = new();
     private int _lecturaFicha;
     private string? _horaAsignaciones;
@@ -89,6 +85,7 @@ public partial class ContratoAccesoDetalle
     private bool _envioSinEstado;
     private bool _editandoCondiciones;
     private bool _editandoFinYNotas;
+    private bool _dandoDeAlta;
     private bool _editarYaAbierto;
     private AccionContrato _accion = AccionContrato.Ninguna;
     private PanelParticipacionesContrato? _participaciones;
@@ -112,7 +109,7 @@ public partial class ContratoAccesoDetalle
 
     private EstadoContratoAcceso? Estado => _fila?.Contrato.Estado;
 
-    private bool DialogoCabeceraAbierto => _accion != AccionContrato.Ninguna || _renovando || _vinculando || _editandoCondiciones || _editandoFinYNotas;
+    private bool DialogoCabeceraAbierto => _accion != AccionContrato.Ninguna || _renovando || _vinculando || _editandoCondiciones || _editandoFinYNotas || _dandoDeAlta;
     private bool PuedeAbrirDialogo => !DialogoCabeceraAbierto && _participaciones?.DialogoAbierto != true && _actividades?.DialogoAbierto != true;
 
     private bool Vinculado => _fila?.Contrato.Vinculado == true;
@@ -145,6 +142,37 @@ public partial class ContratoAccesoDetalle
 
     // Finalizar desde Activo o Suspendido y con el contrato ya empezado (el cierre no puede ser anterior al inicio): ContratoAccesoUi.PuedeFinalizar.
     private bool PuedeFinalizar => _fila is { } f && ContratoAccesoUi.PuedeFinalizar(f.Contrato.Estado, f.Contrato.FechaInicio, DiaDeNegocio.Hoy());
+
+    private bool PuedeSuspender => _puedeEscribir && _fila is { } f && ContratoAccesoUi.PuedeSuspender(f.Contrato);
+
+    private bool PuedeReanudar => _puedeEscribir && _fila is { } f && ContratoAccesoUi.PuedeReanudar(f.Contrato);
+
+    // Tras un cambio simultáneo la ficha se relee con el diálogo abierto: si el contrato ya no admite la acción, no se confirma.
+    private bool AccionDisponible => _accion switch
+    {
+        AccionContrato.Suspender => PuedeSuspender,
+        AccionContrato.Reanudar => PuedeReanudar,
+        _ => true,
+    };
+
+    // Un Finalizado no se reabre: se da de alta otro con la misma Empresa contratista y el mismo Centro ya elegidos.
+    private bool PuedeDarDeAltaDeNuevo => _puedeEscribir && _fila is { } f && f.Contrato.Estado == EstadoContratoAcceso.Finalizado;
+
+    private Task AbrirContratoNuevoAsync(Guid contratoId)
+    {
+        _dandoDeAlta = false;
+        ToastService.Mostrar(Textos["ToastAlta"], TonoToast.Exito);
+        Navegacion.NavigateTo($"/inbound/contratos/{contratoId}");
+        return Task.CompletedTask;
+    }
+
+    private Task ContratosNuevosAsync(int cantidad)
+    {
+        _dandoDeAlta = false;
+        ToastService.Mostrar(Textos["ToastAltaAgrupada", cantidad], TonoToast.Exito);
+        Navegacion.NavigateTo("/inbound/contratos");
+        return Task.CompletedTask;
+    }
 
     // DN1 (DECISION_LOG): un contrato solo se elimina si está Cancelado o no ha empezado.
     private bool PuedeEliminar => _fila is { } f && ContratoAccesoUi.PuedeEliminar(f.Contrato.Estado, f.Contrato.FechaInicio, DiaDeNegocio.Hoy());
@@ -193,6 +221,8 @@ public partial class ContratoAccesoDetalle
     {
         AccionContrato.Invitar => BotonInvitacion,
         AccionContrato.Finalizar => Textos["FinalizarTitulo"],
+        AccionContrato.Suspender => Textos["BotonSuspender"],
+        AccionContrato.Reanudar => Textos["BotonReanudar"],
         _ => Textos["EliminarTitulo"],
     };
 
@@ -207,8 +237,63 @@ public partial class ContratoAccesoDetalle
                 // Un Suspendido ya no da acceso y finalizarlo no se lo devuelve (ContratoAcceso.Finalizar): no «deja» de darlo.
                 AccionContrato.Finalizar => Textos[Estado == EstadoContratoAcceso.Suspendido ? "FinalizarMensajeSuspendido" : "FinalizarMensaje",
                     empresa, ContratoAccesoUi.Fecha(DiaDeNegocio.Hoy())],
+                // Si el contrato ya no da acceso, no se anuncia una pérdida que no hay.
+                AccionContrato.Suspender => Textos[_fila?.Contrato is { } c && ContratoAccesoUi.DariaAcceso(c, DiaDeNegocio.Hoy())
+                    ? "SuspenderMensaje" : "SuspenderMensajeSinAcceso", empresa],
+                AccionContrato.Reanudar => MensajeReanudar(empresa),
                 _ => Textos["EliminarMensaje", empresa],
             };
+        }
+    }
+
+    // Reanudar devuelve el estado, no la vigencia, el vínculo ni la Participación: solo promete acceso si el contrato puede darlo.
+    private string MensajeReanudar(string empresa)
+    {
+        if (_fila?.Contrato is not { } contrato)
+            return Textos["ReanudarMensaje", empresa];
+        var hoy = DiaDeNegocio.Hoy();
+        if (!ContratoAccesoUi.PrincipalParticipa(contrato, contrato.FechaInicio > hoy ? contrato.FechaInicio : hoy))
+            return Textos["ReanudarMensajeSinParticipacion", empresa];
+        if (contrato.FechaFin is { } fin && fin < hoy)
+            return Textos[contrato.Vinculado ? "ReanudarMensajeVencido" : "ReanudarMensajeVencidoSinVincular", empresa, ContratoAccesoUi.Fecha(fin)];
+        if (!contrato.Vinculado)
+            return Textos["ReanudarMensajeSinVincular", empresa];
+        return contrato.FechaInicio > hoy
+            ? Textos["ReanudarMensajeSinEmpezar", empresa, ContratoAccesoUi.Fecha(contrato.FechaInicio)]
+            : Textos["ReanudarMensaje", empresa];
+    }
+
+    /// <summary>Lo que cambia y lo que no al suspender o reanudar, según lo que hacen hoy la portería, las credenciales y la lectura.</summary>
+    private IReadOnlyList<string> ConsecuenciasAccion
+    {
+        get
+        {
+            // Si tras releer la ficha la acción ya no procede, tampoco se describe lo que haría.
+            if (_accion is not (AccionContrato.Suspender or AccionContrato.Reanudar) || !AccionDisponible || _fila?.Contrato is not { } contrato)
+                return [];
+
+            var suspende = _accion == AccionContrato.Suspender;
+            var empresa = EmpresaDelContrato;
+            var hoy = DiaDeNegocio.Hoy();
+            var lista = new List<string>();
+            if (ContratoAccesoUi.EmpresasParticipantes(contrato) is > 1 and var participantes)
+                lista.Add(Textos["SuspensionAfectaAVarias", participantes]);
+            if (contrato.ContratoGeneralId is not null)
+                lista.Add(Textos[suspende ? "SuspenderDelGeneral" : "ReanudarDelGeneral", empresa]);
+            if (suspende)
+                lista.Add(Textos["SuspenderSalida"]);
+            if (contrato.Vinculado && suspende)
+                lista.Add(Textos["SuspenderCredenciales"]);
+            // La portería y la lectura de documentos exigen además vigencia del contrato y de la Participación.
+            if (ContratoAccesoUi.DariaAcceso(contrato, hoy))
+                lista.Add(Textos[suspende ? "SuspenderDocumentacion" : "ReanudarCredenciales"]);
+            if (suspende)
+                lista.Add(Textos["SuspenderFechaFin"]);
+            // Una Empresa contratista retirada ya no ve el contrato en su cuenta.
+            lista.Add(suspende && contrato.Vinculado && ContratoAccesoUi.PrincipalSigueEnElContrato(contrato, hoy)
+                ? Textos["SuspenderSinAvisoVinculada", empresa, Textos["EstadoSuspendido"].Value]
+                : Textos["SuspensionSinAviso", empresa]);
+            return lista;
         }
     }
 
@@ -216,6 +301,8 @@ public partial class ContratoAccesoDetalle
     {
         AccionContrato.Invitar => BotonInvitacion,
         AccionContrato.Finalizar => Textos["BotonFinalizar"],
+        AccionContrato.Suspender => Textos["BotonSuspender"],
+        AccionContrato.Reanudar => Textos["BotonReanudar"],
         _ => Textos["BotonEliminar"],
     };
 
@@ -263,6 +350,7 @@ public partial class ContratoAccesoDetalle
         _vinculando = false;
         _editandoCondiciones = false;
         _editandoFinYNotas = false;
+        _dandoDeAlta = false;
         _accion = AccionContrato.Ninguna;
         _enProgreso = false;
         _errorAccion = null;
@@ -630,7 +718,7 @@ public partial class ContratoAccesoDetalle
 
     private async Task ConfirmarAccionAsync()
     {
-        if (_enProgreso || _accion == AccionContrato.Ninguna || _fila is not { } fila || fila.Contrato.Id != Id)
+        if (_enProgreso || _accion == AccionContrato.Ninguna || !AccionDisponible || _fila is not { } fila || fila.Contrato.Id != Id)
             return;
 
         var contrato = fila.Contrato;
@@ -648,6 +736,10 @@ public partial class ContratoAccesoDetalle
             Result resultado = _accion switch
             {
                 AccionContrato.Finalizar => await Mediator.Send(new CerrarContratoAccesoCommand(contrato.Id, DiaDeNegocio.Hoy(), contrato.Version)),
+                AccionContrato.Suspender => await Mediator.Send(
+                    new CambiarSuspensionContratoAccesoCommand(contrato.Id, AccionSuspensionContrato.Suspender, contrato.Version)),
+                AccionContrato.Reanudar => await Mediator.Send(
+                    new CambiarSuspensionContratoAccesoCommand(contrato.Id, AccionSuspensionContrato.Reanudar, contrato.Version)),
                 _ => await Mediator.Send(new EliminarContratoAccesoCommand(contrato.Id, contrato.Version)),
             };
 
@@ -668,7 +760,12 @@ public partial class ContratoAccesoDetalle
                 return;
             }
 
-            ToastService.Mostrar(Textos["ToastFinalizado"], TonoToast.Exito);
+            ToastService.Mostrar(Textos[hecha switch
+            {
+                AccionContrato.Suspender => "ToastSuspendido",
+                AccionContrato.Reanudar => "ToastReanudado",
+                _ => "ToastFinalizado",
+            }], TonoToast.Exito);
             await CargarAsync();
         }
         catch (Exception)

@@ -172,15 +172,15 @@ public class Trabajador : EntidadBase
     {
         EmpresaId = empresaId;
         SubcontrataId = subcontrataId;
-        EstablecerNombre(nombre);
-        EstablecerApellidos(apellidos);
+        Nombre = NormalizarNombre(nombre);
+        Apellidos = NormalizarApellidos(apellidos);
         EstablecerAlias(alias);
         EstablecerDni(dni);
         FechaNacimiento = fechaNacimiento;
-        EstablecerEmail(email);
+        Email = NormalizarEmail(email);
         Observaciones = observaciones;
-        EstablecerTelefono(telefono);
-        EstablecerPuesto(puesto);
+        Telefono = NormalizarTelefono(telefono);
+        Puesto = NormalizarPuesto(puesto);
     }
 
     public static Trabajador DeEmpresa(
@@ -452,14 +452,21 @@ public class Trabajador : EntidadBase
             throw new InvalidOperationException(
                 "Este trabajador está anonimizado: sus datos personales se suprimieron y no pueden volver a introducirse.");
 
-        EstablecerNombre(nombre);
-        EstablecerApellidos(apellidos);
+        // Se valida todo antes de mutar: la importación omite la fila que lanza y guarda las demás, con este Trabajador ya cargado.
+        var nombreNormalizado = NormalizarNombre(nombre);
+        var apellidosNormalizados = NormalizarApellidos(apellidos);
+        var emailNormalizado = NormalizarEmail(email);
+        var telefonoNormalizado = NormalizarTelefono(telefono);
+        var puestoNormalizado = NormalizarPuesto(puesto);
+
+        Nombre = nombreNormalizado;
+        Apellidos = apellidosNormalizados;
         EstablecerAlias(alias);
         FechaNacimiento = fechaNacimiento;
-        EstablecerEmail(email);
+        Email = emailNormalizado;
         Observaciones = observaciones;
-        EstablecerTelefono(telefono);
-        EstablecerPuesto(puesto);
+        Telefono = telefonoNormalizado;
+        Puesto = puestoNormalizado;
     }
 
     /// <summary>
@@ -531,25 +538,21 @@ public class Trabajador : EntidadBase
     /// <summary>
     /// Sin migrar todavía al value object <c>Email</c> (ver
     /// src/CaeManager.Domain/Common/Email.cs) — solo comprueba longitud.
-    /// Mismo motivo que EstablecerNombre/EstablecerApellidos (REC-109): el
+    /// Mismo motivo que NormalizarNombre/NormalizarApellidos (REC-109): el
     /// mismo Excel de importación rellena este campo (fila.Email en
     /// EjecutarImportacionCommand.cs) y sin este límite reproducía
     /// exactamente el mismo defecto — dominio acepta, la columna
     /// varchar(200) de TrabajadorConfiguration no.
     /// </summary>
-    private void EstablecerEmail(string? email)
+    private static string? NormalizarEmail(string? email)
     {
-        if (string.IsNullOrWhiteSpace(email))
-        {
-            Email = null;
-            return;
-        }
+        if (string.IsNullOrWhiteSpace(email)) return null;
 
         var normalizado = email.Trim();
         if (normalizado.Length > LongitudMaximaEmail)
             throw new ArgumentException($"El email no puede superar {LongitudMaximaEmail} caracteres.", nameof(email));
 
-        Email = normalizado;
+        return normalizado;
     }
 
     /// <summary>
@@ -559,13 +562,9 @@ public class Trabajador : EntidadBase
     /// número local se guarda tal cual, porque adivinar el país a partir del
     /// tenant sería una suposición que nadie ha decidido.
     /// </summary>
-    private void EstablecerTelefono(string? telefono)
+    private static string? NormalizarTelefono(string? telefono)
     {
-        if (string.IsNullOrWhiteSpace(telefono))
-        {
-            Telefono = null;
-            return;
-        }
+        if (string.IsNullOrWhiteSpace(telefono)) return null;
 
         var normalizado = new string(telefono.Where(c => !char.IsWhiteSpace(c) && c is not ('-' or '(' or ')' or '.')).ToArray());
 
@@ -575,10 +574,10 @@ public class Trabajador : EntidadBase
         if (normalizado.Length > LongitudMaximaTelefono)
             throw new ArgumentException($"El teléfono no puede superar {LongitudMaximaTelefono} caracteres.", nameof(telefono));
 
-        Telefono = normalizado;
+        return normalizado;
     }
 
-    private void EstablecerNombre(string nombre)
+    private static string NormalizarNombre(string nombre)
     {
         if (string.IsNullOrWhiteSpace(nombre))
             throw new ArgumentException("El nombre es obligatorio.", nameof(nombre));
@@ -592,37 +591,33 @@ public class Trabajador : EntidadBase
         if (normalizado.Length > LongitudMaximaNombre)
             throw new ArgumentException($"El nombre no puede superar {LongitudMaximaNombre} caracteres.", nameof(nombre));
 
-        Nombre = normalizado;
+        return normalizado;
     }
 
-    private void EstablecerApellidos(string apellidos)
+    private static string NormalizarApellidos(string apellidos)
     {
         if (string.IsNullOrWhiteSpace(apellidos))
             throw new ArgumentException("Los apellidos son obligatorios.", nameof(apellidos));
 
         var normalizado = apellidos.Trim();
-        // Mismo motivo que EstablecerNombre — ver REC-109.
+        // Mismo motivo que NormalizarNombre — ver REC-109.
         if (normalizado.Length > LongitudMaximaApellidos)
             throw new ArgumentException($"Los apellidos no pueden superar {LongitudMaximaApellidos} caracteres.", nameof(apellidos));
 
-        Apellidos = normalizado;
+        return normalizado;
     }
 
     private void EstablecerAlias(string? alias) => Alias = string.IsNullOrWhiteSpace(alias) ? null : alias.Trim();
 
-    private void EstablecerPuesto(string? puesto)
+    private static string? NormalizarPuesto(string? puesto)
     {
-        if (string.IsNullOrWhiteSpace(puesto))
-        {
-            Puesto = null;
-            return;
-        }
+        if (string.IsNullOrWhiteSpace(puesto)) return null;
 
         var normalizado = puesto.Trim();
         if (normalizado.Length > LongitudMaximaPuesto)
             throw new ArgumentException($"El puesto no puede superar {LongitudMaximaPuesto} caracteres.", nameof(puesto));
 
-        Puesto = normalizado;
+        return normalizado;
     }
 
     /// <summary>

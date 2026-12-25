@@ -54,6 +54,21 @@ public static class TextoDeBusqueda
         }
     }
 
+    /// <summary>Tope de palabras de <see cref="Palabras"/>: cada una añade una comparación a la consulta.</summary>
+    public const int MaximoDePalabras = 8;
+
+    /// <summary>
+    /// Las palabras de un término, para los buscadores que las buscan por separado (un nombre completo repartido entre
+    /// dos columnas). Separan los espacios en blanco, repetidos o no; un guion, un punto o un comodín son parte de la
+    /// palabra. Un término vacío o solo con espacios no tiene palabras.
+    ///
+    /// Con más de <see cref="MaximoDePalabras"/>, la última es todo lo que queda, entero: sigue contando y no se
+    /// descarta en silencio.
+    /// </summary>
+    public static IReadOnlyList<string> Palabras(string? termino) =>
+        termino?.Split(
+            (char[]?)null, MaximoDePalabras, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
+
     /// <summary>
     /// Normalización en memoria: sin marcas diacríticas y en mayúsculas. Solo para comparar dos
     /// textos que pasan los dos por aquí; no reproduce carácter a carácter la de PostgreSQL.

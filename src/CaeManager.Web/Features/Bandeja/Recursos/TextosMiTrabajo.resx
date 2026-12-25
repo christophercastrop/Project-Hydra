@@ -43,7 +43,7 @@
     <value>Lo consultado está al día</value>
   </data>
   <data name="AlDiaIncompletaDetalle" xml:space="preserve">
-    <value>Las empresas de tu cartera que pudimos consultar no tienen bloqueos, documentación pendiente ni vencimientos próximos. Las que no, en el aviso de arriba.</value>
+    <value>Las empresas de tu cartera que pudimos consultar no tienen bloqueos, documentación pendiente ni documentos por vencer. Las que no, en el aviso de arriba.</value>
   </data>
   <data name="TitularSinBloqueosIncompleta" xml:space="preserve">
     <value>Ningún bloqueo en lo consultado</value>
@@ -217,7 +217,7 @@
     <value>Requiere actuación</value>
   </data>
   <data name="SeveridadProximo" xml:space="preserve">
-    <value>Próximo</value>
+    <value>Por vencer</value>
   </data>
   <data name="SeveridadSeguimiento" xml:space="preserve">
     <value>Seguimiento</value>
@@ -304,7 +304,7 @@
     <value>{0} en calendario</value>
   </data>
   <data name="TipoProximo" xml:space="preserve">
-    <value>Próximo</value>
+    <value>Por vencer</value>
   </data>
   <data name="TipoEnPlataforma" xml:space="preserve">
     <value>En plataforma</value>
@@ -416,6 +416,8 @@
   <data name="ReclamacionReintentar" xml:space="preserve"><value>Reintentar</value></data>
   <data name="ReclamacionFueraTrabajadores" xml:space="preserve"><value>{0} de {1} documentos son de Trabajadores de Subcontrata y se reclaman al Cliente, no a esta Empresa: usa «Gestionar» en la ficha de cada Trabajador.</value></data>
   <data name="ReclamacionFueraVentana" xml:space="preserve"><value>{0} de {1} documentos están fuera de la ventana de reclamación o ya no son reclamables.</value></data>
+  <data name="ReclamacionEnvioSinConfirmar" xml:space="preserve"><value>No sabemos si la reclamación a {0} llegó a enviarse. Compruébalo en sus reclamaciones antes de repetirla.</value></data>
+  <data name="ReclamacionOtroEnvioEnCurso" xml:space="preserve"><value>Se está enviando otra reclamación. Podrás continuar cuando termine.</value></data>
   <data name="ReclamacionNadaTitulo" xml:space="preserve"><value>Nada que reclamar a esta Empresa</value></data>
   <data name="ReclamacionNadaDetalle" xml:space="preserve"><value>Ninguno de estos documentos se puede reclamar a los contactos de esta Empresa desde aquí.</value></data>
   <data name="ReclamacionDestinoDelegacionEmpresa" xml:space="preserve"><value>Se reclama a la Delegación {0}, a su contacto de reclamación.</value></data>

@@ -3,12 +3,9 @@ using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
-using CaeManager.IntegrationTests.Migraciones;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using Xunit;
 
@@ -17,19 +14,15 @@ namespace CaeManager.IntegrationTests.Empresas;
 /// <summary>
 /// <c>DelegacionesEmpresa</c> y <c>OficiosEmpresa</c> bajo <c>cae_app_runtime</c>, el rol de producción: otro Tenant no
 /// ve nada, el <c>WITH CHECK</c> no deja regalar una fila a otro Tenant, y la FK compuesta
-/// <c>(TenantId, EmpresaId, …)</c> de Trabajadores no deja asignar el catálogo de otra Empresa. Además, la migración de
-/// datos que convierte cada Puesto distinto de cada Empresa en un Oficio.
+/// <c>(TenantId, EmpresaId, …)</c> de Trabajadores no deja asignar el catálogo de otra Empresa. La migración de datos que
+/// convierte cada Puesto en un Oficio la prueba <c>ConvierteElPuestoEnOficioTests</c>.
 /// </summary>
 public class DelegacionYOficioEmpresaRlsTests : IAsyncLifetime
 {
-    private const string MigracionAnterior = "20261018182902_AnadeContactoEmergenciaATrabajador";
-
-    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionDeBaseVacia();
+    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Guid _tenantA = Guid.NewGuid();
     private readonly Guid _tenantB = Guid.NewGuid();
-    private readonly Guid _tenantC = Guid.NewGuid();
     private Guid _empresaA;
-    private Guid _empresaC;
     private Guid _otraEmpresaA;
     private Guid _subcontrataA;
     private Guid _empresaB;
@@ -38,58 +31,25 @@ public class DelegacionYOficioEmpresaRlsTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        // Esquema anterior a la migración, con Puestos sembrados, para que la migración de datos tenga qué convertir.
-        await using (var real = CrearContexto(_tenantA))
-            await real.GetService<IMigrator>().MigrateAsync(MigracionAnterior);
-
-        await using (var anterior = CrearContextoAnterior(_tenantA))
+        await using (var a = CrearContexto(_tenantA))
         {
             var empresa = new Empresa("Montajes A S.L.", "B12345674");
             var otra = new Empresa("Otra A S.L.", "B87654323");
             var subcontrata = new Empresa("Subcontrata A S.L.", "B10380186");
-            anterior.Empresas.AddRange(empresa, otra, subcontrata);
-            await anterior.SaveChangesAsync();
-            anterior.Trabajadores.AddRange(
-                Trabajador.DeEmpresa(empresa.Id, "Ana", "Uno", "12345678Z", puesto: "Soldador"),
-                Trabajador.DeEmpresa(empresa.Id, "Luis", "Dos", "77189989B", puesto: "  SOLDADOR  "),
-                Trabajador.DeEmpresa(empresa.Id, "Eva", "Tres", "00000000T", puesto: "Pintor"),
-                Trabajador.DeSubcontrata(subcontrata.Id, "Sara", "Cuatro", "11111111H"));
-            await anterior.SaveChangesAsync();
+            a.Empresas.AddRange(empresa, otra, subcontrata);
+            await a.SaveChangesAsync();
             (_empresaA, _otraEmpresaA, _subcontrataA) = (empresa.Id, otra.Id, subcontrata.Id);
-        }
 
-        // Tenant C: el mismo Puesto que en el Tenant A (cada Tenant tiene su Oficio), mayúsculas con tilde, un
-        // eliminado y un anonimizado (fuera de la migración) y un Puesto con tabuladores escrito por debajo del dominio.
-        await using (var anterior = CrearContextoAnterior(_tenantC))
-        {
-            var empresa = new Empresa("Montajes C S.L.", "B12345674");
-            anterior.Empresas.Add(empresa);
-            await anterior.SaveChangesAsync();
-            var eliminado = Trabajador.DeEmpresa(empresa.Id, "Elio", "Borrado", "44444444A", puesto: "Gruista");
-            anterior.Trabajadores.AddRange(
-                Trabajador.DeEmpresa(empresa.Id, "Carla", "Uno", "12345678Z", puesto: "Soldador"),
-                Trabajador.DeEmpresa(empresa.Id, "Pedro", "Dos", "22222222J", puesto: "Peón"),
-                Trabajador.DeEmpresa(empresa.Id, "Pablo", "Tres", "33333333P", puesto: "PEÓN"),
-                Trabajador.DeEmpresa(empresa.Id, "Tania", "Cuatro", "55555555K", puesto: "Peón"),
-                Trabajador.DeEmpresa(empresa.Id, "Ane", "Cinco", "66666666Q", puesto: "Encofrador"),
-                eliminado);
-            await anterior.SaveChangesAsync();
-            eliminado.MarcarComoEliminado(Guid.NewGuid());
-            await anterior.SaveChangesAsync();
-            _empresaC = empresa.Id;
-        }
-
-        await EjecutarComoMigradorAsync("""
-            UPDATE "Trabajadores" SET "Puesto" = E'\t peón \t' WHERE "Dni" = '55555555K';
-            UPDATE "Trabajadores" SET "AnonimizadoEnUtc" = now() WHERE "Dni" = '66666666Q';
-            """);
-
-        await using (var real = CrearContexto(_tenantA))
-            await real.Database.MigrateAsync();
-
-        await using (var a = CrearContexto(_tenantA))
-        {
+            var soldador = new OficioEmpresa(_empresaA, "Soldador");
+            var pintor = new OficioEmpresa(_empresaA, "Pintor");
+            a.OficiosEmpresa.AddRange(soldador, pintor);
             a.DelegacionesEmpresa.Add(new DelegacionEmpresa(_empresaA, "Sevilla"));
+            var ana = Trabajador.DeEmpresa(_empresaA, "Ana", "Uno", "12345678Z");
+            var eva = Trabajador.DeEmpresa(_empresaA, "Eva", "Tres", "00000000T");
+            a.Trabajadores.AddRange(ana, eva, Trabajador.DeSubcontrata(_subcontrataA, "Sara", "Cuatro", "11111111H"));
+            await a.SaveChangesAsync();
+            ana.FijarDelegacionEmpresaYOficio(null, soldador);
+            eva.FijarDelegacionEmpresaYOficio(null, pintor);
             await a.SaveChangesAsync();
         }
 
@@ -104,42 +64,6 @@ public class DelegacionYOficioEmpresaRlsTests : IAsyncLifetime
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
-
-    [Fact]
-    public async Task La_migracion_crea_un_oficio_por_puesto_distinto_de_cada_empresa_y_lo_asigna()
-    {
-        await using var db = CrearContexto(_tenantA);
-
-        var oficios = await db.OficiosEmpresa.Where(o => o.EmpresaId == _empresaA).Select(o => o.Nombre).ToListAsync();
-        oficios.Should().HaveCount(2, "«Soldador» y «  SOLDADOR  » son el mismo oficio").And.Contain("Pintor");
-
-        var trabajadores = await db.Trabajadores.ToListAsync();
-        trabajadores.Where(t => t.EmpresaId == _empresaA).Should().OnlyContain(t => t.OficioEmpresaId != null);
-        trabajadores.Single(t => t.Dni == "77189989B").Puesto.Should().Be("SOLDADOR", "la migración no toca el Puesto (el dominio ya lo guardó sin espacios en los extremos)");
-        trabajadores.Single(t => t.SubcontrataId == _subcontrataA).OficioEmpresaId.Should().BeNull();
-        (await db.OficiosEmpresa.CountAsync(o => o.EmpresaId == _otraEmpresaA)).Should().Be(0);
-    }
-
-    [Fact]
-    public async Task La_migracion_separa_tenants_ignora_mayusculas_y_tabuladores_y_deja_fuera_eliminados_y_anonimizados()
-    {
-        await using var c = CrearContexto(_tenantC);
-
-        var oficios = await c.OficiosEmpresa.Where(o => o.EmpresaId == _empresaC).ToListAsync();
-        oficios.Select(o => o.Nombre.ToLowerInvariant()).Should().BeEquivalentTo(["soldador", "peón"],
-            "«Peón», «PEÓN» y «\\t peón \\t» son el mismo Oficio; el eliminado (Gruista) y el anonimizado (Encofrador) no crean ninguno");
-        oficios.Should().OnlyContain(o => o.TenantId == _tenantC);
-
-        await using var a = CrearContexto(_tenantA);
-        var soldadorA = await a.OficiosEmpresa.SingleAsync(o => o.EmpresaId == _empresaA && o.Nombre.ToLower() == "soldador");
-        soldadorA.Id.Should().NotBe(oficios.Single(o => o.Nombre == "Soldador").Id, "el mismo Puesto en dos Tenants da dos Oficios");
-
-        var trabajadores = await c.Trabajadores.IgnoreQueryFilters().Where(t => t.TenantId == _tenantC).ToListAsync();
-        var peon = oficios.Single(o => o.Nombre.ToLowerInvariant() == "peón").Id;
-        trabajadores.Where(t => t.Dni is "22222222J" or "33333333P" or "55555555K").Should().OnlyContain(t => t.OficioEmpresaId == peon);
-        trabajadores.Single(t => t.Dni == "44444444A").OficioEmpresaId.Should().BeNull("un Trabajador eliminado no recibe Oficio");
-        trabajadores.Single(t => t.Dni == "66666666Q").OficioEmpresaId.Should().BeNull("un Trabajador anonimizado no recibe Oficio");
-    }
 
     [Theory]
     [InlineData("DelegacionesEmpresa")]
@@ -240,7 +164,8 @@ public class DelegacionYOficioEmpresaRlsTests : IAsyncLifetime
         await using var contexto = CrearContexto(_tenantA);
         var handler = new Application.Trabajadores.Commands.RestaurarTrabajador.RestaurarTrabajadorCommandHandler(
             contexto, new TenantActualAmbiental { TenantId = _tenantA }, new AlcanceDatosServiceFalso(),
-            new Infrastructure.Persistence.Repositories.CatalogoTrabajadoresEmpresaRepository(contexto), contexto);
+            new Infrastructure.Persistence.Repositories.CatalogoTrabajadoresEmpresaRepository(contexto), contexto,
+            new Infrastructure.Persistence.TransaccionDeComando(contexto), []);
 
         (await handler.Handle(new(trabajadorId), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
@@ -437,15 +362,6 @@ public class DelegacionYOficioEmpresaRlsTests : IAsyncLifetime
         return conexion;
     }
 
-    private async Task EjecutarComoMigradorAsync(string sql)
-    {
-        await using var conexion = new NpgsqlConnection(_cadena);
-        await conexion.OpenAsync();
-        await using var comando = conexion.CreateCommand();
-        comando.CommandText = sql;
-        await comando.ExecuteNonQueryAsync();
-    }
-
     private static Task FijarTenantAsync(NpgsqlConnection conexion, Guid tenantId) =>
         ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenantId);
 
@@ -463,12 +379,6 @@ public class DelegacionYOficioEmpresaRlsTests : IAsyncLifetime
             .Options;
 
     private CaeManagerDbContext CrearContexto(Guid tenantId)
-    {
-        var tenant = new TenantActualAmbiental { TenantId = tenantId };
-        return new(Opciones(tenant), new EphemeralDataProtectionProvider(), tenant);
-    }
-
-    private ContextoAnteriorALaMarcaDePrincipal CrearContextoAnterior(Guid tenantId)
     {
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         return new(Opciones(tenant), new EphemeralDataProtectionProvider(), tenant);

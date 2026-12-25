@@ -108,8 +108,8 @@ public class DeteccionPurgaService(
     /// <summary>
     /// Los Documentos con el plazo cumplido (<see cref="CriterioPurgaDocumentos"/>): plazo del tipo ?? plazo del
     /// Tenant propietario (5 años si no tiene fila de configuración, R2), contado desde el primero entre el evento
-    /// propio del Documento y su sustitución (R3). El filtro lo resuelve SQL, igual que en el listado de Documentos:
-    /// traer todo el histórico a memoria para decidir qué purgar sería justo el problema que se corrigió allí.
+    /// propio del Documento, su sustitución (R3) y el cese del Trabajador, si es suyo. El filtro lo resuelve SQL,
+    /// igual que en el listado de Documentos: traer todo el histórico a memoria para decidir qué purgar sería justo el problema que se corrigió allí.
     ///
     /// IgnoreQueryFilters() + Where(TenantId) explícito (revisión
     /// deliberada, ver CLAUDE.md): el filtro global oculta también las
@@ -137,7 +137,9 @@ public class DeteccionPurgaService(
             .Where(d => d.AnonimizadoEnUtc == null);
 
         return CriterioPurgaDocumentos.Candidatos(
-            documentos, tiposDocumentoContext.TiposDocumento.Where(t => t.TenantId == tenantId), aniosTenant, hoy);
+            documentos, tiposDocumentoContext.TiposDocumento.Where(t => t.TenantId == tenantId),
+            trabajadoresContext.Trabajadores.IgnoreQueryFilters().Where(t => t.TenantId == tenantId),
+            asignacionesContext.Asignaciones.Where(a => a.TenantId == tenantId), aniosTenant, hoy);
     }
 
     private async Task<bool> DetectarTrabajadoresAsync(Guid tenantId, DateOnly hoy, CancellationToken cancellationToken)

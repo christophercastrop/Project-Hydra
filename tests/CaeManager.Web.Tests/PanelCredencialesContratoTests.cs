@@ -526,7 +526,8 @@ public class PanelCredencialesContratoTests : BunitContext
         var dialogo = cut.Find("[role=dialog]");
         dialogo.TextContent.Should().Contain("Credencial de acceso").And.Contain("Emitir credencial a Iván Sanz Lacasa")
             .And.Contain("Montajes Moncayo S.L.").And.Contain("Nueva, serie 1")
-            .And.Contain("los Centros y el código QR").And.Contain("Nunca datos médicos.").And.NotContain("plantilla")
+            .And.Contain("los Centros con la fecha hasta la que vale en cada uno y el código QR")
+            .And.Contain("Nunca su documento de identidad ni datos médicos.").And.NotContain("plantilla")
             .And.Contain("TALVEG no envía el carné al Trabajador: lo gestiona Montajes Moncayo S.L. en «Carnés de mis trabajadores».")
             .And.Contain("Emitir o descargar el carné no cuenta como presencia");
         _mediador.Enviadas.OfType<EmitirCredencialCommand>().Should().BeEmpty("abrir el diálogo no emite");

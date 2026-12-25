@@ -73,10 +73,14 @@ public enum AmbitoCausa
 /// (<c>TipoDocumentoCentro.BloqueaAcceso</c>), así que este pendiente bloquea a personas en el Centro. Sin la marca (una ISO
 /// opcional) el Centro está Pendiente pero nadie queda bloqueado, y el pendiente no cuenta en el porcentaje.
 /// </param>
+/// <param name="OtraEmpresaId">
+/// La Empresa dueña del Documento vencido cuando no es la del Centro (<c>Centro.EmpresaId</c>) sino otra con Trabajadores
+/// asignados en él; <c>null</c> en las demás causas. Sirve para no atribuir el documento a la Empresa del Centro.
+/// </param>
 public record CausaEstadoCentro(
     string Descripcion, EstadoDocumento? Estado, bool Bloqueante, AmbitoCausa Ambito,
     Guid? DocumentoId, Guid? TipoDocumentoId, DateOnly? FechaVencimiento, Guid? TrabajadorId = null,
-    bool PendienteEnPlataforma = false, bool BloqueaAcceso = false);
+    bool PendienteEnPlataforma = false, bool BloqueaAcceso = false, Guid? OtraEmpresaId = null);
 
 public record ResultadoEstadoCentro(EstadoCentro Estado, IReadOnlyList<CausaEstadoCentro> Causas);
 
@@ -89,7 +93,10 @@ public record ResultadoEstadoCentro(EstadoCentro Estado, IReadOnlyList<CausaEsta
 /// una página de la tabla. La lógica de "documento faltante" replica la de
 /// ObtenerAlertasQuery.ObtenerFaltantesAsync (Trabajador únicamente — los
 /// Documentos de Empresa aquí solo aportan su vigencia, sin detección de
-/// falta total, mismo alcance que esa Query). Además, dos causas bloqueantes que
+/// falta total, mismo alcance que esa Query). De la Empresa del Centro cuentan
+/// todos sus Documentos vencidos o por vencer; de las demás Empresas con
+/// Trabajadores asignados en él, solo el vencido de un tipo que ese Centro
+/// exige. Además, dos causas bloqueantes que
 /// vienen de la plataforma del Cliente empresarial y no del archivo documental: la
 /// vigencia vencida en la plataforma y la acreditación rechazada por ella; y una
 /// no bloqueante para el Centro, el documento pendiente en su plataforma (sin
@@ -145,7 +152,7 @@ public interface ICalculoEstadoCentroService
     /// <summary>
     /// Los pares de <see cref="ObtenerParesExigidosAsync"/> de esos Centros que son de esos Trabajadores, sin calcular los de
     /// los demás: un par depende solo de su Trabajador, su Centro y su Tipo (recálculo por par del estado materializado).
-    /// Por defecto filtra el resultado completo; el servicio real lee las Asignaciones y los requisitos del Centro igual, pero solo carga los documentos y construye los pares de esos Trabajadores.
+    /// Por defecto filtra el resultado completo; el servicio real lee los requisitos del Centro igual, pero solo las Asignaciones, los documentos y los pares de esos Trabajadores.
     /// </summary>
     async Task<IReadOnlyList<ParDocumentalExigido>> ObtenerParesExigidosDeTrabajadoresAsync(
         IReadOnlyList<Guid> centroIds, IReadOnlyCollection<Guid> trabajadorIds, CancellationToken cancellationToken)
@@ -552,7 +559,110 @@ public class CalculoEstadoCentroService(
             foreach (var centroId in centrosDeEmpresa)
                 causasPorCentro[centroId].Add(causa);
         }
+
+        await AgregarVencidosDeOtrasEmpresasAsync(
+            centros.ToDictionary(c => c.Id, c => c.EmpresaId), hoy, umbralAmbarDias, umbralRojoDias, causasPorCentro, cancellationToken);
     }
+
+    /// <summary>
+    /// El documento de Empresa vencido de las Empresas con Trabajadores asignados en el Centro que no son la del Centro (una
+    /// Subcontrata, por ejemplo). Es la otra mitad de <see cref="AgregarCausasPendientesEnPlataformaAsync"/>: ese documento da
+    /// un Pendiente mientras vale y, cuando vence, deja de darlo; sin esta causa el Centro mejoraría de estado justo al
+    /// vencer. Mismas resoluciones que allí: las mismas Empresas (<see cref="EmpresasConTrabajadoresAsync"/>), solo el
+    /// documento efectivo de cada Empresa y tipo (<see cref="DocumentoEfectivo"/>) y solo si el tipo aplica a ese Centro
+    /// (<see cref="ResolucionTipoDocumentoCentro.Aplica"/>). Una causa por Centro, Empresa y tipo.
+    ///
+    /// <para>
+    /// «Vencido» es por el vencimiento guardado del documento, como en la Empresa del Centro y en los Trabajadores: la
+    /// tolerancia del Centro no quita la causa (el Pendiente tampoco sale dentro de ella). Lo que está por vencer en esas
+    /// otras Empresas no es causa del Centro.
+    /// </para>
+    /// </summary>
+    private async Task AgregarVencidosDeOtrasEmpresasAsync(
+        Dictionary<Guid, Guid> empresaDelCentro, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias,
+        Dictionary<Guid, List<CausaEstadoCentro>> causasPorCentro, CancellationToken cancellationToken)
+    {
+        var pares = (await EmpresasConTrabajadoresAsync(empresaDelCentro.Keys.ToList(), cancellationToken))
+            .Where(p => empresaDelCentro.TryGetValue(p.CentroId, out var propia) && propia != p.EmpresaId)
+            .ToList();
+        if (pares.Count == 0)
+            return;
+
+        var empresaIds = pares.Select(p => p.EmpresaId).Distinct().ToList();
+        var documentos = await (
+            from documento in documentosContext.Documentos.Operativos()
+            where documento.TrabajadorId == null && documento.EmpresaId != null && empresaIds.Contains(documento.EmpresaId!.Value)
+            join tipoDocumento in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipoDocumento.Id
+            select new
+            {
+                documento.Id,
+                EmpresaId = documento.EmpresaId!.Value,
+                documento.TipoDocumentoId,
+                documento.EstadoVigencia,
+                documento.FechaVencimiento,
+                documento.FechaEmision,
+                documento.CreadoEnUtc,
+                documento.EsRenuncia,
+                TipoDocumentoNombre = tipoDocumento.Nombre,
+                CuentaParaCumplimiento = tipoDocumento.Requerido == RequisitoDocumental.Si
+            })
+            .ToListAsync(cancellationToken);
+
+        var vencidosPorEmpresa = DocumentoEfectivo.UnoPorClave(
+                documentos, d => (d.EmpresaId, d.TipoDocumentoId), d => d.EstadoVigencia, d => d.FechaVencimiento,
+                d => d.FechaEmision, d => d.CreadoEnUtc, d => d.Id, d => d.EsRenuncia, hoy)
+            .Select(p => p.Value)
+            .Where(d => CalculadoraEstadoDocumento.Calcular(
+                d.EstadoVigencia, d.FechaVencimiento, hoy, umbralAmbarDias, umbralRojoDias) == EstadoDocumento.Vencido)
+            .ToLookup(d => d.EmpresaId);
+        if (vencidosPorEmpresa.Count == 0)
+            return;
+
+        var tipoIds = vencidosPorEmpresa.SelectMany(g => g).Select(d => d.TipoDocumentoId).Distinct().ToList();
+        var centroIds = pares.Select(p => p.CentroId).Distinct().ToList();
+        var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
+            .Where(tc => tipoIds.Contains(tc.TipoDocumentoId) && centroIds.Contains(tc.CentroId))
+            .ToListAsync(cancellationToken))
+            .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));
+
+        var empresasConVencidos = vencidosPorEmpresa.Select(g => g.Key).ToList();
+        var nombresDeEmpresa = await empresasContext.Empresas
+            .Where(e => empresasConVencidos.Contains(e.Id))
+            .Select(e => new { e.Id, e.RazonSocial })
+            .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);
+
+        foreach (var (centroId, empresaId) in pares)
+        {
+            foreach (var documento in vencidosPorEmpresa[empresaId])
+            {
+                if (!ResolucionTipoDocumentoCentro.Aplica(filasPorPar, documento.TipoDocumentoId, centroId, documento.CuentaParaCumplimiento))
+                    continue;
+
+                var propietario = nombresDeEmpresa.GetValueOrDefault(empresaId, "Empresa");
+                causasPorCentro[centroId].Add(new CausaEstadoCentro(
+                    $"{documento.TipoDocumentoNombre} — {propietario}", EstadoDocumento.Vencido, Bloqueante: false, AmbitoCausa.Empresa,
+                    documento.Id, documento.TipoDocumentoId, documento.FechaVencimiento, OtraEmpresaId: empresaId));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Las Empresas con algún Trabajador de Asignación activa en cada Centro: la del Trabajador o, si no tiene, su
+    /// Subcontrata, como en <see cref="PendientesEnPlataformaDeCentros"/>. Una vez por Centro y Empresa.
+    /// </summary>
+    private async Task<IReadOnlyList<(Guid CentroId, Guid EmpresaId)>> EmpresasConTrabajadoresAsync(
+        List<Guid> centroIds, CancellationToken cancellationToken) =>
+        (await (
+            from asignacion in AsignacionesQueCuentan()
+            where asignacion.FechaBaja == null && centroIds.Contains(asignacion.CentroId)
+            join trabajador in trabajadoresContext.Trabajadores on asignacion.TrabajadorId equals trabajador.Id
+            select new { asignacion.CentroId, trabajador.EmpresaId, trabajador.SubcontrataId })
+            .ToListAsync(cancellationToken))
+            .Select(a => (a.CentroId, EmpresaId: a.EmpresaId ?? a.SubcontrataId))
+            .Where(a => a.EmpresaId is not null)
+            .Select(a => (a.CentroId, EmpresaId: a.EmpresaId!.Value))
+            .Distinct()
+            .ToList();
 
     private async Task AgregarCausasDeTrabajadorAsync(
         IReadOnlyList<Guid> centroIds, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias,
@@ -933,19 +1043,12 @@ public class CalculoEstadoCentroService(
         if (conGestionCae.Count == 0)
             return [];
 
-        var empresasConTrabajadores = (await (
-            from asignacion in AsignacionesQueCuentan()
-            where asignacion.FechaBaja == null && conGestionCae.Contains(asignacion.CentroId)
-            join trabajador in trabajadoresContext.Trabajadores on asignacion.TrabajadorId equals trabajador.Id
-            select new { asignacion.CentroId, trabajador.EmpresaId, trabajador.SubcontrataId })
-            .ToListAsync(cancellationToken))
-            .Select(a => (a.CentroId, EmpresaId: a.EmpresaId ?? a.SubcontrataId))
-            .Where(a => a.EmpresaId is not null)
-            .Select(a => (a.CentroId, EmpresaId: a.EmpresaId!.Value));
+        var empresasConTrabajadores = await EmpresasConTrabajadoresAsync(conGestionCae, cancellationToken);
 
         // El Pendiente de Empresa de un Centro sin Trabajadores suyos (decisión del 2026-11-08) no sale de ninguna Asignación: el
         // par sale de él, para que el porcentaje y el Pendiente tengan el mismo universo; bloquee o no el acceso, aunque solo
-        // el que bloquea baja el porcentaje (la marca, abajo). La Empresa del Centro sin Pendiente no aporta par.
+        // el que bloquea baja el porcentaje (la marca, abajo). La Empresa del Centro sin Pendiente no aporta par, tampoco si
+        // el Pendiente se acaba porque el documento vence: el Centro pasa a Vencido y ese documento sale del denominador.
         var empresasConPendiente = pendientes
             .Where(p => p.TrabajadorId is null && p.EmpresaId is not null)
             .Select(p => (p.CentroId, EmpresaId: p.EmpresaId!.Value));
@@ -1020,14 +1123,19 @@ public class CalculoEstadoCentroService(
         if (centroIds.Count == 0)
             return [];
 
-        var asignacionesActivas = (await (
-            from asignacion in AsignacionesQueCuentan()
+        var asignacionesQueCuentan = AsignacionesQueCuentan();
+        if (soloTrabajadores is not null)
+        {
+            var ids = soloTrabajadores.ToList();
+            asignacionesQueCuentan = asignacionesQueCuentan.Where(a => ids.Contains(a.TrabajadorId));
+        }
+
+        var asignacionesActivas = await (
+            from asignacion in asignacionesQueCuentan
             where asignacion.FechaBaja == null && conGestionCae.Contains(asignacion.CentroId)
             join trabajador in trabajadoresContext.Trabajadores on asignacion.TrabajadorId equals trabajador.Id
             select new { asignacion.CentroId, asignacion.TrabajadorId, trabajador.EmpresaId, trabajador.TipoContratacion })
-            .ToListAsync(cancellationToken))
-            .Where(a => soloTrabajadores is null || soloTrabajadores.Contains(a.TrabajadorId))
-            .ToList();
+            .ToListAsync(cancellationToken);
 
         if (asignacionesActivas.Count == 0)
             return [];

@@ -669,11 +669,19 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_reservar_lectura"] = "p_tipo text, p_contrato uuid, p_documento uuid",
             ["app_inbound_tce_asignaciones_del_contrato_v2"] = "p_contrato uuid, p_testigo uuid",
             ["app_inbound_tce_asignaciones_pendientes"] = "p_contratos uuid[]",
+            // Límites de Trabajadores (AnadeContratoGeneralYLimites): los que superaría una asignación del Tenant TEC a un contrato
+            // suyo. El Tenant sale del contexto firmado.
+            ["app_inbound_tec_limites_superados"] = "p_contrato uuid, p_trabajadores uuid[]",
             // B-29: la Información del Centro que lee el Tenant TEC, el PDF de una versión y su acuse. El Tenant TEC y el usuario
             // salen del contexto firmado; la versión no los elige. Las consume LectorInformacionCentroTecEnBase (PR 2).
             ["app_inbound_tec_informacion_centro"] = "",
             ["app_inbound_tec_archivo_informacion_centro"] = "p_version uuid",
             ["app_inbound_tec_acusar_informacion_centro"] = "p_version uuid, p_firmante_nombre text, p_firmante_cargo text",
+            // Alta y corrección de Trabajadores del Tenant TEC por el Tenant TCE (EscrituraTrabajadoresPorTce, R1 a R5). El Tenant
+            // TCE y el usuario salen del contexto firmado; la vía solo describe la fila de auditoría, no autoriza.
+            ["app_inbound_tce_alta_trabajador"] = "p_contrato uuid, p_id uuid, p_nombre text, p_apellidos text, p_dni text, p_puesto text, p_tipo_contratacion integer, p_destinos uuid[], p_asignaciones uuid[], p_via text, p_via_id uuid, OUT resultado text, OUT destinos_pendientes uuid[]",
+            ["app_inbound_tce_corregir_trabajador"] = "p_contrato uuid, p_trabajador uuid, p_version uuid, p_nombre text, p_apellidos text, p_dni text, p_puesto text, p_destinos uuid[], p_asignaciones uuid[], p_via text, p_via_id uuid, OUT resultado text, OUT destinos_pendientes uuid[]",
+            ["app_inbound_tce_trabajadores_del_contrato"] = "p_contrato uuid, p_testigo uuid",
         };
         // SECURITY DEFINER sin consumidor en la aplicación (EndureceFuncionesDefinerInbound): existen con el mismo contrato que
         // las públicas, pero ningún rol de aplicación las ejecuta. Darles un consumidor es moverlas a «publicas» con la
@@ -723,6 +731,12 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             "app_inbound_trabajadores_del_contrato",
             // IN-43b: C4 más el perfil declarado en el Tenant TEC, el predicado único de la lectura del perfil y de su señal.
             "app_inbound_trabajadores_con_perfil_del_contrato",
+            // EscrituraTrabajadoresPorTce: bloqueos, relación demostrable, asignación, límite de intentos y registro de la
+            // escritura del Tenant TCE. Reciben el Tenant como argumento, así que ningún rol de aplicación puede llamarlas.
+            "app_inbound_tce_bloquear_para_escribir", "app_inbound_tce_contrato_admite_escritura", "app_inbound_empresa_propia_unica",
+            "app_inbound_tce_relacion_trabajador", "app_inbound_tce_destino_retirado", "app_inbound_tce_asignar_destinos",
+            "app_inbound_tce_exigir_limite_dni", "app_inbound_tce_registrar", "app_inbound_tce_registrar_no_guardado",
+            "app_inbound_tce_registrar_guardado",
         };
         funciones.Keys.Should().BeEquivalentTo(
             publicas.Keys.Concat(sinConsumidor.Keys).Concat(publicasSinGrantTodavia.Keys).Concat(auxiliares)
@@ -882,6 +896,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_reservar_lectura(text,uuid,uuid)", "SELECT public.app_inbound_reservar_lectura('Listado', NULL, NULL)")]
     [InlineData("app_inbound_tce_asignaciones_del_contrato_v2(uuid,uuid)", "SELECT * FROM public.app_inbound_tce_asignaciones_del_contrato_v2(NULL, NULL)")]
     [InlineData("app_inbound_tce_asignaciones_pendientes(uuid[])", "SELECT public.app_inbound_tce_asignaciones_pendientes(NULL)")]
+    [InlineData("app_inbound_tec_limites_superados(uuid,uuid[])", "SELECT * FROM public.app_inbound_tec_limites_superados(NULL, NULL)")]
     [InlineData("app_inbound_tce_trabajador_asignado(uuid,uuid)", "SELECT public.app_inbound_tce_trabajador_asignado(NULL, NULL)")]
     public async Task Sin_propietario_que_evita_rls_la_lectura_falla_cerrada(string firma, string consulta)
     {

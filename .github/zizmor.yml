@@ -1,7 +1,7 @@
 # Configuración de zizmor (análisis estático de los workflows), job «zizmor» de
-# seguridad-codigo.yml. Sustituye al análisis `actions` de CodeQL, que no está
-# disponible en el repositorio personal privado: decisión de Chris del
-# 2026-11-30, «sí, acepto lo de CodeQL con zizmor» (DECISION_LOG de Negocio).
+# seguridad-codigo.yml. Nació para sustituir al análisis `actions` de CodeQL
+# mientras no corría (decisión de Chris del 2026-11-30, DECISION_LOG de Negocio);
+# desde el 2026-12-24 corren los dos.
 #
 # El job bloquea con cualquier hallazgo de severidad media o mayor. Cada
 # excepción va aquí, con su motivo; una excepción nueva sin motivo no se acepta
@@ -10,8 +10,8 @@
 # Credencial del fetch. Todos los checkouts llevan `persist-credentials: false`,
 # sin excepción. Los tres pasos de ci.yml que después hacen `git fetch` de la
 # rama o del SHA base (jobs extension-arneses, build-and-test y
-# migraciones-pendientes) lo necesitan autenticado, porque el repositorio es
-# privado: reciben `github.token` en el `env:` de ese paso y lo pasan al fetch
+# migraciones-pendientes) lo hacen autenticado, para que siga valiendo si el
+# repositorio vuelve a ser privado: reciben `github.token` en el `env:` de ese paso y lo pasan al fetch
 # con GIT_CONFIG_COUNT, sin escribirlo en .git/config ni en la línea de órdenes.
 # Así la credencial no queda en disco mientras corren después `npm ci`,
 # Playwright o `dotnet restore` (código de terceros). Hasta 2026-11-30 esos tres

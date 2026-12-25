@@ -23,6 +23,7 @@
 @using CaeManager.Web.Features.Trabajadores.Components
 @using Microsoft.AspNetCore.Components.QuickGrid
 @using CaeManager.Web.Features.IncorporacionCartera.Components
+@using CaeManager.Web.Components.Seleccion
 @inject IMediator Mediator
 @inject ToastService ToastService
 @inject ICurrentUserService CurrentUserService
@@ -369,8 +370,8 @@
                  OnPasoSeleccionado="AltaIrAPaso" OnSiguiente="AltaSiguienteAsync" OnAtras="AltaAtras">
     @if (_pasoAlta == PasoAltaBasico)
     {
-    <div class="campo">
-        <label>@Textos["EtiquetaEmpleador"]</label>
+    <div class="campo" role="group" aria-labelledby="trabajador-tipo-empleador">
+        <label id="trabajador-tipo-empleador">@Textos["EtiquetaEmpleador"]</label>
         <div class="lista-seleccion-multiple">
             <label class="campo-checkbox">
                 <input type="radio" name="tipo-empleador" checked="@(_tipoEmpleador == "empresa")" @onchange="SeleccionarTipoEmpresa" />
@@ -461,8 +462,17 @@
             <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="AbrirAsignarCentroAsync">
                 @Textos["BotonAsignarACentro"]
             </Boton>
+            @if (_accionDeSeleccion?.Rotulo is { } rotuloDeAccion)
+            {
+                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_accionDeSeleccion.Preparando"
+                       disabled="@false" aria-disabled="@(_accionDeSeleccion.Preparando ? "true" : null)"
+                       aria-busy="@(_accionDeSeleccion.Preparando ? "true" : null)" OnClick="AbrirAccionDeSeleccionAsync">
+                    @rotuloDeAccion
+                </Boton>
+            }
         </AccionesExtra>
     </BarraAccionesLote>
+    <AccionDeListado @ref="_accionDeSeleccion" Listado="ListadoConSeleccion.Trabajadores" OnTerminada="ids => _seleccionados.ExceptWith(ids)" />
 </SoloConEscritura>
 
 <DialogoConfirmacion

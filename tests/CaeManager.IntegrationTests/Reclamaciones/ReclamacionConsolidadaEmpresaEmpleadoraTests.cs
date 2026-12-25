@@ -3,11 +3,13 @@ using CaeManager.Application.Centros.Queries.ObtenerDocumentacionBloqueantePendi
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Commands.EnviarMensajeNuevo;
 using CaeManager.Application.Contactos;
+using CaeManager.Application.Proyectos;
 using CaeManager.Application.Reclamaciones;
 using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacion;
 using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacionEmpresaEmpleadora;
 using CaeManager.Application.Reclamaciones.Eventos;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacion;
+using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionDeSeleccion;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionEmpresa;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerReclamacionAEmpresaEmpleadora;
 using CaeManager.Domain.Asignaciones;
@@ -41,7 +43,7 @@ namespace CaeManager.IntegrationTests.Reclamaciones;
 /// Empresa de otro Tenant no se ve ni se reclama. Ningún test manda correo: el envío termina en un doble de
 /// <see cref="EnviarMensajeNuevoCommand"/> y el <see cref="IEmailService"/> no debe llamarse nunca.
 /// </summary>
-public class ReclamacionConsolidadaEmpresaEmpleadoraTests : IAsyncLifetime
+public partial class ReclamacionConsolidadaEmpresaEmpleadoraTests : IAsyncLifetime
 {
     private const string CorreoSevilla = "sevilla@contratista.test";
     private const string CorreoMalaga = "malaga@contratista.test";
@@ -720,6 +722,8 @@ public class ReclamacionConsolidadaEmpresaEmpleadoraTests : IAsyncLifetime
         public ObtenerReclamacionPreventivaEmpresaQueryHandler Preventiva { get; }
         public ObtenerPendientesDeSubirAPlataformaEmpresaQueryHandler PendientesDePlataforma { get; }
         public EnviarReclamacionEmpresaEmpleadoraCommandHandler Envio { get; }
+        public EnviarReclamacionCommandHandler EnvioAlCliente { get; }
+        public ObtenerLoteReclamacionDeSeleccionQueryHandler DeSeleccion { get; }
 
         public Arnes(CaeManagerDbContext c, IAlcanceDatosService alcance, Guid? conversacionId = null)
         {
@@ -727,7 +731,7 @@ public class ReclamacionConsolidadaEmpresaEmpleadoraTests : IAsyncLifetime
             Mediador = new MediadorDeReclamaciones(
                 new ObtenerLoteReclamacionQueryHandler(c, c, c, c, c, c, c, c, alcance, agenda, PendientesDeReclamacionFabrica.Crear(c, alcance)),
                 new ObtenerLoteReclamacionEmpresaQueryHandler(c, c, c, c, c, alcance, agenda, PendientesDeReclamacionFabrica.Crear(c, alcance)),
-                new ObtenerDocumentacionBloqueantePendienteQueryHandler(c, c, c, new EvaluacionDeAccesoPorCentroService(c, c, c, c, c, alcance)),
+                new ObtenerDocumentacionBloqueantePendienteQueryHandler(c, c, c, new VoluntariosInactivos(c, c), new EvaluacionDeAccesoPorCentroService(c, c, c, c, c, alcance)),
                 conversacionId ?? Guid.NewGuid());
             PendientesDePlataforma = new ObtenerPendientesDeSubirAPlataformaEmpresaQueryHandler(Mediador, alcance, c);
             var servicio = new ReclamacionEmpresaEmpleadoraService(
@@ -736,13 +740,15 @@ public class ReclamacionConsolidadaEmpresaEmpleadoraTests : IAsyncLifetime
             PorAcceso = new ObtenerReclamacionPorAccesoQueryHandler(
                 Mediador, alcance, c, c, c, c, new CalculoEstadoCentroService(c, c, c, c, c, c, c, c, c), servicio);
             Preventiva = new ObtenerReclamacionPreventivaEmpresaQueryHandler(Mediador, alcance, c, c, c, c, servicio);
+            DeSeleccion = new ObtenerLoteReclamacionDeSeleccionQueryHandler(Mediador, servicio);
+            var registro = new RegistroEnvioReclamacionService(
+                c, Correo, new ReclamacionDocumentalRepository(c), new CurrentUserServiceFalso(Guid.NewGuid()),
+                new CorreoDelActorRealFalso(), Mediador, NullLogger<RegistroEnvioReclamacionService>.Instance, c,
+                new EnvioReclamacionRepository(c), c);
             Envio = new EnviarReclamacionEmpresaEmpleadoraCommandHandler(
-                c, c, c, c, c, c, alcance, servicio,
-                new RegistroEnvioReclamacionService(
-                    c, Correo, new ReclamacionDocumentalRepository(c), new CurrentUserServiceFalso(Guid.NewGuid()),
-                    new CorreoDelActorRealFalso(), Mediador, NullLogger<RegistroEnvioReclamacionService>.Instance, c,
-                    new EnvioReclamacionRepository(c), c),
-                PendientesDeReclamacionFabrica.Crear(c, alcance));
+                c, c, c, c, c, c, alcance, servicio, registro, PendientesDeReclamacionFabrica.Crear(c, alcance));
+            EnvioAlCliente = new EnviarReclamacionCommandHandler(
+                c, c, c, c, c, c, alcance, agenda, registro, PendientesDeReclamacionFabrica.Crear(c, alcance));
         }
     }
 

@@ -28,13 +28,14 @@ else
             </div>
             @foreach (var empresa in Empresas)
             {
+                var documentos = Distintos(empresa);
                 var bloqueantes = Bloqueantes(empresa);
                 var reclamables = Reclamables(empresa);
                 <div class="semana-fila" role="row" @key="empresa.EmpresaId">
                     <span class="semana-empresa" role="rowheader">
                         <a href="@RutaFicha(empresa)">@empresa.EmpresaNombre</a>
                         <span class="semana-subtitulo">
-                            @Textos[empresa.Documentos.Count == 1 ? "DocumentosSemanaUno" : "DocumentosSemana", empresa.Documentos.Count]@if (bloqueantes > 0){<text> · @Textos[bloqueantes == 1 ? "BloqueaAccesoUno" : "BloqueaAccesoVarios", bloqueantes]</text>}@if (empresa.ReclamadoHoy){<text> · @Textos["ReclamadoHoy"]</text>}
+                            @Textos[documentos == 1 ? "DocumentosSemanaUno" : "DocumentosSemana", documentos]@if (bloqueantes > 0){<text> · @Textos[bloqueantes == 1 ? "BloqueaAccesoUno" : "BloqueaAccesoVarios", bloqueantes]</text>}@if (empresa.ReclamadoHoy){<text> · @Textos["ReclamadoHoy"]</text>}
                         </span>
                     </span>
                     @foreach (var celda in Celdas(empresa))

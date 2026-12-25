@@ -363,6 +363,9 @@
   <data name="Plan_DestinoNoEsLaPantalla" xml:space="preserve">
     <value>Aquest pla és per a {0}, i la Vega només executa a l'Empresa gestionada que tens oberta. Canvia-la a dalt, a «Treballant a», o tria aquí la que tens oberta.</value>
   </data>
+  <data name="Plan_CambioSinAplicar" xml:space="preserve">
+    <value>Un canvi no s'ha aplicat perquè Vega estava acabant l'operació anterior. Comprova les dades abans de continuar.</value>
+  </data>
   <data name="Plan_SinEmpresaGestionada" xml:space="preserve">
     <value>Per completar el pla, obre a dalt, a «Treballant a», l'Empresa gestionada on el vols fer.</value>
   </data>

@@ -75,6 +75,16 @@ public record LoteReclamacionAgrupadoDto(
     public string Clave => EmpresaEmpleadora is { } destino
         ? $"empleadora:{TitularId:N}:{destino.DelegacionEmpresaId?.ToString("N") ?? "agenda"}"
         : $"{Ambito}:{TitularId:N}";
+
+    /// <summary>El lote de documentos de Trabajador que se reclama a su Cliente empresarial.</summary>
+    internal static LoteReclamacionAgrupadoDto De(LoteReclamacionClienteDto lote) => new(
+        lote.ClienteId, lote.RazonSocialCliente, AmbitoAplicacion.Trabajador,
+        lote.UltimaReclamacionFechaUtc, lote.Documentos, lote.UltimaReclamacionConversacionId, lote.Destinatarios, lote.PendientesSinFecha);
+
+    /// <summary>El lote de documentos de una Empresa, que se reclama a ella misma.</summary>
+    internal static LoteReclamacionAgrupadoDto De(LoteReclamacionEmpresaDto lote) => new(
+        lote.EmpresaId, lote.RazonSocialEmpresa, AmbitoAplicacion.Empresa,
+        lote.UltimaReclamacionFechaUtc, lote.Documentos, lote.UltimaReclamacionConversacionId, lote.Destinatarios, lote.PendientesSinFecha);
 }
 
 public class ObtenerLoteReclamacionPorFiltroQueryHandler(IMediator mediator, ReclamacionEmpresaEmpleadoraService empresaEmpleadora)
@@ -112,10 +122,7 @@ public class ObtenerLoteReclamacionPorFiltroQueryHandler(IMediator mediator, Rec
             lotes = reagrupados.LotesCliente;
         }
 
-        return [.. aEmpresas, .. lotes
-            .Select(l => new LoteReclamacionAgrupadoDto(
-                l.ClienteId, l.RazonSocialCliente, AmbitoAplicacion.Trabajador,
-                l.UltimaReclamacionFechaUtc, l.Documentos, l.UltimaReclamacionConversacionId, l.Destinatarios, l.PendientesSinFecha))];
+        return [.. aEmpresas, .. lotes.Select(LoteReclamacionAgrupadoDto.De)];
     }
 
     private static async Task<IReadOnlyList<LoteReclamacionAgrupadoDto>> ResolverEmpresaAsync(
@@ -128,10 +135,6 @@ public class ObtenerLoteReclamacionPorFiltroQueryHandler(IMediator mediator, Rec
                 IncluirPendientesSinFecha: incluirPendientes),
             cancellationToken);
 
-        return lotes
-            .Select(l => new LoteReclamacionAgrupadoDto(
-                l.EmpresaId, l.RazonSocialEmpresa, AmbitoAplicacion.Empresa,
-                l.UltimaReclamacionFechaUtc, l.Documentos, l.UltimaReclamacionConversacionId, l.Destinatarios, l.PendientesSinFecha))
-            .ToList();
+        return [.. lotes.Select(LoteReclamacionAgrupadoDto.De)];
     }
 }

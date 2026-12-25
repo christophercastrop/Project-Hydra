@@ -835,10 +835,10 @@
     <value>Quitar ajuste de {0}</value>
   </data>
   <data name="ReqMetaRenovacion" xml:space="preserve">
-    <value>Renovación cada {0} meses</value>
+    <value>Renovación al menos cada {0} meses</value>
   </data>
   <data name="ReqMetaRenovacionMensual" xml:space="preserve">
-    <value>Renovación cada mes</value>
+    <value>Renovación al menos cada mes</value>
   </data>
   <data name="ReqMetaBloquea" xml:space="preserve">
     <value>Bloquea el acceso</value>
@@ -865,7 +865,7 @@
     <value>Periodicidad propia</value>
   </data>
   <data name="ReqPeriodicidadAyuda" xml:space="preserve">
-    <value>Cada cuánto se renueva en este Centro. Vacío: vale la vigencia del propio documento.</value>
+    <value>Cada cuánto se renueva en este Centro. Solo puede adelantar el vencimiento del documento, nunca retrasarlo, y no afecta a un documento que no caduca. Vacío: vale la vigencia del propio documento.</value>
   </data>
   <data name="ReqToleranciaAyuda" xml:space="preserve">
     <value>Días de margen tras el vencimiento antes de bloquear.</value>

@@ -295,7 +295,7 @@ public partial class CentrosListaGen2Tests : BunitContext
         // Con incidencias corregibles la ventana es interactiva y el nombre accesible va en su botón disparador.
         motivo.QuerySelectorAll(".ventana-contexto-disparador").Select(v => v.GetAttribute("aria-label")).Should().Equal(
             "2 vencidos. 2 documentos vencidos: 1 de empresa y 1 de trabajadores",
-            "1 por vencer. 1 documento próximo a vencer: 1 de trabajadores");
+            "1 por vencer. 1 documento por vencer: 1 de trabajadores");
         // El nombre accesible empieza por lo que se ve: quien dicta «2 vencidos» activa ese disparador (WCAG 2.5.3).
         motivo.QuerySelectorAll(".ventana-contexto-disparador").Should().OnlyContain(
             d => d.GetAttribute("aria-label")!.StartsWith(d.TextContent.Trim() + ".", StringComparison.Ordinal));
@@ -363,6 +363,32 @@ public partial class CentrosListaGen2Tests : BunitContext
              new IncidenciaCentroDto("Formación PRL", AmbitoCausa.Trabajador, null, Guid.NewGuid(), Guid.NewGuid(), null)],
             [new IncidenciaCentroDto("ITV", AmbitoCausa.Empresa, EstadoDocumento.Proximo, Guid.NewGuid(), Guid.NewGuid(), null)])
     };
+
+    /// <summary>
+    /// Un documento vencido de otra Empresa (una Subcontrata) se cuenta en el motivo y se nombra en su ventana, pero no
+    /// entra en el bloque de la Empresa del Centro, que lo enseñaría como suyo. Los dos documentos son del mismo tipo.
+    /// </summary>
+    [Fact]
+    public void El_vencido_de_otra_Empresa_esta_en_la_ventana_del_motivo_y_no_en_el_bloque_de_la_Empresa_del_Centro()
+    {
+        var tipoId = Guid.NewGuid();
+        var delCentro = new IncidenciaCentroDto(
+            "Seguro RC — Empresa", AmbitoCausa.Empresa, EstadoDocumento.Vencido, Guid.NewGuid(), tipoId, null);
+        var deOtraEmpresa = new IncidenciaCentroDto(
+            "Seguro RC — Subcontrata Demo SL", AmbitoCausa.Empresa, EstadoDocumento.Vencido, Guid.NewGuid(), tipoId, null, OtraEmpresaId: Guid.NewGuid());
+        var cut = Renderizar(Centro("Nave Norte", EstadoCentro.Vencido) with
+        {
+            Recuentos = new RecuentosCentroDto([delCentro, deOtraEmpresa], [])
+        });
+
+        cut.FindAll(".ranura-recuento button.ventana-contexto-elemento").Select(b => b.TextContent.Trim())
+            .Should().Equal("Seguro RC — Empresa", "Seguro RC — Subcontrata Demo SL");
+
+        cut.Find(".boton-expandir-fila").Click();
+
+        cut.FindComponent<Bunit.TestDoubles.Stub<AcordeonAsignacionesCentro>>().Instance
+            .Parameters.Get(x => x.IncidenciasEmpresa).Should().Equal(delCentro);
+    }
 
     /// <summary>
     /// Decisión del 2026-10-21 (#1530): las filas desplegables nacen contraídas. Con un único Centro la lista no se

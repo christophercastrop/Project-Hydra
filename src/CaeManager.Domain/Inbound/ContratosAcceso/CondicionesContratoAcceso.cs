@@ -2,13 +2,18 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 
 /// <summary>
 /// Las condiciones del contrato de acceso que fija el Tenant TCE (plan backend Inbound § 2.2, B-05): tipo (CA-10),
-/// propia actividad (R-7), nivel máximo de subcontrata (0 a 5) y cupos de Trabajadores asignados y de subcontratas.
+/// propia actividad (R-7), nivel máximo de subcontrata (0 a 5), límites de Trabajadores asignados y cupo de subcontratas.
 ///
 /// <para>
 /// Todo es opcional: null es «sin fijar» (los contratos anteriores a B-05 no tienen ninguna, y el alta agrupada que las
 /// pide llega en B-06). En un cupo, null es «sin límite»; si hay algún cupo, el motivo es obligatorio (plan § 2.2). Qué
-/// hace el sistema con el cupo (no confirmar por encima, duda 4) y con el nivel (subcontrata de nivel ≤ máximo) entra con
-/// B-17 y B-19: aquí solo se guardan y se validan sus límites.
+/// hace el sistema con el nivel (subcontrata de nivel ≤ máximo) entra con B-19.
+/// </para>
+///
+/// <para>
+/// <b>Límites de Trabajadores (Chris, 2026-12-23).</b> <see cref="CupoTrabajadores"/> es el máximo asignado de la Empresa
+/// contratista y <see cref="CupoTrabajadoresSubcontratista"/> el de <b>cada</b> Empresa subcontratista. No hay límite del contrato
+/// entero. Con el límite lleno el Trabajador se puede dar de alta, pero no asignar al Centro; no se puede superar.
 /// </para>
 /// </summary>
 public sealed record CondicionesContratoAcceso
@@ -36,9 +41,12 @@ public sealed record CondicionesContratoAcceso
     public int? CupoSubcontratas { get; }
     public string? MotivoCupo { get; }
 
+    /// <summary>Máximo de Trabajadores asignados de cada Empresa subcontratista; null es sin límite.</summary>
+    public int? CupoTrabajadoresSubcontratista { get; }
+
     public CondicionesContratoAcceso(
         TipoContratoAcceso? tipo, PropiaActividadContrato? propiaActividad, int? nivelMaxSubcontrata,
-        int? cupoTrabajadores, int? cupoSubcontratas, string? motivoCupo)
+        int? cupoTrabajadores, int? cupoSubcontratas, string? motivoCupo, int? cupoTrabajadoresSubcontratista = null)
     {
         if (tipo is { } t && !Enum.IsDefined(t))
             throw new ArgumentException("El tipo de contrato no es válido.", nameof(tipo));
@@ -48,19 +56,23 @@ public sealed record CondicionesContratoAcceso
             throw new ArgumentException(
                 $"El nivel máximo de subcontrata va de 0 a {NivelSubcontrataMaximo}.", nameof(nivelMaxSubcontrata));
         if (cupoTrabajadores is < 0)
-            throw new ArgumentException("El cupo de Trabajadores no puede ser negativo.", nameof(cupoTrabajadores));
+            throw new ArgumentException("El límite de Trabajadores no puede ser negativo.", nameof(cupoTrabajadores));
         if (cupoSubcontratas is < 0)
-            throw new ArgumentException("El cupo de subcontratas no puede ser negativo.", nameof(cupoSubcontratas));
+            throw new ArgumentException("El límite de subcontratas no puede ser negativo.", nameof(cupoSubcontratas));
+
+        if (cupoTrabajadoresSubcontratista is < 1)
+            throw new ArgumentException(
+                "El límite de Trabajadores por subcontratista tiene que ser mayor que cero.", nameof(cupoTrabajadoresSubcontratista));
 
         var motivo = string.IsNullOrWhiteSpace(motivoCupo) ? null : motivoCupo.Trim();
         if (motivo?.Length > LongitudMaximaMotivoCupo)
             throw new ArgumentException(
-                $"El motivo del cupo no puede superar {LongitudMaximaMotivoCupo} caracteres.", nameof(motivoCupo));
-        var hayCupo = cupoTrabajadores is not null || cupoSubcontratas is not null;
+                $"El motivo del límite no puede superar {LongitudMaximaMotivoCupo} caracteres.", nameof(motivoCupo));
+        var hayCupo = cupoTrabajadores is not null || cupoSubcontratas is not null || cupoTrabajadoresSubcontratista is not null;
         if (hayCupo && motivo is null)
-            throw new ArgumentException("Si el contrato tiene cupo, el motivo del cupo es obligatorio.", nameof(motivoCupo));
+            throw new ArgumentException("Si el contrato tiene algún límite, el motivo del límite es obligatorio.", nameof(motivoCupo));
         if (!hayCupo && motivo is not null)
-            throw new ArgumentException("Sin cupo no hay motivo de cupo.", nameof(motivoCupo));
+            throw new ArgumentException("Sin límites no hay motivo del límite.", nameof(motivoCupo));
 
         Tipo = tipo;
         PropiaActividad = propiaActividad;
@@ -68,5 +80,6 @@ public sealed record CondicionesContratoAcceso
         CupoTrabajadores = cupoTrabajadores;
         CupoSubcontratas = cupoSubcontratas;
         MotivoCupo = motivo;
+        CupoTrabajadoresSubcontratista = cupoTrabajadoresSubcontratista;
     }
 }

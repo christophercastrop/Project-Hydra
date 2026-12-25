@@ -46,8 +46,13 @@ namespace CaeManager.Domain.Reclamaciones;
 /// todavía un job en segundo plano que envíe solo (decisión explícita del
 /// usuario, 2026-08-08).
 /// </summary>
-public class ReclamacionDocumental : EntidadBase
+public class ReclamacionDocumental : EntidadBase, CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria
 {
+    // Mismo criterio que DEC-37: el registro de auditoría dice quién cambió la fila y cuándo, sin copiar estos textos. La
+    // marca es del Núcleo; el interceptor no nombra este tipo (ADR-013).
+    IReadOnlyCollection<string> CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
+        [nameof(DestinatarioEmail)];
+
     public const int LongitudMaximaDestinatarioEmail = 500;
 
     private readonly List<ReclamacionDocumentalDocumento> _documentos = [];

@@ -187,6 +187,9 @@
   <data name="Documento360AvisoHistorial" xml:space="preserve">
     <value>Este documento está en el historial: lo sustituyó otro el {0}.</value>
   </data>
+  <data name="Documento360VencimientoAutomaticoAyuda" xml:space="preserve">
+    <value>Este tipo de documento calcula el vencimiento desde la emisión, y esa fecha es la máxima. Escribe otra solo si el documento vence antes.</value>
+  </data>
   <data name="Documento360VerVigente" xml:space="preserve">
     <value>Ver el documento vigente</value>
   </data>
@@ -239,7 +242,7 @@
     <value>Confirmar todos</value>
   </data>
   <data name="RevIaFalloGenerico" xml:space="preserve">
-    <value>No se pudo aceptar.</value>
+    <value>No se pudo aceptar. Vuelve a intentarlo.</value>
   </data>
   <data name="RevIaResumenTodas" xml:space="preserve">
     <value>{0} lectura(s) aceptada(s).</value>
@@ -263,7 +266,7 @@
     <value>Ha cambiado el día mientras se generaba la exportación. Vuelve a exportar.</value>
   </data>
   <data name="RevIaSiAceptasConFecha" xml:space="preserve">
-    <value>Al aceptar, se aplicará la fecha de emisión detectada y se recalculará el vencimiento cuando el tipo de documento lo haga automáticamente.</value>
+    <value>Al aceptar, se aplicará la fecha de emisión detectada y se recalculará el vencimiento cuando el tipo de documento lo haga automáticamente. Si consta un vencimiento anterior al calculado, vale el que llegue antes.</value>
   </data>
   <data name="RevIaArchivoSinComprobar" xml:space="preserve">
     <value>No hemos podido comprobar si el archivo de este documento se puede abrir y sin verlo no se acepta la lectura. Vuelve a cargar la página, corrígela a mano o descarta la lectura.</value>
@@ -406,8 +409,8 @@
   <data name="GrupoSinVigencia" xml:space="preserve"><value>{0} sin vigencia</value></data>
   <data name="GrupoVencidoUno" xml:space="preserve"><value>1 vencido</value></data>
   <data name="GrupoVencidos" xml:space="preserve"><value>{0} vencidos</value></data>
-  <data name="GrupoUrgenteUno" xml:space="preserve"><value>1 urgente</value></data>
-  <data name="GrupoUrgentes" xml:space="preserve"><value>{0} urgentes</value></data>
+  <data name="GrupoUrgenteUno" xml:space="preserve"><value>1 por vencer (urgente)</value></data>
+  <data name="GrupoUrgentes" xml:space="preserve"><value>{0} por vencer (urgente)</value></data>
   <data name="GrupoDocumentoUno" xml:space="preserve"><value>1 documento</value></data>
   <data name="GrupoDocumentos" xml:space="preserve"><value>{0} documentos</value></data>
   <data name="GrupoClienteEmpresarialDocumentos" xml:space="preserve"><value>Cliente · {0}</value></data>
@@ -660,7 +663,7 @@
     <value>La IA leyó: {0}</value>
   </data>
   <data name="RevIaGuardarAyuda" xml:space="preserve">
-    <value>Guardar corrige la fecha y cierra el aviso en una sola operación. El vencimiento se recalcula solo cuando el tipo lo hace automáticamente.</value>
+    <value>Guardar corrige la fecha y cierra el aviso en una sola operación. El vencimiento se recalcula solo cuando el tipo lo hace automáticamente; si consta uno anterior al calculado, vale el que llegue antes.</value>
   </data>
   <data name="RevIaDescartarTitulo" xml:space="preserve">
     <value>Descartar la lectura de la IA</value>
@@ -751,5 +754,38 @@
   </data>
   <data name="PlantillasTipoProduceAyuda" xml:space="preserve">
     <value>El documento generado y firmado acredita este tipo.</value>
+  </data>
+  <data name="PlantillasPaginaCampoEtiqueta" xml:space="preserve">
+    <value>Página</value>
+  </data>
+  <data name="PlantillasPaginaCampoOpcion" xml:space="preserve">
+    <value>Página {0} de {1}</value>
+  </data>
+  <data name="PlantillasCentroSinPropietarioAyuda" xml:space="preserve">
+    <value>Elige antes a quién pertenece el documento para ver sus centros.</value>
+  </data>
+  <data name="PlantillasLoteEnCursoTexto" xml:space="preserve">
+    <value>El lote del {0} tiene {1} de {2} documentos por generar.</value>
+  </data>
+  <data name="PlantillasLoteContinuarAccion" xml:space="preserve">
+    <value>Continuar la generación</value>
+  </data>
+  <data name="PlantillasLoteSalirTitulo" xml:space="preserve">
+    <value>El lote se está generando</value>
+  </data>
+  <data name="PlantillasLoteSalirMensaje" xml:space="preserve">
+    <value>Si sales, la generación se detiene. Los documentos que falten se pueden generar al volver a abrir esta plantilla.</value>
+  </data>
+  <data name="PlantillasLoteSalirSeguir" xml:space="preserve">
+    <value>Seguir generando</value>
+  </data>
+  <data name="PlantillasLoteSalirDetener" xml:space="preserve">
+    <value>Salir y detener la generación</value>
+  </data>
+  <data name="PlantillasCentrosNoCargados" xml:space="preserve">
+    <value>No pudimos cargar todos los centros donde trabaja esta empresa. Vuelve a elegirla para intentarlo de nuevo.</value>
+  </data>
+  <data name="PlantillasLoteSinTerminar" xml:space="preserve">
+    <value>Faltan {0} de {1} documentos por generar. {2}</value>
   </data>
 </root>

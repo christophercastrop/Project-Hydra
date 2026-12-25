@@ -530,6 +530,44 @@ public class VincularTenantContratistaCommandTests
     }
 
     /// <summary>
+    /// El CIF de una subcontratista dice en qué límite cuentan sus Trabajadores, que el Tenant propietario del contrato no ve:
+    /// no se cambia mientras esté activa en un contrato vinculado, sin finalizar y con algún límite.
+    /// </summary>
+    [Theory]
+    [InlineData("LimitePorEmpresa", true)]
+    [InlineData("LimitePorSubcontratista", true)]
+    [InlineData("SinLimites", false)]
+    [InlineData("SinVincular", false)]
+    [InlineData("Finalizado", false)]
+    [InlineData("Retirada", false)]
+    [InlineData("Eliminada", false)]
+    public void El_CIF_de_una_subcontratista_activa_no_se_cambia_si_el_contrato_tiene_limites(string caso, bool bloqueado)
+    {
+        var inicio = new DateOnly(2026, 1, 1);
+        var subcontratista = Guid.NewGuid();
+        var contrato = ContratoAcceso.Crear(_clienteEmpresarial, Guid.NewGuid(), _empresaContratista, inicio, null, null);
+        if (caso != "SinVincular")
+            contrato.VincularTenantContratista(Guid.NewGuid());
+        var padre = contrato.Participaciones.Single();
+        var hija = contrato.AnadirParticipacion(subcontratista, inicio, participacionPadreId: padre.Id);
+        if (caso != "SinLimites")
+            typeof(ContratoAcceso).GetProperty(caso == "LimitePorSubcontratista"
+                ? nameof(ContratoAcceso.CupoTrabajadoresSubcontratista) : nameof(ContratoAcceso.CupoTrabajadores))!.SetValue(contrato, 5);
+        if (caso == "Retirada")
+            typeof(ParticipacionContratoAcceso).GetProperty(nameof(ParticipacionContratoAcceso.Estado))!
+                .SetValue(hija, EstadoParticipacionContrato.Retirada);
+        if (caso == "Eliminada")
+            typeof(CaeManager.Domain.Common.EntidadBase).GetProperty(nameof(CaeManager.Domain.Common.EntidadBase.EstaEliminado))!.SetValue(hija, true);
+        if (caso == "Finalizado")
+            contrato.Finalizar(inicio.AddDays(30));
+
+        var lista = new[] { contrato }.AsQueryable();
+        lista.Any(ContratoVinculadoSinFinalizar.ConSubcontratistaYLimite(subcontratista)).Should().Be(bloqueado);
+        lista.Any(ContratoVinculadoSinFinalizar.ConSubcontratistaYLimite(_empresaContratista)).Should().BeFalse("no es subcontratista");
+        lista.Any(ContratoVinculadoSinFinalizar.ConEmpresaContratista(subcontratista)).Should().BeFalse("control: la guarda del vínculo no la ve");
+    }
+
+    /// <summary>
     /// La referencia del atajo es un subconjunto de la guarda del CIF: la rama del contrato, sin la de participación. Un
     /// contrato vigente de otra Empresa contratista, vinculado con el Tenant TEC de esa otra Empresa, en el que la Empresa
     /// contratista del atajo tiene una participación Activa y vinculada, bloquea el CIF de esta (la guarda lo ve), pero no

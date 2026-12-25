@@ -220,6 +220,22 @@ public class EstadoEnToleranciaPorContextoTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Una_periodicidad_del_Centro_mas_larga_no_retrasa_la_fecha_desde_la_que_cuenta_la_tolerancia()
+    {
+        using var reloj = RelojDePrueba.FijarEn(_instante);
+        // Venció hace 5 días por su propia fecha; el Centro admite 24 meses desde la emisión, que solo podrían acortarla.
+        await ConfigurarAsync(delCliente: 10, periodicidadMeses: 24);
+
+        var (centro360, trabajador360, _) = await MedirAsync();
+
+        foreach (var documento in new[] { centro360, trabajador360 })
+        {
+            documento.Estado.Should().Be(EstadoDocumento.EnTolerancia);
+            documento.EnToleranciaHasta.Should().Be(DiaDeNegocio.Hoy().AddDays(-DiasVencido + 10));
+        }
+    }
+
+    [Fact]
     public async Task La_tolerancia_de_otro_Tipo_de_documento_no_se_aplica()
     {
         using var reloj = RelojDePrueba.FijarEn(_instante);

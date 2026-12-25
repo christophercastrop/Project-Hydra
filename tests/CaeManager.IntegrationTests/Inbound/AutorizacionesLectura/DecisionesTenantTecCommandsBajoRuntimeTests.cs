@@ -13,6 +13,7 @@ using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAvisos
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RetirarTrabajadorContratoAcceso;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants;
+using CaeManager.Application.Trabajadores.Commands.RestaurarTrabajador;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
@@ -575,6 +576,266 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         (await AsignableConLockTimeoutAsync(_pendiente)).Should().Equal([_pendiente], "tras el COMMIT el candado se suelta");
     }
 
+    /// <summary>
+    /// El límite de Trabajadores impide asignar, no dar de alta (Chris, 2026-12-23): los propios cuentan contra el de la Empresa
+    /// contratista y los de cada subcontratista, contra el suyo. Cuentan también las asignaciones sin confirmar.
+    /// </summary>
+    [Fact]
+    public async Task Con_el_limite_lleno_no_se_asigna_y_cada_subcontratista_tiene_el_suyo()
+    {
+        await FijarLimitesAsync(_pendiente, porEmpresa: 1, porSubcontratista: 1);
+        var (bea, deSub, otroDeSub, deOtraSub) = await CrearTrabajadoresConSubcontratistasAsync();
+        await DeclararSubcontratistasAsync("B10380202", "B10380236");
+
+        (await AsignarAsync(_ana)).EsExitoso.Should().BeTrue();
+        var propio = await AsignarAsync(bea);
+        propio.Error.Codigo.Should().Be("DecisionesTenantTec.LimiteAlcanzado");
+        propio.Error.Mensaje.Should().Contain("límite de Trabajadores de tu empresa");
+
+        (await AsignarAsync(deSub)).EsExitoso.Should().BeTrue("el límite de la subcontratista es otro");
+        (await AsignarAsync(otroDeSub)).Error.Mensaje.Should().Contain("límite de Trabajadores de esa subcontratista");
+        (await AsignarAsync(deOtraSub)).EsExitoso.Should().BeTrue("cada subcontratista cuenta aparte");
+        (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(3, "lo que no cabe no se guarda");
+
+        await FijarLimitesAsync(_pendiente, porEmpresa: 2, porSubcontratista: 1);
+        (await AsignarAsync(bea)).EsExitoso.Should().BeTrue("ya hay una plaza");
+    }
+
+    /// <summary>
+    /// Subcontratista es la que el Tenant TCE tiene en el contrato. La que solo existe en los datos del Tenant TEC gasta plazas
+    /// de la Empresa contratista, y al entrar en el contrato pasa a tener las suyas.
+    /// </summary>
+    [Fact]
+    public async Task Una_subcontratista_que_no_figura_en_el_contrato_cuenta_con_la_Empresa_contratista()
+    {
+        await FijarLimitesAsync(_pendiente, porEmpresa: 1, porSubcontratista: 1);
+        var (_, deSub, _, deOtraSub) = await CrearTrabajadoresConSubcontratistasAsync();
+        await DeclararSubcontratistasAsync("B10380236");
+
+        (await AsignarAsync(_ana)).EsExitoso.Should().BeTrue();
+        (await AsignarAsync(deSub)).Error.Mensaje.Should().Contain("límite de Trabajadores de tu empresa");
+        (await AsignarAsync(deOtraSub)).EsExitoso.Should().BeTrue("esta sí figura en el contrato");
+
+        await DeclararSubcontratistasAsync("B10380202");
+        (await AsignarAsync(deSub)).EsExitoso.Should().BeTrue("ya figura en el contrato y tiene su plaza");
+    }
+
+    /// <summary>Lo que no se puede comprobar no se da por bueno: sin filas querría decir que caben.</summary>
+    [Fact]
+    public async Task El_limite_de_un_contrato_que_no_es_del_Tenant_TEC_no_se_responde()
+    {
+        await using var contexto = Contexto(_tec.Id, _usuarioTec);
+        var lector = new LectorContratosVinculadosTecEnBase(contexto);
+
+        (await lector.LimitesSuperadosAsync(_pendiente, [_ana])).Should().BeEmpty("control: el suyo sí se comprueba");
+        var ajeno = () => lector.LimitesSuperadosAsync(_conOtroTec, [_ana]);
+        (await ajeno.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("P0002");
+    }
+
+    [Fact]
+    public async Task Un_lote_que_no_cabe_entero_no_asigna_a_nadie()
+    {
+        await FijarLimitesAsync(_pendiente, porEmpresa: 1, porSubcontratista: null);
+        var (bea, _, _, _) = await CrearTrabajadoresConSubcontratistasAsync();
+
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Lote().Handle(
+            new AsignarTrabajadoresContratoAccesoCommand(_pendiente, _centro, [_ana, bea]), default)))
+            .Error.Codigo.Should().Be("DecisionesTenantTec.LimiteAlcanzado");
+        (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(0);
+    }
+
+    /// <summary>
+    /// Dos asignaciones a la vez para la última plaza: la segunda empieza con la primera dentro de su transacción, espera el
+    /// candado del contrato y, al entrar, ya cuenta la primera. Sin el candado entrarían las dos.
+    /// </summary>
+    [Fact]
+    public async Task Dos_asignaciones_a_la_vez_no_ocupan_la_misma_plaza()
+    {
+        await FijarLimitesAsync(_pendiente, porEmpresa: 1, porSubcontratista: null);
+        var (bea, _, _, _) = await CrearTrabajadoresConSubcontratistasAsync();
+
+        Task<CaeManager.Domain.Common.Result<Guid>>? segunda = null;
+        var primera = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar(trasBloquear: async () =>
+        {
+            segunda = Task.Run(() => AsignarAsync(bea));
+            (await Task.WhenAny(segunda, Task.Delay(TimeSpan.FromSeconds(2)))).Should().NotBeSameAs(segunda,
+                "la segunda espera el candado del contrato");
+        }).Handle(new AsignarTrabajadorContratoAccesoCommand(_pendiente, _centro, _ana), default));
+
+        primera.EsExitoso.Should().BeTrue();
+        (await segunda!).Error.Codigo.Should().Be("DecisionesTenantTec.LimiteAlcanzado");
+        (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(1);
+    }
+
+    /// <summary>Un Trabajador eliminado deja libre su plaza: si otro la ocupa, no vuelve hasta que quede una.</summary>
+    [Fact]
+    public async Task Restaurar_un_Trabajador_no_supera_el_limite()
+    {
+        await FijarLimitesAsync(_pendiente, porEmpresa: 1, porSubcontratista: null);
+        var (bea, _, _, _) = await CrearTrabajadoresConSubcontratistasAsync();
+        (await AsignarAsync(_ana)).EsExitoso.Should().BeTrue();
+        await using (var contexto = Contexto(_tec.Id))
+        {
+            (await contexto.Trabajadores.SingleAsync(t => t.Id == _ana)).MarcarComoEliminado(_usuarioTec);
+            await contexto.SaveChangesAsync();
+        }
+        (await AsignarAsync(bea)).EsExitoso.Should().BeTrue();
+
+        var sinPlaza = (await RestaurarAsync()).Error;
+        sinPlaza.Codigo.Should().Be("Trabajador.SinPlazaAlRestaurar");
+        sinPlaza.Mensaje.Should().Contain("si el contrato está suspendido, antes tiene que reanudarlo");
+        await using (var contexto = Contexto(_tec.Id))
+            (await contexto.Trabajadores.IgnoreQueryFilters().SingleAsync(t => t.Id == _ana)).EstaEliminado.Should().BeTrue();
+
+        await FijarLimitesAsync(_pendiente, porEmpresa: 2, porSubcontratista: null);
+        (await RestaurarAsync()).EsExitoso.Should().BeTrue();
+
+        async Task<Result> RestaurarAsync()
+        {
+            await using var contexto = Contexto(_tec.Id, _usuarioTec);
+            return await new RestaurarTrabajadorCommandHandler(contexto, new TenantActualAmbiental { TenantId = _tec.Id },
+                new AlcanceDatosServiceFalso(), new CatalogoTrabajadoresEmpresaRepository(contexto), contexto,
+                new TransaccionDeComando(contexto), [new PlazasAlRestaurarTrabajador(contexto, new LectorContratosVinculadosTecEnBase(contexto))])
+                .Handle(new RestaurarTrabajadorCommand(_ana), default);
+        }
+    }
+
+    /// <summary>
+    /// El CIF decide contra qué límite cuentan los Trabajadores de una subcontratista: si con el nuevo no caben, no se cambia.
+    /// </summary>
+    [Fact]
+    public async Task Cambiar_el_CIF_de_una_subcontratista_no_supera_el_limite()
+    {
+        const string cifNuevo = "B12345674";
+        await FijarLimitesAsync(_pendiente, porEmpresa: 1, porSubcontratista: 1);
+        var (_, deSub, _, _) = await CrearTrabajadoresConSubcontratistasAsync();
+        await DeclararSubcontratistasAsync("B10380202");
+        (await AsignarAsync(_ana)).EsExitoso.Should().BeTrue();
+        (await AsignarAsync(deSub)).EsExitoso.Should().BeTrue("control: cuenta con su subcontratista");
+
+        (await CambiarCifAsync()).Error.Codigo.Should().Be("Empresa.CifSuperaLimite");
+        (await CifAsync()).Should().Be("B10380202", "el rechazo deshace lo escrito");
+
+        await FijarLimitesAsync(_pendiente, porEmpresa: 2, porSubcontratista: 1);
+        (await CambiarCifAsync()).EsExitoso.Should().BeTrue();
+        (await CifAsync()).Should().Be(cifNuevo);
+
+        async Task<Guid> SubcontratistaAsync(CaeManagerDbContext contexto) =>
+            (await contexto.Trabajadores.SingleAsync(t => t.Id == deSub)).EmpresaId!.Value;
+
+        async Task<Result> CambiarCifAsync()
+        {
+            await using var contexto = Contexto(_tec.Id, _usuarioTec);
+            var id = await SubcontratistaAsync(contexto);
+            var empresa = await contexto.Empresas.SingleAsync(e => e.Id == id);
+            return await new CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase(contexto)
+                .EjecutarConContratosBloqueadosAsync(id, async (bloqueado, ct) =>
+                {
+                    bloqueado.Should().BeFalse();
+                    empresa.ActualizarComoSubcontrata(empresa.RazonSocial, cifNuevo);
+                    await contexto.SaveChangesAsync(ct);
+                    return Result.Exito();
+                });
+        }
+
+        async Task<string?> CifAsync()
+        {
+            await using var contexto = Contexto(_tec.Id);
+            var id = await SubcontratistaAsync(contexto);
+            return (await contexto.Empresas.SingleAsync(e => e.Id == id)).Cif;
+        }
+    }
+
+    /// <summary>
+    /// El Tenant propietario del contrato no ve los Trabajadores de la Empresa contratista: ahí no se cambia el CIF de una
+    /// subcontratista activa mientras el contrato tenga algún límite. Sin límites, sí.
+    /// </summary>
+    [Fact]
+    public async Task El_Tenant_propietario_no_cambia_el_CIF_de_una_subcontratista_de_un_contrato_con_limites()
+    {
+        const string cif = "B10380202";
+        const string cifNuevo = "B12345674";
+        await FijarLimitesAsync(_pendiente, porEmpresa: null, porSubcontratista: 1);
+        await DeclararSubcontratistasAsync(cif);
+
+        (await CambiarCifAsync()).Error.Codigo.Should().Be("Empresa.CifDeSubcontratistaConLimite");
+        (await ExisteAsync(cif)).Should().BeTrue("no se escribe nada");
+
+        await FijarLimitesAsync(_pendiente, porEmpresa: null, porSubcontratista: null);
+        (await CambiarCifAsync()).EsExitoso.Should().BeTrue();
+        (await ExisteAsync(cifNuevo)).Should().BeTrue();
+
+        async Task<Result> CambiarCifAsync()
+        {
+            await using var contexto = Contexto(_tce.Id, _adminTce);
+            var empresa = await contexto.Empresas.SingleAsync(e => e.Cif == cif);
+            return await new CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase(contexto)
+                .EjecutarConContratosBloqueadosAsync(empresa.Id, async (_, ct) =>
+                {
+                    empresa.ActualizarComoSubcontrata(empresa.RazonSocial, cifNuevo);
+                    await contexto.SaveChangesAsync(ct);
+                    return Result.Exito();
+                });
+        }
+
+        async Task<bool> ExisteAsync(string buscado)
+        {
+            await using var contexto = Contexto(_tce.Id, _adminTce);
+            return await contexto.Empresas.AnyAsync(e => e.Cif == buscado);
+        }
+    }
+
+    private Task<CaeManager.Domain.Common.Result<Guid>> AsignarAsync(Guid trabajador) => EjecutarAsync(_tec.Id, _usuarioTec, p =>
+        p.Asignar().Handle(new AsignarTrabajadorContratoAccesoCommand(_pendiente, _centro, trabajador), default));
+
+    private async Task FijarLimitesAsync(Guid contrato, int? porEmpresa, int? porSubcontratista)
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand("""
+            UPDATE public."ContratosAcceso"
+               SET "CupoTrabajadores" = @empresa, "CupoTrabajadoresSubcontratista" = @sub,
+                   "MotivoCupo" = CASE WHEN COALESCE(@empresa, @sub) IS NOT NULL THEN 'Aforo' END
+             WHERE "Id" = @id
+            """, conexion);
+        comando.Parameters.Add(new NpgsqlParameter("empresa", NpgsqlTypes.NpgsqlDbType.Integer) { Value = (object?)porEmpresa ?? DBNull.Value });
+        comando.Parameters.Add(new NpgsqlParameter("sub", NpgsqlTypes.NpgsqlDbType.Integer) { Value = (object?)porSubcontratista ?? DBNull.Value });
+        comando.Parameters.AddWithValue("id", contrato);
+        (await comando.ExecuteNonQueryAsync()).Should().Be(1);
+    }
+
+    /// <summary>El Tenant TCE pone en el contrato, como subcontratistas de la Empresa contratista, las de esos CIF.</summary>
+    private async Task DeclararSubcontratistasAsync(params string[] cifs)
+    {
+        await using var contexto = Contexto(_tce.Id, _adminTce);
+        var nuevas = cifs.Select(cif => Empresa.CrearComoContraparte($"Subcontratista {cif}", cif)).ToList();
+        contexto.Empresas.AddRange(nuevas);
+        await contexto.SaveChangesAsync();
+        var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _pendiente);
+        var padre = contrato.Participaciones.Single(p => p.EmpresaContratistaId == contrato.EmpresaContratistaId).Id;
+        foreach (var nueva in nuevas)
+            contrato.AnadirParticipacion(nueva.Id, _hoy, participacionPadreId: padre);
+        await contexto.SaveChangesAsync();
+    }
+
+    private async Task<(Guid Bea, Guid DeSub, Guid OtroDeSub, Guid DeOtraSub)> CrearTrabajadoresConSubcontratistasAsync()
+    {
+        await using var contexto = Contexto(_tec.Id);
+        var propia = (await contexto.Trabajadores.SingleAsync(t => t.Id == _ana)).EmpresaId!.Value;
+        var sub = Empresa.CrearComoContraparte("Subcontratista uno", "B10380202");
+        var otraSub = Empresa.CrearComoContraparte("Subcontratista dos", "B10380236");
+        contexto.Empresas.AddRange(sub, otraSub);
+        await contexto.SaveChangesAsync();
+        Trabajador[] nuevos =
+        [
+            Trabajador.DeEmpresa(propia, "Bea", "Ruiz", "00000001R"), Trabajador.DeEmpresa(sub.Id, "Luis", "Gil", "00000002W"),
+            Trabajador.DeEmpresa(sub.Id, "Eva", "Sanz", "00000003A"), Trabajador.DeEmpresa(otraSub.Id, "Pol", "Mas", "00000005M"),
+        ];
+        contexto.Trabajadores.AddRange(nuevos);
+        await contexto.SaveChangesAsync();
+        return (nuevos[0].Id, nuevos[1].Id, nuevos[2].Id, nuevos[3].Id);
+    }
+
     [Fact]
     public async Task Una_asignacion_Rechazada_por_el_Tenant_TCE_no_impide_volver_a_asignar_por_el_Command()
     {
@@ -1129,6 +1390,10 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
 
         public Task<IReadOnlySet<Guid>> ContratosConParticipacionVigenteAsync(CancellationToken cancellationToken = default) =>
             real.ContratosConParticipacionVigenteAsync(cancellationToken);
+
+        public Task<IReadOnlyList<LimiteTrabajadoresSuperado>> LimitesSuperadosAsync(
+            Guid contratoAccesoId, IReadOnlyCollection<Guid> trabajadorIds, CancellationToken cancellationToken = default) =>
+            real.LimitesSuperadosAsync(contratoAccesoId, trabajadorIds, cancellationToken);
 
         public async Task<bool> ContratoAdmiteAsignacionesAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default)
         {

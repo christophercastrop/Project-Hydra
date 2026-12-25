@@ -320,7 +320,8 @@ internal sealed class RegistradorAcceso(
     /// Lo ya registrado con la clave, solo si es el mismo evento: mismo tipo, mismo Centro, la misma persona que registra y la
     /// misma credencial (la firma del token, sin volver a evaluarla: un reintento vale aunque el token haya caducado entre medias).
     /// Sin la credencial, la clave de A reutilizada con el token de B confirmaría la entrada de B sin evaluarla y sin fila. Si no
-    /// es el mismo evento, un error que no dice nada de la otra fila (la portería no lee la bitácora, AF-08).
+    /// es el mismo evento, un error que no dice nada de la otra fila: la comprobación solo da la hora de la entrada abierta
+    /// que la credencial puede cerrar (decisión del 2026-12-24).
     /// </summary>
     private Result<RegistroAccesoDto> Repetido(
         RegistroAcceso registro, ISolicitudRegistroAcceso solicitud, TipoRegistroAcceso tipo, Guid usuarioId) =>

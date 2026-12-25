@@ -21,7 +21,7 @@ public sealed record OpcionesProcesoHerramientasPdf
     /// </summary>
     public long MemoriaMaximaBytes { get; init; } = 512L * 1024 * 1024;
 
-    /// <summary>Las subidas se reparten el mismo techo. Unir y Dividir lo usan en exclusiva.</summary>
+    /// <summary>Las subidas se reparten el mismo techo. Unir, Dividir y la inspección previa a la firma en campo lo usan en exclusiva.</summary>
     public int TurnosSubida { get; init; } = 2;
 
     public TimeSpan TiempoMaximoInspeccionar { get; init; } = TimeSpan.FromSeconds(30);
@@ -96,6 +96,8 @@ public sealed class UnidorPdfEnProcesoAparte(
 {
     private static readonly CodigosProcesoAparte Codigos = new(ErroresUnirPdf.DemasiadoComplejo, ErroresUnirPdf.Ilegible);
 
+    private static readonly CodigosProcesoAparte CodigosFirma = Codigos with { TiempoAgotado = ErroresUnirPdf.TiempoAgotado };
+
     private readonly EjecutorProcesoHerramientasPdf _ejecutor = new(opciones, limitador, lanzador, logger);
 
     public async Task<Result<InfoPdfParaUnir>> InspeccionarAsync(byte[] contenidoPdf, CancellationToken cancellationToken)
@@ -103,6 +105,19 @@ public sealed class UnidorPdfEnProcesoAparte(
         var salida = await EjecutarAsync(ProtocoloProcesoHerramientasPdf.OperacionInspeccionar, [contenidoPdf],
             opciones.TiempoMaximoInspeccionar, ProtocoloProcesoHerramientasPdf.MaximoBytesRespuestaInspeccion, cancellationToken);
         return _ejecutor.Traducir(salida, ProtocoloProcesoHerramientasPdf.LeerInspeccion, "inspeccionar", Codigos);
+    }
+
+    public async Task<Result<InfoPdfParaUnir>> InspeccionarParaFirmarAsync(byte[] contenidoPdf, CancellationToken cancellationToken)
+    {
+        // Lo que se decide sin abrir no lanza ningún proceso: el hijo rechazaría la petición entera, sin decir por qué.
+        if (contenidoPdf.Length > LimitesUnionPdf.TamanoMaximoTotalBytes)
+            return Result.Fallo<InfoPdfParaUnir>(Error.Crear(
+                ErroresUnirPdf.DemasiadoGrande, ProtocoloProcesoHerramientasPdf.MensajeDe(ErroresUnirPdf.DemasiadoGrande)));
+
+        var salida = await EjecutarAsync(ProtocoloProcesoHerramientasPdf.OperacionInspeccionarParaFirmar, [contenidoPdf],
+            opciones.TiempoMaximoInspeccionar, ProtocoloProcesoHerramientasPdf.MaximoBytesRespuestaInspeccion, cancellationToken);
+        return _ejecutor.Traducir(salida, ProtocoloProcesoHerramientasPdf.LeerInspeccionParaFirmar, "inspeccionar para firmar",
+            CodigosFirma);
     }
 
     public async Task<Result<PdfUnido>> UnirAsync(IReadOnlyList<byte[]> pdfs, CancellationToken cancellationToken)

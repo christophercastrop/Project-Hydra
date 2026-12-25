@@ -173,6 +173,7 @@ public class ValidacionDocumentoOficialService(
             var motivo = nivel switch
             {
                 NivelConfianzaDocumental.Manipulado => MotivosRevisionIa.FirmaNoCuadraConElContenido,
+                _ when NingunaFirmaCubreElDocumento(firmas) => FirmaPdfVerificada.MotivoNoCubreDocumentoCompleto,
                 NivelConfianzaDocumental.FirmaIntegraEmisorNoConfiable =>
                     "La firma es íntegra pero su emisor no es una CA reconocida de la Administración.",
                 _ => firmas.AparentaReimpresion
@@ -280,6 +281,12 @@ public class ValidacionDocumentoOficialService(
             extraido.RazonSocial, extraido.FechaEmision, extraido.Periodo,
             cotejo, decision, string.Join(" ", motivos), contenido);
     }
+
+    /// <summary>Hay firmas, ninguna cubre el documento completo y al menos una lo dice en su motivo.</summary>
+    private static bool NingunaFirmaCubreElDocumento(ResultadoVerificacionFirmasPdf firmas) =>
+        !firmas.Firmas.Any(f => f.CubreDocumentoCompleto)
+        && firmas.Firmas.Any(f => f.MotivoInvalidez?.StartsWith(
+            FirmaPdfVerificada.MotivoNoCubreDocumentoCompleto, StringComparison.Ordinal) == true);
 
     private static string? AlertaCif(string? cif, string? cifPropietario) =>
         cif is not null && !string.IsNullOrWhiteSpace(cifPropietario)
