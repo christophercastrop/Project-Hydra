@@ -9,7 +9,7 @@ namespace CaeManager.Infrastructure.Identity;
 /// Capa extra de control para roles editores: mientras el login por
 /// Microsoft (Entra ID) esté configurado, una sesión de una cuenta cuyo Tenant
 /// propietario es <see cref="AzureAdOptions.TenantHydraId"/> que no se haya
-/// autenticado por ese camino queda sin escritura — un rol editor pasa a
+/// autenticado por ese camino queda sin permisos de edición general — un rol editor pasa a
 /// <see cref="Roles.Consulta"/> (solo lectura) —, y nunca con más alcance que
 /// su rol real: Cliente conserva su rol y una cuenta sin rol sigue sin él (ver
 /// <c>RolLimitado</c>). El login local con contraseña sigue
@@ -162,6 +162,7 @@ public class RestriccionLoginLocalClaimsTransformation : IClaimsTransformation
     /// <c>ApplicationUser.ClienteId</c>, solo existe con ese rol. Gana sobre cualquier otro rol que
     /// trajera la sesión (estado que no debería existir), por ser el más acotado.</item>
     /// <item>Los roles editores y Consulta quedan en Consulta (solo lectura).</item>
+    /// <item>Con el rol único de Control de acceso se pueden registrar entradas y salidas en los Centros asignados.</item>
     /// <item>Sin rol, o solo con roles desconocidos, la sesión sigue sin rol (fallo cerrado): darle
     /// Consulta le abriría el Tenant entero.</item>
     /// </list>
@@ -169,5 +170,6 @@ public class RestriccionLoginLocalClaimsTransformation : IClaimsTransformation
     private static string? RolLimitado(IReadOnlyCollection<string> rolesReales) =>
         rolesReales.Contains(Roles.Cliente) ? Roles.Cliente
         : rolesReales.Any(r => r is Roles.DireccionCae or Roles.CoordinadorCae or Roles.GestorCae or Roles.Consulta) ? Roles.Consulta
+        : rolesReales.Count == 1 && rolesReales.Contains(Roles.ControlAcceso) ? Roles.ControlAcceso
         : null;
 }

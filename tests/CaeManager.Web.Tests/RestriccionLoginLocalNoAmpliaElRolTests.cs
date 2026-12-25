@@ -48,6 +48,7 @@ public class RestriccionLoginLocalNoAmpliaElRolTests
         { Roles.GestorCae, Roles.Consulta, Roles.GestorCae },
         { Roles.Consulta, Roles.Consulta, Roles.Consulta },
         { Roles.Cliente, Roles.Cliente, Roles.Cliente },
+        { Roles.ControlAcceso, Roles.ControlAcceso, Roles.ControlAcceso },
         { SinRol, SinRol, SinRol },
     };
 
@@ -60,6 +61,25 @@ public class RestriccionLoginLocalNoAmpliaElRolTests
 
         (await servicio.ObtenerRolEfectivoAsync()).Should().Be(Nulo(rolEsperado));
         (await servicio.ObtenerPerfilQueDecideAlcanceAsync()).Should().Be(Nulo(perfilEsperado));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Sin_Tenant_declarado_el_inicio_con_contrasena_aplica_el_resultado_previsto_para_cada_rol(bool vacio)
+    {
+        var transformacion = Transformacion(entraConfigurado: true, vacio ? Guid.Empty : null);
+        var esperados = RestringidaPorLoginLocal.ToDictionary(
+            fila => (string)fila[0], fila => (string)fila[1], StringComparer.Ordinal);
+        esperados.Keys.Should().BeEquivalentTo(Roles.Todos.Append(SinRol));
+
+        foreach (var rolReal in Roles.Todos)
+        {
+            var resultado = await transformacion.TransformAsync(Principal(esSso: false, rolReal));
+
+            resultado.FindAll(ClaimTypes.Role).Select(c => c.Value)
+                .Should().Equal([esperados[rolReal]], $"rol real {rolReal}");
+        }
     }
 
     [Fact]
