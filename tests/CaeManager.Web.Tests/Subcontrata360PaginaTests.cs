@@ -1020,8 +1020,37 @@ public class Subcontrata360PaginaTests : BunitContext
         var cut = Renderizar("?pestana=supervision");
 
         cut.FindAll(".fila-relacion button").Should().NotContain(b => b.TextContent.Trim() == "Gestionar");
-        cut.Find(".fila-relacion").TextContent.Should()
+        cut.Find(".subcontrata360-grupo").TextContent.Should()
             .Contain("Falta vincular la Subcontrata con el Cliente Cyberdyne Ibérica S.A.");
+    }
+
+    [Theory]
+    [InlineData(EstadoSupervision.Vigente)]
+    [InlineData(EstadoSupervision.Proximo)]
+    public void Sin_vinculo_con_el_Cliente_el_Centro_es_una_incidencia_aunque_sus_verificaciones_no_pidan_nada(EstadoSupervision estado)
+    {
+        Montar(ajustar: m => m.Supervision = new SupervisionSubcontrataDto(
+            [new SupervisionCentroDto(CentroId, "Almacén Vigo", "Cyberdyne Ibérica S.A.",
+                [
+                    new SupervisionTipoDto(Guid.NewGuid(), "Formación Art. 19", Exigido: true, estado, null),
+                    new SupervisionTipoDto(Guid.NewGuid(), "Reconocimiento médico", Exigido: true, estado, null)
+                ],
+                FaltaVinculoConElCliente: true)],
+            []));
+
+        var cut = Renderizar("?pestana=supervision");
+
+        const string aviso = "Falta vincular la Subcontrata con el Cliente Cyberdyne Ibérica S.A.";
+        var chips = cut.FindAll("button.subcontrata360-filtro");
+        chips[0].TextContent.Should().Contain("1", "el vínculo ausente cuenta una vez por Centro");
+        chips[0].GetAttribute("aria-pressed").Should().Be("true");
+        cut.Markup.Split(aviso).Length.Should().Be(2, "se dice una vez, no en cada fila");
+        cut.FindAll(".fila-relacion").Should().BeEmpty("en «Solo incidencias» no hay tipos que verificar");
+
+        MostrarTodoPlataformas(cut);
+
+        cut.FindAll(".fila-relacion").Should().HaveCount(2);
+        cut.Markup.Split(aviso).Length.Should().Be(2);
     }
 
     [Theory]

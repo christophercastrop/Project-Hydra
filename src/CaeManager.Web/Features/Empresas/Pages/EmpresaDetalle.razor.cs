@@ -1219,8 +1219,8 @@ public partial class EmpresaDetalle : CaeManager.Web.Components.PaginaInteractiv
                 return;
             }
 
-            ToastService.Mostrar(Textos["ToastNotaInternaGuardada"], TonoToast.Exito);
             if (generacion != _generacion) return;
+            ToastService.Mostrar(Textos["ToastNotaInternaGuardada"], TonoToast.Exito);
             _editorNotaVisible = false;
 
             // La tarjeta enseña ya lo guardado aunque la relectura falle; la Version buena la trae la relectura.
