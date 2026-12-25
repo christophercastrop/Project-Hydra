@@ -49,6 +49,12 @@
     <value>Aquesta subscripció de Stripe ja està vinculada a una altra organització. Revisa l’identificador.</value>
   </data>
   <data name="ErrorCambio" xml:space="preserve">
-    <value>Torna a carregar la llista per comprovar quina subscripció hi ha vinculada.</value>
+    <value>No sabem si el canvi s’ha desat. Torna a carregar la llista per comprovar quina subscripció hi ha vinculada.</value>
+  </data>
+  <data name="SuscripcionCambiadaPorOtro" xml:space="preserve">
+    <value>La subscripció d’aquesta organització ha canviat mentre confirmaves. Tanca aquesta finestra i revisa la llista abans de tornar-ho a provar.</value>
+  </data>
+  <data name="MismaSuscripcion" xml:space="preserve">
+    <value>Aquesta ja és la subscripció actual. Introdueix la nova.</value>
   </data>
 </root>

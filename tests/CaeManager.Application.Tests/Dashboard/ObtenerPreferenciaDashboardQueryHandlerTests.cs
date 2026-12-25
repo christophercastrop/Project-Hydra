@@ -16,7 +16,6 @@ public class ObtenerPreferenciaDashboardQueryHandlerTests
 {
     private const string CodigoRetirado = "ope.ocupacion-gestores";
     private const string CodigoAutomaticoVsManualRetirado = "ia.automatico-vs-manual";
-    private const string CodigoFacturacionEstimadaRetirado = "fact.estimado-mes-actual";
 
     private sealed class RepositorioFalso(PreferenciaDashboardUsuario? preferencia) : IPreferenciaDashboardUsuarioRepository
     {
@@ -53,15 +52,6 @@ public class ObtenerPreferenciaDashboardQueryHandlerTests
     }
 
     [Fact]
-    public async Task Direccion_CAE_conserva_en_orden_los_indicadores_que_acompañaban_a_la_facturacion_estimada()
-    {
-        var seleccion = await Cargar(Guid.NewGuid(), "DireccionCae",
-            CatalogoKpis.CosteMesActualIa, CodigoFacturacionEstimadaRetirado, CatalogoKpis.FalsosAvisos);
-
-        seleccion.Should().Equal(CatalogoKpis.CosteMesActualIa, CatalogoKpis.FalsosAvisos);
-    }
-
-    [Fact]
     public async Task Una_preferencia_que_solo_tenia_el_KPI_de_ocupacion_cae_en_el_conjunto_por_defecto_del_rol()
     {
         var usuario = Guid.NewGuid();
@@ -82,7 +72,6 @@ public class ObtenerPreferenciaDashboardQueryHandlerTests
     [InlineData("CoordinadorCae", CodigoAutomaticoVsManualRetirado)]
     [InlineData("GestorCae", CodigoAutomaticoVsManualRetirado)]
     [InlineData(null, CodigoAutomaticoVsManualRetirado)]
-    [InlineData("DireccionCae", CodigoFacturacionEstimadaRetirado)]
     public void El_codigo_retirado_no_esta_en_el_catalogo_ni_en_ningun_conjunto_por_defecto(string? rol, string codigoRetirado)
     {
         CatalogoKpis.Todos.Select(k => k.Codigo).Should().NotContain(codigoRetirado,

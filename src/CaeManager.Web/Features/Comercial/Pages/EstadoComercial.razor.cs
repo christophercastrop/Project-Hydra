@@ -50,6 +50,7 @@ namespace CaeManager.Web.Features.Comercial.Pages;
 public partial class EstadoComercial : CaeManager.Web.Components.PaginaIntegrableConfiguracionBase, IAsyncDisposable
 {
     private const string PrefijoSuscripcionStripe = "sub_";
+    private const string CodigoSuscripcionCambiada = "Comercial.SuscripcionCambiada";
 
     [Inject] private IMediator Mediator { get; set; } = default!;
     [Inject] private ToastService ToastService { get; set; } = default!;
@@ -143,6 +144,7 @@ public partial class EstadoComercial : CaeManager.Web.Components.PaginaIntegrabl
         "Comercial.TenantPlataforma" => "La organización de plataforma no es beneficiaria de ninguna suscripción.",
         "Comercial.SinSuscripcionVinculada" => "Esta organización todavía no tiene ninguna suscripción de Stripe vinculada.",
         "Comercial.SuscripcionYaVinculada" => Comercial["SuscripcionYaVinculada"],
+        CodigoSuscripcionCambiada => Comercial["SuscripcionCambiadaPorOtro"],
         "Comercial.EstadoNoReconocido" =>
             "Stripe devolvió un estado de suscripción que no reconocemos. Revisa la suscripción directamente en Stripe.",
         _ => error.Mensaje,
@@ -321,6 +323,12 @@ public partial class EstadoComercial : CaeManager.Web.Components.PaginaIntegrabl
             return;
         }
 
+        if (_stripeSubscriptionId.Trim() == _tenantAVincular.StripeSubscriptionId)
+        {
+            _errorVincular = Comercial["MismaSuscripcion"];
+            return;
+        }
+
         _errorVincular = null;
         _confirmandoVincular = true;
     }
@@ -343,7 +351,7 @@ public partial class EstadoComercial : CaeManager.Web.Components.PaginaIntegrabl
         try
         {
             var resultado = await Mediator.Send(
-                new RegistrarSuscripcionTenantCommand(tenant.TenantId, _stripeSubscriptionId.Trim()));
+                new RegistrarSuscripcionTenantCommand(tenant.TenantId, _stripeSubscriptionId.Trim(), tenant.StripeSubscriptionId));
 
             if (_desechado) return;
 
@@ -351,6 +359,8 @@ public partial class EstadoComercial : CaeManager.Web.Components.PaginaIntegrabl
             {
                 _errorVincular = MensajeDeError(resultado.Error);
                 _confirmandoVincular = false;
+                if (resultado.Error.Codigo == CodigoSuscripcionCambiada)
+                    await CargarAsync();
                 return;
             }
 
