@@ -1727,9 +1727,13 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     }
 
     /// <summary>
-    /// La consulta de la lista con los filtros de la pantalla. Los recuentos piden la misma consulta con otra vista o con otro
-    /// canal y una sola fila, para que cada cifra salga de los mismos filtros que la lista (y de la misma visibilidad).
+    /// Una cifra de canal o de vista: la misma consulta de la lista con otra vista o con otro canal y solo el recuento, para que
+    /// salga de los mismos filtros que la lista (y de la misma visibilidad).
     /// </summary>
+    private ObtenerConversacionesQuery ConsultaRecuento(VistaLista vista, CanalConversacion? canal) =>
+        ConsultaLista(vista, canal, 1, 1) with { SoloRecuento = true };
+
+    /// <summary>La consulta de la lista con los filtros de la pantalla.</summary>
     private ObtenerConversacionesQuery ConsultaLista(VistaLista vista, CanalConversacion? canal, int pagina, int tamanoPagina)
     {
         // El input HTML type="month" entrega "yyyy-MM" — se parsea a mano
@@ -1796,8 +1800,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// Cifras de los chips de canal (Todos, Correo, WhatsApp): el canal activo ya lo cuenta la lista; los otros, una consulta
     /// cada uno (salvo con «Fuera de plazo» vigente, que no se cuenta: ver el atajo de <see cref="CargarRecuentosVistaAsync"/>).
     /// </summary>
-    // shortcut: cada recuento es una ObtenerConversacionesQuery completa con TamanoPagina: 1, que además del CountAsync con todo el
-    // predicado ejecuta la proyección y las lecturas de fila de una página (no es solo un conteo). Van una tras otra para no solapar
+    // shortcut: cada recuento es una ObtenerConversacionesQuery con SoloRecuento, que resuelve la visibilidad y cuenta con todo el
+    // predicado, sin leer filas. Van una tras otra para no solapar
     // bucles de recuento: dos más por carga de lista, y seis más cada vez que se abre el selector de vistas o se recarga la lista con él
     // abierto (las ocho vistas menos la vigente y menos «Fuera de plazo», que no se cuenta), siete si «Fuera de plazo» es la vigente;
     // incluido el refresco de plazos de cada minuto. Si el selector se abre durante la fase de canal de CargarRecuentosTrasListaAsync,
@@ -1822,7 +1826,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
                 if (_vistaLista == VistaLista.FueraDePlazo) continue;
 
-                var resultado = await Mediator.Send(ConsultaLista(_vistaLista, canal, 1, 1), _ciclo.Token);
+                var resultado = await Mediator.Send(ConsultaRecuento(_vistaLista, canal), _ciclo.Token);
                 if (carga != _cargaListaVigente) return;
                 nuevos[IndiceCanal(canal)] = resultado.TotalElementos;
             }
@@ -1882,7 +1886,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 // un recuento barato de plazos vencidos en la propia query (PR-F1 o posterior) cuando se quiera la cifra del lienzo.
                 if (vista == VistaLista.FueraDePlazo) continue;
 
-                var resultado = await Mediator.Send(ConsultaLista(vista, _canalFiltro, 1, 1), _ciclo.Token);
+                var resultado = await Mediator.Send(ConsultaRecuento(vista, _canalFiltro), _ciclo.Token);
                 if (carga != _cargaListaVigente) return;
                 nuevos[vista] = resultado.TotalElementos;
             }
