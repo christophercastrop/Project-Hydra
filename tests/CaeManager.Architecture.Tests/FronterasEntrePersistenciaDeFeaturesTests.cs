@@ -1399,6 +1399,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Vehiculos.CrearVehiculoCommandHandler", "IEmpresasQueryContext"),
         ("Vehiculos.CrearVehiculoCommandHandler", "ISubcontratasQueryContext"),
         ("Vehiculos.ObtenerVehiculoPorIdQueryHandler", "IEmpresasQueryContext"),
+        // Una Empresa eliminada no tiene Vehículos activos: restaurar uno exige la suya activa, y la oferta de restaurarlo la nombra.
+        ("Vehiculos.ObtenerVehiculoRestaurableQueryHandler", "IEmpresasQueryContext"),
+        ("Vehiculos.RestaurarVehiculoCommandHandler", "IEmpresasQueryContext"),
         ("Vehiculos.ObtenerVehiculoPorIdQueryHandler", "ISubcontratasQueryContext"),
         // Módulo 8 § 4.1 (2026-09-17): mismo motivo que Empresas.ObtenerEmpresasQueryHandler arriba.
         ("Vehiculos.ObtenerVehiculosQueryHandler", "IConfiguracionQueryContext"),

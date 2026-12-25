@@ -238,6 +238,7 @@
                  HayCambios="() => HayCambiosSinGuardar" Guardando="_guardando" MensajeError="@_mensajeErrorFormulario"
                  HayErroresDeCampo="@(_erroresCampo.Count > 0)" OnGuardar="GuardarAsync"
                  TextoGuardar="@Textos["BotonGuardar"]" TextoCancelar="@Textos["BotonCancelar"]">
+    <ChildContent>
     <div class="campo">
         <label id="vehiculo-tipo-empleador">@Textos["EtiquetaEmpleador"]</label>
         <div class="lista-seleccion-multiple" role="radiogroup" aria-labelledby="vehiculo-tipo-empleador">
@@ -277,6 +278,14 @@
     <CampoTexto Etiqueta="@Textos["EtiquetaNombre"]" Valor="@_nombre" ValorChanged="v => _nombre = v" OnBlur="ValidarNombreAsync" MensajeError="@ObtenerError(nameof(CrearVehiculoCommand.Nombre))" />
     <CampoTexto Etiqueta="@Textos["EtiquetaModelo"]" Valor="@_modelo" ValorChanged="v => _modelo = v" OnBlur="ValidarModeloAsync" MensajeError="@ObtenerError(nameof(CrearVehiculoCommand.Modelo))" />
     <CampoTexto Etiqueta="@Textos["EtiquetaMatricula"]" Valor="@_numeroPlaca" ValorChanged="v => _numeroPlaca = v" OnBlur="ValidarNumeroPlacaAsync" MensajeError="@ObtenerError(nameof(CrearVehiculoCommand.NumeroPlaca))" />
+    </ChildContent>
+    <Dialogos>
+        @* La matrícula del alta es de un Vehículo eliminado que quien da el alta puede restaurar. Cerrarlo vuelve al formulario. *@
+        <DialogoConfirmacion Visible="_restaurable is not null" VisibleChanged="CerrarOfertaRestaurar"
+                             Titulo="@Textos["RestaurarOfertaTitulo"]" Mensaje="@MensajeOfertaRestaurar"
+                             TextoBotonConfirmar="@Textos["RestaurarOfertaConfirmar"]" TextoBotonDescartar="@Textos["RestaurarOfertaDescartar"]"
+                             VarianteConfirmar="VarianteBoton.Primario" EnProgreso="_restaurandoOferta" OnConfirmar="RestaurarOfrecidoAsync" />
+    </Dialogos>
 </DrawerFormulario>
 
 @* Corrección de una incidencia desde la ventana del motivo. Monta su formulario al primer uso. *@
