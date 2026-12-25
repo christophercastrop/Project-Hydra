@@ -8,7 +8,8 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Documentos;
 
 /// <summary>Un Centro de Trabajo en el que un Documento vence antes que su propia fecha, y cuándo.</summary>
-public record CentroConPlazo(Guid CentroId, string CentroNombre, DateOnly Fecha);
+/// <param name="ClienteId">La Empresa titular del Centro (<c>Centro.ClienteId</c>), el Cliente empresarial que pide ese plazo.</param>
+public record CentroConPlazo(Guid CentroId, string CentroNombre, DateOnly Fecha, Guid ClienteId);
 
 /// <summary>
 /// Un Documento al que algún Centro de Trabajo visible le adelanta el vencimiento. <paramref name="Centros"/> nunca está vacía y
@@ -64,7 +65,7 @@ public static class VencimientosEnCentros
             join tipo in tiposContext.TiposDocumento on tc.TipoDocumentoId equals tipo.Id
             where !tipo.Archivado
             join centro in centrosContext.Centros on tc.CentroId equals centro.Id
-            select new { tc.TipoDocumentoId, tc.CentroId, CentroNombre = centro.Nombre, Meses = tc.PeriodicidadEspecialMeses!.Value })
+            select new { tc.TipoDocumentoId, tc.CentroId, CentroNombre = centro.Nombre, centro.ClienteId, Meses = tc.PeriodicidadEspecialMeses!.Value })
             .ToListAsync(cancellationToken);
         if (requisitos.Count == 0)
             return Ninguno;
@@ -113,7 +114,7 @@ public static class VencimientosEnCentros
         if (pares is null)
             return Ninguno;
 
-        var nombres = requisitos.GroupBy(r => r.CentroId).ToDictionary(g => g.Key, g => g.First().CentroNombre);
+        var centros = requisitos.GroupBy(r => r.CentroId).ToDictionary(g => g.Key, g => g.First());
         return (await pares.ToListAsync(cancellationToken))
             .Select(p => (Par: p, Fecha: ReglaBloqueoDeAcceso.VencimientoEfectivo(
                 new DocumentoParaAcceso(VigenciaDocumento.Rehidratar(p.EstadoVigencia, p.FechaVencimiento), p.FechaEmision), p.Meses)))
@@ -123,7 +124,8 @@ public static class VencimientosEnCentros
             .GroupBy(p => p.Par.DocumentoId)
             .ToDictionary(g => g.Key, g => new VencimientoAdelantado(
                 g.First().Par.FechaVencimiento,
-                g.Select(p => new CentroConPlazo(p.Par.CentroId, nombres[p.Par.CentroId], p.Fecha!.Value))
+                g.Select(p => new CentroConPlazo(
+                        p.Par.CentroId, centros[p.Par.CentroId].CentroNombre, p.Fecha!.Value, centros[p.Par.CentroId].ClienteId))
                     .OrderBy(c => c.Fecha).ThenBy(c => c.CentroNombre, StringComparer.Ordinal).ThenBy(c => c.CentroId)
                     .ToList()));
     }

@@ -12,7 +12,7 @@ public class VencimientoEnCentrosTests : BunitContext
     private static readonly DateOnly Enero = new(2027, 1, 15);
     private static readonly DateOnly Junio = new(2027, 6, 30);
 
-    private static CentroConPlazo Centro(string nombre, DateOnly fecha) => new(Guid.NewGuid(), nombre, fecha);
+    private static CentroConPlazo Centro(string nombre, DateOnly fecha) => new(Guid.NewGuid(), nombre, fecha, Guid.NewGuid());
 
     private string[] Lineas(VencimientoAdelantado? adelanto, bool detallado = false) =>
         [.. Render<VencimientoEnCentros>(p => p.Add(c => c.Adelanto, adelanto).Add(c => c.Detallado, detallado))

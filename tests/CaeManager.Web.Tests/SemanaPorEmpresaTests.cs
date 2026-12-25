@@ -478,7 +478,7 @@ public class SemanaPorEmpresaTests : BunitContext
         DocumentoSemanaDto EnPlantaNorte(DocumentoSemanaDto documento, DateOnly dia) => documento with
         {
             Fecha = dia,
-            Adelanto = new(documento.Fecha, [new(Guid.NewGuid(), "Planta Norte", dia)])
+            Adelanto = new(documento.Fecha, [new(Guid.NewGuid(), "Planta Norte", dia, Guid.NewGuid())])
         };
         var recibido = new List<SemanaEmpresaDto>();
         var empresa = _empresa with

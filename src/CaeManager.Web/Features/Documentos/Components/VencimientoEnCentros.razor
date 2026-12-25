@@ -19,7 +19,7 @@
         }
         else
         {
-            <span class="vencimiento-centros-linea">@Resumen(adelanto)</span>
+            <span class="vencimiento-centros-linea">@TextosVencimientoEnCentros.Resumen(adelanto)</span>
         }
         <span class="vencimiento-centros-linea">@(adelanto.FechaDelDocumento is { } propia
             ? TextosVencimientoEnCentros.Formato("FechaDelDocumento", Dia(propia))
@@ -33,13 +33,6 @@
 
     /// <summary>Lista cada Centro, con su fecha si no es la misma en todos; sin él, el primero y cuántos más.</summary>
     [Parameter] public bool Detallado { get; set; }
-
-    private static string Resumen(VencimientoAdelantado adelanto) => adelanto.Centros.Count switch
-    {
-        1 => TextosVencimientoEnCentros.Formato("EnUnCentro", adelanto.Centros[0].CentroNombre),
-        2 => TextosVencimientoEnCentros.Formato("EnUnCentroYOtro", adelanto.Centros[0].CentroNombre),
-        var total => TextosVencimientoEnCentros.Formato("EnUnCentroYOtros", adelanto.Centros[0].CentroNombre, total - 1)
-    };
 
     private static string Dia(DateOnly fecha) => fecha.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
 }

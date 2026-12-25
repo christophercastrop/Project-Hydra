@@ -161,7 +161,7 @@ public class CalendarioReclamarMesTests : BunitContext
         var enElCentro = porSuFecha with
         {
             FechaVencimiento = Dia10,
-            Adelanto = new(Dia10.AddDays(10), [new(Guid.NewGuid(), "Planta Norte", Dia10)])
+            Adelanto = new(Dia10.AddDays(10), [new(Guid.NewGuid(), "Planta Norte", Dia10, Guid.NewGuid())])
         };
         var cut = Renderizar(Roles.GestorCae, porSuFecha, enElCentro);
 

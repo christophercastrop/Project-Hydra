@@ -277,7 +277,7 @@ public class ObtenerMiTrabajoAgregadoQueryHandlerTests
             FechaVencimiento = fechaDelCentro,
             Adelanto = new VencimientoAdelantado(
                 diasDelDocumento is { } dias ? Hoy.AddDays(dias) : null,
-                [new CentroConPlazo(Guid.NewGuid(), "Planta Norte", fechaDelCentro)]),
+                [new CentroConPlazo(Guid.NewGuid(), "Planta Norte", fechaDelCentro, Guid.NewGuid())]),
         };
 
         ObtenerMiTrabajoAgregadoQueryHandler.MapearVencidasEnPlataforma([AceptadaVencida(documentoId)], [alerta], Hoy)

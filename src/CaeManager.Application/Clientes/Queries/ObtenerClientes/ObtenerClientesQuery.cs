@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using CaeManager.Application.Alertas.Queries.ObtenerAlertas;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Contactos;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Tenants.Encargo;
@@ -154,15 +155,18 @@ public sealed record RecuentoAlertasClienteDto(int Vencidos, int Pendientes, int
 /// <see cref="DocumentoId"/> se renueva ese documento; sin él, se da de alta el que falta con
 /// <see cref="TrabajadorId"/> y <see cref="TipoDocumentoId"/>. La atribución es la de la alerta: una de
 /// vigencia va a la Empresa titular del Centro de Trabajo (<c>Centro.ClienteId</c>) visible de la Asignación activa más reciente
-/// del Trabajador (<c>IResolverClientePrincipalService</c>). Una de documento faltante va a la Empresa
+/// del Trabajador (<c>IResolverClientePrincipalService</c>), salvo la que sale antes por la periodicidad de un Centro, que va al
+/// Cliente empresarial de ese Centro. Una de documento faltante va a la Empresa
 /// titular del Centro de Trabajo donde falta.
 /// </para>
 /// </summary>
 /// <param name="Clave">Identidad de la alerta entre las de su fila (<c>AlertaDto.IdDeFila</c>): sirve de <c>@key</c>.</param>
 /// <param name="CentroNombre">Centro donde falta el documento; solo en <see cref="EstadoDocumento.Faltante"/>.</param>
+/// <param name="Adelanto">Los Centros de este Cliente empresarial cuya periodicidad adelanta <paramref name="FechaVencimiento"/>; <c>null</c> si manda la fecha propia del documento.</param>
 public sealed record IncidenciaClienteDto(
     string Clave, EstadoDocumento Estado, Guid? DocumentoId, Guid TipoDocumentoId, string TipoDocumentoNombre,
-    Guid TrabajadorId, string TrabajadorNombre, DateOnly? FechaVencimiento, string? CentroNombre);
+    Guid TrabajadorId, string TrabajadorNombre, DateOnly? FechaVencimiento, string? CentroNombre,
+    VencimientoAdelantado? Adelanto = null);
 
 /// <summary>
 /// F4-P0 (2026-08-27): congelada desde F3b-Cliente (PR #279), esta consulta
@@ -456,7 +460,7 @@ public class ObtenerClientesQueryHandler(
                 .Take(ObtenerClientesQuery.MaximoIncidenciasPorFila)
                 .Select(a => new IncidenciaClienteDto(
                     a.IdDeFila(PrefijoDeClave), a.Estado, a.DocumentoId, a.TipoDocumentoId, a.TipoDocumentoNombre,
-                    a.TrabajadorId!.Value, a.TrabajadorNombre, a.FechaVencimiento, a.CentroNombre))
+                    a.TrabajadorId!.Value, a.TrabajadorNombre, a.FechaVencimiento, a.CentroNombre, a.Adelanto))
                 .ToList()
         };
     }
@@ -541,7 +545,7 @@ public class ObtenerClientesQueryHandler(
         if (idsDeClientesEmpresariales is { Count: 0 })
             return ([], []);
 
-        var alertas = await mediator.Send(new ObtenerAlertasQuery(idsDeClientesEmpresariales), cancellationToken);
+        var alertas = await mediator.Send(new ObtenerAlertasQuery(idsDeClientesEmpresariales, UnaPorClienteEmpresarial: true), cancellationToken);
 
         var grupos = alertas
             .Where(a => a.ClienteId is not null)

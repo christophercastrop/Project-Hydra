@@ -88,7 +88,7 @@ public class MiTrabajoConVencimientoDelCentroPorTenantTests
             item.DocumentoId.Should().Be(documento.Id);
             item.Fecha.Should().Be(fecha);
             item.Adelanto!.FechaDelDocumento.Should().Be(Hoy.AddYears(1));
-            item.Adelanto.Centros.Should().Equal(new CentroConPlazo(centro.Id, centro.Nombre, fecha));
+            item.Adelanto.Centros.Should().Equal(new CentroConPlazo(centro.Id, centro.Nombre, fecha, centro.ClienteId));
         }
     }
 

@@ -77,7 +77,7 @@ public class AlertasConVencimientoDelCentroTests
             alerta.FechaVencimiento.Should().Be(Hoy.AddDays(dias));
             alerta.Estado.Should().Be(estado);
             alerta.Adelanto!.FechaDelDocumento.Should().Be(Hoy.AddYears(1));
-            alerta.Adelanto.Centros.Should().Equal(new CentroConPlazo(_centro.Id, "Planta Norte", Hoy.AddDays(dias)));
+            alerta.Adelanto.Centros.Should().Equal(new CentroConPlazo(_centro.Id, "Planta Norte", Hoy.AddDays(dias), _clienteEmpresarial.Id));
         }
     }
 
@@ -169,6 +169,62 @@ public class AlertasConVencimientoDelCentroTests
         alerta.Adelanto.Should().NotBeNull();
     }
 
+    [Fact]
+    public async Task El_plazo_de_un_Centro_se_atribuye_a_su_Cliente_empresarial_y_no_al_principal_del_Trabajador()
+    {
+        var principal = OtroClienteConAsignacionReciente();
+        DelTrabajador(Hoy.AddDays(-1), DentroDeUnAnio);
+        Exigir(_deTrabajador, _centro);
+
+        var alerta = (await ConsultarAsync()).Should().ContainSingle().Which;
+
+        alerta.ClienteId.Should().Be(_clienteEmpresarial.Id);
+        alerta.ClienteNombre.Should().Be("Cliente SA");
+        alerta.CentroId.Should().Be(_centro.Id);
+        (await PorClienteAsync(null)).Should().ContainSingle().Which.ClienteId.Should().Be(_clienteEmpresarial.Id);
+        (await PorClienteAsync(_clienteEmpresarial.Id)).Should().ContainSingle().Which.Estado.Should().Be(EstadoDocumento.Vencido);
+        (await PorClienteAsync(principal.Id)).Should().BeEmpty("en sus Centros el documento vale un año más");
+    }
+
+    [Fact]
+    public async Task Agrupado_por_Cliente_empresarial_cada_uno_ve_la_fecha_de_sus_Centros()
+    {
+        var principal = OtroClienteConAsignacionReciente();
+        DelTrabajador(Hoy.AddDays(-1), VigenciaDocumento.VenceEl(Hoy.AddDays(20)));
+        Exigir(_deTrabajador, _centro);
+
+        // Una sola fila donde no se agrupa, con la fecha que manda.
+        (await ConsultarAsync()).Should().ContainSingle().Which.ClienteId.Should().Be(_clienteEmpresarial.Id);
+
+        var todas = await PorClienteAsync(null);
+        todas.Select(a => (a.ClienteId, a.Estado, a.FechaVencimiento, ConAdelanto: a.Adelanto is not null)).Should().BeEquivalentTo(new[]
+        {
+            ((Guid?)_clienteEmpresarial.Id, EstadoDocumento.Vencido, (DateOnly?)Hoy.AddDays(-1), true),
+            ((Guid?)principal.Id, EstadoDocumento.Proximo, (DateOnly?)Hoy.AddDays(20), false)
+        });
+        // Pedidas de una en una (la página del listado) dicen lo mismo que todas juntas (sus recuentos).
+        (await PorClienteAsync(_clienteEmpresarial.Id)).Should().BeEquivalentTo(todas.Where(a => a.ClienteId == _clienteEmpresarial.Id));
+        (await PorClienteAsync(principal.Id)).Should().BeEquivalentTo(todas.Where(a => a.ClienteId == principal.Id));
+    }
+
+    [Fact]
+    public async Task Agrupado_por_Cliente_empresarial_dos_que_adelantan_no_se_nombran_los_Centros_entre_si()
+    {
+        var principal = OtroClienteConAsignacionReciente();
+        var suCentro = _centros.ListaCentros.Single(c => c.ClienteId == principal.Id);
+        DelTrabajador(Hoy.AddDays(-1), DentroDeUnAnio);
+        Exigir(_deTrabajador, _centro);
+        Exigir(_deTrabajador, suCentro);
+
+        var alertas = await PorClienteAsync(null);
+
+        alertas.Should().HaveCount(2);
+        alertas.Single(a => a.ClienteId == _clienteEmpresarial.Id).Adelanto!.Centros.Select(c => c.CentroId).Should().Equal(_centro.Id);
+        alertas.Single(a => a.ClienteId == principal.Id).Adelanto!.Centros.Select(c => c.CentroId).Should().Equal(suCentro.Id);
+        // Las dos fechas empatan: sin agrupar, se prefiere el Cliente empresarial principal.
+        (await ConsultarAsync()).Should().ContainSingle().Which.ClienteId.Should().Be(principal.Id);
+    }
+
     [Theory]
     [InlineData(-1)]
     [InlineData(3)]
@@ -185,6 +241,21 @@ public class AlertasConVencimientoDelCentroTests
         var item = cola.Concat(proximos).Should().ContainSingle().Which;
         item.Adelanto.Should().BeSameAs(alertas.Single().Adelanto);
     }
+
+    // Otro Cliente empresarial cuyo Centro tiene la Asignación más reciente del Trabajador: es su Cliente principal.
+    private Empresa OtroClienteConAsignacionReciente()
+    {
+        var otro = Empresa.CrearComoCliente("Otro Cliente SA", "B12345674", false, null, null);
+        _empresas.ListaEmpresas.Add(otro);
+        var centro = new Centro(otro.Id, _empresa.Id, "Planta Sur");
+        _centros.ListaCentros.Add(centro);
+        _asignaciones.ListaAsignaciones.Add(new Asignacion(_trabajador.Id, centro.Id, Hoy.AddMonths(-1)));
+        return otro;
+    }
+
+    // Como lo pide el listado de Clientes empresariales; null, los de todo el alcance.
+    private Task<IReadOnlyList<AlertaDto>> PorClienteAsync(Guid? clienteId) => Handler().Handle(
+        new ObtenerAlertasQuery(clienteId is { } id ? [id] : null, UnaPorClienteEmpresarial: true), CancellationToken.None);
 
     private Documento DelTrabajador(DateOnly venceEnElCentro, VigenciaDocumento vigencia) =>
         Agregar(Documento.DeTrabajador(_trabajador.Id, _deTrabajador.Id, venceEnElCentro.AddMonths(-Meses), vigencia));

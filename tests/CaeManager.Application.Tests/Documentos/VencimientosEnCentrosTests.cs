@@ -101,7 +101,7 @@ public class VencimientosEnCentrosTests
         adelanto.Key.Should().Be(documento.Id);
         adelanto.Value.Fecha.Should().Be(Emision.AddMonths(6));
         adelanto.Value.FechaDelDocumento.Should().Be(VencimientoPropio);
-        adelanto.Value.Centros.Should().Equal(new CentroConPlazo(_centro.Id, "Planta Norte", Emision.AddMonths(6)));
+        adelanto.Value.Centros.Should().Equal(new CentroConPlazo(_centro.Id, "Planta Norte", Emision.AddMonths(6), _centro.ClienteId));
     }
 
     [Theory]
@@ -274,6 +274,25 @@ public class VencimientosEnCentrosTests
         Exigir(_centro, 6, tipoEmpresa);
 
         (await LeerAsync()).Should().ContainSingle().Which.Key.Should().Be(documento.Id);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_documento_de_Empresa_no_se_adelanta_donde_solo_trabajan_otras_o_ya_no_trabaja_nadie_suyo(bool suyoDadoDeBaja)
+    {
+        var tipoEmpresa = _mundo.Tipo(RequisitoDocumental.Si, AmbitoAplicacion.Empresa, "Seguro RC");
+        DocumentarEmpresa(tipoEmpresa);
+        var asignado = suyoDadoDeBaja ? _trabajador : Trabajador.DeEmpresa(Guid.NewGuid(), "Eva", "Demo", "12345678Z");
+        if (!suyoDadoDeBaja)
+            _mundo.TrabajadoresContexto.ListaTrabajadores.Add(asignado);
+        var asignacion = new Domain.Asignaciones.Asignacion(asignado.Id, _centro.Id, Hoy.AddMonths(-1));
+        _mundo.AsignacionesContexto.ListaAsignaciones.Add(asignacion);
+        if (suyoDadoDeBaja)
+            asignacion.DarDeBaja(Hoy.AddDays(-1));
+        Exigir(_centro, 6, tipoEmpresa);
+
+        (await LeerAsync()).Should().BeEmpty();
     }
 
     private Documento Documentar(Trabajador trabajador, VigenciaDocumento? vigencia = null)

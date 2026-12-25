@@ -48,7 +48,7 @@ public class GrupoColaTests : BunitContext
             Tipo = TipoItemBandeja.Vencido,
             Fecha = fecha,
             DocumentoId = Guid.NewGuid(),
-            Adelanto = new(null, [new(Guid.NewGuid(), "Planta Norte", fecha), new(Guid.NewGuid(), "Planta Sur", fecha)])
+            Adelanto = new(null, [new(Guid.NewGuid(), "Planta Norte", fecha, Guid.NewGuid()), new(Guid.NewGuid(), "Planta Sur", fecha, Guid.NewGuid())])
         };
 
         var cut = Render<GrupoCola>(p => p.Add(c => c.Grupo, new GrupoColaDto("cliente-1", "Cliente X", true, [item]))

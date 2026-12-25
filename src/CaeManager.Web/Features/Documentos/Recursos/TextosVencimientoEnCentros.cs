@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Resources;
+using CaeManager.Application.Documentos;
 
 namespace CaeManager.Web.Features.Documentos.Recursos;
 
@@ -18,4 +19,12 @@ public sealed class TextosVencimientoEnCentros
 
     public static string Formato(string clave, params object[] argumentos) =>
         string.Format(CultureInfo.CurrentCulture, Texto(clave), argumentos);
+
+    /// <summary>El primer Centro que adelanta la fecha y cuántos más: «en Planta Norte y 1 Centro más».</summary>
+    public static string Resumen(VencimientoAdelantado adelanto) => adelanto.Centros.Count switch
+    {
+        1 => Formato("EnUnCentro", adelanto.Centros[0].CentroNombre),
+        2 => Formato("EnUnCentroYOtro", adelanto.Centros[0].CentroNombre),
+        var total => Formato("EnUnCentroYOtros", adelanto.Centros[0].CentroNombre, total - 1)
+    };
 }

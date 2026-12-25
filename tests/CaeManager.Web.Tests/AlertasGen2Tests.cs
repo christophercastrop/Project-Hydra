@@ -141,7 +141,7 @@ public class AlertasGen2Tests : BunitContext
     {
         var adelantada = Alerta(EstadoDocumento.Vencido) with
         {
-            Adelanto = new(new DateOnly(2027, 6, 30), [new(Guid.NewGuid(), "Planta Norte", new DateOnly(2026, 10, 1))])
+            Adelanto = new(new DateOnly(2027, 6, 30), [new(Guid.NewGuid(), "Planta Norte", new DateOnly(2026, 10, 1), Guid.NewGuid())])
         };
         var cut = RenderizarLista(adelantada);
         await AbrirGrupos(cut);

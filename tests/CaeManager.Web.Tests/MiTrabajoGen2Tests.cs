@@ -118,7 +118,7 @@ public partial class MiTrabajoGen2Tests : BunitContext
         var item = Item("v1", TipoItemBandeja.Vencido, "Reconocimiento médico", documentoId: DocumentoVencido) with
         {
             Adelanto = new(new DateOnly(2027, 6, 30),
-                [new(Guid.NewGuid(), "Planta Norte", fecha), new(Guid.NewGuid(), "Planta Sur", fecha.AddDays(9))])
+                [new(Guid.NewGuid(), "Planta Norte", fecha, Guid.NewGuid()), new(Guid.NewGuid(), "Planta Sur", fecha.AddDays(9), Guid.NewGuid())])
         };
         var cut = Renderizar(() => new MiTrabajoAgregadoDto([Tenant(TenantRefri, "Refrielectric", false, [item])]));
 
