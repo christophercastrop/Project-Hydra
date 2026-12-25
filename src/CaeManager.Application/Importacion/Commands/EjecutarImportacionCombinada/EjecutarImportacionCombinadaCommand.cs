@@ -20,7 +20,8 @@ namespace CaeManager.Application.Importacion.Commands.EjecutarImportacionCombina
 /// decide qué pasa con una fila que coincide con un registro que ya
 /// existía: <c>true</c> sobrescribe sus campos con los del archivo (y, para
 /// Empresa↔Cliente, reemplaza la lista de asociaciones exactamente como
-/// venga en el archivo); <c>false</c> (por defecto, el modo seguro) solo
+/// venga en el archivo, salvo que este cite para la Empresa algún Cliente
+/// que no se asocia: entonces no cierra ninguna); <c>false</c> (por defecto, el modo seguro) solo
 /// rellena lo que esté vacío en el registro existente y solo AÑADE
 /// asociaciones nuevas, nunca quita ni sobrescribe un dato ya presente.
 ///
@@ -493,7 +494,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
             if (reemplazar && !esNueva && !cierraPorAusencia)
                 advertenciasEnEscritura.Add(new ItemImportacionDto("Empresas", fila.Fila, fila.RazonSocial,
                     "No se cerró ninguna asociación de esta Empresa: el archivo cita para ella Clientes que no se han asociado " +
-                    $"({string.Join("; ", descartados)}). Corrige esos nombres y vuelve a importar para cerrar las que falten."));
+                    $"({string.Join("; ", descartados)}). Revisa esos nombres, pon en una sola celda todos los Clientes de la Empresa y vuelve a importar para cerrar las que falten."));
 
             if (cierraPorAusencia)
             {

@@ -406,6 +406,7 @@ public class ClosedXmlPlantillaCombinadaServiceTests
         EscribirEmpresaValida(libro, fila: 2, "Empresa Sur S.L.");
         hoja.Cell(2, 2).Value = "Cliente Norte S.A.";
         if (hayOtraEnMedio) hoja.Cell(3, 1).Value = new string('A', Empresa.LongitudMaximaRazonSocial + 1);
+        else hoja.Cell(3, 2).Value = "Cliente Norte S.A."; // Una continuación que no aporta nada no corta la siguiente.
         hoja.Cell(4, 2).Value = "Cliente Sur S.A.";
 
         var plan = await AnalizarAsync(libro);
