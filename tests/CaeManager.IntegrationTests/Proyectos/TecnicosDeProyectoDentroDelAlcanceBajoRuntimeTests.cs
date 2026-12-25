@@ -489,6 +489,39 @@ public class TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests : IAsyncLifetime
         bajas[_tecnicoDeSubcontrataAsignadoAOtroCliente].Should().Be(altaCorregida, "la baja se calcula con el alta vigente, no con la rastreada");
     }
 
+    /// <summary>
+    /// El contexto de quien reabre rastreaba a los técnicos activos y el Proyecto lo cerró otra persona. Además hay dos bajas
+    /// del cierre del mismo Trabajador: vuelve solo la de alta más reciente.
+    /// </summary>
+    [Fact]
+    public async Task Reabrir_relee_lo_rastreado_y_devuelve_una_sola_fila_por_Trabajador()
+    {
+        await using var contexto = ContextoRuntime(_administrador, Roles.Administrador, _propietario.Id);
+        (await contexto.ProyectosTecnicos.Where(pt => pt.ProyectoId == _proyectoA).ToListAsync()).Should().HaveCount(3);
+
+        var cierre = Inicio.AddDays(30);
+        await using (var otra = ContextoDeSiembra(_propietario.Id))
+        {
+            (await otra.Proyectos.SingleAsync(p => p.Id == _proyectoA)).Cerrar(cierre);
+            foreach (var tecnico in await otra.ProyectosTecnicos.Where(pt => pt.ProyectoId == _proyectoA).ToListAsync())
+                tecnico.DarDeBajaPorCierre(cierre, MotivoBajaProyectoTecnico.CierreDelProyecto);
+            var repetida = new ProyectoTecnico(_proyectoA, _tecnicoDeLaEmpresaPropia, Inicio.AddDays(10));
+            repetida.DarDeBajaPorCierre(cierre, MotivoBajaProyectoTecnico.CierreDelProyecto);
+            otra.ProyectosTecnicos.Add(repetida);
+            await otra.SaveChangesAsync();
+        }
+
+        (await new ReabrirProyectoCommandHandler(new ProyectoRepository(contexto), new ProyectoTecnicoRepository(contexto),
+                Alcance(contexto, _administrador, Roles.Administrador, _propietario.Id), contexto)
+            .Handle(new ReabrirProyectoCommand(_proyectoA), CancellationToken.None)).EsExitoso.Should().BeTrue();
+
+        await using var lectura = ContextoDeSiembra(_propietario.Id);
+        var activas = await lectura.ProyectosTecnicos.AsNoTracking()
+            .Where(pt => pt.ProyectoId == _proyectoA && pt.FechaBaja == null).ToListAsync();
+        activas.Select(pt => pt.TrabajadorId).Should().BeEquivalentTo(LosTresTecnicos);
+        activas.Single(pt => pt.TrabajadorId == _tecnicoDeLaEmpresaPropia).FechaAlta.Should().Be(Inicio.AddDays(10));
+    }
+
     // ── Arnés ─────────────────────────────────────────────────────────────
 
     private sealed record Lectura(

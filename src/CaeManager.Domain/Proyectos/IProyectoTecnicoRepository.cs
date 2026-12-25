@@ -23,6 +23,6 @@ public interface IProyectoTecnicoRepository
 
 /// <summary>
 /// Un técnico que dio de baja el cierre a mano de su Proyecto. <paramref name="PuedeVolver"/> es falso si su Trabajador está
-/// eliminado o si ya tiene otra fila activa en el mismo Proyecto.
+/// eliminado, si ya tiene otra fila activa en el mismo Proyecto o si hay otra baja del cierre suya con un alta más reciente.
 /// </summary>
 public sealed record BajaPorCierreDeProyecto(ProyectoTecnico Tecnico, bool PuedeVolver);

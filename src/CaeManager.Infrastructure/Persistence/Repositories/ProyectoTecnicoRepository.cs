@@ -41,7 +41,12 @@ public class ProyectoTecnicoRepository(CaeManagerDbContext dbContext) : IProyect
             .Select(t => t.Id)
             .ToListAsync(cancellationToken);
 
-        return bajas.Select(b => new BajaPorCierreDeProyecto(b, puedenVolver.Contains(b.TrabajadorId))).ToList();
+        // Como mucho una fila por Trabajador, la de alta más reciente: el índice único no admite dos activas.
+        return bajas
+            .GroupBy(b => b.TrabajadorId)
+            .SelectMany(filas => filas.OrderByDescending(b => b.FechaAlta).ThenBy(b => b.Id)
+                .Select((b, orden) => new BajaPorCierreDeProyecto(b, orden == 0 && puedenVolver.Contains(b.TrabajadorId))))
+            .ToList();
     }
 
     public void Agregar(ProyectoTecnico proyectoTecnico) => dbContext.ProyectosTecnicos.Add(proyectoTecnico);
