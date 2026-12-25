@@ -208,6 +208,17 @@ public class AlertasConVencimientoDelCentroTests
     }
 
     [Fact]
+    public async Task Agrupado_por_Cliente_empresarial_el_principal_que_adelanta_sale_una_sola_vez()
+    {
+        DelTrabajador(Hoy.AddDays(-1), VigenciaDocumento.VenceEl(Hoy.AddDays(20)));
+        Exigir(_deTrabajador, _centro);
+
+        var alerta = (await PorClienteAsync(null)).Should().ContainSingle("la fecha propia no suma otra del mismo documento").Which;
+
+        alerta.FechaVencimiento.Should().Be(Hoy.AddDays(-1));
+    }
+
+    [Fact]
     public async Task Agrupado_por_Cliente_empresarial_dos_que_adelantan_no_se_nombran_los_Centros_entre_si()
     {
         var principal = OtroClienteConAsignacionReciente();

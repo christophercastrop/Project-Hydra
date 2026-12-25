@@ -103,10 +103,11 @@ public class TraduccionDeVencimientosEnCentrosTests
             filas.Columns.Add("TipoDocumentoId", typeof(Guid));
             filas.Columns.Add("CentroId", typeof(Guid));
             filas.Columns.Add("CentroNombre", typeof(string));
+            filas.Columns.Add("ClienteEmpresarialId", typeof(Guid));
             filas.Columns.Add("Meses", typeof(int));
             if (Sentencias.Count == 1)
                 foreach (var meses in periodicidades)
-                    filas.Rows.Add(Guid.NewGuid(), Guid.NewGuid(), $"Centro {meses}", meses);
+                    filas.Rows.Add(Guid.NewGuid(), Guid.NewGuid(), $"Centro {meses}", Guid.NewGuid(), meses);
 
             return new(InterceptionResult<DbDataReader>.SuppressWithResult(filas.CreateDataReader()));
         }

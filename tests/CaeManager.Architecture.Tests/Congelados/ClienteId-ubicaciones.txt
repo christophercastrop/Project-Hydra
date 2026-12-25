@@ -1,4 +1,4 @@
-src/CaeManager.Application/Alertas/Queries/ObtenerAlertas/ObtenerAlertasQuery.cs :: ClienteId = 8
+src/CaeManager.Application/Alertas/Queries/ObtenerAlertas/ObtenerAlertasQuery.cs :: ClienteId = 13
 src/CaeManager.Application/Alertas/Queries/ObtenerAlertas/ObtenerAlertasQuery.cs :: clienteId = 2
 src/CaeManager.Application/ApiKeys/Commands/GenerarClaveApi/GenerarClaveApiCommand.cs :: TenantClienteId = 1
 src/CaeManager.Application/ApiKeys/Commands/RevocarClaveApi/RevocarClaveApiCommand.cs :: TenantClienteId = 1
@@ -151,6 +151,7 @@ src/CaeManager.Application/Documentos/ValidacionOficial/ValidacionDocumentoOfici
 src/CaeManager.Application/Documentos/ValidacionOficial/ValidacionDocumentoOficialService.cs :: clienteId = 2
 # D3 (2026-11-19): +1 en CrearEmpresa (ClienteIds) y +1 en EditarEmpresa (clienteIdsNuevos), lecturas de los mismos
 # campos para cerrar el alta de Relaciones Empresariales al Tenant TEC participante sin línea Outbound.
+src/CaeManager.Application/Documentos/VencimientosEnCentros.cs :: ClienteId = 1
 src/CaeManager.Application/Empresas/Commands/CrearEmpresa/CrearEmpresaCommand.cs :: ClienteIds = 3
 src/CaeManager.Application/Empresas/Commands/CrearEmpresa/CrearEmpresaCommand.cs :: clienteId = 2
 src/CaeManager.Application/Empresas/Commands/CrearEmpresa/CrearEmpresaCommand.cs :: clienteIds = 5

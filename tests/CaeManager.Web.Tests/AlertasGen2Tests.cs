@@ -135,7 +135,7 @@ public class AlertasGen2Tests : BunitContext
         return Render<Features.Alertas.Pages.Alertas>();
     }
 
-    /// <summary>La columna Centro sigue siendo la del Cliente empresarial principal; el Centro que adelanta va con la fecha.</summary>
+    /// <summary>El Centro que adelanta va con la fecha, no en la columna Centro, que solo se rellena en las faltantes.</summary>
     [Fact]
     public async Task La_celda_del_vencimiento_dice_el_Centro_que_lo_adelanta_y_la_fecha_del_documento()
     {

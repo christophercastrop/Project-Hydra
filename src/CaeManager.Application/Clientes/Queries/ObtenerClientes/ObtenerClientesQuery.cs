@@ -70,7 +70,8 @@ public record ObtenerClientesQuery(
 /// <param name="EstadoDocumentalPeor">
 /// El peor estado entre todas las alertas atribuidas a este Cliente empresarial: las de vigencia
 /// (Vencido/Urgente/Próximo) de los Trabajadores cuya Asignación activa más reciente en un Centro visible
-/// corresponde a este Cliente empresarial (ver AlertaDto.ClienteId, IResolverClientePrincipalService)
+/// corresponde a este Cliente empresarial (ver AlertaDto.ClienteId, IResolverClientePrincipalService), las que
+/// adelanta la periodicidad de uno de sus Centros (ObtenerAlertasQuery.UnaPorClienteEmpresarial)
 /// y las de documento faltante (Faltante) de los Trabajadores asignados a
 /// sus Centros — null si no tiene ninguna alerta abierta
 /// ("Al corriente", mismo criterio que "nada pendiente" en Inicio/Mi trabajo: la

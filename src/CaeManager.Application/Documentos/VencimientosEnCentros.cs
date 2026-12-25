@@ -8,8 +8,8 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Documentos;
 
 /// <summary>Un Centro de Trabajo en el que un Documento vence antes que su propia fecha, y cuándo.</summary>
-/// <param name="ClienteId">La Empresa titular del Centro (<c>Centro.ClienteId</c>), el Cliente empresarial que pide ese plazo.</param>
-public record CentroConPlazo(Guid CentroId, string CentroNombre, DateOnly Fecha, Guid ClienteId);
+/// <param name="ClienteEmpresarialId">La Empresa titular del Centro (<c>Centro.ClienteId</c>), el Cliente empresarial que pide ese plazo.</param>
+public record CentroConPlazo(Guid CentroId, string CentroNombre, DateOnly Fecha, Guid ClienteEmpresarialId);
 
 /// <summary>
 /// Un Documento al que algún Centro de Trabajo visible le adelanta el vencimiento. <paramref name="Centros"/> nunca está vacía y
@@ -65,7 +65,7 @@ public static class VencimientosEnCentros
             join tipo in tiposContext.TiposDocumento on tc.TipoDocumentoId equals tipo.Id
             where !tipo.Archivado
             join centro in centrosContext.Centros on tc.CentroId equals centro.Id
-            select new { tc.TipoDocumentoId, tc.CentroId, CentroNombre = centro.Nombre, centro.ClienteId, Meses = tc.PeriodicidadEspecialMeses!.Value })
+            select new { tc.TipoDocumentoId, tc.CentroId, CentroNombre = centro.Nombre, ClienteEmpresarialId = centro.ClienteId, Meses = tc.PeriodicidadEspecialMeses!.Value })
             .ToListAsync(cancellationToken);
         if (requisitos.Count == 0)
             return Ninguno;
@@ -125,7 +125,7 @@ public static class VencimientosEnCentros
             .ToDictionary(g => g.Key, g => new VencimientoAdelantado(
                 g.First().Par.FechaVencimiento,
                 g.Select(p => new CentroConPlazo(
-                        p.Par.CentroId, centros[p.Par.CentroId].CentroNombre, p.Fecha!.Value, centros[p.Par.CentroId].ClienteId))
+                        p.Par.CentroId, centros[p.Par.CentroId].CentroNombre, p.Fecha!.Value, centros[p.Par.CentroId].ClienteEmpresarialId))
                     .OrderBy(c => c.Fecha).ThenBy(c => c.CentroNombre, StringComparer.Ordinal).ThenBy(c => c.CentroId)
                     .ToList()));
     }

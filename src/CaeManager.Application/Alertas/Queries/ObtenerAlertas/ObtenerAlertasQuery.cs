@@ -160,8 +160,8 @@ public class ObtenerAlertasQueryHandler(
     {
         // Con filtro por Cliente empresarial, solo se leen los Centros de esos Clientes (faltantes: su Cliente es el del Centro) y
         // los Trabajadores con Asignación activa a alguno (vigencia: el Cliente principal, y el del Centro que adelanta un plazo, salen
-        // de una Asignación activa a un Centro visible, así que sin ella no puede ser uno de estos). El Cliente principal se sigue resolviendo contra TODOS los Centros
-        // visibles y el resultado se filtra al final por ClienteId: la atribución no cambia.
+        // de una Asignación activa a un Centro visible, así que sin ella no puede ser uno de estos). El Cliente principal se sigue
+        // resolviendo contra TODOS los Centros visibles y el resultado se filtra al final por ClienteId: la atribución no cambia.
         var trabajadoresDeVigencia = trabajadorIdsVisibles;
         var centrosDeFaltantes = centroIdsVisibles;
         if (idsDeClientesEmpresariales is not null)
@@ -273,10 +273,10 @@ public class ObtenerAlertasQueryHandler(
 
             var centro = adelanto.Centros.Where(c => c.Fecha == adelanto.Fecha)
                 .OrderByDescending(c => c.CentroId == conPrincipal.CentroId)
-                .ThenByDescending(c => c.ClienteId == conPrincipal.ClienteId)
+                .ThenByDescending(c => c.ClienteEmpresarialId == conPrincipal.ClienteId)
                 .First();
-            return nombresDeCliente.TryGetValue(centro.ClienteId, out var nombre)
-                ? a with { CentroId = centro.CentroId, ClienteId = centro.ClienteId, ClienteNombre = nombre }
+            return nombresDeCliente.TryGetValue(centro.ClienteEmpresarialId, out var nombre)
+                ? a with { CentroId = centro.CentroId, ClienteId = centro.ClienteEmpresarialId, ClienteNombre = nombre }
                 : conPrincipal;
         }
 
@@ -286,7 +286,7 @@ public class ObtenerAlertasQueryHandler(
             if (a.Adelanto is not { } adelanto)
                 return [AlPrincipal(a)];
 
-            var alertas = adelanto.Centros.GroupBy(c => c.ClienteId).Where(g => nombresDeCliente.ContainsKey(g.Key)).Select(delCliente =>
+            var alertas = adelanto.Centros.GroupBy(c => c.ClienteEmpresarialId).Where(g => nombresDeCliente.ContainsKey(g.Key)).Select(delCliente =>
             {
                 var suyo = new VencimientoAdelantado(adelanto.FechaDelDocumento, delCliente.ToList());
                 return AlDelCentroQueAdelanta(a with { FechaVencimiento = suyo.Fecha, Estado = EstadoEn(suyo.Fecha), Adelanto = suyo });
@@ -384,7 +384,7 @@ public class ObtenerAlertasQueryHandler(
         foreach (var principal in principales)
             nombres.TryAdd(principal.ClienteId, principal.ClienteNombre);
 
-        var sinNombre = alertas.SelectMany(a => a.Adelanto?.Centros ?? []).Select(c => c.ClienteId)
+        var sinNombre = alertas.SelectMany(a => a.Adelanto?.Centros ?? []).Select(c => c.ClienteEmpresarialId)
             .Where(id => !nombres.ContainsKey(id)).Distinct().ToList();
         if (sinNombre.Count == 0)
             return nombres;
