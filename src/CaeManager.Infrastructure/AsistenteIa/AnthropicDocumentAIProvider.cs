@@ -234,7 +234,11 @@ public class AnthropicDocumentAIProvider(
 
             var texto = cuerpo?.Content?.FirstOrDefault(c => c?.Type == "text")?.Text;
 
-            if (string.IsNullOrWhiteSpace(texto) && !(admiteTextoVacio && cuerpo?.StopReason == ParadaRespuestaAnthropic.FinDeTurno))
+            // Vacío de verdad: el modelo terminó y mandó su contenido, sin texto. Un «content» que falta, es nulo o trae
+            // otra cosa no dice que la página esté en blanco: es una respuesta que no se entiende.
+            var terminoSinTexto = cuerpo is { StopReason: ParadaRespuestaAnthropic.FinDeTurno, Content: { } contenido }
+                && contenido.All(c => c is { Type: "text", Text: not null });
+            if (string.IsNullOrWhiteSpace(texto) && !(admiteTextoVacio && terminoSinTexto))
             {
                 return Result.Fallo<RespuestaConUso>(Error.Crear($"{prefijoError}.RespuestaVacia", "No pudimos procesar el documento automáticamente."));
             }

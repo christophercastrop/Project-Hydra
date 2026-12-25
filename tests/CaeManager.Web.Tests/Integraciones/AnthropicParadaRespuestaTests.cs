@@ -78,6 +78,8 @@ public sealed class AnthropicParadaRespuestaTests
     [Theory]
     [InlineData(true, """{"content":[],"stop_reason":"end_turn"}""")]
     [InlineData(false, """{"content":[]}""")]
+    [InlineData(false, """{"content":[{"type":"text"}],"stop_reason":"end_turn"}""")]
+    [InlineData(false, """{"content":[{"type":"otro"}],"stop_reason":"end_turn"}""")]
     [InlineData(false, """{"content":[],"stop_reason":"refusal"}""")]
     [InlineData(false, """{"content":[],"stop_reason":"max_tokens"}""")]
     public async Task Fuera_de_una_lectura_de_texto_terminada_una_respuesta_vacia_sigue_siendo_un_fallo(bool estructurada, string cuerpo)

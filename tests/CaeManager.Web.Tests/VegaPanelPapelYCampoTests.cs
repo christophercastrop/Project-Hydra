@@ -111,19 +111,17 @@ public class VegaPanelPapelYCampoTests : BunitContext
         ConPapel(PapelActivo.Outbound);
         _modulo.Setup<bool>("estaAbierto", _ => true).SetResult(true);
         var panel = Render<AsistenteIa>();
-        var antes = panel.WaitForElement("textarea.asistente-textarea").GetAttribute("blazor:elementreference");
+        panel.WaitForAssertion(() => _modulo.Invocations["prepararCampo"].Should().ContainSingle());
 
         panel.Find("textarea.asistente-textarea").Input("¿Qué caduca este mes?");
         panel.Find("button.asistente-boton-enviar").Click();
 
         panel.WaitForAssertion(() =>
         {
-            panel.Find("textarea.asistente-textarea").GetAttribute("blazor:elementreference")
-                .Should().NotBeNullOrEmpty().And.NotBe(antes);
-            _modulo.Invocations["prepararCampo"].Count.Should().Be(2);
+            var cajas = _modulo.Invocations["prepararCampo"].Select(i => ((ElementReference)i.Arguments[0]!).Id).ToList();
+            cajas.Should().HaveCount(2).And.OnlyHaveUniqueItems("la caja de después de enviar es otro elemento");
             var foco = _modulo.VerifyInvoke("enfocarSiEstaLibre");
-            foco.Arguments[0].Should().BeOfType<ElementReference>().Which.Id
-                .Should().Be(panel.Find("textarea.asistente-textarea").GetAttribute("blazor:elementreference"), "el foco va a la caja nueva");
+            foco.Arguments[0].Should().BeOfType<ElementReference>().Which.Id.Should().Be(cajas[1], "el foco va a la caja nueva");
             foco.Arguments[1].Should().Be(false);
         });
     }

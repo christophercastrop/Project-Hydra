@@ -116,7 +116,7 @@ public class VegaPanelE2ETests(WebAppFixtureConVega fixture)
     {
         await using var contexto = await fixture.Browser.NewContextAsync();
         var page = await contexto.NewPageAsync();
-        await page.GotoAsync($"{fixture.BaseUrl}/cuenta/login");
+        await page.GotoAsync($"{fixture.BaseUrl}/cuenta/iniciar-sesion");
 
         var recibeElFoco = await page.EvaluateAsync<bool>("""
             async ([foco, dentroDeVega]) => {
