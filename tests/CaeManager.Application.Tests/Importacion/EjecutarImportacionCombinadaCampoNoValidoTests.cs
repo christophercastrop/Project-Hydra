@@ -36,6 +36,28 @@ public class EjecutarImportacionCombinadaCampoNoValidoTests
         (existente.RazonSocial, existente.EsCritico).Should().Be(("Cliente Actual S.A.", false));
     }
 
+    /// <summary>La plantilla no trae el teléfono ni el puesto: completar otro campo no los toca.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Actualizar_un_Trabajador_conserva_los_campos_que_la_plantilla_no_trae(bool reemplazar)
+    {
+        var escenario = new EscenarioImportacionCombinada();
+        var empresa = new Empresa(Proveedora);
+        escenario.EmpresaRepositorio.Empresas.Add(empresa);
+        var existente = Trabajador.DeEmpresa(empresa.Id, "Lucía", "Fernández", "99999999R", null, null);
+        existente.Actualizar("Lucía", "Fernández", null, null, "Observaciones", "Alias", "600000000", "Soldadora");
+        escenario.TrabajadoresContexto.ListaTrabajadores.Add(existente);
+        var plan = EscenarioImportacionCombinada.Plan(trabajadores:
+            [new TrabajadorImportadoDto(Proveedora, "Lucía", "Fernández", "99999999R", null, "nuevo@ejemplo.es", YaExiste: true, Hoja: "Trabajadores", Fila: 2)]);
+
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar: reemplazar);
+
+        resultado.TrabajadoresActualizados.Should().Be(1);
+        (existente.Email, existente.Telefono, existente.Puesto, existente.Observaciones, existente.Alias).Should()
+            .Be(("nuevo@ejemplo.es", "600000000", "Soldadora", "Observaciones", "Alias"));
+    }
+
     [Fact]
     public async Task Un_correo_demasiado_largo_omite_su_fila_y_deja_intacto_al_Trabajador()
     {

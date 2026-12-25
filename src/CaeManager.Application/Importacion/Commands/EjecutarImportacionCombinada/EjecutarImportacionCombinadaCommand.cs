@@ -715,7 +715,9 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 {
                     try
                     {
-                        existente.Actualizar(existente.Nombre, existente.Apellidos, fechaNacimiento, email, existente.Observaciones, existente.Alias);
+                        // El teléfono y el puesto no están en esta plantilla: se conservan los que tenga.
+                        existente.Actualizar(existente.Nombre, existente.Apellidos, fechaNacimiento, email, existente.Observaciones,
+                            existente.Alias, existente.Telefono, existente.Puesto);
                         trabajadoresActualizados++;
                     }
                     catch (ArgumentException ex)
