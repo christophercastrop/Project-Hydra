@@ -340,9 +340,12 @@ public class ObtenerPendientesDeSubirAPlataformaEmpresaQueryHandler(
         return [.. filas
             .Where(f => f.Situacion is SituacionDeRequisitoBloqueante.PendienteDeSubirAPlataforma or SituacionDeRequisitoBloqueante.SinValidarEnPlataforma)
             .Where(f => f.Ambito == AmbitoAplicacion.Empresa
-                ? conEmpresa && f.EmpresaId == request.EmpresaId && idsDeLaEmpresa.Contains(f.TrabajadorId)
-                    && (request.TrabajadorIds is null || admitidos.Contains(f.TrabajadorId))
-                : admitidos.Contains(f.TrabajadorId))
-            .DistinctBy(f => (f.CentroId, f.Ambito, f.Ambito == AmbitoAplicacion.Empresa ? Guid.Empty : f.TrabajadorId, f.TipoDocumentoId))];
+                ? conEmpresa && f.EmpresaId == request.EmpresaId
+                    // Sin Trabajador (solo voluntarios inactivos en el Centro) es de la Empresa: no entra al acotar por personas.
+                    && (f.TrabajadorId is { } deEmpresa
+                        ? idsDeLaEmpresa.Contains(deEmpresa) && (request.TrabajadorIds is null || admitidos.Contains(deEmpresa))
+                        : idsDeLaEmpresa.Count > 0 && request.TrabajadorIds is null)
+                : f.TrabajadorId is { } propio && admitidos.Contains(propio))
+            .DistinctBy(f => (f.CentroId, f.Ambito, f.Ambito == AmbitoAplicacion.Empresa ? null : f.TrabajadorId, f.TipoDocumentoId))];
     }
 }
