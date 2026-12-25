@@ -12,7 +12,6 @@ namespace CaeManager.Web.Tests.HerramientasPdf;
 /// </summary>
 internal static class PdfFirmadoDePrueba
 {
-    private const int DigitosFirma = 8192;
     private static readonly string HuecoRango = new(' ', 44);
 
     private static readonly X509Certificate2 Certificado = CrearCertificado();
@@ -23,10 +22,11 @@ internal static class PdfFirmadoDePrueba
     /// <param name="campos">Campos del formulario que se añaden al de la firma.</param>
     /// <param name="principio">Texto que va delante de la cabecera.</param>
     /// <param name="cola">Texto que va detrás del último <c>%%EOF</c>, dentro de lo firmado.</param>
+    /// <param name="digitosFirma">Cifras que se reservan para la firma.</param>
     /// <param name="objetos">Objetos que se añaden; el primero es el 6.</param>
     public static byte[] Crear(string catalogo = "", string pagina = "", string sueltos = "",
         string subFiltro = "/ETSI.CAdES.detached", Func<byte[], byte[]>? firmar = null, string campos = "",
-        string principio = "", string cola = "", params string[] objetos)
+        string principio = "", string cola = "", int digitosFirma = 8192, params string[] objetos)
     {
         string[] todos =
         [
@@ -34,7 +34,7 @@ internal static class PdfFirmadoDePrueba
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
             $"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] {pagina} >>",
             "<< /FT /Sig /T (Firma) /V 5 0 R >>",
-            $"<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter {subFiltro} /Contents <{new string('0', DigitosFirma)}> /ByteRange [{HuecoRango}] >>",
+            $"<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter {subFiltro} /Contents <{new string('0', digitosFirma)}> /ByteRange [{HuecoRango}] >>",
             .. objetos,
         ];
 
@@ -57,7 +57,7 @@ internal static class PdfFirmadoDePrueba
         var completo = texto.ToString();
         var pdf = Encoding.Latin1.GetBytes(completo);
         var inicio = completo.IndexOf("/Contents <0", posiciones[4], StringComparison.Ordinal) + "/Contents ".Length;
-        var fin = inicio + DigitosFirma + 2;
+        var fin = inicio + digitosFirma + 2;
         var rango = completo.IndexOf(HuecoRango, fin, StringComparison.Ordinal);
         Encoding.ASCII.GetBytes($"0 {inicio} {fin} {pdf.Length - fin}").CopyTo(pdf, rango);
 
@@ -66,10 +66,24 @@ internal static class PdfFirmadoDePrueba
         return pdf;
     }
 
-    public static byte[] Firmar(byte[] datos)
+    public static byte[] Firmar(byte[] datos) => Firmar(datos, firmantes: 1);
+
+    public static byte[] Firmar(byte[] datos, int firmantes = 1, int otrosCertificados = 0)
     {
         var cms = new SignedCms(new ContentInfo(datos), detached: true);
-        cms.ComputeSignature(new CmsSigner(Certificado) { IncludeOption = X509IncludeOption.EndCertOnly });
+        for (var i = 0; i < firmantes; i++)
+            cms.ComputeSignature(new CmsSigner(i == 0 ? Certificado : CrearCertificado()) { IncludeOption = X509IncludeOption.EndCertOnly });
+        if (otrosCertificados > 0)
+        {
+            using var clave = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            for (var i = 0; i < otrosCertificados; i++)
+            {
+                using var otro = new CertificateRequest($"CN=Otro {i}", clave, HashAlgorithmName.SHA256)
+                    .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+                cms.AddCertificate(otro);
+            }
+        }
+
         return cms.Encode();
     }
 

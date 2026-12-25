@@ -24,9 +24,9 @@ internal static class ConservacionPdfFirmado
 {
     private const string SelloDeTiempoDelDocumento = "/ETSI.RFC3161";
 
-    /// <summary>Cada firma vuelve a recorrer el archivo que cubre: con más, o si entre todas pasan del total, no se comprueban.</summary>
+    /// <summary>Cada firma vuelve a recorrer el archivo que cubre: con más, no se comprueban.</summary>
     private const int MaximoFirmas = 50;
-    private const long MaximoBytesFirmados = 1L << 30;
+    private const int MaximoCertificadosPorFirma = 50;
 
     /// <param name="documento">El documento abierto de <paramref name="pdf"/>, antes de modificarlo.</param>
     /// <param name="diccionarios">Todos los de <paramref name="documento"/>, también los escritos dentro de otro objeto.</param>
@@ -60,7 +60,6 @@ internal static class ConservacionPdfFirmado
 
         // Un diccionario de firma que no es el valor de un campo no se ha podido situar, y no se da por comprobado.
         return firmas.Count > 0
-            && firmas.Sum(firma => firma.ByteRange.Sum(tramo => (long)tramo)) <= MaximoBytesFirmados
             && diccionariosDeFirma.All(situados.Contains)
             && firmas.All(firma => firma.Alcance != AlcanceFirmaPdf.Incorrecto && EsIntegra(pdf, firma))
             && firmas.Any(firma => firma.Alcance == AlcanceFirmaPdf.DocumentoCompleto);
@@ -80,6 +79,9 @@ internal static class ConservacionPdfFirmado
         // Lanza si la firma no corresponde a los bytes, si no hay firmante o si falta su certificado.
         var cms = new SignedCms(new ContentInfo(firmado), detached: true);
         cms.Decode(contenido);
+        // Una firma de PDF lleva un solo firmante (perfil PAdES), y cada uno vuelve a recorrer lo firmado.
+        if (cms.SignerInfos.Count != 1 || cms.Certificates.Count > MaximoCertificadosPorFirma)
+            return false;
         cms.CheckSignature(verifySignatureOnly: true);
         return true;
     }

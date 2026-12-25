@@ -279,6 +279,8 @@ public sealed class ConservacionPdfFirmadoTests
     [InlineData("0000000009 00000 n\n0000000009 00000 n \n")]
     [InlineData("0000000009 00000 n  \n0000000009 00000 n \n")]
     [InlineData("9 0 n 9 0 n %0000000\n")]
+    [InlineData("00000000009 0000 n \n0000000009 00000 n \n")]
+    [InlineData("000000009 000000 n \n0000000009 00000 n \n")]
     public void Una_tabla_cuyas_filas_no_miden_lo_que_dice_la_norma_no_se_conserva(string filas)
     {
         string Con(string texto) => $"xref\n1 2\n{texto}trailer\n<< >>\n";
@@ -379,6 +381,22 @@ public sealed class ConservacionPdfFirmadoTests
     {
         Incorporar(PdfFirmadoDePrueba.Crear(sueltos: FlujoDeObjetos("91 0 % nota\n << >> \n"))).Should().Be(SeConserva, "control");
         Incorporar(PdfFirmadoDePrueba.Crear(sueltos: FlujoDeObjetos(contenido, primero: primero, cuantos: cuantos))).Should().Be(SeReescribe);
+    }
+
+    [Fact]
+    public void Una_firma_con_mas_de_un_firmante_no_se_conserva()
+    {
+        Incorporar(PdfFirmadoDePrueba.Crear(firmar: datos => PdfFirmadoDePrueba.Firmar(datos, firmantes: 1))).Should().Be(SeConserva, "control");
+        Incorporar(PdfFirmadoDePrueba.Crear(firmar: datos => PdfFirmadoDePrueba.Firmar(datos, firmantes: 2))).Should().Be(SeReescribe);
+    }
+
+    [Fact]
+    public void Una_firma_con_mas_certificados_de_los_que_hacen_falta_no_se_conserva()
+    {
+        Incorporar(PdfFirmadoDePrueba.Crear(digitosFirma: 100_000, firmar: datos => PdfFirmadoDePrueba.Firmar(datos, otrosCertificados: 49)))
+            .Should().Be(SeConserva, "control");
+        Incorporar(PdfFirmadoDePrueba.Crear(digitosFirma: 100_000, firmar: datos => PdfFirmadoDePrueba.Firmar(datos, otrosCertificados: 50)))
+            .Should().Be(SeReescribe);
     }
 
     [Fact]
