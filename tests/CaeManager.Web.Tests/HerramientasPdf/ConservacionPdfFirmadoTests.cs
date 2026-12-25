@@ -181,10 +181,60 @@ public sealed class ConservacionPdfFirmadoTests
         Incorporar(PdfFirmadoDePrueba.Crear(sueltos: "92 0 obj\n<< /Encrypt 93 0 R >>\nendobj\n" + flujo)).Should().Be(SeReescribe);
     }
 
+    /// <summary>El texto escondido no lleva «obj», para que solo lo pueda parar adónde apunta la tabla.</summary>
+    [Theory]
+    [InlineData("tabla")]
+    [InlineData("comprimida")]
+    [InlineData("predictor")]
+    [InlineData("sin tipo")]
+    public void Una_tabla_que_apunta_dentro_de_otra_cosa_impide_conservarlo(string forma)
+    {
+        // Lo suelto va justo detrás del objeto 5 y sus posiciones se cuentan desde ahí.
+        var antes = Encoding.Latin1.GetString(PdfFirmadoDePrueba.Crear(sueltos: "% aqui\n")).IndexOf("% aqui", StringComparison.Ordinal);
+        const string suelto = "90 0 obj\n<< /Titulo (Nada) >>\nendobj\n";
+
+        string Con(int posicion) => suelto + (forma == "tabla"
+            ? $"xref\n90 1\n{posicion:D10} 00000 n \ntrailer\n<< /Size 91 >>\n"
+            : TablaComprimida(posicion, forma));
+
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: Con(antes))).Should().Be(SeConserva, "control");
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: Con(antes + suelto.IndexOf("Nada", StringComparison.Ordinal)))).Should().Be(SeReescribe);
+    }
+
+    private static string TablaComprimida(int posicion, string forma)
+    {
+        byte[] fila = [(byte)(posicion >> 16), (byte)(posicion >> 8), (byte)posicion];
+        // Con predictor «Up», cada fila se guarda como su diferencia con la anterior; la primera nombra el objeto 1, que está en 9.
+        byte[] datos = forma switch
+        {
+            "predictor" => [2, 1, 0, 0, 9, 2, 0, fila[0], fila[1], (byte)(fila[2] - 9)],
+            "sin tipo" => fila,
+            _ => [1, .. fila],
+        };
+        using var comprimido = new MemoryStream();
+        using (var zlib = new ZLibStream(comprimido, CompressionLevel.Optimal, leaveOpen: true))
+            zlib.Write(datos);
+        var claves = forma == "predictor" ? "/DecodeParms << /Predictor 12 /Columns 4 >>" : "";
+        return $"95 0 obj\n<< /Type /XRef /Size 96 /W [{(forma == "sin tipo" ? 0 : 1)} 3 0] /Index [90 1] /Filter /FlateDecode {claves} "
+            + $"/Length {comprimido.Length} >>\nstream\n{Encoding.Latin1.GetString(comprimido.ToArray())}\nendstream\nendobj\n";
+    }
+
+    [Theory]
+    [InlineData("startxref\n9\n%%EOF\n")]
+    [InlineData("xref\n0 0\ntrailer\n<< /Prev 9 >>\n")]
+    [InlineData("xref\n0 0\ntrailer\n<< /XRefStm 9 >>\n")]
+    [InlineData("xref\n0 0\ntrailer\n<< /Prev 90 0 R >>\n")]
+    [InlineData("xref\n0 2\n0000000000 65535 f \ntrailer\n<< >>\n")]
+    public void Una_tabla_que_remite_a_lo_que_no_es_otra_impide_conservarlo(string sueltos)
+    {
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: "startxref\n0\n%%EOF\nxref\n0 0\ntrailer\n<< >>\n")).Should().Be(SeConserva, "control");
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: sueltos)).Should().Be(SeReescribe);
+    }
+
     [Fact]
     public void Las_letras_obj_en_los_datos_de_una_imagen_no_impiden_conservarlo()
     {
-        const string datos = "\u0001obj x7obj\u009A obj";
+        const string datos = "\u0001obj x7obj\u009A obj Entrega de 3 objetos\nobjeto";
 
         Incorporar(PdfFirmadoDePrueba.Crear(sueltos: $"90 0 obj\n<< /Length {datos.Length} >>\nstream\n{datos}\nendstream\nendobj\n"))
             .Should().Be(SeConserva);
@@ -217,6 +267,12 @@ public sealed class ConservacionPdfFirmadoTests
     [InlineData("90 0 obj\n<< /Titulo (91 0obj << /JS 1 >> endobj) >>\nendobj\n")]
     [InlineData("90 0 obj\n<< /Titulo (91 0.obj << /JS 1 >> endobj) >>\nendobj\n")]
     [InlineData("90 0 obj\n<< /Titulo (91 0\u00FFobj << /JS 1 >> endobj) >>\nendobj\n")]
+    [InlineData("90 0 obj\n<< /Titulo (91 0\u00A0obj << /JS 1 >> endobj) >>\nendobj\n")]
+    [InlineData("90 0 obj\n<< /Titulo (91\u000B0 obj << /JS 1 >> endobj) >>\nendobj\n")]
+    [InlineData("90 0 obj\n<< /Titulo (91 0 %\robj << /JS 1 >> endobj) >>\nendobj\n")]
+    [InlineData("90 0 obj\n<< /Titulo (91 0e0 obj << /JS 1 >> endobj) >>\nendobj\n")]
+    [InlineData("90 0 obj\n<< /Titulo (91+0 obj << /JS 1 >> endobj) >>\nendobj\n")]
+    [InlineData("90 0 obj\n<< /Titulo (9+ obj << /JS 1 >> endobj) >>\nendobj\n")]
     [InlineData("90 0 obj\n<< /Titulo (91\u00800 obj << /JS 1 >> endobj) >>\nendobj\n")]
     [InlineData("90 0 obj\n<< /S /JavaScript\u00FF /JS\u00FF (x) >>\nendobj\n")]
     [InlineData("90 0 obj\n<< /JS\u0080 (x) >>\nendobj\n")]
