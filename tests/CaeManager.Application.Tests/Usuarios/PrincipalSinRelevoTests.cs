@@ -450,6 +450,7 @@ public class PrincipalSinRelevoTests
         var e = new Escenario();
         var coordinador = e.Cuenta("CoordinadorCae");
         e.Cartera(coordinador, rol: "CoordinadorCae", hasta: hasta);
+        e.Cuenta("DireccionCae"); // única en el perfil siguiente: tampoco se prueba con ella
 
         (await e.EscalarAsync()).Should().BeTrue("quien retira o desactiva no falla: la operación queda en la alerta");
 
