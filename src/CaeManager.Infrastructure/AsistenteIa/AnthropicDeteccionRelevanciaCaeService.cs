@@ -79,7 +79,7 @@ public class AnthropicDeteccionRelevanciaCaeService(
                 "DeteccionRelevanciaCae.NoConfigurado", "La detección automática de relevancia CAE no está disponible ahora mismo."));
         }
 
-        var correo = PromptCorreoEntrante.PrepararAcotado(
+        var correo = TextoDeClasificacionCorreo.PrepararAcotado(
             mensajes.Select(m => (m.Encabezado, m.CuerpoHtml)).ToList(), LongitudMaximaTranscripcion);
         if (correo is null)
         {

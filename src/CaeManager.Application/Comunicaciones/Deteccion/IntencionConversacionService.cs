@@ -68,12 +68,12 @@ public class IntencionConversacionService(
 
         var mensaje = entrantes[0];
         var asuntoYCuerpo = conversacion.Asunto + "\n" + mensaje.CuerpoHtml;
-        // Para casar las entidades. Si este análisis agota su plazo, la excepción sale antes de enviar nada.
-        var texto = TextoPlanoDeCorreoEntrante.Separado(asuntoYCuerpo);
         // Fallo cerrado: sin Nivel 0 o sin respuesta del proveedor no se propone nada. Las reglas por palabras
         // no sustituyen a la IA: con confianza Alta contaminarían las métricas sin que nadie las confirmara.
         if (!await instruccionTratamientoIa.EstaHabilitadaAsync(tenantId, cancellationToken))
             return;
+        var texto = TextoDeClasificacionCorreo.ParaIntencion(asuntoYCuerpo);
+        if (texto is null) return;
         var resultado = await deteccion.DetectarAsync(asuntoYCuerpo, cancellationToken);
         if (resultado.EsFallido) return;
         var propuesta = resultado.Valor;
@@ -83,7 +83,7 @@ public class IntencionConversacionService(
         candidatos.AddRange(await empresas.Empresas.Select(e => new CandidatoEntidadIntencion(e.Id, TipoEntidadIntencion.Empresa, e.RazonSocial)).ToListAsync(cancellationToken));
         candidatos.AddRange(await centros.Centros.Select(c => new CandidatoEntidadIntencion(c.Id, TipoEntidadIntencion.Centro, c.Nombre)).ToListAsync(cancellationToken));
         candidatos.AddRange(await tiposDocumento.TiposDocumento.Select(t => new CandidatoEntidadIntencion(t.Id, TipoEntidadIntencion.TipoDocumento, t.Nombre)).ToListAsync(cancellationToken));
-        var entidad = ResolverEntidad(texto[..Math.Min(texto.Length, 12000)], candidatos);
+        var entidad = ResolverEntidad(texto, candidatos);
         repositorio.Agregar(new IntencionConversacion(conversacion.Id, mensaje.Id, propuesta.Intencion, propuesta.Confianza, entidad?.Tipo, entidad?.Id));
     }
 
@@ -114,6 +114,6 @@ public class IntencionConversacionService(
         return coincidencias.Count == 1 ? coincidencias[0] : null;
     }
 
-    private static string Normalizar(string texto) => new string(texto.Normalize(NormalizationForm.FormD)
+    private static string Normalizar(string texto) => new string(NeutralizadorTextoExterno.RepararSustitutos(texto).Normalize(NormalizationForm.FormD)
         .Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark).ToArray()).ToLowerInvariant();
 }

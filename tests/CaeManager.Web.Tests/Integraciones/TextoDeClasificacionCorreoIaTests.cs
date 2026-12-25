@@ -5,6 +5,10 @@ using System.Text.RegularExpressions;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Application.Cumplimiento;
+using CaeManager.Application.Tests.Documentos;
+using CaeManager.Application.Tests.Plantillas;
+using CaeManager.Application.Tests.TiposDocumento;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Infrastructure.AsistenteIa;
 using FluentAssertions;
@@ -310,11 +314,15 @@ public class TextoDeClasificacionCorreoIaTests
     [Fact]
     public async Task La_relevancia_lee_los_veinte_mensajes_mas_recientes()
     {
-        var conversacion = Conversacion([.. Enumerable.Range(0, 30).Select(i => $"<p>mensaje {i:00}.</p>")]);
+        var conversacion = Conversacion();
+        foreach (var minuto in Enumerable.Range(0, 30).Reverse())
+            conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo,
+                "cae@example.test", $"<p>mensaje {minuto:00}.</p>", Fecha.AddMinutes(minuto));
 
         var texto = await TextoEnviadoPorRelevanciaAsync(conversacion);
 
-        texto.Should().Contain("mensaje 29.").And.Contain("mensaje 10.").And.NotContain("mensaje 09.");
+        Regex.Matches(texto, @"mensaje \d{2}\.").Select(m => m.Value)
+            .Should().Equal(Enumerable.Range(10, 20).Reverse().Select(i => $"mensaje {i:00}."));
     }
 
     [Theory]
@@ -351,6 +359,53 @@ public class TextoDeClasificacionCorreoIaTests
         texto.Should().NotMatchRegex(@"\d{2}", "un documento partido por el recorte no lo reconoce el enmascarado");
         texto.Should().Contain("[DOC_1]");
         texto.Length.Should().BeLessThanOrEqualTo(TopeDelTexto);
+    }
+
+    [Fact]
+    public async Task La_intencion_conserva_el_Centro_al_recortar_antes_de_un_emoji()
+    {
+        var cuerpo = "Centro Norte ".PadRight(TopeDelTexto - LoQueVaDelante(Ruta.Intencion) - 1, 'x') + "📅";
+        var conversacion = Conversacion(cuerpo);
+        var centro = new Centro(conversacion.ClienteId!.Value, Guid.NewGuid(), "Centro Norte");
+
+        var (texto, propuesta) = await ProponerIntencionAsync(conversacion, centro);
+
+        texto.Length.Should().Be(TopeDelTexto - 1);
+        texto.Should().Contain(centro.Nombre).And.NotContain("\uFFFD");
+        propuesta.TipoEntidadPropuesta.Should().Be(TipoEntidadIntencion.Centro);
+        propuesta.EntidadPropuestaId.Should().Be(centro.Id);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_intencion_solo_propone_un_Centro_si_es_el_unico_en_el_fragmento_enviado(bool mencionarNorte)
+    {
+        var direcciones = string.Concat(Enumerable.Repeat(new string('a', 60) + "@example.test ", 200));
+        var inicio = mencionarNorte ? "Centro Norte. " : "";
+        var cuerpo = inicio + direcciones + "Centro Sur. " + new string('x', TopeDelTexto) + " Centro Este.";
+        cuerpo.IndexOf("Centro Sur", StringComparison.Ordinal).Should().BeGreaterThan(TopeDelTexto);
+        var conversacion = Conversacion(cuerpo);
+        var clienteEmpresarialId = conversacion.ClienteId!.Value;
+        var empresaId = Guid.NewGuid();
+        var norte = new Centro(clienteEmpresarialId, empresaId, "Centro Norte");
+        var sur = new Centro(clienteEmpresarialId, empresaId, "Centro Sur");
+        var este = new Centro(clienteEmpresarialId, empresaId, "Centro Este");
+
+        var (texto, propuesta) = await ProponerIntencionAsync(conversacion, norte, sur, este);
+
+        texto.Should().Contain("[CORREO_").And.NotContain("@").And.Contain(sur.Nombre).And.NotContain(este.Nombre);
+        texto.Contains(norte.Nombre, StringComparison.Ordinal).Should().Be(mencionarNorte);
+        if (mencionarNorte)
+        {
+            propuesta.TipoEntidadPropuesta.Should().BeNull();
+            propuesta.EntidadPropuestaId.Should().BeNull();
+        }
+        else
+        {
+            propuesta.TipoEntidadPropuesta.Should().Be(TipoEntidadIntencion.Centro);
+            propuesta.EntidadPropuestaId.Should().Be(sur.Id);
+        }
     }
 
     /// <summary>Las dos clasificaciones de un correo entrante que se prueban aquí.</summary>
@@ -406,16 +461,33 @@ public class TextoDeClasificacionCorreoIaTests
     private static Task<string> TextoEnviadoPorIntencionAsync(Conversacion conversacion) =>
         TextoEnviadoAsync(Ruta.Intencion, conversacion);
 
-    private static async Task<Captura> CapturarIntencionAsync(Conversacion conversacion)
+    private static async Task<(string Texto, IntencionConversacion Propuesta)> ProponerIntencionAsync(
+        Conversacion conversacion, params Centro[] candidatos)
     {
-        // El proveedor responde con error: basta con ver qué se le envió, sin llegar a resolver entidades.
-        var captura = new Captura(estado: HttpStatusCode.InternalServerError);
+        var repositorio = new IntencionesFalsas();
+        var captura = await CapturarIntencionAsync(conversacion, repositorio, candidatos);
+        var propuesta = repositorio.Agregadas.Should().ContainSingle().Which;
+        propuesta.ConversacionId.Should().Be(conversacion.Id);
+        propuesta.MensajeId.Should().Be(conversacion.Mensajes.Single().Id);
+        propuesta.IntencionPropuesta.Should().Be(IntencionCae.CoordinacionAcceso);
+        propuesta.Confianza.Should().Be(ConfianzaIntencion.Alta);
+        propuesta.ConfirmadaPorPersona.Should().BeFalse();
+        return (TextoEntreMarcas(captura), propuesta);
+    }
+
+    private static async Task<Captura> CapturarIntencionAsync(
+        Conversacion conversacion, IntencionesFalsas? repositorio = null, params Centro[] candidatos)
+    {
+        var captura = new Captura("""{"content":[{"type":"text","text":"{\"intencion\":1,\"confianza\":3}"}],"stop_reason":"end_turn"}""");
         using var http = new HttpClient(captura);
         var deteccion = new AnthropicDeteccionIntencionCaeService(
             http, Opciones(), NullLogger<AnthropicDeteccionIntencionCaeService>.Instance);
+        var centros = new CentrosQueryContextFalso();
+        centros.ListaCentros.AddRange(candidatos);
         await new IntencionConversacionService(
-                deteccion, new IntencionesFalsas(), new InstruccionVigente(), new TenantPropietario(),
-                null!, null!, null!, null!, NullLogger<IntencionConversacionService>.Instance)
+                deteccion, repositorio ?? new IntencionesFalsas(), new InstruccionVigente(), new TenantPropietario(),
+                new TrabajadoresQueryContextFalso(), new EmpresasQueryContextFalso(), centros,
+                new TiposDocumentoQueryContextFalso(), NullLogger<IntencionConversacionService>.Instance)
             .ProcesarAsync(conversacion);
         return captura;
     }
@@ -434,7 +506,7 @@ public class TextoDeClasificacionCorreoIaTests
         return usuario[desde..usuario.LastIndexOf(fin, StringComparison.Ordinal)];
     }
 
-    private sealed class Captura(string? respuesta = null, HttpStatusCode estado = HttpStatusCode.OK) : HttpMessageHandler
+    private sealed class Captura(string? respuesta = null) : HttpMessageHandler
     {
         private const string RespuestaPorDefecto = """{"content":[{"type":"text","text":"{\"esAccionableCae\":false,\"confianza\":0}"}],"stop_reason":"end_turn"}""";
 
@@ -443,7 +515,7 @@ public class TextoDeClasificacionCorreoIaTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Cuerpo = await request.Content!.ReadAsStringAsync(cancellationToken);
-            return new HttpResponseMessage(estado) { Content = new StringContent(respuesta ?? RespuestaPorDefecto, Encoding.UTF8, "application/json") };
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(respuesta ?? RespuestaPorDefecto, Encoding.UTF8, "application/json") };
         }
     }
 
@@ -459,7 +531,9 @@ public class TextoDeClasificacionCorreoIaTests
 
     private sealed class IntencionesFalsas : IIntencionConversacionRepository
     {
-        public void Agregar(IntencionConversacion intencion) { }
+        public List<IntencionConversacion> Agregadas { get; } = [];
+
+        public void Agregar(IntencionConversacion intencion) => Agregadas.Add(intencion);
 
         public Task<IntencionConversacion?> ObtenerPorConversacionIdAsync(Guid conversacionId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IntencionConversacion?>(null);

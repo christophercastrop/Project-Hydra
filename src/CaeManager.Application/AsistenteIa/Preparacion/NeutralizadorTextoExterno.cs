@@ -33,6 +33,14 @@ public static partial class NeutralizadorTextoExterno
     /// <summary>Lo que queda en el sitio de un nombre de campo retirado.</summary>
     public const string Sustituto = "(nombre de campo retirado)";
 
+    /// <summary>Lo que queda en el sitio de una marca de delimitación retirada.</summary>
+    public const string SustitutoMarca = "[marca retirada]";
+
+    public static string RetirarMarcas(string texto) => RegexMarca().Replace(texto, SustitutoMarca);
+
+    [GeneratedRegex(@"<{2,}\s*/?\s*(?:INICIO|FIN)[\s_\-]*(?:DEL?[\s_\-]*)?(?:DOCUMENTO|CORREO|TEXTO|DATOS)\s*>{2,}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex RegexMarca();
+
     public static string Neutralizar(string? textoExterno, IEnumerable<string> nombresDeCampo)
     {
         ArgumentNullException.ThrowIfNull(nombresDeCampo);
