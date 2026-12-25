@@ -2773,6 +2773,21 @@ public class ValidacionInboundConBackendTests : BunitContext
         await Teclear(cut, "EscapeEnDialogo");
 
         cut.Find("textarea").GetAttribute("value").Should().Be("Revisa la segunda página.");
+        cut.Markup.Should().NotContain("¿Descartar cambios?", "el diálogo abierto es el de salir");
+    }
+
+    [Fact]
+    public async Task Cancelar_mientras_se_envia_no_deja_la_pregunta_sobre_un_documento_decidido()
+    {
+        var cut = Detalle(DocA);
+        await Preparar(cut, "Rechazar documento");
+        _mediador.RegistroAsincrono = true;
+        _mediador.AlRegistrar = () => _ = Teclear(cut, "Escape");
+
+        await Enviar(cut, "Rechazar documento");
+
+        cut.FindComponents<ConfirmarDescartarCambios>().Should().BeEmpty();
+        _mediador.Comandos.Should().ContainSingle();
     }
 
     [Fact]

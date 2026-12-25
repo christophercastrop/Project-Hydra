@@ -923,7 +923,8 @@ public partial class ValidacionDocumento : IDisposable
             // Si ya está en otro documento, el aviso de Deshacer queda con el veredicto y no se toca el estado del que ve.
             if (_desechada || documentoId != Id) return;
 
-            _modo = ModoVeredicto.Ninguno;
+            // Decidido, ya no hay texto que perder ni pregunta que contestar.
+            DescartarAlSalir();
             BorrarConclusion();
             _resuelto = true;
             _selectorAbierto = false;
