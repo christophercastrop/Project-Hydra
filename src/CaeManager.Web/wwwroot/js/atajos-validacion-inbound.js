@@ -146,11 +146,15 @@ export function registrarAtajosValidacion(dotNetRef) {
         const enElementoInteractivo = activo && activo !== document.body && activo.matches?.(SELECTOR_INTERACTIVO);
         if ((tecla === ' ' || tecla === 'Enter') && enElementoInteractivo) return;
 
+        // Se mira al pulsar: cuando la pantalla reciba la tecla, el diálogo ya puede haberse cerrado con ella.
+        const nombre = tecla === ' ' ? 'Espacio'
+            : tecla === 'Escape' && hayDialogoModalAbierto() ? 'EscapeEnDialogo' : tecla;
+
         evento.preventDefault();
         // Un número elige un motivo, y la llamada vuelve con el foco ya en el texto. Si no elegía nada, también se suelta.
         const soltar = /^\d$/.test(tecla) ? retencion.retener(evento) : null;
         try {
-            await dotNetRef.invokeMethodAsync('RecibirAtajo', tecla === ' ' ? 'Espacio' : tecla);
+            await dotNetRef.invokeMethodAsync('RecibirAtajo', nombre);
         } finally {
             soltar?.();
         }

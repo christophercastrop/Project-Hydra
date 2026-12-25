@@ -23,6 +23,25 @@ public class AcreditacionDocumentoPlataformaRepositorioFalso : IAcreditacionDocu
         Task.FromResult<IReadOnlyList<AcreditacionDocumentoPlataforma>>(
             Acreditaciones.Where(a => a.DocumentoId == documentoId).ToList());
 
+    /// <summary>
+    /// Lo que otra operación confirmó en la base. Solo lo ve la lectura «…Actualizadas», igual que EF, que no repone una
+    /// instancia ya rastreada salvo que se relea.
+    /// </summary>
+    public Action<AcreditacionDocumentoPlataforma>? CambioEnLaBase { get; set; }
+
+    public Task<IReadOnlyList<AcreditacionDocumentoPlataforma>> ObtenerPorDocumentoIdActualizadasAsync(
+        Guid documentoId, CancellationToken cancellationToken = default)
+    {
+        foreach (var acreditacion in Acreditaciones.Where(a => a.DocumentoId == documentoId))
+            CambioEnLaBase?.Invoke(acreditacion);
+        return ObtenerPorDocumentoIdAsync(documentoId, cancellationToken);
+    }
+
+    /// <summary>Las que el próximo guardado compara sin cambiarlas.</summary>
+    public List<AcreditacionDocumentoPlataforma> SoloComparadas { get; } = [];
+
+    public void ExigirMismaVersionAlGuardar(AcreditacionDocumentoPlataforma acreditacion) => SoloComparadas.Add(acreditacion);
+
     /// <summary>Lo agregado con <see cref="Agregar"/> y no marcado como guardado con <see cref="MarcarGuardadas"/>.</summary>
     public List<AcreditacionDocumentoPlataforma> SinGuardar { get; } = [];
 

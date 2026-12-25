@@ -227,6 +227,137 @@ public class KpisDashboardConPendientesTests
         kpis.TrabajadoresBloqueados.Should().Be(bloqueados + 1);
     }
 
+    // Cuatro años justos: sumar 48 meses devuelve siempre el mismo día, también un 29 de febrero.
+    private const int MesesDelCentro = 48;
+
+    private static Documento VenceEnElCentro(MundoAcreditaciones mundo, TipoDocumento tipo, int dias, VigenciaDocumento propia, Guid? empresaId = null)
+    {
+        var emision = DiaDeNegocio.Hoy().AddDays(dias).AddMonths(-MesesDelCentro);
+        var documento = empresaId is { } empresa
+            ? Documento.DeEmpresa(empresa, tipo.Id, emision, propia)
+            : Documento.DeTrabajador(mundo.TrabajadoresContexto.ListaTrabajadores[0].Id, tipo.Id, emision, propia);
+        mundo.DocumentosContexto.ListaDocumentos.Add(documento);
+        return documento;
+    }
+
+    private static (MundoAcreditaciones Mundo, TipoDocumento Tipo, Guid TrabajadorId, Guid CentroId) ConCentroQueAdelanta()
+    {
+        var mundo = new MundoAcreditaciones();
+        var centro = mundo.Centro();
+        var trabajador = mundo.Trabajador();
+        var tipo = mundo.Tipo(RequisitoDocumental.Si);
+        mundo.TiposDocumentoContexto.ListaTiposDocumentoCentros.Add(
+            new TipoDocumentoCentro(tipo.Id, centro.Id, periodicidadEspecialMeses: MesesDelCentro));
+        mundo.Asignacion(trabajador, centro);
+        return (mundo, tipo, trabajador.Id, centro.Id);
+    }
+
+    [Theory]
+    [InlineData(true, 1, 50)]
+    [InlineData(false, 0, 100)]
+    public async Task Un_documento_vencido_en_un_Centro_visible_deja_de_estar_al_dia(bool centroVisible, int vencidos, int tasa)
+    {
+        var (mundo, tipo, trabajadorId, centroId) = ConCentroQueAdelanta();
+        VenceEnElCentro(mundo, tipo, dias: -1, VigenciaDocumento.VenceEl(DiaDeNegocio.Hoy().AddYears(1)));
+        mundo.DocumentoDe(mundo.TrabajadoresContexto.ListaTrabajadores[0], mundo.Tipo(RequisitoDocumental.Si, nombre: "Sin periodicidad"));
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: [trabajadorId], empresaIdsVisibles: [],
+            centroIdsVisibles: centroVisible ? [centroId] : []);
+
+        var kpis = await Handler(mundo, alcance).Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None);
+
+        kpis.DocumentosVencidos.Should().Be(vencidos);
+        kpis.DocumentosVigentes.Should().Be(2 - vencidos, "se mueve de estado, no se cuenta dos veces");
+        kpis.TasaCumplimientoDocumental.Should().Be(tasa);
+    }
+
+    [Theory]
+    [InlineData(-1, 1, 0, 0, 0)]
+    [InlineData(3, 0, 1, 1, 0)]
+    [InlineData(20, 0, 1, 0, 1)]
+    public async Task La_fecha_de_un_Centro_avisa_de_un_documento_sin_confirmar_pero_no_lo_pone_al_dia(
+        int dias, int vencidos, int sinConfirmar, int urgentesComoEnAlertas, int proximosComoEnAlertas)
+    {
+        var (mundo, tipo, _, _) = ConCentroQueAdelanta();
+        VenceEnElCentro(mundo, tipo, dias, VigenciaDocumento.SinConfirmar);
+
+        var kpis = await Handler(mundo, new AlcanceDatosServiceFalso()).Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None);
+
+        kpis.DocumentosVencidos.Should().Be(vencidos);
+        kpis.DocumentosSinConfirmar.Should().Be(sinConfirmar);
+        kpis.UrgentesComoEnAlertas.Should().Be(urgentesComoEnAlertas);
+        kpis.ProximosComoEnAlertas.Should().Be(proximosComoEnAlertas);
+        kpis.Fraccion.Should().Be(KpisDashboardDto.FraccionDe(0, 0, 0, vencidos, sinConfirmar, 0));
+        kpis.TasaCumplimientoDocumental.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Un documento que se acerca al vencimiento que le pone un Centro solo puede bajar la tasa. Con uno sin confirmar es donde podría
+    /// subir: si la fecha del Centro lo pusiera al día, entraría en el numerador justo al empezar a avisar.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 100)]
+    [InlineData(false, 50)]
+    public async Task Acercarse_al_vencimiento_en_un_Centro_nunca_sube_el_porcentaje(bool conFechaPropia, int tasaLejos)
+    {
+        var tasas = new List<int>();
+        foreach (var dias in new[] { 60, 31, 30, 8, 7, 1, 0, -1 })
+        {
+            var (mundo, tipo, _, _) = ConCentroQueAdelanta();
+            VenceEnElCentro(mundo, tipo, dias,
+                conFechaPropia ? VigenciaDocumento.VenceEl(DiaDeNegocio.Hoy().AddYears(1)) : VigenciaDocumento.SinConfirmar);
+            mundo.DocumentoDe(mundo.TrabajadoresContexto.ListaTrabajadores[0], mundo.Tipo(RequisitoDocumental.Si, nombre: "Sin periodicidad"));
+            tasas.Add((await Handler(mundo, new AlcanceDatosServiceFalso()).Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None))
+                .TasaCumplimientoDocumental);
+        }
+
+        tasas.Should().BeInDescendingOrder();
+        tasas[0].Should().Be(tasaLejos);
+        tasas[^1].Should().Be(50, "ya vencido en el Centro, uno de los dos no está al día");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_documento_de_Empresa_vencido_en_un_Centro_cuenta_como_vencido_fuera_de_la_tasa(bool conFechaPropia)
+    {
+        var mundo = new MundoAcreditaciones();
+        var empresa = new Empresa("Talleres Aurora");
+        var empresas = new EmpresasQueryContextFalso();
+        empresas.ListaEmpresas.Add(empresa);
+        var tipo = mundo.Tipo(RequisitoDocumental.Si, AmbitoAplicacion.Empresa);
+        mundo.TiposDocumentoContexto.ListaTiposDocumentoCentros.Add(
+            new TipoDocumentoCentro(tipo.Id, mundo.Centro(empresaId: empresa.Id).Id, periodicidadEspecialMeses: MesesDelCentro));
+        VenceEnElCentro(mundo, tipo, dias: -1,
+            conFechaPropia ? VigenciaDocumento.VenceEl(DiaDeNegocio.Hoy().AddYears(1)) : VigenciaDocumento.SinConfirmar, empresa.Id);
+
+        var kpis = await Handler(mundo, new AlcanceDatosServiceFalso(), empresas).Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None);
+
+        kpis.DocumentosEmpresaVencidos.Should().Be(1);
+        kpis.DocumentosEmpresaVigentes.Should().Be(0);
+        kpis.TienePendientesDocumentales.Should().BeTrue();
+        kpis.Fraccion.Requeridos.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Un_Centro_no_hace_contar_el_documento_de_una_Empresa_fuera_del_alcance()
+    {
+        var mundo = new MundoAcreditaciones();
+        var empresa = new Empresa("Talleres Aurora");
+        var empresas = new EmpresasQueryContextFalso();
+        empresas.ListaEmpresas.Add(empresa);
+        var tipo = mundo.Tipo(RequisitoDocumental.Si, AmbitoAplicacion.Empresa);
+        var centro = mundo.Centro(empresaId: empresa.Id);
+        mundo.TiposDocumentoContexto.ListaTiposDocumentoCentros.Add(
+            new TipoDocumentoCentro(tipo.Id, centro.Id, periodicidadEspecialMeses: MesesDelCentro));
+        VenceEnElCentro(mundo, tipo, dias: -1, VigenciaDocumento.VenceEl(DiaDeNegocio.Hoy().AddYears(1)), empresa.Id);
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsVisibles: [], centroIdsVisibles: [centro.Id]);
+
+        var kpis = await Handler(mundo, alcance, empresas).Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None);
+
+        kpis.DocumentosEmpresaVencidos.Should().Be(0);
+        kpis.TienePendientesDocumentales.Should().BeFalse();
+    }
+
     private static ObtenerKpisDashboardQueryHandler Handler(MundoAcreditaciones mundo, AlcanceDatosServiceFalso alcance,
         EmpresasQueryContextFalso? empresas = null, ProyectosQueryContextFalso? proyectos = null)
     {
@@ -241,7 +372,7 @@ public class KpisDashboardConPendientesTests
             mundo.TrabajadoresContexto, mundo.AsignacionesContexto, mundo.DocumentosContexto, alcance);
         return new ObtenerKpisDashboardQueryHandler(mundo.CentrosContexto, configuracion,
             mundo.DocumentosContexto, mundo.TrabajadoresContexto, new VisitasVacias(), alcance, calculo, acceso,
-            empresas, mundo.TiposDocumentoContexto, proyectos);
+            empresas, mundo.TiposDocumentoContexto, proyectos, mundo.AsignacionesContexto);
     }
 
     private sealed class VisitasVacias : IVisitasQueryContext

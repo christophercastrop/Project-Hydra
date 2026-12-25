@@ -778,9 +778,13 @@ public partial class ClienteDetalle : CaeManager.Web.Components.PaginaInteractiv
             partes.Add(Textos[centro.Recuentos.Pendientes.Count == 1 ? "DetallePendienteUno" : "DetallePendientes", centro.Recuentos.Pendientes.Count]);
         if (centro.Recuentos.TotalPendientesEnPlataforma > 0)
             partes.Add(Plural(centro.Recuentos.TotalPendientesEnPlataforma, "DetallePendienteValidacionUno", "DetallePendientesValidacionVarios"));
-        var bloqueados = _bloqueos.Where(b => b.CentroId == centro.Id).Select(b => b.TrabajadorId).Distinct().Count();
+        var bloqueados = TextoBloqueoDeAcceso.TrabajadoresBloqueados([.. _bloqueos.Where(b => b.CentroId == centro.Id)]);
         if (bloqueados > 0)
             partes.Add(Textos[bloqueados == 1 ? "DetalleTrabajadorBloqueadoUno" : "DetalleTrabajadoresBloqueados", bloqueados]);
+        // Sin ningún Trabajador activo detrás, el documento que debe la Empresa se cuenta como documento, no como persona.
+        var deEmpresa = _bloqueos.Count(b => b.CentroId == centro.Id && b.TrabajadorId is null);
+        if (deEmpresa > 0)
+            partes.Add(Plural(deEmpresa, "DetalleBloqueanteDeEmpresaUno", "DetalleBloqueantesDeEmpresaVarios"));
         if (centro.Recuentos.TotalProximas > 0)
             partes.Add(Plural(centro.Recuentos.TotalProximas, "DetalleProximosUno", "DetalleProximosVarios"));
         if (partes.Count > 0)

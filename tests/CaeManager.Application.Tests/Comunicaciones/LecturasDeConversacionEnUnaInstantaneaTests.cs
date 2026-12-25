@@ -176,13 +176,50 @@ public class LecturasDeConversacionEnUnaInstantaneaTests
             [nameof(IEmpresasQueryContext.Empresas)], "solo la que acompaña a la conversación");
     }
 
+    /// <summary>
+    /// El detalle dice si el rol obtiene el paquete documental con la misma regla que su descarga; los demás adjuntos del
+    /// hilo no cambian.
+    /// </summary>
+    [Theory]
+    [InlineData("Administrador", true)]
+    [InlineData("DireccionCae", true)]
+    [InlineData("CoordinadorCae", true)]
+    [InlineData("GestorCae", true)]
+    [InlineData("Consulta", false)]
+    [InlineData(null, false)]
+    public async Task El_detalle_dice_si_el_rol_puede_descargar_el_paquete_documental(string? rol, bool puede)
+    {
+        var conversacion = new Conversacion("Solicitud de visita", clienteId: null, empresaId: Guid.NewGuid());
+        var recibido = conversacion.AgregarMensaje(
+            DireccionMensaje.Entrante, CanalConversacion.Correo, "otro" + RemitentesSinEnvioReal.DominioReservado, "Adjunto");
+        var automatico = conversacion.AgregarMensaje(
+            DireccionMensaje.Saliente, CanalConversacion.Correo, RemitentesSinEnvioReal.PaqueteAutomatico, "Paquete");
+        _comunicaciones.ListaConversaciones.Add(conversacion);
+        _comunicaciones.ListaMensajes.AddRange([recibido, automatico]);
+        _comunicaciones.ListaAdjuntosMensaje.AddRange(
+        [
+            new AdjuntoMensaje(recibido.Id, "tc2.pdf", "application/pdf", 1024, "adjuntos/tc2.pdf"),
+            new AdjuntoMensaje(automatico.Id, "paquete.zip", "application/zip", 1024, "adjuntos/paquete.zip"),
+        ]);
+
+        var detalle = await Detalle(
+                new CentrosQueryContextFalso(), new TrabajadoresQueryContextFalso(), new TiposDocumentoQueryContextFalso(),
+                new SinVisitas(), new EmpresasQueryContextFalso(), new DocumentosQueryContextFalso(),
+                new CurrentUserServiceFalso(_usuario, rol))
+            .Handle(new ObtenerConversacionPorIdQuery(conversacion.Id), CancellationToken.None);
+
+        detalle!.Mensajes.SelectMany(m => m.Adjuntos).ToDictionary(a => a.NombreArchivo, a => a.RolPuedeDescargar)
+            .Should().BeEquivalentTo(new Dictionary<string, bool> { ["tc2.pdf"] = true, ["paquete.zip"] = puede });
+    }
+
     private ObtenerConversacionPorIdQueryHandler Detalle(
         ICentrosQueryContext centros, ITrabajadoresQueryContext trabajadores, ITiposDocumentoQueryContext tipos,
-        IVisitasQueryContext visitas, IEmpresasQueryContext empresas, IDocumentosQueryContext documentos) =>
+        IVisitasQueryContext visitas, IEmpresasQueryContext empresas, IDocumentosQueryContext documentos,
+        ICurrentUserService? usuario = null) =>
         new(centros, _comunicaciones, trabajadores, tipos, visitas,
             ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(documentos, new ProyectosQueryContextFalso(), _alcance),
             empresas, new ReclamacionesQueryContextFalso(), _alcance, new SanitizadorIdentidad(), motorCoincidencia: null!,
-            PoliticaNotaInternaPruebas.Con("GestorCae"), LecturaConVisibilidadPruebas.Sobre(_comunicaciones));
+            PoliticaNotaInternaPruebas.Con("GestorCae"), LecturaConVisibilidadPruebas.Sobre(_comunicaciones), usuario);
 
     /// <summary>Anota cada tabla que se pide al contexto: en la consulta real, cada una es una sentencia.</summary>
     public class Contado<T> : DispatchProxy where T : class

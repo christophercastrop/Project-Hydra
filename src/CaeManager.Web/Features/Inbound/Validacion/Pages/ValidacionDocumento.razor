@@ -525,6 +525,9 @@
     <ConfirmarDescartarCambios AlSeguir="SeguirEditando" AlDescartar="DescartarTexto" />
 }
 
+@* El aviso común de salida, para la explicación de Rechazar y de Marcar incompleto. *@
+<AvisoCambiosSinGuardar HayCambios="() => HayBorradorQuePerder" AlDescartar="DescartarAlSalir" />
+
 <DialogoConfirmacion @bind-Visible="_confirmandoValidar" Titulo="@TituloConfirmacion"
                      Mensaje="@(_doc is { SoloConclusionAptitud: true } ? TextosValidacion["AyudaTranscripcion"] : TextosValidacion["RevisarLectura"])"
                      TextoBotonConfirmar="@TextosValidacion["ValidarDocumento"]" VarianteConfirmar="VarianteBoton.Primario" EnProgreso="_enviando" OnConfirmar="ConfirmarValidarAsync"

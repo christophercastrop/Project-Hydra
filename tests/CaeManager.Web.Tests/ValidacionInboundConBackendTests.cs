@@ -2555,6 +2555,8 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         cut.Find("textarea").GetAttribute("value").Should().Be("Revisa la segunda página.");
         await Teclear(cut, "j");
+        navegacion.Uri.Should().Be(antes, "el borrador recuperado se perdería sin preguntar");
+        Pulsar(cut, "Salir y descartar");
         navegacion.Uri.Should().EndWith(ids[1].ToString(), "recuperado el borrador, los atajos vuelven");
     }
 
@@ -2624,12 +2626,151 @@ public class ValidacionInboundConBackendTests : BunitContext
             await primera;
             await Teclear(cut, "j");
             navegacion.Uri.Should().Be(antes, "el segundo borrador aún no ha vuelto");
+            await cut.InvokeAsync(() => navegacion.NavigateTo($"/inbound/validacion/{ids[1]}"));
+            navegacion.Uri.Should().Be(antes, "un enlace también lo perdería");
+            Pulsar(cut, "Seguir editando");
         }
         finally
         {
             espera.TrySetResult();
             await segunda;
         }
+
+        cut.Find("textarea").GetAttribute("value").Should().Be("Revisa la segunda página.");
+    }
+
+    private async Task<IRenderedComponent<ValidacionDocumento>> FichaConBorrador(Guid[] ids, string accion = "Rechazar documento")
+    {
+        var cut = Abrir(ids[0]);
+        await Preparar(cut, accion);
+        return cut;
+    }
+
+    [Theory]
+    [InlineData("Rechazar documento", "boton")]
+    [InlineData("Rechazar documento", "atajo")]
+    [InlineData("Rechazar documento", "selector")]
+    [InlineData("Marcar incompleto", "boton")]
+    public async Task Aviso_de_salida_al_cambiar_de_documento(string accion, string via)
+    {
+        var ids = PrepararEmpate(3);
+        var navegacion = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
+        var origen = navegacion.Uri;
+        var cut = await FichaConBorrador(ids, accion);
+
+        async Task Intentar()
+        {
+            if (via == "boton") Pulsar(cut, "Siguiente (J)");
+            else if (via == "atajo") await Teclear(cut, "j");
+            else
+            {
+                if (cut.FindAll(".vd-pendientes-panel").Count == 0) cut.Find(".vd-pendientes-boton").Click();
+                cut.FindAll(".vd-pendientes-panel tbody a")[1].Click();
+            }
+        }
+
+        await Intentar();
+        navegacion.Uri.Should().Be(origen);
+        Pulsar(cut, "Seguir editando");
+        cut.Find("textarea").GetAttribute("value").Should().Be("Revisa la segunda página.");
+
+        await Intentar();
+        Pulsar(cut, "Salir y descartar");
+        navegacion.Uri.Should().EndWith(ids[1].ToString());
+        _mediador.Comandos.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Cambio_de_documento_sin_texto_propio(bool conFormularioAbierto)
+    {
+        var ids = PrepararEmpate(3);
+        var cut = Abrir(ids[0]);
+        if (conFormularioAbierto) Pulsar(cut, "Rechazar documento");
+        Pulsar(cut, "Siguiente (J)");
+
+        Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri.Should().EndWith(ids[1].ToString());
+    }
+
+    [Fact]
+    public async Task Aviso_de_salida_durante_la_relectura_tras_un_conflicto()
+    {
+        var ids = PrepararEmpate(3);
+        var navegacion = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
+        var origen = navegacion.Uri;
+        var cut = await FichaConBorrador(ids);
+        _mediador.Respuesta = Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
+        var espera = _mediador.RetenerLectura();
+        var envio = PulsarYEsperar(cut, "Rechazar documento");
+        await _mediador.InicioLectura;
+        try
+        {
+            await Teclear(cut, "Escape");
+            await Teclear(cut, "j");
+            navegacion.Uri.Should().Be(origen);
+            // Los atajos no actúan mientras se relee; un enlace sí, y pregunta.
+            await cut.InvokeAsync(() => navegacion.NavigateTo($"/inbound/validacion/{ids[1]}"));
+            navegacion.Uri.Should().Be(origen);
+            Pulsar(cut, "Seguir editando");
+        }
+        finally
+        {
+            espera.TrySetResult();
+            await envio;
+        }
+
+        cut.Find("textarea").GetAttribute("value").Should().Be("Revisa la segunda página.");
+    }
+
+    [Theory]
+    [InlineData("r")]
+    [InlineData("i")]
+    [InlineData("v")]
+    [InlineData("Espacio")]
+    [InlineData("j")]
+    public async Task Atajos_con_el_selector_de_pendientes_abierto(string tecla)
+    {
+        var ids = PrepararEmpate(3);
+        var navegacion = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
+        var origen = navegacion.Uri;
+        var cut = Abrir(ids[0]);
+        cut.Find(".vd-pendientes-boton").Click();
+
+        // Dos veces: Rechazar y Marcar incompleto confirman con la segunda.
+        await Teclear(cut, tecla);
+        await Teclear(cut, tecla);
+
+        _mediador.Comandos.Should().BeEmpty();
+        cut.FindAll("textarea").Should().BeEmpty();
+        cut.FindComponent<DialogoConfirmacion>().Instance.Visible.Should().BeFalse();
+        cut.FindAll(".vd-pendientes-panel").Should().ContainSingle();
+        navegacion.Uri.Should().Be(origen);
+    }
+
+    [Fact]
+    public async Task Escape_con_el_selector_de_pendientes_abierto()
+    {
+        var ids = PrepararEmpate(3);
+        var cut = await FichaConBorrador(ids);
+        cut.Find(".vd-pendientes-boton").Click();
+
+        await Teclear(cut, "Escape");
+
+        cut.FindAll(".vd-pendientes-panel").Should().BeEmpty();
+        cut.Find("textarea").GetAttribute("value").Should().Be("Revisa la segunda página.");
+        var focos = JSInterop.Invocations.Where(i => i.Identifier == "Blazor._internal.domWrapper.focus").Select(i => i.Arguments[0]).ToArray();
+        focos.Should().HaveCount(2, "al abrir va al buscador y al cerrar vuelve al botón").And.OnlyHaveUniqueItems();
+    }
+
+    [Fact]
+    public async Task Escape_de_un_dialogo_modal_en_la_ficha()
+    {
+        var ids = PrepararEmpate(3);
+        var cut = await FichaConBorrador(ids);
+        await Teclear(cut, "j");
+
+        await Teclear(cut, "EscapeEnDialogo");
 
         cut.Find("textarea").GetAttribute("value").Should().Be("Revisa la segunda página.");
     }
