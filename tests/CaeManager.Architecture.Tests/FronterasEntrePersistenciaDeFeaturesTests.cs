@@ -996,6 +996,12 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // Revisión de la #435: «Esperada» exige la línea Inbound vigente del Tenant TCE, como app_inbound_tenant_contratista_del_contrato,
         // con el puerto del propio módulo Inbound (el mismo que LineaInboundVigenteQueryHandler).
         ("InformacionCentro.ObtenerInformacionCentroQueryHandler", "ILineaInboundQueryContext"),
+        // Trabajadores de las Empresas contratistas: solo lectura. Los contratos dicen qué asignaciones se pueden pedir y de qué
+        // Empresa contratista son; cada contrato se lee después con su propia consulta, que vuelve a autorizar.
+        ("TrabajadoresContratistas.ObtenerTrabajadoresContratistasQueryHandler", "IContratosAccesoQueryContext"),
+        // El alta y la corrección comprueban la cartera de cada contrato antes de llamar a la función, que vuelve a autorizar.
+        ("TrabajadoresContratistas.CorregirTrabajadorContratistaCommandHandler", "IContratosAccesoQueryContext"),
+        ("TrabajadoresContratistas.DarDeAltaTrabajadorContratistaCommandHandler", "IContratosAccesoQueryContext"),
         // Presentes ahora de un Centro (AF-10): solo lectura. El Centro y la Empresa contratista se nombran desde sus propios contextos;
         // la portería, ademas, lee el Centro que tiene asignado (ControlAcceso), igual que la comprobacion de la credencial.
         ("AccesoFisico.ObtenerConcurrenciaCentroQueryHandler", "IContratosAccesoQueryContext"),

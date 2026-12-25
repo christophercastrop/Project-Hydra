@@ -34,6 +34,11 @@ public class AsignacionTrabajadorContratoAccesoConfiguration : IEntityTypeConfig
                 "CK_AsignacionesTrabajadorContrato_DecisionEntera",
                 $"(\"{nameof(AsignacionTrabajadorContratoAcceso.DecididaEnUtc)}\" IS NULL) = " +
                 $"(\"{nameof(AsignacionTrabajadorContratoAcceso.Estado)}\" = '{nameof(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar)}')");
+            // El Tenant TCE no nombra a su persona ante el Tenant TEC, y el Tenant TEC siempre nombra a la suya.
+            t.HasCheckConstraint(
+                "CK_AsignacionesTrabajadorContrato_Procedencia",
+                $"\"{nameof(AsignacionTrabajadorContratoAcceso.AsignadaPorTenantTce)}\" = " +
+                $"(\"{nameof(AsignacionTrabajadorContratoAcceso.AsignadaPorUsuarioId)}\" = '{Guid.Empty}')");
         });
         builder.HasKey(a => a.Id);
         // Sin valor por defecto en el modelo: el DEFAULT 'PendienteDeConfirmar' de la columna lo pone la migración
