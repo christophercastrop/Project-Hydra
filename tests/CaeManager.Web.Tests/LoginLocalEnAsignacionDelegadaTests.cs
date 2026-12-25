@@ -32,6 +32,7 @@ public partial class LoginLocalEnAsignacionDelegadaTests
     [InlineData(Roles.GestorCae, Roles.GestorCae, Roles.Consulta)]
     [InlineData(Roles.CoordinadorCae, Roles.CoordinadorCae, Roles.Consulta)]
     [InlineData(Roles.Cliente, Roles.GestorCae, null)]
+    [InlineData(Roles.ControlAcceso, Roles.GestorCae, null)]
     [InlineData("", Roles.GestorCae, null)]
     [InlineData("Desconocido", Roles.GestorCae, null)]
     public async Task Login_local_con_asignacion_heredada_editora_no_supera_el_techo_de_la_sesion(

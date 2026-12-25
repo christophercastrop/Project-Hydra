@@ -61,7 +61,8 @@ public class RestriccionLoginLocalClaimsTransformation : IClaimsTransformation
     public const string MetodoLoginSso = "sso";
 
     /// <summary>
-    /// El perfil que la sesión traía antes de quedar limitada a <see cref="Roles.Consulta"/>.
+    /// El perfil que la sesión traía antes de quedar limitada por login local, también cuando
+    /// conserva su rol (Cliente y Control de acceso).
     /// Nunca es rol efectivo: solo decide el alcance en Tenants beneficiarios delegados, para que
     /// la restricción no amplíe el de un Gestor CAE (acotado por cartera) al de Consulta.
     /// </summary>
