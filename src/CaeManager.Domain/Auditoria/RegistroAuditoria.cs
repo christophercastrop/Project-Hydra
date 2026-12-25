@@ -77,7 +77,7 @@ public class RegistroAuditoria : EntidadConTenant
     public const string AccionCorreoCorregido = "CorreoCorregido";
 
     /// <summary>
-    /// Acción de <b>levantar el bloqueo temporal</b> por contraseñas fallidas de una cuenta antes de que venza solo.
+    /// Acción de <b>levantar el bloqueo temporal</b> por intentos fallidos de una cuenta antes de que venza solo.
     /// <see cref="DatosAntes"/> lleva hasta cuándo duraba. Distinta de reactivar una cuenta desactivada, que queda como
     /// «Modificado». La escribe el interceptor a petición de la cuenta, vía <see cref="IAccionAuditoriaPropia"/>.
     /// </summary>

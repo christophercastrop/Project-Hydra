@@ -11,6 +11,8 @@ using CaeManager.IntegrationTests.Arranque;
 using FluentAssertions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using Xunit;
 
@@ -33,12 +35,7 @@ public class DesbloqueoDeCuentaBajoRuntimeTests
         await using var arnes = await CrearArnesAsync(adminId);
         await CrearCuentaAsync(arnes, adminId, "admin@caemanager.local");
         await CrearCuentaAsync(arnes, cuentaId, "bloqueada@caemanager.local");
-        await ConCuentaAsync(arnes, cuentaId, async (um, u) =>
-        {
-            for (var i = 0; i < um.Options.Lockout.MaxFailedAccessAttempts; i++) await um.AccessFailedAsync(u);
-            (await um.IsLockedOutAsync(u)).Should().BeTrue("premisa: Identity la bloqueó");
-            u.EstaBloqueadaTemporalmente(DateTimeOffset.UtcNow).Should().BeTrue();
-        });
+        await BloquearPorIntentosAsync(arnes, cuentaId);
         var sello = await SelloAsync(arnes, cuentaId);
 
         var resultado = await DesbloquearAsync(arnes, cuentaId);
@@ -81,7 +78,51 @@ public class DesbloqueoDeCuentaBajoRuntimeTests
         (await ActoresDelDesbloqueoAsync(arnes.CadenaPropietario, cuentaId)).Should().BeEmpty();
     }
 
+    /// <summary>
+    /// Alguien desactiva la cuenta entre la lectura del desbloqueo y su escritura: gana la desactivación, y ni la cuenta
+    /// ya cambiada en memoria ni la fila de auditoría se quedan en el contexto del circuito.
+    /// </summary>
+    [Fact]
+    public async Task Si_se_desactiva_durante_el_desbloqueo_gana_la_desactivacion_y_no_quedan_restos()
+    {
+        var adminId = Guid.NewGuid();
+        var cuentaId = Guid.NewGuid();
+        await using var arnes = await CrearArnesAsync(adminId);
+        await CrearCuentaAsync(arnes, adminId, "admin@caemanager.local");
+        await CrearCuentaAsync(arnes, cuentaId, "carrera@caemanager.local");
+
+        using var circuito = arnes.Servicios.CreateScope();
+        var sp = circuito.ServiceProvider;
+        // El circuito ya tenía la cuenta rastreada de antes del bloqueo: el desbloqueo tiene que leerla en fresco.
+        await sp.GetRequiredService<UserManager<ApplicationUser>>().FindByIdAsync(cuentaId.ToString());
+        await BloquearPorIntentosAsync(arnes, cuentaId);
+        var conCarrera = UserManagerQueSufreLaCarrera(sp, () => ConCuentaAsync(arnes, cuentaId, async (um, u) =>
+        {
+            u.Desactivar();
+            (await um.UpdateAsync(u)).Succeeded.Should().BeTrue("premisa: la otra escritura llega");
+        }));
+
+        (await DesbloquearAsync(sp, conCarrera, cuentaId)).Error
+            .Should().Be(AutoridadSobreCuentas.CuentaCambioMientrasDesbloqueabas);
+
+        await sp.GetRequiredService<CaeManagerDbContext>().Invoking(c => c.SaveChangesAsync()).Should().NotThrowAsync();
+        await ConCuentaAsync(arnes, cuentaId, (_, u) =>
+        {
+            u.EstaDesactivada(DateTimeOffset.UtcNow).Should().BeTrue();
+            return Task.CompletedTask;
+        });
+        (await ActoresDelDesbloqueoAsync(arnes.CadenaPropietario, cuentaId)).Should().BeEmpty();
+    }
+
     // ---------- Arnés ----------
+
+    private static Task BloquearPorIntentosAsync(ArnesDeArranqueRuntime arnes, Guid cuentaId) =>
+        ConCuentaAsync(arnes, cuentaId, async (um, u) =>
+        {
+            for (var i = 0; i < um.Options.Lockout.MaxFailedAccessAttempts; i++) await um.AccessFailedAsync(u);
+            (await um.IsLockedOutAsync(u)).Should().BeTrue("premisa: Identity la bloqueó");
+            u.EstaBloqueadaTemporalmente(DateTimeOffset.UtcNow).Should().BeTrue();
+        });
 
     private static Task<ArnesDeArranqueRuntime> CrearArnesAsync(Guid adminId) =>
         ArnesDeArranqueRuntime.CrearAsync(
@@ -93,8 +134,13 @@ public class DesbloqueoDeCuentaBajoRuntimeTests
     private static async Task<Result> DesbloquearAsync(ArnesDeArranqueRuntime arnes, Guid usuarioId)
     {
         using var ambito = arnes.Servicios.CreateScope();
-        var sp = ambito.ServiceProvider;
-        var usuarios = sp.GetRequiredService<UserManager<ApplicationUser>>();
+        return await DesbloquearAsync(
+            ambito.ServiceProvider, ambito.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(), usuarioId);
+    }
+
+    private static async Task<Result> DesbloquearAsync(
+        IServiceProvider sp, UserManager<ApplicationUser> usuarios, Guid usuarioId)
+    {
         var contexto = sp.GetRequiredService<CaeManagerDbContext>();
         var puerta = new PuertaAccesoDatos();
         var puerto = new GestionCuentasUsuarioIdentity(
@@ -104,6 +150,35 @@ public class DesbloqueoDeCuentaBajoRuntimeTests
         return await new DesbloquearCuentaUsuarioCommandHandler(
                 puerto, sp.GetRequiredService<ICurrentUserService>(), sp.GetRequiredService<ITenantActual>())
             .Handle(new DesbloquearCuentaUsuarioCommand(usuarioId), default);
+    }
+
+    /// <summary>El <c>UserManager</c> del arnés que, en mitad de su primera actualización, deja escribir a otra conexión.</summary>
+    private static UserManager<ApplicationUser> UserManagerQueSufreLaCarrera(
+        IServiceProvider sp, Func<Task> enMitadDeLaEscritura) => new(
+        sp.GetRequiredService<IUserStore<ApplicationUser>>(),
+        sp.GetRequiredService<IOptions<IdentityOptions>>(),
+        sp.GetRequiredService<IPasswordHasher<ApplicationUser>>(),
+        [.. sp.GetServices<IUserValidator<ApplicationUser>>(), new ValidadorQueDejaPasarLaCarrera(enMitadDeLaEscritura)],
+        sp.GetServices<IPasswordValidator<ApplicationUser>>(),
+        sp.GetRequiredService<ILookupNormalizer>(),
+        sp.GetRequiredService<IdentityErrorDescriber>(),
+        sp,
+        sp.GetRequiredService<ILogger<UserManager<ApplicationUser>>>());
+
+    private sealed class ValidadorQueDejaPasarLaCarrera(Func<Task> enMitadDeLaEscritura) : IUserValidator<ApplicationUser>
+    {
+        private bool _yaOcurrio;
+
+        public async Task<IdentityResult> ValidateAsync(UserManager<ApplicationUser> manager, ApplicationUser user)
+        {
+            if (!_yaOcurrio)
+            {
+                _yaOcurrio = true;
+                await enMitadDeLaEscritura();
+            }
+
+            return IdentityResult.Success;
+        }
     }
 
     private static async Task ConCuentaAsync(

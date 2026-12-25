@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Usuarios;
 using CaeManager.Application.Usuarios.Commands.DesbloquearCuentaUsuario;
 using CaeManager.Domain.Common;
@@ -14,8 +15,9 @@ namespace CaeManager.Application.Tests.Usuarios;
 public partial class GestionCuentasCommandsTests
 {
     private static Task<Result> DesbloquearAsync(
-        GestionCuentasFalsa puerto, ICurrentUserService actor, Guid? cuenta = null) =>
-        new DesbloquearCuentaUsuarioCommandHandler(puerto, actor, EnSuTenant)
+        GestionCuentasFalsa puerto, ICurrentUserService actor, Guid? cuenta = null,
+        IEncargoDeAdministracionActual? encargo = null) =>
+        new DesbloquearCuentaUsuarioCommandHandler(puerto, actor, EnSuTenant, encargo)
             .Handle(new DesbloquearCuentaUsuarioCommand(cuenta ?? Cuenta), default);
 
     [Theory]
@@ -94,5 +96,8 @@ public partial class GestionCuentasCommandsTests
             .Error.Should().Be(CuentasConRolDePropiedad.SoloElTenantPropietario);
 
         puerto.Escrituras.Should().BeEmpty();
+
+        (await DesbloquearAsync(puerto, ActorCon("Administrador", OtroTenant), encargo: PorAsignacionDeOperacion))
+            .EsExitoso.Should().BeTrue("quien opera el Tenant por Asignación de Operación administra sus cuentas");
     }
 }

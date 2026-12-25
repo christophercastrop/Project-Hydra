@@ -60,7 +60,7 @@ namespace CaeManager.Web.Features.Usuarios.Pages;
 /// edición enseña como «Último acceso». <c>null</c>: nunca ha entrado.
 /// </param>
 /// <param name="BloqueadaTemporalmente">
-/// Bloqueada unos minutos por contraseñas fallidas al cargar la lista; la cuenta sigue <paramref name="Activo"/>. Solo de
+/// Bloqueada unos minutos por intentos fallidos (contraseña o código de verificación) al cargar la lista; la cuenta sigue <paramref name="Activo"/>. Solo de
 /// cuentas propias: la de un Operador Delegado se gobierna en su organización.
 /// </param>
 public record UsuarioListaDto(
@@ -510,7 +510,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
 
                 foreach (var usuario in visibles)
                 {
-                    // El bloqueo de unos minutos por contraseñas fallidas no desactiva la cuenta.
+                    // El bloqueo de unos minutos por intentos fallidos (contraseña o código de verificación) no desactiva la cuenta.
                     var activo = !usuario.EstaDesactivada(DateTimeOffset.UtcNow);
                     string rol;
                     var esOperadorDelegado = rolesDelegados.TryGetValue(usuario.Id, out var rolDelegado);
@@ -2317,8 +2317,8 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
     private int _versionCopia;
 
     private (TonoBadge Tono, string Texto) EstadoDeLaFicha(UsuarioListaDto fila) =>
-        fila.PendienteActivacion ? (TonoBadge.Advertencia, TextosUsuarios["EstadoPendiente"].Value)
-        : fila.BloqueadaTemporalmente ? (TonoBadge.Advertencia, TextosUsuarios["EstadoBloqueadaTemporalmente"].Value)
+        fila.BloqueadaTemporalmente ? (TonoBadge.Advertencia, TextosUsuarios["EstadoBloqueadaTemporalmente"].Value)
+        : fila.PendienteActivacion ? (TonoBadge.Advertencia, TextosUsuarios["EstadoPendiente"].Value)
         : fila.Activo ? (TonoBadge.Exito, TextosUsuarios["EstadoActivo"].Value)
         : (TonoBadge.Peligro, TextosUsuarios["EstadoDesactivado"].Value);
 
@@ -2502,6 +2502,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
 
                 // El bloqueo venció o la cuenta cambió: la fila que se ve ya no es cierta.
                 if (resultado.Error.Codigo == AutoridadSobreCuentas.SinBloqueoTemporal.Codigo
+                    || resultado.Error.Codigo == AutoridadSobreCuentas.CuentaCambioMientrasDesbloqueabas.Codigo
                     || resultado.Error.Codigo == AutoridadSobreCuentas.CuentaInexistente.Codigo)
                     await CargarAsync();
                 return;

@@ -140,7 +140,7 @@ public class ApplicationUser : IdentityUser<Guid>, IAccionAuditoriaPropia
         finDeBloqueo is { } fin && fin > ahora.Add(UmbralDeCuentaDesactivada);
 
     /// <summary>
-    /// Bloqueada unos minutos por contraseñas fallidas (<c>IdentityOptions.Lockout</c>): hay un bloqueo vigente
+    /// Bloqueada unos minutos por intentos fallidos (contraseña o código de verificación) (<c>IdentityOptions.Lockout</c>): hay un bloqueo vigente
     /// y no es una desactivación. Excluye <see cref="EstaDesactivada"/>.
     /// </summary>
     public bool EstaBloqueadaTemporalmente(DateTimeOffset ahora) => LockoutEnd > ahora && !EstaDesactivada(ahora);
@@ -220,7 +220,7 @@ public class ApplicationUser : IdentityUser<Guid>, IAccionAuditoriaPropia
     }
 
     /// <summary>
-    /// Levanta el bloqueo temporal por contraseñas fallidas y deja fila de auditoría con acción propia. Devuelve
+    /// Levanta el bloqueo temporal por intentos fallidos y deja fila de auditoría con acción propia. Devuelve
     /// <c>false</c> sin tocar nada si no hay ninguno vigente o si la cuenta está desactivada: esta vía nunca
     /// reactiva. No rota el sello ni toca <see cref="FechaBajaUtc"/> o <see cref="ClavesApiValidasDesdeUtc"/>:
     /// el bloqueo temporal no cortó sesiones ni claves. El contador de fallos ya lo puso a cero Identity al bloquear.

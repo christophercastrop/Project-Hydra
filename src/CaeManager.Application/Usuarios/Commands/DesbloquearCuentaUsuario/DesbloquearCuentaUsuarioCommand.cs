@@ -6,7 +6,7 @@ using MediatR;
 namespace CaeManager.Application.Usuarios.Commands.DesbloquearCuentaUsuario;
 
 /// <summary>
-/// Levanta el bloqueo temporal por contraseñas fallidas de una cuenta del Tenant activo antes de que
+/// Levanta el bloqueo temporal por intentos fallidos de una cuenta del Tenant activo antes de que
 /// venza solo (decisión de Chris del 2026-12-25).
 ///
 /// <para>

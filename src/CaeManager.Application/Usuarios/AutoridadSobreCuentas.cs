@@ -94,6 +94,11 @@ public static class AutoridadSobreCuentas
     public static readonly Error SinBloqueoTemporal = Error.Crear(
         "Usuarios.SinBloqueoTemporal", "Esta cuenta ya no está bloqueada temporalmente. Recargamos la lista.");
 
+    /// <summary>Otra escritura cambió la cuenta entre la lectura y el desbloqueo: gana la otra.</summary>
+    public static readonly Error CuentaCambioMientrasDesbloqueabas = Error.Crear(
+        "Usuarios.CuentaCambioMientrasDesbloqueabas",
+        "Esta cuenta cambió mientras tanto y no se ha desbloqueado. Recargamos la lista.");
+
     public static readonly Error SoloUnAdministradorConcedeAdministrador = Error.Crear(
         "Usuarios.SoloUnAdministradorConcedeAdministrador",
         "Solo un Administrador de la organización puede conceder el rol Administrador.");

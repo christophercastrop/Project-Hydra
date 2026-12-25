@@ -82,6 +82,17 @@ public partial class UsuariosGen2Tests
     }
 
     [Fact]
+    public async Task La_cuenta_de_un_Operador_Delegado_no_se_pinta_bloqueada_ni_ofrece_Desbloquear()
+    {
+        SembrarBloqueada(RolesIdentidad.GestorCae);
+        _fuente.RolesDelegados = _ => new Dictionary<Guid, string> { [AnderId] = RolesIdentidad.GestorCae };
+        var cut = Renderizar();
+        await AbrirMenuAsync(cut, "a.beitia@talveg.es");
+
+        Fila(cut, "a.beitia@talveg.es").TextContent.Should().NotContain("Bloqueada temporalmente").And.NotContain("Desbloquear");
+    }
+
+    [Fact]
     public void Reactivar_deshace_una_desactivacion_y_no_levanta_un_bloqueo_temporal()
     {
         var hasta = DateTimeOffset.UtcNow.AddMinutes(15);

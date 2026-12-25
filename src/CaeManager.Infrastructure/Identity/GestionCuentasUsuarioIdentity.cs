@@ -202,10 +202,23 @@ public class GestionCuentasUsuarioIdentity(
             if (!usuario.LevantarBloqueoTemporal(DateTimeOffset.UtcNow))
                 return Result.Fallo(AutoridadSobreCuentas.SinBloqueoTemporal);
 
-            var resultado = await userManager.UpdateAsync(usuario);
+            IdentityResult resultado;
+            try
+            {
+                resultado = await userManager.UpdateAsync(usuario);
+            }
+            catch
+            {
+                // Tampoco si la escritura lanza: el siguiente guardado del circuito aplicaría el desbloqueo.
+                DescartarEscrituraFallida(usuarioId);
+                throw;
+            }
+
             if (resultado.Succeeded) return Result.Exito();
 
             DescartarEscrituraFallida(usuarioId);
+            if (resultado.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.ConcurrencyFailure)))
+                return Result.Fallo(AutoridadSobreCuentas.CuentaCambioMientrasDesbloqueabas);
             return Result.Fallo(ErrorDeIdentity("Usuarios.FalloAlDesbloquear", resultado, logger));
         }, cancellationToken);
 

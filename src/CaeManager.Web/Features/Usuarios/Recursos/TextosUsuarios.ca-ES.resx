@@ -437,13 +437,13 @@
     <value>Bloquejat temporalment</value>
   </data>
   <data name="EstadoBloqueadaTemporalmenteAyuda" xml:space="preserve">
-    <value>Diverses contrasenyes fallides seguides. El bloqueig s'aixeca sol al cap de pocs minuts.</value>
+    <value>Diversos intents fallits seguits, de contrasenya o de codi de verificació. El bloqueig s'aixeca sol al cap de pocs minuts.</value>
   </data>
   <data name="DesbloquearAccion" xml:space="preserve">
     <value>Desbloqueja</value>
   </data>
   <data name="DesbloquearHecho" xml:space="preserve">
-    <value>Compte de {0} desbloquejat. Ja pot tornar a entrar.</value>
+    <value>Compte de {0} desbloquejat. Ja ho pot tornar a provar.</value>
   </data>
   <data name="DesbloquearError" xml:space="preserve">
     <value>No hem pogut desbloquejar aquest compte. Torna-ho a provar.</value>

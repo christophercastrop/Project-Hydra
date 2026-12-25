@@ -437,13 +437,13 @@
     <value>Bloqueada temporalmente</value>
   </data>
   <data name="EstadoBloqueadaTemporalmenteAyuda" xml:space="preserve">
-    <value>Varias contraseñas fallidas seguidas. El bloqueo se levanta solo a los pocos minutos.</value>
+    <value>Varios intentos fallidos seguidos, de contraseña o de código de verificación. El bloqueo se levanta solo a los pocos minutos.</value>
   </data>
   <data name="DesbloquearAccion" xml:space="preserve">
     <value>Desbloquear</value>
   </data>
   <data name="DesbloquearHecho" xml:space="preserve">
-    <value>Cuenta de {0} desbloqueada. Ya puede volver a entrar.</value>
+    <value>Cuenta de {0} desbloqueada. Ya puede volver a intentarlo.</value>
   </data>
   <data name="DesbloquearError" xml:space="preserve">
     <value>No pudimos desbloquear esta cuenta. Vuelve a intentarlo.</value>
