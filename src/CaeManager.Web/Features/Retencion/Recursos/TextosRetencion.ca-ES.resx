@@ -12,6 +12,9 @@
   <resheader name="writer">
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
+  <data name="PropuestasDeTrabajadoresSinPlazo" xml:space="preserve">
+    <value>La política de retenció no fixa termini per als Treballadors: les seves propostes no es poden autoritzar ni executar, només descartar.</value>
+  </data>
   <data name="ConfirmarEjecutarDocumentos" xml:space="preserve">
     <value>S'anonimitzaran els {0} Documents proposats que avui encara compleixin el seu termini de conservació i se n'esborraran els fitxers associats; els que ja no el compleixin (vigència corregida o termini allargat) es conserven. </value>
     <comment>Confirmació d'«Executar ara» per a una proposta de Documents. {0}: quants Documents es van proposar en detectar-la.</comment>

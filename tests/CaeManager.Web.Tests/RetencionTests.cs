@@ -475,6 +475,8 @@ public class RetencionTests : BunitContext
         BotonConTexto(cut, "Ejecutar ahora").HasAttribute("disabled").Should().Be(!disponibles);
         cut.FindAll("button").Where(b => b.TextContent.Trim() == "Descartar").Should().HaveCount(2)
             .And.OnlyContain(b => !b.HasAttribute("disabled"));
+        cut.Markup.Contains("no fija plazo para los Trabajadores: sus propuestas").Should().Be(politicaActiva && !disponibles,
+            "un botón deshabilitado dice por qué; con la política apagada ya lo dice su propio aviso");
     }
 
     [Fact]

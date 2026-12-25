@@ -12,6 +12,9 @@
   <resheader name="writer">
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
+  <data name="PropuestasDeTrabajadoresSinPlazo" xml:space="preserve">
+    <value>La política de retención no fija plazo para los Trabajadores: sus propuestas no se pueden autorizar ni ejecutar, solo descartar.</value>
+  </data>
   <data name="ConfirmarEjecutarDocumentos" xml:space="preserve">
     <value>Se van a anonimizar los {0} Documentos propuestos que hoy sigan cumpliendo su plazo de conservación y a borrar sus archivos asociados; los que ya no lo cumplan (vigencia corregida o plazo alargado) se conservan. </value>
     <comment>Confirmación de «Ejecutar ahora» para una propuesta de Documentos. {0}: cuántos Documentos se propusieron al detectarla. Retencion.razor.cs, MensajeEjecutar.</comment>

@@ -5,7 +5,8 @@ namespace CaeManager.Application.Comunicaciones;
 
 /// <summary>
 /// El paquete documental que TALVEG adjunta por sí mismo al hilo al crear una Visita: cómo se reconoce y qué rol lo obtiene.
-/// La usan la descarga, que decide la entrega, y el detalle del hilo, que solo dice si lleva enlace.
+/// La usan la descarga y el análisis para «Actualizar documentación», que deciden si se accede a su contenido, y el detalle
+/// del hilo, que solo dice si lleva enlace.
 /// </summary>
 internal static class PaqueteDocumentalEnHilo
 {
