@@ -153,17 +153,17 @@ public sealed class ProcesoAisladoRealTests
     }
 
     [Fact]
-    public async Task La_inspeccion_previa_a_la_firma_en_campo_cruza_el_proceso_con_mas_paginas_que_una_union()
+    public async Task La_inspeccion_previa_a_la_firma_en_campo_cruza_el_proceso_hasta_su_tope_de_paginas()
     {
         var largo = UnionSobrePdfRealTests.Pdf(
-            Enumerable.Range(1, LimitesUnionPdf.MaximoPaginasTotales + 1).Select(i => $"Hoja {i}").ToArray());
+            Enumerable.Range(1, LimitesUnionPdf.MaximoPaginasFirmaEnCampo).Select(i => $"Hoja {i}").ToArray());
         var unidor = new UnidorPdfEnProcesoAparte(Opciones(), new LimitadorProcesosAislados(1),
             new LanzadorProcesoAislado(NullLogger<LanzadorProcesoAislado>.Instance), NullLogger<UnidorPdfEnProcesoAparte>.Instance);
 
         var resultado = await unidor.InspeccionarParaFirmarAsync(largo, CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
-        resultado.Valor.NumeroPaginas.Should().Be(LimitesUnionPdf.MaximoPaginasTotales + 1);
+        resultado.Valor.NumeroPaginas.Should().Be(LimitesUnionPdf.MaximoPaginasFirmaEnCampo);
         resultado.Valor.EstaFirmado.Should().BeFalse();
     }
 

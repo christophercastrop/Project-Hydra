@@ -58,24 +58,17 @@ public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
     private static byte EstadoSegunFirma(PdfDocument documento)
     {
         var sinSaber = false;
-        try
+        foreach (var diccionario in Diccionarios(documento))
         {
-            foreach (var objeto in documento.Internals.GetAllObjects())
+            try
             {
-                try
-                {
-                    if (EsFirma(objeto))
-                        return ProtocoloProcesoHerramientasPdf.IncorporadoConFirma;
-                }
-                catch (Exception ex) when (ex is not OutOfMemoryException)
-                {
-                    sinSaber = true;
-                }
+                if (EsFirma(diccionario))
+                    return ProtocoloProcesoHerramientasPdf.IncorporadoConFirma;
             }
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            sinSaber = true;
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                sinSaber = true;
+            }
         }
 
         return sinSaber ? ProtocoloProcesoHerramientasPdf.IncorporadoSinSaberFirma : ProtocoloProcesoHerramientasPdf.Incorporado;
@@ -207,32 +200,71 @@ public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
         return Result.Exito((documento, bytesEstructura));
     }
 
-    /// <summary>Recorre los objetos ya cargados (acotados por <see cref="AcotadorEstructuraPdf"/>).</summary>
-    private static bool EstaFirmado(PdfDocument documento) => documento.Internals.GetAllObjects().Any(EsFirma);
+    /// <summary>
+    /// Todos los diccionarios ya cargados (acotados por <see cref="AcotadorEstructuraPdf"/>), también los escritos dentro de
+    /// otro objeto: un campo de firma debería ser un objeto propio, pero un PDF ajeno puede no cumplirlo. Las referencias no se
+    /// siguen, porque su objeto ya sale por su cuenta; lo directo es un árbol, así que el recorrido termina.
+    /// </summary>
+    private static IEnumerable<PdfDictionary> Diccionarios(PdfDocument documento)
+    {
+        var porVer = new Stack<PdfItem>();
+        foreach (var objeto in documento.Internals.GetAllObjects())
+        {
+            porVer.Push(objeto);
+            while (porVer.TryPop(out var elemento))
+            {
+                IEnumerable<PdfItem?> hijos = [];
+                if (elemento is PdfDictionary diccionario)
+                {
+                    yield return diccionario;
+                    hijos = diccionario.Elements.Values;
+                }
+                else if (elemento is PdfArray matriz)
+                {
+                    hijos = matriz.Elements;
+                }
 
-    private static bool EsFirma(PdfObject objeto) => objeto is PdfDictionary diccionario
-        && (EsDiccionarioDeFirma(diccionario) || ValorDelCampo(diccionario) is { } valor && EsDiccionarioDeFirma(valor));
+                foreach (var hijo in hijos)
+                    if (hijo is PdfDictionary or PdfArray)
+                        porVer.Push(hijo);
+            }
+        }
+    }
 
+    private static bool EstaFirmado(PdfDocument documento) => Diccionarios(documento).Any(EsFirma);
+
+    private static bool EsFirma(PdfDictionary diccionario) =>
+        EsDiccionarioDeFirma(diccionario) || ValorConRangoFirmado(diccionario) is not null;
+
+    /// <summary>El <c>/Contents</c> de una firma es una cadena; el de una página es un flujo, y no la convierte en firma.</summary>
     private static bool EsDiccionarioDeFirma(PdfDictionary diccionario) => diccionario.Elements.ContainsKey(RangoFirmado)
-        && (diccionario.Elements.ContainsKey("/Contents") || diccionario.Elements.GetName("/Type") is "/Sig" or "/DocTimeStamp");
+        && (Resolver(diccionario.Elements["/Contents"]) is PdfString or PdfStringObject
+            || diccionario.Elements.GetName("/Type") is "/Sig" or "/DocTimeStamp");
 
     /// <summary>
     /// Importar una página copia sus anotaciones, y con el recuadro de una firma visible viaja su valor: el PDF nuevo
-    /// parecería firmado con una firma que ya no vale. El recuadro y su dibujo se conservan; se vacía todo diccionario con
-    /// rango firmado, que solo lo tienen las firmas, y se suelta del campo que lo usa.
+    /// parecería firmado con una firma que ya no vale. El recuadro y su dibujo se conservan; se vacía cada diccionario de
+    /// firma y se suelta del campo que lo usa. Lo que no se reconoce como firma no se toca.
     /// </summary>
-    private static void QuitarValoresDeFirma(PdfDocument documento)
+    internal static void QuitarValoresDeFirma(PdfDocument documento)
     {
-        var diccionarios = documento.Internals.GetAllObjects().OfType<PdfDictionary>().ToList();
         var firmas = new List<PdfDictionary>();
-        foreach (var diccionario in diccionarios)
+        foreach (var diccionario in Diccionarios(documento).ToList())
         {
-            if (diccionario.Elements.ContainsKey(RangoFirmado))
-                firmas.Add(diccionario);
-            if (ValorDelCampo(diccionario) is { } valor && valor.Elements.ContainsKey(RangoFirmado))
+            if (ValorConRangoFirmado(diccionario) is { } valor)
             {
                 firmas.Add(valor);
                 diccionario.Elements.Remove("/V");
+            }
+
+            try
+            {
+                if (EsDiccionarioDeFirma(diccionario))
+                    firmas.Add(diccionario);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // Un /Type que no es un nombre: ya consta como «no se sabe», y no impide incorporar el archivo.
             }
         }
 
@@ -240,12 +272,11 @@ public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
             firma.Elements.Clear();
     }
 
-    /// <summary>El <c>/V</c> de un campo si es un diccionario. Un campo de texto lo tiene de otro tipo, y no lanza.</summary>
-    private static PdfDictionary? ValorDelCampo(PdfDictionary campo)
-    {
-        var valor = campo.Elements["/V"];
-        return (valor is PdfReference referencia ? referencia.Value : valor) as PdfDictionary;
-    }
+    /// <summary>El valor de un campo si es un diccionario con rango firmado. El de un campo de texto es de otro tipo, y no lanza.</summary>
+    private static PdfDictionary? ValorConRangoFirmado(PdfDictionary campo) =>
+        Resolver(campo.Elements["/V"]) is PdfDictionary valor && valor.Elements.ContainsKey(RangoFirmado) ? valor : null;
+
+    private static PdfItem? Resolver(PdfItem? elemento) => elemento is PdfReference referencia ? referencia.Value : elemento;
 
     private const string RangoFirmado = "/ByteRange";
 

@@ -425,6 +425,26 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
     }
 
     [Fact]
+    public async Task Cancelar_la_union_al_renovar_conserva_el_archivo_del_documento()
+    {
+        var cut = await AbrirAltaListaParaGuardarAsync();
+        await cut.InvokeAsync(() =>
+        {
+            Escribir(cut.Instance, "_archivoUrl", "blob-del-documento");
+            Escribir(cut.Instance, "_archivoUrlDelDocumento", "blob-del-documento");
+        });
+        _almacen.Respuestas.Enqueue("blob-unido");
+        SubirVarios(cut, (CrearPdf(), "anexo.pdf"), (Firmado(), "certificado.pdf"));
+        cut.WaitForAssertion(() => AvisoDeFirmas(cut).Instance.Visible.Should().BeTrue());
+
+        await cut.InvokeAsync(() => AvisoDeFirmas(cut).Instance.VisibleChanged.InvokeAsync(false));
+
+        _almacen.Borrados.Should().Equal("blob-unido");
+        cut.FindAll(".campo-mensaje-error").Should().BeEmpty();
+        NombresEnLaZona(cut).Should().Equal("Archivo actual del documento");
+    }
+
+    [Fact]
     public async Task Confirmar_la_union_sustituye_y_borra_el_archivo_que_ya_estaba_adjunto()
     {
         var cut = await AbrirAltaListaParaGuardarAsync();

@@ -168,6 +168,43 @@ public sealed class UnionSobrePdfRealTests
     }
 
     [Fact]
+    public void Un_campo_de_firma_escrito_dentro_del_formulario_se_detecta()
+    {
+        var firmado = PdfACano(
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [<< /FT /Sig /T (F) /V << /ByteRange [0 10 20 30] /Contents <00> >> >>] >> >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>");
+
+        _unidor.Inspeccionar(firmado).Valor.EstaFirmado.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Una_pagina_con_una_clave_de_rango_firmado_no_es_una_firma_ni_se_vacia()
+    {
+        var pdf = PdfACano(
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /ByteRange [0 1 2 3] >>",
+            "<< /Length 8 >>\nstream\n0 0 m  S\nendstream");
+        using var destino = new PdfSharp.Pdf.PdfDocument();
+
+        PdfSharpUnidorPdf.IncorporarSubida(destino, pdf, exigirPaginas: true).Should().Be(ProtocoloProcesoHerramientasPdf.Incorporado);
+
+        using var salida = new MemoryStream();
+        destino.Save(salida, closeStream: false);
+        Encoding.Latin1.GetString(salida.ToArray()).Should().Contain("0 0 m  S");
+        destino.Pages[0].Width.Point.Should().Be(595);
+    }
+
+    [Fact]
+    public void Un_tramo_dividido_tampoco_conserva_el_valor_de_una_firma_visible()
+    {
+        var tramo = new PdfSharpDivisorPdf(NullLogger<PdfSharpDivisorPdf>.Instance).ExtraerTramo(PdfConFirmaVisible(), 1, 1, 1024 * 1024);
+
+        ComprobarSinFirmaYConSusAnotaciones(tramo.Valor);
+    }
+
+    [Fact]
     public void Inspeccionar_para_firmar_en_campo_admite_mas_paginas_que_una_union_y_tambien_ve_la_firma()
     {
         var largo = Pdf(Enumerable.Range(1, LimitesUnionPdf.MaximoPaginasTotales + 1).Select(i => $"Hoja {i}").ToArray());

@@ -99,6 +99,7 @@ public sealed class FirmaEnCampoSobrePdfFirmadoTests : IAsyncLifetime
         unido.Firmas.Should().Equal(FirmaEnArchivoSubido.SinFirma, FirmaEnArchivoSubido.ConFirma);
         var verificacion = await VerificadorFirmaPdfServiceTests.CrearServicio([certificado]).VerificarAsync(unido.Contenido);
         verificacion.Valor.Firmas.Should().BeEmpty();
+        System.Text.Encoding.Latin1.GetString(unido.Contenido).Should().NotContain("/ByteRange");
     }
 
     private async Task<Guid> CrearDocumentoAsync(byte[] pdf)

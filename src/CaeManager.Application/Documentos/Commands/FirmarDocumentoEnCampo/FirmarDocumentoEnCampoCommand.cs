@@ -177,7 +177,8 @@ public class FirmarDocumentoEnCampoCommandHandler(
             almacenamiento, presupuestoMemoria, documento.ArchivoUrl, cancellationToken);
         try
         {
-            // Estampar reescribe el PDF: solo se hace si consta que el archivo vigente no lleva firma digital. La firma en
+            // Estampar reescribe el PDF: solo se hace si consta que el archivo vigente no lleva firma digital, valga o no:
+            // aquí solo se mira la estructura, y un archivo reescrito antes puede conservar los datos de una que ya no vale. La firma en
             // campo es un dibujo en una página más, así que un Documento ya firmado en campo se puede volver a firmar.
             var inspeccion = await unidorPdf.InspeccionarParaFirmarAsync(original.Contenido, cancellationToken);
             if (inspeccion.EsFallido)
@@ -187,7 +188,7 @@ public class FirmarDocumentoEnCampoCommandHandler(
             if (inspeccion.Valor.EstaFirmado)
                 return Result.Fallo(Error.Crear(
                     "Documento.FirmaEnCampoBloqueadaPorFirmaDigital",
-                    "Este archivo lleva una firma digital y firmarlo en campo la dejaría sin validez. No se puede firmar en campo."));
+                    "Este archivo contiene los datos de una firma digital. Si la firma sigue siendo válida, firmarlo en campo la destruiría, así que no se puede firmar en campo."));
 
             firmadoEnUtc = DateTime.UtcNow;
             contenidoFirmado = estampador.Estampar(

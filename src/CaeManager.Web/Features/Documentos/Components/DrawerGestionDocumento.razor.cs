@@ -895,15 +895,15 @@ public partial class DrawerGestionDocumento : ComponentBase
     }
 
     /// <summary>
-    /// No se unen: se borra el PDF unido. Si ya había un archivo adjunto de antes, sigue adjunto; si no, el formulario queda como
-    /// con cualquier archivo que no se adjuntó.
+    /// No se unen: se borra el PDF unido. Si ya había un archivo adjunto (subido antes o, al renovar, el del Documento), sigue
+    /// adjunto; si no, el formulario queda como con cualquier archivo que no se adjuntó.
     /// </summary>
     private async Task DescartarUnionSinConfirmarAsync()
     {
         if (_unionSinConfirmar is not { } union) return;
 
         _unionSinConfirmar = null;
-        if (!union.BloqueadoAntes && _archivoUrlSubidoSinAdoptar is not null)
+        if (!union.BloqueadoAntes && _archivoUrl is not null)
             QuitarBloqueoArchivoNoAdjuntado();
         await EliminarHuerfanoAsync(union.ArchivoUrl);
     }
