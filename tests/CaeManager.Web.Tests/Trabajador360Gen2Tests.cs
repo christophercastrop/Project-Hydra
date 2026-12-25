@@ -1145,7 +1145,9 @@ public partial class Trabajador360Gen2Tests : BunitContext
         await cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Documentación")).ClickAsync(new MouseEventArgs());
 
         cut.Markup.Should().Contain("todavía no tiene documentos");
-        cut.Find(".texto-vacio-seccion + button, .texto-vacio-seccion ~ button").TextContent.Trim().Should().Be("Subir documento");
+        var botonDelVacio = cut.Find(".texto-vacio-seccion + button, .texto-vacio-seccion ~ button");
+        botonDelVacio.TextContent.Trim().Should().Be("Subir documento");
+        botonDelVacio.ClassList.Should().Contain(c => c.Contains("secundario"), "el primario de la ficha es el de la cabecera");
     }
 
     [Fact]

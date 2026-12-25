@@ -106,6 +106,15 @@
     grid-column: 1 / -1;
 }
 
+/* Un correo largo parte de línea en lugar de salirse de la tarjeta del lateral. */
+.visita360-datos ::deep .boton-copiar {
+    max-width: 100%;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+}
+
 .visita360-datos dt {
     font: var(--font-caption);
     color: var(--color-text-muted);
