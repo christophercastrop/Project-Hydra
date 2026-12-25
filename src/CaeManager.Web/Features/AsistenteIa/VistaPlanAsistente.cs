@@ -67,8 +67,27 @@ public sealed class VistaPlanAsistente
         CambioSinAplicar = true;
     }
 
-    /// <summary>Empieza una operación nueva sobre el plan: el aviso de la anterior deja de valer.</summary>
-    public void OlvidarAvisoDeCambio() => CambioSinAplicar = false;
+    /// <summary>
+    /// Hay una operación sobre el plan sin terminar. Vive en la vista y no en el componente porque el panel y la
+    /// pantalla completa enseñan el mismo plan: mientras una lo cambia, lo confirma o lo ejecuta, la otra espera.
+    /// </summary>
+    public bool OperacionEnCurso { get; private set; }
+
+    /// <summary>
+    /// Empieza una operación sobre el plan, que solo admite una a la vez y solo en el estado que la operación pide: un
+    /// plan confirmado conserva el Tenant y los datos con los que se ejecuta. El aviso de la anterior deja de valer.
+    /// </summary>
+    /// <returns>false si no puede empezar: quien llama no toca el plan ni manda nada.</returns>
+    public bool EmpezarOperacion(EstadoVistaPlan estadoRequerido)
+    {
+        if (OperacionEnCurso || Estado != estadoRequerido) return false;
+
+        OperacionEnCurso = true;
+        CambioSinAplicar = false;
+        return true;
+    }
+
+    public void TerminarOperacion() => OperacionEnCurso = false;
 
     /// <summary>
     /// Confirmar ya recibió el foco una vez. Vive en la vista (en el hilo) y no en el componente:

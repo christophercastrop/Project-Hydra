@@ -772,23 +772,42 @@ public partial class AsistenteIa : IDisposable
             vista.Valores[dato.Campo] = dato.Valor!;
     }
 
+    /// <summary>
+    /// Reserva el plan para una operación de esta instancia (<see cref="VistaPlanAsistente.EmpezarOperacion"/>) y avisa
+    /// a la otra, que enseña el mismo plan, para que deshabilite sus controles.
+    /// </summary>
+    private bool EmpezarOperacion(VistaPlanAsistente vista, EstadoVistaPlan estadoRequerido)
+    {
+        if (_enviando || !vista.EmpezarOperacion(estadoRequerido)) return false;
+
+        _enviando = true;
+        AsistenteIaService.Notificar();
+        return true;
+    }
+
+    /// <summary>Libera el plan y avisa a la otra instancia, que lo pinta como ha quedado.</summary>
+    private void TerminarOperacion(VistaPlanAsistente vista)
+    {
+        _enviando = false;
+        vista.TerminarOperacion();
+        AsistenteIaService.Notificar();
+    }
+
     private async Task CambiarDatoAsync(VistaPlanAsistente vista, ValorDatoPlanDto valor)
     {
-        if (_enviando || !vista.Editable)
+        if (!vista.Editable || !EmpezarOperacion(vista, EstadoVistaPlan.Propuesto))
         {
             vista.DescartarCambio(valor.Campo);
             return;
         }
 
-        _enviando = true;
-        vista.OlvidarAvisoDeCambio();
         try
         {
             await CompletarAsync(vista, valor);
         }
         finally
         {
-            _enviando = false;
+            TerminarOperacion(vista);
         }
     }
 
@@ -799,10 +818,8 @@ public partial class AsistenteIa : IDisposable
     /// </summary>
     private async Task ConfirmarAsync(VistaPlanAsistente vista)
     {
-        if (_enviando || !vista.PuedeConfirmar || TenantEfectivoCambiado()) return;
+        if (!vista.PuedeConfirmar || TenantEfectivoCambiado() || !EmpezarOperacion(vista, EstadoVistaPlan.Propuesto)) return;
 
-        _enviando = true;
-        vista.OlvidarAvisoDeCambio();
         try
         {
             vista.ErrorGuardado = null;
@@ -818,7 +835,7 @@ public partial class AsistenteIa : IDisposable
         }
         finally
         {
-            _enviando = false;
+            TerminarOperacion(vista);
         }
     }
 
@@ -837,26 +854,22 @@ public partial class AsistenteIa : IDisposable
     /// <summary>Vuelve a ejecutar los pasos que fallaron o quedaron sin hacer; los hechos no se repiten.</summary>
     private async Task ReintentarAsync(VistaPlanAsistente vista)
     {
-        if (_enviando || vista.Estado != EstadoVistaPlan.Confirmado) return;
+        if (!EmpezarOperacion(vista, EstadoVistaPlan.Confirmado)) return;
 
-        _enviando = true;
-        vista.OlvidarAvisoDeCambio();
         try
         {
             await EjecutarPlanAsync(vista);
         }
         finally
         {
-            _enviando = false;
+            TerminarOperacion(vista);
         }
     }
 
     private async Task DescartarPlanAsync(VistaPlanAsistente vista)
     {
-        if (_enviando || vista.TareaId is null || TenantEfectivoCambiado()) return;
+        if (vista.TareaId is null || TenantEfectivoCambiado() || !EmpezarOperacion(vista, EstadoVistaPlan.Propuesto)) return;
 
-        _enviando = true;
-        vista.OlvidarAvisoDeCambio();
         try
         {
             var resultado = await Mediator.Send(new DescartarTareaAsistenteCommand(vista.TareaId.Value));
@@ -867,7 +880,7 @@ public partial class AsistenteIa : IDisposable
         }
         finally
         {
-            _enviando = false;
+            TerminarOperacion(vista);
         }
     }
 
@@ -880,14 +893,12 @@ public partial class AsistenteIa : IDisposable
     private async Task ElegirTenantAsync(VistaPlanAsistente vista, Guid tenantId)
     {
         if (TenantEfectivoCambiado()) return;
-        if (_enviando || vista.TareaId is null)
+        if (vista.TareaId is null || !EmpezarOperacion(vista, EstadoVistaPlan.Propuesto))
         {
             vista.DescartarCambio(VistaPlanAsistente.ControlTenant);
             return;
         }
 
-        _enviando = true;
-        vista.OlvidarAvisoDeCambio();
         try
         {
             vista.ErrorGuardado = null;
@@ -905,12 +916,16 @@ public partial class AsistenteIa : IDisposable
             else
             {
                 vista.Plan = propuesta.Valor;
+                // El plan nuevo puede no quedar en el Tenant elegido (mezcla, discrepancia): el desplegable se
+                // vuelve a crear para marcar lo que dice el plan y no lo que se eligió.
+                if (propuesta.Valor.Destino?.Tenant?.TenantId != tenantId)
+                    vista.Rechazar(VistaPlanAsistente.ControlTenant);
                 await GuardarPlanAsync(vista);
             }
         }
         finally
         {
-            _enviando = false;
+            TerminarOperacion(vista);
         }
     }
 

@@ -14,7 +14,9 @@ using CaeManager.Infrastructure.AsistenteIa;
 using CaeManager.Infrastructure.Comunicaciones;
 using CaeManager.Web.Features.AsistenteIa;
 using FluentAssertions;
+using FluentAssertions.Execution;
 using MediatR;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -113,6 +115,49 @@ public class PlanAsistenteCambiosNoAplicadosTests : BunitContext
             })
             .ToList(),
         new TenantDestinoDto(SituacionTenantDestino.Unico, A, [], "El Tenant abierto."), Ejecutable: true, Limitacion: null);
+
+    /// <summary>El plan que vuelve al elegir <see cref="B"/>, que no es el Tenant de la pantalla.</summary>
+    private static PlanPropuestoDto PlanEnB() => Plan() with
+    {
+        Destino = new TenantDestinoDto(SituacionTenantDestino.Unico, B, [], "El Tenant elegido."),
+        DestinoEsLaPantalla = false,
+    };
+
+    /// <summary>Todos los datos completos: el plan se puede confirmar en el Tenant de la pantalla.</summary>
+    private static PlanPropuestoDto Confirmable(PlanPropuestoDto plan) => plan with
+    {
+        Datos = plan.Datos.Select(d => d with { CandidatoId = Guid.NewGuid(), Nombre = $"{d.Campo} resuelto" }).ToList(),
+    };
+
+    private void GuionConfirmable()
+    {
+        _mediador.Guion[typeof(ProponerPlanDeTareaAsistenteCommand)] = p =>
+            Result.Exito(Confirmable(((ProponerPlanDeTareaAsistenteCommand)p).TenantElegido == B.TenantId ? PlanEnB() : Plan()));
+        _mediador.Guion[typeof(CompletarPlanTareaAsistenteCommand)] = p => Result.Exito(new PlanCompletadoDto(
+            Confirmable(Plan(((CompletarPlanTareaAsistenteCommand)p).Valores)), Guid.NewGuid()));
+        _mediador.Guion[typeof(DescartarTareaAsistenteCommand)] = _ => Result.Exito();
+    }
+
+    /// <summary>Se pasa del panel a /asistente: el panel sigue vivo en el layout y las dos instancias comparten el plan.</summary>
+    private IRenderedComponent<AsistenteIa> AbrirPantallaCompleta()
+    {
+        Services.GetRequiredService<NavigationManager>().NavigateTo("asistente");
+        return Render<AsistenteIa>(p => p.Add(c => c.PantallaCompleta, true));
+    }
+
+    private static Task Pedir(IRenderedComponent<AsistenteIa> instancia, Type operacion)
+    {
+        var plan = instancia.FindComponent<PlanAsistente>().Instance;
+        return instancia.InvokeAsync(() =>
+            operacion == typeof(ProponerPlanDeTareaAsistenteCommand) ? plan.OnElegirTenant.InvokeAsync(B.TenantId)
+            : operacion == typeof(CompletarPlanTareaAsistenteCommand) ? plan.OnCambiarDato.InvokeAsync(new ValorDatoPlanDto(Direccion, Texto: "Calle Mayor 1"))
+            : operacion == typeof(ConfirmarPlanTareaAsistenteCommand) ? plan.OnConfirmar.InvokeAsync()
+            : operacion == typeof(EjecutarPlanTareaAsistenteCommand) ? plan.OnReintentar.InvokeAsync()
+            : operacion == typeof(DescartarTareaAsistenteCommand) ? plan.OnDescartar.InvokeAsync()
+            : throw new ArgumentOutOfRangeException(nameof(operacion)));
+    }
+
+    private static string TenantDelChip(IRenderedComponent<AsistenteIa> instancia) => instancia.Find(".plan .plan-chip").TextContent;
 
     private IRenderedComponent<AsistenteIa> ConPlan()
     {
@@ -259,4 +304,109 @@ public class PlanAsistenteCambiosNoAplicadosTests : BunitContext
         await panel.Find(Selector(Direccion)).ChangeAsync("Calle Mayor 1");
         panel.Markup.Should().NotContain(Aviso, "el cambio siguiente sí se aplica");
     }
+
+    [Fact]
+    public async Task Con_el_cambio_de_Tenant_en_camino_en_el_panel_la_pantalla_completa_no_confirma_y_acaba_ensenando_el_Tenant_elegido()
+    {
+        GuionConfirmable();
+        var panel = ConPlan();
+        var enCurso = new TaskCompletionSource();
+        _mediador.Retener = (typeof(ProponerPlanDeTareaAsistenteCommand), enCurso.Task);
+        var cambio = panel.Find(Selector(VistaPlanAsistente.ControlTenant)).ChangeAsync(B.TenantId.ToString());
+
+        var pantalla = AbrirPantallaCompleta();
+        TenantDelChip(pantalla).Should().Contain(A.Nombre);
+        var confirmarActivo = pantalla.Find(".plan-confirmar").GetAttribute("aria-disabled") == "false";
+        pantalla.Find(".plan-confirmar").Click();
+        pantalla.Find("textarea.asistente-textarea").KeyDown("Enter");
+        enCurso.SetResult();
+        await cambio;
+        Services.GetRequiredService<NavigationManager>().NavigateTo("centros");
+        panel.WaitForElement(".plan");
+
+        using var _ = new AssertionScope();
+        confirmarActivo.Should().BeFalse("el plan está cambiando");
+        _mediador.Recibidos.OfType<ConfirmarPlanTareaAsistenteCommand>().Should().BeEmpty();
+        _mediador.Recibidos.OfType<EjecutarPlanTareaAsistenteCommand>().Should().BeEmpty();
+        pantalla.FindAll(".plan-cerrado").Select(c => c.TextContent).Should().BeEmpty("nada se ha ejecutado");
+        panel.FindAll(".plan-cerrado").Select(c => c.TextContent).Should().BeEmpty("al volver al panel se ve el mismo plan");
+        TenantDelChip(pantalla).Should().Contain(B.Nombre, "la otra instancia se vuelve a pintar al terminar el cambio");
+    }
+
+    [Theory]
+    [InlineData(typeof(ProponerPlanDeTareaAsistenteCommand))]
+    [InlineData(typeof(GuardarPlanTareaAsistenteCommand))]
+    [InlineData(typeof(CompletarPlanTareaAsistenteCommand))]
+    [InlineData(typeof(ConfirmarPlanTareaAsistenteCommand))]
+    [InlineData(typeof(EjecutarPlanTareaAsistenteCommand))]
+    [InlineData(typeof(DescartarTareaAsistenteCommand))]
+    public async Task Con_una_operacion_en_curso_en_una_instancia_la_otra_no_empieza_ninguna(Type retenida)
+    {
+        GuionConfirmable();
+        var panel = ConPlan();
+        var enCurso = new TaskCompletionSource();
+        _mediador.Retener = (retenida, enCurso.Task);
+        // Guardar va dentro de elegir Tenant, y la ejecución, dentro de confirmar.
+        var primera = Pedir(panel,
+            retenida == typeof(GuardarPlanTareaAsistenteCommand) ? typeof(ProponerPlanDeTareaAsistenteCommand)
+            : retenida == typeof(EjecutarPlanTareaAsistenteCommand) ? typeof(ConfirmarPlanTareaAsistenteCommand)
+            : retenida);
+        primera.IsCompleted.Should().BeFalse();
+        var pantalla = AbrirPantallaCompleta();
+        var recibidos = _mediador.Recibidos.Where(EsOperacion).ToList();
+
+        var intentos = OperacionesDelPlan.Select(o => Pedir(pantalla, o)).ToList();
+        _mediador.Recibidos.Where(EsOperacion).Should().Equal(recibidos);
+
+        enCurso.SetResult();
+        await primera;
+        await Task.WhenAll(intentos);
+        var elegido = retenida == typeof(ProponerPlanDeTareaAsistenteCommand) || retenida == typeof(GuardarPlanTareaAsistenteCommand);
+        if (retenida != typeof(DescartarTareaAsistenteCommand))
+            TenantDelChip(pantalla).Should().Contain(elegido ? B.Nombre : A.Nombre);
+    }
+
+    [Fact]
+    public async Task Un_plan_confirmado_conserva_el_Tenant_con_el_que_se_ejecuto()
+    {
+        GuionConfirmable();
+        var panel = ConPlan();
+        var pantalla = AbrirPantallaCompleta();
+        await Pedir(pantalla, typeof(ConfirmarPlanTareaAsistenteCommand));
+        var recibidos = _mediador.Recibidos.Where(EsOperacion).ToList();
+
+        await Pedir(pantalla, typeof(ProponerPlanDeTareaAsistenteCommand));
+        await Pedir(pantalla, typeof(CompletarPlanTareaAsistenteCommand));
+        await Pedir(pantalla, typeof(DescartarTareaAsistenteCommand));
+
+        _mediador.Recibidos.Where(EsOperacion).Should().Equal(recibidos);
+        pantalla.Find(".plan-cerrado .plan-chip").TextContent.Should().Contain(A.Nombre);
+
+        await Pedir(pantalla, typeof(EjecutarPlanTareaAsistenteCommand));
+        _mediador.Recibidos.OfType<EjecutarPlanTareaAsistenteCommand>().Should().HaveCount(2, "los pasos pendientes se pueden reintentar");
+    }
+
+    [Theory]
+    [InlineData(SituacionTenantDestino.Discrepancia)]
+    [InlineData(SituacionTenantDestino.Mezcla)]
+    public async Task Si_el_plan_no_queda_en_el_Tenant_elegido_el_desplegable_se_recrea_con_el_que_marca_el_plan(SituacionTenantDestino situacion)
+    {
+        var panel = ConPlan();
+        var antes = Clave(panel, VistaPlanAsistente.ControlTenant);
+        _mediador.Guion[typeof(ProponerPlanDeTareaAsistenteCommand)] = _ =>
+            Result.Exito(Plan() with { Destino = new TenantDestinoDto(situacion, null, [], "La orden nombra otro Tenant.") });
+
+        await panel.Find(Selector(VistaPlanAsistente.ControlTenant)).ChangeAsync(B.TenantId.ToString());
+
+        Clave(panel, VistaPlanAsistente.ControlTenant).Should().NotBe(antes);
+        panel.Find($"{Selector(VistaPlanAsistente.ControlTenant)} option[selected]").GetAttribute("value").Should().Be(A.TenantId.ToString());
+    }
+
+    private static readonly Type[] OperacionesDelPlan =
+    [
+        typeof(ProponerPlanDeTareaAsistenteCommand), typeof(CompletarPlanTareaAsistenteCommand),
+        typeof(ConfirmarPlanTareaAsistenteCommand), typeof(EjecutarPlanTareaAsistenteCommand), typeof(DescartarTareaAsistenteCommand),
+    ];
+
+    private static bool EsOperacion(object peticion) => OperacionesDelPlan.Contains(peticion.GetType());
 }

@@ -156,7 +156,7 @@
                                         <div class="vega-txt asistente-mensaje-aviso" role="status">@entrada.Texto</div>
                                         break;
                                     case TipoEntradaHilo.Plan:
-                                        <PlanAsistente Vista="entrada.Plan!" Ocupado="_enviando"
+                                        <PlanAsistente Vista="entrada.Plan!" Ocupado="_enviando || entrada.Plan!.OperacionEnCurso"
                                                        OnConfirmar="() => ConfirmarAsync(entrada.Plan!)"
                                                        OnDescartar="() => DescartarPlanAsync(entrada.Plan!)"
                                                        OnElegirTenant="id => ElegirTenantAsync(entrada.Plan!, id)"
