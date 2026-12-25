@@ -13,7 +13,8 @@ namespace CaeManager.Application.Asignaciones.Commands.ReactivarAsignacion;
 /// y conserva su <c>FechaAlta</c>. Es el «Deshacer» del aviso de baja
 /// (FS-13, auditoría UX de flujos sin salida, 2026-09-24): antes, una baja
 /// equivocada solo se corregía con un alta nueva, que partía la historia del
-/// trabajador en ese centro en dos filas.
+/// trabajador en ese centro en dos filas. Solo la reabre quien dio la baja, con autoridad
+/// sobre el Centro y dentro del plazo de <see cref="IPlazoParaDeshacerBajaService"/>.
 /// </summary>
 [AreaDelEncargo("Asignaciones")]
 public record ReactivarAsignacionCommand(Guid Id) : ICommand;
@@ -29,7 +30,7 @@ public class ReactivarAsignacionCommandValidator : AbstractValidator<ReactivarAs
 public class ReactivarAsignacionCommandHandler(
     IAsignacionRepository repositorio, IAutoridadAsignacionesService autoridad,
     IAltaAcreditacionesPlataformaService altaAcreditaciones, IUnitOfWork unitOfWork,
-    ISerializacionAltasAcreditacionEmpresa serializacionAltas,
+    ISerializacionAltasAcreditacionEmpresa serializacionAltas, IPlazoParaDeshacerBajaService plazo, TimeProvider reloj,
     // Opcional solo mientras la PR #2104 cambia los tests que construyen este handler: el contenedor siempre lo resuelve
     // (InvalidadorAlcanceInerte por defecto, el AlcanceDatosService del circuito en la Web). Issue #2118.
     IInvalidadorAlcance? invalidadorAlcance = null)
@@ -37,19 +38,18 @@ public class ReactivarAsignacionCommandHandler(
 {
     public async Task<Result> Handle(ReactivarAsignacionCommand request, CancellationToken cancellationToken)
     {
+        var pedidoUtc = reloj.GetUtcNow().UtcDateTime;
         var noEncontrada = Error.Crear("Asignacion.NoEncontrada", "No encontramos esta asignación.");
 
         var asignacion = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
         if (asignacion is null)
             return Result.Fallo(noEncontrada);
 
-        // Reabrir es volver a dar de alta, así que exige la autoridad del alta
-        // (CrearAsignacionCommand): sobre el trabajador y sobre el centro, no
-        // solo sobre el centro como la baja. Sin la del trabajador, reabrir una
-        // asignación vieja devolvería a la cartera del actor a un trabajador
-        // que ya no está en ella. Mismo error que «no encontrada»: distinguirlo
-        // confirmaría la existencia de una asignación ajena.
-        if (!await TieneAutoridadAsync(asignacion, cancellationToken))
+        // La autoridad es la de la baja, sobre el Centro (decisión de Chris, 2026-12-26). La del Trabajador no se puede
+        // exigir: con la cartera acotada, la propia baja puede sacarlo de ella. Lo que impide traer a la cartera a un
+        // Trabajador ajeno con una asignación vieja es el plazo de más abajo: solo quien la cerró, y acabando de cerrarla.
+        // Mismo error que «no encontrada»: distinguirlo confirmaría la existencia de una asignación ajena.
+        if (!await autoridad.PuedeModificarAsignacionesDelCentroAsync(asignacion.CentroId, cancellationToken))
             return Result.Fallo(noEncontrada);
 
         // Reabierta, vuelve a estar de alta en la plataforma del Centro, igual
@@ -58,15 +58,15 @@ public class ReactivarAsignacionCommandHandler(
         // Idempotente: lo ya acreditado antes de la baja no se duplica. Bajo la
         // misma serialización que CrearAsignacionCommand (revisión Codex de la
         // PR #2074, ronda 3, hallazgo 4). La autoridad se comprueba fuera para
-        // rechazar pronto y otra vez dentro: el Trabajador y el Centro no
-        // cambian, pero la Asignación de Cartera que la decide sí pudo
+        // rechazar pronto y otra vez dentro: el Centro no
+        // cambia, pero la Asignación de Cartera que la decide sí pudo
         // revocarse mientras se esperaba el candado.
         return await serializacionAltas.EjecutarAsync(async ct =>
         {
             // Sin el alcance memoizado antes de esperar (en Blazor Server, el del circuito), igual que en
             // BloqueoRespuestaSugerida.ComprobarEnvioPorBuzonAsync (issue #2118).
             invalidadorAlcance?.Invalidar();
-            if (!await TieneAutoridadAsync(asignacion, ct))
+            if (!await autoridad.PuedeModificarAsignacionesDelCentroAsync(asignacion.CentroId, ct))
                 return Result.Fallo(noEncontrada);
 
             // Bajo el candado, lo confirmado en la base: la de arriba, o la que el contexto (uno por circuito)
@@ -78,6 +78,11 @@ public class ReactivarAsignacionCommandHandler(
                 return Result.Fallo(noEncontrada);
             if (vigente.EstaActiva)
                 return Result.Fallo(Error.Crear("Asignacion.YaActiva", "Esta asignación ya está activa."));
+
+            if (!await plazo.EstaAbiertoAsync(vigente, pedidoUtc, ct))
+                return Result.Fallo(Error.Crear(
+                    "Asignacion.PlazoDeshacerCerrado",
+                    "Una baja solo la puede deshacer quien la dio, en los ocho segundos siguientes. Si fue un error, vuelve a asignar al trabajador."));
 
             if (await repositorio.ExisteActivaAsync(vigente.TrabajadorId, vigente.CentroId, ct))
                 return Result.Fallo(Error.Crear(
@@ -101,8 +106,4 @@ public class ReactivarAsignacionCommandHandler(
             return Result.Exito();
         }, cancellationToken);
     }
-
-    private async Task<bool> TieneAutoridadAsync(Asignacion asignacion, CancellationToken cancellationToken) =>
-        await autoridad.PuedeModificarAsignacionesDelTrabajadorAsync(asignacion.TrabajadorId, cancellationToken)
-        && await autoridad.PuedeModificarAsignacionesDelCentroAsync(asignacion.CentroId, cancellationToken);
 }

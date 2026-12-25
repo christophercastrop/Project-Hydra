@@ -253,7 +253,8 @@ public class CarteraRevocadaBajoElCandadoTests
         var unitOfWork = new UnitOfWorkFalso();
         var (alcance, serializacion) = CarteraQueSeRevocaAlTomarElCandado();
         var handler = new ReactivarAsignacionCommandHandler(
-            repositorio, new AutoridadPorCartera(alcance), mundo.Servicio(), unitOfWork, serializacion, alcance);
+            repositorio, new AutoridadPorCartera(alcance), mundo.Servicio(), unitOfWork, serializacion,
+            new CaeManager.Application.Tests.Asignaciones.PlazoParaDeshacerBajaFalso(), TimeProvider.System, alcance);
 
         var resultado = await handler.Handle(new ReactivarAsignacionCommand(cerrada.Id), CancellationToken.None);
 
@@ -307,8 +308,12 @@ public class CarteraRevocadaBajoElCandadoTests
         repositorio.Asignaciones.Should().ContainSingle().Which.TrabajadorId.Should().Be(sigue.Id);
     }
 
+    /// <summary>
+    /// Deshacer la baja exige el Centro, no el Trabajador (decisión de Chris, 2026-12-26): con la cartera acotada, la propia
+    /// baja puede sacarlo de ella. El plazo y el autor los comprueba <c>PlazoParaDeshacerBajaService</c>.
+    /// </summary>
     [Fact]
-    public async Task Reabrir_una_asignacion_cuyo_trabajador_sale_de_la_cartera_mientras_espera_el_candado_no_la_reabre()
+    public async Task Deshacer_la_baja_de_un_trabajador_que_ya_no_esta_en_la_cartera_la_reabre()
     {
         var mundo = new MundoAcreditaciones();
         var trabajador = mundo.Trabajador();
@@ -319,12 +324,13 @@ public class CarteraRevocadaBajoElCandadoTests
         repositorio.Asignaciones.Add(cerrada);
         var (alcance, serializacion) = TrabajadoresQueSalenAlTomarElCandado(acceso.CentroId, [trabajador.Id], []);
         var handler = new ReactivarAsignacionCommandHandler(
-            repositorio, new AutoridadPorCartera(alcance), mundo.Servicio(), new UnitOfWorkFalso(), serializacion, alcance);
+            repositorio, new AutoridadPorCartera(alcance), mundo.Servicio(), new UnitOfWorkFalso(), serializacion,
+            new CaeManager.Application.Tests.Asignaciones.PlazoParaDeshacerBajaFalso(), TimeProvider.System, alcance);
 
         var resultado = await handler.Handle(new ReactivarAsignacionCommand(cerrada.Id), CancellationToken.None);
 
-        resultado.Error.Codigo.Should().Be("Asignacion.NoEncontrada");
-        cerrada.EstaActiva.Should().BeFalse();
+        resultado.EsExitoso.Should().BeTrue();
+        cerrada.EstaActiva.Should().BeTrue();
     }
 
     private static (AlcanceMemoizadoRevocableFalso Alcance, SerializacionAltasAcreditacionEmpresaFalsa Serializacion)

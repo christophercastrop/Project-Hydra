@@ -59,8 +59,8 @@ public interface IAutoridadAsignacionesService
     /// True si el actor tiene autoridad sobre las Asignaciones de <paramref name="trabajadorId"/>,
     /// un Trabajador de su cartera — auditoría Módulo 5, hallazgo crítico 6/9. Que exista en el
     /// Tenant no basta: asignarlo lo traería a la cartera del actor, con su DNI, su contacto y su
-    /// documentación médica. Reabrir una Asignación exige esta autoridad y la del Centro; el alta
-    /// nueva se rige por <see cref="FiltrarTrabajadoresParaAltaAsync"/>. Mismo criterio de "no
+    /// documentación médica. El alta nueva se rige por
+    /// <see cref="FiltrarTrabajadoresParaAltaAsync"/>, y deshacer una baja, por la autoridad sobre el Centro y su plazo. Mismo criterio de "no
     /// existe" vs. "no es tuyo" que <see cref="PuedeModificarAsignacionesDelCentroAsync"/>.
     /// </summary>
     Task<bool> PuedeModificarAsignacionesDelTrabajadorAsync(

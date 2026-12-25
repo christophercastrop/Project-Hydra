@@ -1,5 +1,7 @@
+using CaeManager.Application.Asignaciones;
 using CaeManager.Application.Asignaciones.Commands.CrearAsignacion;
 using CaeManager.Application.Asignaciones.Commands.CrearAsignaciones;
+using CaeManager.Application.Asignaciones.Commands.DarDeBajaAsignacion;
 using CaeManager.Application.Asignaciones.Commands.ReactivarAsignacion;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Acreditacion;
@@ -14,6 +16,7 @@ using CaeManager.Domain.RelacionesEmpresariales;
 using CaeManager.Domain.Subcontratas;
 using CaeManager.Domain.Tenants;
 using CaeManager.Domain.Trabajadores;
+using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -103,7 +106,7 @@ public class PrimeraAsignacionBajoRlsTests : IAsyncLifetime
         var usuario = new CurrentUserServiceFalso(_gestor, Roles.GestorCae, tenantOrigenId: tenant.Id);
         var opcionesRuntime = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena))
-            .AddInterceptors(new TenantSelladoInterceptor(_actual),
+            .AddInterceptors(new AuditoriaInterceptor(new ActorFijo(_gestor)), new TenantSelladoInterceptor(_actual),
                 new TenantRlsConnectionInterceptor(_actual, new SinClienteActivo(), usuario, BaseDatosPostgresDePruebas.FirmanteContextoRls))
             .Options;
         _runtime = new CaeManagerDbContext(opcionesRuntime, new EphemeralDataProtectionProvider(), _actual);
@@ -145,10 +148,8 @@ public class PrimeraAsignacionBajoRlsTests : IAsyncLifetime
     [Fact]
     public async Task El_lote_admite_altas_nuevas_de_la_subcontrata_gestionada_sin_asignaciones_activas_y_conserva_las_bajas()
     {
-        var reabrir = new ReactivarAsignacionCommandHandler(new AsignacionRepository(_runtime), _autoridad,
-            AltaAcreditacionesDePrueba.Con(_runtime), _runtime, _serializacion, _alcance);
-        var reapertura = await reabrir.Handle(new ReactivarAsignacionCommand(_baja), CancellationToken.None);
-        reapertura.Error.Codigo.Should().Be("Asignacion.NoEncontrada");
+        var reapertura = await Deshacer(_gestor).Handle(new ReactivarAsignacionCommand(_baja), CancellationToken.None);
+        reapertura.Error.Codigo.Should().Be("Asignacion.PlazoDeshacerCerrado");
 
         var resultado = await Lote(_serializacion).Handle(new CrearAsignacionesCommand(
             [_sinAsignacion, _conBaja, _conAltaEnOtroCentro, _deOtraSubcontrata], [_centro, _otroCentro], _hoy), CancellationToken.None);
@@ -268,6 +269,53 @@ public class PrimeraAsignacionBajoRlsTests : IAsyncLifetime
         }
 
         (await _autoridad.FiltrarTrabajadoresParaAltaAsync([ajenoId, _sinAsignacion])).Should().Equal(_sinAsignacion);
+    }
+
+    /// <summary>
+    /// La baja de su única Asignación saca al Trabajador de la cartera acotada; quien la dio la deshace en el plazo, con el
+    /// autor y el instante leídos de la auditoría que dejó la propia baja. Ni otra persona ni pasado el plazo.
+    /// </summary>
+    [Fact]
+    public async Task Quien_da_la_baja_la_deshace_en_ocho_segundos_y_nadie_mas()
+    {
+        var asignar = new CrearAsignacionCommandHandler(new AsignacionRepository(_runtime), _autoridad,
+            AltaAcreditacionesDePrueba.Con(_runtime), _runtime, _serializacion, _alcance);
+        var alta = await asignar.Handle(new CrearAsignacionCommand(_sinAsignacion, _centro, _hoy), CancellationToken.None);
+        alta.EsExitoso.Should().BeTrue();
+        _alcance.Invalidar();
+        (await new DarDeBajaAsignacionCommandHandler(new AsignacionRepository(_runtime), _autoridad, _runtime)
+            .Handle(new DarDeBajaAsignacionCommand(alta.Valor, _hoy), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        _alcance.Invalidar();
+        (await _alcance.ObtenerTrabajadorIdsVisiblesAsync()).Should().BeEmpty();
+        var baja = DateTime.SpecifyKind(await _runtime.RegistrosAuditoria
+            .Where(r => r.EntidadId == alta.Valor).MaxAsync(r => r.FechaUtc), DateTimeKind.Utc);
+        var orden = new ReactivarAsignacionCommand(alta.Valor);
+
+        (await Deshacer(Guid.NewGuid(), baja.AddSeconds(1)).Handle(orden, CancellationToken.None))
+            .Error.Codigo.Should().Be("Asignacion.PlazoDeshacerCerrado");
+        (await Deshacer(_gestor, baja.AddSeconds(9)).Handle(orden, CancellationToken.None))
+            .Error.Codigo.Should().Be("Asignacion.PlazoDeshacerCerrado");
+        (await Deshacer(_gestor, baja.AddSeconds(7)).Handle(orden, CancellationToken.None)).EsExitoso.Should().BeTrue();
+
+        (await _runtime.Asignaciones.Where(a => a.TrabajadorId == _sinAsignacion && a.FechaBaja == null)
+            .Select(a => a.Id).ToListAsync()).Should().Equal(alta.Valor);
+    }
+
+    private ReactivarAsignacionCommandHandler Deshacer(Guid usuario, DateTime? ahoraUtc = null) =>
+        new(new AsignacionRepository(_runtime), _autoridad, AltaAcreditacionesDePrueba.Con(_runtime), _runtime, _serializacion,
+            new PlazoParaDeshacerBajaService(_runtime, new ActorFijo(usuario), new TrabajadorRepository(_runtime)),
+            new RelojFijo(ahoraUtc ?? DateTime.UtcNow), _alcance);
+
+    private sealed class RelojFijo(DateTime ahoraUtc) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(ahoraUtc, TimeSpan.Zero);
+    }
+
+    private sealed class ActorFijo(Guid usuario) : IActorAuditoria
+    {
+        public Task<ActorAuditoria> ObtenerAsync() => Task.FromResult(ActorAuditoria.Normal(usuario));
+
+        public ActorAuditoria? ObtenerSiYaEstaResuelto() => ActorAuditoria.Normal(usuario);
     }
 
     private CrearAsignacionesCommandHandler Lote(ISerializacionAltasAcreditacionEmpresa serializacion) =>

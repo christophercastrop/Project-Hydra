@@ -23,6 +23,7 @@ public class ReactivarAsignacionCommandHandlerTests
     private readonly AsignacionRepositorioFalso _repositorio = new();
     private readonly UnitOfWorkFalso _unitOfWork = new();
     private readonly AltaAcreditacionesFalsa _altaAcreditaciones = new();
+    private bool _enPlazo = true;
 
     private Asignacion Cerrada(DateOnly alta, DateOnly baja)
     {
@@ -33,7 +34,8 @@ public class ReactivarAsignacionCommandHandlerTests
     }
 
     private Task<Domain.Common.Result> Reactivar(Guid id, AutoridadFalsa? autoridad = null) =>
-        new ReactivarAsignacionCommandHandler(_repositorio, autoridad ?? new AutoridadFalsa(), _altaAcreditaciones, _unitOfWork, new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa())
+        new ReactivarAsignacionCommandHandler(_repositorio, autoridad ?? new AutoridadFalsa(), _altaAcreditaciones, _unitOfWork, new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(),
+                new PlazoParaDeshacerBajaFalso(_enPlazo), TimeProvider.System)
             .Handle(new ReactivarAsignacionCommand(id), CancellationToken.None);
 
     [Fact]
@@ -67,16 +69,18 @@ public class ReactivarAsignacionCommandHandlerTests
     }
 
     [Fact]
-    public async Task Sin_autoridad_sobre_el_trabajador_no_la_reabre()
+    public async Task Fuera_de_plazo_o_si_la_baja_es_de_otra_persona_no_la_reabre()
     {
         var asignacion = Cerrada(Alta, Baja);
+        _enPlazo = false;
 
-        var resultado = await Reactivar(asignacion.Id, new AutoridadFalsa { SobreTrabajador = false });
+        var resultado = await Reactivar(asignacion.Id);
 
         resultado.EsFallido.Should().BeTrue(
-            "reabrir es dar de alta: sin esto volvería a la cartera un trabajador que ya no está en ella");
-        resultado.Error.Codigo.Should().Be("Asignacion.NoEncontrada");
+            "sin el plazo, una asignación vieja devolvería a la cartera a un trabajador que ya no está en ella");
+        resultado.Error.Codigo.Should().Be("Asignacion.PlazoDeshacerCerrado");
         asignacion.FechaBaja.Should().Be(Baja);
+        _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
     [Fact]

@@ -84,7 +84,7 @@ public class ProductoresDeA1SeSerializanTests
                 concurrente = mundo.DocumentoDeEmpresa(tipo);
             }
         };
-        var handler = new ReactivarAsignacionCommandHandler(repositorio, new AutoridadTotal(), mundo.Servicio(), new UnitOfWorkFalso(), serializacion);
+        var handler = new ReactivarAsignacionCommandHandler(repositorio, new AutoridadTotal(), mundo.Servicio(), new UnitOfWorkFalso(), serializacion, new CaeManager.Application.Tests.Asignaciones.PlazoParaDeshacerBajaFalso(), TimeProvider.System);
 
         var resultado = await handler.Handle(new ReactivarAsignacionCommand(cerrada.Id), CancellationToken.None);
 
