@@ -231,6 +231,9 @@
   <data name="FichaEmpleadorPrefijo" xml:space="preserve">
     <value>Empleador:</value>
   </data>
+  <data name="EmpresaEliminada" xml:space="preserve">
+    <value>Empresa eliminada</value>
+  </data>
   <data name="FichaSubirDocumento" xml:space="preserve">
     <value>Subir documento</value>
   </data>

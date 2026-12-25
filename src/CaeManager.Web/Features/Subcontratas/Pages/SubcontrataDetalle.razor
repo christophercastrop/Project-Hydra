@@ -137,7 +137,7 @@
                     <section class="subcontrata360-seccion" aria-label="@Textos["PestanaPlataformas"]">
                         <p class="subcontrata360-nota">@Textos["TextoPlataformasIntro"]</p>
                         <div class="subcontrata360-filtros" role="group" aria-label="@Textos["AriaFiltrosPlataformas"]">
-                            <button type="button" class="subcontrata360-filtro" aria-pressed="@(_plataformasSoloIncidencias ? "true" : "false")" @onclick="() => FijarFiltroPlataformas(true)">@Textos["FiltroPlataformasSoloIncidencias", TiposConProblema]</button>
+                            <button type="button" class="subcontrata360-filtro" aria-pressed="@(_plataformasSoloIncidencias ? "true" : "false")" @onclick="() => FijarFiltroPlataformas(true)">@Textos["FiltroPlataformasSoloIncidencias", IncidenciasSupervision]</button>
                             <button type="button" class="subcontrata360-filtro" aria-pressed="@(_plataformasSoloIncidencias ? "false" : "true")" @onclick="() => FijarFiltroPlataformas(false)">@Textos["FiltroPlataformasTodo", TiposExigidosSupervision]</button>
                         </div>
                             @if (_cargandoSupervision)
@@ -197,6 +197,10 @@
                                             <li class="subcontrata360-grupo" @key="centro.CentroId">
                                                 <span class="subcontrata360-grupo-titulo"><span class="subcontrata360-grupo-cliente">@centro.ClienteRazonSocial ›</span><strong>@centro.CentroNombre</strong></span>
                                                 <a class="subcontrata360-grupo-enlace" href="@($"/centros/{centro.CentroId}")" aria-label="@Textos["AriaIrAlCentro360", centro.CentroNombre]">@Textos["EnlaceIrAlCentro360"]</a>
+                                                @if (centro.FaltaVinculoConElCliente)
+                                                {
+                                                    <span class="subcontrata360-grupo-aviso">@Textos["SupervisionFaltaVincularCliente", centro.ClienteRazonSocial]</span>
+                                                }
                                             </li>
                                             @foreach (var tipo in centro.Tipos)
                                             {
@@ -207,7 +211,7 @@
                                                         <Badge Tono="TonoEstadoSupervision(tipo.Estado)">@TextoEstadoSupervision(tipo.Estado)</Badge>
                                                     </Estado>
                                                     <Acciones>
-                                                        @if (PideVerificar(tipo.Estado))
+                                                        @if (PideVerificar(tipo.Estado) && SePuedeVerificarEn(centro.CentroId))
                                                         {
                                                             <SoloConEscritura>
                                                                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno"

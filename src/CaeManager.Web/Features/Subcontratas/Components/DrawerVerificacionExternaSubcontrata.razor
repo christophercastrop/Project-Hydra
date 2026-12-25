@@ -210,8 +210,8 @@
                 _tiposVerificables = trabajador.Concat(empresa).OrderBy(t => t.Orden).ToList();
             }
 
-            _centroId = centroId is { } elegido && CentrosSeleccionables.Any(c => c.CentroId == elegido)
-                ? elegido.ToString()
+            _centroId = centroId is { } elegido
+                ? (CentrosSeleccionables.Any(c => c.CentroId == elegido) ? elegido.ToString() : string.Empty)
                 : CentrosSeleccionables.Count == 1 ? CentrosSeleccionables[0].CentroId.ToString() : string.Empty;
             _tipoId = tipoDocumentoId is { } tipo && _tiposVerificables.Any(t => t.Id == tipo) ? tipo.ToString() : string.Empty;
             _resultado = nameof(ResultadoVerificacionExterna.Valido);

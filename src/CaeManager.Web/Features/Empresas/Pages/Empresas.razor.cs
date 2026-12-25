@@ -749,7 +749,7 @@ public partial class Empresas : CaeManager.Web.Components.PaginaInteractiva, IDi
     private async Task AplicarVistaGuardadaAsync(IReadOnlyDictionary<string, string?> vista)
     {
         _busqueda = vista.GetValueOrDefault("q") ?? string.Empty;
-        _estadoFiltro = EstadoDocumentoUi.SeleccionDocumentalValida(vista.GetValueOrDefault("estado"));
+        _estadoFiltro = EstadoDocumentoUi.SeleccionDocumentalValida(vista.GetValueOrDefault("estado"), incluirFaltantes: true);
         // Un Cliente que ya no está entre los visibles, o una agrupación desconocida, se ignoran como un estado que ya no existe.
         _clienteFiltro = Guid.TryParse(vista.GetValueOrDefault("cliente"), out var cliente) && _clientesFiltro.Any(c => c.Id == cliente) ? cliente : null;
         _agruparPorCliente = _clientesFiltro.Count > 0 && vista.GetValueOrDefault("agrupar") == ValorAgruparPorCliente;

@@ -1,6 +1,7 @@
 using CaeManager.Application.Centros;
 using CaeManager.Application.Centros.Queries.ObtenerDocumentacionBloqueantePendiente;
 using CaeManager.Application.Common;
+using CaeManager.Application.Proyectos;
 using CaeManager.Domain.Documentos;
 using Microsoft.EntityFrameworkCore;
 
@@ -64,7 +65,7 @@ internal static class FotoDeAcceso
         Func<Guid, string> centro, Func<Guid, string> trabajador, Func<Guid, string> empresa, Func<Guid, string> tipo)
     {
         var evaluacionDeAcceso = new EvaluacionDeAccesoPorCentroService(c, c, c, c, c, alcance);
-        var filas = await new ObtenerDocumentacionBloqueantePendienteQueryHandler(c, c, c, evaluacionDeAcceso)
+        var filas = await new ObtenerDocumentacionBloqueantePendienteQueryHandler(c, c, c, new VoluntariosInactivos(c, c), evaluacionDeAcceso)
             .Handle(new ObtenerDocumentacionBloqueantePendienteQuery(), CancellationToken.None);
 
         var miTrabajo = filas
