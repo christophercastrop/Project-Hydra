@@ -1847,7 +1847,7 @@ public partial class Empresa360PaginaTests : BunitContext
         await Pestana(cut, "Clientes").ClickAsync(new MouseEventArgs());
 
         cut.Markup.Should().Contain("Sin Clientes que puedas consultar")
-            .And.Contain("o no están dentro de tu alcance de gestión");
+            .And.Contain("o no tienes acceso a ellos");
         cut.Markup.Should().NotContain("todavía no tiene ningún cliente");
     }
 

@@ -169,7 +169,7 @@
     <value>Les sol·licituds d'incorporació a cartera són dels Gestors CAE i els Coordinadors CAE de la teva organització.</value>
   </data>
   <data name="ErrorGenerico" xml:space="preserve">
-    <value>No s'ha pogut completar l'acció.</value>
+    <value>No s'ha pogut completar l'acció. Torna-ho a provar.</value>
   </data>
   <data name="ErrorSinPermiso" xml:space="preserve">
     <value>El teu rol no permet aquesta acció.</value>

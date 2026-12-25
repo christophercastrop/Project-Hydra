@@ -322,7 +322,7 @@
     <value>Detecta automàticament altes i baixes de personal comparant aquest document (p. ex. ITA, RNT) amb els treballadors actius de l'empresa</value>
   </data>
   <data name="AyudaVerificacionIa" xml:space="preserve">
-    <value>Verifica per IA el tipus, la data d'emissió i la signatura del document amb les dades introduïdes en pujar-lo, amb puntuació de confiança</value>
+    <value>La IA comprova el tipus, la data d'emissió i la signatura del document amb les dades introduïdes en pujar-lo, i n'indica el grau de confiança.</value>
   </data>
   <data name="ToastErrorClientesFiltro" xml:space="preserve">
     <value>No hem pogut carregar els Clients del filtre. La llista de tipus sí que es carrega.</value>

@@ -242,7 +242,7 @@
     <value>Confirma tots</value>
   </data>
   <data name="RevIaFalloGenerico" xml:space="preserve">
-    <value>No s'ha pogut acceptar.</value>
+    <value>No s'ha pogut acceptar. Torna-ho a provar.</value>
   </data>
   <data name="RevIaResumenTodas" xml:space="preserve">
     <value>{0} lectura(es) acceptada(es).</value>

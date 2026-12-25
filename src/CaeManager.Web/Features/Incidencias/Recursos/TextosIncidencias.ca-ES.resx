@@ -16,7 +16,7 @@
     <value>Incidències</value>
   </data>
   <data name="KickerOperacion" xml:space="preserve">
-    <value>Operación</value>
+    <value>Operació</value>
   </data>
   <data name="EnlaceExportarExcel" xml:space="preserve">
     <value>Exportar a Excel</value>
@@ -49,7 +49,7 @@
     <value>Reintentar</value>
   </data>
   <data name="RecuentoUno" xml:space="preserve">
-    <value>{0} incidencia</value>
+    <value>{0} incidència</value>
   </data>
   <data name="RecuentoVarios" xml:space="preserve">
     <value>{0} incidències</value>
@@ -61,10 +61,10 @@
     <value>{0} incidències amb el filtre actual</value>
   </data>
   <data name="AtajosEtiqueta" xml:space="preserve">
-    <value>Atajos:</value>
+    <value>Dreceres:</value>
   </data>
   <data name="AtajoMover" xml:space="preserve">
-    <value>mover</value>
+    <value>moure</value>
   </data>
   <data name="AtajoMarcar" xml:space="preserve">
     <value>marcar</value>
@@ -109,7 +109,7 @@
     <value>Sense resoldre</value>
   </data>
   <data name="AccionReabrir" xml:space="preserve">
-    <value>Reabrir</value>
+    <value>Reobrir</value>
   </data>
   <data name="AccionMarcarResuelta" xml:space="preserve">
     <value>Marcar com a resolta</value>
@@ -178,7 +178,7 @@
     <value>Què ha passat, on i qui ho ha detectat</value>
   </data>
   <data name="BotonCancelar" xml:space="preserve">
-    <value>Cancelar</value>
+    <value>Cancel·lar</value>
   </data>
   <data name="BotonGuardar" xml:space="preserve">
     <value>Desar</value>

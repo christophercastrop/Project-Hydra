@@ -17,6 +17,25 @@ public static class PresentacionGestionAutomatica
         _ => "AutoEstadoSustituida"
     };
 
+    /// <summary>El tono de estas pantallas, en los tonos de la insignia del design system.</summary>
+    public static CaeManager.Web.Components.DesignSystem.TonoBadge TonoInsignia(string tono) => tono switch
+    {
+        "aviso" => CaeManager.Web.Components.DesignSystem.TonoBadge.Advertencia,
+        "info" => CaeManager.Web.Components.DesignSystem.TonoBadge.Info,
+        "exito" => CaeManager.Web.Components.DesignSystem.TonoBadge.Exito,
+        "peligro" => CaeManager.Web.Components.DesignSystem.TonoBadge.Peligro,
+        _ => CaeManager.Web.Components.DesignSystem.TonoBadge.Neutro
+    };
+
+    public static CaeManager.Web.Components.DesignSystem.TonoBadge TonoInsigniaDePaso(CaeManager.Domain.Documentos.EstadoAcreditacion e) => TonoPaso(e) switch
+    {
+        "subir" => CaeManager.Web.Components.DesignSystem.TonoBadge.Advertencia,
+        "val" => CaeManager.Web.Components.DesignSystem.TonoBadge.Info,
+        "ok" => CaeManager.Web.Components.DesignSystem.TonoBadge.Exito,
+        "rech" => CaeManager.Web.Components.DesignSystem.TonoBadge.Peligro,
+        _ => CaeManager.Web.Components.DesignSystem.TonoBadge.Neutro
+    };
+
     public static string TonoEstado(EstadoGestionAutomatica e) => e switch
     {
         EstadoGestionAutomatica.EnCurso => "aviso",
@@ -35,7 +54,7 @@ public static class PresentacionGestionAutomatica
         _ => "PasoNoSePide"
     };
 
-    /// <summary>Clase de la pastilla (bp-*) y del punto/color del paso.</summary>
+    /// <summary>Tono corto del paso: de el salen la insignia y el punto/color del paso.</summary>
     public static string TonoPaso(EstadoAcreditacion e) => e switch
     {
         EstadoAcreditacion.PendienteDeSubir => "subir",
