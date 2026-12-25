@@ -59,7 +59,7 @@ public class ObtenerBandejaAgrupadaQueryHandler(IMediator mediator, ICalculoEsta
         IReadOnlyList<ItemBandejaDto> items, ICalculoEstadoCentroService calculoEstadoCentro, CancellationToken cancellationToken)
     {
         var centroIds = items
-            .Where(i => i.Tipo == TipoItemBandeja.PlataformaRechazada && i.CentroId is not null && i.DocumentoId is not null)
+            .Where(i => DependeDelEstadoDelCentro(i.Tipo) && i.CentroId is not null && i.DocumentoId is not null)
             .Select(i => i.CentroId!.Value)
             .Distinct()
             .ToList();
@@ -69,8 +69,13 @@ public class ObtenerBandejaAgrupadaQueryHandler(IMediator mediator, ICalculoEsta
         return MarcarRechazosQueBloquean(items, estados);
     }
 
+    /// <summary>Las acreditaciones que solo bloquean si el estado de su Centro las cuenta.</summary>
+    private static bool DependeDelEstadoDelCentro(TipoItemBandeja tipo) =>
+        tipo is TipoItemBandeja.PlataformaRechazada or TipoItemBandeja.PlataformaVencida;
+
     /// <summary>
-    /// Parte pura de <see cref="MarcarRechazosQueBloqueanAsync"/>. Una rechazada
+    /// Parte pura de <see cref="MarcarRechazosQueBloqueanAsync"/>. Marca igual la vencida en la Plataforma CAE (la de un
+    /// tipo que su Centro ya no exige no es bloqueo, decisión del 2026-12-25). Una rechazada
     /// bloquea si el estado de SU Centro tiene una causa bloqueante sobre SU
     /// documento: el cálculo solo emite la causa de rechazo cuando la rechazada
     /// es aplicable a ese Centro, así que un rechazo de otro Centro, de un
@@ -81,7 +86,7 @@ public class ObtenerBandejaAgrupadaQueryHandler(IMediator mediator, ICalculoEsta
     /// </summary>
     public static IReadOnlyList<ItemBandejaDto> MarcarRechazosQueBloquean(
         IReadOnlyList<ItemBandejaDto> items, IReadOnlyDictionary<Guid, ResultadoEstadoCentro> estadosPorCentro) => items
-        .Select(i => i.Tipo == TipoItemBandeja.PlataformaRechazada
+        .Select(i => DependeDelEstadoDelCentro(i.Tipo)
                      && i.CentroId is { } centroId
                      && i.DocumentoId is { } documentoId
                      && estadosPorCentro.TryGetValue(centroId, out var estado)
@@ -124,7 +129,7 @@ public class ObtenerBandejaAgrupadaQueryHandler(IMediator mediator, ICalculoEsta
         var grupos = orden
             .Select(id => new GrupoColaDto(
                 id, claves[id].Titulo,
-                claves[id].Items.Any(i => i.Tipo == TipoItemBandeja.RequisitoPendiente || BloqueaElAcceso(i)),
+                claves[id].Items.Any(BloqueaElAcceso),
                 claves[id].Items))
             .OrderByDescending(g => g.BloqueaAcceso)
             .ThenBy(g => g.Items.Min(PrioridadTipo))

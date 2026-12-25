@@ -154,11 +154,11 @@ public enum TipoItemBandeja
 /// significa «no se sabe», nunca «Subcontrata».
 /// </param>
 /// <param name="RechazoBloqueaCentro">
-/// Solo PlataformaRechazada: true si el cálculo de estado del Centro de
+/// Solo PlataformaRechazada y PlataformaVencida: true si el cálculo de estado del Centro de
 /// Trabajo (<c>ICalculoEstadoCentroService</c>, D-7 del piloto Outbound)
-/// cuenta este documento como causa bloqueante de ESE Centro — la rechazada
+/// cuenta este documento como causa bloqueante de ESE Centro — la acreditación
 /// es aplicable a él (su canal, Trabajador aún asignado, tipo que le aplica).
-/// Una rechazada no aplicable sigue siendo trabajo en la cola, pero no cierra
+/// Una no aplicable sigue siendo trabajo en la cola, pero no cierra
 /// ningún Centro, y se queda en false. Lo rellena
 /// <c>ObtenerBandejaAgrupadaQueryHandler.MarcarRechazosQueBloqueanAsync</c>,
 /// al que llaman la cola agrupada que leen /bandeja e Inicio y Mi trabajo
