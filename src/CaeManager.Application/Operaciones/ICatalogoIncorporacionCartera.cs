@@ -345,7 +345,7 @@ public interface ICatalogoIncorporacionCartera
 
     /// <summary>
     /// Enciende la marca de principal en la cartera viva de <paramref name="usuarioId"/> bajo
-    /// la operación (vigente, del Tenant entero, rol Gestor CAE o Coordinador CAE). Sin
+    /// la operación (vigente, del Tenant entero, <b>sin fecha de fin</b>, rol Gestor CAE o Coordinador CAE). Sin
     /// guardar. Devuelve <c>false</c> sin tocar nada si no tiene esa cartera o si la operación
     /// ya tiene otro principal vivo. Mismas exigencias que <see cref="ApagarPrincipalAsync"/>.
     /// </summary>
@@ -359,6 +359,8 @@ public interface ICatalogoIncorporacionCartera
     /// <paramref name="coordinadorUsuarioId"/>. Si ya tiene cartera viva bajo la operación
     /// (Gestor CAE o Coordinador CAE) se marca esa; si no, se le emite una del Tenant entero
     /// <b>con rol Coordinador CAE, que no es parámetro</b>, y su fila heredada. Sin guardar.
+    /// Si la que tiene lleva fecha de fin devuelve <see cref="ResultadoRelevoPrincipal.SinRelevo"/>: ni se marca ni
+    /// se le alarga el acceso, y la operación queda sin principal y en la alerta.
     /// No toca ninguna otra cartera. Es también la escritura del escalado y de «Asumir» (punto 4):
     /// quien recibe puede ser Dirección CAE o Administrador en su organización y la cartera
     /// sigue siendo de rol Coordinador CAE. Quien llama responde de que esa cuenta sea una cuenta

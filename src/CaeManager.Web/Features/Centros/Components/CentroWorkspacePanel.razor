@@ -84,7 +84,7 @@ else
         {
             <Badge Tono="EstadoCentroUi.Tono(_estadoCentro.Estado, _estadoCentro.CumplimientoPorcentaje)">@EstadoCentroUi.Texto(_estadoCentro.Estado, _estadoCentro.CumplimientoPorcentaje)</Badge>
         }
-        @if (_bloqueos.Count > 0)
+        @if (TextoBloqueoDeAcceso.TrabajadoresBloqueados(_bloqueos) > 0)
         {
             @* «Bloqueado» es un estado del Trabajador, nunca del Centro: el Centro dice cuántos Trabajadores están bloqueados en él. *@
             <Badge Tono="TonoBadge.Peligro" ConIcono="true">@TextoBloqueoDeAcceso.Titulo(Textos, TextoBloqueoDeAcceso.TrabajadoresBloqueados(_bloqueos))</Badge>
@@ -173,18 +173,37 @@ else
                         <CampoInfo Etiqueta="Contrato vigente hasta" Valor="@(_detalle.ContratoVigenteHasta?.ToString("dd/MM/yyyy"))" />
                     </div>
                 }
-                @if (_bloqueos.Count > 0)
+                @if (_bloqueos.Any(b => b.TrabajadorId is not null))
                 {
                     <div class="workspace-cabecera-seccion">
                         <h3>@Textos["BloqueadosEncabezado"]</h3>
                     </div>
                     <ul class="workspace-lista-entidades">
                         @{ var clavesBloqueos = new ClavesDeHermanos(); }
-                        @foreach (var bloqueo in _bloqueos)
+                        @foreach (var bloqueo in _bloqueos.Where(b => b.TrabajadorId is not null))
                         {
                             <li class="workspace-tarjeta-requisito" @key="clavesBloqueos.De((bloqueo.TrabajadorId, bloqueo.TipoDocumentoId))">
                                 <span>@TextoBloqueoDeAcceso.Linea(Textos, bloqueo)</span>
                                 <Badge Tono="TonoBadge.Peligro">@Textos["BloqueadoEtiqueta"]</Badge>
+                            </li>
+                        }
+                    </ul>
+                }
+                @if (_bloqueos.Any(b => b.TrabajadorId is null))
+                {
+                    <div class="workspace-cabecera-seccion">
+                        <h3>@Textos["BloqueantesDeEmpresaEncabezado"]</h3>
+                    </div>
+                    <ul class="workspace-lista-entidades">
+                        @{ var clavesDeEmpresa = new ClavesDeHermanos(); }
+                        @foreach (var bloqueo in _bloqueos.Where(b => b.TrabajadorId is null))
+                        {
+                            <li class="workspace-tarjeta-requisito" @key="clavesDeEmpresa.De((bloqueo.EmpresaId, bloqueo.TipoDocumentoId))">
+                                <span>@TextoBloqueoDeAcceso.Linea(Textos, bloqueo)</span>
+                                @if (bloqueo.EmpresaNombre is { } empresa)
+                                {
+                                    <span>@empresa</span>
+                                }
                             </li>
                         }
                     </ul>

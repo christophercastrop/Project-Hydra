@@ -152,7 +152,7 @@ public partial class PestanaReclamarEmpresa
                 [
                     .. bloqueantes.Select(b => new FilaSubir(
                         $"{b.CentroId}:{b.Ambito}:{b.TrabajadorId}:{b.TipoDocumentoId}", b.TipoDocumentoNombre,
-                        b.Ambito == AmbitoAplicacion.Empresa ? Textos["DeLaEmpresa"] : b.TrabajadorNombre,
+                        b.Ambito == AmbitoAplicacion.Empresa ? Textos["DeLaEmpresa"] : b.TrabajadorNombre!,
                         b.CentroNombre)),
                 ];
             }

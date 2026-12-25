@@ -17,6 +17,18 @@ public interface IAcreditacionDocumentoPlataformaRepository
     Task<IReadOnlyList<AcreditacionDocumentoPlataforma>> ObtenerPorDocumentoIdAsync(Guid documentoId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Igual que <see cref="ObtenerPorDocumentoIdAsync"/>, pero con los valores releídos de la base aunque el contexto ya
+    /// las rastreara: para quien decide según el estado de cada una, como la firma en campo.
+    /// </summary>
+    Task<IReadOnlyList<AcreditacionDocumentoPlataforma>> ObtenerPorDocumentoIdActualizadasAsync(Guid documentoId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// El próximo guardado comprueba que nadie ha cambiado esta acreditación desde que se leyó, aunque de ella no cambie
+    /// nada. Si otra persona la cambió, el guardado entero falla por concurrencia.
+    /// </summary>
+    void ExigirMismaVersionAlGuardar(AcreditacionDocumentoPlataforma acreditacion);
+
+    /// <summary>
     /// Las acreditaciones del Documento agregadas en esta unidad de trabajo y todavía sin guardar: las que el acto en
     /// curso acaba de hacer nacer. Las ya guardadas no salen, aunque estén rastreadas.
     /// </summary>
