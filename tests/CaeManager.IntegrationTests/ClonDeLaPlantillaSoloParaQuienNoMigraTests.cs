@@ -25,6 +25,12 @@ namespace CaeManager.IntegrationTests;
 /// migrador o cree la base. El arnés de arranque pide un clon desde cualquier carpeta,
 /// salvo con <c>baseSinMigrar: true</c>, y le alcanza la misma comprobación.
 /// </para>
+///
+/// <para>
+/// El test de una migración que parte de todo aplicado lo dice al pedir la base: <c>CadenaConexionDeClonQueSeDeshace</c>,
+/// <c>CadenaConexionDeClonAnteriorA</c> o <c>CadenaConexionDeClonDeshechaHasta</c>. Quien necesite partir de cero no las usa,
+/// y por eso cada fichero que entra por ellas está en <see cref="PartenDeTodoAplicado"/>.
+/// </para>
 /// </summary>
 public partial class ClonDeLaPlantillaSoloParaQuienNoMigraTests
 {
@@ -42,6 +48,35 @@ public partial class ClonDeLaPlantillaSoloParaQuienNoMigraTests
     /// migración misma aunque no manejen el migrador: piden base sin crear.
     /// </summary>
     private static readonly string[] MigranComoObjetoDeLaPrueba = ["MigracionesTests.cs"];
+
+    [GeneratedRegex(@"\bCadenaConexionDeClon(QueSeDeshace|AnteriorA|DeshechaHasta)\(")]
+    private static partial Regex PideClonQueSeDeshace();
+
+    /// <summary>
+    /// Los ficheros que manejan el migrador sobre un clon, a propósito: antes migraban hasta el final como primer paso. Añadir
+    /// uno exige comprobar que lo que prueba no es migrar desde una base vacía.
+    /// </summary>
+    private static readonly string[] PartenDeTodoAplicado =
+    [
+        "Inbound/Requisitos/RequisitosOla1BajoRuntimeTests.cs",
+        "Migraciones/AnadeBusquedaSinAcentosEnListadosTests.cs",
+        "Migraciones/AnadeContactoContratoAccesoTests.cs",
+        "Migraciones/AnadePrincipalALasCarterasTests.cs",
+        "Migraciones/AnadeSustitucionDeDocumentosTests.cs",
+        "Migraciones/AvantaPrevencionRenombraValoraTests.cs",
+        "Migraciones/ConvierteCarterasPorClienteATenantEnteroTests.cs",
+        "Migraciones/FotoDelTrabajadorEnLaAsignacionAVisitaTests.cs",
+        "Migraciones/RetiraRepartoPorClienteDeLasCarterasTests.cs",
+        "Migraciones/RevisaCatalogoTiposDocumentoGruposYArchivadoTests.cs",
+        "Migraciones/TransicionLineaBaseCompactadaTests.cs",
+        "PlantillaMigradaDePruebasTests.cs",
+    ];
+
+    [Fact]
+    public void Solo_los_ficheros_declarados_manejan_el_migrador_sobre_un_clon() =>
+        FicherosDeLaSuite().Where(f => PideClonQueSeDeshace().IsMatch(f.Texto)).Select(f => f.Ruta)
+            .Should().BeEquivalentTo(PartenDeTodoAplicado,
+                "un test que prueba a migrar desde cero no puede partir de una base ya migrada");
 
     [Theory]
     [InlineData(@"C:\repo\tests\CaeManager.IntegrationTests\Arranque\ArnesDeArranqueRuntime.cs", true)]
@@ -105,6 +140,9 @@ public partial class ClonDeLaPlantillaSoloParaQuienNoMigraTests
             .Concat(quePidenClonSiempre)
             .Where(f => MigraElMismo().IsMatch(f.Texto)
                         || MigranComoObjetoDeLaPrueba.Contains(f.Ruta, StringComparer.Ordinal))
+            // Quien prueba la migración desde cero tampoco entra por las puertas que parten de todo aplicado.
+            .Concat(ficheros.Where(f => MigranComoObjetoDeLaPrueba.Contains(f.Ruta, StringComparer.Ordinal)
+                                        && f.Texto.Contains("CadenaConexionDeClon", StringComparison.Ordinal)))
             .Select(f => f.Ruta)
             .Distinct()
             .ToList();
