@@ -176,6 +176,16 @@ public partial class ComunicacionesGen2Tests
         cut.Markup.Should().NotContain("No se ha podido actualizar la lista");
     }
 
+    [Fact]
+    public void Un_estado_que_no_existe_en_la_URL_no_tumba_la_pagina()
+    {
+        var escenario = EscenarioConFilas(3);
+
+        var (cut, _) = Renderizar(escenario, "comunicaciones?estado=no-existe");
+
+        cut.WaitForAssertion(() => AsuntosVisibles(cut).Should().HaveCount(3));
+    }
+
     private static MensajeDetalleDto MensajeDe(DireccionMensaje direccion, int minutos, bool automatico) =>
         new(Guid.NewGuid(), direccion, CanalConversacion.Correo, "carmen.ruiz@refrielectric.es", "<p>Texto</p>",
             DateTime.UtcNow.AddMinutes(minutos), [], null, [], EsAutomatico: automatico);

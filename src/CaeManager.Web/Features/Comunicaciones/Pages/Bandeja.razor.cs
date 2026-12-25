@@ -1745,7 +1745,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
         return new ObtenerConversacionesQuery(
             Intencion: Enum.TryParse<IntencionCae>(_intencionFiltro, out var intencion) ? intencion : null,
-            Estado: string.IsNullOrEmpty(_estadoFiltro) ? null : Enum.Parse<EstadoConversacion>(_estadoFiltro),
+            // Llega de la URL sin validar: un valor que no es un estado no filtra (la consulta se construye fuera del try).
+            Estado: Enum.TryParse<EstadoConversacion>(_estadoFiltro, out var estado) ? estado : null,
             Anio: anio,
             Mes: mes,
             ClienteId: Guid.TryParse(_clienteIdFiltro, out var clienteId) ? clienteId : null,
