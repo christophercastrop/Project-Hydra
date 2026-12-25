@@ -18,5 +18,22 @@ public class ProyectoTecnicoRepository(CaeManagerDbContext dbContext) : IProyect
             pt => pt.ProyectoId == proyectoId && pt.TrabajadorId == trabajadorId && pt.FechaBaja == null,
             cancellationToken);
 
+    // Releídos (ListarActualesAsync): en Blazor Server el contexto vive lo que el circuito, y quien cierra o reabre pudo
+    // tener rastreado al técnico con la baja o el alta de antes de que otra persona lo cambiara.
+    public async Task<IReadOnlyList<ProyectoTecnico>> ObtenerActivosDeProyectoAsync(
+        Guid proyectoId, CancellationToken cancellationToken = default) =>
+        await dbContext.ListarActualesAsync(
+            dbContext.ProyectosTecnicos, pt => pt.ProyectoId == proyectoId && pt.FechaBaja == null, cancellationToken);
+
+    public async Task<IReadOnlyList<ProyectoTecnico>> ObtenerDadosDeBajaPorCierreAsync(
+        Guid proyectoId, CancellationToken cancellationToken = default) =>
+        await dbContext.ListarActualesAsync(
+            dbContext.ProyectosTecnicos.Where(pt =>
+                dbContext.Trabajadores.Any(t => t.Id == pt.TrabajadorId)
+                && !dbContext.ProyectosTecnicos.Any(otro =>
+                    otro.ProyectoId == pt.ProyectoId && otro.TrabajadorId == pt.TrabajadorId && otro.FechaBaja == null)),
+            pt => pt.ProyectoId == proyectoId && pt.MotivoBaja == MotivoBajaProyectoTecnico.CierreDelProyecto,
+            cancellationToken);
+
     public void Agregar(ProyectoTecnico proyectoTecnico) => dbContext.ProyectosTecnicos.Add(proyectoTecnico);
 }

@@ -1118,6 +1118,8 @@ public static class DatosPruebaSeeder
                 var tecnico = new ProyectoTecnico(proyecto.Id, tecnicos[j].Id, alta);
                 if (j == 1)
                     tecnico.DarDeBaja(alta.AddDays(aleatorio.Next(10, 30)));
+                if (proyecto.FechaCierreReal is { } cierre)
+                    tecnico.DarDeBajaPorCierre(cierre, MotivoBajaProyectoTecnico.CierreDelProyecto);
                 dbContext.ProyectosTecnicos.Add(tecnico);
             }
         }

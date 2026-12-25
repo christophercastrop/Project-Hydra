@@ -13,4 +13,10 @@ public enum MotivoBajaProyectoTecnico
 
     /// <summary>El Sistema lo dio de baja al cerrar el evento terminado (CierreEventosTerminadosHostedService).</summary>
     FinDelEvento = 2,
+
+    /// <summary>
+    /// Baja que acompaña al cierre a mano de una obra o un evento (CerrarProyectoCommand). Es la única que se deshace al
+    /// reabrir el Proyecto (ReabrirProyectoCommand).
+    /// </summary>
+    CierreDelProyecto = 3,
 }

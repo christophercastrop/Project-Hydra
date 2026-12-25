@@ -63,6 +63,16 @@ public class ProyectoTecnico : EntidadConTenant, IVersionable
         MotivoBaja = motivo;
     }
 
+    /// <summary>
+    /// Baja que acompaña al cierre de su Proyecto, a mano o automático: en la fecha de cierre, o en su propia alta si entró
+    /// después, porque una baja no puede ser anterior al alta. Una baja anterior no se reescribe.
+    /// </summary>
+    public void DarDeBajaPorCierre(DateOnly fechaCierre, MotivoBajaProyectoTecnico motivo)
+    {
+        if (!EstaActivo) return;
+        DarDeBaja(fechaCierre < FechaAlta ? FechaAlta : fechaCierre, motivo);
+    }
+
     public void ReactivarAlta()
     {
         FechaBaja = null;

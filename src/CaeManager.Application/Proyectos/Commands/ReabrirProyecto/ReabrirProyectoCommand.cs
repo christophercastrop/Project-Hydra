@@ -15,7 +15,9 @@ namespace CaeManager.Application.Proyectos.Commands.ReabrirProyecto;
 /// evento terminado (decisión 2026-10-16), pero solo si su fecha de fin prevista queda en hoy o después: con la fecha
 /// pasada el proceso programado lo volvería a cerrar, así que se rechaza con <c>Proyecto.EventoFinPasado</c>. La nueva
 /// fecha de fin llega en <see cref="NuevaFechaFinPrevista"/> (solo eventos; el diálogo de «Reabrir» la pide cuando la de
-/// fin ya pasó) y se guarda en el mismo paso. Los participantes que el cierre dio de baja no se reactivan solos. Queda
+/// fin ya pasó) y se guarda en el mismo paso. Los técnicos que dio de baja el cierre a mano vuelven a estar activos
+/// con su alta de siempre, para que corregir una fecha de cierre equivocada no los deje de baja en ella; los participantes
+/// que dio de baja el cierre automático de un evento no se reactivan solos, y una baja hecha a mano tampoco. Queda
 /// auditado como cualquier escritura (interceptor de auditoría, actor = la persona).
 /// </summary>
 [AreaDelEncargo("Proyectos")]
@@ -29,7 +31,8 @@ public class ReabrirProyectoCommandValidator : AbstractValidator<ReabrirProyecto
     }
 }
 
-public class ReabrirProyectoCommandHandler(IProyectoRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork)
+public class ReabrirProyectoCommandHandler(
+    IProyectoRepository repositorio, IProyectoTecnicoRepository tecnicos, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork)
     : IRequestHandler<ReabrirProyectoCommand, Result>
 {
     public async Task<Result> Handle(ReabrirProyectoCommand request, CancellationToken cancellationToken)
@@ -58,6 +61,9 @@ public class ReabrirProyectoCommandHandler(IProyectoRepository repositorio, IAlc
                 "La fecha de fin de este evento ya pasó y se volvería a cerrar solo. Indica una fecha de fin de hoy o posterior para reabrirlo."));
 
         proyecto.Reabrir(hoy, request.NuevaFechaFinPrevista);
+
+        foreach (var tecnico in await tecnicos.ObtenerDadosDeBajaPorCierreAsync(proyecto.Id, cancellationToken))
+            tecnico.ReactivarAlta();
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

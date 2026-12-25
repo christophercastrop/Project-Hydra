@@ -13,5 +13,13 @@ public class ProyectoTecnicoRepositorioFalso : IProyectoTecnicoRepository
         Task.FromResult(ProyectosTecnicos.Any(pt =>
             pt.ProyectoId == proyectoId && pt.TrabajadorId == trabajadorId && pt.EstaActivo));
 
+    public Task<IReadOnlyList<ProyectoTecnico>> ObtenerActivosDeProyectoAsync(Guid proyectoId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<ProyectoTecnico>>(
+            ProyectosTecnicos.Where(pt => pt.ProyectoId == proyectoId && pt.EstaActivo).ToList());
+
+    public Task<IReadOnlyList<ProyectoTecnico>> ObtenerDadosDeBajaPorCierreAsync(Guid proyectoId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<ProyectoTecnico>>(ProyectosTecnicos
+            .Where(pt => pt.ProyectoId == proyectoId && pt.MotivoBaja == MotivoBajaProyectoTecnico.CierreDelProyecto).ToList());
+
     public void Agregar(ProyectoTecnico proyectoTecnico) => ProyectosTecnicos.Add(proyectoTecnico);
 }
