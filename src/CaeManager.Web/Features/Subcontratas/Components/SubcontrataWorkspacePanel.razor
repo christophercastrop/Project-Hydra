@@ -383,11 +383,11 @@ else
                 break;
 
             case "documentacion":
-                @* El modelo no asocia Documentos a una Subcontrata. Lo que sí existe son las
-                   incidencias de sus trabajadores, las mismas que la fila del listado cuenta en
-                   «Vencidos» y «Próximos»: vencidas primero —faltantes incluidas— y después las
-                   próximas. Sin incidencias queda el aviso de siempre; si no se pudieron leer,
-                   se dice: callarlo se leería como «no hay nada vencido». *@
+                @* Esta pestaña lista las incidencias de sus trabajadores, las mismas que la fila del
+                   listado cuenta en «Vencidos» y «Por vencer»: vencidas primero —faltantes incluidas—
+                   y después las que están por vencer. Sin incidencias, el vacío dice dónde mirar según el nivel
+                   de servicio: a una Gestionada su ficha 360 le lista además documentación propia.
+                   Si no se pudieron leer, se dice: callarlo se leería como «no hay nada vencido». *@
                 @if (Incidencias.Count > 0)
                 {
 <ul class="lista-incidencias-subcontrata-360" aria-label="@Textos["AriaListaIncidencias"]">
@@ -413,7 +413,9 @@ else
                 }
                 else
                 {
-                    <EstadoVacio Titulo="@Textos["DocumentacionNoModeladaTitulo"]" Descripcion="@Textos["DocumentacionNoModeladaDescripcion"]">
+                    var gestionada = _detalle.NivelServicio == NivelServicioSubcontrata.Gestionada;
+                    <EstadoVacio Titulo="@Textos[gestionada ? "DocumentacionGestionadaTitulo" : "DocumentacionNoModeladaTitulo"]"
+                                 Descripcion="@Textos[gestionada ? "DocumentacionGestionadaDescripcion" : "DocumentacionNoModeladaDescripcion"]">
                         <Accion>
                             <Boton Variante="VarianteBoton.Secundario" OnClick='() => PestanaActivaChanged.InvokeAsync("trabajadores")'>@Textos["BotonVerSusTrabajadores"]</Boton>
                         </Accion>

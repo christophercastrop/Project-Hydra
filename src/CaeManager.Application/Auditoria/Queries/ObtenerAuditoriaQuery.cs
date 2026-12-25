@@ -8,6 +8,7 @@ using CaeManager.Application.Proyectos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Application.Vehiculos;
+using CaeManager.Domain.Auditoria;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -67,6 +68,11 @@ public record ObtenerAuditoriaQuery(
 /// acción solo al simulado (contrato de lenguaje). Nulo en las filas anteriores a esa columna y en los guardados sin
 /// identidad resuelta.
 /// </param>
+/// <param name="PorClienteEmpresarial">
+/// El cambio lo hizo un Tenant TCE sobre datos de este Tenant TEC (<c>app_inbound_tce_alta_trabajador</c> y
+/// <c>app_inbound_tce_corregir_trabajador</c>). La fila no guarda la persona (P-4), así que <see cref="UsuarioId"/> es nulo
+/// sin que lo hiciera el sistema: quien la muestra dice «Cliente empresarial» y no «Sistema».
+/// </param>
 public record RegistroAuditoriaListaDto(
     Guid Id,
     string EntidadTipo,
@@ -77,7 +83,8 @@ public record RegistroAuditoriaListaDto(
     bool PuedeRestaurar,
     bool TieneArchivoAnterior,
     Guid? RolId = null,
-    Guid? ActorRealUsuarioId = null)
+    Guid? ActorRealUsuarioId = null,
+    bool PorClienteEmpresarial = false)
 {
     /// <summary>
     /// Hubo un Usuario simulado: el autor efectivo (<see cref="UsuarioId"/>) y quien estaba detrás del teclado son personas
@@ -126,6 +133,14 @@ public class ObtenerAuditoriaQueryHandler(
     // puede ofrecer una restauración real (H1, Project-Hydra-Negocio/tecnico/docs/ux-audit/14-administracion.md).
     private static readonly HashSet<string> EntidadesRestaurables =
         ["Cliente", "Empresa", "Centro", "Trabajador", "Documento", "Vehiculo", "Proyecto", "Gestion"];
+
+    // Las cuatro acciones que la base registra en el Tenant TEC, sin usuario, cuando escribe un Tenant TCE. La acción sola no
+    // basta: hace falta además que la fila nombre al Tenant TCE.
+    private static readonly string[] AccionesDelClienteEmpresarial =
+    [
+        RegistroAuditoria.AccionAltaPorCliente, RegistroAuditoria.AccionCorreccionPorCliente,
+        RegistroAuditoria.AccionTrabajadorNoGuardado, RegistroAuditoria.AccionAsignacionConfirmada,
+    ];
 
     // AuditoriaInterceptor.SerializarValores escribe "RoleId" tal cual (nombre
     // de propiedad del CLR de IdentityUserRole<Guid>) — ver su comentario
@@ -217,7 +232,10 @@ public class ObtenerAuditoriaQueryHandler(
                 // null, así que el resto de filas nunca paga el coste de leer
                 // su columna JSON, que es justo lo que evita el resto de este
                 // método.
-                JsonRolDeUsuario = r.EntidadTipo == "RolDeUsuario" ? (r.DatosDespues ?? r.DatosAntes) : null
+                JsonRolDeUsuario = r.EntidadTipo == "RolDeUsuario" ? (r.DatosDespues ?? r.DatosAntes) : null,
+                PorClienteEmpresarial =
+                    r.UsuarioId == null && AccionesDelClienteEmpresarial.Contains(r.Accion)
+                    && r.DatosDespues != null && r.DatosDespues.Contains("\"TenantTceId\":")
             })
             .ToListAsync(cancellationToken);
 
@@ -246,7 +264,8 @@ public class ObtenerAuditoriaQueryHandler(
                     && idsEliminados.Contains(r.EntidadId),
                 r.TieneArchivoAnteriorCandidato,
                 ExtraerRolId(r.JsonRolDeUsuario),
-                r.ActorRealUsuarioId))
+                r.ActorRealUsuarioId,
+                r.PorClienteEmpresarial))
             .ToList();
 
         return new ResultadoPaginado<RegistroAuditoriaListaDto>(elementos, total, request.Pagina, request.TamanoPagina);

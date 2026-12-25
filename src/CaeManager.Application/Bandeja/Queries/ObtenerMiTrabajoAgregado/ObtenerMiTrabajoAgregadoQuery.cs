@@ -312,7 +312,7 @@ public class ObtenerMiTrabajoAgregadoQueryHandler(
         var fusionados = ObtenerBandejaGestorQueryHandler.Fusionar(
                 alertas, revisiones, requisitos, visitasUrgentes, sugerenciasVisita, detecciones, pendientesPlataforma,
                 hoy, parametros.HorasAvisoVisita, parametros.HorasCriticasVisita)
-            .Concat(MapearVencidasEnPlataforma(pendientesPlataforma, alertas))
+            .Concat(MapearVencidasEnPlataforma(pendientesPlataforma, alertas, hoy))
             .ToList();
         var proximosSinEmpresa = MapearProximos(alertas);
         var seguimientoSinEmpresa = MapearSeguimiento(pendientesPlataforma);
@@ -456,14 +456,16 @@ public class ObtenerMiTrabajoAgregadoQueryHandler(
     /// Se deduplica con el vencimiento documental: si el mismo Documento ya
     /// está <see cref="EstadoDocumento.Vencido"/> en TALVEG, la cola ya trae ese
     /// bloqueo, y la acción es renovar el documento, lo que además devuelve sus
-    /// acreditaciones a pendiente de subir.
+    /// acreditaciones a pendiente de subir. Solo cuenta el vencimiento propio del Documento: si lo que lo adelanta es la
+    /// periodicidad de un Centro de Trabajo, en los demás sigue valiendo y su vencida en plataforma no puede desaparecer.
     /// </para>
     /// </summary>
     public static List<ItemBandejaDto> MapearVencidasEnPlataforma(
-        IReadOnlyList<ProveedorAcreditacionesDto> acreditaciones, IReadOnlyList<AlertaDto> alertas)
+        IReadOnlyList<ProveedorAcreditacionesDto> acreditaciones, IReadOnlyList<AlertaDto> alertas, DateOnly hoy)
     {
         var documentosVencidos = alertas
             .Where(a => a.Estado == EstadoDocumento.Vencido && a.DocumentoId is not null)
+            .Where(a => a.Adelanto is null || a.Adelanto.FechaDelDocumento < hoy)
             .Select(a => a.DocumentoId!.Value)
             .ToHashSet();
 
@@ -510,7 +512,8 @@ public class ObtenerMiTrabajoAgregadoQueryHandler(
             ClienteNombre: a.ClienteNombre,
             EmpresaId: a.EmpresaId,
             EmpresaNombre: a.EmpresaNombre,
-            TrabajadorNombre: a.TrabajadorId is null ? null : a.TrabajadorNombre))
+            TrabajadorNombre: a.TrabajadorId is null ? null : a.TrabajadorNombre,
+            Adelanto: a.Adelanto))
         .ToList();
 
     /// <summary>Mismo mapeo de campos que la rama "plataformas" de <see cref="ObtenerBandejaGestorQueryHandler.Fusionar"/>, restringido a <see cref="EstadoAcreditacion.Subida"/> (la única que esa rama descarta).</summary>

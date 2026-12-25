@@ -44,9 +44,10 @@ namespace CaeManager.Application.Inbound.CredencialesAcceso.Commands.RotarClaveF
 /// </para>
 ///
 /// <para>
-/// <b>Efecto.</b> Ordinaria: la clave nueva queda activa y la anterior verifica 30 días después de la última fecha máxima
-/// que firmó (<see cref="ConservacionClaveFirmaCredencial"/>). Emergencia: todas las anteriores dejan de verificar al
-/// momento y hay que volver a descargar todos los carnés (plan AF-03, § 4).
+/// <b>Efecto.</b> Ordinaria: la clave nueva queda activa y la anterior sigue verificando hasta que caducan los carnés que firmó,
+/// que valen hasta un año, y 30 días más para las salidas (<see cref="ConservacionClaveFirmaCredencial"/>): no corta ninguno.
+/// Para cortar al momento está la de emergencia: todas las anteriores dejan de verificar y hay que volver a descargar todos los
+/// carnés (plan AF-03, § 4).
 /// </para>
 /// </summary>
 /// <param name="Emergencia"><c>true</c> para retirar todas las claves al momento (clave comprometida).</param>

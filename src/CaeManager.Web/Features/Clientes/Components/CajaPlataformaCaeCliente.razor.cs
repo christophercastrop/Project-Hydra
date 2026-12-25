@@ -344,9 +344,11 @@ public partial class CajaPlataformaCaeCliente : IDisposable
         try
         {
             var empresaId = _accesoEnEdicion.EmpresaId;
-            // El usuario va tal cual: vacío lo quita (null lo conservaría). La contraseña vacía conserva la guardada.
+            // El usuario solo viaja si difiere del que se cargó al abrir: null es «no tocar» y vacío lo quita.
+            // La contraseña vacía conserva la guardada.
+            var usuario = _bUsuario == (_accesoEnEdicion.Usuario ?? string.Empty) ? null : _bUsuario;
             var resultado = await Mediator.Send(
-                new GuardarAccesoPlataformaCaeCommand(ClienteEmpresarialId, empresaId, _bUsuario, NuloSiVacio(_bContrasena)), _ciclo.Token);
+                new GuardarAccesoPlataformaCaeCommand(ClienteEmpresarialId, empresaId, usuario, NuloSiVacio(_bContrasena)), _ciclo.Token);
             if (resultado.EsFallido)
             {
                 _errorModal = resultado.Error.Mensaje;

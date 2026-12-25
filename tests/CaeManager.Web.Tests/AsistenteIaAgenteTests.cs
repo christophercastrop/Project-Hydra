@@ -1025,7 +1025,9 @@ public class AsistenteIaAgenteTests : BunitContext
         GuionDeAgente(PlanConfirmable());
         var panel = Abrir();
         Enviar(panel, "reclama la documentación a Montajes Ebro");
-        JSInterop.VerifyFocusAsyncInvoke(1);
+        var foco = JSInterop.Invocations["enfocarSiEstaLibre"].Where(i => Equals(i.Arguments[1], true)).Should().ContainSingle().Subject;
+        foco.Arguments[0].Should().BeOfType<Microsoft.AspNetCore.Components.ElementReference>().Which.Id
+            .Should().Be(panel.Find(".plan-acciones .plan-confirmar").GetAttribute("blazor:elementreference"), "el foco del plan va a Confirmar");
 
         var servicio = Services.GetRequiredService<AsistenteIaService>();
         panel.InvokeAsync(servicio.Plegar);
@@ -1033,6 +1035,6 @@ public class AsistenteIaAgenteTests : BunitContext
         panel.InvokeAsync(servicio.Abrir);
         panel.WaitForAssertion(() => panel.FindAll(".plan").Should().ContainSingle());
 
-        JSInterop.VerifyFocusAsyncInvoke(1);
+        JSInterop.Invocations["enfocarSiEstaLibre"].Count(i => Equals(i.Arguments[1], true)).Should().Be(1);
     }
 }

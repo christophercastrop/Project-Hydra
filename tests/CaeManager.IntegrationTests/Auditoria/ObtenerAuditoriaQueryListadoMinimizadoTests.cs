@@ -196,6 +196,21 @@ public class ObtenerAuditoriaQueryListadoMinimizadoTests : IAsyncLifetime
         fila.TieneArchivoAnterior.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(RegistroAuditoria.AccionAltaPorCliente, """{"TenantTceId":"x"}""", false, true)]
+    [InlineData(RegistroAuditoria.AccionAltaPorCliente, """{"Nombre":"x"}""", false, false)]
+    [InlineData(RegistroAuditoria.AccionAltaPorCliente, """{"TenantTceId":"x"}""", true, false)]
+    [InlineData("Modificado", """{"TenantTceId":"x"}""", false, false)]
+    public async Task Solo_una_accion_del_Cliente_empresarial_sin_usuario_se_le_atribuye(
+        string accion, string despues, bool conUsuario, bool esperado)
+    {
+        var trabajadorId = Guid.NewGuid();
+        await InsertarRegistroAsync(new RegistroAuditoria("Trabajador", trabajadorId, accion, datosAntes: null, datosDespues: despues,
+            usuarioId: conUsuario ? Guid.NewGuid() : null, tipoActor: TipoActorAuditoria.Desconocido));
+
+        (await ObtenerFilaAsync(trabajadorId)).PorClienteEmpresarial.Should().Be(esperado);
+    }
+
     private async Task InsertarRegistroAsync(RegistroAuditoria registro)
     {
         await using var contexto = CrearContexto(_tenant);

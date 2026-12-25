@@ -10,12 +10,11 @@ namespace CaeManager.Domain.Tenants;
 /// 2026-10-08, punto 7). Se dice «el Operador CAE externo administra el Tenant
 /// propietario <i>por encargo</i>», nunca «es su administrador».
 ///
-/// <b>El encargo no concede acceso.</b> Sube el techo del rol efectivo de las
-/// personas del Operador CAE externo dentro de ese Tenant propietario, y solo de
-/// las que ya tienen una <see cref="AsignacionCartera"/> vigente bajo la
-/// <see cref="AsignacionOperacion"/> a la que se liga: sin cartera no hay rol,
-/// haya o no encargo. Tampoco cambia la propiedad de los datos, ni se deduce de
-/// quién paga.
+/// <b>El encargo deja constancia y no da ni quita permisos</b> (decisión de
+/// Chris, 2026-10-20). Quien opera el Tenant propietario por la
+/// <see cref="AsignacionOperacion"/> a la que se liga entra con su perfil de
+/// origen, con encargo o sin él. Tampoco cambia la propiedad de los datos, ni
+/// se deduce de quién paga.
 ///
 /// <b>Solo añade (append-only).</b> Ningún método cambia el Tenant propietario,
 /// el Operador CAE, la operación, la cláusula, la versión del texto ni la
@@ -26,8 +25,8 @@ namespace CaeManager.Domain.Tenants;
 /// Es un catálogo, no una <see cref="EntidadConTenant"/>, por la misma razón que
 /// <see cref="AsignacionResponsabilidad"/>: cruza dos Tenants. Pertenece al
 /// Tenant propietario —lo registra y lo retira él o la plataforma—, y el
-/// Operador CAE externo solo lo lee para calcular su techo. La base de datos lo
-/// acota con la política <c>posicion_en_el_encargo</c>.
+/// Operador CAE externo no lo registra ni obtiene de él ningún permiso. La base
+/// de datos lo acota con la política <c>posicion_en_el_encargo</c>.
 /// </summary>
 public class EncargoAdministracion : Entity, IVersionable
 {
@@ -40,7 +39,7 @@ public class EncargoAdministracion : Entity, IVersionable
     /// a cada fila: si el texto cambia, las filas anteriores siguen diciendo cuál
     /// leyó quien las registró.
     /// </summary>
-    public const string VersionTextoVigente = "2026-10-09";
+    public const string VersionTextoVigente = "2026-12-24";
 
     /// <summary>El Tenant propietario que encarga su administración.</summary>
     public Guid PropietarioTenantId { get; private set; }
@@ -176,9 +175,9 @@ public class EncargoAdministracion : Entity, IVersionable
     }
 
     /// <summary>
-    /// Sin retirar y dentro de su vigencia <c>[desde, hasta)</c>. Que además
-    /// surta efecto exige que la operación y la cartera sigan vigentes: eso lo
-    /// comprueba quien calcula el techo, con el predicado único de cartera.
+    /// Sin retirar y dentro de su vigencia <c>[desde, hasta)</c>. Dice si la
+    /// constancia sigue en pie, no quién tiene acceso: el encargo no da ni quita
+    /// permisos.
     /// </summary>
     public bool EstaVigente(DateTime ahora) =>
         RetiradoEnUtc is null

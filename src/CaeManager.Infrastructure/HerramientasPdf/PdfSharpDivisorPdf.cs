@@ -134,6 +134,8 @@ public sealed class PdfSharpDivisorPdf(ILogger<PdfSharpDivisorPdf> logger)
             if (paginaInicial < 1 || paginaFinal < paginaInicial || paginaFinal > documento.PageCount)
                 return Result.Fallo<byte[]>(Error.Crear(ErroresDivisorPdf.RangoInvalido, "Las páginas no están en el PDF."));
 
+            // Un tramo no conserva la firma, y sin esto el recuadro de una firma visible arrastraría su valor ya roto.
+            PdfSharpUnidorPdf.QuitarValoresDeFirma(documento);
             using var tramo = new PdfDocument();
             for (var indice = paginaInicial - 1; indice < paginaFinal; indice++)
                 tramo.AddPage(documento.Pages[indice]);

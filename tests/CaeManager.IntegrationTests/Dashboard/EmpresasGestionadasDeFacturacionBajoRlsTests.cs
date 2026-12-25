@@ -171,9 +171,9 @@ public class EmpresasGestionadasDeFacturacionBajoRlsTests : IAsyncLifetime
     {
         await using var scope = _arnes.Servicios.CreateAsyncScope();
         var contexto = scope.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
-        var handler = new FijarTarifaOperadorCaeCommandHandler(_sesion, contexto, contexto, contexto, TimeProvider.System, CaeManager.IntegrationTests.OutboundTenantTecAbierto.Instancia);
+        var handler = new FijarTarifasOperadorCaeCommandHandler(_sesion, contexto, contexto, contexto, TimeProvider.System, CaeManager.IntegrationTests.OutboundTenantTecAbierto.Instancia);
         return await handler.Handle(
-            new FijarTarifaOperadorCaeCommand(empresa, ConceptoTarifaOperadorCae.CentroNuevo, 50m, "EUR", true), CancellationToken.None);
+            new FijarTarifasOperadorCaeCommand(empresa, "EUR", [new(ConceptoTarifaOperadorCae.CentroNuevo, 50m, true)]), CancellationToken.None);
     }
 
     /// <summary>Las Asignaciones de Operación que entrega la base al Tenant dado, con el filtro global desactivado.</summary>

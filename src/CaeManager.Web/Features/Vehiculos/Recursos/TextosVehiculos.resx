@@ -85,7 +85,7 @@
     <value>Quitar los filtros</value>
   </data>
   <data name="VacioTitulo" xml:space="preserve">
-    <value>Aún no hay vehículos</value>
+    <value>Todavía no hay vehículos</value>
   </data>
   <data name="VacioDescripcion" xml:space="preserve">
     <value>Crea el primero para empezar a gestionar su documentación.</value>

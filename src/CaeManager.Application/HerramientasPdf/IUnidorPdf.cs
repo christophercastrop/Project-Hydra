@@ -21,6 +21,12 @@ public static class LimitesUnionPdf
     /// <summary>Páginas del PDF unido.</summary>
     public const int MaximoPaginasTotales = 500;
 
+    /// <summary>
+    /// Páginas de un archivo que se firma en campo: las que admite la subida y las que abre el estampado. No es el tope de
+    /// una unión, que es menor.
+    /// </summary>
+    public const int MaximoPaginasFirmaEnCampo = 2000;
+
     /// <summary>Un PDF unido tiene al menos dos de origen: con uno no hay nada que unir.</summary>
     public const int MinimoFicheros = 2;
 
@@ -61,6 +67,9 @@ public static class ErroresUnirPdf
 
     /// <summary>El PDF declara más objetos o más estructura comprimida de la que se analiza sin riesgo.</summary>
     public const string DemasiadoComplejo = "UnirPdf.DemasiadoComplejo";
+
+    /// <summary>El análisis agotó su tiempo. Solo lo distingue la inspección previa a la firma en campo; en Unir es <see cref="DemasiadoComplejo"/>.</summary>
+    public const string TiempoAgotado = "UnirPdf.TiempoAgotado";
     public const string DocumentoNoDisponible = "UnirPdf.DocumentoNoDisponible";
     public const string ArchivoNoDisponible = "UnirPdf.ArchivoNoDisponible";
 
@@ -103,6 +112,13 @@ public interface IUnidorPdf
 {
     /// <summary>Abre el PDF solo para contar páginas y detectar la firma; no devuelve nada que lo reproduzca.</summary>
     Task<Result<InfoPdfParaUnir>> InspeccionarAsync(byte[] contenidoPdf, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// La misma inspección para un archivo que se va a firmar en campo: admite
+    /// <see cref="LimitesUnionPdf.MaximoPaginasFirmaEnCampo"/> páginas y distingue el plazo agotado
+    /// (<see cref="ErroresUnirPdf.TiempoAgotado"/>) de un PDF demasiado complejo.
+    /// </summary>
+    Task<Result<InfoPdfParaUnir>> InspeccionarParaFirmarAsync(byte[] contenidoPdf, CancellationToken cancellationToken);
 
     /// <summary>Une los PDF en el orden recibido en uno nuevo: las páginas se copian, la firma electrónica no se conserva.</summary>
     Task<Result<PdfUnido>> UnirAsync(IReadOnlyList<byte[]> pdfs, CancellationToken cancellationToken);

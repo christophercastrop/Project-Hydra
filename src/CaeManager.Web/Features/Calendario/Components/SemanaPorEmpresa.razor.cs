@@ -33,7 +33,10 @@ public partial class SemanaPorEmpresa
     }
 
     private string NombreDia(DateOnly fecha) => $"{Textos[Dias[fecha.DayNumber - Lunes.DayNumber]]} {fecha.Day}";
-    private static int Bloqueantes(SemanaEmpresaDto empresa) => empresa.Documentos.Count(d => d.BloqueaAcceso);
+    // Un documento puede salir varios días (vence antes en algún Centro): los recuentos de la fila lo cuentan una vez.
+    private static int Distintos(SemanaEmpresaDto empresa) => empresa.Documentos.DistinctBy(d => d.DocumentoId).Count();
+    private static int Bloqueantes(SemanaEmpresaDto empresa) =>
+        empresa.Documentos.Where(d => d.BloqueaAcceso).DistinctBy(d => d.DocumentoId).Count();
     private static IReadOnlyList<DocumentoSemanaDto> DocumentosDelDia(SemanaEmpresaDto empresa, DateOnly fecha) =>
         empresa.Documentos.Where(d => d.Fecha == fecha).ToArray();
     private IEnumerable<CeldaSemana> Celdas(SemanaEmpresaDto empresa) =>
@@ -43,7 +46,7 @@ public partial class SemanaPorEmpresa
 
     // Solo lo que «Reclamar» puede pedir a los contactos de ESTA Empresa (ver DocumentoSemanaDto.Reclamable).
     private static IReadOnlyList<DocumentoSemanaDto> Reclamables(SemanaEmpresaDto empresa) =>
-        empresa.Documentos.Where(d => d.Reclamable).ToArray();
+        empresa.Documentos.Where(d => d.Reclamable).DistinctBy(d => d.DocumentoId).ToArray();
 
     // Una Empresa que solo emplea Trabajadores de subcontrata tiene su ficha en Subcontrata 360.
     private static string RutaFicha(SemanaEmpresaDto empresa) =>
@@ -60,7 +63,7 @@ public partial class SemanaPorEmpresa
 
     private IReadOnlyList<FilaDetalleDia> FilasDelDia => _empresa is { } empresa && _dia is { } dia
         ? DocumentosDelDia(empresa, dia).Select(d => new FilaDetalleDia(
-            d.DocumentoId, d.SujetoNombre, d.TipoDocumentoNombre, TextoEstado(d.Fecha), TonoEstado(d.Fecha), d.Reclamable)).ToArray()
+            d.DocumentoId, d.SujetoNombre, d.TipoDocumentoNombre, TextoEstado(d.Fecha), TonoEstado(d.Fecha), d.Reclamable, Adelanto: d.Adelanto)).ToArray()
         : [];
 
     // El estado de la fila sale de la fecha frente a hoy, igual que el color de la celda (EsVencido); no hay un segundo
@@ -81,7 +84,7 @@ public partial class SemanaPorEmpresa
     {
         if (_empresa is not { } empresa) return;
         // Solo lo reclamable: nunca se pasa al cajón un documento que no se puede pedir a esta Empresa.
-        var acotada = empresa with { Documentos = [.. empresa.Documentos.Where(d => d.Reclamable && documentoIds.Contains(d.DocumentoId))] };
+        var acotada = empresa with { Documentos = [.. Reclamables(empresa).Where(d => documentoIds.Contains(d.DocumentoId))] };
         _dia = null;
         if (acotada.Documentos.Count == 0) return;
         await OnReclamar.InvokeAsync(acotada);

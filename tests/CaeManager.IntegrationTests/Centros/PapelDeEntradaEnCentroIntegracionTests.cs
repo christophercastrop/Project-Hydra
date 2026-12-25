@@ -1,3 +1,4 @@
+using CaeManager.Application.Centros;
 using CaeManager.Application.Centros.Commands.EstablecerRelacionDeEntradaCentro;
 using CaeManager.Application.Centros.Queries;
 using CaeManager.Application.Centros.Queries.ObtenerCentroPorId;
@@ -98,6 +99,45 @@ public class PapelDeEntradaEnCentroIntegracionTests : IAsyncLifetime
         var gemelo = await PapelEnLaFichaAsync(sinAncla.CentroId, sinCarteraSobreX(sinAncla.CentroId, sinAncla.TitularId));
         conAncla.Should().Be(gemelo);
         conAncla.Should().Be(PapelDeEntradaDto.ContratistaPrincipal);
+    }
+
+    /// <summary>
+    /// De quién es un Centro, contra PostgreSQL y con el método que usa el generador de documentos: de su titular y de la
+    /// contratista principal mientras la arista sigue vigente; de nadie más.
+    /// </summary>
+    [Fact]
+    public async Task El_Centro_es_de_su_titular_y_de_la_contratista_principal_vigente()
+    {
+        var anclado = await SembrarAsync(_tenant);
+        var ajeno = await SembrarAsync(_tenant);
+        await using (var contexto = CrearContexto(_tenant))
+        {
+            var centro = await contexto.Centros.SingleAsync(c => c.Id == anclado.CentroId);
+            var relacion = await contexto.RelacionesEmpresariales.SingleAsync(r => r.Id == anclado.RelacionId);
+            centro.AnclarRelacionDeEntrada(relacion).EsExitoso.Should().BeTrue();
+            await contexto.SaveChangesAsync();
+        }
+
+        (await EsDeAsync(anclado.TitularId)).Should().BeTrue();
+        (await EsDeAsync(anclado.ContratistaPrincipalId)).Should().BeTrue();
+        (await EsDeAsync(ajeno.TitularId)).Should().BeFalse();
+        (await EsDeAsync(ajeno.ContratistaPrincipalId)).Should().BeFalse();
+
+        await using (var contexto = CrearContexto(_tenant))
+        {
+            (await contexto.RelacionesEmpresariales.SingleAsync(r => r.Id == anclado.RelacionId)).Cerrar(DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+
+        (await EsDeAsync(anclado.ContratistaPrincipalId)).Should().BeFalse("cerrada, la arista no da papel");
+
+        async Task<bool> EsDeAsync(Guid clienteEmpresarialId)
+        {
+            await using var contexto = CrearContexto(_tenant);
+            var centro = await contexto.Centros.SingleAsync(c => c.Id == anclado.CentroId);
+            return await centro.EsDelClienteEmpresarialAsync(
+                clienteEmpresarialId, contexto.Centros, contexto.RelacionesEmpresariales, CancellationToken.None);
+        }
     }
 
     /// <summary>

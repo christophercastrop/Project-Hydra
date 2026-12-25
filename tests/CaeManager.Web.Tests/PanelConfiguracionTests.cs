@@ -65,7 +65,7 @@ public class PanelConfiguracionTests : BunitContext
     [Fact]
     public void Con_papel_Inbound_no_ofrece_Usuarios_que_la_pantalla_denegaria() =>
         Apartados(Pintar("inbound/contratos", Roles.CoordinadorCae, new AdmisionDeDestinosTests.UsuarioInbound()))
-            .Should().Equal("configuracion-requisitos", "configuracion-contratos", "configuracion-centros", "configuracion-empresas-contratistas");
+            .Should().Equal("configuracion-requisitos", "configuracion-contratos", "configuracion-trabajadores", "configuracion-centros", "configuracion-empresas-contratistas");
 
     [Theory]
     [InlineData("clientes")]

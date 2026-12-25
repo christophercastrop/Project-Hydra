@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma.Queries.ObtenerConcesionesAprovisionamiento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Plataforma;
@@ -63,7 +64,7 @@ public partial class AbrirAprovisionamiento
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "No se pudo preparar la apertura de la sesión de aprovisionamiento.");
+            Logger.LogError("No se pudo preparar la apertura de la sesión de aprovisionamiento. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _errorCarga = true;
         }
         finally

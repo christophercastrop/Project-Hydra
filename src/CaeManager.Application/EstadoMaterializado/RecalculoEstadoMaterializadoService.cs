@@ -176,8 +176,8 @@ public sealed class RecalculoEstadoMaterializadoService(
     /// devuelve nada). Por encima de lo estrictamente afectado, nunca por debajo: una fila de más solo cuesta tiempo.
     /// <list type="bullet">
     /// <item>Centros: los raíz; los de la Empresa raíz (<c>Centro.EmpresaId</c>, cuyos documentos son causa del Centro); y
-    /// aquellos donde un Trabajador raíz o de una Empresa raíz tiene Asignación activa o participa en un evento sin
-    /// terminar.</item>
+    /// aquellos donde un Trabajador raíz o de una Empresa raíz tiene Asignación activa (el documento vencido de esa Empresa
+    /// también es causa del Centro) o participa en un evento sin terminar.</item>
     /// <item>Trabajadores: los raíz, y los de los Centros raíz (sus requisitos «bloquea el acceso» deciden su rojo).</item>
     /// <item>Empresas: las raíz, y las de los Trabajadores raíz o de los Centros raíz (dónde opera una Empresa decide qué
     /// requisitos la ponen en rojo). La de un Trabajador raíz se toma también de su ficha, no solo de sus Asignaciones

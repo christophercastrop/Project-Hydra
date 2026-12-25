@@ -5,6 +5,8 @@ using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.ContextoRls;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 namespace CaeManager.IntegrationTests;
 
 /// <summary>
@@ -152,6 +154,42 @@ internal static class BaseDatosPostgresDePruebas
     }
 
     /// <summary>
+    /// El mismo clon que <see cref="CadenaConexionDeClon"/>, para el test de una migración que empieza con todo aplicado y
+    /// después deshace y rehace pasos sobre esa base. Partir de cero no le aporta nada: su primer paso era migrar hasta el
+    /// final, que es lo que trae el clon.
+    /// </summary>
+    internal static string CadenaConexionDeClonQueSeDeshace() => CadenaConexionDeClon();
+
+    /// <summary>
+    /// Cadena de una base nueva como estaba justo antes de <paramref name="migracionDelCambio"/>: todo aplicado y deshecho
+    /// hasta la migración inmediatamente anterior. El test la siembra y aplica el cambio de verdad.
+    /// </summary>
+    internal static string CadenaConexionDeClonAnteriorA(string migracionDelCambio)
+    {
+        var migraciones = PlantillaMigradaDePruebas.MigracionesDelEnsamblado();
+        var indice = migraciones.IndexOf(migracionDelCambio);
+        if (indice < 1)
+            throw new InvalidOperationException($"«{migracionDelCambio}» no existe en el ensamblado o es la línea base.");
+
+        return CadenaConexionDeClonDeshechaHasta(migraciones[indice - 1]);
+    }
+
+    /// <summary>Cadena de una base nueva con todo aplicado y deshecho hasta <paramref name="migracion"/>, que queda aplicada.</summary>
+    internal static string CadenaConexionDeClonDeshechaHasta(string migracion)
+    {
+        // Primero la de la suite: la deshecha se construye con el cerrojo tomado y copia la otra en vez de migrar desde cero.
+        using (var conexion = new NpgsqlConnection(CadenaDeMantenimientoSinPool()))
+        {
+            conexion.Open();
+            PlantillaMigradaDePruebas.DeLaSuite.Asegurar(conexion);
+        }
+
+        var cadena = CadenaConexionDeBaseVacia();
+        PlantillaMigradaDePruebas.DeshechaHasta(migracion).Clonar(cadena);
+        return cadena;
+    }
+
+    /// <summary>
     /// Cadena de una base de nombre único que <b>todavía no existe</b>: la crea y
     /// la migra quien la pide. Para los tests en que migrar es lo que se prueba
     /// (migración por pasos, <c>IMigrator</c>, <c>CREATE DATABASE</c> propio,
@@ -231,12 +269,30 @@ internal static class BaseDatosPostgresDePruebas
     /// </summary>
     internal static async Task MigrarAsync(string cadenaConexion)
     {
+        await using var contexto = ContextoParaMigrar(cadenaConexion);
+        await contexto.Database.MigrateAsync();
+    }
+
+    /// <summary>Deja la base, que aún no existe, con todas las migraciones aplicadas y deshechas hasta <paramref name="migracion"/>.</summary>
+    internal static async Task MigrarYDeshacerHastaAsync(string cadenaConexion, string migracion)
+    {
+        // Sin la copia, MigrarAsync crea la base y las aplica todas; con ella, comprueba el historial y no aplica nada.
+        PlantillaMigradaDePruebas.DeLaSuite.CopiarSiYaEstaAsegurada(cadenaConexion);
+        await MigrarAsync(cadenaConexion);
+
+        await using var contexto = ContextoParaMigrar(cadenaConexion);
+        await contexto.GetService<IMigrator>().MigrateAsync(migracion);
+    }
+
+    /// <summary>Para leer del modelo o del ensamblado de migraciones: la cadena solo configura el proveedor.</summary>
+    internal static CaeManagerDbContext ContextoSinConexion() => ContextoParaMigrar("Host=no-se-conecta;Database=no-se-conecta");
+
+    private static CaeManagerDbContext ContextoParaMigrar(string cadenaConexion)
+    {
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
             .Options;
-        await using var contexto = new CaeManagerDbContext(
-            opciones, new EphemeralDataProtectionProvider(), new TenantActualAmbiental());
-        await contexto.Database.MigrateAsync();
+        return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), new TenantActualAmbiental());
     }
 
     /// <summary>

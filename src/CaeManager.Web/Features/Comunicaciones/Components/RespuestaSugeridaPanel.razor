@@ -257,7 +257,7 @@ else if (_cargado && PuedeSugerir && _puedeEscribir)
         catch (Exception ex)
         {
             // Sin sugerencia visible: el redactor y el envío siguen funcionando, que es lo que importa.
-            Logger.LogError(ex, "Error al cargar la respuesta sugerida de la conversación {ConversacionId}.", conversacionId);
+            Logger.LogError("Error al cargar la respuesta sugerida de la conversación {ConversacionId}. {Diagnostico}", conversacionId, DiagnosticoExcepcion.Describir(ex));
             if (conversacionId != ConversacionId) return;
             _sugerencia = null;
             _error = Textos["ErrorCargar"].Value;
@@ -313,7 +313,7 @@ else if (_cargado && PuedeSugerir && _puedeEscribir)
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al pedir la respuesta sugerida de la conversación {ConversacionId}.", conversacionId);
+            Logger.LogError("Error al pedir la respuesta sugerida de la conversación {ConversacionId}. {Diagnostico}", conversacionId, DiagnosticoExcepcion.Describir(ex));
             if (conversacionId == ConversacionId) _error = Textos["ErrorGenerico"].Value;
         }
         finally
@@ -385,7 +385,7 @@ else if (_cargado && PuedeSugerir && _puedeEscribir)
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al insertar la respuesta sugerida {RespuestaSugeridaId}.", sugerencia.Id);
+            Logger.LogError("Error al insertar la respuesta sugerida {RespuestaSugeridaId}. {Diagnostico}", sugerencia.Id, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(Textos["ErrorGenerico"].Value, TonoToast.Error);
         }
         finally
@@ -423,7 +423,7 @@ else if (_cargado && PuedeSugerir && _puedeEscribir)
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al resolver la respuesta sugerida {RespuestaSugeridaId}.", sugerencia.Id);
+            Logger.LogError("Error al resolver la respuesta sugerida {RespuestaSugeridaId}. {Diagnostico}", sugerencia.Id, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(Textos["ErrorGenerico"].Value, TonoToast.Error);
         }
         finally
@@ -468,7 +468,7 @@ else if (_cargado && PuedeSugerir && _puedeEscribir)
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al confirmar la respuesta sugerida {RespuestaSugeridaId}.", sugerencia.Id);
+            Logger.LogError("Error al confirmar la respuesta sugerida {RespuestaSugeridaId}. {Diagnostico}", sugerencia.Id, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(Textos["ErrorGenerico"].Value, TonoToast.Error);
             return false;
         }

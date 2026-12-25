@@ -38,7 +38,7 @@
         try { _intencion = await Mediator.Send(new ObtenerIntencionConversacionQuery(ConversacionId)); }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al cargar la intención CAE.");
+            Logger.LogError("Error al cargar la intención CAE. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _error = Textos["ErrorCargar"];
         }
     }
@@ -62,7 +62,7 @@
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al confirmar la intención CAE.");
+            Logger.LogError("Error al confirmar la intención CAE. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _error = Textos["ErrorGuardar"];
         }
         finally { _guardando = false; }

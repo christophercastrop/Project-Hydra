@@ -106,3 +106,8 @@
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
 }
+
+/* «Si lo descargas hoy, vale hasta el…» no cabe en una línea de la columna: pasa a dos en vez de quedar bajo el botón. */
+.col-estado ::deep .estado-fila-correcto {
+    white-space: normal;
+}

@@ -43,11 +43,20 @@ public class EditarVehiculoCommandHandler(IVehiculoRepository repositorio, IAlca
         if (ConcurrenciaOptimista.Verificar(vehiculo, request.Version, "este vehículo") is { } conflicto)
             return Result.Fallo(conflicto);
 
-        if (await repositorio.ExisteConMatriculaAsync(request.NumeroPlaca, request.Id, cancellationToken))
-            return Result.Fallo(Error.Crear("Vehiculo.MatriculaDuplicada", "Ya existe un vehículo con este número de placa."));
+        if (await MatriculaDuplicada.ComprobarAsync(
+                repositorio, alcanceDatos, request.NumeroPlaca, request.Id, cancellationToken) is { } duplicada)
+            return Result.Fallo(duplicada);
 
         vehiculo.Actualizar(request.Nombre, request.Modelo, request.NumeroPlaca);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (IdentidadDuplicadaException choque) when (choque.Identidad == IdentidadUnica.MatriculaVehiculo)
+        {
+            return Result.Fallo(await MatriculaDuplicada.TrasChoqueAsync(
+                repositorio, alcanceDatos, request.NumeroPlaca, cancellationToken));
+        }
 
         return Result.Exito();
     }

@@ -15,6 +15,7 @@
 @using CaeManager.Application.Bandeja.Queries.ObtenerBandejaAgrupada
 @using CaeManager.Application.Bandeja.Queries.ObtenerBandejaGestor
 @using CaeManager.Web.Components.DesignSystem
+@using CaeManager.Web.Features.Documentos.Components
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<Recursos.TextosMiTrabajo> Textos
 @inject Microsoft.AspNetCore.Components.NavigationManager NavigationManager
@@ -78,7 +79,7 @@
                         {
                             <div class="grupo-cola-fila-compacta">
                                 <span class="grupo-cola-fila-compacta-titulo">@TituloBajoTrabajador(item)</span>
-                                <span class="grupo-cola-fila-compacta-fecha">@(item.Fecha?.ToString("dd/MM") is { } f ? $"Vence {f}" : "—")</span>
+                                <span class="grupo-cola-fila-compacta-fecha">@(item.Fecha?.ToString("dd/MM") is { } f ? $"Vence {f}" : "—")<VencimientoEnCentros Adelanto="item.Adelanto" /></span>
                                 <Badge Tono="TipoItemBandejaUi.Tono(item)">@TipoItemBandejaUi.Texto(item)</Badge>
                                 <a href="#" class="grupo-cola-fila-compacta-accion" @onclick="() => AbrirAsync(item)" @onclick:preventDefault>@TipoItemBandejaUi.TextoAccion(item)</a>
                             </div>

@@ -898,7 +898,7 @@ public sealed class WebAppFixtureEncargoAdministracion : WebAppFixture
     /// Mismo valor que <c>EncargoAdministracion.VersionTextoVigente</c>; se repite porque este
     /// proyecto no referencia Domain (mismo criterio que las constantes de <see cref="Ayudas"/>).
     /// </summary>
-    private const string VersionTextoVigente = "2026-10-09";
+    private const string VersionTextoVigente = "2026-12-24";
 
     private readonly SemaphoreSlim _candado = new(1, 1);
     private string? _encargoId;

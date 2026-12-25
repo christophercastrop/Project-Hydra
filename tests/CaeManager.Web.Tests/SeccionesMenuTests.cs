@@ -146,10 +146,10 @@ public class CatalogoSeccionesMenuTests
     // --- «Configuración» de la validación de contratistas: panel lateral -----------------------------
 
     [Theory]
-    [InlineData(Roles.Administrador, "configuracion-requisitos configuracion-contratos configuracion-centros configuracion-empresas-contratistas configuracion-usuarios")]
-    [InlineData(Roles.DireccionCae, "configuracion-requisitos configuracion-contratos configuracion-centros configuracion-empresas-contratistas configuracion-usuarios")]
-    [InlineData(Roles.CoordinadorCae, "configuracion-requisitos configuracion-contratos configuracion-centros configuracion-empresas-contratistas configuracion-usuarios")]
-    [InlineData(Roles.GestorCae, "configuracion-requisitos configuracion-contratos configuracion-centros configuracion-empresas-contratistas")]
+    [InlineData(Roles.Administrador, "configuracion-requisitos configuracion-contratos configuracion-trabajadores configuracion-centros configuracion-empresas-contratistas configuracion-usuarios")]
+    [InlineData(Roles.DireccionCae, "configuracion-requisitos configuracion-contratos configuracion-trabajadores configuracion-centros configuracion-empresas-contratistas configuracion-usuarios")]
+    [InlineData(Roles.CoordinadorCae, "configuracion-requisitos configuracion-contratos configuracion-trabajadores configuracion-centros configuracion-empresas-contratistas configuracion-usuarios")]
+    [InlineData(Roles.GestorCae, "configuracion-requisitos configuracion-contratos configuracion-trabajadores configuracion-centros configuracion-empresas-contratistas")]
     [InlineData(Roles.Consulta, "configuracion-contratos configuracion-centros configuracion-empresas-contratistas")]
     public void Configuracion_ofrece_a_cada_rol_solo_los_apartados_cuya_pantalla_le_abre(string rol, string esperados)
     {
@@ -176,6 +176,7 @@ public class CatalogoSeccionesMenuTests
     [InlineData("equipo-roles", typeof(Features.GestionRoles.Pages.Roles))]
     [InlineData("configuracion-requisitos", typeof(Features.Inbound.Plantillas.Pages.PlantillasRequisitos))]
     [InlineData("configuracion-contratos", typeof(Features.Inbound.ContratosAcceso.Pages.ContratosAccesoLista))]
+    [InlineData("configuracion-trabajadores", typeof(Features.Inbound.TrabajadoresContratistas.Pages.TrabajadoresContratistas))]
     [InlineData("configuracion-centros", typeof(Features.Inbound.CentroInbound.Pages.CentrosInbound))]
     [InlineData("configuracion-empresas-contratistas", typeof(Features.Inbound.EmpresaContratista.Pages.EmpresasContratistas))]
     [InlineData("configuracion-usuarios", typeof(Features.Usuarios.Pages.Usuarios))]

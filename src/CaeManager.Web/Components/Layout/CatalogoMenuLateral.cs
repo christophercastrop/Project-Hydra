@@ -529,6 +529,8 @@ public static class CatalogoMenuLateral
             Condicion: c => c.TieneAlgunRol(CatalogoSeccionesMenu.RolesDeRevisionIa)),
         new("inbound-config-contratos", "inbound-configuracion", "inbound/contratos", "SeccionContratosAcceso", FuenteRotuloSubopcion.TextosComunes,
             Condicion: c => c.TieneAlgunRol(CatalogoSeccionesMenu.RolesDeIncidencias)),
+        new("inbound-config-trabajadores", "inbound-configuracion", "inbound/trabajadores", "SeccionTrabajadoresValidacion", FuenteRotuloSubopcion.TextosComunes,
+            Condicion: c => c.TieneAlgunRol(CatalogoSeccionesMenu.RolesDeRevisionIa)),
         new("inbound-config-centros", "inbound-configuracion", "inbound/centros", "SeccionCentrosValidacion", FuenteRotuloSubopcion.TextosComunes,
             Condicion: c => c.TieneAlgunRol(CatalogoSeccionesMenu.RolesDeIncidencias)),
         new("inbound-config-empresas-contratistas", "inbound-configuracion", "inbound/empresas-contratistas", "SeccionEmpresasContratistas", FuenteRotuloSubopcion.TextosComunes,

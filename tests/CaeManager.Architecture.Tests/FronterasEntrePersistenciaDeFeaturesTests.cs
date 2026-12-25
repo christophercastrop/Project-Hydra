@@ -211,6 +211,10 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("BusquedaGlobal.ContarVencenEstaSemanaDeEmpresaQueryHandler", "IDocumentosQueryContext"),
         ("BusquedaGlobal.ContarVencenEstaSemanaDeEmpresaQueryHandler", "IProyectosQueryContext"),
         ("BusquedaGlobal.ContarVencenEstaSemanaDeEmpresaQueryHandler", "ITrabajadoresQueryContext"),
+        // La periodicidad de un Centro de Trabajo visible puede adelantar el vencimiento (VencimientosEnCentros, 2026-12-24).
+        ("BusquedaGlobal.ContarVencenEstaSemanaDeEmpresaQueryHandler", "ITiposDocumentoQueryContext"),
+        ("BusquedaGlobal.ContarVencenEstaSemanaDeEmpresaQueryHandler", "IAsignacionesQueryContext"),
+        ("BusquedaGlobal.ContarVencenEstaSemanaDeEmpresaQueryHandler", "ICentrosQueryContext"),
         ("Calendario.ObtenerVencimientosMesQueryHandler", "IConfiguracionQueryContext"),
         ("Calendario.ObtenerVencimientosMesQueryHandler", "IDocumentosQueryContext"),
         ("Calendario.ObtenerVencimientosMesQueryHandler", "ITiposDocumentoQueryContext"),
@@ -229,6 +233,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Calendario.ObtenerSemanaPorEmpresaQueryHandler", "IProyectosQueryContext"),
         ("Calendario.ObtenerSemanaPorEmpresaQueryHandler", "IReclamacionesQueryContext"),
         ("Calendario.ObtenerSemanaPorEmpresaQueryHandler", "ITiposDocumentoQueryContext"),
+        ("Calendario.ObtenerSemanaPorEmpresaQueryHandler", "IAsignacionesQueryContext"),
+        ("Calendario.ObtenerSemanaPorEmpresaQueryHandler", "ICentrosQueryContext"),
         ("Centros.CrearCanalGestionCommandHandler", "IProveedoresPlataformaCaeQueryContext"),
         ("Centros.CrearCentroCommandHandler", "IClientesQueryContext"),
         ("Centros.CrearCentroCommandHandler", "IEmpresasQueryContext"),
@@ -519,9 +525,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // Visitas de Trabajador extranjero del mes: unidades de la tarifa del Operador CAE (decisión de Chris, 2026-10-20).
         ("Dashboard.ObtenerCuadroDireccionQueryHandler", "IVisitasQueryContext"),
         // Solo comprueba que el Operador CAE opera hoy al Tenant beneficiario antes de fijarle una tarifa.
-        ("Dashboard.FijarTarifaOperadorCaeCommandHandler", "IOperacionesQueryContext"),
+        ("Dashboard.FijarTarifasOperadorCaeCommandHandler", "IOperacionesQueryContext"),
         // Y que esa operación sigue amparada por su DelegacionTenant de origen (AmparoDeOrigen).
-        ("Dashboard.FijarTarifaOperadorCaeCommandHandler", "ITenantsQueryContext"),
+        ("Dashboard.FijarTarifasOperadorCaeCommandHandler", "ITenantsQueryContext"),
         // Acota la valoración del Operador CAE a la vigencia de su Asignación de Operación en cada mes.
         ("Dashboard.ObtenerSerieCuadroDireccionQueryHandler", "IOperacionesQueryContext"),
         ("Dashboard.ObtenerFacturacionOperadorCaeQueryHandler", "IOperacionesQueryContext"),
@@ -834,6 +840,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // misma puerta que la lista de trazabilidad (AlcanceDeLotesGeneracion.LoteVisibleEnteroAsync).
         ("Plantillas.ObtenerLoteGeneracionDocumentosQueryHandler", "IDocumentosQueryContext"),
         ("Plantillas.ObtenerLoteGeneracionDocumentosQueryHandler", "IProyectosQueryContext"),
+        ("Plantillas.ObtenerLotesEnCursoDeVersionQueryHandler", "IDocumentosQueryContext"),
+        ("Plantillas.ObtenerLotesEnCursoDeVersionQueryHandler", "IProyectosQueryContext"),
         ("Plantillas.ProcesarItemLoteGeneracionCommandHandler", "IDocumentosQueryContext"),
         ("Plantillas.ProcesarItemLoteGeneracionCommandHandler", "IProyectosQueryContext"),
         // Soporte TALVEG universal (ADR-011 § 8.9): una concesión global de
@@ -996,6 +1004,12 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // Revisión de la #435: «Esperada» exige la línea Inbound vigente del Tenant TCE, como app_inbound_tenant_contratista_del_contrato,
         // con el puerto del propio módulo Inbound (el mismo que LineaInboundVigenteQueryHandler).
         ("InformacionCentro.ObtenerInformacionCentroQueryHandler", "ILineaInboundQueryContext"),
+        // Trabajadores de las Empresas contratistas: solo lectura. Los contratos dicen qué asignaciones se pueden pedir y de qué
+        // Empresa contratista son; cada contrato se lee después con su propia consulta, que vuelve a autorizar.
+        ("TrabajadoresContratistas.ObtenerTrabajadoresContratistasQueryHandler", "IContratosAccesoQueryContext"),
+        // El alta y la corrección comprueban la cartera de cada contrato antes de llamar a la función, que vuelve a autorizar.
+        ("TrabajadoresContratistas.CorregirTrabajadorContratistaCommandHandler", "IContratosAccesoQueryContext"),
+        ("TrabajadoresContratistas.DarDeAltaTrabajadorContratistaCommandHandler", "IContratosAccesoQueryContext"),
         // Presentes ahora de un Centro (AF-10): solo lectura. El Centro y la Empresa contratista se nombran desde sus propios contextos;
         // la portería, ademas, lee el Centro que tiene asignado (ControlAcceso), igual que la comprobacion de la credencial.
         ("AccesoFisico.ObtenerConcurrenciaCentroQueryHandler", "IContratosAccesoQueryContext"),
@@ -1060,6 +1074,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ContratosAcceso.ObtenerAptosHoyDelCentroQueryHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.ContarAutorizacionesHoyQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("ContratosAcceso.ContarAutorizacionesHoyQueryHandler", "ITiposDocumentoQueryContext"),
+        ("ContratosAcceso.BuscarTrabajadoresConAccesoQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("ContratosAcceso.BuscarTrabajadoresConAccesoQueryHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.PrepararExpedienteInspeccionInboundQueryHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.PrepararImpresionAptosHoyQueryHandler", "ICentrosQueryContext"),
         ("ContratosAcceso.PrepararImpresionAptosHoyQueryHandler", "IEmpresasQueryContext"),

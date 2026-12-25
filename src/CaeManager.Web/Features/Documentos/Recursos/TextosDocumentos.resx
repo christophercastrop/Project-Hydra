@@ -755,4 +755,37 @@
   <data name="PlantillasTipoProduceAyuda" xml:space="preserve">
     <value>El documento generado y firmado acredita este tipo.</value>
   </data>
+  <data name="PlantillasPaginaCampoEtiqueta" xml:space="preserve">
+    <value>Página</value>
+  </data>
+  <data name="PlantillasPaginaCampoOpcion" xml:space="preserve">
+    <value>Página {0} de {1}</value>
+  </data>
+  <data name="PlantillasCentroSinPropietarioAyuda" xml:space="preserve">
+    <value>Elige antes a quién pertenece el documento para ver sus centros.</value>
+  </data>
+  <data name="PlantillasLoteEnCursoTexto" xml:space="preserve">
+    <value>El lote del {0} tiene {1} de {2} documentos por generar.</value>
+  </data>
+  <data name="PlantillasLoteContinuarAccion" xml:space="preserve">
+    <value>Continuar la generación</value>
+  </data>
+  <data name="PlantillasLoteSalirTitulo" xml:space="preserve">
+    <value>El lote se está generando</value>
+  </data>
+  <data name="PlantillasLoteSalirMensaje" xml:space="preserve">
+    <value>Si sales, la generación se detiene. Los documentos que falten se pueden generar al volver a abrir esta plantilla.</value>
+  </data>
+  <data name="PlantillasLoteSalirSeguir" xml:space="preserve">
+    <value>Seguir generando</value>
+  </data>
+  <data name="PlantillasLoteSalirDetener" xml:space="preserve">
+    <value>Salir y detener la generación</value>
+  </data>
+  <data name="PlantillasCentrosNoCargados" xml:space="preserve">
+    <value>No pudimos cargar todos los centros donde trabaja esta empresa. Vuelve a elegirla para intentarlo de nuevo.</value>
+  </data>
+  <data name="PlantillasLoteSinTerminar" xml:space="preserve">
+    <value>Faltan {0} de {1} documentos por generar. {2}</value>
+  </data>
 </root>

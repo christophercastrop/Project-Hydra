@@ -5,6 +5,7 @@
     panel montado en /alertas.
 *@
 @using CaeManager.Application.Bandeja.Queries.ObtenerBandejaGestor
+@using CaeManager.Web.Features.Documentos.Components
 @inject Microsoft.AspNetCore.Components.NavigationManager NavigationManager
 @inject CaeManager.Web.Components.Workspace.ContextWorkspaceService WorkspaceService
 
@@ -29,6 +30,7 @@
         {
             <span>@(Item.Fecha?.ToString("dd/MM/yyyy") ?? "—")</span>
         }
+        <VencimientoEnCentros Adelanto="Item.Adelanto" />
     </div>
     @if (TipoItemBandejaUi.EsReclamable(Item) && OnReclamar.HasDelegate)
     {

@@ -92,7 +92,7 @@
                             }
                             else if (!validezPorCentro)
                             {
-                                <EstadoFila Correcto="true" Texto="@TextoValidezQr(hasta)" />
+                                <EstadoFila Correcto="true" Texto="@TextoSiDescargas(hasta)" />
                             }
                         </td>
                         <td class="req-accion">
@@ -116,12 +116,12 @@
         {
             <p class="det-sub" data-aviso-no-disponible>@Textos["CrSiguientePaso"]</p>
         }
-        <p class="det-sub">@Textos["CrNotaDatosCambian"]</p>
+        <p class="det-sub">@Textos["CrPorteriaComprueba"] @Textos["CrNotaDatosCambian"]</p>
     }
 
-    @if (_errorDescarga)
+    @if (_errorDescarga is not null)
     {
-        <p role="alert" class="det-motivo">@Textos["CrErrorDescarga"]</p>
+        <p role="alert" class="det-motivo">@_errorDescarga</p>
     }
 </div>
 <AtajosListaTeclado />
@@ -133,7 +133,7 @@
     private bool _cargando = true;
     private bool _desechado;
     private bool _descargando;
-    private bool _errorDescarga;
+    private string? _errorDescarga;
     private IJSObjectReference? _modulo;
     private string _busqueda = string.Empty;
     private string _cliente = string.Empty;
@@ -207,7 +207,7 @@
     private void RetirarDatos()
     {
         _carnes = null;
-        _errorDescarga = false;
+        _errorDescarga = null;
         StateHasChanged();
     }
 
@@ -229,9 +229,12 @@
 
     private string CentrosDelCarne(CarneTecDto c, string rotuloFin, bool validezPorCentro)
     {
-        Func<DateOnly, string>? validez = validezPorCentro ? TextoValidezQr : null;
+        Func<DateOnly, string>? validez = validezPorCentro ? TextoSiDescargas : null;
         return string.Join(" · ", c.Centros.Select(centro => PresentacionTenantTec.CentroDelCarne(centro, rotuloFin, validez)));
     }
+
+    // La fecha de la lista es la del carné que se descargaría hoy, no la de uno ya impreso.
+    private string TextoSiDescargas(DateOnly fecha) => Textos["CrValidoSiDescargas", PresentacionTenantTec.Fecha(fecha)].Value;
 
     private string TextoValidezQr(DateOnly fecha) => Textos["CrValidoHasta", PresentacionTenantTec.Fecha(fecha)].Value;
 
@@ -243,7 +246,7 @@
         }
 
         _descargando = true;
-        _errorDescarga = false;
+        _errorDescarga = null;
         try
         {
             var filas = await _refresco.LeerAsync(ct => Carnes.ListarAsync(firmarQr: true, ct));
@@ -274,9 +277,18 @@
                 Textos["CrPdfPuesto"],
                 Textos["CrColCentros"],
                 Textos["CrPdfFechaDatos", FechaDatos(carne)],
-                TextosContratos["AltaFin"],
                 TextoValidezQr,
-                Textos["CrAvisoPresencia"]));
+                Textos["CrPorteriaComprueba"],
+                Textos["CrAvisoPresencia"],
+                new TextosTarjetaCarne(
+                    Textos["CrPdfNombre"],
+                    Textos["CrPdfAccesoHasta"],
+                    Textos["CrPdfCentrosYFin"],
+                    numero => Textos["CrPdfVariosCentros", numero],
+                    Textos["CrPdfEmpresaContratista"],
+                    Textos["CrPdfLlevaDocumento"],
+                    Textos["CrPdfPie", PresentacionTenantTec.Fecha(DiaDeNegocio.De(carne.FechaDatosUtc))],
+                    Textos["CrPdfRecortar"])));
             using var referencia = new DotNetStreamReference(new MemoryStream(pdf, writable: false));
             await _modulo.InvokeVoidAsync("descargarPdf", Textos["CrNombreArchivo"].Value, referencia);
         }
@@ -287,7 +299,7 @@
         catch (Exception excepcion)
         {
             Registro.LogWarning(excepcion, "No se ha podido descargar el carné {CredencialId}.", credencialId);
-            _errorDescarga = true;
+            _errorDescarga = Textos[excepcion is NombreNoCabeEnElCarneException ? "CrErrorNoCabeNombre" : "CrErrorDescarga"];
         }
         finally
         {

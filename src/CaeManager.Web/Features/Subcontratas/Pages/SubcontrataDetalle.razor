@@ -124,7 +124,11 @@
                         {
                             <section class="subcontrata360-seccion" aria-label="@Textos["PestanaDocumentacion"]">
                                 <Tarjeta>
-                                    <EstadoVacio Titulo="@Textos["DocumentacionNoModeladaTitulo"]" Descripcion="@Textos["DocumentacionNoModeladaDescripcion"]" NombreIcono="vacio" />
+                                    <EstadoVacio Titulo="@Textos["DocumentacionNoModeladaTitulo"]" Descripcion="@Textos["DocumentacionNoModeladaDescripcion"]" NombreIcono="vacio">
+                                        <Accion>
+                                            <Boton Variante="VarianteBoton.Secundario" OnClick="() => CambiarPestana(PestanaTrabajadores)">@Textos["BotonVerSusTrabajadores"]</Boton>
+                                        </Accion>
+                                    </EstadoVacio>
                                 </Tarjeta>
                             </section>
                         }
@@ -519,6 +523,7 @@
             VisibleChanged="v => _confirmarEliminarVisible = v"
             Titulo="@Textos["ConfirmarEliminarTitulo", _detalle.RazonSocial]"
             Mensaje="@Textos["ConfirmarEliminarMensaje"]"
+            TextoBotonConfirmar="@Textos["MenuEliminar"]"
             EnProgreso="_eliminando"
             OnConfirmar="ConfirmarEliminarAsync" />
 
