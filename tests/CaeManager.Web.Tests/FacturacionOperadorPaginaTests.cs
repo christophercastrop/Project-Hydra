@@ -505,8 +505,8 @@ public class FacturacionOperadorPaginaTests : BunitContext
         await cut.FindAll("button").Single(b => Texto(b) == "Guardar tarifas").ClickAsync(new MouseEventArgs());
 
     /// <summary>
-    /// En esta página la cuota de un mes cerrado sale de lo que se guardó al cierre, extranjeros incluidos; solo el Excel de
-    /// extranjeros los cuenta en vivo. El estado del mes y la nota del drawer dicen las dos cosas.
+    /// En esta página la cuota de un mes cerrado sale de lo que se guardó al cierre, extranjeros incluidos, salvo si la
+    /// gestión de la Empresa empezó o terminó dentro del mes; el Excel de extranjeros los cuenta siempre en vivo. El estado del mes y la nota del drawer dicen las dos cosas.
     /// </summary>
     [Fact]
     public async Task Un_mes_cerrado_dice_que_se_congelo_y_que_se_cuenta_en_vivo()
@@ -514,11 +514,13 @@ public class FacturacionOperadorPaginaTests : BunitContext
         var (cut, _) = Renderizar(new Escenario { EstadoDelTotal = EstadoCifraMensual.Existe });
 
         cut.Find(".fct-estado-detalle").TextContent.Should().Be(
-            "Tarifas, Centros, Obras y extranjeros de la cuota congelados al cierre; el Excel de extranjeros los cuenta en vivo.");
+            "Tarifas congeladas al cierre, y también los Centros, Obras y extranjeros de la cuota, salvo en las Empresas cuya gestión "
+            + "empezó o terminó dentro del mes, que se recuentan en vivo; el Excel de extranjeros los cuenta en vivo.");
 
         await AbrirTarifasDeEbroAsync(cut);
-        cut.Markup.Should().Contain("Los meses cerrados conservan su tarifa, sus Centros y sus Obras, y la cuota usa los extranjeros contados al cierre")
-            .And.Contain("los meses sin cerrar, el actual incluido, se calculan con la tarifa en vigor");
+        cut.Markup.Should().Contain("Los meses con cifras guardadas conservan su tarifa, sus Centros, sus Obras y los extranjeros de la cuota")
+            .And.Contain("si la gestión de la Empresa empezó o terminó dentro del mes, conservan la tarifa y el resto se recuenta en vivo")
+            .And.Contain("los meses sin cifras guardadas, el actual incluido, se calculan con la tarifa en vigor");
     }
 
     [Fact]

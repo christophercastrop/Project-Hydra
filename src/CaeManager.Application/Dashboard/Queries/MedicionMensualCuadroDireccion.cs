@@ -208,9 +208,11 @@ public class MedicionMensualCuadroDireccion(
     /// asignación quedó marcada como extranjero cobrable. Los límites son días civiles (el 1 del mes y el 1 del
     /// siguiente), no instantes UTC: la medianoche de Madrid en UTC cae el día anterior. Lee la foto que la asignación
     /// guardó al crearse (<c>VisitaTrabajador.EsExtranjeroCobrable</c>, <see cref="CaeManager.Domain.Trabajadores.CriterioExtranjeroCobrable"/>), el
-    /// mismo criterio que <see cref="ObtenerExtranjerosDelMesQuery"/>: corregir después el documento o la casilla del
+    /// mismo criterio de quién es extranjero que <see cref="ObtenerExtranjerosDelMesQuery"/>: corregir después el documento o la casilla del
     /// Trabajador, o eliminarlo, no cambia un mes ya gestionado. Vale para lo que se mide en vivo; un mes con cierre
-    /// vigente conserva la cifra que guardó su foto, contada con el criterio que regía al cerrarlo.
+    /// vigente conserva la cifra que guardó su foto, contada con el criterio que regía al cerrarlo, salvo la cuota del
+    /// Operador CAE cuando su Asignación de Operación empieza o termina dentro del mes
+    /// (<see cref="MedirUnidadesOperadorAsync"/>).
     /// </summary>
     private async Task<int> ContarVisitasTrabajadorExtranjeroAsync(
         CaeManager.Application.Visitas.IVisitasQueryContext visitas, DateOnly desde, DateOnly hasta, DateTime corteUtc, CancellationToken cancellationToken) =>

@@ -357,7 +357,8 @@ public partial class CuadroDireccionTests : BunitContext
         var cut = Pintar(Cuadro(EstadoCifraMensual.Existe), Roles.DireccionCae, out _);
 
         cut.Find("[data-tarjeta=g-evolucion] p.cuadro-nota").TextContent.Should()
-            .Contain("En los meses cerrados, la cuota cuenta los extranjeros como estaban al cierre.");
+            .Contain("En los meses cerrados, la cuota cuenta los extranjeros como estaban al cierre, "
+                + "salvo en las Empresas cuya gestión empezó o terminó dentro del mes, que se recuentan en vivo.");
     }
 
     [Fact]
@@ -367,7 +368,8 @@ public partial class CuadroDireccionTests : BunitContext
 
         cut.Find(".cuadro-mes .cuadro-estado").GetAttribute("title").Should()
             .Contain("se congelaron al cierre del mes")
-            .And.Contain("salvo las gestiones de extranjeros y la pestaña Facturación, que cuentan los extranjeros en vivo");
+            .And.Contain("el indicador «Gestiones de extranjeros» y la pestaña Facturación, que cuentan los extranjeros en vivo")
+            .And.Contain("Si la gestión de una Empresa empezó o terminó dentro del mes, su cuota se recuenta en vivo");
     }
 
     [Fact]

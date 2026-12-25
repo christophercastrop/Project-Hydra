@@ -297,9 +297,10 @@ public partial class CuadroDireccionTests
     {
         var pie = AbrirTarifas(TenantA, out _).FindAll("p.tarifas-nota").Last().TextContent;
 
-        pie.Should().Contain("los meses sin cerrar, el actual incluido, se calculan con la tarifa en vigor")
-            .And.Contain("Los meses cerrados conservan su tarifa, sus Centros y sus Obras")
-            .And.Contain("la pestaña Facturación cuenta los extranjeros en vivo")
+        pie.Should().Contain("los meses sin cifras guardadas, el actual incluido, se calculan con la tarifa en vigor")
+            .And.Contain("Los meses con cifras guardadas conservan su tarifa, sus Centros y sus Obras")
+            .And.Contain("si la gestión de la Empresa empezó o terminó dentro del mes, conservan la tarifa y el resto se recuenta en vivo")
+            .And.Contain("La pestaña Facturación cuenta los extranjeros en vivo")
             .And.NotContain("desde el mes en curso", "los meses anteriores sin cerrar también se recalculan");
     }
 
