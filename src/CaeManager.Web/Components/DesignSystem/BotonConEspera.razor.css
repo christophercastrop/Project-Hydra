@@ -95,6 +95,16 @@
     color: var(--color-text);
 }
 
+/* «Guardado» para el lector de pantalla: a la vista ya lo dice el botón. */
+.boton-espera-anuncio {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
 /* Hecha: éxito con la letra normal, y el check se dibuja. */
 .boton-espera ::deep .boton-espera-hecha {
     background-color: var(--color-success-50);
