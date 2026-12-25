@@ -106,7 +106,7 @@
     <value>Hay más Centros con esta persona. Compruébalo en la ficha de cada Centro.</value>
   </data>
   <data name="SoloPorNombreTrabajadoresContratistas" xml:space="preserve">
-    <value>Busca por nombre: tu perfil no permite buscar por DNI o NIE.</value>
+    <value>Busca por nombre: tu rol no permite buscar por DNI o NIE.</value>
   </data>
   <data name="HayMasTrabajadoresContratistas" xml:space="preserve">
     <value>Hay más coincidencias. Escribe el nombre completo o búscalo en la ficha de su Centro.</value>

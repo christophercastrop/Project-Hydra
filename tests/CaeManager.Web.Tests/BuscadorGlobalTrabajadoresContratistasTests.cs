@@ -116,8 +116,8 @@ public class BuscadorGlobalTrabajadoresContratistasTests : BunitContext
     [Theory]
     [InlineData("es-ES", "pilar", true, "Hay demasiadas coincidencias para mirarlas todas y puede que falten resultados. Escribe un nombre más completo.")]
     [InlineData("ca-ES", "pilar", true, "Hi ha massa coincidències per mirar-les totes i pot ser que faltin resultats. Escriu un nom més complet.")]
-    [InlineData("es-ES", Dni, false, "Busca por nombre: tu perfil no permite buscar por DNI o NIE.")]
-    [InlineData("ca-ES", Dni, false, "Cerca per nom: el teu perfil no permet cercar per DNI o NIE.")]
+    [InlineData("es-ES", Dni, false, "Busca por nombre: tu rol no permite buscar por DNI o NIE.")]
+    [InlineData("ca-ES", Dni, false, "Cerca per nom: el teu rol no permet cercar per DNI o NIE.")]
     public async Task Sin_ninguna_fila_tambien_dice_que_falta_gente_por_mirar_o_que_se_busque_por_nombre(
         string idioma, string termino, bool incompleta, string aviso)
     {
@@ -239,7 +239,9 @@ public class BuscadorGlobalTrabajadoresContratistasTests : BunitContext
             _buscador.Fallo = new InvalidOperationException("fallo de prueba");
 
             await EscribirAsync(cut, termino);
-            cut.Find(".buscador-mensaje-error").TextContent.Should().Contain("No se pudo completar la búsqueda");
+            cut.FindAll(".buscador-vacio").Should().BeEmpty("un fallo no es «Sin resultados»");
+            cut.Find(".buscador-aviso-grupo").TextContent.Should().StartWith(aviso);
+            cut.Find("[role=status][data-aviso]").TextContent.Should().StartWith(aviso, "el lector de pantalla también lo oye");
 
             _mediador.Resultado = Resultado(new ItemBusquedaDto(Guid.NewGuid(), "Pilar Propia", "Obras del Ebro", $"/trabajadores/{Guid.NewGuid()}"));
             await EscribirAsync(cut, termino + " ");
@@ -254,6 +256,19 @@ public class BuscadorGlobalTrabajadoresContratistasTests : BunitContext
             cut.FindAll(".buscador-aviso-grupo").Should().BeEmpty();
         }
         finally { CultureInfo.CurrentUICulture = anterior; }
+    }
+
+    [Fact]
+    public async Task El_fallo_no_tapa_los_destinos_de_Ir_a()
+    {
+        var cut = await AbrirAsync();
+        _buscador.Fallo = new InvalidOperationException("fallo de prueba");
+
+        await EscribirAsync(cut, "calendario");
+
+        cut.FindAll(".buscador-item-titulo").Select(t => t.TextContent).Should().Contain(t => t.Contains("alendario"));
+        cut.FindAll(".buscador-aviso-grupo").Should().ContainSingle();
+        cut.FindAll(".buscador-mensaje-error").Should().BeEmpty();
     }
 
     [Fact]

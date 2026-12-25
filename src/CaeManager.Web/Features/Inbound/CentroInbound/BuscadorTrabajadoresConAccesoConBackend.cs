@@ -23,7 +23,7 @@ public sealed class BuscadorTrabajadoresConAccesoConBackend(
                 t.TrabajadorId, t.CentroId, t.Nombre, t.EmpresaContratista ?? textos["EmpresaNoDisponible"].Value, t.Centro,
                 textosDelCentro[t.Estado switch
                 {
-                    EstadoAptitudInbound.Apto => "Apto",
+                    EstadoAptitudInbound.Apto => nameof(EstadoAptitudInbound.Apto),
                     EstadoAptitudInbound.EnTolerancia => "VencidoEnTolerancia",
                     _ => "NoApto",
                 }].Value)).ToList(),

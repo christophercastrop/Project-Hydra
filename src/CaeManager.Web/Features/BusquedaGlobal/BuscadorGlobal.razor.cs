@@ -652,6 +652,10 @@ public partial class BuscadorGlobal
             Aviso: aviso is null ? null : Texto(aviso)));
     }
 
+    private string? AvisosAnunciados(IReadOnlyList<GrupoPaleta> grupos) =>
+        ConsultaVacia || _buscando || _errorBusqueda is not null ? null
+            : string.Join(" ", grupos.Select(g => g.Aviso).Where(a => a is not null));
+
     /// <summary>
     /// «Ver más →» del grupo Entidades: el listado del primer módulo (en el orden del grupo) que tiene más
     /// coincidencias de las que caben, con el término en su filtro (?q=). El listado aplica su propio alcance; el
@@ -1376,9 +1380,10 @@ public partial class BuscadorGlobal
             // pintaría encima de la vigente.
             if (generacion != _generacionBusqueda) return;
 
-            // Sin esa parte se enseña lo demás con un aviso en su grupo; si no hay nada más, la búsqueda entera ha fallado.
-            if (conAcceso is null && !resultado.TieneResultados)
-                throw new InvalidOperationException("No se pudo buscar entre los Trabajadores de Empresas contratistas.");
+            // Sin esa parte se enseña lo demás, también «Ir a» y las acciones, con un aviso en su grupo. Sin saber qué destinos admite
+            // la sesión no se puede enseñar ninguna fila: ahí la búsqueda entera ha fallado.
+            if (conAcceso is null && _admiteDestino is null)
+                throw new InvalidOperationException("No se pudieron resolver los destinos de la sesión.");
 
             _conAcceso = conAcceso;
             _resultado = resultado;

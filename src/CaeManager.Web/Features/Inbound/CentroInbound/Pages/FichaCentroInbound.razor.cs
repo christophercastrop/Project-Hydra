@@ -77,7 +77,7 @@ public partial class FichaCentroInbound : IDisposable
         Guid? trabajador = Guid.TryParse(TrabajadorBuscado, out var id) ? id : null;
         var otroTrabajador = trabajador is not null && trabajador != _trabajadorLocalizado;
         _trabajadorLocalizado = trabajador;
-        if (otroTrabajador)
+        if (otroTrabajador || (trabajador is not null && _idCargado != CentroId))
             MostrarAptosSinFiltros();
 
         // Con otro Trabajador se vuelve a leer también el mismo Centro: la lectura es la que comprueba el acceso.

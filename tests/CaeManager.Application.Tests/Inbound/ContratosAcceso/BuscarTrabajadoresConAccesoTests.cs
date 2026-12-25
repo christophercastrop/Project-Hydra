@@ -292,6 +292,34 @@ public class BuscarTrabajadoresConAccesoTests
         (await Buscar("sanjuán")).Trabajadores.Should().ContainSingle();
     }
 
+    /// <summary>
+    /// Dos contratos vigentes en el mismo Centro con identidades distintas: el anterior deja fuera al Trabajador. La búsqueda
+    /// encuentra por el nombre que la ficha enseña a ese mismo actor, y solo por ese.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "Pilar Anterior", "sanjuán")]
+    [InlineData(false, "Pilar Sanjuán Aznar", "anterior")]
+    public async Task Con_varios_contratos_cita_y_encuentra_la_identidad_que_enseña_la_ficha(bool valida, string enseñado, string otro)
+    {
+        IAutorizacionInbound autorizacion = valida ? new AutorizacionInboundQuePermite() : new SoloLectura();
+        var reciente = TenantDeEntidad.Fijar(
+            ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 6, 1), null, null), _tenant);
+        reciente.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(reciente);
+        Dar(_pilar, "Pilar Anterior", conclusion: ConclusionAptitud.NoApto);
+        Dar(_pilar, "Pilar Sanjuán Aznar", contrato: reciente);
+
+        var fila = (await Buscar(enseñado[6..], autorizacion: autorizacion)).Trabajadores.Should().ContainSingle().Subject;
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo());
+        var enLaFicha = (await new ObtenerAptosHoyDelCentroQueryHandler(_contratos, new EvidenciasFalsas(_evidencias),
+                new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, new AlcanceDatosServiceFalso(), autorizacion)
+            .Handle(new ObtenerAptosHoyDelCentroQuery(_centro), CancellationToken.None)).Should().ContainSingle().Subject;
+
+        enLaFicha.Nombre.Should().Be(enseñado, "control: es el nombre que da la ficha del Centro");
+        (fila.Nombre, fila.Estado).Should().Be((enLaFicha.Nombre, enLaFicha.Estado));
+        (await Buscar(otro, autorizacion: autorizacion)).Should().BeEquivalentTo(TrabajadoresConAccesoDto.Vacio);
+    }
+
     [Fact]
     public async Task Una_Empresa_contratista_que_el_actor_no_puede_ver_queda_sin_nombre()
     {

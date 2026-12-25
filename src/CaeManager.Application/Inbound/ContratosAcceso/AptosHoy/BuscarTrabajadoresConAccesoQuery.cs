@@ -57,9 +57,9 @@ public sealed record TrabajadorConAccesoDto(
 /// <see cref="EvaluadorAptitudInbound.EvaluarDia"/>, la misma de <see cref="ObtenerAptosHoyDelCentroQueryHandler"/>.
 ///
 /// <para>
-/// La fila cita el nombre y la Empresa contratista del contrato más reciente que cuenta, como la proyección restringida de
-/// «Aptos hoy», también para quien valida: citar los de un «No apto» delataría en qué contrato está. Una coincidencia que solo
-/// está en una identidad anterior del Trabajador no da fila, porque la ficha del Centro tampoco la enseña.
+/// La fila cita el nombre y la Empresa contratista que «Aptos hoy» enseña a ese mismo actor: a quien valida, los del contrato del
+/// que sale el estado; a quien solo consulta, los del contrato más reciente que cuenta, porque citar los de un «No apto» delataría
+/// en qué contrato está. Una coincidencia que solo está en otra identidad del Trabajador no da fila: la ficha tampoco la enseña.
 /// </para>
 ///
 /// <para>
@@ -139,7 +139,7 @@ public sealed class BuscarTrabajadoresConAccesoQueryHandler(
                 }
 
                 if (elegidas.Count > 0)
-                    evaluados.AddRange((await EvaluarAsync(elegidas, dia, cancellationToken))
+                    evaluados.AddRange((await EvaluarAsync(elegidas, puedeValidar, dia, cancellationToken))
                         .Where(e => Coincide(e.Identidad, termino, documento?.Valor)));
             }
         }
@@ -203,22 +203,34 @@ public sealed class BuscarTrabajadoresConAccesoQueryHandler(
     private sealed record Evaluado(Guid CentroId, ContratoAcceso Contrato, EvidenciaInbound Identidad, EstadoAptitudInbound Estado);
 
     private async Task<IReadOnlyList<Evaluado>> EvaluarAsync(
-        IReadOnlyList<(Guid TrabajadorId, Guid CentroId)> parejas, DateOnly dia, CancellationToken cancellationToken)
+        IReadOnlyList<(Guid TrabajadorId, Guid CentroId)> parejas, bool puedeValidar, DateOnly dia, CancellationToken cancellationToken)
     {
         var reemisiones = new HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>();
         var centros = await ValoracionCumplimientoInbound.CargarCentrosAsync(
             contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos,
             parejas.Select(p => p.CentroId).Distinct().ToList(), dia, cancellationToken, reemisiones: reemisiones,
             soloTrabajadores: parejas.Select(p => p.TrabajadorId).Distinct().ToList());
-        var porPareja = centros.SelectMany(centro => EvaluadorAptitudInbound.EvaluarDia(
-                centro.Contratos, dia, centro.Exigencias, centro.Evidencias, centro.NoAptosDelCentro, reemisiones, null, cancellationToken)
-                .Trabajadores.Select(t => (Clave: (t.Dto.TrabajadorId, centro.CentroId), Trabajador: t)))
-            .ToDictionary(x => x.Clave, x => x.Trabajador);
+        var porPareja = new Dictionary<(Guid TrabajadorId, Guid CentroId), Evaluado>();
+        foreach (var centro in centros)
+        {
+            var evaluacion = EvaluadorAptitudInbound.EvaluarDia(
+                centro.Contratos, dia, centro.Exigencias, centro.Evidencias, centro.NoAptosDelCentro, reemisiones, null, cancellationToken);
+            foreach (var trabajador in evaluacion.Trabajadores)
+                porPareja[(trabajador.Dto.TrabajadorId, centro.CentroId)] = Citar(centro.CentroId, trabajador, evaluacion, puedeValidar);
+        }
 
-        return parejas.Where(porPareja.ContainsKey).Select(p => (p.CentroId, Trabajador: porPareja[p]))
-            .Select(x => new Evaluado(x.CentroId, x.Trabajador.ContratoMasReciente, x.Trabajador.IdentidadMasReciente,
-                x.Trabajador.Dto.Estado))
-            .ToList();
+        return parejas.Where(porPareja.ContainsKey).Select(p => porPareja[p]).ToList();
+    }
+
+    private static Evaluado Citar(
+        Guid centroId, AptitudTrabajadorEvaluada trabajador, EvaluacionAptitudCentro evaluacion, bool puedeValidar)
+    {
+        if (!puedeValidar)
+            return new Evaluado(centroId, trabajador.ContratoMasReciente, trabajador.IdentidadMasReciente, trabajador.Dto.Estado);
+
+        var fila = ObtenerAptosHoyDelCentroQueryHandler.CitarElContratoDelNoApto(trabajador.Dto, trabajador.ContratoOrigenAjenoId, evaluacion);
+        return new Evaluado(centroId, evaluacion.ContratosPorId[fila.ContratoAccesoId],
+            evaluacion.Identidades[(fila.TrabajadorId, fila.ContratoAccesoId)], fila.Estado);
     }
 
     private static bool Coincide(EvidenciaInbound identidad, string termino, string? documento) => documento is null

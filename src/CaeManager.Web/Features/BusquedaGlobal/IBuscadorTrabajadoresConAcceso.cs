@@ -16,7 +16,7 @@ public sealed record TrabajadoresConAccesoEncontrados(IReadOnlyList<TrabajadorCo
     /// <summary>Había demasiadas coincidencias para mirarlas todas: puede faltar alguien, también sin ninguna fila.</summary>
     public bool Incompleta { get; init; }
 
-    /// <summary>Se escribió un documento de identidad y el perfil de quien busca solo permite buscar por nombre.</summary>
+    /// <summary>Se escribió un documento de identidad y el rol de quien busca solo permite buscar por nombre.</summary>
     public bool SoloPorNombre { get; init; }
 
     public static TrabajadoresConAccesoEncontrados Ninguno { get; } = new([], false);

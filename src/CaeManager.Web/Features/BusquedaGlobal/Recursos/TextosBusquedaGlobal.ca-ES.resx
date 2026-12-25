@@ -106,7 +106,7 @@
     <value>Hi ha més Centres amb aquesta persona. Comprova-ho a la fitxa de cada Centre.</value>
   </data>
   <data name="SoloPorNombreTrabajadoresContratistas" xml:space="preserve">
-    <value>Cerca per nom: el teu perfil no permet cercar per DNI o NIE.</value>
+    <value>Cerca per nom: el teu rol no permet cercar per DNI o NIE.</value>
   </data>
   <data name="HayMasTrabajadoresContratistas" xml:space="preserve">
     <value>Hi ha més coincidències. Escriu el nom complet o cerca'l a la fitxa del seu Centre.</value>

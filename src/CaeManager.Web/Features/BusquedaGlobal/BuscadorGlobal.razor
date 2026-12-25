@@ -99,13 +99,16 @@
                                 }
                                 @if (grupo.Aviso is { } avisoDeGrupo)
                                 {
-                                    <p class="buscador-aviso-grupo">@avisoDeGrupo</p>
+                                    <p class="buscador-aviso-grupo" aria-hidden="true">@avisoDeGrupo</p>
                                 }
                             </div>
                         }
                     </div>
                 }
             </div>
+
+            @* Los avisos de los grupos, para el lector de pantalla: dentro de la lista solo se recorren las opciones. *@
+            <p class="buscador-anuncio" role="status" data-aviso>@AvisosAnunciados(grupos)</p>
 
             <div class="buscador-pie">
                 <span class="buscador-ambito">@TextoAmbitoPie</span>

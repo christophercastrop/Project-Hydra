@@ -348,6 +348,25 @@ public class CentroInboundPantallasTests : BunitContext
     }
 
     [Fact]
+    public async Task El_mismo_Trabajador_en_otro_Centro_vuelve_a_Aptos_hoy_aunque_estuviera_en_otra_pestaña()
+    {
+        var buscado = Apto("Zoe Buscada", EstadoAptitudHoy.Apto);
+        Preparar(aptos: [buscado], contratos: Contrato());
+        Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>()
+            .NavigateTo($"/inbound/centros/{CentroId}?trabajador={buscado.TrabajadorId}");
+        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+        await cut.FindAll("[role=tab]").First(t => t.TextContent.Contains("Empresas contratistas")).ClickAsync(new MouseEventArgs());
+        await cut.WaitForAssertionAsync(() => cut.FindAll("tr[data-trabajador]").Should().BeEmpty("control: otra pestaña"), Plazo);
+
+        var otro = Guid.NewGuid();
+        _mediador.OtroCentro = otro;
+        cut.Render(p => p.Add(c => c.CentroId, otro));
+
+        await cut.WaitForAssertionAsync(
+            () => cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Aptos hoy"), Plazo);
+    }
+
+    [Fact]
     public async Task Un_identificador_de_Trabajador_mal_formado_en_la_direccion_no_rompe_la_ficha()
     {
         Preparar(aptos: [Apto("Ana Apta", EstadoAptitudHoy.Apto)], contratos: Contrato());
