@@ -155,6 +155,10 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // cada archivo: una para Documentos y otra para Trabajadores.
         [("src/CaeManager.Application/Retencion/EjecucionPurgaService.cs", ".IgnoreQueryFilters()")] = 2,
         [("src/CaeManager.Application/Retencion/DeteccionPurgaService.cs", ".IgnoreQueryFilters()")] = 2,
+        // El cese del Trabajador también cuenta si está en la papelera o ya se anonimizó: el criterio de Documentos lo lee
+        // sin el filtro global y con el TenantId explícito, en la detección y en la ejecución.
+        [("src/CaeManager.Application/Retencion/EjecucionPurgaService.cs", "trabajadoresContext.Trabajadores.IgnoreQueryFilters().Where(t => t.TenantId == tenantId),")] = 1,
+        [("src/CaeManager.Application/Retencion/DeteccionPurgaService.cs", "trabajadoresContext.Trabajadores.IgnoreQueryFilters().Where(t => t.TenantId == tenantId),")] = 1,
 
         // Cuadro de dirección: activos a fecha de corte, altas y bajas del mes de
         // Trabajadores y Centros, y los Documentos gestionados en el mes (actividad),

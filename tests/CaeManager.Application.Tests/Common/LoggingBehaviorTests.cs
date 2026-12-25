@@ -239,13 +239,16 @@ public class LoggingBehaviorTests
 
         var acto = async () => await behavior.Handle(
             new FalsoCommand("12345678Z"),
-            _ => throw new InvalidOperationException("boom"),
+            _ => throw new InvalidOperationException("valor-del-mensaje", new TimeoutException("valor-de-la-causa")),
             CancellationToken.None);
 
         await acto.Should().ThrowAsync<InvalidOperationException>();
         var evento = fabrica.Logger.Eventos.Should().ContainSingle().Subject;
         evento.Nivel.Should().Be(LogLevel.Error);
-        evento.Excepcion.Should().BeOfType<InvalidOperationException>();
+        evento.Excepcion.Should().BeNull("el registro lleva el diagnóstico, no la excepción con su mensaje");
+        evento.Mensaje.Should().Contain(nameof(InvalidOperationException)).And.Contain(nameof(TimeoutException))
+            .And.Contain(nameof(Una_excepcion_se_registra_como_error_y_se_deja_subir), "la pila sigue sirviendo para diagnosticar")
+            .And.NotContain("valor-del-mensaje").And.NotContain("valor-de-la-causa");
     }
 
     [Fact]

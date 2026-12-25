@@ -1,5 +1,6 @@
 using System.Data.Common;
 using CaeManager.Application.Auditoria;
+using CaeManager.Application.Common;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -34,8 +35,8 @@ public static class ErroresLecturaSensible
         var codigo = EsContextoNoAutorizado(excepcion)
             ? StatusCodes.Status403Forbidden : StatusCodes.Status503ServiceUnavailable;
         registro.Log(codigo == StatusCodes.Status403Forbidden ? LogLevel.Warning : LogLevel.Error,
-            excepcion, "La lectura sensible del recurso {RecursoId} falló antes de servir el contenido (registro o consulta previa); se responde {Codigo}.",
-            recursoId, codigo);
+            "La lectura sensible del recurso {RecursoId} falló antes de servir el contenido (registro o consulta previa); se responde {Codigo}. {Diagnostico}",
+            recursoId, codigo, DiagnosticoExcepcion.Describir(excepcion));
         // Evita que la página de estado sustituya el cuerpo vacío o vuelva a consultar la base.
         var paginasDeEstado = contexto.Features.Get<IStatusCodePagesFeature>();
         if (paginasDeEstado is not null) paginasDeEstado.Enabled = false;

@@ -430,7 +430,7 @@
         catch (Exception ex)
         {
             _paso = Paso.Error;
-            Logger.LogError(ex, "El drawer de reclamación en lote no pudo preparar los lotes.");
+            Logger.LogError("El drawer de reclamación en lote no pudo preparar los lotes. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
     }
 
