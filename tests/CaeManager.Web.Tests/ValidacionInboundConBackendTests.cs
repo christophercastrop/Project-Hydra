@@ -2161,6 +2161,142 @@ public class ValidacionInboundConBackendTests : BunitContext
         _mediador.Comandos.Last().Rechazo.Should().Be(_mediador.Comandos.First().Rechazo);
     }
 
+    private IRenderedComponent<ValidacionDocumento> FichaConBorrador(Guid[] ids, string accion = "Rechazar")
+    {
+        var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, ids[0]));
+        Pulsar(cut, accion);
+        cut.Find("textarea").Input("Revisa la segunda página.");
+        return cut;
+    }
+
+    private static Task Atajo(IRenderedComponent<ValidacionDocumento> cut, string tecla) =>
+        cut.InvokeAsync(() => cut.FindComponent<AtajosValidacion>().Instance.RecibirAtajo(tecla));
+
+    [Theory]
+    [InlineData("Rechazar", "boton")]
+    [InlineData("Rechazar", "atajo")]
+    [InlineData("Rechazar", "selector")]
+    [InlineData("Marcar incompleto", "boton")]
+    public async Task Aviso_de_salida_al_cambiar_de_documento(string accion, string via)
+    {
+        var ids = PrepararEmpate(3);
+        var navegacion = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
+        var origen = navegacion.Uri;
+        var cut = FichaConBorrador(ids, accion);
+
+        async Task Intentar()
+        {
+            if (via == "boton") Pulsar(cut, "Siguiente (J)");
+            else if (via == "atajo") await Atajo(cut, "j");
+            else
+            {
+                if (cut.FindAll(".vd-pendientes-panel").Count == 0) cut.Find(".vd-pendientes-boton").Click();
+                cut.FindAll(".vd-pendientes-panel tbody a")[1].Click();
+            }
+        }
+
+        await Intentar();
+        navegacion.Uri.Should().Be(origen);
+        Pulsar(cut, "Seguir editando");
+        cut.Find("textarea").GetAttribute("value").Should().Be("Revisa la segunda página.");
+
+        await Intentar();
+        Pulsar(cut, "Salir y descartar");
+        navegacion.Uri.Should().EndWith(ids[1].ToString());
+        _mediador.Comandos.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Cambio_de_documento_sin_texto_propio(bool conFormularioAbierto)
+    {
+        var ids = PrepararEmpate(3);
+        var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, ids[0]));
+        if (conFormularioAbierto) Pulsar(cut, "Rechazar");
+        Pulsar(cut, "Siguiente (J)");
+
+        Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri.Should().EndWith(ids[1].ToString());
+    }
+
+    [Fact]
+    public async Task Aviso_de_salida_durante_la_relectura_tras_un_conflicto()
+    {
+        var ids = PrepararEmpate(3);
+        var navegacion = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
+        var origen = navegacion.Uri;
+        var cut = FichaConBorrador(ids);
+        _mediador.Respuesta = Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
+        var espera = _mediador.RetenerLectura();
+        var envio = cut.FindAll("button").First(b => b.TextContent.Trim() == "Rechazar").ClickAsync(new());
+        await _mediador.InicioLectura;
+        try
+        {
+            await Atajo(cut, "Escape");
+            await Atajo(cut, "j");
+            navegacion.Uri.Should().Be(origen);
+            Pulsar(cut, "Seguir editando");
+        }
+        finally
+        {
+            espera.TrySetResult();
+            await envio;
+        }
+
+        cut.Find("textarea").GetAttribute("value").Should().Be("Revisa la segunda página.");
+    }
+
+    [Theory]
+    [InlineData("r")]
+    [InlineData("i")]
+    [InlineData("v")]
+    [InlineData("Espacio")]
+    [InlineData("j")]
+    public async Task Atajos_con_el_selector_de_pendientes_abierto(string tecla)
+    {
+        var ids = PrepararEmpate(3);
+        var navegacion = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
+        var origen = navegacion.Uri;
+        var cut = Render<ValidacionDocumento>(p => p.Add(x => x.Id, ids[0]));
+        cut.Find(".vd-pendientes-boton").Click();
+
+        // Dos veces: Rechazar y Marcar incompleto confirman con la segunda.
+        await Atajo(cut, tecla);
+        await Atajo(cut, tecla);
+
+        _mediador.Comandos.Should().BeEmpty();
+        cut.FindAll("textarea").Should().BeEmpty();
+        cut.FindComponent<DialogoConfirmacion>().Instance.Visible.Should().BeFalse();
+        cut.FindAll(".vd-pendientes-panel").Should().ContainSingle();
+        navegacion.Uri.Should().Be(origen);
+    }
+
+    [Fact]
+    public async Task Escape_con_el_selector_de_pendientes_abierto()
+    {
+        var ids = PrepararEmpate(3);
+        var cut = FichaConBorrador(ids);
+        cut.Find(".vd-pendientes-boton").Click();
+
+        await Atajo(cut, "Escape");
+
+        cut.FindAll(".vd-pendientes-panel").Should().BeEmpty();
+        cut.Find("textarea").GetAttribute("value").Should().Be("Revisa la segunda página.");
+        JSInterop.Invocations.Should().ContainSingle(i => i.Identifier == "Blazor._internal.domWrapper.focus");
+    }
+
+    [Fact]
+    public async Task Escape_de_un_dialogo_modal_en_la_ficha()
+    {
+        var ids = PrepararEmpate(3);
+        var cut = FichaConBorrador(ids);
+        await Atajo(cut, "j");
+
+        await Atajo(cut, "EscapeEnDialogo");
+
+        cut.Find("textarea").GetAttribute("value").Should().Be("Revisa la segunda página.");
+    }
+
     [Fact]
     public async Task Un_conflicto_al_guardar_no_atribuye_el_cambio_al_original()
     {
