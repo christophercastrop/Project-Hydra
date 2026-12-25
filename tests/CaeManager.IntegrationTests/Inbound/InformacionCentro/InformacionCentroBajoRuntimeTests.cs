@@ -590,7 +590,9 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Una_version_nueva_reabre_el_acuse_y_la_sustituida_ya_no_se_acusa()
     {
-        await AcusarAsync(_tec.Id, _usuarioTec, _versionNorte, "Ana", "Gerente");
+        var primerAcuse = await AcusarAsync(_tec.Id, _usuarioTec, _versionNorte, "Ana", "Gerente");
+        var primera = (await ListarAsync(_tec.Id, _usuarioTec)).Single();
+        primera.AcusadoEnUtc.Should().NotBeNull();
 
         Guid nueva;
         await using (var contexto = Contexto(_tce.Id))
@@ -606,6 +608,20 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
         (await Assert.ThrowsAsync<PostgresException>(() => AcusarAsync(_tec.Id, _usuarioTec, _versionNorte, "Ana", "Gerente")))
             .SqlState.Should().Be("P0002", "la versión sustituida ya no se acusa");
         (await ArchivoAsync(_tec.Id, _usuarioTec, _versionNorte)).Should().BeNull("solo se descarga la versión vigente");
+
+        var segundoAcuse = await AcusarAsync(_tec.Id, _usuarioTec, nueva, "Luis", "Director");
+        segundoAcuse.Should().NotBe(primerAcuse);
+        await using var lectura = Contexto(_tce.Id);
+        var acuses = await lectura.AcusesInformacionCentro.Where(a => a.TenantContratistaId == _tec.Id).ToListAsync();
+        var anterior = acuses.Single(a => a.Id == primerAcuse);
+        anterior.VersionId.Should().Be(_versionNorte);
+        anterior.HuellaSha256.Should().Be(primera.HuellaSha256);
+        primera.AcusadoEnUtc.Should().Be(anterior.AcusadoEnUtc);
+        (anterior.FirmanteNombre, anterior.FirmanteCargo).Should().Be(("Ana", "Gerente"));
+        var actual = acuses.Single(a => a.Id == segundoAcuse);
+        actual.VersionId.Should().Be(nueva);
+        actual.HuellaSha256.Should().Be(fila.HuellaSha256);
+        (actual.FirmanteNombre, actual.FirmanteCargo).Should().Be(("Luis", "Director"));
     }
 
     /// <summary>
