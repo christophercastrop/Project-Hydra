@@ -370,7 +370,9 @@ public class AcreditacionDocumentoPlataforma : EntidadBase, IAccionAuditoriaProp
     /// <summary>
     /// Invariante del plan: renovar el Documento reinicia todas sus
     /// acreditaciones a Pendiente de subir — la versión anterior del
-    /// documento ya no es la que hay que validar en ningún portal. El
+    /// documento ya no es la que hay que validar en ningún portal. También
+    /// al firmarlo en campo, que cambia el archivo, salvo las que la
+    /// plataforma no pide. Cambiar solo una nota no reinicia nada. El
     /// historial de rechazos no se toca: sigue siendo un hecho pasado real.
     /// La versión se renueva siempre, aunque ningún campo cambie.
     /// </summary>

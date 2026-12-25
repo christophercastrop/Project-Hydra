@@ -25,3 +25,25 @@ test('La tecla E queda libre, sin cambios de foco ni llamadas a Blazor', async (
     await pulsar(evento('V'));
     assert.deepEqual(acciones, ['cancelada', 'v']);
 });
+
+test('Escape con un diálogo modal abierto llega con su propio nombre', async (t) => {
+    const teclas = [];
+    let pulsar;
+    let modales = [];
+    const anteriores = { document: globalThis.document, getComputedStyle: globalThis.getComputedStyle };
+    globalThis.document = {
+        addEventListener: (tipo, manejar) => { if (tipo === 'keydown') pulsar = manejar; },
+        querySelectorAll: () => modales
+    };
+    globalThis.getComputedStyle = () => ({ visibility: 'visible' });
+    t.after(() => Object.assign(globalThis, anteriores));
+    registrarAtajosValidacion({ invokeMethodAsync: (_, tecla) => teclas.push(tecla) });
+    const evento = key => ({ key, preventDefault: () => {} });
+
+    await pulsar(evento('Escape'));
+    modales = [{ getClientRects: () => [1] }];
+    await pulsar(evento('Escape'));
+    await pulsar(evento('r'));
+
+    assert.deepEqual(teclas, ['Escape', 'EscapeEnDialogo']);
+});

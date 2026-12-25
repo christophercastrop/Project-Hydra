@@ -4,6 +4,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Web.Components.DesignSystem;
 using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
 
 namespace CaeManager.Web.Features.Inbound.Validacion.Pages;
 
@@ -85,6 +86,10 @@ public partial class ValidacionDocumento : IDisposable
     private string _motivo = MotivosRechazo[0].Valor;
     private string _falta = string.Empty;
     private string _explicacion = string.Empty;
+    // El texto que puso la pantalla al abrir el formulario. Mientras la explicación sea esa, no hay nada de la persona que perder.
+    private string _textoPropuesto = string.Empty;
+    // Mientras se relee tras un conflicto el formulario no está, pero lo escrito se va a recuperar.
+    private bool _borradorEnRecarga;
 
     private bool _confirmandoValidar;
     private bool _ayudaAtajos;
@@ -100,6 +105,8 @@ public partial class ValidacionDocumento : IDisposable
     private bool _criterioExpandido;
     private static readonly int[] SinOpcionesTamano = [];
     private bool _selectorAbierto;
+    private ElementReference _botonPendientes;
+    private bool _devolverFocoAlBoton;
     private string _busquedaPendientes = string.Empty;
     private string _filtroEntidad = string.Empty;
 
@@ -255,6 +262,20 @@ public partial class ValidacionDocumento : IDisposable
         _ids.Where(x => x != excluir && !_resueltos.Contains(x)).Select(x => (Guid?)x).FirstOrDefault();
 
     private void AlternarSelector() => _selectorAbierto = !_selectorAbierto;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_devolverFocoAlBoton) return;
+        _devolverFocoAlBoton = false;
+        // Mover el foco es una comodidad: si el navegador ya no está, no debe tumbar la pantalla.
+        try { await _botonPendientes.FocusAsync(); }
+        catch (Exception ex) when (ex is JSDisconnectedException or JSException) { }
+    }
+
+    private bool TextoRetocado => _modo != ModoVeredicto.Ninguno
+        && !string.IsNullOrWhiteSpace(_explicacion) && _explicacion != _textoPropuesto;
+
+    private bool HayBorradorQuePerder => _borradorEnRecarga || (_doc is not null && TextoRetocado);
 
     private void ActualizarRecorrido(bool conservarAbierto = false)
     {
@@ -452,6 +473,7 @@ public partial class ValidacionDocumento : IDisposable
         _modo = ModoVeredicto.Ninguno;
         _falta = string.Empty;
         _explicacion = string.Empty;
+        _textoPropuesto = string.Empty;
         _destinos.Clear();
         _pagina = 0;
         _anterior = null;
@@ -626,7 +648,7 @@ public partial class ValidacionDocumento : IDisposable
         if (_modo != ModoVeredicto.Rechazando)
         {
             _modo = ModoVeredicto.Rechazando;
-            _explicacion = _doc?.ExplicacionSugerida ?? string.Empty;
+            _explicacion = _textoPropuesto = _doc?.ExplicacionSugerida ?? string.Empty;
             return;
         }
 
@@ -648,7 +670,7 @@ public partial class ValidacionDocumento : IDisposable
         {
             _modo = ModoVeredicto.Incompleto;
             _falta = string.Empty;
-            _explicacion = _doc?.ExplicacionSugerida ?? string.Empty;
+            _explicacion = _textoPropuesto = _doc?.ExplicacionSugerida ?? string.Empty;
             return;
         }
 
@@ -673,6 +695,7 @@ public partial class ValidacionDocumento : IDisposable
     {
         _modo = ModoVeredicto.Ninguno;
         _explicacion = string.Empty;
+        _borradorEnRecarga = false;
     }
 
     private async Task Registrar(Func<Task<RespuestaValidacion<VeredictoRegistrado>>> enviar, Func<VeredictoRegistrado, string>? textoEspecial)
@@ -746,13 +769,21 @@ public partial class ValidacionDocumento : IDisposable
             if (!_desechada && documentoId == Id) _confirmandoValidar = false;
             if (recargar && !_desechada && documentoId == Id)
             {
-                var borrador = (Modo: _modo, _motivo, _falta, _explicacion);
-                await CargarAsync(() =>
+                var borrador = (Modo: _modo, _motivo, _falta, _explicacion, _textoPropuesto);
+                _borradorEnRecarga = TextoRetocado;
+                try
                 {
-                    if (_doc?.Id == documentoId && PuedeRechazarOMarcarIncompleto
-                        && borrador.Modo is ModoVeredicto.Rechazando or ModoVeredicto.Incompleto)
-                        (_modo, _motivo, _falta, _explicacion) = borrador;
-                });
+                    await CargarAsync(() =>
+                    {
+                        if (_doc?.Id == documentoId && PuedeRechazarOMarcarIncompleto
+                            && borrador.Modo is ModoVeredicto.Rechazando or ModoVeredicto.Incompleto)
+                            (_modo, _motivo, _falta, _explicacion, _textoPropuesto) = borrador;
+                    });
+                }
+                finally
+                {
+                    _borradorEnRecarga = false;
+                }
             }
             await PonerColaAlDiaAsync();
         }
@@ -855,7 +886,7 @@ public partial class ValidacionDocumento : IDisposable
     {
         if (_ayudaAtajos)
         {
-            if (tecla is "Escape" or "?") _ayudaAtajos = false;
+            if (tecla is "Escape" or "EscapeEnDialogo" or "?") _ayudaAtajos = false;
             return;
         }
 
@@ -863,7 +894,21 @@ public partial class ValidacionDocumento : IDisposable
         // para que quien tiene la tecla apretada (o la pulsa dos veces) no la salte sin haberla leído.
         if (_confirmandoValidar)
         {
-            if (tecla == "Escape") _confirmandoValidar = false;
+            if (tecla is "Escape" or "EscapeEnDialogo") _confirmandoValidar = false;
+            return;
+        }
+
+        // Escape con un diálogo modal abierto es del diálogo.
+        if (tecla == "EscapeEnDialogo") return;
+
+        // Con «Pendientes» abierto el teclado es del selector.
+        if (_selectorAbierto)
+        {
+            if (tecla == "Escape")
+            {
+                _selectorAbierto = false;
+                _devolverFocoAlBoton = true;
+            }
             return;
         }
 
@@ -888,8 +933,8 @@ public partial class ValidacionDocumento : IDisposable
                 _ayudaAtajos = true;
                 break;
             case "Escape":
-                CancelarModo();
-                _selectorAbierto = false;
+                // Mientras se relee no hay formulario que cancelar.
+                if (!_cargando) CancelarModo();
                 break;
         }
     }

@@ -103,7 +103,7 @@ public class RecuentosDeKpisDashboardTests
             mundo.TrabajadoresContexto, mundo.AsignacionesContexto, mundo.DocumentosContexto, alcance);
         return new ObtenerKpisDashboardQueryHandler(mundo.CentrosContexto, configuracion,
             mundo.DocumentosContexto, mundo.TrabajadoresContexto, visitas, alcance, calculo, acceso,
-            empresas, mundo.TiposDocumentoContexto, proyectos);
+            empresas, mundo.TiposDocumentoContexto, proyectos, mundo.AsignacionesContexto);
     }
 
     private sealed class VisitasFalsas : IVisitasQueryContext
