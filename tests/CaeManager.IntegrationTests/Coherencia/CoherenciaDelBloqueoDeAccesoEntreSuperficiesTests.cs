@@ -2,6 +2,7 @@ using CaeManager.Application.Bandeja.Queries.ObtenerBandejaAgrupada;
 using CaeManager.Application.Bandeja.Queries.ObtenerBandejaGestor;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Centros.Queries.ObtenerDocumentacionBloqueantePendiente;
+using CaeManager.Application.Proyectos;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerToleranciasClienteEmpresarial;
 using CaeManager.Application.Centros.Queries.ObtenerDocumentacionRequeridaDeCentro;
 using CaeManager.Application.Common;
@@ -529,7 +530,7 @@ public class CoherenciaDelBloqueoDeAccesoEntreSuperficiesTests : IAsyncLifetime
     {
         var alcanceEfectivo = alcance ?? new AlcanceDatosServiceFalso();
         var evaluacion = new EvaluacionDeAccesoPorCentroService(c, c, c, c, c, alcanceEfectivo);
-        return new ObtenerDocumentacionBloqueantePendienteQueryHandler(c, c, c, c, c, evaluacion)
+        return new ObtenerDocumentacionBloqueantePendienteQueryHandler(c, c, c, new VoluntariosInactivos(c, c), evaluacion)
             .Handle(new ObtenerDocumentacionBloqueantePendienteQuery(), CancellationToken.None);
     }
 
@@ -662,7 +663,7 @@ public class CoherenciaDelBloqueoDeAccesoEntreSuperficiesTests : IAsyncLifetime
         var comoA = Runtime(_tenantA);
         var miTrabajo = await MiTrabajo(comoA);
         var evaluacion = new EvaluacionDeAccesoPorCentroService(comoA, comoA, comoA, comoA, comoA, new AlcanceDatosServiceFalso());
-        var handler = new ObtenerDocumentacionBloqueantePendienteQueryHandler(comoA, comoA, comoA, comoA, comoA, evaluacion);
+        var handler = new ObtenerDocumentacionBloqueantePendienteQueryHandler(comoA, comoA, comoA, new VoluntariosInactivos(comoA, comoA), evaluacion);
 
         miTrabajo.Select(p => p.CentroId).Distinct().Should().HaveCountGreaterThan(1,
             "control del instrumento: hay bloqueos en varios Centros, así que filtrar por uno distingue algo");

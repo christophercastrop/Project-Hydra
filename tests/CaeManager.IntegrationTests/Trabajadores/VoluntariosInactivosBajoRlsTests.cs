@@ -7,6 +7,7 @@ using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Plataforma;
+using CaeManager.Application.Proyectos;
 using CaeManager.Application.Subcontratas;
 using CaeManager.Application.Subcontratas.Queries.ObtenerTrabajadoresDocumentacionPorSubcontrata;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadores;
@@ -181,7 +182,7 @@ public class VoluntariosInactivosBajoRlsTests : IAsyncLifetime
         var alcance = new AlcanceDatosServiceFalso();
         var acceso = new EvaluacionDeAccesoPorCentroService(c, c, c, c, c, alcance);
 
-        var pendientes = await new ObtenerDocumentacionBloqueantePendienteQueryHandler(c, c, c, c, c, acceso)
+        var pendientes = await new ObtenerDocumentacionBloqueantePendienteQueryHandler(c, c, c, new VoluntariosInactivos(c, c), acceso)
             .Handle(new ObtenerDocumentacionBloqueantePendienteQuery(), CancellationToken.None);
         var kpis = await new ObtenerKpisDashboardQueryHandler(c, c, c, c, c, alcance,
                 new CalculoEstadoCentroService(c, c, c, c, c, c, c, c, c), acceso, c, c, c)

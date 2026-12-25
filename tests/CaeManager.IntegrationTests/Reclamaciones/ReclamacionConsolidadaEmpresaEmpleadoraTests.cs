@@ -3,6 +3,7 @@ using CaeManager.Application.Centros.Queries.ObtenerDocumentacionBloqueantePendi
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Commands.EnviarMensajeNuevo;
 using CaeManager.Application.Contactos;
+using CaeManager.Application.Proyectos;
 using CaeManager.Application.Reclamaciones;
 using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacion;
 using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacionEmpresaEmpleadora;
@@ -727,7 +728,7 @@ public class ReclamacionConsolidadaEmpresaEmpleadoraTests : IAsyncLifetime
             Mediador = new MediadorDeReclamaciones(
                 new ObtenerLoteReclamacionQueryHandler(c, c, c, c, c, c, c, c, alcance, agenda, PendientesDeReclamacionFabrica.Crear(c, alcance)),
                 new ObtenerLoteReclamacionEmpresaQueryHandler(c, c, c, c, c, alcance, agenda, PendientesDeReclamacionFabrica.Crear(c, alcance)),
-                new ObtenerDocumentacionBloqueantePendienteQueryHandler(c, c, c, c, c, new EvaluacionDeAccesoPorCentroService(c, c, c, c, c, alcance)),
+                new ObtenerDocumentacionBloqueantePendienteQueryHandler(c, c, c, new VoluntariosInactivos(c, c), new EvaluacionDeAccesoPorCentroService(c, c, c, c, c, alcance)),
                 conversacionId ?? Guid.NewGuid());
             PendientesDePlataforma = new ObtenerPendientesDeSubirAPlataformaEmpresaQueryHandler(Mediador, alcance, c);
             var servicio = new ReclamacionEmpresaEmpleadoraService(

@@ -7,6 +7,7 @@ using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.Queries.ObtenerAcreditacionesPorProveedor;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Integraciones;
+using CaeManager.Application.Proyectos;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Comunicaciones;
 using CaeManager.Application.Tests.Documentos;
@@ -247,7 +248,7 @@ public class SentenciasDeLaBandejaGestorTests
              Requisito(Ana, SituacionDeRequisitoBloqueante.Cumplido), Requisito(Carla, SituacionDeRequisitoBloqueante.Ausente)]);
 
         public ObtenerDocumentacionBloqueantePendienteQueryHandler Handler(EvaluacionDeAccesoPorCentro evaluacion) =>
-            new(_t._centros, _tipos, _t._empresas, Trabajadores, Proyectos, new EvaluacionFija(evaluacion));
+            new(_t._centros, _tipos, _t._empresas, new VoluntariosInactivos(Trabajadores, Proyectos), new EvaluacionFija(evaluacion));
 
         public DocumentacionBloqueantePendienteDto Esperado(Centro centro, AsignacionEvaluada a, Empresa? cliente) => new(
             centro.Id, centro.Nombre, a.TrabajadorId, a.TrabajadorNombre, Tipo.Id, Tipo.Nombre,

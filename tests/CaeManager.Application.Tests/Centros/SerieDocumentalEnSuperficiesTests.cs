@@ -258,6 +258,25 @@ public class SerieDocumentalEnSuperficiesTests
     }
 
     [Fact]
+    public async Task En_un_Centro_sin_gestion_CAE_no_se_pide_un_vinculo_que_no_dejaria_verificar()
+    {
+        Asignar(_cuentaAjena);
+
+        async Task<SupervisionCentroDto?> Centro() =>
+            (await new ObtenerSupervisionSubcontrataQueryHandler(
+                    _subcontratas, _asignaciones, _trabajadores, _centros, _empresas, _tipos, _configuracion,
+                    new AlcanceDatosServiceFalso(), _proyectos)
+                .Handle(new ObtenerSupervisionSubcontrataQuery(_subcontrata.Id), CancellationToken.None))!
+            .Centros.SingleOrDefault();
+
+        (await Centro())!.FaltaVinculoConElCliente.Should().BeTrue("control: con gestión CAE sí falta");
+
+        _centros.ListaCentros.Single().EstablecerGestionCae(ModalidadGestionCae.SinGestionCae);
+
+        (await Centro())!.FaltaVinculoConElCliente.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task En_un_Centro_cuyo_titular_es_la_Empresa_propia_no_falta_vinculo_ni_se_puede_verificar()
     {
         var propio = new Centro(_proveedora.Id, _proveedora.Id, "Oficina propia");

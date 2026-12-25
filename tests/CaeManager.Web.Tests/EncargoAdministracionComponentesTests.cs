@@ -344,6 +344,7 @@ public class EncargoAdministracionComponentesTests : BunitContext
 
             cut.FindAll("input[type=number]")[4].GetAttribute("value").Should().Be("100.50");
             cut.FindAll("input[type=number]")[4].Input("250.75");
+            await cut.FindAll("input[type=number]")[4].BlurAsync(new());
             await cut.FindAll("button").Last().ClickAsync(new());
 
             _mediator.Comandos.Should().ContainSingle()

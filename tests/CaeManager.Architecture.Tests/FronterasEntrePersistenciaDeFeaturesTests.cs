@@ -259,7 +259,6 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Centros.ObtenerDocumentacionBloqueantePendienteQueryHandler", "IClientesQueryContext"),
         ("Centros.ObtenerDocumentacionBloqueantePendienteQueryHandler", "IDocumentosQueryContext"),
         ("Centros.ObtenerDocumentacionBloqueantePendienteQueryHandler", "IEmpresasQueryContext"),
-        ("Centros.ObtenerDocumentacionBloqueantePendienteQueryHandler", "IProyectosQueryContext"),
         ("Centros.ObtenerDocumentacionBloqueantePendienteQueryHandler", "ITiposDocumentoQueryContext"),
         ("Centros.ObtenerDocumentacionBloqueantePendienteQueryHandler", "ITrabajadoresQueryContext"),
         ("Centros.ObtenerDocumentacionRequeridaDeCentroQueryHandler", "ITiposDocumentoQueryContext"),

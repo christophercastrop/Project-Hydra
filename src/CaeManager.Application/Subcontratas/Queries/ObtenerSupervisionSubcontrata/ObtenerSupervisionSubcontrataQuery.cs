@@ -195,7 +195,7 @@ public class ObtenerSupervisionSubcontrataQueryHandler(
                 ClienteRazonSocial = cliente.RazonSocial,
                 centro.GestionCae,
                 // Un Centro propio tiene como titular a la Empresa propia: no hay Cliente empresarial que vincular.
-                TitularEsClienteEmpresarial = cliente.EsCritico != null
+                TitularEsClienteEmpresarial = !cliente.EsPropia
             })
             .ToListAsync(cancellationToken);
 
@@ -281,7 +281,10 @@ public class ObtenerSupervisionSubcontrataQueryHandler(
             // (p. ej. tipo cambiado de ámbito) no se muestran — el hecho sigue
             // en la base de datos, la vista se limita al checklist vivo.
             resultado.Add(new SupervisionCentroDto(centro.Id, centro.Nombre, centro.ClienteRazonSocial, tipos,
-                FaltaVinculoConElCliente: centro.TitularEsClienteEmpresarial && !centrosVinculados.Contains(centro.Id)));
+                // Sin gestión CAE no se verifica ni con el vínculo: pedirlo no llevaría a nada.
+                FaltaVinculoConElCliente: centro.TitularEsClienteEmpresarial
+                    && centro.GestionCae != ModalidadGestionCae.SinGestionCae
+                    && !centrosVinculados.Contains(centro.Id)));
         }
 
         return new SupervisionSubcontrataDto(resultado, OrdenarSeleccionables(centrosSeleccionables));

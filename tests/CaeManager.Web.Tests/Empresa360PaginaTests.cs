@@ -2184,7 +2184,8 @@ public partial class Empresa360PaginaTests : BunitContext
         var otraId = Guid.NewGuid();
         mediador.Detalles[otraId] = new EmpresaDetalleDto(otraId, "Montajes Ebro S.L.", "B-50.111.222",
             new DateTime(2024, 1, 10, 9, 0, 0, DateTimeKind.Utc), [], Guid.NewGuid(), "4321", "Metal de Zaragoza", false)
-            with { Notas = NotaDeLaSegunda, NotaInternaVisible = true };
+            with
+        { Notas = NotaDeLaSegunda, NotaInternaVisible = true };
         return otraId;
     }
 
