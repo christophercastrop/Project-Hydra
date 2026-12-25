@@ -1612,4 +1612,18 @@
   <data name="CrPdfLlevaDocumento" xml:space="preserve"><value>Lleva siempre tu documento de identidad.</value></data>
   <data name="CrPdfPie" xml:space="preserve"><value>Emitido el {0}. El estado se comprueba en TALVEG al escanear. Si lo pierdes, avisa a tu empresa.</value></data>
   <data name="CrPdfRecortar" xml:space="preserve"><value>Imprime al 100 %, recorta las dos caras y pégalas por detrás.</value></data>
+  <data name="PlanTitulo" xml:space="preserve"><value>Tareas documentales del contrato</value></data>
+  <data name="PlanNoDisponible" xml:space="preserve"><value>No se han podido consultar las tareas. Recarga el contrato para volver a intentarlo.</value></data>
+  <data name="PlanSinTareas" xml:space="preserve"><value>No hay requerimientos visibles.</value></data>
+  <data name="PlanAsignacionPendiente" xml:space="preserve"><value>La asignación al contrato está pendiente de confirmación.</value></data>
+  <data name="PlanRenovar" xml:space="preserve"><value>Pendiente de renovar</value></data>
+  <data name="PlanCorregir" xml:space="preserve"><value>Pendiente de corregir</value></data>
+  <data name="PlanCompletar" xml:space="preserve"><value>Pendiente de completar</value></data>
+  <data name="PlanReingreso" xml:space="preserve"><value>Pendiente de aportar tras el reingreso</value></data>
+  <data name="PlanSinEntrega" xml:space="preserve"><value>Guardado sin entregar</value></data>
+  <data name="PlanDescargar" xml:space="preserve"><value>Descargar formulario precargado en {0}</value></data>
+  <data name="PlanDescargarColectivo" xml:space="preserve"><value>Descargar formulario colectivo en {0} solo con este Trabajador</value></data>
+  <data name="PlanCamposVacios" xml:space="preserve"><value>Revisa el PDF descargado. Quedan campos obligatorios sin rellenar.</value></data>
+  <data name="PlanRevisarValores" xml:space="preserve"><value>Revisa el PDF descargado. Hay valores que el formulario no reconoce.</value></data>
+  <data name="PlanErrorDescarga" xml:space="preserve"><value>No se ha podido descargar el formulario. Recarga el contrato para volver a intentarlo.</value></data>
 </root>

@@ -1,0 +1,169 @@
+@using System.Globalization
+@using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec
+@using CaeManager.Application.Inbound.FormulariosCentro
+@using CaeManager.Web.Features.Inbound.TenantTec.Recursos
+@using Microsoft.Extensions.Localization
+@using Microsoft.Extensions.Logging
+@implements IDisposable
+@inject MediatR.IMediator Mediador
+@inject IStringLocalizer<TextosInboundTenantTec> Textos
+@inject ILogger<PlanDocumentalContratoTec> Registro
+@inject IJSRuntime JS
+
+<section class="plan" aria-label="@Textos["PlanTitulo"]">
+    <h2>@Textos["PlanTitulo"]</h2>
+    @if (_cargando)
+    {
+        <EstadoCargando Filas="2" />
+    }
+    else if (_plan is null)
+    {
+        <p role="status">@Textos["PlanNoDisponible"]</p>
+    }
+    else if (_plan.Sujetos.Count == 0)
+    {
+        <p>@Textos["PlanSinTareas"]</p>
+    }
+    else
+    {
+        @foreach (var sujeto in _plan.Sujetos)
+        {
+            <article @key="(sujeto.Sujeto, sujeto.SujetoId)">
+                <h3>@Textos[sujeto.Sujeto == SujetoRequerimientoTec.Trabajador ? "EntidadTrabajador" : "EntidadEmpresa"] · @sujeto.Nombre</h3>
+                @if (sujeto.FaltaConfirmarAsignacion)
+                {
+                    <p>@Textos["PlanAsignacionPendiente"]</p>
+                }
+                @if (sujeto.Requerimientos.Count == 0)
+                {
+                    <p>@Textos["PlanSinTareas"]</p>
+                }
+                else
+                {
+                    <ul>
+                        @foreach (var tarea in sujeto.Requerimientos)
+                        {
+                            <li @key="tarea.RequerimientoId">
+                                <span>@tarea.TipoDocumento</span>
+                                <Badge Tono="TonoBadge.Neutro">@TextoTarea(tarea.Tarea)</Badge>
+                                @foreach (var opcion in tarea.Formularios)
+                                {
+                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno"
+                                           Deshabilitado="@(_descargando is not null)" Cargando="@(_tareaAviso == tarea && _descargando == opcion)"
+                                           OnClick="() => DescargarAsync(sujeto, tarea, opcion)">
+                                        @Textos[opcion.Colectivo ? "PlanDescargarColectivo" : "PlanDescargar", CultureInfo.GetCultureInfo(opcion.Idioma).NativeName]
+                                    </Boton>
+                                }
+                                @if (_tareaAviso == tarea && _aviso is not null)
+                                {
+                                    <span class="aviso" role="status">@_aviso</span>
+                                }
+                            </li>
+                        }
+                    </ul>
+                }
+            </article>
+        }
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid ContratoAccesoId { get; set; }
+    [Parameter, EditorRequired] public Guid CentroId { get; set; }
+
+    private readonly CancellationTokenSource _salida = new();
+    private PlanDocumentalTecDto? _plan;
+    private bool _cargando = true;
+    private OpcionFormularioCentroTec? _descargando;
+    private TareaRequerimientoTecDto? _tareaAviso;
+    private string? _aviso;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = _salida.Token;
+        try
+        {
+            var plan = await Mediador.Send(new ObtenerPlanDocumentalTecQuery(ContratoAccesoId), ct);
+            if (!ct.IsCancellationRequested && plan is not null && plan.ContratoAccesoId == ContratoAccesoId
+                && (plan.Contrato is null || plan.Contrato.CentroId == CentroId))
+            {
+                _plan = plan;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        catch (Exception excepcion)
+        {
+            Registro.LogWarning(excepcion, "No se han podido consultar las tareas documentales del contrato.");
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private string TextoTarea(TareaDocumentalTec tarea) => Textos[tarea switch
+    {
+        TareaDocumentalTec.Subir => "EstadoPendienteSubir",
+        TareaDocumentalTec.Renovar => "PlanRenovar",
+        TareaDocumentalTec.Corregir => "PlanCorregir",
+        TareaDocumentalTec.Completar => "PlanCompletar",
+        TareaDocumentalTec.AportarTrasReingreso => "PlanReingreso",
+        TareaDocumentalTec.GuardadoSinEntrega => "PlanSinEntrega",
+        TareaDocumentalTec.PendienteDeValidar => "EstadoPendienteValidar",
+        TareaDocumentalTec.Validado => "EstadoValidado",
+        _ => "PlanNoDisponible"
+    }];
+
+    private async Task DescargarAsync(PlanSujetoTecDto sujeto, TareaRequerimientoTecDto tarea, OpcionFormularioCentroTec opcion)
+    {
+        if (_descargando is not null || _salida.IsCancellationRequested)
+            return;
+
+        var ct = _salida.Token;
+        _descargando = opcion;
+        _tareaAviso = tarea;
+        _aviso = null;
+        try
+        {
+            using var descarga = await Mediador.Send(new DescargarFormularioCentroTecQuery(
+                ContratoAccesoId, opcion.PublicacionId, opcion.Idioma,
+                sujeto.Sujeto == SujetoRequerimientoTec.Trabajador ? [sujeto.SujetoId] : [], []), ct);
+            ct.ThrowIfCancellationRequested();
+            if (descarga is null || descarga.Copias.Count != 1)
+            {
+                _aviso = Textos["PlanErrorDescarga"];
+                return;
+            }
+
+            var copia = descarga.Copias[0];
+            await using var modulo = await JS.InvokeAsync<IJSObjectReference>("import", ct, "./js/descarga-pdf-unido.js");
+            ct.ThrowIfCancellationRequested();
+            using var referencia = new DotNetStreamReference(new MemoryStream(copia.Pdf, writable: false));
+            await modulo.InvokeVoidAsync("descargarPdf", $"formulario-{descarga.Idioma}.pdf", referencia);
+            if (copia.ObligatoriosVacios.Count > 0)
+                _aviso = Textos["PlanCamposVacios"];
+            if (copia.ValoresNoReconocidos.Count > 0)
+                _aviso = $"{_aviso} {Textos["PlanRevisarValores"]}".Trim();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        catch (Exception excepcion)
+        {
+            Registro.LogWarning(excepcion, "No se ha podido descargar el formulario del Centro.");
+            _aviso = Textos["PlanErrorDescarga"];
+        }
+        finally
+        {
+            _descargando = null;
+        }
+    }
+
+    public void Dispose()
+    {
+        _salida.Cancel();
+        _salida.Dispose();
+    }
+}

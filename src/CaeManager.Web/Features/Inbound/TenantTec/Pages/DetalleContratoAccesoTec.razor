@@ -149,6 +149,11 @@
             }
         </section>
 
+        @if (!_cargando)
+        {
+            <PlanDocumentalContratoTec @key="(_generacion, d)" ContratoAccesoId="d.ContratoAccesoId" CentroId="d.CentroId" />
+        }
+
         @if (d.PuedeAsignar)
         {
             <AsignarTrabajadoresDrawer @bind-Visible="_drawerAbierto" Detalle="d" AlAsignar="CargarAsync" />
