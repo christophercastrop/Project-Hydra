@@ -32,6 +32,16 @@ public class AcreditacionDocumentoPlataformaRepository(CaeManagerDbContext dbCon
             .Where(a => a.DocumentoId == documentoId)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<AcreditacionDocumentoPlataforma>> ObtenerPorDocumentoIdActualizadasAsync(Guid documentoId, CancellationToken cancellationToken = default) =>
+        await dbContext.ListarActualesAsync(dbContext.AcreditacionesDocumentoPlataforma, a => a.DocumentoId == documentoId, cancellationToken);
+
+    /// <summary>Un UPDATE que deja la misma <c>Version</c>, con la original en el WHERE, como el de Conversacion.</summary>
+    public void ExigirMismaVersionAlGuardar(AcreditacionDocumentoPlataforma acreditacion)
+    {
+        dbContext.Entry(acreditacion).Property(a => a.Version).IsModified = true;
+        dbContext.VersionesQueSoloSeComparan.Add(acreditacion);
+    }
+
     public IReadOnlyList<AcreditacionDocumentoPlataforma> AgregadasSinGuardar(Guid documentoId) =>
         dbContext.ChangeTracker.Entries<AcreditacionDocumentoPlataforma>()
             .Where(e => e.State == EntityState.Added && e.Entity.DocumentoId == documentoId)
