@@ -19,6 +19,9 @@ public class EmpresaRepositorioFalso : IEmpresaRepository
     /// <summary>F3b-Subcontrata: análogo a <see cref="IdsConCentrosActivos"/> pero para <see cref="TieneTrabajadoresComoSubcontrataAsync"/>.</summary>
     public HashSet<Guid> IdsConTrabajadoresComoSubcontrata { get; } = [];
 
+    /// <summary>Las Empresas con algún Vehículo activo (<see cref="TieneVehiculosAsync"/>).</summary>
+    public HashSet<Guid> IdsConVehiculos { get; } = [];
+
     /// <summary>Como el filtro global de la base, no devuelve una Empresa de la Papelera.</summary>
     public Task<Empresa?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         Task.FromResult(Empresas.FirstOrDefault(e => e.Id == id && !e.EstaEliminado));
@@ -100,6 +103,9 @@ public class EmpresaRepositorioFalso : IEmpresaRepository
 
     public Task<bool> TieneTrabajadoresComoSubcontrataAsync(Guid empresaId, CancellationToken cancellationToken = default) =>
         Task.FromResult(IdsConTrabajadoresComoSubcontrata.Contains(empresaId));
+
+    public Task<bool> TieneVehiculosAsync(Guid empresaId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(IdsConVehiculos.Contains(empresaId));
 
     /// <summary>
     /// No pone el Tenant propietario en la Empresa (en la base lo hace el guardado): con <see cref="TenantPropietarioId"/> fijado,

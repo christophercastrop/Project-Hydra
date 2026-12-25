@@ -1,6 +1,7 @@
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Trabajadores;
+using CaeManager.Domain.Vehiculos;
 using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Infrastructure.Persistence.Repositories;
@@ -69,6 +70,9 @@ public class EmpresaRepository(CaeManagerDbContext dbContext) : IEmpresaReposito
 
     public Task<bool> TieneTrabajadoresComoSubcontrataAsync(Guid empresaId, CancellationToken cancellationToken = default) =>
         dbContext.Set<Trabajador>().AnyAsync(t => t.SubcontrataId == empresaId, cancellationToken);
+
+    public Task<bool> TieneVehiculosAsync(Guid empresaId, CancellationToken cancellationToken = default) =>
+        dbContext.Set<Vehiculo>().AnyAsync(v => v.EmpresaId == empresaId || v.SubcontrataId == empresaId, cancellationToken);
 
     public void Agregar(Empresa empresa) => dbContext.Empresas.Add(empresa);
 }
