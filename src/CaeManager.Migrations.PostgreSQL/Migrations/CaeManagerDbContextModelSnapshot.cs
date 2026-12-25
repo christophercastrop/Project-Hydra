@@ -760,6 +760,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasDatabaseName("IX_RegistrosAuditoria_TenantId_ViaAccesoId")
                         .HasFilter("\"ViaAccesoId\" IS NOT NULL");
 
+                    b.HasIndex("UsuarioId", "FechaUtc")
+                        .HasDatabaseName("IX_RegistrosAuditoria_TrabajadorNoGuardado_UsuarioId_FechaUtc")
+                        .HasFilter("\"Accion\" = 'TrabajadorNoGuardado'");
+
                     b.HasIndex("TenantId", "ActorRealUsuarioId", "FechaUtc")
                         .HasDatabaseName("IX_RegistrosAuditoria_TenantId_ActorRealUsuarioId_FechaUtc")
                         .HasFilter("\"ActorRealUsuarioId\" IS NOT NULL");
@@ -9369,6 +9373,42 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.ConsentimientoLectura.AltaTrabajadorPorTce", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ContratoAccesoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreadaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantTceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TrabajadorId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "ContratoAccesoId")
+                        .HasDatabaseName("IX_AltasTrabajadorPorTce_Contrato");
+
+                    b.HasIndex("TenantId", "TrabajadorId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_AltasTrabajadorPorTce_Trabajador");
+
+                    b.ToTable("AltasTrabajadorPorTce", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AltasTrabajadorPorTce_TceAjeno", "\"TenantTceId\" <> \"TenantId\"");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.ConsentimientoLectura.AsignacionTrabajadorContratoAcceso", b =>
                 {
                     b.Property<Guid>("Id")
@@ -9377,6 +9417,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.Property<DateTime>("AsignadaEnUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("AsignadaPorTenantTce")
+                        .HasColumnType("boolean");
 
                     b.Property<Guid>("AsignadaPorUsuarioId")
                         .HasColumnType("uuid");
@@ -9425,6 +9468,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                             t.HasCheckConstraint("CK_AsignacionesTrabajadorContrato_DecisionEntera", "(\"DecididaEnUtc\" IS NULL) = (\"Estado\" = 'PendienteDeConfirmar')");
 
                             t.HasCheckConstraint("CK_AsignacionesTrabajadorContrato_Estado", "\"Estado\" IN ('PendienteDeConfirmar', 'Confirmada', 'Rechazada')");
+
+                            t.HasCheckConstraint("CK_AsignacionesTrabajadorContrato_Procedencia", "\"AsignadaPorTenantTce\" = (\"AsignadaPorUsuarioId\" = '00000000-0000-0000-0000-000000000000')");
 
                             t.HasCheckConstraint("CK_AsignacionesTrabajadorContrato_RetiradaEntera", "(\"RetiradaEnUtc\" IS NULL) = (\"RetiradaPorUsuarioId\" IS NULL)");
 
@@ -17879,6 +17924,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .WithMany()
                         .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.ConsentimientoLectura.AltaTrabajadorPorTce", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Trabajadores.Trabajador", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "TrabajadorId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

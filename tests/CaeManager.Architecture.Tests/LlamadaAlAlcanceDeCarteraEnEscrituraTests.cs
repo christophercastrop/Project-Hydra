@@ -246,6 +246,9 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "ContratosAcceso.EditarNoAplicaRequisitoCommandHandler",
         // Asignaciones confirmables, PR 2: la cartera del contrato antes de llamar a la función, que exige que la asignación sea suya.
         "ContratosAcceso.DecidirAsignacionTrabajadorCommandHandler",
+        // Alta y corrección de Trabajadores de una Empresa contratista: la cartera del contrato de origen y de cada destino.
+        "TrabajadoresContratistas.CorregirTrabajadorContratistaCommandHandler",
+        "TrabajadoresContratistas.DarDeAltaTrabajadorContratistaCommandHandler",
         // B-29: publicar la Información del Centro y una versión nueva comprueban el Centro con CentroParaGestionVisibleAsync.
         "FormulariosCentro.PublicarFormularioCentroCommandHandler",
         "FormulariosCentro.RetirarFormularioCentroCommandHandler",

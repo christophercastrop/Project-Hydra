@@ -49,6 +49,7 @@ public class AsignarAliasTrabajadorCommandTests : IAsyncLifetime
         var resultado = await handler.Handle(new AsignarAliasTrabajadorCommand(_trabajadorId, "Pancho Villa"), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
+        contexto.ChangeTracker.Clear();
         var actualizado = await contexto.Trabajadores.SingleAsync(t => t.Id == _trabajadorId);
         actualizado.Alias.Should().Be("Pancho Villa");
     }

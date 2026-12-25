@@ -15,13 +15,13 @@
     box-shadow: 0 0 0 4px var(--color-primary-100);
 }
 
+.campo-input-error {
+    border-color: var(--color-danger-500);
+}
+
 .campo-select:disabled {
     opacity: 0.6;
     cursor: not-allowed;
-}
-
-.campo-select[aria-invalid="true"] {
-    border-color: var(--color-danger-500);
 }
 
 /* Mismo motivo que .campo-input en CampoTexto.razor.css: evitar el zoom

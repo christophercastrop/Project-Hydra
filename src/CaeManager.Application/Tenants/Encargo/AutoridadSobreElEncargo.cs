@@ -16,8 +16,10 @@ public sealed record AutoridadParaElEncargo(Guid ActorRealUsuarioId, OrigenEncar
 ///
 /// <para>
 /// Solo dos actores, y ninguno se decide con el rol efectivo —que dentro de un
-/// Tenant propietario con encargo vigente puede ser Administrador para una
-/// persona del Operador CAE externo, justo a quien hay que dejar fuera—:
+/// Tenant propietario puede ser Administrador para una persona del Operador CAE
+/// externo que lo opera, justo a quien hay que dejar fuera: desde la decisión de
+/// Chris del 2026-10-20 ese rol es su perfil de origen, y el encargo deja
+/// constancia y no da ni quita permisos—:
 /// <list type="bullet">
 /// <item><b>Plataforma</b>: una Sesión Privilegiada vigente sobre ESE Tenant
 /// propietario, con la capacidad <see cref="CapacidadPrivilegio.Aprovisionamiento"/>
@@ -41,12 +43,17 @@ public sealed record AutoridadParaElEncargo(Guid ActorRealUsuarioId, OrigenEncar
 /// </para>
 ///
 /// <para>
-/// <b>Renuncia con encargo pleno</b> (decisión de Chris, 2026-10-15): el
-/// Administrador del Operador CAE externo que administra por un encargo pleno
-/// —Tenant propietario sin Administrador propio, ni activo ni pendiente de activar— puede <b>retirar</b>
-/// ese mismo encargo (<see cref="ResolverRenunciaAsync"/>). Nunca registrarlo:
-/// darse a sí mismo el encargo no es administrar el Tenant, es apropiárselo, y
-/// la política RLS solo le deja escribir una fila ya retirada.
+/// <b>Renuncia con encargo pleno</b> (decisión de Chris, 2026-10-15): <b>hoy no
+/// se da</b>. Desde la decisión de Chris del 2026-10-20 ningún contexto devuelve
+/// un encargo pleno (la vía de Operación resuelve el perfil de origen, sin
+/// encargo), así que
+/// <see cref="Common.IEncargoDeAdministracionActual.EncargoPlenoAsync"/> da
+/// <c>null</c> y <see cref="ResolverRenunciaAsync"/> no autoriza a nadie. La rama
+/// se conserva: con un encargo pleno —Tenant propietario sin Administrador propio,
+/// ni activo ni pendiente de activar— permitiría al Administrador del Operador CAE
+/// externo <b>retirar</b> ese mismo encargo. Nunca registrarlo: darse a sí mismo
+/// el encargo no es administrar el Tenant, es apropiárselo, y la política RLS
+/// solo le deja escribir una fila ya retirada.
 /// </para>
 ///
 /// <para>

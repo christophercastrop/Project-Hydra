@@ -105,6 +105,13 @@ public record ComprobacionCredencialDto(
     /// <summary>Caducidad firmada para el Centro, independiente del límite del pase.</summary>
     public DateOnly? CaducidadQr { get; init; }
 
+    /// <summary>
+    /// Hora de la entrada abierta que esta credencial puede cerrar en este Centro. Null: la portería no ofrece la salida, salvo con
+    /// <see cref="SoloSalida"/>, que la ofrece sin esta hora. Null no significa que la persona no esté dentro: su entrada puede ser
+    /// de otra credencial que esta no puede cerrar.
+    /// </summary>
+    public DateTime? DentroDesdeUtc { get; init; }
+
     public static ComprobacionCredencialDto NoValida { get; } =
         new(ResultadoComprobacionCredencial.CredencialNoValida, false, null, null, null, null, null, []);
 
@@ -171,6 +178,13 @@ public record ComprobarCredencialQuery(string? Token, Guid CentroId) : IRequest<
 /// en una sola entrada genérica al final, sin nombre, sujeto, estado ni fecha. La proyección completa
 /// lleva además el documento entero, el Trabajador, el contrato y el nombre de los requisitos de salud, con
 /// <see cref="EstadoRequisitoPendiente.NoAcreditado"/> y sin fecha.
+/// </para>
+/// <para>
+/// <b>Entrada abierta (decisión del 2026-12-24).</b> Con una credencial que vale en un Centro vigente, las dos proyecciones llevan
+/// además la hora de la entrada abierta que esa credencial puede cerrar (<see cref="ComprobacionCredencialDto.DentroDesdeUtc"/>),
+/// esté o no autorizado a entrar, con la misma regla que el registro de la salida
+/// (<see cref="CredencialComprobada.PuedeCerrarEntradaAsync"/>). Es una lectura sin cerrojo: <see cref="Registrar.RegistrarSalidaCommand"/>
+/// lo vuelve a comprobar. Con <see cref="ComprobacionCredencialDto.SoloSalida"/> o sin validez no se añade la hora.
 /// </para>
 /// </summary>
 public class ComprobarCredencialQueryHandler(
@@ -280,10 +294,7 @@ public class ComprobarCredencialQueryHandler(
         if (deBaja || comprobada.SoloSalida)
         {
             var c = comprobada.Credencial;
-            var ultimo = await registros.UltimoDelTrabajadorEnCentroAsync(
-                request.CentroId, c.TenantOrigenId, c.TrabajadorOrigenId, cancellationToken);
-            var puedeSalir = await comprobada.PuedeCerrarEntradaAsync(registros, ultimo, bloquear: false, cancellationToken);
-            return puedeSalir
+            return await EntradaQuePuedeCerrarAsync(comprobada, request.CentroId, cancellationToken) is not null
                 ? Result.Exito(ComprobacionCredencialDto.SoloSalidaDe(c.SujetoNombre, c.SujetoDocumentoIdentidad))
                 : Denegar();
         }
@@ -299,7 +310,10 @@ public class ComprobarCredencialQueryHandler(
             return Result.Exito(new ComprobacionCredencialDto(
                 ResultadoComprobacionCredencial.NoAutorizado, completa, credencial.SujetoNombre, documento, null, null, null, [],
                 completa ? credencial.TrabajadorOrigenId : null, RequiereReemision: comprobada.RequiereReemision)
-            { CaducidadQr = fechaMaxima });
+            {
+                CaducidadQr = fechaMaxima,
+                DentroDesdeUtc = await EntradaQuePuedeCerrarAsync(comprobada, request.CentroId, cancellationToken)
+            });
         }
 
         // La Empresa contratista es la de la participación vigente que da el estado y los pendientes, en las dos proyecciones.
@@ -317,8 +331,23 @@ public class ComprobarCredencialQueryHandler(
             completa ? aptitud.Dto.ContratoAccesoId : null)
         {
             LimiteContractualDelPase = comprobada.LimiteContractualDelPase,
-            CaducidadQr = fechaMaxima
+            CaducidadQr = fechaMaxima,
+            DentroDesdeUtc = await EntradaQuePuedeCerrarAsync(comprobada, request.CentroId, cancellationToken)
         });
+    }
+
+    /// <summary>
+    /// La hora de la última fila del Trabajador en el Centro si es una entrada abierta que esta credencial puede cerrar; si no, null.
+    /// Se lee después de evaluar la aptitud, para que sea lo más reciente posible.
+    /// </summary>
+    private async Task<DateTime?> EntradaQuePuedeCerrarAsync(
+        CredencialComprobada comprobada, Guid centroId, CancellationToken cancellationToken)
+    {
+        var ultimo = await registros.UltimoDelTrabajadorEnCentroAsync(
+            centroId, comprobada.Credencial.TenantOrigenId, comprobada.Credencial.TrabajadorOrigenId, cancellationToken);
+        return await comprobada.PuedeCerrarEntradaAsync(registros, ultimo, bloquear: false, cancellationToken)
+            ? ultimo?.OcurridoEnUtc
+            : null;
     }
 
     private async Task<IReadOnlyList<RequisitoPendienteEvaluado>> DistinguirSubidasAsync(

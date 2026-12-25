@@ -130,7 +130,7 @@
       "formasCortasPermitidas": [
         "por encargo"
       ],
-      "significado": "Acto del plano de Propiedad por el que un Tenant propietario encarga su administración al Operador CAE externo que lo opera, apoyado en una cláusula del contrato. Lo registra y lo retira un Administrador propio del Tenant propietario, o Soporte TALVEG dentro de una Sesión Privilegiada de aprovisionamiento; nunca el Operador CAE externo que lo recibe. Sube el techo del rol de las personas del Operador CAE que ya tienen cartera del Tenant entero dentro de esa organización; no da acceso ni cambia de quién son los datos. En pantalla se dice que el Operador CAE externo «administra la organización por encargo», nunca que «es administrador de» ella.",
+      "significado": "Acto del plano de Propiedad por el que un Tenant propietario encarga su administración al Operador CAE externo que lo opera, apoyado en una cláusula del contrato. Lo registra y lo retira un Administrador propio del Tenant propietario, o Soporte TALVEG dentro de una Sesión Privilegiada de aprovisionamiento; nunca el Operador CAE externo que lo recibe. Desde la decisión de Chris del 2026-10-20 deja constancia y no da ni quita permisos, ni cambia de quién son los datos. En pantalla se dice que el Operador CAE externo «administra la organización por encargo», nunca que «es administrador de» ella.",
       "contrato": "§ 3.5",
       "noConfundirCon": "Delegación; Administrador de esta organización"
     },

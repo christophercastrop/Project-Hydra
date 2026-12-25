@@ -525,6 +525,48 @@ public class ContextoRlsFirmadoTests : IAsyncLifetime
         (await comando.ExecuteScalarAsync()).Should().Be(1, "la conexión sigue usable tras el fallo");
     }
 
+    /// <summary>
+    /// Un error al volver a leer la clave no descarta la que el proceso ya
+    /// tiene: la base la sigue validando y el tráfico ve su Tenant. Si la clave
+    /// se retira de la base, el primer comando se rechaza, la clave se descarta y,
+    /// con la relectura todavía fallando, no se vuelve a firmar con ella.
+    /// </summary>
+    [Fact]
+    public async Task Con_la_relectura_fallando_se_firma_con_la_clave_anterior_hasta_que_la_base_la_retira()
+    {
+        await RegistrarClaveAsync();
+        var reloj = new RelojManual(DateTimeOffset.UtcNow);
+        var firmante = new FirmanteContextoRls(
+            cadenaPropietaria: null, BaseDatosPostgresDePruebas.ProteccionDePruebas, reloj,
+            FirmanteContextoRls.TtlPorDefecto, rotacion: TimeSpan.FromMinutes(1));
+        await using var contexto = CrearContextoRuntime(_tenants[0], firmante);
+        await contexto.Database.OpenConnectionAsync();
+        try
+        {
+            (await contexto.AsignacionesOperacion.CountAsync(a => a.EsRaiz)).Should().Be(1, "control positivo");
+
+            await EjecutarComoPropietarioAsync(SinPermisoSobreLaFuncion);
+            reloj.Adelantar(TimeSpan.FromMinutes(31)); // más de medio TTL: el comando siguiente renueva y relee
+
+            (await contexto.AsignacionesOperacion.CountAsync(a => a.EsRaiz)).Should().Be(1,
+                "la relectura falla, pero la clave anterior sigue vigente en la base y cubre el token");
+
+            await EjecutarComoPropietarioAsync("DELETE FROM app_privado.claves_contexto;");
+            var conClaveRetirada = () => contexto.AsignacionesOperacion.CountAsync(a => a.EsRaiz);
+            await DebeFallarCon42501Async(conClaveRetirada, "clave desconocida");
+
+            (await contexto.AsignacionesOperacion.CountAsync(a => a.EsRaiz)).Should().Be(0,
+                "la clave retirada se descartó: sin otra que leer no se firma y no hay filas");
+            reloj.Adelantar(TimeSpan.FromSeconds(31)); // pasada la espera, la relectura vuelve a fallar
+            (await contexto.AsignacionesOperacion.CountAsync(a => a.EsRaiz)).Should().Be(0,
+                "una relectura fallida no recupera la clave descartada");
+        }
+        finally
+        {
+            await contexto.Database.CloseConnectionAsync();
+        }
+    }
+
     // Local a la base de este test: el ACL de la función vive en ella, no en el clúster.
     private const string SinPermisoSobreLaFuncion =
         "REVOKE EXECUTE ON FUNCTION public.app_claves_contexto_protegidas() FROM cae_app_runtime;";

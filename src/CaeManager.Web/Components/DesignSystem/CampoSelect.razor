@@ -3,7 +3,7 @@
     {
         <label for="@_id">@Etiqueta</label>
     }
-    <select id="@_id" class="campo-select" value="@Valor" disabled="@Deshabilitado" @onchange="ManejarCambioAsync"
+    <select id="@_id" class="campo-select @(TieneError ? "campo-input-error" : null)" value="@Valor" disabled="@Deshabilitado" @onchange="ManejarCambioAsync"
             aria-label="@(string.IsNullOrWhiteSpace(Etiqueta) ? EtiquetaAccesible : null)"
             aria-invalid="@(TieneError ? "true" : null)" aria-describedby="@(TieneError ? IdMensajeError : null)">
         @ChildContent

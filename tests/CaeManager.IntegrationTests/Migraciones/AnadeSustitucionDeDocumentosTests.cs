@@ -39,7 +39,7 @@ public class AnadeSustitucionDeDocumentosTests : IAsyncLifetime
 
     private static readonly string[] Columnas = ["SustituidoPorDocumentoId", "SustituidoEnUtc", "MotivoSustitucion"];
 
-    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionDeClonQueSeDeshace();
     private readonly Tenant _tenant = new("Tenant de la sustitución");
     private readonly Tenant _otroTenant = new("Otro Tenant de la sustitución");
 

@@ -98,7 +98,11 @@
     height: 200px;
     border: var(--border-default);
     border-radius: var(--radius-sm);
-    background-color: var(--color-bg);
+    /* Papel en los dos temas: la tinta de firmaEnCampo.js es oscura y fija.
+       Con contraste forzado el navegador tampoco debe cambiar el papel, porque
+       no cambia la tinta ya dibujada en el lienzo. */
+    background-color: var(--color-papel-fondo);
+    forced-color-adjust: none;
     cursor: crosshair;
     /* Sin esto, un dedo sobre el lienzo hace scroll de la página en vez de dibujar. */
     touch-action: none;
@@ -113,7 +117,20 @@
     max-height: 120px;
     border: var(--border-default);
     border-radius: var(--radius-sm);
-    background-color: var(--color-bg);
+    /* Papel en los dos temas y con contraste forzado: una firma o un sello de
+       tinta oscura sobre transparencia no se verían sobre una superficie
+       oscura. La letra es la del texto alternativo si la imagen no carga. */
+    background-color: var(--color-papel-fondo);
+    color: var(--color-papel-caja-texto);
+    forced-color-adjust: none;
+}
+
+/* El papel no se ajusta con contraste forzado, así que su borde pide a mano el color de sistema. */
+@media (forced-colors: active) {
+    .firma-en-campo-lienzo,
+    .firma-guardada-vista-previa {
+        border-color: CanvasText;
+    }
 }
 
 /*
