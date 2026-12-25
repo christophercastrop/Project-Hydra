@@ -389,6 +389,35 @@ public class ClosedXmlPlantillaCombinadaServiceTests
         plan.Omitidos.Should().ContainSingle().Which.Motivo.Should().Contain("Razón social duplicada");
     }
 
+    /// <summary>
+    /// Una fila de Empresas que solo trae Clientes puede ser la continuación de la de arriba: se omite, y sus Clientes no
+    /// cuentan como quitados de esa Empresa. Si la de arriba no se leyó, no se atribuyen a ninguna.
+    /// </summary>
+    [Theory]
+    [InlineData(false, new[] { "Cliente Sur S.A." })]
+    [InlineData(true, new string[0])]
+    public async Task Los_Clientes_de_una_fila_sin_razon_social_viajan_como_descartados_de_la_Empresa_de_arriba(bool hayOtraEnMedio, string[] descartados)
+    {
+        var libro = NuevoLibroBase();
+        EscribirClienteValido(libro, fila: 2, "Cliente Norte S.A.");
+        EscribirClienteValido(libro, fila: 3, "Cliente Sur S.A.");
+        libro.Worksheets.Worksheet("Clientes").Cell(3, 2).Value = "A58818501";
+        var hoja = libro.Worksheets.Worksheet("Empresas");
+        EscribirEmpresaValida(libro, fila: 2, "Empresa Sur S.L.");
+        hoja.Cell(2, 2).Value = "Cliente Norte S.A.";
+        if (hayOtraEnMedio) hoja.Cell(3, 1).Value = new string('A', Empresa.LongitudMaximaRazonSocial + 1);
+        hoja.Cell(4, 2).Value = "Cliente Sur S.A.";
+
+        var plan = await AnalizarAsync(libro);
+
+        var empresa = plan.Empresas.Should().ContainSingle().Subject;
+        empresa.ClientesAsociados.Should().Equal("Cliente Norte S.A.");
+        empresa.ClientesDescartados.Should().Equal(descartados);
+        var omitido = plan.Omitidos.Single(o => o.Fila == 4);
+        omitido.Motivo.Should().StartWith("Falta la razón social.");
+        omitido.Motivo.Contains("no se cierra ninguna").Should().Be(!hayOtraEnMedio);
+    }
+
     private static void EscribirCentro(XLWorkbook libro, int fila, string? nombre)
     {
         var hoja = libro.Worksheets.Worksheet("Centros");

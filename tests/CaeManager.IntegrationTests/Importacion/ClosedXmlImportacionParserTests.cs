@@ -460,6 +460,7 @@ public class ClosedXmlImportacionParserTests
     {
         var libro = NuevoLibroBase();
         ConfigurarCentros(libro, columnas: 2, (5, "Centro Norte"), (7, "Centro Sur"));
+        libro.Worksheets.Worksheet("Centros_Plataformas").Cell(7, 9).Value = "Calle Mayor, 1";
         EscribirTrabajadorValido(libro.Worksheets.Worksheet("Empleados"), fila: 4);
         EscribirAsignacion(libro.Worksheets.Worksheet("Asignaciones"), fila: 5, "Marta", "Ruiz", columna: 5);
 
@@ -499,6 +500,7 @@ public class ClosedXmlImportacionParserTests
         var libro = NuevoLibroBase();
         ConfigurarCentros(libro, columnas: 3, (5, "Centro Norte"), (7, "Centro Sur"));
         libro.Worksheets.Worksheet("Centros_Plataformas").Cell(6, 9).Value = "Calle Mayor, 1";
+        libro.Worksheets.Worksheet("Centros_Plataformas").Cell(7, 9).Value = "Calle Mayor, 2";
         EscribirTrabajadorValido(libro.Worksheets.Worksheet("Empleados"), fila: 4);
         EscribirAsignacion(libro.Worksheets.Worksheet("Asignaciones"), fila: 5, "Marta", "Ruiz", columna: 5);
 
@@ -508,6 +510,76 @@ public class ClosedXmlImportacionParserTests
         plan.Asignaciones.Should().BeEmpty("no se puede saber a qué Centro corresponde cada columna");
         plan.Omitidos.Should().Contain(o => o.Hoja == "Centros_Plataformas" && o.Fila == 6 && o.Motivo.Contains("Falta el nombre"));
         plan.Omitidos.Should().Contain(o => o.Hoja == "Asignaciones" && o.Motivo.Contains("no se puede emparejar por posición"));
+    }
+
+    /// <summary>
+    /// Falta la fila de un Centro que sí tiene columna. Ni una nota de debajo ocupa su lugar, aunque así cuadre el número, ni
+    /// se alarga la tabla cuando el número no cuadra: en los dos casos no se empareja ninguna Asignación.
+    /// </summary>
+    [Theory]
+    [InlineData(3, null)]
+    [InlineData(3, "NOTA")]
+    [InlineData(4, null)]
+    public async Task Una_nota_no_ocupa_el_lugar_de_un_Centro_que_falta(int columnas, string? columnaA)
+    {
+        var libro = NuevoLibroBase();
+        ConfigurarCentros(libro, columnas, (5, "Centro Norte"), (6, "Centro Sur"), (8, "Revisar las claves cada trimestre"));
+        var hojaCentros = libro.Worksheets.Worksheet("Centros_Plataformas");
+        if (columnaA is not null) hojaCentros.Cell(8, 1).Value = columnaA;
+        if (columnas == 4) hojaCentros.Cell(8, 9).Value = "Calle Mayor, 1";
+        EscribirTrabajadorValido(libro.Worksheets.Worksheet("Empleados"), fila: 4);
+        EscribirAsignacion(libro.Worksheets.Worksheet("Asignaciones"), fila: 5, "Marta", "Ruiz", columna: 5);
+
+        var plan = await AnalizarAsync(libro);
+
+        plan.ClientesCentros.Select(c => c.Nombre).Should().Equal("Centro Norte", "Centro Sur");
+        plan.Asignaciones.Should().BeEmpty("no se puede saber a qué Centro corresponde cada columna");
+        plan.Omitidos.Should().Contain(o => o.Hoja == "Centros_Plataformas" && o.Fila == 8);
+    }
+
+    /// <summary>
+    /// Una fila de Trabajadores omitida sigue siendo una persona del archivo: su nombre no identifica solo a la otra que lo
+    /// lleva. El orden de las filas no cambia el resultado.
+    /// </summary>
+    [Theory]
+    [InlineData("99999999A", true, 4, 5)]
+    [InlineData("99999999A", true, 5, 4)]
+    [InlineData("PENDIENTE", true, 4, 5)]
+    [InlineData(null, true, 4, 5)]
+    [InlineData("99999999R", false, 4, 5)]
+    public async Task Un_nombre_que_tambien_lleva_una_fila_omitida_no_recibe_Asignaciones(string? dniOmitida, bool conNumero, int filaValida, int filaOmitida)
+    {
+        var libro = NuevoLibroBase();
+        ConfigurarUnCentro(libro, "Centro Norte");
+        var hoja = libro.Worksheets.Worksheet("Empleados");
+        EscribirTrabajadorValido(hoja, filaValida);
+        EscribirTrabajadorValido(hoja, filaOmitida);
+        hoja.Cell(filaOmitida, 4).Value = dniOmitida is null ? Blank.Value : dniOmitida;
+        if (!conNumero) hoja.Cell(filaOmitida, 1).Value = Blank.Value;
+        EscribirAsignacion(libro.Worksheets.Worksheet("Asignaciones"), fila: 5, "Marta", "Ruiz", columna: 4);
+
+        var plan = await AnalizarAsync(libro);
+
+        plan.Trabajadores.Should().ContainSingle().Which.Fila.Should().Be(filaValida);
+        plan.Asignaciones.Should().BeEmpty();
+        plan.Omitidos.Should().Contain(o => o.Hoja == "Asignaciones" && o.Fila == 5 && o.Motivo.Contains("varios Trabajadores con este nombre"));
+    }
+
+    /// <summary>La fila omitida por repetir el DNI de otra persona no le pasa a esta sus Asignaciones.</summary>
+    [Fact]
+    public async Task Un_nombre_que_solo_lleva_una_fila_omitida_no_se_resuelve_al_Trabajador_que_tiene_su_DNI()
+    {
+        var libro = NuevoLibroBase();
+        ConfigurarUnCentro(libro, "Centro Norte");
+        var hoja = libro.Worksheets.Worksheet("Empleados");
+        EscribirTrabajadorValido(hoja, fila: 4);
+        EscribirTrabajadorValido(hoja, fila: 5, nombre: "Luis", apellidos: "Mora");
+        EscribirAsignacion(libro.Worksheets.Worksheet("Asignaciones"), fila: 5, "Luis", "Mora", columna: 4);
+
+        var plan = await AnalizarAsync(libro);
+
+        plan.Asignaciones.Should().BeEmpty();
+        plan.Omitidos.Should().Contain(o => o.Hoja == "Asignaciones" && o.Fila == 5 && o.Motivo.Contains("No se encontró este trabajador"));
     }
 
     /// <summary>

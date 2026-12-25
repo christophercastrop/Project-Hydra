@@ -265,14 +265,28 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
         // Por cada Empresa ya leída, los Clientes de su fila y los que el archivo cita sin que se asocien (ClientesDescartados).
         var vistas = new Dictionary<string, (List<string> Asociados, List<string> Descartados)>(StringComparer.OrdinalIgnoreCase);
 
+        // La última Empresa nombrada en la hoja, si se leyó: la de una fila de continuación, que solo trae Clientes.
+        string? empresaAnterior = null;
+
         foreach (var fila in ConContenido(hoja, PrimeraFilaDatos, ColumnasEmpresas))
         {
+            var citados = (TextoCelda(hoja.Cell(fila, 2)) ?? "")
+                .Split(SeparadorLista, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
             var razonSocial = TextoCelda(hoja.Cell(fila, 1));
             if (razonSocial is null)
             {
-                omitidos.Add(new ItemImportacionDto(HojaEmpresas, fila, Texto(hoja, fila, ColumnasEmpresas), "Falta la razón social."));
+                // Puede ser la continuación de la Empresa de arriba (celdas combinadas): sus Clientes no cuentan como quitados.
+                var deLaAnterior = empresaAnterior is null ? [] : AnotarDescartados(vistas[empresaAnterior], citados);
+                omitidos.Add(new ItemImportacionDto(HojaEmpresas, fila, Texto(hoja, fila, ColumnasEmpresas),
+                    "Falta la razón social." + (deLaAnterior.Count == 0
+                        ? ""
+                        : $" Puede ser la continuación de «{empresaAnterior}»: sus Clientes no se asocian y, con «Reemplazar», " +
+                          "no se cierra ninguna asociación de esa Empresa.")));
                 continue;
             }
+
+            empresaAnterior = null;
 
             if (razonSocial.StartsWith(MarcadorEjemplo, StringComparison.OrdinalIgnoreCase)) continue;
 
@@ -282,15 +296,13 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
                 continue;
             }
 
-            var citados = (TextoCelda(hoja.Cell(fila, 2)) ?? "")
-                .Split(SeparadorLista, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            empresaAnterior = razonSocial;
 
             if (vistas.TryGetValue(razonSocial, out var primera))
             {
                 // La fila no se importa, pero lo que cita sigue en el archivo: sus Clientes no cuentan como quitados.
                 // Se anotan sin mirar si existen, que es lo que el motivo no debe revelar.
-                var soloEnEsta = citados.Except(primera.Asociados, StringComparer.OrdinalIgnoreCase).ToList();
-                primera.Descartados.AddRange(soloEnEsta);
+                var soloEnEsta = AnotarDescartados(primera, citados);
                 omitidos.Add(new ItemImportacionDto(HojaEmpresas, fila, razonSocial,
                     "Razón social duplicada dentro del propio archivo." + (soloEnEsta.Count == 0
                         ? ""
@@ -494,6 +506,17 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
         }
 
         return resultado;
+    }
+
+    /// <summary>
+    /// Anota como descartados los Clientes que cita otra fila de la misma Empresa y que la suya no asocia. Devuelve los que
+    /// esa fila cita de más, estuvieran ya anotados o no.
+    /// </summary>
+    private static List<string> AnotarDescartados((List<string> Asociados, List<string> Descartados) empresa, IEnumerable<string> citados)
+    {
+        var deMas = citados.Except(empresa.Asociados, StringComparer.OrdinalIgnoreCase).ToList();
+        empresa.Descartados.AddRange(deMas.Except(empresa.Descartados, StringComparer.OrdinalIgnoreCase));
+        return deMas;
     }
 
     /// <summary>

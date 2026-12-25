@@ -628,13 +628,16 @@ public class EjecutarImportacionCombinadaAmbitoCargaMasivaTests
     /// tienen que dar el mismo resultado al escribir: mismo aviso, mismos recuentos y ninguna Relación Empresarial
     /// cerrada, también si la Empresa ya tenía una vigente con el de fuera.
     /// </summary>
-    [Fact]
-    public async Task Con_Reemplazar_un_Cliente_descartado_fuera_de_cartera_da_el_mismo_resultado_que_uno_inexistente()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_Reemplazar_un_Cliente_descartado_fuera_de_cartera_da_el_mismo_resultado_que_uno_inexistente(bool conRelacionVisible)
     {
         async Task<(ResultadoImportacionCombinadaDto Resultado, EscenarioImportacionCombinada Escenario)> EjecutarAsync(bool existeFuera)
         {
             var (escenario, dentro, fuera, proveedora) = Escenario();
-            escenario.RelacionesExistentes.Add(RelacionEmpresarial.Crear(proveedora.Id, dentro.Id, DateTime.UtcNow));
+            if (conRelacionVisible)
+                escenario.RelacionesExistentes.Add(RelacionEmpresarial.Crear(proveedora.Id, dentro.Id, DateTime.UtcNow));
             if (existeFuera)
                 escenario.RelacionesExistentes.Add(RelacionEmpresarial.Crear(proveedora.Id, fuera.Id, DateTime.UtcNow));
             else
