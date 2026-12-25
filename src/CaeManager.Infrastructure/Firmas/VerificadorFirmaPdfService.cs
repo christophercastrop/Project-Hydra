@@ -118,11 +118,11 @@ public class VerificadorFirmaPdfService(
         var verificadas = localizadas
             .Select((firma, indice) => VerificarFirma(contenidoPdf, firma, indice, cancellationToken))
             .ToList();
-        var hayFirmaDelDocumentoCompleto =
-            verificadas.Any(f => f.Estado == EstadoFirmaPdf.Valida && f.CubreDocumentoCompleto);
+        var hayFirmaConfiableDelDocumentoCompleto = verificadas.Any(
+            f => f.Estado == EstadoFirmaPdf.Valida && f.CubreDocumentoCompleto && f.CadenaConfiable);
         var firmas = verificadas
             .Select((firma, indice) => ConMotivoDeCobertura(
-                firma, localizadas[indice].Alcance, hayFirmaDelDocumentoCompleto))
+                firma, localizadas[indice].Alcance, hayFirmaConfiableDelDocumentoCompleto))
             .ToList();
 
         return Task.FromResult(Result.Exito(
@@ -131,13 +131,13 @@ public class VerificadorFirmaPdfService(
 
     /// <summary>
     /// Una firma íntegra que no cubre el documento completo lo dice en su motivo. No se añade a la firma anterior
-    /// de una serie legítima: la que se añadió después ya cubre el archivo entero, con la anterior dentro.
+    /// de una serie legítima: la que se añadió después, de emisor confiable, ya cubre el archivo entero con la anterior dentro.
     /// </summary>
     private static FirmaPdfVerificada ConMotivoDeCobertura(
-        FirmaPdfVerificada firma, AlcanceFirmaPdf alcance, bool hayFirmaDelDocumentoCompleto)
+        FirmaPdfVerificada firma, AlcanceFirmaPdf alcance, bool hayFirmaConfiableDelDocumentoCompleto)
     {
         if (firma.Estado != EstadoFirmaPdf.Valida || firma.CubreDocumentoCompleto) return firma;
-        if (alcance == AlcanceFirmaPdf.HastaUnaRevisionAnterior && hayFirmaDelDocumentoCompleto) return firma;
+        if (alcance == AlcanceFirmaPdf.HastaUnaRevisionAnterior && hayFirmaConfiableDelDocumentoCompleto) return firma;
 
         return firma with
         {

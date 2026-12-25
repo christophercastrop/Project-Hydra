@@ -109,7 +109,8 @@ public sealed class VerificadorFirmaPdfCoberturaYSelloTests : IDisposable
     public async Task En_un_PDF_firmado_dos_veces_la_ultima_firma_cubre_todo_y_la_anterior_no_lleva_motivo(
         bool referenciasEnFlujo)
     {
-        var pdf = AnadirSegundaFirma(CrearPdfFirmado(datos => Firmar(datos, _firmante)), referenciasEnFlujo);
+        var pdf = AnadirSegundaFirma(
+            CrearPdfFirmado(datos => Firmar(datos, _firmante)), _firmante, referenciasEnFlujo);
 
         var resultado = await CrearServicio().VerificarAsync(pdf);
 
@@ -122,10 +123,29 @@ public sealed class VerificadorFirmaPdfCoberturaYSelloTests : IDisposable
     }
 
     [Fact]
+    public async Task Si_la_ultima_firma_no_es_confiable_la_anterior_dice_que_no_cubre_el_documento()
+    {
+        using var otraRaiz = CrearRaiz("CN=Raiz no admitida de prueba");
+        using var ajeno = Emitir(
+            otraRaiz, "CN=Firmante ajeno de prueba", DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        var pdf = AnadirSegundaFirma(
+            CrearPdfFirmado(datos => Firmar(datos, _firmante)), ajeno, referenciasEnFlujo: false);
+
+        var resultado = await CrearServicio().VerificarAsync(pdf);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Nivel.Should().Be(NivelConfianzaDocumental.FirmaIntegraEmisorNoConfiable);
+        resultado.Valor.Firmas.Select(f => f.CadenaConfiable).Should().Equal(true, false);
+        resultado.Valor.Firmas.Select(f => f.CubreDocumentoCompleto).Should().Equal(false, true);
+        resultado.Valor.Firmas[0].MotivoInvalidez.Should().Be("La firma no cubre el documento completo.");
+    }
+
+    /// <summary>El emisor del sello ya ha caducado hoy: su cadena se comprueba en la fecha del sello.</summary>
+    [Fact]
     public async Task Un_sello_de_emisor_admitido_situa_la_firma_en_la_fecha_del_sello()
     {
         using var caducado = EmitirFirmanteCaducado();
-        using var emisorSello = EmitirEmisorDeSellos(_raiz);
+        using var emisorSello = EmitirEmisorDeSellos(_raiz, diasHastaCaducar: -100);
         var fechaSello = DateTimeOffset.UtcNow.AddDays(-200);
 
         var (nivel, firma) = await VerificarAsync(
@@ -211,7 +231,7 @@ public sealed class VerificadorFirmaPdfCoberturaYSelloTests : IDisposable
     /// no cambian y detrás van el catálogo con los dos campos, la firma, su campo y las referencias, en tabla o en
     /// flujo (PDF 1.5).
     /// </summary>
-    private byte[] AnadirSegundaFirma(byte[] pdf, bool referenciasEnFlujo)
+    private static byte[] AnadirSegundaFirma(byte[] pdf, X509Certificate2 certificado, bool referenciasEnFlujo)
     {
         var texto = Encoding.Latin1.GetString(pdf);
         var numeroRaiz = Regex.Match(texto, @"/Root (\d+) 0 R").Groups[1].Value;
@@ -262,7 +282,7 @@ public sealed class VerificadorFirmaPdfCoberturaYSelloTests : IDisposable
         Encoding.ASCII.GetBytes(rango).CopyTo(resultado, finContents);
 
         byte[] datos = [.. resultado.AsSpan(0, inicioContents), .. resultado.AsSpan(finContents)];
-        Encoding.ASCII.GetBytes(Convert.ToHexString(Firmar(datos, _firmante))).CopyTo(resultado, inicioContents + 1);
+        Encoding.ASCII.GetBytes(Convert.ToHexString(Firmar(datos, certificado))).CopyTo(resultado, inicioContents + 1);
         return resultado;
     }
 
@@ -297,8 +317,8 @@ public sealed class VerificadorFirmaPdfCoberturaYSelloTests : IDisposable
     private X509Certificate2 EmitirFirmanteCaducado() => Emitir(
         _raiz, "CN=Firmante caducado de prueba", DateTimeOffset.UtcNow.AddDays(-400), DateTimeOffset.UtcNow.AddDays(-30));
 
-    private static X509Certificate2 EmitirEmisorDeSellos(X509Certificate2 raiz) => Emitir(
-        raiz, "CN=Emisor de sellos de prueba", DateTimeOffset.UtcNow.AddDays(-400), DateTimeOffset.UtcNow.AddDays(400),
+    private static X509Certificate2 EmitirEmisorDeSellos(X509Certificate2 raiz, int diasHastaCaducar = 400) => Emitir(
+        raiz, "CN=Emisor de sellos de prueba", DateTimeOffset.UtcNow.AddDays(-400), DateTimeOffset.UtcNow.AddDays(diasHastaCaducar),
         new X509EnhancedKeyUsageExtension(new OidCollection { new("1.3.6.1.5.5.7.3.8") }, critical: true));
 
     private static byte[] FirmarConSello(
