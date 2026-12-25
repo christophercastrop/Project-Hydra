@@ -1344,9 +1344,12 @@ public class ValidacionInboundConBackendTests : BunitContext
         Descargar(cut, [1]);
         ElegirConclusion(cut, nameof(ConclusionAptitud.Apto));
 
+        Pulsar(cut, "Ver certificado");
+        var visor = Direccion(cut);
         Descargar(cut, [1]);
         var otra = Guid.NewGuid();
         _aperturas.Terminar(Usuario, otra, Contrato, DocA, _aperturas.Empezar(Usuario, otra, Contrato, DocA, [2]));
+        Direccion(cut).Should().Be(visor, "sigue siendo el mismo archivo: no se pide otra vez");
 
         Pulsar(cut, "Validar documento");
         Confirmar(cut);
@@ -1368,7 +1371,9 @@ public class ValidacionInboundConBackendTests : BunitContext
         var fila = _mediador.Cola[0] with { SoloConclusionAptitud = true };
         _mediador.Cola[0] = fila;
         var cut = Detalle(DocA);
+        Pulsar(cut, "Ver certificado");
         Descargar(cut, a);
+        cut.FindAll("iframe").Should().ContainSingle("la primera entrega es la del propio visor");
         var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
         var huellaDeA = await servicio.ObtenerHuellaDescargadaAsync(Fila(DocA));
         huellaDeA.Should().NotBeNull();
@@ -1384,8 +1389,11 @@ public class ValidacionInboundConBackendTests : BunitContext
             ConclusionAptitud.Apto, huellaDeA))).RepetirConclusion.Should().BeTrue();
         // El aviso de la descarga borra la conclusión y cierra el diálogo, sin esperar a que se pulse nada.
         PideRepetirLaConclusion(cut);
+        cut.FindAll("iframe").Should().BeEmpty("el visor enseñaba A y la conclusión se elegiría mirándolo");
+        Pulsar(cut, "Ver certificado");
 
         Descargar(cut, b);
+        cut.FindAll("iframe").Should().ContainSingle();
         ElegirConclusion(cut, nameof(ConclusionAptitud.NoApto));
         Pulsar(cut, "Validar documento");
         Confirmar(cut);
@@ -1431,7 +1439,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         cut.FindAll("#vd-conclusion input[checked]").Should().BeEmpty();
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar documento").HasAttribute("disabled").Should().BeTrue();
         Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje)
-            .Should().Contain(m => m.Contains("no lo has descargado entero") && m.Contains("vuelve a elegir la conclusión"));
+            .Should().Contain(m => m.Contains("no se ha abierto o descargado entero") && m.Contains("vuelve a elegir la conclusión"));
     }
 
     [Fact]

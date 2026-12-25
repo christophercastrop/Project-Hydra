@@ -10,7 +10,7 @@
     <value>Selecciona la conclusió del certificat</value>
   </data>
   <data name="CertificadoNoExaminado" xml:space="preserve">
-    <value>El certificat no és el que havies descarregat en triar la conclusió, o encara no l'has descarregat sencer. Descarrega'l, revisa'l i torna a triar la conclusió.</value>
+    <value>El certificat no és el que havies revisat en triar la conclusió, o encara no s'ha obert o descarregat sencer. Obre'l o descarrega'l, revisa'l i torna a triar la conclusió.</value>
   </data>
   <data name="CertificadoSinTipoDeOrigen" xml:space="preserve">
     <value>L'Empresa contractista no l'ha pujat com a certificat d'aptitud. Demana-li que el pugi amb el tipus «{0}»; si ja el fa servir, escriu a Suport TALVEG.</value>

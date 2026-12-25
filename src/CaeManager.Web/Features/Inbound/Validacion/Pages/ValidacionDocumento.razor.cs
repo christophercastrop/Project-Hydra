@@ -71,7 +71,7 @@ public partial class ValidacionDocumento : IDisposable
     private bool _error;
     private bool _terminado;
     private bool _resuelto;
-    /// <summary>Parte de la clave del visor: sube cuando lo que enseña puede no ser ya el original, por un conflicto o porque el servidor rechaza la huella del certificado examinado.</summary>
+    /// <summary>Parte de la clave del visor: sube cuando lo que enseña puede no ser ya el original, por un conflicto, porque el servidor rechaza la huella del certificado examinado o porque esa huella ha cambiado.</summary>
     private int _conflictos;
     private bool _plazoDeshacerVencido;
     private AplicacionVeredicto? _aplicacion;
@@ -587,6 +587,8 @@ public partial class ValidacionDocumento : IDisposable
         if (_desechada || _doc is not { SoloConclusionAptitud: true } doc) return;
         var huella = await Servicio.ObtenerHuellaDescargadaAsync(doc.Id);
         if (_desechada || _doc?.Id != doc.Id || huella == _huellaDescargada) return;
+        // Lo que enseña el visor era el archivo anterior: se vuelve a «Ver certificado» para no elegir la conclusión mirándolo.
+        if (_huellaDescargada is not null) _conflictos++;
         _huellaDescargada = huella;
         if (_conclusion is not null)
         {
