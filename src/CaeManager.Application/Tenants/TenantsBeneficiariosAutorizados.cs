@@ -1,4 +1,5 @@
 using CaeManager.Application.Operaciones;
+using CaeManager.Application.Tenants.Commands.AbrirAccesoSoporte;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Tenants;
 using Microsoft.EntityFrameworkCore;
@@ -195,20 +196,32 @@ public static class TenantsBeneficiariosAutorizados
         .ToListAsync(cancellationToken);
 
     /// <summary>
-    /// Vía heredada: asignaciones de Operador Delegado del usuario sobre
-    /// delegaciones activas y no caducadas (ver <c>DelegacionTenant.EstaVigente</c>,
-    /// escrito aquí a mano porque el método de dominio no se traduce a SQL).
+    /// Las asignaciones de Operador Delegado que rigen en su delegación, sin mirar todavía si esta sigue vigente. En
+    /// una de Soporte TALVEG solo rige la fila nacida con la última ventana abierta: la ventana es de quien la abre, y
+    /// una fila anterior a <c>ActivadaEnUtc</c> no es de ella. Sin apertura registrada no rige ninguna. Una sola
+    /// definición para el acceso, el rol, <c>/usuarios</c> y <c>/delegaciones</c>.
+    /// </summary>
+    public static IQueryable<AsignacionHeredadaVigente> AsignacionesHeredadasQueRigen(ITenantsQueryContext tenants) =>
+        from asignacion in tenants.AsignacionesOperadorDelegado
+        join delegacion in tenants.DelegacionesTenant on asignacion.DelegacionTenantId equals delegacion.Id
+        where delegacion.Proposito != PropositoDelegacion.Soporte || asignacion.CreadoEnUtc >= delegacion.ActivadaEnUtc
+        select new AsignacionHeredadaVigente { Asignacion = asignacion, Concesion = delegacion };
+
+    /// <summary>
+    /// Vía heredada: asignaciones de Operador Delegado del usuario que rigen
+    /// (<see cref="AsignacionesHeredadasQueRigen"/>) sobre delegaciones activas y no
+    /// caducadas (ver <c>DelegacionTenant.EstaVigente</c>, escrito aquí a mano porque
+    /// el método de dominio no se traduce a SQL).
     /// </summary>
     public static IQueryable<AsignacionHeredadaVigente> AsignacionesHeredadasVigentes(
         ITenantsQueryContext tenants, Guid usuarioId, DateTime ahora) =>
-        from asignacion in tenants.AsignacionesOperadorDelegado
-        join delegacion in tenants.DelegacionesTenant on asignacion.DelegacionTenantId equals delegacion.Id
-        where asignacion.UsuarioId == usuarioId
-              && delegacion.Activa
-              && (delegacion.ExpiraEnUtc == null || delegacion.ExpiraEnUtc > ahora)
+        from fila in AsignacionesHeredadasQueRigen(tenants)
+        where fila.Asignacion.UsuarioId == usuarioId
+              && fila.Concesion.Activa
+              && (fila.Concesion.ExpiraEnUtc == null || fila.Concesion.ExpiraEnUtc > ahora)
               && !tenants.Tenants.Any(t => t.Estado == EstadoTenant.Suspendido
-                                           && (t.Id == delegacion.TenantClienteId || t.Id == delegacion.TenantConsultoraId))
-        select new AsignacionHeredadaVigente { Asignacion = asignacion, Concesion = delegacion };
+                                           && (t.Id == fila.Concesion.TenantClienteId || t.Id == fila.Concesion.TenantConsultoraId))
+        select fila;
 
     /// <summary>
     /// Perfiles que, en su Tenant de origen, abren los Tenants beneficiarios que su
@@ -486,22 +499,25 @@ public static class TenantsBeneficiariosAutorizados
     /// guarde «GestorCae».</item>
     /// <item>Perfil de origen <see cref="RolAcotadoPorCartera"/>: Gestor CAE (la fila listada
     /// nace de su cartera).</item>
+    /// <item>Soporte TALVEG: siempre <see cref="RolesSoporte.SoloLectura"/>, diga lo que diga la fila,
+    /// igual que el rol efectivo (<c>CurrentUserService.ResolverRolViaHeredadaAsync</c>).</item>
     /// <item>Si no, el rol guardado (<paramref name="rolGuardado"/>), que es el que decide por la
-    /// vía heredada (<c>CurrentUserService.ResolverRolViaHeredadaAsync</c>): siempre en Soporte
-    /// TALVEG, con una operación acotada, caducada o ausente, o con el perfil de origen
+    /// vía heredada: con una operación acotada, caducada o ausente, o con el perfil de origen
     /// desconocido.</item>
     /// </list>
     /// La etiqueta se usa para presentar el rol. La autoridad se resuelve por la vía de acceso vigente.
     /// </summary>
     public static string RolEjercidoEnTenantBeneficiario(
         bool esSoporte, bool operacionDelTenantEntero, string rolGuardado, string? rolDeOrigen) =>
-        esSoporte || rolDeOrigen is null
-            ? rolGuardado
-            : rolDeOrigen == RolAcotadoPorCartera
-                ? rolDeOrigen
-                : operacionDelTenantEntero && RolesConAccesoPorOperacion.Contains(rolDeOrigen)
+        esSoporte
+            ? RolesSoporte.SoloLectura
+            : rolDeOrigen is null
+                ? rolGuardado
+                : rolDeOrigen == RolAcotadoPorCartera
                     ? rolDeOrigen
-                    : rolGuardado;
+                    : operacionDelTenantEntero && RolesConAccesoPorOperacion.Contains(rolDeOrigen)
+                        ? rolDeOrigen
+                        : rolGuardado;
 
     /// <summary>Roles que una cartera EXTERNA puede guardar (ya no deciden el rol efectivo).</summary>
     public static readonly IReadOnlyList<string> RolesDelegablesPorOperacion = ["CoordinadorCae", "GestorCae", "Consulta"];

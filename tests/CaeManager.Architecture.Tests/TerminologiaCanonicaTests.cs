@@ -454,7 +454,7 @@ public class TerminologiaCanonicaTests
         // creados, que el modo de línea de órdenes ejecuta entre la siembra y la autoverificación igual que el arranque.
         // 347 + 3: CoberturaPantallasSeeder (el alias de DelegacionDemoSeeder y el Id de la operación del equipo del Operador CAE).
         // 350 → 351 (2026-10-21, rol ejercido en /usuarios): PropositoDelegacion.Soporte en
-        // DirectorioUsuariosTenant.OperadoresDelegadosVigentes, para que Soporte TALVEG conserve su rol guardado
+        // DirectorioUsuariosTenant.OperadoresDelegadosVigentes, para que Soporte TALVEG no suba a su perfil de origen
         // igual que en /delegaciones. Es el enum de dominio que ya existe, sin nombre canónico; renombrarlo es un
         // incremento propio.
         // 351 → 354 (2026-10-23, claves de API fuera de la Sesión Privilegiada): CriterioSoporteClaveApi
@@ -552,7 +552,9 @@ public class TerminologiaCanonicaTests
         // nombre nuevo con el término. AbrirAccesoSoporteCommand y CerrarAccesoSoporteCommand bloquean y releen por ese Id
         // (+3) y dejan de llamar a ObtenerPorDelegacionYUsuarioAsync (−2), y AsignacionOperadorDelegadoRepository filtra por él
         // en ObtenerVivasDelAccesoAsync (+1). Baja con la migración de DelegacionTenant, que es un incremento propio.
-        ["Delegacion"] = 415,
+        // 415 → 414 (2026-12-25, filas que rigen): −1. DirectorioUsuariosTenant.OperadoresDelegadosVigentes deja su propio join
+        // por DelegacionTenantId y usa el de TenantsBeneficiariosAutorizados.AsignacionesHeredadasQueRigen.
+        ["Delegacion"] = 414,
         // 72 (antes 71): el selector de empresa gestionada también se ofrece en el cajón de navegación
         // móvil (NavegacionMovil), que bajo 1024 px es la única forma de alcanzarlo. Es un segundo
         // anfitrión del mismo componente, no un identificador nuevo; el renombrado sigue siendo un

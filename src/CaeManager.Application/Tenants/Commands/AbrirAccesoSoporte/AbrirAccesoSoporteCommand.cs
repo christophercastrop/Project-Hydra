@@ -144,8 +144,17 @@ public class AbrirAccesoSoporteCommandHandler(
         // DesactivarDelegacionTenantCommand: el Tenant se firma al abrirla.
         using (AmbitoTenantExplicito.Establecer(delegacion.TenantClienteId))
         {
-            return await transaccion.EjecutarAsync(
-                ct => AbrirAsync(request, usuarioId.Value, ct), cancellationToken);
+            try
+            {
+                // Con recuperación: si se pierde la respuesta del COMMIT, no se repite la apertura ni se responde
+                // «ya hay un acceso abierto» a quien acaba de abrirlo.
+                return await transaccion.EjecutarConRecuperacionAsync(
+                    ct => AbrirAsync(request, usuarioId.Value, ct), cancellationToken);
+            }
+            catch (ConfirmacionDeComandoInciertaException)
+            {
+                return Result.Fallo(AutorizacionAccesoSoporte.ConfirmacionIncierta);
+            }
         }
     }
 

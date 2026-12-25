@@ -436,10 +436,10 @@ public class DirectorioUsuariosTenant(
     /// perfil de origen cuando hay una Asignación de Operación vigente del Tenant entero de su
     /// organización sobre el tenant activo
     /// (<see cref="TenantsBeneficiariosAutorizados.OperacionesDelTenantEntero"/>); si no —operación
-    /// acotada, caducada o ausente, perfil desconocido— o si la delegación es de Soporte TALVEG, se
-    /// muestra el rol guardado (<c>AsignacionOperadorDelegado.Rol</c>). Un operador de soporte es
-    /// <c>Administrador</c> en el tenant de plataforma, pero aquí opera con el rol de su ventana:
-    /// pintar su rol de origen alarmaría sin motivo a quien lo ve.
+    /// acotada, caducada o ausente, perfil desconocido— se muestra el rol guardado
+    /// (<c>AsignacionOperadorDelegado.Rol</c>). Si la delegación es de Soporte TALVEG, siempre
+    /// <c>Consulta</c>: una persona de soporte es <c>Administrador</c> en el tenant de plataforma,
+    /// pero aquí solo lee, guarde lo que guarde su fila.
     ///
     /// <para>
     /// La etiqueta sirve para presentar el rol. La visibilidad de las cuentas sigue saliendo de
@@ -1120,17 +1120,16 @@ public class DirectorioUsuariosTenant(
         OperadoresDelegadosVigentes(dbContext, tenantId);
 
     private static IQueryable<OperadorDelegadoVigente> OperadoresDelegadosVigentes(ITenantsQueryContext contexto, Guid tenantId) =>
-        from asignacion in contexto.AsignacionesOperadorDelegado
-        join delegacion in contexto.DelegacionesTenant on asignacion.DelegacionTenantId equals delegacion.Id
+        from fila in TenantsBeneficiariosAutorizados.AsignacionesHeredadasQueRigen(contexto)
         // Activa y no caducada — ver DelegacionTenant.EstaVigente.
-        where delegacion.Activa && delegacion.TenantClienteId == tenantId
-              && (delegacion.ExpiraEnUtc == null || delegacion.ExpiraEnUtc > DateTime.UtcNow)
+        where fila.Concesion.Activa && fila.Concesion.TenantClienteId == tenantId
+              && (fila.Concesion.ExpiraEnUtc == null || fila.Concesion.ExpiraEnUtc > DateTime.UtcNow)
         select new OperadorDelegadoVigente
         {
-            UsuarioId = asignacion.UsuarioId,
-            OperadorTenantId = delegacion.TenantConsultoraId,
-            EsSoporte = delegacion.Proposito == CaeManager.Domain.Tenants.PropositoDelegacion.Soporte,
-            Rol = asignacion.Rol,
+            UsuarioId = fila.Asignacion.UsuarioId,
+            OperadorTenantId = fila.Concesion.TenantConsultoraId,
+            EsSoporte = fila.Concesion.Proposito == CaeManager.Domain.Tenants.PropositoDelegacion.Soporte,
+            Rol = fila.Asignacion.Rol,
         };
 
     private sealed class OperadorDelegadoVigente

@@ -5,6 +5,7 @@ using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Commands.AbrirAccesoSoporte;
 using CaeManager.Application.Tenants.Commands.CerrarAccesoSoporte;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Soporte;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.Identity;
@@ -19,6 +20,7 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Xunit;
@@ -124,35 +126,10 @@ public class VentanaDeSoporteDeUnaSolaPersonaBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Dos_personas_que_abren_a_la_vez_no_quedan_las_dos_con_acceso()
     {
-        var guardadaSinConfirmar = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var confirmar = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (resultadoDeA, resultadoDeB) = await EnFilaAsync(
+            parada => AbrirAsync(_personaA, parada), () => AbrirAsync(_personaB));
 
-        // Cada apertura en su propio flujo asíncrono: el ámbito de Tenant explícito de una no se filtra a la otra.
-        var deA = Task.Run(() => AbrirAsync(_personaA, async contexto =>
-        {
-            guardadaSinConfirmar.SetResult(await contexto.Database
-                .SqlQuery<int>($"SELECT pg_backend_pid() AS \"Value\"").SingleAsync());
-            await confirmar.Task.WaitAsync(TimeSpan.FromSeconds(120));
-        }));
-
-        // Si A termina sin llegar a guardar, se ve su fallo y no un tiempo agotado.
-        await Task.WhenAny(guardadaSinConfirmar.Task, deA).WaitAsync(TimeSpan.FromSeconds(60));
-        deA.IsCompleted.Should().BeFalse("A tiene que estar parada entre guardar y confirmar");
-        var pidDeA = await guardadaSinConfirmar.Task;
-
-        var deB = Task.Run(() => AbrirAsync(_personaB));
-        try
-        {
-            await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(
-                _cadenaConexion, pidDeA, deB, "la apertura de B espera a que la de A confirme antes de decidir");
-        }
-        finally
-        {
-            confirmar.TrySetResult();
-        }
-
-        (await deA).EsExitoso.Should().BeTrue();
-        var resultadoDeB = await deB;
+        resultadoDeA.EsExitoso.Should().BeTrue();
         resultadoDeB.EsFallido.Should().BeTrue();
         resultadoDeB.Error.Codigo.Should().Be("Soporte.VentanaDeOtraPersona");
         (await AccesoYRolAsync(_personaA)).Should().Be(ConSoloLectura);
@@ -174,13 +151,175 @@ public class VentanaDeSoporteDeUnaSolaPersonaBajoRuntimeTests : IAsyncLifetime
         (await contexto.DelegacionesTenant.AsNoTracking().SingleAsync(d => d.Id == _externa)).Activa.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task Dos_cierres_a_la_vez_terminan_bien_y_registran_una_sola_revocacion()
+    {
+        (await AbrirAsync(_personaA)).EsExitoso.Should().BeTrue();
+
+        var (primero, segundo) = await EnFilaAsync(parada => CerrarAsync(_personaA, parada), () => CerrarAsync(_personaB));
+
+        primero.EsExitoso.Should().BeTrue();
+        segundo.EsExitoso.Should().BeTrue("el acceso ya está cerrado, que es lo que pedía");
+        await SeRegistroUnSoloCierreDeAsync(_personaA);
+    }
+
+    [Fact]
+    public async Task Cerrar_dos_veces_seguidas_registra_una_sola_revocacion()
+    {
+        (await AbrirAsync(_personaA)).EsExitoso.Should().BeTrue();
+
+        (await CerrarAsync(_personaA)).EsExitoso.Should().BeTrue();
+        (await CerrarAsync(_personaA)).EsExitoso.Should().BeTrue();
+
+        await SeRegistroUnSoloCierreDeAsync(_personaA);
+    }
+
+    [Fact]
+    public async Task Abrir_y_cerrar_dejan_su_auditoria_en_el_Tenant_propietario_con_la_persona_que_actuo()
+    {
+        (await AbrirAsync(_personaA)).EsExitoso.Should().BeTrue();
+
+        (await AuditoriaDeAsync(_personaA)).Should().BeEquivalentTo(
+            [("DelegacionTenant", "Modificado"), ("AsignacionOperadorDelegado", "Creado"), ("RegistroActividadSoporte", "Creado")]);
+
+        (await CerrarAsync(_personaB)).EsExitoso.Should().BeTrue();
+
+        (await AuditoriaDeAsync(_personaB)).Should().BeEquivalentTo(
+            [("DelegacionTenant", "Modificado"), ("AsignacionOperadorDelegado", "Eliminado"), ("RegistroActividadSoporte", "Creado")]);
+        (await AuditoriaDeAsync(_personaA)).Should().HaveCount(3, "el cierre es de B");
+    }
+
+    [Fact]
+    public async Task La_apertura_confirmada_responde_con_exito_si_se_pierde_la_respuesta_del_COMMIT()
+    {
+        var perdida = new PerdidaDeRespuestaDelCommit();
+
+        (await AbrirAsync(_personaA, interceptor: perdida)).EsExitoso.Should().BeTrue();
+
+        perdida.Provocada.Should().BeTrue();
+        perdida.IntentosDeConfirmacion.Should().Be(1, "la apertura ya estaba confirmada y no se repite");
+        (await AccesoYRolAsync(_personaA)).Should().Be(ConSoloLectura);
+        (await PersonasDeAsync(_soporte)).Should().Equal(_personaA);
+        (await ActividadAsync(TipoActividadSoporte.AccesoConcedido)).Should().Equal(_personaA);
+    }
+
+    [Fact]
+    public async Task El_cierre_confirmado_responde_con_exito_si_se_pierde_la_respuesta_del_COMMIT()
+    {
+        (await AbrirAsync(_personaA)).EsExitoso.Should().BeTrue();
+        var perdida = new PerdidaDeRespuestaDelCommit();
+
+        (await CerrarAsync(_personaA, interceptor: perdida)).EsExitoso.Should().BeTrue();
+
+        perdida.Provocada.Should().BeTrue();
+        perdida.IntentosDeConfirmacion.Should().Be(1, "el cierre ya estaba confirmado y no se repite");
+        await SeRegistroUnSoloCierreDeAsync(_personaA);
+    }
+
+    [Theory]
+    [InlineData("Consulta")]
+    [InlineData("GestorCae")]
+    public async Task Una_fila_anterior_a_la_ventana_no_da_acceso_a_su_persona_y_se_retira_al_cerrar(string rolGuardado)
+    {
+        (await AbrirAsync(_personaA)).EsExitoso.Should().BeTrue();
+        await using (var propietario = CrearContexto(_personaA, _plataforma, _tenantPropietario, _cadenaConexion))
+        {
+            var ventana = await propietario.DelegacionesTenant.AsNoTracking().SingleAsync(d => d.Id == _soporte);
+            var fila = new AsignacionOperadorDelegado(_soporte, _personaB, rolGuardado);
+            propietario.AsignacionesOperadorDelegadoConRevocadas.Add(fila);
+            propietario.Entry(fila).Property(f => f.CreadoEnUtc).CurrentValue = ventana.ActivadaEnUtc!.Value.AddMinutes(-1);
+            await propietario.SaveChangesAsync();
+        }
+        (await PersonasDeAsync(_soporte)).Should().BeEquivalentTo([_personaA, _personaB], "barrera de la siembra");
+
+        (await AccesoYRolAsync(_personaB)).Should().Be(SinAcceso, "la ventana es de A");
+        (await AccesoYRolAsync(_personaA)).Should().Be(ConSoloLectura, "control positivo: la fila de A nació con la ventana");
+
+        (await CerrarAsync(_personaA)).EsExitoso.Should().BeTrue();
+        (await PersonasDeAsync(_soporte)).Should().BeEmpty();
+    }
+
     // ── Andamiaje ──────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Deja <paramref name="primera"/> parada con todo escrito y sin confirmar, comprueba en PostgreSQL que
+    /// <paramref name="segunda"/> espera por ella, y entonces la deja confirmar.
+    /// </summary>
+    private async Task<(Result Primera, Result Segunda)> EnFilaAsync(
+        Func<Func<CaeManagerDbContext, Task>, Task<Result>> primera, Func<Task<Result>> segunda)
+    {
+        var guardadaSinConfirmar = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var confirmar = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // Cada una en su propio flujo asíncrono: el ámbito de Tenant explícito de una no se filtra a la otra.
+        var enCurso = Task.Run(() => primera(async contexto =>
+        {
+            guardadaSinConfirmar.SetResult(await contexto.Database
+                .SqlQuery<int>($"SELECT pg_backend_pid() AS \"Value\"").SingleAsync());
+            await confirmar.Task.WaitAsync(TimeSpan.FromSeconds(120));
+        }));
+
+        // Si la primera termina sin llegar a guardar, se ve su fallo y no un tiempo agotado.
+        await Task.WhenAny(guardadaSinConfirmar.Task, enCurso).WaitAsync(TimeSpan.FromSeconds(60));
+        enCurso.IsCompleted.Should().BeFalse("la primera tiene que estar parada entre guardar y confirmar");
+        var pid = await guardadaSinConfirmar.Task;
+
+        var enEspera = Task.Run(segunda);
+        try
+        {
+            await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(
+                _cadenaConexion, pid, enEspera, "la segunda espera a que la primera confirme antes de decidir");
+        }
+        finally
+        {
+            confirmar.TrySetResult();
+        }
+
+        return (await enCurso, await enEspera);
+    }
+
+    private async Task SeRegistroUnSoloCierreDeAsync(Guid persona)
+    {
+        (await ActividadAsync(TipoActividadSoporte.AccesoRevocado)).Should().Equal(persona);
+        (await PersonasDeAsync(_soporte)).Should().BeEmpty();
+        await using var contexto = CrearContexto(_personaA, _plataforma, _tenantPropietario, _cadenaConexion);
+        var delegacion = await contexto.DelegacionesTenant.AsNoTracking().SingleAsync(d => d.Id == _soporte);
+        delegacion.Activa.Should().BeFalse();
+        delegacion.Revocaciones.Should().Be(1);
+    }
+
+    /// <summary>Quién consta en cada registro de actividad de ese tipo sobre la delegación de Soporte TALVEG.</summary>
+    private async Task<List<Guid>> ActividadAsync(TipoActividadSoporte tipo)
+    {
+        await using var contexto = CrearContexto(_personaA, _plataforma, _tenantPropietario, _cadenaConexion);
+        return await contexto.RegistrosActividadSoporte.IgnoreQueryFilters()
+            .Where(r => r.DelegacionTenantId == _soporte && r.Tipo == tipo)
+            .Select(r => r.UsuarioSoporteId)
+            .ToListAsync();
+    }
+
+    /// <summary>
+    /// Las filas de auditoría de lo que hizo esa persona, tras comprobar que son del Tenant propietario y que la
+    /// persona consta también como Actor real.
+    /// </summary>
+    private async Task<List<(string Tipo, string Accion)>> AuditoriaDeAsync(Guid persona)
+    {
+        await using var contexto = CrearContexto(_personaA, _plataforma, _tenantPropietario, _cadenaConexion);
+        var filas = await contexto.RegistrosAuditoria.IgnoreQueryFilters().AsNoTracking()
+            .Where(r => r.UsuarioId == persona || r.ActorRealUsuarioId == persona)
+            .ToListAsync();
+        filas.Should().OnlyContain(f =>
+            f.TenantId == _tenantPropietario && f.UsuarioId == persona && f.ActorRealUsuarioId == persona);
+        return [.. filas.Select(f => (f.EntidadTipo, f.Accion))];
+    }
 
     /// <param name="persona">Persona de Soporte TALVEG que abre.</param>
     /// <param name="trasGuardar">Se ejecuta con todo escrito y la transacción aún sin confirmar.</param>
-    private async Task<Result> AbrirAsync(Guid persona, Func<CaeManagerDbContext, Task>? trasGuardar = null)
+    /// <param name="interceptor">Uno más, detrás de los de producción.</param>
+    private async Task<Result> AbrirAsync(
+        Guid persona, Func<CaeManagerDbContext, Task>? trasGuardar = null, IInterceptor? interceptor = null)
     {
-        await using var contexto = CrearContexto(persona, _plataforma, _plataforma);
+        await using var contexto = CrearContexto(persona, _plataforma, _plataforma, interceptor: interceptor);
         return await new AbrirAccesoSoporteCommandHandler(
                 new DelegacionTenantRepository(contexto), new AsignacionOperadorDelegadoRepository(contexto), contexto,
                 new RegistroActividadSoporteRepository(contexto), SesionDe(persona, _plataforma),
@@ -188,13 +327,14 @@ public class VentanaDeSoporteDeUnaSolaPersonaBajoRuntimeTests : IAsyncLifetime
             .Handle(new AbrirAccesoSoporteCommand(_soporte, "Incidencia de prueba", 2), CancellationToken.None);
     }
 
-    private async Task<Result> CerrarAsync(Guid persona)
+    private async Task<Result> CerrarAsync(
+        Guid persona, Func<CaeManagerDbContext, Task>? trasGuardar = null, IInterceptor? interceptor = null)
     {
-        await using var contexto = CrearContexto(persona, _plataforma, _plataforma);
+        await using var contexto = CrearContexto(persona, _plataforma, _plataforma, interceptor: interceptor);
         return await new CerrarAccesoSoporteCommandHandler(
                 new DelegacionTenantRepository(contexto), new AsignacionOperadorDelegadoRepository(contexto), contexto,
                 new RegistroActividadSoporteRepository(contexto), SesionDe(persona, _plataforma),
-                contexto, new TransaccionDeComando(contexto))
+                new UnidadConParada(contexto, trasGuardar), new TransaccionDeComando(contexto))
             .Handle(new CerrarAccesoSoporteCommand(_soporte), CancellationToken.None);
     }
 
@@ -253,7 +393,8 @@ public class VentanaDeSoporteDeUnaSolaPersonaBajoRuntimeTests : IAsyncLifetime
         new(persona, Roles.Administrador, origen);
 
     /// <summary>Conecta como <c>cae_app_runtime</c> salvo que se pase la cadena del propietario de la base.</summary>
-    private CaeManagerDbContext CrearContexto(Guid persona, Guid origen, Guid tenantDeSesion, string? cadena = null)
+    private CaeManagerDbContext CrearContexto(
+        Guid persona, Guid origen, Guid tenantDeSesion, string? cadena = null, IInterceptor? interceptor = null)
     {
         var tenantActual = new TenantSegunAmbito(tenantDeSesion);
         var options = new DbContextOptionsBuilder<CaeManagerDbContext>()
@@ -262,17 +403,21 @@ public class VentanaDeSoporteDeUnaSolaPersonaBajoRuntimeTests : IAsyncLifetime
                 npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL");
                 // Como producción: la transacción explícita del Command convive con la estrategia de reintento.
                 npgsql.EnableRetryOnFailure(maxRetryCount: 2, maxRetryDelay: TimeSpan.FromSeconds(1), errorCodesToAdd: null);
-            })
-            .AddInterceptors(
-                new TenantSelladoInterceptor(tenantActual),
-                new TenantRlsConnectionInterceptor(
-                    tenantActual, new TenantSeleccionado(null), SesionDe(persona, origen),
-                    BaseDatosPostgresDePruebas.FirmanteContextoRls),
-                new ConcurrenciaOptimistaInterceptor());
+            });
 
-        // La siembra como propietario de la base no se audita; los comandos, sí, como en producción.
+        // El orden de ConfiguracionDeContexto: la auditoría, delante del sellado, para que sus filas también lleven
+        // Tenant. Faltan los del estado materializado, que no miran estas tablas. La siembra como propietario de la base
+        // no se audita; los comandos, sí, como en producción.
         if (cadena is null)
             options.AddInterceptors(new AuditoriaInterceptor(new ActorFijo(ActorAuditoria.Normal(persona))));
+        options.AddInterceptors(
+            new TenantRlsConnectionInterceptor(
+                tenantActual, new TenantSeleccionado(null), SesionDe(persona, origen),
+                BaseDatosPostgresDePruebas.FirmanteContextoRls),
+            new TenantSelladoInterceptor(tenantActual),
+            new ConcurrenciaOptimistaInterceptor());
+        if (interceptor is not null)
+            options.AddInterceptors(interceptor);
 
         return new CaeManagerDbContext(options.Options, new EphemeralDataProtectionProvider(), tenantActual);
     }

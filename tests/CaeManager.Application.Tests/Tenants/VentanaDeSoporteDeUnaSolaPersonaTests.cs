@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Commands.AbrirAccesoSoporte;
 using CaeManager.Application.Tenants.Commands.CerrarAccesoSoporte;
 using CaeManager.Application.Tests.Clientes;
@@ -169,6 +170,73 @@ public class VentanaDeSoporteDeUnaSolaPersonaTests
         externa.Activa.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task Cerrar_dos_veces_registra_una_sola_revocacion()
+    {
+        VentanaVigenteDe(_personaA);
+
+        (await CerrarAsync(_personaA)).EsExitoso.Should().BeTrue();
+        (await CerrarAsync(_personaB)).EsExitoso.Should().BeTrue("el acceso ya está cerrado, que es lo que pedía");
+
+        _registro.Registros.Should().ContainSingle().Which.UsuarioSoporteId.Should().Be(_personaA);
+        _soporte.Revocaciones.Should().Be(1);
+        _unidad.VecesGuardado.Should().Be(1, "el segundo cierre no tiene nada que guardar");
+    }
+
+    [Fact]
+    public async Task Cerrar_un_acceso_ya_cerrado_retira_las_filas_que_queden_sin_registrar_otra_revocacion()
+    {
+        VentanaVigenteDe(_personaA);
+        _soporte.Desactivar();
+
+        (await CerrarAsync(_personaA)).EsExitoso.Should().BeTrue();
+
+        _asignaciones.Asignaciones.Should().BeEmpty();
+        _unidad.VecesGuardado.Should().Be(1);
+        _registro.Registros.Should().BeEmpty("no había ningún acceso que cortar");
+        _soporte.Revocaciones.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Abrir_y_cerrar_recuperan_la_confirmacion_y_si_queda_incierta_lo_dicen()
+    {
+        (await AbrirAsync(_personaA)).EsExitoso.Should().BeTrue();
+        (await CerrarAsync(_personaA)).EsExitoso.Should().BeTrue();
+        _transaccion.ConRecuperacion.Should().Be(2);
+
+        _transaccion.Incierta = true;
+        foreach (var resultado in new[] { await AbrirAsync(_personaA), await CerrarAsync(_personaA) })
+            resultado.Error.Codigo.Should().Be("Soporte.ConfirmacionIncierta");
+    }
+
+    [Fact]
+    public void En_una_delegacion_de_Soporte_solo_rige_la_fila_nacida_con_la_ultima_ventana()
+    {
+        var externa = new DelegacionTenant(_plataforma.Id, _tenantPropietario);
+        var filaExterna = new AsignacionOperadorDelegado(externa.Id, _personaA, "GestorCae");
+        var anterior = new AsignacionOperadorDelegado(_soporte.Id, _personaA, "GestorCae");
+        _tenants.ListaDelegacionesTenant.AddRange([_soporte, externa]);
+        _tenants.ListaAsignacionesOperadorDelegado.AddRange([filaExterna, anterior]);
+
+        QueRigen().Should().Equal([filaExterna.Id], "sin apertura registrada no rige ninguna fila de Soporte TALVEG");
+
+        var ahora = anterior.CreadoEnUtc.AddTicks(1);
+        _soporte.ActivarParaSoporte("Incidencia de prueba", ahora.AddHours(2), ahora);
+        while (DateTime.UtcNow < ahora) { }
+        var deLaVentana = new AsignacionOperadorDelegado(_soporte.Id, _personaB, "Consulta");
+        _tenants.ListaAsignacionesOperadorDelegado.Add(deLaVentana);
+
+        QueRigen().Should().BeEquivalentTo([filaExterna.Id, deLaVentana.Id]);
+        Vigentes(_personaA).Should().Equal(filaExterna.Id);
+        Vigentes(_personaB).Should().Equal(deLaVentana.Id);
+
+        IEnumerable<Guid> QueRigen() =>
+            TenantsBeneficiariosAutorizados.AsignacionesHeredadasQueRigen(_tenants).Select(f => f.Asignacion.Id).ToList();
+        IEnumerable<Guid> Vigentes(Guid persona) =>
+            TenantsBeneficiariosAutorizados.AsignacionesHeredadasVigentes(_tenants, persona, ahora)
+                .Select(f => f.Asignacion.Id).ToList();
+    }
+
     private void VentanaVigenteDe(Guid persona)
     {
         var ahora = DateTime.UtcNow;
@@ -221,6 +289,17 @@ public class VentanaDeSoporteDeUnaSolaPersonaTests
     {
         public List<Guid?> Ambitos { get; } = [];
         public bool Abierta { get; private set; }
+        public int ConRecuperacion { get; private set; }
+        public bool Incierta { get; set; }
+
+        public Task<Result> EjecutarConRecuperacionAsync(
+            Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            ConRecuperacion++;
+            return Incierta
+                ? throw new ConfirmacionDeComandoInciertaException(new TimeoutException())
+                : EjecutarAsync(operacion, cancellationToken);
+        }
 
         public async Task<Result> EjecutarAsync(
             Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)

@@ -1540,15 +1540,24 @@ public class AccesoCuentaEscenaTests : BunitContext
 
         (await escena.ConfirmarAsync()).Should().Be(ResultadoNoHeSidoYo.Protegida);
 
-        escena.Usuario.PasswordHash.Should().NotBeNullOrEmpty("sin hash figuraría como pendiente de activación");
-        _almacen.HashContrasena.Should().Be(escena.Usuario.PasswordHash, "el hash nuevo queda guardado").And.NotBe(hashAnterior);
-        escena.Usuario.SecurityStamp.Should().NotBe("sello-inicial", "el sello rota con la contraseña");
-        (await _usuarios.CheckPasswordAsync(escena.Usuario, "Abcdefghijk1")).Should().BeFalse();
+        var guardada = await RecargarAsync();
+        guardada.PasswordHash.Should().NotBeNullOrEmpty("sin hash figuraría como pendiente de activación").And.NotBe(hashAnterior);
+        guardada.SecurityStamp.Should().NotBe("sello-inicial", "el sello rota con la contraseña");
+        (await _usuarios.CheckPasswordAsync(guardada, "Abcdefghijk1")).Should().BeFalse();
 
-        var restablecida = await _usuarios.ResetPasswordAsync(escena.Usuario, escena.TokenDelEnlaceDelCorreo(), "Lmnopqrstuv2");
+        var restablecida = await _usuarios.ResetPasswordAsync(guardada, escena.TokenDelEnlaceDelCorreo(), "Lmnopqrstuv2");
 
         restablecida.Succeeded.Should().BeTrue("el enlace del correo sigue sirviendo");
-        (await _usuarios.CheckPasswordAsync(escena.Usuario, "Lmnopqrstuv2")).Should().BeTrue();
+        (await _usuarios.CheckPasswordAsync(await RecargarAsync(), "Lmnopqrstuv2")).Should().BeTrue();
+
+        // Otra instancia con lo que se guardó, como la leería otra petición: la del comando no prueba el guardado.
+        async Task<ApplicationUser> RecargarAsync()
+        {
+            _almacen.Usuario = _almacen.UltimaGuardada;
+            var cuenta = await _usuarios.FindByIdAsync(escena.Usuario.Id.ToString());
+            cuenta.Should().NotBeNull().And.NotBeSameAs(escena.Usuario);
+            return cuenta!;
+        }
     }
 
     /// <summary>Si la contraseña no se puede sustituir, no se sigue: ni sesiones, ni señal, ni correos.</summary>
@@ -2388,6 +2397,9 @@ public class AccesoCuentaEscenaTests : BunitContext
         /// <summary>Búsquedas por identificador que salen bien antes de que las siguientes lancen.</summary>
         public int? BusquedasCorrectas { get; set; }
 
+        /// <summary>Copia de la cuenta tal como la dejó el último guardado correcto; <c>null</c> si no hubo ninguno.</summary>
+        public ApplicationUser? UltimaGuardada { get; private set; }
+
         private string? _selloGuardado;
 
         public Task<ApplicationUser?> FindByIdAsync(string userId, CancellationToken ct)
@@ -2446,7 +2458,18 @@ public class AccesoCuentaEscenaTests : BunitContext
             if (GuardadosCorrectos is not { } guardados)
             {
                 if (ResultadoUpdate.Succeeded)
+                {
                     _hashContrasena = user.PasswordHash ?? _hashContrasena;
+                    UltimaGuardada = new ApplicationUser
+                    {
+                        Id = user.Id,
+                        TenantId = user.TenantId,
+                        Email = user.Email,
+                        EmailConfirmed = user.EmailConfirmed,
+                        PasswordHash = user.PasswordHash,
+                        SecurityStamp = user.SecurityStamp,
+                    };
+                }
                 return Task.FromResult(ResultadoUpdate);
             }
 
