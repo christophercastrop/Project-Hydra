@@ -37,6 +37,7 @@ or c");
                         });
                     b.PrimitiveCollection<List<string>>("C").HasDefaultValue(new[] { 1, 2 });
                     b.HasData(new { Id = new Guid("0"), Nombre = "x // y", Orden = -1 });
+                    b.HasData(new { Alta = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), Peso = 1.5m });
                 });
 #pragma warning restore 612, 618
         }
@@ -120,6 +121,21 @@ class Modelo(unittest.TestCase):
             "new CaeManagerDbContext(null);",
             "new() { Utc = new() { Utc = 1 } };",
             "} static Prueba() {",
+            'modelBuilder.HasAnnotation("x", ActiveProvider = "y");',
+            'modelBuilder.HasAnnotation("a", "b"); Guid("DELETE");',
+            'HasKey<List<string>>("DELETE");',
+            'Property.HasData("DELETE");',
+            'modelBuilder.HasAnnotation("x", HasKey("y"));',
+            'modelBuilder.HasAnnotation("x", b.HasKey);',
+            'modelBuilder.HasAnnotation("x", new Guid("0").ToString());',
+            'modelBuilder.HasAnnotation("x", new { Id = Leer() });',
+            'modelBuilder.HasAnnotation("x", new { Leer() });',
+            'modelBuilder.HasAnnotation("x", true ? 1 : 2);',
+            'modelBuilder.HasAnnotation("x", 1 - 2);',
+            'modelBuilder.HasAnnotation("x", "a"u8);',
+            "modelBuilder.Otro();",
+            "modelBuilder.Entity<Otro>();",
+            "modelBuilder;",
         ):
             with self.subTest(sentencia):
                 self.rechaza(BUENO.replace(EN_METODO, EN_METODO + sentencia + "\n"))
@@ -175,6 +191,8 @@ class Repositorio(unittest.TestCase):
             {f"{guarda.MIGRACIONES}/dentro/20260102000000_Otra.Designer.cs": "class Otra { }"},
             {f"{guarda.MIGRACIONES}/20260101000000_Prueba.Designer.cs": None},
             {f"{guarda.MIGRACIONES}/{guarda.INSTANTANEA}": None},
+            {f"{guarda.MIGRACIONES.lower()}/20260102000000_Otra.Designer.cs": "class Otra { }"},
+            {f"{guarda.MIGRACIONES.replace('/Migrations', '/migrations')}/20260102000000_Otra.Designer.cs": "class Otra { }"},
             {".dockerignore": "bin/\n"},
             {f"{guarda.MIGRACIONES}/dentro/20260102000000_Otra.Designer.cs": BUENO},
             {f"{guarda.MIGRACIONES}/20260102000000_Otra.designer.cs": BUENO},

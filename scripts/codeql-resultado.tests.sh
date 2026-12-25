@@ -116,8 +116,15 @@ YAML
 real="$(tr -d '\r' < "$YML" | sed -n '/^  codeql:$/,/^  zizmor:$/p' | sed '$d' | grep -vE '^ *(#|$)' | sed -E 's/@[0-9a-f]{40} # v[^ ]+$/@SHA/')"
 if [[ "$real" == "$esperado" ]]; then ok "el job que analiza es el acordado"
 else fallo "el job que analiza no es el acordado:"; diff <(echo "$esperado") <(echo "$real") || true; fi
-if ! tr -d '\r' < "$YML" | grep -vE '^ *#' | grep -qE 'CODEQL_|LGTM_'; then ok "ninguna variable cambia el análisis"
-else fallo "ninguna variable cambia el análisis"; fi
+# Las variables del workflow también llegan al análisis. Se cuenta, sin `grep -q` al
+# final de la tubería: con pipefail, el SIGPIPE daría un falso «no está».
+variables="$(tr -d '\r' < "$YML" | sed -n '/^env:/,/^jobs:$/p' | grep -vE '^ *(#|$)')"
+if [[ "$variables" == "env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+jobs:" && "$(tr -d '\r' < "$YML" | grep -vE '^ *#' | grep -cE 'CODEQL_|LGTM_')" -eq 0 ]]; then
+  ok "ninguna variable cambia el análisis"
+else fallo "ninguna variable cambia el análisis: $variables"; fi
 # En Windows `python3` puede ser el acceso directo de la tienda.
 PYTHON=python3; "$PYTHON" -c '' > /dev/null 2>&1 || PYTHON=python
 if "$PYTHON" "$RAIZ/scripts/verificar-exclusion-codeql.tests.py"; then ok "la guarda rechaza código con lógica en lo excluido"
