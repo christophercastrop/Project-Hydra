@@ -107,8 +107,11 @@ public class ConexionesGen2Tests : BunitContext
 
             LineaWhatsAppListaDto Leer() => datos with
             {
-                LineaId = linea.Id, ConexionId = conexion.Id, Version = conexion.Version,
-                MensajeAutoTriage = linea.MensajeAutoTriage, MiembrosPool = linea.MiembrosPool.Select(m => m.UsuarioId).ToList(),
+                LineaId = linea.Id,
+                ConexionId = conexion.Id,
+                Version = conexion.Version,
+                MensajeAutoTriage = linea.MensajeAutoTriage,
+                MiembrosPool = linea.MiembrosPool.Select(m => m.UsuarioId).ToList(),
             };
 
             Lineas = [Leer()];

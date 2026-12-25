@@ -4588,7 +4588,9 @@ public partial class ComunicacionesGen2Tests : BunitContext
         escenario.Conversaciones.Add(conversacion);
         escenario.Detalle = _ => DetalleDe(conversacion) with
         {
-            Canal = CanalConversacion.WhatsApp, EjecutivoAsignadoId = anterior, FechaUltimoMensajeEntranteUtc = DateTime.UtcNow,
+            Canal = CanalConversacion.WhatsApp,
+            EjecutivoAsignadoId = anterior,
+            FechaUltimoMensajeEntranteUtc = DateTime.UtcNow,
         };
         escenario.Interceptar = p => p is AsignarEjecutivoConversacionCommand
             ? Ya(Result.Fallo(Error.Crear("AsignarEjecutivoConversacion.NoPuedeAtender", "Elige a otra persona.")))
