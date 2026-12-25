@@ -34,6 +34,7 @@ public class AsignacionDeConversacionesDeWhatsAppTests
     private readonly ContactoWhatsAppRepositorioFalso _contactos = new();
     private readonly EmpresaRepositorioFalso _empresas = new();
     private readonly CuentasActivasSalvo _cuentas = new();
+    private readonly AlertaCriticaServiceFalso _alertas = new();
     private readonly Registro _registro = new();
     private OperacionesEnMemoria _operaciones = new([], []);
     private Empresa[] _clientesEmpresarialesDelTenant = [];
@@ -196,10 +197,7 @@ public class AsignacionDeConversacionesDeWhatsAppTests
         _conversaciones.Conversaciones.Should().ContainSingle().Which.EjecutivoAsignadoId.Should().Be(gestor);
     }
 
-    /// <summary>
-    /// En el último intento ya nadie volverá a mirar el mensaje: cuando se renuncia a todo salvo a él, entra sin asignar y con
-    /// el Cliente empresarial del contacto, y queda anotado como error.
-    /// </summary>
+    /// <summary>La conversación conserva el Cliente empresarial del contacto y queda constancia de la asignación pendiente.</summary>
     [Fact]
     public async Task Si_tampoco_en_el_ultimo_intento_se_pueden_leer_las_cuentas_el_mensaje_entra_sin_asignar()
     {
@@ -210,12 +208,43 @@ public class AsignacionDeConversacionesDeWhatsAppTests
 
         await CrearServicio(ConUnMensaje()).ProcesarAsync(evento, CancellationToken.None);
 
-        evento.Estado.Should().Be(EstadoEventoWebhook.DescartadoDefinitivo);
+        evento.Estado.Should().Be(EstadoEventoWebhook.Completado);
         var conversacion = _conversaciones.Conversaciones.Should().ContainSingle().Subject;
         conversacion.EjecutivoAsignadoId.Should().BeNull();
         conversacion.ClienteId.Should().Be(cliente.Id);
         conversacion.Mensajes.Should().ContainSingle();
         _registro.Errores.Should().ContainSingle(e => e.Contains("sin asignar") && e.Contains(evento.Id.ToString()));
+    }
+
+    [Fact]
+    public async Task En_el_ultimo_intento_el_documento_sin_asignar_se_guarda_se_analiza_y_recibe_la_respuesta_de_triaje()
+    {
+        var conexion = Linea(ModoAsignacionLinea.PoolInbound, grupo: [Guid.NewGuid()]);
+        _lineas.Lineas.Single().EstablecerMensajeAutoTriage("¿De qué empresa nos escribes?");
+        var evento = ConFallosPrevios(conexion, EventoWebhook.MaximoIntentos - 1);
+        _cuentas.FalloAlLeer = new InvalidOperationException("Directorio no disponible.");
+        var whatsApp = new WhatsAppCloudApiClientFalso
+        {
+            NotificacionADevolver = new NotificacionWhatsAppDto(PhoneNumberId,
+                [new MensajeEntranteWhatsAppDto("wamid.doc", Telefono, "Contacto", "document", null,
+                    "media-1", "informe.pdf", "application/pdf", DateTime.UtcNow)], []),
+            MediaADevolver = new MediaDescargadoWhatsAppDto([1, 2, 3], "application/pdf"),
+        };
+        var servicio = CrearServicio(whatsApp);
+
+        var avisos = await servicio.ProcesarAsync(evento, CancellationToken.None);
+
+        var conversacion = _conversaciones.Conversaciones.Should().ContainSingle().Subject;
+        conversacion.EjecutivoAsignadoId.Should().BeNull();
+        var entrante = conversacion.Mensajes.Single(m => m.Direccion == DireccionMensaje.Entrante);
+        var adjunto = entrante.Adjuntos.Should().ContainSingle().Subject;
+        adjunto.NombreArchivo.Should().Be("informe.pdf");
+        servicio.ArchivosGuardados.Should().ContainSingle().Which.Should().Be(adjunto.ArchivoUrl);
+        _alertas.Mensajes.Should().ContainSingle().Which.Should().BeSameAs(entrante);
+        whatsApp.EnviosRealizados.Should().ContainSingle().Which.Texto.Should().Be("¿De qué empresa nos escribes?");
+        conversacion.Mensajes.Single(m => m.Direccion == DireccionMensaje.Saliente).EsAutomatico.Should().BeTrue();
+        avisos.Should().ContainSingle().Which.ConversacionId.Should().Be(conversacion.Id);
+        evento.Estado.Should().Be(EstadoEventoWebhook.Completado);
     }
 
     /// <summary>Un lote que se quedó a medias: lo ya guardado conserva su asignación y lo que falta se asigna con la misma regla.</summary>
@@ -283,7 +312,7 @@ public class AsignacionDeConversacionesDeWhatsAppTests
 
     private IngestaWebhookWhatsAppService CrearServicio(WhatsAppCloudApiClientFalso whatsApp) =>
         new(_conexiones, _lineas, _conversaciones, _contactos, _empresas, whatsApp,
-            new FileStorageServiceFalso(), new UnitOfWorkFalso(), new AlertaCriticaServiceFalso(), _registro,
+            new FileStorageServiceFalso(), new UnitOfWorkFalso(), _alertas, _registro,
             new IntencionConversacionServiceFalso(), new DescarteCambiosPendientesFalso(_conversaciones), new EventoWebhookRepositorioFalso(),
             ResponsableBuzonElegibleDePrueba.ConCuentas(
                 _cuentas, _operaciones, _tenant, ResponsableBuzonElegibleDePrueba.EmpresasDelTenant(_clientesEmpresarialesDelTenant)));

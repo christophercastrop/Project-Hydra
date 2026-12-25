@@ -1,3 +1,4 @@
+using CaeManager.Application.Clientes;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Commands.AsignarEjecutivoConversacion;
 using CaeManager.Application.Comunicaciones.Commands.CambiarEstadoConversacion;
@@ -79,7 +80,8 @@ public class AlcanceEscrituraConversacionTests
     {
         var (conversacion, repositorio, unitOfWork) = Preparar();
         var handler = new AsignarEjecutivoConversacionCommandHandler(
-            repositorio, AlcanceSinElClienteAjeno(), new DirectorioUsuariosServiceFalso(), unitOfWork);
+            repositorio, AlcanceSinElClienteAjeno(), new DirectorioUsuariosServiceFalso(),
+            ResponsableBuzonElegibleDePrueba.Con(null), unitOfWork);
 
         var resultado = await handler.Handle(
             new AsignarEjecutivoConversacionCommand(conversacion.Id, Guid.NewGuid()), CancellationToken.None);
@@ -104,6 +106,7 @@ public class AlcanceEscrituraConversacionTests
             repositorio,
             new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [ClienteAjeno]),
             new DirectorioUsuariosServiceFalso(esVisible: false),
+            ResponsableBuzonElegibleDePrueba.Con(null),
             unitOfWork);
 
         var resultado = await handler.Handle(
@@ -127,12 +130,54 @@ public class AlcanceEscrituraConversacionTests
             repositorio,
             new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [ClienteAjeno]),
             new DirectorioUsuariosServiceFalso(esVisible: false),
+            ResponsableBuzonElegibleDePrueba.Con(null),
             unitOfWork);
 
         var resultado = await handler.Handle(
             new AsignarEjecutivoConversacionCommand(conversacion.Id, null), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WhatsApp_conserva_la_asignacion_hasta_elegir_a_quien_puede_atender_la_conversacion(bool conClienteEmpresarial)
+    {
+        var propietario = Guid.NewGuid();
+        var conCartera = Guid.NewGuid();
+        var sinCartera = Guid.NewGuid();
+        var anterior = Guid.NewGuid();
+        var empresa = ResponsableBuzonElegibleDePrueba.ClienteEmpresarial();
+        var conversacion = Conversacion.CrearWhatsApp(
+            "+34600000001", Guid.NewGuid(), conClienteEmpresarial ? empresa.Id : null, anterior);
+        var correo = new Conversacion("Consulta", clienteId: empresa.Id);
+        var repositorio = new ConversacionRepositorioFalso();
+        repositorio.Agregar(conversacion);
+        repositorio.Agregar(correo);
+        var unitOfWork = new UnitOfWorkFalso();
+        var elegibilidad = ResponsableBuzonElegibleDePrueba.Con(
+            new DestinoCartera(true, "GestorCae", null, false, propietario),
+            ResponsableBuzonElegibleDePrueba.CarteraUniversal(propietario, conCartera), propietario,
+            empresas: ResponsableBuzonElegibleDePrueba.EmpresasDelTenant(empresa));
+        var handler = new AsignarEjecutivoConversacionCommandHandler(
+            repositorio, new AlcanceDatosServiceFalso(), new DirectorioUsuariosServiceFalso(), elegibilidad, unitOfWork);
+
+        var asignar = new AsignarEjecutivoConversacionCommand(conversacion.Id, sinCartera);
+        var rechazo = await handler.Handle(asignar, CancellationToken.None);
+
+        rechazo.Error.Codigo.Should().Be("AsignarEjecutivoConversacion.NoPuedeAtender");
+        conversacion.EjecutivoAsignadoId.Should().Be(anterior);
+        unitOfWork.VecesGuardado.Should().Be(0);
+
+        (await handler.Handle(asignar with { EjecutivoId = conCartera }, CancellationToken.None)).EsExitoso.Should().BeTrue();
+        conversacion.EjecutivoAsignadoId.Should().Be(conCartera);
+        (await handler.Handle(asignar with { EjecutivoId = null }, CancellationToken.None)).EsExitoso.Should().BeTrue();
+        conversacion.EjecutivoAsignadoId.Should().BeNull();
+
+        (await handler.Handle(asignar with { ConversacionId = correo.Id }, CancellationToken.None)).EsExitoso.Should().BeTrue();
+        correo.EjecutivoAsignadoId.Should().Be(sinCartera);
+        unitOfWork.VecesGuardado.Should().Be(3);
     }
 
     [Fact]

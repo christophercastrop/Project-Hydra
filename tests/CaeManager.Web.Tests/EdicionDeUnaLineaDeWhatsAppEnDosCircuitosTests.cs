@@ -91,11 +91,41 @@ public class EdicionDeUnaLineaDeWhatsAppEnDosCircuitosTests : HiloReasignadoEnOt
         (await LeerMiembrosAsync(lineaId)).Should().BeEquivalentTo([_tercero]);
     }
 
+    [Fact]
+    public async Task Con_la_version_vigente_se_puede_restablecer_el_mensaje_automatico_tras_la_edicion_de_otro_circuito()
+    {
+        const string inicial = "¿De qué empresa nos escribes?";
+        const string alternativo = "¿En qué podemos ayudarte?";
+        var lineaId = await SembrarLineaAsync(_primero);
+        await using var circuito = CrearContexto(_tenant);
+        await using var otro = CrearContexto(_tenant);
+
+        async Task GuardarAsync(CaeManagerDbContext contexto, string mensaje)
+        {
+            var version = await LeerVersionAsync(lineaId);
+            var resultado = await EditarConMensajeAsync(contexto, lineaId, version, mensaje, _primero);
+            resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : null);
+
+            await using var lectura = CrearContexto(_tenant);
+            var guardado = await lectura.LineasWhatsApp.Where(l => l.Id == lineaId).Select(l => l.MensajeAutoTriage).SingleAsync();
+            guardado.Should().Be(mensaje);
+        }
+
+        await GuardarAsync(circuito, inicial);
+        await GuardarAsync(otro, alternativo);
+        circuito.LineasWhatsApp.Local.Single(l => l.Id == lineaId).MensajeAutoTriage.Should().Be(inicial);
+        await GuardarAsync(circuito, inicial);
+    }
+
     private static Task<Result> EditarAsync(CaeManagerDbContext circuito, Guid lineaId, Guid version, params Guid[] grupo) =>
+        EditarConMensajeAsync(circuito, lineaId, version, null, grupo);
+
+    private static Task<Result> EditarConMensajeAsync(
+        CaeManagerDbContext circuito, Guid lineaId, Guid version, string? mensaje, params Guid[] grupo) =>
         new ActualizarLineaWhatsAppCommandHandler(
                 new LineaWhatsAppRepository(circuito), new ConexionIntegracionRepository(circuito),
                 Doble.De<IDirectorioUsuariosService>(), Doble.De<ICurrentUserService>("Administrador"), circuito)
-            .Handle(new ActualizarLineaWhatsAppCommand(lineaId, version, null, ModoAsignacionLinea.PoolInbound, null, grupo, null),
+            .Handle(new ActualizarLineaWhatsAppCommand(lineaId, version, null, ModoAsignacionLinea.PoolInbound, null, grupo, mensaje),
                 CancellationToken.None);
 
     private async Task<Guid> SembrarLineaAsync(params Guid[] grupo)

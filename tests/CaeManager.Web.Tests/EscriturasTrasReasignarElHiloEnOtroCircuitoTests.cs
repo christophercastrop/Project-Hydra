@@ -1,4 +1,5 @@
 using CaeManager.Application.Auditoria;
+using CaeManager.Application.Clientes;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Commands.AprobarRecordatorioConversacion;
@@ -12,6 +13,7 @@ using CaeManager.Application.Comunicaciones.Commands.RestaurarRecordatorioConver
 using CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
 using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Integraciones;
+using CaeManager.Application.Usuarios;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Documentos;
@@ -835,6 +837,9 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
         servicios.AddSingleton<IEventoConversacionRepository>(new EventoConversacionRepository(circuito));
         servicios.AddSingleton<IContactoWhatsAppRepository>(new ContactoWhatsAppRepository(circuito));
         servicios.AddSingleton(Doble.De<IDirectorioUsuariosService>());
+        servicios.AddSingleton(new ResponsableBuzonElegible(
+            Doble.De<IDirectorioDestinosCartera>(new DestinoCartera(true, "Administrador", null, false)),
+            Doble.De<IDirectorioEquipoCoordinador>(), circuito, circuito, circuito, new TenantDelCircuito(circuito)));
         servicios.AddSingleton(contexto ?? Doble.De<IContextoOperativoConversacionService>());
         servicios.AddSingleton(alcance);
         servicios.AddSingleton(alcance as IInvalidadorAlcance ?? new InvalidadorAlcanceInerte());

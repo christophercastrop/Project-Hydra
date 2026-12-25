@@ -31,6 +31,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using System.Reflection;
+using Doble = CaeManager.Web.Tests.LecturasTrasUnCambioDeOtroCircuitoTests.Doble;
 
 namespace CaeManager.Web.Tests;
 
@@ -79,7 +80,7 @@ public class ConexionesGen2Tests : BunitContext
                 ObtenerConexionesIntegracionQuery => Conexiones,
                 ObtenerLineasWhatsAppQuery => Lineas,
                 CrearLineaWhatsAppCommand => await CrearLineaAsync(),
-                ActualizarLineaWhatsAppCommand edicion => EditarLinea(edicion),
+                ActualizarLineaWhatsAppCommand edicion => await EditarLineaAsync(edicion, cancellationToken),
                 DesconectarBuzonCommand => await DesconectarAsync(),
                 RepararMarcaHuecoCommand => Reparar(),
                 ReconocerAvisoHuecoCommand reconocer => Reconocer(reconocer),
@@ -90,19 +91,35 @@ public class ConexionesGen2Tests : BunitContext
 
         public List<ActualizarLineaWhatsAppCommand> EdicionesDeLinea { get; } = [];
 
-        /// <summary>Como el comando real: compara con la versión guardada y, si coincide, la renueva.</summary>
-        private Result EditarLinea(ActualizarLineaWhatsAppCommand edicion)
-        {
-            EdicionesDeLinea.Add(edicion);
-            var guardada = Lineas.Single(l => l.LineaId == edicion.LineaId);
-            if (guardada.Version != edicion.Version)
-                return Result.Fallo(Error.Crear(ConcurrenciaOptimista.CodigoConflicto, "Otra persona modificó esta línea de WhatsApp."));
-            GuardarComoOtraPersona(guardada);
-            return Result.Exito();
-        }
+        private Func<ActualizarLineaWhatsAppCommand, CancellationToken, Task<Result>> EditarLineaAsync { get; set; }
+            = (_, _) => throw new InvalidOperationException("Falta preparar la línea de WhatsApp.");
 
-        public void GuardarComoOtraPersona(LineaWhatsAppListaDto linea) =>
-            Lineas = [.. Lineas.Select(l => l.LineaId == linea.LineaId ? linea with { Version = Guid.NewGuid() } : l)];
+        public void PrepararEdicionDeLinea()
+        {
+            var datos = LineaDeReparto("reparto");
+            var conexion = new ConexionIntegracion(datos.NumeroTelefono, datos.Nombre, proveedor: ProveedorIntegracion.WhatsApp);
+            var linea = new LineaWhatsApp(conexion.Id, datos.PhoneNumberId, datos.WabaId, datos.NumeroTelefono,
+                "token", datos.Modo, mensajeAutoTriage: datos.MensajeAutoTriage);
+            linea.ReemplazarMiembrosPool(datos.MiembrosPool);
+            var handler = new ActualizarLineaWhatsAppCommandHandler(
+                Doble.De<ILineaWhatsAppRepository>(linea), Doble.De<IConexionIntegracionRepository>(conexion),
+                Doble.De<IDirectorioUsuariosService>(), Doble.De<ICurrentUserService>("Administrador"), Doble.De<IUnitOfWork>(1));
+
+            LineaWhatsAppListaDto Leer() => datos with
+            {
+                LineaId = linea.Id, ConexionId = conexion.Id, Version = conexion.Version,
+                MensajeAutoTriage = linea.MensajeAutoTriage, MiembrosPool = linea.MiembrosPool.Select(m => m.UsuarioId).ToList(),
+            };
+
+            Lineas = [Leer()];
+            EditarLineaAsync = async (edicion, cancellationToken) =>
+            {
+                EdicionesDeLinea.Add(edicion);
+                var resultado = await handler.Handle(edicion, cancellationToken);
+                Lineas = [Leer()];
+                return resultado;
+            };
+        }
 
         public List<ReconocerAvisoHuecoCommand> ComandosReconocimiento { get; } = [];
         public Result ResultadoReconocimiento { get; set; } = Result.Exito();
@@ -1098,16 +1115,20 @@ public class ConexionesGen2Tests : BunitContext
     [Fact]
     public async Task Si_otra_persona_cambio_la_linea_se_avisa_y_al_volver_a_abrirla_se_edita_la_version_vigente()
     {
-        var linea = LineaDeReparto("reparto");
-        var mediador = new MediadorFalso { Lineas = [linea] };
+        var mediador = new MediadorFalso();
+        mediador.PrepararEdicionDeLinea();
+        var linea = mediador.Lineas.Single();
         var cut = Renderizar(mediador);
         await cut.InvokeAsync(() => Invocar(cut.Instance, "AbrirEdicionLinea", linea));
-        mediador.GuardarComoOtraPersona(linea with { MensajeAutoTriage = "¿De qué empresa nos escribes?" });
+        var otraEdicion = new ActualizarLineaWhatsAppCommand(linea.LineaId, linea.Version, null, linea.Modo,
+            null, linea.MiembrosPool, "¿De qué empresa nos escribes?");
+        (await mediador.Send<Result>(otraEdicion)).EsExitoso.Should().BeTrue();
 
         await cut.InvokeAsync(() => InvocarAsync(cut.Instance, "GuardarLineaAsync"));
         cut.Render();
 
-        cut.Find(".modal-contenido").TextContent.Should().Contain("Otra persona modificó esta línea de WhatsApp.");
+        cut.Find(".modal-contenido").TextContent.Should().Contain(ConcurrenciaOptimista.Conflicto("esta línea de WhatsApp").Mensaje);
+        mediador.EdicionesDeLinea.Should().HaveCount(2);
 
         var releida = LineasEnPantalla(cut).Should().ContainSingle().Subject;
         releida.Version.Should().Be(mediador.Lineas.Single().Version, "la lista se vuelve a leer tras el conflicto");
@@ -1116,21 +1137,27 @@ public class ConexionesGen2Tests : BunitContext
         cut.Render();
 
         cut.FindAll(".modal-contenido").Should().BeEmpty("la segunda edición parte de la versión vigente y se guarda");
+        mediador.EdicionesDeLinea.Should().HaveCount(3);
         mediador.EdicionesDeLinea[^1].MensajeAutoTriage.Should().Be("¿De qué empresa nos escribes?");
     }
 
     [Fact]
     public async Task Guardar_dos_veces_seguidas_la_misma_linea_funciona_porque_la_segunda_parte_de_la_version_releida()
     {
-        var mediador = new MediadorFalso { Lineas = [LineaDeReparto("reparto")] };
+        var mediador = new MediadorFalso();
+        mediador.PrepararEdicionDeLinea();
         var cut = Renderizar(mediador);
 
         for (var i = 0; i < 2; i++)
         {
             await cut.InvokeAsync(() => Invocar(cut.Instance, "AbrirEdicionLinea", LineasEnPantalla(cut).Single()));
+            var versionAnterior = mediador.Lineas.Single().Version;
             await cut.InvokeAsync(() => InvocarAsync(cut.Instance, "GuardarLineaAsync"));
             cut.Render();
             cut.FindAll(".modal-contenido").Should().BeEmpty();
+            mediador.EdicionesDeLinea[^1].Version.Should().Be(versionAnterior);
+            mediador.Lineas.Single().Version.Should().NotBe(versionAnterior);
+            LineasEnPantalla(cut).Single().Version.Should().Be(mediador.Lineas.Single().Version);
         }
 
         mediador.EdicionesDeLinea.Select(e => e.Version).Should().HaveCount(2).And.OnlyHaveUniqueItems();

@@ -28,6 +28,7 @@ public class ActualizarLineaWhatsAppCommandValidator : AbstractValidator<Actuali
     public ActualizarLineaWhatsAppCommandValidator()
     {
         RuleFor(c => c.LineaId).NotEmpty();
+        RuleFor(c => c.Version).NotEmpty();
         RuleFor(c => c.MensajeAutoTriage).MaximumLength(LineaWhatsApp.LongitudMaximaMensajeAutoTriage);
 
         RuleFor(c => c.ComercialAsignadoId).NotEmpty()

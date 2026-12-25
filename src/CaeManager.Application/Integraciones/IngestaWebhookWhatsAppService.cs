@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Application.Comunicaciones.Eventos;
@@ -32,8 +33,8 @@ namespace CaeManager.Application.Integraciones;
 /// que el correo) o, si no se conoce, ver la cola de triaje: quien no puede
 /// se descarta, se sigue con el siguiente y, si no queda nadie, la
 /// conversación queda sin asignar. Si no se puede comprobar, el evento se
-/// reintenta; solo cuando ya se renuncia a todo salvo al mensaje, la
-/// conversación entra sin asignar y queda anotado.
+/// reintenta. En el último intento la conversación entra sin asignar,
+/// se deja constancia y se sigue procesando el mensaje completo.
 ///
 /// Devuelve los avisos de mensaje nuevo para que el hosted service los
 /// publique DESPUÉS de SaveChanges — la ingesta no publica ni conoce a los
@@ -257,7 +258,7 @@ public class IngestaWebhookWhatsAppService(
         var esNueva = conversacion is null;
         if (conversacion is null)
         {
-            var destino = await ResolverAsignacionAsync(evento, conexion, linea, mensaje.Telefono, alcance, cancellationToken);
+            var destino = await ResolverAsignacionAsync(evento, conexion, linea, mensaje.Telefono, cancellationToken);
             conversacion = Conversacion.CrearWhatsApp(
                 mensaje.Telefono, conexion.Id, destino.ClienteId, destino.EjecutivoId);
             conversacionRepositorio.Agregar(conversacion);
@@ -300,7 +301,7 @@ public class IngestaWebhookWhatsAppService(
     private sealed record DestinoAsignacion(Guid? ClienteId, Guid? EjecutivoId);
 
     private async Task<DestinoAsignacion> ResolverAsignacionAsync(
-        EventoWebhook evento, ConexionIntegracion conexion, LineaWhatsApp linea, string telefono, Alcance alcance,
+        EventoWebhook evento, ConexionIntegracion conexion, LineaWhatsApp linea, string telefono,
         CancellationToken cancellationToken)
     {
         // Leg 2: si el contacto es desconocido, el ClienteId de la conexión
@@ -319,69 +320,59 @@ public class IngestaWebhookWhatsAppService(
                 (clienteEmpresarial, gestorDeReferencia) = (cliente.Id, cliente.EjecutivoUsuarioId);
         }
 
-        try
+        await foreach (var usuarioId in CandidatosAsync(gestorDeReferencia, linea, cancellationToken))
         {
-            var ejecutivoId = gestorDeReferencia is { } gestorId
-                && await PuedeAtenderAsync(gestorId, linea, clienteEmpresarial, cancellationToken)
-                    ? gestorId
-                    : await ElegirDestinoDeLineaAsync(linea, clienteEmpresarial, cancellationToken);
-            return new DestinoAsignacion(clienteEmpresarial, ejecutivoId);
+            MotivoResponsableNoElegible? motivo;
+            try
+            {
+                motivo = await elegibilidadResponsable.EvaluarParaClienteEmpresarialAsync(
+                    usuarioId, clienteEmpresarial, cancellationToken);
+            }
+            catch (Exception ex) when (evento.Intentos + 1 >= EventoWebhook.MaximoIntentos && !cancellationToken.IsCancellationRequested)
+            {
+                logger.LogError(
+                    "No se pudo comprobar quién puede atender la conversación nueva de la conexión {ConexionId} (evento {EventoId}): entra sin asignar porque es el último intento. {Diagnostico}",
+                    linea.ConexionIntegracionId, evento.Id, DiagnosticoExcepcion.Describir(ex));
+                break;
+            }
+
+            if (motivo is null)
+                return new DestinoAsignacion(clienteEmpresarial, usuarioId);
+
+            logger.LogWarning(
+                "La conversación nueva de la conexión {ConexionId} no se asigna a {UsuarioId}: no puede atenderla ({Motivo}).",
+                linea.ConexionIntegracionId, usuarioId, motivo);
         }
-        catch (Exception ex) when (alcance == Alcance.SoloElMensaje && !cancellationToken.IsCancellationRequested)
-        {
-            // Nadie volverá a intentarlo: vale más el mensaje sin asignar, a la vista en la bandeja, que perderlo.
-            logger.LogError(
-                "No se pudo comprobar quién puede atender la conversación nueva de la conexión {ConexionId} (evento {EventoId}): entra sin asignar porque es el último intento. {Diagnostico}",
-                linea.ConexionIntegracionId, evento.Id, DiagnosticoExcepcion.Describir(ex));
-            return new DestinoAsignacion(clienteEmpresarial, null);
-        }
+
+        return new DestinoAsignacion(clienteEmpresarial, null);
     }
 
-    /// <param name="clienteEmpresarial">El de la conversación, que con un contacto conocido no es el de la conexión.</param>
-    private async Task<Guid?> ElegirDestinoDeLineaAsync(
-        LineaWhatsApp linea, Guid? clienteEmpresarial, CancellationToken cancellationToken)
+    /// <summary>Solo se consulta la carga del grupo si la conversación sigue sin asignar tras evaluar la referencia.</summary>
+    private async IAsyncEnumerable<Guid> CandidatosAsync(
+        Guid? gestorDeReferencia, LineaWhatsApp linea, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
+        if (gestorDeReferencia is { } referencia)
+            yield return referencia;
+
         if (linea.Modo == ModoAsignacionLinea.GestorFijo)
-            return linea.ComercialAsignadoId is { } fijoId
-                && await PuedeAtenderAsync(fijoId, linea, clienteEmpresarial, cancellationToken)
-                    ? fijoId
-                    : null;
+        {
+            if (linea.ComercialAsignadoId is { } fijoId)
+                yield return fijoId;
+            yield break;
+        }
 
         var miembros = linea.MiembrosPool.Select(m => m.UsuarioId).ToList();
         if (miembros.Count == 0)
         {
             logger.LogWarning("La línea {LineaId} está en modo pool sin miembros — la conversación queda sin asignar.", linea.Id);
-            return null;
+            yield break;
         }
 
         // Reparto equitativo por carga: el miembro con menos conversaciones
         // WhatsApp vivas asignadas; empate → orden estable por Id. Se pregunta en ese orden y solo hasta el primero que puede.
         var cargas = await conversacionRepositorio.ContarWhatsAppVivasPorEjecutivoAsync(miembros, cancellationToken);
         foreach (var miembroId in miembros.OrderBy(m => cargas.GetValueOrDefault(m, 0)).ThenBy(m => m))
-        {
-            if (await PuedeAtenderAsync(miembroId, linea, clienteEmpresarial, cancellationToken))
-                return miembroId;
-        }
-
-        return null;
-    }
-
-    /// <summary>
-    /// La regla del correo (<see cref="ResponsableBuzonElegible"/>) y, sin Cliente empresarial, la de la cola de triaje: una
-    /// conversación en manos de quien no tiene acceso quedaría oculta para el resto, y sin asignar sigue visible en
-    /// la bandeja. Lee las cuentas con el mismo Tenant activo con el que esta ingesta acaba de leer la línea.
-    /// </summary>
-    private async Task<bool> PuedeAtenderAsync(
-        Guid usuarioId, LineaWhatsApp linea, Guid? clienteEmpresarial, CancellationToken cancellationToken)
-    {
-        var motivo = await elegibilidadResponsable.EvaluarParaClienteEmpresarialAsync(usuarioId, clienteEmpresarial, cancellationToken);
-        if (motivo is null)
-            return true;
-
-        logger.LogWarning(
-            "La conversación nueva de la conexión {ConexionId} no se asigna a {UsuarioId}: no puede atenderla ({Motivo}).",
-            linea.ConexionIntegracionId, usuarioId, motivo);
-        return false;
+            yield return miembroId;
     }
 
     /// <summary>

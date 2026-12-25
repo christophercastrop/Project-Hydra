@@ -3262,6 +3262,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             var resultado = await Mediator.Send(new AsignarEjecutivoConversacionCommand(_conversacionSeleccionadaId.Value, ejecutivoId), _ciclo.Token);
             if (resultado.EsFallido)
             {
+                if (MismaApertura(vigencia) && _detalle?.Canal == CanalConversacion.WhatsApp)
+                    _ejecutivoSeleccionado = _detalle.EjecutivoAsignadoId?.ToString() ?? string.Empty;
                 await RechazarAsync(resultado.Error, vigencia);
                 return;
             }

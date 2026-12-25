@@ -27,6 +27,17 @@ public class ActualizarLineaWhatsAppCommandTests
     }
 
     [Fact]
+    public void La_edicion_requiere_la_version_de_la_conexion()
+    {
+        var validador = new ActualizarLineaWhatsAppCommandValidator();
+        var edicion = new ActualizarLineaWhatsAppCommand(
+            _linea.Id, Guid.Empty, null, ModoAsignacionLinea.GestorFijo, _linea.ComercialAsignadoId, [], null);
+
+        validador.Validate(edicion).Errors.Should().ContainSingle().Which.PropertyName.Should().Be(nameof(edicion.Version));
+        validador.Validate(edicion with { Version = _conexion.Version }).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Editar_la_linea_renueva_la_version_y_la_segunda_edicion_con_la_antigua_recibe_el_conflicto()
     {
         var versionLeidaPorLosDos = _conexion.Version;

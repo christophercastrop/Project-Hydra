@@ -8,6 +8,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Commands.ActualizarDocumentoDesdeAdjunto;
 using CaeManager.Application.Comunicaciones.Commands.AsignarClienteConversacion;
+using CaeManager.Application.Comunicaciones.Commands.AsignarEjecutivoConversacion;
 using CaeManager.Application.Comunicaciones.Commands.CambiarPrioridadConversacion;
 using CaeManager.Application.Comunicaciones.Commands.ConfirmarClasificacionRuidoMensaje;
 using CaeManager.Application.Comunicaciones.Commands.DescartarSugerenciaGestion;
@@ -4576,6 +4577,31 @@ public partial class ComunicacionesGen2Tests : BunitContext
         return () => manejador.InvokeAsync(argumento);
     }
 #pragma warning restore BL0006
+
+    [Fact]
+    public async Task La_cabecera_de_WhatsApp_conserva_la_persona_asignada_si_se_rechaza_el_cambio()
+    {
+        var escenario = new Escenario();
+        var conversacion = Conversacion("Consulta de documentación", escenario.Clientes[0], "contacto@example.invalid");
+        var anterior = Guid.NewGuid();
+        var propuesta = Guid.NewGuid();
+        escenario.Conversaciones.Add(conversacion);
+        escenario.Detalle = _ => DetalleDe(conversacion) with
+        {
+            Canal = CanalConversacion.WhatsApp, EjecutivoAsignadoId = anterior, FechaUltimoMensajeEntranteUtc = DateTime.UtcNow,
+        };
+        escenario.Interceptar = p => p is AsignarEjecutivoConversacionCommand
+            ? Ya(Result.Fallo(Error.Crear("AsignarEjecutivoConversacion.NoPuedeAtender", "Elige a otra persona.")))
+            : null;
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, conversacion.Asunto);
+
+        var cabecera = cut.FindComponent<CabeceraConversacion>();
+        await cut.InvokeAsync(() => cabecera.Instance.OnCambiarEjecutivo.InvokeAsync(propuesta.ToString()));
+
+        mediador.Enviados.OfType<AsignarEjecutivoConversacionCommand>().Should().ContainSingle().Which.EjecutivoId.Should().Be(propuesta);
+        cut.FindComponent<CabeceraConversacion>().Instance.EjecutivoSeleccionado.Should().Be(anterior.ToString());
+    }
 
     /// <summary>WhatsApp no lleva versión vista: el mismo código en su respuesta no relee el hilo, y lo escrito se queda.</summary>
     [Fact]
