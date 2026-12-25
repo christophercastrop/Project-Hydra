@@ -73,12 +73,23 @@ imagenes_retenidas_n() {
     echo "$n"
 }
 
+# Añade <línea> al historial <fichero>. Si lo último que hay escrito no acaba en
+# salto (una escritura cortada por falta de disco, una edición a mano), empieza
+# en una línea nueva: pegada a la anterior se perderían las dos.
+anadir_al_historial() {
+    local fichero="$1" linea="$2" salto=""
+    if [ -s "$fichero" ] && [ -n "$(tail -c 1 "$fichero" 2> /dev/null)" ]; then
+        salto=$'\n'
+    fi
+    printf '%s%s\n' "$salto" "$linea" >> "$fichero"
+}
+
 registrar_despliegue() {
     local entorno="$1" sha="$2"
     es_entorno "$entorno" || { echo "::error::entorno no válido: '$entorno'" >&2; return 1; }
     es_sha "$sha" || { echo "::error::SHA no válido: '$sha'" >&2; return 1; }
     mkdir -p "$DIR_HISTORIAL_DESPLIEGUES"
-    printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$sha" >> "$(fichero_historial "$entorno")"
+    anadir_al_historial "$(fichero_historial "$entorno")" "$(date -u +%Y-%m-%dT%H:%M:%SZ) $sha" || return 1
     echo "Historial de $entorno: registrado $sha."
 }
 
@@ -106,8 +117,8 @@ anotar_vuelta() {
     es_sha "$origen" || origen=""
     motivo="$(motivo_historial_inservible "$entorno")"
     [ -z "$motivo" ] || { echo "$motivo" >&2; return 1; }
-    printf '%s vuelta %s%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$destino" "${origen:+ $origen}" \
-        >> "$(fichero_historial "$entorno")" || return 1
+    anadir_al_historial "$(fichero_historial "$entorno")" \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ) vuelta $destino${origen:+ $origen}" || return 1
     echo "Historial de $entorno: anotada la vuelta a $destino."
 }
 

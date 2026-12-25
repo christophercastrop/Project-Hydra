@@ -266,10 +266,11 @@ main_volver_atras() {
 
     if ! bash "$RELEVO_APP" desplegar "$entorno" "$sha" < /dev/null; then
         [ -z "${HISTORIA_RESTAURADA:-}" ] || echo "Aviso P1-M3: __EFMigrationsHistory ya tiene de nuevo las 185 migraciones previas a la compactación; una ranura que ya estaba sirviendo no las lee, y el siguiente despliegue hacia delante vuelve a transicionarlo solo." >&2
-        detener "el relevo de $entorno a ${sha} no terminó bien: sigue sirviendo la ranura de antes, salvo que el error de arriba diga que ya conmutó. Revisa los logs y decide a mano."
+        detener "el relevo de $entorno a ${sha} no terminó bien: sigue sirviendo la ranura de antes, salvo que el error de arriba diga que ya conmutó (en ese caso no queda anotado en el historial: la próxima vuelta atrás tiene que indicar el SHA de destino, no «anterior»). Revisa los logs y decide a mano."
     fi
 
-    comprobar_salud "$entorno" "$sha" || detener "$entorno arrancó ${sha} pero no está sano: no se da por buena."
+    comprobar_salud "$entorno" "$sha" \
+        || detener "$entorno arrancó ${sha} pero no está sano: no se da por buena ni se anota en el historial. Si se recupera, repite esta orden con el SHA para que quede anotada; si no, la próxima vuelta atrás tiene que indicar el SHA de destino, no «anterior»."
 
     anotar_vuelta_o_avisar "$entorno" "$sha" "$actual"
 

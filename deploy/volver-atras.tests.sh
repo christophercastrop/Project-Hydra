@@ -541,6 +541,21 @@ for fallo in SALUD_FALLA_PRIMERAS=99 COMPOSE_FALLA=1 COMPOSE_NO_CAMBIA=1 GUARDA_
   comprobar "una vuelta que no se da por buena ($fallo) no deja línea" "1 $A|$B" "$codigo $(lineas produccion)"
 done
 
+# Una última línea sin salto final (escritura cortada) no se funde con la nueva.
+escenario produccion "$B"; historial produccion "$A" "$B"; imagen "$A"
+truncate -s -1 "$DIR_HISTORIAL_DESPLIEGUES/produccion"
+volver -- produccion "$A"
+comprobar "última línea sin salto: la vuelta va en una línea nueva" "0 $A|$B|vuelta $A $B" "$codigo $(lineas produccion)"
+printf '2026-12-25T10:00:00Z vuel' >> "$DIR_HISTORIAL_DESPLIEGUES/produccion"
+bash "$RETENIDAS" registrar produccion "$C" > /dev/null
+comprobar "  y registrar tras media línea también: C consta y su anterior es A" "$C $A" \
+  "$(bash "$RETENIDAS" ultimo produccion) $(bash "$RETENIDAS" anterior produccion "$C")"
+
+# Lo que no se anota se avisa: «anterior» no lo tendrá en cuenta.
+escenario produccion "$B"; historial produccion "$A" "$B"; imagen "$A"
+volver SALUD_FALLA_PRIMERAS=99 -- produccion "$A"
+comprobar "vuelta sin salud: dice que no queda anotada y cómo seguir" si "$(contiene "ni se anota en el historial" "$salida")"
+
 # «Nada que hacer»: el relevo conmutó y /salud no respondió; al repetir, sí.
 escenario produccion "$B"; historial produccion "$A" "$B"; imagen "$A"
 volver SALUD_FALLA_PRIMERAS=99 -- produccion "$A"
@@ -563,7 +578,9 @@ sin_anotar() { # CASO
   comprobar "$1: completa" si "$(contiene "VUELTA ATRÁS COMPLETADA" "$salida")"
   comprobar "$1: lo avisa" si "$(contiene "::warning::no se pudo anotar en el historial de produccion la vuelta a $A" "$salida")"
 }
-escenario produccion "$B"; imagen "$A"
+# Con el directorio creado (el otro entorno sí tiene historial): si no, no se
+# crearía por falta de carpeta y no por la comprobación de anotar_vuelta.
+escenario produccion "$B"; historial staging "$C"; imagen "$A"
 volver -- produccion "$A"
 sin_anotar "entorno sin historial"
 comprobar "entorno sin historial: no lo crea (ci-deploy.sh lo distingue por su ausencia)" no \
