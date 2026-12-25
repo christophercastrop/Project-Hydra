@@ -209,6 +209,37 @@ bash "$RETENIDAS" anterior produccion "$D" > /dev/null 2>&1; comprobar "un SHA f
 escenario produccion "$C"; historial produccion "$A" "$B" "$A"
 comprobar "cuenta la ÚLTIMA aparición del SHA actual" "$B" "$(bash "$RETENIDAS" anterior produccion "$A")"
 
+# Líneas de vuelta atrás. cronologia ENTORNO EVENTO...: un SHA es un despliegue
+# y «v:<sha destino> <sha origen>», una vuelta atrás.
+X=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+cronologia() {
+  local e=$1 s; shift
+  for s in "$@"; do
+    case "$s" in v:*) historial "$e" "vuelta ${s#v:}" ;; *) historial "$e" "$s" ;; esac
+  done
+}
+# anterior_de CASO ESPERADO ACTUAL EVENTO...
+anterior_de() {
+  local caso=$1 esperado=$2 actual=$3; shift 3
+  escenario produccion "$actual"; cronologia produccion "$@"
+  comprobar "$caso" "$esperado" "$(bash "$RETENIDAS" anterior produccion "$actual" 2>/dev/null)"
+}
+anterior_de "A, B, vuelta a A, C: anterior de C es A" "$A" "$C" "$A" "$B" "v:$A $B" "$C"
+anterior_de "X, A, B, vuelta a A: anterior de A es X, no B" "$X" "$A" "$X" "$A" "$B" "v:$A $B"
+anterior_de "X, A, B, vuelta a X, C: anterior de C es X" "$X" "$C" "$X" "$A" "$B" "v:$X $B" "$C"
+anterior_de "A, B, vuelta a A, B otra vez, C: anterior de C es B" "$B" "$C" "$A" "$B" "v:$A $B" "$B" "$C"
+anterior_de "X, A, B, vuelta a A, C, vuelta a A: anterior de A es X" "$X" "$A" "$X" "$A" "$B" "v:$A $B" "$C" "v:$A $C"
+anterior_de "una vuelta anotada sin origen cuenta igual" "$A" "$C" "$A" "$B" "v:$A" "$C"
+anterior_de "A, B, vuelta a A: antes de A no hay nada" "" "$A" "$A" "$B" "v:$A $B"
+
+# Las líneas de vuelta no cambian lo que responde `ultimo` (que usa
+# exigir_no_retroceder de ci-deploy.sh).
+escenario produccion "$A"; cronologia produccion "$A" "$B" "v:$A $B"
+comprobar "ultimo ignora las líneas de vuelta" "$B" "$(bash "$RETENIDAS" ultimo produccion)"
+escenario produccion "$A"; cronologia produccion "v:$A $B"
+bash "$RETENIDAS" ultimo produccion > /dev/null 2>&1
+comprobar "ultimo: un historial solo con vueltas no tiene ningún despliegue" 1 "$?"
+
 n() { env "$@" bash -c "source '$RETENIDAS'; imagenes_retenidas_n" 2>/dev/null; }
 escenario produccion "$C"
 comprobar "N por defecto es 5" 5 "$(n)"
@@ -238,6 +269,13 @@ comprobar "retener quita solo lo que excede N por entorno" \
 comprobar "quedan 5 de staging, producción, la usada y la no-SHA" 10 "$(ls "$ESTADO/imagenes" | wc -l)"
 comprobar "retener poda las colgantes de despliegue (sin -a)" 1 \
   "$(grep -cx 'image prune -f --filter label=es.talveg.despliegue IMAGEN_TAG=' "$DOCKER_LOG")"
+# Con líneas de vuelta al final, y a SHA que no se retienen, retira lo mismo.
+escenario_retencion
+cronologia staging "v:$(sha 11) $(sha 17)"; cronologia produccion "v:$(sha 88) $(sha 23)"
+IMAGENES_RETENIDAS=5 bash "$RETENIDAS" retener produccion "$(sha 23)" > /dev/null 2>&1
+comprobar "retener con líneas de vuelta quita lo mismo que sin ellas" \
+  "$(printf '%s\n' "$(sha 11)" "$(sha 88)" | sort | paste -sd' ')" \
+  "$(sed -n 's/^image rm caemanager:\([^ ]*\) .*/\1/p' "$DOCKER_LOG" | sort | paste -sd' ')"
 # Historial largo (hallazgo de Codex): 20000 SHAs distintos superan el búfer de
 # la tubería; con `| head -n N` el SIGPIPE abortaba retener sin borrar nada.
 escenario produccion "$(sha 23)"
@@ -486,6 +524,81 @@ escenario produccion "$B"; imagen "$A"
 volver FLOCK_FALLA=1 -- produccion "$A"
 comprobar "cerrojo ocupado: se detiene sin tocar nada" "1 0" "$codigo $(llamadas_up)"
 
+# Anotación de la vuelta atrás en el historial.
+lineas() { cut -d' ' -f2- "$DIR_HISTORIAL_DESPLIEGUES/$1" | paste -sd'|'; }
+escenario produccion "$B"; historial produccion "$A" "$B"; imagen "$A"; imagen "$B"
+volver -- produccion anterior
+comprobar "una vuelta completa deja una línea con destino y origen" "0 $A|$B|vuelta $A $B" "$codigo $(lineas produccion)"
+comprobar "  con fecha ISO delante" 1 "$(grep -cE "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z vuelta $A $B\$" "$DIR_HISTORIAL_DESPLIEGUES/produccion")"
+bash "$RETENIDAS" registrar produccion "$C" > /dev/null
+imagen "$C"; echo "caemanager:$C" > "$ESTADO/contenedores/$APP"
+volver -- produccion anterior
+comprobar "  y tras desplegar C, anterior vuelve a A" "0 caemanager:$A" "$codigo $(cat "$ESTADO/contenedores/$APP")"
+
+for fallo in SALUD_FALLA_PRIMERAS=99 COMPOSE_FALLA=1 COMPOSE_NO_CAMBIA=1 GUARDA_FALLA=1; do
+  escenario produccion "$B"; historial produccion "$A" "$B"; imagen "$A"
+  volver "$fallo" -- produccion anterior
+  comprobar "una vuelta que no se da por buena ($fallo) no deja línea" "1 $A|$B" "$codigo $(lineas produccion)"
+done
+
+# Una última línea sin salto final (escritura cortada) no se funde con la nueva.
+escenario produccion "$B"; historial produccion "$A" "$B"; imagen "$A"
+truncate -s -1 "$DIR_HISTORIAL_DESPLIEGUES/produccion"
+volver -- produccion "$A"
+comprobar "última línea sin salto: la vuelta va en una línea nueva" "0 $A|$B|vuelta $A $B" "$codigo $(lineas produccion)"
+printf '2026-12-25T10:00:00Z vuel' >> "$DIR_HISTORIAL_DESPLIEGUES/produccion"
+bash "$RETENIDAS" registrar produccion "$C" > /dev/null
+comprobar "  y registrar tras media línea también: C consta y su anterior es A" "$C $A" \
+  "$(bash "$RETENIDAS" ultimo produccion) $(bash "$RETENIDAS" anterior produccion "$C")"
+
+# Lo que no se anota se avisa: «anterior» no lo tendrá en cuenta.
+escenario produccion "$B"; historial produccion "$A" "$B"; imagen "$A"
+volver SALUD_FALLA_PRIMERAS=99 -- produccion "$A"
+comprobar "vuelta sin salud: dice que no queda anotada y cómo seguir" si "$(contiene "ni se anota en el historial" "$salida")"
+
+# «Nada que hacer»: el relevo conmutó y /salud no respondió; al repetir, sí.
+escenario produccion "$B"; historial produccion "$A" "$B"; imagen "$A"
+volver SALUD_FALLA_PRIMERAS=99 -- produccion "$A"
+volver -- produccion "$A"
+comprobar "nada que hacer: anota la vuelta que faltaba, sin origen" "0 $A|$B|vuelta $A" "$codigo $(lineas produccion)"
+volver -- produccion "$A"
+comprobar "  y no la repite si ya consta" "0 $A|$B|vuelta $A" "$codigo $(lineas produccion)"
+escenario produccion "$B"; historial produccion "$A" "$B"; imagen "$B"
+volver -- produccion "$B"
+comprobar "  ni anota nada si la imagen en marcha es el último despliegue" "0 $A|$B" "$codigo $(lineas produccion)"
+for fallo in SALUD_FALLA_PRIMERAS=99 RECARGA_FALLA=1 RETIRADA_FALLA=1; do
+  escenario produccion "$A"; historial produccion "$A" "$B"; imagen "$A"
+  volver "$fallo" -- produccion "$A"
+  comprobar "  ni si no se da por buena ($fallo)" "1 $A|$B" "$codigo $(lineas produccion)"
+done
+
+# No poder anotar avisa y no convierte en fallo la vuelta atrás.
+sin_anotar() { # CASO
+  comprobar "$1: la vuelta atrás sale con 0" 0 "$codigo"
+  comprobar "$1: completa" si "$(contiene "VUELTA ATRÁS COMPLETADA" "$salida")"
+  comprobar "$1: lo avisa" si "$(contiene "::warning::no se pudo anotar en el historial de produccion la vuelta a $A" "$salida")"
+}
+# Con el directorio creado (el otro entorno sí tiene historial): si no, no se
+# crearía por falta de carpeta y no por la comprobación de anotar_vuelta.
+escenario produccion "$B"; historial staging "$C"; imagen "$A"
+volver -- produccion "$A"
+sin_anotar "entorno sin historial"
+comprobar "entorno sin historial: no lo crea (ci-deploy.sh lo distingue por su ausencia)" no \
+  "$([ -e "$DIR_HISTORIAL_DESPLIEGUES/produccion" ] && echo si || echo no)"
+escenario produccion "$B"; mkdir -p "$DIR_HISTORIAL_DESPLIEGUES/produccion"; imagen "$A"
+volver -- produccion "$A"
+sin_anotar "historial que no es un fichero"
+# Solo donde chmod de verdad quita la escritura (root escribe igual).
+escenario produccion "$B"; historial produccion "$A" "$B"; imagen "$A"
+chmod 444 "$DIR_HISTORIAL_DESPLIEGUES/produccion"
+if [ ! -w "$DIR_HISTORIAL_DESPLIEGUES/produccion" ]; then
+  volver -- produccion "$A"
+  sin_anotar "historial sin permiso de escritura"
+else
+  echo "  --   historial sin permiso de escritura: omitido (chmod 444 no quita la escritura aquí)"
+fi
+chmod 644 "$DIR_HISTORIAL_DESPLIEGUES/produccion"
+
 for args in "produccion" "otro $A" "produccion $A extra" "produccion latest"; do
   escenario produccion "$B"; imagen "$A"
   # shellcheck disable=SC2086
@@ -587,6 +700,23 @@ if [ -z "${VOLVER_ATRAS_GUION:-}" ]; then
   mutar_retenidas "historial ilegible se sigue retirando" "$M_PREVIO" historial_ilegible
   mutar_retenidas "no se comprueba el registro en curso" \
     's#^    if \[ -z "\$motivo" \] && \[ -n "\$entorno_actual" \] \\$#    if false \\#' escenario_retencion produccion "$(sha 24)"
+
+  # Sin leer las líneas de vuelta, o sin escribirlas, el resultado es otro.
+  dir_vuelta="$TMP/mutante-vuelta"; mkdir -p "$dir_vuelta"
+  sed '/^        \$2 == "vuelta" .* n++; /d' "$RETENIDAS" > "$dir_vuelta/imagenes-retenidas.sh"
+  comprobar "mutación 'anterior no lee las vueltas' cambia el guion" no \
+    "$(cmp -s "$RETENIDAS" "$dir_vuelta/imagenes-retenidas.sh" && echo si || echo no)"
+  escenario produccion "$C"; cronologia produccion "$A" "$B" "v:$A $B" "$C"
+  comprobar "mutación 'anterior no lee las vueltas' la caza su caso (da B)" "$B" \
+    "$(bash "$dir_vuelta/imagenes-retenidas.sh" anterior produccion "$C")"
+  cp "$RETENIDAS" "$dir_vuelta/"
+  sed '/^    anotar_vuelta_o_avisar /d' "$GUION" > "$dir_vuelta/volver-atras.sh"
+  comprobar "mutación 'la vuelta no se anota' cambia el guion" no \
+    "$(cmp -s "$GUION" "$dir_vuelta/volver-atras.sh" && echo si || echo no)"
+  escenario produccion "$B"; historial produccion "$A" "$B"; imagen "$A"
+  bash "$dir_vuelta/volver-atras.sh" produccion anterior > /dev/null 2>&1
+  comprobar "mutación 'la vuelta no se anota' la caza su caso (completa sin línea)" "caemanager:$A $A|$B" \
+    "$(cat "$ESTADO/contenedores/$APP") $(lineas produccion)"
 fi
 
 if [ "$fallos" -gt 0 ]; then
