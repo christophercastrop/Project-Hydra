@@ -192,7 +192,10 @@ public class EvaluacionDeAccesoPorCentroService(
             .Where(t => trabajadorIds.Contains(t.Id))
             .Select(t => new
             {
-                t.Id, TrabajadorNombre = t.Nombre + " " + t.Apellidos, t.EmpresaId, t.SubcontrataId,
+                t.Id,
+                TrabajadorNombre = t.Nombre + " " + t.Apellidos,
+                t.EmpresaId,
+                t.SubcontrataId,
                 EsVoluntario = t.TipoContratacion == TipoContratacion.Voluntario
             })
             .ToListAsync(cancellationToken);
