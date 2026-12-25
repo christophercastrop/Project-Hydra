@@ -1,7 +1,7 @@
 namespace CaeManager.Infrastructure.HerramientasPdf;
 
 /// <summary>
-/// Unir y Dividir toman el único turno en exclusiva. Varias subidas pueden compartirlo con un límite de
+/// Unir, Dividir y la inspección previa a la firma en campo toman el único turno en exclusiva. Varias subidas pueden compartirlo con un límite de
 /// montón por hijo según el peso del lote. La admisión y la degradación del grupo se serializan sin
 /// mantener el cerrojo durante el arranque. Un hijo sin muerte confirmada conserva su fracción hasta el
 /// reinicio e impide nuevas admisiones, incluidas las exclusivas.
@@ -14,7 +14,7 @@ public sealed class LimitadorProcesosAislados(int capacidad)
     private int _subidas;
     private long _bytesEnUso;
 
-    // La primera subida toma el único hueco en exclusiva frente a Unir y Dividir. La última lo devuelve.
+    // La primera subida toma el único hueco en exclusiva frente a Unir, Dividir y la firma en campo. La última lo devuelve.
     // Una retención degrada el grupo entero y deja el hueco ocupado, incluso si terminan las demás.
     internal TurnoProcesoAislado? IntentarSubida(int turnos, long bytes, long maximo, CancellationToken cancellationToken)
     {

@@ -73,7 +73,7 @@ public class ConversorArchivosPdfTests
         // pasaría el caso de arriba.
         var normal = CrearPdfConPaginas(5);
 
-        var pdf = await ConversorArchivosPdf.UnificarAsync([(normal, "documento.pdf")], new ConversorWordFalso(), CombinadorPdfDePrueba.Real());
+        var pdf = (await ConversorArchivosPdf.UnificarAsync([(normal, "documento.pdf")], new ConversorWordFalso(), CombinadorPdfDePrueba.Real())).Contenido;
 
         System.Text.Encoding.ASCII.GetString(pdf, 0, 5).Should().Be("%PDF-");
     }
@@ -86,7 +86,7 @@ public class ConversorArchivosPdfTests
         var resultado = await ConversorArchivosPdf.UnificarAsync([(entrada, "a.pdf"), (entrada, "b.pdf")],
             new ConversorWordFalso(), CombinadorPdfDePrueba.Real());
 
-        using var flujo = new MemoryStream(resultado);
+        using var flujo = new MemoryStream(resultado.Contenido);
         using var pdf = PdfSharp.Pdf.IO.PdfReader.Open(flujo, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import);
         pdf.PageCount.Should().Be(2000);
     }
@@ -142,18 +142,18 @@ public class ConversorArchivosPdfTests
             new ConversorWordFalso(), combinador);
 
         combinador.Recibido.Should().Equal(CrearPdfSinTablaDeReferencias());
-        Assert.Same(ilegible, resultado);
+        Assert.Same(ilegible, resultado.Contenido);
     }
 
     private sealed class Eco : ICombinadorPdfSubida
     {
         public byte[] Recibido { get; private set; } = [];
 
-        public async Task<byte[]> CombinarAsync(int cantidad, long bytesEntrada, Func<int, CancellationToken, Task<byte[]>> obtenerPdf,
+        public async Task<PdfCombinado> CombinarAsync(int cantidad, long bytesEntrada, Func<int, CancellationToken, Task<byte[]>> obtenerPdf,
             bool exigirPaginas, Action<int?>? alCambiarOrigen, CancellationToken cancellationToken)
         {
             Recibido = await obtenerPdf(0, cancellationToken);
-            return Recibido;
+            return new PdfCombinado(Recibido, [FirmaEnArchivoSubido.SinFirma]);
         }
     }
 
@@ -289,7 +289,7 @@ public class ConversorArchivosPdfTests
     {
         public long Peso { get; private set; }
 
-        public Task<byte[]> CombinarAsync(int cantidad, long bytesEntrada, Func<int, CancellationToken, Task<byte[]>> obtenerPdf,
+        public Task<PdfCombinado> CombinarAsync(int cantidad, long bytesEntrada, Func<int, CancellationToken, Task<byte[]>> obtenerPdf,
             bool exigirPaginas, Action<int?>? alCambiarOrigen, CancellationToken cancellationToken)
         {
             Peso = bytesEntrada;
