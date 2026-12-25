@@ -356,6 +356,15 @@ public partial class Clientes : CaeManager.Web.Components.PaginaInteractiva, IDi
     // --- P3-31: selección múltiple, atajos j/k, filtros guardados ---
     private readonly HashSet<Guid> _seleccionados = [];
 
+    private CaeManager.Web.Components.Seleccion.AccionDeListado? _accionDeSeleccion;
+
+    /// <summary>La acción registrada sobre lo marcado: si la lista se recarga mientras se prepara, no se abre.</summary>
+    private Task AbrirAccionDeSeleccionAsync()
+    {
+        var carga = _cargaVigente;
+        return _accionDeSeleccion?.AbrirAsync(_seleccionados, () => !_desechado && carga == _cargaVigente) ?? Task.CompletedTask;
+    }
+
     /// <summary>
     /// Los checkboxes de fila solo se pintan con esto activo (Centro 360,
     /// Project-Hydra-Negocio/tecnico/docs/ux-audit/PLAN-EJECUCION-UX.md § 0.9) — son ruido permanente para una acción
@@ -819,10 +828,17 @@ public partial class Clientes : CaeManager.Web.Components.PaginaInteractiva, IDi
     private static string TextoDeIncidencia(IncidenciaClienteDto incidencia) =>
         $"{incidencia.TipoDocumentoNombre} — {incidencia.TrabajadorNombre}";
 
-    /// <summary>Lo que distingue la línea: cuándo vence el documento o, si falta, en qué Centro se pide.</summary>
-    private static string? SecundarioDeIncidencia(IncidenciaClienteDto incidencia) =>
-        incidencia.FechaVencimiento?.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)
-        ?? incidencia.CentroNombre;
+    /// <summary>
+    /// Lo que distingue la línea: cuándo vence el documento (y en qué Centro, si es su periodicidad la que adelanta la fecha) o, si
+    /// falta, en qué Centro se pide.
+    /// </summary>
+    private static string? SecundarioDeIncidencia(IncidenciaClienteDto incidencia)
+    {
+        var fecha = incidencia.FechaVencimiento?.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture);
+        return fecha is not null && incidencia.Adelanto is { } adelanto
+            ? $"{fecha} {TextosVencimientoEnCentros.Resumen(adelanto)}"
+            : fecha ?? incidencia.CentroNombre;
+    }
 
     /// <summary>
     /// Con documento abre su renovación; sin él (Faltante), el alta del que falta para ese Trabajador y ese

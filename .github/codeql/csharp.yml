@@ -1,0 +1,11 @@
+name: CodeQL C#
+
+# Solo se aplica a C#. Fuera del análisis queda el modelo que EF escribe junto a cada
+# migración, con su instantánea, y nada más. Era casi el 70 % de los bytes de C# el
+# 2026-12-25 y crece con cada migración. Va en la imagen y EF lo lee al migrar, pero
+# solo declara tablas. Las migraciones (`Up` y `Down`) y el resto de `src` se analizan.
+# `tests/` también: las pruebas aportan enlaces al análisis de `src`. No se quita
+# ninguna consulta. Lo vigila scripts/codeql-resultado.tests.sh.
+paths-ignore:
+  - "src/CaeManager.Migrations.PostgreSQL/Migrations/*.Designer.cs"
+  - "src/CaeManager.Migrations.PostgreSQL/Migrations/CaeManagerDbContextModelSnapshot.cs"

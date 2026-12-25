@@ -133,6 +133,11 @@ public class ContrasteDeComponentesPorTemaTests
         new("Badge tolerancia (En tolerancia)", Badge, [".badge-tolerancia"]),
         new("Badge info", Badge, [".badge-info"]),
 
+        // ---- Estado como texto suelto en una fila: el peor fondo es la fila bajo el puntero ----
+        new("Vigencia sin confirmar sobre la fila bajo el puntero", ListPage, [".celda-documento-vigencia-sin-confirmar"],
+            FondoSiFalta: "var(--color-fila-hover)"),
+        new("Indicador de plataforma en tolerancia", ListPage, [".indicador-talveg[data-estado=\"Tolerancia\"]"]),
+
         // ---- Chips ----
         new("Chip de filtro activo", ListPage, [".chip-filtro"]),
         new("Quitar del chip de filtro", ListPage, [".chip-filtro-quitar"], FondoSiFalta: "var(--color-surface-hover)"),
@@ -826,6 +831,8 @@ public class ContrasteDeComponentesPorTemaTests
         tokens.ResolverSobre("var(--papel-fondo)", "oscuro", Papel).Should().Be("#ffffff", "blanco sobre papel sigue siendo papel");
         tokens.ResolverSobre("rgba(1, 2, 3, .5)", "oscuro", Papel).Should().BeNull("un formato que no entiende no se inventa");
         tokens.IntentarResolver("inherit", "claro").Should().BeNull();
+        tokens.IntentarResolver("color-mix(in srgb, #ffffff 55%, #000000)", "claro").Should().Be("#8c8c8c", "mezcla de dos colores opacos");
+        tokens.IntentarResolver("color-mix(in srgb, #ffffff 55%, transparent)", "claro").Should().BeNull("sin fondo detrás no hay color final");
     }
 
     [Fact]

@@ -279,6 +279,17 @@ public class Documento360Tests : BunitContext
     }
 
     [Fact]
+    public void La_ficha_solo_ofrece_Renovar_y_ninguna_accion_titulada_Editar()
+    {
+        Montar();
+        var cut = Renderizar();
+
+        cut.Find(".cabecera-identidad").QuerySelectorAll("button")
+            .Should().ContainSingle(b => b.TextContent.Trim() == "Renovar");
+        cut.FindAll("button, a").Should().NotContain(e => e.TextContent.Contains("Editar"));
+    }
+
+    [Fact]
     public void Si_la_consulta_devuelve_null_la_ficha_no_se_distingue_de_una_que_no_existe()
     {
         var mediador = Montar();

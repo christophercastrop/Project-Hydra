@@ -193,6 +193,43 @@ public class AnalisisAcotadoSinOraculoDeExistenciaTests
         fuera.Should().BeEquivalentTo(inexistente, o => o.Excluding(p => p.OperacionId).WithStrictOrdering());
     }
 
+    /// <summary>
+    /// Con la Empresa en el ámbito, un Cliente empresarial fuera de él y uno que no existe dan el mismo plan: mismo aviso,
+    /// mismo recuento y el mismo nombre descartado, que es lo que la escritura usa para no cerrar Relaciones Empresariales.
+    /// </summary>
+    [Fact]
+    public async Task Combinada_un_Cliente_citado_fuera_de_ambito_se_descarta_igual_que_uno_inexistente()
+    {
+        const string citado = "Otro Cliente S.A.";
+
+        async Task<PlanImportacionCombinadaDto> AnalizarAsync(bool existe)
+        {
+            var m = Mundo.ConLoExistente();
+            if (existe)
+                m.Empresas.ListaEmpresas.Add(Empresa.CrearComoCliente(citado, cif: "A58818501", esCritico: false, notas: null, ejecutivoUsuarioId: null));
+            var libro = new XLWorkbook();
+            libro.Worksheets.Add("Clientes");
+            var empresas = libro.Worksheets.Add("Empresas");
+            empresas.Cell(2, 1).Value = EmpresaExistente;
+            empresas.Cell(2, 2).Value = $"{ClienteExistente};{citado}";
+            libro.Worksheets.Add("Centros");
+            libro.Worksheets.Add("Trabajadores");
+            var servicio = new ClosedXmlPlantillaCombinadaService(m.Centros, m.Empresas, m.Trabajadores);
+            using var flujo = Flujo(libro);
+            return await servicio.AnalizarAsync(flujo, await Recorte(m, visible: true).ObtenerExistentesAsync(default));
+        }
+
+        var fuera = await AnalizarAsync(existe: true);
+        var inexistente = await AnalizarAsync(existe: false);
+
+        var empresa = fuera.Empresas.Should().ContainSingle().Subject;
+        empresa.YaExiste.Should().BeTrue();
+        empresa.ClientesAsociados.Should().Equal(ClienteExistente);
+        empresa.ClientesDescartados.Should().Equal(citado);
+        fuera.Advertencias.Should().ContainSingle();
+        fuera.Should().BeEquivalentTo(inexistente, o => o.Excluding(p => p.OperacionId).WithStrictOrdering());
+    }
+
     [Fact]
     public async Task Combinada_control_lo_visible_se_asocia_y_figura_como_existente()
     {

@@ -22,10 +22,10 @@ public static class PresentacionTenantTec
     public static bool MuestraValidezQrPorCentro(IReadOnlyList<CentroCarneTecDto> centros) =>
         centros.Select(centro => centro.ValidoHastaQr).Distinct().Skip(1).Any();
 
-    public static string CentroDelCarne(CentroCarneTecDto centro, string rotuloFin, Func<DateOnly, string>? textoValidezQr)
+    public static string CentroDelCarne(CentroCarneTecDto centro, string? rotuloFin, Func<DateOnly, string>? textoValidezQr)
     {
         var detalles = new List<string>(2);
-        if (centro.FinAcceso is { } fin)
+        if (rotuloFin is not null && centro.FinAcceso is { } fin)
             detalles.Add($"{rotuloFin}: {Fecha(fin)}");
         if (textoValidezQr is not null && centro.ValidoHastaQr is { } hasta)
             detalles.Add(textoValidezQr(hasta));

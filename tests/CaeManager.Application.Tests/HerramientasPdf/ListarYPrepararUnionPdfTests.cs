@@ -251,6 +251,9 @@ public class ListarYPrepararUnionPdfTests
             return Task.FromResult(respuesta);
         }
 
+        public Task<Result<InfoPdfParaUnir>> InspeccionarParaFirmarAsync(byte[] contenidoPdf, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<Result<PdfUnido>> UnirAsync(IReadOnlyList<byte[]> pdfs, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
     }

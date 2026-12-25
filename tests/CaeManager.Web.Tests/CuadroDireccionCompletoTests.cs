@@ -944,9 +944,12 @@ public partial class CuadroDireccionTests
     {
         var cut = PintarConSerie(Cuadro(EstadoCifraMensual.Parcial), LineasDeTarifa());
 
-        var tooltip = cut.Find("[data-grafico=evolucion] .gs-zona .gs-tip");
+        var zona = cut.Find("[data-grafico=evolucion] .gs-zona");
+        var tooltip = zona.QuerySelector(".gs-tip")!;
 
-        tooltip.GetAttribute("role").Should().Be("tooltip");
         tooltip.TextContent.Should().Contain("Facturación:").And.Contain("Gestiones:");
+        // Los mismos valores los dice la zona enfocable; el globo es visual y no se lee dos veces.
+        zona.GetAttribute("aria-label").Should().Be(tooltip.TextContent);
+        tooltip.GetAttribute("aria-hidden").Should().Be("true");
     }
 }

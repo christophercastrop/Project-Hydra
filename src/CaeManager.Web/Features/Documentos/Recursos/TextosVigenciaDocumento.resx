@@ -156,4 +156,7 @@
   <data name="RegistradosVigentesSinDocumentos" xml:space="preserve">
     <value>Sin documentos registrados</value>
   </data>
+  <data name="FechaCaducidadSiLaIndica" xml:space="preserve">
+    <value>Fecha de caducidad (si el documento la indica)</value>
+  </data>
 </root>

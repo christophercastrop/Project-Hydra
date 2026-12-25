@@ -1,3 +1,4 @@
+@using CaeManager.Domain.Trabajadores
 @using CaeManager.Application.AsistenteIa.Candidatos
 @using CaeManager.Application.AsistenteIa.Edicion
 @using CaeManager.Domain.AsistenteIa
@@ -48,7 +49,8 @@
                gestionada abierta en «Trabajando en». *@
             <div class="plan-tenants">
                 <label class="plan-dato-campo" for="@IdControl("tenant")">@Textos["Plan_ElegirTenantEtiqueta"]</label>
-                <select id="@IdControl("tenant")" class="plan-control" disabled="@Ocupado"
+                @{ var clavesTenant = new ClavesDeHermanos(); }
+                <select @key="clavesTenant.De(Vista.Rechazos(VistaPlanAsistente.ControlTenant))" id="@IdControl("tenant")" class="plan-control" disabled="@Ocupado"
                         @onchange="CambiarTenantAsync" @onkeydown="TeclaEnBotonAsync" @onkeydown:stopPropagation="true">
                     @if (TenantSeleccionado is null)
                     {
@@ -78,13 +80,14 @@
             @foreach (var dato in Vista.Plan.Datos)
             {
                 var tipo = TipoDe(dato);
+                var clavesControl = new ClavesDeHermanos();
                 <div class="plan-dato @(DatoFalta(dato) ? "plan-dato-falta" : "")">
                     @if (Vista.Editable && tipo != TipoDatoPlan.SinEdicion)
                     {
                         <label class="plan-dato-campo" for="@IdControl(dato.Campo)">
                             @Textos[$"Campo_{dato.Campo}"]@if (dato.Obligatorio){<span aria-hidden="true"> *</span>}
                         </label>
-                        <span class="plan-dato-valor plan-dato-editable">
+                        <span class="plan-dato-valor plan-dato-editable" @key="clavesControl.De(Vista.Rechazos(dato.Campo))">
                             @switch (tipo)
                             {
                                 case TipoDatoPlan.Seleccion:
@@ -129,20 +132,20 @@
 
                                 case TipoDatoPlan.TrabajadorNuevo:
                                     <span class="plan-trabajador">
-                                        <input id="@IdControl(dato.Campo)" type="text" class="plan-control" disabled="@Ocupado" maxlength="100" autocomplete="off"
+                                        <input id="@IdControl(dato.Campo)" type="text" class="plan-control" disabled="@Ocupado" maxlength="@Trabajador.LongitudMaximaNombre" autocomplete="off"
                                                placeholder="@Textos["Plan_TrabajadorNombre"]" aria-label="@Textos["Plan_TrabajadorNombre"]" value="@dato.Valor?.Trabajador?.Nombre"
                                                @onchange="e => CambiarTrabajadorAsync(dato, nombre: Texto(e))" @onkeydown="TeclaEnBotonAsync" @onkeydown:stopPropagation="true" />
-                                        <input type="text" class="plan-control" disabled="@Ocupado" maxlength="150" autocomplete="off"
+                                        <input type="text" class="plan-control" disabled="@Ocupado" maxlength="@Trabajador.LongitudMaximaApellidos" autocomplete="off"
                                                placeholder="@Textos["Plan_TrabajadorApellidos"]" aria-label="@Textos["Plan_TrabajadorApellidos"]" value="@dato.Valor?.Trabajador?.Apellidos"
                                                @onchange="e => CambiarTrabajadorAsync(dato, apellidos: Texto(e))" @onkeydown="TeclaEnBotonAsync" @onkeydown:stopPropagation="true" />
-                                        <input type="text" class="plan-control" disabled="@Ocupado" maxlength="20" autocomplete="off"
+                                        <input type="text" class="plan-control" disabled="@Ocupado" maxlength="@Trabajador.LongitudMaximaDni" autocomplete="off"
                                                placeholder="@Textos["Plan_TrabajadorDocumento"]" aria-label="@Textos["Plan_TrabajadorDocumento"]" value="@dato.Valor?.Trabajador?.Documento"
                                                @onchange="e => CambiarTrabajadorAsync(dato, documento: Texto(e))" @onkeydown="TeclaEnBotonAsync" @onkeydown:stopPropagation="true" />
                                     </span>
                                     break;
 
                                 default:
-                                    <input id="@IdControl(dato.Campo)" type="text" class="plan-control" disabled="@Ocupado" maxlength="@TiposDatoPlan.LongitudMaximaTexto"
+                                    <input id="@IdControl(dato.Campo)" type="text" class="plan-control" disabled="@Ocupado" maxlength="@RevisionPlanAsistente.LongitudMaxima(dato.Campo)"
                                            value="@dato.Valor?.Texto" aria-required="@(dato.Obligatorio ? "true" : "false")"
                                            @onchange="e => CambiarTextoAsync(dato.Campo, e)" @onkeydown="TeclaEnBotonAsync" @onkeydown:stopPropagation="true" />
                                     break;
@@ -210,6 +213,8 @@
             <div class="plan-aviso plan-aviso-peligro" role="alert">@Vista.ErrorGuardado</div>
         }
 
+        @AvisoCambioSinAplicar
+
         <div class="plan-acciones">
             <button type="button" class="plan-confirmar" @ref="_botonConfirmar" aria-disabled="@(Vista.PuedeConfirmar && !Ocupado ? "false" : "true")" @onclick="ConfirmarAsync" @onkeydown="TeclaEnBotonAsync" @onkeydown:stopPropagation="true">
                 @TextoBotonConfirmar<span class="plan-kbd" aria-hidden="true">@Textos["Plan_TeclaEnter"]</span>
@@ -259,6 +264,8 @@ else if (Vista.Estado == EstadoVistaPlan.Confirmado)
             <div class="plan-aviso plan-aviso-peligro" role="alert">@Vista.ErrorGuardado</div>
         }
 
+        @AvisoCambioSinAplicar
+
         @if (Vista.Ejecucion is not { Terminada: true })
         {
             <div class="plan-acciones">
@@ -274,4 +281,10 @@ else
     <div class="plan plan-cerrado plan-anulado" role="group" aria-label="@Titulo">
         <p class="plan-nota" role="status">@Textos["Plan_Descartado"]</p>
     </div>
+}
+@code {
+    private RenderFragment AvisoCambioSinAplicar => @<text>@if (Vista.CambioSinAplicar)
+        {
+            <div class="plan-aviso plan-aviso-peligro" role="alert">@Textos["Plan_CambioSinAplicar"]</div>
+        }</text>;
 }

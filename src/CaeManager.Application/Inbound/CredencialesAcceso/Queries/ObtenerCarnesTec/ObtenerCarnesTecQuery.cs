@@ -15,6 +15,7 @@ namespace CaeManager.Application.Inbound.CredencialesAcceso.Queries.ObtenerCarne
 /// compartido entre Tenants TCE. <see cref="Tokens"/> son los QR firmados (uno, o uno por Centro si no caben, D-8) y solo
 /// llegan con <see cref="Disponible"/> si se pidió la firma. Un carné no disponible no dice por qué. <see cref="FechaDatosUtc"/>
 /// es la fecha de los datos (D-2). <see cref="ValidoHasta"/> es la fecha máxima de los QR, incluso al listar sin firmar.
+/// El documento de identidad del Trabajador no sale de esta consulta, ni entero ni en parte.
 /// </summary>
 public sealed record CarneTecDto(
     Guid CredencialId,
@@ -43,9 +44,16 @@ public sealed record CentroCarneTecDto(string Nombre, DateOnly? FinAcceso, DateO
 /// Firmar es aquí: la clave privada vive en la aplicación (AF-03).
 ///
 /// <para>
-/// Fecha máxima que se firma: el día de hoy más la ventana de descarga anticipada, sin pasar del último día del contrato en
-/// ese Centro. La portería con conexión recalcula el veredicto en cada lectura (P-3); la fecha máxima solo acota la copia sin
-/// conexión (D-29).
+/// Fecha máxima que se firma: el último día del contrato en ese Centro, con un máximo de un año contando el día de la descarga;
+/// un contrato sin fecha de fin lleva ese máximo (DECISION_LOG 2026-12-24, punto 1). La fecha no autoriza la entrada: la
+/// portería recalcula el veredicto en el servidor en cada lectura (P-3), así que revocar o regenerar la credencial, cerrar o
+/// acortar el contrato, retirar la participación o la asignación, dar de baja el Centro o corregir el documento de identidad
+/// cortan en la lectura siguiente, no en esta fecha.
+/// </para>
+///
+/// <para>
+/// Esa vigencia larga vale solo con conexión. Un lector sin conexión, que hoy no existe, no puede fiarse solo de la fecha del
+/// código: la misma decisión le deja la regla estricta (hoy y mañana), que tendría que traer con su propia instantánea.
 /// </para>
 ///
 /// <para>
@@ -67,11 +75,14 @@ public class ObtenerCarnesTecQueryHandler(
     ITenantActual tenantActual)
     : IRequestHandler<ObtenerCarnesTecQuery, IReadOnlyList<CarneTecDto>>
 {
-    // shortcut: D-2 pide descargar el carné con 24 horas de antelación; Chris aún no ha confirmado la interpretación
-    // (plan de control de acceso físico § 7). Un día de ventana: el carné descargado hoy vale hoy y mañana. Límite: el gate
-    // D10 de app_inbound_tec_credenciales() exige que el contrato ya haya empezado, así que el carné del primer día de un
-    // contrato que empieza mañana no se puede descargar hoy; va con la misma confirmación de D-2.
-    public const int VentanaDescargaAnticipadaDias = 1;
+    /// <summary>
+    /// Máximo de vigencia del código, en años, contando el día de la descarga (DECISION_LOG 2026-12-24, punto 1).
+    /// </summary>
+    /// <remarks>
+    /// Límite: el gate D10 de app_inbound_tec_credenciales() exige que el contrato ya haya empezado, así que el carné de un
+    /// contrato que empieza mañana no se puede descargar hoy (D-2, sin confirmar).
+    /// </remarks>
+    public const int VigenciaMaximaAnios = 1;
 
     public async Task<IReadOnlyList<CarneTecDto>> Handle(ObtenerCarnesTecQuery request, CancellationToken cancellationToken)
     {
@@ -107,7 +118,8 @@ public class ObtenerCarnesTecQueryHandler(
         if (DiaDeNegocio.Hoy() != hoy || actuales.Any(grupo => grupo.Any(f => DiaDeNegocio.De(f.FechaDatosUtc) != hoy)))
             return [];
 
-        var tope = hoy.AddDays(VentanaDescargaAnticipadaDias);
+        // El día de la descarga ya cuenta: un año justo acaba la víspera.
+        var tope = hoy.AddYears(VigenciaMaximaAnios).AddDays(-1);
         var carnes = new List<CarneTecDto>();
         foreach (var previa in filas.GroupBy(f => f.CredencialId))
         {

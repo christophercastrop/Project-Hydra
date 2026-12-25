@@ -7,7 +7,7 @@ namespace CaeManager.Application.Tests.Reclamaciones;
 /// Fake de <see cref="IResolucionDestinatariosAgendaService"/> para los tests
 /// de EnviarReclamacionCommandHandler/EnviarReclamacionEmpresaCommandHandler y del
 /// lote de Trabajador real (ObtenerLoteReclamacionQueryHandler, que pide
-/// ResolverParaClientesAsync sin que se grabe la llamada):
+/// ResolverParaClientesAsync):
 /// devuelve una respuesta fija por llamada y graba con qué la llamaron, sin
 /// reproducir la lógica real de resolución de agenda (esa la cubre
 /// ResolucionDestinatariosAgendaServiceTests).
@@ -28,10 +28,15 @@ public class ResolucionDestinatariosAgendaServiceFalso : IResolucionDestinatario
     }
 
     public Task<IReadOnlyDictionary<Guid, IReadOnlyList<DestinatarioAgendaDto>>> ResolverParaClientesAsync(
-        Guid? centroId, IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> tipoDocumentoIdsPorCliente, CancellationToken cancellationToken = default) =>
+        Guid? centroId, IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> tipoDocumentoIdsPorCliente, CancellationToken cancellationToken = default)
+    {
         // El lote de Trabajador (ObtenerLoteReclamacionQueryHandler) la pide para todos sus Clientes: todos reciben la misma respuesta.
-        Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<DestinatarioAgendaDto>>>(
+        LlamadasResolverParaClientes.Add((centroId, tipoDocumentoIdsPorCliente));
+        return Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<DestinatarioAgendaDto>>>(
             tipoDocumentoIdsPorCliente.Keys.ToDictionary(id => id, _ => RespuestaResolverAsync));
+    }
+
+    public List<(Guid? CentroId, IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> TiposPorCliente)> LlamadasResolverParaClientes { get; } = [];
 
     public Task<IReadOnlyList<DestinatarioAgendaDto>> ResolverParaEmpresaAsync(
         Guid empresaId, IReadOnlyList<Guid> tipoDocumentoIds, CancellationToken cancellationToken = default)

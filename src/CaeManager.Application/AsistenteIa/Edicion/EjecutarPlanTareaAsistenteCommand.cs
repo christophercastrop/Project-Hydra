@@ -255,11 +255,12 @@ public class EjecutarPlanTareaAsistenteCommandHandler(
         }
         catch (DbUpdateException excepcion) when (excepcion.InnerException is DbException { SqlState: ViolacionDeUnicidad })
         {
-            // Solo el choque con un índice único (p. ej. el del documento del Trabajador, cuando
-            // otra ventana lo dio de alta a la vez): cualquier otro rechazo de la base, como una
-            // denegación de RLS, no es una carrera y se propaga. La transacción ya deshizo el
-            // efecto; el paso queda fallido salvo que otra ventana lo haya ejecutado, y eso lo
-            // decide el registro del fallo, que relee la Tarea.
+            // Solo el choque con un índice único que el Command del paso no responde por sí mismo (el
+            // del documento del Trabajador lo responde CrearTrabajadorCommand con su propio error y
+            // no llega aquí): cualquier otro rechazo de la base, como una denegación de RLS, no es
+            // una carrera y se propaga. La transacción ya deshizo el efecto; el paso queda fallido
+            // salvo que otra ventana lo haya ejecutado, y eso lo decide el registro del fallo, que
+            // relee la Tarea.
             return new IntentoPaso(null, Error.Crear("AsistenteIa.PasoNoGuardado",
                 "No se ha podido guardar este paso: puede que ya exista o que otra ventana lo esté haciendo. Vuelve a abrir el plan y reintenta."), null);
         }

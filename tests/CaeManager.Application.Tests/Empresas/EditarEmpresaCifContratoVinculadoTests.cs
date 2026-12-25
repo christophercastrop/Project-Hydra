@@ -79,6 +79,18 @@ public class EditarEmpresaCifContratoVinculadoTests
     }
 
     [Fact]
+    public async Task El_CIF_de_una_subcontratista_de_un_contrato_con_limites_se_rechaza_sin_guardar()
+    {
+        var contrato = EditarClienteYSubcontrataCifContratoVinculadoTests.ConSubcontratistaYLimite(_empresa.Id);
+
+        var resultado = await Ejecutar(new UsoCifEmpresaContratistaEnMemoria(contrato), CifNuevo);
+
+        resultado.Error!.Codigo.Should().Be("Empresa.CifDeSubcontratistaConLimite");
+        _unidad.VecesGuardado.Should().Be(0);
+        _empresa.Cif.Should().Be(CifActual);
+    }
+
+    [Fact]
     public async Task Con_el_contrato_sin_vincular_el_CIF_se_cambia()
     {
         var sinVincular = ContratoAcceso.Crear(_clienteEmpresarialId, Guid.NewGuid(), _empresa.Id, Hoy.AddDays(-30), null, null);

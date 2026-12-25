@@ -99,7 +99,7 @@
                                     @* Un plan confirmado al que le quedó un paso sin hacer (se cortó o falló): se reintenta aquí aunque ya no esté en el hilo. *@
                                     <button type="button" class="asistente-borrador-descartar asistente-borrador-reintentar" disabled="@_ejecutandoBorrador" @onclick="() => ReintentarBorradorAsync(borrador.Id)">@Textos["Plan_Reintentar"]</button>
                                 }
-                                <button type="button" class="asistente-borrador-descartar" @onclick="() => DescartarBorradorAsync(borrador.Id)">@Textos["Plan_Descartar"]</button>
+                                <button type="button" class="asistente-borrador-descartar" disabled="@_descartandoBorrador" @onclick="() => DescartarBorradorAsync(borrador.Id)">@Textos["Plan_Descartar"]</button>
                             </li>
                         }
                     </ul>
@@ -156,7 +156,7 @@
                                         <div class="vega-txt asistente-mensaje-aviso" role="status">@entrada.Texto</div>
                                         break;
                                     case TipoEntradaHilo.Plan:
-                                        <PlanAsistente Vista="entrada.Plan!" Ocupado="_enviando"
+                                        <PlanAsistente Vista="entrada.Plan!" Ocupado="_enviando || entrada.Plan!.OperacionEnCurso"
                                                        OnConfirmar="() => ConfirmarAsync(entrada.Plan!)"
                                                        OnDescartar="() => DescartarPlanAsync(entrada.Plan!)"
                                                        OnElegirTenant="id => ElegirTenantAsync(entrada.Plan!, id)"
@@ -190,7 +190,8 @@
             }
             <div class="vega-entrada">
                 <div class="vega-caja">
-                    <textarea class="asistente-textarea" rows="1" @ref="_campo"
+                    @{ var clavesCampo = new ClavesDeHermanos(); }
+                    <textarea class="asistente-textarea" rows="1" @key="clavesCampo.De(_versionCampo)" @ref="_campo"
                               aria-label="@Textos["EtiquetaMensaje"]"
                               placeholder="@Textos["PlaceholderMensaje"]"
                               value="@_valorMostrado"

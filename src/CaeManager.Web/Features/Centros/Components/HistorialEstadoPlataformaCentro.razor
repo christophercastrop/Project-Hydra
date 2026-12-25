@@ -58,7 +58,7 @@
         {
             // Sección complementaria del Historial: si la lectura falla, el resto del Historial sigue a la vista, pero el
             // fallo queda registrado (un Historial vacío en silencio no se distingue de «sin cambios»).
-            Logger.LogError(ex, "No se pudieron leer los cambios de estado en la plataforma del Centro {CentroId}", CentroId);
+            Logger.LogError("No se pudieron leer los cambios de estado en la plataforma del Centro {CentroId}. {Diagnostico}", CentroId, DiagnosticoExcepcion.Describir(ex));
             _cambios = [];
         }
     }

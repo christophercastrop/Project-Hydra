@@ -569,9 +569,60 @@ public class ProcesarItemLoteGeneracionCommandHandlerTests
         return (contexto.Lecturas, documentos.LecturasDeDocumentos, carteraTrabajadores.Recorridos, carteraCentros.Recorridos);
     }
 
+    // Dos circuitos con el mismo lote abierto: el otro termina este ítem mientras este espera el bloqueo.
+    [Fact]
+    public async Task Un_item_que_otro_circuito_genera_mientras_se_espera_el_lote_no_se_genera_otra_vez()
+    {
+        var lote = CrearLote();
+        var item = new ItemGeneracionDocumento(lote.Id, Guid.NewGuid());
+        var generadoPorOtro = Guid.NewGuid();
+        var lotes = new LoteGeneracionDocumentoRepositorioFalso { MientrasEsperaElBloqueo = () => item.MarcarCompletado(generadoPorOtro) };
+        lotes.Agregar(lote);
+        var items = new ItemGeneracionDocumentoRepositorioFalso();
+        items.Agregar(item);
+        var mediator = new MediatorFalso { Respuesta = Result.Exito(new GenerarDocumentoIndividualResultadoDto(Guid.NewGuid(), Guid.NewGuid(), [])) };
+
+        var resultado = await Handler(items, lotes, mediator).Handle(new ProcesarItemLoteGeneracionCommand(item.Id), CancellationToken.None);
+
+        mediator.Enviados.Should().BeEmpty("el documento de este ítem ya existe");
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Plantilla.ItemYaProcesado");
+        item.DocumentoGeneradoId.Should().Be(generadoPorOtro);
+    }
+
+    // El documento y el estado de su ítem se confirman juntos, o no se confirma ninguno.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_documento_y_su_item_se_confirman_en_una_sola_transaccion_con_el_lote_bloqueado(bool seInterrumpe)
+    {
+        var lote = CrearLote();
+        var item = new ItemGeneracionDocumento(lote.Id, Guid.NewGuid());
+        var lotes = new LoteGeneracionDocumentoRepositorioFalso();
+        lotes.Agregar(lote);
+        var items = new ItemGeneracionDocumentoRepositorioFalso();
+        items.Agregar(item);
+        var transaccion = new TransaccionDeComandoFalsa();
+        var mediator = seInterrumpe
+            ? new MediatorFalso { Excepcion = new InvalidOperationException("Corte simulado.") }
+            : new MediatorFalso { Respuesta = Result.Exito(new GenerarDocumentoIndividualResultadoDto(Guid.NewGuid(), Guid.NewGuid(), [])) };
+
+        var procesar = () => Handler(items, lotes, mediator, transaccion: transaccion)
+            .Handle(new ProcesarItemLoteGeneracionCommand(item.Id), CancellationToken.None);
+        if (seInterrumpe)
+            await procesar.Should().ThrowAsync<InvalidOperationException>();
+        else
+            (await procesar()).EsExitoso.Should().BeTrue();
+
+        (transaccion.Confirmadas, transaccion.Deshechas).Should().Be(seInterrumpe ? (0, 1) : (1, 0));
+        lotes.Bloqueos.Should().Be(1);
+    }
+
     private static ProcesarItemLoteGeneracionCommandHandler Handler(
         ItemGeneracionDocumentoRepositorioFalso items, LoteGeneracionDocumentoRepositorioFalso lotes, MediatorFalso mediator,
-        PlantillasQueryContextFalso? contexto = null, AlcanceDatosServiceFalso? alcance = null, DocumentosQueryContextFalso? documentos = null) =>
+        PlantillasQueryContextFalso? contexto = null, AlcanceDatosServiceFalso? alcance = null, DocumentosQueryContextFalso? documentos = null,
+        TransaccionDeComandoFalsa? transaccion = null) =>
         new(items, lotes, contexto ?? new PlantillasQueryContextFalso(), documentos ?? new DocumentosQueryContextFalso(),
-            new ProyectosQueryContextFalso(), alcance ?? new AlcanceDatosServiceFalso(), mediator, new UnitOfWorkFalso());
+            new ProyectosQueryContextFalso(), alcance ?? new AlcanceDatosServiceFalso(), mediator,
+            transaccion ?? new TransaccionDeComandoFalsa(), new UnitOfWorkFalso());
 }

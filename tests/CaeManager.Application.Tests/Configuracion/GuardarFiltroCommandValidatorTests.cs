@@ -26,6 +26,7 @@ public class GuardarFiltroCommandValidatorTests
     [InlineData(PantallasConFiltrosGuardados.Incidencias)]
     [InlineData(PantallasConFiltrosGuardados.Usuarios)]
     [InlineData(PantallasConFiltrosGuardados.AsignacionesDeOperacion)]
+    [InlineData(PantallasConFiltrosGuardados.GestionesAutomaticas)]
     public void Admite_los_listados_con_filtros_guardados(string pantalla)
     {
         var resultado = Validador.Validate(new GuardarFiltroCommand(pantalla, "Vencidos", "{\"estado\":\"Vencido\"}"));
@@ -46,9 +47,9 @@ public class GuardarFiltroCommandValidatorTests
     }
 
     [Fact]
-    public void La_lista_de_admitidas_son_las_catorce_y_no_se_repiten()
+    public void La_lista_de_admitidas_son_las_quince_y_no_se_repiten()
     {
-        PantallasConFiltrosGuardados.Admitidas.Should().HaveCount(14).And.OnlyHaveUniqueItems();
+        PantallasConFiltrosGuardados.Admitidas.Should().HaveCount(15).And.OnlyHaveUniqueItems();
         // La columna Pantalla admite 50 caracteres (FiltroGuardadoConfiguration).
         PantallasConFiltrosGuardados.Admitidas.Should().OnlyContain(p => p.Length <= 50);
     }

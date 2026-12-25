@@ -5,6 +5,8 @@ using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.ContextoRls;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 namespace CaeManager.IntegrationTests;
 
 /// <summary>
@@ -126,8 +128,8 @@ internal static class BaseDatosPostgresDePruebas
     /// <c>Arranque/</c> o de <c>Migraciones/</c> (ver <see cref="MigraPorSiMismo"/>),
     /// no se clona nada y la base no existe hasta que ese código la cree: ahí
     /// migrar es lo que se prueba, o se migra por pasos desde un esquema
-    /// intermedio. Alcanza a todo test que pase por <c>ArnesDeArranqueRuntime</c>, y
-    /// con él a <c>ArnesPilotoOutbound</c>, que pide su base a través de ese arnés.
+    /// intermedio. <c>ArnesDeArranqueRuntime</c> no pasa por esta regla: pide un clon
+    /// salvo que se le diga <c>baseSinMigrar</c>.
     /// </para>
     ///
     /// <para>
@@ -140,10 +142,50 @@ internal static class BaseDatosPostgresDePruebas
     /// <param name="ficheroLlamante">Lo rellena el compilador. No se pasa a mano.</param>
     internal static string CadenaConexionUnica([CallerFilePath] string ficheroLlamante = "")
     {
-        var cadena = CadenaConexionDeBaseVacia();
-        if (!MigraPorSiMismo(ficheroLlamante))
-            PlantillaMigradaDePruebas.DeLaSuite.Clonar(cadena);
+        return MigraPorSiMismo(ficheroLlamante) ? CadenaConexionDeBaseVacia() : CadenaConexionDeClon();
+    }
 
+    /// <summary>Cadena de una base nueva, clon de la plantilla migrada, pida quien la pida.</summary>
+    internal static string CadenaConexionDeClon()
+    {
+        var cadena = CadenaConexionDeBaseVacia();
+        PlantillaMigradaDePruebas.DeLaSuite.Clonar(cadena);
+        return cadena;
+    }
+
+    /// <summary>
+    /// El mismo clon que <see cref="CadenaConexionDeClon"/>, para el test de una migración que empieza con todo aplicado y
+    /// después deshace y rehace pasos sobre esa base. Partir de cero no le aporta nada: su primer paso era migrar hasta el
+    /// final, que es lo que trae el clon.
+    /// </summary>
+    internal static string CadenaConexionDeClonQueSeDeshace() => CadenaConexionDeClon();
+
+    /// <summary>
+    /// Cadena de una base nueva como estaba justo antes de <paramref name="migracionDelCambio"/>: todo aplicado y deshecho
+    /// hasta la migración inmediatamente anterior. El test la siembra y aplica el cambio de verdad.
+    /// </summary>
+    internal static string CadenaConexionDeClonAnteriorA(string migracionDelCambio)
+    {
+        var migraciones = PlantillaMigradaDePruebas.MigracionesDelEnsamblado();
+        var indice = migraciones.IndexOf(migracionDelCambio);
+        if (indice < 1)
+            throw new InvalidOperationException($"«{migracionDelCambio}» no existe en el ensamblado o es la línea base.");
+
+        return CadenaConexionDeClonDeshechaHasta(migraciones[indice - 1]);
+    }
+
+    /// <summary>Cadena de una base nueva con todo aplicado y deshecho hasta <paramref name="migracion"/>, que queda aplicada.</summary>
+    internal static string CadenaConexionDeClonDeshechaHasta(string migracion)
+    {
+        // Primero la de la suite: la deshecha se construye con el cerrojo tomado y copia la otra en vez de migrar desde cero.
+        using (var conexion = new NpgsqlConnection(CadenaDeMantenimientoSinPool()))
+        {
+            conexion.Open();
+            PlantillaMigradaDePruebas.DeLaSuite.Asegurar(conexion);
+        }
+
+        var cadena = CadenaConexionDeBaseVacia();
+        PlantillaMigradaDePruebas.DeshechaHasta(migracion).Clonar(cadena);
         return cadena;
     }
 
@@ -227,12 +269,30 @@ internal static class BaseDatosPostgresDePruebas
     /// </summary>
     internal static async Task MigrarAsync(string cadenaConexion)
     {
+        await using var contexto = ContextoParaMigrar(cadenaConexion);
+        await contexto.Database.MigrateAsync();
+    }
+
+    /// <summary>Deja la base, que aún no existe, con todas las migraciones aplicadas y deshechas hasta <paramref name="migracion"/>.</summary>
+    internal static async Task MigrarYDeshacerHastaAsync(string cadenaConexion, string migracion)
+    {
+        // Sin la copia, MigrarAsync crea la base y las aplica todas; con ella, comprueba el historial y no aplica nada.
+        PlantillaMigradaDePruebas.DeLaSuite.CopiarSiYaEstaAsegurada(cadenaConexion);
+        await MigrarAsync(cadenaConexion);
+
+        await using var contexto = ContextoParaMigrar(cadenaConexion);
+        await contexto.GetService<IMigrator>().MigrateAsync(migracion);
+    }
+
+    /// <summary>Para leer del modelo o del ensamblado de migraciones: la cadena solo configura el proveedor.</summary>
+    internal static CaeManagerDbContext ContextoSinConexion() => ContextoParaMigrar("Host=no-se-conecta;Database=no-se-conecta");
+
+    private static CaeManagerDbContext ContextoParaMigrar(string cadenaConexion)
+    {
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
             .Options;
-        await using var contexto = new CaeManagerDbContext(
-            opciones, new EphemeralDataProtectionProvider(), new TenantActualAmbiental());
-        await contexto.Database.MigrateAsync();
+        return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), new TenantActualAmbiental());
     }
 
     /// <summary>

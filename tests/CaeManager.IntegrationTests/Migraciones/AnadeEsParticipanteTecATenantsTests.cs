@@ -47,7 +47,7 @@ public class AnadeEsParticipanteTecATenantsTests : IAsyncLifetime
 {
     private const string MarcaDelTrigger = "EsParticipanteTec";
 
-    private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionDeClon();
     private readonly TenantActualAmbiental _tenantActual = new() { TenantId = Guid.NewGuid() };
 
     public async Task InitializeAsync()

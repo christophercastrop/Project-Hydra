@@ -46,6 +46,12 @@
     flex-direction: column;
 }
 
+.subcontrata360-grupo-aviso {
+    flex-basis: 100%;
+    font: var(--font-caption);
+    color: var(--color-text-muted);
+}
+
 .subcontrata360-grupo-cliente {
     font: var(--font-caption);
     color: var(--color-text-muted);

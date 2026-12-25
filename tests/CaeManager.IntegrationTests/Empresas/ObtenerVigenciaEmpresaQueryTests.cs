@@ -59,7 +59,7 @@ public class ObtenerVigenciaEmpresaQueryTests : IAsyncLifetime
         contexto.DelegacionesEmpresa.Add(delegacion);
 
         var aptitud = new TipoDocumento("Reconocimiento médico", 12, true, 1, AmbitoAplicacion.Trabajador, requerido: RequisitoDocumental.Si);
-        var carretilla = new TipoDocumento("Carretilla elevadora", 60, true, 2, AmbitoAplicacion.Trabajador);
+        var carretilla = new TipoDocumento("Carretilla elevadora", 60, false, 2, AmbitoAplicacion.Trabajador);
         contexto.TiposDocumento.AddRange(aptitud, carretilla);
         await contexto.SaveChangesAsync();
         if (periodicidadAptitudDelCentro is { } meses)
@@ -108,8 +108,9 @@ public class ObtenerVigenciaEmpresaQueryTests : IAsyncLifetime
         matriz.Columnas.Select(c => (c.Nombre, c.Grupo, c.Basico)).Should().Equal(
             ("Reconocimiento médico", GrupoColumnaVigencia.Basicos, (TipoDocumentoBase?)TipoDocumentoBase.AptitudMedica),
             ("Carretilla elevadora", GrupoColumnaVigencia.Opcional, null));
-        matriz.Columnas[0].ExigidoPor.Should().ContainSingle().Which.Should().Be(new VigenciaExigenciaCentroDto(e.CentroId, 12));
+        matriz.Columnas[0].ExigidoPor.Should().ContainSingle().Which.Should().Be(new VigenciaExigenciaCentroDto(e.CentroId, null));
         matriz.Columnas[1].ExigidoPor.Should().BeEmpty("ningún Centro lo exige: es opcional");
+        matriz.Columnas.Select(c => c.FijaVigenciaDesdeLaEmision).Should().Equal([true, false], "solo el reconocimiento vence solo");
 
         matriz.Filas.Select(f => f.Nombre).Should().Equal("Nora Vidal", "Pablo Zubiri");
         var nora = matriz.Filas[0];
@@ -128,21 +129,26 @@ public class ObtenerVigenciaEmpresaQueryTests : IAsyncLifetime
         pablo.Celdas[1].Estado.Should().Be(EstadoCeldaVigencia.NoAplica);
     }
 
-    [Fact]
-    public async Task La_periodicidad_del_Centro_viaja_en_la_columna_y_manda_sobre_la_fecha_del_documento()
+    [Theory]
+    [InlineData(6, EstadoCeldaVigencia.PorVencer)]
+    [InlineData(24, EstadoCeldaVigencia.Vigente)]
+    public async Task La_periodicidad_del_Centro_viaja_en_la_columna_y_solo_adelanta_la_fecha_del_documento(
+        int periodicidad, EstadoCeldaVigencia estadoEsperado)
     {
         using var reloj = RelojDePrueba.FijarEn(_instante);
-        // El tipo dura 12 meses; este Centro pide 24. La regla del dominio (VencimientoEfectivo) dice emisión + 24 meses.
-        var e = await SembrarAsync(periodicidadAptitudDelCentro: 24);
+        // El tipo dura 12 meses y el documento, emitido hace 165 días, vence dentro de 200. Con 6 meses el Centro lo adelanta
+        // a menos de 30 días vista, el umbral de «por vencer»; con 24 no lo retrasa (VencimientoEfectivo).
+        var e = await SembrarAsync(periodicidadAptitudDelCentro: periodicidad);
 
         var matriz = await ConsultarAsync(e.EmpresaId);
 
         var columna = matriz.Columnas[0];
-        columna.ExigidoPor.Should().ContainSingle().Which.Should().Be(new VigenciaExigenciaCentroDto(e.CentroId, 24, 24));
+        columna.ExigidoPor.Should().ContainSingle().Which.Should().Be(new VigenciaExigenciaCentroDto(e.CentroId, periodicidad));
         var nora = matriz.Filas.Single(f => f.Nombre == "Nora Vidal");
         var resultado = VigenciaEnAlcance.Resolver(columna, nora.Celdas[0], null, DiaDeNegocio.Hoy(), matriz.UmbralPorVencerDias);
-        resultado.Fecha.Should().Be(DiaDeNegocio.Hoy().AddDays(-165).AddMonths(24));
-        resultado.Estado.Should().Be(EstadoCeldaVigencia.Vigente);
+        var hoy = DiaDeNegocio.Hoy();
+        resultado.Fecha.Should().Be(periodicidad == 6 ? hoy.AddDays(-165).AddMonths(6) : hoy.AddDays(200));
+        resultado.Estado.Should().Be(estadoEsperado);
     }
 
     [Fact]

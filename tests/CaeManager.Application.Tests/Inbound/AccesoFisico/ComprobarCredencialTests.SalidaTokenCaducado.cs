@@ -220,7 +220,7 @@ public partial class ComprobarCredencialTests
         RegistroAcceso.Registrar(TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb,
             new RegistroAcceso.LugarRegistroAcceso(centro, _contrato.Id, _contrato.EmpresaContratistaId),
             new RegistroAcceso.Sujeto(credencialId, _tenantContratista, _trabajador, "Pilar Sanjuán Aznar"),
-            VeredictoRegistroAcceso.Autorizado, Ahora.UtcDateTime.AddHours(-2), Ahora.UtcDateTime.AddHours(-2), _portero, null,
+            VeredictoRegistroAcceso.Autorizado, Ahora.UtcDateTime.AddHours(-2), Ahora.UtcDateTime.AddHours(-1), _portero, null,
             Guid.NewGuid());
 
     private sealed class ConSesionPrivilegiadaFalsa(SesionPrivilegiadaActiva sesion) : ISesionPrivilegiadaActual

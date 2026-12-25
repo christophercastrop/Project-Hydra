@@ -96,4 +96,22 @@
   <data name="IrAVega" xml:space="preserve">
     <value>Ir a Vega</value>
   </data>
+  <data name="GrupoTrabajadoresContratistas" xml:space="preserve">
+    <value>Trabajadores de Empresas contratistas</value>
+  </data>
+  <data name="IncompletaTrabajadoresContratistas" xml:space="preserve">
+    <value>Hay demasiadas coincidencias para mirarlas todas y puede que falten resultados. Escribe un nombre más completo.</value>
+  </data>
+  <data name="HayMasCentrosTrabajadoresContratistas" xml:space="preserve">
+    <value>Hay más Centros con esta persona. Compruébalo en la ficha de cada Centro.</value>
+  </data>
+  <data name="SoloPorNombreTrabajadoresContratistas" xml:space="preserve">
+    <value>Busca por nombre: tu rol no permite buscar por DNI o NIE.</value>
+  </data>
+  <data name="HayMasTrabajadoresContratistas" xml:space="preserve">
+    <value>Hay más coincidencias. Escribe el nombre completo o búscalo en la ficha de su Centro.</value>
+  </data>
+  <data name="FalloTrabajadoresContratistas" xml:space="preserve">
+    <value>No se han podido consultar y puede que falten resultados. Vuelve a intentarlo.</value>
+  </data>
 </root>

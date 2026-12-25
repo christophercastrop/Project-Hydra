@@ -47,9 +47,10 @@ public static class PantallasConFiltrosGuardados
     public const string Usuarios = "Usuarios";
     public const string AsignacionesDeOperacion = "Delegaciones";
     public const string Plantillas = "Plantillas";
+    public const string GestionesAutomaticas = "GestionesAutomaticas";
 
     public static readonly string[] Admitidas =
-        [Clientes, Documentos, Trabajadores, Empresas, Centros, Subcontratas, Vehiculos, Proyectos, Visitas, Gestiones, Incidencias, Usuarios, AsignacionesDeOperacion, Plantillas];
+        [Clientes, Documentos, Trabajadores, Empresas, Centros, Subcontratas, Vehiculos, Proyectos, Visitas, Gestiones, Incidencias, Usuarios, AsignacionesDeOperacion, Plantillas, GestionesAutomaticas];
 }
 
 public class GuardarFiltroCommandValidator : AbstractValidator<GuardarFiltroCommand>

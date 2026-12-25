@@ -242,7 +242,7 @@
     <value>Confirma tots</value>
   </data>
   <data name="RevIaFalloGenerico" xml:space="preserve">
-    <value>No s'ha pogut acceptar.</value>
+    <value>No s'ha pogut acceptar. Torna-ho a provar.</value>
   </data>
   <data name="RevIaResumenTodas" xml:space="preserve">
     <value>{0} lectura(es) acceptada(es).</value>
@@ -754,5 +754,38 @@
   </data>
   <data name="PlantillasTipoProduceAyuda" xml:space="preserve">
     <value>El document generat i signat acredita aquest tipus.</value>
+  </data>
+  <data name="PlantillasPaginaCampoEtiqueta" xml:space="preserve">
+    <value>Pàgina</value>
+  </data>
+  <data name="PlantillasPaginaCampoOpcion" xml:space="preserve">
+    <value>Pàgina {0} de {1}</value>
+  </data>
+  <data name="PlantillasCentroSinPropietarioAyuda" xml:space="preserve">
+    <value>Tria abans a qui pertany el document per veure els seus centres.</value>
+  </data>
+  <data name="PlantillasLoteEnCursoTexto" xml:space="preserve">
+    <value>El lot del {0} té {1} de {2} documents per generar.</value>
+  </data>
+  <data name="PlantillasLoteContinuarAccion" xml:space="preserve">
+    <value>Continuar la generació</value>
+  </data>
+  <data name="PlantillasLoteSalirTitulo" xml:space="preserve">
+    <value>El lot s'està generant</value>
+  </data>
+  <data name="PlantillasLoteSalirMensaje" xml:space="preserve">
+    <value>Si surts, la generació s'atura. Els documents que faltin es poden generar en tornar a obrir aquesta plantilla.</value>
+  </data>
+  <data name="PlantillasLoteSalirSeguir" xml:space="preserve">
+    <value>Continuar generant</value>
+  </data>
+  <data name="PlantillasLoteSalirDetener" xml:space="preserve">
+    <value>Sortir i aturar la generació</value>
+  </data>
+  <data name="PlantillasCentrosNoCargados" xml:space="preserve">
+    <value>No hem pogut carregar tots els centres on treballa aquesta empresa. Torna a triar-la per provar-ho de nou.</value>
+  </data>
+  <data name="PlantillasLoteSinTerminar" xml:space="preserve">
+    <value>Falten {0} de {1} documents per generar. {2}</value>
   </data>
 </root>

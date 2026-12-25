@@ -109,7 +109,7 @@
     <value>Propuesta de apoyo rechazada.</value>
   </data>
   <data name="ErrorGenerico" xml:space="preserve">
-    <value>No se ha podido completar la acción.</value>
+    <value>No se ha podido completar la acción. Vuelve a intentarlo.</value>
   </data>
   <data name="ErrorSinPermiso" xml:space="preserve">
     <value>Las propuestas de apoyo son de los Gestores CAE y los Coordinadores CAE de tu organización.</value>

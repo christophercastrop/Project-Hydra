@@ -31,6 +31,43 @@ public static class ContratoAccesoUi
     public static bool PuedeRenovar(ContratoAccesoDto contrato) =>
         contrato.Estado is EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido && contrato.FechaFin is not null;
 
+    /// <summary>Solo un Activo se suspende, también si aún no ha empezado. La autoridad es la de CambiarSuspensionContratoAccesoCommand.</summary>
+    public static bool PuedeSuspender(ContratoAccesoDto contrato) => contrato.Estado == EstadoContratoAcceso.Activo;
+
+    /// <summary>Un Suspendido ya finalizado llega con estado efectivo Finalizado: no se reanuda.</summary>
+    public static bool PuedeReanudar(ContratoAccesoDto contrato) => contrato.Estado == EstadoContratoAcceso.Suspendido;
+
+    /// <summary>
+    /// Empresas contratistas con Participación activa en este contrato, sean o no subcontratistas; la principal no cuenta si se
+    /// retiró. En un contrato general cada Empresa contratista tiene su propio contrato, así que las demás no cuentan aquí.
+    /// </summary>
+    public static int EmpresasParticipantes(ContratoAccesoDto contrato) => contrato.Participaciones
+        .Where(p => p.Estado == EstadoParticipacionContrato.Activa).Select(p => p.EmpresaContratistaId).Distinct().Count();
+
+    /// <summary>
+    /// Si la Empresa contratista del contrato, la única que se puede vincular, conserva su Participación ese día aunque aún no
+    /// haya empezado. Sin Participaciones consultadas no se afirma que falte.
+    /// </summary>
+    public static bool PrincipalSigueEnElContrato(ContratoAccesoDto contrato, DateOnly dia) =>
+        !contrato.ParticipacionesCargadas || ParticipacionesDeLaPrincipal(contrato, dia).Any();
+
+    /// <summary>El criterio de <c>ParticipacionContratoAcceso.VigenteEn</c> para la Empresa contratista del contrato.</summary>
+    public static bool PrincipalParticipa(ContratoAccesoDto contrato, DateOnly dia) =>
+        !contrato.ParticipacionesCargadas || ParticipacionesDeLaPrincipal(contrato, dia).Any(p => p.FechaAlta <= dia);
+
+    private static IEnumerable<ParticipacionContratoAccesoDto> ParticipacionesDeLaPrincipal(ContratoAccesoDto contrato, DateOnly dia) =>
+        contrato.Participaciones.Where(p => p.EmpresaContratistaId == contrato.EmpresaContratistaId
+            && (p.Estado == EstadoParticipacionContrato.Activa
+                || (p.Estado == EstadoParticipacionContrato.Retirada && dia < p.FechaRetirada)));
+
+    /// <summary>
+    /// Si el contrato, estando Activo, da acceso ese día: vínculo, fechas y Participación de su Empresa contratista. No mira el
+    /// estado, que es lo que cambia al suspender o reanudar.
+    /// </summary>
+    public static bool DariaAcceso(ContratoAccesoDto contrato, DateOnly dia) =>
+        contrato.Vinculado && contrato.FechaInicio <= dia && (contrato.FechaFin is not { } fin || dia <= fin)
+        && PrincipalParticipa(contrato, dia);
+
     public static bool PuedeEditarFinONotas(ContratoAccesoDto contrato) => contrato.EstaAbierto
         && (contrato.Estado == EstadoContratoAcceso.Activo
             || (contrato.NotasVisibles && contrato.Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Suspendido));

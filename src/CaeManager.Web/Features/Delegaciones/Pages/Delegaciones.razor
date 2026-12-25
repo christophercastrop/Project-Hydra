@@ -4,6 +4,7 @@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @attribute [Authorize]
 @inherits CaeManager.Web.Components.PaginaIntegrableConfiguracionBase
+@inject Microsoft.Extensions.Localization.IStringLocalizer<CaeManager.Web.Recursos.TextosComunes> Comunes
 
 <LimiteDeErrores Pagina="this">
 @if (!IntegradaEnConfiguracion)
@@ -389,6 +390,14 @@
     @if (_cargandoActividad)
     {
         <EstadoCargando Filas="4" />
+    }
+    else if (_errorActividad)
+    {
+        <EstadoVacio Titulo="@TextosAccesos["ActividadErrorTitulo"]" Descripcion="@TextosAccesos["ActividadErrorDetalle"]">
+            <Accion>
+                <Boton Variante="VarianteBoton.Primario" OnClick="ReintentarActividadAsync">@Comunes["Reintentar"]</Boton>
+            </Accion>
+        </EstadoVacio>
     }
     else if (_actividad.Count == 0)
     {

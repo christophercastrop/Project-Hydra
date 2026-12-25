@@ -66,6 +66,62 @@ public class PlantillaMigradaDePruebasTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task La_base_anterior_a_una_migracion_la_deja_sin_aplicar_y_migrar_aplica_justo_esa()
+    {
+        var todas = PlantillaMigradaDePruebas.MigracionesDelEnsamblado();
+        var ultima = todas[^1];
+
+        var cadena = BaseDatosPostgresDePruebas.CadenaConexionDeClonAnteriorA(ultima);
+        var otra = BaseDatosPostgresDePruebas.CadenaConexionDeClonAnteriorA(ultima);
+        _basesCreadas.AddRange(new[] { cadena, otra }.Select(c => new NpgsqlConnectionStringBuilder(c).Database!));
+
+        (await HistorialAsync(cadena)).Should().Equal(todas.SkipLast(1), "todo aplicado menos la migración pedida");
+        PlantillaMigradaDePruebas.DeshechaHasta(todas[^2]).Should().BeSameAs(PlantillaMigradaDePruebas.DeshechaHasta(todas[^2]),
+            "todas las bases anteriores a la misma migración salen de la misma plantilla");
+        PlantillaMigradaDePruebas.DeshechaHasta(todas[^2]).PlantillasConstruidas.Should().BeLessThanOrEqualTo(1,
+            "y esa plantilla se construye una sola vez");
+
+        await BaseDatosPostgresDePruebas.MigrarAsync(cadena);
+
+        (await HistorialAsync(cadena)).Should().Equal(todas);
+        (await HistorialAsync(otra)).Should().Equal(todas.SkipLast(1), "cada test tiene su base: migrar una no toca la otra");
+
+        var desconocida = () => BaseDatosPostgresDePruebas.CadenaConexionDeClonAnteriorA("29990101000000_NoExiste");
+        desconocida.Should().Throw<InvalidOperationException>().WithMessage("*29990101000000_NoExiste*");
+    }
+
+    [Fact]
+    public void El_nombre_de_una_plantilla_deshecha_cambia_con_el_guion_que_la_deshace_y_con_el_destino()
+    {
+        var todas = PlantillaMigradaDePruebas.MigracionesDelEnsamblado();
+        var (destino, otro) = (todas[^2], todas[^3]);
+        var guion = PlantillaMigradaDePruebas.GuionParaDeshacerHasta(destino);
+
+        guion.Should().Contain("DELETE FROM \"__EFMigrationsHistory\"").And.Contain(todas[^1],
+            "es el guion real que deshace la última migración, no una cadena vacía");
+
+        var discriminador = PlantillaMigradaDePruebas.DiscriminadorDeDeshecha(destino, guion);
+        PlantillaMigradaDePruebas.DiscriminadorDeDeshecha(destino, guion).Should().Be(discriminador);
+        PlantillaMigradaDePruebas.DiscriminadorDeDeshecha(destino, guion + " ").Should().NotBe(discriminador);
+        PlantillaMigradaDePruebas.DiscriminadorDeDeshecha(otro, guion).Should().NotBe(discriminador);
+        PlantillaMigradaDePruebas.NombreDePlantilla(PlantillaMigradaDePruebas.ResumenVigente, "202612", discriminador)
+            .Length.Should().BeLessThanOrEqualTo(63, "PostgreSQL trunca los nombres más largos");
+    }
+
+    private static async Task<List<string>> HistorialAsync(string cadena)
+    {
+        await using var conexion = new NpgsqlConnection(cadena);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand(
+            "SELECT \"MigrationId\" FROM \"__EFMigrationsHistory\" ORDER BY \"MigrationId\" COLLATE \"C\"", conexion);
+        await using var lector = await comando.ExecuteReaderAsync();
+        var ids = new List<string>();
+        while (await lector.ReadAsync())
+            ids.Add(lector.GetString(0));
+        return ids;
+    }
+
+    [Fact]
     public async Task Una_provisional_abandonada_no_se_usa_nunca_y_la_sustituye_una_construccion_completa()
     {
         var plantilla = new PlantillaMigradaDePruebas(_discriminador, MigrarDeMentiraAsync);

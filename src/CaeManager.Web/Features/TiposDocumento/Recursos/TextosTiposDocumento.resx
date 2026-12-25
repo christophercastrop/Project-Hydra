@@ -322,7 +322,7 @@
     <value>Detecta automáticamente altas y bajas de personal comparando este documento (p. ej. ITA, RNT) contra los trabajadores activos de la empresa</value>
   </data>
   <data name="AyudaVerificacionIa" xml:space="preserve">
-    <value>Verifica por IA el tipo, fecha de emisión y firma del documento contra lo introducido al subirlo, con confidence score</value>
+    <value>La IA comprueba el tipo, la fecha de emisión y la firma del documento contra los datos introducidos al subirlo, e indica su grado de confianza.</value>
   </data>
   <data name="ToastErrorClientesFiltro" xml:space="preserve">
     <value>No pudimos cargar los Clientes del filtro. La lista de tipos sí se carga.</value>

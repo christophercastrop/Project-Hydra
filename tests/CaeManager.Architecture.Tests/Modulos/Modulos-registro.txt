@@ -192,9 +192,10 @@ excepcion Application.Dashboard.TarifasOperadorCae.ITarifasOperadorCaeContext   
 excepcion Application.Dashboard.TarifasOperadorCae.AutorizacionTarifasOperadorCae        = Facturacion provisional  # D-M1
 excepcion Application.Dashboard.TarifasOperadorCae.ObtenerTarifasOperadorCaeQuery        = Facturacion provisional  # D-M1
 excepcion Application.Dashboard.TarifasOperadorCae.ObtenerTarifasOperadorCaeQueryHandler = Facturacion provisional  # D-M1
-excepcion Application.Dashboard.TarifasOperadorCae.FijarTarifaOperadorCaeCommand         = Facturacion provisional  # D-M1
-excepcion Application.Dashboard.TarifasOperadorCae.FijarTarifaOperadorCaeCommandValidator = Facturacion provisional  # D-M1
-excepcion Application.Dashboard.TarifasOperadorCae.FijarTarifaOperadorCaeCommandHandler  = Facturacion provisional  # D-M1
+excepcion Application.Dashboard.TarifasOperadorCae.ConceptoDeTarifaOperadorCae           = Facturacion provisional  # D-M1
+excepcion Application.Dashboard.TarifasOperadorCae.FijarTarifasOperadorCaeCommand        = Facturacion provisional  # D-M1
+excepcion Application.Dashboard.TarifasOperadorCae.FijarTarifasOperadorCaeCommandValidator = Facturacion provisional  # D-M1
+excepcion Application.Dashboard.TarifasOperadorCae.FijarTarifasOperadorCaeCommandHandler = Facturacion provisional  # D-M1
 excepcion Application.Dashboard.TarifaOperadorCaeDto                                     = Facturacion provisional  # D-M1 (ValoracionOperadorCae.cs)
 excepcion Application.Dashboard.TramoDeVigencia                                          = Facturacion provisional  # D-M1 (ValoracionOperadorCae.cs)
 excepcion Application.Dashboard.VigenciaAsignacionOperacion                              = Facturacion provisional  # D-M1 (ValoracionOperadorCae.cs)

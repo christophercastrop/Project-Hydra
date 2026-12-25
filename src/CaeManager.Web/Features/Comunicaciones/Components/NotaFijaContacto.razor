@@ -213,7 +213,7 @@ else if (_errorCarga)
         {
             // La nota fija es contexto, no condición: sin ella, la conversación se sigue atendiendo. Si ya había una nota conocida
             // (la recién guardada, tras escribir) se conserva y se ofrece reintentar; borrarla dejaría la nota guardada sin verse.
-            Logger.LogError(ex, "Error al cargar la nota fija del contacto en la entidad {PropietarioId}.", PropietarioId);
+            Logger.LogError("Error al cargar la nota fija del contacto en la entidad {PropietarioId}. {Diagnostico}", PropietarioId, DiagnosticoExcepcion.Describir(ex));
             if (_cargada != clave || carga != _cargaVigente) return;
             _errorCarga = true;
         }
@@ -256,7 +256,7 @@ else if (_errorCarga)
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "No se pudo resolver el autor de la nota fija del contacto en la entidad {PropietarioId}.", PropietarioId);
+            Logger.LogWarning("No se pudo resolver el autor de la nota fija del contacto en la entidad {PropietarioId}. {Diagnostico}", PropietarioId, DiagnosticoExcepcion.Describir(ex));
             return TextosNotas["AutorDesconocido"].Value;
         }
     }
@@ -323,7 +323,7 @@ else if (_errorCarga)
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al guardar la nota fija del contacto {ContactoId}.", nota.ContactoId);
+            Logger.LogError("Error al guardar la nota fija del contacto {ContactoId}. {Diagnostico}", nota.ContactoId, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(Textos["ErrorGuardar"].Value, TonoToast.Error);
         }
         finally

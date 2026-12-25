@@ -374,6 +374,13 @@ public partial class EmpresaDetalle : CaeManager.Web.Components.PaginaInteractiv
         _sello = null;
         _cargandoAcceso = true;
         _errorAcceso = false;
+        // La nota interna es de una Empresa: ni el editor, ni un borrador, ni un guardado en curso pasan a otra.
+        _editorNotaVisible = false;
+        _guardandoNota = false;
+        _notaEnEdicion = string.Empty;
+        _borradorNotaTrasConflicto = null;
+        _mensajeErrorNota = null;
+        _errorCampoNota = null;
     }
 
     private DrawerGestionDocumento _drawerGestion = default!;
@@ -1212,8 +1219,8 @@ public partial class EmpresaDetalle : CaeManager.Web.Components.PaginaInteractiv
                 return;
             }
 
-            ToastService.Mostrar(Textos["ToastNotaInternaGuardada"], TonoToast.Exito);
             if (generacion != _generacion) return;
+            ToastService.Mostrar(Textos["ToastNotaInternaGuardada"], TonoToast.Exito);
             _editorNotaVisible = false;
 
             // La tarjeta enseña ya lo guardado aunque la relectura falle; la Version buena la trae la relectura.

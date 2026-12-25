@@ -53,7 +53,12 @@
        propiedad. En local no se bloquea, a propósito: un SDK distinto
        reescribe el lock y el cambio aparece en el diff; ese diff es el aviso.
        Actualizar dependencias sigue siendo el restore con reevaluación
-       forzada de arriba, en local y con el SDK de global.json. -->
+       forzada de arriba, en local y con el SDK de global.json.
+
+       Única excepción en CI: el paso «Analizar» de seguridad-codigo.yml pone
+       RestoreForceEvaluate=true, que reevalúa los locks en el runner. CodeQL
+       restaura los proyectos solo para leer sus tipos, y con el lock falla;
+       de ahí no sale ningún artefacto desplegable. -->
   <PropertyGroup Condition="'$(CI)' == 'true'">
     <RestoreLockedMode>true</RestoreLockedMode>
   </PropertyGroup>

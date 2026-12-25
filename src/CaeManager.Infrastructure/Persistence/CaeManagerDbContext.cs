@@ -487,6 +487,8 @@ public partial class CaeManagerDbContext(
     IQueryable<CaeManager.Domain.Inbound.EvidenciasInbound.VeredictoInbound> CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IVeredictosInboundQueryContext.VeredictosInbound => VeredictosInbound.AsNoTracking();
     // Traza y contador compartidos por el cotejo y el vínculo por CIF (B-07). El runtime solo tiene SELECT.
     public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.ConsultaCifInbound> ConsultasCifInbound => Set<CaeManager.Domain.Inbound.ContratosAcceso.ConsultaCifInbound>();
+    // Qué Tenant TCE dio de alta a un Trabajador del Tenant TEC. El runtime solo tiene SELECT.
+    public DbSet<CaeManager.Domain.Inbound.ConsentimientoLectura.AltaTrabajadorPorTce> AltasTrabajadorPorTce => Set<CaeManager.Domain.Inbound.ConsentimientoLectura.AltaTrabajadorPorTce>();
     // Control de acceso físico (AF-02): credencial de un Trabajador en el Tenant TCE, sin FK hacia el otro Tenant.
     public DbSet<CaeManager.Domain.Inbound.AccesoFisico.CredencialAcceso> CredencialesAcceso => Set<CaeManager.Domain.Inbound.AccesoFisico.CredencialAcceso>();
     // Control de acceso físico (AF-06): bitácora de solo inserción. Escriben en ella los comandos de entrada y salida de AF-06b.
@@ -954,6 +956,17 @@ public partial class CaeManagerDbContext(
         return true;
     }
 
+    /// <summary>La identidad única que ya consta en el Tenant propietario, por el nombre exacto del índice; <c>null</c> si es otro fallo.</summary>
+    private static IdentidadUnica? IdentidadQueChoca(DbUpdateException ex) =>
+        ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation } choque
+            ? choque.ConstraintName switch
+            {
+                "IX_Trabajadores_TenantId_Dni" => IdentidadUnica.DocumentoTrabajador,
+                "IX_Vehiculos_TenantId_NumeroPlaca" => IdentidadUnica.MatriculaVehiculo,
+                _ => null
+            }
+            : null;
+
     private async Task<int> GuardarTraduciendoAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken)
     {
         try
@@ -984,6 +997,12 @@ public partial class CaeManagerDbContext(
             // ni persistir la auditoría de cambios que la base rechazó.
             ConcurrenciaContexto.DescartarLoteFallido(this);
             throw razonSocial ? new DatoEmpresaDuplicadoException(valores, true, ex) : new CifEmpresaDuplicadoException(valores, ex);
+        }
+        catch (DbUpdateException ex) when (IdentidadQueChoca(ex) is { } identidad)
+        {
+            // Igual que con la Empresa: la escritura fallida y su auditoría no se reintentan en un guardado posterior.
+            ConcurrenciaContexto.DescartarLoteFallido(this);
+            throw new IdentidadDuplicadaException(identidad, ex);
         }
         catch (DbUpdateException ex) when (EsRechazoDelDiaDeLaBaseEnAjustes(ex))
         {

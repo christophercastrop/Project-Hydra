@@ -15,9 +15,10 @@ namespace CaeManager.Infrastructure.Seguridad.Incidentes;
 /// de encolar) y la alerta cae al segundo camino: <see cref="IAlertaOperativa"/> en nivel
 /// crítico (Sentry, que también llega a la guardia) y el log como error. La alerta operativa
 /// lleva el identificador del incidente y un motivo fijo. El log conserva el diagnóstico seguro
-/// del fallo. Si el proceso muere con alertas en la cola, los incidentes quedan en la base sin
-/// alerta (deuda anotada para el incremento 3:
-/// marca de alerta enviada y barrido al arrancar). El lector es <see cref="EnvioAlertasIncidenteSeguridadHostedService"/>.
+/// del fallo. En una parada ordenada se intenta una vez cada alerta que quede en la cola
+/// (<see cref="EnviarRestantesAsync"/>). Si el proceso muere sin ella, los incidentes quedan en la base
+/// sin alerta (deuda anotada para el incremento 3: marca de alerta enviada y barrido al arrancar). El
+/// lector es <see cref="EnvioAlertasIncidenteSeguridadHostedService"/>.
 /// </para>
 /// </summary>
 public sealed class ColaAlertasIncidenteSeguridad : IAlertaIncidenteSeguridad
@@ -112,6 +113,31 @@ public sealed class ColaAlertasIncidenteSeguridad : IAlertaIncidenteSeguridad
                     "Falló el intento {Intento} de alerta del incidente de seguridad {IncidenteId}; se reintenta. {Diagnostico}",
                     intento + 1, incidenteId, DiagnosticoExcepcion.Describir(ex));
                 await _esperar(EsperasEntreIntentos[intento], ct);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Para la parada, cuando el lector ya ha terminado: un intento por cada alerta que quede, y la
+    /// alerta operativa si no sale. No espera entre intentos ni pasa de <paramref name="plazo"/>.
+    /// </summary>
+    public async Task EnviarRestantesAsync(TimeSpan plazo)
+    {
+        using var limite = new CancellationTokenSource(plazo);
+        while (_cola.Reader.TryRead(out var incidenteId))
+        {
+            try
+            {
+                await _canal.EnviarAsync(incidenteId, limite.Token);
+                _logger.LogInformation("Alerta del incidente de seguridad {IncidenteId} enviada durante la parada.", incidenteId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(
+                    "La alerta del incidente de seguridad {IncidenteId} no salió durante la parada. {Diagnostico}",
+                    incidenteId, DiagnosticoExcepcion.Describir(ex));
+                _alertaOperativa.Emitir(
+                    MensajeOperativo(incidenteId, "la aplicación se paró sin poder enviar la alerta"), NivelAlertaOperativa.Critica);
             }
         }
     }

@@ -7,9 +7,13 @@
 @using CaeManager.Application.Auditoria.Queries
 @using CaeManager.Application.Common
 @using CaeManager.Application.Usuarios.Queries.ObtenerNombreCuenta
+@using CaeManager.Web.Features.Auditoria
+@using CaeManager.Web.Features.Auditoria.Recursos
 @using MediatR
+@using Microsoft.Extensions.Localization
 @inject IMediator Mediator
 @inject PuertaAccesoDatos PuertaAccesoDatos
+@inject IStringLocalizer<TextosAuditoria> TextosDeAuditoria
 
 @if (_cargando)
 {
@@ -34,12 +38,12 @@ else
         {
             <li class="workspace-historial-item" @key="registro.Id">
                 <Badge Tono="@(registro.Accion switch { "Creado" => TonoBadge.Exito, "Eliminado" => TonoBadge.Peligro, _ => TonoBadge.Advertencia })">
-                    @registro.Accion
+                    @(registro.PorClienteEmpresarial ? RotulosAuditoria.Accion(TextosDeAuditoria, registro.Accion) : registro.Accion)
                 </Badge>
                 <span class="workspace-historial-autor">
-                    <AvatarUsuario Nombre="@NombreUsuario(registro.UsuarioId)" Variante="@VarianteUsuario(registro.UsuarioId)"
+                    <AvatarUsuario Nombre="@NombreAutor(registro)" Variante="@VarianteAutor(registro)"
                                    Tamano="TamanoAvatarUsuario.Pequeno" UsarIniciales="true" />
-                    <span class="workspace-historial-usuario" title="@NombreUsuario(registro.UsuarioId)">@NombreUsuario(registro.UsuarioId)</span>
+                    <span class="workspace-historial-usuario" title="@NombreAutor(registro)">@NombreAutor(registro)</span>
                 </span>
                 <span class="workspace-historial-fecha">@registro.FechaUtc.EnHoraPeninsular().ToString("dd/MM/yyyy HH:mm")</span>
             </li>
@@ -107,6 +111,13 @@ else
             _cargando = false;
         }
     }
+
+    // Un cambio del Cliente empresarial no lo hizo el sistema, y la fila no dice qué persona fue.
+    private VarianteAvatarUsuario VarianteAutor(RegistroAuditoriaListaDto registro) =>
+        registro.PorClienteEmpresarial ? VarianteAvatarUsuario.Persona : VarianteUsuario(registro.UsuarioId);
+
+    private string NombreAutor(RegistroAuditoriaListaDto registro) =>
+        registro.PorClienteEmpresarial ? TextosDeAuditoria["AutorClienteEmpresarial"].Value : NombreUsuario(registro.UsuarioId);
 
     private VarianteAvatarUsuario VarianteUsuario(Guid? usuarioId) =>
         usuarioId is null ? VarianteAvatarUsuario.Sistema :
