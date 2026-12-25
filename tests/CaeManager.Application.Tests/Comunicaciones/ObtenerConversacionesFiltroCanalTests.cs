@@ -92,7 +92,7 @@ public class ObtenerConversacionesFiltroCanalTests
         correoConLaBusquedaDeWhatsApp.TotalElementos.Should().Be(0, "el canal no amplía lo que deja pasar otro filtro");
     }
 
-    /// <summary>Cada consulta con lo que cuenta en <see cref="EscenarioDeRecuentos"/>; ninguna cuenta cero, que saldría sin llegar al recuento.</summary>
+    /// <summary>Cada consulta con lo que cuenta en <see cref="EscenarioDeRecuentos"/>; ninguna cuenta cero, que saldría por «total == 0» sin probar <c>SoloRecuento</c>.</summary>
     public static TheoryData<ObtenerConversacionesQuery, int> ConsultasContadas => new()
     {
         { new ObtenerConversacionesQuery(), 4 },
@@ -159,6 +159,7 @@ public class ObtenerConversacionesFiltroCanalTests
             new SinTenant(), LecturaConVisibilidadPruebas.Sobre(comunicaciones));
         return (handler, comunicaciones);
     }
+
     private sealed class VisitasVacias : IVisitasQueryContext
     {
         public IQueryable<Visita> Visitas => new TestAsyncQueryable<Visita>(new List<Visita>().AsQueryable());
