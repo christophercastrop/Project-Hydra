@@ -146,6 +146,12 @@
     /// <summary>«Actualizar la ficha» del resultado «ya vinculado»: el padre recarga el contrato con su vínculo.</summary>
     [Parameter] public EventCallback OnActualizar { get; set; }
 
+    /// <summary>
+    /// Si quien abre el diálogo enseña «sin coincidencia» en su propia pantalla (la vista rápida), el diálogo se cierra y le pasa el CIF
+    /// cotejado. Sin él, el resultado se enseña dentro del diálogo.
+    /// </summary>
+    [Parameter] public EventCallback<string> OnSinCoincidencia { get; set; }
+
     private Fase _fase = Fase.Confirmar;
     private bool _enProgreso;
     private bool _preparando;
@@ -367,10 +373,19 @@
         {
             // También responde así un contrato que otra persona cerró o eliminó a la vez: antes de recomendar la invitación se relee.
             await OnFallo.InvokeAsync();
-            if (Cif == cifConfirmado)
-                _fase = Fase.SinCoincidencia;
-            else
+            if (Cif != cifConfirmado)
+            {
                 _cifDesactualizado = cifConfirmado;
+            }
+            else if (OnSinCoincidencia.HasDelegate)
+            {
+                await VisibleChanged.InvokeAsync(false);
+                await OnSinCoincidencia.InvokeAsync(cifConfirmado);
+            }
+            else
+            {
+                _fase = Fase.SinCoincidencia;
+            }
         }
         else if (error.Equals(VinculoTenantContratistaErrores.SinCoincidencia))
         {

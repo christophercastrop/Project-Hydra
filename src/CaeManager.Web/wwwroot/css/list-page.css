@@ -2400,6 +2400,16 @@
   margin: 0;
 }
 
+.inbound-sin-caja {
+  display: contents;
+}
+
+.inbound-paso-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 /* Pie de las tablas de la ficha del contrato: recuento y hora de lectura. */
 .lista-pie {
   display: flex;

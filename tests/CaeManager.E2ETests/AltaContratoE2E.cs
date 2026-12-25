@@ -54,7 +54,7 @@ internal static class AltaContratoE2E
 
     public static Task ContinuarAlContratoAsync(ILocator alta) => PulsarAsync(alta, "Continuar al contrato");
 
-    /// <summary>Rellena el segundo paso, acepta los requisitos sin tocarlos y da de alta el contrato. Devuelve el Centro elegido.</summary>
+    /// <summary>Rellena el segundo paso, acepta los requisitos sin tocarlos, da de alta el contrato y cierra su vista rápida. Devuelve el Centro elegido.</summary>
     public static async Task<string> TerminarAsync(ILocator alta, string centro, DateOnly inicio, DateOnly fin, string? nombre = null, string? notas = null)
     {
         // Con Centros de varios Clientes, el rótulo lleva detrás el nombre del Cliente.
@@ -74,7 +74,17 @@ internal static class AltaContratoE2E
         await PulsarAsync(alta, "Revisar requisitos");
         await PulsarAsync(alta, "Dar de alta contrato");
         await Expect(alta).ToBeHiddenAsync(new() { Timeout = EsperaMs });
+        await CerrarVistaRapidaAsync(alta.Page);
         return centroId;
+    }
+
+    /// <summary>Al dar de alta un solo contrato se abre su vista rápida, que tapa el final de las filas: se cierra para seguir en el listado.</summary>
+    private static async Task CerrarVistaRapidaAsync(IPage pagina)
+    {
+        var panel = pagina.GetByRole(AriaRole.Complementary, new() { Name = "Panel de contexto — Contrato de acceso", Exact = true });
+        await Expect(panel).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        await panel.GetByRole(AriaRole.Button, new() { Name = "Cerrar panel de contexto", Exact = true }).ClickAsync(new() { Timeout = EsperaMs });
+        await Expect(panel).ToBeHiddenAsync(new() { Timeout = EsperaMs });
     }
 
     /// <summary>Filas del listado con esa Empresa contratista y ese Centro; con <paramref name="estado"/>, solo las que están en él.</summary>
