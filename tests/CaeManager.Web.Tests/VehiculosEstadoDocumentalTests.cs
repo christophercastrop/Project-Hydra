@@ -12,6 +12,8 @@ using CaeManager.Application.Tenants.Queries.ObtenerPerfilVocabularioActual;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector;
 using CaeManager.Application.Vehiculos.Commands.CrearVehiculo;
+using CaeManager.Application.Vehiculos.Commands.RestaurarVehiculo;
+using CaeManager.Application.Vehiculos.Queries.ObtenerVehiculoRestaurable;
 using CaeManager.Application.Vehiculos.Queries.ObtenerVehiculos;
 using CaeManager.Application.Vehiculos.Queries.ObtenerVehiculosParaSelector;
 using CaeManager.Domain.Common;
@@ -67,6 +69,12 @@ public partial class VehiculosEstadoDocumentalTests : BunitContext
         /// <summary>Lo que devuelve la lectura del documento que abre el formulario de corrección.</summary>
         public DocumentoDetalleDto? Documento { get; set; }
 
+        public Result<Guid> Alta { get; init; } = Result.Exito(Guid.NewGuid());
+
+        /// <summary>El Vehículo eliminado que se ofrece restaurar cuando el alta se rechaza por la matrícula.</summary>
+        public VehiculoRestaurableDto? Restaurable { get; init; }
+        public Result Restauracion { get; init; } = Result.Exito();
+
         /// <summary>Con una sola Empresa y perfil Cliente Directo, el alta no pide elegir empleador.</summary>
         public bool AltaSinElegirEmpleador { get; init; }
 
@@ -85,7 +93,9 @@ public partial class VehiculosEstadoDocumentalTests : BunitContext
                 ObtenerVehiculosQuery q => Filtrar(q),
                 ObtenerAlcanceCeroQuery => false,
                 ObtenerCandidatosIncorporacionCarteraQuery => Result.Exito<IReadOnlyList<CandidatoIncorporacionCarteraDto>>([]),
-                CrearVehiculoCommand => Result.Exito(Guid.NewGuid()),
+                CrearVehiculoCommand => Alta,
+                ObtenerVehiculoRestaurableQuery => Restaurable!,
+                RestaurarVehiculoCommand => Restauracion,
                 // El formulario de corrección (DrawerGestionDocumento).
                 ObtenerDocumentoPorIdQuery => Documento!,
                 ObtenerTrabajadoresParaSelectorQuery => (IReadOnlyList<TrabajadorSelectorDto>)[],

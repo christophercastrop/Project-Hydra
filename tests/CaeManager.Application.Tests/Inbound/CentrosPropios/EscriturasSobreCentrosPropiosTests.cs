@@ -215,6 +215,33 @@ public class EscriturasSobreCentrosPropiosTests
         (await DarDeBajaAsync(via, _cliente.Id)).Eliminada.Should().BeTrue();
     }
 
+    // ---- Bajas de una Empresa con Vehículos
+
+    /// <summary>El Vehículo se confirma mientras la baja espera el candado: si mirase antes de tomarlo, no lo vería.</summary>
+    [Theory]
+    [MemberData(nameof(Bajas))]
+    public async Task Una_Empresa_con_Vehiculos_no_se_da_de_baja_por_ninguna_via(string via)
+    {
+        _alTomarElCandado = () => _repositorioEmpresas.IdsConVehiculos.Add(_cliente.Id);
+
+        var (eliminada, motivo) = await DarDeBajaAsync(via, _cliente.Id);
+
+        eliminada.Should().BeFalse();
+        motivo.Should().Contain("vehículos");
+        _cliente.EstaEliminado.Should().BeFalse();
+    }
+
+    [Theory]
+    [MemberData(nameof(BajasEnLote))]
+    public async Task En_un_lote_solo_se_conserva_la_Empresa_con_Vehiculos_y_se_dice_cual(string via)
+    {
+        _repositorioEmpresas.IdsConVehiculos.Add(_cliente.Id);
+
+        (await DarDeBajaAsync(via, _cliente.Id, null, _propia.Id)).Motivo.Should().Be("Conservas Jalón S.A.: tiene vehículos.");
+
+        (_propia.EstaEliminado, _cliente.EstaEliminado).Should().Be((true, false));
+    }
+
     // ---- Renombrar
 
     private Centro Sembrar(Empresa titular, string nombre, bool eliminado = false)
