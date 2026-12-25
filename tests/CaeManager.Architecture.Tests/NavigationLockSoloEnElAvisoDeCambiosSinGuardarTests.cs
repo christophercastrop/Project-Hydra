@@ -84,6 +84,7 @@ public class NavigationLockSoloEnElAvisoDeCambiosSinGuardarTests
         "src/CaeManager.Web/Features/Empresas/Components/EmpresaWorkspacePanel.razor",
         "src/CaeManager.Web/Features/Facturacion/Pages/FacturacionPorClienteEmpresarial.razor",
         "src/CaeManager.Web/Features/Importacion/Pages/Importacion.razor",
+        "src/CaeManager.Web/Features/Inbound/Validacion/Pages/ValidacionDocumento.razor",
         "src/CaeManager.Web/Features/IncorporacionCartera/Components/DialogoSolicitarIncorporacion.razor",
         "src/CaeManager.Web/Features/Plantillas/Pages/ConfigurarPlantilla.razor",
         "src/CaeManager.Web/Features/Proyectos/Pages/Proyectos.razor",

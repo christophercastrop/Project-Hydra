@@ -31,8 +31,12 @@ export function registrarAtajosValidacion(dotNetRef) {
         const enElementoInteractivo = activo && activo !== document.body && activo.matches?.(SELECTOR_INTERACTIVO);
         if ((tecla === ' ' || tecla === 'Enter') && enElementoInteractivo) return;
 
+        // Se mira al pulsar: cuando la pantalla reciba la tecla, el diálogo ya puede haberse cerrado con ella.
+        const nombre = tecla === ' ' ? 'Espacio'
+            : tecla === 'Escape' && hayDialogoModalAbierto() ? 'EscapeEnDialogo' : tecla;
+
         evento.preventDefault();
-        await dotNetRef.invokeMethodAsync('RecibirAtajo', tecla === ' ' ? 'Espacio' : tecla);
+        await dotNetRef.invokeMethodAsync('RecibirAtajo', nombre);
     };
 
     document.addEventListener('keydown', manejador);
