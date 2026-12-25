@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="CambiarSuscripcion" xml:space="preserve">
+    <value>Cambiar suscripción</value>
+  </data>
+  <data name="TituloCambio" xml:space="preserve">
+    <value>Cambiar suscripción de Stripe</value>
+  </data>
+  <data name="SuscripcionActual" xml:space="preserve">
+    <value>La suscripción actual de {0} es {1}.</value>
+  </data>
+  <data name="IdNuevaSuscripcion" xml:space="preserve">
+    <value>Identificador de la nueva suscripción de Stripe</value>
+  </data>
+  <data name="PistaNuevaSuscripcion" xml:space="preserve">
+    <value>Puedes copiar el identificador del panel de Stripe.</value>
+  </data>
+  <data name="IdNuevaSuscripcionInvalido" xml:space="preserve">
+    <value>Introduce un identificador de suscripción que empiece por sub_.</value>
+  </data>
+  <data name="RevisarCambio" xml:space="preserve">
+    <value>Revisar cambio</value>
+  </data>
+  <data name="Cancelar" xml:space="preserve">
+    <value>Cancelar</value>
+  </data>
+  <data name="TituloConfirmarCambio" xml:space="preserve">
+    <value>¿Cambiar la suscripción de Stripe?</value>
+  </data>
+  <data name="ConfirmarCambio" xml:space="preserve">
+    <value>En {0}, sustituirás la suscripción {1} por {2}. TALVEG guardará quién paga la nueva suscripción y aplicará el estado que indique Stripe. Si es «Solo lectura» o «Suspendida», {0} no podrá guardar cambios. Este cambio no cancela la suscripción anterior en Stripe.</value>
+  </data>
+  <data name="SuscripcionCambiada" xml:space="preserve">
+    <value>Has cambiado la suscripción de Stripe.</value>
+  </data>
+  <data name="SuscripcionYaVinculada" xml:space="preserve">
+    <value>Esta suscripción de Stripe ya está vinculada a otra organización. Revisa el identificador.</value>
+  </data>
+  <data name="ErrorCambio" xml:space="preserve">
+    <value>Vuelve a cargar la lista para comprobar qué suscripción está vinculada.</value>
+  </data>
+</root>

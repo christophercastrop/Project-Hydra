@@ -33,7 +33,7 @@ namespace CaeManager.Web.Features.Comercial.Pages;
 /// </para>
 ///
 /// <para>
-/// <b>Escrituras.</b> Vincular, resincronizar y, desde la decisión D-3, suspender
+/// <b>Escrituras.</b> Vincular, cambiar la suscripción, resincronizar y, desde la decisión D-3, suspender
 /// y reactivar, que es el plano de plataforma y no el comercial: la suspensión
 /// operativa por incidente o seguridad, y su columna va aparte de la del estado
 /// comercial. Todas pasan por <see cref="DialogoConfirmacion"/> con su efecto
@@ -97,14 +97,26 @@ public partial class EstadoComercial : CaeManager.Web.Components.PaginaIntegrabl
 
     private bool FormularioVincularVisible => _tenantAVincular is not null && !_confirmandoVincular;
 
+    private bool CambiaSuscripcion => _tenantAVincular?.StripeSubscriptionId is not null;
+
     private bool ConfirmacionVincularVisible => _tenantAVincular is not null && _confirmandoVincular;
 
-    private string MensajeConfirmacionVincular => _tenantAVincular is null
-        ? string.Empty
-        : $"Se vinculará {_stripeSubscriptionId.Trim()} a la organización {_tenantAVincular.Nombre}. TALVEG consultará esa " +
-          "suscripción en Stripe, guardará quién la paga según Stripe y aplicará el estado comercial que Stripe " +
-          $"devuelva: si es «Solo lectura» o «Suspendida», {_tenantAVincular.Nombre} dejará de poder escribir. " +
-          "Esta pantalla no ofrece desvincularla después.";
+    private string MensajeConfirmacionVincular
+    {
+        get
+        {
+            if (_tenantAVincular is not { } tenant) return string.Empty;
+
+            var nueva = _stripeSubscriptionId.Trim();
+            if (tenant.StripeSubscriptionId is { } actual)
+                return Comercial["ConfirmarCambio", tenant.Nombre, actual, nueva];
+
+            return $"Se vinculará {nueva} a la organización {tenant.Nombre}. TALVEG consultará esa " +
+                   "suscripción en Stripe, guardará quién la paga según Stripe y aplicará el estado comercial que Stripe " +
+                   $"devuelva: si es «Solo lectura» o «Suspendida», {tenant.Nombre} dejará de poder escribir. " +
+                   "Esta pantalla no ofrece desvincularla después.";
+        }
+    }
 
     private string MensajeConfirmacionActualizar => _tenantAActualizar is null
         ? string.Empty
@@ -123,13 +135,14 @@ public partial class EstadoComercial : CaeManager.Web.Components.PaginaIntegrabl
     /// lista —los del proveedor de pago, los de validación, los del gate— se
     /// enseña con el mensaje que trae, porque la pantalla no sabe decirlo mejor.
     /// </summary>
-    private static string MensajeDeError(Error error) => error.Codigo switch
+    private string MensajeDeError(Error error) => error.Codigo switch
     {
         "Comercial.SinUsuario" => "No pudimos identificarte. Vuelve a iniciar sesión.",
         "Comercial.NoAutorizado" => "No tienes autorización de plataforma sobre esa organización.",
         "Comercial.TenantNoEncontrado" => "No encontramos esa organización.",
         "Comercial.TenantPlataforma" => "La organización de plataforma no es beneficiaria de ninguna suscripción.",
         "Comercial.SinSuscripcionVinculada" => "Esta organización todavía no tiene ninguna suscripción de Stripe vinculada.",
+        "Comercial.SuscripcionYaVinculada" => Comercial["SuscripcionYaVinculada"],
         "Comercial.EstadoNoReconocido" =>
             "Stripe devolvió un estado de suscripción que no reconocemos. Revisa la suscripción directamente en Stripe.",
         _ => error.Mensaje,
@@ -275,6 +288,8 @@ public partial class EstadoComercial : CaeManager.Web.Components.PaginaIntegrabl
 
     private void CambiarIdSuscripcion(string valor)
     {
+        if (!FormularioVincularVisible || _vinculando) return;
+
         _stripeSubscriptionId = valor;
         _errorVincular = null;
     }
@@ -300,7 +315,9 @@ public partial class EstadoComercial : CaeManager.Web.Components.PaginaIntegrabl
 
         if (!_stripeSubscriptionId.Trim().StartsWith(PrefijoSuscripcionStripe, StringComparison.Ordinal))
         {
-            _errorVincular = "El identificador debe empezar por sub_. Cópialo del panel de Stripe.";
+            _errorVincular = CambiaSuscripcion
+                ? Comercial["IdNuevaSuscripcionInvalido"].Value
+                : "El identificador debe empezar por sub_. Cópialo del panel de Stripe.";
             return;
         }
 
@@ -318,7 +335,7 @@ public partial class EstadoComercial : CaeManager.Web.Components.PaginaIntegrabl
 
     private async Task VincularAsync()
     {
-        if (_tenantAVincular is not { } tenant || _vinculando) return;
+        if (_tenantAVincular is not { } tenant || !_confirmandoVincular || _vinculando) return;
 
         _vinculando = true;
         _errorVincular = null;
@@ -339,14 +356,18 @@ public partial class EstadoComercial : CaeManager.Web.Components.PaginaIntegrabl
 
             _tenantAVincular = null;
             _confirmandoVincular = false;
-            ToastService.Mostrar("Suscripción vinculada.", TonoToast.Exito);
+            ToastService.Mostrar(tenant.StripeSubscriptionId is null
+                ? "Suscripción vinculada."
+                : Comercial["SuscripcionCambiada"].Value, TonoToast.Exito);
         }
         catch (Exception ex)
         {
             if (_desechado) return;
 
             Logger.LogError("Error al vincular la suscripción de Stripe del tenant {TenantId}. {Diagnostico}", tenant.TenantId, DiagnosticoExcepcion.Describir(ex));
-            _errorVincular = "No pudimos completar la vinculación. Vuelve a cargar la lista para ver en qué estado quedó.";
+            _errorVincular = CambiaSuscripcion
+                ? Comercial["ErrorCambio"].Value
+                : "No pudimos completar la vinculación. Vuelve a cargar la lista para ver en qué estado quedó.";
             _confirmandoVincular = false;
             return;
         }
