@@ -33,6 +33,11 @@ namespace CaeManager.Infrastructure.Autorizacion;
 /// </list>
 ///
 /// <para>
+/// La primera Asignación es la única excepción al ámbito de Trabajadores, solo para crear, y no
+/// amplía lo que se ve: <see cref="FiltrarTrabajadoresParaAltaAsync"/>.
+/// </para>
+///
+/// <para>
 /// <b>Una sesión privilegiada de plataforma nunca tiene autoridad</b>, y se
 /// comprueba antes que el rol por el mismo motivo que en
 /// <c>AutorizacionEscrituraBehavior</c>: hoy su rol efectivo es <c>null</c> y
@@ -136,7 +141,9 @@ public class AutoridadAsignacionesService(
         var subcontratas = await alcanceDatos.ObtenerSubcontrataIdsParaGestionAsync(cancellationToken);
         if (subcontratas is not { Count: > 0 }) return autorizados;
 
-        // La primera alta se decide con las Asignaciones de todos los Centros del Tenant propietario.
+        // Se miran las Asignaciones de TODO el Tenant propietario, no las de los Centros visibles: con las visibles, un
+        // Trabajador activo en un Centro de otra cartera parecería libre y el alta lo traería a esta. La condición es
+        // la misma que da visibilidad en AlcanceDatosService.ObtenerTrabajadorIdsVisiblesAsync (FechaBaja null).
         var candidatos = trabajadoresDelTenant.Where(id => !enAmbito.Contains(id)).ToArray();
         var primerasAltas = await dbContext.Trabajadores
             .Where(t => candidatos.Contains(t.Id) && t.SubcontrataId != null && subcontratas.Contains(t.SubcontrataId.Value)

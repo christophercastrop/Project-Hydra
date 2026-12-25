@@ -183,6 +183,25 @@ public class PrimeraAsignacionBajoRlsTests : IAsyncLifetime
             .Select(a => a.CentroId).ToListAsync()).Should().Equal(_otroCentro);
     }
 
+    [Theory]
+    [InlineData(Roles.GestorCae, 2)]
+    [InlineData(Roles.CoordinadorCae, 0)]
+    [InlineData(Roles.Consulta, 0)]
+    [InlineData(Roles.Cliente, 0)]
+    [InlineData(Roles.ControlAcceso, 0)]
+    public async Task Solo_el_gestor_CAE_obtiene_la_primera_alta_y_nunca_sobre_trabajadores_ajenos(string rol, int admitidos)
+    {
+        var usuario = new CurrentUserServiceFalso(_gestor, rol, tenantOrigenId: _actual.TenantId);
+        var sesion = new SesionPrivilegiadaAusente();
+        var autoridad = new AutoridadAsignacionesService(
+            _runtime, usuario, new AlcanceDatosService(_runtime, usuario, _actual, sesion), sesion);
+        Guid[] todos = [_sinAsignacion, _conBaja, _conAltaEnOtroCentro, _deOtraSubcontrata, Guid.NewGuid()];
+
+        (await autoridad.FiltrarTrabajadoresParaAltaAsync(todos)).Should()
+            .BeEquivalentTo(admitidos == 0 ? Array.Empty<Guid>() : new[] { _sinAsignacion, _conBaja });
+        (await autoridad.FiltrarTrabajadoresConAutoridadAsync(todos)).Should().BeEmpty();
+    }
+
     private CrearAsignacionesCommandHandler Lote(ISerializacionAltasAcreditacionEmpresa serializacion) =>
         new(new AsignacionRepository(_runtime), _runtime, _autoridad, AltaAcreditacionesDePrueba.Con(_runtime),
             _runtime, serializacion, _alcance);

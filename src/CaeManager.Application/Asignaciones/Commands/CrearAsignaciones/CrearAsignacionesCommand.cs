@@ -78,6 +78,8 @@ public class CrearAsignacionesCommandHandler(
         var trabajadorIdsSolicitados = request.TrabajadorIds.Distinct().ToList();
         var centroIdsSolicitados = request.CentroIds.Distinct().ToList();
 
+        // Autoridad sobre cada trabajador, no solo existencia (auditoría
+        // Módulo 5, hallazgo crítico 6/9) — ver CrearAsignacionCommand.
         var trabajadorIdsValidos = await autoridad.FiltrarTrabajadoresParaAltaAsync(
             trabajadorIdsSolicitados, cancellationToken);
 

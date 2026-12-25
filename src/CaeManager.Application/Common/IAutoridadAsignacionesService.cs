@@ -56,8 +56,12 @@ public interface IAutoridadAsignacionesService
         IReadOnlyList<Guid> centroIds, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Indica si el actor tiene autoridad sobre las Asignaciones de un Trabajador
-    /// visible. La reapertura de una Asignación exige esta autoridad y la del Centro.
+    /// True si el actor tiene autoridad sobre las Asignaciones de <paramref name="trabajadorId"/>,
+    /// un Trabajador de su cartera — auditoría Módulo 5, hallazgo crítico 6/9. Que exista en el
+    /// Tenant no basta: asignarlo lo traería a la cartera del actor, con su DNI, su contacto y su
+    /// documentación médica. Reabrir una Asignación exige esta autoridad y la del Centro; el alta
+    /// nueva se rige por <see cref="FiltrarTrabajadoresParaAltaAsync"/>. Mismo criterio de "no
+    /// existe" vs. "no es tuyo" que <see cref="PuedeModificarAsignacionesDelCentroAsync"/>.
     /// </summary>
     Task<bool> PuedeModificarAsignacionesDelTrabajadorAsync(
         Guid trabajadorId, CancellationToken cancellationToken = default);
@@ -67,10 +71,13 @@ public interface IAutoridadAsignacionesService
         IReadOnlyList<Guid> trabajadorIds, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Para crear Asignaciones, el Gestor CAE también puede asignar por primera vez a un
-    /// Trabajador de una Subcontrata que gestiona si carece de Asignaciones activas.
-    /// Cada Centro de destino requiere su propia autorización. El Trabajador entra en
-    /// la cartera visible cuando se guarda el alta.
+    /// El subconjunto de <paramref name="trabajadorIds"/> al que el actor puede dar de alta en un
+    /// Centro: los de <see cref="FiltrarTrabajadoresConAutoridadAsync"/> y, solo para el Gestor CAE,
+    /// los de una Subcontrata que gestiona sin ninguna Asignación activa en todo el Tenant
+    /// propietario (decisión de Chris, 2026-12-25). Quien ya trabaja en un Centro de otra cartera
+    /// no entra. No autoriza el Centro de destino, que se comprueba aparte, ni cambia qué
+    /// Trabajadores ve el actor hasta que el alta se guarda. Se decide otra vez dentro del candado
+    /// de altas: entre medias otra persona pudo asignarlo.
     /// </summary>
     Task<IReadOnlyList<Guid>> FiltrarTrabajadoresParaAltaAsync(
         IReadOnlyList<Guid> trabajadorIds, CancellationToken cancellationToken = default) =>
