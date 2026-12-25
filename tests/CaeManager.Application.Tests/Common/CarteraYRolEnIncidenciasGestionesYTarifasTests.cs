@@ -95,6 +95,67 @@ public class CarteraYRolEnIncidenciasGestionesYTarifasTests
     }
 
     /// <summary>
+    /// El Centro eliminado no está en ninguna lista de cartera. Quien alcanza el Tenant entero sin acceso total (cartera
+    /// universal) sigue gestionando sus Incidencias, como antes de eliminarlo; una cartera acotada y un usuario de portal, no.
+    /// </summary>
+    [Theory]
+    [InlineData("editar", true, true, true)]
+    [InlineData("eliminar", true, true, true)]
+    [InlineData("eliminar-lote", true, true, true)]
+    [InlineData("marcar-resuelta", true, true, true)]
+    [InlineData("editar", false, true, false)]
+    [InlineData("eliminar", false, true, false)]
+    [InlineData("eliminar-lote", false, true, false)]
+    [InlineData("marcar-resuelta", false, true, false)]
+    [InlineData("editar", true, false, false)]
+    [InlineData("eliminar", true, false, false)]
+    [InlineData("eliminar-lote", true, false, false)]
+    [InlineData("marcar-resuelta", true, false, false)]
+    public async Task Las_incidencias_de_un_Centro_eliminado_las_gestiona_solo_quien_alcanza_el_Tenant_entero(
+        string operacion, bool tenantEntero, bool ladoDeGestion, bool permitido)
+    {
+        var incidencia = IncidenciaEn(Guid.NewGuid());
+        var repositorio = new IncidenciaRepositorioFalso();
+        repositorio.Incidencias.Add(incidencia);
+        var unitOfWork = new UnitOfWorkFalso();
+        var usuario = new CurrentUserServiceFalso(Guid.NewGuid());
+        var alcance = new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: false, centroIdsVisibles: [Guid.NewGuid()], centroIdsParaGestion: ladoDeGestion ? null : [],
+            ladoDeGestion: ladoDeGestion, alcanzaElTenantEntero: tenantEntero);
+
+        var hecho = operacion switch
+        {
+            "editar" => (await new EditarIncidenciaCommandHandler(repositorio, new TrabajadoresQueryContextFalso(), alcance, unitOfWork)
+                .Handle(new EditarIncidenciaCommand(incidencia.Id, null, default, default, Hoy, "Texto nuevo"), CancellationToken.None)).EsExitoso,
+            "eliminar" => (await new EliminarIncidenciaCommandHandler(repositorio, unitOfWork, usuario, alcance)
+                .Handle(new EliminarIncidenciaCommand(incidencia.Id), CancellationToken.None)).EsExitoso,
+            "eliminar-lote" => (await new EliminarIncidenciasCommandHandler(repositorio, unitOfWork, usuario, alcance)
+                .Handle(new EliminarIncidenciasCommand([incidencia.Id]), CancellationToken.None)).Valor.Eliminados == 1,
+            _ => (await new MarcarResueltaIncidenciaCommandHandler(repositorio, alcance, unitOfWork)
+                .Handle(new MarcarResueltaIncidenciaCommand(incidencia.Id, true), CancellationToken.None)).EsExitoso,
+        };
+
+        hecho.Should().Be(permitido);
+        var cambiada = incidencia.EstaEliminado || incidencia.Resuelta || incidencia.Descripcion == "Texto nuevo";
+        cambiada.Should().Be(permitido);
+    }
+
+    [Fact]
+    public async Task No_se_registran_incidencias_nuevas_en_un_Centro_eliminado()
+    {
+        var repositorio = new IncidenciaRepositorioFalso();
+        var handler = new CrearIncidenciaCommandHandler(
+            repositorio, new CentrosQueryContextFalso(), new TrabajadoresQueryContextFalso(),
+            new AlcanceDatosServiceFalso(), new UnitOfWorkFalso());
+
+        var resultado = await handler.Handle(
+            new CrearIncidenciaCommand(Guid.NewGuid(), null, default, default, Hoy, "Caída"), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Incidencia.CentroNoEncontrado");
+        repositorio.Incidencias.Should().BeEmpty();
+    }
+
+    /// <summary>
     /// Fuera de cartera con una Version obsoleta: «no existe», no un conflicto de concurrencia. La
     /// cartera va antes de ConcurrenciaOptimista para no confirmar que la Incidencia existe.
     /// </summary>
