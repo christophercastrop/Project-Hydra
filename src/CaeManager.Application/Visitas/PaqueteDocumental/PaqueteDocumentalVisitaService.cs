@@ -273,7 +273,8 @@ public class PaqueteDocumentalVisitaService(
             return null;
         }
 
-        var seleccion = ArmadoPaqueteDocumental.Seleccionar(candidatos, DiaDeNegocio.Hoy());
+        var seleccion = ArmadoPaqueteDocumental.Seleccionar(
+            await ConElPlazoDelCentroAsync(candidatos, centro.Id, cancellationToken), DiaDeNegocio.Hoy());
         var gruposAEnviar = seleccion.Enviar;
 
         if (seleccion.SoloVencidos.Count > 0)
@@ -334,6 +335,34 @@ public class PaqueteDocumentalVisitaService(
         return new PaqueteDocumentalZip(nombreZip, zipBytes, incluidos, centro.Nombre, visita.FechaInicio, visita.FechaFin);
     }
 
+
+    /// <summary>
+    /// Los candidatos con el vencimiento que rige en el Centro de la Visita (decisión de Chris, 2026-12-26): si ese Centro
+    /// exige renovar el Tipo antes, lo que ya venció para él no viaja, aunque el Documento siga vigente o valga en otro
+    /// Centro. La fecha la decide <see cref="ReglaBloqueoDeAcceso.VencimientoEfectivo"/>, la misma que el acceso y la ficha
+    /// de la Visita, sin la tolerancia: el paquete nunca lleva vencidos.
+    /// </summary>
+    private async Task<IReadOnlyList<ArmadoPaqueteDocumental.Candidato>> ConElPlazoDelCentroAsync(
+        IReadOnlyList<ArmadoPaqueteDocumental.Candidato> candidatos, Guid centroId, CancellationToken cancellationToken)
+    {
+        var periodicidades = await tiposDocumentoContext.TiposDocumentoCentros
+            .Where(tc => tc.CentroId == centroId && tc.PeriodicidadEspecialMeses != null)
+            .Select(tc => new { tc.TipoDocumentoId, tc.PeriodicidadEspecialMeses })
+            .ToDictionaryAsync(tc => tc.TipoDocumentoId, tc => tc.PeriodicidadEspecialMeses, cancellationToken);
+
+        return candidatos
+            .Select(c =>
+            {
+                if (!periodicidades.TryGetValue(c.TipoDocumentoId, out var meses))
+                    return c;
+
+                var documento = new DocumentoParaAcceso(VigenciaDocumento.Rehidratar(c.EstadoVigencia, c.FechaVencimiento), c.FechaEmision);
+                return ReglaBloqueoDeAcceso.VencimientoEfectivo(documento, meses) is { } vence
+                    ? c with { EstadoVigencia = EstadoVigenciaDocumento.VenceEnFecha, FechaVencimiento = vence }
+                    : c;
+            })
+            .ToList();
+    }
 
     /// <summary>
     /// La regla de selección (vigentes, uno por titular y tipo, el de emisión más reciente, nunca vencidos) y el armado del

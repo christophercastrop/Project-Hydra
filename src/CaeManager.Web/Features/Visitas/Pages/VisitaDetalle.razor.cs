@@ -434,11 +434,16 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
     // ---------------------------------------------------------------- Anillo
 
     /// <summary>
-    /// El anillo y el resumen cuentan la documentación del propio Trabajador hasta el último día
-    /// de la Visita, con la misma regla que el listado y su panel.
+    /// Un Trabajador está «listo» cuando toda la documentación que el Centro le exige está al
+    /// día. «Al día» es la regla de los porcentajes (<see cref="CumplimientoDocumental.EsConforme(EstadoDocumento)"/>:
+    /// Próximo y Urgente cuentan, Sin confirmar no) más «En tolerancia» (decisión del 2026-10-03), un
+    /// estado que <see cref="ObtenerDocumentacionVisitaQuery"/> no devuelve hoy: no lee la tolerancia del
+    /// Centro, y un documento vencido dentro de ella llega como «Vencido». Cuenta solo la
+    /// documentación del propio Trabajador, como el anillo del mockup.
     /// </summary>
     public static bool EstaListo(SeccionDocumentacionDto documentacion) =>
-        DocumentacionExigidaEnVisita.EstaListo(documentacion);
+        documentacion.Documentos.All(d =>
+            CumplimientoDocumental.EsConforme(d.Estado) || d.Estado is EstadoDocumento.EnTolerancia);
 
     private void QuitarFiltrosEstados() => _estadosMarcados = new HashSet<string>();
 

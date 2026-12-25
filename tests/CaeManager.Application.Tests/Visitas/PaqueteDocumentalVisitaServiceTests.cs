@@ -835,6 +835,40 @@ public class PaqueteDocumentalVisitaServiceTests
     }
 
     [Fact]
+    public async Task Manda_el_plazo_del_Centro_de_la_Visita_y_no_el_de_otro_Centro()
+    {
+        var otroCentro = Guid.NewGuid();
+        _tipos.ListaTiposDocumentoCentros.AddRange([
+            new TipoDocumentoCentro(_reconocimiento.Id, _centro.Id, incluido: true, periodicidadEspecialMeses: 6),
+            new TipoDocumentoCentro(_epi.Id, otroCentro, incluido: true, periodicidadEspecialMeses: 1)
+        ]);
+        DocumentoDeTrabajador(_ana, _reconocimiento, Hoy.AddDays(-240), VigenciaDocumento.VenceEl(Hoy.AddDays(125)), "vencido-en-el-centro");
+        DocumentoDeTrabajador(_luis, _reconocimiento, Hoy.AddDays(-30), VigenciaDocumento.VenceEl(Hoy.AddDays(335)), "dentro-del-plazo");
+        DocumentoDeTrabajador(_ana, _epi, Hoy.AddDays(-240), VigenciaDocumento.VenceEl(Hoy.AddDays(125)), "plazo-de-otro-centro");
+
+        await GenerarAsync();
+
+        LeerZip().Values.Should().BeEquivalentTo("dentro-del-plazo", "plazo-de-otro-centro");
+        _logger.Entradas.Should().Contain(e => e.Mensaje.Contains("solo existen copias vencidas") && e.Mensaje.Contains(_ana.Id.ToString()));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_plazo_del_Centro_vence_lo_sin_confirmar_pero_no_lo_que_no_caduca(bool noCaduca)
+    {
+        _tipos.ListaTiposDocumentoCentros.Add(
+            new TipoDocumentoCentro(_formacion.Id, _centro.Id, incluido: true, periodicidadEspecialMeses: 6));
+        DocumentoDeTrabajador(_ana, _epi, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "epi");
+        DocumentoDeTrabajador(_ana, _formacion, Hoy.AddDays(-240),
+            noCaduca ? VigenciaDocumento.NoCaduca : VigenciaDocumento.SinConfirmar, "formacion");
+
+        await GenerarAsync();
+
+        LeerZip().Values.Should().BeEquivalentTo(noCaduca ? ["epi", "formacion"] : new[] { "epi" });
+    }
+
+    [Fact]
     public async Task El_adjunto_lleva_un_seguro_por_Empresa_del_Centro_y_por_Subcontrata_con_asistentes()
     {
         var montajes = new Empresa("Montajes Demo SL");

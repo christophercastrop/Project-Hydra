@@ -16,7 +16,8 @@ namespace CaeManager.Application.Visitas.PaqueteDocumental;
 /// <para>
 /// El zip sale hacia el Cliente empresarial, así que solo lleva documentos
 /// <b>vigentes</b> y <b>uno por titular y tipo</b> (el de emisión más reciente): ni vencidos
-/// ni copias repetidas. Un tipo del que solo hay copias vencidas no se envía y
+/// ni copias repetidas. «Vencido» es para el Centro de la Visita: si exige renovar un tipo
+/// antes, manda su plazo. Un tipo del que solo hay copias vencidas no se envía y
 /// queda registrado en el log. Detalle en <c>PaqueteDocumentalVisitaService</c>.
 /// </para>
 /// </summary>

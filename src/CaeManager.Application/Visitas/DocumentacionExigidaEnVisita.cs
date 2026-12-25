@@ -96,21 +96,11 @@ public sealed class DocumentacionExigidaEnVisita
         ConstruirSeccion(_porTrabajador[trabajadorId], Aplicables(centro, contratacion), trabajadorId, fechaFin);
 
     /// <summary>
-    /// La marca de documentación completa hoy exige que todas las secciones estén en estado Vigente.
-    /// Lo confirmado como que no caduca no aparece en la sección.
+    /// «En regla hoy» en el listado de Visitas y en su panel: nada que señalar en la sección. Es más estricto que «al día» en un
+    /// porcentaje (<see cref="CumplimientoDocumental.EsConforme(EstadoDocumento)"/>): Próximo y Urgente no bastan para preparar
+    /// una Visita, y Sin confirmar tampoco. Lo confirmado como que no caduca no aparece en la sección.
     /// </summary>
     public static bool EnRegla(SeccionDocumentacionDto seccion) => seccion.PeorEstado == EstadoDocumento.Vigente;
-
-    /// <summary>
-    /// En el listado, su panel y Visita 360, un Trabajador está listo si tiene la documentación al día y
-    /// los requisitos del Centro quedan cubiertos hasta el último día de la Visita, incluido.
-    /// «Por vencer» cuenta si llega a ese día. «Sin confirmar» queda pendiente.
-    /// </summary>
-    public static bool EstaListo(SeccionDocumentacionDto seccion) =>
-        seccion.Documentos.Count == 0
-            ? EnRegla(seccion)
-            : seccion.Documentos.All(d => d.Cobertura == CoberturaDeVisita.Cubierto
-                && (CumplimientoDocumental.EsConforme(d.Estado) || d.Estado == EstadoDocumento.EnTolerancia));
 
     /// <summary>
     /// Qué Tipos entran en absoluto, incluidos los que ya tienen Documento y no solo los obligatorios: todos, salvo los que el

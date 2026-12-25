@@ -441,7 +441,7 @@ public class ObtenerVisitasQueryHandler(ICentrosQueryContext centrosContext, ICo
                     .Select(t => t.NombreCompleto)
                     .ToList(),
                 DocumentacionGestionadaEnUtc: p.DocumentacionGestionadaEnUtc,
-                TrabajadoresListos: seccionesTrabajadores.Count(DocumentacionExigidaEnVisita.EstaListo),
+                TrabajadoresListos: seccionesTrabajadores.Count(DocumentacionExigidaEnVisita.EnRegla),
                 PeorEstadoDocumental: estados.OrderBy(SeveridadEstadoDocumento.Rango).First(),
                 HoraEstimadaAcceso: p.HoraEstimadaAcceso);
         }).ToList();
