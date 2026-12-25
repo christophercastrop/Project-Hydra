@@ -250,7 +250,7 @@ contrato "el job temprano ejecuta la guarda de orden contra HEAD antes de instal
 contrato "el job temprano ejecuta la guarda del modelo contra HEAD antes de instalar .NET" 1 "$(grep -cF 'python3 scripts/verificar-modelo-migracion.py "$base" HEAD' <<< "$pasos_tempranos" || true)"
 contrato "la guarda temprana corre en la PR y en la cola" 1 "$(grep -FA1 -- "      - name: Comprobar el orden de las migraciones (temprano)" <<< "$pasos_tempranos" | grep -cxF "        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'" || true)"
 contrato "en la cola la guarda temprana compara con lo que va delante (base_sha)" 1 "$(grep -cF 'BASE_COLA: ${{ github.event.merge_group.base_sha }}' <<< "$pasos_tempranos" || true)"
-for par in "R_BORDE: \${{ needs.borde-caddy.result }}" "R_INTEGRACION: \${{ needs.tests-integracion.result }}" "R_E2E: \${{ needs.e2e-tests.result }}" "R_ALCANCE: \${{ needs.alcance.result }}" "ALCANCE_INTEGRACION: \${{ needs.alcance.outputs.integracion }}" "ALCANCE_E2E: \${{ needs.alcance.outputs.e2e }}" "EVENTO: \${{ github.event_name }}"; do
+for par in "R_COMPILACION: \${{ needs.compilacion-y-unitarios.result }}" "R_FORMATO: \${{ needs.formato.result }}" "R_EXTENSION: \${{ needs.extension-arneses.result }}" "R_BORDE: \${{ needs.borde-caddy.result }}" "R_INTEGRACION: \${{ needs.tests-integracion.result }}" "R_E2E: \${{ needs.e2e-tests.result }}" "R_ALCANCE: \${{ needs.alcance.result }}" "ALCANCE_INTEGRACION: \${{ needs.alcance.outputs.integracion }}" "ALCANCE_E2E: \${{ needs.alcance.outputs.e2e }}" "EVENTO: \${{ github.event_name }}"; do
   contrato "el paso recibe $par" 1 "$([[ "$(cuenta "          $par")" -ge 1 ]] && echo 1 || echo 0)"
 done
 for salida in integracion e2e carga; do
@@ -259,7 +259,7 @@ done
 contrato "los tres jobs pesados dependen de alcance y de la compilación compartida" 3 "$(grep -cE '^    needs: \[alcance, compilacion-compartida\]$' <<< "$yml" || true)"
 contrato "los tres jobs pesados descargan el artefacto por la salida de la compilación, no por su propio run_attempt, en sus dos intentos" 6 "$(cuenta '          name: ${{ needs.compilacion-compartida.outputs.artefacto }}')"
 
-# Agregador de los bloques de E2E: conserva el nombre del check obligatorio.
+# Agregador de los bloques de E2E. No es obligatorio en main: lo exige «Build, format y tests».
 e2e_agregador="$(sed -n '/^  e2e-tests:$/,/^    steps:$/p' <<< "$yml")"
 contrato "un único job se llama «Tests E2E (Playwright)»" 1 "$(grep -cE '^    name: Tests E2E \(Playwright\)$' <<< "$yml" || true)"
 contrato "ese nombre es el del job e2e-tests" 1 "$(grep -cE '^    name: Tests E2E \(Playwright\)$' <<< "$e2e_agregador" || true)"
