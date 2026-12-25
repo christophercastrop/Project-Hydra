@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Dashboard.Queries;
 using CaeManager.Application.Incidencias.Queries.ObtenerIncidenciaPorId;
 using CaeManager.Application.Incidencias.Queries.ObtenerIncidencias;
+using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Incidencias;
@@ -64,6 +65,7 @@ public class IncidenciasDeCentroEliminadoBajoRuntimeTests : IAsyncLifetime
             var cliente = Empresa.CrearComoCliente("Cliente empresarial A", "B10380186", false, null, null);
             var propia = new Empresa("Empresa propia", "B10380194");
             contexto.Empresas.AddRange(cliente, propia);
+            await contexto.SaveChangesAsync();
 
             void Cuenta(Guid id, string rol, Guid? clienteId = null)
             {
