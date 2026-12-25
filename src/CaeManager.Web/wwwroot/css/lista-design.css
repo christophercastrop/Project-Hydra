@@ -191,6 +191,11 @@
 @media (max-width: 900px) {
     .lista-design.lista-design .tarjeta-listado-contenido { overflow-x: auto; }
     .lista-design.lista-design .tarjeta-listado-contenido > * { min-width: 860px; }
+    /* Los 860 px son para las columnas: un listado vacío, con error o cargando no las tiene, y su texto quedaba fuera de la pantalla. */
+    .lista-design.lista-design .tarjeta-listado-contenido > .estado-vacio,
+    .lista-design.lista-design .tarjeta-listado-contenido > .esqueleto-lista,
+    .lista-design.lista-design .tarjeta-listado-contenido > .esqueleto,
+    .lista-design.lista-design .tarjeta-listado-contenido > .esqueleto-anuncio { min-width: 0; }
 }
 
 /* Pastilla de detecciones: «N altas/bajas ›» en ámbar, como la columna Detecciones de la maqueta */
