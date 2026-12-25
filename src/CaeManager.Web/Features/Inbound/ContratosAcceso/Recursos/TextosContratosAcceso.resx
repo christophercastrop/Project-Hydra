@@ -1187,7 +1187,7 @@
     <value>Nueva, serie {0}</value>
   </data>
   <data name="CredEmitirNotaCarne" xml:space="preserve">
-    <value>El carné incluye el nombre, los Centros y el código QR. También muestra la empresa y el puesto cuando constan. Nunca datos médicos.</value>
+    <value>El carné incluye el nombre de la persona, el de tu empresa, los Centros con la fecha hasta la que vale en cada uno y el código QR. También muestra la empresa y el puesto de la persona cuando constan. Nunca su documento de identidad ni datos médicos.</value>
   </data>
   <data name="CredEmitirNotaDescarga" xml:space="preserve">
     <value>TALVEG no envía el carné al Trabajador: lo gestiona {0} en «Carnés de mis trabajadores».</value>

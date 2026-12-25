@@ -1187,7 +1187,7 @@
     <value>Nova, sèrie {0}</value>
   </data>
   <data name="CredEmitirNotaCarne" xml:space="preserve">
-    <value>El carnet inclou el nom, els Centres i el codi QR. També mostra l'empresa i el lloc de treball quan consten. Mai dades mèdiques.</value>
+    <value>El carnet inclou el nom de la persona, el de la teva empresa, els Centres amb la data fins a la qual val a cadascun i el codi QR. També mostra l'empresa i el lloc de treball de la persona quan consten. Mai el seu document d'identitat ni dades mèdiques.</value>
   </data>
   <data name="CredEmitirNotaDescarga" xml:space="preserve">
     <value>TALVEG no envia el carnet al Treballador: el gestiona {0} a «Carnets dels meus treballadors».</value>

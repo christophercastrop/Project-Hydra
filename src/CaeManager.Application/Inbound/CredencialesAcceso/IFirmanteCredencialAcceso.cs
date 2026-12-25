@@ -2,7 +2,12 @@ namespace CaeManager.Application.Inbound.CredencialesAcceso;
 
 /// <summary>
 /// Firma y verifica el token (QR) de la credencial de acceso físico de Inbound (AF-03, decisión D-8). Asimétrica a
-/// propósito: el lector sin conexión verifica con la clave pública y no puede fabricar credenciales.
+/// propósito: quien solo tiene la clave pública verifica y no puede fabricar credenciales.
+///
+/// Firma y fecha máxima no bastan para dejar entrar. La fecha llega hasta el fin del contrato, con un máximo de un año
+/// (DECISION_LOG 2026-12-24, punto 1), y lo que corta antes (revocación, serie, contrato, participación, asignación, Centro o
+/// documento de identidad) solo lo sabe el servidor. Un lector sin conexión, que hoy no existe, no puede fiarse solo de la
+/// fecha del código: necesita su propia regla estricta.
 ///
 /// Formato <c>v1.kid.credencialId.serie.centros.firma</c>: <c>centros</c> es una lista separada por comas de
 /// <c>centroId:fechaMáxima</c> (<c>yyyyMMdd</c>) y la firma es ECDSA P-256 con SHA-256 en formato r‖s (IEEE P1363, el
@@ -17,15 +22,15 @@ namespace CaeManager.Application.Inbound.CredencialesAcceso;
 public interface IFirmanteCredencialAcceso
 {
     /// <summary>
-    /// Un token por cada grupo de hasta <c>MaxCentrosPorToken</c> Centros; si caben todos, uno solo; por encima del tope,
-    /// un token por Centro (D-8).
+    /// Un token por cada grupo de hasta <c>MaxCentrosPorToken</c> Centros, tres como mucho; si caben todos, uno solo; por
+    /// encima del tope, un token por Centro (D-8).
     /// </summary>
     IReadOnlyList<string> Firmar(CredencialParaFirmar credencial);
 
     /// <summary>La credencial si la firma es válida con una clave vigente (activa o anterior); <c>null</c> en otro caso.</summary>
     CredencialVerificada? Verificar(string? token);
 
-    /// <summary>Claves públicas con las que verificar hoy (SPKI en base64), para la instantánea de AF-12.</summary>
+    /// <summary>Claves públicas con las que verificar hoy (SPKI en base64), para la instantánea de AF-12. Verificar no es autorizar.</summary>
     IReadOnlyList<ClavePublicaCredencial> ClavesPublicasVigentes();
 }
 
@@ -91,7 +96,8 @@ public sealed record CredencialVerificada(
 {
     /// <summary>
     /// <c>true</c> solo si la serie es la vigente de la credencial y el token cubre ese Centro con una fecha máxima que
-    /// no ha vencido. Una serie distinta (antigua o inventada) o un Centro ausente nunca se admiten.
+    /// no ha vencido. Una serie distinta (antigua o inventada) o un Centro ausente nunca se admiten. Es condición necesaria,
+    /// no suficiente: la fecha máxima puede quedar a un año, y quien llama comprueba además la credencial y la aptitud de hoy.
     /// </summary>
     public bool Admite(Guid centroId, DateOnly hoy, int serieVigente) =>
         Serie == serieVigente
