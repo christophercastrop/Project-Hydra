@@ -593,7 +593,8 @@ public partial class UsuariosGen2Tests : BunitContext
             if (CarterasVivas.Any(c => c.Cartera.AsignacionOperacionId == asignacionOperacionId && c.Cartera.EsPrincipal))
                 return Task.FromResult(false);
             var i = CarterasVivas.FindIndex(c => c.OperadorTenantId == operadorTenantId
-                                                 && c.Cartera.AsignacionOperacionId == asignacionOperacionId && c.Cartera.UsuarioId == usuarioId);
+                                                 && c.Cartera.AsignacionOperacionId == asignacionOperacionId && c.Cartera.UsuarioId == usuarioId
+                                                 && c.Cartera.VigenciaHasta is null);
             if (i < 0) return Task.FromResult(false);
             Marcar(i, true);
             return Task.FromResult(true);
@@ -607,6 +608,8 @@ public partial class UsuariosGen2Tests : BunitContext
             if (CarterasVivas.Any(c => c.Cartera.AsignacionOperacionId == asignacionOperacionId && c.Cartera.EsPrincipal))
                 return Task.FromResult(ResultadoRelevoPrincipal.SinRelevo);
             var i = CarterasVivas.FindIndex(c => c.Cartera.AsignacionOperacionId == asignacionOperacionId && c.Cartera.UsuarioId == coordinadorUsuarioId);
+            if (i >= 0 && CarterasVivas[i].Cartera.VigenciaHasta is not null)
+                return Task.FromResult(ResultadoRelevoPrincipal.SinRelevo); // como el catálogo real: no se marca ni se alarga
             if (i >= 0)
             {
                 Marcar(i, true);
@@ -1791,6 +1794,48 @@ public partial class UsuariosGen2Tests : BunitContext
                 "la acción no desaparece sin explicación");
         ResponsableDe(cut, BeneficiarioNorte).QuerySelectorAll("button").Should().BeEmpty("control: Ander ya es el principal");
         ResponsableDe(cut, BeneficiarioNorte).QuerySelector("[data-motivo]").Should().BeNull("quien ya es principal no tiene nada que explicar");
+    }
+
+    private void PonerFechaDeFin(Guid operacion, Guid usuario)
+    {
+        var i = _catalogo.CarterasVivas.FindIndex(c => c.Cartera.AsignacionOperacionId == operacion && c.Cartera.UsuarioId == usuario);
+        _catalogo.CarterasVivas[i] = (TenantDelArnes, _catalogo.CarterasVivas[i].Cartera with
+        {
+            VigenciaHasta = new DateTime(2099, 1, 15, 12, 0, 0, DateTimeKind.Utc),
+        });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_apoyo_con_fecha_de_fin_no_se_ofrece_como_principal_y_el_dialogo_dice_por_que(bool conPrincipal)
+    {
+        SembrarPrincipalYApoyo(principalDeSur: conPrincipal);
+        PonerFechaDeFin(OperacionSur, AnderId);
+        var cut = Renderizar();
+
+        await PulsarEnMenuAsync(cut, "a.beitia@talveg.es", "Asignar empresas");
+        cut.WaitForAssertion(() => cut.FindAll("[role=dialog] .responsable-empresa").Should().HaveCount(2));
+
+        var sur = ResponsableDe(cut, BeneficiarioSur);
+        sur.QuerySelectorAll("button").Should().BeEmpty("el comando lo denegaría");
+        sur.QuerySelector("[data-motivo=fecha-de-fin]")!.TextContent.Trim().Should().Be(
+            "No se puede designar: su acceso tiene fecha de fin. Retírale la empresa y vuelve a asignársela sin fecha de fin.");
+    }
+
+    [Fact]
+    public async Task Un_principal_que_ya_tenia_fecha_de_fin_se_muestra_con_la_fecha_y_como_repararlo()
+    {
+        SembrarPrincipalYApoyo();
+        PonerFechaDeFin(OperacionNorte, AnderId);
+        var cut = Renderizar();
+
+        await PulsarEnMenuAsync(cut, "a.beitia@talveg.es", "Asignar empresas");
+        cut.WaitForAssertion(() => cut.FindAll("[role=dialog] .responsable-empresa").Should().HaveCount(2));
+
+        var norte = ResponsableDe(cut, BeneficiarioNorte);
+        norte.QuerySelector("strong")!.TextContent.Trim().Should().Be("Gestor CAE principal");
+        norte.QuerySelector("[data-motivo=principal-con-fecha-de-fin]")!.TextContent.Should().Contain("/01/2099");
     }
 
     [Fact]

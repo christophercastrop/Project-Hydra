@@ -1811,7 +1811,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
     private Guid? _designandoPrincipalEn;
 
     /// <summary>Lo que se pinta junto a una empresa que la persona ya tiene en su cartera.</summary>
-    private sealed record ResponsableEmpresa(string Rotulo, string? DeOtraPersona, bool SePuedeDesignar, string? MotivoSinDesignar = null);
+    private sealed record ResponsableEmpresa(string Rotulo, string? DeOtraPersona, bool SePuedeDesignar, string? MotivoSinDesignar = null, string? ClaveMotivo = null);
 
     private static bool TieneCartera(CarterasDeOperacion operacion, Guid usuarioId) =>
         operacion.Principal?.UsuarioId == usuarioId || operacion.Apoyos.Any(a => a.UsuarioId == usuarioId);
@@ -1832,7 +1832,14 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
             return null;
 
         if (operacion.Principal is { } principal && principal.UsuarioId == usuario.Id)
-            return new(RotuloPrincipal(principal), null, SePuedeDesignar: false);
+        {
+            // Una marca anterior a la regla de «sin fecha de fin»: no se corrige sola, se dice cómo repararla.
+            return principal.VigenciaHasta is { } fin
+                ? new(RotuloPrincipal(principal), null, SePuedeDesignar: false,
+                    MotivoSinDesignar: TextosUsuarios["PrincipalConFechaDeFin", VigenciaDeApoyo.UltimoDia(fin)].Value,
+                    ClaveMotivo: "principal-con-fecha-de-fin")
+                : new(RotuloPrincipal(principal), null, SePuedeDesignar: false);
+        }
 
         var apoyo = operacion.Apoyos.First(a => a.UsuarioId == usuario.Id);
         var rotulo = apoyo.VigenciaHasta is { } hasta
@@ -1845,11 +1852,15 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
         // D3, R1: sin principal y con Outbound cerrado, DesignarGestorCaePrincipalCommand lo deniega;
         // la acción no se ofrece y la fila dice por qué (la regla la calcula ObtenerPersonasConCarteraQuery;
         // quien está de baja no tiene motivo de Outbound que explicar: ahí la acción no cabe por otra razón).
-        var motivo = usuario.Activo && !operacion.SePuedeDesignarPorOutbound
-            ? TextosUsuarios["PrincipalMotivoSinDesignarOutboundCerrado"].Value
-            : null;
+        // Un acceso con fecha de fin tampoco puede ser el principal (decisión de Chris del 2026-12-25).
+        var (clave, motivo) = !usuario.Activo ? (null, null)
+            : apoyo.VigenciaHasta is not null
+                ? ("fecha-de-fin", TextosUsuarios["PrincipalMotivoSinDesignarFechaDeFin"].Value)
+            : !operacion.SePuedeDesignarPorOutbound
+                ? ("outbound-cerrado", TextosUsuarios["PrincipalMotivoSinDesignarOutboundCerrado"].Value)
+            : ((string?)null, (string?)null);
         return new(rotulo, TextosUsuarios["PrincipalJuntoAlRotulo", deOtra].Value,
-            SePuedeDesignar: usuario.Activo && operacion.SePuedeDesignarPorOutbound, MotivoSinDesignar: motivo);
+            SePuedeDesignar: usuario.Activo && motivo is null, MotivoSinDesignar: motivo, ClaveMotivo: clave);
     }
 
     /// <summary>

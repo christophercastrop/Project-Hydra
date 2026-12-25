@@ -42,6 +42,19 @@ public static class EscaladoDePrincipalDeCartera
     public static readonly IReadOnlyList<string> Niveles = [CoordinadorCae, DireccionCae, Administrador];
 
     /// <summary>
+    /// Si <paramref name="usuarioId"/> tiene cartera viva en una operación y toda ella con fecha de fin:
+    /// entonces no puede ser su principal (decisión de Chris del 2026-12-25). La misma regla para «Asumir»
+    /// (<c>AsumirPrincipalDeOperacionCommand</c>) y para la alerta que lo ofrece
+    /// (<c>ObtenerOperacionesSinPrincipalQuery</c>).
+    /// </summary>
+    public static bool SoloTieneAccesoConFechaDeFin(
+        IEnumerable<CarteraVivaDeOperacion> carterasDeLaOperacion, Guid usuarioId)
+    {
+        var suyas = carterasDeLaOperacion.Where(c => c.UsuarioId == usuarioId).ToList();
+        return suyas.Count > 0 && suyas.All(c => c.VigenciaHasta is not null);
+    }
+
+    /// <summary>
     /// La única cuenta activa del primer nivel que tiene alguna; <c>null</c> si no hay nadie en
     /// ningún nivel o si ese nivel tiene varias. <paramref name="excluidoUsuarioId"/> es quien
     /// deja la operación sin principal: no se le devuelve la marca que acaba de soltar.

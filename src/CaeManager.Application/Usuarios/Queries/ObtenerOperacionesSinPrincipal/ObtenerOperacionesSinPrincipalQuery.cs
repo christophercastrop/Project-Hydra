@@ -32,20 +32,23 @@ public enum SituacionDePrincipal
 /// beneficiario o para el Tenant de origen del Operador CAE externo (R1, DECISION_LOG 2026-11-20,
 /// punto 5), con la misma regla que el comando
 /// (<see cref="EscaladoDePrincipalDeCartera.BeneficiariosDondeSePuedeAsumirAsync"/>).
+/// <paramref name="AccesoConFechaDeFin"/> dice si quien consulta tiene en ella un acceso con fecha de fin,
+/// que no puede ser el principal (<see cref="EscaladoDePrincipalDeCartera.SoloTieneAccesoConFechaDeFin"/>).
 /// </summary>
 public record OperacionEnAlertaDePrincipal(
     Guid AsignacionOperacionId, Guid PropietarioTenantId, string NombreTenant,
     SituacionDePrincipal Situacion, int PersonasAsignadas, string? NombrePrincipal, bool EsDeQuienConsulta,
-    bool OutboundCerrado)
+    bool OutboundCerrado, bool AccesoConFechaDeFin = false)
 {
     /// <summary>Si no tiene principal vivo.</summary>
     public bool EstaSinPrincipal => Situacion != SituacionDePrincipal.CoordinadorCaePrincipal;
 
     /// <summary>
     /// Solo se ofrece «Asumir» donde <see cref="AsumirPrincipalDeOperacionCommand"/> lo permitiría:
-    /// sin principal vivo y sin Outbound cerrado (D3, R1). La fila se lista igual.
+    /// sin principal vivo, sin Outbound cerrado (D3, R1) y sin que el acceso de quien consulta tenga fecha de fin.
+    /// La fila se lista igual.
     /// </summary>
-    public bool SePuedeAsumir => EstaSinPrincipal && !OutboundCerrado;
+    public bool SePuedeAsumir => EstaSinPrincipal && !OutboundCerrado && !AccesoConFechaDeFin;
 }
 
 /// <summary>
@@ -157,7 +160,9 @@ public class ObtenerOperacionesSinPrincipalQueryHandler(
                     o.Principal is { } p ? nombres.GetValueOrDefault(p.UsuarioId) ?? string.Empty : null,
                     o.Principal?.UsuarioId == actorId,
                     OutboundCerrado: o.Situacion != SituacionDePrincipal.CoordinadorCaePrincipal
-                                     && !abiertos.Contains(o.Operacion.PropietarioTenantId)))
+                                     && !abiertos.Contains(o.Operacion.PropietarioTenantId),
+                    AccesoConFechaDeFin: o.Principal is null && EscaladoDePrincipalDeCartera.SoloTieneAccesoConFechaDeFin(
+                        carterasPorOperacion[o.Operacion.AsignacionOperacionId], actorId.Value)))
                 .OrderBy(o => o.Situacion)
                 .ThenBy(o => o.NombreTenant)
                 .ToList());

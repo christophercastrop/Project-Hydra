@@ -288,8 +288,8 @@ public class IncorporacionCarteraComponentesTests : BunitContext
 
     private static OperacionEnAlertaDePrincipal EnAlerta(
         string nombre, SituacionDePrincipal situacion, int personas = 0, string? principal = null, bool propia = false,
-        bool outboundCerrado = false) =>
-        new(Guid.NewGuid(), Guid.NewGuid(), nombre, situacion, personas, principal, propia, outboundCerrado);
+        bool outboundCerrado = false, bool accesoConFechaDeFin = false) =>
+        new(Guid.NewGuid(), Guid.NewGuid(), nombre, situacion, personas, principal, propia, outboundCerrado, accesoConFechaDeFin);
 
     private static IElement BotonAsumir(IRenderedComponent<SolicitudesCartera> pagina, OperacionEnAlertaDePrincipal operacion) =>
         pagina.Find($"table[data-sin-principal] tr[data-operacion='{operacion.AsignacionOperacionId}'] button");
@@ -368,6 +368,25 @@ public class IncorporacionCarteraComponentesTests : BunitContext
             .Should().BeEmpty("la fila que se puede asumir ofrece «Asumir» y no un motivo");
     }
 
+    [Theory]
+    [InlineData("es-ES")]
+    [InlineData("ca-ES")]
+    public void Con_un_acceso_propio_con_fecha_de_fin_la_fila_dice_el_motivo_en_lugar_de_Asumir(string cultura)
+    {
+        System.Globalization.CultureInfo.CurrentUICulture = new System.Globalization.CultureInfo(cultura);
+        var temporal = EnAlerta("Obras Sur", SituacionDePrincipal.ConPersonasSinPrincipal, personas: 1, accesoConFechaDeFin: true);
+        _mediator.Alerta = new AlertaDePrincipal(true, [temporal]);
+
+        var pagina = Render<SolicitudesCartera>();
+
+        Textos["MotivoSinAsumirFechaDeFin"].ResourceNotFound.Should().BeFalse();
+        var acciones = pagina.Find(
+            $"table[data-sin-principal] tr[data-operacion='{temporal.AsignacionOperacionId}'] td.sin-principal-acciones");
+        acciones.QuerySelector("[data-motivo='fecha-de-fin']")!.TextContent.Trim()
+            .Should().Be(Textos["MotivoSinAsumirFechaDeFin"].Value);
+        acciones.QuerySelectorAll("button").Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Asumir_envia_el_Command_de_esa_operacion_sin_confirmacion_y_recarga_la_alerta()
     {
@@ -443,6 +462,7 @@ public class IncorporacionCarteraComponentesTests : BunitContext
             AsumirPrincipalDeOperacionCommandHandler.YaTienePrincipal,
             AsumirPrincipalDeOperacionCommandHandler.NoSePudoAsignar,
             AsumirPrincipalDeOperacionCommandHandler.CambioMientrasDecidias,
+            AsumirPrincipalDeOperacionCommandHandler.AccesoConFechaDeFin,
         ];
 
         foreach (var cultura in new[] { "es-ES", "ca-ES" })
