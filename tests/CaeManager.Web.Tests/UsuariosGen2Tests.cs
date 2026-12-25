@@ -10,6 +10,7 @@ using CaeManager.Application.Usuarios;
 using CaeManager.Application.Usuarios.Commands.CambiarActivacionUsuario;
 using CaeManager.Application.Usuarios.Commands.CorregirCorreoCuentaPendiente;
 using CaeManager.Application.Usuarios.Commands.CrearUsuario;
+using CaeManager.Application.Usuarios.Commands.DesbloquearCuentaUsuario;
 using CaeManager.Application.Usuarios.Commands.EditarUsuario;
 using CaeManager.Application.Usuarios.Commands.EliminarUsuarioPendiente;
 using CaeManager.Application.Usuarios.Commands.GenerarActivacionUsuario;
@@ -396,7 +397,7 @@ public partial class UsuariosGen2Tests : BunitContext
             Enviadas.Add(request);
 
             if (Despachar is not null && request is CrearUsuarioCommand or EditarUsuarioCommand
-                    or CambiarActivacionUsuarioCommand or EliminarUsuarioPendienteCommand
+                    or CambiarActivacionUsuarioCommand or EliminarUsuarioPendienteCommand or DesbloquearCuentaUsuarioCommand
                     or GenerarActivacionUsuarioCommand or CorregirCorreoCuentaPendienteCommand or ObtenerCuentaUsuarioQuery
                     or ObtenerEmpresasAsignablesEnAltaQuery or AsignarCarteraGestorCaeCommand or ObtenerCarteraDeGestorCaeQuery or ObtenerPersonasConCarteraQuery or DesignarGestorCaePrincipalCommand
                     or ObtenerResponsabilidadesDeGestorCaeQuery or AsignarResponsabilidadInboundCommand or RetirarResponsabilidadInboundCommand
@@ -841,6 +842,7 @@ public partial class UsuariosGen2Tests : BunitContext
                 new OutboundTenantTecCerradoPara(_outboundCerrados)).Handle(c, ct),
             EliminarUsuarioPendienteCommand c => await new EliminarUsuarioPendienteCommandHandler(
                 cuentas, usuarioActual, tenantActual, new TransaccionDirecta(), new OtroAdministradorSiempre(), new SinBloqueoCartera()).Handle(c, ct),
+            DesbloquearCuentaUsuarioCommand c => await new DesbloquearCuentaUsuarioCommandHandler(cuentas, usuarioActual, tenantActual).Handle(c, ct),
             GenerarActivacionUsuarioCommand c => await new GenerarActivacionUsuarioCommandHandler(cuentas, usuarioActual, tenantActual).Handle(c, ct),
             CorregirCorreoCuentaPendienteCommand c => await new CorregirCorreoCuentaPendienteCommandHandler(cuentas, usuarioActual, tenantActual).Handle(c, ct),
             ObtenerCuentaUsuarioQuery q => await new ObtenerCuentaUsuarioQueryHandler(cuentas, usuarioActual).Handle(q, ct),

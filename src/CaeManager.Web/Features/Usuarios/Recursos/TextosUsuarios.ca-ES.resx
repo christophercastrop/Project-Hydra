@@ -433,6 +433,21 @@
   <data name="EstadoActivo" xml:space="preserve">
     <value>Actiu</value>
   </data>
+  <data name="EstadoBloqueadaTemporalmente" xml:space="preserve">
+    <value>Bloquejat temporalment</value>
+  </data>
+  <data name="EstadoBloqueadaTemporalmenteAyuda" xml:space="preserve">
+    <value>Diverses contrasenyes fallides seguides. El bloqueig s'aixeca sol al cap de pocs minuts.</value>
+  </data>
+  <data name="DesbloquearAccion" xml:space="preserve">
+    <value>Desbloqueja</value>
+  </data>
+  <data name="DesbloquearHecho" xml:space="preserve">
+    <value>Compte de {0} desbloquejat. Ja pot tornar a entrar.</value>
+  </data>
+  <data name="DesbloquearError" xml:space="preserve">
+    <value>No hem pogut desbloquejar aquest compte. Torna-ho a provar.</value>
+  </data>
   <data name="EstadoDesactivado" xml:space="preserve">
     <value>Desactivat</value>
   </data>

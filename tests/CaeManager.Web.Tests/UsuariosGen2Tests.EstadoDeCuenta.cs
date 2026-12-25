@@ -1,5 +1,6 @@
 using Bunit;
 using CaeManager.Application.Usuarios.Commands.CambiarActivacionUsuario;
+using CaeManager.Application.Usuarios.Commands.DesbloquearCuentaUsuario;
 using FluentAssertions;
 using RolesIdentidad = CaeManager.Infrastructure.Identity.Roles;
 
@@ -23,7 +24,7 @@ public partial class UsuariosGen2Tests
         var cut = Renderizar();
 
         Celdas(Fila(cut, "a.beitia@talveg.es"))[3].TextContent
-            .Should().Contain("Activo").And.NotContain("Desactivado");
+            .Should().Contain("Bloqueada temporalmente").And.NotContain("Desactivado");
 
         await AbrirMenuAsync(cut, "a.beitia@talveg.es");
 
@@ -37,6 +38,78 @@ public partial class UsuariosGen2Tests
 
         _mediador.Enviadas.OfType<CambiarActivacionUsuarioCommand>()
             .Should().ContainSingle().Which.Activar.Should().BeFalse("se pide desactivar, no reactivar");
+    }
+
+    private void SembrarBloqueada(string rolDeAnder, DateTimeOffset? hasta = null)
+    {
+        var ander = Cuenta(AnderId, "a.beitia@talveg.es", "Ander Beitia");
+        ander.LockoutEnd = hasta ?? DateTimeOffset.UtcNow.AddMinutes(15);
+        Sembrar((Cuenta(MartaId, "marta.r@talveg.es", "Marta Rodríguez"), RolesIdentidad.Administrador), (ander, rolDeAnder));
+    }
+
+    [Fact]
+    public async Task Desbloquear_levanta_el_bloqueo_temporal_y_la_fila_vuelve_a_Activo()
+    {
+        SembrarBloqueada(RolesIdentidad.Consulta);
+        var sello = _identidad.Cuentas[AnderId].SecurityStamp;
+        var cut = Renderizar();
+
+        await PulsarEnMenuAsync(cut, "a.beitia@talveg.es", "Desbloquear");
+
+        _mediador.Enviadas.OfType<DesbloquearCuentaUsuarioCommand>().Should().ContainSingle().Which.UsuarioId.Should().Be(AnderId);
+        _mediador.Enviadas.OfType<CambiarActivacionUsuarioCommand>().Should().BeEmpty("desbloquear no es reactivar");
+        _identidad.Cuentas[AnderId].LockoutEnd.Should().BeNull();
+        _identidad.Cuentas[AnderId].SecurityStamp.Should().Be(sello, "el bloqueo temporal no cortó ninguna sesión");
+        cut.WaitForAssertion(() => Celdas(Fila(cut, "a.beitia@talveg.es"))[3].TextContent
+            .Should().Contain("Activo").And.NotContain("Bloqueada"));
+        _toasts.Mensajes.Should().ContainSingle().Which.Mensaje.Should().Contain("Ander Beitia");
+    }
+
+    /// <summary>La lista se cargó con el bloqueo vigente y, al pulsar, otra persona ya desactivó la cuenta.</summary>
+    [Fact]
+    public async Task Desbloquear_una_cuenta_que_entretanto_se_desactivo_no_la_reactiva()
+    {
+        SembrarBloqueada(RolesIdentidad.Consulta);
+        var cut = Renderizar();
+        await AbrirMenuAsync(cut, "a.beitia@talveg.es");
+        _identidad.Cuentas[AnderId].Desactivar();
+
+        await Fila(cut, "a.beitia@talveg.es").QuerySelectorAll(".menu-acciones-item")
+            .Single(b => b.TextContent.Trim() == "Desbloquear").ClickAsync(new());
+
+        _identidad.Cuentas[AnderId].EstaDesactivada(DateTimeOffset.UtcNow).Should().BeTrue();
+        cut.WaitForAssertion(() => Celdas(Fila(cut, "a.beitia@talveg.es"))[3].TextContent.Should().Contain("Desactivado"));
+    }
+
+    [Theory]
+    [InlineData(RolesIdentidad.Administrador, RolesIdentidad.Administrador, true)]
+    [InlineData(RolesIdentidad.DireccionCae, RolesIdentidad.Administrador, false)]
+    [InlineData(RolesIdentidad.DireccionCae, RolesIdentidad.GestorCae, true)]
+    public async Task Desbloquear_solo_se_ofrece_a_quien_puede(string rolActor, string rolBloqueada, bool seOfrece)
+    {
+        SembrarBloqueada(rolBloqueada);
+        var cut = Renderizar(rolActor: rolActor);
+        await AbrirMenuAsync(cut, "a.beitia@talveg.es");
+
+        Fila(cut, "a.beitia@talveg.es").QuerySelectorAll(".menu-acciones-item").Select(b => b.TextContent.Trim())
+            .Contains("Desbloquear").Should().Be(seOfrece);
+    }
+
+    [Fact]
+    public async Task Ni_la_propia_cuenta_ni_un_bloqueo_vencido_ofrecen_Desbloquear()
+    {
+        SembrarBloqueada(RolesIdentidad.Consulta, hasta: DateTimeOffset.UtcNow.AddMinutes(-1));
+        _identidad.Cuentas[MartaId].LockoutEnd = DateTimeOffset.UtcNow.AddMinutes(15);
+        var cut = Renderizar(actorId: MartaId);
+
+        Celdas(Fila(cut, "marta.r@talveg.es"))[3].TextContent.Should().Contain("Bloqueada temporalmente");
+        Celdas(Fila(cut, "a.beitia@talveg.es"))[3].TextContent.Should().Contain("Activo").And.NotContain("Bloqueada");
+        foreach (var correo in new[] { "marta.r@talveg.es", "a.beitia@talveg.es" })
+        {
+            await AbrirMenuAsync(cut, correo);
+            Fila(cut, correo).QuerySelectorAll(".menu-acciones-item").Select(b => b.TextContent.Trim())
+                .Should().NotContain("Desbloquear");
+        }
     }
 
     [Fact]

@@ -191,6 +191,24 @@ public class GestionCuentasUsuarioIdentity(
             return resultado.Succeeded ? Result.Exito() : Result.Fallo(ErrorDeIdentity("Usuarios.FalloAlCambiarActivacion", resultado));
         }, cancellationToken);
 
+    public Task<Result> LevantarBloqueoTemporalAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
+        puertaAccesoDatos.EjecutarAsync(async () =>
+        {
+            var usuario = await CargarEnFrescoAsync(usuarioId);
+            if (usuario is null) return Result.Fallo(AutoridadSobreCuentas.CuentaInexistente);
+
+            // Sobre la MISMA instancia que se escribe: si alguien desactiva la cuenta después de esta lectura,
+            // el ConcurrencyStamp hace fallar el UpdateAsync y la desactivación se queda.
+            if (!usuario.LevantarBloqueoTemporal(DateTimeOffset.UtcNow))
+                return Result.Fallo(AutoridadSobreCuentas.SinBloqueoTemporal);
+
+            var resultado = await userManager.UpdateAsync(usuario);
+            if (resultado.Succeeded) return Result.Exito();
+
+            DescartarEscrituraFallida(usuarioId);
+            return Result.Fallo(ErrorDeIdentity("Usuarios.FalloAlDesbloquear", resultado, logger));
+        }, cancellationToken);
+
     public Task<Result> EliminarAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
         puertaAccesoDatos.EjecutarAsync(async () =>
         {
@@ -227,7 +245,7 @@ public class GestionCuentasUsuarioIdentity(
             var sellado = await userManager.UpdateAsync(usuario);
             if (!sellado.Succeeded)
             {
-                DescartarEmisionFallida(usuarioId);
+                DescartarEscrituraFallida(usuarioId);
                 return Result.Fallo<string>(ErrorDeIdentity("Usuarios.FalloAlEmitirActivacion", sellado, logger));
             }
 
@@ -255,7 +273,7 @@ public class GestionCuentasUsuarioIdentity(
             var corregido = await userManager.UpdateAsync(usuario);
             if (!corregido.Succeeded)
             {
-                DescartarEmisionFallida(usuarioId);
+                DescartarEscrituraFallida(usuarioId);
                 return Result.Fallo<string>(ErrorDeIdentity("Usuarios.FalloAlCorregirCorreo", corregido));
             }
 
@@ -307,13 +325,13 @@ public class GestionCuentasUsuarioIdentity(
     }
 
     /// <summary>
-    /// Una emisión que no llegó a guardarse no deja nada en el contexto del circuito:
-    /// ni la cuenta con el sello ya cambiado en memoria, ni la fila de auditoría que el
+    /// Una emisión o un desbloqueo que no llegó a guardarse no deja nada en el contexto del circuito:
+    /// ni la cuenta ya cambiada en memoria, ni la fila de auditoría que el
     /// interceptor añadió antes de que la escritura fallara. Sin esto, el siguiente
     /// guardado de cualquier pantalla del mismo circuito las arrastraría: una auditoría
-    /// de una emisión que no ocurrió, o un fallo de concurrencia ajeno a esa pantalla.
+    /// de algo que no ocurrió, o un fallo de concurrencia ajeno a esa pantalla.
     /// </summary>
-    private void DescartarEmisionFallida(Guid usuarioId)
+    private void DescartarEscrituraFallida(Guid usuarioId)
     {
         DesengancharCuenta(usuarioId);
         foreach (var fila in contexto.ChangeTracker.Entries<RegistroAuditoria>()

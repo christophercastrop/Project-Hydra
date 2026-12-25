@@ -10,6 +10,7 @@ using CaeManager.Application.Usuarios.Commands.DesignarGestorCaePrincipal;
 using CaeManager.Application.Usuarios.Commands.CambiarActivacionUsuario;
 using CaeManager.Application.Usuarios.Commands.CorregirCorreoCuentaPendiente;
 using CaeManager.Application.Usuarios.Commands.CrearUsuario;
+using CaeManager.Application.Usuarios.Commands.DesbloquearCuentaUsuario;
 using CaeManager.Application.Usuarios.Commands.EditarUsuario;
 using CaeManager.Application.Usuarios.Commands.EliminarUsuarioPendiente;
 using CaeManager.Application.Usuarios.Commands.GenerarActivacionUsuario;
@@ -58,10 +59,14 @@ namespace CaeManager.Web.Features.Usuarios.Pages;
 /// Última interacción autenticada de la cuenta (<c>ApplicationUser.UltimaActividadUtc</c>), que la cabecera de la ficha de
 /// edición enseña como «Último acceso». <c>null</c>: nunca ha entrado.
 /// </param>
+/// <param name="BloqueadaTemporalmente">
+/// Bloqueada unos minutos por contraseñas fallidas al cargar la lista; la cuenta sigue <paramref name="Activo"/>. Solo de
+/// cuentas propias: la de un Operador Delegado se gobierna en su organización.
+/// </param>
 public record UsuarioListaDto(
     Guid Id, string Email, string NombreCompleto, string Rol, bool Activo, bool EsOperadorDelegado,
     bool PendienteActivacion, AlcanceUsuarioDto Alcance, bool DosFactoresActivo = false, string? Avatar = null,
-    DateTime? UltimaActividadUtc = null);
+    DateTime? UltimaActividadUtc = null, bool BloqueadaTemporalmente = false);
 
 /// <summary>
 /// Qué alcanza una cuenta, ya resuelto a texto. Es presentación y por eso vive
@@ -520,7 +525,8 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
                         CalcularAlcance(usuario, rol, carteras, empresasGestionadas, gestoresPorCoordinador),
                         usuario.TwoFactorEnabled,
                         usuario.Avatar,
-                        usuario.UltimaActividadUtc));
+                        usuario.UltimaActividadUtc,
+                        BloqueadaTemporalmente: !esOperadorDelegado && usuario.EstaBloqueadaTemporalmente(DateTimeOffset.UtcNow)));
                 }
             }, token);
 
@@ -2310,6 +2316,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
 
     private (TonoBadge Tono, string Texto) EstadoDeLaFicha(UsuarioListaDto fila) =>
         fila.PendienteActivacion ? (TonoBadge.Advertencia, TextosUsuarios["EstadoPendiente"].Value)
+        : fila.BloqueadaTemporalmente ? (TonoBadge.Advertencia, TextosUsuarios["EstadoBloqueadaTemporalmente"].Value)
         : fila.Activo ? (TonoBadge.Exito, TextosUsuarios["EstadoActivo"].Value)
         : (TonoBadge.Peligro, TextosUsuarios["EstadoDesactivado"].Value);
 
@@ -2468,6 +2475,53 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
     private bool PuedeOfrecerEnlaceDeActivacion(UsuarioListaDto usuario) =>
         _usuarioActualEsAdministrador
         || (usuario.Rol != Roles.Administrador && AutoridadSobreCuentas.RolesExistentes.Contains(usuario.Rol));
+
+    /// <summary>
+    /// Solo presentación, espejo de <see cref="DesbloquearCuentaUsuarioCommand"/>: nadie desbloquea su propia cuenta,
+    /// y la de un Administrador solo la desbloquea otro Administrador.
+    /// </summary>
+    private bool PuedeOfrecerDesbloquear(UsuarioListaDto usuario) =>
+        usuario.BloqueadaTemporalmente && usuario.Id != _usuarioActualId
+        && (_usuarioActualEsAdministrador || usuario.Rol != Roles.Administrador);
+
+    private bool _desbloqueando;
+
+    private async Task DesbloquearAsync(UsuarioListaDto usuario)
+    {
+        if (_desbloqueando) return;
+
+        _desbloqueando = true;
+        try
+        {
+            var resultado = await Mediator.Send(new DesbloquearCuentaUsuarioCommand(usuario.Id), _ciclo.Token);
+            if (resultado.EsFallido)
+            {
+                ToastService.MostrarError(resultado.Error);
+
+                // El bloqueo venció o la cuenta cambió: la fila que se ve ya no es cierta.
+                if (resultado.Error.Codigo == AutoridadSobreCuentas.SinBloqueoTemporal.Codigo
+                    || resultado.Error.Codigo == AutoridadSobreCuentas.CuentaInexistente.Codigo)
+                    await CargarAsync();
+                return;
+            }
+
+            ToastService.Mostrar(TextosUsuarios["DesbloquearHecho", usuario.NombreCompleto], TonoToast.Exito);
+            await CargarAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            // La pantalla ya no está.
+        }
+        catch (Exception excepcion)
+        {
+            Logger.LogError("Fallo al desbloquear al usuario {UsuarioId}. {Diagnostico}", usuario.Id, DiagnosticoExcepcion.Describir(excepcion));
+            ToastService.Mostrar(TextosUsuarios["DesbloquearError"].Value, TonoToast.Error);
+        }
+        finally
+        {
+            _desbloqueando = false;
+        }
+    }
 
     private void PedirRestablecerSegundoFactor(UsuarioListaDto usuario)
     {
