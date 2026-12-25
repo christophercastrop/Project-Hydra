@@ -735,8 +735,14 @@ muestreo_memoria() {
 # job de GitHub Actions, así que no hay clave de firma que custodiar ni que se
 # pueda filtrar junto a la clave SSH. Lo que se exige al certificado está fijado
 # aquí, no lo elige el cliente: el workflow deploy.yml de ESTE repositorio en
-# refs/heads/main, emitido por GitHub, y ejecutado sobre el mismo SHA que se va a
-# desplegar. Quien solo tenga la clave SSH no puede producir esa firma.
+# refs/heads/main, emitido por GitHub. Quien solo tenga la clave SSH no puede
+# producir esa firma.
+#
+# El commit que se despliega lo ata el MANIFIESTO firmado (`revision=`), no el
+# certificado: con `workflow_run`, el SHA del certificado es la punta de main
+# cuando arrancó el workflow, que puede ser posterior al commit que pasó su CI
+# (run 51681749912, 2026-12-24). Lo que se exige a ese SHA está en
+# verificar_firma_imagen.
 #
 # ESTE repositorio es christophercastrop/Project-Hydra: el código se trasladó
 # allí el 2026-11-30 (HydraProyect/Project-Hydra está bloqueado), y el
@@ -873,32 +879,87 @@ exigir_espacio_para_cargar() {
     echo "Espacio para cargar la imagen: $libre bytes libres en $raiz, hacen falta $necesario."
 }
 
+# Imprime el commit de main sobre el que corrió el workflow que firmó: el que
+# declara el certificado del bundle $1. Se lee sin validar nada, y no hace falta:
+# verificar_firma_imagen se lo pasa a cosign como valor exigido, y cosign lo
+# compara con el certificado que sí valida. El DER guarda ese SHA como texto (en
+# las extensiones de Fulcio 1.3, 1.10, 1.13 y 1.19), así que basta buscarlo, sin
+# depender de openssl. Falla si no hay ninguno o si hay más de uno distinto.
+commit_del_firmante() {
+    local bundle="$1" certificado commits
+    certificado="$(tr -d '\r\n' < "$bundle" \
+        | sed -nE 's/.*"certificate"[[:space:]]*:[[:space:]]*\{[[:space:]]*"rawBytes"[[:space:]]*:[[:space:]]*"([A-Za-z0-9+/=]+)".*/\1/p')" || return 1
+    commits="$(printf '%s' "$certificado" | base64 -d 2>/dev/null | LC_ALL=C grep -aoE '[0-9a-f]{40}' | sort -u)" || return 1
+    [[ "$commits" =~ ^[0-9a-f]{40}$ ]] || return 1
+    printf '%s\n' "$commits"
+}
+
+# El workflow que firmó corrió sobre $3, posterior al commit $2 que se despliega:
+# solo vale si $2 ya estaba en main cuando se firmó y $3 sigue en main. Falla
+# cerrado si git no puede comprobarlo. La referencia va completa: `main` a secas
+# elegiría antes una etiqueta con ese nombre que la rama.
+exigir_firmante_posterior_en_main() {
+    local repo="$1" sha="$2" firmante="$3"
+    if ! git -C "$repo" fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main < /dev/null; then
+        echo "::error::git fetch de main falló: no se puede comprobar el commit $firmante del workflow que firmó — no se despliega." >&2
+        return 1
+    fi
+    if ! git -C "$repo" merge-base --is-ancestor "$firmante" refs/remotes/origin/main < /dev/null; then
+        echo "::error::el workflow que firmó corrió sobre $firmante, que no está en main — no se despliega." >&2
+        return 1
+    fi
+    if ! git -C "$repo" merge-base --is-ancestor "$sha" "$firmante" < /dev/null; then
+        echo "::error::el workflow que firmó corrió sobre $firmante, que no contiene $sha — no se despliega." >&2
+        return 1
+    fi
+}
+
 # Verifica, en este orden y sin atajos: la firma del manifiesto contra la
-# identidad fijada arriba y el SHA pedido; que el manifiesto sea exactamente
-# las dos líneas esperadas y nombre ese SHA; y que el tarball recibido tenga el
-# hash que el manifiesto firmado declara. Falla cerrado: sin cosign no hay
-# despliegue. COSIGN solo existe para que el test apunte a un cosign falso.
+# identidad fijada arriba; que el workflow corriera sobre el SHA pedido o, solo
+# si lo disparó el fin de un CI (`workflow_run`), sobre un commit posterior de
+# main; que el manifiesto sea exactamente las dos líneas esperadas y nombre ese
+# SHA; y que el tarball recibido tenga el hash que el manifiesto firmado
+# declara. Falla cerrado: sin cosign no hay despliegue. COSIGN solo existe para
+# que el test apunte a un cosign falso.
+# Argumentos: directorio con lo recibido, SHA que se despliega y un repositorio
+# git cuyo `origin` es este repositorio (solo se usa si los commits difieren).
 verificar_firma_imagen() {
-    local dir="$1" sha="$2" cosign="${COSIGN:-/usr/local/bin/cosign}"
+    local dir="$1" sha="$2" repo="${3:-}" cosign="${COSIGN:-/usr/local/bin/cosign}"
     local re_manifiesto='^revision=([0-9a-f]{40})'$'\n''sha256=([0-9a-f]{64})$'
-    local manifiesto revision hash_firmado hash_recibido
+    local manifiesto revision hash_firmado hash_recibido firmante exigencias=()
     if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
         echo "::error::SHA no válido para verificar la imagen: '$sha'" >&2
+        return 1
+    fi
+    if [ -z "$repo" ]; then
+        echo "::error::falta el repositorio con el que comprobar quién firmó la imagen — no se despliega." >&2
         return 1
     fi
     if [ ! -x "$cosign" ]; then
         echo "::error::cosign no está instalado en $cosign: sin él no se puede verificar la firma de la imagen y no se despliega." >&2
         return 1
     fi
+    if ! firmante="$(commit_del_firmante "$dir/imagen.sigstore.json")"; then
+        echo "::error::el certificado de la firma no declara un único commit — no se despliega." >&2
+        return 1
+    fi
+    exigencias=(--certificate-github-workflow-sha "$firmante")
+    # La vía manual firma siempre sobre el commit que despliega: si difieren,
+    # solo puede ser el disparo automático al terminar un CI.
+    [ "$firmante" = "$sha" ] || exigencias+=(--certificate-github-workflow-trigger workflow_run)
     if ! "$cosign" verify-blob \
             --bundle "$dir/imagen.sigstore.json" \
             --certificate-identity "$IDENTIDAD_FIRMA_IMAGEN" \
             --certificate-oidc-issuer "$EMISOR_OIDC_FIRMA_IMAGEN" \
             --certificate-github-workflow-repository "$REPOSITORIO_FIRMA_IMAGEN" \
-            --certificate-github-workflow-sha "$sha" \
+            --certificate-github-workflow-ref refs/heads/main \
+            "${exigencias[@]}" \
             "$dir/imagen.manifiesto"; then
         echo "::error::la firma de la imagen NO es válida para $sha (identidad exigida: $IDENTIDAD_FIRMA_IMAGEN) — no se despliega." >&2
         return 1
+    fi
+    if [ "$firmante" != "$sha" ]; then
+        exigir_firmante_posterior_en_main "$repo" "$sha" "$firmante" || return 1
     fi
     manifiesto="$(cat "$dir/imagen.manifiesto")"
     if ! [[ "$manifiesto" =~ $re_manifiesto ]]; then
@@ -916,7 +977,7 @@ verificar_firma_imagen() {
         echo "::error::el tarball recibido no coincide con el hash firmado — no se despliega." >&2
         return 1
     fi
-    echo "Firma de la imagen verificada: $sha, sha256 $hash_firmado."
+    echo "Firma de la imagen verificada: $sha, sha256 $hash_firmado, firmada por el workflow en $firmante."
 }
 
 # Carga en Docker el tarball YA verificado y comprueba que trae la etiqueta que
@@ -1081,7 +1142,7 @@ exigir_no_retroceder() {
         return 1
     fi
     [ "$sha" != "$ultimo" ] || return 0
-    if ! git -C "$repo" fetch origin main --quiet < /dev/null; then
+    if ! git -C "$repo" fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main < /dev/null; then
         echo "::error::git fetch de main falló: no se puede comparar $sha con $ultimo." >&2
         return 1
     fi
@@ -1197,7 +1258,7 @@ exigir_espacio_para_recibir /var/tmp || exit 1
 DIR_IMAGEN="$(mktemp -d /var/tmp/ci-deploy-imagen.XXXXXX)"
 trap 'rm -rf "$DIR_IMAGEN"' EXIT
 recibir_imagen_firmada "$DIR_IMAGEN" || exit 1
-verificar_firma_imagen "$DIR_IMAGEN" "$SHA" || exit 1
+verificar_firma_imagen "$DIR_IMAGEN" "$SHA" /opt/talveg || exit 1
 # Recibir solo reservó el tamaño comprimido; `docker load` materializa las
 # capas sin comprimir. Ya autenticada, se mide expandida y se exige espacio.
 exigir_espacio_para_cargar "$DIR_IMAGEN" || exit 1
