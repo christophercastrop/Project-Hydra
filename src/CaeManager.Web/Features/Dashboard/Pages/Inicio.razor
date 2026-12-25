@@ -37,7 +37,7 @@
         </Acciones>
     </CabeceraPagina>
 
-    <ComponentesDeInicio AntesDelPanel="true" />
+    <ComponentesDeInicio AntesDelPanel="true" Pendientes="PendientesDeModulos" />
 
     @if (_error)
     {
@@ -85,6 +85,11 @@
            Empresas que pedir (P0-9a, FS-06). *@
         <AvisoSinAsignacionCartera Titulo="@Textos["SinCarteraTitulo"]" Descripcion="@Textos[_esCoordinadorCae ? "SinCarteraDescripcionCoordinador" : "SinCarteraDescripcion"]" />
     }
+    else if (SinNingunDatoEnEsteContexto && ModulosSinResponder)
+    {
+        @* Un módulo aún puede traer algo que enseñar: todavía no se afirma que aquí no hay datos. *@
+        <Esqueleto Forma="FormaEsqueleto.Metricas" Cantidad="4" />
+    }
     else if (SinNingunDatoEnEsteContexto)
     {
         @* Un panel de ceros a secas parece un producto vacío. Aquí no hay nada que resumir,
@@ -119,7 +124,32 @@
                     <span class="inicio-seccion-meta">@resumenAtencion</span>
                 }
             </div>
-            @if (bandeja.Grupos.Count == 0 && bandeja.SinGrupo.Count == 0)
+            var sinAtencion = bandeja.Grupos.Count == 0 && bandeja.SinGrupo.Count == 0;
+            @if (sinAtencion && PendientesDeModulos.Actual is { } pendiente)
+            {
+                @* La cola está vacía, pero un módulo tiene trabajo que la cola no cuenta: ni marca de éxito ni «nada pendiente». *@
+                <div class="inicio-cierre" data-estado="pendiente-de-modulo">
+                    <span class="inicio-cierre-marca inicio-cierre-marca-neutra" aria-hidden="true">
+                        <Icono Nombre="documentos" Tamano="TamanoIcono.Pequeno" />
+                    </span>
+                    <p class="inicio-cierre-texto">@ConProximoVencimiento(pendiente.Texto)</p>
+                    <a class="inicio-cierre-enlace" href="@pendiente.Ruta">@pendiente.TextoEnlace →</a>
+                </div>
+            }
+            else if (sinAtencion && ModulosSinResponder)
+            {
+                @* Un módulo aún no sabe si tiene algo pendiente: no se adelanta ni el cierre ni una cola vacía. *@
+            }
+            else if (sinAtencion && PendientesDeModulos.SinComprobar)
+            {
+                <div class="inicio-cierre" data-estado="sin-comprobar">
+                    <span class="inicio-cierre-marca inicio-cierre-marca-neutra" aria-hidden="true">
+                        <Icono Nombre="documentos" Tamano="TamanoIcono.Pequeno" />
+                    </span>
+                    <p class="inicio-cierre-texto">@Textos["PendientesSinComprobar"]</p>
+                </div>
+            }
+            else if (sinAtencion)
             {
                 @* Cierre verificado (DDL-071): "nada pendiente" solo tranquiliza si dice
                    también qué viene después — el próximo vencimiento conocido. El mockup
@@ -401,5 +431,5 @@
 
 @* Punto de extensión del Núcleo: lo que cada módulo registra para el Inicio (el aviso de contrato nuevo, por ejemplo). Va
    fuera de las ramas de arriba para que salga también con el panel cargando o en error. *@
-<ComponentesDeInicio />
+<ComponentesDeInicio Pendientes="PendientesDeModulos" />
 </LimiteDeErrores>

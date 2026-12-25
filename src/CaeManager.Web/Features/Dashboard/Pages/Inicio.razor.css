@@ -111,6 +111,13 @@
     color: var(--color-success-700);
 }
 
+/* Sin marca de éxito: queda trabajo de un módulo o todavía se comprueba. */
+.inicio-cierre-marca-neutra {
+    background: var(--color-surface-subtle);
+    border: var(--border-default);
+    color: var(--color-text-muted);
+}
+
 .inicio-cierre-texto {
     flex: 1;
     min-width: 0;

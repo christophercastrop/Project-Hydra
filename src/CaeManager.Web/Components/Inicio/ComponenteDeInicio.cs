@@ -7,8 +7,9 @@ namespace CaeManager.Web.Components.Inicio;
 /// </summary>
 /// <remarks>
 /// Un componente embebido no pasa por el <c>[Authorize]</c> de la página: decide por sí mismo, con su propia Query, si pinta
-/// algo y para quién (un usuario sin autoridad no ve nada), y no recibe parámetros. Si lanza, <see cref="ComponentesDeInicio"/>
-/// lo contiene y el resto del Inicio sigue pintado.
+/// algo y para quién (un usuario sin autoridad no ve nada), y no recibe parámetros. Si tiene trabajo que la cola del Inicio no
+/// cuenta, lo declara en <see cref="PendientesDeInicio"/>, que le llega en cascada. Si lanza,
+/// <see cref="ComponentesDeInicio"/> lo contiene y el resto del Inicio sigue pintado.
 /// </remarks>
 /// <param name="Componente">Tipo de un componente Blazor sin parámetros obligatorios.</param>
 /// <param name="Orden">Posición entre los componentes registrados; a igual orden, el de registro.</param>

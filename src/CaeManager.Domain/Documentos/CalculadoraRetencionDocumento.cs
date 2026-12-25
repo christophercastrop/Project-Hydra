@@ -102,13 +102,11 @@ public static class CalculadoraRetencionDocumento
     }
 
     /// <summary>
-    /// Plazo de un Trabajador dado de baja, contado desde el día de la baja
-    /// (decisión del propietario del producto, 2026-07-31).
-    ///
-    /// No usa <see cref="CriterioInicioRetencion"/> porque aquí no hay dos
-    /// eventos que comparar: la baja es el único hito. Un trabajador todavía
-    /// de alta (<paramref name="fechaBaja"/> null) no tiene fecha de purga —
-    /// se conserva mientras dure la relación.
+    /// Suma el plazo de un Trabajador a la fecha desde la que cuenta
+    /// (<paramref name="fechaBaja"/>), que recibe ya resuelta. Qué es un cese y
+    /// desde cuándo cuenta lo decide <c>CriterioPurgaTrabajadores</c>, que es lo
+    /// que aplican la detección y la ejecución. Sin cese (null) no hay fecha de
+    /// purga: se conserva mientras dure la relación.
     /// </summary>
     public static DateOnly? CalcularFechaPurgaTrabajador(DateOnly? fechaBaja, int aniosRetencion)
     {

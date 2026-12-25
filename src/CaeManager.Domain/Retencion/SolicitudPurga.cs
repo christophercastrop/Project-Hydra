@@ -30,10 +30,13 @@ public class SolicitudPurga : EntidadConTenant
 {
     public const int LongitudMaximaMotivo = 500;
 
-    /// <summary>Qué se propone destruir. Hoy solo Documentos; el Trabajador como entidad sigue sin plazo decidido.</summary>
+    /// <summary>Qué se propone destruir: Documentos o Trabajadores, cada uno con su plazo.</summary>
     public TipoDatoPurgable TipoDato { get; private set; }
 
-    /// <summary>Cuántos registros entraban en la propuesta cuando se detectó.</summary>
+    /// <summary>
+    /// Cuántos registros entraban en la propuesta cuando se detectó. En Trabajadores es también el tope de la ejecución:
+    /// si al ejecutar cumplen la regla más, no se anonimiza a nadie y hay que volver a detectar.
+    /// </summary>
     public int RegistrosAfectados { get; private set; }
 
     /// <summary>
@@ -42,7 +45,8 @@ public class SolicitudPurga : EntidadConTenant
     /// dependa de cuándo acabe corriendo.
     ///
     /// <para>
-    /// En Trabajadores es el criterio de la ejecución. En Documentos, desde que el plazo va por Tenant propietario
+    /// En Trabajadores la ejecución vuelve a seleccionar con ella a quienes cesaron, como tarde, ese día
+    /// (<c>CriterioPurgaTrabajadores</c>). En Documentos, desde que el plazo va por Tenant propietario
     /// y por tipo de documento (decisión del 2026-11-18), es solo informativa: el corte más reciente que se aplicó
     /// (el del plazo más corto entre los propuestos), y la ejecución purga la lista de
     /// <see cref="DocumentoPropuestoPurga"/> (ver <see cref="DeDocumentos"/>).

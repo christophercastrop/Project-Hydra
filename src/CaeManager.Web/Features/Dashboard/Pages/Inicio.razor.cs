@@ -12,6 +12,7 @@ using CaeManager.Application.Usuarios.Queries.ObtenerNombreCuenta;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitas;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Components.Inicio;
 using CaeManager.Web.Features.Bandeja;
 using CaeManager.Web.Features.Comunicaciones;
 using CaeManager.Web.Services;
@@ -46,6 +47,7 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
     [Inject] private ITenantActual TenantActual { get; set; } = default!;
     [Inject] private IJSRuntime JsRuntime { get; set; } = default!;
     [Inject] private IServiceProvider ServiciosMiTrabajo { get; set; } = default!;
+    [Inject] private IEnumerable<ComponenteDeInicio> ComponentesRegistrados { get; set; } = default!;
 
     /// <summary>
     /// Mi trabajo oculto para la demo (<see cref="MiTrabajoVisibilidad"/>): Inicio no ofrece ninguna de sus
@@ -583,9 +585,11 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
     /// datos» sobre un contexto que sí los tiene sería peor que los ceros.
     /// Es lo que ve, p. ej., un Operador CAE en su propio Tenant, donde todo el
     /// contenido vive en los Tenants propietarios que opera por delegación.
+    /// Un pendiente declarado por un módulo también es algo que enseñar.
     /// </summary>
     private bool SinNingunDatoEnEsteContexto =>
         _kpis is { } k
+        && PendientesDeModulos.Actual is null
         && k.TrabajadoresActivos == 0 && k.Centros == 0
         && k.DocumentosVigentes == 0 && k.DocumentosVencidos == 0
         && k.DocumentosUrgentes == 0 && k.DocumentosProximos == 0
@@ -615,10 +619,24 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
             ? Textos["CentrosBloqueadosKpiUno"]
             : Textos["CentrosBloqueadosKpiVarios", k.CentrosBloqueados];
 
-    private string TextoCierreAtencion =>
+    private PendientesDeInicio? _pendientesDeModulos;
+
+    /// <summary>Lo que declaran los componentes de los módulos (<see cref="ComponenteDeInicio"/>) a partir de su propia lectura.</summary>
+    private PendientesDeInicio PendientesDeModulos => _pendientesDeModulos ??= new(() => _ = InvokeAsync(StateHasChanged));
+
+    /// <summary>
+    /// Un módulo puede tener trabajo que la cola no cuenta y todavía no lo ha dicho: sin circuito interactivo sus componentes no
+    /// se montan, y con él tardan en responder. Mientras tanto el Inicio no afirma ni «nada pendiente» ni «sin datos».
+    /// </summary>
+    private bool ModulosSinResponder =>
+        PendientesDeModulos.SinRespuesta || !RendererInfo.IsInteractive && ComponentesRegistrados.Any();
+
+    private string TextoCierreAtencion => ConProximoVencimiento("Nada pendiente ahora mismo.");
+
+    private string ConProximoVencimiento(string texto) =>
         _proximoVencimiento is { } proximo
-            ? $"Nada pendiente ahora mismo. Próximo vencimiento: {proximo.TipoDocumentoNombre} de {proximo.TrabajadorNombre}, el {proximo.FechaVencimiento:dd/MM/yyyy} ({TextoDias(proximo.DiasRestantes)})."
-            : "Nada pendiente ahora mismo.";
+            ? $"{texto} Próximo vencimiento: {proximo.TipoDocumentoNombre} de {proximo.TrabajadorNombre}, el {proximo.FechaVencimiento:dd/MM/yyyy} ({TextoDias(proximo.DiasRestantes)})."
+            : texto;
 
     private static string TextoDias(int dias) => dias switch
     {

@@ -999,6 +999,8 @@ public static class DatosPruebaSeeder
         foreach (var (nombre, apellidos) in VeteranosParaPurga)
         {
             var veterano = Trabajador.DeEmpresa(propia.Id, nombre, apellidos, GenerarDniValido(contadorDni++));
+            // La baja en la Empresa es el cese desde el que cuenta su plazo; terminar la Asignación no basta.
+            veterano.ActualizarFicha(null, veterano.Puesto, veterano.FechaNacimiento, null, null, null, hoy.AddYears(-6), null, null, null, null);
             dbContext.Trabajadores.Add(veterano);
 
             if (centros.Count > 0)
