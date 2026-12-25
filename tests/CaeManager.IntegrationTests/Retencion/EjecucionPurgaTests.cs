@@ -896,8 +896,8 @@ public class EjecucionPurgaTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// La propuesta de Trabajadores guarda cuántos eran, no quiénes. Con uno más que cumple la regla no se anonimiza a
-    /// nadie y la solicitud sigue Programada, para cancelarla y volver a detectar.
+    /// Con un Trabajador más que cumple la regla de los que registró la propuesta, no se anonimiza a nadie y la
+    /// solicitud sigue Programada, para cancelarla y volver a detectar.
     /// </summary>
     [Fact]
     public async Task Con_mas_Trabajadores_que_los_que_registro_la_propuesta_no_se_ejecuta()

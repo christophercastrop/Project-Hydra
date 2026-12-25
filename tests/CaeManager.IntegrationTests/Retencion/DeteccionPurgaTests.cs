@@ -267,15 +267,19 @@ public class DeteccionPurgaTests : IAsyncLifetime
         solicitud.RegistrosAfectados.Should().Be(1);
     }
 
-    [Fact]
-    public async Task Sin_plazo_configurado_no_se_purga_ningun_trabajador()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task Sin_plazo_configurado_no_se_purga_ningun_trabajador(int? aniosTrabajadores)
     {
         // Null desactiva la categoría sin tocar la de documentos: es la
-        // salvaguarda para datos de salud si la revisión legal lo pide.
+        // salvaguarda para datos de salud si la revisión legal lo pide. Un
+        // cero o un negativo no es un plazo: se trata igual.
         await SembrarTrabajadorAsync(fechaBaja: _hoy.AddYears(-20));
 
         await using var contexto = CrearContexto();
-        await CrearServicio(contexto, aniosTrabajadores: null).DetectarAsync(_hoy);
+        await CrearServicio(contexto, aniosTrabajadores).DetectarAsync(_hoy);
 
         (await contexto.SolicitudesPurga.CountAsync(s => s.TipoDato == TipoDatoPurgable.TrabajadoresDadosDeBaja))
             .Should().Be(0);
@@ -319,8 +323,10 @@ public class DeteccionPurgaTests : IAsyncLifetime
         resultado.Total.Should().Be(0);
     }
 
-    [Fact]
-    public async Task Diagnosticar_respeta_el_plazo_de_trabajadores_desactivado()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    public async Task Diagnosticar_respeta_el_plazo_de_trabajadores_desactivado(int? aniosTrabajadores)
     {
         // Mismo criterio que Sin_plazo_configurado_no_se_purga_ningun_trabajador,
         // aplicado al diagnóstico: null sigue significando "esta categoría no
@@ -328,7 +334,7 @@ public class DeteccionPurgaTests : IAsyncLifetime
         await SembrarTrabajadorAsync(fechaBaja: _hoy.AddYears(-20));
 
         await using var contexto = CrearContexto();
-        var resultado = await CrearServicio(contexto, aniosTrabajadores: null).DiagnosticarAsync(_hoy);
+        var resultado = await CrearServicio(contexto, aniosTrabajadores).DiagnosticarAsync(_hoy);
 
         resultado.TrabajadoresPurgables.Should().Be(0);
     }

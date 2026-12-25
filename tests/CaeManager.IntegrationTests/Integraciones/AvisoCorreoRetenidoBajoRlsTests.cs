@@ -100,6 +100,23 @@ public class AvisoCorreoRetenidoBajoRlsTests : IAsyncLifetime
         aviso.Leida.Should().BeFalse();
     }
 
+    /// <summary>Sin el filtro de EF, lo que separa los Tenants en las tablas del ciclo es la política de la base.</summary>
+    [Fact]
+    public async Task Sin_el_filtro_de_consulta_la_base_solo_deja_ver_lo_del_Tenant_del_ciclo()
+    {
+        await CicloAsync(_tenantPropio);
+        await CicloAsync(_tenantAjeno);
+        (await AvisosAsync()).Select(n => n.TenantId).Should().BeEquivalentTo([_tenantPropio, _tenantAjeno], "control: hay avisos de los dos");
+
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenantPropio);
+        await using var runtime = CrearRuntime();
+        (await runtime.NotificacionesUsuario.IgnoreQueryFilters().Select(n => n.TenantId).ToListAsync()).Should().Equal(_tenantPropio);
+        (await runtime.ConexionesIntegracion.IgnoreQueryFilters().Select(c => c.TenantId).ToListAsync())
+            .Should().HaveCount(3).And.OnlyContain(id => id == _tenantPropio);
+        (await runtime.EventosWebhook.IgnoreQueryFilters().Select(e => e.TenantId).ToListAsync())
+            .Should().HaveCount(3).And.OnlyContain(id => id == _tenantPropio);
+    }
+
     [Fact]
     public async Task Leido_no_se_reabre_mientras_siga_el_mismo_correo_y_si_con_una_retencion_posterior()
     {

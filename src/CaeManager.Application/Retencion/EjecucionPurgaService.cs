@@ -29,10 +29,8 @@ namespace CaeManager.Application.Retencion;
 ///
 /// Se usa la <see cref="SolicitudPurga.FechaCorte"/> guardada y no "hoy": el
 /// tiempo transcurrido entre la autorización y la ejecución no añade registros a
-/// lo autorizado. En Trabajadores se vuelve a seleccionar con esa fecha y los datos
-/// de hoy: el conjunto puede variar si entretanto se registró una baja anterior al
-/// corte o un reingreso, pero nadie se anonimiza sin cumplir la regla
-/// (<see cref="CriterioPurgaTrabajadores"/>), y si son más que los que registró la propuesta no se
+/// lo autorizado. En Trabajadores se aplica la regla con esa fecha y los datos
+/// de hoy (<see cref="CriterioPurgaTrabajadores"/>), y si la cumplen más de los que registró la propuesta no se
 /// anonimiza a nadie (<see cref="MasTrabajadoresQueLosPropuestos"/>). En Documentos, desde que
 /// el plazo va por Tenant propietario y por tipo (decisión del 2026-11-18, R4), ni
 /// siquiera la fecha basta: la lista de <see cref="DocumentoPropuestoPurga"/> que guardó
@@ -115,8 +113,8 @@ public class EjecucionPurgaService(
                 .AnyAsync(p => p.SolicitudPurgaId == solicitud.Id && p.TenantId == tenantId, cancellationToken))
             throw new InvalidOperationException(SinListaDePropuestos);
 
-        // La propuesta de Trabajadores guarda cuántos eran, no quiénes: con más de los registrados, alguno no estaba
-        // en lo autorizado. Se comprueba antes de tocar nada y sobre la misma lista que se anonimiza después.
+        // Si hoy cumplen la regla más Trabajadores de los que registró la propuesta, no se ejecuta. Se comprueba antes de
+        // tocar nada y sobre la misma lista que se anonimiza después.
         IReadOnlyList<Trabajador> trabajadores = solicitud.TipoDato == TipoDatoPurgable.TrabajadoresDadosDeBaja
             ? await TrabajadoresPurgablesAsync(tenantId, solicitud.FechaCorte, cancellationToken)
             : [];
