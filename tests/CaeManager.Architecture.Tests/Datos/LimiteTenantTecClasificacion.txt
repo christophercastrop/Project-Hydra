@@ -252,7 +252,7 @@ FijarNotaContactoAgendaCommand	cerrado-behavior	DN-4 (a): todo Outbound (Registr
 FijarPlazoRetencionDocumentosCommand	no-aplica
 FijarPlazoRetencionTipoDocumentoCommand	no-aplica
 FijarResponsableBuzonCommand	no-aplica
-FijarTarifaOperadorCaeCommand	cerrado-handler	por el Tenant de origen del Operador CAE (F-6)
+FijarTarifasOperadorCaeCommand	cerrado-handler	por el Tenant de origen del Operador CAE (F-6)
 FirmarDocumentoEnCampoCommand	no-aplica
 GenerarActivacionUsuarioCommand	no-aplica
 GenerarClaveApiCommand	no-aplica

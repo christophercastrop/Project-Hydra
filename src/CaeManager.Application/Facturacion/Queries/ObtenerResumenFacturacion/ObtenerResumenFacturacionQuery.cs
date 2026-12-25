@@ -231,11 +231,12 @@ public class ObtenerResumenFacturacionQueryHandler(IAsignacionesQueryContext asi
             .CountAsync(ct);
     }
 
-    /// <summary>Técnicos únicos con alta en alguna obra del cliente (no en un evento), activa en algún punto del período — factura la obra, no la gestión CAE tradicional.</summary>
+    /// <summary>Técnicos únicos con alta en alguna obra del cliente que factura ese mes (<see cref="Proyecto.ObraFacturableEnMesQueEmpiezaEl"/>), activa en algún punto del período — factura la obra, no la gestión CAE tradicional.</summary>
     private async Task<int> ContarTecnicosAsignadosProyectoAsync(Guid clienteId, DateOnly inicio, DateOnly fin, DateTime corte, CancellationToken ct)
     {
         var proyectoIds = await proyectosContext.Proyectos
-            .Where(p => p.ClienteId == clienteId && p.Tipo != TipoProyecto.Evento && p.CreadoEnUtc <= corte)
+            .Where(p => p.ClienteId == clienteId && p.CreadoEnUtc <= corte)
+            .Where(Proyecto.ObraFacturableEnMesQueEmpiezaEl(inicio))
             .Select(p => p.Id)
             .ToListAsync(ct);
 
