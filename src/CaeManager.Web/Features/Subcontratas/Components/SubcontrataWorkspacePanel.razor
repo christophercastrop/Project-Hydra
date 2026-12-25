@@ -464,6 +464,10 @@ else
                         {
                             <section class="centro-supervision-subcontrata-360" aria-label="@centro.CentroNombre">
                                 <h3 class="workspace-subtitulo-seccion">@centro.CentroNombre <span class="texto-secundario">· @centro.ClienteRazonSocial</span></h3>
+                                @if (centro.FaltaVinculoConElCliente)
+                                {
+                                    <p class="fila-supervision-detalle texto-secundario">@Textos["SupervisionFaltaVincularCliente", centro.ClienteRazonSocial]</p>
+                                }
                                 <ul class="lista-supervision-subcontrata-360">
                                     @foreach (var tipo in centro.Tipos)
                                     {

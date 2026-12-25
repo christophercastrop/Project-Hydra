@@ -23,6 +23,7 @@
 @using FluentValidation
 @using MediatR
 @using CaeManager.Web.Features.IncorporacionCartera.Components
+@using CaeManager.Web.Components.Seleccion
 @inject IMediator Mediator
 @inject IStringLocalizer<TextosCentros> Textos
 @inject ToastService ToastService
@@ -545,8 +546,17 @@
             <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => _drawerAsignacion.AbrirAsync(_seleccionados)">
                 Asignar a centros seleccionados…
             </Boton>
+            @if (_accionDeSeleccion?.Rotulo is { } rotuloDeAccion)
+            {
+                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_accionDeSeleccion.Preparando"
+                       disabled="@false" aria-disabled="@(_accionDeSeleccion.Preparando ? "true" : null)"
+                       aria-busy="@(_accionDeSeleccion.Preparando ? "true" : null)" OnClick="AbrirAccionDeSeleccionAsync">
+                    @rotuloDeAccion
+                </Boton>
+            }
         </AccionesExtra>
     </BarraAccionesLote>
+    <AccionDeListado @ref="_accionDeSeleccion" Listado="ListadoConSeleccion.Centros" OnTerminada="ids => _seleccionados.ExceptWith(ids)" />
 </SoloConEscritura>
 
 <DrawerAsignacionMasiva @ref="_drawerAsignacion" OnGuardado="ManejarAsignacionMasivaGuardadaAsync" />

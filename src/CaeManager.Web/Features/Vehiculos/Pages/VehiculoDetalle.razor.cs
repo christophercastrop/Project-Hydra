@@ -422,10 +422,15 @@ public partial class VehiculoDetalle : CaeManager.Web.Components.PaginaInteracti
     /// <summary>
     /// Las referencias legacy EmpresaId/SubcontrataId representan la Empresa empleadora, no dos tipos de Empresa.
     /// La primera abre Empresa 360; el alias SubcontrataId conserva la consulta contextual de Subcontrata 360.
+    /// Con la Empresa eliminada no hay ficha a la que ir: no se enlaza.
     /// </summary>
     private string? RutaEmpleador =>
-        _detalle?.EmpresaId is { } empresaId ? $"/empresas/{empresaId}"
-        : _detalle?.SubcontrataId is { } contraparteId ? $"/subcontratas/{contraparteId}" : null;
+        _detalle is null or { EmpleadorEliminado: true } ? null
+        : _detalle.EmpresaId is { } empresaId ? $"/empresas/{empresaId}"
+        : _detalle.SubcontrataId is { } contraparteId ? $"/subcontratas/{contraparteId}" : null;
+
+    private string NombreEmpleador =>
+        _detalle!.EmpleadorEliminado ? Textos["EmpresaEliminada"] : _detalle.EmpleadorNombre;
 
     /// <summary>
     /// El peor estado dice Vencido pero ningún documento pintado lo está: el

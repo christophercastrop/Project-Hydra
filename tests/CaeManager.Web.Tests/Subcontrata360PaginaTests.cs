@@ -774,7 +774,7 @@ public class Subcontrata360PaginaTests : BunitContext
         else
         {
             tab.TextContent.Should().StartWith(gestionada ? "Gestión" : "Plataformas");
-            tab.TextContent.Should().Contain(gestionada ? "documentos con problema en la gestión" : "documentos con problema en la supervisión");
+            tab.TextContent.Should().Contain(gestionada ? "documentos con problema en la gestión" : "incidencias en la supervisión");
             tab.TextContent.Should().Contain("1");
         }
         cut.FindAll("[role=tab]").Should().HaveCount(gestionada ? 7 : 8);
@@ -1010,6 +1010,85 @@ public class Subcontrata360PaginaTests : BunitContext
         comando.TipoDocumentoId.Should().Be(tipo.Id, "el tipo de la fila llega elegido");
         Services.GetRequiredService<ToastService>().Mensajes.Should()
             .Contain(t => t.Mensaje == "Verificación de «Formación Art. 19» guardada.", "el aviso nombra el tipo verificado (Flujos 09)");
+    }
+
+    [Fact]
+    public void Un_Centro_donde_no_se_puede_verificar_y_sin_vinculo_que_falte_queda_sin_boton_y_sin_aviso()
+    {
+        Montar(ajustar: m => m.Supervision = new SupervisionSubcontrataDto(
+            [new SupervisionCentroDto(CentroId, "Oficina propia", "Empresa propia S.L.",
+                [new SupervisionTipoDto(Guid.NewGuid(), "Formación Art. 19", Exigido: true, EstadoSupervision.SinVerificar, null)])],
+            [new CentroSeleccionableDto(Guid.NewGuid(), "Nave Lugo", "Tyrell Iberia S.L.")]));
+
+        var cut = Renderizar("?pestana=supervision");
+
+        cut.Find(".fila-relacion").TextContent.Should().Contain("Formación Art. 19").And.NotContain("Falta vincular");
+        cut.FindAll(".fila-relacion button").Should().NotContain(b => b.TextContent.Trim() == "Gestionar");
+    }
+
+    [Fact]
+    public void Sin_vinculo_con_el_Cliente_la_fila_no_ofrece_gestionar_y_lo_explica()
+    {
+        var otroCentroId = Guid.NewGuid();
+        Montar(ajustar: m => m.Supervision = new SupervisionSubcontrataDto(
+            [new SupervisionCentroDto(CentroId, "Almacén Vigo", "Cyberdyne Ibérica S.A.",
+                [new SupervisionTipoDto(Guid.NewGuid(), "Formación Art. 19", Exigido: true, EstadoSupervision.SinVerificar, null)],
+                FaltaVinculoConElCliente: true)],
+            [new CentroSeleccionableDto(otroCentroId, "Nave Lugo", "Tyrell Iberia S.L.")]));
+
+        var cut = Renderizar("?pestana=supervision");
+
+        cut.FindAll(".fila-relacion button").Should().NotContain(b => b.TextContent.Trim() == "Gestionar");
+        cut.Find(".subcontrata360-grupo").TextContent.Should()
+            .Contain("Falta vincular la Subcontrata con el Cliente Cyberdyne Ibérica S.A.");
+    }
+
+    [Theory]
+    [InlineData(EstadoSupervision.Vigente)]
+    [InlineData(EstadoSupervision.Proximo)]
+    public void Sin_vinculo_con_el_Cliente_el_Centro_es_una_incidencia_aunque_sus_verificaciones_no_pidan_nada(EstadoSupervision estado)
+    {
+        Montar(ajustar: m => m.Supervision = new SupervisionSubcontrataDto(
+            [new SupervisionCentroDto(CentroId, "Almacén Vigo", "Cyberdyne Ibérica S.A.",
+                [
+                    new SupervisionTipoDto(Guid.NewGuid(), "Formación Art. 19", Exigido: true, estado, null),
+                    new SupervisionTipoDto(Guid.NewGuid(), "Reconocimiento médico", Exigido: true, estado, null)
+                ],
+                FaltaVinculoConElCliente: true)],
+            []));
+
+        var cut = Renderizar("?pestana=supervision");
+
+        const string aviso = "Falta vincular la Subcontrata con el Cliente Cyberdyne Ibérica S.A.";
+        var chips = cut.FindAll("button.subcontrata360-filtro");
+        chips[0].TextContent.Should().Contain("1", "el vínculo ausente cuenta una vez por Centro");
+        chips[0].GetAttribute("aria-pressed").Should().Be("true");
+        cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Plataformas")).TextContent.Should()
+            .Contain("1").And.Contain("incidencias en la supervisión");
+        cut.Markup.Split(aviso).Length.Should().Be(2, "se dice una vez, no en cada fila");
+        cut.FindAll(".fila-relacion").Should().BeEmpty("en «Solo incidencias» no hay tipos que verificar");
+
+        MostrarTodoPlataformas(cut);
+
+        cut.FindAll(".fila-relacion").Should().HaveCount(2);
+        cut.Markup.Split(aviso).Length.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_formulario_de_verificacion_no_preselecciona_otro_Centro_que_el_pedido(bool pedidoSeleccionable)
+    {
+        var otroCentroId = Guid.NewGuid();
+        Montar();
+        var cut = Render<DrawerVerificacionExternaSubcontrata>(p => p
+            .Add(x => x.SubcontrataId, SubcontrataId)
+            .Add(x => x.CentrosSeleccionables, [new CentroSeleccionableDto(otroCentroId, "Nave Lugo", "Tyrell Iberia S.L.")]));
+
+        await cut.InvokeAsync(() => cut.Instance.AbrirAsync(pedidoSeleccionable ? otroCentroId : Guid.NewGuid()));
+
+        var centro = cut.FindComponents<CampoSelect>().First();
+        centro.Instance.Valor.Should().Be(pedidoSeleccionable ? otroCentroId.ToString() : string.Empty);
     }
 
     [Fact]

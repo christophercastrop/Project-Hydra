@@ -772,7 +772,7 @@
     <value>centros con actividad</value>
   </data>
   <data name="GlosaSupervision" xml:space="preserve">
-    <value>documentos con problema en la supervisión</value>
+    <value>incidencias en la supervisión</value>
   </data>
   <data name="GlosaTrabajadores" xml:space="preserve">
     <value>trabajadores</value>
@@ -821,6 +821,9 @@
   </data>
   <data name="SupervisionNuncaComprobada" xml:space="preserve">
     <value>Nunca comprobada</value>
+  </data>
+  <data name="SupervisionFaltaVincularCliente" xml:space="preserve">
+    <value>Falta vincular la Subcontrata con el Cliente {0} para registrar verificaciones.</value>
   </data>
   <data name="SupervisionValidoHasta" xml:space="preserve">
     <value>válido hasta {0}</value>

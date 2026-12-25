@@ -23,6 +23,7 @@
 @using CaeManager.Web.Features.Empresas.Recursos
 @using Microsoft.Extensions.Localization
 @using CaeManager.Web.Features.IncorporacionCartera.Components
+@using CaeManager.Web.Components.Seleccion
 @inject IMediator Mediator
 @inject ToastService ToastService
 @inject ContextWorkspaceService WorkspaceService
@@ -451,8 +452,23 @@
     </PieExtra>
 </DrawerFormulario>
 
-<BarraAccionesLote Cantidad="_seleccionados.Count" Eliminando="_eliminandoLote"
-                    OnLimpiar="() => _seleccionados.Clear()" OnEliminar="() => _confirmarEliminarLoteVisible = true" />
+@* Eliminar y reclamar son escrituras: un rol de solo lectura (Consulta) puede marcar filas pero no ve la barra. *@
+<SoloConEscritura>
+    <BarraAccionesLote Cantidad="_seleccionados.Count" Eliminando="_eliminandoLote"
+                        OnLimpiar="() => _seleccionados.Clear()" OnEliminar="() => _confirmarEliminarLoteVisible = true">
+        <AccionesExtra>
+            @if (_accionDeSeleccion?.Rotulo is { } rotuloDeAccion)
+            {
+                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_accionDeSeleccion.Preparando"
+                       disabled="@false" aria-disabled="@(_accionDeSeleccion.Preparando ? "true" : null)"
+                       aria-busy="@(_accionDeSeleccion.Preparando ? "true" : null)" OnClick="AbrirAccionDeSeleccionAsync">
+                    @rotuloDeAccion
+                </Boton>
+            }
+        </AccionesExtra>
+    </BarraAccionesLote>
+    <AccionDeListado @ref="_accionDeSeleccion" Listado="ListadoConSeleccion.Empresas" OnTerminada="ids => _seleccionados.ExceptWith(ids)" />
+</SoloConEscritura>
 
 <DialogoConfirmacion
     Visible="_confirmarEliminarLoteVisible"

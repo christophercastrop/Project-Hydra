@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using System.Globalization;
 using System.Security.Claims;
 using Bunit;
 using CaeManager.Application.Configuracion.Commands.ActualizarConfiguracionOperativa;
@@ -405,6 +406,51 @@ public class EncargoAdministracionComponentesTests : BunitContext
         _mediator.Comandos.Should().ContainSingle().Which.Should().BeOfType<ActualizarPresupuestoIaCommand>();
     }
 
+    /// <summary>
+    /// Un campo numérico entrega y admite siempre punto decimal, sea cual sea el idioma de quien lo usa:
+    /// el importe se pinta y se lee así también con la cultura es-ES.
+    /// </summary>
+    [Fact]
+    public async Task El_presupuesto_de_IA_con_decimales_se_pinta_y_se_guarda_con_el_formato_del_campo()
+    {
+        var anterior = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("es-ES");
+        try
+        {
+            ComoUsuario(porEncargo: false);
+            _mediator.Presupuesto = 100.5m;
+            var cut = Render<ParametrosSistemaPanel>();
+            cut.WaitForAssertion(() => cut.FindAll("input[type=number]").Should().HaveCount(5));
+
+            cut.FindAll("input[type=number]")[4].GetAttribute("value").Should().Be("100.50");
+            cut.FindAll("input[type=number]")[4].Input("250.75");
+            await cut.FindAll("input[type=number]")[4].BlurAsync(new());
+            await cut.FindAll("button").Last().ClickAsync(new());
+
+            _mediator.Comandos.Should().ContainSingle()
+                .Which.Should().BeOfType<ActualizarPresupuestoIaCommand>()
+                .Which.PresupuestoMensualIaUsd.Should().Be(250.75m);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = anterior;
+        }
+    }
+
+    [Fact]
+    public async Task El_rechazo_de_validacion_del_presupuesto_de_IA_se_muestra_con_su_mensaje()
+    {
+        const string rechazo = "El presupuesto mensual de IA no puede ser negativo.";
+        ComoUsuario(porEncargo: false);
+        _mediator.RechazoDelPresupuesto = rechazo;
+        var cut = Render<ParametrosSistemaPanel>();
+        cut.WaitForAssertion(() => cut.FindAll("input[type=number]").Should().HaveCount(5));
+
+        await cut.FindAll("button").Last().ClickAsync(new());
+
+        cut.Markup.Should().Contain(rechazo);
+    }
+
     [Fact]
     public async Task Las_dos_casillas_de_medicion_llegan_marcadas_al_guardar()
     {
@@ -445,6 +491,8 @@ public class EncargoAdministracionComponentesTests : BunitContext
         public Func<RegistrarEncargoAdministracionCommand, Result<Guid>> AlRegistrar { get; set; } = _ => Result.Exito(Guid.NewGuid());
         public List<object> Consultas { get; } = [];
         public List<object> Comandos { get; } = [];
+        public decimal? Presupuesto { get; set; } = 50m;
+        public string? RechazoDelPresupuesto { get; set; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -468,8 +516,11 @@ public class EncargoAdministracionComponentesTests : BunitContext
                     respuesta = AlRegistrar(registrar);
                     break;
                 case ObtenerParametroSistemaQuery:
-                    respuesta = new ParametroSistemaDto(30, 7, new TimeOnly(8, 0), new TimeOnly(17, 0), 160, false, 300, false, 50m);
+                    respuesta = new ParametroSistemaDto(30, 7, new TimeOnly(8, 0), new TimeOnly(17, 0), 160, false, 300, false, Presupuesto);
                     break;
+                case ActualizarPresupuestoIaCommand when RechazoDelPresupuesto is not null:
+                    throw new FluentValidation.ValidationException(
+                        [new FluentValidation.Results.ValidationFailure("PresupuestoMensualIaUsd", RechazoDelPresupuesto)]);
                 case ActualizarPresupuestoIaCommand:
                 case ActualizarConfiguracionOperativaCommand:
                     Comandos.Add(request);

@@ -102,6 +102,15 @@ public partial class Centros : CaeManager.Web.Components.PaginaInteractiva
 
     private readonly HashSet<Guid> _seleccionados = [];
 
+    private CaeManager.Web.Components.Seleccion.AccionDeListado? _accionDeSeleccion;
+
+    /// <summary>La acción registrada sobre lo marcado: si la lista se recarga mientras se prepara, no se abre.</summary>
+    private Task AbrirAccionDeSeleccionAsync()
+    {
+        var carga = _cargasIniciadas;
+        return _accionDeSeleccion?.AbrirAsync(_seleccionados, () => !_desechado && carga == _cargasIniciadas) ?? Task.CompletedTask;
+    }
+
     /// <summary>
     /// Los checkboxes de fila solo se pintan con esto activo (§ 0.9) — son
     /// ruido permanente para una acción ocasional.

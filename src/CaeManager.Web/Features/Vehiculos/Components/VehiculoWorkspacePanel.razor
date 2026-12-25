@@ -33,7 +33,7 @@ else
 {
     <div class="workspace-cabecera-entidad">
         <h2 class="workspace-titulo-entidad">@_detalle.Nombre</h2>
-        <span class="workspace-subtitulo-entidad">@_detalle.EmpleadorNombre</span>
+        <span class="workspace-subtitulo-entidad">@NombreEmpleador</span>
         @if (!_editandoInformacion)
         {
             @* El lápiz vive en la cabecera en todas las pestañas (patrón de listados: la fila no
@@ -66,7 +66,7 @@ else
                         <CampoTexto Etiqueta="@Textos["EtiquetaNombre"]" Valor="@_nombreInfo" ValorChanged="v => _nombreInfo = v" MensajeError="@ObtenerErrorInformacion(nameof(EditarVehiculoCommand.Nombre))" />
                         <CampoTexto Etiqueta="@Textos["EtiquetaMatricula"]" Valor="@_numeroPlacaInfo" ValorChanged="v => _numeroPlacaInfo = v" MensajeError="@ObtenerErrorInformacion(nameof(EditarVehiculoCommand.NumeroPlaca))" />
                         <CampoTexto Etiqueta="@Textos["EtiquetaModelo"]" Valor="@_modeloInfo" ValorChanged="v => _modeloInfo = v" MensajeError="@ObtenerErrorInformacion(nameof(EditarVehiculoCommand.Modelo))" />
-                        <CampoInfo Etiqueta="@Textos["EtiquetaEmpleador"]" Valor="@_detalle.EmpleadorNombre" />
+                        <CampoInfo Etiqueta="@Textos["EtiquetaEmpleador"]" Valor="@NombreEmpleador" />
                     </div>
                     <div class="workspace-acciones-edicion">
                         <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_guardandoInformacion" OnClick="CancelarEdicionInformacion">@Textos["BotonCancelar"]</Boton>
@@ -79,7 +79,7 @@ else
                         <CampoInfo Etiqueta="@Textos["EtiquetaNombre"]" Valor="@_detalle.Nombre" />
                         <CampoInfo Etiqueta="@Textos["EtiquetaMatricula"]" Valor="@_detalle.NumeroPlaca" />
                         <CampoInfo Etiqueta="@Textos["EtiquetaModelo"]" Valor="@_detalle.Modelo" />
-                        <CampoInfo Etiqueta="@Textos["EtiquetaEmpleador"]" Valor="@_detalle.EmpleadorNombre" />
+                        <CampoInfo Etiqueta="@Textos["EtiquetaEmpleador"]" Valor="@NombreEmpleador" />
                     </div>
                 }
                 break;
@@ -112,6 +112,9 @@ else
     [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
 
     private VehiculoDetalleDto? _detalle;
+
+    private string NombreEmpleador =>
+        _detalle!.EmpleadorEliminado ? Textos["EmpresaEliminada"] : _detalle.EmpleadorNombre;
     private bool _cargando = true;
     private bool _error;
     private Guid _idCargado;
