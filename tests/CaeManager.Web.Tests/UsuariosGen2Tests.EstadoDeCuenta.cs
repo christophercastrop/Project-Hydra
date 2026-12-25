@@ -81,6 +81,24 @@ public partial class UsuariosGen2Tests
         cut.WaitForAssertion(() => Celdas(Fila(cut, "a.beitia@talveg.es"))[3].TextContent.Should().Contain("Desactivado"));
     }
 
+    [Fact]
+    public void Reactivar_deshace_una_desactivacion_y_no_levanta_un_bloqueo_temporal()
+    {
+        var hasta = DateTimeOffset.UtcNow.AddMinutes(15);
+        var bloqueada = Cuenta(AnderId, "a.beitia@talveg.es", "Ander Beitia");
+        bloqueada.LockoutEnd = hasta;
+
+        bloqueada.Reactivar();
+        bloqueada.LockoutEnd.Should().Be(hasta, "levantarlo tiene su propia autorización y su fila de auditoría");
+        bloqueada.ClavesApiValidasDesdeUtc.Should().BeNull();
+
+        bloqueada.Desactivar();
+        bloqueada.Reactivar();
+        bloqueada.LockoutEnd.Should().BeNull();
+        bloqueada.FechaBajaUtc.Should().BeNull();
+        bloqueada.ClavesApiValidasDesdeUtc.Should().NotBeNull();
+    }
+
     [Theory]
     [InlineData(RolesIdentidad.Administrador, RolesIdentidad.Administrador, true)]
     [InlineData(RolesIdentidad.DireccionCae, RolesIdentidad.Administrador, false)]
