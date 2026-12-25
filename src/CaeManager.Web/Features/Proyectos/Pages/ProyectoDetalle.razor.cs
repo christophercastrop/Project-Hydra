@@ -440,8 +440,9 @@ public partial class ProyectoDetalle : CaeManager.Web.Components.PaginaInteracti
 
     /// <summary>
     /// D-4 (#2005): una baja que hizo el Sistema al cerrar el evento dice que fue por el fin del evento, y la que acompañó
-    /// a un cierre a mano, que fue por el cierre del proyecto; una desasignación a mano, o una baja anterior a que constara el motivo, solo da la fecha. Compartida con el panel de
-    /// técnicos de <c>Proyectos</c> para que las dos pantallas lo cuenten igual.
+    /// a un cierre a mano, que fue por el cierre del proyecto; una desasignación a mano, o una baja anterior a que constara
+    /// el motivo, solo da la fecha. Compartida con el panel de técnicos de <c>Proyectos</c> para que las dos pantallas lo
+    /// cuenten igual.
     /// </summary>
     internal static string ClaveMetaBaja(Domain.Proyectos.MotivoBajaProyectoTecnico? motivo) =>
         motivo switch
