@@ -52,8 +52,9 @@
 #                           manual, su commit ya no era la punta de `main`; o el
 #                           servidor ya tenía uno posterior.
 #   INDETERMINADO       5   Ya se estaba vigilando la PR y una lectura de `gh`
-#                           (la PR, las reglas de main, la cola de fusión o
-#                           el log de un despliegue a staging fallido)
+#                           (la PR, las reglas de main, los runs en curso de
+#                           una PR en rojo, la cola de fusión o el log de un
+#                           despliegue a staging fallido)
 #                           siguió fallando tras los reintentos acotados. NO
 #                           dice nada del desenlace: la PR puede seguir en cola
 #                           o haberse fusionado. La línea lleva la lectura que
@@ -68,8 +69,8 @@
 # consumidor que solo mire el prefijo `VEREDICTO:` no debe poder confundir
 # "no pude ni empezar a mirar" con uno de los desenlaces de arriba.
 # Eso vale para la PRIMERA lectura de la PR. Una vez empezada la vigilancia,
-# un fallo de lectura de `gh` (la PR, las reglas de main, la cola de
-# fusión o el log de un despliegue a staging fallido) se reintenta de forma acotada y, si persiste, SIEMPRE termina en
+# un fallo de lectura de `gh` (los de la lista de INDETERMINADO, arriba) se
+# reintenta de forma acotada y, si persiste, SIEMPRE termina en
 # `VEREDICTO: INDETERMINADO` (5) — nunca en 64 sin veredicto. Medido el
 # 2026-09-24: dos vigías de la PR #868 con --hasta merge murieron con 64 a
 # mitad de la espera, con la PR en cola, y la PR acabó MERGED; y lanzado
@@ -101,7 +102,13 @@
 # 3. "Datos ciertos del árbol equivocado" (§ 4.1): un check con `bucket=cancel`
 #    en el HEAD vigente de la PR es un run cancelado que no se relanza solo
 #    (p. ej. por `concurrency` al llegar un push nuevo) — se trata como ROJO,
-#    nunca como "sigue corriendo". Y el run de "Desplegar" se busca por
+#    nunca como "sigue corriendo". Única excepción: un rojo de un run ANTERIOR
+#    cuando el mismo workflow tiene uno más nuevo sin terminar sobre ese mismo
+#    commit. Pasa al sacar una PR de borrador (2026-12-24): los obligatorios
+#    del borrador están en rojo a propósito (ver BORRADOR en ci.yml) y los
+#    agregadores no publican el check nuevo hasta que acaban sus
+#    dependencias. Antes de dar un ROJO se relee tras --intervalo-s, para que
+#    el run nuevo tenga tiempo de aparecer. Y el run de "Desplegar" se busca por
 #    el commit de fusión exacto de su título, nunca por "el último run del
 #    workflow": un `head_sha` que ya no es la punta de `main` genera un run
 #    real, con checks reales, que el propio `deploy.yml` descarta por
@@ -234,8 +241,68 @@ checks_requeridos_esperados() {
 
 pr_checks_requeridos_tsv() {
   gh pr checks "$PR" --repo "$REPO" --required \
-    --json name,bucket --jq '.[] | [.name, .bucket] | @tsv' \
+    --json name,bucket,link,workflow --jq '.[] | [.name, .bucket, .link, .workflow] | @tsv' \
     2>/dev/null
+}
+
+runs_sin_terminar_tsv() {
+  gh api "repos/$REPO/actions/runs?head_sha=$1&event=pull_request&per_page=100" \
+    --jq '.workflow_runs[] | select(.status != "completed") | [.id, .name] | @tsv' \
+    2>/dev/null
+}
+
+# primer_rojo TSV -> la fila (nombre, bucket, enlace, workflow) del primer
+# obligatorio en fail o cancel; vacía si no hay ninguno.
+primer_rojo() {
+  awk -F'\t' '$1 != "" && ($2 == "fail" || $2 == "cancel") {print; exit}' <<<"$1"
+}
+
+# juzgar_rojo FILA RUNS -> 0: es firme; 1: lo sustituirá un run más nuevo del
+# mismo workflow; 2: no se sabe, porque los runs no se pudieron leer (RUNS vale
+# «ilegibles»). Una fila sin enlace de run es firme.
+juzgar_rojo() {
+  local enlace workflow run_rojo id nombre_run
+  enlace="$(cut -f3 <<<"$1")"
+  workflow="$(cut -f4 <<<"$1")"
+  [[ "$enlace" =~ /actions/runs/([0-9]+) ]] || return 0
+  run_rojo="${BASH_REMATCH[1]}"
+  [[ "$2" != "ilegibles" ]] || return 2
+  while IFS=$'\t' read -r id nombre_run; do
+    if [[ "$id" =~ ^[0-9]+$ && "$nombre_run" == "$workflow" ]] && (( id > run_rojo )); then
+      log "fase checks: el rojo es del run $run_rojo y «$workflow» tiene otro más nuevo sin terminar ($id) — se espera a ese"
+      return 1
+    fi
+  done <<<"$2"
+  return 0
+}
+
+# rojo_firme HEAD TSV -> deja en FILA_ROJA el primer rojo firme de la lectura.
+# Mira TODOS los rojos: uno aplazado no puede tapar otro que ya es definitivo.
+# Los runs se leen una vez por vuelta, no una por rojo: tres vueltas seguidas sin
+# poder leerlos son INDETERMINADO.
+fallos_runs=0
+rojo_firme() {
+  local fila runs primero
+  FILA_ROJA=""
+  primero="$(primer_rojo "$2")"
+  [[ -n "$primero" ]] || { fallos_runs=0; return 1; }
+  if runs="$(runs_sin_terminar_tsv "$1")"; then
+    fallos_runs=0
+  else
+    runs="ilegibles"
+    fallos_runs=$((fallos_runs + 1))
+  fi
+  while IFS= read -r fila; do
+    [[ -n "$(primer_rojo "$fila")" ]] || continue
+    if juzgar_rojo "$fila" "$runs"; then FILA_ROJA="$fila"; return 0; fi
+  done <<<"$2"
+  if [[ "$runs" == "ilegibles" ]]; then
+    if [[ "$fallos_runs" -ge 3 ]]; then
+      salir_indeterminado runs_en_curso "fase=checks head=$1 con '$(cut -f1 <<<"$primero")' en rojo, sin poder leer si otro run lo sustituye"
+    fi
+    log "fase checks: hay un obligatorio en rojo, pero no se pudieron leer los runs en curso — no se decide en esta vuelta"
+  fi
+  return 1
 }
 
 merge_queue_entry_tsv() {
@@ -425,13 +492,25 @@ fase_checks() {
     # Excepción: una fila `fail` o `cancel` es un ROJO cierto aunque la lectura
     # esté incompleta, y no se degrada a TIMEOUT si gh sale con error al haber
     # checks fallidos.
-    local checks_tsv
-    if ! checks_tsv="$(pr_checks_requeridos_tsv)"; then
-      while IFS=$'\t' read -r nombre bucket; do
-        if [[ -n "$nombre" && ( "$bucket" == "fail" || "$bucket" == "cancel" ) ]]; then
-          salir_rojo "check obligatorio '$nombre' del HEAD $head_vigilado: $bucket"
-        fi
-      done < <(printf '%s\n' "$checks_tsv")
+    local checks_tsv lectura_entera=1
+    checks_tsv="$(pr_checks_requeridos_tsv)" || lectura_entera=0
+    if rojo_firme "$head_vigilado" "$checks_tsv"; then
+      # Se relee antes de decidir: el run nuevo pudo terminar entre la lectura
+      # de los checks y la de los runs, y entonces su check ya sustituye al
+      # rojo; o aún no existir, si la PR acaba de salir de borrador.
+      sleep "$INTERVALO_S"
+      checks_tsv="$(pr_checks_requeridos_tsv)" || true
+      if rojo_firme "$head_vigilado" "$checks_tsv"; then
+        salir_rojo "check obligatorio '$(cut -f1 <<<"$FILA_ROJA")' del HEAD $head_vigilado: $(cut -f2 <<<"$FILA_ROJA")"
+      fi
+      log "fase checks: el rojo ya no está o espera a otro run — se repite la vuelta"
+      if tiempo_agotado; then
+        salir_timeout checks "head=$head_vigilado con lecturas de checks que no coinciden"
+      fi
+      sleep "$INTERVALO_S"
+      continue
+    fi
+    if [[ "$lectura_entera" -eq 0 ]]; then
       log "fase checks: 'gh pr checks' falló (o aún no informa de checks obligatorios) — se descarta esta lectura, sin decidir nada con ella"
       if tiempo_agotado; then
         salir_timeout checks "head=$head_vigilado sin una lectura completa de 'gh pr checks'"
@@ -441,18 +520,14 @@ fase_checks() {
     fi
 
     declare -A vistos=()
-    local rojo=""
-    while IFS=$'\t' read -r nombre bucket; do
+    # Un `fail` o `cancel` que llegue aquí espera a un run más nuevo: cuenta
+    # como pendiente, nunca como verde.
+    while IFS=$'\t' read -r nombre bucket _; do
       [[ -z "$nombre" ]] && continue
+      # Dos filas con el mismo nombre: la que no está en verde manda.
+      [[ "${vistos[$nombre]:-pass}" == "pass" || "${vistos[$nombre]}" == "skipping" ]] || continue
       vistos["$nombre"]="$bucket"
-      if [[ "$bucket" == "fail" || "$bucket" == "cancel" ]]; then
-        rojo="check obligatorio '$nombre' del HEAD $head_vigilado: $bucket"
-      fi
     done < <(printf '%s\n' "$checks_tsv")
-
-    if [[ -n "$rojo" ]]; then
-      salir_rojo "$rojo"
-    fi
 
     local faltan=() pendientes=()
     for nombre in "${esperados[@]}"; do
