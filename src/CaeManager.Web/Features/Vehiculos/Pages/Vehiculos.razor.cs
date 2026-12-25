@@ -847,6 +847,7 @@ public partial class Vehiculos : CaeManager.Web.Components.PaginaInteractiva, ID
         _numeroPlaca = string.Empty;
         _erroresCampo = new Dictionary<string, string>();
         _mensajeErrorFormulario = null;
+        _aperturaAlta++;
         _drawerVisible = true;
         FijarInstantaneaFormulario();
     }
@@ -881,6 +882,11 @@ public partial class Vehiculos : CaeManager.Web.Components.PaginaInteractiva, ID
     private Task CerrarDrawerAsync(bool visible)
     {
         _drawerVisible = visible;
+        if (!visible)
+        {
+            _aperturaAlta++;
+            _restaurable = null;
+        }
         return Task.CompletedTask;
     }
 
@@ -889,6 +895,9 @@ public partial class Vehiculos : CaeManager.Web.Components.PaginaInteractiva, ID
         _guardando = true;
         _mensajeErrorFormulario = null;
         _erroresCampo = new Dictionary<string, string>();
+        var apertura = _aperturaAlta;
+        // Los campos siguen editables durante el envío: la oferta es de la matrícula que se rechazó.
+        var numeroPlaca = _numeroPlaca;
 
         try
         {
@@ -915,13 +924,13 @@ public partial class Vehiculos : CaeManager.Web.Components.PaginaInteractiva, ID
             }
 
             var resultado = await Mediator.Send(
-                new CrearVehiculoCommand(empresaId, subcontrataId, _nombre, _modelo, _numeroPlaca));
+                new CrearVehiculoCommand(empresaId, subcontrataId, _nombre, _modelo, numeroPlaca));
 
             if (resultado.EsFallido)
             {
                 _mensajeErrorFormulario = resultado.Error.Mensaje;
                 if (resultado.Error.Codigo == "Vehiculo.MatriculaDuplicada")
-                    await OfrecerRestaurarAsync();
+                    await OfrecerRestaurarAsync(numeroPlaca, apertura);
                 return;
             }
 
@@ -951,19 +960,27 @@ public partial class Vehiculos : CaeManager.Web.Components.PaginaInteractiva, ID
     private VehiculoRestaurableDto? _restaurable;
     private bool _restaurandoOferta;
 
+    /// <summary>Cambia al abrir y al cerrar el alta: una respuesta que llega tarde no toca el formulario que haya después.</summary>
+    private int _aperturaAlta;
+
     /// <summary>
     /// Abre la oferta si la matrícula rechazada es de un Vehículo eliminado que esta persona puede restaurar. Si su Empresa
     /// también está eliminada no hay nada que confirmar todavía: se dice qué hay que restaurar antes.
     /// </summary>
-    private async Task OfrecerRestaurarAsync()
+    private async Task OfrecerRestaurarAsync(string numeroPlaca, int apertura)
     {
-        if (await Mediator.Send(new ObtenerVehiculoRestaurableQuery(_numeroPlaca)) is not { } restaurable)
+        if (await Mediator.Send(new ObtenerVehiculoRestaurableQuery(numeroPlaca)) is not { } restaurable
+            || apertura != _aperturaAlta)
             return;
 
         if (restaurable.EmpleadorNombre is null)
             _mensajeErrorFormulario = Textos["RestaurarOfertaEmpresaEliminada", restaurable.Nombre];
         else
+        {
             _restaurable = restaurable;
+            // Lo que se lee al volver al formulario: que se puede restaurar desde aquí.
+            _mensajeErrorFormulario = Textos["RestaurarOfertaAviso", restaurable.Nombre];
+        }
     }
 
     private string MensajeOfertaRestaurar
@@ -988,31 +1005,46 @@ public partial class Vehiculos : CaeManager.Web.Components.PaginaInteractiva, ID
     {
         if (_restaurandoOferta || _restaurable is not { } restaurable) return;
         _restaurandoOferta = true;
+        var apertura = _aperturaAlta;
 
         try
         {
             var resultado = await Mediator.Send(new RestaurarVehiculoCommand(restaurable.Id));
-            _restaurable = null;
             if (resultado.EsFallido)
             {
-                _mensajeErrorFormulario = resultado.Error.Mensaje;
+                MostrarFalloDeRestaurar(resultado.Error.Mensaje, apertura);
                 return;
             }
 
             ToastService.Mostrar(Textos["ToastRestaurado"], TonoToast.Exito);
-            _mensajeErrorFormulario = null;
-            _drawerVisible = false;
+            if (apertura == _aperturaAlta)
+            {
+                _mensajeErrorFormulario = null;
+                await CerrarDrawerAsync(false);
+            }
             await RecargarAsync();
         }
         catch (Exception)
         {
-            _restaurable = null;
-            _mensajeErrorFormulario = Textos["ErrorRestaurarOferta"];
+            MostrarFalloDeRestaurar(Textos["ErrorRestaurarOferta"], apertura);
         }
         finally
         {
             _restaurandoOferta = false;
         }
+    }
+
+    /// <summary>En su formulario si sigue abierto; si ya se cerró, en un aviso.</summary>
+    private void MostrarFalloDeRestaurar(string mensaje, int apertura)
+    {
+        if (apertura != _aperturaAlta)
+        {
+            ToastService.Mostrar(mensaje, TonoToast.Error);
+            return;
+        }
+
+        _restaurable = null;
+        _mensajeErrorFormulario = mensaje;
     }
 
     private string? ObtenerError(string campo) => _erroresCampo.GetValueOrDefault(campo);

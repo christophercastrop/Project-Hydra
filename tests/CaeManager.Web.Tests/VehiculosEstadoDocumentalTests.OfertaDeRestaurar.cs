@@ -1,4 +1,5 @@
 using Bunit;
+using CaeManager.Application.Vehiculos.Commands.CrearVehiculo;
 using CaeManager.Application.Vehiculos.Commands.RestaurarVehiculo;
 using CaeManager.Application.Vehiculos.Queries.ObtenerVehiculoRestaurable;
 using CaeManager.Domain.Common;
@@ -6,6 +7,7 @@ using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Vehiculos.Pages;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
 
@@ -14,12 +16,14 @@ public partial class VehiculosEstadoDocumentalTests
 {
     private const string MatriculaRechazada = "La matrícula ya consta.";
 
-    private static MediadorFalso ConAltaRechazada(VehiculoRestaurableDto? restaurable, Result? restauracion = null, string codigo = "Vehiculo.MatriculaDuplicada") => new()
+    private static MediadorFalso ConAltaRechazada(VehiculoRestaurableDto? restaurable, Result? restauracion = null, string codigo = "Vehiculo.MatriculaDuplicada",
+        Func<object, Task>? espera = null) => new()
     {
         AltaSinElegirEmpleador = true,
         Almacen = { Vehiculo("Camión grúa") },
         Alta = Result.Fallo<Guid>(Error.Crear(codigo, MatriculaRechazada)),
         Restaurable = restaurable,
+        Espera = espera,
         Restauracion = restauracion ?? Result.Exito()
     };
 
@@ -69,7 +73,7 @@ public partial class VehiculosEstadoDocumentalTests
     }
 
     [Fact]
-    public async Task Volver_al_formulario_no_restaura_y_deja_el_motivo_del_rechazo()
+    public async Task Volver_al_formulario_no_restaura_y_dice_como_volver_a_la_oferta()
     {
         var mediador = ConAltaRechazada(Eliminado());
         var cut = await GuardarAltaAsync(mediador);
@@ -78,7 +82,7 @@ public partial class VehiculosEstadoDocumentalTests
 
         Oferta(cut).Visible.Should().BeFalse();
         cut.FindComponent<DrawerFormulario>().Instance.Visible.Should().BeTrue();
-        cut.Find(".alerta-formulario").TextContent.Should().Be(MatriculaRechazada);
+        cut.Find(".alerta-formulario").TextContent.Should().Contain("«Furgoneta vieja»").And.Contain("Pulsa «Guardar» otra vez");
         mediador.Enviadas.OfType<RestaurarVehiculoCommand>().Should().BeEmpty();
     }
 
@@ -108,6 +112,84 @@ public partial class VehiculosEstadoDocumentalTests
 
         Oferta(cut).Visible.Should().BeFalse();
         cut.Find(".alerta-formulario").TextContent.Should().Contain("primero la empresa y después el vehículo");
+    }
+
+    /// <summary>Los campos siguen editables durante el envío: se ofrece el Vehículo de la matrícula que se rechazó.</summary>
+    [Fact]
+    public async Task La_oferta_es_de_la_matricula_enviada_aunque_el_campo_cambie_durante_el_envio()
+    {
+        var respuesta = new TaskCompletionSource();
+        var mediador = ConAltaRechazada(Eliminado(), espera: p => p is CrearVehiculoCommand ? respuesta.Task : Task.CompletedTask);
+        var cut = Renderizar(mediador);
+        await PulsarAsync(cut, "+ Nuevo vehículo");
+        await EscribirMatriculaAsync(cut, "1234ABC");
+        var guardado = PulsarAsync(cut, "Guardar");
+        await EscribirMatriculaAsync(cut, "5678DEF");
+
+        respuesta.SetResult();
+        await guardado;
+
+        mediador.Enviadas.OfType<CrearVehiculoCommand>().Single().NumeroPlaca.Should().Be("1234ABC");
+        mediador.Enviadas.OfType<ObtenerVehiculoRestaurableQuery>().Single().NumeroPlaca.Should().Be("1234ABC");
+    }
+
+    [Fact]
+    public async Task Al_cerrar_el_alta_se_cierra_tambien_la_oferta()
+    {
+        var cut = await GuardarAltaAsync(ConAltaRechazada(Eliminado()));
+
+        await CerrarAltaAsync(cut);
+
+        Oferta(cut).Visible.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Un_rechazo_que_llega_con_el_alta_ya_cerrada_no_abre_la_oferta()
+    {
+        var respuesta = new TaskCompletionSource();
+        var cut = Renderizar(ConAltaRechazada(
+            Eliminado(), espera: p => p is ObtenerVehiculoRestaurableQuery ? respuesta.Task : Task.CompletedTask));
+        await PulsarAsync(cut, "+ Nuevo vehículo");
+        var guardado = PulsarAsync(cut, "Guardar");
+        await CerrarAltaAsync(cut);
+
+        respuesta.SetResult();
+        await guardado;
+
+        Oferta(cut).Visible.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Una_restauracion_que_termina_tarde_no_toca_el_alta_abierta_despues(bool exito)
+    {
+        const string motivo = "No encontramos este vehículo eliminado.";
+        var respuesta = new TaskCompletionSource();
+        var mediador = ConAltaRechazada(
+            Eliminado(), exito ? null : Result.Fallo(Error.Crear("Vehiculo.NoEncontrado", motivo)),
+            espera: p => p is RestaurarVehiculoCommand ? respuesta.Task : Task.CompletedTask);
+        var cut = await GuardarAltaAsync(mediador);
+        var restauracion = PulsarAsync(cut, "Restaurar");
+        await CerrarAltaAsync(cut);
+        await PulsarAsync(cut, "+ Nuevo vehículo");
+
+        respuesta.SetResult();
+        await restauracion;
+
+        cut.FindComponent<DrawerFormulario>().Instance.Visible.Should().BeTrue();
+        cut.FindAll(".alerta-formulario").Should().BeEmpty();
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle()
+            .Which.Mensaje.Should().Be(exito ? "Vehículo restaurado correctamente." : motivo);
+    }
+
+    private static Task CerrarAltaAsync(IRenderedComponent<Vehiculos> cut) =>
+        cut.InvokeAsync(() => cut.FindComponent<DrawerFormulario>().Instance.VisibleChanged.InvokeAsync(false));
+
+    private static Task EscribirMatriculaAsync(IRenderedComponent<Vehiculos> cut, string matricula)
+    {
+        var campo = cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Matrícula").Instance;
+        return cut.InvokeAsync(() => campo.ValorChanged.InvokeAsync(matricula));
     }
 
     [Fact]

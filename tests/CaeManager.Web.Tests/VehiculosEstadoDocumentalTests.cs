@@ -75,13 +75,29 @@ public partial class VehiculosEstadoDocumentalTests : BunitContext
         public VehiculoRestaurableDto? Restaurable { get; init; }
         public Result Restauracion { get; init; } = Result.Exito();
 
+        /// <summary>Lo que se espera antes de contestar a una petición; sin él, la respuesta es inmediata.</summary>
+        public Func<object, Task>? Espera { get; init; }
+
         /// <summary>Con una sola Empresa y perfil Cliente Directo, el alta no pide elegir empleador.</summary>
         public bool AltaSinElegirEmpleador { get; init; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             Enviadas.Add(request);
-            return Task.FromResult((TResponse)(request switch
+            return Espera?.Invoke(request) is { IsCompleted: false } espera
+                ? ResponderTrasAsync(espera, request)
+                : Task.FromResult(Responder(request));
+        }
+
+        private async Task<TResponse> ResponderTrasAsync<TResponse>(Task espera, IRequest<TResponse> request)
+        {
+            await espera;
+            return Responder(request);
+        }
+
+        private TResponse Responder<TResponse>(IRequest<TResponse> request)
+        {
+            return (TResponse)(request switch
             {
                 ObtenerClientesAutorizadosQuery => (object)(IReadOnlyList<ClienteAutorizadoDto>)[],
                 ObtenerPerfilVocabularioActualQuery =>
@@ -103,7 +119,7 @@ public partial class VehiculosEstadoDocumentalTests : BunitContext
                 ObtenerTiposDocumentoQuery => (IReadOnlyList<TipoDocumentoListaDto>)[],
                 RenovarDocumentoCommand renovar => Result.Exito(renovar.Id),
                 _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}.")
-            }));
+            });
         }
 
         private ResultadoPaginado<VehiculoListaDto> Filtrar(ObtenerVehiculosQuery q)

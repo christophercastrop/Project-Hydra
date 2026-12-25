@@ -401,6 +401,7 @@
   <data name="RestaurarOfertaEmpresaEliminada" xml:space="preserve"><value>Esta matrícula es de «{0}», un vehículo eliminado cuya empresa también está eliminada. Un Administrador puede restaurar desde Auditoría primero la empresa y después el vehículo.</value></data>
   <data name="RestaurarOfertaConfirmar" xml:space="preserve"><value>Restaurar</value></data>
   <data name="RestaurarOfertaDescartar" xml:space="preserve"><value>Volver al formulario</value></data>
+  <data name="RestaurarOfertaAviso" xml:space="preserve"><value>Esta matrícula es de «{0}», un vehículo eliminado. Pulsa «Guardar» otra vez si quieres restaurarlo, o cambia la matrícula.</value></data>
   <data name="ToastRestaurado" xml:space="preserve"><value>Vehículo restaurado correctamente.</value></data>
   <data name="ErrorRestaurarOferta" xml:space="preserve"><value>No se pudo restaurar el vehículo. Inténtalo de nuevo.</value></data>
 </root>
