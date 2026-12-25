@@ -26,9 +26,10 @@ public class EmpresasContratistasPantallaTests : BunitContext
         new(Guid.NewGuid(), ConContrato, EstadoParticipacionContrato.Activa, new DateOnly(2020, 1, 1), null);
 
     private EstadoContratoAcceso _estadoContrato = EstadoContratoAcceso.Activo;
+    private bool _vencidoSinCierre;
     private DateOnly _inicioContrato = new(2020, 1, 1);
 
-    private sealed class Mediador(IReadOnlyList<EmpresaContratistaListadoDto> empresas, bool vinculado, InformeCumplimientoInboundDto? informe, bool vigente, bool principal, string? centro, ParticipacionContratoAccesoDto participacion, EstadoContratoAcceso estado, DateOnly inicio) : IMediator
+    private sealed class Mediador(IReadOnlyList<EmpresaContratistaListadoDto> empresas, bool vinculado, InformeCumplimientoInboundDto? informe, bool vigente, bool principal, string? centro, ParticipacionContratoAccesoDto participacion, EstadoContratoAcceso estado, DateOnly inicio, bool vencidoSinCierre) : IMediator
     {
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -41,7 +42,7 @@ public class EmpresasContratistasPantallaTests : BunitContext
                     new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), principal ? ConContrato : Guid.NewGuid(), inicio, new DateOnly(2099, 12, 31),
                         null, true, vigente, null, Guid.NewGuid(), estado, TipoContratoAcceso.Recurrente,
                         PropiaActividadContrato.Si, 1, 10, null, null,
-                        [participacion], vinculado),
+                        [participacion], vinculado) { VencidoSinCierre = vencidoSinCierre },
                 ],
                 ObtenerDatosDeFilasContratoAccesoQuery q => q.ContratoIds.Select(id => new DatosFilaContratoAccesoDto(
                     id, "Montajes Moncayo S.L.", "B12345674", centro, "Logística Delta Sur S.A.")).ToList(),
@@ -73,7 +74,7 @@ public class EmpresasContratistasPantallaTests : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         this.ConRolDeEscritura();
-        Services.AddScoped<IMediator>(_ => new Mediador(empresas, vinculado, informe, vigente, principal, centro, _participacion, _estadoContrato, _inicioContrato));
+        Services.AddScoped<IMediator>(_ => new Mediador(empresas, vinculado, informe, vigente, principal, centro, _participacion, _estadoContrato, _inicioContrato, _vencidoSinCierre));
         Services.AddScoped<ResolutorContratosAcceso>();
         Services.AddScoped<CaeManager.Web.Components.DesignSystem.ToastService>();
         Services.AddScoped<CaeManager.Application.Common.ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());
@@ -212,6 +213,22 @@ public class EmpresasContratistasPantallaTests : BunitContext
         await cut.Find("tr[data-empresa] button.nombre-abre-vista-rapida").ClickAsync(new MouseEventArgs());
 
         cut.Find("[role=dialog] [data-pieza=fila]").TextContent.Should().Contain(etiqueta).And.NotContain("Futura");
+    }
+
+    [Theory]
+    [InlineData(true, "Activo · Fin superado sin cerrar", "badge-advertencia")]
+    [InlineData(false, "Activo", "badge-exito")]
+    public async Task La_ficha_avisa_de_un_contrato_abierto_con_el_fin_ya_pasado(bool vencido, string etiqueta, string tono)
+    {
+        _vencidoSinCierre = vencido;
+        var cut = Pintar(Empresa(ConContrato, "Montajes Moncayo S.L."));
+        cut.WaitForAssertion(() => cut.FindAll("tr[data-empresa]").Should().HaveCount(1));
+
+        await cut.Find("tr[data-empresa] button.nombre-abre-vista-rapida").ClickAsync(new MouseEventArgs());
+
+        var estado = cut.Find("[role=dialog] [data-pieza=fila] .badge");
+        estado.TextContent.Trim().Should().Be(etiqueta);
+        estado.ClassList.Should().Contain(tono);
     }
 
     [Fact]

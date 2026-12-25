@@ -1425,6 +1425,25 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         }
     }
 
+    [Theory]
+    [InlineData(1, "Sin tolerancia|1 día|7 días|15 días|30 días", "1 día")]
+    [InlineData(10, "Sin tolerancia|7 días|10 días|15 días|30 días", "10 días")]
+    [InlineData(15, "Sin tolerancia|7 días|15 días|30 días", "15 días")]
+    public void El_editor_enseña_elegida_la_tolerancia_guardada_aunque_no_sea_de_las_ofrecidas(int dias, string opciones, string elegida)
+    {
+        var mediador = Preparar();
+        mediador.Detalle = mediador.Detalle! with
+        {
+            Requisitos = mediador.Detalle!.Requisitos.Select(r => r.Id == ReqPropioId ? r with { ToleranciaDias = dias } : r).ToList(),
+        };
+
+        var cut = AbrirEdicionDeEpi(cambiarTolerancia: false);
+
+        var botones = cut.FindAll("[aria-labelledby='e-tol'] button");
+        botones.Select(b => b.TextContent.Trim()).Should().Equal(opciones.Split('|'));
+        botones.Where(b => b.GetAttribute("aria-pressed") == "true").Should().ContainSingle().Which.TextContent.Trim().Should().Be(elegida);
+    }
+
     [Fact]
     public void En_el_listado_la_tolerancia_bajo_la_vigencia_lleva_su_rotulo()
     {

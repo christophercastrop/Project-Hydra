@@ -393,7 +393,7 @@
                             }
                         </div>
                         <label class="vd-etiqueta" for="vd-explicacion-rechazo">@TextosValidacion["QueCorregir"]</label>
-                        <textarea id="vd-explicacion-rechazo" class="vd-campo vd-area" rows="3" maxlength="@ServicioValidacionInboundConBackend.LongitudMaximaExplicacion" value="@_explicacion" @oninput="e => _explicacion = e.Value?.ToString() ?? string.Empty" @onkeydown="TeclaEnExplicacionAsync"></textarea>
+                        <textarea id="vd-explicacion-rechazo" class="vd-campo vd-area" rows="3" maxlength="@ServicioValidacionInboundConBackend.LongitudMaximaExplicacion" value="@_explicacion" @oninput="e => _explicacion = e.Value?.ToString() ?? string.Empty"></textarea>
                     </section>
                 }
                 else if (_modo == ModoVeredicto.Incompleto)
@@ -543,7 +543,6 @@
             {
                 <dt><kbd>R</kbd></dt><dd>@TextosValidacion["AtajoRechazar"]</dd>
                 <dt><kbd>1</kbd>–<kbd>@MotivosRechazo.Length</kbd></dt><dd>@TextosValidacion["AtajoMotivo"]</dd>
-                <dt><kbd>Ctrl</kbd> <kbd>@TextosValidacion["Intro"]</kbd></dt><dd>@TextosValidacion["AtajoEnviarRechazo"]</dd>
                 <dt><kbd>I</kbd></dt><dd>@TextosValidacion["AtajoIncompleto"]</dd>
             }
             <dt><kbd>J</kbd> <kbd>K</kbd></dt><dd>@TextosValidacion["AtajoNavegar"]</dd>

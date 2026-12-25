@@ -279,7 +279,7 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
             .Filter(new() { Has = gestora.GetByRole(AriaRole.Cell, new() { Name = Zaragoza, Exact = true }) });
         await fila.Locator("a.dpv-titular").ClickAsync();
         await Expect(gestora.Locator(".vd-archivo")).ToHaveTextAsync(Formacion, new() { Timeout = EsperaMs });
-        var documento = await ComprobarDocumentoALaVistaAsync(gestora);
+        var documento = await ComprobarDocumentoEntregadoAlVisorAsync(gestora);
         await gestora.GetByLabel("Al terminar, pasar al siguiente").UncheckAsync();
         await gestora.GetByRole(AriaRole.Button, new() { Name = "Validar documento", Exact = true }).ClickAsync();
         await Expect(Boton(gestora.GetByRole(AriaRole.Dialog), "Validar documento")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
@@ -294,8 +294,11 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
         await Expect(Ayudas.DesplegableAgrupar(gestora)).ToBeVisibleAsync(new() { Timeout = EsperaMs });
     }
 
-    /// <summary>El documento se ve solo, sin descargarlo, y verlo deja una única apertura en el Tenant propietario.</summary>
-    private async Task<string> ComprobarDocumentoALaVistaAsync(IPage gestora)
+    /// <summary>
+    /// El documento se pide y se entrega al visor sin descargarlo, y eso deja una única apertura en el Tenant propietario. No
+    /// comprueba que el navegador llegue a dibujar el PDF.
+    /// </summary>
+    private async Task<string> ComprobarDocumentoEntregadoAlVisorAsync(IPage gestora)
     {
         var visor = gestora.Locator(".vdv");
         await Expect(visor.Locator("iframe")).ToBeVisibleAsync(new() { Timeout = EsperaMs });

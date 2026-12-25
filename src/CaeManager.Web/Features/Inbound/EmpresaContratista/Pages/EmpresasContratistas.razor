@@ -301,7 +301,12 @@
         var hoy = CaeManager.Domain.Common.DiaDeNegocio.Hoy();
         if (contrato.Estado == EstadoContratoAcceso.Activo && activas.All(p => p.FechaAlta > hoy && p.FechaAlta > contrato.FechaInicio))
             return (TextosParticipacion["Futura"], TonoBadge.Info);
-        return (TextosContrato[ContratoAccesoUi.ClaveEstado(contrato.Estado)], ContratoAccesoUi.Tono(contrato.Estado));
+        var estado = TextosContrato[ContratoAccesoUi.ClaveEstado(contrato.Estado)].Value;
+        // Como en la lista de contratos de acceso: uno abierto con el fin ya pasado no se da por bueno.
+        if (contrato.EstaAbierto && contrato.VencidoSinCierre)
+            return ($"{estado} · {TextosContrato["EstadoMotivoFinSuperado"].Value}",
+                contrato.Estado == EstadoContratoAcceso.Activo ? TonoBadge.Advertencia : ContratoAccesoUi.Tono(contrato.Estado));
+        return (estado, ContratoAccesoUi.Tono(contrato.Estado));
     }
 
     // Tipo, vigencia y cupo en una línea, con los mismos rótulos que la pantalla de contratos de acceso.

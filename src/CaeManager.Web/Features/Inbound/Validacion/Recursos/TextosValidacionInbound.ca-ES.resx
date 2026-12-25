@@ -484,7 +484,7 @@
     <value>El venciment no pot ser anterior a l'emissió.</value>
   </data>
   <data name="AyudaRechazar" xml:space="preserve">
-    <value>Tria un motiu pel seu número, revisa el text i prem Ctrl+Retorn per rebutjar.</value>
+    <value>Tria un motiu pel seu número, revisa el text i prem «Rebutjar document» per confirmar.</value>
   </data>
   <data name="AyudaIncompleto" xml:space="preserve">
     <value>Tria què falta i torna a prémer Marcar com a incomplet (I) per confirmar.</value>
@@ -774,37 +774,13 @@
   <data name="TextoFormato" xml:space="preserve">
     <value>Puja el document en PDF.</value>
   </data>
-  <data name="Intro" xml:space="preserve">
-    <value>Retorn</value>
-  </data>
   <data name="AtajoMotivo" xml:space="preserve">
     <value>Triar el motiu del rebuig</value>
-  </data>
-  <data name="AtajoEnviarRechazo" xml:space="preserve">
-    <value>Rebutjar document des del text</value>
   </data>
   <data name="AyudaConfirmarValidar" xml:space="preserve">
     <value>Retorn per validar, Esc per cancel·lar.</value>
   </data>
   <data name="AyudaConfirmarCertificado" xml:space="preserve">
     <value>Prem «Validar document» per confirmar o Esc per cancel·lar.</value>
-  </data>
-  <data name="FiltroPersona" xml:space="preserve">
-    <value>Només els documents de {0} a {1}.</value>
-  </data>
-  <data name="FiltroPersonaYEmpresa" xml:space="preserve">
-    <value>Només els documents de {0} i de {1} a {2}.</value>
-  </data>
-  <data name="FiltroPersonaDesconocida" xml:space="preserve">
-    <value>Cua filtrada per Treballador.</value>
-  </data>
-  <data name="QuitarFiltroPersona" xml:space="preserve">
-    <value>Treure el filtre</value>
-  </data>
-  <data name="SinDocumentosDePersona" xml:space="preserve">
-    <value>{0} no té documents per validar a {1}.</value>
-  </data>
-  <data name="SinDocumentosConEsteFiltro" xml:space="preserve">
-    <value>No hi ha documents per validar amb aquest filtre.</value>
   </data>
 </root>

@@ -7,6 +7,7 @@ using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
@@ -109,6 +110,37 @@ public class ArchivoValidacionInboundEndpointsTests
         var descarga = await ServirAsync(Mediador(), apertura: apertura);
         ((MemoryStream)descarga.Response.Body).ToArray().Should().Equal(1, 2, 3);
         NoSeIncrusta(descarga);
+    }
+
+    /// <summary>Con el middleware que en Program.cs convierte un error sin cuerpo en la página de «no encontrado» (control: otra ruta).</summary>
+    [Fact]
+    public async Task El_415_del_visor_llega_vacio_y_no_como_la_pagina_de_no_encontrado()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        await using var app = builder.Build();
+        app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
+        app.MapGet("/not-found", () => "PAGINA-NOT-FOUND");
+        app.MapGet("/archivo", (Delegate)((HttpContext contexto) => ArchivoValidacionInboundEndpoints.ServirAsync(
+            Contrato, Documento, contexto, new MediadorFalso(new ContenidoArchivoInboundDto([1, 2, 3], "text/html")),
+            Options.Create(new OpcionesValidacionInbound { Habilitado = true }), NullLoggerFactory.Instance, _aperturas, new UsuarioFijo(),
+            CancellationToken.None, Guid.NewGuid(), Guid.NewGuid())));
+        await app.StartAsync();
+        try
+        {
+            using var cliente = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
+
+            using var respuesta = await cliente.GetAsync("/archivo");
+            using var control = await cliente.GetAsync("/otra-ruta");
+
+            ((int)respuesta.StatusCode).Should().Be(StatusCodes.Status415UnsupportedMediaType);
+            (await respuesta.Content.ReadAsStringAsync()).Should().BeEmpty();
+            (await control.Content.ReadAsStringAsync()).Should().Be("PAGINA-NOT-FOUND");
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
     }
 
     public static TheoryData<string, int> Negativas => new()

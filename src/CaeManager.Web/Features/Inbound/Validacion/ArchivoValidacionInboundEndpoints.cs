@@ -4,6 +4,7 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Services;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
@@ -116,6 +117,9 @@ public static class ArchivoValidacionInboundEndpoints
         if (visor is { } sinIncrustar && !SeIncrusta(archivo.TipoMime))
         {
             aperturas.AvisarAlVisor(sinIncrustar, EntregaAlVisor.NoSeIncrusta);
+            // Sin esto la canalización volvería a ejecutar la petición y pintaría la página de «no encontrado» dentro del iframe.
+            if (contexto.Features.Get<IStatusCodePagesFeature>() is { } paginasDeEstado)
+                paginasDeEstado.Enabled = false;
             return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
         }
 

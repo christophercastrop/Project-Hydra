@@ -35,7 +35,6 @@ public partial class ValidacionInboundTests : BunitContext
         Services.AddSingleton<AperturasValidacionInbound>();
         Services.AddScoped<ColaEnCursoValidacion>();
         Services.AddScoped<FilasPorValidarEnPantalla>();
-        Services.AddScoped<IPersonaEnCentroPorValidar, PersonaEnCentroFalsa>();
         Services.AddSingleton<CaeManager.Application.Common.ITenantActual>(new TenantEfectivoDePrueba(Guid.NewGuid()));
         Services.AddScoped<ContextWorkspaceService>();
         Services.AddSingleton<TimeProvider>(_reloj);

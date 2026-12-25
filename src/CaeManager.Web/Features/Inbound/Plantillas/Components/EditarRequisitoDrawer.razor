@@ -259,10 +259,10 @@
     <div class="campo">
         <span class="cfg-etq" id="e-tol">@Textos["CampoTolerancia"] <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Textos["ColToleranciaDecision"]</Badge></span>
         <div class="cfg-seg" role="group" aria-labelledby="e-tol">
-            @foreach (var dias in PlantillaRequisitosUi.ToleranciasOfrecidas)
+            @foreach (var dias in Tolerancias)
             {
                 <button type="button" aria-pressed="@(ToleranciaElegida == dias ? "true" : "false")" disabled="@(_modo == ModoVigenciaRequisito.SinVencimiento || _propio)"
-                        @onclick="() => _tolerancia = dias">@(dias == 0 ? Textos["ToleranciaSin"].Value : Textos["ToleranciaDias", dias].Value)</button>
+                        @onclick="() => _tolerancia = dias">@(dias switch { 0 => Textos["ToleranciaSin"].Value, 1 => Textos["ToleranciaUnDia"].Value, _ => Textos["ToleranciaDias", dias].Value })</button>
             }
         </div>
         <p class="cfg-ayuda">@Textos[_propio ? "ToleranciaAyudaPropio" : _modo == ModoVigenciaRequisito.SinVencimiento ? "ToleranciaAyudaNoVence" : "ToleranciaAyuda"]</p>
@@ -337,6 +337,11 @@
     private bool EsAlta => Requisito is null;
 
     // Sin vencimiento no hay tolerancia, y un requisito propio nace sin grupo de documento, que R-6 trata como «sin tolerancia».
+    // La guardada puede no ser una de las ofrecidas: se ofrece también, para que se vea elegida.
+    private IEnumerable<int> Tolerancias => Requisito?.ToleranciaDias is { } guardada
+        ? PlantillaRequisitosUi.ToleranciasOfrecidas.Append(guardada).Distinct().Order()
+        : PlantillaRequisitosUi.ToleranciasOfrecidas;
+
     private int ToleranciaElegida => _modo == ModoVigenciaRequisito.SinVencimiento || _propio ? 0 : _tolerancia;
 
     // En la Empresa contratista se elige y se lee como antes. En el Trabajador, el Command todavía lo recibe: un requisito

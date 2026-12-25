@@ -410,11 +410,7 @@ public sealed class ServicioValidacionInboundConBackend(
             fila.EmpresaContratista ?? EmpresaNoDisponible,
             RolEmpresaContratista, [fila.Centro], fila.SubidoUtc, fila.FechaEmision, fila.FechaVencimiento,
             ResultadoLectura.SinDetectar, DatosAfectados: 0, Propio: fila.SubidoPorQuienValida)
-        {
-            EsNuevaVersion = fila.NuevaVersionEnRevision,
-            ContratoAccesoId = fila.ContratoAccesoId,
-            TrabajadorId = fila.TrabajadorId
-        };
+        { EsNuevaVersion = fila.NuevaVersionEnRevision };
 
     private DocumentoAValidar ADocumento(Guid id, DocumentoPendienteInboundDto fila, CriterioAceptacion criterio) =>
         new(id, fila.TipoDocumentoNombre, Entidad(fila), fila.Titular ?? EmpresaNoDisponible, fila.Identificador ?? "—",

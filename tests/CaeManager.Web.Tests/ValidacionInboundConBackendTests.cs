@@ -20,6 +20,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Microsoft.JSInterop;
 
 namespace CaeManager.Web.Tests;
 
@@ -68,7 +69,6 @@ public class ValidacionInboundConBackendTests : BunitContext
         Services.AddSingleton<CaeManager.Application.Common.ICurrentUserService>(new UsuarioFijo());
         Services.AddScoped<ColaEnCursoValidacion>();
         Services.AddScoped<FilasPorValidarEnPantalla>();
-        Services.AddScoped<IPersonaEnCentroPorValidar, PersonaEnCentroFalsa>();
         Services.AddSingleton<CaeManager.Application.Common.ITenantActual>(new TenantEfectivoDePrueba(Guid.NewGuid()));
         Services.AddScoped<ContextWorkspaceService>();
         _mediador.Cola.AddRange([Pendiente(DocA, "Ana Pérez"), Pendiente(DocB, "Luis Gil")]);
@@ -1219,6 +1219,17 @@ public class ValidacionInboundConBackendTests : BunitContext
         JSInterop.VerifyFocusAsyncInvoke();
         Pulsar(cut, "Atajos (?)");
         cut.Find(".vd-atajos-visor").TextContent.Should().Contain("Pulsa Tab hasta salir del documento").And.Contain("«Volver a la decisión»");
+    }
+
+    [Fact]
+    public async Task Volver_a_la_decision_sin_navegador_que_mueva_el_foco_no_tumba_la_pantalla()
+    {
+        var cut = Detalle(DocA);
+        JSInterop.SetupVoid("Blazor._internal.domWrapper.focus", _ => true).SetException(new JSException("el elemento ya no está"));
+
+        var volver = () => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Volver a la decisión").ClickAsync(new());
+
+        await volver.Should().NotThrowAsync();
     }
 
     private static string Direccion(IRenderedComponent<ValidacionDocumento> cut) => cut.Find("iframe").GetAttribute("src")!;

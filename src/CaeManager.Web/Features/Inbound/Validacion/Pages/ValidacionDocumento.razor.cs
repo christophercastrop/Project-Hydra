@@ -556,7 +556,17 @@ public partial class ValidacionDocumento : IDisposable
     // Con el foco dentro del visor los atajos no llegan a la pantalla: el botón que lo sigue lo trae aquí.
     private ElementReference _decision;
 
-    private Task EnfocarDecisionAsync() => _decision.FocusAsync().AsTask();
+    private async Task EnfocarDecisionAsync()
+    {
+        try
+        {
+            await _decision.FocusAsync();
+        }
+        catch (Exception error) when (error is JSException or JSDisconnectedException or TaskCanceledException)
+        {
+            // El botón ya no está o el navegador se ha ido: mover el foco es una comodidad.
+        }
+    }
 
     private static string EstiloCaja(CajaDato caja) =>
         string.Create(CultureInfo.InvariantCulture, $"left:{caja.X * 100:0.##}%;top:{caja.Y * 100:0.##}%;width:{caja.Ancho * 100:0.##}%;height:{caja.Alto * 100:0.##}%");
@@ -809,12 +819,6 @@ public partial class ValidacionDocumento : IDisposable
         if (_atajos is not null)
             await _atajos.EnfocarAlFinalAsync(_modo == ModoVeredicto.Rechazando ? "vd-explicacion-rechazo" : "vd-explicacion-incompleto");
     }
-
-    // Ctrl+Intro desde el texto. Una tecla mantenida no repite el envío.
-    private Task TeclaEnExplicacionAsync(KeyboardEventArgs tecla) =>
-        tecla is { Key: "Enter", Repeat: false } && (tecla.CtrlKey || tecla.MetaKey) && _modo == ModoVeredicto.Rechazando
-            ? RechazarPulsado()
-            : Task.CompletedTask;
 
     private async Task Registrar(Func<Task<RespuestaValidacion<VeredictoRegistrado>>> enviar, Func<VeredictoRegistrado, string>? textoEspecial)
     {

@@ -1,5 +1,4 @@
 .dpv-subtitulo { margin: 0 0 var(--space-2); font-size: 13px; color: var(--color-text-muted); }
-.dpv-filtro-persona { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); font-size: 13px; }
 .dpv-mut { color: var(--color-text-muted); }
 .dpv-pequeno { font-size: 12px; }
 .dpv-solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

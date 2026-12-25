@@ -11,22 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
 
-internal sealed class PersonaEnCentroFalsa : IPersonaEnCentroPorValidar
-{
-    public PersonaEnCentro? Respuesta { get; set; } = PersonaEnCentro.Desconocida;
-    public List<(string? Centro, string? Trabajador)> Peticiones { get; } = [];
-
-    public TaskCompletionSource? Espera { get; set; }
-
-    public async Task<PersonaEnCentro?> ResolverAsync(string? centro, string? trabajador, CancellationToken cancellationToken = default)
-    {
-        Peticiones.Add((centro, trabajador));
-        if (Espera is { } espera) await espera.Task.WaitAsync(cancellationToken);
-        return Respuesta;
-    }
-}
-
-/// <summary>Rechazar y validar con menos pasos, y la cola reducida a una persona en un Centro.</summary>
+/// <summary>Rechazar y validar con menos pasos.</summary>
 public partial class ValidacionInboundTests
 {
     private IRenderedComponent<ValidacionDocumento> Detalle(DocumentoAValidar? documento = null)
@@ -69,10 +54,9 @@ public partial class ValidacionInboundTests
         Explicacion(cut).Should().BeEmpty();
         Boton(cut, "Rechazar documento").HasAttribute("disabled").Should().BeTrue();
 
-        // Ni por atajo ni por Ctrl+Intro, aun con explicación escrita.
+        // Ni por atajo, aun con explicación escrita.
         cut.Find("#vd-explicacion-rechazo").Input("Falta algo.");
         await Atajo(cut, "r");
-        await cut.Find("#vd-explicacion-rechazo").KeyDownAsync(new KeyboardEventArgs { Key = "Enter", CtrlKey = true });
 
         _servicio.Llamadas.Should().BeEmpty();
     }
@@ -141,23 +125,6 @@ public partial class ValidacionInboundTests
 
         cut.FindAll("[data-motivo], textarea").Should().BeEmpty();
         _servicio.Llamadas.Should().BeEmpty();
-    }
-
-    [Theory]
-    [InlineData(true, false, false, 1)]
-    [InlineData(false, true, false, 1)]
-    [InlineData(true, false, true, 0)]
-    [InlineData(false, false, false, 0)]
-    public async Task Ctrl_Intro_envia_el_rechazo_una_sola_vez_y_nunca_por_repeticion(bool ctrl, bool meta, bool repetida, int envios)
-    {
-        var cut = Detalle();
-        await Pulsar(cut, "Rechazar documento");
-        await Atajo(cut, "5");
-
-        await cut.Find("#vd-explicacion-rechazo").KeyDownAsync(
-            new KeyboardEventArgs { Key = "Enter", CtrlKey = ctrl, MetaKey = meta, Repeat = repetida });
-
-        _servicio.Llamadas.Should().HaveCount(envios);
     }
 
     [Theory]
@@ -237,130 +204,5 @@ public partial class ValidacionInboundTests
 
         cut.FindAll("[role=dialog]").Should().ContainSingle();
         _servicio.Llamadas.Should().BeEmpty();
-    }
-
-    // ---------------------------------------------------------------- de una persona a sus documentos
-
-    private static readonly Guid Persona = Guid.Parse("00000000-0000-0000-0000-0000000000f1");
-    private static readonly Guid OtraPersona = Guid.Parse("00000000-0000-0000-0000-0000000000f2");
-    private static readonly Guid ContratoAqui = Guid.Parse("00000000-0000-0000-0000-0000000000c1");
-    private static readonly Guid ContratoFuera = Guid.Parse("00000000-0000-0000-0000-0000000000c2");
-
-    private static FiltroPersonaEnCentro Filtro(bool conEmpresa) => new(Persona, new HashSet<Guid> { ContratoAqui },
-        conEmpresa ? new HashSet<Guid> { ContratoAqui } : new HashSet<Guid>());
-
-    private PersonaEnCentroFalsa Personas => (PersonaEnCentroFalsa)Services.GetRequiredService<IPersonaEnCentroPorValidar>();
-
-    private IRenderedComponent<DocumentosPorValidar> ColaDeLaPersona(params DocumentoPorValidar[] documentos)
-    {
-        _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(documentos));
-        Services.GetRequiredService<NavigationManager>().NavigateTo($"inbound/validacion?centro={Guid.NewGuid()}&trabajador={Persona}");
-        return Render<DocumentosPorValidar>();
-    }
-
-    private static DocumentoPorValidar DeTrabajador(Guid id, string nombre, Guid trabajador, Guid contrato) =>
-        Fila(id, "Aptitud médica", nombre, "Montajes Ebro", ResultadoLectura.Correcto) with
-        {
-            TrabajadorId = trabajador,
-            ContratoAccesoId = contrato,
-        };
-
-    private static DocumentoPorValidar DeEmpresa(Guid id, Guid contrato) =>
-        Fila(id, "Seguro de responsabilidad civil", "Instalaciones Cinca", "Instalaciones Cinca", ResultadoLectura.Correcto) with
-        {
-            ContratoAccesoId = contrato,
-        };
-
-    [Theory]
-    [InlineData(false, 1)]
-    [InlineData(true, 2)]
-    public void La_cola_de_una_persona_deja_sus_documentos_del_Centro_y_los_de_su_Empresa_solo_si_bloquea(bool conEmpresa, int filas)
-    {
-        Personas.Respuesta = new PersonaEnCentro(Filtro(conEmpresa), "Ana Pérez", "Planta Norte", conEmpresa ? "Instalaciones Cinca" : null);
-
-        var cut = ColaDeLaPersona(
-            DeTrabajador(IdA, "Ana Pérez", Persona, ContratoAqui),
-            DeTrabajador(IdB, "Ana Pérez fuera", Persona, ContratoFuera),
-            DeTrabajador(IdC, "Luis Gil", OtraPersona, ContratoAqui),
-            DeEmpresa(Guid.NewGuid(), ContratoAqui),
-            DeEmpresa(Guid.NewGuid(), ContratoFuera));
-
-        cut.FindAll("tbody tr input[type=checkbox]").Should().HaveCount(filas);
-        cut.Markup.Should().NotContain("Luis Gil").And.NotContain("Ana Pérez fuera");
-        var aviso = cut.Find("[data-filtro-persona]").TextContent;
-        aviso.Should().Contain("Ana Pérez").And.Contain("Planta Norte");
-        if (conEmpresa) aviso.Should().Contain("Instalaciones Cinca");
-        else aviso.Should().NotContain("Instalaciones Cinca");
-    }
-
-    [Fact]
-    public void Sin_documentos_de_esa_persona_el_texto_es_neutro()
-    {
-        Personas.Respuesta = new PersonaEnCentro(Filtro(false), "Ana Pérez", "Planta Norte");
-
-        var cut = ColaDeLaPersona(DeTrabajador(IdC, "Luis Gil", OtraPersona, ContratoAqui));
-
-        cut.Markup.Should().Contain("Ana Pérez no tiene documentos por validar en Planta Norte.");
-        cut.Markup.Should().NotContain("Luis Gil");
-        cut.Find(".estado-vacio").TextContent.Trim().Should().Be("Ana Pérez no tiene documentos por validar en Planta Norte.");
-        cut.FindAll("table").Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Quitar_el_filtro_vuelve_a_la_cola_entera()
-    {
-        Personas.Respuesta = new PersonaEnCentro(Filtro(false), "Ana Pérez", "Planta Norte");
-        var cut = ColaDeLaPersona(
-            DeTrabajador(IdA, "Ana Pérez", Persona, ContratoAqui), DeTrabajador(IdC, "Luis Gil", OtraPersona, ContratoAqui));
-
-        await cut.Find("[data-filtro-persona] button").ClickAsync(new());
-
-        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith("/inbound/validacion");
-        cut.Markup.Should().Contain("Luis Gil");
-        cut.FindAll("[data-filtro-persona]").Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Buscar_mientras_se_averigua_de_quien_se_trata_no_deja_la_cola_entera()
-    {
-        Personas.Respuesta = new PersonaEnCentro(Filtro(false), "Ana Pérez", "Planta Norte");
-        var cut = ColaDeLaPersona(
-            DeTrabajador(IdA, "Ana Pérez", Persona, ContratoAqui), DeTrabajador(IdC, "Ana Ruiz", OtraPersona, ContratoAqui));
-        var navegacion = Services.GetRequiredService<NavigationManager>();
-        var direccion = navegacion.Uri;
-        await cut.Find("[data-filtro-persona] button").ClickAsync(new());
-        cut.Markup.Should().Contain("Ana Ruiz");
-        Personas.Espera = new();
-        await cut.InvokeAsync(() => navegacion.NavigateTo(direccion));
-        Personas.Peticiones.Should().HaveCount(2, "se ha vuelto a la dirección de la persona");
-
-        var buscar = cut.InvokeAsync(() => cut.FindComponent<BarraFiltros>().Instance.BusquedaChanged.InvokeAsync("ana"));
-        Personas.Espera.SetResult();
-        await buscar;
-
-        cut.Markup.Should().Contain("Ana Pérez").And.NotContain("Ana Ruiz");
-        cut.FindAll("[data-filtro-persona]").Should().ContainSingle();
-        cut.FindComponent<BarraFiltros>().Instance.Busqueda.Should().Be("ana");
-    }
-
-    [Fact]
-    public void Un_identificador_que_no_es_de_nadie_da_la_cola_vacia()
-    {
-        var cut = ColaDeLaPersona(DeTrabajador(IdA, "Ana Pérez", Persona, ContratoAqui), DeEmpresa(IdB, ContratoAqui));
-
-        cut.Markup.Should().NotContain("Ana Pérez").And.NotContain("Instalaciones Cinca");
-        cut.FindAll("table").Should().BeEmpty();
-        cut.FindAll("[data-filtro-persona] button").Should().ContainSingle();
-    }
-
-    [Fact]
-    public void Si_no_se_puede_leer_de_quien_se_trata_se_dice_como_error()
-    {
-        Personas.Respuesta = null;
-
-        var cut = ColaDeLaPersona(DeTrabajador(IdA, "Ana Pérez", Persona, ContratoAqui));
-
-        cut.Markup.Should().NotContain("Ana Pérez").And.NotContain("no tiene documentos por validar");
-        cut.FindAll("table").Should().BeEmpty();
     }
 }
