@@ -103,6 +103,24 @@ public sealed class VerificadorFirmaPdfCoberturaYSelloTests : IDisposable
         firma.MotivoInvalidez.Should().Be("La firma no cubre el documento completo.");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task En_un_PDF_firmado_dos_veces_la_ultima_firma_cubre_todo_y_la_anterior_no_lleva_motivo(
+        bool referenciasEnFlujo)
+    {
+        var pdf = AnadirSegundaFirma(CrearPdfFirmado(datos => Firmar(datos, _firmante)), referenciasEnFlujo);
+
+        var resultado = await CrearServicio().VerificarAsync(pdf);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Nivel.Should().Be(NivelConfianzaDocumental.FirmaValidaSinRevocacion);
+        resultado.Valor.Firmas.Should().HaveCount(2);
+        resultado.Valor.Firmas.Should().OnlyContain(f =>
+            f.Estado == EstadoFirmaPdf.Valida && f.CadenaConfiable && f.MotivoInvalidez == null);
+        resultado.Valor.Firmas.Select(f => f.CubreDocumentoCompleto).Should().Equal(false, true);
+    }
+
     [Fact]
     public async Task Un_sello_de_emisor_admitido_situa_la_firma_en_la_fecha_del_sello()
     {
@@ -151,12 +169,12 @@ public sealed class VerificadorFirmaPdfCoberturaYSelloTests : IDisposable
         firma.CadenaConfiable.Should().BeTrue();
     }
 
+    private VerificadorFirmaPdfService CrearServicio() => new(
+        new AlmacenConfianzaFirmas(new X509Certificate2Collection(_raiz)), NullLogger<VerificadorFirmaPdfService>.Instance);
+
     private async Task<(NivelConfianzaDocumental Nivel, FirmaPdfVerificada Firma)> VerificarAsync(byte[] pdf)
     {
-        var servicio = new VerificadorFirmaPdfService(
-            new AlmacenConfianzaFirmas(new X509Certificate2Collection(_raiz)), NullLogger<VerificadorFirmaPdfService>.Instance);
-
-        var resultado = await servicio.VerificarAsync(pdf);
+        var resultado = await CrearServicio().VerificarAsync(pdf);
 
         resultado.EsExitoso.Should().BeTrue();
         return (resultado.Valor.Nivel, resultado.Valor.Firmas.Should().ContainSingle().Subject);
@@ -186,6 +204,66 @@ public sealed class VerificadorFirmaPdfCoberturaYSelloTests : IDisposable
         var firma = Convert.ToHexString(Firmar(datos, _firmante)).PadRight(interior, '0');
         Encoding.ASCII.GetBytes(firma).CopyTo(pdf, original[1] + 1);
         return pdf;
+    }
+
+    /// <summary>
+    /// Segunda firma en una actualización incremental, que es como se firma un PDF ya firmado: los bytes anteriores
+    /// no cambian y detrás van el catálogo con los dos campos, la firma, su campo y las referencias, en tabla o en
+    /// flujo (PDF 1.5).
+    /// </summary>
+    private byte[] AnadirSegundaFirma(byte[] pdf, bool referenciasEnFlujo)
+    {
+        var texto = Encoding.Latin1.GetString(pdf);
+        var numeroRaiz = Regex.Match(texto, @"/Root (\d+) 0 R").Groups[1].Value;
+        var siguiente = int.Parse(Regex.Match(texto, @"/Size (\d+)").Groups[1].Value, CultureInfo.InvariantCulture);
+        var referenciasAnteriores = Regex.Match(texto, @"startxref\s+(\d+)").Groups[1].Value;
+        var catalogo = Regex.Match(texto, $@"\n{numeroRaiz} 0 obj\n(.*?)\nendobj", RegexOptions.Singleline).Groups[1].Value;
+        var catalogoNuevo = Regex.Replace(catalogo, @"/Fields\[([^\]]*)\]", $"/Fields[$1 {siguiente + 1} 0 R]");
+        catalogoNuevo.Should().NotBe(catalogo);
+
+        const int digitosFirma = 8192;
+        var rangoVacio = $"/ByteRange[{new string(' ', 44)}]";
+        var salida = new StringBuilder(texto).Append('\n');
+        var posiciones = new List<int>();
+        void Objeto(string numero, string contenido)
+        {
+            posiciones.Add(salida.Length);
+            salida.Append(CultureInfo.InvariantCulture, $"{numero} 0 obj\n{contenido}\nendobj\n");
+        }
+
+        Objeto(numeroRaiz, catalogoNuevo);
+        Objeto($"{siguiente}", "<</Type/Sig/Filter/Adobe.PPKLite/SubFilter/ETSI.CAdES.detached"
+            + $"/Contents<{new string('0', digitosFirma)}>{rangoVacio}>>");
+        Objeto($"{siguiente + 1}", $"<</FT/Sig/T(Signature2)/V {siguiente} 0 R>>");
+
+        var posicionReferencias = salida.Length;
+        var claves = $"/Root {numeroRaiz} 0 R/Prev {referenciasAnteriores}";
+        if (referenciasEnFlujo)
+        {
+            posiciones.Add(posicionReferencias);
+            var entradas = string.Concat(posiciones.Select(p => $"01{p:X8}00"));
+            salida.Append(CultureInfo.InvariantCulture,
+                $"{siguiente + 2} 0 obj\n<</Type/XRef/Size {siguiente + 3}{claves}/W[1 4 1]"
+                + $"/Index[{numeroRaiz} 1 {siguiente} 3]/Length {entradas.Length / 2}>>\nstream\n"
+                + $"{Encoding.Latin1.GetString(Convert.FromHexString(entradas))}\nendstream\nendobj\n");
+        }
+        else
+        {
+            salida.Append(CultureInfo.InvariantCulture,
+                $"xref\n{numeroRaiz} 1\n{posiciones[0]:D10} 00000 n \n{siguiente} 2\n{posiciones[1]:D10} 00000 n \n"
+                + $"{posiciones[2]:D10} 00000 n \ntrailer\n<</Size {siguiente + 2}{claves}>>\n");
+        }
+        salida.Append(CultureInfo.InvariantCulture, $"startxref\n{posicionReferencias}\n%%EOF\n");
+
+        var resultado = Encoding.Latin1.GetBytes(salida.ToString());
+        var inicioContents = salida.ToString().IndexOf("/Contents<", posiciones[1], StringComparison.Ordinal) + "/Contents".Length;
+        var finContents = inicioContents + digitosFirma + 2;
+        var rango = $"/ByteRange[{$"0 {inicioContents} {finContents} {resultado.Length - finContents}".PadRight(44)}]";
+        Encoding.ASCII.GetBytes(rango).CopyTo(resultado, finContents);
+
+        byte[] datos = [.. resultado.AsSpan(0, inicioContents), .. resultado.AsSpan(finContents)];
+        Encoding.ASCII.GetBytes(Convert.ToHexString(Firmar(datos, _firmante))).CopyTo(resultado, inicioContents + 1);
+        return resultado;
     }
 
     private static byte[] CrearPdfFirmado(Func<byte[], byte[]> firmar)
