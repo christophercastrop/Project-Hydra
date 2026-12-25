@@ -130,16 +130,18 @@ public static class ArchivoValidacionInboundEndpoints
 
         var entrega = Results.File(archivo.Contenido, archivo.TipoMime);
         Action? alTerminar = null, alCortarse = null;
+        string? huellaEntregada = null;
         if (apertura is { } pantalla && await usuarioActual.ObtenerUsuarioActualIdAsync() is { } usuarioId)
         {
             var huella = aperturas.Empezar(usuarioId, pantalla, contratoAccesoId, documentoId, archivo.Contenido);
+            huellaEntregada = huella;
             alTerminar = () => aperturas.Terminar(usuarioId, pantalla, contratoAccesoId, documentoId, huella);
         }
 
         if (visor is { } incrustado)
         {
             contexto.PermitirIncrustacionEnMismoOrigen();
-            aperturas.AvisarAlVisor(incrustado, EntregaAlVisor.Empezada);
+            aperturas.AvisarAlVisor(incrustado, EntregaAlVisor.Empezada, huellaEntregada);
             alCortarse = () => aperturas.AvisarAlVisor(incrustado, EntregaAlVisor.Cortada);
         }
 

@@ -71,8 +71,10 @@ public partial class ValidacionDocumento : IDisposable
     private bool _error;
     private bool _terminado;
     private bool _resuelto;
-    /// <summary>Parte de la clave del visor: sube cuando lo que enseña puede no ser ya el original, por un conflicto, porque el servidor rechaza la huella del certificado examinado o porque esa huella ha cambiado.</summary>
+    /// <summary>Parte de la clave del visor: sube cuando lo que enseña puede no ser ya el original, por un conflicto, porque el servidor rechaza la huella del certificado examinado o porque a la pantalla se le ha entregado otro archivo.</summary>
     private int _conflictos;
+    /// <summary>La huella del archivo que enseña el visor, o nulo si todavía no se le ha entregado ninguno.</summary>
+    private string? _huellaVisor;
     private bool _plazoDeshacerVencido;
     private AplicacionVeredicto? _aplicacion;
 
@@ -492,6 +494,7 @@ public partial class ValidacionDocumento : IDisposable
     {
         BorrarConclusion();
         _huellaDescargada = null;
+        _huellaVisor = null;
         _modo = ModoVeredicto.Ninguno;
         _motivo = string.Empty;
         _falta = string.Empty;
@@ -581,14 +584,37 @@ public partial class ValidacionDocumento : IDisposable
         _huellaConclusion = null;
     }
 
+    private void RenovarVisor()
+    {
+        _conflictos++;
+        _huellaVisor = null;
+    }
+
+    private Task AnotarLoQueEnsenaElVisorAsync(Guid documentoId, int visor, string huella)
+    {
+        // De otro documento o de un visor que ya se ha renovado: no dice nada del que se ve.
+        if (_desechada || _doc?.Id != documentoId || visor != _conflictos) return Task.CompletedTask;
+        _huellaVisor = huella;
+        // Mientras se le entregaba ha podido empezar otra descarga con otro archivo.
+        return ActualizarDescargaAsync();
+    }
+
     /// <summary>Sigue al archivo descargado: si es otro, o deja de haberlo, la conclusión elegida no vale.</summary>
     private async Task ActualizarDescargaAsync()
     {
         if (_desechada || _doc is not { SoloConclusionAptitud: true } doc) return;
         var huella = await Servicio.ObtenerHuellaDescargadaAsync(doc.Id);
-        if (_desechada || _doc?.Id != doc.Id || huella == _huellaDescargada) return;
-        // Lo que enseña el visor era el archivo anterior: se vuelve a «Ver certificado» para no elegir la conclusión mirándolo.
-        if (_huellaDescargada is not null) _conflictos++;
+        var pedida = await Servicio.ObtenerHuellaPedidaAsync(doc.Id);
+        if (_desechada || _doc?.Id != doc.Id) return;
+        // El visor enseña un archivo que no es el último entregado: vuelve a «Ver certificado» para no elegir la conclusión mirándolo.
+        // Se compara con lo que enseña él, y no con la descarga anterior: si el archivo nuevo lo ha pedido el propio visor, se queda.
+        if (_huellaVisor is { } vista && (pedida != vista || (huella is not null && huella != vista)))
+        {
+            RenovarVisor();
+            StateHasChanged();
+        }
+
+        if (huella == _huellaDescargada) return;
         _huellaDescargada = huella;
         if (_conclusion is not null)
         {
@@ -816,7 +842,7 @@ public partial class ValidacionDocumento : IDisposable
                 {
                     // El certificado examinado no es el original de ahora: el visor deja de enseñarlo y vuelve a ofrecer «Ver certificado».
                     BorrarConclusion();
-                    _conflictos++;
+                    RenovarVisor();
                 }
                 Toast.Mostrar(respuesta.Mensaje ?? TextosValidacion["ErrorVeredicto"]);
                 return;
@@ -865,7 +891,7 @@ public partial class ValidacionDocumento : IDisposable
             if (!_desechada && documentoId == Id) _confirmandoValidar = false;
             if (recargar && !_desechada && documentoId == Id)
             {
-                _conflictos++;
+                RenovarVisor();
                 var borrador = (Modo: _modo, _motivo, _falta, _explicacion, _textoPropuesto);
                 var recuperado = false;
                 var conBorrador = borrador.Modo is ModoVeredicto.Rechazando or ModoVeredicto.Incompleto;

@@ -65,6 +65,8 @@ public class ArchivoValidacionInboundEndpointsTests
         var (apertura, visor) = (Guid.NewGuid(), Guid.NewGuid());
         var avisos = AvisosDe(visor);
         var mediador = new MediadorFalso(new ContenidoArchivoInboundDto([1, 2, 3], tipoMime));
+        string? huellaDelVisor = null;
+        _aperturas.AlEntregarAlVisor(visor, (_, huella) => huellaDelVisor = huella);
 
         var contexto = await ServirAsync(mediador, apertura: apertura, visor: visor, rango: "bytes=0-0");
 
@@ -79,6 +81,7 @@ public class ArchivoValidacionInboundEndpointsTests
         contexto.Response.Headers.CacheControl.ToString().Should().Be("no-store, no-cache, must-revalidate, private");
         contexto.Response.Headers.ContentDisposition.ToString().Should().StartWith("inline");
         avisos.Should().Equal(EntregaAlVisor.Empezada);
+        huellaDelVisor.Should().NotBeNull().And.Be(_aperturas.HuellaPedida(Usuario, apertura, Contrato, Documento), "la pantalla sabe así qué archivo enseña el visor");
         _aperturas.Huella(Usuario, apertura, Contrato, Documento)
             .Should().Be(Convert.ToHexString(SHA256.HashData([1, 2, 3])).ToLowerInvariant(), "la conclusión del certificado cuenta con lo que enseña el visor");
     }
@@ -160,7 +163,7 @@ public class ArchivoValidacionInboundEndpointsTests
     private List<EntregaAlVisor> AvisosDe(Guid visor)
     {
         var avisos = new List<EntregaAlVisor>();
-        _aperturas.AlEntregarAlVisor(visor, avisos.Add);
+        _aperturas.AlEntregarAlVisor(visor, (entrega, _) => avisos.Add(entrega));
         return avisos;
     }
 

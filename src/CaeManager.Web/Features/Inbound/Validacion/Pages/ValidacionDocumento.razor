@@ -161,8 +161,10 @@
                     @* Con clave propia: otro documento es otro visor, y también si el original puede haber cambiado (_conflictos).
                        Ningún otro cambio de la pantalla lo vuelve a crear. *@
                     var clavesVisor = new ClavesDeHermanos();
+                    var visorPintado = _conflictos;
                     <VisorDocumentoValidacion @key="clavesVisor.De((doc.UrlDescarga, _conflictos))" Url="@doc.UrlDescarga" TipoDocumento="@doc.Requerimiento"
-                                              EsCertificado="@doc.SoloConclusionAptitud" AlPasar="_alPasar" OnVolverADecision="EnfocarDecisionAsync" />
+                                              EsCertificado="@doc.SoloConclusionAptitud" AlPasar="_alPasar" OnVolverADecision="EnfocarDecisionAsync"
+                                              OnEntregado="huella => AnotarLoQueEnsenaElVisorAsync(doc.Id, visorPintado, huella)" />
                 }
                 else if (PaginasVisibles.Count == 0)
                 {

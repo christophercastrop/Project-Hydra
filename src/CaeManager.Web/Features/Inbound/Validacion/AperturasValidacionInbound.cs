@@ -34,17 +34,21 @@ public sealed class AperturasValidacionInbound : IDisposable
     private readonly MemoryCache _huellas = new(new MemoryCacheOptions { SizeLimit = 50_000 });
 
     private event Action<Guid>? Cambio;
-    private event Action<Guid, EntregaAlVisor>? Entrega;
+    private event Action<Guid, EntregaAlVisor, string?>? Entrega;
 
     private sealed record Clave(Guid UsuarioId, Guid Apertura, Guid ContratoAccesoId, Guid DocumentoId);
+
+    private sealed record ClavePedida(Clave Descarga);
 
     /// <summary>Antes de entregar: si es otro archivo, el que se descargó antes deja de valer. Devuelve la huella del que se entrega.</summary>
     public string Empezar(Guid usuarioId, Guid apertura, Guid contratoAccesoId, Guid documentoId, byte[] contenido)
     {
         var huella = Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant();
+        var clave = new Clave(usuarioId, apertura, contratoAccesoId, documentoId);
+        _huellas.Set(new ClavePedida(clave), huella, Opciones);
         if (Huella(usuarioId, apertura, contratoAccesoId, documentoId) != huella)
         {
-            _huellas.Remove(new Clave(usuarioId, apertura, contratoAccesoId, documentoId));
+            _huellas.Remove(clave);
             Cambio?.Invoke(apertura);
         }
 
@@ -76,14 +80,15 @@ public sealed class AperturasValidacionInbound : IDisposable
     /// <summary>
     /// El endpoint cuenta qué ha pasado con lo que pidió ese visor. En una negativa no avisa: quien la recibe no debe distinguirla.
     /// </summary>
-    public void AvisarAlVisor(Guid visor, EntregaAlVisor entrega) => Entrega?.Invoke(visor, entrega);
+    /// <param name="huella">La del archivo que se le entrega, si la petición lleva apertura.</param>
+    public void AvisarAlVisor(Guid visor, EntregaAlVisor entrega, string? huella = null) => Entrega?.Invoke(visor, entrega, huella);
 
     /// <summary>Lo que pasa con la petición de ese visor. Corre en el hilo de la petición: el aviso no puede esperar ni lanzar.</summary>
-    public IDisposable AlEntregarAlVisor(Guid visor, Action<EntregaAlVisor> aviso)
+    public IDisposable AlEntregarAlVisor(Guid visor, Action<EntregaAlVisor, string?> aviso)
     {
-        void Avisar(Guid avisado, EntregaAlVisor entrega)
+        void Avisar(Guid avisado, EntregaAlVisor entrega, string? huella)
         {
-            if (avisado == visor) aviso(entrega);
+            if (avisado == visor) aviso(entrega, huella);
         }
 
         Entrega += Avisar;
@@ -97,6 +102,10 @@ public sealed class AperturasValidacionInbound : IDisposable
 
     public string? Huella(Guid usuarioId, Guid apertura, Guid contratoAccesoId, Guid documentoId) =>
         _huellas.Get<string>(new Clave(usuarioId, apertura, contratoAccesoId, documentoId));
+
+    /// <summary>La del último archivo que se empezó a entregar a esa pantalla, haya terminado o no. No habilita nada: solo dice si el visor enseña otro.</summary>
+    public string? HuellaPedida(Guid usuarioId, Guid apertura, Guid contratoAccesoId, Guid documentoId) =>
+        _huellas.Get<string>(new ClavePedida(new Clave(usuarioId, apertura, contratoAccesoId, documentoId)));
 
     public void Dispose() => _huellas.Dispose();
 }

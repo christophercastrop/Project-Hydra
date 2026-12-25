@@ -1346,6 +1346,7 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         Pulsar(cut, "Ver certificado");
         var visor = Direccion(cut);
+        EntregarAlVisor(cut, [1]);
         Descargar(cut, [1]);
         var otra = Guid.NewGuid();
         _aperturas.Terminar(Usuario, otra, Contrato, DocA, _aperturas.Empezar(Usuario, otra, Contrato, DocA, [2]));
@@ -1372,7 +1373,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         _mediador.Cola[0] = fila;
         var cut = Detalle(DocA);
         Pulsar(cut, "Ver certificado");
-        Descargar(cut, a);
+        EntregarAlVisor(cut, a);
         cut.FindAll("iframe").Should().ContainSingle("la primera entrega es la del propio visor");
         var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
         var huellaDeA = await servicio.ObtenerHuellaDescargadaAsync(Fila(DocA));
@@ -1392,7 +1393,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         cut.FindAll("iframe").Should().BeEmpty("el visor enseñaba A y la conclusión se elegiría mirándolo");
         Pulsar(cut, "Ver certificado");
 
-        Descargar(cut, b);
+        EntregarAlVisor(cut, b);
         cut.FindAll("iframe").Should().ContainSingle();
         ElegirConclusion(cut, nameof(ConclusionAptitud.NoApto));
         Pulsar(cut, "Validar documento");
@@ -1400,6 +1401,45 @@ public class ValidacionInboundConBackendTests : BunitContext
         var comando = _mediador.Transcripciones.Should().ContainSingle().Subject;
         comando.Conclusion.Should().Be(ConclusionAptitud.NoApto);
         comando.HuellaVista.Should().Be(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(b)).ToLowerInvariant());
+    }
+
+    /// <summary>Se descarga A, el original pasa a B y «Ver certificado» pide B: es el propio visor quien trae el archivo nuevo.</summary>
+    [Fact]
+    public void Ver_el_certificado_que_cambio_tras_descargarlo_lo_ensena_a_la_primera()
+    {
+        _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
+        var cut = Detalle(DocA);
+        Descargar(cut, [1]);
+        ElegirConclusion(cut, nameof(ConclusionAptitud.Apto));
+        Pulsar(cut, "Ver certificado");
+        var visor = Direccion(cut);
+
+        EntregarAlVisor(cut, [2]);
+
+        Direccion(cut).Should().Be(visor, "enseña el archivo nuevo: ni se cierra ni se pide otra vez");
+        PideRepetirLaConclusion(cut);
+        ElegirConclusion(cut, nameof(ConclusionAptitud.NoApto));
+        Direccion(cut).Should().Be(visor);
+    }
+
+    /// <summary>El visor todavía recibe A cuando se descarga B: aunque A no haya terminado, lo que se ve ya no es lo último entregado.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Otro_archivo_descargado_mientras_el_visor_recibe_el_suyo_retira_el_visor(bool avisoDelVisorTardio)
+    {
+        _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
+        var cut = Detalle(DocA);
+        Pulsar(cut, "Ver certificado");
+        var visor = VisorDe(cut);
+        var huella = _aperturas.Empezar(Usuario, Apertura(cut), Contrato, DocA, [1]);
+        if (!avisoDelVisorTardio) _aperturas.AvisarAlVisor(visor, EntregaAlVisor.Empezada, huella);
+
+        Descargar(cut, [2]);
+        if (avisoDelVisorTardio) _aperturas.AvisarAlVisor(visor, EntregaAlVisor.Empezada, huella);
+
+        cut.FindAll("iframe").Should().BeEmpty();
+        cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Ver certificado");
     }
 
     [Fact]
@@ -1426,6 +1466,21 @@ public class ValidacionInboundConBackendTests : BunitContext
     {
         var enlace = cut.Find("a.vd-descargar").GetAttribute("href")!;
         return Guid.Parse(enlace[(enlace.IndexOf('=') + 1)..]);
+    }
+
+    private static Guid VisorDe(IRenderedComponent<ValidacionDocumento> cut)
+    {
+        var direccion = Direccion(cut);
+        return Guid.Parse(direccion[(direccion.IndexOf("&visor=", StringComparison.Ordinal) + "&visor=".Length)..direccion.IndexOf('#')]);
+    }
+
+    // En el orden del endpoint: empieza la entrega, avisa al visor y termina.
+    private void EntregarAlVisor(IRenderedComponent<ValidacionDocumento> cut, byte[] contenido)
+    {
+        var (visor, apertura) = (VisorDe(cut), Apertura(cut));
+        var huella = _aperturas.Empezar(Usuario, apertura, Contrato, DocA, contenido);
+        _aperturas.AvisarAlVisor(visor, EntregaAlVisor.Empezada, huella);
+        _aperturas.Terminar(Usuario, apertura, Contrato, DocA, huella);
     }
 
     private void Descargar(IRenderedComponent<ValidacionDocumento> cut, byte[] contenido, Guid? documento = null) =>

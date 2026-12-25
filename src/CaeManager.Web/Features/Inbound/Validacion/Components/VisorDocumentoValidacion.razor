@@ -59,6 +59,9 @@
 
     [Parameter] public EventCallback OnVolverADecision { get; set; }
 
+    /// <summary>La huella del archivo que el servidor ha empezado a entregar a este visor: lo que enseña.</summary>
+    [Parameter] public EventCallback<string> OnEntregado { get; set; }
+
     private enum Estado { SinAbrir, Preparando, Cargando, Visible, Fallo }
 
     /// <summary>Lo que se espera a que el servidor empiece a entregar antes de decir que no se ha podido.</summary>
@@ -87,7 +90,7 @@
     protected override void OnInitialized()
     {
         _direccion = ArchivoValidacionInboundEndpoints.ParaVisor(Url, _visor) + AlAbrirElPdf;
-        _avisos = Aperturas.AlEntregarAlVisor(_visor, entrega => _ = InvokeAsync(() => Recibir(entrega)));
+        _avisos = Aperturas.AlEntregarAlVisor(_visor, (entrega, huella) => _ = InvokeAsync(() => RecibirAsync(entrega, huella)));
         _estado = EsCertificado ? Estado.SinAbrir : Estado.Preparando;
     }
 
@@ -144,11 +147,12 @@
         }
     }
 
-    private void Recibir(EntregaAlVisor entrega)
+    private async Task RecibirAsync(EntregaAlVisor entrega, string? huella)
     {
         if (_desechado || _estado is not (Estado.Cargando or Estado.Visible)) return;
         _estado = entrega == EntregaAlVisor.Empezada ? Estado.Visible : Estado.Fallo;
         StateHasChanged();
+        if (_estado == Estado.Visible && huella is not null) await OnEntregado.InvokeAsync(huella);
     }
 
     /// <summary>
