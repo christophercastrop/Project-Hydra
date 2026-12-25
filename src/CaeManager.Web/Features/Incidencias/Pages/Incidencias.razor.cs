@@ -789,7 +789,7 @@ public partial class Incidencias : CaeManager.Web.Components.PaginaInteractiva
                 if (_idEnfocado is { } idAbrir)
                 {
                     var elemento = _elementosPagina.FirstOrDefault(e => e.Id == idAbrir);
-                    if (elemento is not null)
+                    if (elemento is { CentroEliminado: false })
                         await WorkspaceService.AbrirAsync(EntidadWorkspace.Centro, elemento.CentroId, elemento.CentroNombre, "informacion");
                 }
                 break;

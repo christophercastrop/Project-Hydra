@@ -1,5 +1,7 @@
 using Bunit;
 using CaeManager.Application.Common;
+using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Incidencias;
 using CaeManager.Web.Features.Incidencias.Recursos;
 using ClosedXML.Excel;
@@ -34,6 +36,22 @@ public partial class IncidenciasGen2Tests
         var marcada = cut.FindAll(".incidencia-centro-eliminado").Should().ContainSingle().Subject;
         marcada.TextContent.Should().Contain("Centro Alfa").And.Contain("Centro eliminado");
         cut.FindAll("button.enlace-nombre-fila").Select(b => b.TextContent.Trim()).Should().Equal("Centro Beta");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Enter_abre_la_ficha_del_Centro_salvo_si_esta_eliminado(bool eliminado)
+    {
+        var mediador = new MediadorControlado { Filas = [Fila(IdAlfa, "Centro Alfa") with { CentroEliminado = eliminado }] };
+        var cut = Renderizar(mediador);
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Centro Alfa"));
+
+        var atajos = cut.FindComponent<AtajosListaTeclado>();
+        await cut.InvokeAsync(() => atajos.Instance.RecibirAtajo("j"));
+        await cut.InvokeAsync(() => atajos.Instance.RecibirAtajo("Enter"));
+
+        Services.GetRequiredService<ContextWorkspaceService>().EstaAbierto.Should().Be(!eliminado);
     }
 
     [Fact]

@@ -70,7 +70,7 @@ public interface IAlcanceDatosService
     /// la restauración comprueba el empleador persistido del Trabajador eliminado.
     /// </para>
     /// <para>
-    /// Las Incidencias de Centros eliminados (<c>AlcanceDeIncidencias</c>) son la otra excepción por fila: esta condición
+    /// Las Incidencias de Centros eliminados (<c>AlcanceDeIncidencias</c>) también se deciden por fila con ella: esta condición
     /// decide si se listan, se exportan, se cuentan y se gestionan, porque la lista de Centros solo trae los vivos.
     /// La implementación por defecto, para los dobles de prueba, se queda en el acceso total: falla cerrado.
     /// </para>
