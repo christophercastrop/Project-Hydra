@@ -33,8 +33,8 @@ namespace CaeManager.E2ETests;
 /// TOTP en esta sesión, y Ayudas.IniciarSesionAsync entra con ese código.
 ///
 /// Colección propia (WebAppFixtureParaSoporte, no "AppCollection"): abrir
-/// el acceso deja una AsignacionOperadorDelegado nueva que sobrevive a
-/// cerrarlo — ver el comentario de esa clase en WebAppFixture.cs.
+/// el acceso deja una AsignacionOperadorDelegado nueva mientras siga abierto
+/// — ver el comentario de esa clase en WebAppFixture.cs.
 ///
 /// Fuera de alcance a propósito: caducidad/revocación de la ventana de
 /// soporte. Ya está cubierta a nivel de dominio (DelegacionSoporteTests,
