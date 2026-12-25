@@ -24,7 +24,7 @@ namespace CaeManager.Application.Documentos.Commands.RenovarDocumento;
 /// usar ese; un enlace al Id antiguo abre el historial con «sustituido por…». <b>Sin archivo nuevo</b> no hay nada que
 /// sustituir: es una corrección de fechas o comentarios del mismo registro (<see cref="Documento.CorregirVigencia"/>) y
 /// devuelve el mismo Id. Tras la aceptación del Tenant TCE, las condiciones solo se cambian por sustitución.
-/// Los comentarios internos siguen siendo editables.
+/// Los comentarios internos siguen siendo editables, y cambiar solo una nota no toca las acreditaciones de plataforma.
 /// Un Documento que ya está en el historial no se renueva ni se corrige.
 ///
 /// <paramref name="Version"/> es la del registro tal como lo vio quien
@@ -230,11 +230,15 @@ public class RenovarDocumentoCommandHandler(
 
     /// <summary>
     /// Sin archivo nuevo se corrigen los comentarios y, si no hay aceptación Inbound, también las fechas.
-    /// Se reinician las acreditaciones de plataforma. El Id no cambia.
+    /// Las acreditaciones de plataforma se reinician solo si cambian la emisión o la vigencia. El Id no cambia.
     /// </summary>
     private async Task<Result<Guid>> CorregirEnElMismoRegistroAsync(
         Documento documento, RenovarDocumentoCommand request, VigenciaDocumento vigencia, CancellationToken cancellationToken)
     {
+        // Se compara lo que queda en el Documento, no lo que se escribió en el formulario: así cubre también una vigencia que
+        // cambia sin que nadie toque las fechas (se vuelve a calcular porque el Tipo de Documento cambió de plazo).
+        var cambianLosDatos = request.FechaEmision != documento.FechaEmision || vigencia != documento.Vigencia;
+
         documento.CorregirVigencia(request.FechaEmision, vigencia);
         documento.ActualizarComentarios(request.Comentarios);
 
@@ -243,10 +247,14 @@ public class RenovarDocumentoCommandHandler(
         // acreditaciones del documento a Pendiente de subir. El historial de rechazos no se toca (sigue siendo un hecho
         // pasado real). El reinicio renueva la versión de cada una aunque ya estuviera así: quien la vio antes de la
         // corrección recibe un conflicto en vez de escribir sobre ella, y si alguien la escribe entre esta lectura y el
-        // guardado, el guardado falla con Concurrencia.Conflicto.
-        var acreditaciones = await acreditacionRepositorio.ObtenerPorDocumentoIdAsync(documento.Id, cancellationToken);
-        foreach (var acreditacion in acreditaciones)
-            acreditacion.ReiniciarPorRenovacionDocumento();
+        // guardado, el guardado falla con Concurrencia.Conflicto. Una nota interna no es un dato que valide ningún portal:
+        // con la misma emisión y la misma vigencia, cada acreditación se queda como estaba (Chris, 2026-12-25).
+        if (cambianLosDatos)
+        {
+            var acreditaciones = await acreditacionRepositorio.ObtenerPorDocumentoIdAsync(documento.Id, cancellationToken);
+            foreach (var acreditacion in acreditaciones)
+                acreditacion.ReiniciarPorRenovacionDocumento();
+        }
 
         // El rechazo de la edición revierte también el reinicio de las acreditaciones.
         if (await EdicionDocumento.GuardarAsync(unitOfWork, cancellationToken) is { } error)
