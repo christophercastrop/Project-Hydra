@@ -78,7 +78,7 @@
                         Texto="@LogicaValidacionInbound.TextoLectura(Lectura, DatosAfectados, TextosValidacion)" Motivo="@MotivoLectura" />
             <span class="vd-mut">@TextosValidacion["PorValidar", totalPorValidar]</span>
             <div class="vd-pendientes">
-                <button type="button" class="vd-pendientes-boton" aria-expanded="@(_selectorAbierto ? "true" : "false")" @onclick="AlternarSelector">@TextosValidacion["Pendientes"]</button>
+                <button @ref="_botonPendientes" type="button" class="vd-pendientes-boton" aria-expanded="@(_selectorAbierto ? "true" : "false")" @onclick="AlternarSelector">@TextosValidacion["Pendientes"]</button>
                 @if (_selectorAbierto)
                 {
                     <div class="vd-pendientes-panel" role="dialog" aria-label="@TextosValidacion["Pendientes"]">
@@ -473,6 +473,9 @@
 </div>
 
 <AtajosValidacion OnAtajo="ManejarAtajoAsync" />
+
+@* El aviso común de salida, para la explicación de Rechazar y de Marcar incompleto. *@
+<AvisoCambiosSinGuardar HayCambios="() => HayBorradorQuePerder" AlDescartar="CancelarModo" />
 
 <DialogoConfirmacion @bind-Visible="_confirmandoValidar" Titulo="@TituloConfirmacion"
                      Mensaje="@(_doc is { SoloConclusionAptitud: true } ? TextosValidacion["AyudaTranscripcion"] : TextosValidacion["RevisarLectura"])"
