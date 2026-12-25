@@ -280,6 +280,7 @@ public class CalculoEstadoCentroService(
         // filtro una vigencia vencida bloquearía un Centro por alguien que ya
         // no trabaja ahí. Es el mismo criterio que usa el resto del cálculo de
         // documentos de Trabajador; los de Empresa no dependen de asignaciones.
+        // La excepción es lo que le pide un evento del Centro, que cuenta también sin Asignación.
         var asignacionesActivas = await AsignacionesQueCuentan()
             .Where(a => a.FechaBaja == null && centroIds.Contains(a.CentroId))
             .Select(a => new { a.CentroId, a.TrabajadorId })
