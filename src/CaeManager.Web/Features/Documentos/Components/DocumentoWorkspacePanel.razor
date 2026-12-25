@@ -199,7 +199,7 @@ else
                 break;
 
             case "firma":
-                <FirmaEnCampoTab EntidadId="EntidadId" />
+                <FirmaEnCampoTab EntidadId="EntidadId" OnFirmado="AlCambiarAcreditacionAsync" />
                 break;
 
             case "historial":
@@ -424,7 +424,7 @@ else
         await _drawerGestion.AbrirEditarAsync(EntidadId);
     }
 
-    /// <summary>Tras marcar, anotar o gestionar una acreditación: la sección se relee y el listado de detrás repinta la fila.</summary>
+    /// <summary>Tras marcar, anotar o gestionar una acreditación, o firmar en campo: la sección se relee y el listado de detrás repinta la fila.</summary>
     private async Task AlCambiarAcreditacionAsync()
     {
         var id = EntidadId;

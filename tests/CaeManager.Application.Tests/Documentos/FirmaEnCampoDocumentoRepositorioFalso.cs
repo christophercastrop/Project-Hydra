@@ -8,6 +8,11 @@ public class FirmaEnCampoDocumentoRepositorioFalso : IFirmaEnCampoDocumentoRepos
 
     public void Agregar(FirmaEnCampoDocumento firma) => Firmas.Add(firma);
 
+    /// <summary>Qué responde la base sobre la firma tras un guardado fallido; por defecto, que no está. Puede lanzar.</summary>
+    public Func<bool> ExisteEnLaBase { get; set; } = () => false;
+
+    public Task<bool> PodriaExistirAsync(Guid id, CancellationToken cancellationToken = default) => Task.FromResult(ExisteEnLaBase());
+
     public Task<IReadOnlyList<FirmaEnCampoDocumento>> ObtenerPorDocumentoAsync(
         Guid documentoId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<FirmaEnCampoDocumento>>(
