@@ -1119,9 +1119,9 @@ public class DirectorioUsuariosTenant(
     private IQueryable<OperadorDelegadoVigente> OperadoresDelegadosVigentes(Guid tenantId) =>
         OperadoresDelegadosVigentes(dbContext, tenantId);
 
+    // Activa y no caducada — ver DelegacionTenant.EstaVigente.
     private static IQueryable<OperadorDelegadoVigente> OperadoresDelegadosVigentes(ITenantsQueryContext contexto, Guid tenantId) =>
         from fila in TenantsBeneficiariosAutorizados.AsignacionesHeredadasQueRigen(contexto)
-        // Activa y no caducada — ver DelegacionTenant.EstaVigente.
         where fila.Concesion.Activa && fila.Concesion.TenantClienteId == tenantId
               && (fila.Concesion.ExpiraEnUtc == null || fila.Concesion.ExpiraEnUtc > DateTime.UtcNow)
         select new OperadorDelegadoVigente
