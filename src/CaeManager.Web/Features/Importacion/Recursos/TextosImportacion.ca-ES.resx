@@ -292,7 +292,7 @@
     <value>Entidad</value>
   </data>
   <data name="ColumnaAccion" xml:space="preserve">
-    <value>Acción</value>
+    <value>Acció</value>
   </data>
   <data name="ColumnaMotivo" xml:space="preserve">
     <value>Motivo</value>
@@ -496,7 +496,7 @@
     <value>contrato hasta {0}</value>
   </data>
   <data name="ArbolMetaSinCodigo" xml:space="preserve">
-    <value>Sin código</value>
+    <value>Sense codi</value>
   </data>
   <data name="BadgeNoSeCrearan" xml:space="preserve">
     <value>{0} no se crearán</value>
@@ -538,7 +538,7 @@
     <value>Filtrar las filas del plan</value>
   </data>
   <data name="FiltroPlanTodas" xml:space="preserve">
-    <value>Todas</value>
+    <value>Totes</value>
   </data>
   <data name="FiltroPlanCrear" xml:space="preserve">
     <value>Se crearán</value>

@@ -53,14 +53,14 @@ public sealed partial class DocumentacionPendientePantallaTests
     }
 
     [Fact]
-    public async Task Un_pendiente_en_tolerancia_va_en_advertencia_con_su_vencimiento_debajo()
+    public async Task Un_pendiente_en_tolerancia_va_en_su_tono_propio_con_su_vencimiento_debajo()
     {
         Preparar(Empresa(MoncayoId, "Montajes Moncayo S.L.",
             [Pendiente("Póliza de responsabilidad civil", PolizaId, enTolerancia: true, causa: null, vencimiento: new DateOnly(2026, 11, 20))]));
 
         var cut = await Desplegada();
 
-        DebeDecir(cut, TonoBadge.Advertencia, "En tolerancia", "Vencido el 20/11/2026");
+        DebeDecir(cut, TonoBadge.Tolerancia, "En tolerancia", "Vencido el 20/11/2026");
     }
 
     [Theory]

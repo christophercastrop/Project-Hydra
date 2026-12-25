@@ -11,7 +11,9 @@
     {
         <label for="@_id">@Etiqueta</label>
     }
-    <div class="selector-entidad-envoltorio">
+    @* Con la lista a la vista, las teclas son suyas: Escape la cierra sin llegar al Drawer o Modal que contiene el campo, que se
+       cerraría o preguntaría «¿Descartar cambios?». Cerrada, Escape vuelve a ser del panel. Como CampoSelectAvanzado. *@
+    <div class="selector-entidad-envoltorio" @onkeydown:stopPropagation="ListaALaVista">
         <input id="@_id"
                type="text"
                class="campo-input"
@@ -29,7 +31,7 @@
                @onblur="CerrarAsync"
                @onkeydown="ManejarTeclaAsync" />
 
-        @if (_abierto && (FilasFiltradas.Count > 0 || MostrarFilaCrear))
+        @if (ListaALaVista)
         {
             <ul id="@_listaId" class="selector-entidad-lista" role="listbox">
                 @{ var indice = 0; }
@@ -102,6 +104,8 @@
     [Parameter] public bool PermiteVaciar { get; set; }
 
     private bool TieneError => !string.IsNullOrWhiteSpace(MensajeError);
+
+    private bool ListaALaVista => _abierto && (FilasFiltradas.Count > 0 || MostrarFilaCrear);
 
     private string? IdOpcionResaltada
     {
