@@ -103,7 +103,8 @@ public class MarcarTenantAvisadoCommandHandler(
 
 /// <summary>
 /// Autoriza la destrucción y fija cuándo puede ejecutarse. Es el único camino
-/// hacia la ejecución.
+/// hacia la ejecución. Exige que la política de hoy admita la propuesta
+/// (<see cref="PoliticaPurgaVigente"/>), aunque ya existiera.
 /// </summary>
 [AreaDelEncargo("Retencion")]
 public record ProgramarPurgaCommand(Guid SolicitudId, DateOnly FechaEjecucion) : ICommand;
@@ -117,7 +118,8 @@ public class ProgramarPurgaCommandValidator : AbstractValidator<ProgramarPurgaCo
 }
 
 public class ProgramarPurgaCommandHandler(
-    ISolicitudPurgaRepository repositorio, ICurrentUserService currentUserService, IUnitOfWork unitOfWork)
+    ISolicitudPurgaRepository repositorio, IOptions<RetencionDatosOptions> opciones,
+    ICurrentUserService currentUserService, IUnitOfWork unitOfWork)
     : IRequestHandler<ProgramarPurgaCommand, Result>
 {
     public async Task<Result> Handle(ProgramarPurgaCommand request, CancellationToken cancellationToken)
@@ -129,6 +131,10 @@ public class ProgramarPurgaCommandHandler(
         if (solicitud is null)
             return Result.Fallo(Error.Crear("SolicitudPurga.NoEncontrada", "No encontramos esa solicitud."));
 
+        var hoy = DiaDeNegocio.Hoy();
+        if (PoliticaPurgaVigente.Impedimento(opciones.Value, solicitud, hoy) is { } impedimento)
+            return Result.Fallo(impedimento);
+
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
         if (usuarioId is null)
             return Result.Fallo(Error.Crear("Retencion.SinUsuario", "No pudimos identificarte. Vuelve a iniciar sesión."));
@@ -137,7 +143,7 @@ public class ProgramarPurgaCommandHandler(
         {
             // La atribución no es un adorno: destruir datos personales tiene
             // que quedar imputado a una persona concreta.
-            solicitud.Programar(request.FechaEjecucion, usuarioId.Value, DiaDeNegocio.Hoy());
+            solicitud.Programar(request.FechaEjecucion, usuarioId.Value, hoy);
         }
         catch (ArgumentException ex)
         {
@@ -198,7 +204,9 @@ public class CancelarPurgaCommandHandler(
 /// <summary>
 /// Ejecuta una purga cuya fecha ya llegó. Sigue siendo una acción explícita
 /// aunque esté autorizada: es irreversible, y que la fecha llegue no es razón
-/// para que ocurra sin que nadie mire.
+/// para que ocurra sin que nadie mire. <see cref="EjecucionPurgaService"/> vuelve a
+/// comprobar la política (<see cref="PoliticaPurgaVigente"/>), aunque la propuesta
+/// ya estuviera autorizada.
 /// </summary>
 [AreaDelEncargo("Retencion")]
 public record EjecutarPurgaCommand(Guid SolicitudId) : ICommand<int>;

@@ -58,12 +58,15 @@ public class DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler(
             join m in comunicacionesContext.Mensajes on a.MensajeId equals m.Id
             join c in comunicacionesContext.Conversaciones on m.ConversacionId equals c.Id
             where a.Id == request.AdjuntoId
-            select new { a.Id, a.NombreArchivo, a.ArchivoUrl, c.ClienteId, c.EmpresaId, c.ConexionIntegracionId })
+            select new { a.Id, a.NombreArchivo, a.ArchivoUrl, c.ClienteId, c.EmpresaId, c.ConexionIntegracionId, m.Direccion, m.Remitente })
             .FirstOrDefaultAsync(cancellationToken);
 
         // Lee el contenido y devuelve lo que detecta en él: misma puerta que la
-        // descarga (SEG-9, ASVS 4.0.3 V4.1.3 y V4.2.1).
-        if (adjunto is null || !await AccesoATriage.AdjuntoAlcanzableAsync(alcanceDatos, currentUserService, adjunto.ClienteId, adjunto.EmpresaId, adjunto.ConexionIntegracionId, cancellationToken))
+        // descarga (SEG-9, ASVS 4.0.3 V4.1.3 y V4.2.1), también con el paquete
+        // documental que TALVEG adjunta al hilo (PaqueteDocumentalEnHilo).
+        if (adjunto is null || !await AccesoATriage.AdjuntoAlcanzableAsync(alcanceDatos, currentUserService, adjunto.ClienteId, adjunto.EmpresaId, adjunto.ConexionIntegracionId, cancellationToken)
+            || PaqueteDocumentalEnHilo.LoLleva(adjunto.Direccion, adjunto.Remitente)
+                && !PaqueteDocumentalEnHilo.LoObtiene(await currentUserService.ObtenerRolEfectivoAsync()))
             return Result.Fallo<DeteccionActualizacionDocumentoDto>(Error.Crear("Adjunto.NoEncontrado", "No encontramos este adjunto."));
 
         // Nivel 0 (DEC-33, REC-035), por delante del kill-switch de

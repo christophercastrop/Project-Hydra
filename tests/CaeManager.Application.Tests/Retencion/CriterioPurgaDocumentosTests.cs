@@ -104,7 +104,7 @@ public class CriterioPurgaDocumentosTests
 
         CriterioPurgaDocumentos.Candidatos(
                 new[] { ultimoInstante, diaSiguienteEnMadrid }.AsQueryable(), new[] { tipo }.AsQueryable(),
-                Array.Empty<Trabajador>().AsQueryable(), Array.Empty<Asignacion>().AsQueryable(), 5, hoy)
+                Array.Empty<Trabajador>().AsQueryable(), Array.Empty<Asignacion>().AsQueryable(), VisitasDePrueba.Ninguna, 5, hoy)
             .Should().ContainSingle().Which.DocumentoId.Should().Be(ultimoInstante.Id);
     }
 
@@ -186,10 +186,10 @@ public class CriterioPurgaDocumentosTests
             documento.FechaEmision, documento.FechaVencimiento, null, hoy, 1, CriterioInicioRetencion.EventoMasTemprano)
             .Should().BeTrue();
         CriterioPurgaDocumentos.Candidatos(new[] { documento }.AsQueryable(), new[] { tipo }.AsQueryable(),
-                Array.Empty<Trabajador>().AsQueryable(), Array.Empty<Asignacion>().AsQueryable(), 5, hoy)
+                Array.Empty<Trabajador>().AsQueryable(), Array.Empty<Asignacion>().AsQueryable(), VisitasDePrueba.Ninguna, 5, hoy)
             .Should().BeEmpty();
         CriterioPurgaDocumentos.Candidatos(new[] { documento }.AsQueryable(), new[] { tipo }.AsQueryable(),
-                Array.Empty<Trabajador>().AsQueryable(), Array.Empty<Asignacion>().AsQueryable(), 5, hoy.AddDays(1))
+                Array.Empty<Trabajador>().AsQueryable(), Array.Empty<Asignacion>().AsQueryable(), VisitasDePrueba.Ninguna, 5, hoy.AddDays(1))
             .Should().ContainSingle();
     }
 
@@ -281,11 +281,52 @@ public class CriterioPurgaDocumentosTests
         CandidatosCon(anonimizado, [Baja(anonimizado, Hoy.AddMonths(-6))], tipo, delAnonimizado).Should().BeEmpty();
     }
 
+    /// <summary>La última Visita retrasa el cese con el corte de cada Documento: el del plazo de su tipo.</summary>
+    [Fact]
+    public void La_ultima_Visita_del_Trabajador_retrasa_el_inicio_por_el_cese()
+    {
+        var tipo = Tipo(1);
+        var corte = Hoy.AddYears(-1);
+        var cesado = TrabajadorConBaja(Hoy.AddYears(-6));
+        var documento = DocDe(cesado, tipo, vence: Hoy.AddYears(1));
+        List<CandidatoPurgaDocumento> Con(IQueryable<FinDeVisitaDeTrabajador> visitas, TipoDocumento? otroTipo = null) =>
+            CandidatosCon(cesado, [], otroTipo ?? tipo, otroTipo is null ? documento : DocDe(cesado, otroTipo, Hoy.AddYears(1)), visitas: visitas);
+
+        Con(VisitasDePrueba.Hasta(corte).Con(cesado)).Should().ContainSingle("termina el mismo día de corte");
+        Con(VisitasDePrueba.Hasta(corte.AddDays(1)).Con(cesado)).Should().BeEmpty();
+        Con(VisitasDePrueba.Hasta(Hoy.AddMonths(1)).Con(cesado)).Should().BeEmpty("una Visita futura también cuenta");
+        Con(VisitasDePrueba.Cancelada(corte.AddDays(1)).Con(cesado)).Should().ContainSingle("cancelada no cuenta");
+        Con(VisitasDePrueba.EnPapelera(corte.AddDays(1)).Con(cesado)).Should().ContainSingle("en la papelera no cuenta");
+        Con(VisitasDePrueba.Hasta(corte.AddDays(1)).Con()).Should().ContainSingle("se le quitó de la Visita");
+        Con(VisitasDePrueba.Hasta(corte.AddDays(1)).Con(TrabajadorConBaja(null))).Should().ContainSingle("es de otro Trabajador");
+
+        var tipoDe5 = Tipo(5);
+        Con(VisitasDePrueba.Hasta(Hoy.AddYears(-5)).Con(cesado), tipoDe5).Should().ContainSingle();
+        Con(VisitasDePrueba.Hasta(corte).Con(cesado), tipoDe5).Should().BeEmpty("con 5 años el corte de este Documento es anterior");
+    }
+
+    [Fact]
+    public void La_Visita_no_es_un_cese_ni_cambia_los_otros_eventos_del_Documento()
+    {
+        var tipo = Tipo(1);
+        var contratado = TrabajadorConBaja(null);
+        var futura = VisitasDePrueba.Hasta(Hoy.AddMonths(1)).Con(contratado);
+
+        CandidatosCon(contratado, [], tipo, DocDe(contratado, tipo, Hoy.AddYears(1)),
+                visitas: VisitasDePrueba.Hasta(Hoy.AddYears(-4)).Con(contratado))
+            .Should().BeEmpty("sin baja ni papelera no hay cese");
+        CandidatosCon(contratado, [], tipo, DocDe(contratado, tipo, Hoy.AddYears(-2)), visitas: futura)
+            .Should().ContainSingle("cuenta su propio vencimiento");
+        CandidatosCon(contratado, [], tipo, Doc(tipo, new DateOnly(2024, 1, 1), Hoy.AddYears(-2)), visitas: futura)
+            .Should().ContainSingle("un Documento que no es de Trabajador no mira las Visitas");
+    }
+
     private static List<CandidatoPurgaDocumento> CandidatosCon(
-        Trabajador trabajador, Asignacion[] asignaciones, TipoDocumento tipo, Documento documento, DateOnly? hoy = null) =>
+        Trabajador trabajador, Asignacion[] asignaciones, TipoDocumento tipo, Documento documento, DateOnly? hoy = null,
+        IQueryable<FinDeVisitaDeTrabajador>? visitas = null) =>
         [.. CriterioPurgaDocumentos.Candidatos(
             new[] { documento }.AsQueryable(), new[] { tipo }.AsQueryable(), new[] { trabajador }.AsQueryable(),
-            asignaciones.AsQueryable(), 5, hoy ?? Hoy)];
+            asignaciones.AsQueryable(), visitas ?? VisitasDePrueba.Ninguna, 5, hoy ?? Hoy)];
 
     private static Trabajador TrabajadorConBaja(DateOnly? baja)
     {
@@ -308,7 +349,7 @@ public class CriterioPurgaDocumentosTests
     private static List<CandidatoPurgaDocumento> Candidatos(TipoDocumento[] tipos, int aniosTenant, params Documento[] documentos) =>
         [.. CriterioPurgaDocumentos.Candidatos(
             documentos.AsQueryable(), tipos.AsQueryable(), Array.Empty<Trabajador>().AsQueryable(),
-            Array.Empty<Asignacion>().AsQueryable(), aniosTenant, Hoy)];
+            Array.Empty<Asignacion>().AsQueryable(), VisitasDePrueba.Ninguna, aniosTenant, Hoy)];
 
     private static TipoDocumento Tipo(int? anios)
     {

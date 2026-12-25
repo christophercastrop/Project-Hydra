@@ -8,6 +8,7 @@ using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Configuracion;
 using CaeManager.Infrastructure.Coordinacion;
 using CaeManager.Infrastructure.Integraciones;
+using CaeManager.Infrastructure.Persistence;
 using CaeManager.Web.Tests.Coordinacion;
 using CaeManager.Web.Tests.Email;
 using FluentAssertions;
@@ -114,6 +115,23 @@ public class BuzonesHostedRegistroSinDatosPersonalesTests
         evento.MarcarEnProceso();
         evento.MarcarProcesado();
         return evento;
+    }
+
+    [Theory]
+    [InlineData(true, "Falló un ciclo del aviso de correo retenido.")]
+    [InlineData(false, "Falló el aviso de correo retenido del Tenant propietario {TenantId}; se continúa con el resto de Tenants en este ciclo.")]
+    public async Task Aviso_de_correo_retenido_conserva_el_diagnostico_sin_datos_personales(bool falloDeCiclo, string textoFijo)
+    {
+        var registro = new RegistroQueCapturaTodo<AvisoCorreoRetenidoHostedService>();
+        var tenantPropietario = new Tenant("Tenant propietario de prueba");
+        using var servicios = CrearServicios<CaeManagerDbContext>(tenantPropietario);
+        using var servicio = new AvisoCorreoRetenidoHostedService(
+            servicios.GetRequiredService<IServiceScopeFactory>(), new LiderFalso(falloDeCiclo),
+            Options.Create(new RetencionEventosWebhookOptions { Activa = false }), registro);
+
+        await EjecutarUnCicloAsync(servicio, "AvisarATodosLosTenantsAsync");
+
+        ComprobarRegistro(registro, textoFijo, falloDeCiclo ? null : tenantPropietario.Id);
     }
 
     private static void ComprobarRegistro<T>(RegistroQueCapturaTodo<T> registro, string textoFijo, Guid? tenantId)

@@ -1,3 +1,4 @@
+using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerAdjuntoParaDescarga;
 using CaeManager.Application.Tests.Auditoria;
 using CaeManager.Application.Tests.Clientes;
@@ -134,13 +135,56 @@ public class ObtenerAdjuntoParaDescargaQueryTests
         registro.Registrados.Should().Equal((nameof(AdjuntoMensaje), adjunto.Id));
     }
 
+    [Theory]
+    [InlineData("Administrador", true)]
+    [InlineData("DireccionCae", true)]
+    [InlineData("CoordinadorCae", true)]
+    [InlineData("GestorCae", true)]
+    [InlineData("Consulta", false)]
+    public async Task El_paquete_documental_de_una_Visita_sigue_la_regla_de_rol_de_su_descarga(string rol, bool permitido)
+    {
+        var (contexto, adjunto) = Escenario(
+            new Conversacion("Solicitud de visita"), DireccionMensaje.Saliente, RemitentesSinEnvioReal.PaqueteAutomatico);
+        var registro = new RegistroAccesoDatoSensibleFalso();
+
+        var resultado = await Handler(contexto, rol, registro).Handle(new ObtenerAdjuntoParaDescargaQuery(adjunto.Id), CancellationToken.None);
+
+        if (permitido)
+        {
+            resultado.Should().NotBeNull();
+            registro.Registrados.Should().Equal((nameof(AdjuntoMensaje), adjunto.Id));
+        }
+        else
+        {
+            resultado.Should().BeNull();
+            registro.Registrados.Should().BeEmpty("sin entrega no hay acceso que registrar");
+        }
+    }
+
+    [Theory]
+    // El paquete automático usó antes otro buzón del dominio reservado, y esos mensajes siguen guardados.
+    [InlineData(DireccionMensaje.Saliente, "otro-buzon" + RemitentesSinEnvioReal.DominioReservado, false)]
+    // Lo que declara un correo entrante no lo convierte en el paquete.
+    [InlineData(DireccionMensaje.Entrante, "talveg-automatico" + RemitentesSinEnvioReal.DominioReservado, true)]
+    public async Task Consulta_no_descarga_el_paquete_que_TALVEG_adjunta_al_hilo(
+        DireccionMensaje direccion, string remitente, bool permitido)
+    {
+        var (contexto, adjunto) = Escenario(new Conversacion("Solicitud de visita"), direccion, remitente);
+
+        var resultado = await Handler(contexto, "Consulta", new RegistroAccesoDatoSensibleFalso())
+            .Handle(new ObtenerAdjuntoParaDescargaQuery(adjunto.Id), CancellationToken.None);
+
+        (resultado is not null).Should().Be(permitido);
+    }
+
     private static ObtenerAdjuntoParaDescargaQueryHandler Handler(
         ComunicacionesQueryContextFalso contexto, string? rol, RegistroAccesoDatoSensibleFalso registro) =>
         new(contexto, new AlcanceDatosServiceFalso(), new CurrentUserServiceFalso(rol: rol), registro);
 
-    private static (ComunicacionesQueryContextFalso Contexto, AdjuntoMensaje Adjunto) Escenario(Conversacion conversacion)
+    private static (ComunicacionesQueryContextFalso Contexto, AdjuntoMensaje Adjunto) Escenario(
+        Conversacion conversacion, DireccionMensaje direccion = DireccionMensaje.Entrante, string remitente = "remitente@ejemplo.com")
     {
-        var mensaje = conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "remitente@ejemplo.com", "Adjunto");
+        var mensaje = conversacion.AgregarMensaje(direccion, CanalConversacion.Correo, remitente, "Adjunto");
         var adjunto = new AdjuntoMensaje(mensaje.Id, "certificado.pdf", "application/pdf", 1024, "adjuntos/certificado.pdf");
         var contexto = new ComunicacionesQueryContextFalso();
         contexto.ListaConversaciones.Add(conversacion);

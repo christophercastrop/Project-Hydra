@@ -13,6 +13,7 @@
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosNotasInternas> TextosNotas
 @inject IStringLocalizer<TextosSugerenciasIa> TextosSugerencias
+@inject IStringLocalizer<TextosRevisionAdjunto> TextosAdjunto
 @inject IStringLocalizer<CaeManager.Web.Recursos.TextosComunes> TextosOrigen
 
 <div class="timeline-mensajes">
@@ -120,16 +121,27 @@
                             @foreach (var adjunto in mensaje.Adjuntos)
                             {
                                 <span class="timeline-adjunto-grupo">
-                                    <a class="timeline-adjunto-chip" href="@($"/comunicaciones/adjuntos/{adjunto.Id}/archivo")" target="_blank">
-                                        <Icono Nombre="documentos" Tamano="TamanoIcono.Pequeno" />
-                                        <span class="timeline-adjunto-nombre">@adjunto.NombreArchivo</span>
-                                        <span class="timeline-adjunto-tamano">@FormatearTamano(adjunto.TamanoBytes)</span>
-                                    </a>
-                                    <button type="button" class="timeline-adjunto-actualizar-documento"
-                                            title="Actualizar documentación con este adjunto"
-                                            @onclick="() => OnActualizarDocumentoDesdeAdjunto.InvokeAsync(adjunto.Id)">
-                                        <Icono Nombre="tipos-documento" Tamano="TamanoIcono.Pequeno" /> Actualizar documentación
-                                    </button>
+                                    @if (adjunto.RolPuedeDescargar)
+                                    {
+                                        <a class="timeline-adjunto-chip" href="@($"/comunicaciones/adjuntos/{adjunto.Id}/archivo")" target="_blank">
+                                            <Icono Nombre="documentos" Tamano="TamanoIcono.Pequeno" />
+                                            <span class="timeline-adjunto-nombre">@adjunto.NombreArchivo</span>
+                                            <span class="timeline-adjunto-tamano">@FormatearTamano(adjunto.TamanoBytes)</span>
+                                        </a>
+                                        <button type="button" class="timeline-adjunto-actualizar-documento"
+                                                title="Actualizar documentación con este adjunto"
+                                                @onclick="() => OnActualizarDocumentoDesdeAdjunto.InvokeAsync(adjunto.Id)">
+                                            <Icono Nombre="tipos-documento" Tamano="TamanoIcono.Pequeno" /> Actualizar documentación
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <span class="timeline-adjunto-chip">
+                                            <Icono Nombre="documentos" Tamano="TamanoIcono.Pequeno" />
+                                            <span class="timeline-adjunto-nombre">@adjunto.NombreArchivo</span>
+                                            <span class="timeline-adjunto-tamano">@TextosAdjunto["AdjuntoSinDescargaPorRol"]</span>
+                                        </span>
+                                    }
                                 </span>
                             }
                         </div>
