@@ -114,7 +114,7 @@ public class MatriculaEnPapeleraTests : IAsyncLifetime
         var alcance = new AlcanceDatosServiceFalso(
             empresaIds: [_empresa], subcontrataIds: [], vehiculoIds: [_editado], empresaIdsParaGestion: [_empresa]);
         if (!edicion)
-            return await new CrearVehiculoCommandHandler(repositorio, contexto, alcance, contexto).Handle(
+            return await new CrearVehiculoCommandHandler(repositorio, contexto, alcance, contexto, new LimiteEmpresaPropiaSinAplicar(), new InvalidadorAlcanceInerte()).Handle(
                 new CrearVehiculoCommand(_empresa, null, "Furgoneta", "Transit", matricula), CancellationToken.None);
 
         var version = await contexto.Vehiculos.Where(v => v.Id == _editado).Select(v => v.Version).SingleAsync();
@@ -162,16 +162,16 @@ public class MatriculaEnPapeleraTests : IAsyncLifetime
         public Task<bool> ExisteConMatriculaAsync(string numeroPlaca, Guid? excluirId = null, CancellationToken cancellationToken = default) =>
             interior.ExisteConMatriculaAsync(numeroPlaca, excluirId, cancellationToken);
 
-        public async Task<PertenenciaVehiculoEnPapelera?> ObtenerPertenenciaEnPapeleraAsync(
+        public async Task<VehiculoEnPapelera?> ObtenerEnPapeleraAsync(
             string numeroPlaca, CancellationToken cancellationToken = default)
         {
-            var pertenencia = await interior.ObtenerPertenenciaEnPapeleraAsync(numeroPlaca, cancellationToken);
+            var eliminado = await interior.ObtenerEnPapeleraAsync(numeroPlaca, cancellationToken);
             if (!_hecha)
             {
                 _hecha = true;
                 await otraOperacion();
             }
-            return pertenencia;
+            return eliminado;
         }
 
         public void Agregar(Vehiculo vehiculo) => interior.Agregar(vehiculo);

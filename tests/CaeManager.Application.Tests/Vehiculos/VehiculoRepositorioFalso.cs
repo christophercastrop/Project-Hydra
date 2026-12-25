@@ -20,15 +20,15 @@ public class VehiculoRepositorioFalso : IVehiculoRepository
     /// <summary>Se ejecuta tras cada consulta de la papelera, para simular otra operación que llega antes del guardado.</summary>
     public Action? AlConsultarPapelera { get; set; }
 
-    public Task<PertenenciaVehiculoEnPapelera?> ObtenerPertenenciaEnPapeleraAsync(string numeroPlaca, CancellationToken cancellationToken = default)
+    public Task<VehiculoEnPapelera?> ObtenerEnPapeleraAsync(string numeroPlaca, CancellationToken cancellationToken = default)
     {
         MatriculasConsultadasEnPapelera.Add(numeroPlaca);
-        var pertenencia = Vehiculos
+        var eliminado = Vehiculos
             .Where(v => v.EstaEliminado && v.NumeroPlaca == Vehiculo.NormalizarMatricula(numeroPlaca))
-            .Select(v => new PertenenciaVehiculoEnPapelera(v.EmpresaId, v.SubcontrataId))
+            .Select(v => new VehiculoEnPapelera(v.Id, v.EmpresaId, v.SubcontrataId, v.Nombre, v.Modelo))
             .FirstOrDefault();
         AlConsultarPapelera?.Invoke();
-        return Task.FromResult(pertenencia);
+        return Task.FromResult(eliminado);
     }
 
     public void Agregar(Vehiculo vehiculo) => Vehiculos.Add(vehiculo);

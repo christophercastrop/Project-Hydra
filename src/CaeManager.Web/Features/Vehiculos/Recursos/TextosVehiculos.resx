@@ -395,4 +395,12 @@
   <data name="PlataformasIntroduccion" xml:space="preserve"><value>Estado de la documentación del vehículo en la plataforma CAE de cada Cliente, por Centro.</value></data>
   <data name="PlataformasNoDisponiblesTitulo" xml:space="preserve"><value>Estado en plataformas no disponible</value></data>
   <data name="PlataformasNoDisponiblesDescripcion" xml:space="preserve"><value>Todavía no se puede consultar el estado del vehículo por Cliente y Centro.</value></data>
+  <data name="RestaurarOfertaTitulo" xml:space="preserve"><value>¿Restaurar el vehículo eliminado?</value></data>
+  <data name="RestaurarOfertaMensaje" xml:space="preserve"><value>Esta matrícula es de «{0}» ({1}), un vehículo eliminado de {2}. Si lo restauras, vuelve con los datos y los documentos que tenía; lo que has escrito en este formulario no se guarda.</value></data>
+  <data name="RestaurarOfertaMensajeOtraEmpresa" xml:space="preserve"><value>Esta matrícula es de «{0}» ({1}), un vehículo eliminado de {2}, que no es la empresa elegida en este formulario. Si lo restauras, vuelve con {2} y con los datos y los documentos que tenía; lo que has escrito en este formulario no se guarda.</value></data>
+  <data name="RestaurarOfertaEmpresaEliminada" xml:space="preserve"><value>Esta matrícula es de «{0}», un vehículo eliminado cuya empresa también está eliminada. Un Administrador puede restaurar desde Auditoría primero la empresa y después el vehículo.</value></data>
+  <data name="RestaurarOfertaConfirmar" xml:space="preserve"><value>Restaurar</value></data>
+  <data name="RestaurarOfertaDescartar" xml:space="preserve"><value>Volver al formulario</value></data>
+  <data name="ToastRestaurado" xml:space="preserve"><value>Vehículo restaurado correctamente.</value></data>
+  <data name="ErrorRestaurarOferta" xml:space="preserve"><value>No se pudo restaurar el vehículo. Inténtalo de nuevo.</value></data>
 </root>

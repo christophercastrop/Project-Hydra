@@ -3,6 +3,7 @@ using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
 using CaeManager.Application.Vehiculos.Commands.CrearVehiculo;
 using CaeManager.Application.Vehiculos.Commands.EliminarVehiculos;
 using CaeManager.Application.Vehiculos.Commands.RestaurarVehiculo;
+using CaeManager.Application.Vehiculos.Queries.ObtenerVehiculoRestaurable;
 using CaeManager.Application.Vehiculos.Queries.ObtenerVehiculos;
 using CaeManager.Application.Empresas.Queries.ObtenerEmpresasParaSelector;
 using CaeManager.Application.Subcontratas.Queries.ObtenerSubcontratasParaSelector;
@@ -919,6 +920,8 @@ public partial class Vehiculos : CaeManager.Web.Components.PaginaInteractiva, ID
             if (resultado.EsFallido)
             {
                 _mensajeErrorFormulario = resultado.Error.Mensaje;
+                if (resultado.Error.Codigo == "Vehiculo.MatriculaDuplicada")
+                    await OfrecerRestaurarAsync();
                 return;
             }
 
@@ -939,6 +942,76 @@ public partial class Vehiculos : CaeManager.Web.Components.PaginaInteractiva, ID
         finally
         {
             _guardando = false;
+        }
+    }
+
+    // ---- Alta con la matrícula de un Vehículo eliminado: ofrecer restaurarlo ----
+
+    /// <summary>El Vehículo eliminado que se ofrece restaurar; con valor, el diálogo está abierto.</summary>
+    private VehiculoRestaurableDto? _restaurable;
+    private bool _restaurandoOferta;
+
+    /// <summary>
+    /// Abre la oferta si la matrícula rechazada es de un Vehículo eliminado que esta persona puede restaurar. Si su Empresa
+    /// también está eliminada no hay nada que confirmar todavía: se dice qué hay que restaurar antes.
+    /// </summary>
+    private async Task OfrecerRestaurarAsync()
+    {
+        if (await Mediator.Send(new ObtenerVehiculoRestaurableQuery(_numeroPlaca)) is not { } restaurable)
+            return;
+
+        if (restaurable.EmpleadorNombre is null)
+            _mensajeErrorFormulario = Textos["RestaurarOfertaEmpresaEliminada", restaurable.Nombre];
+        else
+            _restaurable = restaurable;
+    }
+
+    private string MensajeOfertaRestaurar
+    {
+        get
+        {
+            if (_restaurable is not { } v) return string.Empty;
+            var elegida = _tipoEmpleador == "empresa" ? _empresaId : _subcontrataId;
+            var clave = Guid.TryParse(elegida, out var id) && id == v.EmpleadorId
+                ? "RestaurarOfertaMensaje"
+                : "RestaurarOfertaMensajeOtraEmpresa";
+            return Textos[clave, v.Nombre, v.Modelo, v.EmpleadorNombre ?? string.Empty];
+        }
+    }
+
+    private void CerrarOfertaRestaurar(bool visible)
+    {
+        if (!visible) _restaurable = null;
+    }
+
+    private async Task RestaurarOfrecidoAsync()
+    {
+        if (_restaurandoOferta || _restaurable is not { } restaurable) return;
+        _restaurandoOferta = true;
+
+        try
+        {
+            var resultado = await Mediator.Send(new RestaurarVehiculoCommand(restaurable.Id));
+            _restaurable = null;
+            if (resultado.EsFallido)
+            {
+                _mensajeErrorFormulario = resultado.Error.Mensaje;
+                return;
+            }
+
+            ToastService.Mostrar(Textos["ToastRestaurado"], TonoToast.Exito);
+            _mensajeErrorFormulario = null;
+            _drawerVisible = false;
+            await RecargarAsync();
+        }
+        catch (Exception)
+        {
+            _restaurable = null;
+            _mensajeErrorFormulario = Textos["ErrorRestaurarOferta"];
+        }
+        finally
+        {
+            _restaurandoOferta = false;
         }
     }
 

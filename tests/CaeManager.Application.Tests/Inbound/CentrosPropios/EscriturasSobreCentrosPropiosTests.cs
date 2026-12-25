@@ -26,8 +26,8 @@ namespace CaeManager.Application.Tests.Inbound.CentrosPropios;
 
 /// <summary>
 /// Las demás escrituras que pueden romper lo que garantiza el alta de un Centro propio (issue 748): dar de baja su Empresa
-/// titular, renombrarlo y restaurarlo. Todas comprueban y guardan bajo el candado de Empresa propia; las de un Cliente
-/// empresarial no lo toman. El candado real se prueba en <c>PuertaLineaInboundBajoRuntimeTests</c> (integración).
+/// titular, renombrarlo y restaurarlo. Todas comprueban y guardan bajo el candado de Empresa propia; renombrar o restaurar el
+/// Centro de un Cliente empresarial no lo toma. El candado real se prueba en <c>PuertaLineaInboundBajoRuntimeTests</c> (integración).
 /// </summary>
 public class EscriturasSobreCentrosPropiosTests
 {
@@ -193,14 +193,16 @@ public class EscriturasSobreCentrosPropiosTests
 
     [Theory]
     [MemberData(nameof(Bajas))]
-    public async Task La_baja_de_otra_Empresa_no_toma_el_candado(string via)
+    public async Task La_baja_de_otra_Empresa_tambien_toma_el_candado_que_comparte_con_el_alta_de_sus_Vehiculos(string via)
     {
+        _unidad.AlGuardar = () => _candado.Dentro.Should().BeTrue("se guarda con el candado tomado");
+
         (await DarDeBajaAsync(via, _cliente.Id)).Eliminada.Should().BeTrue();
 
-        _candado.Ejecuciones.Should().Be(0);
+        _candado.Ejecuciones.Should().Be(1);
     }
 
-    /// <summary>Para las demás Empresas nada cambia: solo las bajas de Cliente miraban ya si la Empresa es titular de Centros.</summary>
+    /// <summary>Con Centros nada cambia para las demás Empresas: solo las bajas de Cliente miraban ya si la Empresa es titular de Centros.</summary>
     [Theory]
     [InlineData("Empresa")]
     [InlineData("Empresas")]
