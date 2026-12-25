@@ -170,6 +170,7 @@ public partial class EvidenciasInboundTests
             .Error.Should().Be(VeredictoInboundErrores.ArchivoNoExaminado);
 
         _veredictos.Lista.Should().BeEmpty();
+        _originales.Aperturas.Should().BeEmpty("no se abre el original para acabar negando la decisión");
     }
 
     [Fact]

@@ -48,7 +48,7 @@ public sealed class AperturasValidacionInbound : IDisposable
 
     private static readonly MemoryCacheEntryOptions OpcionesDelDocumento = new() { Size = 1, SlidingExpiration = TimeSpan.FromHours(24) };
 
-    /// <summary>Antes de entregar: si es otro archivo, el que se descargó antes deja de valer. Devuelve la huella del que se entrega.</summary>
+    /// <summary>Antes de entregar: si es otro archivo, la conclusión de un certificado elegida con el anterior deja de valer. Devuelve la huella del que se entrega.</summary>
     public string Empezar(Guid usuarioId, Guid apertura, Guid contratoAccesoId, Guid documentoId, byte[] contenido)
     {
         var huella = Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant();

@@ -1588,10 +1588,13 @@ public class ValidacionInboundConBackendTests : BunitContext
 
             botones().Should().HaveCount(3).And.OnlyContain(b => b.HasAttribute("disabled") && b.GetAttribute("aria-describedby") == "vd-sin-validar");
             cut.FindAll(".vd-botones p").Should().ContainSingle().Which.TextContent.Should().Be(idioma == "ca-ES"
-                ? "Per decidir cal el document sencer. Espera que es carregui o descarrega'l; si no arriba, recarrega la pàgina."
-                : "Para decidir hace falta el documento entero. Espera a que se cargue o descárgalo; si no llega, recarga la página.");
+                ? "Per decidir cal el document sencer. Espera que es carregui o descarrega'l; si no arriba, recarrega la pàgina; si continua igual, avisa el suport."
+                : "Para decidir hace falta el documento entero. Espera a que se cargue o descárgalo; si no llega, recarga la página; si sigue igual, avisa a soporte.");
+
+            cut.Find(".vd-solo-lectores[role=status]").TextContent.Should().BeEmpty();
 
             EntregarAlVisor(cut, [1]);
+            cut.Find(".vd-solo-lectores[role=status]").TextContent.Should().Be(idioma == "ca-ES" ? "Document rebut." : "Documento recibido.");
             botones().Should().OnlyContain(b => !b.HasAttribute("disabled") && !b.HasAttribute("aria-describedby"));
             cut.FindAll(".vd-botones p").Should().BeEmpty();
         });
@@ -1717,11 +1720,27 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         (await Validar(null)).Mensaje.Should().Be(AvisaDeOtroArchivo);
         (await Validar(HuellaDe([2]))).Mensaje.Should().Be(AvisaDeOtroArchivo);
-        // Empezar otra entrega borra el recuerdo de la anterior; la decisión sigue ligada a la que se recibió entera.
+        // Con otra entrega a medias, la decisión sigue ligada a la que se recibió entera.
         _aperturas.Empezar(Usuario, Apertura(cut), Contrato, DocA, [2]);
         (await Validar(null)).Mensaje.Should().Be(AvisaDeOtroArchivo);
         _mediador.Comandos.Should().BeEmpty();
         (await Validar(HuellaDe([1]))).Aceptada.Should().BeTrue();
+        _mediador.Comandos.Should().ContainSingle().Which.HuellaVista.Should().Be(HuellaDe([1]));
+    }
+
+    /// <summary>El registro común caduca; la pantalla que recibió el archivo no tiene que volver a pedirlo.</summary>
+    [Fact]
+    public async Task Lo_recibido_sigue_valiendo_en_la_pantalla_aunque_caduque_el_registro_comun()
+    {
+        var cut = Detalle(DocA);
+        var comun = (Microsoft.Extensions.Caching.Memory.MemoryCache)typeof(AperturasValidacionInbound)
+            .GetField("_huellas", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(_aperturas)!;
+        comun.Clear();
+        _aperturas.Entregada(Usuario, Apertura(cut), DocA).Should().BeNull("control: ya no consta en el registro común");
+
+        await Preparar(cut, "Rechazar documento");
+        Enviar(cut, "Rechazar documento");
+
         _mediador.Comandos.Should().ContainSingle().Which.HuellaVista.Should().Be(HuellaDe([1]));
     }
 

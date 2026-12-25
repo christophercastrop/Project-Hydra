@@ -12,8 +12,11 @@
   <data name="ArchivoNoExaminado" xml:space="preserve">
     <value>El fitxer del document ja no és el que havies rebut. Revisa l'actual i torna a decidir.</value>
   </data>
+  <data name="ArchivoRecibido" xml:space="preserve">
+    <value>Document rebut.</value>
+  </data>
   <data name="AyudaEsperaArchivo" xml:space="preserve">
-    <value>Per decidir cal el document sencer. Espera que es carregui o descarrega'l; si no arriba, recarrega la pàgina.</value>
+    <value>Per decidir cal el document sencer. Espera que es carregui o descarrega'l; si no arriba, recarrega la pàgina; si continua igual, avisa el suport.</value>
   </data>
   <data name="ArchivoNuevo" xml:space="preserve">
     <value>Ha arribat un fitxer nou del document. Revisa'l abans de decidir.</value>

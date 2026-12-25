@@ -619,8 +619,8 @@ public partial class ValidacionDocumento : IDisposable
     }
 
     /// <summary>
-    /// Sigue al archivo descargado: si es otro, o deja de haberlo, la conclusión elegida no vale, y una decisión ordinaria a
-    /// medias se tiene que volver a confirmar.
+    /// Sigue al archivo entregado. En un certificado, si es otro o deja de haberlo, la conclusión elegida no vale. En los demás, si
+    /// es otro, se avisa, se cierra la confirmación de Validar y se conserva lo escrito para Rechazar o Marcar incompleto.
     /// </summary>
     private async Task ActualizarDescargaAsync()
     {

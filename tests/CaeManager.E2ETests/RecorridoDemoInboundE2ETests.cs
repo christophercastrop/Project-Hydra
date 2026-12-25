@@ -19,7 +19,9 @@ public partial class AccesoFisicoRecorridoE2ETests
     [Fact]
     public async Task Tras_subsanar_el_documento_incompleto_se_registran_entrada_y_salida_y_al_finalizar_el_contrato_el_carne_deja_de_dar_acceso()
     {
-        await using var contextoGestora = await fixture.Browser.NewContextAsync();
+        // Decide documentos: sin lector de PDF el visor no los pide, y sin recibirlos no se puede decidir.
+        await using var navegadorConLector = await fixture.LanzarChromiumConLectorDePdfAsync();
+        await using var contextoGestora = await navegadorConLector.NewContextAsync();
         await using var contextoMoncayo = await fixture.Browser.NewContextAsync(new() { AcceptDownloads = true });
         var gestora = await EntrarAsync(contextoGestora, EmailGestoraTce);
         var moncayo = await EntrarAsync(contextoMoncayo, EmailUsuarioMoncayo);

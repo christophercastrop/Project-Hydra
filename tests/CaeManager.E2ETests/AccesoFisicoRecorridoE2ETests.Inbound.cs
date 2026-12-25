@@ -56,7 +56,9 @@ public partial class AccesoFisicoRecorridoE2ETests
     [Fact]
     public async Task Del_alta_del_contrato_al_acceso_con_el_mismo_carne_antes_y_despues_de_renovar_la_documentacion()
     {
-        await using var contextoGestora = await fixture.Browser.NewContextAsync();
+        // Decide documentos: sin lector de PDF el visor no los pide, y sin recibirlos no se puede decidir.
+        await using var navegadorConLector = await fixture.LanzarChromiumConLectorDePdfAsync();
+        await using var contextoGestora = await navegadorConLector.NewContextAsync();
         await using var contextoMoncayo = await fixture.Browser.NewContextAsync(new() { AcceptDownloads = true });
         var gestora = await EntrarAsync(contextoGestora, EmailGestoraTce);
         var moncayo = await EntrarAsync(contextoMoncayo, EmailUsuarioMoncayo);

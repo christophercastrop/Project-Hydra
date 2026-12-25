@@ -12,8 +12,11 @@
   <data name="ArchivoNoExaminado" xml:space="preserve">
     <value>El archivo del documento ya no es el que habías recibido. Revisa el actual y vuelve a decidir.</value>
   </data>
+  <data name="ArchivoRecibido" xml:space="preserve">
+    <value>Documento recibido.</value>
+  </data>
   <data name="AyudaEsperaArchivo" xml:space="preserve">
-    <value>Para decidir hace falta el documento entero. Espera a que se cargue o descárgalo; si no llega, recarga la página.</value>
+    <value>Para decidir hace falta el documento entero. Espera a que se cargue o descárgalo; si no llega, recarga la página; si sigue igual, avisa a soporte.</value>
   </data>
   <data name="ArchivoNuevo" xml:space="preserve">
     <value>Ha llegado un archivo nuevo del documento. Revísalo antes de decidir.</value>

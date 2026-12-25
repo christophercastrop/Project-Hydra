@@ -110,6 +110,7 @@
 .vd-nota-version p { margin: 4px 0 0; }
 
 .vd-acciones { display: flex; flex-direction: column; gap: var(--space-2); }
+.vd-solo-lectores { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .vd-ayuda { margin: 0; font-size: 13px; font-weight: 500; color: var(--color-text-muted); }
 .vd-ayuda-ok { color: var(--color-success-700); }
 .vd-ayuda-error { color: var(--color-danger-700); }

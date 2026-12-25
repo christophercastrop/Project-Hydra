@@ -459,6 +459,8 @@
                         </div>
                     }
 
+                    @* La espera la anuncia el visor. Los botones deshabilitados no reciben el foco: aquí se dice que ya se puede decidir. *@
+                    <span class="vd-solo-lectores" role="status">@(doc.SoloConclusionAptitud || _huellaVista is null ? null : TextosValidacion["ArchivoRecibido"].Value)</span>
                     <div class="vd-botones">
                         @* La barra se queda fija al desplazarse: el motivo de un botón que no se puede pulsar va dentro, a la vista. *@
                         @if (MotivoSinValidar is { } sinValidar)

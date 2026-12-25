@@ -43,7 +43,7 @@ public static class VeredictoInboundErrores
 
     public static readonly Error ArchivoNoExaminado = Error.Crear(
         "VeredictoInbound.ArchivoNoExaminado",
-        "El archivo del documento no es el que habías descargado. Descárgalo, revísalo y vuelve a decidir.");
+        "El archivo del documento no es el que habías recibido. Ábrelo o descárgalo, revísalo y vuelve a decidir.");
 
     public static readonly Error SoloConclusionNoAdmitida = Error.Crear(
         "VeredictoInbound.SoloConclusionNoAdmitida",
@@ -213,6 +213,10 @@ public partial class RegistrarVeredictoInboundCommandHandler(
 
         if (tipo.AmbitoAplicacion != (original.TrabajadorId is null ? AmbitoAplicacion.Empresa : AmbitoAplicacion.Trabajador))
             return Result.Fallo<OriginalPreparado>(EvidenciaInboundErrores.TipoNoEncontrado);
+
+        // Antes de abrir el original: quien no lo ha recibido no deja una apertura en el Tenant de la Empresa contratista.
+        if (request is { Lote: null, HuellaVista: null })
+            return Result.Fallo<OriginalPreparado>(VeredictoInboundErrores.ArchivoNoExaminado);
 
         var archivo = await lector.ArchivoAutorizadoAsync(request.ContratoAccesoId, request.DocumentoOrigenId, cancellationToken);
         if (archivo is null)
