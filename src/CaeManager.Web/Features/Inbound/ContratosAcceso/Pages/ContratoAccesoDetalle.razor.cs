@@ -298,10 +298,7 @@ public partial class ContratoAccesoDetalle
             if (ContratoAccesoUi.DariaAcceso(contrato, hoy))
                 lista.Add(Textos[suspende ? "SuspenderDocumentacion" : "ReanudarCredenciales"]);
             if (suspende)
-            {
-                lista.Add(Textos["SuspenderExcepcionesYTrabajos"]);
                 lista.Add(Textos["SuspenderFechaFin"]);
-            }
             // Una Empresa contratista retirada ya no ve el contrato en su cuenta.
             lista.Add(suspende && contrato.Vinculado && ContratoAccesoUi.PrincipalSigueEnElContrato(contrato, hoy)
                 ? Textos["SuspenderSinAvisoVinculada", empresa, Textos["EstadoSuspendido"].Value]

@@ -410,7 +410,6 @@
   <data name="SuspenderSalida" xml:space="preserve"><value>Qui ja sigui a dins podrà registrar la sortida.</value></data>
   <data name="SuspenderCredenciales" xml:space="preserve"><value>Les credencials emeses no s'anul·len, però no serviran per entrar amb aquest contracte. Tampoc no podràs emetre ni regenerar credencials amb ell.</value></data>
   <data name="SuspenderDocumentacion" xml:space="preserve"><value>Deixaràs de veure els documents que reps per aquest contracte fins que el reprenguis. Les còpies dels certificats d'aptitud ja validats es conserven i es poden continuar obrint.</value></data>
-  <data name="SuspenderExcepcionesYTrabajos" xml:space="preserve"><value>Les excepcions d'accés pendents o autoritzades passen a «Vincle modificat» i els treballs programats requereixen revisió.</value></data>
   <data name="SuspenderFechaFin" xml:space="preserve"><value>La data de fi no canvia.</value></data>
   <data name="SuspenderSinAvisoVinculada" xml:space="preserve"><value>{0} no rebrà cap avís. Al seu compte veurà el contracte com a «{1}».</value></data>
   <data name="SuspensionSinAviso" xml:space="preserve"><value>{0} no rebrà cap avís.</value></data>
@@ -419,9 +418,9 @@
   <data name="ReanudarMensajeVencido" xml:space="preserve"><value>El contracte de {0} va acabar el {1}. Encara que el reprenguis, no donarà accés al Centre fins que el renovis.</value></data>
   <data name="ReanudarMensajeVencidoSinVincular" xml:space="preserve"><value>El contracte de {0} va acabar el {1}. Encara que el reprenguis, no donarà accés al Centre fins que el renovis i estigui vinculat.</value></data>
   <data name="ReanudarMensajeSinParticipacion" xml:space="preserve"><value>El contracte de {0} tornarà a estar actiu, però no donarà accés al Centre mentre aquesta Empresa contractista no hi participi.</value></data>
-  <data name="ReanudarMensajeSinParticipacionSinVincular" xml:space="preserve"><value>El contracte de {0} continua sense vincular i l'Empresa contractista no hi participa. Reprendre'l no donarà accés al Centre.</value></data>
-  <data name="ReanudarMensajeVencidoSinParticipacion" xml:space="preserve"><value>El contracte de {0} va vèncer el {1} i l'Empresa contractista no hi participa. Reprendre'l no donarà accés al Centre.</value></data>
-  <data name="ReanudarMensajeVencidoSinParticipacionSinVincular" xml:space="preserve"><value>El contracte de {0} va vèncer el {1} i continua sense vincular. L'Empresa contractista tampoc no hi participa. Reprendre'l no donarà accés al Centre.</value></data>
+  <data name="ReanudarMensajeSinParticipacionSinVincular" xml:space="preserve"><value>El contracte de {0} tornarà a estar actiu, però no donarà accés al Centre fins que estigui vinculat i l'Empresa contractista hi participi.</value></data>
+  <data name="ReanudarMensajeVencidoSinParticipacion" xml:space="preserve"><value>El contracte de {0} va acabar el {1}. Tornarà a estar actiu, però no donarà accés al Centre fins que el renovis i l'Empresa contractista hi participi.</value></data>
+  <data name="ReanudarMensajeVencidoSinParticipacionSinVincular" xml:space="preserve"><value>El contracte de {0} va acabar el {1}. Tornarà a estar actiu, però no donarà accés al Centre fins que el renovis, estigui vinculat i l'Empresa contractista hi participi.</value></data>
   <data name="ReanudarMensajeSinVincular" xml:space="preserve"><value>El contracte de {0} tornarà a estar actiu, però no donarà accés al Centre fins que estigui vinculat.</value></data>
   <data name="ReanudarMensajeSinEmpezar" xml:space="preserve"><value>El contracte de {0} donarà accés al Centre des del {1} als Treballadors que compleixin els requisits.</value></data>
   <data name="ReanudarDelGeneral" xml:space="preserve"><value>És el contracte general del Centre: només es reprèn per a {0}; les altres Empreses contractistes assignades continuen com estan.</value></data>

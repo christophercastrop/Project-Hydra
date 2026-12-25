@@ -410,7 +410,6 @@
   <data name="SuspenderSalida" xml:space="preserve"><value>Quien ya esté dentro podrá registrar su salida.</value></data>
   <data name="SuspenderCredenciales" xml:space="preserve"><value>Las credenciales emitidas no se anulan, pero no servirán para entrar con este contrato. Tampoco podrás emitir ni regenerar credenciales con él.</value></data>
   <data name="SuspenderDocumentacion" xml:space="preserve"><value>Dejarás de ver los documentos que recibes por este contrato hasta que lo reanudes. Las copias de los certificados de aptitud ya validados se conservan y se pueden seguir abriendo.</value></data>
-  <data name="SuspenderExcepcionesYTrabajos" xml:space="preserve"><value>Las excepciones de acceso pendientes o autorizadas pasan a «Vínculo modificado» y los trabajos programados requieren revisión.</value></data>
   <data name="SuspenderFechaFin" xml:space="preserve"><value>La fecha de fin no cambia.</value></data>
   <data name="SuspenderSinAvisoVinculada" xml:space="preserve"><value>{0} no recibirá ningún aviso. En su cuenta verá el contrato como «{1}».</value></data>
   <data name="SuspensionSinAviso" xml:space="preserve"><value>{0} no recibirá ningún aviso.</value></data>
@@ -419,9 +418,9 @@
   <data name="ReanudarMensajeVencido" xml:space="preserve"><value>El contrato de {0} terminó el {1}. Aunque lo reanudes, no dará acceso al Centro hasta que lo renueves.</value></data>
   <data name="ReanudarMensajeVencidoSinVincular" xml:space="preserve"><value>El contrato de {0} terminó el {1}. Aunque lo reanudes, no dará acceso al Centro hasta que lo renueves y esté vinculado.</value></data>
   <data name="ReanudarMensajeSinParticipacion" xml:space="preserve"><value>El contrato de {0} volverá a estar activo, pero no dará acceso al Centro mientras esa Empresa contratista no participe en él.</value></data>
-  <data name="ReanudarMensajeSinParticipacionSinVincular" xml:space="preserve"><value>El contrato de {0} sigue sin vincular y la Empresa contratista no participa en él. Reanudarlo no dará acceso al Centro.</value></data>
-  <data name="ReanudarMensajeVencidoSinParticipacion" xml:space="preserve"><value>El contrato de {0} venció el {1} y la Empresa contratista no participa en él. Reanudarlo no dará acceso al Centro.</value></data>
-  <data name="ReanudarMensajeVencidoSinParticipacionSinVincular" xml:space="preserve"><value>El contrato de {0} venció el {1} y sigue sin vincular. La Empresa contratista tampoco participa en él. Reanudarlo no dará acceso al Centro.</value></data>
+  <data name="ReanudarMensajeSinParticipacionSinVincular" xml:space="preserve"><value>El contrato de {0} volverá a estar activo, pero no dará acceso al Centro hasta que esté vinculado y la Empresa contratista participe en él.</value></data>
+  <data name="ReanudarMensajeVencidoSinParticipacion" xml:space="preserve"><value>El contrato de {0} terminó el {1}. Volverá a estar activo, pero no dará acceso al Centro hasta que lo renueves y la Empresa contratista participe en él.</value></data>
+  <data name="ReanudarMensajeVencidoSinParticipacionSinVincular" xml:space="preserve"><value>El contrato de {0} terminó el {1}. Volverá a estar activo, pero no dará acceso al Centro hasta que lo renueves, esté vinculado y la Empresa contratista participe en él.</value></data>
   <data name="ReanudarMensajeSinVincular" xml:space="preserve"><value>El contrato de {0} volverá a estar activo, pero no dará acceso al Centro hasta que esté vinculado.</value></data>
   <data name="ReanudarMensajeSinEmpezar" xml:space="preserve"><value>El contrato de {0} dará acceso al Centro desde el {1} a los Trabajadores que cumplan los requisitos.</value></data>
   <data name="ReanudarDelGeneral" xml:space="preserve"><value>Es el contrato general del Centro: solo se reanuda para {0}; las demás Empresas contratistas asignadas siguen como están.</value></data>
