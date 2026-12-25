@@ -221,7 +221,7 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
         var cut = Pantalla(fila);
 
         cut.Find("table").ClassList.Should().Contain("req-tabla");
-        cut.Find("tbody tr td.req-accion button").TextContent.Trim().Should().Be("Subir documento");
+        cut.Find("tbody tr td.req-accion button").TextContent.Trim().Should().Be("Gestionar");
     }
 
     [Fact]

@@ -1550,11 +1550,10 @@ public class ValidacionInboundConBackendTests : BunitContext
         cut.Find("textarea").Input("Revisa la segunda página.");
     }
 
-    private void Enviar(IRenderedComponent<ValidacionDocumento> cut, string accion)
-    {
-        if (accion == "Validar documento") Confirmar(cut);
-        else Pulsar(cut, accion);
-    }
+    private Task Enviar(IRenderedComponent<ValidacionDocumento> cut, string accion) =>
+        accion == "Validar documento"
+            ? cut.FindAll("button").Last(b => b.TextContent.Contains("Validar")).ClickAsync(new())
+            : PulsarYEsperar(cut, accion);
 
     private const string PideRevisarElArchivo = "El archivo del documento ya no es el que habías recibido. Revisa el actual y vuelve a decidir.";
     private const string AvisaDeOtroArchivo = "Ha llegado un archivo nuevo del documento. Revísalo antes de decidir.";
@@ -1569,7 +1568,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         var cut = Detalle(DocA);
         Descargar(cut, [1]);
         await Preparar(cut, accion);
-        Enviar(cut, accion);
+        await Enviar(cut, accion);
 
         _mediador.Comandos.Should().ContainSingle().Which.HuellaVista.Should().Be(HuellaDe([1]));
     }
@@ -1665,7 +1664,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         await Preparar(cut, accion);
         _mediador.Respuesta = Result.Fallo<Guid>(VeredictoInboundErrores.ArchivoNoExaminado);
         var lecturas = _mediador.Consultas;
-        Enviar(cut, accion);
+        await Enviar(cut, accion);
         Avisos.Should().Equal(PideRevisarElArchivo);
         _mediador.Consultas.Should().BeGreaterThan(lecturas, "se relee el original");
         cut.FindAll("[role=dialog]").Should().BeEmpty();
@@ -1673,14 +1672,14 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         // Sin el archivo nuevo, la decisión sigue siendo sobre el anterior: el servidor la vuelve a rechazar.
         if (accion == "Validar documento") Pulsar(cut, accion);
-        Enviar(cut, accion);
+        await Enviar(cut, accion);
         _mediador.Comandos.Select(c => c.HuellaVista).Should().Equal(HuellaDe([1]), HuellaDe([1]));
 
         Descargar(cut, [2]);
         Avisos.Last().Should().Be(accion == "Validar documento" ? PideRevisarElArchivo : AvisaDeOtroArchivo);
         _mediador.Respuesta = Result.Exito(Guid.NewGuid());
         if (accion == "Validar documento") Pulsar(cut, accion);
-        Enviar(cut, accion);
+        await Enviar(cut, accion);
         _mediador.Comandos.Should().HaveCount(3);
         _mediador.Comandos.Last().HuellaVista.Should().Be(HuellaDe([2]));
     }
@@ -1704,7 +1703,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         _mediador.Comandos.Should().BeEmpty();
         if (accion == "Validar documento") Pulsar(cut, accion);
         else cut.Find("textarea").GetAttribute("value").Should().Be("Revisa la segunda página.");
-        Enviar(cut, accion);
+        await Enviar(cut, accion);
         _mediador.Comandos.Should().ContainSingle().Which.HuellaVista.Should().Be(HuellaDe([2]));
     }
 
@@ -1739,7 +1738,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         _aperturas.Entregada(Usuario, Apertura(cut), DocA).Should().BeNull("control: ya no consta en el registro común");
 
         await Preparar(cut, "Rechazar documento");
-        Enviar(cut, "Rechazar documento");
+        await Enviar(cut, "Rechazar documento");
 
         _mediador.Comandos.Should().ContainSingle().Which.HuellaVista.Should().Be(HuellaDe([1]));
     }
@@ -1754,13 +1753,13 @@ public class ValidacionInboundConBackendTests : BunitContext
         await Preparar(cut, accion);
         _mediador.AlRegistrar = () => Descargar(cut, [2]);
         _mediador.Respuesta = Result.Fallo<Guid>(VeredictoInboundErrores.ArchivoNoExaminado);
-        Enviar(cut, accion);
+        await Enviar(cut, accion);
         Avisos.Should().Equal(PideRevisarElArchivo);
 
         _mediador.AlRegistrar = null;
         _mediador.Respuesta = Result.Exito(Guid.NewGuid());
         if (accion == "Validar documento") Pulsar(cut, accion);
-        Enviar(cut, accion);
+        await Enviar(cut, accion);
         _mediador.Comandos.Select(c => c.HuellaVista).Should().Equal(HuellaDe([1]), HuellaDe([2]));
     }
 
