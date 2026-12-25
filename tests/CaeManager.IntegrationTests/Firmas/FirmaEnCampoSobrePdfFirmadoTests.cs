@@ -1,4 +1,6 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos;
+using CaeManager.Application.Documentos.Acreditacion;
 using CaeManager.Application.Documentos.Commands.FirmarDocumentoEnCampo;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
@@ -34,6 +36,7 @@ public sealed class FirmaEnCampoSobrePdfFirmadoTests : IAsyncLifetime
     private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Guid _tenant = Guid.NewGuid();
     private readonly AlmacenEnMemoria _almacen = new();
+    private Func<Task>? _trasPreparar;
     private readonly LimitadorProcesosAislados _turnos = new(1);
     private readonly LanzadorProcesoAislado _lanzador = new(NullLogger<LanzadorProcesoAislado>.Instance);
 
@@ -108,7 +111,7 @@ public sealed class FirmaEnCampoSobrePdfFirmadoTests : IAsyncLifetime
         var documentoId = await CrearDocumentoAsync(VerificadorFirmaPdfServiceTests.CrearPdfSinFirmar());
         var original = await ArchivoVigenteAsync(documentoId);
         await AcreditarComoNoRequeridaAsync(documentoId);
-        _almacen.AlGuardar = MarcarSubidaAsync;
+        _trasPreparar = MarcarSubidaAsync;
 
         var firmar = () => FirmarEnCampoAsync(documentoId);
 
@@ -211,7 +214,7 @@ public sealed class FirmaEnCampoSobrePdfFirmadoTests : IAsyncLifetime
             new DocumentoRepository(contexto), contexto, new AlcanceDatosServiceFalso(), contexto,
             new FirmaDigitalDocumentoRepository(contexto), new FirmaEnCampoDocumentoRepository(contexto),
             new FirmaGuardadaUsuarioRepository(contexto), new SelloEmpresaRepository(contexto),
-            new AcreditacionDocumentoPlataformaRepository(contexto), _almacen,
+            new ReinicioConOtraPersona(contexto, _trasPreparar), _almacen,
             new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System),
             new UnidorPdfEnProcesoAparte(_opciones, _turnos, _lanzador, NullLogger<UnidorPdfEnProcesoAparte>.Instance),
             new EstampadoFirmaEnCampoPdfService(), new CurrentUserServiceMutable { UsuarioId = Guid.NewGuid(), Rol = "GestorCae" },
@@ -230,12 +233,21 @@ public sealed class FirmaEnCampoSobrePdfFirmadoTests : IAsyncLifetime
         return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenantActual);
     }
 
+    /// <summary>El reinicio real y, entre él y el guardado de la firma, lo que hace otra persona.</summary>
+    private sealed class ReinicioConOtraPersona(CaeManagerDbContext contexto, Func<Task>? otraPersona) : IReinicioTrasFirmaEnCampo
+    {
+        public async Task PrepararAsync(Guid documentoId, CancellationToken cancellationToken)
+        {
+            await new ReinicioAcreditacionesTrasFirmaEnCampo(new AcreditacionDocumentoPlataformaRepository(contexto))
+                .PrepararAsync(documentoId, cancellationToken);
+            if (otraPersona is not null)
+                await otraPersona();
+        }
+    }
+
     private sealed class AlmacenEnMemoria : IFileStorageService
     {
         public Dictionary<string, byte[]> Archivos { get; } = [];
-
-        /// <summary>Lo que hace otra persona mientras se guarda el PDF, antes de confirmar en la base.</summary>
-        public Func<Task>? AlGuardar { get; set; }
 
         public async Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)
         {
@@ -243,8 +255,6 @@ public sealed class FirmaEnCampoSobrePdfFirmadoTests : IAsyncLifetime
             await contenido.CopyToAsync(memoria, cancellationToken);
             var clave = $"{Guid.NewGuid():N}.pdf";
             Archivos[clave] = memoria.ToArray();
-            if (AlGuardar is not null)
-                await AlGuardar();
             return clave;
         }
 

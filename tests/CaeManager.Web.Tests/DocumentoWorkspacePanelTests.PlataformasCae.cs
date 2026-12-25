@@ -78,6 +78,10 @@ public partial class DocumentoWorkspacePanelTests
             Acreditaciones = new(EstadoDocumento.Vigente, [subida]),
             AcreditacionesTrasFirmar = new(EstadoDocumento.Vigente, [subida with { Estado = EstadoAcreditacion.PendienteDeSubir }]),
         };
+        // «limpiar» no llega a responder: la firma ya está guardada y la sección se relee sin esperarlo.
+        var modulo = JSInterop.SetupModule("./js/firmaEnCampo.js");
+        modulo.Mode = JSRuntimeMode.Loose;
+        modulo.SetupVoid("limpiar", _ => true);
         var cut = RenderInformacion(mediador);
         cut.WaitForAssertion(() => cut.Markup.Should().Contain(EstadoAcreditacionUi.TextoCapitalizado(EstadoAcreditacion.Subida)));
 

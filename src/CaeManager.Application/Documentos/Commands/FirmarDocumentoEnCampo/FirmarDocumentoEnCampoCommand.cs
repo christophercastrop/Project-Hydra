@@ -64,7 +64,7 @@ public class FirmarDocumentoEnCampoCommandHandler(
     IFirmaEnCampoDocumentoRepository firmasEnCampoRepositorio,
     IFirmaGuardadaUsuarioRepository firmaGuardadaRepositorio,
     ISelloEmpresaRepository selloEmpresaRepositorio,
-    IAcreditacionDocumentoPlataformaRepository acreditacionRepositorio,
+    IReinicioTrasFirmaEnCampo reinicioTrasFirma,
     IFileStorageService almacenamiento,
     IPresupuestoMemoriaDocumentos presupuestoMemoria,
     IUnidorPdf unidorPdf,
@@ -213,9 +213,6 @@ public class FirmarDocumentoEnCampoCommandHandler(
 
         var hash = Convert.ToHexStringLower(SHA256.HashData(contenidoFirmado));
 
-        // Releídas: se decide según el estado de cada una, y el contexto de un circuito puede tener la copia de hace un rato.
-        var acreditaciones = await acreditacionRepositorio.ObtenerPorDocumentoIdActualizadasAsync(documento.Id, cancellationToken);
-
         var urlAnterior = documento.ArchivoUrl;
         using var flujoFirmado = new MemoryStream(contenidoFirmado);
         var nuevaUrl = await almacenamiento.GuardarAsync(flujoFirmado, "documento-firmado.pdf", cancellationToken);
@@ -225,16 +222,8 @@ public class FirmarDocumentoEnCampoCommandHandler(
             documento.Id, firmanteUsuarioId, firmanteNombre, firmanteRol, firmadoEnUtc, request.Ubicacion, hash);
         firmasEnCampoRepositorio.Agregar(firma);
 
-        // Lo que hay en cada plataforma es el archivo sin esta firma. Mismo guardado que el archivo nuevo: o cambian los dos
-        // o ninguno. El guardado compara la versión de todas, también de la que no se reinicia: si alguien anota una mientras
-        // se firma, uno de los dos recibe el conflicto.
-        foreach (var acreditacion in acreditaciones)
-        {
-            if (acreditacion.Estado == EstadoAcreditacion.NoRequerida)
-                acreditacionRepositorio.ExigirMismaVersionAlGuardar(acreditacion);
-            else
-                acreditacion.ReiniciarPorRenovacionDocumento();
-        }
+        // Mismo guardado que el archivo nuevo: o cambian los dos o ninguno.
+        await reinicioTrasFirma.PrepararAsync(documento.Id, cancellationToken);
 
         Error? error;
         try

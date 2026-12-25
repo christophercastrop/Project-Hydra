@@ -1,4 +1,5 @@
 using System.Text;
+using CaeManager.Application.Documentos.Acreditacion;
 using CaeManager.Application.Documentos.Commands.FirmarDocumentoEnCampo;
 using CaeManager.Application.Documentos.Commands.GuardarFirmaGuardadaUsuario;
 using CaeManager.Application.HerramientasPdf;
@@ -67,7 +68,8 @@ public class FirmarDocumentoEnCampoCommandHandlerTests
         public FirmarDocumentoEnCampoCommandHandler CrearHandler(
             bool sinUsuario = false, string? rol = "GestorCae", AlcanceDatosServiceFalso? alcanceDatos = null) =>
             new(Documentos, TiposDocumento, alcanceDatos ?? new AlcanceDatosServiceFalso(), new ProyectosQueryContextFalso(),
-                FirmasDigitales, FirmasEnCampo, FirmaGuardada, SelloEmpresa, Acreditaciones, Almacenamiento, Presupuesto, Inspector, Estampador,
+                FirmasDigitales, FirmasEnCampo, FirmaGuardada, SelloEmpresa,
+                new ReinicioAcreditacionesTrasFirmaEnCampo(Acreditaciones), Almacenamiento, Presupuesto, Inspector, Estampador,
                 new CurrentUserServiceFalso(sinUsuario ? null : UsuarioActualId, rol), new DirectorioUsuariosServiceFalso(),
                 Mediator, Publisher, UnitOfWork, Registro);
 
