@@ -33,6 +33,19 @@ public class EstadoCargandoTests : BunitContext
         lista.GetAttribute("aria-label").Should().Be("Cargando…");
     }
 
+    /// <summary>Dentro de una región <c>aria-busy</c> el lector de pantalla puede callarse el anuncio hasta que la carga termine.</summary>
+    [Fact]
+    public void El_texto_de_estado_va_fuera_de_la_region_ocupada()
+    {
+        var lista = Render<EstadoCargando>().Find("[role=status]");
+        var bloque = Render<Esqueleto>().Find("[role=status]");
+
+        lista.TextContent.Should().Be("Cargando…");
+        lista.Closest("[aria-busy]").Should().BeNull();
+        bloque.TextContent.Should().Be("Cargando…");
+        bloque.Closest("[aria-busy]").Should().BeNull();
+    }
+
     [Theory]
     [InlineData(5)]
     [InlineData(3)]
@@ -41,6 +54,21 @@ public class EstadoCargandoTests : BunitContext
         var cut = Render<EstadoCargando>(p => p.Add(c => c.Filas, filas));
 
         cut.FindAll(".esqueleto-fila").Should().HaveCount(filas);
+    }
+
+    /// <summary>
+    /// Hay pantallas que ya ponen su propio <c>role="status"</c> justo detrás del esqueleto. bUnit no aplica CSS: aquí se fija la
+    /// regla y el orden de los elementos del que depende.
+    /// </summary>
+    [Fact]
+    public void Con_un_texto_de_estado_propio_detras_el_del_kit_se_oculta()
+    {
+        File.ReadAllText(RutaDelComponente("EstadoCargando.razor.css"))
+            .Should().MatchRegex(@"\.esqueleto-anuncio:has\(\+ \.esqueleto-lista \+ \[role=""status""\]\)\s*\{\s*display:\s*none");
+
+        var anuncio = Render<EstadoCargando>().Find(".esqueleto-anuncio");
+        anuncio.NextElementSibling!.ClassList.Should().Contain("esqueleto-lista");
+        anuncio.NextElementSibling.NextElementSibling.Should().BeNull("lo siguiente tiene que ser lo que ponga la pantalla");
     }
 
     [Fact]
