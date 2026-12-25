@@ -15,6 +15,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.DependencyInjection;
@@ -1113,6 +1114,63 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
             null, null, null, null, null, []));
         resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Mensaje : string.Empty);
         return resultado.Valor;
+    }
+
+    /// <summary>
+    /// La aceptación de un certificado de aptitud no llega a la Empresa contratista: su fila sigue a la espera y puede subir otro.
+    /// La evidencia que el Tenant TCE ya aceptó es una copia suya y la sustitución no la toca.
+    /// </summary>
+    [Fact]
+    public async Task Con_la_aptitud_ya_aceptada_por_el_Tce_la_subida_prospera_y_su_evidencia_no_cambia()
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana", salud: true);
+        await using var proveedor = Aplicacion(Tec);
+        Guid originalId;
+        using (AmbitoTenantExplicito.Establecer(Tec.Id))
+        {
+            await using var alta = proveedor.CreateAsyncScope();
+            (await SubirAsync(alta.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+            await using var lectura = Runtime(Tec);
+            originalId = (await lectura.Documentos.AsNoTracking().SingleAsync()).Id;
+        }
+
+        async Task<RequerimientoTecDto> LeerFilaAsync()
+        {
+            using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+            await using var consulta = proveedor.CreateAsyncScope();
+            var filas = await consulta.ServiceProvider.GetRequiredService<ISender>().Send(new ObtenerRequerimientosTecQuery());
+            return filas.Single(f => f.Id == fila.Id);
+        }
+
+        var sinEvidencia = await LeerFilaAsync();
+
+        await using var destino = Runtime(Tce);
+        var evidencia = EvidenciaInbound.Registrar(
+            new EvidenciaInbound.Procedencia(fila.ContratoAccesoId, Tec.Id, originalId, Guid.NewGuid()), fila.TipoDocumentoId,
+            new EvidenciaInbound.Sujeto(fila.SujetoId, "Ana Norte", "12345678Z"), Hoy.AddMonths(-2), Hoy.AddMonths(6), true,
+            ConclusionAptitud.Apto,
+            new EvidenciaInbound.ArchivoCopiado($"{Tce.Id:N}/evidencias/{Guid.NewGuid():N}.pdf", new string('a', 64)),
+            Tce.Usuario, DateTime.UtcNow);
+        destino.EvidenciasInbound.Add(evidencia);
+        await destino.SaveChangesAsync();
+
+        // La aceptación no cambia nada de lo que la Empresa contratista recibe.
+        var trasAceptar = await LeerFilaAsync();
+        trasAceptar.Veredicto.Should().BeNull();
+        trasAceptar.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeValidar);
+        trasAceptar.OriginalParaCotejo.Should().NotBeNull().And.BeEquivalentTo(sinEvidencia.OriginalParaCotejo);
+
+        using (AmbitoTenantExplicito.Establecer(Tec.Id))
+        {
+            await using var sustitucion = proveedor.CreateAsyncScope();
+            (await SubirAsync(sustitucion.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+            await using var lectura = Runtime(Tec);
+            (await lectura.Documentos.AsNoTracking().SingleAsync(d => d.SustituidoEnUtc == null)).Id.Should().NotBe(originalId);
+        }
+
+        // El escenario ya siembra otra evidencia: se relee la de esta prueba.
+        var despues = await destino.EvidenciasInbound.AsNoTracking().SingleAsync(e => e.Id == evidencia.Id);
+        (despues.Id, despues.DocumentoOrigenId, despues.Estado).Should().Be((evidencia.Id, originalId, evidencia.Estado));
     }
 
     private async Task<RequerimientoTecDto> PrepararAsync(
