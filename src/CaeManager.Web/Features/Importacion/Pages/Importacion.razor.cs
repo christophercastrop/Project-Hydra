@@ -369,7 +369,8 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
     /// en el Cliente empresarial razón social y Crítico tal como vengan). Una fila de Empresas que
     /// se omite por un Cliente empresarial ausente deja intactas sus Relaciones Empresariales.
     /// Si la fila se procesa, las Relaciones Empresariales visibles que la celda no nombre se
-    /// cierran, también con la celda vacía. Un texto o fecha en blanco no borra lo que había.
+    /// cierran, también con la celda vacía; si el archivo cita para esa Empresa algún Cliente que no se
+    /// asocia, no se cierra ninguna. Un texto o fecha en blanco no borra lo que había.
     /// </summary>
     private string TextoAvisoReemplazar
     {

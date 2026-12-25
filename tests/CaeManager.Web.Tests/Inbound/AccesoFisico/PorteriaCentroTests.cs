@@ -174,10 +174,17 @@ public class PorteriaCentroTests : BunitContext
     /// </summary>
     private static ComprobacionCredencialDto Dto(
         ResultadoComprobacionCredencial resultado, IReadOnlyList<RequisitoPendienteDto>? pendientes = null,
-        Guid? trabajadorId = null, Guid? contratoId = null, DateTime? dentroDesde = null) =>
-        new(resultado, false, "Lucía Ferrer Gil", "****678Z", Guid.NewGuid(), "Montajes Moncayo S.L.", new DateOnly(2026, 12, 31),
-            pendientes ?? [], trabajadorId, contratoId)
-        { DentroDesdeUtc = dentroDesde };
+        Guid? trabajadorId = null, Guid? contratoId = null, DateTime? dentroDesde = null)
+    {
+        DateOnly? limite = resultado == ResultadoComprobacionCredencial.Autorizado ? new DateOnly(2026, 12, 31) : null;
+        return new ComprobacionCredencialDto(resultado, false, "Lucía Ferrer Gil", "****678Z", Guid.NewGuid(), "Montajes Moncayo S.L.",
+            limite, pendientes ?? [], trabajadorId, contratoId)
+        {
+            LimiteContractualDelPase = limite,
+            CaducidadQr = new DateOnly(2027, 1, 31),
+            DentroDesdeUtc = dentroDesde
+        };
+    }
 
     private static RequisitoPendienteDto Pendiente(string nombre, EstadoRequisitoPendiente estado, DateOnly? fecha = null) =>
         new(nombre, SujetoDelRequisitoInbound.Trabajador, estado, fecha, false);
@@ -267,6 +274,8 @@ public class PorteriaCentroTests : BunitContext
 
         string.Join(",", cut.FindAll("[data-accion^=registrar-]").Select(b => b.GetAttribute("data-accion"))).Should().Be(acciones);
         cut.FindAll("[data-dato=dentro-desde]").Should().HaveCount(dentro ? 1 : 0);
+        cut.FindAll("[data-dato=fecha-maxima]").Should().HaveCount(veredicto == ResultadoComprobacionCredencial.Autorizado ? 1 : 0,
+            "la fecha del pase es independiente de la hora de entrada y de la caducidad del código");
         cut.FindAll(".porteria-acciones").Should().HaveCount(acciones.Length > 0 ? 1 : 0, "sin botones no se pinta su contenedor");
         cut.Find("[data-pieza=porteria-resultado]").TextContent.Should().NotContain("no está dentro",
             "sin la hora no se asegura nada: la entrada puede ser de una credencial que esta no cierra");

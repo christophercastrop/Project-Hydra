@@ -26,7 +26,11 @@ public record ObtenerConversacionPorIdQuery(Guid Id) : IRequest<ConversacionDeta
 /// como <c>MarkupString</c>. Quien añada otra ruta de lectura del cuerpo tiene
 /// que sanear igual (hallazgo N-1 de Project-Hydra-Negocio/seguridad/INFORME-AUDITORIA-2.md).
 /// </summary>
-public record AdjuntoDetalleDto(Guid Id, string NombreArchivo, string TipoContenido, long TamanoBytes);
+/// <param name="RolPuedeDescargar">
+/// Falso en el paquete documental que TALVEG adjunta al hilo si el rol efectivo no lo obtiene
+/// (<see cref="PaqueteDocumentalEnHilo"/>): el hilo lo nombra sin enlace. La entrega la decide la descarga.
+/// </param>
+public record AdjuntoDetalleDto(Guid Id, string NombreArchivo, string TipoContenido, long TamanoBytes, bool RolPuedeDescargar = true);
 
 /// <summary>Se expone mientras está pendiente y el Centro sugerido, si se ha identificado, es visible.</summary>
 public record SugerenciaVisitaDetalleDto(
@@ -158,7 +162,8 @@ public class ObtenerConversacionPorIdQueryHandler(
     IReclamacionesQueryContext reclamacionesContext,
     IAlcanceDatosService alcanceDatos, ISanitizadorHtmlService sanitizadorHtml,
     IMotorCoincidenciaConversacionesService motorCoincidencia,
-    IPoliticaNotaInterna politicaNotaInterna, LecturaConVisibilidad lecturaConVisibilidad)
+    IPoliticaNotaInterna politicaNotaInterna, LecturaConVisibilidad lecturaConVisibilidad,
+    ICurrentUserService? currentUserService = null)
     : IRequestHandler<ObtenerConversacionPorIdQuery, ConversacionDetalleDto?>
 {
     public Task<ConversacionDetalleDto?> Handle(ObtenerConversacionPorIdQuery request, CancellationToken cancellationToken) =>
@@ -230,9 +235,16 @@ public class ObtenerConversacionPorIdQueryHandler(
             .Where(a => mensajeIds.Contains(a.MensajeId))
             .Select(a => new { a.MensajeId, a.Id, a.NombreArchivo, a.TipoContenido, a.TamanoBytes })
             .ToListAsync(cancellationToken);
+        // El rol solo se resuelve si el hilo lleva el paquete; sin servicio de usuario, como sin rol, no hay enlace.
+        var mensajesConPaquete = mensajesCrudos
+            .Where(m => PaqueteDocumentalEnHilo.LoLleva(m.Direccion, m.Remitente)).Select(m => m.Id).ToHashSet();
+        var obtienePaquete = currentUserService is not null && adjuntos.Any(a => mensajesConPaquete.Contains(a.MensajeId))
+            && PaqueteDocumentalEnHilo.LoObtiene(await currentUserService.ObtenerRolEfectivoAsync());
         var adjuntosPorMensaje = adjuntos
             .GroupBy(a => a.MensajeId)
-            .ToDictionary(g => g.Key, g => g.Select(a => new AdjuntoDetalleDto(a.Id, a.NombreArchivo, a.TipoContenido, a.TamanoBytes)).ToList());
+            .ToDictionary(g => g.Key, g => g.Select(a => new AdjuntoDetalleDto(
+                a.Id, a.NombreArchivo, a.TipoContenido, a.TamanoBytes,
+                RolPuedeDescargar: obtienePaquete || !mensajesConPaquete.Contains(a.MensajeId))).ToList());
 
         // D6=a: al Tenant solo Inbound (AmbitoComunicacionesSoloInbound) no se le proyectan las sugerencias de Visita ni las
         // de Gestión pendientes: son de Outbound, y llevan el Centro, sus fechas, el Trabajador y el tipo de documento.

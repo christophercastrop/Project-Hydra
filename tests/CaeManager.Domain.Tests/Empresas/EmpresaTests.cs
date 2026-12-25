@@ -218,4 +218,16 @@ public class EmpresaTests
         accion.Should().Throw<ArgumentException>();
         empresa.Notas.Should().HaveLength(Empresa.LongitudMaximaNotas, "la nota rechazada no sustituye a la anterior");
     }
+
+    /// <summary>Un dato no válido no deja la Empresa a medio modificar: se valida todo antes de asignar.</summary>
+    [Fact]
+    public void ActualizarComoCliente_con_una_identificacion_fiscal_no_valida_no_cambia_nada()
+    {
+        var empresa = Empresa.CrearComoCliente("Cliente Actual S.A.", "B12345674", false, notas: "Nota", ejecutivoUsuarioId: null);
+
+        var actualizar = () => empresa.ActualizarComoCliente("Otro Nombre S.A.", "B12345678", true, notas: null);
+
+        actualizar.Should().Throw<ArgumentException>();
+        (empresa.RazonSocial, empresa.Cif, empresa.EsCritico, empresa.Notas).Should().Be(("Cliente Actual S.A.", "B12345674", false, "Nota"));
+    }
 }

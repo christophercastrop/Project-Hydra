@@ -55,7 +55,7 @@
     <value>, matrícula {0}</value>
   </data>
   <data name="EtiquetaNombre" xml:space="preserve">
-    <value>Nombre</value>
+    <value>Nom</value>
   </data>
   <data name="EtiquetaMatricula" xml:space="preserve">
     <value>Matrícula</value>
@@ -103,7 +103,7 @@
     <value>Cancelar</value>
   </data>
   <data name="BotonGuardar" xml:space="preserve">
-    <value>Guardar</value>
+    <value>Desar</value>
   </data>
   <data name="ConfirmarEliminarLoteTitulo" xml:space="preserve">
     <value>Vols eliminar {0} vehicle(s)?</value>
@@ -230,6 +230,9 @@
   </data>
   <data name="FichaEmpleadorPrefijo" xml:space="preserve">
     <value>Empleador:</value>
+  </data>
+  <data name="EmpresaEliminada" xml:space="preserve">
+    <value>Empresa eliminada</value>
   </data>
   <data name="FichaSubirDocumento" xml:space="preserve">
     <value>Puja un document</value>
@@ -380,7 +383,7 @@
     <value>Fitxa del vehicle desada.</value>
   </data>
   <data name="FichaErrorGuardar" xml:space="preserve">
-    <value>No hem pogut desar la fitxa del vehicle.</value>
+    <value>No hem pogut desar la fitxa del vehicle. Torna-ho a provar.</value>
   </data>
   <data name="ListaColumnaEmpresa" xml:space="preserve"><value>Empresa</value></data>
   <data name="ListaColumnaDocumentacion" xml:space="preserve"><value>Documentació</value></data>

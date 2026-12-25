@@ -165,6 +165,6 @@ public class TenantClaimsPrincipalFactory(
 
         return ajuste is null
             ? (ParametroSistema.MinutosInactividadSesionPorDefecto, false)
-            : (ajuste.MinutosInactividadSesion, ajuste.ExigeSegundoFactorTodosLosPerfiles);
+            : (ParametroSistema.MinutosInactividadSesionVigentes(ajuste.MinutosInactividadSesion), ajuste.ExigeSegundoFactorTodosLosPerfiles);
     }
 }

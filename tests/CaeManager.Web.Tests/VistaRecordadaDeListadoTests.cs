@@ -79,7 +79,7 @@ public class VistaRecordadaDeListadoTests : BunitContext
     }
 
     /// <summary>Un reloj que solo avanza cuando el test lo dice: el rebote se mide sin esperas reales.</summary>
-    private sealed class RelojManual : TimeProvider
+    internal sealed class RelojManual : TimeProvider
     {
         private readonly List<Temporizador> _temporizadores = [];
         private TimeSpan _avance;

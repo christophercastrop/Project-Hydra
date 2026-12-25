@@ -122,8 +122,9 @@ public partial class AltaContratoAccesoDrawer
     private static bool EnVigor(ContratoAccesoDto contrato) =>
         contrato.EstaAbierto && (contrato.FechaFin is not { } fin || fin >= DiaDeNegocio.Hoy());
 
+    // Con uno en curso y otro que empieza más tarde, el que ya ha empezado.
     private ContratoAccesoDto? GeneralDe(Guid centroId) => _contratos.Where(c => c.CentroId == centroId && c.ContratoGeneralId is not null && EnVigor(c))
-        .OrderByDescending(c => c.Id == c.ContratoGeneralId).FirstOrDefault();
+        .OrderBy(c => c.FechaInicio).ThenByDescending(c => c.Id == c.ContratoGeneralId).FirstOrDefault();
 
     private bool SeAsigna(Guid centroId) => !_propios.Contains(centroId) && GeneralDe(centroId) is not null;
     private bool HayPropio => _elegidos.Any(id => !SeAsigna(id));

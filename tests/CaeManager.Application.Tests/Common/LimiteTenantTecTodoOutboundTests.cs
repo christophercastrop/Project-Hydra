@@ -218,10 +218,10 @@ public class LimiteTenantTecTodoOutboundTests
     [Fact]
     public void Lo_que_PeticionDeOutbound_deja_en_Facturacion_no_se_cierra_por_area()
     {
-        // FijarTarifaOperadorCaeCommand (F-6) se cierra en su handler; la reapertura del mes queda fuera de D3.
+        // FijarTarifasOperadorCaeCommand (F-6) se cierra en su handler; la reapertura del mes queda fuera de D3.
         foreach (var nombre in new[]
                  {
-                     "Dashboard.TarifasOperadorCae.FijarTarifaOperadorCaeCommand",
+                     "Dashboard.TarifasOperadorCae.FijarTarifasOperadorCaeCommand",
                      "Dashboard.ReabrirMesCuadroDireccionCommand",
                  })
         {

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using CaeManager.Application.Common;
 using CaeManager.Application.Seguridad.InicioSesion;
@@ -253,13 +254,18 @@ public sealed class VigilanciaInicioSesionService(
         // workspace que el navegador tenga abierto si hay otra sesión iniciada.
         using var ambitoTenant = AmbitoTenantExplicito.Establecer(usuario.TenantId);
 
-        // 1. La contraseña que se usó deja de valer: sin contraseña local no se
-        //    entra con ella, y la nueva solo se crea desde el buzón de la persona.
+        // 1. La contraseña que se usó deja de valer: la sustituye el hash de un valor aleatorio que
+        //    nadie conoce, y la nueva solo se crea desde el buzón de la persona. No se deja nula porque
+        //    una cuenta sin contraseña ni login externo es una cuenta pendiente de activación, y esta ya
+        //    se activó. El hash se escribe directamente, y no con AddPasswordAsync, para no depender de
+        //    los validadores de contraseña; UpdateSecurityStampAsync lo guarda junto con el sello rotado.
         var teniaContrasena = await userManager.HasPasswordAsync(usuario);
         if (teniaContrasena)
         {
-            var quitada = await userManager.RemovePasswordAsync(usuario);
-            if (!quitada.Succeeded)
+            usuario.PasswordHash = userManager.PasswordHasher.HashPassword(
+                usuario, Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
+            var sustituida = await userManager.UpdateSecurityStampAsync(usuario);
+            if (!sustituida.Succeeded)
             {
                 logger.LogError("«No he sido yo»: no se pudo invalidar la contraseña de la cuenta {UsuarioId}.", usuario.Id);
                 return ResultadoNoHeSidoYo.EnlaceNoValido;
@@ -270,8 +276,8 @@ public sealed class VigilanciaInicioSesionService(
         //    Solo con el sello, durante el intervalo de revalidación una cookie robada podía llegar a
         //    RefreshSignInAsync y salir con el sello nuevo. Va en este mismo ámbito para que el enlace del
         //    paso 3 nazca con el sello ya rotado. Un fallo no corta lo que sigue: la contraseña ya no
-        //    está y este enlace ya no sirve, así que perder la señal, el enlace o el aviso dejaría la
-        //    cuenta sin credencial y a nadie enterado. Se registra como error y ningún texto de después
+        //    vale y este enlace ya no sirve, así que perder la señal, el enlace o el aviso dejaría la
+        //    cuenta sin credencial utilizable y a nadie enterado. Se registra como error y ningún texto de después
         //    dice que las sesiones estén cerradas.
         var sesionesCerradas = true;
         try

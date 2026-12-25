@@ -1,5 +1,6 @@
 using System.Globalization;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitasParaCalendario;
 using CaeManager.Infrastructure.Identity;
 using Microsoft.AspNetCore.Components;
@@ -11,8 +12,9 @@ namespace CaeManager.Web.Features.Calendario.Components;
 /// <param name="Reclamable">Solo las filas reclamables llevan «Reclamar» y cuentan en «Reclamar los N».</param>
 /// <param name="EmpresaId">Titular al que se reclama (la Empresa de la fila); null si quien abre el día ya fija una sola, como la Semana por Empresa.</param>
 /// <param name="EmpresaNombre">Nombre de <paramref name="EmpresaId"/>, para distinguir las Empresas de un día que las mezcla.</param>
+/// <param name="Adelanto">Los Centros de Trabajo en los que el documento vence ese día antes que por su fecha propia; null si es la propia.</param>
 public sealed record FilaDetalleDia(Guid DocumentoId, string Sujeto, string Documento, string Estado, TonoBadge Tono, bool Reclamable,
-    Guid? EmpresaId = null, string? EmpresaNombre = null);
+    Guid? EmpresaId = null, string? EmpresaNombre = null, VencimientoAdelantado? Adelanto = null);
 
 /// <summary>Los documentos reclamables de un día que van al mismo titular: el drawer de lote es de uno solo.</summary>
 internal sealed record GrupoReclamable(string? EmpresaNombre, IReadOnlyList<Guid> DocumentoIds);

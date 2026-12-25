@@ -190,6 +190,25 @@ public class ValidacionDocumentoOficialServiceTests : IAsyncLifetime
         (await _dbContext.AprobacionesDocumento.AnyAsync(a => a.DocumentoId == documento.Id)).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task Una_firma_integra_que_no_cubre_el_documento_completo_lo_dice_en_el_motivo()
+    {
+        var documento = await CrearDocumentoAsync();
+        var firma = FirmaSelloDeOrgano().Firmas[0] with
+        {
+            CubreDocumentoCompleto = false,
+            MotivoInvalidez = FirmaPdfVerificada.MotivoNoCubreDocumentoCompleto,
+        };
+        var servicio = CrearServicio(Result.Exito(new ResultadoVerificacionFirmasPdf(
+            NivelConfianzaDocumental.FirmaIntegraEmisorNoConfiable, [firma])));
+
+        await servicio.ProcesarDocumentoAsync(documento.Id);
+
+        var verificacion = await _dbContext.VerificacionesDocumentoOficial.SingleAsync(v => v.DocumentoId == documento.Id);
+        verificacion.Decision.Should().Be(DecisionValidacionOficial.SinFirmaValida);
+        verificacion.Motivos.Should().Contain("no cubre el documento completo").And.NotContain("CA reconocida");
+    }
+
     [Theory]
     [InlineData("NEGATIVO", " CIF: B99999999")]
     [InlineData("POSITIVO", " CIF: B99999999")]

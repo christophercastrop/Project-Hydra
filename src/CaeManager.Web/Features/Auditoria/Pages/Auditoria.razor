@@ -171,7 +171,7 @@
                             }
                             else
                             {
-                                <span class="@ClaseUsuario(registro.UsuarioId)">@NombreUsuario(registro.UsuarioId)</span>
+                                <span class="@ClaseUsuario(registro.UsuarioId)">@(registro.PorClienteEmpresarial ? Textos["AutorClienteEmpresarial"].Value : NombreUsuario(registro.UsuarioId))</span>
                             }
                         </td>
                         <td class="celda-acciones-auditoria">

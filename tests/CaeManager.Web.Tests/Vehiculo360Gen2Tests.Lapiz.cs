@@ -41,6 +41,28 @@ public partial class Vehiculo360Gen2Tests
         cut.Find("a.boton-360-pagina").GetAttribute("href").Should().Be($"/vehiculos/{id}");
     }
 
+    [Fact]
+    public async Task Con_la_Empresa_eliminada_el_panel_la_nombra_en_lectura_y_en_edicion()
+    {
+        var id = Guid.NewGuid();
+        Registrar(new MediadorFalso()).Detalles[id] =
+            Detalle(id, "Furgoneta de obra") with { EmpleadorNombre = "Nombre que no se pinta", EmpleadorEliminado = true };
+
+        var cut = RenderizarPanel(id);
+
+        void Nombra()
+        {
+            cut.Find(".workspace-subtitulo-entidad").TextContent.Should().Be("Empresa eliminada");
+            cut.Markup.Should().NotContain("Nombre que no se pinta");
+            cut.Markup.Split("Empresa eliminada").Length.Should().Be(3, "la nombran la cabecera y la pestaña de información");
+        }
+
+        Nombra();
+        await cut.Find(LapizVehiculo).ClickAsync(new MouseEventArgs());
+        EnEdicion(cut).Should().BeTrue("control: se revisa también el formulario");
+        Nombra();
+    }
+
     /// <summary>Desde otra pestaña el lápiz pide «Información», que es donde está el formulario.</summary>
     [Fact]
     public async Task Desde_otra_pestana_el_lapiz_lleva_a_Informacion()

@@ -2,6 +2,7 @@ using CaeManager.Application.Bandeja.Queries.ObtenerBandejaAgrupada;
 using CaeManager.Application.Bandeja.Queries.ObtenerBandejaGestor;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Centros.Queries.ObtenerDocumentacionBloqueantePendiente;
+using CaeManager.Application.Proyectos;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerToleranciasClienteEmpresarial;
 using CaeManager.Application.Centros.Queries.ObtenerDocumentacionRequeridaDeCentro;
 using CaeManager.Application.Common;
@@ -32,7 +33,7 @@ namespace CaeManager.IntegrationTests.Coherencia;
 /// bloqueante; nunca cruza de un Tenant a otro.</item>
 /// <item><b>R3</b> — el sujeto es el Trabajador o la Empresa; «Bloqueado» es un estado del Trabajador, nunca del Centro.</item>
 /// <item><b>Vigencia y tolerancia por Centro</b> — «ya no vale» se decide con las condiciones de cada Centro: su periodicidad
-/// especial (sustituye al vencimiento del documento) y su tolerancia en días (la del Centro si la personaliza; si no, la
+/// especial (adelanta el vencimiento del documento, nunca lo retrasa) y su tolerancia en días (la del Centro si la personaliza; si no, la
 /// del Cliente empresarial titular; si no, 0). La Empresa con el mismo certificado vencido puede estar bloqueada en un
 /// Centro y no en otro.</item>
 /// </list>
@@ -246,12 +247,12 @@ public class CoherenciaDelBloqueoDeAccesoEntreSuperficiesTests : IAsyncLifetime
         await AnadirTrabajadorConPssSustituidoAsync(c, empresaBase.Id, "E2 · PSS vencido hace 30 dias sustituido por su renovacion vigente", emision,
             VigenciaDocumento.VenceEl(_hoy.AddDays(-30)), VigenciaDocumento.VenceEl(_hoy.AddDays(335)), (_centroA1, null));
 
-        // Vigencia por Centro: el Centro 5 exige renovar el PSS cada 12 meses desde la emision; el Centro 1 vale el
-        // vencimiento del propio documento.
+        // Vigencia por Centro: el Centro 5 exige renovar el PSS cada 12 meses desde la emision, o antes si el documento vence
+        // antes; en el Centro 1 vale el vencimiento del propio documento.
         await AnadirTrabajadorConPssAsync(c, empresaBase.Id, "Vigencia · PSS emitido hace 400 dias que vence en 200: vale en A1, vencido en A5 (12 meses)",
             emision, [VigenciaDocumento.VenceEl(_hoy.AddDays(200))], (_centroA1, null), (_centroA5, vencido));
-        await AnadirTrabajadorConPssAsync(c, empresaBase.Id, "Vigencia · PSS emitido hace 100 dias vencido hace 5: vencido en A1, vale en A5 (la periodicidad sustituye al vencimiento)",
-            _hoy.AddDays(-100), [VigenciaDocumento.VenceEl(_hoy.AddDays(-5))], (_centroA1, vencido), (_centroA5, null));
+        await AnadirTrabajadorConPssAsync(c, empresaBase.Id, "Vigencia · PSS emitido hace 100 dias vencido hace 5: vencido en A1 y en A5 (la periodicidad no alarga el vencimiento)",
+            _hoy.AddDays(-100), [VigenciaDocumento.VenceEl(_hoy.AddDays(-5))], (_centroA1, vencido), (_centroA5, vencido));
         await AnadirTrabajadorConPssAsync(c, empresaBase.Id, "Vigencia · PSS No caduca no vence en ningun Centro, tampoco con periodicidad",
             emision, [VigenciaDocumento.NoCaduca], (_centroA1, null), (_centroA5, null));
         await AnadirTrabajadorConPssAsync(c, empresaBase.Id, "Vigencia · sin PSS: ausente en A1 y en A5",
@@ -529,7 +530,7 @@ public class CoherenciaDelBloqueoDeAccesoEntreSuperficiesTests : IAsyncLifetime
     {
         var alcanceEfectivo = alcance ?? new AlcanceDatosServiceFalso();
         var evaluacion = new EvaluacionDeAccesoPorCentroService(c, c, c, c, c, alcanceEfectivo);
-        return new ObtenerDocumentacionBloqueantePendienteQueryHandler(c, c, c, evaluacion)
+        return new ObtenerDocumentacionBloqueantePendienteQueryHandler(c, c, c, new VoluntariosInactivos(c, c), evaluacion)
             .Handle(new ObtenerDocumentacionBloqueantePendienteQuery(), CancellationToken.None);
     }
 
@@ -662,7 +663,7 @@ public class CoherenciaDelBloqueoDeAccesoEntreSuperficiesTests : IAsyncLifetime
         var comoA = Runtime(_tenantA);
         var miTrabajo = await MiTrabajo(comoA);
         var evaluacion = new EvaluacionDeAccesoPorCentroService(comoA, comoA, comoA, comoA, comoA, new AlcanceDatosServiceFalso());
-        var handler = new ObtenerDocumentacionBloqueantePendienteQueryHandler(comoA, comoA, comoA, evaluacion);
+        var handler = new ObtenerDocumentacionBloqueantePendienteQueryHandler(comoA, comoA, comoA, new VoluntariosInactivos(comoA, comoA), evaluacion);
 
         miTrabajo.Select(p => p.CentroId).Distinct().Should().HaveCountGreaterThan(1,
             "control del instrumento: hay bloqueos en varios Centros, así que filtrar por uno distingue algo");

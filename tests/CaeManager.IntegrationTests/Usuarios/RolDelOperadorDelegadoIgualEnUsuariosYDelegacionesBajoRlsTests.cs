@@ -38,9 +38,10 @@ namespace CaeManager.IntegrationTests.Usuarios;
 /// Escenario: el Operador CAE A opera la Empresa X entera, la Empresa Y acotada a un Cliente empresarial y
 /// la Empresa Z con una operación ya caducada. Su Administradora (perfil de origen Administrador) está
 /// delegada en las tres con el rol guardado «GestorCae»; su Gestora CAE, en X. La Plataforma P tiene una
-/// ventana de Soporte TALVEG abierta sobre X, con rol guardado «Consulta», para una persona cuyo perfil de
+/// ventana de Soporte TALVEG abierta sobre X, con una fila heredada que guarda «CoordinadorCae», para una persona cuyo perfil de
 /// origen es Administrador, y además una operación Inbound del Tenant entero sobre X, que no cuenta en
-/// Outbound (B-02a): el Soporte TALVEG conserva su rol guardado. En W, la misma ventana con una operación
+/// Outbound (B-02a): el Soporte TALVEG se ve siempre en Consulta, y la fila de otra persona anterior a la ventana no
+/// sale. En W, la misma ventana con una operación
 /// Outbound del Tenant entero de P: tampoco sube. En V, la única operación del Tenant entero de A es Inbound,
 /// y su Administradora delegada se ve con el rol guardado, no con el perfil de origen.
 /// </para>
@@ -53,6 +54,7 @@ public class RolDelOperadorDelegadoIgualEnUsuariosYDelegacionesBajoRlsTests : IA
     private readonly Guid _administradoraDeA = Guid.NewGuid();
     private readonly Guid _gestoraDeA = Guid.NewGuid();
     private readonly Guid _soporte = Guid.NewGuid();
+    private readonly Guid _soporteAnterior = Guid.NewGuid();
     private Guid _operadorA, _plataforma, _empresaX, _empresaY, _empresaZ, _empresaV, _empresaW;
 
     public async Task InitializeAsync()
@@ -85,6 +87,7 @@ public class RolDelOperadorDelegadoIgualEnUsuariosYDelegacionesBajoRlsTests : IA
         Cuenta(_administradoraDeA, _operadorA, "administradora.a", "Administrador");
         Cuenta(_gestoraDeA, _operadorA, "gestora.a", "GestorCae");
         Cuenta(_soporte, _plataforma, "soporte.p", "Administrador");
+        Cuenta(_soporteAnterior, _plataforma, "soporte.anterior.p", "Administrador");
         await propietario.SaveChangesAsync();
 
         Guid clienteDeY;
@@ -150,9 +153,12 @@ public class RolDelOperadorDelegadoIgualEnUsuariosYDelegacionesBajoRlsTests : IA
             new AsignacionOperadorDelegado(sobreX.Id, _gestoraDeA, "GestorCae"),
             new AsignacionOperadorDelegado(sobreY.Id, _administradoraDeA, "GestorCae"),
             new AsignacionOperadorDelegado(sobreZ.Id, _administradoraDeA, "GestorCae"),
-            new AsignacionOperadorDelegado(soporteSobreX.Id, _soporte, "Consulta"),
+            new AsignacionOperadorDelegado(soporteSobreX.Id, _soporte, "CoordinadorCae"),
             new AsignacionOperadorDelegado(sobreV.Id, _administradoraDeA, "GestorCae"),
-            new AsignacionOperadorDelegado(soporteSobreW.Id, _soporte, "Consulta"));
+            new AsignacionOperadorDelegado(soporteSobreW.Id, _soporte, "GestorCae"));
+        var filaAnterior = new AsignacionOperadorDelegado(soporteSobreX.Id, _soporteAnterior, "GestorCae");
+        propietario.AsignacionesOperadorDelegadoConRevocadas.Add(filaAnterior);
+        propietario.Entry(filaAnterior).Property(f => f.CreadoEnUtc).CurrentValue = ahora.AddDays(-1);
         await propietario.SaveChangesAsync();
     }
 
@@ -214,7 +220,7 @@ public class RolDelOperadorDelegadoIgualEnUsuariosYDelegacionesBajoRlsTests : IA
     }
 
     [Fact]
-    public async Task Con_operacion_del_Tenant_entero_las_dos_pantallas_dicen_el_perfil_de_origen_y_Soporte_su_rol_guardado()
+    public async Task Con_operacion_del_Tenant_entero_las_dos_pantallas_dicen_el_perfil_de_origen_y_Soporte_Consulta()
     {
         // Mirado por el Administrador de la propia Empresa X, que ve en /delegaciones todas las que la afectan.
         var (usuarios, delegaciones) = await LeerAsync(sesion: Guid.NewGuid(), tenantOrigen: _empresaX, tenantActivo: _empresaX);
@@ -224,7 +230,7 @@ public class RolDelOperadorDelegadoIgualEnUsuariosYDelegacionesBajoRlsTests : IA
             [_administradoraDeA] = "Administrador",
             [_gestoraDeA] = "GestorCae",
             [_soporte] = "Consulta",
-        }, "con operación vigente del Tenant entero rige el perfil de origen; Soporte TALVEG conserva el de su ventana");
+        }, "con operación vigente del Tenant entero rige el perfil de origen; Soporte TALVEG solo lee, guarde lo que guarde su fila");
         usuarios.Should().BeEquivalentTo(delegaciones,
             "la misma persona en el mismo Tenant beneficiario no puede ser «Gestor CAE» en /usuarios y «Administrador» en /delegaciones");
     }
@@ -251,7 +257,7 @@ public class RolDelOperadorDelegadoIgualEnUsuariosYDelegacionesBajoRlsTests : IA
         var (usuarios, delegaciones) = await LeerAsync(sesion: Guid.NewGuid(), tenantOrigen: _empresaW, tenantActivo: _empresaW);
 
         delegaciones.Should().BeEquivalentTo(new Dictionary<Guid, string> { [_soporte] = "Consulta" },
-            "la operación Outbound de P sobre W es del Tenant entero, y Soporte TALVEG conserva el rol de su ventana");
+            "la operación Outbound de P sobre W es del Tenant entero, y Soporte TALVEG solo lee, guarde lo que guarde su fila");
         usuarios.Should().BeEquivalentTo(delegaciones);
     }
 

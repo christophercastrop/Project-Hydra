@@ -57,6 +57,21 @@
   <data name="AvDocumentos" xml:space="preserve">
     <value>Documents dels teus contractes d’accés</value>
   </data>
+  <data name="AvInicioComprobando" xml:space="preserve">
+    <value>S’estan comprovant els documents dels teus contractes d’accés…</value>
+  </data>
+  <data name="AvInicioFallo" xml:space="preserve">
+    <value>No s’han pogut comprovar els documents dels teus contractes d’accés.</value>
+  </data>
+  <data name="AvInicioUno" xml:space="preserve">
+    <value>Tens 1 document dels teus contractes d’accés per gestionar.</value>
+  </data>
+  <data name="AvInicioVarios" xml:space="preserve">
+    <value>Tens {0} documents dels teus contractes d’accés per gestionar.</value>
+  </data>
+  <data name="AvInicioVer" xml:space="preserve">
+    <value>Veure requeriments</value>
+  </data>
   <data name="AvVence" xml:space="preserve">
     <value>Venç aviat</value>
   </data>
@@ -162,8 +177,11 @@
   <data name="CrVacioTitulo" xml:space="preserve">
     <value>Encara no hi ha carnets</value>
   </data>
+  <data name="CrPorteriaComprueba" xml:space="preserve">
+    <value>Porteria comprova els documents a cada entrada.</value>
+  </data>
   <data name="CrValidoHasta" xml:space="preserve">
-    <value>Data límit del QR · {0}</value>
+    <value>Carnet vàlid fins al {0}</value>
   </data>
   <data name="DetALaVista" xml:space="preserve">
     <value>A la vista</value>
@@ -197,6 +215,15 @@
   </data>
   <data name="DetNivelExige" xml:space="preserve">
     <value>Exigeix {0} · venç el {1}</value>
+  </data>
+  <data name="DetDocumentoDelCentro" xml:space="preserve">
+    <value>Aquest Centre demana un document propi i encara no es pot pujar des d’aquí. Pregunta al teu Client com lliurar-lo.</value>
+  </data>
+  <data name="DetDocumentoDelCliente" xml:space="preserve">
+    <value>El teu Client demana un document propi i encara no es pot pujar des d’aquí. Pregunta-li com lliurar-lo.</value>
+  </data>
+  <data name="DetVariosVigentes" xml:space="preserve">
+    <value>Des d’aquí no pots pujar cap altre document: en tens {0} de vigents d’aquest tipus. A Documents, deixa només el que vulguis lliurar.</value>
   </data>
   <data name="DetNoHayQueSubir" xml:space="preserve">
     <value>No cal pujar cap document.</value>
@@ -651,14 +678,8 @@
   <data name="ReqColEstado" xml:space="preserve">
     <value>Estat</value>
   </data>
-  <data name="ReqColRequerimiento" xml:space="preserve">
-    <value>Requeriment</value>
-  </data>
   <data name="ReqCubre" xml:space="preserve">
     <value>Cobreix {0} nivells: {1}</value>
-  </data>
-  <data name="ReqEtiquetaClientes" xml:space="preserve">
-    <value>Clients</value>
   </data>
   <data name="ReqFalta" xml:space="preserve">
     <value>Falta: {0}</value>
@@ -694,7 +715,7 @@
     <value>Els requeriments encara no estan disponibles</value>
   </data>
   <data name="ReqPestanaGlosa" xml:space="preserve">
-    <value>pendents</value>
+    <value>per gestionar</value>
   </data>
   <data name="ReqSinCoincidencias" xml:space="preserve">
     <value>Cap requeriment coincideix amb els filtres.</value>
@@ -740,6 +761,9 @@
   </data>
   <data name="SbCombinacion" xml:space="preserve">
     <value>Els arxius es combinen en un únic PDF en l’ordre de la llista.</value>
+  </data>
+  <data name="SbMismoDocumento" xml:space="preserve">
+    <value>Confirmo que els {0} arxius són pàgines del mateix document ({1}).</value>
   </data>
   <data name="SbDespues" xml:space="preserve">
     <value>Mou després</value>
@@ -816,8 +840,14 @@
   <data name="SbCheckEmisionMal" xml:space="preserve">
     <value>La data d&apos;emissió no pot ser futura.</value>
   </data>
+  <data name="SbEmisionDaVencido" xml:space="preserve">
+    <value>Amb aquesta data d&apos;emissió el document ja estaria vençut: no pot substituir el que hi ha.</value>
+  </data>
   <data name="SbCheckEspera" xml:space="preserve">
     <value>Tria un arxiu per comprovar-lo.</value>
+  </data>
+  <data name="SbCheckMismoDocumento" xml:space="preserve">
+    <value>Confirma que els arxius són pàgines del mateix document.</value>
   </data>
   <data name="SbCheckFechaMal" xml:space="preserve">
     <value>La data de venciment és anterior a avui: el document ja ha caducat.</value>
@@ -892,13 +922,13 @@
     <value>Següent pendent: {0}</value>
   </data>
   <data name="SbSustituye" xml:space="preserve">
-    <value>Mentre {0} no validi el nou, el document validat continua comptant, tret que caduqui abans.</value>
+    <value>Mentre {0} no validi el nou, el document validat continua comptant, tret que caduqui abans. El nou el revisarà cada Client que demani aquest document.</value>
   </data>
   <data name="SbSustituyeHasta" xml:space="preserve">
-    <value>Mentre {0} no validi el nou, el document validat continua comptant, com a màxim fins al {1}.</value>
+    <value>Mentre {0} no validi el nou, el document validat continua comptant, com a màxim fins al {1}. El nou el revisarà cada Client que demani aquest document.</value>
   </data>
   <data name="SbSustituyeSinVigencia" xml:space="preserve">
-    <value>El document validat ja no acredita la seva vigència. El nou comptarà quan {0} el validi.</value>
+    <value>El document validat ja no acredita la seva vigència. El nou comptarà quan {0} el validi. El nou el revisarà cada Client que demani aquest document.</value>
   </data>
   <data name="SbReemplazaSustituta" xml:space="preserve">
     <value>Ja has pujat un altre document que encara no està validat. Si en puges un de nou, el reemplaça.</value>
@@ -908,6 +938,9 @@
   </data>
   <data name="SbDocumentoSustituido" xml:space="preserve">
     <value>Document que se substitueix: pujat el {0}, emès el {1}.</value>
+  </data>
+  <data name="SbSustituyePendiente" xml:space="preserve">
+    <value>Ja hi ha un document pujat. Si en puges un altre, el substitueix i l&apos;haurà de revisar cada Client que demani aquest document.</value>
   </data>
   <data name="SbTitulo" xml:space="preserve">
     <value>Puja un document</value>
@@ -921,8 +954,11 @@
   <data name="Subir" xml:space="preserve">
     <value>Puja un document</value>
   </data>
+  <data name="SubirOtro" xml:space="preserve">
+    <value>Puja un altre document</value>
+  </data>
   <data name="VigProximo" xml:space="preserve">
-    <value>Proper</value>
+    <value>Per vèncer</value>
   </data>
   <data name="VigSin" xml:space="preserve">
     <value>Sense vigència</value>
@@ -931,7 +967,7 @@
     <value>Vençut · en tolerància</value>
   </data>
   <data name="VigUrgente" xml:space="preserve">
-    <value>Urgent</value>
+    <value>Per vèncer</value>
   </data>
   <data name="VigVencido" xml:space="preserve">
     <value>Vençut</value>
@@ -1516,5 +1552,64 @@
   <data name="ReqChipBusqueda" xml:space="preserve"><value>Cerca: {0}</value></data>
   <data name="ReqQuitarBusqueda" xml:space="preserve"><value>Treu la cerca</value></data>
   <data name="ReqQuitarFiltro" xml:space="preserve"><value>Treu el filtre: {0}</value></data>
-  <data name="SbVencimientoAyuda" xml:space="preserve"><value>Si aquest tipus de document calcula el venciment a partir de l’emissió, s’aplica el calculat i no el que escriguis aquí.</value></data>
+  <data name="SbVencimientoAntesDeEmision" xml:space="preserve"><value>La data de venciment ({0}) és anterior a la d’emissió ({1}). Corregeix les dates.</value></data>
+  <data name="SbVencimientoAyuda" xml:space="preserve"><value>Si aquest tipus de document calcula el venciment a partir de l’emissió, s’aplica la data que arribi abans: la calculada o la que escriguis aquí.</value></data>
+  <data name="ReqEtiquetaVistas" xml:space="preserve">
+    <value>Vistes de requeriments</value>
+  </data>
+  <data name="ReqVistaPorGestionar" xml:space="preserve">
+    <value>Per gestionar</value>
+  </data>
+  <data name="ReqVistaTodos" xml:space="preserve">
+    <value>Tots</value>
+  </data>
+  <data name="ReqPestanaGlosaTodos" xml:space="preserve">
+    <value>requeriments</value>
+  </data>
+  <data name="ReqFiltroCliente" xml:space="preserve">
+    <value>Client</value>
+  </data>
+  <data name="ReqTodosLosClientes" xml:space="preserve">
+    <value>Tots els Clients</value>
+  </data>
+  <data name="ReqNadaPorGestionarTitulo" xml:space="preserve">
+    <value>No et queda res per gestionar</value>
+  </data>
+  <data name="ReqNadaPorGestionarDescripcion" xml:space="preserve">
+    <value>A «Tots» tens la resta dels teus requeriments.</value>
+  </data>
+  <data name="ReqColDocumento" xml:space="preserve">
+    <value>Document</value>
+  </data>
+  <data name="ReqColDeQuien" xml:space="preserve">
+    <value>De qui és</value>
+  </data>
+  <data name="ReqColClienteCentro" xml:space="preserve">
+    <value>Client i Centre</value>
+  </data>
+  <data name="ReqColVence" xml:space="preserve">
+    <value>Venç</value>
+  </data>
+  <data name="ReqContratoEmpieza" xml:space="preserve">
+    <value>El contracte comença el {0}</value>
+  </data>
+  <data name="DetQuienLee" xml:space="preserve">
+    <value>Obrir «Qui llegeix els meus documents»</value>
+  </data>
+  <data name="ReqGestionar" xml:space="preserve">
+    <value>Gestionar</value>
+  </data>
+  <data name="ReqGestionarEtiqueta" xml:space="preserve">
+    <value>Gestionar {0}, {1}, {2}, {3}</value>
+  </data>
+  <data name="CrPdfNombre" xml:space="preserve"><value>Carnet d'accés</value></data>
+  <data name="CrPdfAccesoHasta" xml:space="preserve"><value>Accés fins al</value></data>
+  <data name="CrPdfCentrosYFin" xml:space="preserve"><value>Centres i fi d'accés</value></data>
+  <data name="CrPdfVariosCentros" xml:space="preserve"><value>{0} Centres</value></data>
+  <data name="CrErrorNoCabeNombre" xml:space="preserve"><value>No s&apos;ha generat el carnet perquè el nom de la persona no cap a la targeta. Revisa&apos;l i, si és correcte, avisa qui gestiona el centre.</value></data>
+  <data name="CrValidoSiDescargas" xml:space="preserve"><value>Si el descarregues avui, val fins al {0}</value></data>
+  <data name="CrPdfEmpresaContratista" xml:space="preserve"><value>Empresa contractista</value></data>
+  <data name="CrPdfLlevaDocumento" xml:space="preserve"><value>Porta sempre el teu document d'identitat.</value></data>
+  <data name="CrPdfPie" xml:space="preserve"><value>Emès el {0}. L'estat es comprova a TALVEG en escanejar. Si el perds, avisa la teva empresa.</value></data>
+  <data name="CrPdfRecortar" xml:space="preserve"><value>Imprimeix al 100 %, retalla les dues cares i enganxa-les pel darrere.</value></data>
 </root>

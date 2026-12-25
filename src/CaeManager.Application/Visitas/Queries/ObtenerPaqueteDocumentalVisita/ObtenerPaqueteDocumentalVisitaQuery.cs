@@ -1,5 +1,6 @@
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos.PaqueteDocumental;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Visitas.GestionPorCorreo;
@@ -36,7 +37,8 @@ namespace CaeManager.Application.Visitas.Queries.ObtenerPaqueteDocumentalVisita;
 /// así que un usuario de negocio solo lo obtiene con un rol que escribe. Consulta lee la
 /// solicitud y la copia (<see cref="ObtenerSolicitudAccesoCorreoQueryHandler"/> no cambia),
 /// pero ni descarga el zip ni prepara su envío: «Descargar» y «Enviar por correo» pasan los
-/// dos por esta consulta. Lista blanca, como <see cref="AutorizacionEscrituraBehavior{TRequest,TResponse}"/>:
+/// dos por esta consulta, y el paquete que TALVEG adjunta por sí mismo al hilo aplica la misma lista
+/// (<c>PaqueteDocumentalEnHilo</c>). Lista blanca, como <see cref="AutorizacionEscrituraBehavior{TRequest,TResponse}"/>:
 /// Cliente y un rol sin resolver tampoco pasan. Se comprueba después del alcance, para que
 /// fuera de él la respuesta siga siendo la de una Visita inexistente. Una Sesión Privilegiada
 /// de plataforma queda como estaba: su rol efectivo es <c>null</c> y lo que ve lo decide su
@@ -76,9 +78,18 @@ public class ObtenerPaqueteDocumentalVisitaQueryHandler(
         "PaqueteDocumental.RolSinDescarga",
         "Tu rol no permite descargar ni enviar la documentación de una visita — solo consultarla.");
 
+    public static readonly Error DemasiadoGrande = Error.Crear(
+        "PaqueteDocumental.DemasiadoGrande",
+        $"El paquete pasa de {ArmadoPaqueteDocumental.MaximoArchivos} archivos. Descarga los documentos por separado.");
+
+    public static readonly Error DemasiadoPesado = Error.Crear(
+        "PaqueteDocumental.DemasiadoPesado",
+        $"El paquete pasa de {ArmadoPaqueteDocumental.MaximoBytes / (1024 * 1024)} MB. Descarga los documentos por separado.");
+
     // Los mismos literales que AutorizacionEscrituraBehavior, por el mismo motivo:
     // Application no referencia Infrastructure.Identity.Roles.
-    private static readonly string[] RolesQueObtienenElPaquete =
+    // También se aplica al paquete que se adjunta solo al hilo, al descargarlo y al analizarlo (PaqueteDocumentalEnHilo).
+    internal static readonly IReadOnlyList<string> RolesQueObtienenElPaquete =
         ["Administrador", "DireccionCae", "CoordinadorCae", "GestorCae"];
 
     public async Task<Result<PaqueteDocumentalDescargaDto>> Handle(ObtenerPaqueteDocumentalVisitaQuery request, CancellationToken cancellationToken)
@@ -112,7 +123,20 @@ public class ObtenerPaqueteDocumentalVisitaQueryHandler(
         if (await CanalCorreoDeCentro.ResolverAsync(centrosContext, visita.CentroId, cancellationToken) is null)
             return Result.Fallo<PaqueteDocumentalDescargaDto>(ObtenerSolicitudAccesoCorreoQueryHandler.CentroNoGestionadoPorCorreo);
 
-        var paquete = await paqueteDocumental.ConstruirAsync(request.VisitaId, cancellationToken);
+        PaqueteDocumentalZip? paquete;
+        try
+        {
+            paquete = await paqueteDocumental.ConstruirAsync(request.VisitaId, cancellationToken);
+        }
+        catch (PaqueteDocumentalDemasiadoGrandeException)
+        {
+            return Result.Fallo<PaqueteDocumentalDescargaDto>(DemasiadoGrande);
+        }
+        catch (PaqueteDocumentalDemasiadoPesadoException)
+        {
+            return Result.Fallo<PaqueteDocumentalDescargaDto>(DemasiadoPesado);
+        }
+
         if (paquete is null)
             return Result.Fallo<PaqueteDocumentalDescargaDto>(SinDocumentos);
 

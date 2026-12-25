@@ -1,3 +1,4 @@
+using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Queries.DetectarActualizacionDocumentoDesdeAdjunto;
 using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
@@ -211,6 +212,48 @@ public class DetectarActualizacionDocumentoDesdeAdjuntoQueryTests : IAsyncLifeti
             contexto, new AlcanceDatosServiceFalso(clienteIds: [clienteEmpresarial.Id]), new AlmacenamientoQueNuncaSeDebeLlamar(),
             new RouterQueNuncaSeDebeLlamar(), opciones, contexto, contexto, contexto,
             new InstruccionTratamientoIaSiempreHabilitada(), new TenantActualFalso(_tenant), new CurrentUserServiceFalso(rol: rol), PresupuestoDePrueba());
+
+        var resultado = await handler.Handle(new DetectarActualizacionDocumentoDesdeAdjuntoQuery(adjunto.Id), CancellationToken.None);
+
+        resultado.EsExitoso.Should().Be(permitido);
+        if (!permitido) resultado.Error.Codigo.Should().Be("Adjunto.NoEncontrado");
+    }
+
+    /// <summary>
+    /// El paquete documental que TALVEG adjunta al hilo se analiza con la misma regla de rol con la que se descarga. El
+    /// correo entrante del mismo hilo es el control: Consulta sí lo analiza.
+    /// </summary>
+    [Theory]
+    [InlineData("Consulta", DireccionMensaje.Saliente, false)]
+    [InlineData("GestorCae", DireccionMensaje.Saliente, true)]
+    [InlineData("Consulta", DireccionMensaje.Entrante, true)]
+    public async Task El_paquete_documental_del_hilo_se_analiza_con_la_regla_de_rol_de_su_descarga(
+        string rol, DireccionMensaje direccion, bool permitido)
+    {
+        await using var contexto = CrearContexto();
+
+        var clienteEmpresarial = Empresa.CrearComoCliente("Empresa de prueba S.L.", "B10380194", false, null, null);
+        contexto.Empresas.Add(clienteEmpresarial);
+        await contexto.SaveChangesAsync();
+
+        var conversacion = new Conversacion("Visita de prueba");
+        conversacion.AsignarCliente(clienteEmpresarial.Id);
+        contexto.Conversaciones.Add(conversacion);
+        await contexto.SaveChangesAsync();
+
+        var mensaje = conversacion.AgregarMensaje(
+            direccion, CanalConversacion.Correo, "talveg" + RemitentesSinEnvioReal.DominioReservado, "Paquete documental de la Visita");
+        await contexto.SaveChangesAsync();
+
+        var adjunto = new AdjuntoMensaje(mensaje.Id, "Paquete.zip", "application/zip", 1024, "adjuntos/paquete.zip");
+        contexto.AdjuntosMensaje.Add(adjunto);
+        await contexto.SaveChangesAsync();
+
+        var handler = new DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler(
+            contexto, new AlcanceDatosServiceFalso(clienteIds: [clienteEmpresarial.Id]), new AlmacenamientoQueNuncaSeDebeLlamar(),
+            new RouterQueNuncaSeDebeLlamar(), Options.Create(new ExtraccionDocumentoAdjuntoOptions { Activa = false }),
+            contexto, contexto, contexto, new InstruccionTratamientoIaSiempreHabilitada(), new TenantActualFalso(_tenant),
+            new CurrentUserServiceFalso(rol: rol), PresupuestoDePrueba());
 
         var resultado = await handler.Handle(new DetectarActualizacionDocumentoDesdeAdjuntoQuery(adjunto.Id), CancellationToken.None);
 

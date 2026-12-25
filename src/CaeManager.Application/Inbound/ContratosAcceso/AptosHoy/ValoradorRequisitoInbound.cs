@@ -235,18 +235,23 @@ internal static class ValoradorRequisitoInbound
     internal static async Task<IReadOnlyList<EvidenciaInbound>> FiltrarConfirmadosDelLoteAsync(
         IContratosAccesoQueryContext contratosContext, IReadOnlyList<EvidenciaInbound> evidencias,
         Guid? trabajadorId, Func<Guid, Guid> centroDelContrato, CancellationToken cancellationToken,
-        ISet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>? reemisiones = null)
+        ISet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>? reemisiones = null, bool soloSusTrabajadores = false)
     {
         var universo = evidencias.Where(e => e.TrabajadorOrigenId is not null)
-            .Select(e => (e.TenantOrigenId, e.ContratoAccesoId));
+            .Select(e => (e.TenantOrigenId, e.ContratoAccesoId, soloSusTrabajadores ? e.TrabajadorOrigenId : null));
         var asignacionesConfirmadas = await AsignacionesDelLoteAsync(
             contratosContext, universo, trabajadorId, centroDelContrato, cancellationToken, reemisiones);
         return evidencias.Where(e => e.TrabajadorOrigenId is not { } trabajador
             || asignacionesConfirmadas.Contains((e.TenantOrigenId, trabajador, e.ContratoAccesoId, centroDelContrato(e.ContratoAccesoId)))).ToList();
     }
 
+    /// <param name="universo">
+    /// Con <c>TrabajadorId</c>, una lectura en la que solo hay uno se pide solo para él: quien lo indica no usa las asignaciones ni
+    /// las reemisiones de los demás. Sin él, se leen todas las de esos contratos.
+    /// </param>
     internal static async Task<HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato, Guid Centro)>> AsignacionesDelLoteAsync(
-        IContratosAccesoQueryContext contratosContext, IEnumerable<(Guid TenantOrigenId, Guid ContratoAccesoId)> universo,
+        IContratosAccesoQueryContext contratosContext,
+        IEnumerable<(Guid TenantOrigenId, Guid ContratoAccesoId, Guid? TrabajadorId)> universo,
         Guid? trabajadorId, Func<Guid, Guid> centroDelContrato, CancellationToken cancellationToken,
         ISet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>? reemisiones = null)
     {
@@ -257,9 +262,11 @@ internal static class ValoradorRequisitoInbound
             // Conservamos el filtro de Centro siempre que sea único para este Tenant TEC.
             var contratos = lote.Select(e => e.ContratoAccesoId).ToHashSet();
             var centros = contratos.Select(centroDelContrato).Distinct().Take(2).ToList();
+            var trabajadores = lote.Select(e => e.TrabajadorId).Distinct().Take(2).ToList();
             var asignaciones = await contratosContext.ListarAsignacionesConfirmadasAsync(
                 lote.Key.TenantOrigenId, lote.Key.Centro ?? (centros.Count == 1 ? centros[0] : null),
-                trabajadorId, cancellationToken, cotejarIdentidad: reemisiones is not null, contratosVisibles: contratos.ToArray());
+                trabajadorId ?? (trabajadores.Count == 1 ? trabajadores[0] : null), cancellationToken,
+                cotejarIdentidad: reemisiones is not null, contratosVisibles: contratos.ToArray());
             foreach (var asignacion in asignaciones)
             {
                 if (contratos.Contains(asignacion.ContratoAccesoId) && centroDelContrato(asignacion.ContratoAccesoId) == asignacion.CentroId)

@@ -91,7 +91,8 @@ public record RequisitoPendienteDto(
 /// <see cref="ResultadoComprobacionCredencial.CarneCaducado"/>, siempre <see cref="Caducado"/>.
 /// </summary>
 /// <param name="DocumentoIdentidad">En la proyección de portería, el DNI parcial (<see cref="DniParcialAptosHoy"/>).</param>
-/// <param name="FechaMaxima">Último día del pase autorizado en el Centro, limitado por contrato y QR.</param>
+/// <param name="FechaMaxima">Último día del pase autorizado en el Centro, limitado por contrato y QR. Nulo en tolerancia: ninguno de
+/// los dos dice hasta cuándo puede entrar.</param>
 /// <param name="TrabajadorId">Solo en la proyección completa.</param>
 /// <param name="ContratoAccesoId">Solo en la proyección completa: el contrato de donde sale el estado.</param>
 /// <param name="SoloSalida">Solo se puede registrar la salida del Trabajador con entrada abierta en este Centro de baja
@@ -117,7 +118,7 @@ public record ComprobacionCredencialDto(
 {
     /// <summary>
     /// Último día posible según el QR y el contrato que ampara la entrada actual. No anticipa aptitud futura
-    /// ni expone vencimientos médicos. Se vuelve a comprobar cada entrada.
+    /// ni expone vencimientos médicos. Nulo en tolerancia. Se vuelve a comprobar cada entrada.
     /// </summary>
     public DateOnly? LimiteContractualDelPase { get; init; }
 
@@ -170,10 +171,10 @@ public record ComprobarCredencialQuery(string? Token, Guid CentroId) : IRequest<
 /// <b>Credencial en un Centro vigente.</b> La firma la verifica <see cref="IFirmanteCredencialAcceso"/>; después se lee la credencial por su id en el
 /// Tenant TCE activo, de la base y sin seguimiento (RLS y filtro de Tenant: la de otro Tenant TCE no se encuentra; una revocada
 /// desde otra sesión se ve revocada aunque el contexto del circuito ya la tuviera) y vale solo Emitida, con la serie vigente y
-/// con este Centro en el token y su fecha máxima sin vencer (<see cref="CredencialVerificada.Admite"/>). Si no,
-/// <see cref="ComprobacionCredencialDto.NoValida"/>, salvo que el token cubra este Centro y el Trabajador tenga abierta aquí una
-/// entrada registrada con esa misma credencial (revocada, en estado Caducada, de serie antigua o con el token caducado): entonces
-/// <see cref="ComprobacionCredencialDto.SoloSalidaDe"/>, para que la portería pueda registrar la salida (decisión del 2026-11-25).
+/// con este Centro en el token y su fecha máxima sin vencer (<see cref="CredencialVerificada.Admite"/>). Si la credencial ya
+/// no vale para entrar pero el token cubre este Centro y hay una entrada abierta aquí con esa misma credencial, se devuelve
+/// <see cref="ComprobacionCredencialDto.SoloSalidaDe"/>. Sin esa entrada, si solo ha vencido la fecha del código auténtico,
+/// se devuelve <see cref="ComprobacionCredencialDto.Caducado"/>. En los demás casos se devuelve <see cref="ComprobacionCredencialDto.NoValida"/>.
 /// La firma alterada, el <c>kid</c> desconocido y la credencial de otro Tenant TCE siguen dando
 /// <see cref="ComprobacionCredencialDto.NoValida"/>, haya o no entrada abierta.
 /// </para>

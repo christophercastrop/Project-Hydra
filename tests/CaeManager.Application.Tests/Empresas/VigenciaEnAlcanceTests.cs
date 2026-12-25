@@ -14,12 +14,12 @@ public class VigenciaEnAlcanceTests
     // Los meses que se pasan son la periodicidad que IMPONE cada Centro (la vigencia propia del tipo es 60).
     private static VigenciaColumnaDto Columna(int? zaragoza, int? berriz) => new(
         Guid.NewGuid(), "Altura", null, GrupoColumnaVigencia.Formacion, 60,
-        [.. new[] { zaragoza is null ? null : new VigenciaExigenciaCentroDto(Zaragoza, zaragoza, zaragoza), berriz is null ? null : new VigenciaExigenciaCentroDto(Berriz, berriz, berriz) }.OfType<VigenciaExigenciaCentroDto>()]);
+        [.. new[] { zaragoza is null ? null : new VigenciaExigenciaCentroDto(Zaragoza, zaragoza), berriz is null ? null : new VigenciaExigenciaCentroDto(Berriz, berriz) }.OfType<VigenciaExigenciaCentroDto>()]);
 
     // Un Centro que exige el tipo SIN periodicidad propia: rotula los meses del tipo, pero manda la fecha del documento.
     private static VigenciaColumnaDto ColumnaSinPeriodicidad(int mesesDelTipo) => new(
         Guid.NewGuid(), "Altura", null, GrupoColumnaVigencia.Formacion, mesesDelTipo,
-        [new VigenciaExigenciaCentroDto(Zaragoza, mesesDelTipo, null)]);
+        [new VigenciaExigenciaCentroDto(Zaragoza, null)]);
 
     private static VigenciaCeldaDto Documento(DateOnly vencimiento, DateOnly emision, EstadoCeldaVigencia estado = EstadoCeldaVigencia.Vigente, IReadOnlyList<Guid>? exigidaPor = null) =>
         new(estado, Guid.NewGuid(), vencimiento, emision, exigidaPor ?? []);
@@ -30,7 +30,7 @@ public class VigenciaEnAlcanceTests
         var columna = Columna(60, null);
 
         VigenciaEnAlcance.Resolver(columna, new VigenciaCeldaDto(EstadoCeldaVigencia.Falta, null, null, null, [Zaragoza]), null, Hoy, 30)
-            .Should().Be(new VigenciaEnAlcance.Resultado(EstadoCeldaVigencia.Falta, null, true, 60));
+            .Should().Be(new VigenciaEnAlcance.Resultado(EstadoCeldaVigencia.Falta, null, true));
         VigenciaEnAlcance.Resolver(columna, new VigenciaCeldaDto(EstadoCeldaVigencia.NoAplica, null, null, null, []), null, Hoy, 30)
             .Estado.Should().Be(EstadoCeldaVigencia.NoAplica);
     }
@@ -59,26 +59,24 @@ public class VigenciaEnAlcanceTests
         var todos = VigenciaEnAlcance.Resolver(columna, celda, null, Hoy, 30);
         todos.Fecha.Should().Be(Hoy);
         todos.Estado.Should().Be(EstadoCeldaVigencia.PorVencer);
-        todos.VigenciaMinimaMeses.Should().Be(36);
 
         var soloZaragoza = VigenciaEnAlcance.Resolver(columna, celda, [Zaragoza], Hoy, 30);
         soloZaragoza.Fecha.Should().Be(emision.AddMonths(60));
         soloZaragoza.Estado.Should().Be(EstadoCeldaVigencia.Vigente);
-        soloZaragoza.VigenciaMinimaMeses.Should().Be(60);
     }
 
     [Fact]
-    public void La_periodicidad_del_Centro_sustituye_a_la_fecha_del_documento_tambien_si_la_alarga()
+    public void La_periodicidad_del_Centro_no_alarga_la_fecha_del_documento()
     {
-        // Misma regla que ReglaBloqueoDeAcceso.VencimientoEfectivo: el tipo dura 12 meses, el Centro pide 24 y el documento
-        // trae vencimiento a los 12 (ya pasado). En ese Centro vale hasta emisión + 24 meses.
+        // Misma regla que ReglaBloqueoDeAcceso.VencimientoEfectivo: el Centro admite 24 meses y el documento trae vencimiento
+        // a los 12 (ya pasado). En ese Centro también está vencido desde su propia fecha.
         var emision = Hoy.AddMonths(-13);
         var celda = Documento(emision.AddMonths(12), emision, exigidaPor: [Zaragoza]);
 
         var resultado = VigenciaEnAlcance.Resolver(Columna(24, null), celda, null, Hoy, 30);
 
-        resultado.Fecha.Should().Be(emision.AddMonths(24));
-        resultado.Estado.Should().Be(EstadoCeldaVigencia.Vigente);
+        resultado.Fecha.Should().Be(emision.AddMonths(12));
+        resultado.Estado.Should().Be(EstadoCeldaVigencia.Vencido);
     }
 
     [Fact]
@@ -104,7 +102,6 @@ public class VigenciaEnAlcanceTests
 
         resultado.Fecha.Should().Be(Hoy.AddDays(-5));
         resultado.Estado.Should().Be(EstadoCeldaVigencia.Vencido);
-        resultado.VigenciaMinimaMeses.Should().Be(12);
     }
 
     [Fact]

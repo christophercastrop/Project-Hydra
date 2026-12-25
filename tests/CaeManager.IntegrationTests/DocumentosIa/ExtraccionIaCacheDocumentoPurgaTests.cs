@@ -258,7 +258,7 @@ public class ExtraccionIaCacheDocumentoPurgaTests : IAsyncLifetime
             new TransaccionDeComando(contexto),
             new CaeManager.Infrastructure.Auditing.EnmascaradoAuditoriaTrabajadorAnonimizado(contexto),
             new AlertaOperativaFalsa(),
-            NullLogger<EjecucionPurgaService>.Instance);
+            Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions { Activa = true }), NullLogger<EjecucionPurgaService>.Instance);
 
     private CaeManagerDbContext CrearContexto()
     {

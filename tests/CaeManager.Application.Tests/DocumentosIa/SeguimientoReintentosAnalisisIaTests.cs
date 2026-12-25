@@ -71,18 +71,22 @@ public class SeguimientoReintentosAnalisisIaTests
     }
 
     [Theory]
-    [InlineData(true, nameof(FileNotFoundException))]
-    [InlineData(false, nameof(NotSupportedException))]
-    public void Un_fallo_definitivo_alerta_de_inmediato_sin_gastar_reintentos(bool faltaArchivo, string tipoExcepcion)
+    [InlineData(nameof(FileNotFoundException))]
+    [InlineData(nameof(NotSupportedException))]
+    [InlineData(nameof(DocumentoSinTextoException))]
+    public void Un_fallo_definitivo_alerta_de_inmediato_sin_gastar_reintentos(string tipoExcepcion)
     {
         var alerta = new AlertaOperativaFalsa();
         using var seguimiento = new SeguimientoReintentosAnalisisIa(alerta);
         var trabajo = CrearTrabajo();
 
         seguimiento.AlEmpezarIntento(trabajo.Id);
-        seguimiento.RegistrarFallo(trabajo, faltaArchivo
-            ? new FileNotFoundException(TextoPrivado, "ruta-privada")
-            : new NotSupportedException(TextoPrivado));
+        seguimiento.RegistrarFallo(trabajo, tipoExcepcion switch
+        {
+            nameof(FileNotFoundException) => new FileNotFoundException(TextoPrivado, "ruta-privada"),
+            nameof(NotSupportedException) => new NotSupportedException(TextoPrivado),
+            _ => new DocumentoSinTextoException(TextoPrivado),
+        });
 
         trabajo.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Fallido, "no tiene sentido reintentar algo que no puede cambiar de resultado");
         trabajo.Intentos.Should().Be(1, "el salto a Fallido es inmediato, no por agotar MaximoIntentos");

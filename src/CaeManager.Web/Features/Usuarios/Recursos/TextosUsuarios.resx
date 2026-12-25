@@ -189,6 +189,12 @@
   <data name="EditarCorreoNoSeCambiaAqui" xml:space="preserve">
     <value>El correo identifica la cuenta y no se cambia desde aquí. Mientras la cuenta esté pendiente de activar, se corrige con «Corregir correo» en el menú de su fila.</value>
   </data>
+  <data name="EditarRolSinElegir" xml:space="preserve">
+    <value>Elige un rol</value>
+  </data>
+  <data name="EditarRolObligatorio" xml:space="preserve">
+    <value>Esta cuenta no tiene rol. Elige uno antes de guardar.</value>
+  </data>
   <data name="AltaCorreoAyudaActivacion" xml:space="preserve">
     <value>Recibirá el enlace de activación.</value>
   </data>
@@ -253,7 +259,7 @@
     <value>Aún no has elegido avatar: te ven con tus iniciales.</value>
   </data>
   <data name="AvatarErrorGuardar" xml:space="preserve">
-    <value>No pudimos guardar el avatar.</value>
+    <value>No pudimos guardar el avatar. Vuelve a intentarlo.</value>
   </data>
   <data name="AvatarCargando" xml:space="preserve">
     <value>Cargando tu avatar</value>

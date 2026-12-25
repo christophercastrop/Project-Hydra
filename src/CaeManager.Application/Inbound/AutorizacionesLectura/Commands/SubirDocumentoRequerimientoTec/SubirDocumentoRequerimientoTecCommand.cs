@@ -131,6 +131,10 @@ public static class SubirDocumentoRequerimientoTecErrores
         "RequerimientoTec.OriginalCambiado",
         "El documento que ibas a corregir ha cambiado o ya no está vigente. Actualiza la lista antes de continuar.");
 
+    public static readonly Error EmisionDaDocumentoVencido = Error.Crear(
+        "RequerimientoTec.EmisionDaDocumentoVencido",
+        "Con esta fecha de emisión el documento ya estaría vencido: no puede sustituir al que hay.");
+
     public static readonly Error ArchivoYaUtilizado = Error.Crear(
         "RequerimientoTec.ArchivoYaUtilizado",
         "Este archivo ya está en uso. Vuelve a subir el PDF.");
@@ -345,6 +349,19 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             (visto.DocumentoId == Guid.Empty || visto.Version == Guid.Empty || vigente is not { } actual ||
              actual.Id != visto.DocumentoId || actual.Version != visto.Version))
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+
+        // Con vencimiento automático, una emisión antigua daría un documento ya vencido, que no puede sustituir al que hay.
+        // Aquí y no en RenovarDocumento, que también usa Outbound.
+        if (vigente is not null)
+        {
+            var regla = await tiposDocumentoContext.TiposDocumento
+                .Where(t => t.Id == tipo.Valor)
+                .Select(t => new { t.AplicaVencimientoAutomatico, t.VigenciaMeses })
+                .SingleAsync(cancellationToken);
+            if (regla.AplicaVencimientoAutomatico
+                && CalculadoraEstadoDocumento.CalcularFechaVencimiento(request.FechaEmision, regla.VigenciaMeses) < DiaDeNegocio.Hoy())
+                return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.EmisionDaDocumentoVencido);
+        }
 
         // También cuentan el historial y los demás sujetos. Con la propia clave vigente, RenovarDocumento
         // corregiría fechas en vez de crear una versión. Si la clave es la del Documento que confirmó un intento

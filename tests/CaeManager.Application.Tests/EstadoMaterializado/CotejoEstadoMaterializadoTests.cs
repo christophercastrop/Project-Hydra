@@ -100,17 +100,36 @@ public class CotejoEstadoMaterializadoTests
     }
 
     [Fact]
-    public void Una_fila_de_otra_version_de_la_regla_con_columnas_distintas_es_discrepancia()
+    public void Una_fila_de_otra_version_de_la_regla_con_columnas_distintas_tampoco_es_discrepancia_y_se_corrige()
     {
         var calculado = Par(AmbitoAplicacion.Trabajador, Trabajador, estado: 2);
         var guardado = Par(AmbitoAplicacion.Trabajador, Trabajador, estado: 1);
 
         var diferencias = Comparar(Calculo([calculado]), [Guardada(guardado, version: CalculoEstadoMaterializado.VersionDeLaRegla - 1)]);
 
-        diferencias.Pares.Distintas.Should().Be(1);
-        diferencias.Pares.DeOtraVersion.Should().Be(0);
-        diferencias.Total.Should().Be(1, "cambiar además la versión no oculta una discrepancia real de valores");
+        diferencias.Total.Should().Be(0, "otra regla puede dar otros valores: es el recálculo previsto tras subir la versión");
+        diferencias.Pares.DeOtraVersion.Should().Be(1);
+        diferencias.HayQueCorregir.Should().BeTrue("la fila se reescribe con la versión vigente");
         diferencias.Raices.TrabajadorIds.Should().Equal(Trabajador);
+    }
+
+    [Fact]
+    public void Las_filas_de_otra_version_no_tapan_una_discrepancia_de_la_version_vigente()
+    {
+        var trabajadorVigente = Guid.NewGuid();
+        var deAntes = Par(AmbitoAplicacion.Trabajador, Trabajador, estado: 2);
+        var vigente = Par(AmbitoAplicacion.Trabajador, trabajadorVigente, estado: 2);
+
+        var diferencias = Comparar(Calculo([deAntes, vigente]),
+            [
+                Guardada(Par(AmbitoAplicacion.Trabajador, Trabajador, estado: 1), version: CalculoEstadoMaterializado.VersionDeLaRegla - 1),
+                Guardada(Par(AmbitoAplicacion.Trabajador, trabajadorVigente, estado: 1))
+            ]);
+
+        diferencias.Total.Should().Be(1, "la fila de la versión vigente con otros valores sigue pidiendo aviso");
+        diferencias.Pares.Distintas.Should().Be(1);
+        diferencias.Pares.DeOtraVersion.Should().Be(1);
+        diferencias.Raices.TrabajadorIds.Should().BeEquivalentTo([Trabajador, trabajadorVigente]);
     }
 
     [Fact]

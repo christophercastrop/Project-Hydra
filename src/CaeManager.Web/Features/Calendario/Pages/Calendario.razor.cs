@@ -187,7 +187,7 @@ public partial class Calendario : CaeManager.Web.Components.PaginaInteractiva
     private IReadOnlyList<FilaDetalleDia> FilasDelDiaSeleccionado => _diaSeleccionado is { } dia
         ? VencimientosDelDia(dia).Select(v => new FilaDetalleDia(
             v.DocumentoId, v.TrabajadorNombre, v.TipoDocumentoNombre,
-            EstadoDocumentoUi.Texto(v.Estado), EstadoDocumentoUi.Tono(v.Estado), v.Reclamable, v.EmpresaId, v.EmpresaNombre)).ToArray()
+            EstadoDocumentoUi.Texto(v.Estado), EstadoDocumentoUi.Tono(v.Estado), v.Reclamable, v.EmpresaId, v.EmpresaNombre, v.Adelanto)).ToArray()
         : [];
 
     // «Reclamar» desde el día del Mes: el drawer de lote es de un único titular, así que el detalle ofrece un botón por
@@ -197,6 +197,7 @@ public partial class Calendario : CaeManager.Web.Components.PaginaInteractiva
     {
         var elegidos = _vencimientos
             .Where(v => v.Reclamable && v.EmpresaId is not null && documentoIds.Contains(v.DocumentoId))
+            .DistinctBy(v => v.DocumentoId) // Un documento puede salir varios días: vence antes en algún Centro.
             .ToList();
         _diaSeleccionado = null;
         if (elegidos.Count == 0 || elegidos.Select(v => v.EmpresaId).Distinct().Count() != 1) return;

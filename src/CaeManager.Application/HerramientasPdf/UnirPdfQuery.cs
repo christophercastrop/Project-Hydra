@@ -141,9 +141,8 @@ public class UnirPdfQueryHandler(
                     try
                     {
                         logger.LogCritical(
-                            falloDelRegistro,
-                            "Unir PDF no pudo registrar la apertura de {NumeroDocumentos} Documentos ya leídos ({Documentos}) tras retener la entrada del proceso aparte.",
-                            abiertos.Count, string.Join(",", abiertos));
+                            "Unir PDF no pudo registrar la apertura de {NumeroDocumentos} Documentos ya leídos ({Documentos}) tras retener la entrada del proceso aparte. {Diagnostico}",
+                            abiertos.Count, string.Join(",", abiertos), DiagnosticoExcepcion.Describir(falloDelRegistro));
                     }
                     catch (Exception)
                     {

@@ -96,6 +96,13 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
     public int LecturasFueraDeInstantanea { get; private set; }
 
     public Dictionary<(Guid TenantTec, Guid Trabajador), string> DocumentosActuales { get; } = [];
+
+    /// <summary>
+    /// Trabajadores cuya ficha se borró en el Tenant de la Empresa contratista. Como en PostgreSQL, la lectura sin cotejo los
+    /// omite, y la que coteja la identidad solo los devuelve, para reemitir, si tienen la credencial emitida y una evidencia
+    /// Aceptada en ese contrato.
+    /// </summary>
+    public HashSet<(Guid TenantTec, Guid Trabajador)> FichasBorradas { get; } = [];
     public IReadOnlyList<CredencialAcceso> Credenciales { get; set; } = [];
     public IReadOnlyList<EvidenciaInbound> Evidencias { get; set; } = [];
     public List<Guid> EvidenciasCotejadasAlGuardar { get; } = [];
@@ -120,6 +127,14 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
             .Select(a =>
             {
                 var fila = new AsignacionIndividualConfirmada(a.TrabajadorId, a.ContratoAccesoId, a.CentroId);
+                if (FichasBorradas.Contains((tenantTecId, a.TrabajadorId)))
+                    return cotejarIdentidad && evidenciaParaEmitir is null
+                        && Credenciales.Any(c => c.TenantOrigenId == tenantTecId && c.TrabajadorOrigenId == a.TrabajadorId
+                            && c.Estado == EstadoCredencialAcceso.Emitida && !c.EstaEliminado)
+                        && Evidencias.Any(e => e.TenantOrigenId == tenantTecId && e.TrabajadorOrigenId == a.TrabajadorId
+                            && e.ContratoAccesoId == a.ContratoAccesoId && e.Estado == EstadoEvidenciaInbound.Aceptada && !e.EstaEliminado)
+                            ? fila with { RequiereReemision = true, FaltaValidarDocumento = true }
+                            : null;
                 if (!cotejarIdentidad && evidenciaParaEmitir is null)
                     return fila;
 

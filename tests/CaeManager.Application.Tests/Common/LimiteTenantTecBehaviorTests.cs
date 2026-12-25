@@ -70,7 +70,7 @@ public class LimiteTenantTecBehaviorTests
         "Usuarios.Commands.AsignarCarteraGestorCae.AsignarCarteraGestorCaeCommand",
         "Usuarios.Commands.CrearUsuario.CrearUsuarioCommand",
         "Usuarios.Commands.CambiarActivacionUsuario.CambiarActivacionUsuarioCommand",
-        "Dashboard.TarifasOperadorCae.FijarTarifaOperadorCaeCommand",
+        "Dashboard.TarifasOperadorCae.FijarTarifasOperadorCaeCommand",
         "Empresas.Commands.EditarEmpresa.EditarEmpresaCommand",
         "Empresas.Commands.RestaurarEmpresa.RestaurarEmpresaCommand",
     ];

@@ -89,12 +89,18 @@ public readonly record struct ResultadoDeRequisito(
 /// </list>
 ///
 /// <para>
-/// <b>Vencimiento efectivo en un Centro</b> (<see cref="VencimientoEfectivo"/>): si el Centro define una periodicidad
-/// especial para el Tipo, el documento vence en la <b>fecha de emisión + esos meses</b> (sustituye al vencimiento que
-/// trae el documento); si no, es el vencimiento del propio documento. «No caduca» nunca vence, tenga el Centro la
-/// periodicidad que tenga. Un documento «Sin confirmar» no tiene vencimiento propio y no bloquea, salvo que el Centro
-/// imponga periodicidad (entonces vence por emisión + meses, porque la vigencia la define el Centro y no hace falta
-/// confirmar la del documento).
+/// <b>Vencimiento efectivo en un Centro</b> (<see cref="VencimientoEfectivo"/>, decisión del 2026-12-24): si el Centro
+/// define una periodicidad especial para el Tipo, el documento vence en la fecha que llegue antes: el vencimiento guardado
+/// del Documento o la <b>fecha de emisión + esos meses</b>. La periodicidad del Centro <b>solo puede acortar</b> el
+/// vencimiento, nunca alargarlo; sin ella, vale el vencimiento guardado del Documento. «No caduca» nunca vence, tenga el
+/// Centro la periodicidad que tenga. Un documento «Sin confirmar» no tiene vencimiento guardado y no bloquea, salvo que el
+/// Centro imponga periodicidad (entonces vence por emisión + meses, la única fecha que se conoce).
+/// </para>
+///
+/// <para>
+/// El «vencimiento guardado» (<c>Documento.FechaVencimiento</c>) no es la «fecha de vencimiento propia» de
+/// <see cref="CalculadoraEstadoDocumento.FechaVencimientoPropia"/>: esa es solo la fecha escrita que llega antes que la
+/// calculada con el tipo, y es <c>null</c> cuando la guardada es la calculada. Aquí cuenta siempre la guardada, venga de donde venga.
 /// </para>
 ///
 /// <para>
@@ -126,17 +132,22 @@ public static class ReglaBloqueoDeAcceso
         delCentro ?? delClienteEmpresarial ?? 0;
 
     /// <summary>
-    /// Cuándo vence el documento PARA ESTE CENTRO, o <c>null</c> si no vence (o no se sabe cuándo).
+    /// Cuándo vence el documento PARA ESTE CENTRO, o <c>null</c> si no vence (o no se sabe cuándo). Con periodicidad del
+    /// Centro es la fecha más temprana entre el vencimiento guardado del Documento, si lo tiene, y la emisión más esos
+    /// meses. Es la única definición de la regla: quien necesite esta fecha la pide aquí. La tolerancia se suma después
+    /// (<see cref="ValidoParaAccederHasta"/>).
     /// </summary>
     public static DateOnly? VencimientoEfectivo(DocumentoParaAcceso documento, int? periodicidadEspecialMeses)
     {
         if (documento.Vigencia.Estado == EstadoVigenciaDocumento.NoCaduca)
             return null;
 
-        if (periodicidadEspecialMeses is { } meses)
-            return SumarMeses(documento.FechaEmision, meses);
+        var guardado = documento.Vigencia.FechaVencimiento;
+        if (periodicidadEspecialMeses is not { } meses)
+            return guardado;
 
-        return documento.Vigencia.FechaVencimiento;
+        var porPeriodicidad = SumarMeses(documento.FechaEmision, meses);
+        return guardado is { } delDocumento && delDocumento < porPeriodicidad ? delDocumento : porPeriodicidad;
     }
 
     /// <summary>Último día en que el documento vale para acceder a este Centro; <c>null</c> si no vence.</summary>

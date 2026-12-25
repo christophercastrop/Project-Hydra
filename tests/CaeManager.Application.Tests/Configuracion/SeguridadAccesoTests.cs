@@ -30,10 +30,10 @@ public class SeguridadAccesoTests
         var unidad = new UnitOfWorkFalso();
 
         var resultado = await Manejador(tenant.Id, tenant.Id, tenants, parametros, unidad)
-            .Handle(new ActualizarSeguridadAccesoCommand(45, true), default);
+            .Handle(new ActualizarSeguridadAccesoCommand(20, true), default);
 
         resultado.EsExitoso.Should().BeTrue();
-        parametros.MinutosInactividadSesion.Should().Be(45);
+        parametros.MinutosInactividadSesion.Should().Be(20);
         parametros.ExigeSegundoFactorTodosLosPerfiles.Should().BeTrue();
     }
 
@@ -102,7 +102,7 @@ public class SeguridadAccesoTests
         var parametros = new ParametroSistema(30, 15);
 
         var resultado = await Manejador(tenant.Id, OtroTenant, tenants, parametros, new UnitOfWorkFalso())
-            .Handle(new ActualizarSeguridadAccesoCommand(480, true), default);
+            .Handle(new ActualizarSeguridadAccesoCommand(10, true), default);
 
         resultado.Error.Should().Be(AutoridadSeguridadAcceso.SoloAdministradorDelTenant);
         parametros.MinutosInactividadSesion.Should().Be(30);
@@ -116,7 +116,7 @@ public class SeguridadAccesoTests
         var parametros = new ParametroSistema(30, 15);
 
         var resultado = await Manejador(null, OtroTenant, tenants, parametros, new UnitOfWorkFalso())
-            .Handle(new ActualizarSeguridadAccesoCommand(480, true), default);
+            .Handle(new ActualizarSeguridadAccesoCommand(10, true), default);
 
         resultado.Error.Should().Be(AutoridadSeguridadAcceso.SoloAdministradorDelTenant);
     }
@@ -128,7 +128,7 @@ public class SeguridadAccesoTests
         var parametros = new ParametroSistema(30, 15);
 
         var resultado = await Manejador(tenant.Id, tenant.Id, tenants, parametros, new UnitOfWorkFalso())
-            .Handle(new ActualizarSeguridadAccesoCommand(480, false), default);
+            .Handle(new ActualizarSeguridadAccesoCommand(10, false), default);
 
         resultado.Error.Should().Be(AutoridadSeguridadAcceso.SoloAdministradorDelTenant);
         parametros.MinutosInactividadSesion.Should().Be(30);
@@ -137,8 +137,9 @@ public class SeguridadAccesoTests
     [Theory]
     [InlineData(4, true)]
     [InlineData(5, false)]
-    [InlineData(480, false)]
-    [InlineData(481, true)]
+    [InlineData(30, false)]
+    [InlineData(31, true)]
+    [InlineData(480, true)]
     public void El_validador_acota_los_minutos(int minutos, bool conError)
     {
         var resultado = new ActualizarSeguridadAccesoCommandValidator()
@@ -146,7 +147,7 @@ public class SeguridadAccesoTests
 
         resultado.IsValid.Should().Be(!conError);
         if (conError)
-            resultado.Errors.Should().ContainSingle(e => e.ErrorMessage == "Introduce un valor entre 5 y 480 minutos.");
+            resultado.Errors.Should().ContainSingle(e => e.ErrorMessage == "Introduce un valor entre 5 y 30 minutos.");
     }
 
     [Theory]
@@ -157,14 +158,31 @@ public class SeguridadAccesoTests
     {
         var (tenant, tenants) = Tenants(plataforma);
         var parametros = new ParametroSistema(30, 15);
-        parametros.ActualizarSeguridadAcceso(45, true);
+        parametros.ActualizarSeguridadAcceso(20, true);
 
         var ajuste = await new ObtenerSeguridadAccesoQueryHandler(
                 new ConfiguracionFalsa(parametros), new TenantActualFijo(tenant.Id), new CurrentUserServiceFalso(Usuario),
                 new AdministradorFalso(esAdministrador ? tenant.Id : OtroTenant), tenants)
             .Handle(new ObtenerSeguridadAccesoQuery(), default);
 
-        ajuste.Should().Be(new SeguridadAccesoDto(45, true, puedeEditar));
+        ajuste.Should().Be(new SeguridadAccesoDto(20, true, puedeEditar));
+    }
+
+    /// <summary>Una fila guardada con un máximo anterior: la pantalla enseña el plazo que rige, no el guardado.</summary>
+    [Fact]
+    public async Task La_consulta_da_el_plazo_que_rige_si_el_guardado_supera_el_maximo()
+    {
+        var (tenant, tenants) = Tenants();
+        var parametros = new ParametroSistema(30, 15);
+        typeof(ParametroSistema).GetProperty(nameof(ParametroSistema.MinutosInactividadSesion))!.SetValue(parametros, 480);
+
+        var ajuste = await new ObtenerSeguridadAccesoQueryHandler(
+                new ConfiguracionFalsa(parametros), new TenantActualFijo(tenant.Id), new CurrentUserServiceFalso(Usuario),
+                new AdministradorFalso(tenant.Id), tenants)
+            .Handle(new ObtenerSeguridadAccesoQuery(), default);
+
+        ajuste.MinutosInactividadSesion.Should().Be(30);
+        parametros.MinutosInactividadSesion.Should().Be(480, "leer no cambia lo guardado");
     }
 
     private static (Tenant Tenant, TenantsQueryContextFalso Contexto) Tenants(bool plataforma = false)

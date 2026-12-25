@@ -43,10 +43,19 @@ public static class DocumentosConAlertaDeVigencia
     public static IQueryable<Documento> DeEmpresa(IDocumentosQueryContext contexto,
         IEmpresasQueryContext empresas, ITiposDocumentoQueryContext tipos,
         IReadOnlyList<Guid>? empresaIdsVisibles, DateOnly? fechaLimite = null) =>
+        DeEmpresaConCualquierVigencia(contexto, empresas, tipos, empresaIdsVisibles)
+            .Where(d => d.FechaVencimiento != null && (fechaLimite == null || d.FechaVencimiento <= fechaLimite));
+
+    /// <summary>
+    /// La misma selección sin mirar la fecha propia: un Centro de Trabajo puede adelantar el vencimiento de un documento sin
+    /// confirmar, o el de uno que por su fecha todavía no avisa (<see cref="VencimientosEnCentros"/>).
+    /// </summary>
+    public static IQueryable<Documento> DeEmpresaConCualquierVigencia(IDocumentosQueryContext contexto,
+        IEmpresasQueryContext empresas, ITiposDocumentoQueryContext tipos,
+        IReadOnlyList<Guid>? empresaIdsVisibles) =>
         contexto.Documentos.Operativos()
             .Where(d => d.EmpresaId != null && d.TrabajadorId == null && d.VehiculoId == null)
             .Where(d => empresaIdsVisibles == null || empresaIdsVisibles.Contains(d.EmpresaId!.Value))
-            .Where(d => d.FechaVencimiento != null && (fechaLimite == null || d.FechaVencimiento <= fechaLimite))
             .Where(d => empresas.Empresas.Any(e => e.Id == d.EmpresaId))
             .Where(d => tipos.TiposDocumento.Any(t => t.Id == d.TipoDocumentoId && !t.Archivado));
 }

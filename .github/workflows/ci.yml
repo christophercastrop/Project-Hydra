@@ -9,13 +9,29 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  # SIN `merge_group` desde el 2026-12-02: el repositorio personal (cuenta Free)
+    # `ready_for_review`: al salir de borrador corre todo sobre la cabeza actual.
+    # Los otros tres son los de por defecto, que se pierden al escribir `types`.
+    types: [opened, synchronize, reopened, ready_for_review]
+  # SIN `merge_group` desde el 2026-12-02: el repositorio personal
   # no tiene cola de fusión, así que el evento no llega nunca. Las condiciones
   # `github.event_name == 'merge_group'` de los jobs y de los guiones se quedan
   # (no cambian nada sin el evento): si vuelve a haber cola, basta con devolver
   # aquí `merge_group:` y poner COLA_DE_FUSION=true (ver scripts/ci-alcance.sh).
   # Sin este disparador, una cola que exija estos checks se quedaría colgada
   # en silencio — no falla, espera.
+
+# BORRADOR (Chris, 2026-12-24). Una PR en borrador se empuja para guardar y enseñar el
+# avance, sin gastar la CI entera: no compila, no prueba y no construye la imagen.
+# Sí corre lo barato (secretos, licencias, paquetes vulnerables, guardas de orden
+# de migraciones, arneses de la extensión y proxy de borde). GitHub da por
+# aprobado un check obligatorio saltado, así que los que no corren salen en ROJO,
+# nunca saltados: «Build, format y tests», «Detectar migraciones EF olvidadas»,
+# «Build de la imagen de despliegue» y «Prueba de mutación — SHA determinista en
+# el despliegue». «CodeQL (resultado)» hace lo mismo en seguridad-codigo.yml.
+# «Tests E2E (Playwright)», que no es obligatorio, también sale en rojo.
+# Al marcarla como lista (`ready_for_review`) corre todo. Relanzar un run de
+# cuando era borrador conserva su evento, y por tanto sigue en rojo. Lo vigila
+# scripts/ci-borrador.tests.sh.
 
 # Cancela ejecuciones anteriores del mismo PR/rama cuando llega un push nuevo
 # — evita gastar minutos de CI en un estado ya obsoleto. La cola de merge queda
@@ -147,27 +163,27 @@ jobs:
   # etiquetas o una cadena entre comillas). Con un valor inválido `fromJSON`
   # falla y el workflow entero no arranca: se nota enseguida, pero en rojo.
   #
-  # Sin cola de fusión, ni protección de rama, ni rulesets (cuenta Free; el
-  # repositorio es público desde el 2026-12-02): nada impone que el agregador
-  # «Build, format y tests» esté en verde antes de fusionar. Es disciplina, no
-  # un control. Por eso, sin la variable de repositorio COLA_DE_FUSION=true,
+  # Sin cola de fusión. Desde el 2026-12-12 una regla de `main` exige que el
+  # agregador «Build, format y tests» esté en verde antes de fusionar, pero no que
+  # la rama esté al día con main. Por eso, sin la variable de repositorio COLA_DE_FUSION=true,
   # ci-alcance.sh corre integración y E2E en todo `pull_request` salvo en las
   # PR que solo tocan tests de arquitectura o bUnit (no entran en esas suites
   # ni en el trinquete del núcleo), y k6, que no es obligatorio, solo con la
   # etiqueta «CI: completo» o un cambio de infraestructura: no hay grupo de
-  # fusión que pruebe después lo que la PR se saltara. Y sin `merge_group`, en
-  # un push a main nunca encuentra un grupo verde para su SHA, así que en main
-  # los pesados corren siempre.
+  # fusión que pruebe después lo que la PR se saltara. En un push a main,
+  # integración y E2E se saltan solo si la CI de una PR ya los pasó sobre un
+  # árbol de ficheros idéntico (artefacto `arbol-probado-<árbol>`, que publica
+  # «Build, format y tests»); si main avanzó antes de fusionar, corren.
   #
   # Con el repositorio público los minutos alojados no cuentan, pero la cuenta
-  # Free tiene un tope de 20 jobs simultáneos: con muchas PR a la vez lo que
+  # tiene un tope de jobs simultáneos (40 con Pro, desde el 2026-12-24): con muchas PR a la vez lo que
   # marca el ritmo son los minutos-job de cada run, no su reloj.
   #
   # Los comentarios de este fichero que hablan de «required status checks», de
   # «checks obligatorios», de la «protección de rama» o de la cola de fusión
-  # describen el diseño medido en HydraProyect, donde las tres existían. En el
-  # repositorio personal no hay ninguna: ese razonamiento solo vale si vuelven,
-  # y un job saltado o en rojo hoy no bloquea nada por sí mismo.
+  # describen el diseño medido en HydraProyect. En el repositorio personal hay
+  # checks obligatorios (la regla de `main`), pero no cola de fusión: lo que se
+  # dice de la cola solo vale si vuelve.
   #
   # Los tests de integración eran el camino crítico del CI: medido el
   # 2026-08-29, 1138 s de los 1354 s que duraba "Build, format y tests" —el
@@ -195,7 +211,8 @@ jobs:
   #   - en `merge_group` corren SIEMPRE: el grupo es la puerta, y lo que llega
   #     a main pasa exactamente lo mismo que antes;
   #   - en `push` a main se saltan solo si la API confirma que ese mismo SHA ya
-  #     pasó el CI completo en un grupo de fusión;
+  #     pasó el CI completo en un grupo de fusión; sin cola, integración y E2E
+  #     se saltan solo si una PR ya los pasó sobre un árbol idéntico;
   #   - en `pull_request`, solo si la variable COLA_DE_FUSION es `true`, corren
   #     si el diff toca rutas sensibles o la PR lleva la etiqueta «CI: completo».
   #     Sin cola de fusión (el repositorio personal, desde 2026-11-30) corren
@@ -207,6 +224,9 @@ jobs:
   # se salta con un `false` explícito. Si `alcance` falla, se cancela o no
   # emite nada, la comparación `!= 'false'` es cierta y el job corre. Y en
   # `merge_group` ni siquiera se mira esa salida.
+  #
+  # En una PR en borrador esta decisión no se aplica: sin compilación compartida
+  # no corre ningún pesado, y los agregadores salen en rojo (ver BORRADOR arriba).
   #
   # `!cancelled()` y no `always()`: hace falta una función de estado para que
   # el job no se salte cuando `alcance` falla, pero con `always()` un run
@@ -675,7 +695,8 @@ jobs:
     runs-on: ${{ fromJSON(vars.RUNNER_PESADO || '"ubuntu-latest"') }}
     timeout-minutes: 20
     needs: alcance
-    if: ${{ !cancelled() && (github.event_name == 'merge_group' || needs.alcance.outputs.integracion != 'false' || needs.alcance.outputs.e2e != 'false' || needs.alcance.outputs.carga != 'false') }}
+    # En borrador no compila, y sin compilación en verde no corren integración, E2E ni k6.
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && (github.event_name == 'merge_group' || needs.alcance.outputs.integracion != 'false' || needs.alcance.outputs.e2e != 'false' || needs.alcance.outputs.carga != 'false') }}
     permissions:
       contents: read
     outputs:
@@ -726,6 +747,7 @@ jobs:
 
   compilacion-y-unitarios:
     name: Compilación y tests unitarios
+    if: ${{ github.event.pull_request.draft != true }}
     runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     # Techo del job entero. Medido el 2026-12-02 (run 46951406283, alojado de
     # 4 núcleos): 8,8 min sin bUnit, más ~4 de los tests de componentes que
@@ -804,7 +826,7 @@ jobs:
       # job, unos 3 de ellos recompilando lo que «Compilar (warnings como
       # errores)» de este job ya acaba de compilar (la solución entera, Web.Tests
       # incluido, y con -warnaserror, que aquel job no pasaba). Con el repositorio
-      # público el recurso escaso son los 20 jobs simultáneos de la cuenta, así
+      # público el recurso escaso son los jobs simultáneos de la cuenta, así
       # que aquí corren con --no-build sobre esa compilación, como ya hace
       # scripts/preflight.ps1. Mismos tests, mismo filtro de cobertura, mismo
       # artefacto `cobertura-web` (lo exige el trinquete de la Web de «Build,
@@ -891,9 +913,10 @@ jobs:
   # paralelo con ellos. Antes sus ~4,5 min se sumaban a los ~12,5 de los
   # bloques; ahora solo queda detras esta agregacion, que no compila nada.
   #
-  # Si falla cualquiera de los dos jobs de los que depende, este se queda sin
-  # ejecutar, el check obligatorio no reporta exito y la rama sigue bloqueada.
-  # Cierra en fallo, no en silencio.
+  # «Build, format y tests» corre aunque falle un job del que depende (`if:
+  # always()`), y su paso «Exigir…» lo deja en rojo. Cierra en fallo, no en
+  # silencio. La excepcion es `alcance`: si falla y aun asi los pesados corrieron
+  # y pasaron, vale; si un pesado se salto, es rojo.
   # `dotnet format` no depende de los tests ni de la cobertura: solo necesita
   # restaurar y mirar el codigo. Estaba dentro de compilacion-y-unitarios, en
   # serie, y sus ~100 s se sumaban a los de esa cadena en vez de solaparse.
@@ -903,6 +926,7 @@ jobs:
   # formato sigue bloqueando la rama exactamente igual que antes.
   formato:
     name: Verificar formato
+    if: ${{ github.event.pull_request.draft != true }}
     runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     permissions:
       contents: read
@@ -1115,7 +1139,8 @@ jobs:
     # Fuera del grupo de fusion se admite que integracion o E2E esten
     # «skipped» SOLO si el job `alcance` termino en success con la salida de
     # ese job en `false`, es decir, si lo salto a proposito (ver el bloque
-    # ALCANCE mas arriba). Los E2E estan en `needs` como segunda barrera.
+    # ALCANCE mas arriba). Los E2E no son obligatorios en main por si mismos:
+    # solo bloquean la fusion porque «Exigir…» comprueba aqui su resultado.
     # `e2e-tests` es desde el reparto en bloques un agregador que corre
     # siempre y aplica el mismo en su primer paso: aqui llega `success` tanto
     # si los bloques corrieron como si se saltaron con permiso, y cualquier
@@ -1175,6 +1200,7 @@ jobs:
         id: exigir
         env:
           EVENTO: ${{ github.event_name }}
+          BORRADOR: ${{ github.event.pull_request.draft == true }}
           R_COMPILACION: ${{ needs.compilacion-y-unitarios.result }}
           R_FORMATO: ${{ needs.formato.result }}
           R_EXTENSION: ${{ needs.extension-arneses.result }}
@@ -1212,7 +1238,8 @@ jobs:
 
       # ALCANCE: este paso y los que llevan la misma condicion leen artefactos
       # que solo existen si los bloques de integracion corrieron. En una PR
-      # ligera o en un `push` ya verificado por la cola no corren, y entonces
+      # ligera o en un `push` ya verificado (por la cola, o por una PR con el
+      # mismo árbol) no corren, y entonces
       # no hay reparto que comprobar ni cobertura de integracion que sumar: el
       # trinquete del nucleo, medido sobre dos suites en vez de tres, caeria
       # por un motivo que no es una perdida de cobertura. Se saltan de forma
@@ -1352,6 +1379,8 @@ jobs:
       # verdad es el paso siguiente, que si no encuentra Summary.json falla
       # por su cuenta (ver su comentario) — el fallo del informe no queda
       # silenciado, solo no duplica el mensaje de error.
+      # En borrador no hay cobertura que leer: este paso y los dos siguientes no
+      # corren, y el check ya está en rojo por «Exigir…».
       # XmlSummary (ademas de MarkdownSummaryGithub y JsonSummary) porque es
       # el unico reporttype de reportgenerator que trae el desglose POR CLASE
       # en un fichero unico y manejable (515 KB en la muestra del
@@ -1363,7 +1392,7 @@ jobs:
       # coveragereport/Summary.json y coveragereport-web/Summary.json, sin
       # tocar.
       - name: Informe de cobertura
-        if: always()
+        if: always() && github.event.pull_request.draft != true
         continue-on-error: true
         env:
           INTEGRACION: ${{ steps.exigir.outputs.integracion }}
@@ -1371,7 +1400,7 @@ jobs:
           dotnet reportgenerator -reports:"coverage/**/coverage.cobertura.xml" -targetdir:coveragereport -reporttypes:"MarkdownSummaryGithub;JsonSummary;XmlSummary"
           echo "## Núcleo (Domain + Application + Infrastructure)" >> "$GITHUB_STEP_SUMMARY"
           if [ "$INTEGRACION" != "ejecutada" ]; then
-            echo "> **Cifra parcial**: en este run no corrieron los tests de integración (alcance del CI), así que el núcleo solo cuenta las suites unitarias. El trinquete del núcleo se mide en el grupo de fusión o, sin cola, en el push a main." >> "$GITHUB_STEP_SUMMARY"
+            echo "> **Cifra parcial**: en este run no corrieron los tests de integración (alcance del CI), así que el núcleo solo cuenta las suites unitarias. El trinquete del núcleo se mide en el grupo de fusión o, sin cola, en el push a main o en la PR que probó ese mismo árbol." >> "$GITHUB_STEP_SUMMARY"
           fi
           cat coveragereport/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
           dotnet reportgenerator -reports:"coverage-web/**/coverage.cobertura.xml" -targetdir:coveragereport-web -reporttypes:"MarkdownSummaryGithub;JsonSummary;XmlSummary"
@@ -1391,7 +1420,7 @@ jobs:
       # arriba: es visibilidad nueva, no reemplaza ningun gate existente, y
       # un fallo aqui no debe tumbar un job cuyos tests ya pasaron.
       - name: Informe de cobertura por capas y por zona de riesgo (REC-210)
-        if: always()
+        if: always() && github.event.pull_request.draft != true
         continue-on-error: true
         run: |
           python3 scripts/informe-cobertura-por-capas.py \
@@ -1409,7 +1438,7 @@ jobs:
       # trinquete por capa (REC-210), y eso exige que el artefacto de una
       # ejecucion de hace semanas siga descargable cuando llegue la segunda.
       - name: Publicar el informe de cobertura por capas
-        if: always()
+        if: always() && github.event.pull_request.draft != true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: informe-cobertura-por-capas
@@ -1539,6 +1568,36 @@ jobs:
             exit 1
           fi
 
+      # ÁRBOL PROBADO. Deja constancia de qué ficheros exactos pasaron
+      # integración y E2E en esta PR: el árbol del commit de fusión que se ha
+      # probado. Si el commit que llega a main tiene ese mismo árbol,
+      # scripts/ci-alcance.sh no los repite. Va el último y sin `always()`: solo
+      # existe si todo lo anterior, trinquetes incluidos, terminó en verde. La
+      # condición mira la decisión de `alcance` y no la salida de «Exigir…»: el
+      # agregador de E2E termina en `success` también cuando se saltaron con
+      # permiso. Pedidos los dos y con «Exigir…» en verde, se ejecutaron.
+      - name: Anotar el árbol probado
+        id: arbol-probado
+        if: github.event_name == 'pull_request' && needs.alcance.outputs.integracion == 'true' && needs.alcance.outputs.e2e == 'true'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          arbol="$(git rev-parse 'HEAD^{tree}')"
+          [[ "$arbol" =~ ^[0-9a-f]{40}$ ]]
+          echo "$arbol" > arbol-probado.txt
+          echo "arbol=$arbol" >> "$GITHUB_OUTPUT"
+          echo "Árbol probado: $arbol"
+
+      - name: Publicar el árbol probado
+        if: steps.arbol-probado.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arbol-probado-${{ steps.arbol-probado.outputs.arbol }}
+          path: arbol-probado.txt
+          retention-days: 14
+          if-no-files-found: error
+          overwrite: true
+
   migraciones-pendientes:
     name: Detectar migraciones EF olvidadas
     runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
@@ -1580,6 +1639,13 @@ jobs:
           python3 scripts/verificar-orden-migraciones.py "$base" HEAD
           python3 scripts/verificar-modelo-migracion.py "$base" HEAD
 
+      # Ver BORRADOR en la cabecera del fichero.
+      - name: En borrador no se prueba (rojo a propósito)
+        if: github.event.pull_request.draft == true
+        run: |
+          echo "::error::PR en borrador: este check obligatorio no ha corrido. Corre entero al marcarla como lista para revisar."
+          exit 1
+
       - name: Instalar .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
@@ -1605,6 +1671,13 @@ jobs:
     permissions:
       contents: read
     steps:
+      # Ver BORRADOR en la cabecera del fichero.
+      - name: En borrador no se prueba (rojo a propósito)
+        if: github.event.pull_request.draft == true
+        run: |
+          echo "::error::PR en borrador: este check obligatorio no ha corrido. Corre entero al marcarla como lista para revisar."
+          exit 1
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -1823,8 +1896,9 @@ jobs:
   # scripts/e2e-pesos-por-coleccion.txt; cada bloque calcula el mismo plan por
   # separado y se queda con su parte.
   #
-  # El check OBLIGATORIO de main sigue siendo «Tests E2E (Playwright)», que
-  # ahora es el job `e2e-tests` de más abajo: agrega estos cuatro bloques y
+  # El check que resume los E2E sigue siendo «Tests E2E (Playwright)», que
+  # ahora es el job `e2e-tests` de más abajo (no está en la regla de main: lo
+  # exige «Build, format y tests», que sí): agrega estos cuatro bloques y
   # comprueba que entre los cuatro ejecutaron la suite entera, una sola vez.
   e2e-bloques:
     name: Tests E2E (bloque ${{ matrix.bloque }} de 4)
@@ -2097,10 +2171,10 @@ jobs:
           if-no-files-found: warn
 
   # AGREGADOR DE LOS BLOQUES DE E2E. Conserva el nombre «Tests E2E
-  # (Playwright)», que es un check obligatorio de main.
+  # (Playwright)», que «Build, format y tests» (obligatorio en main) exige.
   #
   # `if: always()` es deliberado, por el mismo motivo que en «Build, format y
-  # tests»: un job obligatorio que se salta cuenta como aprobado. Aquí el job
+  # tests», que lo exige: saltado no puede contar como aprobado. Aquí el job
   # corre siempre y es su primer paso el que decide: los bloques en `success`,
   # o saltados SOLO fuera de `merge_group`, con `alcance` en success y su
   # salida `e2e` en `false` (scripts/ci-exigir-dependencias.sh en modo
@@ -2128,6 +2202,7 @@ jobs:
         env:
           SOLO_E2E: "1"
           EVENTO: ${{ github.event_name }}
+          BORRADOR: ${{ github.event.pull_request.draft == true }}
           R_E2E: ${{ needs.e2e-bloques.result }}
           R_ALCANCE: ${{ needs.alcance.result }}
           ALCANCE_E2E: ${{ needs.alcance.outputs.e2e }}
@@ -2533,12 +2608,23 @@ jobs:
     permissions:
       contents: read
     steps:
+      # Ver BORRADOR en la cabecera del fichero.
+      - name: En borrador no se prueba (rojo a propósito)
+        if: github.event.pull_request.draft == true
+        run: |
+          echo "::error::PR en borrador: este check obligatorio no ha corrido. Corre entero al marcarla como lista para revisar."
+          exit 1
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
       - name: deploy/resolve-deploy-sha.tests.sh
         run: bash deploy/resolve-deploy-sha.tests.sh
+
+      # Una PR en borrador no puede dejar en verde ni saltado un obligatorio que no corrió.
+      - name: scripts/ci-borrador.tests.sh
+        run: bash scripts/ci-borrador.tests.sh
 
       # apt de verdad (indextargets, sin red ni root) sobre fuentes temporales:
       # #15501, Enabled: no, terceros, suites en otro fichero, espejos de reserva,
@@ -2663,13 +2749,19 @@ jobs:
       # Alcance del CI y agregador «Build, format y tests» (2026-10-09): con un
       # `gh` falso. ci-alcance fija que un `push` solo se salta los jobs
       # pesados con un run `merge_group` verde de ESTE workflow, repositorio y
-      # SHA, y que cualquier duda es «corre todo»; ci-exigir-dependencias
+      # SHA, o integración y E2E con un run de PR verde sobre el mismo árbol, y
+      # que cualquier duda es «corre todo»; ci-exigir-dependencias
       # recorre la tabla de verdad entera del check obligatorio.
       - name: scripts/ci-alcance.tests.sh
         run: bash scripts/ci-alcance.tests.sh
 
       - name: scripts/ci-exigir-dependencias.tests.sh
         run: bash scripts/ci-exigir-dependencias.tests.sh
+
+      # «CodeQL (resultado)» solo da verde si el análisis corrió: ejecuta su
+      # guion, sacado de seguridad-codigo.yml, con cada combinación.
+      - name: scripts/codeql-resultado.tests.sh
+        run: bash scripts/codeql-resultado.tests.sh
 
       # Reparto de los E2E en bloques por colección: fuentes sintéticos
       # (partial, dos clases en un fichero, subespacios, clase sin colección,

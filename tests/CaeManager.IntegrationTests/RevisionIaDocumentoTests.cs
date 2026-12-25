@@ -185,7 +185,8 @@ public class RevisionIaDocumentoTests : IAsyncLifetime
         var resultado = await handler.Handle(new ResolverRevisionIaDocumentoCommand(revision.Id), CancellationToken.None);
 
         resultado.EsExitoso.Should().Be(visionTotal);
-        revision.Resuelta.Should().Be(visionTotal);
+        _dbContext.ChangeTracker.Clear();
+        (await _dbContext.RevisionesIaDocumento.SingleAsync(r => r.Id == revision.Id)).Resuelta.Should().Be(visionTotal);
         (await _dbContext.AprobacionesDocumento.AnyAsync(a => a.DocumentoId == documento.Id)).Should().Be(visionTotal);
     }
 
@@ -201,6 +202,7 @@ public class RevisionIaDocumentoTests : IAsyncLifetime
         var resultado = await handler.Handle(new ResolverRevisionIaDocumentoCommand(_revisionVisible.Id), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
+        _dbContext.ChangeTracker.Clear();
         (await _dbContext.RevisionesIaDocumento.FirstAsync(r => r.Id == _revisionVisible.Id)).Resuelta.Should().BeTrue();
 
         var aprobacion = await _dbContext.AprobacionesDocumento.FirstAsync(a => a.DocumentoId == _revisionVisible.DocumentoId);
@@ -228,6 +230,7 @@ public class RevisionIaDocumentoTests : IAsyncLifetime
         var resultado = await handler.Handle(new ResolverRevisionIaDocumentoCommand(_revisionVisible.Id), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
+        _dbContext.ChangeTracker.Clear();
         var auditoriaActualizada = await _dbContext.AuditoriasExtraccionIa.SingleAsync(a => a.Id == auditoria.Id);
         auditoriaActualizada.DecisionHumana.Should().Be(DecisionHumanaIa.DescartadaManual);
         auditoriaActualizada.UsuarioDecisionId.Should().Be(_usuarioIdDePrueba);

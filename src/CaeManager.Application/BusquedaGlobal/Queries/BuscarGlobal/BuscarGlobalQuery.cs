@@ -96,7 +96,8 @@ public class BuscarGlobalQueryHandler(
         var documento = DocumentoBuscado.Analizar(termino);
         if (documento is { EsValido: false }) return new([], [], [], []);
         var documentoPersona = documento is { Tipo: CaeManager.Domain.Common.TipoIdentificacion.Dni or CaeManager.Domain.Common.TipoIdentificacion.Nie };
-        var terminoMayus = documento?.Valor ?? termino.ToUpperInvariant();
+        // El documento, normalizado y exacto; el texto, tal cual: acentos y mayúsculas los iguala TextoDeBusqueda.
+        var terminoBuscado = documento?.Valor ?? termino;
 
         // Alcance de cartera en las cuatro categorías. El buscador global es una
         // superficie de LISTADO —cada resultado enlaza al listado del módulo con
@@ -112,7 +113,7 @@ public class BuscarGlobalQueryHandler(
         var trabajadorIdsVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
 
         var (empresas, listadoVerMasEmpresas) = documentoPersona ? ([], null) : await BuscarEmpresasAsync(
-            terminoMayus, clienteIdsVisibles, empresaIdsVisibles, subcontrataIdsVisibles, cancellationToken);
+            terminoBuscado, clienteIdsVisibles, empresaIdsVisibles, subcontrataIdsVisibles, cancellationToken);
 
         // Centro y Trabajador SÍ tienen ficha propia (Centro 360, Trabajador
         // 360) — a diferencia de Empresa/Documento, que siguen enlazando al
@@ -122,21 +123,20 @@ public class BuscarGlobalQueryHandler(
         var otrosNombres = centrosContext.CentrosAlias.Where(a => leeOtrosNombres && a.Clase == ClaseAliasCentro.OtroNombre);
         var centros = await centrosContext.Centros
             .Where(c => centroIdsVisibles == null || centroIdsVisibles.Contains(c.Id))
-            .Where(c => documento == null && (c.Nombre.ToUpper().Contains(terminoMayus)
-                || otrosNombres.Any(a => a.CentroId == c.Id && a.Texto.ToUpper().Contains(terminoMayus))))
+            .Where(c => documento == null && (TextoDeBusqueda.Contiene(c.Nombre, terminoBuscado)
+                || otrosNombres.Any(a => a.CentroId == c.Id && TextoDeBusqueda.Contiene(a.Texto, terminoBuscado))))
             .OrderBy(c => c.Nombre)
             .Take(LimitePorCategoria + 1)
             .Select(c => new ItemBusquedaDto(c.Id, c.Nombre, "Centro", $"/centros/{c.Id}"))
             .ToListAsync(cancellationToken);
 
-        // Solo documentos completos y válidos; conserva la cartera y no proyecta el DNI.
+        // Por documento, solo completo y válido, y sin proyectarlo; por texto, el nombre completo y nada más.
+        var trabajadoresCoincidentes = documento is null
+            ? trabajadoresContext.Trabajadores.QueCoincidenCon(terminoBuscado, conAlias: false, conDocumento: false)
+            : trabajadoresContext.Trabajadores.Where(t => documentoPersona && t.Dni != null && t.Dni == terminoBuscado);
         var trabajadores = await (
-                from trabajador in trabajadoresContext.Trabajadores
+                from trabajador in trabajadoresCoincidentes
                 where trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(trabajador.Id)
-                where documentoPersona
-                    ? trabajador.Dni != null && trabajador.Dni == terminoMayus
-                    : documento == null && (trabajador.Nombre.ToUpper().Contains(terminoMayus) ||
-                      trabajador.Apellidos.ToUpper().Contains(terminoMayus))
                 join empresa in empresasContext.Empresas on trabajador.EmpresaId equals empresa.Id into empresasCoincidentes
                 from empresa in empresasCoincidentes.DefaultIfEmpty()
                 join subcontrata in empresasContext.Empresas on trabajador.SubcontrataId equals subcontrata.Id into subcontratasCoincidentes
@@ -150,7 +150,7 @@ public class BuscarGlobalQueryHandler(
             .Take(LimitePorCategoria + 1)
             .ToListAsync(cancellationToken);
 
-        var documentos = documento is null ? await BuscarDocumentosAsync(terminoMayus, cancellationToken) : [];
+        var documentos = documento is null ? await BuscarDocumentosAsync(terminoBuscado, cancellationToken) : [];
 
         // Cada categoría pide una fila de más solo para saber si hay «Ver más»; esa fila nunca se devuelve.
         IReadOnlyList<ItemBusquedaDto> trabajadoresDevueltos = [.. trabajadores.Take(LimitePorCategoria)];
@@ -233,14 +233,14 @@ public class BuscarGlobalQueryHandler(
     private const int MargenPorOrigen = LimitePorCategoria * 10;
 
     private async Task<(IReadOnlyList<ItemBusquedaDto> Empresas, string? ListadoVerMas)> BuscarEmpresasAsync(
-        string terminoMayus,
+        string terminoBuscado,
         IReadOnlyList<Guid>? clienteIdsVisibles, IReadOnlyList<Guid>? empresaIdsVisibles, IReadOnlyList<Guid>? subcontrataIdsVisibles,
         CancellationToken cancellationToken)
     {
-        var esCif = DocumentoBuscado.Analizar(terminoMayus) is { Tipo: CaeManager.Domain.Common.TipoIdentificacion.NifEmpresa, EsValido: true };
+        var esCif = DocumentoBuscado.Analizar(terminoBuscado) is { Tipo: CaeManager.Domain.Common.TipoIdentificacion.NifEmpresa, EsValido: true };
         var comoClientes = await empresasContext.Empresas.Where(e => e.EsCritico != null)
             .Where(c => clienteIdsVisibles == null || clienteIdsVisibles.Contains(c.Id))
-            .Where(c => esCif ? c.Cif != null && c.Cif == terminoMayus : c.RazonSocial.ToUpper().Contains(terminoMayus))
+            .Where(c => esCif ? c.Cif != null && c.Cif == terminoBuscado : TextoDeBusqueda.Contiene(c.RazonSocial, terminoBuscado))
             .OrderBy(c => c.RazonSocial)
             .Take(MargenPorOrigen)
             .Select(c => new { c.Id, c.RazonSocial })
@@ -248,7 +248,7 @@ public class BuscarGlobalQueryHandler(
 
         var comoSubcontratas = await empresasContext.Empresas.Where(e => e.NivelServicio != null)
             .Where(s => subcontrataIdsVisibles == null || subcontrataIdsVisibles.Contains(s.Id))
-            .Where(s => esCif ? s.Cif != null && s.Cif == terminoMayus : s.RazonSocial.ToUpper().Contains(terminoMayus))
+            .Where(s => esCif ? s.Cif != null && s.Cif == terminoBuscado : TextoDeBusqueda.Contiene(s.RazonSocial, terminoBuscado))
             .OrderBy(s => s.RazonSocial)
             .Take(MargenPorOrigen)
             .Select(s => new { s.Id, s.RazonSocial })
@@ -256,7 +256,7 @@ public class BuscarGlobalQueryHandler(
 
         var comoEmpresas = await empresasContext.Empresas
             .Where(e => empresaIdsVisibles == null || empresaIdsVisibles.Contains(e.Id))
-            .Where(e => esCif ? e.Cif != null && e.Cif == terminoMayus : e.RazonSocial.ToUpper().Contains(terminoMayus))
+            .Where(e => esCif ? e.Cif != null && e.Cif == terminoBuscado : TextoDeBusqueda.Contiene(e.RazonSocial, terminoBuscado))
             .OrderBy(e => e.RazonSocial)
             .Take(MargenPorOrigen)
             .Select(e => new { e.Id, e.RazonSocial })
@@ -319,7 +319,7 @@ public class BuscarGlobalQueryHandler(
     /// por ámbito que <c>ObtenerDocumentosQuery</c>, recortado a lo que
     /// necesita el palette (sin Acreditaciones ni paginación completa).
     /// </summary>
-    private async Task<IReadOnlyList<ItemBusquedaDto>> BuscarDocumentosAsync(string terminoMayus, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<ItemBusquedaDto>> BuscarDocumentosAsync(string terminoBuscado, CancellationToken cancellationToken)
     {
         var trabajadorIdsVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
         var clienteIdsVisibles = await alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken);
@@ -332,7 +332,7 @@ public class BuscarGlobalQueryHandler(
             where trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(documento.TrabajadorId!.Value)
             join trabajador in trabajadoresContext.Trabajadores on documento.TrabajadorId!.Value equals trabajador.Id
             join tipoDocumento in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipoDocumento.Id
-            where tipoDocumento.Nombre.ToUpper().Contains(terminoMayus)
+            where TextoDeBusqueda.Contiene(tipoDocumento.Nombre, terminoBuscado)
             select new { documento.Id, TipoNombre = tipoDocumento.Nombre, PropietarioNombre = trabajador.Nombre + " " + trabajador.Apellidos };
 
         var deCliente =
@@ -344,7 +344,7 @@ public class BuscarGlobalQueryHandler(
             // diferida, ADR-011 § 18.1).
             join cliente in empresasContext.Empresas on documento.ClienteId!.Value equals cliente.Id
             join tipoDocumento in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipoDocumento.Id
-            where tipoDocumento.Nombre.ToUpper().Contains(terminoMayus)
+            where TextoDeBusqueda.Contiene(tipoDocumento.Nombre, terminoBuscado)
             select new { documento.Id, TipoNombre = tipoDocumento.Nombre, PropietarioNombre = cliente.RazonSocial };
 
         var deEmpresa =
@@ -353,7 +353,7 @@ public class BuscarGlobalQueryHandler(
             where empresaIdsVisibles == null || empresaIdsVisibles.Contains(documento.EmpresaId!.Value)
             join empresa in empresasContext.Empresas on documento.EmpresaId!.Value equals empresa.Id
             join tipoDocumento in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipoDocumento.Id
-            where tipoDocumento.Nombre.ToUpper().Contains(terminoMayus)
+            where TextoDeBusqueda.Contiene(tipoDocumento.Nombre, terminoBuscado)
             select new { documento.Id, TipoNombre = tipoDocumento.Nombre, PropietarioNombre = empresa.RazonSocial };
 
         var deVehiculo =
@@ -362,7 +362,7 @@ public class BuscarGlobalQueryHandler(
             where vehiculoIdsVisibles == null || vehiculoIdsVisibles.Contains(documento.VehiculoId!.Value)
             join vehiculo in vehiculosContext.Vehiculos on documento.VehiculoId!.Value equals vehiculo.Id
             join tipoDocumento in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipoDocumento.Id
-            where tipoDocumento.Nombre.ToUpper().Contains(terminoMayus)
+            where TextoDeBusqueda.Contiene(tipoDocumento.Nombre, terminoBuscado)
             select new { documento.Id, TipoNombre = tipoDocumento.Nombre, PropietarioNombre = vehiculo.Nombre + " (" + vehiculo.NumeroPlaca + ")" };
 
         var deProyecto =
@@ -371,7 +371,7 @@ public class BuscarGlobalQueryHandler(
             join proyecto in proyectosContext.Proyectos on documento.ProyectoId!.Value equals proyecto.Id
             where clienteIdsVisibles == null || clienteIdsVisibles.Contains(proyecto.ClienteId)
             join tipoDocumento in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipoDocumento.Id
-            where tipoDocumento.Nombre.ToUpper().Contains(terminoMayus)
+            where TextoDeBusqueda.Contiene(tipoDocumento.Nombre, terminoBuscado)
             select new { documento.Id, TipoNombre = tipoDocumento.Nombre, PropietarioNombre = proyecto.Nombre };
 
         var union = deTrabajador.Concat(deCliente).Concat(deEmpresa).Concat(deVehiculo).Concat(deProyecto);

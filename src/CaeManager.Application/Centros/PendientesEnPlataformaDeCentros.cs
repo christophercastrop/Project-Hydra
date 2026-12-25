@@ -55,7 +55,7 @@ public sealed record PendienteEnPlataformaDeCentro(
 /// Solo cuenta la acreditación del <b>documento efectivo</b> del sujeto y el tipo (<see cref="DocumentoEfectivo"/>, el mismo
 /// que mide el porcentaje y el requisito): la de una copia duplicada que no manda no es trabajo pendiente. Y la vigencia es
 /// la del <b>requisito en ese Centro</b> (<see cref="ReglaBloqueoDeAcceso.Evaluar"/> con la periodicidad especial y la
-/// tolerancia del Centro, <see cref="VigenciaEnCentro.Condiciones"/>), no la fecha de vencimiento del documento: lo que
+/// tolerancia del Centro, <see cref="VigenciaEnCentro.Condiciones"/>), no solo la fecha de vencimiento del documento: lo que
 /// ya no vale allí es causa más grave y no es un Pendiente.
 /// </para>
 ///
@@ -186,7 +186,7 @@ internal static class PendientesEnPlataformaDeCentros
             if (!efectivos.TryGetValue((fila.TrabajadorId, fila.EmpresaId, fila.TipoDocumentoId), out var efectivo) || efectivo.Id != fila.Id)
                 continue;
 
-            // ¿Vale el documento en este Centro? La regla del requisito (periodicidad y tolerancia del Centro), no su fecha propia.
+            // ¿Vale el documento en este Centro? La regla del requisito: la periodicidad del Centro puede adelantar la fecha del documento, y la tolerancia se suma después.
             filasPorPar.TryGetValue((fila.TipoDocumentoId, fila.CentroId), out var filaDelCentro);
             var condiciones = VigenciaEnCentro.Condiciones(
                 filaDelCentro,

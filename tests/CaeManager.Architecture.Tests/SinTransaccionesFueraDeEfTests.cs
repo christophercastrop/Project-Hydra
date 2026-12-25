@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using CaeManager.Architecture.Tests.Soporte;
 using FluentAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -100,6 +101,7 @@ public class SinTransaccionesFueraDeEfTests(ITestOutputHelper salida)
         var ficheros = FicherosDeSrc().ToList();
         var infractoras = new SortedSet<string>(StringComparer.Ordinal);
         var permitidasUsadas = new HashSet<string>();
+        var yaAnalizados = new Dictionary<string, List<(string Relativa, int Linea, TipoDeLlamada Tipo, string Simbolo)>>();
 
         // Cada configuración del SDK por separado: lo que está bajo #if DEBUG solo existe en una y lo
         // que está bajo #else en la otra. El filtro y la compilación parsean con las mismas opciones.
@@ -111,31 +113,38 @@ public class SinTransaccionesFueraDeEfTests(ITestOutputHelper salida)
             // sintaxis, no en comentarios); se compila el proyecto entero para que sus propios
             // tipos resuelvan.
             var porProyecto = ficheros
-                .Where(f => NombraMetodoDeTransaccion(CSharpSyntaxTree.ParseText(f.Fuente, opciones)))
+                .Where(f => PrefiltroDeFuentes.PuedeNombrarAlguno(f.Fuente, MetodosDeTransaccion)
+                            && NombraMetodoDeTransaccion(CSharpSyntaxTree.ParseText(f.Fuente, opciones)))
                 .GroupBy(f => ProyectoDe(Path.Combine(src, f.Relativa)))
                 .ToList();
             porProyecto.Should().NotBeEmpty("src abre transacciones de EF, y el instrumento tiene que verlas");
 
             foreach (var proyecto in porProyecto)
             {
-                var (compilacion, arboles) = CompilacionDelProyecto(proyecto.Key, opciones);
-                var relevantes = proyecto.Select(f => Path.GetFullPath(Path.Combine(src, f.Relativa))).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                foreach (var arbol in arboles.Where(a => relevantes.Contains(Path.GetFullPath(a.FilePath))))
+                // Un proyecto sin compilación condicional es el mismo programa en las dos configuraciones: se compila una vez.
+                if (!yaAnalizados.TryGetValue(proyecto.Key, out var llamadas) || TieneCompilacionCondicional(proyecto.Key))
                 {
-                    var relativa = Path.GetRelativePath(src, arbol.FilePath).Replace('\\', '/');
-                    foreach (var llamada in LlamadasDeTransaccion(compilacion, arbol))
-                    {
-                        if (llamada.Tipo == TipoDeLlamada.DeEf)
-                        {
-                            deEf++;
-                            continue;
-                        }
+                    var (compilacion, arboles) = CompilacionDelProyecto(proyecto.Key, opciones);
+                    var relevantes = proyecto.Select(f => Path.GetFullPath(Path.Combine(src, f.Relativa))).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    llamadas = arboles.Where(a => relevantes.Contains(Path.GetFullPath(a.FilePath)))
+                        .SelectMany(a => LlamadasDeTransaccion(compilacion, a)
+                            .Select(l => (Path.GetRelativePath(src, a.FilePath).Replace('\\', '/'), l.Linea, l.Tipo, l.Simbolo)))
+                        .ToList();
+                    yaAnalizados[proyecto.Key] = llamadas;
+                }
 
-                        if (llamada.Tipo == TipoDeLlamada.FueraDeEf && ConexionesPermitidas.ContainsKey(relativa))
-                            permitidasUsadas.Add(relativa);
-                        else
-                            infractoras.Add($"{configuracion} {relativa}:{llamada.Linea} {llamada.Tipo} {llamada.Simbolo}");
+                foreach (var (relativa, linea, tipo, simbolo) in llamadas)
+                {
+                    if (tipo == TipoDeLlamada.DeEf)
+                    {
+                        deEf++;
+                        continue;
                     }
+
+                    if (tipo == TipoDeLlamada.FueraDeEf && ConexionesPermitidas.ContainsKey(relativa))
+                        permitidasUsadas.Add(relativa);
+                    else
+                        infractoras.Add($"{configuracion} {relativa}:{linea} {tipo} {simbolo}");
                 }
             }
 
@@ -335,7 +344,7 @@ public class SinTransaccionesFueraDeEfTests(ITestOutputHelper salida)
     internal static IEnumerable<(int Linea, string Texto)> Cadenas(string fuente)
     {
         var vistas = new HashSet<int>();
-        foreach (var opciones in Configuraciones.Select(c => c.Opciones).Append(CSharpParseOptions.Default))
+        foreach (var opciones in OpcionesQueCambianElArbol(fuente))
         {
             foreach (var cadena in CadenasDe(CSharpSyntaxTree.ParseText(fuente, opciones).GetRoot()))
             {
@@ -344,6 +353,14 @@ public class SinTransaccionesFueraDeEfTests(ITestOutputHelper salida)
             }
         }
     }
+
+    /// <summary>
+    /// Debug, Release y sin símbolos; un fuente sin compilación condicional da el mismo árbol en las tres y se analiza una vez.
+    /// </summary>
+    internal static IEnumerable<CSharpParseOptions> OpcionesQueCambianElArbol(string fuente) =>
+        PrefiltroDeFuentes.TieneCompilacionCondicional(fuente)
+            ? Configuraciones.Select(c => c.Opciones).Append(CSharpParseOptions.Default)
+            : [Configuraciones[0].Opciones];
 
     private static IEnumerable<(int Inicio, int Linea, string Texto)> CadenasDe(SyntaxNode raiz)
     {
@@ -496,11 +513,7 @@ public class SinTransaccionesFueraDeEfTests(ITestOutputHelper salida)
     private static (CSharpCompilation Compilacion, IReadOnlyList<SyntaxTree> Arboles) CompilacionDelProyecto(
         string csproj, CSharpParseOptions opciones)
     {
-        var directorio = Path.GetDirectoryName(csproj)!;
-        var separador = Path.DirectorySeparatorChar;
-        var arboles = Directory.EnumerateFiles(directorio, "*.cs", SearchOption.AllDirectories)
-            .Where(f => !f.Contains($"{separador}obj{separador}", StringComparison.Ordinal)
-                        && !f.Contains($"{separador}bin{separador}", StringComparison.Ordinal))
+        var arboles = FuentesDelProyecto(csproj)
             .Select(f => CSharpSyntaxTree.ParseText(File.ReadAllText(f), opciones, path: f))
             .ToList();
         var ensamblado = Path.GetFileNameWithoutExtension(csproj);
@@ -511,6 +524,18 @@ public class SinTransaccionesFueraDeEfTests(ITestOutputHelper salida)
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable, allowUnsafe: true));
         return (compilacion, arboles);
     }
+
+    private static IEnumerable<string> FuentesDelProyecto(string csproj)
+    {
+        var separador = Path.DirectorySeparatorChar;
+        return Directory.EnumerateFiles(Path.GetDirectoryName(csproj)!, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{separador}obj{separador}", StringComparison.Ordinal)
+                        && !f.Contains($"{separador}bin{separador}", StringComparison.Ordinal));
+    }
+
+    /// <summary>Si algún fuente del proyecto puede compilar distinto en Debug y en Release.</summary>
+    private static bool TieneCompilacionCondicional(string csproj) =>
+        FuentesDelProyecto(csproj).Any(f => PrefiltroDeFuentes.TieneCompilacionCondicional(File.ReadAllText(f)));
 
     /// <summary>Compilación de un fuente suelto contra las mismas referencias, para los casos del detector.</summary>
     internal static (CSharpCompilation Compilacion, SyntaxTree Arbol) CompilacionDeEjemplo(string fuente, CSharpParseOptions? opciones = null)
@@ -1107,7 +1132,9 @@ public class SinTransaccionesFueraDeEfTests(ITestOutputHelper salida)
         {
             if (nodo is InterpolatedStringExpressionSyntax interpolada)
             {
-                if (!interpolada.Contents.Any(c => c is InterpolationSyntax))
+                // Solo es constante si lo son todos sus huecos: con uno que no puede serlo no se pregunta al modelo.
+                var huecos = interpolada.Contents.OfType<InterpolationSyntax>().ToList();
+                if (huecos.Count == 0 || !huecos.All(h => PuedeSerConstante(h.Expression)))
                     continue;
                 modelo ??= compilacion.GetSemanticModel(arbol);
                 if (modelo.GetConstantValue(interpolada).Value is string valorInterpolado)
@@ -1184,7 +1211,7 @@ public class SinTransaccionesFueraDeEfTests(ITestOutputHelper salida)
     {
         LiteralExpressionSyntax or InterpolatedStringExpressionSyntax or IdentifierNameSyntax or ParenthesizedExpressionSyntax
             or BinaryExpressionSyntax or CastExpressionSyntax or ConditionalExpressionSyntax or PrefixUnaryExpressionSyntax
-            or PostfixUnaryExpressionSyntax => true,
+            or PostfixUnaryExpressionSyntax or DefaultExpressionSyntax or SizeOfExpressionSyntax or CheckedExpressionSyntax => true,
         MemberAccessExpressionSyntax m => m.IsKind(SyntaxKind.SimpleMemberAccessExpression),
         InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" } } => true,
         _ => false,
@@ -1237,7 +1264,8 @@ public class SinTransaccionesFueraDeEfTests(ITestOutputHelper salida)
         var infractoras = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var (configuracion, opciones) in Configuraciones)
         {
-            foreach (var proyecto in proyectos)
+            // Un proyecto sin compilación condicional es el mismo programa en las dos configuraciones: se compila una vez.
+            foreach (var proyecto in proyectos.Where(p => opciones == Configuraciones[0].Opciones || TieneCompilacionCondicional(p)))
             {
                 var (compilacion, arboles) = CompilacionDelProyecto(proyecto, opciones);
                 foreach (var arbol in arboles)
@@ -1368,13 +1396,13 @@ public class SinTransaccionesFueraDeEfTests(ITestOutputHelper salida)
         var conAlmohadilla = 0;
         foreach (var (relativa, fuente) in FicherosDeSrc())
         {
-            if (!fuente.Contains('#'))
+            if (!PrefiltroDeFuentes.TieneCompilacionCondicional(fuente))
                 continue;
             conAlmohadilla++;
             infractoras.AddRange(RamasCondicionalesSinExaminar(fuente).Select(r => $"{relativa}:{r.Linea} {r.Directiva}"));
         }
 
-        salida.WriteLine($".cs con '#': {conAlmohadilla}; ramas sin examinar: {infractoras.Count}");
+        salida.WriteLine($".cs con compilación condicional: {conAlmohadilla}; ramas sin examinar: {infractoras.Count}");
         infractoras.Should().BeEmpty(
             "el análisis semántico compila Debug y Release: el código bajo un #if con otro símbolo, bajo #if false, " +
             "bajo #if !TRACE o bajo una #else que nunca se toma no lo ve nadie; quita la condición o amplía las configuraciones");

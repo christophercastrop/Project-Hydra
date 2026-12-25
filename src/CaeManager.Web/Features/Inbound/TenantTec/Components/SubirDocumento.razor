@@ -81,6 +81,11 @@
             {
                 <p role="note" data-aviso-sustitucion>@avisoSustitucion</p>
             }
+            @* El mismo texto para todos los tipos: en el certificado de aptitud no puede dar a entender si ya está validado. *@
+            @if (_original is not null && r.Estado == EstadoRequerimientoTec.PendienteDeValidar)
+            {
+                <p role="note" data-aviso-sustituye-pendiente>@Textos["SbSustituyePendiente"]</p>
+            }
             @* Sale del mismo original que se envía, no de la fila: pueden ser documentos distintos. *@
             @if (_original is { Fechas: var fechas })
             {
@@ -202,11 +207,18 @@
             {
                 <p class="det-sub">@TextoConversion</p>
             }
+            @if (_archivos.Count > 1)
+            {
+                <label class="campo-checkbox sub-mismo-documento" for="sub-mismo-documento">
+                    <input type="checkbox" id="sub-mismo-documento" @bind="_mismoDocumento" disabled="@_subiendo" />
+                    <span>@Textos["SbMismoDocumento", _archivos.Count, r.ReferenciaEntidad]</span>
+                </label>
+            }
 
             <div class="sub-campos">
                 @* Lo que no es una fecha entera llega como «sin fecha», nunca la anterior; la marca distingue ese caso de un campo vacío. *@
-                <CampoFecha Etiqueta="@Textos["SbEmision"]" @bind-Valor="_emision" @bind-NoValido="_emisionNoValida" />
-                <CampoFecha Etiqueta="@Textos["SbVencimiento"]" @bind-Valor="_vencimiento" @bind-NoValido="_vencimientoNoValida" />
+                <CampoFecha Etiqueta="@Textos["SbEmision"]" @bind-Valor="_emision" @bind-NoValido="_emisionNoValida" MensajeError="@ErrorEmision" />
+                <CampoFecha Etiqueta="@Textos["SbVencimiento"]" @bind-Valor="_vencimiento" @bind-NoValido="_vencimientoNoValida" MensajeError="@VencimientoAntesDeEmision" />
             </div>
             <p class="det-sub" data-ayuda-vencimiento>@Textos["SbVencimientoAyuda"]</p>
 
@@ -263,12 +275,20 @@
     private bool SubidaPropia => _subiendo && _versionEnvio == _version;
 
     private DateOnly? _emision;
+    // El rechazo del servidor vale para la emisión que se envió: al cambiarla desaparece solo.
+    private (DateOnly Emision, string Texto)? _errorEmision;
+    private string? ErrorEmision => _errorEmision is { } error && error.Emision == _emision ? error.Texto : null;
     private DateOnly? _vencimiento;
     private bool _emisionNoValida;
     private bool _vencimientoNoValida;
     private string _comentarios = string.Empty;
+    // Los archivos se unen en un solo documento: quien sube confirma que lo son. Vale para la lista que veía al marcarlo.
+    private bool _mismoDocumento;
     private bool _subiendo;
     private string? _error;
+    // El aviso de que unir estos archivos pierde su firma electrónica, tal como se ha enseñado aquí. Repetir el envío lo confirma;
+    // cualquier cambio en los archivos o en el requerimiento, un cierre u otro resultado lo olvidan.
+    private string? _confirmacionUnion;
     private RespuestaSubidaTec? _respuesta;
     private Guid? _requerimientoVisto;
     // El original que se veía al abrir. Releer la lista con el formulario abierto no lo cambia: quien sube decidió sobre este.
@@ -338,11 +358,14 @@
         _enfocarSelector = false;
         _filaParaEnfocar = null;
         _emision = null;
+        _errorEmision = null;
         _vencimiento = null;
         _emisionNoValida = false;
         _vencimientoNoValida = false;
         _comentarios = string.Empty;
+        _mismoDocumento = false;
         _error = null;
+        _confirmacionUnion = null;
         _respuesta = null;
         _exigeReabrir = false;
     }
@@ -375,6 +398,7 @@
         if (_subiendo || _respuesta is not null || selector != _selectores[0] || e.FileCount == 0)
             return;
 
+        _confirmacionUnion = null;
         if (e.FileCount > LimitesUnionPdf.MaximoFicheros - _archivos.Count)
         {
             _error = Textos["SbNoAnadidos", LimitesUnionPdf.MaximoFicheros];
@@ -386,6 +410,7 @@
         foreach (var archivo in e.GetMultipleFiles(LimitesUnionPdf.MaximoFicheros))
             _archivos.Add(new Adjunto(selector, archivo));
 
+        _mismoDocumento = false;
         _selectores.Insert(0, new());
         _enfocarSelector = true;
         _anuncio = Textos["SbAnadidos", e.FileCount, _archivos.Count];
@@ -402,6 +427,8 @@
         if (_subiendo || _respuesta is not null || indice < 0 || destino < 0 || destino >= _archivos.Count)
             return;
 
+        _mismoDocumento = false;
+        _confirmacionUnion = null;
         _archivos.RemoveAt(indice);
         if (desplazamiento != 0)
         {
@@ -450,6 +477,9 @@
                 : ("error", "✕", Textos["SbFalloArchivo", i + 1, archivo.Name, error]));
         }
 
+        if (_archivos.Count > 1 && !_mismoDocumento)
+            lista.Add(("espera", "·", Textos["SbCheckMismoDocumento"]));
+
         // El servidor rechaza una emisión futura o sin indicar: se dice aquí, antes de subir, en vez de un error al pulsar.
         if (_emision is not { } emision)
         {
@@ -459,11 +489,19 @@
         {
             lista.Add(("error", "✕", Textos["SbCheckEmisionMal"]));
         }
+        else if (ErrorEmision is { } rechazada)
+        {
+            lista.Add(("error", "✕", rechazada));
+        }
 
         // El vencimiento es opcional: sin este bloqueo, una fecha a medias se enviaría como «sin vencimiento» con el texto aún a la vista.
         if (_vencimientoNoValida)
         {
             lista.Add(("error", "✕", Comunes["CampoFechaCorregirAntes"]));
+        }
+        else if (VencimientoAntesDeEmision is { } fechasCruzadas)
+        {
+            lista.Add(("error", "✕", fechasCruzadas));
         }
         else if (_vencimiento is { } vencimiento)
         {
@@ -475,7 +513,13 @@
         return lista;
     }
 
-    // Por qué «Subir documento» no se puede pulsar, siempre con motivo: sin backend, sin archivo, sin fecha de emisión o con una comprobación en error.
+    // No bloquea nada nuevo: con una emisión válida, un vencimiento anterior a ella también es anterior a hoy. Solo dice la causa exacta.
+    private string? VencimientoAntesDeEmision =>
+        _emision is { } emision && _vencimiento is { } vencimiento && vencimiento < emision
+            ? Textos["SbVencimientoAntesDeEmision", PresentacionTenantTec.Fecha(vencimiento), PresentacionTenantTec.Fecha(emision)].Value
+            : null;
+
+    // Por qué «Subir documento» no se puede pulsar, siempre con motivo: sin backend, sin archivo, con varios sin confirmar que son un mismo documento, sin fecha de emisión o con una comprobación en error.
     private string? MotivoSinSubir =>
         !Subida.Disponible ? Textos["SbNoDisponible"]
         : _exigeReabrir ? Textos["SbReabrir"]
@@ -492,15 +536,18 @@
 
         var version = _version;
         var id = Requerimiento.Id;
+        var emisionEnviada = _emision;
         _versionEnvio = version;
         _subiendo = true;
         _error = null;
+        var confirmacionUnion = _confirmacionUnion;
+        _confirmacionUnion = null;
         try
         {
             var archivos = _archivos.Select(a => new ArchivoSubidaTec(a.Archivo.Name, a.Archivo.Size,
                 ct => a.Archivo.OpenReadStream(TamanoMaximo, ct))).ToArray();
             var respuesta = await Subida.SubirAsync(new SolicitudSubidaTec(
-                id, archivos, _emision, _vencimiento, string.IsNullOrWhiteSpace(_comentarios) ? null : _comentarios.Trim(), _original, _esperabaAlta));
+                id, archivos, _emision, _vencimiento, string.IsNullOrWhiteSpace(_comentarios) ? null : _comentarios.Trim(), _original, _esperabaAlta, confirmacionUnion));
 
             _listaObsoleta |= respuesta.ListaObsoleta;
 
@@ -546,10 +593,15 @@
                 // El rechazo es un error del formulario: lo pinta el kit (MensajeError), no un role="alert" escrito a mano.
                 _error = Textos["SbNoGuardado", string.Join(", ", archivos.Select(a => a.NombreArchivo))];
             }
+            else if (respuesta is { EnFechaEmision: true, Mensaje: { } deLaFecha } && emisionEnviada is { } rechazada)
+            {
+                _errorEmision = (rechazada, deLaFecha);
+            }
             else
             {
                 // El motivo claro del servidor, si lo da; si no, el genérico.
                 _error = string.IsNullOrWhiteSpace(respuesta.Mensaje) ? Textos["SbError"] : respuesta.Mensaje;
+                _confirmacionUnion = respuesta.ConfirmacionUnion;
             }
         }
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)

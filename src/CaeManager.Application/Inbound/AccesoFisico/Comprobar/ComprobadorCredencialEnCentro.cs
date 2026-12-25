@@ -207,8 +207,8 @@ internal sealed class ComprobadorCredencialEnCentro(
         {
             ParticipacionDelIndice = vigente.TenantContratistaId == credencial.TenantOrigenId ? participacion : null,
             VersionContrato = vigente.Version,
-            LimiteContractualDelPase = aptitud.Dto.Estado is EstadoAptitudInbound.Apto or EstadoAptitudInbound.EnTolerancia
-                ? limite : null
+            // En tolerancia el pase acaba antes, cuando se agota la del requisito: el fin del contrato no es su último día.
+            LimiteContractualDelPase = aptitud.Dto.Estado == EstadoAptitudInbound.Apto ? limite : null
         };
     }
 

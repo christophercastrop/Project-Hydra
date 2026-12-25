@@ -1,5 +1,6 @@
 using CaeManager.Domain.Common;
 using CaeManager.Application.Common;
+using CaeManager.Application.Retencion;
 using CaeManager.Application.Retencion.Commands;
 using CaeManager.Application.Retencion.Queries;
 using CaeManager.Domain.Retencion;
@@ -73,12 +74,20 @@ public partial class Retencion : CaeManager.Web.Components.PaginaIntegrableConfi
     /// <summary>La misma condición que comprueba <see cref="BuscarDatosPurgablesCommandHandler"/>.</summary>
     private bool PoliticaActiva => OpcionesRetencion.Value.PoliticaAprobadaYEfectiva;
 
+    /// <summary>Por qué una propuesta que ya existía solo se puede descartar, o null si puede avanzar. Es la regla que vuelve a aplicar el servidor.</summary>
+    private Error? Impedimento(SolicitudPurgaDto solicitud) =>
+        PoliticaPurgaVigente.Impedimento(OpcionesRetencion.Value, solicitud.TipoDato, solicitud.FechaCorte, DiaDeNegocio.Hoy());
+
+    private bool PuedeAvanzar(SolicitudPurgaDto solicitud) => Impedimento(solicitud) is null;
+
+    private bool HayAbiertasCon(Error impedimento) => _solicitudes.Any(s => !s.EstaResuelta && Impedimento(s) == impedimento);
+
     /// <summary>
     /// Sin plazo para trabajadores la categoría está desactivada y el
     /// diagnóstico devuelve 0 sin haber contado nada: pintar ese 0 diría que
     /// no hay trabajadores purgables cuando la pregunta ni se ha hecho.
     /// </summary>
-    private bool TrabajadoresEnPolitica => OpcionesRetencion.Value.AniosRetencionTrabajadores is not null;
+    private bool TrabajadoresEnPolitica => OpcionesRetencion.Value.PlazoDeTrabajadores is not null;
 
     protected override Task OnInitializedAsync() => CargarAsync();
 
@@ -167,18 +176,31 @@ public partial class Retencion : CaeManager.Web.Components.PaginaIntegrableConfi
         }
     }
 
+    /// <summary>Solicitud que se está anotando como avisada: mientras corre, un segundo clic no vuelve a enviar la orden.</summary>
+    private Guid? _marcandoAvisadoId;
+
     private async Task MarcarAvisadoAsync(SolicitudPurgaDto solicitud)
     {
-        var resultado = await Mediator.Send(new MarcarTenantAvisadoCommand(solicitud.Id));
+        if (_marcandoAvisadoId is not null) return;
+        _marcandoAvisadoId = solicitud.Id;
 
-        if (resultado.EsFallido)
+        try
         {
-            ToastService.MostrarError(resultado.Error);
-            return;
-        }
+            var resultado = await Mediator.Send(new MarcarTenantAvisadoCommand(solicitud.Id));
 
-        ToastService.Mostrar("Anotado que se avisó a la organización.", TonoToast.Exito);
-        await CargarAsync();
+            if (resultado.EsFallido)
+            {
+                ToastService.MostrarError(resultado.Error);
+                return;
+            }
+
+            ToastService.Mostrar("Anotado que se avisó a la organización.", TonoToast.Exito);
+            await CargarAsync();
+        }
+        finally
+        {
+            _marcandoAvisadoId = null;
+        }
     }
 
     private void AbrirProgramar(SolicitudPurgaDto solicitud)
@@ -367,8 +389,10 @@ public partial class Retencion : CaeManager.Web.Components.PaginaIntegrableConfi
     /// Y el alcance es el que la ejecución aplica. En Documentos, los N Documentos propuestos al detectarla, y de ellos
     /// solo los que hoy sigan cumpliendo su plazo (R4: la lista es el tope; lo que ya no lo cumple se conserva); la
     /// fecha de corte de la propuesta solo informa, porque cada Documento cuenta con el plazo de su tipo o el del Tenant
-    /// propietario. En Trabajadores la ejecución vuelve a seleccionar por la fecha de corte, así que se dice de dónde
-    /// sale el número.
+    /// propietario. En Trabajadores la ejecución vuelve a seleccionar por la fecha de corte a quienes constan de baja en
+    /// la Empresa o están en la papelera, sin Asignaciones activas ni Visitas posteriores al corte, así que se dice de
+    /// dónde sale el número. Ese número es el tope: si hoy cumplen la regla más, la ejecución se rechaza y pide volver a
+    /// detectar.
     /// </para>
     /// </summary>
     private string MensajeEjecutar => _aEjecutar is not { } solicitud

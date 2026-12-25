@@ -8,6 +8,7 @@ using CaeManager.Web.Features.Visitas.Components;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
 
@@ -33,8 +34,32 @@ public partial class Visita360PaginaTests
             .Should().Equal("Información", "Contacto en el Centro", "Nota interna");
         var caja = cut.Find(".visita360-contacto");
         caja.TextContent.Should().Contain("Pedro Salas").And.Contain("954 555 010").And.Contain("pedro@centro.example");
-        caja.QuerySelectorAll("button").Should().HaveCount(puedeEditar ? 1 : 0);
+        caja.QuerySelectorAll("button.visita360-enlace").Should().HaveCount(puedeEditar ? 1 : 0);
+        caja.QuerySelectorAll("button.boton-copiar").Select(b => b.GetAttribute("aria-label"))
+            .Should().Equal("Copiar el teléfono 954 555 010", "Copiar el correo pedro@centro.example");
         cut.FindComponents<EditarContactoVisitaDrawer>().Should().HaveCount(puedeEditar ? 1 : 0);
+    }
+
+    [Theory]
+    [InlineData(0, "954 555 010", "Se copió el teléfono del contacto al portapapeles.", "No se pudo copiar el teléfono del contacto.")]
+    [InlineData(1, "pedro@centro.example", "Se copió el correo del contacto al portapapeles.", "No se pudo copiar el correo del contacto.")]
+    public async Task Copiar_un_dato_del_contacto_avisa_del_exito_y_del_fallo(int posicion, string valor, string exito, string fallo)
+    {
+        var modulo = JSInterop.SetupModule("./js/clipboard.js");
+        var copiaCorrecta = modulo.SetupVoid("copiarAlPortapapeles", i => (string?)i.Arguments[0] == valor);
+        copiaCorrecta.SetVoidResult();
+        var (cut, _) = Montar(DetalleConContacto());
+        var avisos = Services.GetRequiredService<ToastService>();
+
+        await cut.FindAll(".visita360-contacto button.boton-copiar")[posicion].ClickAsync(new MouseEventArgs());
+
+        avisos.Mensajes.Should().ContainSingle().Which.Mensaje.Should().Be(exito);
+        copiaCorrecta.Invocations.Should().ContainSingle();
+
+        copiaCorrecta.SetException(new Microsoft.JSInterop.JSException("fallo simulado"));
+        await cut.FindAll(".visita360-contacto button.boton-copiar")[posicion].ClickAsync(new MouseEventArgs());
+
+        avisos.Mensajes.Last().Mensaje.Should().StartWith(fallo);
     }
 
     [Fact]

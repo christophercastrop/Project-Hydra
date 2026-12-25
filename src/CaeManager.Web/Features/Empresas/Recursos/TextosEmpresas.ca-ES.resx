@@ -164,7 +164,7 @@
     <value>Sense Clients que puguis consultar</value>
   </data>
   <data name="VacioClientesDescripcion" xml:space="preserve">
-    <value>Aquesta empresa no té Clients associats, o no són dins del teu abast de gestió.</value>
+    <value>Aquesta empresa no té Clients associats, o no hi tens accés.</value>
   </data>
   <data name="ErrorClientes" xml:space="preserve">
     <value>No hem pogut carregar els Clients</value>
@@ -426,7 +426,7 @@
   <data name="FichaEditarEnlace" xml:space="preserve"><value>Editar →</value></data>
   <data name="FichaNoDisponible" xml:space="preserve"><value>No s’ha pogut carregar la fitxa.</value></data>
   <data name="FichaGuardada" xml:space="preserve"><value>Fitxa de l’Empresa desada.</value></data>
-  <data name="FichaErrorGuardar" xml:space="preserve"><value>No s’ha pogut desar la fitxa.</value></data>
+  <data name="FichaErrorGuardar" xml:space="preserve"><value>No s’ha pogut desar la fitxa. Torna-ho a provar.</value></data>
   <data name="FichaCopiarCorreoSpa" xml:space="preserve"><value>el correu del contacte de l’Organització SPA</value></data>
   <data name="FichaCopiarTelefonoSpa" xml:space="preserve"><value>el telèfon del contacte de l’Organització SPA</value></data>
   <data name="FichaCopiarCorreoTecnicoPrl" xml:space="preserve"><value>el correu del Tècnic de PRL</value></data>
@@ -620,17 +620,23 @@
   <data name="VigenciaAliasArt19" xml:space="preserve">
     <value>Art. 19</value>
   </data>
-  <data name="VigenciaMinima" xml:space="preserve">
-    <value>Vigència mínima: {0}</value>
+  <data name="VigenciaMaxima" xml:space="preserve">
+    <value>màx. {0}</value>
   </data>
-  <data name="VigenciaLaPide" xml:space="preserve">
-    <value>La demana {0}</value>
+  <data name="VigenciaTope" xml:space="preserve">
+    <value>Com a màxim {0} des de l&apos;emissió</value>
   </data>
-  <data name="VigenciaLaPiden" xml:space="preserve">
-    <value>La demanen {0}</value>
+  <data name="VigenciaLoPide" xml:space="preserve">
+    <value>Ho demana {0}</value>
+  </data>
+  <data name="VigenciaLoPiden" xml:space="preserve">
+    <value>Ho demanen {0}</value>
   </data>
   <data name="VigenciaPropia" xml:space="preserve">
-    <value>Vigència pròpia del document. Cap Centre l&apos;exigeix</value>
+    <value>Vigència pròpia del tipus de document: {0}</value>
+  </data>
+  <data name="VigenciaNingunCentro" xml:space="preserve">
+    <value>Cap Centre l&apos;exigeix</value>
   </data>
   <data name="VigenciaUnAnio" xml:space="preserve">
     <value>1 any</value>

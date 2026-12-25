@@ -357,6 +357,13 @@ public class EnmascaradoAuditoriaTrabajadorAnonimizadoBajoRuntimeTests
         var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
         using var ambitoTenant = AmbitoTenantExplicito.Establecer(_tenantA);
 
+        // El cese es la baja en la Empresa; el resto de la ficha se deja como está.
+        var trabajador = await contexto.Trabajadores.SingleAsync(t => t.Id == trabajadorId);
+        trabajador.ActualizarFicha(
+            trabajador.NumeroAfiliacionSeguridadSocial, trabajador.Puesto, trabajador.FechaNacimiento, trabajador.Nacionalidad,
+            trabajador.TipoVinculo, trabajador.FechaAltaEmpresa, fechaBaja, trabajador.FiguraEnRnt,
+            trabajador.TipoPermisoTrabajo, trabajador.CaducidadPermisoTrabajo, trabajador.MotivoPermisoTrabajo);
+
         var asignacion = new Asignacion(trabajadorId, centroId, fechaBaja.AddYears(-1));
         asignacion.DarDeBaja(fechaBaja);
         contexto.Asignaciones.Add(asignacion);
@@ -407,7 +414,7 @@ public class EnmascaradoAuditoriaTrabajadorAnonimizadoBajoRuntimeTests
         {
             var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
             var deteccion = new DeteccionPurgaService(
-                contexto, contexto, contexto, contexto, contexto, new SolicitudPurgaRepository(contexto),
+                contexto, contexto, contexto, contexto, contexto, contexto, new SolicitudPurgaRepository(contexto),
                 Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions
                 {
                     AniosRetencionTrabajadores = 5,
@@ -429,7 +436,7 @@ public class EnmascaradoAuditoriaTrabajadorAnonimizadoBajoRuntimeTests
                 new ExtraccionIaCacheRepository(contexto), new AlmacenamientoSinArchivos(),
                 ambito.ServiceProvider.GetRequiredService<ITenantActual>(), contexto,
                 new TransaccionDeComando(contexto), new EnmascaradoAuditoriaTrabajadorAnonimizado(contexto),
-                new AlertaOperativaSinEfecto(), NullLogger<EjecucionPurgaService>.Instance);
+                new AlertaOperativaSinEfecto(), Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions { Activa = true, AniosRetencionTrabajadores = 5 }), NullLogger<EjecucionPurgaService>.Instance);
             return await ejecucion.EjecutarAsync(solicitudId, _hoy);
         }
     }

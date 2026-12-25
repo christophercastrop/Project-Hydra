@@ -10,6 +10,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Retencion;
 using FluentAssertions;
+using Microsoft.Extensions.Options;
 
 namespace CaeManager.Application.Tests.Retencion;
 
@@ -34,12 +35,14 @@ public sealed class EjecucionPurgaRegistroM9Tests
         var tipos = new TiposDocumentoQueryContextFalso { ListaTiposDocumento = { tipo } };
         var registro = new RegistroQueCapturaTodo<EjecucionPurgaService>();
         var servicio = new EjecucionPurgaService(
-            asignacionesContext: null!, documentosContext: documentos, trabajadoresContext: null!, visitasContext: null!,
+            asignacionesContext: new AsignacionesQueryContextFalso(), documentosContext: documentos,
+            trabajadoresContext: new Plantillas.TrabajadoresQueryContextFalso(), visitasContext: null!,
             retencionContext: retencion, configuracionContext: new ConfiguracionQueryContextFalso(), tiposDocumentoContext: tipos,
             solicitudRepositorio: retencion, extraccionIaCacheRepositorio: null!, almacenamiento: new AlmacenQueNoBorra(),
             tenantActual: new TenantActualFijo(tenantPropietarioId), unitOfWork: new UnitOfWorkFalso(),
             transaccion: new TransaccionDeComandoFalsa(), enmascaradoAuditoria: null!,
-            alertaOperativa: new AlertaOperativaInerte(), logger: registro);
+            alertaOperativa: new AlertaOperativaInerte(),
+            opciones: Options.Create(new RetencionDatosOptions { Activa = true }), logger: registro);
 
         (await servicio.EjecutarAsync(solicitud.Id, hoy)).Should().Be(0);
 
@@ -59,6 +62,7 @@ public sealed class EjecucionPurgaRegistroM9Tests
         public IQueryable<SolicitudPurga> SolicitudesPurga => new[] { solicitud }.AsQueryable();
         public IQueryable<DocumentoPropuestoPurga> DocumentosPropuestosPurga =>
             new TestAsyncQueryable<DocumentoPropuestoPurga>(propuestos.AsQueryable());
+        public IQueryable<FinDeVisitaDeTrabajador> FinesDeVisita => Array.Empty<FinDeVisitaDeTrabajador>().AsQueryable();
 
         public Task BorrarPerfilesTrabajadorAsync(
             Guid tenantId, IReadOnlyList<Guid> trabajadorIds, CancellationToken cancellationToken) =>

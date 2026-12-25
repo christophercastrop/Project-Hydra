@@ -9,7 +9,7 @@
 //    extremos. Los selectores de la propia cabecera que son islotes interactivos (campana,
 //    vistas) llevan su estado en Blazor y no pasan por aquí.
 //  - Cabecera fija: marca [data-desplazada] en .cabecera-fija cuando la página se ha
-//    desplazado, para que el CSS le ponga la sombra y el velo.
+//    desplazado, para que el CSS le ponga la sombra.
 //  - Banda de avisos del sistema: [data-descartar-aviso] retira su aviso con animación y,
 //    cuando no queda ninguno, pliega la banda entera (.cabecera-bandas.cerrada).
 (function () {

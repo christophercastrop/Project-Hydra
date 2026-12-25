@@ -307,6 +307,9 @@ public partial class ComprobarCredencialTests
         foreach (var dto in new[] { completa, porteria })
         {
             dto.Resultado.Should().Be(ResultadoComprobacionCredencial.AutorizadoEnTolerancia);
+            (dto.FechaMaxima, dto.LimiteContractualDelPase).Should().Be(((DateOnly?)null, (DateOnly?)null),
+                "en tolerancia, el fin del contrato no dice hasta cuándo puede entrar");
+            dto.CaducidadQr.Should().Be(FechaMaxima);
             dto.RequisitosPendientes.Should().Equal(new RequisitoPendienteDto(
                 _formacion.Nombre, SujetoDelRequisitoInbound.Trabajador, EstadoRequisitoPendiente.EnTolerancia, vence, false));
         }

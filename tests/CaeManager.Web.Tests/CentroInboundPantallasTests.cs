@@ -298,6 +298,87 @@ public class CentroInboundPantallasTests : BunitContext
     }
 
     [Fact]
+    public async Task El_Trabajador_buscado_sale_primero_y_señalado_en_Aptos_hoy_y_uno_que_no_esta_no_deja_pista()
+    {
+        var buscado = Apto("Zoe Buscada", EstadoAptitudHoy.Apto);
+        Preparar(aptos: [Apto("Ana Bloqueada", EstadoAptitudHoy.NoApto, "Seguro"), buscado], contratos: Contrato());
+        var navegacion = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
+        navegacion.NavigateTo($"/inbound/centros/{CentroId}?trabajador={Guid.NewGuid()}");
+        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+        cut.FindAll("tr[data-trabajador]").Select(f => f.TextContent.Contains("Ana Bloqueada")).Should().Equal(true, false);
+        cut.FindAll("[aria-current=true]").Should().BeEmpty();
+        await cut.FindAll("[role=tab]").First(t => t.TextContent.Contains("Empresas contratistas")).ClickAsync(new MouseEventArgs());
+
+        await cut.InvokeAsync(() => navegacion.NavigateTo($"/inbound/centros/{CentroId}?trabajador={buscado.TrabajadorId}"));
+
+        await cut.WaitForAssertionAsync(() =>
+        {
+            var filas = cut.FindAll("tr[data-trabajador]");
+            filas.Should().HaveCount(2, "vuelve a «Aptos hoy» aunque estuviera en otra pestaña");
+            filas[0].GetAttribute("data-trabajador").Should().Be(buscado.TrabajadorId.ToString());
+            filas[0].GetAttribute("aria-current").Should().Be("true");
+            filas[1].HasAttribute("aria-current").Should().BeFalse();
+        }, Plazo);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Volver_a_elegir_al_mismo_Trabajador_lo_enseña_otra_vez_tras_cambiar_de_pestaña_o_de_filtro(bool pestaña)
+    {
+        var buscado = Apto("Zoe Buscada", EstadoAptitudHoy.Apto);
+        Preparar(aptos: [Apto("Ana Apta", EstadoAptitudHoy.Apto), buscado], contratos: Contrato());
+        var navegacion = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
+        var direccion = $"/inbound/centros/{CentroId}?trabajador={buscado.TrabajadorId}";
+        navegacion.NavigateTo(direccion);
+        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+        if (pestaña)
+            await cut.FindAll("[role=tab]").First(t => t.TextContent.Contains("Empresas contratistas")).ClickAsync(new MouseEventArgs());
+        else
+            await cut.Find("input[placeholder='Filtrar: Trabajador o DNI']").InputAsync(new ChangeEventArgs { Value = "Ana" });
+        await cut.WaitForAssertionAsync(() => cut.FindAll("[aria-current=true]").Should().BeEmpty("control: ya no se ve"), Plazo);
+
+        await cut.InvokeAsync(() => navegacion.NavigateTo(direccion));
+
+        await cut.WaitForAssertionAsync(() =>
+        {
+            cut.FindAll("tr[data-trabajador]").Should().HaveCount(2);
+            cut.Find("tr[aria-current=true]").GetAttribute("data-trabajador").Should().Be(buscado.TrabajadorId.ToString());
+        }, Plazo);
+    }
+
+    [Fact]
+    public async Task El_mismo_Trabajador_en_otro_Centro_vuelve_a_Aptos_hoy_aunque_estuviera_en_otra_pestaña()
+    {
+        var buscado = Apto("Zoe Buscada", EstadoAptitudHoy.Apto);
+        Preparar(aptos: [buscado], contratos: Contrato());
+        Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>()
+            .NavigateTo($"/inbound/centros/{CentroId}?trabajador={buscado.TrabajadorId}");
+        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+        await cut.FindAll("[role=tab]").First(t => t.TextContent.Contains("Empresas contratistas")).ClickAsync(new MouseEventArgs());
+        await cut.WaitForAssertionAsync(() => cut.FindAll("tr[data-trabajador]").Should().BeEmpty("control: otra pestaña"), Plazo);
+
+        var otro = Guid.NewGuid();
+        _mediador.OtroCentro = otro;
+        cut.Render(p => p.Add(c => c.CentroId, otro));
+
+        await cut.WaitForAssertionAsync(
+            () => cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Aptos hoy"), Plazo);
+    }
+
+    [Fact]
+    public async Task Un_identificador_de_Trabajador_mal_formado_en_la_direccion_no_rompe_la_ficha()
+    {
+        Preparar(aptos: [Apto("Ana Apta", EstadoAptitudHoy.Apto)], contratos: Contrato());
+        Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>()
+            .NavigateTo($"/inbound/centros/{CentroId}?trabajador=no-es-un-id");
+
+        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+
+        cut.FindAll("tr[data-trabajador]").Should().ContainSingle().Which.HasAttribute("aria-current").Should().BeFalse();
+    }
+
+    [Fact]
     public async Task La_pestaña_Empresas_contratistas_lista_los_contratos_del_Centro_y_enlaza_a_su_detalle()
     {
         Preparar(contratos: Contrato());
@@ -337,6 +418,7 @@ public class CentroInboundPantallasTests : BunitContext
         filas.Should().HaveCount(3);
         filas[0].Should().Contain("Pilar Sanjuán Aznar").And.Contain("No apto para el acceso").And.Contain("No puede entrar hoy").And.Contain("Certificado de aptitud");
         filas[1].Should().Contain("Iván Bescós Lacasa").And.Contain("Vencido · en tolerancia").And.Contain("Puede entrar hoy");
+        cut.FindAll("tbody tr")[1].QuerySelector(".badge-tolerancia").Should().NotBeNull("«en tolerancia» lleva su tono propio, no el de «por vencer»");
         filas[2].Should().Contain("Javier Lasheras Pueyo").And.Contain("Apto para el acceso")
             .And.Contain("Sin requisitos que impidan la entrada", "pueden faltar requisitos no bloqueantes");
         cut.Markup.Should().Contain("***4512**");

@@ -5,9 +5,10 @@
 # Uso (en el VPS, como root):
 #   bash /opt/talveg/deploy/volver-atras.sh <staging|produccion> <sha|anterior>
 #
-# `anterior` es la imagen desplegada en ese entorno justo antes de la que está
-# en marcha, según el historial que ci-deploy.sh registra en cada despliegue
-# sano (deploy/imagenes-retenidas.sh). Con un SHA explícito se vuelve a esa
+# `anterior` es la imagen que servía en ese entorno justo antes de que se
+# desplegara la que está en marcha, según el historial en el que ci-deploy.sh
+# registra cada despliegue sano y este guion cada vuelta atrás sana
+# (deploy/imagenes-retenidas.sh). Con un SHA explícito se vuelve a esa
 # imagen, que tiene que estar cargada en Docker: este guion nunca construye,
 # nunca descarga y nunca hace checkout de /opt/talveg (el checkout traería con
 # él un ci-deploy.sh viejo, que es el comando forzado de la clave SSH).
@@ -16,7 +17,8 @@
 #   1. Cerrojo de despliegue (el mismo que ci-deploy.sh): nunca a la vez que un
 #      despliegue ni que otra vuelta atrás. Si el destino ya sirve y /salud
 #      responde, recarga Caddy, retira lo que un relevo fallido dejó vivo sin
-#      guarda de correo (relevo-app.sh retirar-sin-guarda) y termina.
+#      guarda de correo (relevo-app.sh retirar-sin-guarda), anota la vuelta si
+#      el historial no la refleja y termina.
 #   2. La imagen existe y su etiqueta OCI de revisión es ese SHA.
 #   3. GUARDA DE CORREO: la misma comprobación que hará el relevo
 #      (relevo-app.sh comprobar-guarda), antes del paso 4 porque ese paso puede
@@ -39,7 +41,8 @@
 #      sana y la ranura que servía drena. Si no llega a sana, sigue sirviendo la
 #      de antes.
 #   6. SALUD: la ranura activa corre caemanager:<sha> y su /salud responde. Solo
-#      entonces se da por buena. Si no, sale con 1 y lo dice.
+#      entonces se da por buena y se anota en el historial (si no se puede
+#      anotar, avisa y sale con 0). Si no, sale con 1 y lo dice.
 #
 # La vuelta atrás usa los docker-compose.*.yml del checkout ACTUAL (el de la
 # versión de la que se vuelve), no los del commit de destino.
@@ -200,6 +203,13 @@ comprobar_salud() {
     return 1
 }
 
+# Anota la vuelta atrás en el historial. Un fallo al escribir solo avisa: la
+# vuelta atrás ya ha funcionado.
+anotar_vuelta_o_avisar() {
+    anotar_vuelta "$@" \
+        || echo "::warning::no se pudo anotar en el historial de $1 la vuelta a $2: «volver-atras.sh $1 anterior» no la tendrá en cuenta; la próxima vez, indica el SHA de destino explícitamente." >&2
+}
+
 main_volver_atras() {
     local entorno="${1:-}" destino="${2:-}" actual sha revision
     if ! es_entorno "$entorno" || [ -z "$destino" ] || [ $# -ne 2 ]; then
@@ -236,6 +246,9 @@ main_volver_atras() {
         # que ignora la guarda de correo: esa no se da por buena aunque /salud responda.
         bash "$RELEVO_APP" retirar-sin-guarda "$entorno" "$sha" < /dev/null \
             || detener "$entorno corre ${sha}, pero no se da por bueno: hay en marcha una imagen que ignora la guarda de correo y puede enviar. El error de arriba dice cuál."
+        # Si una vuelta atrás conmutó pero no llegó a anotarse (p. ej. porque
+        # /salud aún no respondía), se anota ahora, sin origen: ya no se conoce.
+        [ "$(ultima_en_servicio "$entorno")" = "$sha" ] || anotar_vuelta_o_avisar "$entorno" "$sha"
         echo "$entorno ya corre ${REPOSITORIO_IMAGEN_DESPLIEGUE}:${sha} y /salud responde: nada que hacer."
         exit 0
     fi
@@ -253,10 +266,13 @@ main_volver_atras() {
 
     if ! bash "$RELEVO_APP" desplegar "$entorno" "$sha" < /dev/null; then
         [ -z "${HISTORIA_RESTAURADA:-}" ] || echo "Aviso P1-M3: __EFMigrationsHistory ya tiene de nuevo las 185 migraciones previas a la compactación; una ranura que ya estaba sirviendo no las lee, y el siguiente despliegue hacia delante vuelve a transicionarlo solo." >&2
-        detener "el relevo de $entorno a ${sha} no terminó bien: sigue sirviendo la ranura de antes, salvo que el error de arriba diga que ya conmutó. Revisa los logs y decide a mano."
+        detener "el relevo de $entorno a ${sha} no terminó bien: sigue sirviendo la ranura de antes, salvo que el error de arriba diga que ya conmutó (en ese caso no queda anotado en el historial: la próxima vuelta atrás tiene que indicar el SHA de destino, no «anterior»). Revisa los logs y decide a mano."
     fi
 
-    comprobar_salud "$entorno" "$sha" || detener "$entorno arrancó ${sha} pero no está sano: no se da por buena."
+    comprobar_salud "$entorno" "$sha" \
+        || detener "$entorno arrancó ${sha} pero no está sano: no se da por buena ni se anota en el historial. Si se recupera, repite esta orden con el SHA para que quede anotada; si no, la próxima vuelta atrás tiene que indicar el SHA de destino, no «anterior»."
+
+    anotar_vuelta_o_avisar "$entorno" "$sha" "$actual"
 
     echo "VUELTA ATRÁS COMPLETADA: $entorno corre ${REPOSITORIO_IMAGEN_DESPLIEGUE}:${sha} y /salud responde."
 }
