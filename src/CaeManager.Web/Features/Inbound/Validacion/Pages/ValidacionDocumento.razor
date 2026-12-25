@@ -142,7 +142,7 @@
                     }
                     @if (!string.IsNullOrEmpty(doc.UrlDescarga))
                     {
-                        <a class="vd-descargar" href="@doc.UrlDescarga" download>@TextosValidacion["Descargar"]</a>
+                        <a class="vd-descargar" href="@doc.UrlDescarga" download @onclick="() => Servicio.AnotarDescargaPedidaAsync(doc.Id)">@TextosValidacion["Descargar"]</a>
                     }
                 </div>
                 @if (_anterior is { } anterior)
