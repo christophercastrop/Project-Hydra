@@ -162,12 +162,15 @@
                                 {
                                     @if (pendiente.Estado == EstadoRequisitoPendiente.PendienteDeValidar)
                                     {
-                                        <li data-pendiente="validacion">
+                                        <li class="porteria-pendiente-validacion" data-pendiente="validacion">
+                                            <span class="porteria-pendiente-nombre">@pendiente.Requisito</span>
+                                            @(" — ")
+                                            <span class="porteria-pendiente-estado">@Estado(EstadoRequisitoPendiente.PendienteDeValidar)</span>
                                             @if (pendiente.ConsulteACoordinacion)
                                             {
+                                                @(" — ")
                                                 <span>@ConsulteACoordinacion(c.Resultado)</span>
                                             }
-                                            <span class="porteria-pendiente-estado">@Estado(EstadoRequisitoPendiente.PendienteDeValidar)</span>
                                         </li>
                                     }
                                     else if (pendiente.ConsulteACoordinacion)

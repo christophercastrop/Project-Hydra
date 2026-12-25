@@ -377,7 +377,7 @@ public class PorteriaCentroTests : BunitContext
     [InlineData("ca-ES", true, "Pendent de validar", "Accés denegat, consulteu coordinació")]
     [InlineData("es-ES", false, "Pendiente de validar", "Acceso denegado, consulte a coordinación")]
     [InlineData("ca-ES", false, "Pendent de validar", "Accés denegat, consulteu coordinació")]
-    public async Task La_validacion_pendiente_muestra_solo_el_estado_y_mantiene_la_entrada_denegada(
+    public async Task La_validacion_pendiente_muestra_el_requisito_y_su_estado_y_mantiene_la_entrada_denegada(
         string cultura, bool consulteACoordinacion, string estado, string aviso)
     {
         var anterior = System.Globalization.CultureInfo.CurrentUICulture;
@@ -386,27 +386,49 @@ public class PorteriaCentroTests : BunitContext
             System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
             const string nombre = "Seguro de responsabilidad civil";
             var pendiente = Pendiente(nombre, EstadoRequisitoPendiente.PendienteDeValidar, new DateOnly(2026, 10, 1))
-                with
-            { ConsulteACoordinacion = consulteACoordinacion };
+                with { ConsulteACoordinacion = consulteACoordinacion };
             _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.NoAutorizado,
                 [pendiente, PendienteDeSaludConDatos]));
             var cut = await AbrirAsync();
             await LeerAsync(cut);
 
-            cut.Find("[data-pieza=porteria-resultado]").GetAttribute("data-estado").Should().Be("rojo");
+            var panel = cut.Find("[data-pieza=porteria-resultado]");
+            panel.GetAttribute("data-estado").Should().Be("rojo");
+            panel.ClassList.Should().Contain("porteria-rojo").And.NotContain("porteria-ambar");
             cut.FindAll("[data-accion=registrar-entrada]").Should().BeEmpty();
             cut.Find("[data-pieza=porteria-pendientes]").TextContent.Should().Contain(estado);
             var linea = cut.Find("[data-pendiente=validacion]");
+            linea.ClassList.Should().Contain("porteria-pendiente-validacion");
             linea.Children.Select(hijo => hijo.TextContent.Trim()).Should()
-                .Equal(consulteACoordinacion ? new[] { aviso, estado } : new[] { estado });
+                .Equal(consulteACoordinacion ? new[] { nombre, estado, aviso } : new[] { nombre, estado });
+            var texto = string.Join(" ", linea.TextContent.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            texto.Should().Be(consulteACoordinacion ? $"{nombre} — {estado} — {aviso}" : $"{nombre} — {estado}");
             cut.Find("[data-pendiente=coordinacion]").TextContent.Trim().Should().Be(aviso);
             cut.FindAll(".porteria-pendiente-fecha").Should().BeEmpty();
-            cut.Markup.Should().NotContain(nombre).And.NotContain(Salud);
+            cut.Markup.Should().NotContain(Salud);
         }
         finally
         {
             System.Globalization.CultureInfo.CurrentUICulture = anterior;
         }
+    }
+
+    [Fact]
+    public async Task La_porteria_nombra_los_dos_requisitos_en_validacion_y_solo_muestra_el_aviso_para_el_de_salud()
+    {
+        const string formacion = "Formación en trabajos en altura";
+        const string seguro = "Seguro de responsabilidad civil";
+        _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.NoAutorizado,
+            [Pendiente(formacion, EstadoRequisitoPendiente.PendienteDeValidar) with { ConsulteACoordinacion = true },
+             Pendiente(seguro, EstadoRequisitoPendiente.PendienteDeValidar) with { ConsulteACoordinacion = true },
+             PendienteDeSaludConDatos]));
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+
+        cut.FindAll("[data-pendiente=validacion] .porteria-pendiente-nombre")
+            .Select(elemento => elemento.TextContent.Trim()).Should().Equal(formacion, seguro);
+        cut.Find("[data-pendiente=coordinacion]").TextContent.Trim().Should().Be("Acceso denegado, consulte a coordinación");
+        cut.Markup.Should().NotContain(Salud);
     }
 
     [Fact]
