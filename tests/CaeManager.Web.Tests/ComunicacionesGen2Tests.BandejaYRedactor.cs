@@ -5,6 +5,7 @@ using CaeManager.Application.Comunicaciones.Commands.EnviarMensajeNuevo;
 using CaeManager.Application.Comunicaciones.Commands.MigrarConversacionACorreo;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversaciones;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerMensajesBuzonPersonal;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerRepartoAdjuntos;
 using CaeManager.Application.Empresas.Queries.ObtenerEmpresasParaSelector;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
@@ -134,6 +135,45 @@ public partial class ComunicacionesGen2Tests
         cut.WaitForAssertion(() => AsuntosVisibles(cut).Should().HaveCount(18));
         mediador.Enviados.OfType<ObtenerConversacionesQuery>().Where(q => q.TamanoPagina == 20).Skip(antes)
             .Select(q => q.Pagina).Should().Equal(2, 1, 2, 1);
+    }
+
+    [Fact]
+    public async Task Siguiente_conversacion_no_abre_la_primera_fila_si_la_pagina_siguiente_ya_no_existe()
+    {
+        var escenario = EscenarioConFilas(21);
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Asunto 20");
+        escenario.Conversaciones.RemoveAt(20);
+
+        await Boton(cut, "button", "Siguiente conversación").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => AsuntosVisibles(cut).Should().HaveCount(20));
+        TituloAbierto(cut).Should().Be("Asunto 20");
+        Boton(cut, "button", "Siguiente conversación").HasAttribute("disabled").Should().BeTrue("ya no hay ninguna detrás");
+    }
+
+    [Fact]
+    public async Task La_relectura_de_fondo_del_buzon_personal_conserva_la_lista_y_dice_si_falla()
+    {
+        var escenario = new Escenario();
+        escenario.BuzonPersonal.Add(new MensajeBuzonPersonalDto(Guid.NewGuid(), Guid.NewGuid(), "Aviso del buzón personal",
+            "plataforma@example.invalid", "<p>Aviso.</p>", DateTime.UtcNow, true, null, default));
+        var (cut, _) = Renderizar(escenario, "comunicaciones?vista=personal");
+        cut.WaitForAssertion(() => cut.FindComponents<FilaMensajeBuzonPersonal>().Should().ContainSingle());
+        var lectura = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        escenario.Interceptar = p => p is ObtenerMensajesBuzonPersonalQuery ? lectura.Task : null;
+
+        var aviso = RecibirMensajeAsync(cut, Guid.NewGuid());
+
+        cut.FindComponents<FilaMensajeBuzonPersonal>().Should().ContainSingle("la relectura está en vuelo y la lista sigue a la vista");
+        await cut.InvokeAsync(() => lectura.SetException(new InvalidOperationException("sin base de datos")));
+        await aviso;
+        cut.FindComponents<FilaMensajeBuzonPersonal>().Should().ContainSingle();
+        cut.Markup.Should().Contain("No se ha podido actualizar la lista");
+
+        escenario.Interceptar = _ => null;
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Recargar la lista").ClickAsync(new MouseEventArgs());
+        cut.Markup.Should().NotContain("No se ha podido actualizar la lista");
     }
 
     private static MensajeDetalleDto MensajeDe(DireccionMensaje direccion, int minutos, bool automatico) =>

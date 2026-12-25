@@ -869,8 +869,8 @@
 
 @code {
     // La relectura de fondo ha fallado: la lista anterior sigue a la vista, y se dice.
-    private RenderFragment AvisoListaSinActualizar => @<div class="bandeja-lista-sin-actualizar" role="status">
-        <p class="bandeja-cargando-texto">@TextosLista["ListaSinActualizar"]</p>
+    private RenderFragment AvisoListaSinActualizar => @<div class="lista-sin-actualizar" role="status">
+        <p>@TextosLista["ListaSinActualizar"]</p>
         <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="CargarListaAsync">@TextosLista["RecargarLista"]</Boton>
     </div>;
 }

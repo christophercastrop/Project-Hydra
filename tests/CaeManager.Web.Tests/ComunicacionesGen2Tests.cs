@@ -5171,7 +5171,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
         var comando = MediadorDeLaPagina.Enviados.OfType<EnviarMensajeNuevoCommand>().Should().ContainSingle().Subject;
         comando.Destinatarios.Should().Equal("contacto@example.invalid");
         comando.Asunto.Should().Be("Asunto nuevo");
-        comando.CuerpoHtml.Should().Be("Cuerpo nuevo.");
+        comando.CuerpoHtml.Should().Be("<p>Cuerpo nuevo.</p>");
         cut.FindAll(".drawer-panel").Should().BeEmpty();
     }
 

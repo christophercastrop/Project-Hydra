@@ -540,13 +540,6 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private Task RecargarSiMismaAperturaAsync(int apertura) =>
         apertura == _aperturaVigente ? CargarDetalleAsync() : Task.CompletedTask;
 
-    /// <summary>El callback lleva la apertura del momento en que se pinta, no la del momento en que el hijo lo invoca.</summary>
-    private EventCallback RecargaDeEstaApertura()
-    {
-        var apertura = _aperturaVigente;
-        return EventCallback.Factory.Create(this, () => RecargarSiMismaAperturaAsync(apertura));
-    }
-
     /// <summary>
     /// El recordatorio propuesto es de una versión de la conversación que el hilo no enseña: se vuelve a leer sin desmontar lo que se esté
     /// escribiendo. Con otra apertura, nada.
@@ -1502,7 +1495,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         return Task.CompletedTask;
     }
 
-    /// <summary>Como <see cref="RecargaDeEstaApertura"/>: lleva la apertura del momento en que se pinta el componente.</summary>
+    /// <summary>Como <see cref="RelecturaDeEstaApertura"/>: lleva la apertura del momento en que se pinta el componente.</summary>
     private EventCallback<RechazoDeAcceso> RechazoEnEstaApertura()
     {
         var apertura = _aperturaVigente;
@@ -1642,9 +1635,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
 
         if (_ciclo.IsCancellationRequested) return;
+        var consulta = ConsultaLista(_vistaLista, _canalFiltro, _pagina, TamanoPaginaBandeja);
         // Con los mismos filtros y página que lo pintado, la relectura de fondo no enseña el esqueleto ni vacía las cifras.
-        var enSitio = deFondo && !_cargandoLista && !_errorCargaLista
-            && _listaPintada == ConsultaLista(_vistaLista, _canalFiltro, _pagina, TamanoPaginaBandeja);
+        var enSitio = deFondo && !_cargandoLista && !_errorCargaLista && _listaPintada == consulta;
         var carga = ++_cargaListaVigente;
         if (!enSitio)
         {
@@ -1659,7 +1652,6 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         {
             // Los filtros de la consulta que se envía, no los de cuando vuelve: «sin filtros» es una propiedad de esta carga.
             var sinFiltrosAlPedir = !HayFiltrosActivos;
-            var consulta = ConsultaLista(_vistaLista, _canalFiltro, _pagina, TamanoPaginaBandeja);
             var resultado = await Mediator.Send(consulta, _ciclo.Token);
 
             // Guarda de carga vigente: si mientras esta consulta viajaba se
@@ -1670,7 +1662,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             // La página pedida ya no existe (se cerraron o reasignaron filas): se pide la última que sí, una sola vez.
             if (resultado.Elementos.Count == 0 && resultado.TotalElementos > 0 && _pagina > 1)
             {
-                consulta = consulta with { Pagina = (resultado.TotalElementos + TamanoPaginaBandeja - 1) / TamanoPaginaBandeja };
+                consulta = consulta with { Pagina = (resultado.TotalElementos + consulta.TamanoPagina - 1) / consulta.TamanoPagina };
                 resultado = await Mediator.Send(consulta, _ciclo.Token);
                 if (carga != _cargaListaVigente) return;
                 // La página mirada solo cambia con la respuesta en la mano: si la petición falla, sigue la que hay a la vista.
@@ -2225,12 +2217,13 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         {
             if (!await _ambitoConversacion.ConfirmarAbandonoAsync() || _ciclo.IsCancellationRequested) return;
             var vigencia = CapturarVigencia();
-            _pagina++;
+            var paginaPedida = ++_pagina;
             // Un refresco de fondo no invalida esta carga: lo que cuenta es que la lista aplicada
             // sea posterior a la petición y que el Gestor CAE no haya navegado a otra conversación
             // (ni reabierto la misma: comparar el id dejaba pasar A→B→A).
             var cargada = await RecargarListaFrescaAsync();
-            if (cargada && MismaApertura(vigencia) && _conversaciones.FirstOrDefault() is { } siguiente)
+            // Si esa página ya no existe, la carga vuelve a una anterior: su primera fila no es la siguiente conversación.
+            if (cargada && _pagina == paginaPedida && MismaApertura(vigencia) && _conversaciones.FirstOrDefault() is { } siguiente)
                 await SeleccionarConversacionAsync(siguiente.Id);
         }
     }
