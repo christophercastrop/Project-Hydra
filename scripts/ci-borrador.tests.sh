@@ -9,8 +9,10 @@
 set -uo pipefail
 
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CI="$(tr -d '\r' < "${CI_YML:-$RAIZ/.github/workflows/ci.yml}")"
-SEG="$(tr -d '\r' < "${SEGURIDAD_YML:-$RAIZ/.github/workflows/seguridad-codigo.yml}")"
+# No se llaman CI ni SEG a secas: GitHub Actions exporta CI=true, y asignar el texto a
+# una variable exportada lo mete en el entorno de cada orden («Argument list too long»).
+TEXTO_CI="$(tr -d '\r' < "${CI_YML:-$RAIZ/.github/workflows/ci.yml}")"
+TEXTO_SEG="$(tr -d '\r' < "${SEGURIDAD_YML:-$RAIZ/.github/workflows/seguridad-codigo.yml}")"
 PRUEBAS=0
 FALLOS=0
 igual() {
@@ -23,7 +25,7 @@ job() { awk -v id="  $2:" '$0 == id {d=1; print; next} d && /^  [a-z0-9-]+:$/ {e
 cuenta() { grep -cE -- "$2" <<< "$1" || true; }
 literal() { grep -cF -- "$2" <<< "$1" || true; }
 
-for par in "ci.yml|$CI" "seguridad-codigo.yml|$SEG"; do
+for par in "ci.yml|$TEXTO_CI" "seguridad-codigo.yml|$TEXTO_SEG"; do
   nombre="${par%%|*}"; texto="${par#*|}"
   igual "$nombre corre al salir de borrador y conserva los tipos de por defecto" 1 "$(grep -cxF '    types: [opened, synchronize, reopened, ready_for_review]' <<< "$texto" || true)"
   igual "$nombre cancela el run anterior de la misma PR (el de borrador no sobrevive al de lista)" 1 "$(grep -cxF "  cancel-in-progress: \${{ github.event_name == 'pull_request' }}" <<< "$texto" || true)"
@@ -31,21 +33,21 @@ done
 
 echo "=== Lo caro no corre en borrador ==="
 for id in compilacion-compartida compilacion-y-unitarios formato; do
-  igual "$id no corre en borrador" 1 "$(cuenta "$(job "$CI" "$id")" '^    if: .*github\.event\.pull_request\.draft != true')"
+  igual "$id no corre en borrador" 1 "$(cuenta "$(job "$TEXTO_CI" "$id")" '^    if: .*github\.event\.pull_request\.draft != true')"
 done
 for id in tests-integracion e2e-bloques load-test; do
-  igual "$id exige la compilación compartida en verde" 1 "$(cuenta "$(job "$CI" "$id")" "^    if: \\$\\{\\{ !cancelled\\(\\) && needs\\.compilacion-compartida\\.result == 'success' && ")"
+  igual "$id exige la compilación compartida en verde" 1 "$(cuenta "$(job "$TEXTO_CI" "$id")" "^    if: \\$\\{\\{ !cancelled\\(\\) && needs\\.compilacion-compartida\\.result == 'success' && ")"
 done
-igual "la matriz de CodeQL no corre en borrador" 1 "$(grep -cxF '      github.event.pull_request.draft != true &&' <<< "$(job "$SEG" codeql)" || true)"
+igual "la matriz de CodeQL no corre en borrador" 1 "$(grep -cxF '      github.event.pull_request.draft != true &&' <<< "$(job "$TEXTO_SEG" codeql)" || true)"
 for id in sbom zap-baseline; do
-  igual "$id no corre en borrador" 1 "$(grep -cxF "    if: github.event_name != 'merge_group' && github.event.pull_request.draft != true" <<< "$(job "$SEG" "$id")" || true)"
+  igual "$id no corre en borrador" 1 "$(grep -cxF "    if: github.event_name != 'merge_group' && github.event.pull_request.draft != true" <<< "$(job "$TEXTO_SEG" "$id")" || true)"
 done
 
 echo "=== Los obligatorios que no corren salen en rojo, no saltados ==="
 # rojo_en_borrador ID PASOS_ANTES: el paso rojo, entero, y cuántos pasos van delante
 rojo_en_borrador() {
   local texto paso antes
-  texto="$(job "$CI" "$1")"
+  texto="$(job "$TEXTO_CI" "$1")"
   paso="$(grep -xFA4 -- '      - name: En borrador no se prueba (rojo a propósito)' <<< "$texto" || true)"
   igual "$1: el paso corre solo en borrador" 1 "$(grep -cxF '        if: github.event.pull_request.draft == true' <<< "$paso" || true)"
   igual "$1: el paso termina en error" "          exit 1" "$(sed -n '5p' <<< "$paso")"
@@ -56,17 +58,17 @@ rojo_en_borrador() {
 rojo_en_borrador docker-build 0
 rojo_en_borrador deploy-script-tests 0
 rojo_en_borrador migraciones-pendientes 2
-igual "«Build, format y tests» recibe si la PR es un borrador" 1 "$(grep -cxF '          BORRADOR: ${{ github.event.pull_request.draft == true }}' <<< "$(job "$CI" build-and-test)" || true)"
-igual "«Tests E2E (Playwright)» recibe si la PR es un borrador" 1 "$(grep -cxF '          BORRADOR: ${{ github.event.pull_request.draft == true }}' <<< "$(job "$CI" e2e-tests)" || true)"
-igual "«CodeQL (resultado)» recibe si la PR es un borrador" 1 "$(grep -cxF '          BORRADOR: ${{ github.event.pull_request.draft == true }}' <<< "$(job "$SEG" codeql-resultado)" || true)"
+igual "«Build, format y tests» recibe si la PR es un borrador" 1 "$(grep -cxF '          BORRADOR: ${{ github.event.pull_request.draft == true }}' <<< "$(job "$TEXTO_CI" build-and-test)" || true)"
+igual "«Tests E2E (Playwright)» recibe si la PR es un borrador" 1 "$(grep -cxF '          BORRADOR: ${{ github.event.pull_request.draft == true }}' <<< "$(job "$TEXTO_CI" e2e-tests)" || true)"
+igual "«CodeQL (resultado)» recibe si la PR es un borrador" 1 "$(grep -cxF '          BORRADOR: ${{ github.event.pull_request.draft == true }}' <<< "$(job "$TEXTO_SEG" codeql-resultado)" || true)"
 
 # Leen la cobertura, que en borrador no existe: sin la condición, cada push a un
 # borrador deja anotaciones de error que no dicen nada. Solo ellos la llevan: en un
 # paso que decide el resultado, taparía el rojo.
 for paso in "Informe de cobertura" "Informe de cobertura por capas y por zona de riesgo (REC-210)" "Publicar el informe de cobertura por capas"; do
-  igual "«$paso» no corre en borrador" "        if: always() && github.event.pull_request.draft != true" "$(grep -xFA1 -- "      - name: $paso" <<< "$(job "$CI" build-and-test)" | sed -n '2p')"
+  igual "«$paso» no corre en borrador" "        if: always() && github.event.pull_request.draft != true" "$(grep -xFA1 -- "      - name: $paso" <<< "$(job "$TEXTO_CI" build-and-test)" | sed -n '2p')"
 done
-igual "«Build, format y tests» no salta ningún otro paso en borrador" 3 "$(literal "$(job "$CI" build-and-test)" 'pull_request.draft != true')"
+igual "«Build, format y tests» no salta ningún otro paso en borrador" 3 "$(literal "$(job "$TEXTO_CI" build-and-test)" 'pull_request.draft != true')"
 
 echo "=== Ningún obligatorio puede saltarse ==="
 # Los ocho de la regla de main (2026-12-24). Si uno pasa a tener `if:` o `needs:`
@@ -82,20 +84,20 @@ obligatorio() {
     igual "$2 no salta ningún paso en borrador" 0 "$(literal "$texto" 'pull_request.draft != true')"
   fi
 }
-obligatorio "$CI" build-and-test "Build, format y tests" siempre
-obligatorio "$CI" migraciones-pendientes "Detectar migraciones EF olvidadas" libre
-obligatorio "$CI" docker-build "Build de la imagen de despliegue" libre
-obligatorio "$CI" gitleaks "Escaneo de secretos (gitleaks)" libre
-obligatorio "$CI" deploy-script-tests "Prueba de mutación — SHA determinista en el despliegue" libre
-obligatorio "$CI" licencias-dependencias "Licencias de dependencias" libre
-obligatorio "$CI" paquetes-vulnerables "Paquetes NuGet vulnerables" libre
-obligatorio "$SEG" codeql-resultado "CodeQL (resultado)" siempre
+obligatorio "$TEXTO_CI" build-and-test "Build, format y tests" siempre
+obligatorio "$TEXTO_CI" migraciones-pendientes "Detectar migraciones EF olvidadas" libre
+obligatorio "$TEXTO_CI" docker-build "Build de la imagen de despliegue" libre
+obligatorio "$TEXTO_CI" gitleaks "Escaneo de secretos (gitleaks)" libre
+obligatorio "$TEXTO_CI" deploy-script-tests "Prueba de mutación — SHA determinista en el despliegue" libre
+obligatorio "$TEXTO_CI" licencias-dependencias "Licencias de dependencias" libre
+obligatorio "$TEXTO_CI" paquetes-vulnerables "Paquetes NuGet vulnerables" libre
+obligatorio "$TEXTO_SEG" codeql-resultado "CodeQL (resultado)" siempre
 
 echo "=== Fuera de una PR en borrador, nada cambia ==="
 # En un push `github.event.pull_request` no existe: la expresión vale null, y
 # null no es igual a `true`, así que todo corre. Se fija una sola forma de
 # escribirla para que la regla se compruebe de un vistazo.
-for par in "ci.yml|$CI" "seguridad-codigo.yml|$SEG"; do
+for par in "ci.yml|$TEXTO_CI" "seguridad-codigo.yml|$TEXTO_SEG"; do
   usos="$(grep -vE '^ *#' <<< "${par#*|}" | grep -F 'pull_request.draft' || true)"
   igual "${par%%|*}: toda condición de borrador compara con true" 0 "$(grep -cvE 'github\.event\.pull_request\.draft (==|!=) true' <<< "$usos" || true)"
 done
