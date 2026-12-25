@@ -179,15 +179,21 @@ public partial class IncidenciasGen2Tests
     public async Task La_vista_recordada_se_guarda_con_los_tres()
     {
         var mediador = ConCentros();
+        var reloj = new VistaRecordadaDeListadoTests.RelojManual();
+        Services.AddSingleton<TimeProvider>(reloj);
         var cut = RenderizarEn(mediador, "incidencias");
 
         await ElegirEnLaPastilla(cut, "Tipo", "Accidente");
         await ElegirEnLaPastilla(cut, "Gravedad", "Grave");
         await ElegirEnLaPastilla(cut, "Centro", "Nave Norte (Cliente Uno — Empresa Uno)");
 
-        cut.WaitForAssertion(() => mediador.Peticiones.OfType<GuardarVistaRecordadaCommand>().Last().ValoresJson
-            .Should().Contain("\"tipo\":\"Accidente\"").And.Contain("\"gravedad\":\"Grave\"")
-            .And.Contain($"\"centro\":\"{CentroNorte}\""), TimeSpan.FromSeconds(10));
+        // Escribir la vista no repinta nada: WaitForAssertion, que solo repite al repintar, no llegaría a verla.
+        reloj.Avanzar(VistaRecordadaDeListado.Rebote);
+        await cut.InvokeAsync(() => { });
+
+        mediador.Peticiones.OfType<GuardarVistaRecordadaCommand>().Should().ContainSingle("una escritura por ráfaga")
+            .Which.ValoresJson.Should().Contain("\"tipo\":\"Accidente\"").And.Contain("\"gravedad\":\"Grave\"")
+            .And.Contain($"\"centro\":\"{CentroNorte}\"");
     }
 
     [Fact]
