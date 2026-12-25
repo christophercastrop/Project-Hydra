@@ -445,7 +445,7 @@
     <value>Marca almenys un treballador que entra.</value>
   </data>
   <data name="AyudaNotificadaSoloMarca" xml:space="preserve">
-    <value>Només marca la visita com a avisada a l'empresa titular; no envia cap avís.</value>
+    <value>Només marca la visita com a avisada al titular del Centre; no envia cap avís.</value>
   </data>
   <data name="OrigenManual" xml:space="preserve">
     <value>Manual</value>

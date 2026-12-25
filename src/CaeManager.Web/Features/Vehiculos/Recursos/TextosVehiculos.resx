@@ -380,7 +380,7 @@
     <value>Ficha del vehículo guardada.</value>
   </data>
   <data name="FichaErrorGuardar" xml:space="preserve">
-    <value>No pudimos guardar la ficha del vehículo.</value>
+    <value>No pudimos guardar la ficha del vehículo. Vuelve a intentarlo.</value>
   </data>
   <data name="ListaColumnaEmpresa" xml:space="preserve"><value>Empresa</value></data>
   <data name="ListaColumnaDocumentacion" xml:space="preserve"><value>Documentación</value></data>

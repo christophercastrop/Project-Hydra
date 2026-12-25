@@ -187,7 +187,7 @@ public class VistaRecordadaTests
         var validador = new GuardarVistaRecordadaCommandValidator();
 
         PantallasConVistaRecordada.Admitidas.Should().BeEquivalentTo(
-            "Trabajadores", "Empresas", "Clientes", "Documentos", "Centros", "Subcontratas", "Vehiculos", "Proyectos", "Visitas", "Gestiones", "Incidencias", "Usuarios", "Delegaciones", "Plantillas");
+            "Trabajadores", "Empresas", "Clientes", "Documentos", "Centros", "Subcontratas", "Vehiculos", "Proyectos", "Visitas", "Gestiones", "Incidencias", "Usuarios", "Delegaciones", "Plantillas", "GestionesAutomaticas");
         foreach (var pantalla in PantallasConVistaRecordada.Admitidas)
             validador.Validate(new GuardarVistaRecordadaCommand(pantalla, "{}")).IsValid.Should().BeTrue(pantalla);
 

@@ -15,6 +15,9 @@
   <data name="TituloPagina" xml:space="preserve">
     <value>Gestiones</value>
   </data>
+  <data name="EnlaceGestionesAutomaticas" xml:space="preserve">
+    <value>Ver Gestiones automáticas</value>
+  </data>
   <data name="Kicker" xml:space="preserve">
     <value>Operación</value>
   </data>
@@ -202,9 +205,6 @@
   </data>
   <data name="AutoAriaMigas" xml:space="preserve">
     <value>Migas de pan</value>
-  </data>
-  <data name="AutoCargando" xml:space="preserve">
-    <value>Cargando</value>
   </data>
   <data name="AutoColumnaAcciones" xml:space="preserve">
     <value>Acciones</value>
@@ -694,5 +694,44 @@
   </data>
   <data name="GpAtajoValidado" xml:space="preserve">
     <value>Validado</value>
+  </data>
+  <data name="AutoFiltrarPlaceholder" xml:space="preserve">
+    <value>Filtrar esta pantalla: documento, persona, empresa o plataforma</value>
+  </data>
+  <data name="AutoEmpresaSinGestiones" xml:space="preserve">
+    <value>Sin Gestiones</value>
+  </data>
+  <data name="AutoFiltroEmpresa" xml:space="preserve">
+    <value>Empresa gestionada</value>
+  </data>
+  <data name="AutoFiltroPlataforma" xml:space="preserve">
+    <value>Plataforma</value>
+  </data>
+  <data name="AutoFiltroTodos" xml:space="preserve">
+    <value>Todos</value>
+  </data>
+  <data name="AutoFiltroTodas" xml:space="preserve">
+    <value>Todas</value>
+  </data>
+  <data name="AutoChipFiltro" xml:space="preserve">
+    <value>{0}: {1}</value>
+  </data>
+  <data name="AutoQuitarFiltro" xml:space="preserve">
+    <value>Quitar filtro: {0}</value>
+  </data>
+  <data name="AutoVacioFiltrosTitulo" xml:space="preserve">
+    <value>Ninguna Gestión con estos filtros</value>
+  </data>
+  <data name="AutoVacioFiltrosDescripcion" xml:space="preserve">
+    <value>Cambia o quita los filtros para ver las demás Gestiones.</value>
+  </data>
+  <data name="AutoVacioTodasDescripcion" xml:space="preserve">
+    <value>No hay Gestiones automáticas en tu cartera.</value>
+  </data>
+  <data name="AutoNoConsta" xml:space="preserve">
+    <value>No consta</value>
+  </data>
+  <data name="AutoCargando" xml:space="preserve">
+    <value>Cargando</value>
   </data>
 </root>
