@@ -122,6 +122,37 @@ public class RolEfectivoEnDelegacionTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// Soporte TALVEG entra siempre en solo lectura: lo decide el propósito de la delegación en el momento de uso. La
+    /// fila de otra persona, guardada con otro rol, no cambia lo que esa persona puede hacer con la ventana abierta.
+    /// </summary>
+    [Theory]
+    [InlineData("GestorCae")]
+    [InlineData("CoordinadorCae")]
+    [InlineData("Consulta")]
+    public async Task Una_delegacion_de_Soporte_da_solo_lectura_diga_lo_que_diga_la_fila(string rolGuardado)
+    {
+        var otraPersona = Guid.NewGuid();
+        var propietario = Guid.NewGuid();
+        await using (var preparacion = CrearContexto())
+        {
+            var ahora = DateTime.UtcNow;
+            var soporte = DelegacionTenant.ParaSoporte(_consultora, propietario);
+            soporte.ActivarParaSoporte("Incidencia de prueba", ahora.AddHours(1), ahora);
+            preparacion.DelegacionesTenant.Add(soporte);
+            preparacion.AsignacionesOperadorDelegadoConRevocadas.AddRange(
+                new AsignacionOperadorDelegado(soporte.Id, _usuario, "Consulta"),
+                new AsignacionOperadorDelegado(soporte.Id, otraPersona, rolGuardado));
+            await preparacion.SaveChangesAsync();
+        }
+
+        await using var contexto = CrearContexto();
+        var servicio = CrearServicio(contexto, tenantSeleccionado: propietario, usuarioId: otraPersona);
+
+        (await servicio.ObtenerRolEfectivoAsync()).Should().Be("Consulta");
+        (await servicio.ObtenerRolDeAsignacionHeredadaAsync()).Should().Be("Consulta", "el alcance se decide con el mismo rol");
+    }
+
+    /// <summary>
     /// Por la vía de Operación (token de operación) el rol guardado en la cartera
     /// ya no decide (decisión Chris 2026-10-20): rige el perfil de la sesión en el
     /// Tenant de origen —aquí Administrador—, porque la siembra tiene una Asignación

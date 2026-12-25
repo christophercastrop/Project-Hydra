@@ -5,7 +5,7 @@ namespace CaeManager.Web.Tests;
 
 /// <summary>
 /// Requerimientos y carnés (Empresa contratista) y los listados de Empresas contratistas y de Centros en huecos estrechos: cada fila se recoloca como
-/// una ficha con la acción en la primera línea, para que «Subir documento» y el botón de la ficha no queden fuera. bUnit no aplica
+/// una ficha con la acción en la primera línea, para que «Gestionar» y el botón de la ficha no queden fuera. bUnit no aplica
 /// CSS: estos tests leen el fichero y fijan las reglas; cómo las pinta un navegador no lo comprueban.
 /// </summary>
 public class ListasInboundEnMovilCssTests

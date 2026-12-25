@@ -118,6 +118,9 @@ public sealed class SubidaDocumentoTenantTecConBackend(
                 await DescartarHuerfanoAsync(archivoUrl, solicitud.RequerimientoId);
             registro.LogWarning("La subida al requerimiento {RequerimientoId} no se ha guardado: {Codigo}.",
                 solicitud.RequerimientoId, resultado.Error.Codigo);
+            if (resultado.Error.Equals(SubirDocumentoRequerimientoTecErrores.EmisionDaDocumentoVencido))
+                return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: textos["SbEmisionDaVencido"], EnFechaEmision: true);
+
             // El motivo del servidor llega a la pantalla (D1 pide un error claro); ninguno identifica a un Gestor CAE (P-4).
             return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: resultado.Error.Mensaje,
                 ListaObsoleta: resultado.Error.Equals(SubirDocumentoRequerimientoTecErrores.OriginalCambiado)

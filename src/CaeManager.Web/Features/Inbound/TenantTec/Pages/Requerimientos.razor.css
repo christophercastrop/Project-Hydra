@@ -23,13 +23,9 @@
     color: var(--color-danger-700);
 }
 
-/* EstadoFila recorta el motivo a una línea; aquí el de rechazo es lo que hay que corregir y se lee entero. */
-.req-tabla ::deep .estado-fila-motivo {
-    white-space: normal;
-}
-
-.req-linea {
-    display: block;
+.req-filtro-cliente {
+    width: 240px;
+    max-width: 100%;
 }
 
 .req-accion {
@@ -37,7 +33,7 @@
     white-space: nowrap;
 }
 
-/* Entre el móvil y el escritorio las seis columnas piden unos píxeles más de los que hay y «Subir documento» se cortaba:
+/* Entre el móvil y el escritorio las seis columnas piden unos píxeles más de los que hay y «Gestionar» se cortaba:
    basta con estrechar el aire lateral de las celdas. */
 @media (min-width: 768px) and (max-width: 1199px) {
     .req-tabla th,
@@ -106,6 +102,18 @@
 
     .req-tabla tbody tr:hover td {
         background-color: transparent;
+    }
+
+    /* Sin cabecera a la vista, cada dato dice de qué es. */
+    .req-tabla tbody td[data-etiqueta]::before {
+        content: attr(data-etiqueta);
+        display: block;
+        font-size: 13px;
+        color: var(--color-text-muted);
+    }
+
+    .req-filtro-cliente {
+        width: 100%;
     }
 }
 

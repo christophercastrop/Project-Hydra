@@ -64,6 +64,10 @@ namespace CaeManager.Application.Comunicaciones.Queries.ObtenerConversaciones;
 /// «Propuesto» del hilo). Se suma con AND a <see cref="ConversacionesVisibles.FiltrarAsync"/>, así que respeta la cartera y la regla de buzón y
 /// nunca amplía lo que se ve; una propuesta de una conversación fuera de alcance no cuenta ni en la lista ni en el recuento. Con este filtro,
 /// cada fila trae además <see cref="ConversacionListaDto.RecordatorioPropuesto"/> y a quién saldría el recordatorio.
+///
+/// <see cref="SoloRecuento"/> es para las cifras de los chips de canal y del selector de vistas: aplica la misma visibilidad y los mismos
+/// filtros, devuelve el total y deja <c>Elementos</c> vacío, sin leer los datos de las filas (con <see cref="SoloFueraDeSla"/>, el propio
+/// filtro sigue leyendo las conversaciones vivas y sus mensajes para calcular los plazos).
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]
 public record ObtenerConversacionesQuery(
@@ -82,7 +86,8 @@ public record ObtenerConversacionesQuery(
     bool SoloFueraDeSla = false,
     GrupoEstadoConversacion? GrupoEstado = null,
     Guid? ConexionIntegracionId = null,
-    bool SoloConRecordatorioPropuesto = false)
+    bool SoloConRecordatorioPropuesto = false,
+    bool SoloRecuento = false)
     : IRequest<ResultadoPaginado<ConversacionListaDto>>;
 
 public record ConversacionListaDto(
@@ -317,8 +322,8 @@ public class ObtenerConversacionesQueryHandler(
             consulta = consulta.Where(c => vencidas.Contains(c.Id));
         }
         var total = await consulta.CountAsync(cancellationToken);
-        if (total == 0)
-            return new ResultadoPaginado<ConversacionListaDto>([], 0, request.Pagina, request.TamanoPagina);
+        if (total == 0 || request.SoloRecuento)
+            return new ResultadoPaginado<ConversacionListaDto>([], total, request.Pagina, request.TamanoPagina);
 
         // Conversacion.ClienteId es un Empresa.Id desde F3b (AsignarClienteConversacionCommand
         // resuelve el Cliente vía IEmpresaRepository): "Cliente" es una Empresa contraparte.

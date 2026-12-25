@@ -53,7 +53,7 @@ public class GeneracionPoliticaExtensionBajoRolRuntimeTests : IAsyncLifetime
         {
             using var _ = AmbitoTenantExplicito.Establecer(tenant);
             var parametros = new ParametroSistema(30, 15);
-            parametros.ActualizarSeguridadAcceso(60, exigeSegundoFactorTodosLosPerfiles: false);
+            parametros.ActualizarSeguridadAcceso(20, exigeSegundoFactorTodosLosPerfiles: false);
             propietario.ParametrosSistema.Add(parametros);
             await propietario.SaveChangesAsync();
         }
@@ -68,10 +68,28 @@ public class GeneracionPoliticaExtensionBajoRolRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task El_lector_de_produccion_lee_como_runtime_la_politica_del_Tenant_propietario()
     {
-        (await LeerAsync(_tenantA)).Should().Be(new PoliticaExtensionVigente(0, 60));
-        (await LeerAsync(_tenantB)).Should().Be(new PoliticaExtensionVigente(7, 60),
+        (await LeerAsync(_tenantA)).Should().Be(new PoliticaExtensionVigente(0, 20));
+        (await LeerAsync(_tenantB)).Should().Be(new PoliticaExtensionVigente(7, 20),
             "cada Tenant propietario lee su propia fila, no la primera visible");
         (await LeerAsync(_sinAjustes)).Should().BeNull("sin fila visible no hay generación que valga: fallo cerrado");
+    }
+
+    /// <summary>
+    /// Una fila guardada con un máximo anterior se lee con el máximo vigente, sin reescribirla. Guardar después un plazo
+    /// admitido compara con lo guardado y sube la generación.
+    /// </summary>
+    [Fact]
+    public async Task Un_plazo_guardado_por_encima_del_maximo_se_lee_como_el_maximo()
+    {
+        using (var ambito = _arnes.Servicios.CreateScope())
+        using (AmbitoTenantExplicito.Establecer(_tenantA))
+            (await ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>().ParametrosSistema
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.MinutosInactividadSesion, 480))).Should().Be(1);
+
+        (await LeerAsync(_tenantA)).Should().Be(new PoliticaExtensionVigente(0, 30));
+
+        await CambiarPlazoAsync(_tenantA, 30);
+        (await LeerAsync(_tenantA)).Should().Be(new PoliticaExtensionVigente(1, 30));
     }
 
     [Fact]
@@ -98,14 +116,14 @@ public class GeneracionPoliticaExtensionBajoRolRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Acortar_el_plazo_sube_la_generacion_en_la_base_y_ampliarlo_no()
     {
-        await CambiarPlazoAsync(_tenantA, 90);
-        (await LeerAsync(_tenantA)).Should().Be(new PoliticaExtensionVigente(0, 90), "ampliar el plazo no la sube");
-        await CambiarPlazoAsync(_tenantA, 90);
+        await CambiarPlazoAsync(_tenantA, 25);
+        (await LeerAsync(_tenantA)).Should().Be(new PoliticaExtensionVigente(0, 25), "ampliar el plazo no la sube");
+        await CambiarPlazoAsync(_tenantA, 25);
         (await LeerAsync(_tenantA))!.Generacion.Should().Be(0, "dejarlo igual no la sube");
 
+        await CambiarPlazoAsync(_tenantA, 10);
+        (await LeerAsync(_tenantA)).Should().Be(new PoliticaExtensionVigente(1, 10), "acortarlo la sube");
         await CambiarPlazoAsync(_tenantA, 30);
-        (await LeerAsync(_tenantA)).Should().Be(new PoliticaExtensionVigente(1, 30), "acortarlo la sube");
-        await CambiarPlazoAsync(_tenantA, 480);
         (await LeerAsync(_tenantA))!.Generacion.Should().Be(1, "volver a ampliarlo no la baja");
 
         (await LeerAsync(_tenantB))!.Generacion.Should().Be(7, "la del otro Tenant propietario no se mueve");
@@ -127,7 +145,7 @@ public class GeneracionPoliticaExtensionBajoRolRuntimeTests : IAsyncLifetime
             copia = await new ParametroSistemaRepository(contexto).ObtenerAsync();
         copia.GeneracionPoliticaExtension.Should().Be(0);
 
-        await CambiarPlazoAsync(_tenantA, 30);
+        await CambiarPlazoAsync(_tenantA, 10);
         (await LeerAsync(_tenantA))!.Generacion.Should().Be(1);
 
         using (AmbitoTenantExplicito.Establecer(_tenantA))
@@ -145,15 +163,15 @@ public class GeneracionPoliticaExtensionBajoRolRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Dos cambios del plazo a la vez, partiendo de 60: el segundo espera el bloqueo de fila del primero, compara con el
+    /// Dos cambios del plazo a la vez, partiendo de 20: el segundo espera el bloqueo de fila del primero, compara con el
     /// plazo que este confirma y suma sobre su generación. Dos acortamientos suben dos (con la suma en memoria de antes,
     /// los dos habrían escrito la misma). Una ampliación también bloquea la fila: el cambio que llega detrás acorta
-    /// respecto de lo que ella confirma y sube; si la sentencia solo bloqueara al acortar, compararía con el 60 de
-    /// antes, no subiría nada y el plazo bajaría de 480 a 100 con los tokens emitidos a 480 vivos.
+    /// respecto de lo que ella confirma y sube; si la sentencia solo bloqueara al acortar, compararía con el 20 de
+    /// antes, no subiría nada y el plazo bajaría de 30 a 25 con los tokens emitidos a 30 vivos.
     /// </summary>
     [Theory]
-    [InlineData(30, 20, 2)]
-    [InlineData(480, 100, 1)]
+    [InlineData(10, 5, 2)]
+    [InlineData(30, 25, 1)]
     public async Task Dos_cambios_del_plazo_a_la_vez_no_pierden_ninguna_subida(int primerPlazo, int segundoPlazo, int generacionFinal)
     {
         var bloqueada = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

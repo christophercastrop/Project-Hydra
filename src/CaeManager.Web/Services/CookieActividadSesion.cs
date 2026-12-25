@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using CaeManager.Domain.Configuracion;
 using CaeManager.Infrastructure.Identity;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
@@ -42,8 +43,9 @@ internal sealed class CookieActividadSesion(CookieAuthenticationOptions opciones
         if (contexto.HttpContext.Items[MarcaLeida] is not Marca marca || marca.Sid != sid)
             return null;
 
-        // La última señal también pudo recoger un cambio del plazo del Tenant.
-        if (marca.Momento > contexto.Properties.IssuedUtc)
+        // La última señal también pudo recoger un cambio del plazo del Tenant. Un plazo que hoy no
+        // sería válido no se aplica: rige el del principal.
+        if (marca.Momento > contexto.Properties.IssuedUtc && ParametroSistema.MinutosInactividadSesionValidos(marca.Minutos))
             plazo = TimeSpan.FromMinutes(marca.Minutos);
         return marca.Momento;
     }

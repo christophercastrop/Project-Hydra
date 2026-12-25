@@ -36,6 +36,11 @@ public class AsignacionOperadorDelegadoRepositorioFalso : IAsignacionOperadorDel
         Task.FromResult(Asignaciones.FirstOrDefault(
             a => a.DelegacionTenantId == delegacionTenantId && a.UsuarioId == usuarioId));
 
+    public Task<IReadOnlyList<AsignacionOperadorDelegado>> ObtenerVivasDelAccesoAsync(
+        Guid delegacionTenantId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<AsignacionOperadorDelegado>>(
+            [.. Asignaciones.Where(a => a.DelegacionTenantId == delegacionTenantId && !a.EstaRevocada)]);
+
     public void Agregar(AsignacionOperadorDelegado asignacion) => Asignaciones.Add(asignacion);
 
     public void Eliminar(AsignacionOperadorDelegado asignacion) => Asignaciones.Remove(asignacion);

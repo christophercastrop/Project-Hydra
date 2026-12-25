@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.TieneContratoAccesoVinculado;
+using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Web.Components.Layout;
 using MediatR;
 
@@ -17,15 +18,19 @@ namespace CaeManager.Web.Features.Inbound;
 /// </summary>
 public sealed class EsTenantTecPorContratoVinculado(IMediator mediador) : IEsTenantTecInbound
 {
-    public async Task<bool> EsAsync(CancellationToken cancellationToken = default)
+    public async Task<bool> EsAsync(CancellationToken cancellationToken = default) =>
+        await ComprobarAsync(cancellationToken) == true;
+
+    public async Task<bool?> ComprobarAsync(CancellationToken cancellationToken = default)
     {
         try
         {
             return await mediador.Send(new TieneContratoAccesoVinculadoQuery(), cancellationToken);
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            return false;
+            // Una denegación es un «no»; cualquier otro fallo deja la pregunta sin responder.
+            return ex is ActoExcluidoDelEncargoException or UnauthorizedAccessException ? false : null;
         }
     }
 }

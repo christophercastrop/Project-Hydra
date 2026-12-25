@@ -25,7 +25,8 @@ public class AccesosDelDestinoTests
         sql.Should().Contain("\"AsignacionesOperadorDelegado\"").And.Contain("\"AspNetUserRoles\"");
         sql.Trim().TrimEnd(';').Should().NotContain(";", "dos sentencias volverían a abrir la ventana de la revocación");
         var unionDelPerfil = sql.IndexOf("\"AspNetUserRoles\"", StringComparison.Ordinal);
-        sql[unionDelPerfil..].Should().Contain("\"Proposito\" <> 'Soporte'", "el perfil se proyecta solo en la fila que no es de Soporte");
+        // «OR» sigue a la condición en AsignacionesHeredadasQueRigen, que decide qué filas cuentan y no el perfil.
+        sql[unionDelPerfil..].Should().MatchRegex("\"Proposito\" <> 'Soporte'(?! OR)", "el perfil se proyecta solo en la fila que no es de Soporte");
     }
 
     private static CaeManagerDbContext CrearContextoSinConexion()

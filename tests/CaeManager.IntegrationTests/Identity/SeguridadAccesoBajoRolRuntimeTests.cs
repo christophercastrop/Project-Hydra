@@ -39,7 +39,7 @@ public class SeguridadAccesoBajoRolRuntimeTests
             .GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>()
             .CreateAsync(cuenta);
 
-        principal.FindFirst(TenantClaimsPrincipalFactory.TipoClaimMinutosInactividad)?.Value.Should().Be("45");
+        principal.FindFirst(TenantClaimsPrincipalFactory.TipoClaimMinutosInactividad)?.Value.Should().Be("20");
         principal.FindFirst(TenantClaimsPrincipalFactory.TipoClaimActivacionPendiente)?.Value
             .Should().Be(TenantClaimsPrincipalFactory.ActivacionPendienteDosFactores);
     }
@@ -59,7 +59,7 @@ public class SeguridadAccesoBajoRolRuntimeTests
 
         using var _ = AmbitoTenantExplicito.Establecer(tenant.Id);
         var parametros = new ParametroSistema(30, 15);
-        parametros.ActualizarSeguridadAcceso(45, exigeSegundoFactorTodosLosPerfiles: true);
+        parametros.ActualizarSeguridadAcceso(20, exigeSegundoFactorTodosLosPerfiles: true);
         propietario.ParametrosSistema.Add(parametros);
 
         var correo = $"{Guid.NewGuid():N}@seguridad.local";

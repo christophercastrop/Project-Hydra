@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Operaciones;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants;
+using CaeManager.Application.Tenants.Commands.AbrirAccesoSoporte;
 using CaeManager.Domain.Tenants;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -63,7 +64,8 @@ public record DelegacionDto(
     // OperacionDelTenantEntero: hay hoy una Asignación de Operación vigente del Tenant entero
     // del Operador CAE externo sobre el Tenant beneficiario (TenantsBeneficiariosAutorizados.
     // OperacionesDelTenantEnteroDeLaOrganizacion). Solo entonces el perfil de origen es el rol
-    // que se ejerce; si no, la pantalla enseña el rol guardado (TenantsBeneficiariosAutorizados.RolEjercidoEnTenantBeneficiario).
+    // que se ejerce; si no, la pantalla enseña el rol guardado, y en Soporte TALVEG siempre el de solo lectura
+    // (TenantsBeneficiariosAutorizados.RolEjercidoEnTenantBeneficiario).
     // Etiqueta, no autoridad: ninguna puerta lo lee.
 
     /// <summary>
@@ -171,9 +173,16 @@ public class ObtenerDelegacionesQueryHandler(
 
         var delegacionIds = delegaciones.Select(d => d.Id).ToList();
 
-        var operadores = await dbContext.AsignacionesOperadorDelegado
-            .Where(a => delegacionIds.Contains(a.DelegacionTenantId))
-            .Select(a => new { a.DelegacionTenantId, a.Id, a.UsuarioId, a.Rol })
+        // Las mismas filas que cuentan para el acceso y para /usuarios: en Soporte TALVEG, solo la de la última ventana.
+        var operadores = await TenantsBeneficiariosAutorizados.AsignacionesHeredadasQueRigen(dbContext)
+            .Where(f => delegacionIds.Contains(f.Concesion.Id))
+            .Select(f => new
+            {
+                DelegacionTenantId = f.Concesion.Id,
+                f.Asignacion.Id,
+                f.Asignacion.UsuarioId,
+                Rol = f.Concesion.Proposito == PropositoDelegacion.Soporte ? RolesSoporte.SoloLectura : f.Asignacion.Rol
+            })
             .ToListAsync(cancellationToken);
 
         var operadoresPorDelegacion = operadores

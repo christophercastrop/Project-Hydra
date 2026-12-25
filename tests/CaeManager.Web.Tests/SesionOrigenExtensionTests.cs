@@ -64,7 +64,7 @@ public class SesionOrigenExtensionTests
         Servicio().SigueVigente(Cuenta(minutos: null), _sid, marcas).Should().BeTrue("sin claim, el plazo por defecto");
         Servicio().SigueVigente(Cuenta(minutos: 9999), _sid, marcas with { UltimaInteraccion = Ahora.AddMinutes(-31) })
             .Should().BeFalse("un plazo fuera de rango vale el de por defecto, nunca uno mayor");
-        Servicio().SigueVigente(Cuenta(minutos: 480), _sid, marcas with { UltimaInteraccion = Ahora.AddMinutes(-31) })
+        Servicio().SigueVigente(Cuenta(minutos: 30), _sid, marcas with { UltimaInteraccion = Ahora.AddMinutes(-11), PlazoInactividad = TimeSpan.FromMinutes(10) })
             .Should().BeFalse("ampliar el plazo del Tenant después de emitir no alarga el del token: rige el menor");
 
         _reloj.Ahora = Ahora.AddMinutes(1);
@@ -79,8 +79,8 @@ public class SesionOrigenExtensionTests
     [Fact]
     public void El_token_no_vale_pasado_el_tope_ni_con_marcas_del_futuro()
     {
-        Servicio().SigueVigente(Cuenta(minutos: 480), _sid, new MarcasSesionOrigen(Ahora.AddHours(-12), Ahora, Plazo)).Should().BeFalse();
-        Servicio().SigueVigente(Cuenta(minutos: 480), _sid, new MarcasSesionOrigen(Ahora.AddHours(-12).AddSeconds(1), Ahora, Plazo)).Should().BeTrue();
+        Servicio().SigueVigente(Cuenta(minutos: 30), _sid, new MarcasSesionOrigen(Ahora.AddHours(-12), Ahora, Plazo)).Should().BeFalse();
+        Servicio().SigueVigente(Cuenta(minutos: 30), _sid, new MarcasSesionOrigen(Ahora.AddHours(-12).AddSeconds(1), Ahora, Plazo)).Should().BeTrue();
         Servicio().SigueVigente(Cuenta(minutos: 30), _sid, new MarcasSesionOrigen(Ahora.AddMinutes(1), Ahora.AddMinutes(1), Plazo)).Should().BeFalse();
         Servicio().SigueVigente(Cuenta(minutos: 30), _sid, new MarcasSesionOrigen(Ahora.AddMinutes(-5), Ahora.AddMinutes(1), Plazo)).Should().BeFalse();
     }

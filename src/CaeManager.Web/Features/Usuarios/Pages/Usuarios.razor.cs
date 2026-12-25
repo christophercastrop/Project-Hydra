@@ -472,8 +472,8 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
                 // Para un Operador Delegado se muestra el rol que ejerce aquí, con la
                 // misma regla que /delegaciones (TenantsBeneficiariosAutorizados.
                 // RolEjercidoEnTenantBeneficiario, decisión Chris 2026-10-20): su perfil de
-                // origen si su organización opera el Tenant entero; si no, o si es Soporte
-                // TALVEG, el rol de la asignación. Lo decide DirectorioUsuariosTenant.
+                // origen si su organización opera el Tenant entero; si no, el rol de la
+                // asignación; en Soporte TALVEG, siempre Consulta. Lo decide DirectorioUsuariosTenant.
                 var rolesDelegados = await ObtenerRolesDelegadosAsync(token);
 
                 // Dos consultas para toda la página, no una por fila: las
