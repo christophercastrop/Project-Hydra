@@ -110,7 +110,7 @@
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "No se pudieron preparar los lotes de la selección ({Origen}).", Origen);
+            Logger.LogError("No se pudieron preparar los lotes de la selección ({Origen}). {Diagnostico}", Origen, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(TextosReclamarSeleccion.Texto("ErrorPreparar"), TonoToast.Error);
         }
         finally
