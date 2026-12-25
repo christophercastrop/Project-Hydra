@@ -202,6 +202,74 @@ public class PrimeraAsignacionBajoRlsTests : IAsyncLifetime
         (await autoridad.FiltrarTrabajadoresConAutoridadAsync(todos)).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(0, true)]
+    public async Task Una_baja_ocupa_al_trabajador_hasta_su_fecha(int diasHastaLaBaja, bool admitido)
+    {
+        await using (var siembra = CrearContextoDeSiembra())
+        {
+            var asignacion = await siembra.Asignaciones.SingleAsync(a => a.TrabajadorId == _conAltaEnOtroCentro);
+            asignacion.DarDeBaja(_hoy.AddDays(diasHastaLaBaja));
+            await siembra.SaveChangesAsync();
+        }
+
+        (await _autoridad.FiltrarTrabajadoresParaAltaAsync([_conAltaEnOtroCentro]))
+            .Contains(_conAltaEnOtroCentro).Should().Be(admitido);
+    }
+
+    [Fact]
+    public async Task Sin_relacion_empresarial_vigente_la_subcontrata_no_da_primera_alta()
+    {
+        await using (var siembra = CrearContextoDeSiembra())
+        {
+            foreach (var relacion in await siembra.RelacionesEmpresariales.Where(r => r.ProveedoraId == _subcontrata).ToListAsync())
+                relacion.Cerrar(DateTime.UtcNow);
+            await siembra.SaveChangesAsync();
+        }
+
+        (await _autoridad.FiltrarTrabajadoresParaAltaAsync([_sinAsignacion])).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_trabajador_en_la_papelera_no_obtiene_la_primera_alta()
+    {
+        await using (var siembra = CrearContextoDeSiembra())
+        {
+            (await siembra.Trabajadores.SingleAsync(t => t.Id == _sinAsignacion)).MarcarComoEliminado(_gestor);
+            await siembra.SaveChangesAsync();
+        }
+
+        (await _autoridad.FiltrarTrabajadoresParaAltaAsync([_sinAsignacion])).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_trabajador_de_otro_tenant_no_obtiene_la_primera_alta()
+    {
+        var propio = _actual.TenantId;
+        var otroTenant = new Tenant("Otra organización de prueba");
+        Guid ajenoId;
+        _actual.TenantId = otroTenant.Id;
+        try
+        {
+            await using var siembra = CrearContextoDeSiembra();
+            siembra.Tenants.Add(otroTenant);
+            var subcontrata = Empresa.CrearComoSubcontrata("Equipos ajenos", null, NivelServicioSubcontrata.Gestionada.ToString());
+            siembra.Empresas.Add(subcontrata);
+            await siembra.SaveChangesAsync();
+            var ajeno = Trabajador.DeSubcontrata(subcontrata.Id, "Marta", "Prueba", "00000006Y");
+            siembra.Trabajadores.Add(ajeno);
+            await siembra.SaveChangesAsync();
+            ajenoId = ajeno.Id;
+        }
+        finally
+        {
+            _actual.TenantId = propio;
+        }
+
+        (await _autoridad.FiltrarTrabajadoresParaAltaAsync([ajenoId, _sinAsignacion])).Should().Equal(_sinAsignacion);
+    }
+
     private CrearAsignacionesCommandHandler Lote(ISerializacionAltasAcreditacionEmpresa serializacion) =>
         new(new AsignacionRepository(_runtime), _runtime, _autoridad, AltaAcreditacionesDePrueba.Con(_runtime),
             _runtime, serializacion, _alcance);

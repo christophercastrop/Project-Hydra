@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma;
+using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -142,12 +143,13 @@ public class AutoridadAsignacionesService(
         if (subcontratas is not { Count: > 0 }) return autorizados;
 
         // Se miran las Asignaciones de TODO el Tenant propietario, no las de los Centros visibles: con las visibles, un
-        // Trabajador activo en un Centro de otra cartera parecería libre y el alta lo traería a esta. La condición es
-        // la misma que da visibilidad en AlcanceDatosService.ObtenerTrabajadorIdsVisiblesAsync (FechaBaja null).
+        // Trabajador activo en un Centro de otra cartera parecería libre y el alta lo traería a esta. Una baja con
+        // fecha futura sigue ocupándolo hasta ese día, con el mismo rango [alta, baja) de Asignacion.SeSolapaCon.
+        var hoy = DiaDeNegocio.Hoy();
         var candidatos = trabajadoresDelTenant.Where(id => !enAmbito.Contains(id)).ToArray();
         var primerasAltas = await dbContext.Trabajadores
             .Where(t => candidatos.Contains(t.Id) && t.SubcontrataId != null && subcontratas.Contains(t.SubcontrataId.Value)
-                && !dbContext.Asignaciones.Any(a => a.TrabajadorId == t.Id && a.FechaBaja == null))
+                && !dbContext.Asignaciones.Any(a => a.TrabajadorId == t.Id && (a.FechaBaja == null || a.FechaBaja > hoy)))
             .Select(t => t.Id)
             .ToListAsync(cancellationToken);
         autorizados.AddRange(primerasAltas);

@@ -81,14 +81,8 @@ public class CrearAsignacionCommandHandler(
 
     private async Task<Error?> ComprobarAutoridadAsync(CrearAsignacionCommand request, CancellationToken cancellationToken)
     {
-        // Autoridad sobre el trabajador, no solo existencia (auditoría Módulo 5, hallazgo crítico 6/9): asignarlo lo
-        // trae a la cartera, con su DNI, su contacto y su documentación médica. La única alta de alguien que aún no
-        // está en ella es la primera, con las condiciones de FiltrarTrabajadoresParaAltaAsync. Mismo error que "no
-        // encontrado" a propósito — ver PuedeModificarAsignacionesDelCentroAsync.
-        var autorizados = await autoridad.FiltrarTrabajadoresParaAltaAsync([request.TrabajadorId], cancellationToken);
-        if (!autorizados.Contains(request.TrabajadorId))
-            return Error.Crear("Asignacion.TrabajadorNoEncontrado", "No encontramos este trabajador.");
-
+        // El centro, primero: con uno ajeno no se dice nada del trabajador (si está libre o trabaja para otra cartera).
+        //
         // Autoridad sobre el centro, no solo existencia (decision del
         // propietario, 2026-08-29): un gestor no asigna a un centro fuera de su
         // arbol. Antes bastaba con que el centro existiera en el tenant, asi
@@ -99,6 +93,14 @@ public class CrearAsignacionCommandHandler(
         // de <<no es tuyo>> confirma la existencia de un centro ajeno.
         if (!await autoridad.PuedeModificarAsignacionesDelCentroAsync(request.CentroId, cancellationToken))
             return Error.Crear("Asignacion.CentroNoEncontrado", "No encontramos este centro.");
+
+        // Autoridad sobre el trabajador, no solo existencia (auditoría Módulo 5, hallazgo crítico 6/9): asignarlo lo
+        // trae a la cartera, con su DNI, su contacto y su documentación médica. La única alta de alguien que aún no
+        // está en ella es la primera, con las condiciones de FiltrarTrabajadoresParaAltaAsync. Mismo error que "no
+        // encontrado" a propósito — ver PuedeModificarAsignacionesDelCentroAsync.
+        var autorizados = await autoridad.FiltrarTrabajadoresParaAltaAsync([request.TrabajadorId], cancellationToken);
+        if (!autorizados.Contains(request.TrabajadorId))
+            return Error.Crear("Asignacion.TrabajadorNoEncontrado", "No encontramos este trabajador.");
 
         return null;
     }

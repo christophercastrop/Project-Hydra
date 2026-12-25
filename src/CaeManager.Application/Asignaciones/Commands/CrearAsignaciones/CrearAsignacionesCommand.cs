@@ -78,11 +78,6 @@ public class CrearAsignacionesCommandHandler(
         var trabajadorIdsSolicitados = request.TrabajadorIds.Distinct().ToList();
         var centroIdsSolicitados = request.CentroIds.Distinct().ToList();
 
-        // Autoridad sobre cada trabajador, no solo existencia (auditoría
-        // Módulo 5, hallazgo crítico 6/9) — ver CrearAsignacionCommand.
-        var trabajadorIdsValidos = await autoridad.FiltrarTrabajadoresParaAltaAsync(
-            trabajadorIdsSolicitados, cancellationToken);
-
         // Autoridad sobre cada centro, no solo existencia (decision del
         // propietario, 2026-08-29). Filtra igual que antes filtraba la
         // existencia -descartando en silencio del lote- porque el mensaje que
@@ -90,6 +85,14 @@ public class CrearAsignacionesCommandHandler(
         // como uno que ya no existe, y no se confirma cual de las dos cosas es.
         var centroIdsValidos = await autoridad.FiltrarCentrosConAutoridadAsync(
             centroIdsSolicitados, cancellationToken);
+
+        // Autoridad sobre cada trabajador, no solo existencia (auditoría
+        // Módulo 5, hallazgo crítico 6/9) — ver CrearAsignacionCommand. Sin
+        // ningún centro válido no hay alta posible: solo cuentan los de la
+        // cartera, y el recuento de omitidos no dice quién está libre.
+        var trabajadorIdsValidos = centroIdsValidos.Count > 0
+            ? await autoridad.FiltrarTrabajadoresParaAltaAsync(trabajadorIdsSolicitados, cancellationToken)
+            : await autoridad.FiltrarTrabajadoresConAutoridadAsync(trabajadorIdsSolicitados, cancellationToken);
 
         var creadas = 0;
         var yaActivas = 0;

@@ -74,7 +74,7 @@ public interface IAutoridadAsignacionesService
     /// El subconjunto de <paramref name="trabajadorIds"/> al que el actor puede dar de alta en un
     /// Centro: los de <see cref="FiltrarTrabajadoresConAutoridadAsync"/> y, solo para el Gestor CAE,
     /// los de una Subcontrata que gestiona sin ninguna Asignación activa en todo el Tenant
-    /// propietario (decisión de Chris, 2026-12-25). Quien ya trabaja en un Centro de otra cartera
+    /// propietario (decisión de Chris, 2026-12-25); una baja con fecha futura cuenta como activa hasta ese día. Quien ya trabaja en un Centro de otra cartera
     /// no entra. No autoriza el Centro de destino, que se comprueba aparte, ni cambia qué
     /// Trabajadores ve el actor hasta que el alta se guarda. Se decide otra vez dentro del candado
     /// de altas: entre medias otra persona pudo asignarlo.

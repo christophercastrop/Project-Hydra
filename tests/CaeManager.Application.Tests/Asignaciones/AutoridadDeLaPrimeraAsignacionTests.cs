@@ -70,6 +70,22 @@ public class AutoridadDeLaPrimeraAsignacionTests
     }
 
     [Fact]
+    public async Task Con_un_centro_ajeno_la_respuesta_no_depende_de_si_el_trabajador_esta_libre()
+    {
+        var (libreId, centroId) = TrabajadorYCentro();
+        var ocupadoId = _mundo.Trabajador("87654321X").Id;
+        _autoridad.ParaAlta.Add(libreId);
+        _autoridad.CentrosPropios = false;
+        var lote = new CrearAsignacionesCommandHandler(
+            _repositorio, _mundo.AsignacionesContexto, _autoridad, _mundo.Servicio(), _unitOfWork, _serializacion);
+
+        (await Crear(libreId, centroId)).Error.Should().Be((await Crear(ocupadoId, centroId)).Error);
+        var conLibre = await lote.Handle(new CrearAsignacionesCommand([libreId], [centroId], Hoy), CancellationToken.None);
+        var conOcupado = await lote.Handle(new CrearAsignacionesCommand([ocupadoId], [centroId], Hoy), CancellationToken.None);
+        conLibre.Valor.Errores.Should().Equal(conOcupado.Valor.Errores);
+    }
+
+    [Fact]
     public async Task Reabrir_no_se_conforma_con_la_autoridad_de_alta()
     {
         var (trabajadorId, centroId) = TrabajadorYCentro();
@@ -104,16 +120,18 @@ public class AutoridadDeLaPrimeraAsignacionTests
         new CrearAsignacionCommandHandler(_repositorio, _autoridad, _mundo.Servicio(), _unitOfWork, _serializacion)
             .Handle(new CrearAsignacionCommand(trabajadorId, centroId, Hoy), CancellationToken.None);
 
-    /// <summary>Todo Centro es suyo; ningún Trabajador está en su cartera, solo los de <see cref="ParaAlta"/> se pueden dar de alta.</summary>
+    /// <summary>Los Centros son suyos según <see cref="CentrosPropios"/>; ningún Trabajador está en su cartera, solo los de <see cref="ParaAlta"/> se pueden dar de alta.</summary>
     private sealed class AutoridadQueSeparaElAlta : IAutoridadAsignacionesService
     {
         public HashSet<Guid> ParaAlta { get; } = [];
+        public bool CentrosPropios { get; set; } = true;
 
         public Task<bool> PuedeModificarAsignacionesDelCentroAsync(Guid centroId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(true);
+            Task.FromResult(CentrosPropios);
 
         public Task<IReadOnlyList<Guid>> FiltrarCentrosConAutoridadAsync(
-            IReadOnlyList<Guid> centroIds, CancellationToken cancellationToken = default) => Task.FromResult(centroIds);
+            IReadOnlyList<Guid> centroIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult(CentrosPropios ? centroIds : (IReadOnlyList<Guid>)[]);
 
         public Task<bool> PuedeModificarAsignacionesDelTrabajadorAsync(Guid trabajadorId, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
