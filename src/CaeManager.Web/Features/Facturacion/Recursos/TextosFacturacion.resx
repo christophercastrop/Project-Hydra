@@ -43,10 +43,10 @@
     <value>Cuota del Operador CAE</value>
   </data>
   <data name="PestanaPorCliente" xml:space="preserve">
-    <value>Por Cliente empresarial</value>
+    <value>Por Cliente</value>
   </data>
   <data name="PestanaPorClienteAyuda" xml:space="preserve">
-    <value>Lo que cada Empresa gestionada factura a sus Clientes empresariales: ese dato todavía no existe en la plataforma</value>
+    <value>Lo que cada Empresa gestionada factura a sus Clientes: ese dato todavía no existe en la plataforma</value>
   </data>
   <data name="EstadoEnCurso" xml:space="preserve">
     <value>Mes en curso</value>
@@ -280,7 +280,7 @@
     <value>$ / unidad</value>
   </data>
   <data name="DrawerNota" xml:space="preserve">
-    <value>Los cambios valen desde ahora: los meses sin cifras guardadas, el actual incluido, se calculan con la tarifa en vigor. Los meses con cifras guardadas conservan su tarifa, sus Centros, sus Obras y los extranjeros de la cuota; si la gestión de la Empresa empezó o terminó dentro del mes, conservan la tarifa y el resto se recuenta en vivo. El Excel de extranjeros los cuenta siempre en vivo. El Cliente empresarial nuevo no se cobra.</value>
+    <value>Los cambios valen desde ahora: los meses sin cifras guardadas, el actual incluido, se calculan con la tarifa en vigor. Los meses con cifras guardadas conservan su tarifa, sus Centros, sus Obras y los extranjeros de la cuota; si la gestión de la Empresa empezó o terminó dentro del mes, conservan la tarifa y el resto se recuenta en vivo. El Excel de extranjeros los cuenta siempre en vivo. El Cliente nuevo no se cobra.</value>
   </data>
   <data name="GuardarTarifas" xml:space="preserve">
     <value>Guardar tarifas</value>

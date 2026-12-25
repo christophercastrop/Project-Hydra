@@ -13,10 +13,13 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="TituloPagina" xml:space="preserve">
-    <value>Gestiones</value>
+    <value>Gestions</value>
+  </data>
+  <data name="EnlaceGestionesAutomaticas" xml:space="preserve">
+    <value>Veure Gestions automàtiques</value>
   </data>
   <data name="Kicker" xml:space="preserve">
-    <value>Operación</value>
+    <value>Operació</value>
   </data>
   <data name="PlaceholderBusqueda" xml:space="preserve">
     <value>Cerca per treballador, centre o document…</value>
@@ -25,13 +28,13 @@
     <value>Totes</value>
   </data>
   <data name="FiltroPendientes" xml:space="preserve">
-    <value>Pendientes</value>
+    <value>Pendents</value>
   </data>
   <data name="FiltroCompletadas" xml:space="preserve">
     <value>Completades</value>
   </data>
   <data name="ChipBusqueda" xml:space="preserve">
-    <value>Búsqueda: &quot;{0}&quot;</value>
+    <value>Cerca: &quot;{0}&quot;</value>
   </data>
   <data name="ChipEstadoPendientes" xml:space="preserve">
     <value>Estat: pendents</value>
@@ -55,10 +58,10 @@
     <value>Reintentar</value>
   </data>
   <data name="ConteoUno" xml:space="preserve">
-    <value>{0} gestión</value>
+    <value>{0} gestió</value>
   </data>
   <data name="ConteoVarios" xml:space="preserve">
-    <value>{0} gestiones</value>
+    <value>{0} gestions</value>
   </data>
   <data name="ConteoFiltradoUno" xml:space="preserve">
     <value>{0} gestió amb aquests filtres</value>
@@ -70,10 +73,10 @@
     <value>Treballador</value>
   </data>
   <data name="ColumnaCentro" xml:space="preserve">
-    <value>Centro</value>
+    <value>Centre</value>
   </data>
   <data name="ColumnaDocumento" xml:space="preserve">
-    <value>Documento</value>
+    <value>Document</value>
   </data>
   <data name="ColumnaEstado" xml:space="preserve">
     <value>Estat</value>
@@ -100,7 +103,7 @@
     <value>Oberta fa {0} dies</value>
   </data>
   <data name="AccionReabrir" xml:space="preserve">
-    <value>Reabrir</value>
+    <value>Reobrir</value>
   </data>
   <data name="AccionMarcarCompletada" xml:space="preserve">
     <value>Marcar com a completada</value>
@@ -109,7 +112,7 @@
     <value>Eliminar</value>
   </data>
   <data name="EtiquetaPaginador" xml:space="preserve">
-    <value>gestión(es)</value>
+    <value>gestió(ns)</value>
   </data>
   <data name="VacioFiltrosTitulo" xml:space="preserve">
     <value>Cap gestió amb aquests filtres</value>
@@ -184,7 +187,7 @@
     <value>Gestió reoberta.</value>
   </data>
   <data name="ToastAccionDeshacer" xml:space="preserve">
-    <value>Deshacer</value>
+    <value>Desfer</value>
   </data>
   <data name="ToastRestaurada" xml:space="preserve">
     <value>Gestió restaurada.</value>
@@ -202,9 +205,6 @@
   </data>
   <data name="AutoAriaMigas" xml:space="preserve">
     <value>Engrunes de pa</value>
-  </data>
-  <data name="AutoCargando" xml:space="preserve">
-    <value>Carregant</value>
   </data>
   <data name="AutoColumnaAcciones" xml:space="preserve">
     <value>Accions</value>
@@ -694,5 +694,44 @@
   </data>
   <data name="GpAtajoValidado" xml:space="preserve">
     <value>Validat</value>
+  </data>
+  <data name="AutoFiltrarPlaceholder" xml:space="preserve">
+    <value>Filtra aquesta pantalla: document, persona, empresa o plataforma</value>
+  </data>
+  <data name="AutoEmpresaSinGestiones" xml:space="preserve">
+    <value>Sense Gestions</value>
+  </data>
+  <data name="AutoFiltroEmpresa" xml:space="preserve">
+    <value>Empresa gestionada</value>
+  </data>
+  <data name="AutoFiltroPlataforma" xml:space="preserve">
+    <value>Plataforma</value>
+  </data>
+  <data name="AutoFiltroTodos" xml:space="preserve">
+    <value>Tots</value>
+  </data>
+  <data name="AutoFiltroTodas" xml:space="preserve">
+    <value>Totes</value>
+  </data>
+  <data name="AutoChipFiltro" xml:space="preserve">
+    <value>{0}: {1}</value>
+  </data>
+  <data name="AutoQuitarFiltro" xml:space="preserve">
+    <value>Treu el filtre: {0}</value>
+  </data>
+  <data name="AutoVacioFiltrosTitulo" xml:space="preserve">
+    <value>Cap Gestió amb aquests filtres</value>
+  </data>
+  <data name="AutoVacioFiltrosDescripcion" xml:space="preserve">
+    <value>Canvia o treu els filtres per veure les altres Gestions.</value>
+  </data>
+  <data name="AutoVacioTodasDescripcion" xml:space="preserve">
+    <value>No hi ha Gestions automàtiques a la teva cartera.</value>
+  </data>
+  <data name="AutoNoConsta" xml:space="preserve">
+    <value>No consta</value>
+  </data>
+  <data name="AutoCargando" xml:space="preserve">
+    <value>Carregant</value>
   </data>
 </root>

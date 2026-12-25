@@ -51,7 +51,6 @@ public partial class GestionAutomaticaDetalle : CaeManager.Web.Components.Pagina
     private Guid? _abiertoId;
     private bool _cargando = true;
     private bool _error;
-    private bool _menuAbierto;
     private bool _soloPorHacer = true;
     private bool _puedeEscribir;
     private bool _reabierta;
@@ -111,7 +110,6 @@ public partial class GestionAutomaticaDetalle : CaeManager.Web.Components.Pagina
         _detalle = null;
         _cargando = true;
         _error = false;
-        _menuAbierto = false;
         _soloPorHacer = true;
         _reabierta = false;
         _textoReabierta = string.Empty;
@@ -395,7 +393,6 @@ public partial class GestionAutomaticaDetalle : CaeManager.Web.Components.Pagina
         _motivo = string.Empty;
         _confirmaNoPide = false;
         _errorGuardado = null;
-        _menuAbierto = false;
         _pestana = null;
     }
 

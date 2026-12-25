@@ -210,7 +210,7 @@ public partial class Empresa360Gen2Tests : BunitContext
         cut.FindAll(".recuentos-empresa-360").Should().BeEmpty();
         cut.Markup.Should().NotContain("todavía no tiene ningún Cliente")
             .And.Contain("Sin Clientes que puedas consultar")
-            .And.Contain("o no están dentro de tu alcance de gestión");
+            .And.Contain("o no tienes acceso a ellos");
     }
 
     /// <summary>

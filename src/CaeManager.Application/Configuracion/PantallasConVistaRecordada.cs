@@ -27,9 +27,10 @@ public static class PantallasConVistaRecordada
     public const string AsignacionesDeOperacion = PantallasConFiltrosGuardados.AsignacionesDeOperacion;
 
     public const string Plantillas = PantallasConFiltrosGuardados.Plantillas;
+    public const string GestionesAutomaticas = PantallasConFiltrosGuardados.GestionesAutomaticas;
 
     public static readonly string[] Admitidas =
-        [Trabajadores, Empresas, Clientes, Documentos, Centros, Subcontratas, Vehiculos, Proyectos, Visitas, Gestiones, Incidencias, Usuarios, AsignacionesDeOperacion, Plantillas];
+        [Trabajadores, Empresas, Clientes, Documentos, Centros, Subcontratas, Vehiculos, Proyectos, Visitas, Gestiones, Incidencias, Usuarios, AsignacionesDeOperacion, Plantillas, GestionesAutomaticas];
 
     /// <summary>
     /// Tope de <c>ValoresJson</c> en caracteres. La vista se escribe sola, sin que

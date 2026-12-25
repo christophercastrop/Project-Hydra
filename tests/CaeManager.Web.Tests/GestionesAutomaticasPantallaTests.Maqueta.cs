@@ -9,10 +9,10 @@ namespace CaeManager.Web.Tests;
 public partial class GestionesAutomaticasPantallaTests
 {
     [Theory]
-    [InlineData(EstadoAcreditacion.PendienteDeSubir, "Pendiente de subir", "bp-subir")]
-    [InlineData(EstadoAcreditacion.Subida, "Pendiente de validar", "bp-val")]
-    [InlineData(EstadoAcreditacion.Aceptada, "Validado", "bp-ok")]
-    [InlineData(EstadoAcreditacion.Rechazada, "Rechazado", "bp-rech")]
+    [InlineData(EstadoAcreditacion.PendienteDeSubir, "Pendiente de subir", "badge-advertencia")]
+    [InlineData(EstadoAcreditacion.Subida, "Pendiente de validar", "badge-info")]
+    [InlineData(EstadoAcreditacion.Aceptada, "Validado", "badge-exito")]
+    [InlineData(EstadoAcreditacion.Rechazada, "Rechazado", "badge-peligro")]
     public void La_pastilla_del_paso_abierto_usa_el_texto_corto_de_la_maqueta_igual_que_la_lista(EstadoAcreditacion estado, string texto, string clase)
     {
         // En la maqueta la pastilla del paso abierto sale de CORTO[estado], el mismo texto que la fila de la lista;
