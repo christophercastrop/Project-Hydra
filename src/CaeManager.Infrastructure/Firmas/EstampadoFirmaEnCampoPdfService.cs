@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using CaeManager.Domain.Common;
 using CaeManager.Application.Common;
+using CaeManager.Application.HerramientasPdf;
 using PdfSharp.Drawing;
 using PdfSharp.Pdf.IO;
 
@@ -36,7 +37,7 @@ public class EstampadoFirmaEnCampoPdfService : IEstampadoFirmaEnCampoPdfService
     /// páginas, el modo más caro de los cuatro, medido). Mismo umbral
     /// reutilizado que el resto de sitios de este incremento.
     /// </summary>
-    private const int MaximoPaginasDocumento = 2000;
+    private const int MaximoPaginasDocumento = LimitesUnionPdf.MaximoPaginasFirmaEnCampo;
 
     public byte[] Estampar(
         byte[] pdfOriginal,

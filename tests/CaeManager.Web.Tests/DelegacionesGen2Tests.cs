@@ -86,6 +86,9 @@ public partial class DelegacionesGen2Tests : BunitContext
 
         /// <summary>Respuesta de <see cref="ObtenerActividadSoporteQuery"/>; por defecto, ninguna actividad.</summary>
         public Func<ObtenerActividadSoporteQuery, IReadOnlyList<ActividadSoporteDto>> Actividad { get; set; } = _ => [];
+
+        /// <summary>Retiene (o hace fallar más tarde) una lectura de actividad; sin valor, responde al momento.</summary>
+        public Func<ObtenerActividadSoporteQuery, Task>? EsperaActividad { get; set; }
         public Exception? FalloAlCargarOperadores { get; set; }
         public Func<BuscarOperadorCaeExternoAutorizableQuery, OperadorCaeExternoAutorizableDto?> Buscar { get; set; } = _ => null;
         public Result<Guid> ResultadoAutorizacion { get; set; } = Result.Exito(Guid.NewGuid());
@@ -113,6 +116,8 @@ public partial class DelegacionesGen2Tests : BunitContext
                 await EsperaRevocacion.Task.WaitAsync(TimeSpan.FromSeconds(10));
             if (request is CrearClienteDeleganteCommand && EsperaCreacion is not null)
                 await EsperaCreacion.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            if (request is ObtenerActividadSoporteQuery actividad && EsperaActividad is not null)
+                await EsperaActividad(actividad).WaitAsync(TimeSpan.FromSeconds(10));
             object? respuesta = request switch
             {
                 CaeManager.Application.Configuracion.Queries.ObtenerFiltrosGuardadosQuery => Array.Empty<CaeManager.Application.Configuracion.Queries.FiltroGuardadoDto>(),

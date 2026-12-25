@@ -145,6 +145,53 @@ public sealed class UnidorPdfEnProcesoAparteTests
     }
 
     [Fact]
+    public async Task Inspeccionar_para_firmar_usa_su_operacion_y_admite_hasta_dos_mil_paginas()
+    {
+        var paginas = LimitesUnionPdf.MaximoPaginasFirmaEnCampo;
+        var lanzador = new LanzadorDoble(_ => Terminado(0, Inspeccion(Result.Exito(new InfoPdfParaUnir(paginas, true, 4096)))));
+
+        var resultado = await Unidor(lanzador).InspeccionarParaFirmarAsync(PdfA, CancellationToken.None);
+
+        resultado.Valor.Should().Be(new InfoPdfParaUnir(paginas, true, 4096));
+        ProtocoloProcesoHerramientasPdf.LeerPeticion(new MemoryStream(lanzador.Entrada!))!.Operacion
+            .Should().Be(ProtocoloProcesoHerramientasPdf.OperacionInspeccionarParaFirmar);
+        lanzador.Tiempo.Should().Be(_opciones.TiempoMaximoInspeccionar);
+
+        var pasado = new LanzadorDoble(_ => Terminado(0, Inspeccion(Result.Exito(new InfoPdfParaUnir(paginas + 1, false)))));
+        (await Unidor(pasado).InspeccionarParaFirmarAsync(PdfA, CancellationToken.None))
+            .Error.Codigo.Should().Be(ErroresUnirPdf.Ilegible);
+    }
+
+    [Fact]
+    public async Task Inspeccionar_para_firmar_distingue_el_plazo_agotado_del_PDF_demasiado_complejo()
+    {
+        foreach (var (caso, codigo) in new[]
+        {
+            ("tiempo agotado", ErroresUnirPdf.TiempoAgotado),
+            ("salida de más", ErroresUnirPdf.DemasiadoComplejo),
+            ("sin memoria", ErroresUnirPdf.DemasiadoComplejo),
+        })
+        {
+            var resultado = await Unidor(new LanzadorDoble(_ => CasosDeDesenlace[caso].Salida))
+                .InspeccionarParaFirmarAsync(PdfA, CancellationToken.None);
+
+            resultado.Error.Codigo.Should().Be(codigo, caso);
+            _limitador.Libres.Should().Be(1, caso);
+        }
+    }
+
+    [Fact]
+    public async Task Un_archivo_de_mas_del_tope_de_bytes_no_lanza_el_proceso_y_se_dice_que_es_grande()
+    {
+        var lanzador = new LanzadorDoble(_ => throw new InvalidOperationException("no debe lanzarse"));
+
+        var resultado = await Unidor(lanzador).InspeccionarParaFirmarAsync(
+            new byte[LimitesUnionPdf.TamanoMaximoTotalBytes + 1], CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ErroresUnirPdf.DemasiadoGrande);
+    }
+
+    [Fact]
     public async Task Una_union_cuya_longitud_no_cuadra_con_lo_recibido_es_ilegible()
     {
         var union = Union(Result.Exito(new PdfUnido("%PDF-1.4 unido"u8.ToArray(), 2)));

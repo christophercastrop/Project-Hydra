@@ -7,3 +7,4 @@
 ::deep .cin-ambar { color: var(--color-warning-700); }
 ::deep .cin-tolerancia { color: var(--color-tolerancia-700); }
 ::deep .cin-rojo { color: var(--color-danger-700); }
+::deep .cin-localizado td { background-color: var(--color-primary-50); }

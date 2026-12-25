@@ -36,7 +36,7 @@ public enum CampoOpcionalCredencial
 }
 
 /// <summary>
-/// Plantilla de credencial del Tenant TCE (AF-16a): qué campos lleva el carné de los Trabajadores que entran a sus Centros.
+/// Plantilla de credencial del Tenant TCE (AF-16a): qué campos elige para el carné de los Trabajadores que entran a sus Centros.
 /// Una por Tenant TCE (índice único en <c>TenantId</c>), que es su Tenant propietario. Nombre del Trabajador, puesto y QR
 /// van siempre (<see cref="CamposFijos"/>) y no se guardan: no son configurables.
 ///
@@ -50,15 +50,20 @@ public enum CampoOpcionalCredencial
 /// </para>
 ///
 /// <para>
-/// <b>Por omisión, nada.</b> Sin plantilla guardada el carné lleva solo los campos fijos (<see cref="PorOmision"/>, que no se
-/// persiste): minimización por defecto. El texto libre solo se guarda si su campo está activo.
+/// <b>Por omisión, nada.</b> Sin plantilla guardada no hay ningún campo opcional elegido (<see cref="PorOmision"/>, que no se
+/// persiste). El texto libre solo se guarda si su campo está activo.
+/// </para>
+///
+/// <para>
+/// <b>El PDF del carné no lee esta plantilla.</b> El modelo «Todo delante» (DECISION_LOG 2026-12-24) imprime la Empresa
+/// contratista y el puesto cuando constan, los Centros y la fecha de acceso, y nunca el documento de identidad, elija lo que elija la plantilla.
 /// </para>
 /// </summary>
 public class PlantillaCredencial : EntidadBase
 {
     public const int LongitudMaximaTextoLibre = 60;
 
-    /// <summary>Lo que lleva cualquier carné, con o sin plantilla. Informativo: no se guarda ni se desactiva.</summary>
+    /// <summary>Lo que ninguna plantilla puede quitar. Informativo: no se guarda ni se desactiva.</summary>
     public static IReadOnlyList<string> CamposFijos { get; } = ["NombreTrabajador", "Puesto", "CodigoQr"];
 
     // Persistido como text[] con los nombres del enum (mismo patrón que RequisitoPlantilla._equivalencias).
@@ -78,7 +83,7 @@ public class PlantillaCredencial : EntidadBase
     {
     }
 
-    /// <summary>La que vale mientras el Tenant TCE no guarda ninguna: solo los campos fijos. No se persiste.</summary>
+    /// <summary>La que vale mientras el Tenant TCE no guarda ninguna: sin campos opcionales. No se persiste.</summary>
     public static PlantillaCredencial PorOmision() => new();
 
     public static PlantillaCredencial Crear(

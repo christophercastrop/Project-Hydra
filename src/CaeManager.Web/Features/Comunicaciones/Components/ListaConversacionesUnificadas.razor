@@ -173,7 +173,7 @@
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al cargar la vista unificada de Comunicaciones.");
+            Logger.LogError("Error al cargar la vista unificada de Comunicaciones. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             if (generacion != _generacion) return;
             _error = true;
         }

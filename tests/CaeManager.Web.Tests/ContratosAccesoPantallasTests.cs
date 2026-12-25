@@ -8,6 +8,7 @@ using CaeManager.Application.Inbound.CatalogoBase.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerActividadContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.CambiarSuspensionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CerrarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista;
@@ -169,6 +170,8 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         /// <summary>Lo que responde CrearContratoAccesoCommand: por defecto, el contrato creado. Puede lanzar, como el pipeline.</summary>
         public Func<CrearContratoAccesoCommand, Result<Guid>> RespuestaCrear { get; init; } = _ => Result.Exito(ContratoId);
         public Result<int> RespuestaAgrupada { get; init; } = Result.Exito(2);
+        /// <summary>Lo que responde CambiarSuspensionContratoAccesoCommand: por defecto, hecho. Puede lanzar, como el pipeline.</summary>
+        public Func<CambiarSuspensionContratoAccesoCommand, Result> RespuestaSuspension { get; init; } = _ => Result.Exito();
         public bool ConfirmacionAltaIncierta { get; init; }
         public IReadOnlyList<CentroParaAltaContratoAccesoDto> CentrosAlta { get; init; } =
             [new(CentroId, "Planta Zaragoza Norte", ClienteId, "Logística Delta Sur S.A.")];
@@ -229,6 +232,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
                 ObtenerEmpresaPorIdQuery when NucleoSinAmbitoInbound => null!,
                 ObtenerPerfilVocabularioActualQuery => PerfilVocabularioTenant.Consultora,
                 CerrarContratoAccesoCommand => Result.Exito(),
+                CambiarSuspensionContratoAccesoCommand c => RespuestaSuspension(c),
                 VincularTenantContratistaCommand or VincularComoEnContratoCommand => RespuestaVinculo,
                 ObtenerContratosReferenciaVinculoQuery => Referencia!,
                 FijarCondicionesContratoAccesoCommand c => RespuestaCondiciones(c),

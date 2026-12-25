@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Importacion;
+using CaeManager.Application.Importacion.Commands.EjecutarImportacionCombinada;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.RelacionesEmpresariales;
@@ -620,6 +621,43 @@ public class EjecutarImportacionCombinadaAmbitoCargaMasivaTests
             "Trabajadores", 2, "Lucía Fernández (99999999R)", AmbitoCargaMasiva.Motivo("La empresa de este trabajador")));
         resultado.TrabajadoresActualizados.Should().Be(0);
         trabajador.Email.Should().Be("viejo@x.es");
+    }
+
+    /// <summary>
+    /// Un Cliente empresarial fuera del ámbito y uno que no existe llegan igual al plan (descartados al analizar) y
+    /// tienen que dar el mismo resultado al escribir: mismo aviso, mismos recuentos y ninguna Relación Empresarial
+    /// cerrada, también si la Empresa ya tenía una vigente con el de fuera.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_Reemplazar_un_Cliente_descartado_fuera_de_cartera_da_el_mismo_resultado_que_uno_inexistente(bool conRelacionVisible)
+    {
+        async Task<(ResultadoImportacionCombinadaDto Resultado, EscenarioImportacionCombinada Escenario)> EjecutarAsync(bool existeFuera)
+        {
+            var (escenario, dentro, fuera, proveedora) = Escenario();
+            if (conRelacionVisible)
+                escenario.RelacionesExistentes.Add(RelacionEmpresarial.Crear(proveedora.Id, dentro.Id, DateTime.UtcNow));
+            if (existeFuera)
+                escenario.RelacionesExistentes.Add(RelacionEmpresarial.Crear(proveedora.Id, fuera.Id, DateTime.UtcNow));
+            else
+                escenario.EmpresaRepositorio.Empresas.Remove(fuera);
+            escenario.Relaciones.Permitir = true;
+            var plan = EscenarioImportacionCombinada.Plan(empresas:
+                [new EmpresaCombinadaImportadaDto(Proveedora, [], YaExiste: true, Fila: 2, [ClienteFuera])]);
+
+            return (await escenario.EjecutarAsync(plan, reemplazar: true, autoridad: AutoridadCargaMasiva.Acotada,
+                alcance: Cartera(clientes: [dentro.Id], empresas: [proveedora.Id])), escenario);
+        }
+
+        var deFuera = await EjecutarAsync(existeFuera: true);
+        var inexistente = await EjecutarAsync(existeFuera: false);
+
+        deFuera.Escenario.Relaciones.Cerradas.Should().BeEmpty();
+        inexistente.Escenario.Relaciones.Cerradas.Should().BeEmpty();
+        deFuera.Resultado.Advertencias.Should().ContainSingle();
+        deFuera.Resultado.EmpresasActualizadas.Should().Be(0);
+        deFuera.Resultado.Should().BeEquivalentTo(inexistente.Resultado, o => o.WithStrictOrdering());
     }
 
     [Theory]

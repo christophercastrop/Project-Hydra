@@ -22,6 +22,10 @@ src/CaeManager.Application/Centros/CalculoEstadoCentroService.cs :: ClienteId = 
 src/CaeManager.Application/Centros/ClienteEmpresarialDelCentro.cs :: ClienteId = 1
 src/CaeManager.Application/Centros/Commands/CrearCentro/CrearCentroCommand.cs :: ClienteId = 6
 src/CaeManager.Application/Centros/Commands/EditarCentro/EditarCentroCommand.cs :: ClienteId = 1
+# De quién es un Centro (titular o contratista principal anclada): las columnas legacy Centro.ClienteId y
+# RelacionEmpresarial.ClienteId se comparan solo aquí; el generador de documentos y el selector de Centros la usan sin
+# nombrarlas.
+src/CaeManager.Application/Centros/ContratistaPrincipalDelCentro.cs :: ClienteId = 4
 # Papel por Centro (DECISION_LOG 2026-11-08): compara la posición cliente de la Relación Empresarial anclada
 # (X, la contratista principal) con Centro.ClienteId (el titular) y filtra X por los Clientes empresariales
 # visibles; sin entidad nueva ni cambio de propiedad.
@@ -278,6 +282,9 @@ src/CaeManager.Application/Reclamaciones/Queries/ObtenerReclamacionAEmpresaEmple
 src/CaeManager.Application/Reclamaciones/Queries/ObtenerReclamacionesEnviadas/ObtenerReclamacionesEnviadasQuery.cs :: ClienteId = 6
 src/CaeManager.Application/Reclamaciones/Queries/ObtenerReclamacionesEnviadas/ObtenerReclamacionesEnviadasQuery.cs :: ObtenerClienteIdsVisiblesAsync = 1
 src/CaeManager.Application/Reclamaciones/Queries/ObtenerReclamacionesEnviadas/ObtenerReclamacionesEnviadasQuery.cs :: clienteIdsVisibles = 3
+# Destinatarios de lo que le queda a un lote del Cliente empresarial tras ceder lo de los Trabajadores de Empresa (2026-12-24):
+# la clave de la agenda es el titular del lote, LoteReclamacionClienteDto.ClienteId, que ya existía.
+src/CaeManager.Application/Reclamaciones/ReclamacionEmpresaEmpleadoraService.cs :: ClienteId = 2
 src/CaeManager.Application/Reclamaciones/Queries/ObtenerReclamacionesSinRespuesta/ObtenerReclamacionesSinRespuestaQuery.cs :: ClienteId = 7
 src/CaeManager.Application/Reclamaciones/Queries/ObtenerReclamacionesSinRespuesta/ObtenerReclamacionesSinRespuestaQuery.cs :: ObtenerClienteIdsVisiblesAsync = 1
 src/CaeManager.Application/Reclamaciones/Queries/ObtenerReclamacionesSinRespuesta/ObtenerReclamacionesSinRespuestaQuery.cs :: clienteIdsVisibles = 3

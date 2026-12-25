@@ -40,7 +40,7 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
 
     private readonly RelojFijo _reloj = new(new DateTimeOffset(2026, 11, 18, 0, 0, 0, TimeSpan.Zero));
 
-    private FirmanteCredencialAcceso Crear(string? fichero = null, IDataProtectionProvider? proteccion = null, int tope = 8) =>
+    private FirmanteCredencialAcceso Crear(string? fichero = null, IDataProtectionProvider? proteccion = null, int tope = 3) =>
         new(new LlaveroCredencialAcceso(fichero ?? Fichero, proteccion ?? _proteccion),
             Options.Create(new OpcionesFirmaCredencialAcceso { MaxCentrosPorToken = tope }), _reloj);
 
@@ -359,7 +359,7 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
 
         var tokens = f.Firmar(new CredencialParaFirmar(CredencialId, 3, centros));
 
-        tokens.Should().NotBeEmpty();
+        tokens.Should().HaveCount(95, "por encima de tres Centros, uno por código, diga lo que diga la configuración");
         tokens.Should().OnlyContain(t => t.Length <= 4096);
         tokens.Select(t => f.Verificar(t)).Should().OnlyContain(v => v != null);
         tokens.SelectMany(t => f.Verificar(t)!.Centros).Should().HaveCount(95);

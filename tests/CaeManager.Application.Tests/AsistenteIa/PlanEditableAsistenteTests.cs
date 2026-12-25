@@ -40,6 +40,7 @@ public class PlanEditableAsistenteTests
     private readonly RepositorioEnMemoria _repositorio = new();
     private readonly UnidadDeTrabajoContada _unidad = new();
     private readonly TrabajadoresFalsos _trabajadores = new();
+    private Clientes.AlcanceDatosServiceFalso _alcance = new();
     private readonly MediadorFalso _mediador;
     private readonly Clientes.TransaccionDeComandoFalsa _transaccion = new();
 
@@ -137,6 +138,28 @@ public class PlanEditableAsistenteTests
         duplicado.Valor.Plan.Confirmable.Should().BeFalse();
         malEscrito.Valor.Plan.Confirmable.Should().BeFalse();
         malEscrito.Valor.Plan.Avisos.Should().Contain(a => a.Campo == TiposDatoPlan.CampoTrabajador);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_documento_de_la_papelera_bloquea_el_plan_y_solo_la_nombra_a_quien_alcanza_el_Tenant_entero(bool tenantEntero)
+    {
+        _alcance = new Clientes.AlcanceDatosServiceFalso(tieneAccesoTotal: false, alcanzaElTenantEntero: tenantEntero);
+        _trabajadores.EnPapelera.Add(DniValido);
+        var enPapelera = await CompletarAsync(await TareaConPlanAsync(), ValoresCompletos());
+
+        _trabajadores.EnPapelera.Clear();
+        _trabajadores.Existentes.Add(DniValido);
+        var activo = await CompletarAsync(await TareaConPlanAsync(), ValoresCompletos());
+
+        enPapelera.Valor.Plan.Confirmable.Should().BeFalse();
+        var aviso = enPapelera.Valor.Plan.Avisos!.Single(a => a.Campo == TiposDatoPlan.CampoTrabajador);
+        var avisoActivo = activo.Valor.Plan.Avisos!.Single(a => a.Campo == TiposDatoPlan.CampoTrabajador);
+        if (tenantEntero)
+            aviso.Texto.Should().Be("Ya existe un Trabajador con ese documento en la papelera. Un Administrador puede restaurarlo desde Auditoría.");
+        else
+            aviso.Should().Be(avisoActivo);
     }
 
     [Fact]
@@ -453,13 +476,13 @@ public class PlanEditableAsistenteTests
     }
 
     private Task<Result<PlanCompletadoDto>> CompletarAsync(TareaAsistente tarea, IReadOnlyList<ValorDatoPlanDto> valores) =>
-        new CompletarPlanTareaAsistenteCommandHandler(_mediador, new RevisionPlanAsistente(_mediador, _trabajadores), Modificacion())
+        new CompletarPlanTareaAsistenteCommandHandler(_mediador, new RevisionPlanAsistente(_mediador, _trabajadores, _alcance), Modificacion())
             .Handle(new CompletarPlanTareaAsistenteCommand(tarea.Id, tarea.Version, 90, valores), CancellationToken.None);
 
     private Task<Result<EjecucionPlanAsistenteDto>> EjecutarAsync(
         TareaAsistente tarea, Guid? tenantEfectivo = null, ITransaccionDeComando? transaccion = null) =>
         new EjecutarPlanTareaAsistenteCommandHandler(
-                _mediador, new RevisionPlanAsistente(_mediador, _trabajadores), Modificacion(), new TenantFijo(tenantEfectivo ?? _tenant),
+                _mediador, new RevisionPlanAsistente(_mediador, _trabajadores, _alcance), Modificacion(), new TenantFijo(tenantEfectivo ?? _tenant),
                 transaccion ?? _transaccion)
             .Handle(new EjecutarPlanTareaAsistenteCommand(tarea.Id), CancellationToken.None);
 
@@ -572,7 +595,10 @@ public class PlanEditableAsistenteTests
             Task.FromResult(Existentes.Contains(dni));
 
         public Task<Trabajador?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<IReadOnlySet<string>> ObtenerDnisEnPapeleraAsync(IReadOnlyCollection<string> dnis, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public HashSet<string> EnPapelera { get; } = new(StringComparer.Ordinal);
+
+        public Task<IReadOnlySet<string>> ObtenerDnisEnPapeleraAsync(IReadOnlyCollection<string> dnis, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlySet<string>>(dnis.Where(EnPapelera.Contains).ToHashSet());
         public void Agregar(Trabajador trabajador) => throw new NotSupportedException();
 
         public Task<IReadOnlyList<Trabajador>> ListarConIdentidadActualizadosAsync(CancellationToken cancellationToken = default) =>

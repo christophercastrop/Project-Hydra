@@ -64,6 +64,8 @@ using CaeManager.Application.Inbound.ContratosAcceso.Riesgos;
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarEquivalenciaDocumental;
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarPlantillaRequisitos;
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarRequisitoPlantilla;
+using CaeManager.Application.Inbound.TrabajadoresContratistas;
+using CaeManager.Application.Inbound.TrabajadoresContratistas.Commands;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
@@ -625,6 +627,10 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             id => new QuitarActividadContratoCommand(id, _hoy, "Fin de trabajos", _actividad.Version));
         yield return new(c.Id, DecisionAsignacionTrabajadorErrores.NoEncontrada,
             id => new DecidirAsignacionTrabajadorCommand(id, _asignacion.Id, DecisionAsignacionTrabajador.Rechazar));
+        yield return new(c.Id, EscrituraTrabajadorContratistaErrores.NoEncontrada,
+            id => new DarDeAltaTrabajadorContratistaCommand(id, "Ana", "Ruiz", "12345678Z", null, TipoContratacion.CuentaAjena, [id]));
+        yield return new(c.Id, EscrituraTrabajadorContratistaErrores.NoEncontrada,
+            id => new CorregirTrabajadorContratistaCommand(id, trabajador, Guid.NewGuid(), "Ana", "Ruiz", "12345678Z", null, []));
         yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
             id => new MarcarNoAplicaRequisitoCommand(id, _requisito.Id, null, "Visita", "Ana Ruiz", "Directora", respaldo));
         yield return new(_excepcion.Id, NoAplicaRequisitoErrores.NoEncontrado,
@@ -791,6 +797,8 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         builder.Services.AddSingleton<IFirmanteCredencialAcceso>(new FirmanteDePrueba(_credencial, _contrato.CentroId));
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<IEmailService>(new ArnesPilotoOutbound.EspiaDeCorreo());
+        // Encendida: apagada, el alta y la corrección de Trabajadores se rechazarían antes de buscar el contrato.
+        builder.Services.AddSingleton(new DisponibilidadEscrituraTrabajadoresContratistas("Development", () => "true", () => null));
         return builder.Services.BuildServiceProvider();
     }
 

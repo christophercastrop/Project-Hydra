@@ -26,7 +26,7 @@ public class FotoDelTrabajadorEnLaAsignacionAVisitaTests : IAsyncLifetime
 {
     private const string MigracionDelCambio = "20261020184209_FotoDelTrabajadorEnLaAsignacionAVisita";
 
-    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionDeClonQueSeDeshace();
     private readonly Tenant _tenant = new("Tenant de la foto");
     private readonly Dictionary<string, Guid> _trabajadores = [];
 

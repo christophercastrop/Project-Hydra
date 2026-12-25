@@ -189,7 +189,7 @@
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Logger.LogError(ex, "Error al preparar la división del adjunto {AdjuntoId}.", AdjuntoId);
+            Logger.LogError("Error al preparar la división del adjunto {AdjuntoId}. {Diagnostico}", AdjuntoId, DiagnosticoExcepcion.Describir(ex));
             _error = Textos["ErrorLectura"].Value;
         }
         finally
@@ -443,7 +443,7 @@
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Logger.LogError(ex, "Error al dividir el adjunto {AdjuntoId}.", AdjuntoId);
+            Logger.LogError("Error al dividir el adjunto {AdjuntoId}. {Diagnostico}", AdjuntoId, DiagnosticoExcepcion.Describir(ex));
             _error = Textos["ErrorGenerico"].Value;
         }
         finally

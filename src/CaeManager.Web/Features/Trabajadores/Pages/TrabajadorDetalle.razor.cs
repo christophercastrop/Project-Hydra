@@ -1307,6 +1307,7 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
         _errorCrearGestion = null;
         _errorReclamar = null;
         _reclamarFaltantesVisible = false;
+        _reclamacionEmpresaVisible = false;
         _confirmarBajaAsignacionVisible = false;
         _confirmarBajaDeteccionVisible = false;
         _asignacionABajar = null;

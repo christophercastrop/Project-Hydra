@@ -277,6 +277,49 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
     }
 
     [Fact]
+    public async Task Al_unir_un_PDF_con_firma_avisa_sin_guardar_y_solo_lo_confirma_la_solicitud_que_trae_ese_aviso()
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var otraFila = Fila("Otra formación", "Luis Gómez Ara");
+        var mediador = new MediadorDePrueba([fila, otraFila]);
+        var almacen = new AlmacenEnMemoria();
+        var adaptador = Adaptador(mediador, almacen);
+        var certificado = Archivo("certificado.pdf", HerramientasPdf.UnionSobrePdfRealTests.ConCampoDeFirma(PdfDeUnaPagina()));
+        var anexo = Archivo("anexo.pdf", PdfDeUnaPagina(90));
+        var solicitud = new SolicitudSubidaTec(fila.Id, [certificado, anexo], Emision, null, null);
+
+        var primera = await adaptador.SubirAsync(solicitud);
+
+        primera.Resultado.Should().Be(ResultadoSubidaTec.Error);
+        primera.Mensaje.Should().Contain("«certificado.pdf»").And.NotContain("anexo.pdf").And.Contain("vuelve a pulsar «Subir documento»");
+        primera.ConfirmacionUnion.Should().NotBeNullOrEmpty();
+
+        // Sin el aviso confirmado, o confirmado para otra unión, se vuelve a avisar aunque sea la misma sesión.
+        foreach (var (caso, otra) in new (string, SolicitudSubidaTec)[]
+        {
+            ("sin confirmar", solicitud),
+            ("otro archivo", solicitud with { Archivos = [certificado, Archivo("anexo.pdf", PdfDeUnaPagina(180))], ConfirmacionUnion = primera.ConfirmacionUnion }),
+            ("otro orden", solicitud with { Archivos = [anexo, certificado], ConfirmacionUnion = primera.ConfirmacionUnion }),
+            ("un archivo más", solicitud with { Archivos = [certificado, anexo, anexo], ConfirmacionUnion = primera.ConfirmacionUnion }),
+            ("otro requerimiento", solicitud with { RequerimientoId = otraFila.Id, ConfirmacionUnion = primera.ConfirmacionUnion }),
+        })
+        {
+            var respuesta = await adaptador.SubirAsync(otra);
+            respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error, caso);
+            respuesta.ConfirmacionUnion.Should().NotBeNullOrEmpty(caso);
+        }
+        almacen.IntentosDeGuardado.Should().Be(0);
+        mediador.Subidas.Should().BeEmpty();
+
+        var confirmada = await adaptador.SubirAsync(solicitud with { ConfirmacionUnion = primera.ConfirmacionUnion });
+
+        confirmada.Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        confirmada.ConfirmacionUnion.Should().BeNull();
+        mediador.Subidas.Should().ContainSingle();
+        almacen.Guardados.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task PDF_imagen_y_Word_se_guardan_en_orden_en_un_unico_documento()
     {
         var fila = Fila("Formación en altura", "Luis Gómez Ara");

@@ -104,6 +104,15 @@ public class BusquedaSinAcentosDeListadosBajoRlsTests(BusquedaSinAcentosDeListad
             await BuscarAsync((contexto, alcance) => BuscarTrabajadoresAsync(contexto, alcance, "NUNEZ IBANEZ")),
             b => b.TrabajadorId);
 
+    /// <summary>Nombre completo en los dos órdenes: cada palabra vale en el nombre o en los apellidos.</summary>
+    [Theory]
+    [InlineData("jose nunez")]
+    [InlineData("NUNEZ  jose")]
+    public async Task Trabajadores_encuentra_por_nombre_completo_y_no_sale_de_la_cartera(string termino) =>
+        DebeEstrecharSinSalirDeLaCartera(
+            await BuscarAsync((contexto, alcance) => BuscarTrabajadoresAsync(contexto, alcance, termino)),
+            b => b.TrabajadorId);
+
     [Fact]
     public async Task Empresas_encuentra_sin_acentos_y_no_sale_de_la_cartera() =>
         DebeEstrecharSinSalirDeLaCartera(

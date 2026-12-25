@@ -177,8 +177,11 @@
   <data name="CrVacioTitulo" xml:space="preserve">
     <value>Encara no hi ha carnets</value>
   </data>
+  <data name="CrPorteriaComprueba" xml:space="preserve">
+    <value>Porteria comprova els documents a cada entrada.</value>
+  </data>
   <data name="CrValidoHasta" xml:space="preserve">
-    <value>Data límit del QR · {0}</value>
+    <value>Carnet vàlid fins al {0}</value>
   </data>
   <data name="DetALaVista" xml:space="preserve">
     <value>A la vista</value>
@@ -1599,4 +1602,14 @@
   <data name="ReqGestionarEtiqueta" xml:space="preserve">
     <value>Gestionar {0}, {1}, {2}, {3}</value>
   </data>
+  <data name="CrPdfNombre" xml:space="preserve"><value>Carnet d'accés</value></data>
+  <data name="CrPdfAccesoHasta" xml:space="preserve"><value>Accés fins al</value></data>
+  <data name="CrPdfCentrosYFin" xml:space="preserve"><value>Centres i fi d'accés</value></data>
+  <data name="CrPdfVariosCentros" xml:space="preserve"><value>{0} Centres</value></data>
+  <data name="CrErrorNoCabeNombre" xml:space="preserve"><value>No s&apos;ha generat el carnet perquè el nom de la persona no cap a la targeta. Revisa&apos;l i, si és correcte, avisa qui gestiona el centre.</value></data>
+  <data name="CrValidoSiDescargas" xml:space="preserve"><value>Si el descarregues avui, val fins al {0}</value></data>
+  <data name="CrPdfEmpresaContratista" xml:space="preserve"><value>Empresa contractista</value></data>
+  <data name="CrPdfLlevaDocumento" xml:space="preserve"><value>Porta sempre el teu document d'identitat.</value></data>
+  <data name="CrPdfPie" xml:space="preserve"><value>Emès el {0}. L'estat es comprova a TALVEG en escanejar. Si el perds, avisa la teva empresa.</value></data>
+  <data name="CrPdfRecortar" xml:space="preserve"><value>Imprimeix al 100 %, retalla les dues cares i enganxa-les pel darrere.</value></data>
 </root>

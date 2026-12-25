@@ -166,6 +166,9 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
             return Result.Fallo(Error.Crear("RevisionIa.SinUsuario", "No pudimos identificar quién acepta esta revisión."));
 
         var fechaEmision = revision.FechaEmisionDetectada.Value;
+        if (EdicionDocumento.EmisionFutura(fechaEmision) is { } emisionFutura)
+            return Result.Fallo(emisionFutura);
+
         var fechaVencimiento = revision.FechaVencimientoDetectada;
         if (propia is not null && (fechaVencimiento is null || propia < fechaVencimiento))
             fechaVencimiento = propia;

@@ -468,7 +468,7 @@ else
                                             <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirEditarCanal(canal)">Editar</Boton>
                                             @if (!canal.EsPrincipal)
                                             {
-                                                <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => MarcarCanalPrincipalAsync(canal)">Marcar principal</Boton>
+                                                <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" Cargando="_marcandoPrincipalId == canal.Id" Deshabilitado="_marcandoPrincipalId is not null" OnClick="() => MarcarCanalPrincipalAsync(canal)">Marcar principal</Boton>
                                             }
                                             <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => PedirConfirmacionEliminarCanal(canal)">Eliminar</Boton>
                                         </div>
@@ -1839,7 +1839,7 @@ else
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Fallo al procesar el archivo subido en Requisitos del Centro");
+            Logger.LogError("Fallo al procesar el archivo subido en Requisitos del Centro. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar("No pudimos procesar el archivo. Intenta nuevamente.", TonoToast.Error);
         }
         finally
@@ -1879,7 +1879,7 @@ else
 
             if (_periodicidadSeleccionEdicion == "personalizado" && periodicidadMeses is null)
             {
-                _mensajeErrorDocumentacion = "Indica un número entero de meses, o deja el campo vacío si no vence.";
+                _mensajeErrorDocumentacion = "Indica un número entero de meses, o elige que valga la vigencia del propio documento.";
                 return;
             }
 
@@ -2185,7 +2185,7 @@ else
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "Fallo al identificar la plataforma de un acceso por su dirección");
+            Logger.LogWarning("Fallo al identificar la plataforma de un acceso por su dirección. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _proveedorPuestoPorLaUrl = true;
             _proveedorPlataformaCaeIdEdicion = string.Empty;
             _mostrarSelectorManualProveedor = true;
@@ -2520,8 +2520,14 @@ else
         }
     }
 
+    /// <summary>Acceso que se está marcando como principal: mientras corre, un segundo clic no vuelve a enviar la orden.</summary>
+    private Guid? _marcandoPrincipalId;
+
     private async Task MarcarCanalPrincipalAsync(CanalGestionResumenDto canal)
     {
+        if (_marcandoPrincipalId is not null) return;
+        _marcandoPrincipalId = canal.Id;
+
         try
         {
             var resultado = await Mediator.Send(new MarcarCanalGestionPrincipalCommand(canal.Id));
@@ -2538,6 +2544,10 @@ else
         catch (Exception)
         {
             ToastService.Mostrar("No pudimos cambiar el acceso principal. Intenta nuevamente en unos segundos.", TonoToast.Error);
+        }
+        finally
+        {
+            _marcandoPrincipalId = null;
         }
     }
 

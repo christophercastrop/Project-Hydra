@@ -199,6 +199,22 @@ public class RegistroAuditoria : EntidadConTenant
     /// <summary>Como <see cref="AccionAsignacionConfirmada"/>, para el rechazo, también después de confirmar.</summary>
     public const string AccionAsignacionRechazada = "AsignacionRechazada";
 
+    /// <summary>
+    /// El Tenant TCE da de alta un Trabajador en el Tenant TEC de un contrato de acceso suyo (Chris, 2026-12-24). La escribe
+    /// <c>app_inbound_tce_alta_trabajador</c> en la misma transacción y en los dos Tenants: con los valores y sin usuario en el
+    /// Tenant TEC, y con la persona y solo los nombres de los campos en el Tenant TCE.
+    /// </summary>
+    public const string AccionAltaPorCliente = "AltaPorCliente";
+
+    /// <summary>Como <see cref="AccionAltaPorCliente"/>, para la corrección (<c>app_inbound_tce_corregir_trabajador</c>).</summary>
+    public const string AccionCorreccionPorCliente = "CorreccionPorCliente";
+
+    /// <summary>
+    /// El Tenant TCE envió un documento de identidad y la ficha no se guardó. Sin el documento ni el Trabajador. Las filas
+    /// del Tenant TCE son también el contador del límite de intentos.
+    /// </summary>
+    public const string AccionTrabajadorNoGuardado = "TrabajadorNoGuardado";
+
     public string EntidadTipo { get; private set; } = string.Empty;
     public Guid EntidadId { get; private set; }
     public string Accion { get; private set; } = string.Empty;

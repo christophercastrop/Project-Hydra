@@ -128,17 +128,128 @@ public class AlertaIncidenteSeguridadTests
         operativa.Mensajes.Should().ContainSingle().Which.Should().Contain(Incidente.ToString("D"));
     }
 
+    [Fact]
+    public async Task El_servicio_pasa_periodicamente_por_las_aplazadas_y_un_fallo_no_detiene_la_pasada_siguiente()
+    {
+        var (canal, reloj) = (new CanalFalso(), new RelojManual());
+        var cola = CrearCola(canal, new AlertaOperativaFalsa());
+        var aplazadas = new AplazadasFalsas { AlPasar = pasada => { if (pasada == 1) throw new InvalidOperationException(Correo); cola.Encolar(Incidente); } };
+        var registro = new RegistroQueCapturaTodo<EnvioAlertasIncidenteSeguridadHostedService>();
+        using var servicio = new EnvioAlertasIncidenteSeguridadHostedService(cola, aplazadas, reloj, registro);
+        await ArrancarAsync(servicio, reloj);
+        aplazadas.Pasadas.Should().Be(0);
+
+        reloj.Avanzar(EnvioAlertasIncidenteSeguridadHostedService.IntervaloAplazadas);
+        await HastaQueAsync(() => aplazadas.Pasadas == 1);
+        reloj.Avanzar(EnvioAlertasIncidenteSeguridadHostedService.IntervaloAplazadas);
+        await HastaQueAsync(() => canal.Enviados.Count == 1);
+        await servicio.StopAsync(CancellationToken.None);
+
+        canal.Enviados.Should().Equal(Incidente);
+        registro.DebeEstarLimpioDeDatosPersonales(Correo);
+        registro.Entradas.Should().ContainSingle(entrada => entrada.Nivel == LogLevel.Error).Which.Contenido.Should()
+            .Contain("Falló una pasada de alertas aplazadas").And.Contain("Diagnostico=InvalidOperationException");
+        reloj.TemporizadoresVivos.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task En_una_parada_ordenada_las_aplazadas_se_encolan_y_se_envian_antes_de_terminar()
+    {
+        var (canal, operativa, reloj) = (new CanalFalso(), new AlertaOperativaFalsa(), new RelojManual());
+        var cola = CrearCola(canal, operativa);
+        var aplazadas = new AplazadasFalsas { AlParar = () => cola.Encolar(Incidente) };
+        using var servicio = new EnvioAlertasIncidenteSeguridadHostedService(
+            cola, aplazadas, reloj, NullLogger<EnvioAlertasIncidenteSeguridadHostedService>.Instance);
+        await ArrancarAsync(servicio, reloj);
+        canal.Enviados.Should().BeEmpty();
+
+        await servicio.StopAsync(CancellationToken.None);
+
+        canal.Enviados.Should().Equal(Incidente);
+        operativa.Mensajes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Una_alerta_que_esperaba_su_reintento_se_intenta_otra_vez_al_parar()
+    {
+        var (canal, reloj) = (new CanalFalso { FallosAntesDeExito = 1 }, new RelojManual());
+        var cola = CrearCola(canal, new AlertaOperativaFalsa());
+        using var servicio = new EnvioAlertasIncidenteSeguridadHostedService(
+            cola, new AplazadasFalsas(), reloj, NullLogger<EnvioAlertasIncidenteSeguridadHostedService>.Instance);
+        await ArrancarAsync(servicio, reloj);
+        var enCola = Guid.NewGuid();
+        cola.Encolar(Incidente);
+        await HastaQueAsync(() => canal.Intentos == 1);
+        cola.Encolar(enCola);
+
+        await servicio.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+
+        canal.Enviados.Should().BeEquivalentTo([Incidente, enCola], "también sale lo que esperaba detrás en la cola");
+    }
+
+    [Fact]
+    public async Task Si_al_parar_el_canal_falla_la_alerta_cae_a_la_alerta_operativa_y_se_sigue_con_la_siguiente()
+    {
+        var (canal, operativa) = (new CanalFalso { FallosAntesDeExito = 1 }, new AlertaOperativaFalsa());
+        var cola = CrearCola(canal, operativa);
+        var otro = Guid.NewGuid();
+        cola.Encolar(Incidente);
+        cola.Encolar(otro);
+
+        await cola.EnviarRestantesAsync(EnvioAlertasIncidenteSeguridadHostedService.PlazoDeParada);
+
+        canal.Enviados.Should().Equal(otro);
+        operativa.Mensajes.Should().ContainSingle().Which.Should().Contain(Incidente.ToString("D"));
+    }
+
+    /// <summary>La espera entre intentos no termina sola: solo la corta la parada.</summary>
+    private static ColaAlertasIncidenteSeguridad CrearCola(CanalFalso canal, AlertaOperativaFalsa operativa)
+        => new(canal, operativa, NullLogger<ColaAlertasIncidenteSeguridad>.Instance, (_, ct) => Task.Delay(Timeout.InfiniteTimeSpan, ct));
+
+    /// <summary>Arranca y espera a que el servicio haya armado su temporizador, señal de que sus dos bucles corren.</summary>
+    private static async Task ArrancarAsync(EnvioAlertasIncidenteSeguridadHostedService servicio, RelojManual reloj)
+    {
+        await servicio.StartAsync(CancellationToken.None);
+        await HastaQueAsync(() => reloj.TemporizadoresVivos == 1);
+    }
+
+    private static async Task HastaQueAsync(Func<bool> condicion)
+    {
+        using var limite = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (!condicion())
+            await Task.Delay(10, limite.Token);
+    }
+
+    private sealed class AplazadasFalsas : IAlertasAplazadasIncidenteSeguridad
+    {
+        private volatile int _pasadas;
+
+        public Action<int>? AlPasar { get; init; }
+        public Action? AlParar { get; init; }
+        public int Pasadas => _pasadas;
+
+        public void EncolarVencidas() => AlPasar?.Invoke(++_pasadas);
+        public void EncolarTodas() => AlParar?.Invoke();
+    }
+
     private sealed class CanalFalso : ICanalAlertaIncidenteSeguridad
     {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<Guid> _enviados = new();
+        private volatile int _intentos;
+
         public int FallosAntesDeExito { get; init; }
         public bool FallarAlConsultar { get; init; }
-        public int Intentos { get; private set; }
+        public int Intentos => _intentos;
+        public IReadOnlyCollection<Guid> Enviados => _enviados;
         public bool Activo => FallarAlConsultar ? throw new InvalidOperationException(Correo) : true;
 
         public Task EnviarAsync(Guid incidenteId, CancellationToken ct = default)
         {
-            Intentos++;
-            return Intentos <= FallosAntesDeExito ? throw new HttpRequestException(Correo) : Task.CompletedTask;
+            ct.ThrowIfCancellationRequested();
+            if (++_intentos <= FallosAntesDeExito)
+                throw new HttpRequestException(Correo);
+            _enviados.Enqueue(incidenteId);
+            return Task.CompletedTask;
         }
     }
 

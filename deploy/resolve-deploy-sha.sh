@@ -36,7 +36,9 @@ if [[ ! "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
 fi
 
 cd "$REPO_DIR"
-git fetch origin main --quiet
+# Referencias completas y sin etiquetas: `main` u `origin/main` a secas elegirían
+# antes una etiqueta con ese nombre que la rama.
+git fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main
 
 if ! git cat-file -e "${SHA}^{commit}" 2>/dev/null; then
   echo "El commit $SHA no existe en el repositorio (comprobado tras git fetch)" >&2
@@ -46,7 +48,7 @@ fi
 # No basta con que el objeto exista tras el fetch (podría ser un commit de
 # una rama nunca mergeada, o de una historia reescrita). Solo se despliega lo
 # que de verdad forma parte de la historia aprobada de main.
-if ! git merge-base --is-ancestor "$SHA" origin/main; then
+if ! git merge-base --is-ancestor "$SHA" refs/remotes/origin/main; then
   echo "El commit $SHA no es ancestro de origin/main — rechazado" >&2
   exit 1
 fi

@@ -24,8 +24,11 @@
   <data name="SinContactoValidado" xml:space="preserve"><value>Sin contacto de seguridad validado: se avisa a sus Administradores</value></data>
   <data name="PrimerAvisoTitulo" xml:space="preserve"><value>Primer aviso</value></data>
   <data name="PrimerAvisoAyuda" xml:space="preserve"><value>Revisa el texto. Al confirmar, el incidente queda confirmado y el aviso se envía a cada organización afectada. Nada se envía sin este clic.</value></data>
+  <data name="PrimerAvisoSoloPendientesAyuda" xml:space="preserve"><value>Revisa el texto. Se envía solo a los destinatarios pendientes y nada se envía sin este clic. No incluyas datos ni el nombre de ninguna otra organización.</value></data>
   <data name="BotonReintentarPrimerAviso" xml:space="preserve"><value>Reintentar los envíos pendientes</value></data>
   <data name="BotonReintentarPrimerAvisoSecundario" xml:space="preserve"><value>Reintentar el primer aviso</value></data>
+  <data name="BotonVolverACompleta" xml:space="preserve"><value>Volver a la notificación completa</value></data>
+  <data name="IntentosSinSalirConTextoOriginal" xml:space="preserve"><value>Los envíos ya intentados que no salieron se repiten con el texto del primer intento. Los cambios solo llegan a destinatarios sin ningún intento anterior.</value></data>
   <data name="TextoComunAyuda" xml:space="preserve"><value>Este mismo texto lo recibe cada organización afectada: no incluyas datos ni el nombre de otra.</value></data>
   <data name="PrimerAvisoPendienteAyuda" xml:space="preserve"><value>El primer aviso no ha llegado a todos los destinatarios. Puedes reintentarlo aquí mismo; no hace falta esperar a la notificación completa.</value></data>
   <data name="BotonConfirmarYEnviar" xml:space="preserve"><value>Confirmar y enviar el primer aviso</value></data>
@@ -61,6 +64,7 @@
   <data name="EnvioIncompleto" xml:space="preserve"><value>Envío incompleto: {0} enviados, {1} fallidos y {2} en curso. Puedes reintentarlo.</value></data>
   <data name="EnvioCorrecto" xml:space="preserve"><value>Aviso enviado a {0} destinatarios.</value></data>
   <data name="ErrorEnvio" xml:space="preserve"><value>No se ha podido enviar el aviso. Inténtalo de nuevo.</value></data>
+  <data name="IncidenteHaCambiado" xml:space="preserve"><value>El incidente ha cambiado. Revisa el texto y vuelve a enviarlo.</value></data>
   <data name="ErrorDecidir" xml:space="preserve"><value>No se ha podido registrar la decisión. Inténtalo de nuevo.</value></data>
   <data name="MotivoObligatorio" xml:space="preserve"><value>Indica el motivo.</value></data>
   <data name="DescartadoAviso" xml:space="preserve"><value>Incidente descartado.</value></data>

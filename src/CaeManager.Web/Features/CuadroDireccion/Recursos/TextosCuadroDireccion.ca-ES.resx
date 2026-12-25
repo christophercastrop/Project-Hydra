@@ -25,7 +25,7 @@
     <value>estimado</value>
   </data>
   <data name="EstadoCerrado" xml:space="preserve">
-    <value>cerrado</value>
+    <value>tancat</value>
   </data>
   <data name="EstadoParcialTitulo" xml:space="preserve">
     <value>Parcial hasta el cierre del día 1 a las 00:00, hora de Madrid. Los meses anteriores al primer cierre en TALVEG se marcan «estimado».</value>
@@ -34,7 +34,7 @@
     <value>Estimado: el mes terminó y sus cifras se han reconstruido con los datos de hoy, porque no tiene cierre mensual. El primer cierre real en TALVEG es octubre de 2026, el 1 de noviembre a las 00:00, hora de Madrid.</value>
   </data>
   <data name="EstadoCerradoTitulo" xml:space="preserve">
-    <value>Cerrado el día 1 a las 00:00, hora de Madrid: son las cifras que se congelaron al cierre del mes.</value>
+    <value>Tancat el dia 1 a les 00:00, hora de Madrid: són les xifres que es van congelar en el tancament del mes, excepte, entre d'altres, l'indicador «Gestiones de extranjeros» i la pestanya Facturació, que compten els estrangers en viu. Si la gestió d'una Empresa va començar o acabar dins del mes, la seva quota es torna a comptar en viu.</value>
   </data>
   <data name="EtiquetaMomento" xml:space="preserve">
     <value>Mes del cuadro</value>
@@ -184,7 +184,7 @@
     <value>No se muestra: menos de {0} conversaciones</value>
   </data>
   <data name="MapaCalorSinDatos" xml:space="preserve">
-    <value>Sin datos.</value>
+    <value>Sense dades.</value>
   </data>
   <data name="ExportarSinRastro" xml:space="preserve">
     <value>No s'ha pogut exportar la taula: no s'ha pogut deixar constància de la descàrrega. Torna-ho a provar.</value>
@@ -322,10 +322,10 @@
     <value>Restablecer esta pestaña</value>
   </data>
   <data name="MoverArriba" xml:space="preserve">
-    <value>Subir «{0}»</value>
+    <value>Apujar «{0}»</value>
   </data>
   <data name="MoverAbajo" xml:space="preserve">
-    <value>Bajar «{0}»</value>
+    <value>Abaixar «{0}»</value>
   </data>
   <data name="ArrastrarAsa" xml:space="preserve">
     <value>Arrastrar «{0}»</value>
@@ -379,7 +379,7 @@
     <value>Cuota y gestiones por mes</value>
   </data>
   <data name="EvolucionNota" xml:space="preserve">
-    <value>Barras: cuota. Línea: gestiones del mes.</value>
+    <value>Barres: quota. Línia: gestions del mes. En els mesos tancats, la quota compta els estrangers com estaven en el tancament, excepte en les Empreses la gestió de les quals va començar o acabar dins del mes, que es tornen a comptar en viu.</value>
   </data>
   <data name="SerieFacturacion" xml:space="preserve">
     <value>Facturación</value>
@@ -499,7 +499,7 @@
     <value>{0} meses</value>
   </data>
   <data name="FranjaSinDatos" xml:space="preserve">
-    <value>Sin datos.</value>
+    <value>Sense dades.</value>
   </data>
   <data name="CalendarioTitulo" xml:space="preserve">
     <value>Gestiones por día</value>
@@ -544,7 +544,7 @@
     <value>Abierta</value>
   </data>
   <data name="EstadoPendiente" xml:space="preserve">
-    <value>Pendiente</value>
+    <value>Pendent</value>
   </data>
   <data name="EstadoEsperandoExterna" xml:space="preserve">
     <value>Esperando respuesta externa</value>
@@ -574,7 +574,7 @@
     <value>Solicitudes entrantes del mes: primer mensaje de cada conversación.</value>
   </data>
   <data name="CanalCorreo" xml:space="preserve">
-    <value>Correo</value>
+    <value>Correu</value>
   </data>
   <data name="CanalWhatsApp" xml:space="preserve">
     <value>WhatsApp</value>
@@ -631,7 +631,7 @@
     <value>Estrangers</value>
   </data>
   <data name="ColumnaAnio" xml:space="preserve">
-    <value>Año</value>
+    <value>Any</value>
   </data>
   <data name="ColumnaVar" xml:space="preserve">
     <value>Var.</value>
@@ -1203,11 +1203,14 @@
   <data name="TarifasPrecioInvalido" xml:space="preserve">
     <value>El preu ha de ser un nombre de 0 a 999.999,99 amb com a màxim dos decimals.</value>
   </data>
+  <data name="TarifasErrorGuardar" xml:space="preserve">
+    <value>No hem pogut desar les tarifes. Torna-ho a provar.</value>
+  </data>
   <data name="TarifasSinCambios" xml:space="preserve">
     <value>No hi ha canvis per desar.</value>
   </data>
   <data name="TarifasPie" xml:space="preserve">
-    <value>Els canvis s&apos;apliquen des del mes en curs. Els mesos tancats conserven les unitats i la tarifa que tenien en tancar-se. El Client empresarial nou no es cobra.</value>
+    <value>Els canvis valen des d'ara: els mesos sense xifres desades, l'actual inclòs, es calculen amb la tarifa en vigor. Els mesos amb xifres desades conserven la seva tarifa, els seus Centres i les seves Obres; si la gestió de l'Empresa va començar o acabar dins del mes, conserven la tarifa i la resta es torna a comptar en viu. La pestanya Facturació compta els estrangers en viu. El Client empresarial nou no es cobra.</value>
   </data>
   <data name="TituloColumnaCumplimiento" xml:space="preserve">
     <value>Documents exigits als seus Treballadors als seus Centres que estan al dia; els que falten compten en contra (el mateix que el llistat d'Empreses)</value>

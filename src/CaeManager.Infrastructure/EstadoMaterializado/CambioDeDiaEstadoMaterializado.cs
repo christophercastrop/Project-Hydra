@@ -119,10 +119,10 @@ public sealed class CambioDeDiaEstadoMaterializado(
             }
             else
             {
-                // Solo filas con los mismos valores escritas con otra versión de la regla: el recálculo previsto tras subir
+                // Solo filas escritas con otra versión de la regla: el recálculo previsto tras subir
                 // VersionDeLaRegla, no una discrepancia. Se corrigen igual, con un registro informativo y sin aviso.
                 logger.LogInformation(
-                    "Cotejo nocturno del estado materializado: el Tenant propietario {TenantId} tenía {Filas} filas de otra versión de la regla con los mismos valores del recálculo completo del día {Dia}; se reescriben con la versión {Version} encolando {Correccion}.",
+                    "Cotejo nocturno del estado materializado: el Tenant propietario {TenantId} tenía {Filas} filas de otra versión de la regla en el recálculo completo del día {Dia}; se reescriben con la versión {Version} encolando {Correccion}.",
                     tenant, diferencias.DeOtraVersion, hoy, CalculoEstadoMaterializado.VersionDeLaRegla, correccion);
                 motivo = "Cotejo nocturno: otra versión de la regla";
             }

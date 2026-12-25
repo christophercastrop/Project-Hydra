@@ -356,6 +356,24 @@ public class BuzonGen2Tests : BunitContext
         await DisposeComponentsAsync();
     }
 
+    [Fact]
+    public async Task El_mensaje_nuevo_envia_el_texto_escrito_como_HTML()
+    {
+        var escenario = new Escenario();
+        escenario.Interceptar = (peticion, _) => peticion is EnviarMensajeNuevoCommand
+            ? Task.FromResult<object?>(CaeManager.Domain.Common.Result.Exito(Guid.NewGuid()))
+            : null;
+        var (cut, _) = await RenderizarConRedactarAbiertoAsync(escenario);
+        var mediador = (MediadorControlado)Services.GetRequiredService<MediatR.IMediator>();
+        await EscribirDestinatarioAsync(cut);
+        await cut.Find(".drawer-panel textarea").InputAsync("Hola,\nfalta el TC2.\n\nA & B <urgente>");
+
+        await cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Enviar").ClickAsync(new MouseEventArgs());
+
+        mediador.Enviados.OfType<EnviarMensajeNuevoCommand>().Should().ContainSingle()
+            .Which.CuerpoHtml.Should().Be("<p>Hola,<br>falta el TC2.</p><p>A &amp; B &lt;urgente&gt;</p>");
+    }
+
     private static Task<object?> RegistrarYRetener(TaskCompletionSource registrada, TaskCompletionSource<object?> respuesta)
     {
         registrada.TrySetResult();

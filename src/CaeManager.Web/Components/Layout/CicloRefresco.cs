@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 
@@ -36,7 +37,7 @@ internal sealed class CicloRefresco(IServiceProvider servicios, ILogger registro
                 }
                 catch (Exception ex) when (EsFalloDeCarga(ex) || (ex is OperationCanceledException && !ct.IsCancellationRequested))
                 {
-                    registro.LogWarning(ex, "Falló un ciclo de refresco.");
+                    registro.LogWarning("Falló un ciclo de refresco. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
                 }
             }
         }
@@ -44,7 +45,7 @@ internal sealed class CicloRefresco(IServiceProvider servicios, ILogger registro
         catch (JSDisconnectedException) { }
         catch (Exception ex)
         {
-            registro.LogWarning(ex, "Se detuvo el refresco periódico.");
+            registro.LogWarning("Se detuvo el refresco periódico. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
         finally
         {
@@ -89,7 +90,7 @@ internal sealed class CicloRefresco(IServiceProvider servicios, ILogger registro
             if (!ct.IsCancellationRequested && !_falloVisibilidadRegistrado)
             {
                 _falloVisibilidadRegistrado = true;
-                registro.LogWarning(ex, "No se pudo comprobar la visibilidad del listado. Se reintentará en el siguiente ciclo.");
+                registro.LogWarning("No se pudo comprobar la visibilidad del listado. Se reintentará en el siguiente ciclo. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             }
             return false;
         }

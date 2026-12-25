@@ -25,10 +25,9 @@
 #   - Cualquier otra combinación —failure, cancelled, skipped sin ese permiso,
 #     vacío, un valor que no se conoce— es rojo.
 #
-# Los E2E ya son un check obligatorio por sí mismos; se exigen también aquí
-# como segunda barrera, porque un job obligatorio que se salta cuenta como
-# aprobado y este agregador es el único sitio que puede decir «en el grupo de
-# fusión, saltado es rojo».
+# Los E2E no son un check obligatorio por sí mismos (regla de main, 2026-12-24):
+# solo bloquean la fusión porque se exigen aquí. Este agregador es además el
+# único sitio que puede decir «en el grupo de fusión, saltado es rojo».
 #
 # Salida `integracion` en $GITHUB_OUTPUT: `ejecutada` o `saltada` (y `e2e`,
 # igual). Los pasos del agregador que leen artefactos de integración (reparto
@@ -39,11 +38,15 @@
 # `!= 'saltada'` y no `== 'ejecutada'` a propósito: si esta salida faltara
 # (paso renombrado, escritura fallida), corren.
 #
-# Entradas (entorno): EVENTO, R_COMPILACION, R_FORMATO, R_EXTENSION, R_BORDE,
+# PR EN BORRADOR (BORRADOR=true): rojo siempre, en los dos modos, sea cual sea el
+# resultado de lo demás. En borrador no se compila ni se prueba (ver BORRADOR en
+# la cabecera de ci.yml), y un verde aquí diría lo contrario.
+#
+# Entradas (entorno): EVENTO, BORRADOR, R_COMPILACION, R_FORMATO, R_EXTENSION, R_BORDE,
 # R_INTEGRACION, R_E2E, R_ALCANCE, ALCANCE_INTEGRACION, ALCANCE_E2E.
 #
-# MODO SOLO_E2E=1. Lo usa el job «Tests E2E (Playwright)», check obligatorio
-# de main, que agrega los bloques de E2E: aplica la regla de los pesados
+# MODO SOLO_E2E=1. Lo usa el job «Tests E2E (Playwright)», que no es obligatorio
+# en main y agrega los bloques de E2E: aplica la regla de los pesados
 # a R_E2E (resultado de la matriz de bloques) y nada más. Entradas: EVENTO,
 # R_E2E, R_ALCANCE, ALCANCE_E2E. Salida: solo `e2e`. Desde ese cambio el job
 # «Build, format y tests» recibe en R_E2E el resultado del agregador, que ya
@@ -51,6 +54,7 @@
 set -uo pipefail
 
 EVENTO="${EVENTO:-}"
+BORRADOR="${BORRADOR:-}"
 R_COMPILACION="${R_COMPILACION:-}"
 R_FORMATO="${R_FORMATO:-}"
 R_EXTENSION="${R_EXTENSION:-}"
@@ -71,12 +75,16 @@ echo "Tests E2E: ${R_E2E:-<vacío>}"
 echo "Alcance del CI: ${R_ALCANCE:-<vacío>} (integracion=${ALCANCE_INTEGRACION:-<vacío>}, e2e=${ALCANCE_E2E:-<vacío>})"
 
 rojo() {
-  echo "::error::$1 Este check obligatorio falla a propósito en vez de quedarse sin ejecutar, porque un check obligatorio omitido cuenta como aprobado."
+  echo "::error::$1 Este check falla a propósito en vez de quedarse sin ejecutar, porque un check obligatorio omitido cuenta como aprobado."
   exit 1
 }
 
 if [[ -z "$EVENTO" ]]; then
   rojo "No se sabe qué evento disparó el run."
+fi
+
+if [[ "$BORRADOR" == "true" ]]; then
+  rojo "PR en borrador: no se ha compilado ni probado. Todo corre al marcarla como lista para revisar."
 fi
 
 if [[ "${SOLO_E2E:-}" != "1" && ( "$R_COMPILACION" != "success" || "$R_FORMATO" != "success" || "$R_EXTENSION" != "success" || "$R_BORDE" != "success" ) ]]; then
@@ -107,7 +115,7 @@ pesado() {
 if [[ "${SOLO_E2E:-}" == "1" ]]; then
   pesado "bloques de tests E2E" "$R_E2E" "$ALCANCE_E2E"
   if [[ "$ESTADO" == "saltada" ]]; then
-    echo "E2E saltados por el alcance del CI: corren en el grupo de fusión o, sin cola, en el push a main."
+    echo "E2E saltados por el alcance del CI: corren en el grupo de fusión o, sin cola, en el push a main, salvo que una PR ya probara ese mismo árbol (lo dice el resumen de «Alcance del CI»)."
   else
     echo "Los bloques de E2E terminaron en success."
   fi
@@ -126,10 +134,10 @@ pesado "tests E2E" "$R_E2E" "$ALCANCE_E2E"
 estado_e2e="$ESTADO"
 
 if [[ "$estado_integracion" == "saltada" ]]; then
-  echo "Integración saltada por el alcance del CI: corre en el grupo de fusión o, sin cola, en el push a main. Los pasos que leen sus artefactos (reparto, recuento, cobertura y trinquete del núcleo) no se ejecutan en este run."
+  echo "Integración saltada por el alcance del CI: corre en el grupo de fusión o, sin cola, en el push a main, salvo que una PR ya probara ese mismo árbol (lo dice el resumen de «Alcance del CI»). Los pasos que leen sus artefactos (reparto, recuento, cobertura y trinquete del núcleo) no se ejecutan en este run."
 fi
 if [[ "$estado_e2e" == "saltada" ]]; then
-  echo "E2E saltados por el alcance del CI: corren en el grupo de fusión o, sin cola, en el push a main."
+  echo "E2E saltados por el alcance del CI: corren en el grupo de fusión o, sin cola, en el push a main, salvo que una PR ya probara ese mismo árbol (lo dice el resumen de «Alcance del CI»)."
 fi
 if [[ "$estado_integracion" == "ejecutada" && "$estado_e2e" == "ejecutada" ]]; then
   echo "Todas las dependencias terminaron en success."

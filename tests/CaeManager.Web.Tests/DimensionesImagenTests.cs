@@ -121,7 +121,7 @@ public class DimensionesImagenTests
         // pasaría el caso de arriba.
         var foto = CrearPngUniforme(800, 600);
 
-        var pdf = await ConversorArchivosPdf.UnificarAsync([(foto, "foto.png")], new ConversorWordFalso(), CombinadorPdfDePrueba.Real());
+        var pdf = (await ConversorArchivosPdf.UnificarAsync([(foto, "foto.png")], new ConversorWordFalso(), CombinadorPdfDePrueba.Real())).Contenido;
 
         System.Text.Encoding.ASCII.GetString(pdf, 0, 5).Should().Be("%PDF-");
     }

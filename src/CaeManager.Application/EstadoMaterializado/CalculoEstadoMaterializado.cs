@@ -89,9 +89,12 @@ public sealed record CalculoEstadoMaterializado(
     /// Versión de la regla de cálculo que se escribe en <c>VersionCalculo</c>: se sube al cambiar la regla. La 2 es la del
     /// 2026-11-08: un documento de Empresa pendiente en la plataforma cuenta en los Centros de su Empresa sin Trabajadores
     /// asignados (<c>PendientesEnPlataformaDeCentros</c>), y su par entra en el porcentaje y en las filas de pares del Centro; una fila de la 1 se recalcula en vez de leerse, y el cotejo nocturno
-    /// la reescribe sin aviso si sus valores coinciden (<see cref="CotejoEstadoMaterializado"/>).
+    /// la reescribe sin aviso (<see cref="CotejoEstadoMaterializado"/>). La 3 es la del 2026-12-24: la
+    /// periodicidad de un Centro solo adelanta el vencimiento efectivo de un documento
+    /// (<see cref="Domain.Documentos.ReglaBloqueoDeAcceso.VencimientoEfectivo"/>); una fila de la 2 pudo guardar una fecha posterior.
+    /// También desde la 3, el documento vencido de una Empresa con Trabajadores asignados en el Centro es causa de su estado.
     /// </summary>
-    public const int VersionDeLaRegla = 2;
+    public const int VersionDeLaRegla = 3;
 }
 
 /// <summary>Una fila de <see cref="EstadoRequisito"/>.</summary>
