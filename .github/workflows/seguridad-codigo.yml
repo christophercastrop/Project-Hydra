@@ -82,10 +82,10 @@ jobs:
     # escribe (permissions: write), y el runner propio es persistente y ejecuta
     # código de PR. Ver la sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
-    # El análisis de C# tarda de 20 a 30 min (siete runs en verde del 2026-12-24),
-    # y otros tres se cortaron a los 30 sin dar resultado. Como el check es
-    # obligatorio, un corte bloquea la fusión sin que haya un hallazgo: el tope
-    # solo está para un cuelgue del extractor.
+    # Con el modelo autogenerado dentro, el análisis de C# tardaba de 20 a 30 min y
+    # hubo cortes a los 30; sin él tarda menos. Como el check es obligatorio, un
+    # corte bloquea la fusión sin que haya un hallazgo: el tope solo está para un
+    # cuelgue del extractor.
     timeout-minutes: 45
     # Las PR de forks y de Dependabot reciben un GITHUB_TOKEN de solo lectura:
     # la subida del SARIF fallaría sin que el código tenga nada. Sus cambios se
@@ -130,8 +130,10 @@ jobs:
 
       - name: Analizar
         env:
-          # CodeQL restaura los proyectos para leer sus tipos, con un SDK sin targeting
-          # packs. Con nuestros packages.lock.json eso falla en casi todos (NU1004, y
+          # CodeQL restaura los proyectos para leer sus tipos y le oculta a NuGet los
+          # targeting packs del SDK (/p:TargetFrameworkRootPath y
+          # /p:NetCoreTargetingPackRoot).
+          # Con nuestros packages.lock.json eso falla en casi todos (NU1004, y
           # NU1101 por los paquetes que el lock da por incluidos en .NET). Esta
           # propiedad de NuGet los reevalúa. De este paso no sale ningún artefacto
           # desplegable; el resto de la CI sigue en modo bloqueado.

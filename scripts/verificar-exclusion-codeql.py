@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
 """Comprueba que lo que CodeQL no analiza de C# no lleva lógica del producto.
 
-.github/codeql/csharp.yml excluye el modelo que EF escribe junto a cada migración,
-su instantánea y tests/**. El modelo va en la imagen y EF lo lee al migrar, así que
-aquí se exige que solo declare tablas. No se buscan cosas prohibidas: se lee el
-fichero con la gramática de abajo, y lo que no encaja falla.
+.github/codeql/csharp.yml excluye el modelo que EF escribe junto a cada migración y su
+instantánea. Van en la imagen y EF los lee al migrar, así que aquí se exige que solo
+declaren tablas. No se buscan cosas prohibidas: se lee el fichero con la gramática de
+abajo, y lo que no encaja falla.
 
 - La clase lleva sus atributos y un único método, y nada más.
 - Cada sentencia del método es una cadena de llamadas que empieza en RAICES y usa
-  METODOS. Sus argumentos son valores literales, enumerados, `new` de TIPOS_NUEVOS o
-  de datos, u otra cadena de llamadas igual.
+  METODOS. Sus argumentos son valores literales, enumerados, `new` de TIPOS_NUEVOS, de
+  datos o de listas de valores, u otra cadena de llamadas igual.
 
-Si una versión de EF escribe algo nuevo, el fallo lo nombra. Se añade a la lista que
-toque solo si declara modelo, nunca si ejecuta algo.
-
-De la imagen se comprueba el Dockerfile de la raíz, el único que hay.
+Si una versión de EF escribe algo nuevo, el fallo da la línea. Una palabra nueva se
+añade a su lista, un `using` a CABECERA y una forma nueva a Lector; solo si declara
+modelo, nunca si ejecuta algo.
 
 Uso: verificar-exclusion-codeql.py [raíz del repositorio]
 """
@@ -25,8 +24,6 @@ import unicodedata
 
 MIGRACIONES = "src/CaeManager.Migrations.PostgreSQL/Migrations"
 INSTANTANEA = "CaeManagerDbContextModelSnapshot.cs"
-# Lo único del repositorio que el Dockerfile copia a la imagen.
-COPIABLES = {"global.json", "Directory.Build.props", "src/", "docker-entrypoint.sh"}
 
 PARAMETROS = {"b", "b1", "b2", "b3", "f", "t"}
 RAICES = PARAMETROS | {
@@ -47,7 +44,7 @@ METODOS = frozenset(
     """.split()
 )
 TIPOS = frozenset(
-    "bool decimal double int long short string DateOnly DateTime DateTimeOffset Guid TimeOnly TimeSpan".split()
+    "bool byte decimal double int long short string DateOnly DateTime DateTimeOffset Guid TimeOnly TimeSpan".split()
 )
 TIPOS_NUEVOS = {"DateOnly", "DateTime", "DateTimeOffset", "Guid", "TimeOnly", "TimeSpan"}
 ENUMERADOS = {
@@ -72,28 +69,35 @@ CABECERA = re.compile(
 CIERRE = "#pragma warning restore 612, 618\n        }\n    }\n}\n"
 SENTENCIA_DE_EF = re.compile(r"^(?=            \S)", re.M)
 FICHA = re.compile(
-    r'[ \t\n]+|(?P<texto>@"(?:[^"]|"")*"|"(?:\\.|[^"\\\n])*")|(?P<numero>\d+(?:\.\d+)?[mdfLMDF]?(?!\w))|'
+    r'[ \t\n]+|(?P<texto>@"(?:[^"]|"")*"|"(?:\\.|[^"\\\n])*")|(?P<numero>\d+(?:\.\d+)?(?:[eE][-+]?\d+)?[mdfLMDF]?(?!\w))|'
     r"(?P<nombre>[^\W\d]\w*)|(?P<signo>=>|[-.,;(){}\[\]<>=?])"
 )
 
 
 class NoEsModelo(Exception):
-    pass
+    def __init__(self, motivo, posicion):
+        super().__init__(motivo)
+        self.posicion = posicion
 
 
 class Lector:
     """Lee sentencias del modelo. Cada método consume lo suyo o lanza NoEsModelo."""
 
     def __init__(self, texto):
-        self.fichas, self.i, inicio = [], 0, 0
+        self.fichas, self.inicios, self.i, inicio = [], [], 0, 0
         while inicio < len(texto):
             m = FICHA.match(texto, inicio)
             if not m:
-                raise NoEsModelo(f"no se sabe leer «{texto[inicio:inicio + 40].splitlines()[0]}»")
+                raise NoEsModelo(f"no se sabe leer «{texto[inicio:inicio + 40].splitlines()[0]}»", inicio)
             if m.lastgroup:
                 self.fichas.append((m.lastgroup, m[0]))
+                self.inicios.append(inicio)
             inicio = m.end()
         self.fichas.append(("fin", "el final"))
+        self.inicios.append(inicio)
+
+    def falla(self, motivo):
+        raise NoEsModelo(f"«{self.fichas[self.i][1][:60]}» {motivo}", self.inicios[self.i])
 
     def ve(self, *textos):
         """¿Siguen estas palabras o signos? Un literal de texto nunca cuenta."""
@@ -108,12 +112,12 @@ class Lector:
 
     def exige(self, *textos):
         if not self.toma(*textos):
-            raise NoEsModelo(f"«{self.fichas[self.i][1][:60]}» no declara modelo")
+            self.falla(f"donde se esperaba «{' '.join(textos)}»")
 
     def uno_de(self, conjunto):
         clase, texto = self.fichas[self.i]
         if clase != "nombre" or texto not in conjunto:
-            raise NoEsModelo(f"«{texto[:60]}» no declara modelo")
+            self.falla("no está entre lo que declara modelo en ese sitio")
         self.i += 1
         return texto
 
@@ -178,7 +182,7 @@ class Lector:
             self.i += 1
         elif self.toma("-"):
             if self.fichas[self.i][0] != "numero":
-                raise NoEsModelo("un signo menos sin número")
+                self.falla("tras un signo menos, donde se esperaba un número")
             self.i += 1
         elif self.toma("("):
             self.exige("string", ")", "null")
@@ -194,8 +198,23 @@ class Lector:
     def nuevo(self):
         if self.toma("{"):
             self.lista("}", self.dato)
-        elif self.toma("[", "]", "{") or self.toma("string", "[", "]", "{"):
+        elif self.toma("[", "]", "{"):
             self.lista("}", self.valor)
+        elif self.ve("List"):
+            self.tipo()
+            if self.toma("(", ")"):
+                return
+            self.exige("{")
+            self.lista("}", self.valor)
+        elif self.fichas[self.i + 1] == ("signo", "["):
+            self.uno_de(TIPOS)
+            self.exige("[")
+            if self.fichas[self.i][0] == "numero":
+                self.i += 1
+                self.exige("]")
+            else:
+                self.exige("]", "{")
+                self.lista("}", self.valor)
         else:
             self.uno_de(TIPOS_NUEVOS)
             self.exige("(")
@@ -204,7 +223,7 @@ class Lector:
     def dato(self):
         """`Nombre = valor` dentro de `new { … }`: el nombre es libre; el valor, no."""
         if self.fichas[self.i][0] != "nombre":
-            raise NoEsModelo(f"«{self.fichas[self.i][1][:60]}» no es el nombre de un dato")
+            self.falla("no es el nombre de un dato")
         self.i += 1
         self.exige("=")
         self.valor()
@@ -223,18 +242,22 @@ def problemas(texto):
         return ["caracteres de control: " + " ".join(sorted(f"U+{ord(c):04X}" for c in raros))]
     cabecera = CABECERA.match(texto)
     if not cabecera or not texto.endswith(CIERRE) or len(texto) - len(CIERRE) < cabecera.end():
-        return ["la clase no es la que escribe EF: marca, atributos y un único método que declara el modelo"]
-    # Se parte donde EF empieza cada sentencia. Cada trozo tiene que ser válido por sí
-    # solo, así que partir en mal sitio solo puede dar un rojo.
-    for trozo in SENTENCIA_DE_EF.split(texto[cabecera.end():len(texto) - len(CIERRE)]):
-        if trozo in LEIDAS:
-            continue
+        return ["la clase no es la que escribe EF: marca, `using` de CABECERA, atributos y un único método"]
+    cuerpo = texto[cabecera.end():len(texto) - len(CIERRE)]
+    try:
+        # Se parte donde EF empieza cada sentencia. Cada trozo tiene que ser válido por
+        # sí solo, así que ningún literal queda a caballo entre dos.
+        for trozo in SENTENCIA_DE_EF.split(cuerpo):
+            if trozo not in LEIDAS:
+                Lector(trozo).sentencias("")
+                LEIDAS.add(trozo)
+    except NoEsModelo:
+        # Un literal de varias líneas puede haberse partido: decide el cuerpo entero.
         try:
-            lector = Lector(trozo)
-            lector.sentencias("")
+            Lector(cuerpo).sentencias("")
         except NoEsModelo as error:
-            return [str(error)]
-        LEIDAS.add(trozo)
+            linea = texto.count("\n", 0, cabecera.end() + error.posicion) + 1
+            return [f"línea {linea}: {error}"]
     return []
 
 
@@ -263,34 +286,6 @@ def excluidos(raiz):
     return ficheros, errores
 
 
-def pruebas_en_la_imagen(raiz):
-    """tests/** se excluye porque el Dockerfile de la raíz no lo lleva a la imagen."""
-    errores = []
-    lineas = [x.strip() for x in (raiz / ".dockerignore").read_text(encoding="utf-8-sig").splitlines()]
-    if "tests/" not in lineas or any(x.startswith("!") for x in lineas):
-        errores.append(".dockerignore tiene que dejar tests/ fuera, sin excepciones con `!`")
-    if (raiz / "Dockerfile.dockerignore").exists():
-        errores.append("Dockerfile.dockerignore sustituye a .dockerignore")
-    ordenes = re.sub(r"\\[ \t]*\n", " ", (raiz / "Dockerfile").read_text(encoding="utf-8-sig"))
-    for orden in re.findall(r"^[ \t]*(?:COPY|ADD)\b(.*)$", ordenes, re.M | re.I):
-        partes = orden.split()
-        if any(x.startswith("--from=") for x in partes):
-            continue
-        fuentes = [x for x in partes if not x.startswith("--")][:-1]
-        if not fuentes or set(fuentes) - COPIABLES:
-            errores.append(f"el Dockerfile copia algo que no está en COPIABLES: {orden.strip()}")
-    proyectos = [x for patron in ("*.props", "*.targets") for x in sorted(raiz.glob(patron))]
-    proyectos += [x for patron in ("*.csproj", "*.props", "*.targets") for x in sorted((raiz / "src").rglob(patron))]
-    for proyecto in proyectos:
-        ruta = proyecto.relative_to(raiz)
-        if {"bin", "obj"} & set(ruta.parts):
-            continue
-        contenido = re.sub(r"<!--.*?-->", "", proyecto.read_text(encoding="utf-8-sig"), flags=re.S)
-        if re.search(r"(?<![\w.])tests(?![\w.])", contenido, re.I):
-            errores.append(f"{ruta.as_posix()} usa tests/")
-    return errores
-
-
 def revisar(raiz):
     """Devuelve (número de ficheros revisados, errores)."""
     raiz = pathlib.Path(raiz)
@@ -298,7 +293,7 @@ def revisar(raiz):
     for fichero in ficheros:
         for problema in problemas(fichero.read_text(encoding="utf-8-sig")):
             errores.append(f"{fichero.relative_to(raiz).as_posix()}: {problema}")
-    return len(ficheros), errores + pruebas_en_la_imagen(raiz)
+    return len(ficheros), errores
 
 
 def main(argumentos):
@@ -308,7 +303,7 @@ def main(argumentos):
         print(f"::error::Exclusión de CodeQL: {error}")
     if errores:
         return 1
-    print(f"{revisados} ficheros excluidos de src: solo declaran el modelo. tests/ no llega a la imagen.")
+    print(f"{revisados} ficheros excluidos de src: solo declaran el modelo.")
     return 0
 
 
