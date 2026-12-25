@@ -9,7 +9,7 @@ internal sealed class PresupuestoLecturaPdf(long maximo = PresupuestoLecturaPdf.
 {
     /// <summary>
     /// Un archivo corriente cuesta entre cinco y siete pasos por byte, y con el tamaño mayor que se puede subir queda en la mitad
-    /// de esto. Agotarlo son unos tres segundos.
+    /// de esto. Agotarlo son unos segundos.
     /// </summary>
     public const long Maximo = 120_000_000;
 

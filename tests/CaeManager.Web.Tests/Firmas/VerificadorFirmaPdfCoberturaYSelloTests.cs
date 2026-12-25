@@ -1,5 +1,7 @@
 using System.Formats.Asn1;
 using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
@@ -187,6 +189,110 @@ public sealed class VerificadorFirmaPdfCoberturaYSelloTests : IDisposable
         nivel.Should().Be(NivelConfianzaDocumental.FirmaValidaSinRevocacion);
         firma.TieneSelloDeTiempo.Should().BeFalse();
         firma.CadenaConfiable.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Verificar una firma solo consulta la revocación de certificados que ya encadenan con una raíz admitida. El certificado
+    /// de quien firma lleva las tres direcciones que puede llevar: la de su emisor, la de la lista de revocados y la de OCSP.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false, "CN=Raiz admitida de prueba")]
+    [InlineData(false, true, "CN=Raiz admitida de prueba")]
+    [InlineData(true, false, "CN=Raiz admitida de prueba")]
+    public async Task Un_certificado_de_emisor_no_admitido_se_verifica_sin_salir_a_la_red(
+        bool conSuEmisor, bool enElSello, string emisor = "CN=Raiz no admitida de prueba")
+    {
+        using var servidor = new ServidorQueCuenta();
+        using var otraRaiz = CrearRaiz(emisor);
+        using var conDirecciones = enElSello
+            ? Emitir(otraRaiz, "CN=Con direcciones", DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1),
+                [.. servidor.Direcciones(), new X509EnhancedKeyUsageExtension(new OidCollection { new("1.3.6.1.5.5.7.3.8") }, critical: true)])
+            : Emitir(otraRaiz, "CN=Con direcciones", DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1),
+                servidor.Direcciones());
+
+        var (_, firma) = await VerificarAsync(CrearPdfFirmado(datos =>
+        {
+            var firmado = enElSello
+                ? FirmarConSello(datos, _firmante, conDirecciones, DateTimeOffset.UtcNow)
+                : Firmar(datos, conDirecciones);
+            return conSuEmisor ? ConCertificado(firmado, otraRaiz) : firmado;
+        }));
+
+        firma.Estado.Should().Be(EstadoFirmaPdf.Valida);
+        firma.CadenaConfiable.Should().Be(enElSello);
+        firma.TieneSelloDeTiempo.Should().BeFalse();
+        servidor.Peticiones.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task La_revocacion_de_un_certificado_de_emisor_admitido_se_consulta()
+    {
+        using var servidor = new ServidorQueCuenta();
+        using var firmante = Emitir(
+            _raiz, "CN=Con direcciones", DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1), servidor.Direcciones());
+
+        var (nivel, firma) = await VerificarAsync(CrearPdfFirmado(datos => Firmar(datos, firmante)));
+
+        servidor.Peticiones.Should().BePositive();
+        nivel.Should().Be(NivelConfianzaDocumental.FirmaValidaSinRevocacion, "el servidor de prueba no responde nada útil");
+        firma.CadenaConfiable.Should().BeTrue();
+    }
+
+    private static byte[] ConCertificado(byte[] firma, X509Certificate2 certificado)
+    {
+        var cms = new SignedCms();
+        cms.Decode(firma);
+        cms.AddCertificate(certificado);
+        return cms.Encode();
+    }
+
+    /// <summary>Un servidor web en la propia máquina que a todo responde «no encontrado» y cuenta las veces que lo llaman.</summary>
+    private sealed class ServidorQueCuenta : IDisposable
+    {
+        private readonly TcpListener _escucha = new(IPAddress.Loopback, 0);
+        private readonly string _direccion;
+        private int _peticiones;
+
+        public ServidorQueCuenta()
+        {
+            _escucha.Start();
+            _direccion = $"http://127.0.0.1:{((IPEndPoint)_escucha.LocalEndpoint).Port}";
+            _ = AtenderAsync();
+        }
+
+        /// <summary>Quien llama lo hace antes de que acabe la verificación, así que su conexión está atendida o en cola.</summary>
+        public int Peticiones => Volatile.Read(ref _peticiones) + (_escucha.Pending() ? 1 : 0);
+
+        public X509Extension[] Direcciones() =>
+        [
+            new X509AuthorityInformationAccessExtension([$"{_direccion}/ocsp"], [$"{_direccion}/emisor"]),
+            CertificateRevocationListBuilder.BuildCrlDistributionPointExtension([$"{_direccion}/revocados"]),
+        ];
+
+        private async Task AtenderAsync()
+        {
+            try
+            {
+                while (true)
+                {
+                    using var conexion = await _escucha.AcceptTcpClientAsync();
+                    Interlocked.Increment(ref _peticiones);
+                    var flujo = conexion.GetStream();
+                    _ = await flujo.ReadAsync(new byte[4096]);
+                    await flujo.WriteAsync("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray());
+                }
+            }
+            catch (Exception ex) when (ex is SocketException or ObjectDisposedException or IOException)
+            {
+                // Se ha dejado de escuchar.
+            }
+        }
+
+        public void Dispose() => _escucha.Dispose();
     }
 
     private VerificadorFirmaPdfService CrearServicio() => new(

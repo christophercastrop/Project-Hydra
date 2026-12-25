@@ -329,6 +329,8 @@ public class VerificadorFirmaPdfService(
         cadena.ChainPolicy.RevocationMode = modo;
         cadena.ChainPolicy.RevocationFlag = X509RevocationFlag.ExcludeRoot;
         cadena.ChainPolicy.UrlRetrievalTimeout = TimeoutRevocacion;
+        // La firma trae sus certificados intermedios; el que falte no se busca fuera, y la cadena queda como no confiable.
+        cadena.ChainPolicy.DisableCertificateDownloads = true;
         if (usoExigido is not null)
             cadena.ChainPolicy.ApplicationPolicy.Add(new Oid(usoExigido));
         // Sin sello de tiempo verificado, se evalúa a fecha actual (default
