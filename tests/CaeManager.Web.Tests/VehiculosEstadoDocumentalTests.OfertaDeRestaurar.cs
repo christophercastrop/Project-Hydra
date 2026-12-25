@@ -18,14 +18,14 @@ public partial class VehiculosEstadoDocumentalTests
 
     private static MediadorFalso ConAltaRechazada(VehiculoRestaurableDto? restaurable, Result? restauracion = null, string codigo = "Vehiculo.MatriculaDuplicada",
         Func<object, Task>? espera = null) => new()
-    {
-        AltaSinElegirEmpleador = true,
-        Almacen = { Vehiculo("Camión grúa") },
-        Alta = Result.Fallo<Guid>(Error.Crear(codigo, MatriculaRechazada)),
-        Restaurable = restaurable,
-        Espera = espera,
-        Restauracion = restauracion ?? Result.Exito()
-    };
+        {
+            AltaSinElegirEmpleador = true,
+            Almacen = { Vehiculo("Camión grúa") },
+            Alta = Result.Fallo<Guid>(Error.Crear(codigo, MatriculaRechazada)),
+            Restaurable = restaurable,
+            Espera = espera,
+            Restauracion = restauracion ?? Result.Exito()
+        };
 
     private static VehiculoRestaurableDto Eliminado(Guid? empleador = null, string? nombreEmpleador = "Montajes Ebro S.L.") =>
         new(Guid.NewGuid(), empleador ?? EmpresaPropia, "Furgoneta vieja", "Transit", nombreEmpleador);
@@ -181,6 +181,29 @@ public partial class VehiculosEstadoDocumentalTests
         cut.FindAll(".alerta-formulario").Should().BeEmpty();
         Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle()
             .Which.Mensaje.Should().Be(exito ? "Vehículo restaurado correctamente." : motivo);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Una_restauracion_que_termina_con_la_oferta_ya_cerrada_no_toca_el_formulario(bool exito)
+    {
+        var respuesta = new TaskCompletionSource();
+        var cut = await GuardarAltaAsync(ConAltaRechazada(
+            Eliminado(), exito ? null : Result.Fallo(Error.Crear("Vehiculo.NoEncontrado", "Ya no está.")),
+            espera: p => p is RestaurarVehiculoCommand ? respuesta.Task : Task.CompletedTask));
+        var restauracion = PulsarAsync(cut, "Restaurar");
+        await cut.InvokeAsync(() => Oferta(cut).VisibleChanged.InvokeAsync(false));
+        await EscribirMatriculaAsync(cut, "5678DEF");
+        var aviso = cut.Find(".alerta-formulario").TextContent;
+
+        respuesta.SetResult();
+        await restauracion;
+
+        cut.FindComponent<DrawerFormulario>().Instance.Visible.Should().BeTrue();
+        cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Matrícula").Instance.Valor.Should().Be("5678DEF");
+        cut.Find(".alerta-formulario").TextContent.Should().Be(aviso);
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle();
     }
 
     private static Task CerrarAltaAsync(IRenderedComponent<Vehiculos> cut) =>

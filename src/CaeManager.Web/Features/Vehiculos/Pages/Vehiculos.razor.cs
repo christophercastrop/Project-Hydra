@@ -960,7 +960,7 @@ public partial class Vehiculos : CaeManager.Web.Components.PaginaInteractiva, ID
     private VehiculoRestaurableDto? _restaurable;
     private bool _restaurandoOferta;
 
-    /// <summary>Cambia al abrir y al cerrar el alta: una respuesta que llega tarde no toca el formulario que haya después.</summary>
+    /// <summary>Cambia al abrir y al cerrar el alta, y al cerrar la oferta sin esperar a que se restaure: una respuesta que llega tarde no toca el formulario que haya después.</summary>
     private int _aperturaAlta;
 
     /// <summary>
@@ -998,7 +998,10 @@ public partial class Vehiculos : CaeManager.Web.Components.PaginaInteractiva, ID
 
     private void CerrarOfertaRestaurar(bool visible)
     {
-        if (!visible) _restaurable = null;
+        if (visible) return;
+        _restaurable = null;
+        // Cerrada sin esperar a que termine: lo que se escriba desde ahora en el alta ya no es de esta restauración.
+        if (_restaurandoOferta) _aperturaAlta++;
     }
 
     private async Task RestaurarOfrecidoAsync()
@@ -1034,7 +1037,7 @@ public partial class Vehiculos : CaeManager.Web.Components.PaginaInteractiva, ID
         }
     }
 
-    /// <summary>En su formulario si sigue abierto; si ya se cerró, en un aviso.</summary>
+    /// <summary>En el formulario si sigue esperándolo; si no, en un aviso.</summary>
     private void MostrarFalloDeRestaurar(string mensaje, int apertura)
     {
         if (apertura != _aperturaAlta)
