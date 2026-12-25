@@ -127,6 +127,13 @@ jobs:
           trap-caching: false
 
       - name: Analizar
+        env:
+          # CodeQL restaura los proyectos para leer sus tipos, con un SDK sin targeting
+          # packs. Con nuestros packages.lock.json eso falla en casi todos (NU1004, y
+          # NU1101 por los paquetes que el lock da por incluidos en .NET). Esta
+          # propiedad de NuGet los reevalúa. De este paso no sale ningún artefacto
+          # desplegable; el resto de la CI sigue en modo bloqueado.
+          RestoreForceEvaluate: "true"
         uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
           category: "/language:${{ matrix.lenguaje }}"
