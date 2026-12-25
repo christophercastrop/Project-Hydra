@@ -13,7 +13,7 @@
     <value>El fitxer del document no és el que havies descarregat. Descarrega'l, revisa'l i torna a decidir.</value>
   </data>
   <data name="ArchivoNuevo" xml:space="preserve">
-    <value>Has rebut un altre fitxer del document. Revisa'l abans de decidir.</value>
+    <value>Ha arribat un fitxer nou del document. Revisa'l abans de decidir.</value>
   </data>
   <data name="DescargaSinTerminar" xml:space="preserve">
     <value>No consta que aquesta pantalla hagi rebut el document sencer. Espera que acabi o torna a descarregar-lo, revisa'l i decideix.</value>

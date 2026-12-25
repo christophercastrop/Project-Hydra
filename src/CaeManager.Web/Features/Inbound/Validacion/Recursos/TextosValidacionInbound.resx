@@ -13,7 +13,7 @@
     <value>El archivo del documento no es el que habías descargado. Descárgalo, revísalo y vuelve a decidir.</value>
   </data>
   <data name="ArchivoNuevo" xml:space="preserve">
-    <value>Has recibido otro archivo del documento. Revísalo antes de decidir.</value>
+    <value>Ha llegado un archivo nuevo del documento. Revísalo antes de decidir.</value>
   </data>
   <data name="DescargaSinTerminar" xml:space="preserve">
     <value>No consta que esta pantalla haya recibido el documento entero. Espera a que termine o vuelve a descargarlo, revísalo y decide.</value>

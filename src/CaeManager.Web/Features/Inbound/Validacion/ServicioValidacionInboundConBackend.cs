@@ -71,11 +71,14 @@ public sealed class ServicioValidacionInboundConBackend(
     // Va en el enlace de descarga de este circuito: distingue lo que abrió esta pantalla de lo que se abrió en otra.
     private readonly Guid _apertura = Guid.NewGuid();
 
-    // Por par y mientras viva el circuito: el recuerdo de AperturasValidacionInbound caduca y se borra al empezar otra entrega, y
-    // sin él no se distinguiría a quien recibió un archivo de quien no pidió ninguno. Un conflicto tampoco lo borra: hasta
-    // recibir el archivo nuevo, quien decide sigue teniendo el anterior.
-    private readonly Dictionary<(Guid Contrato, Guid Documento), string> _entregadas = [];
+    // Por Documento original y mientras viva el circuito: el recuerdo de AperturasValidacionInbound caduca, y sin él no se
+    // distinguiría a quien recibió un archivo de quien no pidió ninguno. Un conflicto tampoco lo borra: hasta recibir el archivo
+    // nuevo, quien decide sigue teniendo el anterior.
+    private readonly Dictionary<Guid, string> _entregadas = [];
     private readonly HashSet<Guid> _pedidas = [];
+
+    // El Documento original de cada ficha abierta: tras un veredicto su fila ya no está, y el enlace de descarga sí.
+    private readonly Dictionary<Guid, Guid> _originales = [];
 
     // Qué decía cada veredicto registrado en este circuito, para contestar al Deshacer; no da autoridad.
     private readonly Dictionary<Guid, VeredictoValidacion> _veredictos = [];
@@ -157,6 +160,7 @@ public sealed class ServicioValidacionInboundConBackend(
             await ObtenerColaAsync(new(Localizar: id), cancellationToken);
         if (!_filas.TryGetValue(id, out var fila))
             return RespuestaValidacion<DocumentoAValidar>.Rechazada(textos["NoEncontrado"]);
+        _originales[id] = fila.DocumentoOrigenId;
         var criterio = await EnContextoAsync(() => LeerCriterioAsync(fila, cancellationToken), cancellationToken);
         return RespuestaValidacion<DocumentoAValidar>.Correcta(ADocumento(id, fila, criterio));
     }
@@ -187,25 +191,26 @@ public sealed class ServicioValidacionInboundConBackend(
 
     public async Task AnotarDescargaPedidaAsync(Guid id)
     {
-        // Primero lo que no depende de nadie: la fila puede no estar tras un veredicto.
-        _pedidas.Add(id);
-        if (_filas.TryGetValue(id, out var fila) && await usuarioActual.ObtenerUsuarioActualIdAsync() is { } usuarioId)
-            aperturas.AnotarPedida(usuarioId, fila.ContratoAccesoId, fila.DocumentoOrigenId);
+        if (!_originales.TryGetValue(id, out var documento))
+            return;
+        _pedidas.Add(documento);
+        if (await usuarioActual.ObtenerUsuarioActualIdAsync() is { } usuarioId)
+            aperturas.AnotarPedida(usuarioId, documento);
     }
 
     private async Task<ArchivoEntregado> ArchivoEntregadoAsync(DocumentoPendienteInboundDto fila)
     {
-        var par = (fila.ContratoAccesoId, fila.DocumentoOrigenId);
+        var documento = fila.DocumentoOrigenId;
         if (await usuarioActual.ObtenerUsuarioActualIdAsync() is { } usuarioId)
         {
-            if (aperturas.Huella(usuarioId, _apertura, fila.ContratoAccesoId, fila.DocumentoOrigenId) is { } completa)
-                _entregadas[par] = completa;
-            else if (aperturas.Pedida(usuarioId, fila.ContratoAccesoId, fila.DocumentoOrigenId))
-                _pedidas.Add(IdDeFila(fila.ContratoAccesoId, fila.DocumentoOrigenId));
+            if (aperturas.Entregada(usuarioId, _apertura, documento) is { } completa)
+                _entregadas[documento] = completa;
+            else if (aperturas.Pedida(usuarioId, documento))
+                _pedidas.Add(documento);
         }
 
-        var huella = _entregadas.GetValueOrDefault(par);
-        return new(huella, SinTerminar: huella is null && _pedidas.Contains(IdDeFila(fila.ContratoAccesoId, fila.DocumentoOrigenId)));
+        var huella = _entregadas.GetValueOrDefault(documento);
+        return new(huella, SinTerminar: huella is null && _pedidas.Contains(documento));
     }
 
     public IDisposable AlCambiarDescarga(Action aviso) => aperturas.AlCambiar(_apertura, aviso);

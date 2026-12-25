@@ -1308,7 +1308,7 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     private const string PideRevisarElArchivo = "El archivo del documento no es el que habías descargado. Descárgalo, revísalo y vuelve a decidir.";
-    private const string AvisaDeOtroArchivo = "Has recibido otro archivo del documento. Revísalo antes de decidir.";
+    private const string AvisaDeOtroArchivo = "Ha llegado un archivo nuevo del documento. Revísalo antes de decidir.";
     private const string PideTerminarLaDescarga = "No consta que esta pantalla haya recibido el documento entero. Espera a que termine o vuelve a descargarlo, revísalo y decide.";
 
     [Theory]
@@ -1396,7 +1396,7 @@ public class ValidacionInboundConBackendTests : BunitContext
     [InlineData("Validar")]
     [InlineData("Rechazar")]
     [InlineData("Marcar incompleto")]
-    public void Al_llegar_otro_archivo_con_la_decision_a_medias_se_avisa_y_se_confirma_otra_vez(string accion)
+    public async Task Al_llegar_otro_archivo_con_la_decision_a_medias_se_avisa_y_se_confirma_otra_vez(string accion)
     {
         var cut = Detalle(DocA);
         Descargar(cut, [1]);
@@ -1406,6 +1406,8 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         Avisos.Should().Equal(AvisaDeOtroArchivo);
         cut.FindAll("[role=dialog]").Should().BeEmpty();
+        // Una confirmación que ya venía de camino cuando se cerró el diálogo.
+        await cut.InvokeAsync(() => cut.FindComponent<DialogoConfirmacion>().Instance.OnConfirmar.InvokeAsync());
         _mediador.Comandos.Should().BeEmpty();
         if (accion == "Validar") Pulsar(cut, accion);
         else cut.Find("textarea").GetAttribute("value").Should().Be("Revisa la segunda página.");
@@ -1478,6 +1480,55 @@ public class ValidacionInboundConBackendTests : BunitContext
         _mediador.Comandos.Should().ContainSingle().Which.HuellaVista.Should().Be(HuellaDe([2]));
         await otra.ObtenerColaAsync();
         (await Rechazar(DocB, null)).Aceptada.Should().BeTrue("ese archivo no se ha pedido");
+    }
+
+    /// <summary>El mismo Documento original, pendiente en dos contratos de acceso.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Lo_recibido_por_un_contrato_cuenta_en_la_fila_del_otro(bool otraPantalla)
+    {
+        var otroContrato = Guid.NewGuid();
+        _mediador.Cola.Add(_mediador.Cola[0] with { ContratoAccesoId = otroContrato });
+        var filaDelOtro = ServicioValidacionInboundConBackend.IdDeFila(otroContrato, DocA);
+        Descargar(Detalle(DocA), [1]);
+
+        using var ambito = Services.CreateScope();
+        var servicio = (otraPantalla ? ambito.ServiceProvider : Services).GetRequiredService<IServicioValidacionInbound>();
+        await servicio.ObtenerDocumentoAsync(filaDelOtro);
+        var entregado = await servicio.ObtenerArchivoEntregadoAsync(filaDelOtro);
+
+        entregado.Should().Be(otraPantalla ? new ArchivoEntregado(null, SinTerminar: true) : new ArchivoEntregado(HuellaDe([1]), SinTerminar: false));
+    }
+
+    [Fact]
+    public void Una_entrega_completada_viendo_otro_documento_cuenta_al_volver()
+    {
+        var cut = Detalle(DocA);
+        Descargar(cut, [1]);
+        cut.Render(p => p.Add(x => x.Id, Fila(DocB)));
+        Descargar(cut, [2]);
+        _aperturas.Empezar(Usuario, Apertura(cut), Contrato, DocA, [3]);
+        cut.Render(p => p.Add(x => x.Id, Fila(DocA)));
+        Pulsar(cut, "Validar");
+        Confirmar(cut);
+
+        _mediador.Comandos.Should().ContainSingle().Which.HuellaVista.Should().Be(HuellaDe([2]));
+    }
+
+    [Fact]
+    public async Task La_descarga_pulsada_tras_el_veredicto_cuenta_al_deshacerlo()
+    {
+        var cut = Detalle(DocA);
+        Pulsar(cut, "Validar");
+        Confirmar(cut);
+        cut.Find("a.vd-descargar").Click();
+        await DeshacerAviso(cut);
+        Pulsar(cut, "Validar");
+        Confirmar(cut);
+
+        _mediador.Comandos.Should().ContainSingle("la segunda decisión espera a tener el archivo entero");
+        Avisos.Should().Equal(PideTerminarLaDescarga);
     }
 
     [Fact]
