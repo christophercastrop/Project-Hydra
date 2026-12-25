@@ -114,6 +114,30 @@ public class DesbloqueoDeCuentaBajoRuntimeTests
         (await ActoresDelDesbloqueoAsync(arnes.CadenaPropietario, cuentaId)).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Si_la_escritura_lanza_el_siguiente_guardado_del_circuito_no_aplica_el_desbloqueo()
+    {
+        var adminId = Guid.NewGuid();
+        var cuentaId = Guid.NewGuid();
+        await using var arnes = await CrearArnesAsync(adminId);
+        await CrearCuentaAsync(arnes, adminId, "admin@caemanager.local");
+        await CrearCuentaAsync(arnes, cuentaId, "lanza@caemanager.local");
+        await BloquearPorIntentosAsync(arnes, cuentaId);
+
+        using var circuito = arnes.Servicios.CreateScope();
+        var sp = circuito.ServiceProvider;
+        var queLanza = UserManagerQueSufreLaCarrera(sp, () => throw new TimeoutException("se cortó la conexión"));
+        await FluentActions.Awaiting(() => DesbloquearAsync(sp, queLanza, cuentaId)).Should().ThrowAsync<TimeoutException>();
+
+        await sp.GetRequiredService<CaeManagerDbContext>().SaveChangesAsync();
+        await ConCuentaAsync(arnes, cuentaId, (_, u) =>
+        {
+            u.EstaBloqueadaTemporalmente(DateTimeOffset.UtcNow).Should().BeTrue();
+            return Task.CompletedTask;
+        });
+        (await ActoresDelDesbloqueoAsync(arnes.CadenaPropietario, cuentaId)).Should().BeEmpty();
+    }
+
     // ---------- Arnés ----------
 
     private static Task BloquearPorIntentosAsync(ArnesDeArranqueRuntime arnes, Guid cuentaId) =>

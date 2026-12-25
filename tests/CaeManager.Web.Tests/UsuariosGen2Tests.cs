@@ -111,6 +111,8 @@ public partial class UsuariosGen2Tests : BunitContext
         public Func<int, Task<IReadOnlyList<ApplicationUser>>> Visibles { get; set; } =
             _ => Task.FromResult<IReadOnlyList<ApplicationUser>>([]);
 
+        public Error? FalloAlDesbloquear { get; set; }
+
         public Func<int, IReadOnlyDictionary<Guid, string>> RolesDelegados { get; set; } =
             _ => new Dictionary<Guid, string>();
 
@@ -204,8 +206,14 @@ public partial class UsuariosGen2Tests : BunitContext
     /// </summary>
     private sealed class GestionCuentasControlada(
         UserManager<ApplicationUser> userManager, DirectorioUsuariosTenant directorio, FuenteUsuariosFalsa fuente)
-        : GestionCuentasUsuarioIdentity(userManager, new PuertaAccesoDatos(), directorio, ContextoSinProveedor())
+        : GestionCuentasUsuarioIdentity(userManager, new PuertaAccesoDatos(), directorio, ContextoSinProveedor()), IGestionCuentasUsuario
     {
+        // Lo que responde el adaptador ante un choque lo cubre DesbloqueoDeCuentaBajoRuntimeTests: aquí se ve qué hace la página.
+        Task<Result> IGestionCuentasUsuario.LevantarBloqueoTemporalAsync(Guid usuarioId, CancellationToken cancellationToken) =>
+            fuente.FalloAlDesbloquear is { } fallo
+                ? Task.FromResult(Result.Fallo(fallo))
+                : LevantarBloqueoTemporalAsync(usuarioId, cancellationToken);
+
         // El contexto del arnés no tiene proveedor: no hay nada rastreado que soltar.
         protected override void DesengancharCuenta(Guid usuarioId) { }
         protected override Task<bool> TieneLoginExternoAsync(ApplicationUser usuario) => Task.FromResult(false);

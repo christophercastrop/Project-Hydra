@@ -1,4 +1,5 @@
 using Bunit;
+using CaeManager.Application.Usuarios;
 using CaeManager.Application.Usuarios.Commands.CambiarActivacionUsuario;
 using CaeManager.Application.Usuarios.Commands.DesbloquearCuentaUsuario;
 using FluentAssertions;
@@ -79,6 +80,39 @@ public partial class UsuariosGen2Tests
 
         _identidad.Cuentas[AnderId].EstaDesactivada(DateTimeOffset.UtcNow).Should().BeTrue();
         cut.WaitForAssertion(() => Celdas(Fila(cut, "a.beitia@talveg.es"))[3].TextContent.Should().Contain("Desactivado"));
+    }
+
+    [Fact]
+    public async Task Si_la_cuenta_cambia_mientras_se_desbloquea_se_avisa_y_se_recarga_la_lista()
+    {
+        SembrarBloqueada(RolesIdentidad.Consulta);
+        var cut = Renderizar();
+        await AbrirMenuAsync(cut, "a.beitia@talveg.es");
+        _fuente.FalloAlDesbloquear = AutoridadSobreCuentas.CuentaCambioMientrasDesbloqueabas;
+        _identidad.Cuentas[AnderId].NombreCompleto = "Ander Beitia Olmo";
+
+        await Fila(cut, "a.beitia@talveg.es").QuerySelectorAll(".menu-acciones-item")
+            .Single(b => b.TextContent.Trim() == "Desbloquear").ClickAsync(new());
+
+        _toasts.Mensajes.Should().ContainSingle().Which.Mensaje
+            .Should().Contain(AutoridadSobreCuentas.CuentaCambioMientrasDesbloqueabas.Mensaje);
+        cut.WaitForAssertion(() => Fila(cut, "a.beitia@talveg.es").TextContent.Should().Contain("Ander Beitia Olmo"));
+    }
+
+    [Fact]
+    public async Task Una_cuenta_pendiente_de_activar_y_bloqueada_lo_dice_en_la_lista_y_en_la_ficha()
+    {
+        SembrarBloqueada(RolesIdentidad.Consulta);
+        _identidad.Cuentas[AnderId].PasswordHash = null;
+        var cut = Renderizar();
+
+        Celdas(Fila(cut, "a.beitia@talveg.es"))[3].TextContent
+            .Should().Contain("Bloqueada temporalmente").And.Contain("Pendiente de activar");
+
+        await PulsarEnMenuAsync(cut, "a.beitia@talveg.es", "Editar");
+
+        cut.WaitForAssertion(() => cut.Find(".drawer-titulos [data-pieza=pastilla]").TextContent.Trim()
+            .Should().Be("Bloqueada temporalmente"));
     }
 
     [Fact]
