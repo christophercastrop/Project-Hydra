@@ -16,6 +16,7 @@ public partial class ContratosAccesoPantallasTests
 {
     private const string Suspender = "Suspender contrato";
     private const string Reanudar = "Reanudar contrato";
+    private const string ExcepcionesYTrabajos = "Las excepciones de acceso pendientes o autorizadas pasan a «Vínculo modificado» y los trabajos programados requieren revisión.";
 
     private IRenderedComponent<ContratoAccesoDetalle> AbrirFicha() => Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
 
@@ -118,6 +119,7 @@ public partial class ContratosAccesoPantallasTests
             "Quien ya esté dentro podrá registrar su salida.",
             "Las credenciales emitidas no se anulan, pero no servirán para entrar con este contrato. Tampoco podrás emitir ni regenerar credenciales con él.",
             "Dejarás de ver los documentos que recibes por este contrato hasta que lo reanudes. Las copias de los certificados de aptitud ya validados se conservan y se pueden seguir abriendo.",
+            ExcepcionesYTrabajos,
             "La fecha de fin no cambia.",
             "Montajes Moncayo S.L. no recibirá ningún aviso. En su cuenta verá el contrato como «Suspendido».");
         Confirmar(cut, Suspender).ClassList.Should().Contain("boton-destructivo");
@@ -170,6 +172,7 @@ public partial class ContratosAccesoPantallasTests
         Consecuencias(cut).Should().Equal(
             "Quien ya esté dentro podrá registrar su salida.",
             "Las credenciales emitidas no se anulan, pero no servirán para entrar con este contrato. Tampoco podrás emitir ni regenerar credenciales con él.",
+            ExcepcionesYTrabajos,
             "La fecha de fin no cambia.",
             "Montajes Moncayo S.L. no recibirá ningún aviso.");
     }
@@ -200,6 +203,35 @@ public partial class ContratosAccesoPantallasTests
     }
 
     [Theory]
+    [InlineData(2021, true, "venció el 31/12/2021 y la Empresa contratista no participa en él.")]
+    [InlineData(2099, false, "sigue sin vincular y la Empresa contratista no participa en él.")]
+    [InlineData(2021, false, "venció el 31/12/2021 y sigue sin vincular. La Empresa contratista tampoco participa en él.")]
+    public async Task Reanudar_sin_participacion_principal_explica_tambien_el_vencimiento_y_el_vinculo(
+        int fin, bool vinculado, string motivos)
+    {
+        Preparar(Contrato(EstadoContratoAcceso.Suspendido, new DateOnly(fin, 12, 31), vinculado: vinculado));
+        var cut = AbrirFicha();
+
+        await PedirAsync(cut, Reanudar);
+
+        cut.Find(".modal-cuerpo > p").TextContent.Should().EndWith($"{motivos} Reanudarlo no dará acceso al Centro.");
+        Consecuencias(cut).Should().NotContain(ExcepcionesYTrabajos);
+    }
+
+    [Fact]
+    public async Task Reanudar_en_catalan_indica_el_vencimiento_y_la_falta_de_vinculo_y_participacion()
+    {
+        using var _ = new CulturaTemporal("ca-ES");
+        Preparar(Contrato(EstadoContratoAcceso.Suspendido, new DateOnly(2021, 12, 31), vinculado: false));
+        var cut = AbrirFicha();
+
+        await PedirAsync(cut, "Reprendre contracte");
+
+        cut.Find(".modal-cuerpo > p").TextContent.Should().EndWith(
+            "va vèncer el 31/12/2021 i continua sense vincular. L'Empresa contractista tampoc no hi participa. Reprendre'l no donarà accés al Centre.");
+    }
+
+    [Theory]
     [InlineData(2020, 2021, true)]
     [InlineData(2098, 2099, true)]
     [InlineData(2020, 2099, false)]
@@ -224,7 +256,8 @@ public partial class ContratosAccesoPantallasTests
         await PedirAsync(cut, "Suspendre contracte");
 
         cut.Markup.Should().Contain("no donarà accés al Centre");
-        Consecuencias(cut).Should().HaveCount(5).And.Contain("La data de fi no canvia.")
+        Consecuencias(cut).Should().HaveCount(6).And.Contain("La data de fi no canvia.")
+            .And.Contain("Les excepcions d'accés pendents o autoritzades passen a «Vincle modificat» i els treballs programats requereixen revisió.")
             .And.Contain("Montajes Moncayo S.L. no rebrà cap avís. Al seu compte veurà el contracte com a «Suspès».");
     }
 
@@ -252,6 +285,7 @@ public partial class ContratosAccesoPantallasTests
 
         Consecuencias(cut).Should().Equal(
             "Quien ya esté dentro podrá registrar su salida.",
+            ExcepcionesYTrabajos,
             "La fecha de fin no cambia.",
             "Montajes Moncayo S.L. no recibirá ningún aviso.");
     }
