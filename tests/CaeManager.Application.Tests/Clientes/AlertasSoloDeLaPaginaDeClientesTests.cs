@@ -104,6 +104,26 @@ public class AlertasSoloDeLaPaginaDeClientesTests
             return (centroNoVisible, trabajadorNoVisible);
         }
 
+        /// <summary>
+        /// Un Trabajador con Asignación antigua a B y reciente a C (su principal), con un documento que por su fecha vence en 20 días
+        /// y que en el Centro de B, por su periodicidad, venció ayer.
+        /// </summary>
+        public Documento SembrarPlazoQueAdelantaElCentroDeB()
+        {
+            const int meses = 48;
+            var aptitud = Mundo.Tipo(RequisitoDocumental.No, nombre: "Aptitud");
+            var centroDeB = Mundo.CentrosContexto.ListaCentros.Single(c => c.ClienteId == B.Id);
+            Mundo.TiposDocumentoContexto.ListaTiposDocumentoCentros.Add(
+                new TipoDocumentoCentro(aptitud.Id, centroDeB.Id, periodicidadEspecialMeses: meses));
+            var trabajador = Mundo.Trabajador();
+            Asignar(trabajador, centroDeB, new DateOnly(2026, 1, 1));
+            Asignar(trabajador, Mundo.CentrosContexto.ListaCentros.Single(c => c.ClienteId == C.Id), new DateOnly(2026, 6, 1));
+            var documento = Documento.DeTrabajador(
+                trabajador.Id, aptitud.Id, Hoy.AddDays(-1).AddMonths(-meses), VigenciaDocumento.VenceEl(Hoy.AddDays(20)));
+            Mundo.DocumentosContexto.ListaDocumentos.Add(documento);
+            return documento;
+        }
+
         /// <summary>Un Centro cuyo Cliente empresarial no se lee (no está entre las Empresas), con un Trabajador sin documento.</summary>
         public Guid SembrarCentroDeEmpresaNoLeida()
         {
@@ -234,6 +254,30 @@ public class AlertasSoloDeLaPaginaDeClientesTests
         FilaDe(filas, "Cliente D").Recuento.Pendientes.Should().Be(1, "el Trabajador sin documento da una alerta Faltante");
         if (!alcanceAcotado)
             FilaDe(filas, "Cliente E").Recuento.Vencidos.Should().Be(vencidosDeE);
+    }
+
+    /// <summary>El plazo de un Centro cuenta en su Cliente empresarial y lo nombra; el principal conserva su aviso por la fecha propia.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(nameof(ClienteListaDto.EstadoDocumentalPeor))]
+    public async Task El_plazo_que_adelanta_un_Centro_va_a_la_fila_de_su_Cliente_empresarial(string? ordenarPor)
+    {
+        var escenario = new Escenario();
+        var documento = escenario.SembrarPlazoQueAdelantaElCentroDeB();
+        var alcance = escenario.Alcance(acotado: false);
+
+        var filas = (await escenario.Clientes(alcance, new MediadorDeAlertas(escenario.Alertas(alcance))).Handle(
+            new ObtenerClientesQuery(null, null, TamanoPagina: 100, OrdenarPor: ordenarPor, ConDesgloseDocumental: true),
+            CancellationToken.None)).Elementos;
+
+        var enB = FilaDe(filas, "Cliente B").Incidencias.Single(i => i.DocumentoId == documento.Id);
+        enB.Estado.Should().Be(EstadoDocumento.Vencido);
+        enB.FechaVencimiento.Should().Be(Hoy.AddDays(-1));
+        enB.Adelanto!.Centros.Should().ContainSingle().Which.CentroNombre.Should().Be("Centro de Cliente B");
+        var enC = FilaDe(filas, "Cliente C").Incidencias.Single(i => i.DocumentoId == documento.Id);
+        enC.Estado.Should().Be(EstadoDocumento.Proximo);
+        enC.FechaVencimiento.Should().Be(Hoy.AddDays(20));
+        enC.Adelanto.Should().BeNull("ningún Centro de C adelanta el plazo");
     }
 
     private static ClienteListaDto FilaDe(IEnumerable<ClienteListaDto> filas, string razonSocial) =>
