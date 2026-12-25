@@ -1,4 +1,4 @@
-﻿@page "/gestiones/{Id:guid}"
+@page "/gestiones/{Id:guid}"
 @* Sin prerender (como Gestiones y Mi trabajo): la página carga en el ciclo de vida y no persiste su estado; con prerender
    corría dos veces en cada visita. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
@@ -49,7 +49,7 @@
             <p>@Textos["GpErrorDescripcion"]</p>
             <div class="gp-acciones">
                 <Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["BotonReintentar"]</Boton>
-                <a class="gp-boton gp-boton-secundario" href="mi-trabajo">@Textos["GpVolverMiTrabajo"]</a>
+                <Boton Variante="VarianteBoton.Secundario" Href="mi-trabajo">@Textos["GpVolverMiTrabajo"]</Boton>
             </div>
         </div>
     }
@@ -68,7 +68,7 @@
             <p>@Textos["GpNoExisteDescripcion"]</p>
             <div class="gp-acciones">
                 <Boton Variante="VarianteBoton.Secundario" OnClick="SiguienteGestionAsync">@Textos["GpSiguienteGestion"]</Boton>
-                <a class="gp-boton gp-boton-secundario" href="mi-trabajo">@Textos["GpVolverMiTrabajo"]</a>
+                <Boton Variante="VarianteBoton.Secundario" Href="mi-trabajo">@Textos["GpVolverMiTrabajo"]</Boton>
             </div>
         </div>
     }
@@ -86,33 +86,29 @@
             <div class="gp-kicker" data-empresa-gestionada="">@resumen.EmpresaGestionadaNombre@if (_detalle.EmpresaGestionadaCif is { } cif && !string.IsNullOrWhiteSpace(resumen.EmpresaGestionadaNombre)){<text> · </text><span class="gp-kicker-cif" data-cif-empresa=""><BotonCopiar EnLinea="true" ConfirmarConIcono="true" Texto="@cif" Valor="@cif" NombreAccesible="@Textos["GpCopiarCampo", Textos["GpCif"]]" /></span>}</div>
             <CabeceraPagina Titulo="@TituloGestion">
                 <JuntoAlTitulo>
-                    <span class="gp-pastilla" data-tono="@PresentacionGestionAutomatica.TonoEstado(estado)" data-estado-gestion="@estado">@Textos[PresentacionGestionAutomatica.ClaveEstado(estado)]</span>
+                    <Badge Tono="@PresentacionGestionAutomatica.TonoInsignia(PresentacionGestionAutomatica.TonoEstado(estado))" data-estado-gestion="@estado">@Textos[PresentacionGestionAutomatica.ClaveEstado(estado)]</Badge>
                     @if (rechazados > 0)
                     {
-                        <span class="gp-pastilla" data-tono="peligro" data-rechazados="">@Textos[rechazados == 1 ? "GpUnPasoRechazado" : "GpPasosRechazados", rechazados]</span>
+                        <Badge Tono="TonoBadge.Peligro" data-rechazados="">@Textos[rechazados == 1 ? "GpUnPasoRechazado" : "GpPasosRechazados", rechazados]</Badge>
                     }
                 </JuntoAlTitulo>
                 <Descripcion><span class="gp-origen" data-origen="">@TextoOrigen(resumen)</span></Descripcion>
                 <Acciones>
-                    <a class="gp-boton gp-boton-secundario gp-boton-pequeno" href="documentos/@resumen.DocumentoId" data-ver-documento="">@Textos["GpVerDocumento"]</a>
-                    <span class="gp-menu-marco">
-                        <button type="button" class="gp-boton gp-boton-secundario gp-boton-pequeno gp-menu-boton" aria-haspopup="menu"
-                                aria-expanded="@(_menuAbierto ? "true" : "false")" aria-label="@Textos["GpMasAcciones"]" @onclick="() => _menuAbierto = !_menuAbierto">⋯</button>
-                        @if (_menuAbierto && abierto is not null)
+                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Href="@($"documentos/{resumen.DocumentoId}")" data-ver-documento="">@Textos["GpVerDocumento"]</Boton>
+                    <MenuAcciones EtiquetaAccesible="@Textos["GpMasAcciones"]" ConBorde="true">
+                        @if (abierto is not null)
                         {
-                            <div class="gp-menu" role="menu">
-                                <a role="menuitem" href="centros/@abierto.CentroId" data-menu-centro="">@Textos["GpVerCentro360", abierto.CentroNombre]</a>
-                                @if (_detalle.Documento.TrabajadorId is { } trabajadorId)
-                                {
-                                    <a role="menuitem" href="trabajadores/@trabajadorId" data-menu-titular="">@Textos["GpVerFichaTitular", resumen.TitularNombre]</a>
-                                }
-                                else if (_detalle.Documento.EmpresaId is { } empresaId)
-                                {
-                                    <a role="menuitem" href="empresas/@empresaId" data-menu-titular="">@Textos["GpVerFichaTitular", resumen.TitularNombre]</a>
-                                }
-                            </div>
+                            <ItemMenuAccion Clase="gp-menu-centro" Href="@($"centros/{abierto.CentroId}")">@Textos["GpVerCentro360", abierto.CentroNombre]</ItemMenuAccion>
+                            @if (_detalle.Documento.TrabajadorId is { } trabajadorId)
+                            {
+                                <ItemMenuAccion Clase="gp-menu-titular" Href="@($"trabajadores/{trabajadorId}")">@Textos["GpVerFichaTitular", resumen.TitularNombre]</ItemMenuAccion>
+                            }
+                            else if (_detalle.Documento.EmpresaId is { } empresaId)
+                            {
+                                <ItemMenuAccion Clase="gp-menu-titular" Href="@($"empresas/{empresaId}")">@Textos["GpVerFichaTitular", resumen.TitularNombre]</ItemMenuAccion>
+                            }
                         }
-                    </span>
+                    </MenuAcciones>
                 </Acciones>
             </CabeceraPagina>
             <div class="gp-avance">
@@ -131,7 +127,7 @@
                 <span>@Textos["GpSustituida", _detalle.SustituidaEnUtc is { } cuando ? cuando.EnHoraPeninsular().ToString("dd/MM/yyyy") : string.Empty]</span>
                 @if (_detalle.SustituidaPorGestionId is { } nueva)
                 {
-                    <a class="gp-boton gp-boton-secundario gp-boton-pequeno" href="gestiones/@nueva">@Textos["GpIrALaNueva"]</a>
+                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Href="@($"gestiones/{nueva}")">@Textos["GpIrALaNueva"]</Boton>
                 }
             </div>
         }
@@ -142,7 +138,7 @@
                 <span><b>@Textos["GpReabiertaTitulo"]</b> @Textos["GpReabiertaTexto", _textoReabierta]</span>
                 @if (_detalle.Pasos.FirstOrDefault(p => p.Estado == EstadoAcreditacion.Rechazada) is { } rechazado)
                 {
-                    <button type="button" class="gp-boton gp-boton-secundario gp-boton-pequeno" @onclick="() => Abrir(rechazado.AcreditacionId)">@Textos["GpIrAlRechazado"]</button>
+                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => Abrir(rechazado.AcreditacionId)">@Textos["GpIrAlRechazado"]</Boton>
                 }
             </div>
         }
@@ -157,7 +153,7 @@
                 </span>
                 <span class="gp-acciones">
                     <Boton Variante="VarianteBoton.Secundario" OnClick="SiguienteGestionAsync">@Textos["GpSiguienteGestion"]</Boton>
-                    <a class="gp-boton gp-boton-secundario" href="mi-trabajo">@Textos["GpVolverMiTrabajo"]</a>
+                    <Boton Variante="VarianteBoton.Secundario" Href="mi-trabajo">@Textos["GpVolverMiTrabajo"]</Boton>
                 </span>
             </div>
         }
@@ -209,7 +205,7 @@
                         <div class="gp-paso-cabecera">
                             <div class="gp-paso-meta">
                                 <span class="gp-paso-n">@Textos["GpPasoNDeM", IndiceAbierto + 1, _detalle.Pasos.Count]</span>
-                                <span class="bp bp-@PresentacionGestionAutomatica.TonoPaso(abierto.Estado)" data-pastilla-paso="">@Textos[PresentacionGestionAutomatica.ClavePasoCorto(abierto.Estado)]</span>
+                                <Badge Tono="@PresentacionGestionAutomatica.TonoInsigniaDePaso(abierto.Estado)" Tamano="TamanoBadge.Pequeno" data-pastilla-paso="">@Textos[PresentacionGestionAutomatica.ClavePasoCorto(abierto.Estado)]</Badge>
                                 @if (DetallePaso(abierto) is { } detallePaso)
                                 {
                                     <span data-detalle-paso="">· @detallePaso</span>
@@ -234,7 +230,7 @@
                                 <span><b>@Textos["GpErrorGuardadoTitulo"]</b> @_errorGuardado</span>
                                 @if (PuedeGuardar)
                                 {
-                                    <button type="button" class="gp-boton gp-boton-secundario gp-boton-pequeno" data-accion="reintentar" @onclick="GuardarSoloAsync">@Textos["BotonReintentar"]</button>
+                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" data-accion="reintentar" OnClick="GuardarSoloAsync">@Textos["BotonReintentar"]</Boton>
                                 }
                             </div>
                         }
@@ -268,14 +264,9 @@
                         <section class="gp-bloque" aria-label="@Textos["GpElDocumento"]" data-documento="">
                             <div class="gp-bloque-titulo">
                                 <span class="gp-etiqueta">@Textos["GpElDocumento"]</span>
-                                @if (_detalle.Documento.TieneArchivo)
-                                {
-                                    <a class="gp-boton gp-boton-secundario gp-boton-pequeno" href="documentos/@resumen.DocumentoId/archivo" data-descargar="">@Textos["GpDescargarDocumento"]</a>
-                                }
-                                else
-                                {
-                                    <button type="button" class="gp-boton gp-boton-secundario gp-boton-pequeno" disabled data-descargar="">@Textos["GpDescargarDocumento"]</button>
-                                }
+                                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" data-descargar=""
+                                       Href="@(_detalle.Documento.TieneArchivo ? $"documentos/{resumen.DocumentoId}/archivo" : null)"
+                                       Deshabilitado="@(!_detalle.Documento.TieneArchivo)">@Textos["GpDescargarDocumento"]</Boton>
                             </div>
                             <div class="gp-campos">
                                 @foreach (var (clave, valor, copiable, tono) in Campos(resumen))
@@ -323,13 +314,13 @@
                                                 <span class="gp-falta-texto">@Textos["GpFaltaEnTalveg"]</span>
                                                 @if (_puedeEscribir && pestana == PestanaTrabajador)
                                                 {
-                                                    <button type="button" class="gp-boton gp-boton-secundario gp-boton-pequeno" data-completar="@clave"
-                                                            aria-label="@Textos["GpCompletarDato", Textos[clave]]" @onclick="CompletarTrabajador">@Textos["GpCompletar"]</button>
+                                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" data-completar="@clave"
+                                                           aria-label="@Textos["GpCompletarDato", Textos[clave]]" OnClick="CompletarTrabajador">@Textos["GpCompletar"]</Boton>
                                                 }
                                                 else if (_puedeEscribir)
                                                 {
-                                                    <a class="gp-boton gp-boton-secundario gp-boton-pequeno" href="centros/@abierto.CentroId" data-completar="@clave"
-                                                       aria-label="@Textos["GpCompletarDato", Textos[clave]]">@Textos["GpCompletar"]</a>
+                                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Href="@($"centros/{abierto.CentroId}")" data-completar="@clave"
+                                                           aria-label="@Textos["GpCompletarDato", Textos[clave]]">@Textos["GpCompletar"]</Boton>
                                                 }
                                             </span>
                                         }
@@ -358,7 +349,7 @@
                                             @onclick="() => ElegirOpcion(clave)">
                                         <span class="gp-radio" aria-hidden="true"></span>
                                         <span class="gp-opcion-texto">
-                                            <span class="bp bp-@PresentacionGestionAutomatica.TonoPaso(estadoPaso)">@Textos[titulo]</span>
+                                            <Badge Tono="@PresentacionGestionAutomatica.TonoInsigniaDePaso(estadoPaso)" Tamano="TamanoBadge.Pequeno">@Textos[titulo]</Badge>
                                             <span class="gp-opcion-desc">@Textos[descripcion]</span>
                                         </span>
                                     </button>
@@ -386,16 +377,15 @@
                             else if (_opcion == OpcionRechazado)
                             {
                                 <div class="gp-campos-opcion gp-campos-rechazo" data-campos-opcion="rechazado">
-                                    <label class="gp-etiqueta-campo"><span>@Textos["GpCausa"]</span>
-                                        <select class="gp-input" @bind="_causa">
-                                            <option value="">@Textos["GpElegirCausa"]</option>
-                                            @foreach (var causa in Causas)
-                                            {
-                                                <option value="@causa.Valor">@Textos[causa.Clave]</option>
-                                            }
-                                        </select></label>
-                                    <label class="gp-etiqueta-campo"><span>@Textos["GpMotivo"] <span class="gp-nota">@Textos["GpObligatorio"]</span></span>
-                                        <textarea class="gp-input" rows="2" @bind="_motivo" @bind:event="oninput" placeholder="@Textos["GpMotivoPlaceholder"]"></textarea></label>
+                                    <CampoSelect Etiqueta="@Textos["GpCausa"].Value" Valor="@_causa" ValorChanged="v => _causa = v">
+                                        <option value="">@Textos["GpElegirCausa"]</option>
+                                        @foreach (var causa in Causas)
+                                        {
+                                            <option value="@causa.Valor">@Textos[causa.Clave]</option>
+                                        }
+                                    </CampoSelect>
+                                    <CampoTextarea Etiqueta="@($"{Textos["GpMotivo"]} {Textos["GpObligatorio"]}")" Filas="2" Valor="@_motivo"
+                                                   ValorChanged="v => _motivo = v" Placeholder="@Textos["GpMotivoPlaceholder"].Value" />
                                 </div>
                             }
                             else if (_opcion == OpcionNoPide)
@@ -410,14 +400,14 @@
                     </div>
 
                     <div class="gp-pie">
-                        <button type="button" class="gp-boton gp-boton-secundario gp-boton-medio" disabled="@(IndiceAbierto <= 0)" data-accion="anterior"
-                                aria-keyshortcuts="@AtajosPasosGestion.TeclaAnterior" @onclick="Anterior">@Textos["GpAnterior"]</button>
+                        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(IndiceAbierto <= 0)" data-accion="anterior"
+                               aria-keyshortcuts="@AtajosPasosGestion.TeclaAnterior" OnClick="Anterior">@Textos["GpAnterior"]</Boton>
                         @* Sin opción elegida el primario hace lo mismo que →; con una elegida, guarda, y → no guarda. *@
                         <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(_opcion is not null && !PuedeGuardar || _guardando)" data-accion="primario"
                                aria-keyshortcuts="@(_opcion is null ? AtajosPasosGestion.TeclaSiguiente : null)" OnClick="PrimarioAsync">@TextoPrimario</Boton>
                         @if (_opcion is not null && _puedeEscribir)
                         {
-                            <button type="button" class="gp-enlace" disabled="@(!PuedeGuardar || _guardando)" data-accion="guardar" @onclick="GuardarSoloAsync">@Textos["GpGuardar"]</button>
+                            <Boton Variante="VarianteBoton.Fantasma" Deshabilitado="@(!PuedeGuardar || _guardando)" data-accion="guardar" OnClick="GuardarSoloAsync">@Textos["GpGuardar"]</Boton>
                         }
                         @* Indicadores del pie (§ 4.5, ATAJOS de la maqueta). Cada uno solo si su tecla hace algo aquí: sin poder
                            marcar (Consulta, Gestión sustituida) no se enseñan 1 ni 2, ni el de una opción deshabilitada. *@

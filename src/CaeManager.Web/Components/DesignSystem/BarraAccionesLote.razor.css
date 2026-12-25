@@ -34,6 +34,21 @@
     }
 }
 
+/* La acción que prepara lo que va a abrir no lleva `disabled` mientras tanto (perdería el foco): se ve como el disabled de Boton y sin
+   su hover ni su active, que se fijan en :not(:disabled). Sigue recibiendo el puntero: con pointer-events: none el segundo clic de un
+   doble clic caería en la barra y se llevaría el foco. */
+.barra-acciones-lote ::deep .boton[aria-disabled="true"],
+.barra-acciones-lote ::deep .boton[aria-disabled="true"]:hover,
+.barra-acciones-lote ::deep .boton[aria-disabled="true"]:active {
+    opacity: 0.55;
+    cursor: not-allowed;
+    transform: none;
+}
+
+.barra-acciones-lote ::deep .boton-secundario[aria-disabled="true"]:hover {
+    background-color: var(--color-surface);
+}
+
 /* Aparta la acción destructiva de «Cancelar» (D-29). */
 .barra-acciones-lote-separador {
     align-self: stretch;

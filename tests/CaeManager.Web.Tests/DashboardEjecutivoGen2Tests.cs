@@ -810,7 +810,7 @@ public class DashboardEjecutivoGen2Tests : BunitContext
         var frase = cut.Find(".pulso-negocio-frase");
         Disparador(frase).Should().Be("459 verificaciones de IA resueltas en total en la organización activa.");
         frase.GetAttribute("aria-label").Should().Be(
-            "459 decisiones de verificación resueltas. Solo la organización activa, y desde el principio: la consulta no recibe periodo.");
+            "459 decisiones de verificación resueltas en la organización activa desde el principio. El filtro de fechas no afecta a este dato.");
 
         // Las cifras del pulso que SÍ son del periodo lo dicen: el coste de IA y la facturación estimada.
         var cifras = cut.FindAll(".pulso-negocio-valor");

@@ -445,7 +445,7 @@
     <value>Marca al menos un trabajador que entra.</value>
   </data>
   <data name="AyudaNotificadaSoloMarca" xml:space="preserve">
-    <value>Solo marca la visita como avisada a la empresa titular; no envía ningún aviso.</value>
+    <value>Solo marca la visita como avisada al titular del Centro; no envía ningún aviso.</value>
   </data>
   <data name="OrigenManual" xml:space="preserve">
     <value>Manual</value>

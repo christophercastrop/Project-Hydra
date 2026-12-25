@@ -18,6 +18,7 @@
 @using MediatR
 @using Microsoft.AspNetCore.Components.QuickGrid
 @using CaeManager.Web.Features.IncorporacionCartera.Components
+@using CaeManager.Web.Components.Seleccion
 @using CaeManager.Web.Features.Clientes.Recursos
 @using CaeManager.Web.Components.Layout
 @using Microsoft.Extensions.Localization
@@ -484,13 +485,25 @@
    Documentos, que se monta al primer uso. Lo que guarde pasa por sus comandos, con su autorización. *@
 <CaeManager.Web.Features.Documentos.Components.CorreccionIncidenciaDocumental @ref="_correccion" OnCorregida="RefrescarTrasCorreccionAsync" />
 
-@* La barra de lote solo ofrece «Dar de baja seleccionados», y EliminarClientesCommand es un
-   ICommand que AutorizacionEscrituraBehavior deniega a Consulta: marcar filas es lectura,
-   pero la barra no se le ofrece a quien no puede ejecutarla. *@
+@* La barra de lote da de baja y reclama documentación, y sus Commands son ICommand que
+   AutorizacionEscrituraBehavior deniega a Consulta: marcar filas es lectura, pero la barra
+   no se le ofrece a quien no puede ejecutarla. *@
 <SoloConEscritura>
     <BarraAccionesLote Cantidad="_seleccionados.Count" Eliminando="_eliminandoLote"
                         OnLimpiar="() => _seleccionados.Clear()" OnEliminar="() => _confirmarEliminarLoteVisible = true"
-                        TextoAccion="@Textos["DarDeBajaSeleccionados"]" />
+                        TextoAccion="@Textos["DarDeBajaSeleccionados"]">
+        <AccionesExtra>
+            @if (_accionDeSeleccion?.Rotulo is { } rotuloDeAccion)
+            {
+                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_accionDeSeleccion.Preparando"
+                       disabled="@false" aria-disabled="@(_accionDeSeleccion.Preparando ? "true" : null)"
+                       aria-busy="@(_accionDeSeleccion.Preparando ? "true" : null)" OnClick="AbrirAccionDeSeleccionAsync">
+                    @rotuloDeAccion
+                </Boton>
+            }
+        </AccionesExtra>
+    </BarraAccionesLote>
+    <AccionDeListado @ref="_accionDeSeleccion" Listado="ListadoConSeleccion.ClientesEmpresariales" OnTerminada="ids => _seleccionados.ExceptWith(ids)" />
 </SoloConEscritura>
 
 <DialogoConfirmacion

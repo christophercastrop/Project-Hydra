@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Boton" xml:space="preserve">
+    <value>Reclamar documentación</value>
+  </data>
+  <data name="FilasSinNada" xml:space="preserve">
+    <value>Filas marcadas sin nada que reclamar: {0} de {1}.</value>
+  </data>
+  <data name="NadaQueReclamar" xml:space="preserve">
+    <value>No hay nada que reclamar en las filas marcadas.</value>
+  </data>
+  <data name="DemasiadasFilas" xml:space="preserve">
+    <value>Puedes reclamar hasta {0} filas a la vez. Desmarca algunas e inténtalo de nuevo.</value>
+  </data>
+  <data name="ErrorPreparar" xml:space="preserve">
+    <value>No pudimos preparar la reclamación. Inténtalo de nuevo.</value>
+  </data>
+  <data name="SeleccionCambiada" xml:space="preserve">
+    <value>La lista o la selección han cambiado mientras se preparaba la reclamación. Vuelve a intentarlo.</value>
+  </data>
+</root>
