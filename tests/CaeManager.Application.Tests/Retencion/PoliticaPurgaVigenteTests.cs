@@ -27,6 +27,8 @@ public class PoliticaPurgaVigenteTests
         { false, 5, TipoDatoPurgable.Documentos, "Retencion.Desactivada" },
         { false, 5, TipoDatoPurgable.TrabajadoresDadosDeBaja, "Retencion.Desactivada" },
         { true, null, TipoDatoPurgable.TrabajadoresDadosDeBaja, "Retencion.TrabajadoresSinPlazo" },
+        { true, 0, TipoDatoPurgable.TrabajadoresDadosDeBaja, "Retencion.TrabajadoresSinPlazo" },
+        { true, -1, TipoDatoPurgable.TrabajadoresDadosDeBaja, "Retencion.TrabajadoresSinPlazo" },
         { true, 6, TipoDatoPurgable.TrabajadoresDadosDeBaja, "Retencion.PlazoAlargado" },
         { true, 5, TipoDatoPurgable.TrabajadoresDadosDeBaja, null },
         { true, 4, TipoDatoPurgable.TrabajadoresDadosDeBaja, null },

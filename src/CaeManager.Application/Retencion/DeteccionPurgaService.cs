@@ -80,7 +80,7 @@ public class DeteccionPurgaService(
 
         var documentos = await (await DocumentosPurgablesAsync(tenantId, hoy, cancellationToken)).CountAsync(cancellationToken);
 
-        var trabajadores = _opciones.AniosRetencionTrabajadores is { } anios
+        var trabajadores = _opciones.PlazoDeTrabajadores is { } anios
             ? await ContarTrabajadoresPurgablesAsync(tenantId, hoy.AddYears(-anios), cancellationToken)
             : 0;
 
@@ -149,7 +149,7 @@ public class DeteccionPurgaService(
         // Null desactiva esta categoría sin tocar la de documentos: la
         // retención del Trabajador afecta a datos de salud y puede querer
         // separarse tras revisión legal.
-        if (_opciones.AniosRetencionTrabajadores is not { } anios) return false;
+        if (_opciones.PlazoDeTrabajadores is not { } anios) return false;
 
         if (await solicitudRepositorio.ExisteAbiertaAsync(TipoDatoPurgable.TrabajadoresDadosDeBaja, cancellationToken))
             return false;

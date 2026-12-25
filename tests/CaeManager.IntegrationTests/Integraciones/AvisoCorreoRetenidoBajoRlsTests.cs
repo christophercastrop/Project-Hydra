@@ -252,7 +252,7 @@ public class AvisoCorreoRetenidoBajoRlsTests : IAsyncLifetime
     private async Task<Guid> SembrarBuzonAsync(Guid tenantId, string email, int diasDesdeRecepcion, bool retenido)
     {
         using var ambito = AmbitoTenantExplicito.Establecer(tenantId);
-        var buzon = new ConexionIntegracion(email, "Buzón CAE");
+        var buzon = new ConexionIntegracion(email, $"Buzón {email.Split('@')[0]}");
         var evento = new EventoWebhook(buzon.Id, "{}");
         if (retenido)
             evento.EsperarVerificacion("sin verificar", evento.FechaRecepcionUtc + EventoWebhook.TopeEsperaVerificacion);

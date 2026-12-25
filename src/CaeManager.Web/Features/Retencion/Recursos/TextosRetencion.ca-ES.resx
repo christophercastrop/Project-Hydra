@@ -15,6 +15,9 @@
   <data name="PropuestasDeTrabajadoresSinPlazo" xml:space="preserve">
     <value>La política de retenció no fixa termini per als Treballadors: les seves propostes no es poden autoritzar ni executar, només descartar.</value>
   </data>
+  <data name="PropuestasDeTrabajadoresPlazoAlargado" xml:space="preserve">
+    <value>El termini de conservació dels Treballadors és ara més llarg que en crear alguna de les seves propostes: aquestes propostes no es poden autoritzar ni executar. Descarta-les i torna a cercar dades purgables.</value>
+  </data>
   <data name="ConfirmarEjecutarDocumentos" xml:space="preserve">
     <value>S'anonimitzaran els {0} Documents proposats que avui encara compleixin el seu termini de conservació i se n'esborraran els fitxers associats; els que ja no el compleixin (vigència corregida o termini allargat) es conserven. </value>
     <comment>Confirmació d'«Executar ara» per a una proposta de Documents. {0}: quants Documents es van proposar en detectar-la.</comment>

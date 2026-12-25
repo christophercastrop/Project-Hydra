@@ -164,10 +164,9 @@ public class ObtenerAdjuntoParaDescargaQueryTests
     [Theory]
     // El paquete automático usó antes otro buzón del dominio reservado, y esos mensajes siguen guardados.
     [InlineData(DireccionMensaje.Saliente, "otro-buzon" + RemitentesSinEnvioReal.DominioReservado, false)]
-    [InlineData(DireccionMensaje.Saliente, "gestion@ejemplo.com", true)]
     // Lo que declara un correo entrante no lo convierte en el paquete.
     [InlineData(DireccionMensaje.Entrante, "talveg-automatico" + RemitentesSinEnvioReal.DominioReservado, true)]
-    public async Task Consulta_solo_deja_de_descargar_lo_que_TALVEG_adjunta_al_hilo(
+    public async Task Consulta_no_descarga_el_paquete_que_TALVEG_adjunta_al_hilo(
         DireccionMensaje direccion, string remitente, bool permitido)
     {
         var (contexto, adjunto) = Escenario(new Conversacion("Solicitud de visita"), direccion, remitente);

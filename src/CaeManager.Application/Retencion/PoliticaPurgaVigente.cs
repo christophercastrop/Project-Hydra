@@ -26,13 +26,17 @@ public static class PoliticaPurgaVigente
     /// Por qué la propuesta no puede avanzar, o null si puede. El plazo de Documentos no se mira aquí: va por Tenant
     /// propietario y por tipo, y la ejecución lo vuelve a aplicar Documento a Documento (<see cref="CriterioPurgaDocumentos"/>).
     /// </summary>
-    public static Error? Impedimento(RetencionDatosOptions opciones, SolicitudPurga solicitud, DateOnly hoy)
+    public static Error? Impedimento(RetencionDatosOptions opciones, SolicitudPurga solicitud, DateOnly hoy) =>
+        Impedimento(opciones, solicitud.TipoDato, solicitud.FechaCorte, hoy);
+
+    /// <summary>La misma regla para quien solo tiene los datos de la propuesta: la pantalla, que con ella deshabilita los botones.</summary>
+    public static Error? Impedimento(RetencionDatosOptions opciones, TipoDatoPurgable tipoDato, DateOnly fechaCorte, DateOnly hoy)
     {
         if (!opciones.Activa) return Desactivada;
-        if (solicitud.TipoDato != TipoDatoPurgable.TrabajadoresDadosDeBaja) return null;
-        if (opciones.AniosRetencionTrabajadores is not { } anios) return TrabajadoresSinPlazo;
+        if (tipoDato != TipoDatoPurgable.TrabajadoresDadosDeBaja) return null;
+        if (opciones.PlazoDeTrabajadores is not { } anios) return TrabajadoresSinPlazo;
 
         // Con el plazo de hoy, el corte sería anterior al de la propuesta: alguno de los propuestos no lo ha cumplido.
-        return solicitud.FechaCorte > hoy.AddYears(-anios) ? PlazoDeTrabajadoresAlargado : null;
+        return fechaCorte > hoy.AddYears(-anios) ? PlazoDeTrabajadoresAlargado : null;
     }
 }

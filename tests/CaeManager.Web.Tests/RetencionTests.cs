@@ -479,6 +479,49 @@ public class RetencionTests : BunitContext
             "un botón deshabilitado dice por qué; con la política apagada ya lo dice su propio aviso");
     }
 
+    /// <summary>Sin plazo para los Trabajadores, con propuestas de los dos tipos en la lista: solo se detiene la suya.</summary>
+    [Fact]
+    public void Sin_plazo_para_Trabajadores_una_lista_mixta_solo_detiene_la_suya()
+    {
+        var (cut, _) = Renderizar(politicaActiva: true, aniosTrabajadores: null,
+            solicitudes:
+            [
+                PendienteDeRevision() with { TipoDato = TipoDatoPurgable.TrabajadoresDadosDeBaja },
+                PendienteDeRevision() with { Id = Guid.NewGuid() }
+            ]);
+
+        cut.FindAll("button").Where(b => b.TextContent.Trim() == "Autorizar").Select(b => b.HasAttribute("disabled"))
+            .Should().Equal(true, false);
+        cut.Markup.Should().Contain("no fija plazo para los Trabajadores: sus propuestas");
+    }
+
+    /// <summary>Con un plazo más largo que el de la propuesta, el servidor la rechaza: los botones no se ofrecen y la pantalla dice por qué.</summary>
+    [Fact]
+    public void Con_el_plazo_de_Trabajadores_alargado_su_propuesta_solo_se_descarta()
+    {
+        var (cut, _) = Renderizar(politicaActiva: true, aniosTrabajadores: 6,
+            solicitudes: [PendienteDeRevision() with
+            {
+                TipoDato = TipoDatoPurgable.TrabajadoresDadosDeBaja, FechaCorte = DiaDeNegocio.Hoy().AddYears(-5)
+            }]);
+
+        BotonConTexto(cut, "Autorizar").HasAttribute("disabled").Should().BeTrue();
+        BotonConTexto(cut, "Descartar").HasAttribute("disabled").Should().BeFalse();
+        cut.Markup.Should().Contain("es ahora más largo que al crear alguna de sus propuestas")
+            .And.NotContain("no fija plazo para los Trabajadores: sus propuestas");
+    }
+
+    /// <summary>Una propuesta de Trabajadores ya resuelta no tiene nada que autorizar: no saca el aviso.</summary>
+    [Fact]
+    public void Sin_plazo_para_Trabajadores_una_propuesta_suya_ya_resuelta_no_saca_el_aviso()
+    {
+        var (cut, _) = Renderizar(politicaActiva: true, aniosTrabajadores: null,
+            solicitudes: [Ejecutada() with { TipoDato = TipoDatoPurgable.TrabajadoresDadosDeBaja }]);
+
+        cut.FindAll("tr.fila-resuelta").Should().ContainSingle();
+        cut.Markup.Should().NotContain("no fija plazo para los Trabajadores: sus propuestas");
+    }
+
     [Fact]
     public async Task Autorizar_envia_la_fecha_elegida_para_esa_propuesta()
     {

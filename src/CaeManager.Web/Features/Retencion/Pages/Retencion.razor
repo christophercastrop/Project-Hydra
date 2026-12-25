@@ -4,6 +4,7 @@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.Administrador)]
 @inherits CaeManager.Web.Components.PaginaIntegrableConfiguracionBase
+@using CaeManager.Application.Retencion
 @using CaeManager.Domain.Retencion
 
 <LimiteDeErrores Pagina="this">
@@ -115,9 +116,13 @@
         <AtajosListaTeclado OnAtajo="ManejarAtajoAsync" />
 
         @* Con la política apagada ya lo dice el aviso de arriba. *@
-        @if (PoliticaActiva && _solicitudes.Any(s => !s.EstaResuelta && !PuedeAvanzar(s)))
+        @if (HayAbiertasCon(PoliticaPurgaVigente.TrabajadoresSinPlazo))
         {
             <p class="aviso-purga">@Textos["PropuestasDeTrabajadoresSinPlazo"]</p>
+        }
+        @if (HayAbiertasCon(PoliticaPurgaVigente.PlazoDeTrabajadoresAlargado))
+        {
+            <p class="aviso-purga">@Textos["PropuestasDeTrabajadoresPlazoAlargado"]</p>
         }
 
         <TarjetaListado>

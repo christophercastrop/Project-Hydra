@@ -69,6 +69,12 @@ public class RetencionDatosOptions
     public int? AniosRetencionTrabajadores { get; set; } = 5;
 
     /// <summary>
+    /// El plazo de Trabajadores que se aplica: <see cref="AniosRetencionTrabajadores"/> si es de un año o más. Un cero o un
+    /// negativo no es un plazo y se trata como null: haría purgable a cualquiera desde el día de su cese.
+    /// </summary>
+    public int? PlazoDeTrabajadores => AniosRetencionTrabajadores is > 0 ? AniosRetencionTrabajadores : null;
+
+    /// <summary>
     /// Enciende el borrado real de los registros de auditoría con más de 5 años
     /// (<c>PurgaRegistrosCaducados</c>). Con false —el valor por defecto— la pasada diaria
     /// solo cuenta lo que borraría. Es independiente de <see cref="Activa"/>: aquel gobierna

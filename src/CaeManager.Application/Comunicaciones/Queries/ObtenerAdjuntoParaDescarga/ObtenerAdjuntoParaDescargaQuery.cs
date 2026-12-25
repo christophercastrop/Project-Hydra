@@ -36,8 +36,7 @@ namespace CaeManager.Application.Comunicaciones.Queries.ObtenerAdjuntoParaDescar
 /// (<see cref="ObtenerPaqueteDocumentalVisitaQueryHandler.RolesQueObtienenElPaquete"/>): Consulta lee el hilo y ve que
 /// está, pero no obtiene el lote (<see cref="PaqueteDocumentalEnHilo"/>). Se reconoce por el mensaje que lo lleva, no por el nombre del archivo: saliente y con el
 /// dominio reservado de <see cref="RemitentesSinEnvioReal.DominioReservado"/>, que solo escribe TALVEG. Un correo entrante
-/// que diga venir de ese dominio no es el paquete. Un correo que una persona envía desde un buzón conectado es contenido
-/// del hilo, con sus adjuntos, y sigue la regla general de la conversación.
+/// que diga venir de ese dominio no es el paquete.
 /// </para>
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]

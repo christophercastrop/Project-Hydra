@@ -18,7 +18,10 @@ internal static class PaqueteDocumentalEnHilo
         direccion == DireccionMensaje.Saliente
         && remitente.EndsWith(RemitentesSinEnvioReal.DominioReservado, StringComparison.Ordinal);
 
-    /// <summary>La misma regla de rol que la descarga del paquete desde la Visita. Sin rol efectivo, no se obtiene.</summary>
+    /// <summary>
+    /// Los mismos roles que obtienen el paquete desde la Visita. Sin rol efectivo no se obtiene, tampoco en una Sesión
+    /// Privilegiada: en el hilo la descarga no entrega nada sin rol.
+    /// </summary>
     public static bool LoObtiene(string? rol) =>
         rol is not null && ObtenerPaqueteDocumentalVisitaQueryHandler.RolesQueObtienenElPaquete.Contains(rol);
 }
