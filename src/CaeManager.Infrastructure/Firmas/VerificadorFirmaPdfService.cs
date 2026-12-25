@@ -257,11 +257,11 @@ public class VerificadorFirmaPdfService(
     }
 
     /// <summary>
-    /// Cadena en dos pasadas: primero con revocación en línea; si el único
-    /// problema es no poder consultarla (OCSP/CRL caídos o sin publicar), se
-    /// reevalúa sin revocación para distinguir "emisor no confiable" de
-    /// "confiable pero sin poder comprobar revocación" — la degradación del
-    /// plan § 4. La validez del certificado se evalúa en el momento de la
+    /// Cadena en dos pasadas: primero sin salir a la red; si llega a una raíz
+    /// del almacén, se repite con revocación en línea. Que el único problema
+    /// sea no poder consultarla (OCSP/CRL caídos o sin publicar) no quita la
+    /// confianza: queda "confiable pero sin poder comprobar revocación" — la
+    /// degradación del plan § 4. La validez del certificado se evalúa en el momento de la
     /// firma solo cuando <paramref name="fechaFirmaVerificadaUtc"/> viene de
     /// un sello de tiempo RFC 3161 verificado y de emisor admitido (un certificado
     /// hoy caducado pudo firmar válidamente en su día — PAdES); el llamador debe pasar
@@ -286,36 +286,32 @@ public class VerificadorFirmaPdfService(
         // garantía de la que hay.
         var publicaRevocacion = PublicaPuntosDeRevocacion(certificado);
 
-        using var cadenaEnLinea = CrearCadena(
-            certificadosEmbebidos, fechaFirmaVerificadaUtc,
-            publicaRevocacion ? X509RevocationMode.Online : X509RevocationMode.NoCheck, usoExigido);
+        // Primero sin red: las direcciones de revocación las escribe quien emite el certificado, y solo se consultan cuando la
+        // cadena entera ya se ha comprobado y llega a una raíz del almacén.
+        using var cadenaSinRed = CrearCadena(certificadosEmbebidos, fechaFirmaVerificadaUtc, X509RevocationMode.NoCheck, usoExigido);
+        if (!cadenaSinRed.Build(certificado))
+            return NoConfiable(cadenaSinRed);
+        if (!publicaRevocacion)
+            return (true, ComprobacionRevocacion.NoDisponible, null);
+
+        using var cadenaEnLinea = CrearCadena(certificadosEmbebidos, fechaFirmaVerificadaUtc, X509RevocationMode.Online, usoExigido);
         if (cadenaEnLinea.Build(certificado))
+            return (true, ComprobacionRevocacion.ComprobadaEnLinea, null);
+
+        var soloFallaRevocacion = cadenaEnLinea.ChainStatus.All(s =>
+            s.Status is X509ChainStatusFlags.RevocationStatusUnknown or X509ChainStatusFlags.OfflineRevocation);
+        return soloFallaRevocacion ? (true, ComprobacionRevocacion.NoDisponible, null) : NoConfiable(cadenaEnLinea);
+
+        (bool, ComprobacionRevocacion, string?) NoConfiable(X509Chain cadena)
         {
-            return (true,
-                publicaRevocacion ? ComprobacionRevocacion.ComprobadaEnLinea : ComprobacionRevocacion.NoDisponible,
-                null);
+            var estados = cadena.ChainStatus.Select(s => s.Status).ToList();
+            logger.LogInformation(
+                "Cadena no confiable para el certificado {Serie}: {Estados}",
+                certificado.SerialNumber, string.Join(", ", estados));
+            return (false, ComprobacionRevocacion.NoDisponible, estados.Contains(X509ChainStatusFlags.Revoked)
+                ? "El certificado del firmante está revocado."
+                : "La cadena del certificado no llega a ninguna CA del almacén de confianza.");
         }
-
-        var estados = cadenaEnLinea.ChainStatus.Select(s => s.Status).ToList();
-        var soloFallaRevocacion = estados.All(s =>
-            s is X509ChainStatusFlags.RevocationStatusUnknown or X509ChainStatusFlags.OfflineRevocation);
-
-        if (soloFallaRevocacion)
-        {
-            using var cadenaSinRevocacion = CrearCadena(
-                certificadosEmbebidos, fechaFirmaVerificadaUtc, X509RevocationMode.NoCheck, usoExigido);
-            if (cadenaSinRevocacion.Build(certificado))
-                return (true, ComprobacionRevocacion.NoDisponible, null);
-            estados = cadenaSinRevocacion.ChainStatus.Select(s => s.Status).ToList();
-        }
-
-        var motivo = estados.Contains(X509ChainStatusFlags.Revoked)
-            ? "El certificado del firmante está revocado."
-            : "La cadena del certificado no llega a ninguna CA del almacén de confianza.";
-        logger.LogInformation(
-            "Cadena no confiable para el certificado {Serie}: {Estados}",
-            certificado.SerialNumber, string.Join(", ", estados));
-        return (false, ComprobacionRevocacion.NoDisponible, motivo);
     }
 
     private X509Chain CrearCadena(
