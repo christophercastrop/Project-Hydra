@@ -129,8 +129,9 @@ public class AsignacionCartera : AsignacionResponsabilidad
     }
 
     /// <summary>
-    /// Enciende la marca de principal. Solo sobre una cartera no cerrada, del Tenant entero
-    /// y con rol Gestor CAE o Coordinador CAE; sin rol propio solo en una operación interna,
+    /// Enciende la marca de principal. Solo sobre una cartera no cerrada, del Tenant entero, <b>sin
+    /// fecha de fin</b> (decisión de Chris del 2026-12-25: quien responde de un Tenant no puede tener
+    /// un acceso temporal) y con rol Gestor CAE o Coordinador CAE; sin rol propio solo en una operación interna,
     /// donde vale el de Identity y quien llama responde de que sea uno de esos dos. Que no
     /// haya ya otra principal bajo la misma operación lo comprueba quien llama y lo impone
     /// el índice único. Idempotente.
@@ -141,6 +142,8 @@ public class AsignacionCartera : AsignacionResponsabilidad
             throw new InvalidOperationException("Una cartera cerrada no puede ser la principal.");
         if (!Ambito.EsUniversal)
             throw new InvalidOperationException("Solo una cartera del Tenant entero puede ser la principal.");
+        if (VigenciaHasta is not null)
+            throw new InvalidOperationException("Una cartera con fecha de fin no puede ser la principal.");
         if (Rol is null ? !EsOperacionInterna : !RolesQuePuedenSerPrincipal.Contains(Rol))
             throw new InvalidOperationException(
                 $"Solo una cartera de Gestor CAE o de Coordinador CAE puede ser la principal (rol: {Rol ?? "sin rol"}).");

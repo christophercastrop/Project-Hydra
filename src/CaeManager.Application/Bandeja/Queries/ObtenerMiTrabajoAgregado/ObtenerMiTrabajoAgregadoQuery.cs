@@ -61,11 +61,11 @@ namespace CaeManager.Application.Bandeja.Queries.ObtenerMiTrabajoAgregado;
 /// </para>
 ///
 /// <para>
-/// Y, solo cuando la cola del Tenant trae alguna acreditación Rechazada, el
+/// Y, solo cuando la cola del Tenant trae alguna acreditación Rechazada o vencida en la plataforma, el
 /// cálculo de estado de sus Centros de Trabajo
 /// (<see cref="ICalculoEstadoCentroService.CalcularAsync"/>, vía
 /// <see cref="ObtenerBandejaAgrupadaQueryHandler.MarcarRechazosQueBloqueanAsync"/>):
-/// D-7 del piloto Outbound, una Rechazada bloquea solo si es aplicable a su
+/// D-7 del piloto Outbound y decisión del 2026-12-25, cada una bloquea solo si es aplicable a su
 /// Centro, y el mismo criterio que usa la cola agrupada de /bandeja e Inicio
 /// decide aquí si cuenta como Bloqueo. También corre dentro del
 /// <see cref="AmbitoTenantExplicito"/> del Tenant propietario de la cola.
@@ -404,15 +404,14 @@ public class ObtenerMiTrabajoAgregadoQueryHandler(
 
     /// <summary>
     /// Severidad «Bloqueo» de Mi trabajo (contrato § 5, D-4/D-6/D-7, P12). Faltante,
-    /// Vencido, la acreditación vencida en la plataforma
-    /// (<see cref="TipoItemBandeja.PlataformaVencida"/>) y la sugerencia de
-    /// visita urgente son siempre bloqueo. Para
-    /// RequisitoPendiente y PlataformaRechazada decide
+    /// Vencido y la sugerencia de visita urgente son siempre bloqueo. Para
+    /// RequisitoPendiente, PlataformaRechazada y la acreditación vencida en la
+    /// plataforma (<see cref="TipoItemBandeja.PlataformaVencida"/>) decide
     /// <see cref="ObtenerBandejaAgrupadaQueryHandler.BloqueaElAcceso"/>
     /// —el mismo criterio que marca «bloquea acceso» en la cola agrupada—, así
     /// que Mi trabajo no puede contradecir a /bandeja ni a Centro 360: un
     /// requisito pendiente siempre bloquea (también el de un Trabajador recién
-    /// dado de alta sin documentación), y una Rechazada solo bloquea si el
+    /// dado de alta sin documentación), y una Rechazada o una vencida solo bloquea si el
     /// cálculo de estado de su Centro de Trabajo la cuenta como causa
     /// bloqueante (<see cref="ItemBandejaDto.RechazoBloqueaCentro"/>). Una
     /// Rechazada no aplicable a su Centro queda en «Requiere actuación».
@@ -428,7 +427,8 @@ public class ObtenerMiTrabajoAgregadoQueryHandler(
         TipoItemBandeja.SugerenciaVisitaUrgente => true,
         TipoItemBandeja.Faltante => true,
         TipoItemBandeja.Vencido => true,
-        TipoItemBandeja.PlataformaVencida => true,
+        // Severidad, no orden ni «bloquea acceso» de la cola: esos no cambian para la vencida.
+        TipoItemBandeja.PlataformaVencida => item.RechazoBloqueaCentro,
         _ => ObtenerBandejaAgrupadaQueryHandler.BloqueaElAcceso(item)
     };
 

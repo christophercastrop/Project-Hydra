@@ -451,7 +451,7 @@ public class CoherenciaDelEstadoDeVigenciaEntreSuperficiesTests : IAsyncLifetime
                        $"observado {centroEnLista.Recuentos.TotalVencidas} y {centroEnLista.Recuentos.TotalProximas}");
 
         // 11. KPIs del Dashboard: los recuentos por estado son los de la tabla (solo Documentos de Trabajador).
-        var kpis = await new ObtenerKpisDashboardQueryHandler(c, c, c, c, c, alcance, calculoCentro, new EvaluacionDeAccesoPorCentroService(c, c, c, c, c, alcance), c, c, c)
+        var kpis = await new ObtenerKpisDashboardQueryHandler(c, c, c, c, c, alcance, calculoCentro, new EvaluacionDeAccesoPorCentroService(c, c, c, c, c, alcance), c, c, c, c)
             .Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None);
         void ComprobarKpi(string nombre, int observado, params EstadoDocumento[] estados)
         {
