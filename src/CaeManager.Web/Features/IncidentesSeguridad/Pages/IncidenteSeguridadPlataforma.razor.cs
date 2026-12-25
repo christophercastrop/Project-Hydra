@@ -49,10 +49,12 @@ public partial class IncidenteSeguridadPlataforma : CaeManager.Web.Components.Pa
 
     private VistaIncidenteSeguridad? _vista;
     private BorradorAvisoIncidente _primerAviso = new(), _completa = new();
-    private bool _cargando = true, _procesando, _descartando, _borradoresCargados;
+    private bool _cargando = true, _procesando, _descartando, _borradoresCargados, _reintentandoPrimerAviso;
     private string? _error, _errorCarga, _errorMotivo, _errorDescarte;
     private string _motivo = "";
     private Timer? _reloj;
+    private ElementReference _tituloPaso;
+    private PasoAviso _pasoEnfocado = PasoAviso.Ninguno;
 
     protected override async Task OnInitializedAsync()
     {
@@ -62,6 +64,27 @@ public partial class IncidenteSeguridadPlataforma : CaeManager.Web.Components.Pa
     }
 
     public void Dispose() => _reloj?.Dispose();
+
+    /// <summary>Al cambiar de un formulario a otro, el foco va al título del paso que queda a la vista.</summary>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var paso = PasoMostrado();
+        if (paso == _pasoEnfocado)
+            return;
+
+        var anterior = _pasoEnfocado;
+        _pasoEnfocado = paso;
+        if (anterior == PasoAviso.Ninguno || paso == PasoAviso.Ninguno)
+            return;
+
+        try
+        {
+            await _tituloPaso.FocusAsync();
+        }
+        catch (Exception ex) when (ex is Microsoft.JSInterop.JSException or Microsoft.JSInterop.JSDisconnectedException or OperationCanceledException)
+        {
+        }
+    }
 
     private static string Cuando(DateTime utc) => utc.EnHoraPeninsular().ToString("dd/MM/yyyy HH:mm");
 
@@ -119,15 +142,21 @@ public partial class IncidenteSeguridadPlataforma : CaeManager.Web.Components.Pa
     {
         if (_vista is null || _vista.Tenants.Any(t => !t.Destinatarios.Any()))
             return false;
-        var esperados = _vista.Tenants.SelectMany(t => t.Destinatarios.Select(d => (t.TenantId, Correo: d.Correo.Trim().ToLowerInvariant()))).ToList();
+        var esperados = DestinatariosActuales();
         if (esperados.Count == 0)
             return false;
         var enviados = _vista.Incidente.Envios
             .Where(e => e.Plantilla == plantilla && e.Estado == EstadoEnvioAvisoIncidenteSeguridad.Enviado)
-            .Select(e => (e.TenantAfectadoId, Correo: e.DestinatarioCorreo.Trim().ToLowerInvariant()))
+            .Select(e => ClaveDestinatario(e.TenantAfectadoId, e.DestinatarioCorreo))
             .ToHashSet();
         return esperados.All(enviados.Contains);
     }
+
+    private static (Guid TenantId, string Correo) ClaveDestinatario(Guid tenantId, string correo) =>
+        (tenantId, correo.Trim().ToLowerInvariant());
+
+    private HashSet<(Guid TenantId, string Correo)> DestinatariosActuales() =>
+        _vista?.Tenants.SelectMany(t => t.Destinatarios.Select(d => ClaveDestinatario(t.TenantId, d.Correo))).ToHashSet() ?? [];
 
     /// <summary>Repinta la página al editar un apartado: de él dependen los pendientes y el botón de enviar.</summary>
     private static void AlCambiarBorrador() { }
@@ -195,8 +224,36 @@ public partial class IncidenteSeguridadPlataforma : CaeManager.Web.Components.Pa
         _vista?.Incidente.Estado == EstadoIncidenteSeguridad.Confirmado
         && !TodoEnviado(PlantillaAvisoIncidenteSeguridad.PrimerAviso);
 
-    private Task ReintentarPrimerAvisoAsync() =>
-        EnviarAsync(() => Mediator.Send(new ConfirmarYEnviarPrimerAvisoCommand(IncidenteId, _primerAviso.AContenido())));
+    /// <summary>
+    /// El paso cuyo formulario está a la vista: el vigente o, si se ha pedido reintentar el primer aviso desde la
+    /// notificación completa y sigue pendiente, el del primer aviso.
+    /// </summary>
+    private PasoAviso PasoMostrado()
+    {
+        var vigente = PasoVigente();
+        return _reintentandoPrimerAviso && vigente == PasoAviso.NotificacionCompleta && PrimerAvisoPendiente()
+            ? PasoAviso.PrimerAviso
+            : vigente;
+    }
+
+    private static PlantillaAvisoIncidenteSeguridad PlantillaDe(PasoAviso paso) => paso == PasoAviso.PrimerAviso
+        ? PlantillaAvisoIncidenteSeguridad.PrimerAviso
+        : PlantillaAvisoIncidenteSeguridad.NotificacionCompleta;
+
+    private void MostrarReintentoPrimerAviso() => _reintentandoPrimerAviso = true;
+
+    private void VolverALaCompleta() => _reintentandoPrimerAviso = false;
+
+    /// <summary>
+    /// Algún destinatario actual tiene un intento de esa plantilla que no está Enviado. Ese envío se repite con
+    /// el texto guardado en su primer intento, no con el del formulario.
+    /// </summary>
+    private bool HayIntentosSinSalir(PlantillaAvisoIncidenteSeguridad plantilla)
+    {
+        var actuales = DestinatariosActuales();
+        return _vista?.Incidente.Envios.Any(e => e.Plantilla == plantilla && e.Estado != EstadoEnvioAvisoIncidenteSeguridad.Enviado
+            && actuales.Contains(ClaveDestinatario(e.TenantAfectadoId, e.DestinatarioCorreo))) == true;
+    }
 
     private string TextoEnviar(PasoAviso paso, EstadoIncidenteSeguridad estado) => paso switch
     {
@@ -205,26 +262,53 @@ public partial class IncidenteSeguridadPlataforma : CaeManager.Web.Components.Pa
         _ => Textos["BotonEnviarCompleta"],
     };
 
-    private Task EnviarPasoVigenteAsync() => PasoVigente() switch
-    {
-        PasoAviso.PrimerAviso =>
-            EnviarAsync(() => Mediator.Send(new ConfirmarYEnviarPrimerAvisoCommand(IncidenteId, _primerAviso.AContenido()))),
-        PasoAviso.NotificacionCompleta =>
-            EnviarAsync(() => Mediator.Send(new EnviarNotificacionCompletaCommand(IncidenteId, _completa.AContenido()))),
-        _ => Task.CompletedTask,
-    };
-
-    private async Task EnviarAsync(Func<Task<Result<ResumenEnvioAviso>>> enviar)
+    /// <summary>
+    /// Envía el paso cuyo formulario está a la vista. Antes relee el incidente: si el paso ya no es el mismo, o
+    /// ahora hay intentos sin salir que el formulario no anunciaba, no envía y lo explica.
+    /// </summary>
+    private async Task EnviarPasoMostradoAsync()
     {
         if (_procesando) return;
         _procesando = true;
         _error = null;
         try
         {
-            var resultado = await enviar();
+            var paso = PasoMostrado();
+            var anunciados = HayIntentosSinSalir(PlantillaDe(paso));
+            if (await RecargarAsync() is { } errorCarga)
+            {
+                _error = errorCarga;
+                return;
+            }
+
+            if (_vista!.MotivoParaNoDecidir is not null)
+                return;
+
+            var releido = PasoMostrado();
+            if (releido != paso || (!anunciados && HayIntentosSinSalir(PlantillaDe(releido))))
+            {
+                _error = Textos["IncidenteHaCambiado"];
+                return;
+            }
+
+            await EnviarAsync(paso);
+        }
+        finally
+        {
+            _procesando = false;
+        }
+    }
+
+    private async Task EnviarAsync(PasoAviso paso)
+    {
+        try
+        {
+            var resultado = paso == PasoAviso.PrimerAviso
+                ? await Mediator.Send(new ConfirmarYEnviarPrimerAvisoCommand(IncidenteId, _primerAviso.AContenido()))
+                : await Mediator.Send(new EnviarNotificacionCompletaCommand(IncidenteId, _completa.AContenido()));
             if (resultado.EsFallido)
             {
-                _error = resultado.Error.Mensaje;
+                await RecargarTrasErrorAsync(paso, resultado.Error.Mensaje);
                 return;
             }
 
@@ -239,15 +323,44 @@ public partial class IncidenteSeguridadPlataforma : CaeManager.Web.Components.Pa
                 _error = Textos["EnvioCorrecto", resumen.Enviados + resumen.YaEnviados] + sinDestinatario;
             else
                 ToastService.Mostrar(Textos["EnvioCorrecto", resumen.Enviados + resumen.YaEnviados], TonoToast.Exito);
-            await CargarAsync();
+            _reintentandoPrimerAviso = false;
+            await RecargarAsync();
         }
         catch
         {
-            _error = Textos["ErrorEnvio"];
+            await RecargarTrasErrorAsync(paso, Textos["ErrorEnvio"]);
         }
-        finally
+    }
+
+    /// <summary>
+    /// Un envío con error puede haber dejado intentos registrados: relee para anunciarlos, con el mismo formulario
+    /// a la vista y el error del envío aunque la relectura también falle.
+    /// </summary>
+    private async Task RecargarTrasErrorAsync(PasoAviso paso, string error)
+    {
+        _error = error;
+        _reintentandoPrimerAviso = paso == PasoAviso.PrimerAviso;
+        await RecargarAsync();
+    }
+
+    /// <summary>
+    /// Relee el incidente sin vaciar la pantalla ni tocar los borradores. Si falla, conserva la vista anterior y
+    /// devuelve el mensaje del error de carga.
+    /// </summary>
+    private async Task<string?> RecargarAsync()
+    {
+        try
         {
-            _procesando = false;
+            var resultado = await Mediator.Send(new ObtenerIncidenteSeguridadQuery(IncidenteId));
+            if (resultado.EsFallido)
+                return resultado.Error.Mensaje;
+
+            _vista = resultado.Valor;
+            return null;
+        }
+        catch
+        {
+            return Textos["ErrorCarga"];
         }
     }
 
