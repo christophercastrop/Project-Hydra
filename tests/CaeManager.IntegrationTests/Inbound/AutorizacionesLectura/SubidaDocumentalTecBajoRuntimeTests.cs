@@ -1168,7 +1168,8 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
             (await lectura.Documentos.AsNoTracking().SingleAsync(d => d.SustituidoEnUtc == null)).Id.Should().NotBe(originalId);
         }
 
-        var despues = await destino.EvidenciasInbound.AsNoTracking().SingleAsync();
+        // El escenario ya siembra otra evidencia: se relee la de esta prueba.
+        var despues = await destino.EvidenciasInbound.AsNoTracking().SingleAsync(e => e.Id == evidencia.Id);
         (despues.Id, despues.DocumentoOrigenId, despues.Estado).Should().Be((evidencia.Id, originalId, evidencia.Estado));
     }
 

@@ -47,6 +47,10 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(dialogo.Locator(".sub-hecho")).ToContainTextAsync(aviso);
         await Expect(dialogo).Not.ToContainTextAsync("Pendiente de validar");
         await BotonDelDialogo(ribera, "Más tarde").ClickAsync();
+        // Al volver a la ruta de la lista la pantalla se crea de nuevo en «Por gestionar»: se abre otra vez para no pulsar «Todos»
+        // en la que está a punto de sustituirse.
+        await AbrirAsync(ribera, "requerimientos");
+        await Ayudas.VerTodosLosRequerimientosAsync(ribera);
         await Expect(fila).ToContainTextAsync("Guardado", new() { Timeout = EsperaMs });
 
         await using var contextoGestora = await fixture.Browser.NewContextAsync();
@@ -373,7 +377,7 @@ public partial class AccesoFisicoRecorridoE2ETests
             .ToBeVisibleAsync(new() { Timeout = EsperaMs });
         var aceptado = await RequerimientoDeMarinaAsync(moncayo);
         await Expect(aceptado).ToContainTextAsync("Validado", new() { Timeout = EsperaMs });
-        await Expect(aceptado).ToContainTextAsync($"hasta {vencimientoAltura.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}", new() { Timeout = EsperaMs });
+        await Expect(aceptado.Locator("td[data-celda=vence]")).ToContainTextAsync($"{vencimientoAltura.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}", new() { Timeout = EsperaMs });
     }
 
     private Task ComprobarAptitudAsync(IPage gestora, string centro, bool apta) =>
