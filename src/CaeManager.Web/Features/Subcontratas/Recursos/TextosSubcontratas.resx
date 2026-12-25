@@ -817,7 +817,7 @@
     <value>Nunca comprobada</value>
   </data>
   <data name="SupervisionFaltaVincularCliente" xml:space="preserve">
-    <value>Falta vincular la Subcontrata con el Cliente empresarial {0} para registrar verificaciones.</value>
+    <value>Falta vincular la Subcontrata con el Cliente {0} para registrar verificaciones.</value>
   </data>
   <data name="SupervisionValidoHasta" xml:space="preserve">
     <value>válido hasta {0}</value>

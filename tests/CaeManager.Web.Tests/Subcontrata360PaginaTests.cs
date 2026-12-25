@@ -1021,7 +1021,7 @@ public class Subcontrata360PaginaTests : BunitContext
 
         cut.FindAll(".fila-relacion button").Should().NotContain(b => b.TextContent.Trim() == "Gestionar");
         cut.Find(".fila-relacion").TextContent.Should()
-            .Contain("Falta vincular la Subcontrata con el Cliente empresarial Cyberdyne Ibérica S.A.");
+            .Contain("Falta vincular la Subcontrata con el Cliente Cyberdyne Ibérica S.A.");
     }
 
     [Theory]

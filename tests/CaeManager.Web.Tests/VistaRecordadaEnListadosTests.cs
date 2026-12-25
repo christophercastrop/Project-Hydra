@@ -295,7 +295,7 @@ public class VistaRecordadaEnListadosTests : BunitContext
     [InlineData("Vigente,SinCaducidad")]
     public void Empresas_la_vista_recordada_conserva_cada_valor_de_la_franja(string estado)
     {
-        var recordada = ConVistaRecordada(PantallasConVistaRecordada.Empresas, ("estado", estado));
+        var recordada = ConVistaRecordada(PantallasConVistaRecordada.Empresas, ("q", "beta"), ("estado", estado));
 
         var cut = Renderizar<Empresas>("empresas");
 

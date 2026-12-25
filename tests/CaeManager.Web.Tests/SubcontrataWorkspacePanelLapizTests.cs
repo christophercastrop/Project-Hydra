@@ -53,7 +53,7 @@ public class SubcontrataWorkspacePanelLapizTests : BunitContext
         var cut = Renderizar("supervision");
 
         cut.FindAll(".centro-supervision-subcontrata-360 p.fila-supervision-detalle")
-            .Where(p => p.TextContent.Contains("Falta vincular la Subcontrata con el Cliente empresarial Cyberdyne Ibérica S.A."))
+            .Where(p => p.TextContent.Contains("Falta vincular la Subcontrata con el Cliente Cyberdyne Ibérica S.A."))
             .Should().HaveCount(avisos);
     }
 

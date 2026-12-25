@@ -817,7 +817,7 @@
     <value>Mai comprovada</value>
   </data>
   <data name="SupervisionFaltaVincularCliente" xml:space="preserve">
-    <value>Cal vincular la Subcontracta amb el Client empresarial {0} per registrar verificacions.</value>
+    <value>Cal vincular la Subcontracta amb el Client {0} per registrar verificacions.</value>
   </data>
   <data name="SupervisionValidoHasta" xml:space="preserve">
     <value>vàlid fins al {0}</value>

@@ -92,3 +92,6 @@ Regla eliminada
 #
 # 2026-12-13 (Plataforma TALVEG, alta de organización): Primer Administrador se escribe igual en catalan; no hay nada que traducir.
 Primer Administrador
+#
+# 2026-12-25 (ficha del Vehículo cuya Empresa está eliminada): «empresa» y el participio «eliminada» se escriben igual en catalán.
+Empresa eliminada
