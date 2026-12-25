@@ -14,10 +14,11 @@ public sealed class ConservacionPdfFirmadoTests
     private const byte SeConserva = ProtocoloProcesoHerramientasPdf.IncorporadoConFirmaQueSeConserva;
     private const byte SeReescribe = ProtocoloProcesoHerramientasPdf.IncorporadoConFirma;
 
-    private static byte Incorporar(byte[] pdf, bool esLaUnica = true)
+    /// <summary>Sin plazo de reloj: lo que aquí se decide no depende de lo cargada que esté la máquina.</summary>
+    private static byte Incorporar(byte[] pdf, bool esLaUnica = true, PresupuestoLecturaPdf? presupuesto = null)
     {
         using var destino = new PdfDocument();
-        var estado = PdfSharpUnidorPdf.IncorporarSubida(destino, pdf, exigirPaginas: true, esLaUnica);
+        var estado = PdfSharpUnidorPdf.IncorporarSubida(destino, pdf, exigirPaginas: true, esLaUnica, comprobar => comprobar(), presupuesto);
         destino.PageCount.Should().Be(1, "decidir si se conserva no cambia lo que se incorpora");
         return estado;
     }
@@ -327,20 +328,44 @@ public sealed class ConservacionPdfFirmadoTests
         (long Pasos, long Tamano) Pasos(int veces)
         {
             var pdf = Encoding.Latin1.GetBytes("%PDF-1.7\n" + Forma(forma, veces, desde: 9));
-            LectorObjetosPdf.LeerTodos(pdf, _ => { }, 1_000_000, 1 << 20, out var pasos).Should().BeTrue("se lee entero, sin agotar el tope");
-            return (pasos, pdf.Length);
+            var presupuesto = new PresupuestoLecturaPdf(long.MaxValue);
+            LectorObjetosPdf.LeerTodos(pdf, _ => { }, 1_000_000, 1 << 20, presupuesto).Should().BeTrue("se lee entero");
+            return (presupuesto.Gastado, pdf.Length);
         }
     }
 
+    /// <summary>Lo último que se hace es comprobar la firma: con un paso menos de los que cuesta todo, no se llega al final.</summary>
     [Fact]
-    public void Un_archivo_que_agota_los_pasos_no_cuenta_como_leido()
+    public void Un_archivo_se_conserva_solo_si_todo_lo_que_hay_que_comprobar_cabe_en_el_presupuesto()
     {
-        var pdf = Encoding.Latin1.GetBytes("%PDF-1.7\n" + Forma("numeros", 5_000, desde: 9));
+        var pdf = PdfFirmadoDePrueba.Crear();
+        var suficiente = new PresupuestoLecturaPdf();
+        Incorporar(pdf, presupuesto: suficiente).Should().Be(SeConserva, "control");
 
-        LectorObjetosPdf.LeerTodos(pdf, _ => { }, 100, 0, out var pasos).Should().BeTrue("control");
-        pasos.Should().BeGreaterThan(2 * (pdf.Length + 1024), "precondición");
-        LectorObjetosPdf.LeerTodos(pdf, _ => { }, 100, 0, out pasos, maximoPasosPorByte: 2).Should().BeFalse();
-        pasos.Should().BeLessThan(3 * (pdf.Length + 1024), "se deja en cuanto se agotan");
+        Incorporar(pdf, presupuesto: new PresupuestoLecturaPdf(suficiente.Gastado)).Should().Be(SeConserva);
+        Incorporar(pdf, presupuesto: new PresupuestoLecturaPdf(suficiente.Gastado - 1)).Should().Be(SeReescribe);
+
+        var soloLeer = new PresupuestoLecturaPdf();
+        ContenidoActivoPdf.PuedeLlevar(pdf, soloLeer).Should().BeFalse("precondición");
+        (suficiente.Gastado - soloLeer.Gastado).Should().BeGreaterThan(pdf.Length / 2, "situar la firma y comprobarla también gastan");
+    }
+
+    /// <summary>Un archivo que se puede subir, lleno de valores pequeños: solo en flujos de objetos, o también en claro.</summary>
+    [Theory]
+    [InlineData("/A", 0)]
+    [InlineData("[]", 150)]
+    [InlineData("<</A 1>>", 150)]
+    public void El_presupuesto_es_uno_para_todo_el_archivo_y_se_deja_en_cuanto_se_agota(string valor, int enClaro)
+    {
+        string Valores(int bytes) => $"[{string.Concat(Enumerable.Repeat(valor, bytes / valor.Length))}]";
+        var pdf = Encoding.Latin1.GetBytes("%PDF-1.7\n"
+            + string.Concat(Enumerable.Repeat(FlujoDeObjetos("91 0 " + Valores(1_000_000)), 30))
+            + string.Concat(Enumerable.Repeat($"90 0 obj\n{Valores(64_000)}\nendobj\n", enClaro)));
+        pdf.Length.Should().BeLessThan(10 << 20, "precondición");
+        var presupuesto = new PresupuestoLecturaPdf();
+
+        ContenidoActivoPdf.PuedeLlevar(pdf, presupuesto).Should().BeTrue("lo que no se ha leído no se da por bueno");
+        presupuesto.Gastado.Should().BeInRange(PresupuestoLecturaPdf.Maximo, PresupuestoLecturaPdf.Maximo + (20 << 20));
     }
 
     private static string Forma(string forma, int veces, int desde)
@@ -369,8 +394,11 @@ public sealed class ConservacionPdfFirmadoTests
         new Random(1).NextBytes(datos);
         var imagen = Encoding.Latin1.GetString(datos).Replace("obj", "abj");
 
-        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: $"90 0 obj\n<< /Length {imagen.Length} >>\nstream\n{imagen}\nendstream\nendobj\n"))
-            .Should().Be(SeConserva);
+        var presupuesto = new PresupuestoLecturaPdf();
+
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: $"90 0 obj\n<< /Length {imagen.Length} >>\nstream\n{imagen}\nendstream\nendobj\n"),
+            presupuesto: presupuesto).Should().Be(SeConserva);
+        presupuesto.Gastado.Should().BeLessThan(PresupuestoLecturaPdf.Maximo / 2, "queda margen de sobra");
     }
 
     [Theory]
@@ -391,9 +419,9 @@ public sealed class ConservacionPdfFirmadoTests
     }
 
     [Fact]
-    public void Una_firma_con_una_contrafirma_que_no_se_puede_comprobar_se_conserva() =>
+    public void Una_firma_con_una_contrafirma_no_se_conserva() =>
         Incorporar(PdfFirmadoDePrueba.Crear(firmar: datos => PdfFirmadoDePrueba.Firmar(datos, conContrafirma: true)))
-            .Should().Be(SeConserva, "del archivo solo responde la firma, y es íntegra");
+            .Should().Be(SeReescribe);
 
     [Fact]
     public void Los_campos_que_comparten_una_lista_de_hijos_no_la_recorren_cada_vez()
@@ -410,11 +438,11 @@ public sealed class ConservacionPdfFirmadoTests
     public void Lo_que_no_se_comprueba_en_su_plazo_se_reescribe()
     {
         using var destino = new PdfDocument();
-        PdfSharpUnidorPdf.IncorporarSubida(destino, PdfFirmadoDePrueba.Crear(), exigirPaginas: true, esLaUnica: true, TimeSpan.Zero)
+        PdfSharpUnidorPdf.IncorporarSubida(destino, PdfFirmadoDePrueba.Crear(), exigirPaginas: true, esLaUnica: true, enPlazo: _ => null)
             .Should().Be(SeReescribe);
         destino.PageCount.Should().Be(1);
 
-        using var fin = new ManualResetEventSlim();
+        var fin = new ManualResetEventSlim(); // Sin liberar: el hilo puede llegar a él después de que acabe la prueba.
         ConservacionPdfFirmado.EnPlazo(() => { fin.Wait(); return true; }, TimeSpan.FromMilliseconds(10)).Should().BeNull();
         fin.Set();
         ConservacionPdfFirmado.EnPlazo(() => true, Timeout.InfiniteTimeSpan).Should().BeTrue();

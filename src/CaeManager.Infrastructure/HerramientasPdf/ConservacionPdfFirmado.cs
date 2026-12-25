@@ -23,14 +23,15 @@ namespace CaeManager.Infrastructure.HerramientasPdf;
 internal static class ConservacionPdfFirmado
 {
     private const string SelloDeTiempoDelDocumento = "/ETSI.RFC3161";
+    private const string Contrafirma = "1.2.840.113549.1.9.6";
 
     /// <summary>Cada firma vuelve a recorrer el archivo que cubre: con más, no se comprueban.</summary>
     private const int MaximoFirmas = 50;
     private const int MaximoCertificadosPorFirma = 50;
 
     /// <summary>
-    /// Lo que puede durar la comprobación. Cada recorrido tiene ya su tope; este es para lo que no se haya previsto, y deja el
-    /// resto del plazo del proceso para reescribir el archivo.
+    /// La última red. El trabajo lo limita <see cref="PresupuestoLecturaPdf"/>, que se agota mucho antes; esto es para lo que no
+    /// se haya previsto, y deja el resto del plazo del proceso para reescribir el archivo.
     /// </summary>
     public static readonly TimeSpan Plazo = TimeSpan.FromSeconds(20);
 
@@ -49,15 +50,16 @@ internal static class ConservacionPdfFirmado
     /// <param name="documento">El documento abierto de <paramref name="pdf"/>, antes de modificarlo.</param>
     /// <param name="listarDiccionarios">Todos los de <paramref name="documento"/>, también los escritos dentro de otro objeto.</param>
     public static bool SePuedeConservar(
-        byte[] pdf, PdfDocument documento, Func<IReadOnlyList<PdfDictionary>> listarDiccionarios, Func<PdfDictionary, bool> esDiccionarioDeFirma)
+        byte[] pdf, PdfDocument documento, Func<IReadOnlyList<PdfDictionary>> listarDiccionarios, Func<PdfDictionary, bool> esDiccionarioDeFirma,
+        PresupuestoLecturaPdf presupuesto)
     {
         try
         {
             var diccionarios = listarDiccionarios();
             return pdf.AsSpan().StartsWith(ProtocoloProcesoHerramientasPdf.CabeceraPdf)
-                && !ContenidoActivoPdf.PuedeLlevar(pdf)
+                && !ContenidoActivoPdf.PuedeLlevar(pdf, presupuesto)
                 && diccionarios.Count(EsCampoDeFirma) <= MaximoFirmas
-                && FirmasIntegrasHastaElFinal(pdf, documento, diccionarios.Where(esDiccionarioDeFirma));
+                && FirmasIntegrasHastaElFinal(pdf, documento, diccionarios.Where(esDiccionarioDeFirma), presupuesto);
         }
         catch (Exception)
         {
@@ -70,25 +72,27 @@ internal static class ConservacionPdfFirmado
     private static bool EsCampoDeFirma(PdfDictionary diccionario) =>
         diccionario.Elements.ContainsKey("/FT") && diccionario.Elements.GetName("/FT") == "/Sig";
 
-    private static bool FirmasIntegrasHastaElFinal(byte[] pdf, PdfDocument documento, IEnumerable<PdfDictionary> diccionariosDeFirma)
+    private static bool FirmasIntegrasHastaElFinal(
+        byte[] pdf, PdfDocument documento, IEnumerable<PdfDictionary> diccionariosDeFirma, PresupuestoLecturaPdf presupuesto)
     {
         // Varios campos pueden compartir un valor: cada firma se comprueba una vez.
-        var firmas = VerificadorFirmaPdfService.LocalizarFirmas(pdf, documento)
+        var firmas = VerificadorFirmaPdfService.LocalizarFirmas(pdf, documento, presupuesto)
             .DistinctBy(firma => firma.Valor, ReferenceEqualityComparer.Instance).ToList();
         var situados = firmas.Select(firma => firma.Valor).ToHashSet(ReferenceEqualityComparer.Instance);
 
         // Un diccionario de firma que no es el valor de un campo no se ha podido situar, y no se da por comprobado.
         return firmas.Count > 0
             && diccionariosDeFirma.All(situados.Contains)
-            && firmas.All(firma => firma.Alcance != AlcanceFirmaPdf.Incorrecto && EsIntegra(pdf, firma))
+            && firmas.All(firma => firma.Alcance != AlcanceFirmaPdf.Incorrecto && EsIntegra(pdf, firma, presupuesto))
             && firmas.Any(firma => firma.Alcance == AlcanceFirmaPdf.DocumentoCompleto);
     }
 
-    private static bool EsIntegra(byte[] pdf, VerificadorFirmaPdfService.FirmaLocalizada firma)
+    private static bool EsIntegra(byte[] pdf, VerificadorFirmaPdfService.FirmaLocalizada firma, PresupuestoLecturaPdf presupuesto)
     {
         if (firma.ContenidoCms is not { } contenido)
             return false;
 
+        presupuesto.GastarSinInterpretar(pdf.Length + contenido.Length);
         var firmado = VerificadorFirmaPdfService.ExtraerRangoFirmado(pdf, firma.ByteRange);
         if (firma.SubFilter == SelloDeTiempoDelDocumento)
             return Rfc3161TimestampToken.TryDecode(contenido, out var sello, out _) && sello.VerifySignatureForData(firmado, out _);
@@ -101,8 +105,11 @@ internal static class ConservacionPdfFirmado
         // Una firma de PDF lleva un solo firmante (perfil PAdES), y cada uno vuelve a recorrer lo firmado.
         if (cms.SignerInfos.Count != 1 || cms.Certificates.Count > MaximoCertificadosPorFirma)
             return false;
-        // Solo la del firmante: las contrafirmas que lleve dentro no dicen nada del archivo.
-        cms.SignerInfos[0].CheckSignature(verifySignatureOnly: true);
+        // Una contrafirma no dice nada del archivo, y una que no se pueda comprobar haría que el verificador lo diera por manipulado.
+        var firmante = cms.SignerInfos[0];
+        if (firmante.UnsignedAttributes.Cast<CryptographicAttributeObject>().Any(atributo => atributo.Oid.Value == Contrafirma))
+            return false;
+        firmante.CheckSignature(verifySignatureOnly: true);
         return true;
     }
 }

@@ -39,24 +39,28 @@ internal static class ContenidoActivoPdf
 
     private static readonly string[] EsquemasDeEnlace = ["http://", "https://", "mailto:", "tel:"];
 
-    public static bool PuedeLlevar(byte[] pdf)
+    public static bool PuedeLlevar(byte[] pdf, PresupuestoLecturaPdf presupuesto)
     {
         var activo = false;
         var cifrado = false;
         var conDirecciones = false;
         var leido = LectorObjetosPdf.LeerTodos(pdf, valor => activo |= EsActivo(valor),
-            LimitesUnionPdf.MaximoObjetosPorPdf, LimitesUnionPdf.MaximoBytesEstructuraPorPdf);
+            LimitesUnionPdf.MaximoObjetosPorPdf, LimitesUnionPdf.MaximoBytesEstructuraPorPdf, presupuesto);
 
         // En un PDF protegido las cadenas están cifradas: de una dirección no se puede decir adónde lleva.
         return !leido || activo || (cifrado && conDirecciones);
 
-        bool EsActivo(object valor) => valor switch
+        bool EsActivo(object valor)
         {
-            Nombre nombre => Nombres.Contains(nombre.Valor),
-            Lista lista => lista.Elementos.Exists(EsActivo),
-            Diccionario diccionario => diccionario.Elementos.Exists(e => EsActiva(e.Key, e.Value)),
-            _ => false,
-        };
+            presupuesto.Gastar(1);
+            return valor switch
+            {
+                Nombre nombre => Nombres.Contains(nombre.Valor),
+                Lista lista => lista.Elementos.Exists(EsActivo),
+                Diccionario diccionario => diccionario.Elementos.Exists(e => EsActiva(e.Key, e.Value)),
+                _ => false,
+            };
+        }
 
         bool EsActiva(string clave, object valor)
         {

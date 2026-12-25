@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
+using CaeManager.Infrastructure.HerramientasPdf;
 using Microsoft.Extensions.Logging;
 using PdfSharp.Pdf;
 using PdfSharp.Pdf.Advanced;
@@ -494,7 +495,8 @@ public class VerificadorFirmaPdfService(
     }
 
     /// <param name="pdf">Los bytes de los que se abrió <paramref name="documento"/>.</param>
-    internal static List<FirmaLocalizada> LocalizarFirmas(byte[] pdf, PdfDocument documento)
+    /// <param name="presupuesto">Si hay un trabajo máximo, de dónde se gasta: un paso por elemento y el archivo entero por firma.</param>
+    internal static List<FirmaLocalizada> LocalizarFirmas(byte[] pdf, PdfDocument documento, PresupuestoLecturaPdf? presupuesto = null)
     {
         var camposRaiz = documento.Internals.Catalog.Elements
             .GetDictionary("/AcroForm")?.Elements.GetArray("/Fields");
@@ -514,6 +516,7 @@ public class VerificadorFirmaPdfService(
 
             foreach (var elemento in campos)
             {
+                presupuesto?.Gastar(1);
                 if (visitados.Count > MaximoCamposAcroFormVisitados) return firmas;
 
                 var campo = elemento is PdfReference referencia ? referencia.Value as PdfDictionary : elemento as PdfDictionary;
@@ -523,7 +526,10 @@ public class VerificadorFirmaPdfService(
                 {
                     var valorFirma = LeerONulo(() => campo.Elements.GetDictionary("/V"));
                     if (valorFirma is not null)
+                    {
+                        presupuesto?.GastarSinInterpretar(pdf.Length);
                         firmas.Add(LocalizarFirma(pdf, campo, valorFirma));
+                    }
                 }
 
                 var kids = campo.Elements.GetArray("/Kids");

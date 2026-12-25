@@ -24,8 +24,8 @@ namespace CaeManager.Infrastructure.HerramientasPdf;
 /// </para>
 ///
 /// <para>
-/// El trabajo es proporcional al tamaño: cada recorrido se cuenta en pasos (<see cref="Contar"/>) y, si pasan de un tope por
-/// byte, el archivo cuenta como no leído. Se cuentan pasos y no tiempo para que el resultado no dependa de la máquina.
+/// El trabajo es proporcional al tamaño: cada recorrido gasta de un presupuesto común
+/// (<see cref="PresupuestoLecturaPdf"/>) y, si se agota, el archivo cuenta como no leído.
 /// </para>
 /// </summary>
 internal sealed class LectorObjetosPdf
@@ -56,9 +56,6 @@ internal sealed class LectorObjetosPdf
     /// <summary>Un comentario más largo no es un comentario: cabe en él un archivo entero.</summary>
     private const int LongitudMaximaComentario = 1024;
 
-    /// <summary>Leer un archivo corriente cuesta entre dos y cinco pasos por byte.</summary>
-    private const int MaximoPasosPorByte = 16;
-
     /// <summary>Lo que ocupa cada fila de una tabla de referencias (ISO 32000-1, 7.5.4). Hay lectores que las leen por su tamaño.</summary>
     private const int LongitudDeFila = 20;
     private const int CifrasDePosicion = 10;
@@ -68,11 +65,10 @@ internal sealed class LectorObjetosPdf
     private readonly Action<object> _alLeer;
     private readonly long _maximoBytes;
     private readonly int _maximoObjetos;
-    private readonly int _maximoPasosPorByte;
+    private readonly PresupuestoLecturaPdf _presupuesto;
     private int _posicion;
     private int _objetos;
     private long _descomprimidos;
-    private long _pasos;
     private byte[]? _bloque;
     private bool _cifrado;
     private bool _conFlujosDeObjetos;
@@ -89,13 +85,13 @@ internal sealed class LectorObjetosPdf
     /// <summary>El menor y el mayor valor de cada objeto que es un entero, que puede estar repetido en otra revisión.</summary>
     private readonly SortedDictionary<int, (long Menor, long Mayor)> _enteros = [];
 
-    private LectorObjetosPdf(byte[] datos, Action<object> alLeer, int maximoObjetos, long maximoBytes, int maximoPasosPorByte)
+    private LectorObjetosPdf(byte[] datos, Action<object> alLeer, int maximoObjetos, long maximoBytes, PresupuestoLecturaPdf presupuesto)
     {
         _datos = datos;
         _alLeer = alLeer;
         _maximoObjetos = maximoObjetos;
         _maximoBytes = maximoBytes;
-        _maximoPasosPorByte = maximoPasosPorByte;
+        _presupuesto = presupuesto;
         _objetosLeidos = new BitArray(datos.Length);
         _tablasLeidas = new BitArray(datos.Length);
         _apuntadosComoObjeto = new BitArray(datos.Length);
@@ -106,35 +102,20 @@ internal sealed class LectorObjetosPdf
     /// Entrega a <paramref name="alLeer"/> el valor de cada objeto, y los diccionarios de cada tabla de referencias.
     /// <c>false</c> si no se ha podido leer todo: lo entregado hasta entonces no dice nada de lo que falta.
     /// </summary>
-    public static bool LeerTodos(byte[] pdf, Action<object> alLeer, int maximoObjetos, long maximoBytes) =>
-        LeerTodos(pdf, alLeer, maximoObjetos, maximoBytes, out _);
-
-    /// <param name="pasos">El trabajo que ha costado, también si no se ha podido leer todo.</param>
-    internal static bool LeerTodos(byte[] pdf, Action<object> alLeer, int maximoObjetos, long maximoBytes, out long pasos,
-        int maximoPasosPorByte = MaximoPasosPorByte)
+    public static bool LeerTodos(byte[] pdf, Action<object> alLeer, int maximoObjetos, long maximoBytes, PresupuestoLecturaPdf presupuesto)
     {
-        var lector = new LectorObjetosPdf(pdf, alLeer, maximoObjetos, maximoBytes, maximoPasosPorByte);
         try
         {
-            lector.LeerArchivo();
+            new LectorObjetosPdf(pdf, alLeer, maximoObjetos, maximoBytes, presupuesto).LeerArchivo();
             return true;
         }
-        catch (Exception ex) when (ex is NoSeEntiendeException or InvalidDataException)
+        catch (Exception ex) when (ex is NoSeEntiendeException or InvalidDataException or PresupuestoLecturaPdfAgotadoException)
         {
             return false;
         }
-        finally
-        {
-            pasos = lector._pasos;
-        }
     }
 
-    private void Contar(long pasos)
-    {
-        _pasos += pasos;
-        if (_pasos > _maximoPasosPorByte * (_datos.Length + _descomprimidos + 1024))
-            throw new NoSeEntiendeException();
-    }
+    private void Contar(long pasos) => _presupuesto.Gastar(pasos);
 
     private void LeerArchivo()
     {
@@ -273,10 +254,9 @@ internal sealed class LectorObjetosPdf
             throw new NoSeEntiendeException();
 
         var contenido = LeerDatos(diccionario, inicio, longitud);
-        var interior = new LectorObjetosPdf(contenido, _alLeer, _maximoObjetos - _objetos, 0, _maximoPasosPorByte);
+        var interior = new LectorObjetosPdf(contenido, _alLeer, _maximoObjetos - _objetos, 0, _presupuesto);
         interior.LeerFlujoDeObjetos(cuantos, primero, this);
         _objetos += interior._objetos;
-        Contar(interior._pasos);
     }
 
     /// <summary>
@@ -336,6 +316,7 @@ internal sealed class LectorObjetosPdf
         while ((leidos = origen.Read(bloque)) > 0)
         {
             _descomprimidos += leidos;
+            Contar(leidos);
             if (_descomprimidos > _maximoBytes)
                 throw new NoSeEntiendeException();
             destino.Write(bloque, 0, leidos);
@@ -421,7 +402,7 @@ internal sealed class LectorObjetosPdf
     }
 
     /// <summary>Las tablas comprimidas suelen guardar la diferencia de cada fila con la anterior (predictores de PNG).</summary>
-    private static byte[] QuitarPredictor(Diccionario diccionario, byte[] datos, int ancho)
+    private byte[] QuitarPredictor(Diccionario diccionario, byte[] datos, int ancho)
     {
         if (!diccionario.Tiene("/DecodeParms"))
             return datos;
@@ -441,6 +422,7 @@ internal sealed class LectorObjetosPdf
         if (!diccionario.Tiene("/Filter") || datos.Length % (ancho + 1) != 0)
             throw new NoSeEntiendeException();
 
+        Contar(datos.Length);
         var filas = datos.Length / (ancho + 1);
         var limpios = new byte[filas * ancho];
         for (var fila = 0; fila < filas; fila++)
@@ -520,6 +502,7 @@ internal sealed class LectorObjetosPdf
     {
         if (profundidad > ProfundidadMaxima)
             throw new NoSeEntiendeException();
+        Contar(PresupuestoLecturaPdf.PasosPorValor);
 
         SaltarBlancos();
         if (_posicion >= _datos.Length)

@@ -33,7 +33,7 @@ public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
     // La subida admite protección solo de propietario y no aplica el límite de 500 páginas de Unir.
     // «esLaUnica»: solo entonces se puede entregar el archivo tal como llegó, y solo entonces se comprueba si procede.
     internal static byte IncorporarSubida(PdfDocument destino, byte[] pdf, bool exigirPaginas, bool esLaUnica = false,
-        TimeSpan? plazoParaConservar = null)
+        Func<Func<bool>, bool?>? enPlazo = null, PresupuestoLecturaPdf? presupuesto = null)
     {
         var restantes = ProtocoloProcesoHerramientasPdf.MaximoPaginasSubida - destino.PageCount;
         if (LectorRecuentoPaginasPdfSinAbrir.IntentarLeerRecuentoDePaginasSinAbrir(pdf) is long declaradas
@@ -55,9 +55,9 @@ public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
         }
 
         // Antes de quitar los valores de firma, que se vacían en este mismo documento.
-        var seConserva = ConservacionPdfFirmado.EnPlazo(
-            () => ConservacionPdfFirmado.SePuedeConservar(pdf, origen, () => [.. Diccionarios(origen)], EsDiccionarioDeFirma),
-            plazoParaConservar ?? ConservacionPdfFirmado.Plazo);
+        enPlazo ??= comprobar => ConservacionPdfFirmado.EnPlazo(comprobar, ConservacionPdfFirmado.Plazo);
+        var seConserva = enPlazo(() => ConservacionPdfFirmado.SePuedeConservar(
+            pdf, origen, () => [.. Diccionarios(origen)], EsDiccionarioDeFirma, presupuesto ?? new PresupuestoLecturaPdf()));
         if (seConserva is not null)
         {
             Incorporar(destino, origen);
