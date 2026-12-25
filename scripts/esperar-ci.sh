@@ -538,8 +538,8 @@ fase_checks() {
         # `pass` dejaría este vigía esperando hasta el timeout por un check que
         # ya no bloquea la fusión. Hoy ningún obligatorio de main se salta (lo
         # fija scripts/ci-borrador.tests.sh). Solo afecta a los checks del HEAD
-        # de la PR: en el grupo de fusión los pesados corren siempre y el
-        # rollup de su commit se lee aparte, sin este permiso.
+        # de la PR: con cola de fusión, que hoy no hay, el rollup del grupo se
+        # lee aparte, sin este permiso.
         pendientes+=("$nombre=${vistos[$nombre]}")
       fi
     done
