@@ -608,7 +608,8 @@ public partial class ValidacionDocumento : IDisposable
         if (_desechada || _doc?.Id != doc.Id) return;
         // El visor enseña un archivo que no es el último entregado: vuelve a «Ver certificado» para no elegir la conclusión mirándolo.
         // Se compara con lo que enseña él, y no con la descarga anterior: si el archivo nuevo lo ha pedido el propio visor, se queda.
-        if (_huellaVisor is { } vista && (pedida != vista || (huella is not null && huella != vista)))
+        // Sin huella no se sabe que sea otro: pasa tras el veredicto o si el documento sale de la cola, y ahí se puede seguir viendo.
+        if (_huellaVisor is { } vista && ((pedida is not null && pedida != vista) || (huella is not null && huella != vista)))
         {
             RenovarVisor();
             StateHasChanged();

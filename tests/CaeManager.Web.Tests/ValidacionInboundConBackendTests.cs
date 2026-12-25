@@ -1442,6 +1442,45 @@ public class ValidacionInboundConBackendTests : BunitContext
         cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Ver certificado");
     }
 
+    /// <summary>La descarga de A empieza antes que el visor, que pide y recibe B, y termina después: la huella vuelve a ser la de A.</summary>
+    [Fact]
+    public void Una_descarga_anterior_que_termina_despues_retira_el_visor_que_ensena_otro_archivo()
+    {
+        _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
+        var cut = Detalle(DocA);
+        var apertura = Apertura(cut);
+        var huellaDeA = _aperturas.Empezar(Usuario, apertura, Contrato, DocA, [1]);
+        Pulsar(cut, "Ver certificado");
+        EntregarAlVisor(cut, [2]);
+        cut.FindAll("iframe").Should().ContainSingle();
+
+        _aperturas.Terminar(Usuario, apertura, Contrato, DocA, huellaDeA);
+
+        cut.FindAll("iframe").Should().BeEmpty("la conclusión se ligaría a A y el visor enseña B");
+    }
+
+    /// <summary>Tras el veredicto la pantalla ya no sigue las descargas del documento, pero el certificado se puede volver a ver.</summary>
+    [Fact]
+    public void Un_certificado_ya_validado_se_puede_ver_sin_que_el_visor_se_cierre()
+    {
+        _mediador.Cola[0] = _mediador.Cola[0] with { SoloConclusionAptitud = true };
+        var cut = Detalle(DocA);
+        Descargar(cut, [1]);
+        ElegirConclusion(cut, nameof(ConclusionAptitud.Apto));
+        Pulsar(cut, "Validar documento");
+        _mediador.Cola.RemoveAt(0); // Con el veredicto registrado, la cola real ya no lo trae.
+        Confirmar(cut);
+        _mediador.Transcripciones.Should().ContainSingle();
+        Pulsar(cut, "Ver certificado");
+        var visor = Direccion(cut);
+
+        EntregarAlVisor(cut, [1]);
+        Direccion(cut).Should().Be(visor);
+        Descargar(cut, [1]);
+
+        Direccion(cut).Should().Be(visor);
+    }
+
     [Fact]
     public void Si_el_original_cambio_tras_la_descarga_el_rechazo_del_Command_borra_la_conclusion()
     {
