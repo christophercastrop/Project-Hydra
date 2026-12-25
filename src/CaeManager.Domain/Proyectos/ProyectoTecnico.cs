@@ -73,6 +73,17 @@ public class ProyectoTecnico : EntidadConTenant, IVersionable
         DarDeBaja(fechaCierre < FechaAlta ? FechaAlta : fechaCierre, motivo);
     }
 
+    /// <summary>
+    /// Al reabrir su Proyecto, deshace la baja que hizo el cierre a mano. Si el técnico no puede volver, la baja se queda con
+    /// su fecha pero deja de ser del cierre: ninguna reapertura posterior la confunde con las del cierre que deshace.
+    /// </summary>
+    public void DeshacerBajaPorCierre(bool puedeVolver)
+    {
+        if (MotivoBaja != MotivoBajaProyectoTecnico.CierreDelProyecto) return;
+        if (puedeVolver) ReactivarAlta();
+        else MotivoBaja = MotivoBajaProyectoTecnico.Desasignado;
+    }
+
     public void ReactivarAlta()
     {
         FechaBaja = null;

@@ -127,6 +127,28 @@ public class CierreDeProyectoYTecnicosTests
     }
 
     [Fact]
+    public async Task Quien_no_vuelve_al_reabrir_conserva_su_baja_y_una_reapertura_posterior_no_lo_recupera()
+    {
+        var proyecto = Crear();
+        var trabajador = Guid.NewGuid();
+        var primera = Asignar(proyecto, Inicio, trabajador);
+        await CerrarAsync(proyecto, Hoy.AddDays(-10));
+        _tecnicos.TrabajadoresEliminados.Add(trabajador);
+        await ReabrirAsync(proyecto);
+
+        primera.FechaBaja.Should().Be(Hoy.AddDays(-10));
+        primera.MotivoBaja.Should().Be(MotivoBajaProyectoTecnico.Desasignado);
+
+        _tecnicos.TrabajadoresEliminados.Clear();
+        var segunda = Asignar(proyecto, Hoy.AddDays(-5), trabajador);
+        await CerrarAsync(proyecto, Hoy);
+        (await ReabrirAsync(proyecto)).EsExitoso.Should().BeTrue();
+
+        segunda.EstaActivo.Should().BeTrue();
+        primera.FechaBaja.Should().Be(Hoy.AddDays(-10), "su baja es de un cierre anterior, ya deshecho");
+    }
+
+    [Fact]
     public async Task Reabrir_un_evento_cerrado_por_el_Sistema_no_reactiva_a_sus_participantes()
     {
         var evento = Crear(TipoProyecto.Evento, Hoy.AddDays(-1));

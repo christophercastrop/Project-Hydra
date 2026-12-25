@@ -13,11 +13,16 @@ public interface IProyectoTecnicoRepository
     Task<IReadOnlyList<ProyectoTecnico>> ObtenerActivosDeProyectoAsync(Guid proyectoId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Los que dio de baja el cierre a mano del Proyecto (<see cref="MotivoBajaProyectoTecnico.CierreDelProyecto"/>), para
-    /// deshacer esa baja al reabrirlo. Sin los de un Trabajador eliminado mientras estuvo cerrado ni los que ya tienen otra
-    /// fila activa en el Proyecto.
+    /// Todos los que dio de baja el cierre a mano del Proyecto (<see cref="MotivoBajaProyectoTecnico.CierreDelProyecto"/>),
+    /// cada uno con si puede volver a estar activo al reabrirlo.
     /// </summary>
-    Task<IReadOnlyList<ProyectoTecnico>> ObtenerDadosDeBajaPorCierreAsync(Guid proyectoId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<BajaPorCierreDeProyecto>> ObtenerDadosDeBajaPorCierreAsync(Guid proyectoId, CancellationToken cancellationToken = default);
 
     void Agregar(ProyectoTecnico proyectoTecnico);
 }
+
+/// <summary>
+/// Un técnico que dio de baja el cierre a mano de su Proyecto. <paramref name="PuedeVolver"/> es falso si su Trabajador está
+/// eliminado o si ya tiene otra fila activa en el mismo Proyecto.
+/// </summary>
+public sealed record BajaPorCierreDeProyecto(ProyectoTecnico Tecnico, bool PuedeVolver);

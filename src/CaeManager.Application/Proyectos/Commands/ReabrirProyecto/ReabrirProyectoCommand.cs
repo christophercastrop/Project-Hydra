@@ -62,8 +62,8 @@ public class ReabrirProyectoCommandHandler(
 
         proyecto.Reabrir(hoy, request.NuevaFechaFinPrevista);
 
-        foreach (var tecnico in await tecnicos.ObtenerDadosDeBajaPorCierreAsync(proyecto.Id, cancellationToken))
-            tecnico.ReactivarAlta();
+        foreach (var baja in await tecnicos.ObtenerDadosDeBajaPorCierreAsync(proyecto.Id, cancellationToken))
+            baja.Tecnico.DeshacerBajaPorCierre(baja.PuedeVolver);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

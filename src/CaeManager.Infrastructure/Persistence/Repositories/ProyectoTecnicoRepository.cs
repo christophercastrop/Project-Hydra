@@ -25,15 +25,24 @@ public class ProyectoTecnicoRepository(CaeManagerDbContext dbContext) : IProyect
         await dbContext.ListarActualesAsync(
             dbContext.ProyectosTecnicos, pt => pt.ProyectoId == proyectoId && pt.FechaBaja == null, cancellationToken);
 
-    public async Task<IReadOnlyList<ProyectoTecnico>> ObtenerDadosDeBajaPorCierreAsync(
-        Guid proyectoId, CancellationToken cancellationToken = default) =>
-        await dbContext.ListarActualesAsync(
-            dbContext.ProyectosTecnicos.Where(pt =>
-                dbContext.Trabajadores.Any(t => t.Id == pt.TrabajadorId)
-                && !dbContext.ProyectosTecnicos.Any(otro =>
-                    otro.ProyectoId == pt.ProyectoId && otro.TrabajadorId == pt.TrabajadorId && otro.FechaBaja == null)),
+    public async Task<IReadOnlyList<BajaPorCierreDeProyecto>> ObtenerDadosDeBajaPorCierreAsync(
+        Guid proyectoId, CancellationToken cancellationToken = default)
+    {
+        var bajas = await dbContext.ListarActualesAsync(
+            dbContext.ProyectosTecnicos,
             pt => pt.ProyectoId == proyectoId && pt.MotivoBaja == MotivoBajaProyectoTecnico.CierreDelProyecto,
             cancellationToken);
+
+        var trabajadorIds = bajas.Select(b => b.TrabajadorId).ToList();
+        var puedenVolver = await dbContext.Trabajadores.AsNoTracking()
+            .Where(t => trabajadorIds.Contains(t.Id)
+                && !dbContext.ProyectosTecnicos.Any(pt =>
+                    pt.ProyectoId == proyectoId && pt.TrabajadorId == t.Id && pt.FechaBaja == null))
+            .Select(t => t.Id)
+            .ToListAsync(cancellationToken);
+
+        return bajas.Select(b => new BajaPorCierreDeProyecto(b, puedenVolver.Contains(b.TrabajadorId))).ToList();
+    }
 
     public void Agregar(ProyectoTecnico proyectoTecnico) => dbContext.ProyectosTecnicos.Add(proyectoTecnico);
 }
