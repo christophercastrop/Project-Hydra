@@ -8,6 +8,7 @@ namespace CaeManager.Architecture.Tests;
 /// real del DOM y pulsaron Enter (mismo arreglo dos veces), #1413 hizo clic en un enlace de un grupo del menú plegado.
 /// Los ayudantes que lo evitan viven en <c>Ayudas.cs</c> (<c>EsperarFocoRealEnFilaAsync</c>, <c>EnfocarFilaAsync</c>,
 /// <c>EsperarListaListaAsync</c>, <c>AbrirGrupoYClickAsync</c>); esta guarda impide que el patrón vuelva a entrar.
+/// También congela <c>WaitForURLAsync</c>, que puede perder la navegación que espera; la sustituye <c>EsperarUrlAsync</c>.
 ///
 /// <para>
 /// <b>Lista por ubicación</b> (<c>Congelados/E2E-patrones-fragiles.txt</c>, <see cref="ListaCongelada"/>): una línea por

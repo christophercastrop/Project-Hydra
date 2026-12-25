@@ -1,7 +1,7 @@
 # Patrones frágiles de la suite E2E (PatronesFragilesDeE2ECongeladosTests, 2026-10-18): 0 FocoSoloPorClase, 0 ClicEnGrupoPlegado, 5 EsperaDeUrlConCarrera.
 # Solo baja: un patrón nuevo se sustituye por el ayudante de Ayudas.cs (EsperarFocoRealEnFilaAsync / EnfocarFilaAsync para el foco,
 # AbrirGrupoYClickAsync para un enlace de un grupo plegado del menú, EsperarUrlAsync para una URL); retirar uno baja o borra su línea.
-# Medida: 'fichero :: patrón = n' con n sentencias en código (comentarios y cadenas no cuentan).
+# Medida: 'fichero :: patrón = n' con n sentencias en código, o n llamadas en EsperaDeUrlConCarrera (comentarios y cadenas no cuentan).
 # FocoSoloPorClase: espera la clase fila-enfocada y pulsa una tecla sin esperar antes el foco real del DOM (ToBeFocusedAsync).
 # EsperaDeUrlConCarrera: WaitForURLAsync mira la URL y se suscribe después; la navegación que llega entre ambos se pierde.
 tests/CaeManager.E2ETests/AccesoFisicoRecorridoE2ETests.Inbound.cs :: EsperaDeUrlConCarrera = 1
