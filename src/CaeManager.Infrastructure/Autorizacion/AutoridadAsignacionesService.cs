@@ -70,7 +70,7 @@ public class AutoridadAsignacionesService(
     {
         if (centroIds.Count == 0) return [];
 
-        if (!await TieneCapacidadAdministrativaAsync(cancellationToken)) return [];
+        if (await RolConAutoridadAsync(cancellationToken) is null) return [];
 
         // El centro tiene que existir en el tenant además de estar en el
         // ámbito: sin esto, un rol de ámbito universal (Administrador) haría
@@ -101,12 +101,21 @@ public class AutoridadAsignacionesService(
         return trabajadoresPermitidos.Count == 1;
     }
 
-    public async Task<IReadOnlyList<Guid>> FiltrarTrabajadoresConAutoridadAsync(
-        IReadOnlyList<Guid> trabajadorIds, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<Guid>> FiltrarTrabajadoresConAutoridadAsync(
+        IReadOnlyList<Guid> trabajadorIds, CancellationToken cancellationToken = default) =>
+        FiltrarTrabajadoresAsync(trabajadorIds, paraAlta: false, cancellationToken);
+
+    public Task<IReadOnlyList<Guid>> FiltrarTrabajadoresParaAltaAsync(
+        IReadOnlyList<Guid> trabajadorIds, CancellationToken cancellationToken = default) =>
+        FiltrarTrabajadoresAsync(trabajadorIds, paraAlta: true, cancellationToken);
+
+    private async Task<IReadOnlyList<Guid>> FiltrarTrabajadoresAsync(
+        IReadOnlyList<Guid> trabajadorIds, bool paraAlta, CancellationToken cancellationToken)
     {
         if (trabajadorIds.Count == 0) return [];
 
-        if (!await TieneCapacidadAdministrativaAsync(cancellationToken)) return [];
+        var rol = await RolConAutoridadAsync(cancellationToken);
+        if (rol is null) return [];
 
         var trabajadoresDelTenant = await dbContext.Trabajadores
             .Where(t => trabajadorIds.Contains(t.Id))
@@ -120,14 +129,29 @@ public class AutoridadAsignacionesService(
         if (trabajadoresEnAmbito is null) return trabajadoresDelTenant;
 
         var enAmbito = trabajadoresEnAmbito.ToHashSet();
-        return trabajadoresDelTenant.Where(enAmbito.Contains).ToList();
+        var autorizados = trabajadoresDelTenant.Where(enAmbito.Contains).ToList();
+        if (!paraAlta || rol != Roles.GestorCae || autorizados.Count == trabajadoresDelTenant.Count)
+            return autorizados;
+
+        var subcontratas = await alcanceDatos.ObtenerSubcontrataIdsParaGestionAsync(cancellationToken);
+        if (subcontratas is not { Count: > 0 }) return autorizados;
+
+        // La primera alta se decide con las Asignaciones de todos los Centros del Tenant propietario.
+        var candidatos = trabajadoresDelTenant.Where(id => !enAmbito.Contains(id)).ToArray();
+        var primerasAltas = await dbContext.Trabajadores
+            .Where(t => candidatos.Contains(t.Id) && t.SubcontrataId != null && subcontratas.Contains(t.SubcontrataId.Value)
+                && !dbContext.Asignaciones.Any(a => a.TrabajadorId == t.Id && a.FechaBaja == null))
+            .Select(t => t.Id)
+            .ToListAsync(cancellationToken);
+        autorizados.AddRange(primerasAltas);
+        return autorizados;
     }
 
-    private async Task<bool> TieneCapacidadAdministrativaAsync(CancellationToken cancellationToken)
+    private async Task<string?> RolConAutoridadAsync(CancellationToken cancellationToken)
     {
-        if (await sesionPrivilegiadaActual.ObtenerAsync(cancellationToken) is not null) return false;
+        if (await sesionPrivilegiadaActual.ObtenerAsync(cancellationToken) is not null) return null;
 
         var rol = await currentUserService.ObtenerRolEfectivoAsync();
-        return rol is not null && RolesConAutoridadSobreAsignaciones.Contains(rol);
+        return rol is not null && RolesConAutoridadSobreAsignaciones.Contains(rol) ? rol : null;
     }
 }

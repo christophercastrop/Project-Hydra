@@ -1,4 +1,5 @@
-﻿using CaeManager.Application.Alertas;
+﻿using System.Globalization;
+using CaeManager.Application.Alertas;
 using CaeManager.Domain.Common;
 using CaeManager.Application.Asignaciones.Commands.CrearAsignaciones;
 using CaeManager.Application.Asignaciones.Commands.DarDeBajaAsignaciones;
@@ -171,6 +172,34 @@ public class AsignacionesLoteTests : IAsyncLifetime
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Creadas.Should().Be(1);
         resultado.Valor.Errores.Should().ContainSingle(e => e.Contains("trabajador"));
+    }
+
+    [Fact]
+    public async Task El_aviso_del_lote_cuenta_los_trabajadores_y_centros_omitidos_en_el_idioma_de_la_pantalla()
+    {
+        await using var contexto = CrearContexto();
+        var handler = new CrearAsignacionesCommandHandler(new AsignacionRepository(contexto), contexto,
+            new AutoridadAsignacionesServiceFalso(contexto), AltaAcreditacionesDePrueba.Con(contexto), contexto,
+            new SerializacionAltasSinBloqueo());
+        var solicitud = new CrearAsignacionesCommand([Guid.NewGuid()], [Guid.NewGuid(), Guid.NewGuid()], DiaDeNegocio.Hoy());
+
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("es-ES");
+            var castellano = await handler.Handle(solicitud, CancellationToken.None);
+            castellano.Valor.Errores.Should().Equal(
+                "Se ha omitido 1 trabajador de la selección.", "Se han omitido 2 centros de la selección.");
+
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ca-ES");
+            var catalan = await handler.Handle(solicitud, CancellationToken.None);
+            catalan.Valor.Errores.Should().Equal(
+                "S’ha omès 1 treballador de la selecció.", "S’han omès 2 centres de la selecció.");
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
     }
 
     [Fact]

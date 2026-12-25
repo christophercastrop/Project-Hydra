@@ -81,13 +81,8 @@ public class CrearAsignacionCommandHandler(
 
     private async Task<Error?> ComprobarAutoridadAsync(CrearAsignacionCommand request, CancellationToken cancellationToken)
     {
-        // Autoridad sobre el trabajador, no solo existencia (auditoría Módulo
-        // 5, hallazgo crítico 6/9): antes bastaba con que el trabajador
-        // existiera en el tenant, así que un trabajador fuera de la cartera
-        // del actor quedaba "secuestrado" hacia ella en cuanto se le
-        // asignaba, exponiendo DNI, contacto y documentación médica. Mismo
-        // error que "no encontrado" a propósito — ver PuedeModificarAsignacionesDelCentroAsync.
-        if (!await autoridad.PuedeModificarAsignacionesDelTrabajadorAsync(request.TrabajadorId, cancellationToken))
+        var autorizados = await autoridad.FiltrarTrabajadoresParaAltaAsync([request.TrabajadorId], cancellationToken);
+        if (!autorizados.Contains(request.TrabajadorId))
             return Error.Crear("Asignacion.TrabajadorNoEncontrado", "No encontramos este trabajador.");
 
         // Autoridad sobre el centro, no solo existencia (decision del

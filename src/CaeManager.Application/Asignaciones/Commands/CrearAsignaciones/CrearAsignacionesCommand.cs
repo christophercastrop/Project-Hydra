@@ -1,4 +1,5 @@
-﻿using CaeManager.Application.Common;
+﻿using System.Resources;
+using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Acreditacion;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Asignaciones;
@@ -66,6 +67,9 @@ public class CrearAsignacionesCommandHandler(
     IInvalidadorAlcance? invalidadorAlcance = null)
     : IRequestHandler<CrearAsignacionesCommand, Result<ResultadoAsignacionLoteDto>>
 {
+    private static readonly ResourceManager Textos = new(
+        "CaeManager.Application.Asignaciones.Recursos.ErroresAsignacion", typeof(CrearAsignacionesCommand).Assembly);
+
     public async Task<Result<ResultadoAsignacionLoteDto>> Handle(CrearAsignacionesCommand request, CancellationToken cancellationToken)
     {
         // Deduplicado antes de tocar la base: la matriz de alta puede enviar
@@ -74,9 +78,7 @@ public class CrearAsignacionesCommandHandler(
         var trabajadorIdsSolicitados = request.TrabajadorIds.Distinct().ToList();
         var centroIdsSolicitados = request.CentroIds.Distinct().ToList();
 
-        // Autoridad sobre cada trabajador, no solo existencia (auditoría
-        // Módulo 5, hallazgo crítico 6/9) — ver CrearAsignacionCommand.
-        var trabajadorIdsValidos = await autoridad.FiltrarTrabajadoresConAutoridadAsync(
+        var trabajadorIdsValidos = await autoridad.FiltrarTrabajadoresParaAltaAsync(
             trabajadorIdsSolicitados, cancellationToken);
 
         // Autoridad sobre cada centro, no solo existencia (decision del
@@ -108,7 +110,7 @@ public class CrearAsignacionesCommandHandler(
                 // que en BloqueoRespuestaSugerida.ComprobarEnvioPorBuzonAsync (issue #2118). Lo que sale aquí cuenta
                 // como lo que se descartó fuera.
                 invalidadorAlcance?.Invalidar();
-                trabajadorIdsValidos = await autoridad.FiltrarTrabajadoresConAutoridadAsync(trabajadorIdsValidos, ct);
+                trabajadorIdsValidos = await autoridad.FiltrarTrabajadoresParaAltaAsync(trabajadorIdsValidos, ct);
                 centroIdsValidos = await autoridad.FiltrarCentrosConAutoridadAsync(centroIdsValidos, ct);
                 (creadas, yaActivas, solapadas) = (0, 0, 0);
                 if (trabajadorIdsValidos.Count == 0 || centroIdsValidos.Count == 0)
@@ -133,11 +135,13 @@ public class CrearAsignacionesCommandHandler(
         var errores = new List<string>();
         var trabajadoresFaltantes = trabajadorIdsSolicitados.Count - trabajadorIdsValidos.Count;
         if (trabajadoresFaltantes > 0)
-            errores.Add($"{trabajadoresFaltantes} trabajador(es) ya no existían.");
+            errores.Add(string.Format(Textos.GetString(trabajadoresFaltantes == 1
+                ? "TrabajadorOmitido" : "TrabajadoresOmitidos")!, trabajadoresFaltantes));
 
         var centrosFaltantes = centroIdsSolicitados.Count - centroIdsValidos.Count;
         if (centrosFaltantes > 0)
-            errores.Add($"{centrosFaltantes} centro(s) ya no existían.");
+            errores.Add(string.Format(Textos.GetString(centrosFaltantes == 1
+                ? "CentroOmitido" : "CentrosOmitidos")!, centrosFaltantes));
 
         if (solapadas > 0)
             errores.Add(

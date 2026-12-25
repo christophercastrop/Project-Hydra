@@ -1,0 +1,206 @@
+using CaeManager.Application.Asignaciones.Commands.CrearAsignacion;
+using CaeManager.Application.Asignaciones.Commands.CrearAsignaciones;
+using CaeManager.Application.Asignaciones.Commands.ReactivarAsignacion;
+using CaeManager.Application.Common;
+using CaeManager.Application.Documentos.Acreditacion;
+using CaeManager.Application.Plataforma;
+using CaeManager.Application.Trabajadores.Commands.CrearTrabajador;
+using CaeManager.Domain.Asignaciones;
+using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Operaciones;
+using CaeManager.Domain.RelacionesEmpresariales;
+using CaeManager.Domain.Subcontratas;
+using CaeManager.Domain.Tenants;
+using CaeManager.Domain.Trabajadores;
+using CaeManager.Infrastructure.Autorizacion;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Infrastructure.Persistence.Repositories;
+using FluentAssertions;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace CaeManager.IntegrationTests.Asignaciones;
+
+public class PrimeraAsignacionBajoRlsTests : IAsyncLifetime
+{
+    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly TenantActualAmbiental _actual = new();
+    private readonly Guid _gestor = Guid.NewGuid();
+    private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
+    private CaeManagerDbContext _runtime = null!;
+    private AlcanceDatosService _alcance = null!;
+    private AutoridadAsignacionesService _autoridad = null!;
+    private SerializacionAltasAcreditacionEmpresa _serializacion = null!;
+    private Guid _subcontrata;
+    private Guid _centro;
+    private Guid _otroCentro;
+    private Guid _sinAsignacion;
+    private Guid _conBaja;
+    private Guid _baja;
+    private Guid _conAltaEnOtroCentro;
+    private Guid _deOtraSubcontrata;
+
+    private CaeManagerDbContext CrearContextoDeSiembra()
+    {
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(_cadena, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
+            .AddInterceptors(new TenantSelladoInterceptor(_actual))
+            .Options;
+        return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), _actual);
+    }
+
+    public async Task InitializeAsync()
+    {
+        var tenant = new Tenant("Organización de prueba");
+        _actual.TenantId = tenant.Id;
+        await using var contexto = CrearContextoDeSiembra();
+        await contexto.Database.MigrateAsync();
+        contexto.Tenants.Add(tenant);
+        await contexto.SaveChangesAsync();
+
+        var propia = new Empresa("Montajes de prueba", "B66778895");
+        var norte = Empresa.CrearComoCliente("Norte de prueba", "B12345674", false, null, null);
+        var sur = Empresa.CrearComoCliente("Sur de prueba", "B87654323", false, null, null);
+        var subcontrata = Empresa.CrearComoSubcontrata("Equipos de prueba", null, NivelServicioSubcontrata.Gestionada.ToString());
+        var otra = Empresa.CrearComoSubcontrata("Taller de prueba", null, NivelServicioSubcontrata.Gestionada.ToString());
+        contexto.Empresas.AddRange(propia, norte, sur, subcontrata, otra);
+        await contexto.SaveChangesAsync();
+
+        var desde = DateTime.UtcNow.AddDays(-1);
+        contexto.RelacionesEmpresariales.AddRange(
+            RelacionEmpresarial.Migrar(subcontrata.Id, norte.Id, desde, desde),
+            RelacionEmpresarial.Migrar(subcontrata.Id, sur.Id, desde, desde),
+            RelacionEmpresarial.Migrar(otra.Id, sur.Id, desde, desde));
+        var centro = new Centro(norte.Id, propia.Id, "Centro norte");
+        var otroCentro = new Centro(sur.Id, propia.Id, "Centro sur");
+        contexto.Centros.AddRange(centro, otroCentro);
+        var operacion = AsignacionOperacion.Interna(tenant.Id, ServicioCae.Outbound,
+            AmbitoAsignacion.DeRelacionCliente(norte.Id), desde, null, desde);
+        contexto.AsignacionesOperacion.Add(operacion);
+        contexto.AsignacionesCartera.Add(AsignacionCartera.Interna(
+            operacion, _gestor, AmbitoAsignacion.Universal, desde, null, desde));
+
+        var nuevo = Trabajador.DeSubcontrata(subcontrata.Id, "Ana", "Prueba", "00000001R");
+        var anterior = Trabajador.DeSubcontrata(subcontrata.Id, "Luis", "Prueba", "00000002W");
+        var activo = Trabajador.DeSubcontrata(subcontrata.Id, "Elena", "Prueba", "00000003A");
+        var deOtra = Trabajador.DeSubcontrata(otra.Id, "Juan", "Prueba", "00000004G");
+        contexto.Trabajadores.AddRange(nuevo, anterior, activo, deOtra);
+        await contexto.SaveChangesAsync();
+        var baja = new Asignacion(anterior.Id, centro.Id, _hoy.AddDays(-3));
+        baja.DarDeBaja(_hoy.AddDays(-1));
+        contexto.Asignaciones.AddRange(baja, new Asignacion(activo.Id, otroCentro.Id, _hoy));
+        await contexto.SaveChangesAsync();
+
+        (_subcontrata, _centro, _otroCentro) = (subcontrata.Id, centro.Id, otroCentro.Id);
+        (_sinAsignacion, _conBaja, _baja) = (nuevo.Id, anterior.Id, baja.Id);
+        (_conAltaEnOtroCentro, _deOtraSubcontrata) = (activo.Id, deOtra.Id);
+        var usuario = new CurrentUserServiceFalso(_gestor, Roles.GestorCae, tenantOrigenId: tenant.Id);
+        var opcionesRuntime = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena))
+            .AddInterceptors(new TenantSelladoInterceptor(_actual),
+                new TenantRlsConnectionInterceptor(_actual, new SinClienteActivo(), usuario, BaseDatosPostgresDePruebas.FirmanteContextoRls))
+            .Options;
+        _runtime = new CaeManagerDbContext(opcionesRuntime, new EphemeralDataProtectionProvider(), _actual);
+        var sesion = new SesionPrivilegiadaAusente();
+        _alcance = new AlcanceDatosService(_runtime, usuario, _actual, sesion);
+        _autoridad = new AutoridadAsignacionesService(_runtime, usuario, _alcance, sesion);
+        _serializacion = new SerializacionAltasAcreditacionEmpresa(_runtime, new TransaccionDeComando(_runtime), _actual);
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _runtime.DisposeAsync();
+        await BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
+    }
+
+    [Fact]
+    public async Task El_gestor_CAE_ve_al_trabajador_de_la_subcontrata_desde_su_primera_alta_en_un_centro_de_su_cartera()
+    {
+        var crear = new CrearTrabajadorCommandHandler(new TrabajadorRepository(_runtime), _runtime,
+            new CatalogoTrabajadoresEmpresaRepository(_runtime), _alcance, _runtime);
+        var alta = await crear.Handle(new CrearTrabajadorCommand(
+            null, _subcontrata, "Laura", "Prueba", "00000005M", null, null, null), CancellationToken.None);
+        alta.EsExitoso.Should().BeTrue();
+        _alcance.Invalidar();
+        (await _alcance.ObtenerTrabajadorIdsVisiblesAsync()).Should().BeEmpty();
+
+        var asignar = new CrearAsignacionCommandHandler(new AsignacionRepository(_runtime), _autoridad,
+            AltaAcreditacionesDePrueba.Con(_runtime), _runtime, _serializacion, _alcance);
+        var fuera = await asignar.Handle(new CrearAsignacionCommand(alta.Valor, _otroCentro, _hoy), CancellationToken.None);
+        fuera.EsFallido.Should().BeTrue();
+
+        var dentro = await asignar.Handle(new CrearAsignacionCommand(alta.Valor, _centro, _hoy), CancellationToken.None);
+        dentro.EsExitoso.Should().BeTrue();
+        _alcance.Invalidar();
+        (await _alcance.ObtenerTrabajadorIdsVisiblesAsync()).Should().Equal(alta.Valor);
+        (await _runtime.Asignaciones.SingleAsync(a => a.TrabajadorId == alta.Valor)).CentroId.Should().Be(_centro);
+    }
+
+    [Fact]
+    public async Task El_lote_admite_altas_nuevas_de_la_subcontrata_gestionada_sin_asignaciones_activas_y_conserva_las_bajas()
+    {
+        var reabrir = new ReactivarAsignacionCommandHandler(new AsignacionRepository(_runtime), _autoridad,
+            AltaAcreditacionesDePrueba.Con(_runtime), _runtime, _serializacion, _alcance);
+        var reapertura = await reabrir.Handle(new ReactivarAsignacionCommand(_baja), CancellationToken.None);
+        reapertura.Error.Codigo.Should().Be("Asignacion.NoEncontrada");
+
+        var resultado = await Lote(_serializacion).Handle(new CrearAsignacionesCommand(
+            [_sinAsignacion, _conBaja, _conAltaEnOtroCentro, _deOtraSubcontrata], [_centro, _otroCentro], _hoy), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Creadas.Should().Be(2);
+        resultado.Valor.Errores.Should().Equal("Se han omitido 2 trabajadores de la selección.", "Se ha omitido 1 centro de la selección.");
+        (await _runtime.Asignaciones.Where(a => a.CentroId == _centro && a.FechaBaja == null)
+            .Select(a => a.TrabajadorId).ToListAsync()).Should().BeEquivalentTo(new[] { _sinAsignacion, _conBaja });
+        (await _runtime.Asignaciones.Where(a => a.CentroId == _otroCentro)
+            .Select(a => a.TrabajadorId).ToListAsync()).Should().Equal(_conAltaEnOtroCentro);
+        (await _runtime.Asignaciones.Where(a => a.Id == _baja).Select(a => a.FechaBaja).SingleAsync()).Should().Be(_hoy.AddDays(-1));
+    }
+
+    [Fact]
+    public async Task El_lote_comprueba_las_altas_confirmadas_mientras_esperaba_el_candado()
+    {
+        var serializacion = new AntesDelCandado(_serializacion, async () =>
+        {
+            await using var otroContexto = CrearContextoDeSiembra();
+            otroContexto.Asignaciones.Add(new Asignacion(_sinAsignacion, _otroCentro, _hoy));
+            await otroContexto.SaveChangesAsync();
+        });
+        var resultado = await Lote(serializacion).Handle(new CrearAsignacionesCommand(
+            [_sinAsignacion, _conBaja], [_centro], _hoy), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Creadas.Should().Be(1);
+        (await _runtime.Asignaciones.Where(a => a.CentroId == _centro && a.FechaBaja == null)
+            .Select(a => a.TrabajadorId).ToListAsync()).Should().Equal(_conBaja);
+        (await _runtime.Asignaciones.Where(a => a.TrabajadorId == _sinAsignacion)
+            .Select(a => a.CentroId).ToListAsync()).Should().Equal(_otroCentro);
+    }
+
+    private CrearAsignacionesCommandHandler Lote(ISerializacionAltasAcreditacionEmpresa serializacion) =>
+        new(new AsignacionRepository(_runtime), _runtime, _autoridad, AltaAcreditacionesDePrueba.Con(_runtime),
+            _runtime, serializacion, _alcance);
+
+    private sealed class AntesDelCandado(ISerializacionAltasAcreditacionEmpresa serializacion, Func<Task> antes)
+        : ISerializacionAltasAcreditacionEmpresa
+    {
+        public async Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            await antes();
+            return await serializacion.EjecutarAsync(operacion, cancellationToken);
+        }
+    }
+
+    private sealed class SinClienteActivo : IClienteActivoSeleccionado
+    {
+        public Guid? TenantIdSeleccionado => null;
+        public Guid? AsignacionOperacionIdSeleccionada => null;
+        public Guid? SesionPrivilegiadaIdSeleccionada => null;
+    }
+}

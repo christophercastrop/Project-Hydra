@@ -187,7 +187,7 @@ public static class AutoridadParaAsignar
         if (!await autoridad.PuedeModificarAsignacionesDelCentroAsync(centroId, cancellationToken))
             return false;
 
-        var conAutoridad = await autoridad.FiltrarTrabajadoresConAutoridadAsync(trabajadorIdsPorAsignar, cancellationToken);
+        var conAutoridad = await autoridad.FiltrarTrabajadoresParaAltaAsync(trabajadorIdsPorAsignar, cancellationToken);
         return trabajadorIdsPorAsignar.All(conAutoridad.Contains);
     }
 }
