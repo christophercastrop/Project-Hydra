@@ -31,7 +31,10 @@ namespace CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionPor
 /// </param>
 [AreaDelEncargo("Reclamaciones")]
 public record ObtenerLoteReclamacionPorFiltroQuery(FiltroLoteDocumental Filtro, bool IncluirPendientesSinFecha = false, bool PorEmpresaEmpleadora = false)
-    : IRequest<IReadOnlyList<LoteReclamacionAgrupadoDto>>;
+    : IRequest<IReadOnlyList<LoteReclamacionAgrupadoDto>>
+{
+    public Guid? CentroId { get; init; }
+}
 
 /// <param name="TitularId">
 /// A quién se le envía la reclamación — para Ambito=Trabajador sin EmpresaEmpleadora es el Cliente
@@ -43,9 +46,9 @@ public record ObtenerLoteReclamacionPorFiltroQuery(FiltroLoteDocumental Filtro, 
 /// QUIÉN se le envían) — puede seguir resolviendo a varios Clientes distintos
 /// si ese Trabajador tiene Asignaciones activas en Centros de más de uno.
 ///
-/// Para Ambito=Empresa el titular ES la entidad del filtro: los documentos de
-/// empresa cuelgan directamente de su Empresa, sin Centro por medio, así que
-/// EntidadId y TitularId coinciden. Por eso el llamador NO puede tratar
+/// Para Ambito=Empresa, EntidadId y TitularId coinciden. El Centro elegido
+/// acota los plazos, y la Empresa sigue siendo la destinataria.
+/// Por eso el llamador NO puede tratar
 /// TitularId como un ClienteId: es el Ambito de este mismo DTO el que dice a
 /// qué comando de envío corresponde (EnviarReclamacionCommand para Cliente,
 /// EnviarReclamacionEmpresaCommand para Empresa).
@@ -89,7 +92,10 @@ public record LoteReclamacionAgrupadoDto(
     /// <summary>El lote de documentos de una Empresa, que se reclama a ella misma.</summary>
     internal static LoteReclamacionAgrupadoDto De(LoteReclamacionEmpresaDto lote) => new(
         lote.EmpresaId, lote.RazonSocialEmpresa, AmbitoAplicacion.Empresa,
-        lote.UltimaReclamacionFechaUtc, lote.Documentos, lote.UltimaReclamacionConversacionId, lote.Destinatarios, lote.PendientesSinFecha);
+        lote.UltimaReclamacionFechaUtc, lote.Documentos, lote.UltimaReclamacionConversacionId, lote.Destinatarios, lote.PendientesSinFecha)
+    {
+        CentrosParaPlazos = lote.CentrosParaPlazos
+    };
 }
 
 public class ObtenerLoteReclamacionPorFiltroQueryHandler(IMediator mediator, ReclamacionEmpresaEmpleadoraService empresaEmpleadora)
@@ -102,19 +108,19 @@ public class ObtenerLoteReclamacionPorFiltroQueryHandler(IMediator mediator, Rec
 
         return filtro.Ambito switch
         {
-            AmbitoAplicacion.Trabajador => await ResolverTrabajadorAsync(filtro, request.IncluirPendientesSinFecha, request.PorEmpresaEmpleadora, cancellationToken),
-            AmbitoAplicacion.Empresa => await ResolverEmpresaAsync(mediator, filtro, request.IncluirPendientesSinFecha, cancellationToken),
+            AmbitoAplicacion.Trabajador => await ResolverTrabajadorAsync(filtro, request.CentroId, request.IncluirPendientesSinFecha, request.PorEmpresaEmpleadora, cancellationToken),
+            AmbitoAplicacion.Empresa => await ResolverEmpresaAsync(mediator, filtro, request.CentroId, request.IncluirPendientesSinFecha, cancellationToken),
             _ => throw new NotSupportedException(
                 $"Todavía no hay camino de reclamación para el ámbito {filtro.Ambito} — no lo ofrezcas en SelectorLoteDocumental.AmbitosDisponibles.")
         };
     }
 
     private async Task<IReadOnlyList<LoteReclamacionAgrupadoDto>> ResolverTrabajadorAsync(
-        FiltroLoteDocumental filtro, bool incluirPendientes, bool porEmpresaEmpleadora, CancellationToken cancellationToken)
+        FiltroLoteDocumental filtro, Guid? centroId, bool incluirPendientes, bool porEmpresaEmpleadora, CancellationToken cancellationToken)
     {
         var lotes = await mediator.Send(
             new ObtenerLoteReclamacionQuery(
-                TrabajadorId: filtro.EntidadId,
+                CentroId: centroId, TrabajadorId: filtro.EntidadId,
                 TipoDocumentoIds: filtro.TipoDocumentoIds.Count > 0 ? filtro.TipoDocumentoIds : null,
                 IncluirPendientesSinFecha: incluirPendientes),
             cancellationToken);
@@ -131,13 +137,13 @@ public class ObtenerLoteReclamacionPorFiltroQueryHandler(IMediator mediator, Rec
     }
 
     private static async Task<IReadOnlyList<LoteReclamacionAgrupadoDto>> ResolverEmpresaAsync(
-        IMediator mediator, FiltroLoteDocumental filtro, bool incluirPendientes, CancellationToken cancellationToken)
+        IMediator mediator, FiltroLoteDocumental filtro, Guid? centroId, bool incluirPendientes, CancellationToken cancellationToken)
     {
         var lotes = await mediator.Send(
             new ObtenerLoteReclamacionEmpresaQuery(
                 EmpresaId: filtro.EntidadId,
                 TipoDocumentoIds: filtro.TipoDocumentoIds.Count > 0 ? filtro.TipoDocumentoIds : null,
-                IncluirPendientesSinFecha: incluirPendientes),
+                IncluirPendientesSinFecha: incluirPendientes) { CentroId = centroId },
             cancellationToken);
 
         return [.. lotes.Select(LoteReclamacionAgrupadoDto.De)];

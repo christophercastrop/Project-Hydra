@@ -91,7 +91,7 @@ public class ObtenerReclamacionPorAccesoQueryHandler(
     public async Task<IReadOnlyList<LoteReclamacionAgrupadoDto>> Handle(ObtenerReclamacionPorAccesoQuery request, CancellationToken cancellationToken)
     {
         // Fallo cerrado: fuera de la Asignación de Cartera no se ofrece nada (los envíos lo vuelven a comprobar), y un Centro
-        // que no se ve no exige nada a quien pregunta (tampoco lo de la Empresa, que no se acota por Centro en su lote).
+        // que no se ve no exige nada a quien pregunta. El Centro elegido acota los plazos de Empresa y de Trabajador.
         if (request.TrabajadorIds.Count == 0 || !await alcanceDatos.EmpresaParaGestionVisibleAsync(request.EmpresaId, cancellationToken)
             || !await alcanceDatos.CentroVisibleAsync(request.CentroId, cancellationToken))
             return [];
@@ -138,7 +138,7 @@ public class ObtenerReclamacionPorAccesoQueryHandler(
         if (exigidosEmpresa.Count == 0)
             return lotes;
 
-        var deEmpresa = await LoteReclamableDeEmpresaAsync(request.EmpresaId, [.. exigidosEmpresa], cancellationToken);
+        var deEmpresa = await LoteReclamableDeEmpresaAsync(request.EmpresaId, request.CentroId, [.. exigidosEmpresa], cancellationToken);
         if (deEmpresa is null || (deEmpresa.Documentos.Count == 0 && (deEmpresa.PendientesSinFecha ?? []).Count == 0))
             return lotes;
 
@@ -146,9 +146,7 @@ public class ObtenerReclamacionPorAccesoQueryHandler(
         var receptor = lotes.Count == 1 ? lotes[0] : lotes.FirstOrDefault(l => l.EmpresaEmpleadora?.DelegacionEmpresaId is null);
         if (receptor is null)
         {
-            return [.. lotes, new LoteReclamacionAgrupadoDto(
-                deEmpresa.EmpresaId, deEmpresa.RazonSocialEmpresa, AmbitoAplicacion.Empresa, deEmpresa.UltimaReclamacionFechaUtc,
-                deEmpresa.Documentos, deEmpresa.UltimaReclamacionConversacionId, deEmpresa.Destinatarios, deEmpresa.PendientesSinFecha)];
+            return [.. lotes, LoteReclamacionAgrupadoDto.De(deEmpresa)];
         }
 
         var unido = receptor with
@@ -173,11 +171,13 @@ public class ObtenerReclamacionPorAccesoQueryHandler(
     /// resuelva los contactos de lo que de verdad viaja (y no ofrezca al dueño de un Tipo que ya no está).
     /// </summary>
     private async Task<LoteReclamacionEmpresaDto?> LoteReclamableDeEmpresaAsync(
-        Guid empresaId, IReadOnlyList<Guid> tipoDocumentoIds, CancellationToken cancellationToken)
+        Guid empresaId, Guid centroId, IReadOnlyList<Guid> tipoDocumentoIds, CancellationToken cancellationToken)
     {
         async Task<LoteReclamacionEmpresaDto?> PedirAsync(IReadOnlyList<Guid> tipos)
         {
-            var lote = (await mediator.Send(new ObtenerLoteReclamacionEmpresaQuery(empresaId, tipos, IncluirPendientesSinFecha: true), cancellationToken))
+            var lote = (await mediator.Send(
+                new ObtenerLoteReclamacionEmpresaQuery(empresaId, tipos, IncluirPendientesSinFecha: true) { CentroId = centroId },
+                cancellationToken))
                 .FirstOrDefault(l => l.EmpresaId == empresaId);
             return lote is null ? null : lote with { Documentos = [.. lote.Documentos.Where(DocumentoReclamablePorAcceso.SeReclama)] };
         }

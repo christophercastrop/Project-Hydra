@@ -1,6 +1,7 @@
 using System.Reflection;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Commands.EnviarMensajeNuevo;
+using CaeManager.Application.Reclamaciones;
 using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacion;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.Common;
@@ -472,6 +473,32 @@ public class EnvioIdempotenteDeLaReclamacionTests
         reintento.EsExitoso.Should().BeTrue();
         entorno.Correo.Entregados.Should().Equal([Contacto], "lo que no salió la primera vez sí sale en el reintento");
         entorno.Base.ReclamacionesGuardadas.Should().ContainSingle().Which.DestinatarioEmail.Should().Be(Contacto);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Tras_la_primera_entrega_una_renovacion_con_otra_fecha_o_Centro_se_envia_a_ambos_destinatarios(bool cambiaFecha)
+    {
+        var entorno = Construir();
+        var plazo = new PlazoReclamado(DocumentoId, new DateOnly(2026, 11, 2), Guid.NewGuid());
+        Task<Result> EnviarPlazo(PlazoReclamado actual) => entorno.Servicio.EnviarYRegistrarAsync(
+            new TitularReclamacion(TitularId, "Empresa Norte", AmbitoAplicacion.Empresa),
+            [DocumentoId], [Contacto, Prl], "Renovación", $"<p>{actual.Fecha:dd/MM/yyyy}</p>", default, plazos: [actual]);
+
+        entorno.Correo.QueFallan.Add(Prl);
+        entorno.Base.FallarEnGuardado.Add(3);
+        (await EnviarPlazo(plazo)).Error.Codigo.Should().Be(RegistroEnvioReclamacionService.CodigoRegistroFallido);
+        entorno.Correo.Entregados.Should().Equal(Contacto);
+        entorno.Base.EnviosGuardados.Should().ContainSingle().Which.Entregados.Should().Equal(Contacto);
+
+        entorno.Correo.QueFallan.Clear();
+        var nuevo = cambiaFecha ? plazo with { Fecha = plazo.Fecha.AddDays(1) } : plazo with { CentroId = Guid.NewGuid() };
+        (await EnviarPlazo(nuevo)).EsExitoso.Should().BeTrue();
+        entorno.Correo.Entregados.Should().Equal([Contacto, Contacto, Prl]);
+
+        (await EnviarPlazo(plazo)).EsExitoso.Should().BeTrue();
+        entorno.Correo.Entregados.Should().Equal([Contacto, Contacto, Prl, Prl]);
     }
 
     [Fact]

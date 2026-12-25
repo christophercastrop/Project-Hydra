@@ -190,7 +190,10 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
     private IReadOnlyList<ClienteReclamableDto> _clientesReclamables = [];
     private readonly HashSet<Guid> _clientesSeleccionadosReclamar = [];
 
-    private record ClienteReclamableDto(Guid ClienteId, string ClienteRazonSocial, IReadOnlyList<Guid> DocumentoIds);
+    private record ClienteReclamableDto(Guid ClienteId, string ClienteRazonSocial, IReadOnlyList<PlazoReclamado> Plazos)
+    {
+        public IReadOnlyList<Guid> DocumentoIds { get; } = [.. Plazos.Select(p => p.DocumentoId)];
+    }
 
     /// <summary>
     /// Tope de la lista de documentos del trabajador. Un trabajador real tiene
@@ -1084,9 +1087,13 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
             .SelectMany(c => c.Documentos
                 .Where(d => d.DocumentoId is not null && (d.Estado != EstadoDocumento.Vigente || d.AdelantoReclamable is not null)
                             && VentanaReclamacion.EsReclamable(d.AdelantoReclamable ?? d.FechaVencimiento, hoy))
-                .Select(d => (c.ClienteId, c.ClienteRazonSocial, DocumentoId: d.DocumentoId!.Value)))
+                .Select(d => (c.ClienteId, c.ClienteRazonSocial, c.CentroNombre,
+                    Plazo: new PlazoReclamado(d.DocumentoId!.Value, d.AdelantoReclamable ?? d.FechaVencimiento!.Value,
+                        d.AdelantoReclamable is null ? null : c.CentroId))))
             .GroupBy(x => (x.ClienteId, x.ClienteRazonSocial))
-            .Select(g => new ClienteReclamableDto(g.Key.ClienteId, g.Key.ClienteRazonSocial, g.Select(x => x.DocumentoId).Distinct().ToList()))
+            .Select(g => new ClienteReclamableDto(g.Key.ClienteId, g.Key.ClienteRazonSocial,
+                [.. g.OrderBy(x => x.Plazo.Fecha).ThenBy(x => x.CentroNombre, StringComparer.Ordinal).ThenBy(x => x.Plazo.CentroId)
+                    .Select(x => x.Plazo).DistinctBy(p => p.DocumentoId)]))
             .ToList();
 
         if (clientes.Count == 0)
@@ -1160,7 +1167,10 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
 
             foreach (var cliente in clientes)
             {
-                var resultado = await Mediator.Send(new EnviarReclamacionCommand(cliente.ClienteId, cliente.DocumentoIds));
+                var resultado = await Mediator.Send(new EnviarReclamacionCommand(cliente.ClienteId, cliente.DocumentoIds)
+                {
+                    PlazosConfirmados = cliente.Plazos
+                });
                 if (resultado.EsFallido)
                     fallidos.Add($"{cliente.ClienteRazonSocial}: {resultado.Error.Mensaje}");
                 else

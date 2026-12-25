@@ -1,7 +1,21 @@
+using System.Resources;
 using CaeManager.Application.Contactos;
+using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacion;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Reclamaciones;
 
 namespace CaeManager.Application.Reclamaciones;
+
+public sealed record PlazoReclamado(Guid DocumentoId, DateOnly Fecha, Guid? CentroId)
+{
+    public static IReadOnlyList<PlazoReclamado> DeSeleccion(
+        IReadOnlyList<DocumentoReclamableDto> documentos, IReadOnlyList<Guid> seleccion)
+    {
+        var ids = seleccion.ToHashSet();
+        return [.. documentos.Where(d => ids.Contains(d.DocumentoId))
+            .Select(d => new PlazoReclamado(d.DocumentoId, d.FechaVencimiento, d.Centro?.CentroId))];
+    }
+}
 
 /// <summary>
 /// Lo que una reclamación enviaría, decidido sin enviar: documentos que
@@ -37,6 +51,20 @@ public sealed record ReclamacionPreparada(
     DestinoEmpresaEmpleadoraDto? EmpresaEmpleadora = null)
 {
     /// <summary>Los correos a los que va el envío: los de la agenda más los añadidos a mano.</summary>
+    private static readonly ResourceManager Textos = new(
+        "CaeManager.Application.Reclamaciones.Recursos.ErroresReclamacion", typeof(ReclamacionPreparada).Assembly);
+
+    public IReadOnlyList<PlazoReclamado> Plazos { get; init; } = [];
+
+    internal Result<ReclamacionPreparada> ValidarPlazos(IReadOnlyList<PlazoReclamado>? confirmados)
+    {
+        if (confirmados is not null && (confirmados.Count != Plazos.Count || !Plazos.ToHashSet().SetEquals(confirmados)))
+            return Result.Fallo<ReclamacionPreparada>(Error.Crear(
+                "Reclamacion.PlazosDesactualizados", Textos.GetString("PlazosDesactualizados")!));
+
+        return Result.Exito(this);
+    }
+
     public IReadOnlyList<string> CorreosParaEnviar => [.. Correos, .. (Extra ?? DestinatariosExtraDeReclamacion.Ninguno).Adicionales];
 
     /// <summary>Las direcciones en copia (CC).</summary>

@@ -18,7 +18,7 @@ namespace CaeManager.Domain.Reclamaciones;
 /// </para>
 ///
 /// <para>
-/// «La misma reclamación» la decide <see cref="Huella"/> —titular, documentos, lo que falta y destinatarios—, no un
+/// «La misma reclamación» la decide <see cref="Huella"/> —titular, documentos, plazos, Centros, faltas y destinatarios—, no un
 /// identificador que traiga la pantalla: así el reintento es idempotente aunque se repita desde otra pantalla o tras
 /// perder el circuito. Solo se reutiliza un registro pendiente (sin <see cref="ReclamacionDocumentalId"/>), del mismo
 /// usuario y dentro de la ventana de reintento; una reclamación ya registrada que se vuelve a enviar es otra reclamación.
@@ -109,7 +109,7 @@ public class EnvioReclamacion : EntidadConTenant, IVersionable
 
     /// <summary>
     /// Forma canónica de una reclamación: el orden en que lleguen los documentos o los destinatarios, y las mayúsculas
-    /// de las direcciones, no la convierten en otra. El asunto y el cuerpo no entran: se derivan de lo que sí entra.
+    /// de las direcciones, no la convierten en otra. Cada renovación se identifica con su fecha efectiva y el Centro que la fija.
     /// </summary>
     public static string CalcularHuella(
         Guid titularId,
@@ -118,7 +118,8 @@ public class EnvioReclamacion : EntidadConTenant, IVersionable
         IEnumerable<Guid> documentoIds,
         IEnumerable<DocumentoQueFaltaPedido> documentosQueFaltan,
         IEnumerable<string> destinatarios,
-        IEnumerable<string> enCopia)
+        IEnumerable<string> enCopia,
+        IEnumerable<(Guid DocumentoId, DateOnly Fecha, Guid? CentroId)>? plazos = null)
     {
         static string Direcciones(IEnumerable<string> direcciones) =>
             string.Join(",", direcciones.Select(d => d.Trim().ToLowerInvariant()).Distinct().Order(StringComparer.Ordinal));
@@ -132,6 +133,12 @@ public class EnvioReclamacion : EntidadConTenant, IVersionable
                 .Select(f => $"{f.TipoDocumentoId:N}:{f.TrabajadorId?.ToString("N")}").Order(StringComparer.Ordinal)),
             Direcciones(destinatarios),
             Direcciones(enCopia));
+
+        var vencimientos = string.Join(",", (plazos ?? []).Distinct()
+            .Select(p => FormattableString.Invariant($"{p.DocumentoId:N}:{p.Fecha:yyyyMMdd}:{p.CentroId:N}"))
+            .Order(StringComparer.Ordinal));
+        if (vencimientos.Length > 0)
+            canonica += "|" + vencimientos;
 
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonica))).ToLowerInvariant();
     }

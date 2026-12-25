@@ -46,8 +46,9 @@ public record EnviarReclamacionEmpresaEmpleadoraCommand(
     IReadOnlyList<string>? CorreosAdicionales = null,
     IReadOnlyList<string>? CorreosEnCopia = null) : ICommand<EnvioReclamacionResultado>
 {
-    /// <summary>Centros elegidos para los plazos del Trabajador. Se intersectan con los visibles al enviar.</summary>
+    /// <summary>Centros elegidos para los plazos del Trabajador y de la Empresa. Se intersectan con los visibles al enviar.</summary>
     public IReadOnlyList<Guid>? CentrosParaPlazos { get; init; }
+    public IReadOnlyList<PlazoReclamado>? PlazosConfirmados { get; init; }
 }
 
 public class EnviarReclamacionEmpresaEmpleadoraCommandHandler(
@@ -72,7 +73,7 @@ public class EnviarReclamacionEmpresaEmpleadoraCommandHandler(
         var p = preparada.Valor;
         var envio = await registroEnvio.EnviarYRegistrarAsync(
             new TitularReclamacion(p.TitularId, p.TitularRazonSocial, AmbitoAplicacion.Empresa, DocumentosDeTrabajadores: true),
-            p.DocumentoIds, p.CorreosParaEnviar, p.Asunto, p.CuerpoHtml, cancellationToken, p.DocumentosQueFaltan, p.EnCopia);
+            p.DocumentoIds, p.CorreosParaEnviar, p.Asunto, p.CuerpoHtml, cancellationToken, p.DocumentosQueFaltan, p.EnCopia, p.Plazos);
 
         return envio.EsFallido
             ? Result.Fallo<EnvioReclamacionResultado>(envio.Error)
@@ -121,13 +122,7 @@ public class EnviarReclamacionEmpresaEmpleadoraCommandHandler(
             .Where(d => d.TrabajadorId != null && trabajadorIdsDelLote.Contains(d.TrabajadorId!.Value))
             .Where(d => trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(d.TrabajadorId!.Value));
         var adelantos = await pendientesDeReclamacion.LeerAdelantosAsync(
-            deTrabajador, request.CentrosParaPlazos is null ? deEmpresa : null, hoy, request.CentrosParaPlazos, cancellationToken);
-        // En el lote mixto la selección de Centros acota solo los Documentos de Trabajador.
-        if (request.CentrosParaPlazos is not null && await deEmpresa.AnyAsync(cancellationToken))
-        {
-            var plazosEmpresa = await pendientesDeReclamacion.LeerAdelantosAsync(null, deEmpresa, hoy, null, cancellationToken);
-            adelantos = adelantos.Concat(plazosEmpresa).ToDictionary(p => p.Key, p => p.Value);
-        }
+            deTrabajador, deEmpresa, hoy, request.CentrosParaPlazos, cancellationToken);
 
         if (sinConfirmarIds.Any(adelantos.ContainsKey))
             return Result.Fallo<ReclamacionPreparada>(PendientesDeReclamacionService.ErrorDesactualizados());
@@ -256,21 +251,25 @@ public class EnviarReclamacionEmpresaEmpleadoraCommandHandler(
 
         var saludo = destino.Valor.Destino.DelegacionEmpresaNombre is { } delegacion ? $"{empresa.RazonSocial} ({delegacion})" : empresa.RazonSocial;
         var asunto = EnviarReclamacionCommandHandler.ConstruirAsunto(empresa.RazonSocial);
-        (string, string, DateOnly) Linea(Guid id, string nombre, string tipo, DateOnly? propia)
+        (string Nombre, string Tipo, PlazoReclamado Plazo) Linea(Guid id, string nombre, string tipo, DateOnly? propia)
         {
             var centro = adelantos.ParaEmpresa(id);
-            return (nombre, VentanaReclamacion.RotuloDocumento(tipo, centro), centro?.Fecha ?? propia!.Value);
+            var plazo = new PlazoReclamado(id, centro?.Fecha ?? propia!.Value, centro?.CentroId);
+            return (nombre, VentanaReclamacion.RotuloDocumento(tipo, centro), plazo);
         }
 
+        var lineas = filas.Select(f => Linea(f.DocumentoId, f.TrabajadorNombre, f.TipoDocumentoNombre, f.FechaVencimiento))
+            .Concat(filasEmpresa.Select(f => Linea(f.DocumentoId, RotuloEmpresa, f.TipoDocumentoNombre, f.FechaVencimiento)))
+            .ToList();
         var cuerpoHtml = EnviarReclamacionCommandHandler.ConstruirCuerpoHtml(
-            saludo,
-            filas.Select(f => Linea(f.DocumentoId, f.TrabajadorNombre, f.TipoDocumentoNombre, f.FechaVencimiento))
-                .Concat(filasEmpresa.Select(f => Linea(f.DocumentoId, RotuloEmpresa, f.TipoDocumentoNombre, f.FechaVencimiento))),
-            pendientes);
+            saludo, lineas.Select(l => (l.Nombre, l.Tipo, l.Plazo.Fecha)), pendientes);
 
-        return Result.Exito(new ReclamacionPreparada(
+        return new ReclamacionPreparada(
             request.EmpresaId, empresa.RazonSocial, documentoIds, destinatarios,
             [.. resueltos.GroupBy(d => d.Email).Select(g => g.First())], asunto, cuerpoHtml, pendientes, extra.Valor,
-            destino.Valor.Destino));
+            destino.Valor.Destino)
+        {
+            Plazos = [.. lineas.Select(l => l.Plazo)]
+        }.ValidarPlazos(request.PlazosConfirmados);
     }
 }

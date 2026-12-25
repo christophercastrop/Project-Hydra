@@ -57,7 +57,11 @@ public record EnviarReclamacionEmpresaCommand(
     IReadOnlyList<Guid>? ContactoIdsSeleccionados = null,
     IReadOnlyList<PendienteSinFecha>? Pendientes = null,
     IReadOnlyList<string>? CorreosAdicionales = null,
-    IReadOnlyList<string>? CorreosEnCopia = null) : ICommand<EnvioReclamacionResultado>;
+    IReadOnlyList<string>? CorreosEnCopia = null) : ICommand<EnvioReclamacionResultado>
+{
+    public IReadOnlyList<Guid>? CentrosParaPlazos { get; init; }
+    public IReadOnlyList<PlazoReclamado>? PlazosConfirmados { get; init; }
+}
 
 public class EnviarReclamacionEmpresaCommandHandler(
     IEmpresasQueryContext empresasContext,
@@ -78,7 +82,7 @@ public class EnviarReclamacionEmpresaCommandHandler(
         var p = preparada.Valor;
         var envio = await registroEnvio.EnviarYRegistrarAsync(
             new TitularReclamacion(p.TitularId, p.TitularRazonSocial, AmbitoAplicacion.Empresa),
-            p.DocumentoIds, p.CorreosParaEnviar, p.Asunto, p.CuerpoHtml, cancellationToken, p.DocumentosQueFaltan, p.EnCopia);
+            p.DocumentoIds, p.CorreosParaEnviar, p.Asunto, p.CuerpoHtml, cancellationToken, p.DocumentosQueFaltan, p.EnCopia, p.Plazos);
 
         return envio.EsFallido
             ? Result.Fallo<EnvioReclamacionResultado>(envio.Error)
@@ -117,7 +121,7 @@ public class EnviarReclamacionEmpresaCommandHandler(
         var documentos = documentosContext.Documentos.Operativos()
             .Where(d => idsParaPlazos.Contains(d.Id) && d.EmpresaId == request.EmpresaId);
         var adelantos = await pendientesDeReclamacion.LeerAdelantosAsync(
-            null, documentos, hoy, null, cancellationToken);
+            null, documentos, hoy, request.CentrosParaPlazos, cancellationToken);
         if (pedidos.Any(p => p.DocumentoId is { } id && adelantos.ContainsKey(id)))
             return Result.Fallo<ReclamacionPreparada>(PendientesDeReclamacionService.ErrorDesactualizados());
 
@@ -196,16 +200,21 @@ public class EnviarReclamacionEmpresaCommandHandler(
             return Result.Fallo<ReclamacionPreparada>(extra.Error);
 
         var asunto = EnviarReclamacionCommandHandler.ConstruirAsunto(empresa.RazonSocial);
+        var lineas = filas.Select(f =>
+        {
+            var centro = adelantos.ParaEmpresa(f.DocumentoId);
+            var plazo = new PlazoReclamado(f.DocumentoId, centro?.Fecha ?? f.FechaVencimiento!.Value, centro?.CentroId);
+            return (Tipo: VentanaReclamacion.RotuloDocumento(f.TipoDocumentoNombre, centro), Plazo: plazo);
+        }).ToList();
         var cuerpoHtml = ConstruirCuerpoHtml(
-            empresa.RazonSocial, filas.Select(f =>
-            {
-                var centro = adelantos.ParaEmpresa(f.DocumentoId);
-                return (VentanaReclamacion.RotuloDocumento(f.TipoDocumentoNombre, centro), centro?.Fecha ?? f.FechaVencimiento!.Value);
-            }), pendientes.Valor);
+            empresa.RazonSocial, lineas.Select(l => (l.Tipo, l.Plazo.Fecha)), pendientes.Valor);
 
-        return Result.Exito(new ReclamacionPreparada(
+        return new ReclamacionPreparada(
             request.EmpresaId, empresa.RazonSocial, documentoIds, destinatarios,
-            [.. resueltos.GroupBy(d => d.Email).Select(g => g.First())], asunto, cuerpoHtml, pendientes.Valor, extra.Valor));
+            [.. resueltos.GroupBy(d => d.Email).Select(g => g.First())], asunto, cuerpoHtml, pendientes.Valor, extra.Valor)
+        {
+            Plazos = [.. lineas.Select(l => l.Plazo)]
+        }.ValidarPlazos(request.PlazosConfirmados);
     }
 
     /// <summary>

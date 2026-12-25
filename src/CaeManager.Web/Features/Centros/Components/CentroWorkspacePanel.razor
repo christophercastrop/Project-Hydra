@@ -2685,7 +2685,10 @@ else
             var resultado = await Mediator.Send(new EnviarReclamacionCommand(
                 _loteReclamacionCentro.ClienteId, documentoIds,
                 CentroId: EntidadId,
-                ContactoIdsSeleccionados: _contactosReclamacionCentro.ToList()));
+                ContactoIdsSeleccionados: _contactosReclamacionCentro.ToList())
+            {
+                PlazosConfirmados = CaeManager.Application.Reclamaciones.PlazoReclamado.DeSeleccion(_loteReclamacionCentro.Documentos, documentoIds)
+            });
 
             if (resultado.EsFallido)
             {

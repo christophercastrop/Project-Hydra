@@ -46,7 +46,10 @@ namespace CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionEmp
 public record ObtenerLoteReclamacionEmpresaQuery(
     Guid? EmpresaId = null, IReadOnlyList<Guid>? TipoDocumentoIds = null, bool IncluirPendientesSinFecha = false,
     IReadOnlyList<Guid>? EmpresaIds = null)
-    : IRequest<IReadOnlyList<LoteReclamacionEmpresaDto>>;
+    : IRequest<IReadOnlyList<LoteReclamacionEmpresaDto>>
+{
+    public Guid? CentroId { get; init; }
+}
 
 public class ObtenerLoteReclamacionEmpresaQueryValidator : AbstractValidator<ObtenerLoteReclamacionEmpresaQuery>
 {
@@ -64,7 +67,10 @@ public record LoteReclamacionEmpresaDto(
     IReadOnlyList<DocumentoReclamableDto> Documentos,
     Guid? UltimaReclamacionConversacionId = null,
     IReadOnlyList<DestinatarioAgendaDto>? Destinatarios = null,
-    IReadOnlyList<DocumentoPendienteDto>? PendientesSinFecha = null);
+    IReadOnlyList<DocumentoPendienteDto>? PendientesSinFecha = null)
+{
+    public IReadOnlyList<Guid>? CentrosParaPlazos { get; init; }
+}
 
 public class ObtenerLoteReclamacionEmpresaQueryHandler(
     IConfiguracionQueryContext configuracionContext,
@@ -99,8 +105,9 @@ public class ObtenerLoteReclamacionEmpresaQueryHandler(
         if (request.EmpresaIds is { } empresaIds)
             documentos = documentos.Where(d => d.EmpresaId != null && empresaIds.Contains(d.EmpresaId.Value));
 
+        IReadOnlyList<Guid>? centrosPedidos = request.CentroId is { } centroPedido ? [centroPedido] : null;
         var adelantos = await pendientesDeReclamacion.LeerAdelantosAsync(
-            null, documentos, hoy, null, cancellationToken);
+            null, documentos, hoy, centrosPedidos, cancellationToken);
         var filas = await (
             from documento in documentos.Reclamables(hoy, adelantos)
             join tipoDocumento in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipoDocumento.Id
@@ -195,7 +202,10 @@ public class ObtenerLoteReclamacionEmpresaQueryHandler(
                     x.Documentos,
                     ultima?.ConversacionId,
                     destinatariosPorEmpresa.GetValueOrDefault(x.Id, []),
-                    pendientesPorEmpresa.GetValueOrDefault(x.Id)?.Pendientes ?? []);
+                    pendientesPorEmpresa.GetValueOrDefault(x.Id)?.Pendientes ?? [])
+                {
+                    CentrosParaPlazos = centrosPedidos
+                };
             })
             .OrderByDescending(r => r.Documentos.Any(d => d.Estado == EstadoDocumento.Vencido))
             .ThenBy(r => r.RazonSocialEmpresa)

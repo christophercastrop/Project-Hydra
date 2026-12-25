@@ -112,6 +112,45 @@ public class EnviarReclamacionCommandHandlerTests
     private static DestinatarioAgendaDto Contacto(string nombre = "Ana Ruiz") =>
         new(Guid.NewGuid(), nombre, "ana@contratista.test", ["RLC"]);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_envio_requiere_revisar_de_nuevo_un_cambio_de_fecha_o_de_Centro(bool cambiaFecha)
+    {
+        var e = ConstruirEscenario();
+        var requisito = new TipoDocumentoCentro(e.TipoDocumento.Id, e.Centro.Id, periodicidadEspecialMeses: 6);
+        e.Entorno.TiposDocumento.ListaTiposDocumentoCentros.Add(requisito);
+        var documento = AgregarDocumento(e, Hoy.AddYears(1));
+        e.Entorno.Agenda.RespuestaResolverAsync = [Contacto()];
+        var handler = e.Entorno.CrearHandler();
+        var pedido = new EnviarReclamacionCommand(e.Cliente.Id, [documento.Id]);
+        var previa = (await handler.PrepararAsync(pedido, default)).Valor;
+        previa.Plazos.Should().ContainSingle().Which.Should().Be(
+            new PlazoReclamado(documento.Id, documento.FechaEmision.AddMonths(6), e.Centro.Id));
+
+        if (cambiaFecha)
+        {
+            requisito.Actualizar(true, 5, false, null, null, null);
+        }
+        else
+        {
+            var sur = new Centro(e.Cliente.Id, e.Centro.EmpresaId, "Centro Sur");
+            e.Entorno.Centros.ListaCentros.Add(sur);
+            e.Entorno.Asignaciones.ListaAsignaciones.Add(new Asignacion(e.Trabajador.Id, sur.Id, Hoy));
+            e.Entorno.TiposDocumento.ListaTiposDocumentoCentros.Clear();
+            e.Entorno.TiposDocumento.ListaTiposDocumentoCentros.Add(
+                new TipoDocumentoCentro(e.TipoDocumento.Id, sur.Id, periodicidadEspecialMeses: 6));
+        }
+
+        var resultado = await handler.Handle(pedido with { PlazosConfirmados = previa.Plazos }, default);
+        resultado.Error.Codigo.Should().Be("Reclamacion.PlazosDesactualizados");
+        e.Entorno.RegistroEnvio.VecesLlamado.Should().Be(0);
+
+        var actual = (await handler.PrepararAsync(pedido, default)).Valor;
+        (await handler.Handle(pedido with { PlazosConfirmados = actual.Plazos }, default)).EsExitoso.Should().BeTrue();
+        e.Entorno.RegistroEnvio.UltimosPlazos.Should().Equal(actual.Plazos);
+    }
+
     [Fact]
     public async Task Cada_Cliente_empresarial_recibe_solo_el_nombre_y_el_plazo_de_su_Centro()
     {

@@ -68,6 +68,7 @@ public partial class Alertas : CaeManager.Web.Components.PaginaInteractiva
         IReadOnlyList<Guid> ContactoIds,
         IReadOnlyList<string> NombresContactos,
         string ClaveLote,
+        IReadOnlyList<PlazoReclamado> Plazos,
         DestinoEmpresaEmpleadoraDto? EmpresaEmpleadora = null);
 
     [Inject] private NavigationManager NavigationManager { get; set; } = default!;
@@ -441,7 +442,8 @@ public partial class Alertas : CaeManager.Web.Components.PaginaInteractiva
             .ToList();
 
         _envioPendiente = new EnvioPendiente(
-            lote.TitularId, lote.TitularNombre, lote.Ambito, documentoIds, contactoIds, nombres, lote.Clave, lote.EmpresaEmpleadora);
+            lote.TitularId, lote.TitularNombre, lote.Ambito, documentoIds, contactoIds, nombres, lote.Clave,
+            PlazoReclamado.DeSeleccion(lote.Documentos, documentoIds), lote.EmpresaEmpleadora);
     }
 
     private string MensajeConfirmacionEnvio => _envioPendiente is not { } envio
@@ -471,12 +473,12 @@ public partial class Alertas : CaeManager.Web.Components.PaginaInteractiva
             // Trabajador de Empresa va a su Empresa empleadora y no al Cliente.
             var resultado = envio.EmpresaEmpleadora is { } destino
                 ? await Mediator.Send(new EnviarReclamacionEmpresaEmpleadoraCommand(
-                    envio.TitularId, destino.DelegacionEmpresaId, envio.DocumentoIds, ContactoIdsSeleccionados: envio.ContactoIds))
+                    envio.TitularId, destino.DelegacionEmpresaId, envio.DocumentoIds, ContactoIdsSeleccionados: envio.ContactoIds) { PlazosConfirmados = envio.Plazos })
                 : envio.Ambito == AmbitoAplicacion.Empresa
                     ? await Mediator.Send(new EnviarReclamacionEmpresaCommand(
-                        envio.TitularId, envio.DocumentoIds, ContactoIdsSeleccionados: envio.ContactoIds))
+                        envio.TitularId, envio.DocumentoIds, ContactoIdsSeleccionados: envio.ContactoIds) { PlazosConfirmados = envio.Plazos })
                     : await Mediator.Send(new EnviarReclamacionCommand(
-                        envio.TitularId, envio.DocumentoIds, CentroId: null, ContactoIdsSeleccionados: envio.ContactoIds));
+                        envio.TitularId, envio.DocumentoIds, CentroId: null, ContactoIdsSeleccionados: envio.ContactoIds) { PlazosConfirmados = envio.Plazos });
             if (resultado.EsFallido)
             {
                 ToastService.MostrarError(resultado.Error);

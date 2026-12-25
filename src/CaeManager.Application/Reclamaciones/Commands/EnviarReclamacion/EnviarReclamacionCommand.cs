@@ -73,6 +73,7 @@ public record EnviarReclamacionCommand(
 {
     /// <summary>Centros elegidos para los plazos del Trabajador. Se intersectan con los visibles al enviar.</summary>
     public IReadOnlyList<Guid>? CentrosParaPlazos { get; init; }
+    public IReadOnlyList<PlazoReclamado>? PlazosConfirmados { get; init; }
 }
 
 public class EnviarReclamacionCommandHandler(
@@ -97,7 +98,7 @@ public class EnviarReclamacionCommandHandler(
         var p = preparada.Valor;
         var envio = await registroEnvio.EnviarYRegistrarAsync(
             new TitularReclamacion(p.TitularId, p.TitularRazonSocial, AmbitoAplicacion.Cliente),
-            p.DocumentoIds, p.CorreosParaEnviar, p.Asunto, p.CuerpoHtml, cancellationToken, p.DocumentosQueFaltan, p.EnCopia);
+            p.DocumentoIds, p.CorreosParaEnviar, p.Asunto, p.CuerpoHtml, cancellationToken, p.DocumentosQueFaltan, p.EnCopia, p.Plazos);
 
         return envio.EsFallido
             ? Result.Fallo<EnvioReclamacionResultado>(envio.Error)
@@ -186,6 +187,7 @@ public class EnviarReclamacionCommandHandler(
                     f.TrabajadorNombre,
                     f.TipoDocumentoId,
                     TipoDocumentoNombre = VentanaReclamacion.RotuloDocumento(f.TipoDocumentoNombre, centro),
+                    CentroId = centro?.CentroId,
                     FechaVencimiento = centro?.Fecha ?? f.FechaVencimiento
                 };
             })
@@ -264,9 +266,12 @@ public class EnviarReclamacionCommandHandler(
         var cuerpoHtml = ConstruirCuerpoHtml(
             cliente.RazonSocial, filas.Select(f => (f.TrabajadorNombre, f.TipoDocumentoNombre, f.FechaVencimiento!.Value)), pendientes.Valor);
 
-        return Result.Exito(new ReclamacionPreparada(
+        return new ReclamacionPreparada(
             request.ClienteId, cliente.RazonSocial, documentoIds, destinatarios,
-            [.. resueltos.GroupBy(d => d.Email).Select(g => g.First())], asunto, cuerpoHtml, pendientes.Valor, extra.Valor));
+            [.. resueltos.GroupBy(d => d.Email).Select(g => g.First())], asunto, cuerpoHtml, pendientes.Valor, extra.Valor)
+        {
+            Plazos = [.. filas.Select(f => new PlazoReclamado(f.DocumentoId, f.FechaVencimiento!.Value, f.CentroId))]
+        }.ValidarPlazos(request.PlazosConfirmados);
     }
 
     /// <summary>Asunto del correo. Público para que la vista previa de la pestaña Reclamaciones muestre exactamente el que se enviará, sin copiarlo.</summary>

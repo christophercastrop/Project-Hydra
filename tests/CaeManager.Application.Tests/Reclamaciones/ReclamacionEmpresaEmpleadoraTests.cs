@@ -219,6 +219,29 @@ public class ReclamacionEmpresaEmpleadoraTests
     }
 
     [Fact]
+    public async Task Un_plazo_en_un_solo_Centro_da_una_unica_renovacion_a_la_Empresa_empleadora()
+    {
+        var otro = new Empresa("Empresa Oeste");
+        var oeste = new Centro(otro.Id, _contratista.Id, "Planta Oeste");
+        _empresas.ListaEmpresas.Add(otro);
+        _centros.ListaCentros.Add(oeste);
+        _asignaciones.ListaAsignaciones.Add(new Asignacion(_anaSevilla.Id, oeste.Id, Hoy));
+        _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(_tipo.Id, oeste.Id, periodicidadEspecialMeses: 4));
+        var documento = Documento.DeTrabajador(_anaSevilla.Id, _tipo.Id, Hoy.AddYears(-1), VigenciaDocumento.SinConfirmar);
+        _documentos.ListaDocumentos.Add(documento);
+
+        var lotes = await LoteDeTrabajador().Handle(new(TrabajadorId: _anaSevilla.Id, IncluirPendientesSinFecha: true), default);
+        lotes.Single(l => l.ClienteId == _cliente.Id).PendientesSinFecha.Should().ContainSingle(p => p.DocumentoId == documento.Id);
+        lotes.Single(l => l.ClienteId == otro.Id).Documentos.Should().ContainSingle(d => d.DocumentoId == documento.Id);
+
+        var lote = (await Servicio().ReagruparAsync(lotes, default)).LotesEmpresaEmpleadora.Should().ContainSingle().Which;
+        var renovacion = lote.Documentos.Should().ContainSingle().Which;
+        renovacion.DocumentoId.Should().Be(documento.Id);
+        renovacion.Centro!.CentroId.Should().Be(oeste.Id);
+        lote.PendientesSinFecha.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task La_Empresa_empleadora_recibe_una_renovacion_por_el_primer_plazo_y_el_Centro_que_lo_fija()
     {
         var otro = new Empresa("Empresa Oeste");

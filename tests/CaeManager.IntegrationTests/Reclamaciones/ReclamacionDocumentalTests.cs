@@ -442,7 +442,8 @@ public class ReclamacionDocumentalTests : IAsyncLifetime
         await using (var contexto = CrearContexto())
         {
             var huella = EnvioReclamacion.CalcularHuella(
-                _clienteId, AmbitoAplicacion.Cliente, false, [documentoId], [], ["agenda@cliente.test"], []);
+                _clienteId, AmbitoAplicacion.Cliente, false, [documentoId], [], ["agenda@cliente.test"], [],
+                [(documentoId, DiaDeNegocio.Hoy().AddMonths(1), null)]);
             var pendiente = EnvioReclamacion.Iniciar(usuarioId, huella, DateTime.UtcNow.AddMinutes(-5));
             pendiente.RegistrarEntrega("agenda@cliente.test", enCopia: false);
             contexto.EnviosReclamacion.Add(pendiente);

@@ -129,9 +129,7 @@ public class SemanaPorEmpresaTests
         _trabajadores.ListaTrabajadores.Add(trabajador);
         var propio = Documento(empresa.Id, Lunes);
         var deTrabajador = Documento(trabajador.Id, Lunes, true);
-        var centro = new Centro(Guid.NewGuid(), empresa.Id, "Planta Norte");
-        _centros.ListaCentros.Add(centro);
-        _asignaciones.ListaAsignaciones.Add(new Asignacion(trabajador.Id, centro.Id, Lunes));
+        AsignarAlCentro(trabajador, empresa);
 
         var fila = (await Handler().Handle(new(Lunes), default)).Single();
 
@@ -157,6 +155,7 @@ public class SemanaPorEmpresaTests
         var trabajador = Trabajador.DeSubcontrata(empresa.Id, "Ana", "Gil", "77189989B");
         _trabajadores.ListaTrabajadores.Add(trabajador);
         var documento = Documento(trabajador.Id, Lunes, true);
+        AsignarAlCentro(trabajador, empresa);
 
         var fila = (await Handler().Handle(new(Lunes), default)).Single();
 
@@ -172,7 +171,10 @@ public class SemanaPorEmpresaTests
         _trabajadores.ListaTrabajadores.Add(trabajador);
         var documento = Documento(trabajador.Id, Lunes, true);
 
-        var fila = (await Handler(new(tieneAccesoTotal: false, empresaIdsVisibles: [empresa.Id], trabajadorIdsVisibles: [trabajador.Id], empresaIdsParaGestion: []))
+        var centro = AsignarAlCentro(trabajador, empresa);
+        var fila = (await Handler(new(tieneAccesoTotal: false, empresaIdsVisibles: [empresa.Id],
+            trabajadorIdsVisibles: [trabajador.Id], centroIdsVisibles: [centro.Id],
+            clienteIdsVisibles: [centro.ClienteId], empresaIdsParaGestion: []))
             .Handle(new(Lunes), default)).Single();
 
         fila.Documentos.Single(d => d.DocumentoId == documento.Id).Reclamable.Should().BeFalse();
@@ -339,6 +341,14 @@ public class SemanaPorEmpresaTests
             trabajador.Id, TipoNuevo(AmbitoAplicacion.Trabajador).Id, emision, vigencia);
         _documentos.ListaDocumentos.Add(documento);
         return (trabajador, documento);
+    }
+
+    private Centro AsignarAlCentro(Trabajador trabajador, Empresa empresa)
+    {
+        var centro = new Centro(Guid.NewGuid(), empresa.Id, "Planta Norte");
+        _centros.ListaCentros.Add(centro);
+        _asignaciones.ListaAsignaciones.Add(new Asignacion(trabajador.Id, centro.Id, Lunes));
+        return centro;
     }
 
     private Centro CentroQueExige(Documento documento, Trabajador? trabajador, string nombre, int meses, Guid? empresaId = null)
