@@ -13,7 +13,8 @@ namespace CaeManager.Infrastructure.HerramientasPdf;
 /// Es estricto a propósito, porque su «sí» significa «lo he leído todo». Dice que no en cuanto encuentra algo que no
 /// entiende, algo que dos lectores podrían entender de dos maneras (un flujo de objetos cuya longitud no cuadra, con otro filtro
 /// que una sola pasada de Flate o con parámetros), o el principio de un objeto donde no debería haberlo: dentro de una cadena, un
-/// comentario o los datos de un flujo, que es donde una tabla fabricada podría apuntar.
+/// comentario o los datos de un flujo, que es donde una tabla fabricada podría apuntar. Los lectores tampoco coinciden en qué
+/// es un blanco: pdfium, el de Chrome y Edge, cuenta como tales los bytes 0x80 y 0xFF, y ahí termina un nombre.
 /// </para>
 /// </summary>
 internal sealed class LectorObjetosPdf
@@ -51,6 +52,8 @@ internal sealed class LectorObjetosPdf
     private int _posicion;
     private int _objetos;
     private long _descomprimidos;
+    private bool _cifrado;
+    private bool _conFlujosDeObjetos;
 
     private LectorObjetosPdf(byte[] datos, Action<object> alLeer, int maximoObjetos, long maximoBytes)
     {
@@ -119,8 +122,12 @@ internal sealed class LectorObjetosPdf
                 !enteros.TryGetValue(l.Numero, out var valores) || valores.Exists(valor => !Cuadra(valor, l.Longitud))))
             throw new NoSeEntiendeException();
 
-        ComprobarQueNoHayOtros("obj"u8, iniciosDeObjeto, soloTrasNumeroOBlanco: true);
-        ComprobarQueNoHayOtros("trailer"u8, iniciosDeTabla, soloTrasNumeroOBlanco: false);
+        // En un PDF cifrado, lo que otro lector ve en un flujo de objetos no es lo que hay escrito en él.
+        if (_cifrado && _conFlujosDeObjetos)
+            throw new NoSeEntiendeException();
+
+        if (HayOtra("obj"u8, iniciosDeObjeto, PuedeSeguirAUnNumero) || HayOtra("trailer"u8, iniciosDeTabla, _ => true))
+            throw new NoSeEntiendeException();
     }
 
     private void LeerObjeto(int numero, Dictionary<int, List<long>> enteros, List<(int, long)> longitudesPorComprobar)
@@ -167,6 +174,7 @@ internal sealed class LectorObjetosPdf
         // No se exige /Type: hay lectores que no lo miran.
         if (!diccionario.Tiene("/First") && !diccionario.De("/Type").Any(tipo => tipo is Nombre { Valor: "/ObjStm" }))
             return;
+        _conFlujosDeObjetos = true;
 
         switch (Unico(diccionario, "/Length"))
         {
@@ -329,7 +337,7 @@ internal sealed class LectorObjetosPdf
         }
     }
 
-    private static Diccionario ADiccionario(List<object> elementos)
+    private Diccionario ADiccionario(List<object> elementos)
     {
         if (elementos.Count % 2 != 0)
             throw new NoSeEntiendeException();
@@ -337,20 +345,31 @@ internal sealed class LectorObjetosPdf
         var pares = new List<KeyValuePair<string, object>>(elementos.Count / 2);
         for (var i = 0; i < elementos.Count; i += 2)
             pares.Add(new((elementos[i] as Nombre ?? throw new NoSeEntiendeException()).Valor, elementos[i + 1]));
+        _cifrado |= pares.Exists(par => par.Key == "/Encrypt");
         return new Diccionario(pares);
     }
 
-    /// <summary>Con la barra, y con los caracteres codificados ya traducidos: <c>/Java#53cript</c> es <c>/JavaScript</c>.</summary>
+    /// <summary>
+    /// Con la barra, y con los caracteres codificados ya traducidos: <c>/Java#53cript</c> es <c>/JavaScript</c>. No se admite
+    /// lo que otro lector podría cortar o traducir de otra manera: un «#» sin sus dos cifras, un blanco que solo lo es para
+    /// algunos o un carácter de control.
+    /// </summary>
     private string LeerNombre()
     {
         var nombre = new StringBuilder("/");
         for (_posicion++; _posicion < _datos.Length && !EsBlanco(_datos[_posicion]) && !EsDelimitador(_datos[_posicion]); _posicion++)
         {
-            if (_datos[_posicion] == '#' && _posicion + 2 < _datos.Length
-                && char.IsAsciiHexDigit((char)_datos[_posicion + 1]) && char.IsAsciiHexDigit((char)_datos[_posicion + 2]))
+            if (_datos[_posicion] == '#')
             {
+                if (_posicion + 2 >= _datos.Length
+                    || !char.IsAsciiHexDigit((char)_datos[_posicion + 1]) || !char.IsAsciiHexDigit((char)_datos[_posicion + 2]))
+                    throw new NoSeEntiendeException();
                 nombre.Append((char)((Hexadecimal(_datos[_posicion + 1]) << 4) | Hexadecimal(_datos[_posicion + 2])));
                 _posicion += 2;
+            }
+            else if (_datos[_posicion] < ' ' || EsBlancoParaAlguno(_datos[_posicion]))
+            {
+                throw new NoSeEntiendeException();
             }
             else
             {
@@ -488,21 +507,37 @@ internal sealed class LectorObjetosPdf
         }
     }
 
-    private void ComprobarQueNoHayOtros(ReadOnlySpan<byte> palabra, HashSet<int> conocidos, bool soloTrasNumeroOBlanco)
+    /// <summary>Si la palabra aparece, donde <paramref name="cuenta"/> diga que importa, en un sitio que no se ha leído como tal.</summary>
+    private bool HayOtra(ReadOnlySpan<byte> palabra, HashSet<int> conocidas, Func<int, bool> cuenta)
     {
         for (var desde = 0; ;)
         {
             var relativo = _datos.AsSpan(desde).IndexOf(palabra);
             if (relativo < 0)
-                return;
+                return false;
             var posicion = desde + relativo;
             desde = posicion + palabra.Length;
-            if (conocidos.Contains(posicion))
-                continue;
-            if (!soloTrasNumeroOBlanco
-                || (posicion > 0 && (EsBlanco(_datos[posicion - 1]) || _datos[posicion - 1] is (>= (byte)'0' and <= (byte)'9') or (byte)'.' or (byte)'-' or (byte)'+')))
-                throw new NoSeEntiendeException();
+            if (!conocidas.Contains(posicion) && cuenta(posicion))
+                return true;
         }
+    }
+
+    /// <summary>
+    /// Si lo que hay antes puede ser «N G», con los blancos y los números que admita cualquier lector. Tras un salto de línea
+    /// también, porque lo anterior puede ser un comentario. No basta un blanco o una cifra sueltos: en los datos de una imagen
+    /// grande salen por azar.
+    /// </summary>
+    private bool PuedeSeguirAUnNumero(int posicion)
+    {
+        var i = posicion - 1;
+        for (; i >= 0 && EsBlancoParaAlguno(_datos[i]); i--)
+            if (_datos[i] is (byte)'\r' or (byte)'\n')
+                return true;
+
+        var finDelNumero = i;
+        while (i >= 0 && (char.IsAsciiDigit((char)_datos[i]) || _datos[i] is (byte)'.' or (byte)'-' or (byte)'+'))
+            i--;
+        return i < finDelNumero && i >= 0 && EsBlancoParaAlguno(_datos[i]);
     }
 
     private void ContarObjeto()
@@ -522,6 +557,9 @@ internal sealed class LectorObjetosPdf
     private static int Hexadecimal(byte cifra) => char.IsAsciiDigit((char)cifra) ? cifra - '0' : (cifra | 0x20) - 'a' + 10;
 
     private static bool EsBlanco(byte valor) => valor is 0 or 9 or 10 or 12 or 13 or 32;
+
+    /// <summary>Además de los de la norma, los que cuentan como tales pdfium (0x80 y 0xFF) y pdf.js al reconstruir (0x0B y 0xA0).</summary>
+    private static bool EsBlancoParaAlguno(byte valor) => EsBlanco(valor) || valor is 0x0B or 0x80 or 0xA0 or 0xFF;
 
     private static bool EsDelimitador(byte valor) =>
         valor is (byte)'(' or (byte)')' or (byte)'<' or (byte)'>' or (byte)'[' or (byte)']' or (byte)'{' or (byte)'}' or (byte)'/' or (byte)'%';

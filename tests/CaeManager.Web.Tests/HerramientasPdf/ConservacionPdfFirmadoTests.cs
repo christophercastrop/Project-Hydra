@@ -163,6 +163,34 @@ public sealed class ConservacionPdfFirmadoTests
             .Should().Be(SeReescribe);
 
     [Fact]
+    public void Un_flujo_de_objetos_lo_es_aunque_no_lo_diga()
+    {
+        string Sin(string contenido) => FlujoDeObjetos(contenido).Replace("/Type /ObjStm", "");
+
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: Sin("91 0 << /Titulo (Nada) >>"))).Should().Be(SeConserva, "control");
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: Sin("91 0 << /JS (x) >>"))).Should().Be(SeReescribe);
+    }
+
+    [Fact]
+    public void Un_flujo_de_objetos_en_un_PDF_cifrado_no_se_da_por_leido()
+    {
+        const string flujo = "90 0 obj\n<< /Type /ObjStm /N 1 /First 5 /Length 11 >>\nstream\n91 0 (Nada)\nendstream\nendobj\n";
+
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: flujo)).Should().Be(SeConserva, "control");
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: "92 0 obj\n<< /Encrypt 93 0 R >>\nendobj\n")).Should().Be(SeConserva, "control");
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: "92 0 obj\n<< /Encrypt 93 0 R >>\nendobj\n" + flujo)).Should().Be(SeReescribe);
+    }
+
+    [Fact]
+    public void Las_letras_obj_en_los_datos_de_una_imagen_no_impiden_conservarlo()
+    {
+        const string datos = "\u0001obj x7obj\u009A obj";
+
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: $"90 0 obj\n<< /Length {datos.Length} >>\nstream\n{datos}\nendstream\nendobj\n"))
+            .Should().Be(SeConserva);
+    }
+
+    [Fact]
     public void La_longitud_de_un_flujo_de_objetos_puede_estar_en_otro_objeto()
     {
         var flujo = FlujoDeObjetos("91 0 << /Titulo (Nada) >>");
@@ -186,6 +214,15 @@ public sealed class ConservacionPdfFirmadoTests
     [Theory]
     [InlineData("90 0 obj\n<< /Titulo (91 0 obj << /JS 1 >> endobj) >>\nendobj\n")]
     [InlineData("90 0 obj\n<< /Titulo (91 0 %\nobj << /JS 1 >> endobj) >>\nendobj\n")]
+    [InlineData("90 0 obj\n<< /Titulo (91 0obj << /JS 1 >> endobj) >>\nendobj\n")]
+    [InlineData("90 0 obj\n<< /Titulo (91 0.obj << /JS 1 >> endobj) >>\nendobj\n")]
+    [InlineData("90 0 obj\n<< /Titulo (91 0\u00FFobj << /JS 1 >> endobj) >>\nendobj\n")]
+    [InlineData("90 0 obj\n<< /Titulo (91\u00800 obj << /JS 1 >> endobj) >>\nendobj\n")]
+    [InlineData("90 0 obj\n<< /S /JavaScript\u00FF /JS\u00FF (x) >>\nendobj\n")]
+    [InlineData("90 0 obj\n<< /JS\u0080 (x) >>\nendobj\n")]
+    [InlineData("90 0 obj\n<< /JS\u000B (x) >>\nendobj\n")]
+    [InlineData("90 0 obj\n<< /S /JavaScri#7Zt >>\nendobj\n")]
+    [InlineData("90 0 obj\n<< /Titulo /Nada# >>\nendobj\n")]
     [InlineData("% 91 0 obj << /JS 1 >> endobj\n")]
     [InlineData("90 0 obj\n<< /Length 32 >>\nstream\n91 0 obj << /JS 1 >> endobj     \nendstream\nendobj\n")]
     [InlineData("90 0 obj\n(trailer << /Root << >> >>)\nendobj\n")]
