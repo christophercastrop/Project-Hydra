@@ -598,6 +598,26 @@ public class DocumentAIRouterServiceTests
         repetida.Valor.PaginasSinLeer.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(3)]
+    [InlineData(8)]
+    public async Task Una_pagina_digital_que_no_da_texto_consta_como_sin_leer(int paginas)
+    {
+        var proveedor = new ProveedorIaFalso(
+            "anthropic", CapacidadesProveedorIa.ExtraccionEstructurada,
+            resultadoEstructurado: Result.Exito(new ExtraccionEstructuradaDto("Nómina", new Dictionary<string, string?>(), 88, "Nota del modelo.")));
+        var textos = Enumerable.Range(1, paginas).Select(i => i == 2 ? " " : $"texto p{i}").ToArray();
+        var (router, _, _, _) = CrearRouterConDependencias(
+            Clasificacion(TipoContenidoDocumento.Digital, Enumerable.Repeat(true, paginas).ToArray()),
+            Result.Exito<IReadOnlyList<string>>(textos), proveedor);
+
+        var resultado = await router.ProcesarAsync([1, 2, 3], "nomina.pdf", "Nómina");
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.PaginasSinLeer.Should().BeGreaterThanOrEqualTo(1);
+        resultado.Valor.NotasValidacion.Should().Contain("en blanco o ilegibles: 2.");
+    }
+
     [Fact]
     public async Task Si_falla_la_ampliacion_tras_unas_primeras_paginas_en_blanco_se_devuelve_ese_fallo_y_consta_lo_pagado()
     {

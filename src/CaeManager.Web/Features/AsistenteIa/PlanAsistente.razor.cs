@@ -37,13 +37,15 @@ public partial class PlanAsistente
 
     /// <summary>
     /// Confirmar recibe el foco al aparecer un plan confirmable (marco-talveg.js): Enter lo confirma.
-    /// Solo la primera vez que aparece (<see cref="VistaPlanAsistente.FocoDado"/>), nunca al volver a montarlo, y
-    /// solo si el foco está dentro de Vega o en ninguna parte (vega.js).
+    /// Solo si es confirmable la primera vez que se pinta (<see cref="VistaPlanAsistente.FocoDado"/>): ni al volver a
+    /// montarlo ni cuando lo completa la persona, que puede estar escribiendo y pulsaría el botón sin querer. Y solo si
+    /// el foco está dentro de Vega o en ninguna parte (vega.js).
     /// </summary>
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (Vista.FocoDado || !Vista.PuedeConfirmar || Vista.Estado != EstadoVistaPlan.Propuesto) return;
+        if (Vista.FocoDado || Vista.Estado != EstadoVistaPlan.Propuesto) return;
         Vista.FocoDado = true;
+        if (!Vista.PuedeConfirmar) return;
         try
         {
             await using var modulo = await JsRuntime.InvokeAsync<IJSObjectReference>("import", "./js/vega.js");

@@ -79,6 +79,32 @@ public class PlanAsistenteEditableTests : BunitContext
             .GetAttribute("value").Should().Be(TenantB.TenantId.ToString());
     }
 
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public void Confirmar_solo_recibe_el_foco_si_el_plan_es_confirmable_cuando_aparece(bool alAparecer, int focos)
+    {
+        var modulo = JSInterop.SetupModule("./js/vega.js");
+        modulo.Mode = JSRuntimeMode.Loose;
+        var version = Guid.NewGuid();
+        var vista = new VistaPlanAsistente
+        {
+            TextoOrden = "Da de alta un Centro",
+            Plan = new PlanPropuestoDto(SituacionPlan.Propuesto, CatalogoOrdenesAsistente.AltaCentro, 90, [],
+                new TenantDestinoDto(SituacionTenantDestino.Unico, TenantA, [], "El Tenant abierto."), Ejecutable: true, Limitacion: null),
+            TareaId = Guid.NewGuid(),
+            Version = alAparecer ? version : null,
+            Cartera = [TenantA],
+        };
+        var cut = Render<PlanAsistente>(p => p.Add(x => x.Vista, vista));
+
+        vista.Version = version;
+        cut.Render();
+
+        vista.PuedeConfirmar.Should().BeTrue("si no, la prueba no distingue los dos casos");
+        modulo.Invocations["enfocarSiEstaLibre"].Should().HaveCount(focos);
+    }
+
     [Fact]
     public void El_tope_de_un_texto_del_plan_es_el_de_ese_dato()
     {

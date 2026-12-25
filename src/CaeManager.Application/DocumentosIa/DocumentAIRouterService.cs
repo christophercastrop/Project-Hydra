@@ -738,17 +738,21 @@ public class DocumentAIRouterService(
         var partes = Enumerable.Range(0, clasificacion.TotalPaginas)
             .Select(i => clasificacion.PaginasConTextoDigital[i]
                 ? textoPorPagina.Valor[i]
-                : textosPorIndicePagina[i]);
+                : textosPorIndicePagina[i])
+            .ToList();
 
         return Result.Exito(new TextoExtraidoDto(string.Join("\n\n", partes), null, costeOcr, proveedorOcr.Codigo,
-            PaginasSinTexto: SinTextoEn(textosPorIndicePagina)));
+            PaginasSinTexto: SinTextoEn(partes.Select((texto, indice) => KeyValuePair.Create(indice, texto)))));
     }
 
     /// <summary>Por debajo del umbral, se manda el documento completo — localizar páginas solo compensa en documentos grandes (§ 4.3).</summary>
     private TextoExtraidoDto ConstruirTextoDigital(IReadOnlyList<string> paginas)
     {
+        // Una página «digital» puede no dar texto (una imagen con un operador de texto vacío): tampoco se ha leído.
+        var sinTexto = SinTextoEn(paginas.Select((pagina, indice) => KeyValuePair.Create(indice, pagina)));
+
         if (paginas.Count <= UmbralPaginasParaLocalizar)
-            return new TextoExtraidoDto(string.Join("\n\n", paginas), null);
+            return new TextoExtraidoDto(string.Join("\n\n", paginas), null, PaginasSinTexto: sinTexto);
 
         var indicesRelevantes = localizadorPaginas.Localizar(paginas);
         var texto = string.Join("\n\n", indicesRelevantes.Select(indice => paginas[indice]));
@@ -756,7 +760,7 @@ public class DocumentAIRouterService(
 
         // El contraste determinista mira todas las páginas, no solo las que se
         // envían: un «no apto» en una página descartada no puede pasar sin verse.
-        return new TextoExtraidoDto(texto, nota, TextoCompleto: string.Join("\n\n", paginas));
+        return new TextoExtraidoDto(texto, nota, TextoCompleto: string.Join("\n\n", paginas), PaginasSinTexto: sinTexto);
     }
 
     /// <summary>

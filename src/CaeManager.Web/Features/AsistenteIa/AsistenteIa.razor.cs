@@ -840,6 +840,7 @@ public partial class AsistenteIa : IDisposable
         if (_enviando || vista.Estado != EstadoVistaPlan.Confirmado) return;
 
         _enviando = true;
+        vista.OlvidarAvisoDeCambio();
         try
         {
             await EjecutarPlanAsync(vista);
@@ -855,6 +856,7 @@ public partial class AsistenteIa : IDisposable
         if (_enviando || vista.TareaId is null || TenantEfectivoCambiado()) return;
 
         _enviando = true;
+        vista.OlvidarAvisoDeCambio();
         try
         {
             var resultado = await Mediator.Send(new DescartarTareaAsistenteCommand(vista.TareaId.Value));
