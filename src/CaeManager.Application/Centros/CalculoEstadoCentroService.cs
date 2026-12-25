@@ -247,6 +247,13 @@ public class CalculoEstadoCentroService(
     /// trabajar — no para describir el archivo documental.
     ///
     /// <para>
+    /// Solo cuenta lo que el Centro exige hoy (decisión del 2026-12-25): la misma aplicabilidad que el rechazo
+    /// (<see cref="ResolucionTipoDocumentoCentro.Aplica"/>), más lo que pide a ese Trabajador un evento futuro o vigente
+    /// del Centro. La acreditación de un tipo que el Centro dejó de exigir sigue en la Bandeja como trabajo, pero no
+    /// bloquea.
+    /// </para>
+    ///
+    /// <para>
     /// Solo cuentan las vigencias <b>vencidas</b>, nunca las que están sin
     /// confirmar. Meter «no lo sé» en rojo pondría en rojo todos los Centros a
     /// la vez el día que se despliegue esto, porque las acreditaciones que ya
@@ -304,9 +311,27 @@ public class CalculoEstadoCentroService(
                 documento.TipoDocumentoId,
                 documento.TrabajadorId,
                 TipoDocumentoNombre = tipoDocumento.Nombre,
+                CuentaParaCumplimiento = tipoDocumento.Requerido == RequisitoDocumental.Si,
+                tipoDocumento.TiposContratacionDeSerie,
                 FechaVencimientoEnPlataforma = acreditacion.FechaVencimientoEnPlataforma!.Value
             })
             .ToListAsync(cancellationToken);
+
+        if (vencidasEnPlataforma.Count == 0) return;
+
+        var tipoIds = vencidasEnPlataforma.Select(v => v.TipoDocumentoId).Distinct().ToList();
+        var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
+            .Where(tc => tipoIds.Contains(tc.TipoDocumentoId) && centroIds.Contains(tc.CentroId))
+            .ToListAsync(cancellationToken))
+            .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));
+        var idsDeTrabajadores = vencidasEnPlataforma.Where(v => v.TrabajadorId is not null).Select(v => v.TrabajadorId!.Value).Distinct().ToList();
+        var tipoContratacionPorTrabajador = await trabajadoresContext.Trabajadores
+            .Where(t => idsDeTrabajadores.Contains(t.Id))
+            .Select(t => new { t.Id, t.TipoContratacion })
+            .ToDictionaryAsync(t => t.Id, t => t.TipoContratacion, cancellationToken);
+        var pedidosPorEvento = (await RequisitosDeEventosAsync(centroIds.ToList(), hoy, cancellationToken))
+            .Select(r => (r.CentroId, r.TrabajadorId, r.TipoDocumentoId))
+            .ToHashSet();
 
         foreach (var fila in vencidasEnPlataforma)
         {
@@ -315,6 +340,15 @@ public class CalculoEstadoCentroService(
             if (fila.TrabajadorId is { } trabajadorId
                 && !(trabajadoresPorCentro.TryGetValue(fila.CentroId, out var asignados)
                      && asignados.Contains(trabajadorId)))
+                continue;
+
+            var exigido = fila.TrabajadorId is { } titular && tipoContratacionPorTrabajador.TryGetValue(titular, out var contratacion)
+                ? pedidosPorEvento.Contains((fila.CentroId, titular, fila.TipoDocumentoId))
+                  || ResolucionTipoDocumentoCentro.Aplica(
+                      filasPorPar, fila.TipoDocumentoId, fila.CentroId, fila.CuentaParaCumplimiento,
+                      fila.TiposContratacionDeSerie, contratacion)
+                : ResolucionTipoDocumentoCentro.Aplica(filasPorPar, fila.TipoDocumentoId, fila.CentroId, fila.CuentaParaCumplimiento);
+            if (!exigido)
                 continue;
 
             causas.Add(new CausaEstadoCentro(

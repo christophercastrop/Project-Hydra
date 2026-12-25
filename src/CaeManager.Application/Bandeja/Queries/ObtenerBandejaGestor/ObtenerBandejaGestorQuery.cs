@@ -308,12 +308,13 @@ public class ObtenerBandejaGestorQueryHandler(
                 .Select(d => (proveedor, cliente, d))))
             .ToList();
         items.AddRange(requisitos.Select(rq => new ItemBandejaDto(
-            Id: IdDeFilaDeCola.Requisito(rq.CentroId, rq.TrabajadorId, rq.TipoDocumentoId),
+            Id: IdDeFilaDeCola.Requisito(rq.CentroId, rq.TrabajadorId, rq.EmpresaId, rq.TipoDocumentoId),
             Tipo: TipoItemBandeja.RequisitoPendiente,
             // Un requisito de Empresa bloquea al Trabajador por un documento que NO es suyo: el título lo dice
             // (R2), para que nadie le pida al Trabajador lo que tiene que aportar su Empresa.
             Titulo: rq.Ambito == AmbitoAplicacion.Empresa
-                ? $"{rq.TipoDocumentoNombre} (Empresa {rq.EmpresaNombre ?? "sin nombre"}) — {rq.TrabajadorNombre}"
+                ? $"{rq.TipoDocumentoNombre} (Empresa {rq.EmpresaNombre ?? "sin nombre"})"
+                  + (rq.TrabajadorNombre is null ? string.Empty : $" — {rq.TrabajadorNombre}")
                 : $"{rq.TipoDocumentoNombre} — {rq.TrabajadorNombre}",
             Subtitulo: rq.CentroNombre,
             Fecha: null,
