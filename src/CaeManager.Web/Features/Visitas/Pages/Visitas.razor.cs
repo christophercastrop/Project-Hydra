@@ -1079,8 +1079,8 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
     /// <summary>
     /// «Comprobación previa» del mockup, derivada solo de lo que ya trae
     /// <see cref="ObtenerDocumentacionVisitaQuery"/>: un trabajador tiene algo
-    /// pendiente cuando su sección no está en regla
-    /// (<see cref="DocumentacionExigidaEnVisita.EnRegla"/>, la misma regla que la
+    /// pendiente cuando no está listo hasta el último día de la Visita
+    /// (<see cref="DocumentacionExigidaEnVisita.EstaListo"/>, la misma regla que la
     /// fila del listado). No dice
     /// «no puede entrar»: la pantalla no sabe qué decide el control de acceso
     /// del centro, solo el estado de los documentos.
@@ -1091,7 +1091,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
         if (total == 0)
             return null;
 
-        var pendientes = total - documentacion.Trabajadores.Count(t => DocumentacionExigidaEnVisita.EnRegla(t.Documentacion));
+        var pendientes = total - documentacion.Trabajadores.Count(t => DocumentacionExigidaEnVisita.EstaListo(t.Documentacion));
 
         if (pendientes == 0)
             return total == 1

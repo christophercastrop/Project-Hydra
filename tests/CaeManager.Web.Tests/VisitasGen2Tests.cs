@@ -1117,6 +1117,35 @@ public partial class VisitasGen2Tests : BunitContext
         Services.GetRequiredService<ToastService>().Mensajes.Should().Contain(m => m.Mensaje.Contains("cambió"));
     }
 
+    [Fact]
+    public async Task La_comprobacion_previa_distingue_si_el_Documento_por_vencer_cubre_el_ultimo_dia()
+    {
+        var visita = Visita("Centro Norte") with { TotalTrabajadores = 2, TrabajadoresListos = 1 };
+        var mediator = new MediatorVisitas
+        {
+            Documentacion = new DocumentacionVisitaDto(Guid.NewGuid(), new(EstadoDocumento.Vigente, []),
+            [
+                Asistente("Ana", visita.FechaFin, CoberturaDeVisita.Cubierto),
+                Asistente("Rosa", visita.FechaFin.AddDays(-1), CoberturaDeVisita.VenceAntes)
+            ])
+        };
+        mediator.Visitas.Add(visita);
+        var cut = Renderizar(mediator);
+
+        await BotonVistaRapida(cut, "Centro Norte").ClickAsync(new MouseEventArgs());
+        await IrAPestanaAsync(cut, "Documentación");
+
+        cut.Find(".visitas-detalle-resumen").TextContent.Should().Be("1 de 2 trabajadores tiene documentación pendiente para este centro.");
+
+        static TrabajadorDocumentacionDto Asistente(string nombre, DateOnly vence, CoberturaDeVisita cobertura)
+        {
+            var id = Guid.NewGuid();
+            var documento = new DocumentoVisitaItemDto(Guid.NewGuid(), id, Guid.NewGuid(), "Formación", EstadoDocumento.Urgente,
+                vence, null, cobertura, cobertura == CoberturaDeVisita.VenceAntes ? vence : null);
+            return new(id, nombre, "Empresa Demo", new(EstadoDocumento.Urgente, [documento]));
+        }
+    }
+
     /// <summary>La fila cuenta al Trabajador eliminado en el total y no como listo; el resumen del panel, también.</summary>
     [Fact]
     public async Task La_comprobacion_previa_cuenta_al_Trabajador_eliminado_como_pendiente()
