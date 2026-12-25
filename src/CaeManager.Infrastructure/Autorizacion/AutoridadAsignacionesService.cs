@@ -144,12 +144,13 @@ public class AutoridadAsignacionesService(
 
         // Se miran las Asignaciones de TODO el Tenant propietario, no las de los Centros visibles: con las visibles, un
         // Trabajador activo en un Centro de otra cartera parecería libre y el alta lo traería a esta. Una baja con
-        // fecha futura sigue ocupándolo hasta ese día, con el mismo rango [alta, baja) de Asignacion.SeSolapaCon.
+        // fecha futura sigue ocupándolo hasta ese día, con el mismo rango [alta, baja) de Asignacion.SeSolapaCon: el vacío
+        // (alta y baja el mismo día) no ocupa ninguno.
         var hoy = DiaDeNegocio.Hoy();
         var candidatos = trabajadoresDelTenant.Where(id => !enAmbito.Contains(id)).ToArray();
         var primerasAltas = await dbContext.Trabajadores
             .Where(t => candidatos.Contains(t.Id) && t.SubcontrataId != null && subcontratas.Contains(t.SubcontrataId.Value)
-                && !dbContext.Asignaciones.Any(a => a.TrabajadorId == t.Id && (a.FechaBaja == null || a.FechaBaja > hoy)))
+                && !dbContext.Asignaciones.Any(a => a.TrabajadorId == t.Id && (a.FechaBaja == null || (a.FechaBaja > hoy && a.FechaBaja != a.FechaAlta))))
             .Select(t => t.Id)
             .ToListAsync(cancellationToken);
         autorizados.AddRange(primerasAltas);

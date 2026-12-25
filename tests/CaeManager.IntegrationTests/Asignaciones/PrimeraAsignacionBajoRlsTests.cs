@@ -219,6 +219,20 @@ public class PrimeraAsignacionBajoRlsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Una_asignacion_futura_que_se_cierra_el_dia_de_su_alta_no_ocupa_al_trabajador()
+    {
+        await using (var siembra = CrearContextoDeSiembra())
+        {
+            var anulada = new Asignacion(_sinAsignacion, _otroCentro, _hoy.AddDays(30));
+            anulada.DarDeBaja(_hoy.AddDays(30));
+            siembra.Asignaciones.Add(anulada);
+            await siembra.SaveChangesAsync();
+        }
+
+        (await _autoridad.FiltrarTrabajadoresParaAltaAsync([_sinAsignacion])).Should().Equal(_sinAsignacion);
+    }
+
+    [Fact]
     public async Task Sin_relacion_empresarial_vigente_la_subcontrata_no_da_primera_alta()
     {
         await using (var siembra = CrearContextoDeSiembra())
