@@ -44,6 +44,8 @@ public class CorregirDocumentoIdentidadTrabajadorCommandHandler(
     ITrabajadorRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork)
     : IRequestHandler<CorregirDocumentoIdentidadTrabajadorCommand, Result>
 {
+    private const string MensajeDuplicado = "Ya existe un trabajador con este documento de identidad.";
+
     public async Task<Result> Handle(CorregirDocumentoIdentidadTrabajadorCommand request, CancellationToken cancellationToken)
     {
         var trabajador = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
@@ -63,11 +65,20 @@ public class CorregirDocumentoIdentidadTrabajadorCommandHandler(
             return Result.Fallo(Error.Crear("Trabajador.DocumentoNoValido", documento.Error!));
         if (documento.Normalizado == trabajador.Dni)
             return Result.Exito();
-        if (await repositorio.ExisteConDniAsync(documento.Normalizado!, trabajador.Id, cancellationToken))
-            return Result.Fallo(Error.Crear("Trabajador.DniDuplicado", "Ya existe un trabajador con este documento de identidad."));
+        if (await DocumentoIdentidadDuplicado.ComprobarAsync(
+                repositorio, alcanceDatos, documento.Normalizado!, MensajeDuplicado, trabajador.Id, cancellationToken) is { } duplicado)
+            return Result.Fallo(Error.Crear("Trabajador.DniDuplicado", duplicado));
 
         trabajador.CorregirDocumentoIdentidad(documento.Normalizado!);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (IdentidadDuplicadaException choque) when (choque.Identidad == IdentidadUnica.DocumentoTrabajador)
+        {
+            return Result.Fallo(Error.Crear("Trabajador.DniDuplicado", await DocumentoIdentidadDuplicado.TrasChoqueAsync(
+                repositorio, alcanceDatos, documento.Normalizado!, MensajeDuplicado, cancellationToken)));
+        }
         return Result.Exito();
     }
 

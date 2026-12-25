@@ -4,6 +4,8 @@ using CaeManager.Application.AsistenteIa.Queries.ProponerPlan;
 using CaeManager.Application.Asignaciones.Commands.CrearAsignacion;
 using CaeManager.Application.Centros.Commands.CrearCentro;
 using CaeManager.Application.Clientes.Commands.CrearCliente;
+using CaeManager.Application.Common;
+using CaeManager.Application.Trabajadores;
 using CaeManager.Application.Trabajadores.Commands.CrearTrabajador;
 using CaeManager.Application.Visitas.Commands.CrearVisita;
 using CaeManager.Domain.AsistenteIa;
@@ -52,7 +54,8 @@ public static class EjecucionPlanAsistente
 /// evita que el plan enseñe como listo algo que el Command va a rechazar.
 /// </para>
 /// </summary>
-public sealed class RevisionPlanAsistente(IMediator mediator, ITrabajadorRepository trabajadores)
+public sealed class RevisionPlanAsistente(
+    IMediator mediator, ITrabajadorRepository trabajadores, IAlcanceDatosService alcanceDatos)
 {
     public const string CodigoFueraDeCartera = "AsistenteIa.ValorFueraDeCartera";
     public const string CodigoSinCartera = "AsistenteIa.TenantFueraDeCartera";
@@ -223,10 +226,10 @@ public sealed class RevisionPlanAsistente(IMediator mediator, ITrabajadorReposit
                 if (documento.SeGuardaComoPasaporte)
                     avisos.Add(new(GravedadAvisoPasoTareaAsistente.Advertencia, CriterioDocumentoIdentidadTrabajador.AvisoPasaporte + ".",
                         TiposDatoPlan.CampoTrabajador));
-                if (await trabajadores.ExisteConDniAsync(documento.Normalizado!, cancellationToken: cancellationToken))
-                    avisos.Add(new(GravedadAvisoPasoTareaAsistente.Bloqueante,
+                if (await DocumentoIdentidadDuplicado.ComprobarAsync(trabajadores, alcanceDatos, documento.Normalizado!,
                         "Ya hay un Trabajador con ese documento en esta Empresa gestionada: búscalo en Trabajadores en vez de darlo de alta otra vez.",
-                        TiposDatoPlan.CampoTrabajador));
+                        excluirId: null, cancellationToken) is { } duplicado)
+                    avisos.Add(new(GravedadAvisoPasoTareaAsistente.Bloqueante, duplicado, TiposDatoPlan.CampoTrabajador));
             }
         }
 

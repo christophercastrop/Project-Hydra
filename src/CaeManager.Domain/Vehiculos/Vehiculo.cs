@@ -152,12 +152,15 @@ public class Vehiculo : EntidadBase
         Modelo = normalizado;
     }
 
+    /// <summary>La matrícula como se guarda: sin espacios a los lados y en mayúsculas. Quien la busca la normaliza igual.</summary>
+    public static string NormalizarMatricula(string numeroPlaca) => numeroPlaca.Trim().ToUpperInvariant();
+
     private void EstablecerNumeroPlaca(string numeroPlaca)
     {
         if (string.IsNullOrWhiteSpace(numeroPlaca))
             throw new ArgumentException("La matrícula del vehículo es obligatoria.", nameof(numeroPlaca));
 
-        var normalizada = numeroPlaca.Trim().ToUpperInvariant();
+        var normalizada = NormalizarMatricula(numeroPlaca);
 
         if (normalizada.Length > LongitudMaximaNumeroPlaca)
             throw new ArgumentException($"La matrícula no puede superar {LongitudMaximaNumeroPlaca} caracteres.", nameof(numeroPlaca));
