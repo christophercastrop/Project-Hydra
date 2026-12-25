@@ -37,7 +37,8 @@ public record ObtenerTrabajadoresDocumentacionPorSubcontrataQuery(Guid Subcontra
     : IRequest<IReadOnlyList<TrabajadorDocumentacionSubcontrataDto>>;
 
 /// <param name="Documentos">
-/// Lo que se enseña al expandir al Trabajador: no lista «Sin caducidad» y, si hay un documento vencido y su
+/// Lo que se enseña al expandir al Trabajador: la renuncia efectiva figura como pendiente, incluso sin caducidad.
+/// Se omiten los demás documentos sin caducidad y, si hay un documento vencido y su
 /// renovación del mismo tipo, enseña los dos. La fila del Trabajador toma el estado y el cumplimiento
 /// del documento efectivo de cada tipo exigido.
 /// </param>
@@ -202,7 +203,9 @@ public class ObtenerTrabajadoresDocumentacionPorSubcontrataQueryHandler(
             {
                 var estado = CalculadoraEstadoDocumento.Calcular(
                     documento.EstadoVigencia, documento.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
-                // Solo se omite lo confirmado como que no caduca; lo sin confirmar se lista.
+                // La renuncia efectiva identifica la copia que gestionar y deja pendiente el requisito.
+                if (documento.EsRenuncia && preferidosPorTipo[documento.TipoDocumentoId].Id == documento.Id)
+                    estado = EstadoDocumento.Faltante;
                 if (estado == EstadoDocumento.SinCaducidad) continue;
 
                 items.Add(new DocumentoRequeridoDto(

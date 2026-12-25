@@ -577,7 +577,10 @@ public partial class SubcontrataDetalle : CaeManager.Web.Components.PaginaIntera
         catch (Exception)
         {
             if (carga == _cargaSupervision)
+            {
+                _supervision = null;
                 _errorSupervision = true;
+            }
         }
         finally
         {
@@ -744,8 +747,9 @@ public partial class SubcontrataDetalle : CaeManager.Web.Components.PaginaIntera
     /// </summary>
     private IReadOnlyList<PasoSerieDocumento> SerieDeDocumentos =>
         TrabajadoresVisibles
-            .SelectMany(t => DocumentosOrdenados(t)
+            .SelectMany(t => t.DocumentosParaEstado
                 .Where(d => PasoSerieDocumento.EsDeSerie(d.Estado))
+                .OrderBy(d => SeveridadEstadoDocumento.Rango(d.Estado))
                 .Select(d => PasoDe(t.TrabajadorId, d)))
             .ToList();
 

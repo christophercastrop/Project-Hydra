@@ -104,6 +104,7 @@ public class Subcontrata360PaginaTests : BunitContext
         /// <summary>Token que devuelve la edición de una verificación, y si el servidor responde con conflicto de concurrencia.</summary>
         public Guid VersionGuardada { get; } = Guid.NewGuid();
         public bool ConflictoVerificacion { get; set; }
+        public Result ResultadoRegistrarVerificacion { get; set; } = Result.Exito();
 
         /// <summary>Lo que responde el servidor a «Guardar» de la nota, y la ficha que entrega la relectura posterior.</summary>
         public Result ResultadoNota { get; set; } = Result.Exito();
@@ -148,8 +149,9 @@ public class Subcontrata360PaginaTests : BunitContext
             ObtenerDobleFactorPropioQuery => DobleFactor,
             ObtenerCredencialAccesoSubcontrataQuery => Credencial,
             CambiarNivelServicioSubcontrataCommand or EliminarSubcontrataCommand or RestaurarSubcontrataCommand
-                or EliminarVerificacionExternaSubcontrataCommand or RegistrarVerificacionExternaSubcontrataCommand
+                or EliminarVerificacionExternaSubcontrataCommand
                 or RestaurarVerificacionExternaSubcontrataCommand => Result.Exito(),
+            RegistrarVerificacionExternaSubcontrataCommand => ResultadoRegistrarVerificacion,
             ActualizarVerificacionExternaSubcontrataCommand => ConflictoVerificacion ? Result.Fallo<Guid>(Error.Crear(ConcurrenciaOptimista.CodigoConflicto, "Otra persona modificó esta verificación mientras lo editabas.")) : Result.Exito(VersionGuardada),
             GuardarNotaInternaSubcontrataCommand => ResultadoNota,
             _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}.")
@@ -519,6 +521,29 @@ public class Subcontrata360PaginaTests : BunitContext
         pendientes.Should().Equal(
             PasoSerieDocumento.Renovar(DocumentoDe("Úrsula Urgente")),
             PasoSerieDocumento.Renovar(DocumentoDe("Víctor Vencido")));
+    }
+
+    [Fact]
+    public async Task La_serie_termina_en_el_unico_requisito_pendiente_aunque_se_vean_las_dos_copias_del_renovado()
+    {
+        var tipo = Guid.NewGuid();
+        var anterior = new DocumentoRequeridoDto(Guid.NewGuid(), tipo, "Curso", EstadoDocumento.Vencido, new DateOnly(2026, 1, 1));
+        var vigente = new DocumentoRequeridoDto(Guid.NewGuid(), tipo, "Curso", EstadoDocumento.Vigente, new DateOnly(2027, 1, 1));
+        var pendiente = new DocumentoRequeridoDto(null, Guid.NewGuid(), "Seguro", EstadoDocumento.Faltante, null);
+        Montar(ajustar: m => m.Trabajadores =
+        [
+            new(Guid.NewGuid(), "Ana Ejemplo", null, EstadoDocumento.Faltante,
+                [anterior, pendiente, vigente], new FraccionCumplimiento(1, 2)) { DocumentosParaEstado = [pendiente, vigente] }
+        ]);
+        var cut = Renderizar();
+        cut.Find(".fila-relacion-desplegar").Click();
+        var filas = cut.FindAll(".subcontrata360-subfila");
+        filas.Should().HaveCount(3);
+        var seguro = filas.Single(f => f.TextContent.Contains("Seguro", StringComparison.Ordinal));
+        await seguro.QuerySelector(".subcontrata360-subfila-accion button")!.ClickAsync(new MouseEventArgs());
+
+        cut.Find(".drawer-header").TextContent.Should().Contain("Nuevo documento");
+        cut.FindAll(".drawer-pie button").Select(b => b.TextContent.Trim()).Should().Equal("Cancelar", "Guardar");
     }
 
     /// <summary>
@@ -1012,6 +1037,44 @@ public class Subcontrata360PaginaTests : BunitContext
         comando.TipoDocumentoId.Should().Be(tipo.Id, "el tipo de la fila llega elegido");
         Services.GetRequiredService<ToastService>().Mensajes.Should()
             .Contain(t => t.Mensaje == "Verificación de «Formación Art. 19» guardada.", "el aviso nombra el tipo verificado (Flujos 09)");
+    }
+
+    [Fact]
+    public async Task Al_actualizar_los_Centros_la_ficha_conserva_el_tipo_y_la_evidencia_para_el_reintento()
+    {
+        var disponible = Guid.NewGuid();
+        var tipo = new TipoDocumentoListaDto(Guid.NewGuid(), "Curso", null, false, 1, AmbitoAplicacion.Trabajador, default, default,
+            null, null, null, null, false, false, false, default, []);
+        var mediador = Montar(ajustar: m =>
+        {
+            m.TiposCatalogo.Add(tipo);
+            m.Supervision = new SupervisionSubcontrataDto(
+                [new SupervisionCentroDto(CentroId, "Centro A", "Empresa A",
+                    [new SupervisionTipoDto(tipo.Id, tipo.Nombre, true, EstadoSupervision.SinVerificar, null)])],
+                [new CentroSeleccionableDto(CentroId, "Centro A", "Empresa A")]);
+            m.ResultadoRegistrarVerificacion = Result.Fallo(Error.Crear("VerificacionExterna.CentroNoEncontrado", "No encontramos este centro."));
+        });
+        var cut = Renderizar("?pestana=supervision");
+        await cut.FindAll(".fila-relacion button").Single(b => b.TextContent.Trim() == "Gestionar").ClickAsync(new MouseEventArgs());
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromBinary([1, 2, 3], "curso.pdf", contentType: "application/pdf"));
+        cut.WaitForAssertion(() => cut.Find(".drawer-panel").TextContent.Should().Contain("curso.pdf"));
+        mediador.Supervision = new SupervisionSubcontrataDto(
+            [new SupervisionCentroDto(CentroId, "Centro A", "Empresa A", [], FaltaVinculoConElCliente: true)],
+            [new CentroSeleccionableDto(disponible, "Centro B", "Empresa B")]);
+
+        await cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Guardar verificación").ClickAsync(new MouseEventArgs());
+
+        cut.Find(".drawer-panel").TextContent.Should().Contain("Falta vincular la Subcontrata con el Cliente Empresa A");
+        var centro = cut.FindComponents<CampoSelect>().Single(c => c.Instance.Etiqueta == "Centro");
+        centro.Instance.Valor.Should().BeEmpty();
+        centro.FindAll("option").Select(o => o.GetAttribute("value")).Should().Equal(string.Empty, disponible.ToString());
+        mediador.ResultadoRegistrarVerificacion = Result.Exito();
+        await centro.Find("select").ChangeAsync(new ChangeEventArgs { Value = disponible.ToString() });
+        await cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Guardar verificación").ClickAsync(new MouseEventArgs());
+
+        var envios = mediador.Enviadas.OfType<RegistrarVerificacionExternaSubcontrataCommand>().ToList();
+        envios.Select(c => c.CentroId).Should().Equal(CentroId, disponible);
+        envios[1].Should().BeEquivalentTo(envios[0] with { CentroId = disponible });
     }
 
     [Fact]

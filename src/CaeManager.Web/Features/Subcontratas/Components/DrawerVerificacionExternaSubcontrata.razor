@@ -134,7 +134,7 @@
     /// <summary>Subtítulo del formulario: la Subcontrata y su identificación fiscal.</summary>
     [Parameter] public string? Subtitulo { get; set; }
 
-    /// <summary>La verificación se registró: quien lo monta recarga la supervisión.</summary>
+    /// <summary>La ficha recarga la supervisión tras guardar o cuando cambian la verificación o los Centros disponibles.</summary>
     [Parameter] public EventCallback OnRegistrada { get; set; }
 
     /// <summary>
@@ -372,7 +372,13 @@
                     return;
                 }
 
+                if (subcontrataId != SubcontrataId || _ciclo.IsCancellationRequested) return;
                 _mensajeError = resultado.Error.Mensaje;
+                if (anterior is null && resultado.Error.Codigo == "VerificacionExterna.CentroNoEncontrado")
+                {
+                    if (_centroId == centroId.ToString()) _centroId = string.Empty;
+                    await OnRegistrada.InvokeAsync();
+                }
                 return;
             }
 

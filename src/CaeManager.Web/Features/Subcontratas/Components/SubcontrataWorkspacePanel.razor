@@ -1263,7 +1263,10 @@ else
         catch (Exception)
         {
             if (carga == _cargaSupervision)
+            {
+                _supervision = null;
                 _errorSupervision = true;
+            }
         }
         finally
         {
@@ -1711,8 +1714,13 @@ else
 
             if (resultado.EsFallido)
             {
-                if (generacion == _generacion)
-                    _mensajeErrorVerificacion = resultado.Error.Mensaje;
+                if (generacion != _generacion) return;
+                _mensajeErrorVerificacion = resultado.Error.Mensaje;
+                if (resultado.Error.Codigo == "VerificacionExterna.CentroNoEncontrado")
+                {
+                    if (_verificacionCentroId == centroId.ToString()) _verificacionCentroId = string.Empty;
+                    await CargarSupervisionAsync();
+                }
                 return;
             }
 

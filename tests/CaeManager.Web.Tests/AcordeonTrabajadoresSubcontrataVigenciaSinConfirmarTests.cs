@@ -118,12 +118,35 @@ public class AcordeonTrabajadoresSubcontrataVigenciaSinConfirmarTests : BunitCon
         {
             DocumentosParaEstado = [vigente]
         };
-        RegistrarServicios(new MediatorFalso { Trabajadores = [trabajador] });
+        var proximo = vigente with
+        {
+            DocumentoId = Guid.NewGuid(), Estado = EstadoDocumento.Proximo, FechaVencimiento = new DateOnly(2026, 2, 24)
+        };
+        var urgente = new DocumentoRequeridoDto(Guid.NewGuid(), Guid.NewGuid(), "Seguro", EstadoDocumento.Urgente, new DateOnly(2026, 2, 6));
+        var conAvisos = new TrabajadorDocumentacionSubcontrataDto(
+            Guid.NewGuid(), "Luis Ejemplo", null, EstadoDocumento.Urgente,
+            [
+                anterior with { DocumentoId = Guid.NewGuid() },
+                urgente with { DocumentoId = Guid.NewGuid(), Estado = EstadoDocumento.Vencido, FechaVencimiento = anterior.FechaVencimiento },
+                urgente, proximo
+            ], new FraccionCumplimiento(2, 2))
+        {
+            DocumentosParaEstado = [urgente, proximo]
+        };
+        RegistrarServicios(new MediatorFalso { Trabajadores = [trabajador, conAvisos] });
         var cut = Render<AcordeonTrabajadoresSubcontrata>(p => p.Add(a => a.SubcontrataId, Guid.NewGuid()));
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Ana Ejemplo"));
-        cut.FindAll(".badge-solo-recuento").Should().BeEmpty();
-        await cut.Find("button.boton-expandir-fila").ClickAsync(new MouseEventArgs());
+        var filas = cut.FindAll(".fila-trabajador-acordeon");
+        filas[0].QuerySelectorAll(".badge-solo-recuento").Should().BeEmpty();
+        filas[1].QuerySelectorAll(".badge-solo-recuento").Select(b => b.TextContent.Trim()).Should().Equal("1", "1");
+        filas[1].QuerySelectorAll(".ranura-recuento [aria-label]").Select(b => b.GetAttribute("aria-label"))
+            .Should().Equal("1 documento por vencer", "1 documento por vencer (urgente)");
+        var avisos = filas[1].QuerySelectorAll(".ranura-recuento .ventana-linea");
+        avisos.Should().HaveCount(2);
+        avisos[0].TextContent.Should().Contain(proximo.TipoDocumentoNombre);
+        avisos[1].TextContent.Should().Contain(urgente.TipoDocumentoNombre);
+        await cut.FindAll("button.boton-expandir-fila")[0].ClickAsync(new MouseEventArgs());
         cut.FindAll(".fila-documento-requerido").Should().HaveCount(2);
     }
 

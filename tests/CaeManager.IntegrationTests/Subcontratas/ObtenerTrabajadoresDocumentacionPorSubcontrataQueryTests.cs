@@ -169,6 +169,7 @@ public class ObtenerTrabajadoresDocumentacionPorSubcontrataQueryTests : IAsyncLi
         bool sinCaducidad, bool faltaOtroTipo)
     {
         var hoy = DiaDeNegocio.Hoy();
+        Guid renovacionId;
         await using (var contexto = CrearContexto())
         {
             var trabajador = Trabajador.DeSubcontrata(_subcontrataId, "Ana", "Ejemplo", "12345678Z");
@@ -178,11 +179,13 @@ public class ObtenerTrabajadoresDocumentacionPorSubcontrataQueryTests : IAsyncLi
             contexto.Asignaciones.Add(new Asignacion(trabajador.Id, _centroAId, hoy));
             if (faltaOtroTipo)
                 contexto.Asignaciones.Add(new Asignacion(trabajador.Id, _centroBId, hoy));
+            var renovacion = Documento.DeTrabajador(trabajador.Id, _tipoAId, hoy,
+                sinCaducidad ? VigenciaDocumento.NoCaduca : VigenciaDocumento.VenceEl(hoy.AddYears(1)));
             contexto.Documentos.AddRange(
                 Documento.DeTrabajador(trabajador.Id, _tipoAId, hoy.AddYears(-1), VigenciaDocumento.VenceEl(hoy.AddDays(-1))),
-                Documento.DeTrabajador(trabajador.Id, _tipoAId, hoy,
-                    sinCaducidad ? VigenciaDocumento.NoCaduca : VigenciaDocumento.VenceEl(hoy.AddYears(1))));
+                renovacion);
             await contexto.SaveChangesAsync();
+            renovacionId = renovacion.Id;
         }
 
         var fila = (await EjecutarAsync()).Should().ContainSingle().Subject;
@@ -191,6 +194,59 @@ public class ObtenerTrabajadoresDocumentacionPorSubcontrataQueryTests : IAsyncLi
         fila.Documentos.Should().ContainSingle(d => d.Estado == EstadoDocumento.Vencido);
         fila.Documentos.Count(d => d.TipoDocumentoId == _tipoAId).Should().Be(sinCaducidad ? 1 : 2);
         fila.DocumentosParaEstado.Should().NotContain(d => d.Estado == EstadoDocumento.Vencido);
+        fila.DocumentosParaEstado.Should().HaveCount((sinCaducidad ? 0 : 1) + (faltaOtroTipo ? 1 : 0));
+        if (!sinCaducidad)
+            fila.DocumentosParaEstado.Should().ContainSingle(d => d.TipoDocumentoId == _tipoAId
+                && d.DocumentoId == renovacionId && d.Estado == EstadoDocumento.Vigente);
+        if (faltaOtroTipo)
+            fila.DocumentosParaEstado.Should().ContainSingle(d => d.TipoDocumentoId == _tipoBId
+                && d.DocumentoId == null && d.Estado == EstadoDocumento.Faltante);
+    }
+
+    [Theory]
+    [InlineData(false, 23, EstadoDocumento.Proximo)]
+    [InlineData(true, 5, EstadoDocumento.Urgente)]
+    public async Task La_renuncia_efectiva_deja_el_requisito_pendiente_hasta_que_hay_un_certificado_valido(
+        bool sinCaducidad, int diasHastaVencer, EstadoDocumento estadoRenovacion)
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        await using var contexto = CrearContexto();
+        (await contexto.ParametrosSistema.SingleAsync()).Actualizar(30, 15);
+        var tipo = await contexto.TiposDocumento.SingleAsync(t => t.Id == _tipoAId);
+        tipo.EstablecerDatosAdicionales(DatosAdicionalesDocumento.Renuncia);
+        var trabajador = Trabajador.DeSubcontrata(_subcontrataId, "Ana", "Ejemplo", "12345678Z");
+        contexto.Trabajadores.Add(trabajador);
+        await contexto.SaveChangesAsync();
+
+        contexto.Asignaciones.Add(new Asignacion(trabajador.Id, _centroAId, hoy));
+        var vencido = Documento.DeTrabajador(trabajador.Id, tipo.Id, hoy.AddYears(-1), VigenciaDocumento.VenceEl(hoy.AddDays(-1)));
+        var renuncia = Documento.DeTrabajador(trabajador.Id, tipo.Id, hoy,
+            sinCaducidad ? VigenciaDocumento.NoCaduca : VigenciaDocumento.VenceEl(hoy.AddYears(1)));
+        renuncia.EstablecerDatosAdicionales(tipo, null, null, esRenuncia: true);
+        contexto.Documentos.AddRange(vencido, renuncia);
+        await contexto.SaveChangesAsync();
+
+        var pendiente = (await EjecutarAsync()).Should().ContainSingle().Subject;
+        pendiente.PeorEstado.Should().Be(EstadoDocumento.Faltante);
+        pendiente.Cumplimiento.Should().Be(new FraccionCumplimiento(0, 1));
+        pendiente.Documentos.Should().ContainSingle(d => d.DocumentoId == vencido.Id && d.Estado == EstadoDocumento.Vencido);
+        pendiente.Documentos.Should().ContainSingle(d => d.DocumentoId == renuncia.Id);
+        var efectivo = pendiente.DocumentosParaEstado.Should().ContainSingle().Subject;
+        efectivo.DocumentoId.Should().Be(renuncia.Id);
+        efectivo.Estado.Should().Be(EstadoDocumento.Faltante);
+
+        var renovacion = Documento.DeTrabajador(trabajador.Id, tipo.Id, hoy.AddDays(-1),
+            VigenciaDocumento.VenceEl(hoy.AddDays(diasHastaVencer)));
+        contexto.Documentos.Add(renovacion);
+        await contexto.SaveChangesAsync();
+
+        var alDia = (await EjecutarAsync()).Should().ContainSingle().Subject;
+        alDia.PeorEstado.Should().Be(estadoRenovacion);
+        alDia.Cumplimiento.Should().Be(new FraccionCumplimiento(1, 1));
+        var certificado = alDia.DocumentosParaEstado.Should().ContainSingle().Subject;
+        certificado.DocumentoId.Should().Be(renovacion.Id);
+        certificado.Estado.Should().Be(estadoRenovacion);
+        certificado.FechaVencimiento.Should().Be(hoy.AddDays(diasHastaVencer));
     }
 
     [Fact]

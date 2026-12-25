@@ -967,6 +967,35 @@ public partial class Subcontrata360Gen2Tests : BunitContext
     }
 
     [Fact]
+    public async Task Al_actualizar_los_Centros_el_panel_conserva_los_datos_y_la_evidencia_para_el_reintento()
+    {
+        var escena = PrepararRegistro(new MediatorFalso
+        {
+            ResultadoRegistrarVerificacion = Result.Fallo(Error.Crear("VerificacionExterna.CentroNoEncontrado", "No encontramos este centro."))
+        });
+        var cut = await RellenarRegistroAsync(escena);
+        escena.Mediador.Supervisiones[escena.Id] = new SupervisionSubcontrataDto(
+            [new SupervisionCentroDto(escena.Zaragoza, "Centro Sur", "Empresa A", [], FaltaVinculoConElCliente: true)],
+            [new CentroSeleccionableDto(escena.Norte, "Centro Norte", "Empresa B")]);
+
+        await BotonDelPie(cut, ".drawer-pie", "Registrar").ClickAsync(new MouseEventArgs());
+
+        cut.Find(".drawer-panel").TextContent.Should().Contain("Falta vincular la Subcontrata con el Cliente Empresa A");
+        cut.FindComponents<CampoSelect>().Single(c => c.Instance.Etiqueta == "Centro").Instance.Valor.Should().BeEmpty();
+        Control(cut, "Centro").QuerySelectorAll("option").Select(o => o.GetAttribute("value"))
+            .Should().Equal(string.Empty, escena.Norte.ToString());
+        Toasts.Should().NotContain(m => m.Tono == TonoToast.Exito);
+
+        escena.Mediador.ResultadoRegistrarVerificacion = Result.Exito();
+        await Control(cut, "Centro").ChangeAsync(new ChangeEventArgs { Value = escena.Norte.ToString() });
+        await BotonDelPie(cut, ".drawer-pie", "Registrar").ClickAsync(new MouseEventArgs());
+
+        var envios = escena.Mediador.Enviadas.OfType<RegistrarVerificacionExternaSubcontrataCommand>().ToList();
+        envios.Select(c => c.CentroId).Should().Equal(escena.Zaragoza, escena.Norte);
+        envios[1].Should().BeEquivalentTo(envios[0] with { CentroId = escena.Norte });
+    }
+
+    [Fact]
     public async Task Si_el_registro_de_la_verificacion_falla_su_motivo_sale_en_el_formulario_que_sigue_abierto_y_se_puede_reintentar()
     {
         const string motivo = "Ese centro ya no está en tu cartera.";
