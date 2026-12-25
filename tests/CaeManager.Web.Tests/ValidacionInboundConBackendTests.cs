@@ -1308,7 +1308,8 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     private const string PideRevisarElArchivo = "El archivo del documento no es el que habías descargado. Descárgalo, revísalo y vuelve a decidir.";
-    private const string PideTerminarLaDescarga = "El documento no se ha descargado entero. Espera a que termine o vuelve a descargarlo, revísalo y decide.";
+    private const string AvisaDeOtroArchivo = "Has recibido otro archivo del documento. Revísalo antes de decidir.";
+    private const string PideTerminarLaDescarga = "No consta que esta pantalla haya recibido el documento entero. Espera a que termine o vuelve a descargarlo, revísalo y decide.";
 
     [Theory]
     [InlineData("Validar")]
@@ -1383,6 +1384,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         _mediador.Comandos.Select(c => c.HuellaVista).Should().Equal(HuellaDe([1]), HuellaDe([1]));
 
         Descargar(cut, [2]);
+        Avisos.Last().Should().Be(accion == "Validar" ? PideRevisarElArchivo : AvisaDeOtroArchivo);
         _mediador.Respuesta = Result.Exito(Guid.NewGuid());
         if (accion == "Validar") Pulsar(cut, accion);
         Enviar(cut, accion);
@@ -1402,7 +1404,7 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         Descargar(cut, [2]);
 
-        Avisos.Should().Equal(PideRevisarElArchivo);
+        Avisos.Should().Equal(AvisaDeOtroArchivo);
         cut.FindAll("[role=dialog]").Should().BeEmpty();
         _mediador.Comandos.Should().BeEmpty();
         if (accion == "Validar") Pulsar(cut, accion);
@@ -1421,14 +1423,72 @@ public class ValidacionInboundConBackendTests : BunitContext
             new SolicitudValidar(Fila(DocA), fila.FechaEmision, fila.FechaVencimiento, true, [], HuellaVista: huella));
         Descargar(cut, [1]);
 
-        (await Validar(null)).Mensaje.Should().Be(PideRevisarElArchivo);
-        (await Validar(HuellaDe([2]))).Mensaje.Should().Be(PideRevisarElArchivo);
+        (await Validar(null)).Mensaje.Should().Be(AvisaDeOtroArchivo);
+        (await Validar(HuellaDe([2]))).Mensaje.Should().Be(AvisaDeOtroArchivo);
         // Empezar otra entrega borra el recuerdo de la anterior; la decisión sigue ligada a la que se recibió entera.
         _aperturas.Empezar(Usuario, Apertura(cut), Contrato, DocA, [2]);
-        (await Validar(null)).Mensaje.Should().Be(PideRevisarElArchivo);
+        (await Validar(null)).Mensaje.Should().Be(AvisaDeOtroArchivo);
         _mediador.Comandos.Should().BeEmpty();
         (await Validar(HuellaDe([1]))).Aceptada.Should().BeTrue();
         _mediador.Comandos.Should().ContainSingle().Which.HuellaVista.Should().Be(HuellaDe([1]));
+    }
+
+    [Theory]
+    [InlineData("Validar")]
+    [InlineData("Rechazar")]
+    public void Un_archivo_que_llega_durante_el_envio_no_cambia_lo_enviado_y_cuenta_para_la_decision_siguiente(string accion)
+    {
+        var cut = Detalle(DocA);
+        Descargar(cut, [1]);
+        Preparar(cut, accion);
+        _mediador.AlRegistrar = () => Descargar(cut, [2]);
+        _mediador.Respuesta = Result.Fallo<Guid>(VeredictoInboundErrores.ArchivoNoExaminado);
+        Enviar(cut, accion);
+        Avisos.Should().Equal(PideRevisarElArchivo);
+
+        _mediador.AlRegistrar = null;
+        _mediador.Respuesta = Result.Exito(Guid.NewGuid());
+        if (accion == "Validar") Pulsar(cut, accion);
+        Enviar(cut, accion);
+        _mediador.Comandos.Select(c => c.HuellaVista).Should().Equal(HuellaDe([1]), HuellaDe([2]));
+    }
+
+    /// <summary>Otra pestaña, una recarga o un circuito nuevo: otro servicio del mismo usuario, con el mismo registro de aperturas.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task En_otra_pantalla_del_mismo_usuario_se_vuelve_a_descargar_antes_de_decidir(bool soloLaPulsacion)
+    {
+        var cut = Detalle(DocA);
+        if (soloLaPulsacion) cut.Find("a.vd-descargar").Click();
+        else Descargar(cut, [1]);
+        using var ambito = Services.CreateScope();
+        var otra = ambito.ServiceProvider.GetRequiredService<IServicioValidacionInbound>();
+        var fila = _mediador.Cola[0];
+        var documento = (await otra.ObtenerDocumentoAsync(Fila(DocA))).Valor!;
+        var apertura = Guid.Parse(documento.UrlDescarga[(documento.UrlDescarga.IndexOf('=') + 1)..]);
+        apertura.Should().NotBe(Apertura(cut), "control: es otra pantalla");
+        Task<RespuestaValidacion<VeredictoRegistrado>> Rechazar(Guid documentoId, string? huella) => otra.RechazarAsync(
+            new SolicitudRechazar(Fila(documentoId), "Datos erróneos", "Revisa la fecha.", fila.FechaEmision, fila.FechaVencimiento, huella));
+
+        (await Rechazar(DocA, null)).Mensaje.Should().Be(PideTerminarLaDescarga);
+        _mediador.Comandos.Should().BeEmpty();
+        _aperturas.Terminar(Usuario, apertura, Contrato, DocA, _aperturas.Empezar(Usuario, apertura, Contrato, DocA, [2]));
+        (await Rechazar(DocA, (await otra.ObtenerArchivoEntregadoAsync(Fila(DocA))).Huella)).Aceptada.Should().BeTrue();
+        _mediador.Comandos.Should().ContainSingle().Which.HuellaVista.Should().Be(HuellaDe([2]));
+        await otra.ObtenerColaAsync();
+        (await Rechazar(DocB, null)).Aceptada.Should().BeTrue("ese archivo no se ha pedido");
+    }
+
+    [Fact]
+    public void Lo_que_pidio_otro_usuario_no_obliga_a_descargar()
+    {
+        _aperturas.Empezar(Guid.NewGuid(), Guid.NewGuid(), Contrato, DocA, [1]);
+        var cut = Detalle(DocA);
+        Pulsar(cut, "Validar");
+        Confirmar(cut);
+
+        _mediador.Comandos.Should().ContainSingle().Which.HuellaVista.Should().BeNull();
     }
 
     [Fact]
@@ -2394,6 +2454,9 @@ public class ValidacionInboundConBackendTests : BunitContext
         public TaskCompletionSource? Espera { get; set; }
         public TaskCompletionSource? EsperaDeshacer { get; set; }
         public bool RegistroAsincrono { get; set; }
+
+        /// <summary>Lo que pasa mientras el veredicto está en vuelo.</summary>
+        public Action? AlRegistrar { get; set; }
         private CancellationToken _lecturaRetenida;
         private bool _retenerInclusoSiSeCancela;
         private readonly TaskCompletionSource<bool> _lecturaCanceladaAlDeshacer = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -2493,6 +2556,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         private Result<Guid> Registrar(RegistrarVeredictoInboundCommand comando)
         {
             Comandos.Add(comando);
+            AlRegistrar?.Invoke();
             if (Excepcion is { } excepcion)
                 throw excepcion;
             if (VeredictosDistintos) Respuesta = Result.Exito(Guid.NewGuid());

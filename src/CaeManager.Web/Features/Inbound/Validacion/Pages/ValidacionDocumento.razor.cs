@@ -558,7 +558,7 @@ public partial class ValidacionDocumento : IDisposable
         // Con un envío en vuelo decide su respuesta, que ya lleva la huella anterior.
         if (!esOtro || _enviando) return;
         // La explicación escrita se conserva: la persona la revisa con el archivo nuevo.
-        if (_confirmandoValidar || _modo != ModoVeredicto.Ninguno) Toast.Mostrar(TextosValidacion["ArchivoNoExaminado"]);
+        if (_confirmandoValidar || _modo != ModoVeredicto.Ninguno) Toast.Mostrar(TextosValidacion["ArchivoNuevo"]);
         _confirmandoValidar = false;
         StateHasChanged();
     }
@@ -608,7 +608,7 @@ public partial class ValidacionDocumento : IDisposable
         await EnviarValidarAsync(confirmado: false);
     }
 
-    private Task ConfirmarValidarAsync() => PuedeValidar ? EnviarValidarAsync(confirmado: true) : Task.CompletedTask;
+    private Task ConfirmarValidarAsync() => PuedeValidar && _confirmandoValidar ? EnviarValidarAsync(confirmado: true) : Task.CompletedTask;
 
     private async Task EnviarValidarAsync(bool confirmado)
     {
@@ -744,8 +744,6 @@ public partial class ValidacionDocumento : IDisposable
         {
             _enviando = false;
             if (!_desechada && documentoId == Id) _confirmandoValidar = false;
-            // Lo que se terminara de descargar durante el envío.
-            if (!recargar && _doc is { SoloConclusionAptitud: false }) await ActualizarDescargaAsync();
             if (recargar && !_desechada && documentoId == Id)
             {
                 var borrador = (Modo: _modo, _motivo, _falta, _explicacion);

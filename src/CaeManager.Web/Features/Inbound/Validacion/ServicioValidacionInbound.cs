@@ -30,13 +30,14 @@ public interface IServicioValidacionInbound
     Task<string?> ObtenerHuellaDescargadaAsync(Guid id);
 
     /// <summary>
-    /// Lo entregado a esta pantalla del archivo de un documento sin conclusión. El veredicto se liga a ello: si el original es ya
-    /// otro archivo, o si se pidió y no llegó completo, no se registra. Si no se pidió, el veredicto se admite como hasta ahora.
+    /// Lo entregado a esta pantalla del archivo de un documento sin conclusión. El veredicto se liga al último que recibió completo:
+    /// si el original es ya otro, no se registra. Tampoco si el usuario lo pidió, aquí o en otra pantalla, y esta no ha recibido
+    /// ninguno completo. Si no consta que lo pidiera, el veredicto se admite como hasta ahora.
     /// </summary>
     Task<ArchivoEntregado> ObtenerArchivoEntregadoAsync(Guid id);
 
     /// <summary>Se ha pulsado la descarga. Cuenta aunque el servidor no llegue a saber qué pasó con ella.</summary>
-    void AnotarDescargaPedida(Guid id);
+    Task AnotarDescargaPedidaAsync(Guid id);
 
     /// <summary>
     /// Avisa cuando pueden haber cambiado <see cref="ObtenerHuellaDescargadaAsync"/> u <see cref="ObtenerArchivoEntregadoAsync"/>, hasta desechar lo que devuelve. El aviso

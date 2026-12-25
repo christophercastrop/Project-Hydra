@@ -89,7 +89,7 @@ public static class VeredictoInboundErrores
 /// <param name="HuellaVista">
 /// SHA-256, en hexadecimal y minúsculas, del archivo que se entregó completo al Gestor CAE antes de decidir. Si no es la del
 /// original que se registra, no hay veredicto y responde <see cref="VeredictoInboundErrores.ArchivoNoExaminado"/>. Nula solo si no
-/// ha pedido el archivo: entonces el veredicto lleva la huella del original de ese momento. No tiene valor por defecto para que
+/// consta que pidiera el archivo: entonces el veredicto lleva la huella del original de ese momento. No tiene valor por defecto para que
 /// quien llama tenga que decirlo. El lote no la usa: la suya es la de su apertura protegida.
 /// </param>
 /// <param name="Rechazo">Con él, el veredicto es Rechazar; sin él, Validar.</param>

@@ -97,7 +97,8 @@ internal readonly record struct RegistroDelOriginal(bool Registrado, DateTime? C
 /// <param name="HuellaVista">
 /// SHA-256, en hexadecimal y minúsculas, del archivo que el Gestor CAE tenía descargado completo cuando eligió la conclusión, no
 /// del último que pidió: una conclusión elegida con un archivo no vale para otro. Obligatoria en un certificado de aptitud, que se registra al instante y sin Deshacer: si no es la del original que se copiaría, el Tenant de la Empresa
-/// contratista cambió el archivo sin cambiar sus fechas y responde <see cref="EvidenciaInboundErrores.OriginalNoExaminado"/>.
+/// contratista cambió el archivo sin cambiar sus fechas y responde <see cref="EvidenciaInboundErrores.OriginalNoExaminado"/>. En
+/// los demás documentos es opcional y, si viene, se compara igual.
 /// </param>
 [AreaDelEncargo("ContratosAcceso")]
 public record RegistrarEvidenciaInboundCommand(

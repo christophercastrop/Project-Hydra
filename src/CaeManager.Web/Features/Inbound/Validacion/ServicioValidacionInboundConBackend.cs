@@ -75,7 +75,7 @@ public sealed class ServicioValidacionInboundConBackend(
     // sin él no se distinguiría a quien recibió un archivo de quien no pidió ninguno. Un conflicto tampoco lo borra: hasta
     // recibir el archivo nuevo, quien decide sigue teniendo el anterior.
     private readonly Dictionary<(Guid Contrato, Guid Documento), string> _entregadas = [];
-    private readonly HashSet<(Guid Contrato, Guid Documento)> _pedidas = [];
+    private readonly HashSet<Guid> _pedidas = [];
 
     // Qué decía cada veredicto registrado en este circuito, para contestar al Deshacer; no da autoridad.
     private readonly Dictionary<Guid, VeredictoValidacion> _veredictos = [];
@@ -185,10 +185,12 @@ public sealed class ServicioValidacionInboundConBackend(
     public async Task<ArchivoEntregado> ObtenerArchivoEntregadoAsync(Guid id) =>
         _filas.TryGetValue(id, out var fila) ? await ArchivoEntregadoAsync(fila) : default;
 
-    public void AnotarDescargaPedida(Guid id)
+    public async Task AnotarDescargaPedidaAsync(Guid id)
     {
-        if (_filas.TryGetValue(id, out var fila))
-            _pedidas.Add((fila.ContratoAccesoId, fila.DocumentoOrigenId));
+        // Primero lo que no depende de nadie: la fila puede no estar tras un veredicto.
+        _pedidas.Add(id);
+        if (_filas.TryGetValue(id, out var fila) && await usuarioActual.ObtenerUsuarioActualIdAsync() is { } usuarioId)
+            aperturas.AnotarPedida(usuarioId, fila.ContratoAccesoId, fila.DocumentoOrigenId);
     }
 
     private async Task<ArchivoEntregado> ArchivoEntregadoAsync(DocumentoPendienteInboundDto fila)
@@ -198,12 +200,12 @@ public sealed class ServicioValidacionInboundConBackend(
         {
             if (aperturas.Huella(usuarioId, _apertura, fila.ContratoAccesoId, fila.DocumentoOrigenId) is { } completa)
                 _entregadas[par] = completa;
-            else if (aperturas.HuellaPedida(usuarioId, _apertura, fila.ContratoAccesoId, fila.DocumentoOrigenId) is not null)
-                _pedidas.Add(par);
+            else if (aperturas.Pedida(usuarioId, fila.ContratoAccesoId, fila.DocumentoOrigenId))
+                _pedidas.Add(IdDeFila(fila.ContratoAccesoId, fila.DocumentoOrigenId));
         }
 
         var huella = _entregadas.GetValueOrDefault(par);
-        return new(huella, SinTerminar: huella is null && _pedidas.Contains(par));
+        return new(huella, SinTerminar: huella is null && _pedidas.Contains(IdDeFila(fila.ContratoAccesoId, fila.DocumentoOrigenId)));
     }
 
     public IDisposable AlCambiarDescarga(Action aviso) => aperturas.AlCambiar(_apertura, aviso);
@@ -373,8 +375,9 @@ public sealed class ServicioValidacionInboundConBackend(
             var entregado = await ArchivoEntregadoAsync(fila);
             if (entregado.SinTerminar)
                 return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["DescargaSinTerminar"]);
+            // Ha llegado otro archivo y la pantalla todavía no lo sabía al decidir.
             if (entregado.Huella != huellaVista)
-                return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["ArchivoNoExaminado"]);
+                return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["ArchivoNuevo"]);
         }
 
         Result<Guid> resultado;

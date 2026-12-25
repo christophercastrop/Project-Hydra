@@ -11,7 +11,9 @@ namespace CaeManager.Web.Features.Inbound.Validacion;
 /// <c>RegistrarVeredictoInboundCommand</c> la compara con la del original que registra.
 /// Una descarga a medias no cuenta: al empezar a entregar otro archivo se olvida el anterior, y el nuevo solo se anota al terminar.
 /// No da autoridad ni guarda el archivo. Vive en memoria: si falta (caducó, la descarga se cortó o la sirvió otra instancia
-/// durante un relevo), el certificado no se valida hasta descargarlo otra vez y volver a elegir la conclusión.
+/// durante un relevo), el certificado no se valida hasta descargarlo otra vez y volver a elegir la conclusión. En los demás
+/// documentos, <see cref="ServicioValidacionInboundConBackend"/> recuerda además la última entrega completa de su circuito, y aquí
+/// consta que el usuario pidió el archivo aunque la pantalla sea otra.
 /// </summary>
 public sealed class AperturasValidacionInbound : IDisposable
 {
@@ -22,14 +24,17 @@ public sealed class AperturasValidacionInbound : IDisposable
 
     private sealed record Clave(Guid UsuarioId, Guid Apertura, Guid ContratoAccesoId, Guid DocumentoId);
 
-    private sealed record ClavePedida(Clave Descarga);
+    // Sin la apertura: vale también para la pantalla que venga después (otra pestaña, una recarga o un circuito nuevo).
+    private sealed record ClavePedida(Guid UsuarioId, Guid ContratoAccesoId, Guid DocumentoId);
+
+    private static readonly MemoryCacheEntryOptions OpcionesPedida = new() { Size = 1, SlidingExpiration = TimeSpan.FromHours(24) };
 
     /// <summary>Antes de entregar: si es otro archivo, el que se descargó antes deja de valer. Devuelve la huella del que se entrega.</summary>
     public string Empezar(Guid usuarioId, Guid apertura, Guid contratoAccesoId, Guid documentoId, byte[] contenido)
     {
         var huella = Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant();
         var clave = new Clave(usuarioId, apertura, contratoAccesoId, documentoId);
-        _huellas.Set(new ClavePedida(clave), huella, Opciones);
+        AnotarPedida(usuarioId, contratoAccesoId, documentoId);
         if (Huella(usuarioId, apertura, contratoAccesoId, documentoId) != huella)
         {
             _huellas.Remove(clave);
@@ -69,9 +74,15 @@ public sealed class AperturasValidacionInbound : IDisposable
     public string? Huella(Guid usuarioId, Guid apertura, Guid contratoAccesoId, Guid documentoId) =>
         _huellas.Get<string>(new Clave(usuarioId, apertura, contratoAccesoId, documentoId));
 
-    /// <summary>La del último archivo que se empezó a entregar a esa pantalla, haya terminado o no. No habilita nada.</summary>
-    public string? HuellaPedida(Guid usuarioId, Guid apertura, Guid contratoAccesoId, Guid documentoId) =>
-        _huellas.Get<string>(new ClavePedida(new Clave(usuarioId, apertura, contratoAccesoId, documentoId)));
+    /// <summary>
+    /// El usuario ha pedido el archivo, desde esta pantalla o desde otra, llegara entero o no. No habilita nada: impide decidir como
+    /// si no se hubiera pedido. Tampoco sobrevive al proceso.
+    /// </summary>
+    public bool Pedida(Guid usuarioId, Guid contratoAccesoId, Guid documentoId) =>
+        _huellas.TryGetValue(new ClavePedida(usuarioId, contratoAccesoId, documentoId), out _);
+
+    public void AnotarPedida(Guid usuarioId, Guid contratoAccesoId, Guid documentoId) =>
+        _huellas.Set(new ClavePedida(usuarioId, contratoAccesoId, documentoId), true, OpcionesPedida);
 
     public void Dispose() => _huellas.Dispose();
 }
