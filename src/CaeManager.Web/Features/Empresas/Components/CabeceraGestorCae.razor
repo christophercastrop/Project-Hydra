@@ -21,8 +21,8 @@
     acciones que antes acompañaban al dato —«+ Dar acceso» y «Desasignarme», que pintaba
     PanelDarAcceso en su forma de cabecera— salieron de aquí: este componente ya no monta ningún
     botón de acción sobre la cartera y no ofrece nada que cambie datos. Están en /cartera/solicitudes
-    (PanelDarAcceso completo) y en la fila «Gestor CAE» de Cliente 360 (GestorCaeCliente); la ventana remite a
-    la ficha, como el dibujo de Design (§C), y enlaza a Empresas (ver RutaEmpresa360).
+    (PanelDarAcceso completo) y en la fila «Gestor CAE» de Cliente 360 (GestorCaeCliente). La ventana
+    enlaza a Solicitudes de cartera para quienes participan en ellas y pueden abrir la página.
 
     Estados: cargando (esqueleto que reserva la línea, invisible los primeros 200 ms para no destellar
     en cargas cortas), error («No pudimos cargarlo» con «Reintentar»), vacío (si las dos consultas
@@ -47,6 +47,8 @@
     Soporte TALVEG) no se pinta nada.
 *@
 @using CaeManager.Application.Common
+@using CaeManager.Application.Operaciones.IncorporacionCartera
+@using CaeManager.Application.Operaciones.IncorporacionCartera.Queries
 @using CaeManager.Application.Usuarios.Queries.ObtenerOperadoresCaeDeMiTenant
 @using CaeManager.Application.Usuarios.Queries.ObtenerPersonasConCartera
 @using CaeManager.Domain.Common
@@ -57,6 +59,7 @@
 @implements IDisposable
 @inject IMediator Mediator
 @inject ITenantActual TenantActual
+@inject ICurrentUserService UsuarioActual
 @inject IStringLocalizer<TextosEmpresas> Textos
 
 @if (_cargando)
@@ -144,7 +147,7 @@ else if (_grupos.Count > 0)
             @* Las que no caben en la línea. La ventana las enseña a TODAS, no solo a las agrupadas:
                quien la abre lee la cartera entera sin tener que sumar la línea y la ventana. Interactiva:
                el disparador es un <button> de verdad (borde de control, hover, foco y aria-expanded) y el
-               panel un grupo con nombre al que se llega con el tabulador, porque lleva un enlace. En
+               panel un grupo con nombre al que se llega con el tabulador. En
                escritorio con exactamente dos personas no hay nada que agrupar: el botón solo existe en móvil. *@
             <VentanaContexto Etiqueta="@vista.EtiquetaMas" Titulo="@Textos["GestorCaeVentanaTitulo"].Value"
                              Interactiva="true" HojaEnMovil="true" EtiquetaCerrar="@Textos["GestorCaeCerrar"]"
@@ -200,16 +203,16 @@ else if (_grupos.Count > 0)
                             </span>
                         }
                     }
-                    @* Pie de la revisión de Design (§C): «Dar acceso o desasignarte: desde la ficha.» + «Abrir Empresa 360 →»;
-                       en la hoja de móvil, un solo botón «Dar acceso o desasignarte en la ficha». Un único <a>: los dos
-                       rótulos son la misma acción y CSS enseña el que toca. *@
-                    <span class="cabecera-gestor-cae-pie">
-                        <span class="cabecera-gestor-cae-pie-ayuda">@Textos["GestorCaeFichaAyuda"]</span>
-                        <a class="cabecera-gestor-cae-pie-enlace" href="@RutaEmpresa360">
-                            <span class="cabecera-gestor-cae-pie-enlace-escritorio">@Textos["GestorCaeFichaEnlace"]</span>
-                            <span class="cabecera-gestor-cae-pie-enlace-movil">@Textos["GestorCaeFichaEnlaceMovil"]</span>
-                        </a>
-                    </span>
+                    @if (_mostrarSolicitudes)
+                    {
+                        <span class="cabecera-gestor-cae-pie">
+                            <span class="cabecera-gestor-cae-pie-ayuda">@Textos["GestorCaeSolicitudesAyuda"]</span>
+                            <a class="cabecera-gestor-cae-pie-enlace" href="@RutasIncorporacionCartera.Bandeja">
+                                <span class="cabecera-gestor-cae-pie-enlace-escritorio">@Textos["GestorCaeSolicitudesEnlace"]</span>
+                                <span class="cabecera-gestor-cae-pie-enlace-movil">@Textos["GestorCaeSolicitudesEnlaceMovil"]</span>
+                            </a>
+                        </span>
+                    }
                 </Detalle>
             </VentanaContexto>
         }
@@ -223,17 +226,10 @@ else if (_grupos.Count > 0)
     /// </summary>
     public const int PersonasALaVista = 2;
 
-    /// <summary>
-    /// Destino del enlace «Abrir Empresa 360 →» del pie de la ventana (revisión de Design, §C: «Dar acceso o desasignarte:
-    /// desde la ficha»). Es la pantalla de Empresas, desde la que se abre la ficha: la Asignación de Cartera cuelga del
-    /// Tenant propietario, no de una Empresa, así que no hay un Id de Empresa que enlazar. DECISIÓN NECESARIA (producto):
-    /// a qué ficha lleva; hoy esas acciones están en /cartera/solicitudes y en la fila «Gestor CAE» de Cliente 360.
-    /// </summary>
-    private const string RutaEmpresa360 = "/empresas";
-
     private readonly CancellationTokenSource _ciclo = new();
     private IReadOnlyList<Grupo> _grupos = [];
     private bool _desdeElPropietario;
+    private bool _mostrarSolicitudes;
     private bool _error;
 
     /// <summary>Verdadero hasta que llega la primera respuesta (o falla): decide el esqueleto.</summary>
@@ -264,6 +260,7 @@ else if (_grupos.Count > 0)
     {
         _cargando = true;
         _error = false;
+        _mostrarSolicitudes = false;
 
         try
         {
@@ -276,7 +273,10 @@ else if (_grupos.Count > 0)
             if (operaciones.Count > 0)
             {
                 _desdeElPropietario = false;
-                _grupos = [DesdeElOperador(operaciones)];
+                var grupo = DesdeElOperador(operaciones);
+                _grupos = [grupo];
+                if (grupo.Principales.Count + grupo.Apoyos.Count > 1)
+                    _mostrarSolicitudes = await PuedeVerSolicitudesAsync(_ciclo.Token);
                 return;
             }
 
@@ -300,6 +300,22 @@ else if (_grupos.Count > 0)
         finally
         {
             _cargando = false;
+        }
+    }
+
+    private async Task<bool> PuedeVerSolicitudesAsync(CancellationToken token)
+    {
+        try
+        {
+            // La página comprueba el papel activo y la bandeja, la participación en el Operador CAE de origen.
+            var papel = await UsuarioActual.ObtenerPapelActivoConCancelacionAsync(token);
+            return CriterioDePapel.AdmiteLoQueNoEsInbound(papel)
+                && await Mediator.Send(new ParticipaEnIncorporacionCarteraQuery(), token);
+        }
+        catch (Exception) when (!token.IsCancellationRequested)
+        {
+            // La lista de personas sigue disponible aunque no se pueda decidir si ofrecer el enlace.
+            return false;
         }
     }
 

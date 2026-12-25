@@ -385,17 +385,17 @@
     <value>Apoyo · {0}</value>
     <comment>Cabecera de sección de la ventana «+N»: los Gestores CAE de apoyo. {0} = cuántos.</comment>
   </data>
-  <data name="GestorCaeFichaAyuda" xml:space="preserve">
-    <value>Dar acceso o desasignarte: desde la ficha.</value>
-    <comment>Pie de la ventana «+N» (revisión de Design, §C): la cabecera es de solo lectura; las acciones sobre la cartera están fuera de ella y el dibujo las remite a la ficha. Hoy siguen en Solicitudes de cartera: la ficha de la Empresa aún no las aloja.</comment>
+  <data name="GestorCaeSolicitudesAyuda" xml:space="preserve">
+    <value>Consulta tus opciones de acceso y apoyo.</value>
+    <comment>Ayuda del pie de la ventana «+N» en escritorio.</comment>
   </data>
-  <data name="GestorCaeFichaEnlace" xml:space="preserve">
-    <value>Abrir Empresa 360 →</value>
-    <comment>Enlace del pie de la ventana «+N» a la ficha (Empresa 360), en escritorio.</comment>
+  <data name="GestorCaeSolicitudesEnlace" xml:space="preserve">
+    <value>Solicitudes de cartera →</value>
+    <comment>Enlace del pie de la ventana «+N» en escritorio.</comment>
   </data>
-  <data name="GestorCaeFichaEnlaceMovil" xml:space="preserve">
-    <value>Dar acceso o desasignarte en la ficha</value>
-    <comment>Botón del pie de la hoja inferior de la ventana «+N» en móvil: sustituye al texto y al enlace de escritorio.</comment>
+  <data name="GestorCaeSolicitudesEnlaceMovil" xml:space="preserve">
+    <value>Abrir Solicitudes de cartera</value>
+    <comment>Enlace del pie de la hoja inferior de «+N» en móvil.</comment>
   </data>
   <data name="GestorCaeVentanaTitulo" xml:space="preserve">
     <value>Gestores CAE que llevan esta organización</value>
