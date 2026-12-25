@@ -106,6 +106,43 @@ public class ProcesarItemLoteGeneracionConcurrenciaTests : IAsyncLifetime
         await ComprobarUnSoloDocumentoAsync();
     }
 
+    [Fact]
+    public async Task Si_el_item_no_se_llega_a_guardar_tampoco_queda_lo_que_guardo_la_generacion()
+    {
+        await using var contexto = CrearContexto();
+        // La generación guarda en la misma base, como la real, y la operación se corta antes de marcar el ítem.
+        var generacion = new MediatorFalso
+        {
+            AntesDeResponder = async () =>
+            {
+                contexto.TiposDocumento.Add(new TipoDocumento("Guardado por la generación", null, false, 1, AmbitoAplicacion.Trabajador));
+                await contexto.SaveChangesAsync();
+                throw new InvalidOperationException("Corte simulado.");
+            }
+        };
+
+        var procesar = () => ConstruirHandler(contexto, generacion).Handle(new ProcesarItemLoteGeneracionCommand(_itemId), CancellationToken.None);
+
+        await procesar.Should().ThrowAsync<InvalidOperationException>().WithMessage("Corte simulado.");
+        await using var verificacion = CrearContexto();
+        (await verificacion.TiposDocumento.AnyAsync(t => t.Nombre == "Guardado por la generación")).Should().BeFalse();
+        (await verificacion.ItemsGeneracionDocumento.SingleAsync(i => i.Id == _itemId)).Estado.Should().Be(EstadoItemGeneracion.Pendiente);
+    }
+
+    [Fact]
+    public async Task Dos_guardados_del_mismo_item_sin_el_bloqueo_del_lote_no_se_pisan_en_silencio()
+    {
+        await using var contextoA = CrearContexto();
+        await using var contextoB = CrearContexto();
+        (await contextoA.ItemsGeneracionDocumento.SingleAsync(i => i.Id == _itemId)).MarcarCompletado(Guid.NewGuid());
+        (await contextoB.ItemsGeneracionDocumento.SingleAsync(i => i.Id == _itemId)).MarcarCompletado(Guid.NewGuid());
+        await contextoA.SaveChangesAsync();
+
+        var guardarB = () => contextoB.SaveChangesAsync();
+
+        await guardarB.Should().ThrowAsync<DbUpdateConcurrencyException>();
+    }
+
     private async Task ComprobarUnSoloDocumentoAsync()
     {
         await using var verificacion = CrearContexto();

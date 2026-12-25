@@ -782,4 +782,10 @@
   <data name="PlantillasLoteSalirDetener" xml:space="preserve">
     <value>Salir y detener la generación</value>
   </data>
+  <data name="PlantillasCentrosNoCargados" xml:space="preserve">
+    <value>No pudimos cargar todos los centros donde trabaja esta empresa. Vuelve a elegirla para intentarlo de nuevo.</value>
+  </data>
+  <data name="PlantillasLoteSinTerminar" xml:space="preserve">
+    <value>Faltan {0} de {1} documentos por generar. {2}</value>
+  </data>
 </root>

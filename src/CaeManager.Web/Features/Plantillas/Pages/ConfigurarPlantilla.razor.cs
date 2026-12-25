@@ -289,6 +289,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
             _versionSolicitada = null;
             _versionIdActual = null;
             _cargaVigente++;
+            _procesandoLote = false;
             _cargandoEditor = false;
             _errorCarga = false;
             _noEncontrada = false;
@@ -311,6 +312,8 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
             return;
 
         var carga = ++_cargaVigente;
+        // La generación de la versión anterior se detiene sola al dejar de ser vigente.
+        _procesandoLote = false;
         _versionSolicitada = versionId;
         _cargandoEditor = true;
         _errorCarga = false;
@@ -718,10 +721,19 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
             return;
 
         var carga = _cargaVigente;
-        var centros = await Mediator.Send(new ObtenerCentrosConActividadDeEmpresaQuery(empresaId), _ciclo.Token);
-        // Otra Empresa u otra versión elegidas mientras tanto: esta respuesta ya no es de lo que se ve.
-        if (EsVigente(carga) && _ownerIdGeneracion == empresaId)
-            _centrosConTrabajadoresDelPropietario = centros.Select(c => c.Id).ToHashSet();
+        try
+        {
+            var centros = await Mediator.Send(new ObtenerCentrosConActividadDeEmpresaQuery(empresaId), _ciclo.Token);
+            // Otra Empresa u otra versión elegidas mientras tanto: esta respuesta ya no es de lo que se ve.
+            if (EsVigente(carga) && _ownerIdGeneracion == empresaId)
+                _centrosConTrabajadoresDelPropietario = centros.Select(c => c.Id).ToHashSet();
+        }
+        catch (Exception)
+        {
+            // Sin esa lectura siguen los Centros de la propia Empresa y no se pierde lo escrito.
+            if (EsVigente(carga) && _ownerIdGeneracion == empresaId)
+                Toasts.Mostrar(TextosDocumentos["PlantillasCentrosNoCargados"].Value, TonoToast.Error);
+        }
     }
 
     private bool PuedeGenerar => !_generando && _ownerIdGeneracion is not null;
@@ -920,6 +932,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
     /// </summary>
     private async Task ProcesarPendientesDelLoteAsync(Guid loteId, int carga)
     {
+        string? rechazo = null;
         foreach (var item in _itemsLote.Where(i => i.Estado == EstadoItemGeneracion.Pendiente).ToList())
         {
             if (!EsVigente(carga)) return;
@@ -942,7 +955,18 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
                 item.Error = resultadoItem.Error.Mensaje;
             }
 
+            // Rechazado sin llegar a marcarse: sigue pendiente en el servidor y hay que decirlo.
+            if (item.Estado == EstadoItemGeneracion.Pendiente && resultadoItem.EsFallido)
+                rechazo = resultadoItem.Error.Mensaje;
+
             StateHasChanged();
+        }
+
+        var pendientes = _itemsLote.Count(i => i.Estado == EstadoItemGeneracion.Pendiente);
+        if (rechazo is not null && pendientes > 0)
+        {
+            Toasts.Mostrar(TextosDocumentos["PlantillasLoteSinTerminar", pendientes, _itemsLote.Count, rechazo].Value, TonoToast.Error);
+            return;
         }
 
         Toasts.Mostrar(

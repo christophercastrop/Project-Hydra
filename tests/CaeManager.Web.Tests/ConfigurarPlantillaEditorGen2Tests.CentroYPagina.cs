@@ -11,6 +11,7 @@ using CaeManager.Application.Plantillas.Commands.GuardarElementosPlantilla;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Plantillas;
+using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Plantillas.Pages;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components;
@@ -110,6 +111,21 @@ public partial class ConfigurarPlantillaEditorGen2Tests
         var enviado = mediador.Enviadas.OfType<GenerarDocumentoIndividualCommand>().Should().ContainSingle().Subject;
         enviado.OwnerId.Should().Be(PropietarioB);
         enviado.CentroId.Should().BeNull("el Centro elegido era del propietario anterior");
+    }
+
+    [Fact]
+    public async Task Si_no_se_pueden_leer_los_Centros_donde_trabaja_la_Empresa_se_avisa_y_quedan_los_suyos()
+    {
+        var cut = GeneracionCon(AmbitoAplicacion.Empresa, out var mediador);
+        var responder = mediador.Retener!;
+        mediador.Retener = p => p is ObtenerCentrosConActividadDeEmpresaQuery
+            ? Task.FromException<object>(new InvalidOperationException("fallo simulado"))
+            : responder(p);
+
+        await Selector(cut, "Empresa").ChangeAsync(new ChangeEventArgs { Value = PropietarioA.ToString() });
+
+        CentrosOfrecidos(cut).Should().Equal("Planta Norte — Montajes SL");
+        Toasts.Mensajes.Should().ContainSingle().Which.Tono.Should().Be(TonoToast.Error);
     }
 
     // --------------------------------------------------------- Página del campo

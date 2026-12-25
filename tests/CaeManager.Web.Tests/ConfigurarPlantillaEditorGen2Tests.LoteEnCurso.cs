@@ -2,8 +2,10 @@ using Bunit;
 using CaeManager.Application.Plantillas.Commands.ProcesarItemLoteGeneracion;
 using CaeManager.Application.Plantillas.Queries.ObtenerLoteGeneracionDocumentos;
 using CaeManager.Application.Plantillas.Queries.ObtenerLotesEnCursoDeVersion;
+using CaeManager.Application.Plantillas.Queries.ObtenerPlantillaDocumentoVersion;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Plantillas;
+using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Plantillas.Pages;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components.Web;
@@ -30,6 +32,9 @@ public partial class ConfigurarPlantillaEditorGen2Tests
         /// <summary>Si está puesta, procesar un ítem espera por ella.</summary>
         public TaskCompletionSource? Procesado { get; set; }
 
+        /// <summary>Si está puesto, el servidor rechaza cada ítem sin marcarlo.</summary>
+        public Error? Rechazo { get; set; }
+
         public LoteAMedias() => Generados.Add(Items[0]);
 
         public Task<object>? Responder(object peticion) => peticion switch
@@ -49,6 +54,8 @@ public partial class ConfigurarPlantillaEditorGen2Tests
         {
             if (Procesado is { } espera)
                 await espera.Task;
+            if (Rechazo is { } error)
+                return Result.Fallo(error);
             Generados.Add(itemId);
             return Result.Exito();
         }
@@ -83,6 +90,38 @@ public partial class ConfigurarPlantillaEditorGen2Tests
         cut.FindAll(".editor-plantilla-progreso-item").Should().HaveCount(3).And.OnlyContain(i => i.TextContent.Contains("Generado"));
         BotonOpcional(cut, ContinuarGeneracion).Should().BeNull("ya no queda nada por generar");
         await cut.SalirYComprobarQueNoPreguntaAsync(Navegacion, "el lote terminó y no se ha escrito nada");
+    }
+
+    [Fact]
+    public async Task Si_el_servidor_rechaza_los_pendientes_no_se_dice_que_el_lote_ha_terminado()
+    {
+        var cut = VersionConLoteAMedias(out var lote, out _);
+        lote.Rechazo = Error.Crear("Plantilla.ItemNoEncontrado", "No encontramos este elemento del lote.");
+
+        await Boton(cut, ContinuarGeneracion).ClickAsync(new MouseEventArgs());
+
+        var aviso = Toasts.Mensajes.Should().ContainSingle().Subject;
+        aviso.Tono.Should().Be(TonoToast.Error);
+        aviso.Mensaje.Should().Be("Faltan 2 de 3 documentos por generar. No encontramos este elemento del lote.");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_el_lote_detenido_por_un_cambio_de_version_que_no_carga_ya_no_se_avisa_al_salir(bool vueltaAlAlta)
+    {
+        var cut = VersionConLoteAMedias(out var lote, out var mediador);
+        lote.Procesado = new TaskCompletionSource();
+        var generacion = Boton(cut, ContinuarGeneracion).ClickAsync(new MouseEventArgs());
+
+        mediador.Retener = p => p is ObtenerPlantillaDocumentoVersionQuery
+            ? Task.FromException<object>(new InvalidOperationException("fallo simulado"))
+            : lote.Responder(p);
+        cut.Render(p => p.Add(c => c.PlantillaDocumentoVersionId, vueltaAlAlta ? null : Guid.NewGuid()));
+        await cut.InvokeAsync(() => lote.Procesado.SetResult());
+        await generacion;
+
+        await cut.SalirYComprobarQueNoPreguntaAsync(Navegacion, "la generación ya se detuvo");
     }
 
     [Fact]

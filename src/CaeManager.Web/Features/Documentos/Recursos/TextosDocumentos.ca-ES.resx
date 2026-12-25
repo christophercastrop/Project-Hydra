@@ -782,4 +782,10 @@
   <data name="PlantillasLoteSalirDetener" xml:space="preserve">
     <value>Sortir i aturar la generació</value>
   </data>
+  <data name="PlantillasCentrosNoCargados" xml:space="preserve">
+    <value>No hem pogut carregar tots els centres on treballa aquesta empresa. Torna a triar-la per provar-ho de nou.</value>
+  </data>
+  <data name="PlantillasLoteSinTerminar" xml:space="preserve">
+    <value>Falten {0} de {1} documents per generar. {2}</value>
+  </data>
 </root>

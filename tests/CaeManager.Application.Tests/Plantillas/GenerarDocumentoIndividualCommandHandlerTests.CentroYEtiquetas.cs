@@ -181,6 +181,17 @@ public partial class GenerarDocumentoIndividualCommandHandlerTests
     }
 
     [Fact]
+    public async Task Los_Trabajadores_de_otra_Empresa_asignados_en_el_Centro_no_se_lo_abren_a_esta()
+    {
+        var escenario = await ConstruirEscenarioCentroAsync(AmbitoAplicacion.Empresa);
+        var trabajador = Trabajador.DeEmpresa(Guid.NewGuid(), "Juan", "Pérez", "77189989B");
+        escenario.Entorno.Trabajadores.ListaTrabajadores.Add(trabajador);
+        escenario.Entorno.Asignaciones.Asignaciones.Add(new Asignacion(trabajador.Id, escenario.Centro.Id, new DateOnly(2026, 1, 1)));
+
+        await ComprobarRechazoSinArchivoAsync(escenario, escenario.Ajena.Id);
+    }
+
+    [Fact]
     public async Task El_titular_del_Centro_genera_su_documento_con_el()
     {
         var escenario = await ConstruirEscenarioCentroAsync(AmbitoAplicacion.Cliente);

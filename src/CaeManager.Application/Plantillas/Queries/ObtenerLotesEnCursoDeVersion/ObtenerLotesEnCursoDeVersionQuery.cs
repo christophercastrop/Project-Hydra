@@ -42,8 +42,9 @@ public class ObtenerLotesEnCursoDeVersionQueryHandler(
                 .ToListAsync(cancellationToken))
             .ToLookup(i => i.LoteGeneracionDocumentoId);
 
-        // Cada lote pasa la misma puerta que su progreso y que el procesado de sus ítems, todo o nada, con los ítems leídos
-        // antes de ella: el que no se ve entero no se ofrece ni se cuenta.
+        // Cada lote pasa la misma puerta que su progreso, todo o nada, con los ítems leídos antes de ella: el que no se ve
+        // entero no se ofrece ni se cuenta. Procesar un ítem exige además ver el Centro del lote, que está en ContextoJson y
+        // aquí no se lee: si falta, ProcesarItemLoteGeneracion lo rechaza y la pantalla dice cuántos quedan sin generar.
         var visibles = new List<LoteEnCursoDto>();
         foreach (var lote in lotes)
         {

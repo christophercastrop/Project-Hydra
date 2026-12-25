@@ -375,7 +375,7 @@ public class GenerarDocumentoIndividualCommandHandler(
 
     /// <summary>
     /// El Centro elegido corresponde al propietario del documento. Para una Empresa: es la Empresa del Centro o emplea a algún
-    /// Trabajador con Asignación activa en él (una subcontrata trabaja en Centros cuya Empresa es otra; mismo criterio que
+    /// Trabajador con Asignación activa en él (puede trabajar en Centros cuya Empresa es otra; mismo criterio que
     /// <c>ObtenerCentrosConActividadDeEmpresaQuery</c>). Para un Cliente empresarial: es su titular o la contratista principal
     /// por la que se entra (<see cref="ContratistaPrincipalDelCentro"/>). En el ámbito Trabajador ya lo decidió su Asignación
     /// activa en el Centro.
