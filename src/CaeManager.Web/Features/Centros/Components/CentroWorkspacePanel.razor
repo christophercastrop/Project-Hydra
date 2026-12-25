@@ -2706,7 +2706,7 @@ else
                 CentroId: EntidadId,
                 ContactoIdsSeleccionados: _contactosReclamacionCentro.ToList())
             {
-                PlazosConfirmados = CaeManager.Application.Reclamaciones.PlazoReclamado.DeSeleccion(_loteReclamacionCentro.Documentos, documentoIds)
+                PlazosConfirmados = _loteReclamacionCentro.PlazosDe(documentoIds)
             });
 
             if (resultado.EsFallido)

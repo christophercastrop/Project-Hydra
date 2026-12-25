@@ -2616,6 +2616,7 @@ public partial class Trabajador360Gen2Tests : BunitContext
         var envio = mediador.Enviadas.OfType<EnviarReclamacionCommand>().Should().ContainSingle().Which;
         envio.ClienteId.Should().Be(norte.ClienteId);
         envio.DocumentoIds.Should().Equal(documento.DocumentoId!.Value);
+        envio.PlazosConfirmados.Should().Equal(new CaeManager.Application.Documentos.PlazoReclamado(documento.DocumentoId.Value, hoy, norte.CentroId));
     }
 
     [Fact]

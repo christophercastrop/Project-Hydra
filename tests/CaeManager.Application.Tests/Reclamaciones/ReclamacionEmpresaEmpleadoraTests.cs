@@ -1,3 +1,4 @@
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Alertas;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
@@ -278,6 +279,36 @@ public class ReclamacionEmpresaEmpleadoraTests
         desdeCentro.EsExitoso.Should().BeTrue();
         desdeCentro.Valor.CuerpoHtml.Should().Contain(_centro.Nombre).And.NotContain(oeste.Nombre)
             .And.Contain(acotado.Documentos.Single().FechaVencimiento.ToString("dd/MM/yyyy"));
+    }
+
+    [Fact]
+    public async Task El_lote_y_el_envio_a_la_Empresa_empleadora_toman_el_plazo_de_los_mismos_Centros()
+    {
+        // Una cartera del Tenant entero ve también Centros cuya Empresa titular no es un Cliente empresarial: no dan pie a reclamar.
+        var titular = new Empresa("Empresa Oeste");
+        var oeste = new Centro(titular.Id, _contratista.Id, "Planta Oeste");
+        _empresas.ListaEmpresas.Add(titular);
+        _centros.ListaCentros.Add(oeste);
+        _asignaciones.ListaAsignaciones.Add(new Asignacion(_anaSevilla.Id, oeste.Id, Hoy));
+        _tipos.ListaTiposDocumentoCentros.AddRange([
+            new TipoDocumentoCentro(_tipo.Id, _centro.Id, periodicidadEspecialMeses: 8),
+            new TipoDocumentoCentro(_tipo.Id, oeste.Id, periodicidadEspecialMeses: 4)
+        ]);
+        var documento = Documento.DeTrabajador(_anaSevilla.Id, _tipo.Id, Hoy.AddYears(-1), VigenciaDocumento.VenceEl(Hoy.AddYears(1)));
+        _documentos.ListaDocumentos.Add(documento);
+        var alcance = new AlcanceDatosServiceFalso(false, clienteIdsVisibles: [_cliente.Id], trabajadorIdsVisibles: [_anaSevilla.Id],
+            empresaIdsVisibles: [_contratista.Id], centroIdsVisibles: [_centro.Id, oeste.Id], alcanzaElTenantEntero: true);
+
+        var lotes = await LoteDeTrabajador(alcance).Handle(new(TrabajadorId: _anaSevilla.Id), default);
+        var lote = (await Servicio(alcance).ReagruparAsync(lotes, default)).LotesEmpresaEmpleadora.Single();
+        var plazos = lote.PlazosDe([documento.Id]);
+        plazos.Should().Equal(new PlazoReclamado(documento.Id, documento.FechaEmision.AddMonths(8), _centro.Id));
+
+        var envio = await Handler(alcance).PrepararAsync(
+            new(_contratista.Id, _sevilla.Id, [documento.Id]) { CentrosParaPlazos = lote.CentrosParaPlazos, PlazosConfirmados = plazos }, default);
+
+        envio.EsExitoso.Should().BeTrue("se envía exactamente lo que se enseñó");
+        envio.Valor.CuerpoHtml.Should().Contain(_centro.Nombre).And.NotContain(oeste.Nombre);
     }
 
     [Fact]
@@ -678,9 +709,9 @@ public class ReclamacionEmpresaEmpleadoraTests
     }
 
     /// <summary>El lote de Trabajador REAL (ObtenerLoteReclamacionQueryHandler) sobre los mismos dobles que el envío.</summary>
-    private ObtenerLoteReclamacionQueryHandler LoteDeTrabajador()
+    private ObtenerLoteReclamacionQueryHandler LoteDeTrabajador(AlcanceDatosServiceFalso? alcance = null)
     {
-        var alcance = new AlcanceDatosServiceFalso();
+        alcance ??= new AlcanceDatosServiceFalso();
         var configuracion = new ConfiguracionQueryContextFalso();
         configuracion.ListaParametrosSistema.Add(new ParametroSistema(30, 7));
         return new(configuracion, _documentos, _tipos, _trabajadores, _asignaciones, _centros, _empresas, _reclamaciones, alcance, _agenda,

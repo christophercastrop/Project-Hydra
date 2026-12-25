@@ -20,7 +20,7 @@ namespace CaeManager.Architecture.Tests;
 /// <para>
 /// Reglas vigiladas:
 /// <list type="number">
-/// <item><b>Ventana de reclamación</b> — punto único <c>VentanaReclamacion</c> (Application/Reclamaciones). Cero
+/// <item><b>Ventana de reclamación</b> — punto único <c>PlazoReclamacion</c> (Application/Documentos), que <c>VentanaReclamacion</c> publica. Cero
 /// copias del literal de 3 meses ni de su variable local <c>limiteVentana</c>.</item>
 /// <item><b>Orden de gravedad de un estado documental</b> — punto único <c>SeveridadEstadoDocumento.Rango</c>
 /// (Domain). Un orden nuevo escrito a mano (<c>Faltante =&gt; 0</c>, <c>[Vencido] = 1</c>…) es rojo salvo en las
@@ -54,7 +54,7 @@ public class ReglasDeNegocioSinCopiasTests
 {
     // ---------- 1. Ventana de reclamación ----------
 
-    private const string PuntoUnicoDeLaVentana = "src/CaeManager.Application/Reclamaciones/VentanaReclamacion.cs";
+    private const string PuntoUnicoDeLaVentana = "src/CaeManager.Application/Documentos/PlazoReclamacion.cs";
 
     /// <summary>
     /// El literal de 3 meses, la variable local que lo copiaba y el uso del límite fuera del punto único: quien
@@ -62,12 +62,14 @@ public class ReglasDeNegocioSinCopiasTests
     /// <c>Limite(hoy)</c> con su propia comparación.
     /// </summary>
     private static readonly Regex PatronVentanaCopiada = new(
-        @"\bAddMonths\s*\(\s*\+?3\s*\)|\blimiteVentana\b|\bVentanaReclamacion\s*\.\s*(?:Limite\s*\(|Meses\b)",
+        @"\bAddMonths\s*\(\s*\+?3\s*\)|\blimiteVentana\b|\b(?:VentanaReclamacion|PlazoReclamacion)\s*\.\s*(?:Limite\s*\(|Meses\b)",
         RegexOptions.Compiled);
 
-    /// <summary>Usos de esas formas que no son la ventana de reclamación.</summary>
+    /// <summary>Usos declarados de esas formas: no son una copia de la regla.</summary>
     private static readonly Dictionary<string, int> VentanaNoEsLaDeReclamacion = new()
     {
+        // La cara de la regla para Reclamaciones: publica Meses y Limite del punto único, sin repetir el literal.
+        ["src/CaeManager.Application/Reclamaciones/VentanaReclamacion.cs"] = 2,
         // Siembra de DATOS DE DEMOSTRACIÓN (SembrarReclamacionesAsync): elige documentos «a punto de entrar en
         // ventana» con una aproximación propia de 90 días (hoy, hoy + 90) para dejar reclamaciones de ejemplo. No lee
         // ParametroSistema ni afecta a lo que una superficie ofrece o acepta; la detecta el nombre de la variable, no
@@ -704,6 +706,8 @@ public class ReglasDeNegocioSinCopiasTests
             "            where documento.FechaVencimiento <= VentanaReclamacion.Limite(hoy)",
             "        var limite = VentanaReclamacion.Limite(hoy);",
             "        var limite = hoy.AddMonths(VentanaReclamacion.Meses);",
+            "            where documento.FechaVencimiento <= PlazoReclamacion.Limite(hoy)",
+            "        var limite = hoy.AddMonths(PlazoReclamacion.Meses);",
         ];
         foreach (var linea in ventana)
             EsCodigoQueCasa(linea, PatronVentanaCopiada).Should().BeTrue(linea);
@@ -712,6 +716,7 @@ public class ReglasDeNegocioSinCopiasTests
         [
             "        var filas = documentosContext.Documentos.Reclamables(hoy);",
             "        var esReclamable = VentanaReclamacion.EsReclamable(fecha, hoy);",
+            "        var esReclamable = PlazoReclamacion.EsReclamable(fecha, hoy);",
             "        var siguiente = primerDia.AddMonths(1);",
             "        var anterior = inicioMes.AddMonths(-3);",
             "        // antes: hoy.AddMonths(3)",

@@ -16,7 +16,8 @@ namespace CaeManager.Application.Reclamaciones;
 /// Dos formas de la misma regla, porque una consulta EF no puede llamar a un método propio dentro de la
 /// expresión: <see cref="EsReclamable"/> sobre valores en memoria y <see cref="Reclamables"/> sobre una consulta
 /// (se traduce a SQL). Las dos se mantienen iguales con una prueba de tabla
-/// (<c>CoherenciaDeLaVentanaDeReclamacionEntreSuperficiesTests</c>).
+/// (<c>CoherenciaDeLaVentanaDeReclamacionEntreSuperficiesTests</c>) y <c>ReglasDeNegocioSinCopiasTests</c> impide repetir el
+/// límite fuera de estos dos ficheros: quien necesite la condición usa <see cref="Reclamables"/> o <see cref="EsReclamable"/>.
 /// </para>
 ///
 /// <para>

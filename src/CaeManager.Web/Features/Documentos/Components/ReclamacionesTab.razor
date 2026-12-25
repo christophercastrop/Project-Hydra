@@ -15,6 +15,7 @@
     admite un contador mutable) más su migración y comando de envío. Es una
     decisión de alcance aparte, no se inventa un contador falso.
 *@
+@using CaeManager.Application.Documentos
 @using CaeManager.Application.Contactos.Queries.ObtenerAgendaContactos
 @using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacion
 @using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacionEmpresa
@@ -786,7 +787,7 @@ else
         _enviandoLote = lote.Clave;
         try
         {
-            var plazos = PlazoReclamado.DeSeleccion(lote.Documentos, documentoIds);
+            var plazos = lote.PlazosDe(documentoIds);
             var resultado = lote.EmpresaEmpleadora is { } destino
                 ? await Mediator.Send(new EnviarReclamacionEmpresaEmpleadoraCommand(
                     lote.TitularId, destino.DelegacionEmpresaId, documentoIds, contactoIds) { PlazosConfirmados = plazos }, token)

@@ -1,3 +1,4 @@
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Contactos;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacion;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionEmpresa;
@@ -68,7 +69,12 @@ public record LoteReclamacionAgrupadoDto(
     IReadOnlyList<DocumentoPendienteDto>? PendientesSinFecha = null,
     DestinoEmpresaEmpleadoraDto? EmpresaEmpleadora = null)
 {
+    /// <inheritdoc cref="LoteReclamacionClienteDto.CentrosParaPlazos"/>
     public IReadOnlyList<Guid>? CentrosParaPlazos { get; init; }
+
+    /// <inheritdoc cref="LoteReclamacionClienteDto.PlazosDe"/>
+    public IReadOnlyList<PlazoReclamado> PlazosDe(IReadOnlyCollection<Guid> documentoIds) =>
+        DocumentoReclamableDto.PlazosDe(Documentos, documentoIds);
 
     /// <summary>
     /// Identifica el lote en pantalla. El titular no basta: la Empresa empleadora puede tener un lote por Delegación y otro

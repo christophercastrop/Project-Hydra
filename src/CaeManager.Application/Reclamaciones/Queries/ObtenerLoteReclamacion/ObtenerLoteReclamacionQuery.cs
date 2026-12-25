@@ -96,7 +96,12 @@ public record LoteReclamacionClienteDto(
     IReadOnlyList<DestinatarioAgendaDto>? Destinatarios = null,
     IReadOnlyList<DocumentoPendienteDto>? PendientesSinFecha = null)
 {
+    /// <summary>Los Centros a los que se acotan los plazos del lote; el envío recibe los mismos. <c>null</c>, todos los visibles.</summary>
     public IReadOnlyList<Guid>? CentrosParaPlazos { get; init; }
+
+    /// <summary>Los plazos que enseñan los documentos marcados, para confirmarlos en el envío.</summary>
+    public IReadOnlyList<PlazoReclamado> PlazosDe(IReadOnlyCollection<Guid> documentoIds) =>
+        DocumentoReclamableDto.PlazosDe(Documentos, documentoIds);
 }
 
 /// <param name="TrabajadorId">
@@ -116,7 +121,13 @@ public record DocumentoReclamableDto(
     EstadoDocumento Estado,
     CentroConPlazo? Centro = null)
 {
+    /// <summary>El Tipo de documento con el Centro que adelanta la fecha, como lo nombra el correo.</summary>
     public string Rotulo => VentanaReclamacion.RotuloDocumento(TipoDocumentoNombre, Centro);
+
+    internal static IReadOnlyList<PlazoReclamado> PlazosDe(
+        IReadOnlyList<DocumentoReclamableDto> documentos, IReadOnlyCollection<Guid> documentoIds) =>
+        [.. documentos.Where(d => documentoIds.Contains(d.DocumentoId))
+            .Select(d => new PlazoReclamado(d.DocumentoId, d.FechaVencimiento, d.Centro?.CentroId))];
 }
 
 public class ObtenerLoteReclamacionQueryHandler(

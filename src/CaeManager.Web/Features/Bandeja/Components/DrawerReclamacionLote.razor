@@ -15,6 +15,7 @@
     EnviarReclamacionAClientesAsync: el DbContext de la petición Blazor
     Server es scoped y no admite uso concurrente.
 *@
+@using CaeManager.Application.Documentos
 @using CaeManager.Application.Reclamaciones
 @using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacion
 @using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacionEmpresa
@@ -285,6 +286,7 @@
 
     /// <summary>Preseed al abrir desde un ítem concreto de la cola (p. ej. "Reclamar" sobre un Faltante ya sabe su Trabajador) — ver SelectorLoteDocumental.</summary>
     [Parameter] public AmbitoAplicacion? AmbitoInicial { get; set; }
+    /// <summary>El Centro desde el que se abre (Centro 360): acota los lotes y sus plazos a él. <c>null</c>, todos los visibles.</summary>
     [Parameter] public Guid? CentroId { get; set; }
     [Parameter] public Guid? EntidadIdInicial { get; set; }
 
@@ -782,7 +784,7 @@
         _envioPendiente = new EnvioPendiente(
             lote.TitularId, TituloDeLote(lote), lote.Ambito, documentoIds, pendientes, contactoIds, destinatarios,
             [.. extra.Para], [.. extra.Copia], lote.EmpresaEmpleadora, CentroId, lote.CentrosParaPlazos,
-            PlazoReclamado.DeSeleccion(lote.Documentos, documentoIds));
+            lote.PlazosDe(documentoIds));
     }
 
     /// <summary>

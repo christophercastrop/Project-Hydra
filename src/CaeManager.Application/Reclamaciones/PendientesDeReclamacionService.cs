@@ -95,7 +95,11 @@ public sealed record PendientesDeUnTitular(Guid TitularId, string TitularNombre,
 /// </summary>
 public interface IPendientesDeReclamacionService
 {
-    /// <summary>Plazos de Centros visibles dentro de la ventana, sobre los Documentos operativos del lote o del envío.</summary>
+    /// <summary>
+    /// Plazos de Centros dentro de la ventana, sobre los Documentos operativos del lote o del envío. Solo cuentan los Centros visibles
+    /// de un Cliente empresarial visible, la misma condición de <see cref="AsignacionesReclamables"/>: lo que se ofrece y lo que se
+    /// envía sale de aquí y no puede fijarlo un Centro que el lote no enseña.
+    /// </summary>
     Task<IReadOnlyDictionary<Guid, VencimientoAdelantado>> LeerAdelantosAsync(
         IQueryable<Documento>? deTrabajador, IQueryable<Documento>? deEmpresa, DateOnly hoy,
         IReadOnlyList<Guid>? centrosPedidos, CancellationToken cancellationToken);
@@ -161,9 +165,17 @@ public class PendientesDeReclamacionService(
         if (centrosPedidos is not null)
             visibles = visibles is null ? centrosPedidos : visibles.Intersect(centrosPedidos).ToList();
 
-        return await VentanaReclamacion.LeerAdelantosAsync(
+        var adelantos = await VentanaReclamacion.LeerAdelantosAsync(
             deTrabajador, deEmpresa, tiposDocumentoContext, asignacionesContext, centrosContext, trabajadoresContext,
             visibles, hoy, cancellationToken);
+        if (adelantos.Count == 0 || await AsignacionesReclamables.ClientesEmpresarialesVisiblesAsync(alcanceDatos, cancellationToken) is not { } clientesVisibles)
+            return adelantos;
+
+        var conjunto = clientesVisibles.ToHashSet();
+        return adelantos
+            .Select(a => (a.Key, Adelanto: a.Value with { Centros = [.. a.Value.Centros.Where(c => conjunto.Contains(c.ClienteEmpresarialId))] }))
+            .Where(a => a.Adelanto.Centros.Count > 0)
+            .ToDictionary(a => a.Key, a => a.Adelanto);
     }
 
     private sealed record Par(Guid TrabajadorId, string TrabajadorNombre, Guid CentroId, string CentroNombre, Guid ClienteId, string ClienteNombre,

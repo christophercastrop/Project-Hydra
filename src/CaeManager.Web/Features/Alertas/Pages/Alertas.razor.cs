@@ -1,3 +1,4 @@
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Alertas.Queries.ObtenerAlertas;
 using CaeManager.Application.Contactos.Queries.ObtenerAgendaContactos;
 using CaeManager.Application.Reclamaciones;
@@ -443,7 +444,7 @@ public partial class Alertas : CaeManager.Web.Components.PaginaInteractiva
 
         _envioPendiente = new EnvioPendiente(
             lote.TitularId, lote.TitularNombre, lote.Ambito, documentoIds, contactoIds, nombres, lote.Clave,
-            PlazoReclamado.DeSeleccion(lote.Documentos, documentoIds), lote.EmpresaEmpleadora);
+            lote.PlazosDe(documentoIds), lote.EmpresaEmpleadora);
     }
 
     private string MensajeConfirmacionEnvio => _envioPendiente is not { } envio
