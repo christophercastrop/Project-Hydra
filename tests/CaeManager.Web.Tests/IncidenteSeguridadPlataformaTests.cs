@@ -180,7 +180,7 @@ public class IncidenteSeguridadPlataformaTests : BunitContext
         cut.WaitForAssertion(() => _mediador.PrimerosAvisos.Should().ContainSingle()
             .Which.Should().Be(new ConfirmarYEnviarPrimerAvisoCommand(_mediador.Vista!.Incidente.Id, BorradorPrimer)));
         _mediador.Decisiones.Should().BeEmpty("confirmar no es un paso aparte: lo hace el mismo clic que envía");
-        _mediador.Consultas.Should().Be(2, "tras enviar, la página recarga el incidente");
+        _mediador.Consultas.Should().Be(3, "la página relee antes de enviar y recarga después");
     }
 
     [Fact]
@@ -229,8 +229,214 @@ public class IncidenteSeguridadPlataformaTests : BunitContext
 
         reintento.Click();
 
-        cut.WaitForAssertion(() => _mediador.PrimerosAvisos.Should().ContainSingle());
+        cut.WaitForAssertion(() => cut.Find("[data-testid=paso-primer-aviso]"));
+        _mediador.PrimerosAvisos.Should().BeEmpty("el primer clic solo muestra el texto");
+        cut.FindAll("textarea").Should().HaveCount(4, "es el formulario del primer aviso, sin Consecuencias");
+        cut.FindAll("button.boton-primario").Should().ContainSingle();
+        cut.Find("[data-testid=aviso-solo-pendientes]").TextContent.Should().Contain("solo a los destinatarios pendientes");
+        cut.FindAll("[data-testid=aviso-texto-comun]").Should().BeEmpty();
+        cut.Markup.Should().NotContain("el incidente queda confirmado");
+        cut.Find("#titulo-paso").GetAttribute("tabindex").Should().Be("-1");
+        JSInterop.VerifyFocusAsyncInvoke();
+
+        cut.Find("[data-testid=enviar-paso]").Click();
+
+        cut.WaitForAssertion(() => _mediador.PrimerosAvisos.Should().ContainSingle()
+            .Which.Should().Be(new ConfirmarYEnviarPrimerAvisoCommand(_mediador.Vista!.Incidente.Id, BorradorPrimer)));
         _mediador.Completas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Desde_el_reintento_del_primer_aviso_se_puede_volver_a_la_notificacion_completa_sin_enviar()
+    {
+        _mediador.Vista = Vista(EstadoIncidenteSeguridad.Confirmado, DateTime.UtcNow.AddHours(-1),
+            enviosPrimerAviso: EstadoEnvioAvisoIncidenteSeguridad.Fallido);
+        var cut = Pagina();
+        cut.WaitForAssertion(() => cut.Find("[data-testid=reintentar-primer-aviso]"));
+
+        cut.Find("[data-testid=reintentar-primer-aviso]").Click();
+        cut.WaitForAssertion(() => cut.Find("[data-testid=volver-a-completa]"));
+        cut.Find("[data-testid=volver-a-completa]").Click();
+
+        cut.WaitForAssertion(() => cut.Find("[data-testid=paso-notificacion-completa]"));
+        _mediador.PrimerosAvisos.Should().BeEmpty();
+        _mediador.Completas.Should().BeEmpty();
+    }
+
+    private const string AvisoTextoOriginal =
+        "Los envíos ya intentados que no salieron se repiten con el texto del primer intento. Los cambios solo llegan a destinatarios sin ningún intento anterior.";
+
+    [Theory]
+    [InlineData(EstadoEnvioAvisoIncidenteSeguridad.Fallido)]
+    [InlineData(EstadoEnvioAvisoIncidenteSeguridad.Enviando)]
+    public void Un_primer_aviso_intentado_que_no_salio_se_anuncia_en_su_formulario(EstadoEnvioAvisoIncidenteSeguridad estado)
+    {
+        _mediador.Vista = Vista(EstadoIncidenteSeguridad.Confirmado, DateTime.UtcNow.AddHours(-1), enviosPrimerAviso: estado);
+        var cut = Pagina();
+        cut.WaitForAssertion(() => cut.Find("[data-testid=reintentar-primer-aviso]"));
+        cut.FindAll("[data-testid=intentos-sin-salir]").Should().BeEmpty("la notificación completa no tiene intentos");
+
+        cut.Find("[data-testid=reintentar-primer-aviso]").Click();
+
+        cut.WaitForAssertion(() => cut.Find("[data-testid=intentos-sin-salir]").TextContent.Trim().Should().Be(AvisoTextoOriginal));
+    }
+
+    [Theory]
+    [InlineData(EstadoEnvioAvisoIncidenteSeguridad.Fallido)]
+    [InlineData(EstadoEnvioAvisoIncidenteSeguridad.Enviando)]
+    public void Una_notificacion_completa_intentada_que_no_salio_se_anuncia_en_su_formulario(EstadoEnvioAvisoIncidenteSeguridad estado)
+    {
+        _mediador.Vista = ConCompletaIntentada(VistaConPrimerAvisoEnviado(), estado);
+
+        var cut = Pagina();
+
+        cut.WaitForAssertion(() => cut.Find("[data-testid=paso-notificacion-completa] [data-testid=intentos-sin-salir]"));
+    }
+
+    [Fact]
+    public void Un_intento_a_un_correo_que_ya_no_es_destinatario_no_se_anuncia()
+    {
+        _mediador.Vista = ConCompletaIntentada(VistaConPrimerAvisoEnviado(), EstadoEnvioAvisoIncidenteSeguridad.Fallido, "anterior@a.test");
+
+        var cut = Pagina();
+
+        cut.WaitForAssertion(() => cut.Find("[data-testid=paso-notificacion-completa]"));
+        cut.FindAll("[data-testid=intentos-sin-salir]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Sin_intentos_el_formulario_no_habla_del_primer_intento()
+    {
+        _mediador.Vista = Vista(EstadoIncidenteSeguridad.Sospechado, confirmadoEnUtc: null);
+
+        var cut = Pagina();
+
+        cut.WaitForAssertion(() => cut.Find("[data-testid=paso-primer-aviso]"));
+        cut.FindAll("[data-testid=intentos-sin-salir]").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Un_envio_con_error_recarga_anuncia_los_intentos_y_conserva_lo_escrito(bool conExcepcion)
+    {
+        var inicial = Vista(EstadoIncidenteSeguridad.Sospechado, confirmadoEnUtc: null);
+        _mediador.Vista = inicial;
+        var cut = Pagina();
+        cut.WaitForAssertion(() => cut.FindAll("textarea").Should().NotBeEmpty());
+        cut.FindAll("textarea")[0].Input("Texto escrito por el Actor de Plataforma.");
+        cut.FindAll("textarea")[0].Blur();
+        var intentados = Vista(EstadoIncidenteSeguridad.Confirmado, DateTime.UtcNow,
+            enviosPrimerAviso: EstadoEnvioAvisoIncidenteSeguridad.Fallido);
+        _mediador.AlEnviar = () =>
+        {
+            _mediador.Vista = intentados with { Incidente = intentados.Incidente with { Id = inicial.Incidente.Id } };
+            if (conExcepcion) throw new InvalidOperationException("sin servicio");
+            return Result.Fallo<ResumenEnvioAviso>(ErroresIncidenteSeguridad.TotpNoVerificado);
+        };
+
+        cut.Find("[data-testid=enviar-paso]").Click();
+
+        cut.WaitForAssertion(() => cut.Find("[data-testid=intentos-sin-salir]"));
+        cut.Find(".incidente-error").TextContent.Should().Be(conExcepcion
+            ? "No se ha podido enviar el aviso. Inténtalo de nuevo."
+            : ErroresIncidenteSeguridad.TotpNoVerificado.Mensaje);
+        cut.Find("[data-testid=paso-primer-aviso]");
+
+        _mediador.AlEnviar = null;
+        cut.Find("[data-testid=enviar-paso]").Click();
+
+        cut.WaitForAssertion(() => _mediador.PrimerosAvisos.Should().HaveCount(2));
+        _mediador.PrimerosAvisos[1].Contenido.Naturaleza.Should().Be("Texto escrito por el Actor de Plataforma.");
+    }
+
+    [Fact]
+    public void Si_la_recarga_tras_un_envio_con_error_tambien_falla_se_conservan_la_vista_y_el_error_del_envio()
+    {
+        _mediador.Vista = Vista(EstadoIncidenteSeguridad.Sospechado, confirmadoEnUtc: null);
+        var cut = Pagina();
+        cut.WaitForAssertion(() => cut.Find("[data-testid=enviar-paso]"));
+        _mediador.AlEnviar = () =>
+        {
+            _mediador.FallarConsulta = true;
+            throw new InvalidOperationException("sin servicio");
+        };
+
+        cut.Find("[data-testid=enviar-paso]").Click();
+
+        cut.WaitForAssertion(() => cut.Find(".incidente-error").TextContent.Should()
+            .Be("No se ha podido enviar el aviso. Inténtalo de nuevo."));
+        cut.Find("[data-testid=paso-primer-aviso]");
+    }
+
+    [Fact]
+    public void Si_al_releer_hay_intentos_que_no_estaban_anunciados_no_envia_hasta_el_segundo_clic()
+    {
+        var inicial = VistaConPrimerAvisoEnviado();
+        inicial = inicial with { BorradorNotificacionCompleta = BorradorCompleta with { DatosEInteresados = "Nombre y DNI.", Consecuencias = "Suplantación." } };
+        _mediador.Vista = inicial;
+        var cut = Pagina();
+        cut.WaitForAssertion(() => cut.Find("[data-testid=paso-notificacion-completa]"));
+        _mediador.Vista = ConCompletaIntentada(inicial, EstadoEnvioAvisoIncidenteSeguridad.Fallido);
+
+        cut.Find("[data-testid=enviar-paso]").Click();
+
+        cut.WaitForAssertion(() => cut.Find(".incidente-error").TextContent.Should()
+            .Be("El incidente ha cambiado. Revisa el texto y vuelve a enviarlo."));
+        cut.Find("[data-testid=intentos-sin-salir]");
+        _mediador.Completas.Should().BeEmpty();
+
+        cut.Find("[data-testid=enviar-paso]").Click();
+
+        cut.WaitForAssertion(() => _mediador.Completas.Should().ContainSingle());
+    }
+
+    [Fact]
+    public void Si_al_releer_el_paso_ha_cambiado_no_envia_y_muestra_el_formulario_vigente()
+    {
+        var inicial = Vista(EstadoIncidenteSeguridad.Sospechado, confirmadoEnUtc: null);
+        _mediador.Vista = inicial;
+        var cut = Pagina();
+        cut.WaitForAssertion(() => cut.Find("[data-testid=paso-primer-aviso]"));
+        var enviado = VistaConPrimerAvisoEnviado();
+        _mediador.Vista = enviado with { Incidente = enviado.Incidente with { Id = inicial.Incidente.Id } };
+
+        cut.Find("[data-testid=enviar-paso]").Click();
+
+        cut.WaitForAssertion(() => cut.Find("[data-testid=paso-notificacion-completa]"));
+        cut.Find(".incidente-error").TextContent.Should().Be("El incidente ha cambiado. Revisa el texto y vuelve a enviarlo.");
+        _mediador.PrimerosAvisos.Should().BeEmpty();
+        _mediador.Completas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Si_no_se_puede_releer_antes_de_enviar_no_envia_y_muestra_el_error_de_carga()
+    {
+        _mediador.Vista = Vista(EstadoIncidenteSeguridad.Sospechado, confirmadoEnUtc: null);
+        var cut = Pagina();
+        cut.WaitForAssertion(() => cut.Find("[data-testid=enviar-paso]"));
+        _mediador.FallarConsulta = true;
+
+        cut.Find("[data-testid=enviar-paso]").Click();
+
+        cut.WaitForAssertion(() => cut.Find(".incidente-error").TextContent.Should().Be("No se ha podido cargar el incidente."));
+        _mediador.PrimerosAvisos.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Tras_un_reintento_correcto_del_primer_aviso_vuelve_la_notificacion_completa()
+    {
+        _mediador.Vista = Vista(EstadoIncidenteSeguridad.Confirmado, DateTime.UtcNow.AddHours(-1),
+            enviosPrimerAviso: EstadoEnvioAvisoIncidenteSeguridad.Fallido);
+        var cut = Pagina();
+        cut.WaitForAssertion(() => cut.Find("[data-testid=reintentar-primer-aviso]"));
+        cut.Find("[data-testid=reintentar-primer-aviso]").Click();
+        cut.WaitForAssertion(() => cut.Find("[data-testid=paso-primer-aviso]"));
+
+        cut.Find("[data-testid=enviar-paso]").Click();
+
+        cut.WaitForAssertion(() => cut.Find("[data-testid=paso-notificacion-completa]"));
+        _mediador.PrimerosAvisos.Should().ContainSingle();
     }
 
     [Fact]
@@ -299,6 +505,24 @@ public class IncidenteSeguridadPlataformaTests : BunitContext
     private static readonly ContenidoAvisoIncidente BorradorCompleta =
         new("Acceso no autorizado sospechado.", "", "", "Sesiones cerradas.", "Responsable de seguridad de TALVEG.");
 
+    private static VistaIncidenteSeguridad VistaConPrimerAvisoEnviado() => Vista(
+        EstadoIncidenteSeguridad.Confirmado, DateTime.UtcNow.AddHours(-1), enviosPrimerAviso: EstadoEnvioAvisoIncidenteSeguridad.Enviado);
+
+    /// <summary>La misma vista con un intento de la notificación completa hacia el primer destinatario (o hacia otro correo).</summary>
+    private static VistaIncidenteSeguridad ConCompletaIntentada(
+        VistaIncidenteSeguridad vista, EstadoEnvioAvisoIncidenteSeguridad estado, string? correo = null)
+    {
+        var intento = vista.Incidente.Envios[0] with
+        {
+            Id = Guid.NewGuid(),
+            Plantilla = PlantillaAvisoIncidenteSeguridad.NotificacionCompleta,
+            Estado = estado,
+            DestinatarioCorreo = correo ?? vista.Incidente.Envios[0].DestinatarioCorreo,
+            EnviadoEnUtc = null,
+        };
+        return vista with { Incidente = vista.Incidente with { Envios = [.. vista.Incidente.Envios, intento] } };
+    }
+
     private IRenderedComponent<IncidenteSeguridadPlataforma> Pagina() =>
         Render<IncidenteSeguridadPlataforma>(p => p.Add(x => x.IncidenteId, _mediador.Vista!.Incidente.Id));
 
@@ -335,6 +559,10 @@ public class IncidenteSeguridadPlataformaTests : BunitContext
         public List<EnviarNotificacionCompletaCommand> Completas { get; } = [];
         public List<DecidirIncidenteSeguridadCommand> Decisiones { get; } = [];
         public int Consultas { get; private set; }
+        public bool FallarConsulta { get; set; }
+        public Func<Result<ResumenEnvioAviso>>? AlEnviar { get; set; }
+
+        private Result<ResumenEnvioAviso> Enviar() => AlEnviar?.Invoke() ?? Result.Exito(Resumen);
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -342,13 +570,14 @@ public class IncidenteSeguridadPlataformaTests : BunitContext
             {
                 case ObtenerIncidenteSeguridadQuery:
                     Consultas++;
+                    if (FallarConsulta) throw new InvalidOperationException("sin servicio");
                     return Task.FromResult((TResponse)(object)Result.Exito(Vista!));
                 case ConfirmarYEnviarPrimerAvisoCommand primer:
                     PrimerosAvisos.Add(primer);
-                    return Task.FromResult((TResponse)(object)Result.Exito(Resumen));
+                    return Task.FromResult((TResponse)(object)Enviar());
                 case EnviarNotificacionCompletaCommand completa:
                     Completas.Add(completa);
-                    return Task.FromResult((TResponse)(object)Result.Exito(Resumen));
+                    return Task.FromResult((TResponse)(object)Enviar());
                 case DecidirIncidenteSeguridadCommand decidir:
                     Decisiones.Add(decidir);
                     return Task.FromResult((TResponse)(object)Result.Exito());

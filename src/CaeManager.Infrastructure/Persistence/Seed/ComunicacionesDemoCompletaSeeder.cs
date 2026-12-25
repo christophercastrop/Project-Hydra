@@ -231,7 +231,7 @@ public static class ComunicacionesDemoCompletaSeeder
                     catch (Exception limpieza)
                     {
                         // La limpieza no debe esconder el error original de la siembra.
-                        logger.LogWarning(limpieza, "No se pudo borrar del almacén {Clave} tras el fallo de la siembra.", clave);
+                        logger.LogWarning("No se pudo borrar del almacén {Clave} tras el fallo de la siembra. {Diagnostico}", clave, DiagnosticoExcepcion.Describir(limpieza));
                     }
                 }
             throw;

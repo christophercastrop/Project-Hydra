@@ -23,9 +23,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// registra en un ámbito nuevo que no tiene su identidad. Queda dicho lo que el contexto muestra:
     /// <c>sin_usuario_en_contexto</c> en la evidencia, Actor nulo en la transición y motivo que lo dice;
     /// no se deduce ni se inventa un Actor. Y nunca agrupa ni es agrupada: en la base una señal plantada y
-    /// una legítima sin usuario son indistinguibles, así que cada una abre su incidente. El coste está
-    /// acotado: las señales con umbral saltan una vez por ventana de la señal y proceso en
-    /// <c>VentanaDeslizantePorSujeto</c>, y cada «No he sido yo» es una confirmación humana.
+    /// una legítima sin usuario son indistinguibles, así que cada una abre su incidente. Una señal
+    /// con umbral puede registrar hasta 51 por episodio, ventana y proceso
+    /// (<c>VentanaDeslizantePorSujeto</c>); lo acotado son sus alertas (<c>LimiteAlertasPorSujeto</c>).
+    /// Cada «No he sido yo» es una confirmación humana.
     /// </para>
     ///
     /// <para>

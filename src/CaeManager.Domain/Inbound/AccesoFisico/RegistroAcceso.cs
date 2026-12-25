@@ -351,7 +351,7 @@ public enum VeredictoRegistroAcceso
 
 /// <summary>
 /// La lectura de la bitácora que necesita la comprobación de la portería, sin ninguna vía para escribir: comprobar no escribe
-/// nada (O6), y solo mira si hay una entrada abierta sobre la que ofrecer la salida.
+/// nada (O6), y solo mira si hay una entrada abierta que la credencial puede cerrar, para ofrecer la salida y decir su hora.
 /// </summary>
 public interface ILectorUltimoRegistroAcceso
 {

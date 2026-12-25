@@ -3,14 +3,15 @@
 
 @* Botón flotante de Vega (marco-talveg.js, 2026-10-21): píldora abajo a la derecha con el
    icono en su círculo turquesa, «Vega» y Ctrl I. No aparece en la pantalla completa
-   (/asistente) ni mientras el panel está abierto (base.css, data-vega-abierto).
+   (/asistente) ni mientras el panel está abierto (base.css, data-vega-abierto), ni cuando el
+   papel activo no admite a Vega (el mismo criterio que el panel, ver DisponibilidadAsistente).
 
    Sin ningún proveedor configurado (Anthropic:ApiKey o el doble del arnés E2E para las
    consultas, y además Anthropic:AgenteActivo para el agente; ver DisponibilidadAsistente)
    el botón ni se muestra — el chat queda completamente
    inerte en vez de mostrar algo roto (mismo principio que Sentry/Backups). *@
 <LimiteDeErrores Islote="this">
-@if (Disponibilidad.Alguna && !_enPantallaCompleta)
+@if (Disponibilidad.Alguna && _papelAdmiteElAsistente && !_enPantallaCompleta)
 {
     @if (_mostrarPista)
     {

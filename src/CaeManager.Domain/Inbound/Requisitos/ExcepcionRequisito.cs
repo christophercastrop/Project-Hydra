@@ -71,7 +71,8 @@ public sealed class ExcepcionRequisito : EntidadBase
 
     /// <summary>
     /// Documento de respaldo de quien autorizó la excepción, del mismo Tenant TCE (D-23). Nulo solo en la decidida al dar de
-    /// alta el contrato y aún sin completar.
+    /// alta el contrato y aún sin completar. En la base ese caso se guarda como el Guid vacío, no como nulo: una consulta
+    /// SQL sobre la columna tiene que buscar el Guid vacío.
     /// </summary>
     public Guid? DocumentoRespaldoId => _documentoRespaldoId == Guid.Empty ? null : _documentoRespaldoId;
 

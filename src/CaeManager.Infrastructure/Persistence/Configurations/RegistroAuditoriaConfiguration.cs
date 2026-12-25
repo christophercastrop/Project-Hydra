@@ -60,5 +60,12 @@ public class RegistroAuditoriaConfiguration : IEntityTypeConfiguration<RegistroA
         builder.HasIndex(r => new { r.TenantId, r.ViaAccesoId })
             .HasFilter($"\"{nameof(RegistroAuditoria.ViaAccesoId)}\" IS NOT NULL")
             .HasDatabaseName("IX_RegistrosAuditoria_TenantId_ViaAccesoId");
+
+        // Sin TenantId a propósito: es el contador por persona del límite de intentos de
+        // app_inbound_tce_exigir_limite_dni, que suma entre todos los Tenants que esa persona opera. Lo lee
+        // una función SECURITY DEFINER, sin el filtro global. Parcial, así que solo indexa esos intentos.
+        builder.HasIndex(r => new { r.UsuarioId, r.FechaUtc })
+            .HasFilter($"\"{nameof(RegistroAuditoria.Accion)}\" = '{RegistroAuditoria.AccionTrabajadorNoGuardado}'")
+            .HasDatabaseName("IX_RegistrosAuditoria_TrabajadorNoGuardado_UsuarioId_FechaUtc");
     }
 }

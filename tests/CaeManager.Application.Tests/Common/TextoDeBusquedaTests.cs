@@ -65,6 +65,24 @@ public class TextoDeBusquedaTests
         TextoDeBusqueda.Contiene("refxa", "f_a").Should().BeFalse();
     }
 
+    /// <summary>Separan los espacios, repetidos o no; el resto de signos son parte de la palabra.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" \t ")]
+    [InlineData("maria", "maria")]
+    [InlineData("  maria   lopez\t", "maria", "lopez")]
+    [InlineData("María\u00A0López", "María", "López")] // espacio duro, el que llega al pegar de un documento
+    [InlineData("García-López ana", "García-López", "ana")]
+    [InlineData("100% f_a", "100%", "f_a")]
+    [InlineData("a b c d e f g h", "a", "b", "c", "d", "e", "f", "g", "h")]
+    [InlineData("a b c d e f g  h  i ", "a", "b", "c", "d", "e", "f", "g", "h  i")] // la octava es todo lo que queda
+    public void Palabras_separa_por_espacios(string? termino, params string[] esperadas)
+    {
+        TextoDeBusqueda.Palabras(termino).Should().Equal(esperadas);
+        TextoDeBusqueda.Palabras(termino).Count.Should().BeLessThanOrEqualTo(TextoDeBusqueda.MaximoDePalabras);
+    }
+
     /// <summary>
     /// Un sustituto suelto (medio emoji pegado en un buscador) no es Unicode válido y
     /// <c>string.Normalize</c> lo rechaza con una excepción. <see cref="TextoDeBusqueda.Contiene"/>

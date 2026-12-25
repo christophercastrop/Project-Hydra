@@ -67,7 +67,8 @@ public partial class CuadroDireccionTests : BunitContext
         public Func<FacturacionOperadorCaeDto>? Facturacion { get; init; }
         public Func<ExtranjerosDelMesDto>? Extranjeros { get; init; }
         public Func<ConteoExtranjerosCobrablesDelMesDto>? Conteo { get; init; }
-        public List<FijarTarifaOperadorCaeCommand> TarifasFijadas { get; } = [];
+        public List<FijarTarifasOperadorCaeCommand> TarifasFijadas { get; } = [];
+        public Func<FijarTarifasOperadorCaeCommand, Result> AlFijarTarifas { get; set; } = _ => Result.Exito();
         public Func<EmpresasGestionadasDelMesDto>? Gestionadas { get; init; }
         public List<ContarExtranjerosCobrablesDelMesQuery> ConteosPedidos { get; } = [];
         public List<ObtenerExtranjerosDeEmpresasGestionadasDelMesQuery> ExtranjerosGestionadosPedidos { get; } = [];
@@ -130,7 +131,7 @@ public partial class CuadroDireccionTests : BunitContext
                 ObtenerExtranjerosDelMesQuery q => Extranjeros?.Invoke() ?? new ExtranjerosDelMesDto(q.Anyo, q.Mes, [], 0),
                 ContarExtranjerosCobrablesDelMesQuery q => RegistrarConteo(q),
                 ObtenerEmpresasGestionadasDelMesQuery => Gestionadas?.Invoke() ?? EmpresasGestionadasDelMesDto.Ninguna,
-                FijarTarifaOperadorCaeCommand c => RegistrarTarifa(c),
+                FijarTarifasOperadorCaeCommand c => RegistrarTarifa(c),
                 _ => throw new NotSupportedException($"Consulta no prevista en este test: {request.GetType().Name}.")
             };
             return Task.FromResult((TResponse)respuesta!);
@@ -142,10 +143,10 @@ public partial class CuadroDireccionTests : BunitContext
             return Serie?.Invoke(q) ?? new SerieCuadroDireccionDto([], [], 0);
         }
 
-        private Result RegistrarTarifa(FijarTarifaOperadorCaeCommand c)
+        private Result RegistrarTarifa(FijarTarifasOperadorCaeCommand c)
         {
             TarifasFijadas.Add(c);
-            return Result.Exito();
+            return AlFijarTarifas(c);
         }
 
         private Result Registrar(ReabrirMesCuadroDireccionCommand c)
@@ -344,6 +345,31 @@ public partial class CuadroDireccionTests : BunitContext
 
         cut.Find(".cuadro-mes .cuadro-estado").GetAttribute("title").Should()
             .Contain("octubre de 2026").And.Contain("1 de noviembre a las 00:00");
+    }
+
+    /// <summary>
+    /// Un mes con cierre vigente se valora con los extranjeros que guardó su foto; la pestaña «Facturación» los cuenta en
+    /// vivo. La gráfica lo dice para que dos importes del mismo mes no parezcan un error.
+    /// </summary>
+    [Fact]
+    public void La_grafica_de_cuota_dice_que_los_meses_cerrados_cuentan_los_extranjeros_del_cierre()
+    {
+        var cut = Pintar(Cuadro(EstadoCifraMensual.Existe), Roles.DireccionCae, out _);
+
+        cut.Find("[data-tarjeta=g-evolucion] p.cuadro-nota").TextContent.Should()
+            .Contain("En los meses cerrados, la cuota cuenta los extranjeros como estaban al cierre, "
+                + "salvo en las Empresas cuya gestión empezó o terminó dentro del mes, que se recuentan en vivo.");
+    }
+
+    [Fact]
+    public void El_rotulo_cerrado_dice_que_se_congelo_y_que_se_sigue_contando()
+    {
+        var cut = Pintar(Cuadro(EstadoCifraMensual.Existe), Roles.DireccionCae, out _);
+
+        cut.Find(".cuadro-mes .cuadro-estado").GetAttribute("title").Should()
+            .Contain("se congelaron al cierre del mes")
+            .And.Contain("el indicador «Gestiones de extranjeros» y la pestaña Facturación, que cuentan los extranjeros en vivo")
+            .And.Contain("Si la gestión de una Empresa empezó o terminó dentro del mes, su cuota se recuenta en vivo");
     }
 
     [Fact]

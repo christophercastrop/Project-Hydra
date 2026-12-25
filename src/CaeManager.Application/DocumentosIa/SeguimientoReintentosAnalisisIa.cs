@@ -47,7 +47,7 @@ public sealed class SeguimientoReintentosAnalisisIa(IAlertaOperativa alertaOpera
 
     /// <summary>
     /// Registra el fallo en <paramref name="trabajo"/> (<see cref="TrabajoAnalisisDocumento.RegistrarFalloDefinitivo"/>
-    /// para <see cref="FileNotFoundException"/> o <see cref="NotSupportedException"/>,
+    /// para <see cref="FileNotFoundException"/>, <see cref="NotSupportedException"/> o <see cref="DocumentoSinTextoException"/>,
     /// <see cref="TrabajoAnalisisDocumento.RegistrarFallo"/> para cualquier otra excepción) y decide si genera el evento de Sentry
     /// ahora (fallo definitivo, o el trabajo acaba de agotar sus reintentos)
     /// o solo deja una miga de pan (todavía quedan reintentos).
@@ -55,9 +55,9 @@ public sealed class SeguimientoReintentosAnalisisIa(IAlertaOperativa alertaOpera
     public void RegistrarFallo(TrabajoAnalisisDocumento trabajo, Exception excepcion)
     {
         var tipoExcepcion = excepcion.GetType().Name;
-        // Ambos fallos son definitivos: repetir la lectura de un archivo ausente o un tipo de análisis
-        // sin implementación da el mismo resultado.
-        if (excepcion is FileNotFoundException or NotSupportedException)
+        // Los tres fallos son definitivos: repetir la lectura de un archivo ausente, un tipo de análisis
+        // sin implementación o la lectura de un archivo sin texto da el mismo resultado.
+        if (excepcion is FileNotFoundException or NotSupportedException or DocumentoSinTextoException)
             trabajo.RegistrarFalloDefinitivo(tipoExcepcion);
         else
             trabajo.RegistrarFallo(tipoExcepcion);

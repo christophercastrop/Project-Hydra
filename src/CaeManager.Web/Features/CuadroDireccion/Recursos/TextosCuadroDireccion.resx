@@ -34,7 +34,7 @@
     <value>Estimado: el mes terminó y sus cifras se han reconstruido con los datos de hoy, porque no tiene cierre mensual. El primer cierre real en TALVEG es octubre de 2026, el 1 de noviembre a las 00:00, hora de Madrid.</value>
   </data>
   <data name="EstadoCerradoTitulo" xml:space="preserve">
-    <value>Cerrado el día 1 a las 00:00, hora de Madrid: son las cifras que se congelaron al cierre del mes.</value>
+    <value>Cerrado el día 1 a las 00:00, hora de Madrid: son las cifras que se congelaron al cierre del mes, salvo, entre otras, el indicador «Gestiones de extranjeros» y la pestaña Facturación, que cuentan los extranjeros en vivo. Si la gestión de una Empresa empezó o terminó dentro del mes, su cuota se recuenta en vivo.</value>
   </data>
   <data name="EtiquetaMomento" xml:space="preserve">
     <value>Mes del cuadro</value>
@@ -379,7 +379,7 @@
     <value>Cuota y gestiones por mes</value>
   </data>
   <data name="EvolucionNota" xml:space="preserve">
-    <value>Barras: cuota. Línea: gestiones del mes.</value>
+    <value>Barras: cuota. Línea: gestiones del mes. En los meses cerrados, la cuota cuenta los extranjeros como estaban al cierre, salvo en las Empresas cuya gestión empezó o terminó dentro del mes, que se recuentan en vivo.</value>
   </data>
   <data name="SerieFacturacion" xml:space="preserve">
     <value>Facturación</value>
@@ -1203,11 +1203,14 @@
   <data name="TarifasPrecioInvalido" xml:space="preserve">
     <value>El precio debe ser un número de 0 a 999.999,99 con como mucho dos decimales.</value>
   </data>
+  <data name="TarifasErrorGuardar" xml:space="preserve">
+    <value>No pudimos guardar las tarifas. Vuelve a intentarlo.</value>
+  </data>
   <data name="TarifasSinCambios" xml:space="preserve">
     <value>No hay cambios que guardar.</value>
   </data>
   <data name="TarifasPie" xml:space="preserve">
-    <value>Los cambios se aplican desde el mes en curso. Los meses cerrados conservan las unidades y la tarifa que tenían al cerrarse. El Cliente nuevo no se cobra.</value>
+    <value>Los cambios valen desde ahora: los meses sin cifras guardadas, el actual incluido, se calculan con la tarifa en vigor. Los meses con cifras guardadas conservan su tarifa, sus Centros y sus Obras; si la gestión de la Empresa empezó o terminó dentro del mes, conservan la tarifa y el resto se recuenta en vivo. La pestaña Facturación cuenta los extranjeros en vivo. El Cliente nuevo no se cobra.</value>
   </data>
   <data name="TituloColumnaCumplimiento" xml:space="preserve">
     <value>Documentos exigidos a sus Trabajadores en sus Centros que están al día; los que faltan cuentan en contra (lo mismo que el listado de Empresas)</value>

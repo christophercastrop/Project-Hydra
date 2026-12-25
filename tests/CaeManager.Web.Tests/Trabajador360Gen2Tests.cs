@@ -1145,7 +1145,9 @@ public partial class Trabajador360Gen2Tests : BunitContext
         await cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Documentación")).ClickAsync(new MouseEventArgs());
 
         cut.Markup.Should().Contain("todavía no tiene documentos");
-        cut.Find(".texto-vacio-seccion + button, .texto-vacio-seccion ~ button").TextContent.Trim().Should().Be("Subir documento");
+        var botonDelVacio = cut.Find(".texto-vacio-seccion + button, .texto-vacio-seccion ~ button");
+        botonDelVacio.TextContent.Trim().Should().Be("Subir documento");
+        botonDelVacio.ClassList.Should().Contain(c => c.Contains("secundario"), "el primario de la ficha es el de la cabecera");
     }
 
     [Fact]
@@ -2914,6 +2916,25 @@ public partial class Trabajador360Gen2Tests : BunitContext
         await AbrirModalReclamarAsync(cut);
         AlertasDelModal(cut).Should().BeEmpty("el rechazo era del trabajador anterior");
         Avisos.Mensajes.Should().Contain(m => m.Tono == TonoToast.Error && m.Mensaje.Contains("Sin contacto con email."), "el fallo del primero no se pierde: sale en toast");
+    }
+
+    [Fact]
+    public async Task El_cajon_de_reclamacion_a_la_Empresa_se_cierra_al_pasar_a_otro_trabajador()
+    {
+        var primero = Guid.NewGuid();
+        var segundo = Guid.NewGuid();
+        var mediador = ConTrabajador(primero);
+        mediador.Detalles[segundo] = Detalle(segundo, "Eider", "Lasa Arrieta");
+        var cut = Renderizar(primero);
+        await cut.Find(".menu-acciones-disparador").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("[role=menuitem]").Single(i => i.TextContent.Trim() == "Gestionar").ClickAsync(new MouseEventArgs());
+        var cajon = cut.FindComponent<CaeManager.Web.Features.Bandeja.Components.DrawerReclamacionLote>();
+        cajon.Instance.Visible.Should().BeTrue("control positivo: el cajón está abierto para el primero");
+
+        cut.Render(p => p.Add(x => x.TrabajadorId, segundo));
+
+        cut.Find(".cabecera-identidad h1").TextContent.Trim().Should().StartWith("Eider Lasa Arrieta");
+        cajon.Instance.Visible.Should().BeFalse("lo que se estaba eligiendo era del trabajador anterior");
     }
 
     [Fact]

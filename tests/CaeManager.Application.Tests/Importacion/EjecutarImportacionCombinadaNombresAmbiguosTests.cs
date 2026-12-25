@@ -55,6 +55,72 @@ public class EjecutarImportacionCombinadaNombresAmbiguosTests
         resultado.EmpresasActualizadas.Should().Be(0, "una fila omitida no se cuenta además como actualizada");
     }
 
+    private const string ClienteDescartado = "Cliente Unico S.A";
+
+    /// <summary>
+    /// El análisis ya dejó fuera del plan un nombre que no encontró. Lo que falta en la fila no es una baja: la Empresa se
+    /// actualiza con los Clientes que sí se encontraron, sus Relaciones Empresariales vigentes siguen y el resultado lo dice.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_Reemplazar_un_Cliente_descartado_al_analizar_conserva_las_Relaciones_Empresariales_y_lo_dice(bool citaUnoNuevo)
+    {
+        var (escenario, _, vigente, nuevo) = ConUnaRelacionVigente();
+        var plan = EscenarioImportacionCombinada.Plan(empresas:
+            [new EmpresaCombinadaImportadaDto(EmpresaProveedora, citaUnoNuevo ? [nuevo.RazonSocial] : [], YaExiste: true, Fila: 2, [ClienteDescartado])]);
+
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar: true);
+
+        escenario.Relaciones.Cerradas.Should().BeEmpty("el archivo cita un Cliente que no se encontró: la ausencia no es una baja");
+        Guid[] agregadas = citaUnoNuevo ? [nuevo.Id] : [];
+        escenario.Relaciones.Agregadas.Select(a => a.ClienteId).Should().Equal(agregadas);
+        resultado.EmpresasActualizadas.Should().Be(citaUnoNuevo ? 1 : 0);
+        resultado.Omitidos.Should().BeEmpty("la fila entra; solo se descarta la asociación");
+        var aviso = resultado.Advertencias.Should().ContainSingle().Subject;
+        (aviso.Hoja, aviso.Fila, aviso.Descripcion).Should().Be(("Empresas", 2, EmpresaProveedora));
+        aviso.Motivo.Should().Contain("No se cerró ninguna").And.Contain(ClienteDescartado).And.NotContain(vigente.RazonSocial);
+    }
+
+    [Fact]
+    public async Task Con_Reemplazar_y_todos_los_Clientes_encontrados_se_cierra_la_Relacion_Empresarial_que_la_celda_no_nombra()
+    {
+        var (escenario, proveedora, vigente, nuevo) = ConUnaRelacionVigente();
+        var plan = EscenarioImportacionCombinada.Plan(empresas:
+            [new EmpresaCombinadaImportadaDto(EmpresaProveedora, [nuevo.RazonSocial], YaExiste: true, Fila: 2, [])]);
+
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar: true);
+
+        escenario.Relaciones.Cerradas.Should().Equal((proveedora.Id, vigente.Id));
+        resultado.Advertencias.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Sin_Reemplazar_un_Cliente_descartado_al_analizar_no_anade_otro_aviso_porque_nunca_se_cierra_nada()
+    {
+        var (escenario, _, _, nuevo) = ConUnaRelacionVigente();
+        var plan = EscenarioImportacionCombinada.Plan(empresas:
+            [new EmpresaCombinadaImportadaDto(EmpresaProveedora, [nuevo.RazonSocial], YaExiste: true, Fila: 2, [ClienteDescartado])]);
+
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar: false);
+
+        escenario.Relaciones.Cerradas.Should().BeEmpty();
+        resultado.EmpresasActualizadas.Should().Be(1);
+        resultado.Advertencias.Should().BeEmpty();
+    }
+
+    private static (EscenarioImportacionCombinada Escenario, Empresa Proveedora, Empresa Vigente, Empresa Nuevo) ConUnaRelacionVigente()
+    {
+        var escenario = new EscenarioImportacionCombinada();
+        var proveedora = new Empresa(EmpresaProveedora);
+        var vigente = Cliente(ClienteUnico, CifUno);
+        var nuevo = Cliente("Cliente Nuevo S.A.", CifDos);
+        escenario.EmpresaRepositorio.Empresas.AddRange([proveedora, vigente, nuevo]);
+        escenario.RelacionesExistentes.Add(RelacionEmpresarial.Crear(proveedora.Id, vigente.Id, DateTime.UtcNow));
+        escenario.Relaciones.Permitir = true;
+        return (escenario, proveedora, vigente, nuevo);
+    }
+
     [Fact]
     public async Task Una_Empresa_nueva_cuya_fila_cita_un_Cliente_ambiguo_no_se_crea()
     {

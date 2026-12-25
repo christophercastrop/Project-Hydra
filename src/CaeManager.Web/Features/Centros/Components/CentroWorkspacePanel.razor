@@ -1839,7 +1839,7 @@ else
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Fallo al procesar el archivo subido en Requisitos del Centro");
+            Logger.LogError("Fallo al procesar el archivo subido en Requisitos del Centro. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar("No pudimos procesar el archivo. Intenta nuevamente.", TonoToast.Error);
         }
         finally
@@ -1879,7 +1879,7 @@ else
 
             if (_periodicidadSeleccionEdicion == "personalizado" && periodicidadMeses is null)
             {
-                _mensajeErrorDocumentacion = "Indica un número entero de meses, o deja el campo vacío si no vence.";
+                _mensajeErrorDocumentacion = "Indica un número entero de meses, o elige que valga la vigencia del propio documento.";
                 return;
             }
 
@@ -2185,7 +2185,7 @@ else
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "Fallo al identificar la plataforma de un acceso por su dirección");
+            Logger.LogWarning("Fallo al identificar la plataforma de un acceso por su dirección. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _proveedorPuestoPorLaUrl = true;
             _proveedorPlataformaCaeIdEdicion = string.Empty;
             _mostrarSelectorManualProveedor = true;

@@ -385,10 +385,10 @@
     <value>Ningún registro de este archivo existe todavía, así que marcarla no cambia nada.</value>
   </data>
   <data name="AvisoReemplazarUno" xml:space="preserve">
-    <value>Con esta casilla marcada, el registro que ya existía toma lo que traiga el archivo: un dato distinto sustituye al que había, y la razón social y la marca Crítico de cada Cliente se toman tal como vengan. En cada Empresa, las asociaciones con Clientes que su celda no nombre se cierran, también si la celda viene vacía. Un texto o una fecha que el archivo deje en blanco no borra lo que había.</value>
+    <value>Con esta casilla marcada, el registro que ya existía toma lo que traiga el archivo: un dato distinto sustituye al que había, y la razón social y la marca Crítico de cada Cliente se toman tal como vengan. En cada Empresa, las asociaciones con Clientes que su celda no nombre se cierran, también si la celda viene vacía. Si el archivo cita para esa Empresa algún Cliente que no se asocia, porque no se encuentra o porque está en otra fila, no se cierra ninguna. Un texto o una fecha que el archivo deje en blanco no borra lo que había.</value>
   </data>
   <data name="AvisoReemplazarVarios" xml:space="preserve">
-    <value>Con esta casilla marcada, los {0} registros que ya existían toman lo que traiga el archivo: un dato distinto sustituye al que había, y la razón social y la marca Crítico de cada Cliente se toman tal como vengan. En cada Empresa, las asociaciones con Clientes que su celda no nombre se cierran, también si la celda viene vacía. Un texto o una fecha que el archivo deje en blanco no borra lo que había.</value>
+    <value>Con esta casilla marcada, los {0} registros que ya existían toman lo que traiga el archivo: un dato distinto sustituye al que había, y la razón social y la marca Crítico de cada Cliente se toman tal como vengan. En cada Empresa, las asociaciones con Clientes que su celda no nombre se cierran, también si la celda viene vacía. Si el archivo cita para esa Empresa algún Cliente que no se asocia, porque no se encuentra o porque está en otra fila, no se cierra ninguna. Un texto o una fecha que el archivo deje en blanco no borra lo que había.</value>
   </data>
   <data name="CasillaConfirmacion" xml:space="preserve">
     <value>He revisado el plan y quiero escribir estos datos</value>

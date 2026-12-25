@@ -31,9 +31,10 @@ public interface IVerificadorFirmaPdfService
 /// <paramref name="Nivel"/> agrega todas las firmas del archivo: cualquier
 /// firma inválida lo hace <see cref="NivelConfianzaDocumental.Manipulado"/>;
 /// sin firmas es <see cref="NivelConfianzaDocumental.SoloLectura"/>; y la
-/// confianza/revocación se evalúan sobre la firma válida que cubre el final
-/// del archivo (contenido añadido después de la última firma impide superar
-/// <see cref="NivelConfianzaDocumental.FirmaIntegraEmisorNoConfiable"/>).
+/// confianza/revocación se evalúan sobre la firma válida que llega más cerca
+/// del final del archivo, que además debe cubrir el documento completo: desde
+/// el primer byte hasta el último, salvo su propio /Contents. Si no lo cubre,
+/// no se supera <see cref="NivelConfianzaDocumental.FirmaIntegraEmisorNoConfiable"/>.
 /// </summary>
 /// <summary>
 /// <paramref name="AparentaReimpresion"/>: sin firmas y con señales de
@@ -52,6 +53,8 @@ public record ResultadoVerificacionFirmasPdf(
 /// <paramref name="FirmanteNif"/> vienen del certificado y pueden pertenecer a una
 /// persona física — quién los persiste debe respetar la restricción RGPD del
 /// plan (§ PR-4: solo sellos de órgano hasta confirmación del usuario).
+/// <paramref name="CubreDocumentoCompleto"/> es falso, sin que la firma deje de
+/// ser íntegra, en las firmas anteriores de un PDF firmado varias veces.
 /// </summary>
 public record FirmaPdfVerificada(
     int Indice,
@@ -66,4 +69,7 @@ public record FirmaPdfVerificada(
     DateTime? FechaFirmaUtc,
     bool TieneSelloDeTiempo,
     bool CubreDocumentoCompleto,
-    string? MotivoInvalidez);
+    string? MotivoInvalidez)
+{
+    public const string MotivoNoCubreDocumentoCompleto = "La firma no cubre el documento completo.";
+}

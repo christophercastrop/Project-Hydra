@@ -689,8 +689,9 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         {
             using (var decodificacion = ConversorArchivosPdf.ReservarDecodificacion(PresupuestoMemoria, reservaLectura, entrada))
             {
-                contenidoPdf = await ConversorArchivosPdf.UnificarAsync(entrada, ConversorWordPdf, Combinador,
-                    reservaLectura, decodificacion, cancellationToken: token);
+                // Un archivo por fila: no hay unión de la que avisar.
+                contenidoPdf = (await ConversorArchivosPdf.UnificarAsync(entrada, ConversorWordPdf, Combinador,
+                    reservaLectura, decodificacion, cancellationToken: token)).Contenido;
             }
 
             if (!EsVigente(carga)) return;

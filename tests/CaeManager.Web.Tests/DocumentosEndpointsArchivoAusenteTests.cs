@@ -245,7 +245,7 @@ public class DocumentosEndpointsArchivoAusenteTests
             avisos.Entradas.Should().ContainSingle();
             avisos.Entradas[0].Nivel.Should().Be(codigo == 403 ? LogLevel.Warning : LogLevel.Error);
             avisos.Entradas[0].Mensaje.Should().Contain(DocumentoId.ToString()).And.NotContain(ClaveDelFichero);
-            avisos.Excepciones.Should().ContainSingle().Which.Should().NotBeNull();
+            avisos.DebeLlevarSoloElDiagnosticoDe(causa);
         }
         LeerCuerpo(contexto).Should().BeEmpty();
         contexto.Response.Headers.ContentDisposition.Should().BeEmpty();
@@ -262,7 +262,7 @@ public class DocumentosEndpointsArchivoAusenteTests
     public async Task Un_42501_al_consultar_el_Documento_responde_403_antes_de_abrir(bool envuelto)
     {
         Exception causa = new FalloBaseDatos("42501", false);
-        if (envuelto) causa = new DbUpdateException("contexto", causa);
+        if (envuelto) causa = new DbUpdateException("texto que no se registra", causa);
         var contexto = Contexto();
         var paginas = new StatusCodePagesFeature();
         contexto.Features.Set<IStatusCodePagesFeature>(paginas);
@@ -278,7 +278,7 @@ public class DocumentosEndpointsArchivoAusenteTests
         registro.Accesos.Should().BeEmpty();
         avisos.Entradas.Should().ContainSingle().Which.Nivel.Should().Be(LogLevel.Warning);
         avisos.Entradas[0].Mensaje.Should().Contain(DocumentoId.ToString()).And.NotContain(ClaveDelFichero);
-        avisos.Excepciones.Should().ContainSingle().Which.Should().BeSameAs(causa);
+        avisos.DebeLlevarSoloElDiagnosticoDe(causa);
     }
 
     [Fact]
@@ -420,7 +420,7 @@ public class DocumentosEndpointsArchivoAusenteTests
 
         contexto.Response.StatusCode.Should().Be(403);
         registro.Accesos.Should().BeEmpty();
-        avisos.Excepciones.Should().ContainSingle().Which.Should().BeSameAs(causa);
+        avisos.DebeLlevarSoloElDiagnosticoDe(causa);
     }
 
     [Fact]
@@ -597,6 +597,18 @@ public class DocumentosEndpointsArchivoAusenteTests
         public List<(LogLevel Nivel, string Mensaje)> Entradas { get; } = [];
 
         public List<Exception?> Excepciones { get; } = [];
+
+        /// <summary>El registro nombra el tipo y el SqlState de cada causa, sin recibir la excepción ni copiar sus mensajes.</summary>
+        public void DebeLlevarSoloElDiagnosticoDe(Exception excepcion)
+        {
+            Excepciones.Should().ContainSingle().Which.Should().BeNull();
+            var mensaje = Entradas.Should().ContainSingle().Subject.Mensaje;
+            foreach (var causa in DiagnosticoExcepcion.EnumerarCausas(excepcion))
+            {
+                mensaje.Should().Contain(causa.GetType().Name).And.NotContain(causa.Message);
+                if (causa is DbException { SqlState: { } estado }) mensaje.Should().Contain($"SqlState: {estado}");
+            }
+        }
 
         public ILogger CreateLogger(string categoryName) => this;
 

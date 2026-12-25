@@ -1,4 +1,4 @@
-﻿using CaeManager.Application.Common;
+using CaeManager.Application.Common;
 
 namespace CaeManager.Application.Tests.Clientes;
 
@@ -9,7 +9,7 @@ public class AlcanceDatosServiceFalso(
     IReadOnlyList<Guid>? empresaIdsParaGestion = null, IReadOnlyList<Guid>? subcontrataIdsParaGestion = null,
     IReadOnlyList<Guid>? centroIdsParaGestion = null, bool ladoDeGestion = true, IReadOnlyList<Guid>? vehiculoIdsVisibles = null,
     bool? triajeVisible = null, IReadOnlyList<Guid>? buzonesPersonalesPropios = null,
-    IReadOnlyList<Guid>? subcontrataIdsEliminadasParaGestion = null)
+    IReadOnlyList<Guid>? subcontrataIdsEliminadasParaGestion = null, bool? alcanzaElTenantEntero = null)
     : IAlcanceDatosService
 {
     /// <summary>Por defecto vacío, como la implementación por defecto de la interfaz (falla cerrado).</summary>
@@ -17,6 +17,13 @@ public class AlcanceDatosServiceFalso(
         Task.FromResult(buzonesPersonalesPropios ?? []);
 
     public Task<bool> TieneAccesoTotalAsync(CancellationToken cancellationToken = default) => Task.FromResult(tieneAccesoTotal);
+
+    /// <summary>
+    /// Por defecto igual que el acceso total, como la implementación por defecto de la interfaz. El test que simule un
+    /// alcance del Tenant entero sin acceso total pasa <c>alcanzaElTenantEntero: true</c>.
+    /// </summary>
+    Task<bool> IAlcanceDatosService.AlcanzaElTenantEnteroAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(alcanzaElTenantEntero ?? tieneAccesoTotal);
 
     /// <summary>
     /// Por defecto igual que el acceso total, como la implementación por defecto de la interfaz (falla cerrado): una

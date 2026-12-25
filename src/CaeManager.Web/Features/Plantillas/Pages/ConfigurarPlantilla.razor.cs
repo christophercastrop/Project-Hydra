@@ -2,6 +2,7 @@
 using CaeManager.Application.Clientes.Queries.ObtenerClientesParaSelector;
 using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
+using CaeManager.Application.Empresas.Queries.ObtenerCentrosConActividadDeEmpresa;
 using CaeManager.Application.Empresas.Queries.ObtenerEmpresasParaSelector;
 using CaeManager.Application.Plantillas.Commands.ConfirmarPlantillaDocumentoVersion;
 using CaeManager.Application.Plantillas.Commands.CrearPlantillaDocumento;
@@ -11,6 +12,7 @@ using CaeManager.Application.Plantillas.Commands.IniciarLoteGeneracionDocumentos
 using CaeManager.Application.Plantillas.Commands.ProcesarItemLoteGeneracion;
 using CaeManager.Application.Plantillas.Queries.DetectarCamposPlantilla;
 using CaeManager.Application.Plantillas.Queries.ObtenerLoteGeneracionDocumentos;
+using CaeManager.Application.Plantillas.Queries.ObtenerLotesEnCursoDeVersion;
 using CaeManager.Application.Plantillas.Queries.ObtenerPlantillaDocumentoVersion;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector;
@@ -244,6 +246,9 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
     private readonly HashSet<Guid> _trabajadoresSeleccionadosLote = [];
     private List<ItemLoteEstado> _itemsLote = [];
     private bool _procesandoLote;
+
+    // Los lotes de esta versión que se quedaron con documentos por generar: se ofrecen para continuarlos.
+    private IReadOnlyList<LoteEnCursoDto> _lotesEnCurso = [];
     private int TotalCompletadosLote => _itemsLote.Count(i => i.Estado == EstadoItemGeneracion.Completado);
     private int TotalConAvisosLote => _itemsLote.Count(i => i.Estado == EstadoItemGeneracion.CompletadoConAvisos);
     private int TotalFallidosLote => _itemsLote.Count(i => i.Estado == EstadoItemGeneracion.Fallido);
@@ -256,7 +261,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
 
     protected override async Task OnInitializedAsync()
     {
-        _centrosDisponibles = await Mediator.Send(new ObtenerCentrosParaSelectorQuery());
+        _centrosDisponibles = await Mediator.Send(new ObtenerCentrosParaSelectorQuery(ConContratistaPrincipal: true));
         _clientesDisponibles = await Mediator.Send(new ObtenerClientesParaSelectorQuery());
         await CargarTiposDocumentoAsync();
 
@@ -284,6 +289,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
             _versionSolicitada = null;
             _versionIdActual = null;
             _cargaVigente++;
+            _procesandoLote = false;
             _cargandoEditor = false;
             _errorCarga = false;
             _noEncontrada = false;
@@ -306,6 +312,8 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
             return;
 
         var carga = ++_cargaVigente;
+        // La generación de la versión anterior se detiene sola al dejar de ser vigente.
+        _procesandoLote = false;
         _versionSolicitada = versionId;
         _cargandoEditor = true;
         _errorCarga = false;
@@ -649,10 +657,14 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
         _valoresNoReconocidos = [];
         _ownerIdGeneracion = null;
         _centroIdGeneracion = null;
+        _centrosConTrabajadoresDelPropietario = new HashSet<Guid>();
         _trabajadoresDisponibles = [];
         _empresasDisponibles = [];
         _valoresManualesPorIdReal.Clear();
         _trabajadoresSeleccionadosLote.Clear();
+        _itemsLote = [];
+        _lotesEnCurso = [];
+        _procesandoLote = false;
     }
 
     private async Task CargarOpcionesGeneracionAsync(int carga)
@@ -666,6 +678,9 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
                 var trabajadores = await Mediator.Send(new ObtenerTrabajadoresParaSelectorQuery(AlcanceSelectorTrabajadores.Cartera), _ciclo.Token);
                 if (!EsVigente(carga)) return;
                 _trabajadoresDisponibles = trabajadores;
+                var lotesEnCurso = await Mediator.Send(new ObtenerLotesEnCursoDeVersionQuery(_versionIdActual!.Value), _ciclo.Token);
+                if (!EsVigente(carga)) return;
+                _lotesEnCurso = lotesEnCurso;
                 break;
             case AmbitoAplicacion.Empresa:
                 var empresas = await Mediator.Send(new ObtenerEmpresasParaSelectorQuery(), _ciclo.Token);
@@ -673,6 +688,51 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
                 _empresasDisponibles = empresas;
                 break;
                 // Cliente reutiliza _clientesDisponibles, ya cargado en OnInitializedAsync.
+        }
+    }
+
+    /// <summary>Los Centros donde la Empresa propietaria tiene Trabajadores asignados, aunque la Empresa del Centro sea otra.</summary>
+    private IReadOnlySet<Guid> _centrosConTrabajadoresDelPropietario = new HashSet<Guid>();
+
+    /// <summary>
+    /// Los Centros que corresponden al propietario elegido, con la misma regla que GenerarDocumentoIndividualCommandHandler:
+    /// los de la Empresa o donde trabaja, o los del Cliente empresarial como titular o contratista principal. En el ámbito
+    /// Trabajador no se filtra: lo decide su Asignación activa, y el lote comparte un Centro entre varios Trabajadores.
+    /// </summary>
+    private IEnumerable<CentroSelectorDto> CentrosParaGenerar => _ambitoAplicacion switch
+    {
+        AmbitoAplicacion.Empresa => _centrosDisponibles.Where(c =>
+            _ownerIdGeneracion is { } id && (c.EmpresaId == id || _centrosConTrabajadoresDelPropietario.Contains(c.Id))),
+        AmbitoAplicacion.Cliente => _centrosDisponibles.Where(c =>
+            _ownerIdGeneracion is { } id && (c.ClienteEmpresarialId == id || c.ContratistaPrincipalId == id)),
+        _ => _centrosDisponibles
+    };
+
+    private bool FaltaElegirPropietarioDelCentro =>
+        _ambitoAplicacion is AmbitoAplicacion.Empresa or AmbitoAplicacion.Cliente && _ownerIdGeneracion is null;
+
+    /// <summary>El Centro elegido era del propietario anterior: se vacía con él y se ofrecen los del nuevo.</summary>
+    private async Task CambiarPropietarioDelCentroAsync(string valor)
+    {
+        _ownerIdGeneracion = Guid.TryParse(valor, out var id) ? id : null;
+        _centroIdGeneracion = null;
+        _centrosConTrabajadoresDelPropietario = new HashSet<Guid>();
+        if (_ambitoAplicacion != AmbitoAplicacion.Empresa || _ownerIdGeneracion is not { } empresaId)
+            return;
+
+        var carga = _cargaVigente;
+        try
+        {
+            var centros = await Mediator.Send(new ObtenerCentrosConActividadDeEmpresaQuery(empresaId), _ciclo.Token);
+            // Otra Empresa u otra versión elegidas mientras tanto: esta respuesta ya no es de lo que se ve.
+            if (EsVigente(carga) && _ownerIdGeneracion == empresaId)
+                _centrosConTrabajadoresDelPropietario = centros.Select(c => c.Id).ToHashSet();
+        }
+        catch (Exception)
+        {
+            // Sin esa lectura siguen los Centros de la propia Empresa y no se pierde lo escrito.
+            if (EsVigente(carga) && _ownerIdGeneracion == empresaId)
+                Toasts.Mostrar(TextosDocumentos["PlantillasCentrosNoCargados"].Value, TonoToast.Error);
         }
     }
 
@@ -766,6 +826,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
     {
         if (!PuedeGenerarLote || _versionIdActual is not { } versionId) return;
 
+        var carga = _cargaVigente;
         _procesandoLote = true;
         _itemsLote = [];
         StateHasChanged();
@@ -780,6 +841,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
             var trabajadorIds = _trabajadoresSeleccionadosLote.ToList();
             var resultado = await Mediator.Send(new IniciarLoteGeneracionDocumentosCommand(
                 versionId, trabajadorIds, _centroIdGeneracion, valoresManuales.Count == 0 ? null : valoresManuales));
+            if (!EsVigente(carga)) return;
 
             if (resultado.EsFallido)
             {
@@ -797,31 +859,7 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
             _instantanea.Fijar(enviado);
             StateHasChanged();
 
-            foreach (var item in _itemsLote)
-            {
-                var resultadoItem = await Mediator.Send(new ProcesarItemLoteGeneracionCommand(item.ItemId));
-                var progreso = await Mediator.Send(new ObtenerLoteGeneracionDocumentosQuery(resultado.Valor.LoteId));
-                if (progreso.EsExitoso)
-                {
-                    var actualizado = progreso.Valor.Items.FirstOrDefault(i => i.ItemId == item.ItemId);
-                    if (actualizado is not null)
-                    {
-                        item.Estado = actualizado.Estado;
-                        item.Error = actualizado.Error;
-                    }
-                }
-                else if (resultadoItem.EsFallido)
-                {
-                    item.Estado = EstadoItemGeneracion.Fallido;
-                    item.Error = resultadoItem.Error.Mensaje;
-                }
-
-                StateHasChanged();
-            }
-
-            Toasts.Mostrar(
-                $"Lote terminado: {TotalCompletadosLote} generado(s), {TotalConAvisosLote} con avisos, {TotalFallidosLote} con error.",
-                TotalFallidosLote == 0 && TotalConAvisosLote == 0 ? TonoToast.Exito : TonoToast.Advertencia);
+            await ProcesarPendientesDelLoteAsync(resultado.Valor.LoteId, carga);
         }
         catch (FluentValidation.ValidationException ex)
         {
@@ -836,8 +874,104 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
         }
         finally
         {
-            _procesandoLote = false;
+            if (EsVigente(carga))
+                _procesandoLote = false;
         }
+    }
+
+    /// <summary>
+    /// Retoma un lote que se quedó a medias: enseña su progreso y genera solo los documentos pendientes. Los que ya
+    /// estaban hechos no se vuelven a enviar, y si otra pestaña está con el mismo lote, el servidor no repite ninguno
+    /// (ProcesarItemLoteGeneracionCommandHandler).
+    /// </summary>
+    private async Task ContinuarLoteAsync(LoteEnCursoDto lote)
+    {
+        if (_procesandoLote || _desechado) return;
+
+        var carga = _cargaVigente;
+        _procesandoLote = true;
+        try
+        {
+            var progreso = await Mediator.Send(new ObtenerLoteGeneracionDocumentosQuery(lote.LoteId), _ciclo.Token);
+            if (!EsVigente(carga)) return;
+            if (progreso.EsFallido)
+            {
+                Toasts.MostrarError(progreso.Error);
+                return;
+            }
+
+            _lotesEnCurso = _lotesEnCurso.Where(l => l.LoteId != lote.LoteId).ToList();
+            _itemsLote = progreso.Valor.Items.Select(i => new ItemLoteEstado
+            {
+                ItemId = i.ItemId,
+                TrabajadorId = i.TrabajadorId,
+                TrabajadorNombre = i.TrabajadorNombreCompleto,
+                Estado = i.Estado,
+                Error = i.Error,
+            }).ToList();
+
+            // Pasar a la vista de lote lo hace la pantalla, no quien la usa: no cuenta como cambio sin guardar.
+            var sinCambios = !HayCambiosSinGuardar;
+            _modoLote = true;
+            if (sinCambios)
+                FijarInstantaneaFormulario();
+            StateHasChanged();
+
+            await ProcesarPendientesDelLoteAsync(lote.LoteId, carga);
+        }
+        finally
+        {
+            if (EsVigente(carga))
+                _procesandoLote = false;
+        }
+    }
+
+    /// <summary>
+    /// Genera uno a uno los pendientes de <see cref="_itemsLote"/>. Se detiene al salir de la página o al cargar otra
+    /// versión: lo que falte queda pendiente y se ofrece al volver.
+    /// </summary>
+    private async Task ProcesarPendientesDelLoteAsync(Guid loteId, int carga)
+    {
+        string? rechazo = null;
+        foreach (var item in _itemsLote.Where(i => i.Estado == EstadoItemGeneracion.Pendiente).ToList())
+        {
+            if (!EsVigente(carga)) return;
+            var resultadoItem = await Mediator.Send(new ProcesarItemLoteGeneracionCommand(item.ItemId));
+            if (!EsVigente(carga)) return;
+            var progreso = await Mediator.Send(new ObtenerLoteGeneracionDocumentosQuery(loteId));
+            if (!EsVigente(carga)) return;
+            if (progreso.EsExitoso)
+            {
+                var actualizado = progreso.Valor.Items.FirstOrDefault(i => i.ItemId == item.ItemId);
+                if (actualizado is not null)
+                {
+                    item.Estado = actualizado.Estado;
+                    item.Error = actualizado.Error;
+                }
+            }
+            else if (resultadoItem.EsFallido)
+            {
+                item.Estado = EstadoItemGeneracion.Fallido;
+                item.Error = resultadoItem.Error.Mensaje;
+            }
+
+            // Rechazado sin llegar a marcarse: sigue pendiente en el servidor y hay que decirlo.
+            if (item.Estado == EstadoItemGeneracion.Pendiente && resultadoItem.EsFallido)
+                rechazo = resultadoItem.Error.Mensaje;
+
+            StateHasChanged();
+        }
+
+        var pendientes = _itemsLote.Count(i => i.Estado == EstadoItemGeneracion.Pendiente);
+        if (rechazo is not null && pendientes > 0)
+        {
+            Toasts.Mostrar(TextosDocumentos["PlantillasLoteSinTerminar", pendientes, _itemsLote.Count, rechazo].Value, TonoToast.Error);
+            return;
+        }
+
+        Toasts.Mostrar(
+            $"Lote terminado: {TotalCompletadosLote} generado(s), {TotalConAvisosLote} con avisos, {TotalFallidosLote} con error.",
+            TotalFallidosLote == 0 && TotalConAvisosLote == 0 ? TonoToast.Exito : TonoToast.Advertencia);
     }
 
     /// <summary>
@@ -1057,6 +1191,21 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
         };
         _elementos.Add(nuevo);
         _idLocalSeleccionado = nuevo.IdLocal;
+    }
+
+    /// <summary>
+    /// Lleva la caja a otra página del PDF. Si no cabe donde estaba, porque las páginas pueden medir distinto, se arrima al
+    /// borde: fuera de la hoja no se podría volver a coger.
+    /// </summary>
+    private void CambiarPaginaDelCampo(ElementoEditor elemento, string valor)
+    {
+        if (!PuedeEditar || !int.TryParse(valor, out var numero)
+            || _paginas.FirstOrDefault(p => p.NumeroPagina == numero) is not { } pagina)
+            return;
+
+        elemento.Pagina = numero;
+        elemento.X = Math.Clamp(elemento.X, 0, Math.Max(0, pagina.AnchoPuntos - elemento.Ancho));
+        elemento.Y = Math.Clamp(elemento.Y, 0, Math.Max(0, pagina.AltoPuntos - elemento.Alto));
     }
 
     private void EliminarElemento(int idLocal)

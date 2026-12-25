@@ -93,6 +93,7 @@ public class DashboardEjecutivoGen2Tests : BunitContext
         TotalIncidenciasResueltas: 10,
         ConfianzaMediaIa: 96.0,
         CosteIaMesActual: 100.50m,
+        MayorCosteIaEnUnMesNatural: 60.50m,
         TiempoMedioProcesamientoIaMs: 2140.0,
         TotalAuditoriasIaMes: 50,
         FacturacionEstimadaMesActual: 1000.00m,
@@ -136,6 +137,7 @@ public class DashboardEjecutivoGen2Tests : BunitContext
         TotalIncidenciasResueltas: 2,
         ConfianzaMediaIa: 60.0,
         CosteIaMesActual: 20.10m,
+        MayorCosteIaEnUnMesNatural: 20.10m,
         TiempoMedioProcesamientoIaMs: 3000.0,
         TotalAuditoriasIaMes: 10,
         FacturacionEstimadaMesActual: 480.00m,
@@ -497,9 +499,9 @@ public class DashboardEjecutivoGen2Tests : BunitContext
         var cut = Renderizar(new Escenario()).Cut;
 
         TilePorEtiqueta(cut, "Coste IA del mes").Should().Be(
-            ("Coste IA del mes", "120,60 €", "1 organización sobre su presupuesto de IA", "tarjeta-metrica-peligro"));
+            ("Coste IA del mes", "120,60 USD", "1 organización superó su presupuesto mensual de IA", "tarjeta-metrica-peligro"));
         TextoNormalizado(cut.Find(".alerta-formulario")).Should().StartWith(
-            $"Presupuesto de IA superado este período en: {NombreA}.");
+            $"Presupuesto mensual de IA superado en algún mes del periodo, contado entero, en: {NombreA}.");
     }
 
     /// <summary>
@@ -513,13 +515,14 @@ public class DashboardEjecutivoGen2Tests : BunitContext
         var escenario = new Escenario();
         escenario.Organizaciones[0] = escenario.Organizaciones[0] with
         {
-            Valores = ValoresA() with { PresupuestoMensualIaUsd = 500m }
+            // El periodo gasta más que el presupuesto, pero ninguno de sus meses por separado.
+            Valores = ValoresA() with { PresupuestoMensualIaUsd = 80m }
         };
 
         var cut = Renderizar(escenario).Cut;
 
         TilePorEtiqueta(cut, "Coste IA del mes").Should().Be(
-            ("Coste IA del mes", "120,60 €", string.Empty, "tarjeta-metrica-neutro"));
+            ("Coste IA del mes", "120,60 USD", string.Empty, "tarjeta-metrica-neutro"));
         cut.FindAll(".alerta-formulario").Should().BeEmpty();
     }
 
@@ -812,7 +815,8 @@ public class DashboardEjecutivoGen2Tests : BunitContext
         // Las cifras del pulso que SÍ son del periodo lo dicen: el coste de IA y la facturación estimada.
         var cifras = cut.FindAll(".pulso-negocio-valor");
         cifras.Should().HaveCount(2);
-        cifras[0].GetAttribute("aria-label").Should().Contain("en el periodo consultado");
+        cifras[0].GetAttribute("aria-label").Should().Contain("en el periodo consultado").And.Contain(" USD ");
+        Disparador(cifras[0]).Should().EndWith(" USD", "el coste de IA se mide en dólares, como su presupuesto");
         cifras[1].GetAttribute("aria-label").Should().Contain("facturación estimada del periodo consultado");
     }
 
@@ -966,7 +970,7 @@ public class DashboardEjecutivoGen2Tests : BunitContext
             .And.Contain("Confianza media de extracción IA")
             .And.Contain("Tiempo medio de procesamiento IA");
 
-        // El coste es una suma real: 0,00 € no es una ausencia y la tarjeta se queda donde estaba.
+        // El coste es una suma real: 0,00 USD no es una ausencia y la tarjeta se queda donde estaba.
         etiquetasTiles.Should().Contain("Coste IA del mes");
     }
 

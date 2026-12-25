@@ -378,4 +378,7 @@
   <data name="DividirPdfDe" xml:space="preserve">
     <value>Dividir PDF de {0}</value>
   </data>
+  <data name="ToastNadaAsignado" xml:space="preserve">
+    <value>No se ha asignado ningún documento. Revisa el motivo de cada adjunto.</value>
+  </data>
 </root>

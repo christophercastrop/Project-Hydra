@@ -1510,6 +1510,27 @@ public class RepartoAdjuntosPanelTests : BunitContext
             .Should().Contain("No se pudo confirmar"));
     }
 
+    [Theory]
+    [InlineData(EstadoAsignacionAdjunto.NoAsignado, true)]
+    [InlineData(EstadoAsignacionAdjunto.Indeterminado, false)]
+    public void Solo_se_afirma_que_no_se_asigno_ninguno_cuando_consta(EstadoAsignacionAdjunto estado, bool seAfirma)
+    {
+        var adjunto = Adj("dudoso.pdf", trabajador: Marta, tipo: TipoDniTrabajador);
+        var mediador = Preparar(Roles.GestorCae, adjunto);
+        mediador.Lote = c => mediador.Todos(c, estado);
+        var cut = Pintar();
+        cut.WaitForAssertion(() => cut.FindAll(".adjb").Should().HaveCount(1));
+        EscribirEmision(cut, "dudoso.pdf", "2026-03-01");
+        var lecturas = mediador.De<ObtenerRepartoAdjuntosQuery>().Count();
+
+        cut.Find(".adjb-p .adjb-g button").Click();
+
+        // La relectura del reparto llega después del aviso: con ella hecha, el aviso ya se habría mostrado.
+        cut.WaitForAssertion(() => mediador.De<ObtenerRepartoAdjuntosQuery>().Count().Should().BeGreaterThan(lecturas));
+        Services.GetRequiredService<ToastService>().Mensajes
+            .Any(t => t.Mensaje.Contains("No se ha asignado ningún documento")).Should().Be(seAfirma);
+    }
+
     // ---------- Valores del selector de destino ----------
 
     [Fact]

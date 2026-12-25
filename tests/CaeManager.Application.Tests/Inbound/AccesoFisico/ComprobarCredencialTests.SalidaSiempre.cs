@@ -429,5 +429,85 @@ public partial class ComprobarCredencialTests
 
         dto.Resultado.Should().Be(ResultadoComprobacionCredencial.Autorizado);
         dto.SoloSalida.Should().BeFalse();
+        dto.DentroDesdeUtc.Should().Be(_registros.Filas.Single().OcurridoEnUtc);
+    }
+
+    // ---------------------------------------------------------------- Comprobar: desde cuándo está dentro (decisión del 2026-12-24)
+
+    // La hora sale solo si esta credencial puede cerrar esa entrada, con la misma regla que el registro de la salida; el veredicto
+    // no la cambia. «Solo salida» y «credencial no válida» no la llevan.
+    [Theory]
+    [InlineData("autorizado", "suya", ResultadoComprobacionCredencial.Autorizado, true)]
+    [InlineData("autorizado", "de otra credencial de la misma persona", ResultadoComprobacionCredencial.Autorizado, true)]
+    [InlineData("autorizado", "ninguna", ResultadoComprobacionCredencial.Autorizado, false)]
+    [InlineData("autorizado", "ya cerrada", ResultadoComprobacionCredencial.Autorizado, false)]
+    [InlineData("autorizado", "en otro Centro", ResultadoComprobacionCredencial.Autorizado, false)]
+    [InlineData("autorizado", "de otra credencial con otra identidad", ResultadoComprobacionCredencial.Autorizado, false)]
+    [InlineData("requisito pendiente", "suya", ResultadoComprobacionCredencial.NoAutorizado, true)]
+    [InlineData("requisito pendiente", "ninguna", ResultadoComprobacionCredencial.NoAutorizado, false)]
+    [InlineData("sin asignación", "suya", ResultadoComprobacionCredencial.NoAutorizado, true)]
+    [InlineData("sin asignación", "ninguna", ResultadoComprobacionCredencial.NoAutorizado, false)]
+    [InlineData("requiere reemisión", "suya", ResultadoComprobacionCredencial.NoAutorizado, true)]
+    [InlineData("requiere reemisión", "de otra credencial de la misma persona", ResultadoComprobacionCredencial.NoAutorizado, false)]
+    [InlineData("requiere reemisión", "ninguna", ResultadoComprobacionCredencial.NoAutorizado, false)]
+    [InlineData("revocada", "suya", ResultadoComprobacionCredencial.CredencialNoValida, false)]
+    [InlineData("revocada", "ninguna", ResultadoComprobacionCredencial.CredencialNoValida, false)]
+    public async Task La_comprobacion_dice_desde_cuando_esta_dentro_solo_si_esta_credencial_puede_cerrar_la_entrada(
+        string situacion, string entrada, ResultadoComprobacionCredencial resultado, bool conHora)
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        var aptitud = Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var token = Token();
+        var abierta = EntradaYaRegistrada(
+            entrada == "en otro Centro" ? Guid.NewGuid() : _centro,
+            entrada.StartsWith("de otra credencial", StringComparison.Ordinal) ? Guid.NewGuid() : _credencial.Id);
+        if (entrada != "ninguna")
+            _registros.Filas.Add(abierta);
+        if (entrada == "ya cerrada")
+            (await Salir(token)).EsExitoso.Should().BeTrue();
+        _registros.CoincideDocumento = _ => entrada == "de otra credencial de la misma persona";
+        switch (situacion)
+        {
+            case "autorizado": break;
+            case "requisito pendiente":
+                aptitud.Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "El nombre no coincide", _portero, Ahora.UtcDateTime);
+                break;
+            case "sin asignación": _contratos.AsignacionesIndividuales.Clear(); break;
+            case "requiere reemisión": _contratos.DocumentosActuales[(_tenantContratista, _trabajador)] = "87654321X"; break;
+            default: Invalidar(situacion); break;
+        }
+        var filas = _registros.Filas.Count;
+
+        var porteria = await ComprobarOk(token);
+        var completa = await ComprobarOk(token, ConPuerta(CapacidadInbound.ControlarAcceso, CapacidadInbound.ValidarInbound));
+
+        foreach (var dto in new[] { porteria, completa })
+        {
+            dto.Resultado.Should().Be(resultado);
+            dto.RequiereReemision.Should().Be(situacion == "requiere reemisión");
+            dto.SoloSalida.Should().Be(situacion == "revocada" && entrada == "suya");
+            dto.DentroDesdeUtc.Should().Be(conHora ? abierta.OcurridoEnUtc : null);
+        }
+        if (situacion == "revocada" && entrada == "ninguna")
+            porteria.Should().BeSameAs(ComprobacionCredencialDto.NoValida);
+
+        // Comprobar no escribe en la bitácora, y su fila de auditoría no lleva la hora ni dice que está dentro.
+        _registros.Filas.Should().HaveCount(filas);
+        var marca = situacion == "revocada" && entrada == "suya" ? ",\"SoloSalida\":true" : "";
+        _trazas.Filas.Select(f => f.DatosDespues).Should().Equal(
+            $"{{\"Resultado\":\"{resultado}\"{marca}}}", $"{{\"Resultado\":\"{resultado}\"{marca}}}");
+    }
+
+    [Fact]
+    public async Task Con_dos_entradas_seguidas_la_hora_es_la_de_la_ultima_y_tras_la_salida_ya_no_hay_hora()
+    {
+        EnRegla();
+        (await Entrar(Token(), horaDelServidor: Ahora.AddHours(-3))).EsExitoso.Should().BeTrue();
+        (await Entrar(Token(), horaDelServidor: Ahora.AddHours(-1))).EsExitoso.Should().BeTrue();
+
+        (await ComprobarOk(Token())).DentroDesdeUtc.Should().Be(Ahora.UtcDateTime.AddHours(-1));
+
+        (await Salir(Token())).EsExitoso.Should().BeTrue();
+        (await ComprobarOk(Token())).DentroDesdeUtc.Should().BeNull();
     }
 }

@@ -1,6 +1,7 @@
 using Bunit;
 using CaeManager.Application.Dashboard;
 using CaeManager.Application.Dashboard.Queries;
+using CaeManager.Application.Dashboard.TarifasOperadorCae;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Dashboard;
 using CaeManager.Infrastructure.Identity;
@@ -274,8 +275,92 @@ public partial class CuadroDireccionTests
         cut.FindAll("button").First(b => b.TextContent.Contains("Guardar tarifas")).Click();
 
         cut.WaitForAssertion(() => mediador.TarifasFijadas.Should().NotBeEmpty());
-        var fijadas = mediador.TarifasFijadas;
-        fijadas.Select(c => (c.Concepto, c.PrecioUnitario, c.Activa)).Should().Contain((ConceptoTarifaOperadorCae.VisitaTrabajadorExtranjero, 45m, true));
-        fijadas.Should().OnlyContain(c => c.PropietarioTenantId == TenantA && c.MonedaIso == "EUR");
+        var fijada = mediador.TarifasFijadas.Should().ContainSingle().Subject;
+        fijada.PropietarioTenantId.Should().Be(TenantA);
+        fijada.MonedaIso.Should().Be("EUR");
+        fijada.Conceptos.Should().Equal(new ConceptoDeTarifaOperadorCae(ConceptoTarifaOperadorCae.VisitaTrabajadorExtranjero, 45m, true));
+    }
+
+    private IRenderedComponent<CuadroDireccionPagina> AbrirTarifas(Guid empresa, out MediatorFalso mediador)
+    {
+        var cut = PintarFacturacion(Facturacion(), Roles.DireccionCae, out mediador);
+        cut.Find($"[data-tabla=facturacion-empresas] tr[data-empresa='{empresa}'] {(empresa == TenantA ? ".fact-tarifas" : ".fact-enlace-peq")}").Click();
+        cut.WaitForElement("[data-concepto=Extranjero] input[type=number]");
+        return cut;
+    }
+
+    private static void GuardarTarifas(IRenderedComponent<CuadroDireccionPagina> cut) =>
+        cut.FindAll("button").First(b => b.TextContent.Contains("Guardar tarifas")).Click();
+
+    [Fact]
+    public void El_drawer_dice_desde_cuando_vale_la_tarifa_y_que_conserva_un_mes_cerrado()
+    {
+        var pie = AbrirTarifas(TenantA, out _).FindAll("p.tarifas-nota").Last().TextContent;
+
+        pie.Should().Contain("los meses sin cifras guardadas, el actual incluido, se calculan con la tarifa en vigor")
+            .And.Contain("Los meses con cifras guardadas conservan su tarifa, sus Centros y sus Obras")
+            .And.Contain("si la gestión de la Empresa empezó o terminó dentro del mes, conservan la tarifa y el resto se recuenta en vivo")
+            .And.Contain("La pestaña Facturación cuenta los extranjeros en vivo")
+            .And.NotContain("desde el mes en curso", "los meses anteriores sin cerrar también se recalculan");
+    }
+
+    [Fact]
+    public void Las_tarifas_de_una_Empresa_viajan_en_un_solo_comando()
+    {
+        var cut = AbrirTarifas(TenantB, out var mediador);
+        cut.Find("[data-concepto=Extranjero] input[type=number]").Change("40");
+        cut.Find("[data-concepto=Centro] input[role=switch]").Change(true);
+        cut.Find("[data-concepto=Centro] input[type=number]").Change("25");
+
+        GuardarTarifas(cut);
+
+        cut.WaitForAssertion(() => mediador.TarifasFijadas.Should().ContainSingle()
+            .Which.Conceptos.Should().Equal(
+                new ConceptoDeTarifaOperadorCae(ConceptoTarifaOperadorCae.VisitaTrabajadorExtranjero, 40m, true),
+                new ConceptoDeTarifaOperadorCae(ConceptoTarifaOperadorCae.CentroNuevo, 25m, true)));
+    }
+
+    /// <summary>El precio de un concepto apagado no se edita ni se valida: si no se puede leer, no sale de la pantalla.</summary>
+    [Theory]
+    [InlineData("-5")]
+    [InlineData("1.234")]
+    [InlineData("")]
+    public void El_precio_no_valido_de_un_concepto_apagado_no_se_envia_y_se_conserva_el_vigente(string escrito)
+    {
+        var cut = AbrirTarifas(TenantA, out var mediador);
+        cut.Find("[data-concepto=Extranjero] input[type=number]").Change(escrito);
+        cut.Find("[data-concepto=Extranjero] input[role=switch]").Change(false);
+        // Centros no tenía tarifa: con el precio ilegible y apagado no se crea ninguna.
+        cut.Find("[data-concepto=Centro] input[role=switch]").Change(true);
+        cut.Find("[data-concepto=Centro] input[type=number]").Change(escrito);
+        cut.Find("[data-concepto=Centro] input[role=switch]").Change(false);
+
+        GuardarTarifas(cut);
+
+        cut.WaitForAssertion(() => mediador.TarifasFijadas.Should().ContainSingle()
+            .Which.Conceptos.Should().Equal(
+                new ConceptoDeTarifaOperadorCae(ConceptoTarifaOperadorCae.VisitaTrabajadorExtranjero, 40m, false)));
+    }
+
+    [Fact]
+    public void Si_guardar_las_tarifas_falla_el_drawer_dice_por_que_y_sigue_abierto()
+    {
+        var cut = AbrirTarifas(TenantA, out var mediador);
+        cut.Find("[data-concepto=Extranjero] input[type=number]").Change("45");
+
+        mediador.AlFijarTarifas = _ => Result.Fallo(AutorizacionTarifasOperadorCae.EmpresaNoGestionada);
+        GuardarTarifas(cut);
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tu organización no gestiona hoy a esta empresa"));
+
+        mediador.AlFijarTarifas = _ => throw new FluentValidation.ValidationException(
+            [new FluentValidation.Results.ValidationFailure("PrecioUnitario", "El precio lleva como mucho dos decimales.")]);
+        GuardarTarifas(cut);
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("El precio lleva como mucho dos decimales."));
+
+        mediador.AlFijarTarifas = _ => throw new InvalidOperationException("detalle interno");
+        GuardarTarifas(cut);
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("No pudimos guardar las tarifas. Vuelve a intentarlo."));
+        cut.Markup.Should().NotContain("detalle interno");
+        cut.Find("[data-concepto=Extranjero] input[type=number]").GetAttribute("value").Should().Be("45", "lo escrito no se pierde");
     }
 }

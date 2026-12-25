@@ -41,7 +41,7 @@ public class AnadeBusquedaSinAcentosEnListadosTests : IAsyncLifetime
         "IX_Trabajadores_Apellidos_Trgm", "IX_Trabajadores_Nombre_Trgm",
     ];
 
-    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionDeClonQueSeDeshace();
 
     public Task InitializeAsync() => BaseDatosPostgresDePruebas.MigrarAsync(_cadena);
 
