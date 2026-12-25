@@ -61,11 +61,11 @@ namespace CaeManager.Application.Bandeja.Queries.ObtenerMiTrabajoAgregado;
 /// </para>
 ///
 /// <para>
-/// Y, solo cuando la cola del Tenant trae alguna acreditación Rechazada, el
+/// Y, solo cuando la cola del Tenant trae alguna acreditación Rechazada o vencida en la plataforma, el
 /// cálculo de estado de sus Centros de Trabajo
 /// (<see cref="ICalculoEstadoCentroService.CalcularAsync"/>, vía
 /// <see cref="ObtenerBandejaAgrupadaQueryHandler.MarcarRechazosQueBloqueanAsync"/>):
-/// D-7 del piloto Outbound, una Rechazada bloquea solo si es aplicable a su
+/// D-7 del piloto Outbound y decisión del 2026-12-25, cada una bloquea solo si es aplicable a su
 /// Centro, y el mismo criterio que usa la cola agrupada de /bandeja e Inicio
 /// decide aquí si cuenta como Bloqueo. También corre dentro del
 /// <see cref="AmbitoTenantExplicito"/> del Tenant propietario de la cola.

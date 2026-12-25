@@ -53,7 +53,7 @@ public class ObtenerBandejaAgrupadaQueryHandler(IMediator mediator, ICalculoEsta
     /// (<see cref="ICalculoEstadoCentroService.CalcularAsync"/>), para que el
     /// «bloquea acceso» de un grupo por un rechazo no pueda contradecir al
     /// Centro 360. Solo se calcula para los Centros que tienen alguna
-    /// rechazada en la cola: sin ninguna, no hay consulta extra.
+    /// rechazada o vencida en la plataforma en la cola: sin ninguna, no hay consulta extra.
     /// </summary>
     public static async Task<IReadOnlyList<ItemBandejaDto>> MarcarRechazosQueBloqueanAsync(
         IReadOnlyList<ItemBandejaDto> items, ICalculoEstadoCentroService calculoEstadoCentro, CancellationToken cancellationToken)

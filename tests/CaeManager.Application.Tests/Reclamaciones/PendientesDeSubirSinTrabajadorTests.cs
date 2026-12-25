@@ -34,8 +34,13 @@ public class PendientesDeSubirSinTrabajadorTests
         (await ConsultarAsync(_empresa, trabajadorIds: [_delaEmpresa.Id])).Should().BeEmpty();
 
     [Fact]
-    public async Task No_sale_para_otra_Empresa() =>
-        (await ConsultarAsync(Guid.NewGuid(), trabajadorIds: null)).Should().BeEmpty();
+    public async Task No_sale_para_otra_Empresa()
+    {
+        var otra = Guid.NewGuid();
+        _trabajadores.ListaTrabajadores.Add(Trabajador.DeEmpresa(otra, "Luis", "Demo", "77189989B"));
+
+        (await ConsultarAsync(otra, trabajadorIds: null)).Should().BeEmpty();
+    }
 
     private Task<IReadOnlyList<DocumentacionBloqueantePendienteDto>> ConsultarAsync(Guid empresaPedida, IReadOnlyList<Guid>? trabajadorIds)
     {

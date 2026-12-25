@@ -337,13 +337,17 @@ public class CalculoEstadoCentroService(
         {
             if (!causasPorCentro.TryGetValue(fila.CentroId, out var causas)) continue;
 
-            if (fila.TrabajadorId is { } trabajadorId
+            // Lo que pide un evento cuenta para quien participa en él, tenga o no Asignación al Centro.
+            var pedidoPorEvento = fila.TrabajadorId is { } participante
+                                  && pedidosPorEvento.Contains((fila.CentroId, participante, fila.TipoDocumentoId));
+
+            if (!pedidoPorEvento && fila.TrabajadorId is { } trabajadorId
                 && !(trabajadoresPorCentro.TryGetValue(fila.CentroId, out var asignados)
                      && asignados.Contains(trabajadorId)))
                 continue;
 
             var exigido = fila.TrabajadorId is { } titular && tipoContratacionPorTrabajador.TryGetValue(titular, out var contratacion)
-                ? pedidosPorEvento.Contains((fila.CentroId, titular, fila.TipoDocumentoId))
+                ? pedidoPorEvento
                   || ResolucionTipoDocumentoCentro.Aplica(
                       filasPorPar, fila.TipoDocumentoId, fila.CentroId, fila.CuentaParaCumplimiento,
                       fila.TiposContratacionDeSerie, contratacion)

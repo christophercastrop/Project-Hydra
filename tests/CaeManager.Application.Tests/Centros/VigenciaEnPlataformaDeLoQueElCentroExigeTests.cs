@@ -107,9 +107,13 @@ public class VigenciaEnPlataformaDeLoQueElCentroExigeTests
         (await BloqueaPorPlataformaAsync()).Should().BeFalse();
     }
 
-    [Fact]
-    public async Task Lo_que_pide_un_evento_del_Centro_sigue_bloqueando_aunque_el_Centro_no_lo_incluya()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Lo_que_pide_un_evento_del_Centro_sigue_bloqueando_aunque_el_Centro_no_lo_incluya(bool conAsignacion)
     {
+        if (!conAsignacion)
+            _asignaciones.ListaAsignaciones.Clear();
         var tipo = Tipo(AmbitoAplicacion.Trabajador, RequisitoDocumental.No);
         Fila(tipo, incluido: false);
         var evento = Proyecto.Crear(_titular.Id, _centro.Id, "Evento Demo", Hoy.AddDays(-1), Hoy.AddDays(30), null, TipoProyecto.Evento);
