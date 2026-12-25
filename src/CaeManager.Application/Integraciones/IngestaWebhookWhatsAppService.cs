@@ -359,7 +359,7 @@ public class IngestaWebhookWhatsAppService(
         {
             var destino = await ResolverAsignacionAsync(evento, conexion, linea, mensaje.Telefono, sinAsignar, cancellationToken);
             conversacion = Conversacion.CrearWhatsApp(
-                mensaje.Telefono, conexion.Id, destino.ClienteId, destino.EjecutivoId);
+                mensaje.Telefono, conexion.Id, destino.ClienteEmpresarialId, destino.EjecutivoId);
             conversacionRepositorio.Agregar(conversacion);
             if (destino.EjecutivoId is { } elegido)
                 _asignacionesPorConfirmar.Add(new AsignacionPorConfirmar(conversacion, elegido, destino.GestorDeReferencia, linea));
@@ -399,7 +399,7 @@ public class IngestaWebhookWhatsAppService(
         }
     }
 
-    private sealed record DestinoAsignacion(Guid? ClienteId, Guid? EjecutivoId, Guid? GestorDeReferencia = null);
+    private sealed record DestinoAsignacion(Guid? ClienteEmpresarialId, Guid? EjecutivoId, Guid? GestorDeReferencia = null);
 
     /// <summary>Una conversación nueva sin guardar, con quien se eligió al empezar a ingerir su mensaje.</summary>
     private sealed record AsignacionPorConfirmar(
