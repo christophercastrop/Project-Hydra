@@ -694,4 +694,10 @@
   <data name="PlataformaCaeQuitarDireccion" xml:space="preserve"><value>Treure l'adreça desada</value></data>
   <data name="PlataformaCaeRevisaDatos" xml:space="preserve"><value>Revisa les dades de la plataforma.</value></data>
   <data name="PlataformaCaeDireccionRechazada" xml:space="preserve"><value>L'adreça del portal no pot portar usuari, contrasenya ni el signe «@». L'usuari i la contrasenya es desen a part, a l'accés de cada Empresa.</value></data>
+  <data name="DetalleBloqueanteDeEmpresaUno" xml:space="preserve">
+    <value>1 document d'Empresa bloqueja l'accés</value>
+  </data>
+  <data name="DetalleBloqueantesDeEmpresaVarios" xml:space="preserve">
+    <value>{0} documents d'Empresa bloquegen l'accés</value>
+  </data>
 </root>

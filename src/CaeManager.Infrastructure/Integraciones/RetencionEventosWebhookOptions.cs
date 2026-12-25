@@ -18,6 +18,10 @@ public class RetencionEventosWebhookOptions
 {
     public const string SeccionConfiguracion = "RetencionEventosWebhook";
 
+    /// <summary>
+    /// Enciende la redacción de los eventos ya terminados. No afecta al aviso de los retenidos
+    /// (<see cref="AvisoCorreoRetenidoHostedService"/>), que sale siempre.
+    /// </summary>
     public bool Activa { get; set; }
 
     /// <summary>
@@ -27,6 +31,8 @@ public class RetencionEventosWebhookOptions
     /// y backoff máximo de unos minutos, un evento resuelve su estado final
     /// en cuestión de horas como mucho — el resto del plazo es margen para
     /// que soporte pueda investigar un fallo, no una necesidad operativa.
+    /// Un evento Retenido no se redacta ni se borra por antigüedad: pasado este
+    /// mismo plazo se avisa al Administrador del Tenant propietario.
     /// </summary>
     public int DiasRetencion { get; set; } = 7;
 }

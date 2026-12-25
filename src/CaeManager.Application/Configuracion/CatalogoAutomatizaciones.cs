@@ -42,7 +42,8 @@ namespace CaeManager.Application.Configuracion;
 /// prohíbe, así que no tiene interruptor. Igual
 /// <c>CierreConversacionesResueltasHostedService</c>: cierra la Conversación
 /// que lleva 4 días Resuelta (decisión 2026-10-17); es el plazo de la bandeja,
-/// no una preferencia del Tenant.</description></item>
+/// no una preferencia del Tenant. Y <c>AvisoCorreoRetenidoHostedService</c>: el
+/// correo retenido no se borra por antigüedad y el Administrador tiene que saberlo.</description></item>
 /// <item><description><b>Verificación de infraestructura</b> — gates de
 /// arranque que comprueban si un sistema de la propia plataforma (no del
 /// tenant) está operativo, y no corren por tenant: <c>VerificacionKmsHostedService</c>,

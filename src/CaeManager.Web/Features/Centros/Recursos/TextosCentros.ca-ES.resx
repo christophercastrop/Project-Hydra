@@ -1042,4 +1042,7 @@
   <data name="PlataformaNoIdentificadaPorFallo360" xml:space="preserve"><value>No hem pogut identificar aquesta plataforma. Tria-la de la llista.</value></data>
   <data name="ErrorDireccionRechazada360" xml:space="preserve"><value>L'adreça no pot portar usuari, contrasenya ni el signe «@». Escriu les credencials als seus camps.</value></data>
   <data name="ErrorAccesoSinSegundoFactor360" xml:space="preserve"><value>No s'ha desat l'accés. Activa l'autenticació en dos passos i torna a desar-lo.</value></data>
+  <data name="BloqueantesDeEmpresaEncabezado" xml:space="preserve">
+    <value>Documents d'Empresa que bloquegen l'accés</value>
+  </data>
 </root>

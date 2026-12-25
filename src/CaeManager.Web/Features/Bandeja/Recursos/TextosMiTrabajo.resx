@@ -523,4 +523,7 @@
   <data name="GestionarGrupo" xml:space="preserve">
     <value>Gestionar las tareas de {0}</value>
   </data>
+  <data name="TipoRequisitoDeEmpresa" xml:space="preserve">
+    <value>Documento de Empresa</value>
+  </data>
 </root>

@@ -49,7 +49,8 @@ public class AsignacionCarteraConfiguration : IEntityTypeConfiguration<Asignacio
         // Segundo CHECK (ADR-011 § 2.7, enmienda 2026-10-08): la marca de principal solo cabe en una cartera
         // del Tenant entero cuyo rol sea Gestor CAE o Coordinador CAE (sin rol en una operación interna, donde
         // vale el de Identity). Una cartera de Consulta nunca es la principal. Backstop de
-        // AsignacionCartera.DesignarPrincipal.
+        // AsignacionCartera.DesignarPrincipal, salvo en la fecha de fin: que el principal no la tenga
+        // (2026-12-25) lo impone solo el dominio, no este CHECK.
         builder.ToTable("AsignacionesCartera", t =>
         {
             t.HasCheckConstraint(

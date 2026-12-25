@@ -37,7 +37,8 @@ namespace CaeManager.Application.Visitas.Queries.ObtenerPaqueteDocumentalVisita;
 /// así que un usuario de negocio solo lo obtiene con un rol que escribe. Consulta lee la
 /// solicitud y la copia (<see cref="ObtenerSolicitudAccesoCorreoQueryHandler"/> no cambia),
 /// pero ni descarga el zip ni prepara su envío: «Descargar» y «Enviar por correo» pasan los
-/// dos por esta consulta. Lista blanca, como <see cref="AutorizacionEscrituraBehavior{TRequest,TResponse}"/>:
+/// dos por esta consulta, y el paquete que TALVEG adjunta por sí mismo al hilo aplica la misma lista
+/// (<c>PaqueteDocumentalEnHilo</c>). Lista blanca, como <see cref="AutorizacionEscrituraBehavior{TRequest,TResponse}"/>:
 /// Cliente y un rol sin resolver tampoco pasan. Se comprueba después del alcance, para que
 /// fuera de él la respuesta siga siendo la de una Visita inexistente. Una Sesión Privilegiada
 /// de plataforma queda como estaba: su rol efectivo es <c>null</c> y lo que ve lo decide su
@@ -87,7 +88,8 @@ public class ObtenerPaqueteDocumentalVisitaQueryHandler(
 
     // Los mismos literales que AutorizacionEscrituraBehavior, por el mismo motivo:
     // Application no referencia Infrastructure.Identity.Roles.
-    private static readonly string[] RolesQueObtienenElPaquete =
+    // También se aplica al paquete que se adjunta solo al hilo, al descargarlo y al analizarlo (PaqueteDocumentalEnHilo).
+    internal static readonly IReadOnlyList<string> RolesQueObtienenElPaquete =
         ["Administrador", "DireccionCae", "CoordinadorCae", "GestorCae"];
 
     public async Task<Result<PaqueteDocumentalDescargaDto>> Handle(ObtenerPaqueteDocumentalVisitaQuery request, CancellationToken cancellationToken)
