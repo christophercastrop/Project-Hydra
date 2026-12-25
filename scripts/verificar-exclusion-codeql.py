@@ -11,9 +11,9 @@ abajo, y lo que no encaja falla.
   METODOS. Sus argumentos son valores literales, enumerados, `new` de TIPOS_NUEVOS, de
   datos o de listas de valores, u otra cadena de llamadas igual.
 
-Si una versión de EF escribe algo nuevo, el fallo da la línea. Una palabra nueva se
-añade a su lista, un `using` a CABECERA y una forma nueva a Lector; solo si declara
-modelo, nunca si ejecuta algo.
+Si una versión de EF escribe algo nuevo dentro del método, el fallo da la línea. Una
+palabra nueva se añade a su lista, un `using` a CABECERA y una forma nueva a Lector;
+solo si declara modelo, nunca si ejecuta algo.
 
 Uso: verificar-exclusion-codeql.py [raíz del repositorio]
 """
@@ -206,7 +206,7 @@ class Lector:
                 return
             self.exige("{")
             self.lista("}", self.valor)
-        elif self.fichas[self.i + 1] == ("signo", "["):
+        elif self.fichas[self.i + 1:self.i + 2] == [("signo", "[")]:
             self.uno_de(TIPOS)
             self.exige("[")
             if self.fichas[self.i][0] == "numero":

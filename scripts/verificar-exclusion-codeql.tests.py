@@ -66,6 +66,7 @@ class Modelo(unittest.TestCase):
         for sentencia in (
             'modelBuilder.HasAnnotation("x", @"a = 1\n            or b = 2");',
             'modelBuilder.HasAnnotation("x", new byte[] { 1, 2 });',
+            'modelBuilder.HasAnnotation("x", new\n            byte[] { 1 });',
             'modelBuilder.HasAnnotation("x", new string[] { "a" });',
             'modelBuilder.HasAnnotation("x", new int[0]);',
             'modelBuilder.HasAnnotation("x", new List<string>());',
@@ -83,11 +84,16 @@ class Modelo(unittest.TestCase):
         self.rechaza(BUENO.replace(EN_METODO, EN_METODO + '            modelBuilder.HasAnnotation("x", @"a\n' + segunda))
 
     def test_el_fallo_dice_la_linea(self):
-        texto = BUENO.replace(EN_METODO, EN_METODO + "            modelBuilder.Otro();\n")
-        linea = texto.split("\n").index("            modelBuilder.Otro();") + 1
-        self.assertEqual(
-            guarda.problemas(texto), [f"línea {linea}: «Otro» no está entre lo que declara modelo en ese sitio"]
-        )
+        for sentencia, motivo in (
+            ("modelBuilder.Otro();", "«Otro» no está entre lo que declara modelo en ese sitio"),
+            ("$modelBuilder;", "no se sabe leer «$modelBuilder;»"),
+        ):
+            texto = BUENO.replace(EN_METODO, f"{EN_METODO}            {sentencia}\n")
+            linea = texto.split("\n").index(f"            {sentencia}") + 1
+            # Dos veces: una sentencia rechazada no puede quedar como ya leída.
+            for vez in (1, 2):
+                with self.subTest(sentencia, vez=vez):
+                    self.assertEqual(guarda.problemas(texto), [f"línea {linea}: {motivo}"])
 
     def test_no_pasa_otro_miembro(self):
         for miembro in (

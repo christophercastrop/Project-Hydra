@@ -82,10 +82,9 @@ jobs:
     # escribe (permissions: write), y el runner propio es persistente y ejecuta
     # código de PR. Ver la sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
-    # Con el modelo autogenerado dentro, el análisis de C# tardaba de 20 a 30 min y
-    # hubo cortes a los 30; sin él tarda menos. Como el check es obligatorio, un
-    # corte bloquea la fusión sin que haya un hallazgo: el tope solo está para un
-    # cuelgue del extractor.
+    # El tope solo está para un cuelgue del extractor. Como el check es obligatorio,
+    # un corte bloquea la fusión sin que haya un hallazgo: pasó con un tope de 30 min,
+    # cuando el análisis de C# incluía el modelo autogenerado.
     timeout-minutes: 45
     # Las PR de forks y de Dependabot reciben un GITHUB_TOKEN de solo lectura:
     # la subida del SARIF fallaría sin que el código tenga nada. Sus cambios se
