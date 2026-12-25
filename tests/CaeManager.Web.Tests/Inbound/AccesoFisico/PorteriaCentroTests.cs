@@ -386,7 +386,8 @@ public class PorteriaCentroTests : BunitContext
             System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
             const string nombre = "Seguro de responsabilidad civil";
             var pendiente = Pendiente(nombre, EstadoRequisitoPendiente.PendienteDeValidar, new DateOnly(2026, 10, 1))
-                with { ConsulteACoordinacion = consulteACoordinacion };
+                with
+            { ConsulteACoordinacion = consulteACoordinacion };
             _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.NoAutorizado,
                 [pendiente, PendienteDeSaludConDatos]));
             var cut = await AbrirAsync();
