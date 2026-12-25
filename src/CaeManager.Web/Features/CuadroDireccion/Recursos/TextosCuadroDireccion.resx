@@ -34,7 +34,7 @@
     <value>Estimado: el mes terminó y sus cifras se han reconstruido con los datos de hoy, porque no tiene cierre mensual. El primer cierre real en TALVEG es octubre de 2026, el 1 de noviembre a las 00:00, hora de Madrid.</value>
   </data>
   <data name="EstadoCerradoTitulo" xml:space="preserve">
-    <value>Cerrado el día 1 a las 00:00, hora de Madrid: son las cifras que se congelaron al cierre del mes.</value>
+    <value>Cerrado el día 1 a las 00:00, hora de Madrid: son las cifras que se congelaron al cierre del mes, salvo, entre otras, el indicador «Gestiones de extranjeros» y la pestaña Facturación, que cuentan los extranjeros en vivo. Si la gestión de una Empresa empezó o terminó dentro del mes, su cuota se recuenta en vivo.</value>
   </data>
   <data name="EtiquetaMomento" xml:space="preserve">
     <value>Mes del cuadro</value>
@@ -223,7 +223,7 @@
     <value>Siempre por equipo del Operador CAE, nunca por persona. «Cambios de manos»: veces que la conversación pasa de un equipo o persona a otra. Un equipo con menos de 3 personas o 20 conversaciones no se muestra.</value>
   </data>
   <data name="EquiposSinMedidas" xml:space="preserve">
-    <value>Mostrará las medidas de tiempo por equipo (Acredita, Valida y Fincas): primera respuesta, resolución y cumplimiento del SLA.</value>
+    <value>Mostrará las medidas de tiempo por equipo (Acredita, Valida y Fincas): primera respuesta, resolución y cumplimiento de plazos.</value>
   </data>
   <data name="EquipoSuprimido" xml:space="preserve">
     <value>No se muestra: menos de {0} personas o menos de {1} conversaciones</value>
@@ -367,7 +367,7 @@
     <value>Nada pendiente en este ámbito.</value>
   </data>
   <data name="AlertasLimite" xml:space="preserve">
-    <value>Solo hay alertas de cumplimiento documental: las de cuota, reparto de cartera y vacaciones dependen de datos que TALVEG todavía no guarda.</value>
+    <value>Solo hay alertas de cumplimiento documental. Todavía no hay alertas de cuota, reparto de cartera ni vacaciones.</value>
   </data>
   <data name="AlertaCumplimientoTipo" xml:space="preserve">
     <value>Cumplimiento bajo</value>
@@ -379,7 +379,7 @@
     <value>Cuota y gestiones por mes</value>
   </data>
   <data name="EvolucionNota" xml:space="preserve">
-    <value>Barras: cuota. Línea: gestiones del mes.</value>
+    <value>Barras: cuota. Línea: gestiones del mes. En los meses cerrados, la cuota cuenta los extranjeros como estaban al cierre, salvo en las Empresas cuya gestión empezó o terminó dentro del mes, que se recuentan en vivo.</value>
   </data>
   <data name="SerieFacturacion" xml:space="preserve">
     <value>Facturación</value>
@@ -463,7 +463,7 @@
     <value>Tras una revisión, lo incluido en la nueva cuota deja de contar como exceso.</value>
   </data>
   <data name="ContratosVacio" xml:space="preserve">
-    <value>Todavía no hay contrato ni historial de cuota por Empresa. Aparecerán cuando TALVEG guarde la dimensión contratada.</value>
+    <value>Todavía no hay contrato ni historial de cuota por Empresa.</value>
   </data>
   <data name="FranjaTitulo" xml:space="preserve">
     <value>Si hubiera que reforzar a media jornada</value>
@@ -532,13 +532,13 @@
     <value>Medianas en horas laborables.</value>
   </data>
   <data name="CmKpisVacio" xml:space="preserve">
-    <value>Todavía no hay medidas de tiempo (primera respuesta, resolución, cumplimiento del SLA): llegarán con el incremento 2 de Comunicaciones.</value>
+    <value>Todavía no hay medidas de tiempo de primera respuesta, resolución ni cumplimiento de plazos.</value>
   </data>
   <data name="CmEstadosTitulo" xml:space="preserve">
     <value>Conversaciones abiertas por estado</value>
   </data>
   <data name="CmEstadosNota" xml:space="preserve">
-    <value>Foto de hoy. Incluye los dos estados nuevos aprobados. «Esperando respuesta externa» se cierra sola a los 4 días.</value>
+    <value>Foto de hoy.</value>
   </data>
   <data name="EstadoAbierta" xml:space="preserve">
     <value>Abierta</value>
@@ -562,7 +562,7 @@
     <value>Por intención CAE</value>
   </data>
   <data name="CmIntencionNota" xml:space="preserve">
-    <value>Catálogo cerrado con confianza. Solo cuentan las de confianza alta o confirmadas por una persona.</value>
+    <value>Solo contarán las intenciones de confianza alta o las confirmadas por una persona.</value>
   </data>
   <data name="CmIntencionVacio" xml:space="preserve">
     <value>Todavía no se clasifica la intención de las conversaciones.</value>
@@ -595,7 +595,7 @@
     <value>Saldo de vacaciones</value>
   </data>
   <data name="VacacionesVacio" xml:space="preserve">
-    <value>Todavía no hay vacaciones registradas: TALVEG aún no guarda el derecho anual ni los periodos de vacaciones.</value>
+    <value>Todavía no se registran vacaciones en TALVEG.</value>
   </data>
   <data name="CmpLineaTitulo" xml:space="preserve">
     <value>Mismo mes, distinto año</value>
@@ -994,10 +994,10 @@
     <value>No se cobra</value>
   </data>
   <data name="FactCrecimientoTitulo" xml:space="preserve">
-    <value>Centros nuevos por Cliente empresarial</value>
+    <value>Centros nuevos por Cliente</value>
   </data>
   <data name="FactCrecimientoNota" xml:space="preserve">
-    <value>Dónde se concentra el crecimiento en {0}. El Cliente empresarial nuevo no se cobra.</value>
+    <value>Dónde se concentra el crecimiento en {0}. El Cliente nuevo no se cobra.</value>
   </data>
   <data name="FactSinCentros" xml:space="preserve">
     <value>Ningún Centro nuevo en {0}.</value>
@@ -1114,7 +1114,7 @@
     <value>Documento</value>
   </data>
   <data name="FactExtCentro" xml:space="preserve">
-    <value>Cliente empresarial › Centro</value>
+    <value>Cliente › Centro</value>
   </data>
   <data name="FactExtIngreso" xml:space="preserve">
     <value>Ingreso – salida</value>
@@ -1203,11 +1203,14 @@
   <data name="TarifasPrecioInvalido" xml:space="preserve">
     <value>El precio debe ser un número de 0 a 999.999,99 con como mucho dos decimales.</value>
   </data>
+  <data name="TarifasErrorGuardar" xml:space="preserve">
+    <value>No pudimos guardar las tarifas. Vuelve a intentarlo.</value>
+  </data>
   <data name="TarifasSinCambios" xml:space="preserve">
     <value>No hay cambios que guardar.</value>
   </data>
   <data name="TarifasPie" xml:space="preserve">
-    <value>Los cambios se aplican desde el mes en curso. Los meses cerrados conservan las unidades y la tarifa que tenían al cerrarse. El Cliente empresarial nuevo no se cobra.</value>
+    <value>Los cambios valen desde ahora: los meses sin cifras guardadas, el actual incluido, se calculan con la tarifa en vigor. Los meses con cifras guardadas conservan su tarifa, sus Centros y sus Obras; si la gestión de la Empresa empezó o terminó dentro del mes, conservan la tarifa y el resto se recuenta en vivo. La pestaña Facturación cuenta los extranjeros en vivo. El Cliente nuevo no se cobra.</value>
   </data>
   <data name="TituloColumnaCumplimiento" xml:space="preserve">
     <value>Documentos exigidos a sus Trabajadores en sus Centros que están al día; los que faltan cuentan en contra (lo mismo que el listado de Empresas)</value>

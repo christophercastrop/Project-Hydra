@@ -168,15 +168,36 @@ public partial class LoginLocalEnAsignacionDelegadaTests
             case "revocada": escenario.Asignaciones[0].Revocar("Retirada de prueba", DateTime.UtcNow); break;
             case "inactiva": escenario.Delegacion.Desactivar(); break;
             case "caducada":
-                escenario.Delegacion.Desactivar();
+                // Solo la ventana de Soporte TALVEG caduca por fecha.
                 var ayer = DateTime.UtcNow.AddDays(-1);
-                escenario.Delegacion.ActivarParaSoporte("Incidencia de prueba", ayer.AddHours(1), ayer);
+                escenario.CambiarADelegacionDeSoporte(ayer.AddHours(1), ayer);
                 break;
         }
 
         (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().BeNull();
         await escenario.AplicarMiddlewareAsync();
         escenario.Contexto.User.FindAll(ClaimTypes.Role).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Una delegación de Soporte TALVEG da solo lectura aunque la fila guarde otro rol: lo decide su propósito, en el rol
+    /// efectivo, en los claims de la petición y en el rol con el que se calcula el alcance.
+    /// </summary>
+    [Theory]
+    [InlineData(Roles.GestorCae)]
+    [InlineData(Roles.CoordinadorCae)]
+    [InlineData(Roles.Consulta)]
+    public async Task Una_delegacion_de_Soporte_TALVEG_da_Consulta_diga_lo_que_diga_la_fila(string rolGuardado)
+    {
+        using var escenario = await Escenario.CrearAsync(Roles.CoordinadorCae, rolGuardado, esSso: true);
+        (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().Be(rolGuardado, "control: en la de Operador CAE externo manda la fila");
+
+        escenario.CambiarADelegacionDeSoporte(DateTime.UtcNow.AddHours(1), DateTime.UtcNow);
+
+        (await escenario.Servicio.ObtenerRolEfectivoAsync()).Should().Be(Roles.Consulta);
+        (await escenario.Servicio.ObtenerRolDeAsignacionHeredadaAsync()).Should().Be(Roles.Consulta);
+        await escenario.AplicarMiddlewareAsync();
+        escenario.Contexto.User.FindAll(ClaimTypes.Role).Select(c => c.Value).Should().Equal([Roles.Consulta]);
     }
 
     [Theory]
@@ -240,7 +261,7 @@ public partial class LoginLocalEnAsignacionDelegadaTests
         public IQueryable<Tenant> Tenants => Consulta(Array.Empty<Tenant>());
         public IQueryable<RegistroActividadSoporte> RegistrosActividadSoporte => throw new NotSupportedException();
         // La vía de Operación exige la DelegacionTenant de Operador CAE externo del par vigente (PR #2223);
-        // la de Soporte de arriba solo sostiene la vía heredada.
+        // la de arriba solo sostiene la vía heredada.
         private DelegacionTenant delegacionDelPar = null!;
         public IQueryable<DelegacionTenant> DelegacionesTenant => Consulta(new[] { Delegacion, delegacionDelPar });
         public IQueryable<AsignacionOperadorDelegado> AsignacionesOperadorDelegado => Consulta(Asignaciones.Where(a => !a.EstaRevocada));
@@ -248,6 +269,16 @@ public partial class LoginLocalEnAsignacionDelegadaTests
         public IQueryable<Guid> TenantsSuspendidosIds => Consulta(Array.Empty<Guid>());
         public IQueryable<AsignacionCartera> AsignacionesCartera => Consulta(carteras);
         private readonly List<AsignacionCartera> carteras = [];
+
+        /// <summary>Sustituye la delegación heredada por una de Soporte TALVEG, con la misma asignación y el mismo rol guardado.</summary>
+        public void CambiarADelegacionDeSoporte(DateTime expiraEnUtc, DateTime ahora)
+        {
+            Delegacion = DelegacionTenant.ParaSoporte(TenantOrigen, TenantVisitado);
+            Delegacion.ActivarParaSoporte("Incidencia ficticia", expiraEnUtc, ahora);
+            var rolGuardado = Asignaciones[0].Rol;
+            Asignaciones.Clear();
+            Asignaciones.Add(new AsignacionOperadorDelegado(Delegacion.Id, Usuario, rolGuardado));
+        }
 
         /// <param name="conCartera">Da al usuario una Asignación de Cartera vigente bajo la Asignación de Operación.</param>
         /// <param name="deOtroTenant">La cuenta es de un Tenant propietario distinto del declarado.</param>
@@ -259,8 +290,9 @@ public partial class LoginLocalEnAsignacionDelegadaTests
             var escenario = new Escenario();
             if (deOtroTenant) escenario.TenantOrigen = Guid.NewGuid();
             var ahora = DateTime.UtcNow;
-            escenario.Delegacion = DelegacionTenant.ParaSoporte(escenario.TenantOrigen, escenario.TenantVisitado);
-            escenario.Delegacion.ActivarParaSoporte("Incidencia ficticia", ahora.AddHours(1), ahora);
+            // De Operador CAE externo: es la única cuya asignación heredada decide el rol. La de Soporte TALVEG da
+            // siempre Consulta (ver CambiarADelegacionDeSoporte).
+            escenario.Delegacion = new DelegacionTenant(escenario.TenantOrigen, escenario.TenantVisitado);
             escenario.Asignaciones.Add(new AsignacionOperadorDelegado(escenario.Delegacion.Id, escenario.Usuario, rolAsignado));
             escenario.delegacionDelPar = new DelegacionTenant(escenario.TenantOrigen, escenario.TenantVisitado);
             escenario.operacion = AsignacionOperacion.Externa(escenario.TenantVisitado, escenario.TenantOrigen,

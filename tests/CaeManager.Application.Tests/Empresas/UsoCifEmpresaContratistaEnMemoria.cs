@@ -50,7 +50,12 @@ public sealed class UsoCifEmpresaContratistaEnMemoria(params ContratoAcceso[] co
         DentroDelBloqueo = true;
         try
         {
-            var resultado = await operacion(await CifBloqueadoPorContratoVinculadoAsync(empresaId, cancellationToken), cancellationToken);
+            var bloqueado = await CifBloqueadoPorContratoVinculadoAsync(empresaId, cancellationToken);
+            // Como la implementación real: la subcontratista de un contrato con límites no llega a la operación.
+            var resultado = !bloqueado && contratos.Where(c => !c.EstaEliminado).AsQueryable()
+                    .Any(ContratoVinculadoSinFinalizar.ConSubcontratistaYLimite(empresaId))
+                ? Result.Fallo(DuplicadosEmpresa.ErrorCifDeSubcontratistaConLimite())
+                : await operacion(bloqueado, cancellationToken);
             if (resultado.EsFallido)
                 Deshechas++;
             return resultado;

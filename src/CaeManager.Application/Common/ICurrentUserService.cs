@@ -108,7 +108,7 @@ public interface ICurrentUserService
 
     /// <summary>
     /// Si la sesión de inicio actual superó el TOTP de TALVEG y esa verificación es reciente
-    /// (precondición de abrir una Sesión Privilegiada). Por defecto <c>false</c>: una
+    /// (precondición de abrir una Sesión Privilegiada o un acceso de soporte). Por defecto <c>false</c>: una
     /// implementación que no lo sepa falla en cerrado.
     /// </summary>
     Task<bool> SuperoTotpEnSesionAsync() => Task.FromResult(false);

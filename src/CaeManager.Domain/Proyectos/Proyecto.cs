@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using CaeManager.Domain.Common;
 
 namespace CaeManager.Domain.Proyectos;
@@ -68,6 +69,20 @@ public class Proyecto : EntidadBase
     /// estado de la Subcontrata.
     /// </summary>
     public bool EventoAportaRequisitosEn(DateOnly hoy) => VigenciaEvento.EstaSinTerminar(this, hoy);
+
+    /// <summary>
+    /// Única definición de qué obras facturan técnicos asignados en un mes, traducible a SQL. La usan las dos consultas que
+    /// los cuentan: el resumen de facturación por Cliente empresarial y la facturación estimada del catálogo de KPI.
+    ///
+    /// <para>
+    /// Una obra cuenta en todos los meses hasta el de su cierre, ese incluido, aunque sus técnicos sigan sin fecha de baja;
+    /// desde el mes siguiente ya no. Reabrirla borra la fecha de cierre y vuelve a contar. Un Proyecto de tipo Evento no se
+    /// factura (decisión de producto de 2026-10-15).
+    /// </para>
+    /// </summary>
+    public static Expression<Func<Proyecto, bool>> ObraFacturableEnMesQueEmpiezaEl(DateOnly inicioDelMes) => proyecto =>
+        proyecto.Tipo != TipoProyecto.Evento
+        && (proyecto.FechaCierreReal == null || proyecto.FechaCierreReal >= inicioDelMes);
 
     private Proyecto()
     {

@@ -32,6 +32,11 @@
     margin-bottom: 8px;
 }
 
+.sub-mismo-documento {
+    align-items: flex-start;
+    overflow-wrap: anywhere;
+}
+
 .sub-zona {
     display: flex;
     flex-direction: column;

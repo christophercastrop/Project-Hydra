@@ -77,6 +77,8 @@ public class EditarFichaTrabajadorCommandHandler(ITrabajadorRepository repositor
     IAlcanceDatosService alcanceDatos, IPoliticaNotaInterna politicaNotaInterna, IUnitOfWork unitOfWork)
     : IRequestHandler<EditarFichaTrabajadorCommand, Result>
 {
+    private const string MensajeDuplicado = "Ya existe un trabajador con este documento de identidad.";
+
     public async Task<Result> Handle(EditarFichaTrabajadorCommand request, CancellationToken cancellationToken)
     {
         var trabajador = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
@@ -130,8 +132,9 @@ public class EditarFichaTrabajadorCommandHandler(ITrabajadorRepository repositor
                 if (!await GestionaElEmpleadorAsync(trabajador, cancellationToken))
                     return Result.Fallo(Error.Crear("Trabajador.DocumentoSinGestion",
                         "Solo quien gestiona la empresa o la subcontrata de este trabajador puede corregir su documento de identidad."));
-                if (await repositorio.ExisteConDniAsync(documento.Normalizado!, trabajador.Id, cancellationToken))
-                    return Result.Fallo(Error.Crear("Trabajador.DniDuplicado", "Ya existe un trabajador con este documento de identidad."));
+                if (await DocumentoIdentidadDuplicado.ComprobarAsync(
+                        repositorio, alcanceDatos, documento.Normalizado!, MensajeDuplicado, trabajador.Id, cancellationToken) is { } duplicado)
+                    return Result.Fallo(Error.Crear("Trabajador.DniDuplicado", duplicado));
                 documentoNuevo = documento.Normalizado;
             }
         }
@@ -172,7 +175,16 @@ public class EditarFichaTrabajadorCommandHandler(ITrabajadorRepository repositor
         // Se aplica después de ActualizarFicha porque elegir un Oficio copia su nombre en el Puesto.
         if (asignacion is not null)
             AsignacionDelegacionEmpresaYOficio.Aplicar(trabajador, asignacion, renovarVersionDelCatalogo: true);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (IdentidadDuplicadaException choque) when (
+            choque.Identidad == IdentidadUnica.DocumentoTrabajador && documentoNuevo is not null)
+        {
+            return Result.Fallo(Error.Crear("Trabajador.DniDuplicado", await DocumentoIdentidadDuplicado.TrasChoqueAsync(
+                repositorio, alcanceDatos, documentoNuevo, MensajeDuplicado, cancellationToken)));
+        }
         return Result.Exito();
     }
 

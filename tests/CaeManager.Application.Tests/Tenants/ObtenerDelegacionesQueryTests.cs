@@ -126,10 +126,32 @@ public class ObtenerDelegacionesQueryTests
     [InlineData(false, true, "GestorCae", null, "GestorCae")]
     [InlineData(false, true, "GestorCae", "Trabajador", "GestorCae")]
     [InlineData(true, true, "Consulta", "Administrador", "Consulta")]
+    [InlineData(true, true, "GestorCae", "Administrador", "Consulta")]
+    [InlineData(true, false, "CoordinadorCae", "GestorCae", "Consulta")]
+    [InlineData(true, false, "GestorCae", null, "Consulta")]
     public void El_rol_que_se_ensena_es_el_que_ejerce(
         bool esSoporte, bool operacionDelTenantEntero, string rolGuardado, string? rolDeOrigen, string esperado) =>
         TenantsBeneficiariosAutorizados.RolEjercidoEnTenantBeneficiario(esSoporte, operacionDelTenantEntero, rolGuardado, rolDeOrigen)
             .Should().Be(esperado);
+
+    [Fact]
+    public async Task En_Soporte_TALVEG_sale_solo_la_persona_de_la_ultima_ventana_y_en_solo_lectura()
+    {
+        var anterior = new AsignacionOperadorDelegado(_soporteAjenoSobreBeneficiario.Id, Guid.NewGuid(), "GestorCae");
+        var ahora = anterior.CreadoEnUtc.AddTicks(1);
+        _soporteAjenoSobreBeneficiario.ActivarParaSoporte("Incidencia de prueba", ahora.AddHours(2), ahora);
+        while (DateTime.UtcNow < ahora) { }
+        var deLaVentana = new AsignacionOperadorDelegado(_soporteAjenoSobreBeneficiario.Id, Guid.NewGuid(), "GestorCae");
+        var delOperador = new AsignacionOperadorDelegado(_haciaBeneficiario.Id, Guid.NewGuid(), "GestorCae");
+        _contexto.ListaAsignacionesOperadorDelegado.AddRange([anterior, deLaVentana, delOperador]);
+
+        var delegaciones = await ConsultarAsync(null, origen: _beneficiario.Id);
+
+        delegaciones.Single(d => d.EsSoporte).Operadores.Should().Equal(
+            new OperadorDelegadoDto(deLaVentana.Id, deLaVentana.UsuarioId, "Consulta"));
+        delegaciones.Single(d => d.Id == _haciaBeneficiario.Id).Operadores.Should().Equal(
+            [new OperadorDelegadoDto(delOperador.Id, delOperador.UsuarioId, "GestorCae")], "control: fuera de Soporte rige el guardado");
+    }
 
     private sealed class Operaciones(List<AsignacionOperacion> operaciones) : IOperacionesQueryContext
     {

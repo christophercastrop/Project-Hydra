@@ -352,14 +352,22 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
     /// reabrir el formulario: no tiene por qué sobrevivir a la operación.
     /// </summary>
     private string? _enlaceActivacion;
+    /// <summary>
+    /// El rol elegido en el formulario. Un alta propone Consulta; la ficha de
+    /// una cuenta sin rol abre vacía y no se guarda hasta que se elige uno.
+    /// </summary>
     private string _rol = Roles.Consulta;
 
     /// <summary>
-    /// El rol que la cuenta ya tenía al abrir su ficha; <c>null</c> en un alta.
-    /// Solo sirve para que el selector siga mostrando ese rol aunque ya no se
-    /// pueda conceder en este Context Workspace: conservarlo no es concederlo.
+    /// El rol que la cuenta ya tenía al abrir su ficha; <c>null</c> en un alta y
+    /// en una cuenta sin rol. Sirve para que el selector siga mostrando ese rol
+    /// aunque ya no se pueda conceder en este Context Workspace (conservarlo no
+    /// es concederlo) y, al editar, para saber si la cuenta no tenía ninguno.
     /// </summary>
     private string? _rolCargado;
+
+    /// <summary>Mensaje del campo Rol: se guardó una cuenta sin elegirlo.</summary>
+    private string? _errorRol;
 
     /// <summary>
     /// Roles que el selector no ofrece en el Context Workspace activo
@@ -464,8 +472,8 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
                 // Para un Operador Delegado se muestra el rol que ejerce aquí, con la
                 // misma regla que /delegaciones (TenantsBeneficiariosAutorizados.
                 // RolEjercidoEnTenantBeneficiario, decisión Chris 2026-10-20): su perfil de
-                // origen si su organización opera el Tenant entero; si no, o si es Soporte
-                // TALVEG, el rol de la asignación. Lo decide DirectorioUsuariosTenant.
+                // origen si su organización opera el Tenant entero; si no, el rol de la
+                // asignación; en Soporte TALVEG, siempre Consulta. Lo decide DirectorioUsuariosTenant.
                 var rolesDelegados = await ObtenerRolesDelegadosAsync(token);
 
                 // Dos consultas para toda la página, no una por fila: las
@@ -497,7 +505,8 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
 
                 foreach (var usuario in visibles)
                 {
-                    var activo = usuario.LockoutEnd is null || usuario.LockoutEnd < DateTimeOffset.UtcNow;
+                    // El bloqueo de unos minutos por contraseñas fallidas no desactiva la cuenta.
+                    var activo = !usuario.EstaDesactivada(DateTimeOffset.UtcNow);
                     string rol;
                     var esOperadorDelegado = rolesDelegados.TryGetValue(usuario.Id, out var rolDelegado);
                     if (esOperadorDelegado)
@@ -736,6 +745,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
     private async Task CambiarRolAsync(string valor)
     {
         _rol = valor;
+        _errorRol = null;
 
         if (_rol == Roles.GestorCae)
         {
@@ -952,6 +962,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
         _enlaceActivacion = null;
         _rol = Roles.Consulta;
         _rolCargado = null;
+        _errorRol = null;
         _coordinadorUsuarioId = string.Empty;
         _clienteCif = string.Empty;
         _clienteEncontrado = null;
@@ -1015,8 +1026,9 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
         _email = usuario.Email;
         _nombreCompleto = usuario.NombreCompleto;
         _enlaceActivacion = null;
-        _rol = usuario.Roles.FirstOrDefault() ?? Roles.Consulta;
-        _rolCargado = _rol;
+        _rolCargado = usuario.Roles.FirstOrDefault();
+        _rol = _rolCargado ?? string.Empty;
+        _errorRol = null;
         _coordinadorUsuarioId = usuario.CoordinadorUsuarioId?.ToString() ?? string.Empty;
         _clienteCif = string.Empty;
         _clienteEncontrado = null;
@@ -1130,10 +1142,17 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
 
         _guardando = true;
         _mensajeErrorFormulario = null;
+        _errorRol = null;
         StateHasChanged();
 
         try
         {
+            if (_rol.Length == 0)
+            {
+                _errorRol = TextosUsuarios["EditarRolObligatorio"];
+                return;
+            }
+
             if (_rol == Roles.Cliente && _clienteEncontrado is null)
             {
                 _mensajeErrorFormulario = "Busca y confirma la identificación fiscal de la empresa a vincular antes de guardar.";

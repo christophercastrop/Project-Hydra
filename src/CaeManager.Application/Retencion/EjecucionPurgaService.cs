@@ -8,8 +8,10 @@ using CaeManager.Application.Visitas;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.DocumentosIa;
 using CaeManager.Domain.Retencion;
+using CaeManager.Domain.Trabajadores;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace CaeManager.Application.Retencion;
 
@@ -22,12 +24,14 @@ namespace CaeManager.Application.Retencion;
 /// solicitud esté programada y que su fecha haya llegado— y ambas las impone
 /// el propio agregado (<see cref="SolicitudPurga.Ejecutar"/>), no este
 /// servicio: aunque alguien lo invocara por error, una propuesta sin autorizar
-/// no se ejecuta.
+/// no se ejecuta. Además exige que la política de retención de hoy la admita
+/// (<see cref="PoliticaPurgaVigente"/>).
 ///
-/// Se usa la <see cref="SolicitudPurga.FechaCorte"/> guardada y no "hoy": la
-/// propuesta se revisó y autorizó sobre un conjunto concreto de registros, y
-/// ejecutarla no puede llevarse por delante nada que no estuviera en él por el
-/// tiempo transcurrido entre la autorización y la ejecución. En Documentos, desde que
+/// Se usa la <see cref="SolicitudPurga.FechaCorte"/> guardada y no "hoy": el
+/// tiempo transcurrido entre la autorización y la ejecución no añade registros a
+/// lo autorizado. En Trabajadores se aplica la regla con esa fecha y los datos
+/// de hoy (<see cref="CriterioPurgaTrabajadores"/>), y si la cumplen más de los que registró la propuesta no se
+/// anonimiza a nadie (<see cref="MasTrabajadoresQueLosPropuestos"/>). En Documentos, desde que
 /// el plazo va por Tenant propietario y por tipo (decisión del 2026-11-18, R4), ni
 /// siquiera la fecha basta: la lista de <see cref="DocumentoPropuestoPurga"/> que guardó
 /// la detección es el tope, nunca se amplía, y de ella se purga solo lo que hoy sigue
@@ -52,12 +56,18 @@ public class EjecucionPurgaService(
     ITransaccionDeComando transaccion,
     IEnmascaradoAuditoriaTrabajadorAnonimizado enmascaradoAuditoria,
     IAlertaOperativa alertaOperativa,
+    IOptions<RetencionDatosOptions> opciones,
     ILogger<EjecucionPurgaService> logger)
 {
     /// <summary>Por qué no se ejecuta una solicitud de Documentos sin lista de propuestos.</summary>
     public const string SinListaDePropuestos =
         "Esta propuesta de Documentos es anterior al plazo de conservación por Tenant propietario y no guarda qué " +
         "Documentos se propusieron: no se ejecuta. Cancélala y vuelve a buscar datos purgables.";
+
+    /// <summary>Por qué no se ejecuta una solicitud de Trabajadores cuando cumplen la regla más de los que registró.</summary>
+    public const string MasTrabajadoresQueLosPropuestos =
+        "Ahora cumplen el plazo más Trabajadores que los que registró esta propuesta: no se ejecuta. " +
+        "Cancélala y vuelve a buscar datos purgables.";
 
     /// <summary>Devuelve cuántos registros se anonimizaron.</summary>
     public async Task<int> EjecutarAsync(Guid solicitudId, DateOnly hoy, CancellationToken cancellationToken = default)
@@ -91,6 +101,10 @@ public class EjecucionPurgaService(
         var solicitud = await solicitudRepositorio.ObtenerPorIdAsync(solicitudId, cancellationToken);
         if (solicitud is null) return null;
 
+        // La política pudo cambiar después de autorizar: se comprueba aquí, donde se destruye, y no solo en quien llama.
+        if (PoliticaPurgaVigente.Impedimento(opciones.Value, solicitud, hoy) is { } impedimento)
+            throw new InvalidOperationException(impedimento.Mensaje);
+
         // Falla cerrada: una solicitud de Documentos sin lista de propuestos es anterior al plazo por Tenant
         // propietario (R4) y no dice qué Documentos se autorizaron. No se ejecuta ni se cierra como ejecutada; se
         // cancela y se vuelve a detectar.
@@ -98,6 +112,14 @@ public class EjecucionPurgaService(
             && !await retencionContext.DocumentosPropuestosPurga
                 .AnyAsync(p => p.SolicitudPurgaId == solicitud.Id && p.TenantId == tenantId, cancellationToken))
             throw new InvalidOperationException(SinListaDePropuestos);
+
+        // Si hoy cumplen la regla más Trabajadores de los que registró la propuesta, no se ejecuta. Se comprueba antes de
+        // tocar nada y sobre la misma lista que se anonimiza después.
+        IReadOnlyList<Trabajador> trabajadores = solicitud.TipoDato == TipoDatoPurgable.TrabajadoresDadosDeBaja
+            ? await TrabajadoresPurgablesAsync(tenantId, solicitud.FechaCorte, cancellationToken)
+            : [];
+        if (trabajadores.Count > solicitud.RegistrosAfectados)
+            throw new InvalidOperationException(MasTrabajadoresQueLosPropuestos);
 
         // Lanza si no está autorizada o si no ha llegado la fecha. Se deja
         // propagar a propósito: llegar aquí sin autorización es un error de
@@ -109,7 +131,7 @@ public class EjecucionPurgaService(
         var resultado = solicitud.TipoDato switch
         {
             TipoDatoPurgable.Documentos => await AnonimizarDocumentosAsync(tenantId, solicitud.Id, hoy, ahora, cancellationToken),
-            TipoDatoPurgable.TrabajadoresDadosDeBaja => await AnonimizarTrabajadoresAsync(tenantId, solicitud.FechaCorte, ahora, cancellationToken),
+            TipoDatoPurgable.TrabajadoresDadosDeBaja => await AnonimizarTrabajadoresAsync(tenantId, trabajadores, ahora, cancellationToken),
             _ => new ResultadoAnonimizacion(0, 0, [], [])
         };
 
@@ -170,7 +192,10 @@ public class EjecucionPurgaService(
             .Where(d => retencionContext.DocumentosPropuestosPurga
                 .Any(p => p.SolicitudPurgaId == solicitudId && p.TenantId == tenantId && p.DocumentoId == d.Id));
         var documentos = await CriterioPurgaDocumentos.Purgables(
-                propuestos, tiposDocumentoContext.TiposDocumento.Where(t => t.TenantId == tenantId), aniosTenant, hoy)
+                propuestos, tiposDocumentoContext.TiposDocumento.Where(t => t.TenantId == tenantId),
+                trabajadoresContext.Trabajadores.IgnoreQueryFilters().Where(t => t.TenantId == tenantId),
+                asignacionesContext.Asignaciones.Where(a => a.TenantId == tenantId),
+                retencionContext.FinesDeVisita.Where(f => f.TenantId == tenantId), aniosTenant, hoy)
             .ToListAsync(cancellationToken);
 
         // El orden importa y antes estaba al revés. Anonimizar primero borra
@@ -251,21 +276,24 @@ public class EjecucionPurgaService(
         return new ResultadoAnonimizacion(documentos.Count, anonimizados, incidencias, []);
     }
 
-    private async Task<ResultadoAnonimizacion> AnonimizarTrabajadoresAsync(
-        Guid tenantId, DateOnly fechaCorte, DateTime ahora, CancellationToken cancellationToken)
+    private Task<List<Trabajador>> TrabajadoresPurgablesAsync(
+        Guid tenantId, DateOnly fechaCorte, CancellationToken cancellationToken)
     {
-        // Mismo criterio que AnonimizarDocumentosAsync — ver comentario ahí.
-        var trabajadores = await trabajadoresContext.Trabajadores
+        // La misma regla que la detección (CriterioPurgaTrabajadores), con la fecha de corte de la propuesta y los datos
+        // de hoy. IgnoreQueryFilters() + Where(TenantId) explícito — ver el comentario de AnonimizarDocumentosAsync.
+        var candidatos = trabajadoresContext.Trabajadores
             .IgnoreQueryFilters()
-            .Where(t => t.TenantId == tenantId)
-            .Where(t => t.AnonimizadoEnUtc == null)
-            .Where(t => asignacionesContext.Asignaciones.Any(a => a.TrabajadorId == t.Id))
-            .Where(t => !asignacionesContext.Asignaciones.Any(a => a.TrabajadorId == t.Id && a.FechaBaja == null))
-            .Where(t => asignacionesContext.Asignaciones
-                .Where(a => a.TrabajadorId == t.Id)
-                .Max(a => a.FechaBaja) <= fechaCorte)
+            .Where(t => t.TenantId == tenantId);
+        return CriterioPurgaTrabajadores
+            .Purgables(
+                candidatos, asignacionesContext.Asignaciones.Where(a => a.TenantId == tenantId),
+                retencionContext.FinesDeVisita.Where(f => f.TenantId == tenantId), fechaCorte)
             .ToListAsync(cancellationToken);
+    }
 
+    private async Task<ResultadoAnonimizacion> AnonimizarTrabajadoresAsync(
+        Guid tenantId, IReadOnlyList<Trabajador> trabajadores, DateTime ahora, CancellationToken cancellationToken)
+    {
         foreach (var trabajador in trabajadores)
             trabajador.Anonimizar(ahora);
 

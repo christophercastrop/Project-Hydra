@@ -189,6 +189,7 @@ public class AplicarDeteccionIaDocumentoTests : IAsyncLifetime
         var resultado = await CrearHandler().Handle(new AplicarDeteccionIaDocumentoCommand(revision.Id), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
+        _dbContext.ChangeTracker.Clear();
         var documentoActualizado = await _dbContext.Documentos.SingleAsync(d => d.Id == documento.Id);
         documentoActualizado.FechaEmision.Should().Be(fechaDetectada);
         documentoActualizado.FechaVencimiento.Should().Be(fechaDetectada.AddMonths(mesesEsperados));
@@ -272,6 +273,7 @@ public class AplicarDeteccionIaDocumentoTests : IAsyncLifetime
         var resultado = await CrearHandler().Handle(new AplicarDeteccionIaDocumentoCommand(revision.Id), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
+        _dbContext.ChangeTracker.Clear();
         var auditoriaActualizada = await _dbContext.AuditoriasExtraccionIa.SingleAsync(a => a.Id == auditoria.Id);
         auditoriaActualizada.DecisionHumana.Should().Be(DecisionHumanaIa.ConfirmadaManual);
         auditoriaActualizada.UsuarioDecisionId.Should().Be(_usuarioId);
@@ -295,6 +297,7 @@ public class AplicarDeteccionIaDocumentoTests : IAsyncLifetime
         var resultado = await CrearHandler().Handle(new AplicarDeteccionIaDocumentoCommand(revision.Id), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
+        _dbContext.ChangeTracker.Clear();
         (await _dbContext.Documentos.SingleAsync(d => d.Id == documento.Id)).FechaVencimiento.Should().Be(vencimientoDetectado);
     }
 

@@ -130,6 +130,18 @@
   <data name="DescartarCambiosConfirmar" xml:space="preserve">
     <value>Descartar cambios</value>
   </data>
+  <data name="CerrarSinEsperarTitulo" xml:space="preserve">
+    <value>¿Cerrar sin esperar?</value>
+  </data>
+  <data name="CerrarSinEsperarMensaje" xml:space="preserve">
+    <value>La operación sigue en curso y puede completarse aunque cierres. Si esta ventana no se cierra, recarga la página. Antes de repetir la operación, comprueba el resultado.</value>
+  </data>
+  <data name="CerrarSinEsperarSeguir" xml:space="preserve">
+    <value>Seguir esperando</value>
+  </data>
+  <data name="CerrarSinEsperarConfirmar" xml:space="preserve">
+    <value>Cerrar sin esperar</value>
+  </data>
   <data name="Proximamente" xml:space="preserve">
     <value>Próximamente</value>
   </data>
@@ -1040,6 +1052,12 @@
   </data>
   <data name="SeccionContratosAccesoDescripcion" xml:space="preserve">
     <value>Fechas y límites</value>
+  </data>
+  <data name="SeccionTrabajadoresValidacion" xml:space="preserve">
+    <value>Trabajadores</value>
+  </data>
+  <data name="SeccionTrabajadoresValidacionDescripcion" xml:space="preserve">
+    <value>Las personas que entran</value>
   </data>
   <data name="SeccionCentrosValidacion" xml:space="preserve">
     <value>Centros</value>

@@ -10,6 +10,7 @@ using CaeManager.Application.Empresas;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Documentos;
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -58,7 +59,26 @@ namespace CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacion;
 public record ObtenerLoteReclamacionQuery(
     Guid? CentroId = null, Guid? ClienteId = null, Guid? TrabajadorId = null, IReadOnlyList<Guid>? TipoDocumentoIds = null,
     bool IncluirPendientesSinFecha = false)
-    : IRequest<IReadOnlyList<LoteReclamacionClienteDto>>;
+    : IRequest<IReadOnlyList<LoteReclamacionClienteDto>>
+{
+    /// <summary>
+    /// Acota el lote a las filas marcadas en un listado; solo resta sobre el alcance. Nula, el lote de siempre. No se combina con los
+    /// demás filtros de entidad. Es propiedad y no parámetro para que quien no la usa no dependa de su tipo.
+    /// </summary>
+    public SeleccionDeReclamacion? Seleccion { get; init; }
+}
+
+public class ObtenerLoteReclamacionQueryValidator : AbstractValidator<ObtenerLoteReclamacionQuery>
+{
+    public ObtenerLoteReclamacionQueryValidator() =>
+        // Con una selección solo se admiten los Tipos y lo pendiente sin fecha: cualquier otro filtro, también uno futuro, se rechaza.
+        RuleFor(q => q.Seleccion)
+            .Must((q, seleccion) => q == new ObtenerLoteReclamacionQuery(
+                TipoDocumentoIds: q.TipoDocumentoIds, IncluirPendientesSinFecha: q.IncluirPendientesSinFecha)
+            { Seleccion = seleccion })
+            .When(q => q.Seleccion is not null)
+            .WithMessage("Una selección de filas no se combina con otro filtro de entidad.");
+}
 
 /// <param name="Destinatarios">
 /// A quién le toca cada cosa según la agenda, con nombre, email y el motivo por
@@ -115,13 +135,16 @@ public class ObtenerLoteReclamacionQueryHandler(
 
         var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
         var hoy = DiaDeNegocio.Hoy();
+        var trabajadores = request.Seleccion?.Acotar(trabajadoresContext.Trabajadores) ?? trabajadoresContext.Trabajadores;
+        var centros = request.Seleccion?.Acotar(centrosContext.Centros) ?? centrosContext.Centros;
+        var clientesEmpresariales = request.Seleccion?.AcotarClientesEmpresariales(empresasContext.Empresas) ?? empresasContext.Empresas;
 
         var filas = await (
             from documento in documentosContext.Documentos.Reclamables(hoy)
             where documento.TrabajadorId != null
             where request.TrabajadorId == null || documento.TrabajadorId == request.TrabajadorId
             where trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(documento.TrabajadorId!.Value)
-            join trabajador in trabajadoresContext.Trabajadores on documento.TrabajadorId!.Value equals trabajador.Id
+            join trabajador in trabajadores on documento.TrabajadorId!.Value equals trabajador.Id
             // Solo Tipos de ámbito Trabajador: la misma regla con la que el envío revalida (TiposDocumentoReclamablesDeTrabajador).
             join tipoDocumento in TiposDocumentoReclamablesDeTrabajador.De(tiposDocumentoContext.TiposDocumento)
                 on documento.TipoDocumentoId equals tipoDocumento.Id
@@ -129,11 +152,11 @@ public class ObtenerLoteReclamacionQueryHandler(
             // que reutilizan el envío a la Empresa empleadora y el «Reclamable» del Mes (AsignacionesReclamables).
             join asignacion in asignacionesReclamables
                 on trabajador.Id equals asignacion.TrabajadorId
-            join centro in centrosContext.Centros on asignacion.CentroId equals centro.Id
+            join centro in centros on asignacion.CentroId equals centro.Id
             where request.CentroId == null || centro.Id == request.CentroId
             where request.ClienteId == null || centro.ClienteId == request.ClienteId
             where request.TipoDocumentoIds == null || request.TipoDocumentoIds.Contains(tipoDocumento.Id)
-            join cliente in empresasContext.Empresas on centro.ClienteId equals cliente.Id
+            join cliente in clientesEmpresariales on centro.ClienteId equals cliente.Id
             select new
             {
                 cliente.Id,
@@ -196,9 +219,11 @@ public class ObtenerLoteReclamacionQueryHandler(
         // Lo que se pide sin vencimiento (falta, «Sin confirmar» sin fecha), solo si el llamador lo pide: un titular que solo
         // tiene eso también entra en el lote. Mismo alcance y mismo reparto por Cliente que lo de arriba.
         var pendientesPorCliente = request.IncluirPendientesSinFecha
-            ? (await pendientesDeReclamacion.ListarParaClientesAsync(
-                request.CentroId, request.ClienteId, request.TrabajadorId is { } trabajadorPedido ? [trabajadorPedido] : null,
-                request.TipoDocumentoIds, cancellationToken))
+            ? (request.Seleccion is { } seleccion
+                ? await pendientesDeReclamacion.ListarDeSeleccionParaClientesAsync(seleccion, request.TipoDocumentoIds, cancellationToken)
+                : await pendientesDeReclamacion.ListarParaClientesAsync(
+                    request.CentroId, request.ClienteId, request.TrabajadorId is { } trabajadorPedido ? [trabajadorPedido] : null,
+                    request.TipoDocumentoIds, cancellationToken))
                 .ToDictionary(p => p.TitularId)
             : new Dictionary<Guid, PendientesDeUnTitular>();
 

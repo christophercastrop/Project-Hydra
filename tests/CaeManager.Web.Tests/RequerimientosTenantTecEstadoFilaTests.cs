@@ -51,6 +51,8 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
     {
         Services.AddSingleton<IRequerimientosTenantTec>(new RequerimientosFijos(filas));
         var cut = Render<Requerimientos>();
+        // La pantalla abre en «Por gestionar»; aquí se mira la fila en cualquier estado, así que se pinta «Todos».
+        cut.FindAll("[role=tab]")[1].Click();
         cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().HaveCount(filas.Length));
         return cut;
     }
@@ -71,6 +73,8 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
 
     private static IElement CeldaEstado(IRenderedComponent<Requerimientos> cut) =>
         cut.Find("tbody tr").QuerySelectorAll("td.col-estado").Should().ContainSingle("cada fila tiene un solo estado").Subject;
+
+    private static IElement CeldaVence(IRenderedComponent<Requerimientos> cut) => cut.Find("tbody tr td[data-celda=vence]");
 
     private static void DebePintar(IElement celda, string rotulo, string? tono)
     {
@@ -108,42 +112,42 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
         var cut = Pantalla(Fila(estado));
 
         DebePintar(CeldaEstado(cut), rotulo, tono);
-        // La fila no trae motivo ni sustituta: bajo el estado solo cabe la línea de vigencia, en cualquier estado.
-        CeldaEstado(cut).QuerySelectorAll(".estado-fila-motivo > *").Should().ContainSingle()
-            .Which.HasAttribute("data-vigencia").Should().BeTrue();
+        // Bajo el estado no hay textos de motivo ni vigencia: la vigencia va con la fecha, en «Vence».
+        CeldaEstado(cut).QuerySelectorAll(".estado-fila-motivo, [data-vigencia]").Should().BeEmpty();
+        CeldaVence(cut).QuerySelectorAll("[data-vigencia]").Should().ContainSingle();
     });
 
     [Theory]
     [InlineData(VigenciaRequerimientoTec.Vigente, "es-ES", "Validado", "Vigente", null)]
-    [InlineData(VigenciaRequerimientoTec.Proximo, "es-ES", "Validado", "Próximo", "advertencia")]
-    [InlineData(VigenciaRequerimientoTec.Urgente, "es-ES", "Validado", "Urgente", "peligro")]
+    [InlineData(VigenciaRequerimientoTec.Proximo, "es-ES", "Validado", "Por vencer", "advertencia")]
+    [InlineData(VigenciaRequerimientoTec.Urgente, "es-ES", "Validado", "Por vencer", "peligro")]
     [InlineData(VigenciaRequerimientoTec.Vencido, "es-ES", "Vencido", "Validado", "peligro")]
     [InlineData(VigenciaRequerimientoTec.VencidoEnTolerancia, "es-ES", "Vencido · en tolerancia", "Validado", "tolerancia")]
     [InlineData(VigenciaRequerimientoTec.SinVigencia, "es-ES", "Validado", "Sin vigencia", "advertencia")]
     [InlineData(VigenciaRequerimientoTec.Vigente, "ca-ES", "Validat", "Vigent", null)]
-    [InlineData(VigenciaRequerimientoTec.Proximo, "ca-ES", "Validat", "Proper", "advertencia")]
-    [InlineData(VigenciaRequerimientoTec.Urgente, "ca-ES", "Validat", "Urgent", "peligro")]
+    [InlineData(VigenciaRequerimientoTec.Proximo, "ca-ES", "Validat", "Per vèncer", "advertencia")]
+    [InlineData(VigenciaRequerimientoTec.Urgente, "ca-ES", "Validat", "Per vèncer", "peligro")]
     [InlineData(VigenciaRequerimientoTec.Vencido, "ca-ES", "Vençut", "Validat", "peligro")]
     [InlineData(VigenciaRequerimientoTec.VencidoEnTolerancia, "ca-ES", "Vençut · en tolerància", "Validat", "tolerancia")]
     [InlineData(VigenciaRequerimientoTec.SinVigencia, "ca-ES", "Validat", "Sense vigència", "advertencia")]
-    public void La_vigencia_va_bajo_el_estado_y_tiñe_el_Validado_que_pide_atencion(
+    public void La_vigencia_va_con_la_fecha_y_tiñe_el_Validado_que_pide_atencion(
         VigenciaRequerimientoTec vigencia, string cultura, string estado, string linea, string? tono) => EnCultura(cultura, () =>
     {
         var cut = Pantalla(Fila(vigencia: vigencia));
 
         DebePintar(CeldaEstado(cut), estado, tono);
-        CeldaEstado(cut).QuerySelector("[data-vigencia]")!.TextContent.Trim().Should().Be(linea);
+        CeldaVence(cut).QuerySelector("[data-vigencia]")!.TextContent.Trim().Should().Be(linea);
     });
 
     [Theory]
-    [InlineData("es-ES", "Vigente · hasta 04/03/2027 · 2 vigencias")]
-    [InlineData("ca-ES", "Vigent · fins al 04/03/2027 · 2 vigències")]
+    [InlineData("es-ES", "Vigente · 2 vigencias")]
+    [InlineData("ca-ES", "Vigent · 2 vigències")]
     public void La_fecha_de_fin_acompaña_a_la_vigencia_y_sale_una_sola_vez(string cultura, string linea) => EnCultura(cultura, () =>
     {
         var cut = Pantalla(Fila(hasta: new DateOnly(2027, 3, 4)));
 
-        CeldaEstado(cut).QuerySelector("[data-vigencia]")!.TextContent.Trim().Should().Be(linea);
-        CeldaEstado(cut).QuerySelectorAll("[data-vigencia]").Should().ContainSingle();
+        CeldaVence(cut).TextContent.Should().Contain("04/03/2027");
+        CeldaVence(cut).QuerySelectorAll("[data-vigencia]").Should().ContainSingle().Which.TextContent.Trim().Should().Be(linea);
     });
 
     [Fact]
@@ -151,7 +155,8 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
     {
         var cut = Pantalla(Fila(EstadoRequerimientoTec.PendienteDeSubir, VigenciaRequerimientoTec.SinVigencia));
 
-        CeldaEstado(cut).QuerySelectorAll(".estado-fila-motivo").Should().BeEmpty();
+        CeldaVence(cut).TextContent.Trim().Should().Be("—");
+        cut.FindAll("tbody [data-vigencia]").Should().BeEmpty();
     }
 
     [Fact]
@@ -160,12 +165,13 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
         var cut = Pantalla(Fila(EstadoRequerimientoTec.PendienteDeSubir, VigenciaRequerimientoTec.Vencido, hasta: new DateOnly(2026, 3, 4)));
 
         DebePintar(CeldaEstado(cut), "Pendiente de subir", "advertencia");
-        CeldaEstado(cut).QuerySelector("[data-vigencia]")!.TextContent.Trim().Should().Be("Vencido · hasta 04/03/2026 · 2 vigencias");
+        CeldaVence(cut).TextContent.Should().Contain("04/03/2026");
+        CeldaVence(cut).QuerySelector("[data-vigencia]")!.TextContent.Trim().Should().Be("Vencido · 2 vigencias");
     }
 
     [Theory]
-    [InlineData("es-ES", "Vigencia: Próximo", "Quitar el filtro de Vigencia")]
-    [InlineData("ca-ES", "Vigència: Proper", "Treu el filtre: Vigència")]
+    [InlineData("es-ES", "Vigencia: Por vencer", "Quitar el filtro de Vigencia")]
+    [InlineData("ca-ES", "Vigència: Per vèncer", "Treu el filtre: Vigència")]
     public void Un_filtro_activo_sale_como_chip_y_su_boton_lo_quita(string cultura, string chip, string quitar) => EnCultura(cultura, () =>
     {
         var cut = Pantalla(Fila(), Fila(vigencia: VigenciaRequerimientoTec.Proximo));
@@ -199,7 +205,7 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
     }
 
     [Fact]
-    public void Pulsar_Subir_no_abre_ademas_el_detalle()
+    public void Pulsar_Gestionar_para_subir_no_abre_ademas_el_detalle()
     {
         var fila = Fila(EstadoRequerimientoTec.PendienteDeSubir, VigenciaRequerimientoTec.SinVigencia) with { Accion = AccionRequerimientoTec.Subir, AdmiteSubida = true };
         var cut = Pantalla(fila);
@@ -209,7 +215,7 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
         cut.Find("tbody .req-accion button").Click();
 
         Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith($"/inbound/requerimientos/{fila.Id}/subir");
-        cut.FindAll("[role=dialog]").Should().BeEmpty("Subir navega a la subida; no abre el detalle");
+        cut.FindAll("[role=dialog]").Should().BeEmpty("Gestionar navega a la subida; no abre el detalle");
     }
 
     [Fact]
@@ -221,25 +227,25 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
 
         var seccion = cut.Find("[role=dialog] .seccion-lectura");
         seccion.QuerySelectorAll(".estado-fila").Should().ContainSingle();
-        seccion.TextContent.Should().Contain("Validado").And.Contain("Próximo · hasta 04/03/2027")
+        seccion.TextContent.Should().Contain("Validado").And.Contain("Por vencer · hasta 04/03/2027")
             .And.Contain(Cliente).And.Contain("Luis Gómez Ara").And.Contain("Planta Zaragoza Norte");
     }
 
     [Theory]
-    [InlineData(EstadoRequerimientoTec.Rechazado, "es-ES", "Motivo: Documento ilegible")]
-    [InlineData(EstadoRequerimientoTec.Incompleto, "es-ES", "Motivo: Documento ilegible")]
-    [InlineData(EstadoRequerimientoTec.Rechazado, "ca-ES", "Motiu: Documento ilegible")]
-    [InlineData(EstadoRequerimientoTec.Incompleto, "ca-ES", "Motiu: Documento ilegible")]
-    public void El_motivo_de_rechazo_va_bajo_el_estado_y_no_se_repite_en_otra_columna(
+    [InlineData(EstadoRequerimientoTec.Rechazado, "es-ES", "Documento ilegible")]
+    [InlineData(EstadoRequerimientoTec.Incompleto, "es-ES", "Documento ilegible")]
+    [InlineData(EstadoRequerimientoTec.Rechazado, "ca-ES", "Documento ilegible")]
+    [InlineData(EstadoRequerimientoTec.Incompleto, "ca-ES", "Documento ilegible")]
+    public void El_motivo_de_rechazo_no_va_en_la_fila_y_se_lee_en_la_ficha(
         EstadoRequerimientoTec estado, string cultura, string motivo) => EnCultura(cultura, () =>
-    {
-        var cut = Pantalla(Fila(estado, motivo: "Documento ilegible"));
+        {
+            var cut = Pantalla(Fila(estado, motivo: motivo));
 
-        CeldaEstado(cut).QuerySelector(".estado-fila-motivo .req-motivo")!.TextContent.Should().Be(motivo);
-        cut.FindAll(".req-motivo").Should().ContainSingle();
-        cut.Find("tbody tr").QuerySelectorAll("td")[0].TextContent.Should().NotContain("Documento ilegible");
-    });
-
+            cut.Find("tbody").TextContent.Should().NotContain(motivo);
+            cut.FindAll("tbody .req-motivo").Should().BeEmpty();
+            cut.Find("tbody .req-nombre").Click();
+            cut.Find("[role=dialog]").TextContent.Should().Contain(motivo);
+        });
     [Fact]
     public void Un_estado_que_no_es_de_devolucion_no_enseña_el_motivo_que_traiga_la_fila()
     {
@@ -250,20 +256,18 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
     }
 
     [Theory]
-    [InlineData("es-ES", "Estado del otro documento · Rechazado", "Motivo: Falta la firma.")]
-    [InlineData("ca-ES", "Estat de l’altre document · Rebutjat", "Motiu: Falta la firma.")]
-    public void El_otro_documento_y_su_motivo_van_en_el_motivo_del_estado_una_sola_vez(
-        string cultura, string rotulo, string motivo) => EnCultura(cultura, () =>
-    {
-        var cut = Pantalla(Fila(sustituta: new SustitutaTec(EstadoRequerimientoTec.Rechazado, Motivo: "Falta la firma.")));
+    [InlineData("es-ES", "Estado del otro documento · Rechazado")]
+    [InlineData("ca-ES", "Estat de l’altre document · Rebutjat")]
+    public void El_estado_del_otro_documento_va_una_sola_vez_y_su_motivo_en_la_ficha(
+        string cultura, string rotulo) => EnCultura(cultura, () =>
+        {
+            var cut = Pantalla(Fila(sustituta: new SustitutaTec(EstadoRequerimientoTec.Rechazado, Motivo: "Falta la firma.")));
 
-        var sublinea = CeldaEstado(cut).QuerySelector(".estado-fila-motivo")!;
-        sublinea.QuerySelector("[data-sustituta]")!.TextContent.Should().Be(rotulo);
-        sublinea.QuerySelector(".req-motivo")!.TextContent.Should().Be(motivo);
-        cut.FindAll("tbody [data-sustituta]").Should().ContainSingle();
-        cut.FindAll("tbody .req-motivo").Should().ContainSingle();
-    });
-
+            CeldaEstado(cut).QuerySelectorAll("[data-sustituta]").Should().ContainSingle().Which.TextContent.Should().Be(rotulo);
+            cut.Find("tbody").TextContent.Should().NotContain("Falta la firma.");
+            cut.Find("tbody .req-nombre").Click();
+            cut.Find("[role=dialog]").TextContent.Should().Contain("Falta la firma.");
+        });
     [Theory]
     [InlineData(EstadoRequerimientoTec.Rechazado)]
     [InlineData(EstadoRequerimientoTec.Incompleto)]
@@ -294,12 +298,14 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
     }
 
     [Fact]
-    public void Un_Validado_al_que_le_falta_el_tipo_para_sustituirlo_no_se_pinta_como_correcto_y_lo_dice()
+    public void Un_Validado_al_que_le_falta_el_tipo_para_sustituirlo_no_se_pinta_como_correcto_y_lo_dice_la_ficha()
     {
         var cut = Pantalla(Fila(problema: ProblemaTipoPropioTec.Falta));
 
         DebePintar(CeldaEstado(cut), "Validado", "exito");
-        CeldaEstado(cut).QuerySelector("[data-problema-tipo]")!.TextContent.Should().Contain("Aptitud médica");
+        cut.FindAll("tbody [data-problema-tipo]").Should().BeEmpty();
+        cut.Find("tbody .req-nombre").Click();
+        cut.Find("[role=dialog] [data-problema-tipo]").TextContent.Should().Contain("Aptitud médica");
     }
 
     [Fact]
@@ -316,6 +322,8 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
         cut.FindAll("tbody td[data-celda=estado] [data-pieza]").Select(p => p.TextContent.Trim()).Should().Equal("Validado");
         var primera = cut.Find("tbody tr").QuerySelectorAll("td")[0].TextContent;
         primera.Should().Contain("Cubre 2 niveles: Legal, Riesgo").And.Contain("Falta: Firma del Trabajador");
-        CeldaEstado(cut).QuerySelectorAll("[data-otro-vigente]").Should().ContainSingle();
+        cut.FindAll("tbody [data-otro-vigente]").Should().BeEmpty();
+        cut.Find("tbody .req-nombre").Click();
+        cut.FindAll("[role=dialog] [data-otro-vigente]").Should().ContainSingle();
     }
 }

@@ -114,33 +114,44 @@ public class ObtenerTarifasOperadorCaeQueryHandler(ICurrentUserService usuario, 
 }
 
 /// <summary>
-/// Fija la tarifa del Operador CAE de quien pide para un Tenant beneficiario y un concepto: añade una versión
-/// vigente desde ahora (ver <see cref="TarifaOperadorCae"/>). Desactivar el cobro es una versión con
-/// <paramref name="Activa"/> en falso; las unidades se siguen mostrando.
+/// Lo que se fija para un concepto. Desactivar el cobro es una versión con <paramref name="Activa"/> en falso; las
+/// unidades se siguen mostrando.
+/// </summary>
+public record ConceptoDeTarifaOperadorCae(ConceptoTarifaOperadorCae Concepto, decimal PrecioUnitario, bool Activa);
+
+/// <summary>
+/// Fija las tarifas del Operador CAE de quien pide para un Tenant beneficiario: añade una versión vigente desde ahora
+/// por cada concepto de <paramref name="Conceptos"/> (ver <see cref="TarifaOperadorCae"/>), todas en la misma moneda y
+/// con el mismo instante. Se guardan todas o ninguna.
 /// </summary>
 [AreaDelEncargo("Dashboard")]
-public record FijarTarifaOperadorCaeCommand(
-    Guid PropietarioTenantId, ConceptoTarifaOperadorCae Concepto, decimal PrecioUnitario, string MonedaIso, bool Activa) : ICommand;
+public record FijarTarifasOperadorCaeCommand(
+    Guid PropietarioTenantId, string MonedaIso, IReadOnlyList<ConceptoDeTarifaOperadorCae> Conceptos) : ICommand;
 
-public class FijarTarifaOperadorCaeCommandValidator : AbstractValidator<FijarTarifaOperadorCaeCommand>
+public class FijarTarifasOperadorCaeCommandValidator : AbstractValidator<FijarTarifasOperadorCaeCommand>
 {
-    public FijarTarifaOperadorCaeCommandValidator()
+    public FijarTarifasOperadorCaeCommandValidator()
     {
         RuleFor(c => c.PropietarioTenantId).NotEmpty();
-        RuleFor(c => c.Concepto).IsInEnum();
-        RuleFor(c => c.PrecioUnitario).InclusiveBetween(0m, 999_999.99m)
-            .Must(p => decimal.Round(p, 2) == p).WithMessage("El precio lleva como mucho dos decimales.");
+        RuleFor(c => c.Conceptos).NotEmpty().WithMessage("Indica al menos un concepto.")
+            .Must(cs => cs is null || cs.Select(c => c.Concepto).Distinct().Count() == cs.Count).WithMessage("Cada concepto se fija una sola vez.");
+        RuleForEach(c => c.Conceptos).ChildRules(concepto =>
+        {
+            concepto.RuleFor(c => c.Concepto).IsInEnum();
+            concepto.RuleFor(c => c.PrecioUnitario).InclusiveBetween(0m, 999_999.99m)
+                .Must(p => decimal.Round(p, 2) == p).WithMessage("El precio lleva como mucho dos decimales.");
+        });
         RuleFor(c => c.MonedaIso).NotEmpty().Must(m => m.Trim().Length == TarifaOperadorCae.LongitudMonedaIso)
             .WithMessage("La moneda debe ser un código ISO de 3 caracteres (p. ej. EUR).");
     }
 }
 
-public class FijarTarifaOperadorCaeCommandHandler(
+public class FijarTarifasOperadorCaeCommandHandler(
     ICurrentUserService usuario, ITarifasOperadorCaeContext contexto, IOperacionesQueryContext operaciones,
     IUnitOfWork unidad, TimeProvider reloj, IOutboundCerradoTenantTec outboundCerrado)
-    : IRequestHandler<FijarTarifaOperadorCaeCommand, Result>
+    : IRequestHandler<FijarTarifasOperadorCaeCommand, Result>
 {
-    public async Task<Result> Handle(FijarTarifaOperadorCaeCommand request, CancellationToken cancellationToken)
+    public async Task<Result> Handle(FijarTarifasOperadorCaeCommand request, CancellationToken cancellationToken)
     {
         if (await AutorizacionTarifasOperadorCae.OperadorQueGestionaAsync(usuario) is not { } operador)
             return Result.Fallo(AutorizacionTarifasOperadorCae.SinPermiso);
@@ -158,8 +169,13 @@ public class FijarTarifaOperadorCaeCommandHandler(
         if (!await AutorizacionTarifasOperadorCae.GestionaAsync(operaciones, operador, request.PropietarioTenantId, ahora, cancellationToken))
             return Result.Fallo(AutorizacionTarifasOperadorCae.EmpresaNoGestionada);
 
-        contexto.Agregar(TarifaOperadorCae.Registrar(
-            request.PropietarioTenantId, request.Concepto, request.PrecioUnitario, request.MonedaIso, request.Activa, usuarioId, ahora));
+        // Todas las versiones se construyen antes de añadir la primera, y un único guardado las escribe juntas.
+        var versiones = request.Conceptos
+            .Select(c => TarifaOperadorCae.Registrar(
+                request.PropietarioTenantId, c.Concepto, c.PrecioUnitario, request.MonedaIso, c.Activa, usuarioId, ahora))
+            .ToList();
+        foreach (var version in versiones)
+            contexto.Agregar(version);
         await unidad.SaveChangesAsync(cancellationToken);
         return Result.Exito();
     }

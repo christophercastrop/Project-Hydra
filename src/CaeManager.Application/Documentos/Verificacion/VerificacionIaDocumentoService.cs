@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Cumplimiento;
 using CaeManager.Application.Documentos;
+using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.TiposDocumento;
@@ -167,6 +168,11 @@ public class VerificacionIaDocumentoService(
 
         if (resultadoExtraccion.EsFallido)
         {
+            // Sin texto en ninguna página, otro intento pagaría el mismo OCR para nada: tipo propio, sin
+            // reintentos (ver SeguimientoReintentosAnalisisIa).
+            if (resultadoExtraccion.Error.Codigo == DocumentAIRouterService.CodigoDocumentoSinTexto)
+                throw new DocumentoSinTextoException($"La verificación IA no encontró texto en el Documento {documentoId}.");
+
             // Mismo criterio que el catch de arriba: un Result fallido del
             // proveedor de IA (proveedor caído, sin API key, respuesta
             // inválida...) no es "nada que revisar" — es un fallo real de la

@@ -53,6 +53,7 @@ public class LectoresInboundGuardadosTests
         (typeof(LectorPerfilesInboundEnBase), "CaeManager.Infrastructure/Inbound/Autorizacion/LectorPerfilesInboundEnBase.cs"),
         (typeof(LectorDocumentosInboundEnBase), "CaeManager.Infrastructure/Inbound/Autorizacion/LectorDocumentosInboundEnBase.cs"),
         (typeof(LectorAsignacionesContratoTceEnBase), "CaeManager.Infrastructure/Inbound/Autorizacion/LectorAsignacionesContratoTceEnBase.cs"),
+        (typeof(LectorTrabajadoresContratistasEnBase), "CaeManager.Infrastructure/Inbound/Autorizacion/LectorTrabajadoresContratistasEnBase.cs"),
     ];
 
     private static readonly (Type Tipo, string Ruta)[] AdaptadoresAcotados =
@@ -113,6 +114,7 @@ public class LectoresInboundGuardadosTests
     [InlineData(typeof(LectorPerfilesInboundEnBase), new[] { "PerfilesDelContratoAsync" })]
     [InlineData(typeof(LectorDocumentosInboundEnBase), new[] { "DocumentosAutorizadosAsync", "ArchivoAutorizadoAsync", "AperturaSombraAsync" })]
     [InlineData(typeof(LectorAsignacionesContratoTceEnBase), new[] { "AsignacionesDelContratoAsync" })]
+    [InlineData(typeof(LectorTrabajadoresContratistasEnBase), new[] { "TrabajadoresDelContratoAsync" })]
     [InlineData(typeof(CotejoCifInboundEnBase), new[] { nameof(CotejoCifInboundEnBase.CotejarAsync) })]
     [InlineData(typeof(VinculoContratoPorCifEnBase), new[] { nameof(VinculoContratoPorCifEnBase.VincularAsync), "AuditarAsync" })]
     [InlineData(typeof(RegistroLecturaSesionPrivilegiada), new[] { nameof(RegistroLecturaSesionPrivilegiada.RegistrarAsync) })]
@@ -479,11 +481,7 @@ public class LectoresInboundGuardadosTests
 
     // El escaneo no ve una llamada por reflexión si el nombre se arma en tiempo de ejecución.
     private static List<int> UsosDeFromExpression(string texto, bool razor) =>
-        texto.Contains("FromExpression", StringComparison.Ordinal)
-            || texto.Contains(@"\u", StringComparison.Ordinal)
-            || texto.Contains(@"\U", StringComparison.Ordinal)
-            ? Menciones(texto, "FromExpression", razor, esRegistro: false)
-            : [];
+        Menciones(texto, "FromExpression", razor, esRegistro: false);
 
     [Fact]
     public void Nadie_en_src_nombra_las_clases_concretas_fuera_de_su_registro()
@@ -503,9 +501,10 @@ public class LectoresInboundGuardadosTests
         {
             var relativa = Path.GetRelativePath(src, fichero).Replace('\\', '/');
             var texto = File.ReadAllText(fichero);
+            var razor = fichero.EndsWith(".razor", StringComparison.Ordinal);
             foreach (var (tipo, ruta) in AdaptadoresAcotados.Where(l => relativa != l.Ruta))
             {
-                foreach (var linea in Menciones(texto, tipo.Name, razor: fichero.EndsWith(".razor", StringComparison.Ordinal), relativa == RegistroDi))
+                foreach (var linea in Menciones(texto, tipo.Name, razor, relativa == RegistroDi))
                 {
                     if (linea > 0)
                         infractoras.Add($"{relativa}:{linea} {tipo.Name}");
@@ -574,11 +573,14 @@ public class LectoresInboundGuardadosTests
         if (razor)
             return LimpiadorDeComentarios.Quitar(texto, razor: true).Contains(nombre, StringComparison.Ordinal) ? [1] : [];
 
+        if (!PrefiltroDeFuentes.PuedeNombrar(texto, nombre))
+            return [];
+
         // Debug, Release y sin símbolos, como SinTransaccionesFueraDeEfTests.Cadenas: un new bajo #if !DEBUG solo existe en
         // Release, y el IL que ven los tests es el de Debug. Cada token cuenta una vez.
         var lineas = new List<int>();
         var vistos = new HashSet<int>();
-        var tokens = SinTransaccionesFueraDeEfTests.Configuraciones.Select(c => c.Opciones).Append(CSharpParseOptions.Default)
+        var tokens = SinTransaccionesFueraDeEfTests.OpcionesQueCambianElArbol(texto)
             .SelectMany(o => CSharpSyntaxTree.ParseText(texto, o).GetRoot().DescendantTokens());
         foreach (var token in tokens)
         {

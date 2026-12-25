@@ -37,7 +37,7 @@ namespace CaeManager.IntegrationTests.Plataforma;
 public class PlataformaAjustaSegundoFactorTenantBajoRuntimeTests : IAsyncLifetime
 {
     private const string Motivo = "Petición del Tenant, ticket SOP-2048";
-    private const int MinutosDeA = 45;
+    private const int MinutosDeA = 20;
 
     private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Guid _tenantPlataforma = Guid.NewGuid();

@@ -344,6 +344,39 @@ public class SubirDocumentoRequerimientoTecCommandTests
             .Which.TipoDocumentoId.Should().Be(_formacion.Id);
     }
 
+    [Theory]
+    [InlineData(-13, false)]
+    [InlineData(-11, true)]
+    public async Task Con_vencimiento_automatico_una_emision_que_ya_habria_vencido_no_sustituye_al_que_espera(int meses, bool admitida)
+    {
+        var automatico = new TipoDocumento(_formacion.Nombre, 12, true, 1, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        _tipos.ListaTiposDocumento.Remove(_formacion);
+        _tipos.ListaTiposDocumento.Add(automatico);
+        var requisito = Requisito(_formacion.Nombre);
+        Asignar(_asignado);
+        var esperando = Documento.DeTrabajador(_asignado.Id, automatico.Id, _hoy.AddDays(-10),
+            VigenciaDocumento.VenceEl(_hoy.AddMonths(11)));
+        _documentos.ListaDocumentos.Add(esperando);
+        var (handler, mediador, _) = Montar();
+        var subida = await ComoLaPantallaAsync(mediador,
+            Subida(requisito, _asignado.Id) with { FechaEmision = _hoy.AddMonths(meses), FechaVencimiento = null });
+
+        var resultado = await handler.Handle(subida, CancellationToken.None);
+
+        if (admitida)
+        {
+            resultado.EsExitoso.Should().BeTrue();
+            mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<RenovarDocumentoCommand>()
+                .Which.Id.Should().Be(esperando.Id);
+        }
+        else
+        {
+            resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.EmisionDaDocumentoVencido);
+            mediador.Enviados.Should().BeEmpty();
+        }
+    }
+
     [Fact]
     public async Task Un_tipo_que_solo_pide_otro_contrato_de_acceso_se_rechaza_sin_escribir()
     {
@@ -2118,6 +2151,42 @@ public class SubirDocumentoRequerimientoTecCommandTests
         resultado.EsExitoso.Should().BeTrue();
         mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>()
             .Which.TipoDocumentoId.Should().Be(aptitud.Id);
+    }
+
+    /// <summary>
+    /// La aceptación de un certificado de aptitud no llega a la Empresa contratista (la calla la función de veredictos): su fila
+    /// no distingue el validado del que espera. Aquí se recorre el que aún no está validado.
+    /// </summary>
+    [Fact]
+    public async Task Sustituir_un_certificado_de_aptitud_a_la_espera_deja_uno_solo_vigente_y_la_fila_sigue_igual()
+    {
+        var requisito = Requisito("Certificado de aptitud médica");
+        Asignar(_asignado);
+        var aptitud = new TipoDocumento("Certificado de aptitud médica", null, false, 5, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
+        aptitud.EstablecerSoloConclusionAptitud(true);
+        _tipos.ListaTiposDocumento.Add(aptitud);
+        var original = Documento.DeTrabajador(_asignado.Id, aptitud.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(12)));
+        _documentos.ListaDocumentos.Add(original);
+        var (handler, mediador, _) = Montar();
+        var (renovar, repositorio) = RenovacionReal(original);
+        mediador.AlRenovar = renovar.Handle;
+        var antes = (await mediador.Send(Abrir)).Should().ContainSingle().Subject;
+        antes.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeValidar, "control");
+        antes.OriginalParaCotejo!.DocumentoId.Should().Be(original.Id);
+
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        original.EstaSustituido.Should().BeTrue();
+        var nuevo = repositorio.Documentos.Where(d => !d.EstaSustituido).Should().ContainSingle().Subject;
+        nuevo.Id.Should().NotBe(original.Id);
+        _documentos.ListaDocumentos.Clear();
+        _documentos.ListaDocumentos.AddRange(repositorio.Documentos);
+        var despues = (await mediador.Send(Abrir)).Should().ContainSingle().Subject;
+        (despues.Estado, despues.AdmiteSubida, despues.DocumentosVigentes, despues.Veredicto)
+            .Should().Be((antes.Estado, antes.AdmiteSubida, antes.DocumentosVigentes, antes.Veredicto));
+        despues.OriginalParaCotejo!.DocumentoId.Should().Be(nuevo.Id);
     }
 
     [Fact]

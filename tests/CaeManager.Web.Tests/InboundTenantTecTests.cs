@@ -237,15 +237,18 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.FindAll("[data-accion=firmar-informacion-centro]").Should().ContainSingle();
     }
 
+    private static Task VerTodosAsync(IRenderedComponent<Requerimientos> cut) =>
+        cut.FindAll("[role=tab]")[1].ClickAsync(new MouseEventArgs());
+
     private static async Task SeleccionarLogisticaAsync(IRenderedComponent<Requerimientos> cut)
     {
-        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Frío Industrial Cierzo S.L.");
-        await cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Logística Delta Sur")).ClickAsync(new MouseEventArgs());
-        cut.Find("[role=tab][aria-selected=true]").TextContent.Should().Contain("Logística Delta Sur S.A.");
+        await VerTodosAsync(cut);
+        var filtro = cut.FindComponents<CampoSelectAvanzado>().Select(c => c.Instance).Single(c => c.EtiquetaAccesible == "Cliente");
+        await cut.InvokeAsync(() => filtro.ValorChanged.InvokeAsync("Logística Delta Sur S.A."));
     }
 
     [Fact]
-    public async Task Requerimientos_pinta_pestañas_por_Cliente_empresarial_franja_de_estados_y_las_acciones_de_cada_fila()
+    public async Task Requerimientos_pinta_la_lista_unica_con_filtro_de_Cliente_franja_de_estados_y_Gestionar_en_cada_fila()
     {
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
@@ -256,24 +259,24 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.FindAll(".cabecera-pagina-kicker").Should().BeEmpty("el grupo del menú ya está en las migas: Outbound tampoco pone antetítulo");
         var pestañas = cut.FindAll("[role=tab]").Select(t => t.TextContent).ToList();
         pestañas.Should().HaveCount(2);
-        pestañas.Should().Contain(t => t.Contains("Logística Delta Sur S.A.") && t.Contains("2"));
-        pestañas.Should().Contain(t => t.Contains("Frío Industrial Cierzo S.L."));
+        pestañas[0].Should().Contain("Por gestionar").And.Contain("2");
+        pestañas[1].Should().Contain("Todos").And.Contain("4");
+        cut.FindAll("tbody tr").Should().HaveCount(2);
         await SeleccionarLogisticaAsync(cut);
-
         var franja = cut.Find(".franja-estado").TextContent;
         foreach (var estado in new[] { "Rechazado", "Pendiente de subir", "Incompleto", "Pendiente de validar", "Validado" })
         {
             franja.Should().Contain(estado);
         }
 
-        cut.FindAll("th").Select(t => t.TextContent.Trim()).Should().Contain(["Requerimiento", "Empresa", "Entidad", "Centro", "Estado"]).And.NotContain("Vigencia", "cada fila tiene un solo estado");
+        cut.FindAll("th").Select(t => t.TextContent.Trim()).Should().Equal(
+            "Documento", "De quién es", "Cliente y Centro", "Vence", "Estado", "Acción");
         var filas = cut.FindAll("tbody tr");
         filas.Should().HaveCount(3);
         filas.Single(f => f.TextContent.Contains("Aptitud médica")).TextContent.Should().Contain("Cubre 2 niveles: Legal, Riesgo");
-        filas.Single(f => f.TextContent.Contains("Formación en altura")).TextContent.Should().Contain("Motivo: Documento ilegible");
-        filas.Count(f => f.QuerySelectorAll("button").Any(b => b.TextContent.Trim() == "Subir documento")).Should().Be(2);
-        filas.Single(f => f.TextContent.Contains("Alta en la Seguridad Social")).QuerySelectorAll("button")
-            .Should().NotContain(b => b.TextContent.Trim() == "Subir documento");
+        filas.Single(f => f.TextContent.Contains("Formación en altura")).TextContent.Should().NotContain("Documento ilegible",
+            "el motivo se lee en la ficha y en el panel de subida");
+        filas.Should().OnlyContain(f => f.QuerySelectorAll(".req-accion button").Single().TextContent.Trim() == "Gestionar");
     }
 
     [Fact]
@@ -289,6 +292,7 @@ public sealed class InboundTenantTecTests : BunitContext
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, [guardado, Datos()[1]]));
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
         var cut = Render<Requerimientos>();
+        cut.FindAll("[role=tab]")[1].Click();
 
         cut.Find("[data-estado=Guardado]").Click();
         cut.FindAll("tbody tr").Should().ContainSingle().Which.TextContent.Should().Contain("Guardado");
@@ -298,7 +302,7 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public async Task Al_recargar_sin_documentos_guardados_se_quita_solo_el_filtro_Guardado()
+    public async Task Al_recargar_sin_documentos_guardados_el_filtro_Guardado_sigue_puesto()
     {
         var datos = Datos();
         var guardado = datos[2] with { Estado = EstadoRequerimientoTec.Guardado, Entrega = EstadoEntregaTec.SinEntrega, HayDocumento = true };
@@ -306,6 +310,7 @@ public sealed class InboundTenantTecTests : BunitContext
         Services.AddScoped<IRequerimientosTenantTec>(_ => lista);
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)));
         var cut = Render<Requerimientos>();
+        await VerTodosAsync(cut);
         cut.Find("[data-estado=Guardado]").Click();
         cut.Find("[data-estado=PendienteDeSubir]").Click();
         cut.FindAll("tbody tr").Should().HaveCount(2);
@@ -323,8 +328,9 @@ public sealed class InboundTenantTecTests : BunitContext
         await BotonDelDialogo(cut, "Continuar").ClickAsync(new MouseEventArgs());
         cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
 
-        cut.FindAll("[data-estado=Guardado]").Should().BeEmpty();
+        cut.Find("[data-estado=Guardado]").GetAttribute("aria-pressed").Should().Be("true");
         cut.Find("[data-estado=PendienteDeSubir]").GetAttribute("aria-pressed").Should().Be("true");
+        cut.Find("[data-estado=Guardado]").Click();
         cut.Find("[data-estado=PendienteDeSubir]").Click();
         cut.FindAll("tbody tr").Should().HaveCount(3);
     }
@@ -427,6 +433,7 @@ public sealed class InboundTenantTecTests : BunitContext
         BotonDelDialogo(cut, "Mover después").Click();
         cut.FindAll(".sub-archivos li > span")
             .Select(e => e.TextContent).Should().Equal("dos.pdf", "uno.pdf");
+        ConfirmarMismoDocumento(cut);
 
         BotonDelDialogo(cut, "Subir documento").Click();
 
@@ -517,8 +524,49 @@ public sealed class InboundTenantTecTests : BunitContext
         subida.Recibida!.Archivos.Should().ContainSingle().Which.NombreArchivo.Should().Be("primero.pdf");
     }
 
+    [Fact]
+    public async Task Un_rechazo_por_la_fecha_de_emision_se_pinta_junto_a_ella_y_se_va_al_cambiarla()
+    {
+        var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: "Ya estaría vencido.", EnFechaEmision: true));
+        var cut = PrepararSubida(subida, new RequerimientosDoble(true, Datos()));
+
+        await BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
+
+        cut.Find(".sub-campos .campo-mensaje-error").TextContent.Should().Be("Ya estaría vencido.");
+        cut.FindAll(".sub-campos input")[0].GetAttribute("aria-invalid").Should().Be("true");
+        BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeTrue("con la misma fecha volvería a rechazarse");
+
+        EscribirEmision(cut, "2024-02-02");
+
+        cut.FindAll(".sub-campos .campo-mensaje-error").Should().BeEmpty();
+        BotonDelDialogo(cut, "Subir documento").HasAttribute("disabled").Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Si este tipo de documento calcula el vencimiento a partir de la emisión, se aplica la fecha que llegue antes: la calculada o la que escribas aquí.")]
+    [InlineData("ca-ES", "Si aquest tipus de document calcula el venciment a partir de l’emissió, s’aplica la data que arribi abans: la calculada o la que escriguis aquí.")]
+    public void La_ayuda_del_vencimiento_dice_que_vale_la_fecha_que_llegue_antes(string cultura, string ayuda)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+        try
+        {
+            var cut = PrepararSubida(new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)),
+                new RequerimientosDoble(true, Datos()));
+
+            cut.Find("[data-ayuda-vencimiento]").TextContent.Trim().Should().Be(ayuda);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
     private static void EscribirEmision(IRenderedComponent<IComponent> cut, string fecha = "2024-01-02") =>
         cut.FindAll(".sub-campos input")[0].Input(fecha);
+
+    // Con varios archivos hay que confirmar que son páginas de un mismo documento.
+    private static void ConfirmarMismoDocumento(IRenderedComponent<IComponent> cut) => cut.Find("#sub-mismo-documento").Change(true);
 
     private IRenderedComponent<Requerimientos> PrepararSubida(SubidaDoble subida, RequerimientosDoble lista)
     {
@@ -530,6 +578,7 @@ public sealed class InboundTenantTecTests : BunitContext
             InputFileContent.CreateFromText("%PDF", "dos.pdf"));
         cut.FindAll(".sub-campos input")[0].Input("2024-01-02");
         cut.FindAll(".sub-campos input")[1].Input("2099-01-02");
+        ConfirmarMismoDocumento(cut);
         cut.Find(".sub-comentarios textarea").Input("Dos páginas");
         return cut;
     }
@@ -753,6 +802,7 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"),
             InputFileContent.CreateFromText("%PDF", "dos.pdf"));
         EscribirEmision(cut);
+        ConfirmarMismoDocumento(cut);
 
         var guardar = cut.FindComponent<SubirDocumento>().FindComponent<DrawerFormulario>().Instance.OnGuardar;
         var envio = BotonDelDialogo(cut, "Subir documento").ClickAsync(new MouseEventArgs());
@@ -1349,11 +1399,16 @@ public sealed class InboundTenantTecTests : BunitContext
         Services.AddScoped<IRequerimientosTenantTec>(_ => lista);
         Services.AddScoped<ISubidaDocumentoTenantTec>(_ => new SubidaDoble(true,
             new RespuestaSubidaTec(ResultadoSubidaTec.Subido, siguiente.Id, siguiente.Nombre)));
+        // Antes de la recarga la pantalla no ofrece subir la siguiente: su «Gestionar» abre la ficha, sin «Subir documento».
+        var antes = Render<Requerimientos>();
+        antes.Find($"tr[data-requerimiento='{siguiente.Id}'] .req-accion button").Click();
+        antes.Find("[role=dialog]").QuerySelectorAll("button").Select(b => b.TextContent.Trim())
+            .Should().Contain("Cerrar").And.NotContain("Subir documento");
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, actual.Id));
-        cut.FindAll($"tr[data-requerimiento='{siguiente.Id}'] .req-accion button").Should().BeEmpty();
         cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"),
             InputFileContent.CreateFromText("%PDF", "segunda.pdf"));
         EscribirEmision(cut);
+        ConfirmarMismoDocumento(cut);
 
         lista.Datos =
         [
@@ -1627,7 +1682,8 @@ public sealed class InboundTenantTecTests : BunitContext
         try
         {
             cut.WaitForAssertion(() => doble.Revocados.Should().Equal(OtroClienteEmpresarialId));
-            cut.Find("[role=dialog] .modal-cerrar").Click();
+            // La X no cierra durante el envío (salvo que tarde); si el cierre llega, la página debe responder igual.
+            await cut.InvokeAsync(() => cut.FindComponents<Modal>().Single(m => m.Instance.Visible).Instance.VisibleChanged.InvokeAsync(false));
             cut.FindAll("[role=dialog]").Should().BeEmpty();
             cut.Find(otraFila).Click();
             cut.FindAll("[role=dialog]").Should().BeEmpty();

@@ -15,7 +15,7 @@ namespace CaeManager.IntegrationTests.Migraciones;
 /// </summary>
 public class EsquemaFinalTrasCompactacionTests : IAsyncLifetime
 {
-    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionDeClon();
 
     public async Task InitializeAsync() => await BaseDatosPostgresDePruebas.MigrarAsync(_cadena);
 

@@ -38,7 +38,7 @@ public class RetiraRepartoPorClienteDeLasCarterasTests : IAsyncLifetime
     private const string Restriccion = "CK_AsignacionesCartera_TenantEnteroSalvoCerrada";
     private const string IndiceRetirado = "IX_AsignacionesCartera_ResponsableRelacionVigente";
 
-    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionDeClonQueSeDeshace();
     private readonly Tenant _tenant = new("Tenant de la contracción");
 
     private string MigracionAnterior

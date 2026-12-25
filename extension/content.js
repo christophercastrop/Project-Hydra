@@ -169,30 +169,30 @@ const ESTILOS_PANEL = `
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   }
   .panel {
-    background: #fff; color: #15191b;
+    background: #fff; color: #161e27;
     width: min(520px, calc(100vw - 32px));
     max-height: min(600px, calc(100vh - 64px));
     border-radius: 10px; box-shadow: 0 12px 40px rgba(0,0,0,.3);
     display: flex; flex-direction: column; overflow: hidden;
   }
-  header { padding: 16px 18px 12px; border-bottom: 1px solid #e3e2dc; }
+  header { padding: 16px 18px 12px; border-bottom: 1px solid #cfd8e3; }
   h2 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
-  .sub { margin: 0; font-size: 12.5px; color: #5a6163; }
+  .sub { margin: 0; font-size: 12.5px; color: #46566c; }
   .cuerpo { overflow-y: auto; padding: 8px 0; flex: 1; }
   .grupo { padding: 8px 18px 4px; font-size: 11px; letter-spacing: .08em;
-           text-transform: uppercase; color: #5a6163; }
+           text-transform: uppercase; color: #46566c; }
   .fila { display: flex; align-items: center; gap: 12px; padding: 8px 18px; }
   .fila span { flex: 1; font-size: 13.5px; }
   button {
     font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 6px;
-    border: 1px solid #c9c8c0; background: #fff; color: #15191b; cursor: pointer;
+    border: 1px solid #bcc7d4; background: #fff; color: #161e27; cursor: pointer;
   }
-  button.principal { background: #1d5b57; border-color: #1d5b57; color: #fff; }
+  button.principal { background: #235bc2; border-color: #235bc2; color: #fff; }
   button:disabled { opacity: .55; cursor: default; }
-  footer { padding: 12px 18px; border-top: 1px solid #e3e2dc;
+  footer { padding: 12px 18px; border-top: 1px solid #cfd8e3;
            display: flex; gap: 10px; justify-content: space-between; }
-  .aviso { padding: 12px 18px; font-size: 13px; color: #8a4718; }
-  .vacio { padding: 16px 18px; font-size: 13px; color: #5a6163; }
+  .aviso { padding: 12px 18px; font-size: 13px; color: #b45309; }
+  .vacio { padding: 16px 18px; font-size: 13px; color: #46566c; }
 `;
 
 function cerrarPanel() {
@@ -560,21 +560,21 @@ const ESTILOS_BARRA = `
   :host { all: initial; }
   .barra {
     position: fixed; right: 16px; bottom: 16px; z-index: 2147483647;
-    width: min(420px, calc(100vw - 32px)); background: #fff; color: #15191b;
-    border: 1px solid #e3e2dc; border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.18);
+    width: min(420px, calc(100vw - 32px)); background: #fff; color: #161e27;
+    border: 1px solid #cfd8e3; border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.18);
     font: 14px/1.4 system-ui, sans-serif;
   }
-  .envio { padding: 12px 16px; border-top: 1px solid #e3e2dc; }
+  .envio { padding: 12px 16px; border-top: 1px solid #cfd8e3; }
   .envio:first-child { border-top: 0; }
   .envio p { margin: 0 0 8px; font-size: 13.5px; }
   .acciones { display: flex; gap: 8px; flex-wrap: wrap; }
   button {
     font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 6px;
-    border: 1px solid #c9c8c0; background: #fff; color: #15191b; cursor: pointer;
+    border: 1px solid #bcc7d4; background: #fff; color: #161e27; cursor: pointer;
   }
-  button.principal { background: #1d5b57; border-color: #1d5b57; color: #fff; }
+  button.principal { background: #235bc2; border-color: #235bc2; color: #fff; }
   button:disabled { opacity: .55; cursor: default; }
-  .aviso { color: #8a4718; }
+  .aviso { color: #b45309; }
 `;
 
 function asegurarBarra() {

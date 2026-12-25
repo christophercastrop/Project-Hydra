@@ -9,6 +9,15 @@ public interface IAsignacionOperadorDelegadoRepository
     Task<AsignacionOperadorDelegado?> ObtenerPorDelegacionYUsuarioAsync(
         Guid delegacionTenantId, Guid usuarioId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Todas las filas vivas (no revocadas) de una delegación, sean de quien sean. Es lo que retiran abrir y
+    /// cerrar el acceso de Soporte TALVEG: la ventana es de una sola persona. Quien vaya a decidir con ellas las
+    /// lee después de <see cref="IDelegacionTenantRepository.BloquearYReleerAsync"/>, para ver las que otro
+    /// comando acaba de confirmar.
+    /// </summary>
+    Task<IReadOnlyList<AsignacionOperadorDelegado>> ObtenerVivasDelAccesoAsync(
+        Guid delegacionTenantId, CancellationToken cancellationToken = default);
+
     void Agregar(AsignacionOperadorDelegado asignacion);
 
     /// <summary>

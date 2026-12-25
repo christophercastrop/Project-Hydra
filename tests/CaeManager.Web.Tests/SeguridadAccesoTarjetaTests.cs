@@ -69,11 +69,11 @@ public class SeguridadAccesoTarjetaTests : BunitContext
     [Fact]
     public void Muestra_el_plazo_y_el_interruptor_con_sus_atributos_de_accesibilidad()
     {
-        Montar(new SeguridadAccesoDto(45, false, PuedeEditar: true));
+        Montar(new SeguridadAccesoDto(20, false, PuedeEditar: true));
 
         var tarjeta = Render<SeguridadAccesoTarjeta>();
 
-        tarjeta.Find("#seg-minutos").GetAttribute("value").Should().Be("45");
+        tarjeta.Find("#seg-minutos").GetAttribute("value").Should().Be("20");
         var interruptor = tarjeta.Find("[role=switch]");
         interruptor.GetAttribute("aria-checked").Should().Be("false");
         interruptor.GetAttribute("aria-labelledby").Should().Be("seg-dos-pasos");
@@ -98,11 +98,11 @@ public class SeguridadAccesoTarjetaTests : BunitContext
         var mediator = Montar(new SeguridadAccesoDto(30, false, PuedeEditar: true));
         var tarjeta = Render<SeguridadAccesoTarjeta>();
 
-        tarjeta.Find("#seg-minutos").Change("45");
+        tarjeta.Find("#seg-minutos").Change("20");
         tarjeta.Find("[role=switch]").Click();
         tarjeta.Find(".seguridad-acciones button").Click();
 
-        mediator.Comandos.Should().ContainSingle().Which.Should().Be(new ActualizarSeguridadAccesoCommand(45, true));
+        mediator.Comandos.Should().ContainSingle().Which.Should().Be(new ActualizarSeguridadAccesoCommand(20, true));
     }
 
     [Fact]
@@ -122,14 +122,14 @@ public class SeguridadAccesoTarjetaTests : BunitContext
     {
         var mediator = Montar(new SeguridadAccesoDto(30, false, PuedeEditar: true));
         mediator.AlGuardar = _ => throw new ValidationException(
-            [new ValidationFailure("MinutosInactividadSesion", "Introduce un valor entre 5 y 480 minutos.")]);
+            [new ValidationFailure("MinutosInactividadSesion", "Introduce un valor entre 5 y 30 minutos.")]);
         var tarjeta = Render<SeguridadAccesoTarjeta>();
 
         tarjeta.Find(".seguridad-acciones button").Click();
 
         tarjeta.Find("#seg-minutos").GetAttribute("aria-invalid").Should().Be("true");
         tarjeta.Find("#seg-minutos").GetAttribute("aria-describedby").Should().Be("seg-minutos-error seg-minutos-ayuda");
-        tarjeta.Find("#seg-minutos-error").TextContent.Should().Contain("Introduce un valor entre 5 y 480 minutos.");
+        tarjeta.Find("#seg-minutos-error").TextContent.Should().Contain("Introduce un valor entre 5 y 30 minutos.");
     }
 
     [Fact]

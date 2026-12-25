@@ -24,6 +24,12 @@ public class ActualizarPresupuestoIaCommandValidator : AbstractValidator<Actuali
             .GreaterThanOrEqualTo(0)
             .When(c => c.PresupuestoMensualIaUsd is not null)
             .WithMessage("El presupuesto mensual de IA no puede ser negativo.");
+
+        // Se muestra y se guarda en dólares con céntimos: un tercer decimal se aceptaría y al reabrir se vería otro importe.
+        RuleFor(c => c.PresupuestoMensualIaUsd)
+            .Must(valor => decimal.Round(valor!.Value, 2) == valor.Value)
+            .When(c => c.PresupuestoMensualIaUsd is not null)
+            .WithMessage("El presupuesto mensual de IA admite como máximo dos decimales.");
     }
 }
 

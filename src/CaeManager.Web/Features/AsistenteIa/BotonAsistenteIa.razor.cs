@@ -17,8 +17,12 @@ public partial class BotonAsistenteIa : IDisposable
     [Inject] private NavigationManager NavigationManager { get; set; } = default!;
     [Inject] private IJSRuntime JsRuntime { get; set; } = default!;
     [Inject] private AuthenticationStateProvider AuthenticationStateProvider { get; set; } = default!;
+    [Inject] private ICurrentUserService UsuarioActual { get; set; } = default!;
 
     private bool _enPantallaCompleta;
+
+    /// <summary>Falso mientras no se conoce el papel: el botón no se enseña para retirarlo después.</summary>
+    private bool _papelAdmiteElAsistente;
 
     /// <summary>
     /// La pista de primera vez. Empieza oculta: solo se enseña cuando vega.js confirma que
@@ -34,6 +38,12 @@ public partial class BotonAsistenteIa : IDisposable
         _enPantallaCompleta = Vega.EsPantallaCompleta(NavigationManager.ToBaseRelativePath(NavigationManager.Uri));
         NavigationManager.LocationChanged += AlCambiarDeRuta;
         AsistenteIaService.Cambio += AlCambiarVega;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Disponibilidad.Alguna)
+            _papelAdmiteElAsistente = await DisponibilidadAsistente.AdmiteAlPapelActivoAsync(UsuarioActual);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

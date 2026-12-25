@@ -31,7 +31,15 @@ public record PlanImportacionCombinadaDto(
 
 public record ClienteImportadoDto(string RazonSocial, string Cif, bool EsCritico, bool YaExiste, int Fila = 0);
 
-public record EmpresaCombinadaImportadaDto(string RazonSocial, IReadOnlyList<string> ClientesAsociados, bool YaExiste, int Fila = 0);
+/// <param name="ClientesDescartados">
+/// Clientes empresariales que el archivo cita para esta Empresa y que el análisis dejó fuera de
+/// <paramref name="ClientesAsociados"/>, sea cual sea la causa (el plan no la distingue). Con alguno, lo que falta en
+/// <paramref name="ClientesAsociados"/> no significa que el archivo lo quitara: la escritura no cierra ninguna Relación
+/// Empresarial de la fila.
+/// </param>
+public record EmpresaCombinadaImportadaDto(
+    string RazonSocial, IReadOnlyList<string> ClientesAsociados, bool YaExiste, int Fila = 0,
+    IReadOnlyList<string>? ClientesDescartados = null);
 
 public record CentroImportadoDto(
     string Nombre,

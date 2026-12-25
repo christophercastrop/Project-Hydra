@@ -105,13 +105,13 @@ public class AuditoriaExportacionActorRealTests
     [Fact]
     public async Task Un_tipo_sin_rotulo_conserva_en_el_Excel_el_tipo_registrado_exacto_y_el_identificador_del_registro()
     {
-        var contrato = Fila("ContratoAcceso", "Modificado", Real, Real);
+        var sinRotulo = Fila("EntidadSinRotulo", "Modificado", Real, Real);
         var sistema = Fila("DelegacionTenant", "Creado", null, null);
 
-        var hoja = await ExportarAsync(contrato, sistema);
+        var hoja = await ExportarAsync(sinRotulo, sistema);
 
         (hoja.Cell(2, 2).GetString(), hoja.Cell(2, 6).GetString(), hoja.Cell(2, 7).GetString())
-            .Should().Be(("Otro tipo de registro", "ContratoAcceso", contrato.EntidadId.ToString()),
+            .Should().Be(("Otro tipo de registro", "EntidadSinRotulo", sinRotulo.EntidadId.ToString()),
                 "la copia de auditoría tiene que decir qué registro cambió aunque la pantalla no tenga rótulo para su tipo");
         (hoja.Cell(3, 6).GetString(), hoja.Cell(3, 7).GetString())
             .Should().Be(("DelegacionTenant", sistema.EntidadId.ToString()));

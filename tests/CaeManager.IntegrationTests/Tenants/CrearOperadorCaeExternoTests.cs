@@ -328,11 +328,12 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
         (await FotoAsync(contexto)).Should().Be(antes);
 
         // El mensaje no identifica el Tenant de la cuenta. La causa real queda en el registro, con
-        // la excepción de la base y sin el correo (revisión puente: sin esto, un rechazo de
-        // RLS se leería como «revisa el correo» y nadie lo vería).
+        // los tipos y el SqlState de la excepción de la base y sin el correo (revisión puente: sin
+        // esto, un rechazo de RLS se leería como «revisa el correo» y nadie lo vería).
         var registrado = _registro.Errores.Should().ContainSingle().Subject;
-        registrado.Excepcion.Should().BeOfType<DbUpdateException>();
-        registrado.Mensaje.Should().NotContain(EmailAdministrador);
+        registrado.Excepcion.Should().BeNull();
+        registrado.Mensaje.Should().Contain(nameof(DbUpdateException)).And.Contain("PostgresException (SqlState: ")
+            .And.NotContain(EmailAdministrador);
     }
 
     /// <summary>
@@ -406,10 +407,10 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
             contexto.ChangeTracker.Entries().Should().BeEmpty();
         }
         _registro.Errores.Should().OnlyContain(e => !e.Mensaje.Contains(EmailAdministrador) && !e.Mensaje.Contains(NombreAdministrador));
-        _registro.Errores.Select(e => e.Excepcion).Should().ContainSingle(e => e is DbUpdateException)
-            .Which!.InnerException.Should().BeOfType<PostgresException>();
-        _registro.Errores.Select(e => e.Excepcion).Should().ContainSingle(e => e is InvalidOperationException)
-            .Which!.Message.Should().Be("Falló el proveedor del token.");
+        _registro.Errores.Should().OnlyContain(e => e.Excepcion == null && !e.Mensaje.Contains("Falló el proveedor del token."));
+        _registro.Errores.Should().ContainSingle(e =>
+            e.Mensaje.Contains(nameof(DbUpdateException)) && e.Mensaje.Contains("PostgresException (SqlState: "));
+        _registro.Errores.Should().ContainSingle(e => e.Mensaje.Contains(nameof(InvalidOperationException)));
     }
 
     [Fact]
@@ -479,8 +480,9 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
         var resultado = await handler.Handle(AltaPropietario(), CancellationToken.None);
         resultado.Error.Should().Be(ErroresCrearTenantPropietario.PrimerAdministradorNoCreado);
         var registrado = _registro.Errores.Should().ContainSingle().Which;
-        registrado.Mensaje.Should().NotContain(EmailAdministrador);
-        registrado.Excepcion.Should().BeOfType<DbUpdateException>().Which.InnerException.Should().NotBeNull();
+        registrado.Excepcion.Should().BeNull();
+        registrado.Mensaje.Should().Contain(nameof(DbUpdateException)).And.Contain("PostgresException (SqlState: ")
+            .And.NotContain(EmailAdministrador);
         (await FotoAsync(contexto)).Should().Be(antes);
     }
 

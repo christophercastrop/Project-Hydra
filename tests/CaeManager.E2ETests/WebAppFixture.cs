@@ -753,8 +753,7 @@ public class AppCollectionRetencion : ICollectionFixture<WebAppFixtureConRetenci
 /// Instancia propia (sin variables de entorno extra) solo para
 /// FlujoSoporteTests: abrir un acceso de soporte crea una
 /// AsignacionOperadorDelegado nueva hacia el Cliente Delegante de demo que
-/// sigue existiendo después de cerrar el acceso (cerrar solo desactiva la
-/// DelegacionTenant, no borra la asignación) — con "AppCollection"
+/// existe hasta que se cierra el acceso — con "AppCollection"
 /// compartida, esa segunda asignación deja dos &lt;option&gt; con el mismo
 /// texto en el selector de Cliente activo y rompe
 /// Ayudas.CambiarClienteActivoAsync para el resto de tests de esa
@@ -889,7 +888,7 @@ public sealed class WebAppFixtureEncargoAdministracion : WebAppFixture
     /// Mismo valor que <c>EncargoAdministracion.VersionTextoVigente</c>; se repite porque este
     /// proyecto no referencia Domain (mismo criterio que las constantes de <see cref="Ayudas"/>).
     /// </summary>
-    private const string VersionTextoVigente = "2026-10-09";
+    private const string VersionTextoVigente = "2026-12-24";
 
     private readonly SemaphoreSlim _candado = new(1, 1);
     private string? _encargoId;

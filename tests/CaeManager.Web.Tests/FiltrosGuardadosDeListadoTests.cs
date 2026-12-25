@@ -241,8 +241,10 @@ public class FiltrosGuardadosDeListadoTests : BunitContext
 
         // El fallo no se queda solo en el modal: va al registro, con la pantalla y sin el nombre ni el contenido del filtro.
         var anotado = _registro.Errores.Should().ContainSingle("un fallo real de base tiene que poder verse en el log").Subject;
-        anotado.Excepcion.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Contain("23505");
+        anotado.Excepcion.Should().BeNull();
         anotado.Mensaje.Should().Contain(PantallasConFiltrosGuardados.Empresas)
+            .And.Contain(nameof(InvalidOperationException))
+            .And.NotContain("23505", "el mensaje de la excepción no se copia")
             .And.NotContain("Vencidas", "el nombre del filtro lo escribe el usuario")
             .And.NotContain("Ebro", "ni lo que filtra");
 
@@ -419,8 +421,9 @@ public class FiltrosGuardadosDeListadoTests : BunitContext
         _conexion.Opciones.Select(o => o.Texto).Should().Equal("Solo Ebro");
 
         var anotado = _registro.Errores.Should().ContainSingle("el fallo del borrado también va al registro").Subject;
-        anotado.Excepcion.Should().BeOfType<InvalidOperationException>();
-        anotado.Mensaje.Should().Contain(PantallasConFiltrosGuardados.Empresas).And.NotContain("Ebro", "ni el nombre ni el contenido del filtro");
+        anotado.Excepcion.Should().BeNull();
+        anotado.Mensaje.Should().Contain(PantallasConFiltrosGuardados.Empresas).And.Contain(nameof(InvalidOperationException))
+            .And.NotContain("Ebro", "ni el nombre ni el contenido del filtro");
     }
 
     // ------------------------------------------------------------- conexión

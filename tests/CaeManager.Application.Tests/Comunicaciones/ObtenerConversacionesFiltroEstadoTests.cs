@@ -18,8 +18,8 @@ namespace CaeManager.Application.Tests.Comunicaciones;
 /// Estados agrupados de las vistas «Abiertas» y «Archivadas» de la bandeja (DN-O, Chris, 2026-11-20): «Abiertas» reúne Abierta,
 /// Esperando respuesta del Interlocutor y Pendiente de tercero (y el estado histórico Pendiente, que la máquina de estados cuenta
 /// como vivo); «Archivadas» reúne Resuelta y Cerrada. El filtro por un estado concreto sigue siendo el de siempre, y los dos se
-/// suman con AND a la visibilidad (R-3a): ninguno amplía lo que se ve. Los recuentos de la pantalla son esta misma consulta con una
-/// sola fila, así que el total que devuelve con <c>TamanoPagina: 1</c> es la cifra de la vista.
+/// suman con AND a la visibilidad (R-3a): ninguno amplía lo que se ve. Los recuentos de la pantalla son esta misma consulta con
+/// <c>SoloRecuento</c>, así que su total es la cifra de la vista.
 /// </summary>
 public class ObtenerConversacionesFiltroEstadoTests
 {
@@ -156,14 +156,14 @@ public class ObtenerConversacionesFiltroEstadoTests
     }
 
     [Fact]
-    public async Task El_recuento_de_una_vista_es_la_misma_consulta_con_una_fila()
+    public async Task El_recuento_de_una_vista_es_la_misma_consulta_sin_filas()
     {
         var escenario = new Escenario();
 
-        var recuento = await escenario.Lista(new ObtenerConversacionesQuery(GrupoEstado: GrupoEstadoConversacion.Abiertas, TamanoPagina: 1));
+        var recuento = await escenario.Lista(new ObtenerConversacionesQuery(GrupoEstado: GrupoEstadoConversacion.Abiertas, SoloRecuento: true));
 
         recuento.TotalElementos.Should().Be(4);
-        recuento.Elementos.Should().HaveCount(1);
+        recuento.Elementos.Should().BeEmpty();
     }
 
     [Fact]

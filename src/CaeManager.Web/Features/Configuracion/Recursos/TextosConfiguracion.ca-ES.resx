@@ -307,7 +307,7 @@
     <value>Pressupost d'IA</value>
   </data>
   <data name="PresupuestoDescripcion" xml:space="preserve">
-    <value>Límit flexible (no blocant) de despesa estimada en IA documental per mes natural. Superar-lo no atura ni degrada res: només activa un avís al Dashboard Executiu perquè l'operador el vegi abans que aparegui a la factura. Deixa'l en blanc per desactivar l'avís.</value>
+    <value>Límit flexible (no blocant) de despesa estimada en IA documental per mes natural. Superar-lo no atura ni degrada res: només activa un avís al Dashboard Executiu perquè el vegis abans que aparegui a la factura. Deixa'l en blanc per desactivar l'avís.</value>
   </data>
   <data name="PresupuestoMensualEtiqueta" xml:space="preserve">
     <value>Pressupost mensual (USD)</value>
@@ -682,7 +682,7 @@
     <value>minuts</value>
   </data>
   <data name="SeguridadMinutosRango" xml:space="preserve">
-    <value>Entre 5 i 480 minuts.</value>
+    <value>Entre 5 i 30 minuts.</value>
   </data>
   <data name="SeguridadMinutosAyuda" xml:space="preserve">
     <value>Compta com a activitat fer clic, escriure o enviar un formulari; llegir sense tocar res no compta. La sessió acaba sempre a les 12 hores.</value>

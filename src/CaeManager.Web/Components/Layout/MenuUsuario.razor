@@ -74,7 +74,7 @@
         {
             // El avatar es decoración: si no se puede leer, la cabecera se pinta con
             // las iniciales en vez de tumbar el layout de todas las páginas.
-            Logger.LogWarning(excepcion, "No se pudo leer el avatar de la cuenta para el menú de cabecera");
+            Logger.LogWarning("No se pudo leer el avatar de la cuenta para el menú de cabecera. {Diagnostico}", DiagnosticoExcepcion.Describir(excepcion));
         }
     }
 }

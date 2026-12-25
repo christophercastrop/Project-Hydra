@@ -20,7 +20,7 @@ namespace CaeManager.Domain.Documentos;
 /// <item><b>Solo el documento efectivo del par, y solo si todavía vale en ese Centro</b>: el efectivo
 /// (<c>DocumentoEfectivo</c>, el que mide el porcentaje; un duplicado pendiente de otro documento no cuenta) y con la
 /// vigencia del requisito en el Centro (su periodicidad especial y su tolerancia, <see cref="ReglaBloqueoDeAcceso.Evaluar"/>),
-/// no la fecha de vencimiento del documento. Uno vencido (o que falta) ya es causa más grave por sí mismo, y renovarlo
+/// que puede acabar antes que la fecha del propio documento. Uno vencido (o que falta) ya es causa más grave por sí mismo, y renovarlo
 /// reinicia la acreditación. «Sin confirmar» SÍ cuenta: el documento existe y viaja en el paquete de acreditación
 /// (decisión del 2026-10-03), así que sin subir a la plataforma es trabajo pendiente igual.</item>
 /// <item><b>Pone el Centro en «Pendiente»</b> (<see cref="Centros.EstadoCentro.Pendiente"/>) sea cual sea el tipo, pero
@@ -50,7 +50,7 @@ public static class ReglaPendienteEnPlataforma
     /// <summary>
     /// ¿Cuenta como Pendiente en el Centro? La acreditación está pendiente y el documento todavía vale <b>en ESE Centro</b>:
     /// <paramref name="requisitoEnElCentro"/> es el resultado de <see cref="ReglaBloqueoDeAcceso.Evaluar"/> sobre el documento
-    /// efectivo con la periodicidad y la tolerancia del Centro, no la fecha de vencimiento del documento. Un documento
+    /// efectivo con la periodicidad y la tolerancia del Centro, no solo la fecha de vencimiento del documento. Un documento
     /// vencido allí, uno que solo vale por la tolerancia del Centro (<see cref="ResultadoDeRequisito.EnToleranciaHasta"/>) y
     /// uno ausente ya son causa más grave y no cuentan. «Sin confirmar» y «No caduca» valen y sí cuentan.
     /// </summary>

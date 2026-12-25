@@ -1529,4 +1529,105 @@ public partial class Proyecto360PaginaTests : BunitContext
             .Which.Should().Be(new GuardarPlantillaRequisitosEventoCommand(AbiertoId, "Partido estándar"));
         Services.GetRequiredService<ToastService>().Mensajes.Should().Contain(t => t.Mensaje == "Plantilla guardada.");
     }
+
+    private IElement TarjetaDeRequisitos(IRenderedComponent<ProyectoDetalle> cut) =>
+        cut.FindAll("[data-pieza=lateral] [data-pieza=tarjeta]")
+            .Single(t => t.QuerySelector(".tarjeta-titulo")?.TextContent.Trim() == "Requisitos del evento");
+
+    /// <summary>El Proyecto cerrado, también como evento: el destino al cambiar de evento.</summary>
+    private void OtroEvento() => _mediador.Detalles[CerradoId] = Cerrado with { Tipo = TipoProyecto.Evento };
+
+    private static readonly IReadOnlyList<RequisitoEventoDto> RequisitosAjenos =
+        [new RequisitoEventoDto(Guid.NewGuid(), "Requisito del evento anterior", AmbitoAplicacion.Trabajador)];
+
+    [Fact]
+    public async Task Mientras_se_cargan_los_requisitos_del_evento_se_ve_la_carga_y_no_la_lista_vacia_ni_el_alta()
+    {
+        var retenidos = _mediador.Retener(r => r is ObtenerRequisitosEventoQuery);
+        var cut = RenderizarEvento();
+
+        var tarjeta = TarjetaDeRequisitos(cut);
+        tarjeta.QuerySelectorAll("[aria-busy=true]").Should().ContainSingle("la lista todavía no se conoce");
+        tarjeta.QuerySelectorAll(".proyecto360-requisitos-vacio").Should().BeEmpty("no se sabe aún si el evento no pide nada");
+        tarjeta.QuerySelectorAll("select").Should().BeEmpty("sin la lista no se sabe qué falta por añadir");
+
+        await cut.InvokeAsync(() => retenidos.SetResult((IReadOnlyList<RequisitoEventoDto>)[]));
+
+        cut.WaitForAssertion(() => TarjetaDeRequisitos(cut).QuerySelectorAll(".proyecto360-requisitos-vacio").Should().ContainSingle());
+        TarjetaDeRequisitos(cut).QuerySelectorAll("[aria-busy=true]").Should().BeEmpty();
+        TarjetaDeRequisitos(cut).QuerySelectorAll("select").Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Los_requisitos_tardios_de_otro_evento_no_se_pintan()
+    {
+        OtroEvento();
+        var tardios = _mediador.Retener(r => r is ObtenerRequisitosEventoQuery q && q.ProyectoId == AbiertoId);
+        var cut = RenderizarEvento();
+
+        cut.Render(p => p.Add(x => x.ProyectoId, CerradoId));
+        cut.WaitForAssertion(() => TarjetaDeRequisitos(cut).TextContent.Should().Contain("Seguro de accidentes"));
+
+        await cut.InvokeAsync(() => tardios.SetResult(RequisitosAjenos));
+
+        TarjetaDeRequisitos(cut).TextContent.Should().NotContain("Requisito del evento anterior").And.Contain("Seguro de accidentes");
+    }
+
+    [Fact]
+    public async Task El_fallo_tardio_de_otro_evento_no_se_muestra_en_el_nuevo()
+    {
+        OtroEvento();
+        var tardio = _mediador.Retener(r => r is ObtenerRequisitosEventoQuery q && q.ProyectoId == AbiertoId);
+        var cut = RenderizarEvento();
+        cut.Render(p => p.Add(x => x.ProyectoId, CerradoId));
+        cut.WaitForAssertion(() => TarjetaDeRequisitos(cut).TextContent.Should().Contain("Seguro de accidentes"));
+
+        await cut.InvokeAsync(() => tardio.SetException(new InvalidOperationException("fallo simulado de los requisitos")));
+
+        TarjetaDeRequisitos(cut).QuerySelectorAll("ul.proyecto360-requisitos").Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Al_cambiar_de_evento_no_quedan_los_requisitos_ni_lo_escrito_del_anterior()
+    {
+        OtroEvento();
+        var cut = RenderizarEvento();
+        cut.WaitForAssertion(() => cut.Find("ul.proyecto360-requisitos"));
+        await cut.FindComponents<CampoSelect>().Single(c => c.Instance.Etiqueta == "Añadir requisito").Find("select")
+            .ChangeAsync(new ChangeEventArgs { Value = TipoFormacionId.ToString() });
+        await EscribirAsync(cut, "Nombre de la plantilla", "Partido estándar");
+
+        var delNuevo = _mediador.Retener(r => r is ObtenerRequisitosEventoQuery q && q.ProyectoId == CerradoId);
+        cut.Render(p => p.Add(x => x.ProyectoId, CerradoId));
+
+        cut.WaitForAssertion(() => cut.Find("h1").TextContent.Trim().Should().Be("Sustitución de red contra incendios"));
+        TarjetaDeRequisitos(cut).TextContent.Should().NotContain("Seguro de accidentes", "esa lista es del evento anterior");
+
+        await cut.InvokeAsync(() => delNuevo.SetResult(RequisitosAjenos));
+        cut.WaitForAssertion(() => cut.Find("ul.proyecto360-requisitos"));
+        cut.FindComponents<CampoSelect>().Single(c => c.Instance.Etiqueta == "Añadir requisito").Instance.Valor.Should().BeEmpty();
+        cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Nombre de la plantilla").Instance.Valor.Should().BeEmpty();
+    }
+
+    /// <summary>Un alta pedida en un evento que termina cuando ya se ve otro no toca lo que se está preparando en el nuevo.</summary>
+    [Fact]
+    public async Task Un_alta_que_termina_tras_cambiar_de_evento_no_borra_lo_elegido_en_el_nuevo()
+    {
+        OtroEvento();
+        var alta = _mediador.Retener(r => r is AnadirRequisitoEventoCommand);
+        var cut = RenderizarEvento();
+        cut.WaitForAssertion(() => cut.Find("ul.proyecto360-requisitos"));
+        IElement Selector() => cut.FindComponents<CampoSelect>().Single(c => c.Instance.Etiqueta == "Añadir requisito").Find("select");
+        await Selector().ChangeAsync(new ChangeEventArgs { Value = TipoFormacionId.ToString() });
+        var pendiente = BotonConTexto(cut, "[data-pieza=lateral] button", "Añadir").ClickAsync(new MouseEventArgs());
+
+        cut.Render(p => p.Add(x => x.ProyectoId, CerradoId));
+        cut.WaitForAssertion(() => cut.Find("ul.proyecto360-requisitos"));
+        await Selector().ChangeAsync(new ChangeEventArgs { Value = TipoFormacionId.ToString() });
+        await cut.InvokeAsync(() => alta.SetResult(Result.Exito()));
+        await pendiente;
+
+        cut.FindComponents<CampoSelect>().Single(c => c.Instance.Etiqueta == "Añadir requisito").Instance.Valor
+            .Should().Be(TipoFormacionId.ToString());
+    }
 }

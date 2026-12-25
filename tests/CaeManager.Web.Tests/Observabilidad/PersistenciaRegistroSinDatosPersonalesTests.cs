@@ -38,7 +38,7 @@ public class PersistenciaRegistroSinDatosPersonalesTests
         resultado.Description.Should().Be("No se pudo leer la clave del contexto RLS.");
         resultado.Exception.Should().BeNull();
         Comprobar(registro, LogLevel.Error,
-            "No se pudo leer la clave del contexto RLS: las conexiones no llevan contexto firmado.",
+            "No se pudo leer la clave del contexto RLS: solo se firma si el proceso conserva una clave anterior vigente.",
             "CodigoError=ContextoRls.LecturaClaveFallida", nameof(IOException));
     }
 

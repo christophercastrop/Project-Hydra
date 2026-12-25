@@ -104,6 +104,26 @@ git -C "$WORK_DIR" checkout --quiet main
 assert_fails "rechaza un commit real que no es ancestro de origin/main" \
   "${RESOLVER[@]}" "$WORK_DIR" "$SHA_FUERA_DE_MAIN"
 
+# --- Prueba 6: etiquetas `main` y `origin/main` no sustituyen a la rama ---
+# El commit nuevo entra desde otro clon: el de trabajo solo lo ve si trae la rama.
+git -C "$WORK_DIR" push --quiet origin "$SHA_A:refs/tags/main" "$SHA_A:refs/tags/origin/main"
+OTRO_DIR="$TMP_ROOT/otro"
+git init --quiet "$OTRO_DIR"
+git -C "$OTRO_DIR" fetch --quiet "$ORIGIN_DIR" refs/heads/main
+git -C "$OTRO_DIR" checkout --quiet --detach FETCH_HEAD
+git -C "$OTRO_DIR" -c user.name=Test -c user.email=test@example.com commit --quiet --allow-empty -m "commit D"
+SHA_D="$(git -C "$OTRO_DIR" rev-parse HEAD)"
+git -C "$OTRO_DIR" push --quiet "$ORIGIN_DIR" HEAD:refs/heads/main
+"${RESOLVER[@]}" "$WORK_DIR" "$SHA_D" || true
+assert_eq "con etiquetas main y origin/main en el remoto -> despliega el commit nuevo de la rama" \
+  "$SHA_D" "$(git -C "$WORK_DIR" rev-parse HEAD)"
+# Aunque la etiqueta ya estuviera en el clon.
+git -C "$WORK_DIR" tag origin/main "$SHA_A"
+git -C "$WORK_DIR" checkout --quiet --detach "$SHA_A"
+"${RESOLVER[@]}" "$WORK_DIR" "$SHA_D" || true
+assert_eq "con una etiqueta origin/main local -> compara con la rama" \
+  "$SHA_D" "$(git -C "$WORK_DIR" rev-parse HEAD)"
+
 echo
 echo "$PRUEBAS pruebas, $FALLOS fallos"
 [[ "$FALLOS" -eq 0 ]]

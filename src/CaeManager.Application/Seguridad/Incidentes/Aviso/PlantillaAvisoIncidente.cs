@@ -69,6 +69,7 @@ public static class PlantillaAvisoIncidente
     public static string DescripcionSenal(SenalIncidenteSeguridad senal, string evidenciaJson)
     {
         var evidencia = LeerEvidencia(evidenciaJson);
+        var alMenos = Cierto(evidencia, "recuento_es_minimo") ? "al menos " : "";
         return senal switch
         {
             SenalIncidenteSeguridad.InicioSesionNoReconocido =>
@@ -76,10 +77,10 @@ public static class PlantillaAvisoIncidente
                 + (Instante(evidencia, "confirmado_en_utc") is { } cuando ? $" a las {cuando.EnHoraPeninsular():HH:mm} del {cuando.EnHoraPeninsular():dd/MM}." : "."),
             SenalIncidenteSeguridad.ExtraccionMasiva =>
                 Numero(evidencia, "filas_exportadas_en_ventana") is { } filas
-                    ? $"Una cuenta exportó {filas.ToString("N0", Espanol)} filas en {Numero(evidencia, "minutos_ventana") ?? 0} minutos (umbral: {Numero(evidencia, "umbral")?.ToString("N0", Espanol)})."
-                    : $"Una cuenta abrió o descargó {Numero(evidencia, "documentos_sensibles_en_ventana")?.ToString("N0", Espanol)} documentos sensibles en {Numero(evidencia, "minutos_ventana") ?? 0} minutos (umbral: {Numero(evidencia, "umbral")?.ToString("N0", Espanol)}).",
+                    ? $"Una cuenta exportó {alMenos}{filas.ToString("N0", Espanol)} filas en {Numero(evidencia, "minutos_ventana") ?? 0} minutos (umbral: {Numero(evidencia, "umbral")?.ToString("N0", Espanol)})."
+                    : $"Una cuenta abrió o descargó {alMenos}{Numero(evidencia, "documentos_sensibles_en_ventana")?.ToString("N0", Espanol)} documentos sensibles en {Numero(evidencia, "minutos_ventana") ?? 0} minutos (umbral: {Numero(evidencia, "umbral")?.ToString("N0", Espanol)}).",
             SenalIncidenteSeguridad.AccesoRepetidoAOtroTenant =>
-                $"Una cuenta pidió {Numero(evidencia, "rechazos_en_ventana")} veces abrir otra organización en {Numero(evidencia, "minutos_ventana") ?? 0} minutos y TALVEG lo rechazó.",
+                $"Una cuenta pidió {alMenos}{Numero(evidencia, "rechazos_en_ventana")} veces abrir otra organización en {Numero(evidencia, "minutos_ventana") ?? 0} minutos y TALVEG lo rechazó.",
             _ => "Señal sin descripción.",
         };
     }
@@ -125,6 +126,9 @@ public static class PlantillaAvisoIncidente
     }
 
     private static string Recortar(string texto, int maximo) => texto.Length <= maximo ? texto : texto[..maximo];
+
+    private static bool Cierto(JsonElement? evidencia, string clave) =>
+        evidencia is { } e && e.TryGetProperty(clave, out var v) && v.ValueKind == JsonValueKind.True;
 
     private static JsonElement? LeerEvidencia(string json)
     {

@@ -181,6 +181,21 @@ public partial class ClientesListaGen2Tests
     }
 
     [Fact]
+    public void Si_un_Centro_adelanta_la_fecha_la_linea_dice_cual()
+    {
+        var vencida = AlertaDeDocumento("Aptitud médica", "Nora Vidal", EstadoDocumento.Vencido, -12);
+        var adelantada = vencida with
+        {
+            Adelanto = new(DiaDeNegocio.Hoy().AddDays(200), [new(Guid.NewGuid(), "Planta Norte", vencida.FechaVencimiento!.Value, Guid.NewGuid())])
+        };
+        var alfa = ConIncidencias(Cliente("Alfa Montajes S.L.", peor: EstadoDocumento.Vencido, cantidad: 1), null, adelantada);
+        var cut = Renderizar(new MediatorFalso { Almacen = { alfa } });
+
+        CeldaDeEstado(cut, "Alfa Montajes S.L.").QuerySelector(".ventana-contexto-elemento-secundario")!.TextContent.Trim()
+            .Should().Be($"{Fecha(vencida)} en Planta Norte");
+    }
+
+    [Fact]
     public void Con_una_sola_alerta_el_titulo_de_la_ventana_va_en_singular()
     {
         var alfa = ConIncidencias(Cliente("Alfa Montajes S.L.", peor: EstadoDocumento.Urgente, cantidad: 1), null,

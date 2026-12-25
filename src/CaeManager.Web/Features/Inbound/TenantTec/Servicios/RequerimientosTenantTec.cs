@@ -40,6 +40,12 @@ public enum AccionRequerimientoTec
     Ninguna,
     Subir,
     Firmar,
+
+    /// <summary>
+    /// Hay un documento a la espera y se puede subir otro que lo sustituye. No es algo pendiente de quien lo ve, así que no cuenta
+    /// como tal. En el certificado de aptitud sale igual esté validado o no: esa fila no lleva el veredicto.
+    /// </summary>
+    SubirOtro,
 }
 
 public enum LecturaCampoTec
@@ -83,7 +89,9 @@ public sealed record SustitutaTec(EstadoRequerimientoTec Estado, DateTimeOffset?
 /// Validado permite el acceso, pero hay que corregirlo para un nivel que no lo bloquea. <paramref name="Original"/> es la
 /// referencia del documento que una subida sustituiría. Con <paramref name="OtroOriginalVigente"/> no se ofrece subir porque el
 /// documento vigente no es el que enseña la fila. <paramref name="ProblemaTipo"/> dice por qué no se ofrece subir cuando el
-/// catálogo propio no tiene un tipo utilizable con el nombre que pide el Tenant TCE.
+/// catálogo propio no tiene un tipo utilizable con el nombre que pide el Tenant TCE, e <paramref name="Impedimento"/>, por las
+/// demás causas que dependen de lo pedido y de los documentos propios, nunca del veredicto. <paramref name="InicioContrato"/> es la
+/// fecha de inicio del contrato de acceso que pide el requerimiento; nula si la lectura de la entrega no la trae.
 /// </summary>
 public sealed record RequerimientoTec(
     Guid Id,
@@ -114,7 +122,23 @@ public sealed record RequerimientoTec(
     EstadoRequerimientoTec? RevisionParaElPago = null,
     OriginalParaCorreccionTec? Original = null,
     bool OtroOriginalVigente = false,
-    ProblemaTipoPropioTec? ProblemaTipo = null);
+    ProblemaTipoPropioTec? ProblemaTipo = null,
+    ImpedimentoSubidaTec? Impedimento = null,
+    DateOnly? InicioContrato = null,
+    bool SeResuelveEnQuienLee = false);
+
+/// <summary>Por qué un requerimiento no admite subir desde la pantalla, aunque haya un tipo de documento utilizable.</summary>
+public enum ImpedimentoSubidaTec
+{
+    /// <summary>Hay más de un documento propio vigente del tipo: no se sabe cuál sustituiría la subida.</summary>
+    VariosVigentes,
+
+    /// <summary>El Cliente empresarial pide un documento hecho para él.</summary>
+    DocumentoDelCliente,
+
+    /// <summary>El Centro pide un documento hecho para él.</summary>
+    DocumentoDelCentro,
+}
 
 /// <summary>
 /// Lectura inversa de los requerimientos que los Clientes empresariales piden al Tenant TEC.
@@ -162,6 +186,8 @@ public sealed record ArchivoSubidaTec(string NombreArchivo, long Tamano, Func<Ca
 /// al abrir el formulario: si el Tenant TCE decide mientras tanto, el servidor responde que el original ha cambiado.
 /// <paramref name="EsperabaAlta"/> dice que al abrirlo no había ningún original vigente ni que renovar.
 /// <paramref name="Emision"/> es obligatoria: sin ella la subida se rechaza y no se guarda nada.
+/// <paramref name="ConfirmacionUnion"/> es la de la respuesta que avisó de que unir estos archivos pierde su firma
+/// electrónica: solo la lleva el formulario que enseñó ese aviso.
 /// </summary>
 public sealed record SolicitudSubidaTec(
     Guid RequerimientoId,
@@ -170,17 +196,21 @@ public sealed record SolicitudSubidaTec(
     DateOnly? Vencimiento,
     string? Comentarios,
     OriginalParaCorreccionTec? Original = null,
-    bool EsperabaAlta = false);
+    bool EsperabaAlta = false,
+    string? ConfirmacionUnion = null);
 
 /// <summary>
 /// Respuesta de una subida. <paramref name="Mensaje"/> solo acompaña a <see cref="ResultadoSubidaTec.Error"/>: es el motivo
 /// claro que da el servidor (requisito que ya no se pide, tipo sin correspondencia...) y la pantalla lo pinta en lugar del
 /// error genérico; sin él, el genérico. <paramref name="ListaObsoleta"/> indica que la lista ya no
 /// corresponde a lo que hay en el servidor, o no se sabe: hay que volver a leerla antes de repetir la subida.
+/// <paramref name="EnFechaEmision"/> indica que el motivo es la fecha de emisión y se pinta junto a ella.
+/// Con <paramref name="ConfirmacionUnion"/> no hay fallo: el mensaje avisa de una firma electrónica que la unión no conserva, y
+/// repetir la solicitud con ese valor la confirma. Solo vale para ese requerimiento y esos archivos, en ese orden.
 /// </summary>
 public sealed record RespuestaSubidaTec(
     ResultadoSubidaTec Resultado, Guid? SiguientePendienteId = null, string? SiguientePendiente = null, string? Mensaje = null,
-    bool ListaObsoleta = false);
+    bool ListaObsoleta = false, bool EnFechaEmision = false, string? ConfirmacionUnion = null);
 
 /// <summary>
 /// Subida de un documento a un requerimiento: formatos, conversión a PDF, comprobaciones C0/C1,

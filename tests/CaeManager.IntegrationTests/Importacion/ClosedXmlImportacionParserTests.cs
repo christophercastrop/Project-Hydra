@@ -408,6 +408,264 @@ public class ClosedXmlImportacionParserTests
         plan.Trabajadores.Should().HaveCount(2);
     }
 
+    /// <summary>Una fila en blanco no termina la hoja de Trabajadores; una fila con datos y sin número es un pie o una fila incompleta, y se dice.</summary>
+    [Fact]
+    public async Task La_hoja_de_Trabajadores_se_lee_mas_alla_de_una_fila_en_blanco_y_las_filas_sin_numero_quedan_omitidas()
+    {
+        var libro = NuevoLibroBase();
+        var hoja = libro.Worksheets.Worksheet("Empleados");
+        EscribirTrabajadorValido(hoja, fila: 4);
+        hoja.Cell(5, 2).Value = "   ";
+        EscribirTrabajadorValido(hoja, fila: 6, nombre: "Luis", apellidos: "Mora");
+        hoja.Cell(6, 4).Value = "99999999R";
+        EscribirTrabajadorValido(hoja, fila: 7, nombre: "Pedro", apellidos: "Soler");
+        hoja.Cell(7, 1).Value = Blank.Value;
+        hoja.Cell(9, 1).Value = "TOTAL TRABAJADORES";
+
+        var plan = await AnalizarAsync(libro);
+
+        plan.Trabajadores.Select(t => t.Fila).Should().Equal(4, 6);
+        plan.Omitidos.Select(o => (o.Hoja, o.Fila)).Should().Equal(("Empleados", 7), ("Empleados", 9));
+        plan.Omitidos.Should().OnlyContain(o => o.Motivo.Contains("no tiene número"));
+        plan.Omitidos[0].Descripcion.Should().Contain("Pedro");
+    }
+
+    [Fact]
+    public async Task La_hoja_Asignaciones_se_lee_mas_alla_de_una_fila_en_blanco_y_las_filas_sin_numero_quedan_omitidas()
+    {
+        var libro = NuevoLibroBase();
+        ConfigurarUnCentro(libro, "Centro Norte");
+        var hojaEmpleados = libro.Worksheets.Worksheet("Empleados");
+        EscribirTrabajadorValido(hojaEmpleados, fila: 4);
+        EscribirTrabajadorValido(hojaEmpleados, fila: 5, nombre: "Luis", apellidos: "Mora");
+        hojaEmpleados.Cell(5, 4).Value = "99999999R";
+        var hoja = libro.Worksheets.Worksheet("Asignaciones");
+        EscribirAsignacion(hoja, fila: 5, "Marta", "Ruiz", columna: 4);
+        EscribirAsignacion(hoja, fila: 7, "Luis", "Mora", columna: 4);
+        hoja.Cell(9, 1).Value = "TOTAL POR CENTRO";
+        hoja.Cell(9, 4).Value = 2;
+        hoja.Cell(10, 5).Value = 0; // Columna TOTAL CENTROS de una fila en blanco: no es un dato que se lea.
+
+        var plan = await AnalizarAsync(libro);
+
+        plan.Asignaciones.Select(a => (a.Dni, a.Fila)).Should().Equal((DniValido, 5), ("99999999R", 7));
+        var omitido = plan.Omitidos.Should().ContainSingle().Subject;
+        (omitido.Hoja, omitido.Fila, omitido.Descripcion).Should().Be(("Asignaciones", 9, "TOTAL POR CENTRO"));
+        omitido.Motivo.Should().Contain("no tiene número");
+    }
+
+    /// <summary>
+    /// Un Centro debajo de una fila en blanco no se distingue de una nota: se omite diciendo cómo corregirlo y, como falta en
+    /// la tabla, no se empareja ninguna Asignación por posición.
+    /// </summary>
+    [Fact]
+    public async Task Un_Centro_debajo_de_una_fila_en_blanco_se_omite_con_su_motivo_y_no_se_empareja_ninguna_Asignacion()
+    {
+        var libro = NuevoLibroBase();
+        ConfigurarCentros(libro, columnas: 2, (5, "Centro Norte"), (7, "Centro Sur"));
+        EscribirTrabajadorValido(libro.Worksheets.Worksheet("Empleados"), fila: 4);
+        EscribirAsignacion(libro.Worksheets.Worksheet("Asignaciones"), fila: 5, "Marta", "Ruiz", columna: 4);
+
+        var plan = await AnalizarAsync(libro);
+
+        plan.ClientesCentros.Should().ContainSingle().Which.Nombre.Should().Be("Centro Norte");
+        plan.Asignaciones.Should().BeEmpty();
+        plan.Omitidos.Should().Contain(o => o.Hoja == "Centros_Plataformas" && o.Fila == 7 && o.Motivo.Contains("quita la fila en blanco"));
+        plan.Omitidos.Should().Contain(o => o.Hoja == "Asignaciones" && o.Motivo.Contains("no se puede emparejar por posición"));
+    }
+
+    /// <summary>
+    /// Con la tabla ya completa (tantos Centros como columnas en Asignaciones), lo que haya debajo es un pie: se dice y no
+    /// se toma por un Centro, porque descuadraría el emparejamiento por posición de todas las Asignaciones.
+    /// </summary>
+    [Fact]
+    public async Task Las_notas_debajo_de_la_tabla_de_Centros_quedan_omitidas_y_no_descuadran_las_Asignaciones()
+    {
+        var libro = NuevoLibroBase();
+        ConfigurarUnCentro(libro, "Centro Norte");
+        var hojaCentros = libro.Worksheets.Worksheet("Centros_Plataformas");
+        hojaCentros.Cell(7, 2).Value = "Nota: revisar las claves cada trimestre";
+        hojaCentros.Cell(8, 1).Value = "TOTAL CENTROS: 1";
+        EscribirTrabajadorValido(libro.Worksheets.Worksheet("Empleados"), fila: 4);
+        EscribirAsignacion(libro.Worksheets.Worksheet("Asignaciones"), fila: 5, "Marta", "Ruiz", columna: 4);
+
+        var plan = await AnalizarAsync(libro);
+
+        plan.ClientesCentros.Should().ContainSingle().Which.Nombre.Should().Be("Centro Norte");
+        plan.Asignaciones.Should().ContainSingle().Which.NombreCentro.Should().Be("Centro Norte");
+        plan.Omitidos.Select(o => (o.Hoja, o.Fila)).Should().Equal(("Centros_Plataformas", 7), ("Centros_Plataformas", 8));
+    }
+
+    /// <summary>Sin el nombre de un Centro no se sabe de quién es su columna: la fila se omite y no se empareja ninguna Asignación.</summary>
+    [Fact]
+    public async Task Una_fila_de_Centro_sin_nombre_queda_omitida_y_no_corre_las_columnas_de_Asignaciones()
+    {
+        var libro = NuevoLibroBase();
+        ConfigurarCentros(libro, columnas: 3, (5, "Centro Norte"), (7, "Centro Sur"));
+        libro.Worksheets.Worksheet("Centros_Plataformas").Cell(6, 9).Value = "Calle Mayor, 1";
+        EscribirTrabajadorValido(libro.Worksheets.Worksheet("Empleados"), fila: 4);
+        EscribirAsignacion(libro.Worksheets.Worksheet("Asignaciones"), fila: 5, "Marta", "Ruiz", columna: 5);
+
+        var plan = await AnalizarAsync(libro);
+
+        plan.ClientesCentros.Select(c => c.Nombre).Should().Equal("Centro Norte");
+        plan.Asignaciones.Should().BeEmpty("no se puede saber a qué Centro corresponde cada columna");
+        plan.Omitidos.Should().Contain(o => o.Hoja == "Centros_Plataformas" && o.Fila == 6 && o.Motivo.Contains("Falta el nombre"));
+        plan.Omitidos.Should().Contain(o => o.Hoja == "Asignaciones" && o.Motivo.Contains("no se puede emparejar por posición"));
+    }
+
+    /// <summary>
+    /// Falta la fila de un Centro que sí tiene columna: lo que haya debajo de la tabla no ocupa su lugar, aunque así cuadre el
+    /// número y traiga otros datos, y no se empareja ninguna Asignación.
+    /// </summary>
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("TOTAL", "3")]
+    public async Task Una_nota_no_ocupa_el_lugar_de_un_Centro_que_falta(string? columnaA, string? columnaG)
+    {
+        var libro = NuevoLibroBase();
+        ConfigurarCentros(libro, columnas: 3, (5, "Centro Norte"), (6, "Centro Sur"), (8, "Revisar las claves cada trimestre"));
+        var hojaCentros = libro.Worksheets.Worksheet("Centros_Plataformas");
+        if (columnaA is not null) hojaCentros.Cell(8, 1).Value = columnaA;
+        if (columnaG is not null) hojaCentros.Cell(8, 7).Value = columnaG;
+        EscribirTrabajadorValido(libro.Worksheets.Worksheet("Empleados"), fila: 4);
+        EscribirAsignacion(libro.Worksheets.Worksheet("Asignaciones"), fila: 5, "Marta", "Ruiz", columna: 5);
+
+        var plan = await AnalizarAsync(libro);
+
+        plan.ClientesCentros.Select(c => c.Nombre).Should().Equal("Centro Norte", "Centro Sur");
+        plan.Asignaciones.Should().BeEmpty("no se puede saber a qué Centro corresponde cada columna");
+        plan.Omitidos.Should().Contain(o => o.Hoja == "Centros_Plataformas" && o.Fila == 8);
+    }
+
+    /// <summary>
+    /// Una fila de Trabajadores omitida sigue siendo una persona del archivo: su nombre no identifica solo a la otra que lo
+    /// lleva. El orden de las filas no cambia el resultado.
+    /// </summary>
+    [Theory]
+    [InlineData("99999999A", true, 4, 5)]
+    [InlineData("99999999A", true, 5, 4)]
+    [InlineData("PENDIENTE", true, 4, 5)]
+    [InlineData(null, true, 4, 5)]
+    [InlineData("99999999R", false, 4, 5)]
+    public async Task Un_nombre_que_tambien_lleva_una_fila_omitida_no_recibe_Asignaciones(string? dniOmitida, bool conNumero, int filaValida, int filaOmitida)
+    {
+        var libro = NuevoLibroBase();
+        ConfigurarUnCentro(libro, "Centro Norte");
+        var hoja = libro.Worksheets.Worksheet("Empleados");
+        EscribirTrabajadorValido(hoja, filaValida);
+        EscribirTrabajadorValido(hoja, filaOmitida);
+        hoja.Cell(filaOmitida, 4).Value = dniOmitida is null ? Blank.Value : dniOmitida;
+        if (!conNumero) hoja.Cell(filaOmitida, 1).Value = Blank.Value;
+        EscribirAsignacion(libro.Worksheets.Worksheet("Asignaciones"), fila: 5, "Marta", "Ruiz", columna: 4);
+
+        var plan = await AnalizarAsync(libro);
+
+        plan.Trabajadores.Should().ContainSingle().Which.Fila.Should().Be(filaValida);
+        plan.Asignaciones.Should().BeEmpty();
+        plan.Omitidos.Should().Contain(o => o.Hoja == "Asignaciones" && o.Fila == 5 && o.Motivo.Contains("varios Trabajadores con este nombre"));
+    }
+
+    /// <summary>También cuenta la fila omitida que trae el nombre entero en una sola celda.</summary>
+    [Fact]
+    public async Task Un_nombre_escrito_entero_en_una_celda_de_una_fila_omitida_tambien_cuenta()
+    {
+        var libro = NuevoLibroBase();
+        ConfigurarUnCentro(libro, "Centro Norte");
+        var hoja = libro.Worksheets.Worksheet("Empleados");
+        EscribirTrabajadorValido(hoja, fila: 4);
+        hoja.Cell(5, 1).Value = 2;
+        hoja.Cell(5, 2).Value = "Marta Ruiz";
+        hoja.Cell(5, 4).Value = "99999999R";
+        EscribirAsignacion(libro.Worksheets.Worksheet("Asignaciones"), fila: 5, "Marta", "Ruiz", columna: 4);
+
+        var plan = await AnalizarAsync(libro);
+
+        plan.Asignaciones.Should().BeEmpty();
+        plan.Omitidos.Select(o => (o.Hoja, o.Fila)).Should().Equal(("Empleados", 5), ("Asignaciones", 5));
+    }
+
+    /// <summary>La fila omitida por repetir el DNI de otra persona no le pasa a esta sus Asignaciones.</summary>
+    [Fact]
+    public async Task Un_nombre_que_solo_lleva_una_fila_omitida_no_se_resuelve_al_Trabajador_que_tiene_su_DNI()
+    {
+        var libro = NuevoLibroBase();
+        ConfigurarUnCentro(libro, "Centro Norte");
+        var hoja = libro.Worksheets.Worksheet("Empleados");
+        EscribirTrabajadorValido(hoja, fila: 4);
+        EscribirTrabajadorValido(hoja, fila: 5, nombre: "Luis", apellidos: "Mora");
+        EscribirAsignacion(libro.Worksheets.Worksheet("Asignaciones"), fila: 5, "Luis", "Mora", columna: 4);
+
+        var plan = await AnalizarAsync(libro);
+
+        plan.Asignaciones.Should().BeEmpty();
+        plan.Omitidos.Should().Contain(o => o.Hoja == "Asignaciones" && o.Fila == 5 && o.Motivo.Contains("No se encontró este trabajador"));
+    }
+
+    /// <summary>
+    /// Asignaciones identifica al Trabajador solo por el nombre: con dos DNI bajo el mismo nombre (también en hojas
+    /// distintas) ninguna fila se resuelve, en vez de ir todas a uno de los dos.
+    /// </summary>
+    [Theory]
+    [InlineData("Empleados")]
+    [InlineData(HojaFilial)]
+    public async Task Dos_Trabajadores_con_el_mismo_nombre_y_distinto_DNI_omiten_sus_filas_de_Asignaciones(string hojaDelSegundo)
+    {
+        var libro = NuevoLibroBase();
+        ConfigurarCentros(libro, columnas: 2, (5, "Centro Norte"), (6, "Centro Sur"));
+        EscribirTrabajadorValido(libro.Worksheets.Worksheet("Empleados"), fila: 4);
+        var segunda = libro.Worksheets.Worksheet(hojaDelSegundo);
+        EscribirTrabajadorValido(segunda, fila: 5, nombre: "MARTA", apellidos: "Ruiz");
+        segunda.Cell(5, 4).Value = "99999999R";
+        var hojaAsignaciones = libro.Worksheets.Worksheet("Asignaciones");
+        EscribirAsignacion(hojaAsignaciones, fila: 5, "Marta", "Ruiz", columna: 4);
+        EscribirAsignacion(hojaAsignaciones, fila: 6, "Marta", "Ruiz", columna: 5);
+
+        var plan = await AnalizarAsync(libro);
+
+        plan.Trabajadores.Should().HaveCount(2, "los dos Trabajadores se importan: solo sus Asignaciones son ambiguas");
+        plan.Asignaciones.Should().BeEmpty();
+        plan.Omitidos.Select(o => (o.Hoja, o.Fila)).Should().Equal(("Asignaciones", 5), ("Asignaciones", 6));
+        plan.Omitidos.Should().OnlyContain(o => o.Motivo.Contains("varios Trabajadores con este nombre"));
+    }
+
+    [Theory]
+    [InlineData(DniValido)]
+    [InlineData("12345678-z")]
+    public async Task El_mismo_DNI_repetido_con_el_mismo_nombre_no_es_ambiguo_para_Asignaciones(string dniRepetido)
+    {
+        var libro = NuevoLibroBase();
+        ConfigurarUnCentro(libro, "Centro Norte");
+        EscribirTrabajadorValido(libro.Worksheets.Worksheet("Empleados"), fila: 4);
+        EscribirTrabajadorValido(libro.Worksheets.Worksheet(HojaFilial), fila: 4);
+        libro.Worksheets.Worksheet(HojaFilial).Cell(4, 4).Value = dniRepetido;
+        EscribirAsignacion(libro.Worksheets.Worksheet("Asignaciones"), fila: 5, "Marta", "Ruiz", columna: 4);
+
+        var plan = await AnalizarAsync(libro);
+
+        plan.Asignaciones.Should().ContainSingle().Which.Dni.Should().Be(DniValido);
+        plan.Omitidos.Should().ContainSingle().Which.Motivo.Should().Contain("DNI duplicado");
+    }
+
+    private static void EscribirAsignacion(IXLWorksheet hoja, int fila, string nombre, string apellidos, int columna)
+    {
+        hoja.Cell(fila, 1).Value = fila - 4;
+        hoja.Cell(fila, 2).Value = nombre;
+        hoja.Cell(fila, 3).Value = apellidos;
+        hoja.Cell(fila, columna).Value = "X";
+    }
+
+    /// <summary>Los Centros en sus filas de Centros_Plataformas y las columnas de centro que tiene la cabecera de Asignaciones.</summary>
+    private static void ConfigurarCentros(XLWorkbook libro, int columnas, params (int Fila, string Nombre)[] centros)
+    {
+        foreach (var (fila, nombre) in centros)
+            libro.Worksheets.Worksheet("Centros_Plataformas").Cell(fila, 2).Value = nombre;
+        var hojaAsignaciones = libro.Worksheets.Worksheet("Asignaciones");
+        for (var i = 0; i < columnas; i++)
+            hojaAsignaciones.Cell(4, 4 + i).Value = $"Columna {i + 1}";
+        hojaAsignaciones.Cell(4, 4 + columnas).Value = "TOTAL CENTROS";
+    }
+
     /// <summary>
     /// Las cuatro hojas que <see cref="ClosedXmlImportacionParser.AnalizarAsync"/>
     /// espera siempre, vacías: sin esto, la ausencia de cualquiera de ellas

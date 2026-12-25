@@ -46,14 +46,23 @@
     </CabeceraListado>
 
     @* Incidencias es una pantalla propia (lienzo «Documentos · listado sin pestañas», PR8): ya no cuelga de una barra de pestañas de Documentos. *@
-    @* El estado se filtra en la franja (Sin resolver / Resueltas), que ya dice cuál está marcado: sin pastillas. El fragmento
-       vacío mantiene la barra en modo pastillas. *@
+    @* El estado se filtra en la franja (Sin resolver / Resueltas), que ya dice cuál está marcado; Tipo, Gravedad y Centro,
+       en pastillas. El desplegable de Centro solo trae los Centros visibles para quien mira. *@
     <BarraFiltros Busqueda="@_busqueda" BusquedaChanged="BuscarAsync" PlaceholderBuscador="@Textos["PlaceholderBusqueda"]"
                   HayFiltrosActivos="HayFiltrosActivos" OnLimpiarTodo="LimpiarFiltrosAsync"
                   FiltrosGuardados="_filtrosGuardados.Opciones" OnGuardarFiltro="_filtrosGuardados.AbrirGuardar"
                   OnAplicarFiltroGuardado="_filtrosGuardados.AplicarAsync" OnBorrarFiltroGuardado="_filtrosGuardados.PedirBorrar"
                   VistaRecordada="_vistaRecordada">
-        <Pastillas></Pastillas>
+        <Pastillas>
+            <PastillaFiltro Etiqueta="@Textos["EtiquetaTipo"]" TextoTodos="@Textos["OpcionTodos"]" Valor="@_tipoFiltro"
+                            ValorChanged="CambiarTipoFiltroAsync" Opciones="OpcionesTipo" />
+            <PastillaFiltro Etiqueta="@Textos["EtiquetaGravedad"]" TextoTodos="@Textos["OpcionTodas"]" Valor="@_gravedadFiltro"
+                            ValorChanged="CambiarGravedadFiltroAsync" Opciones="OpcionesGravedad" />
+            <div class="incidencias-filtro-centro">
+                <PastillaFiltro Etiqueta="@Textos["EtiquetaCentro"]" TextoTodos="@Textos["OpcionTodos"]" Valor="@_centroFiltro"
+                                ValorChanged="CambiarCentroFiltroAsync" Opciones="OpcionesCentro" />
+            </div>
+        </Pastillas>
         <Estados>
             <FranjaEstado Opciones="OpcionesEstado" Valor="@_estadoFiltro" ValorChanged="CambiarEstadoAsync"
                           TextoTodos="@Textos["OpcionTodas"]" EtiquetaAccesible="@Textos["EtiquetaEstado"]" />
@@ -62,6 +71,18 @@
             @if (!string.IsNullOrWhiteSpace(_busqueda))
             {
                 <ChipFiltro Etiqueta="@Textos["ChipBusqueda", _busqueda]" EtiquetaAccesible="@Textos["AriaQuitarBusqueda"]" OnQuitar="() => BuscarAsync(string.Empty)" />
+            }
+            @if (_tipoFiltro.Length > 0)
+            {
+                <ChipFiltro Etiqueta="@EtiquetaChipTipo" EtiquetaAccesible="@Textos["AriaQuitarFiltroTipo"]" OnQuitar="() => CambiarTipoFiltroAsync(string.Empty)" />
+            }
+            @if (_gravedadFiltro.Length > 0)
+            {
+                <ChipFiltro Etiqueta="@EtiquetaChipGravedad" EtiquetaAccesible="@Textos["AriaQuitarFiltroGravedad"]" OnQuitar="() => CambiarGravedadFiltroAsync(string.Empty)" />
+            }
+            @if (_centroFiltro.Length > 0)
+            {
+                <ChipFiltro Etiqueta="@EtiquetaChipCentro" EtiquetaAccesible="@Textos["AriaQuitarFiltroCentro"]" OnQuitar="() => CambiarCentroFiltroAsync(string.Empty)" />
             }
         </Chips>
     </BarraFiltros>
@@ -184,6 +205,15 @@
     @* El modal «Guardar filtro» es de la página, no de una vista concreta. *@
     <FiltrosGuardadosDeListado Conexion="_filtrosGuardados" Pantalla="@PantallaDeFiltrosGuardados" ParametrosDeVista="ParametrosDeVista"
                                OnAplicar="AplicarVistaGuardadaAsync" AlCambiar="StateHasChanged" />
+
+    @* La única acción del lote es eliminar (ICommand que AutorizacionEscrituraBehavior deniega a
+       Consulta): la barra no se le ofrece. La palanca de selección múltiple sigue visible porque
+       vive en la cabecera, compartida y con contenido de lectura, y seleccionar no escribe.
+       Va dentro del contenedor de la página para que la hoja de estilos de esta pantalla la alcance. *@
+    <SoloConEscritura>
+        <BarraAccionesLote Cantidad="_seleccionados.Count" Eliminando="_eliminandoLote"
+                            OnLimpiar="() => _seleccionados.Clear()" OnEliminar="() => _confirmarEliminarLoteVisible = true" />
+    </SoloConEscritura>
 </div>
 
 <DrawerFormulario Visible="_drawerVisible" VisibleChanged="CerrarDrawerAsync"
@@ -204,8 +234,8 @@
     else
     {
         @* El Centro solo se elige al crear: EditarIncidenciaCommand no lo lleva. *@
-        <div class="campo">
-            <label>@Textos["EtiquetaCentro"]</label>
+        <div class="campo" role="group" aria-labelledby="incidencia-centro-fijado">
+            <label id="incidencia-centro-fijado">@Textos["EtiquetaCentro"]</label>
             <p class="texto-vacio-seccion">@_centroNombreEnEdicion</p>
         </div>
     }
@@ -242,14 +272,6 @@
     Mensaje="@Textos["ConfirmarEliminarMensaje"]"
     EnProgreso="_eliminando"
     OnConfirmar="ConfirmarEliminarAsync" />
-
-@* La única acción del lote es eliminar (ICommand que AutorizacionEscrituraBehavior deniega a
-   Consulta): la barra no se le ofrece. La palanca de selección múltiple sigue visible porque
-   vive en la cabecera, compartida y con contenido de lectura, y seleccionar no escribe. *@
-<SoloConEscritura>
-    <BarraAccionesLote Cantidad="_seleccionados.Count" Eliminando="_eliminandoLote"
-                        OnLimpiar="() => _seleccionados.Clear()" OnEliminar="() => _confirmarEliminarLoteVisible = true" />
-</SoloConEscritura>
 
 <DialogoConfirmacion
     Visible="_confirmarEliminarLoteVisible"

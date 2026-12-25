@@ -308,12 +308,39 @@ public class TarifasOperadorCaeRlsTests : IAsyncLifetime
         _sesion.TenantOrigenId = tenantOrigen;
     }
 
-    private async Task<Result> FijarAsync(Guid empresa, ConceptoTarifaOperadorCae concepto, decimal precio)
+    /// <summary>
+    /// Los tres conceptos viajan en un guardado: se ven los tres o ninguno. El control negativo es una Empresa que el Operador A
+    /// no gestiona.
+    /// </summary>
+    [Fact]
+    public async Task Las_tarifas_de_una_Empresa_se_guardan_juntas_y_ninguna_si_el_Operador_CAE_no_la_gestiona()
+    {
+        ConceptoDeTarifaOperadorCae[] tres =
+        [
+            new(ConceptoTarifaOperadorCae.VisitaTrabajadorExtranjero, 40m, true),
+            new(ConceptoTarifaOperadorCae.CentroNuevo, 25m, true),
+            new(ConceptoTarifaOperadorCae.ObraNueva, 120m, false),
+        ];
+        Como("Administrador", _operadorA);
+
+        (await FijarAsync(_empresaY, tres)).Error.Should().Be(AutorizacionTarifasOperadorCae.EmpresaNoGestionada);
+        (await ContarComoRuntimeAsync(_operadorA)).Should().Be(0, "la Empresa Y la gestiona el Operador B");
+
+        (await FijarAsync(_empresaX, tres)).EsExitoso.Should().BeTrue();
+        (await LeerAsync())!.Select(t => (t.Concepto, t.PrecioUnitario, t.Activa)).Should().BeEquivalentTo(
+            tres.Select(c => (c.Concepto, c.PrecioUnitario, c.Activa)));
+        (await ContarComoRuntimeAsync(_operadorB)).Should().Be(0, "las filas son del Tenant de origen del Operador A");
+    }
+
+    private Task<Result> FijarAsync(Guid empresa, ConceptoTarifaOperadorCae concepto, decimal precio) =>
+        FijarAsync(empresa, new ConceptoDeTarifaOperadorCae(concepto, precio, true));
+
+    private async Task<Result> FijarAsync(Guid empresa, params ConceptoDeTarifaOperadorCae[] conceptos)
     {
         await using var scope = _arnes.Servicios.CreateAsyncScope();
         var contexto = scope.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
-        var handler = new FijarTarifaOperadorCaeCommandHandler(_sesion, contexto, contexto, contexto, TimeProvider.System, CaeManager.IntegrationTests.OutboundTenantTecAbierto.Instancia);
-        return await handler.Handle(new FijarTarifaOperadorCaeCommand(empresa, concepto, precio, "EUR", true), CancellationToken.None);
+        var handler = new FijarTarifasOperadorCaeCommandHandler(_sesion, contexto, contexto, contexto, TimeProvider.System, CaeManager.IntegrationTests.OutboundTenantTecAbierto.Instancia);
+        return await handler.Handle(new FijarTarifasOperadorCaeCommand(empresa, "EUR", conceptos), CancellationToken.None);
     }
 
     private async Task<IReadOnlyList<TarifaOperadorCaeDto>?> LeerAsync()

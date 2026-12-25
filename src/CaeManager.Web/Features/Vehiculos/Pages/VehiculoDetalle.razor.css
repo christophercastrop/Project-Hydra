@@ -53,7 +53,7 @@
 .vehiculo360 ::deep .cabecera-identidad {
     padding: var(--space-5);
     margin-bottom: var(--space-4);
-    border-color: #b9c4d2;
+    border-color: var(--color-border-strong);
     box-shadow: 0 1px 3px rgba(22, 30, 39, .10);
 }
 
@@ -98,7 +98,7 @@
 }
 
 .vehiculo360 ::deep .tarjeta {
-    border-color: #b9c4d2;
+    border-color: var(--color-border-strong);
     box-shadow: 0 1px 3px rgba(22, 30, 39, .10);
 }
 

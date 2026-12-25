@@ -72,8 +72,9 @@ public interface IDocumentAIProvider
 /// se pudo contrastar», nunca como «limpio».
 ///
 /// <paramref name="PaginasSinLeer"/> tampoco lo rellena ningún proveedor: el
-/// router lo fija cuando un escaneado largo no se leyó entero, y 0 significa
-/// que no quedó ninguna. Se guarda en la caché, de modo que una lectura parcial
+/// router lo fija cuando un escaneado largo no se leyó entero o cuando el OCR
+/// de alguna página volvió vacío (en blanco o ilegible), y 0 significa que no
+/// quedó ninguna. Se guarda en la caché, de modo que una lectura parcial
 /// lo sigue siendo al repetirse desde ella.
 ///
 /// <paramref name="EsDocumentoCae"/> es la indicación explícita del proveedor de si el documento es documentación CAE

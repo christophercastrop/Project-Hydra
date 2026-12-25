@@ -173,21 +173,21 @@ public class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, 
         catch (Exception ex)
         {
             cronometro.Stop();
-            // Lo verdaderamente inesperado: aquí sí interesa la excepción
-            // completa, porque no hay Result que la describa (ver
+            // Lo verdaderamente inesperado: no hay Result que lo describa, así que
+            // se registra el diagnóstico (tipos, SqlState y pila de cada causa; ver
             // Project-Hydra-Negocio/tecnico/ARCHITECTURE.md, "Manejo de errores"). El span lo refleja con
             // el mismo criterio: Error, no un Result de negocio. La descripción
             // del estado lleva el tipo y no ex.Message: el mensaje de una
             // excepción puede arrastrar datos personales (un valor que no
             // validó, un nombre), y el estado del span es un dato de
-            // correlación que no tiene por qué llevarlos. La excepción
-            // completa sigue en el LogError de abajo, como hasta ahora.
+            // correlación que no tiene por qué llevarlos. El LogError de
+            // abajo sigue el mismo criterio con DiagnosticoExcepcion.
             actividad?.SetTag("DuracionMs", cronometro.ElapsedMilliseconds);
             actividad?.SetTag("exception.type", ex.GetType().FullName);
             actividad?.SetStatus(ActivityStatusCode.Error, ex.GetType().Name);
             _logger.LogError(
-                ex, "{Request} lanzó {Excepcion} tras {DuracionMs} ms",
-                nombre, ex.GetType().Name, cronometro.ElapsedMilliseconds);
+                "{Request} lanzó {Excepcion} tras {DuracionMs} ms. {Diagnostico}",
+                nombre, ex.GetType().Name, cronometro.ElapsedMilliseconds, DiagnosticoExcepcion.Describir(ex));
             // Alertas por tasa (Horizonte 2.4): una excepción es un fallo
             // igual que un Result fallido a efectos de la tasa de error —
             // ver RegistrarDesenlace para el otro punto de entrada.

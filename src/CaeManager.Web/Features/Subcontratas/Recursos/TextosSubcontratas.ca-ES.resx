@@ -145,7 +145,7 @@
     <value>{0} urgents</value>
   </data>
   <data name="MenuEliminar" xml:space="preserve">
-    <value>Eliminar</value>
+    <value>Donar de baixa la subcontracta</value>
   </data>
   <data name="EtiquetaPaginador" xml:space="preserve">
     <value>subcontracta(es)</value>
@@ -181,7 +181,7 @@
     <value>Desar</value>
   </data>
   <data name="ConfirmarEliminarTitulo" xml:space="preserve">
-    <value>Vols eliminar {0}?</value>
+    <value>Vols donar de baixa la subcontracta {0}?</value>
   </data>
   <data name="ConfirmarEliminarMensaje" xml:space="preserve">
     <value>S'amagarà de les llistes actives. Podràs desfer-ho des de l'avís que apareixerà; després, només un Administrador d'aquesta organització pot recuperar-la des d'Auditoria.</value>
@@ -211,10 +211,10 @@
     <value>No hem pogut desar els canvis. Torna-ho a provar d'aquí a uns segons.</value>
   </data>
   <data name="ToastEliminada" xml:space="preserve">
-    <value>Subcontracta eliminada correctament.</value>
+    <value>Subcontracta donada de baixa correctament.</value>
   </data>
   <data name="ToastErrorEliminar" xml:space="preserve">
-    <value>No hem pogut eliminar la subcontracta. Torna-ho a provar d'aquí a uns segons.</value>
+    <value>No hem pogut donar de baixa la subcontracta. Torna-ho a provar d'aquí a uns segons.</value>
   </data>
   <data name="ToastLoteEliminadas" xml:space="preserve">
     <value>{0} subcontracta(es) eliminada(es).</value>
@@ -433,10 +433,16 @@
     <value>Si el teu accés està limitat a una cartera, només apareixen els treballadors amb una assignació activa en un dels seus centres.</value>
   </data>
   <data name="DocumentacionNoModeladaTitulo" xml:space="preserve">
-    <value>Documentació no modelada a escala de Subcontracta</value>
+    <value>Els documents són a cada treballador</value>
   </data>
   <data name="DocumentacionNoModeladaDescripcion" xml:space="preserve">
-    <value>El model de dades actual només associa Documents a Treballador, Client, Empresa o Vehicle — consulta la pestanya Documentació de cada Treballador d'aquesta subcontracta.</value>
+    <value>Obre un dels treballadors d'aquesta subcontracta per veure'n la documentació.</value>
+  </data>
+  <data name="DocumentacionGestionadaTitulo" xml:space="preserve">
+    <value>La subcontracta i els seus treballadors tenen documentació pròpia</value>
+  </data>
+  <data name="DocumentacionGestionadaDescripcion" xml:space="preserve">
+    <value>Obre la fitxa 360 per veure els documents de la subcontracta, o un dels seus treballadors per veure els seus.</value>
   </data>
   <data name="BotonVerSusTrabajadores" xml:space="preserve">
     <value>Veure els seus treballadors</value>
@@ -766,7 +772,7 @@
     <value>centres amb activitat</value>
   </data>
   <data name="GlosaSupervision" xml:space="preserve">
-    <value>documents amb problema a la supervisió</value>
+    <value>incidències a la supervisió</value>
   </data>
   <data name="GlosaTrabajadores" xml:space="preserve">
     <value>treballadors</value>
@@ -815,6 +821,9 @@
   </data>
   <data name="SupervisionNuncaComprobada" xml:space="preserve">
     <value>Mai comprovada</value>
+  </data>
+  <data name="SupervisionFaltaVincularCliente" xml:space="preserve">
+    <value>Cal vincular la Subcontracta amb el Client {0} per registrar verificacions.</value>
   </data>
   <data name="SupervisionValidoHasta" xml:space="preserve">
     <value>vàlid fins al {0}</value>
@@ -959,7 +968,7 @@
   <data name="EvidenciaActualVerificacion" xml:space="preserve"><value>Evidència actual: {0}. Tria un altre arxiu per substituir-la.</value></data>
   <data name="ErrorActualizarVerificacion" xml:space="preserve"><value>No hem pogut desar els canvis de la verificació. Torna-ho a provar d'aquí a uns segons.</value></data>
   <data name="ToastVerificacionRecuperada" xml:space="preserve"><value>Verificació de «{0}» recuperada.</value></data>
-  <data name="ToastErrorDeshacerVerificacion" xml:space="preserve"><value>No hem pogut desfer el canvi de la verificació.</value></data>
+  <data name="ToastErrorDeshacerVerificacion" xml:space="preserve"><value>No hem pogut desfer el canvi de la verificació. Torna-ho a provar.</value></data>
   <data name="UrlAccesoOcultaAyuda" xml:space="preserve"><value>Hi ha una adreça desada que no mostrem perquè pot incloure un usuari o una contrasenya. Es conserva si no n'escrius una altra ni la treus; per veure-la, copia-la.</value></data>
   <data name="CopiarLaUrlGuardada" xml:space="preserve"><value>la URL desada</value></data>
   <data name="ToastSinDireccionGuardada" xml:space="preserve"><value>No hi ha cap adreça desada.</value></data>
