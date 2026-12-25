@@ -82,7 +82,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
             new ProteccionLoteInbound(_proteccion)).Handle(new(_contrato.Id, _formacion) { ParaLote = true }, CancellationToken.None);
         var grupo = new GrupoValidacionInboundDto(_ana, _lecturaCorrecta.Datos.PlantillaId, _lecturaCorrecta.Datos.RequisitoId,
             [_contrato.Id, segundo.Id]);
-        return new(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion))
+        return new(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaVista: null)
         {
             Lote = new(grupo, apertura!.AperturaLote!, true)
         };
