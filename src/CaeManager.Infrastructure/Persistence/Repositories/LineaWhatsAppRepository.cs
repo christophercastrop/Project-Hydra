@@ -13,10 +13,14 @@ public class LineaWhatsAppRepository(CaeManagerDbContext dbContext) : ILineaWhat
     public async Task<LineaWhatsApp?> ObtenerActualPorIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var linea = (await dbContext.ListarActualesAsync(
-            dbContext.LineasWhatsApp.Include(l => l.MiembrosPool), l => l.Id == id, cancellationToken)).FirstOrDefault();
-        // La relectura de la línea no repone su grupo: reemplazarlo intentaría borrar a un miembro que otra persona ya quitó.
+            dbContext.LineasWhatsApp, l => l.Id == id, cancellationToken)).FirstOrDefault();
         if (linea is not null)
-            await dbContext.RecargarColeccionAsync(linea, l => l.MiembrosPool, cancellationToken);
+        {
+            // ReemplazarMiembrosPool solo da de alta o de baja a los miembros.
+            await dbContext.ConciliarColeccionAsync(linea, l => l.MiembrosPool, recargarEscalares: false, cancellationToken);
+            dbContext.Entry(linea).Collection(l => l.MiembrosPool).IsLoaded = true;
+        }
+
         return linea;
     }
 

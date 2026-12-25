@@ -1,10 +1,14 @@
+using System.Data.Common;
 using CaeManager.Application.Comunicaciones.Deteccion;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Infrastructure.Integraciones;
+using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
 
 namespace CaeManager.Web.Tests;
@@ -23,6 +27,49 @@ public partial class IngestaRepetidaTrasUnChoqueTests
 
     /// <summary>Todo mensaje que se analice deja una alerta crítica.</summary>
     private bool _hayUnCasoCritico;
+
+    [Theory]
+    [InlineData("Integraciones.WhatsApp.ErrorRed")]
+    [InlineData("Integraciones.WhatsApp.TiempoAgotado")]
+    [InlineData("Integraciones.WhatsApp.Transitorio")]
+    public async Task Al_reintentar_la_descarga_se_guarda_el_documento_y_se_responde_una_sola_vez(string codigo)
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: true);
+        Meta.ErrorDelPrimerDocumento = Error.Crear(codigo, "El documento todavía no está disponible.");
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(EstadoEventoWebhook.Pendiente, Intentos: 1, Entrantes: 0, Salientes: 0, Adjuntos: 0));
+        _avisosDeWhatsApp.Should().Be(0);
+        Meta.Aceptados.Should().Be(0);
+
+        Meta.ErrorDelPrimerDocumento = null;
+        await RetomarElDeWhatsAppAsync(yaNoFalla: true);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(EstadoEventoWebhook.Completado, Intentos: 1, Entrantes: 1, Salientes: 1, Adjuntos: 1));
+        _avisosDeWhatsApp.Should().Be(1);
+        Meta.Aceptados.Should().Be(1);
+        await using var lectura = CrearContexto(_tenant);
+        var entrante = await lectura.Mensajes.SingleAsync(m => m.MensajeExternoId == UnDocumento.Wamid);
+        (await lectura.AdjuntosMensaje.SingleAsync()).MensajeId.Should().Be(entrante.Id);
+    }
+
+    [Fact]
+    public async Task Si_al_reintentar_se_confirma_que_el_archivo_supera_el_limite_se_conserva_el_mensaje()
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: false);
+        Meta.ErrorDelPrimerDocumento = Error.Crear("Integraciones.WhatsApp.ErrorRed", "No pudimos conectar con Meta.");
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(EstadoEventoWebhook.Pendiente, Intentos: 1, Entrantes: 0, Salientes: 0, Adjuntos: 0));
+
+        Meta.ErrorDelPrimerDocumento = Error.Crear("Integraciones.WhatsApp.MediaDemasiadoGrande", "El adjunto supera el tamaño máximo admitido.");
+        await RetomarElDeWhatsAppAsync(yaNoFalla: false);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(EstadoEventoWebhook.Completado, Intentos: 1, Entrantes: 1, Salientes: 0, Adjuntos: 0));
+        _avisosDeWhatsApp.Should().Be(1);
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.Mensajes.SingleAsync(m => m.MensajeExternoId == UnDocumento.Wamid)).CuerpoHtml.Should().Contain("informe.pdf");
+    }
 
     [Fact]
     public async Task Si_falla_el_segundo_mensaje_de_WhatsApp_no_se_guarda_nada_a_medias_y_al_retomarlo_entran_enteros()
@@ -169,12 +216,69 @@ public partial class IngestaRepetidaTrasUnChoqueTests
     }
 
     [Fact]
-    public async Task En_el_ultimo_intento_queda_el_mensaje_que_falla_sin_adjunto_ni_respuesta_automatica()
+    public async Task En_el_ultimo_intento_el_documento_se_guarda_sin_asignar_si_la_carga_del_grupo_no_esta_disponible()
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: true);
+        await using (var siembra = CrearContexto(_tenant))
+        {
+            var linea = await siembra.LineasWhatsApp.SingleAsync();
+            linea.ConfigurarAsignacion(ModoAsignacionLinea.PoolInbound, null);
+            linea.ReemplazarMiembrosPool([Guid.NewGuid()]);
+            var evento = await siembra.EventosWebhook.SingleAsync();
+            for (var i = 1; i < EventoWebhook.MaximoIntentos; i++)
+                evento.RegistrarFallo("Lectura pendiente.");
+            evento.MarcarEnProceso();
+            await siembra.SaveChangesAsync();
+        }
+
+        var carga = new CargaDisponibleDesdeLaSegundaLectura();
+        await using (var contexto = CrearContexto(new TenantActualAmbiental { TenantId = _tenant }, [carga], []))
+        {
+            var servicio = IngestaEnUnaConversacionCargadaTests.IngestaDeWhatsApp(contexto, _meta, _almacen);
+            await servicio.ProcesarAsync(await contexto.EventosWebhook.SingleAsync(), CancellationToken.None);
+            await contexto.SaveChangesAsync();
+        }
+
+        carga.Lecturas.Should().Be(1);
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(
+            EstadoEventoWebhook.Completado, EventoWebhook.MaximoIntentos - 1, Entrantes: 1, Salientes: 1, Adjuntos: 1));
+        await using var lectura = CrearContexto(_tenant);
+        var entrante = await lectura.Mensajes.SingleAsync(m => m.MensajeExternoId == UnDocumento.Wamid);
+        var hilo = await lectura.Conversaciones.SingleAsync(c => c.Id == entrante.ConversacionId);
+        hilo.EjecutivoAsignadoId.Should().BeNull();
+        var adjunto = await lectura.AdjuntosMensaje.SingleAsync(a => a.MensajeId == entrante.Id);
+        adjunto.NombreArchivo.Should().Be("informe.pdf");
+        _almacen.Subidas.Should().ContainSingle().Which.Should().Be(adjunto.ArchivoUrl);
+    }
+
+    private sealed class CargaDisponibleDesdeLaSegundaLectura : DbCommandInterceptor
+    {
+        public int Lecturas { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("GROUP BY", StringComparison.Ordinal)
+                && command.CommandText.Contains(nameof(Conversacion.EjecutivoAsignadoId), StringComparison.Ordinal)
+                && ++Lecturas == 1)
+                throw new TimeoutException();
+
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task En_el_ultimo_intento_queda_el_mensaje_que_falla_sin_adjunto_ni_respuesta_automatica(bool devuelveError)
     {
         await SembrarLineaAsync(conRespuestaDeTriaje: true);
         await using (var contexto = CrearContexto(_tenant))
             await contexto.EventosWebhook.ExecuteUpdateAsync(s => s.SetProperty(e => e.Intentos, EventoWebhook.MaximoIntentos - 1));
-        Meta.AlDescargarElPrimero = () => throw new InvalidOperationException("Falla la descarga.");
+        if (devuelveError)
+            Meta.ErrorDelPrimerDocumento = Error.Crear("Integraciones.WhatsApp.TiempoAgotado", "Meta no respondió a tiempo.");
+        else
+            Meta.AlDescargarElPrimero = () => throw new InvalidOperationException("Falla la descarga.");
 
         await EjecutarUnCicloAsync(ServicioDeWhatsApp);
 

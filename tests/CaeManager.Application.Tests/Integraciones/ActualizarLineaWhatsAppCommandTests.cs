@@ -55,11 +55,15 @@ public class ActualizarLineaWhatsAppCommandTests
     [Fact]
     public async Task Dos_guardados_seguidos_con_la_version_releida_se_aplican_los_dos()
     {
+        var versionInicial = _conexion.Version;
         var segundo = Guid.NewGuid();
 
-        (await EditarAsync(_conexion.Version, Guid.NewGuid())).EsExitoso.Should().BeTrue();
-        (await EditarAsync(_conexion.Version, segundo)).EsExitoso.Should().BeTrue();
+        (await EditarAsync(versionInicial, Guid.NewGuid())).EsExitoso.Should().BeTrue();
+        var versionReleida = _conexion.Version;
+        versionReleida.Should().NotBe(versionInicial);
+        (await EditarAsync(versionReleida, segundo)).EsExitoso.Should().BeTrue();
 
+        _conexion.Version.Should().NotBe(versionReleida);
         _linea.ComercialAsignadoId.Should().Be(segundo);
     }
 

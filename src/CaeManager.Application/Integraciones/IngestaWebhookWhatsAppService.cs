@@ -320,28 +320,25 @@ public class IngestaWebhookWhatsAppService(
                 (clienteEmpresarial, gestorDeReferencia) = (cliente.Id, cliente.EjecutivoUsuarioId);
         }
 
-        await foreach (var usuarioId in CandidatosAsync(gestorDeReferencia, linea, cancellationToken))
+        try
         {
-            MotivoResponsableNoElegible? motivo;
-            try
+            await foreach (var usuarioId in CandidatosAsync(gestorDeReferencia, linea, cancellationToken))
             {
-                motivo = await elegibilidadResponsable.EvaluarParaClienteEmpresarialAsync(
+                var motivo = await elegibilidadResponsable.EvaluarParaClienteEmpresarialAsync(
                     usuarioId, clienteEmpresarial, cancellationToken);
-            }
-            catch (Exception ex) when (evento.Intentos + 1 >= EventoWebhook.MaximoIntentos && !cancellationToken.IsCancellationRequested)
-            {
-                logger.LogError(
-                    "No se pudo comprobar quién puede atender la conversación nueva de la conexión {ConexionId} (evento {EventoId}): entra sin asignar porque es el último intento. {Diagnostico}",
-                    linea.ConexionIntegracionId, evento.Id, DiagnosticoExcepcion.Describir(ex));
-                break;
-            }
+                if (motivo is null)
+                    return new DestinoAsignacion(clienteEmpresarial, usuarioId);
 
-            if (motivo is null)
-                return new DestinoAsignacion(clienteEmpresarial, usuarioId);
-
-            logger.LogWarning(
-                "La conversación nueva de la conexión {ConexionId} no se asigna a {UsuarioId}: no puede atenderla ({Motivo}).",
-                linea.ConexionIntegracionId, usuarioId, motivo);
+                logger.LogWarning(
+                    "La conversación nueva de la conexión {ConexionId} no se asigna a {UsuarioId}: no puede atenderla ({Motivo}).",
+                    linea.ConexionIntegracionId, usuarioId, motivo);
+            }
+        }
+        catch (Exception ex) when (evento.Intentos + 1 >= EventoWebhook.MaximoIntentos && !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(
+                "No se pudo comprobar quién puede atender la conversación nueva de la conexión {ConexionId} (evento {EventoId}): entra sin asignar porque es el último intento. {Diagnostico}",
+                linea.ConexionIntegracionId, evento.Id, DiagnosticoExcepcion.Describir(ex));
         }
 
         return new DestinoAsignacion(clienteEmpresarial, null);
@@ -399,8 +396,12 @@ public class IngestaWebhookWhatsAppService(
         var descarga = await whatsAppClient.DescargarMediaAsync(linea.TokenAcceso, mensaje.MediaId!, cancellationToken);
         if (descarga.EsFallido)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             logger.LogWarning("No se pudo descargar el adjunto {MediaId} del mensaje {Wamid} ({CodigoError}).",
                 mensaje.MediaId, mensaje.Wamid, descarga.Error.Codigo);
+            if (CodigosErrorWhatsApp.EsDescargaReintentable(descarga.Error))
+                throw new InvalidOperationException(FalloDeLaIngesta);
+
             return;
         }
 

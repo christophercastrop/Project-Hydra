@@ -1,3 +1,4 @@
+using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Integraciones.Commands.ActualizarLineaWhatsApp;
 using CaeManager.Domain.Common;
@@ -7,6 +8,7 @@ using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
 using Doble = CaeManager.Web.Tests.LecturasTrasUnCambioDeOtroCircuitoTests.Doble;
 
@@ -89,6 +91,42 @@ public class EdicionDeUnaLineaDeWhatsAppEnDosCircuitosTests : HiloReasignadoEnOt
 
         resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : null);
         (await LeerMiembrosAsync(lineaId)).Should().BeEquivalentTo([_tercero]);
+    }
+
+    [Fact]
+    public async Task La_edicion_lee_el_grupo_en_una_consulta_y_recoge_las_altas_y_bajas_del_otro_circuito()
+    {
+        var lineaId = await SembrarLineaAsync(_primero, _segundo);
+        var contador = new LecturasDelGrupo();
+        await using var circuito = CrearContexto(new TenantActualAmbiental { TenantId = _tenant }, [contador], []);
+        var lineas = new LineaWhatsAppRepository(circuito);
+        var inicial = await lineas.ObtenerActualPorIdAsync(lineaId);
+        circuito.Entry(inicial!).Collection(l => l.MiembrosPool).IsLoaded.Should().BeTrue();
+        inicial!.MiembrosPool.Select(m => m.UsuarioId).Should().BeEquivalentTo([_primero, _segundo]);
+        contador.Lecturas.Should().Be(1);
+
+        await using var otro = CrearContexto(_tenant);
+        (await EditarAsync(otro, lineaId, await LeerVersionAsync(lineaId), _segundo, _tercero)).EsExitoso.Should().BeTrue();
+
+        var actual = await lineas.ObtenerActualPorIdAsync(lineaId);
+
+        actual!.MiembrosPool.Select(m => m.UsuarioId).Should().BeEquivalentTo([_segundo, _tercero]);
+        circuito.MiembrosPoolLinea.Local.Select(m => m.UsuarioId).Should().BeEquivalentTo([_segundo, _tercero]);
+        contador.Lecturas.Should().Be(2);
+    }
+
+    private sealed class LecturasDelGrupo : DbCommandInterceptor
+    {
+        public int Lecturas { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains(nameof(CaeManagerDbContext.MiembrosPoolLinea), StringComparison.Ordinal))
+                Lecturas++;
+
+            return ValueTask.FromResult(result);
+        }
     }
 
     [Fact]

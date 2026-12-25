@@ -1844,6 +1844,8 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
         /// <summary>Al descargar el primero, con su conversación ya leída.</summary>
         public Action? AlDescargarElPrimero { get; set; }
 
+        public Error? ErrorDelPrimerDocumento { get; set; }
+
         private NotificacionWhatsAppDto Recibir()
         {
             Recibidos++;
@@ -1862,7 +1864,11 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
             if (mediaId == "media-2")
                 AlDescargarElSegundo?.Invoke();
             else
+            {
                 AlDescargarElPrimero?.Invoke();
+                if (ErrorDelPrimerDocumento is { } error)
+                    return Task.FromResult(Result.Fallo<MediaDescargadoWhatsAppDto>(error));
+            }
             return Task.FromResult(Result.Exito(new MediaDescargadoWhatsAppDto([1], "application/pdf")));
         }
 
