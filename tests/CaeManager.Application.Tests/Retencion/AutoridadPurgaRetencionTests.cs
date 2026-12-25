@@ -18,6 +18,10 @@ namespace CaeManager.Application.Tests.Retencion;
 public class AutoridadPurgaRetencionTests
 {
     private static readonly DateOnly Hoy = DiaDeNegocio.Hoy();
+    private static readonly IOptions<RetencionDatosOptions> PoliticaActiva =
+        Options.Create(new RetencionDatosOptions { Activa = true });
+    private static readonly IOptions<RetencionDatosOptions> PoliticaApagada =
+        Options.Create(new RetencionDatosOptions { Activa = false });
 
     public static TheoryData<string?> RolesSinPermiso() =>
         new() { "GestorCae", "DireccionCae", "CoordinadorCae", "Consulta", "Cliente", null };
@@ -27,13 +31,12 @@ public class AutoridadPurgaRetencionTests
     public async Task Quien_no_es_Administrador_no_busca_diagnostica_ni_ejecuta(string? rol)
     {
         var usuario = new UsuarioConRolEfectivo(rol);
-        var activa = Options.Create(new RetencionDatosOptions { Activa = true });
 
-        (await new BuscarDatosPurgablesCommandHandler(null!, activa, usuario).Handle(new BuscarDatosPurgablesCommand(), default))
+        (await new BuscarDatosPurgablesCommandHandler(null!, PoliticaActiva, usuario).Handle(new BuscarDatosPurgablesCommand(), default))
             .Error.Should().Be(AutoridadPurgaRetencion.SoloAdministrador);
         (await new DiagnosticarDatosPurgablesCommandHandler(null!, usuario).Handle(new DiagnosticarDatosPurgablesCommand(), default))
             .Error.Should().Be(AutoridadPurgaRetencion.SoloAdministrador);
-        (await new EjecutarPurgaCommandHandler(null!, usuario).Handle(new EjecutarPurgaCommand(Guid.NewGuid()), default))
+        (await new EjecutarPurgaCommandHandler(null!, PoliticaActiva, usuario).Handle(new EjecutarPurgaCommand(Guid.NewGuid()), default))
             .Error.Should().Be(AutoridadPurgaRetencion.SoloAdministrador);
     }
 
@@ -50,7 +53,7 @@ public class AutoridadPurgaRetencionTests
         [
             await new MarcarTenantAvisadoCommandHandler(repositorio, usuario, unidad)
                 .Handle(new MarcarTenantAvisadoCommand(solicitud.Id), default),
-            await new ProgramarPurgaCommandHandler(repositorio, usuario, unidad)
+            await new ProgramarPurgaCommandHandler(repositorio, PoliticaActiva, usuario, unidad)
                 .Handle(new ProgramarPurgaCommand(solicitud.Id, Hoy), default),
             await new CancelarPurgaCommandHandler(repositorio, usuario, unidad)
                 .Handle(new CancelarPurgaCommand(solicitud.Id, "Se conserva"), default),
@@ -73,7 +76,7 @@ public class AutoridadPurgaRetencionTests
             .Handle(new MarcarTenantAvisadoCommand(solicitud.Id), default)).EsExitoso.Should().BeTrue();
         solicitud.Estado.Should().Be(EstadoSolicitudPurga.TenantAvisado);
 
-        (await new ProgramarPurgaCommandHandler(repositorio, usuario, unidad)
+        (await new ProgramarPurgaCommandHandler(repositorio, PoliticaActiva, usuario, unidad)
             .Handle(new ProgramarPurgaCommand(solicitud.Id, Hoy), default)).EsExitoso.Should().BeTrue();
         solicitud.Estado.Should().Be(EstadoSolicitudPurga.Programada);
 
@@ -94,6 +97,35 @@ public class AutoridadPurgaRetencionTests
         resultado.Error.Codigo.Should().Be("Retencion.Desactivada");
     }
 
+    /// <summary>
+    /// Una propuesta puede existir de antes, incluso ya autorizada: con la política apagada no avanza hacia la
+    /// destrucción. El servicio de ejecución va a null, así que tocarlo haría fallar el test. Descartarla sí se puede.
+    /// </summary>
+    [Fact]
+    public async Task Con_la_politica_apagada_no_se_autoriza_ni_se_ejecuta_y_si_se_descarta()
+    {
+        var usuario = new UsuarioConRolEfectivo("Administrador");
+        var solicitud = new SolicitudPurga(TipoDatoPurgable.TrabajadoresDadosDeBaja, 1, Hoy.AddYears(-5));
+        var repositorio = new SolicitudesFalsas(solicitud);
+        var unidad = new UnitOfWorkFalso();
+
+        (await new ProgramarPurgaCommandHandler(repositorio, PoliticaApagada, usuario, unidad)
+            .Handle(new ProgramarPurgaCommand(solicitud.Id, Hoy), default))
+            .Error.Should().Be(PoliticaRetencionDesactivada.AlAutorizarOEjecutar);
+        solicitud.Estado.Should().Be(EstadoSolicitudPurga.PendienteDeRevision);
+        unidad.VecesGuardado.Should().Be(0);
+
+        solicitud.Programar(Hoy, Guid.NewGuid(), Hoy);
+        (await new EjecutarPurgaCommandHandler(null!, PoliticaApagada, usuario)
+            .Handle(new EjecutarPurgaCommand(solicitud.Id), default))
+            .Error.Should().Be(PoliticaRetencionDesactivada.AlAutorizarOEjecutar);
+        solicitud.Estado.Should().Be(EstadoSolicitudPurga.Programada);
+
+        (await new CancelarPurgaCommandHandler(repositorio, usuario, unidad)
+            .Handle(new CancelarPurgaCommand(solicitud.Id, "Se conserva"), default)).EsExitoso.Should().BeTrue();
+        solicitud.Estado.Should().Be(EstadoSolicitudPurga.Cancelada);
+    }
+
     /// <summary>Con el servicio a null, llegar a él demuestra que la comprobación deja pasar al Administrador.</summary>
     [Fact]
     public async Task El_Administrador_llega_al_servicio_al_diagnosticar_y_al_ejecutar()
@@ -102,7 +134,7 @@ public class AutoridadPurgaRetencionTests
 
         var diagnosticar = () => new DiagnosticarDatosPurgablesCommandHandler(null!, usuario)
             .Handle(new DiagnosticarDatosPurgablesCommand(), default);
-        var ejecutar = () => new EjecutarPurgaCommandHandler(null!, usuario)
+        var ejecutar = () => new EjecutarPurgaCommandHandler(null!, PoliticaActiva, usuario)
             .Handle(new EjecutarPurgaCommand(Guid.NewGuid()), default);
 
         await diagnosticar.Should().ThrowAsync<NullReferenceException>();
