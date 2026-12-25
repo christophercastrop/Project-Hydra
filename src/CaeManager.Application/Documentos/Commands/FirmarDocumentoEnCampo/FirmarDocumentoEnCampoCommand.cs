@@ -213,20 +213,26 @@ public class FirmarDocumentoEnCampoCommandHandler(
 
         var hash = Convert.ToHexStringLower(SHA256.HashData(contenidoFirmado));
 
+        // Releídas: se decide según el estado de cada una, y el contexto de un circuito puede tener la copia de hace un rato.
+        var acreditaciones = await acreditacionRepositorio.ObtenerPorDocumentoIdActualizadasAsync(documento.Id, cancellationToken);
+
         var urlAnterior = documento.ArchivoUrl;
         using var flujoFirmado = new MemoryStream(contenidoFirmado);
         var nuevaUrl = await almacenamiento.GuardarAsync(flujoFirmado, "documento-firmado.pdf", cancellationToken);
         documento.AdjuntarArchivo(nuevaUrl);
 
-        firmasEnCampoRepositorio.Agregar(new FirmaEnCampoDocumento(
-            documento.Id, firmanteUsuarioId, firmanteNombre, firmanteRol, firmadoEnUtc, request.Ubicacion, hash));
+        var firma = new FirmaEnCampoDocumento(
+            documento.Id, firmanteUsuarioId, firmanteNombre, firmanteRol, firmadoEnUtc, request.Ubicacion, hash);
+        firmasEnCampoRepositorio.Agregar(firma);
 
         // Lo que hay en cada plataforma es el archivo sin esta firma. Mismo guardado que el archivo nuevo: o cambian los dos
-        // o ninguno. El reinicio renueva la versión también de las que ya estaban pendientes: si alguien anota una mientras
-        // se firma, uno de los dos recibe el conflicto en vez de dar por subido el archivo nuevo.
-        foreach (var acreditacion in await acreditacionRepositorio.ObtenerPorDocumentoIdAsync(documento.Id, cancellationToken))
+        // o ninguno. El guardado compara la versión de todas, también de la que no se reinicia: si alguien anota una mientras
+        // se firma, uno de los dos recibe el conflicto.
+        foreach (var acreditacion in acreditaciones)
         {
-            if (acreditacion.Estado != EstadoAcreditacion.NoRequerida)
+            if (acreditacion.Estado == EstadoAcreditacion.NoRequerida)
+                acreditacionRepositorio.ExigirMismaVersionAlGuardar(acreditacion);
+            else
                 acreditacion.ReiniciarPorRenovacionDocumento();
         }
 
@@ -237,13 +243,13 @@ public class FirmarDocumentoEnCampoCommandHandler(
         }
         catch (DbUpdateConcurrencyException)
         {
-            await BorrarFirmadoRechazadoAsync(documento.Id, nuevaUrl);
+            await BorrarFirmadoRechazadoAsync(firma, nuevaUrl);
             throw;
         }
 
         if (error is not null)
         {
-            await BorrarFirmadoRechazadoAsync(documento.Id, nuevaUrl);
+            await BorrarFirmadoRechazadoAsync(firma, nuevaUrl);
             return Result.Fallo(error);
         }
 
@@ -283,17 +289,28 @@ public class FirmarDocumentoEnCampoCommandHandler(
         return Result.Exito();
     }
 
-    /// <summary>El guardado no se confirmó: el PDF recién estampado no es de ningún Documento.</summary>
-    private async Task BorrarFirmadoRechazadoAsync(Guid documentoId, string url)
+    /// <summary>
+    /// El guardado falló: el PDF recién estampado se borra, salvo que la firma conste en la base o no se pueda comprobar. Un
+    /// COMMIT confirmado cuya respuesta se pierde se reintenta y falla, y entonces ese PDF es el archivo del Documento.
+    /// </summary>
+    private async Task BorrarFirmadoRechazadoAsync(FirmaEnCampoDocumento firma, string url)
     {
         try
         {
+            if (await firmasEnCampoRepositorio.PodriaExistirAsync(firma.Id, CancellationToken.None))
+            {
+                logger.LogWarning(
+                    "El guardado de la firma en campo {FirmaId} del documento {DocumentoId} falló, pero puede estar guardada: su PDF se conserva.",
+                    firma.Id, firma.DocumentoId);
+                return;
+            }
+
             await almacenamiento.EliminarAsync(url, CancellationToken.None);
         }
         catch (Exception ex)
         {
             logger.LogError("No se pudo borrar el PDF de la firma rechazada del documento {DocumentoId} ({TipoExcepcion}).",
-                documentoId, ex.GetType().Name);
+                firma.DocumentoId, ex.GetType().Name);
         }
     }
 

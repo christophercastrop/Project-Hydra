@@ -233,10 +233,11 @@ public partial class FirmaEnCampoTab : ComponentBase, IAsyncDisposable
             }
 
             Toasts.Mostrar("Documento firmado.", TonoToast.Exito);
+            // Antes de limpiar el lienzo, que puede fallar si se ha cambiado de pestaña: la firma ya está guardada.
+            await OnFirmado.InvokeAsync();
             await _modulo.InvokeVoidAsync("limpiar", _idCanvas);
             _trazoIniciado = false;
             await CargarAsync();
-            await OnFirmado.InvokeAsync();
         }
         catch (PresupuestoMemoriaAgotadoException)
         {
