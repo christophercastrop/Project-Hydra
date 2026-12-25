@@ -1,6 +1,7 @@
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
 using MediatR;
 using Microsoft.Extensions.Localization;
@@ -17,6 +18,8 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// decide la consulta. El requerimiento conserva su estado y su vigencia hasta que el Tenant TCE gestione el
 /// nuevo (decisión del 2026-12-18), que llega en
 /// <see cref="RequerimientoTec.Sustituta"/>. Sin veredicto ni lectura vigente acreditada se muestra «Guardado».
+/// Con un documento a la espera de validar, lectura vigente y original identificado, la acción es
+/// <see cref="AccionRequerimientoTec.SubirOtro"/>.
 /// En la carga inicial, si falla la consulta de entrega se puede seguir subiendo. Durante el refresco
 /// el fallo se propaga para conservar la última lista completa y espaciar los reintentos.
 /// </summary>
@@ -25,6 +28,12 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
 {
     public bool Disponible => true;
 
+    // El refresco pide solo la entrega y, sin consentimiento, llega sin contratos: se conserva la fecha de inicio ya leída.
+    private readonly Dictionary<Guid, DateOnly> _inicios = [];
+
+    // Solo la lectura completa dice qué se puede resolver en «Quién lee mis documentos»; el refresco conserva lo leído.
+    private readonly HashSet<Guid> _seResuelvenEnQuienLee = [];
+
     public async Task<IReadOnlyList<RequerimientoTec>> ListarAsync(bool refresco = false, CancellationToken ct = default)
     {
         var filas = await mediator.Send(new ObtenerRequerimientosTecQuery(AvisarSinPermiso: true), ct);
@@ -32,6 +41,14 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             return [];
 
         var entrega = await EntregaDocumentalTec.ConsultarAsync(mediator, refresco, ct);
+        foreach (var (contratoId, inicio) in entrega.Inicios)
+            _inicios[contratoId] = inicio;
+        if (!refresco)
+        {
+            _seResuelvenEnQuienLee.Clear();
+            _seResuelvenEnQuienLee.UnionWith(entrega.SeResuelvenEnQuienLee);
+        }
+
         return filas.Select(f => Mapear(f, entrega.ParaContrato(f.ContratoAccesoId))).ToList();
     }
 
@@ -39,13 +56,16 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
         EstadoRequerimientoTec Estado, bool ConDocumento, VeredictoRequerimientoTecDto? Rechazo,
         SustitutaTec? Sustituta, EstadoRequerimientoTec? RevisionParaElPago, VigenciaRequerimientoTec Vigencia);
 
-    // Inicio no necesita distinguir «Guardado» de «Pendiente de validar». Ambos quedan fuera de las correcciones.
+    // Sin lectura vigente acreditada, un documento sin veredicto es «Guardado»; Inicio usa esta misma situación.
     internal static Situacion SituacionDe(RequerimientoTecDto f, EstadoEntregaTec entrega)
     {
         var conDocumentoVigente = f.Estado == EstadoRequerimientoTecSinVeredicto.PendienteDeValidar;
         var evidenciaAceptada = f.Veredicto is { Estado: EstadoVeredictoTec.Aceptada } && f.EstadoDocumento is not null;
         var conDocumento = conDocumentoVigente || evidenciaAceptada;
-        var veredicto = conDocumento ? f.Veredicto : null;
+        // La aceptación de un certificado de aptitud no se enseña: se ve igual que uno a la espera. La función de base ya no la
+        // entrega; esto evita que la regla dependa solo de ella.
+        var veredicto = !conDocumento || f.EsAptitudMedica && f.Veredicto is { Estado: EstadoVeredictoTec.Aceptada }
+            ? null : f.Veredicto;
         var estado = veredicto?.Estado switch
         {
             EstadoVeredictoTec.Aceptada => EstadoRequerimientoTec.Validado,
@@ -94,7 +114,11 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             Motivo: rechazo?.MotivoRechazo,
             Falta: null,
             f.Criterio,
-            puedeSubir && f.AdmiteSubida ? AccionRequerimientoTec.Subir : AccionRequerimientoTec.Ninguna,
+            !f.AdmiteSubida ? AccionRequerimientoTec.Ninguna
+                : puedeSubir ? AccionRequerimientoTec.Subir
+                // Sin la referencia del original, la subida no sabría qué sustituye y el servidor la rechazaría.
+                : estado == EstadoRequerimientoTec.PendienteDeValidar && f.OriginalParaCotejo is not null ? AccionRequerimientoTec.SubirOtro
+                : AccionRequerimientoTec.Ninguna,
             f.AdmiteSubida,
             conDocumento,
             f.EsAptitudMedica,
@@ -111,8 +135,24 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             RevisionParaElPago: revision,
             Original: f.OriginalParaCotejo,
             OtroOriginalVigente: f.OtroOriginalVigente,
-            ProblemaTipo: puedeSubir ? f.ProblemaTipoPropio : null);
+            ProblemaTipo: puedeSubir ? f.ProblemaTipoPropio : null,
+            // Ya validado y sin nada que entregar, pedir que se retire un documento solo arriesgaría el validado. En salud no se
+            // distingue, para que la ficha no diga nada del veredicto.
+            Impedimento: estado == EstadoRequerimientoTec.Validado && !puedeSubir && !f.EsAptitudMedica ? null : ImpedimentoDe(f),
+            InicioContrato: _inicios.TryGetValue(f.ContratoAccesoId, out var inicioContrato) ? inicioContrato : null,
+            SeResuelveEnQuienLee: _seResuelvenEnQuienLee.Contains(f.ContratoAccesoId));
     }
+
+    /// <summary>
+    /// Lee lo que la consulta ya decidió: solo da motivo si <see cref="RequerimientoTecDto.AdmiteSubida"/> es falso y ningún otro
+    /// texto lo explica. No mira el veredicto, para que en salud el motivo no diga nada de él.
+    /// </summary>
+    private static ImpedimentoSubidaTec? ImpedimentoDe(RequerimientoTecDto f) =>
+        f.AdmiteSubida || f.OtroOriginalVigente || f.ProblemaTipoPropio is not null ? null
+        : f.Niveles.Any(n => n.AmbitoDocumento == nameof(AmbitoDocumentoRequisito.EspecificoCentro)) ? ImpedimentoSubidaTec.DocumentoDelCentro
+        : f.Niveles.Any(n => n.AmbitoDocumento == nameof(AmbitoDocumentoRequisito.EspecificoTce)) ? ImpedimentoSubidaTec.DocumentoDelCliente
+        : f.DocumentosVigentes > 1 ? ImpedimentoSubidaTec.VariosVigentes
+        : null;
 
     /// <summary>
     /// Con una evidencia Aceptada, <see cref="RequerimientoTecDto.PendienteDeValidacion"/> es el único original vigente y sin

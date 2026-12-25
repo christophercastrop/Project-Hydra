@@ -40,10 +40,10 @@
     <value>Recuperación detenida en {0}: demasiados correos en el mismo segundo o página parcial de Graph. El correo recibido desde ese momento puede no haber entrado en la aplicación; revísalo en el propio buzón de Microsoft 365.</value>
   </data>
   <data name="AvisoCorreoRetenido" xml:space="preserve">
-    <value>Hay correo retenido: llegó mientras no se podía comprobar este buzón y lleva más de tres días en espera. Se ingerirá en cuanto se compruebe; si el aviso sigue, desconecta el buzón y vuelve a conectarlo.</value>
+    <value>Hay correo retenido: llegó mientras no se podía comprobar este buzón y lleva más de tres días en espera. Se ingerirá en cuanto se compruebe; lo intentamos de forma automática. Si la conexión está con error, también puedes pulsar Reactivar. Si el aviso sigue, contacta con el soporte de TALVEG.</value>
   </data>
   <data name="AvisoCorreoRetenidoDesconectada" xml:space="preserve">
-    <value>Hay correo retenido que llegó antes de desconectar este buzón: mientras siga desconectado no se ingerirá. Revísalo en el propio buzón de Microsoft 365.</value>
+    <value>Hay correo retenido que llegó antes de desconectar este buzón y ya no se ingerirá por sí solo. Contacta con el soporte de TALVEG.</value>
   </data>
   <data name="AvisoCorreoDescartado" xml:space="preserve">
     <value>No hemos podido leer algún correo de este buzón tras varios intentos y no se recupera solo. Revísalo en el propio buzón de Microsoft 365.</value>

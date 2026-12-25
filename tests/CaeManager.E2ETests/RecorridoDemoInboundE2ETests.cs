@@ -48,20 +48,25 @@ public partial class AccesoFisicoRecorridoE2ETests
         await AbrirDocumentoAsync(gestora, CentroTeruel, Altura, TrabajadoraTeruel);
         await Expect(gestora).ToHaveURLAsync(urlAltura, new() { Timeout = EsperaMs });
         var sinVeredicto = await ConsultarAlturaAsync(moncayo, "Pendiente de validar");
-        await Expect(sinVeredicto).Not.ToContainTextAsync("Motivo:");
         await Expect(sinVeredicto).Not.ToContainTextAsync("Rechazado");
         await Expect(sinVeredicto).Not.ToContainTextAsync("Incompleto");
+        // Las filas no llevan motivos: donde podría quedar uno es en la ficha.
+        await sinVeredicto.GetByRole(AriaRole.Button, new() { Name = Altura, Exact = true }).ClickAsync();
+        var ficha = moncayo.GetByRole(AriaRole.Dialog);
+        await Expect(ficha).ToContainTextAsync("Pendiente de validar", new() { Timeout = EsperaMs });
+        await Expect(ficha).Not.ToContainTextAsync("Motivo:");
+        await Expect(ficha).Not.ToContainTextAsync(FaltaFirma);
 
         await MarcarIncompletoAsync(gestora);
         await EsperarVeredictoFirmeAsync(gestora);
         var incompleto = await ConsultarAlturaAsync(moncayo, "Incompleto");
-        await Expect(incompleto.Locator(".req-motivo")).ToHaveTextAsync($"Motivo: {FaltaFirma}. {ExplicacionFirma}", new() { Timeout = EsperaMs });
         var vencimiento = hoy.AddMonths(4);
-        await SubirDocumentoAsync(incompleto, moncayo, PdfDemo("altura-firmada.pdf", "Altura con firma simulada"), hoy.AddDays(-5), vencimiento);
+        await SubirDocumentoAsync(incompleto, moncayo, PdfDemo("altura-firmada.pdf", "Altura con firma simulada"), hoy.AddDays(-5), vencimiento,
+            motivo: $"{FaltaFirma}. {ExplicacionFirma}");
 
         await ValidarDocumentosDeTeruelAsync(gestora, hoy);
         var validado = await ConsultarAlturaAsync(moncayo, "Validado");
-        await Expect(validado).ToContainTextAsync($"hasta {vencimiento.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}", new() { Timeout = EsperaMs });
+        await Expect(validado.Locator("td[data-celda=vence]")).ToContainTextAsync(Fecha(vencimiento), new() { Timeout = EsperaMs });
         await Expect(validado).Not.ToContainTextAsync(ExplicacionFirma, new() { Timeout = EsperaMs });
         await Expect(validado).Not.ToContainTextAsync(FaltaFirma, new() { Timeout = EsperaMs });
         await ComprobarDocumentosDeEmpresaAsync(moncayo, hoy, "Validado");
@@ -321,6 +326,7 @@ public partial class AccesoFisicoRecorridoE2ETests
     private async Task<ILocator> ConsultarAlturaAsync(IPage moncayo, string estado)
     {
         await AbrirAsync(moncayo, "requerimientos");
+        await Ayudas.VerTodosLosRequerimientosAsync(moncayo);
         var fila = moncayo.GetByRole(AriaRole.Row, new() { Name = TrabajadoraTeruel })
             .Filter(new() { Has = moncayo.GetByRole(AriaRole.Button, new() { Name = Altura, Exact = true }) });
         await Expect(fila).ToContainTextAsync(CentroTeruel, new() { Timeout = EsperaMs });
@@ -356,8 +362,7 @@ public partial class AccesoFisicoRecorridoE2ETests
 
         await AbrirAsync(moncayo, "requerimientos");
         var seguro = await ConsultarDocumentoDeEmpresaAsync(moncayo, SeguroResponsabilidadCivil, "Rechazado");
-        await Expect(seguro).ToContainTextAsync($"Motivo: {MotivoSeguro}");
-        await SubirDocumentoAsync(seguro, moncayo, SeguroNuevo(), hoy, hoy.AddYears(1), CriterioSeguro);
+        await SubirDocumentoAsync(seguro, moncayo, SeguroNuevo(), hoy, hoy.AddYears(1), CriterioSeguro, MotivoSeguro);
 
         await VencerCertificadoDeMoncayoAsync(hoy);
         await AbrirAsync(moncayo, "requerimientos");
@@ -392,8 +397,10 @@ public partial class AccesoFisicoRecorridoE2ETests
 
     private static async Task<ILocator> ConsultarDocumentoDeEmpresaAsync(IPage moncayo, string tipo, string estado)
     {
-        var fila = moncayo.GetByRole(AriaRole.Row, new() { Name = EmpresaContratista })
-            .Filter(new() { Has = moncayo.GetByRole(AriaRole.Cell, new() { Name = CentroTeruel, Exact = true }) })
+        await Ayudas.VerTodosLosRequerimientosAsync(moncayo);
+        // «De quién es» precede a «Cliente y Centro»: el nombre de la fila lleva la Empresa antes que el Centro.
+        var filaDeEmpresaEnTeruel = new Regex($"{Regex.Escape(EmpresaContratista)}.*{Regex.Escape(CentroTeruel)}");
+        var fila = moncayo.GetByRole(AriaRole.Row, new() { NameRegex = filaDeEmpresaEnTeruel })
             .Filter(new() { Has = moncayo.GetByRole(AriaRole.Button, new() { Name = tipo, Exact = true }) });
         await Expect(fila.Locator("td[data-celda=estado] [data-pieza]")).ToHaveTextAsync(estado, new() { Timeout = EsperaMs });
         return fila;
@@ -402,19 +409,22 @@ public partial class AccesoFisicoRecorridoE2ETests
     private static async Task ComprobarDocumentosDeEmpresaAsync(IPage moncayo, DateOnly hoy, string estado)
     {
         var seguro = await ConsultarDocumentoDeEmpresaAsync(moncayo, SeguroResponsabilidadCivil, estado);
-        await Expect(seguro).ToContainTextAsync($"hasta {Fecha(hoy.AddYears(1))}");
+        await Expect(seguro.Locator("td[data-celda=vence]")).ToContainTextAsync(Fecha(hoy.AddYears(1)));
         await Expect(seguro).Not.ToContainTextAsync(MotivoSeguro);
         var certificado = await ConsultarDocumentoDeEmpresaAsync(moncayo, SeguridadSocial, estado);
-        await Expect(certificado).ToContainTextAsync($"hasta {Fecha(hoy.AddMonths(1))}");
+        await Expect(certificado.Locator("td[data-celda=vence]")).ToContainTextAsync(Fecha(hoy.AddMonths(1)));
     }
 
     private static string Fecha(DateOnly fecha) => fecha.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
 
     private static async Task SubirDocumentoAsync(
-        ILocator fila, IPage moncayo, FilePayload pdf, DateOnly emision, DateOnly vencimiento, string? criterio = null)
+        ILocator fila, IPage moncayo, FilePayload pdf, DateOnly emision, DateOnly vencimiento, string? criterio = null,
+        string? motivo = null)
     {
-        await fila.GetByRole(AriaRole.Button, new() { Name = "Subir documento", Exact = true }).ClickAsync();
+        await fila.GetByRole(AriaRole.Button, new() { NameRegex = new Regex("^Gestionar ") }).ClickAsync();
         var subida = moncayo.GetByRole(AriaRole.Dialog);
+        if (motivo is not null)
+            await Expect(subida).ToContainTextAsync(motivo, new() { Timeout = EsperaMs });
         if (criterio is not null)
             await Expect(subida).ToContainTextAsync(criterio, new() { Timeout = EsperaMs });
         await subida.GetByLabel("Añadir archivos").SetInputFilesAsync(pdf);

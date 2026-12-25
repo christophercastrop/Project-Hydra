@@ -53,17 +53,26 @@ public class RetencionDatosOptions
 
     /// <summary>
     /// Plazo para Trabajadores dados de baja y su información asociada. Cinco
-    /// años contados <b>desde el día de la baja</b>, decidido por el
-    /// propietario del producto (2026-07-31) y configurable como el resto.
+    /// años contados <b>desde el cese</b>, decidido por el propietario del
+    /// producto (2026-07-31) y configurable como el resto. Hay cese cuando el
+    /// Trabajador consta de baja en su Empresa o está en la papelera y no le
+    /// queda ninguna Asignación activa; terminar todas las Asignaciones no lo es.
     ///
-    /// A diferencia del Documento, aquí no hay dos eventos que comparar: la
-    /// baja es el único hito, así que <see cref="CriterioInicio"/> no aplica.
+    /// A diferencia del Documento, aquí no se elige el evento más temprano:
+    /// cuenta la más tardía entre las fechas del cese y el fin de su última
+    /// Visita no cancelada (<c>CriterioPurgaTrabajadores</c>), así que <see cref="CriterioInicio"/> no aplica.
     ///
     /// Null desactiva la purga de trabajadores sin tocar la de documentos —
     /// útil si la revisión legal pide separar ambos plazos, dado que esta
     /// categoría incluye datos de salud.
     /// </summary>
     public int? AniosRetencionTrabajadores { get; set; } = 5;
+
+    /// <summary>
+    /// El plazo de Trabajadores que se aplica: <see cref="AniosRetencionTrabajadores"/> si es de un año o más. Un cero o un
+    /// negativo no es un plazo y se trata como null: haría purgable a cualquiera desde el día de su cese.
+    /// </summary>
+    public int? PlazoDeTrabajadores => AniosRetencionTrabajadores is > 0 ? AniosRetencionTrabajadores : null;
 
     /// <summary>
     /// Enciende el borrado real de los registros de auditoría con más de 5 años
