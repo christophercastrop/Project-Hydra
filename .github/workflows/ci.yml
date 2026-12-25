@@ -913,9 +913,10 @@ jobs:
   # paralelo con ellos. Antes sus ~4,5 min se sumaban a los ~12,5 de los
   # bloques; ahora solo queda detras esta agregacion, que no compila nada.
   #
-  # Si falla cualquiera de los jobs de los que depende, «Build, format y tests»
-  # corre igual (`if: always()`) y su paso «Exigir…» lo deja en rojo. Cierra en
-  # fallo, no en silencio.
+  # «Build, format y tests» corre aunque falle un job del que depende (`if:
+  # always()`), y su paso «Exigir…» lo deja en rojo. Cierra en fallo, no en
+  # silencio. La excepcion es `alcance`: si falla y aun asi los pesados corrieron
+  # y pasaron, vale; si un pesado se salto, es rojo.
   # `dotnet format` no depende de los tests ni de la cobertura: solo necesita
   # restaurar y mirar el codigo. Estaba dentro de compilacion-y-unitarios, en
   # serie, y sus ~100 s se sumaban a los de esa cadena en vez de solaparse.
