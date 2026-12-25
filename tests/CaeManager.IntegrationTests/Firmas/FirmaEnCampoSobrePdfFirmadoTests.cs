@@ -130,7 +130,8 @@ public sealed class FirmaEnCampoSobrePdfFirmadoTests : IAsyncLifetime
         var handler = new FirmarDocumentoEnCampoCommandHandler(
             new DocumentoRepository(contexto), contexto, new AlcanceDatosServiceFalso(), contexto,
             new FirmaDigitalDocumentoRepository(contexto), new FirmaEnCampoDocumentoRepository(contexto),
-            new FirmaGuardadaUsuarioRepository(contexto), new SelloEmpresaRepository(contexto), _almacen,
+            new FirmaGuardadaUsuarioRepository(contexto), new SelloEmpresaRepository(contexto),
+            new AcreditacionDocumentoPlataformaRepository(contexto), _almacen,
             new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System),
             new UnidorPdfEnProcesoAparte(_opciones, _turnos, _lanzador, NullLogger<UnidorPdfEnProcesoAparte>.Instance),
             new EstampadoFirmaEnCampoPdfService(), new CurrentUserServiceMutable { UsuarioId = Guid.NewGuid(), Rol = "GestorCae" },

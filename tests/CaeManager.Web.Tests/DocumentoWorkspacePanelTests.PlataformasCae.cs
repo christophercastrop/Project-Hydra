@@ -67,6 +67,30 @@ public partial class DocumentoWorkspacePanelTests
         return new MediatorDocumento { Detalle = detalle, Acreditaciones = DosAcreditaciones(), DetalleTrasRenovar = detalle with { SustitutoId = Guid.NewGuid() } };
     }
 
+    [Fact]
+    public void Tras_firmar_en_campo_la_seccion_de_plataformas_vuelve_a_leerse()
+    {
+        var subida = Acreditacion("Nalanda", "Refrigeración Alcor S.A.", "Centro Norte", EstadoAcreditacion.Subida);
+        var mediador = new MediatorDocumento
+        {
+            Detalle = Detalle() with { ArchivoUrl = "documentos/firmable.pdf" },
+            FirmaGuardada = new("firmas/mia.png", DateTime.UtcNow, Guid.NewGuid()),
+            Acreditaciones = new(EstadoDocumento.Vigente, [subida]),
+            AcreditacionesTrasFirmar = new(EstadoDocumento.Vigente, [subida with { Estado = EstadoAcreditacion.PendienteDeSubir }]),
+        };
+        var cut = RenderInformacion(mediador);
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain(EstadoAcreditacionUi.TextoCapitalizado(EstadoAcreditacion.Subida)));
+
+        cut.Render(p => p.Add(x => x.PestanaActiva, "firma"));
+        cut.WaitForAssertion(() => cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Firmar"));
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Firmar").Click();
+        cut.WaitForAssertion(() => mediador.LecturasAcreditaciones.Should().Be(2));
+
+        cut.Render(p => p.Add(x => x.PestanaActiva, "informacion"));
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain(EstadoAcreditacionUi.TextoCapitalizado(EstadoAcreditacion.PendienteDeSubir))
+            .And.NotContain(EstadoAcreditacionUi.TextoCapitalizado(EstadoAcreditacion.Subida)));
+    }
+
     // ------------------------------------------------------------- lo que main ya tenía
 
     [Fact]

@@ -21,6 +21,10 @@ namespace CaeManager.Application.Documentos.Commands.FirmarDocumentoEnCampo;
 /// firma guardada del usuario) sobre el archivo actual de un Documento, con
 /// un sello de empresa opcional — capacidad genérica sobre Documento, no
 /// atada a ningún formato concreto (plan Fase A de firma en campo).
+/// <para>
+/// El archivo firmado no es el que se subió a las Plataformas CAE: las acreditaciones del Documento vuelven a Pendiente de
+/// subir (Chris, 2026-12-25). Las que la plataforma no pide se quedan como están: solo una renovación las reabre.
+/// </para>
 /// </summary>
 [AreaDelEncargo("Documentos")]
 public record FirmarDocumentoEnCampoCommand(
@@ -60,6 +64,7 @@ public class FirmarDocumentoEnCampoCommandHandler(
     IFirmaEnCampoDocumentoRepository firmasEnCampoRepositorio,
     IFirmaGuardadaUsuarioRepository firmaGuardadaRepositorio,
     ISelloEmpresaRepository selloEmpresaRepositorio,
+    IAcreditacionDocumentoPlataformaRepository acreditacionRepositorio,
     IFileStorageService almacenamiento,
     IPresupuestoMemoriaDocumentos presupuestoMemoria,
     IUnidorPdf unidorPdf,
@@ -216,17 +221,29 @@ public class FirmarDocumentoEnCampoCommandHandler(
         firmasEnCampoRepositorio.Agregar(new FirmaEnCampoDocumento(
             documento.Id, firmanteUsuarioId, firmanteNombre, firmanteRol, firmadoEnUtc, request.Ubicacion, hash));
 
-        if (await EdicionDocumento.GuardarAsync(unitOfWork, cancellationToken) is { } error)
+        // Lo que hay en cada plataforma es el archivo sin esta firma. Mismo guardado que el archivo nuevo: o cambian los dos
+        // o ninguno. El reinicio renueva la versión también de las que ya estaban pendientes: si alguien anota una mientras
+        // se firma, uno de los dos recibe el conflicto en vez de dar por subido el archivo nuevo.
+        foreach (var acreditacion in await acreditacionRepositorio.ObtenerPorDocumentoIdAsync(documento.Id, cancellationToken))
         {
-            try
-            {
-                await almacenamiento.EliminarAsync(nuevaUrl, CancellationToken.None);
-            }
-            catch (Exception ex)
-            {
-                logger.LogError("No se pudo borrar el PDF de la firma rechazada del documento {DocumentoId} ({TipoExcepcion}).",
-                    documento.Id, ex.GetType().Name);
-            }
+            if (acreditacion.Estado != EstadoAcreditacion.NoRequerida)
+                acreditacion.ReiniciarPorRenovacionDocumento();
+        }
+
+        Error? error;
+        try
+        {
+            error = await EdicionDocumento.GuardarAsync(unitOfWork, cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await BorrarFirmadoRechazadoAsync(documento.Id, nuevaUrl);
+            throw;
+        }
+
+        if (error is not null)
+        {
+            await BorrarFirmadoRechazadoAsync(documento.Id, nuevaUrl);
             return Result.Fallo(error);
         }
 
@@ -264,6 +281,20 @@ public class FirmarDocumentoEnCampoCommandHandler(
         }
 
         return Result.Exito();
+    }
+
+    /// <summary>El guardado no se confirmó: el PDF recién estampado no es de ningún Documento.</summary>
+    private async Task BorrarFirmadoRechazadoAsync(Guid documentoId, string url)
+    {
+        try
+        {
+            await almacenamiento.EliminarAsync(url, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError("No se pudo borrar el PDF de la firma rechazada del documento {DocumentoId} ({TipoExcepcion}).",
+                documentoId, ex.GetType().Name);
+        }
     }
 
     /// <summary>Por qué no se ha podido comprobar si el archivo lleva firma digital. En ningún caso se firma.</summary>
