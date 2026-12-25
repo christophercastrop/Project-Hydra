@@ -27,6 +27,7 @@ const asentar = async () => { for (let i = 0; i < 10; i++) await Promise.resolve
 let vigilante;
 const fecha = (dias = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(Date.now() - dias * 86_400_000);
 const TITULO = { hoy: 'Dentro a las 08:10 · 2', ayer: 'Dentro ayer a las 08:10 · 2', otro: 'Dentro el 22/12/2026 a las 08:10 · 2' };
+const AL_VOLVER = 'AlVolverLaConexionAsync';
 function escena(respuestas = [], leida = fecha()) {
     const dias = Object.keys(TITULO).map(dia => ({ dataset: { dia, fecha: leida, titulo: TITULO[dia] }, hidden: false }));
     const cuando = ['perdida', 'rechazada', 'rechazada'].map(c => ({ dataset: { cuando: c }, hidden: false }));
@@ -42,6 +43,7 @@ function escena(respuestas = [], leida = fecha()) {
     const pagina = {
         invokeMethodAsync(metodo) {
             llamadas.push(metodo);
+            assert.equal(metodo, AL_VOLVER);
             const r = respuestas.shift();
             return r instanceof Error ? Promise.reject(r) : Promise.resolve(r);
         },
@@ -84,12 +86,12 @@ conReloj('al caer la conexión enseña la copia, esconde las acciones y el títu
 });
 
 conReloj('al volver, la zona normal espera a la lista nueva', async () => {
-    const e = escena();
     let responder;
-    e.pagina.invokeMethodAsync = () => new Promise(r => { responder = r; });
+    const e = escena([new Promise(r => { responder = r; })]);
     e.blazor('show');
     e.blazor('hide');
     await asentar();
+    assert.deepEqual(e.llamadas, [AL_VOLVER]);
     assert.ok(e.enCopia(), 'con la conexión de vuelta pero sin lista nueva no se puede registrar una salida');
 
     responder(true);
@@ -110,18 +112,18 @@ conReloj('si la lista no se puede leer al volver, sigue la copia y lo reintenta'
     mock.timers.tick(10_000);
     await asentar();
     assert.ok(e.normal());
-    assert.equal(e.llamadas.length, 3);
+    assert.deepEqual(e.llamadas, [AL_VOLVER, AL_VOLVER, AL_VOLVER]);
 });
 
 conReloj('una respuesta que llega tras otra caída no devuelve las acciones', async () => {
-    const e = escena();
     let responder;
-    e.pagina.invokeMethodAsync = () => new Promise(r => { responder = r; });
+    const e = escena([new Promise(r => { responder = r; })]);
     e.blazor('show');
     e.blazor('hide');
     e.blazor('show');
     responder(true);
     await asentar();
+    assert.deepEqual(e.llamadas, [AL_VOLVER]);
     assert.ok(e.enCopia());
 });
 

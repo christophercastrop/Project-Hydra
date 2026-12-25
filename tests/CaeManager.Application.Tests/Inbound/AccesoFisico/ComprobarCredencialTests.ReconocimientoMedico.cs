@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CaeManager.Application.Inbound.AccesoFisico.Comprobar;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
@@ -156,14 +157,15 @@ public partial class ComprobarCredencialTests
     public async Task Donde_esta_apagado_la_porteria_ve_lo_de_antes(string entorno, string? opcion, string? despliegue, bool encendido)
     {
         Dar(_formacion, new DateOnly(2026, 6, 1));
-        var antes = JsonSerializer.Serialize(await ComprobarOk(Token()));
+        var esperada = ProyeccionEsperada(completa: false);
+        JsonSerializer.Serialize(await ComprobarOk(Token())).Should().Be(esperada);
 
         _reconocimientoMedico = new(entorno, () => opcion, () => despliegue);
         var dto = await ComprobarOk(Token());
 
         dto.RequisitosPendientes.Should().Equal(encendido ? Reconocimiento : Generico);
         if (!encendido)
-            JsonSerializer.Serialize(dto).Should().Be(antes);
+            JsonSerializer.Serialize(dto).Should().Be(esperada);
     }
 
     [Fact]
@@ -171,15 +173,46 @@ public partial class ComprobarCredencialTests
     {
         Dar(_formacion, new DateOnly(2026, 6, 1));
         var gestor = ConPuerta(CapacidadInbound.ControlarAcceso, CapacidadInbound.ValidarInbound);
-        var antes = await ComprobarOk(Token(), gestor);
+        var esperada = ProyeccionEsperada(completa: true);
+        JsonSerializer.Serialize(await ComprobarOk(Token(), gestor)).Should().Be(esperada);
 
         Encender();
         var dto = await ComprobarOk(Token(), gestor);
 
         dto.ProyeccionCompleta.Should().BeTrue();
         dto.RequisitosPendientes.Should().ContainSingle().Which.EsReconocimientoMedico.Should().BeFalse();
-        JsonSerializer.Serialize(dto).Should().Be(JsonSerializer.Serialize(antes));
+        JsonSerializer.Serialize(dto).Should().Be(esperada);
     }
+
+    private string ProyeccionEsperada(bool completa) => JsonSerializer.Serialize(new
+    {
+        Resultado = ResultadoComprobacionCredencial.NoAutorizado,
+        ProyeccionCompleta = completa,
+        Nombre = "Pilar Sanjuán Aznar",
+        DocumentoIdentidad = completa ? "12345678Z" : "****678Z",
+        EmpresaContratistaId = _contrato.EmpresaContratistaId,
+        EmpresaContratista = "Montajes Moncayo S.L.",
+        FechaMaxima = (DateOnly?)null,
+        RequisitosPendientes = new[]
+        {
+            new
+            {
+                Requisito = completa ? _aptitud.Nombre : null,
+                SujetoDelRequisito = completa ? SujetoDelRequisitoInbound.Trabajador : (SujetoDelRequisitoInbound?)null,
+                Estado = completa ? EstadoRequisitoPendiente.NoAcreditado : (EstadoRequisitoPendiente?)null,
+                FechaVencimiento = (DateOnly?)null,
+                ConsulteACoordinacion = !completa,
+                EsReconocimientoMedico = false
+            }
+        },
+        TrabajadorId = completa ? _trabajador : (Guid?)null,
+        ContratoAccesoId = completa ? _contrato.Id : (Guid?)null,
+        SoloSalida = false,
+        RequiereReemision = false,
+        LimiteContractualDelPase = (DateOnly?)null,
+        CaducidadQr = FechaMaxima,
+        DentroDesdeUtc = (DateTime?)null
+    });
 
     private void SubirAptitudSinValidar() => _indice.Filas.Add(PendienteValidacionInbound.Indexar(
         new(_contrato.Id, Guid.NewGuid()), _trabajador, _aptitud.Id, Ahora.UtcDateTime, Ahora.UtcDateTime));

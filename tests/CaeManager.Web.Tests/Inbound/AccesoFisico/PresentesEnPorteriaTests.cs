@@ -275,9 +275,43 @@ public class PresentesEnPorteriaTests : BunitContext
         await cut.Find("[data-accion=registrar-salida-sin-carne]").ClickAsync(new());
 
         cut.WaitForAssertion(() => cut.Find("[data-pieza=presentes-resultado]").TextContent
-            .Should().Contain("Ya no consta dentro").And.Contain("No se ha registrado otra salida para Lucía Ferrer Gil."), Plazo);
+            .Should().Contain("La entrada seleccionada ya no está abierta").And.Contain("No se ha registrado otra salida para Lucía Ferrer Gil."), Plazo);
+        Nombres(cut).Should().Equal("Pau Serra Vidal");
         Enviadas<ObtenerPresentesAhoraEnPorteriaQuery>().Should().HaveCount(2, "dice que la lista está actualizada: se ha vuelto a pedir");
     }
+
+    [Theory]
+    [InlineData("es-ES", false, "La entrada seleccionada ya no está abierta")]
+    [InlineData("ca-ES", true, "L'entrada seleccionada ja no està oberta")]
+    public Task Al_volver_a_entrar_se_ve_la_nueva_entrada_junto_al_aviso_de_la_anterior(
+        string cultura, bool reconexion, string aviso) => EnCulturaAsync(cultura, async () =>
+    {
+        var primera = Lucia();
+        _mediador.Presentes = _ => Lista(primera, Pau());
+        var cut = await AbrirAsync();
+        cut.Find("input[type=search]").Input("lucia");
+        cut.WaitForAssertion(() => Nombres(cut).Should().Equal("Lucía Ferrer Gil"), Plazo);
+        await ElegirAsync(cut);
+        var nuevaId = Guid.NewGuid();
+        var nueva = primera with { EntradaUtc = HoyALasOcho.AddHours(1), EntradaParaSalidaManualId = nuevaId };
+        _mediador.Presentes = _ => Lista(nueva, Pau());
+        var registrar = _mediador.Salida;
+        _mediador.Salida = () => Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.SinEntradaAbierta);
+
+        if (reconexion)
+            (await VuelveLaConexionAsync(cut)).Should().BeTrue();
+        else
+            await cut.Find("[data-accion=registrar-salida-sin-carne]").ClickAsync(new());
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=presentes-resultado]").TextContent.Should().Contain(aviso), Plazo);
+        Nombres(cut).Should().Equal("Lucía Ferrer Gil", "Pau Serra Vidal");
+        cut.Find("[data-pieza=presentes-lista] [data-dato=entrada]").TextContent.Should().Contain("09:00");
+        Enviadas<RegistrarSalidaManualCommand>().Should().HaveCount(reconexion ? 0 : 1);
+        _mediador.Salida = registrar;
+        await ElegirAsync(cut);
+        await cut.Find("[data-accion=registrar-salida-sin-carne]").ClickAsync(new());
+        Enviadas<RegistrarSalidaManualCommand>().Last().Should().Be(new RegistrarSalidaManualCommand(CentroId, nuevaId));
+    });
 
     [Fact]
     public async Task Si_la_lista_no_se_puede_actualizar_no_dice_que_lo_este()
@@ -289,6 +323,8 @@ public class PresentesEnPorteriaTests : BunitContext
         await cut.Find("[data-accion=registrar-salida-sin-carne]").ClickAsync(new());
 
         cut.WaitForElement("[data-pieza=presentes-error]", Plazo);
+        cut.FindAll("[data-pieza=presentes-resultado]").Should().BeEmpty();
+        cut.FindAll("[data-pieza=presentes-lista]").Should().BeEmpty();
         cut.Markup.Should().NotContain("ya está actualizada");
     }
 
@@ -526,13 +562,37 @@ public class PresentesEnPorteriaTests : BunitContext
         cut.WaitForAssertion(() => cut.Find("[data-pieza=presentes-aviso]").TextContent
             .Should().Contain("No se ha podido actualizar la lista."), Plazo);
         Nombres(cut).Should().HaveCount(2);
-        cut.Find("[data-pieza=presentes-actualizada]").TextContent.Should().Be("Actualizado a las 14:00");
+        cut.Find("h1").TextContent.Should().Be("Lista del 04/10/2026 a las 14:00");
 
         _mediador.Presentes = _ => Lista(Pau());
         await cut.Find("[data-accion=actualizar-lista]").ClickAsync(new());
         cut.WaitForAssertion(() => Nombres(cut).Should().Equal("Pau Serra Vidal"), Plazo);
         cut.Find("[data-pieza=presentes-aviso]").TextContent.Trim().Should().BeEmpty();
+        cut.Find("h1").TextContent.Should().Contain("Dentro ahora");
     }
+
+    [Theory]
+    [InlineData("es-ES", true, "En esa lista no constaba nadie dentro", "No hay nadie dentro")]
+    [InlineData("es-ES", false, "No hubo coincidencias en esa lista", "no hay ninguna entrada que cerrar")]
+    [InlineData("ca-ES", true, "En aquella llista no constava ningú a dins", "No hi ha ningú a dins")]
+    [InlineData("ca-ES", false, "No hi va haver coincidències en aquella llista", "No consta a dins")]
+    public Task Tras_recuperar_la_conexion_una_consulta_fallida_muestra_el_resultado_de_la_ultima_lectura(
+        string cultura, bool vacia, string resultado, string actual) => EnCulturaAsync(cultura, async () =>
+    {
+        ConReloj();
+        _mediador.Presentes = _ => vacia ? Lista() : Lista(Pau());
+        var cut = await AbrirAsync();
+        (await VuelveLaConexionAsync(cut)).Should().BeTrue();
+        _mediador.Presentes = _ => throw new HttpRequestException();
+        await cut.Find("[data-accion=actualizar-lista]").ClickAsync(new());
+        if (!vacia)
+            cut.Find("input[type=search]").Input("lucia");
+
+        cut.WaitForAssertion(() => cut.Find("[data-zona=con-conexion]").TextContent
+            .Should().Contain(resultado).And.NotContain(actual), Plazo);
+        cut.Find("h1").TextContent.Should().Contain("04/10/2026").And.Contain("14:00");
+        cut.Find("[data-pieza=presentes-aviso]").TextContent.Trim().Should().NotBeEmpty();
+    });
 
     [Theory]
     [InlineData(false)]
@@ -669,7 +729,37 @@ public class PresentesEnPorteriaTests : BunitContext
 
         (await anterior).Should().BeFalse();
         NombresDeLaCopia(cut).Should().Equal("Pau Serra Vidal");
-        cut.Find("[data-zona=sin-conexion] h1").TextContent.Should().EndWith("· 1");
+        cut.Find("[data-zona=sin-conexion] h1").TextContent.Should().Be("Lista tras la salida · 1");
+        cut.Find("[data-pieza=presentes-hora-copia]").TextContent.Should().Contain("total inicial de 2");
         cut.FindAll("[data-pieza=presentes-salida-pendiente]").Should().BeEmpty("esta salida sí consta");
     }
+
+    [Theory]
+    [InlineData("es-ES", "Lista tras la salida · 0", "Tras descontar la salida, la lista quedó vacía.", "A esa hora no constaba nadie dentro.")]
+    [InlineData("ca-ES", "Llista després de la sortida · 0", "Després de descomptar la sortida, la llista va quedar buida.", "A aquella hora no constava ningú a dins.")]
+    public Task La_copia_distingue_la_ultima_lectura_de_la_salida_que_dejo_la_lista_vacia(
+        string cultura, string titulo, string vacia, string vaciaAlLeer) => EnCulturaAsync(cultura, async () =>
+    {
+        ConReloj();
+        _mediador.Presentes = _ => Lista(Lucia());
+        var cut = await ElegirAsync(await AbrirAsync());
+        _mediador.Salida = () => Result.Exito(new RegistroAccesoDto(Guid.NewGuid(), TipoRegistroAcceso.Salida,
+            VeredictoRegistroAcceso.NoAutorizado, _reloj.GetUtcNow().UtcDateTime.AddMinutes(5), false));
+        await cut.Find("[data-accion=registrar-salida-sin-carne]").ClickAsync(new());
+
+        cut.WaitForAssertion(() => cut.Find("[data-zona=sin-conexion] h1").TextContent.Should().Be(titulo), Plazo);
+        cut.Find("[data-pieza=presentes-hora-copia]").TextContent.Should().Contain("14:00").And.Contain("total inicial de 1").And.Contain("14:05");
+        cut.Find("[data-zona=sin-conexion]").TextContent.Should().Contain(vacia).And.NotContain(vaciaAlLeer);
+        NombresDeLaCopia(cut).Should().BeEmpty();
+
+        _mediador.Presentes = _ => throw new HttpRequestException();
+        await cut.Find("[data-accion=volver-a-la-lista]").ClickAsync(new());
+        cut.WaitForElement("[data-pieza=presentes-error]", Plazo);
+        cut.Find("[data-zona=sin-conexion] h1").TextContent.Should().Be(titulo);
+        cut.Find("[data-pieza=presentes-hora-copia]").TextContent.Should().Contain("14:00").And.Contain("14:05");
+
+        _mediador.Presentes = _ => Lista();
+        await cut.Find("[data-accion=actualizar-lista]").ClickAsync(new());
+        cut.WaitForAssertion(() => cut.Find("[data-zona=sin-conexion]").TextContent.Should().Contain(vaciaAlLeer).And.NotContain(vacia), Plazo);
+    });
 }

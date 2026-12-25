@@ -362,10 +362,12 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
     // La entrada se abrió con un carné ya revocado y la persona llega con el nuevo. La portería no lee la ficha del Tenant TEC: si el
     // nuevo puede cerrar esa entrada lo decide app_inbound_tce_coteja_salida, desde la comprobación (sin cerrojo) y desde el registro.
     [Theory]
-    [InlineData("12345678Z", true)]
-    [InlineData("87654321X", false)]
-    public async Task Con_la_entrada_abierta_con_otro_carne_la_hora_y_la_salida_dependen_del_cotejo_de_identidad(
-        string documentoDeLaFicha, bool coincide)
+    [InlineData("12345678Z", true, false)]
+    [InlineData("87654321X", false, false)]
+    [InlineData("12345678Z", true, true)]
+    [InlineData("87654321X", false, true)]
+    public async Task Con_la_entrada_abierta_con_otro_carne_la_hora_y_la_salida_dependen_de_la_vigencia_y_del_cotejo_de_identidad(
+        string documentoDeLaFicha, bool coincide, bool caducado)
     {
         Guid trabajadorId;
         await using (var tec = Contexto(_tecT.Id))
@@ -399,7 +401,7 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
             await porteria.SaveChangesAsync();
         }
 
-        await using var servicios = ComponerAplicacion(new FirmanteQueAcepta(nueva, _asignado.CentroId));
+        await using var servicios = ComponerAplicacion(new FirmanteQueAcepta(nueva, _asignado.CentroId, dias: caducado ? -1 : 30));
         await using var ambito = servicios.CreateAsyncScope();
         var comprobar = ambito.ServiceProvider
             .GetRequiredService<IRequestHandler<ComprobarCredencialQuery, Result<ComprobacionCredencialDto>>>();
@@ -411,16 +413,20 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
 
         comprobacion.EsExitoso.Should().BeTrue(comprobacion.Error.Codigo);
         var dto = comprobacion.Valor;
-        (dto.Resultado, dto.SoloSalida, dto.RequiereReemision).Should().Be((ResultadoComprobacionCredencial.NoAutorizado, false, false));
-        dto.DentroDesdeUtc.Should().Be(coincide ? entrada.OcurridoEnUtc : null);
+        var puedeSalir = coincide && !caducado;
+        if (caducado)
+            dto.Should().BeSameAs(ComprobacionCredencialDto.Caducado);
+        (dto.Resultado, dto.SoloSalida, dto.RequiereReemision).Should().Be(
+            (caducado ? ResultadoComprobacionCredencial.CarneCaducado : ResultadoComprobacionCredencial.NoAutorizado, false, false));
+        dto.DentroDesdeUtc.Should().Be(puedeSalir ? entrada.OcurridoEnUtc : null);
 
         // El registro decide lo mismo que se ofreció.
         var salida = await salir.Handle(new("token", _asignado.CentroId, Guid.NewGuid()), default);
-        salida.EsExitoso.Should().Be(coincide);
-        if (!coincide)
+        salida.EsExitoso.Should().Be(puedeSalir);
+        if (!puedeSalir)
             salida.Error.Should().Be(RegistroAccesoErrores.CredencialNoValida);
         (await control.RegistrosAcceso.AsNoTracking().OrderBy(r => r.OcurridoEnUtc).Select(r => r.CredencialId).ToListAsync())
-            .Should().Equal(coincide ? new[] { anterior.Id, nueva.Id } : new[] { anterior.Id });
+            .Should().Equal(puedeSalir ? new[] { anterior.Id, nueva.Id } : new[] { anterior.Id });
     }
 
     // Decisión del 2026-12-24: «carné caducado» solo si la credencial es de este Tenant TCE. La de otro no se encuentra bajo RLS y

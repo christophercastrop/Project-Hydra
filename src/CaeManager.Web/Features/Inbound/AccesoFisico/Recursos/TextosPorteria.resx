@@ -244,10 +244,10 @@
     <value>Salida registrada</value>
   </data>
   <data name="YaNoConstaTitulo" xml:space="preserve">
-    <value>Ya no consta dentro</value>
+    <value>La entrada seleccionada ya no está abierta</value>
   </data>
   <data name="YaNoConstaDescripcion" xml:space="preserve">
-    <value>No se ha registrado otra salida para {0}. La lista ya está actualizada.</value>
+    <value>No se ha registrado otra salida para {0}. Comprueba en la lista si ha vuelto a entrar.</value>
   </data>
   <data name="SalidaSinConfirmarTitulo" xml:space="preserve">
     <value>No se ha podido confirmar la salida</value>
@@ -259,7 +259,7 @@
     <value>Actualizado a las {0}</value>
   </data>
   <data name="ListaSinActualizar" xml:space="preserve">
-    <value>No se ha podido actualizar la lista. Faltan las entradas y salidas posteriores a esta hora.</value>
+    <value>No se ha podido actualizar la lista. Puede haber entradas y salidas posteriores.</value>
   </data>
   <data name="ConexionRecuperada" xml:space="preserve">
     <value>Conexión recuperada. Lista actualizada a las {0}</value>
@@ -298,5 +298,26 @@
   </data>
   <data name="SalidaPorComprobar" xml:space="preserve">
     <value>No se ha podido confirmar la salida de {0}. Compruébala en la lista cuando vuelva la conexión.</value>
+  </data>
+  <data name="UltimaLista" xml:space="preserve">
+    <value>Lista del {0} a las {1}</value>
+  </data>
+  <data name="UltimaListaVacia" xml:space="preserve">
+    <value>En esa lista no constaba nadie dentro</value>
+  </data>
+  <data name="UltimaListaSinCoincidencias" xml:space="preserve">
+    <value>No hubo coincidencias en esa lista</value>
+  </data>
+  <data name="ConsultarDeNuevo" xml:space="preserve">
+    <value>Actualiza la lista para comprobar quién está dentro.</value>
+  </data>
+  <data name="CopiaTrasSalida" xml:space="preserve">
+    <value>Lista tras la salida · {0}</value>
+  </data>
+  <data name="LecturaYSalida" xml:space="preserve">
+    <value>Lista del {0} a las {1} (total inicial de {2}). Se ha descontado la salida del {3} a las {4}. Puede haber más cambios.</value>
+  </data>
+  <data name="CopiaVaciaTrasSalida" xml:space="preserve">
+    <value>Tras descontar la salida, la lista quedó vacía.</value>
   </data>
 </root>

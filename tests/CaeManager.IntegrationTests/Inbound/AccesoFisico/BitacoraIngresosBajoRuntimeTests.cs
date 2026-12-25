@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Text;
+using System.Text.RegularExpressions;
 using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
@@ -310,17 +311,22 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
             "la Asignación de Cartera permite contar los ingresos, pero no leer la razón social de esta Empresa");
         observador.Lecturas.Should().HaveCount(3);
         observador.Lecturas.Should().OnlyContain(n => n <= 513, "cada lote admite 512 filas y la lectura de fin");
+        observador.LecturasPorLote.Should().Equal(2, 2, 2);
     }
 
     private sealed class LecturasDeIngresos : DbCommandInterceptor
     {
         public List<int> Lecturas { get; } = [];
+        public List<int> LecturasPorLote { get; } = [];
 
         public override InterceptionResult DataReaderDisposing(
             DbCommand command, DataReaderDisposingEventData eventData, InterceptionResult result)
         {
             if (command.CommandText.Contains("RegistrosAcceso", StringComparison.Ordinal))
+            {
                 Lecturas.Add(eventData.ReadCount);
+                LecturasPorLote.Add(Regex.Matches(command.CommandText, "FROM (?:[a-z_]+\\.)?\"RegistrosAcceso\"").Count);
+            }
             return base.DataReaderDisposing(command, eventData, result);
         }
     }

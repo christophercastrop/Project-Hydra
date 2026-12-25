@@ -28,14 +28,22 @@
 @inject ILogger<PresentesEnPorteria> Registro
 
 <LimiteDeErrores Pagina="this">
-<PageTitle>@Textos["DentroAhora"] — @Marca.Nombre</PageTitle>
-<TituloDePaginaSinPrerender Titulo="@($"{Textos["DentroAhora"].Value} — {Marca.Nombre}")" />
+<PageTitle>@TituloLista — @Marca.Nombre</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@($"{TituloLista} — {Marca.Nombre}")" />
 
 <div class="contenedor-pagina lista-design icn presentes" @ref="_raiz">
 <div data-zona="con-conexion">
     <CabeceraListado Grupo="@(_presentes?.Centro ?? Textos["Grupo"].Value)"
-                     Titulo="@Textos[_vista == Vista.Lista ? "DentroAhora" : "SalidaSinCarne"].Value"
-                     Contador="@(_vista == Vista.Lista && !_cargando ? _presentes?.Total : null)" />
+                     Titulo="@(EnLista ? TituloLista : Textos["SalidaSinCarne"].Value)"
+                     Contador="@(EnLista && !_cargando ? _presentes?.Total : null)" />
+
+    @if (_vista == Vista.YaNoConsta && !_cargando)
+    {
+        <div class="presentes-texto" @ref="_panel" tabindex="-1" data-pieza="presentes-resultado" data-resultado="@_vista" role="status">
+            <strong>@Textos["YaNoConstaTitulo"]</strong>
+            @Textos["YaNoConstaDescripcion", _elegida?.Trabajador ?? string.Empty]
+        </div>
+    }
 
     @if (_cargando)
     {
@@ -59,7 +67,7 @@
             </div>
         </section>
     }
-    else if (_vista is Vista.Registrada or Vista.YaNoConsta or Vista.SinConfirmar)
+    else if (_vista is Vista.Registrada or Vista.SinConfirmar)
     {
         <section class="presentes-panel" @ref="_panel" tabindex="-1" data-pieza="presentes-resultado" data-resultado="@_vista"
                  role="@(_vista == Vista.SinConfirmar ? "alert" : "status")">
@@ -107,7 +115,8 @@
     {
         @Actualizacion
         <div data-pieza="presentes-vacio">
-            <EstadoVacio NombreIcono="equipo" Titulo="@Textos["DentroVacioTitulo"].Value" Descripcion="@Textos["DentroVacioDescripcion"].Value">
+            <EstadoVacio NombreIcono="equipo" Titulo="@Textos[_sinActualizar ? "UltimaListaVacia" : "DentroVacioTitulo"].Value"
+                         Descripcion="@Textos[_sinActualizar ? "ConsultarDeNuevo" : "DentroVacioDescripcion"].Value">
                 <Accion>@EnlaceAPorteria</Accion>
             </EstadoVacio>
         </div>
@@ -122,7 +131,8 @@
         <div role="status" data-pieza="presentes-no-consta">
             @if (visibles.Count == 0)
             {
-                <EstadoVacio NombreIcono="buscar" Titulo="@Textos["DentroNoConstaTitulo"].Value" Descripcion="@Textos["DentroNoConstaDescripcion"].Value" />
+                <EstadoVacio NombreIcono="buscar" Titulo="@Textos[_sinActualizar ? "UltimaListaSinCoincidencias" : "DentroNoConstaTitulo"].Value"
+                             Descripcion="@Textos[_sinActualizar ? "ConsultarDeNuevo" : "DentroNoConstaDescripcion"].Value" />
             }
         </div>
         @if (visibles.Count > 0)
@@ -167,6 +177,10 @@
     {
         @CabeceraDeLaCopia(Textos["QuienEstaDentro"].Value, null)
     }
+    else if (_totalAntesDeLaSalida is not null)
+    {
+        @CabeceraDeLaCopia(Textos["CopiaTrasSalida", _copia.Total].Value, null)
+    }
     else
     {
         @CabeceraDeLaCopia(Textos["DentroALas", Hora(_leidaUtc), _copia.Total].Value, "hoy")
@@ -180,7 +194,16 @@
             <span data-cuando="rechazada">@Textos["ConexionSinSesion"]</span>
             @if (_copia is not null)
             {
-                <span data-pieza="presentes-hora-copia">@ListaSegunElDia(_leidaUtc)</span>
+                <span data-pieza="presentes-hora-copia">
+                    @if (_totalAntesDeLaSalida is { } total)
+                    {
+                        @Textos["LecturaYSalida", Dia(_leidaUtc), Hora(_leidaUtc), total, Dia(_salidaUtc), Hora(_salidaUtc)]
+                    }
+                    else
+                    {
+                        @ListaSegunElDia(_leidaUtc)
+                    }
+                </span>
                 <span class="presentes-no-recargar" data-cuando="perdida" data-pieza="presentes-no-recargar">@Textos["NoRecargues"]</span>
             }
         </div>
@@ -199,7 +222,7 @@
     }
     else if (copia.Total == 0)
     {
-        <p class="presentes-texto">@Textos["CopiaSinNadie"]</p>
+        <p class="presentes-texto">@Textos[_totalAntesDeLaSalida is null ? "CopiaSinNadie" : "CopiaVaciaTrasSalida"]</p>
     }
     else
     {
@@ -243,6 +266,7 @@
     private PresentesAhoraDto? _presentes;
     // La última lista buena y su hora. Una carga fallida no la toca; una respuesta sin Centro la borra.
     private PresentesAhoraDto? _copia;
+    private int? _totalAntesDeLaSalida;
     private DateTime _leidaUtc;
     // Solo cuenta la última lectura pedida: la recarga de cada minuto puede coincidir con otra.
     private int _lectura;
@@ -255,6 +279,10 @@
     private string _busqueda = string.Empty;
 
     private Vista _vista;
+    private bool EnLista => _vista is Vista.Lista or Vista.YaNoConsta;
+    private string TituloLista => _sinActualizar && _presentes is not null
+        ? Textos["UltimaLista", Dia(_leidaUtc), Hora(_leidaUtc)].Value
+        : Textos["DentroAhora"].Value;
     private PresenteAhoraDto? _elegida;
     private DateTime _salidaUtc;
     private bool _registrando;
@@ -282,7 +310,7 @@
                     <span>@Textos["ConexionRecuperada", Hora(_leidaUtc)]</span>
                 }
             </div>
-            @if (!_conexionRecuperada)
+            @if (!_conexionRecuperada && !_sinActualizar)
             {
                 @* Fuera de la región viva: cambia cada minuto y no hay que anunciarla. *@
                 <span class="presentes-hora" data-pieza="presentes-actualizada">@Textos["ActualizadoALas", Hora(_leidaUtc)]</span>
@@ -326,6 +354,7 @@
         _actualizando = false;
         _errorDescarga = null;
         _copia = null;
+        _totalAntesDeLaSalida = null;
         return CargarAsync();
     }
 
@@ -371,8 +400,11 @@
             if (!string.IsNullOrWhiteSpace(lista.Centro))
             {
                 _presentes = _copia = lista;
+                _totalAntesDeLaSalida = null;
                 _leidaUtc = pedidaUtc;
                 _sinActualizar = _noAsignado = _centroCerrado = false;
+                if (_vista == Vista.YaNoConsta)
+                    VolverSinRegistrar();
                 return true;
             }
 
@@ -396,7 +428,10 @@
         {
             // Con lista, sigue a la vista con su hora y se dice que no es la última; sin ella, que no se ha podido comprobar.
             if (lectura == _lectura)
+            {
+                _conexionRecuperada = false;
                 _sinActualizar = true;
+            }
             return false;
         }
         finally
@@ -409,6 +444,7 @@
     private void RetirarLista()
     {
         _presentes = _copia = null;
+        _totalAntesDeLaSalida = null;
         _elegida = null;
         _busqueda = string.Empty;
         _vista = Vista.Lista;
@@ -482,6 +518,8 @@
 
     private void Mostrar(Vista vista)
     {
+        if (vista == Vista.YaNoConsta)
+            _busqueda = string.Empty;
         _vista = vista;
         _enfocarPanel = true;
     }
@@ -505,9 +543,10 @@
                 // Si la conexión se cae ahora, la copia no puede dar por dentro a quien acaba de salir, ni una lectura pedida antes
                 // de la salida puede devolverlo a la lista.
                 _lectura++;
-                if (_copia is { } copia)
+                if (_copia is { } copia && copia.Presentes.Any(p => p.EntradaParaSalidaManualId == entradaId))
                 {
                     var resto = copia.Presentes.Where(p => p.EntradaParaSalidaManualId != entradaId).ToList();
+                    _totalAntesDeLaSalida = copia.Total;
                     _copia = copia with { Total = resto.Count, Presentes = resto };
                 }
                 Mostrar(Vista.Registrada);
@@ -612,21 +651,18 @@
     private string IconoDelResultado => _vista switch
     {
         Vista.Registrada => "exito-circulo",
-        Vista.YaNoConsta => "info",
         _ => "advertencia",
     };
 
     private string TituloDelResultado => _vista switch
     {
         Vista.Registrada => Textos["SalidaSinCarneRegistrada"].Value,
-        Vista.YaNoConsta => Textos["YaNoConstaTitulo"].Value,
         _ => Textos["SalidaSinConfirmarTitulo"].Value,
     };
 
     private string DescripcionDelResultado => _vista switch
     {
         Vista.Registrada => $"{_elegida?.Trabajador} · {Hora(_salidaUtc)}",
-        Vista.YaNoConsta => Textos["YaNoConstaDescripcion", _elegida?.Trabajador ?? string.Empty].Value,
         _ => Textos["SalidaSinConfirmarDescripcion", _elegida?.Trabajador ?? string.Empty].Value,
     };
 
