@@ -2,7 +2,8 @@ name: CodeQL C#
 
 # Solo se aplica a C#. Fuera del análisis quedan estas tres rutas y ninguna más:
 # el modelo que EF escribe junto a cada migración, su instantánea y las pruebas.
-# Eran el 88 % de los bytes de C# el 2026-12-24 y crecen con cada migración. Las
+# Eran el 90 % de los bytes de C# el 2026-12-25 y crecen con cada migración. El
+# modelo sí va en la imagen y EF lo lee al migrar, pero solo declara tablas. Las
 # migraciones (`Up` y `Down`) y el resto de `src` se analizan. No se quita ninguna
 # consulta. Lo vigila scripts/codeql-resultado.tests.sh.
 paths-ignore:
