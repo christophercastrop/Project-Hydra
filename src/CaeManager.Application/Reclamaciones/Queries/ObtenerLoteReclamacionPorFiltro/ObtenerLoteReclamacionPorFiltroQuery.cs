@@ -143,7 +143,8 @@ public class ObtenerLoteReclamacionPorFiltroQueryHandler(IMediator mediator, Rec
             new ObtenerLoteReclamacionEmpresaQuery(
                 EmpresaId: filtro.EntidadId,
                 TipoDocumentoIds: filtro.TipoDocumentoIds.Count > 0 ? filtro.TipoDocumentoIds : null,
-                IncluirPendientesSinFecha: incluirPendientes) { CentroId = centroId },
+                IncluirPendientesSinFecha: incluirPendientes)
+            { CentroId = centroId },
             cancellationToken);
 
         return [.. lotes.Select(LoteReclamacionAgrupadoDto.De)];

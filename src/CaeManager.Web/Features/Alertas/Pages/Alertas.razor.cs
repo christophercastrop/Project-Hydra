@@ -473,12 +473,15 @@ public partial class Alertas : CaeManager.Web.Components.PaginaInteractiva
             // Trabajador de Empresa va a su Empresa empleadora y no al Cliente.
             var resultado = envio.EmpresaEmpleadora is { } destino
                 ? await Mediator.Send(new EnviarReclamacionEmpresaEmpleadoraCommand(
-                    envio.TitularId, destino.DelegacionEmpresaId, envio.DocumentoIds, ContactoIdsSeleccionados: envio.ContactoIds) { PlazosConfirmados = envio.Plazos })
+                    envio.TitularId, destino.DelegacionEmpresaId, envio.DocumentoIds, ContactoIdsSeleccionados: envio.ContactoIds)
+                { PlazosConfirmados = envio.Plazos })
                 : envio.Ambito == AmbitoAplicacion.Empresa
                     ? await Mediator.Send(new EnviarReclamacionEmpresaCommand(
-                        envio.TitularId, envio.DocumentoIds, ContactoIdsSeleccionados: envio.ContactoIds) { PlazosConfirmados = envio.Plazos })
+                        envio.TitularId, envio.DocumentoIds, ContactoIdsSeleccionados: envio.ContactoIds)
+                    { PlazosConfirmados = envio.Plazos })
                     : await Mediator.Send(new EnviarReclamacionCommand(
-                        envio.TitularId, envio.DocumentoIds, CentroId: null, ContactoIdsSeleccionados: envio.ContactoIds) { PlazosConfirmados = envio.Plazos });
+                        envio.TitularId, envio.DocumentoIds, CentroId: null, ContactoIdsSeleccionados: envio.ContactoIds)
+                    { PlazosConfirmados = envio.Plazos });
             if (resultado.EsFallido)
             {
                 ToastService.MostrarError(resultado.Error);
