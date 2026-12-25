@@ -62,8 +62,9 @@ public class ObtenerDocumentacionBloqueantePendienteQueryHandler(
         if (bloqueos.Count == 0)
             return [];
 
+        var voluntarios = evaluacion.Asignaciones.Where(a => a.EsVoluntario).Select(a => a.TrabajadorId).ToHashSet();
         var inactivos = await voluntariosInactivos.EntreAsync(
-            bloqueos.Select(b => b.TrabajadorId).Distinct().ToList(), cancellationToken);
+            bloqueos.Select(b => b.TrabajadorId).Where(voluntarios.Contains).Distinct().ToList(), cancellationToken);
         bloqueos.RemoveAll(b => inactivos.Contains(b.TrabajadorId));
 
         if (bloqueos.Count == 0)

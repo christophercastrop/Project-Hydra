@@ -276,11 +276,13 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
             .Select(r => r.TrabajadorId)
             .Distinct()
             .ToList();
-        var inactivosBloqueados = idsBloqueados.Count == 0
+        var voluntarios = evaluacion.Asignaciones.Where(a => a.EsVoluntario).Select(a => a.TrabajadorId).ToHashSet();
+        var voluntariosBloqueados = idsBloqueados.Where(voluntarios.Contains).ToList();
+        var inactivosBloqueados = voluntariosBloqueados.Count == 0
             ? 0
             : await ActividadVoluntarios
                 .VoluntariosInactivosIds(trabajadoresContext.Trabajadores, proyectosContext, DiaDeNegocio.Hoy())
-                .CountAsync(id => idsBloqueados.Contains(id), cancellationToken);
+                .CountAsync(id => voluntariosBloqueados.Contains(id), cancellationToken);
         var trabajadoresBloqueados = idsBloqueados.Count - inactivosBloqueados;
 
         var parametros = await configuracionContext.LeerParametrosSistemaAsync(memoParametros, cancellationToken);

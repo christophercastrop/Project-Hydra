@@ -174,8 +174,9 @@ public class SentenciasDeLaBandejaGestorTests
             b.Esperado(_conClienteOculto, b.Bea, cliente: null),
             b.Esperado(_enCartera, b.Ana, _clienteVisible),
         }, o => o.WithStrictOrdering());
-        // Voluntarios inactivos, nombre y Cliente de los Centros en una sola ida, nombres de los Tipos y nombres de las Empresas.
-        _idas.Idas.Should().Be(4);
+        // Nombre y Cliente de los Centros en una sola ida, nombres de los Tipos y nombres de las Empresas. Sin voluntarios entre
+        // los bloqueados no se pregunta por los inactivos.
+        _idas.Idas.Should().Be(3);
     }
 
     [Fact]
@@ -197,7 +198,7 @@ public class SentenciasDeLaBandejaGestorTests
         var voluntario = Trabajador.DeEmpresa(_empresaPropietaria.Id, "Vera", "Vidal", "00000000T");
         voluntario.CambiarTipoContratacion(TipoContratacion.Voluntario);
         b.Trabajadores.ListaTrabajadores.Add(voluntario);
-        var vera = b.Ana with { TrabajadorId = voluntario.Id, TrabajadorNombre = "Vera Vidal" };
+        var vera = b.Ana with { TrabajadorId = voluntario.Id, TrabajadorNombre = "Vera Vidal", EsVoluntario = true };
         // Control: un voluntario con un Evento sin terminar está activo y sí tiene su bloqueo.
         var activo = Trabajador.DeEmpresa(_empresaPropietaria.Id, "Vito", "Vega", "00000001R");
         activo.CambiarTipoContratacion(TipoContratacion.Voluntario);
@@ -206,7 +207,7 @@ public class SentenciasDeLaBandejaGestorTests
         var evento = Proyecto.Crear(Guid.NewGuid(), _enCartera.Id, "Evento Demo", hoy.AddDays(-1), hoy.AddDays(30), null, TipoProyecto.Evento);
         b.Proyectos.ListaProyectos.Add(evento);
         b.Proyectos.ListaProyectosTecnicos.Add(new ProyectoTecnico(evento.Id, activo.Id, hoy.AddDays(-1)));
-        var vito = b.Ana with { TrabajadorId = activo.Id, TrabajadorNombre = "Vito Vega" };
+        var vito = b.Ana with { TrabajadorId = activo.Id, TrabajadorNombre = "Vito Vega", EsVoluntario = true };
         var evaluacion = new EvaluacionDeAccesoPorCentro([b.Ana, vera, vito],
             [b.Requisito(b.Ana, SituacionDeRequisitoBloqueante.Ausente), b.Requisito(vera, SituacionDeRequisitoBloqueante.Ausente),
              b.Requisito(vito, SituacionDeRequisitoBloqueante.Ausente)]);
@@ -227,9 +228,9 @@ public class SentenciasDeLaBandejaGestorTests
             _tipos = new TiposContados(t._idas);
             _tipos.ListaTiposDocumento.Add(Tipo);
             Trabajadores = new TrabajadoresContados(t._idas);
-            Ana = new AsignacionEvaluada(t._enCartera.Id, Guid.NewGuid(), "Ana Alba", t._empresaPropietaria.Id, t._empresaPropietaria.Id);
-            Bea = new AsignacionEvaluada(t._conClienteOculto.Id, Guid.NewGuid(), "Bea Bueno", t._empresaPropietaria.Id, t._empresaPropietaria.Id);
-            Carla = new AsignacionEvaluada(t._deOtroTenant.Id, Guid.NewGuid(), "Carla Cano", t._empresaPropietaria.Id, t._empresaPropietaria.Id);
+            Ana = new AsignacionEvaluada(t._enCartera.Id, Guid.NewGuid(), "Ana Alba", t._empresaPropietaria.Id, t._empresaPropietaria.Id, EsVoluntario: false);
+            Bea = new AsignacionEvaluada(t._conClienteOculto.Id, Guid.NewGuid(), "Bea Bueno", t._empresaPropietaria.Id, t._empresaPropietaria.Id, EsVoluntario: false);
+            Carla = new AsignacionEvaluada(t._deOtroTenant.Id, Guid.NewGuid(), "Carla Cano", t._empresaPropietaria.Id, t._empresaPropietaria.Id, EsVoluntario: false);
         }
 
         public TipoDocumento Tipo { get; } = new("Formación", null, false, 0, AmbitoAplicacion.Trabajador, RequisitoDocumental.Si);
