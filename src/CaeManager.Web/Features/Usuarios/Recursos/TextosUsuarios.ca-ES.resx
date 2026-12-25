@@ -114,6 +114,12 @@
   <data name="PrincipalMotivoSinDesignarOutboundCerrado" xml:space="preserve">
     <value>No es pot designar: una de les organitzacions implicades no té contractat Acredita.</value>
   </data>
+  <data name="PrincipalMotivoSinDesignarFechaDeFin" xml:space="preserve">
+    <value>No es pot designar: el seu accés té data de fi. Retira-li l'empresa i torna-la-hi a assignar sense data de fi.</value>
+  </data>
+  <data name="PrincipalConFechaDeFin" xml:space="preserve">
+    <value>El seu accés acaba el {0:dd/MM/yyyy} i el principal no pot tenir data de fi. Designa una altra persona; o retira-li l'empresa (mentrestant el principal serà un altre, si hi ha a qui passar-lo), torna-la-hi a assignar sense data i designa-la després.</value>
+  </data>
   <data name="PrincipalDesignar" xml:space="preserve">
     <value>Designa principal</value>
   </data>
