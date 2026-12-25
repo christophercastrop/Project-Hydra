@@ -102,6 +102,7 @@ namespace CaeManager.Infrastructure.Auditing;
 ///    correo, con el mismo criterio que la ficha de Centro 360 (punto 9). Se
 ///    enmascaran en toda entrada de Visita, también cuando se rellenan al
 ///    crearla copiando el contacto del Centro.
+///    Igual el contacto de <see cref="CanalGestionDocumental"/>: su nombre y sus correos.
 /// 11. El contacto de reclamación de una Delegación de Empresa (ver el
 ///    comentario de esa entrada).
 /// 12. La foto del Trabajador en <see cref="VisitaTrabajador"/> (documento y
