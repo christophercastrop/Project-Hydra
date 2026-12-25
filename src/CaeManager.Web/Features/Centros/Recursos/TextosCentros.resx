@@ -1048,4 +1048,7 @@
   <data name="PlataformaNoIdentificadaPorFallo360" xml:space="preserve"><value>No pudimos identificar esta plataforma. Elígela de la lista.</value></data>
   <data name="ErrorDireccionRechazada360" xml:space="preserve"><value>La dirección no puede llevar usuario, contraseña ni el signo «@». Escribe las credenciales en sus campos.</value></data>
   <data name="ErrorAccesoSinSegundoFactor360" xml:space="preserve"><value>No se guardó el acceso. Activa la autenticación en dos pasos y vuelve a guardarlo.</value></data>
+  <data name="BloqueantesDeEmpresaEncabezado" xml:space="preserve">
+    <value>Documentos de Empresa que bloquean el acceso</value>
+  </data>
 </root>
