@@ -112,7 +112,7 @@ public static class ProcesoHerramientasPdf
 
                 var pdf = new byte[bytes];
                 entrada.ReadExactly(pdf);
-                var estado = PdfSharpUnidorPdf.IncorporarSubida(combinado, pdf, exigirPaginas);
+                var estado = PdfSharpUnidorPdf.IncorporarSubida(combinado, pdf, exigirPaginas, esLaUnica: cantidad == 1);
                 salida.WriteByte(estado);
                 salida.Flush();
                 if (FirmaDeEntradaIncorporada(estado) is null)

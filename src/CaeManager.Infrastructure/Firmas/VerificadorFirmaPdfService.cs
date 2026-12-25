@@ -49,7 +49,7 @@ public class VerificadorFirmaPdfService(
     private const string OidIdentificadorOrganizacion = "2.5.4.97";
     private const string OidUnidadOrganizativa = "2.5.4.11";
 
-    private static readonly HashSet<string> SubFiltersSoportados = new(StringComparer.Ordinal)
+    internal static readonly IReadOnlySet<string> SubFiltersSoportados = new HashSet<string>(StringComparer.Ordinal)
     {
         "/adbe.pkcs7.detached",
         "/ETSI.CAdES.detached",
@@ -457,7 +457,7 @@ public class VerificadorFirmaPdfService(
     }
 
     /// <param name="ContenidoCms"><c>null</c> si el rango o el /Contents no permiten comprobar la firma.</param>
-    private sealed record FirmaLocalizada(
+    internal sealed record FirmaLocalizada(
         int[] ByteRange, byte[]? ContenidoCms, string SubFilter, AlcanceFirmaPdf Alcance);
 
     // Cotas de saneamiento contra un PDF malicioso: ningún documento real
@@ -489,7 +489,12 @@ public class VerificadorFirmaPdfService(
     {
         using var flujo = new MemoryStream(pdf);
         using var documento = PdfReader.Open(flujo, PdfDocumentOpenMode.Import);
+        return LocalizarFirmas(pdf, documento);
+    }
 
+    /// <param name="pdf">Los bytes de los que se abrió <paramref name="documento"/>.</param>
+    internal static List<FirmaLocalizada> LocalizarFirmas(byte[] pdf, PdfDocument documento)
+    {
         var camposRaiz = documento.Internals.Catalog.Elements
             .GetDictionary("/AcroForm")?.Elements.GetArray("/Fields");
         if (camposRaiz is null) return [];
@@ -595,7 +600,7 @@ public class VerificadorFirmaPdfService(
         return Convert.FromHexString(literal[1..^1]);
     }
 
-    private static byte[] ExtraerRangoFirmado(byte[] pdf, int[] byteRange)
+    internal static byte[] ExtraerRangoFirmado(byte[] pdf, int[] byteRange)
     {
         var rango = new byte[byteRange[1] + byteRange[3]];
         Array.Copy(pdf, byteRange[0], rango, 0, byteRange[1]);

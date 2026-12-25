@@ -1,0 +1,73 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.Pkcs;
+using CaeManager.Infrastructure.Firmas;
+using PdfSharp.Pdf;
+
+namespace CaeManager.Infrastructure.HerramientasPdf;
+
+/// <summary>
+/// Decide si el único PDF de una subida se guarda con los bytes que llegaron, para no perder su firma digital, en vez de
+/// reescribirlo como a los demás. Que el archivo diga estar firmado no basta. Tiene que cumplirse todo:
+/// <list type="number">
+/// <item>empieza por la cabecera de un PDF y su estructura se puede medir (<see cref="AcotadorEstructuraPdf"/>);</item>
+/// <item>cada diccionario de firma del archivo es el valor de un campo del formulario y su firma es íntegra: el resumen de los
+/// bytes que cubre coincide y el hueco del rango es exactamente su <c>/Contents</c> (<see cref="CoberturaFirmaPdf"/>);</item>
+/// <item>una de ellas cubre el archivo entero: nada se ha añadido después de la última firma;</item>
+/// <item>no lleva contenido activo (<see cref="ContenidoActivoPdf"/>). Una firma íntegra no lo suple, porque cualquiera puede
+/// firmar con un certificado propio.</item>
+/// </list>
+/// Ante cualquier duda dice que no, y el archivo se reescribe con aviso a quien lo sube. No dice que el firmante sea de
+/// confianza ni que su certificado valga: eso es de <see cref="VerificadorFirmaPdfService"/>, que lo mira sobre lo guardado.
+/// Solo corre en el proceso aparte (<see cref="ProcesoHerramientasPdf"/>), con su límite de memoria y de tiempo.
+/// </summary>
+internal static class ConservacionPdfFirmado
+{
+    private const string SelloDeTiempoDelDocumento = "/ETSI.RFC3161";
+
+    /// <param name="documento">El documento abierto de <paramref name="pdf"/>, antes de modificarlo.</param>
+    /// <param name="diccionarios">Todos los de <paramref name="documento"/>, también los escritos dentro de otro objeto.</param>
+    public static bool SePuedeConservar(
+        byte[] pdf, PdfDocument documento, IReadOnlyList<PdfDictionary> diccionarios, Func<PdfDictionary, bool> esDiccionarioDeFirma)
+    {
+        try
+        {
+            return pdf.AsSpan().StartsWith(ProtocoloProcesoHerramientasPdf.CabeceraPdf)
+                && !ContenidoActivoPdf.PuedeLlevar(pdf, diccionarios)
+                && FirmasIntegrasHastaElFinal(pdf, documento, diccionarios.Count(esDiccionarioDeFirma));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Un archivo que no se deja comprobar se reescribe, como cualquier otro.
+            return false;
+        }
+    }
+
+    private static bool FirmasIntegrasHastaElFinal(byte[] pdf, PdfDocument documento, int diccionariosDeFirma)
+    {
+        var firmas = VerificadorFirmaPdfService.LocalizarFirmas(pdf, documento);
+
+        // Un diccionario de firma que no es el valor de un campo no se ha podido situar, y no se da por comprobado.
+        return firmas.Count > 0
+            && firmas.Count == diccionariosDeFirma
+            && firmas.All(firma => firma.Alcance != AlcanceFirmaPdf.Incorrecto && EsIntegra(pdf, firma))
+            && firmas.Any(firma => firma.Alcance == AlcanceFirmaPdf.DocumentoCompleto);
+    }
+
+    private static bool EsIntegra(byte[] pdf, VerificadorFirmaPdfService.FirmaLocalizada firma)
+    {
+        if (firma.ContenidoCms is not { } contenido)
+            return false;
+
+        var firmado = VerificadorFirmaPdfService.ExtraerRangoFirmado(pdf, firma.ByteRange);
+        if (firma.SubFilter == SelloDeTiempoDelDocumento)
+            return Rfc3161TimestampToken.TryDecode(contenido, out var sello, out _) && sello.VerifySignatureForData(firmado, out _);
+        if (!VerificadorFirmaPdfService.SubFiltersSoportados.Contains(firma.SubFilter))
+            return false;
+
+        // Lanza si la firma no corresponde a los bytes, si no hay firmante o si falta su certificado.
+        var cms = new SignedCms(new ContentInfo(firmado), detached: true);
+        cms.Decode(contenido);
+        cms.CheckSignature(verifySignatureOnly: true);
+        return true;
+    }
+}

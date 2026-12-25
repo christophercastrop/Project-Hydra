@@ -286,6 +286,21 @@ public sealed class VerificadorFirmaPdfCoberturaYSelloTests : IDisposable
         return resultado;
     }
 
+    /// <summary>Con un certificado de una raíz propia: las dos firmas son íntegras y la segunda cubre el archivo entero.</summary>
+    internal static byte[] CrearPdfFirmadoDosVeces(bool referenciasEnFlujo)
+    {
+        using var certificado = CrearRaiz("CN=Firmante de prueba");
+        return AnadirSegundaFirma(CrearPdfFirmado(datos => Firmar(datos, certificado)), certificado, referenciasEnFlujo);
+    }
+
+    /// <summary>Sello RFC 3161 sobre los bytes que cubre, como el de un sello de tiempo del documento.</summary>
+    internal static byte[] SellarDocumento(byte[] datos)
+    {
+        using var raiz = CrearRaiz("CN=Raiz de sellos de prueba");
+        using var emisor = EmitirEmisorDeSellos(raiz);
+        return CrearSello(datos, emisor, DateTimeOffset.UtcNow);
+    }
+
     private static byte[] CrearPdfFirmado(Func<byte[], byte[]> firmar)
     {
         using var documento = new PdfDocument();
