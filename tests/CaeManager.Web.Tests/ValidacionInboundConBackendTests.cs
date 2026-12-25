@@ -2232,6 +2232,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         await _mediador.InicioLectura;
         try
         {
+            await Atajo(cut, "Escape");
             await Atajo(cut, "j");
             navegacion.Uri.Should().Be(origen);
             Pulsar(cut, "Seguir editando");
@@ -2281,6 +2282,7 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         cut.FindAll(".vd-pendientes-panel").Should().BeEmpty();
         cut.Find("textarea").GetAttribute("value").Should().Be("Revisa la segunda página.");
+        JSInterop.Invocations.Should().ContainSingle(i => i.Identifier == "Blazor._internal.domWrapper.focus");
     }
 
     [Fact]

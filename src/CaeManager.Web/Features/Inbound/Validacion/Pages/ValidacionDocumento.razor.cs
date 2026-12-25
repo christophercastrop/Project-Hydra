@@ -933,7 +933,8 @@ public partial class ValidacionDocumento : IDisposable
                 _ayudaAtajos = true;
                 break;
             case "Escape":
-                CancelarModo();
+                // Mientras se relee no hay formulario que cancelar.
+                if (!_cargando) CancelarModo();
                 break;
         }
     }
