@@ -15,8 +15,8 @@ namespace CaeManager.Application.Incidencias;
 ///
 /// <para>
 /// Solo lo alcanza quien alcanza el Tenant entero (<see cref="IAlcanceDatosService.AlcanzaElTenantEnteroAsync"/>: acceso
-/// total o cartera universal). Una cartera acotada y el rol Cliente se derivan de Centros vivos, y un Centro eliminado ya no
-/// está en ninguna: para ellos nada cambia.
+/// total o cartera universal). Con una cartera u operación acotada y con el rol Cliente, la lista de Centros visibles sigue
+/// trayendo solo los vivos, así que las de un Centro eliminado no se ven: se queda en el lado estrecho a propósito.
 /// </para>
 /// </summary>
 internal static class AlcanceDeIncidencias

@@ -4,6 +4,7 @@ using CaeManager.Application.Facturacion.Commands.ActualizarTarifaCliente;
 using CaeManager.Application.Facturacion.Commands.CrearTarifaCliente;
 using CaeManager.Application.Facturacion.Commands.EliminarTarifaCliente;
 using CaeManager.Application.Gestiones.Commands.CrearGestionesParaTrabajador;
+using CaeManager.Application.Incidencias;
 using CaeManager.Application.Incidencias.Commands.CrearIncidencia;
 using CaeManager.Application.Incidencias.Commands.EditarIncidencia;
 using CaeManager.Application.Incidencias.Commands.EliminarIncidencia;
@@ -138,6 +139,22 @@ public class CarteraYRolEnIncidenciasGestionesYTarifasTests
         hecho.Should().Be(permitido);
         var cambiada = incidencia.EstaEliminado || incidencia.Resuelta || incidencia.Descripcion == "Texto nuevo";
         cambiada.Should().Be(permitido);
+    }
+
+    /// <summary>Dentro de una petición de Comunicaciones acotada al Tenant solo Inbound no hay ningún Centro, tampoco eliminado.</summary>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task El_marco_de_Comunicaciones_solo_Inbound_cierra_las_de_Centros_eliminados(bool acotada, bool permitido)
+    {
+        var alcance = new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: false, centroIdsVisibles: [Guid.NewGuid()], alcanzaElTenantEntero: true);
+
+        using (AmbitoComunicacionesSoloInbound.Fijar(acotada))
+        {
+            (await alcance.VeIncidenciasDeCentrosEliminadosAsync(CancellationToken.None)).Should().Be(permitido);
+            (await alcance.IncidenciaParaGestionVisibleAsync(Guid.NewGuid(), CancellationToken.None)).Should().Be(permitido);
+        }
     }
 
     [Fact]
