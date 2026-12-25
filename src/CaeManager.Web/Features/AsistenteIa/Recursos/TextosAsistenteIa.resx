@@ -363,6 +363,9 @@
   <data name="Plan_DestinoNoEsLaPantalla" xml:space="preserve">
     <value>Este plan es para {0}, y Vega solo ejecuta en la Empresa gestionada que tienes abierta. Cámbiala arriba, en «Trabajando en», o elige aquí la que tienes abierta.</value>
   </data>
+  <data name="Plan_CambioSinAplicar" xml:space="preserve">
+    <value>Un cambio no se ha aplicado porque Vega estaba terminando la operación anterior. Comprueba los datos antes de seguir.</value>
+  </data>
   <data name="Plan_SinEmpresaGestionada" xml:space="preserve">
     <value>Para completar el plan, abre arriba, en «Trabajando en», la Empresa gestionada en la que quieres hacerlo.</value>
   </data>

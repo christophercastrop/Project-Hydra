@@ -83,6 +83,8 @@ public class CrearTrabajadorCommandHandler(
     ICatalogoTrabajadoresEmpresaRepository catalogo, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork)
     : IRequestHandler<CrearTrabajadorCommand, Result<Guid>>
 {
+    private const string MensajeDuplicado = "Ya existe un trabajador con este DNI.";
+
     public async Task<Result<Guid>> Handle(CrearTrabajadorCommand request, CancellationToken cancellationToken)
     {
         // Autoridad sobre el empleador, no solo existencia (auditoría Módulo
@@ -108,8 +110,9 @@ public class CrearTrabajadorCommandHandler(
 
         // Normalizado como lo guarda Trabajador: «12.345.678-Z» y «12345678Z» son el mismo documento.
         var dniNormalizado = CriterioDocumentoIdentidadTrabajador.Clasificar(request.Dni).Normalizado ?? request.Dni;
-        if (await repositorio.ExisteConDniAsync(dniNormalizado, cancellationToken: cancellationToken))
-            return Result.Fallo<Guid>(Error.Crear("Trabajador.DniDuplicado", "Ya existe un trabajador con este DNI."));
+        if (await DocumentoIdentidadDuplicado.ComprobarAsync(
+                repositorio, alcanceDatos, dniNormalizado, MensajeDuplicado, excluirId: null, cancellationToken) is { } duplicado)
+            return Result.Fallo<Guid>(Error.Crear("Trabajador.DniDuplicado", duplicado));
 
         var trabajador = request.EmpresaId is not null
             ? Trabajador.DeEmpresa(
@@ -135,7 +138,15 @@ public class CrearTrabajadorCommandHandler(
         }
 
         repositorio.Agregar(trabajador);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (IdentidadDuplicadaException choque) when (choque.Identidad == IdentidadUnica.DocumentoTrabajador)
+        {
+            return Result.Fallo<Guid>(Error.Crear("Trabajador.DniDuplicado", await DocumentoIdentidadDuplicado.TrasChoqueAsync(
+                repositorio, alcanceDatos, dniNormalizado, MensajeDuplicado, cancellationToken)));
+        }
 
         return Result.Exito(trabajador.Id);
     }

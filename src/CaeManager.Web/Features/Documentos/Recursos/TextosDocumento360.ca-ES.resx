@@ -68,7 +68,6 @@
   <data name="VersionVerAccesible" xml:space="preserve"><value>Veure {0}</value></data>
   <data name="VersionRenovarAccesible" xml:space="preserve"><value>Renova {0}</value></data>
   <data name="InfoTitulo" xml:space="preserve"><value>Informació</value></data>
-  <data name="InfoEditar" xml:space="preserve"><value>Edita →</value></data>
   <data name="InfoTipo" xml:space="preserve"><value>Tipus</value></data>
   <data name="InfoEmision" xml:space="preserve"><value>Emissió</value></data>
   <data name="InfoVencimiento" xml:space="preserve"><value>Venciment</value></data>

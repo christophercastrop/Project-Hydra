@@ -71,6 +71,12 @@ public class DocumentAIRouterService(
     private const int MaximoPaginasEscaneadasPorDocumento = 100;
 
     /// <summary>
+    /// El OCR recorrió el documento y no dio texto en ninguna página. Repetir la lectura del mismo archivo paga otra
+    /// vez todas las páginas para llegar a lo mismo: quien procesa en segundo plano no la reintenta.
+    /// </summary>
+    internal const string CodigoDocumentoSinTexto = "DocumentAIRouter.DocumentoSinTexto";
+
+    /// <summary>
     /// Un PDF escaneado de este número de páginas o menos se manda entero al
     /// OCR: el ahorro de leer menos páginas no compensa rasterizar una a una.
     /// </summary>
@@ -91,10 +97,12 @@ public class DocumentAIRouterService(
     /// documento (escaneado largo): null significa «todas las páginas», y la
     /// auditoría usa entonces el total clasificado. <see cref="LecturaProgresiva"/>
     /// permite ampliar la lectura si la estructuración no encuentra lo mínimo.
+    /// <see cref="PaginasSinTexto"/> son las páginas (desde 1) cuyo OCR volvió vacío: en blanco o ilegibles, que el
+    /// proveedor no distingue.
     /// </summary>
     private sealed record TextoExtraidoDto(
         string Texto, string? NotaLocalizacion, decimal? CosteEstimadoOcr = null, string? ProveedorOcrCodigo = null, string? TextoCompleto = null,
-        int? PaginasLeidas = null, LecturaEscaneadaPorPaginas? LecturaProgresiva = null);
+        int? PaginasLeidas = null, LecturaEscaneadaPorPaginas? LecturaProgresiva = null, IReadOnlyList<int>? PaginasSinTexto = null);
 
     /// <summary>
     /// Estado de la lectura por páginas de un PDF escaneado largo: qué páginas
@@ -163,6 +171,32 @@ public class DocumentAIRouterService(
                 hash, tipoEsperado, "ninguno", cronometro.ElapsedMilliseconds,
                 costeEstimadoOcr: null, costeEstimado: null, clasificacion.Valor.TotalPaginas, 0, texto.Error.Mensaje, documentoId, cancellationToken);
             return Result.Fallo<ExtraccionEstructuradaDto>(texto.Error);
+        }
+
+        // Las primeras páginas y la última de un escaneado largo pueden estar en blanco: antes de
+        // dar el documento por vacío se lee el resto.
+        if (SinTexto(texto.Valor) && texto.Valor.LecturaProgresiva is { PuedeAmpliar: true } enBlanco)
+        {
+            texto = await AmpliarLecturaEscaneadaAsync(enBlanco, cancellationToken);
+            if (texto.EsFallido)
+            {
+                await RegistrarAuditoriaAsync(
+                    hash, tipoEsperado, "ninguno", cronometro.ElapsedMilliseconds,
+                    enBlanco.CosteOcr, costeEstimado: null, clasificacion.Valor.TotalPaginas, 0, texto.Error.Mensaje, documentoId, cancellationToken,
+                    proveedoresInvocados: CombinarProveedoresInvocados(enBlanco.ProveedorOcr.Codigo));
+                return Result.Fallo<ExtraccionEstructuradaDto>(texto.Error);
+            }
+        }
+
+        // Sin texto no hay nada que estructurar: pedirlo pagaría una llamada que solo puede inventar.
+        if (SinTexto(texto.Valor))
+        {
+            const string mensaje = "No hemos encontrado texto en este documento.";
+            await RegistrarAuditoriaAsync(
+                hash, tipoEsperado, "ninguno", cronometro.ElapsedMilliseconds,
+                texto.Valor.CosteEstimadoOcr, costeEstimado: null, texto.Valor.PaginasLeidas ?? clasificacion.Valor.TotalPaginas, 0, mensaje, documentoId, cancellationToken,
+                proveedoresInvocados: CombinarProveedoresInvocados(texto.Valor.ProveedorOcrCodigo));
+            return Result.Fallo<ExtraccionEstructuradaDto>(Error.Crear(CodigoDocumentoSinTexto, mensaje));
         }
 
         var proveedoresEstructuracion = proveedores.ObtenerPorCapacidad(CapacidadesProveedorIa.ExtraccionEstructurada);
@@ -260,14 +294,21 @@ public class DocumentAIRouterService(
         // contraste determinista (p. ej. un «no apto») solo mira el texto leído:
         // PaginasSinLeer acaba en un motivo de la revisión que impide aceptarla
         // en bloque (VerificacionIaDocumentoService.ComputarMotivos).
-        if (textoFinal.PaginasLeidas is { } leidas && leidas < clasificacion.Valor.TotalPaginas)
+        // Una página cuyo OCR volvió vacío cuenta igual: el proveedor responde lo
+        // mismo ante una en blanco y ante una ilegible, y la segunda sí tenía algo.
+        var sinTexto = textoFinal.PaginasSinTexto ?? [];
+        var sinLeer = clasificacion.Valor.TotalPaginas - paginasLeidas + sinTexto.Count;
+        var notaSinTexto = NotaPaginasSinTexto(sinTexto);
+        if (sinLeer > 0)
         {
             resultado = Result.Exito(resultado.Valor with
             {
                 NotasValidacion = CombinarIncidencias(
                     notasDelModelo,
-                    $"{textoFinal.NotaLocalizacion} Un «no apto», una restricción o un dato que figure solo en las páginas no leídas no se habrá detectado."),
-                PaginasSinLeer = clasificacion.Valor.TotalPaginas - leidas,
+                    textoFinal.NotaLocalizacion,
+                    notaSinTexto,
+                    "Un «no apto», una restricción o un dato que figure solo en las páginas no leídas no se habrá detectado."),
+                PaginasSinLeer = sinLeer,
             });
         }
 
@@ -278,7 +319,7 @@ public class DocumentAIRouterService(
             ? ((ExtraccionIaCache?)null, (ExtraccionIaCacheDocumento?)null)
             : await GuardarEnCacheAsync(hash, tipoEsperado, resultado.Valor, documentoId, cancellationToken);
         var incidencias = CombinarIncidencias(
-            textoFinal.NotaLocalizacion, notasDelModelo, estructuracion.NotaIntentos);
+            textoFinal.NotaLocalizacion, notaSinTexto, notasDelModelo, estructuracion.NotaIntentos);
         await RegistrarAuditoriaAsync(
             hash, tipoEsperado, estructuracion.ProveedorCodigo, cronometro.ElapsedMilliseconds,
             textoFinal.CosteEstimadoOcr, estructuracion.CosteAcumulado,
@@ -470,6 +511,17 @@ public class DocumentAIRouterService(
         return new ResultadoEstructuracion(error, "ninguno", costeAcumulado, nota, null, null, proveedoresInvocados);
     }
 
+    private static bool SinTexto(TextoExtraidoDto texto) =>
+        string.IsNullOrWhiteSpace(texto.Texto) && string.IsNullOrWhiteSpace(texto.TextoCompleto);
+
+    /// <summary>Los números de página (desde 1) cuyo OCR volvió vacío, de un mapa de índice (desde 0) a texto leído.</summary>
+    private static List<int> SinTextoEn(IEnumerable<KeyValuePair<int, string>> textosPorIndice) =>
+        textosPorIndice.Where(p => string.IsNullOrWhiteSpace(p.Value)).Select(p => p.Key + 1).Order().ToList();
+
+    private static string? NotaPaginasSinTexto(IReadOnlyList<int> paginas) => paginas.Count == 0
+        ? null
+        : $"Páginas en las que no se encontró texto, en blanco o ilegibles: {string.Join(", ", paginas)}.";
+
     private async Task<Result<TextoExtraidoDto>> ObtenerTextoAsync(
         ClasificacionDocumentoDto clasificacion, byte[] contenido, string nombreArchivo, CancellationToken cancellationToken)
     {
@@ -606,7 +658,7 @@ public class DocumentAIRouterService(
 
         return new TextoExtraidoDto(
             string.Join("\n\n", lectura.TextosPorPagina.Values), nota, lectura.CosteOcr, lectura.ProveedorOcr.Codigo,
-            PaginasLeidas: leidas, LecturaProgresiva: lectura);
+            PaginasLeidas: leidas, LecturaProgresiva: lectura, PaginasSinTexto: SinTextoEn(lectura.TextosPorPagina));
     }
 
     /// <summary>
@@ -686,16 +738,21 @@ public class DocumentAIRouterService(
         var partes = Enumerable.Range(0, clasificacion.TotalPaginas)
             .Select(i => clasificacion.PaginasConTextoDigital[i]
                 ? textoPorPagina.Valor[i]
-                : textosPorIndicePagina[i]);
+                : textosPorIndicePagina[i])
+            .ToList();
 
-        return Result.Exito(new TextoExtraidoDto(string.Join("\n\n", partes), null, costeOcr, proveedorOcr.Codigo));
+        return Result.Exito(new TextoExtraidoDto(string.Join("\n\n", partes), null, costeOcr, proveedorOcr.Codigo,
+            PaginasSinTexto: SinTextoEn(partes.Select((texto, indice) => KeyValuePair.Create(indice, texto)))));
     }
 
     /// <summary>Por debajo del umbral, se manda el documento completo — localizar páginas solo compensa en documentos grandes (§ 4.3).</summary>
     private TextoExtraidoDto ConstruirTextoDigital(IReadOnlyList<string> paginas)
     {
+        // Una página «digital» puede no dar texto (una imagen con un operador de texto vacío): tampoco se ha leído.
+        var sinTexto = SinTextoEn(paginas.Select((pagina, indice) => KeyValuePair.Create(indice, pagina)));
+
         if (paginas.Count <= UmbralPaginasParaLocalizar)
-            return new TextoExtraidoDto(string.Join("\n\n", paginas), null);
+            return new TextoExtraidoDto(string.Join("\n\n", paginas), null, PaginasSinTexto: sinTexto);
 
         var indicesRelevantes = localizadorPaginas.Localizar(paginas);
         var texto = string.Join("\n\n", indicesRelevantes.Select(indice => paginas[indice]));
@@ -703,7 +760,7 @@ public class DocumentAIRouterService(
 
         // El contraste determinista mira todas las páginas, no solo las que se
         // envían: un «no apto» en una página descartada no puede pasar sin verse.
-        return new TextoExtraidoDto(texto, nota, TextoCompleto: string.Join("\n\n", paginas));
+        return new TextoExtraidoDto(texto, nota, TextoCompleto: string.Join("\n\n", paginas), PaginasSinTexto: sinTexto);
     }
 
     /// <summary>

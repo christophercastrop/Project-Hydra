@@ -186,8 +186,12 @@ public class Empresa : EntidadBase
     /// <summary>F3b — reemplaza a <c>Cliente.Actualizar</c>: mismos cuatro campos, ahora sobre Empresa.</summary>
     public void ActualizarComoCliente(string razonSocial, string cif, bool esCritico, string? notas)
     {
-        EstablecerRazonSocial(razonSocial);
-        EstablecerCif(cif);
+        // Se valida todo antes de mutar: la importación omite la fila que lanza y guarda las demás, con esta Empresa ya cargada.
+        var razonSocialNormalizada = NormalizarRazonSocial(razonSocial);
+        var cifNormalizado = NormalizarCif(cif);
+
+        RazonSocial = razonSocialNormalizada;
+        Cif = cifNormalizado;
         EsCritico = esCritico;
         Notas = notas;
     }
@@ -297,7 +301,9 @@ public class Empresa : EntidadBase
         return normalizado;
     }
 
-    private void EstablecerRazonSocial(string razonSocial)
+    private void EstablecerRazonSocial(string razonSocial) => RazonSocial = NormalizarRazonSocial(razonSocial);
+
+    private static string NormalizarRazonSocial(string razonSocial)
     {
         if (string.IsNullOrWhiteSpace(razonSocial))
             throw new ArgumentException("La razón social es obligatoria.", nameof(razonSocial));
@@ -308,23 +314,21 @@ public class Empresa : EntidadBase
             throw new ArgumentException(
                 $"La razón social no puede superar {LongitudMaximaRazonSocial} caracteres.", nameof(razonSocial));
 
-        RazonSocial = normalizada;
+        return normalizada;
     }
 
-    private void EstablecerCif(string? cif)
+    private void EstablecerCif(string? cif) => Cif = NormalizarCif(cif);
+
+    private static string? NormalizarCif(string? cif)
     {
-        if (string.IsNullOrWhiteSpace(cif))
-        {
-            Cif = null;
-            return;
-        }
+        if (string.IsNullOrWhiteSpace(cif)) return null;
 
         var normalizado = cif.Trim().ToUpperInvariant();
 
         if (!ValidadorIdentificacion.EsIdentificacionFiscalValida(normalizado))
             throw new ArgumentException(MensajeIdentificacionFiscalInvalida, nameof(cif));
 
-        Cif = normalizado;
+        return normalizado;
     }
 
     private void EstablecerCnae(string? cnae)

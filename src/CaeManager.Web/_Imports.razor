@@ -1,4 +1,6 @@
-﻿@using System.Net.Http
+﻿@* El mismo espacio de nombres que ya da el proyecto. Va escrito porque CodeQL genera el C# de los .razor sin compilar y no lee RootNamespace. *@
+@namespace CaeManager.Web
+@using System.Net.Http
 @using System.Net.Http.Json
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization

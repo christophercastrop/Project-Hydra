@@ -280,6 +280,7 @@ public partial class ProyectoDetalle : CaeManager.Web.Components.PaginaInteracti
         _confirmarReabrirVisible = false;
         _confirmarEliminarVisible = false;
         _tecnicoADarDeBaja = null;
+        ReiniciarRequisitosEvento();
     }
 
     private async Task CargarAsync()
@@ -321,8 +322,10 @@ public partial class ProyectoDetalle : CaeManager.Web.Components.PaginaInteracti
 
         if (carga == _cargaDetalle && _detalle is not null)
         {
-            await CargarTecnicosAsync();
+            // Los requisitos, antes: la carga de los técnicos hace una consulta por participante.
             await CargarRequisitosEventoAsync();
+            if (carga == _cargaDetalle)
+                await CargarTecnicosAsync();
         }
     }
 

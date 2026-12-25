@@ -33,6 +33,19 @@ public interface IAlertaIncidenteSeguridad
 }
 
 /// <summary>
+/// Alertas aplazadas por el límite de frecuencia de una señal. Las encola el servicio de fondo que
+/// envía las alertas, para que salgan a su hora aunque no haya más actividad.
+/// </summary>
+public interface IAlertasAplazadasIncidenteSeguridad
+{
+    /// <summary>Encola las que ya han cumplido su espera.</summary>
+    void EncolarVencidas();
+
+    /// <summary>Encola todas sin esperar a su hora: para la parada del proceso.</summary>
+    void EncolarTodas();
+}
+
+/// <summary>
 /// Canal saliente de la alerta (adaptador HTTP hacia Better Stack, o el nulo). Un
 /// intento por llamada: los reintentos los decide la cola.
 /// </summary>

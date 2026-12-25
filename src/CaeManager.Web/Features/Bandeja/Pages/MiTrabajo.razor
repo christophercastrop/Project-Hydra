@@ -434,7 +434,7 @@
                     }
                     @if (abierta.Item.Fecha is { } fechaDetalle)
                     {
-                        <div class="mi-trabajo-detalle-plazo">@fechaDetalle.ToString(Textos["FormatoFechaLarga"], Cultura)</div>
+                        <div class="mi-trabajo-detalle-plazo">@fechaDetalle.ToString(Textos["FormatoFechaLarga"], Cultura)<CaeManager.Web.Features.Documentos.Components.VencimientoEnCentros Adelanto="abierta.Item.Adelanto" Detallado="true" /></div>
                     }
                     <dl class="mi-trabajo-detalle-datos">
                         <dt>@Textos["Empresa"]</dt>

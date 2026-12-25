@@ -31,7 +31,7 @@ public class AnadeContactoContratoAccesoTests : IAsyncLifetime
 {
     private const string MigracionDelCambio = "20261212100000_AnadeContactoContratoAcceso";
 
-    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionDeClonQueSeDeshace();
     private Guid _tenant;
     private Guid _cliente;
     private Guid _contratista;

@@ -1,5 +1,6 @@
 using CaeManager.Application.BusquedaGlobal.Queries.BuscarGlobal;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -197,17 +198,142 @@ public class BuscarGlobalAlcanceTests : IAsyncLifetime
         resultado.Trabajadores.Should().HaveCount(2);
     }
 
-    private async Task<ResultadoBusquedaGlobalDto> BuscarAsync(AlcanceDatosServiceFalso alcance)
+    /// <summary>
+    /// Nombre completo en los dos órdenes, sin acentos y con espacios de más. Hay tres «María López»: una en la cartera,
+    /// otra del mismo Tenant fuera de ella y otra de otro Tenant.
+    /// </summary>
+    [Theory]
+    [InlineData("maria lopez")]
+    [InlineData("lopez maria")]
+    [InlineData("  LÓPEZ   maría ")]
+    public async Task Por_nombre_completo_encuentra_a_la_persona_en_los_dos_ordenes_y_solo_dentro_del_alcance(string termino)
     {
-        await using var contexto = CrearContexto();
-        var handler = new BuscarGlobalQueryHandler(contexto, contexto, contexto, contexto, contexto, contexto, contexto, alcance, new MediadorSinEstadoDocumental(), CaeManager.IntegrationTests.PoliticaNotaInternaPruebas.Con("GestorCae"));
+        var (enCartera, fueraDeCartera, deOtroTenant) = await SembrarMariasAsync();
 
-        return await handler.Handle(new BuscarGlobalQuery(Termino), CancellationToken.None);
+        var conCartera = await BuscarAsync(CarteraConTrabajador(enCartera.TrabajadorId), termino);
+        conCartera.Trabajadores.Select(t => t.Id).Should().Equal(enCartera.TrabajadorId);
+        conCartera.Trabajadores.Single().Titulo.Should().Be("María López");
+
+        // Control positivo: el término casa también con la de fuera de la cartera; la de otro Tenant no sale nunca.
+        var sinRestriccion = await BuscarAsync(new AlcanceDatosServiceFalso(), termino);
+        sinRestriccion.Trabajadores.Select(t => t.Id).Should().BeEquivalentTo([enCartera.TrabajadorId, fueraDeCartera.TrabajadorId]);
+
+        var desdeElOtroTenant = await BuscarAsync(new AlcanceDatosServiceFalso(), termino, _otroTenant);
+        desdeElOtroTenant.Trabajadores.Select(t => t.Id).Should().Equal([deOtroTenant.TrabajadorId],
+            "control positivo: la de otro Tenant existe y el término casa con ella");
     }
 
-    private CaeManagerDbContext CrearContexto()
+    [Theory]
+    [InlineData("maria zeta")] // cada palabra existe, en personas distintas
+    [InlineData("mari_ lopez")]
+    [InlineData("% lopez")]
+    public async Task Por_nombre_completo_exige_todas_las_palabras_y_los_comodines_son_texto(string termino)
     {
-        var tenantActual = new TenantActualAmbiental { TenantId = _tenant };
+        await SembrarMariasAsync();
+
+        (await BuscarAsync(new AlcanceDatosServiceFalso(), termino)).Trabajadores.Should().BeEmpty();
+    }
+
+    /// <summary>Los Documentos se buscan por su Tipo, también sin acentos; el nombre de la persona no los trae.</summary>
+    [Fact]
+    public async Task Los_Documentos_se_encuentran_por_su_Tipo_sin_acentos_y_solo_dentro_del_alcance()
+    {
+        var (enCartera, fueraDeCartera, deOtroTenant) = await SembrarMariasAsync();
+        const string termino = "formacion maria lopez";
+
+        (await BuscarAsync(CarteraConTrabajador(enCartera.TrabajadorId), termino)).Documentos.Select(d => d.Id)
+            .Should().Equal(enCartera.DocumentoId);
+        (await BuscarAsync(new AlcanceDatosServiceFalso(), termino)).Documentos.Select(d => d.Id)
+            .Should().BeEquivalentTo([enCartera.DocumentoId, fueraDeCartera.DocumentoId]);
+        (await BuscarAsync(new AlcanceDatosServiceFalso(), termino, _otroTenant)).Documentos.Select(d => d.Id)
+            .Should().Equal(deOtroTenant.DocumentoId);
+
+        (await BuscarAsync(new AlcanceDatosServiceFalso(), "lopez maria")).Documentos.Should().BeEmpty();
+    }
+
+    /// <summary>Empresas y Centros: el término entero, sin acentos, con el alcance de siempre.</summary>
+    [Fact]
+    public async Task Empresas_y_Centros_se_encuentran_sin_acentos_y_solo_dentro_del_alcance()
+    {
+        Guid empresaPropia, centroPropio, cliente, subcontrata;
+        await using (var contexto = CrearContexto())
+        {
+            var propia = new Empresa("Instalación Cáceres Propia S.L.");
+            var ajena = new Empresa("Instalación Cáceres Ajena S.L.");
+            var comoCliente = Empresa.CrearComoCliente(
+                "Instalación Cáceres Cliente S.L.", cif: "", esCritico: false, notas: null, ejecutivoUsuarioId: null);
+            var comoSubcontrata = Empresa.CrearComoSubcontrata("Instalación Cáceres Subcontrata S.L.", null, "Gestionada");
+            contexto.Empresas.AddRange(propia, ajena, comoCliente, comoSubcontrata);
+            await contexto.SaveChangesAsync();
+
+            var centro = new Centro(propia.Id, propia.Id, "Instalación Cáceres Centro");
+            contexto.Centros.AddRange(centro, new Centro(ajena.Id, ajena.Id, "Instalación Cáceres Centro ajeno"));
+            await contexto.SaveChangesAsync();
+            (empresaPropia, centroPropio, cliente, subcontrata) = (propia.Id, centro.Id, comoCliente.Id, comoSubcontrata.Id);
+        }
+
+        const string termino = "INSTALACION caceres";
+        var conCartera = await BuscarAsync(new AlcanceDatosServiceFalso(
+            clienteIds: [cliente], centroIds: [centroPropio], empresaIds: [empresaPropia],
+            subcontrataIds: [subcontrata], trabajadorIds: []), termino);
+
+        conCartera.Empresas.Select(e => e.Id).Should().BeEquivalentTo([empresaPropia, cliente, subcontrata]);
+        conCartera.Centros.Select(c => c.Id).Should().Equal(centroPropio);
+
+        var sinRestriccion = await BuscarAsync(new AlcanceDatosServiceFalso(), termino);
+        sinRestriccion.Empresas.Should().HaveCount(4, "control positivo: el término casa también con la Empresa de fuera");
+        sinRestriccion.Centros.Should().HaveCount(2);
+
+        (await BuscarAsync(new AlcanceDatosServiceFalso(), termino, _otroTenant)).TieneResultados.Should().BeFalse("son de otro Tenant");
+    }
+
+    private readonly Guid _otroTenant = Guid.NewGuid();
+
+    private static AlcanceDatosServiceFalso CarteraConTrabajador(Guid trabajadorId) => new(
+        clienteIds: [], centroIds: [], empresaIds: [], subcontrataIds: [], trabajadorIds: [trabajadorId], vehiculoIds: []);
+
+    private sealed record MariaSembrada(Guid TrabajadorId, Guid DocumentoId);
+
+    private async Task<(MariaSembrada EnCartera, MariaSembrada FueraDeCartera, MariaSembrada DeOtroTenant)> SembrarMariasAsync()
+    {
+        var propias = await SembrarMariasDeAsync(_tenant, "10000000Z", "10000001S");
+        var ajenas = await SembrarMariasDeAsync(_otroTenant, "10000000Z");
+        return (propias[0], propias[1], ajenas[0]);
+    }
+
+    private async Task<List<MariaSembrada>> SembrarMariasDeAsync(Guid tenant, params string[] dnis)
+    {
+        await using var contexto = CrearContexto(tenant);
+        var empresa = new Empresa("Montajes Ebro S.L.");
+        var tipo = new TipoDocumento("Formación María López", null, aplicaVencimientoAutomatico: false, 1, AmbitoAplicacion.Trabajador);
+        contexto.Empresas.Add(empresa);
+        contexto.TiposDocumento.Add(tipo);
+        await contexto.SaveChangesAsync();
+
+        var trabajadores = dnis.Select(dni => Trabajador.DeEmpresa(empresa.Id, "María", "López", dni)).ToList();
+        contexto.Trabajadores.AddRange(trabajadores);
+        await contexto.SaveChangesAsync();
+
+        var documentos = trabajadores
+            .Select(t => Documento.DeTrabajador(t.Id, tipo.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca)).ToList();
+        contexto.Documentos.AddRange(documentos);
+        await contexto.SaveChangesAsync();
+
+        return [.. trabajadores.Zip(documentos, (t, d) => new MariaSembrada(t.Id, d.Id))];
+    }
+
+    private async Task<ResultadoBusquedaGlobalDto> BuscarAsync(
+        AlcanceDatosServiceFalso alcance, string termino = Termino, Guid? tenant = null)
+    {
+        await using var contexto = CrearContexto(tenant);
+        var handler = new BuscarGlobalQueryHandler(contexto, contexto, contexto, contexto, contexto, contexto, contexto, alcance, new MediadorSinEstadoDocumental(), CaeManager.IntegrationTests.PoliticaNotaInternaPruebas.Con("GestorCae"));
+
+        return await handler.Handle(new BuscarGlobalQuery(termino), CancellationToken.None);
+    }
+
+    private CaeManagerDbContext CrearContexto(Guid? tenant = null)
+    {
+        var tenantActual = new TenantActualAmbiental { TenantId = tenant ?? _tenant };
         var options = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
             .AddInterceptors(new TenantSelladoInterceptor(tenantActual))

@@ -16,10 +16,10 @@
     <value>Encargo de administración</value>
   </data>
   <data name="PanelDescripcion" xml:space="preserve">
-    <value>Con un Encargo de administración vigente, las personas del Operador CAE externo que ya tienen cartera en esta organización la administran por encargo: quien es Administrador o Dirección CAE en la suya entra aquí con ese mismo perfil. No da acceso a nadie nuevo ni cambia de quién son los datos.</value>
+    <value>Deja constancia de la cláusula del contrato por la que el Operador CAE externo administra esta organización. No da ni quita acceso, ni cambia el perfil con el que entran las personas del Operador CAE externo.</value>
   </data>
   <data name="PanelExclusiones" xml:space="preserve">
-    <value>Aunque administre por encargo, el Operador CAE externo no puede crear ni cambiar cuentas de Administrador o Dirección CAE de esta organización, autorizar o retirar Operadores CAE externos, ni registrar, cambiar o retirar este encargo.</value>
+    <value>El Operador CAE externo no puede registrar ni retirar este encargo.</value>
   </data>
   <data name="CampoOperador" xml:space="preserve">
     <value>Operador CAE externo</value>
@@ -70,7 +70,7 @@
     <value>¿Retirar el Encargo de administración de «{0}»?</value>
   </data>
   <data name="RetirarMensaje" xml:space="preserve">
-    <value>Las personas de {0} que administran esta organización por encargo volverán a entrar con el perfil de su cartera. Conservan su cartera y su acceso; dejan de ver las pantallas de administración. Podrás registrar otro encargo más adelante.</value>
+    <value>Se retira la constancia del encargo. No cambia el acceso ni el perfil de las personas de {0}. Para que dejen de acceder a esta organización, Soporte TALVEG tiene que retirar la autorización de {0} como Operador CAE externo. Se puede registrar otro encargo más adelante.</value>
   </data>
   <data name="ToastRetirado" xml:space="preserve">
     <value>Encargo de administración retirado.</value>
@@ -91,7 +91,7 @@
     <value>Registrar el Encargo de administración</value>
   </data>
   <data name="DrawerExplicacion" xml:space="preserve">
-    <value>{0} pasará a administrar esta organización por encargo. Indica la cláusula del contrato que lo ampara: queda guardada con el encargo y no se puede cambiar después. Para corregirla se retira el encargo y se registra otro.</value>
+    <value>Deja constancia de que {0} administra esta organización por encargo. Indica la cláusula del contrato que lo ampara: queda guardada con el encargo y no se puede cambiar después. Para corregirla se retira el encargo y se registra otro.</value>
   </data>
   <data name="ClausulaPlaceholder" xml:space="preserve">
     <value>Cláusula 7.ª del contrato de servicio</value>

@@ -11,17 +11,15 @@ namespace CaeManager.Application.Tenants.Commands.RetirarEncargoAdministracion;
 /// 2026-10-08). Misma autoridad que registrarlo
 /// (<see cref="AutoridadSobreElEncargo"/>): un Administrador propio del Tenant
 /// propietario o Soporte TALVEG en una Sesión Privilegiada de aprovisionamiento
-/// sobre ese Tenant. Además, desde el 2026-10-15 (decisión de Chris), el
-/// Administrador del Operador CAE externo que administra el Tenant por ESTE
-/// encargo, si es pleno (Tenant propietario sin Administrador propio, ni activo ni pendiente de activar),
-/// puede renunciar a él (<see cref="AutoridadSobreElEncargo.ResolverRenunciaAsync"/>).
-/// Con encargo no pleno, el Operador CAE sigue sin poder retirarlo.
+/// sobre ese Tenant. El Operador CAE externo no lo retira: la renuncia con
+/// encargo pleno (decisión de Chris, 2026-10-15,
+/// <see cref="AutoridadSobreElEncargo.ResolverRenunciaAsync"/>) hoy no se da,
+/// porque ningún contexto devuelve un encargo pleno.
 ///
 /// <para>
-/// El efecto es inmediato en Application —el rol efectivo se recalcula en cada
-/// llamada y vuelve al de la cartera— y, para un circuito de Blazor ya abierto
-/// con el rol elevado, en la siguiente revalidación del circuito. La cartera y
-/// la operación no se tocan: retirar el encargo baja el techo, no quita acceso.
+/// Desde la decisión de Chris del 2026-10-20 el encargo deja constancia y no da
+/// ni quita permisos: retirarlo cierra esa constancia y no cambia el acceso ni
+/// el perfil de nadie. La cartera y la operación no se tocan.
 /// </para>
 /// </summary>
 [AreaDelEncargo("Tenants")]

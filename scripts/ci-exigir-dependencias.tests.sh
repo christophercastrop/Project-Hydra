@@ -10,6 +10,7 @@
 #   2. E2E: el mismo producto para el resultado de E2E y la salida `e2e`.
 #   3. Compilación, formato y arneses en cada valor distinto de success, en dos
 #      contextos que por lo demás darían verde.
+#   3c. PR en borrador: rojo en los dos modos, con todo lo demás en verde o saltado.
 #   4. Modo SOLO_E2E (el del agregador «Tests E2E (Playwright)»): el mismo
 #      producto para el resultado de los bloques, sin ninguna otra entrada.
 #
@@ -130,6 +131,17 @@ done
 R_BORDE_PRUEBA=success correr pull_request success success success skipped skipped success false false
 comprobar "proxy de borde en success con pesados saltados por alcance" saltada saltada
 
+echo "=== Barrido 3c: en borrador, rojo siempre ==="
+for contexto in "success success success true true" "skipped skipped success false false"; do
+  read -r int e2e alc alc_int alc_e2e <<< "$contexto"
+  BORRADOR=true correr pull_request success success success "$int" "$e2e" "$alc" "$alc_int" "$alc_e2e"
+  comprobar "PR en borrador ($contexto)" rojo rojo
+  BORRADOR=true SOLO_E2E=1 correr pull_request success success success "$int" "$e2e" "$alc" "$alc_int" "$alc_e2e"
+  comprobar "PR en borrador, modo SOLO_E2E ($contexto)" rojo rojo
+done
+BORRADOR=false correr pull_request success success success success success success true true
+comprobar "PR lista para revisar con todo en verde" ejecutada ejecutada
+
 echo "=== Barrido 4: modo SOLO_E2E (agregador de los bloques de E2E): evento × bloques × alcance × salida ==="
 # En este modo solo cuenta R_E2E: compilación, formato, arneses e integración
 # van vacíos a propósito, para fijar que no se miran.
@@ -238,7 +250,7 @@ contrato "el job temprano ejecuta la guarda de orden contra HEAD antes de instal
 contrato "el job temprano ejecuta la guarda del modelo contra HEAD antes de instalar .NET" 1 "$(grep -cF 'python3 scripts/verificar-modelo-migracion.py "$base" HEAD' <<< "$pasos_tempranos" || true)"
 contrato "la guarda temprana corre en la PR y en la cola" 1 "$(grep -FA1 -- "      - name: Comprobar el orden de las migraciones (temprano)" <<< "$pasos_tempranos" | grep -cxF "        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'" || true)"
 contrato "en la cola la guarda temprana compara con lo que va delante (base_sha)" 1 "$(grep -cF 'BASE_COLA: ${{ github.event.merge_group.base_sha }}' <<< "$pasos_tempranos" || true)"
-for par in "R_BORDE: \${{ needs.borde-caddy.result }}" "R_INTEGRACION: \${{ needs.tests-integracion.result }}" "R_E2E: \${{ needs.e2e-tests.result }}" "R_ALCANCE: \${{ needs.alcance.result }}" "ALCANCE_INTEGRACION: \${{ needs.alcance.outputs.integracion }}" "ALCANCE_E2E: \${{ needs.alcance.outputs.e2e }}" "EVENTO: \${{ github.event_name }}"; do
+for par in "R_COMPILACION: \${{ needs.compilacion-y-unitarios.result }}" "R_FORMATO: \${{ needs.formato.result }}" "R_EXTENSION: \${{ needs.extension-arneses.result }}" "R_BORDE: \${{ needs.borde-caddy.result }}" "R_INTEGRACION: \${{ needs.tests-integracion.result }}" "R_E2E: \${{ needs.e2e-tests.result }}" "R_ALCANCE: \${{ needs.alcance.result }}" "ALCANCE_INTEGRACION: \${{ needs.alcance.outputs.integracion }}" "ALCANCE_E2E: \${{ needs.alcance.outputs.e2e }}" "EVENTO: \${{ github.event_name }}"; do
   contrato "el paso recibe $par" 1 "$([[ "$(cuenta "          $par")" -ge 1 ]] && echo 1 || echo 0)"
 done
 for salida in integracion e2e carga; do
@@ -247,7 +259,7 @@ done
 contrato "los tres jobs pesados dependen de alcance y de la compilación compartida" 3 "$(grep -cE '^    needs: \[alcance, compilacion-compartida\]$' <<< "$yml" || true)"
 contrato "los tres jobs pesados descargan el artefacto por la salida de la compilación, no por su propio run_attempt, en sus dos intentos" 6 "$(cuenta '          name: ${{ needs.compilacion-compartida.outputs.artefacto }}')"
 
-# Agregador de los bloques de E2E: conserva el nombre del check obligatorio.
+# Agregador de los bloques de E2E. No es obligatorio en main: lo exige «Build, format y tests».
 e2e_agregador="$(sed -n '/^  e2e-tests:$/,/^    steps:$/p' <<< "$yml")"
 contrato "un único job se llama «Tests E2E (Playwright)»" 1 "$(grep -cE '^    name: Tests E2E \(Playwright\)$' <<< "$yml" || true)"
 contrato "ese nombre es el del job e2e-tests" 1 "$(grep -cE '^    name: Tests E2E \(Playwright\)$' <<< "$e2e_agregador" || true)"

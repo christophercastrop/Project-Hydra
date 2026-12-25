@@ -53,6 +53,7 @@ public class LectoresInboundGuardadosTests
         (typeof(LectorPerfilesInboundEnBase), "CaeManager.Infrastructure/Inbound/Autorizacion/LectorPerfilesInboundEnBase.cs"),
         (typeof(LectorDocumentosInboundEnBase), "CaeManager.Infrastructure/Inbound/Autorizacion/LectorDocumentosInboundEnBase.cs"),
         (typeof(LectorAsignacionesContratoTceEnBase), "CaeManager.Infrastructure/Inbound/Autorizacion/LectorAsignacionesContratoTceEnBase.cs"),
+        (typeof(LectorTrabajadoresContratistasEnBase), "CaeManager.Infrastructure/Inbound/Autorizacion/LectorTrabajadoresContratistasEnBase.cs"),
     ];
 
     private static readonly (Type Tipo, string Ruta)[] AdaptadoresAcotados =
@@ -113,6 +114,7 @@ public class LectoresInboundGuardadosTests
     [InlineData(typeof(LectorPerfilesInboundEnBase), new[] { "PerfilesDelContratoAsync" })]
     [InlineData(typeof(LectorDocumentosInboundEnBase), new[] { "DocumentosAutorizadosAsync", "ArchivoAutorizadoAsync", "AperturaSombraAsync" })]
     [InlineData(typeof(LectorAsignacionesContratoTceEnBase), new[] { "AsignacionesDelContratoAsync" })]
+    [InlineData(typeof(LectorTrabajadoresContratistasEnBase), new[] { "TrabajadoresDelContratoAsync" })]
     [InlineData(typeof(CotejoCifInboundEnBase), new[] { nameof(CotejoCifInboundEnBase.CotejarAsync) })]
     [InlineData(typeof(VinculoContratoPorCifEnBase), new[] { nameof(VinculoContratoPorCifEnBase.VincularAsync), "AuditarAsync" })]
     [InlineData(typeof(RegistroLecturaSesionPrivilegiada), new[] { nameof(RegistroLecturaSesionPrivilegiada.RegistrarAsync) })]

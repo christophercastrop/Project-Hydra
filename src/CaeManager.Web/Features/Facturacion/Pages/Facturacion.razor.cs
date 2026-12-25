@@ -22,7 +22,7 @@ namespace CaeManager.Web.Features.Facturacion.Pages;
 /// compone lo que ya miden y valoran <see cref="ObtenerSerieCuadroDireccionQuery"/>,
 /// <see cref="ContarExtranjerosCobrablesDelMesQuery"/> y <see cref="ObtenerTarifasOperadorCaeQuery"/>
 /// (<see cref="FacturacionOperadorModelo"/>), con las mismas autorizaciones y el mismo alcance que el Cuadro de
-/// dirección; las tarifas las fija <see cref="FijarTarifaOperadorCaeCommand"/>, que solo admite al Administrador o la
+/// dirección; las tarifas las fija <see cref="FijarTarifasOperadorCaeCommand"/>, que solo admite al Administrador o la
 /// Dirección CAE del Operador. Lo que cada Empresa gestionada cobra a sus Clientes empresariales (TarifaCliente) no se
 /// usa de momento: <see cref="FacturacionPorClienteEmpresarial"/> se conserva sin ruta y la pestaña sale
 /// «Próximamente».
@@ -514,7 +514,7 @@ public partial class Facturacion : CaeManager.Web.Components.PaginaInteractiva
 
     private string? MotivoGuardarDeshabilitado => HayCambiosTarifas ? null : Textos["MotivoSinCambios"].Value;
 
-    /// <summary>Lo máximo que admite el comando (<see cref="FijarTarifaOperadorCaeCommandValidator"/>).</summary>
+    /// <summary>Lo máximo que admite el comando (<see cref="FijarTarifasOperadorCaeCommandValidator"/>).</summary>
     private const decimal PrecioMaximo = 999_999.99m;
 
     /// <summary>
@@ -533,8 +533,9 @@ public partial class Facturacion : CaeManager.Web.Components.PaginaInteractiva
 
     /// <summary>
     /// Valida los tres conceptos ANTES de enviar nada. Un concepto que se cobra necesita su precio: en blanco o ilegible no
-    /// se guarda (nunca como 0). Uno que no se cobra no usa el precio: sin precio escrito conserva el de su versión
-    /// anterior, o 0 si no tuvo ninguna, solo porque el comando exige una cifra; no se muestra ni se cobra.
+    /// se guarda (nunca como 0). Uno que no se cobra no usa el precio y su casilla está deshabilitada: en blanco o ilegible
+    /// conserva el de su versión anterior, o 0 si no tuvo ninguna, solo porque el comando exige una cifra; no se muestra
+    /// ni se cobra.
     /// </summary>
     private bool ValidarPrecios(out decimal[] precios)
     {
@@ -543,14 +544,15 @@ public partial class Facturacion : CaeManager.Web.Components.PaginaInteractiva
         for (var i = 0; i < Conceptos.Length; i++)
         {
             _errorPrecio[i] = null;
-            var vacio = string.IsNullOrWhiteSpace(_precioTexto[i]);
-            if (!_activo[i] && vacio)
+            if (!_activo[i])
             {
-                precios[i] = Vigente(_drawerTenantId, Conceptos[i])?.PrecioUnitario ?? 0m;
+                precios[i] = TryLeerPrecio(_precioTexto[i], out var escrito)
+                    ? escrito
+                    : Vigente(_drawerTenantId, Conceptos[i])?.PrecioUnitario ?? 0m;
                 continue;
             }
 
-            if (vacio)
+            if (string.IsNullOrWhiteSpace(_precioTexto[i]))
             {
                 _errorPrecio[i] = Textos["ErrorPrecioVacio"].Value;
                 todoBien = false;
@@ -580,29 +582,20 @@ public partial class Facturacion : CaeManager.Web.Components.PaginaInteractiva
                 return;
             }
 
-            // Una versión por concepto que cambió; cada comando es una transacción propia, así que si uno falla los
-            // anteriores ya están guardados: se recarga y se dice cuáles.
-            var pendientes = ComandosAEnviar(precios).ToList();
-            var guardados = new List<int>();
-            for (var n = 0; n < pendientes.Count; n++)
+            // Una versión por concepto que cambió, todas en un comando: se guardan juntas o no se guarda ninguna.
+            var pendientes = ConceptosAEnviar(precios).ToList();
+            if (pendientes.Count == 0)
             {
-                var (indice, comando) = pendientes[n];
-                var fallo = await EnviarAsync(comando);
-                if (fallo is null)
-                {
-                    guardados.Add(indice);
-                    continue;
-                }
-
-                await CargarAsync();
-                _errorGuardar = guardados.Count == 0
-                    ? fallo
-                    : Textos["ErrorGuardadoParcial", NombresConceptos(guardados), NombresConceptos(pendientes.Skip(n).Select(p => p.Indice)), fallo].Value;
+                _drawerVisible = false;
                 return;
             }
 
+            _errorGuardar = await EnviarAsync(new FijarTarifasOperadorCaeCommand(_drawerTenantId, _moneda, [.. pendientes.Select(p => p.Concepto)]));
+            if (_errorGuardar is not null)
+                return;
+
             _drawerVisible = false;
-            ToastService.Mostrar(Textos["AvisoTarifasGuardadas", NombresConceptos(guardados)].Value, TonoToast.Exito);
+            ToastService.Mostrar(Textos["AvisoTarifasGuardadas", NombresConceptos(pendientes.Select(p => p.Indice))].Value, TonoToast.Exito);
             await CargarAsync();
         }
         finally
@@ -611,8 +604,8 @@ public partial class Facturacion : CaeManager.Web.Components.PaginaInteractiva
         }
     }
 
-    /// <summary>Envía un comando de tarifa; null si se guardó, y si no el motivo para enseñar en el drawer.</summary>
-    private async Task<string?> EnviarAsync(FijarTarifaOperadorCaeCommand comando)
+    /// <summary>Envía las tarifas; null si se guardaron, y si no el motivo para enseñar en el drawer.</summary>
+    private async Task<string?> EnviarAsync(FijarTarifasOperadorCaeCommand comando)
     {
         try
         {
@@ -634,10 +627,9 @@ public partial class Facturacion : CaeManager.Web.Components.PaginaInteractiva
 
     /// <summary>
     /// Una versión nueva por concepto que cambió (y las tres si la Empresa no tenía tarifa o cambió la moneda: la tarifa
-    /// se guarda entera). Se compara con las tarifas recién cargadas, así que tras un fallo a medias solo quedan los que
-    /// faltan.
+    /// se guarda entera).
     /// </summary>
-    private IEnumerable<(int Indice, FijarTarifaOperadorCaeCommand Comando)> ComandosAEnviar(decimal[] precios)
+    private IEnumerable<(int Indice, ConceptoDeTarifaOperadorCae Concepto)> ConceptosAEnviar(decimal[] precios)
     {
         var todas = DrawerSinTarifa;
         for (var i = 0; i < Conceptos.Length; i++)
@@ -646,7 +638,7 @@ public partial class Facturacion : CaeManager.Web.Components.PaginaInteractiva
             var cambia = todas || version is null || version.Activa != _activo[i] || version.PrecioUnitario != precios[i]
                 || !string.Equals(version.MonedaIso.Trim(), _moneda, StringComparison.OrdinalIgnoreCase);
             if (cambia)
-                yield return (i, new FijarTarifaOperadorCaeCommand(_drawerTenantId, Conceptos[i], precios[i], _moneda, _activo[i]));
+                yield return (i, new ConceptoDeTarifaOperadorCae(Conceptos[i], precios[i], _activo[i]));
         }
     }
 }

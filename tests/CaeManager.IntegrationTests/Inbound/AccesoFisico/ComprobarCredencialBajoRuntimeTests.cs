@@ -313,6 +313,51 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
         (await control.RegistrosAcceso.CountAsync()).Should().Be(1);
     }
 
+    // Decisión del 2026-12-24: con una credencial que vale, la portería ve desde cuándo está dentro mientras la entrada sigue
+    // abierta, aunque no esté autorizado a entrar. La hora sale de la bitácora leída bajo RLS y no llega a la traza.
+    [Fact]
+    public async Task Con_una_credencial_que_vale_la_hora_de_la_entrada_abierta_se_ve_hasta_que_se_registra_la_salida()
+    {
+        var id = _asignado.CentroId;
+        await using var servicios = ComponerAplicacion();
+        await using var ambito = servicios.CreateAsyncScope();
+        var proveedor = ambito.ServiceProvider;
+        var comprobar = proveedor.GetRequiredService<IRequestHandler<ComprobarCredencialQuery, Result<ComprobacionCredencialDto>>>();
+        var salir = proveedor.GetRequiredService<IRequestHandler<RegistrarSalidaCommand, Result<RegistroAccesoDto>>>();
+
+        (await ComprobarSinAutorizarAsync()).DentroDesdeUtc.Should().BeNull("aún no hay ninguna entrada");
+
+        await using (var porteria = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
+        {
+            porteria.RegistrosAcceso.Add(Entrada(_asignado, Guid.NewGuid()));
+            await porteria.SaveChangesAsync();
+        }
+
+        await using var control = Contexto(_tceX.Id);
+        var entrada = await control.RegistrosAcceso.AsNoTracking().SingleAsync();
+        (await ComprobarSinAutorizarAsync()).DentroDesdeUtc.Should().Be(entrada.OcurridoEnUtc);
+        (await control.RegistrosAcceso.CountAsync()).Should().Be(1, "comprobar no escribe en la bitácora");
+
+        var salida = await salir.Handle(new("token", id, Guid.NewGuid()), default);
+        salida.EsExitoso.Should().BeTrue(salida.Error.Codigo);
+        (await ComprobarSinAutorizarAsync()).DentroDesdeUtc.Should().BeNull("la entrada ya está cerrada");
+
+        (await control.RegistrosAcceso.OrderBy(r => r.OcurridoEnUtc).Select(r => r.Tipo).ToListAsync())
+            .Should().Equal(TipoRegistroAcceso.Entrada, TipoRegistroAcceso.Salida);
+        (await control.RegistrosAuditoria.AsNoTracking()
+                .Where(r => r.EntidadTipo == RegistroAuditoria.EntidadTipoComprobacionCredencial && r.EntidadId == id)
+                .Select(r => r.DatosDespues).ToListAsync())
+            .Should().HaveCount(3).And.OnlyContain(d => d == "{\"Resultado\":\"NoAutorizado\"}");
+
+        async Task<ComprobacionCredencialDto> ComprobarSinAutorizarAsync()
+        {
+            var resultado = await comprobar.Handle(new ComprobarCredencialQuery("token", id), default);
+            resultado.EsExitoso.Should().BeTrue(resultado.Error.Codigo);
+            (resultado.Valor.Resultado, resultado.Valor.SoloSalida).Should().Be((ResultadoComprobacionCredencial.NoAutorizado, false));
+            return resultado.Valor;
+        }
+    }
+
     /// <summary>
     /// La composición real de la aplicación, como <c>CobrosLiquidacionOperadorCaeRlsTests</c>: el handler, sus repositorios y el
     /// <see cref="CaeManagerDbContext"/> con ámbito salen del contenedor de producción, y el tráfico va como cae_app_runtime.

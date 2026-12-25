@@ -6,11 +6,12 @@ namespace CaeManager.Application.EstadoMaterializado;
 /// <summary>
 /// Comparación del cotejo nocturno (diseño § 7.2): un lote del recálculo completo frente a lo guardado en su mismo alcance
 /// (el del escritor, <see cref="CalculoEstadoMaterializado"/>). Compara las columnas calculadas; <c>DiaCalculo</c> y
-/// <c>CalculadoEnUtc</c> no cuentan (una fila igual calculada otro día no es un defecto). Una fila con las mismas columnas
-/// escrita con otra versión de la regla no es una discrepancia sino el recálculo previsto al subir
-/// <see cref="CalculoEstadoMaterializado.VersionDeLaRegla"/>: se cuenta aparte (<see cref="RecuentoCotejo.DeOtraVersion"/>),
-/// fuera de <see cref="RecuentoCotejo.Total"/>, y da su raíz igual para que se reescriba. Si además sus columnas difieren,
-/// es distinta, sea cual sea su versión. Cada fila por corregir da la raíz que la rehace, por encima, nunca por debajo.
+/// <c>CalculadoEnUtc</c> no cuentan (una fila igual calculada otro día no es un defecto). Una fila escrita con
+/// otra versión de la regla no es una discrepancia sino el recálculo previsto al subir
+/// <see cref="CalculoEstadoMaterializado.VersionDeLaRegla"/>, cambien o no sus columnas: otra regla puede dar otros valores, y
+/// ningún lector sirve esa fila. Se cuenta aparte (<see cref="RecuentoCotejo.DeOtraVersion"/>), fuera de
+/// <see cref="RecuentoCotejo.Total"/>, y da su raíz igual para que se reescriba. Una fila de la versión vigente con otras
+/// columnas es siempre distinta. Cada fila por corregir da la raíz que la rehace, por encima, nunca por debajo.
 /// </summary>
 public static class CotejoEstadoMaterializado
 {
@@ -60,15 +61,15 @@ public static class CotejoEstadoMaterializado
                 recuento.Sobran++;
                 raiz(guardada.Fila);
             }
+            else if (guardada.VersionCalculo != CalculoEstadoMaterializado.VersionDeLaRegla)
+            {
+                // Otra versión de la regla: recálculo previsto, no discrepancia, aunque la regla vigente dé otros valores.
+                recuento.DeOtraVersion++;
+                raiz(calculada);
+            }
             else if (!EqualityComparer<TFila>.Default.Equals(calculada, guardada.Fila))
             {
                 recuento.Distintas++;
-                raiz(calculada);
-            }
-            else if (guardada.VersionCalculo != CalculoEstadoMaterializado.VersionDeLaRegla)
-            {
-                // Los mismos valores con otra versión de la regla: recálculo previsto, no discrepancia.
-                recuento.DeOtraVersion++;
                 raiz(calculada);
             }
         }
@@ -85,7 +86,7 @@ public static class CotejoEstadoMaterializado
 
 /// <summary>
 /// Filas que faltan (el recálculo las trae y no están), sobran (están y el recálculo no las trae) o son distintas: las
-/// discrepancias (<see cref="Total"/>). Aparte, las que solo son de otra versión de la regla (<see cref="DeOtraVersion"/>).
+/// discrepancias (<see cref="Total"/>). Aparte, las escritas con otra versión de la regla (<see cref="DeOtraVersion"/>).
 /// </summary>
 public sealed class RecuentoCotejo
 {
@@ -93,13 +94,13 @@ public sealed class RecuentoCotejo
     public int Sobran { get; set; }
     public int Distintas { get; set; }
 
-    /// <summary>Filas con las mismas columnas que el recálculo, escritas con otra versión de la regla: no son discrepancias.</summary>
+    /// <summary>Filas escritas con otra versión de la regla, con las mismas columnas que el recálculo o con otras: no son discrepancias.</summary>
     public int DeOtraVersion { get; set; }
 
     /// <summary>Las discrepancias: no incluye <see cref="DeOtraVersion"/>.</summary>
     public int Total => Faltan + Sobran + Distintas;
 
-    public override string ToString() => $"{Faltan} faltan, {Sobran} sobran, {Distintas} distintas, {DeOtraVersion} solo de otra versión";
+    public override string ToString() => $"{Faltan} faltan, {Sobran} sobran, {Distintas} distintas, {DeOtraVersion} de otra versión";
 }
 
 /// <summary>
@@ -119,10 +120,10 @@ public sealed class DiferenciasCotejo
     /// <summary>Filas de Centros, Trabajadores o Empresas que ya no existen.</summary>
     public int Huerfanas { get; set; }
 
-    /// <summary>Las discrepancias, que piden aviso: no incluye las filas que solo son de otra versión de la regla.</summary>
+    /// <summary>Las discrepancias, que piden aviso: no incluye las filas de otra versión de la regla.</summary>
     public int Total => Pares.Total + Plataforma.Total + Entidades.Total + Huerfanas;
 
-    /// <summary>Filas con los mismos valores escritas con otra versión de la regla: el recálculo previsto tras subirla.</summary>
+    /// <summary>Filas escritas con otra versión de la regla: el recálculo previsto tras subirla.</summary>
     public int DeOtraVersion => Pares.DeOtraVersion + Plataforma.DeOtraVersion + Entidades.DeOtraVersion;
 
     /// <summary>Si hay algo que reescribir: discrepancias o filas de otra versión de la regla.</summary>

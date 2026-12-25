@@ -1,6 +1,8 @@
 using CaeManager.Application.Retencion;
+using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 using Xunit;
 
@@ -8,8 +10,9 @@ namespace CaeManager.Application.Tests.Retencion;
 
 /// <summary>
 /// El criterio de purga de Documentos (decisión del 2026-11-18): plazo efectivo = tipo ?? Tenant propietario, inicio =
-/// <see cref="CriterioInicioRetencion.EventoMasTemprano"/> entre el evento del Documento y su sustitución. Se ejecuta
-/// aquí sobre LINQ a objetos; la traducción a SQL la prueba la suite de integración en CI.
+/// <see cref="CriterioInicioRetencion.EventoMasTemprano"/> entre el evento del Documento, su sustitución y, si es
+/// de un Trabajador cesado, su cese. Se ejecuta aquí sobre LINQ a objetos; la traducción a SQL la prueba la suite de
+/// integración en CI.
 /// </summary>
 public class CriterioPurgaDocumentosTests
 {
@@ -100,7 +103,8 @@ public class CriterioPurgaDocumentosTests
         Sustituir(diaSiguienteEnMadrid, new DateTime(2026, 1, 10, 23, 0, 0, DateTimeKind.Utc));
 
         CriterioPurgaDocumentos.Candidatos(
-                new[] { ultimoInstante, diaSiguienteEnMadrid }.AsQueryable(), new[] { tipo }.AsQueryable(), 5, hoy)
+                new[] { ultimoInstante, diaSiguienteEnMadrid }.AsQueryable(), new[] { tipo }.AsQueryable(),
+                Array.Empty<Trabajador>().AsQueryable(), Array.Empty<Asignacion>().AsQueryable(), 5, hoy)
             .Should().ContainSingle().Which.DocumentoId.Should().Be(ultimoInstante.Id);
     }
 
@@ -181,14 +185,130 @@ public class CriterioPurgaDocumentosTests
         CalculadoraRetencionDocumento.PuedePurgarse(
             documento.FechaEmision, documento.FechaVencimiento, null, hoy, 1, CriterioInicioRetencion.EventoMasTemprano)
             .Should().BeTrue();
-        CriterioPurgaDocumentos.Candidatos(new[] { documento }.AsQueryable(), new[] { tipo }.AsQueryable(), 5, hoy)
+        CriterioPurgaDocumentos.Candidatos(new[] { documento }.AsQueryable(), new[] { tipo }.AsQueryable(),
+                Array.Empty<Trabajador>().AsQueryable(), Array.Empty<Asignacion>().AsQueryable(), 5, hoy)
             .Should().BeEmpty();
-        CriterioPurgaDocumentos.Candidatos(new[] { documento }.AsQueryable(), new[] { tipo }.AsQueryable(), 5, hoy.AddDays(1))
+        CriterioPurgaDocumentos.Candidatos(new[] { documento }.AsQueryable(), new[] { tipo }.AsQueryable(),
+                Array.Empty<Trabajador>().AsQueryable(), Array.Empty<Asignacion>().AsQueryable(), 5, hoy.AddDays(1))
             .Should().ContainSingle();
     }
 
+    /// <summary>
+    /// El cese del Trabajador es el tercer evento, aunque el Documento siga vigente. Cuenta la fecha más tardía entre su
+    /// baja en la Empresa y la de sus Asignaciones. Coincide con la calculadora de dominio en toda la rejilla.
+    /// </summary>
+    [Fact]
+    public void El_cese_del_Trabajador_inicia_el_plazo_como_en_la_calculadora_de_dominio()
+    {
+        var fechas = new[]
+        {
+            new DateOnly(2025, 6, 9), new DateOnly(2026, 6, 10), new DateOnly(2026, 6, 11), new DateOnly(2028, 6, 10),
+            new DateOnly(2030, 6, 10), new DateOnly(2030, 6, 11), new DateOnly(2032, 1, 1),
+        };
+
+        for (var anios = 1; anios <= 5; anios++)
+            foreach (var vence in fechas)
+                foreach (var cese in fechas)
+                {
+                    var tipo = Tipo(anios);
+                    var deBajaDespues = TrabajadorConBaja(cese);
+                    var deBajaAntes = TrabajadorConBaja(cese.AddYears(-1));
+                    var documento = DocDe(deBajaDespues, tipo, vence);
+                    var esperado = CalculadoraRetencionDocumento.PuedePurgarse(
+                        documento.FechaEmision, vence, cese, Hoy, anios, CriterioInicioRetencion.EventoMasTemprano);
+
+                    (CandidatosCon(deBajaDespues, [Baja(deBajaDespues, cese.AddYears(-1))], tipo, documento).Count == 1)
+                        .Should().Be(esperado, $"manda la baja en la Empresa: plazo {anios}, vence {vence}, cese {cese}");
+                    (CandidatosCon(deBajaAntes, [Baja(deBajaAntes, cese.AddYears(-1)), Baja(deBajaAntes, cese)], tipo,
+                            DocDe(deBajaAntes, tipo, vence)).Count == 1)
+                        .Should().Be(esperado, $"manda la última Asignación: plazo {anios}, vence {vence}, cese {cese}");
+                }
+    }
+
+    [Fact]
+    public void Sin_cese_el_Documento_vigente_del_Trabajador_se_conserva()
+    {
+        var tipo = Tipo(1);
+        var hace2Anios = Hoy.AddYears(-2);
+        var cesado = TrabajadorConBaja(hace2Anios);
+        var contratado = TrabajadorConBaja(null);
+        var documento = DocDe(cesado, tipo, vence: Hoy.AddYears(1));
+
+        CandidatosCon(cesado, [Baja(cesado, hace2Anios)], tipo, documento).Should().ContainSingle("control: con el cese cumplido se propone");
+        CandidatosCon(cesado, [], tipo, documento).Should().ContainSingle("la baja en la Empresa basta sin Asignaciones");
+        CandidatosCon(cesado, [Baja(cesado, hace2Anios), new Asignacion(cesado.Id, Guid.NewGuid(), Hoy.AddMonths(-1))], tipo, documento)
+            .Should().BeEmpty("una Asignación activa mantiene la relación");
+        CandidatosCon(contratado, [Baja(contratado, hace2Anios)], tipo, DocDe(contratado, tipo, Hoy.AddYears(1)))
+            .Should().BeEmpty("sigue contratado aunque terminaran todas sus Asignaciones");
+        CandidatosCon(TrabajadorConBaja(hace2Anios), [], tipo, documento).Should().BeEmpty("la baja es de otro Trabajador");
+        CandidatosCon(cesado, [Baja(cesado, hace2Anios)], tipo, Doc(tipo, new DateOnly(2024, 1, 1), Hoy.AddYears(1)))
+            .Should().BeEmpty("un Documento que no es de Trabajador no mira el cese");
+    }
+
+    /// <summary>Un Documento emitido después del cese no hereda un plazo ya cumplido: cuenta desde su emisión.</summary>
+    [Fact]
+    public void Un_Documento_emitido_despues_del_cese_cuenta_desde_su_emision()
+    {
+        // El dominio no admite una emisión futura: el día de la purga es aquí uno ya pasado, y no Hoy (2031).
+        var hoy = new DateOnly(2026, 6, 10);
+        var tipo = Tipo(1);
+        var cesado = TrabajadorConBaja(hoy.AddYears(-6));
+        Documento Emitido(DateOnly emision) => Documento.DeTrabajador(
+            cesado.Id, tipo.Id, emision, VigenciaDocumento.VenceEl(hoy.AddYears(1)));
+
+        CandidatosCon(cesado, [], tipo, Emitido(hoy.AddMonths(-2)), hoy).Should().BeEmpty();
+        CandidatosCon(cesado, [], tipo, Emitido(hoy.AddYears(-1).AddDays(1)), hoy).Should().BeEmpty();
+        CandidatosCon(cesado, [], tipo, Emitido(hoy.AddYears(-1)), hoy).Should().ContainSingle();
+    }
+
+    /// <summary>La papelera y la anonimización también son un cese. La segunda borra la fecha de baja: cuenta la última Asignación.</summary>
+    [Fact]
+    public void Un_Trabajador_en_la_papelera_o_anonimizado_consta_como_cesado()
+    {
+        var tipo = Tipo(1);
+        var enPapelera = TrabajadorConBaja(null);
+        enPapelera.MarcarComoEliminado(Guid.NewGuid());
+        var hoyReal = DiaDeNegocio.Hoy();
+        var documento = DocDe(enPapelera, tipo, hoyReal.AddYears(5));
+
+        CandidatosCon(enPapelera, [], tipo, documento, hoyReal.AddYears(1).AddDays(-1)).Should().BeEmpty("aún no se cumple el año");
+        CandidatosCon(enPapelera, [], tipo, documento, hoyReal.AddYears(1).AddDays(1)).Should().ContainSingle();
+
+        var anonimizado = TrabajadorConBaja(Hoy.AddYears(-3));
+        anonimizado.Anonimizar(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        var delAnonimizado = DocDe(anonimizado, tipo, Hoy.AddYears(1));
+        CandidatosCon(anonimizado, [Baja(anonimizado, Hoy.AddYears(-2))], tipo, delAnonimizado).Should().ContainSingle();
+        CandidatosCon(anonimizado, [Baja(anonimizado, Hoy.AddMonths(-6))], tipo, delAnonimizado).Should().BeEmpty();
+    }
+
+    private static List<CandidatoPurgaDocumento> CandidatosCon(
+        Trabajador trabajador, Asignacion[] asignaciones, TipoDocumento tipo, Documento documento, DateOnly? hoy = null) =>
+        [.. CriterioPurgaDocumentos.Candidatos(
+            new[] { documento }.AsQueryable(), new[] { tipo }.AsQueryable(), new[] { trabajador }.AsQueryable(),
+            asignaciones.AsQueryable(), 5, hoy ?? Hoy)];
+
+    private static Trabajador TrabajadorConBaja(DateOnly? baja)
+    {
+        var trabajador = Trabajador.DeEmpresa(
+            Guid.NewGuid(), "Manuel", "Moreno", "AB1234567", new DateOnly(1985, 1, 1), null, null, null);
+        trabajador.ActualizarFicha(null, null, new DateOnly(1985, 1, 1), null, null, null, baja, null, null, null, null);
+        return trabajador;
+    }
+
+    private static Documento DocDe(Trabajador trabajador, TipoDocumento tipo, DateOnly vence) =>
+        Documento.DeTrabajador(trabajador.Id, tipo.Id, new DateOnly(2024, 1, 1), VigenciaDocumento.VenceEl(vence));
+
+    private static Asignacion Baja(Trabajador trabajador, DateOnly fecha)
+    {
+        var asignacion = new Asignacion(trabajador.Id, Guid.NewGuid(), fecha.AddYears(-1));
+        asignacion.DarDeBaja(fecha);
+        return asignacion;
+    }
+
     private static List<CandidatoPurgaDocumento> Candidatos(TipoDocumento[] tipos, int aniosTenant, params Documento[] documentos) =>
-        [.. CriterioPurgaDocumentos.Candidatos(documentos.AsQueryable(), tipos.AsQueryable(), aniosTenant, Hoy)];
+        [.. CriterioPurgaDocumentos.Candidatos(
+            documentos.AsQueryable(), tipos.AsQueryable(), Array.Empty<Trabajador>().AsQueryable(),
+            Array.Empty<Asignacion>().AsQueryable(), aniosTenant, Hoy)];
 
     private static TipoDocumento Tipo(int? anios)
     {

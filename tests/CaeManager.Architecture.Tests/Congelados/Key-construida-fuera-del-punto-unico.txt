@@ -8,11 +8,14 @@
 #       trae la URL la rejilla se remonta ya ordenada (OrdenDeRejilla). Una rejilla por página, sin hermanos.
 #       RetirarAsignacionDialogo.Version (2026-12-12): el botón que confirma la retirada. Boton consulta su OnClick al procesar el clic, así que un clic
 #       en cola confirmaría una versión que la persona no ha visto; recrearlo deja ese clic atado a la versión anterior, que se rechaza. Un solo hijo con clave.
+#       DrawerReclamacionLote._montaje (2026-12-24): el formulario del cajón, uno por apertura; un «Continuar» en curso de la anterior deja
+#       ocupado su formulario, no el de ahora. Un solo hijo con clave.
 src/CaeManager.Web/Components/DesignSystem/CampoFecha.razor :: _generacion = 1
 src/CaeManager.Web/Features/Auditoria/Pages/Auditoria.razor :: @($"desde-{_generacionFiltros}") = 1
 src/CaeManager.Web/Features/Auditoria/Pages/Auditoria.razor :: @($"hasta-{_generacionFiltros}") = 1
 src/CaeManager.Web/Components/DesignSystem/CampoTexto.razor :: _generacionValor = 1
 src/CaeManager.Web/Components/Workspace/ContextWorkspace.razor :: (frame.Tipo, frame.EntidadId) = 1
+src/CaeManager.Web/Features/Bandeja/Components/DrawerReclamacionLote.razor :: _montaje = 1
 src/CaeManager.Web/Features/Comunicaciones/Components/CabeceraConversacion.razor :: IntentosCambioEstado = 1
 src/CaeManager.Web/Features/Documentos/Components/DocumentoWorkspacePanel.razor :: titular = 1
 src/CaeManager.Web/Features/Documentos/Pages/Documentos.razor :: _orden.Version = 1

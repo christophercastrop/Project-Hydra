@@ -169,6 +169,35 @@ public class ReclamacionEmpresaEmpleadoraTests
     }
 
     [Fact]
+    public async Task Los_lotes_del_Cliente_que_ceden_lo_de_la_Empresa_se_dirigen_a_quien_recibe_lo_que_les_queda()
+    {
+        var otroTipo = new TipoDocumento("Formación PRL", null, false, 2, AmbitoAplicacion.Trabajador);
+        DestinatarioAgendaDto deLaFicha = new(Guid.NewGuid(), "Dueño de la ficha", "ficha@cliente.example", [_tipo.Nombre]);
+        DestinatarioAgendaDto deLaFormacion = new(Guid.NewGuid(), "Dueño de la formación", "formacion@cliente.example", [otroTipo.Nombre]);
+        _agenda.RespuestaResolverAsync = [deLaFicha];
+        var deSara = Reclamable(_saraSubcontrata);
+        var faltaASara = new DocumentoPendienteDto(null, _saraSubcontrata.Id, "Sara Ruiz", otroTipo.Id, otroTipo.Nombre, MotivoPendienteDeReclamacion.Ausente);
+        var mixto = LoteDelCliente(deSara, Reclamable(_anaSevilla) with { TipoDocumentoId = otroTipo.Id }) with
+        {
+            Destinatarios = [deLaFicha, deLaFormacion],
+        };
+        var otroMixto = mixto with { ClienteId = Guid.NewGuid(), PendientesSinFecha = [faltaASara] };
+        var sinCeder = LoteDelCliente(deSara) with { ClienteId = Guid.NewGuid(), Destinatarios = [deLaFormacion] };
+
+        var reagrupados = await Servicio().ReagruparAsync([mixto, otroMixto, sinCeder], CancellationToken.None);
+
+        reagrupados.LotesCliente.Select(l => l.ClienteId).Should().Equal(mixto.ClienteId, otroMixto.ClienteId, sinCeder.ClienteId);
+        reagrupados.LotesCliente[0].Destinatarios.Should().Equal(deLaFicha);
+        reagrupados.LotesCliente[1].Destinatarios.Should().Equal(deLaFicha);
+        reagrupados.LotesCliente[2].Destinatarios.Should().Equal(deLaFormacion);
+        var llamada = _agenda.LlamadasResolverParaClientes.Should().ContainSingle("una sola resolución para todos los lotes").Subject;
+        llamada.CentroId.Should().BeNull();
+        llamada.TiposPorCliente.Keys.Should().BeEquivalentTo([mixto.ClienteId, otroMixto.ClienteId]);
+        llamada.TiposPorCliente[mixto.ClienteId].Should().Equal(_tipo.Id);
+        llamada.TiposPorCliente[otroMixto.ClienteId].Should().BeEquivalentTo([_tipo.Id, otroTipo.Id]);
+    }
+
+    [Fact]
     public async Task Una_Empresa_fuera_de_la_Asignacion_de_Cartera_no_se_ofrece_ni_a_ella_ni_al_Cliente()
     {
         var fueraDeCartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsParaGestion: []);

@@ -349,6 +349,16 @@ public class AuditoriaIaPantallaTests : BunitContext
     }
 
     [Fact]
+    public void El_coste_de_cada_extraccion_se_rotula_en_USD_y_sin_dato_es_una_raya()
+    {
+        _mediador.Filas.Add(Fila("Evaluación de riesgos"));
+        var celdas = FilaDe(Renderizar(), "Evaluación de riesgos").QuerySelectorAll("td");
+
+        celdas[5].TextContent.Should().Be("—", "esa fila no tiene coste de OCR");
+        celdas[6].TextContent.Should().Be("0,0100 USD");
+    }
+
+    [Fact]
     public void Sin_documento_la_decision_es_una_raya_explicada_y_con_documento_sin_decision_es_Pendiente()
     {
         _mediador.Filas.AddRange([

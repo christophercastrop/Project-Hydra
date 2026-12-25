@@ -1,3 +1,5 @@
+using CaeManager.Application.Documentos.Queries.ObtenerDocumentoPorId;
+using CaeManager.Application.Documentos.Queries.ObtenerFichaDocumento360;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Centros;
@@ -5,8 +7,10 @@ using CaeManager.Domain.Common;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Plantillas;
+using CaeManager.Application.Tests.Reportes;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerEstadoTipoDocumento;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Trabajadores;
@@ -446,5 +450,38 @@ public class ObtenerEstadoTipoDocumentoQueryTests
             ("Almacén Vigo", EstadoDocumento.EnTolerancia, (DateOnly?)hoy.AddDays(7)));
         // Hoy ningún porcentaje cuenta «En tolerancia» como al día (CumplimientoDocumental): el anillo dice lo mismo que el resto.
         dto.Cumplimiento.Should().Be(new FraccionCumplimiento(0, 2));
+    }
+
+    [Fact]
+    public async Task Una_periodicidad_del_Centro_mas_larga_no_retrasa_el_vencimiento_ni_aqui_ni_en_el_Documento_360()
+    {
+        var escenario = new Escenario();
+        var hoy = DiaDeNegocio.Hoy();
+        var vigo = escenario.Centro("Almacén Vigo");
+        var mateo = escenario.Trabajador("Mateo", "Soler Vidal");
+        var documento = Documento.DeTrabajador(mateo.Id, escenario.Epi.Id, hoy.AddDays(-368), VigenciaDocumento.VenceEl(hoy.AddDays(-3)));
+        escenario.Documentos.ListaDocumentos.Add(documento);
+        // Vencido hace 3 días por su propia fecha: que Vigo admita 24 meses no la retrasa, y sus 10 días cuentan desde ella.
+        escenario.Tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(
+            escenario.Epi.Id, vigo.Id, incluido: true, periodicidadEspecialMeses: 24, toleranciaDias: 10));
+        var calculo = new CalculoFalso(escenario.Par(vigo, mateo, EstadoDocumento.Vencido));
+
+        var tipo360 = await escenario.Handler(calculo).Handle(new ObtenerEstadoTipoDocumentoQuery(escenario.Epi.Id), CancellationToken.None);
+
+        var configuracion = new ConfiguracionQueryContextFalso();
+        configuracion.ListaParametrosSistema.Add(new ParametroSistema(30, 7));
+        var cabecera = new DocumentoDetalleDto(
+            documento.Id, AmbitoAplicacion.Trabajador, "Mateo Soler Vidal", escenario.Epi.Nombre, true, documento.FechaEmision,
+            documento.FechaVencimiento, documento.EstadoVigencia, null, null, null, null, null, null, Guid.NewGuid(), default, null, mateo.Id);
+        var documento360 = await new ObtenerFichaDocumento360QueryHandler(
+                new MediatorFalso { Respuesta = cabecera }, escenario.Documentos, escenario.Tipos, escenario.Trabajadores, null!,
+                escenario.Centros, escenario.Empresas, new ProveedoresPlataformaCaeQueryContextFalso(), configuracion, calculo,
+                new AlcanceDatosServiceFalso(tieneAccesoTotal: true))
+            .Handle(new ObtenerFichaDocumento360Query(documento.Id), CancellationToken.None);
+
+        var enTipo = tipo360!.Filas.Should().ContainSingle().Which.Centros.Should().ContainSingle().Subject;
+        var enDocumento = documento360!.DondeSeExige.Should().ContainSingle().Subject;
+        (enTipo.Estado, enTipo.EnToleranciaHasta).Should().Be((EstadoDocumento.EnTolerancia, (DateOnly?)hoy.AddDays(7)));
+        (enDocumento.Estado, enDocumento.EnToleranciaHasta).Should().Be((EstadoDocumento.EnTolerancia, (DateOnly?)hoy.AddDays(7)));
     }
 }

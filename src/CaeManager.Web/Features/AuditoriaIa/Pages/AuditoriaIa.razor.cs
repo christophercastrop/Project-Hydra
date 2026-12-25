@@ -194,7 +194,7 @@ public partial class AuditoriaIa : CaeManager.Web.Components.PaginaIntegrableCon
     private static string FormatearFecha(DateTime utc) => utc.EnHoraPeninsular().ToString("dd/MM/yyyy HH:mm");
 
     private static string FormatearCoste(decimal? coste) =>
-        coste.HasValue ? $"${coste.Value:F4}" : "—";
+        coste.HasValue ? $"{coste.Value:F4} USD" : "—";
 
     /// <summary>Con separador de miles («12.040»): la columna se lee alineada a la derecha.</summary>
     private static string FormatearMilisegundos(long milisegundos) => milisegundos.ToString("N0", Espanol);
