@@ -2917,6 +2917,25 @@ public partial class Trabajador360Gen2Tests : BunitContext
     }
 
     [Fact]
+    public async Task El_cajon_de_reclamacion_a_la_Empresa_se_cierra_al_pasar_a_otro_trabajador()
+    {
+        var primero = Guid.NewGuid();
+        var segundo = Guid.NewGuid();
+        var mediador = ConTrabajador(primero);
+        mediador.Detalles[segundo] = Detalle(segundo, "Eider", "Lasa Arrieta");
+        var cut = Renderizar(primero);
+        await cut.Find(".menu-acciones-disparador").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("[role=menuitem]").Single(i => i.TextContent.Trim() == "Gestionar").ClickAsync(new MouseEventArgs());
+        var cajon = cut.FindComponent<CaeManager.Web.Features.Bandeja.Components.DrawerReclamacionLote>();
+        cajon.Instance.Visible.Should().BeTrue("control positivo: el cajón está abierto para el primero");
+
+        cut.Render(p => p.Add(x => x.TrabajadorId, segundo));
+
+        cut.Find(".cabecera-identidad h1").TextContent.Trim().Should().StartWith("Eider Lasa Arrieta");
+        cajon.Instance.Visible.Should().BeFalse("lo que se estaba eligiendo era del trabajador anterior");
+    }
+
+    [Fact]
     public async Task Reclamar_con_todos_los_envios_rechazados_deja_el_modal_con_la_seleccion_y_el_motivo_en_el_aviso_fijo()
     {
         var id = Guid.NewGuid();
