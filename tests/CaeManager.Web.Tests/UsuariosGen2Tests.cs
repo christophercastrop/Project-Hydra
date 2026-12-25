@@ -1824,6 +1824,24 @@ public partial class UsuariosGen2Tests : BunitContext
     }
 
     [Fact]
+    public async Task Con_Outbound_cerrado_y_fecha_de_fin_el_motivo_es_Outbound_y_no_se_aconseja_retirar_la_empresa()
+    {
+        SembrarPrincipalYApoyo(principalDeSur: false);
+        PonerFechaDeFin(OperacionSur, AnderId);
+        _outboundCerrados.Add(BeneficiarioSur);
+        var cut = Renderizar();
+
+        await PulsarEnMenuAsync(cut, "a.beitia@talveg.es", "Asignar empresas");
+        cut.WaitForAssertion(() => cut.FindAll("[role=dialog] .responsable-empresa").Should().HaveCount(2));
+
+        var sur = ResponsableDe(cut, BeneficiarioSur);
+        sur.QuerySelectorAll("button").Should().BeEmpty();
+        sur.QuerySelector("[data-motivo=outbound-cerrado]").Should().NotBeNull(
+            "la empresa retirada no se podría volver a asignar");
+        sur.QuerySelector("[data-motivo=fecha-de-fin]").Should().BeNull();
+    }
+
+    [Fact]
     public async Task Un_principal_que_ya_tenia_fecha_de_fin_se_muestra_con_la_fecha_y_como_repararlo()
     {
         SembrarPrincipalYApoyo();

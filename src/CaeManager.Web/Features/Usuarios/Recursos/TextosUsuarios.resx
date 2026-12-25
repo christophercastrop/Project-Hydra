@@ -118,7 +118,7 @@
     <value>No se puede designar: su acceso tiene fecha de fin. Retírale la empresa y vuelve a asignársela sin fecha de fin.</value>
   </data>
   <data name="PrincipalConFechaDeFin" xml:space="preserve">
-    <value>Su acceso termina el {0:dd/MM/yyyy} y el principal no puede tener fecha de fin. Designa a otra persona, o retírale la empresa y vuelve a asignársela sin fecha.</value>
+    <value>Su acceso termina el {0:dd/MM/yyyy} y el principal no puede tener fecha de fin. Designa a otra persona; o retírale la empresa (mientras tanto el principal será otro, si hay a quién pasarlo), vuelve a asignársela sin fecha y desígnala después.</value>
   </data>
   <data name="PrincipalDesignar" xml:space="preserve">
     <value>Designar principal</value>
