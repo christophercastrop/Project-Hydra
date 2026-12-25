@@ -59,7 +59,7 @@ public class CerrarAccesoSoporteTests
     private Task<Result> Cerrar(Guid delegacion, Guid? tenantOrigen, bool conUsuario = true) =>
         new CerrarAccesoSoporteCommandHandler(
             _delegaciones, _asignaciones, _tenants, _registros,
-            new CurrentUserServiceFalso(conUsuario ? _operador : null, "Administrador", tenantOrigen), _unitOfWork)
+            new CurrentUserServiceFalso(conUsuario ? _operador : null, "Administrador", tenantOrigen), _unitOfWork, new TransaccionDeComandoFalsa())
             .Handle(new CerrarAccesoSoporteCommand(delegacion), CancellationToken.None);
 
     private void SigueAbierto()
@@ -106,12 +106,12 @@ public class CerrarAccesoSoporteTests
     }
 
     [Fact]
-    public async Task El_cierre_corta_el_acceso_retira_la_asignacion_de_quien_cierra_y_lo_registra_en_el_Tenant_objetivo()
+    public async Task El_cierre_corta_el_acceso_retira_todas_sus_asignaciones_y_lo_registra_en_el_Tenant_objetivo()
     {
         (await Cerrar(_soporte.Id, _plataforma.Id)).EsExitoso.Should().BeTrue();
 
         _soporte.Activa.Should().BeFalse();
-        _asignaciones.Asignaciones.Should().Equal(_deOtro);
+        _asignaciones.Asignaciones.Should().BeEmpty("cerrar retira todas las filas vivas del acceso, no solo la de quien cierra");
         var (registro, ambito) = _registros.Lista.Should().ContainSingle().Subject;
         ambito.Should().Be(_objetivo.Id, "el registro pertenece al Tenant objetivo");
         (registro.UsuarioSoporteId, registro.DelegacionTenantId, registro.Tipo)

@@ -110,7 +110,6 @@ public partial class Delegaciones : CaeManager.Web.Components.PaginaIntegrableCo
     private AsignacionLista? _delegacionSoporteAAbrir;
     private string _motivoSoporte = string.Empty;
     private string _horasSoporte = "4";
-    private string _rolSoporte = RolesSoporte.SoloLectura;
     private string? _errorSoporte;
     private bool _mostrarNuevaDelegacion;
     private string _nombreClienteNuevo = string.Empty;
@@ -390,7 +389,7 @@ public partial class Delegaciones : CaeManager.Web.Components.PaginaIntegrableCo
 
     /// <summary>
     /// P1-E2b: «hay cambios» de cada uno de los tres ModalFormulario de la página (el guardián de su kit): el acceso de
-    /// Soporte TALVEG (motivo, horas y permisos) y la autorización de un Operador CAE externo (búsqueda y selección),
+    /// Soporte TALVEG (motivo y horas) y la autorización de un Operador CAE externo (búsqueda y selección),
     /// cada uno comparado con cómo se abrió, o un nombre ya escrito en la nueva delegación. Cerrados (también tras
     /// guardar) nunca hay nada que perder. Solo el aviso: no toca la apertura del acceso ni su autorización.
     /// </summary>
@@ -400,7 +399,7 @@ public partial class Delegaciones : CaeManager.Web.Components.PaginaIntegrableCo
 
     private bool HayCambiosOperador => _mostrarAutorizarOperador && _instantaneaOperador.Difiere(ValoresOperador());
 
-    private object?[] ValoresSoporte() => [_motivoSoporte, _horasSoporte, _rolSoporte];
+    private object?[] ValoresSoporte() => [_motivoSoporte, _horasSoporte];
 
     private object?[] ValoresOperador() => [_busquedaOperador, _operadorSeleccionado];
 
@@ -814,7 +813,6 @@ public partial class Delegaciones : CaeManager.Web.Components.PaginaIntegrableCo
         _delegacionSoporteAAbrir = delegacion;
         _motivoSoporte = string.Empty;
         _horasSoporte = "4";
-        _rolSoporte = RolesSoporte.SoloLectura;
         _errorSoporte = null;
         _instantaneaSoporte.Fijar(ValoresSoporte());
     }
@@ -837,7 +835,7 @@ public partial class Delegaciones : CaeManager.Web.Components.PaginaIntegrableCo
                 return;
             }
 
-            var resultado = await Mediator.Send(new AbrirAccesoSoporteCommand(delegacion.Id, _motivoSoporte, horas, _rolSoporte));
+            var resultado = await Mediator.Send(new AbrirAccesoSoporteCommand(delegacion.Id, _motivoSoporte, horas));
             var fallido = resultado.EsFallido;
             var mensaje = fallido ? resultado.Error.Mensaje : null;
             if (!EsEntidadVigente(generacion, delegacion.Id))

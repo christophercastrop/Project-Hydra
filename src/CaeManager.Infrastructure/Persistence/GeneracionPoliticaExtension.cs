@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Domain.Configuracion;
 using CaeManager.Infrastructure.Autenticacion;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -33,7 +34,10 @@ public class GeneracionPoliticaExtension(CaeManagerDbContext dbContext, ILogger<
             // Fila única por Tenant (índice único) y creada en toda alta de Tenant. Ninguna visible o más de una: no se
             // elige nada. Ninguna no vale por la generación 0: podría ser una fila invisible, no inexistente.
             if (politicas.Count == 1)
-                return politicas[0];
+                return politicas[0] with
+                {
+                    MinutosInactividadSesion = ParametroSistema.MinutosInactividadSesionVigentes(politicas[0].MinutosInactividadSesion),
+                };
 
             registro.LogWarning(
                 "El Tenant propietario {TenantId} tiene {Filas} filas de ajustes visibles: se rechaza la credencial de la extensión.",

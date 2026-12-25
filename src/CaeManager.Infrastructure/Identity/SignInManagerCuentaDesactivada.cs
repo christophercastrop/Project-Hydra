@@ -676,7 +676,7 @@ public class SignInManagerCuentaDesactivada(
         var contrasena = _contrasenaSinVerificar;
         _contrasenaSinVerificar = null;
         var rechazo = await base.PreSignInCheck(user);
-        // Sin hash local (cuenta solo Microsoft, o tras «No he sido yo») Identity tampoco
+        // Sin hash local (cuenta solo Microsoft, o pendiente de activación) Identity tampoco
         // calcula ninguno: devuelve Failed al instante.
         if (contrasena is not null && (rechazo is not null || user.PasswordHash is null))
             contrasenaFicticia.Verificar(UserManager.PasswordHasher, contrasena);
