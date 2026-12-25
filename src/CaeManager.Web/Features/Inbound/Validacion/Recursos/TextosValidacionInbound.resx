@@ -391,7 +391,7 @@
     <value>Validar (si hay errores o algo sin detectar, pide confirmarlo)</value>
   </data>
   <data name="AtajoRechazar" xml:space="preserve">
-    <value>Abrir el rechazo (otra vez R para confirmar)</value>
+    <value>Abrir el rechazo (fuera del texto, otra vez R para confirmar)</value>
   </data>
   <data name="AtajoIncompleto" xml:space="preserve">
     <value>Marcar incompleto (otra vez I para confirmar)</value>

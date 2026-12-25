@@ -391,7 +391,7 @@
     <value>Validar (si hi ha errors o alguna dada sense detectar, demana confirmació)</value>
   </data>
   <data name="AtajoRechazar" xml:space="preserve">
-    <value>Obrir el rebuig (torna a prémer R per confirmar)</value>
+    <value>Obrir el rebuig (fora del text, torna a prémer R per confirmar)</value>
   </data>
   <data name="AtajoIncompleto" xml:space="preserve">
     <value>Marcar com a incomplet (torna a prémer I per confirmar)</value>
