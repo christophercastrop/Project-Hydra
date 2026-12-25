@@ -33,6 +33,12 @@ namespace CaeManager.Application.Calendario.Queries;
 /// vencimiento sigue saliendo igual que antes (visibilidad del Trabajador); lo que cambia es que sin esa Empresa en alcance
 /// llega sin Empresa y no reclamable. Es una oferta, no una promesa: el envío revalida el alcance de gestión.
 /// </para>
+///
+/// <para>
+/// Un Documento sale el día de su vencimiento propio y, además, cada día en que vence antes en algún Centro de Trabajo visible por la
+/// periodicidad de ese Centro (<see cref="VencimientosEnCentros"/>), con <see cref="VencimientoCalendarioDto.Adelanto"/>. El estado es el
+/// de ese día; <see cref="VencimientoCalendarioDto.Reclamable"/> sigue mirando la fecha propia.
+/// </para>
 /// </summary>
 [AreaDelEncargo("Calendario")]
 public record ObtenerVencimientosMesQuery(int Anio, int Mes) : IRequest<IReadOnlyList<VencimientoCalendarioDto>>;
@@ -40,6 +46,7 @@ public record ObtenerVencimientosMesQuery(int Anio, int Mes) : IRequest<IReadOnl
 /// <param name="EmpresaId">Empresa empleadora (visible para el usuario); null si no está en ningún alcance suyo.</param>
 /// <param name="EmpresaNombre">Razón social de <paramref name="EmpresaId"/>.</param>
 /// <param name="Reclamable">«Reclamar» puede pedirlo a esa Empresa; nunca true sin <paramref name="EmpresaId"/>.</param>
+/// <param name="Adelanto">Los Centros de Trabajo donde vence ese día y la fecha propia del documento; <c>null</c> si ese día es el de su fecha propia.</param>
 public record VencimientoCalendarioDto(
     Guid DocumentoId,
     DateOnly FechaVencimiento,
@@ -48,7 +55,8 @@ public record VencimientoCalendarioDto(
     EstadoDocumento Estado,
     Guid? EmpresaId = null,
     string? EmpresaNombre = null,
-    bool Reclamable = false);
+    bool Reclamable = false,
+    VencimientoAdelantado? Adelanto = null);
 
 public class ObtenerVencimientosMesQueryHandler(IConfiguracionQueryContext configuracionContext, IDocumentosQueryContext documentosContext, ITiposDocumentoQueryContext tiposDocumentoContext, ITrabajadoresQueryContext trabajadoresContext, IEmpresasQueryContext empresasContext, IProyectosQueryContext proyectosContext, IAsignacionesQueryContext asignacionesContext, ICentrosQueryContext centrosContext, IAlcanceDatosService alcanceDatos)
     : IRequestHandler<ObtenerVencimientosMesQuery, IReadOnlyList<VencimientoCalendarioDto>>
@@ -69,15 +77,23 @@ public class ObtenerVencimientosMesQueryHandler(IConfiguracionQueryContext confi
         var asignacionesReclamables = await AsignacionesReclamables.DeAsync(
             asignacionesContext.Asignaciones, centrosContext.Centros, alcanceDatos, cancellationToken);
 
+        var documentos = documentosContext.Documentos.Operativos()
+            .Where(d => d.TrabajadorId != null)
+            .Where(d => trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(d.TrabajadorId!.Value));
+        var adelantados = await VencimientosEnCentros.LeerAdelantadosAsync(
+            documentos, documentosDeEmpresa: null,
+            tiposDocumentoContext, asignacionesContext, centrosContext, trabajadoresContext,
+            await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken), desde: primerDia, hasta: ultimoDia, cancellationToken);
+        var idsAdelantados = adelantados.Keys.ToList();
+
         var filas = await (
-            from documento in documentosContext.Documentos.Operativos()
-            where documento.TrabajadorId != null
-            where trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(documento.TrabajadorId!.Value)
+            from documento in documentos
             join trabajador in trabajadoresContext.Trabajadores on documento.TrabajadorId!.Value equals trabajador.Id
             join tipoDocumento in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipoDocumento.Id
-            where documento.FechaVencimiento != null
-                && documento.FechaVencimiento >= primerDia
-                && documento.FechaVencimiento <= ultimoDia
+            where (documento.FechaVencimiento != null
+                    && documento.FechaVencimiento >= primerDia
+                    && documento.FechaVencimiento <= ultimoDia)
+                || idsAdelantados.Contains(documento.Id)
             select new
             {
                 documento.Id,
@@ -113,31 +129,33 @@ public class ObtenerVencimientosMesQueryHandler(IConfiguracionQueryContext confi
         // Misma regla que ObtenerSemanaPorEmpresaQuery.EsReclamable para un documento de Trabajador: ámbito Trabajador,
         // fuera los de Trabajador de Subcontrata (van al Cliente del Centro), dentro de la ventana y con gestión sobre la Empresa;
         // además, la Asignación reclamable del lote, que la Semana deja al cajón.
-        bool EsReclamable(AmbitoAplicacion ambito, Guid? empresaId, DateOnly fecha, bool esSubcontrata, bool inactivo, bool conAsignacionReclamable) =>
+        bool EsReclamable(AmbitoAplicacion ambito, Guid? empresaId, DateOnly? fechaDelDocumento, bool esSubcontrata, bool inactivo, bool conAsignacionReclamable) =>
             empresaId is not null
             && !inactivo
             && conAsignacionReclamable
             && !esSubcontrata
             && ambito == AmbitoAplicacion.Trabajador
             && nombresEmpresa.ContainsKey(empresaId.Value)
-            && VentanaReclamacion.EsReclamable(fecha, hoy)
+            && fechaDelDocumento is { } fecha && VentanaReclamacion.EsReclamable(fecha, hoy)
             && (empresasParaGestion is null || empresasParaGestion.Contains(empresaId.Value));
 
         return filas
-            .Select(f =>
+            .SelectMany(f =>
             {
                 string? nombre = null;
                 var empresaVisible = f.EmpresaId is { } empresaId && nombresEmpresa.TryGetValue(empresaId, out nombre);
-                return new VencimientoCalendarioDto(
-                    f.Id,
-                    f.FechaVencimiento!.Value,
-                    f.TrabajadorNombre,
-                    f.Nombre,
-                    CalculadoraEstadoDocumento.Calcular(
-                        VigenciaDocumento.VenceEl(f.FechaVencimiento!.Value), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias),
-                    empresaVisible ? f.EmpresaId : null,
-                    empresaVisible ? nombre : null,
-                    EsReclamable(f.AmbitoAplicacion, f.EmpresaId, f.FechaVencimiento!.Value, f.EsSubcontrata, f.Inactivo, f.ConAsignacionReclamable));
+                return VencimientosEnCentros.Hitos(f.FechaVencimiento, adelantados.GetValueOrDefault(f.Id), primerDia, ultimoDia)
+                    .Select(hito => new VencimientoCalendarioDto(
+                        f.Id,
+                        hito.Fecha,
+                        f.TrabajadorNombre,
+                        f.Nombre,
+                        CalculadoraEstadoDocumento.Calcular(
+                            VigenciaDocumento.VenceEl(hito.Fecha), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias),
+                        empresaVisible ? f.EmpresaId : null,
+                        empresaVisible ? nombre : null,
+                        EsReclamable(f.AmbitoAplicacion, f.EmpresaId, f.FechaVencimiento, f.EsSubcontrata, f.Inactivo, f.ConAsignacionReclamable),
+                        hito.Adelanto));
             })
             .OrderBy(v => v.FechaVencimiento)
             .ToList();

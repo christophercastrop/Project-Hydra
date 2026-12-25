@@ -84,8 +84,8 @@
             </CampoSelect>
 
             <div class="campo">
-                <label>PDF de la plantilla</label>
-                <InputFile OnChange="ManejarArchivoSeleccionadoAsync" accept=".pdf" />
+                <label for="configurar-plantilla-pdf">PDF de la plantilla</label>
+                <InputFile id="configurar-plantilla-pdf" OnChange="ManejarArchivoSeleccionadoAsync" accept=".pdf" />
                 @if (!string.IsNullOrWhiteSpace(_nombreArchivoSeleccionado))
                 {
                     <span class="detalle-tecnico">@_nombreArchivoSeleccionado</span>
@@ -242,6 +242,16 @@
                                             }
                                         }
 
+                                        @if (_paginas.Count > 1)
+                                        {
+                                            <CampoSelect Etiqueta="@TextosDocumentos["PlantillasPaginaCampoEtiqueta"]" Valor="@sel.Pagina.ToString(CultureInfo.InvariantCulture)" ValorChanged="v => CambiarPaginaDelCampo(sel, v)">
+                                                @foreach (var pagina in _paginas)
+                                                {
+                                                    <option value="@pagina.NumeroPagina">@TextosDocumentos["PlantillasPaginaCampoOpcion", pagina.NumeroPagina, _paginas.Count]</option>
+                                                }
+                                            </CampoSelect>
+                                        }
+
                                         @if (_formatoOrigen == FormatoOrigenPlantilla.PdfConCampos)
                                         {
                                             <div class="editor-plantilla-grupo-campo">
@@ -284,6 +294,15 @@
                 {
                     <Tarjeta Titulo="Generar documento">
                         <div class="editor-plantilla-panel">
+                            @foreach (var lote in _lotesEnCurso)
+                            {
+                                <div class="editor-plantilla-grupo-campo" data-testid="lote-en-curso" @key="lote.LoteId">
+                                    <p class="editor-plantilla-texto-atenuado">@TextosDocumentos["PlantillasLoteEnCursoTexto", lote.CreadoEnUtc.EnHoraPeninsular().ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture), lote.ItemsPendientes, lote.TotalItems]</p>
+                                    <div>
+                                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => ContinuarLoteAsync(lote)" Deshabilitado="_procesandoLote">@TextosDocumentos["PlantillasLoteContinuarAccion"]</Boton>
+                                    </div>
+                                </div>
+                            }
                             @if (_ambitoAplicacion == AmbitoAplicacion.Trabajador)
                             {
                                 <div class="editor-plantilla-modo-generacion" role="radiogroup" aria-label="A cuántos se genera">
@@ -330,7 +349,7 @@
                             }
                             else if (_ambitoAplicacion == AmbitoAplicacion.Empresa)
                             {
-                                <CampoSelect Etiqueta="Empresa" Valor="@(_ownerIdGeneracion?.ToString() ?? "")" ValorChanged="v => _ownerIdGeneracion = Guid.TryParse(v, out var id) ? id : null">
+                                <CampoSelect Etiqueta="Empresa" Valor="@(_ownerIdGeneracion?.ToString() ?? "")" ValorChanged="CambiarPropietarioDelCentroAsync">
                                     <option value="">— Selecciona —</option>
                                     @foreach (var empresa in _empresasDisponibles)
                                     {
@@ -340,7 +359,7 @@
                             }
                             else
                             {
-                                <CampoSelect Etiqueta="Cliente" Valor="@(_ownerIdGeneracion?.ToString() ?? "")" ValorChanged="v => _ownerIdGeneracion = Guid.TryParse(v, out var id) ? id : null">
+                                <CampoSelect Etiqueta="Cliente" Valor="@(_ownerIdGeneracion?.ToString() ?? "")" ValorChanged="CambiarPropietarioDelCentroAsync">
                                     <option value="">— Selecciona —</option>
                                     @foreach (var cliente in _clientesDisponibles)
                                     {
@@ -349,13 +368,18 @@
                                 </CampoSelect>
                             }
 
-                            <CampoSelect Etiqueta="Centro (opcional)" Valor="@(_centroIdGeneracion?.ToString() ?? "")" ValorChanged="v => _centroIdGeneracion = Guid.TryParse(v, out var id) ? id : null">
+                            <CampoSelect Etiqueta="Centro (opcional)" Valor="@(_centroIdGeneracion?.ToString() ?? "")" ValorChanged="v => _centroIdGeneracion = Guid.TryParse(v, out var id) ? id : null"
+                                         Deshabilitado="FaltaElegirPropietarioDelCentro">
                                 <option value="">Sin centro</option>
-                                @foreach (var centro in _centrosDisponibles)
+                                @foreach (var centro in CentrosParaGenerar)
                                 {
                                     <option value="@centro.Id">@centro.Nombre — @centro.EmpresaRazonSocial</option>
                                 }
                             </CampoSelect>
+                            @if (FaltaElegirPropietarioDelCentro)
+                            {
+                                <p class="editor-plantilla-ayuda-campo">@TextosDocumentos["PlantillasCentroSinPropietarioAyuda"]</p>
+                            }
 
                             @{ var elementosManuales = _elementos.Where(e => e.FuenteDato == FuenteDatoPlantilla.Manual && e.IdReal is not null).ToList(); }
                             @if (elementosManuales.Count > 0)
@@ -409,7 +433,7 @@
                                                 }
                                             </div>
                                         }
-                                        <p class="editor-plantilla-ayuda-campo">Un ítem con avisos sí produjo documento. Solo «Error» no lo produjo.</p>
+                                        <p class="editor-plantilla-ayuda-campo">Un elemento con avisos sí produjo documento. Solo «Error» no lo produjo.</p>
                                     </div>
                                 }
                             }
@@ -482,7 +506,12 @@
                      TextoBotonConfirmar="Sí, eliminar"
                      OnConfirmar="ConfirmarEliminarElemento" />
 
-<AvisoCambiosSinGuardar HayCambios="() => HayCambiosSinGuardar" />
+@* Mientras se genera un lote, salir lo detiene: el mismo aviso pregunta, con sus propios textos. *@
+<AvisoCambiosSinGuardar HayCambios="() => HayCambiosSinGuardar || _procesandoLote"
+                        Titulo="@(_procesandoLote ? TextosDocumentos["PlantillasLoteSalirTitulo"].Value : null)"
+                        Mensaje="@(_procesandoLote ? TextosDocumentos["PlantillasLoteSalirMensaje"].Value : null)"
+                        TextoSeguir="@(_procesandoLote ? TextosDocumentos["PlantillasLoteSalirSeguir"].Value : null)"
+                        TextoDescartar="@(_procesandoLote ? TextosDocumentos["PlantillasLoteSalirDetener"].Value : null)" />
 
 <Modal Visible="_dialogoConfirmarVisible" VisibleChanged="CerrarDialogoConfirmar" Titulo="Confirmar la plantilla" CerrarAlHacerClicFuera="!_confirmando">
     <ChildContent>

@@ -13,7 +13,8 @@ public interface IDelegacionTenantRepository
     /// espera a que el primero confirme y decide con lo que este dejó escrito. Solo los que lo llaman
     /// (hoy, la reactivación y la revocación por el equipo del Operador CAE externo, que además lo
     /// toma antes de leer la operación y las carteras que cierra, para que el <c>FOR SHARE</c> del
-    /// catálogo de incorporación la ordene): un comando que decide por el estado sin pasar por aquí lo lee sin
+    /// catálogo de incorporación la ordene, y abrir y cerrar el acceso de Soporte TALVEG, que lo toman
+    /// antes de leer las filas que retiran): un comando que decide por el estado sin pasar por aquí lo lee sin
     /// esperar al bloqueo y puede decidir con un estado que otro ya está cambiando. Exige una transacción abierta; devuelve <c>false</c> si no consiguió la fila
     /// bloqueada, y quien llama falla cerrado.
     /// </summary>

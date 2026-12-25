@@ -12,10 +12,13 @@ using CaeManager.Application.Usuarios.Queries.ObtenerNombreCuenta;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitas;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Components.Inicio;
 using CaeManager.Web.Features.Bandeja;
 using CaeManager.Web.Features.Comunicaciones;
 using CaeManager.Web.Services;
+using CaeManager.Web.Services.Autorizacion;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.JSInterop;
@@ -38,11 +41,13 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
 
     [Inject] private IMediator Mediator { get; set; } = default!;
     [Inject] private AuthenticationStateProvider AuthenticationStateProvider { get; set; } = default!;
+    [Inject] private IAuthorizationService AutorizacionDePaginas { get; set; } = default!;
     [Inject] private NavigationManager NavigationManager { get; set; } = default!;
     [Inject] private ActividadUsuarioService ActividadUsuario { get; set; } = default!;
     [Inject] private ITenantActual TenantActual { get; set; } = default!;
     [Inject] private IJSRuntime JsRuntime { get; set; } = default!;
     [Inject] private IServiceProvider ServiciosMiTrabajo { get; set; } = default!;
+    [Inject] private IEnumerable<ComponenteDeInicio> ComponentesRegistrados { get; set; } = default!;
 
     /// <summary>
     /// Mi trabajo oculto para la demo (<see cref="MiTrabajoVisibilidad"/>): Inicio no ofrece ninguna de sus
@@ -107,13 +112,24 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
     private const string RutaBandeja = "/bandeja";
 
     /// <summary>
-    /// Destino de cada fila de «Próximamente». Es el listado y no la Visita de la
-    /// fila porque hoy una Visita no tiene dirección propia: ni página de detalle
-    /// ni parámetro de consulta que la abra (el listado la abre desde su propio
-    /// estado). El enlace de la celda y el clic de la fila leen la misma constante
-    /// para que no puedan divergir cuando ese destino exista.
+    /// Destino de cada fila de «Próximamente»: la página de esa Visita
+    /// (<c>VisitaDetalle.razor</c>). El enlace de la celda y el clic de la fila
+    /// leen el mismo método para que no puedan divergir.
     /// </summary>
-    private const string RutaVisitas = "/visitas";
+    private static string RutaVisita(Guid visitaId) => $"/visitas/{visitaId}";
+
+    /// <summary>
+    /// Quien mira cumple la política de la página de la Visita
+    /// (<see cref="PoliticasFichas360.Visita"/>). Sin ella, la fila no enlaza: un
+    /// rol Cliente acabaría en «acceso denegado».
+    /// </summary>
+    private bool _abreFichaDeVisita;
+
+    private void AbrirVisita(Guid visitaId)
+    {
+        if (_abreFichaDeVisita)
+            NavigationManager.NavigateTo(RutaVisita(visitaId));
+    }
     private IReadOnlyList<PendientePorPlataformaDto> _pendientePorPlataforma = [];
     private bool _hayTrabajoPendiente;
 
@@ -335,6 +351,7 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
         IReadOnlyList<ItemBandejaDto> sinVer = [];
         DateTime? sinVerDesde = null;
         IReadOnlyList<VisitaListaDto> proximamente = [];
+        var abreFichaDeVisita = false;
         ProximoVencimientoDto? proximoVencimiento = null;
         PulsoEquipoDto? pulso = null;
         IReadOnlyList<ReclamacionSinRespuestaDto> sinRespuesta = [];
@@ -369,6 +386,8 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
                 var visitas = await Mediator.Send(new ObtenerVisitasQuery(
                     Busqueda: null, SoloActivas: true, NotificadoCliente: null, TamanoPagina: MaximoVisitasProximas), token);
                 proximamente = visitas.Elementos;
+                abreFichaDeVisita = proximamente.Count > 0
+                    && (await AutorizacionDePaginas.AuthorizeAsync(estadoAutenticacion.User, PoliticasFichas360.Visita)).Succeeded;
 
                 plataformas = await Mediator.Send(new ObtenerPendientePorPlataformaQuery(), token);
 
@@ -423,6 +442,7 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
             _queLlegoSinVer = sinVer;
             _sinVerDesdeUtc = sinVerDesde;
             _proximamente = proximamente;
+            _abreFichaDeVisita = abreFichaDeVisita;
             _proximoVencimiento = proximoVencimiento;
             _pulso = pulso;
             _sinRespuesta = sinRespuesta;
@@ -565,9 +585,11 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
     /// datos» sobre un contexto que sí los tiene sería peor que los ceros.
     /// Es lo que ve, p. ej., un Operador CAE en su propio Tenant, donde todo el
     /// contenido vive en los Tenants propietarios que opera por delegación.
+    /// Un pendiente declarado por un módulo también es algo que enseñar.
     /// </summary>
     private bool SinNingunDatoEnEsteContexto =>
         _kpis is { } k
+        && PendientesDeModulos.Actual is null
         && k.TrabajadoresActivos == 0 && k.Centros == 0
         && k.DocumentosVigentes == 0 && k.DocumentosVencidos == 0
         && k.DocumentosUrgentes == 0 && k.DocumentosProximos == 0
@@ -597,10 +619,24 @@ public partial class Inicio : CaeManager.Web.Components.PaginaInteractiva, IDisp
             ? Textos["CentrosBloqueadosKpiUno"]
             : Textos["CentrosBloqueadosKpiVarios", k.CentrosBloqueados];
 
-    private string TextoCierreAtencion =>
+    private PendientesDeInicio? _pendientesDeModulos;
+
+    /// <summary>Lo que declaran los componentes de los módulos (<see cref="ComponenteDeInicio"/>) a partir de su propia lectura.</summary>
+    private PendientesDeInicio PendientesDeModulos => _pendientesDeModulos ??= new(() => _ = InvokeAsync(StateHasChanged));
+
+    /// <summary>
+    /// Un módulo puede tener trabajo que la cola no cuenta y todavía no lo ha dicho: sin circuito interactivo sus componentes no
+    /// se montan, y con él tardan en responder. Mientras tanto el Inicio no afirma ni «nada pendiente» ni «sin datos».
+    /// </summary>
+    private bool ModulosSinResponder =>
+        PendientesDeModulos.SinRespuesta || !RendererInfo.IsInteractive && ComponentesRegistrados.Any();
+
+    private string TextoCierreAtencion => ConProximoVencimiento("Nada pendiente ahora mismo.");
+
+    private string ConProximoVencimiento(string texto) =>
         _proximoVencimiento is { } proximo
-            ? $"Nada pendiente ahora mismo. Próximo vencimiento: {proximo.TipoDocumentoNombre} de {proximo.TrabajadorNombre}, el {proximo.FechaVencimiento:dd/MM/yyyy} ({TextoDias(proximo.DiasRestantes)})."
-            : "Nada pendiente ahora mismo.";
+            ? $"{texto} Próximo vencimiento: {proximo.TipoDocumentoNombre} de {proximo.TrabajadorNombre}, el {proximo.FechaVencimiento:dd/MM/yyyy} ({TextoDias(proximo.DiasRestantes)})."
+            : texto;
 
     private static string TextoDias(int dias) => dias switch
     {

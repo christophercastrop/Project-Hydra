@@ -18,11 +18,9 @@ namespace CaeManager.E2ETests;
 /// años, bien pasado el plazo de retención por defecto (5 años). El
 /// resultado de "Buscar" son siempre exactamente dos propuestas,
 /// "Documentos" (18 registros = 3 documentos × 6 veteranos, incondicional)
-/// y "Trabajadores dados de baja" — este segundo número SÍ varía entre
-/// ejecuciones deterministas con semilla distinta: la Asignacion de cada
-/// veterano solo se crea si la Empresa aleatoria que le tocó tiene al menos
-/// un Centro (DatosPruebaSeeder.cs, bloque "Veteranos para la purga"), así
-/// que el test no asume una cifra fija ahí — solo que la fila existe.
+/// y "Trabajadores dados de baja" — los 6 veteranos, por su baja en la
+/// Empresa, tengan o no Asignación (DatosPruebaSeeder.cs, bloque "Veteranos
+/// para la purga"). El test no fija esa cifra: solo que la fila existe.
 /// </summary>
 [Collection("AppCollectionRetencion")]
 public class FlujoRetencionTests(WebAppFixtureConRetencionActiva fixture)

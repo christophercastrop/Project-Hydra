@@ -16,8 +16,30 @@ namespace CaeManager.IntegrationTests.Arranque;
 /// sin los demás tipos de salud. Se ejecutan las siembras reales contra PostgreSQL, bajo el rol de runtime, y se lee como
 /// propietario, sin RLS. Development es el control: ahí el catálogo es completo.
 /// </summary>
-public class SiembrasConCatalogoReducidoTests
+public class SiembrasConCatalogoReducidoTests(SiembrasConCatalogoReducidoTests.SiembraDeDevelopment development)
+    : IClassFixture<SiembrasConCatalogoReducidoTests.SiembraDeDevelopment>
 {
+    /// <summary>
+    /// La siembra completa de Development, hecha una vez: la lee el control de la teoría y es el punto de partida de la repetición
+    /// fuera de Development, que exige no cambiar nada. En cualquier orden, los dos ven el catálogo que dejó.
+    /// </summary>
+    public sealed class SiembraDeDevelopment : IAsyncLifetime
+    {
+        internal ArnesDeArranqueRuntime Arnes { get; private set; } = null!;
+
+        public async Task InitializeAsync()
+        {
+            Arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: true, segundoTenantActivo: true);
+            await SembrarAsync(Arnes, "Development", todas: true);
+        }
+
+        public async Task DisposeAsync()
+        {
+            if (Arnes is not null)
+                await Arnes.DisposeAsync();
+        }
+    }
+
     private const string Aptitud = "Certificado de aptitud médica";
 
     /// <summary>
@@ -29,11 +51,13 @@ public class SiembrasConCatalogoReducidoTests
     [InlineData("Development", true)]
     public async Task Cada_siembra_termina_con_el_catalogo_que_toca_a_su_entorno(string entorno, bool todas)
     {
-        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: true, segundoTenantActivo: true);
+        await using var propio = entorno == "Development"
+            ? null
+            : await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: true, segundoTenantActivo: true);
+        if (propio is not null)
+            await SembrarAsync(propio, entorno, todas);
 
-        await SembrarAsync(arnes, entorno, todas);
-
-        await using var conexion = new NpgsqlConnection(arnes.CadenaPropietario);
+        await using var conexion = new NpgsqlConnection((propio ?? development.Arnes).CadenaPropietario);
         await conexion.OpenAsync();
         // Solo los Tenants que crean las siembras: el inicial lleva el catálogo de las migraciones.
         var deSaludPorTenant = await LeerAsync(conexion, """
@@ -66,8 +90,7 @@ public class SiembrasConCatalogoReducidoTests
     [Fact]
     public async Task Repetir_la_siembra_fuera_de_Development_no_toca_un_Tenant_que_ya_tiene_el_catalogo_completo()
     {
-        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: true, segundoTenantActivo: true);
-        await SembrarAsync(arnes, "Development", todas: true);
+        var arnes = development.Arnes;
         await using var conexion = new NpgsqlConnection(arnes.CadenaPropietario);
         await conexion.OpenAsync();
         var antes = await HuellasAsync(conexion);

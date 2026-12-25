@@ -50,6 +50,9 @@ public record VehiculoDetalleDto(
     public string? Poliza { get; init; }
     public string? Recibo { get; init; }
     public IReadOnlyList<ConductorVehiculoDto> Conductores { get; init; } = [];
+
+    /// <summary>La Empresa del Vehículo está eliminada: la ficha la nombra así y no enlaza con ella.</summary>
+    public bool EmpleadorEliminado { get; init; }
 }
 
 public record ConductorVehiculoDto(Guid TrabajadorId, string NombreCompleto);
@@ -104,9 +107,10 @@ public class ObtenerVehiculoPorIdQueryHandler(
 
         if (vehiculo is null) return null;
 
-        var empleadorNombre = vehiculo.EmpresaId is not null
-            ? await empresasContext.Empresas.Where(e => e.Id == vehiculo.EmpresaId).Select(e => e.RazonSocial).FirstAsync(cancellationToken)
-            : await empresasContext.Empresas.Where(e => e.Id == vehiculo.SubcontrataId).Select(e => e.RazonSocial).FirstAsync(cancellationToken);
+        // La baja de una Empresa no da de baja sus Vehículos: la ficha sigue abriendo aunque la Empresa ya no salga.
+        var empleadorId = vehiculo.EmpresaId ?? vehiculo.SubcontrataId;
+        var empleadorNombre = await empresasContext.Empresas
+            .Where(e => e.Id == empleadorId).Select(e => e.RazonSocial).FirstOrDefaultAsync(cancellationToken);
 
         var estados = await calculoEstadoDocumental.CalcularEstadosDeDocumentosDeVehiculoAsync(vehiculo.Id, cancellationToken);
         EstadoDocumento? peorEstado = estados.Count == 0 ? null : estados.MinBy(SeveridadEstadoDocumento.Rango);
@@ -114,10 +118,11 @@ public class ObtenerVehiculoPorIdQueryHandler(
         var veLaNota = await politicaNotaInterna.PuedeLeerAsync(cancellationToken);
 
         return new VehiculoDetalleDto(
-            vehiculo.Id, vehiculo.EmpresaId, vehiculo.SubcontrataId, empleadorNombre, vehiculo.Nombre, vehiculo.Modelo,
+            vehiculo.Id, vehiculo.EmpresaId, vehiculo.SubcontrataId, empleadorNombre ?? "Empresa eliminada", vehiculo.Nombre, vehiculo.Modelo,
             vehiculo.NumeroPlaca, vehiculo.Version, CumplimientoDocumental.Evaluar(estados), peorEstado,
             Notas: veLaNota ? vehiculo.Notas : null, NotaInternaVisible: veLaNota)
         {
+            EmpleadorEliminado = empleadorNombre is null,
             Tipo = vehiculo.Tipo,
             Titularidad = vehiculo.Titularidad,
             RevisionGrua = vehiculo.RevisionGrua,

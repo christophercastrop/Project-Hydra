@@ -1,7 +1,9 @@
+using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Retencion;
+using CaeManager.Domain.Trabajadores;
 using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Retencion;
@@ -14,20 +16,29 @@ public sealed record CandidatoPurgaDocumento(Guid DocumentoId, int Anios);
 /// <list type="bullet">
 /// <item>plazo efectivo = el del tipo de documento ?? el del Tenant propietario;</item>
 /// <item>inicio = <see cref="CriterioInicioRetencion.EventoMasTemprano"/> entre el evento propio del Documento
-/// (<see cref="CalculadoraRetencionDocumento.EventoDelDocumento"/>: vencimiento ?? emisión) y su sustitución
-/// (<see cref="Documento.SustituidoEnUtc"/>, por su día de negocio en Europe/Madrid, <see cref="DiaDeNegocio"/>);</item>
+/// (<see cref="CalculadoraRetencionDocumento.EventoDelDocumento"/>: vencimiento ?? emisión), su sustitución
+/// (<see cref="Documento.SustituidoEnUtc"/>, por su día de negocio en Europe/Madrid, <see cref="DiaDeNegocio"/>) y, en
+/// un Documento de Trabajador, el cese. Hay cese cuando el Trabajador consta de baja en su Empresa
+/// (<see cref="Trabajador.FechaBajaEmpresa"/>), está en la papelera o ya se anonimizó, y no le queda ninguna Asignación
+/// activa; cuenta desde la más tardía entre la baja en la Empresa, el envío a la papelera, la última
+/// <see cref="Asignacion.FechaBaja"/>, el fin de la última Visita no cancelada en la que sigue incluido
+/// (<see cref="FinDeVisitaDeTrabajador"/>), también si es futura, y la emisión del Documento, que puede ser posterior al
+/// cese. La anonimización acredita el cese, pero no aporta fecha; la Visita solo aporta fecha, y por sí sola no es un
+/// cese. Terminar todas las Asignaciones no basta: puede seguir contratado y volver a otra obra;</item>
 /// <item>purgable si inicio ≤ hoy − plazo.</item>
 /// </list>
 /// Como el plazo solo puede valer de 1 a 5 años (<see cref="PlazoRetencionDocumentos"/>), cada valor lleva su corte
 /// precalculado y la consulta elige el suyo: no hay aritmética de fechas sobre columnas que dependa del traductor, y
 /// un plazo fuera de rango que se colara en la base no casa con ninguna rama y no purga nada (falla cerrado).
-/// <c>CriterioPurgaDocumentosTests</c> comprueba que coincide con <see cref="CalculadoraRetencionDocumento.PuedePurgarse"/>.
+/// <c>CriterioPurgaDocumentosTests</c> comprueba que coincide con <see cref="CalculadoraRetencionDocumento.PuedePurgarse"/>
+/// cuando el cese es posterior a la emisión. Qué cuenta como cese, y que un Documento emitido después cuente desde su
+/// emisión, se decide aquí: la calculadora recibe la fecha ya resuelta.
 /// <para>
 /// Lo usan la detección, para proponer, y la ejecución, sobre la lista propuesta (R4): lo que la detección no propuso
-/// no se purga, y lo propuesto que hoy ya no cumple el plazo (vigencia corregida, plazo alargado) se conserva.
+/// no se purga, y lo propuesto que hoy ya no cumple el plazo (vigencia corregida, plazo alargado, reingreso) se conserva.
 /// </para>
 /// <para>
-/// No acota por Tenant propietario ni por anonimizado: lo hace quien llama, sobre las dos fuentes que pasa.
+/// No acota por Tenant propietario ni por anonimizado: lo hace quien llama, sobre las cinco fuentes que pasa.
 /// </para>
 /// </summary>
 public static class CriterioPurgaDocumentos
@@ -41,16 +52,20 @@ public static class CriterioPurgaDocumentos
             .FirstOrDefaultAsync(cancellationToken) ?? PlazoRetencionDocumentos.PorDefecto;
 
     public static IQueryable<CandidatoPurgaDocumento> Candidatos(
-        IQueryable<Documento> documentos, IQueryable<TipoDocumento> tipos, int aniosTenant, DateOnly hoy) =>
-        Cumplidos(documentos, tipos, aniosTenant, hoy).Select(x => new CandidatoPurgaDocumento(x.Documento.Id, x.Anios));
+        IQueryable<Documento> documentos, IQueryable<TipoDocumento> tipos, IQueryable<Trabajador> trabajadores,
+        IQueryable<Asignacion> asignaciones, IQueryable<FinDeVisitaDeTrabajador> finesDeVisita, int aniosTenant, DateOnly hoy) =>
+        Cumplidos(documentos, tipos, trabajadores, asignaciones, finesDeVisita, aniosTenant, hoy)
+            .Select(x => new CandidatoPurgaDocumento(x.Documento.Id, x.Anios));
 
     /// <summary>Los mismos Documentos que <see cref="Candidatos"/>, como entidades, para componer en la ejecución.</summary>
     public static IQueryable<Documento> Purgables(
-        IQueryable<Documento> documentos, IQueryable<TipoDocumento> tipos, int aniosTenant, DateOnly hoy) =>
-        Cumplidos(documentos, tipos, aniosTenant, hoy).Select(x => x.Documento);
+        IQueryable<Documento> documentos, IQueryable<TipoDocumento> tipos, IQueryable<Trabajador> trabajadores,
+        IQueryable<Asignacion> asignaciones, IQueryable<FinDeVisitaDeTrabajador> finesDeVisita, int aniosTenant, DateOnly hoy) =>
+        Cumplidos(documentos, tipos, trabajadores, asignaciones, finesDeVisita, aniosTenant, hoy).Select(x => x.Documento);
 
     private static IQueryable<Fila> Cumplidos(
-        IQueryable<Documento> documentos, IQueryable<TipoDocumento> tipos, int aniosTenant, DateOnly hoy)
+        IQueryable<Documento> documentos, IQueryable<TipoDocumento> tipos, IQueryable<Trabajador> trabajadores,
+        IQueryable<Asignacion> asignaciones, IQueryable<FinDeVisitaDeTrabajador> finesDeVisita, int aniosTenant, DateOnly hoy)
     {
         var (c1, s1) = Corte(hoy, 1);
         var (c2, s2) = Corte(hoy, 2);
@@ -59,19 +74,26 @@ public static class CriterioPurgaDocumentos
         var (c5, s5) = Corte(hoy, 5);
 
         return documentos
-            .Join(tipos, d => d.TipoDocumentoId, t => t.Id, (d, t) => new Fila
+            .Join(tipos, d => d.TipoDocumentoId, t => t.Id, (d, t) => new { Documento = d, Anios = t.AniosRetencionDocumentos ?? aniosTenant })
+            .Where(x => x.Anios >= 1 && x.Anios <= 5)
+            .Select(x => new Fila
             {
-                Documento = d,
-                Evento = d.FechaVencimiento ?? d.FechaEmision,
-                Sustitucion = d.SustituidoEnUtc,
-                Anios = t.AniosRetencionDocumentos ?? aniosTenant,
+                Documento = x.Documento,
+                Evento = x.Documento.FechaVencimiento ?? x.Documento.FechaEmision,
+                Sustitucion = x.Documento.SustituidoEnUtc,
+                Anios = x.Anios,
+                Corte = x.Anios == 1 ? c1 : x.Anios == 2 ? c2 : x.Anios == 3 ? c3 : x.Anios == 4 ? c4 : c5,
+                CorteUtc = x.Anios == 1 ? s1 : x.Anios == 2 ? s2 : x.Anios == 3 ? s3 : x.Anios == 4 ? s4 : s5,
             })
-            .Where(x =>
-                (x.Anios == 1 && (x.Evento <= c1 || x.Sustitucion < s1)) ||
-                (x.Anios == 2 && (x.Evento <= c2 || x.Sustitucion < s2)) ||
-                (x.Anios == 3 && (x.Evento <= c3 || x.Sustitucion < s3)) ||
-                (x.Anios == 4 && (x.Evento <= c4 || x.Sustitucion < s4)) ||
-                (x.Anios == 5 && (x.Evento <= c5 || x.Sustitucion < s5)));
+            .Where(x => x.Evento <= x.Corte || x.Sustitucion < x.CorteUtc ||
+                // Cesado, y ni sus fechas ni la emisión del Documento posteriores al corte: cuenta la más tardía.
+                (x.Documento.FechaEmision <= x.Corte && trabajadores.Any(t => t.Id == x.Documento.TrabajadorId
+                        && (t.FechaBajaEmpresa != null || t.EliminadoEnUtc != null || t.AnonimizadoEnUtc != null)
+                        && (t.FechaBajaEmpresa == null || t.FechaBajaEmpresa <= x.Corte)
+                        && (t.EliminadoEnUtc == null || t.EliminadoEnUtc < x.CorteUtc))
+                    && !asignaciones.Any(a => a.TrabajadorId == x.Documento.TrabajadorId
+                        && (a.FechaBaja == null || a.FechaBaja > x.Corte))
+                    && !finesDeVisita.Any(f => f.TrabajadorId == x.Documento.TrabajadorId && f.FechaFin > x.Corte)));
     }
 
     /// <summary>
@@ -82,7 +104,7 @@ public static class CriterioPurgaDocumentos
     private static (DateOnly Corte, DateTime SustituidoAntesDeUtc) Corte(DateOnly hoy, int anios)
     {
         var corte = hoy.AddYears(-anios);
-        return (corte, DiaDeNegocio.InicioEnUtc(corte.AddDays(1)));
+        return (corte, CriterioPurgaTrabajadores.FinDelDiaEnUtc(corte));
     }
 
     private sealed class Fila
@@ -92,5 +114,9 @@ public static class CriterioPurgaDocumentos
         /// <summary>Cuándo se sustituyó el Documento (<see cref="Documento.SustituidoEnUtc"/>), o null.</summary>
         public required DateTime? Sustitucion { get; init; }
         public required int Anios { get; init; }
+        /// <summary>El corte de <see cref="Anios"/> como fecha, para lo que se guarda por día.</summary>
+        public required DateOnly Corte { get; init; }
+        /// <summary>El mismo corte como instante, para lo que se guarda en UTC.</summary>
+        public required DateTime CorteUtc { get; init; }
     }
 }

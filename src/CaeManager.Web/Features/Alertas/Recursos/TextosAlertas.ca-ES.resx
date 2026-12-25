@@ -13,7 +13,7 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="TituloPagina" xml:space="preserve">
-    <value>Alertas</value>
+    <value>Alertes</value>
   </data>
   <data name="Kicker" xml:space="preserve">
     <value>Reclamació</value>
@@ -55,13 +55,13 @@
     <value>Última reclamació: {0}.</value>
   </data>
   <data name="HaceTiempoHoy" xml:space="preserve">
-    <value>hoy</value>
+    <value>avui</value>
   </data>
   <data name="HaceTiempoDiasUno" xml:space="preserve">
-    <value>hace {0} día</value>
+    <value>fa {0} dia</value>
   </data>
   <data name="HaceTiempoDiasVarios" xml:space="preserve">
-    <value>hace {0} días</value>
+    <value>fa {0} dies</value>
   </data>
   <data name="EnlaceVerEnComunicaciones" xml:space="preserve">
     <value>Veure a Comunicacions</value>
@@ -82,25 +82,25 @@
     <value>Treballador / Empresa</value>
   </data>
   <data name="ColumnaDocumento" xml:space="preserve">
-    <value>Documento</value>
+    <value>Document</value>
   </data>
   <data name="ColumnaVencimiento" xml:space="preserve">
     <value>Venciment</value>
   </data>
   <data name="ColumnaEstado" xml:space="preserve">
-    <value>Estado</value>
+    <value>Estat</value>
   </data>
   <data name="ColumnaTipoDocumento" xml:space="preserve">
     <value>Tipus de document</value>
   </data>
   <data name="ColumnaSeveridad" xml:space="preserve">
-    <value>Severidad</value>
+    <value>Severitat</value>
   </data>
   <data name="ColumnaCentro" xml:space="preserve">
-    <value>Centro</value>
+    <value>Centre</value>
   </data>
   <data name="ColumnaArchivo" xml:space="preserve">
-    <value>Archivo</value>
+    <value>Arxiu</value>
   </data>
   <data name="CasillaIncluirDocumento" xml:space="preserve">
     <value>Incloure {0} a la reclamació</value>
@@ -115,16 +115,16 @@
     <value>Enviar reclamació</value>
   </data>
   <data name="FiltroEstadoEtiqueta" xml:space="preserve">
-    <value>Estado</value>
+    <value>Estat</value>
   </data>
   <data name="FiltroEstadoTodos" xml:space="preserve">
-    <value>Todos</value>
+    <value>Tots</value>
   </data>
   <data name="FiltroEstadoFaltante" xml:space="preserve">
     <value>Pendent</value>
   </data>
   <data name="FiltroEstadoVencido" xml:space="preserve">
-    <value>Vencido</value>
+    <value>Vençut</value>
   </data>
   <data name="FiltroEstadoUrgente" xml:space="preserve">
     <value>Per vèncer (urgent)</value>
@@ -133,13 +133,13 @@
     <value>Per vèncer</value>
   </data>
   <data name="AgruparPorEtiqueta" xml:space="preserve">
-    <value>Agrupar por</value>
+    <value>Agrupar per</value>
   </data>
   <data name="AgruparSeveridad" xml:space="preserve">
-    <value>Severidad</value>
+    <value>Severitat</value>
   </data>
   <data name="AgruparMotivo" xml:space="preserve">
-    <value>Motivo</value>
+    <value>Motiu</value>
   </data>
   <data name="ErrorCargaTitulo" xml:space="preserve">
     <value>No s'han pogut carregar les alertes.</value>
@@ -160,10 +160,10 @@
     <value>Tot el que demanen els teus Centres està en regla.</value>
   </data>
   <data name="EnlaceVerPdf" xml:space="preserve">
-    <value>Ver PDF</value>
+    <value>Veure PDF</value>
   </data>
   <data name="SinAdjunto" xml:space="preserve">
-    <value>Sin adjunto</value>
+    <value>Sense adjunt</value>
   </data>
   <data name="BotonGestionar" xml:space="preserve">
     <value>Gestionar</value>

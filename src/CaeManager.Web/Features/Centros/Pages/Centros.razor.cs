@@ -102,6 +102,15 @@ public partial class Centros : CaeManager.Web.Components.PaginaInteractiva
 
     private readonly HashSet<Guid> _seleccionados = [];
 
+    private CaeManager.Web.Components.Seleccion.AccionDeListado? _accionDeSeleccion;
+
+    /// <summary>La acción registrada sobre lo marcado: si la lista se recarga mientras se prepara, no se abre.</summary>
+    private Task AbrirAccionDeSeleccionAsync()
+    {
+        var carga = _cargasIniciadas;
+        return _accionDeSeleccion?.AbrirAsync(_seleccionados, () => !_desechado && carga == _cargasIniciadas) ?? Task.CompletedTask;
+    }
+
     /// <summary>
     /// Los checkboxes de fila solo se pintan con esto activo (§ 0.9) — son
     /// ruido permanente para una acción ocasional.
@@ -745,11 +754,12 @@ public partial class Centros : CaeManager.Web.Components.PaginaInteractiva
     private CaeManager.Web.Features.Documentos.Components.CorreccionIncidenciaDocumental _correccion = default!;
 
     /// <summary>
-    /// Las causas de Empresa no llevan su Empresa en la incidencia: es la del Centro. Las de
-    /// Trabajador llevan su <c>TrabajadorId</c>. Devuelve la Empresa solo cuando la incidencia es suya.
+    /// Una causa de Empresa se atribuye a la Empresa del Centro salvo que nombre otra
+    /// (<see cref="IncidenciaCentroDto.OtraEmpresaId"/>, que hoy solo llevan los vencidos). Las de Trabajador llevan su <c>TrabajadorId</c>.
+    /// Devuelve la Empresa solo cuando la incidencia es de una Empresa.
     /// </summary>
     private static Guid? EmpresaDeIncidencia(CentroListaDto centro, IncidenciaCentroDto incidencia) =>
-        incidencia.Ambito == AmbitoCausa.Empresa ? centro.EmpresaId : null;
+        incidencia.Ambito == AmbitoCausa.Empresa ? incidencia.OtraEmpresaId ?? centro.EmpresaId : null;
 
     private bool EsCorregible(CentroListaDto centro, IncidenciaCentroDto incidencia) =>
         _puedeEscribir && CaeManager.Web.Features.Documentos.Components.CorreccionIncidenciaDocumental.EsCorregible(
@@ -1646,11 +1656,12 @@ public partial class Centros : CaeManager.Web.Components.PaginaInteractiva
     /// <summary>
     /// Incidencias del ambito Empresa de un centro. Se derivan de los recuentos
     /// que la fila ya tiene: el bloque Empresa del acordeon no lanza ninguna
-    /// consulta propia (OD-13, blueprint seccion 3.3).
+    /// consulta propia (OD-13, blueprint seccion 3.3). El bloque lleva el nombre de la Empresa del
+    /// Centro, asi que los documentos de otra Empresa se quedan en la ventana del motivo («1 vencido»).
     /// </summary>
     private static IReadOnlyList<IncidenciaCentroDto> IncidenciasDeEmpresa(CentroListaDto centro) =>
         centro.Recuentos.Vencidas.Concat(centro.Recuentos.Proximas)
-            .Where(i => i.Ambito == AmbitoCausa.Empresa)
+            .Where(i => i.Ambito == AmbitoCausa.Empresa && i.OtraEmpresaId is null)
             .ToList();
 
     /// <summary>

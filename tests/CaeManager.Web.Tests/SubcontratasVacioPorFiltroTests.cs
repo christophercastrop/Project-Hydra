@@ -126,7 +126,7 @@ public class SubcontratasVacioPorFiltroTests : BunitContext
 
         cut.Markup.Should().Contain("Ninguna subcontrata con estos filtros");
         cut.Find(".estado-vacio button").TextContent.Trim().Should().Be("Quitar los filtros");
-        cut.Markup.Should().NotContain("Aún no hay subcontratas",
+        cut.Markup.Should().NotContain("Todavía no hay subcontratas",
             "mandar a crear a quien acaba de buscar termina en una subcontrata duplicada");
     }
 
@@ -150,7 +150,7 @@ public class SubcontratasVacioPorFiltroTests : BunitContext
     {
         var cut = Renderizar();
 
-        cut.Markup.Should().Contain("Aún no hay subcontratas");
+        cut.Markup.Should().Contain("Todavía no hay subcontratas");
         cut.Markup.Should().Contain("Crea la primera para poder dar de alta a sus trabajadores.");
         cut.Markup.Should().NotContain("Ninguna subcontrata con estos filtros");
     }
@@ -178,7 +178,7 @@ public class SubcontratasVacioPorFiltroTests : BunitContext
         cut.Find(".estado-vacio button").Click();
 
         cut.Markup.Should().NotContain("Ninguna subcontrata con estos filtros");
-        cut.Markup.Should().Contain("Aún no hay subcontratas");
+        cut.Markup.Should().Contain("Todavía no hay subcontratas");
     }
 
     [Fact]
@@ -187,12 +187,12 @@ public class SubcontratasVacioPorFiltroTests : BunitContext
         var cut = Renderizar(busqueda: "Nervión", Subcontrata("Aislamientos Nervión S.L."));
 
         cut.Markup.Should().NotContain("Ninguna subcontrata con estos filtros");
-        cut.Markup.Should().NotContain("Aún no hay subcontratas");
+        cut.Markup.Should().NotContain("Todavía no hay subcontratas");
         cut.Markup.Should().Contain("Aislamientos Nervión S.L.");
     }
 
     // P0-9a (FS-03 a FS-06): con alcance cero —sin ninguna Asignación de Cartera
-    // vigente en este Tenant— el vacío no es «Aún no hay subcontratas»: la pantalla dice que
+    // vigente en este Tenant— el vacío no es «Todavía no hay subcontratas»: la pantalla dice que
     // falta la Asignación de Cartera y a quién pedirla.
     private bool _alcanceCero;
 
@@ -205,7 +205,7 @@ public class SubcontratasVacioPorFiltroTests : BunitContext
 
         cut.Find("[data-estado=sin-asignacion-cartera]").TextContent
             .Should().Contain("No tienes empresas asignadas").And.Contain("Coordinador CAE");
-        cut.Markup.Should().NotContain("Aún no hay subcontratas");
+        cut.Markup.Should().NotContain("Todavía no hay subcontratas");
         cut.Markup.Should().NotContain("+ Nueva subcontrata", "invitar a crear con alcance cero termina en un duplicado");
     }
 
@@ -216,7 +216,7 @@ public class SubcontratasVacioPorFiltroTests : BunitContext
 
         var cut = Renderizar();
 
-        cut.Markup.Should().Contain("Aún no hay subcontratas");
+        cut.Markup.Should().Contain("Todavía no hay subcontratas");
         cut.Markup.Should().Contain("+ Nueva subcontrata");
         cut.FindAll("[data-estado=sin-asignacion-cartera]").Should().BeEmpty();
     }

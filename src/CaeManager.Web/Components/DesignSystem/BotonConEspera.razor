@@ -58,6 +58,9 @@
         }
     </div>
     <span class="boton-espera-mensaje" role="status" aria-live="polite">@Mensaje</span>
+    @* El check de «Hecho» se ve dentro del botón, pero un cambio de etiqueta no se anuncia. Región propia, y siempre presente: la del
+       mensaje se oculta vacía en el pie de un panel, y una región que aparece ya con texto puede no leerse. *@
+    <span class="boton-espera-anuncio" aria-live="polite">@(_estado == EstadoEspera.Hecha ? Comunes["EsperaHecho"].Value : null)</span>
 </div>
 
 @code {

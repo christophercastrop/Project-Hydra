@@ -265,11 +265,6 @@
             </ChildContent>
             <Lateral>
                 <Tarjeta Titulo="@Textos["InfoTitulo"]" Compacta="true">
-                    <AccionesHeader>
-                        <SoloConEscritura>
-                            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => RenovarAsync(documento.Id)">@Textos["InfoEditar"]</Boton>
-                        </SoloConEscritura>
-                    </AccionesHeader>
                     <ChildContent>
                         <RejillaDatos>
                             <DatoRejilla Etiqueta="@Textos["InfoTipo"]" Valor="@documento.TipoDocumentoNombre" Ancho="true" />

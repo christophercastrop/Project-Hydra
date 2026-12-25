@@ -28,11 +28,14 @@ namespace CaeManager.Application.Retencion.Commands;
 public record BuscarDatosPurgablesCommand : ICommand<int>;
 
 public class BuscarDatosPurgablesCommandHandler(
-    DeteccionPurgaService deteccion, IOptions<RetencionDatosOptions> opciones)
+    DeteccionPurgaService deteccion, IOptions<RetencionDatosOptions> opciones, ICurrentUserService currentUserService)
     : IRequestHandler<BuscarDatosPurgablesCommand, Result<int>>
 {
     public async Task<Result<int>> Handle(BuscarDatosPurgablesCommand request, CancellationToken cancellationToken)
     {
+        if (!await AutoridadPurgaRetencion.PuedeGestionarAsync(currentUserService))
+            return Result.Fallo<int>(AutoridadPurgaRetencion.SoloAdministrador);
+
         if (!opciones.Value.Activa)
             return Result.Fallo<int>(Error.Crear(
                 "Retencion.Desactivada",
@@ -57,12 +60,16 @@ public record DiagnosticarDatosPurgablesCommand : ICommand<ResultadoDiagnosticoP
 
 public record ResultadoDiagnosticoPurgaDto(int DocumentosPurgables, int TrabajadoresPurgables, int Total);
 
-public class DiagnosticarDatosPurgablesCommandHandler(DeteccionPurgaService deteccion)
+public class DiagnosticarDatosPurgablesCommandHandler(
+    DeteccionPurgaService deteccion, ICurrentUserService currentUserService)
     : IRequestHandler<DiagnosticarDatosPurgablesCommand, Result<ResultadoDiagnosticoPurgaDto>>
 {
     public async Task<Result<ResultadoDiagnosticoPurgaDto>> Handle(
         DiagnosticarDatosPurgablesCommand request, CancellationToken cancellationToken)
     {
+        if (!await AutoridadPurgaRetencion.PuedeGestionarAsync(currentUserService))
+            return Result.Fallo<ResultadoDiagnosticoPurgaDto>(AutoridadPurgaRetencion.SoloAdministrador);
+
         var resultado = await deteccion.DiagnosticarAsync(DiaDeNegocio.Hoy(), cancellationToken);
 
         return Result.Exito(new ResultadoDiagnosticoPurgaDto(
@@ -74,11 +81,15 @@ public class DiagnosticarDatosPurgablesCommandHandler(DeteccionPurgaService dete
 [AreaDelEncargo("Retencion")]
 public record MarcarTenantAvisadoCommand(Guid SolicitudId) : ICommand;
 
-public class MarcarTenantAvisadoCommandHandler(ISolicitudPurgaRepository repositorio, IUnitOfWork unitOfWork)
+public class MarcarTenantAvisadoCommandHandler(
+    ISolicitudPurgaRepository repositorio, ICurrentUserService currentUserService, IUnitOfWork unitOfWork)
     : IRequestHandler<MarcarTenantAvisadoCommand, Result>
 {
     public async Task<Result> Handle(MarcarTenantAvisadoCommand request, CancellationToken cancellationToken)
     {
+        if (!await AutoridadPurgaRetencion.PuedeGestionarAsync(currentUserService))
+            return Result.Fallo(AutoridadPurgaRetencion.SoloAdministrador);
+
         var solicitud = await repositorio.ObtenerPorIdAsync(request.SolicitudId, cancellationToken);
         if (solicitud is null)
             return Result.Fallo(Error.Crear("SolicitudPurga.NoEncontrada", "No encontramos esa solicitud."));
@@ -92,7 +103,8 @@ public class MarcarTenantAvisadoCommandHandler(ISolicitudPurgaRepository reposit
 
 /// <summary>
 /// Autoriza la destrucción y fija cuándo puede ejecutarse. Es el único camino
-/// hacia la ejecución.
+/// hacia la ejecución. Exige que la política de hoy admita la propuesta
+/// (<see cref="PoliticaPurgaVigente"/>), aunque ya existiera.
 /// </summary>
 [AreaDelEncargo("Retencion")]
 public record ProgramarPurgaCommand(Guid SolicitudId, DateOnly FechaEjecucion) : ICommand;
@@ -106,14 +118,22 @@ public class ProgramarPurgaCommandValidator : AbstractValidator<ProgramarPurgaCo
 }
 
 public class ProgramarPurgaCommandHandler(
-    ISolicitudPurgaRepository repositorio, ICurrentUserService currentUserService, IUnitOfWork unitOfWork)
+    ISolicitudPurgaRepository repositorio, IOptions<RetencionDatosOptions> opciones,
+    ICurrentUserService currentUserService, IUnitOfWork unitOfWork)
     : IRequestHandler<ProgramarPurgaCommand, Result>
 {
     public async Task<Result> Handle(ProgramarPurgaCommand request, CancellationToken cancellationToken)
     {
+        if (!await AutoridadPurgaRetencion.PuedeGestionarAsync(currentUserService))
+            return Result.Fallo(AutoridadPurgaRetencion.SoloAdministrador);
+
         var solicitud = await repositorio.ObtenerPorIdAsync(request.SolicitudId, cancellationToken);
         if (solicitud is null)
             return Result.Fallo(Error.Crear("SolicitudPurga.NoEncontrada", "No encontramos esa solicitud."));
+
+        var hoy = DiaDeNegocio.Hoy();
+        if (PoliticaPurgaVigente.Impedimento(opciones.Value, solicitud, hoy) is { } impedimento)
+            return Result.Fallo(impedimento);
 
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
         if (usuarioId is null)
@@ -123,7 +143,7 @@ public class ProgramarPurgaCommandHandler(
         {
             // La atribución no es un adorno: destruir datos personales tiene
             // que quedar imputado a una persona concreta.
-            solicitud.Programar(request.FechaEjecucion, usuarioId.Value, DiaDeNegocio.Hoy());
+            solicitud.Programar(request.FechaEjecucion, usuarioId.Value, hoy);
         }
         catch (ArgumentException ex)
         {
@@ -154,11 +174,15 @@ public class CancelarPurgaCommandValidator : AbstractValidator<CancelarPurgaComm
     }
 }
 
-public class CancelarPurgaCommandHandler(ISolicitudPurgaRepository repositorio, IUnitOfWork unitOfWork)
+public class CancelarPurgaCommandHandler(
+    ISolicitudPurgaRepository repositorio, ICurrentUserService currentUserService, IUnitOfWork unitOfWork)
     : IRequestHandler<CancelarPurgaCommand, Result>
 {
     public async Task<Result> Handle(CancelarPurgaCommand request, CancellationToken cancellationToken)
     {
+        if (!await AutoridadPurgaRetencion.PuedeGestionarAsync(currentUserService))
+            return Result.Fallo(AutoridadPurgaRetencion.SoloAdministrador);
+
         var solicitud = await repositorio.ObtenerPorIdAsync(request.SolicitudId, cancellationToken);
         if (solicitud is null)
             return Result.Fallo(Error.Crear("SolicitudPurga.NoEncontrada", "No encontramos esa solicitud."));
@@ -180,16 +204,21 @@ public class CancelarPurgaCommandHandler(ISolicitudPurgaRepository repositorio, 
 /// <summary>
 /// Ejecuta una purga cuya fecha ya llegó. Sigue siendo una acción explícita
 /// aunque esté autorizada: es irreversible, y que la fecha llegue no es razón
-/// para que ocurra sin que nadie mire.
+/// para que ocurra sin que nadie mire. <see cref="EjecucionPurgaService"/> vuelve a
+/// comprobar la política (<see cref="PoliticaPurgaVigente"/>), aunque la propuesta
+/// ya estuviera autorizada.
 /// </summary>
 [AreaDelEncargo("Retencion")]
 public record EjecutarPurgaCommand(Guid SolicitudId) : ICommand<int>;
 
-public class EjecutarPurgaCommandHandler(EjecucionPurgaService ejecucion)
+public class EjecutarPurgaCommandHandler(EjecucionPurgaService ejecucion, ICurrentUserService currentUserService)
     : IRequestHandler<EjecutarPurgaCommand, Result<int>>
 {
     public async Task<Result<int>> Handle(EjecutarPurgaCommand request, CancellationToken cancellationToken)
     {
+        if (!await AutoridadPurgaRetencion.PuedeGestionarAsync(currentUserService))
+            return Result.Fallo<int>(AutoridadPurgaRetencion.SoloAdministrador);
+
         try
         {
             var afectados = await ejecucion.EjecutarAsync(

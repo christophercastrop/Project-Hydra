@@ -334,6 +334,52 @@ public class ConsumidoresDelLectorInboundAcotadosTests
             "construir el adaptador concreto esquivaría el puerto reservado al handler");
     }
 
+    /// <summary>
+    /// La escritura de Trabajadores del Tenant TEC por el Tenant TCE. La base comprueba el contrato, la autorización de lectura
+    /// y la relación con el Trabajador; la capacidad <c>GestionarInbound</c>, el interruptor, el lado de gestión, la
+    /// impersonación y el ámbito de cada contrato los comprueba <c>AutoridadEscrituraTrabajadorContratista</c>, de la que
+    /// derivan los dos handlers. Otro consumidor escribiría fuera de cartera o con la escritura apagada.
+    /// </summary>
+    [Fact]
+    public void Solo_el_alta_y_la_correccion_piden_la_escritura_de_Trabajadores_del_Tenant_TEC()
+    {
+        NombranEnIl(typeof(CaeManager.Application.Inbound.TrabajadoresContratistas.Commands.IEscritorTrabajadoresContratistas))
+            .Select(Exterior).Distinct().Should().BeEquivalentTo(
+            [
+                typeof(CaeManager.Application.Inbound.TrabajadoresContratistas.Commands.AutoridadEscrituraTrabajadorContratista),
+                typeof(CaeManager.Application.Inbound.TrabajadoresContratistas.Commands.DarDeAltaTrabajadorContratistaCommandHandler),
+                typeof(CaeManager.Application.Inbound.TrabajadoresContratistas.Commands.CorregirTrabajadorContratistaCommandHandler),
+                typeof(CaeManager.Infrastructure.Inbound.Autorizacion.EscritorTrabajadoresContratistasEnBase),
+                typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
+            ],
+            "otro consumidor escribiría Trabajadores del Tenant TEC sin la capacidad, el interruptor ni la cartera");
+        ConstruyeSoloElRegistro(typeof(CaeManager.Infrastructure.Inbound.Autorizacion.EscritorTrabajadoresContratistasEnBase));
+    }
+
+    /// <summary>
+    /// La lectura ampliada da el DNI de los Trabajadores por confirmar (Chris, 2026-12-24, R2) y solo con el interruptor
+    /// encendido: la capacidad, el lado de gestión, la cartera, el Centro y el interruptor los comprueba el único handler que la
+    /// pide.
+    /// </summary>
+    [Fact]
+    public void Solo_el_listado_de_Trabajadores_pide_la_lectura_que_da_el_DNI_de_los_pendientes()
+    {
+        NombranEnIl(typeof(CaeManager.Application.Inbound.TrabajadoresContratistas.Queries.ObtenerTrabajadoresContratistas.ILectorTrabajadoresContratistas))
+            .Select(Exterior).Distinct().Should().BeEquivalentTo(
+            [
+                typeof(CaeManager.Application.Inbound.TrabajadoresContratistas.Queries.ObtenerTrabajadoresContratistas.ObtenerTrabajadoresContratistasQueryHandler),
+                typeof(CaeManager.Infrastructure.Inbound.Autorizacion.LectorTrabajadoresContratistasEnBase),
+                typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
+            ],
+            "otro consumidor leería el DNI de Trabajadores por confirmar sin la cartera o con la escritura apagada");
+        ConstruyeSoloElRegistro(typeof(CaeManager.Infrastructure.Inbound.Autorizacion.LectorTrabajadoresContratistasEnBase));
+    }
+
+    private static void ConstruyeSoloElRegistro(Type adaptador) =>
+        NombranEnIl(adaptador).Select(Exterior).Where(t => t != adaptador).Distinct().Should().BeEquivalentTo(
+            [typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions)],
+            "construir el adaptador concreto esquivaría el puerto reservado");
+
     /// <summary>P-4: nada de lo que lee el Tenant TEC lleva la identidad de un Gestor CAE ni de ningún usuario.</summary>
     [Fact]
     public void Los_DTO_de_la_lectura_inversa_no_llevan_identidad_de_persona_del_Tenant_TCE()

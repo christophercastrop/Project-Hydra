@@ -22,7 +22,7 @@
     <value>Documentació</value>
   </data>
   <data name="EtiquetaNombre" xml:space="preserve">
-    <value>Nombre</value>
+    <value>Nom</value>
   </data>
   <data name="EtiquetaApellidos" xml:space="preserve">
     <value>Apellidos</value>
@@ -52,7 +52,7 @@
     <value>Cancelar</value>
   </data>
   <data name="BotonGuardar" xml:space="preserve">
-    <value>Guardar</value>
+    <value>Desar</value>
   </data>
   <data name="ErrorCargaDetalle" xml:space="preserve">
     <value>Torna-ho a provar d'aquí a uns segons.</value>
@@ -67,7 +67,7 @@
     <value>+ Nou treballador</value>
   </data>
   <data name="OpcionTodas" xml:space="preserve">
-    <value>Todas</value>
+    <value>Totes</value>
   </data>
   <data name="AriaQuitarFiltroBusqueda" xml:space="preserve">
     <value>Treure el filtre de cerca</value>
@@ -298,7 +298,7 @@
     <value>Vigencia</value>
   </data>
   <data name="ColumnaDesde" xml:space="preserve">
-    <value>Desde</value>
+    <value>Des de</value>
   </data>
   <data name="GestionPendienteSub" xml:space="preserve">
     <value>{0} · creada {1}</value>
@@ -352,7 +352,7 @@
     <value>Reclamar</value>
   </data>
   <data name="TituloDetalleSinNombre" xml:space="preserve">
-    <value>Trabajador</value>
+    <value>Treballador</value>
   </data>
   <data name="AnilloCumplimiento" xml:space="preserve">
     <value>{0}% de compliment — documents al dia / exigits entre tots els centres d'aquest treballador</value>
@@ -391,10 +391,10 @@
     <value>Documentació exigida a {0}</value>
   </data>
   <data name="AccionSubir" xml:space="preserve">
-    <value>Subir</value>
+    <value>Pujar</value>
   </data>
   <data name="AccionVer" xml:space="preserve">
-    <value>Ver</value>
+    <value>Veure</value>
   </data>
   <data name="AccionRenovar" xml:space="preserve">
     <value>Renovar</value>
@@ -846,7 +846,7 @@
   <data name="DelegacionEmpresaEtiqueta" xml:space="preserve"><value>Delegació</value></data>
   <data name="DelegacionEmpresaSinElegir" xml:space="preserve"><value>Sense delegació</value></data>
   <data name="CatalogoNoCargo" xml:space="preserve"><value>No s'ha pogut carregar el catàleg de l'empresa.</value></data>
-  <data name="OficioErrorCrear" xml:space="preserve"><value>No s'ha pogut crear l'ofici.</value></data>
+  <data name="OficioErrorCrear" xml:space="preserve"><value>No s'ha pogut crear l'ofici. Torna-ho a provar.</value></data>
   <data name="OficioPuestoActual" xml:space="preserve"><value>Lloc actual: {0}. Tria un ofici per substituir-lo.</value></data>
   <data name="PasoAltaBasico" xml:space="preserve">
     <value>Allò bàsic</value>

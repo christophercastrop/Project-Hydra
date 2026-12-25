@@ -83,7 +83,7 @@
                 }
                 else
                 {
-                    <span>@_detalle.EmpleadorNombre</span>
+                    <span>@NombreEmpleador</span>
                 }
             </Datos>
             <Acciones>
@@ -270,7 +270,7 @@
                                 <DatoRejilla Etiqueta="@Textos["EtiquetaMatricula"]" Valor="@_detalle.NumeroPlaca" />
                                 <DatoRejilla Etiqueta="@Textos["EtiquetaModelo"]" Valor="@_detalle.Modelo" />
                                 <DatoRejilla Etiqueta="@Textos["FichaAlta"]" Valor="—" />
-                                <DatoRejilla Etiqueta="@Textos["EtiquetaEmpleador"]" Valor="@_detalle.EmpleadorNombre" Ancho="true" />
+                                <DatoRejilla Etiqueta="@Textos["EtiquetaEmpleador"]" Valor="@NombreEmpleador" Ancho="true" />
                             </RejillaDatos>
                             <p class="vehiculo360-nota">@Textos["FichaNotaEmpleador"]</p>
                         </ChildContent>
@@ -359,12 +359,12 @@
     {
         <Tarjeta Titulo="@Textos["EtiquetaEmpleador"]">
             <ListaRelaciones Etiqueta="@Textos["EtiquetaEmpleador"]">
-                <FilaRelacion Nombre="@_detalle!.EmpleadorNombre" Href="@RutaEmpleador" NombreIcono="empresas">
+                <FilaRelacion Nombre="@NombreEmpleador" Href="@RutaEmpleador" NombreIcono="empresas">
                     <Detalle>@Textos["EtiquetaEmpresa"]</Detalle>
                     <Derecha>
                         @if (RutaEmpleador is { } rutaEmpleadorCaja)
                         {
-                            <Boton360 Nombre="@_detalle.EmpleadorNombre" Href="@rutaEmpleadorCaja" />
+                            <Boton360 Nombre="@NombreEmpleador" Href="@rutaEmpleadorCaja" />
                         }
                     </Derecha>
                 </FilaRelacion>

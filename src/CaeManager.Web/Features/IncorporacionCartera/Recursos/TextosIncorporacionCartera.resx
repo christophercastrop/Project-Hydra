@@ -169,7 +169,7 @@
     <value>Las solicitudes de incorporación a cartera son de los Gestores CAE y los Coordinadores CAE de tu organización.</value>
   </data>
   <data name="ErrorGenerico" xml:space="preserve">
-    <value>No se pudo completar la acción.</value>
+    <value>No se pudo completar la acción. Vuelve a intentarlo.</value>
   </data>
   <data name="ErrorSinPermiso" xml:space="preserve">
     <value>Tu rol no permite esta acción.</value>

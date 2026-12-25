@@ -372,8 +372,7 @@
         }
         catch (Exception ex) when (ExcepcionDeCircuitoDesconectado.Es(ex))
         {
-            Logger.LogWarning(ex, "CampanaAvisos descartó una excepción de desconexión de circuito: {TipoExcepcion} — {Mensaje}",
-                ex.GetType().Name, ex.Message);
+            Logger.LogWarning("CampanaAvisos descartó una excepción de desconexión de circuito: {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -417,7 +416,7 @@
                 catch (Exception ex) when (EsFalloDeCarga(ex)
                     || (ex is OperationCanceledException && !token.IsCancellationRequested))
                 {
-                    Logger.LogWarning(ex, "Falló un ciclo de refresco de CampanaAvisos.");
+                    Logger.LogWarning("Falló un ciclo de refresco de CampanaAvisos. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
                 }
             }
         }
@@ -431,8 +430,7 @@
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "CampanaAvisos detuvo su refresco periódico: {TipoExcepcion} — {Mensaje}",
-                ex.GetType().Name, ex.Message);
+            Logger.LogWarning("CampanaAvisos detuvo su refresco periódico: {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -449,7 +447,7 @@
         }
         catch (Exception ex) when (EsFalloDeCarga(ex))
         {
-            Logger.LogWarning(ex, "Falló la carga periódica de avisos de CampanaAvisos.");
+            Logger.LogWarning("Falló la carga periódica de avisos de CampanaAvisos. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
 
         if (_cancelacion.IsCancellationRequested) return;

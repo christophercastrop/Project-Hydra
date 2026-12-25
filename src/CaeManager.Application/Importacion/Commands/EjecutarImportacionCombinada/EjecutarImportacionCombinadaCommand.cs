@@ -20,7 +20,8 @@ namespace CaeManager.Application.Importacion.Commands.EjecutarImportacionCombina
 /// decide qué pasa con una fila que coincide con un registro que ya
 /// existía: <c>true</c> sobrescribe sus campos con los del archivo (y, para
 /// Empresa↔Cliente, reemplaza la lista de asociaciones exactamente como
-/// venga en el archivo); <c>false</c> (por defecto, el modo seguro) solo
+/// venga en el archivo, salvo que este cite para la Empresa algún Cliente
+/// que no se asocia: entonces no cierra ninguna); <c>false</c> (por defecto, el modo seguro) solo
 /// rellena lo que esté vacío en el registro existente y solo AÑADE
 /// asociaciones nuevas, nunca quita ni sobrescribe un dato ya presente.
 ///
@@ -251,7 +252,16 @@ public class EjecutarImportacionCombinadaCommandHandler(
                     }
                     // El CIF es la clave con la que se encontró la Empresa, así que se reescribe el suyo: la importación
                     // nunca cambia un CIF (DECISION_LOG 2026-12-05, IUsoCifEmpresaContratista).
-                    existente.ActualizarComoCliente(fila.RazonSocial, existente.Cif!, fila.EsCritico, existente.Notas);
+                    try
+                    {
+                        existente.ActualizarComoCliente(fila.RazonSocial, existente.Cif!, fila.EsCritico, existente.Notas);
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        // El Cliente queda como estaba y el nombre del archivo no se registra: no llegó a ser el suyo.
+                        omitidosEnEscritura.Add(new ItemImportacionDto("Clientes", fila.Fila, fila.RazonSocial, ex.Message));
+                        continue;
+                    }
                     razonesSocialesEscritas.Add(existente.RazonSocial);
                     clientesActualizados++;
                 }
@@ -270,7 +280,15 @@ public class EjecutarImportacionCombinadaCommandHandler(
                     // nacían invisibles para `asociacionesActuales`, que filtra
                     // por EsCritico != null: ninguna importación posterior
                     // podía volver a cerrarlas.
-                    existente.ActualizarComoCliente(existente.RazonSocial, existente.Cif!, fila.EsCritico, existente.Notas);
+                    try
+                    {
+                        existente.ActualizarComoCliente(existente.RazonSocial, existente.Cif!, fila.EsCritico, existente.Notas);
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        omitidosEnEscritura.Add(new ItemImportacionDto("Clientes", fila.Fila, fila.RazonSocial, ex.Message));
+                        continue;
+                    }
                     clientesActualizados++;
                 }
 
@@ -468,7 +486,17 @@ public class EjecutarImportacionCombinadaCommandHandler(
             // coherente esta lista en memoria — y el propio repositorio
             // comprueba también su ChangeTracker, doble red para el mismo
             // índice único parcial.
-            if (reemplazar)
+            // Solo hay bajas por ausencia si la fila se leyó entera: con un Cliente citado que el análisis descartó, lo que
+            // falta puede ser justo ese nombre. El aviso va siempre que se quiso reemplazar, sin mirar si había alguna
+            // Relación que cerrar ni por qué se descartó el nombre: una oculta o uno de fuera del ámbito se delatarían.
+            var descartados = fila.ClientesDescartados ?? [];
+            var cierraPorAusencia = reemplazar && descartados.Count == 0;
+            if (reemplazar && !esNueva && !cierraPorAusencia)
+                advertenciasEnEscritura.Add(new ItemImportacionDto("Empresas", fila.Fila, fila.RazonSocial,
+                    "No se cerró ninguna asociación de esta Empresa: el archivo cita para ella Clientes que no se han asociado " +
+                    $"({string.Join("; ", descartados)}). Revisa esos nombres, pon en una sola celda todos los Clientes de la Empresa y vuelve a importar para cerrar las que falten."));
+
+            if (cierraPorAusencia)
             {
                 // Una Relación con un Cliente empresarial fuera del ámbito ni se cierra ni delata su existencia: se deja intacta.
                 foreach (var ec in asociacionesDeLaEmpresa)
@@ -491,7 +519,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
 
             // El contador solo mira las Relaciones que el acto ve: una oculta (Cliente empresarial fuera del ámbito) lo delataría.
             var relacionesVisibles = asociacionesDeLaEmpresa.Count(ec => { var (_, idCliente) = ec; return ambito.Cliente(idCliente); });
-            if (!esNueva && (nuevasAsociaciones > 0 || (reemplazar && relacionesVisibles != clienteIdsDeseados.Count)))
+            if (!esNueva && (nuevasAsociaciones > 0 || (cierraPorAusencia && relacionesVisibles != clienteIdsDeseados.Count)))
                 empresasActualizadas++;
         }
 
@@ -577,8 +605,15 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 if (codigoCentro != existente.CodigoCentro || direccion != existente.Direccion
                     || contacto != existente.Contacto || contratoVigenteHasta != existente.ContratoVigenteHasta)
                 {
-                    existente.Actualizar(existente.Nombre, codigoCentro, direccion, contacto, contratoVigenteHasta);
-                    centrosActualizados++;
+                    try
+                    {
+                        existente.Actualizar(existente.Nombre, codigoCentro, direccion, contacto, contratoVigenteHasta);
+                        centrosActualizados++;
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        omitidosEnEscritura.Add(new ItemImportacionDto("Centros", fila.Fila, fila.Nombre, ex.Message));
+                    }
                 }
 
                 continue;
@@ -679,8 +714,18 @@ public class EjecutarImportacionCombinadaCommandHandler(
 
                 if (fechaNacimiento != existente.FechaNacimiento || email != existente.Email)
                 {
-                    existente.Actualizar(existente.Nombre, existente.Apellidos, fechaNacimiento, email, existente.Observaciones, existente.Alias);
-                    trabajadoresActualizados++;
+                    try
+                    {
+                        // El teléfono y el puesto no están en esta plantilla: se conservan los que tenga.
+                        existente.Actualizar(existente.Nombre, existente.Apellidos, fechaNacimiento, email, existente.Observaciones,
+                            existente.Alias, existente.Telefono, existente.Puesto);
+                        trabajadoresActualizados++;
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        omitidosEnEscritura.Add(new ItemImportacionDto(
+                            "Trabajadores", fila.Fila, $"{fila.Nombre} {fila.Apellidos} ({fila.Dni})", ex.Message));
+                    }
                 }
 
                 continue;

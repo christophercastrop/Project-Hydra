@@ -57,6 +57,8 @@ public class DetectorEstadoMaterializadoTests
         // B-09a2: qué Trabajadores del Tenant TEC puede leer un Tenant TCE por un contrato de acceso. La lee la lectura
         // entre Tenants (app_inbound_documentos_del_contrato), no el cálculo del estado documental.
         "CaeManager.Domain.Inbound.ConsentimientoLectura.AsignacionTrabajadorContratoAcceso",
+        // Qué Trabajadores dio de alta un Tenant TCE en el Tenant TEC: decide quién puede corregir la ficha, no el estado documental.
+        "CaeManager.Domain.Inbound.ConsentimientoLectura.AltaTrabajadorPorTce",
         "CaeManager.Domain.Blindaje42.SolicitudCertificacionTgss",
         "CaeManager.Domain.Comunicaciones.AdjuntoMensaje",
         "CaeManager.Domain.Comunicaciones.Conversacion",

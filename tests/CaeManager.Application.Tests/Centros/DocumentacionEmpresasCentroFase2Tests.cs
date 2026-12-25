@@ -121,6 +121,17 @@ public class DocumentacionEmpresasCentroFase2Tests
         var empresa = (await Leer()).Should().ContainSingle().Which;
         empresa.Documentos.Should().ContainSingle().Which.Estado.Should().Be(EstadoDocumento.EnTolerancia);
     }
+
+    [Fact]
+    public async Task Una_periodicidad_del_Centro_mas_larga_no_retrasa_la_fecha_desde_la_que_cuenta_la_tolerancia()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        _mediador.Filas = _mediador.Filas.Select(r => r with { ToleranciaDias = 10, PeriodicidadEspecialMeses = 24 }).ToList();
+        _documentos.ListaDocumentos.Add(Documento.DeEmpresa(_empresa.Id, _tipo, hoy.AddMonths(-1), VigenciaDocumento.VenceEl(hoy.AddDays(-1))));
+        var documento = (await Leer()).Should().ContainSingle().Which.Documentos.Should().ContainSingle().Subject;
+        documento.Estado.Should().Be(EstadoDocumento.EnTolerancia);
+        documento.EnToleranciaHasta.Should().Be(hoy.AddDays(9));
+    }
     [Fact]
     public async Task La_relacion_de_subcontratacion_conserva_su_ruta_y_su_alcance()
     {

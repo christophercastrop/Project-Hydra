@@ -49,10 +49,14 @@ public class RetencionTests : BunitContext
     {
         public List<object> Enviados { get; } = [];
 
-        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        /// <summary>Si está puesta, las respuestas esperan a que termine: deja una orden en vuelo.</summary>
+        public Task? Retener { get; set; }
+
+        public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             Enviados.Add(request);
-            return Task.FromResult((TResponse)responder(request));
+            if (Retener is { } retener) await retener;
+            return (TResponse)responder(request);
         }
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest
@@ -115,6 +119,7 @@ public class RetencionTests : BunitContext
             EjecutarPurgaCommand c => (alEjecutar ?? (_ => Result.Exito(42)))(c),
             ProgramarPurgaCommand c => (alProgramar ?? (_ => Result.Exito()))(c),
             CancelarPurgaCommand => Result.Exito(),
+            MarcarTenantAvisadoCommand => Result.Exito(),
             _ => throw new NotSupportedException($"Petición no prevista en este test: {peticion.GetType().Name}.")
         });
 
@@ -169,6 +174,25 @@ public class RetencionTests : BunitContext
         await buscar.ClickAsync(new MouseEventArgs());
 
         mediator.Enviados.OfType<BuscarDatosPurgablesCommand>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Dos_clics_en_He_avisado_mandan_una_sola_orden()
+    {
+        var (cut, mediator) = Renderizar(politicaActiva: true, solicitudes: [PendienteDeRevision()]);
+        IElement HeAvisado() => cut.FindAll("button").Single(b => b.TextContent.Contains("He avisado a la organización"));
+        var enVuelo = new TaskCompletionSource();
+        mediator.Retener = enVuelo.Task;
+
+        var primero = HeAvisado().ClickAsync(new MouseEventArgs());
+        HeAvisado().HasAttribute("disabled").Should().BeTrue("la orden está en vuelo");
+        var segundo = HeAvisado().ClickAsync(new MouseEventArgs());
+        await cut.InvokeAsync(enVuelo.SetResult);
+        await primero;
+        await segundo;
+
+        mediator.Enviados.OfType<MarcarTenantAvisadoCommand>().Should().ContainSingle();
+        HeAvisado().HasAttribute("disabled").Should().BeFalse("al terminar se puede volver a usar");
     }
 
     /// <summary>
@@ -404,29 +428,99 @@ public class RetencionTests : BunitContext
     }
 
     /// <summary>
-    /// Una propuesta de Documentos anterior a la lista de propuestos falla cerrada en el servicio, que el comando devuelve
+    /// Una propuesta de Documentos anterior a la lista de propuestos, o una de Trabajadores en la que hoy cumplen la regla
+    /// más de los que registró, falla cerrada en el servicio, que el comando devuelve
     /// como <c>SolicitudPurga.NoEjecutable</c>. La pantalla lo trata como rechazo limpio: enseña el motivo, no anuncia
     /// nada anonimizado y deja el diálogo abierto para cancelar.
     /// </summary>
-    [Fact]
-    public async Task Una_propuesta_de_Documentos_sin_lista_no_se_da_por_ejecutada_y_dice_por_que()
+    [Theory]
+    [InlineData(TipoDatoPurgable.Documentos, EjecucionPurgaService.SinListaDePropuestos)]
+    [InlineData(TipoDatoPurgable.TrabajadoresDadosDeBaja, EjecucionPurgaService.MasTrabajadoresQueLosPropuestos)]
+    public async Task Una_propuesta_que_no_acredita_lo_que_propuso_no_se_da_por_ejecutada_y_dice_por_que(
+        TipoDatoPurgable tipoDato, string motivo)
     {
         var (cut, mediator) = Renderizar(
-            politicaActiva: true, solicitudes: [ListaParaEjecutar(TipoDatoPurgable.Documentos)],
-            alEjecutar: _ => Result.Fallo<int>(Error.Crear("SolicitudPurga.NoEjecutable", EjecucionPurgaService.SinListaDePropuestos)));
+            politicaActiva: true, solicitudes: [ListaParaEjecutar(tipoDato)],
+            alEjecutar: _ => Result.Fallo<int>(Error.Crear("SolicitudPurga.NoEjecutable", motivo)));
 
         await BotonConTexto(cut, "Ejecutar ahora").ClickAsync(new MouseEventArgs());
         await BotonDelDialogo(cut, "Destruir definitivamente").ClickAsync(new MouseEventArgs());
 
         var mensajes = Services.GetRequiredService<ToastService>().Mensajes;
         mensajes.Should().ContainSingle(m => m.Tono == TonoToast.Error)
-            .Which.Mensaje.Should().Contain("no guarda qué Documentos se propusieron");
+            .Which.Mensaje.Should().Contain(motivo);
         mensajes.Should().NotContain(m => m.Tono == TonoToast.Exito);
         mediator.Enviados.OfType<EjecutarPurgaCommand>().Should().ContainSingle();
         cut.FindAll("[role=dialog]").Should().NotBeEmpty("un rechazo limpio deja el diálogo abierto para cancelar");
     }
 
     // ---------------------------------------------------------------- Autorizar y descartar
+
+    /// <summary>
+    /// Una propuesta que ya existía no avanza con la política apagada, ni la de Trabajadores sin plazo para ellos: los
+    /// botones salen deshabilitados y «Descartar» no. La última fila de cada tipo es el control.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 5, TipoDatoPurgable.Documentos, false)]
+    [InlineData(true, null, TipoDatoPurgable.TrabajadoresDadosDeBaja, false)]
+    [InlineData(true, null, TipoDatoPurgable.Documentos, true)]
+    [InlineData(true, 5, TipoDatoPurgable.TrabajadoresDadosDeBaja, true)]
+    public void Autorizar_y_ejecutar_dependen_de_la_politica_y_descartar_no(
+        bool politicaActiva, int? aniosTrabajadores, TipoDatoPurgable tipo, bool disponibles)
+    {
+        var (cut, _) = Renderizar(politicaActiva, aniosTrabajadores: aniosTrabajadores,
+            solicitudes: [PendienteDeRevision() with { TipoDato = tipo }, ListaParaEjecutar(tipo) with { Id = Guid.NewGuid() }]);
+
+        BotonConTexto(cut, "Autorizar").HasAttribute("disabled").Should().Be(!disponibles);
+        BotonConTexto(cut, "Ejecutar ahora").HasAttribute("disabled").Should().Be(!disponibles);
+        cut.FindAll("button").Where(b => b.TextContent.Trim() == "Descartar").Should().HaveCount(2)
+            .And.OnlyContain(b => !b.HasAttribute("disabled"));
+        cut.Markup.Contains("no fija plazo para los Trabajadores: sus propuestas").Should().Be(politicaActiva && !disponibles,
+            "un botón deshabilitado dice por qué; con la política apagada ya lo dice su propio aviso");
+    }
+
+    /// <summary>Sin plazo para los Trabajadores, con propuestas de los dos tipos en la lista: solo se detiene la suya.</summary>
+    [Fact]
+    public void Sin_plazo_para_Trabajadores_una_lista_mixta_solo_detiene_la_suya()
+    {
+        var (cut, _) = Renderizar(politicaActiva: true, aniosTrabajadores: null,
+            solicitudes:
+            [
+                PendienteDeRevision() with { TipoDato = TipoDatoPurgable.TrabajadoresDadosDeBaja },
+                PendienteDeRevision() with { Id = Guid.NewGuid() }
+            ]);
+
+        cut.FindAll("button").Where(b => b.TextContent.Trim() == "Autorizar").Select(b => b.HasAttribute("disabled"))
+            .Should().Equal(true, false);
+        cut.Markup.Should().Contain("no fija plazo para los Trabajadores: sus propuestas");
+    }
+
+    /// <summary>Con un plazo más largo que el de la propuesta, el servidor la rechaza: los botones no se ofrecen y la pantalla dice por qué.</summary>
+    [Fact]
+    public void Con_el_plazo_de_Trabajadores_alargado_su_propuesta_solo_se_descarta()
+    {
+        var (cut, _) = Renderizar(politicaActiva: true, aniosTrabajadores: 6,
+            solicitudes: [PendienteDeRevision() with
+            {
+                TipoDato = TipoDatoPurgable.TrabajadoresDadosDeBaja, FechaCorte = DiaDeNegocio.Hoy().AddYears(-5)
+            }]);
+
+        BotonConTexto(cut, "Autorizar").HasAttribute("disabled").Should().BeTrue();
+        BotonConTexto(cut, "Descartar").HasAttribute("disabled").Should().BeFalse();
+        cut.Markup.Should().Contain("es ahora más largo que al crear alguna de sus propuestas")
+            .And.NotContain("no fija plazo para los Trabajadores: sus propuestas");
+    }
+
+    /// <summary>Una propuesta de Trabajadores ya resuelta no tiene nada que autorizar: no saca el aviso.</summary>
+    [Fact]
+    public void Sin_plazo_para_Trabajadores_una_propuesta_suya_ya_resuelta_no_saca_el_aviso()
+    {
+        var (cut, _) = Renderizar(politicaActiva: true, aniosTrabajadores: null,
+            solicitudes: [Ejecutada() with { TipoDato = TipoDatoPurgable.TrabajadoresDadosDeBaja }]);
+
+        cut.FindAll("tr.fila-resuelta").Should().ContainSingle();
+        cut.Markup.Should().NotContain("no fija plazo para los Trabajadores: sus propuestas");
+    }
 
     [Fact]
     public async Task Autorizar_envia_la_fecha_elegida_para_esa_propuesta()

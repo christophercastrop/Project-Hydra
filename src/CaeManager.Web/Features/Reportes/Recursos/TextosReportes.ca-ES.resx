@@ -181,7 +181,7 @@
     <value>No hay asignaciones activas con estos filtros.</value>
   </data>
   <data name="ColumnaTrabajador" xml:space="preserve">
-    <value>Trabajador</value>
+    <value>Treballador</value>
   </data>
   <data name="ColumnaEmpresa" xml:space="preserve">
     <value>Empresa</value>
@@ -193,7 +193,7 @@
     <value>Vence</value>
   </data>
   <data name="ColumnaEstado" xml:space="preserve">
-    <value>Estado</value>
+    <value>Estat</value>
   </data>
   <data name="ColumnaCentro" xml:space="preserve">
     <value>Centro</value>

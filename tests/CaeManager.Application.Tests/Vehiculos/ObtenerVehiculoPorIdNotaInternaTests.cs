@@ -61,6 +61,26 @@ public class ObtenerVehiculoPorIdNotaInternaTests
         return (handler, vehiculo);
     }
 
+    /// <summary>Una Empresa eliminada no sale en el contexto (filtro global): la ficha del Vehículo abre igual.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_la_Empresa_eliminada_la_ficha_abre_y_lo_dice(bool deEmpresa)
+    {
+        var vehiculo = deEmpresa
+            ? Vehiculo.DeEmpresa(Guid.NewGuid(), "Camión grúa", "Iveco Daily", "9012 GHI")
+            : Vehiculo.DeSubcontrata(Guid.NewGuid(), "Camión grúa", "Iveco Daily", "9012 GHI");
+        var handler = new ObtenerVehiculoPorIdQueryHandler(
+            new EmpresasQueryContextFalso(), new VehiculosFalso(vehiculo),
+            new AlcanceDatosServiceFalso(vehiculoIdsVisibles: [vehiculo.Id]), new SinDocumentos(),
+            PoliticaNotaInternaPruebas.Con("GestorCae"));
+
+        var dto = await handler.Handle(new ObtenerVehiculoPorIdQuery(vehiculo.Id), CancellationToken.None);
+
+        dto!.EmpleadorNombre.Should().Be("Empresa eliminada");
+        dto.EmpleadorEliminado.Should().BeTrue();
+    }
+
     [Fact]
     public async Task La_ficha_entrega_los_siete_campos_sin_depender_de_la_nota_interna()
     {

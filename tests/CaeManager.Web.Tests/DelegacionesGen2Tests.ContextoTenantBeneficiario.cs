@@ -71,16 +71,19 @@ public partial class DelegacionesGen2Tests
             "decisión 2026-10-20: el perfil de origen es el rol que ejerce en la Empresa gestionada");
     }
 
-    [Fact]
-    public void En_una_delegacion_de_Soporte_TALVEG_se_pinta_el_rol_de_la_delegacion()
+    [Theory]
+    [InlineData(Roles.Consulta)]
+    [InlineData(Roles.GestorCae)]
+    [InlineData(Roles.CoordinadorCae)]
+    public void En_una_delegacion_de_Soporte_TALVEG_se_pinta_siempre_Consulta(string rolGuardado)
     {
-        var delegacion = Delegacion(soporte: true, rol: Roles.Consulta) with { OperacionDelTenantEntero = true };
+        var delegacion = Delegacion(soporte: true, rol: rolGuardado) with { OperacionDelTenantEntero = true };
         ConocerCuenta(delegacion.Operadores[0].UsuarioId, Roles.Administrador);
 
         var (cut, _, _) = Renderizar(delegacion);
 
         cut.Find(".delegaciones-tabla tbody td:nth-child(2)").TextContent.Trim()
-            .Should().Be(Roles.NombreVisible(Roles.Consulta), "en Soporte TALVEG decide la fila delegada, no el perfil de origen");
+            .Should().Be(Roles.NombreVisible(Roles.Consulta), "Soporte TALVEG solo lee: no deciden ni la fila ni el perfil de origen");
     }
 
     [Fact]

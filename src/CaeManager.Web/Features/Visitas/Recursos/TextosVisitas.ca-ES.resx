@@ -445,7 +445,7 @@
     <value>Marca almenys un treballador que entra.</value>
   </data>
   <data name="AyudaNotificadaSoloMarca" xml:space="preserve">
-    <value>Només marca la visita com a avisada a l'empresa titular; no envia cap avís.</value>
+    <value>Només marca la visita com a avisada al titular del Centre; no envia cap avís.</value>
   </data>
   <data name="OrigenManual" xml:space="preserve">
     <value>Manual</value>
@@ -767,6 +767,24 @@
   </data>
   <data name="ContactoCorreo" xml:space="preserve">
     <value>Correu</value>
+  </data>
+  <data name="CopiarTelefonoContacto" xml:space="preserve">
+    <value>Copia el telèfon {0}</value>
+  </data>
+  <data name="CopiarCorreoContacto" xml:space="preserve">
+    <value>Copia el correu {0}</value>
+  </data>
+  <data name="ElTelefonoContacto" xml:space="preserve">
+    <value>el telèfon del contacte</value>
+  </data>
+  <data name="ElCorreoContacto" xml:space="preserve">
+    <value>el correu del contacte</value>
+  </data>
+  <data name="TelefonoContactoCopiado" xml:space="preserve">
+    <value>S'ha copiat el telèfon del contacte al porta-retalls.</value>
+  </data>
+  <data name="CorreoContactoCopiado" xml:space="preserve">
+    <value>S'ha copiat el correu del contacte al porta-retalls.</value>
   </data>
   <data name="Visita360ContactoSinInformar" xml:space="preserve">
     <value>Aquesta visita no té contacte.</value>

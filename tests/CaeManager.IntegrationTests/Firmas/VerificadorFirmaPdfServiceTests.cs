@@ -200,7 +200,7 @@ public class VerificadorFirmaPdfServiceTests
         resultado.Error.Codigo.Should().Be("VerificadorFirmaPdf.DemasiadasPaginas");
     }
 
-    private static VerificadorFirmaPdfService CrearServicio(X509Certificate2Collection raices) =>
+    internal static VerificadorFirmaPdfService CrearServicio(X509Certificate2Collection raices) =>
         new(new AlmacenConfianzaFirmas(raices), NullLogger<VerificadorFirmaPdfService>.Instance);
 
     private static int IndiceDe(byte[] contenido, byte[] patron)
@@ -210,14 +210,14 @@ public class VerificadorFirmaPdfServiceTests
         throw new InvalidOperationException("Patrón no encontrado en el PDF de prueba.");
     }
 
-    private static X509Certificate2 CrearCertificadoAutofirmado(string subject)
+    internal static X509Certificate2 CrearCertificadoAutofirmado(string subject)
     {
         using var rsa = RSA.Create(2048);
         var peticion = new CertificateRequest(subject, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         return peticion.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
     }
 
-    private static byte[] CrearPdfFirmado(X509Certificate2 certificado)
+    internal static byte[] CrearPdfFirmado(X509Certificate2 certificado)
     {
         using var documento = new PdfDocument();
         var pagina = documento.AddPage();
@@ -237,7 +237,7 @@ public class VerificadorFirmaPdfServiceTests
         return salida.ToArray();
     }
 
-    private static byte[] CrearPdfSinFirmar()
+    internal static byte[] CrearPdfSinFirmar()
     {
         using var documento = new PdfDocument();
         var pagina = documento.AddPage();

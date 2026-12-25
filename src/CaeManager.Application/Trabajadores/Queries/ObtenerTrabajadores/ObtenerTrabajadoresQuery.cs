@@ -172,8 +172,14 @@ public class ObtenerTrabajadoresQueryHandler(
     private async Task<ResultadoPaginado<TrabajadorListaDto>> ManejarAsync(
         ObtenerTrabajadoresQuery request, bool permitirEstadoMaterializado, CancellationToken cancellationToken)
     {
+        // El texto se busca aquí y no tras los cruces: solo mira columnas de Trabajador, y es la búsqueda del buscador global.
+        var trabajadores = string.IsNullOrWhiteSpace(request.Busqueda)
+            ? trabajadoresContext.Trabajadores
+            : trabajadoresContext.Trabajadores.QueCoincidenCon(
+                request.Busqueda, conAlias: true, conDocumento: !request.BusquedaSinDni);
+
         var consulta =
-            from trabajador in trabajadoresContext.Trabajadores
+            from trabajador in trabajadores
             join empresa in empresasContext.Empresas on trabajador.EmpresaId equals empresa.Id into empresasCoincidentes
             from empresa in empresasCoincidentes.DefaultIfEmpty()
             join subcontrata in empresasContext.Empresas on trabajador.SubcontrataId equals subcontrata.Id into subcontratasCoincidentes
@@ -207,16 +213,6 @@ public class ObtenerTrabajadoresQueryHandler(
         if (request.TrabajadorId is not null)
             consulta = consulta.Where(x => x.trabajador.Id == request.TrabajadorId);
 
-        if (!string.IsNullOrWhiteSpace(request.Busqueda))
-        {
-            var busqueda = request.Busqueda;
-            consulta = consulta.Where(x =>
-                TextoDeBusqueda.Contiene(x.trabajador.Nombre, busqueda) ||
-                TextoDeBusqueda.Contiene(x.trabajador.Apellidos, busqueda) ||
-                (!request.BusquedaSinDni && TextoDeBusqueda.Contiene(x.trabajador.Dni, busqueda)) ||
-                (x.trabajador.Alias != null && TextoDeBusqueda.Contiene(x.trabajador.Alias, busqueda)));
-        }
-
         if (request.EmpresaId is not null)
             consulta = consulta.Where(x => x.trabajador.EmpresaId == request.EmpresaId);
 
@@ -247,7 +243,7 @@ public class ObtenerTrabajadoresQueryHandler(
         // Lista blanca de columnas ordenables — ver ObtenerClientesQuery. Este
         // orden alimenta el camino normal (más abajo); el camino con estado
         // completo repite la misma lista blanca sobre su propia proyección
-        // (conFecha), porque esa proyección añade PeorFecha y no puede
+        // (conClave), porque esa proyección añade PeorClave y no puede
         // reutilizar este IQueryable ya materializado en columnas — pero es
         // el mismo criterio, mismo whitelist, misma intercalación de
         // PostgreSQL en los dos caminos.
@@ -286,8 +282,8 @@ public class ObtenerTrabajadoresQueryHandler(
 
         // El estado documental se deriva de los Documentos, así que filtrar u
         // ordenar por él exige conocer, para cada Trabajador visible, el peor
-        // vencimiento de sus Documentos ANTES de paginar — pero ese peor
-        // vencimiento (MIN por propietario) sí se puede pedir a SQL con una
+        // estado de sus Documentos ANTES de paginar — pero ese peor estado (MIN de
+        // EstadoDocumentalFiltro.ClaveDeDocumento) sí se puede pedir a SQL con una
         // subconsulta correlacionada, igual que ObtenerDocumentosQuery traduce
         // su filtro de Estado a un rango de fechas (DocumentosPaginacionEnSqlTests).
         // Antes esto materializaba TODOS los Trabajadores visibles en memoria
@@ -327,7 +323,8 @@ public class ObtenerTrabajadoresQueryHandler(
             var claveVigente = EstadoDocumentalFiltro.ClaveOrdenConFaltantes(EstadoDocumento.Vigente);
             var claveSinCaducidad = EstadoDocumentalFiltro.ClaveOrdenConFaltantes(EstadoDocumento.SinCaducidad);
 
-            var conFecha =
+            var claveDeDocumento = EstadoDocumentalFiltro.ClaveDeDocumento(hoy, limiteRojo, limiteAmbar);
+            var conClave =
                 from x in consulta
                 select new
                 {
@@ -340,16 +337,14 @@ public class ObtenerTrabajadoresQueryHandler(
                     x.DelegacionEmpresaNombre,
                     OficioEmpresaId = x.trabajador.OficioEmpresaId,
                     x.OficioNombre,
-                    PeorFecha = documentosContext.Documentos.Where(DocumentoOperativo.Expresion)
+                    // Una sola subconsulta por Trabajador: la peor clave de sus documentos (EstadoDocumentalFiltro.ClaveDeDocumento).
+                    PeorClave = documentosContext.Documentos.Where(DocumentoOperativo.Expresion)
                         .Where(d => d.TrabajadorId == x.trabajador.Id)
-                        .Min(d => (DateOnly?)d.FechaVencimiento),
-                    // MIN ignora las fechas nulas, que son a la vez «no caduca» y «sin
-                    // confirmar»: lo sin confirmar se cuenta aparte para no perderlo.
-                    HaySinConfirmar = documentosContext.Documentos.Where(DocumentoOperativo.Expresion)
-                        .Any(d => d.TrabajadorId == x.trabajador.Id && d.EstadoVigencia == EstadoVigenciaDocumento.SinConfirmar)
+                        .Select(claveDeDocumento)
+                        .Min(clave => (int?)clave)
                 };
 
-            var conEstado = conFecha.Select(x => new
+            var conEstado = conClave.Select(x => new
             {
                 x.Id,
                 x.Nombre,
@@ -360,18 +355,13 @@ public class ObtenerTrabajadoresQueryHandler(
                 x.DelegacionEmpresaNombre,
                 x.OficioEmpresaId,
                 x.OficioNombre,
-                x.PeorFecha,
-                x.HaySinConfirmar,
+                x.PeorClave,
                 // En rojo solo lo que bloquea el acceso (SeveridadEstadoDocumento.ConRequisitosObligatorios): un obligatorio
                 // vencido, luego uno que falta; un vencido que ningún Centro marca obligatorio es aviso y va detrás.
                 ClaveEstado = idsConObligatorioVencido.Contains(x.Id) ? claveVencido
                     : idsConObligatorioAusente.Contains(x.Id) ? claveFaltante
-                    : x.PeorFecha != null && x.PeorFecha < hoy ? claveVencidoSinBloqueo
-                    : x.PeorFecha != null && x.PeorFecha <= limiteRojo ? claveUrgente
-                    : x.PeorFecha != null && x.PeorFecha <= limiteAmbar ? claveProximo
-                    : x.HaySinConfirmar ? claveSinConfirmar
-                    : x.PeorFecha != null ? claveVigente
-                    : claveSinCaducidad
+                    // Los demás estados, en su clave habitual desplazada: el vencido que llega aquí es ClaveVencidoSinBloqueo.
+                    : (x.PeorClave ?? EstadoDocumentalFiltro.ClaveSinCaducidad) + EstadoDocumentalFiltro.DesplazamientoConFaltantes
             });
 
             // Estado materializado: la misma clave, de la fila de EstadosEntidad (leída de la caché del circuito, diseño § 13.11)
@@ -392,15 +382,14 @@ public class ObtenerTrabajadoresQueryHandler(
                     x.trabajador.Id,
                     x.trabajador.Nombre,
                     x.trabajador.Apellidos,
-                    // El mismo tipo anónimo que conFecha, que lo infiere no anulable (EF no ve el «!»).
+                    // El mismo tipo anónimo que conClave, que lo infiere no anulable (EF no ve el «!»).
                     Dni = x.trabajador.Dni!,
                     x.EmpleadorNombre,
                     DelegacionEmpresaId = x.trabajador.DelegacionEmpresaId,
                     x.DelegacionEmpresaNombre,
                     OficioEmpresaId = x.trabajador.OficioEmpresaId,
                     x.OficioNombre,
-                    PeorFecha = (DateOnly?)null,
-                    HaySinConfirmar = false,
+                    PeorClave = (int?)null,
                     ClaveEstado = idsVencido.Contains(x.trabajador.Id) ? claveVencido
                         : idsVencidoSinBloqueo.Contains(x.trabajador.Id) ? claveVencidoSinBloqueo
                         : idsFaltante.Contains(x.trabajador.Id) ? claveFaltante
@@ -415,18 +404,25 @@ public class ObtenerTrabajadoresQueryHandler(
             // Los recuentos se toman ANTES de filtrar por estado y después de todos los demás filtros: cada
             // cifra de la franja dice cuántas filas quedarían al marcar solo ese estado.
             IReadOnlyDictionary<string, int>? recuentosPorEstado = null;
+            Dictionary<int, int>? cantidadesPorClave = null;
             if (request.ConRecuentosPorEstado)
             {
-                recuentosPorEstado = EstadoDocumentalFiltro.RecuentosPorEstado(await conEstado
+                cantidadesPorClave = await conEstado
                     .GroupBy(x => x.ClaveEstado)
                     .Select(grupo => new { Clave = grupo.Key, Filas = grupo.Count() })
-                    .ToDictionaryAsync(grupo => grupo.Clave, grupo => grupo.Filas, cancellationToken), incluirFaltantes: true);
+                    .ToDictionaryAsync(grupo => grupo.Clave, grupo => grupo.Filas, cancellationToken);
+                recuentosPorEstado = EstadoDocumentalFiltro.RecuentosPorEstado(cantidadesPorClave, incluirFaltantes: true);
             }
 
-            if (EstadoDocumentalFiltro.ClavesDeOrden(request.EstadoDocumental, incluirFaltantes: true) is { } clavesPedidas)
+            var clavesPedidas = EstadoDocumentalFiltro.ClavesDeOrden(request.EstadoDocumental, incluirFaltantes: true);
+            if (clavesPedidas is not null)
                 conEstado = conEstado.Where(x => clavesPedidas.Contains(x.ClaveEstado));
 
-            var totalConEstado = await conEstado.CountAsync(cancellationToken);
+            // La franja ya contó todas las claves antes del filtro: sumar las pedidas da el total sin volver a calcular el estado
+            // de todo el listado.
+            var totalConEstado = cantidadesPorClave is not null
+                ? cantidadesPorClave.Where(p => clavesPedidas is null || clavesPedidas.Contains(p.Key)).Sum(p => p.Value)
+                : await conEstado.CountAsync(cancellationToken);
 
             // Filtro, franja y orden usan una sola clave traducible a SQL antes de paginar.
             var ordenadaConEstado = ordenaPorEstado
@@ -471,7 +467,7 @@ public class ObtenerTrabajadoresQueryHandler(
                         x.Id, x.Nombre, x.Apellidos, x.Dni, x.EmpleadorNombre,
                         leidoDeLaPagina is not null
                             ? null
-                            : CalculoEstadoDocumentalService.PeorEstado(x.PeorFecha, x.HaySinConfirmar, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias))
+                            : EstadoDocumentalFiltro.EstadoDeClave(x.PeorClave))
                     {
                         DelegacionEmpresaId = x.DelegacionEmpresaId,
                         DelegacionEmpresaNombre = x.DelegacionEmpresaNombre,

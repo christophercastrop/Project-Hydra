@@ -15,5 +15,10 @@ namespace CaeManager.Web.Components.Layout;
 /// </summary>
 public interface IEsTenantTecInbound
 {
+    /// <summary>
+    /// Como <see cref="EsAsync"/>, pero <c>null</c> cuando no se ha podido saber. Para quien no puede leer un fallo como un «no».
+    /// </summary>
+    async Task<bool?> ComprobarAsync(CancellationToken cancellationToken = default) => await EsAsync(cancellationToken);
+
     Task<bool> EsAsync(CancellationToken cancellationToken = default);
 }

@@ -348,6 +348,9 @@ public partial class ComunicacionesGen2Tests
         CifraDeVista(cut, "Archivadas").Should().Be("2");
         CifraDeVista(cut, "Todas").Should().Be("6", "Abiertas y Archivadas son una partición de los estados");
         var recuentos = mediador.Enviados.OfType<ObtenerConversacionesQuery>().Where(q => q.TamanoPagina == 1).ToList();
+        recuentos.Should().OnlyContain(q => q.SoloRecuento, "una cifra no lee las filas de la lista");
+        mediador.Enviados.OfType<ObtenerConversacionesQuery>().Where(q => q.TamanoPagina > 1).Should().OnlyContain(q => !q.SoloRecuento,
+            "la lista sí trae sus filas");
         recuentos.Should().Contain(q => q.GrupoEstado == GrupoEstadoConversacion.Archivadas, "la cifra de Archivadas sale de su propio grupo");
         recuentos.Should().Contain(q => q.GrupoEstado == null && !q.SoloAsignadasAMi && !q.SoloSinAsignar && !q.SoloEsperandoCliente && !q.SoloFueraDeSla,
             "la cifra de Todas no lleva grupo");

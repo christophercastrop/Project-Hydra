@@ -23,6 +23,8 @@ public class ResolverDeteccionNuevoCommandHandler(
     IUnitOfWork unitOfWork)
     : IRequestHandler<ResolverDeteccionNuevoCommand, Result>
 {
+    private const string MensajeDuplicado = "Ya existe un trabajador con este DNI — revisa el listado de trabajadores.";
+
     public async Task<Result> Handle(ResolverDeteccionNuevoCommand request, CancellationToken cancellationToken)
     {
         var deteccion = await deteccionRepositorio.ObtenerPorIdAsync(request.DeteccionId, cancellationToken);
@@ -45,8 +47,11 @@ public class ResolverDeteccionNuevoCommandHandler(
             return Result.Exito();
         }
 
-        if (await trabajadorRepositorio.ExisteConDniAsync(deteccion.Dni, cancellationToken: cancellationToken))
-            return Result.Fallo(Error.Crear("Deteccion.DniDuplicado", "Ya existe un trabajador con este DNI — revisa el listado de trabajadores."));
+        // Normalizado como lo guarda Trabajador.
+        var dniNormalizado = CriterioDocumentoIdentidadTrabajador.Clasificar(deteccion.Dni).Normalizado ?? deteccion.Dni;
+        if (await DocumentoIdentidadDuplicado.ComprobarAsync(
+                trabajadorRepositorio, alcanceDatos, dniNormalizado, MensajeDuplicado, excluirId: null, cancellationToken) is { } duplicado)
+            return Result.Fallo(Error.Crear("Deteccion.DniDuplicado", duplicado));
 
         Trabajador trabajador;
         try
@@ -60,7 +65,15 @@ public class ResolverDeteccionNuevoCommandHandler(
 
         trabajadorRepositorio.Agregar(trabajador);
         deteccion.Resolver("Creado");
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (IdentidadDuplicadaException choque) when (choque.Identidad == IdentidadUnica.DocumentoTrabajador)
+        {
+            return Result.Fallo(Error.Crear("Deteccion.DniDuplicado", await DocumentoIdentidadDuplicado.TrasChoqueAsync(
+                trabajadorRepositorio, alcanceDatos, dniNormalizado, MensajeDuplicado, cancellationToken)));
+        }
 
         return Result.Exito();
     }

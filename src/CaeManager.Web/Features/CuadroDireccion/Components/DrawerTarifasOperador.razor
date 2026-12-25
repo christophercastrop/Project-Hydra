@@ -1,9 +1,11 @@
 @*
     Drawer de tarifas contra su maqueta («Drawer Tarifas TALVEG.dc.html»): lo que el Operador CAE cobra a una Empresa
     gestionada (Tenant beneficiario) por cada concepto. Solo se abre para quien pasa AutorizacionTarifasOperadorCae
-    (Administrador o Dirección CAE); el servidor lo exige otra vez en FijarTarifaOperadorCaeCommand. Cada guardado añade
-    una versión vigente desde ahora: los meses cerrados conservan la tarifa con que se cerraron.
+    (Administrador o Dirección CAE); el servidor lo exige otra vez en FijarTarifasOperadorCaeCommand. Cada guardado añade
+    una versión vigente desde ahora de cada concepto que cambió, todas o ninguna: los meses cerrados conservan la tarifa
+    con que se cerraron.
 *@
+@using CaeManager.Application.Common
 @using CaeManager.Application.Dashboard.Queries
 @using CaeManager.Application.Dashboard.TarifasOperadorCae
 @using CaeManager.Domain.Dashboard
@@ -12,6 +14,7 @@
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosCuadroDireccion> T
 @inject MediatR.IMediator Mediator
+@inject ILogger<DrawerTarifasOperador> Logger
 
 <DrawerFormulario Visible="Visible" VisibleChanged="CerrarAsync" Titulo="@T["TarifasTitulo", Fila?.TenantNombre ?? string.Empty].Value"
                   Subtitulo="@T["TarifasSubtitulo"].Value" Ancho="AnchoDrawer.Estandar"
@@ -88,7 +91,7 @@
     /// <summary>La Empresa gestionada cuyas tarifas se editan, con la versión vigente de cada concepto.</summary>
     [Parameter] public FilaFacturacionOperadorCaeDto? Fila { get; set; }
 
-    /// <summary>Se guardó al menos un concepto: la pantalla vuelve a leer la cuota.</summary>
+    /// <summary>Se guardaron las tarifas: la pantalla vuelve a leer la cuota.</summary>
     [Parameter] public EventCallback OnGuardado { get; set; }
 
     protected override void OnParametersSet()
@@ -166,23 +169,11 @@
         _error = null;
         try
         {
-            var cambioMoneda = Fila.TarifaVigente.Any(t => !string.Equals(t.MonedaIso.Trim(), _moneda, StringComparison.OrdinalIgnoreCase));
-            foreach (var c in _conceptos)
+            var aFijar = ConceptosAFijar(Fila);
+            if (aFijar.Count > 0)
             {
-                var vigente = Fila.TarifaVigente.FirstOrDefault(t => t.Concepto == c.Concepto);
-                // Concepto sin tarifa que se deja apagado y sin precio: no se crea una versión a 0.
-                if (vigente is null && !c.Activo && string.IsNullOrWhiteSpace(c.Precio)) continue;
-
-                TryPrecio(c.Precio, out var precio);
-                var igual = vigente is not null && vigente.Activa == c.Activo && vigente.PrecioUnitario == precio && !cambioMoneda;
-                if (igual) continue;
-
-                var resultado = await Mediator.Send(new FijarTarifaOperadorCaeCommand(Fila.TenantId, c.Concepto, precio, _moneda, c.Activo));
-                if (resultado.EsFallido)
-                {
-                    _error = resultado.Error.Mensaje;
-                    return;
-                }
+                _error = await EnviarAsync(new FijarTarifasOperadorCaeCommand(Fila.TenantId, _moneda, aFijar));
+                if (_error is not null) return;
             }
 
             await OnGuardado.InvokeAsync();
@@ -191,6 +182,49 @@
         finally
         {
             _guardando = false;
+        }
+    }
+
+    /// <summary>
+    /// Los conceptos que cambiaron. El precio de uno que no se cobra no se edita: si quedó en blanco o ilegible se conserva
+    /// el de su versión vigente, y sin versión vigente no se crea ninguna.
+    /// </summary>
+    private List<ConceptoDeTarifaOperadorCae> ConceptosAFijar(FilaFacturacionOperadorCaeDto fila)
+    {
+        var cambioMoneda = fila.TarifaVigente.Any(t => !string.Equals(t.MonedaIso.Trim(), _moneda, StringComparison.OrdinalIgnoreCase));
+        var aFijar = new List<ConceptoDeTarifaOperadorCae>();
+        foreach (var c in _conceptos)
+        {
+            var vigente = fila.TarifaVigente.FirstOrDefault(t => t.Concepto == c.Concepto);
+            if (!TryPrecio(c.Precio, out var precio))
+            {
+                if (vigente is null) continue;
+                precio = vigente.PrecioUnitario;
+            }
+
+            if (vigente is null || vigente.Activa != c.Activo || vigente.PrecioUnitario != precio || cambioMoneda)
+                aFijar.Add(new ConceptoDeTarifaOperadorCae(c.Concepto, precio, c.Activo));
+        }
+
+        return aFijar;
+    }
+
+    /// <summary>Envía las tarifas; null si se guardaron, y si no el motivo para enseñar en el drawer, que sigue abierto.</summary>
+    private async Task<string?> EnviarAsync(FijarTarifasOperadorCaeCommand comando)
+    {
+        try
+        {
+            var resultado = await Mediator.Send(comando);
+            return resultado.EsFallido ? resultado.Error.Mensaje : null;
+        }
+        catch (FluentValidation.ValidationException ex)
+        {
+            return ex.Errors.FirstOrDefault()?.ErrorMessage ?? T["TarifasErrorGuardar"].Value;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError("Error al guardar las tarifas del Operador CAE. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+            return T["TarifasErrorGuardar"].Value;
         }
     }
 }

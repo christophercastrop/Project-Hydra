@@ -205,6 +205,7 @@ public class MotivosRevisionIaTests
     [InlineData("El documento no trae un CIF legible con el que cotejar la identidad del propietario.")]
     [InlineData("El propietario del documento no tiene CIF registrado en la plataforma.")]
     [InlineData("La firma es íntegra pero su emisor no es una CA reconocida de la Administración.")]
+    [InlineData("La firma no cubre el documento completo.")]
     [InlineData("El documento no está firmado digitalmente.")]
     public void Un_motivo_que_no_es_alerta_no_marca_la_revision(string motivo) =>
         Revision(motivo).TieneAlertaDeterminista.Should().BeFalse();

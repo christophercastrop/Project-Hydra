@@ -21,9 +21,9 @@ namespace CaeManager.Infrastructure.Firmas;
 ///
 /// PDFsharp se usa solo para localizar el diccionario de firma y leer el
 /// /ByteRange (enteros, sin ambigüedad — spike de LecturaFirmaPdfSpikeTests);
-/// el CMS se extrae de los bytes crudos del hueco entre los dos tramos del
-/// rango, para no depender de cómo decodifique PdfString un literal
-/// hexadecimal binario.
+/// el CMS se extrae de los bytes crudos del /Contents de ese diccionario
+/// (<see cref="LocalizadorContentsFirmaPdf"/>), para no depender de cómo
+/// decodifique PdfString un literal hexadecimal binario.
 ///
 /// Revocación (el riesgo nº1 del plan, § 4): OCSP/CRL en línea con timeout
 /// duro; si no se puede comprobar, se degrada a "no disponible" — nunca una
@@ -39,7 +39,11 @@ public class VerificadorFirmaPdfService(
 {
     private static readonly TimeSpan TimeoutRevocacion = TimeSpan.FromSeconds(5);
 
+    /// <summary>Cada sello puede costar una consulta de revocación en línea; una firma real lleva uno.</summary>
+    private const int MaximoSellosPorFirma = 4;
+
     private const string OidSelloDeTiempo = "1.2.840.113549.1.9.16.2.14";
+    private const string OidUsoSelladoDeTiempo = "1.3.6.1.5.5.7.3.8";
     private const string OidFechaFirmaDeclarada = "1.2.840.113549.1.9.5";
     private const string OidNumeroSerieSubject = "2.5.4.5";
     private const string OidIdentificadorOrganizacion = "2.5.4.97";
@@ -111,8 +115,14 @@ public class VerificadorFirmaPdfService(
                     NivelConfianzaDocumental.SoloLectura, [], AparentaReimpresion(contenidoPdf))));
         }
 
-        var firmas = localizadas
+        var verificadas = localizadas
             .Select((firma, indice) => VerificarFirma(contenidoPdf, firma, indice, cancellationToken))
+            .ToList();
+        var hayFirmaConfiableDelDocumentoCompleto = verificadas.Any(
+            f => f.Estado == EstadoFirmaPdf.Valida && f.CubreDocumentoCompleto && f.CadenaConfiable);
+        var firmas = verificadas
+            .Select((firma, indice) => ConMotivoDeCobertura(
+                firma, localizadas[indice].Alcance, hayFirmaConfiableDelDocumentoCompleto))
             .ToList();
 
         return Task.FromResult(Result.Exito(
@@ -120,10 +130,29 @@ public class VerificadorFirmaPdfService(
     }
 
     /// <summary>
+    /// Una firma íntegra que no cubre el documento completo lo dice en su motivo. No se añade a la firma anterior
+    /// de una serie legítima: la que se añadió después, de emisor confiable, ya cubre el archivo entero con la anterior dentro.
+    /// </summary>
+    private static FirmaPdfVerificada ConMotivoDeCobertura(
+        FirmaPdfVerificada firma, AlcanceFirmaPdf alcance, bool hayFirmaConfiableDelDocumentoCompleto)
+    {
+        if (firma.Estado != EstadoFirmaPdf.Valida || firma.CubreDocumentoCompleto) return firma;
+        if (alcance == AlcanceFirmaPdf.HastaUnaRevisionAnterior && hayFirmaConfiableDelDocumentoCompleto) return firma;
+
+        return firma with
+        {
+            MotivoInvalidez = firma.MotivoInvalidez is null
+                ? FirmaPdfVerificada.MotivoNoCubreDocumentoCompleto
+                : $"{FirmaPdfVerificada.MotivoNoCubreDocumentoCompleto} {firma.MotivoInvalidez}",
+        };
+    }
+
+    /// <summary>
     /// Agregación de Project-Hydra-Negocio/tecnico/PLAN-FIRMA-DIGITAL-PDF.md § 1: cualquier firma inválida
     /// es manipulación; la confianza se evalúa sobre la firma válida que
-    /// cubre el final del archivo — contenido añadido después de la última
-    /// firma no está firmado por nadie, así que impide superar
+    /// llega más cerca del final del archivo, y solo si cubre el documento
+    /// completo (<see cref="CoberturaFirmaPdf"/>) — lo que queda fuera del
+    /// rango no está firmado por nadie, así que impide superar
     /// "íntegra pero no confiable".
     /// </summary>
     private static NivelConfianzaDocumental CalcularNivel(
@@ -162,11 +191,22 @@ public class VerificadorFirmaPdfService(
                 MotivoInvalidez: $"Formato de firma no soportado ({firma.SubFilter.TrimStart('/')}).");
         }
 
+        if (firma.ContenidoCms is not { } contenidoCms)
+        {
+            return new FirmaPdfVerificada(
+                indice, EstadoFirmaPdf.NoSoportada, CadenaConfiable: false, ComprobacionRevocacion.NoDisponible,
+                EmisorCertificado: string.Empty, NumeroSerieCertificado: string.Empty, EsSelloDeOrgano: false,
+                FirmanteNombre: null, FirmanteNif: null, FechaFirmaUtc: null, TieneSelloDeTiempo: false,
+                CubreDocumentoCompleto: false,
+                MotivoInvalidez: FirmaPdfVerificada.MotivoNoCubreDocumentoCompleto);
+        }
+
+        var cubreDocumentoCompleto = firma.Alcance == AlcanceFirmaPdf.DocumentoCompleto;
         SignedCms cms;
         try
         {
             cms = new SignedCms(new ContentInfo(ExtraerRangoFirmado(pdf, firma.ByteRange)), detached: true);
-            cms.Decode(firma.ContenidoCms);
+            cms.Decode(contenidoCms);
             cms.CheckSignature(verifySignatureOnly: true);
         }
         catch (CryptographicException ex)
@@ -178,7 +218,7 @@ public class VerificadorFirmaPdfService(
                 indice, EstadoFirmaPdf.Invalida, CadenaConfiable: false, ComprobacionRevocacion.NoDisponible,
                 EmisorCertificado: string.Empty, NumeroSerieCertificado: string.Empty, EsSelloDeOrgano: false,
                 FirmanteNombre: null, FirmanteNif: null, FechaFirmaUtc: null, TieneSelloDeTiempo: false,
-                CubreDocumentoCompleto: CubreDocumentoCompleto(pdf, firma),
+                CubreDocumentoCompleto: cubreDocumentoCompleto,
                 MotivoInvalidez: "El contenido firmado fue alterado después de la firma, o la firma es incorrecta.");
         }
 
@@ -190,11 +230,11 @@ public class VerificadorFirmaPdfService(
                 indice, EstadoFirmaPdf.Invalida, CadenaConfiable: false, ComprobacionRevocacion.NoDisponible,
                 EmisorCertificado: string.Empty, NumeroSerieCertificado: string.Empty, EsSelloDeOrgano: false,
                 FirmanteNombre: null, FirmanteNif: null, FechaFirmaUtc: null, TieneSelloDeTiempo: false,
-                CubreDocumentoCompleto: CubreDocumentoCompleto(pdf, firma),
+                CubreDocumentoCompleto: cubreDocumentoCompleto,
                 MotivoInvalidez: "La firma no incluye el certificado del firmante.");
         }
 
-        var (fechaFirmaUtc, tieneSelloDeTiempo) = ExtraerFechaFirma(firmante);
+        var (fechaFirmaUtc, tieneSelloDeTiempo) = ExtraerFechaFirma(firmante, cms.Certificates, cancellationToken);
         var (cadenaConfiable, revocacion, motivoCadena) =
             EvaluarCadena(certificado, cms.Certificates, tieneSelloDeTiempo ? fechaFirmaUtc : null, cancellationToken);
         var (esSello, nombre, nif) = InterpretarFirmante(certificado);
@@ -211,7 +251,7 @@ public class VerificadorFirmaPdfService(
             nif,
             fechaFirmaUtc,
             tieneSelloDeTiempo,
-            CubreDocumentoCompleto(pdf, firma),
+            cubreDocumentoCompleto,
             motivoCadena);
     }
 
@@ -222,17 +262,19 @@ public class VerificadorFirmaPdfService(
     /// "confiable pero sin poder comprobar revocación" — la degradación del
     /// plan § 4. La validez del certificado se evalúa en el momento de la
     /// firma solo cuando <paramref name="fechaFirmaVerificadaUtc"/> viene de
-    /// un sello de tiempo RFC 3161 ya verificado (un certificado hoy caducado
-    /// pudo firmar válidamente en su día — PAdES); el llamador debe pasar
+    /// un sello de tiempo RFC 3161 verificado y de emisor admitido (un certificado
+    /// hoy caducado pudo firmar válidamente en su día — PAdES); el llamador debe pasar
     /// <c>null</c> cuando la fecha es solo el signingTime declarado por el
     /// propio firmante, para no dejarle retrofechar la firma a un momento en
-    /// el que su certificado todavía parecía válido.
+    /// el que su certificado todavía parecía válido. Con <paramref name="usoExigido"/>
+    /// la cadena tiene que servir además para ese uso (el emisor de un sello de tiempo).
     /// </summary>
     private (bool CadenaConfiable, ComprobacionRevocacion Revocacion, string? Motivo) EvaluarCadena(
         X509Certificate2 certificado,
         X509Certificate2Collection certificadosEmbebidos,
         DateTime? fechaFirmaVerificadaUtc,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? usoExigido = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -245,7 +287,7 @@ public class VerificadorFirmaPdfService(
 
         using var cadenaEnLinea = CrearCadena(
             certificadosEmbebidos, fechaFirmaVerificadaUtc,
-            publicaRevocacion ? X509RevocationMode.Online : X509RevocationMode.NoCheck);
+            publicaRevocacion ? X509RevocationMode.Online : X509RevocationMode.NoCheck, usoExigido);
         if (cadenaEnLinea.Build(certificado))
         {
             return (true,
@@ -259,7 +301,8 @@ public class VerificadorFirmaPdfService(
 
         if (soloFallaRevocacion)
         {
-            using var cadenaSinRevocacion = CrearCadena(certificadosEmbebidos, fechaFirmaVerificadaUtc, X509RevocationMode.NoCheck);
+            using var cadenaSinRevocacion = CrearCadena(
+                certificadosEmbebidos, fechaFirmaVerificadaUtc, X509RevocationMode.NoCheck, usoExigido);
             if (cadenaSinRevocacion.Build(certificado))
                 return (true, ComprobacionRevocacion.NoDisponible, null);
             estados = cadenaSinRevocacion.ChainStatus.Select(s => s.Status).ToList();
@@ -275,7 +318,8 @@ public class VerificadorFirmaPdfService(
     }
 
     private X509Chain CrearCadena(
-        X509Certificate2Collection certificadosEmbebidos, DateTime? fechaFirmaVerificadaUtc, X509RevocationMode modo)
+        X509Certificate2Collection certificadosEmbebidos, DateTime? fechaFirmaVerificadaUtc, X509RevocationMode modo,
+        string? usoExigido)
     {
         var cadena = new X509Chain();
         cadena.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
@@ -284,6 +328,8 @@ public class VerificadorFirmaPdfService(
         cadena.ChainPolicy.RevocationMode = modo;
         cadena.ChainPolicy.RevocationFlag = X509RevocationFlag.ExcludeRoot;
         cadena.ChainPolicy.UrlRetrievalTimeout = TimeoutRevocacion;
+        if (usoExigido is not null)
+            cadena.ChainPolicy.ApplicationPolicy.Add(new Oid(usoExigido));
         // Sin sello de tiempo verificado, se evalúa a fecha actual (default
         // de X509Chain) — nunca a la fecha que el propio firmante declaró.
         // Es un instante, no una hora para mostrar: se pasa marcado como UTC y
@@ -295,21 +341,30 @@ public class VerificadorFirmaPdfService(
 
     /// <summary>
     /// La fecha certificada sale del sello de tiempo RFC 3161 (atributo no
-    /// firmado) verificado contra la propia firma; a falta de sello, la
-    /// fecha declarada por el firmante (signingTime) — que vale lo que valga
-    /// la honestidad de quien firmó, por eso el flag va aparte.
+    /// firmado) verificado contra la propia firma y emitido por una autoridad
+    /// que encadena, para el uso de sellado de tiempo, con las raíces de
+    /// <see cref="AlmacenConfianzaFirmas"/>. Su cadena se evalúa en la fecha
+    /// del sello. A falta de un sello así, la fecha declarada por el firmante
+    /// (signingTime) — que vale lo que valga la honestidad de quien firmó,
+    /// por eso el flag va aparte.
     /// </summary>
-    private static (DateTime? FechaFirmaUtc, bool TieneSelloDeTiempo) ExtraerFechaFirma(SignerInfo firmante)
+    private (DateTime? FechaFirmaUtc, bool TieneSelloDeTiempo) ExtraerFechaFirma(
+        SignerInfo firmante, X509Certificate2Collection certificadosFirma, CancellationToken cancellationToken)
     {
-        foreach (var atributo in firmante.UnsignedAttributes)
+        var sellos = firmante.UnsignedAttributes.Cast<CryptographicAttributeObject>()
+            .Where(atributo => atributo.Oid.Value == OidSelloDeTiempo)
+            .SelectMany(atributo => atributo.Values.Cast<AsnEncodedData>())
+            .Take(MaximoSellosPorFirma);
+        foreach (var sello in sellos)
         {
-            if (atributo.Oid.Value != OidSelloDeTiempo) continue;
-            foreach (var valor in atributo.Values)
-            {
-                if (!Rfc3161TimestampToken.TryDecode(valor.RawData, out var token, out _)) continue;
-                if (token.VerifySignatureForSignerInfo(firmante, out _))
-                    return (token.TokenInfo.Timestamp.UtcDateTime, true);
-            }
+            if (!Rfc3161TimestampToken.TryDecode(sello.RawData, out var token, out _)) continue;
+            if (!token.VerifySignatureForSignerInfo(firmante, out var emisorSello) || emisorSello is null) continue;
+
+            var fechaSelloUtc = token.TokenInfo.Timestamp.UtcDateTime;
+            var certificados = new X509Certificate2Collection(token.AsSignedCms().Certificates);
+            certificados.AddRange(certificadosFirma);
+            if (EvaluarCadena(emisorSello, certificados, fechaSelloUtc, cancellationToken, OidUsoSelladoDeTiempo).CadenaConfiable)
+                return (fechaSelloUtc, true);
         }
 
         // signingTime como atributo firmado (PAdES) o, en su defecto, no
@@ -369,9 +424,6 @@ public class VerificadorFirmaPdfService(
         return (declaraSello, nombre, null);
     }
 
-    private static bool CubreDocumentoCompleto(byte[] pdf, FirmaLocalizada firma) =>
-        firma.ByteRange[2] + firma.ByteRange[3] == pdf.Length;
-
     private const string OidCrlDistributionPoints = "2.5.29.31";
     private const string OidAuthorityInfoAccess = "1.3.6.1.5.5.7.1.1";
 
@@ -404,7 +456,9 @@ public class VerificadorFirmaPdfService(
         return false;
     }
 
-    private sealed record FirmaLocalizada(int[] ByteRange, byte[] ContenidoCms, string SubFilter);
+    /// <param name="ContenidoCms"><c>null</c> si el rango o el /Contents no permiten comprobar la firma.</param>
+    private sealed record FirmaLocalizada(
+        int[] ByteRange, byte[]? ContenidoCms, string SubFilter, AlcanceFirmaPdf Alcance);
 
     // Cotas de saneamiento contra un PDF malicioso: ningún documento real
     // tiene miles de campos de firma ni una jerarquía /Kids de docenas de
@@ -423,12 +477,13 @@ public class VerificadorFirmaPdfService(
     /// nodos visitados) → campos /FT /Sig → /V. El /ByteRange se valida en
     /// aritmética `long` antes de usarse para nada: un PDF hostil puede
     /// declarar cualquier entero en ese array, y de ahí se deriva tamaño de
-    /// asignaciones y offsets de `Array.Copy`. El /Contents se lee de los
-    /// bytes crudos del hueco que el propio rango define (literal
-    /// hexadecimal, con relleno de ceros que SignedCms ignora porque el DER
-    /// declara su longitud). Cada campo se procesa dentro de su propia
-    /// frontera de excepción: un campo malformado se descarta, no invalida
-    /// las demás firmas del documento.
+    /// asignaciones y offsets de `Array.Copy`. El /Contents se lee de sus
+    /// bytes crudos (literal hexadecimal, con relleno de ceros que SignedCms
+    /// ignora porque el DER declara su longitud). Una firma cuyo rango o cuyo
+    /// /Contents no permiten comprobarla no se descarta ni invalida las
+    /// demás: se devuelve sin contenido y se muestra como firma que no cubre
+    /// el documento completo. Un campo de firma sin firmar (sin /V) no es una
+    /// firma.
     /// </summary>
     private static List<FirmaLocalizada> LocalizarFirmas(byte[] pdf)
     {
@@ -458,31 +513,9 @@ public class VerificadorFirmaPdfService(
 
                 if (campo.Elements.GetName("/FT") == "/Sig")
                 {
-                    try
-                    {
-                        var valorFirma = campo.Elements.GetDictionary("/V");
-                        var byteRangeArray = valorFirma?.Elements.GetArray("/ByteRange");
-                        if (valorFirma is not null && byteRangeArray is not null)
-                        {
-                            var byteRange = byteRangeArray.Elements.Items
-                                .OfType<PdfInteger>()
-                                .Select(item => item.Value)
-                                .ToArray();
-                            if (ByteRangeEsValido(byteRange, pdf.Length))
-                            {
-                                firmas.Add(new FirmaLocalizada(
-                                    byteRange,
-                                    ExtraerContenidoCmsDelHueco(pdf, byteRange),
-                                    valorFirma.Elements.GetName("/SubFilter")));
-                            }
-                        }
-                    }
-                    catch (Exception ex) when (ex is FormatException or ArgumentException or IndexOutOfRangeException or InvalidOperationException)
-                    {
-                        // /Contents no es un literal hexadecimal válido dentro
-                        // del hueco declarado: se descarta este campo, no el
-                        // documento entero.
-                    }
+                    var valorFirma = LeerONulo(() => campo.Elements.GetDictionary("/V"));
+                    if (valorFirma is not null)
+                        firmas.Add(LocalizarFirma(pdf, campo, valorFirma));
                 }
 
                 var kids = campo.Elements.GetArray("/Kids");
@@ -494,12 +527,47 @@ public class VerificadorFirmaPdfService(
         return firmas;
     }
 
+    private static FirmaLocalizada LocalizarFirma(byte[] pdf, PdfDictionary campo, PdfDictionary valorFirma)
+    {
+        var byteRange = LeerONulo(() => valorFirma.Elements.GetArray("/ByteRange")?.Elements.Items
+            .OfType<PdfInteger>()
+            .Select(item => item.Value)
+            .ToArray()) ?? [];
+
+        var posicionObjeto = (valorFirma.Reference ?? campo.Reference)?.Position ?? -1;
+        var contents = LocalizadorContentsFirmaPdf.Localizar(
+            pdf, posicionObjeto, valorDentroDelCampo: valorFirma.Reference is null);
+
+        var contenidoCms = ByteRangeEsValido(byteRange, pdf.Length)
+            ? LeerONulo(() => ExtraerContenidoCms(pdf, contents ?? (byteRange[0] + byteRange[1], byteRange[2])))
+            : null;
+
+        return new FirmaLocalizada(
+            byteRange,
+            contenidoCms,
+            LeerONulo(() => valorFirma.Elements.GetName("/SubFilter")) ?? string.Empty,
+            CoberturaFirmaPdf.Calcular(pdf.Length, byteRange, contents));
+    }
+
+    /// <summary>Frontera de excepción por campo: un elemento malformado no impide leer las demás firmas.</summary>
+    private static T? LeerONulo<T>(Func<T?> leer) where T : class
+    {
+        try
+        {
+            return leer();
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException or IndexOutOfRangeException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// Exactamente cuatro enteros no negativos, en aritmética `long` para no
     /// desbordar: primer tramo dentro del archivo, hueco sin solapar el
     /// primer tramo y de tamaño acotado, segundo tramo sin salirse del
-    /// archivo. Un /ByteRange que no cumpla esto no es una firma inválida —
-    /// es un campo que ni siquiera se procesa.
+    /// archivo. Solo dice si se puede calcular la firma sobre ese rango; si
+    /// además cubre el documento lo decide <see cref="CoberturaFirmaPdf"/>.
     /// </summary>
     private static bool ByteRangeEsValido(int[] byteRange, int longitudPdf)
     {
@@ -517,13 +585,14 @@ public class VerificadorFirmaPdfService(
             && tamanoHueco is >= 2 and <= TamanoMaximoContenidoCms;
     }
 
-    private static byte[] ExtraerContenidoCmsDelHueco(byte[] pdf, int[] byteRange)
+    private static byte[] ExtraerContenidoCms(byte[] pdf, (int Inicio, int Fin) contents)
     {
-        var inicioHueco = byteRange[0] + byteRange[1];
-        var hueco = Encoding.ASCII.GetString(pdf, inicioHueco, byteRange[2] - inicioHueco).Trim();
-        if (!hueco.StartsWith('<') || !hueco.EndsWith('>'))
+        if (contents.Fin - contents.Inicio > TamanoMaximoContenidoCms)
+            throw new InvalidOperationException("El /Contents de la firma supera el tamaño máximo admitido.");
+        var literal = Encoding.ASCII.GetString(pdf, contents.Inicio, contents.Fin - contents.Inicio).Trim();
+        if (!literal.StartsWith('<') || !literal.EndsWith('>'))
             throw new InvalidOperationException("El /Contents de la firma no es un literal hexadecimal.");
-        return Convert.FromHexString(hueco[1..^1]);
+        return Convert.FromHexString(literal[1..^1]);
     }
 
     private static byte[] ExtraerRangoFirmado(byte[] pdf, int[] byteRange)

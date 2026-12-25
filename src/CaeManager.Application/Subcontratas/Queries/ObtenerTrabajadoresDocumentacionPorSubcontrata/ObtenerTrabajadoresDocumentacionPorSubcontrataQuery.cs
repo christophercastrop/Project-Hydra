@@ -184,7 +184,11 @@ public class ObtenerTrabajadoresDocumentacionPorSubcontrataQueryHandler(
 
         foreach (var trabajador in trabajadores)
         {
-            var documentosDelTrabajador = documentosPorTrabajador.GetValueOrDefault(trabajador.Id, []);
+            // La carga trae los Documentos de los Tipos exigidos a alguno; cada fila enseña y puntúa solo los suyos.
+            var tiposPropios = tiposRequeridosPorTrabajador[trabajador.Id];
+            var documentosDelTrabajador = documentosPorTrabajador.GetValueOrDefault(trabajador.Id, [])
+                .Where(d => tiposPropios.Contains(d.TipoDocumentoId))
+                .ToList();
             var tipoIdsConDocumento = documentosDelTrabajador.Select(d => d.TipoDocumentoId).ToHashSet();
 
             var items = new List<DocumentoRequeridoDto>();

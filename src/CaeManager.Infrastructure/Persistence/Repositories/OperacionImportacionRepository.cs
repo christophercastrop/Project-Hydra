@@ -44,8 +44,11 @@ public class OperacionImportacionRepository(CaeManagerDbContext dbContext) : IOp
         // de Empresa a DatoEmpresaDuplicadoException, con la DbUpdateException como
         // interna (CaeManagerDbContext.GuardarTraduciendoAsync): esa violación, la
         // de la carrera real cuando el plan crea Empresas, no llega aquí como
-        // DbUpdateException. Por eso se busca la violación en la cadena de internas,
-        // y lo que se propaga es la excepción tal como la lanzó el DbContext.
+        // DbUpdateException. La del documento de identidad de un Trabajador y la de la
+        // matrícula de un Vehículo llegan como IdentidadDuplicadaException, que sí es una
+        // DbUpdateException con la de PostgreSQL como interna. Por eso se busca la
+        // violación en la cadena de internas, y lo que se propaga es la excepción tal
+        // como la lanzó el DbContext.
         catch (Exception ex) when (ViolacionDeUnicidad(ex) is { } pg)
         {
             if (pg.ConstraintName != IndiceUnicoOperacion && !await OperacionYaGuardadaAsync(operacionesPendientes, cancellationToken))

@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.ConsentimientoLectura;
+using CaeManager.Application.Inbound.TrabajadoresContratistas;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -207,6 +208,15 @@ public static class InboundTenantTecServiceCollectionExtensions
             var entorno = sp.GetRequiredService<IHostEnvironment>();
             var configuracion = sp.GetRequiredService<IConfiguration>();
             return new DisponibilidadAutorizacionUnica(entorno.EnvironmentName, () => configuracion[DisponibilidadAutorizacionUnica.Clave],
+                () => IdentificadorDeDespliegue.Leer(configuracion, Environment.GetEnvironmentVariables()));
+        });
+        // La escritura de Trabajadores del Tenant TCE lee el mismo identificador de despliegue: con «produccion» está cerrada.
+        servicios.AddSingleton(sp =>
+        {
+            var entorno = sp.GetRequiredService<IHostEnvironment>();
+            var configuracion = sp.GetRequiredService<IConfiguration>();
+            return new DisponibilidadEscrituraTrabajadoresContratistas(entorno.EnvironmentName,
+                () => configuracion[DisponibilidadEscrituraTrabajadoresContratistas.Clave],
                 () => IdentificadorDeDespliegue.Leer(configuracion, Environment.GetEnvironmentVariables()));
         });
         servicios.AddScoped<AvisoAutorizacionUnica>();

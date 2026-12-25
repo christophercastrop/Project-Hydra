@@ -789,7 +789,9 @@ public partial class SubcontrataDetalle : CaeManager.Web.Components.PaginaIntera
             .Where(c => c.Tipos.Count > 0)
             .ToList();
 
-    private int TiposConProblema => CentrosSupervisados.Sum(c => c.Tipos.Count(t => PideVerificar(t.Estado)));
+    /// <summary>Cada tipo por verificar, más una por Centro al que le falta el vínculo, aunque sus verificaciones sigan vigentes.</summary>
+    private int IncidenciasSupervision =>
+        CentrosSupervisados.Sum(c => c.Tipos.Count(t => PideVerificar(t.Estado)) + (c.FaltaVinculoConElCliente ? 1 : 0));
 
     /// <summary>Filtro «Solo incidencias» de la pestaña Plataformas (por defecto activo, como la maqueta).</summary>
     private bool _plataformasSoloIncidencias = true;
@@ -798,7 +800,7 @@ public partial class SubcontrataDetalle : CaeManager.Web.Components.PaginaIntera
         _plataformasSoloIncidencias
             ? CentrosSupervisados
                 .Select(c => c with { Tipos = c.Tipos.Where(t => PideVerificar(t.Estado)).ToList() })
-                .Where(c => c.Tipos.Count > 0)
+                .Where(c => c.Tipos.Count > 0 || c.FaltaVinculoConElCliente)
                 .ToList()
             : CentrosSupervisados;
 
@@ -813,6 +815,10 @@ public partial class SubcontrataDetalle : CaeManager.Web.Components.PaginaIntera
     private string PestanaEfectiva => _pestana == PestanaPlataformas && EsGestionada ? PestanaGestion : _pestana;
 
     private bool HayCentrosDondeVerificar => _supervision is { CentrosSeleccionables.Count: > 0 };
+
+    /// <summary>Solo se ofrece verificar donde el formulario admite el Centro.</summary>
+    private bool SePuedeVerificarEn(Guid centroId) =>
+        _supervision?.CentrosSeleccionables.Any(c => c.CentroId == centroId) == true;
 
     /// <summary>Con problema se ofrece «Verificar»; sin problema, «Ver evidencia».</summary>
     internal static bool PideVerificar(EstadoSupervision estado) =>
@@ -1064,7 +1070,7 @@ public partial class SubcontrataDetalle : CaeManager.Web.Components.PaginaIntera
         {
             new(PestanaPlataformas, Textos["PestanaPlataformas"])
             {
-                Contador = _supervision is not null && TiposConProblema > 0 ? new ContadorPestana(TiposConProblema, Textos["GlosaSupervision"], EnAlerta: true) : null
+                Contador = _supervision is not null && IncidenciasSupervision > 0 ? new ContadorPestana(IncidenciasSupervision, Textos["GlosaSupervision"], EnAlerta: true) : null
             }
         }),
         new(PestanaCentros, Textos["PestanaCentros"])

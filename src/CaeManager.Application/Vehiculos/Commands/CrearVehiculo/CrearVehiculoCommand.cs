@@ -52,8 +52,8 @@ public class CrearVehiculoCommandHandler(
     public async Task<Result<Guid>> Handle(CrearVehiculoCommand request, CancellationToken cancellationToken)
     {
         // Verificación de Ids ajenos — ver P0-1 de Project-Hydra-Negocio/MATURITY_REVIEW.md —, y
-        // Asignación de Cartera: un Vehículo nuevo es una escritura sobre su Empresa titular, así que
-        // fuera del alcance de gestión esa Empresa «no existe» (mismo criterio que CrearTrabajador).
+        // Asignación de Cartera: un Vehículo nuevo es una escritura sobre la Empresa o Subcontrata a la que
+        // pertenece, así que fuera del alcance de gestión «no existe» (mismo criterio que CrearTrabajador).
         if (request.EmpresaId is { } empresaId
             && (!await empresasContext.Empresas.AnyAsync(e => e.Id == empresaId, cancellationToken)
                 || !await alcanceDatos.EmpresaParaGestionVisibleAsync(empresaId, cancellationToken)))
@@ -64,15 +64,24 @@ public class CrearVehiculoCommandHandler(
                 || !await alcanceDatos.SubcontrataParaGestionVisibleAsync(subcontrataId, cancellationToken)))
             return Result.Fallo<Guid>(Error.Crear("Vehiculo.SubcontrataNoEncontrada", "No encontramos esta subcontrata."));
 
-        if (await repositorio.ExisteConMatriculaAsync(request.NumeroPlaca, cancellationToken: cancellationToken))
-            return Result.Fallo<Guid>(Error.Crear("Vehiculo.MatriculaDuplicada", "Ya existe un vehículo con este número de placa."));
+        if (await MatriculaDuplicada.ComprobarAsync(
+                repositorio, alcanceDatos, request.NumeroPlaca, excluirId: null, cancellationToken) is { } duplicada)
+            return Result.Fallo<Guid>(duplicada);
 
         var vehiculo = request.EmpresaId is not null
             ? Vehiculo.DeEmpresa(request.EmpresaId.Value, request.Nombre, request.Modelo, request.NumeroPlaca)
             : Vehiculo.DeSubcontrata(request.SubcontrataId!.Value, request.Nombre, request.Modelo, request.NumeroPlaca);
 
         repositorio.Agregar(vehiculo);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (IdentidadDuplicadaException choque) when (choque.Identidad == IdentidadUnica.MatriculaVehiculo)
+        {
+            return Result.Fallo<Guid>(await MatriculaDuplicada.TrasChoqueAsync(
+                repositorio, alcanceDatos, request.NumeroPlaca, cancellationToken));
+        }
 
         return Result.Exito(vehiculo.Id);
     }

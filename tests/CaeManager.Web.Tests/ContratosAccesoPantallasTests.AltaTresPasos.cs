@@ -139,6 +139,30 @@ public partial class ContratosAccesoPantallasTests
         alta.ComoContratoGeneral.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_dos_contratos_generales_se_asigna_al_que_ya_ha_empezado(bool futuroPrimero)
+    {
+        var hoy = CaeManager.Domain.Common.DiaDeNegocio.Hoy();
+        var futuroId = Guid.Parse("99999999-0000-0000-0000-000000000002");
+        // El que está en curso solo aparece por otra de sus Empresas contratistas, no por su primera fila.
+        var enCurso = Contrato(fin: hoy.AddDays(30), id: Guid.Parse("99999999-0000-0000-0000-000000000003"))
+            with
+        { ContratoGeneralId = GeneralId, EmpresaContratistaId = EmpresaNuevaId };
+        var futuro = Contrato(inicio: hoy.AddDays(31), id: futuroId)
+            with
+        { ContratoGeneralId = futuroId, EmpresaContratistaId = EmpresaNuevaId };
+        var mediador = ConGeneral();
+        mediador.Contratos = futuroPrimero ? [futuro, enCurso] : [enCurso, futuro];
+        var cut = await AbrirAltaAsync(mediador);
+        await ElegirEmpresaYContactoAsync(cut);
+        await MarcarCentroAsync(cut, CentroId);
+        await DarDeAltaAsync(cut, "Asignar Empresa contratista");
+
+        AltaEnviada(cut, mediador).AsignarAContratoGeneralId.Should().Be(GeneralId);
+    }
+
     [Fact]
     public async Task En_un_Centro_con_contrato_general_se_puede_crear_uno_propio_que_no_es_general()
     {

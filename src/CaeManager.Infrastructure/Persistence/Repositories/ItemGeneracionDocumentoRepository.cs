@@ -9,4 +9,7 @@ public class ItemGeneracionDocumentoRepository(CaeManagerDbContext dbContext) : 
 
     public Task<ItemGeneracionDocumento?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         dbContext.ItemsGeneracionDocumento.FirstOrDefaultAsync(i => i.Id == id, cancellationToken);
+
+    public async Task<ItemGeneracionDocumento?> ObtenerPorIdActualizadoAsync(Guid id, CancellationToken cancellationToken = default) =>
+        (await dbContext.ListarActualesAsync(dbContext.ItemsGeneracionDocumento, i => i.Id == id, cancellationToken)).FirstOrDefault();
 }

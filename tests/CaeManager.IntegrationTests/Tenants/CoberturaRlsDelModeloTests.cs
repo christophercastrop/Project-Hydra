@@ -224,6 +224,9 @@ public class CoberturaRlsDelModeloTests : IAsyncLifetime
     /// </summary>
     private static readonly (string Tabla, string Politica, char Comando, string Motivo, string[] Menciona, string[] SoloUsing, string[] SoloWithCheck)[] PoliticasRestrictivasRevisadas =
     [
+        ("AsignacionesTrabajadorContratoAcceso", "asignada_por_tce_solo_por_funcion", 'a',
+            "una asignación hecha por el Tenant TCE solo nace en la función que la comprueba y la registra: la aplicación no la inserta",
+            ["NOT \"AsignadaPorTenantTce\""], [], []),
         ("ReglasAvisoCentrosInbound", "alta_vinculo", 'a',
             "solo un usuario firmado del Tenant TCE puede añadir Centros a la regla de aviso",
             ["app_ctx_usuario_id()", "IS NOT NULL"], [], []),

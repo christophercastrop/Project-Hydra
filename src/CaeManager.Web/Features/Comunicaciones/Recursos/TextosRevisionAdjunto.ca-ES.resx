@@ -144,6 +144,9 @@
   <data name="Rev_SoloConsulta" xml:space="preserve">
     <value>Amb el rol Consulta pots veure la revisió, però no canviar-la.</value>
   </data>
+  <data name="AdjuntoSinDescargaPorRol" xml:space="preserve">
+    <value>El teu rol no permet descarregar-lo</value>
+  </data>
   <data name="Rev_Error" xml:space="preserve">
     <value>No s&apos;ha pogut completar. Comprova l&apos;estat de l&apos;adjunt.</value>
   </data>

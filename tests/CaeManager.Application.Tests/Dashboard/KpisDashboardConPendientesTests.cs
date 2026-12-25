@@ -10,6 +10,8 @@ using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Proyectos;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Visitas;
 using FluentAssertions;
 
@@ -194,13 +196,44 @@ public class KpisDashboardConPendientesTests
         kpis.TienePendientesDocumentales.Should().BeFalse();
     }
 
+    /// <summary>El voluntario sin actividad en curso está inactivo: no se le cuenta como bloqueado.</summary>
+    [Theory]
+    [InlineData(TipoContratacion.Voluntario, 0)]
+    [InlineData(TipoContratacion.CuentaAjena, 1)]
+    public async Task Un_voluntario_inactivo_no_cuenta_como_trabajador_bloqueado(TipoContratacion contratacion, int bloqueados)
+    {
+        var mundo = new MundoAcreditaciones();
+        var centro = mundo.Centro();
+        var trabajador = mundo.Trabajador();
+        trabajador.CambiarTipoContratacion(contratacion);
+        var tipo = mundo.Tipo(RequisitoDocumental.Si);
+        mundo.TiposDocumentoContexto.ListaTiposDocumentoCentros.Add(
+            new TipoDocumentoCentro(tipo.Id, centro.Id, incluido: true, bloqueaAcceso: true));
+        mundo.Asignacion(trabajador, centro);
+
+        // Control: un voluntario con un Evento sin terminar está activo y sí cuenta.
+        var activo = mundo.Trabajador();
+        activo.CambiarTipoContratacion(TipoContratacion.Voluntario);
+        mundo.Asignacion(activo, centro);
+        var hoy = DiaDeNegocio.Hoy();
+        var evento = Proyecto.Crear(centro.ClienteId, centro.Id, "Evento Demo", hoy.AddDays(-1), hoy.AddDays(30), null, TipoProyecto.Evento);
+        var proyectos = new ProyectosQueryContextFalso();
+        proyectos.ListaProyectos.Add(evento);
+        proyectos.ListaProyectosTecnicos.Add(new ProyectoTecnico(evento.Id, activo.Id, hoy.AddDays(-1)));
+
+        var kpis = await Handler(mundo, new AlcanceDatosServiceFalso(), proyectos: proyectos)
+            .Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None);
+
+        kpis.TrabajadoresBloqueados.Should().Be(bloqueados + 1);
+    }
+
     private static ObtenerKpisDashboardQueryHandler Handler(MundoAcreditaciones mundo, AlcanceDatosServiceFalso alcance,
-        EmpresasQueryContextFalso? empresas = null)
+        EmpresasQueryContextFalso? empresas = null, ProyectosQueryContextFalso? proyectos = null)
     {
         var configuracion = new ConfiguracionQueryContextFalso();
         configuracion.ListaParametrosSistema.Add(new ParametroSistema(30, 7));
         empresas ??= new EmpresasQueryContextFalso();
-        var proyectos = new ProyectosQueryContextFalso();
+        proyectos ??= new ProyectosQueryContextFalso();
         var calculo = new CalculoEstadoCentroService(mundo.CentrosContexto, mundo.DocumentosContexto,
             mundo.TiposDocumentoContexto, mundo.TrabajadoresContexto, mundo.AsignacionesContexto,
             configuracion, empresas, proyectos, proyectos);

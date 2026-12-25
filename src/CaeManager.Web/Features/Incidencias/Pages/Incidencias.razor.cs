@@ -43,6 +43,14 @@ public partial class Incidencias : CaeManager.Web.Components.PaginaInteractiva
 
     private string _busqueda = string.Empty;
     private string _estadoFiltro = string.Empty;
+    private string _tipoFiltro = string.Empty;
+    private string _gravedadFiltro = string.Empty;
+    private string _centroFiltro = string.Empty;
+
+    /// <summary>Los Centros que ofrece el filtro: los visibles para quien mira (la consulta del selector los acota).</summary>
+    private IReadOnlyList<CentroSelectorDto> _centrosDeFiltro = [];
+    private Task<bool>? _cargaCentrosDeFiltro;
+
     private bool _cargando = true;
     private bool _errorCarga;
     private int _totalElementos;
@@ -110,8 +118,8 @@ public partial class Incidencias : CaeManager.Web.Components.PaginaInteractiva
     private List<IncidenciaListaDto> _elementosPagina = [];
     private Guid? _idEnfocado;
 
-    /// <summary>Página, tamaño, búsqueda, estado y orden de la última carga: ver <see cref="ProveerElementosAsync"/>.</summary>
-    private (int, int, string, string, string?, bool)? _claveUltimaCarga;
+    /// <summary>Página, tamaño, búsqueda, filtros y orden de la última carga: ver <see cref="ProveerElementosAsync"/>.</summary>
+    private (int, int, string, string, string, string, string, string?, bool)? _claveUltimaCarga;
     private bool _eliminandoLote;
     private bool _confirmarEliminarLoteVisible;
 
@@ -180,6 +188,44 @@ public partial class Incidencias : CaeManager.Web.Components.PaginaInteractiva
     [SupplyParameterFromQuery(Name = "q")]
     public string? TerminoBusquedaInicial { get; set; }
 
+    [SupplyParameterFromQuery(Name = "tipo")]
+    public string? TipoInicial { get; set; }
+
+    [SupplyParameterFromQuery(Name = "gravedad")]
+    public string? GravedadInicial { get; set; }
+
+    [SupplyParameterFromQuery(Name = "centro")]
+    public string? CentroInicial { get; set; }
+
+    private IReadOnlyList<OpcionEstado> OpcionesTipo =>
+        Enum.GetValues<TipoIncidencia>().Select(t => new OpcionEstado(t.ToString(), ObtenerEtiquetaTipo(t))).ToList();
+
+    private IReadOnlyList<OpcionEstado> OpcionesGravedad =>
+        Enum.GetValues<GravedadIncidencia>().Select(g => new OpcionEstado(g.ToString(), ObtenerEtiquetaGravedad(g))).ToList();
+
+    /// <summary>Con el mismo rótulo que el selector del alta: el nombre solo no distingue dos Centros homónimos.</summary>
+    private IReadOnlyList<OpcionEstado> OpcionesCentro =>
+        _centrosDeFiltro
+            .OrderBy(c => c.Nombre, StringComparer.CurrentCultureIgnoreCase)
+            .Select(c => new OpcionEstado(c.Id.ToString(), $"{c.Nombre} ({c.ClienteRazonSocial} — {c.EmpresaRazonSocial})"))
+            .ToList();
+
+    private string EtiquetaChipTipo => Textos["ChipTipo", OpcionesTipo.First(o => o.Valor == _tipoFiltro).Texto];
+
+    private string EtiquetaChipGravedad => Textos["ChipGravedad", OpcionesGravedad.First(o => o.Valor == _gravedadFiltro).Texto];
+
+    /// <summary>Un Centro de la URL que no está entre los visibles no tiene nombre que enseñar.</summary>
+    private string EtiquetaChipCentro =>
+        OpcionesCentro.FirstOrDefault(o => o.Valor == _centroFiltro) is { } opcion
+            ? Textos["ChipCentro", opcion.Texto]
+            : Textos["EtiquetaCentro"];
+
+    /// <summary>El valor de la URL o de una vista guardada solo vale si nombra un miembro del enum.</summary>
+    private static string ValorDeEnum<T>(string? valor) where T : struct, Enum =>
+        Enum.GetNames<T>().Contains(valor) ? valor! : string.Empty;
+
+    private static string ValorDeId(string? valor) => Guid.TryParse(valor, out var id) ? id.ToString() : string.Empty;
+
     // Delegado estable — ver Clientes.razor.cs (bucle de recargas de QuickGrid).
     protected override void OnInitialized() => _proveedorElementos = ProveerElementosAsync;
 
@@ -193,6 +239,48 @@ public partial class Incidencias : CaeManager.Web.Components.PaginaInteractiva
         var busquedaDeLaUrl = TerminoBusquedaInicial ?? string.Empty;
         if (busquedaDeLaUrl != _busqueda)
             _busqueda = busquedaDeLaUrl;
+
+        _tipoFiltro = ValorDeEnum<TipoIncidencia>(TipoInicial);
+        _gravedadFiltro = ValorDeEnum<GravedadIncidencia>(GravedadInicial);
+        _centroFiltro = ValorDeId(CentroInicial);
+    }
+
+    private async Task CambiarTipoFiltroAsync(string valor)
+    {
+        _tipoFiltro = valor;
+        NavigationManager.ActualizarFiltroEnUrl("tipo", valor);
+        await RecargarAsync();
+    }
+
+    private async Task CambiarGravedadFiltroAsync(string valor)
+    {
+        _gravedadFiltro = valor;
+        NavigationManager.ActualizarFiltroEnUrl("gravedad", valor);
+        await RecargarAsync();
+    }
+
+    private async Task CambiarCentroFiltroAsync(string valor)
+    {
+        _centroFiltro = valor;
+        NavigationManager.ActualizarFiltroEnUrl("centro", valor);
+        await RecargarAsync();
+    }
+
+    /// <summary>
+    /// Se pide una vez y ANTES de la lista, no en paralelo: comparten el contexto de datos del circuito. Si falla, la lista
+    /// carga igual y la siguiente carga lo vuelve a intentar.
+    /// </summary>
+    private async Task<bool> CargarCentrosDeFiltroAsync()
+    {
+        try
+        {
+            _centrosDeFiltro = await Mediator.Send(new ObtenerCentrosParaSelectorQuery());
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     private async Task CambiarEstadoAsync(string? valor)
@@ -212,13 +300,17 @@ public partial class Incidencias : CaeManager.Web.Components.PaginaInteractiva
 
         try
         {
+            // El olvido va aquí y no dentro de la carga: si fallara sin llegar a ceder, la asignación de abajo lo pisaría.
+            var centros = _cargaCentrosDeFiltro ??= CargarCentrosDeFiltroAsync();
+            if (!await centros && _cargaCentrosDeFiltro == centros) _cargaCentrosDeFiltro = null;
+
             var pagina = (request.StartIndex / _paginacion.ItemsPerPage) + 1;
 
             var (ordenarPor, descendente) = LecturaOrden.Leer(request);
 
             // La clave de la carga se captura ANTES del await, con los mismos valores que la consulta: leída después, un filtro
             // que cambió mientras llegaba la respuesta la dejaría con la pregunta nueva y las filas de la vieja.
-            var clave = (pagina, _paginacion.ItemsPerPage, _busqueda, _estadoFiltro, ordenarPor, descendente);
+            var clave = (pagina, _paginacion.ItemsPerPage, _busqueda, _estadoFiltro, _tipoFiltro, _gravedadFiltro, _centroFiltro, ordenarPor, descendente);
 
             // La consulta se construye con los filtros de ESTE instante: si
             // cambian mientras llega la respuesta, lo que se descarta es la
@@ -230,7 +322,10 @@ public partial class Incidencias : CaeManager.Web.Components.PaginaInteractiva
                 Pagina: pagina,
                 TamanoPagina: _paginacion.ItemsPerPage,
                 OrdenarPor: ordenarPor,
-                Descendente: descendente), request.CancellationToken);
+                Descendente: descendente,
+                Tipo: _tipoFiltro.Length > 0 ? Enum.Parse<TipoIncidencia>(_tipoFiltro) : null,
+                Gravedad: _gravedadFiltro.Length > 0 ? Enum.Parse<GravedadIncidencia>(_gravedadFiltro) : null,
+                CentroId: _centroFiltro.Length > 0 ? Guid.Parse(_centroFiltro) : null), request.CancellationToken);
 
             if (generacion != _generacionCarga)
                 return GridItemsProviderResult.From(new List<IncidenciaListaDto>(), 0);
@@ -278,7 +373,7 @@ public partial class Incidencias : CaeManager.Web.Components.PaginaInteractiva
     /// Lista blanca de los parámetros de VISTA de la URL: lo que guarda y aplica un filtro guardado, y lo que
     /// recuerda la vista recordada, junto con la búsqueda libre (<c>q</c>).
     /// </summary>
-    public static readonly IReadOnlyList<string> ParametrosDeVista = ["q", "estado"];
+    public static readonly IReadOnlyList<string> ParametrosDeVista = ["q", "estado", "tipo", "gravedad", "centro"];
 
     private readonly ConexionFiltrosGuardados _filtrosGuardados = new();
     private readonly ConexionVistaRecordada _vistaRecordada = new();
@@ -292,7 +387,17 @@ public partial class Incidencias : CaeManager.Web.Components.PaginaInteractiva
         _busqueda = vista.GetValueOrDefault("q") ?? string.Empty;
         var estado = vista.GetValueOrDefault("estado");
         _estadoFiltro = OpcionesEstado.Any(o => o.Valores.Contains(estado)) ? estado! : string.Empty;
-        NavigationManager.ActualizarFiltrosEnUrl(new Dictionary<string, string?> { ["q"] = _busqueda, ["estado"] = _estadoFiltro });
+        _tipoFiltro = ValorDeEnum<TipoIncidencia>(vista.GetValueOrDefault("tipo"));
+        _gravedadFiltro = ValorDeEnum<GravedadIncidencia>(vista.GetValueOrDefault("gravedad"));
+        _centroFiltro = ValorDeId(vista.GetValueOrDefault("centro"));
+        NavigationManager.ActualizarFiltrosEnUrl(new Dictionary<string, string?>
+        {
+            ["q"] = _busqueda,
+            ["estado"] = _estadoFiltro,
+            ["tipo"] = _tipoFiltro,
+            ["gravedad"] = _gravedadFiltro,
+            ["centro"] = _centroFiltro,
+        });
         await RecargarAsync();
     }
 
@@ -304,23 +409,34 @@ public partial class Incidencias : CaeManager.Web.Components.PaginaInteractiva
     }
 
     /// <summary>
-    /// Los dos filtros de la barra. Separa "todavía no hay incidencias" de
+    /// Los filtros de la barra. Separa "todavía no hay incidencias" de
     /// "ninguna con estos filtros": con "Sin resolver" puesto, la primera
     /// frase hace creer que nunca ha pasado nada en ningún centro.
     /// </summary>
     private bool HayFiltrosActivos =>
-        !string.IsNullOrWhiteSpace(_busqueda) || !string.IsNullOrWhiteSpace(_estadoFiltro);
+        !string.IsNullOrWhiteSpace(_busqueda) || !string.IsNullOrWhiteSpace(_estadoFiltro)
+        || _tipoFiltro.Length > 0 || _gravedadFiltro.Length > 0 || _centroFiltro.Length > 0;
 
     /// <summary>
-    /// Quita los dos filtros en una sola recarga. El estado vive además en la
-    /// URL y se limpia allí: <see cref="OnParametersSet"/> re-sincroniza desde
+    /// Quita todos los filtros en una sola recarga. Viven además en la
+    /// URL y se limpian allí: <see cref="OnParametersSet"/> re-sincroniza desde
     /// ella en cada navegación dentro de la página.
     /// </summary>
     private async Task LimpiarFiltrosAsync()
     {
         _busqueda = string.Empty;
         _estadoFiltro = string.Empty;
-        NavigationManager.ActualizarFiltrosEnUrl(new Dictionary<string, string?> { ["q"] = null, ["estado"] = null });
+        _tipoFiltro = string.Empty;
+        _gravedadFiltro = string.Empty;
+        _centroFiltro = string.Empty;
+        NavigationManager.ActualizarFiltrosEnUrl(new Dictionary<string, string?>
+        {
+            ["q"] = null,
+            ["estado"] = null,
+            ["tipo"] = null,
+            ["gravedad"] = null,
+            ["centro"] = null,
+        });
         await RecargarAsync();
     }
 

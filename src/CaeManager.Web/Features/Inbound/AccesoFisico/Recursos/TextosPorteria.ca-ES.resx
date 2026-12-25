@@ -102,6 +102,9 @@
   <data name="DatoFechaMaxima" xml:space="preserve">
     <value>Accés fins a</value>
   </data>
+  <data name="DatoDentroDesde" xml:space="preserve">
+    <value>Ja és a dins des de</value>
+  </data>
   <data name="PendientesTitulo" xml:space="preserve">
     <value>Requisits pendents</value>
   </data>

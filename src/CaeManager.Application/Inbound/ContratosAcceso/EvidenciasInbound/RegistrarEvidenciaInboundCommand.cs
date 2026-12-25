@@ -97,7 +97,8 @@ internal readonly record struct RegistroDelOriginal(bool Registrado, DateTime? C
 /// <param name="HuellaVista">
 /// SHA-256, en hexadecimal y minúsculas, del archivo que el Gestor CAE tenía descargado completo cuando eligió la conclusión, no
 /// del último que pidió: una conclusión elegida con un archivo no vale para otro. Obligatoria en un certificado de aptitud, que se registra al instante y sin Deshacer: si no es la del original que se copiaría, el Tenant de la Empresa
-/// contratista cambió el archivo sin cambiar sus fechas y responde <see cref="EvidenciaInboundErrores.OriginalNoExaminado"/>.
+/// contratista cambió el archivo sin cambiar sus fechas y responde <see cref="EvidenciaInboundErrores.OriginalNoExaminado"/>. En
+/// los demás documentos es opcional y, si viene, se compara igual.
 /// </param>
 [AreaDelEncargo("ContratosAcceso")]
 public record RegistrarEvidenciaInboundCommand(
@@ -331,7 +332,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
 
         var huella = Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant();
         // La firma en campo cambia el archivo y conserva las fechas. Bajo el bloqueo se exige la misma referencia de archivo.
-        if (soloConclusion && request.HuellaVista != huella)
+        if (request.HuellaVista is { } vista && vista != huella)
             return Result.Fallo<Guid>(EvidenciaInboundErrores.OriginalNoExaminado);
         // B-22: un original que cambió desde el veredicto no llega a copiarse; bajo el bloqueo se vuelve a comprobar.
         if (request.VeredictoId is { } idVeredicto

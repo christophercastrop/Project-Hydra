@@ -147,7 +147,8 @@ public class AnthropicDocumentAIProvider(
                 ])
             ]);
 
-        var respuesta = await EnviarAsync(solicitud, "DocumentAIProvider", cancellationToken);
+        // Una página en blanco no es un fallo: la instrucción pide justo una cadena vacía.
+        var respuesta = await EnviarAsync(solicitud, "DocumentAIProvider", cancellationToken, admiteTextoVacio: true);
         if (respuesta.EsFallido)
             return Result.Fallo<TextoExtraccionDto>(respuesta.Error);
 
@@ -196,7 +197,9 @@ public class AnthropicDocumentAIProvider(
             + tokensSalida / 1_000_000m * config.CostoPorMillonTokensSalida;
     }
 
-    private async Task<Result<RespuestaConUso>> EnviarAsync(SolicitudAnthropic solicitud, string prefijoError, CancellationToken cancellationToken)
+    /// <param name="admiteTextoVacio">Solo la lectura de texto: con parada normal, una respuesta sin texto es un resultado.</param>
+    private async Task<Result<RespuestaConUso>> EnviarAsync(
+        SolicitudAnthropic solicitud, string prefijoError, CancellationToken cancellationToken, bool admiteTextoVacio = false)
     {
         using var peticion = new HttpRequestMessage(HttpMethod.Post, "https://api.anthropic.com/v1/messages")
         {
@@ -231,7 +234,11 @@ public class AnthropicDocumentAIProvider(
 
             var texto = cuerpo?.Content?.FirstOrDefault(c => c?.Type == "text")?.Text;
 
-            if (string.IsNullOrWhiteSpace(texto))
+            // Vacío de verdad: el modelo terminó y mandó su contenido, sin texto. Un «content» que falta, es nulo o trae
+            // otra cosa no dice que la página esté en blanco: es una respuesta que no se entiende.
+            var terminoSinTexto = cuerpo is { StopReason: ParadaRespuestaAnthropic.FinDeTurno, Content: { } contenido }
+                && contenido.All(c => c is { Type: "text", Text: not null });
+            if (string.IsNullOrWhiteSpace(texto) && !(admiteTextoVacio && terminoSinTexto))
             {
                 return Result.Fallo<RespuestaConUso>(Error.Crear($"{prefijoError}.RespuestaVacia", "No pudimos procesar el documento automáticamente."));
             }
@@ -242,7 +249,7 @@ public class AnthropicDocumentAIProvider(
             // identifica la petición en el lado de Anthropic para diagnóstico,
             // sin copiar el cuerpo (ver CorrelacionRespuestaIa).
             return Result.Exito(new RespuestaConUso(
-                texto, cuerpo?.Usage?.TokensEntrada ?? 0, cuerpo?.Usage?.TokensSalida ?? 0, cuerpo?.Model, CorrelacionRespuestaIa.Describir(respuesta)));
+                texto ?? string.Empty, cuerpo?.Usage?.TokensEntrada ?? 0, cuerpo?.Usage?.TokensSalida ?? 0, cuerpo?.Model, CorrelacionRespuestaIa.Describir(respuesta)));
         }
         catch (Exception ex) when (RespuestaHttpAnthropic.EsTiempoAgotado(ex, cancellationToken))
         {

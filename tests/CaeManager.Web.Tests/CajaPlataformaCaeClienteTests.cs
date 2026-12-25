@@ -298,6 +298,79 @@ public partial class CajaPlataformaCaeClienteTests : BunitContext
         cut.Find($"[data-acceso-empresa='{EmpresaId}']").TextContent.Should().Contain("otro-usuario");
     }
 
+    private static void AbrirAcceso(IRenderedComponent<CajaPlataformaCaeCliente> cut) =>
+        cut.Find($"[data-acceso-empresa='{EmpresaId}'] [data-editar-acceso]").Click();
+
+    [Fact]
+    public async Task Guardar_la_contrasena_sin_tocar_el_usuario_envia_el_usuario_nulo()
+    {
+        var mediador = new MediatorFalso();
+        var cut = Montar(mediador);
+        AbrirAcceso(cut);
+        cut.Find("input[type=password]").Input("clave-ficticia");
+        cut.Find("input[type=password]").Blur();
+
+        Guardar(cut);
+
+        await cut.WaitForAssertionAsync(() => mediador.Enviadas.OfType<GuardarAccesoPlataformaCaeCommand>().Should().ContainSingle()
+            .Which.Should().Match<GuardarAccesoPlataformaCaeCommand>(c => c.Usuario == null && c.Contrasena == "clave-ficticia"), Plazo);
+    }
+
+    [Fact]
+    public async Task En_un_acceso_sin_usuario_guardar_la_contrasena_envia_el_usuario_nulo()
+    {
+        var mediador = new MediatorFalso();
+        mediador.Accesos = [mediador.Accesos![0] with { Usuario = null }];
+        var cut = Montar(mediador);
+        AbrirAcceso(cut);
+        cut.Find("input[type=password]").Input("clave-ficticia");
+        cut.Find("input[type=password]").Blur();
+
+        Guardar(cut);
+
+        await cut.WaitForAssertionAsync(() => mediador.Enviadas.OfType<GuardarAccesoPlataformaCaeCommand>().Should().ContainSingle()
+            .Which.Should().Match<GuardarAccesoPlataformaCaeCommand>(c => c.Usuario == null && c.Contrasena == "clave-ficticia"), Plazo);
+    }
+
+    [Theory]
+    [InlineData("usuario-nuevo")]
+    [InlineData("")]
+    public async Task Cambiar_o_vaciar_el_usuario_envia_lo_que_queda_en_el_campo(string escrito)
+    {
+        var mediador = new MediatorFalso();
+        var cut = Montar(mediador);
+        AbrirAcceso(cut);
+        cut.Find("input").Input(escrito);
+        cut.Find("input").Blur();
+
+        Guardar(cut);
+
+        await cut.WaitForAssertionAsync(() => mediador.Enviadas.OfType<GuardarAccesoPlataformaCaeCommand>().Should().ContainSingle()
+            .Which.Usuario.Should().Be(escrito), Plazo);
+    }
+
+    [Fact]
+    public async Task Tras_guardar_el_usuario_se_compara_con_lo_vuelto_a_leer()
+    {
+        var mediador = new MediatorFalso();
+        var cut = Montar(mediador);
+        AbrirAcceso(cut);
+        cut.Find("input").Input("usuario-nuevo");
+        cut.Find("input").Blur();
+        mediador.Accesos = [mediador.Accesos![0] with { Usuario = "usuario-nuevo" }];
+        Guardar(cut);
+        await cut.WaitForAssertionAsync(() => cut.Find($"[data-acceso-empresa='{EmpresaId}']").TextContent.Should().Contain("usuario-nuevo"), Plazo);
+
+        AbrirAcceso(cut);
+        cut.Find("input").Input("b12345678");
+        cut.Find("input").Blur();
+        Guardar(cut);
+
+        await cut.WaitForAssertionAsync(() => mediador.Enviadas.OfType<GuardarAccesoPlataformaCaeCommand>().Should().HaveCount(2), Plazo);
+        mediador.Enviadas.OfType<GuardarAccesoPlataformaCaeCommand>().Last().Usuario.Should().Be("b12345678",
+            "el usuario cargado es ya el nuevo, así que volver al anterior es un cambio");
+    }
+
     [Fact]
     public void En_el_prerender_estatico_no_carga_nada_ni_deja_el_usuario_en_el_HTML()
     {
