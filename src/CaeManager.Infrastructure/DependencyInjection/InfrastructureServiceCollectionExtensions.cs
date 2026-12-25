@@ -274,7 +274,11 @@ public static class InfrastructureServiceCollectionExtensions
             sp => sp.GetRequiredService<CaeManager.Infrastructure.Seguridad.Incidentes.ColaAlertasIncidenteSeguridad>());
         services.AddHostedService<CaeManager.Infrastructure.Seguridad.Incidentes.EnvioAlertasIncidenteSeguridadHostedService>();
         services.AddSingleton<CaeManager.Application.Seguridad.Incidentes.IRegistroIncidentesSeguridad, CaeManager.Infrastructure.Seguridad.Incidentes.RegistroIncidentesSeguridadEnBase>();
-        services.AddSingleton<CaeManager.Application.Seguridad.Incidentes.ISenalesIncidenteSeguridad, CaeManager.Application.Seguridad.Incidentes.SenalesIncidenteSeguridad>();
+        services.AddSingleton<CaeManager.Application.Seguridad.Incidentes.SenalesIncidenteSeguridad>();
+        services.AddSingleton<CaeManager.Application.Seguridad.Incidentes.ISenalesIncidenteSeguridad>(
+            sp => sp.GetRequiredService<CaeManager.Application.Seguridad.Incidentes.SenalesIncidenteSeguridad>());
+        services.AddSingleton<CaeManager.Application.Seguridad.Incidentes.IAlertasAplazadasIncidenteSeguridad>(
+            sp => sp.GetRequiredService<CaeManager.Application.Seguridad.Incidentes.SenalesIncidenteSeguridad>());
 
         services.Configure<AzureAdOptions>(configuration.GetSection(AzureAdOptions.SeccionConfiguracion));
         services.AddTransient<IClaimsTransformation, RestriccionLoginLocalClaimsTransformation>();
