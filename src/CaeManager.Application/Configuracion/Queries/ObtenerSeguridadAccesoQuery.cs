@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Domain.Configuracion;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -24,7 +25,7 @@ public class ObtenerSeguridadAccesoQueryHandler(
     {
         var parametros = await dbContext.ParametrosSistema.SingleAsync(cancellationToken);
         return new SeguridadAccesoDto(
-            parametros.MinutosInactividadSesion,
+            ParametroSistema.MinutosInactividadSesionVigentes(parametros.MinutosInactividadSesion),
             parametros.ExigeSegundoFactorTodosLosPerfiles,
             await AutoridadSeguridadAcceso.PuedeEditarAsync(
                 tenantActual, currentUserService, administradorDelTenant, tenants, cancellationToken));

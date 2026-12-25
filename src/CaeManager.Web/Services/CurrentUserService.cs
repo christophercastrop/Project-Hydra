@@ -2,6 +2,8 @@ using CaeManager.Application.Common;
 using System.Security.Claims;
 using CaeManager.Application.Operaciones;
 using CaeManager.Application.Tenants;
+using CaeManager.Application.Tenants.Commands.AbrirAccesoSoporte;
+using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -397,7 +399,9 @@ public class CurrentUserService(
                         // AsignacionesOperadorDelegado ya no las devuelve; esta
                         // lista blanca queda como defensa en profundidad.
                         && RolesDelegables.Contains(v.Asignacion.Rol))
-            .Select(v => v.Asignacion.Rol)
+            // Una delegación de Soporte TALVEG da siempre solo lectura, diga lo que diga la fila: el rol lo fija el
+            // propósito de la delegación, no quién abrió la ventana ni cuándo se escribió la asignación.
+            .Select(v => v.Concesion.Proposito == PropositoDelegacion.Soporte ? RolesSoporte.SoloLectura : v.Asignacion.Rol)
             .FirstOrDefaultAsync();
 
         return (new RolEfectivoPorOperacion(rol, null), rol);

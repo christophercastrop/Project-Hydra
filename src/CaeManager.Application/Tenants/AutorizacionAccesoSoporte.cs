@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Domain.Common;
 using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Tenants;
@@ -22,6 +23,11 @@ namespace CaeManager.Application.Tenants;
 /// </summary>
 internal static class AutorizacionAccesoSoporte
 {
+    /// <summary>Se envió el COMMIT y no se pudo saber si llegó: ni se da por hecho ni se dice que no se guardó.</summary>
+    internal static readonly Error ConfirmacionIncierta = Error.Crear(
+        "Soporte.ConfirmacionIncierta",
+        "No pudimos confirmar si el cambio se guardó. Recarga la página y comprueba el estado del acceso antes de repetirlo.");
+
     internal static async Task<bool> EsTenantOrigenPlataformaAsync(
         Guid? tenantOrigenId, ITenantsQueryContext dbContext, CancellationToken cancellationToken) =>
         tenantOrigenId is not null && await dbContext.Tenants

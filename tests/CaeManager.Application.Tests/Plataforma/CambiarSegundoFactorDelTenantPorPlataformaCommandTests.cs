@@ -188,7 +188,7 @@ public class CambiarSegundoFactorDelTenantPorPlataformaCommandTests
     public async Task La_seccion_solo_existe_con_la_sesion_de_la_capacidad_sobre_su_Tenant()
     {
         var parametros = new ParametroSistema(30, 15);
-        parametros.ActualizarSeguridadAcceso(45, exigeSegundoFactorTodosLosPerfiles: true);
+        parametros.ActualizarSeguridadAcceso(20, exigeSegundoFactorTodosLosPerfiles: true);
 
         (await Consulta(Sesion(CapacidadPrivilegio.AjusteSegundoFactorTenant), _tenant.Id, parametros))
             .Should().Be(new AjusteSegundoFactorPorPlataformaDto(true));

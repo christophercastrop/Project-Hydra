@@ -129,6 +129,7 @@ public partial class DelegacionesGen2Tests : BunitContext
                 ObtenerDelegacionesQuery => Delegaciones,
                 ObtenerActividadSoporteQuery q => Actividad(q),
                 DesactivarDelegacionTenantCommand => Result.Exito(),
+                CaeManager.Application.Tenants.Commands.AbrirAccesoSoporte.AbrirAccesoSoporteCommand => Result.Exito(),
                 RevocarAsignacionOperadorDelegadoCommand => Result.Exito(),
                 CrearClienteDeleganteCommand => ResultadoCreacion,
                 ObtenerOperadoresCaeExternosQuery when FalloAlCargarOperadores is { } fallo => throw fallo,

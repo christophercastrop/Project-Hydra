@@ -12,8 +12,9 @@ namespace CaeManager.Application.Tenants.Commands.CrearAsignacionOperadorDelegad
 /// <summary>
 /// Autoriza a un usuario del Operador CAE externo (Operador Delegado) a operar sobre
 /// un Tenant beneficiario delegado ya creado, con un rol guardado en la fila de la
-/// delegación (ADR-004 § 5.3). Ese rol solo rige por la vía heredada (acceso de
-/// soporte): por la vía de Asignación de Operación el rol efectivo es el perfil de
+/// delegación (ADR-004 § 5.3). Ese rol solo rige por la vía heredada y, si la
+/// delegación es de Soporte TALVEG, el efectivo es siempre <c>Consulta</c>
+/// (<c>RolesSoporte</c>): por la vía de Asignación de Operación el rol efectivo es el perfil de
 /// origen del usuario, el mismo en todos los Tenants que su organización opera
 /// (decisión Chris 2026-10-20).
 ///

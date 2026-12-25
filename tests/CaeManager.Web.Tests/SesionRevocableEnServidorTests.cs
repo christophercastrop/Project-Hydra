@@ -133,12 +133,12 @@ public class SesionRevocableEnServidorTests
         var sid = Guid.NewGuid();
         var actividad = new ActividadSesiones();
         var inicio = reloj.Ahora.AddHours(-12).AddMinutes(1);
-        var token = TokenSesionExtension.Proteger(protector, cuenta.Id, cuenta.SecurityStamp!, sid, new MarcasSesionOrigen(inicio, reloj.Ahora, TimeSpan.FromMinutes(480)), 0);
+        var token = TokenSesionExtension.Proteger(protector, cuenta.Id, cuenta.SecurityStamp!, sid, new MarcasSesionOrigen(inicio, reloj.Ahora, TimeSpan.FromMinutes(30)), 0);
         async Task<AuthenticateResult> Autenticar()
         {
             var handler = new ExtensionAuthenticationHandler(
                 new MonitorExtension(), NullLoggerFactory.Instance, UrlEncoder.Default, protector,
-                gestor.UserManager, new FabricaConPlazo(gestor.UserManager, minutos: 480), sesiones, new EstadoOperativoFalso(),
+                gestor.UserManager, new FabricaConPlazo(gestor.UserManager, minutos: 30), sesiones, new EstadoOperativoFalso(),
                 new SesionOrigenExtension(actividad, reloj), new GeneracionPoliticaExtensionFalsa());
             var http = new DefaultHttpContext();
             http.Request.Headers.Authorization = $"Extension {token}";
