@@ -119,6 +119,15 @@
     overflow: hidden;
 }
 
+/* El papel no se ajusta con contraste forzado, así que su borde pide a mano el color de sistema. */
+@media (forced-colors: active) {
+    .mi-firma-lienzo .firma-en-campo-lienzo,
+    .mi-firma-lienzo .firma-en-campo-lienzo:hover,
+    .mi-firma-guardada-marco {
+        border-color: CanvasText;
+    }
+}
+
 .mi-firma-guardada-imagen {
     max-width: 100%;
     max-height: 100%;

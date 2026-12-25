@@ -21,8 +21,8 @@ namespace CaeManager.Architecture.Tests;
 /// (<c>forced-color-adjust: none</c>);</item>
 /// <item>la letra que va sobre ese papel (la pista del lienzo de Mi firma y el
 /// texto alternativo de la imagen guardada) se lee (&gt;= 4,5:1);</item>
-/// <item>en las dos hojas, ninguna otra regla que termine en una de esas clases
-/// (con tema delante, con estado o repetida) declara un fondo que no sea papel
+/// <item>en las dos hojas, ninguna otra regla cuyo elemento final lleve una de esas
+/// clases (con tema delante, con estado, con otra clase o repetida) declara un fondo que no sea papel
 /// ni una letra que no se lea sobre él.</item>
 /// </list>
 ///
@@ -68,7 +68,7 @@ public class ContrasteDeFirmaYSelloSobrePapelTests
         (MarcoDeMiFirma, MarcoDeMiFirma),
     ];
 
-    /// <summary>Clases en las que no puede terminar ninguna regla que quite el papel.</summary>
+    /// <summary>Clases del elemento final de una regla que no puede quitar el papel.</summary>
     private static readonly string[] ClasesSobrePapel =
     [
         ".firma-en-campo-lienzo",
@@ -173,6 +173,8 @@ public class ContrasteDeFirmaYSelloSobrePapelTests
     [InlineData(".firma-guardada-vista-previa { max-width: 300px; } .firma-guardada-vista-previa { background: transparent; }")]
     [InlineData("@media (max-width: 768px) { .panel .mi-firma-guardada-imagen { background-color: var(--color-bg); } }")]
     [InlineData(".firma-guardada-vista-previa { color: var(--color-text); }")]
+    [InlineData(".panel .firma-en-campo-lienzo.activo { background-color: var(--color-bg); }")]
+    [InlineData(".firma-en-campo-lienzo[data-vacio]::before { background-color: var(--color-bg); }")]
     public void El_recorrido_marca_una_regla_que_quita_el_papel_o_la_letra(string css)
     {
         Incumplimientos(TokensDeEjemplo(), css, "oscuro").Should().ContainSingle();
@@ -190,13 +192,13 @@ public class ContrasteDeFirmaYSelloSobrePapelTests
         Incumplimientos(TokensDeEjemplo(), css, "oscuro").Should().BeEmpty();
     }
 
-    /// <summary>Reglas que terminan en una clase sobre papel y le ponen otro fondo o una letra ilegible sobre él.</summary>
+    /// <summary>Reglas cuyo elemento final lleva una clase sobre papel y le ponen otro fondo o una letra ilegible sobre él.</summary>
     private static IEnumerable<string> Incumplimientos(Tokens tokens, string css, string tema)
     {
         foreach (var regla in Reglas(css))
         {
-            var selector = SinEstados(regla.Selector).TrimEnd();
-            if (!ClasesSobrePapel.Any(clase => selector.EndsWith(clase, StringComparison.Ordinal)))
+            var elemento = Regex.Split(regla.Selector.Trim(), @"\s*[\s>+~]\s*")[^1];
+            if (!ClasesSobrePapel.Any(clase => Regex.IsMatch(elemento, Regex.Escape(clase) + @"(?![\w-])")))
                 continue;
 
             var (fondo, letra) = ColoresDelCuerpo(regla.Cuerpo);

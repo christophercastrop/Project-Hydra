@@ -125,6 +125,14 @@
     forced-color-adjust: none;
 }
 
+/* El papel no se ajusta con contraste forzado, así que su borde pide a mano el color de sistema. */
+@media (forced-colors: active) {
+    .firma-en-campo-lienzo,
+    .firma-guardada-vista-previa {
+        border-color: CanvasText;
+    }
+}
+
 /*
   Edición in situ de la pestaña "Información" (Centro 360 § 0.10) —
   Guardar/Cancelar bajo los campos editables, mismo alineado a la derecha
