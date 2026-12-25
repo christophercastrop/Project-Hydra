@@ -62,6 +62,39 @@ class Modelo(unittest.TestCase):
         self.assertEqual(guarda.problemas(BUENO), [])
         self.assertEqual(guarda.problemas(BUENO.replace("\n", "\r\n")), [])
 
+    def test_pasan_las_formas_de_ef_que_solo_llevan_valores(self):
+        for sentencia in (
+            'modelBuilder.HasAnnotation("x", @"a = 1\n            or b = 2");',
+            'modelBuilder.HasAnnotation("x", new byte[] { 1, 2 });',
+            'modelBuilder.HasAnnotation("x", new\n            byte[] { 1 });',
+            'modelBuilder.HasAnnotation("x", new string[] { "a" });',
+            'modelBuilder.HasAnnotation("x", new int[0]);',
+            'modelBuilder.HasAnnotation("x", new List<string>());',
+            'modelBuilder.HasAnnotation("x", new List<string> { "a" });',
+            'modelBuilder.HasAnnotation("x", 1.5E-07);',
+        ):
+            with self.subTest(sentencia):
+                self.assertEqual(guarda.problemas(BUENO.replace(EN_METODO, f"{EN_METODO}            {sentencia}\n")), [])
+
+    def test_partir_el_cuerpo_no_esconde_una_llamada(self):
+        # Para C#, el literal sigue en la segunda línea y `Leer()` se ejecuta. Leída sola,
+        # esa línea parece una sentencia válida.
+        segunda = '            modelBuilder.HasAnnotation("); Leer(); //");\n'
+        self.assertEqual(guarda.problemas(BUENO.replace(EN_METODO, EN_METODO + segunda)), [])
+        self.rechaza(BUENO.replace(EN_METODO, EN_METODO + '            modelBuilder.HasAnnotation("x", @"a\n' + segunda))
+
+    def test_el_fallo_dice_la_linea(self):
+        for sentencia, motivo in (
+            ("modelBuilder.Otro();", "«Otro» no está entre lo que declara modelo en ese sitio"),
+            ("$modelBuilder;", "no se sabe leer «$modelBuilder;»"),
+        ):
+            texto = BUENO.replace(EN_METODO, f"{EN_METODO}            {sentencia}\n")
+            linea = texto.split("\n").index(f"            {sentencia}") + 1
+            # Dos veces: una sentencia rechazada no puede quedar como ya leída.
+            for vez in (1, 2):
+                with self.subTest(sentencia, vez=vez):
+                    self.assertEqual(guarda.problemas(texto), [f"línea {linea}: {motivo}"])
+
     def test_no_pasa_otro_miembro(self):
         for miembro in (
             "protected override void Up(MigrationBuilder migrationBuilder) { }",
@@ -133,6 +166,13 @@ class Modelo(unittest.TestCase):
             'modelBuilder.HasAnnotation("x", true ? 1 : 2);',
             'modelBuilder.HasAnnotation("x", 1 - 2);',
             'modelBuilder.HasAnnotation("x", "a"u8);',
+            'modelBuilder.HasAnnotation("x", new Otro[0]);',
+            'modelBuilder.HasAnnotation("x", new int[Leer()]);',
+            'modelBuilder.HasAnnotation("x", new byte[] { Leer() });',
+            'modelBuilder.HasAnnotation("x", new List<Otro>());',
+            'modelBuilder.HasAnnotation("x", new List<string>(Leer()));',
+            'modelBuilder.HasAnnotation("x", new List<string> { Leer() });',
+            'modelBuilder.HasAnnotation("x", new List<string>().Count);',
             "modelBuilder.Otro();",
             "modelBuilder.Entity<Otro>();",
             "modelBuilder;",
@@ -168,10 +208,6 @@ class Repositorio(unittest.TestCase):
         ficheros = {
             f"{guarda.MIGRACIONES}/20260101000000_Prueba.Designer.cs": BUENO,
             f"{guarda.MIGRACIONES}/{guarda.INSTANTANEA}": INSTANTANEA,
-            ".dockerignore": "bin/\n# nota\ntests/\n",
-            "Dockerfile": "COPY global.json Directory.Build.props ./\nCOPY src/ src/\nCOPY --from=build /app .\n",
-            "Directory.Build.props": "<Project><!-- tests/ --></Project>",
-            "src/Web/Web.csproj": "<Project />",
         }
         ficheros.update(cambios or {})
         for ruta, contenido in ficheros.items():
@@ -193,22 +229,10 @@ class Repositorio(unittest.TestCase):
             {f"{guarda.MIGRACIONES}/{guarda.INSTANTANEA}": None},
             {f"{guarda.MIGRACIONES.lower()}/20260102000000_Otra.Designer.cs": "class Otra { }"},
             {f"{guarda.MIGRACIONES.replace('/Migrations', '/migrations')}/20260102000000_Otra.Designer.cs": "class Otra { }"},
-            {".dockerignore": "bin/\n"},
             {f"{guarda.MIGRACIONES}/dentro/20260102000000_Otra.Designer.cs": BUENO},
             {f"{guarda.MIGRACIONES}/20260102000000_Otra.designer.cs": BUENO},
             {f"{guarda.MIGRACIONES}/20260102000000_Otra.Designer.cs.Mas.cs": BUENO},
             {f"{guarda.MIGRACIONES}/{guarda.INSTANTANEA}.Mas.cs": BUENO},
-            {".dockerignore": "tests/\n!tests/Uno/\n"},
-            {".dockerignore": "tests/\n!**/*.cs\n"},
-            {".dockerignore": "# tests/\n"},
-            {"Dockerfile.dockerignore": "bin/\n"},
-            {"Dockerfile": "COPY . .\n"},
-            {"Dockerfile": "COPY src/ \\\n  tests/ ./\n"},
-            {"Dockerfile": "COPY [\"tests/\", \"x/\"]\n"},
-            {"Directory.Build.props": '<Compile Include="$(Raiz)tests/A.cs" />'},
-            {"src/Web/Web.csproj": '<Compile Include="../../tests/A.cs" />'},
-            {"src/Web/Web.csproj": '<Compile Include="..\\..\\tests\\A.cs" />'},
-            {"src/Directory.Build.props": '<Compile Include="../tests/A.cs" />'},
         ):
             with self.subTest(str(cambios)):
                 self.assertNotEqual(self.arbol(cambios)[1], [])

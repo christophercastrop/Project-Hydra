@@ -56,16 +56,15 @@ contiene "lee el resultado de zizmor" '          ZIZMOR: ${{ needs.zizmor.result
 contiene "sabe si la PR es un borrador" '          BORRADOR: ${{ github.event.pull_request.draft == true }}'
 contiene "solo un fork o Dependabot pueden saltarse CodeQL" "          SIN_PERMISO_DE_SUBIDA: \${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') }}"
 
-# Lo que CodeQL no analiza de C#: tres rutas, y en `src` solo código autogenerado.
+# Lo que CodeQL no analiza de C#: el modelo autogenerado de las migraciones.
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MIGRACIONES="src/CaeManager.Migrations.PostgreSQL/Migrations"
 esperadas="  - \"$MIGRACIONES/*.Designer.cs\"
-  - \"$MIGRACIONES/CaeManagerDbContextModelSnapshot.cs\"
-  - \"tests/**\""
+  - \"$MIGRACIONES/CaeManagerDbContextModelSnapshot.cs\""
 config="$(tr -d '\r' < "$RAIZ/.github/codeql/csharp.yml" | grep -vE '^ *(#|$)')"
 if [[ "$config" == "name: CodeQL C#
 paths-ignore:
-$esperadas" ]]; then ok "CodeQL excluye de C# solo las tres rutas acordadas"
+$esperadas" ]]; then ok "CodeQL excluye de C# solo el modelo autogenerado"
 else fallo "la configuración de CodeQL para C# no es la acordada: $config"; fi
 if [[ "$(tr -d '\r' < "$YML" | grep -cxF "          config-file: \${{ matrix.lenguaje == 'csharp' && './.github/codeql/csharp.yml' || '' }}")" -eq 1 ]]; then
   ok "la exclusión se aplica solo a C#"
