@@ -21,6 +21,11 @@ namespace CaeManager.Infrastructure.HerramientasPdf;
 /// por dos caminos, y se cierran los dos: que una tabla de referencias apunte ahí (todas tienen que apuntar a objetos y tablas
 /// ya leídos), o que reconstruya un archivo con la tabla rota buscando «N G obj» por todo el texto (no puede quedar ninguno sin leer).
 /// </para>
+///
+/// <para>
+/// El trabajo es proporcional al tamaño: cada recorrido se cuenta en pasos (<see cref="Contar"/>) y, si pasan de un tope por
+/// byte, el archivo cuenta como no leído. Se cuentan pasos y no tiempo para que el resultado no dependa de la máquina.
+/// </para>
 /// </summary>
 internal sealed class LectorObjetosPdf
 {
@@ -50,52 +55,80 @@ internal sealed class LectorObjetosPdf
     /// <summary>Un comentario más largo no es un comentario: cabe en él un archivo entero.</summary>
     private const int LongitudMaximaComentario = 1024;
 
+    /// <summary>Leer un archivo corriente cuesta entre dos y cinco pasos por byte.</summary>
+    private const int MaximoPasosPorByte = 16;
+
+    /// <summary>Lo que ocupa cada fila de una tabla de referencias (ISO 32000-1, 7.5.4). Hay lectores que las leen por su tamaño.</summary>
+    private const int LongitudDeFila = 20;
+
     private readonly byte[] _datos;
     private readonly Action<object> _alLeer;
     private readonly long _maximoBytes;
     private readonly int _maximoObjetos;
+    private readonly int _maximoPasosPorByte;
     private int _posicion;
     private int _objetos;
     private long _descomprimidos;
+    private long _pasos;
     private bool _cifrado;
     private bool _conFlujosDeObjetos;
 
     /// <summary>Dónde empieza cada objeto y cada tabla de referencias, y adónde apuntan las tablas.</summary>
     private readonly HashSet<int> _objetosLeidos = [];
     private readonly HashSet<int> _tablasLeidas = [];
-    private readonly HashSet<long> _apuntadosComoObjeto = [];
-    private readonly HashSet<long> _apuntadosComoTabla = [];
+    private readonly HashSet<int> _apuntadosComoObjeto = [];
+    private readonly HashSet<int> _apuntadosComoTabla = [];
 
-    private LectorObjetosPdf(byte[] datos, Action<object> alLeer, int maximoObjetos, long maximoBytes)
+    /// <summary>El menor y el mayor valor de cada objeto que es un entero, que puede estar repetido en otra revisión.</summary>
+    private readonly Dictionary<int, (long Menor, long Mayor)> _enteros = [];
+
+    private LectorObjetosPdf(byte[] datos, Action<object> alLeer, int maximoObjetos, long maximoBytes, int maximoPasosPorByte)
     {
         _datos = datos;
         _alLeer = alLeer;
         _maximoObjetos = maximoObjetos;
         _maximoBytes = maximoBytes;
+        _maximoPasosPorByte = maximoPasosPorByte;
     }
 
     /// <summary>
     /// Entrega a <paramref name="alLeer"/> el valor de cada objeto, y los diccionarios de cada tabla de referencias.
     /// <c>false</c> si no se ha podido leer todo: lo entregado hasta entonces no dice nada de lo que falta.
     /// </summary>
-    public static bool LeerTodos(byte[] pdf, Action<object> alLeer, int maximoObjetos, long maximoBytes)
+    public static bool LeerTodos(byte[] pdf, Action<object> alLeer, int maximoObjetos, long maximoBytes) =>
+        LeerTodos(pdf, alLeer, maximoObjetos, maximoBytes, out _);
+
+    /// <param name="pasos">El trabajo que ha costado, también si no se ha podido leer todo.</param>
+    internal static bool LeerTodos(byte[] pdf, Action<object> alLeer, int maximoObjetos, long maximoBytes, out long pasos,
+        int maximoPasosPorByte = MaximoPasosPorByte)
     {
+        var lector = new LectorObjetosPdf(pdf, alLeer, maximoObjetos, maximoBytes, maximoPasosPorByte);
         try
         {
-            new LectorObjetosPdf(pdf, alLeer, maximoObjetos, maximoBytes).LeerArchivo();
+            lector.LeerArchivo();
             return true;
         }
         catch (Exception ex) when (ex is NoSeEntiendeException or InvalidDataException)
         {
             return false;
         }
+        finally
+        {
+            pasos = lector._pasos;
+        }
+    }
+
+    private void Contar(long pasos)
+    {
+        _pasos += pasos;
+        if (_pasos > _maximoPasosPorByte * (_datos.Length + _descomprimidos + 1024))
+            throw new NoSeEntiendeException();
     }
 
     private void LeerArchivo()
     {
         var iniciosDeObjeto = new HashSet<int>();
         var iniciosDeTabla = new HashSet<int>();
-        var enteros = new Dictionary<int, List<long>>();
         var longitudesPorComprobar = new List<(int Numero, long Longitud)>();
 
         while (true)
@@ -113,7 +146,7 @@ internal sealed class LectorObjetosPdf
                 SaltarBlancos();
                 iniciosDeObjeto.Add(_posicion);
                 Exigir("obj");
-                LeerObjeto(inicio, numero, enteros, longitudesPorComprobar);
+                LeerObjeto(inicio, numero, longitudesPorComprobar);
                 continue;
             }
 
@@ -127,7 +160,7 @@ internal sealed class LectorObjetosPdf
                 case "startxref":
                     // La primera mitad de un archivo linealizado declara un cero.
                     if (LeerEnteroSuelto() is > 0 and var tabla)
-                        _apuntadosComoTabla.Add(tabla);
+                        Apuntar(_apuntadosComoTabla, tabla);
                     break;
                 default:
                     throw new NoSeEntiendeException();
@@ -135,33 +168,27 @@ internal sealed class LectorObjetosPdf
         }
 
         // La longitud de un flujo puede estar en otro objeto, y ese objeto, repetido en otra revisión.
-        if (longitudesPorComprobar.Exists(l =>
-                !enteros.TryGetValue(l.Numero, out var valores) || valores.Exists(valor => !Cuadra(valor, l.Longitud))))
+        if (longitudesPorComprobar.Exists(l => !_enteros.TryGetValue(l.Numero, out var valores)
+                || !Cuadra(valores.Menor, l.Longitud) || !Cuadra(valores.Mayor, l.Longitud)))
             throw new NoSeEntiendeException();
 
         // En un PDF cifrado, lo que otro lector ve en un flujo de objetos no es lo que hay escrito en él.
         if (_cifrado && _conFlujosDeObjetos)
             throw new NoSeEntiendeException();
 
-        if (!_apuntadosComoObjeto.All(posicion => Llega(posicion, _objetosLeidos))
-            || !_apuntadosComoTabla.All(posicion => Llega(posicion, _tablasLeidas)))
+        if (!Llegan(_apuntadosComoObjeto, _objetosLeidos) || !Llegan(_apuntadosComoTabla, _tablasLeidas))
             throw new NoSeEntiendeException();
 
-        if (HayOtra("obj"u8, iniciosDeObjeto, PuedeSeguirAUnNumero) || HayOtra("trailer"u8, iniciosDeTabla, _ => true))
+        if (HayOtra("obj"u8, iniciosDeObjeto, PuedeSeguirAUnNumero) || HayOtra("trailer"u8, iniciosDeTabla, EsPalabraSuelta))
             throw new NoSeEntiendeException();
     }
 
-    private void LeerObjeto(int inicio, int numero, Dictionary<int, List<long>> enteros, List<(int, long)> longitudesPorComprobar)
+    private void LeerObjeto(int inicio, int numero, List<(int, long)> longitudesPorComprobar)
     {
         ContarObjeto();
         var valor = LeerValor(0);
         _alLeer(valor);
-        if (valor is Simple { Entero: { } entero })
-        {
-            if (!enteros.TryGetValue(numero, out var valores))
-                enteros[numero] = valores = [];
-            valores.Add(entero);
-        }
+        AnotarEntero(numero, valor);
 
         SaltarBlancos();
         var palabra = LeerPalabra();
@@ -174,6 +201,14 @@ internal sealed class LectorObjetosPdf
 
         if (palabra != "endobj")
             throw new NoSeEntiendeException();
+    }
+
+    private void AnotarEntero(int numero, object valor)
+    {
+        if (valor is not Simple { Entero: { } entero })
+            return;
+        var (menor, mayor) = _enteros.TryGetValue(numero, out var valores) ? valores : (entero, entero);
+        _enteros[numero] = (Math.Min(menor, entero), Math.Max(mayor, entero));
     }
 
     private void LeerFlujo(int inicioDelObjeto, Diccionario diccionario, List<(int, long)> longitudesPorComprobar)
@@ -191,17 +226,13 @@ internal sealed class LectorObjetosPdf
         if (longitud < 0)
             throw new NoSeEntiendeException();
         _posicion = inicio + longitud + "endstream".Length;
-
-        if (diccionario.Tiene("/W") || diccionario.De("/Type").Any(tipo => tipo is Nombre { Valor: "/XRef" }))
-        {
-            _tablasLeidas.Add(inicioDelObjeto);
-            LeerTablaComprimida(diccionario, inicio, longitud);
-        }
+        Contar(longitud);
 
         // No se exige /Type: hay lectores que no lo miran.
-        if (!diccionario.Tiene("/First") && !diccionario.De("/Type").Any(tipo => tipo is Nombre { Valor: "/ObjStm" }))
+        var esTabla = diccionario.Tiene("/W") || diccionario.De("/Type").Any(tipo => tipo is Nombre { Valor: "/XRef" });
+        var esDeObjetos = diccionario.Tiene("/First") || diccionario.De("/Type").Any(tipo => tipo is Nombre { Valor: "/ObjStm" });
+        if (!esTabla && !esDeObjetos)
             return;
-        _conFlujosDeObjetos = true;
 
         switch (Unico(diccionario, "/Length"))
         {
@@ -214,43 +245,60 @@ internal sealed class LectorObjetosPdf
                 throw new NoSeEntiendeException();
         }
 
+        if (esTabla)
+        {
+            _tablasLeidas.Add(inicioDelObjeto);
+            LeerTablaComprimida(diccionario, inicio, longitud);
+        }
+
+        if (!esDeObjetos)
+            return;
+        _conFlujosDeObjetos = true;
+
         if (Unico(diccionario, "/N") is not Simple { Entero: { } cuantos } || Unico(diccionario, "/First") is not Simple { Entero: { } primero }
             || diccionario.Tiene("/DecodeParms") || diccionario.Tiene("/DP") || diccionario.Tiene("/F"))
             throw new NoSeEntiendeException();
 
         var contenido = LeerDatos(diccionario, inicio, longitud);
-        _objetos = new LectorObjetosPdf(contenido, _alLeer, _maximoObjetos - _objetos, 0).LeerFlujoDeObjetos(cuantos, primero) + _objetos;
+        var interior = new LectorObjetosPdf(contenido, _alLeer, _maximoObjetos - _objetos, 0, _maximoPasosPorByte);
+        interior.LeerFlujoDeObjetos(cuantos, primero, this);
+        _objetos += interior._objetos;
+        Contar(interior._pasos);
     }
 
     /// <summary>
     /// Cada objeto se lee desde la posición que declara la cabecera, que es la que usan los demás lectores. Tienen que ir en
-    /// orden y sin solaparse: si no, uno podría empezar dentro de una cadena de otro.
+    /// orden y sin solaparse: si no, uno podría empezar dentro de una cadena de otro. Entre ellos solo puede haber blancos.
     /// </summary>
-    private int LeerFlujoDeObjetos(long cuantos, long primero)
+    private void LeerFlujoDeObjetos(long cuantos, long primero, LectorObjetosPdf archivo)
     {
         if (cuantos < 0 || cuantos > _maximoObjetos || primero < 0 || primero > _datos.Length)
             throw new NoSeEntiendeException();
 
-        var posiciones = new long[cuantos];
+        var posiciones = new (int Numero, long Posicion)[cuantos];
         for (var i = 0; i < cuantos; i++)
+            posiciones[i] = (LeerEnteroSuelto(), primero + LeerEnteroSuelto());
+
+        IrA(primero);
+        foreach (var (numero, posicion) in posiciones)
         {
-            LeerEnteroSuelto();
-            posiciones[i] = primero + LeerEnteroSuelto();
+            IrA(posicion);
+            ContarObjeto();
+            var valor = LeerValor(0);
+            _alLeer(valor);
+            archivo.AnotarEntero(numero, valor);
         }
 
-        if (_posicion > primero)
-            throw new NoSeEntiendeException();
+        IrA(_datos.Length);
 
-        foreach (var posicion in posiciones)
+        void IrA(long posicion)
         {
-            if (posicion < _posicion || posicion > _datos.Length)
+            var fin = _posicion;
+            SaltarBlancos();
+            if (posicion < fin || posicion > _posicion)
                 throw new NoSeEntiendeException();
             _posicion = (int)posicion;
-            ContarObjeto();
-            _alLeer(LeerValor(0));
         }
-
-        return _objetos;
     }
 
     private byte[] LeerDatos(Diccionario diccionario, int inicio, int longitud)
@@ -300,15 +348,21 @@ internal sealed class LectorObjetosPdf
             }
 
             LeerEnteroSuelto();
-            for (var quedan = LeerEnteroSuelto(); quedan > 0; quedan--)
+            var filas = LeerEnteroSuelto();
+            SaltarBlancos();
+            var siguiente = (long)_posicion;
+            for (; filas > 0; filas--, siguiente += LongitudDeFila)
             {
+                SaltarBlancos();
+                if (_posicion != siguiente)
+                    throw new NoSeEntiendeException();
                 var posicion = LeerEnteroSuelto();
                 LeerEnteroSuelto();
                 SaltarBlancos();
                 switch (LeerPalabra())
                 {
                     case "n":
-                        _apuntadosComoObjeto.Add(posicion);
+                        Apuntar(_apuntadosComoObjeto, posicion);
                         break;
                     case "f":
                         break;
@@ -329,11 +383,16 @@ internal sealed class LectorObjetosPdf
 
         var ancho = (int)(tipo + campo + ultimo);
         var filas = QuitarPredictor(diccionario, LeerDatos(diccionario, inicio, longitud), ancho);
-        for (var fila = 0; ancho > 0 && fila + ancho <= filas.Length; fila += ancho)
+        Contar(filas.Length);
+        // Una fila a medias la completa algún lector con ceros. Sin comprimir, lo que sobra es el final de línea de «endstream».
+        var sobrante = ancho == 0 ? filas.Length : filas.Length % ancho;
+        if (sobrante > (diccionario.Tiene("/Filter") ? 0 : 2) || filas.AsSpan(filas.Length - sobrante).ContainsAnyExcept((byte)'\r', (byte)'\n'))
+            throw new NoSeEntiendeException();
+        for (var fila = 0; fila < filas.Length - sobrante; fila += ancho)
         {
             // Sin tipo, es una posición (ISO 32000-1, tabla 17).
             if (tipo == 0 || Numero(filas.AsSpan(fila, (int)tipo)) == 1)
-                _apuntadosComoObjeto.Add(Numero(filas.AsSpan(fila + (int)tipo, (int)campo)));
+                Apuntar(_apuntadosComoObjeto, Numero(filas.AsSpan(fila + (int)tipo, (int)campo)));
         }
     }
 
@@ -360,6 +419,10 @@ internal sealed class LectorObjetosPdf
             return datos;
         if (Unico(claves, "/Predictor") is not Simple { Entero: >= 10 and <= 15 }
             || Unico(claves, "/Columns") is not Simple { Entero: { } columnas } || columnas != ancho)
+            throw new NoSeEntiendeException();
+
+        // Sin filtro no hay predictor que valga para todos los lectores.
+        if (!diccionario.Tiene("/Filter") || datos.Length % (ancho + 1) != 0)
             throw new NoSeEntiendeException();
 
         var filas = datos.Length / (ancho + 1);
@@ -398,17 +461,46 @@ internal sealed class LectorObjetosPdf
     private void AnotarOtrasTablas(Diccionario diccionario)
     {
         foreach (var valor in diccionario.De("/Prev").Concat(diccionario.De("/XRefStm")))
-            _apuntadosComoTabla.Add(valor is Simple { Entero: { } posicion } ? posicion : throw new NoSeEntiendeException());
+            Apuntar(_apuntadosComoTabla, valor is Simple { Entero: { } posicion } ? posicion : throw new NoSeEntiendeException());
     }
 
-    /// <summary>Si desde esa posición lo primero que se lee es uno de los que ya se han leído; puede haber antes blancos.</summary>
-    private bool Llega(long posicion, HashSet<int> leidos)
+    /// <summary>Fuera del archivo no hay nada que leer.</summary>
+    private void Apuntar(HashSet<int> apuntados, long posicion)
     {
-        if (posicion >= _datos.Length)
-            return true; // Fuera del archivo no hay nada que leer.
-        _posicion = (int)posicion;
-        SaltarBlancos();
-        return leidos.Contains(_posicion);
+        if (posicion < _datos.Length)
+            apuntados.Add((int)posicion);
+    }
+
+    /// <summary>
+    /// Si desde cada posición apuntada lo primero que se lee es uno de los que ya se han leído; puede haber antes blancos y
+    /// comentarios. Se recorre el archivo una sola vez, de atrás adelante: adónde se llega desde una posición depende solo de
+    /// lo que hay detrás.
+    /// </summary>
+    private bool Llegan(HashSet<int> apuntados, HashSet<int> leidos)
+    {
+        if (apuntados.Count == 0)
+            return true;
+
+        Contar(_datos.Length);
+        const int aNingunSitio = -1;
+        var (finDeLinea, trasLaLinea, desdeLaSiguiente) = (_datos.Length, _datos.Length, _datos.Length);
+        for (var posicion = _datos.Length - 1; posicion >= 0; posicion--)
+        {
+            var valor = _datos[posicion];
+            var llega = valor switch
+            {
+                (byte)'%' => finDeLinea - posicion > LongitudMaximaComentario ? aNingunSitio : trasLaLinea,
+                _ when EsBlanco(valor) => desdeLaSiguiente,
+                _ => posicion,
+            };
+            if (valor is (byte)'\r' or (byte)'\n')
+                (finDeLinea, trasLaLinea) = (posicion, llega);
+            if (apuntados.Contains(posicion) && !leidos.Contains(llega))
+                return false;
+            desdeLaSiguiente = llega;
+        }
+
+        return true;
     }
 
     private object LeerValor(int profundidad)
@@ -497,6 +589,7 @@ internal sealed class LectorObjetosPdf
     /// </summary>
     private string LeerNombre()
     {
+        var inicio = _posicion;
         var nombre = new StringBuilder("/");
         for (_posicion++; _posicion < _datos.Length && !EsBlanco(_datos[_posicion]) && !EsDelimitador(_datos[_posicion]); _posicion++)
         {
@@ -518,11 +611,13 @@ internal sealed class LectorObjetosPdf
             }
         }
 
+        Contar(_posicion - inicio);
         return nombre.ToString();
     }
 
     private string LeerCadena()
     {
+        var inicio = _posicion;
         var texto = new StringBuilder();
         var abiertos = 1;
         for (_posicion++; _posicion < _datos.Length; _posicion++)
@@ -535,6 +630,7 @@ internal sealed class LectorObjetosPdf
                     break;
                 case ')' when --abiertos == 0:
                     _posicion++;
+                    Contar(_posicion - inicio);
                     return texto.ToString();
                 case '\\':
                     LeerEscape(texto);
@@ -571,6 +667,7 @@ internal sealed class LectorObjetosPdf
 
     private string LeerCadenaHexadecimal()
     {
+        var inicio = _posicion;
         var texto = new StringBuilder();
         var pendiente = -1;
         for (_posicion++; _posicion < _datos.Length; _posicion++)
@@ -579,6 +676,7 @@ internal sealed class LectorObjetosPdf
             if (c == '>')
             {
                 _posicion++;
+                Contar(_posicion - inicio);
                 if (pendiente >= 0)
                     texto.Append((char)(pendiente << 4));
                 return texto.ToString();
@@ -622,6 +720,7 @@ internal sealed class LectorObjetosPdf
         var inicio = _posicion;
         while (_posicion < _datos.Length && !EsBlanco(_datos[_posicion]) && !EsDelimitador(_datos[_posicion]))
             _posicion++;
+        Contar(_posicion - inicio);
         return _posicion - inicio is > 0 and <= 64
             ? Encoding.Latin1.GetString(_datos, inicio, _posicion - inicio)
             : throw new NoSeEntiendeException();
@@ -629,6 +728,7 @@ internal sealed class LectorObjetosPdf
 
     private void SaltarBlancos()
     {
+        var principio = _posicion;
         while (_posicion < _datos.Length)
         {
             if (EsBlanco(_datos[_posicion]))
@@ -638,7 +738,7 @@ internal sealed class LectorObjetosPdf
             }
 
             if (_datos[_posicion] != '%')
-                return;
+                break;
 
             var inicio = _posicion;
             while (_posicion < _datos.Length && _datos[_posicion] is not ((byte)'\r' or (byte)'\n'))
@@ -646,11 +746,14 @@ internal sealed class LectorObjetosPdf
             if (_posicion - inicio > LongitudMaximaComentario)
                 throw new NoSeEntiendeException();
         }
+
+        Contar(_posicion - principio + 1);
     }
 
     /// <summary>Si la palabra aparece, donde <paramref name="cuenta"/> diga que importa, en un sitio que no se ha leído como tal.</summary>
     private bool HayOtra(ReadOnlySpan<byte> palabra, HashSet<int> conocidas, Func<int, bool> cuenta)
     {
+        Contar(_datos.Length);
         for (var desde = 0; ;)
         {
             var relativo = _datos.AsSpan(desde).IndexOf(palabra);
@@ -679,10 +782,17 @@ internal sealed class LectorObjetosPdf
                 return true;
 
         var fin = i;
+        Contar(posicion - i);
         while (i >= 0 && (char.IsAsciiDigit((char)_datos[i]) || _datos[i] is (byte)'.' or (byte)'-' or (byte)'+' or (byte)'e' or (byte)'E'))
             i--;
+        Contar(fin - i);
         return fin - i >= 2 || (fin - i == 1 && i >= 0 && EsBlancoParaAlguno(_datos[i]));
     }
+
+    /// <summary>Si no es un trozo de otra palabra: «semitrailer» no la contiene para ningún lector.</summary>
+    private bool EsPalabraSuelta(int posicion) =>
+        !(posicion > 0 && char.IsAsciiLetter((char)_datos[posicion - 1]))
+        && !(posicion + "trailer".Length < _datos.Length && char.IsAsciiLetter((char)_datos[posicion + "trailer".Length]));
 
     private void ContarObjeto()
     {

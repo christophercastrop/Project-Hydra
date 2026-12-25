@@ -185,7 +185,10 @@ public sealed class ConservacionPdfFirmadoTests
     [Theory]
     [InlineData("tabla")]
     [InlineData("comprimida")]
-    [InlineData("predictor")]
+    [InlineData("predictor 1")]
+    [InlineData("predictor 2")]
+    [InlineData("predictor 3")]
+    [InlineData("predictor 4")]
     [InlineData("sin tipo")]
     public void Una_tabla_que_apunta_dentro_de_otra_cosa_impide_conservarlo(string forma)
     {
@@ -204,19 +207,91 @@ public sealed class ConservacionPdfFirmadoTests
     private static string TablaComprimida(int posicion, string forma)
     {
         byte[] fila = [(byte)(posicion >> 16), (byte)(posicion >> 8), (byte)posicion];
-        // Con predictor «Up», cada fila se guarda como su diferencia con la anterior; la primera nombra el objeto 1, que está en 9.
-        byte[] datos = forma switch
-        {
-            "predictor" => [2, 1, 0, 0, 9, 2, 0, fila[0], fila[1], (byte)(fila[2] - 9)],
-            "sin tipo" => fila,
-            _ => [1, .. fila],
-        };
+        var conPredictor = forma.StartsWith("predictor", StringComparison.Ordinal);
+        byte[] datos = forma == "sin tipo" ? fila : conPredictor ? ConPredictor(forma[^1] - '0', [1, .. fila]) : [1, .. fila];
         using var comprimido = new MemoryStream();
         using (var zlib = new ZLibStream(comprimido, CompressionLevel.Optimal, leaveOpen: true))
             zlib.Write(datos);
-        var claves = forma == "predictor" ? "/DecodeParms << /Predictor 12 /Columns 4 >>" : "";
+        var claves = conPredictor ? "/DecodeParms << /Predictor 12 /Columns 4 >>" : "";
         return $"95 0 obj\n<< /Type /XRef /Size 96 /W [{(forma == "sin tipo" ? 0 : 1)} 3 0] /Index [90 1] /Filter /FlateDecode {claves} "
             + $"/Length {comprimido.Length} >>\nstream\n{Encoding.Latin1.GetString(comprimido.ToArray())}\nendstream\nendobj\n";
+    }
+
+    /// <summary>
+    /// Dos filas filtradas como las de un PNG: la primera, sin filtro, nombra el objeto 1, que está en 9; la segunda guarda su
+    /// diferencia con lo de la izquierda (1), lo de arriba (2), la media de los dos (3) o el más parecido de los tres (4).
+    /// </summary>
+    private static byte[] ConPredictor(int filtro, byte[] fila)
+    {
+        byte[] anterior = [1, 0, 0, 9];
+        var datos = new List<byte> { 0, 1, 0, 0, 9, (byte)filtro };
+        for (var i = 0; i < fila.Length; i++)
+        {
+            int izquierda = i > 0 ? fila[i - 1] : 0, arriba = anterior[i], diagonal = i > 0 ? anterior[i - 1] : 0;
+            var estimado = izquierda + arriba - diagonal;
+            var previsto = filtro switch
+            {
+                1 => izquierda,
+                2 => arriba,
+                3 => (izquierda + arriba) / 2,
+                _ => new[] { izquierda, arriba, diagonal }.MinBy(v => Math.Abs(estimado - v)),
+            };
+            datos.Add((byte)(fila[i] - previsto));
+        }
+
+        return [.. datos];
+    }
+
+    [Theory]
+    [InlineData("/Length ", "/Length 1")]
+    [InlineData("/Length ", "/Otra ")]
+    [InlineData("/Length ", "/DecodeParms << /Predictor 12 /Columns 4 >> /Length ")]
+    [InlineData("[1 3 0]", "[1 2 0]")]
+    [InlineData("[1 3 0]", "[0 0 0]")]
+    public void Una_tabla_comprimida_que_otro_lector_podria_leer_de_otra_manera_no_se_conserva(string clave, string cambio)
+    {
+        var tabla = TablaComprimida(9, "comprimida");
+
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: tabla)).Should().Be(SeConserva, "control");
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: tabla.Replace(clave, cambio))).Should().Be(SeReescribe);
+    }
+
+    [Fact]
+    public void Una_tabla_con_predictor_y_sin_comprimir_no_se_conserva()
+    {
+        string Con(string claves, byte[] datos) => $"95 0 obj\n<< /Type /XRef /Size 96 /W [1 3 0] /Index [90 2] {claves} /Length {datos.Length} >>\n"
+            + $"stream\n{Encoding.Latin1.GetString(datos)}endstream\nendobj\n";
+
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: Con("", [1, 0, 0, 9, 1, 0, 0, 9]))).Should().Be(SeConserva, "control");
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: Con("/DecodeParms << /Predictor 12 /Columns 4 >>", ConPredictor(2, [1, 0, 0, 9]))))
+            .Should().Be(SeReescribe);
+    }
+
+    [Fact]
+    public void Una_tabla_comprimida_tambien_remite_a_otras()
+    {
+        var tabla = TablaComprimida(9, "comprimida");
+
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: tabla.Replace("/Size", "/Prev 9 /Size"))).Should().Be(SeReescribe);
+    }
+
+    [Theory]
+    [InlineData("0000000009 00000 n\n0000000009 00000 n \n")]
+    [InlineData("0000000009 00000 n  \n0000000009 00000 n \n")]
+    [InlineData("9 0 n 9 0 n %0000000\n")]
+    public void Una_tabla_cuyas_filas_no_miden_lo_que_dice_la_norma_no_se_conserva(string filas)
+    {
+        string Con(string texto) => $"xref\n1 2\n{texto}trailer\n<< >>\n";
+
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: Con("0000000009 00000 n \n0000000009 00000 n \n"))).Should().Be(SeConserva, "control");
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: Con(filas))).Should().Be(SeReescribe);
+    }
+
+    [Fact]
+    public void La_palabra_trailer_dentro_de_otra_no_impide_conservarlo()
+    {
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: "90 0 obj\n(Seguro del semitrailer y de los trailers)\nendobj\n")).Should().Be(SeConserva);
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: "90 0 obj\n(trailer<< /Root 9 0 R >>)\nendobj\n")).Should().Be(SeReescribe);
     }
 
     [Theory]
@@ -229,6 +304,92 @@ public sealed class ConservacionPdfFirmadoTests
     {
         Incorporar(PdfFirmadoDePrueba.Crear(sueltos: "startxref\n0\n%%EOF\nxref\n0 0\ntrailer\n<< >>\n")).Should().Be(SeConserva, "control");
         Incorporar(PdfFirmadoDePrueba.Crear(sueltos: sueltos)).Should().Be(SeReescribe);
+    }
+
+    /// <summary>Cuenta pasos y no tiempo: el resultado es el mismo en cualquier máquina.</summary>
+    [Theory]
+    [InlineData("blancos")]
+    [InlineData("comentarios")]
+    [InlineData("comentarios a medias")]
+    [InlineData("numeros")]
+    [InlineData("longitudes")]
+    public void El_trabajo_de_leer_un_archivo_crece_como_su_tamano(string forma)
+    {
+        var (pequeno, tamanoPequeno) = Pasos(1_000);
+        var veces = 1_000L * (10 << 20) / tamanoPequeno;
+        var (grande, tamanoGrande) = Pasos((int)veces);
+
+        tamanoGrande.Should().BeInRange(9 << 20, 11 << 20, "precondición: el tamaño mayor que se puede subir");
+        ((double)grande / tamanoGrande).Should().BeLessThan(1.5 * pequeno / tamanoPequeno);
+
+        (long Pasos, long Tamano) Pasos(int veces)
+        {
+            var pdf = Encoding.Latin1.GetBytes("%PDF-1.7\n" + Forma(forma, veces, desde: 9));
+            LectorObjetosPdf.LeerTodos(pdf, _ => { }, 1_000_000, 1 << 20, out var pasos).Should().BeTrue("se lee entero, sin agotar el tope");
+            return (pasos, pdf.Length);
+        }
+    }
+
+    [Fact]
+    public void Un_archivo_que_agota_los_pasos_no_cuenta_como_leido()
+    {
+        var pdf = Encoding.Latin1.GetBytes("%PDF-1.7\n" + Forma("numeros", 5_000, desde: 9));
+
+        LectorObjetosPdf.LeerTodos(pdf, _ => { }, 100, 0, out var pasos).Should().BeTrue("control");
+        pasos.Should().BeGreaterThan(2 * (pdf.Length + 1024), "precondición");
+        LectorObjetosPdf.LeerTodos(pdf, _ => { }, 100, 0, out pasos, maximoPasosPorByte: 2).Should().BeFalse();
+        pasos.Should().BeLessThan(3 * (pdf.Length + 1024), "se deja en cuanto se agotan");
+    }
+
+    private static string Forma(string forma, int veces, int desde)
+    {
+        const string objeto = "1 0 obj\n<< >>\nendobj\n";
+        // Cada fila de la tabla apunta a un sitio distinto de lo que hay antes del primer objeto, y desde todos se llega a él.
+        string Con(string trozo, int dentro) =>
+            string.Concat(Enumerable.Repeat(trozo, veces)) + objeto + $"xref\n1 {veces}\n"
+            + string.Concat(Enumerable.Range(0, veces).Select(i => $"{desde + i * trozo.Length + dentro:D10} 00000 n \n")) + "trailer\n<< >>\n";
+
+        return forma switch
+        {
+            "blancos" => Con(" ", 0),
+            "comentarios" => Con("%a \n", 0),
+            "comentarios a medias" => Con("%a \n", 2),
+            "numeros" => $"1 0 obj\n[{string.Concat(Enumerable.Repeat("1 ", veces))}]\nendobj\n",
+            _ => string.Concat(Enumerable.Repeat("1 0 obj\n11\nendobj\n", veces))
+                + string.Concat(Enumerable.Repeat("2 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Length 1 0 R >>\nstream\n3 0 (Nada) \nendstream\nendobj\n", veces)),
+        };
+    }
+
+    [Fact]
+    public void Un_PDF_firmado_grande_y_corriente_se_conserva()
+    {
+        var datos = new byte[9 << 20];
+        new Random(1).NextBytes(datos);
+        var imagen = Encoding.Latin1.GetString(datos).Replace("obj", "abj");
+
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: $"90 0 obj\n<< /Length {imagen.Length} >>\nstream\n{imagen}\nendstream\nendobj\n"))
+            .Should().Be(SeConserva);
+    }
+
+    [Theory]
+    [InlineData("91 0 << >> /JS (x)", 5, 1)]
+    [InlineData("91 0 92 0 << >>", 10, 1)]
+    [InlineData("91 0 (a) (b) 92", 5, 1)]
+    public void Un_flujo_de_objetos_con_algo_que_su_cabecera_no_nombra_no_se_conserva(string contenido, int primero, int cuantos)
+    {
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: FlujoDeObjetos("91 0 % nota\n << >> \n"))).Should().Be(SeConserva, "control");
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: FlujoDeObjetos(contenido, primero: primero, cuantos: cuantos))).Should().Be(SeReescribe);
+    }
+
+    [Fact]
+    public void Un_archivo_con_mas_firmas_de_las_que_se_comprueban_se_reescribe()
+    {
+        byte[] Con(int campos) => PdfFirmadoDePrueba.Crear(
+            campos: string.Join(' ', Enumerable.Range(6, campos).Select(i => $"{i} 0 R")),
+            objetos: [.. Enumerable.Range(6, campos).Select(i => $"<< /FT /Sig /T (Otro{i}) /V 5 0 R >>")]);
+
+        Incorporar(Con(49)).Should().Be(SeConserva, "control");
+        Incorporar(Con(50)).Should().Be(SeReescribe);
     }
 
     [Fact]
@@ -250,6 +411,9 @@ public sealed class ConservacionPdfFirmadoTests
 
         Incorporar(PdfFirmadoDePrueba.Crear(sueltos: Con(longitud))).Should().Be(SeConserva);
         Incorporar(PdfFirmadoDePrueba.Crear(sueltos: Con("9999"))).Should().Be(SeReescribe);
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: Con(longitud) + "92 0 obj\n9999\nendobj\n"))
+            .Should().Be(SeReescribe, "todos los valores que tenga ese objeto tienen que cuadrar");
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: Con(longitud) + FlujoDeObjetos("92 0 9999"))).Should().Be(SeReescribe);
     }
 
     [Fact]

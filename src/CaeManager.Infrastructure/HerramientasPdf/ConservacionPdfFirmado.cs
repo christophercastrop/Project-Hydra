@@ -24,6 +24,10 @@ internal static class ConservacionPdfFirmado
 {
     private const string SelloDeTiempoDelDocumento = "/ETSI.RFC3161";
 
+    /// <summary>Cada firma vuelve a recorrer el archivo que cubre: con más, o si entre todas pasan del total, no se comprueban.</summary>
+    private const int MaximoFirmas = 50;
+    private const long MaximoBytesFirmados = 1L << 30;
+
     /// <param name="documento">El documento abierto de <paramref name="pdf"/>, antes de modificarlo.</param>
     /// <param name="diccionarios">Todos los de <paramref name="documento"/>, también los escritos dentro de otro objeto.</param>
     public static bool SePuedeConservar(
@@ -33,6 +37,7 @@ internal static class ConservacionPdfFirmado
         {
             return pdf.AsSpan().StartsWith(ProtocoloProcesoHerramientasPdf.CabeceraPdf)
                 && !ContenidoActivoPdf.PuedeLlevar(pdf)
+                && diccionarios.Count(EsCampoDeFirma) <= MaximoFirmas
                 && FirmasIntegrasHastaElFinal(pdf, documento, diccionarios.Where(esDiccionarioDeFirma));
         }
         catch (Exception)
@@ -43,6 +48,9 @@ internal static class ConservacionPdfFirmado
         }
     }
 
+    private static bool EsCampoDeFirma(PdfDictionary diccionario) =>
+        diccionario.Elements.ContainsKey("/FT") && diccionario.Elements.GetName("/FT") == "/Sig";
+
     private static bool FirmasIntegrasHastaElFinal(byte[] pdf, PdfDocument documento, IEnumerable<PdfDictionary> diccionariosDeFirma)
     {
         // Varios campos pueden compartir un valor: cada firma se comprueba una vez.
@@ -52,6 +60,7 @@ internal static class ConservacionPdfFirmado
 
         // Un diccionario de firma que no es el valor de un campo no se ha podido situar, y no se da por comprobado.
         return firmas.Count > 0
+            && firmas.Sum(firma => firma.ByteRange.Sum(tramo => (long)tramo)) <= MaximoBytesFirmados
             && diccionariosDeFirma.All(situados.Contains)
             && firmas.All(firma => firma.Alcance != AlcanceFirmaPdf.Incorrecto && EsIntegra(pdf, firma))
             && firmas.Any(firma => firma.Alcance == AlcanceFirmaPdf.DocumentoCompleto);
