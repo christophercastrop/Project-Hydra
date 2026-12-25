@@ -6,6 +6,7 @@ using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Application.Vehiculos;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Proyectos;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -31,7 +32,8 @@ public record VehiculoProyectoDto(Guid Id, string Nombre, string Modelo, string 
 }
 
 /// <summary>
-/// Vehículos de las Empresas empleadoras de los técnicos activos y visibles del Proyecto.
+/// Vehículos de las Empresas empleadoras de los técnicos activos y visibles del Proyecto, o, si se cerró a mano, de los que
+/// lo estaban al cerrarlo (<see cref="MotivoBajaProyectoTecnico.CierreDelProyecto"/>).
 /// La derivación comparte con <c>ObtenerEmpresasProyecto</c> la visibilidad del Cliente empresarial,
 /// del Centro, de las Empresas y de las rutas por Relación de Subcontrata. Un
 /// Vehículo no se asigna a un Proyecto en el modelo —y tampoco a un Centro—, así que esta lectura es
@@ -60,7 +62,8 @@ public class ObtenerVehiculosProyectoQueryHandler(
         var trabajadorIdsVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
         var participantes = await (
             from tecnico in proyectosContext.ProyectosTecnicos
-            where tecnico.ProyectoId == proyecto.Id && tecnico.FechaBaja == null
+            where tecnico.ProyectoId == proyecto.Id
+                && (tecnico.FechaBaja == null || tecnico.MotivoBaja == MotivoBajaProyectoTecnico.CierreDelProyecto)
                 && (trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(tecnico.TrabajadorId))
             join trabajador in trabajadoresContext.Trabajadores on tecnico.TrabajadorId equals trabajador.Id
             join empresa in empresasContext.Empresas on (trabajador.EmpresaId ?? trabajador.SubcontrataId) equals (Guid?)empresa.Id
