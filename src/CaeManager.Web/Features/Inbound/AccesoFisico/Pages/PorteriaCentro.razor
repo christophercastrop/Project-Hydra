@@ -160,7 +160,17 @@
                             <ul class="porteria-pendientes" data-pieza="porteria-pendientes">
                                 @foreach (var pendiente in c.RequisitosPendientes)
                                 {
-                                    @if (pendiente.ConsulteACoordinacion)
+                                    @if (pendiente.Estado == EstadoRequisitoPendiente.PendienteDeValidar)
+                                    {
+                                        <li data-pendiente="validacion">
+                                            @if (pendiente.ConsulteACoordinacion)
+                                            {
+                                                <span>@ConsulteACoordinacion(c.Resultado)</span>
+                                            }
+                                            <span class="porteria-pendiente-estado">@Estado(EstadoRequisitoPendiente.PendienteDeValidar)</span>
+                                        </li>
+                                    }
+                                    else if (pendiente.ConsulteACoordinacion)
                                     {
                                         <li data-pendiente="coordinacion">@ConsulteACoordinacion(c.Resultado)</li>
                                     }
@@ -695,6 +705,7 @@
     {
         EstadoRequisitoPendiente.SinDocumentoValidado => Textos["EstadoSinDocumentoValidado"].Value,
         EstadoRequisitoPendiente.PendienteDeSubir => Textos["EstadoPendienteDeSubir"].Value,
+        EstadoRequisitoPendiente.PendienteDeValidar => Textos["EstadoPendienteDeValidar"].Value,
         EstadoRequisitoPendiente.Rechazado => Textos["EstadoRechazado"].Value,
         EstadoRequisitoPendiente.Vencido => Textos["EstadoVencido"].Value,
         EstadoRequisitoPendiente.SinFechaDeVencimiento => Textos["EstadoSinFechaDeVencimiento"].Value,

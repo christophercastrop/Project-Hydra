@@ -372,6 +372,43 @@ public class PorteriaCentroTests : BunitContext
         }
     }
 
+    [Theory]
+    [InlineData("es-ES", true, "Pendiente de validar", "Acceso denegado, consulte a coordinación")]
+    [InlineData("ca-ES", true, "Pendent de validar", "Accés denegat, consulteu coordinació")]
+    [InlineData("es-ES", false, "Pendiente de validar", "Acceso denegado, consulte a coordinación")]
+    [InlineData("ca-ES", false, "Pendent de validar", "Accés denegat, consulteu coordinació")]
+    public async Task La_validacion_pendiente_muestra_solo_el_estado_y_mantiene_la_entrada_denegada(
+        string cultura, bool consulteACoordinacion, string estado, string aviso)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+            const string nombre = "Seguro de responsabilidad civil";
+            var pendiente = Pendiente(nombre, EstadoRequisitoPendiente.PendienteDeValidar, new DateOnly(2026, 10, 1))
+                with
+            { ConsulteACoordinacion = consulteACoordinacion };
+            _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.NoAutorizado,
+                [pendiente, PendienteDeSaludConDatos]));
+            var cut = await AbrirAsync();
+            await LeerAsync(cut);
+
+            cut.Find("[data-pieza=porteria-resultado]").GetAttribute("data-estado").Should().Be("rojo");
+            cut.FindAll("[data-accion=registrar-entrada]").Should().BeEmpty();
+            cut.Find("[data-pieza=porteria-pendientes]").TextContent.Should().Contain(estado);
+            var linea = cut.Find("[data-pendiente=validacion]");
+            linea.Children.Select(hijo => hijo.TextContent.Trim()).Should()
+                .Equal(consulteACoordinacion ? new[] { aviso, estado } : new[] { estado });
+            cut.Find("[data-pendiente=coordinacion]").TextContent.Trim().Should().Be(aviso);
+            cut.FindAll(".porteria-pendiente-fecha").Should().BeEmpty();
+            cut.Markup.Should().NotContain(nombre).And.NotContain(Salud);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
     [Fact]
     public async Task Rojo_no_ofrece_la_entrada_y_del_requisito_de_salud_solo_dice_que_consulte_a_coordinacion()
     {
