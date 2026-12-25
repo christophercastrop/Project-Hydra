@@ -41,6 +41,10 @@ public static class VeredictoInboundErrores
     public static readonly Error OriginalCambiado = Error.Crear(
         "VeredictoInbound.OriginalCambiado", "El archivo del Documento original cambió después del veredicto.");
 
+    public static readonly Error ArchivoNoExaminado = Error.Crear(
+        "VeredictoInbound.ArchivoNoExaminado",
+        "El archivo del documento no es el que habías descargado. Descárgalo, revísalo y vuelve a decidir.");
+
     public static readonly Error SoloConclusionNoAdmitida = Error.Crear(
         "VeredictoInbound.SoloConclusionNoAdmitida",
         "Un certificado de aptitud se registra con su conclusión, y el veredicto con Deshacer todavía no la admite.");
@@ -82,11 +86,17 @@ public static class VeredictoInboundErrores
 /// <see cref="MaterializarVeredictosInboundCommand"/>.
 /// </summary>
 /// <param name="FechasVistas">Las fechas del original que vio el Gestor CAE, como en <see cref="RegistrarEvidenciaInboundCommand"/>.</param>
+/// <param name="HuellaVista">
+/// SHA-256, en hexadecimal y minúsculas, del archivo que se entregó completo al Gestor CAE antes de decidir. Si no es la del
+/// original que se registra, no hay veredicto y responde <see cref="VeredictoInboundErrores.ArchivoNoExaminado"/>. Nula solo si no
+/// ha pedido el archivo: entonces el veredicto lleva la huella del original de ese momento. No tiene valor por defecto para que
+/// quien llama tenga que decirlo. El lote no la usa: la suya es la de su apertura protegida.
+/// </param>
 /// <param name="Rechazo">Con él, el veredicto es Rechazar; sin él, Validar.</param>
 [AreaDelEncargo("ContratosAcceso")]
 public record RegistrarVeredictoInboundCommand(
     Guid ContratoAccesoId, Guid DocumentoOrigenId, Guid TipoDocumentoId, FechasDocumentoVistas FechasVistas,
-    RechazoInicialEvidenciaInbound? Rechazo = null) : ICommand<Guid>, IComandoInbound
+    string? HuellaVista, RechazoInicialEvidenciaInbound? Rechazo = null) : ICommand<Guid>, IComandoInbound
 {
     public LoteValidacionInbound? Lote { get; init; }
 }
@@ -112,7 +122,7 @@ public class RegistrarVeredictoInboundCommandValidator : AbstractValidator<Regis
 /// Las mismas comprobaciones que <see cref="RegistrarEvidenciaInboundCommandHandler"/>, en el mismo orden y con los mismos
 /// errores (capacidad, cartera, D-12.2, registro del original, autorización vigente, D-12, fechas vistas, ámbito del tipo),
 /// más una: un solo veredicto en ventana por par. Lee el binario del original para guardar su huella (la que comprobará la
-/// materialización) y no copia nada. La comprobación final y el alta van con el Documento original bloqueado
+/// materialización), la compara con la del archivo entregado a quien decide y no copia nada. La comprobación final y el alta van con el Documento original bloqueado
 /// (<see cref="ISerializacionFechasDocumentoOriginal"/>, FOR UPDATE), el mismo bloqueo que toma el registro firme: un
 /// veredicto y una evidencia del mismo par no pueden nacer a la vez.
 /// </summary>
@@ -250,6 +260,9 @@ public partial class RegistrarVeredictoInboundCommandHandler(
                     || !request.FechasVistas.CoincidenCon(bloqueado.FechaEmision, bloqueado.FechaVencimiento)
                     || !bloqueado.ArchivoCoincide)
                     return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
+                // Con la fila bloqueada y la misma referencia de archivo, la huella leída es la del original vigente.
+                if (request.HuellaVista is { } vista && vista != huella)
+                    return Result.Fallo<Guid>(VeredictoInboundErrores.ArchivoNoExaminado);
 
                 var objeto = new VeredictoInbound.Objeto(request.ContratoAccesoId, tenantOrigen, request.DocumentoOrigenId, huella,
                     request.TipoDocumentoId, bloqueado.FechaEmision, bloqueado.FechaVencimiento);

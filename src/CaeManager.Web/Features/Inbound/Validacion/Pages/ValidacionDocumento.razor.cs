@@ -58,6 +58,8 @@ public partial class ValidacionDocumento : IDisposable
     private string? _huellaConclusion;
     // La del archivo descargado que conoce la pantalla. Sin ella no se puede elegir la conclusión.
     private string? _huellaDescargada;
+    // En los documentos sin conclusión, la del último archivo que se entregó a la pantalla: con ella va cada decisión.
+    private string? _huellaVista;
     private int _eleccionesRechazadas;
     private IDisposable? _avisoDescarga;
     private ColaValidacion? _cola;
@@ -446,6 +448,7 @@ public partial class ValidacionDocumento : IDisposable
     {
         BorrarConclusion();
         _huellaDescargada = null;
+        _huellaVista = null;
         _modo = ModoVeredicto.Ninguno;
         _falta = string.Empty;
         _explicacion = string.Empty;
@@ -516,10 +519,19 @@ public partial class ValidacionDocumento : IDisposable
         _huellaConclusion = null;
     }
 
-    /// <summary>Sigue al archivo descargado: si es otro, o deja de haberlo, la conclusión elegida no vale.</summary>
+    /// <summary>
+    /// Sigue al archivo descargado: si es otro, o deja de haberlo, la conclusión elegida no vale, y una decisión ordinaria a
+    /// medias se tiene que volver a confirmar.
+    /// </summary>
     private async Task ActualizarDescargaAsync()
     {
-        if (_desechada || _doc is not { SoloConclusionAptitud: true } doc) return;
+        if (_desechada || _doc is not { } doc) return;
+        if (!doc.SoloConclusionAptitud)
+        {
+            await ActualizarArchivoVistoAsync(doc.Id);
+            return;
+        }
+
         var huella = await Servicio.ObtenerHuellaDescargadaAsync(doc.Id);
         if (_desechada || _doc?.Id != doc.Id || huella == _huellaDescargada) return;
         _huellaDescargada = huella;
@@ -534,6 +546,20 @@ public partial class ValidacionDocumento : IDisposable
             }
         }
 
+        StateHasChanged();
+    }
+
+    private async Task ActualizarArchivoVistoAsync(Guid documentoId)
+    {
+        var entregado = await Servicio.ObtenerArchivoEntregadoAsync(documentoId);
+        if (_desechada || _doc?.Id != documentoId || entregado.Huella is not { } huella || huella == _huellaVista) return;
+        var esOtro = _huellaVista is not null;
+        _huellaVista = huella;
+        // Con un envío en vuelo decide su respuesta, que ya lleva la huella anterior.
+        if (!esOtro || _enviando) return;
+        // La explicación escrita se conserva: la persona la revisa con el archivo nuevo.
+        if (_confirmandoValidar || _modo != ModoVeredicto.Ninguno) Toast.Mostrar(TextosValidacion["ArchivoNoExaminado"]);
+        _confirmandoValidar = false;
         StateHasChanged();
     }
 
@@ -588,7 +614,7 @@ public partial class ValidacionDocumento : IDisposable
     {
         if (_doc is null || _enviando) return;
         await Registrar(
-            () => Servicio.ValidarAsync(new SolicitudValidar(_doc.Id, _doc.Emision, _doc.Vencimiento, confirmado, [.. _destinos], _conclusion, _huellaConclusion)),
+            () => Servicio.ValidarAsync(new SolicitudValidar(_doc.Id, _doc.Emision, _doc.Vencimiento, confirmado, [.. _destinos], _conclusion, _huellaConclusion, _huellaVista)),
             // La conclusión médica queda firme; el veredicto ordinario aún se puede deshacer y se aplica después.
             confirmado ? registrado => TextosValidacion[registrado.Deshacible ? "ValidadoConfirmado" : "ConclusionRegistrada"].Value : null);
     }
@@ -611,7 +637,7 @@ public partial class ValidacionDocumento : IDisposable
         }
 
         await Registrar(
-            () => Servicio.RechazarAsync(new SolicitudRechazar(_doc!.Id, _motivo, _explicacion.Trim(), _doc.Emision, _doc.Vencimiento)),
+            () => Servicio.RechazarAsync(new SolicitudRechazar(_doc!.Id, _motivo, _explicacion.Trim(), _doc.Emision, _doc.Vencimiento, _huellaVista)),
             null);
     }
 
@@ -638,7 +664,7 @@ public partial class ValidacionDocumento : IDisposable
             return;
         }
 
-        var solicitud = new SolicitudMarcarIncompleto(_doc!.Id, _falta, _explicacion.Trim(), _doc.Emision, _doc.Vencimiento);
+        var solicitud = new SolicitudMarcarIncompleto(_doc!.Id, _falta, _explicacion.Trim(), _doc.Emision, _doc.Vencimiento, _huellaVista);
         await Registrar(() => Servicio.MarcarIncompletoAsync(solicitud),
             etiqueta == "Otro" ? null : _ => $"{TextosValidacion["MarcadoIncompleto"]}. {TextosValidacion[etiqueta]}");
     }
@@ -718,6 +744,8 @@ public partial class ValidacionDocumento : IDisposable
         {
             _enviando = false;
             if (!_desechada && documentoId == Id) _confirmandoValidar = false;
+            // Lo que se terminara de descargar durante el envío.
+            if (!recargar && _doc is { SoloConclusionAptitud: false }) await ActualizarDescargaAsync();
             if (recargar && !_desechada && documentoId == Id)
             {
                 var borrador = (Modo: _modo, _motivo, _falta, _explicacion);

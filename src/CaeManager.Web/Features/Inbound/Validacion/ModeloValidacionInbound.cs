@@ -193,13 +193,24 @@ public sealed record DocumentoAValidar(
     public bool EsNuevaVersion { get; init; }
 }
 
+/// <summary>Lo que se ha entregado a esta pantalla del archivo de un documento.</summary>
+/// <param name="Huella">La del último que recibió completo, aunque después se empezara a entregar otro; nula si no recibió ninguno.</param>
+/// <param name="SinTerminar">Se pidió el archivo y no consta que llegara completo ninguna vez.</param>
+public readonly record struct ArchivoEntregado(string? Huella, bool SinTerminar);
+
 /// <param name="HuellaConclusion">La huella del archivo descargado cuando se eligió <paramref name="Conclusion"/>.</param>
+/// <param name="HuellaVista">La del archivo entregado que conocía la pantalla al decidir; nula si no se pidió. No se usa en un certificado.</param>
 public sealed record SolicitudValidar(Guid Id, DateOnly? Emision, DateOnly? Vencimiento, bool ConfirmadoConErrores,
-    IReadOnlyList<Guid> DestinosAdicionales, ConclusionAptitud? Conclusion = null, string? HuellaConclusion = null);
+    IReadOnlyList<Guid> DestinosAdicionales, ConclusionAptitud? Conclusion = null, string? HuellaConclusion = null,
+    string? HuellaVista = null);
 
-public sealed record SolicitudRechazar(Guid Id, string Motivo, string Explicacion, DateOnly? Emision, DateOnly? Vencimiento);
+/// <inheritdoc cref="SolicitudValidar"/>
+public sealed record SolicitudRechazar(Guid Id, string Motivo, string Explicacion, DateOnly? Emision, DateOnly? Vencimiento,
+    string? HuellaVista = null);
 
-public sealed record SolicitudMarcarIncompleto(Guid Id, string Falta, string Explicacion, DateOnly? Emision, DateOnly? Vencimiento)
+/// <inheritdoc cref="SolicitudValidar"/>
+public sealed record SolicitudMarcarIncompleto(Guid Id, string Falta, string Explicacion, DateOnly? Emision, DateOnly? Vencimiento,
+    string? HuellaVista = null)
 {
     internal static readonly (string Valor, string Etiqueta)[] Faltas =
     [

@@ -7,7 +7,8 @@ namespace CaeManager.Web.Features.Inbound.Validacion;
 /// La huella del último archivo que cada pantalla de validación entregó completo a su usuario. La descarga llega por HTTP
 /// (<see cref="ArchivoValidacionInboundEndpoints"/>) y el veredicto por el circuito: este recuerdo los une con el identificador
 /// que la pantalla pone en el enlace. La conclusión del certificado queda ligada a la huella que había al elegirla, y
-/// <c>RegistrarEvidenciaInboundCommand</c> compara esa huella con la de lo que se copia.
+/// <c>RegistrarEvidenciaInboundCommand</c> compara esa huella con la de lo que se copia. En los demás documentos,
+/// <c>RegistrarVeredictoInboundCommand</c> la compara con la del original que registra.
 /// Una descarga a medias no cuenta: al empezar a entregar otro archivo se olvida el anterior, y el nuevo solo se anota al terminar.
 /// No da autoridad ni guarda el archivo. Vive en memoria: si falta (caducó, la descarga se cortó o la sirvió otra instancia
 /// durante un relevo), el certificado no se valida hasta descargarlo otra vez y volver a elegir la conclusión.
@@ -21,13 +22,17 @@ public sealed class AperturasValidacionInbound : IDisposable
 
     private sealed record Clave(Guid UsuarioId, Guid Apertura, Guid ContratoAccesoId, Guid DocumentoId);
 
+    private sealed record ClavePedida(Clave Descarga);
+
     /// <summary>Antes de entregar: si es otro archivo, el que se descargó antes deja de valer. Devuelve la huella del que se entrega.</summary>
     public string Empezar(Guid usuarioId, Guid apertura, Guid contratoAccesoId, Guid documentoId, byte[] contenido)
     {
         var huella = Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant();
+        var clave = new Clave(usuarioId, apertura, contratoAccesoId, documentoId);
+        _huellas.Set(new ClavePedida(clave), huella, Opciones);
         if (Huella(usuarioId, apertura, contratoAccesoId, documentoId) != huella)
         {
-            _huellas.Remove(new Clave(usuarioId, apertura, contratoAccesoId, documentoId));
+            _huellas.Remove(clave);
             Cambio?.Invoke(apertura);
         }
 
@@ -63,6 +68,10 @@ public sealed class AperturasValidacionInbound : IDisposable
 
     public string? Huella(Guid usuarioId, Guid apertura, Guid contratoAccesoId, Guid documentoId) =>
         _huellas.Get<string>(new Clave(usuarioId, apertura, contratoAccesoId, documentoId));
+
+    /// <summary>La del último archivo que se empezó a entregar a esa pantalla, haya terminado o no. No habilita nada.</summary>
+    public string? HuellaPedida(Guid usuarioId, Guid apertura, Guid contratoAccesoId, Guid documentoId) =>
+        _huellas.Get<string>(new ClavePedida(new Clave(usuarioId, apertura, contratoAccesoId, documentoId)));
 
     public void Dispose() => _huellas.Dispose();
 }

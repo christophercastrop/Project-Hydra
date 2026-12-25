@@ -9,6 +9,12 @@
   <data name="AptitudConConclusion" xml:space="preserve">
     <value>Selecciona la conclusió del certificat</value>
   </data>
+  <data name="ArchivoNoExaminado" xml:space="preserve">
+    <value>El fitxer del document no és el que havies descarregat. Descarrega'l, revisa'l i torna a decidir.</value>
+  </data>
+  <data name="DescargaSinTerminar" xml:space="preserve">
+    <value>El document no s'ha descarregat sencer. Espera que acabi o torna a descarregar-lo, revisa'l i decideix.</value>
+  </data>
   <data name="CertificadoNoExaminado" xml:space="preserve">
     <value>El certificat no és el que havies descarregat en triar la conclusió, o encara no l'has descarregat sencer. Descarrega'l, revisa'l i torna a triar la conclusió.</value>
   </data>

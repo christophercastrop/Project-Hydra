@@ -9,6 +9,12 @@
   <data name="AptitudConConclusion" xml:space="preserve">
     <value>Selecciona la conclusión del certificado</value>
   </data>
+  <data name="ArchivoNoExaminado" xml:space="preserve">
+    <value>El archivo del documento no es el que habías descargado. Descárgalo, revísalo y vuelve a decidir.</value>
+  </data>
+  <data name="DescargaSinTerminar" xml:space="preserve">
+    <value>El documento no se ha descargado entero. Espera a que termine o vuelve a descargarlo, revísalo y decide.</value>
+  </data>
   <data name="CertificadoNoExaminado" xml:space="preserve">
     <value>El certificado no es el que habías descargado al elegir la conclusión, o todavía no lo has descargado entero. Descárgalo, revísalo y vuelve a elegir la conclusión.</value>
   </data>

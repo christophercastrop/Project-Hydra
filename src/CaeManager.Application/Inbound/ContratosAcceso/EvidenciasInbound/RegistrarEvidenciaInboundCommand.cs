@@ -331,7 +331,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
 
         var huella = Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant();
         // La firma en campo cambia el archivo y conserva las fechas. Bajo el bloqueo se exige la misma referencia de archivo.
-        if (soloConclusion && request.HuellaVista != huella)
+        if (request.HuellaVista is { } vista && vista != huella)
             return Result.Fallo<Guid>(EvidenciaInboundErrores.OriginalNoExaminado);
         // B-22: un original que cambió desde el veredicto no llega a copiarse; bajo el bloqueo se vuelve a comprobar.
         if (request.VeredictoId is { } idVeredicto
