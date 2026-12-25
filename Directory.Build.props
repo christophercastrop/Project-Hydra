@@ -56,8 +56,9 @@
        forzada de arriba, en local y con el SDK de global.json.
 
        Única excepción en CI: el paso «Analizar» de seguridad-codigo.yml pone
-       CI=false. CodeQL restaura cada proyecto suelto para leer sus tipos y el
-       modo bloqueado lo rechaza; de ahí no sale ningún binario. -->
+       RestoreForceEvaluate=true, que reevalúa los locks en el runner. CodeQL
+       restaura los proyectos solo para leer sus tipos, y con el lock falla;
+       de ahí no sale ningún artefacto desplegable. -->
   <PropertyGroup Condition="'$(CI)' == 'true'">
     <RestoreLockedMode>true</RestoreLockedMode>
   </PropertyGroup>
