@@ -879,6 +879,25 @@ public partial class Subcontrata360Gen2Tests : BunitContext
     // ------------------------------------------------ registrar una verificación
 
     [Fact]
+    public async Task El_panel_muestra_el_vinculo_pendiente_en_supervision_y_al_elegir_Centro()
+    {
+        var escena = PrepararRegistro(new MediatorFalso());
+        escena.Mediador.Supervisiones[escena.Id] = new SupervisionSubcontrataDto(
+            [new SupervisionCentroDto(escena.Norte, "Centro Norte", "Empresa A", [], FaltaVinculoConElCliente: true)],
+            [new CentroSeleccionableDto(escena.Zaragoza, "Centro Sur", "Empresa B")]);
+        var cut = Renderizar(escena.Id, "supervision");
+        const string aviso = "Falta vincular la Subcontrata con el Cliente Empresa A";
+        cut.Find(".centro-supervision-subcontrata-360").TextContent.Should().Contain(aviso);
+
+        await Boton(cut, "+ Registrar verificación").ClickAsync(new MouseEventArgs());
+
+        cut.Find(".drawer-panel").TextContent.Should().Contain("Centro Norte").And.Contain(aviso);
+        cut.FindComponents<CampoSelect>().Single(c => c.Instance.Etiqueta == "Centro").Instance.Valor.Should().BeEmpty();
+        Control(cut, "Centro").QuerySelectorAll("option").Select(o => o.GetAttribute("value"))
+            .Should().Equal(string.Empty, escena.Zaragoza.ToString());
+    }
+
+    [Fact]
     public async Task Cancelar_verificacion_cierra_sin_cambios_y_pregunta_si_se_edita()
     {
         var escena = PrepararRegistro(new MediatorFalso());

@@ -560,13 +560,9 @@ else
             Guardando="_guardandoVerificacion" MensajeError="@_mensajeErrorVerificacion"
             TextoCancelar="@Textos["BotonCancelar"]" TextoGuardar="@Textos["BotonRegistrar"]" TextoGuardando="@Textos["BotonRegistrar"]" OnGuardar="GuardarVerificacionAsync">
         <ChildContent>
-            <CampoSelect Etiqueta="@Textos["RotuloCentro"]" Valor="@_verificacionCentroId" ValorChanged="v => _verificacionCentroId = v">
-                <option value="">@Textos["OpcionSeleccionaCentro"]</option>
-                @foreach (var centro in _supervision?.CentrosSeleccionables ?? [])
-                {
-                    <option value="@centro.CentroId">@centro.CentroNombre (@centro.ClienteRazonSocial)</option>
-                }
-            </CampoSelect>
+            <SelectorCentroVerificacion CentrosSeleccionables="@(_supervision?.CentrosSeleccionables ?? [])"
+                                        CentrosSupervisados="@(_supervision?.Centros ?? [])"
+                                        Valor="@_verificacionCentroId" ValorChanged="v => _verificacionCentroId = v" />
 
             <CampoSelect Etiqueta="@Textos["RotuloTipoDocumento"]" Valor="@_verificacionTipoId" ValorChanged="v => _verificacionTipoId = v">
                 <option value="">@Textos["OpcionSeleccionaTipo"]</option>
@@ -1620,9 +1616,8 @@ else
 
             if (generacion != _generacion) return;
 
-            _verificacionCentroId = _supervision?.CentrosSeleccionables.Count == 1
-                ? _supervision.CentrosSeleccionables[0].CentroId.ToString()
-                : string.Empty;
+            _verificacionCentroId = SelectorCentroVerificacion.CentroInicial(
+                _supervision?.CentrosSeleccionables ?? [], _supervision?.Centros ?? []);
             _verificacionTipoId = string.Empty;
             _verificacionResultado = nameof(ResultadoVerificacionExterna.Valido);
             _verificacionFecha = CaeManager.Domain.Common.DiaDeNegocio.Hoy().ToString("yyyy-MM-dd");

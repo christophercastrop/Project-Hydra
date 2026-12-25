@@ -709,9 +709,7 @@ public partial class SubcontrataDetalle : CaeManager.Web.Components.PaginaIntera
     /// <summary>El documento exigido en peor estado, si ese estado pide algo; <c>null</c> si el trabajador está al día.</summary>
     private static DocumentoRequeridoDto? DocumentoQueLoCausa(TrabajadorDocumentacionSubcontrataDto trabajador)
     {
-        var peor = trabajador.Documentos
-            .OrderBy(d => SeveridadEstadoDocumento.Rango(d.Estado))
-            .FirstOrDefault();
+        var peor = trabajador.DocumentosParaEstado.FirstOrDefault(d => d.Estado == trabajador.PeorEstado);
         return peor is not null && EstadoDocumentoFicha360.Accion(peor.Estado) is not null ? peor : null;
     }
 
@@ -782,11 +780,11 @@ public partial class SubcontrataDetalle : CaeManager.Web.Components.PaginaIntera
 
     // ---------- Supervisión ----------
 
-    /// <summary>Los Centros con algún tipo que el Centro pide; los tipos que no pide no se enseñan en la página.</summary>
+    /// <summary>La ficha muestra los tipos exigidos y los Centros con un vínculo pendiente.</summary>
     private IReadOnlyList<SupervisionCentroDto> CentrosSupervisados =>
         (_supervision?.Centros ?? [])
             .Select(c => c with { Tipos = c.Tipos.Where(t => t.Exigido).OrderByDescending(t => GravedadSupervision(t.Estado)).ToList() })
-            .Where(c => c.Tipos.Count > 0)
+            .Where(c => c.Tipos.Count > 0 || c.FaltaVinculoConElCliente)
             .ToList();
 
     /// <summary>Cada tipo por verificar, más una por Centro al que le falta el vínculo, aunque sus verificaciones sigan vigentes.</summary>
@@ -804,7 +802,8 @@ public partial class SubcontrataDetalle : CaeManager.Web.Components.PaginaIntera
                 .ToList()
             : CentrosSupervisados;
 
-    private int TiposExigidosSupervision => CentrosSupervisados.Sum(c => c.Tipos.Count);
+    private int TotalSupervision =>
+        CentrosSupervisados.Sum(c => c.Tipos.Count + (c.FaltaVinculoConElCliente ? 1 : 0));
 
     private void FijarFiltroPlataformas(bool soloIncidencias) => _plataformasSoloIncidencias = soloIncidencias;
 

@@ -108,6 +108,26 @@ public class AcordeonTrabajadoresSubcontrataVigenciaSinConfirmarTests : BunitCon
     }
 
     [Fact]
+    public async Task Una_renovacion_vigente_deja_la_fila_sin_avisos_y_ambas_copias_visibles()
+    {
+        var tipo = Guid.NewGuid();
+        var anterior = new DocumentoRequeridoDto(Guid.NewGuid(), tipo, "Curso", EstadoDocumento.Vencido, new DateOnly(2026, 1, 1));
+        var vigente = new DocumentoRequeridoDto(Guid.NewGuid(), tipo, "Curso", EstadoDocumento.Vigente, new DateOnly(2027, 1, 1));
+        var trabajador = new TrabajadorDocumentacionSubcontrataDto(
+            Guid.NewGuid(), "Ana Ejemplo", null, EstadoDocumento.Vigente, [anterior, vigente], new FraccionCumplimiento(1, 1))
+        {
+            DocumentosParaEstado = [vigente]
+        };
+        RegistrarServicios(new MediatorFalso { Trabajadores = [trabajador] });
+        var cut = Render<AcordeonTrabajadoresSubcontrata>(p => p.Add(a => a.SubcontrataId, Guid.NewGuid()));
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Ana Ejemplo"));
+        cut.FindAll(".badge-solo-recuento").Should().BeEmpty();
+        await cut.Find("button.boton-expandir-fila").ClickAsync(new MouseEventArgs());
+        cut.FindAll(".fila-documento-requerido").Should().HaveCount(2);
+    }
+
+    [Fact]
     public async Task Un_documento_sin_confirmar_dice_Sin_confirmar_con_aviso_y_no_raya_ni_Sin_caducidad()
     {
         var (texto, clase) = await CeldaAsync(EstadoDocumento.SinConfirmar, fecha: null);

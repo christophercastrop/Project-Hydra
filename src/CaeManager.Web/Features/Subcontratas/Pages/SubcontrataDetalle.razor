@@ -138,7 +138,7 @@
                         <p class="subcontrata360-nota">@Textos["TextoPlataformasIntro"]</p>
                         <div class="subcontrata360-filtros" role="group" aria-label="@Textos["AriaFiltrosPlataformas"]">
                             <button type="button" class="subcontrata360-filtro" aria-pressed="@(_plataformasSoloIncidencias ? "true" : "false")" @onclick="() => FijarFiltroPlataformas(true)">@Textos["FiltroPlataformasSoloIncidencias", IncidenciasSupervision]</button>
-                            <button type="button" class="subcontrata360-filtro" aria-pressed="@(_plataformasSoloIncidencias ? "false" : "true")" @onclick="() => FijarFiltroPlataformas(false)">@Textos["FiltroPlataformasTodo", TiposExigidosSupervision]</button>
+                            <button type="button" class="subcontrata360-filtro" aria-pressed="@(_plataformasSoloIncidencias ? "false" : "true")" @onclick="() => FijarFiltroPlataformas(false)">@Textos["FiltroPlataformasTodo", TotalSupervision]</button>
                         </div>
                             @if (_cargandoSupervision)
                             {
@@ -542,6 +542,7 @@
 
         <DrawerVerificacionExternaSubcontrata @ref="_drawerVerificacion" SubcontrataId="_detalle.Id" Subtitulo="@SubtituloVerificacion"
                                               CentrosSeleccionables="@(_supervision?.CentrosSeleccionables ?? [])"
+                                              CentrosSupervisados="@(_supervision?.Centros ?? [])"
                                               OnRegistrada="CargarSupervisionAsync" OnEliminada="TrasEliminarVerificacionAsync" />
 
         <DrawerGestionDocumento @ref="_drawerDocumento" OnGuardado="ManejarDocumentoGuardadoAsync" />

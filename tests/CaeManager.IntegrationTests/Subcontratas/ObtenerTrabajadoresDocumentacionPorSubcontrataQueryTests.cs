@@ -161,6 +161,38 @@ public class ObtenerTrabajadoresDocumentacionPorSubcontrataQueryTests : IAsyncLi
         fila.Documentos.Should().ContainSingle(d => d.TipoDocumentoId == _tipoAId && d.Estado == EstadoDocumento.Vigente && d.DocumentoId != null);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task La_fila_cuenta_la_renovacion_y_los_demas_requisitos_del_trabajador(
+        bool sinCaducidad, bool faltaOtroTipo)
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        await using (var contexto = CrearContexto())
+        {
+            var trabajador = Trabajador.DeSubcontrata(_subcontrataId, "Ana", "Ejemplo", "12345678Z");
+            contexto.Trabajadores.Add(trabajador);
+            await contexto.SaveChangesAsync();
+
+            contexto.Asignaciones.Add(new Asignacion(trabajador.Id, _centroAId, hoy));
+            if (faltaOtroTipo)
+                contexto.Asignaciones.Add(new Asignacion(trabajador.Id, _centroBId, hoy));
+            contexto.Documentos.AddRange(
+                Documento.DeTrabajador(trabajador.Id, _tipoAId, hoy.AddYears(-1), VigenciaDocumento.VenceEl(hoy.AddDays(-1))),
+                Documento.DeTrabajador(trabajador.Id, _tipoAId, hoy,
+                    sinCaducidad ? VigenciaDocumento.NoCaduca : VigenciaDocumento.VenceEl(hoy.AddYears(1))));
+            await contexto.SaveChangesAsync();
+        }
+
+        var fila = (await EjecutarAsync()).Should().ContainSingle().Subject;
+        fila.PeorEstado.Should().Be(faltaOtroTipo ? EstadoDocumento.Faltante : EstadoDocumento.Vigente);
+        fila.Cumplimiento.Should().Be(new FraccionCumplimiento(1, faltaOtroTipo ? 2 : 1));
+        fila.Documentos.Should().ContainSingle(d => d.Estado == EstadoDocumento.Vencido);
+        fila.Documentos.Count(d => d.TipoDocumentoId == _tipoAId).Should().Be(sinCaducidad ? 1 : 2);
+        fila.DocumentosParaEstado.Should().NotContain(d => d.Estado == EstadoDocumento.Vencido);
+    }
+
     [Fact]
     public async Task Cada_trabajador_muestra_y_puntua_solo_lo_que_se_le_exige_a_el()
     {
