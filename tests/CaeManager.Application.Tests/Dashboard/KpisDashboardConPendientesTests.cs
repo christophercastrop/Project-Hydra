@@ -338,6 +338,26 @@ public class KpisDashboardConPendientesTests
         kpis.Fraccion.Requeridos.Should().Be(0);
     }
 
+    [Fact]
+    public async Task Un_Centro_no_hace_contar_el_documento_de_una_Empresa_fuera_del_alcance()
+    {
+        var mundo = new MundoAcreditaciones();
+        var empresa = new Empresa("Talleres Aurora");
+        var empresas = new EmpresasQueryContextFalso();
+        empresas.ListaEmpresas.Add(empresa);
+        var tipo = mundo.Tipo(RequisitoDocumental.Si, AmbitoAplicacion.Empresa);
+        var centro = mundo.Centro(empresaId: empresa.Id);
+        mundo.TiposDocumentoContexto.ListaTiposDocumentoCentros.Add(
+            new TipoDocumentoCentro(tipo.Id, centro.Id, periodicidadEspecialMeses: MesesDelCentro));
+        VenceEnElCentro(mundo, tipo, dias: -1, VigenciaDocumento.VenceEl(DiaDeNegocio.Hoy().AddYears(1)), empresa.Id);
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsVisibles: [], centroIdsVisibles: [centro.Id]);
+
+        var kpis = await Handler(mundo, alcance, empresas).Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None);
+
+        kpis.DocumentosEmpresaVencidos.Should().Be(0);
+        kpis.TienePendientesDocumentales.Should().BeFalse();
+    }
+
     private static ObtenerKpisDashboardQueryHandler Handler(MundoAcreditaciones mundo, AlcanceDatosServiceFalso alcance,
         EmpresasQueryContextFalso? empresas = null, ProyectosQueryContextFalso? proyectos = null)
     {

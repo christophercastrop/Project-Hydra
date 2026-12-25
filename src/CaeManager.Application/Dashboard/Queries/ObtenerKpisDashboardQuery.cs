@@ -162,9 +162,9 @@ public record KpisDashboardDto(
 /// <summary>
 /// Los seis KPI del Dashboard (ver Project-Hydra-Negocio/tecnico/DATABASE.md, hoja "Dashboard" del Excel
 /// original). El semáforo de cada documento se calcula en memoria con
-/// CalculadoraEstadoDocumento — la misma función que usan las tablas de
-/// Documentos — para que Dashboard y detalle nunca puedan mostrar
-/// resultados distintos. Los 4 contadores de documentos y la tasa solo cuentan
+/// CalculadoraEstadoDocumento, la misma función que usan las tablas de
+/// Documentos sobre la fecha propia; aquí cuenta además la fecha que adelanta un
+/// Centro de Trabajo, así que las dos cifras pueden no coincidir. Los 4 contadores de documentos y la tasa solo cuentan
 /// Documentos de Trabajador, con la misma selección que Alertas
 /// (<see cref="DocumentosConAlertaDeVigencia.DeTrabajador"/>); los vencimientos de
 /// Empresa van aparte (<c>DocumentosEmpresa*</c>) y se suman en la cifra por Tenant
