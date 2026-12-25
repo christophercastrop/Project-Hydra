@@ -444,6 +444,21 @@ public class PrincipalSinRelevoTests
     }
 
     [Fact]
+    public async Task El_escalado_no_marca_a_quien_solo_tiene_un_acceso_con_fecha_de_fin()
+    {
+        var hasta = DateTime.UtcNow.AddDays(10);
+        var e = new Escenario();
+        var coordinador = e.Cuenta("CoordinadorCae");
+        e.Cartera(coordinador, rol: "CoordinadorCae", hasta: hasta);
+        e.Cuenta("DireccionCae"); // única en el perfil siguiente: tampoco se prueba con ella
+
+        (await e.EscalarAsync()).Should().BeTrue("quien retira o desactiva no falla: la operación queda en la alerta");
+
+        e.Principal().Should().BeNull();
+        e.Catalogo.CarterasVivas.Should().ContainSingle().Which.Cartera.VigenciaHasta.Should().Be(hasta);
+    }
+
+    [Fact]
     public async Task El_acceso_con_fecha_de_fin_de_otra_persona_no_impide_asumir()
     {
         var e = new Escenario();

@@ -388,6 +388,18 @@ public class IncorporacionCarteraComponentesTests : BunitContext
     }
 
     [Fact]
+    public void Con_Outbound_cerrado_y_fecha_de_fin_el_motivo_de_la_alerta_es_Outbound()
+    {
+        _mediator.Alerta = new AlertaDePrincipal(true,
+            [EnAlerta("Obras Sur", SituacionDePrincipal.ConPersonasSinPrincipal, 1, outboundCerrado: true, accesoConFechaDeFin: true)]);
+
+        var pagina = Render<SolicitudesCartera>();
+
+        pagina.FindAll("table[data-sin-principal] [data-motivo]").Should().ContainSingle()
+            .Which.GetAttribute("data-motivo").Should().Be("outbound-cerrado");
+    }
+
+    [Fact]
     public async Task Asumir_envia_el_Command_de_esa_operacion_sin_confirmacion_y_recarga_la_alerta()
     {
         var operacion = EnAlerta("Talleres Norte", SituacionDePrincipal.SinNadieAsignado);

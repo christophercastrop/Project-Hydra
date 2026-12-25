@@ -1858,12 +1858,14 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
         // D3, R1: sin principal y con Outbound cerrado, DesignarGestorCaePrincipalCommand lo deniega;
         // la acción no se ofrece y la fila dice por qué (la regla la calcula ObtenerPersonasConCarteraQuery;
         // quien está de baja no tiene motivo de Outbound que explicar: ahí la acción no cabe por otra razón).
-        // Un acceso con fecha de fin tampoco puede ser el principal (decisión de Chris del 2026-12-25).
+        // Un acceso con fecha de fin tampoco puede ser el principal (decisión de Chris del 2026-12-25). Outbound va
+        // antes: con él cerrado, retirar la empresa para reasignarla sin fecha dejaría a la persona sin acceso. Solo
+        // llega aquí sin principal: con uno, la consulta no evalúa Outbound (designar sustituye y sigue permitido).
         var (clave, motivo) = !usuario.Activo ? (null, null)
-            : apoyo.VigenciaHasta is not null
-                ? ("fecha-de-fin", TextosUsuarios["PrincipalMotivoSinDesignarFechaDeFin"].Value)
             : !operacion.SePuedeDesignarPorOutbound
                 ? ("outbound-cerrado", TextosUsuarios["PrincipalMotivoSinDesignarOutboundCerrado"].Value)
+            : apoyo.VigenciaHasta is not null
+                ? ("fecha-de-fin", TextosUsuarios["PrincipalMotivoSinDesignarFechaDeFin"].Value)
             : ((string?)null, (string?)null);
         return new(rotulo, TextosUsuarios["PrincipalJuntoAlRotulo", deOtra].Value,
             SePuedeDesignar: usuario.Activo && motivo is null, MotivoSinDesignar: motivo, ClaveMotivo: clave);

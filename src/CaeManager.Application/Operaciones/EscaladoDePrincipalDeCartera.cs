@@ -16,7 +16,8 @@ namespace CaeManager.Application.Operaciones;
 /// no se permite con Outbound cerrado para el Tenant beneficiario o para el Tenant de origen del
 /// Operador CAE externo (R1, DECISION_LOG 2026-11-20, punto 5;
 /// <see cref="BeneficiariosDondeSePuedeAsumirAsync"/>). Entonces la operación sigue en la alerta,
-/// sin «Asumir», y se queda sin principal (coste aceptado).
+/// sin «Asumir», y se queda sin principal (coste aceptado). Si esa única cuenta solo tiene en la operación
+/// un acceso con fecha de fin tampoco la recibe, y no se prueba con el perfil siguiente (2026-12-25).
 ///
 /// <para>
 /// La cartera la emite <see cref="ICatalogoIncorporacionCartera.RelevarPrincipalAsync"/>, la
