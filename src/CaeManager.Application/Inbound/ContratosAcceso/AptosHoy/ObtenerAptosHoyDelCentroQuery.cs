@@ -239,7 +239,7 @@ public class ObtenerAptosHoyDelCentroQueryHandler(
     /// Trabajador no tiene hoy en él una participación vigente (IN-44, parte 2c1), no se cita: no tiene fila ni Empresa en el
     /// listado, y la fila se queda con el contrato que la produjo.
     /// </summary>
-    private static AptoHoyDto CitarElContratoDelNoApto(
+    internal static AptoHoyDto CitarElContratoDelNoApto(
         AptoHoyDto fila, Guid? contratoOrigenId, EvaluacionAptitudCentro evaluacion)
     {
         if (contratoOrigenId is not { } origen

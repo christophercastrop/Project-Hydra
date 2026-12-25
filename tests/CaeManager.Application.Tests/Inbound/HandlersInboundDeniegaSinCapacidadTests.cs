@@ -115,6 +115,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ContratosAcceso.Alcance.ObtenerCoberturaPropiaInboundQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.AptosHoy.ObtenerAptosHoyDelCentroQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.AptosHoy.ContarAutorizacionesHoyQueryHandler"] = CapacidadInbound.LeerInbound,
+        ["ContratosAcceso.AptosHoy.BuscarTrabajadoresConAccesoQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.AptosHoy.PrepararImpresionAptosHoyQueryHandler"] = CapacidadInbound.ValidarInbound,
         ["ContratosAcceso.Cumplimiento.ObtenerCumplimientoInboundAFechaQueryHandler"] = CapacidadInbound.ValidarInbound,
         ["ContratosAcceso.Cumplimiento.PrepararExpedienteInspeccionInboundQueryHandler"] = CapacidadInbound.ValidarInbound,
@@ -357,6 +358,9 @@ public class HandlersInboundDeniegaSinCapacidadTests
         // El selector de reclamación (IN-52a): sin ninguna Empresa contratista.
         if (respuesta is CaeManager.Application.Inbound.ContratosAcceso.Informes.ReclamacionRequisitosInboundDto reclamacion)
             return reclamacion.EmpresasContratistas.Count == 0;
+        // La búsqueda de Trabajadores con acceso: ninguna fila y sin decir que hay más.
+        if (respuesta is CaeManager.Application.Inbound.ContratosAcceso.AptosHoy.TrabajadoresConAccesoDto conAcceso)
+            return conAcceso.Trabajadores.Count == 0 && !conAcceso.HayMas;
         // Los presentes ahora de un Centro: ninguno, con el total a cero y sin recuento por Empresa contratista.
         if (respuesta is CaeManager.Application.Inbound.AccesoFisico.Presentes.PresentesAhoraDto presentes)
             return presentes.Total == 0 && presentes.Presentes.Count == 0 && presentes.PorEmpresaContratista.Count == 0;

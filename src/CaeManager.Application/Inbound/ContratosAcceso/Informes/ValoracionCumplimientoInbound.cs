@@ -144,7 +144,7 @@ internal static class ValoracionCumplimientoInbound
         List<Guid> centroIds, DateOnly hoy, CancellationToken cancellationToken,
         ILogger? registroVinculos = null, Action<int>? informarSinValorar = null, ConfirmarLoteCaducidades? confirmadasDeProceso = null,
         Guid? soloContrato = null, HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>? reemisiones = null,
-        bool incluirAsignadosSinEvidencia = false)
+        bool incluirAsignadosSinEvidencia = false, IReadOnlyCollection<Guid>? soloTrabajadores = null)
     {
         if (centroIds.Count == 0)
             return [];
@@ -166,8 +166,11 @@ internal static class ValoracionCumplimientoInbound
             return [];
 
         var contratoIds = contratos.Select(c => c.Id).ToList();
+        // Con filtro, solo las evidencias de esos Trabajadores y las de la Empresa contratista, como el filtro por Trabajador del
+        // evaluador de aptitud: las de otros Trabajadores no entran en su evaluación, así que el resultado es el de la lista completa.
         var delLote = await evidenciasContext.EvidenciasInbound.AsNoTracking()
             .Where(e => contratoIds.Contains(e.ContratoAccesoId))
+            .Where(e => soloTrabajadores == null || e.TrabajadorOrigenId == null || soloTrabajadores.Contains(e.TrabajadorOrigenId.Value))
             .ToListAsync(cancellationToken);
         if (registroVinculos is not null)
         {
@@ -198,7 +201,7 @@ internal static class ValoracionCumplimientoInbound
                 throw new InvalidOperationException("La consulta de asignaciones completas es exclusiva del informe interactivo.");
             var universo = contratos.SelectMany(c => c.Participaciones
                 .Where(p => p.TenantContratistaId is { } tec && c.ParticipacionVigenteDe(tec, hoy)?.Id == p.Id)
-                .Select(p => (p.TenantContratistaId!.Value, c.Id)));
+                .Select(p => (p.TenantContratistaId!.Value, c.Id, (Guid?)null)));
             var todas = await ValoradorRequisitoInbound.AsignacionesDelLoteAsync(
                 contratosContext, universo, null, id => centroPorContrato[id], cancellationToken);
             asignados = todas.ToLookup(a => (a.TenantTec, a.Contrato), a => a.Trabajador);
@@ -208,7 +211,8 @@ internal static class ValoracionCumplimientoInbound
         else if (confirmadasDeProceso is null)
         {
             evidencias = await ValoradorRequisitoInbound.FiltrarConfirmadosDelLoteAsync(
-                contratosContext, delLote, null, id => centroPorContrato[id], cancellationToken, reemisiones);
+                contratosContext, delLote, null, id => centroPorContrato[id], cancellationToken, reemisiones,
+                soloSusTrabajadores: soloTrabajadores is not null);
         }
         else
         {

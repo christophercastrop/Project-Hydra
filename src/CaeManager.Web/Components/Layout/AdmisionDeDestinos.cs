@@ -117,6 +117,9 @@ public static class AdmisionDeDestinos
         "clientes", "empresas", "subcontratas", "centros", "trabajadores", "documentos",
     };
 
+    /// <summary>Lista de Centros de la validación de contratistas; su ficha es <c>inbound/centros/{id}</c>.</summary>
+    public const string RutaCentrosDeValidacion = "inbound/centros";
+
     /// <summary>Ruta sin barra inicial, sin query ni ancla («/documentos?pestana=x» → «documentos»).</summary>
     public static string Normalizar(string ruta) => ruta.Split('?', '#')[0].Trim('/');
 
@@ -161,6 +164,12 @@ public static class AdmisionDeDestinos
             if (ruta.Equals("clientes/alta-guiada", StringComparison.OrdinalIgnoreCase)) ruta = "clientes";
             if (!Reglas.TryGetValue(ruta, out var regla))
             {
+                // La ficha del Centro de la validación de contratistas se ofrece a quien el menú le ofrece su lista, que
+                // exige los mismos roles y la línea vigente.
+                if (ruta.StartsWith(RutaCentrosDeValidacion + "/", StringComparison.OrdinalIgnoreCase))
+                    return Guid.TryParse(ruta.AsSpan(RutaCentrosDeValidacion.Length + 1), out _)
+                        && subopciones.Contains("inbound-config-centros");
+
                 var barra = ruta.IndexOf('/');
                 return barra > 0 && Guid.TryParse(ruta.AsSpan(barra + 1), out _)
                     && ListasConFicha.Contains(ruta[..barra])
