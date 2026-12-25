@@ -6,6 +6,7 @@ using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequer
 using CaeManager.Application.Inbound.FormulariosCentro;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using FluentAssertions;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Options;
 using Microsoft.JSInterop;
 using Xunit;
@@ -81,7 +82,7 @@ public sealed partial class InboundAsignacionesContratoTecTests
             };
             var cut = Pintar(new AsignacionesDoble(Detalle()), mediador);
             cut.Find(".plan").TextContent.Should().Contain("Tasques documentals del contracte").And.Contain("Pendent de corregir");
-            cut.Find(".plan button").TextContent.Should().Contain("Descarrega el formulari").And.Contain(CultureInfo.GetCultureInfo("es").NativeName);
+            cut.Find(".plan button").TextContent.Should().Contain("Descarrega el formulari individual").And.Contain(CultureInfo.GetCultureInfo("es").NativeName);
         }
         finally
         {
@@ -94,36 +95,69 @@ public sealed partial class InboundAsignacionesContratoTecTests
     {
         var requisito = Guid.NewGuid();
         var catalan = new OpcionFormularioCentroTec(Guid.NewGuid(), requisito, "ca", false);
+        var tarea = Tarea("Declaración", TareaDocumentalTec.Subir, new(Guid.NewGuid(), requisito, "es", false), catalan);
+        var esperado = CrearPdf();
+        var copia = new PdfFormularioCentroTec(esperado.ToArray(), [], [], []);
+        var presupuesto = Presupuesto();
+        using var descarga = CrearDescarga(catalan, tarea, copia, presupuesto);
+        var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
+        var lectura = modulo.Setup<IJSObjectReference>("prepararPdf", _ => true);
         var mediador = new MediadorFijo
         {
-            Plan = PlanDelContrato(new PlanSujetoTecDto(SujetoRequerimientoTec.Empresa, Guid.NewGuid(), "Empresa de prueba", false,
-                [Tarea("Declaración", TareaDocumentalTec.Subir, new(Guid.NewGuid(), requisito, "es", false), catalan)]))
+            Descarga = descarga,
+            Plan = PlanDelContrato(new PlanSujetoTecDto(SujetoRequerimientoTec.Empresa, Guid.NewGuid(), "Empresa de prueba", false, [tarea]))
         };
         var cut = Pintar(new AsignacionesDoble(Detalle()), mediador);
         var opciones = cut.FindAll(".plan button");
         opciones.Should().HaveCount(2);
         opciones.Single(b => b.TextContent.Contains(CultureInfo.GetCultureInfo("ca").NativeName, StringComparison.Ordinal)).Click();
 
-        var consulta = mediador.Recibidos.OfType<DescargarFormularioCentroTecQuery>().Single();
+        var consulta = mediador.Recibidos.OfType<GenerarFormularioCentroTecCommand>().Single().Solicitud;
         consulta.ContratoAccesoId.Should().Be(ContratoId);
         consulta.PublicacionId.Should().Be(catalan.PublicacionId);
         consulta.Idioma.Should().Be("ca");
         consulta.Trabajadores.Should().BeEmpty();
         consulta.Ediciones.Should().BeEmpty();
+        LeerPdf(modulo.Invocations["prepararPdf"].Single().Arguments.Single()).Should().Equal(esperado);
+        presupuesto.Reservado.Should().Be(esperado.Length);
+        var preparado = new PdfPreparado();
+        lectura.SetResult(preparado);
+        cut.WaitForAssertion(() => presupuesto.Reservado.Should().Be(0));
+        preparado.Nombre.Should().Be($"formulario-ca-{descarga.Generaciones.Single():N}.pdf");
+        copia.Pdf.Should().OnlyContain(b => b == 0);
+        cut.FindAll(".plan [role=status]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void La_empresa_puede_volver_a_intentar_la_descarga_si_la_generacion_falla()
+    {
+        var opcion = new OpcionFormularioCentroTec(Guid.NewGuid(), Guid.NewGuid(), "es", false);
+        var mediador = new MediadorFijo
+        {
+            Plan = PlanDelContrato(new PlanSujetoTecDto(SujetoRequerimientoTec.Empresa, Guid.NewGuid(), "Empresa de prueba", false,
+                [Tarea("Declaración", TareaDocumentalTec.Subir, opcion)]))
+        };
+        var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
+        var cut = Pintar(new AsignacionesDoble(Detalle()), mediador);
+        cut.Find(".plan button").Click();
+
+        mediador.Recibidos.OfType<GenerarFormularioCentroTecCommand>().Should().ContainSingle();
         cut.Find(".plan [role=status]").TextContent.Should().Contain("No se ha podido descargar");
+        cut.Find(".plan button").HasAttribute("disabled").Should().BeFalse();
+        modulo.Invocations.Should().BeEmpty();
     }
 
     [Fact]
     public void El_pdf_del_trabajador_conserva_la_reserva_durante_la_descarga_y_avisa_de_los_campos_vacios()
     {
         var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
-        var envio = modulo.SetupVoid("descargarPdf", _ => true);
+        var lectura = modulo.Setup<IJSObjectReference>("prepararPdf", _ => true);
         var opcion = new OpcionFormularioCentroTec(Guid.NewGuid(), Guid.NewGuid(), "es", true);
         var tarea = Tarea("Registro", TareaDocumentalTec.Subir, opcion);
-        var presupuesto = new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
-        var copia = new PdfFormularioCentroTec([1, 2, 3], [LuciaId], [new(Guid.NewGuid(), LuciaId)], []);
-        presupuesto.TryReservar(copia.Pdf.Length, out var reserva).Should().BeTrue();
-        using var descarga = CrearDescarga(opcion, tarea, copia, reserva);
+        var presupuesto = Presupuesto();
+        var esperado = CrearPdf();
+        var copia = new PdfFormularioCentroTec(esperado.ToArray(), [LuciaId], [new(Guid.NewGuid(), LuciaId)], []);
+        using var descarga = CrearDescarga(opcion, tarea, copia, presupuesto);
         var mediador = new MediadorFijo
         {
             Descarga = descarga,
@@ -133,28 +167,161 @@ public sealed partial class InboundAsignacionesContratoTecTests
         };
         var cut = Pintar(new AsignacionesDoble(Detalle()), mediador);
         cut.Find(".plan button").Click();
-        var consulta = mediador.Recibidos.OfType<DescargarFormularioCentroTecQuery>().Single();
+        var consulta = mediador.Recibidos.OfType<GenerarFormularioCentroTecCommand>().Single().Solicitud;
         consulta.Trabajadores.Should().Equal(LuciaId);
         consulta.PublicacionId.Should().Be(opcion.PublicacionId);
         consulta.Ediciones.Should().BeEmpty();
-        var llamada = modulo.Invocations["descargarPdf"].Single();
-        llamada.Arguments[0].Should().Be("formulario-es.pdf");
-        llamada.Arguments[1].Should().BeOfType<DotNetStreamReference>();
+        LeerPdf(modulo.Invocations["prepararPdf"].Single().Arguments.Single()).Should().Equal(esperado);
         presupuesto.Reservado.Should().Be(copia.Pdf.Length);
-        envio.SetVoidResult();
+        var preparado = new PdfPreparado();
+        lectura.SetResult(preparado);
         cut.WaitForAssertion(() => cut.Find(".plan [role=status]").TextContent.Should().Contain("campos obligatorios sin rellenar"));
+        preparado.Nombre.Should().Be($"formulario-es-{descarga.Generaciones.Single():N}.pdf");
+        preparado.Seccion.Should().BeOfType<ElementReference>();
+        preparado.Cancelacion.CanBeCanceled.Should().BeTrue();
         presupuesto.Reservado.Should().Be(0);
         copia.Pdf.Should().OnlyContain(b => b == 0);
     }
 
-    private static DescargaFormularioCentroTec CrearDescarga(OpcionFormularioCentroTec opcion, TareaRequerimientoTecDto tarea,
-        PdfFormularioCentroTec copia, ReservaMemoriaDocumentos reserva)
+    [Fact]
+    public void El_formulario_colectivo_incluye_solo_las_personas_elegidas_para_esa_publicacion()
     {
+        var opcion = new OpcionFormularioCentroTec(Guid.NewGuid(), Guid.NewGuid(), "es", true);
+        var tarea = Tarea("Registro", TareaDocumentalTec.Subir, opcion);
+        PlanSujetoTecDto Persona(Guid id, string nombre, OpcionFormularioCentroTec formulario, bool pendiente = false) =>
+            new(SujetoRequerimientoTec.Trabajador, id, nombre, pendiente,
+                [tarea with { RequerimientoId = Guid.NewGuid(), Formularios = [formulario] }]);
+        var copia = new PdfFormularioCentroTec(CrearPdf(), [LuciaId, MarcosId], [], []);
+        using var descarga = CrearDescarga(opcion, tarea, copia, Presupuesto());
+        var preparado = new PdfPreparado();
+        var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
+        modulo.Setup<IJSObjectReference>("prepararPdf", _ => true).SetResult(preparado);
+        var mediador = new MediadorFijo
+        {
+            Descarga = descarga,
+            Plan = PlanDelContrato(
+                Persona(LuciaId, "Primera", opcion),
+                Persona(AnaId, "Segunda", opcion),
+                Persona(MarcosId, "Tercera", opcion),
+                Persona(Guid.NewGuid(), "Cuarta", opcion with { PublicacionId = Guid.NewGuid() }),
+                Persona(Guid.NewGuid(), "Quinta", opcion, pendiente: true))
+        };
+        var cut = Pintar(new AsignacionesDoble(Detalle()), mediador);
+        var grupos = cut.FindAll(".plan fieldset");
+        grupos.Should().HaveCount(2);
+        var grupo = grupos[0];
+        grupo.QuerySelectorAll("label").Select(l => l.TextContent.Trim()).Should().Equal("Primera", "Segunda", "Tercera");
+        grupo.QuerySelector("button")!.HasAttribute("disabled").Should().BeTrue();
+        cut.FindAll(".plan fieldset input")[0].Change(true);
+        cut.FindAll(".plan fieldset input")[2].Change(true);
+        cut.Find(".plan fieldset button").Click();
+
+        var solicitud = mediador.Recibidos.OfType<GenerarFormularioCentroTecCommand>().Single().Solicitud;
+        solicitud.PublicacionId.Should().Be(opcion.PublicacionId);
+        solicitud.Trabajadores.Should().Equal(LuciaId, MarcosId);
+        solicitud.Ediciones.Should().BeEmpty();
+        preparado.Nombre.Should().Be($"formulario-es-{descarga.Generaciones.Single():N}.pdf");
+    }
+
+    [Fact]
+    public async Task Al_recargar_se_termina_de_leer_el_pdf_y_se_descarta_la_descarga_del_plan_anterior()
+    {
+        var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
+        var lectura = modulo.Setup<IJSObjectReference>("prepararPdf", _ => true);
+        var opcion = new OpcionFormularioCentroTec(Guid.NewGuid(), Guid.NewGuid(), "es", false);
+        var tarea = Tarea("Ficha", TareaDocumentalTec.Subir, opcion);
+        var presupuesto = Presupuesto();
+        var esperado = CrearPdf();
+        var copia = new PdfFormularioCentroTec(esperado.ToArray(), [LuciaId], [new(Guid.NewGuid(), LuciaId)], []);
+        using var descarga = CrearDescarga(opcion, tarea, copia, presupuesto);
+        var mediador = new MediadorFijo
+        {
+            Descarga = descarga,
+            Plan = PlanDelContrato(new PlanSujetoTecDto(SujetoRequerimientoTec.Trabajador, LuciaId, "Persona", false, [tarea]))
+        };
+        var cut = Pintar(new AsignacionesDoble(Detalle()), mediador);
+        cut.Find(".plan button").TextContent.Should().Contain("Descargar formulario individual");
+        var pendiente = cut.Find(".plan button").ClickAsync(new());
+        cut.WaitForAssertion(() => modulo.Invocations["prepararPdf"].Should().ContainSingle());
+        var solicitud = mediador.Recibidos.OfType<GenerarFormularioCentroTecCommand>().Single().Solicitud;
+        solicitud.Trabajadores.Should().Equal(LuciaId);
+        solicitud.PublicacionId.Should().Be(opcion.PublicacionId);
+        mediador.Plan = PlanDelContrato();
+        Recargar(cut).Find("button").Click();
+        cut.Find(".plan").TextContent.Should().Contain("No hay requerimientos visibles");
+        presupuesto.Reservado.Should().Be(esperado.Length);
+        LeerPdf(modulo.Invocations["prepararPdf"].Single().Arguments.Single()).Should().Equal(esperado);
+        var preparado = new PdfPreparado();
+        lectura.SetResult(preparado);
+        await pendiente;
+
+        cut.WaitForAssertion(() => presupuesto.Reservado.Should().Be(0));
+        preparado.Desechado.Should().BeTrue();
+        preparado.Nombre.Should().BeNull();
+        copia.Pdf.Should().OnlyContain(b => b == 0);
+        cut.FindAll(".plan [role=status]").Should().BeEmpty();
+    }
+
+    private static byte[] CrearPdf()
+    {
+        using var documento = new PdfSharp.Pdf.PdfDocument();
+        documento.AddPage();
+        using var salida = new MemoryStream();
+        documento.Save(salida);
+        return salida.ToArray();
+    }
+
+    private static byte[] LeerPdf(object? argumento)
+    {
+        var referencia = argumento.Should().BeOfType<DotNetStreamReference>().Which;
+        using var pdf = new MemoryStream();
+        referencia.Stream.CopyTo(pdf);
+        return pdf.ToArray();
+    }
+
+    private sealed class PdfPreparado : IJSObjectReference
+    {
+        public string? Nombre { get; private set; }
+        public object? Seccion { get; private set; }
+        public CancellationToken Cancelacion { get; private set; }
+        public bool Desechado { get; private set; }
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) =>
+            InvokeAsync<TValue>(identifier, CancellationToken.None, args);
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
+        {
+            if (identifier != "descargarPdf" || args is not [string nombre, ElementReference seccion])
+                throw new InvalidOperationException(identifier);
+            Nombre = nombre;
+            Seccion = seccion;
+            Cancelacion = cancellationToken;
+            return ValueTask.FromResult(default(TValue)!);
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            Desechado = true;
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private static PresupuestoMemoriaDocumentos Presupuesto() =>
+        new(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
+
+    private static DescargaFormularioCentroTec CrearDescarga(OpcionFormularioCentroTec opcion, TareaRequerimientoTecDto tarea,
+        PdfFormularioCentroTec copia, PresupuestoMemoriaDocumentos presupuesto)
+    {
+        presupuesto.TryReservar(copia.Pdf.Length, out var reserva).Should().BeTrue();
         var edicion = new EdicionFormularioCentroTec(Guid.NewGuid(), ContratoId, opcion.RequisitoId, tarea.TipoDocumentoId,
-            "Trabajador", opcion.PublicacionId, opcion.Idioma, Guid.NewGuid(), 1, string.Empty, "PdfVisual", 1, 1,
+            copia.Trabajadores.Count == 0 ? "Empresa" : "Trabajador", opcion.PublicacionId, opcion.Idioma,
+            Guid.NewGuid(), 1, string.Empty, "PdfVisual", opcion.Colectivo ? 1 : null, opcion.Colectivo ? 1 : null,
             new DateOnly(2026, 1, 1), null, null, "[]");
         var constructor = typeof(DescargaFormularioCentroTec).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic).Single();
-        return (DescargaFormularioCentroTec)constructor.Invoke([edicion, new[] { copia }, reserva, CentroId, Guid.NewGuid(),
-            new Dictionary<Guid, Guid> { [LuciaId] = AsignacionConfirmadaId }]);
+        var descarga = (DescargaFormularioCentroTec)constructor.Invoke([edicion, new[] { copia }, reserva, CentroId, Guid.NewGuid(),
+            copia.Trabajadores.ToDictionary(id => id, _ => Guid.NewGuid())]);
+        typeof(DescargaFormularioCentroTec).GetProperty(nameof(DescargaFormularioCentroTec.Generaciones))!
+            .SetValue(descarga, new[] { Guid.NewGuid() });
+        return descarga;
     }
 }

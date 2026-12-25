@@ -2003,7 +2003,9 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
             {
                 ObtenerAsignacionesContratoTecQuery => Detalle,
                 ObtenerPlanDocumentalTecQuery => Plan,
-                DescargarFormularioCentroTecQuery => Descarga,
+                GenerarFormularioCentroTecCommand => Descarga is { } descarga
+                    ? Result.Exito(descarga)
+                    : Result.Fallo<DescargaFormularioCentroTec>(FormularioCentroErrores.NoDisponible),
                 AsignarTrabajadoresContratoAccesoCommand => alAsignar,
                 RetirarTrabajadorContratoAccesoCommand => alRetirar,
                 ObtenerQuienLeeQuery when fallaLectura => throw new InvalidOperationException("Fallo de lectura"),

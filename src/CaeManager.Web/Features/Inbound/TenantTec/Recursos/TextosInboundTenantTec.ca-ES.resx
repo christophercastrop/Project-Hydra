@@ -1622,7 +1622,10 @@
   <data name="PlanReingreso" xml:space="preserve"><value>Pendent d’aportar després del reingrés</value></data>
   <data name="PlanSinEntrega" xml:space="preserve"><value>Desat sense lliurar</value></data>
   <data name="PlanDescargar" xml:space="preserve"><value>Descarrega el formulari emplenat amb les dades disponibles en {0}</value></data>
-  <data name="PlanDescargarColectivo" xml:space="preserve"><value>Descarrega el formulari col·lectiu en {0} només amb aquest treballador</value></data>
+  <data name="PlanDescargarIndividual" xml:space="preserve"><value>Descarrega el formulari individual en {0}</value></data>
+  <data name="PlanColectivo" xml:space="preserve"><value>Selecciona els treballadors per al formulari col·lectiu en {0}</value></data>
+  <data name="PlanDescargarColectivo" xml:space="preserve"><value>Descarrega el formulari col·lectiu en {0} ({1})</value></data>
+  <data name="PlanLimiteColectivo" xml:space="preserve"><value>Pots incloure fins a {0} treballadors en cada formulari.</value></data>
   <data name="PlanCamposVacios" xml:space="preserve"><value>Revisa el PDF descarregat. Queden camps obligatoris sense emplenar.</value></data>
   <data name="PlanRevisarValores" xml:space="preserve"><value>Revisa el PDF descarregat. Hi ha valors que el formulari no reconeix.</value></data>
   <data name="PlanErrorDescarga" xml:space="preserve"><value>No s’ha pogut descarregar el formulari. Torna a carregar el contracte per intentar-ho de nou.</value></data>

@@ -1622,7 +1622,10 @@
   <data name="PlanReingreso" xml:space="preserve"><value>Pendiente de aportar tras el reingreso</value></data>
   <data name="PlanSinEntrega" xml:space="preserve"><value>Guardado sin entregar</value></data>
   <data name="PlanDescargar" xml:space="preserve"><value>Descargar formulario precargado en {0}</value></data>
-  <data name="PlanDescargarColectivo" xml:space="preserve"><value>Descargar formulario colectivo en {0} solo con este Trabajador</value></data>
+  <data name="PlanDescargarIndividual" xml:space="preserve"><value>Descargar formulario individual en {0}</value></data>
+  <data name="PlanColectivo" xml:space="preserve"><value>Selecciona a los Trabajadores para el formulario colectivo en {0}</value></data>
+  <data name="PlanDescargarColectivo" xml:space="preserve"><value>Descargar formulario colectivo en {0} ({1})</value></data>
+  <data name="PlanLimiteColectivo" xml:space="preserve"><value>Puedes incluir hasta {0} Trabajadores en cada formulario.</value></data>
   <data name="PlanCamposVacios" xml:space="preserve"><value>Revisa el PDF descargado. Quedan campos obligatorios sin rellenar.</value></data>
   <data name="PlanRevisarValores" xml:space="preserve"><value>Revisa el PDF descargado. Hay valores que el formulario no reconoce.</value></data>
   <data name="PlanErrorDescarga" xml:space="preserve"><value>No se ha podido descargar el formulario. Recarga el contrato para volver a intentarlo.</value></data>

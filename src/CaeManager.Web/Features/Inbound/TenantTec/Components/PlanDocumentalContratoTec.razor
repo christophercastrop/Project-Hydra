@@ -1,6 +1,7 @@
 @using System.Globalization
 @using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec
 @using CaeManager.Application.Inbound.FormulariosCentro
+@using CaeManager.Application.Plantillas.Commands.IniciarLoteGeneracionDocumentos
 @using CaeManager.Web.Features.Inbound.TenantTec.Recursos
 @using Microsoft.Extensions.Localization
 @using Microsoft.Extensions.Logging
@@ -10,7 +11,7 @@
 @inject ILogger<PlanDocumentalContratoTec> Registro
 @inject IJSRuntime JS
 
-<section class="plan" aria-label="@Textos["PlanTitulo"]">
+<section @ref="_seccion" class="plan" aria-label="@Textos["PlanTitulo"]">
     <h2>@Textos["PlanTitulo"]</h2>
     @if (_cargando)
     {
@@ -26,6 +27,36 @@
     }
     else
     {
+        @foreach (var grupo in _colectivos)
+        {
+            <fieldset @key="grupo" disabled="@_descargando">
+                <legend>@grupo.TipoDocumento · @Textos["PlanColectivo", Idioma(grupo.Opcion)]</legend>
+                @foreach (var persona in grupo.Personas)
+                {
+                    var marcado = grupo.Elegidos.Contains(persona.SujetoId);
+                    <label @key="persona.SujetoId">
+                        <input type="checkbox" checked="@marcado" disabled="@(!marcado && grupo.TopeAlcanzado)"
+                               aria-label="@Textos["AcSeleccionar", persona.Nombre]"
+                               @onchange="e => Seleccionar(grupo, persona.SujetoId, e.Value is true)" />
+                        @persona.Nombre
+                    </label>
+                }
+                @if (grupo.TopeAlcanzado)
+                {
+                    <span role="status">@Textos["PlanLimiteColectivo", MaximoTrabajadores]</span>
+                }
+                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno"
+                       Deshabilitado="@(_descargando || grupo.Elegidos.Count == 0)"
+                       Cargando="@(_descargando && _opcionAviso == grupo.Opcion)"
+                       OnClick="() => DescargarColectivoAsync(grupo)">
+                    @Textos["PlanDescargarColectivo", Idioma(grupo.Opcion), grupo.Elegidos.Count]
+                </Boton>
+                @if (_opcionAviso == grupo.Opcion && _aviso is not null)
+                {
+                    <span class="aviso" role="status">@_aviso</span>
+                }
+            </fieldset>
+        }
         @foreach (var sujeto in _plan.Sujetos)
         {
             <article @key="(sujeto.Sujeto, sujeto.SujetoId)">
@@ -46,12 +77,12 @@
                             <li @key="tarea.RequerimientoId">
                                 <span>@tarea.TipoDocumento</span>
                                 <Badge Tono="TonoBadge.Neutro">@TextoTarea(tarea.Tarea)</Badge>
-                                @foreach (var opcion in tarea.Formularios)
+                                @foreach (var opcion in tarea.Formularios.Where(o => !o.Colectivo))
                                 {
                                     <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno"
-                                           Deshabilitado="@(_descargando is not null)" Cargando="@(_tareaAviso == tarea && _descargando == opcion)"
-                                           OnClick="() => DescargarAsync(sujeto, tarea, opcion)">
-                                        @Textos[opcion.Colectivo ? "PlanDescargarColectivo" : "PlanDescargar", CultureInfo.GetCultureInfo(opcion.Idioma).NativeName]
+                                           Deshabilitado="_descargando" Cargando="@(_descargando && _tareaAviso == tarea && _opcionAviso == opcion)"
+                                           OnClick="() => DescargarIndividualAsync(sujeto, tarea, opcion)">
+                                        @Textos[sujeto.Sujeto == SujetoRequerimientoTec.Trabajador ? "PlanDescargarIndividual" : "PlanDescargar", Idioma(opcion)]
                                     </Boton>
                                 }
                                 @if (_tareaAviso == tarea && _aviso is not null)
@@ -72,9 +103,13 @@
     [Parameter, EditorRequired] public Guid CentroId { get; set; }
 
     private readonly CancellationTokenSource _salida = new();
+    private ElementReference _seccion;
+    private const int MaximoTrabajadores = IniciarLoteGeneracionDocumentosCommandValidator.MaximoTrabajadoresPorLote;
+    private GrupoColectivo[] _colectivos = [];
     private PlanDocumentalTecDto? _plan;
     private bool _cargando = true;
-    private OpcionFormularioCentroTec? _descargando;
+    private bool _descargando;
+    private OpcionFormularioCentroTec? _opcionAviso;
     private TareaRequerimientoTecDto? _tareaAviso;
     private string? _aviso;
 
@@ -87,6 +122,7 @@
             if (!ct.IsCancellationRequested && plan is not null && plan.ContratoAccesoId == ContratoAccesoId
                 && (plan.Contrato is null || plan.Contrato.CentroId == CentroId))
             {
+                _colectivos = AgruparColectivos(plan);
                 _plan = plan;
             }
         }
@@ -116,32 +152,80 @@
         _ => "PlanNoDisponible"
     }];
 
-    private async Task DescargarAsync(PlanSujetoTecDto sujeto, TareaRequerimientoTecDto tarea, OpcionFormularioCentroTec opcion)
+    private static string Idioma(OpcionFormularioCentroTec opcion) => CultureInfo.GetCultureInfo(opcion.Idioma).NativeName;
+
+    private sealed class GrupoColectivo(string tipoDocumento, OpcionFormularioCentroTec opcion, PlanSujetoTecDto[] personas)
     {
-        if (_descargando is not null || _salida.IsCancellationRequested)
+        public string TipoDocumento { get; } = tipoDocumento;
+        public OpcionFormularioCentroTec Opcion { get; } = opcion;
+        public PlanSujetoTecDto[] Personas { get; } = personas;
+        public HashSet<Guid> Elegidos { get; } = personas.Length == 1 ? [personas[0].SujetoId] : [];
+        public bool TopeAlcanzado => Elegidos.Count >= MaximoTrabajadores;
+    }
+
+    private static GrupoColectivo[] AgruparColectivos(PlanDocumentalTecDto plan) =>
+        (from persona in plan.Sujetos
+         where persona.Sujeto == SujetoRequerimientoTec.Trabajador && !persona.FaltaConfirmarAsignacion
+         from tarea in persona.Requerimientos
+         from opcion in tarea.Formularios
+         where opcion.Colectivo
+         group (persona, tarea) by (tarea.TipoDocumentoId, opcion) into grupo
+         select new GrupoColectivo(grupo.First().tarea.TipoDocumento, grupo.Key.opcion,
+             grupo.Select(f => f.persona).DistinctBy(p => p.SujetoId).ToArray())).ToArray();
+
+    private void Seleccionar(GrupoColectivo grupo, Guid id, bool marcado)
+    {
+        if (_descargando || _salida.IsCancellationRequested)
+            return;
+        if (!marcado)
+            grupo.Elegidos.Remove(id);
+        else if (!grupo.TopeAlcanzado)
+            grupo.Elegidos.Add(id);
+    }
+
+    private Task DescargarColectivoAsync(GrupoColectivo grupo)
+    {
+        var ids = grupo.Personas.Select(p => p.SujetoId).Where(grupo.Elegidos.Contains).ToArray();
+        return ids.Length is > 0 and <= MaximoTrabajadores
+            ? DescargarAsync(grupo.Opcion, ids, null) : Task.CompletedTask;
+    }
+
+    private Task DescargarIndividualAsync(PlanSujetoTecDto sujeto, TareaRequerimientoTecDto tarea, OpcionFormularioCentroTec opcion) =>
+        DescargarAsync(opcion, sujeto.Sujeto == SujetoRequerimientoTec.Trabajador ? [sujeto.SujetoId] : [], tarea);
+
+    private async Task DescargarAsync(OpcionFormularioCentroTec opcion, IReadOnlyList<Guid> trabajadores, TareaRequerimientoTecDto? tarea)
+    {
+        if (_descargando || _salida.IsCancellationRequested)
             return;
 
         var ct = _salida.Token;
-        _descargando = opcion;
+        _descargando = true;
+        _opcionAviso = opcion;
         _tareaAviso = tarea;
         _aviso = null;
         try
         {
-            using var descarga = await Mediador.Send(new DescargarFormularioCentroTecQuery(
-                ContratoAccesoId, opcion.PublicacionId, opcion.Idioma,
-                sujeto.Sujeto == SujetoRequerimientoTec.Trabajador ? [sujeto.SujetoId] : [], []), ct);
+            var resultado = await Mediador.Send(new GenerarFormularioCentroTecCommand(
+                new(ContratoAccesoId, opcion.PublicacionId, opcion.Idioma, trabajadores, [])), ct);
+            using var descarga = resultado.EsExitoso ? resultado.Valor : null;
             ct.ThrowIfCancellationRequested();
-            if (descarga is null || descarga.Copias.Count != 1)
+            if (descarga is null || descarga.Copias.Count != 1 || descarga.Generaciones.Count != 1
+                || descarga.Generaciones[0] == Guid.Empty)
             {
                 _aviso = Textos["PlanErrorDescarga"];
                 return;
             }
 
             var copia = descarga.Copias[0];
+            var nombre = $"formulario-{descarga.Idioma}-{descarga.Generaciones[0]:N}.pdf";
             await using var modulo = await JS.InvokeAsync<IJSObjectReference>("import", ct, "./js/descarga-pdf-unido.js");
             ct.ThrowIfCancellationRequested();
             using var referencia = new DotNetStreamReference(new MemoryStream(copia.Pdf, writable: false));
-            await modulo.InvokeVoidAsync("descargarPdf", $"formulario-{descarga.Idioma}.pdf", referencia);
+            // Conservamos la reserva hasta que el navegador termina de leer el flujo.
+            await using var preparado = await modulo.InvokeAsync<IJSObjectReference>("prepararPdf", referencia);
+            ct.ThrowIfCancellationRequested();
+            await preparado.InvokeVoidAsync("descargarPdf", ct, nombre, _seccion);
+            ct.ThrowIfCancellationRequested();
             if (copia.ObligatoriosVacios.Count > 0)
                 _aviso = Textos["PlanCamposVacios"];
             if (copia.ValoresNoReconocidos.Count > 0)
@@ -157,7 +241,7 @@
         }
         finally
         {
-            _descargando = null;
+            _descargando = false;
         }
     }
 
