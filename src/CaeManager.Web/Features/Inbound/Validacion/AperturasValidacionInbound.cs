@@ -21,10 +21,13 @@ public enum EntregaAlVisor
 /// enlace de descarga. El archivo llega por HTTP
 /// (<see cref="ArchivoValidacionInboundEndpoints"/>) y el veredicto por el circuito: este recuerdo los une con el identificador
 /// que la pantalla pone en el enlace. La conclusión del certificado queda ligada a la huella que había al elegirla, y
-/// <c>RegistrarEvidenciaInboundCommand</c> compara esa huella con la de lo que se copia.
-/// Una descarga a medias no cuenta: al empezar a entregar otro archivo se olvida el anterior, y el nuevo solo se anota al terminar.
+/// <c>RegistrarEvidenciaInboundCommand</c> compara esa huella con la de lo que se copia. En los demás documentos,
+/// <c>RegistrarVeredictoInboundCommand</c> la compara con la del original que registra.
+/// Una descarga a medias no cuenta. En el certificado, además, al empezar a entregar otro archivo se olvida el anterior; en los demás
+/// se conserva, y el servidor rechaza la decisión si el original ya es otro.
 /// No da autoridad ni guarda el archivo. Vive en memoria: si falta (caducó, la descarga se cortó o la sirvió otra instancia
-/// durante un relevo), el certificado no se valida hasta descargarlo otra vez y volver a elegir la conclusión.
+/// durante un relevo), no se decide hasta recibirlo otra vez, y en el certificado hay que volver a elegir la conclusión. En los
+/// demás documentos, <see cref="ServicioValidacionInboundConBackend"/> recuerda además la última entrega completa de su circuito.
 /// También avisa al visor de qué ha pasado con su petición (<see cref="EntregaAlVisor"/>): el evento load de un iframe salta
 /// igual con un 404 que con el documento, así que no dice si se ve. Ese aviso no se guarda.
 /// </summary>
@@ -38,14 +41,19 @@ public sealed class AperturasValidacionInbound : IDisposable
 
     private sealed record Clave(Guid UsuarioId, Guid Apertura, Guid ContratoAccesoId, Guid DocumentoId);
 
-    private sealed record ClavePedida(Clave Descarga);
+    // Las dos sin el contrato: el mismo Documento original puede estar pendiente en varios, y el archivo es el mismo.
+    private sealed record ClaveEntregada(Guid UsuarioId, Guid Apertura, Guid DocumentoId);
+
+    private sealed record ClavePedida(Guid UsuarioId, Guid Apertura, Guid DocumentoId);
+
+    private static readonly MemoryCacheEntryOptions OpcionesDelDocumento = new() { Size = 1, SlidingExpiration = TimeSpan.FromHours(24) };
 
     /// <summary>Antes de entregar: si es otro archivo, el que se descargó antes deja de valer. Devuelve la huella del que se entrega.</summary>
     public string Empezar(Guid usuarioId, Guid apertura, Guid contratoAccesoId, Guid documentoId, byte[] contenido)
     {
         var huella = Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant();
         var clave = new Clave(usuarioId, apertura, contratoAccesoId, documentoId);
-        _huellas.Set(new ClavePedida(clave), huella, Opciones);
+        _huellas.Set(new ClavePedida(usuarioId, apertura, documentoId), huella, OpcionesDelDocumento);
         if (Huella(usuarioId, apertura, contratoAccesoId, documentoId) != huella)
         {
             _huellas.Remove(clave);
@@ -59,6 +67,7 @@ public sealed class AperturasValidacionInbound : IDisposable
     public void Terminar(Guid usuarioId, Guid apertura, Guid contratoAccesoId, Guid documentoId, string huella)
     {
         _huellas.Set(new Clave(usuarioId, apertura, contratoAccesoId, documentoId), huella, Opciones);
+        _huellas.Set(new ClaveEntregada(usuarioId, apertura, documentoId), huella, OpcionesDelDocumento);
         Cambio?.Invoke(apertura);
     }
 
@@ -103,9 +112,19 @@ public sealed class AperturasValidacionInbound : IDisposable
     public string? Huella(Guid usuarioId, Guid apertura, Guid contratoAccesoId, Guid documentoId) =>
         _huellas.Get<string>(new Clave(usuarioId, apertura, contratoAccesoId, documentoId));
 
-    /// <summary>La del último archivo que se empezó a entregar a esa pantalla, haya terminado o no. No habilita nada: solo dice si el visor enseña otro.</summary>
-    public string? HuellaPedida(Guid usuarioId, Guid apertura, Guid contratoAccesoId, Guid documentoId) =>
-        _huellas.Get<string>(new ClavePedida(new Clave(usuarioId, apertura, contratoAccesoId, documentoId)));
+    /// <summary>
+    /// La del último archivo del Documento que esa pantalla recibió completo, por cualquiera de sus contratos y aunque después se
+    /// empezara a entregar otro. A ella se liga el veredicto ordinario, que se compara con el original al registrarlo.
+    /// </summary>
+    public string? Entregada(Guid usuarioId, Guid apertura, Guid documentoId) =>
+        _huellas.Get<string>(new ClaveEntregada(usuarioId, apertura, documentoId));
+
+    /// <summary>
+    /// La del último archivo del Documento que se empezó a entregar a esa pantalla, por cualquiera de sus contratos y haya terminado
+    /// o no. No habilita nada: solo dice si el visor enseña otro.
+    /// </summary>
+    public string? HuellaPedida(Guid usuarioId, Guid apertura, Guid documentoId) =>
+        _huellas.Get<string>(new ClavePedida(usuarioId, apertura, documentoId));
 
     public void Dispose() => _huellas.Dispose();
 }

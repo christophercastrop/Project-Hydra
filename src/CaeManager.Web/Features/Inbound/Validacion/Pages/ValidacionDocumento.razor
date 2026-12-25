@@ -71,7 +71,9 @@
         var doc = _doc;
         var totalPorValidar = TotalPorValidar;
         var fechaMala = TextoFechaMala;
-        var ayudaRechazoPorFechas = FechasInvertidas ? "vd-ayuda-fechas" : null;
+        var ayudaRechazo = FechasInvertidas ? "vd-ayuda-fechas"
+            : !FaltaArchivo ? null
+            : MotivoSoloValidar is null ? "vd-sin-validar" : "vd-solo-validar";
         <div class="vd-resumen">
             @* Un solo estado con su motivo, el mismo que la fila de la cola, en lugar de una pastilla por recuento. *@
             <EstadoFila Tono="LogicaValidacionInbound.TonoLectura(Lectura, DatosAfectados)" Correcto="Lectura == ResultadoLectura.Correcto"
@@ -465,14 +467,14 @@
                         }
                         @if (MotivoSoloValidar is { } soloValidar)
                         {
-                            <p class="vd-ayuda vd-motivo-botones">@soloValidar</p>
+                            <p id="vd-solo-validar" class="vd-ayuda vd-motivo-botones">@soloValidar</p>
                         }
                         <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(!PuedeValidar)"
                                aria-describedby="@(MotivoSinValidar is null ? null : "vd-sin-validar")" OnClick="ValidarPulsado">@TextosValidacion["ValidarDocumento"]</Boton>
                         <Boton Variante="@(Lectura == ResultadoLectura.ConError ? VarianteBoton.Destructivo : VarianteBoton.Secundario)" Deshabilitado="@(!PuedeRechazarOMarcarIncompleto || (_modo == ModoVeredicto.Rechazando && _motivo.Length == 0))"
-                               aria-describedby="@(doc.SoloConclusionAptitud ? "vd-rechazo-no-disponible" : ayudaRechazoPorFechas)" OnClick="RechazarPulsado">@TextosValidacion["RechazarDocumento"]</Boton>
+                               aria-describedby="@(doc.SoloConclusionAptitud ? "vd-rechazo-no-disponible" : ayudaRechazo)" OnClick="RechazarPulsado">@TextosValidacion["RechazarDocumento"]</Boton>
                         <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(!PuedeRechazarOMarcarIncompleto)"
-                               aria-describedby="@(doc.SoloConclusionAptitud ? "vd-incompleto-no-disponible" : ayudaRechazoPorFechas)" OnClick="IncompletoPulsado">@TextosValidacion["MarcarIncompleto"]</Boton>
+                               aria-describedby="@(doc.SoloConclusionAptitud ? "vd-incompleto-no-disponible" : ayudaRechazo)" OnClick="IncompletoPulsado">@TextosValidacion["MarcarIncompleto"]</Boton>
                         @if (_modo != ModoVeredicto.Ninguno)
                         {
                             <Boton Variante="VarianteBoton.Fantasma" OnClick="CancelarModo">@TextosValidacion["Cancelar"]</Boton>

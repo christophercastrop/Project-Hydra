@@ -76,6 +76,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 {
     private static readonly byte[] ContenidoOriginal = "%PDF formación PRL de Ana"u8.ToArray();
     private static readonly byte[] ContenidoAptitud = "%PDF certificado de aptitud"u8.ToArray();
+    private static readonly string HuellaOriginal = Convert.ToHexString(SHA256.HashData(ContenidoOriginal)).ToLowerInvariant();
     private static readonly string HuellaAptitud = Convert.ToHexString(SHA256.HashData(ContenidoAptitud)).ToLowerInvariant();
 
     public EvidenciasInboundBajoRuntimeTests(Xunit.Abstractions.ITestOutputHelper salida)
@@ -512,11 +513,11 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         var pendientes = await EnCola();
         pendientes.Should().NotContain(_aptitudMarcada);
         pendientes.Contains(_formacion).Should().Be(posterior);
-        var comando = new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion));
+        var comando = new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal);
         Guid id;
         await using (var db = Contexto(_lector.Id, _usuarioLector))
         {
-            var certificado = new RegistrarVeredictoInboundCommand(_contrato.Id, _aptitudMarcada, _tipoAptitudX, Vistas(_aptitudMarcada));
+            var certificado = new RegistrarVeredictoInboundCommand(_contrato.Id, _aptitudMarcada, _tipoAptitudX, Vistas(_aptitudMarcada), HuellaAptitud);
             (await RegistroPrevio(db, Alcance()).Handle(certificado, CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.YaRegistrada);
             var previo = await RegistroPrevio(db, Alcance()).Handle(comando, CancellationToken.None);
             if (!posterior)
@@ -785,7 +786,8 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     public async Task Incompleto_se_materializa_bajo_runtime_con_la_misma_causa_y_el_mismo_motivo()
     {
         var rechazo = new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Incompleto, "Falta un anexo. El segundo.");
-        var comando = new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), rechazo);
+        var comando = new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion),
+            Convert.ToHexString(SHA256.HashData(ContenidoOriginal)).ToLowerInvariant(), rechazo);
         await using var contexto = AbrirContexto();
         await using var origen = Contexto(_contratista.Id, _usuarioContratista);
         var subida = await origen.Documentos.Where(d => d.Id == _formacion).Select(d => d.CreadoEnUtc).SingleAsync();
@@ -831,6 +833,32 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             (EstadoEvidenciaInbound.Rechazada, rechazo.Causa, rechazo.Motivo));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_veredicto_lleva_la_huella_del_archivo_entregado_bajo_runtime(bool rechazar)
+    {
+        static string Huella(byte[] contenido) => Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant();
+        var siguiente = "%PDF formación PRL de Ana, segunda entrega"u8.ToArray();
+        await using (var origen = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            var original = await origen.Documentos.SingleAsync(d => d.Id == _formacion);
+            original.AdjuntarArchivo(await Almacen(_contratista.Id).GuardarAsync(new MemoryStream(siguiente), "formacion.pdf"));
+            await origen.SaveChangesAsync();
+        }
+
+        var comando = new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion),
+            Huella(ContenidoOriginal), rechazar ? new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Ilegible, "No se lee.") : null);
+        await using var contexto = AbrirContexto();
+
+        (await RegistroPrevio(contexto, Alcance()).Handle(comando, CancellationToken.None))
+            .Error.Should().Be(VeredictoInboundErrores.ArchivoNoExaminado);
+        (await contexto.VeredictosInbound.AnyAsync()).Should().BeFalse();
+        (await RegistroPrevio(contexto, Alcance()).Handle(comando with { HuellaVista = Huella(siguiente) }, CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
+        (await contexto.VeredictosInbound.SingleAsync()).HuellaOriginalSha256.Should().Be(Huella(siguiente));
+    }
+
     [Fact]
     public async Task Si_otro_contexto_descarta_primero_la_cola_materializa_el_siguiente_sin_reintentar_el_descarte()
     {
@@ -844,7 +872,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         var primero = VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, _usuarioLector, reloj.AhoraUtc.AddSeconds(-1));
         otro.VeredictosInbound.Add(primero);
         await otro.SaveChangesAsync();
-        var comando = new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion));
+        var comando = new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal);
         var siguiente = await RegistroPrevio(otro, Alcance(), reloj: reloj).Handle(comando, CancellationToken.None);
         siguiente.EsExitoso.Should().BeTrue();
         await reloj.AvanzarAsync(plazo);

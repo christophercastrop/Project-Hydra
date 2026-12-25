@@ -9,6 +9,18 @@
   <data name="AptitudConConclusion" xml:space="preserve">
     <value>Selecciona la conclusió del certificat</value>
   </data>
+  <data name="ArchivoNoExaminado" xml:space="preserve">
+    <value>El fitxer del document ja no és el que havies rebut. Revisa l'actual i torna a decidir.</value>
+  </data>
+  <data name="AyudaEsperaArchivo" xml:space="preserve">
+    <value>Per decidir cal el document sencer. Espera que es carregui o descarrega'l; si no arriba, recarrega la pàgina.</value>
+  </data>
+  <data name="ArchivoNuevo" xml:space="preserve">
+    <value>Ha arribat un fitxer nou del document. Revisa'l abans de decidir.</value>
+  </data>
+  <data name="DescargaSinTerminar" xml:space="preserve">
+    <value>No consta que aquesta pantalla hagi rebut el document sencer. Espera que acabi o torna a descarregar-lo, revisa'l i decideix.</value>
+  </data>
   <data name="CertificadoNoExaminado" xml:space="preserve">
     <value>El certificat no és el que havies revisat en triar la conclusió, o encara no s'ha obert o descarregat sencer. Obre'l o descarrega'l, revisa'l i torna a triar la conclusió.</value>
   </data>

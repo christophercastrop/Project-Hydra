@@ -82,7 +82,7 @@ public class ArchivoValidacionInboundEndpointsTests
         contexto.Response.Headers.CacheControl.ToString().Should().Be("no-store, no-cache, must-revalidate, private");
         contexto.Response.Headers.ContentDisposition.ToString().Should().StartWith("inline");
         avisos.Should().Equal(EntregaAlVisor.Empezada);
-        huellaDelVisor.Should().NotBeNull().And.Be(_aperturas.HuellaPedida(Usuario, apertura, Contrato, Documento), "la pantalla sabe así qué archivo enseña el visor");
+        huellaDelVisor.Should().NotBeNull().And.Be(_aperturas.HuellaPedida(Usuario, apertura, Documento), "la pantalla sabe así qué archivo enseña el visor");
         _aperturas.Huella(Usuario, apertura, Contrato, Documento)
             .Should().Be(Convert.ToHexString(SHA256.HashData([1, 2, 3])).ToLowerInvariant(), "la conclusión del certificado cuenta con lo que enseña el visor");
     }

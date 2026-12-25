@@ -194,12 +194,18 @@ public sealed record DocumentoAValidar(
 }
 
 /// <param name="HuellaConclusion">La huella del archivo descargado cuando se eligió <paramref name="Conclusion"/>.</param>
+/// <param name="HuellaVista">La del archivo entregado que conocía la pantalla al decidir. Sin ella no se registra. No se usa en un certificado.</param>
 public sealed record SolicitudValidar(Guid Id, DateOnly? Emision, DateOnly? Vencimiento, bool ConfirmadoConErrores,
-    IReadOnlyList<Guid> DestinosAdicionales, ConclusionAptitud? Conclusion = null, string? HuellaConclusion = null);
+    IReadOnlyList<Guid> DestinosAdicionales, ConclusionAptitud? Conclusion = null, string? HuellaConclusion = null,
+    string? HuellaVista = null);
 
-public sealed record SolicitudRechazar(Guid Id, string Motivo, string Explicacion, DateOnly? Emision, DateOnly? Vencimiento);
+/// <inheritdoc cref="SolicitudValidar"/>
+public sealed record SolicitudRechazar(Guid Id, string Motivo, string Explicacion, DateOnly? Emision, DateOnly? Vencimiento,
+    string? HuellaVista = null);
 
-public sealed record SolicitudMarcarIncompleto(Guid Id, string Falta, string Explicacion, DateOnly? Emision, DateOnly? Vencimiento)
+/// <inheritdoc cref="SolicitudValidar"/>
+public sealed record SolicitudMarcarIncompleto(Guid Id, string Falta, string Explicacion, DateOnly? Emision, DateOnly? Vencimiento,
+    string? HuellaVista = null)
 {
     internal static readonly (string Valor, string Etiqueta)[] Faltas =
     [
