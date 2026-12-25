@@ -120,7 +120,9 @@ public class AcordeonTrabajadoresSubcontrataVigenciaSinConfirmarTests : BunitCon
         };
         var proximo = vigente with
         {
-            DocumentoId = Guid.NewGuid(), Estado = EstadoDocumento.Proximo, FechaVencimiento = new DateOnly(2026, 2, 24)
+            DocumentoId = Guid.NewGuid(),
+            Estado = EstadoDocumento.Proximo,
+            FechaVencimiento = new DateOnly(2026, 2, 24)
         };
         var urgente = new DocumentoRequeridoDto(Guid.NewGuid(), Guid.NewGuid(), "Seguro", EstadoDocumento.Urgente, new DateOnly(2026, 2, 6));
         var conAvisos = new TrabajadorDocumentacionSubcontrataDto(
