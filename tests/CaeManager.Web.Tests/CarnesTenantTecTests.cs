@@ -757,9 +757,10 @@ public sealed class CarnesTenantTecTests : BunitContext
     }
 
     [Theory]
-    [InlineData("es-ES", "Lleva siempre tu documento de identidad.", "Si lo pierdes, avisa a tu empresa.")]
-    [InlineData("ca-ES", "Porta sempre el teu document d'identitat.", "Si el perds, avisa la teva empresa.")]
-    public void Los_textos_reales_de_cada_idioma_caben_en_la_tarjeta_con_tres_Centros_y_la_Empresa_detras(string cultura, string documento, string pie)
+    [InlineData("es-ES", "Empresa contratista", "Lleva siempre tu documento de identidad.", "Si lo pierdes, avisa a tu empresa.")]
+    [InlineData("ca-ES", "Empresa contractista", "Porta sempre el teu document d'identitat.", "Si el perds, avisa la teva empresa.")]
+    public void Los_textos_reales_de_cada_idioma_caben_en_la_tarjeta_con_tres_Centros_y_la_Empresa_detras(
+        string cultura, string empresa, string documento, string pie)
     {
         var anterior = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture);
         try
@@ -786,7 +787,8 @@ public sealed class CarnesTenantTecTests : BunitContext
             ComprobarQueTodoQuedaDentro(pagina);
             foreach (var cara in Caras(pagina))
                 ComprobarQueNadaSolapa(LetrasDe(pagina, cara), cara);
-            TextoDe(LetrasDe(pagina, Caras(pagina)[1])).Should().Contain(SinEspacios(documento)).And.Contain(SinEspacios(pie));
+            TextoDe(LetrasDe(pagina, Caras(pagina)[0])).Should().Contain("3Centr", "el número de Centros sale entero").And.NotContain("…");
+            TextoDe(LetrasDe(pagina, Caras(pagina)[1])).Should().Contain(SinEspacios(empresa)).And.Contain(SinEspacios(documento)).And.Contain(SinEspacios(pie));
         }
         finally
         {

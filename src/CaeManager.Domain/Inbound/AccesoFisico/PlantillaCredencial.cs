@@ -55,8 +55,8 @@ public enum CampoOpcionalCredencial
 /// </para>
 ///
 /// <para>
-/// <b>El PDF del carné no lee esta plantilla.</b> El modelo «Todo delante» (DECISION_LOG 2026-12-24) imprime siempre la Empresa
-/// contratista, los Centros y la fecha de acceso, y nunca el documento de identidad, elija lo que elija la plantilla.
+/// <b>El PDF del carné no lee esta plantilla.</b> El modelo «Todo delante» (DECISION_LOG 2026-12-24) imprime la Empresa
+/// contratista y el puesto cuando constan, los Centros y la fecha de acceso, y nunca el documento de identidad, elija lo que elija la plantilla.
 /// </para>
 /// </summary>
 public class PlantillaCredencial : EntidadBase
@@ -83,7 +83,7 @@ public class PlantillaCredencial : EntidadBase
     {
     }
 
-    /// <summary>La que vale mientras el Tenant TCE no guarda ninguna: solo los campos fijos. No se persiste.</summary>
+    /// <summary>La que vale mientras el Tenant TCE no guarda ninguna: sin campos opcionales. No se persiste.</summary>
     public static PlantillaCredencial PorOmision() => new();
 
     public static PlantillaCredencial Crear(
