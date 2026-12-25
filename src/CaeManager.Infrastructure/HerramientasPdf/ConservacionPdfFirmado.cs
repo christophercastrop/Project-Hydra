@@ -9,7 +9,7 @@ namespace CaeManager.Infrastructure.HerramientasPdf;
 /// Decide si el único PDF de una subida se guarda con los bytes que llegaron, para no perder su firma digital, en vez de
 /// reescribirlo como a los demás. Que el archivo diga estar firmado no basta. Tiene que cumplirse todo:
 /// <list type="number">
-/// <item>empieza por la cabecera de un PDF y su estructura se puede medir (<see cref="AcotadorEstructuraPdf"/>);</item>
+/// <item>empieza por la cabecera de un PDF y se puede leer entero, hasta su último byte (<see cref="LectorObjetosPdf"/>);</item>
 /// <item>cada diccionario de firma del archivo es el valor de un campo del formulario y su firma es íntegra: el resumen de los
 /// bytes que cubre coincide y el hueco del rango es exactamente su <c>/Contents</c> (<see cref="CoberturaFirmaPdf"/>);</item>
 /// <item>una de ellas cubre el archivo entero: nada se ha añadido después de la última firma;</item>
@@ -32,23 +32,27 @@ internal static class ConservacionPdfFirmado
         try
         {
             return pdf.AsSpan().StartsWith(ProtocoloProcesoHerramientasPdf.CabeceraPdf)
-                && !ContenidoActivoPdf.PuedeLlevar(pdf, diccionarios)
-                && FirmasIntegrasHastaElFinal(pdf, documento, diccionarios.Count(esDiccionarioDeFirma));
+                && !ContenidoActivoPdf.PuedeLlevar(pdf)
+                && FirmasIntegrasHastaElFinal(pdf, documento, diccionarios.Where(esDiccionarioDeFirma));
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
+        catch (Exception)
         {
-            // Un archivo que no se deja comprobar se reescribe, como cualquier otro.
+            // Un archivo que no se deja comprobar se reescribe, como cualquier otro. También si no cabe en la memoria del
+            // proceso: comprobarlo pide más que reescribirlo, y lo que se reservó para ello ya se ha soltado.
             return false;
         }
     }
 
-    private static bool FirmasIntegrasHastaElFinal(byte[] pdf, PdfDocument documento, int diccionariosDeFirma)
+    private static bool FirmasIntegrasHastaElFinal(byte[] pdf, PdfDocument documento, IEnumerable<PdfDictionary> diccionariosDeFirma)
     {
-        var firmas = VerificadorFirmaPdfService.LocalizarFirmas(pdf, documento);
+        // Varios campos pueden compartir un valor: cada firma se comprueba una vez.
+        var firmas = VerificadorFirmaPdfService.LocalizarFirmas(pdf, documento)
+            .DistinctBy(firma => firma.Valor, ReferenceEqualityComparer.Instance).ToList();
+        var situados = firmas.Select(firma => firma.Valor).ToHashSet(ReferenceEqualityComparer.Instance);
 
         // Un diccionario de firma que no es el valor de un campo no se ha podido situar, y no se da por comprobado.
         return firmas.Count > 0
-            && firmas.Count == diccionariosDeFirma
+            && diccionariosDeFirma.All(situados.Contains)
             && firmas.All(firma => firma.Alcance != AlcanceFirmaPdf.Incorrecto && EsIntegra(pdf, firma))
             && firmas.Any(firma => firma.Alcance == AlcanceFirmaPdf.DocumentoCompleto);
     }

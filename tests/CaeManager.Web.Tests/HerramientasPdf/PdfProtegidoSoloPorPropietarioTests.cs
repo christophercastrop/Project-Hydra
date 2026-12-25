@@ -35,6 +35,15 @@ public sealed class PdfProtegidoSoloPorPropietarioTests
     }
 
     [Fact]
+    public async Task Con_enlaces_no_se_conserva_porque_estan_cifrados_y_no_se_sabe_adonde_llevan()
+    {
+        var resultado = await ConversorArchivosPdf.UnificarAsync(
+            [(FirmadoYProtegido("https://ejemplo.test/"), "certificado.pdf")], conversorWord: null!, CombinadorPdfDePrueba.Real());
+
+        resultado.Firmas.Should().Equal(FirmaEnArchivoSubido.ConFirma);
+    }
+
+    [Fact]
     public async Task Los_lectores_de_texto_y_de_imagen_lo_leen_sin_contrasena()
     {
         var pdf = FirmadoYProtegido();
@@ -50,10 +59,12 @@ public sealed class PdfProtegidoSoloPorPropietarioTests
             .RasterizarPagina(pdf, 0).Valor.Should().NotBeEmpty();
     }
 
-    private static byte[] FirmadoYProtegido()
+    private static byte[] FirmadoYProtegido(string? enlace = null)
     {
         using var entrada = new MemoryStream(UnionSobrePdfRealTests.Pdf("Certificado de prueba"));
         using var documento = PdfReader.Open(entrada, PdfDocumentOpenMode.Modify);
+        if (enlace is not null)
+            documento.Pages[0].AddWebLink(new PdfSharp.Pdf.PdfRectangle(new XRect(50, 50, 100, 20)), enlace);
         documento.SecuritySettings.OwnerPassword = "propietario";
         DigitalSignatureHandler.ForDocument(documento, new Firmante(), new DigitalSignatureOptions { Rectangle = new XRect(50, 100, 200, 50) });
         using var salida = new MemoryStream();

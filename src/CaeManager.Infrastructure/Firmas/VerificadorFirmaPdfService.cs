@@ -456,9 +456,10 @@ public class VerificadorFirmaPdfService(
         return false;
     }
 
+    /// <param name="Valor">El diccionario de la firma; varios campos pueden compartirlo.</param>
     /// <param name="ContenidoCms"><c>null</c> si el rango o el /Contents no permiten comprobar la firma.</param>
     internal sealed record FirmaLocalizada(
-        int[] ByteRange, byte[]? ContenidoCms, string SubFilter, AlcanceFirmaPdf Alcance);
+        PdfDictionary Valor, int[] ByteRange, byte[]? ContenidoCms, string SubFilter, AlcanceFirmaPdf Alcance);
 
     // Cotas de saneamiento contra un PDF malicioso: ningún documento real
     // tiene miles de campos de firma ni una jerarquía /Kids de docenas de
@@ -548,6 +549,7 @@ public class VerificadorFirmaPdfService(
             : null;
 
         return new FirmaLocalizada(
+            valorFirma,
             byteRange,
             contenidoCms,
             LeerONulo(() => valorFirma.Elements.GetName("/SubFilter")) ?? string.Empty,

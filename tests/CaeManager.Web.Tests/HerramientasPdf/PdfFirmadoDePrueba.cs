@@ -20,13 +20,17 @@ internal static class PdfFirmadoDePrueba
     /// <param name="catalogo">Claves que se añaden al catálogo.</param>
     /// <param name="pagina">Claves que se añaden a la página.</param>
     /// <param name="sueltos">Texto que se escribe entre los objetos y la tabla de referencias, sin que ella lo nombre.</param>
+    /// <param name="campos">Campos del formulario que se añaden al de la firma.</param>
+    /// <param name="principio">Texto que va delante de la cabecera.</param>
+    /// <param name="cola">Texto que va detrás del último <c>%%EOF</c>, dentro de lo firmado.</param>
     /// <param name="objetos">Objetos que se añaden; el primero es el 6.</param>
     public static byte[] Crear(string catalogo = "", string pagina = "", string sueltos = "",
-        string subFiltro = "/ETSI.CAdES.detached", Func<byte[], byte[]>? firmar = null, params string[] objetos)
+        string subFiltro = "/ETSI.CAdES.detached", Func<byte[], byte[]>? firmar = null, string campos = "",
+        string principio = "", string cola = "", params string[] objetos)
     {
         string[] todos =
         [
-            $"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /SigFlags 3 >> {catalogo} >>",
+            $"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R {campos}] /SigFlags 3 >> {catalogo} >>",
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
             $"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] {pagina} >>",
             "<< /FT /Sig /T (Firma) /V 5 0 R >>",
@@ -34,7 +38,7 @@ internal static class PdfFirmadoDePrueba
             .. objetos,
         ];
 
-        var texto = new StringBuilder("%PDF-1.7\n");
+        var texto = new StringBuilder(principio + "%PDF-1.7\n");
         var posiciones = new List<int>();
         for (var i = 0; i < todos.Length; i++)
         {
@@ -48,7 +52,7 @@ internal static class PdfFirmadoDePrueba
         foreach (var posicion in posiciones)
             texto.Append(CultureInfo.InvariantCulture, $"{posicion:D10} 00000 n \n");
         texto.Append(CultureInfo.InvariantCulture,
-            $"trailer\n<< /Size {todos.Length + 1} /Root 1 0 R >>\nstartxref\n{referencias}\n%%EOF\n");
+            $"trailer\n<< /Size {todos.Length + 1} /Root 1 0 R >>\nstartxref\n{referencias}\n%%EOF\n{cola}");
 
         var completo = texto.ToString();
         var pdf = Encoding.Latin1.GetBytes(completo);

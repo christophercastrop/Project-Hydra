@@ -1,5 +1,5 @@
-using PdfSharp.Pdf;
-using PdfSharp.Pdf.Advanced;
+using CaeManager.Application.HerramientasPdf;
+using static CaeManager.Infrastructure.HerramientasPdf.LectorObjetosPdf;
 
 namespace CaeManager.Infrastructure.HerramientasPdf;
 
@@ -8,13 +8,12 @@ namespace CaeManager.Infrastructure.HerramientasPdf;
 /// archivos adjuntos, multimedia o formularios XFA. Los enlaces a otra página y a una dirección web o de correo se admiten.
 ///
 /// <para>
-/// Mira dos veces. Primero los objetos que PDFsharp ha cargado, con las claves y los nombres ya decodificados. Después, sin
-/// PDFsharp, los nombres escritos en todo el archivo y en sus flujos de objetos comprimidos: así cuentan también los objetos a
-/// los que no apunta la tabla de referencias (revisiones anteriores, objetos sueltos), que otro lector sí podría usar.
+/// Mira todos los objetos escritos en el archivo (<see cref="LectorObjetosPdf"/>), los use quien los use: también los de
+/// revisiones anteriores, los sueltos y los que solo nombra una tabla que PDFsharp no lee.
 /// </para>
 ///
 /// <para>
-/// Falla en cerrado: lo que no se puede medir o leer cuenta como contenido activo. Un falso positivo solo hace que el archivo se
+/// Falla en cerrado: lo que no se puede leer cuenta como contenido activo. Un falso positivo solo hace que el archivo se
 /// reescriba con aviso. No es un antivirus: no mira el contenido de imágenes ni de fuentes.
 /// </para>
 /// </summary>
@@ -27,123 +26,70 @@ internal static class ContenidoActivoPdf
         "/RichMediaContent", "/RichMediaSettings", "/Movie", "/Sound", "/FFilter", "/FDecodeParms",
     };
 
-    /// <summary>Valores de <c>/S</c>, <c>/Type</c> o <c>/Subtype</c> con el mismo significado.</summary>
+    /// <summary>
+    /// Nombres con el mismo significado, estén donde estén: una acción puede tener su <c>/S</c> en otro objeto. Son todas las
+    /// acciones de ISO 32000-2 § 12.6.4 salvo ir a un sitio del propio documento, abrir una dirección y las transiciones.
+    /// </summary>
     private static readonly HashSet<string> Nombres = new(StringComparer.Ordinal)
     {
-        "/JavaScript", "/Launch", "/SubmitForm", "/ImportData", "/GoToR", "/GoToE", "/GoTo3DView", "/Rendition", "/Movie",
-        "/Sound", "/RichMedia", "/RichMediaExecute", "/3D", "/Screen", "/FileAttachment", "/EmbeddedFile", "/Filespec", "/PS",
+        "/JavaScript", "/Launch", "/SubmitForm", "/ImportData", "/ResetForm", "/GoToR", "/GoToE", "/GoTo3DView", "/Rendition",
+        "/Movie", "/Sound", "/RichMedia", "/RichMediaExecute", "/Thread", "/Hide", "/Named", "/SetOCGState", "/3D", "/Screen",
+        "/FileAttachment", "/EmbeddedFile", "/Filespec", "/PS",
     };
-
-    private static readonly HashSet<string> Todos = [.. Claves, .. Nombres];
-
-    /// <summary>Fuera de un flujo de objetos hay datos binarios: un nombre corto saldría por azar en un archivo grande.</summary>
-    private const int LongitudMinimaEnBinario = 6;
-
-    private static readonly int LongitudMaxima = Todos.Max(nombre => nombre.Length);
 
     private static readonly string[] EsquemasDeEnlace = ["http://", "https://", "mailto:", "tel:"];
 
-    public static bool PuedeLlevar(byte[] pdf, IEnumerable<PdfDictionary> diccionarios)
+    public static bool PuedeLlevar(byte[] pdf)
     {
-        if (diccionarios.Any(EsActivo) || NombraAlguno(pdf, LongitudMinimaEnBinario))
-            return true;
+        var activo = false;
+        var cifrado = false;
+        var conDirecciones = false;
+        var leido = LectorObjetosPdf.LeerTodos(pdf, valor => activo |= EsActivo(valor),
+            LimitesUnionPdf.MaximoObjetosPorPdf, LimitesUnionPdf.MaximoBytesEstructuraPorPdf);
 
-        var enFlujos = false;
-        var medido = AcotadorEstructuraPdf.Medir(pdf, alLeerFlujoDeObjetos: contenido => enFlujos |= NombraAlguno(contenido, 0));
-        return medido is null || enFlujos;
-    }
+        // En un PDF protegido las cadenas están cifradas: de una dirección no se puede decir adónde lleva.
+        return !leido || activo || (cifrado && conDirecciones);
 
-    private static bool EsActivo(PdfDictionary diccionario)
-    {
-        var elementos = diccionario.Elements;
-        if (elementos.Keys.Any(Claves.Contains))
-            return true;
+        bool EsActivo(object valor) => valor switch
+        {
+            Nombre nombre => Nombres.Contains(nombre.Valor),
+            Lista lista => lista.Elementos.Exists(EsActivo),
+            Diccionario diccionario => diccionario.Elementos.Exists(e => EsActiva(e.Key, e.Value)),
+            _ => false,
+        };
 
-        foreach (var clave in (string[])["/S", "/Type", "/Subtype"])
-            if (Nombre(elementos[clave]) is { } nombre && Nombres.Contains(nombre))
-                return true;
-
-        // En una anotación /F es un número; como texto es el nombre de un archivo externo.
-        if (Texto(elementos["/F"]) is not null)
-            return true;
-
-        if (Texto(elementos["/URI"]) is { } direccion && !EsEnlaceAdmitido(direccion))
-            return true;
-
-        return ((string[])["/A", "/PA", "/OpenAction", "/Next"]).Any(clave => EsAccionNoAdmitida(elementos[clave]));
+        bool EsActiva(string clave, object valor)
+        {
+            cifrado |= clave == "/Encrypt";
+            conDirecciones |= clave == "/URI";
+            return Claves.Contains(clave) || EsActivo(valor) || clave switch
+            {
+                // En una anotación es un número; lo demás es el nombre de un archivo externo, o puede serlo.
+                "/F" => valor is not Simple,
+                // Como diccionario es la base que se antepone a las demás direcciones, y las cambia.
+                "/URI" => valor is not Texto direccion || !EsEnlaceAdmitido(direccion.Valor),
+                "/A" or "/PA" or "/OpenAction" or "/Next" => EsAccionNoAdmitida(valor),
+                _ => false,
+            };
+        }
     }
 
     /// <summary>
     /// Una acción es un diccionario con <c>/S</c>, o una lista de ellas en <c>/Next</c>. Sin <c>/S</c> es otra cosa (un destino,
-    /// el siguiente marcador, los atributos de un elemento de estructura).
+    /// los atributos de un elemento de estructura). La que está en otro objeto se reconoce por su nombre.
     /// </summary>
-    private static bool EsAccionNoAdmitida(PdfItem? valor) => Resolver(valor) switch
+    private static bool EsAccionNoAdmitida(object valor) => valor switch
     {
-        PdfDictionary accion => accion.Elements.ContainsKey("/S") && Nombre(accion.Elements["/S"]) is not ("/GoTo" or "/URI"),
-        PdfArray lista => lista.Elements.Any(elemento =>
-            Resolver(elemento) is PdfDictionary accion && EsAccionNoAdmitida(accion)),
+        Diccionario accion => accion.De("/S").Any(tipo => tipo is not Nombre { Valor: "/GoTo" or "/URI" }),
+        Lista lista => lista.Elementos.Exists(elemento => elemento is Diccionario && EsAccionNoAdmitida(elemento)),
         _ => false,
     };
 
-    /// <summary>Sin esquema es una dirección escrita a medias («www.ejemplo.es»); una ruta de red o de disco lleva «\», «:» o empieza por «/».</summary>
+    /// <summary>
+    /// Sin esquema es una dirección escrita a medias («www.ejemplo.es»); una ruta de red o de disco lleva «\», «:» o empieza
+    /// por «/». Con blancos o caracteres de control por medio, cada lector la entiende a su manera.
+    /// </summary>
     private static bool EsEnlaceAdmitido(string direccion) =>
         EsquemasDeEnlace.Any(esquema => direccion.StartsWith(esquema, StringComparison.OrdinalIgnoreCase))
-        || (direccion.IndexOfAny([':', '\\']) < 0 && !direccion.StartsWith('/'));
-
-    /// <summary>Si aparece alguno de los nombres, también escrito con caracteres codificados (<c>/Java#53cript</c>).</summary>
-    private static bool NombraAlguno(ReadOnlySpan<byte> contenido, int longitudMinima)
-    {
-        Span<char> nombre = stackalloc char[LongitudMaxima + 1];
-        for (var desde = 0; desde < contenido.Length;)
-        {
-            var relativo = contenido[desde..].IndexOf((byte)'/');
-            if (relativo < 0)
-                return false;
-
-            var posicion = desde + relativo + 1;
-            desde = posicion;
-            nombre[0] = '/';
-            var longitud = 1;
-            while (posicion < contenido.Length && longitud < nombre.Length && !TerminaNombre(contenido[posicion]))
-            {
-                if (contenido[posicion] == '#' && posicion + 2 < contenido.Length
-                    && char.IsAsciiHexDigit((char)contenido[posicion + 1]) && char.IsAsciiHexDigit((char)contenido[posicion + 2]))
-                {
-                    nombre[longitud++] = (char)(Convert.FromHexString(
-                        [(char)contenido[posicion + 1], (char)contenido[posicion + 2]])[0]);
-                    posicion += 3;
-                }
-                else
-                {
-                    nombre[longitud++] = (char)contenido[posicion++];
-                }
-            }
-
-            if (longitud >= longitudMinima && longitud <= LongitudMaxima
-                && Todos.GetAlternateLookup<ReadOnlySpan<char>>().Contains(nombre[..longitud]))
-                return true;
-        }
-
-        return false;
-    }
-
-    private static bool TerminaNombre(byte valor) =>
-        valor is 0 or 9 or 10 or 12 or 13 or 32 or (byte)'(' or (byte)')' or (byte)'<' or (byte)'>' or (byte)'[' or (byte)']'
-            or (byte)'{' or (byte)'}' or (byte)'/' or (byte)'%';
-
-    private static PdfItem? Resolver(PdfItem? elemento) => elemento is PdfReference referencia ? referencia.Value : elemento;
-
-    private static string? Nombre(PdfItem? elemento) => Resolver(elemento) switch
-    {
-        PdfName nombre => nombre.Value,
-        PdfNameObject nombre => nombre.Value,
-        _ => null,
-    };
-
-    private static string? Texto(PdfItem? elemento) => Resolver(elemento) switch
-    {
-        PdfString texto => texto.Value,
-        PdfStringObject texto => texto.Value,
-        _ => null,
-    };
+        || (direccion.All(c => c is > ' ' and < '\x7F' and not (':' or '\\')) && !direccion.StartsWith('/'));
 }

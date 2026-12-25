@@ -122,18 +122,138 @@ public sealed class ConservacionPdfFirmadoTests
             .Should().Be(SeReescribe, "su texto no queda a la vista, así que no consta que no lleve nada");
     }
 
+    [Theory]
+    [InlineData("stream \n")]
+    [InlineData("stream\r")]
+    public void Un_flujo_con_un_principio_que_cada_lector_situa_en_un_sitio_no_se_conserva(string principio)
+    {
+        var flujo = FlujoDeObjetos("91 0 << /Titulo (Nada) >>");
+
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: flujo.Replace("stream\n", "stream\r\n").Replace("endstream\r\n", "endstream\n")))
+            .Should().Be(SeConserva, "control");
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: flujo.Replace(">>\nstream\n", $">>\n{principio}"))).Should().Be(SeReescribe);
+    }
+
     [Fact]
-    public void Un_PDF_firmado_cuya_estructura_no_se_puede_medir_no_se_conserva() =>
-        Incorporar(PdfFirmadoDePrueba.Crear(sueltos:
-            "90 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Filter /LZWDecode /Length 1 >>\nstream\nx\nendstream\nendobj\n"))
+    public void Un_flujo_de_objetos_se_lee_aunque_su_diccionario_sea_muy_largo()
+    {
+        var relleno = $"/Relleno ({new string('x', 40_000)})";
+
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: FlujoDeObjetos("91 0 << /Titulo (Nada) >>", relleno))).Should().Be(SeConserva, "control");
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: FlujoDeObjetos("91 0 << /JS (x) >>", relleno))).Should().Be(SeReescribe);
+    }
+
+    [Theory]
+    [InlineData("/Filter /FlateDecode", "/Filter /LZWDecode")]
+    [InlineData("/Filter /FlateDecode", "/Filter [/FlateDecode /FlateDecode]")]
+    [InlineData("/Filter /FlateDecode", "/Filter 92 0 R")]
+    [InlineData("/Filter /FlateDecode", "/Filter /FlateDecode /Filter /LZWDecode")]
+    [InlineData("/Filter /FlateDecode", "/Filter /FlateDecode /DecodeParms 92 0 R")]
+    [InlineData("/Filter /FlateDecode", "/Filter /FlateDecode /F (otro)")]
+    [InlineData("/N 1", "/N 92 0 R")]
+    [InlineData("/N 1", "/N 2")]
+    [InlineData("/N 1", "")]
+    [InlineData("/First 5", "/First 3")]
+    [InlineData("/First 5", "/First 92 0 R")]
+    [InlineData("/Length ", "/Length 1")]
+    [InlineData("/Length ", "/Otra ")]
+    [InlineData("/Length ", "/Length 92 0 R /Otra ")]
+    public void Un_flujo_de_objetos_que_otro_lector_podria_leer_de_otra_manera_no_se_conserva(string clave, string cambio) =>
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: FlujoDeObjetos("91 0 << /Titulo (Nada) >>").Replace(clave, cambio)))
             .Should().Be(SeReescribe);
 
-    private static string FlujoDeObjetos(string contenido, string claves = "")
+    [Fact]
+    public void La_longitud_de_un_flujo_de_objetos_puede_estar_en_otro_objeto()
+    {
+        var flujo = FlujoDeObjetos("91 0 << /Titulo (Nada) >>");
+        var longitud = flujo.Split("/Length ")[1].Split(' ')[0];
+
+        string Con(string valor) => flujo.Replace($"/Length {longitud}", "/Length 92 0 R") + $"92 0 obj\n{valor}\nendobj\n";
+
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: Con(longitud))).Should().Be(SeConserva);
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: Con("9999"))).Should().Be(SeReescribe);
+    }
+
+    [Fact]
+    public void Un_objeto_de_un_flujo_que_empieza_dentro_de_otro_no_se_conserva()
+    {
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: FlujoDeObjetos("91 0 92 8 (uno)   (dos)", primero: 10, cuantos: 2)))
+            .Should().Be(SeConserva, "control");
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: FlujoDeObjetos("91 0 92 5 (uno (dos))", primero: 10, cuantos: 2)))
+            .Should().Be(SeReescribe);
+    }
+
+    [Theory]
+    [InlineData("90 0 obj\n<< /Titulo (91 0 obj << /JS 1 >> endobj) >>\nendobj\n")]
+    [InlineData("90 0 obj\n<< /Titulo (91 0 %\nobj << /JS 1 >> endobj) >>\nendobj\n")]
+    [InlineData("% 91 0 obj << /JS 1 >> endobj\n")]
+    [InlineData("90 0 obj\n<< /Length 32 >>\nstream\n91 0 obj << /JS 1 >> endobj     \nendstream\nendobj\n")]
+    [InlineData("90 0 obj\n(trailer << /Root << >> >>)\nendobj\n")]
+    [InlineData("90 0 obj\n<< /Titulo (Nada) >>\n")]
+    [InlineData("90 0 obj\n<< /Titulo (Nada) >>\notracosa\n")]
+    [InlineData("90 0 obj\n<< /Titulo >>\nendobj\n")]
+    [InlineData("90 0 obj\n<< /Titulo inventado >>\nendobj\n")]
+    [InlineData("algo que no es un objeto\n")]
+    public void Lo_que_no_se_lee_con_certeza_impide_conservarlo(string sueltos) =>
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: sueltos)).Should().Be(SeReescribe);
+
+    [Theory]
+    [InlineData("<< /S /URI /URI (file://servidor/x) >>")]
+    [InlineData("<< /S /URI /URI (//servidor/x) >>")]
+    [InlineData("<< /S /URI /URI ( //servidor/x) >>")]
+    [InlineData("<< /S /URI /URI <66696C653A2F2F78> >>")]
+    [InlineData("<< /S /URI /URI (fil\\145\\072//x) >>")]
+    [InlineData("<< /S /URI /URI 91 0 R >>")]
+    [InlineData("<< /Type /X /F (servidor) >>")]
+    [InlineData("<< /Type /X /F 91 0 R >>")]
+    [InlineData("<< /AF [91 0 R] >>")]
+    [InlineData("/JavaScript")]
+    public void Un_objeto_suelto_se_mira_igual_que_los_demas(string objeto) =>
+        Incorporar(PdfFirmadoDePrueba.Crear(sueltos: $"90 0 obj\n{objeto}\nendobj\n")).Should().Be(SeReescribe);
+
+    [Fact]
+    public void Una_base_que_cambia_adonde_llevan_los_enlaces_impide_conservarlo() =>
+        Incorporar(PdfFirmadoDePrueba.Crear("/URI << /Base (file://servidor/recurso/) >>",
+            "/Annots [<< /Subtype /Link /A << /S /URI /URI (parte.exe) >> >>]")).Should().Be(SeReescribe);
+
+    [Fact]
+    public void Lo_que_va_delante_de_la_cabecera_o_detras_del_final_impide_conservarlo_aunque_este_firmado()
+    {
+        Incorporar(PdfFirmadoDePrueba.Crear(cola: "\n")).Should().Be(SeConserva, "control");
+        Incorporar(PdfFirmadoDePrueba.Crear(cola: "PK\u0003\u0004\u0014")).Should().Be(SeReescribe);
+        Incorporar(PdfFirmadoDePrueba.Crear(cola: $"%{new string('x', 2000)}\n")).Should().Be(SeReescribe);
+        Incorporar(PdfFirmadoDePrueba.Crear(principio: "% nota\n")).Should().Be(SeReescribe);
+    }
+
+    [Fact]
+    public void Cada_firma_se_comprueba_aunque_otra_la_comparta_un_segundo_campo()
+    {
+        const string rota = "<< /Type /Sig /SubFilter /ETSI.CAdES.detached /ByteRange [0 1 3 4] /Contents <00> >>";
+
+        Incorporar(PdfFirmadoDePrueba.Crear(campos: "6 0 R", objetos: "<< /FT /Sig /T (Otro) /V 5 0 R >>")).Should().Be(SeConserva, "control");
+        // El tercer campo hereda su tipo del padre: su firma no se puede situar.
+        Incorporar(PdfFirmadoDePrueba.Crear(campos: "6 0 R 7 0 R", objetos:
+            ["<< /FT /Sig /T (Otro) /V 5 0 R >>", "<< /FT /Sig /T (Padre) /Kids [8 0 R] >>", "<< /T (Hijo) /Parent 7 0 R /V 9 0 R >>", rota]))
+            .Should().Be(SeReescribe);
+    }
+
+    [Fact]
+    public void Una_firma_anterior_cuyo_hueco_no_es_el_suyo_impide_conservarlo()
+    {
+        // Firma de verdad «%PDF-» y «7\n», y deja fuera un hueco que no es su /Contents.
+        var otra = Convert.ToHexString(PdfFirmadoDePrueba.Firmar("%PDF-7\n"u8.ToArray()));
+
+        Incorporar(PdfFirmadoDePrueba.Crear(campos: "6 0 R", objetos:
+            ["<< /FT /Sig /T (Otro) /V 7 0 R >>", $"<< /Type /Sig /SubFilter /ETSI.CAdES.detached /ByteRange [0 5 7 2] /Contents <{otra}> >>"]))
+            .Should().Be(SeReescribe);
+    }
+
+    private static string FlujoDeObjetos(string contenido, string claves = "", int primero = 5, int cuantos = 1)
     {
         using var comprimido = new MemoryStream();
         using (var zlib = new ZLibStream(comprimido, CompressionLevel.Optimal, leaveOpen: true))
             zlib.Write(Encoding.ASCII.GetBytes(contenido));
-        return $"90 0 obj\n<< /Type /ObjStm /N 1 /First 5 /Filter /FlateDecode {claves} /Length {comprimido.Length} >>\nstream\n"
+        return $"90 0 obj\n<< /Type /ObjStm /N {cuantos} /First {primero} /Filter /FlateDecode {claves} /Length {comprimido.Length} >>\nstream\n"
             + $"{Encoding.Latin1.GetString(comprimido.ToArray())}\nendstream\nendobj\n";
     }
 

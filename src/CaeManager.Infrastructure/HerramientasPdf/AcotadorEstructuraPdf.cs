@@ -49,13 +49,8 @@ internal static class AcotadorEstructuraPdf
     private static readonly Regex Entero = new(@"^\s*(\d{1,12})", RegexOptions.CultureInvariant, TiempoMaximoRegex);
 
     /// <summary>Bytes de estructura descomprimidos, o <c>null</c> si el PDF pasa de los topes o no se puede medir.</summary>
-    /// <param name="alLeerFlujoDeObjetos">
-    /// Recibe el contenido descomprimido de cada flujo de objetos. Quien lo pide necesita leerlos todos, así que entonces
-    /// tampoco se admite uno cuyo texto no quede a la vista con una sola pasada de Flate, ni un <c>stream</c> con un final de
-    /// línea que aquí no se sigue pero otro lector sí admitiría. Los no comprimidos ya están en los bytes del archivo.
-    /// </param>
     public static long? Medir(byte[] pdf, int maximoObjetos = LimitesUnionPdf.MaximoObjetosPorPdf,
-        long maximoBytes = LimitesUnionPdf.MaximoBytesEstructuraPorPdf, Action<byte[]>? alLeerFlujoDeObjetos = null)
+        long maximoBytes = LimitesUnionPdf.MaximoBytesEstructuraPorPdf)
     {
         long objetos = ContarCabecerasDeObjeto(pdf);
         if (objetos > maximoObjetos)
@@ -78,11 +73,7 @@ internal static class AcotadorEstructuraPdf
                 continue;
             var datos = InicioDeDatos(span, desde);
             if (datos < 0)
-            {
-                if (alLeerFlujoDeObjetos is not null && desde < pdf.Length && pdf[desde] == (byte)'\r')
-                    return null;
                 continue;
-            }
 
             // Cada flujo es un objeto: más flujos que objetos es un archivo fabricado, y acotarlos acota este bucle.
             if (++flujos > maximoObjetos)
@@ -130,16 +121,9 @@ internal static class AcotadorEstructuraPdf
             if (!TieneClave(diccionario, "/FlateDecode") || FiltrosDistintosDeFlate(diccionario))
                 return null;
 
-            var entregar = esFlujoDeObjetos && alLeerFlujoDeObjetos is not null;
-            if (entregar && (TieneClave(diccionario, "/Predictor") || Regex.Count(diccionario, "/FlateDecode") != 1))
-                return null;
-
-            using var copia = entregar ? new MemoryStream() : null;
-            var medidos = Descomprimir(pdf, datos, maximoBytes - descomprimidos, copia);
+            var medidos = Descomprimir(pdf, datos, maximoBytes - descomprimidos);
             if (medidos is null)
                 return null;
-            if (copia is not null)
-                alLeerFlujoDeObjetos!(copia.ToArray());
             descomprimidos += medidos.Value;
         }
 
@@ -251,7 +235,7 @@ internal static class AcotadorEstructuraPdf
     }
 
     /// <summary>Descomprime con tope; <c>null</c> si pasa de <paramref name="maximo"/> o los datos no son Flate válido.</summary>
-    private static long? Descomprimir(byte[] pdf, int inicio, long maximo, Stream? copia)
+    private static long? Descomprimir(byte[] pdf, int inicio, long maximo)
     {
         try
         {
@@ -264,7 +248,6 @@ internal static class AcotadorEstructuraPdf
                 total += leidos;
                 if (total > maximo)
                     return null;
-                copia?.Write(bloque, 0, leidos);
             }
 
             return total;
