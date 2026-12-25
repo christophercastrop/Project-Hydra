@@ -18,7 +18,7 @@ namespace CaeManager.Application.Clientes.Commands.GuardarAccesoPlataformaCae;
 /// <see cref="Contrasena"/> null, vacía o solo con espacios conserva la guardada (mismo criterio
 /// que DEC-62): el formulario nunca la precarga, así que un campo vacío no puede significar
 /// «bórrala». <see cref="Usuario"/> null también conserva el guardado; para quitarlo se envía
-/// una cadena vacía (el modal envía siempre lo que hay en el campo).
+/// una cadena vacía (el modal envía null si el campo sigue como se cargó).
 /// La contraseña anterior no se conserva; el cambio queda en la auditoría con los valores
 /// enmascarados (<c>AuditoriaInterceptor</c>), y la fila guarda cuándo y quién la cambió.
 /// </para>
