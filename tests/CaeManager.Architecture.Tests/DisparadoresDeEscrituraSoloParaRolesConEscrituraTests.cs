@@ -182,8 +182,9 @@ public class DisparadoresDeEscrituraSoloParaRolesConEscrituraTests
 
     /// <summary>
     /// Textos de los <c>.resx</c> neutrales que puede usar un <c>.razor</c>: los de su
-    /// Feature (o carpeta de Components) y los comunes de <c>Web/Recursos</c>. Solo los
-    /// neutrales (un único punto en el nombre): el catalán no decide qué es un disparador.
+    /// Feature (o carpeta de Components), los comunes de <c>Web/Recursos</c> y los de otra
+    /// Feature cuyo localizador inyecte. Solo los neutrales (un único punto en el nombre): el
+    /// catalán no decide qué es un disparador.
     /// </summary>
     private static Func<string, IReadOnlyDictionary<string, string>> TextosNeutralesPorRazor()
     {
@@ -197,14 +198,33 @@ public class DisparadoresDeEscrituraSoloParaRolesConEscrituraTests
             var raiz = partes.Length > 2 && partes[0] is "Features" or "Components"
                 ? Path.Combine(web, partes[0], partes[1])
                 : Path.GetDirectoryName(ruta)!;
-            if (cache.TryGetValue(raiz, out var textos)) return textos;
+            if (!cache.TryGetValue(raiz, out var textos))
+            {
+                var propios = new Dictionary<string, string>(comunes, StringComparer.Ordinal);
+                foreach (var (clave, valor) in LeerResx(raiz, SearchOption.AllDirectories))
+                    propios[clave] = valor;
+                cache[raiz] = textos = propios;
+            }
 
-            var propios = new Dictionary<string, string>(comunes, StringComparer.Ordinal);
-            foreach (var (clave, valor) in LeerResx(raiz, SearchOption.AllDirectories))
-                propios[clave] = valor;
-            return cache[raiz] = propios;
+            var ajenas = LocalizadorDeFeature.Matches(File.ReadAllText(ruta))
+                .Select(m => Path.Combine(web, "Features", m.Groups["feature"].Value.Replace('.', Path.DirectorySeparatorChar), "Recursos"))
+                .Where(carpeta => !carpeta.StartsWith(raiz + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                .Distinct()
+                .ToList();
+            if (ajenas.Count == 0) return textos;
+
+            var conAjenas = new Dictionary<string, string>(textos, StringComparer.Ordinal);
+            foreach (var (clave, valor) in ajenas.SelectMany(carpeta => LeerResx(carpeta, SearchOption.TopDirectoryOnly)))
+                conAjenas.TryAdd(clave, valor);
+            return conAjenas;
         };
     }
+
+    // «@inject IStringLocalizer<CaeManager.Web.Features.Documentos.Recursos.TextosDocumentos> …»: las pantallas de Plantillas
+    // usan los textos de Documentos.
+    private static readonly Regex LocalizadorDeFeature = new(
+        @"IStringLocalizer<(?:CaeManager\.Web\.)?Features\.(?<feature>[\w.]+)\.Recursos\.\w+>",
+        RegexOptions.Compiled);
 
     private static Dictionary<string, string> LeerResx(string carpeta, SearchOption busqueda)
     {

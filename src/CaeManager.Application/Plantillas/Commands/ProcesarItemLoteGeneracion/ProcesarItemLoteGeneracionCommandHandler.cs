@@ -9,6 +9,11 @@ using MediatR;
 
 namespace CaeManager.Application.Plantillas.Commands.ProcesarItemLoteGeneracion;
 
+/// <summary>
+/// Genera el documento de un ítem y lo marca en una sola transacción con el lote bloqueado. Dos circuitos que procesen el
+/// mismo ítem pasan de uno en uno: el segundo lo relee ya procesado y no genera otro documento. Y si la operación se corta,
+/// no queda un documento con su ítem pendiente, que al continuar el lote se generaría por segunda vez.
+/// </summary>
 public class ProcesarItemLoteGeneracionCommandHandler(
     IItemGeneracionDocumentoRepository itemRepositorio,
     ILoteGeneracionDocumentoRepository loteRepositorio,
@@ -17,6 +22,7 @@ public class ProcesarItemLoteGeneracionCommandHandler(
     IProyectosQueryContext proyectosContext,
     IAlcanceDatosService alcanceDatos,
     IMediator mediator,
+    ITransaccionDeComando transaccion,
     IUnitOfWork unitOfWork)
     : IRequestHandler<ProcesarItemLoteGeneracionCommand, Result>
 {
@@ -28,11 +34,9 @@ public class ProcesarItemLoteGeneracionCommandHandler(
 
         var lote = await loteRepositorio.ObtenerPorIdAsync(item.LoteGeneracionDocumentoId, cancellationToken);
         if (lote is null)
-            return Result.Fallo(Error.Crear("Plantilla.LoteNoEncontrado", "No encontramos el lote de este elemento."));
+            return LoteNoEncontrado();
 
-        var contexto = string.IsNullOrWhiteSpace(lote.ContextoJson)
-            ? new ContextoLoteGeneracionDto(null, [])
-            : JsonSerializer.Deserialize<ContextoLoteGeneracionDto>(lote.ContextoJson) ?? new ContextoLoteGeneracionDto(null, []);
+        var contexto = LeerContexto(lote);
 
         // Asignación de Cartera por Id (OWASP ASVS 4.0.3 V4.2.1, IDOR), antes de mirar el estado del ítem y de escribir
         // nada: marcarlo fallido no tiene vuelta atrás, así que solo lo procesa quien ve el lote entero, con la misma
@@ -47,6 +51,21 @@ public class ProcesarItemLoteGeneracionCommandHandler(
         // además como instantánea para que su generado quede comprobado aunque la lectura actual no lo trajera (TOCTOU,
         // Codex ronda 3, PR #2222). La comprobación del estado va después de la puerta y usa esa misma lectura.
         if (!await ItemDentroDeAlcanceAsync(lote, item, contexto.CentroId, cancellationToken))
+            return ItemNoEncontrado();
+
+        // Lo de arriba decide si se puede bloquear el lote. Lo que decide si se genera se vuelve a leer con él bloqueado.
+        return await transaccion.EjecutarAsync(ct => ProcesarBloqueadoAsync(item.Id, lote.Id, ct), cancellationToken);
+    }
+
+    private async Task<Result> ProcesarBloqueadoAsync(Guid itemId, Guid loteId, CancellationToken cancellationToken)
+    {
+        var lote = await loteRepositorio.BloquearYObtenerActualAsync(loteId, cancellationToken);
+        if (lote is null)
+            return LoteNoEncontrado();
+
+        var item = await itemRepositorio.ObtenerPorIdActualizadoAsync(itemId, cancellationToken);
+        var contexto = LeerContexto(lote);
+        if (item is null || !await ItemDentroDeAlcanceAsync(lote, item, contexto.CentroId, cancellationToken))
             return ItemNoEncontrado();
 
         if (item.Estado != EstadoItemGeneracion.Pendiente)
@@ -111,6 +130,14 @@ public class ProcesarItemLoteGeneracionCommandHandler(
             lote.Id, lote.PlantillaDocumentoVersionId, [new ItemDeLoteLeido(item.TrabajadorId, item.DocumentoGeneradoId)],
             plantillasContext, documentosContext, proyectosContext, cancellationToken);
     }
+
+    private static ContextoLoteGeneracionDto LeerContexto(LoteGeneracionDocumento lote) =>
+        string.IsNullOrWhiteSpace(lote.ContextoJson)
+            ? new ContextoLoteGeneracionDto(null, [])
+            : JsonSerializer.Deserialize<ContextoLoteGeneracionDto>(lote.ContextoJson) ?? new ContextoLoteGeneracionDto(null, []);
+
+    private static Result LoteNoEncontrado() =>
+        Result.Fallo(Error.Crear("Plantilla.LoteNoEncontrado", "No encontramos el lote de este elemento."));
 
     private static Result ItemNoEncontrado() =>
         Result.Fallo(Error.Crear("Plantilla.ItemNoEncontrado", "No encontramos este elemento del lote."));

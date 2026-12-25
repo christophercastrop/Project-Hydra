@@ -834,6 +834,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // misma puerta que la lista de trazabilidad (AlcanceDeLotesGeneracion.LoteVisibleEnteroAsync).
         ("Plantillas.ObtenerLoteGeneracionDocumentosQueryHandler", "IDocumentosQueryContext"),
         ("Plantillas.ObtenerLoteGeneracionDocumentosQueryHandler", "IProyectosQueryContext"),
+        ("Plantillas.ObtenerLotesEnCursoDeVersionQueryHandler", "IDocumentosQueryContext"),
+        ("Plantillas.ObtenerLotesEnCursoDeVersionQueryHandler", "IProyectosQueryContext"),
         ("Plantillas.ProcesarItemLoteGeneracionCommandHandler", "IDocumentosQueryContext"),
         ("Plantillas.ProcesarItemLoteGeneracionCommandHandler", "IProyectosQueryContext"),
         // Soporte TALVEG universal (ADR-011 § 8.9): una concesión global de

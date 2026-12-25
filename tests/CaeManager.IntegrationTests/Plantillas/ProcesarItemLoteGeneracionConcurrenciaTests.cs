@@ -1,4 +1,4 @@
-﻿using CaeManager.Application.Plantillas.Commands.GenerarDocumentoIndividual;
+using CaeManager.Application.Plantillas.Commands.GenerarDocumentoIndividual;
 using CaeManager.Application.Plantillas.Commands.ProcesarItemLoteGeneracion;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
@@ -16,24 +16,12 @@ using Xunit;
 namespace CaeManager.IntegrationTests.Plantillas;
 
 /// <summary>
-/// Auditoría de seguridad del Módulo 4 (2026-08-30): la generación en lote se
-/// ejecuta ítem a ítem dentro del mismo circuito Blazor síncrono (ADR-010
-/// § 2.6), pero nada impedía que dos pestañas del mismo lote —o un reintento—
-/// procesaran el mismo <see cref="ItemGeneracionDocumento"/> Pendiente a la
-/// vez. <see cref="ItemGeneracionDocumento"/> ahora implementa
-/// <see cref="IVersionable"/> (mismo token que el resto del sistema, ver
-/// RenovarDocumentoConcurrenciaTests): dos guardados simultáneos sobre el
-/// mismo ítem ya no pueden pisarse en silencio.
+/// La generación en lote se ejecuta ítem a ítem dentro del circuito que la pide (ADR-010 § 2.6), y dos pestañas pueden
+/// tener abierto el mismo lote. <see cref="ProcesarItemLoteGeneracionCommandHandler"/> bloquea la fila del lote, relee el
+/// ítem y genera en la misma transacción: el segundo circuito espera, lo ve ya procesado y no genera otro documento. El
+/// token de <see cref="IVersionable"/> del ítem sigue ahí para cualquier otro guardado que no pase por ese bloqueo.
 ///
-/// A diferencia de RenovarDocumentoConcurrenciaTests, ProcesarItemLoteGeneracionCommand
-/// no lleva una versión "vista en pantalla" — el escenario aquí no es "dos
-/// personas editando", es "dos guardados simultáneos" (dos pestañas, o un
-/// reintento automático), así que la protección que importa es la de EF
-/// (`IsConcurrencyToken` + `ConcurrenciaOptimistaInterceptor`), no
-/// `ConcurrenciaOptimista.Verificar`. El handler se invoca directamente (sin
-/// pasar por MediatR), así que `ConcurrenciaBehavior` no envuelve la llamada
-/// y el conflicto llega como `DbUpdateConcurrencyException` cruda — igual que
-/// llegaría a cualquier llamador que no pase por el pipeline.
+/// El handler se invoca directamente, sin MediatR ni sus behaviors: lo que se prueba es la base de datos.
 /// </summary>
 public class ProcesarItemLoteGeneracionConcurrenciaTests : IAsyncLifetime
 {
@@ -57,12 +45,7 @@ public class ProcesarItemLoteGeneracionConcurrenciaTests : IAsyncLifetime
         contexto.PlantillasDocumentoVersion.Add(version);
         await contexto.SaveChangesAsync();
 
-        // TotalItems: 2 y no 1 a propósito: si el lote se cierra en cuanto A
-        // completa el ítem bajo prueba, la relectura "fresca" del lote que
-        // hace B (no forzada como la del ítem) chocaría con la guarda de
-        // dominio "el lote ya terminó" antes de llegar siquiera al
-        // SaveChangesAsync — un InvalidOperationException ajeno al hallazgo
-        // que este test comprueba, no el DbUpdateConcurrencyException real.
+        // Dos ítems anunciados y uno creado: el lote sigue en progreso después de procesarlo.
         var lote = new LoteGeneracionDocumento(version.Id, 2, Guid.NewGuid(), DateTime.UtcNow);
         contexto.LotesGeneracionDocumento.Add(lote);
         var item = new ItemGeneracionDocumento(lote.Id, Guid.NewGuid());
@@ -75,50 +58,105 @@ public class ProcesarItemLoteGeneracionConcurrenciaTests : IAsyncLifetime
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
 
     [Fact]
-    public async Task Dos_guardados_simultaneos_sobre_el_mismo_item_no_se_pisan_en_silencio()
+    public async Task Un_item_leido_pendiente_y_ya_generado_por_otro_circuito_no_se_genera_otra_vez()
     {
         await using var contextoA = CrearContexto();
         await using var contextoB = CrearContexto();
 
-        // Las dos "pestañas" cargan el ítem Pendiente antes de que ninguna
-        // guarde — forzado explícitamente en vez de confiar en el orden real
-        // de dos tareas asíncronas (no determinista): al precargar el
-        // ChangeTracker de cada contexto, la llamada a ObtenerPorIdAsync que
-        // hace el propio handler más abajo devuelve la MISMA instancia ya
-        // rastreada (identity map de EF), con la Version de este momento.
+        // Las dos pestañas leen el ítem Pendiente antes de que ninguna lo procese: cada contexto se queda con esa copia.
         await contextoA.ItemsGeneracionDocumento.FirstAsync(i => i.Id == _itemId);
         await contextoB.ItemsGeneracionDocumento.FirstAsync(i => i.Id == _itemId);
+        var (generacionA, generacionB) = (new MediatorFalso(), new MediatorFalso());
 
-        var handlerA = ConstruirHandler(contextoA, exito: true);
-        var handlerB = ConstruirHandler(contextoB, exito: true);
+        var resultadoA = await ConstruirHandler(contextoA, generacionA).Handle(new ProcesarItemLoteGeneracionCommand(_itemId), CancellationToken.None);
+        var resultadoB = await ConstruirHandler(contextoB, generacionB).Handle(new ProcesarItemLoteGeneracionCommand(_itemId), CancellationToken.None);
 
-        // A guarda primero: su UPDATE renueva la Version en la base de datos.
-        var resultadoA = await handlerA.Handle(new ProcesarItemLoteGeneracionCommand(_itemId), CancellationToken.None);
         resultadoA.EsExitoso.Should().BeTrue();
-
-        // B trae en memoria la Version anterior a la escritura de A: su
-        // UPDATE ya no afecta ninguna fila y EF lanza DbUpdateConcurrencyException
-        // en vez de sobrescribir el resultado de A.
-        var accionB = async () => await handlerB.Handle(new ProcesarItemLoteGeneracionCommand(_itemId), CancellationToken.None);
-        await accionB.Should().ThrowAsync<DbUpdateConcurrencyException>();
-
-        await using var verificacion = CrearContexto();
-        var almacenado = await verificacion.ItemsGeneracionDocumento.FirstAsync(i => i.Id == _itemId);
-        almacenado.Estado.Should().Be(EstadoItemGeneracion.Completado);
+        resultadoB.EsFallido.Should().BeTrue();
+        resultadoB.Error.Codigo.Should().Be("Plantilla.ItemYaProcesado");
+        generacionB.Generaciones.Should().Be(0, "el documento de ese ítem ya existe");
+        await ComprobarUnSoloDocumentoAsync();
     }
 
-    private static ProcesarItemLoteGeneracionCommandHandler ConstruirHandler(CaeManagerDbContext contexto, bool exito) =>
+    [Fact]
+    public async Task Dos_circuitos_que_procesan_a_la_vez_el_mismo_item_generan_un_solo_documento()
+    {
+        await using var contextoA = CrearContexto();
+        await using var contextoB = CrearContexto();
+        var bEmpezado = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // A se queda dentro de la generación, con el lote bloqueado, hasta que B lleva un rato intentando lo mismo.
+        var generacionA = new MediatorFalso
+        {
+            AntesDeResponder = async () =>
+            {
+                bEmpezado.SetResult();
+                await Task.Delay(TimeSpan.FromSeconds(1));
+            }
+        };
+        var generacionB = new MediatorFalso();
+
+        var procesarA = ConstruirHandler(contextoA, generacionA).Handle(new ProcesarItemLoteGeneracionCommand(_itemId), CancellationToken.None);
+        await bEmpezado.Task;
+        var procesarB = ConstruirHandler(contextoB, generacionB).Handle(new ProcesarItemLoteGeneracionCommand(_itemId), CancellationToken.None);
+        var resultados = await Task.WhenAll(procesarA, procesarB);
+
+        resultados[0].EsExitoso.Should().BeTrue();
+        resultados[1].Error.Codigo.Should().Be("Plantilla.ItemYaProcesado");
+        (generacionA.Generaciones + generacionB.Generaciones).Should().Be(1);
+        await ComprobarUnSoloDocumentoAsync();
+    }
+
+    [Fact]
+    public async Task Si_el_item_no_se_llega_a_guardar_tampoco_queda_lo_que_guardo_la_generacion()
+    {
+        await using var contexto = CrearContexto();
+        // La generación guarda en la misma base, como la real, y la operación se corta antes de marcar el ítem.
+        var generacion = new MediatorFalso
+        {
+            AntesDeResponder = async () =>
+            {
+                contexto.TiposDocumento.Add(new TipoDocumento("Guardado por la generación", null, false, 1, AmbitoAplicacion.Trabajador));
+                await contexto.SaveChangesAsync();
+                throw new InvalidOperationException("Corte simulado.");
+            }
+        };
+
+        var procesar = () => ConstruirHandler(contexto, generacion).Handle(new ProcesarItemLoteGeneracionCommand(_itemId), CancellationToken.None);
+
+        await procesar.Should().ThrowAsync<InvalidOperationException>().WithMessage("Corte simulado.");
+        await using var verificacion = CrearContexto();
+        (await verificacion.TiposDocumento.AnyAsync(t => t.Nombre == "Guardado por la generación")).Should().BeFalse();
+        (await verificacion.ItemsGeneracionDocumento.SingleAsync(i => i.Id == _itemId)).Estado.Should().Be(EstadoItemGeneracion.Pendiente);
+    }
+
+    [Fact]
+    public async Task Dos_guardados_del_mismo_item_sin_el_bloqueo_del_lote_no_se_pisan_en_silencio()
+    {
+        await using var contextoA = CrearContexto();
+        await using var contextoB = CrearContexto();
+        (await contextoA.ItemsGeneracionDocumento.SingleAsync(i => i.Id == _itemId)).MarcarCompletado(Guid.NewGuid());
+        (await contextoB.ItemsGeneracionDocumento.SingleAsync(i => i.Id == _itemId)).MarcarCompletado(Guid.NewGuid());
+        await contextoA.SaveChangesAsync();
+
+        var guardarB = () => contextoB.SaveChangesAsync();
+
+        await guardarB.Should().ThrowAsync<DbUpdateConcurrencyException>();
+    }
+
+    private async Task ComprobarUnSoloDocumentoAsync()
+    {
+        await using var verificacion = CrearContexto();
+        var item = await verificacion.ItemsGeneracionDocumento.FirstAsync(i => i.Id == _itemId);
+        item.Estado.Should().Be(EstadoItemGeneracion.Completado);
+        (await verificacion.LotesGeneracionDocumento.Where(l => l.Id == item.LoteGeneracionDocumentoId).Select(l => l.ItemsCompletados).SingleAsync())
+            .Should().Be(1, "el lote cuenta el ítem una vez");
+    }
+
+    private static ProcesarItemLoteGeneracionCommandHandler ConstruirHandler(CaeManagerDbContext contexto, MediatorFalso generacion) =>
         new(
             new ItemGeneracionDocumentoRepository(contexto), new LoteGeneracionDocumentoRepository(contexto),
             // Con acceso total: aquí se prueba la concurrencia, no la Asignación de Cartera (eso, en los unitarios).
-            contexto, contexto, contexto, new AlcanceDatosServiceFalso(),
-            new MediatorFalso
-            {
-                Respuesta = exito
-                    ? Result.Exito(new GenerarDocumentoIndividualResultadoDto(Guid.NewGuid(), Guid.NewGuid(), []))
-                    : Result.Fallo<GenerarDocumentoIndividualResultadoDto>(Error.Crear("x", "x")),
-            },
-            contexto);
+            contexto, contexto, contexto, new AlcanceDatosServiceFalso(), generacion, new TransaccionDeComando(contexto), contexto);
 
     private CaeManagerDbContext CrearContexto()
     {
@@ -133,15 +171,22 @@ public class ProcesarItemLoteGeneracionConcurrenciaTests : IAsyncLifetime
     /// <summary>IMediator mínimo: solo el Send genérico que usa ProcesarItemLoteGeneracionCommandHandler.</summary>
     private sealed class MediatorFalso : IMediator
     {
-        public object? Respuesta { get; set; }
+        public int Generaciones { get; private set; }
 
-        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default) =>
-            Task.FromResult((TResponse)Respuesta!);
+        public Func<Task>? AntesDeResponder { get; init; }
+
+        public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        {
+            Generaciones++;
+            if (AntesDeResponder is not null)
+                await AntesDeResponder();
+            return (TResponse)(object)Result.Exito(new GenerarDocumentoIndividualResultadoDto(Guid.NewGuid(), Guid.NewGuid(), []));
+        }
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>
             Task.CompletedTask;
 
-        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => Task.FromResult(Respuesta);
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
         public IAsyncEnumerable<TResponse> CreateStream<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("MediatorFalso no soporta streams.");
