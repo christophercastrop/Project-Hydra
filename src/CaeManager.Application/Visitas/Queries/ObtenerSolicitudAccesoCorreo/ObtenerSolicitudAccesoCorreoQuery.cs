@@ -149,7 +149,9 @@ public class ObtenerSolicitudAccesoCorreoQueryHandler(
         }
 
         cuerpo.Add(string.Empty);
-        cuerpo.Add("Adjuntamos en un archivo ZIP la documentación vigente de la empresa y de las personas que acuden.");
+        cuerpo.Add(datos.Trabajadores.Any(t => t.EmpresaRazonSocial != datos.EmpresaRazonSocial)
+            ? "Adjuntamos en un archivo ZIP la documentación vigente de la empresa, de las subcontratas que asisten y de las personas que acuden."
+            : "Adjuntamos en un archivo ZIP la documentación vigente de la empresa y de las personas que acuden.");
         cuerpo.Add(string.Empty);
         cuerpo.Add("Quedamos a la espera de vuestra confirmación.");
         cuerpo.Add(string.Empty);

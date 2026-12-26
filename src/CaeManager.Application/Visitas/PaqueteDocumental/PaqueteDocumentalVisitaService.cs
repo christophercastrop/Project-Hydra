@@ -273,8 +273,9 @@ public class PaqueteDocumentalVisitaService(
             return null;
         }
 
+        var hoy = DiaDeNegocio.Hoy();
         var seleccion = ArmadoPaqueteDocumental.Seleccionar(
-            await ConElPlazoDelCentroAsync(candidatos, centro.Id, cancellationToken), DiaDeNegocio.Hoy());
+            await ConElPlazoDelCentroAsync(candidatos, centro.Id, hoy, cancellationToken), hoy);
         var gruposAEnviar = seleccion.Enviar;
 
         if (seleccion.SoloVencidos.Count > 0)
@@ -335,18 +336,19 @@ public class PaqueteDocumentalVisitaService(
         return new PaqueteDocumentalZip(nombreZip, zipBytes, incluidos, centro.Nombre, visita.FechaInicio, visita.FechaFin);
     }
 
-
     /// <summary>
-    /// Los candidatos con el vencimiento que rige en el Centro de la Visita (decisión de Chris, 2026-12-26): si ese Centro
-    /// exige renovar el Tipo antes, lo que ya venció para él no viaja, aunque el Documento siga vigente o valga en otro
+    /// Marca como vencido lo que ya lo está para el Centro de la Visita (decisión de Chris, 2026-12-26): si ese Centro
+    /// exige renovar el Tipo antes, no viaja, aunque el Documento siga vigente o valga en otro
     /// Centro. La fecha la decide <see cref="ReglaBloqueoDeAcceso.VencimientoEfectivo"/>, la misma que el acceso y la ficha
     /// de la Visita, sin la tolerancia: el paquete nunca lleva vencidos.
+    /// Lo que sigue valiendo conserva su vigencia: entre copias válidas se elige como siempre. Un Tipo excluido en el Centro
+    /// no acorta nada, aunque su fila conserve la periodicidad.
     /// </summary>
     private async Task<IReadOnlyList<ArmadoPaqueteDocumental.Candidato>> ConElPlazoDelCentroAsync(
-        IReadOnlyList<ArmadoPaqueteDocumental.Candidato> candidatos, Guid centroId, CancellationToken cancellationToken)
+        IReadOnlyList<ArmadoPaqueteDocumental.Candidato> candidatos, Guid centroId, DateOnly hoy, CancellationToken cancellationToken)
     {
         var periodicidades = await tiposDocumentoContext.TiposDocumentoCentros
-            .Where(tc => tc.CentroId == centroId && tc.PeriodicidadEspecialMeses != null)
+            .Where(tc => tc.CentroId == centroId && tc.Incluido && tc.PeriodicidadEspecialMeses != null)
             .Select(tc => new { tc.TipoDocumentoId, tc.PeriodicidadEspecialMeses })
             .ToDictionaryAsync(tc => tc.TipoDocumentoId, tc => tc.PeriodicidadEspecialMeses, cancellationToken);
 
@@ -357,7 +359,7 @@ public class PaqueteDocumentalVisitaService(
                     return c;
 
                 var documento = new DocumentoParaAcceso(VigenciaDocumento.Rehidratar(c.EstadoVigencia, c.FechaVencimiento), c.FechaEmision);
-                return ReglaBloqueoDeAcceso.VencimientoEfectivo(documento, meses) is { } vence
+                return ReglaBloqueoDeAcceso.VencimientoEfectivo(documento, meses) is { } vence && vence < hoy
                     ? c with { EstadoVigencia = EstadoVigenciaDocumento.VenceEnFecha, FechaVencimiento = vence }
                     : c;
             })

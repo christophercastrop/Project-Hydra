@@ -80,7 +80,8 @@ public interface IPaqueteDocumentalVisitaService
     /// conversación. Lo usa la descarga manual de un Centro gestionado por correo (P1-X1).
     /// Decisión del 2026-12-07: la documentación de Trabajadores se limita a los vinculados a la Visita
     /// que cumplen la comprobación de Empresa del Centro (<see cref="TrabajadoresAdmisiblesEnVisita.DeLaEmpresa"/>),
-    /// con independencia de la Asignación de Cartera. Quien lo llame comprueba antes la autorización
+    /// con independencia de la Asignación de Cartera, y la de Empresa, a la Empresa del Centro y a las Subcontratas de esos
+    /// Trabajadores. Quien lo llame comprueba antes la autorización
     /// sobre la Visita, incluido el acceso de gestión al Centro. Registra el acceso a cada
     /// documento de <see cref="PaqueteDocumentalZip.Documentos"/> que sea sensible antes de devolver el paquete;
     /// si el registro falla, no lo devuelve. Null si no hay nada que empaquetar o el Centro no requiere

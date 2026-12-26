@@ -839,7 +839,7 @@ public class PaqueteDocumentalVisitaServiceTests
     {
         var otroCentro = Guid.NewGuid();
         _tipos.ListaTiposDocumentoCentros.AddRange([
-            new TipoDocumentoCentro(_reconocimiento.Id, _centro.Id, incluido: true, periodicidadEspecialMeses: 6),
+            new TipoDocumentoCentro(_reconocimiento.Id, _centro.Id, incluido: true, periodicidadEspecialMeses: 6, bloqueaAcceso: true, toleranciaDias: 90),
             new TipoDocumentoCentro(_epi.Id, otroCentro, incluido: true, periodicidadEspecialMeses: 1)
         ]);
         DocumentoDeTrabajador(_ana, _reconocimiento, Hoy.AddDays(-240), VigenciaDocumento.VenceEl(Hoy.AddDays(125)), "vencido-en-el-centro");
@@ -850,6 +850,36 @@ public class PaqueteDocumentalVisitaServiceTests
 
         LeerZip().Values.Should().BeEquivalentTo("dentro-del-plazo", "plazo-de-otro-centro");
         _logger.Entradas.Should().Contain(e => e.Mensaje.Contains("solo existen copias vencidas") && e.Mensaje.Contains(_ana.Id.ToString()));
+    }
+
+    [Fact]
+    public async Task Un_tipo_excluido_en_el_Centro_no_acorta_el_plazo()
+    {
+        _tipos.ListaTiposDocumentoCentros.Add(
+            new TipoDocumentoCentro(_reconocimiento.Id, _centro.Id, incluido: false, periodicidadEspecialMeses: 6));
+        DocumentoDeTrabajador(_ana, _reconocimiento, Hoy.AddDays(-240), VigenciaDocumento.VenceEl(Hoy.AddDays(125)), "vigente");
+
+        await GenerarAsync();
+
+        LeerZip().Values.Should().Equal("vigente");
+    }
+
+    [Fact]
+    public async Task Dentro_del_plazo_del_Centro_se_elige_y_se_avisa_como_siempre()
+    {
+        _tipos.ListaTiposDocumentoCentros.AddRange([
+            new TipoDocumentoCentro(_formacion.Id, _centro.Id, incluido: true, periodicidadEspecialMeses: 12),
+            new TipoDocumentoCentro(_reconocimiento.Id, _centro.Id, incluido: true, periodicidadEspecialMeses: 12)
+        ]);
+        DocumentoDeTrabajador(_ana, _formacion, Hoy.AddDays(-30), VigenciaDocumento.VenceEl(Hoy.AddDays(700)), "confirmada");
+        DocumentoDeTrabajador(_ana, _formacion, Hoy.AddDays(-30), VigenciaDocumento.SinConfirmar, "sin-confirmar");
+        DocumentoDeTrabajador(_luis, _reconocimiento, Hoy.AddDays(-30), VigenciaDocumento.SinConfirmar, "unica-sin-confirmar");
+
+        await GenerarAsync();
+
+        LeerZip().Values.Should().BeEquivalentTo("confirmada", "unica-sin-confirmar");
+        _logger.Entradas.Should().ContainSingle(e =>
+            e.Mensaje.Contains("sin vigencia confirmada") && e.Mensaje.Contains(_luis.Id.ToString()));
     }
 
     [Theory]
