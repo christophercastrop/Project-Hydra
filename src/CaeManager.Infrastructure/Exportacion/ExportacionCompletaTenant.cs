@@ -218,6 +218,8 @@ public static class ExportacionCompletaTenant
             throw new InvalidOperationException("El TenantId del Tenant propietario es obligatorio.");
         if (string.IsNullOrWhiteSpace(correoSolicitante))
             throw new InvalidOperationException("Falta el correo de la cuenta que pide la exportación.");
+        if (!destino.CanSeek)
+            throw new ArgumentException("El destino tiene que poder reescribirse desde el principio.", nameof(destino));
 
         await VerificacionIdentidadDeRuntime.ExigirIdentidadSometidaARlsAsync(contexto, cancellationToken);
 
@@ -244,7 +246,15 @@ public static class ExportacionCompletaTenant
             usuarioSimuladoId = (Guid?)null,
         }, cancellationToken);
 
-        var (recuentos, sinFichero) = await EscribirArchivoAsync(contexto, almacen, tenantId, tenant, contrasena, destino, cancellationToken);
+        // La foto de la base es una transacción explícita: va dentro de la estrategia de ejecución, y cada intento
+        // reescribe el zip desde cero. Las dos filas de auditoría quedan fuera: un reintento no las repite.
+        var inicio = destino.Position;
+        var (recuentos, sinFichero) = await contexto.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            destino.Position = inicio;
+            destino.SetLength(inicio);
+            return await EscribirArchivoAsync(contexto, almacen, tenantId, tenant, contrasena, destino, cancellationToken);
+        });
 
         await AuditarAsync(contexto, tenantId, new
         {
