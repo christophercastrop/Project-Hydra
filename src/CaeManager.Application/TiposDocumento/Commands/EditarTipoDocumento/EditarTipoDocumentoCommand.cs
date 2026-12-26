@@ -1,3 +1,4 @@
+using System.Resources;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Acreditacion;
@@ -82,6 +83,9 @@ public class EditarTipoDocumentoCommandHandler(
     private static readonly Error SoloAdministrador =
         Error.Crear("TipoDocumento.SoloAdministrador", "Solo un Administrador puede editar tipos de documento.");
 
+    private static readonly ResourceManager Textos = new(
+        "CaeManager.Application.TiposDocumento.Recursos.ErroresTipoDocumento", typeof(EditarTipoDocumentoCommandHandler).Assembly);
+
     /// <summary>
     /// La edición puede empezar a exigir el tipo (de serie o en Centros nuevos), así que se serializa con el alta de un
     /// Documento de Empresa (ver <see cref="ISerializacionAltasAcreditacionEmpresa"/>): sin ello, el Documento lee el
@@ -113,6 +117,10 @@ public class EditarTipoDocumentoCommandHandler(
         IndiciosDeDatoDeSalud.Hay(texto)
         && !anteriores.Any(a => string.Equals(a, texto.Trim(), StringComparison.OrdinalIgnoreCase) && IndiciosDeDatoDeSalud.Hay(a));
 
+    /// <summary>A quién se pide el tipo en un Centro sin fila propia.</summary>
+    private static TiposContratacion ExigidoPorDefecto(TipoDocumento tipo) =>
+        tipo.Requerido == RequisitoDocumental.Si ? tipo.TiposContratacionDeSerie : TiposContratacion.Ninguno;
+
     private async Task<Result> EditarAsync(EditarTipoDocumentoCommand request, CancellationToken cancellationToken)
     {
         // Bajo el candado, lo confirmado en la base: el contexto (uno por circuito) puede rastrear el tipo y sus filas
@@ -132,6 +140,7 @@ public class EditarTipoDocumentoCommandHandler(
             return Result.Fallo(Error.Crear("TipoDocumento.Archivado", "Este tipo de documento está archivado y no se pide de serie; pide su sustituto."));
 
         var exigidoDeSerieAntes = tipoDocumento.Requerido == RequisitoDocumental.Si;
+        var exigidoPorDefectoAntes = ExigidoPorDefecto(tipoDocumento);
 
         // Solo se mira lo que esta edición escribe de nuevo: guardar otro campo no reclasifica un tipo existente. Y solo
         // protege: renombrarlo o quitarle el alias después no le retira la protección. Cada campo se compara con lo que él
@@ -170,6 +179,13 @@ public class EditarTipoDocumentoCommandHandler(
         var originales = (request.CentroIdsOriginales ?? []).ToHashSet();
         var deseados = request.CentroIds.ToHashSet();
         var actualesCentroIds = actuales.Select(tc => tc.CentroId).ToHashSet();
+
+        // Un Centro que esta edición conserva marcado puede haber perdido su fila mientras tanto: ahora sigue el valor por
+        // defecto. Si esta misma edición lo cambia, en ese Centro se pediría algo que ninguna de las dos personas confirmó.
+        // Con una exclusión expresa no ocurre: esa fila manda sobre el valor por defecto.
+        if (ExigidoPorDefecto(tipoDocumento) != exigidoPorDefectoAntes
+            && originales.Intersect(deseados).Except(todasLasFilas.Select(tc => tc.CentroId)).Any())
+            return Result.Fallo(Error.Crear("TipoDocumento.CentrosCambiados", Textos.GetString("CentrosCambiados")!));
 
         // Verificación de Ids ajenos — ver P0-1 de Project-Hydra-Negocio/MATURITY_REVIEW.md
         // (hallazgo de la auditoría de PR #48). Solo hace falta verificar las

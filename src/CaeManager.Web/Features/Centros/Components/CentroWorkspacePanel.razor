@@ -2560,6 +2560,12 @@ else
             ToastService.Mostrar($"«{canal.EtiquetaProposito}» es ahora el acceso principal.", TonoToast.Exito);
             await CargarPlataformaAsync();
         }
+        catch (ConfirmacionDeComandoInciertaException)
+        {
+            // Pudo guardarse, y otra persona pudo cambiarlo después: se enseña lo que hay antes de volver a decidir.
+            ToastService.Mostrar("No sabemos si se cambió el acceso principal. Revisa cuál aparece marcado antes de repetirlo.", TonoToast.Advertencia);
+            await CargarPlataformaAsync();
+        }
         catch (Exception)
         {
             ToastService.Mostrar("No pudimos cambiar el acceso principal. Intenta nuevamente en unos segundos.", TonoToast.Error);
