@@ -24,6 +24,7 @@ public class RelevoDeteccionTrabajadoresService(
         if (seAnaliza)
             colaAnalisis.Agregar(new TrabajoAnalisisDocumento(nuevo.Id, usuarioId, TipoAnalisisDocumento.DeteccionTrabajadores));
 
+        // Antes del guardado: después, el anterior ya no está en uso y sus detecciones no salen de la consulta.
         var pendientes = await trabajadoresContext.DeteccionesTrabajador
             .CountAsync(d => d.DocumentoId == anterior.Id && !d.Resuelta, cancellationToken);
         if (pendientes == 0)
@@ -31,20 +32,15 @@ public class RelevoDeteccionTrabajadoresService(
 
         var empresa = await empresasContext.Empresas
             .Where(e => e.Id == empresaId).Select(e => e.RazonSocial).FirstOrDefaultAsync(cancellationToken);
-        var gestores = await (
-            from relacion in empresasContext.RelacionesEmpresariales
-            where relacion.ProveedoraId == empresaId && relacion.VigenciaHasta == null
-            join cliente in empresasContext.Empresas.Where(e => e.EsCritico != null) on relacion.ClienteId equals cliente.Id
-            where cliente.EjecutivoUsuarioId != null
-            select cliente.EjecutivoUsuarioId!.Value)
-            .Distinct().ToListAsync(cancellationToken);
+        var gestores = await empresasContext.GestoresDeReferenciaAsync(
+            await empresasContext.ClientesVinculadosAsync(empresaId, cancellationToken), cancellationToken);
 
         // El análisis puede no llegar a proponer nada (no se pudo leer, el Tenant propietario o el Cliente empresarial no lo
         // permiten): el aviso no promete que las propuestas vuelvan, dice qué hacer si no vuelven.
         var mensaje = $"Al renovar {tipo.Nombre} de \"{empresa}\" quedaban sin resolver {pendientes} propuesta(s) de alta o baja del "
             + "documento anterior, que ya no se ofrecen. "
             + (seAnaliza
-                ? "El nuevo se está analizando: si no aparecen propuestas nuevas, compara tú el listado con los trabajadores de alta."
+                ? "Se ha pedido analizar el nuevo, pero puede que no se lea o que no proponga nada: si no aparecen propuestas nuevas, compara tú el listado con los trabajadores de alta."
                 : "El nuevo no se analiza: compara tú el listado con los trabajadores de alta.");
         foreach (var destinatario in usuarioId is { } quienRenueva ? gestores.Append(quienRenueva).Distinct() : gestores)
             notificaciones.Agregar(new NotificacionUsuario(

@@ -90,7 +90,7 @@ public class RelevoDeteccionTrabajadoresServiceTests
 
         _avisos.Notificaciones.Select(a => a.UsuarioDestinatarioId).Should().BeEquivalentTo([Gestor, QuienRenueva]);
         _avisos.Notificaciones.Should().OnlyContain(a =>
-            a.Mensaje.Contains("2 propuesta(s)") && a.Mensaje.Contains("se está analizando")
+            a.Mensaje.Contains("2 propuesta(s)") && a.Mensaje.Contains("Se ha pedido analizar el nuevo")
             && a.UrlAccion == $"/empresas/{anterior.EmpresaId}/deteccion-trabajadores");
     }
 
