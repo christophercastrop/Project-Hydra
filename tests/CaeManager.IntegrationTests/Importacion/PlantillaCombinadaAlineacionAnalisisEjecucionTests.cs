@@ -194,6 +194,7 @@ public class PlantillaCombinadaAlineacionAnalisisEjecucionTests : IAsyncLifetime
         var hojaClientes = libro.Worksheets.Worksheet("Clientes");
         hojaClientes.Cell(2, 1).Value = razonSocial;
         hojaClientes.Cell(2, 2).Value = cif;
+        hojaClientes.Cell(2, 3).Value = "N";
         EscribirCentro(libro, razonSocial, EmpresaProveedora);
 
         var plan = await AnalizarAsync(libro);
@@ -234,6 +235,7 @@ public class PlantillaCombinadaAlineacionAnalisisEjecucionTests : IAsyncLifetime
         var hojaClientes = libro.Worksheets.Worksheet("Clientes");
         hojaClientes.Cell(2, 1).Value = razonSocial;
         hojaClientes.Cell(2, 2).Value = cif;
+        hojaClientes.Cell(2, 3).Value = "N";
 
         var plan = await AnalizarAsync(libro);
         var resultado = await EjecutarAsync(plan, reemplazar: true);
@@ -277,6 +279,47 @@ public class PlantillaCombinadaAlineacionAnalisisEjecucionTests : IAsyncLifetime
         await using var verificacion = CrearContexto();
         (await verificacion.RelacionesEmpresariales.Where(r => r.ProveedoraId == proveedora.Id && r.VigenciaHasta == null)
             .Select(r => r.ClienteId).ToListAsync()).Should().BeEquivalentTo(new[] { norte.Id, sur.Id });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Solo_se_actualizan_el_centro_y_el_trabajador_de_la_empresa_indicada(bool reemplazar)
+    {
+        var propia = new Empresa(EmpresaProveedora);
+        var contraparte = Empresa.CrearComoSubcontrata("Empresa B", "P1234567D", nivelServicio: "Estándar");
+        var clienteEmpresarial = ClienteEmpresarialSinCif();
+        await SembrarAsync(propia, contraparte, clienteEmpresarial);
+        await using (var seed = CrearContexto())
+        {
+            seed.Centros.Add(new Centro(clienteEmpresarial.Id, propia.Id, NombreCentro));
+            seed.Trabajadores.Add(Trabajador.DeEmpresa(propia.Id, "Ana", "Prueba", "12345678Z"));
+            await seed.SaveChangesAsync();
+        }
+
+        using var libro = NuevoLibroBase();
+        EscribirCentro(libro, ClienteSinCif, contraparte.RazonSocial);
+        libro.Worksheets.Worksheet("Centros").Cell(2, 5).Value = "Dirección nueva";
+        var hoja = libro.Worksheets.Worksheet("Trabajadores");
+        hoja.Cell(2, 1).Value = "Ana";
+        hoja.Cell(2, 2).Value = "Prueba";
+        hoja.Cell(2, 3).Value = "12345678Z";
+        hoja.Cell(2, 4).Value = contraparte.RazonSocial;
+        hoja.Cell(2, 6).Value = "nuevo@example.org";
+
+        var plan = await AnalizarAsync(libro);
+        var resultado = await EjecutarAsync(plan, reemplazar);
+
+        resultado.Omitidos.Select(o => (o.Hoja, o.Fila)).Should().Equal(("Centros", 2), ("Trabajadores", 2));
+        resultado.CentrosActualizados.Should().Be(0);
+        resultado.TrabajadoresActualizados.Should().Be(0);
+        await using var verificacion = CrearContexto();
+        var centro = await verificacion.Centros.SingleAsync();
+        centro.EmpresaId.Should().Be(propia.Id);
+        centro.Direccion.Should().BeNull();
+        var trabajador = await verificacion.Trabajadores.SingleAsync();
+        trabajador.EmpresaId.Should().Be(propia.Id);
+        trabajador.Email.Should().BeNull();
     }
 
     /// <summary>
