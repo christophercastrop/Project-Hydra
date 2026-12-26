@@ -31,7 +31,7 @@
     <value>Anar a La meva feina →</value>
   </data>
   <data name="SinReclamacionesTexto" xml:space="preserve">
-    <value>Cap reclamació no porta més de 7 dies sense resposta.</value>
+    <value>Cap de les últimes reclamacions a cada empresa no porta més de 7 dies sense resposta.</value>
   </data>
   <data name="AnilloConPendientes" xml:space="preserve">
     <value>Hi ha pendents</value>

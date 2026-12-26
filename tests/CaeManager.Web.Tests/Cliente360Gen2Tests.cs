@@ -447,6 +447,35 @@ public partial class Cliente360Gen2Tests : BunitContext
     }
 
     [Fact]
+    public async Task Si_se_sigue_escribiendo_y_falla_la_relectura_reintentar_conserva_lo_escrito_sin_avisar_de_un_cambio_ajeno()
+    {
+        var id = Guid.NewGuid();
+        var falla = false;
+        var guardado = new TaskCompletionSource();
+        var mediador = Registrar(new MediatorFalso
+        {
+            Lanzar = p => falla && p is ObtenerClientePorIdQuery,
+            Retener = p => p is EditarClienteCommand ? guardado.Task : null
+        });
+        mediador.Detalles[id] = Detalle(id, "Empresa de prueba", notas: "Nota anterior");
+        mediador.Resumenes[id] = Resumen(id, 3, 42);
+        var cut = Renderizar(id, "notas");
+        await EscribirAsync(cut.Find("textarea"), "Primera parte");
+        var guardando = Boton(cut, "Guardar nota").ClickAsync(new MouseEventArgs());
+        await EscribirAsync(cut.Find("textarea"), "Primera parte y segunda");
+        mediador.Detalles[id] = Detalle(id, "Empresa de prueba", notas: "Primera parte");
+        falla = true;
+        await InvokeAsync(() => guardado.SetResult());
+        await guardando;
+
+        falla = false;
+        await Boton(cut, "Reintentar").ClickAsync(new MouseEventArgs());
+
+        cut.FindComponent<CaeManager.Web.Components.DesignSystem.CampoTextarea>().Instance.Valor.Should().Be("Primera parte y segunda");
+        cut.FindAll(".alerta-formulario").Should().BeEmpty("lo guardado es lo propio, no un cambio ajeno");
+    }
+
+    [Fact]
     public void Al_Usuario_de_Cliente_la_pestana_Notas_no_le_ofrece_el_editor_de_la_nota_interna()
     {
         var id = Guid.NewGuid();

@@ -156,14 +156,16 @@ public class ReclamacionesSinRespuestaTests : IAsyncLifetime
         await using (var contexto = CrearContexto())
         {
             var empresa = new Empresa("Empresa de prueba", "B00000000");
+            var tipo = new Domain.Documentos.TipoDocumento("Seguro", null, false, 1, Domain.Documentos.AmbitoAplicacion.Empresa);
             contexto.Empresas.Add(empresa);
+            contexto.TiposDocumento.Add(tipo);
             await contexto.SaveChangesAsync();
             foreach (var dias in new[] { 20, 2 })
             {
                 var fecha = DateTime.UtcNow.AddDays(-dias);
                 contexto.ReclamacionesDocumentales.Add(ReclamacionDocumental.ParaEmpresa(
-                    empresa.Id, Guid.NewGuid(), "agenda@example.test", fecha, [Guid.NewGuid()],
-                    ConversacionSinRespuesta(contexto, fecha)));
+                    empresa.Id, Guid.NewGuid(), "agenda@example.test", fecha, [],
+                    ConversacionSinRespuesta(contexto, fecha), [new DocumentoQueFaltaPedido(tipo.Id, null)]));
             }
             await contexto.SaveChangesAsync();
         }

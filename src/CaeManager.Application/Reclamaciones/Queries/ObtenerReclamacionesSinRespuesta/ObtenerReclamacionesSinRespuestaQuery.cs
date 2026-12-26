@@ -24,8 +24,8 @@ namespace CaeManager.Application.Reclamaciones.Queries.ObtenerReclamacionesSinRe
 /// alguien respondió, así que afirmar "sin respuesta" sobre ellas sería mentir.
 ///
 /// Una por titular y destino, la más reciente: reclamar tres veces al mismo titular es un
-/// solo problema pendiente, no tres. Si no consta a qué Delegación fue (sus Trabajadores ya
-/// no están), cada reclamación sale por separado. Titular es (ancla, Id), no solo el Id:
+/// solo problema pendiente, no tres. Si no consta a qué destino fue (sus Trabajadores o sus
+/// Documentos ya no están), cada reclamación sale por separado. Titular es (ancla, Id), no solo el Id:
 /// una reclamación de documentos de Trabajador a una Empresa contraparte en
 /// posición de cliente y una de documentos de empresa a esa MISMA Empresa son
 /// dos pendientes distintos —otros documentos, otros destinatarios— y
@@ -140,12 +140,16 @@ public class ObtenerReclamacionesSinRespuestaQueryHandler(
         // que además va a una Delegación u otra. Cada uno es su propio problema.
         var destinos = await destinoDeReclamaciones.DerivarAsync(
             [.. candidatas.Where(c => c.EmpresaId is not null).Select(c => c.ReclamacionId)], cancellationToken);
+        var sinSaberDeQuien = await destinoDeReclamaciones.SinSaberDeQuienEranAsync(
+            [.. candidatas.Where(c => c.EmpresaId is not null && !destinos.ContainsKey(c.ReclamacionId)).Select(c => c.ReclamacionId)],
+            cancellationToken);
 
         var ultimaPorTitular = candidatas
             // Sin destino determinado no es «la última» de ninguno (mismo criterio que UltimasPorDestinoAsync): ni
             // sustituye a otra ni otra la sustituye.
             .GroupBy(c => (c.ClienteId, c.EmpresaId, Destino: destinos.GetValueOrDefault(c.ReclamacionId),
                 SinDeterminar: destinos.GetValueOrDefault(c.ReclamacionId) is { DelegacionEmpresaDeterminada: false }
+                        || sinSaberDeQuien.Contains(c.ReclamacionId)
                     ? c.ReclamacionId : (Guid?)null))
             .Select(g => g.OrderByDescending(c => c.FechaEnvioUtc).ThenByDescending(c => c.ReclamacionId).First())
             .Where(c => c.Pendiente)

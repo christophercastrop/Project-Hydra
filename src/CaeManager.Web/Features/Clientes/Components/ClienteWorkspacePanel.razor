@@ -427,6 +427,9 @@ else
     /// lo del otro.
     /// </summary>
     private string _notaEditada = string.Empty;
+
+    /// <summary>La nota que esta persona acaba de guardar, hasta que una relectura la traiga: no es un cambio ajeno.</summary>
+    private string? _borradorGuardado;
     private bool _guardandoNota;
 
     private readonly InstantaneaFormulario _instantaneaIdentidad = new();
@@ -585,6 +588,7 @@ else
         _cifEditado = string.Empty;
         _esCriticoEditado = false;
         _notaEditada = string.Empty;
+        _borradorGuardado = null;
         _guardandoNota = false;
         _mensajeErrorNota = null;
     }
@@ -621,7 +625,7 @@ else
     /// <summary>Un doble clic en «Reintentar» no lanza una segunda cadena: la primera ya puso _cargando.</summary>
     private Task ReintentarAsync() => _cargando ? Task.CompletedTask : CargarTodoAsync();
 
-    private async Task CargarCabeceraAsync(string? borradorGuardado = null)
+    private async Task CargarCabeceraAsync()
     {
         var carga = ++_cargaCabecera;
         var id = EntidadId;
@@ -632,7 +636,8 @@ else
         {
             var detalle = await Mediator.Send(new ObtenerClientePorIdQuery(id), _cancelacion);
             if (carga != _cargaCabecera) return;
-            var anterior = borradorGuardado ?? _detalle?.Notas ?? string.Empty;
+            var anterior = _borradorGuardado ?? _detalle?.Notas ?? string.Empty;
+            _borradorGuardado = null;
             var vigente = detalle?.Notas ?? string.Empty;
             if (_detalle is null || detalle is null || _notaEditada == anterior)
                 _notaEditada = vigente;
@@ -908,7 +913,8 @@ else
             WorkspaceService.NotificarEntidadGuardada(EntidadWorkspace.Cliente, detalle.Id);
             ToastService.Mostrar(Textos["NotaInternaGuardada"].Value, TonoToast.Exito);
             if (generacion != _generacion) return;
-            await CargarCabeceraAsync(borrador);
+            _borradorGuardado = borrador;
+            await CargarCabeceraAsync();
         }
         catch (ValidationException ex)
         {
