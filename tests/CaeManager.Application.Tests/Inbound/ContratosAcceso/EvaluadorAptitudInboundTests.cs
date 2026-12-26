@@ -921,6 +921,31 @@ public partial class EvaluadorAptitudInboundTests
         (await Evaluar(ivan)).Trabajadores.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(ConclusionAptitud.NoApto, EstadoAptitudInbound.NoApto)]
+    [InlineData(ConclusionAptitud.Apto, EstadoAptitudInbound.Apto)]
+    public async Task Cada_Trabajador_se_evalua_con_los_certificados_de_su_Empresa_contratista(
+        ConclusionAptitud enLaPrimera, EstadoAptitudInbound esperadoEnLaPrimera)
+    {
+        // Decisión de Chris del 2026-12-26. Dar pone el mismo documento de identidad a todos: es la misma persona, dada de alta
+        // por dos Empresas contratistas con Tenant propio.
+        var enUna = Guid.NewGuid();
+        Dar(enUna, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(enUna, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 10, 1), enLaPrimera);
+        var otroTenantTec = Guid.NewGuid();
+        var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(otroTenantTec);
+        _contratos.ListaContratos.Add(otro);
+        var enOtra = Guid.NewGuid();
+        Dar(enOtra, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1), contrato: otro, tenantOrigen: otroTenantTec);
+        Dar(enOtra, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, otro, tenantOrigen: otroTenantTec);
+
+        var filas = (await Evaluar(null)).Trabajadores.Select(t => (t.Dto.TrabajadorId, t.Dto.Estado));
+
+        filas.Should().BeEquivalentTo([(enUna, esperadoEnLaPrimera), (enOtra, EstadoAptitudInbound.Apto)]);
+        (await Evaluar(enOtra)).Trabajadores.Should().ContainSingle().Which.Dto.Estado.Should().Be(EstadoAptitudInbound.Apto);
+    }
+
     [Fact]
     public async Task Un_NoApto_de_un_Tenant_TEC_sin_participacion_en_un_contrato_que_cuenta_sigue_bloqueando_donde_si_la_tiene()
     {
