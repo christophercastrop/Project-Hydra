@@ -17,7 +17,8 @@ using Serilog.Formatting.Display;
 namespace CaeManager.Web.Tests;
 
 /// <summary>
-/// La línea por petición, escrita con el formato de texto por defecto de la consola y del fichero de Serilog.
+/// La línea por petición, tal como la deja su configuración. Se lee con la plantilla de Serilog, sin
+/// <see cref="FormatoDeTextoDelRegistro"/>, que tiene sus propias pruebas.
 /// </summary>
 public class RegistroDePeticionesTests
 {
