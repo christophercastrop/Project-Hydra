@@ -39,7 +39,7 @@ else if (_leidas is { Veredictos.Count: > 0 } leidas)
                 </li>
             }
         </ul>
-        @if (leidas.Total > leidas.Veredictos.Count && _tramos < ObtenerVeredictosSinAplicarInboundQuery.MaximoTramos)
+        @if (HayMas(leidas))
         {
             <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" Deshabilitado="_leyendo" OnClick="VerMasAsync">@TextosValidacion["SinAplicarVerMas"]</Boton>
         }
@@ -95,6 +95,9 @@ else if (_leidas is { Veredictos.Count: > 0 } leidas)
         (_leidas, _error, _leyendo) = (leidas, error, false);
         if (!_cerrando && _leidas?.Veredictos.Any(v => v.Id == _elegida?.Id) is not true) _elegida = null;
     }
+
+    private bool HayMas(VeredictosSinAplicarInboundDto leidas) =>
+        leidas.Total > leidas.Veredictos.Count && _tramos < ObtenerVeredictosSinAplicarInboundQuery.MaximoTramos;
 
     private Task VerMasAsync()
     {
