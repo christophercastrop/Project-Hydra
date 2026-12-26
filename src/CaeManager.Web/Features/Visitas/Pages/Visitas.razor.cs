@@ -309,6 +309,8 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
     private bool _preparandoEnvioPaquete;
     private bool _composerPaqueteVisible;
     private AdjuntoParaEnviarDto? _adjuntoPaquete;
+    // Lo que dejó fuera el ZIP adjunto, dicho por el propio ZIP: una lectura aparte podría no coincidir con él.
+    private LoQueNoViaja? _fueraDelAdjunto;
     private (Guid Id, Guid Version)? _visitaDelPaquete;
     private string? _avisoEnvioPaquete;
 
@@ -881,6 +883,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
         _avisoEnvioPaquete = null;
         _composerPaqueteVisible = false;
         _adjuntoPaquete = null;
+        _fueraDelAdjunto = null;
 
         try
         {
@@ -980,14 +983,24 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
     /// vencidos. Null si viaja todo.
     /// </summary>
     internal static string? AvisoFueraDelPaquete(
-        SolicitudAccesoCorreoDto? solicitud, Microsoft.Extensions.Localization.IStringLocalizer<Recursos.TextosVisitas> textos)
+        SolicitudAccesoCorreoDto? solicitud, Microsoft.Extensions.Localization.IStringLocalizer<Recursos.TextosVisitas> textos) =>
+        AvisoFueraDelPaquete(new LoQueNoViaja(solicitud?.PersonasFueraDelPaquete ?? [], solicitud?.VencidosFueraDelPaquete ?? [], []), textos);
+
+    /// <summary>Lo mismo, dicho por el paquete ya armado: además, los documentos cuyo archivo no se pudo abrir.</summary>
+    internal static string? AvisoFueraDelPaquete(
+        LoQueNoViaja? fuera, Microsoft.Extensions.Localization.IStringLocalizer<Recursos.TextosVisitas> textos)
     {
         List<string> avisos = [];
-        if (solicitud?.PersonasFueraDelPaquete is { Count: > 0 } personas)
+        if (fuera?.Personas is { Count: > 0 } personas)
             avisos.Add(textos["PaquetePersonasFuera", string.Join("; ", personas)].Value);
-        if (solicitud?.VencidosFueraDelPaquete is { Count: > 0 } vencidos)
-            avisos.Add(textos["PaqueteVencidosFuera", string.Join("; ", vencidos.Select(v => $"{v.TipoDocumento} - {v.Titular}"))].Value);
+        if (fuera?.Vencidos is { Count: > 0 } vencidos)
+            avisos.Add(textos["PaqueteVencidosFuera", Enumerar(vencidos)].Value);
+        if (fuera?.SinArchivo is { Count: > 0 } sinArchivo)
+            avisos.Add(textos["PaqueteSinArchivoFuera", Enumerar(sinArchivo)].Value);
         return avisos.Count == 0 ? null : string.Join(" ", avisos);
+
+        static string Enumerar(IEnumerable<DocumentoFueraDelPaquete> documentos) =>
+            string.Join("; ", documentos.Select(d => $"{d.TipoDocumento} - {d.Titular}"));
     }
 
     private static string RutaPaqueteDocumental(Guid visitaId) => $"/visitas/{visitaId}/paquete-documental.zip";
@@ -1026,7 +1039,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
                 return;
             }
 
-            // Lo que se queda fuera y a quién nombra el correo pueden haber cambiado desde que se abrió la ficha: se releen con el ZIP.
+            // A quién nombra el correo puede haber cambiado desde que se abrió la ficha: se relee con el ZIP.
             var solicitud = await Mediator.Send(new ObtenerSolicitudAccesoCorreoQuery(detalle.Id));
             if (carga != _cargaDetalle) return;
             if (solicitud.EsFallido)
@@ -1036,6 +1049,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
             }
 
             _solicitudCorreo = solicitud.Valor;
+            _fueraDelAdjunto = paquete.Fuera;
             _adjuntoPaquete = new AdjuntoParaEnviarDto(paquete.NombreArchivo, "application/zip", paquete.Contenido);
             _visitaDelPaquete = (detalle.Id, detalle.Version);
             _composerPaqueteVisible = true;
