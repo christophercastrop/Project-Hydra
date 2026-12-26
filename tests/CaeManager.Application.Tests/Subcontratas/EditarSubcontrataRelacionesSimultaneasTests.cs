@@ -90,19 +90,47 @@ public class EditarSubcontrataRelacionesSimultaneasTests
         relaciones.EmpresasPropias.Should().Equal(_empresaDos.Id);
     }
 
+    [Fact]
+    public async Task Lo_mostrado_cuya_contraparte_se_elimino_no_impide_guardar_ni_se_vuelve_a_vincular()
+    {
+        var relaciones = Vigentes([_clienteNorte.Id], [_empresaUno.Id]);
+        relaciones.Opacas = [_clienteSur.Id, _empresaDos.Id];
+
+        await GuardarAsync(
+            relaciones,
+            clientes: [_clienteNorte.Id, _clienteSur.Id], clientesMostrados: [_clienteNorte.Id, _clienteSur.Id],
+            empresas: [_empresaUno.Id, _empresaDos.Id], empresasMostradas: [_empresaUno.Id, _empresaDos.Id],
+            eliminadas: [_clienteSur, _empresaDos]);
+
+        relaciones.Clientes.Should().Equal(_clienteNorte.Id);
+        relaciones.EmpresasPropias.Should().Equal(_empresaUno.Id);
+    }
+
+    [Fact]
+    public async Task Con_Outbound_cerrado_se_guarda_aunque_otra_persona_cerrara_un_Cliente_empresarial_mostrado()
+    {
+        var relaciones = await GuardarAsync(
+            Vigentes([_clienteNorte.Id], [_empresaUno.Id]),
+            clientes: [_clienteNorte.Id, _clienteSur.Id], clientesMostrados: [_clienteNorte.Id, _clienteSur.Id],
+            empresas: [_empresaUno.Id], empresasMostradas: [_empresaUno.Id],
+            outbound: OutboundCerradoTenantTecFijo.Cerrado());
+
+        relaciones.Clientes.Should().Equal(_clienteNorte.Id);
+    }
+
     private RelacionesEnMemoria Vigentes(Guid[] clientes, Guid[] empresasPropias) =>
         new(clientes, empresasPropias) { EsCliente = id => id == _clienteNorte.Id || id == _clienteSur.Id };
 
     private async Task<RelacionesEnMemoria> GuardarAsync(
         RelacionesEnMemoria relaciones, Guid[] clientes, Guid[] clientesMostrados, Guid[] empresas, Guid[] empresasMostradas,
-        AlcanceDatosServiceFalso? alcance = null)
+        AlcanceDatosServiceFalso? alcance = null, Empresa[]? eliminadas = null, OutboundCerradoTenantTecFijo? outbound = null)
     {
         var contexto = new Documentos.EmpresasQueryContextFalso();
-        contexto.ListaEmpresas.AddRange([_subcontrata, _clienteNorte, _clienteSur, _empresaUno, _empresaDos]);
+        contexto.ListaEmpresas.AddRange(new[] { _subcontrata, _clienteNorte, _clienteSur, _empresaUno, _empresaDos }.Except(eliminadas ?? []));
 
         var resultado = await new EditarSubcontrataCommandHandler(_repo, relaciones, contexto, new SinOperacionViva(),
                 alcance ?? new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), new TenantActualFijo(Guid.NewGuid()),
-                OutboundCerradoTenantTecFijo.Abierto(), new UsoCifEmpresaContratistaEnMemoria())
+                outbound ?? OutboundCerradoTenantTecFijo.Abierto(), new UsoCifEmpresaContratistaEnMemoria())
             .Handle(new EditarSubcontrataCommand(_subcontrata.Id, "Subcontrata de prueba", "B12345674", clientes, empresas,
                 _subcontrata.Version, clientesMostrados, empresasMostradas), default);
 
@@ -121,11 +149,12 @@ public class EditarSubcontrataRelacionesSimultaneasTests
         public HashSet<Guid> Clientes { get; } = [.. clientes];
         public HashSet<Guid> EmpresasPropias { get; } = [.. empresasPropias];
         public IReadOnlyCollection<Guid> CandidatasAEnmarcar { get; private set; } = [];
+        public IReadOnlyList<Guid> Opacas { get; set; } = [];
         public required Func<Guid, bool> EsCliente { get; init; }
 
         private HashSet<Guid> Eje(Guid contraparteId) => EsCliente(contraparteId) ? Clientes : EmpresasPropias;
 
-        public Task<ContrapartesVigentes> ObtenerContrapartesVigentesAsync(Guid proveedoraId, CancellationToken cancellationToken = default) => Task.FromResult(new ContrapartesVigentes([.. Clientes], [.. EmpresasPropias], []));
+        public Task<ContrapartesVigentes> ObtenerContrapartesVigentesAsync(Guid proveedoraId, CancellationToken cancellationToken = default) => Task.FromResult(new ContrapartesVigentes([.. Clientes], [.. EmpresasPropias], Opacas));
         public Task<bool> AgregarSiNoVigenteAsync(Guid proveedoraId, Guid clienteId, DateTime ahora, Guid? enmarcadaEnId = null, CancellationToken cancellationToken = default) => Task.FromResult(Eje(clienteId).Add(clienteId));
         public Task<bool> CerrarVigenteAsync(Guid proveedoraId, Guid clienteId, DateTime ahora, CancellationToken cancellationToken = default) => Task.FromResult(Eje(clienteId).Remove(clienteId));
 

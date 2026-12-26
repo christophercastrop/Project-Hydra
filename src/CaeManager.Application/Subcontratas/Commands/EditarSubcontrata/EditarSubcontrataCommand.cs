@@ -15,8 +15,9 @@ namespace CaeManager.Application.Subcontratas.Commands.EditarSubcontrata;
 /// <summary>
 /// Una Relación Empresarial vigente solo se cierra por ausencia si su contraparte estaba marcada en el
 /// formulario y sigue en el ámbito efectivo en el momento de guardar. Una contraparte que ya se mostraba
-/// marcada tampoco es un alta: si no está vigente al guardar, otra persona la cerró y sigue cerrada.
-/// Omitir los IDs mostrados de un eje desactiva las bajas por ausencia en ese eje.
+/// marcada tampoco es un alta: si al guardar ya no está entre las vigentes (otra persona la cerró o la
+/// contraparte se eliminó), se deja como está. Omitir los IDs mostrados de un eje desactiva las bajas por
+/// ausencia en ese eje y hace que todo lo marcado que no esté vigente cuente como alta.
 /// </summary>
 [AreaDelEncargo("Subcontratas")]
 public record EditarSubcontrataCommand(
@@ -100,7 +101,7 @@ public class EditarSubcontrataCommandHandler(
         var empresaIdsDeseados = request.EmpresaIds.Distinct().ToHashSet();
         var empresaIdsActuales = contrapartes.EmpresaPropiaIds.ToHashSet();
 
-        // Lo que el formulario ya enseñaba marcado no es nuevo: si no está vigente, otra persona lo cerró entretanto.
+        // Lo que el formulario ya enseñaba marcado no es nuevo: si ya no está entre las vigentes, se deja como está.
         var empresaIdsNuevos = empresaIdsDeseados.Except(empresaIdsActuales).Except(request.EmpresasPropiasMostradas ?? []).ToList();
         // Asignación de Cartera: una vinculación nueva fuera de la cartera es una escritura sobre esa
         // Empresa o ese Cliente empresarial, así que «no existe» (lo mismo para ClienteIds abajo).
