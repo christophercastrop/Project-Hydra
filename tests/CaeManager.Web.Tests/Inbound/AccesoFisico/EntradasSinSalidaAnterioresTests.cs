@@ -4,6 +4,7 @@ using CaeManager.Web.Features.Inbound.AccesoFisico.Components;
 using FluentAssertions;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace CaeManager.Web.Tests.Inbound.AccesoFisico;
@@ -16,11 +17,13 @@ public class EntradasSinSalidaAnterioresTests : BunitContext
     private readonly List<(ObtenerEntradasSinSalidaAnterioresQuery Peticion, CancellationToken Token)> _pedidas = [];
     private Func<ObtenerEntradasSinSalidaAnterioresQuery, Task<EntradasSinSalidaAnterioresDto>> _responder = _ => Task.FromResult(EntradasSinSalidaAnterioresDto.Vacio);
     private bool _respetaLaCancelacion = true;
+    private readonly RegistroEnMemoria _registro = new();
 
     public EntradasSinSalidaAnterioresTests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
+        Services.AddSingleton<ILogger<EntradasSinSalidaAnteriores>>(_registro);
         Services.AddSingleton<IMediator>(new Mediador((peticion, token) =>
         {
             _pedidas.Add((peticion, token));
@@ -57,6 +60,7 @@ public class EntradasSinSalidaAnterioresTests : BunitContext
 
         cut.WaitForAssertion(() => Aviso(cut).Should().Be("No se pudo comprobar si hay entradas sin salida anteriores al 24/11/2026."), TimeSpan.FromSeconds(5));
         _pedidas[0].Token.IsCancellationRequested.Should().BeTrue("la consulta se corta, no se deja corriendo");
+        _registro.Avisos.Should().ContainSingle("MediatR trata el plazo como una cancelación y no lo registra");
 
         _responder = _ => Task.FromResult(new EntradasSinSalidaAnterioresDto(1, []));
         cut.Find("button").Click();
@@ -113,7 +117,40 @@ public class EntradasSinSalidaAnterioresTests : BunitContext
 
         _pedidas[^1].Token.IsCancellationRequested.Should().BeTrue();
         Aviso(cut).Should().StartWith("Hay 2 entradas").And.NotContain("No se pudieron cargar");
+        cut.Find("button").HasAttribute("disabled").Should().BeTrue("mientras se lee el listado, pedir la lista solo la pondría a la cola");
+        cut.Render(p => p.Add(c => c.Pausado, false));
         cut.Find("button").HasAttribute("disabled").Should().BeFalse();
+    }
+
+    [Fact]
+    public void Si_cambia_el_listado_mientras_se_abre_la_lista_el_boton_no_se_queda_cargando()
+    {
+        _responder = q => q.ConEntradas
+            ? new TaskCompletionSource<EntradasSinSalidaAnterioresDto>().Task
+            : Task.FromResult(new EntradasSinSalidaAnterioresDto(2, []));
+        var cut = Render<EntradasSinSalidaAnteriores>(p => p.Add(c => c.Listado, Listado));
+        cut.Find("button").Click();
+        cut.Find("button").HasAttribute("disabled").Should().BeTrue("control: se está pidiendo");
+
+        cut.Render(p => p.Add(c => c.Listado, Listado with { Desde = new DateOnly(2026, 11, 25) }));
+
+        Aviso(cut).Should().Be("Hay 2 entradas sin salida anteriores al 25/11/2026, en los 366 días previos.");
+        cut.Find("button").HasAttribute("disabled").Should().BeFalse();
+    }
+
+    private sealed class RegistroEnMemoria : ILogger<EntradasSinSalidaAnteriores>
+    {
+        public List<string> Avisos { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Warning)
+                Avisos.Add(formatter(state, exception));
+        }
     }
 
     private sealed class Mediador(

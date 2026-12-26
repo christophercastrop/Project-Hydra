@@ -6,6 +6,7 @@
 @inject IStringLocalizer<TextosEntradasSinSalidaAnteriores> Textos
 @inject IStringLocalizer<TextosBitacoraIngresos> Bitacora
 @inject IMediator Mediador
+@inject ILogger<EntradasSinSalidaAnteriores> Registro
 
 @* El recuento de la bitácora es del periodo. Aquí se dice si quedan entradas sin salida anteriores, cuántas, y se pueden ver. Se
    cuenta después de pintar el listado y aparte: si falla, el listado sigue. *@
@@ -40,7 +41,7 @@
     }
     else if (_total > 0)
     {
-        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_cargandoEntradas" OnClick="AlternarAsync"
+        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_cargandoEntradas" Deshabilitado="Pausado" OnClick="AlternarAsync"
                aria-expanded="@(_entradas is null ? "false" : "true")">@(_entradas is null ? Textos["Ver"] : Textos["Ocultar"])</Boton>
     }
 </div>
@@ -134,7 +135,7 @@
         _contado = Listado;
         _total = null;
         _entradas = null;
-        _fallo = _falloEntradas = false;
+        _fallo = _falloEntradas = _cargandoEntradas = false;
         var (vigente, anteriores) = await LeerAsync(conEntradas: false);
         if (!vigente)
             return;
@@ -188,6 +189,9 @@
         if (_lectura != lectura)
             return (false, null);
         _lectura = null;
+        // Un plazo agotado es una cancelación, y MediatR no la registra como fallo.
+        if (anteriores is null && conPlazo.IsCancellationRequested)
+            Registro.LogWarning("La lectura de entradas sin salida anteriores superó {Segundos} s (con entradas: {ConEntradas}).", Plazo.TotalSeconds, conEntradas);
         return (true, anteriores);
     }
 
