@@ -53,15 +53,24 @@ public class Microsoft365GraphClientDescargarAdjuntoTests
         resultado.Error.Codigo.Should().Be("Integraciones.Microsoft365.AdjuntoDemasiadoGrande");
     }
 
-    [Fact]
-    public async Task Propaga_un_fallo_si_graph_responde_con_error()
+    /// <summary>Lo que no se arregla repitiendo se distingue de lo que puede ser pasajero.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, CodigosErrorMicrosoft365.AdjuntoNoDescargable)]
+    [InlineData(HttpStatusCode.NotFound, "Integraciones.Microsoft365.ErrorApi")]
+    [InlineData(HttpStatusCode.MethodNotAllowed, CodigosErrorMicrosoft365.AdjuntoNoDescargable)]
+    [InlineData(HttpStatusCode.Gone, CodigosErrorMicrosoft365.AdjuntoNoDescargable)]
+    [InlineData(HttpStatusCode.Unauthorized, "Integraciones.Microsoft365.ErrorApi")]
+    [InlineData(HttpStatusCode.Forbidden, "Integraciones.Microsoft365.ErrorApi")]
+    [InlineData(HttpStatusCode.TooManyRequests, "Integraciones.Microsoft365.ErrorApi")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "Integraciones.Microsoft365.ErrorApi")]
+    public async Task Propaga_un_fallo_si_graph_responde_con_error(HttpStatusCode estado, string codigo)
     {
-        var handler = new RespuestaUnicaHandler(new HttpResponseMessage(HttpStatusCode.NotFound));
+        var handler = new RespuestaUnicaHandler(new HttpResponseMessage(estado));
         var cliente = CrearCliente(handler);
 
         var resultado = await cliente.ObtenerContenidoAdjuntoAsync("token", new BuzonGraph("buzon@tenant.example", false), "mensaje-1", "adjunto-1", CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
-        resultado.Error.Codigo.Should().Be("Integraciones.Microsoft365.ErrorApi");
+        resultado.Error.Codigo.Should().Be(codigo);
     }
 }

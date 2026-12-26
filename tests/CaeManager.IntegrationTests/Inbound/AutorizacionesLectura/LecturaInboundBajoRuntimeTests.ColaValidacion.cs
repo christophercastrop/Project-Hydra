@@ -168,8 +168,9 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
         await tec.SaveChangesAsync();
         var consultas = new List<string>();
         (await ColaDeLaMuestraAsync(ids, cartera, consultas)).Should().BeEmpty();
-        consultas.Should().HaveCount(6);
+        consultas.Should().HaveCount(7, "sin documentos también se comprueba al final que ningún contrato ha cambiado");
         ComprobarFuncionCorrelacionada(consultas[5], "app_inbound_autorizacion_del_contrato");
+        consultas[6].Should().Contain("\"ContratosAcceso\"").And.Contain("\"Version\"");
         consultas.Should().NotContain(sql => sql.Contains("app_inbound_documentos_autorizados_v2"));
         (await tec.AccesosLecturaInbound.Select(a => a.ContratoAccesoId).ToListAsync()).Should().BeEquivalentTo(
             [_vigente.Id, _sinAutorizacion.Id, _vigente.Id, _sinAutorizacion.Id],

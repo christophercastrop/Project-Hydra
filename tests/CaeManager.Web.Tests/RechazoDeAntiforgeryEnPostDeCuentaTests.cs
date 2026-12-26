@@ -36,6 +36,7 @@ public class RechazoDeAntiforgeryEnPostDeCuentaTests
     private const string Ruta = "/cuenta/prueba";
     private const string RutaSinFormulario = "/cuenta/prueba-sin-campos";
     private const string RutaConGuid = "/cuenta/prueba-guid";
+    private const string RutaConTexto = "/cuenta/prueba-texto";
     private const string RutaQueRechaza = "/cuenta/prueba-rechaza";
 
     public static TheoryData<string> Rutas => new() { Ruta, RutaSinFormulario };
@@ -209,6 +210,24 @@ public class RechazoDeAntiforgeryEnPostDeCuentaTests
         registro.Should().StartWith("Warning").And.Contain("POST " + Ruta)
             .And.NotContain("consulta-privada").And.NotContain("valor-privado");
     }
+
+    [Theory]
+    [InlineData("%0A")]
+    [InlineData("%0D%0A")]
+    [InlineData("%E2%80%A8")]
+    public async Task La_ruta_del_rechazo_ocupa_una_sola_linea_del_registro(string separador)
+    {
+        await using var app = await ArrancarAsync();
+        using var cliente = Cliente(app);
+        await cliente.GetStringAsync("/token");
+        using var respuesta = await cliente.PostAsync(RutaConTexto + "/uno" + separador + "dos", new FormUrlEncodedContent([]));
+        respuesta.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        app.Services.GetRequiredService<ProveedorDiagnostico>().Lineas
+            .Should().ContainSingle(l => l.Contains("rechazada por antiforgery", StringComparison.Ordinal))
+            .Which.Should().Contain("POST " + RutaConTexto + "/unodos (");
+    }
+
     [Theory]
     [MemberData(nameof(Rutas))]
     public async Task El_token_valido_sigue_aceptandose(string ruta)
@@ -267,6 +286,7 @@ public class RechazoDeAntiforgeryEnPostDeCuentaTests
         }).AllowAnonymous();
         app.MapPost(Ruta, ([FromForm] string? campo) => Results.Ok(campo));
         app.MapPost(RutaConGuid, ([FromForm] Guid id) => Results.Ok(id));
+        app.MapPost(RutaConTexto + "/{texto}", (string texto, [FromForm] string? campo) => Results.Ok(texto + campo));
         app.MapPost(RutaQueRechaza, ([FromForm] string? campo) => Results.BadRequest());
         app.MapPost(RutaSinFormulario, (IFormCollection formulario) => Results.Ok(formulario.Count));
         app.MapRazorComponents<RaizPrueba>();

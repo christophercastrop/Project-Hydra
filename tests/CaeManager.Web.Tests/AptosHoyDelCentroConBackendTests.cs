@@ -77,7 +77,7 @@ public class AptosHoyDelCentroConBackendTests
     [Fact]
     public async Task Un_Trabajador_en_contratos_de_dos_Empresas_lleva_las_dos_para_el_filtro_y_la_que_da_el_estado_en_la_fila()
     {
-        // Decisión del 2026-11-17: una sola fila, con el estado menos favorable; el filtro por Empresa la encuentra por cualquiera.
+        // Una sola fila, con el estado que da el Centro (decisión del 2026-12-26); el filtro por Empresa la encuentra por cualquiera.
         var mediador = new MediadorDePrueba
         {
             Contratos = [Contrato(EmpresaId), Contrato(OtraEmpresaId)],
