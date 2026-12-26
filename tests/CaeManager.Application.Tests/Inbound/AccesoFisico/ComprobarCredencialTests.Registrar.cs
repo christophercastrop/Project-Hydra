@@ -164,6 +164,57 @@ public partial class ComprobarCredencialTests
     }
 
     [Theory]
+    [InlineData("sin nada", true)]
+    [InlineData("a medias", true)]
+    [InlineData("en regla", false)]
+    [InlineData("sin asignar", false)]
+    public async Task Dice_que_hay_otro_contrato_sin_completar_sin_decir_que_falta(string caso, bool esperado)
+    {
+        EnRegla();
+        var otro = ContratoAcceso.Crear(_cliente, _centro, _contrato.EmpresaContratistaId, new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        if (caso != "sin asignar")
+            _contratos.SembrarAsignacion(otro, _tenantContratista, _trabajador);
+        if (caso is "a medias" or "en regla")
+            Dar(_formacion, new DateOnly(2026, 6, 1), contrato: otro);
+        if (caso == "en regla")
+            Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, contrato: otro);
+
+        var (_, completa, porteria) = await Proyecciones();
+
+        foreach (var dto in new[] { porteria, completa })
+        {
+            dto.Resultado.Should().Be(ResultadoComprobacionCredencial.Autorizado);
+            dto.OtroContratoSinCompletar.Should().Be(esperado);
+            dto.RequisitosPendientes.Should().BeEmpty();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Quien_no_puede_entrar_no_recibe_el_aviso_de_otro_contrato(bool conNoAptoVigente)
+    {
+        if (conNoAptoVigente)
+            EnRegla();
+        else
+            Dar(_formacion, new DateOnly(2026, 6, 1));
+        var otro = ContratoAcceso.Crear(_cliente, _centro, _contrato.EmpresaContratistaId, new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        _contratos.SembrarAsignacion(otro, _tenantContratista, _trabajador);
+
+        if (conNoAptoVigente)
+            Dar(_aptitud, new DateOnly(2026, 11, 16), ConclusionAptitud.NoApto, contrato: otro);
+
+        var (_, completa, porteria) = await Proyecciones();
+
+        foreach (var dto in new[] { porteria, completa })
+            (dto.Resultado, dto.OtroContratoSinCompletar).Should().Be((ResultadoComprobacionCredencial.NoAutorizado, false));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Si_la_credencial_requiere_reemision_se_dice_aunque_el_estado_salga_de_otro_contrato_asignado(bool otroEnRegla)

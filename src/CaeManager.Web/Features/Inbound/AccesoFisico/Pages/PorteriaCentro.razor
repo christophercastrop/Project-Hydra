@@ -154,6 +154,10 @@
                         {
                             <p>@Textos["ReemitirCarne"]</p>
                         }
+                        @if (c.OtroContratoSinCompletar && PuedeEntrar(c.Resultado))
+                        {
+                            <p data-pieza="porteria-otro-contrato">@Textos["OtroContratoSinCompletar"]</p>
+                        }
                         @if (c.RequisitosPendientes.Count > 0)
                         {
                             <h3 class="porteria-pendientes-titulo">@Textos["PendientesTitulo"]</h3>

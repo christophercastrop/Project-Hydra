@@ -107,6 +107,12 @@ public record ComprobacionCredencialDto(
     public DateOnly? CaducidadQr { get; init; }
 
     /// <summary>
+    /// Puede entrar por un contrato y tiene otro en el Centro sin completar. No dice cuál ni qué falta: podría ser un requisito
+    /// que revela salud. Es informativo, no cambia el resultado.
+    /// </summary>
+    public bool OtroContratoSinCompletar { get; init; }
+
+    /// <summary>
     /// Hora de la entrada abierta que esta credencial puede cerrar en este Centro. Null: la portería no ofrece la salida, salvo con
     /// <see cref="SoloSalida"/>, que la ofrece sin esta hora. Null no significa que la persona no esté dentro: su entrada puede ser
     /// de otra credencial que esta no puede cerrar.
@@ -332,6 +338,7 @@ public class ComprobarCredencialQueryHandler(
             completa ? aptitud.Dto.ContratoAccesoId : null)
         {
             LimiteContractualDelPase = comprobada.LimiteContractualDelPase,
+            OtroContratoSinCompletar = comprobada.OtroContratoSinCompletar,
             CaducidadQr = fechaMaxima,
             DentroDesdeUtc = await EntradaQuePuedeCerrarAsync(comprobada, request.CentroId, cancellationToken)
         });

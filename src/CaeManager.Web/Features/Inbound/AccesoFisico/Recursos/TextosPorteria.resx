@@ -84,6 +84,9 @@
   <data name="ReemitirCarne" xml:space="preserve">
     <value>La credencial de acceso ya no permite entrar.</value>
   </data>
+  <data name="OtroContratoSinCompletar" xml:space="preserve">
+    <value>Autorizado por este contrato; tiene otro sin completar.</value>
+  </data>
   <data name="NoValidaDescripcion" xml:space="preserve">
     <value>Vuelve a leerla. Si se repite, consulta a coordinación.</value>
   </data>
