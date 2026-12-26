@@ -530,24 +530,32 @@ public partial class ClienteDetalle : CaeManager.Web.Components.PaginaInteractiv
 
     private Task CargarCabeceraAsync() => LeerCabeceraAsync(mostrarCarga: true);
 
+    /// <summary>
+    /// Sin <paramref name="mostrarCarga"/> es una relectura de fondo: si falla, se queda la cabecera que ya se veía. Cambiar la
+    /// ficha entera por el estado de error se llevaría por delante una nota a medio escribir.
+    /// </summary>
     private async Task LeerCabeceraAsync(bool mostrarCarga)
     {
         var carga = ++_cargaCabecera;
         var id = ClienteId;
         _cargando = mostrarCarga;
-        _error = false;
-        _noEncontrada = false;
+        if (mostrarCarga)
+        {
+            _error = false;
+            _noEncontrada = false;
+        }
 
         try
         {
             var detalle = await Mediator.Send(new ObtenerClientePorIdQuery(id), _cancelacion);
             if (carga != _cargaCabecera) return;
             _detalle = detalle;
+            _error = false;
             _noEncontrada = detalle is null;
         }
         catch (Exception)
         {
-            if (carga == _cargaCabecera)
+            if (carga == _cargaCabecera && mostrarCarga)
                 _error = true;
         }
         finally

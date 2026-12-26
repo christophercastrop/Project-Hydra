@@ -86,6 +86,7 @@ public partial class Cliente360PaginaTests : BunitContext
 
         /// <summary>Los bloqueos de acceso visibles (la consulta sin Centro): la página se queda con los de su Cliente empresarial.</summary>
         public List<DocumentacionBloqueantePendienteDto> Bloqueos { get; } = [];
+        public bool FallaDetalle { get; set; }
         public bool FallaLecturaBloqueos { get; set; }
         public bool FallanLosRecuentos { get; set; }
         public bool FallaLecturaGestorCae { get; set; }
@@ -114,7 +115,8 @@ public partial class Cliente360PaginaTests : BunitContext
         {
             EliminarClienteCommand => ResultadoBaja,
             RestaurarClienteCommand => LanzarAlRestaurar ? throw new InvalidOperationException("Fallo simulado") : ResultadoRestaurar,
-            ObtenerClientePorIdQuery q => Detalles.GetValueOrDefault(q.Id),
+            ObtenerClientePorIdQuery q => FallaDetalle
+                ? throw new InvalidOperationException("Fallo de cabecera") : Detalles.GetValueOrDefault(q.Id),
             ObtenerResumenClienteQuery q => Resumenes.GetValueOrDefault(q.ClienteId),
             // Documentación exigida: sin requisitos, la ficha no pinta contador (un fallo de lectura ahora avisa con un aviso).
             ObtenerDocumentacionExigidaDeClienteQuery => FallanLosRecuentos ? throw new InvalidOperationException("Fallo de recuento") : null,
@@ -1255,6 +1257,25 @@ public partial class Cliente360PaginaTests : BunitContext
         modal.Instance.Detalle.Version.Should().Be(actualizado.Version);
         modal.Instance.Visible.Should().BeTrue();
         modal.FindComponent<CaeManager.Web.Components.DesignSystem.CampoTextarea>().Instance.Valor.Should().Be("Borrador");
+    }
+
+    [Fact]
+    public async Task Si_falla_la_relectura_de_fondo_la_ficha_y_la_nota_en_edicion_siguen_a_la_vista()
+    {
+        var (id, mediador) = ClienteBase(notas: "Nota guardada");
+        Registrar(mediador);
+        var cut = Renderizar(id);
+        var servicio = Services.GetRequiredService<ContextWorkspaceService>();
+        await cut.FindAll("button").Last(b => b.TextContent.Trim() == "Editar →").ClickAsync(new MouseEventArgs());
+        await cut.Find("[role=dialog] textarea").InputAsync(new ChangeEventArgs { Value = "Borrador" });
+
+        mediador.FallaDetalle = true;
+        await cut.InvokeAsync(() => servicio.NotificarEntidadGuardada(EntidadWorkspace.Cliente, id));
+
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<ObtenerClientePorIdQuery>().Should().HaveCount(2));
+        cut.Find("h1").TextContent.Should().Contain("Refrielectric");
+        cut.FindComponent<CaeManager.Web.Features.Clientes.Components.ModalNotaCliente>()
+            .FindComponent<CaeManager.Web.Components.DesignSystem.CampoTextarea>().Instance.Valor.Should().Be("Borrador");
     }
 
     [Fact]
