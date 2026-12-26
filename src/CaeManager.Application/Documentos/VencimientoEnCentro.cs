@@ -39,4 +39,26 @@ public static class VencimientoEnCentro
         var enElCentro = CalculadoraEstadoDocumento.Calcular(VigenciaDocumento.VenceEl(fecha), hoy, umbralAmbarDias, umbralRojoDias);
         return estadoVigencia == EstadoVigenciaDocumento.SinConfirmar && enElCentro != EstadoDocumento.Vencido ? propio : enElCentro;
     }
+
+    /// <summary>
+    /// Lo que se enseña del Documento en un Centro: su estado y la fecha que lo explica. Mientras sigue sin confirmar no se enseña la
+    /// del Centro: diría cuándo vence de algo cuya vigencia nadie ha confirmado.
+    /// </summary>
+    public static (EstadoDocumento Estado, DateOnly? Fecha) Situacion(
+        EstadoVigenciaDocumento estadoVigencia, DateOnly? fechaVencimiento, DateOnly fechaEmision, bool esRenuncia, int? plazoMeses,
+        DateOnly hoy, int umbralAmbarDias, int umbralRojoDias)
+    {
+        var estado = Estado(estadoVigencia, fechaVencimiento, fechaEmision, esRenuncia, plazoMeses, hoy, umbralAmbarDias, umbralRojoDias);
+        return (estado, FechaQueSeEnsena(estado, estadoVigencia, fechaVencimiento, fechaEmision, esRenuncia, plazoMeses));
+    }
+
+    /// <summary>La fecha de <see cref="Situacion"/> para quien ya tiene el estado calculado.</summary>
+    public static DateOnly? FechaQueSeEnsena(
+        EstadoDocumento estado, EstadoVigenciaDocumento estadoVigencia, DateOnly? fechaVencimiento, DateOnly fechaEmision, bool esRenuncia,
+        int? plazoMeses) =>
+        estado == EstadoDocumento.SinConfirmar ? fechaVencimiento : Fecha(estadoVigencia, fechaVencimiento, fechaEmision, esRenuncia, plazoMeses);
+
+    /// <summary>El plazo que un Centro pone a un Tipo; <c>null</c> si no lo incluye, no le pone plazo o el Tipo está archivado.</summary>
+    public static int? PlazoMeses(TipoDocumentoCentro? filaDelCentro, bool tipoArchivado) =>
+        !tipoArchivado && filaDelCentro is { Incluido: true } ? filaDelCentro.PeriodicidadEspecialMeses : null;
 }

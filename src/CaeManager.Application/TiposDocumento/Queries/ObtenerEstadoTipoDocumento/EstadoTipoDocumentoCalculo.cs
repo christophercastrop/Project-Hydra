@@ -84,7 +84,7 @@ public static class EstadoTipoDocumentoCalculo
                     .ThenBy(p => p.CentroNombre, StringComparer.CurrentCultureIgnoreCase)
                     .ToList();
                 var centros = ordenados
-                    .Select(p => new EstadoEnCentroDto(p.CentroId, p.CentroNombre, p.ClienteEmpresarialId, p.Estado, p.EnToleranciaHasta))
+                    .Select(p => new EstadoEnCentroDto(p.CentroId, p.CentroNombre, p.ClienteEmpresarialId, p.Estado, p.EnToleranciaHasta, p.FechaVencimiento))
                     .ToList();
                 // La fecha va con el peor estado: cada Centro puede tener la suya.
                 var primero = ordenados[0];

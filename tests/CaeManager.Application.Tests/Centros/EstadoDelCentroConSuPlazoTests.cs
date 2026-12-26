@@ -1,3 +1,4 @@
+using CaeManager.Application.Asignaciones.Queries.ObtenerAsignacionesDocumentacionPorCentro;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Documentos;
@@ -6,6 +7,7 @@ using CaeManager.Application.Tests.Proyectos;
 using CaeManager.Application.Tests.Reportes;
 using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Application.Tests.Visitas;
+using CaeManager.Application.Trabajadores.Queries.ObtenerDocumentacionPorCentroDeTrabajador;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
@@ -198,6 +200,91 @@ public class EstadoDelCentroConSuPlazoTests
         norte.Cumplimiento.Should().Be(new FraccionCumplimiento(1, 1));
     }
 
+    /// <summary>El Centro, su lista de Trabajadores y la ficha del Trabajador dicen lo mismo del mismo documento.</summary>
+    [Theory]
+    [InlineData(-1, false, EstadoDocumento.Vencido, true)]
+    [InlineData(20, false, EstadoDocumento.Proximo, true)]
+    [InlineData(100, false, EstadoDocumento.Vigente, true)]
+    [InlineData(-1, true, EstadoDocumento.Vencido, true)]
+    [InlineData(100, true, EstadoDocumento.SinConfirmar, false)]
+    public async Task La_lista_de_Trabajadores_y_la_ficha_dicen_lo_mismo_que_el_Centro(
+        int diasHastaVencerAlli, bool sinConfirmar, EstadoDocumento estado, bool conFecha)
+    {
+        var emision = Hoy.AddDays(diasHastaVencerAlli).AddMonths(-Plazo);
+        DateOnly? propia = sinConfirmar ? null : Hoy.AddMonths(8);
+        Documento(Titular.Trabajador, Exigido(Titular.Trabajador), emision, propia is { } fecha ? VigenciaDocumento.VenceEl(fecha) : VigenciaDocumento.SinConfirmar);
+        DateOnly? alli = conFecha ? emision.AddMonths(Plazo) : null;
+
+        var (norte, sur) = await CalcularAsync();
+
+        var fila = await FilaAsync(_norte);
+        var ficha = await FichaAsync(_norte);
+        fila.Documentos.Select(d => (d.Estado, d.FechaVencimiento)).Should().Equal((estado, alli));
+        ficha.Documentos.Select(d => (d.Estado, d.FechaVencimiento)).Should().Equal((estado, alli));
+        (fila.PeorEstado, ficha.PeorEstado).Should().Be((estado, estado));
+        new[] { fila.Cumplimiento, ficha.Cumplimiento, ficha.CumplimientoEnElCentro }.Should().AllBeEquivalentTo(norte.Cumplimiento);
+        if (estado is EstadoDocumento.Vencido or EstadoDocumento.Proximo)
+            norte.Estado.Causas.Should().ContainSingle().Which.Should().Match<CausaEstadoCentro>(c => c.Estado == estado && c.FechaVencimiento == alli);
+
+        (await FilaAsync(_sur)).Documentos.Should().ContainSingle().Which.FechaVencimiento.Should().Be(propia, "control: sin plazo, la del documento");
+        (await FichaAsync(_sur)).Cumplimiento.Should().Be(sur.Cumplimiento);
+    }
+
+    [Fact]
+    public async Task La_tolerancia_del_Centro_se_cuenta_desde_la_fecha_que_vale_en_el()
+    {
+        var tipo = Exigido(Titular.Trabajador, tolerancia: 10);
+        var emision = Hoy.AddDays(-3).AddMonths(-Plazo);
+        Documento(Titular.Trabajador, tipo, emision, VigenciaDocumento.VenceEl(Hoy.AddMonths(8)));
+
+        var (norte, _) = await CalcularAsync();
+
+        var hasta = emision.AddMonths(Plazo).AddDays(10);
+        foreach (var documentos in new[] { (await FilaAsync(_norte)).Documentos, (await FichaAsync(_norte)).Documentos })
+            documentos.Select(d => (d.Estado, d.EnToleranciaHasta)).Should().Equal((EstadoDocumento.EnTolerancia, hasta));
+        (await FilaAsync(_norte)).Cumplimiento.Should().Be(norte.Cumplimiento).And.Be(new FraccionCumplimiento(0, 1));
+    }
+
+    [Fact]
+    public async Task Lo_que_vence_en_el_Centro_durante_la_Visita_se_marca_aunque_el_documento_dure_mas()
+    {
+        Documento(Titular.Trabajador, Exigido(Titular.Trabajador), Hoy.AddDays(60).AddMonths(-Plazo), VigenciaDocumento.VenceEl(Hoy.AddMonths(8)));
+
+        (await FilaAsync(_norte, finDeLaVisita: Hoy.AddDays(70))).Documentos.Should().ContainSingle().Which.CaducaEnVentanaVisita.Should().BeTrue();
+        (await FilaAsync(_sur, finDeLaVisita: Hoy.AddDays(70))).Documentos.Should().ContainSingle().Which.CaducaEnVentanaVisita.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_plazo_no_cuenta_en_la_lista_ni_en_la_ficha_si_no_cuenta_en_el_Centro(bool archivado)
+    {
+        var tipo = Exigido(Titular.Trabajador);
+        Documento(Titular.Trabajador, tipo, Hoy.AddMonths(-8), VigenciaDocumento.VenceEl(Hoy.AddMonths(4)));
+        // Archivado, o con una renovación: el plazo del Centro no pone Vencida la copia antigua.
+        if (archivado) tipo.Archivar(sustituto: null);
+        else Documento(Titular.Trabajador, tipo, Hoy.AddMonths(-1), VigenciaDocumento.VenceEl(Hoy.AddMonths(11)));
+
+        var (norte, _) = await CalcularAsync();
+
+        norte.Estado.Estado.Should().Be(EstadoCentro.Vigente);
+        var (fila, ficha) = (await FilaAsync(_norte), await FichaAsync(_norte));
+        (fila.PeorEstado, ficha.PeorEstado).Should().Be((EstadoDocumento.Vigente, EstadoDocumento.Vigente));
+        fila.Cumplimiento.Should().Be(norte.Cumplimiento).And.Be(ficha.Cumplimiento);
+    }
+
+    private async Task<TrabajadorAsignacionDocumentacionDto> FilaAsync(Centro centro, DateOnly? finDeLaVisita = null) =>
+        (await new ObtenerAsignacionesDocumentacionPorCentroQueryHandler(
+                _asignaciones, _trabajadores, _tipos, _documentos, _configuracion, _centros, new AlcanceDatosServiceFalso(), new SituacionDocumentosSinDatos())
+            .Handle(new ObtenerAsignacionesDocumentacionPorCentroQuery(centro.Id, finDeLaVisita), CancellationToken.None))
+        .Should().ContainSingle().Subject;
+
+    private async Task<CentroDocumentacionTrabajadorDto> FichaAsync(Centro centro) =>
+        (await new ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler(
+                _asignaciones, _centros, _empresas, _tipos, _documentos, _configuracion, _trabajadores, new AlcanceDatosServiceFalso(), new SituacionDocumentosSinDatos())
+            .Handle(new ObtenerDocumentacionPorCentroDeTrabajadorQuery(_trabajador.Id), CancellationToken.None))
+        .Single(c => c.CentroId == centro.Id);
+
     private async Task<((ResultadoEstadoCentro Estado, FraccionCumplimiento Cumplimiento) Norte, (ResultadoEstadoCentro Estado, FraccionCumplimiento Cumplimiento) Sur)> CalcularAsync()
     {
         var calculo = new CalculoEstadoCentroService(
@@ -216,13 +303,13 @@ public class EstadoDelCentroConSuPlazoTests
         return trabajador;
     }
 
-    private TipoDocumento Exigido(Titular titular, int plazo = Plazo)
+    private TipoDocumento Exigido(Titular titular, int plazo = Plazo, int? tolerancia = null)
     {
         var tipo = new TipoDocumento(
             "Requisito Demo", vigenciaMeses: 12, aplicaVencimientoAutomatico: false, orden: 1,
             titular == Titular.Trabajador ? AmbitoAplicacion.Trabajador : AmbitoAplicacion.Empresa, RequisitoDocumental.No);
         _tipos.ListaTiposDocumento.Add(tipo);
-        _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(tipo.Id, _norte.Id, incluido: true, periodicidadEspecialMeses: plazo));
+        _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(tipo.Id, _norte.Id, incluido: true, periodicidadEspecialMeses: plazo, toleranciaDias: tolerancia));
         _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(tipo.Id, _sur.Id, incluido: true));
         return tipo;
     }

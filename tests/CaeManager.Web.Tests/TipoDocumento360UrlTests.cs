@@ -140,7 +140,28 @@ public class TipoDocumento360UrlTests : BunitContext
     private static FilaTrabajadorTipoDocumentoDto Fila(string nombre, EstadoDocumento estado) =>
         new(Guid.NewGuid(), nombre, null, null, null, null, null, null, estado,
             CumplimientoDocumental.EsConforme(estado) ? 1 : 0,
-            [new EstadoEnCentroDto(CentroId, "Almacén Vigo", Guid.NewGuid(), estado, null)]);
+            [new EstadoEnCentroDto(CentroId, "Almacén Vigo", Guid.NewGuid(), estado, null, null)]);
+
+    /// <summary>La frase de cada Centro usa su fecha: la de la fila es la del peor y en otro Centro sería falsa.</summary>
+    [Fact]
+    public void Cada_Centro_dice_su_propia_fecha()
+    {
+        var (vencido, vigente) = (new DateOnly(2026, 1, 15), new DateOnly(2099, 3, 20));
+        var mediador = Montar();
+        mediador.Filas.Clear();
+        mediador.Filas.Add(new FilaTrabajadorTipoDocumentoDto(
+            Guid.NewGuid(), "Marta Dos Centros", null, null, null, Guid.NewGuid(), new DateOnly(2025, 1, 15), vencido, EstadoDocumento.Vencido, 1,
+            [
+                new EstadoEnCentroDto(CentroId, "Almacén Vigo", Guid.NewGuid(), EstadoDocumento.Vencido, null, vencido),
+                new EstadoEnCentroDto(Guid.NewGuid(), "Sede Sevilla", Guid.NewGuid(), EstadoDocumento.Vigente, null, vigente)
+            ]));
+        var cut = Renderizar();
+        foreach (var boton in cut.FindAll("[data-pieza=fila] button[aria-expanded=false], button[aria-expanded=false]")) boton.Click();
+
+        var frases = cut.FindAll(".tipo360-subfila").ToDictionary(f => f.QuerySelector("b")!.TextContent, f => f.QuerySelector("[data-pieza=fila-detalle]")!.TextContent);
+        frases["Almacén Vigo"].Should().Contain("15/01/2026");
+        frases["Sede Sevilla"].Should().Contain("20/03/2099").And.NotContain("15/01/2026");
+    }
 
     /// <summary>Cinco filas, una por grupo: Vencido, Pendiente, Por vencer (dos estados de código) y Vigente.</summary>
     private MediatorFalso Montar(string rol = Roles.GestorCae)
@@ -285,7 +306,7 @@ public class TipoDocumento360UrlTests : BunitContext
         var empresaB = Guid.NewGuid();
         var otroCentro = Guid.NewGuid();
         mediador.Filas[0] = mediador.Filas[0] with { EmpresaId = empresaA, EmpresaNombre = "Empresa A" };
-        mediador.Filas[1] = mediador.Filas[1] with { EmpresaId = empresaA, EmpresaNombre = "Empresa A", Centros = [new(otroCentro, "Centro Sur", Guid.NewGuid(), EstadoDocumento.Faltante, null)] };
+        mediador.Filas[1] = mediador.Filas[1] with { EmpresaId = empresaA, EmpresaNombre = "Empresa A", Centros = [new(otroCentro, "Centro Sur", Guid.NewGuid(), EstadoDocumento.Faltante, null, null)] };
         mediador.Filas[2] = mediador.Filas[2] with { EmpresaId = empresaB, EmpresaNombre = "Empresa B" };
         var cut = Renderizar();
         var contadores = cut.Find(".filtro-estados").TextContent;
@@ -333,7 +354,7 @@ public class TipoDocumento360UrlTests : BunitContext
         {
             EmpresaId = Guid.NewGuid(),
             EmpresaNombre = "Empresa fuera de página",
-            Centros = [new(Guid.NewGuid(), "Centro fuera de página", Guid.NewGuid(), EstadoDocumento.Vigente, null)]
+            Centros = [new(Guid.NewGuid(), "Centro fuera de página", Guid.NewGuid(), EstadoDocumento.Vigente, null, null)]
         });
         var cut = Renderizar();
         Nombres(cut).Should().HaveCount(20).And.NotContain("Fuera de página");

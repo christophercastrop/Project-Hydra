@@ -1322,7 +1322,7 @@ public class CalculoEstadoCentroService(
     /// <summary>El plazo propio de un Centro para un Tipo, si lo incluye y el Tipo no está archivado (<see cref="VencimientoEnCentro"/>).</summary>
     private static int? PlazoDelCentro(
         IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), TipoDocumentoCentro> filasPorPar, Guid tipoDocumentoId, bool archivado, Guid centroId) =>
-        !archivado && filasPorPar.TryGetValue((tipoDocumentoId, centroId), out var fila) && fila.Incluido ? fila.PeriodicidadEspecialMeses : null;
+        VencimientoEnCentro.PlazoMeses(filasPorPar.GetValueOrDefault((tipoDocumentoId, centroId)), archivado);
 
     /// <summary>El Cliente empresarial de cada Centro, que lleva cada par exigido; una sola lectura para las dos vías.</summary>
     private Task<Dictionary<Guid, Guid>> ClienteEmpresarialPorCentroAsync(List<Guid> centroIds, CancellationToken cancellationToken) =>

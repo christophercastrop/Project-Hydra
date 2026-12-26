@@ -105,8 +105,10 @@ public record FilaTrabajadorTipoDocumentoDto(
     IReadOnlyList<EstadoEnCentroDto> Centros);
 
 /// <param name="EnToleranciaHasta">Solo con <see cref="EstadoDocumento.EnTolerancia"/>: último día en que el documento vencido aún vale en ese Centro.</param>
+/// <param name="FechaVencimiento">Cuándo vence en ese Centro, que puede ser antes que en otro: es la fecha de su estado.</param>
 public record EstadoEnCentroDto(
-    Guid CentroId, string CentroNombre, Guid ClienteEmpresarialId, EstadoDocumento Estado, DateOnly? EnToleranciaHasta);
+    Guid CentroId, string CentroNombre, Guid ClienteEmpresarialId, EstadoDocumento Estado, DateOnly? EnToleranciaHasta,
+    DateOnly? FechaVencimiento);
 
 public class ObtenerEstadoTipoDocumentoQueryHandler(
     ITiposDocumentoQueryContext tiposDocumentoContext,
@@ -288,9 +290,9 @@ public class ObtenerEstadoTipoDocumentoQueryHandler(
                 tieneDocumento ? documento!.FechaEmision : null,
                 // La fecha con la que se calculó el estado del par: la que vale en este Centro.
                 tieneDocumento
-                    ? VencimientoEnCentro.Fecha(
-                        documento!.EstadoVigencia, documento.FechaVencimiento, documento.FechaEmision, documento.EsRenuncia,
-                        archivado ? null : condiciones.PeriodicidadEspecialMeses)
+                    ? VencimientoEnCentro.FechaQueSeEnsena(
+                        par.Estado, documento!.EstadoVigencia, documento.FechaVencimiento, documento.FechaEmision, documento.EsRenuncia,
+                        VencimientoEnCentro.PlazoMeses(filaCentro, archivado))
                     : null,
                 filaCentro is { Incluido: true, BloqueaAcceso: true }, condiciones.ToleranciaDias,
                 EsRenuncia: par.EsRenuncia));
