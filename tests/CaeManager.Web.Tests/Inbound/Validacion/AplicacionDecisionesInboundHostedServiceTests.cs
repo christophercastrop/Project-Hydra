@@ -6,7 +6,6 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
-using CaeManager.Infrastructure.Inbound.Caducidades;
 using CaeManager.Infrastructure.Inbound.Validacion;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Web.Services;
@@ -28,7 +27,7 @@ namespace CaeManager.Web.Tests.Inbound.Validacion;
 /// <summary>
 /// Qué decisiones toma el servicio, con qué usuario las envía y qué hace con las que no se aplican. El comando es un doble que
 /// anota cada envío; sus reglas las prueba <c>VeredictosInboundTests</c>, y la aplicación con PostgreSQL y RLS,
-/// <c>AplicacionDecisionesInboundBajoRuntimeTests</c>.
+/// <c>EvidenciasInboundBajoRuntimeTests</c>.
 /// </summary>
 public sealed class AplicacionDecisionesInboundHostedServiceTests : IAsyncLifetime
 {
@@ -176,11 +175,19 @@ public sealed class AplicacionDecisionesInboundHostedServiceTests : IAsyncLifeti
         {
             await _servicio.ProcesarAsync(default);
             _envios.Lista.Should().HaveCount(intento);
-            _reloj.Avanzar(CaducidadesInboundHostedService.EsperaTrasFallos(intento) - TimeSpan.FromSeconds(1));
+            _reloj.Avanzar(AplicacionDecisionesInboundHostedService.EsperaTrasIntentos(intento) - TimeSpan.FromSeconds(1));
             await _servicio.ProcesarAsync(default);
             _envios.Lista.Should().HaveCount(intento, "todavía espera");
             _reloj.Avanzar(TimeSpan.FromSeconds(1));
         }
+    }
+
+    [Fact]
+    public void La_espera_se_dobla_y_acaba_en_dos_intentos_al_dia()
+    {
+        new[] { 1, 2, 3, 8, 9, 50 }.Select(AplicacionDecisionesInboundHostedService.EsperaTrasIntentos).Should().Equal(
+            TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(20), TimeSpan.FromMinutes(640),
+            TimeSpan.FromHours(12), TimeSpan.FromHours(12));
     }
 
     [Fact]
@@ -220,8 +227,13 @@ public sealed class AplicacionDecisionesInboundHostedServiceTests : IAsyncLifeti
         var correo = $"{Guid.NewGuid():N}@decision.local";
         var cuenta = new ApplicationUser
         {
-            Id = Guid.NewGuid(), UserName = correo, NormalizedUserName = correo.ToUpperInvariant(), Email = correo,
-            NormalizedEmail = correo.ToUpperInvariant(), SecurityStamp = Guid.NewGuid().ToString(), TenantId = tenant,
+            Id = Guid.NewGuid(),
+            UserName = correo,
+            NormalizedUserName = correo.ToUpperInvariant(),
+            Email = correo,
+            NormalizedEmail = correo.ToUpperInvariant(),
+            SecurityStamp = Guid.NewGuid().ToString(),
+            TenantId = tenant,
         };
         preparar?.Invoke(cuenta);
         using var ambito = _servicios.CreateScope();

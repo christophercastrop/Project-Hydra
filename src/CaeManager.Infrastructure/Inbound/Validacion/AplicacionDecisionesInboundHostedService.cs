@@ -6,7 +6,6 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Infrastructure.Coordinacion;
 using CaeManager.Infrastructure.Identity;
-using CaeManager.Infrastructure.Inbound.Caducidades;
 using CaeManager.Infrastructure.Persistence;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -35,7 +34,7 @@ namespace CaeManager.Infrastructure.Inbound.Validacion;
 ///
 /// <para>
 /// <b>Lo que no se puede aplicar.</b> Si sigue en ventana, esa decisión espera
-/// (<see cref="CaducidadesInboundHostedService.EsperaTrasFallos"/>) y deja su plaza a las demás. La espera es memoria de este
+/// (<see cref="EsperaTrasIntentos"/>) y deja su plaza a las demás. La espera es memoria de este
 /// proceso: si se reinicia, se vuelve a probar. Aplicarla a la vez que una pantalla no deja dos evidencias: lo impiden el
 /// bloqueo de fila y el disparador de la base, no la elección de líder.
 /// </para>
@@ -61,6 +60,11 @@ public sealed class AplicacionDecisionesInboundHostedService(
 
     /// <summary>Tope por Tenant y ciclo, para que uno no retrase a los demás.</summary>
     public const int MaximoPorTenant = 25;
+
+    private static readonly TimeSpan EsperaTrasPrimerIntento = TimeSpan.FromMinutes(5);
+
+    /// <summary>Cada intento lee el original y deja su acceso registrado en el Tenant de la Empresa contratista: como mucho, dos al día.</summary>
+    public static readonly TimeSpan EsperaMaxima = TimeSpan.FromHours(12);
 
     private readonly Dictionary<Guid, (int Intentos, DateTimeOffset NoAntesDe)> _enEspera = [];
 
@@ -97,6 +101,13 @@ public sealed class AplicacionDecisionesInboundHostedService(
         }
     }
 
+    /// <summary>Cuánto espera una decisión tras <paramref name="intentos"/> sin aplicarse: 5, 10, 20… minutos, como mucho <see cref="EsperaMaxima"/>.</summary>
+    public static TimeSpan EsperaTrasIntentos(int intentos)
+    {
+        var espera = EsperaTrasPrimerIntento * Math.Pow(2, Math.Clamp(intentos - 1, 0, 10));
+        return espera < EsperaMaxima ? espera : EsperaMaxima;
+    }
+
     private bool Encendido() =>
         AplicacionDecisionesEnServidor.EstaHabilitada(configuracion[AplicacionDecisionesEnServidor.Clave])
         && new DisponibilidadColaInicioInbound(() => configuracion[DisponibilidadColaInicioInbound.Clave]).Habilitada;
@@ -128,8 +139,8 @@ public sealed class AplicacionDecisionesInboundHostedService(
             using var tenant = AmbitoTenantExplicito.Establecer(tenantId);
             try
             {
-                foreach (var (decisionId, autorId) in await PendientesAsync(tenantId, stoppingToken))
-                    await AplicarAsync(tenantId, decisionId, autorId, stoppingToken);
+                foreach (var pendiente in await PendientesAsync(tenantId, stoppingToken))
+                    await AplicarAsync(tenantId, pendiente, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -157,12 +168,13 @@ public sealed class AplicacionDecisionesInboundHostedService(
                 && db.Users.Any(u => u.Id == v.RegistradoPorUsuarioId && u.TenantId == tenantId))
             .OrderBy(v => v.EfectivoDesdeUtc).ThenBy(v => v.Id)
             .Take(MaximoPorTenant)
-            .Select(v => new Pendiente(v.Id, v.RegistradoPorUsuarioId))
+            .Select(v => new Pendiente(v.Id, v.RegistradoPorUsuarioId, v.EfectivoDesdeUtc))
             .ToListAsync(ct);
     }
 
-    private async Task AplicarAsync(Guid tenantId, Guid decisionId, Guid autorId, CancellationToken ct)
+    private async Task AplicarAsync(Guid tenantId, Pendiente pendiente, CancellationToken ct)
     {
+        var (decisionId, autorId, vencidaDesdeUtc) = pendiente;
         try
         {
             await using var ambito = ambitoFactory.CreateAsyncScope();
@@ -196,13 +208,13 @@ public sealed class AplicacionDecisionesInboundHostedService(
         void Aplazar(string motivo)
         {
             var intentos = _enEspera.GetValueOrDefault(decisionId).Intentos + 1;
-            var espera = CaducidadesInboundHostedService.EsperaTrasFallos(intentos);
+            var espera = EsperaTrasIntentos(intentos);
             _enEspera[decisionId] = (intentos, reloj.GetUtcNow() + espera);
             logger.LogWarning(
-                "La decisión de Inbound {DecisionId} del Tenant propietario {TenantId} no se aplicó en el intento {Intento}; se vuelve a probar en {Minutos} minutos si sigue pendiente. {Motivo}",
-                decisionId, tenantId, intentos, espera.TotalMinutes, motivo);
+                "La decisión de Inbound {DecisionId} del Tenant propietario {TenantId} no se aplicó en el intento {Intento}: espera desde {VencidaDesdeUtc:O} y se vuelve a probar en {Minutos} minutos si sigue pendiente. {Motivo}",
+                decisionId, tenantId, intentos, vencidaDesdeUtc, espera.TotalMinutes, motivo);
         }
     }
 
-    private sealed record Pendiente(Guid DecisionId, Guid AutorId);
+    private sealed record Pendiente(Guid DecisionId, Guid AutorId, DateTime VencidaDesdeUtc);
 }
