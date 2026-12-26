@@ -204,7 +204,7 @@
                                     </EstadoVacio>
                                 </Tarjeta>
                             }
-                            else if (_documentacion is { Trabajadores.Count: 0 })
+                            else if (_documentacion is { Trabajadores.Count: 0, TrabajadoresNoEncontrados: 0 })
                             {
                                 <Tarjeta>
                                     <EstadoVacio Titulo="@Textos["VacioTrabajadoresTitulo"]" Descripcion="@Textos["VacioTrabajadoresDescripcion"]">
@@ -242,7 +242,7 @@
 
                                 <ListaRelaciones EnTarjeta="true" Etiqueta="@Textos["SubtituloComprobacionPrevia"]">
                                     <Encabezado>
-                                        @ResumenComprobacion(documentacion) @Textos["Visita360SoloLoExigido", _detalle!.CentroNombre]
+                                        @ResumenComprobacion(documentacion) @Visitas.AvisoEliminados(documentacion, Textos) @Textos["Visita360SoloLoExigido", _detalle!.CentroNombre]
                                         @if (HayFiltrosActivos)
                                         {
                                             <text> @Textos["Visita360Mostrando", visibles, total]</text>
