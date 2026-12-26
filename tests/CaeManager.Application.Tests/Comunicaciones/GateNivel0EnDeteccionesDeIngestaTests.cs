@@ -476,7 +476,8 @@ public class GateNivel0EnDeteccionesDeIngestaTests
 
     private sealed class DeteccionRelevanciaQueLanzaSiSeInvoca : IDeteccionRelevanciaCaeService
     {
-        public Task<Result<DeteccionRelevanciaCaeDto>> DetectarAsync(string cuerpoConversacion, CancellationToken cancellationToken = default) =>
+        public Task<Result<DeteccionRelevanciaCaeDto>> DetectarAsync(
+            IReadOnlyList<MensajeParaRelevanciaCae> mensajes, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("Sin instrucción de tratamiento vigente no puede salir nada hacia el proveedor de IA.");
     }
 
@@ -484,7 +485,8 @@ public class GateNivel0EnDeteccionesDeIngestaTests
     {
         public int Llamadas { get; private set; }
 
-        public Task<Result<DeteccionRelevanciaCaeDto>> DetectarAsync(string cuerpoConversacion, CancellationToken cancellationToken = default)
+        public Task<Result<DeteccionRelevanciaCaeDto>> DetectarAsync(
+            IReadOnlyList<MensajeParaRelevanciaCae> mensajes, CancellationToken cancellationToken = default)
         {
             Llamadas++;
             return Task.FromResult(Result.Exito(new DeteccionRelevanciaCaeDto(false, "Solo negociación comercial.", 80)));

@@ -24,12 +24,16 @@ public class AnthropicDeteccionRelevanciaCaeService(
     ILogger<AnthropicDeteccionRelevanciaCaeService> logger,
     TimeProvider? reloj = null) : IDeteccionRelevanciaCaeService
 {
+    // Tope defensivo, mismo criterio que el resto de servicios de detección de este módulo: un hilo con mucho histórico
+    // no necesita enviarse entero para clasificar relevancia CAE.
+    private const int LongitudMaximaTranscripcion = 12000;
+
     private const string SystemPrompt =
         """
         Eres un sistema de clasificación de texto, no un asistente conversacional.
 
         Se te proporciona la transcripción de una conversación por correo entre una consultora de
-        Prevención de Riesgos Laborales (España) y un cliente, ordenada cronológicamente.
+        Prevención de Riesgos Laborales (España) y un cliente.
 
         Tu única tarea es determinar si la conversación YA contiene alguna gestión CAE (Coordinación
         de Actividades Empresariales) real y concreta que un gestor deba atender — por ejemplo,
@@ -45,7 +49,8 @@ public class AnthropicDeteccionRelevanciaCaeService(
         de identidad, CIF, correos electrónicos y teléfonos están sustituidos por marcadores como
         [DOC_1] o [TEL_1]: nunca intentes deducir su valor real.
 
-        El cuerpo puede contener etiquetas HTML — ignóralas, interpreta solo el contenido visible.
+        Los mensajes llegan en texto plano, del más reciente al más antiguo. De los más largos
+        solo se incluye el principio y de un hilo extenso pueden faltar los más antiguos.
 
         Devuelve exclusivamente un objeto JSON, sin texto adicional, sin explicaciones, sin bloques
         de código markdown, con este formato exacto:
@@ -64,7 +69,7 @@ public class AnthropicDeteccionRelevanciaCaeService(
         """;
 
     public async Task<Result<DeteccionRelevanciaCaeDto>> DetectarAsync(
-        string cuerpoConversacion, CancellationToken cancellationToken = default)
+        IReadOnlyList<MensajeParaRelevanciaCae> mensajes, CancellationToken cancellationToken = default)
     {
         var config = opciones.Value;
 
@@ -74,7 +79,14 @@ public class AnthropicDeteccionRelevanciaCaeService(
                 "DeteccionRelevanciaCae.NoConfigurado", "La detección automática de relevancia CAE no está disponible ahora mismo."));
         }
 
-        var correo = PromptCorreoEntrante.Preparar(cuerpoConversacion, []);
+        var correo = TextoDeClasificacionCorreo.PrepararAcotado(
+            mensajes.Select(m => (m.Encabezado, m.CuerpoHtml)).ToList(), LongitudMaximaTranscripcion);
+        if (correo is null)
+        {
+            return Result.Fallo<DeteccionRelevanciaCaeDto>(Error.Crear(
+                "DeteccionRelevanciaCae.SinTextoAnalizable", "No pudimos analizar la conversación automáticamente."));
+        }
+
         var solicitud = new SolicitudAnthropic(
             config.Para(RutasAnthropic.RelevanciaCae).Modelo,
             config.MaxTokensRespuesta,

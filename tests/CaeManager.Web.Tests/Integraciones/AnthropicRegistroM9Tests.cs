@@ -150,7 +150,7 @@ public class AnthropicRegistroM9Tests
             nameof(AnthropicDeteccionIntencionCaeService) => await CapturarAsync<AnthropicDeteccionIntencionCaeService>(r =>
                 Fallo(new AnthropicDeteccionIntencionCaeService(http, opciones, r).DetectarAsync("Conversación de prueba"))),
             nameof(AnthropicDeteccionRelevanciaCaeService) => await CapturarAsync<AnthropicDeteccionRelevanciaCaeService>(r =>
-                Fallo(new AnthropicDeteccionRelevanciaCaeService(http, opciones, r).DetectarAsync("Conversación de prueba"))),
+                Fallo(new AnthropicDeteccionRelevanciaCaeService(http, opciones, r).DetectarAsync([new(string.Empty, "Conversación de prueba")]))),
             nameof(AnthropicDeteccionVisitaCorreoService) => await CapturarAsync<AnthropicDeteccionVisitaCorreoService>(r =>
                 Fallo(new AnthropicDeteccionVisitaCorreoService(http, opciones, r).DetectarAsync("Correo de prueba", [], new DateOnly(2026, 12, 7)))),
             nameof(AnthropicDocumentAIProvider) => await CapturarAsync<AnthropicDocumentAIProvider>(r =>
