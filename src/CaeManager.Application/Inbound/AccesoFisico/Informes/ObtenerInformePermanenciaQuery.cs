@@ -58,7 +58,7 @@ public sealed record ProcedenciaPermanenciaDto(IReadOnlyList<string?> EmpresasCo
 {
     /// <summary>
     /// Las tres últimas cifras del documento de identidad, solo si otra fila coincide en nombre, Empresas contratistas y Centros
-    /// (decisión de Chris del 2026-12-26). Nulo en las demás y si la credencial no guarda un documento del que sacarlas.
+    /// tal como se leen (decisión de Chris del 2026-12-26): dos Empresas contratistas que no se pueden nombrar cuentan como iguales. Nulo en las demás y si la credencial no guarda un documento del que sacarlas.
     /// </summary>
     public string? UltimasCifrasDocumento { get; init; }
 }

@@ -236,6 +236,25 @@ public class ObtenerInformePermanenciaQueryTests
             "el documento de los demás no se lee");
     }
 
+    [Fact]
+    public async Task Dos_Empresas_contratistas_que_se_llaman_igual_no_distinguen_y_sin_documento_no_hay_cifras()
+    {
+        var tocaya = new Empresa("Montajes Moncayo S.L.", "B10380236");
+        _empresas.ListaEmpresas.Add(tocaya);
+        var contratoTocaya = ContratoAcceso.Crear(_clienteA.Id, _centroA.Id, tocaya.Id, Lunes.AddDays(-30), null, null);
+        _contratos.ListaContratos.Add(contratoTocaya);
+        var ana = Ingreso(_contratoA, _ana, A(Lunes, 8), A(Lunes, 10));
+        Ingreso(contratoTocaya, Guid.NewGuid(), A(Lunes, 8), A(Lunes, 16));
+        var bitacora = new BitacoraAccesoQueryContextFalso(_registros, new() { [ana.CredencialId] = "12345678Z" });
+
+        var informe = await new ObtenerInformePermanenciaQueryHandler(bitacora, _contratos, _centros, _empresas,
+            new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso())
+            .Handle(new(Lunes, Domingo), CancellationToken.None);
+
+        informe.PorTrabajador.Select(t => t.Procedencia!.UltimasCifrasDocumento).Should().BeEquivalentTo(["678", null]);
+        bitacora.DocumentosPedidos.Should().HaveCount(2);
+    }
+
     [Theory]
     [InlineData("12345678Z", "678")]
     [InlineData(" x-1234567-l ", "567")]
