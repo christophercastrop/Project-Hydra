@@ -15,6 +15,14 @@ public sealed record DestinatariosExtraDeReclamacion(IReadOnlyList<string> Adici
     /// <summary>Máximo de direcciones manuales por lista y envío: el cajón es para añadir a alguien, no para importar una agenda.</summary>
     public const int MaximoPorLista = 10;
 
+    /// <summary>
+    /// El registro guarda a todos los destinatarios en una sola columna de longitud acotada. Se comprueba ANTES de enviar, porque un
+    /// destinatario que no cabe haría fallar el guardado cuando el correo ya ha salido.
+    /// </summary>
+    public static readonly Error NoCabenEnElRegistro = Error.Crear(
+        "Reclamacion.DemasiadosDestinatarios",
+        "Hay demasiados destinatarios para registrar el envío. Desmarca algún contacto de la agenda o quita alguno de los que has añadido a mano.");
+
     // Marcador neutro (no un texto localizado): se persiste en el registro y se lee en cualquier idioma de la interfaz.
     private const string SufijoCopia = " (CC)";
 
@@ -42,13 +50,11 @@ public sealed record DestinatariosExtraDeReclamacion(IReadOnlyList<string> Adici
 
         var extra = new DestinatariosExtraDeReclamacion(adicionalesResueltos.Valor, copiaResuelta.Valor);
 
-        // El registro guarda a todos en una sola columna de longitud acotada: se comprueba ANTES de enviar, porque un destinatario que no
-        // cabe haría fallar el guardado cuando el correo ya ha salido.
+        // Solo con añadidos a mano. Los contactos de la agenda por sí solos no fallan aquí, porque este método también prepara la vista
+        // previa, que es donde se desmarcan: el tope de todo envío lo comprueba RegistroEnvioReclamacionService antes de mandar nada.
         if (!CabeEnElRegistro([.. correosDeAgenda, .. extra.Adicionales], extra.EnCopia))
         {
-            return Result.Fallo<DestinatariosExtraDeReclamacion>(Error.Crear(
-                "Reclamacion.DemasiadosDestinatarios",
-                "Hay demasiados destinatarios para registrar el envío. Desmarca algún contacto de la agenda o quita alguno de los que has añadido a mano."));
+            return Result.Fallo<DestinatariosExtraDeReclamacion>(NoCabenEnElRegistro);
         }
 
         return Result.Exito(extra);
