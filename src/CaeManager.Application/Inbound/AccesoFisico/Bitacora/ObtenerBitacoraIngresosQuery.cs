@@ -83,6 +83,7 @@ public sealed record IngresoBitacoraDto
     /// <summary>Identidad del Trabajador (Tenant TEC y Trabajador de origen) para agrupar sin fiarse del nombre; no sale de Application (minimización).</summary>
     internal Guid TenantOrigenId { get; init; }
     internal Guid TrabajadorOrigenId { get; init; }
+    internal Guid CredencialId { get; init; }
     public Guid EmpresaContratistaId { get; init; }
     public string? EmpresaContratista { get; init; }
     public Guid CentroId { get; init; }
@@ -287,6 +288,7 @@ public class ObtenerBitacoraIngresosQueryHandler(
             Trabajador = e.SujetoNombre,
             TenantOrigenId = e.TenantOrigenId,
             TrabajadorOrigenId = e.TrabajadorOrigenId,
+            CredencialId = e.CredencialId,
             EmpresaContratistaId = e.EmpresaContratistaId,
             EmpresaContratista = empresas.Where(x => x.Id == e.EmpresaContratistaId).Select(x => x.RazonSocial).FirstOrDefault(),
             CentroId = e.CentroId,
