@@ -214,7 +214,7 @@ public sealed class BuscarTrabajadoresConAccesoQueryHandler(
         foreach (var centro in centros)
         {
             var evaluacion = EvaluadorAptitudInbound.EvaluarDia(
-                centro.Contratos, dia, centro.Exigencias, centro.Evidencias, centro.AsignadosDeAptitud!, centro.NoAptosDelCentro,
+                centro.Contratos, dia, centro.Exigencias, centro.Evidencias, centro.AsignadosDeAptitud!, centro.ConclusionesDelCentro,
                 reemisiones, null, cancellationToken);
             foreach (var trabajador in evaluacion.Trabajadores)
                 porPareja[(trabajador.Dto.TrabajadorId, centro.CentroId)] = Citar(centro.CentroId, trabajador, evaluacion, puedeValidar);

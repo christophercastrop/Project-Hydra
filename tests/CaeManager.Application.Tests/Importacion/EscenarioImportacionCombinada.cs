@@ -64,8 +64,9 @@ internal sealed class EscenarioImportacionCombinada
         IReadOnlyList<ClienteImportadoDto>? clientes = null,
         IReadOnlyList<EmpresaCombinadaImportadaDto>? empresas = null,
         IReadOnlyList<CentroImportadoDto>? centros = null,
-        IReadOnlyList<TrabajadorImportadoDto>? trabajadores = null) =>
-        new(operacionId ?? Guid.NewGuid(), clientes ?? [], empresas ?? [], centros ?? [], trabajadores ?? [], [], []);
+        IReadOnlyList<TrabajadorImportadoDto>? trabajadores = null,
+        IReadOnlyList<ClienteOmitidoDto>? clientesOmitidos = null) =>
+        new(operacionId ?? Guid.NewGuid(), clientes ?? [], empresas ?? [], centros ?? [], trabajadores ?? [], [], [], clientesOmitidos);
 
     /// <summary>Repositorio de Empresas que, si se le pide, falla al agregar: un fallo a mitad de construir el plan.</summary>
     internal sealed class EmpresaRepositorioConFallo : ClientesFalsos.EmpresaRepositorioFalso, CaeManager.Domain.Empresas.IEmpresaRepository

@@ -28,7 +28,15 @@ public static class AsignacionesReclamables
         CancellationToken cancellationToken) =>
         De(asignaciones, centros,
             await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken),
-            await alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken));
+            await ClientesEmpresarialesVisiblesAsync(alcanceDatos, cancellationToken));
+
+    /// <summary>
+    /// Los Clientes empresariales que dan pie a reclamar a quien mira; <c>null</c>, sin restricción. También acotan los plazos de Centro
+    /// de una reclamación (<see cref="IPendientesDeReclamacionService.LeerAdelantosAsync"/>).
+    /// </summary>
+    internal static Task<IReadOnlyList<Guid>?> ClientesEmpresarialesVisiblesAsync(
+        IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken) =>
+        alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken);
 
     private static IQueryable<Asignacion> De(
         IQueryable<Asignacion> asignaciones,

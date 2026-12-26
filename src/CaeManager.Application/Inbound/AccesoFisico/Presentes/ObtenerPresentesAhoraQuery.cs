@@ -15,8 +15,8 @@ namespace CaeManager.Application.Inbound.AccesoFisico.Presentes;
 /// <summary>
 /// Un Trabajador presente ahora en el Centro (AF-10). Solo el nombre de la instantánea del registro, su Empresa contratista y
 /// cuándo entró: ni documento, ni Id del Trabajador, ni quién registró (minimización, como la bitácora). El DNI parcial que
-/// pide D-3 queda fuera: <c>RegistroAcceso</c> no guarda el documento y leerlo de la credencial exige un contexto de lectura que
-/// no existe.
+/// pide D-3 queda fuera: <c>RegistroAcceso</c> no guarda el documento, y el de la credencial se lee hoy solo para el informe de
+/// permanencia (<see cref="IBitacoraAccesoQueryContext.DocumentosDeCredencial"/>).
 /// </summary>
 public sealed record PresenteAhoraDto(string Trabajador, Guid EmpresaContratistaId, string? EmpresaContratista, DateTime EntradaUtc)
 {

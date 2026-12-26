@@ -36,14 +36,27 @@
             <span class="indicador-sistema" aria-hidden="true"></span>
             <h2 id="lectura-ia-niveles-titulo">Esta pantalla no decide sola: es el último de tres niveles y solo puede restringir</h2>
         </div>
+        @{ var nivelesCargados = !_cargando && !_errorCarga && !_noEncontrada; }
         <div class="lectura-ia-niveles-lista">
             <div class="lectura-ia-nivel">
-                <div class="lectura-ia-nivel-cabecera"><strong>Nivel 0 · Tratamiento con IA</strong><Badge Tono="@(_tratamientoIa.InstruccionVigente ? TonoBadge.Exito : TonoBadge.Peligro)">@(_tratamientoIa.InstruccionVigente ? "Instrucción vigente" : "Sin instrucción vigente")</Badge></div>
+                <div class="lectura-ia-nivel-cabecera">
+                    <strong>Nivel 0 · Tratamiento con IA</strong>
+                    @if (nivelesCargados)
+                    {
+                        <Badge Tono="@(_tratamientoIa.InstruccionVigente ? TonoBadge.Exito : TonoBadge.Peligro)">@(_tratamientoIa.InstruccionVigente ? "Instrucción vigente" : "Sin instrucción vigente")</Badge>
+                    }
+                </div>
                 <span>Instrucción documentada de la organización propietaria de los datos para el tratamiento con IA.</span>
                 <span>Sin una instrucción vigente no se lee ningún documento.</span>
             </div>
             <div class="lectura-ia-nivel">
-                <div class="lectura-ia-nivel-cabecera"><strong>Nivel 1 · Configuración general</strong><Badge Tono="TonoBadge.Neutro">@ResumenNivelUno</Badge></div>
+                <div class="lectura-ia-nivel-cabecera">
+                    <strong>Nivel 1 · Configuración general</strong>
+                    @if (nivelesCargados)
+                    {
+                        <Badge Tono="TonoBadge.Neutro">@ResumenNivelUno</Badge>
+                    }
+                </div>
                 <span>Por tipo de documento, para todos los Clientes.</span>
                 <span>Lo que se desactiva aquí no se puede reactivar abajo.</span>
             </div>

@@ -705,6 +705,30 @@ public class PestanaReclamarEmpresaTests : BunitContext
     }
 
     [Fact]
+    public void Un_sin_confirmar_con_plazo_de_un_Centro_se_lista_cuenta_como_pendiente_y_llega_al_cajon()
+    {
+        var plazoDelCentro = new DocumentoReclamableDto(
+            Guid.NewGuid(), Jordi, "Jordi Ferrer Vidal", Guid.NewGuid(), "Formación en altura", Vence, EstadoDocumento.SinConfirmar);
+        var lote = new LoteReclamacionAgrupadoDto(
+            EmpresaId, "Obras y Estructuras del Ebro S.L.", AmbitoAplicacion.Trabajador, null, [plazoDelCentro], null,
+            [new DestinatarioAgendaDto(Guid.NewGuid(), "Montse Puig Casals", "montse.puig@ebro.example", [])], null,
+            new DestinoEmpresaEmpleadoraDto(Cataluna, "Cataluña"));
+        var escenario = new Escenario();
+        escenario.Preventiva = _ => Task.FromResult(escenario.Dto([lote]));
+        var (cut, _) = Renderizar(escenario);
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Delegación Cataluña"));
+
+        Desplegar(cut);
+        Texto(cut.FindAll(".reclamar-empresa-fila").Should().ContainSingle().Subject).Should()
+            .Contain("Formación en altura").And.Contain("Sin confirmar");
+        cut.FindAll("button").Select(Texto).Should().Contain(t => t.StartsWith("Pendiente") && t.EndsWith("1"));
+
+        Boton(cut, "Reclamar lo visible (1)").Click();
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Reclamar en lote"));
+        cut.Markup[cut.Markup.IndexOf("Reclamar en lote", StringComparison.Ordinal)..].Should().Contain("Formación en altura");
+    }
+
+    [Fact]
     public void Reclamar_lo_visible_no_lleva_al_cajon_los_documentos_vigentes()
     {
         var empresa = new LoteReclamacionAgrupadoDto(
