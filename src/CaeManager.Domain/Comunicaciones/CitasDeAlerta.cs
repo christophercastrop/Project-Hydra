@@ -20,17 +20,18 @@ internal sealed partial class CitasDeAlerta
 
     public CitasDeAlerta(string html, IReadOnlyList<string>? mensajesResueltos)
     {
+        html = SinSaltosDePresentacion(html);
         if (mensajesResueltos is not { Count: > 0 } || Reenvio().IsMatch(TextoPlano(html)))
         {
             Texto = TextoPlano(html);
             return;
         }
 
-        var resueltos = mensajesResueltos.Select(m => $" {Compactar(TextoPlano(m).Split('\n'))} ").ToList();
+        var resueltos = mensajesResueltos.Select(m => $" {Compactar(TextoPlano(SinSaltosDePresentacion(m)).Split('\n'))} ").ToList();
         var conCitasExplicitas = CitaExplicita().IsMatch(html);
         var resultado = new StringBuilder(html.Length);
-        var citas = new Stack<bool>();
-        var marcadas = 0;
+        var bloques = new Stack<bool>();
+        var citas = 0;
         var divs = new Stack<bool>();
         var historial = false;
         var comparadas = 0;
@@ -43,15 +44,14 @@ internal sealed partial class CitasDeAlerta
             var cierre = etiqueta.Value.StartsWith("</", StringComparison.Ordinal);
             if (etiqueta.Groups[1].Value.Equals("blockquote", StringComparison.OrdinalIgnoreCase))
             {
+                // Una sangría sin marca no abre ni cierra una cita: su texto se compara junto al que la rodea.
+                if (!cierre) bloques.Push(CitaMarcada().IsMatch(etiqueta.Value));
+                var marcada = cierre ? bloques.TryPop(out var eraMarcada) && eraMarcada : bloques.Peek();
+                if (!marcada) continue;
                 CerrarTramo(0);
                 // Lo que siga a una cita marcada puede ser una respuesta escrita debajo.
                 historial = false;
-                if (!cierre)
-                {
-                    citas.Push(CitaMarcada().IsMatch(etiqueta.Value));
-                    if (citas.Peek()) marcadas++;
-                }
-                else if (citas.TryPop(out var eraMarcada) && eraMarcada) marcadas--;
+                citas += cierre ? -1 : 1;
             }
             else if (!cierre)
                 divs.Push(etiqueta.Value.Contains(CabeceraOutlook, StringComparison.OrdinalIgnoreCase));
@@ -89,7 +89,7 @@ internal sealed partial class CitasDeAlerta
                     var marcas = Marcas().Match(contenido).Value.Count(c => c == '>');
                     if (marcas > 0) historial = false;
                     // El nivel separa cada correo citado del que lo contiene. Cero: texto nuevo.
-                    var nivel = marcadas > 0 ? citas.Count + marcas : marcas > 0 ? marcas : historial ? 1 : 0;
+                    var nivel = citas > 0 ? citas + marcas : marcas > 0 ? marcas : historial ? 1 : 0;
                     if (nivel != tramo.Nivel) CerrarTramo(nivel);
                 }
                 resultado.Append(linea).Append('\n');
@@ -136,6 +136,10 @@ internal sealed partial class CitasDeAlerta
     private static string TextoPlano(string html) =>
         WebUtility.HtmlDecode(Etiqueta().Replace(html, m => Salto().IsMatch(m.Value) ? "\n" : " ")).ReplaceLineEndings("\n");
 
+    // En HTML, un salto del código no se ve: sin quitarlo, el «>» que lo siga parecería el principio de una línea citada.
+    private static string SinSaltosDePresentacion(string cuerpo) =>
+        EtiquetaHtml().IsMatch(cuerpo) ? cuerpo.ReplaceLineEndings(" ") : cuerpo;
+
     // Sin las marcas «>» y con los espacios y saltos unificados: el mismo texto coincide aunque el cliente de correo lo recoloque.
     private static string Compactar(IEnumerable<string> lineas) =>
         Espacios().Replace(string.Join(' ', lineas.Select(l => Marcas().Replace(l.Trim(), string.Empty, 1))), " ").Trim();
@@ -145,6 +149,10 @@ internal sealed partial class CitasDeAlerta
 
     [GeneratedRegex(@"^</?(?:p|div|br|li|tr|hr|blockquote)\b", RegexOptions.IgnoreCase, 1000)]
     private static partial Regex Salto();
+
+    // Un correo de texto plano puede llevar «<ana@example.test>» o un enlace entre ángulos: solo cuentan etiquetas conocidas.
+    [GeneratedRegex(@"</?(?:html|body|p|div|br|span|font|table|tr|td|ul|ol|li|hr|pre|blockquote|a|b|i|u|strong|em)(?:\s[^<>]*)?/?>", RegexOptions.IgnoreCase, 1000)]
+    private static partial Regex EtiquetaHtml();
 
     [GeneratedRegex(@"\s+", RegexOptions.None, 1000)]
     private static partial Regex Espacios();

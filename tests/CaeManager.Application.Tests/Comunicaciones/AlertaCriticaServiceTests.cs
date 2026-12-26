@@ -195,6 +195,9 @@ public class AlertaCriticaServiceTests
     [InlineData(true, "Gracias.\n> Mañana viene\n> la Inspección de Trabajo.")]
     [InlineData(false, "Gracias.\n> Lo miramos.\n>\n> El lunes a las 10:32, la empresa escribió:\n>> " + CasoInicial)]
     [InlineData(true, "<div>Gracias</div><div id=\"divRplyFwdMsg\">De: CAE</div><div>Lo miramos.</div><div id=\"x_divRplyFwdMsg\">De: empresa</div><div>" + CasoInicial + "</div>")]
+    [InlineData(true, "<blockquote type=\"cite\">Mañana viene<blockquote style=\"margin-left:40px\">la Inspección de Trabajo.</blockquote></blockquote>")]
+    [InlineData(false, "<p>Gracias.</p><blockquote type=\"cite\">Mañana viene la\r\nInspección de Trabajo.</blockquote>")]
+    [InlineData(true, "Gracias.\nEl lunes a las 10:32, Ana <ana@example.test> escribió:\n> " + CasoInicial)]
     [InlineData(false, "<div>Recibido</div><div id=\"divRplyFwdMsg\">De: empresa</div><p>" + CasoInicial + "</p>")]
     public async Task Una_respuesta_que_solo_cita_el_caso_resuelto_conserva_su_decision(bool confirmada, string respuesta)
     {
@@ -248,6 +251,39 @@ public class AlertaCriticaServiceTests
         await servicio.ProcesarAsync(Recibir(hilo, "> " + CasoInicial + "\n> " + anadido), default);
 
         _repositorio.Alertas.Single(a => a.Estado == EstadoAlertaCritica.Pendiente).TextoDisparador.Should().Contain(anadido);
+    }
+
+    [Theory]
+    [InlineData("<blockquote type=\"cite\">" + CasoInicial + "\n<blockquote style=\"margin-left:40px\">Ahora en otra obra.</blockquote></blockquote>")]
+    [InlineData("<blockquote type=\"cite\">" + CasoInicial + "<p>Ahora en otra obra.</p></blockquote>")]
+    [InlineData("<blockquote type=\"cite\"><blockquote style=\"margin-left:40px\">Ahora en otra obra.</blockquote>" + CasoInicial + "</blockquote>")]
+    [InlineData("<div id=\"divRplyFwdMsg\">De: empresa</div><div>" + CasoInicial + "</div><blockquote style=\"margin-left:40px\">Ahora en otra obra.</blockquote>")]
+    public async Task Un_texto_con_sangria_dentro_de_la_cita_se_compara_con_ella(string respuesta)
+    {
+        var hilo = new Conversacion("Consulta");
+        var servicio = Crear();
+        await servicio.ProcesarAsync(Recibir(hilo, CasoInicial), default);
+        _repositorio.Alertas.Single().Resolver(false, _direccion, DateTime.UtcNow);
+
+        await servicio.ProcesarAsync(Recibir(hilo, respuesta), default);
+
+        _repositorio.Alertas.Single(a => a.Estado == EstadoAlertaCritica.Pendiente).TextoDisparador.Should().Contain("Ahora en otra obra.");
+    }
+
+    [Theory]
+    [InlineData(" ")]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    public async Task Un_salto_del_codigo_HTML_no_convierte_un_parrafo_nuevo_en_una_cita(string separador)
+    {
+        var hilo = new Conversacion("Consulta");
+        var servicio = Crear();
+        await servicio.ProcesarAsync(Recibir(hilo, "<p>Obra A &gt; Riesgos &gt; Denuncia</p>"), default);
+        _repositorio.Alertas.Single().Resolver(false, _direccion, DateTime.UtcNow);
+
+        await servicio.ProcesarAsync(Recibir(hilo, $"<p>Obra B{separador}&gt; Riesgos &gt; Denuncia</p>"), default);
+
+        _repositorio.Alertas.Single(a => a.Estado == EstadoAlertaCritica.Pendiente).TextoDisparador.Should().Contain("Obra B");
     }
 
     [Theory]
@@ -366,18 +402,20 @@ public class AlertaCriticaServiceTests
         _repositorio.Alertas.Should().HaveCount(2);
     }
 
-    [Fact]
-    public async Task Pasado_el_tope_de_citas_comparadas_se_alerta()
+    [Theory]
+    [InlineData(199, 1)]
+    [InlineData(200, 2)]
+    public async Task Pasado_el_tope_de_citas_comparadas_se_alerta(int anteriores, int alertas)
     {
         var hilo = new Conversacion("Consulta");
         var servicio = Crear();
         await servicio.ProcesarAsync(Recibir(hilo, CasoInicial), default);
         _repositorio.Alertas.Single().Resolver(false, _direccion, DateTime.UtcNow);
-        var otras = string.Concat(Enumerable.Repeat("> Gracias.\nRecibido.\n", 200));
+        var otras = string.Concat(Enumerable.Repeat("> Gracias.\nRecibido.\n", anteriores));
 
         await servicio.ProcesarAsync(Recibir(hilo, otras + "> " + CasoInicial), default);
 
-        _repositorio.Alertas.Should().HaveCount(2);
+        _repositorio.Alertas.Should().HaveCount(alertas);
     }
 
     [Fact]
@@ -391,6 +429,7 @@ public class AlertaCriticaServiceTests
 
         await servicio.ProcesarAsync(Recibir(hilo, "Gracias.\n> " + CasoInicial), default);
 
+        _repositorio.LecturasDeResueltos.Should().Be(1);
         _repositorio.Alertas.Should().HaveCount(2);
     }
 
@@ -577,9 +616,13 @@ public class AlertaCriticaServiceTests
         public Task<AlertaCriticaConversacion?> ObtenerPorIdAsync(Guid id, CancellationToken ct) => Task.FromResult(Alertas.FirstOrDefault(a => a.Id == id));
         public List<Mensaje> Mensajes { get; } = [];
         public bool FallaAlLeerResueltos { get; set; }
-        public Task<IReadOnlyList<string>> ObtenerCuerposResueltosAsync(Guid conversacionId, Guid mensajeActualId, CancellationToken ct) =>
-            FallaAlLeerResueltos ? throw new InvalidOperationException("Lectura no disponible.") : Task.FromResult<IReadOnlyList<string>>(Alertas.Where(a => a.ConversacionId == conversacionId && a.MensajeId != mensajeActualId
+        public int LecturasDeResueltos { get; private set; }
+        public Task<IReadOnlyList<string>> ObtenerCuerposResueltosAsync(Guid conversacionId, Guid mensajeActualId, CancellationToken ct)
+        {
+            LecturasDeResueltos++;
+            return FallaAlLeerResueltos ? throw new InvalidOperationException("Lectura no disponible.") : Task.FromResult<IReadOnlyList<string>>(Alertas.Where(a => a.ConversacionId == conversacionId && a.MensajeId != mensajeActualId
                 && a.Estado != EstadoAlertaCritica.Pendiente).Join(Mensajes, a => a.MensajeId, m => m.Id, (_, m) => m.CuerpoHtml).ToList());
+        }
     }
     private sealed class QueVen : ICoordinadoresQueVenConversacion
     {
