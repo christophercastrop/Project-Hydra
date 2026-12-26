@@ -365,7 +365,7 @@ public class IngestaWebhookWhatsAppService(
 
         var conversacion = await conversacionRepositorio.ObtenerAbiertaPorTelefonoAsync(
             conexion.Id, mensaje.Telefono, cancellationToken)
-            ?? _nuevasPorGuardar.Find(c => c.TelefonoContacto == mensaje.Telefono);
+            ?? _nuevasPorGuardar.FirstOrDefault(c => c.TelefonoContacto == mensaje.Telefono);
 
         var esNueva = conversacion is null;
         if (conversacion is null)
