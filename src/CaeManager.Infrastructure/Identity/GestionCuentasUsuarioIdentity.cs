@@ -255,7 +255,19 @@ public class GestionCuentasUsuarioIdentity(
             // activó entre la lectura y esta escritura, el ConcurrencyStamp la hace
             // fallar y no se emite nada.
             usuario.PrepararEmisionDeEnlaceDeActivacion();
-            var sellado = await userManager.UpdateAsync(usuario);
+            IdentityResult sellado;
+            try
+            {
+                sellado = await userManager.UpdateAsync(usuario);
+            }
+            catch
+            {
+                // Tampoco si la escritura lanza: el alta sigue adelante sin enlace (CrearUsuarioCommand)
+                // y el siguiente guardado del circuito auditaría una emisión que no ocurrió.
+                DescartarEscrituraFallida(usuarioId);
+                throw;
+            }
+
             if (!sellado.Succeeded)
             {
                 DescartarEscrituraFallida(usuarioId);

@@ -160,6 +160,26 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
         (await lectura.EventosWebhook.SingleAsync()).Estado.Should().Be(EstadoEventoWebhook.Procesando, "lo recupera el camino de siempre");
     }
 
+    /// <summary>Los correos ya pueden entrar: que falte un archivo no los hace esperar a que el evento se dé por estancado.</summary>
+    [Fact]
+    public async Task Si_solo_falta_un_archivo_el_choque_se_repite_y_los_correos_entran_enseguida()
+    {
+        await SembrarBuzonAsync();
+        Graph.FallaElArchivo = true;
+        _alGuardarLoIngerido = () => _guardados.Count == 1 ? CambiarElHiloAsync() : Task.CompletedTask;
+
+        await EjecutarUnCicloAsync(ServicioDeCorreo);
+
+        _guardados.Should().Equal(EstadoEventoWebhook.Pendiente, EstadoEventoWebhook.Pendiente);
+        Graph.Respondidos.Should().Equal(DosCorreos.ConAcuse);
+        await using var lectura = CrearContexto(_tenant);
+        (await IngeridosAsync(lectura)).Should().BeEquivalentTo([DosCorreos.DelHilo, DosCorreos.ConAcuse]);
+        var evento = await lectura.EventosWebhook.SingleAsync();
+        evento.Estado.Should().Be(EstadoEventoWebhook.Pendiente, "queda completar el archivo");
+        evento.Intentos.Should().Be(1);
+        (await lectura.EventosConversacion.CountAsync(e => e.Tipo == TipoEventoConversacion.AdjuntosSinGuardar)).Should().Be(1);
+    }
+
     /// <summary>La primera ingesta casi agota el plazo: sin renovarlo, otro proceso recuperaría el evento a mitad de la segunda.</summary>
     [Theory]
     [InlineData(false)]
@@ -1800,6 +1820,8 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
 
         public bool FallaElSegundo { get; set; }
 
+        public bool FallaElArchivo { get; set; }
+
         /// <summary>Al pedir el segundo correo, con el primero ya ingerido y sin guardar.</summary>
         public Action? AlLeerElSegundo { get; set; }
 
@@ -1822,7 +1844,9 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
                         : new MensajeGraphDto(ConAcuse, "hilo-2", "Consulta", "otra@ejemplo.es", "Hola", DateTime.UtcNow, [], [],
                             [new("Authentication-Results", "mx.ejemplo.es; dmarc=pass header.from=ejemplo.es")])));
                 case nameof(IMicrosoft365GraphClient.ObtenerContenidoAdjuntoAsync):
-                    return Task.FromResult(Result.Exito(new byte[] { 1 }));
+                    return Task.FromResult(FallaElArchivo
+                        ? Result.Fallo<byte[]>(Error.Crear("Prueba.NoDisponible", "Microsoft 365 no responde."))
+                        : Result.Exito(new byte[] { 1 }));
                 default:
                     return base.Invoke(metodo, argumentos);
             }

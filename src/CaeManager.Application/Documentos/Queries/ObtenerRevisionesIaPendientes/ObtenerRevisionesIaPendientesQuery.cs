@@ -27,6 +27,7 @@ public record ObtenerRevisionesIaPendientesQuery : IRequest<IReadOnlyList<Revisi
 /// El tipo calcula el vencimiento desde la emisión (<c>TipoDocumento.FijaVigenciaDesdeLaEmision</c>) y ni la lectura ni
 /// el Documento traen uno anterior al calculado, que es el que valdría: condición para aceptar la lectura en bloque.
 /// </param>
+/// <param name="VersionDocumento">La del Documento cuyas fechas se enseñan: vuelve en el Command que acepta o corrige.</param>
 /// <param name="ClienteId">
 /// Empresa titular del Centro de Trabajo de la Asignación activa más reciente entre los Centros
 /// visibles del Trabajador (<see cref="IResolverClientePrincipalService"/>). Null si no hay
@@ -54,7 +55,8 @@ public record RevisionIaDocumentoDto(
     DateOnly? FechaVencimientoIntroducida = null,
     int? NumeroPaginas = null,
     Guid? AuditoriaExtraccionIaId = null,
-    bool VigenciaLaFijaElTipo = false)
+    bool VigenciaLaFijaElTipo = false,
+    Guid VersionDocumento = default)
 {
     /// <summary>Misma regla que <c>RevisionIaDocumento.TieneAlertaDeterminista</c>: la interfaz la refleja, el servidor la impone.</summary>
     public bool TieneAlertaDeterminista => MotivosRevisionIa.ContieneAlerta(Motivo);
@@ -165,7 +167,7 @@ public class ObtenerRevisionesIaPendientesQueryHandler(
                 documento.FechaEmision,
                 documento.FechaVencimiento,
                 null,
-                revision.AuditoriaExtraccionIaId, false),
+                revision.AuditoriaExtraccionIaId, false, documento.Version),
                 documento.FechaEmision,
                 MesesQueFijanLaVigencia = tipoDocumento.AplicaVencimientoAutomatico ? tipoDocumento.VigenciaMeses : null
             };

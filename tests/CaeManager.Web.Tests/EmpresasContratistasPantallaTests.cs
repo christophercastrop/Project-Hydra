@@ -175,7 +175,7 @@ public class EmpresasContratistasPantallaTests : BunitContext
         var ficha = cut.Find("[role=dialog]");
         ficha.QuerySelector("[data-pieza=ficha-empresa-contratista]")!.TextContent.Should().Contain("B12345674").And.Contain("No tiene SPA");
         ficha.QuerySelector("[data-pieza=fila]")!.TextContent.Should()
-            .Contain("Planta Zaragoza Norte").And.Contain("Del ").And.Contain("Activo");
+            .Contain("Planta Zaragoza Norte").And.Contain("Del 01/01/2020 al 31/12/2099").And.Contain("Activo");
         ficha.TextContent.Should().NotContain("Solo consulta");
     }
 

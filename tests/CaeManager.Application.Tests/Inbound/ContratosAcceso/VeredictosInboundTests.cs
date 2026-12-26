@@ -537,6 +537,38 @@ public partial class EvidenciasInboundTests
     }
 
     [Fact]
+    public async Task Solo_el_pedido_no_toca_los_demas_vencidos_de_quien_llama()
+    {
+        VeredictoEnVentana(Ahora.AddSeconds(-60));
+        var pedido = VeredictoEnVentana(Ahora.AddSeconds(-11));
+        var espia = new RegistroEspia();
+
+        await Materializar(Ahora, registrar: espia).Handle(new(pedido.Id) { SoloElPedido = true }, CancellationToken.None);
+        espia.Veredictos.Should().Equal(pedido.Id);
+
+        espia.Veredictos.Clear();
+        await Materializar(Ahora, registrar: espia).Handle(new() { SoloElPedido = true }, CancellationToken.None);
+        espia.Veredictos.Should().BeEmpty("sin pedido no hay ninguno que aplicar");
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Solo_el_pedido_exige_que_sea_un_validar_de_quien_llama(bool esRechazo, bool esDeOtro)
+    {
+        var pedido = VeredictoEnVentana(Ahora.AddSeconds(-11), usuario: esDeOtro ? Guid.NewGuid() : null,
+            rechazo: esRechazo ? new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Ilegible, "No se lee.") : null);
+        var espia = new RegistroEspia();
+
+        (await Materializar(Ahora, registrar: espia).Handle(new(pedido.Id) { SoloElPedido = true }, CancellationToken.None))
+            .Valor.Should().Be(0);
+        espia.Veredictos.Should().BeEmpty();
+
+        await Materializar(Ahora, registrar: espia).Handle(new(pedido.Id), CancellationToken.None);
+        espia.Veredictos.Should().Equal([pedido.Id], "control: al leer la cola sí se aplica");
+    }
+
+    [Fact]
     public async Task Un_veredicto_pedido_fuera_de_la_cartera_no_se_toma_ni_se_distingue_de_uno_inexistente()
     {
         var ajeno = VeredictoEnVentana(Ahora.AddSeconds(-11));
