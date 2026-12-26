@@ -3,6 +3,7 @@
 .dpe-cabecera-fila { font: var(--font-body-md); text-transform: none; letter-spacing: normal; color: inherit; background-color: transparent; }
 .dpe-empresa { font-weight: 600; }
 .dpe-urgente { color: var(--color-danger-700); font-weight: 600; }
+.dpe-linea { display: block; }
 .dpe-acciones { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); white-space: nowrap; }
 .dpe-detalle td { background: var(--color-surface-subtle); }
 .dpe-detalle ul { margin: var(--space-1) 0 var(--space-3); padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1) var(--space-6); }
