@@ -162,6 +162,14 @@
             </BandaAccion>
         }
 
+        @* Fuera de las pestañas: «Enviar por correo» y «Descargar» están en la cabecera y se usan desde cualquiera. *@
+        @if (EsPorCorreo && _solicitudCorreo?.VencidosFueraDelPaquete is { Count: > 0 } vencidos)
+        {
+            <BandaAccion Tono="TonoBanda.Advertencia">
+                <span data-pieza="vencidos-fuera">@Textos["PaqueteVencidosFuera", string.Join("; ", vencidos.Select(v => $"{v.TipoDocumento} - {v.Titular}"))]</span>
+            </BandaAccion>
+        }
+
         <CuerpoConLateral EtiquetaLateral="@Textos["Visita360EtiquetaLateral"]">
             <ChildContent>
                 <Pestanas Definiciones="Pestanas" PestanaActiva="@_pestana" PestanaActivaChanged="CambiarPestana" EtiquetaGrupo="@Textos["Visita360EtiquetaGrupoPestanas"]">
@@ -533,10 +541,6 @@
                     <p><b>@Textos["Visita360Asunto"]</b> @_solicitudCorreo.Asunto</p>
                     <p class="visita360-caja-cuerpo">@_solicitudCorreo.Cuerpo</p>
                 </div>
-                @if (_solicitudCorreo.VencidosFueraDelPaquete is { Count: > 0 } vencidos)
-                {
-                    <p class="visita360-nota" role="status" data-pieza="vencidos-fuera">@Textos["PaqueteVencidosFuera", string.Join("; ", vencidos.Select(v => $"{v.TipoDocumento} - {v.Titular}"))]</p>
-                }
                 <div class="visita360-botones">
                     @* Enviar y Descargar ZIP son de quien escribe; a Consulta le queda copiar.
                        Lo decide ObtenerPaqueteDocumentalVisitaQuery, no este @if. *@

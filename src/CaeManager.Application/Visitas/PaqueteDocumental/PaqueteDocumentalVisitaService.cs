@@ -214,7 +214,14 @@ public class PaqueteDocumentalVisitaService(
     /// <inheritdoc/>
     public async Task<IReadOnlyList<VencidoFueraDelPaquete>> VencidosQueNoViajanAsync(Guid visitaId, CancellationToken cancellationToken = default)
     {
-        if (await SeleccionarAsync(visitaId, cancellationToken) is not { Seleccion.SoloVencidos: { Count: > 0 } vencidos } deLaVisita)
+        if (await SeleccionarAsync(visitaId, cancellationToken) is not { } deLaVisita)
+            return [];
+
+        // Una renuncia tampoco viaja, pero no es un vencimiento: la pantalla no puede decir de una persona que lo es.
+        var conCopia = deLaVisita.Candidatos.Where(c => !c.EsRenuncia)
+            .Select(c => (c.TrabajadorId, c.EmpresaId, c.TipoDocumentoId)).ToHashSet();
+        var vencidos = deLaVisita.Seleccion.SoloVencidos.Where(conCopia.Contains).ToList();
+        if (vencidos.Count == 0)
             return [];
 
         var tipoIds = vencidos.Select(v => v.TipoDocumentoId).Distinct().ToList();

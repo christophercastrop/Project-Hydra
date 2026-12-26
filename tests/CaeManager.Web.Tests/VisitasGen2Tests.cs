@@ -667,11 +667,16 @@ public partial class VisitasGen2Tests : BunitContext
 
     /// <summary>Lo que el ZIP no lleva por estar vencido se dice junto a los botones, antes de descargar o enviar.</summary>
     [Fact]
+    public async Task Sin_vencidos_el_cajon_no_avisa_de_nada_fuera_del_paquete()
+    {
+        var (cut, _) = await AbrirCajonPorCorreoAsync();
+
+        cut.FindAll("[data-pieza=vencidos-fuera]").Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task El_cajon_senala_lo_que_el_paquete_deja_fuera_por_vencido()
     {
-        var (sinVencidos, _) = await AbrirCajonPorCorreoAsync();
-        sinVencidos.FindAll("[data-pieza=vencidos-fuera]").Should().BeEmpty();
-
         var (cut, _) = await AbrirCajonPorCorreoAsync(vencidos: [new("Seguro RC", "Montajes Demo SL"), new("Entrega de EPI", "Ana Garcia")]);
 
         cut.Find("[data-pieza=vencidos-fuera]").TextContent.Should()

@@ -79,8 +79,14 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
                 item.TrabajadorId is null ? documentacion.EmpresaId : null) ?? Task.CompletedTask
             : Task.CompletedTask;
 
-    private Task DocumentoGuardadoAsync() =>
-        CompruebaDocumentacion ? CargarDocumentacionAsync() : Task.CompletedTask;
+    private async Task DocumentoGuardadoAsync()
+    {
+        if (CompruebaDocumentacion)
+            await CargarDocumentacionAsync();
+        // Lo que se acaba de renovar puede entrar ya en el paquete.
+        if (EsPorCorreo)
+            await CargarSolicitudCorreoAsync(_cargaDetalle);
+    }
 
     /// <summary>
     /// Visita que esta instancia tiene cargada: Blazor reutiliza la instancia al pasar de una

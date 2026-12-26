@@ -974,6 +974,22 @@ public class PaqueteDocumentalVisitaServiceTests
         _registro.Registrados.Should().BeEmpty("mirar qué falta no abre ningún documento");
     }
 
+    /// <summary>La renuncia no viaja, pero no ha vencido: no se le dice a nadie que sí.</summary>
+    [Fact]
+    public async Task Una_renuncia_no_se_senala_como_vencida()
+    {
+        var aptitud = NuevoTipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador);
+        aptitud.EstablecerDatosAdicionales(DatosAdicionalesDocumento.Renuncia);
+        _tipos.ListaTiposDocumento.Add(aptitud);
+        DocumentoDeTrabajador(_ana, aptitud, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "renuncia")
+            .EstablecerDatosAdicionales(aptitud, horas: null, nivel: null, esRenuncia: true);
+        DocumentoDeTrabajador(_luis, _epi, Hoy.AddDays(-400), VigenciaDocumento.VenceEl(Hoy.AddDays(-35)), "epi-vencido");
+
+        var fuera = await CrearServicio().VencidosQueNoViajanAsync(_visita.Id);
+
+        fuera.Should().ContainSingle().Which.TipoDocumento.Should().Be(_epi.Nombre);
+    }
+
     [Fact]
     public async Task La_descarga_excluye_al_Trabajador_que_sigue_vinculado_tras_cerrar_la_Relacion_Empresarial_de_su_Subcontrata()
     {

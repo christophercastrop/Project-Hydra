@@ -548,12 +548,21 @@ public partial class Visita360PaginaTests : BunitContext
     // ── Ramas ─────────────────────────────────────────────────────────────
 
     [Fact]
-    public void La_ficha_senala_lo_que_el_paquete_deja_fuera_por_vencido()
+    public void Sin_vencidos_la_ficha_no_avisa_de_nada_fuera_del_paquete()
     {
-        var (sinVencidos, _) = Montar(Detalle());
-        sinVencidos.FindAll("[data-pieza=vencidos-fuera]").Should().BeEmpty();
+        var (cut, _) = Montar(Detalle());
 
-        var (cut, _) = Montar(Detalle(), vencidosFuera: [new("Seguro RC", "Montajes Demo SL")]);
+        cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Enviar por correo", "la solicitud ya está cargada");
+        cut.FindAll("[data-pieza=vencidos-fuera]").Should().BeEmpty();
+    }
+
+    /// <summary>«Enviar por correo» está en la cabecera: el aviso se ve sin pasar por la pestaña del paquete.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("paquete")]
+    public void La_ficha_senala_en_cualquier_pestana_lo_que_el_paquete_deja_fuera_por_vencido(string? pestana)
+    {
+        var (cut, _) = Montar(Detalle(), pestana: pestana, vencidosFuera: [new("Seguro RC", "Montajes Demo SL")]);
 
         cut.Find("[data-pieza=vencidos-fuera]").TextContent.Should()
             .Be("No van en el paquete por estar vencidos: Seguro RC - Montajes Demo SL.");
