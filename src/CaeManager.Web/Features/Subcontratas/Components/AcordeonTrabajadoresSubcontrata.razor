@@ -147,9 +147,10 @@ else
                                     <span role="columnheader">@Textos["ColumnaVigencia"]</span>
                                     <span role="columnheader" class="columna-accion">@Textos["ColumnaAccion"]</span>
                                 </div>
+                                @{ var clavesDocumentos = new ClavesDeHermanos(); }
                                 @foreach (var documento in trabajador.Documentos)
                                 {
-                                    <div class="fila-documento-requerido" role="row" @key="documento.TipoDocumentoId">
+                                    <div class="fila-documento-requerido" role="row" @key="clavesDocumentos.De(documento.DocumentoId ?? documento.TipoDocumentoId)">
                                         <span class="celda-documento-nombre" role="cell">
                                             @* El nombre abre el mismo drawer de gestión que la columna de acción, que Consulta no puede usar:
                                                a Consulta se le pinta como texto. *@
@@ -269,13 +270,13 @@ else
     }
 
     private static List<DocumentoRequeridoDto> DocumentosVencidos(TrabajadorDocumentacionSubcontrataDto trabajador) =>
-        trabajador.Documentos.Where(d => d.Estado is EstadoDocumento.Vencido or EstadoDocumento.Faltante).ToList();
+        trabajador.DocumentosParaEstado.Where(d => d.Estado is EstadoDocumento.Vencido or EstadoDocumento.Faltante).ToList();
 
     private static List<DocumentoRequeridoDto> DocumentosProximos(TrabajadorDocumentacionSubcontrataDto trabajador) =>
-        trabajador.Documentos.Where(d => d.Estado == EstadoDocumento.Proximo).ToList();
+        trabajador.DocumentosParaEstado.Where(d => d.Estado == EstadoDocumento.Proximo).ToList();
 
     private static List<DocumentoRequeridoDto> DocumentosUrgentes(TrabajadorDocumentacionSubcontrataDto trabajador) =>
-        trabajador.Documentos.Where(d => d.Estado == EstadoDocumento.Urgente).ToList();
+        trabajador.DocumentosParaEstado.Where(d => d.Estado == EstadoDocumento.Urgente).ToList();
 
     private static bool RequiereIntervencion(DocumentoRequeridoDto documento) =>
         documento.Estado is not EstadoDocumento.Vigente;

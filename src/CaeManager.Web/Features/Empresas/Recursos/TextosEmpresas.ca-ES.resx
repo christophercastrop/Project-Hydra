@@ -307,14 +307,14 @@
   <data name="GestorCaeSeccionApoyo" xml:space="preserve">
     <value>Suport · {0}</value>
   </data>
-  <data name="GestorCaeFichaAyuda" xml:space="preserve">
-    <value>Donar accés o desassignar-te: des de la fitxa.</value>
+  <data name="GestorCaeSolicitudesAyuda" xml:space="preserve">
+    <value>Consulta les teves opcions d&apos;accés i suport.</value>
   </data>
-  <data name="GestorCaeFichaEnlace" xml:space="preserve">
-    <value>Obrir Empresa 360 →</value>
+  <data name="GestorCaeSolicitudesEnlace" xml:space="preserve">
+    <value>Sol·licituds de cartera →</value>
   </data>
-  <data name="GestorCaeFichaEnlaceMovil" xml:space="preserve">
-    <value>Donar accés o desassignar-te a la fitxa</value>
+  <data name="GestorCaeSolicitudesEnlaceMovil" xml:space="preserve">
+    <value>Obrir Sol·licituds de cartera</value>
   </data>
   <data name="GestorCaeVentanaTitulo" xml:space="preserve">
     <value>Gestors CAE que porten aquesta organització</value>

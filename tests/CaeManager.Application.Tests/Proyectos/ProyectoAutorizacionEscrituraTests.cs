@@ -82,7 +82,7 @@ public class ProyectoAutorizacionEscrituraTests
         var repositorio = new ProyectoRepositorioFalso();
         repositorio.Agregar(proyecto);
         var unitOfWork = new UnitOfWorkFalso();
-        var handler = new CerrarProyectoCommandHandler(repositorio, AlcanceSinAcceso(), unitOfWork);
+        var handler = new CerrarProyectoCommandHandler(repositorio, new ProyectoTecnicoRepositorioFalso(), AlcanceSinAcceso(), unitOfWork);
 
         var resultado = await handler.Handle(
             new CerrarProyectoCommand(proyecto.Id, new DateOnly(2026, 6, 1)), CancellationToken.None);
@@ -262,7 +262,7 @@ public class ProyectoAutorizacionEscrituraTests
         var repositorio = new ProyectoRepositorioFalso();
         repositorio.Agregar(proyecto);
         var unitOfWork = new UnitOfWorkFalso();
-        var handler = new CerrarProyectoCommandHandler(repositorio, AlcanceSinAcceso(clienteId), unitOfWork);
+        var handler = new CerrarProyectoCommandHandler(repositorio, new ProyectoTecnicoRepositorioFalso(), AlcanceSinAcceso(clienteId), unitOfWork);
 
         // Cualquier Guid que no sea el vigente representa la versión que la
         // segunda persona tenía en pantalla — mismo patrón que
@@ -321,7 +321,7 @@ public class ProyectoAutorizacionEscrituraTests
         var repositorio = new ProyectoRepositorioFalso();
         repositorio.Agregar(proyecto);
         var unitOfWork = new UnitOfWorkFalso();
-        var handler = new ReabrirProyectoCommandHandler(repositorio, AlcanceSinAcceso(clienteId), unitOfWork);
+        var handler = new ReabrirProyectoCommandHandler(repositorio, new ProyectoTecnicoRepositorioFalso(), AlcanceSinAcceso(clienteId), unitOfWork);
 
         var resultado = await handler.Handle(new ReabrirProyectoCommand(proyecto.Id), CancellationToken.None);
 
@@ -345,7 +345,7 @@ public class ProyectoAutorizacionEscrituraTests
         var repositorio = new ProyectoRepositorioFalso();
         repositorio.Agregar(evento);
         var unitOfWork = new UnitOfWorkFalso();
-        var handler = new ReabrirProyectoCommandHandler(repositorio, AlcanceSinAcceso(clienteId), unitOfWork);
+        var handler = new ReabrirProyectoCommandHandler(repositorio, new ProyectoTecnicoRepositorioFalso(), AlcanceSinAcceso(clienteId), unitOfWork);
 
         var resultado = await handler.Handle(new ReabrirProyectoCommand(evento.Id), CancellationToken.None);
 
@@ -365,7 +365,7 @@ public class ProyectoAutorizacionEscrituraTests
         var repositorio = new ProyectoRepositorioFalso();
         repositorio.Agregar(evento);
         var unitOfWork = new UnitOfWorkFalso();
-        var handler = new ReabrirProyectoCommandHandler(repositorio, AlcanceSinAcceso(clienteId), unitOfWork);
+        var handler = new ReabrirProyectoCommandHandler(repositorio, new ProyectoTecnicoRepositorioFalso(), AlcanceSinAcceso(clienteId), unitOfWork);
 
         var resultado = await handler.Handle(new ReabrirProyectoCommand(evento.Id, NuevaFechaFinPrevista: hoy.AddDays(4)), CancellationToken.None);
 
@@ -387,7 +387,7 @@ public class ProyectoAutorizacionEscrituraTests
         var repositorio = new ProyectoRepositorioFalso();
         repositorio.Agregar(evento);
         var unitOfWork = new UnitOfWorkFalso();
-        var handler = new ReabrirProyectoCommandHandler(repositorio, AlcanceSinAcceso(clienteId), unitOfWork);
+        var handler = new ReabrirProyectoCommandHandler(repositorio, new ProyectoTecnicoRepositorioFalso(), AlcanceSinAcceso(clienteId), unitOfWork);
 
         var resultado = await handler.Handle(new ReabrirProyectoCommand(evento.Id, NuevaFechaFinPrevista: hoy.AddDays(dias)), CancellationToken.None);
 
@@ -406,7 +406,7 @@ public class ProyectoAutorizacionEscrituraTests
         var repositorio = new ProyectoRepositorioFalso();
         repositorio.Agregar(evento);
         var unitOfWork = new UnitOfWorkFalso();
-        var handler = new ReabrirProyectoCommandHandler(repositorio, AlcanceSinAcceso(clienteId), unitOfWork);
+        var handler = new ReabrirProyectoCommandHandler(repositorio, new ProyectoTecnicoRepositorioFalso(), AlcanceSinAcceso(clienteId), unitOfWork);
 
         var resultado = await handler.Handle(new ReabrirProyectoCommand(evento.Id), CancellationToken.None);
 
@@ -422,7 +422,7 @@ public class ProyectoAutorizacionEscrituraTests
         var repositorio = new ProyectoRepositorioFalso();
         repositorio.Agregar(proyecto);
         var unitOfWork = new UnitOfWorkFalso();
-        var handler = new ReabrirProyectoCommandHandler(repositorio, AlcanceSinAcceso(), unitOfWork);
+        var handler = new ReabrirProyectoCommandHandler(repositorio, new ProyectoTecnicoRepositorioFalso(), AlcanceSinAcceso(), unitOfWork);
 
         var resultado = await handler.Handle(new ReabrirProyectoCommand(proyecto.Id), CancellationToken.None);
 
@@ -440,7 +440,7 @@ public class ProyectoAutorizacionEscrituraTests
         var repositorio = new ProyectoRepositorioFalso();
         repositorio.Agregar(proyecto);
         var unitOfWork = new UnitOfWorkFalso();
-        var handler = new ReabrirProyectoCommandHandler(repositorio, AlcanceSinAcceso(clienteId), unitOfWork);
+        var handler = new ReabrirProyectoCommandHandler(repositorio, new ProyectoTecnicoRepositorioFalso(), AlcanceSinAcceso(clienteId), unitOfWork);
 
         var resultado = await handler.Handle(new ReabrirProyectoCommand(proyecto.Id, Guid.NewGuid()), CancellationToken.None);
 
@@ -457,7 +457,7 @@ public class ProyectoAutorizacionEscrituraTests
         var repositorio = new ProyectoRepositorioFalso();
         repositorio.Agregar(proyecto);
         var unitOfWork = new UnitOfWorkFalso();
-        var handler = new ReabrirProyectoCommandHandler(repositorio, AlcanceSinAcceso(clienteId), unitOfWork);
+        var handler = new ReabrirProyectoCommandHandler(repositorio, new ProyectoTecnicoRepositorioFalso(), AlcanceSinAcceso(clienteId), unitOfWork);
 
         var resultado = await handler.Handle(new ReabrirProyectoCommand(proyecto.Id), CancellationToken.None);
 

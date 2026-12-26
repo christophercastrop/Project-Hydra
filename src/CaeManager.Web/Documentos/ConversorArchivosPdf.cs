@@ -73,9 +73,10 @@ public static class ConversorArchivosPdf
     }
 
     /// <summary>
-    /// Word conserva su cola y su plazo por archivo. Las imágenes se decodifican de una en una. El PDF que devuelve es uno
-    /// nuevo, sin las firmas digitales de los originales: quien une varios lee <see cref="PdfCombinado.Firmas"/> y pide
-    /// confirmación antes de adjuntar o guardar el resultado.
+    /// Word conserva su cola y su plazo por archivo. Las imágenes se decodifican de una en una. Un único PDF cuya
+    /// firma digital se puede conservar (<see cref="FirmaEnArchivoSubido.ConFirmaQueSeConserva"/>) pasa las mismas comprobaciones
+    /// y se devuelve con los bytes que llegaron. En los demás casos el PDF es uno nuevo, sin las firmas digitales de los
+    /// originales: el llamador lee <see cref="PdfCombinado.Firmas"/> y avisa antes de guardar el resultado.
     /// </summary>
     public static async Task<PdfCombinado> UnificarAsync(
         IReadOnlyList<(byte[] Contenido, string NombreArchivo)> archivos,
@@ -131,11 +132,10 @@ public static class ConversorArchivosPdf
                 alCambiarOrigen, cancellationToken);
 
             // Un Word o una imagen llegan aquí convertidos por la aplicación: su PDF no lleva firma de nadie.
-            return combinado with
-            {
-                Firmas = [.. combinado.Firmas.Select((firma, i) =>
-                    EsWord(archivos[i].NombreArchivo) || EsImagen(archivos[i].NombreArchivo) ? FirmaEnArchivoSubido.SinFirma : firma)],
-            };
+            FirmaEnArchivoSubido[] firmas = [.. combinado.Firmas.Select((firma, i) =>
+                EsWord(archivos[i].NombreArchivo) || EsImagen(archivos[i].NombreArchivo) ? FirmaEnArchivoSubido.SinFirma : firma)];
+            return new PdfCombinado(
+                firmas is [FirmaEnArchivoSubido.ConFirmaQueSeConserva] ? archivos[0].Contenido : combinado.Contenido, firmas);
         }
         catch (EntradaPdfRetenidaException)
         {

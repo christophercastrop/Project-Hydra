@@ -43,7 +43,7 @@ public static class VeredictoInboundErrores
 
     public static readonly Error ArchivoNoExaminado = Error.Crear(
         "VeredictoInbound.ArchivoNoExaminado",
-        "El archivo del documento no es el que habías descargado. Descárgalo, revísalo y vuelve a decidir.");
+        "El archivo del documento no es el que habías recibido. Ábrelo o descárgalo, revísalo y vuelve a decidir.");
 
     public static readonly Error SoloConclusionNoAdmitida = Error.Crear(
         "VeredictoInbound.SoloConclusionNoAdmitida",
@@ -88,9 +88,8 @@ public static class VeredictoInboundErrores
 /// <param name="FechasVistas">Las fechas del original que vio el Gestor CAE, como en <see cref="RegistrarEvidenciaInboundCommand"/>.</param>
 /// <param name="HuellaVista">
 /// SHA-256, en hexadecimal y minúsculas, del archivo que se entregó completo al Gestor CAE antes de decidir. Si no es la del
-/// original que se registra, no hay veredicto y responde <see cref="VeredictoInboundErrores.ArchivoNoExaminado"/>. Nula solo si no
-/// consta que pidiera el archivo: entonces el veredicto lleva la huella del original de ese momento. No tiene valor por defecto para que
-/// quien llama tenga que decirlo. El lote no la usa: la suya es la de su apertura protegida.
+/// original que se registra, no hay veredicto y responde <see cref="VeredictoInboundErrores.ArchivoNoExaminado"/>. Sin ella
+/// tampoco lo hay: no consta que lo recibiera. El lote no la usa y la deja nula: la suya es la de su apertura protegida.
 /// </param>
 /// <param name="Rechazo">Con él, el veredicto es Rechazar; sin él, Validar.</param>
 [AreaDelEncargo("ContratosAcceso")]
@@ -215,6 +214,10 @@ public partial class RegistrarVeredictoInboundCommandHandler(
         if (tipo.AmbitoAplicacion != (original.TrabajadorId is null ? AmbitoAplicacion.Empresa : AmbitoAplicacion.Trabajador))
             return Result.Fallo<OriginalPreparado>(EvidenciaInboundErrores.TipoNoEncontrado);
 
+        // Antes de abrir el original: quien no lo ha recibido no deja una apertura en el Tenant de la Empresa contratista.
+        if (request is { Lote: null, HuellaVista: null })
+            return Result.Fallo<OriginalPreparado>(VeredictoInboundErrores.ArchivoNoExaminado);
+
         var archivo = await lector.ArchivoAutorizadoAsync(request.ContratoAccesoId, request.DocumentoOrigenId, cancellationToken);
         if (archivo is null)
             return Result.Fallo<OriginalPreparado>(EvidenciaInboundErrores.OriginalSinArchivo);
@@ -261,7 +264,7 @@ public partial class RegistrarVeredictoInboundCommandHandler(
                     || !bloqueado.ArchivoCoincide)
                     return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
                 // Con la fila bloqueada y la misma referencia de archivo, la huella leída es la del original vigente.
-                if (request.HuellaVista is { } vista && vista != huella)
+                if (request.HuellaVista != huella)
                     return Result.Fallo<Guid>(VeredictoInboundErrores.ArchivoNoExaminado);
 
                 var objeto = new VeredictoInbound.Objeto(request.ContratoAccesoId, tenantOrigen, request.DocumentoOrigenId, huella,

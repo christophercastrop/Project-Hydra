@@ -83,6 +83,15 @@ public interface IGestionCuentasUsuario
     Task<Result> CambiarActivacionAsync(Guid usuarioId, bool activar, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Levanta el bloqueo temporal por intentos fallidos <b>solo si sigue vigente y la cuenta no está
+    /// desactivada</b>, comprobado sobre la misma lectura que se escribe; si no, falla con
+    /// <see cref="AutoridadSobreCuentas.SinBloqueoTemporal"/>. Queda en la auditoría de la cuenta como
+    /// <c>RegistroAuditoria.AccionCuentaDesbloqueada</c>. No cambia el sello de seguridad: el bloqueo
+    /// temporal no cortó ninguna sesión.
+    /// </summary>
+    Task<Result> LevantarBloqueoTemporalAsync(Guid usuarioId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Borra la cuenta de Identity <b>solo si sigue pendiente de activación</b>,
     /// comprobado sobre la misma lectura que se borra; si no, falla con
     /// <see cref="AutoridadSobreCuentas.YaNoPendiente"/>.

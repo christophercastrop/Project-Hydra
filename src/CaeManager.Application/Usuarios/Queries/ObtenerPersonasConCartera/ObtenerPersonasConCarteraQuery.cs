@@ -11,7 +11,8 @@ namespace CaeManager.Application.Usuarios.Queries.ObtenerPersonasConCartera;
 /// Una persona del Operador CAE con cartera viva bajo una Asignación de Operación.
 /// <paramref name="Rol"/> es el de su cartera (Gestor CAE o Coordinador CAE), que decide el
 /// rótulo: «Gestor CAE principal» o «Coordinador CAE principal». <paramref name="VigenciaHasta"/>
-/// solo la lleva una cartera de apoyo con fecha de fin. <paramref name="Avatar"/> es la clave del
+/// solo la lleva una cartera de apoyo con fecha de fin, o la de un principal anterior a la regla que se lo
+/// prohíbe (2026-12-25). <paramref name="Avatar"/> es la clave del
 /// avatar que eligió esa persona (<see cref="CatalogoAvatares"/>), o <c>null</c> si no eligió:
 /// quien la pinta muestra entonces sus iniciales.
 /// </summary>

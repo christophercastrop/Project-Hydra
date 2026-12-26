@@ -77,6 +77,13 @@ public class RegistroAuditoria : EntidadConTenant
     public const string AccionCorreoCorregido = "CorreoCorregido";
 
     /// <summary>
+    /// Acción de <b>levantar el bloqueo temporal</b> por intentos fallidos de una cuenta antes de que venza solo.
+    /// <see cref="DatosAntes"/> lleva hasta cuándo duraba. Distinta de reactivar una cuenta desactivada, que queda como
+    /// «Modificado». La escribe el interceptor a petición de la cuenta, vía <see cref="IAccionAuditoriaPropia"/>.
+    /// </summary>
+    public const string AccionCuentaDesbloqueada = "CuentaDesbloqueada";
+
+    /// <summary>
     /// Acciones de negocio del <b>contrato de acceso Inbound</b> (plan backend Inbound § 7, tarjeta 45): la ampliación de
     /// su vigencia, su suspensión y reanudación, su baja antes de empezar (D-21), su finalización y el cambio de sus condiciones (tipo, propia
     /// actividad, nivel máximo de subcontrata y cupos con su motivo). Las escribe el interceptor a petición del contrato,

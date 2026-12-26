@@ -100,8 +100,15 @@ public static class PlantillaRequisitosUi
     /// </summary>
     public static string Tolerancia(RequisitoPlantillaDto r, IStringLocalizer<TextosPlantillasRequisitos> textos) =>
         r.ModoVigencia == ModoVigenciaRequisito.SinVencimiento ? textos["ToleranciaNoVence"]
+        : r.ToleranciaDias == 1 ? textos["ToleranciaUnDia"]
         : r.ToleranciaDias is > 0 and var dias ? textos["ToleranciaDias", dias]
         : textos["ToleranciaSin"];
+
+    /// <summary>En la lista de requisitos va bajo la vigencia, sin columna que la rotule: los días dicen que son tolerancia.</summary>
+    public static string ToleranciaBajoVigencia(RequisitoPlantillaDto r, IStringLocalizer<TextosPlantillasRequisitos> textos) =>
+        r.ModoVigencia != ModoVigenciaRequisito.SinVencimiento && r.ToleranciaDias is > 0 and var dias
+            ? dias == 1 ? textos["ToleranciaUnDiaRotulada"] : textos["ToleranciaDiasRotulada", dias]
+            : Tolerancia(r, textos);
 
     public static IReadOnlyList<TipoContratacion> Contrataciones { get; } = Enum.GetValues<TipoContratacion>();
 

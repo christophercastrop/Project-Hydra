@@ -92,7 +92,7 @@ public class EmpresasFilaSinMenuE2ETests(WebAppFixtureListados fixture)
         await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}/empresas");
         await CeldaSinControles(fila).ClickAsync();
         await panel.Locator(Lapiz).ClickAsync();
-        await page.WaitForURLAsync(EntrarEnEdicion);
+        await Ayudas.EsperarUrlAsync(page, EntrarEnEdicion);
     }
 
     [Fact]
@@ -119,6 +119,6 @@ public class EmpresasFilaSinMenuE2ETests(WebAppFixtureListados fixture)
         await Ayudas.EsperarFocoRealEnFilaAsync(page.Locator(".marco-lista-empresas .fila-enfocada"));
         await page.Keyboard.PressAsync("e");
 
-        await page.WaitForURLAsync(EntrarEnEdicion);
+        await Ayudas.EsperarUrlAsync(page, EntrarEnEdicion);
     }
 }

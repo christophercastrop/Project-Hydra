@@ -94,7 +94,7 @@ public class InventarioDeEfectosSobreTrabajadorTests
         "src/CaeManager.Infrastructure/DocumentosIa/ProcesadorAnalisisDocumentoHostedService.cs", // crea revisión pendiente de persona
     ];
 
-    /// <summary>Servicios en segundo plano que dan de baja (<c>DarDeBaja(</c>) sin persona: hoy solo el cierre de eventos terminados, sobre sus participantes.</summary>
+    /// <summary>Servicios en segundo plano que dan de baja (<c>DarDeBaja</c> o cualquiera de sus variantes, como <c>DarDeBajaPorCierre</c>) sin persona: hoy solo el cierre de eventos terminados, sobre sus participantes.</summary>
     private static readonly string[] ServiciosSinPersonaQueDanDeBaja =
     [
         "src/CaeManager.Infrastructure/Proyectos/CierreEventosTerminadosHostedService.cs",
@@ -223,7 +223,7 @@ public class InventarioDeEfectosSobreTrabajadorTests
             "un servicio nuevo que actúe sin persona sobre un Trabajador es una ruta nueva del art. 22 RGPD (#2005)");
 
         var queDanDeBaja = Directory.EnumerateFiles(infraestructura, "*HostedService.cs", SearchOption.AllDirectories)
-            .Where(f => CodigoSinComentarios(f).Contains(".DarDeBaja(", StringComparison.Ordinal))
+            .Where(f => CodigoSinComentarios(f).Contains(".DarDeBaja", StringComparison.Ordinal))
             .Select(f => Relativa(raiz, f))
             .OrderBy(f => f, StringComparer.Ordinal)
             .ToList();

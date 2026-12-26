@@ -54,9 +54,9 @@ public partial class RequisitosPlantilla
 
     private string _busqueda = string.Empty;
 
-    /// <summary>Los activos que casan con el buscador, por nombre, otro nombre del documento, descripción o criterio.</summary>
     private bool HayFiltrosActivos => !string.IsNullOrWhiteSpace(_busqueda);
 
+    /// <summary>Los activos que casan con el buscador, por nombre, otro nombre del documento, descripción o criterio.</summary>
     private IReadOnlyList<RequisitoPlantillaDto> Visibles =>
         string.IsNullOrWhiteSpace(_busqueda) ? Activos : Activos.Where(r => Casa(r, _busqueda.Trim())).ToList();
 
