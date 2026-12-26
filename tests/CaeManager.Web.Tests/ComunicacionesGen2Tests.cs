@@ -2636,6 +2636,52 @@ public partial class ComunicacionesGen2Tests : BunitContext
         await cut.InvokeAsync(() => { });
     }
 
+    /// <summary>La respuesta espera a los archivos elegidos: ni el botón, ni Ctrl+Intro, ni un clic que llegue tarde la envían sin ellos.</summary>
+    [Fact]
+    public async Task Mientras_se_leen_los_adjuntos_la_respuesta_no_sale_sin_ellos()
+    {
+        var (escenario, _, _) = DosConversacionesConPlantilla(PlantillaCertificado());
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Primera conversación");
+        await Escribir(cut, "Va adjunto el TC2.");
+        var clicYaEnCamino = EnvioPintado(cut, conAtajo: false);
+        var puerta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lectura = AdjuntarAsync(cut, new ArchivoRetenido("tc2.pdf", [1, 2, 3], puerta.Task));
+
+        cut.WaitForAssertion(() => EnviarDeshabilitado(cut).Should().BeTrue());
+        Boton(cut, ".composer-acciones button", "Enviar").GetAttribute("title").Should().Be("Espera a que termine la carga de los adjuntos.");
+        await cut.Find(".composer-correo").KeyDownAsync(new KeyboardEventArgs { Key = "Enter", CtrlKey = true });
+        await cut.InvokeAsync(clicYaEnCamino);
+        await AdjuntarAsync(cut, ArchivoListo("otro.pdf"));
+        EnviarDeshabilitado(cut).Should().BeTrue("la segunda elección se rechaza y la primera sigue leyéndose");
+        mediador.Enviados.OfType<ResponderConversacionCommand>().Should().BeEmpty();
+
+        puerta.SetResult();
+        await lectura;
+        await Enviar(cut);
+        mediador.Enviados.OfType<ResponderConversacionCommand>().Should().ContainSingle().Which.Adjuntos.Should().ContainSingle().Which.NombreArchivo.Should().Be("tc2.pdf");
+    }
+
+    [Fact]
+    public async Task Los_adjuntos_que_se_leen_en_otra_conversacion_no_impiden_responder_en_esta()
+    {
+        var (escenario, _, _) = DosConversacionesConPlantilla(PlantillaCertificado());
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Primera conversación");
+        var puerta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lectura = AdjuntarAsync(cut, new ArchivoRetenido("tc2.pdf", [1, 2, 3], puerta.Task));
+        await SeleccionarFila(cut, "Segunda conversación");
+        cut.WaitForAssertion(() => TituloAbierto(cut).Should().Be("Segunda conversación"));
+
+        await Escribir(cut, "Recibido, gracias.");
+        EnviarDeshabilitado(cut).Should().BeFalse();
+        await Enviar(cut);
+
+        mediador.Enviados.OfType<ResponderConversacionCommand>().Should().ContainSingle().Which.Adjuntos.Should().BeNullOrEmpty();
+        puerta.SetResult();
+        await lectura;
+    }
+
     private static ArchivoRetenido ArchivoListo(string nombre) => new(nombre, [1, 2, 3], Task.CompletedTask);
 
     private static Task AdjuntarAsync(IRenderedComponent<Bandeja> cut, ArchivoRetenido archivo) =>

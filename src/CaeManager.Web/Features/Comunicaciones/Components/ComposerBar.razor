@@ -137,7 +137,7 @@
                     <Icono Nombre="adjunto" Tamano="TamanoIcono.Pequeno" /> Adjuntar
                     <InputFile OnChange="e => OnArchivosSeleccionados.InvokeAsync(e)" multiple />
                 </label>
-                <Boton Variante="VarianteBoton.Primario" Cargando="Enviando" Deshabilitado="@(string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0 || EnvioBloqueado || RevisionPendiente)" FijarAlPintar="true" OnClick="() => enviar.InvokeAsync()">
+                <Boton Variante="VarianteBoton.Primario" Cargando="Enviando" Deshabilitado="@(string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0 || EnvioBloqueado || RevisionPendiente || MotivoEsperaAdjuntos is not null)" title="@MotivoEsperaAdjuntos" FijarAlPintar="true" OnClick="() => enviar.InvokeAsync()">
                     Enviar
                 </Boton>
             </div>
@@ -275,6 +275,9 @@
     [Parameter] public EventCallback<string> OnCompartirFormatos { get; set; }
     [Parameter] public IReadOnlyList<AdjuntoParaEnviarDto> AdjuntosPendientes { get; set; } = [];
     [Parameter] public string? ErrorAdjuntos { get; set; }
+
+    /// <summary>Hay archivos elegidos que se están leyendo: ni Enviar ni Ctrl+Intro valen hasta que estén. Es lo que explica el botón.</summary>
+    [Parameter] public string? MotivoEsperaAdjuntos { get; set; }
     [Parameter] public EventCallback<InputFileChangeEventArgs> OnArchivosSeleccionados { get; set; }
     [Parameter] public EventCallback<AdjuntoParaEnviarDto> OnQuitarAdjunto { get; set; }
 
@@ -289,7 +292,7 @@
     /// </summary>
     private Task ManejarAtajoCorreoAsync(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e, EventCallback enviar)
     {
-        var puedeEnviar = !Enviando && !EnvioBloqueado && !RevisionPendiente && !(string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0);
+        var puedeEnviar = !Enviando && !EnvioBloqueado && !RevisionPendiente && MotivoEsperaAdjuntos is null && !(string.IsNullOrWhiteSpace(Texto) || VariablesPendientes.Count > 0);
         return e.Key == "Enter" && !e.Repeat && (e.CtrlKey || e.MetaKey) && puedeEnviar ? enviar.InvokeAsync() : Task.CompletedTask;
     }
 

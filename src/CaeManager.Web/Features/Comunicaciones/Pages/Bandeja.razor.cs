@@ -344,6 +344,11 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private bool _enviando;
     private readonly List<AdjuntoParaEnviarDto> _adjuntosPendientes = [];
     private readonly AdjuntosCorreo _cargaAdjuntos = new();
+
+    // La apertura en la que se eligieron los archivos que se están leyendo: su respuesta no sale hasta que estén, o iría sin ellos.
+    // Al pasar a otra conversación deja de contar, porque esos archivos ya no son de la que se ve.
+    private int? _aperturaConAdjuntosPorLeer;
+    private bool LeyendoAdjuntos => _aperturaConAdjuntosPorLeer == _aperturaVigente;
     private string? _errorAdjuntos;
     private string _emailFallback = string.Empty;
     private string _ejecutivoSeleccionado = string.Empty;
@@ -2913,7 +2918,19 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         var vigencia = CapturarVigencia();
         var lote = _adjuntosPendientes.ToList();
         var previos = lote.Count;
-        var rechazo = await _cargaAdjuntos.AgregarAsync(e, lote);
+        RechazoAdjunto rechazo;
+        // Con otra lectura en marcha, esta elección se rechaza sin leer nada: la marca es de la primera.
+        var esLaUnica = _aperturaConAdjuntosPorLeer is null;
+        if (esLaUnica) _aperturaConAdjuntosPorLeer = _aperturaVigente;
+        try
+        {
+            rechazo = await _cargaAdjuntos.AgregarAsync(e, lote);
+        }
+        finally
+        {
+            if (esLaUnica) _aperturaConAdjuntosPorLeer = null;
+        }
+
         if (!MismaApertura(vigencia))
         {
             if (_conversacionSeleccionadaId == vigencia.ConversacionId)
@@ -2991,7 +3008,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         // correos idénticos al mismo destinatario, y un correo enviado no se
         // deshace.
         if (_enviando || _aplicandoMacro || VariablesPlantillaRespuesta.Pendientes(_textoRespuesta).Count > 0) return;
-        if (RevisionPendiente) return;
+        if (RevisionPendiente || LeyendoAdjuntos) return;
         if (_conversacionSeleccionadaId is not { } conversacionId || string.IsNullOrWhiteSpace(_textoRespuesta)) return;
         // Mientras carga otra conversación, el detalle aún es el de la anterior: no se envía con un canal que no es el suyo.
         if (_detalle is not { } detalle || detalle.Id != conversacionId) return;
