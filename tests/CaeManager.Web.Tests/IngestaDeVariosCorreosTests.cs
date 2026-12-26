@@ -396,6 +396,25 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         _relevanciasEvaluadas.Should().Be(2, "ya estaba procesado");
     }
 
+    /// <summary>Quien ya consta en el hilo con otro papel se añade con el de este correo: la bandeja busca a quien escribe por el suyo.</summary>
+    [Fact]
+    public async Task Al_completar_un_correo_quien_escribe_consta_como_tal_aunque_ya_participara_con_otro_papel()
+    {
+        await SembrarBuzonAsync();
+        Graph.Entrega(Correo("msg-1", "hilo-1") with { Participantes = [new("dos@ejemplo.es", RolParticipante.Para)] },
+            Correo("msg-2", "hilo-1") with { Participantes = [new(" DOS@ejemplo.es ", RolParticipante.De), new("dos@ejemplo.es", RolParticipante.Para)] });
+        _participanteQueFalla = " DOS@ejemplo.es ";
+        await IngerirAsync();
+
+        _participanteQueFalla = null;
+        await IngerirAsync();
+
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.Set<ParticipanteConversacion>().Select(p => p.Rol).ToListAsync())
+            .Should().BeEquivalentTo([RolParticipante.Para, RolParticipante.De]);
+        (await lectura.EventosConversacion.AnyAsync()).Should().BeFalse();
+    }
+
     /// <summary>Agotados los intentos, el correo ya estaba: el evento se da por resuelto y queda el aviso.</summary>
     [Fact]
     public async Task Agotados_los_intentos_el_correo_sin_procesar_del_todo_se_queda_con_su_aviso()

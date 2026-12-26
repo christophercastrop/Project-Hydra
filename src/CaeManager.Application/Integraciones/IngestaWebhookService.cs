@@ -56,8 +56,8 @@ public class IngestaWebhookService(
     /// <summary>
     /// Acuses de los mensajes ingeridos en ESTE <see cref="ProcesarAsync"/>, para enviarlos cuando la ingesta esté
     /// confirmada (<see cref="AcuseAutomaticoBuzonService"/>), no antes: un envío no se deshace, y un guardado que
-    /// fallase después devolvería el evento a la cola y repetiría el acuse. Un mensaje que falla a medias no entra:
-    /// su reintento lo descarta por duplicado, y es preferible perder un acuse a enviarlo dos veces.
+    /// fallase después devolvería el evento a la cola y repetiría el acuse. Un mensaje que entra sin
+    /// terminar de procesarse lleva el suyo; el reintento que lo completa no añade otro.
     /// </summary>
     public IReadOnlyList<AcusePendiente> AcusesPendientes => _acusesPendientes;
 
@@ -228,8 +228,8 @@ public class IngestaWebhookService(
             {
                 lectura = await IngerirMensajeAsync(conexion, accessTokenResultado.Valor, mensajeId, evento.EsUltimoIntento, cancellationToken);
             }
-            // Solo si el correo no llegó a incorporarse: es él el que no vale. Lo que falla después (la base, por ejemplo)
-            // alcanzaría igual a los siguientes, que esperan enteros al próximo intento.
+            // Solo si el correo no llegó a incorporarse: es él el que no vale. Lo que falla después ya se recoge en TratarAsync y
+            // deja el aviso; si aun así saliera algo, el evento entero espera al próximo intento.
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested && !_mensajesIncorporados.Contains(mensajeId))
             {
                 logger.LogWarning(
@@ -427,7 +427,7 @@ public class IngestaWebhookService(
 
     /// <summary>
     /// Lo que se hace con un correo ya incorporado: sus participantes y las propuestas que salen de él. Si algo falla, el correo
-    /// entra igual y quien llama deja el aviso. Se puede repetir: cada paso conserva lo que ya consta de este correo.
+    /// entra igual y quien llama deja el aviso. Se puede repetir si no terminó: los pasos que sí lo hicieron conservan lo suyo.
     /// </summary>
     /// <returns>Si se completó.</returns>
     private async Task<bool> TratarAsync(
@@ -594,14 +594,16 @@ public class IngestaWebhookService(
     {
         var mensaje = conversacion.Mensajes.Single(m => m.MensajeExternoId == mensajeId);
         var clasificacion = await clasificacionRuidoRepositorio.ObtenerPorMensajeIdAsync(mensaje.Id, cancellationToken);
-        // Los que ya constan, de este correo o de otro del hilo, no se repiten.
+        // Los que ya constan con ese papel, de este correo o de otro del hilo, no se repiten.
         var participantes = correo.Participantes
-            .Where(p => !conversacion.Participantes.Any(c => string.Equals(c.Email, p.Email?.Trim(), StringComparison.OrdinalIgnoreCase)))
+            .Where(p => !conversacion.Participantes.Any(c =>
+                c.Rol == p.Rol && string.Equals(c.Email, p.Email?.Trim(), StringComparison.OrdinalIgnoreCase)))
             .ToList();
         if (!await TratarAsync(conversacion, mensaje, clasificacion, participantes, cancellationToken))
             return false;
 
-        await conversacionRepositorio.RetirarAvisoDeCorreoSinCompletarAsync(mensaje, cancellationToken);
+        // Sin otra consulta: si fallara, lo hecho se guardaría con el aviso puesto y se repetiría.
+        conversacionRepositorio.RetirarAvisoDeCorreoSinCompletar(mensaje);
         return true;
     }
 

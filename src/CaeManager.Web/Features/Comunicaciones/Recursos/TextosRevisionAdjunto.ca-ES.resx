@@ -150,6 +150,9 @@
   <data name="CorreoSinCompletar" xml:space="preserve">
     <value>Aquest correu no s&apos;ha acabat de processar: hi poden faltar participants i propostes. Revisa&apos;l tu abans de donar-lo per atès.</value>
   </data>
+  <data name="CorreoSinCompletarCierre" xml:space="preserve">
+    <value>Comprovar un correu que no s&apos;ha acabat de processar</value>
+  </data>
   <data name="FaltanArchivosCierre" xml:space="preserve">
     <value>Comprovar els fitxers que falten d&apos;un correu</value>
   </data>

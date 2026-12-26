@@ -234,7 +234,7 @@ public class RecuperacionHuecoCorreoBajoRlsTests : IAsyncLifetime
             (await conversaciones.ObtenerConCorreoSinCompletarAsync("msg-ajeno")).Should().BeNull();
             var conversacion = await conversaciones.ObtenerConCorreoSinCompletarAsync("msg-propio");
             conversacion!.AgregarParticipante("otra@ejemplo.com", RolParticipante.Para, TipoParticipanteOrigen.Desconocido);
-            await conversaciones.RetirarAvisoDeCorreoSinCompletarAsync(conversacion.Mensajes.Single());
+            conversaciones.RetirarAvisoDeCorreoSinCompletar(conversacion.Mensajes.Single());
             await runtime.SaveChangesAsync();
         }
 

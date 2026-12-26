@@ -138,8 +138,8 @@ public interface IConversacionRepository
     /// <summary>La conversación del correo con ese Id externo, con sus mensajes y participantes, si tiene ese aviso; si no, null.</summary>
     Task<Conversacion?> ObtenerConCorreoSinCompletarAsync(string mensajeExternoId, CancellationToken cancellationToken = default);
 
-    /// <summary>Retira ese aviso: el correo ya está procesado.</summary>
-    Task RetirarAvisoDeCorreoSinCompletarAsync(Mensaje mensaje, CancellationToken cancellationToken = default);
+    /// <summary>Retira el aviso que cargó <see cref="ObtenerConCorreoSinCompletarAsync"/>: el correo ya está procesado.</summary>
+    void RetirarAvisoDeCorreoSinCompletar(Mensaje mensaje);
 
     /// <summary>
     /// Reserva el acuse automático de este buzón a este remitente, sin distinguir mayúsculas, y devuelve si la obtuvo:
