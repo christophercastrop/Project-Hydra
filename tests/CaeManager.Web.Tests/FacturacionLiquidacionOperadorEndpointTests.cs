@@ -49,7 +49,9 @@ public class FacturacionLiquidacionOperadorEndpointTests
         public string NombreEmpresa { get; set; } = "Obras y Estructuras del Ebro S.L.";
         public CobrosLiquidacionOperadorCaeDto Cobros { get; set; } = CobrosLiquidacionOperadorCaeDto.Ninguno;
         public bool Prohibido { get; set; }
-        public int TenantsSinAlcanceCompleto { get; set; }
+        public bool ConEbro { get; set; } = true;
+        /// <summary>Gestionadas en el mes que la serie no trae: se alcanzan solo en parte o su gestión ya terminó.</summary>
+        public IReadOnlyList<Guid> GestionadasAusentes { get; set; } = [];
     }
 
     private sealed record LlamadaRegistro(string EntidadTipo, int Filas, IReadOnlyDictionary<string, string> Criterios);
@@ -145,10 +147,22 @@ public class FacturacionLiquidacionOperadorEndpointTests
     [Fact]
     public async Task Con_alcance_parcial_cada_fila_dice_que_faltan_Empresas()
     {
-        var resultado = await DescargarAsync("?anyo=2026&mes=9", new Escenario { TenantsSinAlcanceCompleto = 2 });
+        var resultado = await DescargarAsync("?anyo=2026&mes=9", new Escenario { GestionadasAusentes = [Guid.NewGuid(), Guid.NewGuid()] });
 
         Filas(resultado.Contexto).Skip(1).Should().OnlyContain(f => f[14] == "Parcial: faltan 2 empresas que no alcanzas por completo",
             "como la nota del Excel: la liquidación no se importa como completa si faltan Empresas");
+    }
+
+    [Fact]
+    public async Task Sin_ninguna_Empresa_que_incluir_una_fila_dice_que_falta()
+    {
+        var resultado = await DescargarAsync("?anyo=2026&mes=9", new Escenario { ConEbro = false, GestionadasAusentes = [Guid.NewGuid(), Guid.NewGuid()] });
+
+        var fila = Filas(resultado.Contexto).Skip(1).Should().ContainSingle().Subject;
+        fila.Should().HaveCount(15);
+        fila[1].Should().Be("2026-09");
+        fila[5].Should().BeEmpty();
+        fila[14].Should().Be("Parcial: faltan 2 empresas que no alcanzas por completo");
     }
 
     [Fact]
@@ -288,10 +302,9 @@ public class FacturacionLiquidacionOperadorEndpointTests
                 ContarExtranjerosCobrablesDelMesQuery q => new ConteoExtranjerosCobrablesDelMesDto(
                     q.Anyo, q.Mes, [new ConteoExtranjerosCobrablesTenantDto(Ebro, "Ebro", 14, 12)], 0),
                 ObtenerTarifasOperadorCaeQuery => escenario.Tarifas,
-                ObtenerEmpresasGestionadasDelMesQuery q => new EmpresasGestionadasDelMesDto(true, new Dictionary<Guid, IReadOnlyList<TramoDeVigencia>>
-                {
-                    [Ebro] = [new TramoDeVigencia(new DateTime(q.Anyo, q.Mes, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(q.Anyo, q.Mes, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1))],
-                }),
+                ObtenerEmpresasGestionadasDelMesQuery q => new EmpresasGestionadasDelMesDto(true, (escenario.ConEbro ? escenario.GestionadasAusentes.Prepend(Ebro) : escenario.GestionadasAusentes).ToDictionary(
+                    id => id,
+                    _ => (IReadOnlyList<TramoDeVigencia>)[new TramoDeVigencia(new DateTime(q.Anyo, q.Mes, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(q.Anyo, q.Mes, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1))])),
                 ObtenerCobrosLiquidacionOperadorCaeQuery => escenario.Cobros,
                 _ => throw new NotSupportedException($"Consulta no prevista en este test: {request.GetType().Name}."),
             };
@@ -314,8 +327,7 @@ public class FacturacionLiquidacionOperadorEndpointTests
                 ];
             var punto = new PuntoSerieCuadroDto(q.Anyo, q.Mes, EstadoCifraMensual.Existe, cifras, lineas);
             return new SerieCuadroDireccionDto(
-                [punto with { Facturacion = null }], [new SerieTenantCuadroDto(Ebro, escenario.NombreEmpresa, [punto])],
-                escenario.TenantsSinAlcanceCompleto);
+                [punto with { Facturacion = null }], [new SerieTenantCuadroDto(Ebro, escenario.NombreEmpresa, [punto])], 0);
         }
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>

@@ -76,6 +76,10 @@ public sealed record EmpresaFacturada(
 }
 
 /// <param name="ExtranjerosDelMes">Las filas del Excel «Exportar extranjeros del mes» entero (todas las Empresas que alcanza quien mira).</param>
+/// <param name="TenantsSinAlcanceCompleto">
+/// Empresas gestionadas en el mes que no están en <paramref name="Empresas"/>: las que quien mira solo alcanza en parte y
+/// aquellas a las que ya no llega porque la gestión terminó.
+/// </param>
 public sealed record ModeloFacturacion(
     int Anyo, int Mes, EstadoCifraMensual Estado, IReadOnlyList<EmpresaFacturada> Empresas, IReadOnlyList<ImporteEnMoneda> Total,
     int ExtranjerosDelMes, int TenantsSinAlcanceCompleto, bool PuedeEditarTarifas, bool ImportesOcultos)
@@ -123,11 +127,15 @@ public static class FacturacionOperadorModelo
             }
         }
 
+        // Lo que falta sale de comparar con las Empresas gestionadas en el mes, no de las que la serie recorrió: una cuya gestión
+        // terminó después ya no está en la serie, y sin contarla aquí la liquidación pasaría por completa.
+        var sinIncluir = empresasOperadas.Distinct().Count() - empresas.Count;
+
         // El estado del mes es el del total de la serie, no el de la última Empresa que se recorrió.
         var estadoMes = serie.Total.Count > 0 ? serie.Total[0].Estado : EstadoDelMes(anyo, mes, ahoraUtc);
         return new ModeloFacturacion(
             anyo, mes, estadoMes, empresas, SumarPorMoneda(empresas.SelectMany(e => e.Cuota)),
-            extranjeros.PorTenant.Sum(t => t.Asignaciones), serie.TenantsSinAlcanceCompleto,
+            extranjeros.PorTenant.Sum(t => t.Asignaciones), sinIncluir,
             PuedeEditarTarifas: tarifas is not null, ImportesOcultos: tarifas is null);
     }
 

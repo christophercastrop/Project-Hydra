@@ -1,6 +1,7 @@
 using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
 using CaeManager.Application.Operaciones;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Dashboard;
@@ -68,7 +69,8 @@ public static class AutorizacionTarifasOperadorCae
 
     /// <summary>
     /// Las vigencias de las Asignaciones de Operación externas de <paramref name="operadorTenantId"/>, por Tenant
-    /// beneficiario. Se llama con el ámbito en el Tenant de origen del Operador. Una Programada no ha empezado y no
+    /// beneficiario. Solo las del servicio del contexto (Outbound), que es lo que se factura: una operación solo Inbound no da liquidación
+    /// y el tiempo cubierto solo por ella no se valora. Se llama con el ámbito en el Tenant de origen del Operador. Una Programada no ha empezado y no
     /// cuenta; una Cerrada cuenta hasta su cierre. Una Suspendida cuenta entera: la suspensión no guarda desde
     /// cuándo, y descontarla cambiaría meses ya cerrados. Toda Asignación externa cuenta como vigencia sobre el
     /// Tenant beneficiario entero, aunque su ámbito sea parcial: la tarifa es por Tenant, no por Cliente empresarial.
@@ -80,6 +82,7 @@ public static class AutorizacionTarifasOperadorCae
             .Where(o => !o.EsRaiz
                 && o.OperadorTenantId == operadorTenantId
                 && o.PropietarioTenantId != operadorTenantId
+                && o.Servicio == TenantsBeneficiariosAutorizados.ServicioDelContexto
                 && o.Estado != EstadoAsignacion.Programada)
             .Select(o => new { o.PropietarioTenantId, o.VigenciaDesde, o.VigenciaHasta })
             .ToListAsync(cancellationToken);

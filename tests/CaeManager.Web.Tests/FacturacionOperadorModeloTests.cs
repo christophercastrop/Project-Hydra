@@ -294,13 +294,17 @@ public class FacturacionOperadorModeloTests
         var sinTarifa = Tenant(otra, "Rubén Salas Quintana", Cifras(1, 0, 18), []);
         List<TarifaOperadorCaeDto> tarifas = [.. tarifasEbro, Tarifa(Reformas, Ext, 1m, moneda: "USD")];
 
-        var modelo = Construir(Serie(2, ebro, reformas, sinTarifa), extranjeros, tarifas);
+        // Dos gestionadas en el mes que la serie no trae. El 5 de la serie incluye Tenants que el Operador no gestiona: no cuenta.
+        var modelo = Construir(
+            Serie(5, ebro, reformas, sinTarifa), extranjeros, tarifas, operadas: [Ebro, Reformas, otra, Guid.NewGuid(), Guid.NewGuid()]);
 
         modelo.Total.Should().Equal(new ImporteEnMoneda("EUR", 730m), new ImporteEnMoneda("USD", 6m));
         modelo.TenantsSinAlcanceCompleto.Should().Be(2);
         modelo.AlcanceParcial.Should().BeTrue("el total no incluye las Empresas que no se alcanzan por completo");
         modelo.Empresas.Single(e => e.TenantId == otra).SinTarifa.Should().BeTrue();
         Construir(Serie(0, ebro), extranjeros, tarifas).AlcanceParcial.Should().BeFalse();
+        Construir(Serie(0, ebro), extranjeros, tarifas, operadas: [Ebro, Reformas]).TenantsSinAlcanceCompleto.Should().Be(1,
+            "una Empresa cuya gestión terminó ya no está en la serie, pero se gestionó en el mes");
     }
 
     [Fact]
