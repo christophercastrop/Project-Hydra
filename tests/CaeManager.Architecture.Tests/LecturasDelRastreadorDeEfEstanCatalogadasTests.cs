@@ -39,6 +39,10 @@ public class LecturasDelRastreadorDeEfEstanCatalogadasTests
             (1, "solo desvincula la evidencia ya rastreada por Id antes de releerla de la base; no devuelve datos de .Local, la lectura real pasa por el filtro de Tenant"),
         ["src/CaeManager.Infrastructure/Persistence/Repositories/AlertaCriticaRepository.cs"] =
             (1, "deduplica la alerta añadida en la misma unidad de trabajo; el predicado exige el Tenant actual"),
+        ["src/CaeManager.Infrastructure/Persistence/Repositories/ClasificacionRelevanciaCaeRepository.cs"] =
+            (1, "encuentra la clasificación añadida en la misma unidad de trabajo; el Id de la conversación es de un solo Tenant y solo la llama la ingesta, con un contexto por evento"),
+        ["src/CaeManager.Infrastructure/Persistence/Repositories/UltimoResumenNotificacionPlataformaRepository.cs"] =
+            (1, "encuentra el resumen añadido en la misma unidad de trabajo; el Id del Cliente empresarial es de un solo Tenant y solo la llama la ingesta, con un contexto por evento"),
         ["src/CaeManager.Infrastructure/Persistence/Repositories/RelacionEmpresarialRepository.cs"] =
             (1, "solo devuelve un booleano (alta pendiente del mismo par de Empresas, cuyos Ids son de un solo Tenant)"),
         ["src/CaeManager.Infrastructure/Persistence/Repositories/AceptacionContractualTenantRepository.cs"] =

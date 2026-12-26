@@ -50,8 +50,9 @@ namespace CaeManager.Infrastructure.Persistence;
 /// </para>
 ///
 /// <para>
-/// Con Sesión Privilegiada no bloquea nada: el acceso no sale de estas filas. Sin cuenta o sin Tenant activo tampoco, y la
-/// comprobación posterior falla cerrada.
+/// Con Sesión Privilegiada, <see cref="BloquearAsync"/> no bloquea nada: el acceso no sale de estas filas. Sin cuenta o sin
+/// Tenant activo tampoco, y la comprobación posterior falla cerrada. <see cref="BloquearCuentaAsync"/> no mira la sesión: la
+/// cuenta es la de otra persona.
 /// </para>
 /// </remarks>
 public class BloqueoAccesoEfectivo(
@@ -62,9 +63,7 @@ public class BloqueoAccesoEfectivo(
 
     public async Task<Result<EquipoBloqueado>> BloquearAsync(CancellationToken cancellationToken = default)
     {
-        if (dbContext.Database.CurrentTransaction is null)
-            throw new InvalidOperationException(
-                "El bloqueo del acceso solo dura lo que su transacción: tómalo dentro de ITransaccionDeComando.");
+        ExigirTransaccion();
 
         var cuenta = await usuarioActual.ObtenerUsuarioActualIdAsync();
         if (await sesionPrivilegiada.ObtenerAsync(cancellationToken) is not null
@@ -72,7 +71,29 @@ public class BloqueoAccesoEfectivo(
             || tenantActual.TenantId is not { } propietario)
             return new EquipoBloqueado(cuenta, new HashSet<Guid>());
 
-        var origen = await usuarioActual.ObtenerTenantOrigenIdAsync() ?? Guid.Empty;
+        return await RetenerCuentaAsync(
+            usuarioId, propietario, await usuarioActual.ObtenerTenantOrigenIdAsync() ?? Guid.Empty, cancellationToken);
+    }
+
+    public async Task<Result<EquipoBloqueado>> BloquearCuentaAsync(
+        Guid usuarioId, Guid tenantOrigenId, CancellationToken cancellationToken = default)
+    {
+        ExigirTransaccion();
+        return tenantActual.TenantId is { } propietario
+            ? await RetenerCuentaAsync(usuarioId, propietario, tenantOrigenId, cancellationToken)
+            : new EquipoBloqueado(usuarioId, new HashSet<Guid>());
+    }
+
+    private void ExigirTransaccion()
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+            throw new InvalidOperationException(
+                "El bloqueo del acceso solo dura lo que su transacción: tómalo dentro de ITransaccionDeComando.");
+    }
+
+    private async Task<Result<EquipoBloqueado>> RetenerCuentaAsync(
+        Guid usuarioId, Guid propietario, Guid origen, CancellationToken cancellationToken)
+    {
         try
         {
             var topeAnterior = await CerrojosEstadoMaterializado.FijarTopeDeEsperaAsync(dbContext, TopeDeEspera);

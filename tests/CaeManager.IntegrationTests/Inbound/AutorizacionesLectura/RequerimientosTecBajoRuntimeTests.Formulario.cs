@@ -186,7 +186,7 @@ public partial class RequerimientosTecBajoRuntimeTests
                     NullLogger<SubirFormularioCentroTecCommandHandler>.Instance);
             var subir = Subida(db, almacen);
             SubirFormularioCentroTecCommand Enviar(byte[] contenido, Guid? anterior = null) =>
-                new(fila.Id, anterior, new MemoryStream(contenido, writable: false), contenido.Length);
+                new(guardado.Generaciones.Single(), anterior, new MemoryStream(contenido, writable: false), contenido.Length);
             (await subir.Handle(Enviar(guardado.Copias.Single().Pdf), default)).Error.Should()
                 .Be(SubirFormularioCentroTecCommandHandler.SinCambios);
             (await subir.Handle(Enviar([1, 2, 3]), default)).Error.Should().Be(SubirFormularioCentroTecCommandHandler.PdfInvalido);

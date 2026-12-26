@@ -1,3 +1,4 @@
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Visitas;
 
 namespace CaeManager.Application.Tests.Visitas;
@@ -6,12 +7,36 @@ namespace CaeManager.Application.Tests.Visitas;
 public class VisitaRepositorioFalso : IVisitaRepository
 {
     public List<Visita> Visitas { get; } = [];
+    public List<Guid> Recargas { get; } = [];
+    public Guid? EnConflicto { get; set; }
+    private readonly Dictionary<Guid, Visita> _copiasCanceladas = [];
+
+    public Visita SimularReactivacionEnOtraSesion(Visita vigente)
+    {
+        // El circuito conserva la versión cancelada. La otra sesión guardó la reactivación con otra versión.
+        var copia = new Visita(vigente.CentroId, vigente.FechaInicio, vigente.FechaFin, vigente.Notas);
+        typeof(Entity).GetProperty(nameof(Entity.Id))!.SetValue(copia, vigente.Id);
+        if (vigente.ConversacionOrigenId is { } origen && vigente.FechaHoraSolicitudUtc is { } solicitud)
+            copia.RegistrarOrigenSolicitud(origen, solicitud);
+
+        var cancelacion = DateTime.UtcNow.AddMinutes(-5);
+        copia.Cancelar(cancelacion, null);
+        _copiasCanceladas.Add(copia.Id, copia);
+        vigente.Cancelar(cancelacion, null);
+        vigente.Reactivar(DateTime.UtcNow, null);
+        return copia;
+    }
 
     public Task<Visita?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Visitas.FirstOrDefault(v => v.Id == id));
+        Task.FromResult(_copiasCanceladas.GetValueOrDefault(id) ?? Visitas.FirstOrDefault(v => v.Id == id));
 
-    public Task<Visita?> ObtenerPorIdActualizadoAsync(Guid id, CancellationToken cancellationToken = default) =>
-        ObtenerPorIdAsync(id, cancellationToken);
+    public Task<Visita?> ObtenerPorIdActualizadoAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        Recargas.Add(id);
+        if (id == EnConflicto) throw new Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException();
+        _copiasCanceladas.Remove(id);
+        return ObtenerPorIdAsync(id, cancellationToken);
+    }
 
     public void Agregar(Visita visita) => Visitas.Add(visita);
 }

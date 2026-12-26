@@ -85,12 +85,20 @@
                 <Badge Tono="TonoBadge.Peligro" title="@Textos["ContadorErroresAyuda", TotalErrores, TotalRecibidos]">@Textos["ContadorErrores", TotalErrores]</Badge>
                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="LimpiarResueltos">@Textos["LimpiarResueltos"]</Boton>
             </div>
-            <div class="barra-progreso-subida" role="progressbar" aria-valuemin="0" aria-valuemax="@TotalRecibidos" aria-valuenow="@ArchivosLeidos"><span style="width: @PorcentajeProgreso%"></span></div>
+            <div class="barra-progreso-subida" role="progressbar" aria-label="@Textos["ProgresoEtiqueta"]" aria-valuemin="0" aria-valuemax="@TotalRecibidos" aria-valuenow="@ArchivosLeidos"><span style="width: @PorcentajeProgreso%"></span></div>
             <div class="resumen-subida-masiva">
                 <span class="ayuda-solo-propone"><span class="indicador-sistema" aria-hidden="true"></span>@Textos["SoloPropone"]</span>
                 <span class="pista-lote-subida-masiva">@(HayArchivosEnCurso ? Textos["EnCurso", ArchivosEnCurso] : Textos["LoteTerminado"])</span>
             </div>
         </section>
+        @* Cada rechazo se anuncia una vez. Cambiar de filtro no vuelve a insertar la alerta. *@
+        <div class="anuncios-subida-masiva">
+            @{ var clavesAnuncios = new ClavesDeHermanos(); }
+            @foreach (var rechazado in _items.Where(i => i.MensajeError is not null))
+            {
+                <div @key="clavesAnuncios.De(rechazado.ClaveLocal)" role="alert">@rechazado.AnuncioError</div>
+            }
+        </div>
         <section class="panel-lote-subida-masiva" aria-label="@Textos["PanelEtiqueta"]">
             <header><span>@Textos["PanelEtiqueta"]</span>@foreach (var filtro in Filtros) { <button type="button" class="@(filtro.Valor == _filtro ? "filtro-lote activo" : "filtro-lote")" aria-pressed="@(filtro.Valor == _filtro)" @onclick="() => _filtro = filtro.Valor">@Textos[filtro.Clave]</button> }</header>
             @if (ItemsFiltrados.Count == 0)
@@ -112,6 +120,7 @@
                                         @if (item.Confianza is { } confianza) { <span class="confianza-ia-subida"><span class="indicador-sistema" aria-hidden="true"></span>@Textos["Confianza", confianza]</span> }
                                         @if (DetalleItem(item) is { } detalle) { <span class="detalle-item-subida-masiva">@detalle</span> }
                                     </div>
+                                    @if (item.Estado == EstadoItem.PendienteConfirmar && item.PaginasSinLeer > 0) { <span class="item-subida-masiva-propuesta" role="status">@Textos["PaginasSinLeer", item.PaginasSinLeer]</span> }
                                     @if (item.Estado == EstadoItem.PendienteConfirmar && item.Propuesta.EstaVacia) { <span class="item-subida-masiva-propuesta">@Textos["PropuestaSinDatos"]</span> }
                                     @if (item.Estado == EstadoItem.PendienteConfirmar && !item.Propuesta.EstaVacia) { <span class="item-subida-masiva-propuesta">@ResumenPropuesta(item)</span> }
                                     @if (item.Estado == EstadoItem.PendienteConfirmar && item.AvisoFirma is not null) { <span class="item-subida-masiva-propuesta">@item.AvisoFirma</span> }

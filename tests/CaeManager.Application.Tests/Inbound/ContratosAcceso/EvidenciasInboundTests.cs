@@ -36,7 +36,7 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 public partial class EvidenciasInboundTests
 {
     private readonly Requisitos.PlantillaRequisitosRepositorioFalso _plantillas = new();
-    private static readonly byte[] Contenido = [0x25, 0x50, 0x44, 0x46, 1, 2, 3];
+    private static readonly byte[] Contenido = [0x25, 0x50, 0x44, 0x46, 0x2D, 1, 2, 3];
 
     private readonly Guid _cliente = Guid.NewGuid();
     private readonly Guid _tenantContratista = Guid.NewGuid();
@@ -126,7 +126,7 @@ public partial class EvidenciasInboundTests
 
     private RegistrarEvidenciaInboundCommand Comando(TipoDocumento? tipo = null, ConclusionAptitud? conclusion = null, Guid? documento = null) =>
         new(_contrato.Id, documento ?? _documento, (tipo ?? _tipoFormacion).Id, conclusion, FechasDelOriginal,
-            HuellaVista: conclusion is null ? null : HuellaDelContenido);
+            HuellaVista: HuellaDelContenido);
 
     [Fact]
     public async Task Una_evidencia_no_medica_copia_el_original_al_almacenamiento_del_Tenant_del_Cliente_empresarial_con_su_huella()

@@ -14,6 +14,7 @@
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosCentroInbound> Textos
 @inject IStringLocalizer<TextosContratosAcceso> TextosContrato
+@inject Microsoft.Extensions.Options.IOptions<CaeManager.Web.Features.Inbound.Validacion.OpcionesValidacionInbound> Validacion
 
 <LimiteDeErrores Pagina="this">
 <PageTitle>@(_centro?.Nombre ?? Textos["Centro"].Value) — @Marca.Nombre</PageTitle>
@@ -251,6 +252,10 @@
                                                 {
                                                     @(string.IsNullOrWhiteSpace(fila.RequisitoQueBloquea) ? Textos["SinRequisitosQueImpidanLaEntrada"].Value : fila.RequisitoQueBloquea)
                                                     <div class="inbound-secundario">@fila.Detalle</div>
+                                                }
+                                                @if (fila.Estado == EstadoAptitudHoy.NoApto && Validacion.Value.Habilitado)
+                                                {
+                                                    <div><a href="@($"/inbound/validacion?centro={CentroId}&trabajador={fila.TrabajadorId}")" aria-label="@Textos["VerDocumentosPorValidarDe", fila.Nombre]">@Textos["VerDocumentosPorValidar"]</a></div>
                                                 }
                                             </td>
                                         }

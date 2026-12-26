@@ -1,10 +1,14 @@
+using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
+using CaeManager.Application.Visitas.Antelacion;
 using CaeManager.Application.Visitas.Commands.CancelarVisita;
 using CaeManager.Application.Visitas.Commands.ReactivarVisita;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Visitas;
 using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -99,6 +103,66 @@ public class ReactivarVisitaConcurrenciaTests : IAsyncLifetime
         var despues = await LeerAsync(visitaId);
         despues.Should().Be(antes, "no se escribió nada: ni la versión ni la reactivación de B");
         (await ContarAuditoriaAsync(visitaId)).Should().Be(filasAntes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Otra_escritura_del_circuito_no_guarda_el_sello_cancelado_ni_pierde_el_anterior(bool reactivar)
+    {
+        var id = await SembrarVisitaAsync();
+        await using var contexto = CrearContexto();
+        var visita = await contexto.Visitas.SingleAsync(v => v.Id == id);
+        var centro = await contexto.Centros.SingleAsync(c => c.Id == visita.CentroId);
+        centro.EstablecerGestionCae(ModalidadGestionCae.SinGestionCae);
+        var anterior = new Visita(centro.Id, visita.FechaInicio, visita.FechaFin, null);
+        contexto.Visitas.Add(anterior);
+        var trabajador = Trabajador.DeEmpresa(centro.EmpresaId, "Ana", "García", "77189989B");
+        contexto.Trabajadores.Add(trabajador);
+        contexto.ParametrosSistema.Add(new ParametroSistema(30, 15));
+        foreach (var pendiente in new[] { anterior, visita })
+        {
+            pendiente.RegistrarOrigenSolicitud(Guid.NewGuid(), DateTime.UtcNow.AddHours(-1));
+            contexto.VisitasTrabajadores.Add(new VisitaTrabajador(pendiente.Id, trabajador.Id));
+        }
+        await contexto.SaveChangesAsync();
+        var evaluador = new EvaluadorExpedienteVisitaService(contexto, contexto, contexto, contexto,
+            new EvaluacionDeAccesoPorCentroService(contexto, contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso()),
+            contexto, new VisitaRepository(contexto), contexto, NullLogger<EvaluadorExpedienteVisitaService>.Instance);
+        (await evaluador.EvaluarActualizadaAsync(anterior.Id)).Should().BeTrue();
+
+        var version = reactivar ? (await CancelarAsync(contexto, id, "Aplazada")).Valor.VersionResultante : Guid.Empty;
+        var intentos = 0;
+        var intentoDeSello = false;
+        void Cancelar(object? remitente, SavingChangesEventArgs args)
+        {
+            if (++intentos == 1 && reactivar) return;
+            intentoDeSello = visita.FechaHoraExpedienteCompletoUtc is not null;
+            throw new OperationCanceledException();
+        }
+        contexto.SavingChanges += Cancelar;
+        if (reactivar)
+        {
+            var handler = new ReactivarVisitaCommandHandler(new VisitaRepository(contexto), contexto,
+                new AlcanceDatosServiceFalso(), evaluador, NullLogger<ReactivarVisitaCommandHandler>.Instance);
+            (await handler.Handle(new ReactivarVisitaCommand(id, version), CancellationToken.None)).EsExitoso.Should().BeTrue();
+            intentos.Should().Be(2);
+        }
+        else
+            await Assert.ThrowsAsync<OperationCanceledException>(() => evaluador.EvaluarActualizadaAsync(id));
+        contexto.SavingChanges -= Cancelar;
+        intentoDeSello.Should().BeTrue();
+        visita.FechaHoraExpedienteCompletoUtc.Should().BeNull();
+        var otra = new Visita(centro.Id, visita.FechaInicio, visita.FechaFin, null);
+        contexto.Visitas.Add(otra);
+        await contexto.SaveChangesAsync();
+
+        await using var lectura = CrearContexto();
+        (await lectura.Visitas.AnyAsync(v => v.Id == otra.Id)).Should().BeTrue();
+        (await lectura.Visitas.SingleAsync(v => v.Id == anterior.Id)).FechaHoraExpedienteCompletoUtc.Should().NotBeNull();
+        var guardada = await lectura.Visitas.SingleAsync(v => v.Id == id);
+        guardada.EstaCancelada.Should().BeFalse();
+        guardada.FechaHoraExpedienteCompletoUtc.Should().BeNull();
     }
 
     // ── Composición ───────────────────────────────────────────────────────
