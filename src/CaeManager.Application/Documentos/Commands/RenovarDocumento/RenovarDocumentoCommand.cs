@@ -7,6 +7,7 @@ using CaeManager.Application.Documentos.Eventos;
 using CaeManager.Application.Proyectos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
+using CaeManager.Application.Trabajadores.Deteccion;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.DocumentosIa;
@@ -90,6 +91,7 @@ public class RenovarDocumentoCommandHandler(
     IVerificadorArchivoAlmacenado verificadorArchivo,
     INacimientoGestionAutomaticaService gestionAutomatica,
     IActorAuditoria actorAuditoria,
+    IRelevoDeteccionTrabajadoresService relevoDeteccion,
     // Opcional solo mientras la PR #2104 cambia los tests que construyen este handler: el contenedor siempre lo resuelve
     // (InvalidadorAlcanceInerte por defecto, el AlcanceDatosService del circuito en la Web). Issue #2118.
     IInvalidadorAlcance? invalidadorAlcance = null)
@@ -296,15 +298,16 @@ public class RenovarDocumentoCommandHandler(
 
         // La mensualidad entra por aquí, no por Crear: el certificado de agosto reemplaza al de julio renovándolo.
         // Sin este reencolado, el archivo nuevo jamás se validaría. Mismo SaveChangesAsync que el resto del cambio —
-        // se confirman juntos o ninguno, la garantía de CrearDocumentoCommand. Los análisis IA
-        // (VerificacionIa/DeteccionTrabajadores) siguen sin reencolarse al renovar — decisión pendiente aparte, por su
-        // coste de LLM en cada renovación (plan de la épica, PR-3).
+        // se confirman juntos o ninguno, la garantía de CrearDocumentoCommand. VerificacionIa sigue sin
+        // reencolarse al renovar, por su coste de LLM; la detección de personal sí (Chris, 2026-12-26).
         if (tipoDocumento.PerfilDocumentoOficial != PerfilDocumentoOficial.Ninguno)
         {
             var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
             colaAnalisis.Agregar(new TrabajoAnalisisDocumento(
                 nuevo.Id, usuarioId, TipoAnalisisDocumento.VerificacionFirmaDigital));
         }
+
+        await relevoDeteccion.AgregarAsync(anterior, nuevo, tipoDocumento, cancellationToken);
 
         request.RegistrarAlta?.Invoke(nuevo.Id);
         await unitOfWork.SaveChangesAsync(cancellationToken);

@@ -63,7 +63,7 @@ public class AcreditacionesAlCorregirElDocumentoTests
                 Documentos, Mundo.TiposDocumentoContexto, new AlcanceDatosServiceFalso(), new ProyectosQueryContextFalso(),
                 new CaminosDeAltaAcreditacionesTests.ColaAnalisisSinUso(), new CurrentUserServiceFalso(), Mundo.Acreditaciones,
                 Mundo.Servicio(), new SerializacionAltasAcreditacionEmpresaFalsa(), new PublisherFalso(), new UnitOfWorkFalso(),
-                new VerificadorArchivoAlmacenadoPermisivo(), Mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso())
+                new VerificadorArchivoAlmacenadoPermisivo(), Mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso(), new RelevoDeteccionTrabajadoresFalso())
                 .Handle(comando, CancellationToken.None);
             resultado.EsExitoso.Should().BeTrue();
             resultado.Valor.Should().Be(Documento.Id, "precondición: es una corrección del mismo registro");

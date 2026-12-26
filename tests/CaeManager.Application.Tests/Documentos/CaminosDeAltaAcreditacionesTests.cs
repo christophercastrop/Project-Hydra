@@ -319,7 +319,7 @@ public class CaminosDeAltaAcreditacionesTests
         MundoAcreditaciones mundo, DocumentoRepositorioFalso documentos, SerializacionAltasAcreditacionEmpresaFalsa serializacion) => new(
         documentos, mundo.TiposDocumentoContexto, new AlcanceDatosServiceFalso(), new ProyectosQueryContextFalso(),
         new ColaAnalisisSinUso(), new CurrentUserServiceFalso(), mundo.Acreditaciones, mundo.Servicio(), serializacion,
-        new PublisherFalso(), new UnitOfWorkFalso(), new VerificadorArchivoAlmacenadoPermisivo(), mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso());
+        new PublisherFalso(), new UnitOfWorkFalso(), new VerificadorArchivoAlmacenadoPermisivo(), mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso(), new RelevoDeteccionTrabajadoresFalso());
 
     [Fact]
     public async Task Crear_un_acceso_de_plataforma_acredita_ante_el_solo_los_documentos_que_su_centro_exige()
@@ -932,7 +932,7 @@ public class CaminosDeAltaAcreditacionesTests
         trabajo.VersionDocumentoEncolada.Should().Be(documento.Version);
     }
 
-    private sealed class ColaAnalisisEnMemoria : ITrabajoAnalisisDocumentoRepository
+    internal sealed class ColaAnalisisEnMemoria : ITrabajoAnalisisDocumentoRepository
     {
         public List<TrabajoAnalisisDocumento> Trabajos { get; } = [];
 
