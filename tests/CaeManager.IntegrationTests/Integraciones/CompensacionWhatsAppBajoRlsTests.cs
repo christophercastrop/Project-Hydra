@@ -160,10 +160,13 @@ public class CompensacionWhatsAppBajoRlsTests
         (guardado.Estado, guardado.Intentos).Should().Be((EstadoEventoWebhook.Completado, 0));
         (await bd.Mensajes.Select(m => m.MensajeExternoId).ToListAsync()).Should().BeEquivalentTo(
             conRespuestaAutomatica ? new[] { "wamid.1", "wamid.2", "wamid.respuesta" } : new[] { "wamid.1", "wamid.2" });
-        (await bd.Conversaciones.SingleAsync()).EjecutivoAsignadoId.Should().Be(administrador);
-        almacen.Subidas.Should().Equal("1-confirmado.pdf", "2-confirmado.pdf", "3-huerfano.pdf");
-        (await bd.AdjuntosMensaje.Select(a => a.ArchivoUrl).ToListAsync()).Should().BeEquivalentTo("2-confirmado.pdf", "3-huerfano.pdf");
-        almacen.Borradas.Should().Equal("1-confirmado.pdf");
+        (await bd.Conversaciones.Select(c => c.EjecutivoAsignadoId).Distinct().ToListAsync()).Should().Equal(administrador);
+        // Con respuesta automática se guarda antes de responder al primero: el corte llega sin haber subido el segundo.
+        string[] deshechos = conRespuestaAutomatica ? ["1-confirmado.pdf"] : ["1-confirmado.pdf", "2-huerfano.pdf"];
+        string[] guardados = conRespuestaAutomatica ? ["2-confirmado.pdf", "3-huerfano.pdf"] : ["3-confirmado.pdf", "4-huerfano.pdf"];
+        almacen.Subidas.Should().Equal([.. deshechos, .. guardados]);
+        (await bd.AdjuntosMensaje.Select(a => a.ArchivoUrl).ToListAsync()).Should().BeEquivalentTo(guardados);
+        almacen.Borradas.Should().BeEquivalentTo(deshechos);
         avisos.Publicados.Should().Be(2);
         whatsApp.Envios.Should().Be(conRespuestaAutomatica ? 1 : 0);
     }

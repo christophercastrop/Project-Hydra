@@ -141,4 +141,6 @@
   <data name="ErrorMicrosoft" xml:space="preserve">
     <value>Microsoft canceló la conexión o devolvió un error. No se ha conectado ningún buzón; puedes intentarlo de nuevo.</value>
   </data>
+  <data name="PersonaFueraDeLaLista" xml:space="preserve"><value>Otra persona (no está en la lista)</value></data>
+  <data name="PersonaFueraDeLaListaNumerada" xml:space="preserve"><value>Otra persona {0} (no está en la lista)</value></data>
 </root>

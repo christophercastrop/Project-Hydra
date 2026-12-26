@@ -292,6 +292,10 @@
                 {
                     <option value="@gestor.Id">@gestor.NombreCompleto</option>
                 }
+                @if (_lineaEnEdicion?.ComercialAsignadoId is { } fijo && FaltaEnLaLista(fijo))
+                {
+                    <option value="@fijo">@Textos["PersonaFueraDeLaLista"]</option>
+                }
             </CampoSelect>
         }
         else
@@ -304,6 +308,14 @@
                         <input type="checkbox" checked="@_lineaMiembros.Contains(gestor.Id)"
                                @onchange="e => AlternarMiembroPool(gestor.Id, e.Value is true)" />
                         @gestor.NombreCompleto
+                    </label>
+                }
+                @foreach (var (miembro, indice) in _lineaEnEdicion?.MiembrosPool.Where(FaltaEnLaLista).Select((m, i) => (m, i + 1)) ?? [])
+                {
+                    <label class="opcion-pool-linea">
+                        <input type="checkbox" checked="@_lineaMiembros.Contains(miembro)"
+                               @onchange="e => AlternarMiembroPool(miembro, e.Value is true)" />
+                        @Textos["PersonaFueraDeLaListaNumerada", indice]
                     </label>
                 }
             </div>
