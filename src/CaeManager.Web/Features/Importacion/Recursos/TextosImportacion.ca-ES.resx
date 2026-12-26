@@ -409,7 +409,7 @@
     <value>Importación completada.</value>
   </data>
   <data name="AvisoRegistroHistorial" xml:space="preserve">
-    <value>Les dades s’han desat. No hem pogut confirmar el registre a l’historial. No cal repetir la importació.</value>
+    <value>La importació ha acabat. No hem pogut confirmar el registre a l’historial. No cal repetir la importació.</value>
   </data>
   <data name="ErrorImportacion" xml:space="preserve">
     <value>No pudimos completar la importación. Intenta nuevamente en unos segundos.</value>

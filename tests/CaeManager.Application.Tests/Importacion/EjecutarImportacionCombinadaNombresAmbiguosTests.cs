@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Importacion;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Empresas;
@@ -88,8 +89,88 @@ public class EjecutarImportacionCombinadaNombresAmbiguosTests
         escenario.Relaciones.Agregadas.Should().BeEmpty();
         escenario.CentroRepositorio.Centros.Should().BeEmpty();
         resultado.Omitidos.Where(o => o.Hoja != "Clientes").Select(o => (o.Hoja, o.Fila)).Should().Equal(("Empresas", 3), ("Centros", 4));
-        resultado.Omitidos.Where(o => o.Hoja != "Clientes").Should().OnlyContain(o => o.Motivo.Contains("lleva un CIF que no es el de ese Cliente"));
+        resultado.Omitidos.Where(o => o.Hoja != "Clientes").Should().OnlyContain(o => o.Motivo == MotivosDeOmision.ClienteConOtroCif(porNombre.RazonSocial));
         resultado.Omitidos.Count(o => o.Hoja == "Clientes").Should().Be(omitidaAlAnalizar ? 0 : 1);
+    }
+
+    /// <summary>
+    /// Lo mismo con el nombre citado como Empresa, sea un Cliente o una Subcontrata, con autoridad total o acotada y aunque
+    /// solo cambien las mayúsculas: no se escribe en la Empresa que lleva ese nombre con otro CIF.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false, false, false)]
+    [InlineData(false, false, false, true)]
+    [InlineData(false, false, true, false)]
+    [InlineData(false, false, true, true)]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, true, false, true)]
+    [InlineData(false, true, true, false)]
+    [InlineData(false, true, true, true)]
+    [InlineData(true, false, false, false)]
+    [InlineData(true, false, false, true)]
+    [InlineData(true, false, true, false)]
+    [InlineData(true, false, true, true)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, true, false, true)]
+    [InlineData(true, true, true, false)]
+    [InlineData(true, true, true, true)]
+    public async Task Un_nombre_citado_como_Empresa_con_el_CIF_de_otra_no_escribe_en_ella(
+        bool subcontrata, bool acotada, bool enMayusculas, bool omitidaAlAnalizar)
+    {
+        var escenario = new EscenarioImportacionCombinada();
+        var otra = Cliente("Empresa A", CifUno);
+        var citada = subcontrata ? Empresa.CrearComoSubcontrata("Empresa B", CifDos, nivelServicio: "Estándar") : Cliente("Empresa B", CifDos);
+        var cliente = Cliente(ClienteUnico, "A58818501");
+        escenario.EmpresaRepositorio.Empresas.AddRange([otra, citada, cliente]);
+        escenario.Relaciones.Permitir = true;
+        var nombre = enMayusculas ? "EMPRESA B" : "Empresa B";
+        var plan = EscenarioImportacionCombinada.Plan(
+            clientes: omitidaAlAnalizar ? [] : [new ClienteImportadoDto(nombre, CifUno, false, YaExiste: true, Fila: 2)],
+            empresas: [new EmpresaCombinadaImportadaDto(nombre, [ClienteUnico], YaExiste: true, Fila: 3)],
+            centros: [new CentroImportadoDto("Centro A", ClienteUnico, nombre, null, null, null, null, YaExiste: false, Fila: 4)],
+            trabajadores: [new TrabajadorImportadoDto(nombre, "Ana", "Prueba", "12345678Z", null, null, YaExiste: false, Fila: 5)],
+            clientesOmitidos: omitidaAlAnalizar ? [new ClienteOmitidoDto(nombre, CifUno)] : null);
+        var alcance = acotada
+            ? new CaeManager.Application.Tests.Clientes.AlcanceDatosServiceFalso(
+                tieneAccesoTotal: false, clienteIdsVisibles: [otra.Id, citada.Id, cliente.Id], empresaIdsParaGestion: [otra.Id, citada.Id, cliente.Id],
+                centroIdsParaGestion: [], trabajadorIdsVisibles: [])
+            : null;
+
+        // Con Reemplazar y solo otras mayúsculas, la fila renombraría a «Empresa A» y el nombre ya sería ambiguo por sí mismo.
+        var resultado = await escenario.EjecutarAsync(
+            plan, reemplazar: !enMayusculas, alcance, acotada ? AutoridadCargaMasiva.Acotada : AutoridadCargaMasiva.Total);
+
+        escenario.Relaciones.Agregadas.Should().BeEmpty();
+        escenario.CentroRepositorio.Centros.Should().BeEmpty();
+        (resultado.EmpresasActualizadas, resultado.EmpresasCreadas, resultado.TrabajadoresCreados).Should().Be((0, 0, 0));
+        var queCitan = resultado.Omitidos.Where(o => o.Hoja != "Clientes").ToList();
+        queCitan.Select(o => (o.Hoja, o.Fila)).Should().Equal(("Empresas", 3), ("Centros", 4), ("Trabajadores", 5));
+        queCitan.Should().OnlyContain(o => o.Motivo == MotivosDeOmision.EmpresaConOtroCif(nombre));
+    }
+
+    /// <summary>El Cliente citado no tiene CIF en el sistema y el que le da la fila omitida es de una Empresa dada de baja.</summary>
+    [Fact]
+    public async Task Una_fila_omitida_con_el_CIF_de_una_Empresa_de_baja_no_cierra_Relaciones_ni_crea_Centros()
+    {
+        var (escenario, _, _, citado) = ConUnaRelacionVigente();
+        citado.Actualizar(citado.RazonSocial, null);
+        var deBaja = Cliente("Empresa de baja", "A58818501");
+        deBaja.MarcarComoEliminado(Guid.NewGuid());
+        escenario.EmpresaRepositorio.Empresas.Add(deBaja);
+        var plan = EscenarioImportacionCombinada.Plan(
+            centros: [new CentroImportadoDto("Centro A", citado.RazonSocial, EmpresaProveedora, null, null, null, null, YaExiste: false, Fila: 4)],
+            empresas: [new EmpresaCombinadaImportadaDto(EmpresaProveedora, [citado.RazonSocial], YaExiste: true, Fila: 3)],
+            clientesOmitidos: [new ClienteOmitidoDto(citado.RazonSocial, "A58818501")]);
+        var soloCentros = plan with { OperacionId = Guid.NewGuid(), Empresas = [] };
+
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar: true);
+        var resultadoSoloCentros = await escenario.EjecutarAsync(soloCentros, reemplazar: true);
+
+        escenario.Relaciones.Cerradas.Should().BeEmpty();
+        escenario.Relaciones.Agregadas.Should().BeEmpty();
+        escenario.CentroRepositorio.Centros.Should().BeEmpty();
+        resultado.Omitidos.Select(o => (o.Hoja, o.Fila)).Should().Equal(("Empresas", 3), ("Centros", 4));
+        resultadoSoloCentros.Omitidos.Select(o => (o.Hoja, o.Fila)).Should().Equal(("Centros", 4));
     }
 
     /// <summary>Que la fila de Clientes se omita no impide citar al Cliente si el CIF es el suyo o si en el sistema no tiene ninguno.</summary>

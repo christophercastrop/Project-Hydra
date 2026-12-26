@@ -409,7 +409,7 @@
     <value>Importación completada.</value>
   </data>
   <data name="AvisoRegistroHistorial" xml:space="preserve">
-    <value>Los datos se han guardado. No hemos podido confirmar el registro en el historial. No hace falta repetir la importación.</value>
+    <value>La importación ha terminado. No hemos podido confirmar el registro en el historial. No hace falta repetir la importación.</value>
   </data>
   <data name="ErrorImportacion" xml:space="preserve">
     <value>No pudimos completar la importación. Intenta nuevamente en unos segundos.</value>

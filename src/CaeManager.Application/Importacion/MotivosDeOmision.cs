@@ -20,6 +20,8 @@ public static class MotivosDeOmision
     public static string CriticoNoValido => Textos.GetString(nameof(CriticoNoValido))!;
     public static string ClienteConOtroCif(string razonSocial) =>
         string.Format(CultureInfo.CurrentCulture, Textos.GetString(nameof(ClienteConOtroCif))!, razonSocial);
+    public static string EmpresaConOtroCif(string razonSocial) =>
+        string.Format(CultureInfo.CurrentCulture, Textos.GetString(nameof(EmpresaConOtroCif))!, razonSocial);
 
     public const string HojaDocumentos = "Documentos";
     public const string HojaClientes = "Clientes";

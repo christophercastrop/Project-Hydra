@@ -945,7 +945,6 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
 
         _importando = true;
         _mensajeError = null;
-        _avisoHistorial = false;
         StateHasChanged();
 
         try

@@ -125,7 +125,7 @@ public class EjecutarImportacionCombinadaAmbitoCargaMasivaTests
         escenario.CentroRepositorio.Centros.Should().BeEmpty();
         var queCitan = resultado.Omitidos.Where(o => o.Hoja != "Clientes").ToList();
         queCitan.Select(o => o.Fila).Should().Equal(3, 4);
-        queCitan.Should().OnlyContain(o => o.Motivo.Contains("lleva un CIF que no es el de ese Cliente"));
+        queCitan.Should().OnlyContain(o => o.Motivo == MotivosDeOmision.ClienteConOtroCif(nombre));
     }
 
     [Fact]
