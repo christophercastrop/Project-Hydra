@@ -1,5 +1,7 @@
 using System.Formats.Asn1;
 using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
@@ -19,8 +21,8 @@ using PdfSharp.Pdf.Signatures;
 namespace CaeManager.Web.Tests.Firmas;
 
 /// <summary>
-/// El verificador completo sobre PDF firmados en la propia prueba, sin red ni base de datos. Los certificados no
-/// publican puntos de revocación, así que una firma confiable queda en «revocación no comprobada».
+/// El verificador completo sobre PDF firmados en la propia prueba, sin salir de la máquina ni base de datos. Salvo donde se
+/// dice, los certificados no publican puntos de revocación, así que una firma confiable queda en «revocación no comprobada».
 /// </summary>
 public sealed class VerificadorFirmaPdfCoberturaYSelloTests : IDisposable
 {
@@ -189,6 +191,160 @@ public sealed class VerificadorFirmaPdfCoberturaYSelloTests : IDisposable
         firma.CadenaConfiable.Should().BeTrue();
     }
 
+    /// <summary>
+    /// Verificar una firma solo consulta la revocación de certificados que ya encadenan con una raíz admitida. El certificado
+    /// de quien firma lleva las tres direcciones que puede llevar: la de su emisor, la de la lista de revocados y la de OCSP.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false, "CN=Raiz admitida de prueba")]
+    [InlineData(false, true, "CN=Raiz admitida de prueba")]
+    [InlineData(true, false, "CN=Raiz admitida de prueba")]
+    [InlineData(true, true, "CN=Raiz admitida de prueba")]
+    public async Task Un_certificado_de_emisor_no_admitido_se_verifica_sin_salir_a_la_red(
+        bool conSuEmisor, bool enElSello, string emisor = "CN=Raiz no admitida de prueba")
+    {
+        using var servidor = new ServidorQueCuenta();
+        using var otraRaiz = CrearRaiz(emisor);
+        using var conDirecciones = enElSello
+            ? Emitir(otraRaiz, "CN=Con direcciones", DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1),
+                [.. servidor.Direcciones(), new X509EnhancedKeyUsageExtension(new OidCollection { new("1.3.6.1.5.5.7.3.8") }, critical: true)])
+            : Emitir(otraRaiz, "CN=Con direcciones", DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1),
+                servidor.Direcciones());
+
+        var (_, firma) = await VerificarAsync(CrearPdfFirmado(datos =>
+        {
+            var firmado = enElSello
+                ? FirmarConSello(datos, _firmante, conDirecciones, DateTimeOffset.UtcNow)
+                : Firmar(datos, conDirecciones);
+            return conSuEmisor ? ConCertificado(firmado, otraRaiz) : firmado;
+        }));
+
+        firma.Estado.Should().Be(EstadoFirmaPdf.Valida);
+        firma.CadenaConfiable.Should().Be(enElSello);
+        firma.TieneSelloDeTiempo.Should().BeFalse();
+        servidor.Peticiones.Should().Be(0);
+    }
+
+    /// <summary>La fecha del sello queda fuera de la validez de la raíz admitida, antes o después.</summary>
+    [Theory]
+    [InlineData(-6)]
+    [InlineData(6)]
+    public async Task Un_sello_fechado_fuera_de_la_validez_de_la_raiz_se_verifica_sin_salir_a_la_red(int anios)
+    {
+        using var servidor = new ServidorQueCuenta();
+        using var otraRaiz = CrearRaiz("CN=Raiz admitida de prueba", aniosDeValidez: 20);
+        using var emisorSello = Emitir(otraRaiz, "CN=Con direcciones", DateTimeOffset.UtcNow.AddYears(-10), DateTimeOffset.UtcNow.AddYears(10),
+            [.. servidor.Direcciones(), new X509EnhancedKeyUsageExtension(new OidCollection { new("1.3.6.1.5.5.7.3.8") }, critical: true)]);
+
+        var (_, firma) = await VerificarAsync(CrearPdfFirmado(
+            datos => FirmarConSello(datos, _firmante, emisorSello, DateTimeOffset.UtcNow.AddYears(anios))));
+
+        firma.CadenaConfiable.Should().BeTrue();
+        firma.TieneSelloDeTiempo.Should().BeFalse();
+        servidor.Peticiones.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task La_revocacion_de_un_certificado_de_emisor_admitido_se_consulta()
+    {
+        using var servidor = new ServidorQueCuenta();
+        using var firmante = Emitir(
+            _raiz, "CN=Con direcciones", DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1), servidor.Direcciones());
+
+        var (nivel, firma) = await VerificarAsync(CrearPdfFirmado(datos => Firmar(datos, firmante)));
+
+        servidor.Peticiones.Should().BePositive();
+        nivel.Should().Be(NivelConfianzaDocumental.FirmaValidaSinRevocacion, "el servidor de prueba no responde nada útil");
+        firma.CadenaConfiable.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Con_la_lista_de_revocados_a_mano_decide_si_el_certificado_esta_en_ella(bool revocado)
+    {
+        using var servidor = new ServidorQueCuenta();
+        using var firmante = Emitir(
+            _raiz, "CN=Con direcciones", DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1), servidor.Direcciones());
+        var lista = new CertificateRevocationListBuilder();
+        if (revocado)
+            lista.AddEntry(firmante, DateTimeOffset.UtcNow.AddHours(-2));
+        servidor.Revocados = lista.Build(_raiz, 1, DateTimeOffset.UtcNow.AddDays(1), HashAlgorithmName.SHA256,
+            RSASignaturePadding.Pkcs1, DateTimeOffset.UtcNow.AddHours(-1));
+
+        var (nivel, firma) = await VerificarAsync(CrearPdfFirmado(datos => Firmar(datos, firmante)));
+
+        firma.CadenaConfiable.Should().Be(!revocado);
+        firma.MotivoInvalidez.Should().Be(revocado ? "El certificado del firmante está revocado." : null);
+        nivel.Should().Be(revocado ? NivelConfianzaDocumental.FirmaIntegraEmisorNoConfiable : NivelConfianzaDocumental.FirmaValida);
+    }
+
+    private static byte[] ConCertificado(byte[] firma, X509Certificate2 certificado)
+    {
+        var cms = new SignedCms();
+        cms.Decode(firma);
+        cms.AddCertificate(certificado);
+        return cms.Encode();
+    }
+
+    /// <summary>
+    /// Un servidor web en la propia máquina que cuenta las veces que lo llaman. Responde «no encontrado», salvo a la lista de
+    /// revocados si la tiene.
+    /// </summary>
+    private sealed class ServidorQueCuenta : IDisposable
+    {
+        private readonly TcpListener _escucha = new(IPAddress.Loopback, 0);
+        private readonly string _direccion;
+        private int _peticiones;
+
+        public ServidorQueCuenta()
+        {
+            _escucha.Start();
+            _direccion = $"http://127.0.0.1:{((IPEndPoint)_escucha.LocalEndpoint).Port}";
+            _ = AtenderAsync();
+        }
+
+        /// <summary>Quien llama lo hace antes de que acabe la verificación, así que su conexión está atendida o en cola.</summary>
+        public int Peticiones => Volatile.Read(ref _peticiones) + (_escucha.Pending() ? 1 : 0);
+
+        public byte[]? Revocados { get; set; }
+
+        public X509Extension[] Direcciones() =>
+        [
+            new X509AuthorityInformationAccessExtension([$"{_direccion}/ocsp"], [$"{_direccion}/emisor"]),
+            CertificateRevocationListBuilder.BuildCrlDistributionPointExtension([$"{_direccion}/revocados"]),
+        ];
+
+        private async Task AtenderAsync()
+        {
+            try
+            {
+                while (true)
+                {
+                    using var conexion = await _escucha.AcceptTcpClientAsync();
+                    Interlocked.Increment(ref _peticiones);
+                    var flujo = conexion.GetStream();
+                    var peticion = new byte[4096];
+                    var leidos = await flujo.ReadAsync(peticion);
+                    var cuerpo = Encoding.ASCII.GetString(peticion, 0, leidos).Contains("/revocados", StringComparison.Ordinal) ? Revocados : null;
+                    await flujo.WriteAsync(Encoding.ASCII.GetBytes(
+                        $"HTTP/1.1 {(cuerpo is null ? "404 Not Found" : "200 OK")}\r\nContent-Length: {cuerpo?.Length ?? 0}\r\nConnection: close\r\n\r\n"));
+                    await flujo.WriteAsync(cuerpo ?? []);
+                }
+            }
+            catch (Exception ex) when (ex is SocketException or ObjectDisposedException or IOException)
+            {
+                // Se ha dejado de escuchar.
+            }
+        }
+
+        public void Dispose() => _escucha.Dispose();
+    }
+
     private VerificadorFirmaPdfService CrearServicio() => new(
         new AlmacenConfianzaFirmas(new X509Certificate2Collection(_raiz)), NullLogger<VerificadorFirmaPdfService>.Instance);
 
@@ -286,6 +442,21 @@ public sealed class VerificadorFirmaPdfCoberturaYSelloTests : IDisposable
         return resultado;
     }
 
+    /// <summary>Con un certificado de una raíz propia: las dos firmas son íntegras y la segunda cubre el archivo entero.</summary>
+    internal static byte[] CrearPdfFirmadoDosVeces(bool referenciasEnFlujo)
+    {
+        using var certificado = CrearRaiz("CN=Firmante de prueba");
+        return AnadirSegundaFirma(CrearPdfFirmado(datos => Firmar(datos, certificado)), certificado, referenciasEnFlujo);
+    }
+
+    /// <summary>Sello RFC 3161 sobre los bytes que cubre, como el de un sello de tiempo del documento.</summary>
+    internal static byte[] SellarDocumento(byte[] datos)
+    {
+        using var raiz = CrearRaiz("CN=Raiz de sellos de prueba");
+        using var emisor = EmitirEmisorDeSellos(raiz);
+        return CrearSello(datos, emisor, DateTimeOffset.UtcNow);
+    }
+
     private static byte[] CrearPdfFirmado(Func<byte[], byte[]> firmar)
     {
         using var documento = new PdfDocument();
@@ -354,14 +525,14 @@ public sealed class VerificadorFirmaPdfCoberturaYSelloTests : IDisposable
         return cms.Encode();
     }
 
-    private static X509Certificate2 CrearRaiz(string subject)
+    private static X509Certificate2 CrearRaiz(string subject, int aniosDeValidez = 5)
     {
         using var clave = RSA.Create(2048);
         var peticion = new CertificateRequest(subject, clave, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         peticion.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
         peticion.CertificateExtensions.Add(
             new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
-        return peticion.CreateSelfSigned(DateTimeOffset.UtcNow.AddYears(-5), DateTimeOffset.UtcNow.AddYears(5));
+        return peticion.CreateSelfSigned(DateTimeOffset.UtcNow.AddYears(-aniosDeValidez), DateTimeOffset.UtcNow.AddYears(aniosDeValidez));
     }
 
     private static X509Certificate2 Emitir(
