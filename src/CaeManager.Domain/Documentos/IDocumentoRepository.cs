@@ -5,6 +5,12 @@ public interface IDocumentoRepository
     Task<Documento?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Como <see cref="ObtenerPorIdAsync"/>, pero releído de la base si el contexto ya lo rastreaba: quien compara su
+    /// versión con la que se enseñó tiene que ver la última confirmada, no la que este circuito leyó antes.
+    /// </summary>
+    Task<Documento?> ObtenerPorIdActualizadoAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Pregunta a la base, no al contexto, si hay un Documento con este Id en el Tenant propietario, también eliminado
     /// (una fila eliminada es restaurable y conserva su archivo). Sin Tenant propietario resuelto no se puede comprobar y
     /// responde que sí: quien lo usa para decidir si borra un archivo debe quedarse, ante la duda, sin borrarlo.
