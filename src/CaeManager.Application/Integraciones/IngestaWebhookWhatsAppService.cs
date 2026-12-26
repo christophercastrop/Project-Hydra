@@ -27,7 +27,8 @@ namespace CaeManager.Application.Integraciones;
 /// 3) si tras eso el Cliente sigue sin identificarse y la línea tiene
 ///    MensajeAutoTriage, se envía el auto-mensaje pidiendo cliente y motivo
 ///    (gratis: el entrante acaba de abrir la ventana de 24 h) y la
-///    conversación queda en la cola de triage (ClienteId null).
+///    conversación queda en la cola de triage (ClienteId null). Decide el
+///    mensaje que abre la conversación: si llega con más de 24 h, no se envía.
 /// En 1) y 2) solo se asigna a quien puede atender al Cliente empresarial de
 /// la conversación (<see cref="ResponsableBuzonElegible"/>, la misma regla
 /// que el correo) o, si no se conoce, ver la cola de triaje: quien no puede
@@ -75,6 +76,9 @@ public class IngestaWebhookWhatsAppService(
     private readonly List<Exception> _fallosDeGuardadosPrevios = [];
     private readonly List<AsignacionPorConfirmar> _asignacionesPorConfirmar = [];
 
+    /// <summary>Las que abre este evento y aún no se han guardado: la base todavía no las devuelve por su teléfono.</summary>
+    private readonly List<Conversacion> _nuevasPorGuardar = [];
+
     /// <summary>El último guardado se deshizo sin llegar a saber quién puede atender una conversación nueva.</summary>
     private bool _asignacionSinComprobar;
 
@@ -117,6 +121,7 @@ public class IngestaWebhookWhatsAppService(
         _avisosPorGuardar.Clear();
         _avisosGuardados.Clear();
         _asignacionesPorConfirmar.Clear();
+        _nuevasPorGuardar.Clear();
         try
         {
             if (await IngerirNotificacionAsync(evento, cancellationToken))
@@ -156,6 +161,7 @@ public class IngestaWebhookWhatsAppService(
         eventoRepositorio.VolverASeguir(evento);
         _avisosPorGuardar.Clear();
         _asignacionesPorConfirmar.Clear();
+        _nuevasPorGuardar.Clear();
     }
 
     /// <summary>Un guardado previo al final. No atiende al apagado: lo que confirma tiene que constar también aquí.</summary>
@@ -177,6 +183,7 @@ public class IngestaWebhookWhatsAppService(
         _avisosGuardados.AddRange(_avisosPorGuardar);
         _avisosPorGuardar.Clear();
         _asignacionesPorConfirmar.Clear();
+        _nuevasPorGuardar.Clear();
     }
 
     /// <summary>
@@ -357,7 +364,8 @@ public class IngestaWebhookWhatsAppService(
             return;
 
         var conversacion = await conversacionRepositorio.ObtenerAbiertaPorTelefonoAsync(
-            conexion.Id, mensaje.Telefono, cancellationToken);
+            conexion.Id, mensaje.Telefono, cancellationToken)
+            ?? _nuevasPorGuardar.FirstOrDefault(c => c.TelefonoContacto == mensaje.Telefono);
 
         var esNueva = conversacion is null;
         if (conversacion is null)
@@ -366,6 +374,7 @@ public class IngestaWebhookWhatsAppService(
             conversacion = Conversacion.CrearWhatsApp(
                 mensaje.Telefono, conexion.Id, destino.ClienteEmpresarialId, destino.EjecutivoId);
             conversacionRepositorio.Agregar(conversacion);
+            _nuevasPorGuardar.Add(conversacion);
             if (destino.EjecutivoId is { } elegido)
                 _asignacionesPorConfirmar.Add(new AsignacionPorConfirmar(conversacion, elegido, destino.GestorDeReferencia, linea));
         }
@@ -386,6 +395,15 @@ public class IngestaWebhookWhatsAppService(
 
         if (alcance == Alcance.Entero && esNueva && conversacion.ClienteId is null && linea.MensajeAutoTriage is { } autoMensaje)
         {
+            // La misma regla que la respuesta de una persona: un aviso que llega con mucho retraso ya no se puede contestar.
+            if (!conversacion.VentanaServicioAbierta(DateTime.UtcNow))
+            {
+                logger.LogInformation(
+                    "No se envía la respuesta automática de la conversación {ConversacionId}: el mensaje tiene más de 24 horas.",
+                    conversacion.Id);
+                return;
+            }
+
             // Persistir el entrante (con su wamid) ANTES de enviar el
             // auto-triage (auditoría módulo 6): el guardado real del evento
             // llega más tarde, en el hosted service. Si el envío externo
