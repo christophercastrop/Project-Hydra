@@ -234,7 +234,7 @@ public class CarteraRevocadaBajoElCandadoTests
 
         serializacion.Llamadas.Should().Be(1);
         resultado.Valor.Creadas.Should().Be(0);
-        resultado.Valor.Errores.Should().Contain("1 centro(s) ya no existían.");
+        resultado.Valor.Errores.Should().Contain("Se ha omitido 1 centro de la selección.");
         repositorio.Asignaciones.Should().BeEmpty();
         unitOfWork.VecesGuardado.Should().Be(0);
         mundo.Agregadas.Should().BeEmpty();
@@ -303,7 +303,7 @@ public class CarteraRevocadaBajoElCandadoTests
             CancellationToken.None);
 
         resultado.Valor.Creadas.Should().Be(1);
-        resultado.Valor.Errores.Should().Contain("1 trabajador(es) ya no existían.");
+        resultado.Valor.Errores.Should().Contain("Se ha omitido 1 trabajador de la selección.");
         repositorio.Asignaciones.Should().ContainSingle().Which.TrabajadorId.Should().Be(sigue.Id);
     }
 
