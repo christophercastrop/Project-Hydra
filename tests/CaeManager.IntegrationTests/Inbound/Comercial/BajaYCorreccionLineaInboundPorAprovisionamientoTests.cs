@@ -140,6 +140,34 @@ public class BajaYCorreccionLineaInboundPorAprovisionamientoTests : IAsyncLifeti
         (await AuditoriaComoPropietarioAsync(nueva)).Should().ContainSingle().Which.Accion.Should().Be("Creado");
     }
 
+    // Mutación: contratar con EjecutarAsync. Sin baja intercalada devolvería «ya contratada»; con ella abriría otra línea.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_alta_recupera_su_Id_y_respeta_la_baja_posterior(bool intercalarBaja)
+    {
+        Guid confirmada = default;
+        var perdida = new PerdidaDeRespuestaDelCommit(async () =>
+        {
+            confirmada = (await FilasComoPropietarioAsync()).Single().Id;
+            if (intercalarBaja)
+                (await EnviarAsync(_sesionDeAprovisionamiento, null, Comando("baja"))).Valor.Should().Be(confirmada);
+        });
+
+        var resultado = await EnviarAsync(_sesionDeAprovisionamiento, null, new ContratarLineaInboundCommand(
+            "cus_PagadorInicial", TramoTrabajadoresActivos.De41A80, ModalidadSuscripcionAlta.Anual, DeclaraSoloInbound: true), perdida);
+
+        perdida.Provocada.Should().BeTrue();
+        perdida.IntercaladaTerminada.Should().BeTrue();
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? $"código: {resultado.Error.Codigo}" : string.Empty);
+        resultado.Valor.Should().Be(confirmada);
+        var fila = (await FilasComoPropietarioAsync()).Should().ContainSingle().Subject;
+        fila.Id.Should().Be(confirmada);
+        fila.TenantId.Should().Be(_tce.Id);
+        fila.Estado.Should().Be(intercalarBaja ? EstadoProductoContratado.Finalizado : EstadoProductoContratado.Vigente);
+        (await AuditoriaComoPropietarioAsync(confirmada)).Where(r => r.Accion == "Creado").Should().ContainSingle();
+    }
+
     [Fact]
     public async Task La_baja_por_el_pipeline_finaliza_la_vigente_una_vez_y_deja_su_auditoria()
     {

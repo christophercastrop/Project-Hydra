@@ -3,6 +3,7 @@ using CaeManager.Application.Tenants.Commands.ReactivarTenant;
 using CaeManager.Application.Tenants.Commands.SuspenderTenant;
 using CaeManager.Domain.Plataforma;
 using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Plataforma;
@@ -61,6 +62,50 @@ public class TransicionEstadoOperativoTenantTests : IAsyncLifetime
         (await Reactivar(circuito)).EsExitoso.Should().BeTrue();
 
         (await EstadoEnBaseAsync()).Should().Be(EstadoTenant.Activo);
+    }
+
+    // Mutación: suspender con EjecutarAsync. Con la reactivación intercalada, el reintento volvería a suspender.
+    [Theory]
+    [InlineData(false, EstadoTenant.Suspendido, 1)]
+    [InlineData(true, EstadoTenant.Activo, 2)]
+    public async Task La_suspension_confirmada_con_respuesta_perdida_no_se_repite(
+        bool reactivarDespues, EstadoTenant esperado, int cambiosAuditados)
+    {
+        DateTime? sello = null;
+        var perdida = new PerdidaDeRespuestaDelCommit(async () =>
+        {
+            (await EstadoEnBaseAsync()).Should().Be(EstadoTenant.Suspendido, "control: la suspensión ya está confirmada");
+            if (reactivarDespues)
+            {
+                await using var otroCircuito = CrearContexto(audita: true);
+                (await Reactivar(otroCircuito)).EsExitoso.Should().BeTrue();
+            }
+            sello = await SelloEnBaseAsync();
+        });
+        await using var circuito = CrearContexto(audita: true, perdida);
+
+        var resultado = await Suspender(circuito);
+
+        perdida.Provocada.Should().BeTrue();
+        perdida.IntercaladaTerminada.Should().BeTrue();
+        resultado.EsExitoso.Should().BeTrue();
+        (await EstadoEnBaseAsync()).Should().Be(esperado, "gana la última orden");
+        (await SelloEnBaseAsync()).Should().Be(sello, "nadie vuelve a escribir después");
+        await using var lectura = CrearContexto();
+        (await lectura.RegistrosAuditoria.IgnoreQueryFilters().CountAsync(r => r.EntidadId == _tenant.Id && r.Accion == "Modificado"))
+            .Should().Be(cambiosAuditados);
+    }
+
+    [Fact]
+    public async Task Suspender_lo_ya_suspendido_es_un_exito_que_no_escribe()
+    {
+        await using var circuito = CrearContexto(audita: true);
+        (await Suspender(circuito)).EsExitoso.Should().BeTrue();
+        var sello = await SelloEnBaseAsync();
+
+        (await Suspender(circuito)).EsExitoso.Should().BeTrue();
+
+        (await SelloEnBaseAsync()).Should().Be(sello);
     }
 
     [Fact]
@@ -175,6 +220,12 @@ public class TransicionEstadoOperativoTenantTests : IAsyncLifetime
         return await lectura.Tenants.AsNoTracking().Where(t => t.Id == _tenant.Id).Select(t => t.Estado).SingleAsync();
     }
 
+    private async Task<DateTime?> SelloEnBaseAsync()
+    {
+        await using var lectura = CrearContexto();
+        return await lectura.Tenants.AsNoTracking().Where(t => t.Id == _tenant.Id).Select(t => t.ClavesApiValidasDesdeUtc).SingleAsync();
+    }
+
     private Task<Domain.Common.Result> Suspender(CaeManagerDbContext contexto) =>
         new SuspenderTenantCommandHandler(contexto, new AutorizacionClavesApiDePrueba(_tenant.Id), new ActorFijo(),
                 new TransaccionDeComando(contexto), new BloqueoEstadoOperativoTenant(contexto), contexto, contexto)
@@ -185,15 +236,21 @@ public class TransicionEstadoOperativoTenantTests : IAsyncLifetime
                 new TransaccionDeComando(contexto), new BloqueoEstadoOperativoTenant(contexto), contexto, contexto)
             .Handle(new ReactivarTenantCommand(_tenant.Id), CancellationToken.None);
 
-    private CaeManagerDbContext CrearContexto()
+    private CaeManagerDbContext CrearContexto(bool audita = false, PerdidaDeRespuestaDelCommit? perdida = null)
     {
         var tenantActual = new TenantActualAmbiental { TenantId = _tenant.Id };
-        var options = new DbContextOptionsBuilder<CaeManagerDbContext>()
-            .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
-            .AddInterceptors(new TenantSelladoInterceptor(tenantActual))
-            .Options;
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(_cadenaConexion, npgsql =>
+            {
+                npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL");
+                if (perdida is not null) npgsql.EnableRetryOnFailure();
+            });
+        if (audita)
+            opciones.AddInterceptors(new AuditoriaInterceptor(new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(Guid.NewGuid()))));
+        opciones.AddInterceptors(new TenantSelladoInterceptor(tenantActual));
+        if (perdida is not null) opciones.AddInterceptors(perdida);
 
-        return new CaeManagerDbContext(options, new EphemeralDataProtectionProvider(), tenantActual);
+        return new CaeManagerDbContext(opciones.Options, new EphemeralDataProtectionProvider(), tenantActual);
     }
 
     private sealed class ActorFijo(Guid? usuarioId = null) : ICurrentUserService
