@@ -1,3 +1,4 @@
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
 
@@ -163,6 +164,27 @@ public class ConversacionRepositorioFalso : IConversacionRepository, IMensajesEx
 
         ReservasAcuse[clave] = ahoraUtc;
         return Task.FromResult(true);
+    }
+
+    /// <summary>Un elemento por cada archivo que falta.</summary>
+    public List<Mensaje> ConArchivosSinGuardar { get; } = [];
+
+    public void AvisarDeArchivosSinGuardar(Mensaje mensaje, int cuantos) => ConArchivosSinGuardar.AddRange(Enumerable.Repeat(mensaje, cuantos));
+
+    public Task<(Conversacion Conversacion, Mensaje Mensaje, IReadOnlyList<EntidadConTenant> Avisos)?> ObtenerConArchivosSinGuardarAsync(
+        string mensajeExternoId, CancellationToken cancellationToken = default)
+    {
+        var avisos = ConArchivosSinGuardar.Where(m => m.MensajeExternoId == mensajeExternoId).ToList();
+        return Task.FromResult<(Conversacion, Mensaje, IReadOnlyList<EntidadConTenant>)?>(avisos.Count == 0
+            ? null
+            : (Conversaciones.Single(c => c.Id == avisos[0].ConversacionId), avisos[0],
+                [.. avisos.Select(m => new EventoConversacion(m.ConversacionId, TipoEventoConversacion.AdjuntosSinGuardar, m.Id, m.FechaUtc))]));
+    }
+
+    public void RetirarAvisos(IEnumerable<EntidadConTenant> avisos)
+    {
+        foreach (var aviso in avisos.Cast<EventoConversacion>())
+            ConArchivosSinGuardar.Remove(ConArchivosSinGuardar.First(m => m.Id == aviso.ReferenciaId));
     }
 
     public Task<bool> ExisteMensajeExternoAsync(Guid conexionIntegracionId, string mensajeExternoId, CancellationToken cancellationToken = default) =>

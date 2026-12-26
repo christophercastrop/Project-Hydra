@@ -281,6 +281,26 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Dos_Trabajadores_que_nada_mas_distingue_llevan_las_ultimas_cifras_del_documento_de_su_credencial()
+    {
+        var homonima = Guid.NewGuid();
+        var credencial = await EmitirAsync(_tceX, _usuarioX, homonima, "X1234567L");
+        await EntrarAsync(_tceX, _usuarioX, _a, A(8));
+        await using (var contexto = Contexto(_tceX.Id, _usuarioX))
+        {
+            contexto.RegistrosAcceso.Add(RegistroAcceso.Registrar(
+                TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb, _a.Sitio,
+                new RegistroAcceso.Sujeto(credencial, _tecT.Id, homonima, "Ana Pérez"),
+                VeredictoRegistroAcceso.Autorizado, A(9), DateTime.UtcNow, _usuarioX, null, Guid.NewGuid()));
+            await contexto.SaveChangesAsync();
+        }
+
+        var informe = await InformarAsync(_tceX, _usuarioX, new ObtenerInformePermanenciaQuery(Dia, Dia));
+
+        informe.PorTrabajador.Select(t => t.Procedencia!.UltimasCifrasDocumento).Should().BeEquivalentTo("678", "567");
+    }
+
+    [Fact]
     public async Task La_permanencia_limita_cada_lectura_y_no_pierde_entradas_del_mismo_instante_entre_lotes()
     {
         await using (var altas = Contexto(_tceX.Id, _usuarioX))
@@ -399,11 +419,11 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
 
     private static DateTime A(int hora, int minuto = 0) => DiaDeNegocio.InicioEnUtc(Dia).AddHours(hora).AddMinutes(minuto);
 
-    private async Task<Guid> EmitirAsync(Tenant tce, Guid usuario, Guid? trabajador = null)
+    private async Task<Guid> EmitirAsync(Tenant tce, Guid usuario, Guid? trabajador = null, string documento = "12345678Z")
     {
         await using var contexto = Contexto(tce.Id, usuario);
         var credencial = CredencialAcceso.Emitir(
-            new CredencialAcceso.Sujeto(_tecT.Id, trabajador ?? _trabajador, "Ana Pérez", "12345678Z"), usuario, DateTime.UtcNow, serieAnterior: null);
+            new CredencialAcceso.Sujeto(_tecT.Id, trabajador ?? _trabajador, "Ana Pérez", documento), usuario, DateTime.UtcNow, serieAnterior: null);
         contexto.CredencialesAcceso.Add(credencial);
         await contexto.SaveChangesAsync();
         return credencial.Id;

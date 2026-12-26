@@ -128,11 +128,9 @@ public class ObtenerReclamacionesEnviadasQueryHandler(
             .Select(d => new { d.ReclamacionDocumentalId, d.DocumentoId, d.TipoDocumentoId, d.TrabajadorId })
             .ToListAsync(cancellationToken);
 
-        // De los Documentos de las líneas, cuáles siguen «Sin confirmar» sin fecha: esos se reenvían como pendientes (no entran
-        // en la ventana por vencimiento). Se mira el estado de hoy, no el del día del envío: «Reclamar de nuevo» pide lo que
-        // sigue pendiente ahora.
+        // Un «Sin confirmar» se vuelve a pedir por vencimiento si hoy tiene plazo para ese destinatario.
         var idsDeDocumentos = lineas.Where(l => l.DocumentoId is not null).Select(l => l.DocumentoId!.Value).Distinct().ToList();
-        var sinConfirmarHoy = await pendientesDeReclamacion.DocumentoIdsAunSinConfirmarSinFechaAsync(idsDeDocumentos, cancellationToken);
+        var sinConfirmarHoy = await pendientesDeReclamacion.SinConfirmarConPlazosAsync(idsDeDocumentos, cancellationToken);
 
         // Con titular Empresa, cuáles pidieron documentos de sus Trabajadores y a qué Delegación irían hoy.
         var destinos = await destinoDeReclamaciones.DerivarAsync(
@@ -156,15 +154,21 @@ public class ObtenerReclamacionesEnviadasQueryHandler(
         var elementos = pagina
             .Select(r =>
             {
+                var clienteEmpresarialId = r.ClienteId;
+                bool SinPlazo(Guid id) =>
+                    sinConfirmarHoy.TryGetValue(id, out var adelanto)
+                    && (adelanto is null || (clienteEmpresarialId is { } titular
+                        && !adelanto.Centros.Any(c => c.ClienteEmpresarialId == titular)));
+
                 var lineasDe = lineas.Where(l => l.ReclamacionDocumentalId == r.Id).ToList();
                 var documentoIds = lineasDe
-                    .Where(l => l.DocumentoId is { } id && !sinConfirmarHoy.Contains(id))
+                    .Where(l => l.DocumentoId is { } id && !SinPlazo(id))
                     .Select(l => l.DocumentoId!.Value)
                     .ToList();
                 IReadOnlyList<PendienteSinFecha> pendientes =
                 [
                     .. lineasDe.Where(l => l.DocumentoId is null).Select(l => PendienteSinFecha.Ausente(l.TrabajadorId, l.TipoDocumentoId!.Value)),
-                    .. lineasDe.Where(l => l.DocumentoId is { } id && sinConfirmarHoy.Contains(id)).Select(l => PendienteSinFecha.SinConfirmar(l.DocumentoId!.Value))
+                    .. lineasDe.Where(l => l.DocumentoId is { } id && SinPlazo(id)).Select(l => PendienteSinFecha.SinConfirmar(l.DocumentoId!.Value))
                 ];
                 var sinRespuesta = RespuestaDeReclamacion.SinRespuesta(
                     r.ConversacionId,
@@ -172,7 +176,7 @@ public class ObtenerReclamacionesEnviadasQueryHandler(
                     r.ConversacionId is { } conversacionId ? entrantesPorConversacion.GetValueOrDefault(conversacionId, []) : []);
 
                 return new ReclamacionEnviadaDto(
-                    r.Id, r.ClienteId ?? r.EmpresaId!.Value, r.RazonSocial,
+                    r.Id, clienteEmpresarialId ?? r.EmpresaId!.Value, r.RazonSocial,
                     r.ClienteId is not null ? AmbitoAplicacion.Cliente : AmbitoAplicacion.Empresa,
                     r.DestinatarioEmail, r.FechaEnvioUtc,
                     lineasDe.Count, r.ConversacionId, sinRespuesta, documentoIds, pendientes,

@@ -379,7 +379,8 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         recuento.DocumentosPorValidar.Should().Be(cola.Count, "el Inicio cuenta lo mismo que enseña «Documentos por validar»");
         var resumen = await handler.Handle(new(ParteInicioInbound.Reclamaciones), default);
         var listado = await mediador.Send(new ObtenerReclamacionRequisitosInboundQuery(Modo: ModoAvisosVencimientoInbound.Proximos30Dias));
-        resumen!.Reclamaciones!.EmpresasDistintas.Should().Be(listado!.EmpresasContratistas.Count);
+        resumen!.Reclamaciones!.EmpresasDistintas.Should().Be(listado!.EmpresasContratistas.Select(e => e.EmpresaContratistaId)
+            .Union(listado.ComprobacionesPorReclamar.Select(c => c.EmpresaContratistaId)).Count());
         var autorizaciones = 0;
         consultas.Clear();
         var autorizadosEnLote = await mediador.Send(new ContarAutorizacionesHoyQuery());
@@ -714,7 +715,7 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         {
             var contrato = await db.ContratosAcceso.Where(c => c.CentroId == mayor).Select(c => c.Id).FirstAsync();
             deOtros.Clear();
-            await ValoradorRequisitoInbound.NoAptosAceptadosAsync(db, [contrato], [], null, CancellationToken.None);
+            await ValoradorRequisitoInbound.ConclusionesAceptadasAsync(db, db, [contrato], [], null, CancellationToken.None);
         }
 
         LeenLasEvidenciasSoloConLoQueValoran(deOtros);

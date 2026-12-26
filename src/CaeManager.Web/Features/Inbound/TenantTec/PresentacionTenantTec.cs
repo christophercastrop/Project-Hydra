@@ -47,6 +47,7 @@ public static class PresentacionTenantTec
     public static string? AvisoEntrega(IStringLocalizer<TextosInboundTenantTec> textos, EstadoEntregaTec entrega) => entrega switch
     {
         EstadoEntregaTec.LecturaVigente => null,
+        EstadoEntregaTec.AsignacionSinConfirmar => textos["AvisoAsignacionSinConfirmar"].Value,
         EstadoEntregaTec.SinEntrega => textos["AvisoSinEntrega"].Value,
         _ => textos["AvisoEntregaDesconocida"].Value,
     };

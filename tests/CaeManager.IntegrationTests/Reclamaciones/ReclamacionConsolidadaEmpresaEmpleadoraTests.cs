@@ -6,6 +6,7 @@ using CaeManager.Application.Contactos;
 using CaeManager.Application.Proyectos;
 using CaeManager.Application.Reclamaciones;
 using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacion;
+using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacionEmpresa;
 using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacionEmpresaEmpleadora;
 using CaeManager.Application.Reclamaciones.Eventos;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacion;
@@ -162,6 +163,91 @@ public partial class ReclamacionConsolidadaEmpresaEmpleadoraTests : IAsyncLifeti
     }
 
     // ---------- Por acceso ----------
+
+    [Fact]
+    public async Task Por_acceso_el_plazo_de_la_Empresa_corresponde_al_Centro_elegido_en_el_lote_y_el_envio()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var tipo = new TipoDocumento("Certificación de empresa", 24, true, 7, AmbitoAplicacion.Empresa);
+        var documento = Documento.DeEmpresa(_a.EmpresaId, tipo.Id, hoy.AddMonths(-10), VigenciaDocumento.VenceEl(hoy.AddYears(1)));
+        Guid surId;
+        using (AmbitoTenantExplicito.Establecer(_tenantA))
+        {
+            var norte = await _propietario.Centros.SingleAsync(c => c.Id == _a.CentroId);
+            var sur = new Centro(norte.ClienteId, _a.EmpresaId, "Centro Sur");
+            surId = sur.Id;
+            _propietario.Centros.Add(sur);
+            _propietario.TiposDocumento.Add(tipo);
+            await _propietario.SaveChangesAsync();
+            _propietario.Asignaciones.Add(new Asignacion(_a.AnaId, sur.Id, hoy.AddMonths(-6)));
+            _propietario.TiposDocumentoCentros.AddRange(
+                new TipoDocumentoCentro(tipo.Id, norte.Id, periodicidadEspecialMeses: 18),
+                new TipoDocumentoCentro(tipo.Id, sur.Id, periodicidadEspecialMeses: 6));
+            _propietario.Documentos.Add(documento);
+            await _propietario.SaveChangesAsync();
+        }
+
+        var arnes = new Arnes(Runtime(_tenantA), new AlcanceDatosServiceFalso());
+        var delNorte = (await arnes.PorAcceso.Handle(new(_a.EmpresaId, _a.CentroId, [_a.AnaId]), default)).Single();
+        delNorte.CentrosParaPlazos.Should().Equal(_a.CentroId);
+        delNorte.Documentos.Should().NotContain(d => d.DocumentoId == documento.Id);
+        var delSur = (await arnes.PorAcceso.Handle(new(_a.EmpresaId, surId, [_a.AnaId]), default))
+            .Single(l => l.Documentos.Any(d => d.DocumentoId == documento.Id));
+        delSur.CentrosParaPlazos.Should().Equal(surId);
+        delSur.Documentos.Single(d => d.DocumentoId == documento.Id).FechaVencimiento.Should().Be(documento.FechaEmision.AddMonths(6));
+
+        var mixto = new EnviarReclamacionEmpresaEmpleadoraCommand(_a.EmpresaId, _a.SevillaId, [_a.DocAnaCertificadoId, documento.Id]);
+        var empresa = new EnviarReclamacionEmpresaCommand(_a.EmpresaId, [documento.Id]);
+        (await arnes.Envio.PrepararAsync(mixto with { CentrosParaPlazos = delNorte.CentrosParaPlazos }, default))
+            .Error.Codigo.Should().Be("Reclamacion.DocumentosDesactualizados");
+        (await arnes.EnvioEmpresa.PrepararAsync(empresa with { CentrosParaPlazos = delNorte.CentrosParaPlazos }, default))
+            .Error.Codigo.Should().Be("Reclamacion.SinDocumentosValidos");
+        var previa = (await arnes.EnvioEmpresa.PrepararAsync(empresa with { CentrosParaPlazos = delSur.CentrosParaPlazos }, default)).Valor;
+        previa.CuerpoHtml.Should().Contain("Centro Sur");
+        var plazo = previa.Plazos.Should().ContainSingle().Which;
+        plazo.CentroId.Should().Be(surId);
+        var otroPlazo = plazo with { Fecha = plazo.Fecha.AddDays(1) };
+        (await arnes.EnvioEmpresa.PrepararAsync(empresa with { CentrosParaPlazos = [surId], PlazosConfirmados = [otroPlazo] }, default))
+            .Error.Codigo.Should().Be("Reclamacion.PlazosDesactualizados");
+
+        var previaMixta = (await arnes.Envio.PrepararAsync(mixto with { CentrosParaPlazos = [surId] }, default)).Valor;
+        previaMixta.Plazos.Should().Contain(plazo);
+        var anteriores = previaMixta.Plazos.Select(p => p == plazo ? otroPlazo : p).ToList();
+        (await arnes.Envio.PrepararAsync(mixto with { CentrosParaPlazos = [surId], PlazosConfirmados = anteriores }, default))
+            .Error.Codigo.Should().Be("Reclamacion.PlazosDesactualizados");
+    }
+
+    [Fact]
+    public async Task Por_acceso_pide_lo_que_no_tiene_fecha_propia_aunque_el_plazo_del_Centro_no_este_por_vencer()
+    {
+        var emision = DiaDeNegocio.Hoy().AddYears(-1);
+        var tipoEmpresa = new TipoDocumento("Certificación de empresa", 24, true, 7, AmbitoAplicacion.Empresa);
+        var tipoTrabajador = new TipoDocumento("Autorización de tareas", 24, true, 8, AmbitoAplicacion.Trabajador);
+        var deEmpresa = Documento.DeEmpresa(_a.EmpresaId, tipoEmpresa.Id, emision, VigenciaDocumento.SinConfirmar);
+        var deAna = Documento.DeTrabajador(_a.AnaId, tipoTrabajador.Id, emision, VigenciaDocumento.SinConfirmar);
+        using (AmbitoTenantExplicito.Establecer(_tenantA))
+        {
+            _propietario.TiposDocumento.AddRange(tipoEmpresa, tipoTrabajador);
+            await _propietario.SaveChangesAsync();
+            _propietario.TiposDocumentoCentros.AddRange(
+                new TipoDocumentoCentro(tipoEmpresa.Id, _a.CentroId, periodicidadEspecialMeses: 14),
+                new TipoDocumentoCentro(tipoTrabajador.Id, _a.CentroId, periodicidadEspecialMeses: 14));
+            _propietario.Documentos.AddRange(deEmpresa, deAna);
+            await _propietario.SaveChangesAsync();
+        }
+
+        var arnes = new Arnes(Runtime(_tenantA), new AlcanceDatosServiceFalso());
+        var lote = (await arnes.PorAcceso.Handle(new(_a.EmpresaId, _a.CentroId, [_a.AnaId]), default)).Single();
+
+        lote.Documentos.Where(d => d.Estado == EstadoDocumento.SinConfirmar).Select(d => d.DocumentoId)
+            .Should().BeEquivalentTo([deEmpresa.Id, deAna.Id]);
+        var ids = lote.Documentos.Select(d => d.DocumentoId).ToList();
+        (await arnes.Envio.PrepararAsync(new(_a.EmpresaId, lote.EmpresaEmpleadora!.DelegacionEmpresaId, ids)
+        {
+            CentrosParaPlazos = lote.CentrosParaPlazos,
+            PlazosConfirmados = lote.PlazosDe(ids)
+        }, default)).EsExitoso.Should().BeTrue("lo que se ofrece se puede enviar");
+    }
 
     [Fact]
     public async Task Por_acceso_devuelve_en_un_unico_lote_lo_que_el_Centro_exige_de_la_Empresa_y_del_Trabajador_elegido()
@@ -722,6 +808,7 @@ public partial class ReclamacionConsolidadaEmpresaEmpleadoraTests : IAsyncLifeti
         public ObtenerReclamacionPreventivaEmpresaQueryHandler Preventiva { get; }
         public ObtenerPendientesDeSubirAPlataformaEmpresaQueryHandler PendientesDePlataforma { get; }
         public EnviarReclamacionEmpresaEmpleadoraCommandHandler Envio { get; }
+        public EnviarReclamacionEmpresaCommandHandler EnvioEmpresa { get; }
         public EnviarReclamacionCommandHandler EnvioAlCliente { get; }
         public ObtenerLoteReclamacionDeSeleccionQueryHandler DeSeleccion { get; }
 
@@ -747,6 +834,8 @@ public partial class ReclamacionConsolidadaEmpresaEmpleadoraTests : IAsyncLifeti
                 new EnvioReclamacionRepository(c), c);
             Envio = new EnviarReclamacionEmpresaEmpleadoraCommandHandler(
                 c, c, c, c, c, c, alcance, servicio, registro, PendientesDeReclamacionFabrica.Crear(c, alcance));
+            EnvioEmpresa = new EnviarReclamacionEmpresaCommandHandler(
+                c, c, c, alcance, agenda, registro, PendientesDeReclamacionFabrica.Crear(c, alcance));
             EnvioAlCliente = new EnviarReclamacionCommandHandler(
                 c, c, c, c, c, c, alcance, agenda, registro, PendientesDeReclamacionFabrica.Crear(c, alcance));
         }

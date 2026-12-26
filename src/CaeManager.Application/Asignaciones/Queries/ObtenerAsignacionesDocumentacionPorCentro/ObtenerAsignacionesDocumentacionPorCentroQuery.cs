@@ -65,7 +65,8 @@ public record DocumentoRequeridoDto(
     Guid? DocumentoId, Guid TipoDocumentoId, string TipoDocumentoNombre, EstadoDocumento Estado,
     DateOnly? FechaVencimiento, bool CaducaEnVentanaVisita = false, DateOnly? EnToleranciaHasta = null,
     IReadOnlyList<AcreditacionResumenDto>? AcreditacionesEnElCentro = null,
-    UltimaReclamacionDocumentoDto? UltimaReclamacion = null);
+    UltimaReclamacionDocumentoDto? UltimaReclamacion = null,
+    DateOnly? AdelantoReclamable = null);
 
 /// <param name="Documentos">
 /// Lo que se enseña al expandir al Trabajador: no lista «Sin caducidad» y, si hay un documento vencido y su
@@ -190,7 +191,7 @@ public class ObtenerAsignacionesDocumentacionPorCentroQueryHandler(
 
         var tiposCandidatos = await tiposDocumentoContext.TiposDocumento
             .Where(t => t.AmbitoAplicacion == AmbitoAplicacion.Trabajador)
-            .Select(t => new { t.Id, t.Nombre, CuentaParaCumplimiento = t.Requerido == RequisitoDocumental.Si, t.TiposContratacionDeSerie })
+            .Select(t => new { t.Id, t.Nombre, t.Archivado, CuentaParaCumplimiento = t.Requerido == RequisitoDocumental.Si, t.TiposContratacionDeSerie })
             .ToListAsync(cancellationToken);
 
         // Tipos requeridos por CADA centro — ver ResolucionTipoDocumentoCentro:
@@ -213,7 +214,7 @@ public class ObtenerAsignacionesDocumentacionPorCentroQueryHandler(
                 clave => tiposCandidatos
                     .Where(t => ResolucionTipoDocumentoCentro.Aplica(
                         filasDelCentro, t.Id, clave.CentroId, t.CuentaParaCumplimiento, t.TiposContratacionDeSerie, clave.TipoContratacion))
-                    .Select(t => new { t.Id, t.Nombre })
+                    .Select(t => new { t.Id, t.Nombre, t.Archivado })
                     .ToList());
         var tiposRequeridosPorCentro = tiposRequeridosPorContratacion
             .GroupBy(par => par.Key.CentroId)
@@ -340,11 +341,14 @@ public class ObtenerAsignacionesDocumentacionPorCentroQueryHandler(
                     var (estadoEnCentro, enToleranciaHasta) = VigenciaEnCentro.Aplicar(
                         estado, documento.EstadoVigencia, documento.FechaVencimiento, documento.FechaEmision, condiciones, hoy);
 
-                    var nombreTipo = tiposDelCentro.First(t => t.Id == documento.TipoDocumentoId).Nombre;
+                    var tipoDelDocumento = tiposDelCentro.First(t => t.Id == documento.TipoDocumentoId);
                     items.Add(new DocumentoRequeridoDto(
-                        documento.Id, documento.TipoDocumentoId, nombreTipo, estadoEnCentro, documento.FechaVencimiento, caducaEnVentana, enToleranciaHasta,
+                        documento.Id, documento.TipoDocumentoId, tipoDelDocumento.Nombre, estadoEnCentro, documento.FechaVencimiento, caducaEnVentana, enToleranciaHasta,
                         situacion.AcreditacionesEn(centroId, documento.Id),
-                        situacion.UltimaReclamacionDe(documento.Id)));
+                        situacion.UltimaReclamacionDe(documento.Id),
+                        AdelantoReclamable: PlazoReclamacion.AdelantoEnCentro(
+                            documento.EstadoVigencia, documento.FechaVencimiento, documento.FechaEmision,
+                            documento.EsRenuncia, tipoDelDocumento.Archivado, condiciones, hoy)));
                 }
 
                 foreach (var tipo in tiposRequeridosDelTrabajador)

@@ -289,7 +289,7 @@
     <value>Renovar contrato</value>
   </data>
   <data name="RenovarMensaje" xml:space="preserve">
-    <value>Elige la nueva fecha de fin del contrato de {0}.</value>
+    <value>Elige, para el contrato de {0}, la nueva fecha de fin.</value>
   </data>
   <data name="RenovarNuevaFechaFin" xml:space="preserve">
     <value>Nueva fecha de fin</value>

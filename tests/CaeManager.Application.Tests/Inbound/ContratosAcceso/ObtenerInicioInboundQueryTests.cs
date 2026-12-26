@@ -56,6 +56,17 @@ public class ObtenerInicioInboundQueryTests
         _consultas.Enviadas.OfType<ObtenerColaValidacionInboundQuery>().Single().SinAntecedentesNiLotes.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task Si_la_cola_cambia_mientras_se_cuenta_responde_sin_la_cifra()
+    {
+        _consultas.AlAbrir = () => throw new ColaValidacionCambianteException();
+
+        var resumen = await Leer(ParteInicioInbound.DocumentosPorValidar);
+
+        resumen.Should().NotBeNull("no es un fallo de la lectura");
+        resumen!.DocumentosPorValidar.Should().BeNull("no es una cola vacía");
+    }
+
     [Theory]
     [InlineData(ParteInicioInbound.Reclamaciones, true)]
     [InlineData(ParteInicioInbound.Reclamaciones, false)]

@@ -74,12 +74,13 @@ internal static class PlantillasQueAlcanzanContrato
     /// <paramref name="centroIds"/>: las de esos Centros, la de exigencias de uno de sus Clientes empresariales, la de una de sus
     /// Actividades o la de uno de sus riesgos Validados. Con un solo contrato es exactamente lo que le alcanza; con varios es la
     /// unión. Se reparte después por Centro y con <see cref="Alcanza"/>. No aplica la visibilidad.
+    /// Con <paramref name="conRetiradas"/>, también las que ya no están activas.
     /// </summary>
     public static IQueryable<PlantillaRequisitos> Filtrar(
         IQueryable<PlantillaRequisitos> plantillas, List<Guid> centroIds, List<Guid> clienteEmpresarialIds, List<Guid> actividadIds,
-        List<Guid> riesgoIdsValidados) =>
+        List<Guid> riesgoIdsValidados, bool conRetiradas = false) =>
         plantillas
-            .Where(p => p.Activa
+            .Where(p => (conRetiradas || p.Activa)
                 && (p.Tipo == TipoPlantillaRequisitos.DeCentro && p.CentroId != null && centroIds.Contains(p.CentroId.Value)
                     || p.Tipo == TipoPlantillaRequisitos.ExigenciasClienteEmpresarial
                     && p.ClienteEmpresarialId != null && clienteEmpresarialIds.Contains(p.ClienteEmpresarialId.Value)
