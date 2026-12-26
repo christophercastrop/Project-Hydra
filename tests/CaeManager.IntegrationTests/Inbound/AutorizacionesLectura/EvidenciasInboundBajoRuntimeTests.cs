@@ -394,7 +394,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                     new EvidenciaInboundRepository(contexto), contexto, TimeProvider.System, contexto,
                     NullLogger<RegistrarEvidenciaInboundCommandHandler>.Instance, new AutorizacionInboundQuePermite(),
                     new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), SerializarFechas(contexto), contexto, new VeredictoInboundRepository(contexto))
-                .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None);
+                .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion), HuellaVista: HuellaOriginal), CancellationToken.None);
             otra.Error.Should().Be(EvidenciaInboundErrores.YaRegistrada);
         }
 
@@ -606,7 +606,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         });
 
         Func<Task> registrar = () => CrearRegistro(contexto, unidad)
-            .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None);
+            .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion), HuellaVista: HuellaOriginal), CancellationToken.None);
         (await registrar.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(falloDeGuardado);
 
         (await contexto.EvidenciasInbound.AnyAsync()).Should().BeFalse();
@@ -625,7 +625,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         var filasGuardadas = 0;
         var unidad = new UnidadDeTrabajoDePrueba(async ct => filasGuardadas = await contexto.SaveChangesAsync(ct));
         Func<Task> comando = () => CrearRegistro(contexto, unidad)
-            .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None);
+            .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion), HuellaVista: HuellaOriginal), CancellationToken.None);
 
         (await comando.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(falloDeConfirmacion);
 
@@ -838,7 +838,6 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData(true)]
     public async Task El_veredicto_lleva_la_huella_del_archivo_entregado_bajo_runtime(bool rechazar)
     {
-        static string Huella(byte[] contenido) => Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant();
         var siguiente = "%PDF formación PRL de Ana, segunda entrega"u8.ToArray();
         await using (var origen = Contexto(_contratista.Id, _usuarioContratista))
         {
@@ -907,7 +906,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         var falloDeCierre = new InvalidOperationException("Fallo de prueba después del COMMIT.");
         await using var contexto = Contexto(_lector.Id, _usuarioLector, extra: new FalloDespuesDelCommit(falloDeCierre));
         Func<Task> comando = () => CrearRegistro(contexto, contexto)
-            .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None);
+            .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion), HuellaVista: HuellaOriginal), CancellationToken.None);
 
         (await comando.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(falloDeCierre);
 
@@ -932,7 +931,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             async () => vista is not null
                 ? await CrearRevalidacion(contexto, contexto, alcance, alcance).Handle(new(vista.Id, Vistas(_formacion), vista.Version), CancellationToken.None)
                 : await CrearRegistro(contexto, contexto, alcance, alcance)
-                    .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None),
+                    .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion), HuellaVista: HuellaOriginal), CancellationToken.None),
             _ =>
             {
                 alcance.Revocar();
@@ -1019,7 +1018,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         async Task<Result> DarVeredictoAsync() => vista is not null
             ? await CrearRevalidacion(contexto, unidad).Handle(new(vista.Id, Vistas(_formacion), vista.Version), CancellationToken.None)
             : await CrearRegistro(contexto, unidad)
-                .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None);
+                .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion), HuellaVista: HuellaOriginal), CancellationToken.None);
     }
 
     [Theory]
@@ -1492,7 +1491,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             ? await CrearRevalidacion(contexto, contexto).Handle(new(vista.Id, fechasVistas, vista.Version), CancellationToken.None)
             : await CrearRegistro(contexto, contexto).Handle(new(_contrato.Id, documentoId,
                 soloConclusion ? _tipoAptitudX : _tipoFormacionX, soloConclusion ? ConclusionAptitud.Apto : null, fechasVistas,
-                HuellaVista: soloConclusion ? HuellaAptitud : null), CancellationToken.None);
+                HuellaVista: soloConclusion ? HuellaAptitud : HuellaOriginal), CancellationToken.None);
     }
 
     [Fact]
@@ -1501,7 +1500,8 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         var pausa = new PausaAntesDelCommit();
         await using var primero = Contexto(_lector.Id, _usuarioLector, extra: pausa);
         await using var segundo = Contexto(_lector.Id, _usuarioLector);
-        var comando = new RegistrarEvidenciaInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion));
+        var comando = new RegistrarEvidenciaInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion),
+            HuellaVista: HuellaOriginal);
 
         var confirmado = CrearRegistro(primero, primero).Handle(comando, CancellationToken.None);
         Task<Result<Guid>>? duplicado = null;
@@ -1540,7 +1540,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         var resultado = await CambiarMientrasEsperaElBloqueoAsync(
             () => CrearRegistro(contexto, contexto)
                 .Handle(new(_contrato.Id, documento, tipo, certificado ? ConclusionAptitud.Apto : null, Vistas(documento),
-                    HuellaVista: certificado ? HuellaAptitud : null), CancellationToken.None),
+                    HuellaVista: certificado ? HuellaAptitud : HuellaOriginal), CancellationToken.None),
             async propietario =>
             {
                 var original = await propietario.Documentos.SingleAsync(d => d.Id == documento);
@@ -2755,12 +2755,14 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             throw new NotSupportedException();
     }
 
-    private async Task<Guid> RegistrarAsync(Guid documento, Guid tipo, ConclusionAptitud? conclusion = null)
+    private static string Huella(byte[] contenido) => Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant();
+
+    private async Task<Guid> RegistrarAsync(Guid documento, Guid tipo, ConclusionAptitud? conclusion = null, string? huella = null)
     {
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
         var resultado = await CrearRegistro(contexto, contexto)
             .Handle(new(_contrato.Id, documento, tipo, conclusion, Vistas(documento),
-                HuellaVista: conclusion is null ? null : HuellaAptitud), CancellationToken.None);
+                HuellaVista: huella ?? (conclusion is null ? HuellaOriginal : HuellaAptitud)), CancellationToken.None);
         resultado.EsExitoso.Should().BeTrue(resultado.EsExitoso ? null : resultado.Error.Mensaje);
         return resultado.Valor;
     }
@@ -2780,7 +2782,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
         var resultado = await CrearRegistro(contexto, contexto).Handle(
             new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion),
-                new(CausaRechazoEvidenciaInbound.DatosErroneos, "Datos incorrectos")), CancellationToken.None);
+                new(CausaRechazoEvidenciaInbound.DatosErroneos, "Datos incorrectos"), HuellaVista: HuellaOriginal), CancellationToken.None);
         resultado.EsExitoso.Should().BeTrue();
         return await LeerEvidenciaAsync(resultado.Valor);
     }

@@ -445,7 +445,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         informe.Centros.Single(c => c.CentroId == centro).EmpresasContratistas.Single().TrabajadoresConfirmados.Should().Be(1);
         var lectura = (await reclamacion.Handle(listado, default))!;
         lectura.Comprobaciones.Should().ContainSingle().Which.Should().Be(
-            new ComprobacionDocumentalInboundDto(centro, _contrato, _contratistaEnTce, 1, 1, 0));
+            new ComprobacionDocumentalInboundDto(centro, _contrato, _contratistaEnTce, 1, 1, 0, "Empresa contratista"));
         lectura.EmpresasContratistas.Should().BeEmpty();
         (await contexto.EvidenciasInbound.AnyAsync()).Should().BeFalse();
     }

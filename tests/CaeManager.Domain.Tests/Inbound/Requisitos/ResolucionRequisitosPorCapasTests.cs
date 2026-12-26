@@ -453,6 +453,25 @@ public class ResolucionRequisitosPorCapasTests
             .Should().Equal([new VigenciaNivel(ModoVigenciaRequisito.Fija, 24)], "el ajuste solo toca su nivel");
     }
 
+    [Theory]
+    [InlineData(15, null, 15)]
+    [InlineData(15, 0, 0)]
+    [InlineData(15, 5, 5)]
+    [InlineData(0, 5, 5)]
+    [InlineData(0, null, 0)]
+    [InlineData(null, 0, 0)]
+    public void La_tolerancia_del_ajuste_del_requisito_prevalece_sobre_la_del_Centro_y_solo_se_hereda_si_se_omite(
+        int? diasCentro, int? diasAjuste, int esperados)
+    {
+        var tipo = TipoConTolerancia();
+        var requisito = _centro.AnadirRequisito(tipo, null, Basicos with { ToleranciaDias = diasCentro });
+        var ajuste = Modificar(requisito, tipo, new ValoresModificadosRequisito(null, null, diasAjuste, true));
+
+        var nivel = Resolver([EnCapa(_centro, requisito)], ajustes: [ajuste]).Single().Niveles.Single();
+
+        nivel.ToleranciaDias.Should().Be(esperados);
+    }
+
     [Fact]
     public void Un_Modificar_que_pasa_a_sin_vencimiento_quita_tambien_la_tolerancia_heredada()
     {
