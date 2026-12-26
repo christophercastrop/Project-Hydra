@@ -135,10 +135,15 @@ public class EnviarReclamacionEmpresaCommandHandler(
                 DocumentoId = documento.Id,
                 TipoDocumentoId = tipoDocumento.Id,
                 TipoDocumentoNombre = tipoDocumento.Nombre,
-                documento.FechaVencimiento
+                documento.FechaVencimiento,
+                documento.EstadoVigencia,
+                documento.FechaEmision,
+                documento.EsRenuncia
             })
             .Distinct()
             .ToListAsync(cancellationToken);
+        if (filas.Any(f => adelantos.SeCorrigioTrasLeerElPlazo(f.DocumentoId, f.EstadoVigencia, f.FechaVencimiento, f.FechaEmision, f.EsRenuncia)))
+            return Result.Fallo<ReclamacionPreparada>(ReclamacionPreparada.ErrorPlazosDesactualizados());
 
         if (idsSolicitados.Count > 0 && filas.Count == 0)
         {

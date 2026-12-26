@@ -348,7 +348,7 @@ public class AplicarMacroCommandTests
         }
         public Task<IReadOnlyList<PendientesDeUnTitular>> ListarDeSeleccionParaClientesAsync(SeleccionDeReclamacion seleccion, IReadOnlyList<Guid>? tipos, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<PendientesDeUnTitular>> ListarDeSeleccionParaEmpresasAsync(IReadOnlyList<Guid> empresaIds, IReadOnlyList<Guid>? tipos, CancellationToken ct) => throw new NotSupportedException();
-        public Task<Result<IReadOnlyList<DocumentoPendienteDto>>> ResolverParaClienteAsync(Guid id, IReadOnlyList<PendienteSinFecha> pedidos, CancellationToken ct) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<DocumentoPendienteDto>>> ResolverParaClienteAsync(Guid id, Guid? centroId, IReadOnlyList<PendienteSinFecha> pedidos, CancellationToken ct) => throw new NotSupportedException();
         public Task<Result<IReadOnlyList<DocumentoPendienteDto>>> ResolverParaEmpresaAsync(Guid id, IReadOnlyList<PendienteSinFecha> pedidos, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyDictionary<Guid, VencimientoAdelantado?>> SinConfirmarConPlazosAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) => throw new NotSupportedException();
     }

@@ -45,6 +45,9 @@ public sealed record ReclamacionPreparada(
     /// <summary>La fecha y el Centro con los que viaja cada renovación. Lo que se pide sin vencimiento no lleva plazo.</summary>
     public IReadOnlyList<PlazoReclamado> Plazos { get; init; } = [];
 
+    internal static Error ErrorPlazosDesactualizados() => Error.Crear(
+        "Reclamacion.PlazosDesactualizados", Textos.GetString("PlazosDesactualizados")!);
+
     /// <summary>
     /// Si el llamador confirma los plazos que enseñó, tienen que ser exactamente los de ahora. <c>null</c> es la vista previa, que
     /// todavía no ha enseñado ninguno.
@@ -52,8 +55,7 @@ public sealed record ReclamacionPreparada(
     internal Result<ReclamacionPreparada> ValidarPlazos(IReadOnlyList<PlazoReclamado>? confirmados)
     {
         if (confirmados is not null && (confirmados.Count != Plazos.Count || !Plazos.ToHashSet().SetEquals(confirmados)))
-            return Result.Fallo<ReclamacionPreparada>(Error.Crear(
-                "Reclamacion.PlazosDesactualizados", Textos.GetString("PlazosDesactualizados")!));
+            return Result.Fallo<ReclamacionPreparada>(ErrorPlazosDesactualizados());
 
         return Result.Exito(this);
     }

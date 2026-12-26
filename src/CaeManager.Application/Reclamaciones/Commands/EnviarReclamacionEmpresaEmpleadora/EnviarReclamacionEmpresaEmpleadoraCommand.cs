@@ -137,10 +137,15 @@ public class EnviarReclamacionEmpresaEmpleadoraCommandHandler(
                     DocumentoId = documento.Id,
                     TipoDocumentoId = tipoDocumento.Id,
                     TipoDocumentoNombre = tipoDocumento.Nombre,
-                    documento.FechaVencimiento
+                    documento.FechaVencimiento,
+                    documento.EstadoVigencia,
+                    documento.FechaEmision,
+                    documento.EsRenuncia
                 })
             .Distinct()
             .ToListAsync(cancellationToken);
+        if (filasEmpresa.Any(f => adelantos.SeCorrigioTrasLeerElPlazo(f.DocumentoId, f.EstadoVigencia, f.FechaVencimiento, f.FechaEmision, f.EsRenuncia)))
+            return Result.Fallo<ReclamacionPreparada>(ReclamacionPreparada.ErrorPlazosDesactualizados());
         var idsEmpresa = filasEmpresa.Select(f => f.DocumentoId).ToHashSet();
 
         var idsSolicitados = todosLosIds.Where(id => !idsEmpresa.Contains(id)).ToList();
@@ -165,12 +170,17 @@ public class EnviarReclamacionEmpresaEmpleadoraCommandHandler(
                     TrabajadorNombre = trabajador.Nombre + " " + trabajador.Apellidos,
                     TipoDocumentoId = tipoDocumento.Id,
                     TipoDocumentoNombre = tipoDocumento.Nombre,
-                    documento.FechaVencimiento
+                    documento.FechaVencimiento,
+                    documento.EstadoVigencia,
+                    documento.FechaEmision,
+                    documento.EsRenuncia
                 })
                 .Distinct()
                 .ToListAsync(cancellationToken))
             .DistinctBy(f => f.DocumentoId)
             .ToList();
+        if (filas.Any(f => adelantos.SeCorrigioTrasLeerElPlazo(f.DocumentoId, f.EstadoVigencia, f.FechaVencimiento, f.FechaEmision, f.EsRenuncia)))
+            return Result.Fallo<ReclamacionPreparada>(ReclamacionPreparada.ErrorPlazosDesactualizados());
 
         var idsEncontrados = filas.Select(f => f.DocumentoId).ToHashSet();
         if (idsSolicitados.Exists(id => !idsEncontrados.Contains(id)))

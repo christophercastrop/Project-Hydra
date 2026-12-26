@@ -129,8 +129,9 @@ public interface IPendientesDeReclamacionService
     /// documento, se anotó la vigencia, el Trabajador salió del Centro) hace fallar el conjunto, igual que un documento fuera
     /// de la ventana hace fallar el envío por vencimiento.
     /// </summary>
+    /// <param name="centroId">El Centro al que se acotó el lote: lo pedido tiene que seguir pendiente ahí. <c>null</c>, en cualquiera del Cliente empresarial.</param>
     Task<Result<IReadOnlyList<DocumentoPendienteDto>>> ResolverParaClienteAsync(
-        Guid clienteId, IReadOnlyList<PendienteSinFecha> pedidos, CancellationToken cancellationToken);
+        Guid clienteId, Guid? centroId, IReadOnlyList<PendienteSinFecha> pedidos, CancellationToken cancellationToken);
 
     /// <summary>Lo mismo para una Empresa titular (documentos de Empresa).</summary>
     Task<Result<IReadOnlyList<DocumentoPendienteDto>>> ResolverParaEmpresaAsync(
@@ -392,7 +393,7 @@ public class PendientesDeReclamacionService(
     }
 
     public async Task<Result<IReadOnlyList<DocumentoPendienteDto>>> ResolverParaClienteAsync(
-        Guid clienteId, IReadOnlyList<PendienteSinFecha> pedidos, CancellationToken cancellationToken)
+        Guid clienteId, Guid? centroId, IReadOnlyList<PendienteSinFecha> pedidos, CancellationToken cancellationToken)
     {
         if (!PedidosBienFormados(pedidos, conTrabajador: true))
             return Result.Fallo<IReadOnlyList<DocumentoPendienteDto>>(ErrorDesactualizados());
@@ -404,7 +405,7 @@ public class PendientesDeReclamacionService(
             : null;
 
         var lotes = await ListarParaClientesAsync(
-            centroId: null, clienteId, trabajadorIds, tipoDocumentoIds: null, cancellationToken);
+            centroId, clienteId, trabajadorIds, tipoDocumentoIds: null, cancellationToken);
 
         return Emparejar(pedidos, lotes.SelectMany(l => l.Pendientes));
     }

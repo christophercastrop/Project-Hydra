@@ -37,7 +37,8 @@ namespace CaeManager.Application.Calendario.Queries;
 /// <para>
 /// Un Documento sale el día de su vencimiento propio y, además, cada día en que vence antes en algún Centro de Trabajo visible por la
 /// periodicidad de ese Centro (<see cref="VencimientosEnCentros"/>); por eso puede aparecer varias veces, y lo que cuente documentos los
-/// cuenta una vez. <see cref="DocumentoSemanaDto.Reclamable"/> se calcula con la fecha de ese día.
+/// cuenta una vez. <see cref="DocumentoSemanaDto.Reclamable"/> se calcula con la fecha de ese día y, si la
+/// adelanta un Centro, exige que su Cliente empresarial sea visible, como el lote.
 /// </para>
 /// </summary>
 [AreaDelEncargo("Calendario")]
@@ -77,6 +78,7 @@ public class ObtenerSemanaPorEmpresaQueryHandler(
             documentosDeTrabajador, documentosDeEmpresa, tiposContext, asignacionesContext, centrosContext, trabajadoresContext,
             await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken), desde: lunes, hasta: viernes, cancellationToken);
         var idsAdelantados = adelantados.Keys.ToList();
+        var clientesVisibles = await AsignacionesReclamables.ClientesEmpresarialesVisiblesAsync(alcanceDatos, cancellationToken);
 
         var deEmpresa = await (
             from d in documentosDeEmpresa
@@ -164,7 +166,8 @@ public class ObtenerSemanaPorEmpresaQueryHandler(
                         tipos.TryGetValue(f.TipoDocumentoId, out var tipo) ? tipo.Nombre : string.Empty,
                         f.TrabajadorId is { } id ? nombres.GetValueOrDefault(id, string.Empty) : f.RazonSocial,
                         f.TrabajadorId is not null,
-                        f.ConAsignacion && EsReclamable(f.TrabajadorId, f.TipoDocumentoId, f.EmpresaId, hito.Fecha, f.EsSubcontrata),
+                        f.ConAsignacion && EsReclamable(f.TrabajadorId, f.TipoDocumentoId, f.EmpresaId, hito.Fecha, f.EsSubcontrata)
+                            && VentanaReclamacion.DaPieAReclamar(hito.Adelanto, clientesVisibles),
                         hito.Adelanto)))
                     .OrderBy(d => d.Fecha).ThenBy(d => d.DocumentoId).ToList();
                 // «Reclamado hoy» habla solo de lo que se puede reclamar desde la fila.

@@ -80,6 +80,24 @@ public static class VentanaReclamacion
         this IReadOnlyDictionary<Guid, VencimientoAdelantado> adelantos, Guid documentoId) =>
         adelantos.GetValueOrDefault(documentoId)?.Centros[0];
 
+    /// <summary>
+    /// El plazo de un Centro se lee antes que las filas del envío: si entre medias se corrigió la vigencia del Documento, ese plazo
+    /// ya no es el suyo y el envío no sale.
+    /// </summary>
+    internal static bool SeCorrigioTrasLeerElPlazo(
+        this IReadOnlyDictionary<Guid, VencimientoAdelantado> adelantos, Guid documentoId,
+        EstadoVigenciaDocumento estado, DateOnly? fechaVencimiento, DateOnly fechaEmision, bool esRenuncia) =>
+        adelantos.GetValueOrDefault(documentoId) is { } leido
+        && (esRenuncia || leido.EstadoDeVigencia != estado || leido.FechaDelDocumento != fechaVencimiento || leido.FechaDeEmision != fechaEmision);
+
+    /// <summary>
+    /// Si un vencimiento da pie a reclamar: la fecha propia, siempre; la de un Centro, si su Cliente empresarial está entre los
+    /// visibles (<c>null</c>, sin restricción). Es el filtro de <see cref="IPendientesDeReclamacionService.LeerAdelantosAsync"/>.
+    /// </summary>
+    internal static bool DaPieAReclamar(VencimientoAdelantado? adelanto, IReadOnlyList<Guid>? clientesEmpresarialesVisibles) =>
+        adelanto is null || clientesEmpresarialesVisibles is null
+        || adelanto.Centros.Any(c => clientesEmpresarialesVisibles.Contains(c.ClienteEmpresarialId));
+
     internal static string RotuloDocumento(string tipoDocumentoNombre, CentroConPlazo? centro) =>
         centro is null ? tipoDocumentoNombre : $"{tipoDocumentoNombre} ({centro.CentroNombre})";
 

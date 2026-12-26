@@ -502,6 +502,41 @@ public class EnvioIdempotenteDeLaReclamacionTests
         entorno.Correo.Entregados.Should().Equal([Contacto, Contacto, Prl, Prl]);
     }
 
+    /// <summary>Los envíos a medias guardados antes de que la huella llevara los plazos se reconocen: solo reclamaban por la fecha propia.</summary>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Un_envio_a_medias_sin_plazos_en_su_huella_se_reanuda_si_ningun_Centro_fija_el_plazo(bool conCentro, bool seReanuda)
+    {
+        var entorno = Construir();
+        var anterior = EnvioReclamacion.Iniciar(UsuarioPorDefecto, EnvioReclamacion.CalcularHuellaSinPlazos(
+            TitularId, AmbitoAplicacion.Empresa, false, [DocumentoId], [], [Contacto], []), DateTime.UtcNow.AddMinutes(-5));
+        anterior.RegistrarEntrega(Contacto, enCopia: false);
+        ((IEnvioReclamacionRepository)entorno.Base).Agregar(anterior);
+        await ((IUnitOfWork)entorno.Base).SaveChangesAsync(default);
+
+        var resultado = await entorno.Servicio.EnviarYRegistrarAsync(
+            new TitularReclamacion(TitularId, "Empresa Norte", AmbitoAplicacion.Empresa), [DocumentoId], [Contacto], "Renovación", "<p>Renovación</p>",
+            default, plazos: [new(DocumentoId, new DateOnly(2026, 11, 2), conCentro ? Guid.NewGuid() : null)]);
+
+        resultado.EsExitoso.Should().BeTrue();
+        entorno.Correo.Entregados.Should().HaveCount(seReanuda ? 0 : 1);
+        entorno.Base.EnviosGuardados.Should().HaveCount(seReanuda ? 1 : 2);
+        entorno.Base.ReclamacionesGuardadas.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void La_huella_sin_plazos_no_coincide_con_ninguna_de_las_que_se_guardan_ahora()
+    {
+        EnvioReclamacion.CalcularHuella(TitularId, AmbitoAplicacion.Empresa, false, [DocumentoId], [], [Contacto], [])
+            .Should().NotBe(EnvioReclamacion.CalcularHuellaSinPlazos(TitularId, AmbitoAplicacion.Empresa, false, [DocumentoId], [], [Contacto], []));
+        // La forma guardada por la versión anterior no puede cambiar: es lo que hay en la base.
+        EnvioReclamacion.CalcularHuellaSinPlazos(
+                new Guid("11111111-1111-1111-1111-111111111111"), AmbitoAplicacion.Cliente, false,
+                [new Guid("22222222-2222-2222-2222-222222222222")], [], ["Agenda@cliente.test"], [])
+            .Should().Be("eeea2e44ed0572858a6e3003d2e54397cc12120f95f8ba0f8dbcfd4d43cbcd4d");
+    }
+
     [Fact]
     public async Task Tras_un_envio_parcial_el_reintento_solo_manda_a_quien_le_fallo()
     {

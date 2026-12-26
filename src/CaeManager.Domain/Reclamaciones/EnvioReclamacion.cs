@@ -121,10 +121,45 @@ public class EnvioReclamacion : EntidadConTenant, IVersionable
         IEnumerable<string> enCopia,
         IEnumerable<(Guid DocumentoId, DateOnly Fecha, Guid? CentroId)>? plazos = null)
     {
+        var vencimientos = string.Join(",", (plazos ?? []).Distinct()
+            .Select(p => FormattableString.Invariant($"{p.DocumentoId:N}:{p.Fecha:yyyyMMdd}:{p.CentroId:N}"))
+            .Order(StringComparer.Ordinal));
+
+        // El separador va también sin plazos: así ninguna huella nueva coincide con una de CalcularHuellaSinPlazos.
+        return Resumir(FormaSinPlazos(titularId, ambito, documentosDeTrabajadores, documentoIds, documentosQueFaltan, destinatarios, enCopia)
+            + "|" + vencimientos);
+    }
+
+    /// <summary>
+    /// La huella con la que se guardaban los envíos antes de que los plazos formaran parte de ella. Solo sirve para reconocer un
+    /// envío a medias de esa versión y no repetir el correo; nunca se guarda una nueva con esta forma.
+    /// </summary>
+    public static string CalcularHuellaSinPlazos(
+        Guid titularId,
+        AmbitoAplicacion ambito,
+        bool documentosDeTrabajadores,
+        IEnumerable<Guid> documentoIds,
+        IEnumerable<DocumentoQueFaltaPedido> documentosQueFaltan,
+        IEnumerable<string> destinatarios,
+        IEnumerable<string> enCopia) =>
+        Resumir(FormaSinPlazos(titularId, ambito, documentosDeTrabajadores, documentoIds, documentosQueFaltan, destinatarios, enCopia));
+
+    private static string Resumir(string canonica) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonica))).ToLowerInvariant();
+
+    private static string FormaSinPlazos(
+        Guid titularId,
+        AmbitoAplicacion ambito,
+        bool documentosDeTrabajadores,
+        IEnumerable<Guid> documentoIds,
+        IEnumerable<DocumentoQueFaltaPedido> documentosQueFaltan,
+        IEnumerable<string> destinatarios,
+        IEnumerable<string> enCopia)
+    {
         static string Direcciones(IEnumerable<string> direcciones) =>
             string.Join(",", direcciones.Select(d => d.Trim().ToLowerInvariant()).Distinct().Order(StringComparer.Ordinal));
 
-        var canonica = string.Join("|",
+        return string.Join("|",
             titularId.ToString("N"),
             ambito.ToString(),
             documentosDeTrabajadores ? "1" : "0",
@@ -133,13 +168,5 @@ public class EnvioReclamacion : EntidadConTenant, IVersionable
                 .Select(f => $"{f.TipoDocumentoId:N}:{f.TrabajadorId?.ToString("N")}").Order(StringComparer.Ordinal)),
             Direcciones(destinatarios),
             Direcciones(enCopia));
-
-        var vencimientos = string.Join(",", (plazos ?? []).Distinct()
-            .Select(p => FormattableString.Invariant($"{p.DocumentoId:N}:{p.Fecha:yyyyMMdd}:{p.CentroId:N}"))
-            .Order(StringComparer.Ordinal));
-        if (vencimientos.Length > 0)
-            canonica += "|" + vencimientos;
-
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonica))).ToLowerInvariant();
     }
 }

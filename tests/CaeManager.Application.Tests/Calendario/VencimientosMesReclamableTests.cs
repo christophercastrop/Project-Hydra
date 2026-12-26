@@ -90,6 +90,28 @@ public class VencimientosMesReclamableTests
         return documento;
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_adelanto_de_un_Centro_se_reclama_solo_si_su_Cliente_empresarial_es_visible_como_en_el_lote(bool visible)
+    {
+        var empresa = Empresa();
+        var trabajador = TrabajadorDe(empresa);
+        var oeste = new Centro(Guid.NewGuid(), empresa.Id, "Planta Oeste");
+        _centros.ListaCentros.Add(oeste);
+        _asignaciones.ListaAsignaciones.Add(new Asignacion(trabajador.Id, oeste.Id, Hoy.AddMonths(-6)));
+        var tipo = new TipoDocumento("Formación PRL", 12, false, 1, AmbitoAplicacion.Trabajador);
+        _tipos.ListaTiposDocumento.Add(tipo);
+        _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(tipo.Id, oeste.Id, periodicidadEspecialMeses: 24));
+        _documentos.ListaDocumentos.Add(Documento.DeTrabajador(trabajador.Id, tipo.Id, PrimeroDelMes.AddMonths(-24), VigenciaDocumento.VenceEl(Hoy.AddYears(3))));
+
+        var fila = (await Consultar(PrimeroDelMes, Alcance([trabajador.Id], [empresa.Id], clienteIdsVisibles: visible ? [oeste.ClienteId] : null,
+            centroIdsVisibles: [_centro.Id, oeste.Id], empresaIdsParaGestion: [empresa.Id]))).Should().ContainSingle().Which;
+
+        fila.Adelanto.Should().NotBeNull("el vencimiento se sigue viendo");
+        fila.Reclamable.Should().Be(visible);
+    }
+
     [Fact]
     public async Task El_documento_de_un_Trabajador_de_Empresa_sale_reclamable_con_su_Empresa_empleadora()
     {

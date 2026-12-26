@@ -304,6 +304,25 @@ public class ReclamacionEmpresaEmpleadoraTests
             .Be(estado == EstadoDocumento.SinConfirmar ? EstadoDocumento.Vigente : estado, "con fecha propia manda el plazo");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_Documento_corregido_mientras_se_prepara_el_envio_no_se_reclama_a_la_Empresa_empleadora(bool cambiaLaEmision)
+    {
+        _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(_tipo.Id, _centro.Id, periodicidadEspecialMeses: 6));
+        var documento = Documento.DeTrabajador(_anaSevilla.Id, _tipo.Id, Hoy.AddYears(-1), VigenciaDocumento.VenceEl(Hoy.AddYears(1)));
+        _documentos.ListaDocumentos.Add(documento);
+        var alcance = new AlcanceDatosServiceFalso();
+        var pendientes = CorreccionTrasLeerLosPlazos.Crear(
+            PendientesDeReclamacionPruebas.Crear(_documentos, _tipos, _trabajadores, _asignaciones, _centros, _empresas, alcance),
+            () => documento.CorregirVigencia(cambiaLaEmision ? Hoy : documento.FechaEmision, cambiaLaEmision ? documento.Vigencia : VigenciaDocumento.NoCaduca));
+        var handler = new EnviarReclamacionEmpresaEmpleadoraCommandHandler(
+            _empresas, _documentos, _trabajadores, _tipos, _asignaciones, _centros, alcance, Servicio(alcance), _registro, pendientes);
+
+        (await handler.Handle(new(_contratista.Id, _sevilla.Id, [documento.Id]), default)).Error.Codigo.Should().Be("Reclamacion.PlazosDesactualizados");
+        _registro.VecesLlamado.Should().Be(0);
+    }
+
     [Fact]
     public async Task El_lote_y_el_envio_a_la_Empresa_empleadora_toman_el_plazo_de_los_mismos_Centros()
     {

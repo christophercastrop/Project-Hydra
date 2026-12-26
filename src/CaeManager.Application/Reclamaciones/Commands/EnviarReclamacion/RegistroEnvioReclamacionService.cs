@@ -154,6 +154,17 @@ public class RegistroEnvioReclamacionService(
         var envioPrevio = await envios.ObtenerPendienteAsync(
             usuarioId.Value, huella, DateTime.UtcNow - VentanaDeReintento, cancellationToken);
 
+        // Un envío a medias de la versión anterior no guardó los plazos: esa versión solo reclamaba por la fecha propia, así que se
+        // reconoce si ningún Centro fija el plazo. Deja de hacer falta pasada VentanaDeReintento desde el despliegue.
+        if (envioPrevio is null && (plazos is null || plazos.All(p => p.CentroId is null)))
+        {
+            envioPrevio = await envios.ObtenerPendienteAsync(
+                usuarioId.Value,
+                EnvioReclamacion.CalcularHuellaSinPlazos(
+                    titular.Id, titular.Ambito, titular.DocumentosDeTrabajadores, documentoIds, documentosQueFaltan, destinatarios, enCopia),
+                DateTime.UtcNow - VentanaDeReintento, cancellationToken);
+        }
+
         if (envioPrevio is null)
         {
             envioPrevio = EnvioReclamacion.Iniciar(usuarioId.Value, huella, DateTime.UtcNow);

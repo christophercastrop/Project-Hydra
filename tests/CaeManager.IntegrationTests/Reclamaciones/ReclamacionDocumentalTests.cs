@@ -421,8 +421,10 @@ public class ReclamacionDocumentalTests : IAsyncLifetime
     /// guardada. El reintento de la misma reclamación, desde un contexto nuevo (otro circuito), la registra sin volver
     /// a mandar el correo.
     /// </summary>
-    [Fact]
-    public async Task Un_reintento_reanuda_el_envio_pendiente_y_registra_la_reclamacion_sin_volver_a_mandar_el_correo()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_reintento_reanuda_el_envio_pendiente_y_registra_la_reclamacion_sin_volver_a_mandar_el_correo(bool conPlazosEnLaHuella)
     {
         using var reloj = RelojDePrueba.FijarEn(_instante);
         Guid documentoId;
@@ -441,9 +443,13 @@ public class ReclamacionDocumentalTests : IAsyncLifetime
         var usuarioId = Guid.NewGuid();
         await using (var contexto = CrearContexto())
         {
-            var huella = EnvioReclamacion.CalcularHuella(
-                _clienteId, AmbitoAplicacion.Cliente, false, [documentoId], [], ["agenda@cliente.test"], [],
-                [(documentoId, DiaDeNegocio.Hoy().AddMonths(1), null)]);
+            // Sin plazos: la de un envío que quedó a medias antes de que formaran parte de ella.
+            var huella = conPlazosEnLaHuella
+                ? EnvioReclamacion.CalcularHuella(
+                    _clienteId, AmbitoAplicacion.Cliente, false, [documentoId], [], ["agenda@cliente.test"], [],
+                    [(documentoId, DiaDeNegocio.Hoy().AddMonths(1), null)])
+                : EnvioReclamacion.CalcularHuellaSinPlazos(
+                    _clienteId, AmbitoAplicacion.Cliente, false, [documentoId], [], ["agenda@cliente.test"], []);
             var pendiente = EnvioReclamacion.Iniciar(usuarioId, huella, DateTime.UtcNow.AddMinutes(-5));
             pendiente.RegistrarEntrega("agenda@cliente.test", enCopia: false);
             contexto.EnviosReclamacion.Add(pendiente);
