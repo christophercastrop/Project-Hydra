@@ -42,6 +42,7 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
     private readonly ContratoAcceso _contrato;
     private readonly TipoDocumento _formacion;
     private readonly Documento _respaldo;
+    private readonly CatalogoBaseQueryContextFalso _catalogo = new();
     private readonly ActividadCatalogo _soldadura = new("soldadura-b11l", "Soldadura");
     private readonly RiesgoCatalogo _altura = RiesgoCatalogo.Nuevo("trabajos-en-altura-b11l", "Trabajos en altura");
 
@@ -95,6 +96,24 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
         lectura.Requisitos.Should().OnlyContain(r =>
             r.TipoDocumentoId == _formacion.Id && r.TipoDocumentoNombre == _formacion.Nombre && r.Entidad == EntidadRequisito.Trabajador
             && r.AdmiteNoAplica && r.NoAplica.Count == 0);
+    }
+
+    [Fact]
+    public async Task Dos_Actividades_y_un_riesgo_que_piden_el_mismo_tipo_salen_con_su_nombre()
+    {
+        var montaje = new ActividadCatalogo("montaje-b11l", "Montaje");
+        _catalogo.Actividades.AddRange([_soldadura, montaje]);
+        _catalogo.Riesgos.Add(_altura);
+        _contratosConsulta.ListaActividades.Add(ActividadContrato.Anadir(_contrato.Id, montaje, _usuario));
+        var deSoldadura = Requisito(ConActividad(PlantillaRequisitos.ParaActividad(_soldadura)));
+        var deMontaje = Requisito(PlantillaRequisitos.ParaActividad(montaje));
+        var deRiesgo = Requisito(ConRiesgo(PlantillaRequisitos.ParaRiesgo(_altura), validado: true));
+        var deCentro = Requisito(PlantillaRequisitos.ParaCentro(_centro));
+
+        var lectura = await Leer();
+
+        lectura!.Requisitos.Select(r => (r.RequisitoId, r.CapaNombre)).Should().Equal(
+            (deMontaje.Id, "Montaje"), (deSoldadura.Id, "Soldadura"), (deRiesgo.Id, "Trabajos en altura"), (deCentro.Id, null));
     }
 
     [Fact]
@@ -522,7 +541,7 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
     private Task<RequisitosNoAplicaContratoDto?> Leer(AlcanceDatosServiceFalso? alcance = null, Guid? contratoId = null) =>
         new ObtenerRequisitosNoAplicaContratoQueryHandler(
                 _contratosConsulta, _plantillasConsulta, _tipos, alcance ?? new AlcanceDatosServiceFalso(), new RelojFijo(Ahora),
-                new AutorizacionInboundQuePermite(), _documentos)
+                new AutorizacionInboundQuePermite(), _documentos, _catalogo)
             .Handle(new ObtenerRequisitosNoAplicaContratoQuery(contratoId ?? _contrato.Id), CancellationToken.None);
 
     private PlantillaRequisitos ConActividad(PlantillaRequisitos plantilla)
@@ -565,7 +584,7 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
         new(new ExcepcionesFalsas(_plantillasConsulta.Excepciones), _contratos, _documentos, new AlcanceDatosServiceFalso(),
             new TransaccionDeComandoFalsa(), _unitOfWork, new RelojFijo(Ahora), new AutorizacionInboundQuePermite(),
             new EmisorRequisitosNoAplica(new(_contratosConsulta, _plantillasConsulta, _tipos, new AlcanceDatosServiceFalso(),
-                new RelojFijo(Ahora), new AutorizacionInboundQuePermite(), _documentos)));
+                new RelojFijo(Ahora), new AutorizacionInboundQuePermite(), _documentos, _catalogo)));
 
     private MarcarNoAplicaRequisitoCommand Peticion(Guid requisitoId) =>
         new(_contrato.Id, requisitoId, null, "No subirá a la plataforma elevadora", "Ana Ruiz", "Directora de PRL", _respaldo.Id);

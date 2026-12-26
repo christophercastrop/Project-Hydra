@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.CatalogoBase;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
@@ -39,7 +40,7 @@ public record ObtenerRequisitosNoAplicaContratoQuery(Guid ContratoAccesoId) : IR
 public class ObtenerRequisitosNoAplicaContratoQueryHandler(
     IContratosAccesoQueryContext contratosContext, IPlantillasRequisitosQueryContext plantillasContext,
     ITiposDocumentoQueryContext tiposContext, IAlcanceDatosService alcanceDatos, TimeProvider reloj,
-    IAutorizacionInbound autorizacionInbound, IDocumentosQueryContext documentosContext)
+    IAutorizacionInbound autorizacionInbound, IDocumentosQueryContext documentosContext, ICatalogoBaseQueryContext catalogo)
     : IRequestHandler<ObtenerRequisitosNoAplicaContratoQuery, RequisitosNoAplicaContratoDto?>
 {
     public async Task<RequisitosNoAplicaContratoDto?> Handle(
@@ -57,7 +58,17 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
                 contrato, alcanceDatos, plantillasContext, contratosContext, cancellationToken) is not { } alcanzan)
             return null;
 
-        var capas = await alcanzan.Select(p => new { p.Id, p.Tipo }).ToDictionaryAsync(p => p.Id, p => p.Tipo, cancellationToken);
+        var plantillas = await alcanzan.Select(p => new { p.Id, p.Tipo, p.ActividadId, p.RiesgoId }).ToListAsync(cancellationToken);
+        var capas = plantillas.ToDictionary(p => p.Id, p => p.Tipo);
+        var actividadIds = plantillas.Select(p => p.ActividadId).OfType<Guid>().ToList();
+        var riesgoIds = plantillas.Select(p => p.RiesgoId).OfType<Guid>().ToList();
+        var actividades = actividadIds.Count == 0 ? [] : await catalogo.CatalogoActividades
+            .Where(a => actividadIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.Nombre, cancellationToken);
+        var riesgos = riesgoIds.Count == 0 ? [] : await catalogo.CatalogoRiesgos
+            .Where(r => riesgoIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => r.Nombre, cancellationToken);
+        var nombresDeCapa = plantillas.ToDictionary(p => p.Id, p =>
+            p.ActividadId is { } actividad ? actividades.GetValueOrDefault(actividad)
+            : p.RiesgoId is { } riesgo ? riesgos.GetValueOrDefault(riesgo) : null);
         // Dos lecturas: una plantilla retirada entre las dos deja sus requisitos sin capa, y no salen.
         var requisitos = (await RequisitosNoAplicaDelContrato.Requisitos(alcanzan, plantillasContext)
             .AsNoTracking().ToListAsync(cancellationToken))
@@ -161,6 +172,7 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
                 Nombre(r.TipoDocumentoId), r.Entidad, r.TiposContratacion, r.Origen, r.NivelOrigen,
                 r.BloqueaAcceso, AdmiteNoAplica: r.NivelOrigen != NivelExigencia.N1, porRequisito[r.Id].ToList())
             {
+                CapaNombre = nombresDeCapa[r.PlantillaId],
                 Ajustes = modificaciones[r.Id].ToList(),
                 NivelHoy = niveles.GetValueOrDefault(r.Id),
                 // El motor filtra por país antes de separar los niveles exigidos de los que tienen «No aplica».
@@ -171,7 +183,7 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
                 AdmiteTolerancia = conTolerancia.Contains(r.TipoDocumentoId),
             })
             .OrderBy(f => f.Entidad).ThenBy(f => f.TipoDocumentoNombre, StringComparer.CurrentCultureIgnoreCase)
-            .ThenBy(f => f.Capa).ThenBy(f => f.RequisitoId)
+            .ThenBy(f => f.Capa).ThenBy(f => f.CapaNombre, StringComparer.CurrentCultureIgnoreCase).ThenBy(f => f.RequisitoId)
             .ToList();
 
         var cerrado = contrato.EstadoEfectivo is EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Cancelado

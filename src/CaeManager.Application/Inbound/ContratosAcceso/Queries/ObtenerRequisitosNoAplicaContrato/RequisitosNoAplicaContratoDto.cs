@@ -66,6 +66,11 @@ public sealed record RequisitoNoAplicaContratoDto(
     bool AdmiteNoAplica,
     IReadOnlyList<NoAplicaVigenteDto> NoAplica)
 {
+    /// <summary>
+    /// La Actividad o el riesgo de los que sale la plantilla: un contrato puede tener varios y pedir por cada uno el mismo tipo de
+    /// documento. Nulo en las demás capas, de las que un contrato solo tiene una, o si el catálogo ya no lo trae.
+    /// </summary>
+    public string? CapaNombre { get; init; }
     public IReadOnlyList<AjusteContratoDto> Ajustes { get; init; } = [];
     public bool ExcluidoPorPais { get; init; }
     public NivelContratoDto? NivelHoy { get; init; }

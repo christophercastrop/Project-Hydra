@@ -578,7 +578,7 @@ public class NoAplicaRequisitoCommandsTests
     private ObtenerRequisitosNoAplicaContratoQueryHandler Consulta(
         AlcanceDatosServiceFalso? alcance = null, IAutorizacionInbound? autorizacion = null) =>
         new(_contratosConsulta, _plantillasConsulta, _tipos, alcance ?? new AlcanceDatosServiceFalso(), new RelojFijo(Ahora),
-            autorizacion ?? new AutorizacionInboundQuePermite(), _documentos);
+            autorizacion ?? new AutorizacionInboundQuePermite(), _documentos, new CatalogoBaseQueryContextFalso());
 
     private EditarNoAplicaRequisitoCommandHandler Editar(AlcanceDatosServiceFalso? alcance = null, IAutorizacionInbound? autorizacion = null)
     {

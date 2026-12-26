@@ -66,7 +66,7 @@ else
                     }
                 </td>
                 <td>@TextosPlantillas[PlantillaRequisitosUi.ClaveEntidad(r.Entidad)]</td>
-                <td>@TextosPlantillas[PlantillaRequisitosUi.ClaveNivel(r.Capa)]</td>
+                <td>@Capa(r)</td>
                 <td>
                     @if (r.ExcluidoPorPais)
                     {
@@ -96,7 +96,7 @@ else
                             @if (TodoElContrato(r) is null)
                             {
                                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(!PuedeMarcar(r))"
-                                       title="@PorQueNoSeMarca(r)" aria-expanded="@Expandido(r.RequisitoId, null)" data-accion="marcar"
+                                       title="@PorQueNoSeMarca(r)" aria-label="@ConRequisito(Textos["BotonDejarDeExigir"], r)" aria-expanded="@Expandido(r.RequisitoId, null)" data-accion="marcar"
                                        OnClick="() => AbrirMarcar(r)">@Textos["BotonDejarDeExigir"]</Boton>
                             }
                             @foreach (var e in r.NoAplica)
@@ -128,7 +128,7 @@ else
             {
                 <tr class="prc-na" data-pieza="fila-no-aplica">
                     <td colspan="5">
-                        <div class="na-form" role="group" aria-label="@Textos["FormularioEtiqueta", r.TipoDocumentoNombre]">
+                        <div class="na-form" role="group" aria-label="@($"{Textos["FormularioEtiqueta", r.TipoDocumentoNombre]} · {Capa(r)}")">
                             <div class="na-campo">
                                 <span class="na-etiqueta">@Textos["EtqAQuien"]</span>
                                 @if (f.Excepcion is null && r.Entidad == EntidadRequisito.Trabajador)
@@ -337,7 +337,7 @@ else
     private string EtiquetaAjuste(Operacion accion, RequisitoNoAplicaContratoDto? fila, InclusionContratoDto? inclusion, AjusteContratoDto? ajuste)
     {
         var nombre = fila?.TipoDocumentoNombre ?? inclusion!.TipoDocumentoNombre;
-        var capa = fila is null ? Ajustes["NivelPropio"] : TextosPlantillas[PlantillaRequisitosUi.ClaveNivel(fila.Capa)];
+        var capa = fila is null ? Ajustes["NivelPropio"].Value : Capa(fila);
         var etiqueta = $"{Ajustes[accion.ToString()]} · {nombre} · {capa}";
         return ajuste is null ? etiqueta : $"{etiqueta} · {MascaraFecha.Formatear(ajuste.VigenteDesde)}";
     }
@@ -497,19 +497,29 @@ else
         return r.Entidad == EntidadRequisito.VehiculoOMaquina ? Textos["AlcanceUnVehiculo"] : Textos["AlcanceUnTrabajador"];
     }
 
+    /// <summary>La capa con su Actividad o su riesgo: dos filas del mismo tipo de documento pueden diferir solo en eso.</summary>
+    private string Capa(RequisitoNoAplicaContratoDto r)
+    {
+        var capa = TextosPlantillas[PlantillaRequisitosUi.ClaveNivel(r.Capa)].Value;
+        return r.CapaNombre is { } nombre ? $"{capa} · {nombre}" : capa;
+    }
+
+    private string ConRequisito(string accion, RequisitoNoAplicaContratoDto r) => $"{accion} · {r.TipoDocumentoNombre} · {Capa(r)}";
+
     private const int LongitudMotivoEnEtiqueta = 40;
 
     /// <summary>
     /// El nombre accesible de «Editar excepción». Con una sola excepción en la fila basta su alcance; con varias, cada botón
-    /// lleva además desde cuándo vale y el comienzo del motivo, y un número si aun así dos coinciden.
+    /// lleva además desde cuándo vale y el comienzo del motivo, y un número si aun así dos coinciden. Siempre acaba en el
+    /// requisito y su capa, porque otra fila puede tener una excepción igual.
     /// </summary>
     private string EtiquetaEditar(RequisitoNoAplicaContratoDto r, NoAplicaVigenteDto e)
     {
-        if (r.NoAplica.Count <= 1) return Textos["EditarExcepcionDe", Alcance(r, e)];
+        if (r.NoAplica.Count <= 1) return ConRequisito(Textos["EditarExcepcionDe", Alcance(r, e)], r);
         var etiquetas = Distinguir(r.NoAplica
             .Select(x => Textos["EditarExcepcionDetalle", Alcance(r, x), MascaraFecha.Formatear(x.VigenteDesde), Abreviar(x.Motivo)].Value)
             .ToList());
-        return etiquetas[r.NoAplica.ToList().IndexOf(e)];
+        return ConRequisito(etiquetas[r.NoAplica.ToList().IndexOf(e)], r);
     }
 
     private static string Abreviar(string texto) =>
@@ -726,7 +736,7 @@ else
             return f.Excepcion is null ? Textos["Guardado", r.TipoDocumentoNombre] : Textos["GuardadoEdicion", r.TipoDocumentoNombre];
         }
 
-        var capa = TextosPlantillas[PlantillaRequisitosUi.ClaveNivel(r.Capa)];
+        var capa = Capa(r);
         var sufijo = aviso is null ? string.Empty : " " + aviso;
         if (!f.EsIndividual)
             return (guardado
