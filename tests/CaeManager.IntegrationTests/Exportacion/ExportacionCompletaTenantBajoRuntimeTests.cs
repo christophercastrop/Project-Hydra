@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text;
 using System.Text.Json;
 using CaeManager.Application.Common;
@@ -23,6 +24,7 @@ using ICSharpCode.SharpZipLib.Zip;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
 using Xunit;
 
@@ -466,6 +468,38 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Un_fallo_transitorio_a_mitad_reescribe_el_zip_entero_y_no_repite_la_auditoria()
+    {
+        using var destino = new MemoryStream();
+        var corte = new CorteAlLeerUsuarios(destino);
+        await using (var runtime = CrearRuntime(interceptores: corte))
+        {
+            var resultado = await ExportacionCompletaTenant.ExportarAsync(
+                runtime, new AlmacenVacio(), _tenantA, _actor, ContrasenaZip, destino);
+
+            resultado.Recuentos["Empresa"].Should().Be(1);
+            resultado.Recuentos["Usuario"].Should().Be(4);
+        }
+
+        corte.BytesYaEscritos.Should().BePositive("el fallo tiene que llegar con el primer zip empezado");
+        Encoding.Latin1.GetString(destino.ToArray()).Split("datos/Tenant.json").Should().HaveCount(3,
+            "un zip nombra cada fichero dos veces, en su cabecera y en el índice: nada del primer intento sigue ahí");
+
+        destino.Position = 0;
+        using var zip = new ZipFile(destino, leaveOpen: true) { Password = ContrasenaZip };
+        using var empresas = await JsonDocument.ParseAsync(zip.GetInputStream(zip.GetEntry("datos/Empresa.json")));
+        empresas.RootElement.EnumerateArray().Select(e => e.GetProperty("Id").GetGuid()).Should().Equal(_empresaA);
+        zip.GetEntry(ArchivoExportacion.RutaManifiesto).Should().NotBeNull();
+
+        await using var control = CrearPropietario();
+        var fases = await control.RegistrosAuditoria.IgnoreQueryFilters()
+            .Where(r => r.EntidadId == _tenantA && r.Accion == RegistroAuditoria.AccionExportacion)
+            .Select(r => r.DatosDespues!).ToListAsync();
+        fases.Select(d => JsonDocument.Parse(d).RootElement.GetProperty("fase").GetString())
+            .Should().BeEquivalentTo("Iniciada", "Completada");
+    }
+
+    [Fact]
     public async Task La_papelera_sale_marcada_sin_secretos_y_sin_filas_de_otro_Tenant()
     {
         var enPapeleraA = await SembrarAsync(_tenantA, "Empresa en la papelera de A", CifEnPapelera, eliminada: true);
@@ -625,17 +659,39 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
         return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenant);
     }
 
-    /// <summary>Como el modo de CLI: sin usuario ni sesión; el Tenant sale solo del ámbito explícito.</summary>
-    private CaeManagerDbContext CrearRuntime(CurrentUserServiceFalso? usuario = null)
+    /// <summary>
+    /// Como el modo de CLI: sin usuario ni sesión, con los reintentos de producción (<c>ConfiguracionDeContexto</c>); el
+    /// Tenant sale solo del ámbito explícito.
+    /// </summary>
+    private CaeManagerDbContext CrearRuntime(CurrentUserServiceFalso? usuario = null, params IInterceptor[] interceptores)
     {
         var tenant = new TenantActualPorAmbito();
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
-            .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion))
+            .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion), npgsql => npgsql.EnableRetryOnFailure())
+            .AddInterceptors(interceptores)
             .AddInterceptors(
                 new TenantSelladoInterceptor(tenant),
                 new TenantRlsConnectionInterceptor(tenant, new SinClienteActivo(), usuario ?? new CurrentUserServiceFalso(), BaseDatosPostgresDePruebas.FirmanteContextoRls))
             .Options;
         return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenant);
+    }
+
+    /// <summary>Un corte transitorio, una sola vez, al leer los Usuarios: las demás tablas ya están en el zip.</summary>
+    private sealed class CorteAlLeerUsuarios(Stream destino) : DbCommandInterceptor
+    {
+        public long BytesYaEscritos { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (BytesYaEscritos == 0 && command.CommandText.Contains("\"AspNetUsers\""))
+            {
+                BytesYaEscritos = destino.Length;
+                throw new TimeoutException("corte simulado");
+            }
+
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 
     private sealed class TenantActualPorAmbito : ITenantActual
