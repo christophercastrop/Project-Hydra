@@ -51,6 +51,7 @@ public class CobrosLiquidacionOperadorCaeRlsTests : IAsyncLifetime
     private Guid _empresaY;
     private Guid _empresaW;
     private Guid _empresaZ;
+    private Guid _empresaTerminada;
     private int _anyo;
     private int _mes;
     private int _anyoAnterior;
@@ -74,9 +75,11 @@ public class CobrosLiquidacionOperadorCaeRlsTests : IAsyncLifetime
         var y = new Tenant("Empresa Y");
         var w = new Tenant("Empresa W");
         var z = new Tenant("Empresa Z");
-        propietario.Tenants.AddRange(a, b, x, y, w, z);
+        var terminada = new Tenant("Empresa con la gestión terminada");
+        propietario.Tenants.AddRange(a, b, x, y, w, z, terminada);
         await propietario.SaveChangesAsync();
         (_operadorA, _operadorB, _empresaX, _empresaY, _empresaW, _empresaZ) = (a.Id, b.Id, x.Id, y.Id, w.Id, z.Id);
+        _empresaTerminada = terminada.Id;
 
         var ahora = DateTime.UtcNow;
         var mesPasado = ahora.AddMonths(-1);
@@ -95,6 +98,9 @@ public class CobrosLiquidacionOperadorCaeRlsTests : IAsyncLifetime
             // Solo Inbound: el Operador A opera a Z, pero no la factura en «Facturación» (vía Outbound), así que no se marca.
             OperacionExternaAmparada.Agregar(propietario, AsignacionOperacion.Externa(
                 _empresaZ, _operadorA, ServicioCae.Inbound, AmbitoAsignacion.Universal, desde, null, ahora));
+            // Outbound todo el mes pasado, terminada ya: fue gestionada, pero el Operador no la alcanza y no sale en la pantalla.
+            OperacionExternaAmparada.Agregar(propietario, AsignacionOperacion.Externa(
+                _empresaTerminada, _operadorA, ServicioCae.Outbound, AmbitoAsignacion.Universal, desde, ahora, desde));
         }
         using (AmbitoTenantExplicito.Establecer(_operadorB))
             OperacionExternaAmparada.Agregar(propietario, AsignacionOperacion.Externa(
@@ -209,6 +215,9 @@ public class CobrosLiquidacionOperadorCaeRlsTests : IAsyncLifetime
         (await MarcarAsync(_empresaZ, EstadoCobroLiquidacion.Cobrada, null)).Error
             .Should().Be(AutorizacionCobrosLiquidacionOperadorCae.EmpresaNoGestionada,
                 "una Asignación de Operación solo Inbound no da liquidación: la pantalla «Facturación» no lista a Z");
+        (await MarcarAsync(_empresaTerminada, EstadoCobroLiquidacion.Cobrada, null)).Error
+            .Should().Be(AutorizacionCobrosLiquidacionOperadorCae.EmpresaNoGestionada,
+                "la gestión terminó después del mes: la liquidación que se exporta no la lleva y no se marca");
 
         var hoy = DateTime.UtcNow;
         (await MarcarAsync(_empresaX, EstadoCobroLiquidacion.Cobrada, null, hoy.Year, hoy.Month)).Error

@@ -18,7 +18,7 @@ public record ObtenerEmpresasGestionadasDelMesQuery(int Anyo, int Mes) : IReques
 
 /// <param name="EsOperadorCae">
 /// Si el Tenant de origen de quien mira opera hoy o ha operado a algún Tenant ajeno mediante una Asignación de Operación
-/// externa. Un Tenant que no es Operador CAE no tiene Empresas gestionadas: no se confunde con un Operador al que, en
+/// externa de Outbound, la única que se factura. Un Tenant que no es Operador CAE no tiene Empresas gestionadas: no se confunde con un Operador al que, en
 /// ese mes, no le queda ninguna vigente (ahí <paramref name="Tramos"/> sale vacío y la cifra correcta es cero).
 /// </param>
 /// <param name="Tramos">Por Tenant beneficiario, los trozos del mes en vigor; los Tenants sin ninguno no figuran.</param>
