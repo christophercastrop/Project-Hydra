@@ -26,8 +26,8 @@ namespace CaeManager.Application.Tests.Inbound.CentrosPropios;
 
 /// <summary>
 /// Las demás escrituras que pueden romper lo que garantiza el alta de un Centro propio (issue 748): dar de baja su Empresa
-/// titular, renombrarlo y restaurarlo. Todas comprueban y guardan bajo el candado de Empresa propia; renombrar o restaurar el
-/// Centro de un Cliente empresarial no lo toma. El candado real se prueba en <c>PuertaLineaInboundBajoRuntimeTests</c> (integración).
+/// titular, renombrarlo y restaurarlo. Todas comprueban y guardan bajo el candado de Empresa propia. Del Centro de un Cliente
+/// empresarial, solo lo toma la restauración. El candado real se prueba en <c>PuertaLineaInboundBajoRuntimeTests</c> (integración).
 /// </summary>
 public class EscriturasSobreCentrosPropiosTests
 {
@@ -244,9 +244,9 @@ public class EscriturasSobreCentrosPropiosTests
 
     // ---- Renombrar
 
-    private Centro Sembrar(Empresa titular, string nombre, bool eliminado = false)
+    private Centro Sembrar(Empresa titular, string nombre, bool eliminado = false, Empresa? empresa = null)
     {
-        var centro = TenantDeEntidad.Fijar(new Centro(titular.Id, _propia.Id, nombre), _tenant);
+        var centro = TenantDeEntidad.Fijar(new Centro(titular.Id, (empresa ?? _propia).Id, nombre), _tenant);
         if (eliminado)
             centro.MarcarComoEliminado(Guid.NewGuid());
         _centros.Centros.Add(centro);
@@ -368,14 +368,40 @@ public class EscriturasSobreCentrosPropiosTests
         centro.EstaEliminado.Should().BeFalse();
     }
 
-    [Fact]
-    public async Task Restaurar_el_Centro_de_un_Cliente_empresarial_no_toma_el_candado_ni_mira_el_nombre()
+    [Theory]
+    [InlineData("nombre", "Centro.NombreDuplicado")]
+    [InlineData("titular", "Centro.EmpresaDadaDeBaja")]
+    [InlineData("empresa", "Centro.EmpresaDadaDeBaja")]
+    public async Task Restaurar_el_Centro_de_un_Cliente_empresarial_ve_lo_que_otra_operacion_confirma_mientras_espera(
+        string cambio, string codigo)
     {
-        Sembrar(_cliente, "Planta 1");
+        var contratista = TenantDeEntidad.Fijar(Empresa.CrearComoCliente("Montajes Huerva S.L.", "B87654323", false, null, null), _tenant);
+        _empresas.ListaEmpresas.Add(contratista);
+        var centro = Sembrar(_cliente, "Planta 1", eliminado: true, contratista);
+        _alTomarElCandado = () =>
+        {
+            if (cambio == "nombre")
+                Sembrar(_cliente, "Planta 1");
+            else
+                (cambio == "titular" ? _cliente : contratista).MarcarComoEliminado(Guid.NewGuid());
+        };
 
-        (await RestaurarAsync(Sembrar(_cliente, "Planta 1", eliminado: true))).EsExitoso.Should().BeTrue();
+        (await RestaurarAsync(centro)).Error.Codigo.Should().Be(codigo);
 
-        _candado.Ejecuciones.Should().Be(0);
+        _candado.Ejecuciones.Should().Be(1);
+        centro.EstaEliminado.Should().BeTrue();
+        _unidad.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Sin_conflicto_el_Centro_de_un_Cliente_empresarial_se_restaura_con_el_candado_tomado()
+    {
+        var centro = Sembrar(_cliente, "Planta 1", eliminado: true);
+        _unidad.AlGuardar = () => _candado.Dentro.Should().BeTrue("se guarda con el candado tomado");
+
+        (await RestaurarAsync(centro)).EsExitoso.Should().BeTrue();
+
+        centro.EstaEliminado.Should().BeFalse();
     }
 
     /// <summary>Anota el nombre con el que se pregunta: el doble en memoria ya recorta espacios y la base no.</summary>

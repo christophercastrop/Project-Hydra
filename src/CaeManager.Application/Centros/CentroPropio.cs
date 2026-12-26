@@ -12,8 +12,8 @@ internal sealed record TitularPropia(bool EstaEliminada);
 /// <summary>
 /// Un Centro propio es el que tiene como Empresa titular la Empresa propia del Tenant propietario (issue 748). Su nombre no se
 /// repite, y sin índice único eso solo se sostiene si todo lo que crea, renombra o restaura uno lo comprueba bajo el mismo
-/// candado (<see cref="ILimiteEmpresaPropia.SerializarAsync"/>). Los Centros de un Cliente empresarial
-/// comparten la consulta del nombre, pero solo los propios toman ese candado.
+/// candado (<see cref="ILimiteEmpresaPropia.SerializarAsync"/>). Crear o renombrar el Centro de un
+/// Cliente empresarial no toma ese candado; restaurarlo sí, porque también lo toma la baja de sus Empresas.
 /// </summary>
 internal static class CentroPropio
 {

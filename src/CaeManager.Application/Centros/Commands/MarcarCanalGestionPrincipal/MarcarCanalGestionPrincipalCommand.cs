@@ -10,16 +10,22 @@ namespace CaeManager.Application.Centros.Commands.MarcarCanalGestionPrincipal;
 /// Designa el canal por defecto del Centro (Project-Hydra-Negocio/tecnico/docs/ux-audit/PLAN-EJECUCION-UX.md § 0.6, Lote
 /// 0-E). Desmarca el anterior en la misma transacción — "a lo sumo uno" lo
 /// sostiene además un índice único filtrado, ver
-/// <c>CanalGestionDocumentalConfiguration</c>.
+/// <c>CanalGestionDocumentalConfiguration</c>. PostgreSQL lo comprueba en cada
+/// sentencia y EF Core no garantiza su orden, así que son dos guardados:
+/// primero se desmarca y después se marca.
 /// </summary>
 [AreaDelEncargo("Centros")]
 public record MarcarCanalGestionPrincipalCommand(Guid Id) : ICommand;
 
 public class MarcarCanalGestionPrincipalCommandHandler(
-    ICanalGestionDocumentalRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork)
+    ICanalGestionDocumentalRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
+    ITransaccionDeComando transaccion)
     : IRequestHandler<MarcarCanalGestionPrincipalCommand, Result>
 {
-    public async Task<Result> Handle(MarcarCanalGestionPrincipalCommand request, CancellationToken cancellationToken)
+    public Task<Result> Handle(MarcarCanalGestionPrincipalCommand request, CancellationToken cancellationToken) =>
+        transaccion.EjecutarAsync(ct => MarcarAsync(request, ct), cancellationToken);
+
+    private async Task<Result> MarcarAsync(MarcarCanalGestionPrincipalCommand request, CancellationToken cancellationToken)
     {
         var canal = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
         // Alcance de gestión, no de lectura — ver IAlcanceDatosService.ObtenerCentroIdsParaGestionAsync.
@@ -29,11 +35,12 @@ public class MarcarCanalGestionPrincipalCommandHandler(
         if (canal.EsPrincipal)
             return Result.Exito();
 
-        foreach (var hermano in await repositorio.ObtenerPorCentroAsync(canal.CentroId, cancellationToken))
-        {
-            if (hermano.EsPrincipal)
-                hermano.DejarDeSerPrincipal();
-        }
+        var principales = (await repositorio.ObtenerPorCentroAsync(canal.CentroId, cancellationToken))
+            .Where(c => c.EsPrincipal).ToList();
+        foreach (var anterior in principales)
+            anterior.DejarDeSerPrincipal();
+        if (principales.Count > 0)
+            await unitOfWork.SaveChangesAsync(cancellationToken);
 
         canal.MarcarComoPrincipal();
         await unitOfWork.SaveChangesAsync(cancellationToken);

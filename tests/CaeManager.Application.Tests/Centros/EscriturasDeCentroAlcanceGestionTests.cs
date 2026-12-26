@@ -183,7 +183,8 @@ public class EscriturasDeCentroAlcanceGestionTests
         EliminarCanalGestion => await new EliminarCanalGestionCommandHandler(_canales, alcance, _unitOfWork, _usuario)
             .Handle(new EliminarCanalGestionCommand(_canal.Id), CancellationToken.None),
 
-        MarcarCanalGestionPrincipal => await new MarcarCanalGestionPrincipalCommandHandler(_canales, alcance, _unitOfWork)
+        MarcarCanalGestionPrincipal => await new MarcarCanalGestionPrincipalCommandHandler(
+                _canales, alcance, _unitOfWork, new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa())
             .Handle(new MarcarCanalGestionPrincipalCommand(_canal.Id), CancellationToken.None),
 
         GuardarContactoAgenda => await new GuardarContactoAgendaCommandHandler(

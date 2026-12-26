@@ -57,7 +57,8 @@ public class MarcarCanalGestionPrincipalTests : IAsyncLifetime
         {
             await using var contexto = CrearContexto();
             var handler = new MarcarCanalGestionPrincipalCommandHandler(
-                new CanalGestionDocumentalRepository(contexto), new AlcanceDatosServiceFalso(), contexto);
+                new CanalGestionDocumentalRepository(contexto), new AlcanceDatosServiceFalso(), contexto,
+                new TransaccionDeComando(contexto));
             var resultado = await handler.Handle(new MarcarCanalGestionPrincipalCommand(elegido), default);
 
             resultado.EsExitoso.Should().BeTrue();

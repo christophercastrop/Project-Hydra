@@ -493,6 +493,25 @@ public class AsignacionDeCarteraEnEscriturasTests
         filas.Relaciones.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Editar_un_tipo_de_documento_sin_tocar_los_centros_conserva_lo_que_cambio_desde_que_se_abrio(bool anadido)
+    {
+        var (centro, tipo, centros, _, filas) = MundoCentro();
+        // Al abrir, el Centro estaba marcado solo si después se retiró desde sus requisitos.
+        IReadOnlyList<Guid> alAbrir = anadido ? [] : [centro.Id];
+        if (anadido)
+            filas.Agregar(new TipoDocumentoCentro(tipo.Id, centro.Id));
+        var handler = EditarTipo(tipo, centros, filas, AccesoTotal());
+
+        var resultado = await handler.Handle(
+            ComandoEditarTipo(tipo, alAbrir) with { CentroIdsOriginales = alAbrir }, CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        filas.Relaciones.Should().HaveCount(anadido ? 1 : 0);
+    }
+
     private static CrearTipoDocumentoCommand ComandoCrearTipo(IReadOnlyList<Guid> centroIds) => new(
         "Formación en altura", null, false, 1, AmbitoAplicacion.Trabajador, RequisitoDocumental.Si,
         NaturalezaJuridica.RequisitoCliente, null, null, null, null, null, centroIds);
