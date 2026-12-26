@@ -106,7 +106,7 @@ public class RecuperacionHuecoCorreoBajoRlsTests : IAsyncLifetime
 
     /// <summary>
     /// Ronda 5 de la revisión: lo que la recuperación salta al encolar. Solo los payloads de recuperación Pendientes o
-    /// Procesando de la conexión, y solo los Ids ingeridos en conversaciones de la conexión, ambos dentro del Tenant.
+    /// Procesando de la conexión, y solo los Ids ingeridos en conversaciones del mismo buzón, ambos dentro del Tenant.
     /// </summary>
     [Fact]
     public async Task Lo_que_la_recuperacion_salta_al_encolar_solo_sale_de_la_conexion_y_del_Tenant()

@@ -198,6 +198,57 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         (await lectura.EventosWebhook.SingleAsync()).Estado.Should().Be(EstadoEventoWebhook.Completado);
     }
 
+    /// <summary>Conectar de nuevo un buzón crea otra conexión: lo que entró por la anterior se salta y lo demás se guarda.</summary>
+    [Theory]
+    [InlineData("identidad-cae", "antes@ejemplo.es")]
+    [InlineData(null, "CAE@ejemplo.es")]
+    public async Task Un_correo_que_ya_entro_por_otra_conexion_del_mismo_buzon_no_se_repite(string? identidad, string direccion)
+    {
+        await SembrarBuzonAsync();
+        var anteriorId = await SembrarConexionConCorreoAsync(identidad, direccion, "msg-1");
+        Graph.Entrega(Correo("msg-1", "hilo-1"), Correo("msg-2", "hilo-2"));
+
+        var ingesta = await IngerirAsync();
+
+        Graph.Leidos.Should().Equal("msg-2");
+        ingesta.AcusesPendientes.Select(a => a.MensajeExternoId).Should().Equal("msg-2");
+        await using var lectura = CrearContexto(_tenant);
+        (await HilosAsync(lectura)).Select(Correos).Should().Equal("msg-2");
+        (await lectura.EventosWebhook.SingleAsync()).Estado.Should().Be(EstadoEventoWebhook.Completado);
+        foreach (var conexionId in new[] { _buzonId, anteriorId })
+            (await new ConversacionRepository(lectura).ObtenerMensajesExternosExistentesAsync(conexionId, ["msg-1", "msg-2", "msg-3"]))
+                .Should().BeEquivalentTo("msg-1", "msg-2");
+    }
+
+    /// <summary>Con dos identidades distintas son dos buzones, aunque uno haya tenido la dirección del otro.</summary>
+    [Theory]
+    [InlineData("otra-identidad", "cae@ejemplo.es")]
+    [InlineData(null, "otro@ejemplo.es")]
+    public async Task Los_correos_de_otro_buzon_no_cuentan_como_ya_recibidos(string? identidad, string direccion)
+    {
+        await SembrarBuzonAsync();
+        await SembrarConexionConCorreoAsync(identidad, direccion, "msg-1");
+
+        await using var lectura = CrearContexto(_tenant);
+        var repositorio = new ConversacionRepository(lectura);
+        (await repositorio.ExisteMensajeExternoAsync(_buzonId, "msg-1")).Should().BeFalse();
+        (await repositorio.ObtenerMensajesExternosExistentesAsync(_buzonId, ["msg-1"])).Should().BeEmpty();
+    }
+
+    private async Task<Guid> SembrarConexionConCorreoAsync(string? identidad, string direccion, string mensajeExternoId)
+    {
+        await using var siembra = CrearContexto(_tenant);
+        var conexion = new ConexionIntegracion(direccion, "Conexión anterior");
+        if (identidad is not null)
+            conexion.FijarIdentidadBuzon(identidad);
+        var hilo = new Conversacion("Hilo");
+        hilo.AsociarConexion(conexion.Id, "hilo-1");
+        hilo.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "contacto@ejemplo.es", "Hola", Fecha, mensajeExternoId);
+        siembra.AddRange(conexion, hilo);
+        await siembra.SaveChangesAsync();
+        return conexion.Id;
+    }
+
     private static MensajeGraphDto Correo(string id, string hilo, int minutos = 0, string cuerpo = "Hola") => new(
         id, hilo, "Consulta", "contacto@ejemplo.es", cuerpo, Fecha.AddMinutes(minutos), [], [],
         [new("Authentication-Results", "mx.ejemplo.es; dmarc=pass header.from=ejemplo.es")]);

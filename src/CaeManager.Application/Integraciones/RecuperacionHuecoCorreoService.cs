@@ -483,7 +483,7 @@ public class RecuperacionHuecoCorreoService(
 
     /// <summary>
     /// Lo que de verdad hay que encolar de una página, leído bajo el cerrojo y después de comprobar la recuperación: fuera
-    /// los Ids ya ingeridos en la conexión (el mismo criterio con que la ingesta los descarta) y los que ya están en un
+    /// los Ids ya ingeridos del buzón (el mismo criterio con que la ingesta los descarta) y los que ya están en un
     /// evento de recuperación Pendiente o Procesando, de esta recuperación o de una anulada. Ninguno de los dos saltos
     /// cambia la limpieza: el primero ya está en la aplicación; el segundo se ingerirá o, si su evento se descarta, la marca
     /// retrocede y la recuperación se anula, así que esta pasada no llega a guardar ni a limpiar sobre él.
