@@ -211,6 +211,44 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
         Bloqueos ?? _bloqueosPropios;
 
     /// <summary>
+    /// El llamador que pasa <see cref="Bloqueos"/> no los pudo leer: la lista vacía no significa que no haya nadie bloqueado, y se avisa.
+    /// </summary>
+    [Parameter] public bool BloqueosNoLeidos { get; set; }
+
+    /// <summary>Volver a leer los bloqueos, si los lee el llamador.</summary>
+    [Parameter] public EventCallback OnReintentarBloqueos { get; set; }
+
+    private bool _errorBloqueosPropios;
+
+    private bool _bloqueosPropiosPorLeer = true;
+
+    private bool FaltanBloqueos => Bloqueos is null ? _errorBloqueosPropios : BloqueosNoLeidos;
+
+    /// <summary>
+    /// Hasta leer los bloqueos solo se conocen los documentos: la lista no llama «al día» a nadie, que podría tener el acceso bloqueado.
+    /// </summary>
+    private bool BloqueosSinComprobar => FaltanBloqueos || (Bloqueos is null && _bloqueosPropiosPorLeer);
+
+    private bool _reintentandoBloqueos;
+
+    private async Task ReintentarBloqueosAsync()
+    {
+        if (_reintentandoBloqueos) return;
+        _reintentandoBloqueos = true;
+        try
+        {
+            if (Bloqueos is null)
+                await CargarBloqueosPropiosAsync(_cargaLista, CentroId);
+            else
+                await OnReintentarBloqueos.InvokeAsync();
+        }
+        finally
+        {
+            _reintentandoBloqueos = false;
+        }
+    }
+
+    /// <summary>
     /// «Bloqueado» del Trabajador: un bloqueo de acceso del Centro o, en Centro 360, un documento que bloquea en la plataforma
     /// CAE del Cliente (Rechazado o Pendiente de subir, bloque 3 del 21-10). Con la misma regla cuentan la fila, su pastilla
     /// «Bloquea acceso», el orden y el filtro con su contador: un rechazo de la plataforma deja al Trabajador bloqueado.
@@ -432,6 +470,8 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
         _trabajadores = [];
         _trabajadoresVisitaSinAsignacion = [];
         _bloqueosPropios = [];
+        _errorBloqueosPropios = false;
+        _bloqueosPropiosPorLeer = true;
         _vehiculos = [];
         _errorVehiculos = false;
         _verVehiculos = false;
@@ -600,8 +640,8 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
         EstaBloqueado(trabajador.TrabajadorId) || TieneIncidenciaEnPlataforma(trabajador.Documentos);
 
     /// <summary>
-    /// Los bloqueos son un adorno de la fila: si no se pueden leer, la fila se enseña sin el distintivo
-    /// y la lista no falla (mismo criterio que Centro 360).
+    /// Si no se pueden leer, la lista no falla y la fila se enseña sin el distintivo, pero se avisa: sin el
+    /// aviso se leería como «nadie bloqueado» (mismo criterio que Centro 360).
     /// </summary>
     private async Task CargarBloqueosPropiosAsync(int carga, Guid centroId)
     {
@@ -610,11 +650,17 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
             var bloqueos = await Mediator.Send(new ObtenerDocumentacionBloqueantePendienteQuery(centroId), _cancelacion);
             if (carga != _cargaLista) return;
             _bloqueosPropios = bloqueos;
+            _bloqueosPropiosPorLeer = false;
+            _errorBloqueosPropios = false;
             StateHasChanged();
         }
         catch (Exception)
         {
-            // Fail-soft: sin bloqueos la fila se pinta igual.
+            if (carga != _cargaLista) return;
+            _bloqueosPropios = [];
+            _bloqueosPropiosPorLeer = false;
+            _errorBloqueosPropios = true;
+            StateHasChanged();
         }
     }
 
@@ -687,9 +733,12 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
         }
     }
 
-    /// <summary>Lista realmente pintada — recortada a incidencias en la vista previa de /centros, completa en Centro 360.</summary>
+    /// <summary>
+    /// Lista realmente pintada — recortada a incidencias en la vista previa de /centros, completa en Centro 360. Quien tiene el
+    /// acceso bloqueado es una incidencia aunque sus documentos estén vigentes (el bloqueo puede venir de su Empresa).
+    /// </summary>
     private IReadOnlyList<TrabajadorAsignacionDocumentacionDto> TrabajadoresAMostrar =>
-        SoloIncidencias ? _trabajadores.Where(t => t.PeorEstado != EstadoDocumento.Vigente).ToList() : _trabajadores;
+        SoloIncidencias ? _trabajadores.Where(t => t.PeorEstado != EstadoDocumento.Vigente || EstaBloqueado(t.TrabajadorId)).ToList() : _trabajadores;
 
     private int TrabajadoresOcultosAlDia => SoloIncidencias ? _trabajadores.Count - TrabajadoresAMostrar.Count : 0;
 
@@ -821,6 +870,9 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
     {
         get
         {
+            if (BloqueosSinComprobar && SeleccionEstados.Separar(FiltroEstado).Contains("Bloqueado"))
+                return Textos["SinCoincidenciasBloqueosSinComprobar"];
+
             var porTexto = string.IsNullOrWhiteSpace(TextoBusqueda) ? null : $"«{TextoBusqueda}»";
             var porEstado = OpcionesFranja.FirstOrDefault(o => o.Valores.Any(SeleccionEstados.Separar(FiltroEstado).Contains))?.Texto.ToLowerInvariant();
 

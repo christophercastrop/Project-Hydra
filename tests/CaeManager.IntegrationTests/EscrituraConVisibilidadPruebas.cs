@@ -16,9 +16,13 @@ public static class EscrituraConVisibilidadPruebas
         new(new TransaccionDeComando(contexto), new SinRetenerNada(), MemoriasDePrueba.Crear(), alcance,
             new ConversacionRepository(contexto), contexto);
 
-    private sealed class SinRetenerNada : IBloqueoAccesoEfectivo
+    internal sealed class SinRetenerNada : IBloqueoAccesoEfectivo
     {
         public Task<Result<EquipoBloqueado>> BloquearAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(Result.Exito(new EquipoBloqueado(null, new HashSet<Guid>())));
+
+        public Task<Result<EquipoBloqueado>> BloquearCuentaAsync(
+            Guid usuarioId, Guid tenantOrigenId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Exito(new EquipoBloqueado(usuarioId, new HashSet<Guid> { usuarioId })));
     }
 }
