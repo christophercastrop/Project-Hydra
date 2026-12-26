@@ -86,10 +86,24 @@ public class DeshacerDerivacionAlertaCriticaTests
         ComprobarRechazoAsync(Crear(rol, Guid.NewGuid(), new AlcanceDatosServiceFalso()), "AlertaCritica.SinPermiso");
 
     [Fact]
-    public Task El_Coordinador_CAE_sin_visibilidad_del_hilo_conserva_la_derivacion_aunque_gestione_el_Centro()
+    public async Task El_Coordinador_CAE_sin_visibilidad_del_hilo_conserva_la_derivacion_aunque_gestione_el_Centro()
     {
         var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsParaGestion: [_incidencia.CentroId]);
-        return ComprobarRechazoAsync(Crear("CoordinadorCae", _tenant, cartera), "AlertaCritica.SinPermiso");
+
+        await ComprobarRechazoAsync(Crear("CoordinadorCae", _tenant, cartera), "AlertaCritica.SinPermiso");
+        _conversaciones.VecesLeidaAncla.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task El_Coordinador_CAE_que_pierde_visibilidad_del_hilo_al_leer_el_ancla_conserva_la_derivacion()
+    {
+        var clientesEmpresariales = new List<Guid> { _clienteEmpresarial };
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: clientesEmpresariales,
+            centroIdsVisibles: [_incidencia.CentroId], centroIdsParaGestion: [_incidencia.CentroId]);
+        _conversaciones.AlLeerAncla = _ => clientesEmpresariales.Clear();
+
+        await ComprobarRechazoAsync(Crear("CoordinadorCae", _tenant, cartera), "AlertaCritica.SinPermiso");
+        _conversaciones.VecesLeidaAncla.Should().Be(1);
     }
 
     [Fact]

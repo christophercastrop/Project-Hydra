@@ -5,6 +5,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 using CaeManager.Application.Inbound.ContratosAcceso.Riesgos;
 using CaeManager.Application.Tests.BandejaSalida;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Configuracion;
 using CaeManager.Application.Tests.Inbound.Requisitos;
 using CaeManager.Domain.Common;
@@ -23,8 +24,7 @@ public class DecisionRiesgoContratoTests
         Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 1, 1), null, null);
     private readonly RiesgoCatalogo _tipo = RiesgoCatalogo.Nuevo("altura", "Trabajos en altura");
     private readonly RiesgoContrato _riesgo;
-    private readonly List<Guid> _clientesEmpresariales = [];
-    private readonly List<Guid> _centros = [];
+    private readonly AlcanceMemoizadoFalso _cartera;
     private readonly ContratoAccesoRepositorioFalso _contratos = new();
     private readonly UnitOfWorkFalso _unidad = new();
     private readonly BandejaSalidaFalsa _eventos = new();
@@ -36,9 +36,13 @@ public class DecisionRiesgoContratoTests
         _contratos.Agregar(TenantDeEntidad.Fijar(_contrato, _tenant));
         _riesgo = TenantDeEntidad.Fijar(RiesgoContrato.Proponer(_contrato.Id, _tipo, Guid.NewGuid()), _tenant);
         _riesgos = new Riesgos(_riesgo);
-        _clientesEmpresariales.Add(_contrato.ClienteEmpresarialId);
-        _centros.Add(_contrato.CentroId);
+        _cartera = new AlcanceMemoizadoFalso(Permisos());
     }
+
+    private AlcanceDatosServiceFalso Permisos(bool clienteEmpresarialVisible = true, bool centroVisible = true) =>
+        new(tieneAccesoTotal: false,
+            clienteIdsVisibles: clienteEmpresarialVisible ? [_contrato.ClienteEmpresarialId] : [],
+            centroIdsVisibles: centroVisible ? [_contrato.CentroId] : []);
 
     private Task<Result<Guid>> DecidirAsync(bool validar, string rol = "GestorCae")
     {
@@ -47,11 +51,9 @@ public class DecisionRiesgoContratoTests
         consultas.ListaContratos.Add(_contrato);
         var catalogo = new CatalogoBaseQueryContextFalso();
         catalogo.Riesgos.Add(_tipo);
-        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
-            clienteIdsVisibles: _clientesEmpresariales, centroIdsVisibles: _centros);
         var handler = new GestionarRiesgoContratoCommandHandler(_contratos, _riesgos, consultas, catalogo,
-            new TenantActualFijo(_tenant), usuario, new ActorAuditoriaFijoFalso(), cartera,
-            new InvalidadorAlcanceInerte(), new AutorizacionInbound(usuario), _transaccion, _unidad, _eventos, new Reloj());
+            new TenantActualFijo(_tenant), usuario, new ActorAuditoriaFijoFalso(), _cartera,
+            _cartera, new AutorizacionInbound(usuario), _transaccion, _unidad, _eventos, new Reloj());
         return handler.Handle(new(_contrato.Id, _contrato.Version,
             new CambioRiesgoContrato.Decidir(_riesgo.Id, _riesgo.Version, validar)), default);
     }
@@ -83,12 +85,24 @@ public class DecisionRiesgoContratoTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task El_Gestor_CAE_sin_asignacion_de_cartera_no_accede_al_riesgo(bool validar)
+    public async Task El_Gestor_CAE_que_solo_ve_el_Centro_no_accede_al_riesgo(bool validar)
     {
-        _clientesEmpresariales.Clear();
-        _centros.Clear();
+        _cartera.Sustituir(Permisos(clienteEmpresarialVisible: false));
 
         ComprobarRechazo(await DecidirAsync(validar), ContratoAccesoErrores.NoEncontrado.Codigo);
+        _contratos.Bloqueados.Should().BeEmpty();
+        _riesgos.Leido.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_Gestor_CAE_que_solo_ve_al_Cliente_empresarial_no_accede_al_riesgo(bool validar)
+    {
+        _cartera.Sustituir(Permisos(centroVisible: false));
+
+        ComprobarRechazo(await DecidirAsync(validar), ContratoAccesoErrores.NoEncontrado.Codigo);
+        _contratos.Bloqueados.Should().BeEmpty();
         _riesgos.Leido.Should().BeFalse();
     }
 
@@ -100,7 +114,9 @@ public class DecisionRiesgoContratoTests
     public async Task Perder_el_Centro_o_el_Cliente_empresarial_al_leer_el_riesgo_deja_la_propuesta_pendiente(
         bool validar, bool pierdeCentro)
     {
-        _riesgos.AlLeer = pierdeCentro ? _centros.Clear : _clientesEmpresariales.Clear;
+        _riesgos.AlLeer = () => _cartera.Sustituir(pierdeCentro
+            ? Permisos(centroVisible: false)
+            : Permisos(clienteEmpresarialVisible: false));
 
         ComprobarRechazo(await DecidirAsync(validar), AutorizacionInboundErrores.SinCapacidad.Codigo);
         _riesgos.Leido.Should().BeTrue();
