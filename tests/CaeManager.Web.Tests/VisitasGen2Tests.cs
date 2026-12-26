@@ -681,6 +681,9 @@ public partial class VisitasGen2Tests : BunitContext
 
         cut.Find("[data-pieza=vencidos-fuera]").TextContent.Should()
             .Be("No van en el paquete por estar vencidos: Seguro RC - Montajes Demo SL; Entrega de EPI - Ana Garcia.");
+
+        await BotonEnviarPorCorreo(cut).ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=nota-adjunto]").TextContent.Should().Contain("Seguro RC - Montajes Demo SL"));
     }
 
     private static IElement BotonEnviarPorCorreo(IRenderedComponent<Visitas> cut) =>

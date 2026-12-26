@@ -362,15 +362,14 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
             var resultado = await Mediator.Send(new ObtenerSolicitudAccesoCorreoQuery(VisitaId));
             if (carga != _cargaDetalle) return;
 
-            if (resultado.EsFallido)
-                _errorSolicitudCorreo = resultado.Error.Mensaje;
-            else
-                _solicitudCorreo = resultado.Valor;
+            // Al releerla tras guardar un documento, un fallo no deja a la vista la anterior.
+            _errorSolicitudCorreo = resultado.EsFallido ? resultado.Error.Mensaje : null;
+            _solicitudCorreo = resultado.EsFallido ? null : resultado.Valor;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             if (carga == _cargaDetalle)
-                _errorSolicitudCorreo = null;
+                (_solicitudCorreo, _errorSolicitudCorreo) = (null, null);
         }
         finally
         {

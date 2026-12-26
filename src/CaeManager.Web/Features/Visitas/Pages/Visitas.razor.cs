@@ -975,6 +975,13 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
     private static string TextoSolicitudParaCopiar(SolicitudAccesoCorreoDto solicitud) =>
         solicitud.Asunto + "\n\n" + solicitud.Cuerpo;
 
+    /// <summary>Lo que el paquete no lleva por estar vencido, para decirlo donde se envía o se descarga. Null si viaja todo.</summary>
+    internal static string? AvisoVencidosFuera(
+        SolicitudAccesoCorreoDto? solicitud, Microsoft.Extensions.Localization.IStringLocalizer<Recursos.TextosVisitas> textos) =>
+        solicitud?.VencidosFueraDelPaquete is { Count: > 0 } vencidos
+            ? textos["PaqueteVencidosFuera", string.Join("; ", vencidos.Select(v => $"{v.TipoDocumento} - {v.Titular}"))].Value
+            : null;
+
     private static string RutaPaqueteDocumental(Guid visitaId) => $"/visitas/{visitaId}/paquete-documental.zip";
 
     /// <summary>

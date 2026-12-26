@@ -91,7 +91,7 @@ public partial class Visita360PaginaTests : BunitContext
         public Dictionary<Guid, DetalleVisitaDto> Detalles { get; } = [];
         public Dictionary<Guid, TaskCompletionSource<DetalleVisitaDto?>> DetallesDiferidos { get; } = [];
         public DocumentacionVisitaDto Documentacion { get; set; } = new(Guid.NewGuid(), new(EstadoDocumento.Vigente, []), []);
-        public IReadOnlyList<VencidoFueraDelPaquete> VencidosFueraDelPaquete { get; init; } = [];
+        public IReadOnlyList<VencidoFueraDelPaquete> VencidosFueraDelPaquete { get; set; } = [];
         public ListaSegura<object> Enviadas { get; } = [];
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
@@ -550,22 +550,42 @@ public partial class Visita360PaginaTests : BunitContext
     [Fact]
     public void Sin_vencidos_la_ficha_no_avisa_de_nada_fuera_del_paquete()
     {
-        var (cut, _) = Montar(Detalle());
+        var (cut, _) = Montar(Detalle(), pestana: "paquete");
 
         cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Enviar por correo", "la solicitud ya está cargada");
         cut.FindAll("[data-pieza=vencidos-fuera]").Should().BeEmpty();
     }
 
-    /// <summary>«Enviar por correo» está en la cabecera: el aviso se ve sin pasar por la pestaña del paquete.</summary>
-    [Theory]
-    [InlineData(null)]
-    [InlineData("paquete")]
-    public void La_ficha_senala_en_cualquier_pestana_lo_que_el_paquete_deja_fuera_por_vencido(string? pestana)
+    /// <summary>
+    /// El aviso está donde se envía o se descarga: en la pestaña del paquete y en el compositor, que se abre también desde la
+    /// cabecera. No hay banda (decisión del 2026-10-09).
+    /// </summary>
+    [Fact]
+    public async Task La_ficha_senala_lo_que_el_paquete_deja_fuera_por_vencido_donde_se_envia()
     {
-        var (cut, _) = Montar(Detalle(), pestana: pestana, vencidosFuera: [new("Seguro RC", "Montajes Demo SL")]);
+        const string aviso = "No van en el paquete por estar vencidos: Seguro RC - Montajes Demo SL.";
+        var (cut, _) = Montar(Detalle(), vencidosFuera: [new("Seguro RC", "Montajes Demo SL")]);
+        cut.FindAll("[data-pieza=vencidos-fuera]").Should().BeEmpty("la primera pestaña es la comprobación previa");
 
-        cut.Find("[data-pieza=vencidos-fuera]").TextContent.Should()
-            .Be("No van en el paquete por estar vencidos: Seguro RC - Montajes Demo SL.");
+        await cut.Find("[data-pieza=cabecera-identidad]").QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Enviar por correo")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => cut.FindComponent<Stub<RedactarMensajeDrawer>>().Instance.Parameters.Get(p => p.Visible).Should().BeTrue());
+        cut.FindComponent<Stub<RedactarMensajeDrawer>>().Instance.Parameters.Get(p => p.NotaAdjunto).Should().Be(aviso);
+
+        cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Paquete de acreditación")).Click();
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=vencidos-fuera]").TextContent.Should().Be(aviso));
+    }
+
+    [Fact]
+    public async Task Al_guardar_un_documento_el_aviso_de_vencidos_se_actualiza()
+    {
+        var (cut, mediador) = Montar(Detalle(), pestana: "paquete", vencidosFuera: [new("Aptitud médica", "Paula Campos")]);
+        cut.FindAll("[data-pieza=vencidos-fuera]").Should().ContainSingle();
+
+        mediador.VencidosFueraDelPaquete = [];
+        await cut.InvokeAsync(() => cut.FindComponent<DrawerGestionDocumento>().Instance.OnGuardado.InvokeAsync());
+
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=vencidos-fuera]").Should().BeEmpty());
     }
 
     [Fact]

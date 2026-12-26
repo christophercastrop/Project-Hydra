@@ -133,7 +133,12 @@
                 {
                     <MenuAcciones>
                         <ItemMenuAccion OnClick="() => _editarVisible = true">@Textos["DrawerTituloEditar"]</ItemMenuAccion>
-                        @if (EsPorCorreo)
+                        @if (EsPorCorreo && Visitas.AvisoVencidosFuera(_solicitudCorreo, Textos) is not null)
+                        {
+                            @* Algo no viaja por vencido: la descarga se ofrece junto al aviso que lo dice. *@
+                            <ItemMenuAccion OnClick="() => CambiarPestana(PestanaPaquete)">@Textos["DescargarPaqueteDocumental"]</ItemMenuAccion>
+                        }
+                        else if (EsPorCorreo)
                         {
                             <ItemMenuAccion Href="@RutaPaqueteDocumental(visita.Id)">@Textos["DescargarPaqueteDocumental"]</ItemMenuAccion>
                         }
@@ -159,14 +164,6 @@
             <BandaAccion Tono="TonoBanda.Neutro">
                 <b>@(string.IsNullOrWhiteSpace(visita.MotivoCancelacion) ? Textos["DetalleCancelada"] : Textos["DetalleCanceladaMotivo", visita.MotivoCancelacion])</b>
                 <span>@Textos["DetalleCanceladaSinAcciones"]</span>
-            </BandaAccion>
-        }
-
-        @* Fuera de las pestañas: «Enviar por correo» y «Descargar» están en la cabecera y se usan desde cualquiera. *@
-        @if (EsPorCorreo && _solicitudCorreo?.VencidosFueraDelPaquete is { Count: > 0 } vencidos)
-        {
-            <BandaAccion Tono="TonoBanda.Advertencia">
-                <span data-pieza="vencidos-fuera">@Textos["PaqueteVencidosFuera", string.Join("; ", vencidos.Select(v => $"{v.TipoDocumento} - {v.Titular}"))]</span>
             </BandaAccion>
         }
 
@@ -478,6 +475,7 @@
 <RedactarMensajeDrawer Visible="_composerPaqueteVisible" VisibleChanged="v => _composerPaqueteVisible = v"
                        DestinatariosIniciales="@_solicitudCorreo?.Destinatarios" AsuntoInicial="@_solicitudCorreo?.Asunto"
                        CuerpoInicial="@_solicitudCorreo?.Cuerpo" Adjunto="_adjuntoPaquete"
+                       NotaAdjunto="@Visitas.AvisoVencidosFuera(_solicitudCorreo, Textos)"
                        EnviarCon="EnviarPaqueteDeLaVisitaAsync" OnEnviado="CargarAsync" />
 
 </LimiteDeErrores>
@@ -541,6 +539,10 @@
                     <p><b>@Textos["Visita360Asunto"]</b> @_solicitudCorreo.Asunto</p>
                     <p class="visita360-caja-cuerpo">@_solicitudCorreo.Cuerpo</p>
                 </div>
+                @if (Visitas.AvisoVencidosFuera(_solicitudCorreo, Textos) is { } vencidosFuera)
+                {
+                    <p class="visita360-nota" role="status" data-pieza="vencidos-fuera">@vencidosFuera</p>
+                }
                 <div class="visita360-botones">
                     @* Enviar y Descargar ZIP son de quien escribe; a Consulta le queda copiar.
                        Lo decide ObtenerPaqueteDocumentalVisitaQuery, no este @if. *@

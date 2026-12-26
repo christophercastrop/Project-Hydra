@@ -45,6 +45,10 @@
     @if (Adjunto is not null)
     {
         <span class="detalle-tecnico">📎 @Adjunto.NombreArchivo</span>
+        @if (!string.IsNullOrWhiteSpace(NotaAdjunto))
+        {
+            <p class="detalle-tecnico" role="status" data-pieza="nota-adjunto">@NotaAdjunto</p>
+        }
     }
 </DrawerFormulario>
 
@@ -69,6 +73,8 @@
     [Parameter] public string? AsuntoInicial { get; set; }
     [Parameter] public string? CuerpoInicial { get; set; }
     [Parameter] public AdjuntoParaEnviarDto? Adjunto { get; set; }
+    /// <summary>Lo que quien envía debe saber de <see cref="Adjunto"/> antes de enviarlo. No va en el correo.</summary>
+    [Parameter] public string? NotaAdjunto { get; set; }
     /// <summary>Camino del producto que envía, para el rastro de salida; por defecto, una redacción libre.</summary>
     [Parameter] public CaeManager.Application.Comunicaciones.OrigenSalidaComunicacion Origen { get; set; }
     /// <summary>De dónde se baja <see cref="Adjunto"/> con una petición normal, para ofrecerlo cuando no hay buzón desde el que enviarlo.</summary>
