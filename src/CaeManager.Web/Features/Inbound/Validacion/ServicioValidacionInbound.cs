@@ -120,7 +120,7 @@ public sealed class OpcionesValidacionInbound
 
     public bool Habilitado { get; set; }
 
-    /// <summary>Solo cambia lo que se le dice a quien valida: el servicio de fondo lee la clave por su cuenta.</summary>
+    /// <summary>Solo cambia lo que se le dice a quien valida: el servicio de fondo lee la clave en cada ciclo; esta se lee al arrancar, así que apagarla pide reiniciar.</summary>
     public bool AplicarEnServidor { get; set; }
 }
 

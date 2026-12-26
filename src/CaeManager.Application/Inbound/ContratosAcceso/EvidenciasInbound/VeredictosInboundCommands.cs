@@ -43,6 +43,9 @@ public static class VeredictoInboundErrores
     public static readonly Error OriginalCambiado = Error.Crear(
         "VeredictoInbound.OriginalCambiado", "El archivo del Documento original cambió después del veredicto.");
 
+    public static readonly Error OriginalRetirado = Error.Crear(
+        "VeredictoInbound.OriginalRetirado", "El Documento original se renovó o se retiró después del veredicto.");
+
     public static readonly Error ArchivoNoExaminado = Error.Crear(
         "VeredictoInbound.ArchivoNoExaminado",
         "El archivo del documento no es el que habías recibido. Ábrelo o descárgalo, revísalo y vuelve a decidir.");
@@ -425,8 +428,8 @@ public class DeshacerVeredictoInboundCommandHandler(
 /// veredicto cuyo autor no vuelve a la cola no deje su par bloqueado. Cada veredicto se materializa con
 /// <see cref="RegistrarEvidenciaInboundCommand"/> y su <c>VeredictoId</c>, que repite la capacidad, la cartera, D-12 y las
 /// fechas, comprueba la huella y guarda la evidencia, a nombre de quien dio el veredicto, y la transición en el mismo
-/// guardado. Si sus efectos ya no pueden aplicarse nunca (el original o su archivo cambiaron, o el par ya tiene evidencia),
-/// el veredicto se descarta, con la cartera comprobada, y libera su par; el motivo queda en el registro. Lo que puede ser
+/// guardado. Si sus efectos ya no pueden aplicarse nunca (el original o su archivo cambiaron, el original
+/// ya no se lista un día después, o el par ya tiene evidencia), el veredicto se descarta, con la cartera comprobada, y libera su par; el motivo queda en el registro. Lo que puede ser
 /// pasajero («no encontrado» por la cartera o la autorización de hoy, o un archivo guardado que no se pudo leer o copiar) lo deja
 /// en ventana para la siguiente lectura y sigue con los demás. Un fallo del almacén se lanza después de probarlos todos.
 /// Deshacer sigue siendo solo de quien dio el veredicto y dentro de su ventana (<see cref="DeshacerVeredictoInboundCommand"/>).
@@ -567,6 +570,7 @@ public class MaterializarVeredictosInboundCommandHandler(
         error == EvidenciaInboundErrores.YaRegistrada
         || error == VeredictoInboundErrores.NoAplicable
         || error == VeredictoInboundErrores.OriginalCambiado
+        || error == VeredictoInboundErrores.OriginalRetirado
         || error.Codigo == ConcurrenciaOptimista.CodigoConflicto
         || error == EvidenciaInboundErrores.TipoNoEncontrado
         || error == EvidenciaInboundErrores.OriginalSinArchivo

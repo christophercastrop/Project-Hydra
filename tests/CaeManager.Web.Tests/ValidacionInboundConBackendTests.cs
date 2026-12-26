@@ -52,7 +52,9 @@ public class ValidacionInboundConBackendTests : BunitContext
         public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(Guid.Empty);
         public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
         public CaeManager.Application.Common.PapelActivo Papel { get; set; } = CaeManager.Application.Common.PapelActivo.TenantDeOrigen;
-        public Task<CaeManager.Application.Common.PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(Papel);
+        public Exception? FalloAlLeerElPapel { get; set; }
+        public Task<CaeManager.Application.Common.PapelActivo> ObtenerPapelActivoAsync() =>
+            FalloAlLeerElPapel is { } fallo ? Task.FromException<CaeManager.Application.Common.PapelActivo>(fallo) : Task.FromResult(Papel);
     }
     private readonly UsuarioFijo _usuarioFijo = new();
     private readonly OpcionesValidacionInbound _opciones = new() { Habilitado = true };
@@ -1357,6 +1359,22 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("al volver a abrir Documentos por validar"));
         cut.Markup.Should().NotContain("Se aplica sola");
+    }
+
+    [Fact]
+    public async Task Si_no_se_sabe_quien_la_aplica_no_se_guarda_la_decision()
+    {
+        _opciones.AplicarEnServidor = true;
+        _usuarioFijo.FalloAlLeerElPapel = new IOException("La base no responde.");
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        await servicio.ObtenerColaAsync();
+        var fila = _mediador.Cola[0];
+        var huella = await EntregarAsync(servicio, DocA);
+
+        var validar = () => servicio.ValidarAsync(new(Fila(DocA), fila.FechaEmision, fila.FechaVencimiento, true, [], HuellaVista: huella));
+
+        await validar.Should().ThrowAsync<IOException>();
+        _mediador.Comandos.Should().BeEmpty("quien valida ve el error y puede repetir");
     }
 
     [Theory]

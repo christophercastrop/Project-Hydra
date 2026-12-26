@@ -898,7 +898,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         TimeProvider reloj, IAlcanceDatosService? alcance = null) =>
         new(new AutorizacionInboundQuePermite(), cola, alcance ?? Alcance(), Usuario(),
             new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), cola, new VeredictoInboundRepository(cola),
-            CrearRegistro(cola, cola, alcance), unidad, cola, reloj, NullLogger<MaterializarVeredictosInboundCommandHandler>.Instance);
+            CrearRegistro(cola, cola, alcance, reloj: reloj), unidad, cola, reloj, NullLogger<MaterializarVeredictosInboundCommandHandler>.Instance);
 
     [Fact]
     public async Task Un_fallo_despues_del_commit_conserva_el_archivo_de_la_evidencia_confirmada()
@@ -2903,13 +2903,13 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     private RegistrarEvidenciaInboundCommandHandler CrearRegistro(CaeManagerDbContext contexto, IUnitOfWork unidad,
-        IAlcanceDatosService? alcance = null, IInvalidadorAlcance? invalidador = null)
+        IAlcanceDatosService? alcance = null, IInvalidadorAlcance? invalidador = null, TimeProvider? reloj = null)
     {
         var almacen = Almacen(_lector.Id);
         return new(contexto, contexto, contexto, contexto, alcance ?? Alcance(), Usuario(), new LectorDocumentosInboundEnBase(contexto),
             new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(
                 new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(almacen)), almacen,
-            new EvidenciaInboundRepository(contexto), unidad, TimeProvider.System, contexto,
+            new EvidenciaInboundRepository(contexto), unidad, reloj ?? TimeProvider.System, contexto,
             NullLogger<RegistrarEvidenciaInboundCommandHandler>.Instance, new AutorizacionInboundQuePermite(),
             new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), SerializarFechas(contexto, invalidador), contexto, new VeredictoInboundRepository(contexto));
     }
