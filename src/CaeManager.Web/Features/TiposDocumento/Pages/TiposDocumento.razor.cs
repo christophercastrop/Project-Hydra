@@ -918,10 +918,9 @@ public partial class TiposDocumento : CaeManager.Web.Components.PaginaIntegrable
     /// su <c>Incluido</c>; si no, el valor general, «¿Se pide?» == «Sí, siempre».
     ///
     /// <para>
-    /// El selector solo marca/desmarca filas Incluido=true: es lo único que
-    /// <c>CrearTipoDocumentoCommand</c> y <c>EditarTipoDocumentoCommand</c> crean o
-    /// borran por ausencia. Pero <c>EditarTipoDocumentoCommand</c> SÍ toca una fila
-    /// Incluido=false cuando se marca aquí su centro — la convierte a Incluido=true
+    /// El selector muestra marcadas las filas Incluido=true. Al editar se aplican
+    /// los cambios respecto de esa selección inicial. El comando convierte una fila
+    /// Incluido=false cuando se marca aquí su centro, pasando a Incluido=true
     /// en vez de duplicarla (índice único por par) — así que <paramref name="excluidosAntes"/>
     /// entra en el cálculo: un centro excluido que se marca pasa de no pedirlo (pase
     /// lo que pase el valor general, la fila explícita manda) a pedirlo. Un centro
@@ -1025,9 +1024,8 @@ public partial class TiposDocumento : CaeManager.Web.Components.PaginaIntegrable
     /// Los centros que viajan en el comando, y con los que se calcula el
     /// efecto. Al crear, solo con ámbito Trabajador: si se marcaron y luego
     /// se cambió el ámbito, no viajan. Al editar, toda la selección, incluidos
-    /// los centros que el selector no enseña (fuera del alcance de quien
-    /// edita): <c>EditarTipoDocumentoCommand</c> borra por ausencia, y lo que
-    /// no se pudo desmarcar no puede leerse como quitado.
+    /// los centros que el selector no enseña. Así se comparan las mismas
+    /// selecciones inicial y final en el aviso y en el comando.
     /// </summary>
     private List<Guid> CentroIdsQueSeEnvian() =>
         _editandoId is null && _ambito != AmbitoAplicacion.Trabajador ? [] : _centroIdsSeleccionados.ToList();
@@ -1069,7 +1067,7 @@ public partial class TiposDocumento : CaeManager.Web.Components.PaginaIntegrable
                     new EditarTipoDocumentoCommand(
                         _editandoId.Value, _nombre, vigenciaMeses, _aplicaVencimientoAutomatico, orden, _requerido, _naturaleza, notas,
                         descripcion, criteriosValidacion, seSolicitaA, observaciones, CentroIdsQueSeEnvian(), _aliasesSeleccionados,
-                        SerieQueSeEnvia()));
+                        SerieQueSeEnvia(), CentroIdsOriginales: _centroIdsOriginales.ToList()));
                 mensajeError = resultado.EsFallido ? resultado.Error.Mensaje : null;
             }
 

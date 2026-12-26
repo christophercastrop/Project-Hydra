@@ -240,6 +240,46 @@ public class RestaurarEntidadesTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData("nombre", "Centro.NombreDuplicado")]
+    [InlineData("titular", "Centro.EmpresaDadaDeBaja")]
+    [InlineData("empresa", "Centro.EmpresaDadaDeBaja")]
+    public async Task Restaurar_un_centro_requiere_nombre_disponible_y_ambas_empresas_activas(string cambio, string codigo)
+    {
+        await using var contexto = CrearContexto(_tenant);
+        var titular = Empresa.CrearComoCliente("Empresa titular de prueba", "B12345674", false, null, null);
+        var empresa = new Empresa("Empresa de prueba", "B87654323");
+        contexto.Empresas.AddRange(titular, empresa);
+        await contexto.SaveChangesAsync();
+        var centro = new Centro(titular.Id, empresa.Id, "Planta norte");
+        contexto.Centros.Add(centro);
+        await contexto.SaveChangesAsync();
+        centro.MarcarComoEliminado(Guid.NewGuid());
+        await contexto.SaveChangesAsync();
+
+        await using (var otraEdicion = CrearContexto(_tenant))
+        {
+            if (cambio == "nombre")
+                otraEdicion.Centros.Add(new Centro(titular.Id, empresa.Id, "PLANTA NORTE"));
+            else
+            {
+                var id = cambio == "titular" ? titular.Id : empresa.Id;
+                (await otraEdicion.Empresas.SingleAsync(e => e.Id == id)).MarcarComoEliminado(Guid.NewGuid());
+            }
+            await otraEdicion.SaveChangesAsync();
+        }
+
+        var handler = new RestaurarCentroCommandHandler(
+            contexto, new TenantActualAmbiental { TenantId = _tenant }, new AlcanceDatosServiceFalso(), contexto,
+            AltaAcreditacionesDePrueba.Con(contexto), new SerializacionAltasSinBloqueo(), new CentroRepository(contexto),
+            new InvalidadorAlcanceInerte(), contexto, new LimiteEmpresaPropiaSinAplicar());
+        var resultado = await handler.Handle(new RestaurarCentroCommand(centro.Id), default);
+
+        resultado.Error.Codigo.Should().Be(codigo);
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.Centros.AnyAsync(c => c.Id == centro.Id)).Should().BeFalse();
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Un_gestor_cae_restaura_un_centro_con_la_misma_cartera_que_permite_su_baja(bool tenantEntero)

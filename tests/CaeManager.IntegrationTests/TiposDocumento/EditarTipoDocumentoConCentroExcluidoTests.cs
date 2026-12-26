@@ -90,6 +90,63 @@ public class EditarTipoDocumentoConCentroExcluidoTests : IAsyncLifetime
         return (tipo, centro);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Guardar_la_seleccion_inicial_conserva_el_cambio_confirmado_desde_el_centro(bool alta)
+    {
+        await using var contexto = CrearContexto();
+        var (tipo, inicial) = await CrearTipoYCentroConExclusionAsync(contexto);
+        var filaInicial = await contexto.TiposDocumentoCentros.SingleAsync(f => f.CentroId == inicial.Id);
+        filaInicial.Actualizar(true, null, false, null, null, null);
+        var centro = new Centro(inicial.ClienteId, inicial.EmpresaId, "Centro de pruebas");
+        contexto.Centros.Add(centro);
+        var fila = new TipoDocumentoCentro(tipo.Id, centro.Id, true, 6, true, ClavePlantilla, "Formación PRL.pdf", 15);
+        if (!alta)
+            contexto.TiposDocumentoCentros.Add(fila);
+        await contexto.SaveChangesAsync();
+
+        var iniciales = await contexto.TiposDocumentoCentros
+            .Where(f => f.TipoDocumentoId == tipo.Id && f.Incluido).Select(f => f.CentroId).ToListAsync();
+        await using (var edicionCentro = CrearContexto())
+        {
+            if (alta)
+                edicionCentro.TiposDocumentoCentros.Add(fila);
+            else
+            {
+                var actual = await edicionCentro.TiposDocumentoCentros.SingleAsync(f => f.CentroId == centro.Id);
+                edicionCentro.TiposDocumentoCentros.Remove(actual);
+            }
+            await edicionCentro.SaveChangesAsync();
+        }
+
+        var handler = new EditarTipoDocumentoCommandHandler(
+            new TipoDocumentoRepository(contexto), new TipoDocumentoCentroRepository(contexto), contexto,
+            AltaAcreditacionesDePrueba.Con(contexto), new AlcanceDatosServiceFalso(), contexto,
+            new SerializacionAltasSinBloqueo(), new CurrentUserServiceFalso(rol: "Administrador"));
+        var resultado = await handler.Handle(new EditarTipoDocumentoCommand(
+            tipo.Id, tipo.Nombre, null, false, 1, RequisitoDocumental.Si, NaturalezaJuridica.RequisitoCliente,
+            null, null, null, null, null, iniciales.AsEnumerable().Reverse().ToList(), CentroIdsOriginales: iniciales), default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        await using var lectura = CrearContexto();
+        var filas = await lectura.TiposDocumentoCentros.Where(f => f.TipoDocumentoId == tipo.Id).ToListAsync();
+        filas.Should().ContainSingle(f => f.CentroId == inicial.Id && f.Incluido);
+        if (alta)
+        {
+            var conservada = filas.Single(f => f.CentroId == centro.Id);
+            conservada.Id.Should().Be(fila.Id);
+            conservada.Incluido.Should().BeTrue();
+            conservada.PeriodicidadEspecialMeses.Should().Be(6);
+            conservada.BloqueaAcceso.Should().BeTrue();
+            conservada.ToleranciaDias.Should().Be(15);
+            conservada.ArchivoUrl.Should().Be(ClavePlantilla);
+            conservada.NombreArchivoOriginal.Should().Be("Formación PRL.pdf");
+        }
+        else
+            filas.Should().NotContain(f => f.CentroId == centro.Id);
+    }
+
     [Fact]
     public async Task Marcar_en_Editar_un_Centro_ya_excluido_no_revienta_el_indice_unico()
     {

@@ -1,3 +1,4 @@
+using System.Resources;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Acreditacion;
 using CaeManager.Application.Empresas;
@@ -31,6 +32,9 @@ public class RestaurarCentroCommandHandler(
     public async Task<Result> Handle(RestaurarCentroCommand request, CancellationToken cancellationToken) =>
         await serializacionAltas.EjecutarAsync(ct => RestaurarAsync(request, ct), cancellationToken);
 
+    private static readonly ResourceManager Textos = new(
+        "CaeManager.Application.Centros.Recursos.ErroresCentro", typeof(RestaurarCentroCommandHandler).Assembly);
+
     private static Error NoEncontrado => Error.Crear("Centro.NoEncontrado", "No encontramos este centro eliminado.");
 
     private async Task<Result> RestaurarAsync(RestaurarCentroCommand request, CancellationToken cancellationToken)
@@ -39,7 +43,13 @@ public class RestaurarCentroCommandHandler(
             return Result.Fallo(NoEncontrado);
 
         if (await CentroPropio.TitularAsync(empresasContext, centro, cancellationToken) is null)
+        {
+            if (await CentroPropio.HayEmpresaDeBajaAsync(empresasContext, centro, cancellationToken))
+                return Result.Fallo(Error.Crear("Centro.EmpresaDadaDeBaja", Textos.GetString("EmpresaDadaDeBaja")!));
+            if (await CentroPropio.NombreOcupadoAsync(centroRepositorio, centro, centro.Nombre, cancellationToken))
+                return Result.Fallo(Error.Crear("Centro.NombreDuplicado", Textos.GetString("NombreDuplicado")!));
             return await RestaurarAsync(centro, cancellationToken);
+        }
 
         return await empresaPropia.SerializarAsync(async ct =>
         {

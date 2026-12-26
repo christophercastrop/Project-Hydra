@@ -471,7 +471,10 @@ public class AsignacionDeCarteraEnEscriturasTests
         var handler = EditarTipo(
             tipo, centros, filas, new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [centroPropio.Id]));
 
-        var resultado = await handler.Handle(ComandoEditarTipo(tipo, []), CancellationToken.None);
+        var resultado = await handler.Handle(ComandoEditarTipo(tipo, []) with
+        {
+            CentroIdsOriginales = [centroPropio.Id, centroAjeno.Id]
+        }, CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         filas.Relaciones.Select(f => f.CentroId).Should().Equal(centroAjeno.Id);
@@ -484,7 +487,7 @@ public class AsignacionDeCarteraEnEscriturasTests
         filas.Agregar(new TipoDocumentoCentro(tipo.Id, centro.Id));
         var handler = EditarTipo(tipo, centros, filas, AccesoTotal());
 
-        var resultado = await handler.Handle(ComandoEditarTipo(tipo, []), CancellationToken.None);
+        var resultado = await handler.Handle(ComandoEditarTipo(tipo, []) with { CentroIdsOriginales = [centro.Id] }, CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         filas.Relaciones.Should().BeEmpty();
