@@ -191,7 +191,7 @@ public class AlertaCriticaServiceTests
     [InlineData(true, "Gracias.\nEl lunes, la empresa escribió:\n" + CasoInicial)]
     [InlineData(false, "Gràcies.\nEl dilluns, l'empresa va escriure:\n" + CasoInicial)]
     [InlineData(true, "<div>Gracias.</div><div class=\"gmail_quote\"><div class=\"gmail_attr\">El lun, la empresa escribió:</div><blockquote class=\"gmail_quote\" style=\"margin:0\"><div>" + CasoInicial + "</div></blockquote></div>")]
-    [InlineData(true, "Gracias.\n> Mañana viene la Inspección\n> de Trabajo.")]
+    [InlineData(true, "Gracias.\n> Mañana viene\n> la Inspección de Trabajo.")]
     [InlineData(false, "Gracias.\n> Lo miramos.\n>\n> El lunes, la empresa escribió:\n>> " + CasoInicial)]
     [InlineData(true, "<div>Gracias</div><div id=\"divRplyFwdMsg\">De: CAE</div><div>Lo miramos.</div><div id=\"x_divRplyFwdMsg\">De: empresa</div><div>" + CasoInicial + "</div>")]
     [InlineData(false, "<div>Recibido</div><div id=\"divRplyFwdMsg\">De: empresa</div><p>" + CasoInicial + "</p>")]
@@ -301,6 +301,7 @@ public class AlertaCriticaServiceTests
     [InlineData("<div id=\"divRplyFwdMsg\">De: CAE</div><div>&gt;&gt; ¿Alguna novedad?</div><div>" + CasoInicial + "</div>")]
     [InlineData("> ¿Alguna novedad?\nEl lunes, la empresa escribió:\n" + CasoInicial)]
     [InlineData("Gracias.\n" + CasoInicial)]
+    [InlineData("Gracias.\n> ana viene la Inspección de Trabajo.")]
     [InlineData("Gracias.\n> Nos lo repiten: " + CasoInicial)]
     public async Task Una_linea_escrita_de_nuevo_o_que_anade_texto_a_la_cita_cuenta_como_caso_nuevo(string respuesta)
     {
