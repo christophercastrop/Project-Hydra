@@ -209,7 +209,7 @@ public partial class EvidenciasInboundTests
     {
         var veredicto = VeredictoEnVentana(Ahora.AddSeconds(-11));
         if (cambiado)
-            _originales.Archivos[(_tenantContratista, _referenciaOriginal)] = "%PDF segunda entrega"u8.ToArray();
+            _originales.Archivos[(_tenantContratista, _referenciaOriginal)] = "%PDF-1.7 segunda entrega"u8.ToArray();
 
         var resultado = await Registrar(usuario: Gestor(), reloj: new RelojFijo(Ahora))
             .Handle(Comando() with { VeredictoId = veredicto.Id, HuellaVista = null }, CancellationToken.None);
