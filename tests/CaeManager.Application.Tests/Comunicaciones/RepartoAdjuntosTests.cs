@@ -786,6 +786,28 @@ public class RepartoAdjuntosTests
         alta.Recibido.Should().BeOfType<RenovarDocumentoCommand>().Which.Id.Should().Be(antiguo.Id);
     }
 
+    /// <summary>La versión que la persona vio viaja con su elección; sin elección no hay versión que comprobar.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_version_vista_solo_acompana_al_Documento_elegido(bool elegido)
+    {
+        var adjunto = await SembrarConArchivo();
+        var (empresaId, tipoId) = (Guid.NewGuid(), Guid.NewGuid());
+        var documento = Vigente(empresaId, tipoId, deTrabajador: false, emitidoHaceDias: 200);
+        var opciones = await Opciones(Total()).Handle(
+            new ObtenerDocumentosARenovarDesdeAdjuntoQuery(adjunto.Id, tipoId, null, empresaId), CancellationToken.None);
+        var vista = opciones.Should().ContainSingle().Which.Version;
+        vista.Should().Be(documento.Version).And.NotBeEmpty();
+        var alta = new AltaDeDocumentoFalsa();
+
+        await Handler(alta).Handle(
+            Comando(adjunto, null, empresaId, tipoId) with { DocumentoARenovarId = elegido ? documento.Id : null, DocumentoARenovarVersion = vista },
+            CancellationToken.None);
+
+        alta.Recibido.Should().BeOfType<RenovarDocumentoCommand>().Which.Version.Should().Be(elegido ? vista : Guid.Empty);
+    }
+
     /// <summary>El Id elegido lo pone el cliente: solo vale un Documento operativo del destino ya autorizado y del tipo pedido.</summary>
     [Theory]
     [InlineData("inexistente")]
@@ -837,6 +859,8 @@ public class RepartoAdjuntosTests
         var delAmbiguo = resultado.Valor.Single(r => r.AdjuntoId == ambiguo.Id);
         delAmbiguo.Estado.Should().Be(EstadoAsignacionAdjunto.NoAsignado);
         delAmbiguo.Detalle.Should().Contain("varios documentos vigentes");
+        delAmbiguo.FaltaElegirDocumento.Should().BeTrue();
+        resultado.Valor.Single(r => r.AdjuntoId == libre.Id).FaltaElegirDocumento.Should().BeFalse();
         ambiguo.EstadoReparto.Should().Be(EstadoRepartoAdjunto.Pendiente);
         resultado.Valor.Single(r => r.AdjuntoId == libre.Id).Estado.Should().Be(EstadoAsignacionAdjunto.Asignado);
     }
@@ -866,6 +890,7 @@ public class RepartoAdjuntosTests
     [InlineData("conversación fuera de cartera", 0)]
     [InlineData("rol sin Comunicaciones", 0)]
     [InlineData("adjunto inexistente", 0)]
+    [InlineData("adjunto ya resuelto", 0)]
     [InlineData("sin destino", 0)]
     [InlineData("dos destinos", 0)]
     public async Task Las_opciones_a_renovar_exigen_el_adjunto_y_el_destino_al_alcance(string caso, int esperadas)
@@ -874,6 +899,7 @@ public class RepartoAdjuntosTests
         var (empresaId, trabajadorId, tipoId) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         Vigente(empresaId, tipoId, deTrabajador: false, emitidoHaceDias: 200);
         Vigente(empresaId, tipoId, deTrabajador: false, emitidoHaceDias: 100);
+        if (caso == "adjunto ya resuelto") adjunto.Descartar(Guid.NewGuid(), DateTime.UtcNow);
         Guid[] empresas = caso switch
         {
             "Empresa fuera de cartera" => [_empresaConversacionId],

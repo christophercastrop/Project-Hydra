@@ -14,7 +14,7 @@ public enum SituacionAdjunto
     Listo,
 
     /// <summary>
-    /// Tiene destino, pero falta el tipo de documento o las fechas, o el destino o el tipo no se pueden mostrar por su nombre:
+    /// Tiene destino, pero falta el tipo de documento o las fechas, o elegir qué Documento renueva, o el destino o el tipo no se pueden mostrar por su nombre:
     /// lo decide una persona.
     /// </summary>
     PorRevisar,
@@ -65,6 +65,18 @@ public sealed class EdicionAdjunto
 
     /// <summary>Por qué falló la última acción sobre este adjunto, o lo que dijo el servidor al no asignarlo.</summary>
     public string? Aviso { get; set; }
+
+    private (Guid? TipoId, Guid? TrabajadorId, Guid? EmpresaId)? _faltaElegirPara;
+
+    /// <summary>
+    /// El servidor no asignó este adjunto porque su destino tiene varios Documentos vigentes de ese tipo. Mientras el destino y el tipo
+    /// sean esos, repetir no cambia nada: la fila deja de estar «Listo».
+    /// </summary>
+    public void AnotarFaltaElegir(AdjuntoRepartoDto adjunto) =>
+        _faltaElegirPara = (adjunto.TipoDocumentoId, adjunto.DestinoTrabajadorId, adjunto.DestinoEmpresaId);
+
+    public bool FaltaElegirDocumento(AdjuntoRepartoDto adjunto) =>
+        _faltaElegirPara == (adjunto.TipoDocumentoId, adjunto.DestinoTrabajadorId, adjunto.DestinoEmpresaId);
 
     public bool MenuAbierto { get; set; }
     public bool PideMotivo { get; set; }
@@ -125,7 +137,8 @@ public static class ClasificacionReparto
         EstadoRepartoAdjunto.Descartado => SituacionAdjunto.Descartado,
         EstadoRepartoAdjunto.Dividido => SituacionAdjunto.Dividido,
         _ when adjunto.DestinoTrabajadorId is null && adjunto.DestinoEmpresaId is null => SituacionAdjunto.SinDestino,
-        _ when adjunto.TipoDocumentoId is null || !edicion.FechasValidas || !nombresConocidos => SituacionAdjunto.PorRevisar,
+        _ when adjunto.TipoDocumentoId is null || !edicion.FechasValidas || !nombresConocidos
+            || edicion.FaltaElegirDocumento(adjunto) => SituacionAdjunto.PorRevisar,
         _ => SituacionAdjunto.Listo
     };
 

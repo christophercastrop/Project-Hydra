@@ -1270,6 +1270,8 @@ else if (_errorCarga is not null)
                     else
                     {
                         _filaSinAsignar = true;
+                        if (r.FaltaElegirDocumento && filas.FirstOrDefault(f => f.Adjunto.Id == r.AdjuntoId) is { } enviada)
+                            edicion.AnotarFaltaElegir(enviada.Adjunto);
                         // Si la persona cambió las fechas mientras tanto, el motivo es de las anteriores: no se pinta.
                         if (!revisiones.TryGetValue(r.AdjuntoId, out var revision) || revision == edicion.Revision)
                             edicion.Aviso = r.Detalle ?? Textos["NoAsignado"].Value;

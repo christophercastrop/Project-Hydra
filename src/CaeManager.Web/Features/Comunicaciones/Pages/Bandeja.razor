@@ -793,9 +793,9 @@
                 {
                     <CampoSelect Etiqueta="@ErroresTextos["DocumentoARenovarEtiqueta"]" Valor="@_documentoARenovarIdFormulario" ValorChanged="v => _documentoARenovarIdFormulario = v">
                         <option value="">@ErroresTextos["DocumentoARenovarElige"]</option>
-                        @foreach (var documento in _documentosARenovar)
+                        @foreach (var (documento, texto) in OpcionesDeDocumentoARenovar())
                         {
-                            <option value="@documento.Id">@TextoDocumentoARenovar(documento)</option>
+                            <option value="@documento.Id">@texto</option>
                         }
                     </CampoSelect>
                 }

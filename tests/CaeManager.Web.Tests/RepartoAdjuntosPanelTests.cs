@@ -14,6 +14,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Features.Comunicaciones;
 using CaeManager.Web.Features.Comunicaciones.Components;
 using FluentAssertions;
 using MediatR;
@@ -1388,6 +1389,34 @@ public class RepartoAdjuntosPanelTests : BunitContext
             .Should().Contain("ya tiene un Documento vigente"));
         cut.FindAll($".adjb-w[data-adjunto='{bueno.Id}']").Should().BeEmpty("lo asignado sale de la lista en curso");
         Texto(cut).Should().Contain("1 asignado");
+    }
+
+    /// <summary>Repetir el lote no resuelve que haya varios Documentos vigentes: la fila deja de contar como lista hasta que cambie el destino o el tipo.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Lo_que_espera_a_que_se_elija_un_Documento_deja_de_estar_listo(bool faltaElegir)
+    {
+        var adjunto = Adj("varios.pdf", trabajador: Marta, tipo: TipoDniTrabajador);
+        var mediador = Preparar(Roles.GestorCae, adjunto);
+        mediador.Lote = _ => Result.Exito<IReadOnlyList<ResultadoAsignacionAdjunto>>(
+            [new(adjunto.Id, EstadoAsignacionAdjunto.NoAsignado, null, "Hay varios.", FaltaElegirDocumento: faltaElegir)]);
+        var cut = Pintar();
+        cut.WaitForAssertion(() => cut.FindAll(".adjb").Should().HaveCount(1));
+        EscribirEmision(cut, "varios.pdf", "2026-03-01");
+
+        cut.Find(".adjb-p .adjb-g button").Click();
+        cut.WaitForAssertion(() => Texto(cut).Should().Contain("Hay varios."));
+
+        var edicion = new EdicionAdjunto { FechaEmision = "2026-03-01" };
+        if (faltaElegir) edicion.AnotarFaltaElegir(adjunto);
+        ClasificacionReparto.Situacion(adjunto, edicion, nombresConocidos: true)
+            .Should().Be(faltaElegir ? SituacionAdjunto.PorRevisar : SituacionAdjunto.Listo);
+        ClasificacionReparto.Situacion(adjunto with { DestinoTrabajadorId = Pedro }, edicion, nombresConocidos: true)
+            .Should().Be(SituacionAdjunto.Listo, "con otro destino, lo dicho ya no vale");
+
+        cut.FindAll(".adjb-p .adjb-g button").Where(b => !b.HasAttribute("disabled") && b.TextContent.Contains("Asignar"))
+            .Should().HaveCount(faltaElegir ? 0 : 1, "el pie solo ofrece asignar lo que está listo");
     }
 
     [Fact]

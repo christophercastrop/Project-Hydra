@@ -120,6 +120,9 @@
   <data name="DocumentoARenovarOpcion" xml:space="preserve">
     <value>Emitido el {0} · {1} · Subido el {2}</value>
   </data>
+  <data name="DocumentoARenovarOpcionRepetida" xml:space="preserve">
+    <value>{0} · {1} de {2}</value>
+  </data>
   <data name="DocumentoARenovarFalta" xml:space="preserve">
     <value>Hay varios documentos vigentes de este tipo. Elige cuál renuevas.</value>
   </data>

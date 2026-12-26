@@ -60,13 +60,14 @@ namespace CaeManager.Application.Comunicaciones.Commands.ActualizarDocumentoDesd
 /// Si el destino ya tiene Documento de ese tipo, se renueva; cuál, lo decide <see cref="DocumentoARenovar"/>. Con dos o más
 /// vigentes no se elige en silencio: responde <see cref="ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoVariosVigentes"/>
 /// sin guardar nada, y la persona dice cuál en <paramref name="DocumentoARenovarId"/>. Ese Id lo pone el cliente, así que solo
-/// vale si es un Documento operativo de ese mismo destino y tipo; si no lo es, es un conflicto.
+/// vale si es un Documento operativo de ese mismo destino y tipo; si no lo es, es un conflicto. También lo es si ya no está como
+/// la persona lo vio (<paramref name="DocumentoARenovarVersion"/>; vacía, no se comprueba).
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]
 public record ActualizarDocumentoDesdeAdjuntoCommand(
     Guid AdjuntoId, Guid TipoDocumentoId, Guid? TrabajadorId, Guid? EmpresaId,
     DateOnly FechaEmision, DateOnly? FechaVencimientoManual, string? Comentarios, bool NoCaduca = false,
-    bool AplicaPropuestaFijada = false, Guid? DocumentoARenovarId = null)
+    bool AplicaPropuestaFijada = false, Guid? DocumentoARenovarId = null, Guid DocumentoARenovarVersion = default)
     : ICommand<Guid>;
 
 public class ActualizarDocumentoDesdeAdjuntoCommandValidator : AbstractValidator<ActualizarDocumentoDesdeAdjuntoCommand>
@@ -108,6 +109,7 @@ public class ActualizarDocumentoDesdeAdjuntoCommandHandler(
 {
     public const string CodigoConflicto = "Adjunto.Conflicto";
     public const string CodigoEstadoIndeterminado = "Adjunto.EstadoIndeterminado";
+    public const string CodigoYaResuelto = "Adjunto.YaResuelto";
     public const string CodigoVariosVigentes = "Adjunto.VariosDocumentosVigentes";
 
     private enum DesenlaceAlta { Confirmada, NoConfirmada, Indeterminada }
@@ -125,7 +127,7 @@ public class ActualizarDocumentoDesdeAdjuntoCommandHandler(
 
         // Repetir sobre un adjunto ya asignado renovaría el Documento con el mismo archivo.
         if (!adjunto.EstaPendiente)
-            return Result.Fallo<Guid>(Error.Crear("Adjunto.YaResuelto", "Este adjunto ya está resuelto."));
+            return Result.Fallo<Guid>(Error.Crear(CodigoYaResuelto, "Este adjunto ya está resuelto."));
 
         if (request.AplicaPropuestaFijada && !EsLaPropuestaVigente(adjunto, request))
             return Result.Fallo<Guid>(Conflicto());
@@ -207,7 +209,7 @@ public class ActualizarDocumentoDesdeAdjuntoCommandHandler(
             alta = documentoExistenteId is { } idExistente
                 ? await mediator.Send(new RenovarDocumentoCommand(
                     idExistente, request.FechaEmision, request.FechaVencimientoManual, archivoUrlDocumento, request.Comentarios,
-                    NoCaduca: request.NoCaduca)
+                    Version: request.DocumentoARenovarId is null ? default : request.DocumentoARenovarVersion, NoCaduca: request.NoCaduca)
                 { DocumentoIdReservado = documentoReservadoId },
                     cancellationToken)
                 : await mediator.Send(new CrearDocumentoCommand(

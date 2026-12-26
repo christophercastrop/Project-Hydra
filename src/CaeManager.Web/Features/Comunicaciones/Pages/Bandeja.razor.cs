@@ -366,6 +366,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// <summary>Los Documentos vigentes entre los que hay que elegir. Vacía mientras el servidor no diga que hay varios.</summary>
     private IReadOnlyList<DocumentoARenovarDto> _documentosARenovar = [];
     private string _documentoARenovarIdFormulario = string.Empty;
+
+    /// <summary>El aviso que hoy se pinta por tener que elegir: se retira con las opciones, y no con otro error que haya en su lugar.</summary>
+    private string? _avisoDocumentoARenovar;
     private string _fechaEmisionDocumentoFormulario = string.Empty;
     private string _fechaVencimientoDocumentoFormulario = string.Empty;
 
@@ -2451,7 +2454,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// <param name="leido">El hilo abierto, si quien llama lo acaba de leer; si no, se lee aquí.</param>
     /// <param name="enSitio">Ver <see cref="_relecturaEnSitio"/>.</param>
     /// <param name="rechazosAlLeer">Los que había al empezar la lectura de <paramref name="leido"/>.</param>
-    private async Task CargarDetalleDesdeAsync(ConversacionDetalleDto? leido, bool enSitio, int rechazosAlLeer = 0)
+    /// <param name="pedidoPorLaPersona">Ver <see cref="RevisarHiloAbiertoAsync"/>.</param>
+    private async Task CargarDetalleDesdeAsync(ConversacionDetalleDto? leido, bool enSitio, int rechazosAlLeer = 0, bool pedidoPorLaPersona = false)
     {
         if (_ciclo.IsCancellationRequested || _conversacionSeleccionadaId is not { } id) return;
 
@@ -2482,7 +2486,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             // todavía en pantalla. Un enlace que nunca llegó a pintarse sigue el camino en silencio de más abajo.
             if (detalle is null && (_hiloPintadoEnEstaApertura || !string.IsNullOrWhiteSpace(_notaAntesDeLaCarga)))
             {
-                CerrarPorPerdidaDeAcceso(enfocarAviso: !enSitio);
+                CerrarPorPerdidaDeAcceso(enfocarAviso: !enSitio || pedidoPorLaPersona);
                 return;
             }
 
@@ -3585,7 +3589,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             // fijar cualquiera de ellas, y lo que allí queda pendiente se resuelve aquí. El alta comprueba el alcance en el servidor.
             if (clienteEmpresas is not null)
             {
-                var cartera = await Mediator.Send(new ObtenerEmpresasParaSelectorQuery(), _ciclo.Token);
+                var cartera = await LeerCarteraDeEmpresasAsync(adjuntoId);
                 if (!Vigente()) return;
                 _empresasSelector = [.. empresas.UnionBy(cartera, e => e.Id)];
             }
@@ -3682,11 +3686,28 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     // Las opciones son de un tipo y un destino: al cambiar cualquiera de los dos dejan de valer, y con ellas el aviso que las pide.
     private void OlvidarDocumentoARenovar()
     {
-        if (_errorActualizarDocumento == ErroresTextos["DocumentoARenovarFalta"].Value
-            || _errorActualizarDocumento == ErroresTextos["DocumentoARenovarNoCargado"].Value)
+        if (_avisoDocumentoARenovar is not null && _errorActualizarDocumento == _avisoDocumentoARenovar)
             _errorActualizarDocumento = null;
+        _avisoDocumentoARenovar = null;
         _documentosARenovar = [];
         _documentoARenovarIdFormulario = string.Empty;
+    }
+
+    private void AvisarDocumentoARenovar(string aviso) => _errorActualizarDocumento = _avisoDocumentoARenovar = aviso;
+
+    // El resto de la cartera es un añadido: sin él, el modal sigue con las Empresas del Cliente empresarial del hilo y con la detección.
+    private async Task<IReadOnlyList<EmpresaSelectorDto>> LeerCarteraDeEmpresasAsync(Guid adjuntoId)
+    {
+        try
+        {
+            return await Mediator.Send(new ObtenerEmpresasParaSelectorQuery(), _ciclo.Token);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogError(
+                "Error al leer la cartera de Empresas para el adjunto {AdjuntoId}. {Diagnostico}", adjuntoId, DiagnosticoExcepcion.Describir(ex));
+            return [];
+        }
     }
 
     private (string, string, string, string) DestinoActualizarDocumento() =>
@@ -3708,6 +3729,16 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 adjuntoId, DiagnosticoExcepcion.Describir(ex));
             return [];
         }
+    }
+
+    // Dos opciones con el mismo texto (mismas fechas y subidas en el mismo minuto) se numeran, de la más reciente a la más antigua.
+    private IEnumerable<(DocumentoARenovarDto Documento, string Texto)> OpcionesDeDocumentoARenovar()
+    {
+        var opciones = _documentosARenovar.Select(d => (Documento: d, Texto: TextoDocumentoARenovar(d))).ToList();
+        var repetidos = opciones.GroupBy(o => o.Texto).Where(g => g.Count() > 1).ToDictionary(g => g.Key, g => g.Select(o => o.Documento.Id).ToList());
+        return opciones.Select(o => repetidos.TryGetValue(o.Texto, out var iguales)
+            ? (o.Documento, ErroresTextos["DocumentoARenovarOpcionRepetida", o.Texto, iguales.IndexOf(o.Documento.Id) + 1, iguales.Count].Value)
+            : o);
     }
 
     // La fecha de alta va siempre: dos documentos pueden coincidir en emisión y caducidad.
@@ -3765,7 +3796,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         Guid? documentoARenovarId = Guid.TryParse(_documentoARenovarIdFormulario, out var idARenovar) ? idARenovar : null;
         if (_documentosARenovar.Count > 0 && documentoARenovarId is null)
         {
-            _errorActualizarDocumento = ErroresTextos["DocumentoARenovarFalta"].Value;
+            AvisarDocumentoARenovar(ErroresTextos["DocumentoARenovarFalta"].Value);
             return;
         }
 
@@ -3782,7 +3813,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             var resultado = await Mediator.Send(new ActualizarDocumentoDesdeAdjuntoCommand(
                 adjuntoId, tipoDocumentoId, trabajadorId, empresaId, fechaEmision, fechaVencimientoManual,
                 string.IsNullOrWhiteSpace(_comentariosDocumentoFormulario) ? null : _comentariosDocumentoFormulario,
-                _noCaducaDocumentoFormulario, DocumentoARenovarId: documentoARenovarId), _ciclo.Token);
+                _noCaducaDocumentoFormulario, DocumentoARenovarId: documentoARenovarId,
+                DocumentoARenovarVersion: _documentosARenovar.FirstOrDefault(d => d.Id == documentoARenovarId)?.Version ?? default), _ciclo.Token);
 
             if (resultado.EsFallido)
             {
@@ -3792,8 +3824,13 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                     // Lo ofrecido o lo elegido ya no vale: el siguiente intento vuelve a pedir las opciones si hacen falta. Con cualquier
                     // otro rechazo (una fecha, el archivo) la elección sigue en pie.
                     if (resultado.Error.Codigo is ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoConflicto
-                        or ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoVariosVigentes)
+                        or ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoVariosVigentes
+                        or ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoYaResuelto)
                         OlvidarDocumentoARenovar();
+                    // Si se cambia el tipo o el destino mientras llegan las opciones, este aviso se va con ellas.
+                    if (resultado.Error.Codigo == ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoVariosVigentes
+                        && destino == DestinoActualizarDocumento())
+                        AvisarDocumentoARenovar(resultado.Error.Mensaje);
                 }
 
                 if (resultado.Error.Codigo == ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoVariosVigentes)
@@ -3803,7 +3840,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                     if (solicitud == _solicitudActualizarDocumentoVigente && destino == DestinoActualizarDocumento())
                     {
                         _documentosARenovar = opciones;
-                        _errorActualizarDocumento = ErroresTextos[opciones.Count > 0 ? "DocumentoARenovarFalta" : "DocumentoARenovarNoCargado"].Value;
+                        AvisarDocumentoARenovar(ErroresTextos[opciones.Count > 0 ? "DocumentoARenovarFalta" : "DocumentoARenovarNoCargado"].Value);
                     }
                 }
 
@@ -3813,7 +3850,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
             ToastService.Mostrar("Documentación actualizada.", TonoToast.Exito);
             if (solicitud == _solicitudActualizarDocumentoVigente) CerrarModalActualizarDocumento();
-            if (MismaApertura(vigencia)) await CargarDetalleAsync();
+            // Sin desmontar el hilo: lo escrito en otras filas del reparto y en el redactor sigue ahí.
+            if (MismaApertura(vigencia)) await CargarDetalleDesdeAsync(null, enSitio: DetalleEsDeLaSeleccion, pedidoPorLaPersona: true);
         }
         catch (OperationCanceledException)
         {

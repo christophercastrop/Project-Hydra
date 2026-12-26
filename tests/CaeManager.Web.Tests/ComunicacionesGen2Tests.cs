@@ -3862,9 +3862,9 @@ public partial class ComunicacionesGen2Tests : BunitContext
     private static readonly DocumentoARenovarDto[] DosVigentes =
     [
         new(Guid.Parse("0a000000-0000-0000-0000-000000000001"), new DateOnly(2026, 11, 2), CaeManager.Domain.Documentos.EstadoVigenciaDocumento.VenceEnFecha,
-            new DateOnly(2027, 11, 2), new DateTime(2026, 11, 3, 9, 0, 0, DateTimeKind.Utc)),
+            new DateOnly(2027, 11, 2), new DateTime(2026, 11, 3, 9, 0, 0, DateTimeKind.Utc), Guid.Parse("0b000000-0000-0000-0000-000000000001")),
         new(Guid.Parse("0a000000-0000-0000-0000-000000000002"), new DateOnly(2026, 5, 4), CaeManager.Domain.Documentos.EstadoVigenciaDocumento.NoCaduca,
-            null, new DateTime(2026, 5, 5, 9, 0, 0, DateTimeKind.Utc)),
+            null, new DateTime(2026, 5, 5, 9, 0, 0, DateTimeKind.Utc), Guid.Parse("0b000000-0000-0000-0000-000000000002")),
     ];
 
     /// <summary>
@@ -3913,7 +3913,8 @@ public partial class ComunicacionesGen2Tests : BunitContext
         await InvocarPrivado(cut, "AplicarActualizacionDocumentoAsync");
         cut.Render();
 
-        mediador.Enviados.OfType<ActualizarDocumentoDesdeAdjuntoCommand>().Last().DocumentoARenovarId.Should().Be(DosVigentes[1].Id);
+        var elegido = mediador.Enviados.OfType<ActualizarDocumentoDesdeAdjuntoCommand>().Should().HaveCount(2).And.Subject.Last();
+        (elegido.DocumentoARenovarId, elegido.DocumentoARenovarVersion).Should().Be((DosVigentes[1].Id, DosVigentes[1].Version), "viaja la versión que se enseñó");
         cut.FindAll(".modal-actualizar-documento-formulario").Should().BeEmpty("se aplicó y el modal se cierra");
     }
 
@@ -3938,9 +3939,84 @@ public partial class ComunicacionesGen2Tests : BunitContext
         mediador.Enviados.OfType<ActualizarDocumentoDesdeAdjuntoCommand>().Last().DocumentoARenovarId.Should().BeNull();
     }
 
-    /// <summary>Un conflicto dice que el elegido ya no vale; otro rechazo (una fecha) no obliga a elegir otra vez.</summary>
+    [Fact]
+    public async Task Dos_opciones_con_las_mismas_fechas_se_numeran()
+    {
+        var iguales = new[] { DosVigentes[0], DosVigentes[0] with { Id = Guid.NewGuid() }, DosVigentes[1] };
+        var (cut, _) = await AplicarConDosVigentesAsync(opciones: Ya(iguales));
+
+        cut.WaitForAssertion(() => iguales.Select(d => cut.Find($"option[value='{d.Id}']").TextContent).Should().Equal(
+            "Emitido el 02/11/2026 · Caduca el 02/11/2027 · Subido el 03/11/2026 10:00 · 1 de 2",
+            "Emitido el 02/11/2026 · Caduca el 02/11/2027 · Subido el 03/11/2026 10:00 · 2 de 2",
+            "Emitido el 04/05/2026 · No caduca · Subido el 05/05/2026 11:00"));
+    }
+
+    /// <summary>
+    /// Al guardar desde el modal, el hilo se relee sin desmontar el reparto: las fechas escritas en las demás filas no están en ningún
+    /// otro sitio.
+    /// </summary>
+    [Fact]
+    public async Task Guardar_desde_el_modal_conserva_las_fechas_escritas_en_otras_filas_del_reparto()
+    {
+        Services.AddSingleton<Microsoft.Extensions.Logging.ILogger<CaeManager.Web.Features.Comunicaciones.Components.RepartoAdjuntosPanel>>(
+            _ => Microsoft.Extensions.Logging.Abstractions.NullLogger<CaeManager.Web.Features.Comunicaciones.Components.RepartoAdjuntosPanel>.Instance);
+        var (escenario, a, _, _) = TresConversacionesConAdjunto();
+        var relectura = Retenida();
+        var retener = false;
+        escenario.Interceptar = p => p switch
+        {
+            ObtenerConversacionPorIdQuery when retener => relectura.Task,
+            CaeManager.Application.Comunicaciones.Queries.ObtenerRepartoAdjuntos.ObtenerRepartoAdjuntosQuery => Ya(
+                new List<CaeManager.Application.Comunicaciones.Queries.ObtenerRepartoAdjuntos.AdjuntoRepartoDto>
+                {
+                    new(OtraFilaDelReparto, Guid.NewGuid(), "otra.pdf", "application/pdf", 1234, CaeManager.Domain.Comunicaciones.EstadoRepartoAdjunto.Pendiente,
+                        Guid.NewGuid(), null, Guid.NewGuid(), null, null, null, null, null)
+                }),
+            ActualizarDocumentoDesdeAdjuntoCommand => Ya(Result.Exito(Guid.NewGuid())),
+            _ => InterceptarDocumento(p),
+        };
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, a.Asunto);
+        await AbrirYRellenarModalDocumentoAsync(cut);
+        const string emision = "input[aria-label='Fecha de emisión de otra.pdf']";
+        cut.WaitForElement(emision);
+        await cut.Find(emision).ChangeAsync(new() { Value = "2026-02-20" });
+
+        retener = true;
+        var aplicacion = InvocarPrivado(cut, "AplicarActualizacionDocumentoAsync");
+        cut.WaitForAssertion(() => cut.FindAll(".modal-actualizar-documento-formulario").Should().BeEmpty("se aplicó y el modal se cierra"));
+        cut.FindAll(emision).Should().ContainSingle("el reparto sigue montado mientras se relee el hilo");
+        await cut.InvokeAsync(() => relectura.SetResult(escenario.Detalle!(a.Id)));
+        await aplicacion;
+        cut.Render();
+
+        cut.Find(emision).GetAttribute("value").Should().Be("2026-02-20");
+    }
+
+    /// <summary>El modal ya se ha cerrado cuando la relectura descubre que el hilo no se alcanza: sin mover el foco, se pierde con él.</summary>
+    [Fact]
+    public async Task Si_al_guardar_desde_el_modal_el_hilo_ya_no_se_alcanza_el_foco_va_al_aviso()
+    {
+        var (escenario, a, _, _) = TresConversacionesConAdjunto();
+        escenario.Interceptar = p => p is ActualizarDocumentoDesdeAdjuntoCommand ? Ya(Result.Exito(Guid.NewGuid())) : InterceptarDocumento(p);
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, a.Asunto);
+        await AbrirYRellenarModalDocumentoAsync(cut);
+        escenario.Detalle = _ => null;
+        var focos = FocosPedidos().Count;
+
+        await InvocarPrivado(cut, "AplicarActualizacionDocumentoAsync");
+
+        cut.WaitForAssertion(() => FocosPedidos().Should().HaveCount(focos + 1));
+        cut.FindAll(".timeline-adjunto-actualizar-documento").Should().BeEmpty("el hilo se cerró");
+    }
+
+    private static readonly Guid OtraFilaDelReparto = Guid.Parse("0a000000-0000-0000-0000-000000000009");
+
+    /// <summary>Un conflicto o un adjunto ya resuelto dicen que el elegido ya no vale; otro rechazo (una fecha) no obliga a elegir otra vez.</summary>
     [Theory]
     [InlineData(ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoConflicto, false)]
+    [InlineData(ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoYaResuelto, false)]
     [InlineData("Documento.FechaNoValida", true)]
     public async Task Tras_un_rechazo_la_eleccion_se_conserva_salvo_en_conflicto(string codigo, bool seConserva)
     {
@@ -3971,6 +4047,8 @@ public partial class ComunicacionesGen2Tests : BunitContext
         cut.Render();
 
         (SelectorDeDocumento(cut) is null).Should().Be(cambia, "sin cambiar el destino sí se ofrecen (control)");
+        CampoPrivado<string?>(cut, "_errorActualizarDocumento").Should().Be(
+            cambia ? null : "Hay varios documentos vigentes de este tipo. Elige cuál renuevas.", "el aviso es del destino anterior");
     }
 
     [Fact]
@@ -4043,12 +4121,14 @@ public partial class ComunicacionesGen2Tests : BunitContext
             ObtenerEmpresasParaSelectorQuery => Task.FromException<object?>(new InvalidOperationException("Sin conexión.")),
             _ => InterceptarDocumento(p),
         };
-        var (cut, _) = Renderizar(escenario);
+        var (cut, mediador) = Renderizar(escenario);
         await SeleccionarFila(cut, a.Asunto);
 
         await AbrirYRellenarModalDocumentoAsync(cut);
 
         CampoPrivado<IReadOnlyList<EmpresaSelectorDto>>(cut, "_empresasSelector").Should().Equal(relacionada);
+        mediador.Enviados.OfType<DetectarActualizacionDocumentoDesdeAdjuntoQuery>().Should().ContainSingle("la detección no depende de la cartera");
+        CampoPrivado<string?>(cut, "_errorActualizarDocumento").Should().BeNull();
     }
 
     // --- Pedir prioridad: la solicitud del Drawer (EnviarPrioridadAsync) ---
