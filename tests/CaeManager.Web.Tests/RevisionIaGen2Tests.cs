@@ -323,6 +323,8 @@ public partial class RevisionIaGen2Tests : BunitContext
     {
         var antes = ConVersion(new DateOnly(2026, 9, 1));
         var ahora = antes with { FechaEmisionIntroducida = new DateOnly(2026, 8, 15), VersionDocumento = Guid.NewGuid() };
+        // Por delante en la cola: si no se conservara la selección, se decidiría sobre esta.
+        var otra = Revision("Otra", 40, null);
         var mediador = new MediadorFalso { Revisiones = [antes] };
         Result Responder(VersionLecturaIa? mostrada) => mostrada == LoQueSeEnsena(ahora)
             ? Result.Exito()
@@ -332,7 +334,7 @@ public partial class RevisionIaGen2Tests : BunitContext
         var cut = Renderizar(mediador);
         if (como == "corregir")
             await Boton(cut, "Corregir a mano…").ClickAsync(new MouseEventArgs());
-        mediador.Revisiones = [ahora];
+        mediador.Revisiones = [otra, ahora];
 
         await Boton(cut, como == "corregir" ? "Guardar y cerrar el aviso" : "Aceptar detección").ClickAsync(new MouseEventArgs());
 
@@ -341,6 +343,21 @@ public partial class RevisionIaGen2Tests : BunitContext
         cut.WaitForAssertion(() => Boton(cut, "Aceptar detección"));
         await DecidirAsync(cut, como);
         Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle(m => m.Tono == TonoToast.Exito);
+    }
+
+    [Theory]
+    [InlineData("RevisionIa.YaResuelta")]
+    [InlineData("RevisionIa.NoEncontrada")]
+    public async Task Si_otra_persona_ya_la_gestiono_deja_de_ensenarla(string codigo)
+    {
+        var mediador = new MediadorFalso { Revisiones = [ConVersion(new DateOnly(2026, 9, 1))] };
+        mediador.AlAplicar = _ => Result.Fallo(Error.Crear(codigo, "Ya no se puede decidir."));
+        var cut = Renderizar(mediador);
+        mediador.Revisiones = [];
+
+        await Boton(cut, "Aceptar detección").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.FindAll("iframe").Should().BeEmpty());
     }
 
     /// <summary>La aceptación individual sigue permitida porque el Gestor CAE tiene el motivo delante del botón.</summary>

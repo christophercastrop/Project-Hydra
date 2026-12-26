@@ -431,12 +431,13 @@ public partial class RevisionIaTab : ComponentBase, IDisposable
         new(revision.Motivo, revision.FechaEmisionDetectada, revision.FechaVencimientoDetectada, revision.VersionDocumento);
 
     /// <summary>
-    /// Si la revisión o su Documento cambiaron desde que se enseñaron, vuelve a leer la cola: repetir con lo que hay delante
+    /// Si la revisión o su Documento cambiaron desde que se enseñaron, u otra persona ya la gestionó, vuelve a leer la cola: repetir con lo que hay delante
     /// fallaría siempre. La corrección a medio escribir se cierra, porque se escribió mirando las fechas de antes.
     /// </summary>
     private async Task RecargarSiCambioAsync(Error error)
     {
-        if (error.Codigo is not (ConcurrenciaOptimista.CodigoConflicto or CodigosRevisionIa.CodigoLecturaModificada))
+        if (error.Codigo is not (ConcurrenciaOptimista.CodigoConflicto or CodigosRevisionIa.CodigoLecturaModificada
+            or "RevisionIa.YaResuelta" or "RevisionIa.NoEncontrada"))
         {
             return;
         }

@@ -28,7 +28,7 @@ public sealed record VersionLecturaIa(
         if (Motivo != revision.Motivo || FechaEmisionDetectada != revision.FechaEmisionDetectada
             || FechaVencimientoDetectada != revision.FechaVencimientoDetectada)
             return Error.Crear(CodigosRevisionIa.CodigoLecturaModificada,
-                "La lectura ha cambiado. Vuelve a abrir la revisión antes de aceptarla.");
+                "La lectura ha cambiado mientras la revisabas. Comprueba los datos de ahora antes de decidir.");
 
         return ConcurrenciaOptimista.Verificar(documento, VersionDocumento, "este documento");
     }
@@ -124,10 +124,6 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
         if (revision.Resuelta)
             return Result.Fallo(Error.Crear("RevisionIa.YaResuelta", "Esta revisión ya fue gestionada."));
 
-        if (revision.FechaEmisionDetectada is null)
-            return Result.Fallo(Error.Crear(
-                "RevisionIa.SinFechaDetectada", "La IA no detectó una fecha de emisión que aplicar — corrige el documento a mano."));
-
         // El historial es inmutable: la lectura de la IA sobre un documento que otro ya sustituyó no se aplica. Antes de
         // comparar versiones: sustituirlo también la cambia y este aviso explica mejor qué ha pasado.
         if (!DocumentoOperativo.Es(documento))
@@ -135,6 +131,11 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
 
         if (request.VersionMostrada?.Comprobar(revision, documento) is { } cambiado)
             return Result.Fallo(cambiado);
+
+        // Después de comparar: si la lectura perdió la fecha que se enseñaba, el aviso es que ha cambiado.
+        if (revision.FechaEmisionDetectada is null)
+            return Result.Fallo(Error.Crear(
+                "RevisionIa.SinFechaDetectada", "La IA no detectó una fecha de emisión que aplicar — corrige el documento a mano."));
 
         if (request.SoloSinAlertaDeterminista && revision.TieneAlertaDeterminista)
             return Result.Fallo(Error.Crear(

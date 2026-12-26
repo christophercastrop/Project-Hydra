@@ -109,7 +109,7 @@
                            «Descargar» sigue en /documentos/{id}/archivo, como
                            Apertura. El @key con el Id de la revisión impide que se vea el documento de otra al cambiar de selección. *@
                         <iframe
-                            @key="actual.Id"
+                            @key="(actual.Id, actual.VersionDocumento)"
                             class="previsualizacion-documento"
                             src="@($"/documentos/revision-ia/{actual.Id}/archivo")"
                             title="@string.Format(Textos["RevIaDocumentoAria"].Value, actual.PropietarioNombre, actual.TipoDocumentoNombre)">

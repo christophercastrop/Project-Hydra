@@ -77,15 +77,17 @@ public class DecisionSobreUnaLecturaDesdeOtroCircuitoTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task No_decide_sobre_una_lectura_que_ya_es_otra(bool aceptar)
+    [InlineData(true, true)]
+    [InlineData(true, false)] // la lectura nueva no trae fecha: también es que ha cambiado
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task No_decide_sobre_una_lectura_que_ya_es_otra(bool aceptar, bool conFecha)
     {
         await using var circuito = CrearContexto();
         var mostrada = await MostrarAsync();
         await using (var otro = CrearContexto())
         {
-            (await otro.RevisionesIaDocumento.SingleAsync()).ActualizarLecturaOficial("Sin incidencias", Leida.AddDays(-1));
+            (await otro.RevisionesIaDocumento.SingleAsync()).ActualizarLecturaOficial("Sin incidencias", conFecha ? Leida.AddDays(-1) : null);
             await otro.SaveChangesAsync();
         }
 
