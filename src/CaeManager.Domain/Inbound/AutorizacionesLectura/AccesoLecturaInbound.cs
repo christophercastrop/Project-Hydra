@@ -26,10 +26,16 @@ public enum TipoAccesoLecturaInbound
 
     /// <summary>
     /// El proceso de fondo del Tenant lector leyó qué Documentos hay (ids, nombre del tipo y fecha de subida, sin nada de salud)
-    /// para mantener su índice de documentos por validar. Es la única lectura sin usuario. Lo escribe
-    /// <c>app_inbound_documentos_para_indice</c>.
+    /// para mantener su índice de documentos por validar. Sin usuario. Lo escribe <c>app_inbound_documentos_para_indice</c>.
     /// </summary>
-    IndicePendientes
+    IndicePendientes,
+
+    /// <summary>
+    /// El proceso de fondo del Tenant lector comprobó, antes de reclamar, qué Trabajadores tienen una entrega reservada sin
+    /// decidir: un sí o un no, sin Documento, tipo, fecha ni conclusión. Sin usuario. Nadie lo escribe todavía: se admite ya para
+    /// que la versión desplegada sepa leerlo antes de la primera traza.
+    /// </summary>
+    EntregasSinDecidir
 }
 
 /// <summary>
@@ -57,7 +63,7 @@ public enum TipoAccesoLecturaInbound
 ///
 /// <para>
 /// <see cref="UsuarioId"/> es una cuenta de otro Tenant (sin FK), null solo en
-/// <see cref="TipoAccesoLecturaInbound.IndicePendientes"/> (CHECK <c>CK_AccesosLecturaInbound_UsuarioSegunTipo</c>), y <see cref="ContratoAccesoId"/> un contrato del
+/// <see cref="TipoAccesoLecturaInbound.IndicePendientes"/> y <see cref="TipoAccesoLecturaInbound.EntregasSinDecidir"/> (CHECK <c>CK_AccesosLecturaInbound_UsuarioSegunTipo</c>), y <see cref="ContratoAccesoId"/> un contrato del
 /// Tenant lector, que aquí tampoco admite FK. Lo que amparó la lectura sí es de este Tenant (FK compuesta), y es
 /// exactamente uno de los dos (CHECK <c>CK_AccesosLecturaInbound_UnAmparo</c>): <see cref="ConsentimientoId"/> en toda
 /// lectura desde B-09a2, o <see cref="AutorizacionId"/> en las anteriores, de la autorización M1 que ya no da lectura.
@@ -77,7 +83,7 @@ public class AccesoLecturaInbound : EntidadConTenant
     /// <summary>El Tenant de origen del usuario lector cuando no es el propio Tenant lector (el Operador CAE externo Inbound, si lo hay).</summary>
     public Guid? TenantOrigenLectorId { get; private set; }
 
-    /// <summary>Quién leyó. Null exactamente cuando leyó el sistema (<see cref="TipoAccesoLecturaInbound.IndicePendientes"/>).</summary>
+    /// <summary>Quién leyó. Null exactamente cuando leyó el sistema (<see cref="TipoAccesoLecturaInbound.IndicePendientes"/> y <see cref="TipoAccesoLecturaInbound.EntregasSinDecidir"/>).</summary>
     public Guid? UsuarioId { get; private set; }
 
     /// <summary>El Documento abierto; solo lo lleva una <see cref="TipoAccesoLecturaInbound.Apertura"/>.</summary>

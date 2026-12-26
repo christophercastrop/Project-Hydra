@@ -96,7 +96,7 @@ public partial class AnadeLecturaIndicePendientesInbound
                             WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
                 RAISE EXCEPTION 'AnadeLecturaIndicePendientesInbound no se revierte: el rol % no evita la RLS y no vería las trazas de todos los Tenants.', current_user;
             END IF;
-            IF EXISTS (SELECT 1 FROM public."AccesosLecturaInbound" WHERE "Tipo" = 'IndicePendientes') THEN
+            IF EXISTS (SELECT 1 FROM public."AccesosLecturaInbound" WHERE "Tipo" IN ('IndicePendientes', 'EntregasSinDecidir')) THEN
                 RAISE EXCEPTION 'AnadeLecturaIndicePendientesInbound no se revierte: hay lecturas del sistema registradas en Tenants propietarios.';
             END IF;
         END

@@ -13,7 +13,7 @@ public class AccesoLecturaInboundConfiguration : IEntityTypeConfiguration<Acceso
         {
             t.HasCheckConstraint(
                 "CK_AccesosLecturaInbound_DocumentoSegunTipo",
-                "(\"Tipo\" IN ('Listado', 'Perfiles', 'Asignaciones', 'IndicePendientes') AND \"DocumentoId\" IS NULL) OR (\"Tipo\" = 'Apertura' AND \"DocumentoId\" IS NOT NULL)");
+                "(\"Tipo\" IN ('Listado', 'Perfiles', 'Asignaciones', 'IndicePendientes', 'EntregasSinDecidir') AND \"DocumentoId\" IS NULL) OR (\"Tipo\" = 'Apertura' AND \"DocumentoId\" IS NOT NULL)");
             // B-09a2: cada lectura la ampara exactamente una cosa, el consentimiento (desde B-09a2) o la autorización M1 (antes).
             t.HasCheckConstraint(
                 "CK_AccesosLecturaInbound_UnAmparo",
@@ -21,7 +21,7 @@ public class AccesoLecturaInboundConfiguration : IEntityTypeConfiguration<Acceso
             // La lectura del sistema va sin usuario, y ninguna otra: una persona no puede figurar como el sistema ni al revés.
             t.HasCheckConstraint(
                 "CK_AccesosLecturaInbound_UsuarioSegunTipo",
-                "(\"Tipo\" = 'IndicePendientes') = (\"UsuarioId\" IS NULL)");
+                "(\"Tipo\" IN ('IndicePendientes', 'EntregasSinDecidir')) = (\"UsuarioId\" IS NULL)");
         });
         builder.HasKey(a => a.Id);
 
