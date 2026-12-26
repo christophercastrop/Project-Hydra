@@ -219,6 +219,9 @@
   <data name="MetaBajaFinDelEvento" xml:space="preserve">
     <value>baja {0:dd/MM/yyyy} por fin del evento</value>
   </data>
+  <data name="MetaBajaCierreDelProyecto" xml:space="preserve">
+    <value>baja {0:dd/MM/yyyy} por cierre del proyecto</value>
+  </data>
   <data name="EtiquetaTecnico" xml:space="preserve">
     <value>Técnico</value>
   </data>
@@ -259,7 +262,7 @@
     <value>Crear proyecto</value>
   </data>
   <data name="ModalCerrarExplicacion" xml:space="preserve">
-    <value>Tras cerrarlo, este proyecto dejará de contar como abierto para la facturación por días. Puedes seguir consultando sus técnicos y documentos, y reabrirlo desde su detalle si la fecha no era la correcta.</value>
+    <value>Tras cerrarlo, este proyecto dejará de contar como abierto para la facturación por días y sus técnicos activos se darán de baja con la fecha de cierre. Puedes seguir consultando sus técnicos y documentos, y reabrirlo desde su detalle si la fecha no era la correcta: esos técnicos volverán a estar activos.</value>
   </data>
   <data name="EtiquetaFechaCierre" xml:space="preserve">
     <value>Fecha de cierre</value>
@@ -310,7 +313,7 @@
     <value>¿Reabrir el proyecto?</value>
   </data>
   <data name="ReabrirEventoExplicacion" xml:space="preserve">
-    <value>La fecha de fin de este evento ya pasó. Indica la nueva fecha de fin, de hoy o posterior; si no, se volvería a cerrar solo. Sus participantes no se reactivan: vuelve a asignarlos.</value>
+    <value>La fecha de fin de este evento ya pasó. Indica la nueva fecha de fin, de hoy o posterior; si no, se volvería a cerrar solo. Los participantes dados de baja por el fin del evento no se reactivan: vuelve a asignarlos.</value>
   </data>
   <data name="EtiquetaNuevaFechaFinReabrir" xml:space="preserve">
     <value>Nueva fecha de fin</value>
@@ -424,8 +427,8 @@
   <data name="ListaEmpresasProyecto" xml:space="preserve"><value>Empresas empleadoras con técnicos en el Proyecto</value></data>
   <data name="ListaVisitasProyecto" xml:space="preserve"><value>Visitas del Centro durante el Proyecto</value></data>
   <data name="ResumenEmpresasProyecto" xml:space="preserve"><value>{0} Empresas empleadoras · del peor estado al mejor</value></data>
-  <data name="EmpresaProyectoUnTecnico" xml:space="preserve"><value>1 técnico activo en el Proyecto</value></data>
-  <data name="EmpresaProyectoTecnicos" xml:space="preserve"><value>{0} técnicos activos en el Proyecto</value></data>
+  <data name="EmpresaProyectoUnTecnico" xml:space="preserve"><value>1 técnico en el Proyecto</value></data>
+  <data name="EmpresaProyectoTecnicos" xml:space="preserve"><value>{0} técnicos en el Proyecto</value></data>
   <data name="ResumenVisitasProyecto" xml:space="preserve"><value>{0} visitas · la más reciente primero</value></data>
   <data name="FechasVisitaProyecto" xml:space="preserve"><value>{0} – {1}</value></data>
   <data name="VisitaProyectoUnTrabajador" xml:space="preserve"><value>1 trabajador en la Visita</value></data>
@@ -449,7 +452,7 @@
   <data name="EmpresaProyectoPapelDirecta" xml:space="preserve"><value>Empresa empleadora directa</value></data>
   <data name="EmpresaProyectoPapelSubcontrata" xml:space="preserve"><value>Subcontrata</value></data>
   <data name="EmpresaProyectoAmbosPapeles" xml:space="preserve"><value>Empresa empleadora directa · Subcontrata</value></data>
-  <data name="OrigenEmpresasProyecto" xml:space="preserve"><value>Empresas empleadoras derivadas de los técnicos activos del Proyecto.</value></data>
+  <data name="OrigenEmpresasProyecto" xml:space="preserve"><value>Empresas empleadoras derivadas de los técnicos activos del Proyecto o, si está cerrado, de los que tenía al cerrarlo.</value></data>
   <data name="PestanaVehiculosProyecto" xml:space="preserve"><value>Vehículos</value></data>
   <data name="PestanaHistorialProyecto" xml:space="preserve"><value>Historial</value></data>
   <data name="ListaVehiculosProyecto" xml:space="preserve"><value>Vehículos de las Empresas empleadoras del Proyecto</value></data>
@@ -457,7 +460,7 @@
   <data name="ResumenVehiculoProyecto" xml:space="preserve"><value>1 vehículo · del peor estado al mejor</value></data>
   <data name="VehiculosProyectoVacio" xml:space="preserve"><value>Aquí aparecerán los vehículos de las Empresas con técnicos en el proyecto.</value></data>
   <data name="LecturaVehiculosProyectoError" xml:space="preserve"><value>No se han podido cargar los vehículos de las Empresas empleadoras.</value></data>
-  <data name="OrigenVehiculosProyecto" xml:space="preserve"><value>Un vehículo no se asigna a un Proyecto: estos son los de las Empresas empleadoras derivadas de los técnicos activos.</value></data>
+  <data name="OrigenVehiculosProyecto" xml:space="preserve"><value>Un vehículo no se asigna a un Proyecto: estos son los de las Empresas empleadoras derivadas de los técnicos activos o, si el Proyecto está cerrado, de los que tenía al cerrarlo.</value></data>
   <data name="BadgeEvento" xml:space="preserve">
     <value>Evento</value>
   </data>

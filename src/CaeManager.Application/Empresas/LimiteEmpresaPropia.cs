@@ -57,6 +57,10 @@ public interface ILimiteEmpresaPropia
     /// haga la operación con <see cref="ComprobarAltaAsync"/> o <see cref="ComprobarGuardadoAsync"/> ve lo que otra
     /// operación del mismo Tenant propietario ya confirmó, y nadie más guarda una Empresa propia hasta el COMMIT. No se
     /// reintenta: un intento fallido descarta lo rastreado.
+    /// <para>
+    /// Lo toman también, para no confirmarse a la vez, la baja de cualquier Empresa y las operaciones que la necesitan activa:
+    /// el alta y la restauración de sus Vehículos y las escrituras de los Centros propios (<c>BajaDeEmpresa</c>).
+    /// </para>
     /// </summary>
     Task<Result> SerializarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default);
 }

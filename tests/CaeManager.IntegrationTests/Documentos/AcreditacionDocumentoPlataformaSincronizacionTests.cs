@@ -190,6 +190,48 @@ public class AcreditacionDocumentoPlataformaSincronizacionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Guardar_solo_una_nota_conserva_el_estado_en_la_plataforma_y_no_choca_con_quien_la_tenia_abierta()
+    {
+        var (trabajadorId, tipoDocumentoId) = await SembrarTrabajadorConAccesoDePlataformaAsync();
+        var emision = new DateOnly(2026, 1, 1);
+
+        Guid documentoId;
+        await using (var contexto = CrearContexto())
+        {
+            documentoId = (await ConstruirHandlerCrear(contexto).Handle(
+                new CrearDocumentoCommand(
+                    TrabajadorId: trabajadorId, ClienteId: null, EmpresaId: null, VehiculoId: null, ProyectoId: null,
+                    TipoDocumentoId: tipoDocumentoId, FechaEmision: emision,
+                    FechaVencimientoManual: null, ArchivoUrl: null, Comentarios: null),
+                CancellationToken.None)).Valor;
+        }
+
+        var vigencia = VigenciaEnPlataforma.VenceEl(new DateOnly(2026, 6, 1));
+        Guid versionAceptada;
+        await using (var contexto = CrearContexto())
+        {
+            var acreditacion = (await new AcreditacionDocumentoPlataformaRepository(contexto).ObtenerPorDocumentoIdAsync(documentoId)).Single();
+            acreditacion.MarcarAceptada(vigencia);
+            await contexto.SaveChangesAsync();
+            versionAceptada = acreditacion.Version;
+        }
+
+        await using (var contexto = CrearContexto())
+        {
+            (await ConstruirHandlerRenovar(contexto).Handle(
+                new RenovarDocumentoCommand(documentoId, emision, null, null, "Nota interna"), CancellationToken.None))
+                .EsExitoso.Should().BeTrue();
+        }
+
+        await using var verificacion = CrearContexto();
+        (await verificacion.Documentos.SingleAsync(d => d.Id == documentoId)).Comentarios.Should().Be("Nota interna");
+        var final = await verificacion.AcreditacionesDocumentoPlataforma.SingleAsync(a => a.DocumentoId == documentoId);
+        final.Estado.Should().Be(EstadoAcreditacion.Aceptada);
+        final.Vigencia.Should().Be(vigencia);
+        final.Version.Should().Be(versionAceptada);
+    }
+
+    [Fact]
     public async Task Renovar_con_archivo_nuevo_deja_las_acreditaciones_del_anterior_como_historial_y_da_de_alta_las_del_nuevo()
     {
         var (trabajadorId, tipoDocumentoId) = await SembrarTrabajadorConAccesoDePlataformaAsync();

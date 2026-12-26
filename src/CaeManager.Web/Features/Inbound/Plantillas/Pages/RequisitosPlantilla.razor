@@ -20,7 +20,10 @@
         <Primaria>
             @if (PuedeEditar)
             {
-                <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="AbrirAlta">@Textos["BotonAnadir"]</Boton></SoloConEscritura>
+                @* En móvil el verbo solo: con el objeto, el botón no cabe junto al título. El nombre accesible es siempre el completo. *@
+                <SoloConEscritura>
+                    <Boton Variante="VarianteBoton.Primario" OnClick="AbrirAlta" aria-label="@Textos["BotonAnadirRequisito"]"><span class="rq-boton-largo">@Textos["BotonAnadirRequisito"]</span><span class="rq-boton-corto">@Textos["BotonAnadir"]</span></Boton>
+                </SoloConEscritura>
             }
         </Primaria>
     </CabeceraListado>
@@ -29,7 +32,7 @@
     {
         <p class="inbound-secundario" data-pieza="contexto-plantilla">@KickerPlantilla</p>
     }
-    <p class="inbound-secundario"><a href="/inbound/plantillas">@Textos["VolverPlantillas"]</a></p>
+    <p class="inbound-secundario rq-volver"><a href="/inbound/plantillas">@Textos["VolverPlantillas"]</a></p>
     @if (_plantilla is { Activa: false })
     {
         <p class="inbound-secundario" data-pieza="plantilla-retirada">@Textos["PlantillaRetiradaAviso"]</p>
@@ -54,7 +57,7 @@
     else if (Activos.Count == 0)
     {
         <EstadoVacio NombreIcono="proyectos" Titulo="@Textos["PlantillaSinRequisitos"]" Descripcion="@Textos["RequisitosVacioDescripcion"]">
-            <Accion>@if (PuedeEditar) { <SoloConEscritura><Boton Variante="VarianteBoton.Secundario" OnClick="AbrirAlta">@Textos["BotonAnadir"]</Boton></SoloConEscritura> }</Accion>
+            <Accion>@if (PuedeEditar) { <SoloConEscritura><Boton Variante="VarianteBoton.Secundario" OnClick="AbrirAlta">@Textos["BotonAnadirRequisito"]</Boton></SoloConEscritura> }</Accion>
         </EstadoVacio>
     }
     else
@@ -69,7 +72,7 @@
             </div>
         </section>
 
-        <p class="inbound-secundario">@Textos["ObligatorioAyuda"]</p>
+        <p class="inbound-secundario rq-ayuda">@Textos["ObligatorioAyuda"]</p>
 
         <TarjetaListado>
             <Contenido>
@@ -105,7 +108,7 @@
                             <td data-rotulo="@Textos["CampoEntidad"]">@Textos[PlantillaRequisitosUi.ClaveEntidad(r.Entidad)]</td>
                             <td data-rotulo="@Textos["CampoVigencia"]">
                                 @PlantillaRequisitosUi.Vigencia(r, Textos)
-                                <span class="pl-sec">@PlantillaRequisitosUi.Tolerancia(r, Textos)</span>
+                                <span class="pl-sec">@PlantillaRequisitosUi.ToleranciaBajoVigencia(r, Textos)</span>
                             </td>
                             <td data-rotulo="@Textos["ColObligatorio"]">
                                 <label class="campo-checkbox rq-obligatorio">

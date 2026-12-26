@@ -133,9 +133,20 @@
                     </span>
                 </TemplateColumn>
                 <TemplateColumn Title="@Textos["EtiquetaCentro"]" Sortable="true" SortBy="@(GridSort<IncidenciaListaDto>.ByAscending(i => i.CentroNombre))">
-                    <button type="button" class="enlace-nombre-fila" @onclick='() => WorkspaceService.AbrirAsync(EntidadWorkspace.Centro, context.CentroId, context.CentroNombre, "informacion")'>
-                        @context.CentroNombre
-                    </button>
+                    @if (context.CentroEliminado)
+                    {
+                        @* El Centro ya no tiene ficha que abrir: su nombre va sin enlace y con la marca. *@
+                        <span class="incidencia-centro-eliminado">
+                            <span>@context.CentroNombre</span>
+                            <Badge Tono="TonoBadge.Neutro">@Textos["MarcaCentroEliminado"]</Badge>
+                        </span>
+                    }
+                    else
+                    {
+                        <button type="button" class="enlace-nombre-fila" @onclick='() => WorkspaceService.AbrirAsync(EntidadWorkspace.Centro, context.CentroId, context.CentroNombre, "informacion")'>
+                            @context.CentroNombre
+                        </button>
+                    }
                 </TemplateColumn>
                 <TemplateColumn Title="@Textos["EtiquetaTrabajador"]" Sortable="true" SortBy="@(GridSort<IncidenciaListaDto>.ByAscending(i => i.TrabajadorNombre))">
                     @if (context.TrabajadorId is null)
@@ -236,7 +247,7 @@
         @* El Centro solo se elige al crear: EditarIncidenciaCommand no lo lleva. *@
         <div class="campo" role="group" aria-labelledby="incidencia-centro-fijado">
             <label id="incidencia-centro-fijado">@Textos["EtiquetaCentro"]</label>
-            <p class="texto-vacio-seccion">@_centroNombreEnEdicion</p>
+            <p class="texto-vacio-seccion">@(_centroEliminadoEnEdicion ? Textos["CentroConMarcaEliminado", _centroNombreEnEdicion].Value : _centroNombreEnEdicion)</p>
         </div>
     }
 

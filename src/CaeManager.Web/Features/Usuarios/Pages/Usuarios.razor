@@ -162,13 +162,20 @@
                                     @TextosUsuarios["EstadoPendiente"]
                                 </Badge>
                             }
-                            else if (usuario.Activo)
+                            else if (usuario.Activo && !usuario.BloqueadaTemporalmente)
                             {
                                 <EstadoFila Texto="@TextosUsuarios["EstadoActivo"].Value" Correcto="true" />
                             }
-                            else
+                            else if (!usuario.Activo)
                             {
                                 <Badge Tono="TonoBadge.Neutro">@TextosUsuarios["EstadoDesactivado"]</Badge>
+                            }
+                            @* Fuera de la cadena de arriba: una cuenta pendiente de activación también puede bloquearse. *@
+                            @if (usuario.BloqueadaTemporalmente)
+                            {
+                                <Badge Tono="TonoBadge.Advertencia" title="@TextosUsuarios["EstadoBloqueadaTemporalmenteAyuda"]">
+                                    @TextosUsuarios["EstadoBloqueadaTemporalmente"]
+                                </Badge>
                             }
                         </td>
                         <td class="columna-accion">
@@ -205,6 +212,13 @@
                                     }
                                     <ItemMenuAccion Destructivo="true" OnClick="() => PedirEliminacion(usuario)">
                                         Eliminar
+                                    </ItemMenuAccion>
+                                }
+                                @* Solo se ofrece; quién puede y sobre qué cuenta lo decide DesbloquearCuentaUsuarioCommand. *@
+                                @if (PuedeOfrecerDesbloquear(usuario))
+                                {
+                                    <ItemMenuAccion OnClick="() => DesbloquearAsync(usuario)">
+                                        @TextosUsuarios["DesbloquearAccion"]
                                     </ItemMenuAccion>
                                 }
                                 @* Destructivo solo al desactivar: reactivar
@@ -582,7 +596,7 @@
                                 }
                                 else if (responsable.MotivoSinDesignar is not null)
                                 {
-                                    <span data-motivo="outbound-cerrado">@responsable.MotivoSinDesignar</span>
+                                    <span data-motivo="@responsable.ClaveMotivo">@responsable.MotivoSinDesignar</span>
                                 }
                             </p>
                         }

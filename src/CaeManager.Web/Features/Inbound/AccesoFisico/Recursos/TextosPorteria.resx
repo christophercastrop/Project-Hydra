@@ -120,6 +120,9 @@
   <data name="EstadoPendienteDeSubir" xml:space="preserve">
     <value>Sin nueva documentación validada</value>
   </data>
+  <data name="EstadoPendienteDeValidar" xml:space="preserve">
+    <value>Pendiente de validar</value>
+  </data>
   <data name="EstadoRechazado" xml:space="preserve">
     <value>Rechazado · sin nueva validación</value>
   </data>

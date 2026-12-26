@@ -12,7 +12,8 @@ namespace CaeManager.Infrastructure.HerramientasPdf;
 /// Petición: operación (1 byte), número de PDF (int32), solo al extraer un tramo sus parámetros (página inicial y final,
 /// int32, y cota, int64) y, por cada PDF, su longitud (int32) y sus bytes.
 /// En las subidas el hijo confirma cada entrada con un byte: incorporada, y si lleva firma digital, no la lleva o no se sabe
-/// (<see cref="FirmaDeEntradaIncorporada"/>), o el motivo de rechazo.
+/// (<see cref="FirmaDeEntradaIncorporada"/>), o el motivo de rechazo. Si la entrada es una sola y lleva firma, dice además si
+/// se puede guardar tal como llegó.
 /// Tras la última confirmación correcta envía el PDF y al final su longitud (int32, sin las confirmaciones).
 /// Solo se acepta si el hijo termina con código cero y la longitud coincide con los bytes recibidos del PDF.
 /// En Unir y Dividir la respuesta lleva estado (1 byte, 0 éxito o 1 fallo). Un fallo lleva solo el código (1 byte, índice en
@@ -48,12 +49,16 @@ internal static class ProtocoloProcesoHerramientasPdf
     public const byte IncorporadoConFirma = 4;
     public const byte IncorporadoSinSaberFirma = 5;
 
+    /// <summary>Solo con una única entrada (<see cref="ConservacionPdfFirmado"/>).</summary>
+    public const byte IncorporadoConFirmaQueSeConserva = 6;
+
     /// <summary>La firma de una entrada de subida incorporada, o <c>null</c> si el estado es un rechazo.</summary>
     public static FirmaEnArchivoSubido? FirmaDeEntradaIncorporada(byte estado) => estado switch
     {
         Incorporado => FirmaEnArchivoSubido.SinFirma,
         IncorporadoConFirma => FirmaEnArchivoSubido.ConFirma,
         IncorporadoSinSaberFirma => FirmaEnArchivoSubido.NoSeSabe,
+        IncorporadoConFirmaQueSeConserva => FirmaEnArchivoSubido.ConFirmaQueSeConserva,
         _ => null,
     };
 

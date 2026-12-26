@@ -16,8 +16,8 @@ public class EliminarClienteCommandHandler(
     : IRequestHandler<EliminarClienteCommand, Result>
 {
     public Task<Result> Handle(EliminarClienteCommand request, CancellationToken cancellationToken) =>
-        BajaDeEmpresaPropia.EjecutarAsync(
-            [request.Id], repositorio, empresaPropia, invalidadorAlcance, ct => EliminarAsync(request, ct), cancellationToken);
+        BajaDeEmpresa.EjecutarAsync(
+            empresaPropia, invalidadorAlcance, ct => EliminarAsync(request, ct), cancellationToken);
 
     private async Task<Result> EliminarAsync(EliminarClienteCommand request, CancellationToken cancellationToken)
     {
@@ -29,6 +29,9 @@ public class EliminarClienteCommandHandler(
             return Result.Fallo(Error.Crear(
                 "Cliente.TieneCentrosActivos",
                 "No puedes eliminar un Cliente con centros activos. Da de baja sus centros primero."));
+
+        if (await repositorio.TieneVehiculosAsync(empresa.Id, cancellationToken))
+            return Result.Fallo(BajaDeEmpresa.TieneVehiculos("Cliente", "un Cliente"));
 
         // Auditoría Módulo 5, hallazgo crítico 7/9 — ver EliminarCentroCommand.
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();

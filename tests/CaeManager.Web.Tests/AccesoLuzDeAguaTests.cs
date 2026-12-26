@@ -96,7 +96,7 @@ public class AccesoLuzDeAguaTests : BunitContext
         cut.FindAll("a[href^='/cuenta/iniciar-sesion-microsoft']").Should().BeEmpty();
         cut.FindAll("a.acceso-microsoft, .acceso-separador").Should().BeEmpty();
         cut.Markup.Should().NotContain("Microsoft");
-        cut.Markup.Should().NotContain("solo de consulta");
+        cut.FindAll(".acceso-nota").Should().BeEmpty();
     }
 
     [Fact]
@@ -111,7 +111,8 @@ public class AccesoLuzDeAguaTests : BunitContext
         var boton = cut.Find("a.acceso-microsoft");
         boton.TextContent.Trim().Should().Be("Iniciar sesión con Microsoft");
         boton.GetAttribute("href").Should().Be("/cuenta/iniciar-sesion-microsoft?returnUrl=%2Fdocumentos%3Fvista%3Dmia");
-        cut.Find(".acceso-nota").TextContent.Should().Be("Con correo y contraseña, el acceso es solo de consulta.");
+        cut.Find(".acceso-nota").TextContent.Should().Be(
+            "Si tu organización entra con Microsoft, con correo y contraseña solo podrás consultar, salvo en Control de acceso, que puede registrar entradas y salidas.");
     }
 
     [Fact]

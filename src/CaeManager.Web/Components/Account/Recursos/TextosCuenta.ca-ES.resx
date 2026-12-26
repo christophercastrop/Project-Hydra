@@ -203,4 +203,5 @@
   <data name="MostrarClaveAyuda" xml:space="preserve"><value>En continuar veuràs el codi QR i la clau que has d’afegir a la teva aplicació autenticadora.</value></data>
   <data name="LoginMicrosoftSeparador" xml:space="preserve"><value>o</value></data>
   <data name="LoginMicrosoftIniciarSesion" xml:space="preserve"><value>Inicia la sessió amb Microsoft</value></data>
+  <data name="LoginMicrosoftNotaContrasena" xml:space="preserve"><value>Si la teva organització entra amb Microsoft, amb correu i contrasenya només podràs consultar, excepte a Control d&apos;accés, que pot registrar entrades i sortides.</value></data>
 </root>

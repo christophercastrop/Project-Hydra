@@ -242,7 +242,7 @@ public sealed class SubidaDocumentoTenantTecConBackend(
                 {
                     var huella = HuellaDeLaUnion(requerimientoId, contenidos);
                     if (solicitud.ConfirmacionUnion != huella)
-                        return (null, $"{aviso} {TextosUnionArchivosSubidos.Texto("SubirOtraVezParaUnir")}", huella);
+                        return (null, $"{aviso} {TextosUnionArchivosSubidos.Texto(contenidos.Count > 1 ? "SubirOtraVezParaUnir" : "SubirOtraVezParaAdjuntar")}", huella);
                 }
             }
             catch (FalloConversionWordPdfException ex) when (origen is int indice
@@ -267,7 +267,7 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         return (await almacenamiento.GuardarAsync(flujoPdf, "documento.pdf", ct), null, null);
     }
 
-    /// <summary>Identifica una unión: el requerimiento y el contenido de cada archivo, en su orden.</summary>
+    /// <summary>Identifica lo que se avisó, sea una unión o un solo archivo: el requerimiento y el contenido de cada archivo, en su orden.</summary>
     private static string HuellaDeLaUnion(Guid requerimientoId, IReadOnlyList<(byte[] Contenido, string NombreArchivo)> archivos) =>
         string.Join('|', archivos.Select(a => Convert.ToHexString(SHA256.HashData(a.Contenido))).Prepend(requerimientoId.ToString("N")));
 }

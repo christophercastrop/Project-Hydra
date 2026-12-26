@@ -1715,7 +1715,7 @@ public static class PilotoOutboundSeeder
                 {
                     var alta = inicio.AddDays(j * 3);
                     var tecnico = new ProyectoTecnico(proyecto.Id, trabajadores[tecnicos[j]].Id, alta);
-                    if (cierre is { } cerrado) tecnico.DarDeBaja(cerrado);
+                    if (cierre is { } cerrado) tecnico.DarDeBajaPorCierre(cerrado, MotivoBajaProyectoTecnico.CierreDelProyecto);
                     else if (j == 3) tecnico.DarDeBaja(alta.AddDays(30));
                     dbContext.ProyectosTecnicos.Add(tecnico);
                 }
