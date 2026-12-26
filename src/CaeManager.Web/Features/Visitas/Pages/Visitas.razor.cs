@@ -1066,14 +1066,17 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
     /// Todos los vinculados a la Visita, como el total de la fila. Un Trabajador eliminado no se puede comprobar: cuenta en el
     /// total y como pendiente.
     /// </summary>
-    private static int TotalTrabajadores(DocumentacionVisitaDto documentacion) =>
+    internal static int TotalTrabajadores(DocumentacionVisitaDto documentacion) =>
         documentacion.Trabajadores.Count + documentacion.TrabajadoresNoEncontrados;
 
-    private string? AvisoEliminados(DocumentacionVisitaDto documentacion) => documentacion.TrabajadoresNoEncontrados switch
+    private string? AvisoEliminados(DocumentacionVisitaDto documentacion) => AvisoEliminados(documentacion, Textos);
+
+    internal static string? AvisoEliminados(
+        DocumentacionVisitaDto documentacion, IStringLocalizer<TextosVisitas> textos) => documentacion.TrabajadoresNoEncontrados switch
     {
         0 => null,
-        1 => Textos["TrabajadorEliminadoUno"].Value,
-        var eliminados => Textos["TrabajadoresEliminadosVarios", eliminados].Value,
+        1 => textos["TrabajadorEliminadoUno"].Value,
+        var eliminados => textos["TrabajadoresEliminadosVarios", eliminados].Value,
     };
 
     /// <summary>
@@ -1104,12 +1107,14 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
     }
 
     /// <summary>
-    /// Primero quien no está en regla, del peor estado al mejor; dentro del
+    /// Primero quien no está listo, del peor estado al mejor; dentro del
     /// mismo estado se respeta el orden por apellidos que trae la query
     /// (OrderBy es estable). La query ordena por nombre; el mockup pide esto.
     /// </summary>
     private static IEnumerable<TrabajadorDocumentacionDto> TrabajadoresPorSeveridad(DocumentacionVisitaDto documentacion) =>
-        documentacion.Trabajadores.OrderBy(t => SeveridadEstadoDocumento.Rango(t.Documentacion.PeorEstado));
+        documentacion.Trabajadores
+            .OrderBy(t => DocumentacionExigidaEnVisita.EstaListo(t.Documentacion))
+            .ThenBy(t => SeveridadEstadoDocumento.Rango(t.Documentacion.PeorEstado));
 
     /// <summary>
     /// Cambia la marca desde el pie del detalle. Mismo comando que el

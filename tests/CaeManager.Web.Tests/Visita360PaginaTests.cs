@@ -676,6 +676,38 @@ public partial class Visita360PaginaTests : BunitContext
 
         cut.Find("[data-pieza=anillo]").GetAttribute("aria-label").Should().Be("1 de 2 trabajadores listos para entrar");
         cut.Find(".lista-relaciones-encabezado").TextContent.Should().Contain("1 de 2 trabajadores tiene documentación pendiente para este centro.");
+        FilaDeDocumento(cut, "Aptitud médica").TextContent.Should().Contain($"En este centro vale hasta el {Hoy.AddDays(2):dd/MM/yyyy}",
+            "su estado general es vigente: sin esto no se sabe qué falta");
+    }
+
+    /// <summary>El eliminado no se puede comprobar: cuenta en el total y como pendiente, igual que en el listado y su panel.</summary>
+    [Fact]
+    public void Un_Trabajador_eliminado_cuenta_como_pendiente_en_la_ficha()
+    {
+        var documentacion = new DocumentacionVisitaDto(Guid.NewGuid(), new(EstadoDocumento.Vigente, []),
+            [new(Diego, "Diego Ruiz", "Empresa Demo", new(EstadoDocumento.Vigente, [Documento("Formación PRL", EstadoDocumento.Vigente, Diego)]))],
+            TrabajadoresNoEncontrados: 1);
+
+        var (cut, _) = Montar(Detalle(), documentacion: documentacion);
+
+        cut.Find("[data-pieza=anillo]").GetAttribute("aria-label").Should().Be("1 de 2 trabajadores listos para entrar");
+        cut.Find(".lista-relaciones-encabezado").TextContent.Should()
+            .Contain("1 de 2 trabajadores tiene documentación pendiente para este centro.")
+            .And.Contain("1 trabajador de esta visita está eliminado");
+    }
+
+    /// <summary>«Todos eliminados» no es «sin asignar».</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void Con_todos_sus_Trabajadores_eliminados_la_ficha_no_dice_que_no_tiene_Trabajadores(int eliminados)
+    {
+        var documentacion = new DocumentacionVisitaDto(Guid.NewGuid(), new(EstadoDocumento.Vigente, []), [], TrabajadoresNoEncontrados: eliminados);
+
+        var (cut, _) = Montar(Detalle(), documentacion: documentacion);
+
+        cut.Markup.Contains("trabajadores de esta visita están eliminados").Should().Be(eliminados > 0);
+        cut.FindAll("[data-pieza=anillo]").Should().HaveCount(eliminados > 0 ? 1 : 0);
     }
 
     [Theory]

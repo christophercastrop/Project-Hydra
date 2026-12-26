@@ -1146,6 +1146,42 @@ public partial class VisitasGen2Tests : BunitContext
         }
     }
 
+    /// <summary>El Documento está vigente en general y el Centro deja de aceptarlo antes: la fila, el desplegable y el panel dicen cuál es.</summary>
+    [Fact]
+    public async Task Un_Documento_vigente_que_no_llega_al_ultimo_dia_segun_el_Centro_se_ve_en_la_fila_y_en_el_panel()
+    {
+        var visita = Visita("Centro Norte") with
+        {
+            DocumentacionCompleta = true, PeorEstadoDocumental = EstadoDocumento.Vigente, TotalTrabajadores = 2, TrabajadoresListos = 1,
+            AlgunoNoLlegaAlFinal = true
+        };
+        var fecha = visita.FechaFin.AddDays(-1);
+        var (ana, rosa) = (Guid.NewGuid(), Guid.NewGuid());
+        var mediator = new MediatorVisitas
+        {
+            Documentacion = new DocumentacionVisitaDto(Guid.NewGuid(), new(EstadoDocumento.Vigente, []),
+            [
+                new(ana, "Ana", "Empresa Demo", new(EstadoDocumento.Vigente, [])),
+                new(rosa, "Rosa", "Empresa Demo", new(EstadoDocumento.Vigente,
+                    [new(Guid.NewGuid(), rosa, Guid.NewGuid(), "Aptitud médica", EstadoDocumento.Vigente, visita.FechaFin.AddDays(90), null,
+                        CoberturaDeVisita.VenceAntes, fecha)]))
+            ])
+        };
+        mediator.Visitas.Add(visita);
+        var cut = Renderizar(mediator);
+
+        Fila(cut, "Centro Norte").QuerySelector(".col-estado-visitas")!.TextContent.Should().Contain("Por vencer").And.NotContain("Sin incidencias");
+        await Fila(cut, "Centro Norte").QuerySelector(".visitas-expandir")!.ClickAsync(new MouseEventArgs());
+        cut.Find(".visitas-fila-desplegada").TextContent.Should().Contain("Aptitud médica");
+
+        await BotonVistaRapida(cut, "Centro Norte").ClickAsync(new MouseEventArgs());
+        await IrAPestanaAsync(cut, "Documentación");
+
+        cut.Markup.Should().Contain($"En este centro vale hasta el {fecha:dd/MM/yyyy}");
+        cut.Markup.LastIndexOf("Rosa", StringComparison.Ordinal).Should().BeLessThan(cut.Markup.LastIndexOf("Ana<", StringComparison.Ordinal),
+            "primero quien no está listo");
+    }
+
     /// <summary>La fila cuenta al Trabajador eliminado en el total y no como listo; el resumen del panel, también.</summary>
     [Fact]
     public async Task La_comprobacion_previa_cuenta_al_Trabajador_eliminado_como_pendiente()

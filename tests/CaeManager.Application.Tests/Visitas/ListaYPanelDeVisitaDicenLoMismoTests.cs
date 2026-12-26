@@ -78,6 +78,19 @@ public class ListaYPanelDeVisitaDicenLoMismoTests
         Documento(_aptitud, emitidoHaceDias: 240, venceEnDias: 125);
 
         await ComprobarAsync(listos: 0, completa: true, EstadoDocumento.Vigente);
+
+        (await FilaAsync()).AlgunoNoLlegaAlFinal.Should().BeTrue("la fila tiene que decir por qué el Trabajador no está listo");
+        (await PanelAsync()).Trabajadores.Single().Documentacion.Documentos.Where(DocumentacionExigidaEnVisita.NoLlegaAlFinal)
+            .Should().ContainSingle().Which.VencimientoEnElCentro.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Si_todo_cubre_hasta_el_ultimo_dia_la_fila_no_avisa_de_nada()
+    {
+        Documento(_aptitud, emitidoHaceDias: 30, venceEnDias: 300);
+
+        await ComprobarAsync(listos: 1, completa: true, EstadoDocumento.Vigente);
+        (await FilaAsync()).AlgunoNoLlegaAlFinal.Should().BeFalse();
     }
 
     [Fact]

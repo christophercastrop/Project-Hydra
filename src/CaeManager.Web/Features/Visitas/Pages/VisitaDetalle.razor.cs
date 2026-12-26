@@ -232,8 +232,8 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
             {
                 Contador = CompruebaDocumentacion && _documentacion is { } documentacion
                     ? new ContadorPestana(
-                        documentacion.Trabajadores.Count,
-                        Textos["Visita360ContadorTrabajadores", documentacion.Trabajadores.Count],
+                        Visitas.TotalTrabajadores(documentacion),
+                        Textos["Visita360ContadorTrabajadores", Visitas.TotalTrabajadores(documentacion)],
                         EnAlerta: documentacion.Trabajadores.Any(t => NoPuedeAcreditarse(t.Documentacion)))
                     : null
             };
@@ -455,10 +455,9 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
     {
         get
         {
-            if (!CompruebaDocumentacion || _documentacion is not { Trabajadores.Count: > 0 } documentacion)
+            if (!CompruebaDocumentacion || _documentacion is not { } documentacion || Visitas.TotalTrabajadores(documentacion) is not (> 0 and var total))
                 return null;
 
-            var total = documentacion.Trabajadores.Count;
             var listos = documentacion.Trabajadores.Count(t => EstaListo(t.Documentacion));
             return (listos, total, (int)Math.Round(listos * 100d / total, MidpointRounding.AwayFromZero));
         }
@@ -510,17 +509,18 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
     }
 
     /// <summary>
-    /// Tiene algo pendiente el Trabajador que no está «listo» (<see cref="EstaListo"/>), para que
+    /// Tiene algo pendiente el Trabajador que no está «listo» (<see cref="EstaListo"/>) y el eliminado, que no se puede
+    /// comprobar, como en el listado y su panel, para que
     /// el resumen y el anillo de la cabecera cuenten lo mismo. No dice «no puede entrar»: la pantalla sabe el estado de los documentos, no lo
     /// que decide el control de acceso del Centro.
     /// </summary>
     private string? ResumenComprobacion(DocumentacionVisitaDto documentacion)
     {
-        var total = documentacion.Trabajadores.Count;
+        var total = Visitas.TotalTrabajadores(documentacion);
         if (total == 0)
             return null;
 
-        var pendientes = documentacion.Trabajadores.Count(t => !EstaListo(t.Documentacion));
+        var pendientes = total - documentacion.Trabajadores.Count(t => EstaListo(t.Documentacion));
 
         if (pendientes == 0)
             return total == 1
@@ -532,7 +532,7 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
             : Textos["ResumenPendientesVarios", pendientes, total].Value;
     }
 
-    private string DetalleDocumento(DocumentoVisitaItemDto documento) => documento switch
+    private string DetalleDocumento(DocumentoVisitaItemDto documento) => Visitas.TextoNoLlegaAlFinal(documento, Textos) ?? documento switch
     {
         // Un «Faltante» con Documento es el que no cubre el requisito (p. ej. una renuncia): existe, pero no lo acredita.
         { Estado: EstadoDocumento.Faltante, DocumentoId: not null } => Textos["Visita360FilaNoAcredita"].Value,

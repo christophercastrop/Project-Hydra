@@ -105,12 +105,21 @@ public sealed class DocumentacionExigidaEnVisita
     /// En el listado, su panel y Visita 360, un Trabajador está listo si tiene la documentación al día y
     /// los requisitos del Centro quedan cubiertos hasta el último día de la Visita, incluido.
     /// «Por vencer» cuenta si llega a ese día. «Sin confirmar» queda pendiente.
+    /// <see cref="EstadoDocumento.EnTolerancia"/> cuenta, pero esta sección todavía no lee la tolerancia del Centro: un vencido
+    /// dentro de ella llega aquí como vencido y no está listo.
     /// </summary>
     public static bool EstaListo(SeccionDocumentacionDto seccion) =>
         seccion.Documentos.Count == 0
             ? EnRegla(seccion)
             : seccion.Documentos.All(d => d.Cobertura == CoberturaDeVisita.Cubierto
                 && (CumplimientoDocumental.EsConforme(d.Estado) || d.Estado == EstadoDocumento.EnTolerancia));
+
+    /// <summary>
+    /// El Documento vale hoy, pero en este Centro su Tipo deja de estar cubierto antes de que acabe la Visita. Su estado
+    /// general no lo dice («Vigente»), así que quien cuenta como pendiente a su Trabajador tiene que señalarlo.
+    /// </summary>
+    public static bool NoLlegaAlFinal(DocumentoVisitaItemDto documento) =>
+        documento.Cobertura == CoberturaDeVisita.VenceAntes && CumplimientoDocumental.EsConforme(documento.Estado);
 
     /// <summary>
     /// Qué Tipos entran en absoluto, incluidos los que ya tienen Documento y no solo los obligatorios: todos, salvo los que el

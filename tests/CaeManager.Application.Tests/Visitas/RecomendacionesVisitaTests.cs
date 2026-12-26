@@ -38,6 +38,22 @@ public class RecomendacionesVisitaTests
         Calcular(documentacion).Should().BeEmpty("sin datos de los que salga una recomendación, no se inventa ninguna");
     }
 
+    /// <summary>La fecha general llega, pero el Centro exige renovarlo antes: se recomienda con la fecha del Centro.</summary>
+    [Fact]
+    public void Un_documento_que_el_Centro_deja_de_aceptar_durante_la_visita_se_recomienda_con_la_fecha_del_Centro()
+    {
+        var formacion = Documento("Formación PRL", EstadoDocumento.Vigente, Fin.AddDays(60)) with
+        {
+            Cobertura = CoberturaDeVisita.VenceAntes, VencimientoEnElCentro = Inicio
+        };
+        var sinFecha = formacion with { TipoDocumentoNombre = "Aptitud médica", FechaVencimiento = null };
+
+        var recomendaciones = Calcular(Documentacion(Seccion(), ("Homer Simpson", Seccion(formacion, sinFecha))));
+
+        recomendaciones.SelectMany(r => r.TiposDocumento).Should().BeEquivalentTo("Formación PRL", "Aptitud médica");
+        recomendaciones.Should().OnlyContain(r => r.Fecha == Inicio);
+    }
+
     [Fact]
     public void Sin_documentos_exigidos_no_hay_ninguna_recomendacion()
     {
