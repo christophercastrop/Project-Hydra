@@ -42,6 +42,19 @@ public class AtajosSuperficiesTests(NavegadorSinAplicacionFixture navegador) : I
                     <input id="texto" aria-label="Buscar">
                     <input id="casilla" type="checkbox" aria-label="Seleccionar empresa">
                     <select id="selector" aria-label="Estado"><option>Todos</option><option>Justificados</option></select>
+                    <button id="combo" type="button" role="combobox" aria-expanded="false">Estado</button>
+                    <input id="busqueda" role="combobox" aria-expanded="true" aria-label="Buscar estado">
+                    <section data-atajos-ficha>
+                        <div role="tablist">
+                            <button id="pestana" role="tab" aria-selected="false"
+                                    onclick="this.setAttribute('aria-selected', 'true')">Datos</button>
+                        </div>
+                        <div class="cuerpo-con-lateral-principal">
+                            <div id="filaFicha" data-pieza="fila" tabindex="-1">
+                                <button id="editar" data-accion-fila onclick="this.dataset.activado = 'si'">Editar</button>
+                            </div>
+                        </div>
+                    </section>
                     <div id="editor" contenteditable="true" aria-label="Comentario"></div>
                     <button id="accion" onclick="this.dataset.activado = 'si'">Acción nativa</button>
                     </body></html>
@@ -117,6 +130,7 @@ public class AtajosSuperficiesTests(NavegadorSinAplicacionFixture navegador) : I
     [InlineData("#texto")]
     [InlineData("#casilla")]
     [InlineData("#editor")]
+    [InlineData("#combo")]
     public async Task Una_g_tecleada_donde_el_global_no_arma_prefijo_no_se_come_la_e_siguiente(string selector)
     {
         await _page.Locator(selector).FocusAsync();
@@ -203,6 +217,7 @@ public class AtajosSuperficiesTests(NavegadorSinAplicacionFixture navegador) : I
     [InlineData("#texto")]
     [InlineData("#editor")]
     [InlineData("#selector")]
+    [InlineData("#combo")]
     public async Task La_edicion_y_los_selectores_conservan_sus_teclas(string selector)
     {
         await _page.Locator(selector).FocusAsync();
@@ -211,6 +226,52 @@ public class AtajosSuperficiesTests(NavegadorSinAplicacionFixture navegador) : I
         Assert.Empty(await LlamadasAsync());
         await _page.Keyboard.PressAsync("Control+k");
         Assert.Equal(["AbrirDesdeJs:"], await LlamadasAsync());
+    }
+
+    [Fact]
+    public async Task Escribir_en_el_selector_no_cambia_de_pestana_ni_lanza_atajos()
+    {
+        var pestana = _page.Locator("#pestana");
+        await _page.Locator("#combo").FocusAsync();
+        await _page.Keyboard.PressAsync("1");
+        await Assertions.Expect(pestana).ToHaveAttributeAsync("aria-selected", "false");
+
+        var busqueda = _page.Locator("#busqueda");
+        await busqueda.PressSequentiallyAsync("urgente1");
+        await Assertions.Expect(busqueda).ToHaveValueAsync("urgente1");
+        await Assertions.Expect(pestana).ToHaveAttributeAsync("aria-selected", "false");
+        Assert.Empty(await LlamadasAsync());
+
+        await _page.Locator("#inicio").FocusAsync();
+        await _page.Keyboard.PressAsync("1");
+        await Assertions.Expect(pestana).ToHaveAttributeAsync("aria-selected", "true");
+    }
+
+    [Fact]
+    public async Task El_selector_descarta_el_prefijo_pendiente_incluso_con_un_modificador()
+    {
+        async Task InterrumpirPrefijoAsync(string destino)
+        {
+            await _page.Keyboard.PressAsync("g");
+            await _page.Locator("#combo").FocusAsync();
+            await _page.Keyboard.PressAsync("Control");
+            await _page.Locator(destino).FocusAsync();
+        }
+
+        // «c» solo tiene destino global. La lista podría consumir «e» antes de que llegue al módulo global.
+        await InterrumpirPrefijoAsync("#inicio");
+        await _page.Keyboard.PressAsync("c");
+        Assert.Empty(await LlamadasAsync());
+
+        await InterrumpirPrefijoAsync("#inicio");
+        await _page.Keyboard.PressAsync("e");
+        Assert.Equal(["RecibirAtajo:e"], await LlamadasAsync());
+
+        // Sin una lista activa, la «e» vuelve a editar la fila de la ficha.
+        await _page.EvaluateAsync("suscripciones[0].dispose()");
+        await InterrumpirPrefijoAsync("#filaFicha");
+        await _page.Keyboard.PressAsync("e");
+        await Assertions.Expect(_page.Locator("#editar")).ToHaveAttributeAsync("data-activado", "si");
     }
 
     [Fact]
@@ -226,8 +287,10 @@ public class AtajosSuperficiesTests(NavegadorSinAplicacionFixture navegador) : I
         Assert.Equal(["RecibirAtajo:j"], await LlamadasAsync());
     }
 
-    [Fact]
-    public async Task Una_respuesta_de_lista_tardia_no_roba_el_foco_del_dialogo()
+    [Theory]
+    [InlineData("#cerrar")]
+    [InlineData("#combo")]
+    public async Task Una_respuesta_de_lista_tardia_no_roba_el_foco_del_dialogo_ni_del_selector(string selector)
     {
         await _page.EvaluateAsync("""
             async () => {
@@ -239,9 +302,10 @@ public class AtajosSuperficiesTests(NavegadorSinAplicacionFixture navegador) : I
             """);
         await _page.Keyboard.PressAsync("j");
         await _page.WaitForFunctionAsync("typeof window.resolverLista === 'function'");
-        await AbrirDialogoAsync("dialog");
+        if (selector == "#cerrar") await AbrirDialogoAsync("dialog");
+        else await _page.Locator(selector).FocusAsync();
         await _page.EvaluateAsync("async () => { resolverLista(); await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }");
-        await Assertions.Expect(_page.Locator("#cerrar")).ToBeFocusedAsync();
+        await Assertions.Expect(_page.Locator(selector)).ToBeFocusedAsync();
     }
 
     private Task AbrirDialogoAsync(string tipo) => _page.EvaluateAsync("""

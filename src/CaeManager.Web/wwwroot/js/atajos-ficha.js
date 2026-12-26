@@ -192,6 +192,11 @@ export function registrarAtajosFicha() {
     let ultimaGSuelta = 0;
 
     const manejador = (evento) => {
+        const activo = document.activeElement;
+        if (activo?.matches('[role="combobox"]')) {
+            ultimaGSuelta = 0;
+            return;
+        }
         if (evento.ctrlKey || evento.metaKey || evento.altKey) return;
 
         const trasPrefijoGlobal = Date.now() - ultimaGSuelta < VENTANA_PREFIJO_GLOBAL_MS;
@@ -203,7 +208,6 @@ export function registrarAtajosFicha() {
         if (evento.defaultPrevented || evento.isComposing) return;
         if (hayDialogoModalAbierto()) return;
 
-        const activo = document.activeElement;
         if (enCampoEditable(activo)) return;
 
         if (esPrefijoGlobal) {

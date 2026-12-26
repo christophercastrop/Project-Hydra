@@ -58,7 +58,8 @@ export function enfocarFilaActiva(intentosRestantes = 10, alEnfocar = null) {
     if (hayDialogoModalAbierto() || hayPanelDeDialogoAbierto()) return;
     // Nunca roba el foco a un campo donde se está escribiendo (devolución tras cerrar la vista rápida).
     const activo = document.activeElement;
-    if (activo && (activo.tagName === 'TEXTAREA' || activo.tagName === 'SELECT' || activo.isContentEditable ||
+    if (activo && (activo.tagName === 'TEXTAREA' || activo.tagName === 'SELECT' ||
+        activo.isContentEditable || activo.matches('[role="combobox"]') ||
         (activo.tagName === 'INPUT' && !TIPOS_INPUT_NO_TEXTO.has(activo.type)))) return;
     const fila = document.querySelector(SELECTOR_FILA_ENFOCADA);
     if (fila) {
@@ -148,6 +149,13 @@ export function registrarAtajosLista(dotNetRef) {
     }
 
     const manejador = async (evento) => {
+        const activo = document.activeElement;
+        // El selector consume también el prefijo pendiente, incluso con un modificador.
+        if (activo?.matches('[role="combobox"]')) {
+            ultimaGSuelta = 0;
+            return;
+        }
+
         // Una tecla con modificador (o el modificador solo: Ctrl, AltGr) no es de nadie y no
         // toca el prefijo: el módulo global tampoco lo limpia ahí, y «g, Ctrl, e» sigue
         // siendo «ir a Empresas».
@@ -163,7 +171,6 @@ export function registrarAtajosLista(dotNetRef) {
         if (evento.defaultPrevented || evento.isComposing) return;
         if (hayDialogoModalAbierto() || hayPanelDeDialogoAbierto()) return;
 
-        const activo = document.activeElement;
         const enCampoEditable = activo && (
             activo.tagName === 'TEXTAREA' || activo.tagName === 'SELECT' || activo.isContentEditable ||
             (activo.tagName === 'INPUT' && !TIPOS_INPUT_NO_TEXTO.has(activo.type))

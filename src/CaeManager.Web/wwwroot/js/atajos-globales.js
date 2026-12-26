@@ -31,7 +31,8 @@ export function registrarAtajosGlobales(dotNetRef) {
         }
         const activo = document.activeElement;
         const enCampoEditable = activo && (
-            activo.tagName === 'INPUT' || activo.tagName === 'TEXTAREA' || activo.tagName === 'SELECT' || activo.isContentEditable
+            activo.tagName === 'INPUT' || activo.tagName === 'TEXTAREA' || activo.tagName === 'SELECT' ||
+            activo.isContentEditable || activo.matches('[role="combobox"]')
         );
         if (enCampoEditable) {
             limpiarPrefijo();
