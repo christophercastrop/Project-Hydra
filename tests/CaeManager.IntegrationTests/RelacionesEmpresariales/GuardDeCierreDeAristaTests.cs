@@ -170,7 +170,8 @@ public class GuardDeCierreDeAristaTests : IAsyncLifetime
                 new CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase(contexto));
 
             var resultado = await handler.Handle(
-                new EditarEmpresaCommand(_contratistaId, "Contratista del Guard S.L.", "B87654323", []),
+                new EditarEmpresaCommand(_contratistaId, "Contratista del Guard S.L.", "B87654323", [],
+                    ClientesEmpresarialesMostrados: [_titularId]),
                 CancellationToken.None);
 
             resultado.EsFallido.Should().BeTrue();

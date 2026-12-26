@@ -32,8 +32,9 @@ namespace CaeManager.Web.Api.Comercial;
 /// por conexión): identifica el tenant afectado buscando por
 /// <c>Tenant.StripeSubscriptionId</c>, que es la única correlación que
 /// Hydra guarda con Stripe — de ahí que <see cref="ITenantsQueryContext"/>
-/// no necesite ningún ámbito de tenant explícito aquí (Tenant no pertenece a
-/// ningún tenant, ver TenantConfiguration). El estado que se aplica no es la copia
+/// no necesite ningún ámbito de tenant explícito para buscarlo (Tenant no pertenece a
+/// ningún tenant, ver TenantConfiguration); el guardado sí corre en el ámbito del
+/// Tenant encontrado, a quien pertenece la fila de auditoría. El estado que se aplica no es la copia
 /// de la Subscription que trae el evento sino el que Stripe reporta al procesarlo
 /// (<see cref="ProcesadorWebhookSuscripcion"/>): Stripe no garantiza el orden de entrega.
 ///

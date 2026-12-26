@@ -194,6 +194,10 @@ internal sealed class ExigenciasDelCentro(
     }
 }
 
+/// <summary>Las evidencias que cuentan y las asignaciones individuales confirmadas y vigentes en los contratos que cuentan.</summary>
+internal sealed record ConfirmadosDeAptitud(
+    IReadOnlyList<IEvidenciaValorable> Evidencias, ILookup<(Guid TenantTec, Guid Contrato), Guid> Asignados);
+
 /// <summary>
 /// La única definición de «un requisito está al día» de Inbound: qué requisitos bloquean en un Centro, resueltos por capas
 /// (B-15a: «Cubre N niveles», «No aplica» y equivalencias), y el valor de cada uno con las evidencias Aceptadas del sujeto. La
@@ -210,25 +214,47 @@ internal sealed class ExigenciasDelCentro(
 internal static class ValoradorRequisitoInbound
 {
     /// <summary>
-    /// Conserva las evidencias de Empresa y solo las de Trabajadores con asignación confirmada y vigente.
+    /// Lo confirmado que necesita la aptitud (<see cref="EvaluadorAptitudInbound.EvaluarDia"/>): las evidencias de Empresa y las de
+    /// Trabajadores con asignación confirmada y vigente, y todas esas asignaciones en los <paramref name="contratos"/> que cuentan,
+    /// tenga o no el Trabajador evidencias en cada uno (decisión del 2026-11-17, P3, punto 4: manda el estado menos favorable de
+    /// todos sus contratos del Centro). Solo se piden las de los Tenant TEC con alguna evidencia de Trabajador en el Centro: sin
+    /// ella nadie tiene identidad acreditada allí y no hay fila que dar.
     /// La lista original conserva los «No apto» del Centro, que también cuentan desde otros contratos.
+    /// La lectura requiere usuario firmado y se hace una vez por Tenant TEC y Centro en el lote.
+    /// </summary>
+    internal static async Task<ConfirmadosDeAptitud> ConfirmadosDeAptitudAsync(
+        IContratosAccesoQueryContext contratosContext, IReadOnlyList<ContratoAcceso> contratos,
+        IReadOnlyList<IEvidenciaValorable> evidencias, Guid? trabajadorId, DateOnly hoy, CancellationToken cancellationToken,
+        ISet<(Guid TenantTec, Guid Trabajador, Guid Contrato)> reemisiones, bool soloSusTrabajadores = false)
+    {
+        var centros = contratos.ToDictionary(c => c.Id, c => c.CentroId);
+        var porCentro = contratos.ToLookup(c => c.CentroId);
+        var deTrabajador = evidencias.Where(e => e.TrabajadorOrigenId is not null).ToList();
+        var universo = deTrabajador
+            .Select(e => (e.TenantOrigenId, Centro: centros[e.ContratoAccesoId], Trabajador: soloSusTrabajadores ? e.TrabajadorOrigenId : null))
+            .Distinct()
+            .SelectMany(s => porCentro[s.Centro].Where(c => c.ParticipacionVigenteDe(s.TenantOrigenId, hoy) is not null)
+                .Select(c => (s.TenantOrigenId, c.Id, s.Trabajador)));
+        var asignaciones = await AsignacionesDelLoteAsync(
+            contratosContext, universo, trabajadorId, id => centros[id], cancellationToken, reemisiones);
+        return new ConfirmadosDeAptitud(
+            evidencias.Where(e => e.TrabajadorOrigenId is not { } trabajador
+                || asignaciones.Contains((e.TenantOrigenId, trabajador, e.ContratoAccesoId, centros[e.ContratoAccesoId]))).ToList(),
+            asignaciones.ToLookup(a => (a.TenantTec, a.Contrato), a => a.Trabajador));
+    }
+
+    /// <summary>
+    /// Conserva las evidencias de Empresa y solo las de Trabajadores con asignación confirmada y vigente.
     /// La lectura requiere usuario firmado y se hace una vez por Tenant TEC en el lote.
     /// </summary>
-    public static Task<IReadOnlyList<IEvidenciaValorable>> FiltrarTrabajadoresConfirmadosAsync(
-        IContratosAccesoQueryContext contratosContext, IReadOnlyList<IEvidenciaValorable> evidencias,
-        Guid centroId, Guid? trabajadorId, CancellationToken cancellationToken,
-        ISet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>? reemisiones = null) =>
-        FiltrarConfirmadosDelLoteAsync(contratosContext, evidencias, trabajadorId, _ => centroId, cancellationToken, reemisiones);
-
     internal static async Task<IReadOnlyList<IEvidenciaValorable>> FiltrarConfirmadosDelLoteAsync(
         IContratosAccesoQueryContext contratosContext, IReadOnlyList<IEvidenciaValorable> evidencias,
-        Guid? trabajadorId, Func<Guid, Guid> centroDelContrato, CancellationToken cancellationToken,
-        ISet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>? reemisiones = null, bool soloSusTrabajadores = false)
+        Guid? trabajadorId, Func<Guid, Guid> centroDelContrato, CancellationToken cancellationToken, bool soloSusTrabajadores = false)
     {
         var universo = evidencias.Where(e => e.TrabajadorOrigenId is not null)
             .Select(e => (e.TenantOrigenId, e.ContratoAccesoId, soloSusTrabajadores ? e.TrabajadorOrigenId : null));
         var asignacionesConfirmadas = await AsignacionesDelLoteAsync(
-            contratosContext, universo, trabajadorId, centroDelContrato, cancellationToken, reemisiones);
+            contratosContext, universo, trabajadorId, centroDelContrato, cancellationToken);
         return evidencias.Where(e => e.TrabajadorOrigenId is not { } trabajador
             || asignacionesConfirmadas.Contains((e.TenantOrigenId, trabajador, e.ContratoAccesoId, centroDelContrato(e.ContratoAccesoId)))).ToList();
     }
