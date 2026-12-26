@@ -1,7 +1,11 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Application.Integraciones;
+using CaeManager.Application.Integraciones.Commands.ActualizarLineaWhatsApp;
 using CaeManager.Application.Integraciones.Commands.FijarResponsableBuzon;
 using CaeManager.Application.Plataforma;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Operaciones;
@@ -16,7 +20,11 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
 using Xunit;
+using Proveedor = CaeManager.IntegrationTests.Integraciones.AdjuntoRecibidoConCaracterNuloTests.Proveedor;
 
 namespace CaeManager.IntegrationTests.Integraciones;
 
@@ -26,7 +34,8 @@ namespace CaeManager.IntegrationTests.Integraciones;
 /// Tenants propietarios con un buzón cada uno; la sesión es del primero. Lo que se mide: el buzón ajeno no se lee ni se
 /// escribe por Id, la cuenta ajena no se puede nombrar, y la regla de elegibilidad da lo mismo con sesión que en la
 /// ingesta, que corre sin usuario y solo con el Tenant del buzón. El control demuestra que, sin filtro global de EF, es
-/// RLS quien oculta y bloquea. La siembra va como propietario de la base, porque no es lo que se mide.
+/// RLS quien oculta y bloquea. La siembra va como propietario de la base, porque no es lo que se mide. Con el mismo montaje
+/// se miden la asignación en la ingesta de WhatsApp y la edición de su línea.
 /// </summary>
 public class FijarResponsableBuzonBajoRlsTests : IAsyncLifetime
 {
@@ -261,6 +270,299 @@ public class FijarResponsableBuzonBajoRlsTests : IAsyncLifetime
         (await LeerResponsableAsync(_buzonSinDiscriminador)).Should().BeNull();
     }
 
+    /// <summary>
+    /// La ingesta de WhatsApp corre como la de correo: sin usuario y solo con el Tenant de la línea. Lee bajo RLS las cuentas y
+    /// las carteras del grupo y asigna a quien puede atender al Cliente empresarial, aunque sea quien más carga tiene. El
+    /// control positivo es ese mismo caso: si RLS no dejara leer las cuentas, tampoco él sería elegible.
+    /// </summary>
+    [Fact]
+    public async Task La_ingesta_de_WhatsApp_sin_usuario_asigna_bajo_RLS_solo_a_quien_puede_atender()
+    {
+        Guid conElegible, sinElegibles;
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            var clienteEmpresarial = await _propietario.ConexionesIntegracion.Where(c => c.Id == _buzonPropio)
+                .Select(c => c.ClienteId).SingleAsync();
+            conElegible = await SembrarLineaAsync("111", clienteEmpresarial, _gestorAjeno, _cuentaDePortal, _gestorSinCartera, _gestorConCartera);
+            sinElegibles = await SembrarLineaAsync("222", clienteEmpresarial, _gestorAjeno, _cuentaDePortal, _gestorSinCartera);
+            _propietario.Conversaciones.Add(Conversacion.CrearWhatsApp("+34600000099", conElegible, null, _gestorConCartera));
+            await _propietario.SaveChangesAsync();
+        }
+
+        (await IngerirPorWhatsAppAsync(conElegible, "111")).Should().Be(_gestorConCartera);
+        (await IngerirPorWhatsAppAsync(sinElegibles, "222")).Should().BeNull("nadie del grupo puede atenderla y el mensaje entra igual");
+    }
+
+    /// <summary>
+    /// La cuenta de un Operador CAE externo no es del Tenant de la línea: sin usuario en el contexto, RLS solo la deja leer por
+    /// su delegación. Con ella vigente y cartera sobre el Tenant entero atiende, también una conversación sin Cliente
+    /// empresarial; desactivada la delegación, no. El Gestor CAE propio sin cartera no atiende ninguna de las dos.
+    /// </summary>
+    [Fact]
+    public async Task La_ingesta_de_WhatsApp_sin_usuario_asigna_bajo_RLS_a_un_Gestor_CAE_de_un_Operador_CAE_externo_con_delegacion_vigente()
+    {
+        var (externo, delegacion) = await SembrarGestorDeOperadorExternoAsync();
+        Guid conCliente, sinCliente, trasDesactivarla;
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            var clienteEmpresarial = await _propietario.ConexionesIntegracion.Where(c => c.Id == _buzonPropio)
+                .Select(c => c.ClienteId).SingleAsync();
+            conCliente = await SembrarLineaAsync("444", clienteEmpresarial, _gestorSinCartera, externo);
+            sinCliente = await SembrarLineaAsync("555", null, _gestorSinCartera, externo);
+            trasDesactivarla = await SembrarLineaAsync("666", null, _gestorSinCartera, externo);
+        }
+
+        (await IngerirPorWhatsAppAsync(conCliente, "444")).Should().Be(externo);
+        (await IngerirPorWhatsAppAsync(sinCliente, "555")).Should().Be(externo);
+
+        delegacion.Desactivar();
+        await _propietario.SaveChangesAsync();
+        (await IngerirPorWhatsAppAsync(trasDesactivarla, "666")).Should().BeNull();
+    }
+
+    /// <summary>Entre elegir al Gestor CAE y guardar se analiza el mensaje: su Asignación de Cartera se retira justo ahí.</summary>
+    [Fact]
+    public async Task La_ingesta_de_WhatsApp_no_asigna_a_quien_perdio_su_cartera_despues_de_elegirlo()
+    {
+        var conexion = await SembrarLineaDelGestorConCarteraAsync("777");
+
+        var asignada = await IngerirPorWhatsAppAsync(conexion, "777", alAnalizar: async () =>
+            (await _propietario.AsignacionesCartera.IgnoreQueryFilters().Where(c => c.Id == _carteraPropia)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.Estado, EstadoAsignacion.Suspendida))).Should().Be(1, "control"));
+
+        asignada.Should().BeNull("al guardar ya no podía atenderla, y el mensaje entra igual");
+    }
+
+    /// <summary>
+    /// Con la conversación escrita y sin confirmar, quien va a retirar el acceso espera por otra conexión del runtime: por la fila
+    /// de la Asignación de Cartera o por el candado de la cuenta, que es el que toma quien la desactiva o le cambia el rol.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Retirar_el_acceso_espera_a_que_se_confirme_la_conversacion_que_se_asigna(bool porLaCuenta)
+    {
+        var conexion = await SembrarLineaDelGestorConCarteraAsync("888");
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenantSesion);
+        await using var otro = CrearRuntime(new TenantActualPorAmbito(), new CurrentUserServiceFalso());
+        Task? retirada = null;
+
+        var asignada = await IngerirPorWhatsAppAsync(conexion, "888", delante: new AlGuardarLaPrimeraVez(async runtime =>
+        {
+            retirada = RetirarAsync(otro, porLaCuenta);
+            await EsperarBloqueadoPorAsync(runtime, retirada);
+        }));
+
+        asignada.Should().Be(_gestorConCartera);
+        retirada.Should().NotBeNull("control: la conversación se guardó por la transacción que retiene");
+        await retirada!.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    private async Task<Guid> SembrarLineaDelGestorConCarteraAsync(string phoneNumberId)
+    {
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenantSesion);
+        return await SembrarLineaAsync(phoneNumberId, null, _gestorConCartera);
+    }
+
+    private async Task RetirarAsync(CaeManagerDbContext runtime, bool porLaCuenta)
+    {
+        await using var transaccion = await runtime.Database.BeginTransactionAsync();
+        if (porLaCuenta)
+            await new BloqueoCarteraUsuario(runtime).BloquearExclusivoAsync(_gestorConCartera);
+        else
+            (await runtime.AsignacionesCartera.Where(c => c.Id == _carteraPropia)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.Estado, EstadoAsignacion.Suspendida))).Should().Be(1, "control: el runtime ve la fila");
+        await transaccion.CommitAsync();
+    }
+
+    private async Task EsperarBloqueadoPorAsync(CaeManagerDbContext quienRetiene, Task quienEspera)
+    {
+        var retiene = ((NpgsqlConnection)quienRetiene.Database.GetDbConnection()).ProcessID;
+        await using var observador = new NpgsqlConnection(_cadenaConexion);
+        await observador.OpenAsync();
+        for (var limite = DateTime.UtcNow.AddSeconds(30); DateTime.UtcNow < limite && !quienEspera.IsCompleted; await Task.Delay(25))
+        {
+            await using var consulta = new NpgsqlCommand(
+                "SELECT count(*)::int FROM pg_stat_activity WHERE @retiene = ANY(pg_blocking_pids(pid))", observador);
+            consulta.Parameters.AddWithValue("retiene", retiene);
+            if ((int)(await consulta.ExecuteScalarAsync())! > 0) return;
+        }
+
+        if (quienEspera.IsFaulted) await quienEspera;
+        throw new Xunit.Sdk.XunitException("La retirada no esperó a la transacción que asigna la conversación.");
+    }
+
+    /// <summary>Solo el primer guardado: es el de la conversación; el del evento va después y ya no retiene nada.</summary>
+    private sealed class AlGuardarLaPrimeraVez(Func<CaeManagerDbContext, Task> accion) : SaveChangesInterceptor
+    {
+        private bool _hecho;
+
+        public override async ValueTask<int> SavedChangesAsync(
+            SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
+        {
+            if (!_hecho)
+            {
+                _hecho = true;
+                await accion((CaeManagerDbContext)eventData.Context!);
+            }
+            return result;
+        }
+    }
+
+    private sealed class AnalisisQue(Func<Task>? accion) : IAlertaCriticaService
+    {
+        public Task ProcesarAsync(Mensaje mensaje, CancellationToken cancellationToken) => accion?.Invoke() ?? Task.CompletedTask;
+    }
+
+    private async Task<(Guid Gestor, DelegacionTenant Delegacion)> SembrarGestorDeOperadorExternoAsync()
+    {
+        var operador = new Tenant("Operador CAE externo de prueba");
+        _propietario.Tenants.Add(operador);
+        await _propietario.SaveChangesAsync();
+
+        var gestor = Guid.NewGuid();
+        var rol = await _propietario.Roles.AsNoTracking().Where(r => r.Name == Roles.GestorCae).Select(r => r.Id).SingleAsync();
+        _propietario.Users.Add(new ApplicationUser
+        {
+            Id = gestor,
+            TenantId = operador.Id,
+            UserName = $"{gestor:N}@caemanager.local",
+            NormalizedUserName = $"{gestor:N}@CAEMANAGER.LOCAL",
+            Email = $"{gestor:N}@caemanager.local",
+            NormalizedEmail = $"{gestor:N}@CAEMANAGER.LOCAL",
+            NombreCompleto = "Gestor CAE del Operador CAE externo",
+            EmailConfirmed = true,
+            SecurityStamp = Guid.NewGuid().ToString(),
+            ConcurrencyStamp = Guid.NewGuid().ToString(),
+        });
+        _propietario.UserRoles.Add(new IdentityUserRole<Guid> { UserId = gestor, RoleId = rol });
+        var delegacion = new DelegacionTenant(operador.Id, _tenantSesion);
+        _propietario.DelegacionesTenant.Add(delegacion);
+        _propietario.AsignacionesOperadorDelegadoConRevocadas.Add(new AsignacionOperadorDelegado(delegacion.Id, gestor, Roles.GestorCae));
+        await _propietario.SaveChangesAsync();
+
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenantSesion);
+        var ahora = DateTime.UtcNow;
+        var operacion = AsignacionOperacion.Externa(
+            _tenantSesion, operador.Id, ServicioCae.Outbound, AmbitoAsignacion.Universal, ahora, null, ahora);
+        OperacionExternaAmparada.Agregar(_propietario, operacion, delegacion);
+        _propietario.AsignacionesCartera.Add(AsignacionCartera.Externa(
+            operacion, gestor, Roles.GestorCae, AmbitoAsignacion.Universal, ahora, null, ahora));
+        await _propietario.SaveChangesAsync();
+        return (gestor, delegacion);
+    }
+
+    /// <summary>
+    /// Los datos que cambian son de la línea, que no lleva versión; la que se compara y se renueva es la de su conexión. Cada
+    /// edición conserva a quien ya estaba y añade a alguien distinto: ninguna toca una fila de la otra, así que solo pueden
+    /// chocar por esa versión.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_segunda_edicion_de_una_linea_de_WhatsApp_con_la_version_antigua_no_se_guarda(bool aLaVez)
+    {
+        Guid conexionId;
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+            conexionId = await SembrarLineaAsync("333", null, _gestorSinCartera);
+        var versionDePartida = await _propietario.ConexionesIntegracion.IgnoreQueryFilters().AsNoTracking()
+            .Where(c => c.Id == conexionId).Select(c => c.Version).SingleAsync();
+
+        async Task PrimeraAsync()
+        {
+            await using var otro = CrearRuntime(_tenantDeLaPeticion, ActorAdministrador());
+            (await EditarLineaAsync(otro, conexionId, versionDePartida, _gestorConCartera)).EsExitoso.Should().BeTrue();
+        }
+
+        if (aLaVez)
+        {
+            await using var runtime = CrearRuntime(_tenantDeLaPeticion, ActorAdministrador(), new AntesDeGuardar(PrimeraAsync));
+            await FluentActions.Awaiting(() => EditarLineaAsync(runtime, conexionId, versionDePartida, _administrador))
+                .Should().ThrowAsync<DbUpdateConcurrencyException>("ConcurrenciaBehavior la traduce al mismo conflicto");
+        }
+        else
+        {
+            await PrimeraAsync();
+            await using var runtime = CrearRuntime(_tenantDeLaPeticion, ActorAdministrador());
+            (await EditarLineaAsync(runtime, conexionId, versionDePartida, _administrador))
+                .Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        }
+
+        (await _propietario.LineasWhatsApp.IgnoreQueryFilters().AsNoTracking().Where(l => l.ConexionIntegracionId == conexionId)
+                .SelectMany(l => l.MiembrosPool).Select(m => m.UsuarioId).ToListAsync())
+            .Should().BeEquivalentTo([_gestorSinCartera, _gestorConCartera]);
+    }
+
+    /// <summary>Conserva a quien sembró la prueba y añade a <paramref name="nuevo"/>.</summary>
+    private async Task<Result> EditarLineaAsync(CaeManagerDbContext runtime, Guid conexionId, Guid version, Guid nuevo)
+    {
+        var lineaId = await runtime.LineasWhatsApp.AsNoTracking()
+            .Where(l => l.ConexionIntegracionId == conexionId).Select(l => l.Id).SingleAsync();
+        var directorio = Proveedor.De<IDirectorioUsuariosService>(new()
+        {
+            [nameof(IDirectorioUsuariosService.EsVisibleEnTenantActualAsync)] = Task.FromResult(true),
+        });
+        return await new ActualizarLineaWhatsAppCommandHandler(
+                new LineaWhatsAppRepository(runtime), new ConexionIntegracionRepository(runtime), directorio, ActorAdministrador(), runtime)
+            .Handle(
+                new ActualizarLineaWhatsAppCommand(
+                    lineaId, version, null, ModoAsignacionLinea.PoolInbound, null, [_gestorSinCartera, nuevo], null),
+                CancellationToken.None);
+    }
+
+    private async Task<Guid> SembrarLineaAsync(string phoneNumberId, Guid? clienteEmpresarial, params Guid[] grupo)
+    {
+        var numero = $"+34600000{phoneNumberId}";
+        var conexion = new ConexionIntegracion(numero, $"Línea {phoneNumberId}", clienteEmpresarial, ProveedorIntegracion.WhatsApp);
+        var linea = new LineaWhatsApp(conexion.Id, phoneNumberId, "waba-1", numero, "token", ModoAsignacionLinea.PoolInbound);
+        linea.ReemplazarMiembrosPool(grupo);
+        _propietario.AddRange(conexion, linea);
+        await _propietario.SaveChangesAsync();
+        return conexion.Id;
+    }
+
+    /// <summary>A quién quedó asignada la conversación que abre un mensaje nuevo por esa línea.</summary>
+    private async Task<Guid?> IngerirPorWhatsAppAsync(
+        Guid conexionId, string phoneNumberId, Func<Task>? alAnalizar = null, params IInterceptor[] delante)
+    {
+        const string telefono = "+34600000001";
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenantSesion);
+        var tenant = new TenantActualPorAmbito();
+        await using var runtime = CrearRuntime(tenant, new CurrentUserServiceFalso(), delante);
+        var meta = Proveedor.De<IWhatsAppCloudApiClient>(new()
+        {
+            [nameof(IWhatsAppCloudApiClient.ExtraerNotificacion)] = new NotificacionWhatsAppDto(phoneNumberId,
+                [new($"wamid.{phoneNumberId}", telefono, "Contacto", "text", "Hola", null, null, null, DateTime.UtcNow)], []),
+        });
+        var evento = new EventoWebhook(conexionId, "{}");
+
+        var servicio = new IngestaWebhookWhatsAppService(
+            new ConexionIntegracionRepository(runtime), new LineaWhatsAppRepository(runtime), new ConversacionRepository(runtime),
+            new ContactoWhatsAppRepository(runtime), new EmpresaRepository(runtime), meta, Proveedor.De<IFileStorageService>(), runtime,
+            new AnalisisQue(alAnalizar),
+            NullLogger<IngestaWebhookWhatsAppService>.Instance,
+            Proveedor.De<IIntencionConversacionService>(new() { ["ProcesarAsync"] = Task.CompletedTask }),
+            runtime, new EventoWebhookRepository(runtime), Elegibilidad(runtime, tenant), Retenida(runtime, tenant), new TransaccionDeComando(runtime));
+        await servicio.ProcesarAsync(evento, CancellationToken.None);
+        evento.Estado.Should().Be(EstadoEventoWebhook.Completado);
+        await runtime.SaveChangesAsync();
+
+        return (await _propietario.Conversaciones.IgnoreQueryFilters().AsNoTracking()
+                .SingleAsync(c => c.ConexionIntegracionId == conexionId && c.TelefonoContacto == telefono && c.Mensajes.Any()))
+            .EjecutivoAsignadoId;
+    }
+
+    /// <summary>Otra operación que confirma cuando esta ya comparó la versión y todavía no ha escrito.</summary>
+    private sealed class AntesDeGuardar(Func<Task> otraOperacion) : SaveChangesInterceptor
+    {
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            await otraOperacion();
+            return result;
+        }
+    }
+
     private async Task<Guid> SembrarCarteraAsync(Guid tenantId, Guid usuarioId)
     {
         var ahora = DateTime.UtcNow;
@@ -285,20 +587,27 @@ public class FijarResponsableBuzonBajoRlsTests : IAsyncLifetime
             new TransaccionDeComando(runtime), new BloqueoCarteraUsuario(runtime));
     }
 
-    private static ResponsableBuzonElegible Elegibilidad(CaeManagerDbContext runtime, ITenantActual tenant)
+    internal static ResponsableBuzonElegible Elegibilidad(CaeManagerDbContext runtime, ITenantActual tenant)
     {
         var directorio = new DirectorioUsuariosTenant(null!, runtime, tenant, new PuertaAccesoDatos(), runtime, null!);
         return new ResponsableBuzonElegible(directorio, directorio, runtime, runtime, runtime, tenant);
     }
 
+    /// <summary>La misma regla con el bloqueo real, sin sesión: la cuenta es la de quien va a atender.</summary>
+    internal static ElegibilidadRetenida Retenida(CaeManagerDbContext runtime, ITenantActual tenant) => new(
+        new DirectorioUsuariosTenant(null!, runtime, tenant, new PuertaAccesoDatos(), runtime, null!),
+        new BloqueoAccesoEfectivo(runtime, tenant, new CurrentUserServiceFalso(), new SesionPrivilegiadaAusente(), new BloqueoCarteraUsuario(runtime)),
+        Elegibilidad(runtime, tenant));
+
     private Task<Guid?> LeerResponsableAsync(Guid conexionId) =>
         _propietario.ConexionesIntegracion.IgnoreQueryFilters().AsNoTracking()
             .Where(c => c.Id == conexionId).Select(c => c.ResponsableUsuarioId).SingleAsync();
 
-    private CaeManagerDbContext CrearRuntime(ITenantActual tenant, ICurrentUserService usuario)
+    private CaeManagerDbContext CrearRuntime(ITenantActual tenant, ICurrentUserService usuario, params IInterceptor[] delante)
     {
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion))
+            .AddInterceptors(delante)
             .AddInterceptors(
                 new TenantSelladoInterceptor(tenant),
                 new TenantRlsConnectionInterceptor(tenant, new SinClienteActivo(), usuario, BaseDatosPostgresDePruebas.FirmanteContextoRls),

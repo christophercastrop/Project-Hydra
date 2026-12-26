@@ -427,11 +427,34 @@ public class ClosedXmlPlantillaCombinadaServiceTests
         hoja.Cell(fila, 3).Value = "Empresa Sur S.L.";
     }
 
+    [Theory]
+    [InlineData("Sí")]
+    [InlineData("")]
+    public async Task La_columna_critico_requiere_C_o_N(string valor)
+    {
+        using var libro = NuevoLibroBase();
+        EscribirClienteValido(libro, 2, "Empresa A");
+        libro.Worksheets.Worksheet("Clientes").Cell(2, 3).Value = valor;
+        EscribirClienteValido(libro, 3, "Empresa B");
+        libro.Worksheets.Worksheet("Clientes").Cell(3, 2).Value = "P1234567D";
+        libro.Worksheets.Worksheet("Clientes").Cell(3, 3).Value = "c";
+        EscribirClienteValido(libro, 4, "Empresa C");
+        libro.Worksheets.Worksheet("Clientes").Cell(4, 2).Value = "A58818501";
+
+        var plan = await AnalizarAsync(libro);
+
+        plan.Omitidos.Should().ContainSingle().Which.Fila.Should().Be(2);
+        plan.Omitidos.Single().Motivo.Should().Contain("C").And.Contain("N");
+        plan.Clientes.Select(c => (c.Fila, c.EsCritico)).Should().Equal((3, true), (4, false));
+        plan.ClientesOmitidos.Should().Equal(new ClienteOmitidoDto("Empresa A", "B12345674"));
+    }
+
     private static void EscribirClienteValido(XLWorkbook libro, int fila, string razonSocial)
     {
         var hoja = libro.Worksheets.Worksheet("Clientes");
         hoja.Cell(fila, 1).Value = razonSocial;
         hoja.Cell(fila, 2).Value = "B12345674";
+        hoja.Cell(fila, 3).Value = "N";
     }
 
     private static void EscribirEmpresaValida(XLWorkbook libro, int fila, string razonSocial)

@@ -759,6 +759,13 @@ public class ConexionIntegracion : EntidadBase, IAccionAuditoriaPropia
     }
 
     /// <summary>
+    /// Se llama al editar la línea de WhatsApp de esta conexión. El token, el reparto y la respuesta automática están en
+    /// <see cref="LineaWhatsApp"/>, que no lleva versión: la que se compara es la <see cref="EntidadBase.Version"/> de aquí, y
+    /// sin este toque dos personas que partan de la misma guardarían las dos.
+    /// </summary>
+    public void RegistrarEdicionDeLinea() => RenovarVersion();
+
+    /// <summary>
     /// Resultado definitivo (de la verificación de identidad o de la renovación de la suscripción). Disparador (c): la
     /// ingesta descarta desde ahora sus notificaciones, así que se fija <see cref="HuecoPendienteDesdeUtc"/> en el
     /// momento del ConError (<paramref name="ahoraUtc"/>, ahora si no se da), sin adelantar una marca anterior. Aunque la
