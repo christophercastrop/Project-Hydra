@@ -76,6 +76,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 {
     private static readonly byte[] ContenidoOriginal = "%PDF formación PRL de Ana"u8.ToArray();
     private static readonly byte[] ContenidoAptitud = "%PDF certificado de aptitud"u8.ToArray();
+    private static readonly string HuellaOriginal = Convert.ToHexString(SHA256.HashData(ContenidoOriginal)).ToLowerInvariant();
     private static readonly string HuellaAptitud = Convert.ToHexString(SHA256.HashData(ContenidoAptitud)).ToLowerInvariant();
 
     public EvidenciasInboundBajoRuntimeTests(Xunit.Abstractions.ITestOutputHelper salida)
@@ -512,11 +513,11 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         var pendientes = await EnCola();
         pendientes.Should().NotContain(_aptitudMarcada);
         pendientes.Contains(_formacion).Should().Be(posterior);
-        var comando = new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaVista: null);
+        var comando = new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal);
         Guid id;
         await using (var db = Contexto(_lector.Id, _usuarioLector))
         {
-            var certificado = new RegistrarVeredictoInboundCommand(_contrato.Id, _aptitudMarcada, _tipoAptitudX, Vistas(_aptitudMarcada), HuellaVista: null);
+            var certificado = new RegistrarVeredictoInboundCommand(_contrato.Id, _aptitudMarcada, _tipoAptitudX, Vistas(_aptitudMarcada), HuellaAptitud);
             (await RegistroPrevio(db, Alcance()).Handle(certificado, CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.YaRegistrada);
             var previo = await RegistroPrevio(db, Alcance()).Handle(comando, CancellationToken.None);
             if (!posterior)
@@ -871,7 +872,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         var primero = VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, _usuarioLector, reloj.AhoraUtc.AddSeconds(-1));
         otro.VeredictosInbound.Add(primero);
         await otro.SaveChangesAsync();
-        var comando = new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaVista: null);
+        var comando = new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal);
         var siguiente = await RegistroPrevio(otro, Alcance(), reloj: reloj).Handle(comando, CancellationToken.None);
         siguiente.EsExitoso.Should().BeTrue();
         await reloj.AvanzarAsync(plazo);
@@ -2504,8 +2505,43 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         (await AccesosEnElTenantPropietarioAsync()).Should().ContainSingle("solo la apertura de X deja su fila Apertura");
     }
 
+    /// <summary>
+    /// El visor de la pantalla pide la misma ruta que la descarga: deja la misma fila Apertura en el Tenant propietario, una por
+    /// petición y sin nada que la distinga. A quien no tiene acceso le responde lo mismo que la descarga, sin fila y sin
+    /// poderse incrustar.
+    /// </summary>
+    [Fact]
+    public async Task El_visor_de_la_validacion_deja_el_mismo_rastro_que_la_descarga_y_ninguno_sin_acceso()
+    {
+        var descarga = await ServirLaRutaAsync(_lector.Id, _usuarioLector, Usuario(), _contrato.Id);
+        var alVisor = await ServirLaRutaAsync(_lector.Id, _usuarioLector, Usuario(), _contrato.Id, visor: Guid.NewGuid());
+
+        (descarga.Estado, alVisor.Estado).Should().Be((200, 200));
+        alVisor.Cuerpo.Should().Equal(ContenidoOriginal).And.Equal(descarga.Cuerpo);
+        alVisor.Cabeceras["X-Frame-Options"].Should().Be("SAMEORIGIN");
+        descarga.Cabeceras.Should().NotContainKey("X-Frame-Options", "el DENY de la aplicación lo pone el middleware, que aquí no corre: la descarga no lo relaja");
+
+        var accesos = await AccesosEnElTenantPropietarioAsync();
+        accesos.Should().HaveCount(2, "una por petición");
+        accesos.Select(Rastro).Distinct().Should().ContainSingle("el visor y la descarga no se distinguen")
+            .Which.Should().Be((_contratista.Id, TipoAccesoLecturaInbound.Apertura, (Guid?)_formacion, _lector.Id, _contrato.Id,
+                (Guid?)_consentimiento, (Guid?)null, _usuarioLector, (Guid?)null));
+
+        var usuarioDeZ = new CurrentUserServiceFalso(_usuarioOtro, Roles.GestorCae, tenantOrigenId: _otro.Id);
+        var ajena = await ServirLaRutaAsync(_otro.Id, _usuarioOtro, usuarioDeZ, _contrato.Id, visor: Guid.NewGuid());
+        var descargaAjena = await ServirLaRutaAsync(_otro.Id, _usuarioOtro, usuarioDeZ, _contrato.Id);
+        ajena.Estado.Should().Be(404).And.Be(descargaAjena.Estado);
+        ajena.Cuerpo.Should().BeEmpty();
+        ajena.Cabeceras.Should().Equal(descargaAjena.Cabeceras, "ni las cabeceras ni la incrustación cambian en una negativa");
+        (await AccesosEnElTenantPropietarioAsync()).Should().HaveCount(2, "una negativa no deja traza");
+    }
+
+    private static (Guid, TipoAccesoLecturaInbound, Guid?, Guid, Guid, Guid?, Guid?, Guid, Guid?) Rastro(AccesoLecturaInbound acceso) =>
+        (acceso.TenantId, acceso.Tipo, acceso.DocumentoId, acceso.TenantLectorId, acceso.ContratoAccesoId,
+            acceso.ConsentimientoId, acceso.AutorizacionId, acceso.UsuarioId, acceso.TenantOrigenLectorId);
+
     private async Task<(int Estado, byte[] Cuerpo, Dictionary<string, string> Cabeceras)> ServirLaRutaAsync(
-        Guid tenantLector, Guid usuarioId, CurrentUserServiceFalso usuario, Guid contratoAccesoId)
+        Guid tenantLector, Guid usuarioId, CurrentUserServiceFalso usuario, Guid contratoAccesoId, Guid? visor = null)
     {
         await using var contexto = Contexto(tenantLector, usuarioId);
         var mediador = new DespachoALaQuery(consulta => ArchivoParaValidar(contexto, Alcance(), usuario).Handle(consulta, CancellationToken.None));
@@ -2519,7 +2555,7 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             contratoAccesoId, _formacion, http, mediador,
             Options.Create(new CaeManager.Web.Features.Inbound.Validacion.OpcionesValidacionInbound { Habilitado = true }),
             NullLoggerFactory.Instance, new CaeManager.Web.Features.Inbound.Validacion.AperturasValidacionInbound(), usuario,
-            CancellationToken.None);
+            CancellationToken.None, apertura: null, visor: visor);
         await resultado.ExecuteAsync(http);
 
         return (http.Response.StatusCode, ((MemoryStream)http.Response.Body).ToArray(),

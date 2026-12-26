@@ -9,8 +9,8 @@ namespace CaeManager.Architecture.Tests;
 internal sealed record PatronFragil(string Simbolo, int Linea);
 
 /// <summary>
-/// Detector de los dos patrones de E2E que más veces expulsaron una PR de la cola de fusión (semana del 2026-10-11:
-/// 21 de 30 expulsiones fueron E2E), sobre <b>árboles de sintaxis</b> como <see cref="AnalisisDeSuiteE2E"/>: un
+/// Detector de patrones frágiles de E2E: los dos que más veces expulsaron una PR de la cola de fusión (semana del 2026-10-11:
+/// 21 de 30 expulsiones fueron E2E) y la espera de URL que pierde la navegación. Trabaja sobre <b>árboles de sintaxis</b> como <see cref="AnalisisDeSuiteE2E"/>: un
 /// comentario o una cadena que los nombren no cuentan.
 ///
 /// <list type="bullet">
@@ -29,6 +29,11 @@ internal sealed record PatronFragil(string Simbolo, int Linea);
 /// <c>CatalogoMenuLateral</c>) en un método que no llama a <c>AbrirGrupoDelMenuAsync</c> ni a <c>AbrirGrupoYClickAsync</c>.
 /// Sus enlaces existen en el DOM pero no son visibles y Playwright espera 30 s a un elemento oculto (#1413).
 /// </description></item>
+/// <item><description>
+/// <see cref="EsperaDeUrlConCarrera"/>: cualquier llamada a <c>WaitForURLAsync</c>. Mira la URL y se suscribe después; si
+/// la navegación llega entre los dos pasos, agota el plazo con el navegador ya en su destino. La sustituye
+/// <c>Ayudas.EsperarUrlAsync</c> o la aserción <c>ToHaveURLAsync</c>.
+/// </description></item>
 /// </list>
 ///
 /// <para>
@@ -45,6 +50,7 @@ internal static class AnalisisDePatronesFragilesE2E
 {
     public const string FocoSoloPorClase = "FocoSoloPorClase";
     public const string ClicEnGrupoPlegado = "ClicEnGrupoPlegado";
+    public const string EsperaDeUrlConCarrera = "EsperaDeUrlConCarrera";
 
     private const string ClaseDeFoco = "fila-enfocada";
 
@@ -72,6 +78,11 @@ internal static class AnalisisDePatronesFragilesE2E
             if (EsClicEnGrupoPlegado(sentencia))
                 patrones.Add(new PatronFragil(ClicEnGrupoPlegado, LineaDe(sentencia)));
         }
+
+        // Por llamada y no por sentencia: también cuenta la que va en un miembro con cuerpo de expresión o dentro de un return.
+        patrones.AddRange(raiz.DescendantNodes().OfType<InvocationExpressionSyntax>()
+            .Where(i => NombreDe(i.Expression) == "WaitForURLAsync")
+            .Select(i => new PatronFragil(EsperaDeUrlConCarrera, LineaDe(i))));
 
         return patrones;
     }

@@ -18,5 +18,36 @@ public class ProyectoTecnicoRepository(CaeManagerDbContext dbContext) : IProyect
             pt => pt.ProyectoId == proyectoId && pt.TrabajadorId == trabajadorId && pt.FechaBaja == null,
             cancellationToken);
 
+    // Releídos (ListarActualesAsync): en Blazor Server el contexto vive lo que el circuito, y quien cierra o reabre pudo
+    // tener rastreado al técnico con la baja o el alta de antes de que otra persona lo cambiara.
+    public async Task<IReadOnlyList<ProyectoTecnico>> ObtenerActivosDeProyectoAsync(
+        Guid proyectoId, CancellationToken cancellationToken = default) =>
+        await dbContext.ListarActualesAsync(
+            dbContext.ProyectosTecnicos, pt => pt.ProyectoId == proyectoId && pt.FechaBaja == null, cancellationToken);
+
+    public async Task<IReadOnlyList<BajaPorCierreDeProyecto>> ObtenerDadosDeBajaPorCierreAsync(
+        Guid proyectoId, CancellationToken cancellationToken = default)
+    {
+        var bajas = await dbContext.ListarActualesAsync(
+            dbContext.ProyectosTecnicos,
+            pt => pt.ProyectoId == proyectoId && pt.MotivoBaja == MotivoBajaProyectoTecnico.CierreDelProyecto,
+            cancellationToken);
+
+        var trabajadorIds = bajas.Select(b => b.TrabajadorId).ToList();
+        var puedenVolver = await dbContext.Trabajadores.AsNoTracking()
+            .Where(t => trabajadorIds.Contains(t.Id)
+                && !dbContext.ProyectosTecnicos.Any(pt =>
+                    pt.ProyectoId == proyectoId && pt.TrabajadorId == t.Id && pt.FechaBaja == null))
+            .Select(t => t.Id)
+            .ToListAsync(cancellationToken);
+
+        // Como mucho una fila por Trabajador, la de alta más reciente: el índice único no admite dos activas.
+        return bajas
+            .GroupBy(b => b.TrabajadorId)
+            .SelectMany(filas => filas.OrderByDescending(b => b.FechaAlta).ThenBy(b => b.Id)
+                .Select((b, orden) => new BajaPorCierreDeProyecto(b, orden == 0 && puedenVolver.Contains(b.TrabajadorId))))
+            .ToList();
+    }
+
     public void Agregar(ProyectoTecnico proyectoTecnico) => dbContext.ProyectosTecnicos.Add(proyectoTecnico);
 }

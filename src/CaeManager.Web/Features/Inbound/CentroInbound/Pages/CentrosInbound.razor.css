@@ -1,0 +1,87 @@
+/* El subtítulo va entre la cabecera y la barra de filtros, que no tiene margen superior. */
+p[data-pieza="subtitulo-centros"] {
+    margin-bottom: var(--space-3);
+}
+
+/* El motivo de un Centro es una frase («Todavía no tiene contratos de acceso») que no cabe en una línea de la columna de estado. */
+td.col-estado ::deep .estado-fila-motivo {
+    white-space: normal;
+}
+
+/* Con 860 px de mínimo el estado y el botón de la ficha quedaban fuera de la vista en móvil y junto al panel de
+   Configuración. Mismo ajuste que en «Empresas contratistas»: por el ancho del hueco, cada fila pasa a ser una ficha con el
+   Centro y su botón en la primera línea. */
+.cen-contenedor {
+    container-type: inline-size;
+}
+
+/* lista-design.css (.lista-design.lista-design .tarjeta-listado-contenido > *) fija ese mínimo: se gana con más especificidad. */
+.lista-design.lista-design .tarjeta-listado-contenido > .cen-contenedor {
+    min-width: 0;
+}
+
+@container (max-width: 739px) {
+    .cen-tabla thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+    }
+
+    .cen-tabla tbody {
+        display: block;
+    }
+
+    .cen-tabla tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: var(--space-2) var(--space-3);
+        padding: var(--space-3);
+        border-bottom: 1px solid var(--color-fila-divisor);
+    }
+
+    .cen-tabla tbody tr:last-child {
+        border-bottom: none;
+    }
+
+    .cen-tabla tbody td {
+        grid-column: 1 / -1;
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    .cen-tabla tbody td:first-child {
+        grid-column: 1;
+        grid-row: 1;
+    }
+
+    .cen-tabla tbody td.cen-ficha {
+        grid-column: 2;
+        grid-row: 1;
+        align-self: start;
+    }
+
+    .cen-tabla tbody td.col-estado {
+        width: auto;
+        max-width: none;
+    }
+
+    /* Sin cabecera a la vista, el Cliente y las cifras necesitan su rótulo. */
+    .cen-tabla tbody td[data-rotulo]::before {
+        content: attr(data-rotulo) ": ";
+        color: var(--color-text-muted);
+    }
+
+    /* El resalte va en la ficha entera, no en cada bloque. */
+    .cen-tabla tbody tr:hover {
+        background-color: var(--color-fila-hover);
+    }
+
+    .cen-tabla tbody tr:hover td {
+        background-color: transparent;
+    }
+}

@@ -1,0 +1,203 @@
+@namespace CaeManager.Web.Features.Inbound.Validacion.Components
+@using CaeManager.Web.Features.Inbound.Validacion.Recursos
+@implements IAsyncDisposable
+@inject AperturasValidacionInbound Aperturas
+@inject TimeProvider Reloj
+@inject IJSRuntime JsRuntime
+@inject Microsoft.Extensions.Localization.IStringLocalizer<TextosValidacionInbound> TextosValidacion
+@* El documento original junto a la decisión, en el lector del propio navegador. Una instancia es un documento: quien la pinta
+   le da una clave. La dirección se fija al crearla y no cambia, porque cada petición deja una apertura en el registro de
+   accesos del Tenant propietario. El iframe es hijo único de su marco para que ningún otro cambio lo vuelva a insertar. *@
+
+<div @ref="_raiz" class="vdv" role="group" aria-label="@TipoDocumento" tabindex="-1">
+    @if (_estado == Estado.SinAbrir)
+    {
+        <div class="vdv-aviso">
+            <p>@TextosValidacion["VisorCertificadoSinAbrir"]</p>
+            <Boton Variante="VarianteBoton.Secundario" OnClick="VerCertificadoAsync">@TextosValidacion["VisorVerCertificado"]</Boton>
+        </div>
+    }
+    else if (_estado == Estado.Fallo)
+    {
+        <div class="vdv-aviso">
+            <p role="alert">@TextosValidacion["SinPaginasConDescarga"]</p>
+        </div>
+    }
+    else
+    {
+        <div class="vdv-hueco">
+            <div class="vdv-marco">
+                @if (_estado is Estado.Cargando or Estado.Visible)
+                {
+                    <iframe @ref="_iframe" class="vdv-iframe" src="@_direccion" title="@TipoDocumento" @onload="AlTerminarCargaAsync"></iframe>
+                }
+            </div>
+            @if (_estado != Estado.Visible)
+            {
+                <p class="vdv-cargando" role="status">@TextosValidacion["VisorCargando"]</p>
+            }
+        </div>
+        <button type="button" class="vdv-volver" @onclick="OnVolverADecision">@TextosValidacion["VisorVolver"]</button>
+    }
+</div>
+
+@code {
+    /// <summary>La dirección de descarga de la pantalla, con su apertura: el visor pide la misma.</summary>
+    [Parameter, EditorRequired] public string Url { get; set; } = string.Empty;
+
+    /// <summary>El nombre accesible del visor: el tipo de documento, sin el nombre ni el identificador del titular.</summary>
+    [Parameter, EditorRequired] public string TipoDocumento { get; set; } = string.Empty;
+
+    /// <summary>Un certificado de aptitud solo se pide cuando el Gestor CAE pulsa «Ver certificado».</summary>
+    [Parameter] public bool EsCertificado { get; set; }
+
+    /// <summary>
+    /// Se llegó pasando de un documento a otro, y puede que se siga de largo: se espera <see cref="EsperaAlPasar"/> antes de
+    /// pedirlo, para no leer ni registrar como abierto un documento que no se llega a ver.
+    /// </summary>
+    [Parameter] public bool AlPasar { get; set; }
+
+    [Parameter] public EventCallback OnVolverADecision { get; set; }
+
+    /// <summary>La huella del archivo que el servidor ha empezado a entregar a este visor: lo que enseña.</summary>
+    [Parameter] public EventCallback<string> OnEntregado { get; set; }
+
+    private enum Estado { SinAbrir, Preparando, Cargando, Visible, Fallo }
+
+    /// <summary>Lo que se espera a que el servidor empiece a entregar antes de decir que no se ha podido.</summary>
+    public static readonly TimeSpan PlazoDeCarga = TimeSpan.FromSeconds(30);
+
+    /// <summary>Lo que se espera, al pasar de un documento a otro, antes de pedir el archivo.</summary>
+    public static readonly TimeSpan EsperaAlPasar = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>
+    /// Sin el panel de miniaturas y ajustado al ancho del hueco. Es solo para el lector del navegador, que no lo manda al servidor;
+    /// el lector que no lo entienda abre el PDF a su manera.
+    /// </summary>
+    private const string AlAbrirElPdf = "#navpanes=0&view=FitH";
+
+    private readonly Guid _visor = Guid.NewGuid();
+    private ITimer? _espera;
+    private ITimer? _plazo;
+    private Estado _estado;
+    private string _direccion = string.Empty;
+    private IDisposable? _avisos;
+    private IJSObjectReference? _modulo;
+    private ElementReference _raiz;
+    private ElementReference _iframe;
+    private bool _desechado;
+
+    protected override void OnInitialized()
+    {
+        _direccion = ArchivoValidacionInboundEndpoints.ParaVisor(Url, _visor) + AlAbrirElPdf;
+        _avisos = Aperturas.AlEntregarAlVisor(_visor, (entrega, huella) => _ = InvokeAsync(() => RecibirAsync(entrega, huella)));
+        _estado = EsCertificado ? Estado.SinAbrir : Estado.Preparando;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || _estado != Estado.Preparando) return;
+        if (AlPasar) _espera = Reloj.CreateTimer(_ => _ = InvokeAsync(AbrirAsync), null, EsperaAlPasar, Timeout.InfiniteTimeSpan);
+        else await AbrirAsync();
+    }
+
+    private async Task VerCertificadoAsync()
+    {
+        if (_estado != Estado.SinAbrir) return;
+        _estado = Estado.Preparando;
+        // El botón pulsado va a desaparecer. El foco pasa a la raíz, que sigue ahí se vea o no el certificado.
+        try
+        {
+            await _raiz.FocusAsync();
+        }
+        catch (Exception error) when (error is JSException or JSDisconnectedException or TaskCanceledException)
+        {
+            // Mover el foco no condiciona ver el certificado.
+        }
+        await AbrirAsync();
+    }
+
+    private async Task AbrirAsync()
+    {
+        if (_desechado) return;
+        // Sin lector de PDF, el navegador descargaría el archivo por su cuenta: no se le pide.
+        var sinLector = await SinLectorDePdfAsync();
+        if (_desechado)
+        {
+            await DesecharModuloAsync();
+            return;
+        }
+        _estado = sinLector ? Estado.Fallo : Estado.Cargando;
+        // Un temporizador, y no una espera: al desecharlo no deja nada pendiente en la cola de la pantalla.
+        if (!sinLector) _plazo = Reloj.CreateTimer(_ => _ = InvokeAsync(AlVencerPlazo), null, PlazoDeCarga, Timeout.InfiniteTimeSpan);
+        StateHasChanged();
+    }
+
+    private async Task<bool> SinLectorDePdfAsync()
+    {
+        try
+        {
+            _modulo = await JsRuntime.InvokeAsync<IJSObjectReference>("import", "./js/visor-validacion-inbound.js");
+            return await _modulo.InvokeAsync<bool>("sinLectorDePdf");
+        }
+        catch (Exception error) when (error is JSException or JSDisconnectedException or TaskCanceledException)
+        {
+            // Si no se puede saber, se intenta: la entrega y el plazo dicen si ha ido bien.
+            return false;
+        }
+    }
+
+    private async Task RecibirAsync(EntregaAlVisor entrega, string? huella)
+    {
+        if (_desechado || _estado is not (Estado.Cargando or Estado.Visible)) return;
+        _estado = entrega == EntregaAlVisor.Empezada ? Estado.Visible : Estado.Fallo;
+        StateHasChanged();
+        if (_estado == Estado.Visible && huella is not null) await OnEntregado.InvokeAsync(huella);
+    }
+
+    /// <summary>
+    /// El load salta igual con el documento que con una negativa. Si salta sin que el servidor haya empezado a entregar, lo que
+    /// hay en el marco no es el documento.
+    /// </summary>
+    private async Task AlTerminarCargaAsync()
+    {
+        if (_estado == Estado.Cargando) _estado = Estado.Fallo;
+        if (_estado != Estado.Visible || _modulo is null) return;
+        try
+        {
+            await _modulo.InvokeVoidAsync("ajustarImagen", _iframe);
+        }
+        catch (Exception error) when (error is JSException or JSDisconnectedException or TaskCanceledException)
+        {
+            // La imagen se ve igual, a su tamaño y con desplazamiento.
+        }
+    }
+
+    private void AlVencerPlazo()
+    {
+        if (_desechado || _estado != Estado.Cargando) return;
+        _estado = Estado.Fallo;
+        StateHasChanged();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _desechado = true;
+        _avisos?.Dispose();
+        _espera?.Dispose();
+        _plazo?.Dispose();
+        await DesecharModuloAsync();
+    }
+
+    private async Task DesecharModuloAsync()
+    {
+        try
+        {
+            if (_modulo is not null) await _modulo.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+            // El circuito puede estar ya desconectado al navegar: no es un error real.
+        }
+    }
+}
