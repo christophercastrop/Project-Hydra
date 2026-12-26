@@ -1158,7 +1158,7 @@ public partial class ValidacionInboundTests : BunitContext
         _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA));
         _servicio.Pendiente = new TaskCompletionSource<RespuestaValidacion<VeredictoRegistrado>>();
         var cut = RenderDetalle(IdA);
-        var envio = Pulsar(cut, "Validar");
+        var envio = Pulsar(cut, "Validar documento");
         await cut.WaitForAssertionAsync(() => _servicio.Llamadas.Should().Contain("validar False"));
 
         _reloj.Avanzar(TimeSpan.FromMilliseconds(tardanzaMs));
