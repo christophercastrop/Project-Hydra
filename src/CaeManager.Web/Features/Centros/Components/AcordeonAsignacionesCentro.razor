@@ -238,7 +238,7 @@ else
     {
         @if (MostrarEnlacesCentro360)
         {
-            <EstadoVacio Titulo="@(FaltanBloqueos ? Textos["DocumentacionCompletaCentro"].Value : "Todos al día")" Descripcion="@($"Los {_trabajadores.Count} trabajadores de este centro tienen su documentación completa.")">
+            <EstadoVacio Titulo="@(BloqueosSinComprobar ? Textos["DocumentacionCompletaCentro"].Value : "Todos al día")" Descripcion="@($"Los {_trabajadores.Count} trabajadores de este centro tienen su documentación completa.")">
                 <Accion>
                     <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="VerCentroCompleto">
                         Ver los @_trabajadores.Count en Centro 360
@@ -248,7 +248,7 @@ else
         }
         else
         {
-            <EstadoVacio Titulo="@(FaltanBloqueos ? Textos["DocumentacionCompletaCentro"].Value : "Todos al día")" Descripcion="@($"Los {_trabajadores.Count} trabajadores de este centro tienen su documentación completa.")" />
+            <EstadoVacio Titulo="@(BloqueosSinComprobar ? Textos["DocumentacionCompletaCentro"].Value : "Todos al día")" Descripcion="@($"Los {_trabajadores.Count} trabajadores de este centro tienen su documentación completa.")" />
         }
     }
     else
@@ -624,7 +624,14 @@ else
         @if (TrabajadoresOcultosAlDia > 0)
         {
             <div class="nota-trabajadores-ocultos">
-                <span>@TrabajadoresOcultosAlDia @(TrabajadoresOcultosAlDia == 1 ? "trabajador al día no se muestra aquí" : "trabajadores al día no se muestran aquí")</span>
+                @if (BloqueosSinComprobar)
+                {
+                    <span>@Textos[TrabajadoresOcultosAlDia == 1 ? "OcultoSinComprobarBloqueo" : "OcultosSinComprobarBloqueos", TrabajadoresOcultosAlDia]</span>
+                }
+                else
+                {
+                    <span>@TrabajadoresOcultosAlDia @(TrabajadoresOcultosAlDia == 1 ? "trabajador al día no se muestra aquí" : "trabajadores al día no se muestran aquí")</span>
+                }
                 @if (MostrarEnlacesCentro360)
                 {
                     <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" class="accion-fila-enlace" OnClick="VerCentroCompleto">

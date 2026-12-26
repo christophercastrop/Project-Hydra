@@ -310,6 +310,17 @@ public partial class Centro360Gen2Tests : BunitContext
             .Add(a => a.SeleccionMultiple, seleccionMultiple)
             .Add(a => a.MostrarTotales, true));
 
+    /// <summary>El acordeón como lo monta la fila desplegada de la lista de Centros.</summary>
+    private IRenderedComponent<AcordeonAsignacionesCentro> RenderizarFilaDeLaLista(Guid centroId) =>
+        Render<AcordeonAsignacionesCentro>(p => p
+            .Add(a => a.CentroId, centroId)
+            .Add(a => a.CentroNombre, "Centro Norte")
+            .Add(a => a.EmpresaId, Guid.NewGuid())
+            .Add(a => a.EmpresaNombre, "Ibertec GmbH")
+            .Add(a => a.SoloIncidencias, true)
+            .Add(a => a.ModoListado, true)
+            .Add(a => a.MostrarEnlacesCentro360, false));
+
     private static CentroDetalleDto Detalle(Guid id, string nombre, string cliente = "Refrielectric S.A.", string empresa = "Ibertec GmbH") =>
         new(id, Guid.NewGuid(), cliente, Guid.NewGuid(), empresa, nombre, "CN-01", "Pol. Norte 4", "Marta R.", null, Guid.NewGuid());
 
@@ -1386,14 +1397,7 @@ public partial class Centro360Gen2Tests : BunitContext
         mediador.Asignaciones[id] = [bloqueado, libre];
         mediador.Bloqueos[id] = [new(id, "Centro Norte", bloqueado.TrabajadorId, "Juan Pérez", Guid.NewGuid(), "Certificado de la Empresa")];
 
-        var cut = Render<AcordeonAsignacionesCentro>(p => p
-            .Add(a => a.CentroId, id)
-            .Add(a => a.CentroNombre, "Centro Norte")
-            .Add(a => a.EmpresaId, Guid.NewGuid())
-            .Add(a => a.EmpresaNombre, "Ibertec GmbH")
-            .Add(a => a.SoloIncidencias, true)
-            .Add(a => a.ModoListado, true)
-            .Add(a => a.MostrarEnlacesCentro360, false));
+        var cut = RenderizarFilaDeLaLista(id);
 
         cut.WaitForAssertion(() => cut.Find(".banda-accion").TextContent.Should().Contain(AvisoBloqueosNoLeidos));
         cut.Markup.Should().NotContain("Todos al día").And.Contain("Documentación completa");
@@ -1405,6 +1409,91 @@ public partial class Centro360Gen2Tests : BunitContext
         var fila = cut.FindAll(".lista-trabajadores-acordeon .fila-relacion").Should().ContainSingle().Subject;
         fila.TextContent.Should().Contain("Juan Pérez").And.Contain("Certificado de la Empresa");
         cut.Markup.Should().Contain("1 trabajador al día no se muestra aquí");
+    }
+
+    /// <summary>La nota de los que no se muestran no los llama «al día» ni mientras se leen los bloqueos ni si no se pudieron leer.</summary>
+    [Fact]
+    public async Task La_nota_de_ocultos_no_dice_al_dia_sin_haber_leido_los_bloqueos()
+    {
+        var id = Guid.NewGuid();
+        var bloqueos = new TaskCompletionSource();
+        var mediador = Registrar(new MediatorFalso { FallarBloqueos = true });
+        mediador.Retener = peticion => peticion is ObtenerDocumentacionBloqueantePendienteQuery ? bloqueos.Task : null;
+        mediador.Asignaciones[id] =
+        [
+            Asignado("Juan Pérez", EstadoDocumento.Vigente, Documento("Formación PRL", EstadoDocumento.Vigente, new DateOnly(2027, 4, 17))),
+            Asignado("Marco Vila", EstadoDocumento.Vencido, Documento("Formación PRL", EstadoDocumento.Vencido, new DateOnly(2026, 4, 17)))
+        ];
+        const string sinComprobar = "1 trabajador con la documentación completa no se muestra aquí";
+
+        var cut = RenderizarFilaDeLaLista(id);
+
+        cut.WaitForAssertion(() => cut.Find(".nota-trabajadores-ocultos").TextContent.Should().Contain(sinComprobar));
+        cut.FindAll(".banda-accion").Should().BeEmpty("la lectura no ha fallado, sigue en marcha");
+
+        bloqueos.SetResult();
+        cut.WaitForAssertion(() => cut.Find(".banda-accion").TextContent.Should().Contain(AvisoBloqueosNoLeidos));
+        cut.Find(".nota-trabajadores-ocultos").TextContent.Should().Contain(sinComprobar);
+
+        mediador.FallarBloqueos = false;
+        await cut.Find(".banda-accion-enlace").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => cut.Find(".nota-trabajadores-ocultos").TextContent.Should().Contain("1 trabajador al día no se muestra aquí"));
+    }
+
+    /// <summary>Pulsar «Reintentar» otra vez mientras se relee no lanza otra lectura.</summary>
+    [Fact]
+    public async Task Reintentar_dos_veces_lee_los_bloqueos_una_sola_vez()
+    {
+        var id = Guid.NewGuid();
+        var mediador = Registrar(new MediatorFalso { FallarBloqueos = true });
+        mediador.Asignaciones[id] = [Asignado("Juan Pérez", EstadoDocumento.Vigente)];
+        var cut = RenderizarFilaDeLaLista(id);
+        cut.WaitForAssertion(() => cut.Find(".banda-accion").Should().NotBeNull());
+
+        var lectura = new TaskCompletionSource();
+        mediador.Retener = peticion => peticion is ObtenerDocumentacionBloqueantePendienteQuery ? lectura.Task : null;
+        mediador.FallarBloqueos = false;
+        var primera = cut.Find(".banda-accion-enlace").ClickAsync(new MouseEventArgs());
+        var segunda = cut.Find(".banda-accion-enlace").ClickAsync(new MouseEventArgs());
+        lectura.SetResult();
+        await Task.WhenAll(primera, segunda);
+
+        cut.WaitForAssertion(() => cut.FindAll(".banda-accion").Should().BeEmpty());
+        mediador.Enviadas.OfType<ObtenerDocumentacionBloqueantePendienteQuery>().Should().HaveCount(2, "la inicial y un solo reintento");
+    }
+
+    /// <summary>Sin Trabajadores no hay a quién bloquear: el aviso sobra.</summary>
+    [Fact]
+    public void Sin_Trabajadores_no_se_avisa_de_los_bloqueos_no_leidos()
+    {
+        var id = Guid.NewGuid();
+        var mediador = Registrar(new MediatorFalso { FallarBloqueos = true });
+
+        var cut = RenderizarFilaDeLaLista(id);
+
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<ObtenerDocumentacionBloqueantePendienteQuery>().Should().ContainSingle());
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Sin trabajadores asignados"));
+        cut.FindAll(".banda-accion").Should().BeEmpty();
+    }
+
+    /// <summary>Filtrar por «Bloquea acceso» sin haber podido leer los bloqueos no responde que no hay nadie.</summary>
+    [Fact]
+    public void El_filtro_de_bloqueados_sin_bloqueos_leidos_no_dice_que_no_haya_ninguno()
+    {
+        var id = Guid.NewGuid();
+        var mediador = Registrar(new MediatorFalso { FallarBloqueos = true });
+        mediador.Asignaciones[id] = [Asignado("Juan Pérez", EstadoDocumento.Vigente)];
+
+        var cut = Render<AcordeonAsignacionesCentro>(p => p
+            .Add(a => a.CentroId, id)
+            .Add(a => a.CentroNombre, "Centro Norte")
+            .Add(a => a.EmpresaId, Guid.NewGuid())
+            .Add(a => a.EmpresaNombre, "Ibertec GmbH")
+            .Add(a => a.MostrarTotales, true)
+            .Add(a => a.FiltroEstado, "Bloqueado"));
+
+        cut.WaitForAssertion(() => cut.Find(".banda-accion").TextContent.Should().Contain(AvisoBloqueosNoLeidos));
+        cut.Markup.Should().Contain("No se puede filtrar por acceso bloqueado").And.NotContain("Ningún trabajador de este centro");
     }
 
     /// <summary>

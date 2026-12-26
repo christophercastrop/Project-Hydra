@@ -220,7 +220,14 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
 
     private bool _errorBloqueosPropios;
 
+    private bool _bloqueosPropiosPorLeer = true;
+
     private bool FaltanBloqueos => Bloqueos is null ? _errorBloqueosPropios : BloqueosNoLeidos;
+
+    /// <summary>
+    /// Hasta leer los bloqueos solo se conocen los documentos: la lista no llama «al día» a nadie, que podría tener el acceso bloqueado.
+    /// </summary>
+    private bool BloqueosSinComprobar => FaltanBloqueos || (Bloqueos is null && _bloqueosPropiosPorLeer);
 
     private bool _reintentandoBloqueos;
 
@@ -464,6 +471,7 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
         _trabajadoresVisitaSinAsignacion = [];
         _bloqueosPropios = [];
         _errorBloqueosPropios = false;
+        _bloqueosPropiosPorLeer = true;
         _vehiculos = [];
         _errorVehiculos = false;
         _verVehiculos = false;
@@ -637,6 +645,7 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
             var bloqueos = await Mediator.Send(new ObtenerDocumentacionBloqueantePendienteQuery(centroId), _cancelacion);
             if (carga != _cargaLista) return;
             _bloqueosPropios = bloqueos;
+            _bloqueosPropiosPorLeer = false;
             _errorBloqueosPropios = false;
             StateHasChanged();
         }
@@ -644,6 +653,7 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
         {
             if (carga != _cargaLista) return;
             _bloqueosPropios = [];
+            _bloqueosPropiosPorLeer = false;
             _errorBloqueosPropios = true;
             StateHasChanged();
         }
@@ -855,6 +865,9 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
     {
         get
         {
+            if (BloqueosSinComprobar && SeleccionEstados.Separar(FiltroEstado).Contains("Bloqueado"))
+                return Textos["SinCoincidenciasBloqueosSinComprobar"];
+
             var porTexto = string.IsNullOrWhiteSpace(TextoBusqueda) ? null : $"«{TextoBusqueda}»";
             var porEstado = OpcionesFranja.FirstOrDefault(o => o.Valores.Any(SeleccionEstados.Separar(FiltroEstado).Contains))?.Texto.ToLowerInvariant();
 
