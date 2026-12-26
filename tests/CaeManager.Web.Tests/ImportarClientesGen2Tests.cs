@@ -769,6 +769,32 @@ public partial class ImportarClientesGen2Tests : BunitContext
         Services.GetRequiredService<ToastService>().Mensajes.Last().Mensaje.Should().Be("Importación completada.");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_plan_ya_importado_no_se_puede_confirmar_otra_vez(bool combinada)
+    {
+        var escenario = new Escenario();
+        escenario.Plan<AnalizarPlantillaClientesQuery>("A", [Fila("Alfa S.L.")]);
+        escenario.PlanCombinado("A", [new ClienteImportadoDto("Empresa A", "B12345674", false, YaExiste: false)]);
+        var (cut, mediador) = Renderizar(escenario, combinada ? "importacion?plantilla=combinada" : "importacion?plantilla=clientes");
+        await Pulsar(cut, combinada ? "Continuar con Combinada" : "Continuar con Plantilla de Clientes");
+        await Subir(cut, "a.xlsx", "A");
+        await Pulsar(cut, "Ver plan de importación");
+        await Pulsar(cut, "Continuar a confirmar");
+        await MarcarRevisado(cut);
+        await Pulsar(cut, "Importar ahora");
+        var dialogo = cut.FindComponent<DialogoConfirmacion>().Instance;
+        await BotonDelDialogo(cut, "Sí, importar").ClickAsync(new MouseEventArgs());
+        TituloDeLaSeccion(cut).Should().Be("Reporte");
+
+        await PasoDelIndicador(cut, "Confirmar").ClickAsync(new MouseEventArgs());
+
+        Boton(cut, "Importar ahora").HasAttribute("disabled").Should().BeTrue("el plan ya se ha escrito");
+        await cut.InvokeAsync(() => dialogo.OnConfirmar.InvokeAsync());
+        mediador.Enviados.Count(e => e is EjecutarImportacionCommand or EjecutarImportacionCombinadaCommand).Should().Be(1);
+    }
+
     [Fact]
     public async Task Un_archivo_nuevo_obliga_a_revisar_y_confirmar_otra_vez()
     {

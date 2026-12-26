@@ -320,6 +320,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
         // más abajo, para el nombre citado como Empresa.
         List<(string RazonSocial, string Cif)> declarados =
             [.. plan.Clientes.Select(c => (c.RazonSocial, c.Cif)), .. (plan.ClientesOmitidos ?? []).Select(c => (c.RazonSocial, c.Cif))];
+        var nombresDeclarados = declarados.Select(d => d.RazonSocial).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var cifPorId = clientesPorCif.Values.ToDictionary(e => e.Id, e => e.Cif!);
 
         bool CifEsDeOtra(Guid citadaId, string cif)
@@ -485,6 +486,16 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 if (identidades!.ComprobarRazonSocial(fila.RazonSocial) is { } razonSocialOcupada)
                 {
                     omitidosEnEscritura.Add(new ItemImportacionDto("Empresas", fila.Fila, fila.RazonSocial, razonSocialOcupada.Mensaje));
+                    continue;
+                }
+
+                // La hoja Clientes da un CIF a este nombre y, con toda ella aplicada, nadie lo lleva: su fila no entró. Crearla
+                // aquí la dejaría como Empresa propia y sin CIF.
+                if (nombresDeclarados.Contains(fila.RazonSocial))
+                {
+                    omitidosEnEscritura.Add(new ItemImportacionDto("Empresas", fila.Fila, fila.RazonSocial,
+                        ambito.MotivoSinDistinguirExistencia(EmpresaOClientesAsociados, EntidadDelAmbito.Empresa,
+                            MotivosDeOmision.EmpresaDeFilaClienteSinImportar(fila.RazonSocial))));
                     continue;
                 }
 

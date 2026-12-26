@@ -549,7 +549,7 @@
 
             <div class="acciones-formulario acciones-entre">
                 <Boton Variante="VarianteBoton.Secundario" OnClick="() => IrAPaso(3)">@Textos["BotonRevisarElPlan"]</Boton>
-                <Boton Variante="VarianteBoton.Primario" Deshabilitado="!_confirmado" Cargando="_importando" OnClick="SolicitarImportacion">@Textos["BotonImportarAhora"]</Boton>
+                <Boton Variante="VarianteBoton.Primario" Deshabilitado="!_confirmado || !HayCambiosSinGuardar" Cargando="_importando" OnClick="SolicitarImportacion">@Textos["BotonImportarAhora"]</Boton>
             </div>
         </div>
     }

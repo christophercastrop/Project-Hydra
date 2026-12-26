@@ -148,6 +148,139 @@ public class EjecutarImportacionCombinadaNombresAmbiguosTests
         queCitan.Should().OnlyContain(o => o.Motivo == MotivosDeOmision.EmpresaConOtroCif(nombre));
     }
 
+    private const string CifLibre = "A58818501";
+
+    /// <summary>
+    /// La hoja Clientes declara un nombre que nadie lleva y su fila no entra con él. La hoja Empresas no lo da de alta por su
+    /// cuenta: quedaría como Empresa propia y sin CIF.
+    /// </summary>
+    [Theory]
+    [InlineData(CifUno, true, false, false)]
+    [InlineData(CifUno, true, true, false)]
+    [InlineData(CifUno, true, false, true)]
+    [InlineData(CifUno, true, true, true)]
+    [InlineData(CifDos, true, false, false)]
+    [InlineData(CifDos, true, true, false)]
+    [InlineData(CifDos, true, false, true)]
+    [InlineData(CifDos, true, true, true)]
+    [InlineData(CifLibre, true, false, false)]
+    [InlineData(CifLibre, true, true, false)]
+    [InlineData(CifLibre, true, false, true)]
+    [InlineData(CifLibre, true, true, true)]
+    [InlineData(CifUno, false, false, false)]
+    [InlineData(CifUno, false, false, true)]
+    [InlineData(CifDos, false, false, true)]
+    [InlineData(CifDos, false, true, true)]
+    public async Task Un_nombre_declarado_en_Clientes_que_no_entra_no_se_da_de_alta_como_Empresa(
+        string cif, bool omitidaAlAnalizar, bool reemplazar, bool acotada)
+    {
+        const string nombre = "Empresa Nueva S.L.";
+        var escenario = new EscenarioImportacionCombinada();
+        var activa = Cliente("Empresa A", CifUno);
+        var deBaja = Cliente("Empresa de baja", CifDos);
+        deBaja.MarcarComoEliminado(Guid.NewGuid());
+        escenario.EmpresaRepositorio.Empresas.AddRange([activa, deBaja]);
+        var plan = EscenarioImportacionCombinada.Plan(
+            clientes: omitidaAlAnalizar ? [] : [new ClienteImportadoDto(nombre, cif, false, YaExiste: false, Fila: 2)],
+            empresas: [new EmpresaCombinadaImportadaDto(nombre.ToUpperInvariant(), [], YaExiste: false, Fila: 3)],
+            trabajadores: [new TrabajadorImportadoDto(nombre, "Ana", "Prueba", "12345678Z", null, null, YaExiste: false, Fila: 4)],
+            clientesOmitidos: omitidaAlAnalizar ? [new ClienteOmitidoDto(nombre, cif)] : null);
+
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar, acotada ? CarteraDe(activa) : null,
+            acotada ? AutoridadCargaMasiva.Acotada : AutoridadCargaMasiva.Total);
+
+        escenario.EmpresaRepositorio.Empresas.Should().Equal(activa, deBaja);
+        (resultado.EmpresasCreadas, resultado.TrabajadoresCreados).Should().Be((0, 0));
+        var queCitan = resultado.Omitidos.Where(o => o.Hoja != "Clientes").ToList();
+        queCitan.Select(o => (o.Hoja, o.Fila)).Should().Equal(("Empresas", 3), ("Trabajadores", 4));
+        (queCitan[0].Motivo == MotivosDeOmision.EmpresaDeFilaClienteSinImportar(nombre.ToUpperInvariant())).Should().Be(!acotada,
+            "con cartera acotada el motivo no distingue si existe");
+    }
+
+    [Fact]
+    public async Task Un_Cliente_nuevo_citado_tambien_como_Empresa_entra_con_su_CIF_y_su_Trabajador()
+    {
+        const string nombre = "Empresa Nueva S.L.";
+        var escenario = new EscenarioImportacionCombinada();
+        var plan = EscenarioImportacionCombinada.Plan(
+            clientes: [new ClienteImportadoDto(nombre, CifLibre, false, YaExiste: false, Fila: 2)],
+            empresas: [new EmpresaCombinadaImportadaDto(nombre, [], YaExiste: false, Fila: 3)],
+            trabajadores: [new TrabajadorImportadoDto(nombre, "Ana", "Prueba", "12345678Z", null, null, YaExiste: false, Fila: 4)]);
+
+        var resultado = await escenario.EjecutarAsync(plan);
+
+        resultado.Omitidos.Should().BeEmpty();
+        escenario.EmpresaRepositorio.Empresas.Should().ContainSingle().Which.Cif.Should().Be(CifLibre);
+        resultado.TrabajadoresCreados.Should().Be(1);
+    }
+
+    private static CaeManager.Application.Tests.Clientes.AlcanceDatosServiceFalso CarteraDe(params Empresa[] empresas) =>
+        new(tieneAccesoTotal: false, clienteIdsVisibles: [.. empresas.Select(e => e.Id)], empresaIdsParaGestion: [.. empresas.Select(e => e.Id)],
+            centroIdsParaGestion: [], trabajadorIdsVisibles: []);
+
+    /// <summary>
+    /// Con cartera acotada, que el CIF que da el archivo sea de alguien a quien quien carga no puede ver no cambia nada: ni se
+    /// dice ni se omite la fila que cita el nombre.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Con_cartera_acotada_el_CIF_de_otra_que_no_se_ve_no_se_delata(bool esDeBaja)
+    {
+        var escenario = new EscenarioImportacionCombinada();
+        var ajena = Cliente("Empresa ajena", CifUno);
+        if (esDeBaja) ajena.MarcarComoEliminado(Guid.NewGuid());
+        var sinCif = Cliente("Empresa B", CifDos);
+        sinCif.Actualizar(sinCif.RazonSocial, null);
+        var propia = new Empresa(EmpresaProveedora);
+        escenario.EmpresaRepositorio.Empresas.AddRange([ajena, sinCif, propia]);
+        var plan = EscenarioImportacionCombinada.Plan(
+            centros: [new CentroImportadoDto("Centro A", sinCif.RazonSocial, EmpresaProveedora, null, null, null, null, YaExiste: false, Fila: 4)],
+            clientesOmitidos: [new ClienteOmitidoDto(sinCif.RazonSocial, CifUno)]);
+
+        var resultado = await escenario.EjecutarAsync(plan, alcance: CarteraDe(sinCif, propia), autoridad: AutoridadCargaMasiva.Acotada);
+
+        resultado.Omitidos.Should().BeEmpty();
+        escenario.CentroRepositorio.Centros.Should().ContainSingle().Which.ClienteId.Should().Be(sinCif.Id);
+    }
+
+    /// <summary>Una Empresa fuera del ámbito da el motivo de siempre, tenga o no el archivo su CIF.</summary>
+    [Fact]
+    public async Task Con_cartera_acotada_una_Empresa_que_no_se_ve_no_da_el_motivo_del_CIF()
+    {
+        var escenario = new EscenarioImportacionCombinada();
+        var ajena = Cliente("Empresa ajena", CifDos);
+        var visible = Cliente(ClienteUnico, CifUno);
+        escenario.EmpresaRepositorio.Empresas.AddRange([ajena, visible]);
+        var plan = EscenarioImportacionCombinada.Plan(
+            empresas: [new EmpresaCombinadaImportadaDto(ajena.RazonSocial, [], YaExiste: true, Fila: 3)],
+            clientesOmitidos: [new ClienteOmitidoDto(ajena.RazonSocial, CifLibre)]);
+
+        var resultado = await escenario.EjecutarAsync(plan, alcance: CarteraDe(visible), autoridad: AutoridadCargaMasiva.Acotada);
+
+        resultado.Omitidos.Should().ContainSingle().Which.Motivo.Should().Contain("fuera de tu ámbito");
+    }
+
+    /// <summary>El titular del CIF se ve como Empresa aunque no esté en la lista de Clientes de quien carga.</summary>
+    [Fact]
+    public async Task Con_cartera_acotada_el_CIF_de_otra_que_se_ve_solo_como_Empresa_si_cuenta()
+    {
+        var escenario = new EscenarioImportacionCombinada();
+        var titular = Cliente("Empresa A", CifUno);
+        var sinCif = Cliente("Empresa B", CifDos);
+        sinCif.Actualizar(sinCif.RazonSocial, null);
+        escenario.EmpresaRepositorio.Empresas.AddRange([titular, sinCif]);
+        var plan = EscenarioImportacionCombinada.Plan(
+            empresas: [new EmpresaCombinadaImportadaDto(sinCif.RazonSocial, [], YaExiste: true, Fila: 3)],
+            clientesOmitidos: [new ClienteOmitidoDto(sinCif.RazonSocial, CifUno)]);
+        var alcance = new CaeManager.Application.Tests.Clientes.AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            clienteIdsVisibles: [sinCif.Id], empresaIdsParaGestion: [titular.Id, sinCif.Id], centroIdsParaGestion: [], trabajadorIdsVisibles: []);
+
+        var resultado = await escenario.EjecutarAsync(plan, alcance: alcance, autoridad: AutoridadCargaMasiva.Acotada);
+
+        resultado.Omitidos.Should().ContainSingle().Which.Motivo.Should().Be(MotivosDeOmision.EmpresaConOtroCif(sinCif.RazonSocial));
+    }
+
     /// <summary>El Cliente citado no tiene CIF en el sistema y el que le da la fila omitida es de una Empresa dada de baja.</summary>
     [Fact]
     public async Task Una_fila_omitida_con_el_CIF_de_una_Empresa_de_baja_no_cierra_Relaciones_ni_crea_Centros()

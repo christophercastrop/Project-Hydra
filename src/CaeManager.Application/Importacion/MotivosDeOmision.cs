@@ -22,6 +22,8 @@ public static class MotivosDeOmision
         string.Format(CultureInfo.CurrentCulture, Textos.GetString(nameof(ClienteConOtroCif))!, razonSocial);
     public static string EmpresaConOtroCif(string razonSocial) =>
         string.Format(CultureInfo.CurrentCulture, Textos.GetString(nameof(EmpresaConOtroCif))!, razonSocial);
+    public static string EmpresaDeFilaClienteSinImportar(string razonSocial) =>
+        string.Format(CultureInfo.CurrentCulture, Textos.GetString(nameof(EmpresaDeFilaClienteSinImportar))!, razonSocial);
 
     public const string HojaDocumentos = "Documentos";
     public const string HojaClientes = "Clientes";

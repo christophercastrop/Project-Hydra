@@ -913,7 +913,7 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
     /// </summary>
     private void SolicitarImportacion()
     {
-        if (!_confirmado || !TienePlan || _importando) return;
+        if (!_confirmado || !HayCambiosSinGuardar || _importando) return;
         _mensajeError = null;
         _mostrarDialogoImportar = true;
     }
@@ -930,7 +930,7 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
     {
         // Guarda de doble clic propia, levantada antes del primer await: la de
         // DialogoConfirmacion protege su botón, esta protege el comando.
-        if (_importando || !_confirmado || !TienePlan) return;
+        if (_importando || !_confirmado || !HayCambiosSinGuardar) return;
 
         // Todo lo que la escritura y su registro en el historial necesitan se
         // fija aquí: nada de lo que pase en pantalla mientras tanto lo cambia.
