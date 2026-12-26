@@ -107,7 +107,8 @@ public static partial class EnmascaradorIdentificadores
     /// textos de una salida y uno nuevo recibe el siguiente número libre. <paramref name="otrosTramos"/> busca,
     /// en lo que esta clase no reconoció, lo que se oculta con <paramref name="sinMarcador"/>.
     /// Si el texto está cortado, <paramref name="margenFinal"/> reserva caracteres de contexto
-    /// para reconocer identificadores y la salida termina en una palabra completa.
+    /// para reconocer identificadores y la salida termina en una palabra completa. Con <paramref name="separada"/>
+    /// sale el texto en el que cada etiqueta separaba dos palabras, con lo mismo oculto.
     /// </para>
     /// </summary>
     public static TextoEnmascarado EnmascararConCosturas(
@@ -115,12 +116,13 @@ public static partial class EnmascaradorIdentificadores
         string texto,
         Func<string, IEnumerable<(int Inicio, int Longitud)>> otrosTramos,
         string sinMarcador,
-        int margenFinal = 0)
+        int margenFinal = 0,
+        bool separada = false)
     {
-        texto = DesactivarMarcadores(texto);
+        texto = DesactivarMarcadores(DesactivarMarcadores(texto, Lectura.Unida), Lectura.TodoSeparado);
         var limite = FinDeSalida(texto, margenFinal);
-        var salida = Leer(texto, Lectura.Unida);
-        var lecturas = new List<TextoLeido> { salida, Leer(texto, Lectura.Separada), Leer(texto, Lectura.CifrasUnidas) };
+        var lecturas = Enum.GetValues<Lectura>().Select(l => Leer(texto, l)).ToList();
+        var salida = lecturas[(int)(separada ? Lectura.TodoSeparado : Lectura.Unida)];
         if (texto.Contains(TextoPlanoDeCorreoEntrante.CosturaDeBloque))
             lecturas.Add(Leer(texto.Replace(TextoPlanoDeCorreoEntrante.CosturaDeBloque,
                 TextoPlanoDeCorreoEntrante.CosturaDeEtiqueta), Lectura.Unida));
@@ -189,6 +191,12 @@ public static partial class EnmascaradorIdentificadores
 
         /// <summary>Partía un número si está entre dos cifras, y separaba en los demás casos.</summary>
         CifrasUnidas,
+
+        /// <summary>Cualquier costura partía una palabra.</summary>
+        TodoUnido,
+
+        /// <summary>Cualquier costura separaba dos palabras.</summary>
+        TodoSeparado,
     }
 
     /// <summary>Una lectura del texto con costuras: <c>Origen</c> dice de qué posición sale cada carácter.</summary>
@@ -246,6 +254,8 @@ public static partial class EnmascaradorIdentificadores
                 {
                     Lectura.Unida => Solo(TextoPlanoDeCorreoEntrante.CosturaDeEtiqueta),
                     Lectura.Separada => Solo(TextoPlanoDeCorreoEntrante.CosturaDeEtiquetaEscapada),
+                    Lectura.TodoUnido => true,
+                    Lectura.TodoSeparado => false,
                     _ => desde > 0 && char.IsDigit(texto[desde - 1]) && i + 1 < texto.Length && char.IsDigit(texto[i + 1]),
                 };
                 if (une)
@@ -276,10 +286,10 @@ public static partial class EnmascaradorIdentificadores
             .Concat(otrosTramos(new string(resto)).Select(t => De(t.Inicio, t.Longitud, null)));
     }
 
-    // Mismo motivo que en TablaMarcadores.Aplicar, sobre la lectura que sale: «[DOC|_1]» sería un marcador.
-    private static string DesactivarMarcadores(string texto)
+    // Mismo motivo que en TablaMarcadores.Aplicar, sobre cada lectura que puede salir: «[DOC|_1]» sería un marcador.
+    private static string DesactivarMarcadores(string texto, Lectura lectura)
     {
-        var salida = Leer(texto, Lectura.Unida);
+        var salida = Leer(texto, lectura);
         var caracteres = texto.ToCharArray();
         foreach (Match m in RegexMarcadorLiteral().Matches(salida.Texto))
         {

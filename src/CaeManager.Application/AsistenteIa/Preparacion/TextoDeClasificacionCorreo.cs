@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -7,7 +8,15 @@ namespace CaeManager.Application.AsistenteIa.Preparacion;
 public static partial class TextoDeClasificacionCorreo
 {
     public static string? ParaIntencion(string asuntoYCuerpo) =>
-        PrepararAcotado([(string.Empty, asuntoYCuerpo)], 12_000)?.Texto;
+        PrepararAcotado([(string.Empty, asuntoYCuerpo)], LongitudMaximaIntencion)?.Texto;
+
+    /// <summary>
+    /// El fragmento de <see cref="ParaIntencion"/> leído de las dos maneras posibles: con cada etiqueta en línea
+    /// partiendo una palabra o separando dos. Un nombre que solo aparece en una de ellas también cuenta.
+    /// </summary>
+    public static string ParaBuscarEntidades(string asuntoYCuerpo) =>
+        ParaIntencion(asuntoYCuerpo) + "\n"
+        + PrepararAcotado([(string.Empty, asuntoYCuerpo)], LongitudMaximaIntencion, separado: true)?.Texto;
 
     /// <summary>Conserva los caracteres completos que caben en el fragmento.</summary>
     public static string Recortar(string cuerpo, int longitudMaxima)
@@ -20,20 +29,24 @@ public static partial class TextoDeClasificacionCorreo
 
     /// <summary>
     /// Recibe los mensajes en orden cronológico y presenta primero el más reciente. El recorte
-    /// se aplica tras enmascarar los identificadores y conserva el principio de cada mensaje.
+    /// se aplica tras enmascarar los identificadores y conserva el principio de cada mensaje. Pasado
+    /// <paramref name="plazo"/>, se queda con los mensajes que ya ha leído.
     /// </summary>
     public static TextoEnmascarado? PrepararAcotado(
-        IReadOnlyList<(string Encabezado, string Cuerpo)> mensajes, int longitudMaxima)
+        IReadOnlyList<(string Encabezado, string Cuerpo)> mensajes, int longitudMaxima, bool separado = false, TimeSpan? plazo = null)
     {
+        var reloj = Stopwatch.StartNew();
         var preparado = new TextoEnmascarado(string.Empty, []);
         var textos = new List<string>();
         try
         {
             foreach (var mensaje in mensajes.TakeLast(MensajesQueSeLeen).Reverse())
             {
-                preparado = PrepararMensaje(mensaje, preparado);
+                preparado = PrepararMensaje(mensaje, preparado, separado);
                 if (preparado.Texto.Length > 0)
                     textos.Add(preparado.Texto);
+                if (reloj.Elapsed >= (plazo ?? PlazoDelHilo))
+                    break;
             }
         }
         catch (RegexMatchTimeoutException)
@@ -59,14 +72,14 @@ public static partial class TextoDeClasificacionCorreo
             texto, preparado.Identificadores.Where(x => texto.Contains(x.Marcador, StringComparison.Ordinal)).ToList());
     }
 
-    private static TextoEnmascarado PrepararMensaje((string Encabezado, string Cuerpo) mensaje, TextoEnmascarado previo)
+    private static TextoEnmascarado PrepararMensaje((string Encabezado, string Cuerpo) mensaje, TextoEnmascarado previo, bool separado)
     {
         var (cuerpo, cortado) = TextoPlanoDeCorreoEntrante.ConCosturas(mensaje.Cuerpo);
         cuerpo = Normalizado(cuerpo);
         if (cuerpo.Length > TopeDelTextoAEnmascarar)
             (cuerpo, cortado) = (Recortar(cuerpo, TopeDelTextoAEnmascarar), true);
 
-        cuerpo = Enmascarado(cuerpo, cortado ? MargenTrasElCorte : 0).TrimEnd();
+        cuerpo = Enmascarado(cuerpo, cortado ? MargenTrasElCorte : 0).Trim();
         if (string.IsNullOrWhiteSpace(cuerpo))
             return previo with { Texto = string.Empty };
 
@@ -76,7 +89,7 @@ public static partial class TextoDeClasificacionCorreo
         string Enmascarado(string texto, int margenFinal = 0)
         {
             previo = EnmascaradorIdentificadores.EnmascararConCosturas(
-                previo, texto, DocumentosResiduales, DocumentoOculto, margenFinal);
+                previo, texto, DocumentosResiduales, DocumentoOculto, margenFinal, separado);
             return NeutralizadorTextoExterno.RetirarMarcas(previo.Texto);
         }
     }
@@ -105,6 +118,10 @@ public static partial class TextoDeClasificacionCorreo
     [GeneratedRegex(@"^(?i:[xyz])?[\s.\-]*(?:\d{1,2}[./\-]\d{1,2}[./\-](?:19|20)\d{2}|(?:19|20)\d{2}[./\-]\d{1,2}[./\-]\d{1,2})(?!\d)", RegexOptions.None, 1000)]
     private static partial Regex RegexFecha();
 
+    // Cada expresión tiene su plazo; este acota la suma en un hilo largo, que se analiza al ingerir el correo.
+    private static readonly TimeSpan PlazoDelHilo = TimeSpan.FromSeconds(2);
+
+    private const int LongitudMaximaIntencion = 12_000;
     private const int MensajesQueSeLeen = 20;
     private const int MinimoPorMensaje = 200;
     private const int TopeDelTextoAEnmascarar = 48_000;

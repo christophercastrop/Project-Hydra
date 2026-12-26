@@ -180,6 +180,50 @@ public class ClasificacionRuidoMensajeServiceTests : IAsyncLifetime
         (await contexto.ClasificacionesRuidoDetalleGestion.CountAsync()).Should().Be(esRepeticion ? 2 : 0);
     }
 
+    /// <summary>
+    /// Un documento que faltaba deja de faltar cuando hay uno operativo de ese Trabajador y Tipo. Si el que llegó se eliminó o
+    /// es de otro Tipo, sigue faltando y el aviso repite lo reclamado.
+    /// </summary>
+    [Theory]
+    [InlineData("llega", false)]
+    [InlineData("se elimina", true)]
+    [InlineData("es de otro Tipo", true)]
+    public async Task Lo_que_faltaba_deja_de_contar_como_repeticion_cuando_llega(string caso, bool esRepeticion)
+    {
+        await using (var siembra = CrearContexto())
+        {
+            siembra.ReclamacionesDocumentales.Add(ReclamacionDocumental.ParaCliente(
+                _clienteId, Guid.NewGuid(), "contacto@example.test", DateTime.UtcNow, [],
+                documentosQueFaltan: [new DocumentoQueFaltaPedido(_tipoDocumentoId, _trabajadorSinReclamarId)]));
+            var tipoId = _tipoDocumentoId;
+            if (caso == "es de otro Tipo")
+            {
+                var otro = new TipoDocumento(
+                    "Formación", null, aplicaVencimientoAutomatico: false, 1, AmbitoAplicacion.Trabajador, requerido: RequisitoDocumental.Si);
+                siembra.TiposDocumento.Add(otro);
+                await siembra.SaveChangesAsync();
+                tipoId = otro.Id;
+            }
+
+            var hoy = DiaDeNegocio.Hoy();
+            var llegado = Documento.DeTrabajador(_trabajadorSinReclamarId, tipoId, hoy, VigenciaDocumento.VenceEl(hoy.AddMonths(6)));
+            siembra.Documentos.Add(llegado);
+            await siembra.SaveChangesAsync();
+            if (caso == "se elimina")
+                await siembra.Documentos.Where(d => d.Id == llegado.Id)
+                    .ExecuteUpdateAsync(s => s.SetProperty(d => d.EstaEliminado, true));
+        }
+        var sugerencia = await SembrarSugerenciaConDosItemsAsync();
+        var loQueFaltaba = sugerencia.Detalles.Single(d => d.TrabajadorId == _trabajadorSinReclamarId).Id;
+
+        await using var contexto = CrearContexto();
+        await CrearServicio(contexto).ProcesarAsync(sugerencia, _clienteId, esNotificacionAutomatica: true);
+        await contexto.SaveChangesAsync();
+
+        (await contexto.ClasificacionesRuidoDetalleGestion.AnyAsync(c => c.DetalleSugerenciaGestionCorreoId == loQueFaltaba))
+            .Should().Be(esRepeticion);
+    }
+
     /// <summary>El aviso que llegó antes de la renovación repetía lo ya reclamado: renovar después no lo convierte en trabajo pendiente.</summary>
     [Fact]
     public async Task Renovar_despues_del_aviso_no_deshace_que_fuera_una_repeticion()

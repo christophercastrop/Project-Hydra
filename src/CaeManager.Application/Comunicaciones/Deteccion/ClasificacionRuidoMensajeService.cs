@@ -78,7 +78,8 @@ public class ClasificacionRuidoMensajeService(
         // faltaba (el par se guardó en la propia línea). Las dos son «lo que se reclamó»: la notificación de la plataforma que
         // repite una petición de documento ausente también es una repetición.
         // La línea de un Documento ya sustituido deja de contar (renovado, por ejemplo): se pidió aquel, y el aviso que llega
-        // después habla del que lo sustituyó. Las demás líneas de la misma reclamación siguen contando.
+        // después habla del que lo sustituyó. La de un documento que faltaba deja de contar en cuanto ya no falta: hay uno
+        // operativo de ese Trabajador y Tipo. Las demás líneas de la misma reclamación siguen contando.
         var conDocumento = await reclamacionesContext.ReclamacionesDocumentalesDocumento
             .Where(rd => reclamacionIds.Contains(rd.ReclamacionDocumentalId) && rd.DocumentoId != null)
             .Join(documentosContext.Documentos.Operativos(), rd => rd.DocumentoId, d => d.Id,
@@ -86,7 +87,9 @@ public class ClasificacionRuidoMensajeService(
             .ToListAsync(cancellationToken);
 
         var queFaltaban = await reclamacionesContext.ReclamacionesDocumentalesDocumento
-            .Where(rd => reclamacionIds.Contains(rd.ReclamacionDocumentalId) && rd.DocumentoId == null)
+            .Where(rd => reclamacionIds.Contains(rd.ReclamacionDocumentalId) && rd.DocumentoId == null
+                && !documentosContext.Documentos.Where(DocumentoOperativo.Expresion)
+                    .Any(d => d.TrabajadorId == rd.TrabajadorId && d.TipoDocumentoId == rd.TipoDocumentoId))
             .Select(rd => new DocumentoReclamadoDto(rd.Id, rd.TrabajadorId, rd.TipoDocumentoId))
             .ToListAsync(cancellationToken);
 

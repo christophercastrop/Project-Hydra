@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using CaeManager.Application.AsistenteIa.Preparacion;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Application.Cumplimiento;
@@ -118,23 +119,20 @@ public class TextoDeClasificacionCorreoIaTests
         [
             "pegado por detrás", "pegado por delante", "pegado por una línea horizontal", "pegado por un comentario",
             "pegado por una etiqueta escapada", "separado por bloques", "partido por una etiqueta",
-            "partido por una etiqueta escapada",
+            "partido por una etiqueta escapada", "partido por un comentario", "partido y pegado a la vez",
         ];
-        // Estas dos solo se resuelven entre cifras: un correo electrónico partido así no se puede recomponer.
-        string[] formasEntreCifras = ["partido por un comentario", "partido y pegado a la vez"];
-        (string Identificador, string Marcador)[] conCifras =
+        (string Identificador, string Marcador)[] identificadores =
         [
             ("12345678Z", "DOC"), ("X1234567L", "DOC"), ("AAB123456", "DOC"), ("B12345674", "CIF"), ("612345678", "TEL"),
+            ("ana.perez@example.test", "CORREO"),
         ];
 
         var casos = new TheoryData<string, string, string, Ruta>();
         foreach (var ruta in Enum.GetValues<Ruta>())
         {
-            foreach (var (identificador, marcador) in conCifras)
-                foreach (var forma in formas.Concat(formasEntreCifras))
+            foreach (var (identificador, marcador) in identificadores)
+                foreach (var forma in formas)
                     casos.Add(forma, identificador, marcador, ruta);
-            foreach (var forma in formas)
-                casos.Add(forma, "ana.perez@example.test", "CORREO", ruta);
         }
 
         return casos;
@@ -406,6 +404,43 @@ public class TextoDeClasificacionCorreoIaTests
             propuesta.TipoEntidadPropuesta.Should().Be(TipoEntidadIntencion.Centro);
             propuesta.EntidadPropuestaId.Should().Be(sur.Id);
         }
+    }
+
+    /// <summary>Un Centro cuyo nombre queda junto a otra palabra también cuenta: con dos mencionados no se propone ninguno.</summary>
+    [Theory]
+    [InlineData("<address>Centro Norte</address><address>Avisos</address><p>También Centro Sur</p>")]
+    [InlineData("<dl><dt>Centro Norte</dt><dd>Avisos</dd></dl><p>También Centro Sur</p>")]
+    [InlineData("<span>Centro Norte</span><span>Avisos</span><p>También Centro Sur</p>")]
+    [InlineData("<p>Centro N<b>orte</b></p><p>También Centro Sur</p>")]
+    public async Task La_intencion_no_propone_un_Centro_si_el_mensaje_menciona_dos(string html)
+    {
+        var conversacion = Conversacion(html);
+        var clienteEmpresarialId = conversacion.ClienteId!.Value;
+        var norte = new Centro(clienteEmpresarialId, Guid.NewGuid(), "Centro Norte");
+        var sur = new Centro(clienteEmpresarialId, Guid.NewGuid(), "Centro Sur");
+
+        (await ProponerIntencionAsync(conversacion, sur)).Propuesta.EntidadPropuestaId.Should().Be(sur.Id, "control: solo se conoce uno");
+        (await ProponerIntencionAsync(conversacion, norte, sur)).Propuesta.EntidadPropuestaId.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("<address>Alta de un centro</address><address>Gracias</address>", "Alta de un centro Gracias")]
+    [InlineData("El plazo &lt; tres días. Necesitamos el alta. &gt; Gracias", "El plazo < tres días. Necesitamos el alta. > Gracias")]
+    [InlineData("Alta en &lt;Centro Norte&gt; y visita &lt;a las 9&gt;", "Alta en <Centro Norte> y visita <a las 9>")]
+    [InlineData("&lt;p class=&quot;x&quot;&gt;Alta de un &lt;b&gt;cen&lt;/b&gt;tro&lt;/p&gt;", "Alta de un cen tro")]
+    public async Task Se_conserva_lo_que_escribio_la_persona(string html, string esperado)
+    {
+        foreach (var ruta in Enum.GetValues<Ruta>())
+            (await TextoEnviadoAsync(ruta, Conversacion(html))).Should().EndWith("\n" + esperado, "es la ruta {0}", ruta);
+    }
+
+    [Fact]
+    public void Si_el_analisis_del_hilo_agota_su_plazo_se_queda_con_los_mensajes_recientes()
+    {
+        (string, string)[] mensajes = [("", "Mensaje antiguo"), ("", "Mensaje nuevo")];
+
+        TextoDeClasificacionCorreo.PrepararAcotado(mensajes, TopeDelTexto)!.Texto.Should().Be("Mensaje nuevo\n\nMensaje antiguo");
+        TextoDeClasificacionCorreo.PrepararAcotado(mensajes, TopeDelTexto, plazo: TimeSpan.Zero)!.Texto.Should().Be("Mensaje nuevo");
     }
 
     /// <summary>Las dos clasificaciones de un correo entrante que se prueban aquí.</summary>

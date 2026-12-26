@@ -62,21 +62,18 @@ public static partial class TextoPlanoDeCorreoEntrante
         if (cortado)
             texto = QuitarEtiquetaSinCerrar(texto);
         texto = RegexEtiquetaDeBloque().Replace(texto, " ");
-        texto = RegexSeparadorHorizontal().Replace(texto, Costura(CosturaDeBloque));
+        texto = RegexOtroBloque().Replace(texto, Costura(CosturaDeBloque));
         texto = RegexEtiquetaConCosturas().Replace(texto, Costura(CosturaDeEtiqueta));
         texto = Decodificar(RegexOtraMarca().Replace(texto, Costura(CosturaDeInvisible)));
 
-        // «612&lt;b&gt;345…»: el HTML citado como texto también lleva etiquetas.
+        // «612&lt;b&gt;345…»: el HTML citado como texto también lleva etiquetas. Aquí los ángulos también los pudo
+        // escribir la persona («plazo &lt; tres días»), así que solo cuentan las etiquetas que existen.
         texto = RegexBloqueNoVisible().Replace(texto, Costura(CosturaDeInvisible));
-        texto = RegexEtiquetaDeBloque().Replace(texto, " ");
-        texto = RegexEtiquetaConCosturas().Replace(texto, Costura(CosturaDeEtiquetaEscapada));
+        texto = RegexBloqueEscapado().Replace(texto, " ");
+        texto = RegexEtiquetaEscapada().Replace(texto, Costura(CosturaDeEtiquetaEscapada));
 
         return (Decodificar(Decodificar(texto), conCosturas: true), cortado);
     }
-
-    /// <summary>El texto con un espacio en cada costura, para buscar nombres en él.</summary>
-    public static string Separado(string? html) =>
-        ColapsarEspacios(RegexCostura().Replace(ConCosturas(html).Texto, " "));
 
     /// <summary>
     /// Deja en un solo espacio —o salto de línea, si lo había— cada tramo de espacio en blanco. Las
@@ -123,18 +120,35 @@ public static partial class TextoPlanoDeCorreoEntrante
 
     private static string Costura(char c) => c.ToString();
 
+    private const string Bloques = "td|th|tr|p|div|br|li|ul|ol|table|tbody|thead|h[1-6]|blockquote";
+
+    private const string OtrosBloques =
+        "hr|address|article|aside|caption|center|dd|details|dl|dt|fieldset|figcaption|figure|footer|form|header|legend|main|menu|nav|option|pre|section|summary|tfoot";
+
+    private const string Costuras = @"[\uE000-\uE003]*";
+
+    // Cerrada justo detrás del nombre o con algún atributo: «<a las 9>» es texto.
+    private const string FinDeEtiquetaEscapada = @"(?:[\s\uE000-\uE003]*/?|[\s\uE000-\uE003]+[^<>=]*=[^<>]*)>";
+
     [GeneratedRegex(@"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\s*(style|script|head)\b[^>]*>.*?<\s*/\s*\1\s*>", RegexOptions.IgnoreCase | RegexOptions.Singleline, 1000)]
     private static partial Regex RegexBloqueNoVisible();
 
     [GeneratedRegex(@"<!--|<\s*(?:style|script)\b", RegexOptions.IgnoreCase, 1000)]
     private static partial Regex RegexInvisibleSinCerrar();
 
-    [GeneratedRegex(@"</?\s*(?:td|th|tr|p|div|br|li|ul|ol|table|tbody|thead|h[1-6]|blockquote)\b[^>]*>", RegexOptions.IgnoreCase, 1000)]
+    [GeneratedRegex(@"</?\s*(?:" + Bloques + @")\b[^>]*>", RegexOptions.IgnoreCase, 1000)]
     private static partial Regex RegexEtiquetaDeBloque();
 
     // Separa el texto visible y admite también la lectura unida al buscar identificadores.
-    [GeneratedRegex(@"</?\s*hr\b[^>]*>", RegexOptions.IgnoreCase, 1000)]
-    private static partial Regex RegexSeparadorHorizontal();
+    [GeneratedRegex(@"</?\s*(?:" + OtrosBloques + @")\b[^>]*>", RegexOptions.IgnoreCase, 1000)]
+    private static partial Regex RegexOtroBloque();
+
+    [GeneratedRegex(@"</?" + Costuras + "(?:" + Bloques + "|" + OtrosBloques + ")" + FinDeEtiquetaEscapada, RegexOptions.IgnoreCase, 1000)]
+    private static partial Regex RegexBloqueEscapado();
+
+    [GeneratedRegex(@"</?" + Costuras + "(?:a|abbr|b|big|code|del|em|font|i|img|ins|kbd|label|mark|o:p|q|s|samp|small|span|strike|strong|sub|sup|tt|u|var|wbr)"
+        + FinDeEtiquetaEscapada, RegexOptions.IgnoreCase, 1000)]
+    private static partial Regex RegexEtiquetaEscapada();
 
     [GeneratedRegex(@"</?\s*[a-zA-Z][^>]*>", RegexOptions.None, 1000)]
     private static partial Regex RegexEtiqueta();

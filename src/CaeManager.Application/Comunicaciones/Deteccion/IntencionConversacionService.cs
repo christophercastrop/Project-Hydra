@@ -72,8 +72,6 @@ public class IntencionConversacionService(
         // no sustituyen a la IA: con confianza Alta contaminarían las métricas sin que nadie las confirmara.
         if (!await instruccionTratamientoIa.EstaHabilitadaAsync(tenantId, cancellationToken))
             return;
-        var texto = TextoDeClasificacionCorreo.ParaIntencion(asuntoYCuerpo);
-        if (texto is null) return;
         var resultado = await deteccion.DetectarAsync(asuntoYCuerpo, cancellationToken);
         if (resultado.EsFallido) return;
         var propuesta = resultado.Valor;
@@ -83,7 +81,7 @@ public class IntencionConversacionService(
         candidatos.AddRange(await empresas.Empresas.Select(e => new CandidatoEntidadIntencion(e.Id, TipoEntidadIntencion.Empresa, e.RazonSocial)).ToListAsync(cancellationToken));
         candidatos.AddRange(await centros.Centros.Select(c => new CandidatoEntidadIntencion(c.Id, TipoEntidadIntencion.Centro, c.Nombre)).ToListAsync(cancellationToken));
         candidatos.AddRange(await tiposDocumento.TiposDocumento.Select(t => new CandidatoEntidadIntencion(t.Id, TipoEntidadIntencion.TipoDocumento, t.Nombre)).ToListAsync(cancellationToken));
-        var entidad = ResolverEntidad(texto, candidatos);
+        var entidad = ResolverEntidad(TextoDeClasificacionCorreo.ParaBuscarEntidades(asuntoYCuerpo), candidatos);
         repositorio.Agregar(new IntencionConversacion(conversacion.Id, mensaje.Id, propuesta.Intencion, propuesta.Confianza, entidad?.Tipo, entidad?.Id));
     }
 
