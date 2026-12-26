@@ -1,3 +1,4 @@
+using System.Resources;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Acreditacion;
 using CaeManager.Application.Empresas;
@@ -25,33 +26,36 @@ public class RestaurarCentroCommandHandler(
     /// Un Centro restaurado vuelve a ser un Centro de su Empresa: sus accesos de plataforma, que la baja no tocó, reciben
     /// los Documentos de Empresa que el Centro exige (regla A-1), también los creados mientras estaba eliminado. Se
     /// serializa con el alta de un Documento de Empresa (ver <see cref="ISerializacionAltasAcreditacionEmpresa"/>), y el
-    /// Centro se lee y se restaura bajo el candado. Un Centro propio toma además, después de ese, el de Empresa propia (ver
-    /// <see cref="CentroPropio"/>): mientras estaba eliminado pudo crearse otro con su nombre o darse de baja su Empresa.
+    /// Centro se lee y se restaura bajo el candado. Después de ese toma, sea propio o de un Cliente empresarial, el de
+    /// <see cref="ILimiteEmpresaPropia.SerializarAsync"/>, el mismo que toma la baja de cualquier Empresa: mientras estaba
+    /// eliminado pudo crearse otro Centro con su nombre o darse de baja una de sus Empresas.
     /// </summary>
     public async Task<Result> Handle(RestaurarCentroCommand request, CancellationToken cancellationToken) =>
         await serializacionAltas.EjecutarAsync(ct => RestaurarAsync(request, ct), cancellationToken);
 
+    private static readonly ResourceManager Textos = new(
+        "CaeManager.Application.Centros.Recursos.ErroresCentro", typeof(RestaurarCentroCommandHandler).Assembly);
+
     private static Error NoEncontrado => Error.Crear("Centro.NoEncontrado", "No encontramos este centro eliminado.");
 
-    private async Task<Result> RestaurarAsync(RestaurarCentroCommand request, CancellationToken cancellationToken)
-    {
-        if (await ObtenerRestaurableAsync(request.Id, cancellationToken) is not { } centro)
-            return Result.Fallo(NoEncontrado);
-
-        if (await CentroPropio.TitularAsync(empresasContext, centro, cancellationToken) is null)
-            return await RestaurarAsync(centro, cancellationToken);
-
-        return await empresaPropia.SerializarAsync(async ct =>
+    private Task<Result> RestaurarAsync(RestaurarCentroCommand request, CancellationToken cancellationToken) =>
+        empresaPropia.SerializarAsync(async ct =>
         {
-            if (await ObtenerRestaurableAsync(request.Id, ct) is not { } actual)
+            if (await ObtenerRestaurableAsync(request.Id, ct) is not { } centro)
                 return Result.Fallo(NoEncontrado);
-            if (await CentroPropio.TitularAsync(empresasContext, actual, ct) is not { EstaEliminada: false })
+
+            var propia = await CentroPropio.TitularAsync(empresasContext, centro, ct);
+            if (propia is { EstaEliminada: true })
                 return Result.Fallo(CentroPropio.EmpresaDadaDeBaja);
-            if (await CentroPropio.NombreOcupadoAsync(centroRepositorio, actual, actual.Nombre, ct))
-                return Result.Fallo(CentroPropio.NombreDuplicado);
-            return await RestaurarAsync(actual, ct);
+            if (await CentroPropio.HayEmpresaDeBajaAsync(empresasContext, centro, ct))
+                return Result.Fallo(Error.Crear("Centro.EmpresaDadaDeBaja", Textos.GetString("EmpresaDadaDeBaja")!));
+            if (await CentroPropio.NombreOcupadoAsync(centroRepositorio, centro, centro.Nombre, ct))
+                return Result.Fallo(propia is null
+                    ? Error.Crear("Centro.NombreDuplicado", Textos.GetString("NombreDuplicado")!)
+                    : CentroPropio.NombreDuplicado);
+
+            return await RestaurarAsync(centro, ct);
         }, cancellationToken);
-    }
 
     private async Task<Centro?> ObtenerRestaurableAsync(Guid id, CancellationToken cancellationToken)
     {

@@ -232,8 +232,8 @@ public class TiposDocumentoGen2Tests : BunitContext
                 : null;
 
         /// <summary>
-        /// El diff de <c>EditarTipoDocumentoCommandHandler</c>: borra las filas
-        /// Incluido=true cuyo centro no llega y crea las de los centros nuevos —
+        /// Como <c>EditarTipoDocumentoCommandHandler</c>, retira las inclusiones
+        /// desmarcadas y crea las de los centros recién marcados —
         /// salvo que el centro nuevo ya tenga una fila Incluido=false (exclusión
         /// dada de alta desde Requisitos del Centro): esa fila es la misma
         /// (TenantId, TipoDocumentoId, CentroId) que el índice único protege, así
@@ -248,9 +248,10 @@ public class TiposDocumentoGen2Tests : BunitContext
 
             var actuales = Filas.Where(f => f.TipoDocumentoId == c.Id && f.Incluido).ToList();
             var deseados = c.CentroIds.Distinct().ToHashSet();
-            var nuevos = deseados.Except(actuales.Select(f => f.CentroId)).ToList();
+            var originales = (c.CentroIdsOriginales ?? []).ToHashSet();
+            var nuevos = deseados.Except(originales).Except(actuales.Select(f => f.CentroId)).ToList();
 
-            foreach (var fila in actuales.Where(f => !deseados.Contains(f.CentroId)))
+            foreach (var fila in actuales.Where(f => originales.Contains(f.CentroId) && !deseados.Contains(f.CentroId)))
                 Filas.Remove(fila);
 
             foreach (var centroId in nuevos)
@@ -1062,8 +1063,9 @@ public class TiposDocumentoGen2Tests : BunitContext
 
         await BotonDelDialogo(cut, "Guardar y aplicar").ClickAsync(new MouseEventArgs());
 
-        mediador.Enviados.OfType<EditarTipoDocumentoCommand>().Should().ContainSingle()
-            .Which.CentroIds.Should().BeEquivalentTo([CentroFueraDeAlcance]);
+        var comando = mediador.Enviados.OfType<EditarTipoDocumentoCommand>().Should().ContainSingle().Which;
+        comando.CentroIdsOriginales.Should().BeEquivalentTo([CentroZaragoza, CentroFueraDeAlcance]);
+        comando.CentroIds.Should().BeEquivalentTo([CentroFueraDeAlcance]);
         escenario.FilasDe(tipo.Id).Should().BeEquivalentTo([(CentroFueraDeAlcance, true)]);
     }
 
@@ -1093,7 +1095,7 @@ public class TiposDocumentoGen2Tests : BunitContext
     }
 
     /// <summary>
-    /// Lectura → DTO → comando que borra por ausencia: un centro que el
+    /// Lectura → DTO → comando que aplica los cambios de selección: un centro que el
     /// selector no enseña no se pudo desmarcar, así que no puede leerse como
     /// quitado. El doble aplica el diff del handler, así que lo que se
     /// comprueba es el efecto —las filas siguen—, no solo lo que viajó. Con

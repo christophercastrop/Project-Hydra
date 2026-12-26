@@ -1,3 +1,4 @@
+using System.Resources;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Acreditacion;
@@ -28,7 +29,9 @@ public record EditarTipoDocumentoCommand(
     IReadOnlyList<Guid> CentroIds,
     IReadOnlyList<string>? Aliases = null,
     // Serie por tipo de contratación (solo Ámbito Trabajador). Null = se conserva la que tenga.
-    TiposContratacion? TiposContratacionDeSerie = null) : ICommand;
+    TiposContratacion? TiposContratacionDeSerie = null,
+    // Sin selección inicial solo se pueden indicar altas.
+    IReadOnlyList<Guid>? CentroIdsOriginales = null) : ICommand;
 
 public class EditarTipoDocumentoCommandValidator : AbstractValidator<EditarTipoDocumentoCommand>
 {
@@ -80,6 +83,9 @@ public class EditarTipoDocumentoCommandHandler(
     private static readonly Error SoloAdministrador =
         Error.Crear("TipoDocumento.SoloAdministrador", "Solo un Administrador puede editar tipos de documento.");
 
+    private static readonly ResourceManager Textos = new(
+        "CaeManager.Application.TiposDocumento.Recursos.ErroresTipoDocumento", typeof(EditarTipoDocumentoCommandHandler).Assembly);
+
     /// <summary>
     /// La edición puede empezar a exigir el tipo (de serie o en Centros nuevos), así que se serializa con el alta de un
     /// Documento de Empresa (ver <see cref="ISerializacionAltasAcreditacionEmpresa"/>): sin ello, el Documento lee el
@@ -111,6 +117,10 @@ public class EditarTipoDocumentoCommandHandler(
         IndiciosDeDatoDeSalud.Hay(texto)
         && !anteriores.Any(a => string.Equals(a, texto.Trim(), StringComparison.OrdinalIgnoreCase) && IndiciosDeDatoDeSalud.Hay(a));
 
+    /// <summary>A quién se pide el tipo en un Centro sin fila propia.</summary>
+    private static TiposContratacion ExigidoPorDefecto(TipoDocumento tipo) =>
+        tipo.Requerido == RequisitoDocumental.Si ? tipo.TiposContratacionDeSerie : TiposContratacion.Ninguno;
+
     private async Task<Result> EditarAsync(EditarTipoDocumentoCommand request, CancellationToken cancellationToken)
     {
         // Bajo el candado, lo confirmado en la base: el contexto (uno por circuito) puede rastrear el tipo y sus filas
@@ -130,6 +140,7 @@ public class EditarTipoDocumentoCommandHandler(
             return Result.Fallo(Error.Crear("TipoDocumento.Archivado", "Este tipo de documento está archivado y no se pide de serie; pide su sustituto."));
 
         var exigidoDeSerieAntes = tipoDocumento.Requerido == RequisitoDocumental.Si;
+        var exigidoPorDefectoAntes = ExigidoPorDefecto(tipoDocumento);
 
         // Solo se mira lo que esta edición escribe de nuevo: guardar otro campo no reclasifica un tipo existente. Y solo
         // protege: renombrarlo o quitarle el alias después no le retira la protección. Cada campo se compara con lo que él
@@ -160,19 +171,21 @@ public class EditarTipoDocumentoCommandHandler(
         if (tipoDocumento.AmbitoAplicacion == AmbitoAplicacion.Trabajador && request.TiposContratacionDeSerie is { } serie)
             tipoDocumento.EstablecerTiposContratacionDeSerie(serie);
 
-        // Solo se BORRAN las filas Incluido=true (creadas desde este mismo picker) que
-        // dejen de marcarse — las Incluido=false son exclusiones explícitas por Centro
-        // dadas de alta desde Requisitos del Centro (Project-Hydra-Negocio/tecnico/docs/ux-audit/PLAN-EJECUCION-UX.md § 0.4) y una
-        // ausencia en CentroIds no las borra ni las lee como "quitadas". Pero SÍ es la
-        // misma fila (TenantId, TipoDocumentoId, CentroId) que este picker gestiona
-        // (índice único): si el centro que se marca aquí ya tiene esa fila con
-        // Incluido=false, no se crea una segunda — se convierte a Incluido=true, que es
-        // precisamente lo que marcar ese centro aquí significa: "la fila explícita
-        // manda" de § 0.4, no una fila nueva por cada origen.
+        // Se aplican solo los cambios de selección desde que se abrió la edición. Para el resto
+        // de Centros manda lo que se relee bajo el candado. Desmarcar retira solo una inclusión
+        // vigente. Marcar un Centro excluido convierte su fila y conserva sus ajustes (§ 0.4).
         var todasLasFilas = await tipoDocumentoCentroRepositorio.ObtenerPorTipoDocumentoActualizadoAsync(tipoDocumento.Id, cancellationToken);
         var actuales = todasLasFilas.Where(tc => tc.Incluido).ToList();
-        var deseados = request.CentroIds.Distinct().ToHashSet();
+        var originales = (request.CentroIdsOriginales ?? []).ToHashSet();
+        var deseados = request.CentroIds.ToHashSet();
         var actualesCentroIds = actuales.Select(tc => tc.CentroId).ToHashSet();
+
+        // Un Centro que esta edición conserva marcado puede haber perdido su fila mientras tanto: ahora sigue el valor por
+        // defecto. Si esta misma edición lo cambia, en ese Centro se pediría algo que ninguna de las dos personas confirmó.
+        // Con una exclusión expresa no ocurre: esa fila manda sobre el valor por defecto.
+        if (ExigidoPorDefecto(tipoDocumento) != exigidoPorDefectoAntes
+            && originales.Intersect(deseados).Except(todasLasFilas.Select(tc => tc.CentroId)).Any())
+            return Result.Fallo(Error.Crear("TipoDocumento.CentrosCambiados", Textos.GetString("CentrosCambiados")!));
 
         // Verificación de Ids ajenos — ver P0-1 de Project-Hydra-Negocio/MATURITY_REVIEW.md
         // (hallazgo de la auditoría de PR #48). Solo hace falta verificar las
@@ -184,14 +197,14 @@ public class EditarTipoDocumentoCommandHandler(
         // solo se calculan sobre los Centros que la cartera deja gestionar: un Centro que el usuario no
         // podía desmarcar no se interpreta como quitado.
         var centrosDeGestion = await alcanceDatos.ObtenerCentroIdsParaGestionAsync(cancellationToken);
-        var centroIdsNuevos = deseados.Except(actualesCentroIds).ToList();
+        var centroIdsNuevos = deseados.Except(originales).Except(actualesCentroIds).ToList();
         if (tipoDocumento.Archivado && centroIdsNuevos.Count > 0)
             return Result.Fallo(Error.Crear("TipoDocumento.Archivado", "Este tipo de documento está archivado; exige su sustituto en los Centros."));
         if (await centrosContext.Centros.Where(c => centroIdsNuevos.Contains(c.Id)).CountAsync(cancellationToken) != centroIdsNuevos.Count
             || (centrosDeGestion is not null && !centroIdsNuevos.All(centrosDeGestion.Contains)))
             return Result.Fallo(Error.Crear("TipoDocumento.CentroNoEncontrado", "Alguno de los centros seleccionados no existe."));
 
-        foreach (var tc in actuales.Where(tc => !deseados.Contains(tc.CentroId)
+        foreach (var tc in actuales.Where(tc => originales.Contains(tc.CentroId) && !deseados.Contains(tc.CentroId)
                                                 && (centrosDeGestion is null || centrosDeGestion.Contains(tc.CentroId))))
             tipoDocumentoCentroRepositorio.Eliminar(tc);
 

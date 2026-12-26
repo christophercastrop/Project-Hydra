@@ -20,6 +20,7 @@ using CaeManager.IntegrationTests.Arranque;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -88,11 +89,82 @@ public class AnalisisIaSinInstruccionBajoRuntimeTests
         extraccion.Detecciones.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(TipoAnalisisDocumento.VerificacionIa, false)]
+    [InlineData(TipoAnalisisDocumento.DeteccionTrabajadores, false)]
+    [InlineData(TipoAnalisisDocumento.VerificacionIa, true)]
+    [InlineData(TipoAnalisisDocumento.DeteccionTrabajadores, true)]
+    public async Task El_intento_interrumpido_queda_pendiente_hasta_que_se_confirme_el_analisis(
+        TipoAnalisisDocumento tipo, bool apagado)
+    {
+        var corte = new InterrupcionDelGuardado(apagado);
+        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(
+            datosDePruebaActivos: false, serviciosAdicionales: s =>
+            {
+                RegistrarAnalisis(s, new ExtraccionContada());
+                s.ConfigureDbContext<CaeManagerDbContext>(o => o.AddInterceptors(corte));
+            });
+        var propietario = new Tenant("Empresa de prueba");
+        await using (var siembra = CrearContextoPropietario(arnes.CadenaPropietario))
+        {
+            siembra.Tenants.Add(propietario);
+            await siembra.SaveChangesAsync();
+            await SembrarAsync(siembra, propietario.Id, habilitado: true, solo: tipo);
+        }
+
+        var lider = new LiderDeUnCiclo();
+        using var procesador = new ProcesadorAnalisisDocumentoHostedService(
+            arnes.Servicios.GetRequiredService<IServiceScopeFactory>(), lider, new AlertaOperativaMuda(),
+            TimeProvider.System, NullLogger<ProcesadorAnalisisDocumentoHostedService>.Instance);
+        await procesador.StartAsync(CancellationToken.None);
+        try
+        {
+            Task fin = apagado ? Task.WhenAny(corte.Iniciado.Task, lider.CicloTerminado.Task) : lider.CicloTerminado.Task;
+            await fin.WaitAsync(TimeSpan.FromMinutes(1));
+        }
+        finally
+        {
+            await procesador.StopAsync(CancellationToken.None);
+        }
+
+        corte.Iniciado.Task.IsCompletedSuccessfully.Should().BeTrue();
+        using var _ = AmbitoTenantExplicito.Establecer(propietario.Id);
+        await using var lectura = CrearContextoPropietario(arnes.CadenaPropietario);
+        var trabajo = await lectura.TrabajosAnalisisDocumento.SingleAsync();
+        trabajo.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Pendiente);
+        trabajo.Intentos.Should().Be(apagado ? 0 : 1);
+        trabajo.IniciadoEnUtc.Should().BeNull();
+        (await lectura.RevisionesIaDocumento.AnyAsync()).Should().BeFalse();
+        (await lectura.DeteccionesTrabajador.AnyAsync()).Should().BeFalse();
+        (await lectura.NotificacionesUsuario.AnyAsync()).Should().BeFalse();
+    }
+
+    private sealed class InterrupcionDelGuardado(bool apagado) : SaveChangesInterceptor
+    {
+        public TaskCompletionSource Iniciado { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (eventData.Context is { } contexto
+                && contexto.ChangeTracker.Entries().Any(e =>
+                    e.State == EntityState.Added && e.Entity is RevisionIaDocumento or DeteccionTrabajador)
+                && Iniciado.TrySetResult())
+            {
+                if (apagado)
+                    await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken);
+                throw new InvalidOperationException("Primer guardado del análisis interrumpido.");
+            }
+            return result;
+        }
+    }
+
     /// <summary>
-    /// Un Documento de Trabajador y otro de Empresa, con sus dos trabajos en la cola y, si <paramref name="habilitado"/>,
+    /// Un Documento de Trabajador y otro de Empresa, con los trabajos elegidos y, si <paramref name="habilitado"/>,
     /// la instrucción vigente. Devuelve el usuario que los subió.
     /// </summary>
-    private static async Task<Guid> SembrarAsync(CaeManagerDbContext contexto, Guid tenantId, bool habilitado)
+    private static async Task<Guid> SembrarAsync(
+        CaeManagerDbContext contexto, Guid tenantId, bool habilitado, TipoAnalisisDocumento? solo = null)
     {
         using var _ = AmbitoTenantExplicito.Establecer(tenantId);
         var solicitanteId = Guid.NewGuid();
@@ -105,6 +177,8 @@ public class AnalisisIaSinInstruccionBajoRuntimeTests
         contexto.Empresas.Add(empresa);
         var trabajador = Trabajador.DeEmpresa(empresa.Id, "Ana", "Gómez", Dni);
         contexto.Trabajadores.Add(trabajador);
+        if (solo == TipoAnalisisDocumento.DeteccionTrabajadores)
+            contexto.Trabajadores.Add(Trabajador.DeEmpresa(empresa.Id, "Persona", "Ausente", "00000000T"));
 
         var apto = new TipoDocumento("Apto de prueba", 12, aplicaVencimientoAutomatico: true, orden: 1,
             AmbitoAplicacion.Trabajador, requerido: RequisitoDocumental.Si);
@@ -128,9 +202,12 @@ public class AnalisisIaSinInstruccionBajoRuntimeTests
         contexto.Documentos.AddRange(deTrabajador, deEmpresa);
         await contexto.SaveChangesAsync();
 
-        contexto.TrabajosAnalisisDocumento.AddRange(
-            new TrabajoAnalisisDocumento(deTrabajador.Id, solicitanteId, TipoAnalisisDocumento.VerificacionIa, deTrabajador.Version),
-            new TrabajoAnalisisDocumento(deEmpresa.Id, solicitanteId, TipoAnalisisDocumento.DeteccionTrabajadores));
+        if (solo is null or TipoAnalisisDocumento.VerificacionIa)
+            contexto.TrabajosAnalisisDocumento.Add(new TrabajoAnalisisDocumento(
+                deTrabajador.Id, solicitanteId, TipoAnalisisDocumento.VerificacionIa, deTrabajador.Version));
+        if (solo is null or TipoAnalisisDocumento.DeteccionTrabajadores)
+            contexto.TrabajosAnalisisDocumento.Add(new TrabajoAnalisisDocumento(
+                deEmpresa.Id, solicitanteId, TipoAnalisisDocumento.DeteccionTrabajadores));
         await contexto.SaveChangesAsync();
         return solicitanteId;
     }

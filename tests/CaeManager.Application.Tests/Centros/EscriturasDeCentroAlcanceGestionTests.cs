@@ -71,6 +71,22 @@ public class EscriturasDeCentroAlcanceGestionTests
         _contactos.Agregar(_contacto);
     }
 
+    /// <summary>Sin nada que guardar no hay auditoría con la que reconocer una confirmación, así que no se confirma.</summary>
+    [Fact]
+    public async Task Marcar_el_acceso_que_ya_es_principal_responde_con_exito_sin_confirmar_nada()
+    {
+        _canal.MarcarComoPrincipal();
+        var transaccion = new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa();
+
+        var resultado = await new MarcarCanalGestionPrincipalCommandHandler(
+                _canales, new AlcanceDatosServiceFalso(), _unitOfWork, transaccion)
+            .Handle(new MarcarCanalGestionPrincipalCommand(_canal.Id), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        _canal.EsPrincipal.Should().BeTrue();
+        (transaccion.Confirmadas, transaccion.Deshechas, _unitOfWork.VecesGuardado).Should().Be((0, 1, 0));
+    }
+
     // El caso y el código con el que cada handler responde «no existe» a quien no gestiona el Centro.
     public static TheoryData<string, string> Escrituras => new()
     {
@@ -183,7 +199,8 @@ public class EscriturasDeCentroAlcanceGestionTests
         EliminarCanalGestion => await new EliminarCanalGestionCommandHandler(_canales, alcance, _unitOfWork, _usuario)
             .Handle(new EliminarCanalGestionCommand(_canal.Id), CancellationToken.None),
 
-        MarcarCanalGestionPrincipal => await new MarcarCanalGestionPrincipalCommandHandler(_canales, alcance, _unitOfWork)
+        MarcarCanalGestionPrincipal => await new MarcarCanalGestionPrincipalCommandHandler(
+                _canales, alcance, _unitOfWork, new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa())
             .Handle(new MarcarCanalGestionPrincipalCommand(_canal.Id), CancellationToken.None),
 
         GuardarContactoAgenda => await new GuardarContactoAgendaCommandHandler(
