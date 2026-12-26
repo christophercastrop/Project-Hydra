@@ -10,11 +10,14 @@
 @using CaeManager.Application.Blindaje42.Commands.SolicitarCertificacionTgss
 @using CaeManager.Application.Blindaje42.Queries.ObtenerHistorialCertificacionesTgss
 @using CaeManager.Domain.Blindaje42
+@using CaeManager.Web.Features.Blindaje42.Recursos
 @using MediatR
 @using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.Extensions.Localization
 @inject IMediator Mediator
 @inject ToastService Toasts
 @inject TimeProvider Reloj
+@inject IStringLocalizer<TextosBlindaje42> Textos
 
 <DrawerFormulario Visible="Visible" VisibleChanged="CerrarAsync" Titulo="@($"Blindaje 42.1 · {EmpresaRazonSocial}")"
                   HayCambios="() => HayCambiosSinGuardar" Guardando="_guardandoSolicitud"                  MostrarGuardar="_puedeEscribir" TextoGuardar="Registrar solicitud" TextoCancelar="Cancelar" OnGuardar="RegistrarSolicitudAsync"
@@ -80,7 +83,9 @@
 
                     @if (solicitud.TieneEvidencia)
                     {
-                        <span class="detalle-tecnico">Justificante: @solicitud.EvidenciaNombreArchivo</span>
+                        @* El nombre accesible lleva la fecha: hay un enlace por solicitud. *@
+                        <a href="@($"/blindaje42/certificaciones/{solicitud.Id}/justificante")" target="_blank" rel="noopener"
+                           aria-label="@Textos["AriaDescargarJustificante", solicitud.FechaSolicitud.ToString("dd/MM/yyyy")]">@Textos["EnlaceDescargarJustificante"]</a>
                     }
 
                     @if (solicitud.Resultado is null && solicitud.Id == _historial[0].Id)

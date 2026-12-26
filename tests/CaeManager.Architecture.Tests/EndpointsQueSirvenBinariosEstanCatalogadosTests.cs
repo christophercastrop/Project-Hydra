@@ -56,6 +56,7 @@ public class EndpointsQueSirvenBinariosEstanCatalogadosTests
         ["/documentos/{id:guid}/archivo"] = PruebaDeDescargas,
         ["/documentos/revision-ia/{revisionId:guid}/archivo"] = PruebaDeDescargas,
         ["/subcontratas/verificaciones/{id:guid}/evidencia"] = PruebaDeDescargas,
+        ["/blindaje42/certificaciones/{id:guid}/justificante"] = PruebaDeDescargas,
         ["/auditoria/{id:guid}/archivo-anterior"] = PruebaDeDescargas,
         ["/visitas/{id:guid}/paquete-documental.zip"] = PruebaDeDescargas,
         ["/empresas/{id:guid}/paquete-documental.zip"] = PruebaDeDescargas,
@@ -84,6 +85,7 @@ public class EndpointsQueSirvenBinariosEstanCatalogadosTests
     {
         ["src/CaeManager.Web/Features/Documentos/DocumentosEndpoints.cs"] = (3, "por Id: /documentos/{id}/archivo y /documentos/revision-ia/{revisionId}/archivo, que comparten el único Results.File de ServirEnLinea; además plantilla.xlsx y exportar.xlsx, generadas"),
         ["src/CaeManager.Web/Features/Subcontratas/SubcontratasEndpoints.cs"] = (2, "por Id: evidencia de la verificación; además exportar.xlsx"),
+        ["src/CaeManager.Web/Features/Blindaje42/Blindaje42Endpoints.cs"] = (1, "por Id: justificante de una solicitud de certificación de la TGSS"),
         ["src/CaeManager.Web/Features/Auditoria/AuditoriaEndpoints.cs"] = (2, "por Id: archivo-anterior; además exportar.xlsx"),
         ["src/CaeManager.Web/Features/Visitas/VisitasEndpoints.cs"] = (2, "por Id: paquete-documental.zip; además exportar.xlsx"),
         ["src/CaeManager.Web/Features/Comunicaciones/ComunicacionesEndpoints.cs"] = (1, "por Id: adjunto de correo"),

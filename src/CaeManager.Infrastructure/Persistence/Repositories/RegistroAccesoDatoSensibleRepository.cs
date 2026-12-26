@@ -41,7 +41,8 @@ public class RegistroAccesoDatoSensibleRepository(
             // RegistroAccesoDocumentoSensibleRepository): desde las consultas,
             // una Sesión Privilegiada no llega aquí —AutorizacionSecretosDeTenantBehavior
             // deniega antes las dos familias de consultas y
-            // ObtenerAdjuntoParaDescargaQuery exige rol efectivo; a la comprobación de
+            // ObtenerAdjuntoParaDescargaQuery y
+            // ObtenerJustificanteCertificacionTgssParaDescargaQuery exigen rol efectivo; a la comprobación de
             // una credencial de acceso físico no llega porque AutorizacionInbound no
             // concede ninguna capacidad en una Sesión Privilegiada—, y si algún
             // día llegara, el registro que no se puede escribir significa que el

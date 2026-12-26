@@ -19,7 +19,9 @@ namespace CaeManager.Application.Common;
 /// <para>
 /// También lo llama <c>ObtenerAdjuntoParaDescargaQuery</c>, con la misma regla:
 /// un adjunto de correo no es una credencial, pero es contenido sin clasificar
-/// que una persona se lleva, y no tiene otro rastro donde quedar.
+/// que una persona se lleva, y no tiene otro rastro donde quedar. Igual
+/// <c>ObtenerJustificanteCertificacionTgssParaDescargaQuery</c>, por el justificante
+/// de una solicitud a la TGSS.
 /// </para>
 ///
 /// <para>
@@ -29,7 +31,7 @@ namespace CaeManager.Application.Common;
 /// si hubiera impersonación, el usuario simulado. Hoy no la hay en este camino:
 /// la impersonación es una Sesión Privilegiada y
 /// <see cref="AutorizacionSecretosDeTenantBehavior{TRequest,TResponse}"/> deniega
-/// antes estas consultas, y la descarga de adjuntos exige rol efectivo; la separación queda por si eso cambia.
+/// antes estas consultas, y las descargas de adjuntos y de justificantes exigen rol efectivo; la separación queda por si eso cambia.
 /// </para>
 /// </summary>
 public interface IRegistroAccesoDatoSensibleService
