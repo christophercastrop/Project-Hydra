@@ -14,8 +14,9 @@ namespace CaeManager.Application.Subcontratas.Commands.EditarSubcontrata;
 
 /// <summary>
 /// Una Relación Empresarial vigente solo se cierra por ausencia si su contraparte estaba marcada en el
-/// formulario y sigue en el ámbito efectivo en el momento de guardar. Omitir los IDs mostrados de un
-/// eje desactiva las bajas por ausencia en ese eje.
+/// formulario y sigue en el ámbito efectivo en el momento de guardar. Una contraparte que ya se mostraba
+/// marcada tampoco es un alta: si no está vigente al guardar, otra persona la cerró y sigue cerrada.
+/// Omitir los IDs mostrados de un eje desactiva las bajas por ausencia en ese eje.
 /// </summary>
 [AreaDelEncargo("Subcontratas")]
 public record EditarSubcontrataCommand(
@@ -99,7 +100,8 @@ public class EditarSubcontrataCommandHandler(
         var empresaIdsDeseados = request.EmpresaIds.Distinct().ToHashSet();
         var empresaIdsActuales = contrapartes.EmpresaPropiaIds.ToHashSet();
 
-        var empresaIdsNuevos = empresaIdsDeseados.Except(empresaIdsActuales).ToList();
+        // Lo que el formulario ya enseñaba marcado no es nuevo: si no está vigente, otra persona lo cerró entretanto.
+        var empresaIdsNuevos = empresaIdsDeseados.Except(empresaIdsActuales).Except(request.EmpresasPropiasMostradas ?? []).ToList();
         // Asignación de Cartera: una vinculación nueva fuera de la cartera es una escritura sobre esa
         // Empresa o ese Cliente empresarial, así que «no existe» (lo mismo para ClienteIds abajo).
         if (await empresasContext.Empresas.Where(e => empresaIdsNuevos.Contains(e.Id)).CountAsync(cancellationToken) != empresaIdsNuevos.Count
@@ -109,7 +111,7 @@ public class EditarSubcontrataCommandHandler(
         var clienteIdsDeseados = request.ClienteIds.Distinct().ToHashSet();
         var clienteIdsActuales = contrapartes.ClienteIds.ToHashSet();
 
-        var clienteIdsNuevos = clienteIdsDeseados.Except(clienteIdsActuales).ToList();
+        var clienteIdsNuevos = clienteIdsDeseados.Except(clienteIdsActuales).Except(request.ClientesEmpresarialesMostrados ?? []).ToList();
 
         // EP-4, aplicada en D3, y DN-7: D5 abre las Subcontratas al Tenant TEC, pero una Relación Empresarial nueva con un Cliente
         // empresarial es un alta de Outbound, cerrada al Tenant TEC participante sin línea Outbound, como en
@@ -176,8 +178,8 @@ public class EditarSubcontrataCommandHandler(
 
         // El candidato a enmarcadaEn de una nueva Relación Empresarial con un Cliente empresarial
         // se busca en el conjunto final de Empresas propias vinculadas, incluidas las que ya estaban
-        // vinculadas y se conservan aunque el formulario no las mostrara.
-        var empresaIdsFinales = empresaIdsDeseados.Union(empresaIdsActuales.Except(bajasDeEmpresa)).ToHashSet();
+        // vinculadas y se conservan aunque el formulario no las mostrara. Una que seguía marcada y otra persona cerró no cuenta.
+        var empresaIdsFinales = empresaIdsActuales.Except(bajasDeEmpresa).Union(empresaIdsNuevos).ToHashSet();
         foreach (var clienteId in clienteIdsNuevos)
         {
             var enmarcadaEnId = await relacionEmpresarialRepositorio.ObtenerCandidatoUnicoParaEnmarcarAsync(
