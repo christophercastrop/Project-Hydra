@@ -38,10 +38,11 @@ public class RenovarListadoDePersonalBajoRuntimeTests
             var cliente = Empresa.CrearComoCliente("Cliente Runtime S.A.", "A58818501", esCritico: false, notas: null, gestor);
             var tipo = new TipoDocumento("Listado de personal", 12, aplicaVencimientoAutomatico: true, orden: 1,
                 AmbitoAplicacion.Empresa, requerido: RequisitoDocumental.Si);
-            tipo.EstablecerLecturaIaActiva(true);
-            tipo.EstablecerDeteccionTrabajadoresActiva(true);
             siembra.AddRange(empresa, cliente, tipo);
             await siembra.SaveChangesAsync();
+            // Después de crearlo: al insertar un Tipo sin clasificar, la base apaga la lectura con IA.
+            tipo.EstablecerLecturaIaActiva(true);
+            tipo.EstablecerDeteccionTrabajadoresActiva(true);
 
             var anterior = Documento.DeEmpresa(empresa.Id, tipo.Id, DiaDeNegocio.Hoy(), VigenciaDocumento.NoCaduca, "original.pdf");
             siembra.AddRange(
