@@ -65,24 +65,32 @@ public class DesenlaceDelAnalisisIaTests
         guardados.Should().Be(1);
     }
 
-    /// <summary>El aviso lleva adonde se puede volver a pedir; si el Documento ya no está, al listado de Trabajadores.</summary>
+    /// <summary>
+    /// El aviso lleva a las propuestas y adonde se puede volver a pedir. Si el Documento ya no está o no se puede leer, al
+    /// listado de Trabajadores: el desenlace se guarda igual.
+    /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Una_deteccion_fallida_avisa_con_enlace_a_la_deteccion_de_su_Empresa(bool existeElDocumento)
+    [InlineData(true, "existe", true)]
+    [InlineData(false, "existe", true)]
+    [InlineData(false, "no-esta", false)]
+    [InlineData(false, "no-se-lee", false)]
+    public async Task La_campana_de_una_deteccion_enlaza_a_la_deteccion_de_su_Empresa(bool conExito, string documentoEnLaBase, bool aSuEmpresa)
     {
         var documento = Documento.DeEmpresa(Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 9, 1), VigenciaDocumento.NoCaduca, "listado.pdf");
-        var (trabajo, campanas, _, _) = await ProcesarAsync(
-            TipoAnalisisDocumento.DeteccionTrabajadores, motivo: null, new FileNotFoundException(), existeElDocumento ? documento : null);
+        var (trabajo, campanas, _, guardados) = await ProcesarAsync(
+            TipoAnalisisDocumento.DeteccionTrabajadores, motivo: null, conExito ? null : new FileNotFoundException(),
+            documentoEnLaBase == "existe" ? documento : null, documentosIlegibles: documentoEnLaBase == "no-se-lee");
 
-        trabajo.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Fallido);
+        trabajo.Estado.Should().Be(conExito ? EstadoTrabajoAnalisisDocumento.Completado : EstadoTrabajoAnalisisDocumento.Fallido);
+        guardados.Should().Be(1);
         campanas.Should().ContainSingle().Which.UrlAccion.Should().Be(
-            existeElDocumento ? $"/empresas/{documento.EmpresaId}/deteccion-trabajadores" : "/trabajadores");
+            aSuEmpresa ? $"/empresas/{documento.EmpresaId}/deteccion-trabajadores" : "/trabajadores");
     }
 
     private static async Task<(TrabajoAnalisisDocumento Trabajo, List<NotificacionUsuario> Campanas, long Contados, int Guardados)>
         ProcesarAsync(
-            TipoAnalisisDocumento tipo, string? motivo, Exception? fallo = null, Documento? documento = null)
+            TipoAnalisisDocumento tipo, string? motivo, Exception? fallo = null, Documento? documento = null,
+            bool documentosIlegibles = false)
     {
         var trabajo = new TrabajoAnalisisDocumento(documento?.Id ?? Guid.NewGuid(), Guid.NewGuid(), tipo);
         trabajo.MarcarEnProceso();
@@ -112,7 +120,8 @@ public class DesenlaceDelAnalisisIaTests
             .AddSingleton<IVerificacionIaDocumentoService>(new VerificacionFija(motivo))
             .AddSingleton<IDeteccionTrabajadoresService>(new DeteccionFija(motivo, fallo))
             .AddSingleton(SondeoConRetrocesoTests.Doble<IDocumentosQueryContext>.Crear(m =>
-                m.Name == $"get_{nameof(IDocumentosQueryContext.Documentos)}"
+                documentosIlegibles ? throw new InvalidOperationException("Sin conexión.")
+                : m.Name == $"get_{nameof(IDocumentosQueryContext.Documentos)}"
                     ? new TestAsyncQueryable<Documento>(new[] { documento }.OfType<Documento>().AsQueryable())
                     : null))
             .BuildServiceProvider();

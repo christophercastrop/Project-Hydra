@@ -523,7 +523,7 @@ public class ProcesadorAnalisisDocumentoHostedService(
     /// un fallo transitorio que el propio sondeo va a reintentar en
     /// segundos, no algo que el usuario tenga que atender ya.
     /// </summary>
-    private static async Task AvisarSiCorrespondeAsync(
+    private async Task AvisarSiCorrespondeAsync(
         IServiceProvider servicios, TrabajoAnalisisDocumento trabajo, CancellationToken cancellationToken)
     {
         if (trabajo.UsuarioSolicitanteId is not { } usuarioId) return;
@@ -537,14 +537,31 @@ public class ProcesadorAnalisisDocumentoHostedService(
 
         if (aviso is not { } valores) return;
 
-        // Donde se puede volver a pedir. Si el Documento ya no está, queda el enlace general.
-        if (trabajo is { Estado: EstadoTrabajoAnalisisDocumento.Fallido, Tipo: TipoAnalisisDocumento.DeteccionTrabajadores }
-            && await servicios.GetRequiredService<IDocumentosQueryContext>().Documentos
-                .Where(d => d.Id == trabajo.DocumentoId).Select(d => d.EmpresaId).FirstOrDefaultAsync(cancellationToken) is { } empresaId)
+        // La pantalla con las propuestas y donde se puede volver a pedir. Si no se sabe la Empresa, queda el enlace general.
+        if (trabajo.Tipo == TipoAnalisisDocumento.DeteccionTrabajadores
+            && await EmpresaDelDocumentoAsync(servicios, trabajo, cancellationToken) is { } empresaId)
             valores = valores with { UrlAccion = $"/empresas/{empresaId}/deteccion-trabajadores", TextoAccion = "Ver detección" };
 
         servicios.GetRequiredService<INotificacionUsuarioRepository>()
             .Agregar(new NotificacionUsuario(usuarioId, valores.Titulo, valores.Mensaje, valores.UrlAccion, valores.TextoAccion));
+    }
+
+    /// <summary>Solo decide el enlace del aviso: un fallo aquí no puede impedir que se guarde el desenlace del análisis.</summary>
+    private async Task<Guid?> EmpresaDelDocumentoAsync(
+        IServiceProvider servicios, TrabajoAnalisisDocumento trabajo, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await servicios.GetRequiredService<IDocumentosQueryContext>().Documentos
+                .Where(d => d.Id == trabajo.DocumentoId).Select(d => d.EmpresaId).FirstOrDefaultAsync(cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(
+                "No se pudo leer la Empresa del documento {DocumentoId}: el aviso del trabajo {TrabajoId} lleva el enlace general. {Diagnostico}",
+                trabajo.DocumentoId, trabajo.Id, DiagnosticoExcepcion.Describir(ex));
+            return null;
+        }
     }
 
     // Con tres tipos, los ternarios originales ya no escalaban.
@@ -556,7 +573,7 @@ public class ProcesadorAnalisisDocumentoHostedService(
             "/documentos/revision-ia", "Ver revisión"),
         TipoAnalisisDocumento.DeteccionTrabajadores => (
             "Detección de personal terminada",
-            "Ya se ha analizado el documento que subiste en busca de altas y bajas de personal.",
+            "Ya se ha analizado el listado en busca de altas y bajas de personal.",
             "/trabajadores", "Ver trabajadores"),
         _ => (
             "Validación de documento oficial terminada",

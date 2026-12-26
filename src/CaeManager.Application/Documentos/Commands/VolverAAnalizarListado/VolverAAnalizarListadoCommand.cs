@@ -42,7 +42,7 @@ public class VolverAAnalizarListadoCommandHandler(
         var trabajos = await colaAnalisis.ObtenerPorDocumentosAsync(
             [documento.Id], TipoAnalisisDocumento.DeteccionTrabajadores, cancellationToken);
         if (trabajos.Any(t => t.Estado is EstadoTrabajoAnalisisDocumento.Pendiente or EstadoTrabajoAnalisisDocumento.Procesando))
-            return Result.Fallo(Error.Crear("AnalisisPersonal.EnMarcha", "Este listado ya se está analizando. Te avisaremos cuando termine."));
+            return Result.Fallo(Error.Crear("AnalisisPersonal.EnMarcha", "Este listado ya se está analizando."));
 
         if (trabajos.FirstOrDefault() is not { Estado: EstadoTrabajoAnalisisDocumento.Fallido } fallido)
             return Result.Fallo(Error.Crear("AnalisisPersonal.SinFallo", "El último análisis de este listado no falló: no hay nada que repetir."));
