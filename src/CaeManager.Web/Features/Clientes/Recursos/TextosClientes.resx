@@ -263,6 +263,15 @@
   <data name="AltaGuiadaErrorSeleccionaCliente" xml:space="preserve">
     <value>Selecciona un Cliente.</value>
   </data>
+  <data name="AltaGuiadaVinculacionSinConfirmar" xml:space="preserve">
+    <value>No se ha podido confirmar la vinculación. Vuelve a intentarlo.</value>
+  </data>
+  <data name="AltaGuiadaCorreoNoValido" xml:space="preserve">
+    <value>Introduce un correo válido.</value>
+  </data>
+  <data name="AltaGuiadaLongitudMaxima" xml:space="preserve">
+    <value>Introduce como máximo {0} caracteres.</value>
+  </data>
   <data name="AltaGuiadaToastVinculada" xml:space="preserve">
     <value>Empresa vinculada al Cliente.</value>
   </data>
@@ -701,6 +710,7 @@
   <data name="ToastClienteRestaurado" xml:space="preserve"><value>Baja del Cliente deshecha</value></data>
   <data name="CentroTodoValidado" xml:space="preserve"><value>Todo validado en la plataforma</value></data>
   <data name="InformacionGuardada" xml:space="preserve"><value>Información guardada</value></data>
+  <data name="NotaCambiadaMientrasSeEditaba" xml:space="preserve"><value>La nota guardada ha cambiado mientras escribías. Ahora dice: «{0}». Si guardas, la sustituirás por la tuya.</value></data>
   <data name="NotaInternaGuardada" xml:space="preserve"><value>Nota interna guardada</value></data>
   <data name="CifCopiado" xml:space="preserve"><value>CIF {0} copiado al portapapeles</value></data>
   <data name="CodigoClienteCopiado" xml:space="preserve"><value>Código de cliente copiado al portapapeles</value></data>

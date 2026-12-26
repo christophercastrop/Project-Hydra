@@ -427,6 +427,9 @@ else
     /// lo del otro.
     /// </summary>
     private string _notaEditada = string.Empty;
+
+    /// <summary>La nota que esta persona acaba de guardar, hasta que una relectura la traiga: no es un cambio ajeno.</summary>
+    private string? _borradorGuardado;
     private bool _guardandoNota;
 
     private readonly InstantaneaFormulario _instantaneaIdentidad = new();
@@ -585,6 +588,7 @@ else
         _cifEditado = string.Empty;
         _esCriticoEditado = false;
         _notaEditada = string.Empty;
+        _borradorGuardado = null;
         _guardandoNota = false;
         _mensajeErrorNota = null;
     }
@@ -632,8 +636,15 @@ else
         {
             var detalle = await Mediator.Send(new ObtenerClientePorIdQuery(id), _cancelacion);
             if (carga != _cargaCabecera) return;
+            var anterior = _borradorGuardado ?? _detalle?.Notas ?? string.Empty;
+            _borradorGuardado = null;
+            var vigente = detalle?.Notas ?? string.Empty;
+            if (_detalle is null || detalle is null || _notaEditada == anterior)
+                _notaEditada = vigente;
+            // Se conserva lo escrito, pero la Version que llega ya incluye la nota ajena: guardar la sustituiría sin conflicto.
+            else if (vigente.Trim() != anterior.Trim() && vigente.Trim() != _notaEditada.Trim())
+                _mensajeErrorNota = Textos["NotaCambiadaMientrasSeEditaba", vigente];
             _detalle = detalle;
-            _notaEditada = detalle?.Notas ?? string.Empty;
             // Una petición de edición («e») no sobrevive a una ficha que no existe (o ya no se
             // ve): mismo motivo que abajo.
             if (detalle is null)
@@ -876,7 +887,8 @@ else
 
         try
         {
-            var nota = string.IsNullOrWhiteSpace(_notaEditada) ? null : _notaEditada;
+            var borrador = _notaEditada;
+            var nota = string.IsNullOrWhiteSpace(borrador) ? null : borrador;
             var resultado = await Mediator.Send(new EditarClienteCommand(
                 detalle.Id, detalle.RazonSocial, detalle.Cif, detalle.EsCritico, nota, detalle.Version));
 
@@ -898,8 +910,10 @@ else
                 return;
             }
 
+            WorkspaceService.NotificarEntidadGuardada(EntidadWorkspace.Cliente, detalle.Id);
             ToastService.Mostrar(Textos["NotaInternaGuardada"].Value, TonoToast.Exito);
             if (generacion != _generacion) return;
+            _borradorGuardado = borrador;
             await CargarCabeceraAsync();
         }
         catch (ValidationException ex)

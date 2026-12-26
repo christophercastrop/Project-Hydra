@@ -15,6 +15,22 @@ namespace CaeManager.Web.Tests;
 public partial class Cliente360Gen2Tests
 {
     [Fact]
+    public async Task Guardar_la_nota_avisa_del_guardado_del_Cliente_empresarial()
+    {
+        var id = Guid.NewGuid();
+        var mediador = Registrar(new MediatorFalso());
+        mediador.Detalles[id] = Detalle(id, "Empresa de prueba");
+        mediador.Resumenes[id] = Resumen(id, 3, 42);
+        var cut = Renderizar(id, "notas");
+        var avisos = this.EscucharAvisosDeGuardado();
+
+        await EscribirAsync(cut.Find("textarea"), "Nota de prueba");
+        await Boton(cut, "Guardar nota").ClickAsync(new MouseEventArgs());
+
+        avisos.Should().Equal([(EntidadWorkspace.Cliente, id)]);
+    }
+
+    [Fact]
     public async Task Guardar_la_identidad_avisa_del_guardado_con_el_tipo_y_el_id_del_Cliente_empresarial()
     {
         var id = Guid.NewGuid();

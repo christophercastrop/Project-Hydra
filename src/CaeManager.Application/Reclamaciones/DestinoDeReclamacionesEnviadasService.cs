@@ -140,6 +140,31 @@ public class DestinoDeReclamacionesEnviadasService(
         return resultado;
     }
 
+    /// <summary>
+    /// De <paramref name="reclamacionIds"/>, las que no nombran a ningún Trabajador y solo pidieron Documentos que ya no constan: no se
+    /// sabe si eran de la propia Empresa o de sus Trabajadores. <see cref="DerivarAsync"/> no las devuelve.
+    /// </summary>
+    public async Task<IReadOnlySet<Guid>> SinSaberDeQuienEranAsync(
+        IReadOnlyCollection<Guid> reclamacionIds, CancellationToken cancellationToken)
+    {
+        if (reclamacionIds.Count == 0)
+            return new HashSet<Guid>();
+
+        var ids = reclamacionIds.Distinct().ToList();
+        var lineas = await reclamacionesContext.ReclamacionesDocumentalesDocumento
+            .Where(l => ids.Contains(l.ReclamacionDocumentalId))
+            .Select(l => new { l.ReclamacionDocumentalId, l.DocumentoId, l.TrabajadorId })
+            .ToListAsync(cancellationToken);
+        var documentoIds = lineas.Where(l => l.DocumentoId is not null).Select(l => l.DocumentoId!.Value).Distinct().ToList();
+        var constan = (await documentosContext.Documentos
+            .Where(d => documentoIds.Contains(d.Id)).Select(d => d.Id).ToListAsync(cancellationToken)).ToHashSet();
+
+        return lineas.GroupBy(l => l.ReclamacionDocumentalId)
+            .Where(g => g.All(l => l.TrabajadorId is null && l.DocumentoId is { } id && !constan.Contains(id)))
+            .Select(g => g.Key)
+            .ToHashSet();
+    }
+
     /// <summary>La última reclamación enviada a una Empresa empleadora que pidió documentos de Trabajadores de un Cliente.</summary>
     public sealed record UltimaReclamacionDeClienteViaEmpresa(Guid Id, DateTime FechaEnvioUtc, int TotalDocumentos, Guid? ConversacionId, string EmpresaNombre);
 

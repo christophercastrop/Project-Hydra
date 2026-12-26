@@ -63,6 +63,41 @@ public class RastrosDeReclamacionesPorRolTests
         filas.Should().ContainSingle().Which.TitularId.Should().Be(_cliente.Id);
     }
 
+    [Fact]
+    public async Task Una_reclamacion_sin_destino_determinado_no_oculta_otra_a_la_misma_Empresa()
+    {
+        var empresa = Empresa.CrearComoCliente("Contratista SL", "B87654323", false, null, null);
+        _empresas.ListaEmpresas.Add(empresa);
+        // Sus Trabajadores ya no constan: ninguna de las dos tiene un destino de hoy.
+        ReclamacionDocumental Pedida(int dias) => ReclamacionDocumental.ParaEmpresaEmpleadora(
+            empresa.Id, Guid.NewGuid(), "agenda@contratista.example", DateTime.UtcNow.AddDays(-dias), [], Guid.NewGuid(),
+            [new DocumentoQueFaltaPedido(Guid.NewGuid(), Guid.NewGuid())]);
+        var antigua = Pedida(20);
+        _reclamaciones.Lista.AddRange([antigua, Pedida(2)]);
+
+        var filas = await SinRespuestaComo("GestorCae");
+
+        filas.Where(f => f.TitularId == empresa.Id).Should().ContainSingle().Which.ReclamacionId.Should().Be(antigua.Id);
+    }
+
+    [Fact]
+    public async Task Una_reclamacion_cuyos_Documentos_ya_no_constan_no_oculta_otra_a_la_misma_Empresa()
+    {
+        var empresa = Empresa.CrearComoCliente("Contratista SL", "B87654323", false, null, null);
+        _empresas.ListaEmpresas.Add(empresa);
+        // La antigua pide algo que falta a la propia Empresa. De la reciente ya no se sabe si era de ella o de sus Trabajadores.
+        var antigua = ReclamacionDocumental.ParaEmpresa(
+            empresa.Id, Guid.NewGuid(), "agenda@contratista.example", DateTime.UtcNow.AddDays(-20), [], Guid.NewGuid(),
+            [new DocumentoQueFaltaPedido(Guid.NewGuid(), null)]);
+        var reciente = ReclamacionDocumental.ParaEmpresaEmpleadora(
+            empresa.Id, Guid.NewGuid(), "agenda@contratista.example", DateTime.UtcNow.AddDays(-2), [Guid.NewGuid()], Guid.NewGuid());
+        _reclamaciones.Lista.AddRange([antigua, reciente]);
+
+        var filas = await SinRespuestaComo("GestorCae");
+
+        filas.Where(f => f.TitularId == empresa.Id).Should().ContainSingle().Which.ReclamacionId.Should().Be(antigua.Id);
+    }
+
     [Theory]
     [InlineData("Consulta")]
     [InlineData("Cliente")]

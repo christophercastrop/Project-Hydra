@@ -224,7 +224,23 @@ public partial class ClienteDetalle : CaeManager.Web.Components.PaginaInteractiv
     private IReadOnlyList<BreadcrumbElemento> Miguero =>
         [new BreadcrumbElemento(Textos["MigaClientes"]), new BreadcrumbElemento(_detalle?.RazonSocial ?? "…")];
 
-    protected override void OnInitialized() => _cancelacion = _ciclo.Token;
+    protected override void OnInitialized()
+    {
+        _cancelacion = _ciclo.Token;
+        WorkspaceService.OnEntidadGuardada += AlGuardarEntidad;
+    }
+
+    private void AlGuardarEntidad(EntidadWorkspace tipo, Guid id)
+    {
+        if (tipo != EntidadWorkspace.Cliente) return;
+        _ = InvokeAsync(async () =>
+        {
+            if (_cancelacion.IsCancellationRequested || _detalle?.Id != id) return;
+            var generacion = _generacion;
+            await LeerCabeceraAsync(mostrarCarga: false);
+            if (generacion == _generacion) StateHasChanged();
+        });
+    }
 
     protected override async Task OnParametersSetAsync()
     {
@@ -512,24 +528,34 @@ public partial class ClienteDetalle : CaeManager.Web.Components.PaginaInteractiv
     /// <summary>Un doble clic en «Reintentar» no lanza una segunda cadena: la primera ya puso _cargando.</summary>
     private Task ReintentarAsync() => _cargando ? Task.CompletedTask : CargarTodoAsync();
 
-    private async Task CargarCabeceraAsync()
+    private Task CargarCabeceraAsync() => LeerCabeceraAsync(mostrarCarga: true);
+
+    /// <summary>
+    /// Sin <paramref name="mostrarCarga"/> es una relectura de fondo: si falla, se queda la cabecera que ya se veía. Cambiar la
+    /// ficha entera por el estado de error se llevaría por delante una nota a medio escribir.
+    /// </summary>
+    private async Task LeerCabeceraAsync(bool mostrarCarga)
     {
         var carga = ++_cargaCabecera;
         var id = ClienteId;
-        _cargando = true;
-        _error = false;
-        _noEncontrada = false;
+        _cargando = mostrarCarga;
+        if (mostrarCarga)
+        {
+            _error = false;
+            _noEncontrada = false;
+        }
 
         try
         {
             var detalle = await Mediator.Send(new ObtenerClientePorIdQuery(id), _cancelacion);
             if (carga != _cargaCabecera) return;
             _detalle = detalle;
+            _error = false;
             _noEncontrada = detalle is null;
         }
         catch (Exception)
         {
-            if (carga == _cargaCabecera)
+            if (carga == _cargaCabecera && mostrarCarga)
                 _error = true;
         }
         finally
@@ -731,6 +757,7 @@ public partial class ClienteDetalle : CaeManager.Web.Components.PaginaInteractiv
     /// </summary>
     public void Dispose()
     {
+        WorkspaceService.OnEntidadGuardada -= AlGuardarEntidad;
         InvalidarCargas();
         _ciclo.Cancel();
         _ciclo.Dispose();
