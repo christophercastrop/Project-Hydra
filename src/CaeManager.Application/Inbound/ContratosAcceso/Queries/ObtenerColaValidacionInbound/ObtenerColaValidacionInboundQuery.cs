@@ -80,6 +80,13 @@ public record DocumentoPendienteInboundDto(
 public sealed record AntecedenteValidacionInboundDto(DateTime DecisionEnUtc, EstadoEvidenciaInbound Estado,
     CausaRechazoEvidenciaInbound? Causa, DateOnly FechaEmision);
 
+/// <summary>
+/// Los contratos de la cola cambiaron en cada intento de leerla. No es una cola vacía: quien la pide lo trata como una lectura
+/// fallida que se puede reintentar.
+/// </summary>
+public sealed class ColaValidacionCambianteException()
+    : LecturaCambianteException("Inbound.ColaValidacionCambiante", "Los contratos de acceso cambiaron mientras se leía la cola de validación.");
+
 public class ObtenerColaValidacionInboundQueryHandler(
     IContratosAccesoQueryContext contratosContext,
     IAlcanceDatosService alcanceDatos,
@@ -99,7 +106,23 @@ public class ObtenerColaValidacionInboundQueryHandler(
     IInvalidadorAlcance? invalidador = null)
     : IRequestHandler<ObtenerColaValidacionInboundQuery, IReadOnlyList<DocumentoPendienteInboundDto>>
 {
+    private const int IntentosDeLectura = 2;
+
     public async Task<IReadOnlyList<DocumentoPendienteInboundDto>> Handle(
+        ObtenerColaValidacionInboundQuery request, CancellationToken cancellationToken)
+    {
+        // Cada intento vuelve a decidir la autoridad desde cero: un contrato que ya no se puede leer no vuelve a entrar.
+        for (var intento = 0; intento < IntentosDeLectura; intento++)
+        {
+            if (await LeerAsync(request, cancellationToken) is { } cola)
+                return cola;
+        }
+
+        throw new ColaValidacionCambianteException();
+    }
+
+    /// <summary>La cola, o null si algún contrato cambió durante la lectura y no se puede entregar.</summary>
+    private async Task<IReadOnlyList<DocumentoPendienteInboundDto>?> LeerAsync(
         ObtenerColaValidacionInboundQuery request, CancellationToken cancellationToken)
     {
         // La cola es de quien valida: sin ValidarInbound (B-03) no se lista nada ni se toca el lector, como en el Command
@@ -350,9 +373,8 @@ public class ObtenerColaValidacionInboundQueryHandler(
             }
         }
 
-        if (cola.Count == 0)
-            return [];
-        // Los lotes pueden vincular varias filas. Si cambia un contrato se descarta la instantánea entera.
+        // Los lotes pueden vincular varias filas. Si cambia un contrato se descarta la instantánea entera. También sin filas: el
+        // propio cambio puede haberlas dejado fuera, y entonces la cola no está vacía.
         cartera?.Invalidar();
         if (await currentUser.ObtenerUsuarioActualIdAsync() != usuario
             || actorAuditoria is not null && await actorAuditoria.ObtenerAsync() != actor
@@ -365,7 +387,7 @@ public class ObtenerColaValidacionInboundQueryHandler(
             .ToListAsync(cancellationToken);
         if (comprobados.Count != esperados.Count || comprobados.Any(c =>
             esperados[c.Id] != (c.TenantId, c.CentroId, c.TenantContratistaId, c.Version)))
-            return [];
-        return planificador?.Ordenar(cola) ?? cola;
+            return null;
+        return cola.Count == 0 ? [] : planificador?.Ordenar(cola) ?? cola;
     }
 }
