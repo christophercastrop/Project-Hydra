@@ -173,6 +173,51 @@ public class TextoDeClasificacionCorreoIaTests
         }
     }
 
+    /// <summary>Enmascarar solo quita identificadores: las palabras pegadas a una dirección salen todas.</summary>
+    [Theory]
+    [InlineData("ana@example.test<hr>No autorizamos el acceso", "[CORREO_1] No autorizamos el acceso")]
+    [InlineData("<section>ana@example.test</section>Sin permiso", "[CORREO_1] Sin permiso")]
+    [InlineData("<pre>ana@example.test</pre>no autorizamos", "[CORREO_1] no autorizamos")]
+    [InlineData("<span>ana@example.test</span><span>No autorizamos</span>", "[CORREO_1]No autorizamos")]
+    [InlineData("<a href='#'>ana@example.test</a>No autorizamos", "[CORREO_1]No autorizamos")]
+    [InlineData("<a href='#'>ana@example.com</a>no autorizamos", "[CORREO_1]no autorizamos")]
+    [InlineData("ana@example.test<!-- nota -->Sin permiso", "[CORREO_1]Sin permiso")]
+    [InlineData("a<b>na@exam</b>ple.test<hr>Según lo hablado", "[CORREO_1] Según lo hablado")]
+    [InlineData("a<b>na@example.test</b>No autorizamos", "[CORREO_1]No autorizamos")]
+    [InlineData("No autorizo<hr>ana@example.test<hr>Sin permiso", "No autorizo [CORREO_1] Sin permiso")]
+    public async Task Las_palabras_pegadas_a_una_direccion_de_correo_se_conservan(string html, string esperado)
+    {
+        foreach (var ruta in Enum.GetValues<Ruta>())
+        {
+            var texto = await TextoEnviadoAsync(ruta, Conversacion($"<p>{html}</p><p>Gracias</p>"));
+
+            // Un comentario deja un espacio en una ruta y nada en la otra: aquí solo importan las palabras.
+            SinEspacioTrasLaDireccion(texto).Should()
+                .EndWith(SinEspacioTrasLaDireccion($"{esperado} Gracias"), "es la ruta {0}", ruta).And.NotContain("example");
+        }
+
+        var preparado = TextoDeClasificacionCorreo.PrepararAcotado([(string.Empty, html)], TopeDelTexto)!;
+        preparado.Identificadores.Should().ContainSingle().Which.ValorOriginal
+            .Should().Be(html.Contains("example.com", StringComparison.Ordinal) ? "ana@example.com" : "ana@example.test");
+
+        static string SinEspacioTrasLaDireccion(string t) => t.Replace("[CORREO_1] ", "[CORREO_1]", StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("ana@exam<b>ple.test</b>", "ana@example.test")]
+    [InlineData("ana@example.co<b>m</b>", "ana@example.com")]
+    [InlineData("ana@example.com<b>.es</b>", "ana@example.com.es")]
+    [InlineData("ana@mail.exam<hr>ple.test", "ana@mail.example.test")]
+    [InlineData("an<b>a@example.test</b>", "ana@example.test")]
+    public async Task Una_direccion_de_correo_partida_se_oculta_entera(string html, string direccion)
+    {
+        foreach (var ruta in Enum.GetValues<Ruta>())
+            (await TextoEnviadoAsync(ruta, Conversacion($"Escribe a {html}, gracias"))).Should().EndWith("Escribe a [CORREO_1], gracias", "es la ruta {0}", ruta);
+
+        TextoDeClasificacionCorreo.PrepararAcotado([(string.Empty, html)], TopeDelTexto)!.Identificadores
+            .Should().ContainSingle().Which.ValorOriginal.Should().Be(direccion);
+    }
+
     [Theory]
     [InlineData(Ruta.Relevancia)]
     [InlineData(Ruta.Intencion)]
@@ -460,6 +505,35 @@ public class TextoDeClasificacionCorreoIaTests
 
         (await ProponerIntencionAsync(conversacion, sur)).Propuesta.EntidadPropuestaId.Should().Be(sur.Id, "control: solo se conoce uno");
         (await ProponerIntencionAsync(conversacion, norte, sur)).Propuesta.EntidadPropuestaId.Should().BeNull();
+    }
+
+    /// <summary>El asunto es texto: un nombre entre ángulos cuenta como mencionado y sale a clasificar.</summary>
+    [Theory]
+    [InlineData("Acceso <Centro Norte>", "También Centro Sur", false)]
+    [InlineData("Acceso <Centro Norte>", "Gracias", true)]
+    [InlineData("Obras & accesos <Centro Norte>", "Gracias", true)]
+    public async Task La_intencion_lee_el_nombre_del_Centro_que_el_asunto_lleva_entre_angulos(string asunto, string cuerpo, bool proponeNorte)
+    {
+        var conversacion = new Conversacion(asunto);
+        conversacion.AsignarCliente(Guid.NewGuid());
+        conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "cae@example.test", cuerpo, Fecha);
+        var norte = new Centro(conversacion.ClienteId!.Value, Guid.NewGuid(), "Centro Norte");
+        var sur = new Centro(conversacion.ClienteId!.Value, Guid.NewGuid(), "Centro Sur");
+
+        var (texto, propuesta) = await ProponerIntencionAsync(conversacion, norte, sur);
+
+        texto.Should().Be($"{asunto}\n{cuerpo}");
+        propuesta.EntidadPropuestaId.Should().Be(proponeNorte ? norte.Id : null);
+    }
+
+    [Fact]
+    public async Task Un_telefono_partido_en_el_asunto_no_sale()
+    {
+        var conversacion = new Conversacion("Llamar al 612<b>345</b>678");
+        conversacion.AsignarCliente(Guid.NewGuid());
+        conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "cae@example.test", "Gracias", Fecha);
+
+        (await TextoEnviadoPorIntencionAsync(conversacion)).Should().StartWith("Llamar al [TEL_1]").And.NotMatchRegex(@"\d{2}");
     }
 
     [Theory]

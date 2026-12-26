@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using CaeManager.Application.AsistenteIa.Preparacion;
@@ -20,7 +21,7 @@ public record PropuestaIntencionCae(IntencionCae Intencion, ConfianzaIntencion C
 public interface IDeteccionIntencionCaeService
 {
     /// <param name="asuntoYCuerpo">
-    /// Asunto y cuerpo tal como llegaron, sin recortar. Quien implementa los pasa a texto plano, los enmascara y
+    /// Asunto, escapado como HTML, y cuerpo tal como llegó, sin recortar. Quien implementa los pasa a texto plano, los enmascara y
     /// después acota lo que sale.
     /// </param>
     Task<Result<PropuestaIntencionCae>> DetectarAsync(string asuntoYCuerpo, CancellationToken cancellationToken = default);
@@ -67,7 +68,8 @@ public class IntencionConversacionService(
             return;
 
         var mensaje = entrantes[0];
-        var asuntoYCuerpo = conversacion.Asunto + "\n" + mensaje.CuerpoHtml;
+        // El asunto es texto, no HTML: sin escaparlo, «Acceso <Centro Norte>» perdería el nombre al quitar las etiquetas.
+        var asuntoYCuerpo = WebUtility.HtmlEncode(conversacion.Asunto) + "\n" + mensaje.CuerpoHtml;
         // Fallo cerrado: sin Nivel 0 o sin respuesta del proveedor no se propone nada. Las reglas por palabras
         // no sustituyen a la IA: con confianza Alta contaminarían las métricas sin que nadie las confirmara.
         if (!await instruccionTratamientoIa.EstaHabilitadaAsync(tenantId, cancellationToken))

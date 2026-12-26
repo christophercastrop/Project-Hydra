@@ -129,8 +129,8 @@ public static partial class EnmascaradorIdentificadores
             .DistinctBy(v => v.Texto)
             .SelectMany(v => Hallazgos(v, otrosTramos))
             .Concat(IdentificadoresEntreCosturas(texto))
-            .OrderBy(h => h.Inicio)
             .ToList();
+        hallazgos = SinPalabrasPegadas(texto, hallazgos).OrderBy(h => h.Inicio).ToList();
 
         var tabla = new TablaMarcadores(previo.Identificadores);
         var resultado = new System.Text.StringBuilder(salida.Texto.Length);
@@ -202,6 +202,63 @@ public static partial class EnmascaradorIdentificadores
     {
         public int Peso => Tipo is null ? 0 : Valor.Length;
     }
+
+    /// <summary>
+    /// Una dirección de correo no tiene un final reconocible: al unir «ana@example.test|No autorizamos», la palabra siguiente
+    /// parece parte de ella. Si otra lectura da una dirección completa que acaba justo en la costura, y lo que sigue es una
+    /// palabra, la dirección acaba ahí. Igual con la palabra de delante, si las separaba un bloque.
+    /// </summary>
+    private static IEnumerable<Hallazgo> SinPalabrasPegadas(string texto, IReadOnlyList<Hallazgo> hallazgos)
+    {
+        var correos = hallazgos.Where(h => h.Tipo == TipoIdentificadorEnmascarado.Correo).ToList();
+        var finales = correos.Select(h => h.Fin).ToHashSet();
+        var principios = correos.Select(h => h.Inicio).ToHashSet();
+        return hallazgos.Select(h => h.Tipo == TipoIdentificadorEnmascarado.Correo ? Ajustado(h) : h);
+
+        Hallazgo Ajustado(Hallazgo h)
+        {
+            var arroba = texto.IndexOf('@', h.Inicio, h.Fin - h.Inicio);
+            for (var i = h.Inicio + 1; i < arroba; i++)
+                if (principios.Contains(i) && EmpiezaTrasUnaPalabra(h.Inicio, i))
+                    h = h with { Inicio = i, Valor = h.Valor[SinCosturas(h.Inicio, i).Length..] };
+            for (var i = arroba + 1; i < h.Fin; i++)
+                if (finales.Contains(i) && AcabaAntesDeUnaPalabra(i, h.Fin))
+                    return h with { Fin = i, Valor = h.Valor[..^SinCosturas(i, h.Fin).Length] };
+            return h;
+        }
+
+        bool EmpiezaTrasUnaPalabra(int inicio, int hasta) =>
+            HayBloque(inicio, hasta) && SinCosturas(inicio, hasta).All(char.IsLetter);
+
+        bool AcabaAntesDeUnaPalabra(int desde, int hasta)
+        {
+            var palabra = desde;
+            while (palabra < hasta && TextoPlanoDeCorreoEntrante.EsCostura(texto[palabra]))
+                palabra++;
+            var fin = palabra;
+            while (fin < hasta && !TextoPlanoDeCorreoEntrante.EsCostura(texto[fin]))
+                fin++;
+            var siguiente = texto[palabra..fin];
+            if (palabra == desde || siguiente.Length == 0 || !siguiente.All(char.IsLetter))
+                return false;
+            if (HayBloque(desde, palabra) || (char.IsUpper(siguiente[0]) && char.IsLower(texto[desde - 1])))
+                return true;
+
+            // «ana@example.co|m» es una dirección partida; «ana@example.com|no», una dirección y una palabra.
+            var dominio = SinCosturas(texto.LastIndexOf('.', desde - 1) + 1, desde);
+            return DominiosHabituales.Contains(dominio) && !DominiosHabituales.Contains(dominio + siguiente);
+        }
+
+        bool HayBloque(int desde, int hasta) => texto.AsSpan(desde, hasta - desde).Contains(TextoPlanoDeCorreoEntrante.CosturaDeBloque);
+
+        string SinCosturas(int desde, int hasta) =>
+            string.Concat(texto[desde..hasta].Where(c => !TextoPlanoDeCorreoEntrante.EsCostura(c)));
+    }
+
+    private static readonly HashSet<string> DominiosHabituales = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "com", "org", "net", "es", "eu", "cat", "eus", "gal", "info", "biz", "edu", "gob", "app", "dev", "pt", "fr", "de", "it", "uk",
+    };
 
     // Cada costura puede delimitar un identificador o unir dos de sus caracteres. Para los formatos
     // compactos de ocho o nueve caracteres (DNI, NIE, CIF, pasaporte, TIE y teléfono nacional) se
