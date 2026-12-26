@@ -115,17 +115,31 @@ public class TablaPdfComunTests
     public void El_informe_pasa_la_fila_completa_a_la_pagina_siguiente_y_repite_la_cabecera_de_varias_lineas()
     {
         LectorInformeVigenciaExportado.RegistrarFuente();
-        var filas = Filas(34).ToList();
+        var filas = Filas(33).ToList();
         filas.Add(["Ultima", new string('W', 75), "Final"]);
         var paginas = Leer(GeneradorPdfInforme.Generar("Titulo", "Subtitulo",
             ["Col1", "Col2", "Documento presentado"], Anchos, filas));
 
         paginas.Should().HaveCount(2);
         paginas[0].Should().Contain("94 | 310:presentado");
-        paginas[0].Last().Should().Be(Fila(770, 34));
+        paginas[0].Last().Should().Be(Fila(750, 33));
         paginas[1].Take(2).Should().Equal("40 | 40:Col1 160:Col2 310:Documento", "52 | 310:presentado");
         paginas[1][2].Should().StartWith("68 | 40:Ultima ").And.EndWith("310:Final");
         string.Concat(paginas[1]).Count(c => c == 'W').Should().Be(75);
+    }
+
+    [Fact]
+    public void Una_fila_mayor_que_la_pagina_continua_en_la_siguiente_bajo_la_cabecera_sin_perder_texto()
+    {
+        LectorInformeVigenciaExportado.RegistrarFuente();
+        var paginas = Leer(GeneradorPdfInforme.Generar("Titulo", "Subtitulo", Cabeceras, Anchos,
+            [["Larga", new string('W', 1500), "Final"], ["Otra", "b", "c"]]));
+
+        paginas.Should().HaveCountGreaterThan(1);
+        paginas.Skip(1).Should().OnlyContain(p => p[0] == Cabecera(40));
+        paginas.SelectMany(p => p).Select(l => int.Parse(l.Split(' ')[0])).Max().Should().BeLessThanOrEqualTo(802);
+        string.Concat(paginas.SelectMany(p => p)).Count(c => c == 'W').Should().Be(1500);
+        paginas[^1].Last().Should().EndWith("40:Otra 160:b 310:c");
     }
 
     [Fact]

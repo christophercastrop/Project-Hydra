@@ -123,6 +123,10 @@ else
 {
     <div class="documentacion-paginacion">
         <span role="status">@Comunes["PaginadorMostrando", _documentos.Count, _total]</span>
+        @if (_errorAlCargarMas)
+        {
+            <span role="alert">@TextosDocumentos["ErrorCargarMasDocumentos"]</span>
+        }
         @if (QuedanPorCargar)
         {
             <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_cargandoMas"
@@ -206,6 +210,7 @@ else
     private int _totalTodos;
     private int _carga;
     private bool _cargandoMas;
+    private bool _errorAlCargarMas;
     private bool QuedanPorCargar => _documentos.Count < _total;
     private bool _cargando = true;
     private bool _error;
@@ -253,6 +258,7 @@ else
         _cargando = pagina == 1;
         _cargandoMas = pagina > 1;
         _error = false;
+        _errorAlCargarMas = false;
 
         try
         {
@@ -292,7 +298,12 @@ else
         }
         catch (Exception)
         {
-            if (carga == _carga) _error = true;
+            // Si falla una página siguiente, lo ya cargado sigue a la vista y el botón repite esa misma página.
+            if (carga == _carga)
+            {
+                _error = pagina == 1;
+                _errorAlCargarMas = pagina > 1;
+            }
         }
         finally
         {

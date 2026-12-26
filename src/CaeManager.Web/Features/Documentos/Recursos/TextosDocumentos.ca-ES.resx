@@ -789,4 +789,5 @@
     <value>Falten {0} de {1} documents per generar. {2}</value>
   </data>
   <data name="CargarMasDocumentos" xml:space="preserve"><value>Carrega més documents</value></data>
+  <data name="ErrorCargarMasDocumentos" xml:space="preserve"><value>No s’han pogut carregar més documents. Torna-ho a provar.</value></data>
 </root>

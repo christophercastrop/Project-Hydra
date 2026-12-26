@@ -72,11 +72,18 @@ public class PestanaDocumentacionEnPaginaTests : BunitContext
         /// <summary>Retiene la respuesta de la siguiente consulta, ya calculada, hasta que el test la suelte.</summary>
         public TaskCompletionSource? RetenerSiguiente { get; set; }
 
+        public bool FallaLaSiguiente { get; set; }
+
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             if (request is not ObtenerDocumentosQuery consulta)
                 throw new NotSupportedException($"Consulta no prevista en este test: {request.GetType().Name}.");
             var respuesta = Consultar(consulta);
+            if (FallaLaSiguiente)
+            {
+                FallaLaSiguiente = false;
+                throw new InvalidOperationException("Lectura no disponible.");
+            }
             var retenida = RetenerSiguiente;
             RetenerSiguiente = null;
             if (retenida is not null)
@@ -190,6 +197,22 @@ public class PestanaDocumentacionEnPaginaTests : BunitContext
         cut.Find(".documentacion-paginacion [role=status]").TextContent.Should().Contain("50 de 62");
         cut.FindAll("li.fila-relacion .fila-relacion-nombre").Select(n => n.TextContent.Trim())
             .Should().Equal(Enumerable.Range(2, 50).Select(i => $"Tipo {i}"));
+    }
+
+    [Fact]
+    public async Task Si_falla_la_pagina_siguiente_se_conserva_lo_cargado_y_se_puede_repetir()
+    {
+        var (cut, mediador, _) = RenderizarEmpresaCon63Documentos();
+        mediador.FallaLaSiguiente = true;
+
+        await cut.Find(".documentacion-paginacion button").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        cut.FindAll("li.fila-relacion").Should().HaveCount(50);
+        cut.Find(".documentacion-paginacion [role=alert]").TextContent.Should().Be("No se han podido cargar más documentos. Vuelve a intentarlo.");
+        await cut.Find(".documentacion-paginacion button").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        cut.FindAll("li.fila-relacion").Should().HaveCount(63);
+        cut.FindAll(".documentacion-paginacion [role=alert]").Should().BeEmpty();
+        mediador.Consultas.Select(c => c.Pagina).Should().Equal(1, 2, 2);
     }
 
     [Fact]

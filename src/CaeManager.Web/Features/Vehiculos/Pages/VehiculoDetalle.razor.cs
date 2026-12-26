@@ -37,14 +37,14 @@ namespace CaeManager.Web.Features.Vehiculos.Pages;
 /// </para>
 ///
 /// <para>
-/// La lista pinta como mucho <see cref="MaximoDocumentos"/> documentos, igual
-/// que el panel; si hay más, el encabezado lo dice, y avisa también
-/// si algún vencido quedó fuera de ese tope.
+/// La lista pinta como mucho <see cref="MaximoDocumentos"/> documentos,
+/// a diferencia del panel, que carga el resto por partes; si hay más, el
+/// encabezado lo dice, y avisa también si algún vencido quedó fuera de ese tope.
 /// </para>
 /// </summary>
 public partial class VehiculoDetalle : CaeManager.Web.Components.PaginaInteractiva, IDisposable
 {
-    /// <summary>Tope de documentos pintados, el mismo de <c>PestanaDocumentacion</c>.</summary>
+    /// <summary>Tope de documentos pintados en la página.</summary>
     internal const int MaximoDocumentos = 50;
 
     internal const string PestanaPorDefecto = "documentacion";
