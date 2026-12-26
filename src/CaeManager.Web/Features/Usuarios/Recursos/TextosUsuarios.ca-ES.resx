@@ -535,6 +535,12 @@
   <data name="AltaSinUrlPublica" xml:space="preserve">
     <value>No s’ha creat l’usuari: falta l’URL pública de l’aplicació per generar el seu enllaç d’activació.</value>
   </data>
+  <data name="AltaSinEnlace" xml:space="preserve">
+    <value>Usuari creat, però no hem pogut generar el seu enllaç d’activació. Obre la seva fitxa i prem «Genera un enllaç nou».</value>
+  </data>
+  <data name="AltaSinRolNiEnlace" xml:space="preserve">
+    <value>Tampoc no hem pogut generar el seu enllaç d’activació. Quan tingui rol, obre la seva fitxa i prem «Genera un enllaç nou».</value>
+  </data>
   <data name="EnlaceSinUrlPublica" xml:space="preserve">
     <value>No s’ha generat cap enllaç ni s’ha canviat res: falta l’URL pública de l’aplicació.</value>
   </data>
