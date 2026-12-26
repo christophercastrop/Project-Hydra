@@ -11,7 +11,7 @@ public partial class ValidacionInboundTests
     [Fact]
     public async Task El_certificado_validado_sin_pasar_al_siguiente_no_vuelve_a_pedir_la_conclusion_ni_la_ensena()
     {
-        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA) with { SoloConclusionAptitud = true });
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(Documento(IdA) with { SoloConclusionAptitud = true, Paginas = [] });
         _servicio.Veredicto = RespuestaValidacion<VeredictoRegistrado>.Correcta(
             new VeredictoRegistrado(Guid.NewGuid(), VeredictoValidacion.Validado, Deshacible: false));
         var cut = RenderDetalle(IdA);
@@ -25,6 +25,8 @@ public partial class ValidacionInboundTests
         cut.FindAll("#vd-conclusion").Should().BeEmpty();
         var acciones = cut.Find(".vd-acciones");
         acciones.QuerySelector("p.vd-ayuda")!.TextContent.Trim().Should().Be("Conclusión registrada.");
-        acciones.TextContent.Should().NotContain("elige").And.NotContain("Para validar").And.NotContain("No apto");
+        // El certificado se descargó sin abrirlo en el visor: tampoco ahí se vuelve a pedir nada.
+        cut.Find(".vdv-aviso p").TextContent.Trim().Should().Be("El certificado no se muestra hasta que lo abras.");
+        cut.Markup.Should().NotContain("elige después").And.NotContain("elige la conclusión").And.NotContain("No apto");
     }
 }

@@ -759,6 +759,9 @@
   <data name="VisorCertificadoSinAbrir" xml:space="preserve">
     <value>El certificat no es mostra fins que l'obris. Revisa'l i tria després la seva conclusió.</value>
   </data>
+  <data name="VisorCertificadoSinAbrirValidado" xml:space="preserve">
+    <value>El certificat no es mostra fins que l'obris.</value>
+  </data>
   <data name="VisorVolver" xml:space="preserve">
     <value>Tornar a la decisió</value>
   </data>
