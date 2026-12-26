@@ -7,6 +7,8 @@ using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Infrastructure.DependencyInjection;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.Inbound.Validacion;
 using CaeManager.Web.Services;
@@ -206,7 +208,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
     }
 
     [Fact]
-    public async Task Otro_Gestor_CAE_cierra_a_mano_la_decision_sin_autorizacion_vigente_y_queda_a_su_nombre()
+    public async Task Sin_autorizacion_vigente_un_Administrador_cierra_a_mano_la_decision_de_otro_y_queda_a_su_nombre()
     {
         var espera = VeredictoInbound.VentanaDeshacer + CerrarVeredictoInboundCommand.Espera + TimeSpan.FromSeconds(1);
         var reloj = await RelojDeVeredictos.FijarAsync(_cadena);
@@ -222,12 +224,17 @@ public partial class EvidenciasInboundBajoRuntimeTests
             await tec.SaveChangesAsync();
         }
         await using var otro = Contexto(_lector.Id, _relevoLector, conAuditoria: true);
-        var cerrar = new CerrarVeredictoInboundCommandHandler(new AutorizacionInboundQuePermite(), otro, Alcance(),
-            new InvalidadorAlcanceInerte(), Relevo(),
+        CerrarVeredictoInboundCommandHandler Cerrar(string rol) => new(new AutorizacionInboundQuePermite(), otro, Alcance(),
+            new InvalidadorAlcanceInerte(), new CurrentUserServiceFalso(_relevoLector, rol, tenantOrigenId: _lector.Id),
             new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_relevoLector)), otro, new VeredictoInboundRepository(otro),
-            CrearRegistro(otro, otro, reloj: reloj, usuario: Relevo()), otro, otro, reloj, NullLogger<CerrarVeredictoInboundCommandHandler>.Instance);
+            CrearRegistro(otro, otro, reloj: reloj, usuario: Relevo()), new LectorDocumentosInboundEnBase(otro), otro, otro, reloj,
+            NullLogger<CerrarVeredictoInboundCommandHandler>.Instance);
 
-        (await cerrar.Handle(new(alta.Valor), CancellationToken.None)).Valor.Should().Be(CierreVeredictoInbound.CerradoSinAutorizacion);
+        (await Cerrar(Roles.GestorCae).Handle(new(alta.Valor), CancellationToken.None)).Error
+            .Should().Be(VeredictoInboundErrores.CierraQuienValidoOAdministrador);
+        (await DecisionAsync(alta.Valor)).Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+        (await Cerrar(Roles.Administrador).Handle(new(alta.Valor), CancellationToken.None)).Valor
+            .Should().Be(CierreVeredictoInbound.CerradoSinAutorizacion);
 
         (await DecisionAsync(alta.Valor)).Estado.Should().Be(EstadoVeredictoInbound.Descartado);
         await using var lectura = Contexto(_lector.Id);

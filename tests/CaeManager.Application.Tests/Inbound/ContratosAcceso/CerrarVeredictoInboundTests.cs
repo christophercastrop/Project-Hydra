@@ -16,11 +16,12 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 public partial class EvidenciasInboundTests
 {
     private CerrarVeredictoInboundCommandHandler Cerrar(Guid? usuario = null, Guid? clienteVisible = null, ActorAuditoria? actor = null,
-        IRequestHandler<RegistrarEvidenciaInboundCommand, Result<Guid>>? registrar = null, AlcanceMemoizadoFalso? alcance = null) =>
+        IRequestHandler<RegistrarEvidenciaInboundCommand, Result<Guid>>? registrar = null, AlcanceMemoizadoFalso? alcance = null,
+        string rol = "GestorCae") =>
         new(new AutorizacionInboundQuePermite(), _contratos, (IAlcanceDatosService?)alcance ?? Alcance(clienteVisible ?? _cliente),
-            (IInvalidadorAlcance?)alcance ?? new InvalidadorAlcanceInerte(), Gestor(usuario), new ActorFijo(actor ?? SinImpersonacion),
+            (IInvalidadorAlcance?)alcance ?? new InvalidadorAlcanceInerte(), new UsuarioFijo(usuario ?? _gestor, rol), new ActorFijo(actor ?? SinImpersonacion),
             new VeredictosQueryContextFalso(_veredictos.Lista), _veredictos,
-            registrar ?? Registrar(clienteVisible: clienteVisible, usuario: Gestor(usuario), actor: actor, reloj: new RelojFijo(Ahora)), _unidad,
+            registrar ?? Registrar(clienteVisible: clienteVisible, usuario: Gestor(usuario), actor: actor, reloj: new RelojFijo(Ahora)), _lector, _unidad,
             _descarte, new RelojFijo(Ahora), NullLogger<CerrarVeredictoInboundCommandHandler>.Instance);
 
     [Fact]
@@ -109,9 +110,71 @@ public partial class EvidenciasInboundTests
 
         var resultado = await Cerrar(usuario: suyo ? null : Guid.NewGuid()).Handle(new(veredicto.Id), CancellationToken.None);
 
-        resultado.Error.Should().Be(EvidenciaInboundErrores.ValidaLoQueSubio);
+        resultado.Error.Should().Be(VeredictoInboundErrores.SubidoPorQuienCierra);
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Quien_subio_la_version_no_cierra_un_rechazo_cuyo_archivo_no_se_puede_leer(bool loSubio)
+    {
+        var veredicto = VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera, Ilegible);
+        if (loSubio)
+            MarcarSubidoPorQuienLee();
+
+        var resultado = await Cerrar(usuario: Guid.NewGuid(),
+                registrar: RegistrarCon(new OriginalesConPrimeraApertura(_originales, () => throw new IOException("lectura interrumpida"))))
+            .Handle(new(veredicto.Id), CancellationToken.None);
+
+        resultado.EsExitoso.Should().Be(!loSubio);
+        if (loSubio)
+            resultado.Error.Should().Be(VeredictoInboundErrores.SubidoPorQuienCierra);
+        veredicto.Estado.Should().Be(loSubio ? EstadoVeredictoInbound.EnVentana : EstadoVeredictoInbound.Descartado);
+    }
+
+    [Theory]
+    [InlineData(false, true, "GestorCae", true)]
+    [InlineData(false, false, "GestorCae", false)]
+    [InlineData(false, false, "CoordinadorCae", false)]
+    [InlineData(false, false, "Administrador", true)]
+    [InlineData(true, true, "GestorCae", false)]
+    [InlineData(true, false, "GestorCae", false)]
+    [InlineData(true, false, "Administrador", true)]
+    public async Task Sin_autorizacion_vigente_solo_cierra_quien_lo_valido_o_un_Administrador(bool rechazo, bool suyo, string rol, bool cierra)
+    {
+        var veredicto = VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera, rechazo ? Ilegible : null);
+        _lector.Autorizacion = _lector.Autorizacion! with { VigenteHoy = false };
+        _lector.Documentos.Clear();
+
+        var resultado = await Cerrar(usuario: suyo ? null : Guid.NewGuid(), rol: rol).Handle(new(veredicto.Id), CancellationToken.None);
+
+        resultado.EsExitoso.Should().Be(cierra);
+        if (cierra)
+            resultado.Valor.Should().Be(CierreVeredictoInbound.CerradoSinAutorizacion);
+        else
+            resultado.Error.Should().Be(VeredictoInboundErrores.CierraQuienValidoOAdministrador);
+        veredicto.Estado.Should().Be(cierra ? EstadoVeredictoInbound.Descartado : EstadoVeredictoInbound.EnVentana);
+    }
+
+    [Fact]
+    public async Task Si_la_autorizacion_acaba_mientras_se_cierra_otro_Gestor_CAE_ya_no_lo_cierra()
+    {
+        var veredicto = VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera);
+        var sinArchivo = RegistrarCon(new OriginalesConPrimeraApertura(_originales, () =>
+        {
+            _lector.Autorizacion = _lector.Autorizacion! with { VigenteHoy = false };
+            _lector.Documentos.Clear();
+            throw new IOException("lectura interrumpida");
+        }));
+
+        var resultado = await Cerrar(usuario: Guid.NewGuid(), registrar: sinArchivo).Handle(new(veredicto.Id), CancellationToken.None);
+
+        resultado.Error.Should().Be(VeredictoInboundErrores.CierraQuienValidoOAdministrador);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+    }
+
+    private static readonly RechazoInicialEvidenciaInbound Ilegible = new(CausaRechazoEvidenciaInbound.Ilegible, "No se lee.");
 
     [Fact]
     public async Task Si_pierde_la_cartera_mientras_se_intenta_aplicar_no_lo_cierra()

@@ -33,8 +33,9 @@ public enum CierreVeredictoInbound
 /// no quien lo dio. Primero intenta aplicarlo, como <see cref="MaterializarVeredictosInboundCommand"/>, y solo lo cierra si en ese
 /// momento falla el almacén de archivos, la autorización de lectura no está vigente o ya no podría aplicarse nunca. Sin ese
 /// intento sería un Deshacer fuera de plazo y sobre la decisión de otro. La Auditoría guarda quién lo cerró y por qué, con acción
-/// propia. Quien subió la versión no la cierra, tampoco si la decisión de validar es suya (D-12: nadie se valida a sí mismo); solo se sabe
-/// quién la subió mientras la autorización de lectura está vigente.
+/// propia. Quien subió la versión no la cierra, ni validación ni rechazo, propio o de otro (D-12). Con la autorización de lectura no
+/// vigente no se sabe quién la subió: entonces solo cierran quien dio esa validación, a quien D-12 ya se le comprobó al darla, o un
+/// Administrador (Chris, 2026-12-26). De un Documento ya retirado tampoco se sabe, pero ese veredicto se descarta solo.
 /// Bajo impersonación, fuera de la cartera, ya resuelto o vencido hace menos de <see cref="Espera"/> responde
 /// <see cref="VeredictoInboundErrores.NoEncontrado"/>, sin distinguirlo de uno que no existe.
 /// </summary>
@@ -55,12 +56,15 @@ public class CerrarVeredictoInboundCommandHandler(
     IVeredictosInboundQueryContext veredictosContext,
     IVeredictoInboundRepository veredictos,
     IRequestHandler<RegistrarEvidenciaInboundCommand, Result<Guid>> registrar,
+    ILectorDocumentosInbound lector,
     IUnitOfWork unitOfWork,
     IDescarteCambiosPendientes descarteCambios,
     TimeProvider reloj,
     ILogger<CerrarVeredictoInboundCommandHandler> logger)
     : IRequestHandler<CerrarVeredictoInboundCommand, Result<CierreVeredictoInbound>>
 {
+    private const string RolAdministrador = "Administrador";
+
     public async Task<Result<CierreVeredictoInbound>> Handle(CerrarVeredictoInboundCommand request, CancellationToken cancellationToken)
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken))
@@ -82,7 +86,7 @@ public class CerrarVeredictoInboundCommandHandler(
             if (aplicado.EsExitoso)
                 return Result.Exito(CierreVeredictoInbound.Aplicado);
             if (aplicado.Error == EvidenciaInboundErrores.ValidaLoQueSubio)
-                return Result.Fallo<CierreVeredictoInbound>(aplicado.Error);
+                return Result.Fallo<CierreVeredictoInbound>(VeredictoInboundErrores.SubidoPorQuienCierra);
             if (aplicado.Error != VeredictoInboundErrores.AutorizacionNoVigente
                 && !MaterializarVeredictosInboundCommandHandler.EsDefinitivo(aplicado.Error, deQuienLlama: false))
                 return Result.Fallo<CierreVeredictoInbound>(VeredictoInboundErrores.NoSePuedeCerrar);
@@ -96,6 +100,9 @@ public class CerrarVeredictoInboundCommandHandler(
             (cierre, causa) = (CierreVeredictoInbound.CerradoSinArchivo, CausaCierreVeredictoInbound.SinArchivo);
             motivo = DiagnosticoExcepcion.Describir(error);
         }
+
+        if (await ErrorDeQuienCierraAsync() is { } noPuede)
+            return Result.Fallo<CierreVeredictoInbound>(noPuede);
 
         // La cartera pudo retirarse mientras se intentaba aplicar: se vuelve a leer, sin el alcance memoizado de antes.
         invalidadorAlcance.Invalidar();
@@ -117,6 +124,21 @@ public class CerrarVeredictoInboundCommandHandler(
         }
         logger.LogWarning("Veredicto Inbound {VeredictoId} cerrado a mano por {UsuarioId}, sin efectos: {Motivo}.", veredicto.Id, usuarioId, motivo);
         return Result.Exito(cierre);
+
+        // Al aplicar, D-12 solo mira la validación: un rechazo lo puede aplicar quien subió la versión, pero no cerrarlo. La
+        // autorización se mira después del listado: si acaba entre los dos, el listado vacío no pasa por «no la subió».
+        async Task<Error?> ErrorDeQuienCierraAsync()
+        {
+            var original = (await lector.DocumentosAutorizadosAsync(veredicto.ContratoAccesoId, cancellationToken))
+                .FirstOrDefault(d => d.DocumentoId == veredicto.DocumentoOrigenId);
+            if (original is not null)
+                return original.SubidoPorQuienLee ? VeredictoInboundErrores.SubidoPorQuienCierra : null;
+            if (await lector.AutorizacionDelContratoAsync(veredicto.ContratoAccesoId, cancellationToken) is { VigenteHoy: true })
+                return null;
+            var loValido = veredicto.Tipo == TipoVeredictoInbound.Validado && veredicto.RegistradoPorUsuarioId == usuarioId;
+            return loValido || await currentUser.ObtenerRolEfectivoAsync() == RolAdministrador
+                ? null : VeredictoInboundErrores.CierraQuienValidoOAdministrador;
+        }
 
         Task<bool> PuedeLeerAsync(VeredictoInbound v) =>
             LecturaInboundAutoridad.PuedeLeerAsync(v.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, cancellationToken);

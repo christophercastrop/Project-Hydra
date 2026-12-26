@@ -1011,10 +1011,10 @@ public partial class EvidenciasInboundTests
             new TestAsyncQueryProvider<object>(interno).ExecuteAsync<TResult>(expression, cancellationToken);
     }
 
-    private sealed class UsuarioFijo(Guid id) : ICurrentUserService
+    private sealed class UsuarioFijo(Guid id, string rol = "GestorCae") : ICurrentUserService
     {
         public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(id);
-        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>("GestorCae");
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>(rol);
         public Task<string?> ObtenerRolOrigenAsync() => ObtenerRolEfectivoAsync();
         public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
         public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);

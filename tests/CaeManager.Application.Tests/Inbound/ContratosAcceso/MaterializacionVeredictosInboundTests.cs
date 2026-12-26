@@ -212,8 +212,8 @@ public partial class EvidenciasInboundTests
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana, "la autorización puede volver");
     }
 
-    private VeredictoInbound VeredictoVencidoHace(TimeSpan intervalo) =>
-        VeredictoEnVentana(Ahora - VeredictoInbound.VentanaDeshacer - intervalo);
+    private VeredictoInbound VeredictoVencidoHace(TimeSpan intervalo, RechazoInicialEvidenciaInbound? rechazo = null) =>
+        VeredictoEnVentana(Ahora - VeredictoInbound.VentanaDeshacer - intervalo, rechazo: rechazo);
 
     private void SinSuDocumento(VeredictoInbound veredicto) =>
         _lector.Documentos.RemoveAll(d => d.DocumentoId == veredicto.DocumentoOrigenId);

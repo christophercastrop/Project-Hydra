@@ -52,6 +52,13 @@ public static class VeredictoInboundErrores
     public static readonly Error NoSePuedeCerrar = Error.Crear(
         "VeredictoInbound.NoSePuedeCerrar", "Esta decisión todavía no se puede cerrar. Vuelve a intentarlo más tarde.");
 
+    public static readonly Error CierraQuienValidoOAdministrador = Error.Crear(
+        "VeredictoInbound.CierraQuienValidoOAdministrador",
+        "La autorización para leer este documento ya no está vigente: esta decisión solo la puede cerrar quien lo validó o un Administrador.");
+
+    public static readonly Error SubidoPorQuienCierra = Error.Crear(
+        "VeredictoInbound.SubidoPorQuienCierra", "Este documento lo subiste tú: esta decisión la cierra otra persona.");
+
     public static readonly Error ArchivoNoExaminado = Error.Crear(
         "VeredictoInbound.ArchivoNoExaminado",
         "El archivo del documento no es el que habías recibido. Ábrelo o descárgalo, revísalo y vuelve a decidir.");
