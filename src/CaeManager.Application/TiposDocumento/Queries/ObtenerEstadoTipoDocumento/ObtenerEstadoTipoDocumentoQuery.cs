@@ -142,6 +142,7 @@ public class ObtenerEstadoTipoDocumentoQueryHandler(
                 t.Id,
                 t.Nombre,
                 t.VigenciaMeses,
+                t.Archivado,
                 t.AplicaVencimientoAutomatico,
                 t.AmbitoAplicacion,
                 t.Requerido,
@@ -162,7 +163,7 @@ public class ObtenerEstadoTipoDocumentoQueryHandler(
             .Select(a => a.Texto)
             .ToListAsync(cancellationToken);
 
-        var pares = await CargarParesAsync(tipo.Id, cancellationToken);
+        var pares = await CargarParesAsync(tipo.Id, tipo.Archivado, cancellationToken);
         var filas = EstadoTipoDocumentoCalculo.Agrupar(pares);
 
         var estados = request.Estados is { Count: > 0 } marcados ? marcados.ToHashSet() : null;
@@ -202,7 +203,7 @@ public class ObtenerEstadoTipoDocumentoQueryHandler(
             Descripcion: tipo.Descripcion, CriteriosValidacion: tipo.CriteriosValidacion, Observaciones: tipo.Observaciones);
     }
 
-    private async Task<IReadOnlyList<ParDeTipoDocumento>> CargarParesAsync(Guid tipoDocumentoId, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<ParDeTipoDocumento>> CargarParesAsync(Guid tipoDocumentoId, bool archivado, CancellationToken cancellationToken)
     {
         // Alcance de cartera: null = sin restricción (todos los Centros del Tenant, que acota RLS).
         var centrosVisibles = await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken);
@@ -285,7 +286,12 @@ public class ObtenerEstadoTipoDocumentoQueryHandler(
                 estado, enToleranciaHasta,
                 tieneDocumento ? documento!.Id : null,
                 tieneDocumento ? documento!.FechaEmision : null,
-                tieneDocumento ? documento!.FechaVencimiento : null,
+                // La fecha con la que se calculó el estado del par: la que vale en este Centro.
+                tieneDocumento
+                    ? VencimientoEnCentro.Fecha(
+                        documento!.EstadoVigencia, documento.FechaVencimiento, documento.FechaEmision, documento.EsRenuncia,
+                        archivado ? null : condiciones.PeriodicidadEspecialMeses)
+                    : null,
                 filaCentro is { Incluido: true, BloqueaAcceso: true }, condiciones.ToleranciaDias,
                 EsRenuncia: par.EsRenuncia));
         }
