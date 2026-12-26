@@ -266,6 +266,35 @@ public class AlertaCriticaServiceTests
             .Select(a => a.MensajeId).Should().BeEquivalentTo([otro.Id, reenvio.Id]);
     }
 
+    [Theory]
+    [InlineData("Gracias.\n" + CasoInicial)]
+    [InlineData("Gracias.\n> Nos lo repiten: " + CasoInicial)]
+    public async Task Una_linea_escrita_de_nuevo_o_que_anade_texto_a_la_cita_cuenta_como_caso_nuevo(string respuesta)
+    {
+        var hilo = new Conversacion("Consulta");
+        var servicio = Crear();
+        await servicio.ProcesarAsync(Recibir(hilo, CasoInicial), default);
+        _repositorio.Alertas.Single().Resolver(false, _direccion, DateTime.UtcNow);
+
+        await servicio.ProcesarAsync(Recibir(hilo, respuesta), default);
+
+        _repositorio.Alertas.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Si_no_se_pueden_leer_las_decisiones_anteriores_la_alerta_se_crea()
+    {
+        var hilo = new Conversacion("Consulta");
+        var servicio = Crear();
+        await servicio.ProcesarAsync(Recibir(hilo, CasoInicial), default);
+        _repositorio.Alertas.Single().Resolver(false, _direccion, DateTime.UtcNow);
+        _repositorio.FallaAlLeerResueltos = true;
+
+        await servicio.ProcesarAsync(Recibir(hilo, "Gracias.\n> " + CasoInicial), default);
+
+        _repositorio.Alertas.Should().HaveCount(2);
+    }
+
     [Fact]
     public async Task Una_segunda_opinion_fallida_no_suprime_la_alerta()
     {
@@ -447,8 +476,9 @@ public class AlertaCriticaServiceTests
             Task.FromResult(Alertas.Where(a => a.ConversacionId == id).OrderByDescending(a => a.Estado == EstadoAlertaCritica.Pendiente)
                 .ThenByDescending(a => a.DetectadaEnUtc).FirstOrDefault());
         public Task<AlertaCriticaConversacion?> ObtenerPorIdAsync(Guid id, CancellationToken ct) => Task.FromResult(Alertas.FirstOrDefault(a => a.Id == id));
+        public bool FallaAlLeerResueltos { get; set; }
         public Task<IReadOnlyList<string>> ObtenerTextosResueltosAsync(Guid conversacionId, Guid mensajeActualId, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<string>>(Alertas.Where(a => a.ConversacionId == conversacionId && a.MensajeId != mensajeActualId
+            FallaAlLeerResueltos ? throw new InvalidOperationException("Lectura no disponible.") : Task.FromResult<IReadOnlyList<string>>(Alertas.Where(a => a.ConversacionId == conversacionId && a.MensajeId != mensajeActualId
                 && a.Estado != EstadoAlertaCritica.Pendiente).Select(a => a.TextoDisparador).ToList());
     }
     private sealed class QueVen : ICoordinadoresQueVenConversacion
