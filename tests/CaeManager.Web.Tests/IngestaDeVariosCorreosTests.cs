@@ -241,6 +241,7 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         var conexion = new ConexionIntegracion(direccion, "Conexión anterior");
         if (identidad is not null)
             conexion.FijarIdentidadBuzon(identidad);
+        conexion.Deshabilitar();
         var hilo = new Conversacion("Hilo");
         hilo.AsociarConexion(conexion.Id, "hilo-1");
         hilo.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "contacto@ejemplo.es", "Hola", Fecha, mensajeExternoId);

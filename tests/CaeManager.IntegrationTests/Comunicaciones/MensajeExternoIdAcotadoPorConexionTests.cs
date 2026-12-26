@@ -61,7 +61,7 @@ public class MensajeExternoIdAcotadoPorConexionTests : IAsyncLifetime
         }
     }
 
-    /// <summary>Conectar de nuevo un buzón crea otra conexión; sus correos conservan el Id.</summary>
+    /// <summary>Conectar de nuevo un buzón crea otra conexión y la anterior queda deshabilitada; sus correos conservan el Id.</summary>
     [Theory]
     [InlineData("identidad-1", "antes@ejemplo.es", true)]
     [InlineData(null, "CAE@ejemplo.es", true)]
@@ -75,6 +75,7 @@ public class MensajeExternoIdAcotadoPorConexionTests : IAsyncLifetime
         var anterior = new ConexionIntegracion(direccionAnterior, "Buzón anterior");
         if (identidadAnterior is not null)
             anterior.FijarIdentidadBuzon(identidadAnterior);
+        anterior.Deshabilitar();
 
         await using (var contexto = CrearContexto())
         {
