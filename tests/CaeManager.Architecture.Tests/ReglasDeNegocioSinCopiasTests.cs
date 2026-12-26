@@ -315,6 +315,10 @@ public class ReglasDeNegocioSinCopiasTests
     {
         // El punto único: la expresión operativa.
         [PuntoUnicoDelDocumentoOperativo] = 1,
+        // Las acreditaciones que un cambio de Plataforma CAE reinicia: todas menos las de una versión sustituida. No es «lo
+        // operativo»: un Documento eliminado no sustituido entra a propósito, porque restaurado no puede volver como
+        // validado en una plataforma en la que no se subió.
+        ["src/CaeManager.Infrastructure/Persistence/Repositories/AcreditacionDocumentoPlataformaRepository.cs"] = 1,
         // El agregado deriva su propio EstaSustituido de la columna (1) y comprueba el del sustituto con
         // `nuevo.EstaSustituido` dentro de SustituirPor (1): son la propiedad de dominio, no una consulta.
         ["src/CaeManager.Domain/Documentos/Documento.cs"] = 2,
@@ -398,6 +402,9 @@ public class ReglasDeNegocioSinCopiasTests
 
     private static readonly Dictionary<string, int> LectoresDeDocumentosSinFiltroOperativo = new()
     {
+        // Excluye solo los sustituidos al reiniciar acreditaciones por cambio de Plataforma CAE (arriba). Escribe, no
+        // decide cifras.
+        ["src/CaeManager.Infrastructure/Persistence/Repositories/AcreditacionDocumentoPlataformaRepository.cs"] = 1,
         // Unicidad de la clave del PDF subido por el Tenant TEC: cuenta también el historial, porque un archivo ya referenciado por
         // una versión sustituida no puede respaldar otro Documento. No decide estado ni cifras.
         ["src/CaeManager.Application/Inbound/AutorizacionesLectura/Commands/SubirDocumentoRequerimientoTec/SubirDocumentoRequerimientoTecCommand.cs"] = 1,
@@ -429,7 +436,6 @@ public class ReglasDeNegocioSinCopiasTests
         //     sustituirse: el dato referenciado se resuelve aunque sea historial). ---
         // Documentos resuelve en una sola proyección por Id las citas y el historial de Comunicaciones, tras autorizar el lote.
         ["src/CaeManager.Application/Documentos/LectorDocumentosLegibles.cs"] = 1,
-        ["src/CaeManager.Application/Comunicaciones/Deteccion/ClasificacionRuidoMensajeService.cs"] = 1,
         ["src/CaeManager.Application/Visitas/Antelacion/EvaluadorExpedienteVisitaService.cs"] = 1,
         // Una reclamación enviada nombra Documentos que pudieron renovarse después: se resuelve su Trabajador por Id
         // para derivar a qué Empresa empleadora y Delegación se envió, sea o no operativo hoy.

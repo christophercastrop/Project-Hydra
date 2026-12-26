@@ -253,19 +253,20 @@ public class LecturasDeConversacionEnUnaInstantaneaTests
         BuzonPersonal
     }
 
-    [Fact]
-    public async Task El_detalle_avisa_de_los_archivos_de_un_correo_que_no_se_pudieron_guardar()
+    [Theory]
+    [InlineData(TipoEventoConversacion.AdjuntosSinGuardar, "Faltan archivos de un correo recibido: no se han podido guardar aquí.")]
+    [InlineData(TipoEventoConversacion.CorreoSinCompletar, "Un correo recibido no se ha terminado de procesar: pueden faltar participantes y propuestas.")]
+    public async Task El_detalle_avisa_de_lo_que_le_falta_a_un_correo(TipoEventoConversacion tipo, string esperado)
     {
         // Dos archivos del mismo correo: un aviso guardado por cada uno y una sola línea en el detalle.
-        for (var archivo = 0; archivo < 2; archivo++)
+        for (var aviso = 0; aviso < (tipo == TipoEventoConversacion.AdjuntosSinGuardar ? 2 : 1); aviso++)
             _comunicaciones.ListaEventosConversacion.Add(new EventoConversacion(
-                _conversacion.Id, TipoEventoConversacion.AdjuntosSinGuardar, _comunicaciones.ListaMensajes.Single().Id, DateTime.UtcNow));
+                _conversacion.Id, tipo, _comunicaciones.ListaMensajes.Single().Id, DateTime.UtcNow));
 
         var detalle = await DetalleAsync(
             new LecturaConVisibilidad(_comunicaciones, new InvalidadorAlcanceInerte(), [], _sesion, _sesion, MemoriasDePrueba.Crear()));
 
-        detalle!.Eventos.Select(e => e.Descripcion).Should().Equal(
-            "Faltan archivos de un correo recibido: no se han podido guardar aquí.");
+        detalle!.Eventos.Select(e => e.Descripcion).Should().Equal(esperado);
     }
 
     private Task<ConversacionDetalleDto?> DetalleAsync(LecturaConVisibilidad pieza) =>

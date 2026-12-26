@@ -172,6 +172,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "Documentos.RenovarDocumentoCommandHandler",
         "Documentos.ResolverRevisionIaDocumentoCommandHandler",
         "Documentos.RestaurarAnotacionAcreditacionCommandHandler",
+        "Documentos.VolverAAnalizarListadoCommandHandler",
         "Documentos.CambiarEstadoAcreditacionEnCentroCommandHandler",
         "Documentos.DeshacerCambioEstadoAcreditacionCommandHandler",
         "Documentos.RestaurarDocumentoCommandHandler",
@@ -497,6 +498,11 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
             "paleta; no escribe sobre la entidad nombrada", Autoservicio: true),
         ["Dashboard.GuardarPreferenciaDashboardCommandHandler"] = new(
             "autoservicio (IComandoDeAutoservicio): guarda qué KPI ve el propio usuario", Autoservicio: true),
+        ["Documentos.ApuntarArchivoSubidoCommandHandler"] = new(
+            "anota la clave de un archivo que se va a guardar, en la carpeta del Tenant activo; no nombra ninguna entidad " +
+            "de la cartera: la cartera la comprueba el comando que después crea o renueva el Documento",
+            Guardas: [new(typeof(CaeManager.Application.Common.Archivos.ClavesDeAlmacen),
+                nameof(CaeManager.Application.Common.Archivos.ClavesDeAlmacen.EsDeLaCarpetaDelTenant))]),
         ["Documentos.GuardarFirmaGuardadaUsuarioCommandHandler"] = new(
             "guarda la firma habitual del propio usuario (un usuario, una firma); no toca ningún Documento"),
         ["Reportes.RegistrarHistorialInformeCommandHandler"] = new(
@@ -687,7 +693,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
     /// Tope de <see cref="Exentos"/>: una exención nueva tiene que subir este número en el diff, para que
     /// la revisión la vea. Si bajan, baja también.
     /// </summary>
-    private const int MaximoDeExentos = 57;
+    private const int MaximoDeExentos = 58;
 
     /// <summary>De <see cref="Exentos"/>, los que no tienen nada verificable: solo su motivo escrito.</summary>
     private const int MaximoDeExentosSoloConMotivo = 4;

@@ -192,15 +192,17 @@ public class ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler(
                     continue;
                 }
 
-                var estado = CalculadoraEstadoDocumento.Calcular(
-                    documento.EstadoVigencia, documento.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
-                // El cumplimiento mide el estado de vigencia REAL del Documento: la tolerancia no entra en el porcentaje.
+                // El estado y la fecha son los que valen en este Centro, con la misma regla que su estado y su porcentaje.
+                filasDeLosCentros.TryGetValue((tipo.Id, asignacion.CentroId), out var filaDelCentro);
+                var (estado, vence) = VencimientoEnCentro.Situacion(
+                    documento.EstadoVigencia, documento.FechaVencimiento, documento.FechaEmision, documento.EsRenuncia,
+                    VencimientoEnCentro.PlazoMeses(filaDelCentro, tipo.Archivado), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
+                // La tolerancia no entra en el porcentaje.
                 estadosDeLosPares.Add((estado, documento.EsRenuncia));
                 paresEnElCentro.Add(Par(tipo.Id, estado, documento.EsRenuncia));
                 // Solo se omite lo confirmado como que no caduca; lo sin confirmar se lista.
                 if (estado == EstadoDocumento.SinCaducidad) continue;
 
-                filasDeLosCentros.TryGetValue((tipo.Id, asignacion.CentroId), out var filaDelCentro);
                 var condiciones = VigenciaEnCentro.Condiciones(
                     filaDelCentro,
                     toleranciasDeClientes.TryGetValue((asignacion.ClienteEmpresarialId, tipo.Id), out var delCliente) ? delCliente : null);
@@ -208,7 +210,7 @@ public class ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler(
                     estado, documento.EstadoVigencia, documento.FechaVencimiento, documento.FechaEmision, condiciones, hoy);
 
                 items.Add(new DocumentoRequeridoDto(
-                    documento.Id, tipo.Id, tipo.Nombre, estadoEnCentro, documento.FechaVencimiento, EnToleranciaHasta: enToleranciaHasta,
+                    documento.Id, tipo.Id, tipo.Nombre, estadoEnCentro, vence, EnToleranciaHasta: enToleranciaHasta,
                     AcreditacionesEnElCentro: situacion.AcreditacionesEn(asignacion.CentroId, documento.Id),
                     UltimaReclamacion: situacion.UltimaReclamacionDe(documento.Id),
                     AdelantoReclamable: PlazoReclamacion.AdelantoEnCentro(

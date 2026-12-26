@@ -1103,6 +1103,9 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
             return sugerencia;
         }
 
+        public Task<bool> ExisteDelMensajeAsync(Guid mensajeId, CancellationToken cancellationToken = default) =>
+            real.ExisteDelMensajeAsync(mensajeId, cancellationToken);
+
         public void Agregar(SugerenciaVisitaCorreo sugerencia) => real.Agregar(sugerencia);
     }
 

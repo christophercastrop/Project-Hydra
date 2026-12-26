@@ -319,8 +319,16 @@ public class ObtenerAsignacionesDocumentacionPorCentroQueryHandler(
 
                 foreach (var documento in documentosDelTrabajador)
                 {
-                    var estado = CalculadoraEstadoDocumento.Calcular(
-                        documento.EstadoVigencia, documento.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
+                    // El estado y la fecha son los que valen en este Centro, con la misma regla que su estado: su plazo solo le cuenta al
+                    // documento en uso, no a una copia antigua.
+                    var tipoDelDocumento = tiposDelCentro.First(t => t.Id == documento.TipoDocumentoId);
+                    filasDelCentro.TryGetValue((documento.TipoDocumentoId, centroId), out var filaDelCentro);
+                    var plazo = preferidosPorPar.TryGetValue((asignacion.TrabajadorId, documento.TipoDocumentoId), out var enUso) && enUso.Id == documento.Id
+                        ? VencimientoEnCentro.PlazoMeses(filaDelCentro, tipoDelDocumento.Archivado)
+                        : null;
+                    var (estado, vence) = VencimientoEnCentro.Situacion(
+                        documento.EstadoVigencia, documento.FechaVencimiento, documento.FechaEmision, documento.EsRenuncia, plazo,
+                        hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
                     // Solo se omite lo confirmado como que no caduca; un documento
                     // sin vigencia confirmada sí se lista, porque no está en regla.
                     if (estado == EstadoDocumento.SinCaducidad) continue;
@@ -331,19 +339,19 @@ public class ObtenerAsignacionesDocumentacionPorCentroQueryHandler(
                     // aparte, ya se ve en su propio badge.
                     var caducaEnVentana = estado == EstadoDocumento.Vigente
                         && ventanaVisitaFechaFin is { } finVisita
-                        && CalculadoraEstadoDocumento.Calcular(documento.EstadoVigencia, documento.FechaVencimiento, finVisita, parametros.UmbralAmbarDias, parametros.UmbralRojoDias)
+                        && VencimientoEnCentro.Estado(
+                                documento.EstadoVigencia, documento.FechaVencimiento, documento.FechaEmision, documento.EsRenuncia, plazo,
+                                finVisita, parametros.UmbralAmbarDias, parametros.UmbralRojoDias)
                             is not (EstadoDocumento.Vigente or EstadoDocumento.SinCaducidad);
 
-                    filasDelCentro.TryGetValue((documento.TipoDocumentoId, centroId), out var filaDelCentro);
                     var condiciones = VigenciaEnCentro.Condiciones(
                         filaDelCentro,
                         toleranciasDelCliente.TryGetValue((clienteEmpresarialId, documento.TipoDocumentoId), out var delCliente) ? delCliente : null);
                     var (estadoEnCentro, enToleranciaHasta) = VigenciaEnCentro.Aplicar(
                         estado, documento.EstadoVigencia, documento.FechaVencimiento, documento.FechaEmision, condiciones, hoy);
 
-                    var tipoDelDocumento = tiposDelCentro.First(t => t.Id == documento.TipoDocumentoId);
                     items.Add(new DocumentoRequeridoDto(
-                        documento.Id, documento.TipoDocumentoId, tipoDelDocumento.Nombre, estadoEnCentro, documento.FechaVencimiento, caducaEnVentana, enToleranciaHasta,
+                        documento.Id, documento.TipoDocumentoId, tipoDelDocumento.Nombre, estadoEnCentro, vence, caducaEnVentana, enToleranciaHasta,
                         situacion.AcreditacionesEn(centroId, documento.Id),
                         situacion.UltimaReclamacionDe(documento.Id),
                         AdelantoReclamable: PlazoReclamacion.AdelantoEnCentro(
@@ -368,8 +376,10 @@ public class ObtenerAsignacionesDocumentacionPorCentroQueryHandler(
                     tiposRequeridosDelTrabajador.Select(tipo => new ParDocumentalExigido(
                         centroId, clienteEmpresarialId, EmpresaId: null, asignacion.TrabajadorId, tipo.Id,
                         preferidosPorPar.TryGetValue((asignacion.TrabajadorId, tipo.Id), out var preferido)
-                            ? CalculadoraEstadoDocumento.Calcular(
-                                preferido.EstadoVigencia, preferido.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias)
+                            ? VencimientoEnCentro.Estado(
+                                preferido.EstadoVigencia, preferido.FechaVencimiento, preferido.FechaEmision, preferido.EsRenuncia,
+                                VencimientoEnCentro.PlazoMeses(filasDelCentro.GetValueOrDefault((tipo.Id, centroId)), tipo.Archivado),
+                                hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias)
                             : EstadoDocumento.Faltante,
                         pendientesQueBajanElPorcentaje.Contains((centroId, asignacion.TrabajadorId, tipo.Id)),
                         preferido is { EsRenuncia: true })),

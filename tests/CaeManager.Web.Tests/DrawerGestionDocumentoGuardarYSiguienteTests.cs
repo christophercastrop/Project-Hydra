@@ -1,5 +1,6 @@
 using Bunit;
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos.Commands.ApuntarArchivoSubido;
 using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.Documentos.Commands.RenovarDocumento;
 using CaeManager.Application.Documentos.Queries.ObtenerDocumentoPorId;
@@ -33,23 +34,32 @@ public class DrawerGestionDocumentoGuardarYSiguienteTests : BunitContext
         public Dictionary<Guid, DocumentoDetalleDto> Documentos { get; } = [];
         public List<object> Comandos { get; } = [];
         public HashSet<Guid> RenovacionesQueFallan { get; } = [];
+        public bool RechazaLaValidacion { get; set; }
         public List<TrabajadorSelectorDto> Trabajadores { get; } = [];
 
-        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        /// <summary>La petición que cumpla la condición no responde hasta que el test la suelta.</summary>
+        public (Func<object, bool> Condicion, TaskCompletionSource Suelta)? Retencion { get; set; }
+
+        public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             if (request is RenovarDocumentoCommand or CrearDocumentoCommand)
                 Comandos.Add(request);
+            if (Retencion is { } retencion && retencion.Condicion(request))
+                await retencion.Suelta.Task;
 
-            return Task.FromResult((TResponse)(object?)(request switch
+            return (TResponse)(object?)(request switch
             {
                 ObtenerTrabajadoresParaSelectorQuery => (IReadOnlyList<TrabajadorSelectorDto>)Trabajadores,
                 ObtenerTiposDocumentoQuery => (IReadOnlyList<TipoDocumentoListaDto>)[],
                 ObtenerDocumentoPorIdQuery consulta => Documentos.GetValueOrDefault(consulta.Id),
                 RenovarDocumentoCommand renovar => RenovacionesQueFallan.Contains(renovar.Id)
-                    ? Result.Fallo<Guid>(Error.Crear("Documento.Prueba", "El documento no se pudo renovar."))
+                    ? RechazaLaValidacion
+                        ? throw new FluentValidation.ValidationException([new("FechaEmision", "El documento no se pudo renovar.")])
+                        : Result.Fallo<Guid>(Error.Crear("Documento.Prueba", "El documento no se pudo renovar."))
                     : Result.Exito(renovar.Id),
+                ApuntarArchivoSubidoCommand => Result.Exito(),
                 _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}.")
-            })!);
+            })!;
         }
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>
@@ -78,8 +88,13 @@ public class DrawerGestionDocumentoGuardarYSiguienteTests : BunitContext
         public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Este test no abre nada.");
 
-        public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException("Este test no borra nada.");
+        public List<string> Borrados { get; } = [];
+
+        public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)
+        {
+            Borrados.Add(identificador);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class ConversorQueNadieDebeTocar : IConversorWordPdfService
@@ -89,8 +104,10 @@ public class DrawerGestionDocumentoGuardarYSiguienteTests : BunitContext
     }
 
     private readonly MediatorFalso _mediador = new();
+    private readonly AlmacenDePruebas _almacen = new();
     private int _guardados;
     private bool _laFichaFallaAlRecargar;
+    private Task _recarga = Task.CompletedTask;
 
     public DrawerGestionDocumentoGuardarYSiguienteTests()
     {
@@ -105,14 +122,15 @@ public class DrawerGestionDocumentoGuardarYSiguienteTests : BunitContext
     {
         Services.AddScoped<IMediator>(_ => _mediador);
         Services.AddScoped<ToastService>();
-        Services.AddScoped<IFileStorageService, AlmacenDePruebas>();
+        Services.AddScoped<IFileStorageService>(_ => _almacen);
         Services.AddScoped<IConversorWordPdfService, ConversorQueNadieDebeTocar>();
         Services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
 
-        return Render<DrawerGestionDocumento>(p => p.Add(d => d.OnGuardado, () =>
+        return Render<DrawerGestionDocumento>(p => p.Add(d => d.OnGuardado, async () =>
         {
             _guardados++;
             if (_laFichaFallaAlRecargar) throw new InvalidOperationException("fallo transitorio al recargar la ficha");
+            await _recarga;
         }));
     }
 
@@ -161,6 +179,322 @@ public class DrawerGestionDocumentoGuardarYSiguienteTests : BunitContext
         comando.FechaVencimientoManual.Should().Be(new DateOnly(2026, 1, 10));
         comando.ArchivoUrl.Should().Be("documentos/anterior.pdf");
         comando.VencimientoSinTocar.Should().BeTrue("nadie cambió el vencimiento que se enseñó");
+    }
+
+    [Fact]
+    public async Task Abrir_otro_documento_mientras_recarga_la_ficha_termina_la_serie_y_lo_conserva()
+    {
+        var cut = Renderizar();
+        PasoSerieDocumento[] serie = [Documento("Ana Ruiz"), Documento("Bea Soto")];
+        var otro = Documento("Carla Gil");
+        var recarga = new TaskCompletionSource();
+        _recarga = recarga.Task;
+        await cut.InvokeAsync(() => cut.Instance.AbrirSerieAsync(serie, serie[0]));
+        var guardado = PulsarAsync(cut, "Guardar y siguiente");
+        cut.WaitForAssertion(() => _guardados.Should().Be(1));
+
+        await cut.InvokeAsync(() => cut.Instance.AbrirSerieAsync([otro], otro));
+        recarga.SetResult();
+        await guardado.WaitAsync(TimeSpan.FromSeconds(10));
+
+        cut.Markup.Should().Contain("Carla Gil").And.NotContain("Bea Soto");
+        cut.FindAll(".drawer-panel").Should().NotBeEmpty();
+    }
+
+    /// <summary>Retiene la consulta de un Documento hasta que el test la suelta.</summary>
+    private TaskCompletionSource RetenerApertura(PasoSerieDocumento paso)
+    {
+        var suelta = new TaskCompletionSource();
+        _mediador.Retencion = (p => p is ObtenerDocumentoPorIdQuery consulta && consulta.Id == paso.DocumentoId, suelta);
+        return suelta;
+    }
+
+    [Fact]
+    public async Task Una_apertura_lenta_no_sustituye_a_la_que_se_pidio_despues()
+    {
+        var cut = Renderizar();
+        var (lento, pedidoDespues) = (Documento("Ana Ruiz"), Documento("Bea Soto"));
+        var suelta = RetenerApertura(lento);
+        var apertura = cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(lento.DocumentoId!.Value));
+        await cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(pedidoDespues.DocumentoId!.Value));
+
+        suelta.SetResult();
+        await apertura.WaitAsync(TimeSpan.FromSeconds(10));
+        cut.Render();
+
+        cut.Markup.Should().Contain("Bea Soto").And.NotContain("Ana Ruiz");
+        await PulsarAsync(cut, "Guardar");
+        Renovados.Should().Equal(pedidoDespues.DocumentoId!.Value);
+    }
+
+    [Fact]
+    public async Task Lo_que_se_sube_mientras_se_consulta_otro_documento_no_acaba_en_el()
+    {
+        var cut = Renderizar();
+        var (primero, segundo) = (Documento("Ana Ruiz"), Documento("Bea Soto"));
+        await cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(primero.DocumentoId!.Value));
+        var suelta = RetenerApertura(segundo);
+        var apertura = cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(segundo.DocumentoId!.Value));
+        await Task.Run(() => cut.FindComponent<Microsoft.AspNetCore.Components.Forms.InputFile>().UploadFiles(
+            InputFileContent.CreateFromBinary(PdfDePrueba(), "de-ana.pdf", contentType: "application/pdf"))).WaitAsync(TimeSpan.FromSeconds(10));
+        CampoPrivado(cut.Instance, "_archivoUrl").Should().Be("documentos/nuevo.pdf", "hasta que llega el otro, el formulario es el del primero");
+
+        suelta.SetResult();
+        await apertura.WaitAsync(TimeSpan.FromSeconds(10));
+        cut.Render();
+
+        cut.Markup.Should().Contain("Bea Soto").And.NotContain("de-ana.pdf");
+        CampoPrivado(cut.Instance, "_archivoUrl").Should().Be("documentos/anterior.pdf");
+        _almacen.Borrados.Should().Equal("documentos/nuevo.pdf");
+    }
+
+    [Fact]
+    public async Task Cerrar_mientras_llega_el_siguiente_no_vuelve_a_abrir_el_formulario()
+    {
+        var cut = Renderizar();
+        PasoSerieDocumento[] serie = [Documento("Ana Ruiz"), Documento("Bea Soto"), Documento("Carla Gil")];
+        await cut.InvokeAsync(() => cut.Instance.AbrirSerieAsync(serie, serie[0]));
+        var suelta = RetenerApertura(serie[1]);
+        var guardado = PulsarAsync(cut, "Guardar y siguiente");
+        cut.WaitForAssertion(() => _guardados.Should().Be(1));
+        // El kit solo deja cerrar durante un guardado cuando ya tarda: aquí se mide lo que pasa después.
+        await cut.InvokeAsync(() => (Task)typeof(DrawerGestionDocumento)
+            .GetMethod("CerrarDrawerAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(cut.Instance, [false])!);
+
+        suelta.SetResult();
+        await guardado.WaitAsync(TimeSpan.FromSeconds(10));
+        cut.Render();
+
+        EstaAbierto(cut).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Pedir_otro_documento_durante_un_guardado_termina_la_serie_y_no_pierde_el_error(bool falla)
+    {
+        var cut = Renderizar();
+        PasoSerieDocumento[] serie = [Documento("Ana Ruiz"), Documento("Bea Soto")];
+        var otro = Documento("Carla Gil");
+        if (falla) _mediador.RenovacionesQueFallan.Add(serie[0].DocumentoId!.Value);
+        await cut.InvokeAsync(() => cut.Instance.AbrirSerieAsync(serie, serie[0]));
+        var respuesta = new TaskCompletionSource();
+        _mediador.Retencion = (p => p is RenovarDocumentoCommand, respuesta);
+        var guardado = PulsarAsync(cut, "Guardar y siguiente");
+        var suelta = RetenerApertura(otro);
+        var apertura = cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(otro.DocumentoId!.Value));
+
+        respuesta.SetResult();
+        await guardado.WaitAsync(TimeSpan.FromSeconds(10));
+        suelta.SetResult();
+        await apertura.WaitAsync(TimeSpan.FromSeconds(10));
+        cut.Render();
+
+        cut.Markup.Should().Contain("Carla Gil").And.NotContain("Bea Soto");
+        BotonesDelPie(cut).Should().NotContain("Guardar y siguiente");
+        Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje).Should().Equal(falla
+            ? "El documento del formulario anterior no se guardó: El documento no se pudo renovar."
+            : "Documento actualizado correctamente.");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_error_de_un_guardado_no_se_ensena_en_el_documento_que_llego_mientras_tanto(bool deValidacion)
+    {
+        var cut = Renderizar();
+        var (primero, segundo) = (Documento("Ana Ruiz"), Documento("Bea Soto"));
+        _mediador.RenovacionesQueFallan.Add(primero.DocumentoId!.Value);
+        _mediador.RechazaLaValidacion = deValidacion;
+        await cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(primero.DocumentoId!.Value));
+        var llega = RetenerApertura(segundo);
+        var apertura = cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(segundo.DocumentoId!.Value));
+        var respuesta = new TaskCompletionSource();
+        _mediador.Retencion = (p => p is RenovarDocumentoCommand, respuesta);
+        var guardado = PulsarAsync(cut, "Guardar");
+
+        llega.SetResult();
+        await apertura.WaitAsync(TimeSpan.FromSeconds(10));
+        respuesta.SetResult();
+        await guardado.WaitAsync(TimeSpan.FromSeconds(10));
+        cut.Render();
+
+        cut.Markup.Should().Contain("Bea Soto").And.NotContain("no se pudo renovar");
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle()
+            .Which.Mensaje.Should().Be("El documento del formulario anterior no se guardó: El documento no se pudo renovar.");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Tras_pedir_un_documento_que_no_se_abre_el_error_del_guardado_se_ensena_en_su_formulario(bool laConsultaFalla)
+    {
+        var cut = Renderizar();
+        var primero = Documento("Ana Ruiz");
+        _mediador.RenovacionesQueFallan.Add(primero.DocumentoId!.Value);
+        await cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(primero.DocumentoId!.Value));
+        var noDisponible = Guid.NewGuid();
+        if (laConsultaFalla)
+        {
+            var fallo = new TaskCompletionSource();
+            fallo.SetException(new TimeoutException("base caída"));
+            _mediador.Retencion = (p => p is ObtenerDocumentoPorIdQuery, fallo);
+            await cut.InvokeAsync(() => FluentActions.Awaiting(() => cut.Instance.AbrirEditarAsync(noDisponible)).Should().ThrowAsync<TimeoutException>());
+            _mediador.Retencion = null;
+        }
+        else
+        {
+            await cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(noDisponible));
+        }
+
+        await PulsarAsync(cut, "Guardar");
+
+        cut.Markup.Should().Contain("Ana Ruiz").And.Contain("El documento no se pudo renovar.");
+        Services.GetRequiredService<ToastService>().Mensajes.Should().NotContain(m => m.Mensaje.Contains("formulario anterior"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_lo_que_se_pidio_durante_el_guardado_no_se_abre_el_error_queda_en_su_formulario(bool deValidacion)
+    {
+        var cut = Renderizar();
+        var primero = Documento("Ana Ruiz");
+        _mediador.RenovacionesQueFallan.Add(primero.DocumentoId!.Value);
+        _mediador.RechazaLaValidacion = deValidacion;
+        await cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(primero.DocumentoId!.Value));
+        var noDisponible = Guid.NewGuid();
+        var suelta = RetenerApertura(PasoSerieDocumento.Renovar(noDisponible));
+        var apertura = cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(noDisponible));
+
+        await PulsarAsync(cut, "Guardar");
+        suelta.SetResult();
+        await apertura.WaitAsync(TimeSpan.FromSeconds(10));
+        cut.Render();
+
+        cut.Markup.Should().Contain("Ana Ruiz").And.Contain("El documento no se pudo renovar.");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Lo_ya_guardado_no_queda_en_pantalla_si_lo_que_se_pidio_en_medio_de_la_serie_no_se_abre(bool durantePaso)
+    {
+        var cut = Renderizar();
+        PasoSerieDocumento[] serie = [Documento("Ana Ruiz"), Documento("Bea Soto")];
+        await cut.InvokeAsync(() => cut.Instance.AbrirSerieAsync(serie, serie[0]));
+        var recarga = new TaskCompletionSource();
+        if (!durantePaso) _recarga = recarga.Task;
+        var paso = RetenerApertura(serie[1]);
+        var guardado = PulsarAsync(cut, "Guardar y siguiente");
+        cut.WaitForAssertion(() => _guardados.Should().Be(1));
+
+        await cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(Guid.NewGuid()));
+        recarga.TrySetResult();
+        paso.SetResult();
+        await guardado.WaitAsync(TimeSpan.FromSeconds(10));
+        cut.Render();
+
+        EstaAbierto(cut).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task El_boton_Guardar_responde_aunque_la_pantalla_siga_recargando_por_el_documento_anterior()
+    {
+        var cut = Renderizar();
+        var (primero, segundo) = (Documento("Ana Ruiz"), Documento("Bea Soto"));
+        var recarga = new TaskCompletionSource();
+        _recarga = recarga.Task;
+        await cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(primero.DocumentoId!.Value));
+        var guardado = PulsarAsync(cut, "Guardar");
+        cut.WaitForAssertion(() => _guardados.Should().Be(1));
+
+        await cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(segundo.DocumentoId!.Value));
+        var segundoGuardado = PulsarAsync(cut, "Guardar");
+
+        Renovados.Should().Equal(primero.DocumentoId!.Value, segundo.DocumentoId!.Value);
+        recarga.SetResult();
+        await Task.WhenAll(guardado, segundoGuardado).WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task Un_fallo_al_recargar_no_cierra_el_documento_que_se_abrio_mientras_tanto()
+    {
+        var cut = Renderizar();
+        PasoSerieDocumento[] serie = [Documento("Ana Ruiz"), Documento("Bea Soto")];
+        var otro = Documento("Carla Gil");
+        var recarga = new TaskCompletionSource();
+        _recarga = recarga.Task;
+        await cut.InvokeAsync(() => cut.Instance.AbrirSerieAsync(serie, serie[0]));
+        var guardado = PulsarAsync(cut, "Guardar y siguiente");
+        cut.WaitForAssertion(() => _guardados.Should().Be(1));
+
+        await cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(otro.DocumentoId!.Value));
+        recarga.SetException(new InvalidOperationException("fallo transitorio al recargar la ficha"));
+        await guardado.WaitAsync(TimeSpan.FromSeconds(10));
+        cut.Render();
+
+        EstaAbierto(cut).Should().BeTrue();
+        cut.Markup.Should().Contain("Carla Gil");
+    }
+
+    [Fact]
+    public async Task La_pregunta_de_vigencia_de_un_documento_no_la_cierra_el_guardado_del_anterior()
+    {
+        var cut = Renderizar();
+        var (primero, segundo) = (Documento("Ana Ruiz"), Documento("Bea Soto"));
+        await cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(primero.DocumentoId!.Value));
+        await PedirVigenciaAnteriorAsync(cut);
+        var respuesta = new TaskCompletionSource();
+        _mediador.Retencion = (p => p is RenovarDocumentoCommand, respuesta);
+        var guardado = cut.FindAll(".modal-pie button").Single(b => b.TextContent.Trim() == "Continuar de todas formas").ClickAsync(new MouseEventArgs());
+
+        await cut.InvokeAsync(() => cut.Instance.AbrirEditarAsync(segundo.DocumentoId!.Value));
+        await PedirVigenciaAnteriorAsync(cut);
+        respuesta.SetResult();
+        await guardado.WaitAsync(TimeSpan.FromSeconds(10));
+        cut.Render();
+
+        cut.FindAll(".modal-pie button").Should().ContainSingle(b => b.TextContent.Trim() == "Continuar de todas formas");
+        Renovados.Should().Equal(primero.DocumentoId!.Value);
+    }
+
+    private static async Task PedirVigenciaAnteriorAsync(IRenderedComponent<DrawerGestionDocumento> cut)
+    {
+        var emision = cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Fecha de emisión");
+        await cut.InvokeAsync(() => emision.Instance.ValorChanged.InvokeAsync("2024-01-10"));
+        await PulsarAsync(cut, "Guardar");
+        cut.FindAll(".modal-pie button").Should().ContainSingle(b => b.TextContent.Trim() == "Continuar de todas formas");
+    }
+
+    [Fact]
+    public async Task Los_tipos_que_llegan_tarde_no_quitan_el_tipo_elegido_en_el_formulario_abierto_despues()
+    {
+        var cut = Renderizar();
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+        var suelta = new TaskCompletionSource();
+        _mediador.Retencion = (p => p is ObtenerTiposDocumentoQuery { AmbitoAplicacion: AmbitoAplicacion.Trabajador }, suelta);
+        var ambito = cut.FindComponents<CampoSelect>().First(c => c.Instance.Etiqueta == "¿A quién pertenece?");
+        var cambio = cut.InvokeAsync(() => ambito.Instance.ValorChanged.InvokeAsync(nameof(AmbitoAplicacion.Trabajador)));
+        _mediador.Retencion = null;
+
+        await cut.InvokeAsync(() => cut.Instance.AbrirCrearAsync());
+        typeof(DrawerGestionDocumento).GetField("_tipoDocumentoId", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(cut.Instance, "elegido");
+        suelta.SetResult();
+        await cambio.WaitAsync(TimeSpan.FromSeconds(10));
+
+        CampoPrivado(cut.Instance, "_tipoDocumentoId").Should().Be("elegido");
+    }
+
+    private static byte[] PdfDePrueba()
+    {
+        using var documento = new PdfSharp.Pdf.PdfDocument();
+        documento.AddPage();
+        using var salida = new MemoryStream();
+        documento.Save(salida);
+        return salida.ToArray();
     }
 
     [Fact]

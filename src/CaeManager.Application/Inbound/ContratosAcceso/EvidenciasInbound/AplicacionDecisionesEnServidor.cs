@@ -10,8 +10,8 @@ public static class AplicacionDecisionesEnServidor
 
     /// <summary>
     /// Mientras sea falso, la clave no enciende nada: ni el servicio de fondo arranca ni la pantalla promete que se aplica sola.
-    /// Pasa a cierto en el cambio que complete las dos piezas que faltan: comprobar que la cuenta del autor no cambió de sello
-    /// de seguridad desde que decidió, y cerrar a las 24 horas lo que ya no se puede aplicar.
+    /// Pasa a cierto en el cambio que complete la pieza que falta: comprobar que la cuenta del autor no cambió de sello de
+    /// seguridad desde que decidió.
     /// </summary>
     public static bool Completa => false;
 

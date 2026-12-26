@@ -2,9 +2,11 @@ using System.Reflection;
 using System.Security.Claims;
 using AngleSharp.Dom;
 using Bunit;
+using CaeManager.Application.Documentos.Commands.VolverAAnalizarListado;
 using CaeManager.Application.Empresas.Queries.ObtenerEmpresaPorId;
 using CaeManager.Application.Trabajadores.Commands.ResolverDeteccionAusente;
 using CaeManager.Application.Trabajadores.Commands.ResolverDeteccionNuevo;
+using CaeManager.Application.Trabajadores.Queries.ObtenerAnalisisFallidosPorEmpresa;
 using CaeManager.Application.Trabajadores.Queries.ObtenerDeteccionesPorEmpresa;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Trabajadores;
@@ -115,6 +117,9 @@ public class DeteccionTrabajadoresGen2Tests : BunitContext
 
         public List<Registro> Detecciones { get; } = [];
 
+        /// <summary>Listados cuyo último análisis falló: volver a pedir uno lo saca de aquí.</summary>
+        public List<AnalisisFallidoDto> Fallidos { get; } = [];
+
         /// <summary>DNI que ya tiene un trabajador en el tenant (el alta falla con DniDuplicado, como en el handler).</summary>
         public HashSet<string> DnisExistentes { get; } = [];
 
@@ -175,6 +180,10 @@ public class DeteccionTrabajadoresGen2Tests : BunitContext
                     ? new EmpresaDetalleDto(q.Id, razonSocial, null, DateTime.UtcNow, [], Guid.NewGuid())
                     : null,
                 ObtenerDeteccionesPorEmpresaQuery q => Lista(q.EmpresaId),
+                ObtenerAnalisisFallidosPorEmpresaQuery => Result.Exito<IReadOnlyList<AnalisisFallidoDto>>(Fallidos.ToList()),
+                VolverAAnalizarListadoCommand c => Fallidos.RemoveAll(f => f.DocumentoId == c.DocumentoId) > 0
+                    ? Result.Exito()
+                    : Result.Fallo(Error.Crear("AnalisisPersonal.EnMarcha", "Este listado ya se está analizando.")),
                 ResolverDeteccionNuevoCommand c => ResolverNuevo(c),
                 ResolverDeteccionAusenteCommand c => ResolverAusente(c),
                 _ => throw new NotSupportedException($"Petición no prevista en este test: {peticion.GetType().Name}.")
@@ -313,6 +322,58 @@ public class DeteccionTrabajadoresGen2Tests : BunitContext
 
     private static IEnumerable<object> Comandos(MediadorControlado mediador) =>
         mediador.Enviados.Where(p => p is ResolverDeteccionNuevoCommand or ResolverDeteccionAusenteCommand);
+
+    // ---------------------------------------------------------------- listados sin analizar
+
+    [Fact]
+    public async Task Un_listado_que_fallo_se_vuelve_a_pedir_una_sola_vez_y_sale_de_la_lista()
+    {
+        var fallido = new AnalisisFallidoDto(Guid.NewGuid(), "Listado de personal", Ahora, SePuedeRepetir: true);
+        var puerta = new TaskCompletionSource();
+        var escenario = new Escenario { Retener = p => p is VolverAAnalizarListadoCommand ? puerta.Task : null };
+        escenario.Fallidos.Add(fallido);
+        var (cut, mediador) = Renderizar(escenario);
+        var boton = cut.Find($"[data-listado='{fallido.DocumentoId}'] button");
+        boton.GetAttribute("aria-label").Should().Be("Volver a analizar Listado de personal");
+        cut.Markup.Should().NotContain("Sin cambios pendientes", "hay un listado sin analizar");
+
+        var primero = boton.ClickAsync(new MouseEventArgs());
+        var segundo = boton.ClickAsync(new MouseEventArgs());
+        puerta.SetResult();
+        await Task.WhenAll(primero, segundo);
+
+        mediador.Enviados.OfType<VolverAAnalizarListadoCommand>().Should().ContainSingle().Which.DocumentoId.Should().Be(fallido.DocumentoId);
+        cut.FindAll("[data-listado]").Should().BeEmpty();
+        UltimoToast().Tono.Should().Be(TonoToast.Exito);
+    }
+
+    [Fact]
+    public async Task Si_otra_persona_ya_lo_pidio_se_avisa_y_la_lista_se_pone_al_dia()
+    {
+        var fallido = new AnalisisFallidoDto(Guid.NewGuid(), "Listado de personal", Ahora, SePuedeRepetir: true);
+        var escenario = new Escenario();
+        escenario.Fallidos.Add(fallido);
+        var (cut, _) = Renderizar(escenario);
+        escenario.Fallidos.Clear();
+
+        await cut.Find($"[data-listado='{fallido.DocumentoId}'] button").ClickAsync(new MouseEventArgs());
+
+        UltimoToast().Tono.Should().NotBe(TonoToast.Exito);
+        cut.FindAll("[data-listado]").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false, Roles.GestorCae)]
+    [InlineData(true, Roles.Consulta)]
+    public void Sin_nada_que_repetir_o_sin_escritura_se_dice_que_fallo_pero_no_hay_boton(bool sePuedeRepetir, string rol)
+    {
+        var escenario = new Escenario();
+        escenario.Fallidos.Add(new AnalisisFallidoDto(Guid.NewGuid(), "Listado de personal", Ahora, sePuedeRepetir));
+        var (cut, _) = Renderizar(escenario, rol: rol);
+
+        cut.Find("[data-listado]").TextContent.Should().Contain("Listado de personal");
+        cut.FindAll("[data-listado] button").Should().BeEmpty();
+    }
 
     // ---------------------------------------------------------------- lo que se pinta
 

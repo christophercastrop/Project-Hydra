@@ -191,6 +191,10 @@ public class GestionAutomaticaEnLosActosTests
         public Task<IReadOnlyList<TrabajoAnalisisDocumento>> ObtenerEstancadosAsync(TimeSpan umbral, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
+        public Task<IReadOnlyList<TrabajoAnalisisDocumento>> ObtenerPorDocumentosAsync(
+            IReadOnlyCollection<Guid> documentoIds, TipoAnalisisDocumento tipo, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public Task<int> ContarActivosAsync(CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
     }

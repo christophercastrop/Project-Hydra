@@ -280,6 +280,7 @@ public static class HechosAvisosInbound
         {
             var candidatas = propias.Where(e => nivel.Tipos.Contains(e.TipoDocumentoId)
                 && EvidenciasInboundProyeccion.EstaAceptada(e)
+                && !nivel.AceptadaAntesDePedirla(e)
                 && nivel.Restriccion(e, participacion.Id) == RestriccionCobertura.Ninguna).ToList();
             if (candidatas.Count == 0)
                 yield break;
