@@ -11,6 +11,7 @@ using CaeManager.Domain.Empresas;
 using CaeManager.Domain.RelacionesEmpresariales;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Importacion;
@@ -226,6 +227,32 @@ public class EjecutarImportacionCombinadaRegistrosPosterioresTests
 
         resultado.Valor.Should().BeEquivalentTo(ResultadoImportacionCombinadaDto.YaEjecutada());
         _guardado.Should().BeFalse();
+    }
+
+    /// <summary>Otra sesión cambia una de las filas durante el guardado: quien importa recibe el aviso y nada queda pendiente en el circuito.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_choque_al_guardar_se_avisa_y_no_deja_nada_pendiente(bool reemplazar)
+    {
+        ExistenLasEmpresas();
+        _escenario.RelacionesExistentes.Add(RelacionEmpresarial.Crear(_propia.Id, _cliente.Id, DateTime.UtcNow));
+        var descartadoAntes = 0;
+        _escenario.OperacionImportacionRepositorio.AlGuardar = () =>
+        {
+            descartadoAntes = _escenario.OperacionImportacionRepositorio.VecesDescartado;
+            throw new DbUpdateConcurrencyException("La fila cambió.");
+        };
+        var plan = EscenarioImportacionCombinada.Plan(empresas:
+            [new EmpresaCombinadaImportadaDto(Proveedora, [], YaExiste: true, Fila: 2, ClientesConRelacion: [_cliente.Id])]);
+
+        var resultado = await new ConcurrenciaBehavior<EjecutarImportacionCombinadaCommand, Result<ResultadoImportacionCombinadaDto>>()
+            .Handle(new EjecutarImportacionCombinadaCommand(plan, reemplazar), _ => ConfirmarAsync(plan, reemplazar), CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Concurrencia.Conflicto");
+        _escenario.OperacionImportacionRepositorio.VecesDescartado.Should().Be(descartadoAntes + 1);
+        (await _escenario.OperacionImportacionRepositorio.ExisteAsync(plan.OperacionId)).Should().BeFalse();
     }
 
     private void ExistenLasEmpresas() => _escenario.EmpresaRepositorio.Empresas.AddRange([_propia, _cliente]);
