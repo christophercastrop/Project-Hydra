@@ -1,5 +1,8 @@
 using System.Text;
 using CaeManager.E2ETests.Rendimiento;
+using CaeManager.Web.Services;
+using Serilog.Events;
+using Serilog.Parsing;
 
 namespace CaeManager.Web.Tests.Rendimiento;
 
@@ -157,7 +160,31 @@ public sealed class MedidorConsultasSqlTests : IDisposable
         Assert.Equal("SELECT nuevo", Assert.Single(medidor.ComandosDesde(marca)).Sql);
     }
 
-    private static string Entrada(string sql) => $"2026-10-25 00:00:00.000 +02:00 [INF] Executed DbCommand (1ms)\n{sql}\n";
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    public void Un_SQL_de_varias_lineas_se_lee_compactado(string salto)
+    {
+        var medidor = new MedidorConsultasSql(_directorio, "log-*.txt");
+        var marca = medidor.MarcarAhora();
+        File.WriteAllText(Path.Combine(_directorio, "log-20261025.txt"),
+            Entrada($"SELECT count(*)::int{salto}FROM \"Empresas\" AS e{salto}WHERE e.\"Activa\"", salto));
+
+        Assert.Equal("SELECT count(*)::int FROM \"Empresas\" AS e WHERE e.\"Activa\"", Assert.Single(medidor.ComandosDesde(marca)).Sql);
+    }
+
+    /// <summary>La entrada que EF deja en el fichero, escrita con el formato de la aplicación.</summary>
+    private static string Entrada(string sql, string salto = "\n")
+    {
+        using var texto = new StringWriter();
+        new FormatoDeTextoDelRegistro(FormatoDeTextoDelRegistro.LineaDeFichero).Format(
+            new LogEvent(
+                new DateTimeOffset(2026, 10, 25, 0, 0, 0, TimeSpan.FromHours(2)), LogEventLevel.Information, null,
+                new MessageTemplateParser().Parse($"Executed DbCommand ({{elapsed}}ms){salto}{{commandText:l}}"),
+                [new("elapsed", new ScalarValue(1)), new("commandText", new ScalarValue(sql))]),
+            texto);
+        return texto.ToString();
+    }
 
     public void Dispose() => Directory.Delete(_directorio, recursive: true);
 }

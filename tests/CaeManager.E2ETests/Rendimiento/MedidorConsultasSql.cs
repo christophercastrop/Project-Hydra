@@ -30,7 +30,7 @@ public sealed partial class MedidorConsultasSql(string directorioLogs, string pa
 
     public readonly record struct Marca(string? Fichero, long Desplazamiento);
 
-    /// <summary>Una entrada «Executed DbCommand»: su SQL (todas las líneas tras la cabecera).</summary>
+    /// <summary>Una entrada «Executed DbCommand»: su SQL (lo que sigue al primer salto tras la cabecera).</summary>
     public sealed record ComandoSql(string Sql)
     {
         public bool EsAjustePorTenant => Sql.Contains("set_config", StringComparison.OrdinalIgnoreCase);
@@ -108,7 +108,8 @@ public sealed partial class MedidorConsultasSql(string directorioLogs, string pa
         var comandos = new List<ComandoSql>();
         foreach (var entrada in EntradasDeLog(texto.ToString()))
         {
-            var lineas = entrada.Split('\n');
+            // El registro escribe en una línea los saltos del mensaje, con su código (FormatoDeTextoDelRegistro).
+            var lineas = entrada.Replace(@"\r\n", "\n").Replace(@"\n", "\n").Split('\n');
             if (!lineas[0].Contains(MarcaDeComando, StringComparison.Ordinal))
                 continue;
 
@@ -173,7 +174,7 @@ public sealed partial class MedidorConsultasSql(string directorioLogs, string pa
         : [];
 
     // Serilog escribe cada evento empezando por «2026-09-20 12:34:56.789 +02:00 [INF]».
-    // Las líneas de SQL que siguen no empiezan así.
+    // Las líneas de una traza, que van debajo, no empiezan así.
     [GeneratedRegex(@"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} ", RegexOptions.Multiline)]
     private static partial Regex InicioDeEntrada();
 
