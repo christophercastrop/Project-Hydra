@@ -14,10 +14,9 @@ using Xunit;
 namespace CaeManager.IntegrationTests.Autenticacion;
 
 /// <summary>
-/// Cada forma de entrar en TALVEG contra PostgreSQL real, con el rol <c>cae_app_runtime</c> y sin Tenant en el contexto: solo
+/// Las operaciones de cuenta de cada forma de entrar en TALVEG (sin páginas ni cookies) contra PostgreSQL real, con el rol <c>cae_app_runtime</c> y sin Tenant en el contexto: solo
 /// el ámbito de identificación que abren las pantallas de acceso. Una petición nueva (otro contenedor de ámbito) por paso, como
-/// en producción. Un disparador de la base de pruebas rechaza guardar un token o un acceso externo si el contexto firmado de la
-/// conexión no es el del Tenant de la cuenta; así se mide lo que ve la base y no solo lo que cree la aplicación.
+/// en producción. Un disparador de prueba comprueba el Tenant del contexto en cada token y acceso externo que se guarda.
 /// Qué Tenant hay en cada lectura lo mide <c>DatosDeCuentaEnSuTenantTests</c> (Web.Tests).
 /// </summary>
 public class EntradaDeCuentasBajoRuntimeTests : IAsyncLifetime
@@ -51,7 +50,7 @@ public class EntradaDeCuentasBajoRuntimeTests : IAsyncLifetime
 
     public async Task DisposeAsync() => await _arnes.DisposeAsync();
 
-    /// <summary>La cuenta de un Tenant y la de Soporte TALVEG (Tenant de plataforma) entran por el mismo camino.</summary>
+    /// <summary>Una cuenta de un Tenant y una del Tenant de plataforma, el de Soporte TALVEG, siguen el mismo camino.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -137,9 +136,9 @@ public class EntradaDeCuentasBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task El_instrumento_rechaza_un_token_guardado_sin_el_Tenant_de_la_cuenta()
+    public async Task Control_del_disparador_de_prueba()
     {
-        // Control del disparador: sin ámbito de identificación no se elige Tenant y la base lo ve.
+        // Sin ámbito de identificación no se elige Tenant, y el disparador de prueba lo detecta.
         var id = await AltaAsync(_tenant, Contrasena);
         using var ambito = _arnes.Servicios.CreateScope();
         var registro = ambito.ServiceProvider.GetRequiredService<IRegistroUltimoPasoTotp>();
@@ -181,7 +180,12 @@ public class EntradaDeCuentasBajoRuntimeTests : IAsyncLifetime
         var usuarios = ambito.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var cuenta = new ApplicationUser
         {
-            Id = id, UserName = Correo(id), Email = Correo(id), NombreCompleto = "Persona de prueba", EmailConfirmed = true, TenantId = tenant,
+            Id = id,
+            UserName = Correo(id),
+            Email = Correo(id),
+            NombreCompleto = "Persona de prueba",
+            EmailConfirmed = true,
+            TenantId = tenant,
         };
         Comprobar(contrasena is null ? await usuarios.CreateAsync(cuenta) : await usuarios.CreateAsync(cuenta, contrasena));
         return id;

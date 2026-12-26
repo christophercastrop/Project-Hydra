@@ -52,12 +52,13 @@ namespace CaeManager.Infrastructure.Identity;
 /// <see cref="AmbitoTenantExplicito"/>: bajo la política de su propio Tenant, igual
 /// que <c>ApiKeyAuthenticationHandler</c> con <c>app_tenant_de_clave_api</c>. Los roles
 /// de la cuenta (<c>GetRolesAsync</c>; no <c>IsInRoleAsync</c> ni <c>GetUsersInRoleAsync</c>),
-/// sus claims, sus accesos externos y sus tokens se leen en ese mismo ámbito. <c>FindByLoginAsync</c> busca el vínculo sin
-/// Tenant, porque es lo que averigua de qué cuenta se trata. Las escrituras de esos caminos (el
-/// contador de intentos fallidos, el restablecimiento de la contraseña, el vínculo de la identidad de
-/// Microsoft) corren en el Tenant de la cuenta que se escribe. Fuera de ese ámbito, o con Tenant, el
-/// almacén se comporta como el de
-/// Identity y la política decide.
+/// sus claims (<c>GetClaimsAsync</c>), sus accesos externos (<c>GetLoginsAsync</c>) y sus tokens
+/// (<c>FindTokenAsync</c>) se leen en ese mismo ámbito; quitar un acceso externo y quitar o cambiar
+/// un claim no pasan por aquí, y ningún camino de identificación los usa. <c>FindByLoginAsync</c>
+/// identifica la cuenta a partir del vínculo. Las escrituras de esos caminos (el contador de intentos
+/// fallidos, el restablecimiento de la contraseña, el vínculo de la identidad de Microsoft) corren en
+/// el Tenant de la cuenta que se escribe. Fuera de ese ámbito, o con Tenant, el almacén se comporta
+/// como el de Identity y la política decide.
 /// </para>
 /// </summary>
 public class AlmacenUsuarios(

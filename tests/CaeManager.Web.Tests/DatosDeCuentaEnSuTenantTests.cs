@@ -76,7 +76,11 @@ public class DatosDeCuentaEnSuTenantTests : IAsyncLifetime
             var usuarios = ambito.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
             var cuenta = new ApplicationUser
             {
-                UserName = "persona@x.test", Email = "persona@x.test", NombreCompleto = "Persona", EmailConfirmed = true, TenantId = _tenant,
+                UserName = "persona@x.test",
+                Email = "persona@x.test",
+                NombreCompleto = "Persona",
+                EmailConfirmed = true,
+                TenantId = _tenant,
             };
             Comprobar(await usuarios.CreateAsync(cuenta, "Prueba#2026Segura"));
             Comprobar(await usuarios.AddClaimAsync(cuenta, new Claim("prueba", "valor")));
