@@ -133,7 +133,9 @@ public partial class EvidenciasInboundBajoRuntimeTests
         Task? desdeElServidor = null;
         try
         {
-            var pid = await pausa.Alcanzada.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await Task.WhenAny(desdeLaPantalla, pausa.Alcanzada.Task).WaitAsync(TimeSpan.FromSeconds(30));
+            desdeLaPantalla.IsCompleted.Should().BeFalse("la pantalla se queda antes de confirmar");
+            var pid = await pausa.Alcanzada.Task;
             desdeElServidor = servicio.ProcesarAsync(CancellationToken.None);
             (await EsperaAlBloqueanteAsync(pid)).Should().BeTrue("el servidor toma la misma decisión mientras la pantalla no ha confirmado");
         }
@@ -152,11 +154,14 @@ public partial class EvidenciasInboundBajoRuntimeTests
         (await lectura.EvidenciasInbound.SingleAsync()).Id.Should().Be(decision.EvidenciaId!.Value);
     }
 
-    /// <summary>Renovado o retirado de verdad por el Tenant de la Empresa contratista, con el listado de la base.</summary>
+    /// <summary>
+    /// Renovado o retirado de verdad por el Tenant de la Empresa contratista, con el listado de la base. El día se cuenta desde el
+    /// plazo de Deshacer, no desde que falta.
+    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task El_servidor_cierra_la_decision_cuyo_original_se_renovo_o_se_retiro_hace_mas_de_un_dia(bool renovado)
+    public async Task El_servidor_cierra_la_decision_de_hace_un_dia_cuyo_original_se_renovo_o_se_retiro(bool renovado)
     {
         await DarCarteraAsync();
         var espera = RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal + PlazoDelServidor;
@@ -182,6 +187,9 @@ public partial class EvidenciasInboundBajoRuntimeTests
                 original.MarcarComoEliminado(_usuarioContratista);
             await tec.SaveChangesAsync();
         }
+        await using (var directo = AbrirContexto())
+            (await CrearRegistro(directo, directo, reloj: reloj).Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion),
+                VeredictoId: alta.Valor), CancellationToken.None)).Error.Should().Be(VeredictoInboundErrores.OriginalRetirado);
         await using var aplicacion = AplicacionSinSesion(reloj);
         using var servicio = Servicio(aplicacion);
 

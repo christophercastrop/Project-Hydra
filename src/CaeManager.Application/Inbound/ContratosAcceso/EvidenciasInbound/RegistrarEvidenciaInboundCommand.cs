@@ -476,8 +476,9 @@ public class RegistrarEvidenciaInboundCommandHandler(
     }
 
     // El Documento de un veredicto previo no está en un listado leído con la autorización vigente antes y después, y su plazo
-    // de Deshacer acabó hace PlazoSinOriginal: se da por renovado o retirado. Antes de ese plazo puede ser una ausencia breve
-    // (la asignación del Trabajador sin confirmar, por ejemplo) y se responde «no encontrado», que deja el veredicto en ventana.
+    // de Deshacer acabó hace PlazoSinOriginal: se da por retirado. La base no dice por qué no se lista ni desde cuándo, así que
+    // una ausencia breve en el primer intento después de ese plazo también cierra: el Documento vuelve a la cola sin decidir.
+    // Antes del plazo se responde «no encontrado», que deja el veredicto en ventana.
     private async Task<bool> OriginalRetiradoAsync(RegistrarEvidenciaInboundCommand request, CancellationToken ct)
     {
         var limite = reloj.GetUtcNow().UtcDateTime - PlazoSinOriginal;
