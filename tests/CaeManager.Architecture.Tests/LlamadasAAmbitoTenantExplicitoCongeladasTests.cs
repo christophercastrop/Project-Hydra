@@ -469,6 +469,8 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             new(Categoria.CredencialVerificadaInmediatamenteAntes, "verificacion.TenantId, tras IWebhookTenantResolver.VerificarAsync comprobar clientState y subscriptionId"),
         ["src/CaeManager.Web/Api/Integraciones/WebhookWhatsAppEndpoints.cs"] =
             new(Categoria.CredencialVerificadaInmediatamenteAntes, "verificacion.TenantId, tras verificar la firma del webhook de WhatsApp"),
+        ["src/CaeManager.Application/Comercial/Common/ProcesadorWebhookSuscripcion.cs"] =
+            new(Categoria.CredencialVerificadaInmediatamenteAntes, "tenant.Id, de la fila de Tenants vinculada en la base a la Subscription, tras verificar el endpoint la firma de Stripe; envuelve solo el guardado"),
 
         // ── BOOTSTRAP O SIEMBRA ──────────────────────────────────────────────────────
         ["src/CaeManager.Infrastructure/Persistence/Seed/PlantillasRespuestaSeeder.cs"] =
