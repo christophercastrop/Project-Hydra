@@ -54,7 +54,7 @@ public sealed class PaqueteDeVisitaConConversacionCambiadaTests : IAsyncLifetime
 {
     private static readonly string[] Tablas =
     [
-        "Empresas", "RelacionesEmpresariales", "Centros", "Trabajadores", "TiposDocumento", "Documentos", "Visitas",
+        "Empresas", "RelacionesEmpresariales", "Centros", "Trabajadores", "TiposDocumento", "TiposDocumentoCentros", "Documentos", "Visitas",
         "VisitasTrabajadores", "Conversaciones", "Mensajes", "AdjuntosMensaje", "ParticipantesConversacion",
         "CambiosEstadoConversacion", "EventosConversacion", "SugerenciasVisitaCorreo", "Asignaciones", "Gestiones",
         "AsignacionesOperacion", "AsignacionesCartera", "DelegacionesTenant"
