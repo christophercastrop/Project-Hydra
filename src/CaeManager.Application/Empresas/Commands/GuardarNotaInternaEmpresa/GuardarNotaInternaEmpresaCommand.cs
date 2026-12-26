@@ -12,8 +12,8 @@ namespace CaeManager.Application.Empresas.Commands.GuardarNotaInternaEmpresa;
 /// Cliente 360 y Subcontrata 360: una sola por Empresa, compartida entre papeles.
 ///
 /// <para>
-/// <b>Por qué no es un campo de <c>EditarEmpresaCommand</c>.</b> Aquel es de leer, modificar y escribir con la lista
-/// entera de Clientes; con la nota dentro, cualquier llamador que no la enviara la borraría al guardar otra cosa.
+/// <b>Por qué no es un campo de <c>EditarEmpresaCommand</c>.</b> Aquel es de leer, modificar y escribir la ficha
+/// entera; con la nota dentro, cualquier llamador que no la enviara la borraría al guardar otra cosa.
 /// </para>
 ///
 /// <para>

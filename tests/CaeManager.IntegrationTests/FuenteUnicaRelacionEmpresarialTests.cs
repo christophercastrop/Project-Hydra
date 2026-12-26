@@ -116,7 +116,8 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
 
             // Deseado: quitar clienteUno, añadir clienteDos.
             var resultado = await handler.Handle(
-                new EditarEmpresaCommand(empresaId, "Empresa Fuente Unica Dos S.L.", "B10380210", [clienteDos]),
+                new EditarEmpresaCommand(empresaId, "Empresa Fuente Unica Dos S.L.", "B10380210", [clienteDos],
+                    ClientesEmpresarialesMostrados: [clienteUno]),
                 CancellationToken.None);
 
             resultado.EsExitoso.Should().BeTrue();
@@ -162,7 +163,8 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
                 new CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase(contexto));
 
             var resultado = await handler.Handle(
-                new EditarEmpresaCommand(empresaId, "Empresa Cartera Uno S.L.", "B10380921", [clienteDos]),
+                new EditarEmpresaCommand(empresaId, "Empresa Cartera Uno S.L.", "B10380921", [clienteDos],
+                    ClientesEmpresarialesMostrados: [clienteUno]),
                 CancellationToken.None);
 
             resultado.EsExitoso.Should().BeTrue();
@@ -377,10 +379,11 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
                 new TenantActualDeLimiteTenantTec(Guid.NewGuid()), OutboundTenantTecAbierto.Instancia,
                 new CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase(contexto));
 
-            // El request trae SOLO el cliente vivo — exactamente lo que la UI
-            // enviaría, porque el eliminado no se pinta en ningún selector.
+            // Al eliminado lo dieron de baja con el formulario ya abierto: se
+            // mostró marcado, y ni así su ausencia cierra la relación.
             var resultado = await handler.Handle(
-                new EditarEmpresaCommand(empresaId, "Empresa Con Cliente Eliminado S.L.", "B10380244", [clienteVivo]),
+                new EditarEmpresaCommand(empresaId, "Empresa Con Cliente Eliminado S.L.", "B10380244", [clienteVivo],
+                    ClientesEmpresarialesMostrados: [clienteVivo, clienteEliminado]),
                 CancellationToken.None);
 
             resultado.EsExitoso.Should().BeTrue();

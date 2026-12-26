@@ -309,6 +309,9 @@ else
     private string _convenioAplicableInfo = string.Empty;
     private bool _esActividadAnexoIInfo;
     private HashSet<Guid> _clienteIdsInfo = [];
+
+    /// <summary>Los que el selector enseña marcados al abrir la edición: los únicos que se pueden desmarcar (EditarEmpresaCommand).</summary>
+    private IReadOnlyList<Guid> _clientesEmpresarialesMostrados = [];
     private IReadOnlyList<ClienteSelectorDto> _clientesDisponibles = [];
     private IReadOnlyList<ElementoSeleccionable> _clientesDisponiblesSelector =>
         _clientesDisponibles.Select(c => new ElementoSeleccionable(c.Id, c.RazonSocial)).ToList();
@@ -541,22 +544,32 @@ else
 
         var cancelacion = _cancelacion;
         var generacion = _generacion;
-        var detalle = _detalle;
         IReadOnlyList<ClienteSelectorDto> clientes;
         try
         {
+            // La ficha puede llevar rato abierta: se edita, y se da por mostrado, lo que hay ahora.
+            var detalle = await Mediator.Send(new ObtenerEmpresaPorIdQuery(_detalle.Id), cancelacion);
+            if (generacion != _generacion) return;
+            if (detalle is null)
+            {
+                ToastService.Mostrar("No pudimos abrir la edición. Intenta nuevamente en unos segundos.", TonoToast.Error);
+                return;
+            }
+
             clientes = await Mediator.Send(new ObtenerClientesParaSelectorQuery(), cancelacion);
             if (generacion != _generacion) return;
             var credencial = await Mediator.Send(new ObtenerCredencialAccesoEmpresaSinContrasenaQuery(detalle.Id), cancelacion);
             if (generacion != _generacion) return;
 
+            _detalle = detalle;
             _clientesDisponibles = clientes;
             _razonSocialInfo = detalle.RazonSocial;
             _cifInfo = detalle.Cif ?? string.Empty;
             _cnaeInfo = detalle.Cnae ?? string.Empty;
             _convenioAplicableInfo = detalle.ConvenioAplicable ?? string.Empty;
             _esActividadAnexoIInfo = detalle.EsActividadAnexoI;
-            _clienteIdsInfo = detalle.ClienteIds.ToHashSet();
+            _clientesEmpresarialesMostrados = detalle.ClienteIds.Intersect(clientes.Select(c => c.Id)).ToList();
+            _clienteIdsInfo = _clientesEmpresarialesMostrados.ToHashSet();
             _mensajeErrorInformacion = null;
             _erroresInformacion = new Dictionary<string, string>();
 
@@ -620,7 +633,7 @@ else
             var convenioAplicable = string.IsNullOrWhiteSpace(_convenioAplicableInfo) ? null : _convenioAplicableInfo;
             var comando = new EditarEmpresaCommand(
                     detalle.Id, _razonSocialInfo, cif, _clienteIdsInfo.ToList(),
-                    cnae, convenioAplicable, _esActividadAnexoIInfo, detalle.Version);
+                    cnae, convenioAplicable, _esActividadAnexoIInfo, detalle.Version, _clientesEmpresarialesMostrados);
             new EditarEmpresaCommandValidator().ValidateAndThrow(comando);
             var resultado = await Mediator.Send(comando);
             // El guardado ya es firme aunque el panel haya pasado a otra ficha: el listado que

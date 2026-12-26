@@ -319,9 +319,9 @@ public partial class AltaGuiada : CaeManager.Web.Components.PaginaInteractiva
                 return;
             }
 
-            var clienteIds = existente.ClienteIds.Append(clienteId).ToList();
+            // Solo se añade: los demás Clientes empresariales de la Empresa no se envían ni se tocan.
             var resultado = await Mediator.Send(new EditarEmpresaCommand(
-                    existente.Id, existente.RazonSocial, existente.Cif, clienteIds,
+                    existente.Id, existente.RazonSocial, existente.Cif, [clienteId],
                     existente.Cnae, existente.ConvenioAplicable, existente.EsActividadAnexoI, existente.Version));
 
             if (resultado.EsFallido)
@@ -518,9 +518,9 @@ public partial class AltaGuiada : CaeManager.Web.Components.PaginaInteractiva
             return;
         }
 
-        var clienteIds = existente.ClienteIds.Append(clienteId).ToList();
+        // Solo se añade: los demás Clientes empresariales de la Empresa no se envían ni se tocan.
         var resultado = await Mediator.Send(new EditarEmpresaCommand(
-                existente.Id, existente.RazonSocial, existente.Cif, clienteIds,
+                existente.Id, existente.RazonSocial, existente.Cif, [clienteId],
                 existente.Cnae, existente.ConvenioAplicable, existente.EsActividadAnexoI, existente.Version));
 
         if (resultado.EsFallido)
