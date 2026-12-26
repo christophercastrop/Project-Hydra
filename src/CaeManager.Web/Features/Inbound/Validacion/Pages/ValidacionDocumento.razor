@@ -395,7 +395,7 @@
                             }
                         </div>
                         <label class="vd-etiqueta" for="vd-explicacion-rechazo">@TextosValidacion["QueCorregir"]</label>
-                        <textarea id="vd-explicacion-rechazo" class="vd-campo vd-area" rows="3" maxlength="@ServicioValidacionInboundConBackend.LongitudMaximaExplicacion" value="@_explicacion" @oninput="e => _explicacion = e.Value?.ToString() ?? string.Empty"></textarea>
+                        <textarea id="vd-explicacion-rechazo" class="vd-campo vd-area" rows="3" maxlength="@ServicioValidacionInboundConBackend.LongitudMaximaExplicacion" value="@_explicacion" @oninput="e => _explicacion = e.Value?.ToString() ?? string.Empty" @onkeydown="TeclaEnExplicacionAsync"></textarea>
                     </section>
                 }
                 else if (_modo == ModoVeredicto.Incompleto)
@@ -526,7 +526,7 @@
 }
 
 @* El aviso común de salida, para la explicación de Rechazar y de Marcar incompleto. *@
-<AvisoCambiosSinGuardar HayCambios="() => HayBorradorQuePerder" AlDescartar="DescartarAlSalir" />
+<AvisoCambiosSinGuardar @ref="_avisoSalida" HayCambios="() => HayBorradorQuePerder" AlDescartar="DescartarAlSalir" />
 
 <DialogoConfirmacion @bind-Visible="_confirmandoValidar" Titulo="@TituloConfirmacion"
                      Mensaje="@(_doc is { SoloConclusionAptitud: true } ? TextosValidacion["AyudaTranscripcion"] : TextosValidacion["RevisarLectura"])"
@@ -550,6 +550,7 @@
             {
                 <dt><kbd>R</kbd></dt><dd>@TextosValidacion["AtajoRechazar"]</dd>
                 <dt><kbd>1</kbd>–<kbd>@MotivosRechazo.Length</kbd></dt><dd>@TextosValidacion["AtajoMotivo"]</dd>
+                <dt><kbd>Ctrl</kbd> <kbd>@TextosValidacion["Intro"]</kbd></dt><dd>@TextosValidacion["AtajoEnviarRechazo"]</dd>
                 <dt><kbd>I</kbd></dt><dd>@TextosValidacion["AtajoIncompleto"]</dd>
             }
             <dt><kbd>J</kbd> <kbd>K</kbd></dt><dd>@TextosValidacion["AtajoNavegar"]</dd>

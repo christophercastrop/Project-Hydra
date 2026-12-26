@@ -81,6 +81,11 @@ public sealed record DocumentoPorValidar(
 {
     /// <summary>Sustituye a un documento ya validado del mismo requerimiento, que cuenta mientras siga vigente.</summary>
     public bool EsNuevaVersion { get; init; }
+
+    /// <summary>Identificadores para acotar la cola a un Trabajador en un Centro; no se pintan.</summary>
+    public Guid ContratoAccesoId { get; init; }
+
+    public Guid? TrabajadorId { get; init; }
 }
 
 public sealed record ConsultaCola(
