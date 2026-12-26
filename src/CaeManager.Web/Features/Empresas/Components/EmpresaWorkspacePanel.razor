@@ -544,15 +544,24 @@ else
 
         var cancelacion = _cancelacion;
         var generacion = _generacion;
-        var detalle = _detalle;
         IReadOnlyList<ClienteSelectorDto> clientes;
         try
         {
+            // La ficha puede llevar rato abierta: se edita, y se da por mostrado, lo que hay ahora.
+            var detalle = await Mediator.Send(new ObtenerEmpresaPorIdQuery(_detalle.Id), cancelacion);
+            if (generacion != _generacion) return;
+            if (detalle is null)
+            {
+                ToastService.Mostrar("No pudimos abrir la edición. Intenta nuevamente en unos segundos.", TonoToast.Error);
+                return;
+            }
+
             clientes = await Mediator.Send(new ObtenerClientesParaSelectorQuery(), cancelacion);
             if (generacion != _generacion) return;
             var credencial = await Mediator.Send(new ObtenerCredencialAccesoEmpresaSinContrasenaQuery(detalle.Id), cancelacion);
             if (generacion != _generacion) return;
 
+            _detalle = detalle;
             _clientesDisponibles = clientes;
             _razonSocialInfo = detalle.RazonSocial;
             _cifInfo = detalle.Cif ?? string.Empty;

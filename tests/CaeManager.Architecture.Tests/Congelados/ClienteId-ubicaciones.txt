@@ -534,10 +534,10 @@ src/CaeManager.Web/Features/Centros/Pages/Centros.razor.cs :: clienteId = 7
 src/CaeManager.Web/Features/Clientes/Components/DocumentosExigidosCliente.razor :: ClienteId = 4
 src/CaeManager.Web/Features/Clientes/Pages/AltaGuiada.razor :: _clienteId = 2
 src/CaeManager.Web/Features/Clientes/Pages/AltaGuiada.razor.cs :: ClienteIdEntrada = 2
-src/CaeManager.Web/Features/Clientes/Pages/AltaGuiada.razor.cs :: ClienteIds = 4
+src/CaeManager.Web/Features/Clientes/Pages/AltaGuiada.razor.cs :: ClienteIds = 2
 src/CaeManager.Web/Features/Clientes/Pages/AltaGuiada.razor.cs :: _clienteId = 12
 src/CaeManager.Web/Features/Clientes/Pages/AltaGuiada.razor.cs :: clienteId = 21
-src/CaeManager.Web/Features/Clientes/Pages/AltaGuiada.razor.cs :: clienteIds = 6
+src/CaeManager.Web/Features/Clientes/Pages/AltaGuiada.razor.cs :: clienteIds = 2
 # Plataforma CAE de Cliente 360 (2026-10-18): las tablas nuevas usan ClienteEmpresarialId; quedan el join
 # con RelacionEmpresarial.ClienteId (columna legacy) y el parámetro de ruta de la ficha que se pasa a la caja.
 src/CaeManager.Application/Clientes/Commands/GuardarAccesoPlataformaCae/GuardarAccesoPlataformaCaeCommand.cs :: ClienteId = 1

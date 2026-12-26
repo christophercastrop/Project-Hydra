@@ -110,9 +110,12 @@ public partial class Empresa360Gen2Tests : BunitContext
         var id = Guid.NewGuid(); var m = Registrar(new MediadorFalso());
         ClienteSelectorDto norte = new(Guid.NewGuid(), "Cliente empresarial Norte"), sur = new(Guid.NewGuid(), "Cliente empresarial Sur");
         m.ClientesDelSelector = [norte, sur];
-        // El segundo no sale en el selector: quien edita no puede desmarcarlo y no se envía.
-        m.Detalles[id] = Detalle(id, "Montajes Ebro S.L.") with { ClienteIds = [norte.Id, Guid.NewGuid()] };
+        m.Detalles[id] = Detalle(id, "Montajes Ebro S.L.");
         var cut = Renderizar(id);
+        // Cambia con la ficha ya abierta: cuenta lo leído al entrar en la edición. El segundo no sale en el selector: quien edita
+        // no puede desmarcarlo y no se envía.
+        var actual = Detalle(id, "Montajes Ebro S.L.") with { ClienteIds = [norte.Id, Guid.NewGuid()] };
+        m.Detalles[id] = actual;
         await Boton(cut, "Editar identidad").ClickAsync(new MouseEventArgs());
 
         foreach (var (nombre, marcado) in new[] { (norte.RazonSocial, false), (sur.RazonSocial, true) })
@@ -123,6 +126,7 @@ public partial class Empresa360Gen2Tests : BunitContext
         var comando = m.Enviadas.OfType<EditarEmpresaCommand>().Should().ContainSingle().Subject;
         comando.ClienteIds.Should().Equal(sur.Id);
         comando.ClientesEmpresarialesMostrados.Should().Equal(norte.Id);
+        comando.Version.Should().Be(actual.Version);
     }
 
     [Fact]
