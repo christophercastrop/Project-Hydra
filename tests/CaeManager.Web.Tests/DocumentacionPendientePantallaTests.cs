@@ -115,9 +115,12 @@ public partial class DocumentacionPendientePantallaTests : BunitContext
 
     private MediadorDePrueba Preparar(params ReclamacionEmpresaContratistaDto[] empresas) => Preparar(0, empresas);
 
-    private MediadorDePrueba Preparar(int sinValorar, params ReclamacionEmpresaContratistaDto[] empresas)
+    private MediadorDePrueba Preparar(int sinValorar, params ReclamacionEmpresaContratistaDto[] empresas) =>
+        Preparar(new ReclamacionRequisitosInboundDto(empresas, sinValorar));
+
+    private MediadorDePrueba Preparar(ReclamacionRequisitosInboundDto datos)
     {
-        var mediador = new MediadorDePrueba(new ReclamacionRequisitosInboundDto(empresas, sinValorar));
+        var mediador = new MediadorDePrueba(datos);
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddScoped<ToastService>();
         Services.AddScoped<ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());
@@ -262,6 +265,72 @@ public partial class DocumentacionPendientePantallaTests : BunitContext
         var cut = Cargada();
 
         cut.FindAll("tbody[data-empresa]").Should().ContainSingle().Which.TextContent.Should().Contain("Montajes Moncayo S.L.");
+    }
+
+    // ------------------------------------------------------------ Trabajadores sin ningún documento validado
+
+    private static ComprobacionDocumentalInboundDto SinDocumentos(
+        Guid empresaId, string? empresa, int trabajadores, int porComprobar, int enValidacion = 0) =>
+        new(Guid.NewGuid(), Guid.NewGuid(), empresaId, trabajadores, porComprobar, enValidacion, empresa);
+
+    [Fact]
+    public async Task Una_Empresa_contratista_cuyos_Trabajadores_no_han_subido_nada_sale_con_el_mismo_recuento_en_la_fila_y_en_el_detalle()
+    {
+        var norte = SinDocumentos(GallegoId, "Limpiezas Gállego S.L.", 1, 2);
+        var sur = SinDocumentos(GallegoId, "Limpiezas Gállego S.L.", 2, 3, enValidacion: 1);
+        Preparar(new ReclamacionRequisitosInboundDto([]) { Comprobaciones = [norte, sur] });
+
+        var cut = Cargada();
+
+        cut.Markup.Should().NotContain("No hay documentación pendiente");
+        cut.Find("tbody[data-empresa] th").TextContent.Should().Contain("Limpiezas Gállego S.L.");
+        cut.Find("td[data-celda=pendientes]").TextContent.Should().Contain("5 requisitos de Trabajadores sin documentos validados").And.NotContain("Ninguno");
+        cut.Find("[data-pieza=resumen]").TextContent.Should().Contain("Requisitos de Trabajadores sin documentos validados: 5");
+        await cut.Find("tbody[data-empresa] button").ClickAsync(new MouseEventArgs());
+        var lineas = cut.FindAll("[data-pieza=sin-documentos] li");
+        lineas.Should().HaveCount(2);
+        lineas[0].TextContent.Should().Contain("Trabajadores: 1 · Requisitos pendientes: 2").And.NotContain("Por validar");
+        lineas[1].TextContent.Should().Contain("Trabajadores: 2 · Requisitos pendientes: 3 · Por validar: 1");
+        lineas.Select(l => l.QuerySelector("a")!.GetAttribute("href")).Should().Equal(
+            $"/inbound/contratos/{norte.ContratoAccesoId}", $"/inbound/contratos/{sur.ContratoAccesoId}");
+    }
+
+    [Fact]
+    public void Los_Trabajadores_sin_documentos_se_suman_a_la_fila_de_su_Empresa_contratista_y_cuentan_para_el_orden()
+    {
+        Preparar(new ReclamacionRequisitosInboundDto(
+            [Moncayo(), Empresa(GallegoId, "Limpiezas Gállego S.L.", [Pendiente("Hojas de seguridad", PolizaId)])])
+        {
+            Comprobaciones = [SinDocumentos(GallegoId, "Limpiezas Gállego S.L.", 1, 2)],
+        });
+
+        var filas = Cargada().FindAll("tbody[data-empresa]");
+
+        filas.Should().HaveCount(2);
+        filas[0].TextContent.Should().Contain("Limpiezas Gállego S.L.").And.Contain("1 documento obligatorio")
+            .And.Contain("2 requisitos de Trabajadores sin documentos validados");
+        filas[1].TextContent.Should().Contain("Montajes Moncayo S.L.").And.NotContain("sin documentos validados");
+    }
+
+    [Fact]
+    public void Si_todo_lo_de_un_Trabajador_espera_veredicto_su_Empresa_contratista_no_sale()
+    {
+        Preparar(new ReclamacionRequisitosInboundDto([]) { Comprobaciones = [SinDocumentos(GallegoId, "Limpiezas Gállego S.L.", 1, 0, enValidacion: 2)] });
+
+        var cut = Cargada();
+
+        cut.FindAll("tbody[data-empresa]").Should().BeEmpty();
+        cut.Markup.Should().Contain("No hay documentación pendiente en tu cartera");
+    }
+
+    [Fact]
+    public void Sin_poder_leer_la_razon_social_los_Trabajadores_sin_documentos_salen_con_el_rotulo_disponible()
+    {
+        Preparar(new ReclamacionRequisitosInboundDto([]) { Comprobaciones = [SinDocumentos(GallegoId, null, 1, 1)] });
+
+        var fila = Cargada().Find("tbody[data-empresa]").TextContent;
+
+        fila.Should().Contain("Empresa no disponible").And.Contain("1 requisito de Trabajadores sin documentos validados");
     }
 
     // ------------------------------------------------------------ Una Empresa agrupa sus pendientes
@@ -578,7 +647,7 @@ public partial class DocumentacionPendientePantallaTests : BunitContext
         CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
         try
         {
-            Preparar(2, Moncayo());
+            Preparar(new ReclamacionRequisitosInboundDto([Moncayo()], 2) { Comprobaciones = [SinDocumentos(MoncayoId, "Montajes Moncayo S.L.", 1, 2, 1)] });
             var cut = Cargada();
             cut.Find("[data-pieza=sin-valorar]").TextContent.Should().Contain(cultura == "ca-ES"
                 ? "2 Participacions d'Empreses contractistes sense valorar"

@@ -12,7 +12,8 @@ namespace CaeManager.Web.Features.Inbound.Reclamacion.Pages;
 /// y lo que vence de hoy a 30 días (<see cref="ReclamacionEmpresaContratistaDto.Avisos"/>, con
 /// <see cref="ModoAvisosVencimientoInbound.Proximos30Dias"/>; Chris, 2026-12-02, «Rango hasta 30 días»). La pantalla no calcula nada: la autoridad
 /// es la de <see cref="ObtenerReclamacionRequisitosInboundQuery"/> (ValidarInbound y Asignación de Cartera), y solo agrupa por
-/// documento y filtra por nombre. Lo que la Empresa contratista ya subió y espera veredicto no sale ni como pendiente ni como
+/// documento y filtra por nombre. Los Trabajadores confirmados sin ningún documento validado salen solo como recuento por contrato de
+/// acceso (<see cref="ReclamacionRequisitosInboundDto.ComprobacionesPorReclamar"/>), sin nombre ni requisito. Lo que la Empresa contratista ya subió y espera veredicto no sale ni como pendiente ni como
 /// próximo a vencer: la consulta lo quita con el índice de documentos por validar (IN-D7, Chris, 2026-11-30). Huecos declarados: sin contacto de reclamación legible ni historial de reclamaciones (Comunicaciones),
 /// no hay envío, «Última reclamación», «Cuenta» ni CIF; el selector de Cliente empresarial de la maqueta falta: el DTO solo trae el Centro, no el Cliente empresarial de cada fila.
 /// </summary>
@@ -20,7 +21,7 @@ public partial class DocumentacionPendiente
 {
     [Inject] private IMediator Mediator { get; set; } = default!;
 
-    private IReadOnlyList<ReclamacionEmpresaContratistaDto> _empresas = [];
+    private IReadOnlyList<EmpresaConDocumentacionPendiente> _empresas = [];
     private int _participacionesSinValorar;
     private readonly HashSet<Guid> _abiertas = [];
     private bool _cargando = true;
@@ -31,14 +32,16 @@ public partial class DocumentacionPendiente
 
     private bool HayDatos => !_cargando && !_error && _empresas.Count > 0;
 
-    private IReadOnlyList<ReclamacionEmpresaContratistaDto> Visibles =>
+    private IReadOnlyList<EmpresaConDocumentacionPendiente> Visibles =>
         [.. _empresas.Where(e => LogicaDocumentacionPendiente.Coincide(NombreEmpresa(e), _busqueda))];
 
-    private string NombreEmpresa(ReclamacionEmpresaContratistaDto empresa) =>
+    private string NombreEmpresa(EmpresaConDocumentacionPendiente empresa) =>
         empresa.EmpresaContratista ?? TextosContrato["EmpresaNoDisponible"].Value;
 
     // Los totales son los de todas las Empresas contratistas, no los del filtro: el filtro solo encuentra una fila.
     private int TotalPendientes => _empresas.Sum(e => e.Pendientes.Count);
+
+    private int TotalSinDocumentos => _empresas.Sum(e => e.RequisitosSinDocumentos);
 
     private int TotalProximos => _empresas.Sum(e => e.Avisos.Count);
 
@@ -92,7 +95,7 @@ public partial class DocumentacionPendiente
             _abiertas.Add(empresaId);
     }
 
-    private string TextoPendientes(ReclamacionEmpresaContratistaDto empresa)
+    private string TextoPendientes(EmpresaConDocumentacionPendiente empresa)
     {
         var n = empresa.Pendientes.Count;
         var texto = n == 1 ? Textos["PendientesUno"].Value : Textos["PendientesVarios", n].Value;
@@ -100,8 +103,18 @@ public partial class DocumentacionPendiente
         return enTolerancia == 0 ? texto : $"{texto} · {Textos["PendientesEnTolerancia", enTolerancia].Value}";
     }
 
+    private string TextoSinDocumentos(EmpresaConDocumentacionPendiente empresa) =>
+        empresa.RequisitosSinDocumentos is 1 ? Textos["SinDocumentosUno"].Value : Textos["SinDocumentosVarios", empresa.RequisitosSinDocumentos].Value;
+
+    private string DetalleSinDocumentos(ComprobacionDocumentalInboundDto contrato)
+    {
+        var texto = Textos["SinDocumentosContrato", contrato.TrabajadoresSinEvidencia, contrato.RequisitosPorComprobar].Value;
+        return contrato.RequisitosEnValidacion == 0
+            ? texto : $"{texto} · {Textos["SinDocumentosPorValidar", contrato.RequisitosEnValidacion].Value}";
+    }
+
     // «2 en los próximos 30 días»: el rango que pide la pantalla; el detalle dice cuándo vence cada uno.
-    private string TextoProximos(ReclamacionEmpresaContratistaDto empresa) =>
+    private string TextoProximos(EmpresaConDocumentacionPendiente empresa) =>
         Textos["ProximosEnRango", empresa.Avisos.Count].Value;
 
     // Rótulo corto y, debajo, la fecha que el rótulo no dice. Un tipo que revela salud llega sin fecha (Chris, 2026-12-02,

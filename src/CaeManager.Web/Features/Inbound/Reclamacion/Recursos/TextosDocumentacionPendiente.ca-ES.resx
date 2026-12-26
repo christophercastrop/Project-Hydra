@@ -153,4 +153,28 @@
   <data name="QuitarFiltros" xml:space="preserve">
     <value>Treure els filtres</value>
   </data>
+  <data name="ResumenSinDocumentos" xml:space="preserve">
+    <value>Requisits de Treballadors sense documents validats: {0}</value>
+  </data>
+  <data name="SinDocumentosUno" xml:space="preserve">
+    <value>1 requisit de Treballadors sense documents validats</value>
+  </data>
+  <data name="SinDocumentosVarios" xml:space="preserve">
+    <value>{0} requisits de Treballadors sense documents validats</value>
+  </data>
+  <data name="DetalleSinDocumentos" xml:space="preserve">
+    <value>Treballadors sense cap document validat</value>
+  </data>
+  <data name="SinDocumentosContrato" xml:space="preserve">
+    <value>Treballadors: {0} · Requisits pendents: {1}</value>
+  </data>
+  <data name="SinDocumentosPorValidar" xml:space="preserve">
+    <value>Per validar: {0}</value>
+  </data>
+  <data name="VerContrato" xml:space="preserve">
+    <value>Veure contracte</value>
+  </data>
+  <data name="VerContratoDe" xml:space="preserve">
+    <value>Veure contracte de {0}</value>
+  </data>
 </root>

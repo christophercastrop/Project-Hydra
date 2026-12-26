@@ -153,4 +153,28 @@
   <data name="QuitarFiltros" xml:space="preserve">
     <value>Quitar los filtros</value>
   </data>
+  <data name="ResumenSinDocumentos" xml:space="preserve">
+    <value>Requisitos de Trabajadores sin documentos validados: {0}</value>
+  </data>
+  <data name="SinDocumentosUno" xml:space="preserve">
+    <value>1 requisito de Trabajadores sin documentos validados</value>
+  </data>
+  <data name="SinDocumentosVarios" xml:space="preserve">
+    <value>{0} requisitos de Trabajadores sin documentos validados</value>
+  </data>
+  <data name="DetalleSinDocumentos" xml:space="preserve">
+    <value>Trabajadores sin ningún documento validado</value>
+  </data>
+  <data name="SinDocumentosContrato" xml:space="preserve">
+    <value>Trabajadores: {0} · Requisitos pendientes: {1}</value>
+  </data>
+  <data name="SinDocumentosPorValidar" xml:space="preserve">
+    <value>Por validar: {0}</value>
+  </data>
+  <data name="VerContrato" xml:space="preserve">
+    <value>Ver contrato</value>
+  </data>
+  <data name="VerContratoDe" xml:space="preserve">
+    <value>Ver contrato de {0}</value>
+  </data>
 </root>

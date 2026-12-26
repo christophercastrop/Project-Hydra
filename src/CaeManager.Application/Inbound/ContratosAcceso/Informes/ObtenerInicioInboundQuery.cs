@@ -60,7 +60,8 @@ public sealed class ObtenerInicioInboundQueryHandler(
             if (listado is null)
                 return null;
             var pendientes = listado.EmpresasContratistas.Where(e => e.Pendientes.Count > 0)
-                .Select(e => e.EmpresaContratistaId).ToHashSet();
+                .Select(e => e.EmpresaContratistaId)
+                .Concat(listado.ComprobacionesPorReclamar.Select(c => c.EmpresaContratistaId)).ToHashSet();
             var avisos = listado.EmpresasContratistas.Where(e => e.Avisos.Count > 0)
                 .Select(e => e.EmpresaContratistaId).ToHashSet();
             reclamaciones = new(pendientes.Count, avisos.Count, pendientes.Union(avisos).Count(), listado.ParticipacionesSinValorar);
