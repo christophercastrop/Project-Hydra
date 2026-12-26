@@ -157,19 +157,18 @@ public class AnalisisAcotadoSinOraculoDeExistenciaTests
 
     private static XLWorkbook LibroCombinado()
     {
-        var libro = new XLWorkbook();
-        libro.Worksheets.Add("Clientes");
-        var empresas = libro.Worksheets.Add("Empresas");
+        var libro = LibroCombinadoEnBlanco.Crear();
+        var empresas = libro.Worksheets.Worksheet("Empresas");
         empresas.Cell(2, 1).Value = "Empresa Nueva S.L.";
         empresas.Cell(2, 2).Value = ClienteExistente;
-        var centros = libro.Worksheets.Add("Centros");
+        var centros = libro.Worksheets.Worksheet("Centros");
         centros.Cell(2, 1).Value = CentroExistente;
         centros.Cell(2, 2).Value = ClienteExistente;
         centros.Cell(2, 3).Value = "Empresa Nueva S.L.";
         centros.Cell(3, 1).Value = "Centro Otro";
         centros.Cell(3, 2).Value = ClienteExistente;
         centros.Cell(3, 3).Value = EmpresaExistente;
-        var trabajadores = libro.Worksheets.Add("Trabajadores");
+        var trabajadores = libro.Worksheets.Worksheet("Trabajadores");
         trabajadores.Cell(2, 1).Value = "Marta";
         trabajadores.Cell(2, 2).Value = "Ruiz";
         trabajadores.Cell(2, 3).Value = Dni;
@@ -207,13 +206,10 @@ public class AnalisisAcotadoSinOraculoDeExistenciaTests
             var m = Mundo.ConLoExistente();
             if (existe)
                 m.Empresas.ListaEmpresas.Add(Empresa.CrearComoCliente(citado, cif: "A58818501", esCritico: false, notas: null, ejecutivoUsuarioId: null));
-            var libro = new XLWorkbook();
-            libro.Worksheets.Add("Clientes");
-            var empresas = libro.Worksheets.Add("Empresas");
+            var libro = LibroCombinadoEnBlanco.Crear();
+            var empresas = libro.Worksheets.Worksheet("Empresas");
             empresas.Cell(2, 1).Value = EmpresaExistente;
             empresas.Cell(2, 2).Value = $"{ClienteExistente};{citado}";
-            libro.Worksheets.Add("Centros");
-            libro.Worksheets.Add("Trabajadores");
             var servicio = new ClosedXmlPlantillaCombinadaService(m.Centros, m.Empresas, m.Trabajadores);
             using var flujo = Flujo(libro);
             return await servicio.AnalizarAsync(flujo, await Recorte(m, visible: true).ObtenerExistentesAsync(default));
@@ -227,7 +223,42 @@ public class AnalisisAcotadoSinOraculoDeExistenciaTests
         empresa.ClientesAsociados.Should().Equal(ClienteExistente);
         empresa.ClientesDescartados.Should().Equal(citado);
         fuera.Advertencias.Should().ContainSingle();
-        fuera.Should().BeEquivalentTo(inexistente, o => o.Excluding(p => p.OperacionId).WithStrictOrdering());
+        // Los Id son de dos mundos distintos: de los Clientes citados se comparan los nombres.
+        fuera.ClientesCitados!.Keys.Should().Equal(ClienteExistente);
+        inexistente.ClientesCitados!.Keys.Should().Equal(ClienteExistente);
+        fuera.Should().BeEquivalentTo(inexistente,
+            o => o.Excluding(p => p.OperacionId).Excluding(p => p.ClientesCitados).WithStrictOrdering());
+    }
+
+    /// <summary>Un Cliente fuera del ámbito que solo se distingue en mayúsculas de uno visible no cambia el plan.</summary>
+    [Fact]
+    public async Task Combinada_un_homonimo_fuera_de_ambito_no_cambia_el_plan()
+    {
+        async Task<PlanImportacionCombinadaDto> AnalizarAsync(bool existe)
+        {
+            var m = Mundo.ConLoExistente();
+            var visible = m.Empresas.ListaEmpresas.Single(e => e.RazonSocial == ClienteExistente);
+            if (existe)
+                m.Empresas.ListaEmpresas.Add(Empresa.CrearComoCliente(
+                    ClienteExistente.ToUpperInvariant(), cif: "A58818501", esCritico: false, notas: null, ejecutivoUsuarioId: null));
+            var libro = LibroCombinadoEnBlanco.Crear();
+            var clientes = libro.Worksheets.Worksheet("Clientes");
+            (clientes.Cell(2, 1).Value, clientes.Cell(2, 2).Value, clientes.Cell(2, 3).Value) = ("Nombre Nuevo S.A.", visible.Cif, "N");
+            var centros = libro.Worksheets.Worksheet("Centros");
+            foreach (var (fila, cliente) in new[] { (2, "Nombre Nuevo S.A."), (3, ClienteExistente) })
+                (centros.Cell(fila, 1).Value, centros.Cell(fila, 2).Value, centros.Cell(fila, 3).Value) = ("Centro X", cliente, EmpresaExistente);
+            using var flujo = Flujo(libro);
+            var plan = await new ClosedXmlPlantillaCombinadaService(m.Centros, m.Empresas, m.Trabajadores)
+                .AnalizarAsync(flujo, await Recorte(m, visible: true).ObtenerExistentesAsync(default));
+            plan.ClientesCitados!.Values.Should().NotContain(Guid.Empty);
+            return plan;
+        }
+
+        var conHomonimo = await AnalizarAsync(existe: true);
+
+        conHomonimo.Centros.Should().ContainSingle("los dos nombres llevan al mismo Cliente");
+        conHomonimo.Should().BeEquivalentTo(await AnalizarAsync(existe: false),
+            o => o.Excluding(p => p.OperacionId).Excluding(p => p.ClientesCitados).WithStrictOrdering());
     }
 
     [Fact]
@@ -244,13 +275,11 @@ public class AnalisisAcotadoSinOraculoDeExistenciaTests
     public async Task Combinada_el_CIF_de_un_Cliente_fuera_de_ambito_no_figura_como_existente()
     {
         var m = Mundo.ConLoExistente();
-        var libro = new XLWorkbook();
-        var clientes = libro.Worksheets.Add("Clientes");
+        var libro = LibroCombinadoEnBlanco.Crear();
+        var clientes = libro.Worksheets.Worksheet("Clientes");
         clientes.Cell(2, 1).Value = "Cliente Con El Mismo CIF S.A.";
         clientes.Cell(2, 2).Value = "B12345674"; // el CIF del Cliente existente
-        libro.Worksheets.Add("Empresas");
-        libro.Worksheets.Add("Centros");
-        libro.Worksheets.Add("Trabajadores");
+        clientes.Cell(2, 3).Value = "N";
         var servicio = new ClosedXmlPlantillaCombinadaService(m.Centros, m.Empresas, m.Trabajadores);
 
         using var flujoFuera = Flujo(libro);
@@ -271,12 +300,10 @@ public class AnalisisAcotadoSinOraculoDeExistenciaTests
             clienteIds: [m.Cliente.Id], trabajadorIds: [], empresaIdsParaGestion: [m.Empresa.Id], centroIdsParaGestion: [m.Centro.Id]);
         var recorte = new RecorteDeAnalisisAlAmbito(
             new AutoridadAcotadaFalsa(), alcance, m.Empresas, m.Centros, m.Trabajadores, new AsignacionesQueryContextFalso());
-        var libro = new XLWorkbook();
-        libro.Worksheets.Add("Clientes");
-        var empresas = libro.Worksheets.Add("Empresas");
+        var libro = LibroCombinadoEnBlanco.Crear();
+        var empresas = libro.Worksheets.Worksheet("Empresas");
         empresas.Cell(2, 1).Value = EmpresaExistente;
-        libro.Worksheets.Add("Centros");
-        var trabajadores = libro.Worksheets.Add("Trabajadores");
+        var trabajadores = libro.Worksheets.Worksheet("Trabajadores");
         trabajadores.Cell(2, 1).Value = "Marta";
         trabajadores.Cell(2, 2).Value = "Ruiz";
         trabajadores.Cell(2, 3).Value = Dni;
@@ -294,11 +321,8 @@ public class AnalisisAcotadoSinOraculoDeExistenciaTests
     public async Task Combinada_la_Empresa_existente_fuera_de_ambito_figura_como_nueva_en_la_hoja_Empresas()
     {
         var m = Mundo.ConLoExistente();
-        var libro = new XLWorkbook();
-        libro.Worksheets.Add("Clientes");
-        libro.Worksheets.Add("Empresas").Cell(2, 1).Value = EmpresaExistente;
-        libro.Worksheets.Add("Centros");
-        libro.Worksheets.Add("Trabajadores");
+        var libro = LibroCombinadoEnBlanco.Crear();
+        libro.Worksheets.Worksheet("Empresas").Cell(2, 1).Value = EmpresaExistente;
         var servicio = new ClosedXmlPlantillaCombinadaService(m.Centros, m.Empresas, m.Trabajadores);
         using var flujo = Flujo(libro);
 
@@ -321,17 +345,14 @@ public class AnalisisAcotadoSinOraculoDeExistenciaTests
         var recorte = new RecorteDeAnalisisAlAmbito(
             new AutoridadAcotadaFalsa(), alcance, m.Empresas, m.Centros, m.Trabajadores, new AsignacionesQueryContextFalso());
 
-        var libro = new XLWorkbook();
-        libro.Worksheets.Add("Clientes");
-        libro.Worksheets.Add("Empresas");
-        var hoja = libro.Worksheets.Add("Centros");
+        var libro = LibroCombinadoEnBlanco.Crear();
+        var hoja = libro.Worksheets.Worksheet("Centros");
         hoja.Cell(2, 1).Value = "Norte";
         hoja.Cell(2, 2).Value = ClienteExistente;
         hoja.Cell(2, 3).Value = EmpresaExistente;
         hoja.Cell(3, 1).Value = "Norte";
         hoja.Cell(3, 2).Value = "Otro Cliente S.A.";
         hoja.Cell(3, 3).Value = EmpresaExistente;
-        libro.Worksheets.Add("Trabajadores");
         var servicio = new ClosedXmlPlantillaCombinadaService(m.Centros, m.Empresas, m.Trabajadores);
         using var flujo = Flujo(libro);
 

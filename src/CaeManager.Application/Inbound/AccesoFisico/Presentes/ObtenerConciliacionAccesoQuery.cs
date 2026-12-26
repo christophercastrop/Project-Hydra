@@ -23,10 +23,13 @@ public sealed record ObtenerConciliacionAccesoQuery(Guid CentroId) : IRequest<Co
 
 public enum EstadoVinculoEntrada { Vigente, ContratoFinalizado, ContratoSuspendido, ContratoFueraDeVigencia, ParticipacionNoAcreditada }
 
-/// <summary>El carné de la entrada puede haber cambiado. Esta lectura no comprueba el QR ni concede acceso.</summary>
+/// <summary>
+/// El carné de la entrada puede haber cambiado. Esta lectura no comprueba el QR ni concede acceso. La aptitud es la del Centro: con
+/// el vínculo de la entrada vigente, basta con que hoy esté en regla en uno de sus contratos, como en la portería.
+/// </summary>
 public sealed record EstanciaConciliadaDto(string Trabajador, Guid EmpresaContratistaId, DateTime EntradaUtc,
     VeredictoRegistroAcceso AlEntrar, EstadoVinculoEntrada VinculoActual, bool CredencialDeEntradaEmitida,
-    bool AptitudAcreditadaEnContrato);
+    bool AptitudAcreditadaEnElCentro);
 
 public sealed record EntradaNoAutorizadaDto(string Trabajador, Guid EmpresaContratistaId, DateTime EntradaUtc);
 

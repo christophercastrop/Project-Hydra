@@ -671,8 +671,14 @@
   <data name="ErrorCargarCentro360" xml:space="preserve"><value>No pudimos cargar este centro</value></data>
   <data name="ReintentarCentroDescripcion360" xml:space="preserve"><value>Intenta nuevamente en unos segundos.</value></data>
   <data name="ReintentarCentro360" xml:space="preserve"><value>Reintentar</value></data>
+  <data name="BloqueosNoLeidosCentro" xml:space="preserve"><value>No hemos podido comprobar qué trabajadores tienen bloqueado el acceso. Puede haberlos aunque aquí no se vean.</value></data>
+  <data name="DocumentacionCompletaCentro" xml:space="preserve"><value>Documentación completa</value></data>
+  <data name="SinCoincidenciasBloqueosSinComprobar" xml:space="preserve"><value>No se puede filtrar por acceso bloqueado hasta comprobar qué trabajadores lo tienen.</value></data>
+  <data name="OcultoSinComprobarBloqueo" xml:space="preserve"><value>{0} trabajador con la documentación completa no se muestra aquí</value></data>
+  <data name="OcultosSinComprobarBloqueos" xml:space="preserve"><value>{0} trabajadores con la documentación completa no se muestran aquí</value></data>
   <data name="EditarCentro360" xml:space="preserve"><value>Editar centro</value></data>
   <data name="ReclamarDocumentacionCentro360" xml:space="preserve"><value>Reclamar documentación ({0})</value></data>
+  <data name="ReclamarDocumentacionCentro360SinRecuento" xml:space="preserve"><value>Reclamar documentación</value></data>
   <data name="GenerarInformeCentro360" xml:space="preserve"><value>Generar informe del centro</value></data>
   <data name="DarBajaCentro360" xml:space="preserve"><value>Dar de baja</value></data>
   <data name="LimpiarFiltrosCentro360" xml:space="preserve"><value>Limpiar filtros</value></data>
@@ -1051,4 +1057,26 @@
   <data name="BloqueantesDeEmpresaEncabezado" xml:space="preserve">
     <value>Documentos de Empresa que bloquean el acceso</value>
   </data>
+  <data name="MotivoPlataformaPregunta" xml:space="preserve">
+    <value>¿Por qué cambia la plataforma?</value>
+  </data>
+  <data name="MotivoPlataformaCorreccion" xml:space="preserve">
+    <value>Estaba mal puesta: corrijo la plataforma</value>
+  </data>
+  <data name="MotivoPlataformaCambio" xml:space="preserve">
+    <value>El Centro ha cambiado de plataforma</value>
+  </data>
+  <data name="MotivoPlataformaSeConserva" xml:space="preserve">
+    <value>Lo anotado en los documentos de este acceso se conserva.</value>
+  </data>
+  <data name="MotivoPlataformaNingunaVuelve" xml:space="preserve">
+    <value>Ningún documento de este acceso tiene que volver a «Pendiente de subir».</value>
+  </data>
+  <data name="MotivoPlataformaUnaVuelve" xml:space="preserve">
+    <value>1 documento de este acceso volverá a «Pendiente de subir».</value>
+  </data>
+  <data name="MotivoPlataformaVuelven" xml:space="preserve">
+    <value>{0} documentos de este acceso volverán a «Pendiente de subir».</value>
+  </data>
+  <data name="AccesoPrincipalSinConfirmar" xml:space="preserve"><value>No sabemos si se cambió el acceso principal. Revisa cuál aparece marcado antes de repetirlo.</value></data>
 </root>

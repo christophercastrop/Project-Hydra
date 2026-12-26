@@ -105,6 +105,9 @@
   <data name="Entidad_AdjuntoMensaje" xml:space="preserve">
     <value>Adjunt d&apos;un missatge</value>
   </data>
+  <data name="Entidad_SolicitudCertificacionTgss" xml:space="preserve">
+    <value>Sol·licitud de certificació TGSS</value>
+  </data>
   <data name="Entidad_Usuario" xml:space="preserve">
     <value>Compte d&apos;usuari</value>
   </data>
@@ -164,6 +167,12 @@
   </data>
   <data name="Accion_Renovado" xml:space="preserve">
     <value>Renovat</value>
+  </data>
+  <data name="Accion_PlataformaCambiada" xml:space="preserve">
+    <value>Plataforma CAE canviada</value>
+  </data>
+  <data name="Accion_PlataformaCorregida" xml:space="preserve">
+    <value>Plataforma CAE esmenada</value>
   </data>
   <data name="Accion_Suspendido" xml:space="preserve">
     <value>Suspès</value>

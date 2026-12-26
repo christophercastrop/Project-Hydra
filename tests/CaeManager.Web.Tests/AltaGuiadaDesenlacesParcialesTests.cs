@@ -212,6 +212,28 @@ public class AltaGuiadaDesenlacesParcialesTests : BunitContext
         cut.Markup.Should().Contain("Esta empresa no tiene identificación fiscal");
     }
 
+    /// <summary>Con el Cliente empresarial ya resuelto, elegir una Empresa que existe solo pide añadirlo a los que ya tenga.</summary>
+    [Fact]
+    public async Task Vincular_una_Empresa_que_ya_existe_solo_pide_anadir_el_Cliente_empresarial_del_alta()
+    {
+        var empresaId = Guid.NewGuid(); var clienteId = Guid.NewGuid();
+        var m = new MediadorControlado
+        {
+            CatalogoEmpresas = [new EmpresaSelectorDto(empresaId, "Montajes Ebro S.L.")],
+            Empresa = new EmpresaDetalleDto(empresaId, "Montajes Ebro S.L.", "B10380186", DateTime.UtcNow, [Guid.NewGuid()], Guid.NewGuid()),
+            Cliente = new ClienteDetalleDto(clienteId, "Refrielectric", "B00000000", false, null, DateTime.UtcNow, null, Guid.NewGuid()),
+        };
+        var (cut, _, _) = Renderizar($"clientes/alta-guiada?clienteId={clienteId}", m);
+        cut.WaitForAssertion(() => cut.FindAll("label.campo-checkbox").Should().NotBeEmpty());
+        await cut.Find("label.campo-checkbox input").ChangeAsync(new ChangeEventArgs { Value = true });
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = empresaId.ToString() });
+        await cut.FindAll("button").First(b => b.TextContent.Contains("continuar")).ClickAsync(new MouseEventArgs());
+
+        var comando = m.Enviadas.OfType<EditarEmpresaCommand>().Should().ContainSingle().Subject;
+        comando.ClienteIds.Should().Equal(clienteId);
+        comando.ClientesEmpresarialesMostrados.Should().BeNull();
+    }
+
     /// <summary>
     /// CrearClienteCommand triunfa y EditarEmpresaCommand (la vinculación con
     /// la Empresa) falla: el Cliente empresarial YA existe. El aviso tiene que
@@ -222,10 +244,11 @@ public class AltaGuiadaDesenlacesParcialesTests : BunitContext
     [Fact]
     public async Task Si_falla_la_vinculacion_el_aviso_dice_que_el_Cliente_empresarial_ya_se_creo_y_el_reintento_no_lo_repite()
     {
-        var empresaId = Guid.NewGuid();
+        var empresaId = Guid.NewGuid(); var clienteId = Guid.NewGuid();
         var mediador = new MediadorControlado
         {
-            Empresa = new EmpresaDetalleDto(empresaId, "Montajes Ebro S.L.", "B10380186", DateTime.UtcNow, [], Guid.NewGuid()),
+            Empresa = new EmpresaDetalleDto(empresaId, "Montajes Ebro S.L.", "B10380186", DateTime.UtcNow, [Guid.NewGuid()], Guid.NewGuid()),
+            AlCrearCliente = _ => Result.Exito(clienteId),
             AlEditarEmpresa = _ => Result.Fallo(Error.Crear("Empresa.Concurrencia", "La empresa cambió mientras tanto.")),
         };
 
@@ -261,11 +284,157 @@ public class AltaGuiadaDesenlacesParcialesTests : BunitContext
 
         mediador.Enviadas.OfType<CrearClienteCommand>().Should().ContainSingle(
             "el reintento resuelve solo la vinculación pendiente — nunca vuelve a crear el Cliente");
-        mediador.Enviadas.OfType<EditarEmpresaCommand>().Should().HaveCount(2, "primer intento fallido más el reintento");
+        mediador.Enviadas.OfType<EditarEmpresaCommand>().Should().HaveCount(2, "primer intento fallido más el reintento")
+            .And.OnlyContain(c => c.ClienteIds.SequenceEqual(new[] { clienteId }) && c.ClientesEmpresarialesMostrados == null,
+                "solo pide añadir este Cliente empresarial: los que ya tenía la Empresa no se tocan");
 
         cut.Markup.Should().Contain("Vinculado a la Empresa", "el resumen refleja el nuevo estado tras el reintento");
         toasts.Mensajes.Should().Contain(m => m.Tono == TonoToast.Exito && m.Mensaje == "Empresa vinculada al Cliente.");
         SinClienteEmpresarialVisible(cut.Markup, toasts);
+    }
+
+    [Fact]
+    public async Task El_Cliente_empresarial_creado_queda_pendiente_hasta_confirmar_la_vinculacion_en_un_reintento()
+    {
+        var empresaId = Guid.NewGuid();
+        var mediador = new MediadorControlado
+        {
+            Empresa = new EmpresaDetalleDto(empresaId, "Empresa de prueba", "B10380186", DateTime.UtcNow, [], Guid.NewGuid()),
+            AlEditarEmpresa = _ => throw new InvalidOperationException()
+        };
+        var (cut, _, toasts) = Renderizar($"clientes/alta-guiada?empresaId={empresaId}", mediador);
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("2. Cliente</h2>"));
+        await RellenarCampoTextoAsync(cut, 0, "Organización de prueba");
+        await RellenarCampoTextoAsync(cut, 1, "B00000000");
+
+        await Boton(cut, "Guardar y continuar a Centro").ClickAsync(new MouseEventArgs());
+        cut.Markup.Should().Contain("Vinculación con la Empresa pendiente").And.NotContain("Vinculado a la Empresa");
+        toasts.Mensajes.Should().Contain(m => m.Tono == TonoToast.Advertencia && m.Mensaje.Contains("Organización de prueba"));
+
+        await Boton(cut, "Reintentar vinculación").ClickAsync(new MouseEventArgs());
+        cut.Markup.Should().Contain("Vinculación con la Empresa pendiente");
+        mediador.AlEditarEmpresa = _ => Result.Exito();
+        await Boton(cut, "Reintentar vinculación").ClickAsync(new MouseEventArgs());
+
+        cut.Markup.Should().Contain("Vinculado a la Empresa").And.NotContain("Vinculación con la Empresa pendiente");
+        mediador.Enviadas.OfType<CrearClienteCommand>().Should().ContainSingle();
+        mediador.Enviadas.OfType<EditarEmpresaCommand>().Should().HaveCount(3);
+
+        // El aviso del primer fallo sigue a la vista: pulsarlo ahora no repite nada.
+        var aviso = toasts.Mensajes.First(m => m.Tono == TonoToast.Advertencia);
+        await cut.InvokeAsync(aviso.OnAccion!);
+        mediador.Enviadas.OfType<EditarEmpresaCommand>().Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task Reintentar_a_la_vez_desde_el_boton_y_el_aviso_manda_un_solo_comando()
+    {
+        var empresaId = Guid.NewGuid();
+        var mediador = new MediadorControlado
+        {
+            Empresa = new EmpresaDetalleDto(empresaId, "Empresa de prueba", "B10380186", DateTime.UtcNow, [], Guid.NewGuid()),
+            AlEditarEmpresa = _ => throw new InvalidOperationException()
+        };
+        var (cut, _, toasts) = Renderizar($"clientes/alta-guiada?empresaId={empresaId}", mediador);
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("2. Cliente</h2>"));
+        await RellenarCampoTextoAsync(cut, 0, "Organización de prueba");
+        await RellenarCampoTextoAsync(cut, 1, "B00000000");
+        await Boton(cut, "Guardar y continuar a Centro").ClickAsync(new MouseEventArgs());
+
+        var retenida = new TaskCompletionSource<object?>();
+        mediador.Interceptar = p => p is EditarEmpresaCommand ? retenida.Task : null;
+        var boton = Boton(cut, "Reintentar vinculación");
+        var primero = boton.ClickAsync(new MouseEventArgs());
+        // El botón se deshabilita solo; el aviso, que ofrece la misma acción, no.
+        var segundo = cut.InvokeAsync(toasts.Mensajes.Last(m => m.Tono == TonoToast.Advertencia).OnAccion!);
+        retenida.SetResult(Result.Exito());
+        await Task.WhenAll(primero, segundo);
+
+        mediador.Enviadas.OfType<EditarEmpresaCommand>().Should().HaveCount(2, "el fallo inicial y un solo reintento");
+    }
+
+    [Fact]
+    public async Task El_paso_de_Cliente_empresarial_muestra_el_limite_de_la_nota_antes_de_crear()
+    {
+        var empresaId = Guid.NewGuid();
+        var mediador = new MediadorControlado
+        {
+            Empresa = new EmpresaDetalleDto(empresaId, "Empresa de prueba", "B10380186", DateTime.UtcNow, [], Guid.NewGuid())
+        };
+        var (cut, _, _) = Renderizar($"clientes/alta-guiada?empresaId={empresaId}", mediador);
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("2. Cliente</h2>"));
+        await RellenarCampoTextoAsync(cut, 0, "Organización de prueba");
+        await RellenarCampoTextoAsync(cut, 1, "B00000000");
+        const int limite = CaeManager.Domain.Empresas.Empresa.LongitudMaximaNotas;
+        await cut.Find("textarea").InputAsync(new ChangeEventArgs { Value = new string('a', limite + 1) });
+        await Boton(cut, "Guardar y continuar a Centro").ClickAsync(new MouseEventArgs());
+
+        cut.Find(".campo-mensaje-error").TextContent.Should().Be($"Introduce como máximo {limite} caracteres.");
+        mediador.Enviadas.OfType<CrearClienteCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_paso_de_Trabajadores_muestra_la_validacion_del_correo_junto_al_campo()
+    {
+        var empresaId = Guid.NewGuid();
+        var id = Guid.NewGuid();
+        var centroId = Guid.NewGuid();
+        var mediador = new MediadorControlado
+        {
+            Empresa = new EmpresaDetalleDto(empresaId, "Empresa de prueba", "B10380186", DateTime.UtcNow, [], Guid.NewGuid()),
+            Cliente = new ClienteDetalleDto(id, "Organización de prueba", "B00000000", false, null, DateTime.UtcNow, null, Guid.NewGuid()),
+            Centro = new CentroDetalleDto(centroId, id, "Organización de prueba", empresaId, "Empresa de prueba",
+                "Centro de prueba", null, null, null, null, Guid.NewGuid()),
+            AlCrearTrabajador = comando =>
+            {
+                new CrearTrabajadorCommandValidator().ValidateAndThrow(comando);
+                return Result.Exito(Guid.NewGuid());
+            }
+        };
+        var (cut, _, _) = Renderizar($"clientes/alta-guiada?empresaId={empresaId}&clienteId={id}&centroId={centroId}", mediador);
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("4. Trabajadores"));
+        await RellenarCampoTextoAsync(cut, 0, "Ana");
+        await RellenarCampoTextoAsync(cut, 1, "Prueba");
+        await RellenarCampoTextoAsync(cut, 2, "00000000T");
+        const int limite = CaeManager.Domain.Trabajadores.Trabajador.LongitudMaximaPuesto;
+        await RellenarCampoTextoAsync(cut, 3, new string('a', limite + 1));
+        await RellenarCampoTextoAsync(cut, 4, "ana@");
+        await Boton(cut, "Guardar trabajador").ClickAsync(new MouseEventArgs());
+
+        var puesto = cut.FindAll("input[type=text]")[3];
+        cut.Find($"[id='{puesto.GetAttribute("aria-describedby")}'][role=alert]").TextContent.Should().Contain($"{limite}");
+        var correo = cut.FindAll("input[type=text]")[4];
+        var aviso = correo.GetAttribute("aria-describedby");
+        aviso.Should().NotBeNullOrEmpty();
+        cut.Find($"[id='{aviso}'][role=alert]").TextContent.Should().Be("Introduce un correo válido.");
+        mediador.Enviadas.OfType<CrearAsignacionCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_paso_de_Centro_presenta_los_errores_de_campo_y_el_aviso_general_juntos()
+    {
+        var empresaId = Guid.NewGuid();
+        var id = Guid.NewGuid();
+        var mediador = new MediadorControlado
+        {
+            Empresa = new EmpresaDetalleDto(empresaId, "Empresa de prueba", "B10380186", DateTime.UtcNow, [], Guid.NewGuid()),
+            Cliente = new ClienteDetalleDto(id, "Organización de prueba", "B00000000", false, null, DateTime.UtcNow, null, Guid.NewGuid()),
+            AlCrearCentro = _ => throw new ValidationException(
+            [
+                new FluentValidation.Results.ValidationFailure(nameof(CrearCentroCommand.CodigoCentro), "Revisa el código."),
+                new FluentValidation.Results.ValidationFailure(nameof(CrearCentroCommand.Direccion), "Revisa la dirección."),
+                new FluentValidation.Results.ValidationFailure(nameof(CrearCentroCommand.Contacto), "Revisa el contacto."),
+                new FluentValidation.Results.ValidationFailure(string.Empty, "Revisa los datos del centro.")
+            ])
+        };
+        var (cut, _, _) = Renderizar($"clientes/alta-guiada?empresaId={empresaId}&clienteId={id}", mediador);
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("3. Centro"));
+        await RellenarCampoTextoAsync(cut, 0, "Centro de prueba");
+        await Boton(cut, "Guardar centro").ClickAsync(new MouseEventArgs());
+
+        cut.FindAll(".campo-mensaje-error").Select(e => e.TextContent).Should()
+            .Equal("Revisa el código.", "Revisa la dirección.", "Revisa el contacto.");
+        cut.Find(".alerta-formulario").TextContent.Should().Be("Revisa los datos del centro.");
     }
 
     // ------------------------------------------------- desenlace: Trabajador

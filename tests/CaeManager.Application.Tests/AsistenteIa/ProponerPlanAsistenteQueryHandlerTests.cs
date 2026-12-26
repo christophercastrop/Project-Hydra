@@ -5,6 +5,7 @@ using CaeManager.Application.AsistenteIa.Ordenes;
 using CaeManager.Application.AsistenteIa.Queries.ProponerPlan;
 using CaeManager.Application.Common;
 using CaeManager.Application.Cumplimiento;
+using CaeManager.Domain.AsistenteIa;
 using CaeManager.Domain.Common;
 using FluentAssertions;
 using MediatR;
@@ -293,6 +294,104 @@ public class ProponerPlanAsistenteQueryHandlerTests
         centro.CandidatoId.Should().BeNull();
         centro.TenantId.Should().BeNull();
         centro.Confianza.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(255, false)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    public async Task La_visita_resuelve_el_Centro_y_reserva_los_Trabajadores_para_seleccion_manual(
+        int cantidad, bool conTelefono)
+    {
+        var cartera = DosTenants();
+        string Nombre(int i) => conTelefono
+            ? i == 1 ? "Persona 900 000 000" : "Persona (900) 000 000"
+            : cantidad == 2 ? "Persona" : $"Persona {i}";
+        var trabajadores = Enumerable.Range(1, cantidad)
+            .Select(i => new CandidatoSelladoDto(Guid.NewGuid(), Nombre(i), TenantB))
+            .ToList();
+        var porCampo = cartera.PorCampo.ToDictionary(p => p.Key, p => p.Value);
+        porCampo[Q.CampoTrabajadores] = trabajadores;
+        var mediator = new MediatorFalso(cartera with { PorCampo = porCampo });
+        var decisiones = new DecisionesFalsas(CatalogoOrdenesAsistente.VisitaPuntualACentro,
+            new(Q.CampoCentro, CentroA, 92), new(Q.CampoTrabajadores, trabajadores[0].Id, 88));
+
+        var plan = (await Handler(decisiones, mediator: mediator).Handle(new(Orden), default)).Valor;
+
+        decisiones.Solicitadas!.Select(s => s.Campo.Nombre).Should().BeEquivalentTo(new[] { Q.CampoCentro, Q.CampoTenant });
+        plan.Situacion.Should().Be(SituacionPlan.Propuesto);
+        plan.Destino!.Tenant!.TenantId.Should().Be(TenantA);
+        plan.Datos.Single(d => d.Campo == Q.CampoCentro).CandidatoId.Should().Be(CentroA);
+        var dato = plan.Datos.Single(d => d.Campo == Q.CampoTrabajadores);
+        dato.Completo.Should().BeFalse();
+        dato.Confianza.Should().Be(0);
+        dato.Pendiente.Should().Contain("No hemos podido buscar");
+        plan.Avisos.Should().ContainSingle().Which.Should().Match<AvisoPasoTareaAsistente>(a =>
+            a.Gravedad == GravedadAvisoPasoTareaAsistente.Advertencia && a.Campo == Q.CampoTrabajadores
+            && a.Texto.Contains("trabajadores") && a.Texto.Contains("Comprueba que la organización"));
+        PlanDecisionCerrada.ParaSeleccionar(Orden, decisiones.Solicitadas!).EsExitoso.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Si_el_dato_que_situa_el_Tenant_no_se_pregunta_el_plan_de_la_pantalla_lo_avisa()
+    {
+        var cartera = DosTenants();
+        var porCampo = cartera.PorCampo.ToDictionary(p => p.Key, p => p.Value);
+        porCampo[Q.CampoCentro] = [new(CentroA, "Nave igual", TenantA), new(Guid.NewGuid(), "Nave igual", TenantB)];
+        var mediator = new MediatorFalso(cartera with { PorCampo = porCampo });
+
+        var plan = (await Handler(new DecisionesFalsas(CatalogoOrdenesAsistente.VisitaPuntualACentro), mediator: mediator)
+            .Handle(new(Orden), default)).Valor;
+
+        plan.Destino!.Tenant!.TenantId.Should().Be(TenantA, "nada sitúa otro Tenant y queda el de la pantalla");
+        plan.Avisos.Should().Contain(a => a.Campo == Q.CampoCentro && a.Texto.Contains("Comprueba que la organización"));
+    }
+
+    [Fact]
+    public async Task Con_una_sola_organizacion_el_plan_sigue_y_el_aviso_no_la_menciona()
+    {
+        var cartera = DosTenants();
+        var porCampo = cartera.PorCampo.ToDictionary(
+            p => p.Key, p => (IReadOnlyList<CandidatoSelladoDto>)p.Value.Where(c => c.TenantId == TenantA).ToList());
+        porCampo[Q.CampoCentro] = [new(CentroA, "Nave igual", TenantA), new(Guid.NewGuid(), "Nave igual", TenantA)];
+        var mediator = new MediatorFalso(cartera with
+        {
+            Tenants = cartera.Tenants.Where(t => t.TenantId == TenantA).ToList(),
+            PorCampo = porCampo,
+        });
+
+        var plan = (await Handler(new DecisionesFalsas(CatalogoOrdenesAsistente.VisitaPuntualACentro), mediator: mediator)
+            .Handle(new(Orden), default)).Valor;
+
+        plan.Destino!.Tenant!.TenantId.Should().Be(TenantA);
+        plan.Avisos.Should().ContainSingle().Which.Texto.Should().NotContain("organización");
+    }
+
+    [Fact]
+    public async Task Una_abstencion_no_se_confunde_con_un_dato_sin_preguntar()
+    {
+        var plan = (await Handler(new DecisionesFalsas(CatalogoOrdenesAsistente.VisitaPuntualACentro))
+            .Handle(new(Orden), default)).Valor;
+
+        plan.Avisos.Should().BeNullOrEmpty();
+        plan.Datos.Single(d => d.Campo == Q.CampoCentro).Pendiente.Should().NotContain("No hemos podido buscar");
+    }
+
+    [Fact]
+    public async Task Sin_poder_preguntar_por_el_Tenant_no_hay_plan_salvo_que_se_elija_a_mano()
+    {
+        var cartera = DosTenants();
+        var porCampo = cartera.PorCampo.ToDictionary(p => p.Key, p => p.Value);
+        porCampo[Q.CampoTenant] = [new(TenantA, "Tenant igual", TenantA), new(TenantB, "Tenant igual", TenantB)];
+        var mediator = new MediatorFalso(cartera with { PorCampo = porCampo });
+        var decisiones = new DecisionesFalsas(CatalogoOrdenesAsistente.VisitaPuntualACentro, new SeleccionCandidatoDto(Q.CampoCentro, CentroA, 92));
+
+        var sinElegir = await Handler(decisiones, mediator: mediator).Handle(new(Orden), default);
+        decisiones.Solicitadas.Should().BeNull("no se envía nada más al proveedor");
+        var elegido = await Handler(decisiones, mediator: mediator).Handle(new(Orden, TenantB), default);
+
+        sinElegir.Error.Codigo.Should().Be("AsistenteIa.TenantSinDistinguir");
+        elegido.Valor.Destino!.Situacion.Should().Be(SituacionTenantDestino.Discrepancia, "el Centro sigue siendo de otro Tenant");
     }
 
     [Fact]

@@ -6,7 +6,9 @@ using CaeManager.Application.Empresas.Queries.ObtenerEmpresas;
 using CaeManager.Application.Subcontratas;
 using CaeManager.Application.Subcontratas.Queries.ObtenerSubcontratas;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Configuracion;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.RelacionesEmpresariales;
 using CaeManager.Domain.Subcontratas;
@@ -214,11 +216,20 @@ public class BusquedaYFiltrosDeListadosTests : IAsyncLifetime
     {
         await using (var contexto = CrearContexto())
         {
-            var deteccionResuelta = DeteccionTrabajador.Nuevo(Guid.NewGuid(), _empresaNorteId, "Ana", "García", "12345678A");
+            var tipo = new TipoDocumento("Listado de personal", 1, true, 1, AmbitoAplicacion.Empresa, RequisitoDocumental.Si);
+            contexto.TiposDocumento.Add(tipo);
+            var hoy = DiaDeNegocio.Hoy();
+            var anterior = Documento.DeEmpresa(_empresaNorteId, tipo.Id, hoy.AddMonths(-1), VigenciaDocumento.NoCaduca);
+            var actual = Documento.DeEmpresa(_empresaNorteId, tipo.Id, hoy, VigenciaDocumento.NoCaduca);
+            contexto.Documentos.AddRange(anterior, actual);
+            await contexto.SaveChangesAsync();
+            anterior.SustituirPor(actual, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+            var deteccionResuelta = DeteccionTrabajador.Nuevo(actual.Id, _empresaNorteId, "Persona", "Revisada", "77189989B");
             deteccionResuelta.Resolver("Descartada");
             contexto.DeteccionesTrabajador.AddRange(
                 deteccionResuelta,
-                DeteccionTrabajador.Nuevo(Guid.NewGuid(), _empresaNorteId, "Iker", "Mena Ruiz", "12345678Z"));
+                DeteccionTrabajador.Nuevo(anterior.Id, _empresaNorteId, "Persona", "Anterior", "99999999R"),
+                DeteccionTrabajador.Nuevo(actual.Id, _empresaNorteId, "Persona", "Actual", "12345678Z"));
             await contexto.SaveChangesAsync();
         }
 

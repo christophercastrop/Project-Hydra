@@ -11,6 +11,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -293,8 +294,8 @@ public class BuscarTrabajadoresConAccesoTests
     }
 
     /// <summary>
-    /// Dos contratos vigentes en el mismo Centro con identidades y Empresas distintas: el anterior deja fuera al Trabajador, por lo
-    /// suyo o porque su «No apto» ya caducado corta el apto anterior del otro. La búsqueda encuentra por el nombre que la ficha
+    /// Dos contratos vigentes en el mismo Centro con identidades y Empresas distintas: el anterior deja fuera al Trabajador por su
+    /// «No apto» vigente o, si ya caducó, es el único en regla, porque corta el apto anterior del otro. La búsqueda encuentra por el nombre que la ficha
     /// enseña a ese mismo actor, y solo por ese, y cita la Empresa del mismo contrato.
     /// </summary>
     [Theory]
@@ -325,10 +326,44 @@ public class BuscarTrabajadoresConAccesoTests
             .Handle(new ObtenerAptosHoyDelCentroQuery(_centro), CancellationToken.None)).Should().ContainSingle().Subject;
 
         enLaFicha.Nombre.Should().Be(enseñado, "control: es el nombre que da la ficha del Centro");
-        enLaFicha.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        enLaFicha.Estado.Should().Be(porElCorte ? EstadoAptitudInbound.Apto : EstadoAptitudInbound.NoApto);
         (fila.Nombre, fila.Estado, fila.EmpresaContratista).Should().Be(
             (enLaFicha.Nombre, enLaFicha.Estado, _mediador.EmpresaPorContrato[enLaFicha.ContratoAccesoId]));
         (await Buscar(otro, autorizacion: autorizacion)).Should().BeEquivalentTo(TrabajadoresConAccesoDto.Vacio);
+    }
+
+    [Theory]
+    [InlineData(2, EstadoAptitudInbound.NoApto)]
+    [InlineData(13, EstadoAptitudInbound.Apto)]
+    public async Task El_No_apto_del_Centro_cuenta_aunque_ya_no_lo_pida_nadie_y_vence_como_decia_su_contrato(int meses, EstadoAptitudInbound esperado)
+    {
+        var actividad = new ActividadCatalogo("montaje-de-andamios", "Montaje de andamios");
+        var plantilla = PlantillaRequisitos.ParaActividad(actividad);
+        plantilla.AnadirRequisito(_aptitud, requisitoBase: null, new AtributosRequisito(OrigenRequisito.PropioTenant,
+            ModoVigenciaRequisito.Fija, 12, null, true, null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [],
+            AmbitoDocumentoRequisito.GeneralTec));
+        var suspendido = Contrato(_centro);
+        _plantillas.Plantillas.Clear();
+        _plantillas.Plantillas.AddRange([PlantillaRequisitos.ParaCentro(_centro), plantilla]);
+        ExigirEntregaDeEpi(new DateOnly(2026, 9, 1));
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, _pilar);
+        _contratos.ListaActividades.Add(ActividadContrato.Anadir(suspendido.Id, actividad, Guid.NewGuid()));
+        Dar(_pilar, "Pilar Sanjuán Aznar", ConclusionAptitud.NoApto, suspendido, emision: new DateOnly(2026, 11, 17).AddMonths(-meses));
+        suspendido.Suspender();
+
+        foreach (var autorizacion in new IAutorizacionInbound[] { new AutorizacionInboundQuePermite(), new SoloLectura() })
+            (await Buscar("pilar", autorizacion: autorizacion)).Trabajadores.Should().ContainSingle().Which.Estado.Should().Be(esperado);
+    }
+
+    [Fact]
+    public async Task Basta_con_estar_en_regla_en_uno_de_los_contratos_asignados_del_Centro()
+    {
+        Dar(_pilar, "Pilar Sanjuán Aznar");
+        _contratos.SembrarAsignacion(Contrato(_centro), _tenantContratista, _pilar);
+
+        foreach (var autorizacion in new IAutorizacionInbound[] { new AutorizacionInboundQuePermite(), new SoloLectura() })
+            (await Buscar("pilar", autorizacion: autorizacion)).Trabajadores.Should().ContainSingle()
+                .Which.Estado.Should().Be(EstadoAptitudInbound.Apto);
     }
 
     [Fact]

@@ -62,3 +62,8 @@
 @media (max-width: 480px) {
     .rejilla-info-empresa-360 { grid-template-columns: 1fr; }
 }
+
+/* El fieldset solo existe para deshabilitar de una vez los campos mientras se guarda: no es una caja. */
+.campos-edicion-informacion {
+    display: contents;
+}

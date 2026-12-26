@@ -41,7 +41,7 @@ public partial class DocumentosGen2Tests
         documento with
         {
             Grupo = new GrupoDeFilaDocumentalDto(proveedorId.ToString(), new AcreditacionEnGrupoDto(
-                acreditacionId, estado, EstadoVigenciaEnPlataforma.SinConfirmar, clienteEmpresarial, motivo, urlCanal))
+                acreditacionId, estado, EstadoVigenciaEnPlataforma.SinConfirmar, clienteEmpresarial, motivo, urlCanal, Version: VersionDeFixture(acreditacionId)))
         };
 
     private static ResumenDeGrupoDocumental ResumenPlataforma(string nombre, int total, string? url,

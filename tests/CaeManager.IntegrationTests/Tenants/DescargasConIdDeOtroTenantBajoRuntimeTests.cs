@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using CaeManager.Application.Common;
 using CaeManager.Application.DependencyInjection;
+using CaeManager.Domain.Blindaje42;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
@@ -16,6 +17,7 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.IntegrationTests.Arranque;
 using CaeManager.Web.Features.Auditoria;
+using CaeManager.Web.Features.Blindaje42;
 using CaeManager.Web.Features.Centros;
 using CaeManager.Web.Features.Comunicaciones;
 using CaeManager.Web.Features.Documentos;
@@ -73,6 +75,7 @@ public class DescargasConIdDeOtroTenantBajoRuntimeTests(DescargasEntreTenantsFix
         "/documentos/{id:guid}/archivo",
         "/documentos/revision-ia/{revisionId:guid}/archivo",
         "/subcontratas/verificaciones/{id:guid}/evidencia",
+        "/blindaje42/certificaciones/{id:guid}/justificante",
         "/auditoria/{id:guid}/archivo-anterior",
         "/visitas/{id:guid}/paquete-documental.zip",
         "/empresas/{id:guid}/paquete-documental.zip",
@@ -126,6 +129,21 @@ public class DescargasConIdDeOtroTenantBajoRuntimeTests(DescargasEntreTenantsFix
         propia.Should().Be(StatusCodes.Status200OK, "control positivo: el Tenant propietario recibe el ticket");
         ajena.Should().Be(StatusCodes.Status404NotFound, "desde el Tenant A la Acreditación de B no existe");
         ajena.Should().Be(inexistente, "un Id ajeno no se distingue de uno que no existe");
+    }
+
+    [Fact]
+    public async Task Cada_descarga_del_justificante_de_la_TGSS_deja_su_fila_en_la_auditoria_del_Tenant_propietario()
+    {
+        const string ruta = "/blindaje42/certificaciones/{id:guid}/justificante";
+        var solicitud = entorno.RecursoDeB(ruta).Id;
+        var antes = await entorno.LecturasRegistradasEnBAsync(solicitud);
+
+        await entorno.DescargarAsync(ruta, entorno.AdministradorB, entorno.TenantB, solicitud);
+        await entorno.DescargarAsync(ruta, entorno.AdministradorA, entorno.TenantA, solicitud);
+
+        var despues = await entorno.LecturasRegistradasEnBAsync(solicitud);
+        despues.Should().HaveCount(antes.Count + 1, "se registra la entrega al Tenant propietario y no el intento denegado");
+        despues.Should().OnlyContain(actor => actor == entorno.AdministradorB);
     }
 
     [Fact]
@@ -265,6 +283,12 @@ public sealed class DescargasEntreTenantsFixture : IAsyncLifetime
         verificacion.AdjuntarEvidencia(evidencia.Clave, "evidencia.pdf");
         contexto.VerificacionesExternaSubcontrata.Add(verificacion);
 
+        var justificante = await GuardarAsync("evidencia.pdf");
+        var solicitudTgss = new SolicitudCertificacionTgss(propia.Id, cliente.Id, hoy, AdministradorB);
+        solicitudTgss.RegistrarRespuesta(ResultadoCertificacionTgss.SinDescubiertos, hoy, AdministradorB);
+        solicitudTgss.AdjuntarEvidencia(justificante.Clave, "evidencia.pdf");
+        contexto.SolicitudesCertificacionTgss.Add(solicitudTgss);
+
         var adjunto = await GuardarAsync("adjunto.pdf");
         var conversacion = new Conversacion("Documentación de B", clienteId: cliente.Id);
         var adjuntoMensaje = conversacion
@@ -311,6 +335,7 @@ public sealed class DescargasEntreTenantsFixture : IAsyncLifetime
         _recursosDeB["/documentos/{id:guid}/archivo"] = new(poliza.Id, segundaVersion.Bytes);
         _recursosDeB["/documentos/revision-ia/{revisionId:guid}/archivo"] = new(revisionIa.Id, segundaVersion.Bytes);
         _recursosDeB["/subcontratas/verificaciones/{id:guid}/evidencia"] = new(verificacion.Id, evidencia.Bytes);
+        _recursosDeB["/blindaje42/certificaciones/{id:guid}/justificante"] = new(solicitudTgss.Id, justificante.Bytes);
         _recursosDeB["/auditoria/{id:guid}/archivo-anterior"] = new(registroAnterior, primeraVersion.Bytes);
         _recursosDeB["/visitas/{id:guid}/paquete-documental.zip"] = new(visita.Id, null);
         // «Todo lo vigente» de la Empresa propia de B: al menos su póliza vigente, así que sale un zip.
@@ -362,6 +387,8 @@ public sealed class DescargasEntreTenantsFixture : IAsyncLifetime
                 await DocumentosEndpoints.ServirArchivoDeRevisionIaAsync(id, contexto, Mediador(), Almacen(), Registro(), Registros(), ct),
             "/subcontratas/verificaciones/{id:guid}/evidencia" =>
                 await SubcontratasEndpoints.ServirEvidenciaAsync(id, contexto, Mediador(), Almacen(), Registro(), Registros(), ct),
+            "/blindaje42/certificaciones/{id:guid}/justificante" =>
+                await Blindaje42Endpoints.ServirJustificanteAsync(id, contexto, Mediador(), Almacen(), Registros(), ct),
             "/auditoria/{id:guid}/archivo-anterior" =>
                 await AuditoriaEndpoints.ServirArchivoAnteriorAsync(id, contexto, Mediador(), Almacen(), Registro(), Registros(), sp.GetRequiredService<IAlcanceDatosService>(), ct),
             "/visitas/{id:guid}/paquete-documental.zip" =>
@@ -436,6 +463,17 @@ public sealed class DescargasEntreTenantsFixture : IAsyncLifetime
         var documentoDeB = RecursoDeB("/documentos/{id:guid}/archivo").Id;
         var ve = await contexto.Documentos.IgnoreQueryFilters().AnyAsync(d => d.Id == documentoDeB);
         return (rol, saltaRls, ve);
+    }
+
+    /// <summary>El Actor real de cada lectura de dato sensible registrada en el Tenant B sobre <paramref name="entidadId"/>.</summary>
+    public async Task<List<Guid?>> LecturasRegistradasEnBAsync(Guid entidadId)
+    {
+        await using var ambito = AmbitoComo(AdministradorB, TenantB);
+        return await ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>().RegistrosAuditoria.AsNoTracking()
+            .Where(r => r.EntidadTipo == nameof(SolicitudCertificacionTgss) && r.EntidadId == entidadId
+                && r.Accion == CaeManager.Domain.Auditoria.RegistroAuditoria.AccionAccesoDatoSensible)
+            .Select(r => r.ActorRealUsuarioId)
+            .ToListAsync();
     }
 
     private AsyncServiceScope AmbitoComo(Guid usuario, Guid tenant)

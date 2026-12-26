@@ -110,7 +110,7 @@ public class ObtenerComoSeEntraEnCentroQueryTests
         var alcance = conAlcance ?? new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_enCartera],
             trabajadorIdsVisibles: trabajadoresVisibles, centroIdsVisibles: centrosVisibles ?? [centroId]);
         var mediador = new MediadorDeLasLecturas(
-            new ObtenerCanalesGestionDeCentroQueryHandler(_centros, _proveedores, alcance),
+            new ObtenerCanalesGestionDeCentroQueryHandler(_centros, _proveedores, alcance, new CaeManager.Application.Documentos.Acreditacion.AcreditacionesDelCanalService(new CaeManager.Application.Tests.Documentos.DocumentosQueryContextFalso(), new CaeManager.Application.Tests.Documentos.AcreditacionDocumentoPlataformaRepositorioFalso())),
             new ObtenerVisitasAnterioresDeCentroQueryHandler(_visitas, _trabajadores, alcance,
                 _comunicaciones, _integraciones, new CurrentUserServiceFalso(Guid.NewGuid(), rol),
                 new TenantActualFijo(Guid.NewGuid()), new Modulo(comunicacionesAbiertas), PoliticaNotaInternaPruebas.Con(rol)),

@@ -3,6 +3,7 @@
 @using CaeManager.Web.Features.Comunicaciones.Recursos
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosListaConversaciones> Textos
+@inject IStringLocalizer<TextosRevisionAdjunto> TextosAdjunto
 
 <div class="resumen-cierre" role="status">
     @* «Para cerrarla falta» solo cuando de verdad falta algo: con la conversación resuelta o cerrada
@@ -13,9 +14,21 @@
         EstadoConversacion.Resuelta => "ResumenResuelta",
         _ => "ParaCerrarlaFalta"
     }]</strong>
+    @* En cualquier estado: también una conversación resuelta o sin Cliente empresarial puede tener un correo incompleto. *@
+    @if (FaltanArchivos)
+    {
+        <span>@TextosAdjunto["FaltanArchivosCierre"]</span>
+    }
+    @if (CorreoSinCompletar)
+    {
+        <span>@TextosAdjunto["CorreoSinCompletarCierre"]</span>
+    }
     @if (Detalle.Estado is EstadoConversacion.Cerrada or EstadoConversacion.Resuelta)
     {
-        <span>@Textos["SinAccionesCierre"]</span>
+        if (!FaltanArchivos && !CorreoSinCompletar)
+        {
+            <span>@Textos["SinAccionesCierre"]</span>
+        }
     }
     else if (string.IsNullOrWhiteSpace(Detalle.ClienteRazonSocial))
     {
@@ -25,7 +38,7 @@
     {
         <ul>@foreach (var pendiente in Pendientes) { <li>@pendiente</li> }</ul>
     }
-    else
+    else if (!FaltanArchivos && !CorreoSinCompletar)
     {
         <span>@Textos[Detalle.Estado switch
         {
@@ -44,4 +57,8 @@
         .SelectMany(m => m.SugerenciasGestion.Select(s => s.Resumen)
             .Concat(m.SugerenciaVisita is { } visita ? new[] { visita.Resumen } : Array.Empty<string>()))
         .Where(s => !string.IsNullOrWhiteSpace(s)).Distinct().ToList();
+
+    private bool FaltanArchivos => Detalle.Eventos.Any(e => e.Tipo == TipoEventoConversacion.AdjuntosSinGuardar);
+
+    private bool CorreoSinCompletar => Detalle.Eventos.Any(e => e.Tipo == TipoEventoConversacion.CorreoSinCompletar);
 }

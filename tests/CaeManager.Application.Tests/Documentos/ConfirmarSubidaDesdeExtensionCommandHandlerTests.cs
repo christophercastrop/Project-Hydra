@@ -73,12 +73,32 @@ public class ConfirmarSubidaDesdeExtensionCommandHandlerTests
         };
     }
 
+    [Theory]
+    [InlineData(true, ConfirmarSubidaDesdeExtensionCommandHandler.CodigoVersionNoDeclarada)]
+    [InlineData(false, ConcurrenciaOptimista.CodigoConflicto)]
+    public async Task Sin_la_version_de_la_lista_o_con_una_anterior_no_se_anota(bool sinVersion, string codigo)
+    {
+        var e = Crear();
+        var version = sinVersion ? Guid.Empty : Guid.NewGuid();
+
+        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, version, Portal), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(codigo);
+        e.Acreditacion.Estado.Should().Be(EstadoAcreditacion.PendienteDeSubir);
+        e.UnitOfWork.VecesGuardado.Should().Be(0);
+
+        // El rechazo no gasta nada: con la versión vigente el mismo envío se anota.
+        (await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, e.Acreditacion.Version, Portal), CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
+        e.Acreditacion.Estado.Should().Be(EstadoAcreditacion.Subida);
+    }
+
     [Fact]
     public async Task Lo_he_enviado_deja_subida_con_un_cambio_de_origen_extension()
     {
         var e = Crear();
 
-        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, Portal), CancellationToken.None);
+        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, e.Acreditacion.Version, Portal), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         e.Acreditacion.Estado.Should().Be(EstadoAcreditacion.Subida);
@@ -98,7 +118,7 @@ public class ConfirmarSubidaDesdeExtensionCommandHandlerTests
     {
         var e = Crear(a => a.Rechazar(CausaRechazoAcreditacion.Ilegible, "Firma ilegible", DateTime.UtcNow));
 
-        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, Portal), CancellationToken.None);
+        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, e.Acreditacion.Version, Portal), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(MarcarAcreditacionSubidaCommandHandler.CodigoRechazadaSinVersionNueva);
@@ -117,7 +137,7 @@ public class ConfirmarSubidaDesdeExtensionCommandHandlerTests
         var vigencia = VigenciaEnPlataforma.VenceEl(new DateOnly(2027, 3, 14));
         var e = Crear(a => { a.MarcarSubida(); a.MarcarAceptada(vigencia); });
 
-        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, Portal), CancellationToken.None);
+        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, e.Acreditacion.Version, Portal), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be(ConfirmarSubidaDesdeExtensionCommandHandler.CodigoYaValidada);
         e.Acreditacion.Estado.Should().Be(EstadoAcreditacion.Aceptada);
@@ -131,7 +151,7 @@ public class ConfirmarSubidaDesdeExtensionCommandHandlerTests
     {
         var e = Crear(proveedorActivo: false);
 
-        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, Portal), CancellationToken.None);
+        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, e.Acreditacion.Version, Portal), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(ConfirmarSubidaDesdeExtensionCommandHandler.CodigoConectorInactivo);
@@ -148,7 +168,7 @@ public class ConfirmarSubidaDesdeExtensionCommandHandlerTests
     {
         var e = Crear();
 
-        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, portal), CancellationToken.None);
+        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, e.Acreditacion.Version, portal), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         e.Acreditacion.Estado.Should().Be(EstadoAcreditacion.Subida);
@@ -165,7 +185,7 @@ public class ConfirmarSubidaDesdeExtensionCommandHandlerTests
     {
         var e = Crear();
 
-        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, portal), CancellationToken.None);
+        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, e.Acreditacion.Version, portal), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalAjeno);
@@ -180,7 +200,7 @@ public class ConfirmarSubidaDesdeExtensionCommandHandlerTests
     {
         var e = Crear();
 
-        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, "app.nalandaglobal.com"), CancellationToken.None);
+        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, e.Acreditacion.Version, "app.nalandaglobal.com"), CancellationToken.None);
 
         resultado.Error.Mensaje.Should().Be(
             "Este documento es de otra Plataforma CAE: debe subirse en la Plataforma CAE Dokify, no se puede anotar como enviado en este portal.");
@@ -203,7 +223,7 @@ public class ConfirmarSubidaDesdeExtensionCommandHandlerTests
                 catalogo.ListaDominios.Add(new DominioProveedorPlataformaCae(ctaima.Id, "ctaima.com"));
             });
 
-        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, "ctaima.com"), CancellationToken.None);
+        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, e.Acreditacion.Version, "ctaima.com"), CancellationToken.None);
 
         twindId.Should().NotBe(Guid.Empty);
         resultado.EsExitoso.Should().BeTrue();
@@ -224,7 +244,7 @@ public class ConfirmarSubidaDesdeExtensionCommandHandlerTests
                 catalogo.ListaDominios.Add(new DominioProveedorPlataformaCae(ctaima.Id, "ctaimacae.net"));
             });
 
-        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, "portal.ctaimacae.net"), CancellationToken.None);
+        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, e.Acreditacion.Version, "portal.ctaimacae.net"), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalAjeno);
@@ -239,7 +259,7 @@ public class ConfirmarSubidaDesdeExtensionCommandHandlerTests
     {
         var e = Crear();
 
-        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, portal), CancellationToken.None);
+        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, e.Acreditacion.Version, portal), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalNoDeclarado);
@@ -251,7 +271,7 @@ public class ConfirmarSubidaDesdeExtensionCommandHandlerTests
     {
         var e = Crear(dominios: []);
 
-        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, Portal), CancellationToken.None);
+        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, e.Acreditacion.Version, Portal), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalAjeno);
@@ -263,7 +283,7 @@ public class ConfirmarSubidaDesdeExtensionCommandHandlerTests
     {
         var e = Crear(canalSinProveedor: true);
 
-        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, Portal), CancellationToken.None);
+        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, e.Acreditacion.Version, Portal), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalAjeno);
@@ -277,7 +297,7 @@ public class ConfirmarSubidaDesdeExtensionCommandHandlerTests
         var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: [Guid.NewGuid()]);
         var e = Crear(alcance: alcance);
 
-        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, Portal), CancellationToken.None);
+        var resultado = await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, e.Acreditacion.Version, Portal), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Acreditacion.NoEncontrada");
@@ -289,7 +309,7 @@ public class ConfirmarSubidaDesdeExtensionCommandHandlerTests
     public async Task Deshacer_devuelve_el_estado_anterior_y_deja_el_cambio_marcado()
     {
         var e = Crear();
-        var confirmado = (await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, Portal), CancellationToken.None)).Valor;
+        var confirmado = (await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, e.Acreditacion.Version, Portal), CancellationToken.None)).Valor;
 
         var resultado = await e.Deshacer.Handle(
             new DeshacerSubidaDesdeExtensionCommand(e.Acreditacion.Id, confirmado.CambioId, confirmado.Version), CancellationToken.None);
@@ -304,7 +324,7 @@ public class ConfirmarSubidaDesdeExtensionCommandHandlerTests
     public async Task Deshacer_con_una_version_vieja_no_toca_nada()
     {
         var e = Crear();
-        var confirmado = (await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, Portal), CancellationToken.None)).Valor;
+        var confirmado = (await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, e.Acreditacion.Version, Portal), CancellationToken.None)).Valor;
 
         var resultado = await e.Deshacer.Handle(
             new DeshacerSubidaDesdeExtensionCommand(e.Acreditacion.Id, confirmado.CambioId, Guid.NewGuid()), CancellationToken.None);
@@ -319,7 +339,7 @@ public class ConfirmarSubidaDesdeExtensionCommandHandlerTests
     {
         var visible = Crear();
         var confirmado = (await visible.Confirmar.Handle(
-            new ConfirmarSubidaDesdeExtensionCommand(visible.Acreditacion.Id, Portal), CancellationToken.None)).Valor;
+            new ConfirmarSubidaDesdeExtensionCommand(visible.Acreditacion.Id, visible.Acreditacion.Version, Portal), CancellationToken.None)).Valor;
         // La misma acreditación, ya confirmada, vista ahora por alguien sin ese Trabajador en su cartera.
         var fueraDeCartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: [Guid.NewGuid()]);
         var documentos = new DocumentoRepositorioFalso();
@@ -345,7 +365,7 @@ public class ConfirmarSubidaDesdeExtensionCommandHandlerTests
     public async Task Si_Centro_360_cambio_el_estado_despues_la_extension_ya_no_lo_deshace()
     {
         var e = Crear();
-        var confirmado = (await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, Portal), CancellationToken.None)).Valor;
+        var confirmado = (await e.Confirmar.Handle(new ConfirmarSubidaDesdeExtensionCommand(e.Acreditacion.Id, e.Acreditacion.Version, Portal), CancellationToken.None)).Valor;
         e.Acreditacion.CambiarEstadoAMano(
             EstadoAcreditacion.Aceptada, new DateOnly(2026, 10, 25), null, null, UsuarioId, DateTime.UtcNow);
 

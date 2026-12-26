@@ -1,7 +1,11 @@
 using CaeManager.Application.Common;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Infrastructure.Persistence.Repositories;
 using CaeManager.IntegrationTests.Arranque;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
@@ -76,6 +80,52 @@ public class ArchivosPendientesDeReferenciaRlsTests : IAsyncLifetime
         (await ContarAsync(_tenantA)).Should().Be(0);
     }
 
+    [Fact]
+    public async Task El_registro_apunta_con_la_hora_de_la_base_y_repetir_la_clave_no_la_cambia()
+    {
+        var clave = $"{_tenantA:N}/subida.pdf";
+        await ApuntarAsync(_tenantA, clave);
+        await using var a = await AbrirComoRuntimeAsync(_tenantA);
+        var primera = await HoraAsync(a, clave);
+
+        await ApuntarAsync(_tenantA, clave);
+
+        (await ContarAsync(_tenantA)).Should().Be(1);
+        (await HoraAsync(a, clave)).Should().Be(primera, "un reintento no da más plazo");
+        await using var margen = a.CreateCommand();
+        margen.CommandText = """SELECT bool_and("GuardadoEnUtc" BETWEEN now() - interval '1 minute' AND now()) FROM "ArchivosPendientesDeReferencia";""";
+        (await margen.ExecuteScalarAsync()).Should().Be(true);
+    }
+
+    [Fact]
+    public async Task El_registro_no_apunta_en_nombre_de_otro_Tenant()
+    {
+        var apuntar = () => ApuntarAsync(_tenantB, $"{_tenantB:N}/colada.pdf", activo: _tenantA);
+
+        (await apuntar.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PermisoDenegado);
+    }
+
+    private async Task ApuntarAsync(Guid tenant, string clave, Guid? activo = null)
+    {
+        var tenantActual = new TenantActualAmbiental { TenantId = activo ?? tenant };
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_arnes.CadenaPropietario))
+            .AddInterceptors(new TenantRlsConnectionInterceptor(
+                tenantActual, new SinClienteActivo(), new CurrentUserServiceFalso(_usuario, Roles.Administrador, tenantOrigenId: tenantActual.TenantId),
+                BaseDatosPostgresDePruebas.FirmanteContextoRls))
+            .Options;
+        await using var contexto = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenantActual);
+        await new RegistroArchivosPendientes(contexto).ApuntarAsync(tenant, clave, CancellationToken.None);
+    }
+
+    private static async Task<DateTime> HoraAsync(NpgsqlConnection conexion, string clave)
+    {
+        await using var consulta = conexion.CreateCommand();
+        consulta.CommandText = """SELECT "GuardadoEnUtc" FROM "ArchivosPendientesDeReferencia" WHERE "Clave" = @clave;""";
+        consulta.Parameters.AddWithValue("clave", clave);
+        return (DateTime)(await consulta.ExecuteScalarAsync())!;
+    }
+
     [Theory]
     [InlineData("cae_app_soporte")]
     [InlineData("cae_app_aprovisionamiento")]
@@ -122,6 +172,13 @@ public class ArchivosPendientesDeReferenciaRlsTests : IAsyncLifetime
         await conexion.OpenAsync();
         await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenant, usuarioId: _usuario);
         return conexion;
+    }
+
+    private sealed class SinClienteActivo : IClienteActivoSeleccionado
+    {
+        public Guid? TenantIdSeleccionado => null;
+        public Guid? AsignacionOperacionIdSeleccionada => null;
+        public Guid? SesionPrivilegiadaIdSeleccionada => null;
     }
 
     private sealed class TenantActualPorAmbito : ITenantActual

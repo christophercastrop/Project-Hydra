@@ -45,6 +45,10 @@
     @if (Adjunto is not null)
     {
         <span class="detalle-tecnico">📎 @Adjunto.NombreArchivo</span>
+        @if (!string.IsNullOrWhiteSpace(NotaAdjunto))
+        {
+            <p class="detalle-tecnico" role="status" data-pieza="nota-adjunto">@NotaAdjunto</p>
+        }
     }
 </DrawerFormulario>
 
@@ -54,13 +58,17 @@
     /// quién lo arregla, y deja a mano lo que el llamador ya había preparado: el texto para copiarlo y, si dio de dónde
     /// bajarlo (<see cref="RutaDescargaAdjunto"/>), el adjunto.
     /// </summary>
-    private RenderFragment ContenidoSinBuzon => @<AvisoSinBuzonCorreo TextoParaCopiar="@AvisoSinBuzonCorreo.TextoDeCorreo(AsuntoInicial, CuerpoInicial)"
+    private RenderFragment ContenidoSinBuzon => @<text>@if (Adjunto is not null && !string.IsNullOrWhiteSpace(NotaAdjunto))
+        {
+            <p class="detalle-tecnico" role="status" data-pieza="nota-adjunto">@NotaAdjunto</p>
+        }
+        <AvisoSinBuzonCorreo TextoParaCopiar="@AvisoSinBuzonCorreo.TextoDeCorreo(AsuntoInicial, CuerpoInicial)"
                                                                       Destinatarios="@DestinatariosIniciales">
         @if (Adjunto is not null && !string.IsNullOrWhiteSpace(RutaDescargaAdjunto))
         {
             <a class="aviso-sin-buzon-descargar" href="@RutaDescargaAdjunto" download data-enhance-nav="false">@Comunes["SinBuzonDescargarAdjunto", Adjunto.NombreArchivo]</a>
         }
-    </AvisoSinBuzonCorreo>;
+    </AvisoSinBuzonCorreo></text>;
 
     [Parameter] public bool Visible { get; set; }
     [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
@@ -69,6 +77,8 @@
     [Parameter] public string? AsuntoInicial { get; set; }
     [Parameter] public string? CuerpoInicial { get; set; }
     [Parameter] public AdjuntoParaEnviarDto? Adjunto { get; set; }
+    /// <summary>Lo que quien envía debe saber de <see cref="Adjunto"/> antes de enviarlo. No va en el correo.</summary>
+    [Parameter] public string? NotaAdjunto { get; set; }
     /// <summary>Camino del producto que envía, para el rastro de salida; por defecto, una redacción libre.</summary>
     [Parameter] public CaeManager.Application.Comunicaciones.OrigenSalidaComunicacion Origen { get; set; }
     /// <summary>De dónde se baja <see cref="Adjunto"/> con una petición normal, para ofrecerlo cuando no hay buzón desde el que enviarlo.</summary>

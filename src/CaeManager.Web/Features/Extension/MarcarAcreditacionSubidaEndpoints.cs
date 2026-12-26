@@ -21,8 +21,8 @@ namespace CaeManager.Web.Features.Extension;
 /// <c>POST /extension/acreditaciones/{id}/subida</c> ya no llega al poner el archivo en el formulario: la extensión lo
 /// llama cuando el Gestor CAE confirma «Lo he enviado». Delega en <see cref="ConfirmarSubidaDesdeExtensionCommand"/>,
 /// que resuelve el alcance por cartera, la regla de la rechazada y el proveedor activo, y deja un cambio de estado con
-/// origen Extensión. Responde 200 con <c>{ cambioId, version }</c>, lo que pide el «Deshacer»; una extensión 0.4.x, que
-/// solo mira <c>ok</c>, sigue funcionando.
+/// origen Extensión. Responde 200 con <c>{ cambioId, version }</c>, lo que pide el «Deshacer». Sin la versión
+/// que dio la lista no se anota: una extensión anterior a la 0.6.0 recibe el aviso de actualizarse.
 /// </para>
 /// <para>
 /// <c>POST /extension/acreditaciones/{id}/subida/deshacer</c> con <c>{ cambioId, version }</c> delega en
@@ -35,7 +35,8 @@ public static class MarcarAcreditacionSubidaEndpoints
     public sealed record DeshacerSubidaPeticion(Guid CambioId, Guid Version);
 
     /// <param name="DominioPortal">El host de la pestaña donde la extensión puso el documento (p. ej. «app.dokify.net»).</param>
-    public sealed record ConfirmarSubidaPeticion(string? DominioPortal);
+    /// <param name="Version">La versión de la acreditación en la lista con la que se puso el documento.</param>
+    public sealed record ConfirmarSubidaPeticion(string? DominioPortal, Guid? Version = null);
 
     private static async Task<ConfirmarSubidaPeticion?> LeerPeticionAsync(HttpRequest solicitud, CancellationToken cancellationToken)
     {
@@ -65,7 +66,7 @@ public static class MarcarAcreditacionSubidaEndpoints
             // dice «no declaraste el portal».
             var peticion = await LeerPeticionAsync(solicitud, cancellationToken);
             var resultado = await mediator.Send(
-                new ConfirmarSubidaDesdeExtensionCommand(id, peticion?.DominioPortal), cancellationToken);
+                new ConfirmarSubidaDesdeExtensionCommand(id, peticion?.Version ?? Guid.Empty, peticion?.DominioPortal), cancellationToken);
             return resultado.EsFallido
                 ? Fallo(resultado.Error)
                 : Results.Ok(new { cambioId = resultado.Valor.CambioId, version = resultado.Valor.Version });
@@ -110,7 +111,8 @@ public static class MarcarAcreditacionSubidaEndpoints
                 or ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalAjeno
                 or ConfirmarSubidaDesdeExtensionCommandHandler.CodigoYaValidada
                 or ConcurrenciaOptimista.CodigoConflicto => StatusCodes.Status409Conflict,
-            ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalNoDeclarado => StatusCodes.Status400BadRequest,
+            ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalNoDeclarado
+                or ConfirmarSubidaDesdeExtensionCommandHandler.CodigoVersionNoDeclarada => StatusCodes.Status400BadRequest,
             _ => StatusCodes.Status404NotFound,
         };
         return Results.Problem(error.Mensaje, statusCode: statusCode,

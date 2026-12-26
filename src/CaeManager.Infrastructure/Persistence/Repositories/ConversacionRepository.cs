@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -145,11 +146,78 @@ public partial class ConversacionRepository(CaeManagerDbContext dbContext) : ICo
             .FirstOrDefaultAsync(c => c.ConexionIntegracionId == conexionIntegracionId && c.HiloExternoId == hiloExternoId
                                      && c.Estado != EstadoConversacion.Cerrada, cancellationToken);
 
+    public void AvisarDeArchivosSinGuardar(Mensaje mensaje, int cuantos)
+    {
+        for (var archivo = 0; archivo < cuantos; archivo++)
+            Avisar(mensaje, TipoEventoConversacion.AdjuntosSinGuardar);
+    }
+
+    public void AvisarDeCorreoSinCompletar(Mensaje mensaje) => Avisar(mensaje, TipoEventoConversacion.CorreoSinCompletar);
+
+    private void Avisar(Mensaje mensaje, TipoEventoConversacion tipo) =>
+        dbContext.EventosConversacion.Add(new EventoConversacion(mensaje.ConversacionId, tipo, mensaje.Id, mensaje.FechaUtc));
+
+    public async Task<(Conversacion Conversacion, Mensaje Mensaje, IReadOnlyList<EntidadConTenant> Avisos)?> ObtenerConCorreoSinCompletarAsync(
+        string mensajeExternoId, CancellationToken cancellationToken = default)
+    {
+        var aviso = await dbContext.EventosConversacion
+            .Where(e => e.Tipo == TipoEventoConversacion.CorreoSinCompletar
+                && dbContext.Mensajes.Any(m => m.Id == e.ReferenciaId
+                    && m.ConversacionId == e.ConversacionId && m.MensajeExternoId == mensajeExternoId))
+            .FirstOrDefaultAsync(cancellationToken);
+        if (aviso is null)
+            return null;
+
+        var conversacion = await dbContext.Conversaciones
+            .Include(c => c.Mensajes).ThenInclude(m => m.Adjuntos)
+            .Include(c => c.Participantes)
+            .SingleAsync(c => c.Id == aviso.ConversacionId, cancellationToken);
+        return (conversacion, conversacion.Mensajes.Single(m => m.Id == aviso.ReferenciaId), [aviso]);
+    }
+
+    public async Task<(Conversacion Conversacion, Mensaje Mensaje, IReadOnlyList<EntidadConTenant> Avisos)?> ObtenerConArchivosSinGuardarAsync(
+        string mensajeExternoId, CancellationToken cancellationToken = default)
+    {
+        var mensaje = await dbContext.Mensajes.Include(m => m.Adjuntos)
+            .FirstOrDefaultAsync(m => m.MensajeExternoId == mensajeExternoId, cancellationToken);
+        if (mensaje is null)
+            return null;
+
+        var avisos = await dbContext.EventosConversacion
+            .Where(e => e.ConversacionId == mensaje.ConversacionId
+                && e.Tipo == TipoEventoConversacion.AdjuntosSinGuardar && e.ReferenciaId == mensaje.Id)
+            .ToListAsync(cancellationToken);
+        if (avisos.Count == 0)
+            return null;
+
+        var conversacion = await dbContext.Conversaciones.SingleAsync(c => c.Id == mensaje.ConversacionId, cancellationToken);
+        return (conversacion, mensaje, avisos);
+    }
+
+    public void RetirarAvisos(IEnumerable<EntidadConTenant> avisos) =>
+        dbContext.EventosConversacion.RemoveRange(avisos.Cast<EventoConversacion>());
+
     public Task<bool> ExisteMensajeExternoAsync(Guid conexionIntegracionId, string mensajeExternoId, CancellationToken cancellationToken = default) =>
         (from m in dbContext.Mensajes
          join c in dbContext.Conversaciones on m.ConversacionId equals c.Id
-         where c.ConexionIntegracionId == conexionIntegracionId && m.MensajeExternoId == mensajeExternoId
+         where m.MensajeExternoId == mensajeExternoId
+               && (c.ConexionIntegracionId == conexionIntegracionId
+                   || OtrasConexionesDelMismoBuzon(conexionIntegracionId).Contains(c.ConexionIntegracionId))
          select m).AnyAsync(cancellationToken);
+
+    /// <summary>
+    /// Las demás conexiones de Microsoft 365 del mismo buzón: conectarlo de nuevo crea otra conexión, y sus correos conservan el
+    /// Id. El mismo buzón es el de la misma identidad; si alguna conexión no la tiene guardada, el de la misma dirección.
+    /// </summary>
+    private IQueryable<Guid?> OtrasConexionesDelMismoBuzon(Guid conexionIntegracionId) =>
+        from esta in dbContext.ConexionesIntegracion
+        from otra in dbContext.ConexionesIntegracion
+        where esta.Id == conexionIntegracionId && otra.Id != esta.Id
+            && esta.Proveedor == ProveedorIntegracion.Microsoft365 && otra.Proveedor == ProveedorIntegracion.Microsoft365
+            && (esta.IdentidadBuzon == null || otra.IdentidadBuzon == null
+                ? esta.BuzonEmail.ToLower() == otra.BuzonEmail.ToLower()
+                : esta.IdentidadBuzon == otra.IdentidadBuzon)
+        select (Guid?)otra.Id;
 
     public async Task<IReadOnlySet<string>> ObtenerMensajesExternosExistentesAsync(
         Guid conexionIntegracionId, IReadOnlyCollection<string> mensajeExternoIds, CancellationToken cancellationToken = default)
@@ -160,8 +228,9 @@ public partial class ConversacionRepository(CaeManagerDbContext dbContext) : ICo
         var existentes = await (
             from m in dbContext.Mensajes
             join c in dbContext.Conversaciones on m.ConversacionId equals c.Id
-            where c.ConexionIntegracionId == conexionIntegracionId && m.MensajeExternoId != null
-                  && mensajeExternoIds.Contains(m.MensajeExternoId)
+            where m.MensajeExternoId != null && mensajeExternoIds.Contains(m.MensajeExternoId)
+                  && (c.ConexionIntegracionId == conexionIntegracionId
+                      || OtrasConexionesDelMismoBuzon(conexionIntegracionId).Contains(c.ConexionIntegracionId))
             select m.MensajeExternoId!).Distinct().ToListAsync(cancellationToken);
         return existentes.ToHashSet(StringComparer.Ordinal);
     }

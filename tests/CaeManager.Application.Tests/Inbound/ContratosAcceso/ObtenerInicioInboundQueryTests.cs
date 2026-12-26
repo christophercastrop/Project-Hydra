@@ -32,40 +32,61 @@ public class ObtenerInicioInboundQueryTests
             Task.FromResult(capacidad == CapacidadInbound.LeerInbound || gestion);
     }
 
-    private Task<InicioInboundDto?> Leer(bool gestion = true, string? validacion = "true", AlcanceDatosServiceFalso? cartera = null) =>
+    private Task<InicioInboundDto?> Leer(ParteInicioInbound parte, bool gestion = true, string? validacion = "true", AlcanceDatosServiceFalso? cartera = null) =>
         new ObtenerInicioInboundQueryHandler(new Permisos(gestion), cartera ?? new AlcanceDatosServiceFalso(),
             _contexto, _consultas, _tenant, new CurrentUserServiceFalso(Guid.NewGuid()), new InvalidadorAlcanceInerte(),
-            new DisponibilidadColaInicioInbound(() => validacion)).Handle(new(), default);
+            new DisponibilidadColaInicioInbound(() => validacion)).Handle(new(parte), default);
 
     [Fact]
     public async Task Reutiliza_la_cola_y_las_reclamaciones_y_cuenta_una_vez_cada_Empresa()
     {
-        var resumen = await Leer();
+        var resumen = await Leer(ParteInicioInbound.Reclamaciones);
 
-        resumen!.DocumentosPorValidar.Should().Be(0);
-        resumen.Reclamaciones.Should().Be(new ReclamacionesInicioInboundDto(1, 2, 2, 1));
+        resumen!.DocumentosPorValidar.Should().BeNull("contarlos es otra lectura, que las demás cifras no esperan");
+        resumen.Reclamaciones.Should().Be(new ReclamacionesInicioInboundDto(2, 2, 3, 1));
+        _consultas.Enviadas.OfType<ObtenerColaValidacionInboundQuery>().Should().BeEmpty();
+
+        var recuento = await Leer(ParteInicioInbound.DocumentosPorValidar);
+
+        recuento!.DocumentosPorValidar.Should().Be(0);
+        recuento.Reclamaciones.Should().BeNull();
         _consultas.Enviadas.Should().NotContain(q => q is ContarAutorizacionesHoyQuery || q is ContarAsignacionesPendientesQuery,
             "el Inicio no enseña esos contadores y cada uno se paga en cada visita");
         _consultas.Enviadas.OfType<ObtenerReclamacionRequisitosInboundQuery>().Single().Modo.Should().Be(ModoAvisosVencimientoInbound.Proximos30Dias);
         _consultas.Enviadas.OfType<ObtenerColaValidacionInboundQuery>().Single().SinAntecedentesNiLotes.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task Si_la_cola_cambia_mientras_se_cuenta_responde_sin_la_cifra()
+    {
+        _consultas.AlAbrir = () => throw new ColaValidacionCambianteException();
+
+        var resumen = await Leer(ParteInicioInbound.DocumentosPorValidar);
+
+        resumen.Should().NotBeNull("no es un fallo de la lectura");
+        resumen!.DocumentosPorValidar.Should().BeNull("no es una cola vacía");
+    }
+
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Descarta_los_contadores_si_se_retira_la_cartera_durante_la_lectura(bool retirarCentro)
+    [InlineData(ParteInicioInbound.Reclamaciones, true)]
+    [InlineData(ParteInicioInbound.Reclamaciones, false)]
+    [InlineData(ParteInicioInbound.DocumentosPorValidar, true)]
+    [InlineData(ParteInicioInbound.DocumentosPorValidar, false)]
+    public async Task Descarta_los_contadores_si_se_retira_la_cartera_durante_la_lectura(ParteInicioInbound parte, bool retirarCentro)
     {
         var centros = new List<Guid> { _centro };
         var empresas = new List<Guid> { Guid.NewGuid() };
-        _consultas.AlContar = () => (retirarCentro ? centros : empresas).Clear();
+        _consultas.AlContar = _consultas.AlAbrir = () => (retirarCentro ? centros : empresas).Clear();
         var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: centros, clienteIdsVisibles: empresas);
-        (await Leer(cartera: cartera)).Should().BeNull();
+        (await Leer(parte, cartera: cartera)).Should().BeNull();
     }
 
-    [Fact]
-    public async Task Solo_lectura_omite_las_consultas_restringidas()
+    [Theory]
+    [InlineData(ParteInicioInbound.Reclamaciones)]
+    [InlineData(ParteInicioInbound.DocumentosPorValidar)]
+    public async Task Solo_lectura_omite_las_consultas_restringidas(ParteInicioInbound parte)
     {
-        var resumen = await Leer(false, cartera: new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [_centro]));
+        var resumen = await Leer(parte, false, cartera: new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [_centro]));
         resumen.Should().Be(new InicioInboundDto(DiaDeNegocio.Hoy(), null, null));
         _consultas.Enviadas.Should().OnlyContain(q => q is LineaInboundVigenteQuery);
     }
@@ -76,24 +97,26 @@ public class ObtenerInicioInboundQueryTests
     [InlineData("1")]
     public async Task Cola_desactivada_no_lista_documentos_del_Tenant_TEC(string? valor)
     {
-        var resumen = await Leer(validacion: valor);
+        var resumen = await Leer(ParteInicioInbound.DocumentosPorValidar, validacion: valor);
         resumen!.DocumentosPorValidar.Should().BeNull();
         _consultas.Enviadas.OfType<ObtenerColaValidacionInboundQuery>().Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task No_lee_con_transaccion_externa_ni_sin_linea_y_descarta_un_cambio_de_Tenant()
+    [Theory]
+    [InlineData(ParteInicioInbound.Reclamaciones)]
+    [InlineData(ParteInicioInbound.DocumentosPorValidar)]
+    public async Task No_lee_con_transaccion_externa_ni_sin_linea_y_descarta_un_cambio_de_Tenant(ParteInicioInbound parte)
     {
         _contexto.HayTransaccionAbierta = true;
-        (await Leer()).Should().BeNull();
+        (await Leer(parte)).Should().BeNull();
         _consultas.Enviadas.Should().BeEmpty();
         _contexto.HayTransaccionAbierta = false;
         _consultas.Vigente = false;
-        (await Leer()).Should().BeNull();
+        (await Leer(parte)).Should().BeNull();
         _consultas.Enviadas.Should().ContainSingle().Which.Should().BeOfType<LineaInboundVigenteQuery>();
         _consultas.Vigente = true;
-        _consultas.AlContar = () => _tenant.TenantId = Guid.NewGuid();
-        (await Leer()).Should().BeNull();
+        _consultas.AlContar = _consultas.AlAbrir = () => _tenant.TenantId = Guid.NewGuid();
+        (await Leer(parte)).Should().BeNull();
     }
 
     private Task<ColaTrabajoInboundDto?> Trabajo(bool habilitada = true, bool gestionar = true,
@@ -243,7 +266,17 @@ public class ObtenerInicioInboundQueryTests
         {
             var pendiente = new RequisitoPendienteDto(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Seguro", default, null, null, false, null, null);
             var aviso = new AvisoVencimientoDto(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Seguro", default, null, null, null, null);
-            return new([new(Guid.NewGuid(), null, [pendiente, pendiente], [aviso]), new(Guid.NewGuid(), null, [], [aviso])], 1);
+            var conPendientes = Guid.NewGuid();
+            // Cuentan la que ya tenía pendientes (una sola vez) y la que solo tiene Trabajadores sin documentos; no la que espera veredicto.
+            return new([new(conPendientes, null, [pendiente, pendiente], [aviso]), new(Guid.NewGuid(), null, [], [aviso])], 1)
+            {
+                Comprobaciones =
+                [
+                    new(Guid.NewGuid(), Guid.NewGuid(), conPendientes, 1, 1, 0),
+                    new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1, 2, 0),
+                    new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1, 0, 1),
+                ],
+            };
         }
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>

@@ -98,7 +98,8 @@ public class AcreditacionesPorProveedorRolClienteTests : IAsyncLifetime
                   "tipoDocumentoNombre": "{{NombreTipoDocumento}}",
                   "estado": "PendienteDeSubir",
                   "centroNombre": "Centro del portal",
-                  "canalNombre": "Gestión general"
+                  "canalNombre": "Gestión general",
+                  "version": "{{documento.Version}}"
                 }]
               }]
             }]

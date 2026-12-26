@@ -1,6 +1,4 @@
-using System.Net;
 using System.Text;
-using System.Text.RegularExpressions;
 using CaeManager.Application.AsistenteIa.Preparacion;
 
 namespace CaeManager.Infrastructure.AsistenteIa;
@@ -16,6 +14,7 @@ namespace CaeManager.Infrastructure.AsistenteIa;
 /// (caracteres invisibles y nombres de campo de la respuesta), por la retirada de
 /// marcas de delimitación y por <see cref="EnmascaradorIdentificadores"/> (DNI, NIE,
 /// pasaporte, CIF, correos y teléfonos se sustituyen por marcadores y no salen de TALVEG).
+/// <see cref="TextoDeClasificacionCorreo.PrepararAcotado"/> retira las marcas tras enmascarar el texto.
 /// </para>
 /// <para>
 /// <b>Mitigación, no garantía.</b> Lo que de verdad acota el daño está en el código que
@@ -23,7 +22,7 @@ namespace CaeManager.Infrastructure.AsistenteIa;
 /// resultado es una sugerencia que decide el Gestor CAE, nunca una Gestión creada sola.
 /// </para>
 /// </summary>
-internal static partial class PromptCorreoEntrante
+internal static class PromptCorreoEntrante
 {
     internal const string MarcaInicio = "<<<INICIO_DEL_CORREO>>>";
     internal const string MarcaFin = "<<<FIN_DEL_CORREO>>>";
@@ -50,18 +49,6 @@ internal static partial class PromptCorreoEntrante
     [
         "esSolicitudVisita", "centroId", "confianzaCentro", "confianzaFechas",
     ];
-
-    /// <summary>
-    /// Recorta el cuerpo al máximo sin partir un par sustituto: un emoji cortado por la
-    /// mitad dejaría un carácter suelto (U+FFFD) en el texto que sale.
-    /// </summary>
-    internal static string Recortar(string cuerpo, int longitudMaxima)
-    {
-        if (cuerpo.Length <= longitudMaxima)
-            return cuerpo;
-        var corte = longitudMaxima - (char.IsHighSurrogate(cuerpo[longitudMaxima - 1]) ? 1 : 0);
-        return cuerpo[..corte];
-    }
 
     /// <summary>
     /// Reglas de aislamiento de la detección de visita: las mismas marcas y las mismas
@@ -138,10 +125,11 @@ internal static partial class PromptCorreoEntrante
     {
         // El HTML bruto puede pesar un mebibyte; con tope de longitud, lo que pasa de aquí no
         // llegaría al texto recortado y solo alargaría el análisis.
-        var bruto = longitudMaxima is null ? textoDelCorreo : Recortar(textoDelCorreo ?? string.Empty, TopeDelHtmlBruto);
-        var plano = ATextoPlano(bruto);
+        var bruto = longitudMaxima is null ? textoDelCorreo
+            : TextoDeClasificacionCorreo.Recortar(textoDelCorreo ?? string.Empty, TextoPlanoDeCorreoEntrante.TopeDelHtmlBruto);
+        var plano = TextoPlanoDeCorreoEntrante.De(bruto);
         if (longitudMaxima is { } maximo)
-            plano = Recortar(plano, maximo);
+            plano = TextoDeClasificacionCorreo.Recortar(plano, maximo);
 
         // NFKC antes de neutralizar y de buscar documentos: los dígitos y los signos de
         // ancho completo («１２３４５６７８Ｚ», «＜＜＜») se leen igual que los normales para el
@@ -150,16 +138,16 @@ internal static partial class PromptCorreoEntrante
         // alargar el texto (un carácter se expande a varios), así que se recorta de nuevo.
         var compatible = NeutralizadorTextoExterno.RepararSustitutos(plano).Normalize(NormalizationForm.FormKC);
         if (longitudMaxima is { } tope)
-            compatible = Recortar(compatible, tope);
+            compatible = TextoDeClasificacionCorreo.Recortar(compatible, tope);
 
         var enmascarado = EnmascaradorIdentificadores.Enmascarar(
-            PromptDocumental.RetirarMarcas(NeutralizadorTextoExterno.Neutralizar(compatible, camposDeLaRespuesta)));
+            NeutralizadorTextoExterno.RetirarMarcas(NeutralizadorTextoExterno.Neutralizar(compatible, camposDeLaRespuesta)));
 
         // Segunda pasada, más laxa que la del enmascarador compartido, para las formas
         // que un correo HTML o escrito a mano produce y aquel no reconoce: «12 345 678 Z»,
         // «12-345-678-Z», «12345678.Z», «DNI12345678». Lo que casa aquí se oculta sin
         // marcador restaurable: el modelo no lo necesita y no debe salir de TALVEG.
-        return enmascarado with { Texto = RegexDocumentoResidual().Replace(enmascarado.Texto, OcultarSiEsDocumento) };
+        return enmascarado with { Texto = TextoDeClasificacionCorreo.OcultarDocumentosResiduales(enmascarado.Texto) };
     }
 
     /// <summary>
@@ -171,93 +159,13 @@ internal static partial class PromptCorreoEntrante
     {
         var campos = camposDeLaRespuesta.ToList();
         var limpios = nombres
-            .Select(n => PromptDocumental.RetirarMarcas(NeutralizadorTextoExterno.Neutralizar(
+            .Select(n => NeutralizadorTextoExterno.RetirarMarcas(NeutralizadorTextoExterno.Neutralizar(
                 NeutralizadorTextoExterno.RepararSustitutos(n ?? string.Empty).Normalize(NormalizationForm.FormKC), campos)))
             .ToList();
         return EnmascaradorIdentificadores.EnmascararConTablaDe(correo, limpios)
-            .Select(n => RegexDocumentoResidual().Replace(n, OcultarSiEsDocumento))
+            .Select(TextoDeClasificacionCorreo.OcultarDocumentosResiduales)
             .ToList();
     }
-
-    private static string OcultarSiEsDocumento(Match coincidencia)
-    {
-        // Con palabra clave (DNI, NIF, NIE) no hay duda de qué es.
-        if (coincidencia.Groups["clave"].Success)
-            return DocumentoOculto;
-
-        // Una fecha seguida de una palabra de una letra («20-10-2026 a las 9», «2026-10-25 a
-        // 2026-10-30», «26.10.2026. A partir…») no es un documento aunque la letra coincida
-        // con la de control de sus cifras: perderla le quitaría al modelo lo que tiene que
-        // leer. Un documento de identidad no se escribe con forma de fecha.
-        // Todo lo demás con cifras separadas y una letra se oculta, también en minúscula y
-        // con letra de control errónea, igual que el enmascarador compartido con las cifras
-        // contiguas.
-        return RegexFecha().IsMatch(coincidencia.Value) ? coincidencia.Value : DocumentoOculto;
-    }
-
-    [GeneratedRegex(@"^(?i:[xyz])?[\s.\-]*(?:\d{1,2}[./\-]\d{1,2}[./\-](?:19|20)\d{2}|(?:19|20)\d{2}[./\-]\d{1,2}[./\-]\d{1,2})(?!\d)", RegexOptions.None, 1000)]
-    private static partial Regex RegexFecha();
-
-    // Tope del HTML bruto que se analiza cuando hay tope de longitud del texto.
-    private const int TopeDelHtmlBruto = 200_000;
-
-    /// <summary>Lo que queda en el sitio de un documento de identidad que solo reconoce la segunda pasada.</summary>
-    internal const string DocumentoOculto = "[DOC_OCULTO]";
-
-    /// <summary>
-    /// El cuerpo llega como HTML: «12345678&amp;nbsp;Z» o «12&lt;b&gt;345&lt;/b&gt;678Z»
-    /// esconderían el documento al enmascarador. Las etiquetas de bloque pasan a espacio,
-    /// las demás se quitan y las entidades se decodifican.
-    /// </summary>
-    internal static string ATextoPlano(string texto)
-    {
-        if (string.IsNullOrEmpty(texto))
-            return texto ?? string.Empty;
-
-        try
-        {
-            return ConvertirATextoPlano(texto);
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            // Un correo hecho para hacer lento el análisis (cientos de miles de «<a» sin
-            // «>»): sin etiquetas que interpretar, los ángulos se quitan y las entidades
-            // se decodifican igual. Es peor texto, pero no tumba la ingesta del correo.
-            return WebUtility.HtmlDecode(WebUtility.HtmlDecode(texto.Replace('<', ' ').Replace('>', ' ')));
-        }
-    }
-
-    private static string ConvertirATextoPlano(string texto)
-    {
-        // Comentarios, <style>, <script> y <head> no son texto del mensaje: gastarían el
-        // tope de longitud y, un comentario entre cifras, esconderían el documento.
-        var sinInvisibles = RegexBloqueNoVisible().Replace(texto, " ");
-        var sinBloques = RegexEtiquetaDeBloque().Replace(sinInvisibles, " ");
-        var sinEtiquetas = RegexEtiqueta().Replace(sinBloques, string.Empty);
-        // Dos decodificaciones: «12&amp;nbsp;345678Z» llega como «&nbsp;» literal tras la primera.
-        return WebUtility.HtmlDecode(WebUtility.HtmlDecode(sinEtiquetas)).Replace(' ', ' ');
-    }
-
-    [GeneratedRegex(@"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\s*(style|script|head)\b[^>]*>.*?<\s*/\s*\1\s*>", RegexOptions.IgnoreCase | RegexOptions.Singleline, 1000)]
-    private static partial Regex RegexBloqueNoVisible();
-
-    [GeneratedRegex(@"</?\s*(?:td|th|tr|p|div|br|li|ul|ol|table|tbody|thead|h[1-6]|blockquote)\b[^>]*>", RegexOptions.IgnoreCase, 1000)]
-    private static partial Regex RegexEtiquetaDeBloque();
-
-    [GeneratedRegex(@"</?\s*[a-zA-Z][^>]*>", RegexOptions.None, 1000)]
-    private static partial Regex RegexEtiqueta();
-
-    // Con palabra clave (dni, nif, nie) la letra final es opcional, y entre la clave y las
-    // cifras caben «nº», «num.», dos puntos y similares; sin ella hace falta una letra, y
-    // OcultarSiEsDocumento deja pasar las fechas. Los dígitos admiten espacio, punto, guion
-    // y las rayas Unicode (U+2010 a U+2015, U+2212) entre ellos: NFKC no las lleva a ASCII.
-    [GeneratedRegex(
-        @"(?<![\p{L}\p{N}])(?:"
-        + @"(?<clave>(?i:dni|nif|nie))(?:[\s.:\-‐-―−]|(?i:[nº°o]))" + "{0,5}" + @"(?i:[xyz])?[\s.\-‐-―−]{0,2}[0-9](?:[\s.\-‐-―−]{0,2}[0-9]){6,7}(?:[\s.\-‐-―−]{0,3}(?i:[a-z]))?"
-        + @"|(?i:[xyz])?[\s.\-‐-―−]{0,2}[0-9](?:[\s.\-‐-―−]{0,2}[0-9]){6,7}[\s.\-‐-―−]{0,3}(?i:[a-z])"
-        + @")(?![\p{L}\p{N}])",
-        RegexOptions.None, 1000)]
-    private static partial Regex RegexDocumentoResidual();
 
     /// <summary>El texto ya preparado, encerrado entre las marcas.</summary>
     public static string Delimitar(string textoPreparado) =>

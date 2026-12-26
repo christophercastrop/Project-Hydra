@@ -57,6 +57,9 @@ public class EventoWebhook : EntidadConTenant
     /// <summary>Es un evento de recuperación del hueco, no una notificación del webhook.</summary>
     public bool EsRecuperacionHueco => CubreDesdeUtc is not null;
 
+    /// <summary>Si el intento en curso falla, el evento se descarta (<see cref="RegistrarFallo"/>).</summary>
+    public bool EsUltimoIntento => Intentos >= MaximoIntentos - 1;
+
     private EventoWebhook()
     {
     }

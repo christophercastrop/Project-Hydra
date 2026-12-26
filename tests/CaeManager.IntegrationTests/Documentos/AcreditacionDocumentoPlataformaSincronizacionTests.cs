@@ -317,7 +317,7 @@ public class AcreditacionDocumentoPlataformaSincronizacionTests : IAsyncLifetime
             new ColaAnalisisDocumentoFalsa(), new CurrentUserServiceFalso(),
             new AcreditacionDocumentoPlataformaRepository(contexto), AltaAcreditacionesDePrueba.Con(contexto),
             new SerializacionAltasSinBloqueo(), new PublisherFalso(), contexto, new VerificadorArchivoAlmacenadoPermisivo(),
-            AltaAcreditacionesDePrueba.GestionAutomatica(contexto), new ActorAuditoriaFijoFalso());
+            AltaAcreditacionesDePrueba.GestionAutomatica(contexto), new ActorAuditoriaFijoFalso(), new RelevoDeteccionTrabajadoresFalso());
 
     private static CrearDocumentoCommandHandler ConstruirHandlerCrear(CaeManagerDbContext contexto) =>
         new(
@@ -352,6 +352,10 @@ public class AcreditacionDocumentoPlataformaSincronizacionTests : IAsyncLifetime
         public Task<IReadOnlyList<TrabajoAnalisisDocumento>> ObtenerEstancadosAsync(
             TimeSpan umbral, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<TrabajoAnalisisDocumento>>([]);
+
+        public Task<IReadOnlyList<TrabajoAnalisisDocumento>> ObtenerPorDocumentosAsync(
+            IReadOnlyCollection<Guid> documentoIds, TipoAnalisisDocumento tipo, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
 
         public Task<int> ContarActivosAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(0);

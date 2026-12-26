@@ -144,6 +144,18 @@
   <data name="Rev_SoloConsulta" xml:space="preserve">
     <value>Amb el rol Consulta pots veure la revisió, però no canviar-la.</value>
   </data>
+  <data name="FaltanArchivosDelCorreo" xml:space="preserve">
+    <value>Falten fitxers d&apos;aquest correu: no s&apos;han pogut desar aquí. Obre&apos;l a la bústia o demana que te&apos;ls tornin a enviar.</value>
+  </data>
+  <data name="CorreoSinCompletar" xml:space="preserve">
+    <value>Aquest correu no s&apos;ha acabat de processar: hi poden faltar participants i propostes. Revisa&apos;l tu abans de donar-lo per atès.</value>
+  </data>
+  <data name="CorreoSinCompletarCierre" xml:space="preserve">
+    <value>Comprovar un correu que no s&apos;ha acabat de processar</value>
+  </data>
+  <data name="FaltanArchivosCierre" xml:space="preserve">
+    <value>Comprovar els fitxers que falten d&apos;un correu</value>
+  </data>
   <data name="AdjuntoSinDescargaPorRol" xml:space="preserve">
     <value>El teu rol no permet descarregar-lo</value>
   </data>

@@ -116,6 +116,30 @@ public class SerieDocumentalPorTipoContratacionTests
         return filas.Single(f => f.TrabajadorId == trabajador.Id).Documentos.Any(d => d.TipoDocumentoId == _tipo.Id);
     }
 
+    [Fact]
+    public async Task La_ficha_y_el_acordeon_ensenan_la_fecha_del_Centro_y_la_ofrecen_para_reclamar()
+    {
+        _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(_tipo.Id, _centro.Id, periodicidadEspecialMeses: 6));
+        var documento = Documento.DeTrabajador(_cuentaAjena.Id, _tipo.Id, Hoy.AddYears(-1), VigenciaDocumento.VenceEl(Hoy.AddYears(1)));
+        _documentos.ListaDocumentos.Add(documento);
+
+        var ficha = await new ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler(
+                _asignaciones, _centros, _empresas, _tipos, _documentos, _configuracion, _trabajadores,
+                new AlcanceDatosServiceFalso(), new SituacionDocumentosSinDatos())
+            .Handle(new ObtenerDocumentacionPorCentroDeTrabajadorQuery(_cuentaAjena.Id), default);
+        var filas = await new ObtenerAsignacionesDocumentacionPorCentroQueryHandler(
+                _asignaciones, _trabajadores, _tipos, _documentos, _configuracion, _centros,
+                new AlcanceDatosServiceFalso(), new SituacionDocumentosSinDatos())
+            .Handle(new ObtenerAsignacionesDocumentacionPorCentroQuery(_centro.Id), default);
+
+        var enFicha = ficha.Single().Documentos.Single();
+        var enCentro = filas.Single(f => f.TrabajadorId == _cuentaAjena.Id).Documentos.Single();
+        enFicha.AdelantoReclamable.Should().Be(documento.FechaEmision.AddMonths(6));
+        enCentro.AdelantoReclamable.Should().Be(enFicha.AdelantoReclamable);
+        enFicha.FechaVencimiento.Should().Be(enFicha.AdelantoReclamable, "es la fecha de su estado en ese Centro");
+        enCentro.FechaVencimiento.Should().Be(enFicha.AdelantoReclamable);
+    }
+
     // ---- (1) Con serie Todos nada cambia ----
 
     [Fact]

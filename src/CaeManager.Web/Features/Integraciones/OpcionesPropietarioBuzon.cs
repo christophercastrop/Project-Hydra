@@ -26,6 +26,6 @@ public sealed record OpcionesPropietarioBuzon(IReadOnlyList<EmpresaParaElegir> E
         var gestores = await directorio.ObtenerVisiblesEnRolAsync(Roles.GestorCae, cancellationToken);
         return new OpcionesPropietarioBuzon(
             empresas.Select(e => new EmpresaParaElegir(e.Id, e.RazonSocial)).ToList(),
-            gestores.Select(u => new GestorParaElegir(u.Id, u.NombreCompleto)).ToList());
+            GestorParaElegir.Listar(gestores.Select(u => (u.Id, u.NombreCompleto, u.Email))));
     }
 }

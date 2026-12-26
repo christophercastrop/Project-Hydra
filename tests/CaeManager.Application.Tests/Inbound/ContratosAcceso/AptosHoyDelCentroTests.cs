@@ -12,6 +12,7 @@ using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -441,9 +442,9 @@ public class AptosHoyDelCentroTests
     }
 
     [Fact]
-    public async Task Un_Trabajador_en_dos_contratos_sale_una_vez_con_el_estado_menos_favorable()
+    public async Task Un_Trabajador_en_dos_contratos_sale_una_vez_y_basta_con_estar_en_regla_en_uno()
     {
-        // Decisión del 2026-11-17 (P3, punto 4): antes tomaba el más favorable.
+        // Decisión del 2026-12-26: sustituye a la del 2026-11-17 (P3, punto 4), que tomaba el menos favorable.
         var segundo = NuevoContrato(Guid.NewGuid());
         _contratos.ListaContratos.Add(segundo);
         var t = Guid.NewGuid();
@@ -453,14 +454,31 @@ public class AptosHoyDelCentroTests
 
         var fila = (await Consultar()).Should().ContainSingle().Subject;
 
-        fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
-        fila.ContratoAccesoId.Should().Be(_contrato.Id);
-        fila.EmpresaContratistaId.Should().Be(_contrato.EmpresaContratistaId);
+        fila.Estado.Should().Be(EstadoAptitudInbound.Apto);
+        fila.ContratoAccesoId.Should().Be(segundo.Id);
+        fila.EmpresaContratistaId.Should().Be(segundo.EmpresaContratistaId);
         fila.EmpresasContratistaIds.Should().BeEquivalentTo([_contrato.EmpresaContratistaId, segundo.EmpresaContratistaId]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Dos_contratos_a_medias_no_se_suman_aunque_entre_los_dos_esten_todos_los_requisitos(bool completarUno)
+    {
+        var segundo = NuevoContrato(Guid.NewGuid());
+        _contratos.ListaContratos.Add(segundo);
+        var t = Guid.NewGuid();
+        Dar(t, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(t, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto, contrato: segundo);
+        if (completarUno)
+            Dar(t, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1), contrato: segundo);
+
+        (await Consultar()).Should().ContainSingle().Which.Estado.Should()
+            .Be(completarUno ? EstadoAptitudInbound.Apto : EstadoAptitudInbound.NoApto);
+    }
+
     [Fact]
-    public async Task Un_Trabajador_en_dos_contratos_con_la_Empresa_de_uno_incumpliendo_D3_sale_una_sola_fila_NoApto_por_cualquiera_de_las_dos_Empresas()
+    public async Task Un_Trabajador_en_dos_contratos_con_la_Empresa_de_uno_incumpliendo_D3_sale_una_sola_fila_Apto_por_cualquiera_de_las_dos_Empresas()
     {
         // El contrato de la Empresa que incumple D3 (sin Seguro de responsabilidad civil) y el de otra Empresa al día.
         ConExigencias();
@@ -478,14 +496,13 @@ public class AptosHoyDelCentroTests
 
         var completa = (await Consultar()).Should().ContainSingle("una fila por Trabajador").Subject;
 
-        completa.Estado.Should().Be(EstadoAptitudInbound.NoApto);
-        completa.EmpresaContratistaId.Should().Be(_contrato.EmpresaContratistaId, "la fila cita la Empresa que da el estado");
-        completa.SujetoDelRequisito.Should().Be(SujetoDelRequisitoInbound.EmpresaContratista);
+        completa.Estado.Should().Be(EstadoAptitudInbound.Apto);
+        completa.EmpresaContratistaId.Should().Be(alDia.EmpresaContratistaId, "la fila cita la Empresa que da el estado");
         completa.EmpresasContratistaIds.Should().BeEquivalentTo([_contrato.EmpresaContratistaId, alDia.EmpresaContratistaId],
             "el filtro por Empresa lo encuentra por cualquiera de las dos");
 
         var restringida = (await Consultar(autorizacion: new AutorizacionSolo(CapacidadInbound.LeerInbound))).Should().ContainSingle().Subject;
-        restringida.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        restringida.Estado.Should().Be(EstadoAptitudInbound.Apto);
         (restringida.Requisito, restringida.SujetoDelRequisito, restringida.Causa, restringida.FechaVencimiento)
             .Should().Be(((string?)null, (SujetoDelRequisitoInbound?)null, (CausaNoAptitudInbound?)null, (DateOnly?)null),
                 "fuera del Gestor CAE no sale el motivo");
@@ -590,7 +607,7 @@ public class AptosHoyDelCentroTests
         fila.FechaVencimiento.Should().BeNull("ni siquiera la fecha del certificado");
     }
 
-    // Decisión del 2026-11-17 (P3, punto 2): un «No apto» vigente bloquea siempre; antes ganaba la mejor evidencia.
+    // Decisión del 2026-11-17 (P3, punto 2): un «No apto» vigente bloquea; desde la del 2026-12-26 solo lo levanta un apto posterior.
     [Fact]
     public async Task Un_apto_medico_antiguo_no_gana_a_un_No_apto_vigente_mas_reciente()
     {
@@ -607,16 +624,18 @@ public class AptosHoyDelCentroTests
     }
 
     [Fact]
-    public async Task Un_No_apto_vigente_bloquea_aunque_haya_un_apto_posterior_todavia_vigente()
+    public async Task Un_apto_posterior_todavia_vigente_levanta_el_No_apto_para_todos_los_que_miran()
     {
         var t = Guid.NewGuid();
         Dar(t, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
         Dar(t, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 6, 1), conclusion: ConclusionAptitud.NoApto);
         Dar(t, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto);
 
-        (await Consultar()).Should().ContainSingle().Which.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        (await Consultar()).Should().ContainSingle().Which.Estado.Should().Be(EstadoAptitudInbound.Apto);
         (await Consultar(autorizacion: new AutorizacionSolo(CapacidadInbound.LeerInbound))).Should().ContainSingle()
-            .Which.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+            .Which.Estado.Should().Be(EstadoAptitudInbound.Apto);
+        var enCartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro]);
+        (await Consultar(alcance: enCartera)).Should().ContainSingle().Which.Estado.Should().Be(EstadoAptitudInbound.Apto);
     }
 
     [Theory]
@@ -626,8 +645,8 @@ public class AptosHoyDelCentroTests
     {
         var t = Guid.NewGuid();
         Dar(t, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(t, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2025, 11, 17), conclusion: ConclusionAptitud.Apto);
         Dar(t, "Pilar Sanjuán Aznar", _aptitud, DateOnly.Parse(emisionDelNoApto), conclusion: ConclusionAptitud.NoApto);
-        Dar(t, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto);
 
         (await Consultar()).Should().ContainSingle().Which.Estado.Should().Be(esperado, porQue);
     }
@@ -806,20 +825,24 @@ public class AptosHoyDelCentroTests
     [Theory]
     [InlineData(false, "lo pone el documento y no trae fecha")]
     [InlineData(true, "sin vencimiento y el documento no trae fecha")]
-    public async Task Un_No_apto_sin_fecha_que_lo_caduque_se_da_por_vigente_y_bloquea_aunque_haya_un_apto_posterior(bool sinVencimiento, string porQue)
+    public async Task Un_No_apto_sin_fecha_que_lo_caduque_se_da_por_vigente_hasta_un_apto_posterior(bool sinVencimiento, string porQue)
     {
         var plantilla = PlantillaRequisitos.ParaCentro(Guid.NewGuid());
         var otro = ContratoNuevoEnOtroCentro(plantilla);
         Requisito(plantilla, _aptitud, sinVencimiento ? ModoVigenciaRequisito.SinVencimiento : ModoVigenciaRequisito.LaPoneElDocumento, null);
         var t = Guid.NewGuid();
-        Dar(t, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 6, 1), conclusion: ConclusionAptitud.NoApto, contrato: otro);
-        Dar(t, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), sinVencimiento ? null : new DateOnly(2027, 9, 1),
+        Dar(t, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2024, 6, 1), conclusion: ConclusionAptitud.NoApto, contrato: otro);
+        Dar(t, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2024, 6, 1), sinVencimiento ? null : new DateOnly(2027, 9, 1),
             conclusion: ConclusionAptitud.Apto, contrato: otro);
 
         var fila = (await Consultar(centro: plantilla.CentroId!.Value)).Should().ContainSingle().Subject;
 
         fila.Estado.Should().Be(EstadoAptitudInbound.NoApto, porQue);
         fila.Causa.Should().Be(CausaNoAptitudInbound.NoAcreditado);
+
+        Dar(t, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), sinVencimiento ? null : new DateOnly(2027, 9, 1),
+            conclusion: ConclusionAptitud.Apto, contrato: otro);
+        (await Consultar(centro: plantilla.CentroId!.Value)).Should().ContainSingle().Which.Estado.Should().Be(EstadoAptitudInbound.Apto);
     }
 
     // ---------------------------------------------------------------- Varios contratos: desempate y Empresas (P3, revisión, punto 4)
@@ -856,38 +879,39 @@ public class AptosHoyDelCentroTests
     // ---------------------------------------------------------------- Proyección restringida (P3, revisión, punto 5)
 
     [Fact]
-    public async Task La_proyeccion_restringida_cita_el_contrato_y_la_Empresa_del_contrato_mas_reciente_no_los_del_menos_favorable()
+    public async Task La_proyeccion_restringida_cita_el_contrato_y_la_Empresa_del_contrato_mas_reciente_no_los_del_que_da_el_estado()
     {
         var reciente = ContratoDesde(new DateOnly(2026, 6, 1));
         var t = Guid.NewGuid();
-        Dar(t, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1)); // el antiguo (_contrato): falta la aptitud, NoApto
-        Dar(t, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1), contrato: reciente);
-        Dar(t, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto, contrato: reciente);
+        Dar(t, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1), contrato: reciente); // falta la aptitud, NoApto
+        Dar(t, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(t, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto);
 
         var completa = (await Consultar()).Should().ContainSingle().Subject;
         var restringida = (await Consultar(autorizacion: new AutorizacionSolo(CapacidadInbound.LeerInbound))).Should().ContainSingle().Subject;
 
         completa.ContratoAccesoId.Should().Be(_contrato.Id, "quien valida ve el contrato que da el estado");
-        restringida.Estado.Should().Be(EstadoAptitudInbound.NoApto);
-        restringida.ContratoAccesoId.Should().Be(reciente.Id, "citar el menos favorable delataría dónde está el motivo");
+        restringida.Estado.Should().Be(EstadoAptitudInbound.Apto);
+        restringida.ContratoAccesoId.Should().Be(reciente.Id, "citar el que da el estado delataría en cuál falta algo");
         var impresion = (await Consultar(diaImpresion: DiaDeNegocio.De(Ahora.UtcDateTime))).Should().ContainSingle().Subject;
-        impresion.Should().BeEquivalentTo(restringida, "la copia del Gestor CAE tampoco debe identificar el contrato que causó el bloqueo");
+        impresion.Should().BeEquivalentTo(restringida, "la copia del Gestor CAE tampoco debe identificar el contrato que da el estado");
         (await Consultar(diaImpresion: new DateOnly(2000, 1, 1))).Should().BeEmpty("el día de la copia precede al contrato");
         restringida.EmpresaContratistaId.Should().Be(reciente.EmpresaContratistaId);
         restringida.EmpresasContratistaIds.Should().BeEquivalentTo([_contrato.EmpresaContratistaId, reciente.EmpresaContratistaId]);
     }
 
     [Fact]
-    public async Task En_la_proyeccion_restringida_el_orden_no_depende_del_contrato_menos_favorable()
+    public async Task En_la_proyeccion_restringida_el_orden_no_depende_del_contrato_que_da_el_estado()
     {
         // Dos Trabajadores en el mismo estado restringido: el orden es por nombre, sea cual sea el contrato que da el estado.
         var reciente = ContratoDesde(new DateOnly(2026, 6, 1));
         var a = Guid.NewGuid();
         var b = Guid.NewGuid();
-        Dar(a, "Zacarías Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1)); // NoApto por el antiguo
         Dar(a, "Zacarías Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1), contrato: reciente);
-        Dar(a, "Zacarías Bescós Lacasa", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto, contrato: reciente);
-        Dar(b, "Ana Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1), contrato: reciente); // NoApto por el reciente
+        Dar(a, "Zacarías Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1));
+        Dar(a, "Zacarías Bescós Lacasa", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto); // Apto por el antiguo
+        Dar(b, "Ana Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1), contrato: reciente); // Apto por el reciente
+        Dar(b, "Ana Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto, contrato: reciente);
 
         var filas = await Consultar(autorizacion: new AutorizacionSolo(CapacidadInbound.LeerInbound));
 
@@ -898,24 +922,24 @@ public class AptosHoyDelCentroTests
     [Fact]
     public async Task En_la_proyeccion_restringida_el_nombre_y_el_DNI_parcial_son_los_del_contrato_mas_reciente()
     {
-        // El reciente (A) es Apto y trae el DNI; el antiguo (_contrato, B) está en tolerancia y trae el NIE: el estado menos
-        // favorable es el de B, pero la fila restringida cita A y muestra la identidad de A, no la de B.
+        // El reciente (A) está en tolerancia y trae el DNI; el antiguo (_contrato, B) es Apto y trae el NIE: el estado lo da B,
+        // pero la fila restringida cita A y muestra la identidad de A, no la de B.
         var a = ContratoDesde(new DateOnly(2026, 6, 1));
         var t = Guid.NewGuid();
-        Dar(t, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1), contrato: a, documento: "12345678Z");
+        Dar(t, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2025, 11, 16), contrato: a, documento: "12345678Z"); // venció ayer: en tolerancia
         Dar(t, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto, contrato: a, documento: "12345678Z");
-        Dar(t, "P. Sanjuán Aznar (antiguo)", _formacion, new DateOnly(2025, 11, 16), documento: "X1234567L"); // venció ayer: en tolerancia
+        Dar(t, "P. Sanjuán Aznar (antiguo)", _formacion, new DateOnly(2026, 6, 1), documento: "X1234567L");
         Dar(t, "P. Sanjuán Aznar (antiguo)", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto, documento: "X1234567L");
 
         var completa = (await Consultar()).Should().ContainSingle().Subject;
         var restringida = (await Consultar(autorizacion: new AutorizacionSolo(CapacidadInbound.LeerInbound))).Should().ContainSingle().Subject;
 
-        completa.Estado.Should().Be(EstadoAptitudInbound.EnTolerancia);
+        completa.Estado.Should().Be(EstadoAptitudInbound.Apto);
         completa.ContratoAccesoId.Should().Be(_contrato.Id, "quien valida ve el contrato que da el estado");
         restringida.Estado.Should().Be(EstadoAptitudInbound.Apto);
         restringida.ContratoAccesoId.Should().Be(a.Id);
         restringida.Nombre.Should().Be("Pilar Sanjuán Aznar");
-        restringida.DocumentoIdentidad.Should().Be("****678Z", "la identidad no sale del contrato menos favorable");
+        restringida.DocumentoIdentidad.Should().Be("****678Z", "la identidad no sale del contrato que da el estado");
     }
 
     [Fact]
@@ -941,11 +965,11 @@ public class AptosHoyDelCentroTests
     }
 
     [Fact]
-    public async Task Un_apto_anterior_a_un_No_apto_de_otro_contrato_que_cuenta_no_revive_y_la_fila_cita_el_contrato_del_No_apto()
+    public async Task Un_apto_anterior_a_un_No_apto_ya_caducado_de_otro_contrato_no_revive_en_el_suyo_pero_basta_con_el_otro()
     {
         // Fija 12, hoy 2026-11-17. A (reciente, Empresa X): formación al día y un apto del 2026-03-01. B (_contrato, antiguo,
-        // Empresa Y): formación al día, un «No apto» del 2026-09-01 que caduca el 2026-10-01 y un apto del 2026-10-15. B, por
-        // sí solo, es Apto; A acredita con un apto anterior al «No apto» de B, que no revive: el Trabajador es NoApto.
+        // Empresa Y): formación al día, un «No apto» del 2026-09-01 que caduca el 2026-10-01 y un apto del 2026-10-15. El apto
+        // de A es anterior al «No apto» de B y no revive, pero B tiene uno posterior y está en regla por sí solo.
         var a = ContratoDesde(new DateOnly(2026, 6, 1));
         var t = Guid.NewGuid();
         Dar(t, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1), contrato: a);
@@ -957,15 +981,16 @@ public class AptosHoyDelCentroTests
         var completa = (await Consultar()).Should().ContainSingle().Subject;
         var restringida = (await Consultar(autorizacion: new AutorizacionSolo(CapacidadInbound.LeerInbound))).Should().ContainSingle().Subject;
 
-        completa.Estado.Should().Be(EstadoAptitudInbound.NoApto, "el apto de A es anterior al «No apto» de B, aunque este ya caducó");
-        completa.Requisito.Should().Be(_aptitud.Nombre);
-        completa.Causa.Should().Be(CausaNoAptitudInbound.NoAcreditado);
-        completa.ContratoAccesoId.Should().Be(_contrato.Id, "B tiene el «No apto» que provoca el corte");
+        completa.Estado.Should().Be(EstadoAptitudInbound.Apto, "el «No apto» ya caducó y B tiene un apto posterior");
+        completa.ContratoAccesoId.Should().Be(_contrato.Id);
         completa.EmpresaContratistaId.Should().Be(_contrato.EmpresaContratistaId);
         completa.EmpresasContratistaIds.Should().BeEquivalentTo([a.EmpresaContratistaId, _contrato.EmpresaContratistaId]);
-        restringida.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        restringida.Estado.Should().Be(EstadoAptitudInbound.Apto);
         restringida.ContratoAccesoId.Should().Be(a.Id, "la proyección restringida cita siempre el contrato más reciente");
         restringida.EmpresaContratistaId.Should().Be(a.EmpresaContratistaId);
+
+        _evidencias.Remove(_evidencias.Last());
+        (await Consultar()).Should().ContainSingle().Which.Estado.Should().Be(EstadoAptitudInbound.NoApto, "sin el apto posterior no acredita ninguno");
     }
 
     [Fact]
@@ -1164,6 +1189,7 @@ public class AptosHoyDelCentroTests
         public IQueryable<RegistroAcceso> RegistrosAcceso => new TestAsyncQueryable<RegistroAcceso>(new[] { entrada }.AsQueryable());
         public IQueryable<Guid> EntradasConCredencialEmitida(Guid centroId) =>
             RegistrosAcceso.Where(r => r.CentroId == centroId).Select(r => r.Id);
+        public IQueryable<DocumentoDeCredencial> DocumentosDeCredencial(IReadOnlyCollection<Guid> credencialIds) => throw new NotSupportedException();
     }
 
     [Theory]
@@ -1259,6 +1285,166 @@ public class AptosHoyDelCentroTests
         _contratos.DocumentosActuales[(_tenantContratista, persona)] = "87654321X";
         (await Consultar()).Single().Causa.Should().Be(CausaNoAptitudInbound.RequiereReemision);
         (await Contar()).Should().Be(0);
+    }
+
+    // Decisión del 2026-12-26: basta con estar en regla en uno de los contratos del Centro; el otro, sin documentos, no bloquea.
+    [Theory]
+    [InlineData("vigente")]
+    [InlineData("vigente y más antiguo")]
+    [InlineData("suspendido")]
+    [InlineData("finalizado")]
+    [InlineData("cancelado")]
+    [InlineData("no_empezado")]
+    [InlineData("participación retirada")]
+    [InlineData("asignación pendiente")]
+    [InlineData("asignación rechazada")]
+    [InlineData("asignación retirada")]
+    [InlineData("sin asignación")]
+    public async Task La_lista_la_copia_impresa_el_recuento_y_la_conciliacion_dan_por_bueno_un_contrato_en_regla(string segundo)
+    {
+        var persona = Guid.NewGuid();
+        Dar(persona, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1));
+        Dar(persona, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto);
+        var otro = segundo is "suspendido" or "finalizado" or "cancelado" or "no_empezado" ? ContratoQueNoCuenta(segundo)
+            : ContratoDesde(segundo == "vigente y más antiguo" ? new DateOnly(2025, 6, 1) : new DateOnly(2026, 6, 1));
+        if (segundo == "participación retirada")
+        {
+            otro.AnadirParticipacion(Guid.NewGuid(), new DateOnly(2026, 6, 1));
+            otro.RetirarParticipacion(otro.EmpresaContratistaId, new DateOnly(2026, 11, 10), _usuario, Ahora.UtcDateTime);
+        }
+        if (segundo != "sin asignación")
+        {
+            var asignacion = _contratos.SembrarAsignacion(otro, _tenantContratista, persona, segundo switch
+            {
+                "asignación pendiente" => EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar,
+                "asignación rechazada" => EstadoAsignacionTrabajadorContrato.Rechazada,
+                _ => EstadoAsignacionTrabajadorContrato.Confirmada
+            });
+            if (segundo == "asignación retirada")
+                asignacion.Retirar(_usuario, Ahora.UtcDateTime);
+        }
+
+        var fila = (await Consultar()).Should().ContainSingle().Subject;
+        (fila.Estado, fila.ContratoAccesoId, fila.Nombre).Should().Be((EstadoAptitudInbound.Apto, _contrato.Id, "Pilar Sanjuán"));
+        await ComprobarTodas(persona, EstadoAptitudInbound.Apto, null);
+    }
+
+    // Los papeles al revés: el contrato que cuenta está a medias y el completo no cuenta.
+    [Theory]
+    [InlineData("suspendido")]
+    [InlineData("finalizado")]
+    [InlineData("cancelado")]
+    [InlineData("no_empezado")]
+    [InlineData("asignación pendiente")]
+    [InlineData("asignación rechazada")]
+    [InlineData("asignación retirada")]
+    [InlineData("sin asignación")]
+    [InlineData("control")]
+    public async Task Un_contrato_completo_que_no_cuenta_no_acredita_al_que_esta_a_medias(string completo)
+    {
+        var persona = Guid.NewGuid();
+        Dar(persona, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1));
+        var otro = completo is "suspendido" or "finalizado" or "cancelado" or "no_empezado"
+            ? ContratoQueNoCuenta(completo) : ContratoDesde(new DateOnly(2026, 6, 1));
+        Dar(persona, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1), contrato: otro);
+        Dar(persona, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto, contrato: otro);
+        if (completo.Contains("asignación"))
+        {
+            _contratos.AsignacionesIndividuales.RemoveAll(a => a.ContratoAccesoId == otro.Id);
+            if (completo != "sin asignación")
+            {
+                var asignacion = _contratos.SembrarAsignacion(otro, _tenantContratista, persona, completo switch
+                {
+                    "asignación pendiente" => EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar,
+                    "asignación rechazada" => EstadoAsignacionTrabajadorContrato.Rechazada,
+                    _ => EstadoAsignacionTrabajadorContrato.Confirmada
+                });
+                if (completo == "asignación retirada")
+                    asignacion.Retirar(_usuario, Ahora.UtcDateTime);
+            }
+        }
+
+        await ComprobarTodas(persona, completo == "control" ? EstadoAptitudInbound.Apto : EstadoAptitudInbound.NoApto,
+            completo == "control" ? null : EstadoVinculoEntrada.Vigente);
+    }
+
+    // El mismo día, el contrato que daba el acceso deja de darlo y otro toma el relevo cuando está completo por sí solo.
+    [Theory]
+    [InlineData("suspendido", EstadoVinculoEntrada.ContratoSuspendido)]
+    [InlineData("finalizado", EstadoVinculoEntrada.ContratoFinalizado)]
+    [InlineData("participación retirada", EstadoVinculoEntrada.ParticipacionNoAcreditada)]
+    [InlineData("requisito caducado", null)]
+    public async Task Si_el_contrato_en_regla_deja_de_darlo_solo_acredita_otro_completo_por_si_solo(string cambio, EstadoVinculoEntrada? incidencia)
+    {
+        var persona = Guid.NewGuid();
+        var formacion = Dar(persona, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1));
+        Dar(persona, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto);
+        var otro = ContratoDesde(new DateOnly(2026, 2, 1));
+        Dar(persona, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto, contrato: otro);
+        (await Consultar()).Should().ContainSingle().Which.ContratoAccesoId.Should().Be(_contrato.Id, "control: entra por el completo");
+        var participacion = _contrato.ParticipacionVigenteDe(_tenantContratista, new DateOnly(2026, 11, 17))!;
+
+        switch (cambio)
+        {
+            case "suspendido": _contrato.Suspender(); break;
+            case "finalizado": _contrato.Finalizar(new DateOnly(2026, 11, 16)); break;
+            case "participación retirada":
+                _contrato.AnadirParticipacion(Guid.NewGuid(), new DateOnly(2026, 6, 1));
+                _contrato.RetirarParticipacion(_contrato.EmpresaContratistaId, new DateOnly(2026, 11, 17), _usuario, Ahora.UtcDateTime);
+                break;
+            default:
+                _evidencias.Remove(formacion);
+                Dar(persona, "Pilar Sanjuán", _formacion, new DateOnly(2025, 6, 1));
+                break;
+        }
+
+        await ComprobarTodas(persona, EstadoAptitudInbound.NoApto, incidencia ?? EstadoVinculoEntrada.Vigente, participacion);
+        Dar(persona, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1), contrato: otro);
+        (await Consultar()).Should().ContainSingle().Which.ContratoAccesoId.Should().Be(otro.Id);
+        await ComprobarTodas(persona, EstadoAptitudInbound.Apto, incidencia, participacion);
+    }
+
+    /// <summary>La lista, la copia, el recuento y la conciliación de quien entró por <c>_contrato</c> dicen lo mismo.</summary>
+    private async Task ComprobarTodas(Guid persona, EstadoAptitudInbound estado, EstadoVinculoEntrada? incidencia,
+        ParticipacionContratoAcceso? deLaEntrada = null)
+    {
+        (await Consultar()).Should().ContainSingle().Which.Estado.Should().Be(estado);
+        (await Consultar(diaImpresion: DiaDeNegocio.De(Ahora.UtcDateTime))).Should().ContainSingle().Which.Estado.Should().Be(estado);
+
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        (await new ContarAutorizacionesHoyQueryHandler(_contratos, new EvidenciasQueryContextFalso(_evidencias),
+            new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite(),
+            new MediatorFalso { Respuesta = true }, new TenantDelRecuento(), new CurrentUserServiceFalso(_usuario),
+            new InvalidadorAlcanceInerte()).Handle(new(), default)).Should().Be(estado == EstadoAptitudInbound.Apto ? 1 : 0);
+
+        var participacion = deLaEntrada ?? _contrato.ParticipacionVigenteDe(_tenantContratista, DiaDeNegocio.Hoy())!;
+        var entrada = RegistroAcceso.Registrar(TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb,
+            new(_centro, _contrato.Id, participacion.EmpresaContratistaId, participacion.Id),
+            new(Guid.NewGuid(), _tenantContratista, persona, "Pilar Sanjuán"), VeredictoRegistroAcceso.Autorizado,
+            Ahora.UtcDateTime, Ahora.UtcDateTime, _usuario, null, Guid.NewGuid());
+        var conciliacion = await new ObtenerConciliacionAccesoQueryHandler(new BitacoraConciliacion(entrada), _contratos,
+            new EvidenciasQueryContextFalso(_evidencias), new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos,
+            new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite(), new MediatorFalso { Respuesta = true },
+            new InvalidadorAlcanceInerte(), new TenantDelRecuento(), new CurrentUserServiceFalso(_usuario)).Handle(new(_centro), default);
+        conciliacion!.Incidencias.Select(i => (EstadoVinculoEntrada?)i.VinculoActual).Should().Equal(incidencia is null ? [] : [incidencia]);
+    }
+
+    [Fact]
+    public async Task Un_contrato_asignado_de_un_Cliente_empresarial_fuera_de_la_cartera_no_se_lee_ni_suma_su_Empresa()
+    {
+        var persona = Guid.NewGuid();
+        Dar(persona, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1));
+        Dar(persona, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 9, 1), conclusion: ConclusionAptitud.Apto);
+        var ajeno = NuevoContratoDeOtroCliente();
+        _contratos.ListaContratos.Add(ajeno);
+        _contratos.SembrarAsignacion(ajeno, _tenantContratista, persona);
+        (await Consultar()).Should().ContainSingle().Which.EmpresasContratistaIds.Should().HaveCount(2, "control: con todo a la vista cuenta");
+
+        var fila = (await Consultar(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [_centro],
+            clienteIdsVisibles: [_cliente]))).Should().ContainSingle().Subject;
+
+        fila.Estado.Should().Be(EstadoAptitudInbound.Apto, "la autorización de lectura no cambia");
+        fila.EmpresasContratistaIds.Should().Equal(_contrato.EmpresaContratistaId);
     }
 
     private ContratoAcceso NuevoContrato(Guid empresa)

@@ -10,4 +10,7 @@ public interface ITareaAsistenteRepository
     /// no debe depender de que la política exista para ser correcta.
     /// </summary>
     Task<TareaAsistente?> ObtenerDePersonaAsync(Guid tareaId, Guid actorRealUsuarioId, CancellationToken cancellationToken = default);
+
+    /// <summary>Para modificar la tarea de la persona, relee también los turnos y pasos ya rastreados.</summary>
+    Task<TareaAsistente?> ObtenerActualDePersonaAsync(Guid tareaId, Guid actorRealUsuarioId, CancellationToken cancellationToken = default);
 }

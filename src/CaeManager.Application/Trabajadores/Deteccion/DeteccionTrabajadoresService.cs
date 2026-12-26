@@ -76,37 +76,14 @@ public class DeteccionTrabajadoresService(
         if (documento is null || documento.EmpresaId is null || string.IsNullOrWhiteSpace(documento.ArchivoUrl))
             return "El Documento ya no está en uso, no es de una Empresa o no tiene archivo: no hay nada que leer.";
 
-        var tipoDocumento = await tiposDocumentoContext.TiposDocumento
-            .FirstOrDefaultAsync(t => t.Id == documento.TipoDocumentoId, cancellationToken);
-
-        if (tipoDocumento is null || !tipoDocumento.LecturaIaActiva || !tipoDocumento.DeteccionTrabajadoresActiva)
-            return "El Tipo de Documento no existe o no tiene activa la lectura con IA o la detección de Trabajadores con IA.";
-
         var empresaId = documento.EmpresaId.Value;
+        var clientesVinculados = await empresasContext.ClientesVinculadosAsync(empresaId, cancellationToken);
+        if (await CondicionesDeteccionTrabajadores.MotivoParaNoLeerAsync(
+                documento, clientesVinculados, tiposDocumentoContext, trabajadoresContext, cancellationToken) is { } motivo)
+            return motivo;
 
-        // F4.2c — la arista sustituye a la tabla puente. El JOIN discriminador
-        // (EsCritico != null) hace explícito que aquí solo cuentan Clientes
-        // reales: RelacionEmpresarial.ClienteId contiene una Empresa propia en
-        // la shape Subcontrata→Empresa, y la configuración de lectura IA por
-        // cliente no aplica a esas.
-        var clientesVinculados = await (
-            from r in empresasContext.RelacionesEmpresariales
-            where r.ProveedoraId == empresaId && r.VigenciaHasta == null
-            join c in empresasContext.Empresas.Where(e => e.EsCritico != null)
-                on r.ClienteId equals c.Id
-            select r.ClienteId)
-            .ToListAsync(cancellationToken);
-
-        if (clientesVinculados.Count > 0 && await TodosLosClientesLoTienenDesactivadoAsync(clientesVinculados, tipoDocumento.Id, cancellationToken))
-            return "Todos los Clientes empresariales vinculados tienen desactivada la lectura con IA de este Tipo de Documento.";
-
-        var yaHayDeteccionPendiente = await trabajadoresContext.DeteccionesTrabajador
-            .AnyAsync(d => d.DocumentoId == documentoId && !d.Resuelta, cancellationToken);
-
-        // Como en VerificacionIaDocumentoService: puede ser la que dejó este
-        // mismo trabajo antes de una caída, y no hay con qué distinguirla.
-        if (yaHayDeteccionPendiente)
-            return "El Documento ya tenía una detección de personal por resolver: no se leyó de nuevo.";
+        var tipoDocumento = await tiposDocumentoContext.TiposDocumento
+            .FirstAsync(t => t.Id == documento.TipoDocumentoId, cancellationToken);
 
         // La copia que lee la IA sigue reservada en el presupuesto de memoria hasta que acaba la extracción
         // (OWASP API4:2023, ASVS 4.0.3 V12.1.1): el flujo del almacenamiento solo retiene la suya mientras está abierto.
@@ -172,6 +149,11 @@ public class DeteccionTrabajadoresService(
             .Where(t => t.EmpresaId == empresaId && !t.EstaEliminado)
             .ToListAsync(cancellationToken);
 
+        var sigueOperativo = await documentosContext.Documentos.Operativos()
+            .AnyAsync(d => d.Id == documentoId && d.EmpresaId == empresaId, cancellationToken);
+        if (!sigueOperativo)
+            return "El documento dejó de estar en uso durante la lectura.";
+
         // Guarda contra la baja masiva. Antes, una extracción vacía —el
         // desenlace más común de un OCR que falla sobre un escaneado malo, y
         // también el que produciría un PDF preparado para que el modelo no
@@ -212,26 +194,27 @@ public class DeteccionTrabajadoresService(
         if (nuevos.Count == 0 && ausentes.Count == 0)
             return null;
 
-        foreach (var nuevo in nuevos)
-            deteccionRepositorio.Agregar(DeteccionTrabajador.Nuevo(documentoId, empresaId, nuevo.Nombre, nuevo.Apellidos, nuevo.Dni));
+        // El procesador guarda las propuestas y los avisos al cerrar el intento.
+        // Si hay que reintentarlo, conserva el trabajo tal como estaba al empezar el lote.
+        var restauracion = unitOfWork as IRestauracionCambiosDeComando
+            ?? throw new InvalidOperationException("La unidad de trabajo debe permitir restaurar las detecciones.");
+        using var lote = restauracion.CapturarRestauracion();
+        try
+        {
+            foreach (var nuevo in nuevos)
+                deteccionRepositorio.Agregar(DeteccionTrabajador.Nuevo(documentoId, empresaId, nuevo.Nombre, nuevo.Apellidos, nuevo.Dni));
 
-        foreach (var ausente in ausentes)
-            deteccionRepositorio.Agregar(DeteccionTrabajador.Ausente(documentoId, empresaId, ausente.Id, ausente.Nombre, ausente.Apellidos, ausente.Dni ?? string.Empty));
+            foreach (var ausente in ausentes)
+                deteccionRepositorio.Agregar(DeteccionTrabajador.Ausente(documentoId, empresaId, ausente.Id, ausente.Nombre, ausente.Apellidos, ausente.Dni ?? string.Empty));
 
-        await NotificarGestoresAsync(empresaId, tipoDocumento, clientesVinculados, nuevos.Count, ausentes.Count, cancellationToken);
-
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return null;
-    }
-
-    private async Task<bool> TodosLosClientesLoTienenDesactivadoAsync(
-        IReadOnlyList<Guid> clientesVinculados, Guid tipoDocumentoId, CancellationToken cancellationToken)
-    {
-        var overrides = await tiposDocumentoContext.ConfiguracionesIaDocumentoCliente
-            .Where(c => c.TipoDocumentoId == tipoDocumentoId && clientesVinculados.Contains(c.ClienteId))
-            .ToListAsync(cancellationToken);
-
-        return clientesVinculados.All(clienteId => overrides.Any(o => o.ClienteId == clienteId && !o.Activa));
+            await NotificarGestoresAsync(empresaId, tipoDocumento, clientesVinculados, nuevos.Count, ausentes.Count, cancellationToken);
+            return null;
+        }
+        catch
+        {
+            lote.Restaurar();
+            throw;
+        }
     }
 
     private async Task NotificarGestoresAsync(
@@ -240,11 +223,7 @@ public class DeteccionTrabajadoresService(
     {
         var empresa = await empresasContext.Empresas.FirstOrDefaultAsync(e => e.Id == empresaId, cancellationToken);
 
-        var gestoresANotificar = await empresasContext.Empresas
-            .Where(c => clientesVinculados.Contains(c.Id) && c.EjecutivoUsuarioId != null)
-            .Select(c => c.EjecutivoUsuarioId!.Value)
-            .Distinct()
-            .ToListAsync(cancellationToken);
+        var gestoresANotificar = await empresasContext.GestoresDeReferenciaAsync(clientesVinculados, cancellationToken);
 
         var partes = new List<string>();
         if (nuevos > 0) partes.Add($"{nuevos} nuevo(s)");

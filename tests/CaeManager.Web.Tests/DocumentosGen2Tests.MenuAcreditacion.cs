@@ -136,6 +136,9 @@ public partial class DocumentosGen2Tests
     /// Una fila de Nalanda por cada tupla, cada una con su propietario, su estado y la dirección de su canal. La cabecera del grupo
     /// va SIN dirección (con canales de direcciones distintas no hay un portal único): lo que abre cada fila sale de la fila.
     /// </summary>
+    /// <summary>Una versión por acreditación, distinta de su id: lo que la pantalla tiene que devolver al anotar.</summary>
+    private static Guid VersionDeFixture(Guid acreditacionId) => new(acreditacionId.ToByteArray().Reverse().ToArray());
+
     private static MediadorControlado EnNalanda(params (string Propietario, EstadoAcreditacion Estado, string? Url, Guid Id)[] filas)
     {
         var documentos = filas.Select(f => EnPlataforma(
@@ -303,7 +306,7 @@ public partial class DocumentosGen2Tests
         await cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Marcar rechazado").ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => enviados.Should().ContainSingle());
-        enviados.Single().Should().Be(new MarcarAcreditacionRechazadaCommand(pendiente, causa, "Firma del representante ilegible"));
+        enviados.Single().Should().Be(new MarcarAcreditacionRechazadaCommand(pendiente, causa, "Firma del representante ilegible", VersionDeFixture(pendiente)));
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<ObtenerDocumentosQuery>().Count().Should().BeGreaterThan(consultasAntes));
         cut.FindAll("[role=dialog]").Should().BeEmpty("el diálogo se cierra al guardar");
     }

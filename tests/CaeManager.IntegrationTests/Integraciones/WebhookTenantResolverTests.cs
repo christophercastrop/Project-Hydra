@@ -1,12 +1,26 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using CaeManager.Application.Common;
+using CaeManager.Application.Integraciones;
 using CaeManager.Domain.Integraciones;
+using CaeManager.Infrastructure.Coordinacion;
 using CaeManager.Infrastructure.Integraciones;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Infrastructure.Persistence.Repositories;
+using CaeManager.Web.Api.Integraciones;
 using FluentAssertions;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using Xunit;
 
@@ -254,6 +268,72 @@ public class WebhookTenantResolverTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task El_webhook_HTTP_de_WhatsApp_entrega_a_cada_Tenant_propietario_solo_los_cambios_de_su_linea()
+    {
+        var secreto = Guid.NewGuid().ToString("N");
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddScoped(_ => CrearContextoRuntime());
+        builder.Services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<CaeManagerDbContext>());
+        builder.Services.AddScoped<IWebhookWhatsAppTenantResolver, WebhookWhatsAppTenantResolver>();
+        builder.Services.AddScoped<IEventoWebhookRepository, EventoWebhookRepository>();
+        builder.Services.AddSingleton<ISenalIngestaWhatsApp, SenalIngestaWhatsApp>();
+        builder.Services.Configure<WhatsAppCloudApiOptions>(o => o.AppSecret = secreto);
+        builder.Services.AddHttpClient<IWhatsAppCloudApiClient, WhatsAppCloudApiClient>();
+        await using var app = builder.Build();
+        app.MapWebhookWhatsAppEndpoints();
+
+        static object Cambio(string linea, string mensaje) => new
+        {
+            field = "messages",
+            value = new { metadata = new { phone_number_id = linea }, messages = new[] { new { id = mensaje } } }
+        };
+        static string Sobre(params object[] cambios) =>
+            JsonSerializer.Serialize(new { entry = new[] { new { changes = cambios } } });
+
+        var uno = Cambio("phone-uno", "mensaje-uno");
+        var dos = Cambio("phone-dos", "mensaje-dos");
+        var otroDeUno = Cambio("phone-uno", "segundo-de-uno");
+        var cuerpo = Sobre(uno, Cambio("sin-linea", "sin-destino"), dos, otroDeUno);
+        var firma = HMACSHA256.HashData(Encoding.UTF8.GetBytes(secreto), Encoding.UTF8.GetBytes(cuerpo));
+        await app.StartAsync();
+        try
+        {
+            var direccion = app.Services.GetRequiredService<IServer>()
+                .Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+            using var http = new HttpClient { BaseAddress = new Uri(direccion) };
+            http.DefaultRequestHeaders.Add("X-Hub-Signature-256", "sha256=" + Convert.ToHexString(firma));
+            using var contenido = new StringContent(cuerpo, Encoding.UTF8, "application/json");
+            using var respuesta = await http.PostAsync("/api/integraciones/webhooks/whatsapp/", contenido);
+            respuesta.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+
+        await ComprobarEventoAsync(_tenantPropietario, _conexionWhatsAppId, Sobre(uno, otroDeUno));
+        await ComprobarEventoAsync(_otroTenant, _otraConexionWhatsAppId, Sobre(dos));
+
+        // El inventario completo incluye también cualquier evento sin una de las dos líneas registradas.
+        await using var inventario = CrearContexto(_tenantPropietario);
+        (await inventario.EventosWebhook.IgnoreQueryFilters().CountAsync()).Should().Be(2);
+
+        async Task ComprobarEventoAsync(Guid tenant, Guid conexion, string esperado)
+        {
+            using var ambito = AmbitoTenantExplicito.Establecer(tenant);
+            await using var db = CrearContextoRuntime();
+            var evento = await db.EventosWebhook.AsNoTracking().SingleAsync();
+            evento.TenantId.Should().Be(tenant);
+            evento.ConexionIntegracionId.Should().Be(conexion);
+            using var recibido = JsonDocument.Parse(evento.PayloadCrudo);
+            using var fragmento = JsonDocument.Parse(esperado);
+            JsonElement.DeepEquals(recibido.RootElement, fragmento.RootElement).Should().BeTrue();
+        }
+    }
+
     private static async Task<Guid> SembrarLineaAsync(CaeManagerDbContext contexto, string phoneNumberId)
     {
         var conexion = new ConexionIntegracion($"{phoneNumberId}@ejemplo.test", "Línea WhatsApp");
@@ -268,8 +348,10 @@ public class WebhookTenantResolverTests : IAsyncLifetime
         var tenant = new TenantPorAmbito();
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion), n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
-            .AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),
-                new CurrentUserServiceFalso(), BaseDatosPostgresDePruebas.FirmanteContextoRls))
+            .AddInterceptors(
+                new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),
+                    new CurrentUserServiceFalso(), BaseDatosPostgresDePruebas.FirmanteContextoRls),
+                new TenantSelladoInterceptor(tenant), new ConcurrenciaOptimistaInterceptor())
             .Options;
         return new CaeManagerDbContext(opciones, _dataProtectionProvider, tenant);
     }

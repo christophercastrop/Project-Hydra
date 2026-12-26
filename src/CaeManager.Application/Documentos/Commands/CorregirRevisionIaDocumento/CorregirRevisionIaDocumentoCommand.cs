@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos.Commands.AplicarDeteccionIaDocumento;
 using CaeManager.Application.Documentos.Eventos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
@@ -18,7 +19,8 @@ namespace CaeManager.Application.Documentos.Commands.CorregirRevisionIaDocumento
 /// AplicarDeteccionIaDocumentoCommand.
 /// </summary>
 [AreaDelEncargo("Documentos")]
-public record CorregirRevisionIaDocumentoCommand(Guid RevisionId, DateOnly FechaEmision) : ICommand;
+public record CorregirRevisionIaDocumentoCommand(
+    Guid RevisionId, DateOnly FechaEmision, VersionLecturaIa? VersionMostrada = null) : ICommand;
 
 public class CorregirRevisionIaDocumentoCommandHandler(
     IRevisionIaDocumentoRepository revisionRepositorio,
@@ -38,7 +40,7 @@ public class CorregirRevisionIaDocumentoCommandHandler(
         if (revision is null)
             return Result.Fallo(Error.Crear("RevisionIa.NoEncontrada", "No encontramos esta revisión."));
 
-        var documento = await documentoRepositorio.ObtenerPorIdAsync(revision.DocumentoId, cancellationToken);
+        var documento = await documentoRepositorio.ObtenerPorIdActualizadoAsync(revision.DocumentoId, cancellationToken);
         if (documento is null)
             return Result.Fallo(Error.Crear("RevisionIa.NoEncontrada", "No encontramos esta revisión."));
 
@@ -60,7 +62,11 @@ public class CorregirRevisionIaDocumentoCommandHandler(
         if (!DocumentoOperativo.Es(documento))
             return Result.Fallo(DocumentoEnHistorial.NuevoError());
 
-        var tipoDocumento = await tiposDocumentoContext.TiposDocumento
+        if (request.VersionMostrada?.Comprobar(revision, documento.Version) is { } cambiado)
+            return Result.Fallo(cambiado);
+
+        // Sin rastrear: la vigencia se calcula con el plazo que tiene el tipo ahora, no con el que ya leyó este circuito.
+        var tipoDocumento = await tiposDocumentoContext.TiposDocumento.AsNoTracking()
             .FirstOrDefaultAsync(t => t.Id == documento.TipoDocumentoId, cancellationToken);
         if (tipoDocumento is null)
             return Result.Fallo(Error.Crear("Documento.TipoDocumentoNoEncontrado", "No encontramos el tipo de documento asociado."));

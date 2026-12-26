@@ -516,9 +516,12 @@ async function subirDocumento({ documentoId, acreditacionId, nombreArchivo, dest
   const pendientes = await listarPendientes(tenantDelFlujo);
   if (!pendientes.ok) return pendientes;
   const proveedores = Array.isArray(pendientes.proveedores) ? pendientes.proveedores : [];
+  const esElPedido = (documento) =>
+    documento.acreditacionId === acreditacionId && documento.documentoId === documentoId;
   const dueno = proveedores.find((proveedor) => (proveedor.clientes ?? []).some((cliente) =>
-    (cliente.documentos ?? []).some((documento) =>
-      documento.acreditacionId === acreditacionId && documento.documentoId === documentoId)));
+    (cliente.documentos ?? []).some(esElPedido)));
+  // La versión con la que se pone el documento: «Lo he enviado» la devuelve y TALVEG no anota si la acreditación cambió.
+  const version = (dueno?.clientes ?? []).flatMap((cliente) => cliente.documentos ?? []).find(esElPedido)?.version;
   if (dueno?.proveedorActivo === false)
     return { ok: false, error: "Conector desactivado temporalmente. Contacta con soporte si lo necesitas." };
   if (!dueno)
@@ -576,7 +579,7 @@ async function subirDocumento({ documentoId, acreditacionId, nombreArchivo, dest
   // Solo la confirmación llama a TALVEG (confirmarEnvio).
   // El destino distingue en la pregunta dos envíos del mismo documento a Centros distintos.
   const nombreDocumento = (nombreArchivo || "documento").replace(/\.pdf$/i, "");
-  await anotarEnvioPendiente(idPestana, acreditacionId, destino ? `${nombreDocumento} (${destino})` : nombreDocumento, tenantDelFlujo);
+  await anotarEnvioPendiente(idPestana, acreditacionId, destino ? `${nombreDocumento} (${destino})` : nombreDocumento, tenantDelFlujo, version);
   try {
     await chrome.tabs.sendMessage(idPestana, { accion: "pedirConfirmacionEnvio" });
   } catch {
@@ -658,10 +661,11 @@ function cambiarEnPestana(clave, idPestana, acreditacionId, valor) {
   });
 }
 
-async function anotarEnvioPendiente(idPestana, acreditacionId, documento, tenantId) {
+async function anotarEnvioPendiente(idPestana, acreditacionId, documento, tenantId, version) {
   await cambiarEnPestana(CLAVE_ENVIOS_PENDIENTES, idPestana, acreditacionId, {
     documento,
     tenantId,
+    version,
     caducaEn: Date.now() + CADUCIDAD_ENVIO_PENDIENTE_MS,
   });
 }
@@ -703,7 +707,7 @@ async function confirmarEnvio({ acreditacionId }, idPestana, urlDeLaPestana) {
   const marcado = await peticionAutenticada(`/extension/acreditaciones/${acreditacionId}/subida`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ dominioPortal: hostDeUnaUrl(urlDeLaPestana) }),
+    body: JSON.stringify({ dominioPortal: hostDeUnaUrl(urlDeLaPestana), version: pendientes[acreditacionId].version }),
   }, tenantDelEnvio);
   // Sin conexión, o con la conexión caducada (peticionAutenticada desconecta
   // sola, sin borrar los envíos): sigue pendiente, para reintentar al volver a

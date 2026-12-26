@@ -1,4 +1,3 @@
-using System.Text;
 using CaeManager.Application.Common;
 using CaeManager.Application.Cumplimiento;
 using CaeManager.Domain.Comunicaciones;
@@ -33,12 +32,6 @@ public class RelevanciaCaeService(
     ITenantActual tenantActual,
     ILogger<RelevanciaCaeService> logger) : IRelevanciaCaeService
 {
-    // Tope defensivo, mismo criterio que el resto de servicios de detección de este módulo — un
-    // hilo con mucho histórico no necesita enviarse entero para clasificar relevancia CAE. Se
-    // conserva la COLA (mensajes más recientes) en vez del principio: lo que decide si la
-    // conversación ya se volvió accionable es lo último que se dijo, no cómo empezó.
-    private const int LongitudMaximaCuerpo = 12000;
-
     public async Task ProcesarAsync(Conversacion conversacion, CancellationToken cancellationToken = default)
     {
         // Nivel 0 (DEC-33, REC-035) — ver el mismo gate en VerificacionIaDocumentoService.
@@ -90,17 +83,16 @@ public class RelevanciaCaeService(
     public static bool DebeReevaluar(ClasificacionRelevanciaCae? clasificacionExistente) =>
         clasificacionExistente is null || !clasificacionExistente.EsAccionableCae;
 
-    private static string ConstruirTranscripcion(Conversacion conversacion)
-    {
-        var builder = new StringBuilder();
-        foreach (var mensaje in conversacion.Mensajes.OrderBy(m => m.FechaUtc))
-        {
-            builder.AppendLine($"--- {mensaje.Direccion} ({mensaje.Remitente}, {mensaje.FechaUtc:yyyy-MM-dd}) ---");
-            builder.AppendLine(mensaje.CuerpoHtml);
-            builder.AppendLine();
-        }
-
-        var texto = builder.ToString();
-        return texto.Length > LongitudMaximaCuerpo ? texto[^LongitudMaximaCuerpo..] : texto;
-    }
+    /// <summary>
+    /// Lo que se manda a clasificar. Sin los mensajes que escribe TALVEG en el hilo y no salen: no son correspondencia y el del
+    /// paquete de una Visita puede nombrar documentos y personas. Un correo entrante cuenta siempre, diga venir de donde diga.
+    /// Sin recortar aquí: el tope se aplica sobre el texto ya plano y enmascarado, que solo lo tiene quien implementa la
+    /// detección (ver IDeteccionRelevanciaCaeService).
+    /// </summary>
+    internal static List<MensajeParaRelevanciaCae> ConstruirTranscripcion(Conversacion conversacion) =>
+        conversacion.Mensajes
+            .Where(m => !PaqueteDocumentalEnHilo.LoLleva(m.Direccion, m.Remitente))
+            .OrderBy(m => m.FechaUtc)
+            .Select(m => new MensajeParaRelevanciaCae($"--- {m.Direccion} ({m.Remitente}, {m.FechaUtc:yyyy-MM-dd}) ---", m.CuerpoHtml))
+            .ToList();
 }
