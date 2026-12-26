@@ -61,6 +61,18 @@ public class IngestaWebhookService(
     /// </summary>
     public IReadOnlyList<AcusePendiente> AcusesPendientes => _acusesPendientes;
 
+    /// <summary>
+    /// Conversaciones creadas en ESTE <see cref="ProcesarAsync"/>, por conexión e hilo. El repositorio busca en la base, que
+    /// no las conoce hasta el guardado único del evento: sin esto, otro correo del mismo hilo abriría una segunda.
+    /// </summary>
+    private readonly Dictionary<(Guid ConexionId, string HiloExternoId), Conversacion> _conversacionesCreadas = [];
+
+    /// <summary>Correos ya incorporados en ESTE <see cref="ProcesarAsync"/>: por lo mismo, la base tampoco los conoce todavía.</summary>
+    private readonly HashSet<string> _mensajesIncorporados = new(StringComparer.Ordinal);
+
+    /// <summary>Lo que admite la columna de una dirección de correo (Mensaje.Remitente y ParticipanteConversacion.Email).</summary>
+    private const int LongitudMaximaDireccion = 320;
+
     /// <summary>Motivo que queda en el evento mientras espera a que su conexión se verifique.</summary>
     public const string MotivoEsperaVerificacion =
         "En espera: la identidad del buzón de esta conexión no está verificada; se ingerirá cuando se verifique.";
@@ -172,7 +184,7 @@ public class IngestaWebhookService(
 
         var mensajeIds = graphClient.ExtraerMensajeIdsDeNotificacion(evento.PayloadCrudo);
 
-        // Un mensaje que no se puede leer no bloquea a los siguientes del mismo evento: se ingieren todos los
+        // Un mensaje que no se puede leer o ingerir no bloquea a los siguientes del mismo evento: se ingieren todos los
         // que se pueda y, si alguno falló, el evento falla al final y se reintenta. Los ya ingeridos se
         // descartan entonces por duplicado (ExisteMensajeExternoAsync).
         var hayFallosDeLectura = false;
@@ -201,7 +213,20 @@ public class IngestaWebhookService(
                 return MotivoEsperaVerificacion;
             }
 
-            var lectura = await IngerirMensajeAsync(conexion, accessTokenResultado.Valor, mensajeId, cancellationToken);
+            string? lectura;
+            try
+            {
+                lectura = await IngerirMensajeAsync(conexion, accessTokenResultado.Valor, mensajeId, cancellationToken);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                logger.LogWarning(
+                    "No se pudo ingerir el mensaje {MensajeId} de la conexión {ConexionId}; se sigue con los demás del evento {EventoId}. {Diagnostico}",
+                    mensajeId, conexion.Id, evento.Id, DiagnosticoExcepcion.Describir(ex));
+                hayFallosDeLectura = true;
+                continue;
+            }
+
             if (lectura == ResultadoBuzonNoEncontrado)
                 buzonNoEncontrado = true;
             else if (lectura == ResultadoMensajeIncompleto)
@@ -232,7 +257,7 @@ public class IngestaWebhookService(
         }
 
         if (hayFallosDeLectura)
-            throw new InvalidOperationException("No se pudieron leer todos los mensajes del evento de webhook.");
+            throw new InvalidOperationException("No se pudieron ingerir todos los mensajes del evento de webhook.");
 
         return null;
     }
@@ -253,7 +278,8 @@ public class IngestaWebhookService(
         // Idempotencia antes de pedir el mensaje: el MensajeExternoId de lo ingerido es el Id pedido a Graph, así que un
         // Id ya ingerido (una notificación repetida, o el mismo mensaje en una notificación y en un evento de recuperación) no
         // gasta una llamada a Graph. La comprobación de después se queda.
-        if (await conversacionRepositorio.ExisteMensajeExternoAsync(conexion.Id, mensajeId, cancellationToken))
+        if (_mensajesIncorporados.Contains(mensajeId)
+            || await conversacionRepositorio.ExisteMensajeExternoAsync(conexion.Id, mensajeId, cancellationToken))
             return null;
 
         var mensajeResultado = await graphClient.ObtenerMensajeAsync(accessToken, BuzonGraph.De(conexion), mensajeId, cancellationToken);
@@ -277,7 +303,7 @@ public class IngestaWebhookService(
             return codigoError == CodigosErrorMicrosoft365.MensajeNoEncontrado ? null : codigoError;
         }
 
-        var mensaje = mensajeResultado.Valor;
+        var mensaje = GuardableEnLaBase(mensajeResultado.Valor);
 
         if (await conversacionRepositorio.ExisteMensajeExternoAsync(conexion.Id, mensaje.MensajeExternoId, cancellationToken))
             return null; // idempotencia: Graph puede reenviar la misma notificación más de una vez.
@@ -293,7 +319,9 @@ public class IngestaWebhookService(
         var esCorreoAutomatico = esPlataformaAutenticada
             || (candidatos.Count == 0 && DeteccionCorreoAutomatico.EsAutomatico(mensaje));
 
-        var conversacion = await conversacionRepositorio.ObtenerPorHiloExternoAsync(conexion.Id, mensaje.HiloExternoId, cancellationToken);
+        // Primero las de este evento, que la base aún no conoce. La clave, sin espacios: así la guarda la conversación.
+        var conversacion = _conversacionesCreadas.GetValueOrDefault((conexion.Id, mensaje.HiloExternoId.Trim()))
+            ?? await conversacionRepositorio.ObtenerPorHiloExternoAsync(conexion.Id, mensaje.HiloExternoId, cancellationToken);
         var conversacionNueva = false;
         var primerCorreoDelHilo = false;
         if (conversacion is null)
@@ -316,13 +344,19 @@ public class IngestaWebhookService(
                     // ese hilo con una persona: no es el primer correo de una conversación, y no lleva acuse.
                     primerCorreoDelHilo = true;
                 }
-                conversacionRepositorio.Agregar(conversacion);
                 conversacionNueva = true;
             }
         }
         var mensajeCreado = conversacion.AgregarMensaje(
             DireccionMensaje.Entrante, conversacion.Canal, mensaje.Remitente, mensaje.CuerpoHtml, mensaje.FechaUtc, mensaje.MensajeExternoId,
             esAutomatico: esCorreoAutomatico);
+        _mensajesIncorporados.Add(mensaje.MensajeExternoId);
+        // Una conversación nueva se da de alta ya con su mensaje: si el correo no es válido, no queda una vacía.
+        if (conversacionNueva)
+        {
+            conversacionRepositorio.Agregar(conversacion);
+            _conversacionesCreadas.Add((conexion.Id, conversacion.HiloExternoId!), conversacion);
+        }
         // Un correo que llega con retraso trae la fecha de su envío, anterior a la creación del hilo: la lista debe
         // enseñar la del mensaje, no la de la ingesta.
         if (conversacionNueva)
@@ -332,7 +366,7 @@ public class IngestaWebhookService(
 
         await alertaCritica.ProcesarAsync(mensajeCreado, cancellationToken);
 
-        foreach (var participante in mensaje.Participantes)
+        foreach (var participante in mensaje.Participantes.Where(p => CabeComoDireccion(p.Email)))
         {
             var (tipoOrigen, entidadRelacionadaId) = await resolucionParticipante.ResolverAsync(
                 participante.Email, conversacion.ClienteId, cancellationToken);
@@ -385,14 +419,29 @@ public class IngestaWebhookService(
             }
         }
 
-        // Dos correos de un hilo desconocido en la misma notificación no se ven entre sí hasta confirmar la ingesta.
         if (primerCorreoDelHilo
-            && ReglaAcuseBuzon.Procede(conexion, mensaje, dominioDePlataformaCae: candidatos.Count > 0)
-            && !_acusesPendientes.Any(a => a.Conversacion.HiloExternoId == conversacion.HiloExternoId))
+            && ReglaAcuseBuzon.Procede(conexion, mensaje, dominioDePlataformaCae: candidatos.Count > 0))
             _acusesPendientes.Add(new AcusePendiente(conexion, conversacion, mensaje.MensajeExternoId, mensaje.Remitente));
 
         return null;
     }
+
+    /// <summary>
+    /// El correo con lo que la base admite. Todos los del evento se guardan juntos, así que un valor que ella rechace dejaría
+    /// sin guardar a los demás. PostgreSQL no admite el carácter nulo: en el asunto y en el cuerpo se sustituye, como en
+    /// WhatsApp. Un remitente que no cabe no se recorta, porque sería otra dirección: ese correo falla él solo.
+    /// </summary>
+    private static MensajeGraphDto GuardableEnLaBase(MensajeGraphDto mensaje) =>
+        CabeComoDireccion(mensaje.Remitente)
+            ? mensaje with
+            {
+                Asunto = mensaje.Asunto.Replace('\0', '\uFFFD'),
+                CuerpoHtml = mensaje.CuerpoHtml.Replace('\0', '\uFFFD')
+            }
+            : throw new ArgumentException("El remitente del correo no es una dirección que se pueda guardar.", nameof(mensaje));
+
+    private static bool CabeComoDireccion(string? direccion) =>
+        !string.IsNullOrWhiteSpace(direccion) && direccion.Trim().Length <= LongitudMaximaDireccion && !direccion.Contains('\0');
 
     /// <summary>
     /// Una conversación nueva nace asignada al responsable de su buzón, si lo hay y puede atenderla. La continuación de un hilo cerrado conserva
