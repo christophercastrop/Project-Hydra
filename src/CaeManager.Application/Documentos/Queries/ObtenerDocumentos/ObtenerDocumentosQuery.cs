@@ -115,7 +115,7 @@ public record ObtenerDocumentosQuery(
     /// Valor de <see cref="OrdenarPor"/> para el orden de inicio del listado: lo que más urge primero (la clave de
     /// <c>EstadoDocumentalFiltro.ClaveOrden</c>) y, dentro de cada estado, por vencimiento. No es una columna:
     /// lo pide el listado mientras el usuario no elige orden. Sin <see cref="OrdenarPor"/> el orden sigue siendo
-    /// el de siempre (emisión más reciente primero), que es el que conocen la API y las fichas.
+    /// el de siempre (emisión más reciente primero), que es el que conoce la API.
     /// </summary>
     public const string OrdenPorSeveridad = "Severidad";
 }
