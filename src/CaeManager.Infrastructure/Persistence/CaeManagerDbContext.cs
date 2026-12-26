@@ -500,6 +500,9 @@ public partial class CaeManagerDbContext(
             && CredencialesAcceso.Any(c => c.Id == r.CredencialId && c.TenantOrigenId == r.TenantOrigenId
                 && c.TrabajadorOrigenId == r.TrabajadorOrigenId && c.Estado == CaeManager.Domain.Inbound.AccesoFisico.EstadoCredencialAcceso.Emitida))
             .Select(r => r.Id);
+    IQueryable<CaeManager.Application.Inbound.AccesoFisico.Bitacora.DocumentoDeCredencial> CaeManager.Application.Inbound.AccesoFisico.Bitacora.IBitacoraAccesoQueryContext.DocumentosDeCredencial(IReadOnlyCollection<Guid> credencialIds) =>
+        CredencialesAcceso.Where(c => credencialIds.Contains(c.Id))
+            .Select(c => new CaeManager.Application.Inbound.AccesoFisico.Bitacora.DocumentoDeCredencial(c.Id, c.SujetoDocumentoIdentidad));
     // Control de acceso físico (AF-16a): qué campos lleva el carné del Tenant TCE, una plantilla por Tenant.
     public DbSet<CaeManager.Domain.Inbound.AccesoFisico.PlantillaCredencial> PlantillasCredencial => Set<CaeManager.Domain.Inbound.AccesoFisico.PlantillaCredencial>();
     IQueryable<CaeManager.Domain.Inbound.AccesoFisico.PlantillaCredencial> CaeManager.Application.Inbound.AccesoFisico.PlantillasCredencial.IPlantillaCredencialQueryContext.PlantillasCredencial => PlantillasCredencial.AsNoTracking();

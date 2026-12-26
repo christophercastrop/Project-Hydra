@@ -210,6 +210,43 @@ public class ObtenerInformePermanenciaQueryTests
     }
 
     [Fact]
+    public async Task Solo_quien_tampoco_se_distingue_por_su_procedencia_lleva_las_ultimas_cifras_de_su_documento()
+    {
+        Ingreso(_contratoA, _ana, A(Lunes, 5), A(Lunes, 6));
+        var ana = Ingreso(_contratoA, _ana, A(Lunes, 8), A(Lunes, 10));
+        var homonima = Ingreso(_contratoA, Guid.NewGuid(), A(Lunes, 8), A(Lunes, 16), "ANA PÉREZ");
+        Ingreso(_contratoAOtra, Guid.NewGuid(), A(Lunes, 8), A(Lunes, 12), "Ana Pérez");
+        Ingreso(_contratoA, _luis, A(Lunes, 8), A(Lunes, 9), "Luis Gil");
+        var bitacora = new BitacoraAccesoQueryContextFalso(_registros, new()
+        {
+            [ana.CredencialId] = "12345678Z",
+            [homonima.CredencialId] = "X-1234567-L",
+        });
+
+        var informe = await new ObtenerInformePermanenciaQueryHandler(bitacora, _contratos, _centros, _empresas,
+            new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso())
+            .Handle(new(Lunes, Domingo), CancellationToken.None);
+
+        string? Cifras(double horas) => informe.PorTrabajador.Single(t => t.Permanencia == TimeSpan.FromHours(horas)).Procedencia!.UltimasCifrasDocumento;
+        Cifras(3).Should().Be("678");
+        Cifras(8).Should().Be("567");
+        Cifras(4).Should().BeNull("su Empresa contratista ya la distingue");
+        informe.PorTrabajador.Single(t => t.Nombre == "Luis Gil").Procedencia.Should().BeNull();
+        bitacora.DocumentosPedidos.Should().BeEquivalentTo([ana.CredencialId, homonima.CredencialId],
+            "el documento de los demás no se lee");
+    }
+
+    [Theory]
+    [InlineData("12345678Z", "678")]
+    [InlineData(" x-1234567-l ", "567")]
+    [InlineData("AB12", null)]
+    [InlineData("123", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void Las_ultimas_cifras_no_llevan_letras_ni_dejan_ver_un_documento_entero(string? documento, string? esperado) =>
+        ObtenerInformePermanenciaQueryHandler.UltimasCifras(documento).Should().Be(esperado);
+
+    [Fact]
     public async Task El_dia_final_del_rango_cuenta_en_los_dias_laborables_y_en_los_ingresos()
     {
         var viernes = Lunes.AddDays(4);
@@ -577,10 +614,17 @@ public class ObtenerInformePermanenciaQueryTests
         return entrada;
     }
 
-    private sealed class BitacoraAccesoQueryContextFalso(List<RegistroAcceso> lista) : IBitacoraAccesoQueryContext
+    private sealed class BitacoraAccesoQueryContextFalso(List<RegistroAcceso> lista, Dictionary<Guid, string?>? documentos = null) : IBitacoraAccesoQueryContext
     {
         public IQueryable<RegistroAcceso> RegistrosAcceso => new TestAsyncQueryable<RegistroAcceso>(lista.AsQueryable());
         public IQueryable<Guid> EntradasConCredencialEmitida(Guid centroId) => throw new NotSupportedException();
+        public List<Guid> DocumentosPedidos { get; } = [];
+        public IQueryable<DocumentoDeCredencial> DocumentosDeCredencial(IReadOnlyCollection<Guid> credencialIds)
+        {
+            DocumentosPedidos.AddRange(credencialIds);
+            return new TestAsyncQueryable<DocumentoDeCredencial>(credencialIds
+                .Select(id => new DocumentoDeCredencial(id, documentos?.GetValueOrDefault(id))).AsQueryable());
+        }
     }
 
     private sealed class AutorizacionInboundSoloCon(CapacidadInbound concedida) : IAutorizacionInbound
