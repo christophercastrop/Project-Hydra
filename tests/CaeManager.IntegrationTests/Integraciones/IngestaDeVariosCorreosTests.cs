@@ -113,7 +113,8 @@ public class IngestaDeVariosCorreosTests : IAsyncLifetime
             new ClasificacionRuidoMensajeRepository(contexto), Doble.De<IClasificacionRuidoMensajeService>(),
             Doble.De<IRelevanciaCaeService>(), Doble.De<IAlertaCriticaService>((_, argumentos) => Alertar(argumentos.OfType<Mensaje>().Single())),
             NullLogger<IngestaWebhookService>.Instance, Doble.De<IIntencionConversacionService>((_, _) => Task.CompletedTask),
-            elegibilidadResponsable: null!);
+            elegibilidadResponsable: null!,
+            eventosConversacion: new EventoConversacionRepository(contexto));
 
         Task Alertar(Mensaje mensaje)
         {

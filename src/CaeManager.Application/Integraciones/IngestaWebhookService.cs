@@ -34,7 +34,8 @@ public class IngestaWebhookService(
     IAlertaCriticaService alertaCritica,
     ILogger<IngestaWebhookService> logger,
     IIntencionConversacionService intenciones,
-    ResponsableBuzonElegible elegibilidadResponsable)
+    ResponsableBuzonElegible elegibilidadResponsable,
+    IEventoConversacionRepository eventosConversacion)
 {
     private readonly List<string> _archivosGuardados = [];
 
@@ -69,6 +70,9 @@ public class IngestaWebhookService(
 
     /// <summary>Correos ya incorporados en ESTE <see cref="ProcesarAsync"/>: por lo mismo, la base tampoco los conoce todavía.</summary>
     private readonly HashSet<string> _mensajesIncorporados = new(StringComparer.Ordinal);
+
+    /// <summary>El almacén ya ha fallado en ESTE <see cref="ProcesarAsync"/>.</summary>
+    private bool _almacenFallo;
 
     /// <summary>Lo que admite la columna de una dirección de correo (Mensaje.Remitente y ParticipanteConversacion.Email).</summary>
     private const int LongitudMaximaDireccion = 320;
@@ -214,20 +218,25 @@ public class IngestaWebhookService(
             }
 
             string? lectura;
+            var archivosAntes = _archivosGuardados.Count;
             try
             {
-                lectura = await IngerirMensajeAsync(conexion, accessTokenResultado.Valor, mensajeId, cancellationToken);
+                lectura = await IngerirMensajeAsync(conexion, accessTokenResultado.Valor, mensajeId, evento.EsUltimoIntento, cancellationToken);
             }
-            // Solo si el correo no llegó a incorporarse: es él el que no vale. Lo que falla después (el almacén de archivos, por
-            // ejemplo) alcanzaría igual a los siguientes, que esperan enteros al próximo intento.
+            // Solo si el correo no llegó a incorporarse: es él el que no vale. Lo que falla después (la base, por ejemplo)
+            // alcanzaría igual a los siguientes, que esperan enteros al próximo intento.
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested && !_mensajesIncorporados.Contains(mensajeId))
             {
                 logger.LogWarning(
                     "No se pudo ingerir el mensaje {MensajeId} de la conexión {ConexionId}; se sigue con los demás del evento {EventoId}. {Diagnostico}",
                     mensajeId, conexion.Id, evento.Id, DiagnosticoExcepcion.Describir(ex));
+                await DescartarArchivosAsync(archivosAntes, cancellationToken);
                 hayFallosDeLectura = true;
                 continue;
             }
+
+            if (lectura == ResultadoAdjuntosPendientes)
+                await DescartarArchivosAsync(archivosAntes, cancellationToken);
 
             if (lectura == ResultadoBuzonNoEncontrado)
                 buzonNoEncontrado = true;
@@ -270,12 +279,15 @@ public class IngestaWebhookService(
     /// <summary>Lo que devuelve <see cref="IngerirMensajeAsync"/> cuando Graph devuelve el mensaje sin un campo obligatorio.</summary>
     private const string ResultadoMensajeIncompleto = CodigosErrorMicrosoft365.MensajeIncompleto;
 
+    /// <summary>Lo que devuelve <see cref="IngerirMensajeAsync"/> cuando el correo espera porque alguno de sus archivos no se pudo guardar.</summary>
+    private const string ResultadoAdjuntosPendientes = "Integraciones.Microsoft365.AdjuntosPendientes";
+
     /// <returns>
     /// El código de error si la lectura queda pendiente por espera o reintento.
     /// Devuelve <see langword="null"/> si el mensaje quedó resuelto, incluido un 404 que identifica al mensaje como ausente.
     /// </returns>
     private async Task<string?> IngerirMensajeAsync(
-        ConexionIntegracion conexion, string accessToken, string mensajeId, CancellationToken cancellationToken)
+        ConexionIntegracion conexion, string accessToken, string mensajeId, bool esUltimoIntento, CancellationToken cancellationToken)
     {
         // Idempotencia antes de pedir el mensaje: el MensajeExternoId de lo ingerido es el Id pedido a Graph, así que un
         // Id ya ingerido (una notificación repetida, o el mismo mensaje en una notificación y en un evento de recuperación) no
@@ -309,6 +321,9 @@ public class IngestaWebhookService(
 
         if (await conversacionRepositorio.ExisteMensajeExternoAsync(conexion.Id, mensaje.MensajeExternoId, cancellationToken))
             return null; // idempotencia: Graph puede reenviar la misma notificación más de una vez.
+
+        if (await GuardarAdjuntosAsync(conexion, accessToken, mensaje, esUltimoIntento, cancellationToken) is not { } adjuntos)
+            return ResultadoAdjuntosPendientes;
 
         var candidatos = await resolucionPlataforma.ResolverPorDominioCorreoAsync(mensaje.Remitente, cancellationToken);
         var esPlataformaAutenticada = candidatos.Count > 0 && AutenticacionCorreoPlataforma.EsValida(mensaje);
@@ -353,6 +368,10 @@ public class IngestaWebhookService(
             DireccionMensaje.Entrante, conversacion.Canal, mensaje.Remitente, mensaje.CuerpoHtml, mensaje.FechaUtc, mensaje.MensajeExternoId,
             esAutomatico: esCorreoAutomatico);
         _mensajesIncorporados.Add(mensaje.MensajeExternoId);
+        // La hora de ingesta mide la ventana de la lectura por Vega (DN-K), no la fecha de envío del correo.
+        foreach (var adjunto in adjuntos.Guardados)
+            mensajeCreado.AgregarAdjunto(adjunto.NombreArchivo, adjunto.TipoContenido, adjunto.TamanoBytes, adjunto.ArchivoUrl, adjunto.EnLinea)
+                .RegistrarIngesta(DateTime.UtcNow);
         // Una conversación nueva se da de alta ya con su mensaje: si el correo no es válido, no queda una vacía.
         if (conversacionNueva)
         {
@@ -375,8 +394,9 @@ public class IngestaWebhookService(
             conversacion.AgregarParticipante(participante.Email, participante.Rol, tipoOrigen, entidadRelacionadaId);
         }
 
-        foreach (var adjunto in mensaje.Adjuntos)
-            await DescargarYGuardarAdjuntoAsync(mensajeCreado, accessToken, BuzonGraph.De(conexion), mensaje.MensajeExternoId, adjunto, mensaje.CuerpoHtml, cancellationToken);
+        if (adjuntos.FaltaAlguno)
+            eventosConversacion.Agregar(new EventoConversacion(
+                conversacion.Id, TipoEventoConversacion.AdjuntosSinGuardar, mensajeCreado.Id, mensajeCreado.FechaUtc));
 
         // Gate compartido por todos los patrones de ruido de esta ronda — solo Correo tiene
         // dominio en el remitente (WhatsApp es un teléfono). Se calcula una vez aquí y queda
@@ -486,43 +506,103 @@ public class IngestaWebhookService(
                 : MotivoRuidoMensaje.PosiblePhishing;
     }
 
+    /// <summary>Un archivo del correo, ya en el almacén y aún sin su mensaje.</summary>
+    private sealed record AdjuntoGuardado(string NombreArchivo, string TipoContenido, long TamanoBytes, string ArchivoUrl, bool EnLinea);
+
     /// <summary>
-    /// Mejor esfuerzo por adjunto — un adjunto que falla al descargar no debe
-    /// perder el mensaje entero (ya persistido con su cuerpo, que es lo
-    /// esencial). Se registra y se sigue con el resto.
+    /// Descarga y guarda los archivos de un correo antes de incorporarlo: una vez incorporado, el reintento lo descarta por
+    /// duplicado y ya no los pediría. Si uno falla por algo que puede pasarse, el correo entero espera al siguiente intento; en
+    /// el último, o si repetirlo no serviría, se sigue sin él y consta que falta: un archivo no debe perder el mensaje.
     /// </summary>
-    private async Task DescargarYGuardarAdjuntoAsync(
-        Mensaje mensaje, string accessToken, BuzonGraph buzon, string mensajeExternoId, AdjuntoGraphDto adjunto, string? cuerpoHtml, CancellationToken cancellationToken)
+    /// <returns>Los guardados y si falta alguno; null si el correo debe esperar.</returns>
+    private async Task<(IReadOnlyList<AdjuntoGuardado> Guardados, bool FaltaAlguno)?> GuardarAdjuntosAsync(
+        ConexionIntegracion conexion, string accessToken, MensajeGraphDto mensaje, bool esUltimoIntento, CancellationToken cancellationToken)
+    {
+        var guardados = new List<AdjuntoGuardado>();
+        var faltaAlguno = false;
+        foreach (var adjunto in mensaje.Adjuntos)
+        {
+            var (guardado, puedePasarse) = await GuardarAdjuntoAsync(
+                accessToken, BuzonGraph.De(conexion), mensaje, adjunto, esUltimoIntento, cancellationToken);
+            if (guardado is not null)
+                guardados.Add(guardado);
+            else if (puedePasarse && !esUltimoIntento)
+                return null;
+            else
+                faltaAlguno = true;
+        }
+
+        return (guardados, faltaAlguno);
+    }
+
+    /// <returns>El archivo guardado o, si no se pudo, si merece la pena repetirlo.</returns>
+    private async Task<(AdjuntoGuardado? Guardado, bool PuedePasarse)> GuardarAdjuntoAsync(
+        string accessToken, BuzonGraph buzon, MensajeGraphDto mensaje, AdjuntoGraphDto adjunto, bool esUltimoIntento, CancellationToken cancellationToken)
     {
         if (adjunto.TamanoBytes > LimitesAdjuntosCorreo.TamanoMaximoDescargaBytes)
         {
             logger.LogWarning(
                 "Adjunto {AdjuntoId} del mensaje {MensajeId} omitido: {TamanoBytes} bytes supera el máximo de {Maximo}.",
-                adjunto.AdjuntoExternoId, mensajeExternoId, adjunto.TamanoBytes, LimitesAdjuntosCorreo.TamanoMaximoDescargaBytes);
-            return;
+                adjunto.AdjuntoExternoId, mensaje.MensajeExternoId, adjunto.TamanoBytes, LimitesAdjuntosCorreo.TamanoMaximoDescargaBytes);
+            return (null, false);
         }
 
-        var contenidoResultado = await graphClient.ObtenerContenidoAdjuntoAsync(accessToken, buzon, mensajeExternoId, adjunto.AdjuntoExternoId, cancellationToken);
+        // El almacén no es cosa de un correo: si acaba de fallar, los demás con archivos esperan sin descargarlos.
+        if (_almacenFallo && !esUltimoIntento)
+            return (null, true);
+
+        var contenidoResultado = await graphClient.ObtenerContenidoAdjuntoAsync(
+            accessToken, buzon, mensaje.MensajeExternoId, adjunto.AdjuntoExternoId, cancellationToken);
         if (contenidoResultado.EsFallido)
         {
+            var codigoError = contenidoResultado.Error.Codigo;
             logger.LogWarning(
                 "No se pudo descargar el adjunto {AdjuntoId} del mensaje {MensajeId} ({CodigoError}).",
-                adjunto.AdjuntoExternoId, mensajeExternoId, contenidoResultado.Error.Codigo);
-            return;
+                adjunto.AdjuntoExternoId, mensaje.MensajeExternoId, codigoError);
+            return (null, codigoError is not (CodigosErrorMicrosoft365.AdjuntoNoDescargable or CodigosErrorMicrosoft365.AdjuntoDemasiadoGrande));
         }
 
         // El nombre y el tipo los pone quien envía: se normalizan, porque rechazarlos aquí perdería el archivo. Si es la imagen
         // del cuerpo se decide con el tipo tal como llegó: normalizarlo antes podría esconder un documento mal declarado.
         var nombreArchivo = AdjuntoMensaje.NormalizarNombreArchivoRecibido(adjunto.NombreArchivo);
         var tipoContenido = AdjuntoMensaje.NormalizarTipoContenidoRecibido(adjunto.TipoContenido);
-        var enLinea = tipoContenido != AdjuntoMensaje.TipoContenidoPorDefecto && EsImagenEnLinea(adjunto, cuerpoHtml);
-        using var flujo = new MemoryStream(contenidoResultado.Valor);
-        var archivoUrl = await almacenamiento.GuardarAsync(flujo, nombreArchivo, cancellationToken);
-        _archivosGuardados.Add(archivoUrl);
-        // La hora de ingesta mide la ventana de la lectura por Vega (DN-K), no la fecha de envío del correo. Una imagen en
-        // línea se guarda igual que las demás: la lista, el reparto y la lectura Vega en segundo plano la dejan fuera, pero un DNI pegado se reparte desde su adjunto y Vega lo lee a demanda.
-        mensaje.AgregarAdjunto(nombreArchivo, tipoContenido, adjunto.TamanoBytes, archivoUrl, enLinea)
-            .RegistrarIngesta(DateTime.UtcNow);
+        // Una imagen en línea se guarda igual que las demás: la lista, el reparto y la lectura Vega en segundo plano la dejan fuera, pero un DNI pegado se reparte desde su adjunto y Vega lo lee a demanda.
+        var enLinea = tipoContenido != AdjuntoMensaje.TipoContenidoPorDefecto && EsImagenEnLinea(adjunto, mensaje.CuerpoHtml);
+        try
+        {
+            using var flujo = new MemoryStream(contenidoResultado.Valor);
+            var archivoUrl = await almacenamiento.GuardarAsync(flujo, nombreArchivo, cancellationToken);
+            _archivosGuardados.Add(archivoUrl);
+            return (new AdjuntoGuardado(nombreArchivo, tipoContenido, adjunto.TamanoBytes, archivoUrl, enLinea), false);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            _almacenFallo = true;
+            logger.LogWarning(
+                "No se pudo guardar el adjunto {AdjuntoId} del mensaje {MensajeId}. {Diagnostico}",
+                adjunto.AdjuntoExternoId, mensaje.MensajeExternoId, DiagnosticoExcepcion.Describir(ex));
+            return (null, true);
+        }
+    }
+
+    /// <summary>
+    /// Borra los archivos de un correo que al final no se incorporó: el siguiente intento los guarda de nuevo, con otra clave. El
+    /// que no se pueda borrar sigue en <see cref="ArchivosGuardados"/> y se avisa.
+    /// </summary>
+    private async Task DescartarArchivosAsync(int desde, CancellationToken cancellationToken)
+    {
+        foreach (var archivoUrl in _archivosGuardados.Skip(desde).ToList())
+        {
+            try
+            {
+                await almacenamiento.EliminarAsync(archivoUrl, cancellationToken);
+                _archivosGuardados.Remove(archivoUrl);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                logger.LogWarning("Queda en el almacén un archivo de un correo que no se incorporó. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+            }
+        }
     }
 
     /// <summary>

@@ -132,7 +132,7 @@ public class IngestaEnUnaConversacionCargadaTests : HiloReasignadoEnOtroCircuito
         Doble.De<IResolucionProveedorPlataformaCaeService>((IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>)[]),
         new ClasificacionRuidoMensajeRepository(contexto), Doble.De<IClasificacionRuidoMensajeService>(), Doble.De<IRelevanciaCaeService>(),
         SinEfecto.De<IAlertaCriticaService>(), registro ?? NullLogger<IngestaWebhookService>.Instance, SinEfecto.De<IIntencionConversacionService>(),
-        elegibilidadResponsable: null!);
+        elegibilidadResponsable: null!, eventosConversacion: new EventoConversacionRepository(contexto));
 
     internal static IngestaWebhookWhatsAppService IngestaDeWhatsApp(
         CaeManagerDbContext contexto, IWhatsAppCloudApiClient meta, IFileStorageService almacenamiento,

@@ -40,5 +40,11 @@ public enum TipoEventoConversacion
     AdjuntoReabierto = 7,
 
     /// <summary>ReferenciaId identifica el AdjuntoMensaje dividido; cada Documento resultante deja su propio DocumentoActualizado.</summary>
-    AdjuntoDividido = 8
+    AdjuntoDividido = 8,
+
+    /// <summary>
+    /// <c>ReferenciaId</c> identifica el Mensaje recibido al que le falta algún archivo que traía: no se pudo descargar o guardar
+    /// tras los reintentos. Va con su mensaje: si este pasa a otra conversación, el aviso se ve en ella.
+    /// </summary>
+    AdjuntosSinGuardar = 9
 }

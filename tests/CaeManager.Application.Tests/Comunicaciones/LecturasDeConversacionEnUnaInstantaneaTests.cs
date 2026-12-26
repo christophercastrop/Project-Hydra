@@ -253,6 +253,38 @@ public class LecturasDeConversacionEnUnaInstantaneaTests
         BuzonPersonal
     }
 
+    /// <summary>
+    /// El aviso de archivos sin guardar se ve donde está su correo: vincular la conversación en que entró lo lleva a otra.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_aviso_de_archivos_sin_guardar_va_con_su_correo(bool elCorreoEstaAqui)
+    {
+        var correoId = elCorreoEstaAqui ? _comunicaciones.ListaMensajes.Single().Id : Guid.NewGuid();
+        var conversacionDeEntradaId = elCorreoEstaAqui ? Guid.NewGuid() : _conversacion.Id;
+        _comunicaciones.ListaEventosConversacion.Add(
+            new EventoConversacion(conversacionDeEntradaId, TipoEventoConversacion.AdjuntosSinGuardar, correoId, DateTime.UtcNow));
+
+        var detalle = await DetalleAsync(
+            new LecturaConVisibilidad(_comunicaciones, new InvalidadorAlcanceInerte(), [], _sesion, _sesion, MemoriasDePrueba.Crear()));
+
+        detalle!.Eventos.Select(e => e.Descripcion).Should().Equal(elCorreoEstaAqui
+            ? ["Un correo recibido traía archivos que no se han podido guardar aquí. Ábrelo en el buzón o pide que te los envíen de nuevo."]
+            : []);
+    }
+
+    private Task<ConversacionDetalleDto?> DetalleAsync(LecturaConVisibilidad pieza) =>
+        new ObtenerConversacionPorIdQueryHandler(
+                new CentrosQueryContextFalso(), _comunicaciones, new TrabajadoresQueryContextFalso(),
+                new TiposDocumentoQueryContextFalso(), new SinVisitas(),
+                ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(
+                    new DocumentosQueryContextFalso(), new ProyectosQueryContextFalso(), _alcance),
+                new EmpresasQueryContextFalso(), new ReclamacionesQueryContextFalso(), _alcance, new SanitizadorIdentidad(),
+                // Sin Cliente empresarial el detalle no propone vinculación: el motor no se usa.
+                motorCoincidencia: null!, PoliticaNotaInternaPruebas.Con("GestorCae"), pieza)
+            .Handle(new ObtenerConversacionPorIdQuery(_conversacion.Id), CancellationToken.None);
+
     /// <summary>Los elementos sembrados que devuelve la consulta; 0 si responde como a quien no tiene acceso.</summary>
     private async Task<int> ElementosLeidosAsync(Consulta consulta)
     {
@@ -262,16 +294,7 @@ public class LecturasDeConversacionEnUnaInstantaneaTests
         switch (consulta)
         {
             case Consulta.Detalle:
-                var detalle = await new ObtenerConversacionPorIdQueryHandler(
-                        new CentrosQueryContextFalso(), _comunicaciones, new TrabajadoresQueryContextFalso(),
-                        new TiposDocumentoQueryContextFalso(), new SinVisitas(),
-                        ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(
-                            new DocumentosQueryContextFalso(), new ProyectosQueryContextFalso(), _alcance),
-                        new EmpresasQueryContextFalso(), new ReclamacionesQueryContextFalso(), _alcance, new SanitizadorIdentidad(),
-                        // Sin Cliente empresarial el detalle no propone vinculación: el motor no se usa.
-                        motorCoincidencia: null!, PoliticaNotaInternaPruebas.Con("GestorCae"), pieza)
-                    .Handle(new ObtenerConversacionPorIdQuery(id), CancellationToken.None);
-                return detalle?.Mensajes.Count ?? 0;
+                return (await DetalleAsync(pieza))?.Mensajes.Count ?? 0;
             case Consulta.NotasInternas:
                 return (await new ObtenerNotasInternasConversacionQueryHandler(
                         _comunicaciones, _alcance, gestorCae, _sesion, pieza)

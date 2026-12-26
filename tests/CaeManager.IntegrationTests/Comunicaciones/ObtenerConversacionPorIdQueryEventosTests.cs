@@ -103,6 +103,39 @@ public class ObtenerConversacionPorIdQueryEventosTests : IAsyncLifetime
         sinVisita.Eventos.Should().ContainSingle("el historial la conserva");
     }
 
+    [Fact]
+    public async Task El_aviso_de_archivos_sin_guardar_sigue_a_su_correo_a_la_conversacion_vinculada()
+    {
+        var origen = new Conversacion("Origen");
+        var destino = new Conversacion("Destino");
+        var correo = origen.AgregarMensaje(
+            DireccionMensaje.Entrante, CanalConversacion.Correo, "contacto@ejemplo.es", "Hola", DateTime.UtcNow, "msg-1");
+        await using (var contexto = CrearContexto())
+        {
+            contexto.AddRange(origen, destino);
+            contexto.EventosConversacion.Add(
+                new EventoConversacion(origen.Id, TipoEventoConversacion.AdjuntosSinGuardar, correo.Id, correo.FechaUtc));
+            await contexto.SaveChangesAsync();
+        }
+
+        await ComprobarAsync(enOrigen: 1, enDestino: 0);
+        await using (var contexto = CrearContexto())
+        {
+            await contexto.Mensajes.Where(m => m.Id == correo.Id)
+                .ExecuteUpdateAsync(m => m.SetProperty(x => x.ConversacionId, destino.Id));
+        }
+
+        await ComprobarAsync(enOrigen: 0, enDestino: 1);
+
+        async Task ComprobarAsync(int enOrigen, int enDestino)
+        {
+            await using var lectura = CrearContexto();
+            foreach (var (id, avisos) in new[] { (origen.Id, enOrigen), (destino.Id, enDestino) })
+                (await Handler(lectura, new AlcanceDatosServiceFalso()).Handle(new ObtenerConversacionPorIdQuery(id), CancellationToken.None))!
+                    .Eventos.Count(e => e.Tipo == TipoEventoConversacion.AdjuntosSinGuardar).Should().Be(avisos);
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

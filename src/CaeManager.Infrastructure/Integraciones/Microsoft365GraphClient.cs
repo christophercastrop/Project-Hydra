@@ -1015,13 +1015,19 @@ public class Microsoft365GraphClient(
         {
             using var respuesta = await EnviarPeticionGraphAsync(peticion, cancellationToken, leerCuerpoDeExito: false);
             if (!respuesta.IsSuccessStatusCode)
-                return Result.Fallo<byte[]>(Error.Crear("Integraciones.Microsoft365.ErrorApi", "No pudimos descargar este adjunto."));
+                return Result.Fallo<byte[]>(Error.Crear(
+                    // Un enlace a un archivo de la nube no tiene contenido que descargar, y uno borrado no vuelve: repetirlo no sirve.
+                    respuesta.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.NotFound
+                        or System.Net.HttpStatusCode.MethodNotAllowed or System.Net.HttpStatusCode.Gone
+                        ? CodigosErrorMicrosoft365.AdjuntoNoDescargable
+                        : "Integraciones.Microsoft365.ErrorApi",
+                    "No pudimos descargar este adjunto."));
 
             var contenido = await respuesta.Content.LeerConPlazoAsync(
                 LimitesAdjuntosCorreo.TamanoMaximoDescargaBytes, _reloj, cancellationToken);
             if (contenido is null)
                 return Result.Fallo<byte[]>(Error.Crear(
-                    "Integraciones.Microsoft365.AdjuntoDemasiadoGrande", "El adjunto supera el tamaño máximo admitido."));
+                    CodigosErrorMicrosoft365.AdjuntoDemasiadoGrande, "El adjunto supera el tamaño máximo admitido."));
 
             return Result.Exito(contenido);
         }
