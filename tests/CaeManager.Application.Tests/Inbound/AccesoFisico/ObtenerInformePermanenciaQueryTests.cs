@@ -190,6 +190,26 @@ public class ObtenerInformePermanenciaQueryTests
     }
 
     [Fact]
+    public async Task Solo_quien_comparte_nombre_lleva_sus_Empresas_contratistas_y_sus_Centros()
+    {
+        Ingreso(_contratoA, _ana, A(Lunes, 8), A(Lunes, 10));
+        Ingreso(_contratoB, _ana, A(Lunes, 11), A(Lunes, 12));
+        Ingreso(_contratoAOtra, Guid.NewGuid(), A(Lunes, 8), A(Lunes, 16), "ANA PÉREZ");
+        Ingreso(_contratoA, _luis, A(Lunes, 8), A(Lunes, 9), "Luis Gil");
+
+        var informe = await Handler().Handle(new(Lunes, Domingo), CancellationToken.None);
+
+        var propia = informe.PorTrabajador.Single(t => t.Permanencia == TimeSpan.FromHours(3)).Procedencia!;
+        propia.EmpresasContratistas.Should().Equal("Montajes Moncayo S.L.");
+        propia.Centros.Should().Equal("Nave logística norte", "Planta sur");
+        var otra = informe.PorTrabajador.Single(t => t.Permanencia == TimeSpan.FromHours(8)).Procedencia!;
+        otra.EmpresasContratistas.Should().Equal("Otra contratista S.L.");
+        otra.Centros.Should().Equal("Nave logística norte");
+        informe.PorTrabajador.Single(t => t.Nombre == "Luis Gil").Procedencia.Should().BeNull("nadie más se llama así");
+        informe.PorEmpresaContratista.Concat(informe.PorCentro).Should().OnlyContain(r => r.Procedencia == null);
+    }
+
+    [Fact]
     public async Task El_dia_final_del_rango_cuenta_en_los_dias_laborables_y_en_los_ingresos()
     {
         var viernes = Lunes.AddDays(4);

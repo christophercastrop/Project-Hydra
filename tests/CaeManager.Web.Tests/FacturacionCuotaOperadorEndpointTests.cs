@@ -45,7 +45,6 @@ public class FacturacionCuotaOperadorEndpointTests
             new(Ebro, ConceptoTarifaOperadorCae.ObraNueva, 120m, "EUR", true, Desde),
         ];
 
-        public int SinAlcance { get; set; }
         public bool Prohibido { get; set; }
         public IReadOnlyList<Guid> Operadas { get; set; } = [Ebro];
     }
@@ -215,7 +214,7 @@ public class FacturacionCuotaOperadorEndpointTests
     [Fact]
     public async Task Con_alcance_parcial_el_total_y_el_libro_lo_dicen_y_el_rastro_lo_anota()
     {
-        var resultado = await DescargarAsync("?anyo=2026&mes=10", new Escenario { SinAlcance = 2 });
+        var resultado = await DescargarAsync("?anyo=2026&mes=10", new Escenario { Operadas = [Ebro, Guid.NewGuid(), Guid.NewGuid()] });
 
         var filas = Filas(resultado.Contexto);
         filas.Should().HaveCount(4, "cabecera, Empresa, total y la nota (la línea en blanco no cuenta como usada)");
@@ -233,7 +232,8 @@ public class FacturacionCuotaOperadorEndpointTests
         var resultado = await DescargarAsync("?anyo=2026&mes=10", new Escenario { Operadas = [Reformas] });
 
         var filas = Filas(resultado.Contexto);
-        filas.Should().HaveCount(1, "ninguna de las Empresas de la serie está operada: solo la cabecera");
+        filas.Should().HaveCount(2, "ninguna de las Empresas de la serie está operada: solo la cabecera y la nota");
+        filas[1][0].Should().Contain("no alcanzas por completo: 1", "la Empresa operada que no está en la serie falta en el libro");
         resultado.Registro.Llamadas.Should().ContainSingle().Which.Filas.Should().Be(0);
     }
 
@@ -300,7 +300,7 @@ public class FacturacionCuotaOperadorEndpointTests
                 ];
             var punto = new PuntoSerieCuadroDto(q.Anyo, q.Mes, EstadoCifraMensual.Parcial, cifras, lineas);
             return new SerieCuadroDireccionDto(
-                [punto with { Facturacion = null }], [new SerieTenantCuadroDto(Ebro, "Obras y Estructuras del Ebro S.L.", [punto])], escenario.SinAlcance);
+                [punto with { Facturacion = null }], [new SerieTenantCuadroDto(Ebro, "Obras y Estructuras del Ebro S.L.", [punto])], 0);
         }
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>

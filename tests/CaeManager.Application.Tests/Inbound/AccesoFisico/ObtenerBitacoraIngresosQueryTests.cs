@@ -302,25 +302,27 @@ public class ObtenerBitacoraIngresosQueryTests
     }
 
     [Fact]
-    public async Task El_corte_de_registro_deja_fuera_las_entradas_y_las_salidas_guardadas_despues()
+    public async Task Sin_paginar_entrega_todas_las_filas_en_una_instantanea_y_en_el_orden_de_la_bitacora()
     {
-        var corte = A(Dia, 12);
-        var antes = Entrar(_contratoA, _ana, A(Dia, 8));
-        // Una salida que el servidor guardó después del corte no cierra la entrada en la instantánea.
-        Salir(antes, A(Dia, 11), registradoEnUtc: A(Dia, 13));
-        // Una entrada sincronizada tarde, ocurrida antes del corte pero guardada después, no aparece.
-        Entrar(_contratoA, _luis, A(Dia, 9), "Luis Gil", registradoEnUtc: A(Dia, 12, 1));
-        var justo = Entrar(_contratoB, _luis, A(Dia, 10), "Luis Gil", registradoEnUtc: corte);
+        var entradas = Enumerable.Range(0, 1_100).Select(i => Entrar(_contratoA, Guid.NewGuid(), A(Dia, 8).AddSeconds(i / 2))).ToList();
 
-        var conCorte = await Handler().Handle(new ObtenerBitacoraIngresosQuery(RegistradoHastaUtc: corte), CancellationToken.None);
-        var sinCorte = await Handler().Handle(new ObtenerBitacoraIngresosQuery(), CancellationToken.None);
+        var todo = await Handler().Handle(new ObtenerBitacoraIngresosQuery(ConRecuentos: false) { MaximoSinPaginar = 1_100 }, CancellationToken.None);
 
-        conCorte.Ingresos.Elementos.Select(i => (i.EntradaId, i.SalidaUtc)).Should().Equal(
-            (justo.Id, (DateTime?)null), (antes.Id, (DateTime?)null));
-        conCorte.Ingresos.TotalElementos.Should().Be(2);
-        conCorte.EntradasSinSalida.Should().Be(2);
-        sinCorte.Ingresos.TotalElementos.Should().Be(3);
-        sinCorte.Ingresos.Elementos.Single(i => i.EntradaId == antes.Id).SalidaUtc.Should().Be(A(Dia, 11));
+        todo.Ingresos.TotalElementos.Should().Be(1_100);
+        todo.Ingresos.Elementos.Select(i => i.EntradaId).Should().Equal(
+            entradas.OrderByDescending(e => e.OcurridoEnUtc).ThenByDescending(e => e.Id).Select(e => e.Id));
+        _contratos.InstantaneasAbiertas.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Sin_paginar_falla_si_hay_mas_filas_que_el_maximo_en_vez_de_entregar_una_parte()
+    {
+        for (var i = 0; i < 4; i++)
+            Entrar(_contratoA, Guid.NewGuid(), A(Dia, 8 + i));
+
+        var leer = () => Handler().Handle(new ObtenerBitacoraIngresosQuery { MaximoSinPaginar = 3 }, CancellationToken.None);
+
+        await leer.Should().ThrowAsync<InvalidOperationException>().WithMessage("*máximo de 3 filas*");
     }
 
     [Fact]

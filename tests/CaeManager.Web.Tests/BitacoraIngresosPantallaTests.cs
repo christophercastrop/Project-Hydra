@@ -604,8 +604,8 @@ public class BitacoraIngresosPantallaTests : BunitContext
 
         enlace.Should().StartWith(BitacoraIngresosEndpoints.RutaExcel + "?");
         // La consulta que el endpoint construye con el enlace es la de la tabla, salvo la paginación y el recuento: mismas filas, mismo
-        // total. Pagina = 1 y TamanoPagina = 25 son solo los valores por omisión del record antes de paginar: el endpoint lee todas las
-        // páginas con el lote de PaginadorExportacion hasta su techo (BitacoraIngresosEndpointsTests, 1.234 filas en tres lotes).
+        // total. Pagina = 1 y TamanoPagina = 25 son solo los valores por omisión del record: el endpoint lee todas las
+        // filas de una vez, hasta el techo de PaginadorExportacion (BitacoraIngresosEndpointsTests, 1.234 filas).
         ConsultaDelEnlace(enlace).Should().Be(mediador.UltimaConsulta with { Pagina = 1, TamanoPagina = 25, ConRecuentos = false });
     }
 
@@ -685,6 +685,29 @@ public class BitacoraIngresosPantallaTests : BunitContext
         cut.Find("[data-pieza=rango-resumen]").TextContent.Should().Contain("02/11/2026").And.Contain("13/11/2026").And.Contain("10");
         mediador.Enviadas.OfType<ObtenerInformePermanenciaQuery>().Last().Should().Be(
             new ObtenerInformePermanenciaQuery(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13)));
+    }
+
+    [Fact]
+    public async Task En_el_resumen_dos_Trabajadores_con_el_mismo_nombre_se_distinguen_por_su_Empresa_contratista_y_su_Centro()
+    {
+        var mediador = PrepararInforme();
+        mediador.Informe = mediador.Informe with
+        {
+            PorTrabajador =
+            [
+                Resumen("Ana Pérez", 1, 0.1m, 8, 1, 0) with { Procedencia = new(["Montajes Moncayo S.L."], ["Nave norte"]) },
+                Resumen("Ana Pérez", 1, 0.1m, 2, 1, 0) with { Procedencia = new(["Otra contratista S.L."], ["Nave norte", "Planta sur"]) },
+                Resumen("Luis Gil", 1, 0.1m, 3, 1, 0),
+            ],
+        };
+
+        var cut = await ResumenConFechasAsync();
+
+        var filas = cut.FindAll("table[data-tabla=resumen] tbody tr");
+        filas.Select(f => f.QuerySelector("[data-pieza=procedencia]")?.TextContent).Should().Equal(
+            "Montajes Moncayo S.L. · Nave norte", "Otra contratista S.L. · Nave norte, Planta sur", null);
+        filas[0].TextContent.Should().Contain("8 h 00");
+        filas[1].TextContent.Should().Contain("2 h 00");
     }
 
     [Fact]

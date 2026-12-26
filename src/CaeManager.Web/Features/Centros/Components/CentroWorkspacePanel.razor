@@ -2549,13 +2549,15 @@ else
         _cambiandoGestionCae = true;
         try
         {
-            var resultado = await Mediator.Send(new EstablecerGestionCaeCentroCommand(_detalle.Id, nueva, _detalle.Version));
+            var centroId = _detalle.Id;
+            var resultado = await Mediator.Send(new EstablecerGestionCaeCentroCommand(centroId, nueva, _detalle.Version));
             if (resultado.EsFallido)
             {
                 ToastService.MostrarError(resultado.Error);
                 return;
             }
 
+            WorkspaceService.NotificarEntidadGuardada(EntidadWorkspace.Centro, centroId);
             ToastService.Mostrar(nueva == ModalidadGestionCae.SinGestionCae
                 ? Textos["GestionCaeToastSin"]
                 : Textos["GestionCaeToastCon"], TonoToast.Exito);
@@ -2591,6 +2593,12 @@ else
             }
 
             ToastService.Mostrar($"«{canal.EtiquetaProposito}» es ahora el acceso principal.", TonoToast.Exito);
+            await CargarPlataformaAsync();
+        }
+        catch (ConfirmacionDeComandoInciertaException)
+        {
+            // Pudo guardarse, y otra persona pudo cambiarlo después: se enseña lo que hay antes de volver a decidir.
+            ToastService.Mostrar(Textos["AccesoPrincipalSinConfirmar"].Value, TonoToast.Advertencia);
             await CargarPlataformaAsync();
         }
         catch (Exception)

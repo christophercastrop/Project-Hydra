@@ -109,6 +109,23 @@ public class DetectarCamposDocumentoQueryHandlerTests
         resultado.Valor.FechaVencimientoPropuesta.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(95, 26)]
+    [InlineData(95, 2)]
+    [InlineData(95, 0)]
+    [InlineData(60, 2)]
+    [InlineData(60, 0)]
+    public async Task La_deteccion_conserva_las_paginas_sin_leer_incluso_sin_sugerencias(int confianza, int sinLeer)
+    {
+        var resultado = await DetectarConAsync(new() { ["fechaEmision"] = "2026-03-01" }, confianza, sinLeer);
+
+        resultado.Valor.PaginasSinLeer.Should().Be(sinLeer);
+        if (confianza == 95)
+            resultado.Valor.FechaEmisionLeida.Should().Be(new DateOnly(2026, 3, 1));
+        else
+            resultado.Valor.FechaEmisionLeida.Should().BeNull();
+    }
+
     [Fact]
     public async Task Con_confianza_baja_no_se_propone_ninguna_fecha()
     {
@@ -227,9 +244,11 @@ public class DetectarCamposDocumentoQueryHandlerTests
         public IQueryable<DeteccionTrabajador> DeteccionesTrabajador => throw new NotSupportedException();
     }
 
-    private static Task<Result<DeteccionCamposDocumentoDto>> DetectarConAsync(Dictionary<string, string?> campos, int confianza)
+    private static Task<Result<DeteccionCamposDocumentoDto>> DetectarConAsync(
+        Dictionary<string, string?> campos, int confianza, int paginasSinLeer = 0)
     {
-        var extraccion = new ExtraccionEstructuradaDto(TipoDetectado: null, campos, confianza, NotasValidacion: null);
+        var extraccion = new ExtraccionEstructuradaDto(TipoDetectado: null, campos, confianza, NotasValidacion: null,
+            PaginasSinLeer: paginasSinLeer);
         var handler = new DetectarCamposDocumentoQueryHandler(
             new RouterQueDevuelve(Result.Exito(extraccion)),
             tiposDocumentoContext: null!,

@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using CaeManager.Application.Common;
@@ -50,12 +51,14 @@ namespace CaeManager.Infrastructure.Identity;
 /// <c>SECURITY DEFINER</c> de la que solo se lee ese dato, y leen la fila dentro de
 /// <see cref="AmbitoTenantExplicito"/>: bajo la política de su propio Tenant, igual
 /// que <c>ApiKeyAuthenticationHandler</c> con <c>app_tenant_de_clave_api</c>. Los roles
-/// de la cuenta (<c>GetRolesAsync</c>; no <c>IsInRoleAsync</c> ni <c>GetUsersInRoleAsync</c>)
-/// se leen en ese mismo ámbito, para no depender de que <c>AspNetUserRoles</c> deje ver
-/// filas sin Tenant. Las escrituras de esos caminos (el contador de intentos fallidos, el restablecimiento
-/// de la contraseña, el vínculo de la identidad de Microsoft) corren en el Tenant de la cuenta que se
-/// escribe. Fuera de ese ámbito, o con Tenant, el almacén se comporta como el de
-/// Identity y la política decide.
+/// de la cuenta (<c>GetRolesAsync</c>; no <c>IsInRoleAsync</c> ni <c>GetUsersInRoleAsync</c>),
+/// sus claims (<c>GetClaimsAsync</c>), sus accesos externos (<c>GetLoginsAsync</c>) y sus tokens
+/// (<c>FindTokenAsync</c>) se leen en ese mismo ámbito; quitar un acceso externo y quitar o cambiar
+/// un claim no pasan por aquí, y ningún camino de identificación los usa. <c>FindByLoginAsync</c>
+/// identifica la cuenta a partir del vínculo. Las escrituras de esos caminos (el contador de intentos
+/// fallidos, el restablecimiento de la contraseña, el vínculo de la identidad de Microsoft) corren en
+/// el Tenant de la cuenta que se escribe. Fuera de ese ámbito, o con Tenant, el almacén se comporta
+/// como el de Identity y la política decide.
 /// </para>
 /// </summary>
 public class AlmacenUsuarios(
@@ -87,7 +90,10 @@ public class AlmacenUsuarios(
 
     // ── Cuentas antes de que exista Tenant (P1-M1) ─────────────────────────
 
-    private bool ResuelveSinTenant => tenantActual.TenantId is null && AmbitoIdentificacionSinTenant.Abierto;
+    private bool ResuelveSinTenant => IdentificaSinTenant(tenantActual);
+
+    private static bool IdentificaSinTenant(ITenantActual tenantActual) =>
+        tenantActual.TenantId is null && AmbitoIdentificacionSinTenant.Abierto;
 
     public override async Task<ApplicationUser?> FindByIdAsync(string userId, CancellationToken cancellationToken = default)
     {
@@ -132,6 +138,18 @@ public class AlmacenUsuarios(
     public override Task<IList<string>> GetRolesAsync(ApplicationUser user, CancellationToken cancellationToken = default) =>
         EnTenantDeLaCuentaAsync(user, () => base.GetRolesAsync(user, cancellationToken));
 
+    public override Task<IList<Claim>> GetClaimsAsync(ApplicationUser user, CancellationToken cancellationToken = default) =>
+        EnTenantDeLaCuentaAsync(user, () => base.GetClaimsAsync(user, cancellationToken));
+
+    public override Task<IList<UserLoginInfo>> GetLoginsAsync(ApplicationUser user, CancellationToken cancellationToken = default) =>
+        EnTenantDeLaCuentaAsync(user, () => base.GetLoginsAsync(user, cancellationToken));
+
+    // Toda lectura de un token pasa por aquí (la clave TOTP, los códigos de recuperación), también la que
+    // precede a guardarlo o a borrarlo.
+    protected override Task<IdentityUserToken<Guid>?> FindTokenAsync(
+        ApplicationUser user, string loginProvider, string name, CancellationToken cancellationToken) =>
+        EnTenantDeLaCuentaAsync(user, () => base.FindTokenAsync(user, loginProvider, name, cancellationToken));
+
     public override Task<IdentityResult> CreateAsync(ApplicationUser user, CancellationToken cancellationToken = default) =>
         EnTenantDeLaCuentaAsync(user, () => base.CreateAsync(user, cancellationToken));
 
@@ -144,13 +162,17 @@ public class AlmacenUsuarios(
     /// <summary>
     /// Una cuenta que un camino sin Tenant ya tiene delante (la cargó por su clave
     /// dentro del mismo ámbito, o le está vinculando el SSO su identidad) se escribe, y sus
-    /// roles se leen, en su propio Tenant. Con Tenant en el contexto, o fuera del ámbito,
-    /// decide la política con el contexto que haya.
+    /// roles, claims, accesos externos y tokens se leen, en su propio Tenant. Con Tenant en el
+    /// contexto, o fuera del ámbito, decide la política con el contexto que haya.
     /// </summary>
-    private async Task<T> EnTenantDeLaCuentaAsync<T>(ApplicationUser user, Func<Task<T>> operar)
+    private Task<T> EnTenantDeLaCuentaAsync<T>(ApplicationUser user, Func<Task<T>> operar) =>
+        EnTenantDeLaCuentaAsync(tenantActual, user, operar);
+
+    /// <summary>La misma regla para <see cref="RegistroUltimoPasoTotpPostgres"/>, que escribe un token sin pasar por el almacén.</summary>
+    internal static async Task<T> EnTenantDeLaCuentaAsync<T>(ITenantActual tenantActual, ApplicationUser user, Func<Task<T>> operar)
     {
         ArgumentNullException.ThrowIfNull(user);
-        if (!ResuelveSinTenant || user.TenantId == Guid.Empty) return await operar();
+        if (!IdentificaSinTenant(tenantActual) || user.TenantId == Guid.Empty) return await operar();
 
         using (AmbitoTenantExplicito.Establecer(user.TenantId))
             return await operar();

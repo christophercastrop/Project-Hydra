@@ -434,20 +434,29 @@ public class TransaccionDeComandoFalsa : ITransaccionDeComando
     public int Confirmadas { get; private set; }
     public int Deshechas { get; private set; }
 
+    /// <summary>Se invoca al deshacer: los repositorios en memoria no sueltan solos lo que no llegó a guardarse.</summary>
+    public Action? AlDeshacer { get; set; }
+
     public async Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
     {
         Ejecutadas++;
         try
         {
             var resultado = await operacion(cancellationToken);
-            if (resultado.EsFallido) Deshechas++;
+            if (resultado.EsFallido) Deshacer();
             else Confirmadas++;
             return resultado;
         }
         catch
         {
-            Deshechas++;
+            Deshacer();
             throw;
         }
+    }
+
+    private void Deshacer()
+    {
+        Deshechas++;
+        AlDeshacer?.Invoke();
     }
 }

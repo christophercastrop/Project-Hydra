@@ -77,7 +77,7 @@ public class ProveedorTotpDeUnSoloUso(
             && CoincideCodigo(bytesClave, previo.Paso, token))
             return true;
 
-        var guardado = await registro.LeerAsync(user.Id);
+        var guardado = await registro.LeerAsync(user);
         var ultimo = UltimoPasoAceptado(guardado, huella);
 
         long? aceptado = null;
@@ -104,7 +104,7 @@ public class ProveedorTotpDeUnSoloUso(
         }
 
         if (!await registro.SustituirAsync(
-                user.Id, guardado, pasoAceptado.ToString(CultureInfo.InvariantCulture) + ":" + huella))
+                user, guardado, pasoAceptado.ToString(CultureInfo.InvariantCulture) + ":" + huella))
         {
             // Otra verificación de la misma cuenta guardó entre la lectura y la escritura (dos envíos
             // simultáneos, otra réplica): falla en cerrado.
