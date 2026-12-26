@@ -22,6 +22,9 @@ public class AsistenteIaService
 
     public bool Abierto { get; private set; }
 
+    /// <summary>Al empezar otra conversación, las respuestas pendientes dejan de pertenecer al hilo compartido.</summary>
+    public int VersionConversacion { get; private set; }
+
     /// <summary>Lo que ve la persona: mensajes, avisos y planes, en orden.</summary>
     public List<EntradaHilo> Hilo { get; } = [];
 
@@ -60,6 +63,7 @@ public class AsistenteIaService
 
     public void NuevaConversacion()
     {
+        VersionConversacion++;
         Hilo.Clear();
         Historial.Clear();
         Cambio?.Invoke();

@@ -51,7 +51,10 @@ public class ValidacionInboundConBackendTests : BunitContext
         public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult<string?>("GestorCae");
         public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(Guid.Empty);
         public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
+        public CaeManager.Application.Common.PapelActivo Papel { get; set; } = CaeManager.Application.Common.PapelActivo.TenantDeOrigen;
+        public Task<CaeManager.Application.Common.PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(Papel);
     }
+    private readonly UsuarioFijo _usuarioFijo = new();
     private readonly OpcionesValidacionInbound _opciones = new() { Habilitado = true };
 
     public ValidacionInboundConBackendTests()
@@ -66,7 +69,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         Services.AddSingleton(Options.Create(_opciones));
         Services.AddScoped<IServicioValidacionInbound, ServicioValidacionInboundConBackend>();
         Services.AddSingleton(_aperturas);
-        Services.AddSingleton<CaeManager.Application.Common.ICurrentUserService>(new UsuarioFijo());
+        Services.AddSingleton<CaeManager.Application.Common.ICurrentUserService>(_usuarioFijo);
         Services.AddScoped<ColaEnCursoValidacion>();
         Services.AddScoped<FilasPorValidarEnPantalla>();
         Services.AddScoped<IPersonaEnCentroPorValidar, PersonaEnCentroFalsa>();
@@ -699,7 +702,7 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Fact]
-    public void Si_falla_la_relectura_tras_validar_el_unico_documento_se_descuenta_el_resuelto_y_se_termina_la_cola()
+    public void Si_falla_la_relectura_tras_validar_el_unico_documento_no_se_da_la_cola_por_terminada_hasta_reintentar()
     {
         var id = PrepararEmpate(1).Single();
         var cut = Abrir(id);
@@ -709,7 +712,18 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         _mediador.Comandos.Should().ContainSingle();
         _mediador.Consultas.Should().Be(2);
-        cut.Markup.Should().Contain("No te queda nada por validar").And.NotContain("Has terminado este recorrido.");
+        cut.Find("[role=alert][data-pieza=cola-sin-comprobar]").TextContent.Should().Contain("No se pudieron cargar los documentos pendientes.");
+        cut.Markup.Should().NotContain("No te queda nada por validar").And.NotContain("Has terminado este recorrido.");
+
+        // Mientras tanto ha entrado otro documento: el reintento lo cuenta.
+        _mediador.Espera = null;
+        _mediador.Cola.Clear();
+        _mediador.Cola.Add(Pendiente(DocB, "Luis Gil"));
+        Pulsar(cut, "Reintentar");
+
+        _mediador.Comandos.Should().ContainSingle("reintentar solo relee la cola");
+        cut.Markup.Should().Contain("Has terminado este recorrido.").And.Contain("Queda 1 documento por validar en la cola.")
+            .And.NotContain("No se pudieron cargar");
     }
 
     [Theory]
@@ -1295,11 +1309,14 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Theory]
-    [InlineData("es-ES", "Decisión registrada. Se aplica pasados 10 segundos, al volver a abrir Documentos por validar.")]
-    [InlineData("ca-ES", "Decisió registrada. S’aplica passats 10 segons, en tornar a obrir Documents per validar.")]
-    public void Validar_tras_confirmar_dice_que_la_decision_aun_no_se_ha_aplicado(string idioma, string esperado) =>
+    [InlineData("es-ES", false, "Decisión registrada. Se aplica pasados 10 segundos, al volver a abrir Documentos por validar.")]
+    [InlineData("ca-ES", false, "Decisió registrada. S’aplica passats 10 segons, en tornar a obrir Documents per validar.")]
+    [InlineData("es-ES", true, "Decisión registrada. Se aplica sola en unos segundos, aunque salgas de esta página.")]
+    [InlineData("ca-ES", true, "Decisió registrada. S’aplica sola en uns segons, encara que surtis d’aquesta pàgina.")]
+    public void Validar_tras_confirmar_dice_cuando_se_aplica_la_decision(string idioma, bool enServidor, string esperado) =>
         EnIdioma(idioma, () =>
         {
+            _opciones.AplicarEnServidor = enServidor;
             var cut = Detalle(DocA);
             cut.Find(".vd-botones .boton-primario").Click();
             cut.Find("[role=dialog] .boton-primario").Click();
@@ -1308,6 +1325,38 @@ public class ValidacionInboundConBackendTests : BunitContext
             _mediador.Comandos.Should().ContainSingle();
             Services.GetRequiredService<ToastService>().Mensajes.Should().BeEmpty();
         });
+
+    /// <summary>Lo que el servidor no toma se dice como con el servidor apagado: espera a que alguien vuelva a la cola.</summary>
+    [Fact]
+    public void Quien_no_es_del_Tenant_propietario_lee_que_se_aplica_al_volver_a_la_cola()
+    {
+        _opciones.AplicarEnServidor = true;
+        _usuarioFijo.Papel = CaeManager.Application.Common.PapelActivo.Inbound;
+        var cut = Detalle(DocA);
+        cut.Find(".vd-botones .boton-primario").Click();
+        cut.Find("[role=dialog] .boton-primario").Click();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("al volver a abrir Documentos por validar"));
+        cut.Markup.Should().NotContain("Se aplica sola");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Solo_un_Validar_se_anuncia_como_que_se_aplica_solo(bool rechazar)
+    {
+        _opciones.AplicarEnServidor = true;
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        await servicio.ObtenerColaAsync();
+        var fila = _mediador.Cola[0];
+        var huella = await EntregarAsync(servicio, DocA);
+
+        var registrado = rechazar
+            ? await servicio.RechazarAsync(new(Fila(DocA), "Otro", "Falta la firma.", fila.FechaEmision, fila.FechaVencimiento, huella))
+            : await servicio.ValidarAsync(new(Fila(DocA), fila.FechaEmision, fila.FechaVencimiento, true, [], HuellaVista: huella));
+
+        registrado.Valor!.SeAplicaSolo.Should().Be(!rechazar);
+    }
 
     [Fact]
     public void Sin_haber_descargado_el_certificado_no_se_valida_aunque_se_descargue_despues_de_elegir_la_conclusion()

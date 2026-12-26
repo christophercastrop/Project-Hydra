@@ -549,7 +549,7 @@
 
             <div class="acciones-formulario acciones-entre">
                 <Boton Variante="VarianteBoton.Secundario" OnClick="() => IrAPaso(3)">@Textos["BotonRevisarElPlan"]</Boton>
-                <Boton Variante="VarianteBoton.Primario" Deshabilitado="!_confirmado" Cargando="_importando" OnClick="SolicitarImportacion">@Textos["BotonImportarAhora"]</Boton>
+                <Boton Variante="VarianteBoton.Primario" Deshabilitado="!_confirmado || !HayCambiosSinGuardar" Cargando="_importando" OnClick="SolicitarImportacion">@Textos["BotonImportarAhora"]</Boton>
             </div>
         </div>
     }
@@ -563,6 +563,11 @@
                     <span class="icono-exito-reporte"><Icono Nombre="check" Tamano="TamanoIcono.Medio" /></span>
                     <span class="titulo-reporte-importacion">@Textos["TituloImportacionCompletada"]</span>
                 </div>
+
+                @if (_avisoHistorial)
+                {
+                    <div class="aviso-altas-importacion" role="status">@Textos["AvisoRegistroHistorial"]</div>
+                }
 
                 <div class="rejilla-reporte-importacion">
                     @if (_resultadoSimple is { } rs)
@@ -597,7 +602,10 @@
                     <TablaItemsImportacion DniCompleto="_dniCompleto" Items="omitidosReporte" Tono="TonoBadge.Peligro" />
                 }
 
-                <span class="nota-reporte-importacion">@Textos["NotaReporte"]</span>
+                @if (!_avisoHistorial)
+                {
+                    <span class="nota-reporte-importacion">@Textos["NotaReporte"]</span>
+                }
 
                 @* Mockup «Importar Documentos», reporte: los documentos del lote
                    existen sin archivo. Solo si se creó alguno: con cero no hay

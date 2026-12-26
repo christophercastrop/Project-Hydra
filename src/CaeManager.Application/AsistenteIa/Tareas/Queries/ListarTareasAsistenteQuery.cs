@@ -21,7 +21,8 @@ public record ResumenTareaAsistenteDto(
     Guid Id,
     EstadoTareaAsistente Estado,
     string PrimerTextoOriginal,
-    DateTime ActualizadaEnUtc);
+    DateTime ActualizadaEnUtc,
+    Guid Version = default);
 
 public class ListarTareasAsistenteQueryHandler(
     ITareasAsistenteQueryContext contexto,
@@ -59,7 +60,8 @@ public class ListarTareasAsistenteQueryHandler(
                 .Where(u => u.TareaAsistenteId == t.Id && u.Numero == 1)
                 .Select(u => u.TextoOriginal)
                 .FirstOrDefault() ?? string.Empty,
-            t.ActualizadaEnUtc));
+            t.ActualizadaEnUtc,
+            t.Version));
 
     /// <summary>
     /// Los planes confirmados que quedaron a medias (un paso falló o se cortó), todos y
