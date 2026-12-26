@@ -653,6 +653,8 @@ public class ObtenerConversacionPorIdQueryHandler(
             TipoEventoConversacion.AdjuntoDescartado => "Se descartó un adjunto de esta conversación.",
             TipoEventoConversacion.AdjuntoReabierto => "Un adjunto de esta conversación volvió a quedar pendiente.",
             TipoEventoConversacion.AdjuntoDividido => "Se dividió un adjunto PDF de esta conversación.",
+            TipoEventoConversacion.AdjuntosSinGuardar =>
+                "Un correo recibido traía archivos que no se han podido guardar aquí. Ábrelo en el buzón o pide que te los envíen de nuevo.",
 
             _ => "Evento del sistema."
         };
