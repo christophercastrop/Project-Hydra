@@ -137,16 +137,19 @@ public sealed class SubidaDocumentoTenantTecConBackend(
     /// <summary>
     /// La lista vuelve a leerse para ofrecer el siguiente pendiente, ya sin el que se acaba de subir. Es solo una ayuda para
     /// encadenar: un fallo aquí (también una cancelación) no deshace ni oculta que el documento se guardó. Primero los del
-    /// mismo contrato de acceso, para no saltar de Centro mientras quede algo en el que se está.
+    /// mismo contrato de acceso, para no saltar de Centro mientras quede algo en el que se está. Lee también los veredictos: lo
+    /// ya validado sin su original no está pendiente, y solo se ofrece lo que la lista deja subir.
     /// </summary>
     private async Task<RequerimientoTecDto?> SiguientePendienteAsync(Guid subidoId, Guid contratoId, CancellationToken ct)
     {
         try
         {
-            return (await mediator.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false), ct))
-                .Where(f => f.Id != subidoId && f.AdmiteSubida
+            return (await mediator.Send(new ObtenerRequerimientosTecQuery(), ct))
+                // Lo que ya espera validación está entregado, aunque la aceptación anterior siga pidiendo renovarlo.
+                .Where(f => f.Id != subidoId && f.AdmiteSubida && f.PendienteDeValidacion is null
                     && f.Estado is EstadoRequerimientoTecSinVeredicto.PendienteDeSubir
-                        or EstadoRequerimientoTecSinVeredicto.RechazadoPorReingreso)
+                        or EstadoRequerimientoTecSinVeredicto.RechazadoPorReingreso
+                    && LaListaDejaSubir(f))
                 // Orden estable: dentro y fuera del contrato se respeta el de la lectura.
                 .OrderByDescending(f => f.ContratoAccesoId == contratoId)
                 .FirstOrDefault();
@@ -158,6 +161,13 @@ public sealed class SubidaDocumentoTenantTecConBackend(
                 subidoId, DiagnosticoExcepcion.Describir(excepcion));
             return null;
         }
+    }
+
+    // La entrega solo distingue «Pendiente de validar» de «Guardado», y ninguno de los dos se ofrece.
+    private static bool LaListaDejaSubir(RequerimientoTecDto f)
+    {
+        var situacion = RequerimientosTenantTecConBackend.SituacionDe(f, EstadoEntregaTec.NoDisponible);
+        return RequerimientosTenantTecConBackend.PuedeSubir(f, situacion.Estado, situacion.Sustituta);
     }
 
     /// <summary>

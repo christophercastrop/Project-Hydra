@@ -36,6 +36,12 @@
   <data name="Paso2Varios" xml:space="preserve">
     <value>{0} documentos por validar.</value>
   </data>
+  <data name="Paso2Contando" xml:space="preserve">
+    <value>Contando los documentos por validar…</value>
+  </data>
+  <data name="Paso2SinContar" xml:space="preserve">
+    <value>No se han podido contar los documentos por validar.</value>
+  </data>
   <data name="Paso2Accion" xml:space="preserve">
     <value>Abrir la cola de validación</value>
   </data>
