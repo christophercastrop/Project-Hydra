@@ -36,7 +36,11 @@ public sealed record DatosContratoPlanTec(Guid CentroId, string? NombreTce, stri
     DateOnly? FechaFin, bool ParticipacionEnVigor);
 
 public sealed record PlanSujetoTecDto(SujetoRequerimientoTec Sujeto, Guid SujetoId, string Nombre,
-    bool FaltaConfirmarAsignacion, IReadOnlyList<TareaRequerimientoTecDto> Requerimientos);
+    bool FaltaConfirmarAsignacion, IReadOnlyList<TareaRequerimientoTecDto> Requerimientos)
+{
+    /// <summary>La asignación del Trabajador al contrato; nula para la Empresa.</summary>
+    public Guid? AsignacionId { get; init; }
+}
 
 public enum MotivoBloqueoSubidaTec
 {
@@ -136,7 +140,9 @@ public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound au
             Contrato = new(contrato.CentroId, contrato.NombreTce, ObtenerQuienLeeQueryHandler.EstadoMostrado(contrato),
                 contrato.FechaInicio, contrato.FechaFin, enVigor),
             Sujetos = plan.Sujetos.Concat(sinTareas).OrderBy(s => s.Sujeto)
-                .ThenBy(s => s.Nombre, StringComparer.InvariantCultureIgnoreCase).ThenBy(s => s.SujetoId).ToArray()
+                .ThenBy(s => s.Nombre, StringComparer.InvariantCultureIgnoreCase).ThenBy(s => s.SujetoId)
+                .Select(s => s.Sujeto == SujetoRequerimientoTec.Trabajador ? s with { AsignacionId = porTrabajador[s.SujetoId].Id } : s)
+                .ToArray()
         };
     }
 
@@ -166,7 +172,7 @@ public sealed class ObtenerPlanDocumentalTecQueryHandler(IAutorizacionInbound au
             var pendiente = grupo.Key.Sujeto == SujetoRequerimientoTec.Trabajador && grupo.Any(f => !f.AsignacionConfirmada);
             var tareas = grupo.Select(f => Tarea(f, !pendiente && lectura == SituacionLecturaTec.Vigente) with
             {
-                Formularios = f.EsAptitudMedica || pendiente ? [] : f.Niveles.Where(EsDeCentro)
+                Formularios = f.EsAptitudMedica || pendiente || f.Sujeto == SujetoRequerimientoTec.Trabajador && !f.AdmiteFormulario ? [] : f.Niveles.Where(EsDeCentro)
                     .SelectMany(n => porNivel[(f.TipoDocumentoId, f.Sujeto.ToString(), n.RequisitoId)])
                     .Where(o => !o.Colectivo || f.Sujeto == SujetoRequerimientoTec.Trabajador)
                     .Distinct().OrderBy(o => o.Idioma, StringComparer.Ordinal).ThenBy(o => o.PublicacionId).ToArray()

@@ -3,6 +3,7 @@ using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequer
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using FluentAssertions;
 using Xunit;
@@ -53,6 +54,43 @@ public partial class ObtenerRequerimientosTecQueryTests
         Para(aplicable with { EsAptitudMedica = true }).Should().BeEmpty();
         Para(aplicable with { Niveles = [nivel with { AmbitoDocumento = "GeneralTec" }] }).Should().BeEmpty();
         Para(aplicable with { Niveles = [nivel with { CapaPlantilla = "ExigenciaContrato" }] }).Should().BeEmpty();
+    }
+
+    /// <summary>La generación exige que la persona esté de alta en la Empresa propia: el plan no ofrece lo que se rechazaría.</summary>
+    [Theory]
+    [InlineData(null, null, true)]
+    [InlineData(0, null, true)]
+    [InlineData(1, null, false)]
+    [InlineData(-30, 0, true)]
+    [InlineData(-30, -1, false)]
+    public async Task El_plan_solo_ofrece_formularios_de_quien_esta_de_alta_ese_dia(int? alta, int? baja, bool seOfrece)
+    {
+        _asignado.ActualizarFicha(null, null, null, null, null, alta is { } a ? _hoy.AddDays(a) : null, baja is { } b ? _hoy.AddDays(b) : null,
+            null, null, null, null);
+
+        await ComprobarFormularioAsync(seOfrece);
+    }
+
+    [Fact]
+    public async Task El_plan_no_ofrece_formularios_de_un_Trabajador_de_otra_Empresa_empleadora()
+    {
+        _empresas.ListaEmpresas.Remove(_propia);
+        var otraPropia = new Empresa("Otra propia S.L.");
+        _empresas.ListaEmpresas.Add(otraPropia);
+
+        await ComprobarFormularioAsync(seOfrece: false);
+    }
+
+    private async Task ComprobarFormularioAsync(bool seOfrece)
+    {
+        var fila = await PrepararFila(true);
+        var nivel = new NivelRequerimientoTecDto(Guid.NewGuid(), "DeCentro", "EspecificoCentro");
+        var opcion = new OpcionFormularioCentroTec(Guid.NewGuid(), nivel.RequisitoId, "es", true);
+
+        var tarea = ObtenerPlanDocumentalTecQueryHandler.Componer(_contrato, [fila with { Niveles = [nivel] }], Panorama(),
+            [new FormularioDisponibleTec(_contrato, fila.TipoDocumentoId, "Trabajador", opcion)])!.Sujetos.Single().Requerimientos.Single();
+
+        tarea.Formularios.Should().HaveCount(seOfrece ? 1 : 0, "la tarea sigue a la vista en los dos casos");
     }
 
     [Fact]
