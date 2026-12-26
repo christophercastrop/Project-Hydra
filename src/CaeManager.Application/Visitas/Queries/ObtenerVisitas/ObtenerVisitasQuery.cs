@@ -88,7 +88,8 @@ public record VisitaListaDto(
     // Estado GUARDADO en la Visita (Visita.DocumentacionGestionadaEnUtc): cuándo se envió el
     // paquete de acreditación o se marcó a mano. Null = por gestionar.
     DateTime? DocumentacionGestionadaEnUtc = null, int? TrabajadoresListos = null,
-    EstadoDocumento? PeorEstadoDocumental = null, TimeOnly? HoraEstimadaAcceso = null)
+    EstadoDocumento? PeorEstadoDocumental = null, TimeOnly? HoraEstimadaAcceso = null,
+    bool AlgunoNoLlegaAlFinal = false)
 {
     /// <summary>
     /// Lo que la columna «Documentación» pinta en rojo: ni cancelada, ni en un
@@ -441,9 +442,10 @@ public class ObtenerVisitasQueryHandler(ICentrosQueryContext centrosContext, ICo
                     .Select(t => t.NombreCompleto)
                     .ToList(),
                 DocumentacionGestionadaEnUtc: p.DocumentacionGestionadaEnUtc,
-                TrabajadoresListos: seccionesTrabajadores.Count(DocumentacionExigidaEnVisita.EnRegla),
+                TrabajadoresListos: seccionesTrabajadores.Count(DocumentacionExigidaEnVisita.EstaListo),
                 PeorEstadoDocumental: estados.OrderBy(SeveridadEstadoDocumento.Rango).First(),
-                HoraEstimadaAcceso: p.HoraEstimadaAcceso);
+                HoraEstimadaAcceso: p.HoraEstimadaAcceso,
+                AlgunoNoLlegaAlFinal: secciones.SelectMany(s => s.Documentos).Any(DocumentacionExigidaEnVisita.NoLlegaAlFinal));
         }).ToList();
 
         return new ResultadoPaginado<VisitaListaDto>(elementos, total, request.Pagina, request.TamanoPagina) { RecuentosPorEstado = recuentosPorEstado, ResumenPorGrupo = resumenPorGrupo };

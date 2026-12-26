@@ -14,15 +14,13 @@ namespace CaeManager.Web.Features.Inbound.AccesoFisico;
 /// <summary>
 /// Descarga de la bitácora de ingresos (AF-08) en CSV o Excel, con los filtros de la pantalla, y del informe de permanencia en PDF
 /// (AF-11b, <see cref="ExportarResumenPdfAsync"/>). Lee con la misma consulta que la
-/// pantalla, <see cref="ObtenerBitacoraIngresosQuery"/>, página a página y sin el recuento de entradas sin salida, hasta el techo
-/// de <see cref="PaginadorExportacion"/>; así el número de filas del fichero es el total que enseña la pantalla. Todas las páginas
-/// llevan el mismo corte <see cref="ObtenerBitacoraIngresosQuery.RegistradoHastaUtc"/>, tomado al empezar: lo que la portería
-/// registre durante la descarga queda acotado al corte. No es una instantánea estricta: una entrada sellada antes del corte y
-/// confirmada después de leída una página desplaza el OFFSET, y el fichero puede repetir una fila en el salto de página sin incluir
-/// la nueva. Los roles son los
+/// pantalla, <see cref="ObtenerBitacoraIngresosQuery"/>, en una sola lectura sin página ni recuentos
+/// (<see cref="ObtenerBitacoraIngresosQuery.MaximoSinPaginar"/>, con el techo de <see cref="PaginadorExportacion"/>): lo que la
+/// portería registre durante la descarga no repite ni quita filas. Los roles son los
 /// de la página (<see cref="RolesDeListados"/>): el rol de control de acceso y el rol Cliente no descargan, y la consulta pide
 /// además <c>LeerInbound</c> y la Asignación de Cartera. Columnas: las de la maqueta salvo «Portería», que la bitácora todavía no
-/// guarda (los puntos de acceso son de AF-13a). El CSV escapa fórmulas como la liquidación del Operador CAE externo
+/// guarda (los puntos de acceso son de AF-13a). Sin las dos fechas no hay descarga (400), como en el informe de permanencia, y tampoco
+/// con un rango de más de <see cref="ObtenerBitacoraIngresosQuery.DiasMaximos"/> días, que el informe recorta. El CSV escapa fórmulas como la liquidación del Operador CAE externo
 /// (<see cref="TextoCsv"/>), con su propio separador y sin depender de Facturación. El rastro de exportación anota los filtros,
 /// salvo el texto del filtro de Trabajador, que es un dato personal: de él solo queda que lo hubo.
 /// </summary>
@@ -126,12 +124,12 @@ public static class BitacoraIngresosEndpoints
     /// <summary>Una fila del PDF: el valor de cada celda, en el orden de las cabeceras. Pública para probar las celdas sin abrir el binario.</summary>
     public static string[] FilaResumen(ResumenPermanenciaDto r, BitacoraIngresosUi.Agrupacion agrupacion, IStringLocalizer<TextosBitacoraIngresos> textos) =>
     [
-        r.Nombre ?? agrupacion switch
+        (r.Nombre ?? agrupacion switch
         {
             BitacoraIngresosUi.Agrupacion.Empresa => textos["EmpresaNoDisponible"].Value,
             BitacoraIngresosUi.Agrupacion.Centro => textos["CentroNoDisponible"].Value,
             _ => "—",
-        },
+        }) + (BitacoraIngresosUi.Procedencia(r, textos) is { } procedencia ? $"\n{procedencia}" : string.Empty),
         r.Dias.ToString(System.Globalization.CultureInfo.InvariantCulture), BitacoraIngresosUi.Frecuencia(r.Frecuencia),
         BitacoraIngresosUi.HorasTotales(r), BitacoraIngresosUi.MediaPorDia(r, agrupacion),
         r.IngresosSinSalida > 0 ? r.IngresosSinSalida.ToString(System.Globalization.CultureInfo.InvariantCulture) : "—",
@@ -139,10 +137,13 @@ public static class BitacoraIngresosEndpoints
 
     public static async Task<IResult> ExportarCsvAsync(
         IMediator mediator, IRegistroExportacionService registroExportacion, IStringLocalizer<TextosBitacoraIngresos> textos,
-        TimeProvider reloj, CancellationToken cancellationToken,
+        CancellationToken cancellationToken,
         string? centro = null, string? empresa = null, string? trabajador = null, string? desde = null, string? hasta = null)
     {
-        var consulta = Consulta(centro, empresa, trabajador, desde, hasta) with { RegistradoHastaUtc = reloj.GetUtcNow().UtcDateTime };
+        var consulta = Consulta(centro, empresa, trabajador, desde, hasta);
+        if (!ObtenerBitacoraIngresosQuery.RangoCompleto(consulta.Desde, consulta.Hasta)
+            || ObtenerBitacoraIngresosQuery.RangoDemasiadoAmplio(consulta.Desde, consulta.Hasta))
+            return Results.BadRequest();
         var filas = await FilasAsync(mediator, consulta, textos, cancellationToken);
 
         var texto = new StringBuilder();
@@ -156,10 +157,13 @@ public static class BitacoraIngresosEndpoints
 
     public static async Task<IResult> ExportarExcelAsync(
         IMediator mediator, IRegistroExportacionService registroExportacion, IStringLocalizer<TextosBitacoraIngresos> textos,
-        TimeProvider reloj, CancellationToken cancellationToken,
+        CancellationToken cancellationToken,
         string? centro = null, string? empresa = null, string? trabajador = null, string? desde = null, string? hasta = null)
     {
-        var consulta = Consulta(centro, empresa, trabajador, desde, hasta) with { RegistradoHastaUtc = reloj.GetUtcNow().UtcDateTime };
+        var consulta = Consulta(centro, empresa, trabajador, desde, hasta);
+        if (!ObtenerBitacoraIngresosQuery.RangoCompleto(consulta.Desde, consulta.Hasta)
+            || ObtenerBitacoraIngresosQuery.RangoDemasiadoAmplio(consulta.Desde, consulta.Hasta))
+            return Results.BadRequest();
         var filas = await FilasAsync(mediator, consulta, textos, cancellationToken);
 
         var (libro, escritas) = await LibroDeListado.EscribirAsync(
@@ -180,7 +184,7 @@ public static class BitacoraIngresosEndpoints
     /// <summary>
     /// La consulta de unos filtros en texto: la usan la pantalla y las dos descargas, así que es el único punto que normaliza los
     /// filtros (el texto del Trabajador sale recortado, y en blanco no filtra). La página y el tamaño de página son los valores por
-    /// omisión de la consulta: la pantalla pone los suyos y la descarga los del lote de <see cref="PaginadorExportacion"/>.
+    /// omisión de la consulta: la pantalla pone los suyos y la descarga lee sin paginar.
     /// </summary>
     public static ObtenerBitacoraIngresosQuery Consulta(string? centro, string? empresa, string? trabajador, string? desde, string? hasta) =>
         new(
@@ -205,11 +209,9 @@ public static class BitacoraIngresosEndpoints
         var empresaNoDisponible = textos["EmpresaNoDisponible"].Value;
         var centroNoDisponible = textos["CentroNoDisponible"].Value;
         var filas = new List<string[]>();
-        await foreach (var ingreso in PaginadorExportacion.PaginarAsync(async (pagina, tamano) =>
-                           (await mediator.Send(consulta with { Pagina = pagina, TamanoPagina = tamano }, cancellationToken)).Ingresos,
-                           // El lote es el techo de página del handler: uno mayor se recortaría y el paginador pararía tras
-                           // la primera página, con un fichero truncado sin error.
-                           tamanoLote: ObtenerBitacoraIngresosQueryHandler.TamanoPaginaMaximo))
+        var bitacora = await mediator.Send(
+            consulta with { MaximoSinPaginar = PaginadorExportacion.MaximoElementosPorDefecto }, cancellationToken);
+        foreach (var ingreso in bitacora.Ingresos.Elementos)
         {
             filas.Add(
             [

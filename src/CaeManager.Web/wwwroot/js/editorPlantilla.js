@@ -14,6 +14,8 @@
 // según edita el gestor, así que atar un listener por caja obligaría a
 // re-inicializar en cada cambio.
 
+const UMBRAL_ARRASTRE = 3;
+
 function idNumerico(elemento) {
     return parseInt(elemento.dataset.idLocal, 10);
 }
@@ -22,7 +24,7 @@ export function iniciar(referencia, idContenedor) {
     const contenedor = document.getElementById(idContenedor);
     if (!contenedor) return;
 
-    let arrastre = null; // { modo: 'mover'|'redimensionar', caja, inicioX, inicioY, left, top, width, height }
+    let arrastre = null; // { modo: 'mover'|'redimensionar', caja, movido, inicioX, inicioY, y al moverse: left, top, width, height }
 
     contenedor.addEventListener('pointerdown', evento => {
         const handle = evento.target.closest('.editor-plantilla-handle');
@@ -36,17 +38,17 @@ export function iniciar(referencia, idContenedor) {
         if (caja.dataset.editable === 'false') return;
 
         evento.preventDefault();
+        // preventDefault deja el foco donde estaba. Con un campo del panel a medio escribir, su cambio llegaría después
+        // de seleccionar otra caja: al llevar el foco a la caja, el campo confirma antes lo escrito en la suya.
+        caja.focus({ preventScroll: true });
         caja.setPointerCapture(evento.pointerId);
 
         arrastre = {
+            movido: false,
             modo: handle ? 'redimensionar' : 'mover',
             caja,
             inicioX: evento.clientX,
             inicioY: evento.clientY,
-            left: caja.offsetLeft,
-            top: caja.offsetTop,
-            width: caja.offsetWidth,
-            height: caja.offsetHeight,
         };
     });
 
@@ -55,6 +57,16 @@ export function iniciar(referencia, idContenedor) {
 
         const deltaX = evento.clientX - arrastre.inicioX;
         const deltaY = evento.clientY - arrastre.inicioY;
+        if (!arrastre.movido) {
+            // Un temblor del puntero al pulsar no es un arrastre.
+            if (Math.hypot(deltaX, deltaY) < UMBRAL_ARRASTRE) return;
+            // Las medidas se toman aquí y no al pulsar: el foco acaba de confirmar lo escrito en el panel, y el servidor
+            // puede haber colocado ya la caja en otro sitio.
+            const { caja } = arrastre;
+            Object.assign(arrastre, {
+                movido: true, left: caja.offsetLeft, top: caja.offsetTop, width: caja.offsetWidth, height: caja.offsetHeight,
+            });
+        }
         const pagina = arrastre.caja.parentElement;
         const anchoPagina = pagina.clientWidth;
         const altoPagina = pagina.clientHeight;
@@ -77,8 +89,11 @@ export function iniciar(referencia, idContenedor) {
     const terminarArrastre = evento => {
         if (!arrastre) return;
 
-        const caja = arrastre.caja;
+        const { caja, movido } = arrastre;
         arrastre = null;
+
+        // Una pulsación sin mover solo selecciona: enviar offsetLeft redondearía a enteros la posición guardada.
+        if (!movido) return;
 
         referencia.invokeMethodAsync(
             'ActualizarPosicionAsync',

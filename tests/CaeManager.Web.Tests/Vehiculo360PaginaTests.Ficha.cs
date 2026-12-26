@@ -100,8 +100,26 @@ public partial class Vehiculo360PaginaTests
         var enviado = m.Enviadas.OfType<EditarFichaVehiculoCommand>().Should().ContainSingle().Subject;
         enviado.Version.Should().Be(version); enviado.Tipo.Should().Be("Grúa");
         enviado.Recibo.Should().Be("Pagado hasta el 31/12/2026"); enviado.TrabajadorIds.Should().Equal(persona);
+        enviado.ConductoresMostrados.Should().Equal(persona);
         m.Enviadas.OfType<ObtenerTrabajadoresParaSelectorQuery>().Should().ContainSingle().Which.Alcance.Should().Be(AlcanceSelectorTrabajadores.Cartera);
         cerrado.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task El_drawer_solo_declara_mostrados_los_conductores_que_enseno_marcados()
+    {
+        // «recuperado» aparece en el selector sin estar entre los conductores leídos: se restauró entre las dos lecturas.
+        var (id, m) = CamionGrua(); var conductor = Guid.NewGuid(); var recuperado = Guid.NewGuid();
+        m.Detalles[id] = m.Detalles[id] with { Conductores = [new(conductor, "Raúl Ortega")] };
+        m.TrabajadoresFicha = [new(conductor, "Raúl Ortega", null, "Montajes"), new(recuperado, "Luis Gil", null, "Montajes")];
+        Registrar(m);
+        var drawer = Render<EditarFichaVehiculoDrawer>(p => p.Add(x => x.VehiculoId, id).Add(x => x.Visible, true));
+        await drawer.InvokeAsync(() => drawer.FindComponent<SelectorMultiple>().Instance.OnAlternar.InvokeAsync((conductor, false)));
+        await drawer.FindAll("button").Single(b => b.TextContent.Trim() == "Guardar").ClickAsync(new());
+
+        var enviado = m.Enviadas.OfType<EditarFichaVehiculoCommand>().Should().ContainSingle().Subject;
+        enviado.TrabajadorIds.Should().BeEmpty();
+        enviado.ConductoresMostrados.Should().Equal(conductor);
     }
 
     [Fact]

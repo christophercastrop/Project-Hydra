@@ -160,7 +160,26 @@ public class DrawerGestionDocumentoGuardarYSiguienteTests : BunitContext
         comando.FechaEmision.Should().Be(new DateOnly(2025, 1, 10));
         comando.FechaVencimientoManual.Should().Be(new DateOnly(2026, 1, 10));
         comando.ArchivoUrl.Should().Be("documentos/anterior.pdf");
+        comando.VencimientoSinTocar.Should().BeTrue("nadie cambió el vencimiento que se enseñó");
     }
+
+    [Fact]
+    public async Task Cambiar_el_vencimiento_o_no_caduca_al_corregir_es_una_decision()
+    {
+        var cut = Renderizar();
+        PasoSerieDocumento[] serie = [Documento("Ana Ruiz")];
+        await cut.InvokeAsync(() => cut.Instance.AbrirSerieAsync(serie, serie[0]));
+        await cut.InvokeAsync(() => CampoVencimiento(cut).ValorChanged.InvokeAsync(string.Empty));
+        await cut.Find("input[type=checkbox]").ChangeAsync(new ChangeEventArgs { Value = true });
+        await PulsarAsync(cut, "Guardar");
+
+        var comando = _mediador.Comandos.OfType<RenovarDocumentoCommand>().Should().ContainSingle().Subject;
+        comando.NoCaduca.Should().BeTrue();
+        comando.VencimientoSinTocar.Should().BeFalse();
+    }
+
+    private static CampoTexto CampoVencimiento(IRenderedComponent<DrawerGestionDocumento> cut) =>
+        cut.FindComponents<CampoTexto>().Single(c => c.Instance.Etiqueta == "Fecha de vencimiento").Instance;
 
     [Fact]
     public async Task Una_subida_rechazada_conserva_ambas_fechas_del_registro_actual()

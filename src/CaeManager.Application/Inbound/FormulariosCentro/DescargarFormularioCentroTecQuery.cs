@@ -171,7 +171,7 @@ public sealed class DescargarFormularioCentroTecQueryHandler(IAutorizacionInboun
         {
             return null;
         }
-        catch (Exception ex) when (ex is IOException or CryptographicException or JsonException or InvalidDataException
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or JsonException or InvalidDataException
             or CamposAcroFormFaltantesException or ArgumentException or ArchivoAlmacenadoDemasiadoGrandeException)
         {
             return null;
@@ -233,9 +233,8 @@ public sealed class DescargarFormularioCentroTecQueryHandler(IAutorizacionInboun
         var conDocumento = fuentes.Contains(FuenteFormularioCentro.TrabajadorDocumento);
         var conPuesto = fuentes.Contains(FuenteFormularioCentro.TrabajadorPuesto);
         var hoy = DiaDeNegocio.Hoy();
-        var personas = await trabajadores.Trabajadores.Where(t => t.TenantId == tec && t.EmpresaId == propia.Id
-                && ids.Contains(t.Id) && !t.EstaEliminado && t.AnonimizadoEnUtc == null
-                && (t.FechaAltaEmpresa == null || t.FechaAltaEmpresa <= hoy) && (t.FechaBajaEmpresa == null || t.FechaBajaEmpresa >= hoy))
+        var personas = await trabajadores.Trabajadores.Where(t => t.TenantId == tec && ids.Contains(t.Id))
+            .ConFormularioDelCentro(propia.Id, hoy)
             .OrderBy(t => t.Id).Select(t => new AsignadoFormularioTec(tec, contrato, propia.Id, t.Id,
                 (t.Nombre + " " + t.Apellidos).Trim(), conDocumento ? t.Dni : null, conPuesto ? t.Puesto : null)).ToListAsync(ct);
         if (personas.Count != ids.Length)

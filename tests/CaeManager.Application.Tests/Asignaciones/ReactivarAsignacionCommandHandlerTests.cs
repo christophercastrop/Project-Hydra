@@ -23,6 +23,7 @@ public class ReactivarAsignacionCommandHandlerTests
     private readonly AsignacionRepositorioFalso _repositorio = new();
     private readonly UnitOfWorkFalso _unitOfWork = new();
     private readonly AltaAcreditacionesFalsa _altaAcreditaciones = new();
+    private bool _enPlazo = true;
 
     private Asignacion Cerrada(DateOnly alta, DateOnly baja)
     {
@@ -33,7 +34,8 @@ public class ReactivarAsignacionCommandHandlerTests
     }
 
     private Task<Domain.Common.Result> Reactivar(Guid id, AutoridadFalsa? autoridad = null) =>
-        new ReactivarAsignacionCommandHandler(_repositorio, autoridad ?? new AutoridadFalsa(), _altaAcreditaciones, _unitOfWork, new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa())
+        new ReactivarAsignacionCommandHandler(_repositorio, autoridad ?? new AutoridadFalsa(), _altaAcreditaciones, _unitOfWork, new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(),
+                new PlazoParaDeshacerBajaFalso(_enPlazo), TimeProvider.System)
             .Handle(new ReactivarAsignacionCommand(id), CancellationToken.None);
 
     [Fact]
@@ -67,16 +69,44 @@ public class ReactivarAsignacionCommandHandlerTests
     }
 
     [Fact]
-    public async Task Sin_autoridad_sobre_el_trabajador_no_la_reabre()
+    public async Task Fuera_de_plazo_o_si_la_baja_es_de_otra_persona_no_la_reabre()
     {
         var asignacion = Cerrada(Alta, Baja);
+        _enPlazo = false;
 
-        var resultado = await Reactivar(asignacion.Id, new AutoridadFalsa { SobreTrabajador = false });
+        var resultado = await Reactivar(asignacion.Id);
 
         resultado.EsFallido.Should().BeTrue(
-            "reabrir es dar de alta: sin esto volvería a la cartera un trabajador que ya no está en ella");
-        resultado.Error.Codigo.Should().Be("Asignacion.NoEncontrada");
+            "sin el plazo, una asignación vieja devolvería a la cartera a un trabajador que ya no está en ella");
+        resultado.Error.Codigo.Should().Be("Asignacion.PlazoDeshacerCerrado");
         asignacion.FechaBaja.Should().Be(Baja);
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task El_plazo_se_mide_desde_que_se_pide_y_no_desde_que_se_toma_el_candado()
+    {
+        var asignacion = Cerrada(Alta, Baja);
+        var pedido = new DateTimeOffset(2026, 9, 25, 10, 0, 0, TimeSpan.Zero);
+        var reloj = new RelojQueAvanza { Ahora = pedido };
+        var plazo = new PlazoParaDeshacerBajaFalso();
+        var serializacion = new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa
+        {
+            AlTomarElCandado = () => reloj.Ahora = pedido.AddSeconds(30)
+        };
+
+        await new ReactivarAsignacionCommandHandler(
+                _repositorio, new AutoridadFalsa(), _altaAcreditaciones, _unitOfWork, serializacion, plazo, reloj)
+            .Handle(new ReactivarAsignacionCommand(asignacion.Id), CancellationToken.None);
+
+        plazo.PedidoUtc.Should().Be(pedido.UtcDateTime);
+    }
+
+    private sealed class RelojQueAvanza : TimeProvider
+    {
+        public DateTimeOffset Ahora { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => Ahora;
     }
 
     [Fact]
@@ -141,7 +171,6 @@ public class ReactivarAsignacionCommandHandlerTests
     private sealed class AutoridadFalsa : IAutoridadAsignacionesService
     {
         public bool SobreCentro { get; init; } = true;
-        public bool SobreTrabajador { get; init; } = true;
 
         public Task<bool> PuedeModificarAsignacionesDelCentroAsync(Guid centroId, CancellationToken cancellationToken = default) =>
             Task.FromResult(SobreCentro);
@@ -150,11 +179,8 @@ public class ReactivarAsignacionCommandHandlerTests
             IReadOnlyList<Guid> centroIds, CancellationToken cancellationToken = default) =>
             Task.FromResult(SobreCentro ? centroIds : (IReadOnlyList<Guid>)[]);
 
-        public Task<bool> PuedeModificarAsignacionesDelTrabajadorAsync(Guid trabajadorId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(SobreTrabajador);
-
         public Task<IReadOnlyList<Guid>> FiltrarTrabajadoresConAutoridadAsync(
             IReadOnlyList<Guid> trabajadorIds, CancellationToken cancellationToken = default) =>
-            Task.FromResult(SobreTrabajador ? trabajadorIds : (IReadOnlyList<Guid>)[]);
+            Task.FromResult(trabajadorIds);
     }
 }
