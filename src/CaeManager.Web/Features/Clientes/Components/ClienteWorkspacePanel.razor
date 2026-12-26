@@ -637,7 +637,7 @@ else
             if (_detalle is null || detalle is null || _notaEditada == anterior)
                 _notaEditada = vigente;
             // Se conserva lo escrito, pero la Version que llega ya incluye la nota ajena: guardar la sustituiría sin conflicto.
-            else if (vigente.Trim() != anterior.Trim())
+            else if (vigente.Trim() != anterior.Trim() && vigente.Trim() != _notaEditada.Trim())
                 _mensajeErrorNota = Textos["NotaCambiadaMientrasSeEditaba", vigente];
             _detalle = detalle;
             // Una petición de edición («e») no sobrevive a una ficha que no existe (o ya no se

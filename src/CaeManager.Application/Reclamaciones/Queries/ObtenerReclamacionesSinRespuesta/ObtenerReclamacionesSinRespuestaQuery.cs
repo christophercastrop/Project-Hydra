@@ -23,8 +23,9 @@ namespace CaeManager.Application.Reclamaciones.Queries.ObtenerReclamacionesSinRe
 /// conectado salieron por <c>IEmailService</c> y no hay forma de saber si
 /// alguien respondió, así que afirmar "sin respuesta" sobre ellas sería mentir.
 ///
-/// Una por titular, la más reciente: reclamar tres veces al mismo titular es un
-/// solo problema pendiente, no tres. Titular es (ancla, Id), no solo el Id:
+/// Una por titular y destino, la más reciente: reclamar tres veces al mismo titular es un
+/// solo problema pendiente, no tres. Si no consta a qué Delegación fue (sus Trabajadores ya
+/// no están), cada reclamación sale por separado. Titular es (ancla, Id), no solo el Id:
 /// una reclamación de documentos de Trabajador a una Empresa contraparte en
 /// posición de cliente y una de documentos de empresa a esa MISMA Empresa son
 /// dos pendientes distintos —otros documentos, otros destinatarios— y

@@ -426,6 +426,27 @@ public partial class Cliente360Gen2Tests : BunitContext
     }
 
     [Fact]
+    public async Task Si_falla_la_relectura_tras_guardar_la_nota_reintentar_no_dice_que_la_cambio_otra_persona()
+    {
+        var id = Guid.NewGuid();
+        var falla = false;
+        var mediador = Registrar(new MediatorFalso { Lanzar = p => falla && p is ObtenerClientePorIdQuery });
+        mediador.Detalles[id] = Detalle(id, "Empresa de prueba", notas: "Nota anterior");
+        mediador.Resumenes[id] = Resumen(id, 3, 42);
+        var cut = Renderizar(id, "notas");
+        await EscribirAsync(cut.Find("textarea"), "Nota nueva");
+        falla = true;
+        mediador.Detalles[id] = Detalle(id, "Empresa de prueba", notas: "Nota nueva");
+        await Boton(cut, "Guardar nota").ClickAsync(new MouseEventArgs());
+
+        falla = false;
+        await Boton(cut, "Reintentar").ClickAsync(new MouseEventArgs());
+
+        cut.FindComponent<CaeManager.Web.Components.DesignSystem.CampoTextarea>().Instance.Valor.Should().Be("Nota nueva");
+        cut.FindAll(".alerta-formulario").Should().BeEmpty();
+    }
+
+    [Fact]
     public void Al_Usuario_de_Cliente_la_pestana_Notas_no_le_ofrece_el_editor_de_la_nota_interna()
     {
         var id = Guid.NewGuid();
