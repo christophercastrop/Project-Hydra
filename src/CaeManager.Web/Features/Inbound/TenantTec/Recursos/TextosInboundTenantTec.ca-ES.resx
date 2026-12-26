@@ -280,7 +280,7 @@
     <value>Desat</value>
   </data>
   <data name="AvisoAsignacionSinConfirmar" xml:space="preserve">
-    <value>Els documents d&apos;aquest Treballador es desen a la teva organització. Mentre el Client empresarial no confirmi la seva assignació, no els pot llegir a través d&apos;aquest contracte.</value>
+    <value>Els documents d&apos;aquest Treballador es desen a la teva organització. Mentre el Client no confirmi la seva assignació, no en pot llegir els originals a través d&apos;aquest contracte. El que ja va validar es conserva com a prova.</value>
   </data>
   <data name="AvisoSinEntrega" xml:space="preserve">
     <value>Els documents que puges per a aquest contracte es desen a la teva organització. Ara mateix no es lliuren ni es validen.</value>

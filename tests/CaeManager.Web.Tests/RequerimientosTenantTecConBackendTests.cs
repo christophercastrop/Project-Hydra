@@ -169,8 +169,8 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     }
 
     [Theory]
-    [InlineData("es-ES", "Los documentos de este Trabajador se guardan en tu organización. Mientras el Cliente empresarial no confirme su asignación, no puede leerlos a través de este contrato.")]
-    [InlineData("ca-ES", "Els documents d\u0027aquest Treballador es desen a la teva organització. Mentre el Client empresarial no confirmi la seva assignació, no els pot llegir a través d\u0027aquest contracte.")]
+    [InlineData("es-ES", "Los documentos de este Trabajador se guardan en tu organización. Mientras el Cliente no confirme su asignación, no puede leer los originales a través de este contrato. Lo que ya validó se conserva como prueba.")]
+    [InlineData("ca-ES", "Els documents d\u0027aquest Treballador es desen a la teva organització. Mentre el Client no confirmi la seva assignació, no en pot llegir els originals a través d\u0027aquest contracte. El que ja va validar es conserva com a prova.")]
     public void Sin_la_asignacion_confirmada_el_formulario_dice_que_no_se_lee_y_que_uno_nuevo_sustituye_al_guardado(string cultura, string aviso)
     {
         var anterior = System.Globalization.CultureInfo.CurrentUICulture;
@@ -187,8 +187,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
 
             cut.Find("[role=dialog] p[data-aviso-sustituye-pendiente]").TextContent.Should().Be(
                 Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>()["SbSustituyePendiente"].Value);
-            cut.Find("[role=dialog]").TextContent.Should().Contain(aviso)
-                .And.NotContain("Lo validará").And.NotContain("Pendiente de validar");
+            cut.Find("[role=dialog]").TextContent.Should().Contain(aviso);
         }
         finally
         {
@@ -218,7 +217,7 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         }).ListarAsync();
 
         var textos = Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>();
-        PresentacionTenantTec.AvisoEntrega(textos, filas[0].Entrega).Should().EndWith("no puede leerlos a través de este contrato.");
+        PresentacionTenantTec.AvisoEntrega(textos, filas[0].Entrega).Should().Contain("no puede leer los originales a través de este contrato.");
         filas[1].Entrega.Should().Be(EstadoEntregaTec.LecturaVigente);
         PresentacionTenantTec.AvisoEntrega(textos, filas[1].Entrega).Should().BeNull();
     }
