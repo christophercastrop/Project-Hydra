@@ -1529,7 +1529,9 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
                 sp.GetRequiredService<CaeManagerDbContext>(), _graph, _almacen, new Registro<IngestaWebhookService>(AlRegistrarLaIngesta)))
             .AddScoped(sp => IngestaEnUnaConversacionCargadaTests.IngestaDeWhatsApp(
                 sp.GetRequiredService<CaeManagerDbContext>(), _meta, _almacen, new Registro<IngestaWebhookWhatsAppService>(AlRegistrarLaIngesta),
-                _hayUnCasoCritico ? new ApuntaUnCasoCritico(sp.GetRequiredService<CaeManagerDbContext>(), _tenant) : null))
+                _hayUnCasoCritico ? new ApuntaUnCasoCritico(sp.GetRequiredService<CaeManagerDbContext>(), _tenant) : null,
+                _seRecuperaLaConfirmacion ? new ConfirmacionRecuperada(sp.GetRequiredService<CaeManagerDbContext>()) : null,
+                _elAccesoEstaCambiando ? new AccesoCambiando() : null))
             .AddScoped(sp => AcusesDelLoteTrasUnChoqueTests.Servicio(sp.GetRequiredService<CaeManagerDbContext>(), _tenant, _graph))
             .BuildServiceProvider();
 

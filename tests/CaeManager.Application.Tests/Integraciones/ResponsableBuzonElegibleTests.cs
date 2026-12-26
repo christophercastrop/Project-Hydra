@@ -511,6 +511,26 @@ public class ResponsableBuzonElegibleTests
             .Should().Be(MotivoResponsableNoElegible.SinAccesoATriaje, "a un Gestor CAE la operación no le da alcance sin cartera");
     }
 
+    /// <summary>La cartera de quien se incorpora al equipo después de retener podría retirarse antes de confirmar.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Al_confirmar_a_un_Coordinador_CAE_solo_cuenta_la_cartera_del_equipo_retenido(bool retenida)
+    {
+        var raiz = Raiz();
+        var gestora = Guid.NewGuid();
+        var coordinador = Propio("CoordinadorCae");
+        var elegibilidad = ResponsableBuzonElegibleDePrueba.Con(
+            coordinador, new OperacionesEnMemoria([raiz], [Interna(raiz, gestora)]), Propietario, [gestora], EmpresasDelTenant);
+        var bloqueo = new BloqueoDeCuentaFalso { Equipo = retenida ? [gestora] : [] };
+
+        var motivo = await ResponsableBuzonElegibleDePrueba
+            .Reteniendo(new DirectorioDestinosCarteraFalso(coordinador), elegibilidad, bloqueo)
+            .EvaluarParaClienteEmpresarialAsync(Gestor, Empresa, CancellationToken.None);
+
+        motivo.Valor.Should().Be(retenida ? null : MotivoResponsableNoElegible.SinCarteraSobreLaEmpresa);
+    }
+
     [Theory]
     [InlineData("Administrador", null)]
     [InlineData("DireccionCae", null)]

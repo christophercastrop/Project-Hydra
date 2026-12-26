@@ -125,7 +125,7 @@ public class IngestaWebhookWhatsAppService(
                 if (_asignacionesPorConfirmar.Count > 0)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    await GuardarLoIngeridoAsync();
+                    await GuardarLoIngeridoAsync(evento);
                 }
                 evento.MarcarProcesado();
             }
@@ -159,14 +159,14 @@ public class IngestaWebhookWhatsAppService(
     }
 
     /// <summary>Un guardado previo al final. No atiende al apagado: lo que confirma tiene que constar también aquí.</summary>
-    private async Task GuardarLoIngeridoAsync()
+    private async Task GuardarLoIngeridoAsync(EventoWebhook evento)
     {
         try
         {
             if (_asignacionesPorConfirmar.Count == 0)
                 await unitOfWork.SaveChangesAsync(CancellationToken.None);
             else
-                await GuardarConfirmandoLasAsignacionesAsync();
+                await GuardarConfirmandoLasAsignacionesAsync(evento);
         }
         catch (Exception ex)
         {
@@ -185,7 +185,7 @@ public class IngestaWebhookWhatsAppService(
     /// nadie. Si alguien está cambiando ese acceso, o el guardado se deshizo por un corte, sale como un choque con un cambio
     /// simultáneo: la transacción vacía el contexto, así que hay que repetir la ingesta y no solo el guardado.
     /// </summary>
-    private async Task GuardarConfirmandoLasAsignacionesAsync()
+    private async Task GuardarConfirmandoLasAsignacionesAsync(EventoWebhook evento)
     {
         var empezado = false;
         var resultado = await transaccion.EjecutarConRecuperacionAsync(async ct =>
@@ -210,6 +210,10 @@ public class IngestaWebhookWhatsAppService(
 
         if (resultado.EsFallido)
             throw new DbUpdateConcurrencyException("Alguien está cambiando el acceso de quien iba a atender la conversación.");
+
+        // Si se perdió la respuesta del COMMIT y se supo después que sí se guardó, el contexto quedó vacío: sin esto, el estado
+        // del evento no se guardaría.
+        eventoRepositorio.VolverASeguir(evento);
     }
 
     /// <summary>Empieza por quien ya se eligió; solo si ya no puede se vuelve a preguntar por los demás.</summary>
@@ -308,7 +312,7 @@ public class IngestaWebhookWhatsAppService(
             if (_avisosPorGuardar.Count > 0)
             {
                 var conversacionId = _avisosPorGuardar[^1].ConversacionId;
-                await GuardarLoIngeridoAsync();
+                await GuardarLoIngeridoAsync(evento);
                 AnotarLoOmitido(evento, conversacionId, mensaje, alcance);
             }
             return true;
@@ -394,7 +398,7 @@ public class IngestaWebhookWhatsAppService(
             // retomar el evento se salta, así que cortar ahora dejaría la
             // respuesta sin enviar, o enviada y sin registrar.
             cancellationToken.ThrowIfCancellationRequested();
-            await GuardarLoIngeridoAsync();
+            await GuardarLoIngeridoAsync(evento);
             await EnviarAutoTriageAsync(evento, linea, conversacion, autoMensaje);
         }
     }
@@ -561,19 +565,17 @@ public class IngestaWebhookWhatsAppService(
         // nunca el envío, y lo que un intento deja sin guardar se suelta para que el guardado final no lo arrastre.
         var aceptadoEnUtc = DateTime.UtcNow;
         var registroId = IdentificadorEntidad.Nuevo();
-        var destino = conversacion;
         for (var intento = 1; ; intento++)
         {
             try
             {
-                if (intento > 1)
-                {
-                    destino = await conversacionRepositorio.ObtenerPorIdAsync(conversacion.Id, CancellationToken.None)
-                        ?? throw new InvalidOperationException("La conversación de la respuesta automática ya no está.");
-                    // Un guardado cuya confirmación se perdió ya lo dejó registrado. Por su Id: Meta puede no dar el wamid.
-                    if (destino.Mensajes.Any(m => m.Id == registroId))
-                        return;
-                }
+                // También en el primero: el contexto puede haberse vaciado al guardar el entrante, y lo que se añada a una
+                // conversación que ya no sigue no se guarda.
+                var destino = await conversacionRepositorio.ObtenerPorIdAsync(conversacion.Id, CancellationToken.None)
+                    ?? throw new InvalidOperationException("La conversación de la respuesta automática ya no está.");
+                // Un guardado cuya confirmación se perdió ya lo dejó registrado. Por su Id: Meta puede no dar el wamid.
+                if (destino.Mensajes.Any(m => m.Id == registroId))
+                    return;
 
                 destino.AgregarMensaje(
                         DireccionMensaje.Saliente, destino.Canal, linea.NumeroTelefono, autoMensaje, aceptadoEnUtc, envio.Valor,

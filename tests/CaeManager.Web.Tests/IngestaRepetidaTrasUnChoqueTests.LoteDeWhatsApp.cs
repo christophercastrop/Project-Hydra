@@ -1,4 +1,5 @@
 using System.Data.Common;
+using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
@@ -27,6 +28,12 @@ public partial class IngestaRepetidaTrasUnChoqueTests
 
     /// <summary>Todo mensaje que se analice deja una alerta crítica.</summary>
     private bool _hayUnCasoCritico;
+
+    /// <summary>La respuesta del COMMIT se pierde y se sabe después que se confirmó.</summary>
+    private bool _seRecuperaLaConfirmacion;
+
+    /// <summary>Alguien está cambiando el acceso de quien iba a atender la conversación, y no termina.</summary>
+    private bool _elAccesoEstaCambiando;
 
     [Theory]
     [InlineData("Integraciones.WhatsApp.ErrorRed")]
@@ -381,6 +388,72 @@ public partial class IngestaRepetidaTrasUnChoqueTests
             : new Ingesta(EstadoEventoWebhook.Completado, Intentos: 1, Entrantes: 2, Salientes: 0, Adjuntos: 2));
         _avisosDeWhatsApp.Should().Be(chocaSiempre ? 1 : 2);
         _almacen.Borradas.Should().HaveCount(chocaSiempre ? 3 : 1, "los archivos del mensaje que chocó");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_la_confirmacion_se_recupera_tras_perder_la_respuesta_el_evento_se_completa_y_la_respuesta_automatica_consta(bool conRespuesta)
+    {
+        await SembrarLineaAsync(conRespuesta);
+        if (!conRespuesta)
+            await using (var contexto = CrearContexto(_tenant))
+                await contexto.Conversaciones.Where(c => c.Id == _hiloId).ExecuteDeleteAsync();
+        _seRecuperaLaConfirmacion = true;
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(
+            EstadoEventoWebhook.Completado, Intentos: 0, Entrantes: 1, Salientes: conRespuesta ? 1 : 0, Adjuntos: 1));
+        _avisosDeWhatsApp.Should().Be(1);
+        Meta.Aceptados.Should().Be(conRespuesta ? 1 : 0);
+        _almacen.Borradas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task En_el_ultimo_intento_con_el_acceso_cambiando_el_documento_entra_sin_asignar_y_no_quedan_archivos_sin_mensaje()
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: true);
+        await using (var contexto = CrearContexto(_tenant))
+            await contexto.EventosWebhook.ExecuteUpdateAsync(s => s.SetProperty(e => e.Intentos, EventoWebhook.MaximoIntentos - 1));
+        _elAccesoEstaCambiando = true;
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(
+            EstadoEventoWebhook.Completado, EventoWebhook.MaximoIntentos - 1, Entrantes: 1, Salientes: 1, Adjuntos: 1));
+        Meta.Aceptados.Should().Be(1);
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.Conversaciones.SingleAsync(c => c.TelefonoContacto == Telefono)).EjecutivoAsignadoId.Should().BeNull();
+        var guardado = (await lectura.AdjuntosMensaje.SingleAsync()).ArchivoUrl;
+        _almacen.Subidas.Should().HaveCountGreaterThan(1, "control: se deshizo al menos una vez");
+        _almacen.Borradas.Should().BeEquivalentTo(_almacen.Subidas.Where(s => s != guardado));
+    }
+
+    /// <summary>Como la real cuando recupera la confirmación: devuelve lo guardado y deja el contexto vacío.</summary>
+    private sealed class ConfirmacionRecuperada(CaeManagerDbContext contexto) : ITransaccionDeComando
+    {
+        private readonly TransaccionDeComando _real = new(contexto);
+
+        public Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+            _real.EjecutarAsync(operacion, cancellationToken);
+
+        public async Task<Result> EjecutarConRecuperacionAsync(
+            Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            var resultado = await _real.EjecutarConRecuperacionAsync(operacion, cancellationToken);
+            contexto.ChangeTracker.Clear();
+            return resultado;
+        }
+    }
+
+    private sealed class AccesoCambiando : IBloqueoAccesoEfectivo
+    {
+        public Task<Result<EquipoBloqueado>> BloquearAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Fallo<EquipoBloqueado>(BloqueoAccesoEfectivoErrores.EsperaAgotada));
+
+        public Task<Result<EquipoBloqueado>> BloquearCuentaAsync(
+            Guid usuarioId, Guid tenantOrigenId, CancellationToken cancellationToken = default) => BloquearAsync(cancellationToken);
     }
 
     private void CambiarElHilo() => CambiarElHiloAsync().GetAwaiter().GetResult();

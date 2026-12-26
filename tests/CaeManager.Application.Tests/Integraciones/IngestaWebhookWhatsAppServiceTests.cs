@@ -209,7 +209,7 @@ public class IngestaWebhookWhatsAppServiceTests
         _whatsApp.EnviosRealizados.Should().ContainSingle("el auto-mensaje ya salió de verdad por WhatsApp");
         evento.Estado.Should().Be(EstadoEventoWebhook.Completado, "un reintento reenviaría el auto-triage duplicado");
         _descarte.VecesDescartado.Should().Be(1);
-        _eventos.IntentosAlVolverASeguir.Should().ContainSingle();
+        _eventos.IntentosAlVolverASeguir.Should().Equal([0, 0], "al confirmar el entrante y tras el registro que falla");
         guardado.Llamadas.Should().Be(3, "el entrante, el registro que falla y su repetición");
         _conversaciones.Conversaciones.Should().ContainSingle().Which.Mensajes.Where(m => m.Direccion == DireccionMensaje.Saliente)
             .Should().ContainSingle().Which.MensajeExternoId.Should().Be(sinWamid ? null : "wamid.enviado-1");
