@@ -402,7 +402,7 @@ public class PaqueteDocumentalVisitaCorreoTests
     }
 
     private PaqueteDocumentalVisitaService Paquete(
-        IServiceProvider servicios, CaeManagerDbContext contexto, IRegistroAccesoDocumentoSensibleService registro, IAlcanceDatosService alcance) =>
+        IServiceProvider servicios, CaeManagerDbContext contexto, IRegistroAccesoDocumentoSensibleService registro, AlcanceDatosService alcance) =>
         new(contexto, contexto, contexto, contexto, contexto, contexto, new ConversacionRepository(contexto), _almacenamiento,
             registro, alcance, new MemoriasDeAutorizacion(alcance, [], _usuario, new CriterioDeOutbound(servicios)),
             contexto, contexto, contexto, NullLogger<PaqueteDocumentalVisitaService>.Instance);
