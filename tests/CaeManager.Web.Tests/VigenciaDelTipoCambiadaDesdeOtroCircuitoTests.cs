@@ -29,8 +29,8 @@ using Xunit;
 namespace CaeManager.Web.Tests;
 
 /// <summary>
-/// El vencimiento automático se calcula con el plazo que tiene el tipo al guardar. El contexto de datos vive lo que el
-/// circuito, así que cada caso usa el tipo una vez, otro circuito le cambia el plazo y el primero guarda sin recargar.
+/// El vencimiento automático se calcula con el plazo que tiene el tipo cuando el comando lo lee. El contexto vive lo que el
+/// circuito, así que en cada caso el tipo ya está leído, otro circuito le cambia el plazo y el primero ejecuta sin recargar.
 /// Vive aquí porque necesita el <see cref="CaeManagerDbContext"/> real.
 /// </summary>
 public class VigenciaDelTipoCambiadaDesdeOtroCircuitoTests : IAsyncLifetime
@@ -71,12 +71,12 @@ public class VigenciaDelTipoCambiadaDesdeOtroCircuitoTests : IAsyncLifetime
     public async Task DisposeAsync() => await _conexion.DisposeAsync();
 
     [Fact]
-    public async Task El_alta_usa_el_plazo_que_tiene_el_tipo_al_guardar()
+    public async Task El_alta_usa_el_plazo_que_tiene_el_tipo_al_ejecutarse()
     {
         await using var circuito = CrearContexto();
         (await VencimientoAsync(await CrearAsync(circuito))).Should().Be(_emision.AddMonths(MesesAntes), "control: el plazo de entonces");
 
-        await CambiarElPlazoDesdeOtroCircuitoAsync();
+        await CambiarElPlazoConElTipoYaLeidoAsync(circuito);
 
         (await VencimientoAsync(await CrearAsync(circuito))).Should().Be(_emision.AddMonths(MesesAhora));
     }
@@ -84,12 +84,12 @@ public class VigenciaDelTipoCambiadaDesdeOtroCircuitoTests : IAsyncLifetime
     [Theory]
     [InlineData("renovado.pdf")] // archivo nuevo: nace otro Documento
     [InlineData(null)] // solo fechas: se corrige el mismo registro
-    public async Task La_renovacion_usa_el_plazo_que_tiene_el_tipo_al_guardar(string? archivo)
+    public async Task La_renovacion_usa_el_plazo_que_tiene_el_tipo_al_ejecutarse(string? archivo)
     {
         await using var circuito = CrearContexto();
         var documento = await CrearAsync(circuito);
         var version = (await circuito.Documentos.SingleAsync(d => d.Id == documento)).Version;
-        await CambiarElPlazoDesdeOtroCircuitoAsync();
+        await CambiarElPlazoConElTipoYaLeidoAsync(circuito);
         var emision = _emision.AddDays(1);
 
         var resultado = await new RenovarDocumentoCommandHandler(
@@ -109,11 +109,11 @@ public class VigenciaDelTipoCambiadaDesdeOtroCircuitoTests : IAsyncLifetime
     [Theory]
     [InlineData(true)] // aceptar la lectura
     [InlineData(false)] // corregirla a mano
-    public async Task La_revision_de_una_lectura_usa_el_plazo_que_tiene_el_tipo_al_guardar(bool aceptar)
+    public async Task La_revision_de_una_lectura_usa_el_plazo_que_tiene_el_tipo_al_ejecutarse(bool aceptar)
     {
         await using var circuito = CrearContexto();
         var documento = await CrearAsync(circuito);
-        await CambiarElPlazoDesdeOtroCircuitoAsync();
+        await CambiarElPlazoConElTipoYaLeidoAsync(circuito);
         var emision = _emision.AddDays(1);
         var revision = RevisionIaDocumento.Crear(documento, 99, "Formación", emision, null, true, "Fecha distinta");
         var revisiones = Doble.De<IRevisionIaDocumentoRepository>(("ObtenerPorIdAsync", Task.FromResult<RevisionIaDocumento?>(revision)));
@@ -136,11 +136,11 @@ public class VigenciaDelTipoCambiadaDesdeOtroCircuitoTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task El_documento_generado_desde_una_plantilla_usa_el_plazo_que_tiene_el_tipo_al_guardar()
+    public async Task El_documento_generado_desde_una_plantilla_usa_el_plazo_que_tiene_el_tipo_al_ejecutarse()
     {
         await using var circuito = CrearContexto();
         await CrearAsync(circuito);
-        await CambiarElPlazoDesdeOtroCircuitoAsync();
+        await CambiarElPlazoConElTipoYaLeidoAsync(circuito);
         var plantilla = new PlantillaDocumento(
             OrigenPlantilla.Externa, "Ficha", AmbitoAplicacion.Trabajador, FormatoOrigenPlantilla.PdfVisual, _tipo);
         var version = new PlantillaDocumentoVersion(plantilla.Id, 1, "plantilla.pdf", new string('a', 64));
@@ -178,8 +178,12 @@ public class VigenciaDelTipoCambiadaDesdeOtroCircuitoTests : IAsyncLifetime
         return resultado.Valor;
     }
 
-    private async Task CambiarElPlazoDesdeOtroCircuitoAsync()
+    /// <summary>El circuito deja leído el tipo con el plazo de entonces y otro lo cambia: cada comando parte de aquí.</summary>
+    private async Task CambiarElPlazoConElTipoYaLeidoAsync(CaeManagerDbContext circuito)
     {
+        var leido = await circuito.TiposDocumento.SingleAsync(t => t.Id == _tipo);
+        (circuito.Entry(leido).State, leido.VigenciaMeses).Should().Be((EntityState.Unchanged, MesesAntes));
+
         await using var otro = CrearContexto();
         var tipo = await otro.TiposDocumento.SingleAsync(t => t.Id == _tipo);
         tipo.Actualizar(
