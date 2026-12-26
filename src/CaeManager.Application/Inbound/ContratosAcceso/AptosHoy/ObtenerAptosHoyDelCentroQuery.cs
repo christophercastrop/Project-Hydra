@@ -171,9 +171,10 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// siempre, con independencia de otras evidencias», decidida por la subcoordinadora de Inbound el 2026-11-17 tras la
 /// revisión de la PR #2329; si Chris la entiende de otro modo, se corrige aquí. El «No apto» vigente es de la
 /// persona: bloquea aunque ningún contrato que cuenta pida ese tipo, o lo pida sin bloquear. No bloquea el de otro Cliente empresarial
-/// (decisión del 2026-12-05), el que solo contaba por una equivalencia ya retirada (decisión del 2026-12-13) ni, en un contrato con «No
-/// aplica» sobre el certificado, por ese contrato (Q12). Si el contrato no fija su vigencia, cuenta la que fijaba el contrato donde se
-/// presentó y, si tampoco, la fecha del documento (<see cref="ExigenciasDelCentro.BloqueaSinExigirlo"/>). El corte de los aptos anteriores
+/// (decisión del 2026-12-05), el que solo contaba por una equivalencia ya retirada (decisión del 2026-12-13) ni, si uno
+/// de los contratos que cuentan para la persona tiene «No aplica» sobre el certificado (Q12), por ninguno que no lo exija. Si el contrato
+/// no fija su vigencia, cuenta la del contrato donde se presentó, hoy o el último día en que lo pidió; si no la hay, la última que fijó el
+/// propio contrato y, si nadie lo pidió, la fecha del documento (<see cref="ExigenciasDelCentro.BloqueaSinExigirlo"/>). El corte de los aptos anteriores
 /// solo se mira donde el contrato pide el tipo. (7 bis) El «No apto» se lee de las evidencias del mismo Trabajador
 /// (<c>TrabajadorOrigenId</c>) en todos los contratos de acceso del Centro que el actor ve, sea cual sea su estado (los que
 /// cuentan y los Suspendido, Finalizado, Cancelado, no vigentes hoy o sin participación vigente y vinculada), con el mismo contexto y la misma RLS del Tenant del

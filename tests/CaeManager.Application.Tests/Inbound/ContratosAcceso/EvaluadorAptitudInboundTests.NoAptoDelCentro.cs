@@ -128,27 +128,42 @@ public sealed partial class EvaluadorAptitudInboundTests
     [InlineData("inclusión acabada", 2, EstadoAptitudInbound.NoApto)]
     [InlineData("no aplica en el de origen", 13, EstadoAptitudInbound.Apto)]
     [InlineData("vigencia ampliada", 13, EstadoAptitudInbound.NoApto)]
+    [InlineData("vigencia acortada", 8, EstadoAptitudInbound.Apto)]
+    [InlineData("vigencia acortada", 5, EstadoAptitudInbound.NoApto)]
+    [InlineData("vigencia acortada desde sin vencimiento", 8, EstadoAptitudInbound.Apto)]
+    [InlineData("vigencia ampliada que ya había acabado", 13, EstadoAptitudInbound.Apto)]
+    [InlineData("plantilla sustituida por otra", 13, EstadoAptitudInbound.Apto)]
+    [InlineData("actividad que aún no ha empezado", 13, EstadoAptitudInbound.NoApto)]
     public async Task Dejar_de_pedir_el_certificado_no_alarga_el_No_apto(string caso, int meses, EstadoAptitudInbound esperado)
     {
         var (otro, actividad) = OtroQuePideElCertificado();
         var plantilla = _plantillas.Plantillas.Single(p => p.Tipo == TipoPlantillaRequisitos.PorActividad);
         var requisito = plantilla.Requisitos.Single();
         var primero = new DateOnly(2026, 11, 1);
+        if (caso == "vigencia acortada desde sin vencimiento")
+        {
+            plantilla.RetirarRequisito(requisito.Id);
+            Requisito(plantilla, _aptitud, ModoVigenciaRequisito.SinVencimiento, null);
+            requisito = plantilla.Requisitos.Single(r => r.Activo);
+        }
         switch (caso)
         {
             case "actividad cerrada":
                 CerrarAyer();
                 break;
             case "actividad anulada":
+            case "actividad que aún no ha empezado":
                 var izado = new ActividadCatalogo("izado-de-cargas", "Izado de cargas");
-                var anulada = ActividadContrato.Anadir(otro, izado, _usuario, HoyDelCentro.AddDays(-2), primero);
-                anulada.Anular(otro, "Ya no se hará", _usuario, new DateTime(2026, 11, 1, 9, 0, 0, DateTimeKind.Utc));
-                var deLaAnulada = PlantillaRequisitos.ParaActividad(izado);
-                Requisito(deLaAnulada, _aptitud, ModoVigenciaRequisito.Fija, 12);
+                var futura = ActividadContrato.Anadir(
+                    otro, izado, _usuario, HoyDelCentro.AddDays(caso == "actividad anulada" ? -2 : 1), primero);
+                if (caso == "actividad anulada")
+                    futura.Anular(otro, "Ya no se hará", _usuario, new DateTime(2026, 11, 1, 9, 0, 0, DateTimeKind.Utc));
+                var deIzado = PlantillaRequisitos.ParaActividad(izado);
+                Requisito(deIzado, _aptitud, ModoVigenciaRequisito.Fija, 12);
                 _plantillas.Plantillas.Remove(plantilla);
-                _plantillas.Plantillas.Add(deLaAnulada);
+                _plantillas.Plantillas.Add(deIzado);
                 _contratos.ListaActividades.Remove(actividad);
-                _contratos.ListaActividades.Add(anulada);
+                _contratos.ListaActividades.Add(futura);
                 break;
             case "requisito retirado":
                 plantilla.RetirarRequisito(requisito.Id);
@@ -168,10 +183,22 @@ public sealed partial class EvaluadorAptitudInboundTests
                     otro.Id, requisito, _persona, "No entra en zona de riesgo", "Ana Ruiz", "Directora de PRL", Guid.NewGuid(), _usuario,
                     primero, null, primero));
                 break;
+            case "plantilla sustituida por otra":
+                plantilla.RetirarRequisito(requisito.Id);
+                Requisito(plantilla, _aptitud, ModoVigenciaRequisito.Fija, 12);
+                var masLarga = PlantillaRequisitos.ParaCentro(_centro);
+                Requisito(masLarga, _aptitud, ModoVigenciaRequisito.Fija, 24);
+                masLarga.Retirar();
+                _plantillas.Plantillas.Add(masLarga);
+                _plantillasConsulta.Excepciones.Add(ExcepcionRequisito.Marcar(
+                    otro.Id, plantilla.Requisitos.Single(r => r.Activo), _persona, "No entra en zona de riesgo", "Ana Ruiz",
+                    "Directora de PRL", Guid.NewGuid(), _usuario, primero, null, primero));
+                break;
             default:
                 _plantillasConsulta.Ajustes.Add(AjusteRequisitoContrato.Modificar(otro.Id, requisito, _aptitud,
-                    new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 24, null, null), "Trabajos en altura", _usuario,
-                    primero, null, primero));
+                    new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, caso.StartsWith("vigencia acortada") ? 6 : 24, null, null),
+                    "Trabajos en altura", _usuario, primero,
+                    caso == "vigencia ampliada que ya había acabado" ? HoyDelCentro.AddDays(-5) : null, primero));
                 CerrarAyer();
                 break;
         }
@@ -197,16 +224,18 @@ public sealed partial class EvaluadorAptitudInboundTests
         var equivalente = Tipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador,
             GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
         equivalente.EstablecerSoloConclusionAptitud(true);
-        var delCentro = _plantillas.Plantillas.Single(p => p.Tipo == TipoPlantillaRequisitos.DeCentro);
         if (laRetiroElQueCuenta)
         {
-            delCentro.AnadirRequisito(_aptitud, requisitoBase: null, new AtributosRequisito(
-                OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 12, null, false, null, DestinatarioRequisito.Todos,
-                TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
             _contratos.ListaActividades.Remove(actividad);
+            var izado = new ActividadCatalogo("izado-de-cargas", "Izado de cargas");
+            _contratos.ListaActividades.Add(ActividadContrato.Anadir(_contrato.Id, izado, _usuario));
+            var delQueCuenta = PlantillaRequisitos.ParaActividad(izado);
+            Requisito(delQueCuenta, _aptitud, ModoVigenciaRequisito.Fija, 12);
+            _plantillas.Plantillas.RemoveAll(p => p.Tipo == TipoPlantillaRequisitos.PorActividad);
+            _plantillas.Plantillas.Add(delQueCuenta);
+            Dar(_persona, "Pilar Sanjuán", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
         }
-        var requisito = _plantillas.Plantillas.Single(p => laRetiroElQueCuenta == (p == delCentro)).Requisitos
-            .Single(r => r.TipoDocumentoId == _aptitud.Id);
+        var requisito = _plantillas.Plantillas.SelectMany(p => p.Requisitos).Single(r => r.TipoDocumentoId == _aptitud.Id);
         var equivalencia = EquivalenciaDocumental.Crear(equivalente, requisito);
         _plantillasConsulta.Equivalencias.Add(equivalencia);
         if (!activa)
@@ -216,6 +245,36 @@ public sealed partial class EvaluadorAptitudInboundTests
                 new DateTime(2026, 11, 16, 9, 0, 0, DateTimeKind.Utc));
         Dar(_persona, "Pilar Sanjuán", equivalente, new DateOnly(2026, 9, 1), ConclusionAptitud.NoApto, otro);
         otro.Suspender();
+
+        (await Evaluar(_persona)).Trabajadores.Single().Dto.Estado.Should().Be(esperado);
+    }
+
+    [Theory]
+    [InlineData(false, EstadoAptitudInbound.Apto)]
+    [InlineData(true, EstadoAptitudInbound.NoApto)]
+    public async Task El_No_aplica_alcanza_al_equivalente_salvo_que_se_pidiera_por_si_mismo(bool porSiMismo, EstadoAptitudInbound esperado)
+    {
+        var (otro, _) = OtroQuePideElCertificado();
+        var equivalente = Tipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador,
+            GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
+        equivalente.EstablecerSoloConclusionAptitud(true);
+        var requisito = _plantillas.Plantillas.SelectMany(p => p.Requisitos).Single(r => r.TipoDocumentoId == _aptitud.Id);
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(equivalente, requisito));
+        _plantillasConsulta.Excepciones.Add(ExcepcionRequisito.Marcar(
+            otro.Id, requisito, _persona, "No entra en zona de riesgo", "Ana Ruiz", "Directora de PRL", Guid.NewGuid(), _usuario,
+            new DateOnly(2026, 11, 1), null, new DateOnly(2026, 11, 1)));
+        Dar(_persona, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1), contrato: otro);
+        var origen = OtroContratoDelCentro();
+        if (porSiMismo)
+        {
+            var izado = new ActividadCatalogo("izado-de-cargas", "Izado de cargas");
+            var deIzado = PlantillaRequisitos.ParaActividad(izado);
+            Requisito(deIzado, equivalente, ModoVigenciaRequisito.Fija, 12);
+            _plantillas.Plantillas.Add(deIzado);
+            _contratos.ListaActividades.Add(ActividadContrato.Anadir(origen.Id, izado, _usuario));
+        }
+        Dar(_persona, "Pilar Sanjuán", equivalente, new DateOnly(2026, 9, 1), ConclusionAptitud.NoApto, origen);
+        origen.Suspender();
 
         (await Evaluar(_persona)).Trabajadores.Single().Dto.Estado.Should().Be(esperado);
     }

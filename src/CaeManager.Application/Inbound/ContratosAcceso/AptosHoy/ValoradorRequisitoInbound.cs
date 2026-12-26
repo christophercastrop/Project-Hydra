@@ -94,8 +94,8 @@ internal sealed class ExigenciasDelCentro(
     /// Por contrato, los requisitos que lo han alcanzado alguna vez, también los retirados y los de Actividades cerradas. Solo se
     /// lee si hay algún «No apto», para saber qué vigencia tenía cuando ya nadie lo pide.
     /// </summary>
-    internal IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>> CapasDeSiempre { get; init; } =
-        new Dictionary<Guid, IReadOnlyList<RequisitoEnCapa>>();
+    internal IReadOnlyDictionary<Guid, IReadOnlyList<CapaDeSiempre>> CapasDeSiempre { get; init; } =
+        new Dictionary<Guid, IReadOnlyList<CapaDeSiempre>>();
 
     /// <summary>Por requisito de <see cref="CapasDeSiempre"/>, las equivalencias de los tipos con «No apto», activas y retiradas.</summary>
     internal ILookup<Guid, EquivalenciaDocumental> EquivalenciasDeSiempre { get; init; } =
@@ -194,7 +194,7 @@ internal sealed class ExigenciasDelCentro(
     /// Si el contrato lo exige, ya lo valora <see cref="ValoradorRequisitoInbound.Evaluar"/>. No bloquea el de otro Cliente
     /// empresarial (decisión del 2026-12-05) ni el que solo contaba por una equivalencia ya retirada (decisión del 2026-12-13). El
     /// «No aplica» lo mira quien llama (<see cref="ExentoDe"/>). Su vigencia es la que le fija el contrato, si lo pide; si no, la del
-    /// contrato donde se presentó, y si hoy ya no lo pide, la que le fijaba cuando lo pedía: retirar un requisito no alarga un
+    /// contrato donde se presentó, y si hoy ya no lo pide, la que le fijaba el último día en que lo pidió: retirar un requisito no alarga un
     /// «No apto». Si nadie lo pidió nunca, la fecha del documento, y sin fecha se da por vigente. Nunca con tolerancia.
     /// </summary>
     internal bool BloqueaSinExigirlo(ContratoAcceso contrato, Guid trabajadorId, IEvidenciaValorable noApto)
@@ -206,11 +206,11 @@ internal sealed class ExigenciasDelCentro(
             return false;
         if (niveles.Count == 0)
             niveles = NivelesQueLoPiden(noApto.ContratoAccesoId, null);
-        var vigencias = niveles.SelectMany(n => n.Vigencias).ToList();
+        IReadOnlyList<VigenciaNivel> vigencias = niveles.SelectMany(n => n.Vigencias).ToList();
         if (vigencias.Count == 0)
         {
-            var delOrigen = PedidoAlgunaVez(noApto.ContratoAccesoId, noApto.TipoDocumentoId);
-            var propio = PedidoAlgunaVez(contrato.Id, noApto.TipoDocumentoId);
+            var delOrigen = UltimaVezPedido(noApto.ContratoAccesoId, noApto.TipoDocumentoId);
+            var propio = UltimaVezPedido(contrato.Id, noApto.TipoDocumentoId);
             vigencias = delOrigen.Vigencias.Count > 0 ? delOrigen.Vigencias : propio.Vigencias;
             if (vigencias.Count == 0 && (delOrigen.PorEquivalenciaRetirada || propio.PorEquivalenciaRetirada))
                 return false;
@@ -223,35 +223,51 @@ internal sealed class ExigenciasDelCentro(
                     || n.Requisito is { } requisito && SoloBloquea(requisito.Id, noApto.TipoDocumentoId)).ToList();
     }
 
-    /// <summary>Si el Trabajador tiene hoy un «No aplica» en el contrato sobre un requisito de ese tipo, propio o equivalente (Q12).</summary>
-    internal bool ExentoDe(ContratoAcceso contrato, Guid trabajadorId, Guid tipoDocumentoId) =>
-        Resolver(contrato.Id, contrato.PaisEmpresaContratista, EntidadRequisito.Trabajador, trabajadorId)
+    /// <summary>
+    /// Si el Trabajador tiene hoy un «No aplica» en el contrato sobre el certificado del «No apto» (Q12). El de un requisito que solo
+    /// lo aceptaba como equivalente no exime si el contrato donde se presentó lo pedía por sí mismo.
+    /// </summary>
+    internal bool ExentoDe(ContratoAcceso contrato, Guid trabajadorId, IEvidenciaValorable noApto)
+    {
+        var tipoDocumentoId = noApto.TipoDocumentoId;
+        var comoEquivalente = !(CapasDeSiempre.GetValueOrDefault(noApto.ContratoAccesoId) ?? [])
+                .Any(c => c.Capa.Requisito.TipoDocumentoId == tipoDocumentoId)
+            && !ajustesPorContrato[noApto.ContratoAccesoId].Any(a => EsInclusionDe(a, tipoDocumentoId));
+        return Resolver(contrato.Id, contrato.PaisEmpresaContratista, EntidadRequisito.Trabajador, trabajadorId)
             .SelectMany(r => r.NivelesNoAplica).Select(n => n.Requisito)
-            .Any(r => r.TipoDocumentoId == tipoDocumentoId || SoloBloquea(r.Id, tipoDocumentoId)
-                || equivalenciasPorRequisito[r.Id].Any(e => e.TipoDocumentoId == tipoDocumentoId));
+            .Any(r => r.TipoDocumentoId == tipoDocumentoId || comoEquivalente && (SoloBloquea(r.Id, tipoDocumentoId)
+                || equivalenciasPorRequisito[r.Id].Any(e => e.TipoDocumentoId == tipoDocumentoId)));
+    }
 
     private bool SoloBloquea(Guid requisitoId, Guid tipoDocumentoId) =>
         soloBloqueoPorRequisito?.GetValueOrDefault(requisitoId)?.Contains(tipoDocumentoId) == true;
 
     /// <summary>
-    /// Todas las vigencias que el contrato ha fijado a ese tipo hasta hoy, con sus ajustes ya acabados. Sin ninguna, si lo aceptaba
-    /// por una equivalencia que se retiró.
+    /// Las vigencias que el contrato fijaba a ese tipo el último día en que lo pidió, con sus ajustes de ese día. Sin ninguna, si lo
+    /// aceptaba por una equivalencia que se retiró. Un requisito retirado no guarda cuándo: se toma hoy, y cede ante uno que siga activo.
     /// </summary>
-    private (List<VigenciaNivel> Vigencias, bool PorEquivalenciaRetirada) PedidoAlgunaVez(Guid contratoId, Guid tipoDocumentoId)
+    private (IReadOnlyList<VigenciaNivel> Vigencias, bool PorEquivalenciaRetirada) UltimaVezPedido(Guid contratoId, Guid tipoDocumentoId)
     {
-        var deTrabajador = (CapasDeSiempre.GetValueOrDefault(contratoId) ?? []).Select(c => c.Requisito)
-            .Where(r => r.Entidad == EntidadRequisito.Trabajador).ToList();
-        var requisitos = deTrabajador.Where(r => r.TipoDocumentoId == tipoDocumentoId
-            || EquivalenciasDeSiempre[r.Id].Any(e => e.Activa && e.TipoDocumentoId == tipoDocumentoId)).ToList();
-        var ids = requisitos.Select(r => r.Id).ToHashSet();
-        var ajustes = ajustesPorContrato[contratoId].Where(a => a.AnuladoEnUtc is null && a.VigenteDesde <= hoy).ToList();
-        var vigencias = requisitos.Select(r => new VigenciaNivel(r.ModoVigencia, r.VigenciaMeses))
-            .Concat(ajustes.Where(a => a.RequisitoId is { } id && ids.Contains(id) && a.ModoVigencia is not null
-                    || a.Clase == ClaseAjusteRequisito.Incluir && a.TipoDocumentoId == tipoDocumentoId)
-                .Select(a => new VigenciaNivel(a.ModoVigencia ?? ModoVigenciaRequisito.LaPoneElDocumento, a.VigenciaMeses)))
-            .Distinct().ToList();
-        return (vigencias, deTrabajador.Any(r => EquivalenciasDeSiempre[r.Id].Any(e => !e.Activa && e.TipoDocumentoId == tipoDocumentoId)));
+        var ajustes = ajustesPorContrato[contratoId].ToList();
+        var deTrabajador = (CapasDeSiempre.GetValueOrDefault(contratoId) ?? [])
+            .Where(c => c.Capa.Requisito.Entidad == EntidadRequisito.Trabajador && c.Desde <= hoy).ToList();
+        var pedidos = deTrabajador
+            .Where(c => c.Capa.Requisito.TipoDocumentoId == tipoDocumentoId
+                || EquivalenciasDeSiempre[c.Capa.Requisito.Id].Any(e => e.Activa && e.TipoDocumentoId == tipoDocumentoId))
+            .Select(c => (Dia: Ultimo(c.Hasta), Activo: !c.Capa.Retirado,
+                Vigencias: ResolucionRequisitosPorCapas.VigenciasEn(c.Capa, contratoId, ajustes, Ultimo(c.Hasta))))
+            .Concat(ajustes.Where(a => EsInclusionDe(a, tipoDocumentoId) && a.VigenteDesde <= hoy)
+                .Select(a => (Dia: Ultimo(a.VigenteHasta), Activo: true, Vigencias: (IReadOnlyList<VigenciaNivel>)
+                    [new VigenciaNivel(a.ModoVigencia ?? ModoVigenciaRequisito.LaPoneElDocumento, a.VigenciaMeses)])))
+            .GroupBy(p => (p.Dia, p.Activo)).OrderByDescending(g => g.Key.Dia).ThenByDescending(g => g.Key.Activo).FirstOrDefault();
+        return (pedidos?.SelectMany(p => p.Vigencias).Distinct().ToList() ?? [],
+            deTrabajador.Any(c => EquivalenciasDeSiempre[c.Capa.Requisito.Id].Any(e => !e.Activa && e.TipoDocumentoId == tipoDocumentoId)));
+
+        DateOnly Ultimo(DateOnly? hasta) => hasta < hoy ? hasta.Value : hoy;
     }
+
+    private static bool EsInclusionDe(AjusteRequisitoContrato ajuste, Guid tipoDocumentoId) =>
+        ajuste.Clase == ClaseAjusteRequisito.Incluir && ajuste.TipoDocumentoId == tipoDocumentoId && ajuste.AnuladoEnUtc is null;
 
     internal IReadOnlyList<RequisitoEfectivo> Resolver(
         Guid contratoId, string? paisEmpresaContratista, EntidadRequisito entidad, Guid? sujetoId)
@@ -277,6 +293,9 @@ internal sealed class ExigenciasDelCentro(
             ajustesPorContrato[contratoId], entidad, sujetoId, null, hoy);
     }
 }
+
+/// <summary>Un requisito que alcanza o alcanzó a un contrato, y los días en que lo hizo por su Actividad; sin fin, sigue.</summary>
+internal sealed record CapaDeSiempre(RequisitoEnCapa Capa, DateOnly Desde, DateOnly? Hasta);
 
 /// <summary>Las evidencias que cuentan y las asignaciones individuales confirmadas y vigentes en los contratos que cuentan.</summary>
 internal sealed record ConfirmadosDeAptitud(
@@ -514,7 +533,7 @@ internal static class ValoradorRequisitoInbound
         CancellationToken cancellationToken,
         Func<DateOnly, IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>>>? capasEn = null,
         bool soloDefinicion = false, IReadOnlyDictionary<Guid, Guid>? clientePorContrato = null, List<Guid>? tiposNoAptos = null,
-        IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>>? capasDeSiempre = null)
+        IReadOnlyDictionary<Guid, IReadOnlyList<CapaDeSiempre>>? capasDeSiempre = null)
     {
         var requisitoIds = capasPorContrato.Values.SelectMany(c => c).Select(c => c.Requisito.Id).Distinct().ToList();
         var excepciones = requisitoIds.Count == 0
@@ -535,7 +554,7 @@ internal static class ValoradorRequisitoInbound
             .Concat(ajustes.Where(a => a.TipoDocumentoId is not null).Select(a => a.TipoDocumentoId!.Value))
             .Concat(tiposNoAptos ?? [])
             .Distinct().ToList();
-        var idsDeSiempre = (capasDeSiempre?.Values ?? []).SelectMany(c => c).Select(c => c.Requisito.Id).Distinct().ToList();
+        var idsDeSiempre = (capasDeSiempre?.Values ?? []).SelectMany(c => c).Select(c => c.Capa.Requisito.Id).Distinct().ToList();
         var equivalenciasDeSiempre = tiposNoAptos is not { Count: > 0 } || idsDeSiempre.Count == 0
             ? []
             : await plantillasContext.EquivalenciasDocumentales.AsNoTracking()
@@ -571,7 +590,7 @@ internal static class ValoradorRequisitoInbound
             equivalenciasPorRequisito, ajustesPorContrato, tipos, dia, soloBloqueoPorRequisito, revisiones)
         {
             ClientePorContrato = clientePorContrato ?? new Dictionary<Guid, Guid>(),
-            CapasDeSiempre = capasDeSiempre ?? new Dictionary<Guid, IReadOnlyList<RequisitoEnCapa>>(),
+            CapasDeSiempre = capasDeSiempre ?? new Dictionary<Guid, IReadOnlyList<CapaDeSiempre>>(),
             EquivalenciasDeSiempre = equivalenciasDeSiempre.ToLookup(e => e.RequisitoId)
         };
     }
@@ -631,7 +650,7 @@ internal static class ValoradorRequisitoInbound
         IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>> CapasEn(DateOnly dia) =>
             contratos.ToDictionary(c => c.Id, c => requisitosDe(ParaCapas(c, dia)));
 
-        Dictionary<Guid, IReadOnlyList<RequisitoEnCapa>>? capasDeSiempre = null;
+        Dictionary<Guid, IReadOnlyList<CapaDeSiempre>>? capasDeSiempre = null;
         if (noAptos is { Count: > 0 })
         {
             // Una Actividad anulada no llegó a contar ningún día. Un riesgo Validado ya no se descarta.
@@ -639,7 +658,11 @@ internal static class ValoradorRequisitoInbound
                 .Where(a => !a.EstaAnulada).Select(a => a.ActividadId).ToList(),
                 riesgos[c.Id].ToList(), c.OrdenAltaRequisitos)).ToList();
             var requisitosDeSiempre = await CapasDeAsync(plantillasContext, c => centros[c.Id], deSiempre, cancellationToken, conRetirados: true);
-            capasDeSiempre = deSiempre.ToDictionary(c => c.Id, requisitosDeSiempre);
+            capasDeSiempre = contratos.Zip(deSiempre).ToDictionary(x => x.First.Id,
+                IReadOnlyList<CapaDeSiempre> (x) => requisitosDeSiempre(x.Second).SelectMany(capa => capa.ActividadId is { } actividadId
+                    ? actividades[x.First.Id].Where(a => a.ActividadId == actividadId && !a.EstaAnulada)
+                        .Select(a => new CapaDeSiempre(capa, a.PrimerDiaEfectivo(x.First), a.VigenteHasta))
+                    : [new CapaDeSiempre(capa, x.First.FechaInicio, null)]).ToList());
         }
 
         return await LeerExigenciasAsync(plantillasContext, tiposContext, capas, contratoIds, cancellationToken,
@@ -692,7 +715,7 @@ internal static class ValoradorRequisitoInbound
 
         var plantillas = await PlantillasQueAlcanzanContrato
             .Filtrar(plantillasContext.PlantillasRequisitos, centroIds, clientesEmpresariales, actividadIds, riesgoIds, conRetirados)
-            .Select(p => new PlantillaEnCapa(p.Id, p.Tipo, p.CentroId, p.ClienteEmpresarialId, p.ActividadId, p.RiesgoId))
+            .Select(p => new PlantillaEnCapa(p.Id, p.Tipo, p.CentroId, p.ClienteEmpresarialId, p.ActividadId, p.RiesgoId, p.Activa))
             .ToListAsync(cancellationToken);
         var requisitos = new List<RequisitoPlantilla>();
         if (plantillas.Count > 0)
@@ -720,12 +743,12 @@ internal static class ValoradorRequisitoInbound
                     && propuestaGeneral.TenantId == r.TenantId ? propuestaGeneral
                     : c.OrdenAltaRequisitos is { } alta ? r.HistorialEdiciones.ParaContrato(r, alta) : r,
                 plantillaPorId[r.PlantillaId].Tipo)
-            { ActividadId = plantillaPorId[r.PlantillaId].ActividadId })
+            { ActividadId = plantillaPorId[r.PlantillaId].ActividadId, Retirado = !r.Activo || !plantillaPorId[r.PlantillaId].Activa })
             .ToList();
     }
     /// <summary>De una plantilla, lo que decide a qué contratos alcanza.</summary>
     private sealed record PlantillaEnCapa(
-        Guid Id, TipoPlantillaRequisitos Tipo, Guid? CentroId, Guid? ClienteEmpresarialId, Guid? ActividadId, Guid? RiesgoId);
+        Guid Id, TipoPlantillaRequisitos Tipo, Guid? CentroId, Guid? ClienteEmpresarialId, Guid? ActividadId, Guid? RiesgoId, bool Activa);
 
     /// <summary>
     /// Evalúa cada requisito exigido con todos sus niveles y se queda con el peor. Cada nivel elige su mejor evidencia con

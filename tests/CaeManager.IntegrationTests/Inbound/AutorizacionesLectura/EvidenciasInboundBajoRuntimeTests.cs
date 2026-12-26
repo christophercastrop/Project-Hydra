@@ -2241,6 +2241,43 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData(false, EstadoAptitudInbound.NoApto)]
+    [InlineData(true, EstadoAptitudInbound.Apto)]
+    public async Task La_entrada_y_la_lista_leen_tambien_los_requisitos_y_las_equivalencias_retirados(
+        bool equivalenciaRetirada, EstadoAptitudInbound esperado)
+    {
+        var (_, portero, credencial) = await PrepararEntradaAutorizadaAsync();
+        await InsertarMedicaAsync(ConclusionAptitud.NoApto);
+        await using (var contexto = Contexto(_lector.Id))
+        {
+            var aptitud = await contexto.TiposDocumento.SingleAsync(t => t.Id == _tipoAptitudX);
+            var plantilla = await contexto.PlantillasRequisitos.Include(p => p.Requisitos).SingleAsync(p => p.CentroId == _contrato.CentroId);
+            if (equivalenciaRetirada)
+            {
+                var equivalencia = EquivalenciaDocumental.Crear(aptitud, plantilla.Requisitos.Single());
+                equivalencia.Retirar();
+                contexto.EquivalenciasDocumentales.Add(equivalencia);
+            }
+            else
+            {
+                var retirado = plantilla.AnadirRequisito(aptitud, requisitoBase: null, new AtributosRequisito(
+                    OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 12, null, true, null, DestinatarioRequisito.Todos,
+                    TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+                contexto.Add(retirado);
+                await contexto.SaveChangesAsync();
+                plantilla.RetirarRequisito(retirado.Id);
+            }
+            await contexto.SaveChangesAsync();
+        }
+
+        await using var gestion = Contexto(_lector.Id, _usuarioLector);
+        (await new EvaluadorAptitudInbound(gestion, gestion, gestion, gestion, Alcance()).EvaluarAsync(_contrato.CentroId, null, default))
+            .Trabajadores.Single(t => t.Dto.TrabajadorId == _ana).Dto.Estado.Should().Be(esperado);
+        await using var porteria = Contexto(_lector.Id, portero, Roles.ControlAcceso);
+        (await EntrarAsync(porteria, portero, credencial)).EsExitoso.Should().Be(esperado == EstadoAptitudInbound.Apto);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Sin_ficha_vigente_se_deniega_la_entrada_y_se_conserva_la_fila_no_apta(bool anonimizar)

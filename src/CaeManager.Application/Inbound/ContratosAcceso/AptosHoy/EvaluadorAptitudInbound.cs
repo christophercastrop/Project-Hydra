@@ -372,7 +372,7 @@ internal sealed class EvaluadorAptitudInbound(
             if (proyectando || noAptosDelCentro[trabajador]
                     .Where(e => e.TenantOrigenId == identidad.TenantOrigenId && exigencias.BloqueaSinExigirlo(contrato, trabajador, e)
                         && !contratos.Any(c => asignados[(e.TenantOrigenId, c.Id)].Contains(trabajador)
-                            && c.ParticipacionVigenteDe(e.TenantOrigenId, hoy) is not null && exigencias.ExentoDe(c, trabajador, e.TipoDocumentoId)))
+                            && c.ParticipacionVigenteDe(e.TenantOrigenId, hoy) is not null && exigencias.ExentoDe(c, trabajador, e)))
                     .OrderBy(e => e.ContratoAccesoId != contrato.Id).ThenByDescending(e => e.FechaEmision).ThenBy(e => e.Id)
                     .FirstOrDefault() is not { } noApto)
                 return;
