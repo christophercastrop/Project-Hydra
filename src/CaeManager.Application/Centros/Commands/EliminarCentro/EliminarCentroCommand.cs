@@ -26,14 +26,22 @@ public class EliminarCentroCommandHandler(
     /// Bajo el mismo candado que crear o reabrir una Asignación (<see cref="ISerializacionAltasAcreditacionEmpresa"/>): las que
     /// se cierran aquí son todas las que el Centro tiene al confirmar.
     /// </summary>
-    public Task<Result> Handle(EliminarCentroCommand request, CancellationToken cancellationToken) =>
-        serializacionAltas.EjecutarAsync(ct =>
+    public Task<Result> Handle(EliminarCentroCommand request, CancellationToken cancellationToken)
+    {
+        var enviadaAGuardar = false;
+        return serializacionAltas.EjecutarAsync(async ct =>
         {
-            invalidadorAlcance.Invalidar();
-            return EliminarAsync(request, ct);
-        }, cancellationToken);
+            // Reintento tras un COMMIT que sí se confirmó pero se comunicó como error transitorio: el Centro que un intento
+            // anterior mandó dar de baja ya no está activo, y la baja está hecha. Si ese intento se deshizo, sigue activo.
+            if (enviadaAGuardar && await repositorio.ObtenerPorIdAsync(request.Id, ct) is null)
+                return Result.Exito();
 
-    private async Task<Result> EliminarAsync(EliminarCentroCommand request, CancellationToken cancellationToken)
+            invalidadorAlcance.Invalidar();
+            return await EliminarAsync(request, () => enviadaAGuardar = true, ct);
+        }, cancellationToken);
+    }
+
+    private async Task<Result> EliminarAsync(EliminarCentroCommand request, Action antesDeGuardar, CancellationToken cancellationToken)
     {
         var centro = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
         // Alcance de gestión, no de lectura — ver IAlcanceDatosService.ObtenerCentroIdsParaGestionAsync.
@@ -51,6 +59,7 @@ public class EliminarCentroCommandHandler(
 
         centro.MarcarComoEliminado(usuarioId.Value);
         await CierreDeAsignaciones.PorCentroEliminadoAsync(asignaciones, centro.Id, cancellationToken);
+        antesDeGuardar();
         await repositorio.GuardarBajasAsync([centro.Id], ct => unitOfWork.SaveChangesAsync(ct), cancellationToken);
 
         return Result.Exito();

@@ -268,8 +268,9 @@ public class EjecutarImportacionMaestraCommandHandler(
             //   crear porque no existe): otra importación maestra del mismo Tenant que cree ese Centro espera a que esta
             //   guarde, y al releer lo ve, así que su vista previa ya no coincide y no escribe. Sin el candado, las dos
             //   pasarían la comparación y el Centro quedaría duplicado: no hay índice único por Cliente empresarial y
-            //   nombre del Centro. Revisión Codex de la PR #2164, r2, MEDIO 2. El alta manual de un Centro y la plantilla
-            //   combinada sin hoja de Asignaciones no toman este candado: frente a ellas la carrera sigue abierta.
+            //   nombre del Centro. Revisión Codex de la PR #2164, r2, MEDIO 2. El alta manual de un Centro
+            //   comprueba el nombre bajo el candado de Empresa propia, que también se toma más abajo. La plantilla combinada
+            //   sin hoja de Asignaciones no toma este candado: frente a ella la carrera sigue abierta.
             if (!escribir)
                 return await ProcesarAsync(plan, reemplazar, huellaEsperada: null, cancellationToken);
 

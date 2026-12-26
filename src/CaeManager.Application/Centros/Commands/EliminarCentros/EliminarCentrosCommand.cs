@@ -34,16 +34,20 @@ public class EliminarCentrosCommandHandler(
     public async Task<Result<ResultadoEliminacionLoteDto>> Handle(EliminarCentrosCommand request, CancellationToken cancellationToken)
     {
         Result<ResultadoEliminacionLoteDto>? detalle = null;
+        // Los que mandó dar de baja el último intento que llegó a guardar.
+        IReadOnlyCollection<Guid> enviados = [];
         var resultado = await serializacionAltas.EjecutarAsync(async ct =>
         {
             invalidadorAlcance.Invalidar();
-            detalle = await EliminarAsync(request, ct);
+            detalle = await EliminarAsync(request, enviados, ids => enviados = ids, ct);
             return detalle;
         }, cancellationToken);
         return resultado.EsExitoso ? detalle! : Result.Fallo<ResultadoEliminacionLoteDto>(resultado.Error);
     }
 
-    private async Task<Result<ResultadoEliminacionLoteDto>> EliminarAsync(EliminarCentrosCommand request, CancellationToken cancellationToken)
+    private async Task<Result<ResultadoEliminacionLoteDto>> EliminarAsync(
+        EliminarCentrosCommand request, IReadOnlyCollection<Guid> enviadosAntes, Action<IReadOnlyCollection<Guid>> antesDeGuardar,
+        CancellationToken cancellationToken)
     {
         // Auditoría Módulo 5, hallazgo crítico 7/9 — ver EliminarCentroCommand.
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
@@ -52,11 +56,20 @@ public class EliminarCentrosCommandHandler(
 
         var eliminados = 0;
         var idsEliminados = new List<Guid>();
+        var porGuardar = new List<Guid>();
         var errores = new List<string>();
 
         foreach (var id in request.Ids)
         {
             var centro = await repositorio.ObtenerPorIdAsync(id, cancellationToken);
+            // Reintento tras un COMMIT confirmado que se comunicó como error transitorio — ver EliminarCentroCommand.
+            if (centro is null && enviadosAntes.Contains(id) && !idsEliminados.Contains(id))
+            {
+                eliminados++;
+                idsEliminados.Add(id);
+                continue;
+            }
+
             // Alcance de gestión, no de lectura — ver IAlcanceDatosService.ObtenerCentroIdsParaGestionAsync.
             if (centro is null || !await alcanceDatos.CentroParaGestionVisibleAsync(centro.Id, cancellationToken))
             {
@@ -68,9 +81,11 @@ public class EliminarCentrosCommandHandler(
             await CierreDeAsignaciones.PorCentroEliminadoAsync(asignaciones, centro.Id, cancellationToken);
             eliminados++;
             idsEliminados.Add(centro.Id);
+            porGuardar.Add(centro.Id);
         }
 
-        await repositorio.GuardarBajasAsync(idsEliminados, ct => unitOfWork.SaveChangesAsync(ct), cancellationToken);
+        antesDeGuardar(idsEliminados);
+        await repositorio.GuardarBajasAsync(porGuardar, ct => unitOfWork.SaveChangesAsync(ct), cancellationToken);
 
         return Result.Exito(new ResultadoEliminacionLoteDto(eliminados, errores, idsEliminados));
     }

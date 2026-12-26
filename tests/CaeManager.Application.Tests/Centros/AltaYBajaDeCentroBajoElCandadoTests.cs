@@ -122,6 +122,38 @@ public class AltaYBajaDeCentroBajoElCandadoTests
         centro.EstaEliminado.Should().BeFalse();
     }
 
+    /// <summary>
+    /// El primer intento se confirmó y se comunicó como error transitorio: el reintento ya no ve el Centro activo y responde
+    /// que la baja está hecha, con su Id para «Deshacer».
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_baja_que_se_reintenta_ya_confirmada_responde_que_esta_hecha(bool lote)
+    {
+        var centro = AgregarCentro();
+        _altas.AntesDeReintentarTrasConfirmar = () => _centros.Centros.Remove(centro);
+
+        var eliminados = await EliminarAsync(lote, centro.Id, new AlcanceDatosServiceFalso(), new InvalidadorAlcanceInerte());
+
+        eliminados.Should().Be(1);
+        _altas.UltimoResultado!.EsExitoso.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task El_lote_reintentado_ya_confirmado_no_cuenta_como_eliminado_el_que_no_existia()
+    {
+        var centro = AgregarCentro();
+        _altas.AntesDeReintentarTrasConfirmar = () => _centros.Centros.Remove(centro);
+
+        var resultado = await new EliminarCentrosCommandHandler(_centros, _asignaciones, new AlcanceDatosServiceFalso(), _unidad,
+                new CurrentUserServiceFalso(Guid.NewGuid()), _altas, new InvalidadorAlcanceInerte())
+            .Handle(new EliminarCentrosCommand([centro.Id, Guid.NewGuid()]), default);
+
+        resultado.Valor.IdsEliminados.Should().Equal(centro.Id);
+        resultado.Valor.Errores.Should().ContainSingle();
+    }
+
     private Centro AgregarCentro()
     {
         var centro = new Centro(_cliente.Id, _contratista.Id, "Planta de Calatayud");
