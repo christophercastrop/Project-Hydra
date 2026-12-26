@@ -11,11 +11,37 @@ namespace CaeManager.Web.Features.Visitas.Pages;
 
 public partial class Visitas
 {
-    private static string DetallePreparacion(TrabajadorDocumentacionDto trabajador) =>
-        string.Join(" · ", trabajador.Documentacion.Documentos.Where(d => !CaeManager.Web.Features.Documentos.EstadoDocumentoUi.EsCorrecto(d.Estado)).Select(d => d.TipoDocumentoNombre));
+    private static bool PideTrabajo(DocumentoVisitaItemDto documento) =>
+        !CaeManager.Web.Features.Documentos.EstadoDocumentoUi.EsCorrecto(documento.Estado) || DocumentacionExigidaEnVisita.NoLlegaAlFinal(documento);
 
-    private static CaeManager.Domain.Documentos.EstadoDocumento EstadoDocumentalDe(VisitaListaDto visita) =>
-        visita.PeorEstadoDocumental ?? (visita.DocumentacionCompleta ? CaeManager.Domain.Documentos.EstadoDocumento.Vigente : CaeManager.Domain.Documentos.EstadoDocumento.Faltante);
+    private static string DetallePreparacion(TrabajadorDocumentacionDto trabajador) =>
+        string.Join(" · ", trabajador.Documentacion.Documentos.Where(PideTrabajo).Select(d => d.TipoDocumentoNombre));
+
+    /// <summary>Con todo vigente hoy pero algo que no llega al último día de la Visita, la fila dice «Por vencer» y no «Sin incidencias».</summary>
+    private static EstadoDocumento EstadoDocumentalDe(VisitaListaDto visita)
+    {
+        var peor = visita.PeorEstadoDocumental ?? (visita.DocumentacionCompleta ? EstadoDocumento.Vigente : EstadoDocumento.Faltante);
+        return EstadoParaLaVisita(peor, visita.AlgunoNoLlegaAlFinal);
+    }
+
+    /// <summary>La misma regla en la etiqueta de cada sección del panel y de la ficha.</summary>
+    internal static EstadoDocumento EstadoParaLaVisita(SeccionDocumentacionDto seccion) =>
+        EstadoParaLaVisita(seccion.PeorEstado, seccion.Documentos.Any(DocumentacionExigidaEnVisita.NoLlegaAlFinal));
+
+    private static EstadoDocumento EstadoParaLaVisita(EstadoDocumento peor, bool algunoNoLlega) =>
+        algunoNoLlega && CaeManager.Web.Features.Documentos.EstadoDocumentoUi.EsCorrecto(peor) ? EstadoDocumento.Proximo : peor;
+
+    private string SubtituloDocumento(DocumentoVisitaItemDto documento) =>
+        TextoNoLlegaAlFinal(documento, Textos)
+        ?? (documento.FechaVencimiento is null ? "—" : Textos["SubtituloVence", documento.FechaVencimiento].Value);
+
+    /// <summary>Por qué un Documento vigente deja a su Trabajador pendiente. Null si llega al último día o su propio estado ya lo dice.</summary>
+    internal static string? TextoNoLlegaAlFinal(
+        DocumentoVisitaItemDto documento, Microsoft.Extensions.Localization.IStringLocalizer<Recursos.TextosVisitas> textos) =>
+        DocumentacionExigidaEnVisita.NoLlegaAlFinal(documento) && documento.VencimientoEnElCentro is { } fecha
+            ? textos["DocumentoNoLlegaAlFinal", fecha].Value
+            : null;
+
     private string? _agruparPor;
     private string? _ordenColumna;
     private bool _ordenDescendente;
