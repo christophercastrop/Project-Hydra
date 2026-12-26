@@ -9,4 +9,5 @@
   <data name="TipoDocumentoArchivado" xml:space="preserve"><value>El tipo de documento está archivado. Elige un tipo activo.</value></data>
   <data name="TipoDocumentoDeOtroAmbito" xml:space="preserve"><value>Este tipo de documento no se aplica a trabajadores.</value></data>
   <data name="CriticoNoValido" xml:space="preserve"><value>En la columna «Crítico», escribe C si es crítico o N si no lo es.</value></data>
+  <data name="ClienteConOtroCif" xml:space="preserve"><value>En la hoja Clientes de este archivo, «{0}» lleva un CIF que no es el de ese Cliente en el sistema o en otra fila, y no se puede saber a cuál se refiere esta fila. Corrige el CIF o el nombre y vuelve a importar.</value></data>
 </root>

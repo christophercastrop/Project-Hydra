@@ -9,4 +9,5 @@
   <data name="TipoDocumentoArchivado" xml:space="preserve"><value>El tipus de document està arxivat. Tria un tipus actiu.</value></data>
   <data name="TipoDocumentoDeOtroAmbito" xml:space="preserve"><value>Aquest tipus de document no s’aplica a treballadors.</value></data>
   <data name="CriticoNoValido" xml:space="preserve"><value>A la columna «Crític», escriu C si és crític o N si no ho és.</value></data>
+  <data name="ClienteConOtroCif" xml:space="preserve"><value>Al full Clientes d’aquest arxiu, «{0}» porta un CIF que no és el d’aquest client al sistema o en una altra fila, i no es pot saber a quin es refereix aquesta fila. Corregeix el CIF o el nom i torna a importar.</value></data>
 </root>

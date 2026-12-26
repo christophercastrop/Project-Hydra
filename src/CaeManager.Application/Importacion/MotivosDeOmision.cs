@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Resources;
 
 namespace CaeManager.Application.Importacion;
@@ -17,6 +18,8 @@ public static class MotivosDeOmision
     public static string TipoDocumentoArchivado => Textos.GetString(nameof(TipoDocumentoArchivado))!;
     public static string TipoDocumentoDeOtroAmbito => Textos.GetString(nameof(TipoDocumentoDeOtroAmbito))!;
     public static string CriticoNoValido => Textos.GetString(nameof(CriticoNoValido))!;
+    public static string ClienteConOtroCif(string razonSocial) =>
+        string.Format(CultureInfo.CurrentCulture, Textos.GetString(nameof(ClienteConOtroCif))!, razonSocial);
 
     public const string HojaDocumentos = "Documentos";
     public const string HojaClientes = "Clientes";

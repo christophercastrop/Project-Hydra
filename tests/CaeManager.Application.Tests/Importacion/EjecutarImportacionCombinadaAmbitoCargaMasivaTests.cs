@@ -95,24 +95,35 @@ public class EjecutarImportacionCombinadaAmbitoCargaMasivaTests
         resultado.Omitidos.Select(o => o.Fila).Should().Equal(2, 3);
     }
 
-    /// <summary>Que el CIF declarado sea de un Cliente fuera de la cartera o de nadie no cambia lo que se dice de las filas que citan el nombre.</summary>
+    /// <summary>
+    /// Que el CIF declarado sea de un Cliente fuera de la cartera o de nadie no cambia lo que se dice de las filas que citan el
+    /// nombre, tampoco si solo cambian las mayúsculas y la fila de Clientes sí se escribe.
+    /// </summary>
     [Theory]
-    [InlineData("A58818501")]
-    [InlineData("P1234567D")]
-    public async Task Un_nombre_de_la_cartera_con_otro_CIF_omite_las_filas_que_lo_citan_con_el_mismo_motivo(string cif)
+    [InlineData("A58818501", false, false)]
+    [InlineData("P1234567D", false, false)]
+    [InlineData("A58818501", true, false)]
+    [InlineData("P1234567D", true, false)]
+    [InlineData("P1234567D", true, true)]
+    public async Task Un_nombre_de_la_cartera_con_otro_CIF_omite_las_filas_que_lo_citan_con_el_mismo_motivo(
+        string cif, bool enMayusculas, bool carteraUniversal)
     {
         var (escenario, dentro, _, proveedora) = Escenario();
+        var nombre = enMayusculas ? dentro.RazonSocial.ToUpperInvariant() : dentro.RazonSocial;
+        IAlcanceDatosService alcance = carteraUniversal
+            ? new CarteraUniversalConListaExplicita([dentro.Id], [proveedora.Id], [])
+            : Cartera(clientes: [dentro.Id], empresas: [proveedora.Id]);
         var plan = EscenarioImportacionCombinada.Plan(
-            clientes: [new ClienteImportadoDto(dentro.RazonSocial, cif, false, YaExiste: false, Fila: 2)],
-            empresas: [new EmpresaCombinadaImportadaDto(proveedora.RazonSocial, [dentro.RazonSocial], YaExiste: true, Fila: 3)],
-            centros: [new CentroImportadoDto("Planta Norte", dentro.RazonSocial, proveedora.RazonSocial, null, null, null, null, YaExiste: false, Fila: 4)]);
+            clientes: [new ClienteImportadoDto(nombre, cif, false, YaExiste: false, Fila: 2)],
+            empresas: [new EmpresaCombinadaImportadaDto(proveedora.RazonSocial, [nombre], YaExiste: true, Fila: 3)],
+            centros: [new CentroImportadoDto("Planta Norte", nombre, proveedora.RazonSocial, null, null, null, null, YaExiste: false, Fila: 4)]);
 
-        var resultado = await escenario.EjecutarAsync(plan, reemplazar: true,
-            alcance: Cartera(clientes: [dentro.Id], empresas: [proveedora.Id]), autoridad: AutoridadCargaMasiva.Acotada);
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar: true, alcance: alcance, autoridad: AutoridadCargaMasiva.Acotada);
 
         escenario.CentroRepositorio.Centros.Should().BeEmpty();
-        resultado.Omitidos.Select(o => o.Fila).Should().Equal(2, 3, 4);
-        resultado.Omitidos.Skip(1).Should().OnlyContain(o => o.Motivo.Contains("lleva un CIF distinto"));
+        var queCitan = resultado.Omitidos.Where(o => o.Hoja != "Clientes").ToList();
+        queCitan.Select(o => o.Fila).Should().Equal(3, 4);
+        queCitan.Should().OnlyContain(o => o.Motivo.Contains("lleva un CIF que no es el de ese Cliente"));
     }
 
     [Fact]
