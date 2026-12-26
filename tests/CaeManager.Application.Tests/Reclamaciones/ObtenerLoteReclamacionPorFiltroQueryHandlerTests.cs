@@ -51,6 +51,25 @@ public class ObtenerLoteReclamacionPorFiltroQueryHandlerTests
     }
 
     [Fact]
+    public async Task Gestionar_desde_un_Centro_acota_los_plazos_del_Trabajador_y_de_la_Empresa()
+    {
+        var centroId = Guid.NewGuid();
+        var mediator = new MediatorFalso { Respuesta = (IReadOnlyList<LoteReclamacionClienteDto>)[] };
+        var handler = new ObtenerLoteReclamacionPorFiltroQueryHandler(mediator, SinEmpresaEmpleadora);
+        var trabajador = new FiltroLoteDocumental(AmbitoAplicacion.Trabajador, [], Guid.NewGuid());
+        await handler.Handle(new(trabajador) { CentroId = centroId }, default);
+        mediator.Enviados.OfType<ObtenerLoteReclamacionQuery>().Single().CentroId.Should().Be(centroId);
+
+        var empresaId = Guid.NewGuid();
+        mediator.Respuesta = (IReadOnlyList<LoteReclamacionEmpresaDto>)
+            [new(empresaId, "Empresa Norte", null, []) { CentrosParaPlazos = [centroId] }];
+        var empresa = new FiltroLoteDocumental(AmbitoAplicacion.Empresa, [], empresaId);
+        var lote = (await handler.Handle(new(empresa) { CentroId = centroId }, default)).Single();
+        mediator.Enviados.OfType<ObtenerLoteReclamacionEmpresaQuery>().Single().CentroId.Should().Be(centroId);
+        lote.CentrosParaPlazos.Should().Equal(centroId);
+    }
+
+    [Fact]
     public async Task TipoDocumentoIds_vacio_se_traduce_a_null_para_no_filtrar_por_tipo()
     {
         var mediator = new MediatorFalso { Respuesta = (IReadOnlyList<LoteReclamacionClienteDto>)[] };

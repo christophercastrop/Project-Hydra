@@ -1,3 +1,4 @@
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Alertas;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
@@ -8,6 +9,7 @@ using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacionEmpresaEmpl
 using CaeManager.Application.Reclamaciones.Commands.PrepararVistaPreviaReclamacion;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacion;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionPorFiltro;
+using CaeManager.Application.Reclamaciones.Queries.ObtenerReclamacionAEmpresaEmpleadora;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerUltimaReclamacionCliente;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
@@ -21,6 +23,7 @@ using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Configuracion;
+using CaeManager.Domain.Contactos;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Proyectos;
@@ -132,7 +135,7 @@ public class ReclamacionEmpresaEmpleadoraTests
     [Fact]
     public async Task Dos_Trabajadores_de_la_misma_Delegacion_salen_en_un_unico_lote_a_su_contacto_de_reclamacion()
     {
-        var reagrupados = await Servicio().ReagruparAsync([LoteDelCliente(Reclamable(_anaSevilla), Reclamable(_beaSevilla))], CancellationToken.None);
+        var reagrupados = await Servicio().ReagruparAsync([LoteDelCliente(Reclamable(_anaSevilla), Reclamable(_beaSevilla))], centroId: null, CancellationToken.None);
 
         reagrupados.LotesCliente.Should().BeEmpty("lo de un Trabajador de Empresa nunca se reclama al Cliente del Centro");
         var lote = reagrupados.LotesEmpresaEmpleadora.Should().ContainSingle().Subject;
@@ -148,7 +151,7 @@ public class ReclamacionEmpresaEmpleadoraTests
     public async Task Sin_Delegacion_o_con_una_Delegacion_sin_correo_va_a_la_agenda_de_la_Empresa_en_un_solo_lote()
     {
         var reagrupados = await Servicio().ReagruparAsync(
-            [LoteDelCliente(Reclamable(_carlosSinDelegacion), Reclamable(_davidMalaga), Reclamable(_anaSevilla))], CancellationToken.None);
+            [LoteDelCliente(Reclamable(_carlosSinDelegacion), Reclamable(_davidMalaga), Reclamable(_anaSevilla))], centroId: null, CancellationToken.None);
 
         reagrupados.LotesEmpresaEmpleadora.Should().HaveCount(2);
         var aLaAgenda = reagrupados.LotesEmpresaEmpleadora.Single(l => l.EmpresaEmpleadora!.DelegacionEmpresaId is null);
@@ -162,7 +165,7 @@ public class ReclamacionEmpresaEmpleadoraTests
     {
         var deSubcontrata = Reclamable(_saraSubcontrata);
 
-        var reagrupados = await Servicio().ReagruparAsync([LoteDelCliente(deSubcontrata, Reclamable(_anaSevilla))], CancellationToken.None);
+        var reagrupados = await Servicio().ReagruparAsync([LoteDelCliente(deSubcontrata, Reclamable(_anaSevilla))], centroId: null, CancellationToken.None);
 
         reagrupados.LotesCliente.Should().ContainSingle().Which.Documentos.Should().Equal(deSubcontrata);
         reagrupados.LotesEmpresaEmpleadora.Should().ContainSingle().Which.TitularId.Should().Be(_contratista.Id);
@@ -184,7 +187,7 @@ public class ReclamacionEmpresaEmpleadoraTests
         var otroMixto = mixto with { ClienteId = Guid.NewGuid(), PendientesSinFecha = [faltaASara] };
         var sinCeder = LoteDelCliente(deSara) with { ClienteId = Guid.NewGuid(), Destinatarios = [deLaFormacion] };
 
-        var reagrupados = await Servicio().ReagruparAsync([mixto, otroMixto, sinCeder], CancellationToken.None);
+        var reagrupados = await Servicio().ReagruparAsync([mixto, otroMixto, sinCeder], centroId: null, CancellationToken.None);
 
         reagrupados.LotesCliente.Select(l => l.ClienteId).Should().Equal(mixto.ClienteId, otroMixto.ClienteId, sinCeder.ClienteId);
         reagrupados.LotesCliente[0].Destinatarios.Should().Equal(deLaFicha);
@@ -202,7 +205,7 @@ public class ReclamacionEmpresaEmpleadoraTests
     {
         var fueraDeCartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsParaGestion: []);
 
-        var reagrupados = await Servicio(fueraDeCartera).ReagruparAsync([LoteDelCliente(Reclamable(_anaSevilla))], CancellationToken.None);
+        var reagrupados = await Servicio(fueraDeCartera).ReagruparAsync([LoteDelCliente(Reclamable(_anaSevilla))], centroId: null, CancellationToken.None);
 
         reagrupados.LotesEmpresaEmpleadora.Should().BeEmpty();
         reagrupados.LotesCliente.Should().BeEmpty("caer de vuelta al Cliente reclamaría a quien la decisión excluye");
@@ -211,11 +214,143 @@ public class ReclamacionEmpresaEmpleadoraTests
     [Fact]
     public async Task Quien_no_lee_la_nota_interna_recibe_el_lote_de_la_Delegacion_sin_destinatario()
     {
-        var reagrupados = await Servicio(rol: "Cliente").ReagruparAsync([LoteDelCliente(Reclamable(_anaSevilla))], CancellationToken.None);
+        var reagrupados = await Servicio(rol: "Cliente").ReagruparAsync([LoteDelCliente(Reclamable(_anaSevilla))], centroId: null, CancellationToken.None);
 
         var lote = reagrupados.LotesEmpresaEmpleadora.Should().ContainSingle().Subject;
         lote.EmpresaEmpleadora!.DelegacionEmpresaId.Should().Be(_sevilla.Id);
         lote.Destinatarios.Should().BeEmpty("el contacto de la Delegación es un dato personal que solo ve quien lee la nota interna");
+    }
+
+    [Fact]
+    public async Task Un_plazo_en_un_solo_Centro_da_una_unica_renovacion_a_la_Empresa_empleadora()
+    {
+        var otro = new Empresa("Empresa Oeste");
+        var oeste = new Centro(otro.Id, _contratista.Id, "Planta Oeste");
+        _empresas.ListaEmpresas.Add(otro);
+        _centros.ListaCentros.Add(oeste);
+        _asignaciones.ListaAsignaciones.Add(new Asignacion(_anaSevilla.Id, oeste.Id, Hoy));
+        _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(_tipo.Id, oeste.Id, periodicidadEspecialMeses: 4));
+        var documento = Documento.DeTrabajador(_anaSevilla.Id, _tipo.Id, Hoy.AddYears(-1), VigenciaDocumento.SinConfirmar);
+        _documentos.ListaDocumentos.Add(documento);
+
+        var lotes = await LoteDeTrabajador().Handle(new(TrabajadorId: _anaSevilla.Id, IncluirPendientesSinFecha: true), default);
+        lotes.Single(l => l.ClienteId == _cliente.Id).PendientesSinFecha.Should().ContainSingle(p => p.DocumentoId == documento.Id);
+        lotes.Single(l => l.ClienteId == otro.Id).Documentos.Should().ContainSingle(d => d.DocumentoId == documento.Id);
+
+        var lote = (await Servicio().ReagruparAsync(lotes, centroId: null, default)).LotesEmpresaEmpleadora.Should().ContainSingle().Which;
+        var renovacion = lote.Documentos.Should().ContainSingle().Which;
+        renovacion.DocumentoId.Should().Be(documento.Id);
+        renovacion.Centro!.CentroId.Should().Be(oeste.Id);
+        lote.PendientesSinFecha.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task La_Empresa_empleadora_recibe_una_renovacion_por_el_primer_plazo_y_el_Centro_que_lo_fija()
+    {
+        var otro = new Empresa("Empresa Oeste");
+        var oeste = new Centro(otro.Id, _contratista.Id, "Planta Oeste");
+        _empresas.ListaEmpresas.Add(otro);
+        _centros.ListaCentros.Add(oeste);
+        _asignaciones.ListaAsignaciones.Add(new Asignacion(_anaSevilla.Id, oeste.Id, Hoy));
+        _tipos.ListaTiposDocumentoCentros.AddRange([
+            new TipoDocumentoCentro(_tipo.Id, _centro.Id, periodicidadEspecialMeses: 8),
+            new TipoDocumentoCentro(_tipo.Id, oeste.Id, periodicidadEspecialMeses: 4)
+        ]);
+        var documento = Documento.DeTrabajador(_anaSevilla.Id, _tipo.Id, Hoy.AddYears(-1), VigenciaDocumento.SinConfirmar);
+        _documentos.ListaDocumentos.Add(documento);
+
+        var lotes = await LoteDeTrabajador().Handle(new(TrabajadorId: _anaSevilla.Id, IncluirPendientesSinFecha: true), default);
+        var porEmpresa = await Servicio().ReagruparAsync(lotes.OrderByDescending(l => l.Documentos.FirstOrDefault()?.FechaVencimiento).ToList(), centroId: null, default);
+        var lote = porEmpresa.LotesEmpresaEmpleadora.Should().ContainSingle().Which;
+        var plazo = documento.FechaEmision.AddMonths(4);
+        lote.Documentos.Should().ContainSingle().Which.FechaVencimiento.Should().Be(plazo);
+        lote.PendientesSinFecha.Should().BeEmpty();
+
+        var envio = await Handler().PrepararAsync(new(_contratista.Id, _sevilla.Id, [documento.Id]), default);
+
+        envio.EsExitoso.Should().BeTrue();
+        envio.Valor.CuerpoHtml.Should().Contain(oeste.Nombre).And.Contain(plazo.ToString("dd/MM/yyyy")).And.NotContain(_centro.Nombre);
+
+        var delNorte = await LoteDeTrabajador().Handle(new(CentroId: _centro.Id, TrabajadorId: _anaSevilla.Id), default);
+        var acotado = (await Servicio().ReagruparAsync(delNorte, centroId: null, default)).LotesEmpresaEmpleadora.Single();
+        acotado.CentrosParaPlazos.Should().Equal(_centro.Id);
+        var desdeCentro = await Handler().PrepararAsync(new(_contratista.Id, _sevilla.Id, [documento.Id])
+        {
+            CentrosParaPlazos = acotado.CentrosParaPlazos
+        }, default);
+        desdeCentro.EsExitoso.Should().BeTrue();
+        desdeCentro.Valor.CuerpoHtml.Should().Contain(_centro.Nombre).And.NotContain(oeste.Nombre)
+            .And.Contain(acotado.Documentos.Single().FechaVencimiento.ToString("dd/MM/yyyy"));
+    }
+
+    [Theory]
+    [InlineData(14, EstadoDocumento.SinConfirmar)]
+    [InlineData(12, EstadoDocumento.Urgente)]
+    [InlineData(6, EstadoDocumento.Vencido)]
+    public async Task Un_documento_sin_fecha_propia_se_reclama_por_acceso_en_todo_el_plazo_del_Centro(int meses, EstadoDocumento estado)
+    {
+        _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(_tipo.Id, _centro.Id, periodicidadEspecialMeses: meses));
+        var emision = Hoy.AddYears(-1);
+        var sinConfirmar = Documento.DeTrabajador(_anaSevilla.Id, _tipo.Id, emision, VigenciaDocumento.SinConfirmar);
+        var confirmado = Documento.DeTrabajador(_beaSevilla.Id, _tipo.Id, emision, VigenciaDocumento.VenceEl(Hoy.AddYears(2)));
+        _documentos.ListaDocumentos.AddRange([sinConfirmar, confirmado]);
+
+        var documentos = (await LoteDeTrabajador().Handle(new(IncluirPendientesSinFecha: true), default)).Single().Documentos;
+
+        var deAna = documentos.Single(d => d.DocumentoId == sinConfirmar.Id);
+        deAna.Estado.Should().Be(estado);
+        DocumentoReclamablePorAcceso.SeReclama(deAna).Should().BeTrue("ya no está entre los pendientes sin fecha");
+        documentos.Single(d => d.DocumentoId == confirmado.Id).Estado.Should()
+            .Be(estado == EstadoDocumento.SinConfirmar ? EstadoDocumento.Vigente : estado, "con fecha propia manda el plazo");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_Documento_corregido_mientras_se_prepara_el_envio_no_se_reclama_a_la_Empresa_empleadora(bool cambiaLaEmision)
+    {
+        _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(_tipo.Id, _centro.Id, periodicidadEspecialMeses: 6));
+        var documento = Documento.DeTrabajador(_anaSevilla.Id, _tipo.Id, Hoy.AddYears(-1), VigenciaDocumento.VenceEl(Hoy.AddYears(1)));
+        _documentos.ListaDocumentos.Add(documento);
+        var alcance = new AlcanceDatosServiceFalso();
+        var pendientes = CorreccionTrasLeerLosPlazos.Crear(
+            PendientesDeReclamacionPruebas.Crear(_documentos, _tipos, _trabajadores, _asignaciones, _centros, _empresas, alcance),
+            () => documento.CorregirVigencia(cambiaLaEmision ? Hoy : documento.FechaEmision, cambiaLaEmision ? documento.Vigencia : VigenciaDocumento.NoCaduca));
+        var handler = new EnviarReclamacionEmpresaEmpleadoraCommandHandler(
+            _empresas, _documentos, _trabajadores, _tipos, _asignaciones, _centros, alcance, Servicio(alcance), _registro, pendientes);
+
+        (await handler.Handle(new(_contratista.Id, _sevilla.Id, [documento.Id]), default)).Error.Codigo.Should().Be("Reclamacion.PlazosDesactualizados");
+        _registro.VecesLlamado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task El_lote_y_el_envio_a_la_Empresa_empleadora_toman_el_plazo_de_los_mismos_Centros()
+    {
+        // Una cartera del Tenant entero ve también Centros cuya Empresa titular no es un Cliente empresarial: no dan pie a reclamar.
+        var titular = new Empresa("Empresa Oeste");
+        var oeste = new Centro(titular.Id, _contratista.Id, "Planta Oeste");
+        _empresas.ListaEmpresas.Add(titular);
+        _centros.ListaCentros.Add(oeste);
+        _asignaciones.ListaAsignaciones.Add(new Asignacion(_anaSevilla.Id, oeste.Id, Hoy));
+        _tipos.ListaTiposDocumentoCentros.AddRange([
+            new TipoDocumentoCentro(_tipo.Id, _centro.Id, periodicidadEspecialMeses: 8),
+            new TipoDocumentoCentro(_tipo.Id, oeste.Id, periodicidadEspecialMeses: 4)
+        ]);
+        var documento = Documento.DeTrabajador(_anaSevilla.Id, _tipo.Id, Hoy.AddYears(-1), VigenciaDocumento.VenceEl(Hoy.AddYears(1)));
+        _documentos.ListaDocumentos.Add(documento);
+        var alcance = new AlcanceDatosServiceFalso(false, clienteIdsVisibles: [_cliente.Id], trabajadorIdsVisibles: [_anaSevilla.Id],
+            empresaIdsVisibles: [_contratista.Id], centroIdsVisibles: [_centro.Id, oeste.Id], alcanzaElTenantEntero: true);
+
+        var lotes = await LoteDeTrabajador(alcance).Handle(new(TrabajadorId: _anaSevilla.Id), default);
+        var lote = (await Servicio(alcance).ReagruparAsync(lotes, centroId: null, default)).LotesEmpresaEmpleadora.Single();
+        var plazos = lote.PlazosDe([documento.Id]);
+        plazos.Should().Equal(new PlazoReclamado(documento.Id, documento.FechaEmision.AddMonths(8), _centro.Id));
+
+        var envio = await Handler(alcance).PrepararAsync(
+            new(_contratista.Id, _sevilla.Id, [documento.Id]) { CentrosParaPlazos = lote.CentrosParaPlazos, PlazosConfirmados = plazos }, default);
+
+        envio.EsExitoso.Should().BeTrue("se envía exactamente lo que se enseñó");
+        envio.Valor.CuerpoHtml.Should().Contain(_centro.Nombre).And.NotContain(oeste.Nombre);
     }
 
     [Fact]
@@ -591,7 +726,7 @@ public class ReclamacionEmpresaEmpleadoraTests
         _proyectos.ListaProyectosTecnicos.Add(new ProyectoTecnico(evento.Id, activo.Id, Hoy.AddDays(-1)));
 
         var reagrupados = await Servicio().ReagruparAsync(
-            [LoteDelCliente(Reclamable(inactivo), Reclamable(activo))], CancellationToken.None);
+            [LoteDelCliente(Reclamable(inactivo), Reclamable(activo))], centroId: null, CancellationToken.None);
 
         reagrupados.LotesCliente.Should().BeEmpty("caer de vuelta al Cliente reclamaría lo que la regla excluye");
         reagrupados.LotesEmpresaEmpleadora.Should().ContainSingle()
@@ -616,9 +751,9 @@ public class ReclamacionEmpresaEmpleadoraTests
     }
 
     /// <summary>El lote de Trabajador REAL (ObtenerLoteReclamacionQueryHandler) sobre los mismos dobles que el envío.</summary>
-    private ObtenerLoteReclamacionQueryHandler LoteDeTrabajador()
+    private ObtenerLoteReclamacionQueryHandler LoteDeTrabajador(AlcanceDatosServiceFalso? alcance = null)
     {
-        var alcance = new AlcanceDatosServiceFalso();
+        alcance ??= new AlcanceDatosServiceFalso();
         var configuracion = new ConfiguracionQueryContextFalso();
         configuracion.ListaParametrosSistema.Add(new ParametroSistema(30, 7));
         return new(configuracion, _documentos, _tipos, _trabajadores, _asignaciones, _centros, _empresas, _reclamaciones, alcance, _agenda,
@@ -660,7 +795,7 @@ public class ReclamacionEmpresaEmpleadoraTests
         var sinConfirmarDeAmbitoEmpresa = DeTrabajadorConTipoDeAmbitoEmpresa(_anaSevilla, VigenciaDocumento.SinConfirmar);
 
         var lotesCliente = await LoteDeTrabajador().Handle(new ObtenerLoteReclamacionQuery(IncluirPendientesSinFecha: true), CancellationToken.None);
-        var sevilla = (await Servicio().ReagruparAsync(lotesCliente, CancellationToken.None))
+        var sevilla = (await Servicio().ReagruparAsync(lotesCliente, centroId: null, CancellationToken.None))
             .LotesEmpresaEmpleadora.Single(l => l.EmpresaEmpleadora!.DelegacionEmpresaId == _sevilla.Id);
         var pendientesOfrecidos = sevilla.PendientesSinFecha ?? [];
 
@@ -709,7 +844,7 @@ public class ReclamacionEmpresaEmpleadoraTests
         var faltaCarlos = new DocumentoPendienteDto(null, _carlosSinDelegacion.Id, "Carlos Pérez", _tipo.Id, _tipo.Nombre, MotivoPendienteDeReclamacion.Ausente);
 
         var reagrupados = await Servicio().ReagruparAsync(
-            [LoteDelCliente() with { PendientesSinFecha = [faltaAna, faltaCarlos] }], CancellationToken.None);
+            [LoteDelCliente() with { PendientesSinFecha = [faltaAna, faltaCarlos] }], centroId: null, CancellationToken.None);
 
         reagrupados.LotesCliente.Should().BeEmpty();
         var sevilla = reagrupados.LotesEmpresaEmpleadora.Single(l => l.EmpresaEmpleadora!.DelegacionEmpresaId == _sevilla.Id);
@@ -732,7 +867,7 @@ public class ReclamacionEmpresaEmpleadoraTests
             _contratista.Id, Guid.NewGuid(), "agenda@contratista.example", DateTime.UtcNow.AddDays(-1), [Guid.NewGuid()]));
 
         var reagrupados = await Servicio().ReagruparAsync(
-            [LoteDelCliente(Reclamable(_anaSevilla), Reclamable(_carlosSinDelegacion))], CancellationToken.None);
+            [LoteDelCliente(Reclamable(_anaSevilla), Reclamable(_carlosSinDelegacion))], centroId: null, CancellationToken.None);
 
         reagrupados.LotesEmpresaEmpleadora.Single(l => l.EmpresaEmpleadora!.DelegacionEmpresaId == _sevilla.Id)
             .UltimaReclamacionFechaUtc.Should().Be(haceTresDias);
@@ -805,6 +940,36 @@ public class ReclamacionEmpresaEmpleadoraTests
         conDelegacion[1].Documentos.Should().Equal(deSubcontrata);
         sinBandera.Should().ContainSingle("sin la bandera todo sigue yendo al Cliente, como antes")
             .Which.TitularId.Should().Be(_cliente.Id);
+    }
+
+    [Fact]
+    public async Task Desde_un_Centro_lo_que_le_queda_al_Cliente_empresarial_se_ofrece_a_los_contactos_que_acepta_el_envio()
+    {
+        // Agenda real: el predeterminado del Centro va antes que el del Cliente empresarial.
+        var contactos = new ContactosAgendaQueryContextFalso();
+        var delCliente = ContactoAgenda.DeCliente(_cliente.Id, "General", "general@cliente.example", esPredeterminado: true);
+        var delCentro = ContactoAgenda.DeCentro(_centro.Id, "Del Centro", "centro@cliente.example", esPredeterminado: true);
+        contactos.ListaContactosAgenda.AddRange([delCliente, delCentro]);
+        var agenda = new ResolucionDestinatariosAgendaService(contactos, _tipos);
+        var servicio = new ReclamacionEmpresaEmpleadoraService(_trabajadores, _empresas, _catalogo, new AlcanceDatosServiceFalso(),
+            PoliticaNotaInternaPruebas.Con("GestorCae"), agenda, Destinos(), _proyectos);
+        var mediator = new MediatorFalso
+        {
+            Respuesta = (IReadOnlyList<LoteReclamacionClienteDto>)[LoteDelCliente(Reclamable(_anaSevilla), Reclamable(_saraSubcontrata))]
+        };
+        var handler = new ObtenerLoteReclamacionPorFiltroQueryHandler(mediator, servicio);
+        var consulta = new ObtenerLoteReclamacionPorFiltroQuery(new FiltroLoteDocumental(AmbitoAplicacion.Trabajador, [], null), PorEmpresaEmpleadora: true);
+
+        async Task<IEnumerable<Guid>> Ofrecidos(Guid? centroId) =>
+            (await handler.Handle(consulta with { CentroId = centroId }, CancellationToken.None))
+                .Single(l => l.EmpresaEmpleadora is null).Destinatarios!.Select(d => d.ContactoId);
+        async Task<IEnumerable<Guid>> Aceptados(Guid? centroId) =>
+            (await agenda.ResolverAsync(_cliente.Id, centroId, [_tipo.Id])).Select(d => d.ContactoId);
+
+        (await Ofrecidos(_centro.Id)).Should().Equal(delCentro.Id);
+        (await Ofrecidos(_centro.Id)).Should().Equal(await Aceptados(_centro.Id));
+        (await Ofrecidos(null)).Should().Equal(delCliente.Id);
+        (await Ofrecidos(null)).Should().Equal(await Aceptados(null));
     }
 
     // ---- Centro 360: la «última reclamación» del Cliente ve las dos vías ----

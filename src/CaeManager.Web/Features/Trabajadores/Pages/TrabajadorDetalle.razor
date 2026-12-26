@@ -621,6 +621,10 @@
                        @onchange="e => AlternarClienteReclamar(cliente.ClienteId, (bool)e.Value!)" />
                 <span>@cliente.ClienteRazonSocial</span>
                 <span class="reclamacion-motivo">@(cliente.DocumentoIds.Count == 1 ? Textos["DocumentosPendientesUno"] : Textos["DocumentosPendientesVarios", cliente.DocumentoIds.Count])</span>
+                @foreach (var linea in cliente.Lineas)
+                {
+                    <span class="reclamacion-motivo" @key="linea.Plazo.DocumentoId">@TextoPlazo(linea)</span>
+                }
             </label>
         }
     </fieldset>

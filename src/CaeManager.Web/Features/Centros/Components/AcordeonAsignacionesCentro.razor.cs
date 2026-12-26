@@ -226,13 +226,15 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
 
     /// <summary>
     /// Lo que el Centro dice de este Trabajador y todavía no bloquea (urgente, próximo, en tolerancia, sin confirmar), sin repetir
-    /// los Tipos que ya salen como bloqueo. Solo filtra estados que ya calculó el Centro: no decide nada.
+    /// los Tipos que ya salen como bloqueo. Para reclamar se muestra el plazo adelantado por este Centro.
     /// </summary>
     private IReadOnlyList<DocumentoRequeridoDto> OtrosPendientesDe(TrabajadorAsignacionDocumentacionDto trabajador)
     {
         var tiposBloqueantes = BloqueosEfectivos.Where(b => b.TrabajadorId == trabajador.TrabajadorId).Select(b => b.TipoDocumentoId).ToHashSet();
         return trabajador.Documentos
-            .Where(d => MotivoBloqueoTrabajador.EsPendienteQueNoBloquea(d.Estado) && !tiposBloqueantes.Contains(d.TipoDocumentoId))
+            .Where(d => (MotivoBloqueoTrabajador.EsPendienteQueNoBloquea(d.Estado) || d.AdelantoReclamable is not null)
+                && !tiposBloqueantes.Contains(d.TipoDocumentoId))
+            .Select(d => d.AdelantoReclamable is { } plazo ? d with { FechaVencimiento = plazo } : d)
             .ToList();
     }
 
@@ -252,6 +254,7 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
 
         // Lo que falta o está vencido en TALVEG sin ser un bloqueo cubría el antiguo enlace «Actualizar en Trabajador 360»: no se queda sin acción.
         var gestionable = GestionarEnPlataforma.FaltaEnTalveg(documento.DocumentoId, documento.Estado)
+            || (documento.DocumentoId is not null && documento.AdelantoReclamable is not null)
             || (MotivoBloqueoTrabajador.EsPendienteQueNoBloquea(documento.Estado) && MotivoBloqueoTrabajador.EsReclamable(documento));
         return gestionable
             ? new MotivoBloqueoTrabajador.EntidadAPedir(AmbitoAplicacion.Trabajador, trabajador.TrabajadorId)
@@ -805,7 +808,7 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
 
     private static bool PuedePedir(TrabajadorAsignacionDocumentacionDto trabajador) => trabajador.Documentos.Any(d =>
         d.Estado == EstadoDocumento.Faltante || (d.DocumentoId is not null &&
-        (VentanaReclamacion.EsReclamable(d.FechaVencimiento, DiaDeNegocio.Hoy()) ||
+        (VentanaReclamacion.EsReclamable(d.AdelantoReclamable ?? d.FechaVencimiento, DiaDeNegocio.Hoy()) ||
          (d.Estado == EstadoDocumento.SinConfirmar && d.FechaVencimiento is null))));
 
     /// <summary>
