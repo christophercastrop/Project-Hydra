@@ -32,7 +32,7 @@ public enum SujetoRequerimientoTec
 
 /// <summary>
 /// Estado del requerimiento sin contar el veredicto: <see cref="PendienteDeValidar"/> solo dice que el Tenant TEC tiene un
-/// documento vigente propio del tipo. El veredicto del Tenant TCE, si lo hay, va aparte en
+/// documento vigente propio del tipo, con su archivo. Uno registrado solo con sus fechas sigue <see cref="PendienteDeSubir"/>. El veredicto del Tenant TCE, si lo hay, va aparte en
 /// <see cref="RequerimientoTecDto.Veredicto"/> y manda sobre este estado al enseñarlo.
 /// </summary>
 public enum EstadoRequerimientoTecSinVeredicto
@@ -77,7 +77,11 @@ public sealed record NivelRequerimientoTecDto(Guid RequisitoId, string CapaPlant
 /// <param name="EmpresaNombre">La Empresa del Tenant TEC a la que toca: la Empresa propia o la del Trabajador.</param>
 /// <param name="SujetoNombre">El nombre del Trabajador asignado o la razón social de la Empresa propia.</param>
 /// <param name="DocumentoVencimiento">El vencimiento del requerimiento con las evidencias Aceptadas, o el del documento vigente propio.</param>
-/// <param name="DocumentosVigentes">Cuántos documentos vigentes propios del tipo tiene el sujeto.</param>
+/// <param name="DocumentosVigentes">
+/// Cuántos documentos vigentes propios del tipo tiene el sujeto, con archivo o ya decididos por el Tenant TCE. Si no hay ninguno
+/// ni aceptación, 1 cuando existe un registro vigente sin archivo: es el que sustituye la subida. Con aceptación, ese registro no
+/// se cuenta, pero también se sustituye (<see cref="RegistroSinArchivo"/>).
+/// </param>
 /// <param name="TiposEquivalentesNombres">
 /// Los tipos que «también valen» para todos los niveles a la vez (<see cref="RequisitoTecDto.TiposEquivalentesNombres"/>): una
 /// equivalencia solo cubre el nivel al que apunta, así que un tipo que no vale para todos no cubre el requerimiento. Solo
@@ -129,6 +133,8 @@ public sealed record RequerimientoTecDto(
     /// <summary>Original que se puede corregir sin elegir entre varios documentos ni pisar un cambio posterior.</summary>
     public OriginalParaCorreccionTec? PendienteDeValidacion { get; init; }
     public OriginalParaCorreccionTec? OriginalRechazado { get; init; }
+    /// <summary>El registro vigente con fechas y sin archivo que sustituye la subida. No está entregado ni espera validación.</summary>
+    internal OriginalParaCorreccionTec? RegistroSinArchivo { get; init; }
     // El rechazo de la sustituta no cambia el veredicto ni el vencimiento que aún aporta la anterior.
     public VeredictoRequerimientoTecDto? RechazoSustituta { get; init; }
     /// <summary>El rechazo del único original vigente cuando no sustituye a la aceptada: tampoco cambia su veredicto.</summary>
@@ -177,7 +183,7 @@ public sealed record RequerimientoTecDto(
             : original with { Decision = DecisionDelOriginal };
 
     internal OriginalParaCorreccionTec? OriginalSustituible =>
-        OriginalParaSustituir ?? (Veredicto is { Estado: EstadoVeredictoTec.Aceptada } ? RenovacionOfrecida : null);
+        OriginalParaSustituir ?? (Veredicto is { Estado: EstadoVeredictoTec.Aceptada } ? RenovacionOfrecida : null) ?? RegistroSinArchivo;
 
     /// <summary>
     /// En una fila validada, el original que pasaría al historial es el que enseña la fila o el otro documento que ella nombra.
@@ -462,6 +468,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                     d.FechaEmision,
                     d.CreadoEnUtc,
                     d.EsRenuncia,
+                    TieneArchivo = d.ArchivoUrl != null,
                     Sucesor = d.SustituidoPorDocumentoId,
                 })
                 .ToListAsync(cancellationToken);
@@ -493,6 +500,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                 FechaEmision = emision,
                 baja.CreadoEnUtc,
                 EsRenuncia = false,
+                TieneArchivo = true,
                 Sucesor = (Guid?)null
             });
         }
@@ -552,8 +560,11 @@ public class ObtenerRequerimientosTecQueryHandler(
                 return (Documento: d, Veredicto: fila?.Veredicto, Fila: fila);
             }).ToList();
             var cadena = SustitucionesInbound.DelRequerimiento(evaluables.Select(d => d.Fila).OfType<VeredictoConEnlaceTec>());
-            var vigentes = evaluables.Where(d => d.Documento.Operativo &&
+            var validos = evaluables.Where(d => d.Documento.Operativo &&
                 DocumentoEfectivo.ValidoHoy(d.Documento.EstadoVigencia, d.Documento.FechaVencimiento, hoy, d.Documento.EsRenuncia)).ToList();
+            // Sin archivo no hay nada entregado: es un dato propio del Tenant TEC. Lo que el Tenant TCE ya decidió sigue contando.
+            var vigentes = validos.Where(d => d.Documento.TieneArchivo || d.Veredicto is not null).ToList();
+            var registro = vigentes.Count == 0 ? validos.FirstOrDefault().Documento : null;
             var aceptados = evaluables.Where(d => cadena.Cuenta(d.Documento.Id)).ToList();
             if (aceptados.Count > 0)
             {
@@ -640,12 +651,16 @@ public class ObtenerRequerimientosTecQueryHandler(
                     : valoracion.Estado == EstadoAptitudInbound.Apto ? VigenciaDocumento.NoCaduca : VigenciaDocumento.SinConfirmar;
                 // Decisión del 2026-12-18: renovar es sustituir. Si la aceptación venció y su original
                 // sigue operativo y sin competidor, se renueva ese original en vez de dar de alta otro.
+                // Un registro sin archivo que queda sin la aceptada también se sustituye: antes el que la sucede, que conserva la cadena.
+                var porCompletar = vigentes.Count > 0 || evidencia.Documento.Operativo ? null
+                    : validos.FirstOrDefault(d => SucedeA(evidencia.Documento.Id, d.Documento.Id)).Documento ?? registro;
+                var completar = porCompletar is null ? null : ReferenciaDe(porCompletar.Id);
                 var paraRenovar = vigentes.Count == 1
                     ? ReferenciaDe(vigentes[0].Documento.Id) with { EsRenovacion = true }
                     : vigentes.Count == 0 && evidencia.Documento.Operativo
                       && evidencia.Veredicto is { Estado: EstadoVeredictoTec.Aceptada }
                         ? ReferenciaDe(evidencia.Documento.Id) with { EsRenovacion = true }
-                        : null;
+                        : completar is null ? null : completar with { EsRenovacion = true };
                 var pendienteNuevo = vigentes.Count == 1 && vigentes[0].Veredicto is null
                     ? ReferenciaDe(vigentes[0].Documento.Id) : null;
                 var rechazoNuevo = vigentes.Count == 1 && vigentes[0].Veredicto is { Estado: EstadoVeredictoTec.Rechazada } rechazo
@@ -669,6 +684,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                         RequiereRenovacion = renovar,
                         RechazoSustituta = rechazoSustituta,
                         Renovacion = renovar ? paraRenovar : null,
+                        Registro = completar,
                         Rechazado = rechazoNuevo ?? (!renovar && revision.Estado is EstadoRevisionNivelTec.Rechazada or EstadoRevisionNivelTec.Incompleta
                             ? ParaSubsanar(impedimento.Original.Documento.Id, revision.FechaUtc,
                                 revision.Estado == EstadoRevisionNivelTec.Incompleta, revision)
@@ -698,6 +714,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                 {
                     Revisiones = revisiones,
                     Renovacion = rechazado is null ? paraRenovar : rechazado with { EsRenovacion = true },
+                    Registro = completar,
                     SubsanacionPago = subsanacion.Revision,
                     Rechazado = rechazoSustituta is not null ? rechazoNuevo : rechazado ?? rechazoNuevo,
                     RechazoSustituta = rechazoSustituta,
@@ -706,6 +723,13 @@ public class ObtenerRequerimientosTecQueryHandler(
                 };
                 return bloqueantes.Count > 0 ? documental : documental with { Vencimiento = null };
             }
+
+            if (registro is not null)
+                return DocumentalDe(VigenciaDocumento.Rehidratar(registro.EstadoVigencia, registro.FechaVencimiento), 1, null) with
+                {
+                    SinArchivo = true,
+                    Registro = request.ConVeredictos ? ReferenciaDe(registro.Id) : null
+                };
 
             if (vigentes.Count == 0)
                 return null;
@@ -853,8 +877,8 @@ public class ObtenerRequerimientosTecQueryHandler(
             documento switch
             {
                 { RequiereRenovacion: true } => EstadoRequerimientoTecSinVeredicto.PendienteDeSubir,
-                { Cuantos: > 0 } => EstadoRequerimientoTecSinVeredicto.PendienteDeValidar,
-                null when primero.TratamientoReingreso == TratamientoRequisitosReingreso.Rechazar =>
+                { Cuantos: > 0, SinArchivo: false } => EstadoRequerimientoTecSinVeredicto.PendienteDeValidar,
+                null or { SinArchivo: true } when primero.TratamientoReingreso == TratamientoRequisitosReingreso.Rechazar =>
                     EstadoRequerimientoTecSinVeredicto.RechazadoPorReingreso,
                 _ => EstadoRequerimientoTecSinVeredicto.PendienteDeSubir,
             },
@@ -873,6 +897,7 @@ public class ObtenerRequerimientosTecQueryHandler(
             ReingresoEnUtc = primero.ReingresoEnUtc,
             PendienteDeValidacion = admiteSubida ? documento?.Pendiente : null,
             OriginalRechazado = admiteSubida ? documento?.Rechazado : null,
+            RegistroSinArchivo = admiteSubida ? documento?.Registro : null,
             RechazoSustituta = documento?.RechazoSustituta,
             RechazoIndependiente = documento?.RechazoIndependiente,
         };
@@ -896,8 +921,11 @@ public class ObtenerRequerimientosTecQueryHandler(
         public OriginalParaCorreccionTec? Pendiente { get; init; }
         public OriginalParaCorreccionTec? Rechazado { get; init; }
         public OriginalParaCorreccionTec? Renovacion { get; init; }
+        public OriginalParaCorreccionTec? Registro { get; init; }
         public RevisionNivelTecDto? SubsanacionPago { get; init; }
         public bool RequiereRenovacion { get; init; }
+        /// <summary>Solo hay un registro con fechas: falta subir el archivo, que lo sustituye.</summary>
+        public bool SinArchivo { get; init; }
         public IReadOnlyDictionary<Guid, RevisionNivelTecDto>? Revisiones { get; init; }
     }
 }

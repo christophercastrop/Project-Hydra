@@ -86,7 +86,7 @@ public partial class ObtenerRequerimientosTecQueryTests
 
     private Documento DocumentoDe(Trabajador trabajador, TipoDocumento tipo, VigenciaDocumento vigencia)
     {
-        var documento = Documento.DeTrabajador(trabajador.Id, tipo.Id, _hoy.AddMonths(-2), vigencia);
+        var documento = Documento.DeTrabajador(trabajador.Id, tipo.Id, _hoy.AddMonths(-2), vigencia, "clave-original");
         _documentos.ListaDocumentos.Add(documento);
         return documento;
     }
@@ -1520,7 +1520,7 @@ public partial class ObtenerRequerimientosTecQueryTests
         DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
         DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca).MarcarComoEliminado(Guid.NewGuid());
         var antiguo = DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
-        var nuevo = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddDays(-30), VigenciaDocumento.VenceEl(_hoy.AddDays(-2)));
+        var nuevo = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddDays(-30), VigenciaDocumento.VenceEl(_hoy.AddDays(-2)), "clave-original");
         antiguo.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
 
         var fila = (await Leer()).Should().ContainSingle().Subject;
@@ -1628,7 +1628,7 @@ public partial class ObtenerRequerimientosTecQueryTests
         var sinAsignaciones = Guid.NewGuid();
         _requisitos.AddRange([Requisito("Seguro de responsabilidad civil", "Empresa"), Requisito("Seguro de responsabilidad civil", "Empresa", sinAsignaciones)]);
         Asignar(trabajadores: [_asignado]);
-        _documentos.ListaDocumentos.Add(Documento.DeEmpresa(_propia.Id, _seguro.Id, _hoy.AddMonths(-1), VigenciaDocumento.VenceEl(_hoy.AddDays(5))));
+        _documentos.ListaDocumentos.Add(Documento.DeEmpresa(_propia.Id, _seguro.Id, _hoy.AddMonths(-1), VigenciaDocumento.VenceEl(_hoy.AddDays(5)), "clave-original"));
 
         var filas = await Leer();
 

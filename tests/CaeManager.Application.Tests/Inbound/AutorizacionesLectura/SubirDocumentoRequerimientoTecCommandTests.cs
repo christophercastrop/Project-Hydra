@@ -356,7 +356,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var requisito = Requisito(_formacion.Nombre);
         Asignar(_asignado);
         var esperando = Documento.DeTrabajador(_asignado.Id, automatico.Id, _hoy.AddDays(-10),
-            VigenciaDocumento.VenceEl(_hoy.AddMonths(11)));
+            VigenciaDocumento.VenceEl(_hoy.AddMonths(11)), "clave-original");
         _documentos.ListaDocumentos.Add(esperando);
         var (handler, mediador, _) = Montar();
         var subida = await ComoLaPantallaAsync(mediador,
@@ -524,7 +524,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var requisito = Requisito("Formación en altura");
         Asignar(_asignado);
         _asignaciones.FijarEstado(_contrato, _asignado.Id, estado);
-        var vigente = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(1)));
+        var vigente = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(1)), "clave-original");
         _documentos.ListaDocumentos.Add(vigente);
         _veredictosCorreccion = new LectorVeredictosTecFalso();
         var (handler, mediador, _) = Montar();
@@ -545,6 +545,104 @@ public class SubirDocumentoRequerimientoTecCommandTests
         (await cotejar(default)).Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
     }
 
+    [Theory]
+    [InlineData("solo", 1)]
+    [InlineData("con otro registro posterior", 2)]
+    [InlineData("con otro con archivo", 2)]
+    public async Task Subir_el_archivo_sustituye_al_registro_que_no_lo_tenia(string caso, int esperado)
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        Documento Nuevo(string? archivo) => Documento.DeTrabajador(
+            _asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(1)), archivo);
+        _documentos.ListaDocumentos.Add(Nuevo(null));
+        if (caso != "solo")
+            _documentos.ListaDocumentos.Add(caso == "con otro con archivo" ? Nuevo("clave-original") : Nuevo(null));
+        typeof(CaeManager.Domain.Common.EntidadBase).GetProperty(nameof(Documento.CreadoEnUtc))!
+            .SetValue(_documentos.ListaDocumentos[0], DateTime.UtcNow.AddMinutes(-5));
+        _veredictosCorreccion = new LectorVeredictosTecFalso();
+        var (handler, mediador, _) = Montar();
+
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : string.Empty);
+        var renovacion = mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<RenovarDocumentoCommand>().Subject;
+        renovacion.Id.Should().Be(_documentos.ListaDocumentos[esperado - 1].Id);
+        renovacion.ArchivoUrl.Should().Be("clave-del-pdf");
+        (await renovacion.ComprobarSustitucion!(default)).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Con_la_aceptada_vencida_la_subida_sustituye_al_registro_sin_archivo_que_queda(bool sucede)
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        var aceptado = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-13), VigenciaDocumento.VenceEl(_hoy.AddDays(-1)), "clave-original");
+        var registro = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddDays(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(11)));
+        var lector = _veredictosCorreccion = new LectorVeredictosTecFalso();
+        lector.Filas.Add(new VeredictoTecDto(_contrato, aceptado.Id, requisito.TipoDocumentoId,
+            EstadoVeredictoTec.Aceptada, null, null, DateTime.UtcNow, aceptado.FechaEmision, aceptado.FechaVencimiento, false));
+        if (sucede)
+        {
+            aceptado.SustituirPor(registro, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+            _documentos.ListaDocumentos.Add(aceptado);
+        }
+        else
+            lector.Bajas[aceptado.Id] = new OriginalDeBajaTec(_formacion.Id, _asignado.Id, null, aceptado.CreadoEnUtc);
+        _documentos.ListaDocumentos.Add(registro);
+        var (handler, mediador, _) = Montar();
+
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : string.Empty);
+        mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<RenovarDocumentoCommand>().Which.Id.Should().Be(registro.Id);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Subsanar_el_pago_con_la_aceptacion_en_vigor_sustituye_al_registro_sin_archivo(bool sucede)
+    {
+        var (requisito, aceptado) = PrepararRenovarOPago(pago: true, conOtro: false);
+        var registro = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddDays(-2), VigenciaDocumento.NoCaduca);
+        _documentos.ListaDocumentos.Add(registro);
+        if (sucede)
+            aceptado.SustituirPor(registro, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+        else
+        {
+            _documentos.ListaDocumentos.Remove(aceptado);
+            _veredictosCorreccion!.Bajas[aceptado.Id] = new OriginalDeBajaTec(_formacion.Id, _asignado.Id, null, aceptado.CreadoEnUtc);
+        }
+        var (handler, mediador, _) = Montar();
+        var fila = (await mediador.Send(Abrir)).Single();
+        fila.Veredicto!.DocumentoOrigenId.Should().Be(aceptado.Id, "control: la aceptación sigue a la vista");
+        (fila.DebeRenovar, fila.SubsanacionPago is not null).Should().Be((false, true), "control: en vigor y toca el pago");
+
+        var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : string.Empty);
+        var renovacion = mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<RenovarDocumentoCommand>().Subject;
+        renovacion.Id.Should().Be(registro.Id);
+        (await renovacion.ComprobarSustitucion!(default)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Si_la_pantalla_no_vio_el_registro_sin_archivo_no_crea_otro()
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        _documentos.ListaDocumentos.Add(Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca));
+        _veredictosCorreccion = new LectorVeredictosTecFalso();
+        var (handler, mediador, _) = Montar();
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id) with { EsperabaAlta = true }, CancellationToken.None);
+
+        resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
+        mediador.Enviados.Should().BeEmpty();
+    }
+
     private LectorVeredictosTecFalso? _veredictosCorreccion;
 
     [Theory]
@@ -554,8 +652,8 @@ public class SubirDocumentoRequerimientoTecCommandTests
     {
         var requisito = Requisito(_formacion.Nombre);
         Asignar(_asignado);
-        var a = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
-        var b = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca);
+        var a = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddDays(-1)), "clave-original");
+        var b = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca, "clave-original");
         _documentos.ListaDocumentos.Add(a);
         _documentos.ListaDocumentos.Add(b);
         _veredictosCorreccion = new LectorVeredictosTecFalso();
@@ -567,7 +665,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         if (obsoleta)
         {
             _veredictosCorreccion.Filas[0] = _veredictosCorreccion.Filas[0] with { FechaVencimiento = _hoy.AddDays(-1) };
-            var c = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca);
+            var c = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca, "clave-original");
             b.SustituirPor(c, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
             _documentos.ListaDocumentos.Add(c);
         }
@@ -591,7 +689,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     {
         var requisito = Requisito(_formacion.Nombre);
         Asignar(_asignado);
-        var original = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca);
+        var original = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca, "clave-original");
         _documentos.ListaDocumentos.Add(original);
         _veredictosCorreccion = new LectorVeredictosTecFalso();
         _veredictosCorreccion.Filas.Add(new VeredictoTecDto(_contrato, original.Id, requisito.TipoDocumentoId,
@@ -606,7 +704,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         }
         if (sustituido)
         {
-            var nuevo = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca);
+            var nuevo = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca, "clave-original");
             _documentos.ListaDocumentos.Add(nuevo);
             original.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
             (await mediador.Send(consulta)).Single().PendienteDeValidacion!.DocumentoId.Should().Be(nuevo.Id);
@@ -637,8 +735,8 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var requisito = Requisito(_formacion.Nombre);
         _requisitos[0] = requisito with { VigenciaMeses = 1 };
         Asignar(_asignado);
-        var a = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-3), VigenciaDocumento.NoCaduca);
-        var b = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca);
+        var a = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-3), VigenciaDocumento.NoCaduca, "clave-original");
+        var b = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca, "clave-original");
         a.SustituirPor(b, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
         _documentos.ListaDocumentos.Add(a);
         _documentos.ListaDocumentos.Add(b);
@@ -666,7 +764,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var requisito = Requisito(_formacion.Nombre);
         _requisitos[0] = requisito with { VigenciaMeses = 1 };
         Asignar(_asignado);
-        var original = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca);
+        var original = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca, "clave-original");
         _documentos.ListaDocumentos.Add(original);
         _veredictosCorreccion = new LectorVeredictosTecFalso();
         _veredictosCorreccion.Filas.Add(new VeredictoTecDto(_contrato, original.Id, requisito.TipoDocumentoId,
@@ -676,7 +774,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         (await mediador.Send(abrir)).Single().EstadoDocumento.Should().Be(EstadoDocumento.Vencido);
         if (sustituido)
         {
-            var nuevo = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca);
+            var nuevo = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca, "clave-original");
             _documentos.ListaDocumentos.Add(nuevo);
             original.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
             (await mediador.Send(abrir)).Single().PendienteDeValidacion!.DocumentoId.Should().Be(nuevo.Id);
@@ -714,7 +812,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         Asignar(_asignado);
         for (var n = 1; n <= 2; n++)
             _documentos.ListaDocumentos.Add(Documento.DeTrabajador(_asignado.Id, _formacion.Id,
-                _hoy.AddMonths(-n), VigenciaDocumento.NoCaduca));
+                _hoy.AddMonths(-n), VigenciaDocumento.NoCaduca, "clave-original"));
         _veredictosCorreccion = new LectorVeredictosTecFalso();
         var (handler, mediador, _) = Montar(referencias: new());
         if (abrir)
@@ -738,10 +836,10 @@ public class SubirDocumentoRequerimientoTecCommandTests
     private async Task<(Documento Rechazado, RequerimientoTecDto Antes, RequerimientoTecDto Despues)>
         RechazarConLaListaAbiertaAsync(MediadorDePrueba mediador, RequisitoTecDto requisito, bool deSustituta)
     {
-        var rechazado = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddDays(-2), VigenciaDocumento.NoCaduca);
+        var rechazado = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddDays(-2), VigenciaDocumento.NoCaduca, "clave-original");
         if (deSustituta)
         {
-            var aceptado = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca);
+            var aceptado = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca, "clave-original");
             aceptado.SustituirPor(rechazado, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
             _documentos.ListaDocumentos.Add(aceptado);
             _veredictosCorreccion!.Filas.Add(new VeredictoTecDto(_contrato, aceptado.Id, requisito.TipoDocumentoId,
@@ -781,7 +879,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<RenovarDocumentoCommand>().Which.Id.Should().Be(rechazado.Id);
 
         // La observación anterior al rechazo no puede sobrevivir a la subida: haría fallar la siguiente sin referencia.
-        var nuevo = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca);
+        var nuevo = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca, "clave-original");
         rechazado.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
         _documentos.ListaDocumentos.Add(nuevo);
         (await mediador.Send(Abrir)).Single().OriginalParaCotejo!.DocumentoId.Should().Be(nuevo.Id);
@@ -820,14 +918,14 @@ public class SubirDocumentoRequerimientoTecCommandTests
     {
         var requisito = Requisito(_formacion.Nombre);
         Asignar(_asignado);
-        var original = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-1), VigenciaDocumento.NoCaduca);
+        var original = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-1), VigenciaDocumento.NoCaduca, "clave-original");
         _documentos.ListaDocumentos.Add(original);
         _veredictosCorreccion = new LectorVeredictosTecFalso();
         var referencias = new ReferenciasCorreccionTec();
         var (handler, mediador, _) = Montar(referencias: referencias);
         var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Single();
         referencias.Buscar(fila.Id).Should().BeNull("control: al empezar no hay ninguna observación");
-        var nuevo = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca);
+        var nuevo = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca, "clave-original");
         mediador.AlEnviarComando = () =>
         {
             if (otroOriginal)
@@ -892,7 +990,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         original.CorregirVigencia(original.FechaEmision, VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
         (await mediador.Send(Abrir)).Single().DocumentosVigentes.Should().Be(0, "control: la fila ya enseña un alta");
         if (apareceOtro)
-            _documentos.ListaDocumentos.Add(Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca));
+            _documentos.ListaDocumentos.Add(Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.NoCaduca, "clave-original"));
 
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id) with { EsperabaAlta = true }, default);
 
@@ -941,13 +1039,13 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var pago = acceso with { RequisitoId = Guid.NewGuid(), CapaPlantilla = "DeContrato", BloqueaAcceso = false };
         _requisitos.Add(pago);
         Asignar(_asignado);
-        var original = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddDays(-1), VigenciaDocumento.VenceEl(_hoy.AddMonths(2)));
+        var original = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddDays(-1), VigenciaDocumento.VenceEl(_hoy.AddMonths(2)), "clave-original");
         _documentos.ListaDocumentos.Add(original);
         var lector = _veredictosCorreccion = new LectorVeredictosTecFalso();
         var caducado = contexto is "otro vencido y de baja" or "otro vencido";
         if (contexto != "único")
         {
-            var otro = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
+            var otro = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddDays(-1)), "clave-original");
             if (contexto.EndsWith("de baja", StringComparison.Ordinal))
                 lector.Bajas[otro.Id] = new OriginalDeBajaTec(_formacion.Id, _asignado.Id, null, otro.CreadoEnUtc);
             else
@@ -1073,8 +1171,8 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var requisito = Requisito(_formacion.Nombre);
         _requisitos[0] = requisito with { VigenciaMeses = 1 };
         Asignar(_asignado);
-        var a = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddDays(-5), VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
-        var b = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca);
+        var a = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddDays(-5), VigenciaDocumento.VenceEl(_hoy.AddDays(-1)), "clave-original");
+        var b = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca, "clave-original");
         _documentos.ListaDocumentos.Add(b);
         _veredictosCorreccion = new LectorVeredictosTecFalso();
         if (deBaja)
@@ -1168,8 +1266,8 @@ public class SubirDocumentoRequerimientoTecCommandTests
         if (pago)
             _requisitos.Add(nivelPago);
         Asignar(_asignado);
-        var a = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddDays(pago ? -5 : -40), VigenciaDocumento.NoCaduca);
-        var b = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca);
+        var a = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddDays(pago ? -5 : -40), VigenciaDocumento.NoCaduca, "clave-original");
+        var b = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca, "clave-original");
         _documentos.ListaDocumentos.Add(conOtro ? b : a);
         _veredictosCorreccion = new LectorVeredictosTecFalso();
         if (conOtro)
@@ -1401,7 +1499,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     {
         var requisito = Requisito(_formacion.Nombre);
         Asignar(_asignado);
-        var original = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-1), VigenciaDocumento.NoCaduca);
+        var original = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-1), VigenciaDocumento.NoCaduca, "clave-original");
         _documentos.ListaDocumentos.Add(original);
         _veredictosCorreccion = new LectorVeredictosTecFalso();
         var aceptado = new VeredictoTecDto(_contrato, original.Id, requisito.TipoDocumentoId, EstadoVeredictoTec.Aceptada,
@@ -1424,7 +1522,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     {
         var requisito = Requisito(_formacion.Nombre);
         Asignar(_asignado);
-        var anterior = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-1), VigenciaDocumento.NoCaduca);
+        var anterior = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-1), VigenciaDocumento.NoCaduca, "clave-original");
         _documentos.ListaDocumentos.Add(anterior);
         _requisitos[0] = requisito with { TratamientoReingreso = tratamiento, ReingresoEnUtc = anterior.CreadoEnUtc };
         _veredictosCorreccion = new LectorVeredictosTecFalso();
@@ -1446,11 +1544,11 @@ public class SubirDocumentoRequerimientoTecCommandTests
     {
         var requisito = Requisito("Formación en altura");
         Asignar(_asignado);
-        var original = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca);
+        var original = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca, "clave-original");
         _documentos.ListaDocumentos.Add(original);
         if (reingreso)
         {
-            var anterior = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-3), VigenciaDocumento.NoCaduca);
+            var anterior = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-3), VigenciaDocumento.NoCaduca, "clave-original");
             var corte = original.CreadoEnUtc.AddMinutes(-1);
             typeof(CaeManager.Domain.Common.EntidadBase).GetProperty(nameof(anterior.CreadoEnUtc))!.SetValue(anterior, corte);
             _documentos.ListaDocumentos.Add(anterior);
@@ -1504,12 +1602,12 @@ public class SubirDocumentoRequerimientoTecCommandTests
     {
         var requisito = Requisito("Formación en altura");
         Asignar(_asignado);
-        var original = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca);
+        var original = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca, "clave-original");
         if (caso != "retirado")
             _documentos.ListaDocumentos.Add(original);
         if (caso == "varios vigentes")
             _documentos.ListaDocumentos.Add(Documento.DeTrabajador(_asignado.Id, _formacion.Id,
-                _hoy.AddMonths(-3), VigenciaDocumento.VenceEl(_hoy.AddDays(1))));
+                _hoy.AddMonths(-3), VigenciaDocumento.VenceEl(_hoy.AddDays(1)), "clave-original"));
         _veredictosCorreccion = new LectorVeredictosTecFalso();
         var revision = new RevisionNivelTecDto(requisito.RequisitoId, EstadoRevisionNivelTec.Pendiente, DateTime.UtcNow, false);
         var revisando = caso.Contains("revisión", StringComparison.Ordinal);
@@ -1594,7 +1692,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     {
         var requisito = Requisito("Formación en altura");
         Asignar(_asignado);
-        var vigente = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(1)));
+        var vigente = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(1)), "clave-original");
         _documentos.ListaDocumentos.Add(vigente);
         var (handler, mediador, _) = Montar();
 
@@ -1666,7 +1764,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var requisito = Requisito("Formación en altura");
         Asignar(_asignado);
         _documentos.ListaDocumentos.Add(Documento.DeTrabajador(
-            _asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(1))));
+            _asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(1)), "clave-original"));
         var registro = new RegistroQueCapturaTodo<SubirDocumentoRequerimientoTecCommandHandler>();
         var (handler, mediador, _) = Montar(registro: registro);
         using var peticion = new CancellationTokenSource();
@@ -1748,8 +1846,8 @@ public class SubirDocumentoRequerimientoTecCommandTests
     {
         var requisito = Requisito(_formacion.Nombre);
         Asignar(_asignado);
-        var a = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca);
-        var b = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-1), VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
+        var a = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.NoCaduca, "clave-original");
+        var b = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-1), VigenciaDocumento.VenceEl(_hoy.AddDays(-1)), "clave-original");
         a.SustituirPor(b, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
         _documentos.ListaDocumentos.Add(a);
         _documentos.ListaDocumentos.Add(b);
@@ -1779,7 +1877,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var requisito = Requisito("Formación en altura");
         Asignar(_asignado);
         _documentos.ListaDocumentos.Add(Documento.DeTrabajador(
-            _asignado.Id, _formacion.Id, _hoy.AddYears(-2), VigenciaDocumento.VenceEl(_hoy.AddDays(-1))));
+            _asignado.Id, _formacion.Id, _hoy.AddYears(-2), VigenciaDocumento.VenceEl(_hoy.AddDays(-1)), "clave-original"));
         var (handler, mediador, _) = Montar();
 
         var resultado = await handler.Handle(await ComoLaPantallaAsync(mediador, Subida(requisito, _asignado.Id)), CancellationToken.None);
@@ -1808,7 +1906,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         AsignarA(otroContrato, _asignado);
         if (conDocumento)
             _documentos.ListaDocumentos.Add(Documento.DeTrabajador(
-                _asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(1))));
+                _asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(1)), "clave-original"));
         var (handler, mediador, _) = Montar();
 
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
@@ -1833,7 +1931,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         Asignar(_asignado);
         if (conDocumento)
             _documentos.ListaDocumentos.Add(Documento.DeTrabajador(
-                _asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(1))));
+                _asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(1)), "clave-original"));
         _bloqueo.MientrasEspera = () =>
         {
             if (retirada)
@@ -1860,7 +1958,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         Asignar(_asignado);
         if (conDocumento)
             _documentos.ListaDocumentos.Add(Documento.DeTrabajador(
-                _asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(1))));
+                _asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(1)), "clave-original"));
         var (handler, mediador, lector) = Montar();
         var lecturasAlBloquear = -1;
         _bloqueo.MientrasEspera = () => lecturasAlBloquear = lector.Llamadas;
@@ -2196,7 +2294,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
             sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
         aptitud.EstablecerSoloConclusionAptitud(true);
         _tipos.ListaTiposDocumento.Add(aptitud);
-        var original = Documento.DeTrabajador(_asignado.Id, aptitud.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(12)));
+        var original = Documento.DeTrabajador(_asignado.Id, aptitud.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(12)), "clave-original");
         _documentos.ListaDocumentos.Add(original);
         var (handler, mediador, _) = Montar();
         var (renovar, repositorio) = RenovacionReal(original);

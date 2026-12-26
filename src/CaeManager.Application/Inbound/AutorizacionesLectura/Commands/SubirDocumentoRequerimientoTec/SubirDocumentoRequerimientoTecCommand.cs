@@ -338,7 +338,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         if (vigentes.Count > 1 || requerimiento.DocumentosVigentes > 1)
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
         (Guid Id, Guid Version)? vigente = vigentes.Count == 1 ? vigentes[0] : null;
-        if (request.EsperabaAlta && vigente is not null)
+        if (request.EsperabaAlta && (vigente is not null || requerimiento.DocumentosVigentes > 0))
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
         // La referencia solo puede venir de quien sube: la fila de su pantalla o la observación de su circuito. Lo leído
         // aquí sirve para cotejarla, nunca para suplirla. Sin referencia, hay que haber visto que no había original.
@@ -448,7 +448,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         var candidatos = await documentosContext.Documentos.Operativos()
             .Where(d => d.TipoDocumentoId == tipoId && d.AnonimizadoEnUtc == null)
             .Where(d => esTrabajador ? d.TrabajadorId == request.SujetoId : d.TrabajadorId == null && d.EmpresaId == request.SujetoId)
-            .Select(d => new { d.Id, d.Version, d.EstadoVigencia, d.FechaVencimiento, d.FechaEmision, d.CreadoEnUtc, d.EsRenuncia })
+            .Select(d => new { d.Id, d.Version, d.EstadoVigencia, d.FechaVencimiento, d.FechaEmision, d.CreadoEnUtc, d.EsRenuncia, TieneArchivo = d.ArchivoUrl != null })
             .ToListAsync(cancellationToken);
 
         var hoy = DiaDeNegocio.Hoy();
@@ -458,8 +458,10 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
                 requerimiento.TratamientoReingreso, requerimiento.ReingresoEnUtc, d.CreadoEnUtc))
             // Solo el original de la acción que ofrece el plan (corregir la sustituta o renovar la aceptación vencida,
             // decisión del 2026-12-18), nunca los dos: contarlos juntos daría un falso «original cambiado».
+            // Un registro sin archivo solo cuenta si es el que la lectura ofrece sustituir.
             .Where(d => d.Id == requerimiento.OriginalDeLaAccion
-                || DocumentoEfectivo.ValidoHoy(d.EstadoVigencia, d.FechaVencimiento, hoy, d.EsRenuncia))
+                || (d.TieneArchivo || d.Id == requerimiento.OriginalParaCotejo?.DocumentoId)
+                    && DocumentoEfectivo.ValidoHoy(d.EstadoVigencia, d.FechaVencimiento, hoy, d.EsRenuncia))
             .Select(d => (d.Id, d.Version)).Take(2).ToList();
     }
 
