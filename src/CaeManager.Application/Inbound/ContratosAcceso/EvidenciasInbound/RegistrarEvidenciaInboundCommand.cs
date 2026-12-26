@@ -345,7 +345,13 @@ public class RegistrarEvidenciaInboundCommandHandler(
         // B-22: un original que cambió desde el veredicto no llega a copiarse; bajo el bloqueo se vuelve a comprobar.
         if (request.VeredictoId is { } idVeredicto
             && await veredictosContext.VeredictosInbound.AnyAsync(v => v.Id == idVeredicto && v.HuellaOriginalSha256 != huella, cancellationToken))
+        {
+            // Un original sustituido sigue siendo del formato de su extensión. Si la cabecera no lo es, no es otro original sino
+            // un archivo que no se ha podido leer bien, y se trata como los demás fallos del almacén.
+            if (!ValidadorFirmaArchivo.TieneFirmaValidaSiConocida(contenido, archivo.ArchivoUrl!))
+                throw new InvalidDataException("El contenido leído no corresponde al formato del archivo.");
             return Result.Fallo<Guid>(VeredictoInboundErrores.OriginalCambiado);
+        }
         string copia;
         using (var flujo = new MemoryStream(contenido, writable: false))
             copia = await almacen.GuardarAsync(flujo, Path.GetFileName(archivo.ArchivoUrl!), cancellationToken);

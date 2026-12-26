@@ -841,6 +841,10 @@ public class EscrituraConVisibilidadBajoRlsTests : IAsyncLifetime
                 await trasElPrimero();
             return resultado;
         }
+
+        public Task<Result<EquipoBloqueado>> BloquearCuentaAsync(
+            Guid usuarioId, Guid tenantOrigenId, CancellationToken cancellationToken = default) =>
+            bloqueo.BloquearCuentaAsync(usuarioId, tenantOrigenId, cancellationToken);
     }
 
     /// <summary>Escribe la nota, avisa y no deja confirmar hasta que se le diga.</summary>

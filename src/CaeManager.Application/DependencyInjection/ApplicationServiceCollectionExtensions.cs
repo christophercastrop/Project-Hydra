@@ -98,6 +98,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Comercial.Common.IProcesadorWebhookSuscripcion,
             CaeManager.Application.Comercial.Common.ProcesadorWebhookSuscripcion>();
         services.AddScoped<CaeManager.Application.Integraciones.ResponsableBuzonElegible>();
+        services.AddScoped<CaeManager.Application.Integraciones.ElegibilidadRetenida>();
         services.AddScoped<CaeManager.Application.Operaciones.IAsignacionAutomaticaDePrincipal,
             CaeManager.Application.Operaciones.AsignacionAutomaticaDePrincipal>();
         // Quién puede restablecer la 2FA de otra cuenta, separado del acto: el

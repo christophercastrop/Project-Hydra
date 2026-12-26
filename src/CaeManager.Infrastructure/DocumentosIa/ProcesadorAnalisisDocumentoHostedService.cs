@@ -39,9 +39,8 @@ namespace CaeManager.Infrastructure.DocumentosIa;
 /// Desde Horizonte 2.4, cada sondeo también vigila si la cola está
 /// "estancada" (ver <see cref="UmbralColaEstancada"/>) y avisa por
 /// <see cref="IAlertaOperativa"/> — la alerta de guardia, distinta de
-/// <see cref="RecuperarEstancadosAsync"/>, que recupera trabajos
-/// individuales colgados en "Procesando" y no avisa a nadie porque se
-/// autocorrige solo.
+/// <see cref="RecuperarEstancadosAsync"/>, que recupera trabajos en
+/// "Procesando" y avisa al solicitante si se agotan los intentos.
 /// </summary>
 public class ProcesadorAnalisisDocumentoHostedService(
     IServiceScopeFactory ambitoFactory,
@@ -349,9 +348,21 @@ public class ProcesadorAnalisisDocumentoHostedService(
             procesadosEnEsteTick++;
             seguimiento.AlEmpezarIntento(trabajo.Id);
 
+            // La verificación y la firma confirman sus propios cambios en un contexto aparte: el del reclamo conserva
+            // los testigos de ese intento y guarda solo su desenlace y el aviso. La detección no guarda: deja sus
+            // propuestas en el contexto del reclamo, y se confirman en el mismo guardado que cierra el trabajo o no
+            // se confirman (ver IDeteccionTrabajadoresService). Por eso ese cierre va dentro del try: si falla, se
+            // retiran las propuestas y el intento se registra como fallido.
+            var guardaConElCierre = trabajo.Tipo == TipoAnalisisDocumento.DeteccionTrabajadores;
+            using var alReclamar = guardaConElCierre
+                ? (ambito.ServiceProvider.GetRequiredService<IUnitOfWork>() as IRestauracionCambiosDeComando)?.CapturarRestauracion()
+                : null;
+            bool? cerrado = null;
+
             try
             {
-                var motivoDescarte = await EjecutarAnalisisAsync(ambito.ServiceProvider, trabajo, stoppingToken);
+                using var aparte = guardaConElCierre ? null : ambitoFactory.CreateScope();
+                var motivoDescarte = await EjecutarAnalisisAsync((aparte ?? ambito).ServiceProvider, trabajo, stoppingToken);
                 if (motivoDescarte is not null)
                 {
                     // No se hizo (p. ej. el Tenant propietario no tiene
@@ -372,9 +383,17 @@ public class ProcesadorAnalisisDocumentoHostedService(
                 {
                     trabajo.MarcarCompletado();
                 }
+
+                if (guardaConElCierre)
+                {
+                    await AvisarSiCorrespondeAsync(ambito.ServiceProvider, trabajo, stoppingToken);
+                    cerrado = await CerrarIntentoAsync(ambito.ServiceProvider, trabajo, tenantId, stoppingToken);
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
+                alReclamar?.Restaurar();
+
                 // Apagado normal de la aplicación: se devuelve a "Pendiente"
                 // de inmediato en vez de dejarlo en "Procesando" quince
                 // minutos hasta que RecuperarEstancadosAsync lo note en el
@@ -388,6 +407,8 @@ public class ProcesadorAnalisisDocumentoHostedService(
             }
             catch (Exception ex)
             {
+                alReclamar?.Restaurar();
+
                 // Mismo criterio de "mejor esfuerzo" que tenía la cola en
                 // memoria: el análisis puede fallar sin que eso invalide el
                 // documento ya subido. Lo que cambia es que ahora reintenta
@@ -400,13 +421,16 @@ public class ProcesadorAnalisisDocumentoHostedService(
                 seguimiento.RegistrarFallo(trabajo, ex);
             }
 
-            await AvisarSiCorrespondeAsync(ambito.ServiceProvider, trabajo, stoppingToken);
-            var cerrado = await CerrarIntentoAsync(ambito.ServiceProvider, trabajo, tenantId, stoppingToken);
+            if (cerrado is null)
+            {
+                await AvisarSiCorrespondeAsync(ambito.ServiceProvider, trabajo, stoppingToken);
+                cerrado = await CerrarIntentoAsync(ambito.ServiceProvider, trabajo, tenantId, stoppingToken);
+            }
 
             // "Documentos procesados/hora" del plan (Horizonte 2.3): un
             // documento cuenta aquí, no al subirlo — es el momento en que el
             // análisis IA terminó de verdad, con éxito, y quedó guardado.
-            if (cerrado && trabajo.Estado == EstadoTrabajoAnalisisDocumento.Completado)
+            if (cerrado.Value && trabajo.Estado == EstadoTrabajoAnalisisDocumento.Completado)
                 Observabilidad.DocumentosProcesados.Add(1, new KeyValuePair<string, object?>("Tipo", trabajo.Tipo.ToString()));
         }
 
@@ -455,6 +479,7 @@ public class ProcesadorAnalisisDocumentoHostedService(
                 "Trabajo {TrabajoId} (documento {DocumentoId}, tenant {TenantId}) llevaba más de {Umbral} en \"Procesando\" — se recupera.",
                 trabajo.Id, trabajo.DocumentoId, tenantId, UmbralEstancado);
             trabajo.RecuperarSiEstancado(UmbralEstancado, ahora);
+            await AvisarSiCorrespondeAsync(ambito.ServiceProvider, trabajo, stoppingToken);
         }
 
         await ambito.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(stoppingToken);
