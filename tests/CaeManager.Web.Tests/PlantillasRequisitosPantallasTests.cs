@@ -209,7 +209,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     // ------------------------------------------------------------ Listado (tarjeta 17)
 
     [Fact]
-    public void La_fila_abre_la_vista_rapida_con_la_ficha_completa_y_cerrarla_la_quita()
+    public async Task La_fila_abre_la_vista_rapida_con_la_ficha_completa_y_cerrarla_la_quita()
     {
         var mediador = Preparar();
 
@@ -221,7 +221,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.WaitForAssertion(() => cut.Find("[role=dialog] h2").TextContent.Should().Contain("Mantenimiento industrial"));
         cut.Find("[role=dialog] a.drawer-lectura-abrir").GetAttribute("href").Should().Be($"/inbound/plantillas/{PlantillaId}/requisitos");
 
-        cut.Find("[role=dialog] button[aria-label='Cerrar']").Click();
+        await cut.Find("[role=dialog] button[aria-label='Cerrar']").ClickAsync();
         cut.FindAll("[role=dialog]").Should().BeEmpty();
     }
 
@@ -1108,7 +1108,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     [Fact]
-    public void Un_requisito_propio_no_ofrece_tolerancia_y_no_la_envia()
+    public async Task Un_requisito_propio_no_ofrece_tolerancia_y_no_la_envia()
     {
         var mediador = Preparar();
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
@@ -1117,8 +1117,8 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll("input[type='search']").Should().NotBeEmpty());
         // Una tolerancia elegida antes de pasar a «propio» no se arrastra al comando.
         cut.WaitForAssertion(() => cut.FindAll("button").Where(b => b.TextContent.Trim() == "7 días").Should().NotBeEmpty());
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "7 días").Click();
-        cut.Find("input[type='search']").Input("Documento nuevo del Centro");
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "7 días").ClickAsync();
+        await cut.Find("input[type='search']").InputAsync("Documento nuevo del Centro");
         cut.WaitForAssertion(() => cut.FindAll("button[aria-label='Crear el requisito propio Documento nuevo del Centro']").Should().NotBeEmpty());
         cut.Find("button[aria-label='Crear el requisito propio Documento nuevo del Centro']").Click();
 
@@ -1132,7 +1132,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     [Fact]
-    public void Sin_ningun_tipo_de_contratacion_marcado_no_se_puede_guardar_y_dice_por_que()
+    public async Task Sin_ningun_tipo_de_contratacion_marcado_no_se_puede_guardar_y_dice_por_que()
     {
         Preparar();
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
@@ -1143,7 +1143,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contratación"));
 
         foreach (var nombre in new[] { "Cuenta ajena", "Autónomo", "Voluntario", "Extranjero" })
-            cut.FindAll("button").First(b => b.TextContent.Trim() == nombre).Click();
+            await cut.FindAll("button").First(b => b.TextContent.Trim() == nombre).ClickAsync();
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Marca al menos un tipo de contratación."));
     }
@@ -1181,7 +1181,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     [Fact]
-    public void Al_pasar_de_Trabajador_a_Vehiculo_las_equivalencias_escritas_se_envian()
+    public async Task Al_pasar_de_Trabajador_a_Vehiculo_las_equivalencias_escritas_se_envian()
     {
         var mediador = Preparar();
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
@@ -1192,7 +1192,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contratación"));
         cut.FindAll("button[role='option']").First(b => b.TextContent.Contains("grúa")).Click();
         cut.WaitForAssertion(() => cut.FindAll("textarea").Should().NotBeEmpty());
-        cut.Find("textarea").Input("Certificado equivalente");
+        await cut.Find("textarea").InputAsync("Certificado equivalente");
         Guardar(cut);
 
         cut.WaitForAssertion(() => mediador.Enviadas

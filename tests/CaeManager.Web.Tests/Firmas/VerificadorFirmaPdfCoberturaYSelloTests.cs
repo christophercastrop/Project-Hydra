@@ -21,9 +21,17 @@ using PdfSharp.Pdf.Signatures;
 namespace CaeManager.Web.Tests.Firmas;
 
 /// <summary>
+/// El verificador consulta la revocación con un plazo, y tanto su consulta como el servidor de prueba necesitan hilos del grupo
+/// compartido: no corre a la vez que otras pruebas, que pueden tenerlo ocupado.
+/// </summary>
+[CollectionDefinition(nameof(ConsultaDeRevocacionConPlazo), DisableParallelization = true)]
+public class ConsultaDeRevocacionConPlazo;
+
+/// <summary>
 /// El verificador completo sobre PDF firmados en la propia prueba, sin salir de la máquina ni base de datos. Salvo donde se
 /// dice, los certificados no publican puntos de revocación, así que una firma confiable queda en «revocación no comprobada».
 /// </summary>
+[Collection(nameof(ConsultaDeRevocacionConPlazo))]
 public sealed class VerificadorFirmaPdfCoberturaYSelloTests : IDisposable
 {
     private readonly X509Certificate2 _raiz = CrearRaiz("CN=Raiz admitida de prueba");
@@ -304,7 +312,9 @@ public sealed class VerificadorFirmaPdfCoberturaYSelloTests : IDisposable
         public ServidorQueCuenta()
         {
             _escucha.Start();
-            _direccion = $"http://127.0.0.1:{((IPEndPoint)_escucha.LocalEndpoint).Port}";
+            // .NET guarda en disco cada lista de revocados por emisor y dirección, también de una ejecución a otra. Los puertos se
+            // repiten y la raíz de prueba conserva el nombre con otra clave: sin una dirección única valdría la lista de otra prueba.
+            _direccion = $"http://127.0.0.1:{((IPEndPoint)_escucha.LocalEndpoint).Port}/{Guid.NewGuid():N}";
             _ = AtenderAsync();
         }
 
