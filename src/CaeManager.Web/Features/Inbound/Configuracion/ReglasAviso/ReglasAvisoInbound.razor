@@ -127,6 +127,7 @@
                             @* Quien no puede escribir ve el estado como texto, no un interruptor que fallaría al pulsarlo. *@
                             <AuthorizeView Roles="@CaeManager.Infrastructure.Identity.Roles.ConEscrituraCsv" Context="escritura">
                                 <Authorized>
+                                    <span class="ra-nombre-movil" aria-hidden="true">@nombre</span>
                                     <button type="button" class="ra-sw @(sinCaducidades ? "ra-sin-avisos" : null)" role="switch" aria-checked="@(r.Activa ? "true" : "false")"
                                             aria-label="@(r.Activa ? T["Pausar", nombre] : T["Reanudar", nombre])" disabled="@bloqueada"
                                             @onclick="() => CambiarEstadoAsync(r)">

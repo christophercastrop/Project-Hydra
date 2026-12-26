@@ -20,6 +20,7 @@ using CaeManager.Web.Features.Inbound.Configuracion.Recursos;
 using CaeManager.Web.Features.Inbound.Configuracion.ReglasAviso;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
@@ -82,7 +83,7 @@ public class InboundConfiguracionTests : BunitContext
     }
 
     // CampoTexto retrasa ValorChanged mientras se escribe y lo entrega al perder el foco.
-    private static async Task EscribirAsync<T>(IRenderedComponent<T> cut, string selector, string texto) where T : Microsoft.AspNetCore.Components.IComponent
+    private static async Task EscribirAsync<T>(IRenderedComponent<T> cut, string selector, string texto) where T : class, IComponent
     {
         // CampoTexto propaga el valor tras una espera o al perder el foco, y su continuación puede correr en otro hilo:
         // sin aguardar a los dos manejadores, la comprobación siguiente compite con el repintado.
@@ -91,7 +92,7 @@ public class InboundConfiguracionTests : BunitContext
         await tecleo;
     }
 
-    private static AngleSharp.Dom.IElement Guardar<T>(IRenderedComponent<T> cut) where T : Microsoft.AspNetCore.Components.IComponent =>
+    private static AngleSharp.Dom.IElement Guardar<T>(IRenderedComponent<T> cut) where T : class, IComponent =>
         cut.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar regla");
 
     // ---------------------------------------------------------------- Reglas de aviso (pantalla 18)
@@ -334,6 +335,42 @@ public class InboundConfiguracionTests : BunitContext
         var comando = _reglas.Comandos.Single();
         comando.Accion.Should().Be(AccionReglaAviso.Pausar);
         comando.Referencia!.Revision.Should().Be(7);
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Vencimiento a 30 días", "Pausar la regla", "Reanudar la regla")]
+    [InlineData("ca-ES", "Venciment a 30 dies", "Posa en pausa la regla", "Reprèn la regla")]
+    public async Task El_nombre_movil_acompaña_a_cada_interruptor_al_pausar_y_reanudar(
+        string idioma, string nombre, string pausar, string reanudar)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
+            var regla = Regla("Vencimiento a 30 días", serie: true);
+            _reglas.Datos = ReglasEjemplo() with { Reglas = [regla, Regla("Planta A", activa: false)] };
+            var cut = Render<ReglasAvisoInbound>();
+
+            const string rotulo = ".col-estado .ra-nombre-movil";
+            cut.FindAll(rotulo).Select(e => e.TextContent).Should().Equal(nombre, "Planta A");
+            var selector = $"tr[data-regla='{regla.Referencia.Id}'] {rotulo} + [role=switch]";
+            var interruptor = cut.Find(selector);
+            interruptor.GetAttribute("aria-label").Should().Be($"{pausar} {nombre}");
+            await interruptor.ClickAsync();
+
+            await cut.WaitForAssertionAsync(() => cut.Find(selector).GetAttribute("aria-checked").Should().Be("false"));
+            cut.Find(selector).GetAttribute("aria-label").Should().Be($"{reanudar} {nombre}");
+            await cut.Find(selector).ClickAsync();
+
+            await cut.WaitForAssertionAsync(() => cut.Find(selector).GetAttribute("aria-checked").Should().Be("true"));
+            cut.FindAll(rotulo).Select(e => e.TextContent).Should().Equal(nombre, "Planta A");
+            _reglas.Comandos.Select(c => c.Accion).Should().Equal(AccionReglaAviso.Pausar, AccionReglaAviso.Reanudar);
+            _reglas.Comandos.Should().OnlyContain(c => c.Referencia == regla.Referencia);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
     }
 
     [Fact]
