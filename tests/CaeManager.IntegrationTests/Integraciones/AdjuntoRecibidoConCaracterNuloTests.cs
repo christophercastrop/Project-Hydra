@@ -92,8 +92,7 @@ public class AdjuntoRecibidoConCaracterNuloTests : IAsyncLifetime
                 new ClasificacionRuidoMensajeRepository(contexto), Proveedor.De<IClasificacionRuidoMensajeService>(),
                 Proveedor.De<IRelevanciaCaeService>(), DeteccionInactiva<IAlertaCriticaService>(),
                 NullLogger<IngestaWebhookService>.Instance, DeteccionInactiva<IIntencionConversacionService>(),
-                elegibilidadResponsable: null!,
-                eventosConversacion: new EventoConversacionRepository(contexto));
+                elegibilidadResponsable: null!);
             var evento = await contexto.EventosWebhook.SingleAsync(e => e.Id == eventoId);
 
             await servicio.ProcesarAsync(evento, CancellationToken.None);

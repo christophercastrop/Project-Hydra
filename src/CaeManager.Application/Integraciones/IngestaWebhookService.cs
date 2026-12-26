@@ -34,8 +34,7 @@ public class IngestaWebhookService(
     IAlertaCriticaService alertaCritica,
     ILogger<IngestaWebhookService> logger,
     IIntencionConversacionService intenciones,
-    ResponsableBuzonElegible elegibilidadResponsable,
-    IEventoConversacionRepository eventosConversacion)
+    ResponsableBuzonElegible elegibilidadResponsable)
 {
     private readonly List<string> _archivosGuardados = [];
 
@@ -286,7 +285,7 @@ public class IngestaWebhookService(
 
     /// <summary>
     /// Un correo no espera más a sus archivos en el último intento del evento, ni cuando este lleva <see cref="PlazoArchivos"/> y
-    /// la pasada anterior acabó en espera por otro correo con esos archivos ya intentados: esa espera no gasta intentos y el
+    /// la pasada anterior acabó en espera por otro correo con archivos de alguno ya intentados: esa espera no gasta intentos y el
     /// último podría no llegar.
     /// </summary>
     private static bool EsUltimoIntentoDeArchivos(EventoWebhook evento) =>
@@ -395,8 +394,7 @@ public class IngestaWebhookService(
                 .RegistrarIngesta(DateTime.UtcNow);
         // Con el correo y antes de lo demás: si algo falla después, el correo se guarda igual y no se repite.
         if (adjuntos.FaltaAlguno)
-            eventosConversacion.Agregar(new EventoConversacion(
-                conversacion.Id, TipoEventoConversacion.AdjuntosSinGuardar, mensajeCreado.Id, mensajeCreado.FechaUtc));
+            conversacionRepositorio.AvisarDeArchivosSinGuardar(mensajeCreado);
         // Una conversación nueva se da de alta ya con su mensaje: si el correo no es válido, no queda una vacía.
         if (conversacionNueva)
         {

@@ -118,6 +118,12 @@ public interface IConversacionRepository
     Task<bool> ExisteMensajeExternoAsync(Guid conexionIntegracionId, string mensajeExternoId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Deja en la conversación el aviso <see cref="TipoEventoConversacion.AdjuntosSinGuardar"/> de un mensaje recibido. Se guarda
+    /// con él, en la misma unidad de trabajo.
+    /// </summary>
+    void AvisarDeArchivosSinGuardar(Mensaje mensaje);
+
+    /// <summary>
     /// Reserva el acuse automático de este buzón a este remitente, sin distinguir mayúsculas, y devuelve si la obtuvo:
     /// no la obtiene si hay otra dentro del <paramref name="intervalo"/>. Queda confirmada al volver, sin esperar a
     /// SaveChanges, y de varias llamadas simultáneas solo una la obtiene.

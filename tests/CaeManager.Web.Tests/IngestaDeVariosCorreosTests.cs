@@ -428,7 +428,7 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         new RelevanciaCaeService(this, new ClasificacionRelevanciaCaeRepository(contexto), Doble.De<IInstruccionTratamientoIaService>(true),
             new TenantActualAmbiental { TenantId = _tenant }, NullLogger<RelevanciaCaeService>.Instance),
         SinEfecto.De<IAlertaCriticaService>(), NullLogger<IngestaWebhookService>.Instance, SinEfecto.De<IIntencionConversacionService>(),
-        elegibilidadResponsable: null!, eventosConversacion: new EventoConversacionRepository(contexto));
+        elegibilidadResponsable: null!);
 
     Task<Result<DeteccionRelevanciaCaeDto>> IDeteccionRelevanciaCaeService.DetectarAsync(string cuerpoConversacion, CancellationToken cancellationToken)
     {

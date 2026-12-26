@@ -145,6 +145,9 @@ public partial class ConversacionRepository(CaeManagerDbContext dbContext) : ICo
             .FirstOrDefaultAsync(c => c.ConexionIntegracionId == conexionIntegracionId && c.HiloExternoId == hiloExternoId
                                      && c.Estado != EstadoConversacion.Cerrada, cancellationToken);
 
+    public void AvisarDeArchivosSinGuardar(Mensaje mensaje) => dbContext.EventosConversacion.Add(
+        new EventoConversacion(mensaje.ConversacionId, TipoEventoConversacion.AdjuntosSinGuardar, mensaje.Id, mensaje.FechaUtc));
+
     public Task<bool> ExisteMensajeExternoAsync(Guid conexionIntegracionId, string mensajeExternoId, CancellationToken cancellationToken = default) =>
         (from m in dbContext.Mensajes
          join c in dbContext.Conversaciones on m.ConversacionId equals c.Id
