@@ -89,7 +89,7 @@ public class ObtenerDocumentacionEmpresasDeCentroQueryHandler(
                     doc.EstadoVigencia, doc.FechaVencimiento, doc.FechaEmision, doc.EsRenuncia, plazo, hoy,
                     parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
                 var contextual = doc is null ? (Estado: vigencia, EnToleranciaHasta: (DateOnly?)null) : VigenciaEnCentro.Aplicar(vigencia, doc.EstadoVigencia,
-                    doc.FechaVencimiento, doc.FechaEmision, new CondicionesDeAccesoDelCentro(requisito.PeriodicidadEspecialMeses,
+                    doc.FechaVencimiento, doc.FechaEmision, new CondicionesDeAccesoDelCentro(plazo,
                         ReglaBloqueoDeAcceso.ResolverToleranciaDias(requisito.ToleranciaDias, requisito.ToleranciaHeredadaDias)), hoy);
                 filas.Add(new(requisito.TipoDocumentoId, requisito.Nombre, doc?.Id,
                     contextual.Estado == EstadoDocumento.SinCaducidad ? EstadoDocumento.Vigente : contextual.Estado,

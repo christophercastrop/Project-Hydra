@@ -42,7 +42,8 @@ public class EstadoRequisito : EntidadConTenant
     /// <summary>
     /// Estado en TALVEG del documento efectivo del par, el mismo que el par exigido de hoy
     /// (<c>ICalculoEstadoCentroService.ObtenerParesExigidosAsync</c>): por la fecha que vale en el Centro
-    /// (<see cref="VencimientoEfectivo"/>), sin la tolerancia, que solo cuenta para el acceso.
+    /// (<see cref="VencimientoEfectivo"/>), sin la tolerancia, que solo cuenta para el acceso. Una renuncia y un Tipo archivado
+    /// no toman el plazo del Centro: su estado va por la fecha del documento.
     /// </summary>
     public EstadoTalvegRequisito EstadoTalveg { get; private set; }
 

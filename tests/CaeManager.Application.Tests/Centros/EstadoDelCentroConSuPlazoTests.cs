@@ -12,6 +12,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Proyectos;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 using Xunit;
@@ -155,6 +156,33 @@ public class EstadoDelCentroConSuPlazoTests
 
         norte.Estado.Estado.Should().Be(EstadoCentro.Vigente);
         norte.Cumplimiento.Should().Be(sur.Cumplimiento);
+    }
+
+    [Theory]
+    [InlineData(-1, EstadoDocumento.Vencido, 0)]
+    [InlineData(20, EstadoDocumento.Proximo, 1)]
+    public async Task Lo_que_pide_un_evento_a_quien_no_tiene_Asignacion_tambien_usa_la_fecha_del_Centro(
+        int diasHastaVencerAlli, EstadoDocumento estado, int alDia)
+    {
+        _asignaciones.ListaAsignaciones.Clear();
+        var tipo = Exigido(Titular.Trabajador);
+        foreach (var centro in new[] { _norte, _sur })
+        {
+            var evento = Proyecto.Crear(_titular.Id, centro.Id, "Evento Demo", Hoy.AddDays(-1), Hoy.AddDays(30), null, TipoProyecto.Evento);
+            _proyectos.ListaProyectos.Add(evento);
+            _proyectos.ListaProyectosTecnicos.Add(new ProyectoTecnico(evento.Id, _trabajador.Id, Hoy.AddDays(-1)));
+            _proyectos.ListaProyectosRequisitos.Add(new ProyectoRequisito(evento.Id, tipo.Id));
+        }
+        var emision = Hoy.AddDays(diasHastaVencerAlli).AddMonths(-Plazo);
+        Documento(Titular.Trabajador, tipo, emision, VigenciaDocumento.VenceEl(Hoy.AddMonths(4)));
+
+        var (norte, sur) = await CalcularAsync();
+
+        var causa = norte.Estado.Causas.Should().ContainSingle().Which;
+        (causa.Estado, causa.FechaVencimiento).Should().Be((estado, emision.AddMonths(Plazo)));
+        norte.Cumplimiento.Should().Be(new FraccionCumplimiento(alDia, 1));
+        sur.Estado.Causas.Should().BeEmpty();
+        sur.Cumplimiento.Should().Be(new FraccionCumplimiento(1, 1));
     }
 
     [Fact]
