@@ -35,7 +35,7 @@ public class RegistrarSuscripcionTenantCommandTests
             new CurrentUserServiceFalso(Guid.NewGuid(), "Administrador", Guid.NewGuid()), new UnitOfWorkFalso(), new TransaccionDeComandoFalsa(), new BloqueoSuscripcionStripeFalso(), new DescarteCambiosPendientesFalso());
 
         var resultado = await handler.Handle(
-            new RegistrarSuscripcionTenantCommand(cliente.Id, "sub_123"), CancellationToken.None);
+            new RegistrarSuscripcionTenantCommand(cliente.Id, "sub_123", null), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Comercial.NoAutorizado");
     }
@@ -61,7 +61,7 @@ public class RegistrarSuscripcionTenantCommandTests
             new CurrentUserServiceFalso(Guid.NewGuid(), "Administrador", Guid.NewGuid()), new UnitOfWorkFalso(), new TransaccionDeComandoFalsa(), new BloqueoSuscripcionStripeFalso(), new DescarteCambiosPendientesFalso());
 
         var resultado = await handler.Handle(
-            new RegistrarSuscripcionTenantCommand(cliente.Id, "sub_123"), CancellationToken.None);
+            new RegistrarSuscripcionTenantCommand(cliente.Id, "sub_123", null), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Comercial.NoAutorizado");
 
@@ -81,7 +81,7 @@ public class RegistrarSuscripcionTenantCommandTests
         var handler = new RegistrarSuscripcionTenantCommandHandler(
             dbContext, new PaymentProviderFalso(), AutorizacionAdminPlataformaFalsa.Global(), new CurrentUserServiceFalso(Guid.NewGuid(), "Administrador", plataforma.Id), new UnitOfWorkFalso(), new TransaccionDeComandoFalsa(), new BloqueoSuscripcionStripeFalso(), new DescarteCambiosPendientesFalso());
 
-        var resultado = await handler.Handle(new RegistrarSuscripcionTenantCommand(Guid.NewGuid(), "sub_123"), CancellationToken.None);
+        var resultado = await handler.Handle(new RegistrarSuscripcionTenantCommand(Guid.NewGuid(), "sub_123", null), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Comercial.TenantNoEncontrado");
@@ -97,7 +97,7 @@ public class RegistrarSuscripcionTenantCommandTests
         var handler = new RegistrarSuscripcionTenantCommandHandler(
             dbContext, new PaymentProviderFalso(), AutorizacionAdminPlataformaFalsa.Global(), new CurrentUserServiceFalso(Guid.NewGuid(), "Administrador", plataforma.Id), new UnitOfWorkFalso(), new TransaccionDeComandoFalsa(), new BloqueoSuscripcionStripeFalso(), new DescarteCambiosPendientesFalso());
 
-        var resultado = await handler.Handle(new RegistrarSuscripcionTenantCommand(plataforma.Id, "sub_123"), CancellationToken.None);
+        var resultado = await handler.Handle(new RegistrarSuscripcionTenantCommand(plataforma.Id, "sub_123", null), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Comercial.TenantPlataforma");
@@ -118,7 +118,7 @@ public class RegistrarSuscripcionTenantCommandTests
         var handler = new RegistrarSuscripcionTenantCommandHandler(
             dbContext, paymentProvider, AutorizacionAdminPlataformaFalsa.Global(), new CurrentUserServiceFalso(Guid.NewGuid(), "Administrador", plataforma.Id), new UnitOfWorkFalso(), new TransaccionDeComandoFalsa(), new BloqueoSuscripcionStripeFalso(), new DescarteCambiosPendientesFalso());
 
-        var resultado = await handler.Handle(new RegistrarSuscripcionTenantCommand(cliente.Id, "sub_inexistente"), CancellationToken.None);
+        var resultado = await handler.Handle(new RegistrarSuscripcionTenantCommand(cliente.Id, "sub_inexistente", null), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("PaymentProvider.ErrorApi");
@@ -144,7 +144,7 @@ public class RegistrarSuscripcionTenantCommandTests
         var handler = new RegistrarSuscripcionTenantCommandHandler(
             dbContext, paymentProvider, AutorizacionAdminPlataformaFalsa.Global(), new CurrentUserServiceFalso(Guid.NewGuid(), "Administrador", plataforma.Id), unitOfWork, new TransaccionDeComandoFalsa(), new BloqueoSuscripcionStripeFalso(), new DescarteCambiosPendientesFalso());
 
-        var resultado = await handler.Handle(new RegistrarSuscripcionTenantCommand(cliente.Id, "sub_123"), CancellationToken.None);
+        var resultado = await handler.Handle(new RegistrarSuscripcionTenantCommand(cliente.Id, "sub_123", null), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         cliente.StripeCustomerId.Should().Be("cus_999");
@@ -168,7 +168,7 @@ public class RegistrarSuscripcionTenantCommandTests
         var handler = new RegistrarSuscripcionTenantCommandHandler(
             dbContext, paymentProvider, AutorizacionAdminPlataformaFalsa.Global(), new CurrentUserServiceFalso(Guid.NewGuid(), "Administrador", plataforma.Id), new UnitOfWorkFalso(), new TransaccionDeComandoFalsa(), new BloqueoSuscripcionStripeFalso(), new DescarteCambiosPendientesFalso());
 
-        var resultado = await handler.Handle(new RegistrarSuscripcionTenantCommand(cliente.Id, "sub_123"), CancellationToken.None);
+        var resultado = await handler.Handle(new RegistrarSuscripcionTenantCommand(cliente.Id, "sub_123", null), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Comercial.EstadoNoReconocido");
@@ -194,7 +194,7 @@ public class RegistrarSuscripcionTenantCommandTests
         var handler = new RegistrarSuscripcionTenantCommandHandler(
             dbContext, paymentProvider, AutorizacionAdminPlataformaFalsa.Global(), new CurrentUserServiceFalso(Guid.NewGuid(), "Administrador", plataforma.Id), new UnitOfWorkFalso(), transaccion, new BloqueoSuscripcionStripeFalso(), new DescarteCambiosPendientesFalso());
 
-        var resultado = await handler.Handle(new RegistrarSuscripcionTenantCommand(cliente.Id, "sub_123"), CancellationToken.None);
+        var resultado = await handler.Handle(new RegistrarSuscripcionTenantCommand(cliente.Id, "sub_123", null), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Comercial.SuscripcionYaVinculada");
         cliente.StripeSubscriptionId.Should().BeNull();
@@ -223,7 +223,7 @@ public class RegistrarSuscripcionTenantCommandTests
         var handler = new RegistrarSuscripcionTenantCommandHandler(
             dbContext, new PaymentProviderFalso(), AutorizacionAdminPlataformaFalsa.Global(), new CurrentUserServiceFalso(Guid.NewGuid(), "Administrador", plataforma.Id), new UnitOfWorkFalso(), new TransaccionDeComandoFalsa(), bloqueo, bloqueo);
 
-        var resultado = await handler.Handle(new RegistrarSuscripcionTenantCommand(cliente.Id, "sub_123"), CancellationToken.None);
+        var resultado = await handler.Handle(new RegistrarSuscripcionTenantCommand(cliente.Id, "sub_123", null), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Comercial.SuscripcionYaVinculada");
     }
@@ -245,7 +245,7 @@ public class RegistrarSuscripcionTenantCommandTests
         var handler = new RegistrarSuscripcionTenantCommandHandler(
             dbContext, new PaymentProviderFalso(), AutorizacionAdminPlataformaFalsa.Global(), new CurrentUserServiceFalso(Guid.NewGuid(), "Administrador", plataforma.Id), new UnitOfWorkFalso(), new TransaccionDeComandoFalsa(), bloqueo, bloqueo);
 
-        var resultado = await handler.Handle(new RegistrarSuscripcionTenantCommand(cliente.Id, "sub_nueva"), CancellationToken.None);
+        var resultado = await handler.Handle(new RegistrarSuscripcionTenantCommand(cliente.Id, "sub_nueva", "sub_vieja"), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         bloqueo.Eventos.Should().Equal("tenant", "descarte", "suscripcion", "descarte");
@@ -269,7 +269,7 @@ public class RegistrarSuscripcionTenantCommandTests
         var handler = new RegistrarSuscripcionTenantCommandHandler(
             dbContext, paymentProvider, autorizacion, new CurrentUserServiceFalso(Guid.NewGuid(), "Administrador", plataforma.Id), unitOfWork, new TransaccionDeComandoFalsa(), new BloqueoSuscripcionStripeFalso(), new DescarteCambiosPendientesFalso());
 
-        var resultado = await handler.Handle(new RegistrarSuscripcionTenantCommand(cliente.Id, "sub_nueva"), CancellationToken.None);
+        var resultado = await handler.Handle(new RegistrarSuscripcionTenantCommand(cliente.Id, "sub_nueva", null), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Comercial.NoAutorizado");
@@ -302,7 +302,7 @@ public class RegistrarSuscripcionTenantCommandTests
         var handler = new RegistrarSuscripcionTenantCommandHandler(
             dbContext, new PaymentProviderFalso(), AutorizacionAdminPlataformaFalsa.Global(), new CurrentUserServiceFalso(Guid.NewGuid(), "Administrador", plataforma.Id), new UnitOfWorkFalso(), new TransaccionDeComandoFalsa(), bloqueo, bloqueo);
 
-        var resultado = await handler.Handle(new RegistrarSuscripcionTenantCommand(cliente.Id, "sub_nueva"), CancellationToken.None);
+        var resultado = await handler.Handle(new RegistrarSuscripcionTenantCommand(cliente.Id, "sub_nueva", "sub_otra"), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         bloqueo.Suscripciones.Should().BeEquivalentTo(["sub_nueva", "sub_otra"]);
@@ -329,9 +329,57 @@ public class RegistrarSuscripcionTenantCommandTests
         var handler = new RegistrarSuscripcionTenantCommandHandler(
             dbContext, new PaymentProviderFalso(), AutorizacionAdminPlataformaFalsa.Global(), new CurrentUserServiceFalso(Guid.NewGuid(), "Administrador", plataforma.Id), unitOfWork, new TransaccionDeComandoFalsa(), bloqueo, bloqueo);
 
-        var registrar = () => handler.Handle(new RegistrarSuscripcionTenantCommand(cliente.Id, "sub_nueva"), CancellationToken.None);
+        var registrar = () => handler.Handle(new RegistrarSuscripcionTenantCommand(cliente.Id, "sub_nueva", "sub_vieja"), CancellationToken.None);
 
         await registrar.Should().ThrowAsync<InvalidOperationException>();
         unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    /// <summary>Lo que se confirmó ya no es lo vinculado, tanto al cambiar como en la primera vinculación.</summary>
+    [Theory]
+    [InlineData("sub_vista")]
+    [InlineData(null)]
+    public async Task No_sustituye_una_suscripcion_distinta_de_la_que_se_confirmo(string? confirmada)
+    {
+        var plataforma = CrearTenantPlataforma();
+        var cliente = new Tenant("Ibertec");
+        cliente.VincularSuscripcionStripe("cus_1", "sub_de_otra_persona", EstadoComercialTenant.Activa);
+        var dbContext = new TenantsQueryContextFalso();
+        dbContext.ListaTenants.AddRange([plataforma, cliente]);
+        var paymentProvider = new PaymentProviderFalso();
+        var unitOfWork = new UnitOfWorkFalso();
+
+        var handler = new RegistrarSuscripcionTenantCommandHandler(
+            dbContext, paymentProvider, AutorizacionAdminPlataformaFalsa.Global(), new CurrentUserServiceFalso(Guid.NewGuid(), "Administrador", plataforma.Id), unitOfWork, new TransaccionDeComandoFalsa(), new BloqueoSuscripcionStripeFalso(), new DescarteCambiosPendientesFalso());
+
+        var resultado = await handler.Handle(new RegistrarSuscripcionTenantCommand(cliente.Id, "sub_nueva", confirmada), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Comercial.SuscripcionCambiada");
+        cliente.StripeSubscriptionId.Should().Be("sub_de_otra_persona");
+        paymentProvider.UltimoIdConsultado.Should().BeNull();
+        unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    /// <summary>Repetir un cambio que ya se guardó (reintento, dos envíos) no es un cambio ajeno.</summary>
+    [Fact]
+    public async Task Repetir_el_mismo_cambio_deja_la_suscripcion_nueva_y_no_falla()
+    {
+        var plataforma = CrearTenantPlataforma();
+        var cliente = new Tenant("Ibertec");
+        cliente.VincularSuscripcionStripe("cus_1", "sub_vieja", EstadoComercialTenant.Activa);
+        var dbContext = new TenantsQueryContextFalso();
+        dbContext.ListaTenants.AddRange([plataforma, cliente]);
+        var paymentProvider = new PaymentProviderFalso(
+            Result.Exito(new SuscripcionProveedorDto("sub_nueva", "cus_2", EstadoSuscripcionProveedor.Activa)));
+
+        var handler = new RegistrarSuscripcionTenantCommandHandler(
+            dbContext, paymentProvider, AutorizacionAdminPlataformaFalsa.Global(), new CurrentUserServiceFalso(Guid.NewGuid(), "Administrador", plataforma.Id), new UnitOfWorkFalso(), new TransaccionDeComandoFalsa(), new BloqueoSuscripcionStripeFalso(), new DescarteCambiosPendientesFalso());
+        var cambio = new RegistrarSuscripcionTenantCommand(cliente.Id, "sub_nueva", "sub_vieja");
+
+        (await handler.Handle(cambio, CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await handler.Handle(cambio, CancellationToken.None)).EsExitoso.Should().BeTrue();
+
+        cliente.StripeSubscriptionId.Should().Be("sub_nueva");
+        cliente.StripeCustomerId.Should().Be("cus_2");
     }
 }

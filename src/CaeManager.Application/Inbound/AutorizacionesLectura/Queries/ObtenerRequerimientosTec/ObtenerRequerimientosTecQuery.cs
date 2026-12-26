@@ -478,10 +478,16 @@ public class ObtenerRequerimientosTecQueryHandler(
                 Sucesor = (Guid?)null
             });
         }
+
+        // Cada requerimiento consulta solo los documentos de su sujeto y de su tipo, no los de todo el Tenant TEC.
+        var documentosPorId = documentos.ToDictionary(d => d.Id);
+        var documentosDeTrabajador = documentos.ToLookup(d => (d.TrabajadorId, d.TipoDocumentoId));
+        var documentosDeEmpresa = documentos.ToLookup(d => (d.EmpresaId, d.TipoDocumentoId));
+
         // La única forma de crear una referencia: versión y fechas salen siempre de la fila de ese mismo documento.
         OriginalParaCorreccionTec ReferenciaDe(Guid documentoId)
         {
-            var d = documentos.Single(d => d.Id == documentoId);
+            var d = documentosPorId[documentoId];
             return new(d.Id, d.Version) { Fechas = new(d.CreadoEnUtc, d.FechaEmision) };
         }
 
@@ -511,11 +517,10 @@ public class ObtenerRequerimientosTecQueryHandler(
                 .Select(t => t.Id).ToHashSet();
             // IN-48: el corte afecta también a lo que esperaba validación, antes de elegir el documento efectivo.
             var participacion = niveles[0];
-            var candidatos = documentos
-                .Where(d => idsDelTipo.Contains(d.TipoDocumentoId)
-                            && ParticipacionContratoAcceso.AdmiteSubida(
-                                participacion.TratamientoReingreso, participacion.ReingresoEnUtc, d.CreadoEnUtc)
-                            && (trabajadorId is not null ? d.TrabajadorId == trabajadorId : d.EmpresaId == empresaId));
+            var candidatos = idsDelTipo
+                .SelectMany(tipo => trabajadorId is not null ? documentosDeTrabajador[(trabajadorId, tipo)] : documentosDeEmpresa[(empresaId, tipo)])
+                .Where(d => ParticipacionContratoAcceso.AdmiteSubida(
+                    participacion.TratamientoReingreso, participacion.ReingresoEnUtc, d.CreadoEnUtc));
 
             // El documento efectivo representa al par (tipo, sujeto); el orden es el único de DocumentoEfectivo.
             var ordenados = DocumentoEfectivo.Ordenar(
