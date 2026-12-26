@@ -356,6 +356,27 @@ public partial class Clientes : CaeManager.Web.Components.PaginaInteractiva, IDi
     // --- P3-31: selección múltiple, atajos j/k, filtros guardados ---
     private readonly HashSet<Guid> _seleccionados = [];
 
+    /// <summary>
+    /// Suelta la selección del lote y cierra su confirmación cuando las filas marcadas dejan de ser las de la
+    /// pregunta vigente: al pedir otra lista y al fallar su lectura. El lote solo actúa sobre lo que se ve.
+    /// </summary>
+    private void SoltarSeleccionDeLote()
+    {
+        _seleccionados.Clear();
+        _confirmarEliminarLoteVisible = false;
+    }
+
+    /// <summary>
+    /// Tras una lectura fallida no queda lista: sin filas en memoria, los atajos de teclado no pueden enfocar ni marcar
+    /// las de la pregunta anterior.
+    /// </summary>
+    private void OlvidarListaFallida()
+    {
+        _elementosPagina = [];
+        _idEnfocado = null;
+        SoltarSeleccionDeLote();
+    }
+
     private CaeManager.Web.Components.Seleccion.AccionDeListado? _accionDeSeleccion;
 
     /// <summary>La acción registrada sobre lo marcado: si la lista se recarga mientras se prepara, no se abre.</summary>
@@ -594,6 +615,7 @@ public partial class Clientes : CaeManager.Web.Components.PaginaInteractiva, IDi
 
         _cargando = true;
         _errorCarga = false;
+        if (!conservarSeleccion) SoltarSeleccionDeLote();
         StateHasChanged();
 
         try
@@ -619,7 +641,7 @@ public partial class Clientes : CaeManager.Web.Components.PaginaInteractiva, IDi
             }
             else
             {
-                _seleccionados.Clear();
+                SoltarSeleccionDeLote();
                 _idEnfocado = null;
             }
 
@@ -640,6 +662,7 @@ public partial class Clientes : CaeManager.Web.Components.PaginaInteractiva, IDi
         catch (Exception)
         {
             _errorCarga = true;
+            OlvidarListaFallida();
         }
         finally
         {
@@ -1332,6 +1355,7 @@ public partial class Clientes : CaeManager.Web.Components.PaginaInteractiva, IDi
                     break;
                 }
             case "x":
+                if (_cargando || _errorCarga) break; // no hay una lista vigente a la vista sobre la que marcar
                 // Marcar enciende la selección múltiple: una fila marcada sin casilla a la
                 // vista sería selección invisible justo antes de «Dar de baja seleccionados».
                 if (_idEnfocado is { } idAlternar)

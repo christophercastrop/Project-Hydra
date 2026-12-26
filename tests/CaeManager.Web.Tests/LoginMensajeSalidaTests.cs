@@ -56,6 +56,25 @@ public class LoginMensajeSalidaTests : BunitContext
         invalidas.Should().NotContain("soporte@", "el buzón de soporte aún no existe");
     }
 
+    [Fact]
+    public async Task Con_sesion_iniciada_el_envio_no_comprueba_credenciales_y_va_al_destino()
+    {
+        _signIn.Resultado = SignInResult.Success;
+        var http = new DefaultHttpContext
+        {
+            User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([], "prueba")),
+        };
+        http.Request.Method = "POST";
+        var cut = Render<Login>(p => p.AddCascadingValue<HttpContext>(http));
+
+        await cut.Find("#email").ChangeAsync(new ChangeEventArgs { Value = "alguien@example.com" });
+        await cut.Find("#password").ChangeAsync(new ChangeEventArgs { Value = "una-contrasena" });
+        await cut.Find("form").SubmitAsync();
+
+        _signIn.Comprobaciones.Should().Be(0);
+        Services.GetRequiredService<NavigationManager>().Uri.Should().NotContain("iniciar-sesion");
+    }
+
     private async Task<string> EnviarYLeerAlertaAsync()
     {
         var cut = Render<Login>();
@@ -89,7 +108,12 @@ public class LoginMensajeSalidaTests : BunitContext
 
         public override Task<SignInResult> PasswordSignInAsync(
             string userName, string password, bool isPersistent, bool lockoutOnFailure)
-            => Task.FromResult(Resultado);
+        {
+            Comprobaciones++;
+            return Task.FromResult(Resultado);
+        }
+
+        public int Comprobaciones { get; private set; }
     }
 
     /// <summary>El almacén del arnés lanza NotSupportedException: la búsqueda por correo se sustituye.</summary>

@@ -41,6 +41,8 @@
     private string? _error;
     private Dictionary<string, string> _errores = [];
     private HashSet<Guid> _seleccionados = [];
+    // Los que se enseñaron marcados al abrir: solo esos se pueden retirar al guardar.
+    private IReadOnlyList<Guid> _conductoresMostrados = [];
     private IReadOnlyList<TrabajadorSelectorDto> _trabajadores = [];
     private readonly InstantaneaFormulario _instantanea = new();
     private readonly CancellationTokenSource _ciclo = new();
@@ -88,6 +90,7 @@
             _trabajadores = trabajadores;
             var disponibles = trabajadores.Select(t => t.Id).ToHashSet();
             _seleccionados = detalle.Conductores.Select(c => c.TrabajadorId).Where(disponibles.Contains).ToHashSet();
+            _conductoresMostrados = _seleccionados.ToArray();
             _instantanea.Fijar(Instantanea());
             _lista = true;
         }
@@ -106,7 +109,7 @@
         try
         {
             var comando = new EditarFichaVehiculoCommand(_id, _version, _tipo, _titularidad,
-                _revisionGrua, _declaracionCe, _aseguradora, _poliza, _recibo, _seleccionados.Order().ToArray());
+                _revisionGrua, _declaracionCe, _aseguradora, _poliza, _recibo, _seleccionados.Order().ToArray(), _conductoresMostrados);
             var validacion = new EditarFichaVehiculoCommandValidator().Validate(comando);
             if (!validacion.IsValid) throw new ValidationException(validacion.Errors);
             var resultado = await Mediator.Send(comando, _ciclo.Token);

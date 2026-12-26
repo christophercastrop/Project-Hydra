@@ -43,6 +43,8 @@ public sealed class AptosHoyDelCentroConBackend(
             {
                 EmpresasContratistaIds = TodasLasEmpresas(f).ToList(),
                 ContratoAccesoId = f.ContratoAccesoId,
+                BloqueaLaEmpresaContratista = f.Estado == EstadoAptitudInbound.NoApto
+                    && f.SujetoDelRequisito == SujetoDelRequisitoInbound.EmpresaContratista,
             })
                 .ToList();
         }

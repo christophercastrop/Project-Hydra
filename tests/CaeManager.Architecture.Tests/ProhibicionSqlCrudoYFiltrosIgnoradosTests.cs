@@ -116,6 +116,10 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // expresa el bloqueo. Solo por Id, devuelve el Id; RLS (ENABLE y FORCE) sigue aplicando, y la relectura del lote pasa
         // por EF con su filtro de Tenant.
         [("src/CaeManager.Infrastructure/Persistence/Repositories/LoteGeneracionDocumentoRepository.cs", "var bloqueados = await dbContext.Database.SqlQuery<Guid>($\"\"\"")] = 1,
+        // Resolver una detección de trabajador la bloquea con FOR UPDATE, y a su Documento con FOR SHARE, antes de decidir por su
+        // estado: EF no expresa el bloqueo. Solo por Id, devuelve el Id; RLS (ENABLE y FORCE) sigue aplicando a las dos tablas, y
+        // la relectura de la detección pasa por EF con su filtro de Tenant.
+        [("src/CaeManager.Infrastructure/Persistence/Repositories/DeteccionTrabajadorRepository.cs", "var bloqueadas = await dbContext.Database.SqlQuery<Guid>($\"\"\"")] = 1,
         // B-22: la materialización del veredicto previo bloquea su fila con FOR UPDATE antes de decidir por su estado. Solo
         // por Id, devuelve el Id; RLS (ENABLE y FORCE) sigue aplicando, y la relectura de la entidad pasa por EF con su filtro.
         [("src/CaeManager.Infrastructure/Inbound/Persistence/VeredictoInboundRepository.cs", "var bloqueadas = await dbContext.Database.SqlQuery<Guid>($\"\"\"")] = 1,

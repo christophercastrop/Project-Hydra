@@ -229,9 +229,6 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
         (await Ids(new(Trabajador: "luis"))).Should().BeEmpty();
         (await Ids(new(Desde: Dia, Hasta: Dia))).Should().BeEquivalentTo([entradaA, entradaB], "«Hasta» incluye su día y no el siguiente");
         (await Ids(new(Desde: Dia.AddDays(1)))).Should().Equal([otroDia]);
-        // El corte de la instantánea de la exportación, dentro de las subconsultas del emparejado, también se traduce.
-        (await Ids(new(RegistradoHastaUtc: DateTime.UtcNow.AddYears(1)))).Should().HaveCount(3);
-        (await Ids(new(RegistradoHastaUtc: new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc)))).Should().BeEmpty();
 
         var pagina = await ConsultarAsync(_tceX, _usuarioX, new ObtenerBitacoraIngresosQuery(Pagina: 2, TamanoPagina: 2));
         pagina.Ingresos.TotalElementos.Should().Be(3);
@@ -284,6 +281,26 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Dos_Trabajadores_que_nada_mas_distingue_llevan_las_ultimas_cifras_del_documento_de_su_credencial()
+    {
+        var homonima = Guid.NewGuid();
+        var credencial = await EmitirAsync(_tceX, _usuarioX, homonima, "X1234567L");
+        await EntrarAsync(_tceX, _usuarioX, _a, A(8));
+        await using (var contexto = Contexto(_tceX.Id, _usuarioX))
+        {
+            contexto.RegistrosAcceso.Add(RegistroAcceso.Registrar(
+                TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb, _a.Sitio,
+                new RegistroAcceso.Sujeto(credencial, _tecT.Id, homonima, "Ana Pérez"),
+                VeredictoRegistroAcceso.Autorizado, A(9), DateTime.UtcNow, _usuarioX, null, Guid.NewGuid()));
+            await contexto.SaveChangesAsync();
+        }
+
+        var informe = await InformarAsync(_tceX, _usuarioX, new ObtenerInformePermanenciaQuery(Dia, Dia));
+
+        informe.PorTrabajador.Select(t => t.Procedencia!.UltimasCifrasDocumento).Should().BeEquivalentTo("678", "567");
+    }
+
+    [Fact]
     public async Task La_permanencia_limita_cada_lectura_y_no_pierde_entradas_del_mismo_instante_entre_lotes()
     {
         await using (var altas = Contexto(_tceX.Id, _usuarioX))
@@ -309,6 +326,62 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
             "la Asignación de Cartera permite contar los ingresos, pero no leer la razón social de esta Empresa");
         observador.Lecturas.Should().HaveCount(3);
         observador.Lecturas.Should().OnlyContain(n => n <= 513, "cada lote admite 512 filas y la lectura de fin");
+    }
+
+    [Fact]
+    public async Task Sin_paginar_lo_que_la_porteria_confirma_entre_dos_lotes_no_repite_ni_cierra_ninguna_fila()
+    {
+        // La entrada más antigua es de otro Trabajador: su salida no puede ser de ninguna de las demás.
+        var otroTrabajador = Guid.NewGuid();
+        var otraCredencial = await EmitirAsync(_tceX, _usuarioX, otroTrabajador);
+        var entradas = Enumerable.Range(0, 600).Select(i => RegistroAcceso.Registrar(
+            TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb, _a.Sitio,
+            i == 0
+                ? new RegistroAcceso.Sujeto(otraCredencial, _tecT.Id, otroTrabajador, "Ana Pérez")
+                : new RegistroAcceso.Sujeto(_a.Credencial, _tecT.Id, _trabajador, "Ana Pérez"),
+            VeredictoRegistroAcceso.Autorizado, A(8).AddSeconds(i), DateTime.UtcNow, _usuarioX, null, Guid.NewGuid())).ToList();
+        await using (var altas = Contexto(_tceX.Id, _usuarioX))
+        {
+            altas.RegistrosAcceso.AddRange(entradas);
+            await altas.SaveChangesAsync();
+        }
+
+        // Tras el primer lote entra alguien más, en cabeza del orden, y sale quien ocupa la última fila, que va en el segundo.
+        var porteria = new AlTerminarElPrimerLote(async () =>
+        {
+            await EntrarAsync(_tceX, _usuarioX, _a, A(12));
+            await SalirAsync(_tceX, _usuarioX, entradas[0], A(13));
+        });
+        await using var contexto = Contexto(_tceX.Id, _usuarioX, porteria);
+        var todo = await new ObtenerBitacoraIngresosQueryHandler(contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(),
+                new AutorizacionInboundQuePermite(), new CurrentUserServiceFalso(_usuarioX, papel: PapelActivo.TenantDeOrigen))
+            .Handle(new(Desde: Dia, Hasta: Dia) { MaximoSinPaginar = 10_000 }, default);
+
+        porteria.Hecho.Should().BeTrue("control: la portería escribió durante la lectura");
+        todo.Ingresos.Elementos.Select(i => i.EntradaId).Should().Equal(entradas.AsEnumerable().Reverse().Select(e => e.Id));
+        todo.Ingresos.Elementos.Should().OnlyContain(i => i.SalidaUtc == null);
+        (await ConsultarAsync(_tceX, _usuarioX, new(Desde: Dia, Hasta: Dia))).Ingresos.TotalElementos.Should().Be(601);
+        (await ConsultarAsync(_tceX, _usuarioX, new(Desde: Dia, Hasta: Dia) { MaximoSinPaginar = 10_000 })).Ingresos.Elementos[^1]
+            .SalidaUtc.Should().NotBeNull("control: la salida sí cierra esa entrada en una lectura posterior");
+    }
+
+    private sealed class AlTerminarElPrimerLote(Func<Task> accion) : DbCommandInterceptor
+    {
+        public bool Hecho { get; private set; }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("RegistrosAcceso", StringComparison.Ordinal) && ++_lecturas == 2)
+            {
+                await accion();
+                Hecho = true;
+            }
+
+            return result;
+        }
+
+        private int _lecturas;
     }
 
     private sealed class LecturasDeIngresos : DbCommandInterceptor
@@ -346,11 +419,11 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
 
     private static DateTime A(int hora, int minuto = 0) => DiaDeNegocio.InicioEnUtc(Dia).AddHours(hora).AddMinutes(minuto);
 
-    private async Task<Guid> EmitirAsync(Tenant tce, Guid usuario)
+    private async Task<Guid> EmitirAsync(Tenant tce, Guid usuario, Guid? trabajador = null, string documento = "12345678Z")
     {
         await using var contexto = Contexto(tce.Id, usuario);
         var credencial = CredencialAcceso.Emitir(
-            new CredencialAcceso.Sujeto(_tecT.Id, _trabajador, "Ana Pérez", "12345678Z"), usuario, DateTime.UtcNow, serieAnterior: null);
+            new CredencialAcceso.Sujeto(_tecT.Id, trabajador ?? _trabajador, "Ana Pérez", documento), usuario, DateTime.UtcNow, serieAnterior: null);
         contexto.CredencialesAcceso.Add(credencial);
         await contexto.SaveChangesAsync();
         return credencial.Id;

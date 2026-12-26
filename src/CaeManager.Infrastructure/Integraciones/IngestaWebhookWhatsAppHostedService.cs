@@ -252,8 +252,9 @@ public class IngestaWebhookWhatsAppHostedService(
 
                 await PublicarAvisosAsync(avisos);
 
-                // La ingesta falló y descartó lo que no había guardado: sus archivos no los usa ningún mensaje.
-                if (evento.Estado != EstadoEventoWebhook.Completado)
+                // La ingesta falló y descartó lo que no había guardado, o deshizo un guardado previo y repitió ese mensaje antes
+                // de completarse: hay archivos que no usa ningún mensaje.
+                if (evento.Estado != EstadoEventoWebhook.Completado || ingesta.FallosDeGuardadosPrevios.Count > 0)
                     await CompensacionBlobsHuerfanosIngesta.CompensarWhatsAppDescartadoAsync(
                         evento, ingesta.ArchivosGuardados, ingesta.FallosDeGuardadosPrevios, ambitoFactory, logger);
             }

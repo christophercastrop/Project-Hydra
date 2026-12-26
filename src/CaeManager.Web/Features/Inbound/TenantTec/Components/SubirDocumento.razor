@@ -82,7 +82,8 @@
                 <p role="note" data-aviso-sustitucion>@avisoSustitucion</p>
             }
             @* El mismo texto para todos los tipos: en el certificado de aptitud no puede dar a entender si ya está validado. *@
-            @if (_original is not null && r.Estado == EstadoRequerimientoTec.PendienteDeValidar)
+            @if (_original is not null && (r.Estado == EstadoRequerimientoTec.PendienteDeValidar
+                || r.Estado == EstadoRequerimientoTec.Guardado && r.Entrega == EstadoEntregaTec.AsignacionSinConfirmar))
             {
                 <p role="note" data-aviso-sustituye-pendiente>@Textos["SbSustituyePendiente"]</p>
             }

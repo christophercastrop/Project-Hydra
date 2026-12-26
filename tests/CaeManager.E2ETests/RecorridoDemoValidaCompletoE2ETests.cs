@@ -325,7 +325,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         await cuenta.GetByRole(AriaRole.Menuitem, new() { Name = "Asignar Centros" }).ClickAsync();
         await cliente.GetByRole(AriaRole.Checkbox, new() { Name = Demo.Centro }).CheckAsync();
         await BotonDelDialogo(cliente, "Guardar").ClickAsync();
-        await cliente.WaitForURLAsync($"{fixture.BaseUrl}/usuarios", new() { Timeout = EsperaMs });
+        await Expect(cliente).ToHaveURLAsync($"{fixture.BaseUrl}/usuarios", new() { Timeout = EsperaMs });
 
         await AbrirAsync(porteria, "control-acceso");
         var asignado = porteria.Locator("[data-pieza=mis-centros] tr[data-centro]");

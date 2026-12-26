@@ -70,6 +70,7 @@ src/CaeManager.Application/Empresas/Commands/RestaurarEmpresa/RestaurarEmpresaCo
 src/CaeManager.Application/Comunicaciones/AlcanceDeMensajesDeConversacion.cs :: ClienteId = 3
 src/CaeManager.Application/Comunicaciones/BloqueoRespuestaSugerida.cs :: ClienteId = 1
 src/CaeManager.Application/Comunicaciones/Commands/AsignarClienteConversacion/AsignarClienteConversacionCommand.cs :: ClienteId = 4
+src/CaeManager.Application/Comunicaciones/Commands/AsignarEjecutivoConversacion/AsignarEjecutivoConversacionCommand.cs :: ClienteId = 1
 src/CaeManager.Application/Comunicaciones/Commands/CambiarPrioridadConversacion/CambiarPrioridadConversacionCommand.cs :: ClienteId = 1
 src/CaeManager.Application/Comunicaciones/Commands/CrearMacro/CrearMacroCommand.cs :: ClienteId = 4
 src/CaeManager.Application/Comunicaciones/Commands/EditarMacro/EditarMacroCommand.cs :: ClienteId = 5
@@ -202,7 +203,7 @@ src/CaeManager.Application/Integraciones/Commands/FijarResponsableBuzon/FijarRes
 src/CaeManager.Application/Integraciones/Commands/ReactivarConexion/ReactivarConexionCommand.cs :: ClienteId = 1
 src/CaeManager.Application/Integraciones/IngestaWebhookService.cs :: ClienteId = 3
 src/CaeManager.Application/Integraciones/IngestaWebhookService.cs :: clienteId = 5
-src/CaeManager.Application/Integraciones/IngestaWebhookWhatsAppService.cs :: ClienteId = 5
+src/CaeManager.Application/Integraciones/IngestaWebhookWhatsAppService.cs :: ClienteId = 4
 src/CaeManager.Application/Integraciones/Queries/ComprobarAccesoBuzon/ComprobarAccesoBuzonQuery.cs :: ClienteId = 1
 src/CaeManager.Application/Integraciones/Queries/ObtenerConexionesIntegracion/ObtenerConexionesIntegracionQuery.cs :: ClienteId = 5
 src/CaeManager.Application/Integraciones/Queries/ObtenerConexionesIntegracion/ObtenerConexionesIntegracionQuery.cs :: ObtenerClienteIdsVisiblesAsync = 1
@@ -350,7 +351,8 @@ src/CaeManager.Application/TiposDocumento/Commands/EstablecerToleranciaClienteEm
 src/CaeManager.Application/TiposDocumento/Queries/ObtenerConfiguracionIaPorCliente/ObtenerConfiguracionIaPorClienteQuery.cs :: ClienteId = 4
 src/CaeManager.Application/TiposDocumento/Queries/ObtenerEstadoTipoDocumento/ObtenerEstadoTipoDocumentoQuery.cs :: ClienteId = 1
 src/CaeManager.Application/TiposDocumento/Queries/ObtenerTiposDocumento/ObtenerTiposDocumentoQuery.cs :: ClienteId = 5
-src/CaeManager.Application/Trabajadores/Deteccion/DeteccionTrabajadoresService.cs :: ClienteId = 4
+src/CaeManager.Application/Trabajadores/Deteccion/ClientesVinculadosDeEmpresa.cs :: ClienteId = 2
+src/CaeManager.Application/Trabajadores/Deteccion/DeteccionTrabajadoresService.cs :: ClienteId = 2
 src/CaeManager.Application/Trabajadores/Deteccion/DeteccionTrabajadoresService.cs :: clienteId = 2
 src/CaeManager.Application/Trabajadores/Queries/ObtenerDocumentacionPorCentroDeTrabajador/ObtenerDocumentacionPorCentroDeTrabajadorQuery.cs :: ClienteId = 2
 src/CaeManager.Application/Usuarios/Commands/CrearUsuario/CrearUsuarioCommand.cs :: ClienteId = 3
@@ -660,3 +662,7 @@ src/CaeManager.Infrastructure/Inbound/Persistence/ContratoAccesoConfiguration.cs
 # Clientes visibles (ObtenerClienteIdsVisiblesAsync), el mismo criterio que el contrato de acceso: al escribir y al leer
 # las exigencias de un Cliente empresarial.
 src/CaeManager.Application/Inbound/Requisitos/PlantillaRequisitosAutorizacion.cs :: ObtenerClienteIdsVisiblesAsync = 2
+
+# Relación Empresarial vigente ya guardada por otra persona: el guardado compara el par por la posición cliente de la arista
+# (RelacionEmpresarial.ClienteId, el nombre canónico del modelo); sin nombre ni columna nuevos.
+src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.cs :: ClienteId = 3

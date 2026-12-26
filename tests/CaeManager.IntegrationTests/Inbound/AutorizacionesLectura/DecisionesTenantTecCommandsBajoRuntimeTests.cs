@@ -1219,6 +1219,55 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// La cuenta pierde el rol mientras se decide: la comprobación de antes de confirmar, con el predicado real de la cuenta, lo ve
+    /// y no queda nada de lo ya escrito en la transacción.
+    /// </summary>
+    [Theory]
+    [InlineData("asignar")]
+    [InlineData("asignar en lote")]
+    [InlineData("retirar")]
+    [InlineData("confirmar el par")]
+    [InlineData("rechazar el par")]
+    [InlineData("aceptar un contrato")]
+    [InlineData("rechazar un contrato")]
+    public async Task Si_la_cuenta_pierde_el_rol_mientras_decide_no_queda_nada(string decision)
+    {
+        var deAna = (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar().Handle(
+            new AsignarTrabajadorContratoAccesoCommand(_pendiente, _centro, _ana), default))).Valor;
+        async Task PerderElRolAsync()
+        {
+            await using var otra = Contexto(_tec.Id);
+            (await otra.UserRoles.Where(r => r.UserId == _usuarioTec).ExecuteDeleteAsync()).Should().Be(1);
+        }
+
+        var error = await EjecutarAsync(_tec.Id, _usuarioTec, async p =>
+        {
+            p = p with { AntesDeLaSegundaComprobacion = PerderElRolAsync };
+            return decision switch
+            {
+                "asignar" => (await p.Asignar().Handle(new AsignarTrabajadorContratoAccesoCommand(_otroPendiente, _centro, _ana), default)).Error,
+                "asignar en lote" => (await p.Lote().Handle(
+                    new AsignarTrabajadoresContratoAccesoCommand(_otroPendiente, _centro, [_ana]), default)).Error,
+                "retirar" => (await p.Retirar().Handle(new RetirarTrabajadorContratoAccesoCommand(deAna), default)).Error,
+                "aceptar un contrato" => (await p.Decidir().Handle(
+                    new DecidirContratoAccesoTecCommand(_pendiente, DecisionContratoTec.Aceptar), default)).Error,
+                "rechazar un contrato" => (await p.Decidir().Handle(
+                    new DecidirContratoAccesoTecCommand(_pendiente, DecisionContratoTec.Rechazar), default)).Error,
+                _ => (await p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, decision == "confirmar el par"), default)).Error,
+            };
+        });
+
+        error.Codigo.Should().Be(DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo);
+        (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(1, "solo la de partida");
+        (await AsignacionVigenteAsync(deAna)).Should().BeTrue();
+        (await ConfirmacionesAsync(_tec.Id, _usuarioTec)).Should().Be((0, 0));
+        (await EstadoAsync(_pendiente)).Should().Be("PendienteDeConfirmar");
+        (await EstadoAsync(_otroPendiente)).Should().Be("PendienteDeConfirmar");
+        (await AuditoriasDeCualquieraAsync(RegistroAuditoria.AccionContratoAceptado)).Should().Be(0);
+        (await AuditoriasDeCualquieraAsync(RegistroAuditoria.AccionContratoRechazado)).Should().Be(0);
+    }
+
+    /// <summary>
     /// «Todo o nada» contra la base real, y la base como segunda barrera de B9-2: si Application diera por buena una cuenta
     /// que no lo es (aquí, con un doble que siempre dice que sí), la cuenta sigue siendo la de un Gestor CAE y la función de
     /// decidir responde 42501 a mitad de la transacción. No queda la confirmación del par, ni un contrato aceptado, ni una
@@ -1283,6 +1332,9 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         /// <summary>Si tiene valor, sustituye al predicado real de la cuenta (B9-2) para probar la base como segunda barrera.</summary>
         public IAdministradorDelTenantPropietario? CuentasDeApplication { get; init; }
 
+        /// <summary>Si tiene valor, se ejecuta justo antes de la segunda lectura real de la cuenta.</summary>
+        public Func<Task>? AntesDeLaSegundaComprobacion { get; init; }
+
         public GestionarPropuestaSubcontratacionTecCommandHandler Proponer() =>
             new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(), Cuentas(),
                 new LectorContratosVinculadosTecEnBase(C), C, new PropuestasSubcontratacionTec(C),
@@ -1336,7 +1388,10 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         private TenantActualAmbiental TenantActual() => new() { TenantId = Tenant };
 
         /// <summary>El predicado real de cuenta Administrador del propio Tenant (B9-2), leído en Identity bajo la misma conexión.</summary>
-        private IAdministradorDelTenantPropietario Cuentas() => CuentasDeApplication ?? new AdministradorDelTenantPropietarioEnBase(
+        private IAdministradorDelTenantPropietario Cuentas() => CuentasDeApplication
+            ?? (AntesDeLaSegundaComprobacion is { } antes ? new CuentasQueCambian(CuentasReales(), antes) : CuentasReales());
+
+        private AdministradorDelTenantPropietarioEnBase CuentasReales() => new(
             new UserManager<ApplicationUser>(
                 new AlmacenUsuarios(C, TenantActual()), Options.Create(new IdentityOptions()), new PasswordHasher<ApplicationUser>(), [], [],
                 new UpperInvariantLookupNormalizer(), new IdentityErrorDescriber(), null!, NullLogger<UserManager<ApplicationUser>>.Instance));
@@ -1454,6 +1509,19 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         var filas = await comando.ExecuteNonQueryAsync();
         await transaccion.RollbackAsync();
         return filas;
+    }
+
+    /// <summary>El predicado real, con un cambio de otra conexión justo antes de la segunda lectura.</summary>
+    private sealed class CuentasQueCambian(IAdministradorDelTenantPropietario reales, Func<Task> antesDeLaSegunda) : IAdministradorDelTenantPropietario
+    {
+        private int _veces;
+
+        public async Task<bool> EsAdministradorEnBaseAsync(Guid usuarioId, Guid tenantId, CancellationToken cancellationToken = default)
+        {
+            if (++_veces == 2)
+                await antesDeLaSegunda();
+            return await reales.EsAdministradorEnBaseAsync(usuarioId, tenantId, cancellationToken);
+        }
     }
 
     /// <summary>Application siempre dice que la cuenta es Administrador del Tenant: deja a la base como única barrera.</summary>

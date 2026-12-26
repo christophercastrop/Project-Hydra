@@ -1,9 +1,12 @@
+using CaeManager.Application.Centros.Commands.EstablecerDocumentacionRequeridaCentro;
+using CaeManager.Application.Centros.Commands.EstablecerGestionCaeCentro;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Application.Tests.Reportes;
 using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Application.Visitas;
+using CaeManager.Application.Visitas.Antelacion;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Configuracion;
@@ -12,6 +15,7 @@ using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Visitas;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Visitas;
@@ -58,21 +62,146 @@ public class ExpedienteVisitaConLaReglaDeBloqueoComunTests
         _tipos.ListaTiposDocumentoCentros.Add(
             new TipoDocumentoCentro(tipo.Id, _centro.Id, incluido: true, bloqueaAcceso: true, toleranciaDias: toleranciaDias));
 
-    private async Task<bool> SellaConAna()
+    private (Visita Visita, VisitaRepositorioFalso Repositorio, EvaluadorExpedienteVisitaService Evaluador)
+        PrepararVisita(int diasHastaInicio = 3, int diasHastaFin = 3, TimeProvider? reloj = null)
     {
-        var visita = new Visita(_centro.Id, Hoy.AddDays(3), Hoy.AddDays(3), null);
-        visita.RegistrarOrigenSolicitud(Guid.NewGuid(), DateTime.UtcNow.AddHours(-1));
+        var visita = new Visita(_centro.Id, Hoy.AddDays(diasHastaInicio), Hoy.AddDays(diasHastaFin), null);
+        visita.RegistrarOrigenSolicitud(Guid.NewGuid(), diasHastaInicio < 0 ? DateTime.UtcNow.AddDays(-4) : DateTime.UtcNow.AddHours(-1));
         _visitas.ListaVisitas.Add(visita);
         _visitas.ListaVisitasTrabajadores.Add(new VisitaTrabajador(visita.Id, _ana.Id));
         var repositorio = new VisitaRepositorioFalso();
         repositorio.Visitas.Add(visita);
+        return (visita, repositorio, EvaluadorExpedienteDePrueba.Crear(
+            _visitas, _centros, _documentos, _tipos, _trabajadores, _configuracion, repositorio, reloj: reloj));
+    }
 
-        var sellado = await EvaluadorExpedienteDePrueba.Crear(
-                _visitas, _centros, _documentos, _tipos, _trabajadores, _configuracion, repositorio)
-            .EvaluarAsync(visita.Id);
+    private sealed class RelojDeMedianoche : TimeProvider
+    {
+        public int Lecturas { get; private set; }
+        public override DateTimeOffset GetUtcNow() =>
+            DiaDeNegocio.InicioEnUtc(Hoy.AddDays(1)).AddSeconds(++Lecturas == 1 ? -1 : 0);
+    }
+
+    [Fact]
+    public async Task Si_cambia_el_dia_de_negocio_durante_la_evaluacion_no_sella_la_visita_finalizada()
+    {
+        var reloj = new RelojDeMedianoche();
+        var (visita, _, evaluador) = PrepararVisita(-1, 0, reloj);
+
+        (await evaluador.EvaluarAsync(visita.Id)).Should().BeFalse();
+        reloj.Lecturas.Should().Be(2);
+        visita.FechaHoraExpedienteCompletoUtc.Should().BeNull();
+    }
+
+    private async Task<bool> SellaConAna()
+    {
+        var (visita, _, evaluador) = PrepararVisita();
+        var sellado = await evaluador.EvaluarAsync(visita.Id);
 
         (visita.FechaHoraExpedienteCompletoUtc is not null).Should().Be(sellado, "devolver true es haber sellado");
         return sellado;
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task El_cambio_del_centro_sella_solo_si_desaparece_el_ultimo_bloqueo(bool sinGestionCae, bool otroBloqueo)
+    {
+        var tipo = Tipo(AmbitoAplicacion.Trabajador);
+        Bloqueante(tipo);
+        var requisito = _tipos.ListaTiposDocumentoCentros.Single();
+        if (otroBloqueo)
+            Bloqueante(Tipo(AmbitoAplicacion.Empresa));
+        var (visita, repositorio, evaluador) = PrepararVisita();
+        (await evaluador.EvaluarAsync(visita.Id)).Should().BeFalse();
+        repositorio.SimularReactivacionEnOtraSesion(visita);
+
+        using var servicios = new ServiceCollection()
+            .AddSingleton<IVisitasQueryContext>(_visitas)
+            .AddSingleton<IEvaluadorExpedienteVisitaService>(evaluador)
+            .BuildServiceProvider();
+        Task<Result> Guardar<T>(T orden, Action cambio) where T : notnull =>
+            new ReevaluarExpedientesTrasCambioDeAcreditacionBehavior<T, Result>(servicios).Handle(orden, _ =>
+            {
+                cambio();
+                return Task.FromResult(Result.Exito());
+            }, CancellationToken.None);
+
+        if (sinGestionCae)
+            await Guardar(new EstablecerGestionCaeCentroCommand(_centro.Id, ModalidadGestionCae.SinGestionCae),
+                () => _centro.EstablecerGestionCae(ModalidadGestionCae.SinGestionCae));
+        else
+            await Guardar(new EstablecerDocumentacionRequeridaCentroCommand(_centro.Id, tipo.Id, true, null, false, null, null, null),
+                () => requisito.Actualizar(true, null, false, null, null, null));
+
+        repositorio.Recargas.Should().Equal(visita.Id);
+        (visita.FechaHoraExpedienteCompletoUtc is not null).Should().Be(!otroBloqueo);
+        (visita.Tramo is not null).Should().Be(!otroBloqueo);
+    }
+
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    [InlineData(3, true)]
+    public async Task Al_editar_notas_solo_sella_hasta_el_ultimo_dia_de_la_visita(int diasHastaFin, bool selloEsperado)
+    {
+        var (visita, _, evaluador) = PrepararVisita(diasHastaFin - 1, diasHastaFin);
+        visita.Actualizar(visita.FechaInicio, visita.FechaFin, "Nota revisada");
+
+        (await evaluador.EvaluarAsync(visita.Id)).Should().Be(selloEsperado);
+
+        (visita.FechaHoraExpedienteCompletoUtc is not null).Should().Be(selloEsperado);
+        (visita.Tramo is not null).Should().Be(selloEsperado);
+    }
+
+    [Fact]
+    public async Task Un_conflicto_persistente_no_impide_sellar_la_siguiente_visita_del_documento()
+    {
+        var (primera, repositorio, evaluador) = PrepararVisita();
+        var (segunda, _, _) = PrepararVisita();
+        repositorio.Visitas.Add(segunda);
+        repositorio.EnConflicto = primera.Id;
+        var documento = Documento.DeTrabajador(_ana.Id, Tipo(AmbitoAplicacion.Trabajador).Id,
+            Hoy.AddMonths(-1), VigenciaDocumento.VenceEl(Hoy.AddYears(1)));
+        _documentos.ListaDocumentos.Add(documento);
+
+        await evaluador.EvaluarPorDocumentoAsync(documento.Id);
+
+        repositorio.Recargas.Should().Equal(primera.Id, primera.Id, segunda.Id);
+        segunda.FechaHoraExpedienteCompletoUtc.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task El_ultimo_documento_sella_la_visita_reactivada_en_otra_sesion()
+    {
+        var tipo = Tipo(AmbitoAplicacion.Trabajador);
+        Bloqueante(tipo);
+        var (visita, repositorio, evaluador) = PrepararVisita();
+        repositorio.SimularReactivacionEnOtraSesion(visita);
+        (await repositorio.ObtenerPorIdAsync(visita.Id))!.EstaCancelada.Should().BeTrue();
+        var documento = Documento.DeTrabajador(
+            _ana.Id, tipo.Id, Hoy.AddMonths(-1), VigenciaDocumento.VenceEl(Hoy.AddYears(1)));
+        _documentos.ListaDocumentos.Add(documento);
+
+        await evaluador.EvaluarPorDocumentoAsync(documento.Id);
+
+        visita.FechaHoraExpedienteCompletoUtc.Should().NotBeNull();
+        visita.Tramo.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task La_reapertura_explicita_resella_la_instancia_rastreada_sin_recargarla()
+    {
+        var (visita, repositorio, evaluador) = PrepararVisita();
+        (await evaluador.EvaluarAsync(visita.Id)).Should().BeTrue();
+        visita.ReabrirExpediente(DateTime.UtcNow, "Revisión de los requisitos");
+
+        (await evaluador.EvaluarAsync(visita.Id)).Should().BeTrue();
+
+        repositorio.Recargas.Should().BeEmpty();
+        visita.FechaHoraExpedienteCompletoUtc.Should().NotBeNull();
+        visita.Tramo.Should().NotBeNull();
     }
 
     [Theory]
