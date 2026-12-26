@@ -531,6 +531,9 @@
   <data name="ValidadoConfirmado" xml:space="preserve">
     <value>Decisión registrada. Se aplica pasados 10 segundos, al volver a abrir Documentos por validar.</value>
   </data>
+  <data name="ValidadoConfirmadoSeAplicaSolo" xml:space="preserve">
+    <value>Decisión registrada. Se aplica sola en unos segundos, aunque salgas de esta página.</value>
+  </data>
   <data name="ConclusionRegistrada" xml:space="preserve">
     <value>Conclusión registrada.</value>
   </data>

@@ -37,7 +37,7 @@ public class IdentidadParaUnaDecisionTests
             .ToList();
 
         ficheros.Order(StringComparer.Ordinal).Should().Equal(
-            "CurrentUserService.cs", "IdentidadParaUnaDecision.cs", "InfrastructureServiceCollectionExtensions.cs");
+            "AplicacionDecisionesInboundHostedService.cs", "CurrentUserService.cs", "IdentidadParaUnaDecision.cs", "InfrastructureServiceCollectionExtensions.cs");
     }
 
     [Fact]

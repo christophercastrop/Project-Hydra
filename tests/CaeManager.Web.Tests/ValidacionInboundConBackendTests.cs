@@ -1294,11 +1294,14 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Theory]
-    [InlineData("es-ES", "Decisión registrada. Se aplica pasados 10 segundos, al volver a abrir Documentos por validar.")]
-    [InlineData("ca-ES", "Decisió registrada. S’aplica passats 10 segons, en tornar a obrir Documents per validar.")]
-    public void Validar_tras_confirmar_dice_que_la_decision_aun_no_se_ha_aplicado(string idioma, string esperado) =>
+    [InlineData("es-ES", false, "Decisión registrada. Se aplica pasados 10 segundos, al volver a abrir Documentos por validar.")]
+    [InlineData("ca-ES", false, "Decisió registrada. S’aplica passats 10 segons, en tornar a obrir Documents per validar.")]
+    [InlineData("es-ES", true, "Decisión registrada. Se aplica sola en unos segundos, aunque salgas de esta página.")]
+    [InlineData("ca-ES", true, "Decisió registrada. S’aplica sola en uns segons, encara que surtis d’aquesta pàgina.")]
+    public void Validar_tras_confirmar_dice_cuando_se_aplica_la_decision(string idioma, bool enServidor, string esperado) =>
         EnIdioma(idioma, () =>
         {
+            _opciones.AplicarEnServidor = enServidor;
             var cut = Detalle(DocA);
             cut.Find(".vd-botones .boton-primario").Click();
             cut.Find("[role=dialog] .boton-primario").Click();

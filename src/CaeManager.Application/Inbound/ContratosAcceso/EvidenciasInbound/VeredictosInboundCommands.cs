@@ -418,7 +418,8 @@ public class DeshacerVeredictoInboundCommandHandler(
 
 /// <summary>
 /// B-22 (DECISION_LOG 2026-12-11, decisión 2, corregida el 2026-12-12 con la opción A): materializa los veredictos cuya
-/// ventana ya pasó, en el contexto de quien llama y sin servicio en segundo plano. Lo pide la cola de validación al leerse.
+/// ventana ya pasó, en el contexto de quien llama. Lo pide la cola de validación al leerse y, si está encendido, el servidor de
+/// una en una (<see cref="SoloElPedido"/>).
 /// No solo los suyos: también los de otro Gestor CAE del mismo Tenant, siempre que el contrato esté en la cartera de quien
 /// llama (la consulta solo toma esos, con la regla de <see cref="LecturaInboundAutoridad.LegiblesAsync"/>), para que un
 /// veredicto cuyo autor no vuelve a la cola no deje su par bloqueado. Cada veredicto se materializa con
@@ -437,7 +438,15 @@ public class DeshacerVeredictoInboundCommandHandler(
 /// distingue de uno que no existe.
 /// </param>
 [AreaDelEncargo("ContratosAcceso")]
-public record MaterializarVeredictosInboundCommand(Guid? VeredictoId = null) : ICommand<int>, IComandoInbound;
+public record MaterializarVeredictosInboundCommand(Guid? VeredictoId = null) : ICommand<int>, IComandoInbound
+{
+    /// <summary>
+    /// Solo el pedido, y solo si es un Validar de quien llama: lo que aplica el servidor con la identidad de su autor
+    /// (<c>AplicacionDecisionesInboundHostedService</c>). Un rechazo se queda fuera porque, a diferencia de Validar, se admite
+    /// bajo impersonación y la decisión no guarda si la hubo. Nunca amplía lo que se aplicaría sin él.
+    /// </summary>
+    public bool SoloElPedido { get; init; }
+}
 
 public class MaterializarVeredictosInboundCommandHandler(
     IAutorizacionInbound autorizacionInbound,
@@ -478,9 +487,13 @@ public class MaterializarVeredictosInboundCommandHandler(
         // Los de su cartera, sean suyos o de otro Gestor CAE: los de fuera ni se leen, para que no ocupen el tope.
         var legibles = await LecturaInboundAutoridad.LegiblesAsync(contratosContext.ContratosAcceso, alcanceDatos, currentUser, cancellationToken);
         var limite = reloj.GetUtcNow().UtcDateTime;
-        var candidatos = veredictosContext.VeredictosInbound
+        var aplicables = veredictosContext.VeredictosInbound
             .Where(v => v.Estado == EstadoVeredictoInbound.EnVentana && v.EfectivoDesdeUtc < limite
-                && legibles.Any(c => c.Id == v.ContratoAccesoId))
+                && legibles.Any(c => c.Id == v.ContratoAccesoId));
+        if (request.SoloElPedido)
+            aplicables = aplicables.Where(v => v.Id == request.VeredictoId && v.Tipo == TipoVeredictoInbound.Validado
+                && v.RegistradoPorUsuarioId == usuarioId);
+        var candidatos = aplicables
             .OrderBy(v => v.RegistradoEnUtc).ThenBy(v => v.Id);
 
         // Con más candidatos que el tope, cada lectura de quien llama empieza el tope más allá que la anterior y da la vuelta:
@@ -534,6 +547,8 @@ public class MaterializarVeredictosInboundCommandHandler(
             // «no encontrado», el plazo según los relojes, la impersonación) deja el veredicto en ventana para la siguiente.
             if (EsDefinitivo(resultado.Error, deQuienLlama: veredicto.RegistradoPorUsuarioId == usuarioId))
                 await DescartarAsync(veredicto.Id, resultado.Error, cancellationToken);
+            else if (request.SoloElPedido)
+                logger.LogInformation("El veredicto Inbound {VeredictoId} sigue en ventana: {Motivo}.", veredicto.Id, resultado.Error.Codigo);
         }
 
         primerFallo?.Throw();

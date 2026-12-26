@@ -409,7 +409,8 @@ public sealed class ServicioValidacionInboundConBackend(
         if (!fila.SoloConclusionAptitud)
             _veredictos[resultado.Valor] = veredicto;
         return RespuestaValidacion<VeredictoRegistrado>.Correcta(
-            new VeredictoRegistrado(resultado.Valor, veredicto, Deshacible: !fila.SoloConclusionAptitud));
+            new VeredictoRegistrado(resultado.Valor, veredicto, Deshacible: !fila.SoloConclusionAptitud,
+                SeAplicaSolo: opciones.Value.AplicarEnServidor));
     }
 
     // Los dos bloqueos de D-12 se dicen con el texto de la pantalla (es y ca-ES); el resto, con el del Command.
