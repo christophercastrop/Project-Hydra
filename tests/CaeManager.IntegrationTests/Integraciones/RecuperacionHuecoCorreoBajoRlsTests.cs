@@ -216,6 +216,49 @@ public class RecuperacionHuecoCorreoBajoRlsTests : IAsyncLifetime
         leida.HuecoPendienteDesdeUtc.Should().NotBeNull("el aviso de posible correo no recuperado se queda");
     }
 
+    /// <summary>Completar los archivos de un correo añade el adjunto y retira el aviso, solo en el Tenant propietario del ciclo.</summary>
+    [Fact]
+    public async Task Los_archivos_que_faltaban_de_un_correo_se_completan_y_su_aviso_se_retira()
+    {
+        await SembrarMensajeAsync(_tenantPropio, _buzonPropio, "msg-propio", faltanArchivos: true);
+        await SembrarMensajeAsync(_tenantAjeno, _buzonAjeno, "msg-ajeno", faltanArchivos: true);
+
+        using var ambito = AmbitoTenantExplicito.Establecer(_tenantPropio);
+        Guid version;
+        await using (var runtime = CrearRuntime())
+        {
+            var conversaciones = new ConversacionRepository(runtime);
+            (await conversaciones.ObtenerConArchivosSinGuardarAsync("msg-ajeno")).Should().BeNull();
+            var correo = (await conversaciones.ObtenerConArchivosSinGuardarAsync("msg-propio"))!.Value;
+            version = correo.Conversacion.Version;
+            correo.Avisos.Should().HaveCount(2, "uno por archivo");
+            correo.Mensaje.AgregarAdjunto("informe.pdf", "application/pdf", 1, "clave-informe").RegistrarIngesta(DateTime.UtcNow);
+            conversaciones.RetirarAvisos(correo.Avisos.Take(1));
+            correo.Conversacion.RegistrarArchivosCompletados();
+            await runtime.SaveChangesAsync();
+        }
+
+        await using (var runtime = CrearRuntime())
+        {
+            var conversaciones = new ConversacionRepository(runtime);
+            var correo = (await conversaciones.ObtenerConArchivosSinGuardarAsync("msg-propio"))!.Value;
+            correo.Conversacion.Version.Should().NotBe(version);
+            correo.Avisos.Should().ContainSingle("falta el otro archivo");
+            correo.Mensaje.AgregarAdjunto("plano.pdf", "application/pdf", 1, "clave-plano").RegistrarIngesta(DateTime.UtcNow);
+            conversaciones.RetirarAvisos(correo.Avisos);
+            await runtime.SaveChangesAsync();
+        }
+
+        await using (var runtime = CrearRuntime())
+        {
+            (await new ConversacionRepository(runtime).ObtenerConArchivosSinGuardarAsync("msg-propio")).Should().BeNull("ya no le falta nada");
+            (await runtime.AdjuntosMensaje.Select(a => a.NombreArchivo).ToListAsync()).Should().BeEquivalentTo("informe.pdf", "plano.pdf");
+        }
+
+        (await _propietario.EventosConversacion.IgnoreQueryFilters().AsNoTracking().Select(e => e.TenantId).ToListAsync())
+            .Should().Equal(_tenantAjeno, _tenantAjeno);
+    }
+
     private async Task<Guid> SembrarBuzonConMarcaAsync(Guid tenantId, string email)
     {
         using var ambito = AmbitoTenantExplicito.Establecer(tenantId);
@@ -235,14 +278,16 @@ public class RecuperacionHuecoCorreoBajoRlsTests : IAsyncLifetime
         await _propietario.SaveChangesAsync();
     }
 
-    private async Task SembrarMensajeAsync(Guid tenantId, Guid conexionId, string mensajeExternoId)
+    private async Task SembrarMensajeAsync(Guid tenantId, Guid conexionId, string mensajeExternoId, bool faltanArchivos = false)
     {
         using var ambito = AmbitoTenantExplicito.Establecer(tenantId);
         var conversacion = new Conversacion("Duda sobre CAE");
         conversacion.AsociarConexion(conexionId, "hilo-" + mensajeExternoId);
-        conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "cliente@ejemplo.com", "<p>ya estaba</p>",
+        var mensaje = conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "cliente@ejemplo.com", "<p>ya estaba</p>",
             mensajeExternoId: mensajeExternoId);
         _propietario.Conversaciones.Add(conversacion);
+        if (faltanArchivos)
+            new ConversacionRepository(_propietario).AvisarDeArchivosSinGuardar(mensaje, 2);
         await _propietario.SaveChangesAsync();
     }
 

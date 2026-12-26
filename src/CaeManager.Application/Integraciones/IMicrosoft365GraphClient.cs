@@ -323,6 +323,15 @@ public static class CodigosErrorMicrosoft365
     /// </summary>
     public const string MensajeIncompleto = "Integraciones.Microsoft365.MensajeIncompleto";
 
+    /// <summary>
+    /// Graph respondió 400, 405 o 410 al descargar un adjunto: no tiene contenido descargable (un enlace a un archivo de la
+    /// nube) o ya no está. Repetirlo da lo mismo; cualquier otro fallo de descarga puede ser pasajero.
+    /// </summary>
+    public const string AdjuntoNoDescargable = "Integraciones.Microsoft365.AdjuntoNoDescargable";
+
+    /// <summary>El contenido de un adjunto pasa de <see cref="LimitesAdjuntosCorreo.TamanoMaximoDescargaBytes"/>.</summary>
+    public const string AdjuntoDemasiadoGrande = "Integraciones.Microsoft365.AdjuntoDemasiadoGrande";
+
     /// <summary>El buzón está fuera del alcance del token (403/404 en su Bandeja de entrada).</summary>
     public const string SinAccesoBuzon = "Integraciones.Microsoft365.SinAccesoBuzon";
 
