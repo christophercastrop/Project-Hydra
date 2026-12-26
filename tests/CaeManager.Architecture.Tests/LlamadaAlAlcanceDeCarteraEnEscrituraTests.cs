@@ -464,7 +464,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
             "simulado separados); no escribe ninguna fila con cartera",
             Guardas: [new(typeof(ResolucionPersonaTareaAsistente), nameof(ResolucionPersonaTareaAsistente.ResolverAsync))]),
         ["AsistenteIa.ActualizarPasoTareaAsistenteCommandHandler"] = new(
-            "cambia la TareaAsistente de la propia persona, cargada con ObtenerDePersonaAsync (nunca la de otra del " +
+            "cambia la TareaAsistente de la propia persona, cargada con ObtenerActualDePersonaAsync (nunca la de otra del " +
             "mismo Tenant); no escribe ninguna fila con cartera",
             Guardas: TareaDeLaPersona),
         ["AsistenteIa.AgregarTurnoTareaAsistenteCommandHandler"] = new(

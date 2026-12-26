@@ -50,7 +50,7 @@ public record EmpresaDetalleDto(
 /// que no la menciona); y <c>ClienteIds</c> NO se acota por cartera — un
 /// Cliente vivo pero fuera del alcance del usuario viaja en el DTO. No lo
 /// exige la edición: el comando solo cierra los que el formulario enseñó
-/// marcados, y uno que falte aquí ni se enseña ni se cierra.
+/// marcados, y uno que falte aquí ni se enseña marcado ni se cierra.
 /// </summary>
 public class ObtenerEmpresaPorIdQueryHandler(IEmpresasQueryContext dbContext, IAlcanceDatosService alcanceDatos, IPoliticaNotaInterna politicaNotaInterna)
     : IRequestHandler<ObtenerEmpresaPorIdQuery, EmpresaDetalleDto?>, IVisibilidadFichaDeAuditoria

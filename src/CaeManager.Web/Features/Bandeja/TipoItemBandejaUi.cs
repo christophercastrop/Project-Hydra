@@ -131,14 +131,13 @@ public static class TipoItemBandejaUi
     /// ObtenerLoteReclamacionQuery); el resto de tipos (RevisionIa,
     /// RequisitoPendiente, visitas, detecciones, PlataformaPendiente) no son
     /// "algo que se le pide a alguien por correo", son otra clase de trabajo.
-    /// Si la fecha la adelanta un Centro, el envío sigue mirando la propia del documento
-    /// (<see cref="VentanaReclamacion"/>): fuera de esa ventana no se ofrece lo que dejaría fuera.
+    /// Si un Centro adelanta la fecha, la ventana se aplica a su plazo.
     /// </summary>
     public static bool EsReclamable(ItemBandejaDto item) =>
         item.Tipo is TipoItemBandeja.Faltante or TipoItemBandeja.Vencido or TipoItemBandeja.Urgente
         && item.TrabajadorId is not null
         && item.TipoDocumentoId is not null
-        && (item.Adelanto is null || VentanaReclamacion.EsReclamable(item.Adelanto.FechaDelDocumento, DiaDeNegocio.Hoy()));
+        && (item.Adelanto is null || VentanaReclamacion.EsReclamable(item.Adelanto.Fecha, DiaDeNegocio.Hoy()));
 
     /// <summary>
     /// «Bloquea acceso» solo cuando de verdad bloquea.

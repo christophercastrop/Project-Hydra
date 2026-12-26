@@ -1,6 +1,8 @@
 using CaeManager.Application.AsistenteIa.Tareas;
 using CaeManager.Application.AsistenteIa.Tareas.Commands;
+using CaeManager.Application.AsistenteIa.Tareas.Queries;
 using CaeManager.Application.Common;
+using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.AsistenteIa;
 using CaeManager.Domain.Common;
 using FluentAssertions;
@@ -109,6 +111,73 @@ public class TareasAsistenteCommandsTests
     }
 
     [Fact]
+    public async Task Descartar_tras_un_conflicto_relee_la_tarea_aunque_el_contexto_rastree_la_version_intermedia()
+    {
+        var intermedia = TareaPropiaConPlanListo();
+        var handler = new DescartarTareaAsistenteCommandHandler(Modificacion(ActorAuditoria.Normal(_persona), _tenantPropio));
+        var rechazo = await handler.Handle(new(intermedia.Id, VersionVista: Guid.NewGuid()), CancellationToken.None);
+        rechazo.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        _unidad.Guardados.Should().Be(0);
+
+        // Otra pestaña sustituye el plan. La lista lee la versión nueva, pero el contexto conserva la anterior.
+        var actual = new TareaAsistente(_persona, null, _tenantPropio, Domain.Auditoria.TipoViaAccesoAuditoria.Normal, null, DateTime.UtcNow);
+        typeof(TareaAsistente).GetProperty(nameof(TareaAsistente.Id))!.SetValue(actual, intermedia.Id);
+        actual.GuardarPlan([new("alta_cliente_empresarial", "{}", null, [], [])], true, DateTime.UtcNow);
+        _repositorio.Tareas[0] = actual;
+        var lista = new ListarTareasAsistenteQueryHandler(_repositorio, new ActorFijo(ActorAuditoria.Normal(_persona)),
+            new CurrentUserServiceFalso(_persona, tenantOrigenId: _tenantPropio), new TenantFijo(_tenantPropio));
+        var vista = (await lista.Handle(new(), CancellationToken.None)).Valor.Single();
+        vista.Version.Should().NotBe(intermedia.Version);
+        (await _repositorio.ObtenerDePersonaAsync(vista.Id, _persona, CancellationToken.None)).Should().BeSameAs(intermedia);
+
+        var descarte = await handler.Handle(new(vista.Id, VersionVista: vista.Version), CancellationToken.None);
+
+        descarte.EsExitoso.Should().BeTrue();
+        _unidad.Guardados.Should().Be(1);
+        actual.Estado.Should().Be(EstadoTareaAsistente.Descartada);
+        actual.Pasos.Single().Estado.Should().Be(EstadoPasoTareaAsistente.Descartado);
+    }
+
+    [Fact]
+    public async Task Descartar_un_plan_parcial_exige_la_version_vista_tras_refrescar()
+    {
+        var tarea = TareaPropiaConPlanListo();
+        var ahora = DateTime.UtcNow;
+        tarea.GuardarPlan([
+            new("alta_centro", "{}", null, [], []),
+            new("alta_cliente_empresarial", "{}", null, [], []),
+        ], true, ahora);
+        var lista = new ListarTareasAsistenteQueryHandler(_repositorio, new ActorFijo(ActorAuditoria.Normal(_persona)),
+            new CurrentUserServiceFalso(_persona, tenantOrigenId: _tenantPropio), new TenantFijo(_tenantPropio));
+        var anterior = (await lista.Handle(new(), CancellationToken.None)).Valor.Single();
+        anterior.Version.Should().Be(tarea.Version);
+
+        tarea.ConfirmarPlan(_persona, null, ahora);
+        tarea.RegistrarPasoEjecutado(tarea.Pasos[0].Id, Guid.NewGuid(), ahora);
+        tarea.RegistrarPasoFallido(tarea.Pasos[1].Id, "Pendiente de reintento", ahora);
+        // En memoria no interviene el interceptor que renueva la versión al guardar.
+        typeof(TareaAsistente).GetProperty(nameof(TareaAsistente.Version))!.SetValue(tarea, Guid.NewGuid());
+        var handler = new DescartarTareaAsistenteCommandHandler(Modificacion(ActorAuditoria.Normal(_persona), _tenantPropio));
+
+        var obsoleto = await handler.Handle(new(anterior.Id, VersionVista: anterior.Version), CancellationToken.None);
+
+        obsoleto.EsFallido.Should().BeTrue();
+        obsoleto.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        _unidad.Guardados.Should().Be(0);
+        tarea.Estado.Should().Be(EstadoTareaAsistente.Confirmada);
+        tarea.Pasos.Select(p => p.Estado).Should().Equal(EstadoPasoTareaAsistente.Ejecutado, EstadoPasoTareaAsistente.Fallido);
+
+        var actual = (await lista.Handle(new(), CancellationToken.None)).Valor.Single();
+        actual.Version.Should().Be(tarea.Version);
+        var vigente = await handler.Handle(new(actual.Id, VersionVista: actual.Version), CancellationToken.None);
+
+        vigente.EsExitoso.Should().BeTrue();
+        _unidad.Guardados.Should().Be(1);
+        tarea.Estado.Should().Be(EstadoTareaAsistente.Descartada);
+        tarea.Pasos[0].Estado.Should().Be(EstadoPasoTareaAsistente.Ejecutado);
+    }
+
+    [Fact]
     public async Task Confirmar_con_una_version_vista_antigua_no_confirma_un_plan_que_la_persona_no_vio()
     {
         var tarea = TareaPropiaConPlanListo();
@@ -189,14 +258,27 @@ public class TareasAsistenteCommandsTests
     private ModificacionTareaAsistente Modificacion(ActorAuditoria actor, Guid tenant) =>
         new(_repositorio, new ActorFijo(actor), new CurrentUserServiceFalso(actor.ActorRealUsuarioId, tenantOrigenId: tenant), new TenantFijo(tenant), _unidad);
 
-    private sealed class RepositorioEnMemoria : ITareaAsistenteRepository
+    private sealed class RepositorioEnMemoria : ITareaAsistenteRepository, ITareasAsistenteQueryContext
     {
         public List<TareaAsistente> Tareas { get; } = [];
+        public IQueryable<TareaAsistente> TareasAsistente => new TestAsyncQueryable<TareaAsistente>(Tareas.AsQueryable());
+        public IQueryable<TurnoTareaAsistente> TurnosTareaAsistente => Tareas.SelectMany(t => t.Turnos).AsQueryable();
+        public IQueryable<PasoTareaAsistente> PasosTareaAsistente => Tareas.SelectMany(t => t.Pasos).AsQueryable();
 
         public void Agregar(TareaAsistente tarea) => Tareas.Add(tarea);
 
+        private TareaAsistente? _rastreada;
+
         public Task<TareaAsistente?> ObtenerDePersonaAsync(Guid tareaId, Guid actorRealUsuarioId, CancellationToken cancellationToken) =>
-            Task.FromResult(Tareas.FirstOrDefault(t => t.Id == tareaId && t.ActorRealUsuarioId == actorRealUsuarioId));
+            _rastreada?.Id == tareaId && _rastreada.ActorRealUsuarioId == actorRealUsuarioId
+                ? Task.FromResult<TareaAsistente?>(_rastreada)
+                : ObtenerActualDePersonaAsync(tareaId, actorRealUsuarioId, cancellationToken);
+
+        public Task<TareaAsistente?> ObtenerActualDePersonaAsync(Guid tareaId, Guid actorRealUsuarioId, CancellationToken cancellationToken)
+        {
+            _rastreada = Tareas.FirstOrDefault(t => t.Id == tareaId && t.ActorRealUsuarioId == actorRealUsuarioId);
+            return Task.FromResult(_rastreada);
+        }
     }
 
     private sealed class UnidadDeTrabajoContada : IUnitOfWork

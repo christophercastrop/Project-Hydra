@@ -475,7 +475,7 @@
 <RedactarMensajeDrawer Visible="_composerPaqueteVisible" VisibleChanged="v => _composerPaqueteVisible = v"
                        DestinatariosIniciales="@_solicitudCorreo?.Destinatarios" AsuntoInicial="@_solicitudCorreo?.Asunto"
                        CuerpoInicial="@_solicitudCorreo?.Cuerpo" Adjunto="_adjuntoPaquete"
-                       NotaAdjunto="@Visitas.AvisoFueraDelPaquete(_solicitudCorreo, Textos)"
+                       NotaAdjunto="@Visitas.AvisoFueraDelPaquete(_fueraDelAdjunto, Textos)"
                        EnviarCon="EnviarPaqueteDeLaVisitaAsync" OnEnviado="CargarAsync" />
 
 </LimiteDeErrores>
