@@ -1,6 +1,8 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Comunicaciones;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using FluentAssertions;
 using Xunit;
@@ -37,6 +39,56 @@ public class VincularConversacionCommandHandlerTests
         eventoRepositorio.Eventos.Should().ContainSingle(e =>
             e.ConversacionId == destino.Id && e.Tipo == TipoEventoConversacion.ConversacionVinculada && e.ReferenciaId == origen.Id);
         unitOfWork.VecesGuardado.Should().Be(2, "primero se bloquea el origen y después se guarda la vinculación");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Sin_asignacion_de_cartera_no_se_cierra_el_origen_ni_se_trasladan_mensajes(bool pierdeCarteraAlEntrar)
+    {
+        var clienteEmpresarial = Guid.NewGuid();
+        var origen = Conversacion.CrearWhatsApp("+34600111222", Guid.NewGuid(), clienteEmpresarial, Guid.NewGuid());
+        var mensaje = origen.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.WhatsApp, "+34600111222", "Consulta");
+        var destino = new Conversacion("Consulta por correo", clienteEmpresarial);
+        var conversaciones = new ConversacionRepositorioFalso();
+        conversaciones.Agregar(origen);
+        conversaciones.Agregar(destino);
+        var estado = origen.Estado;
+        var versionOrigen = origen.Version;
+        var versionDestino = destino.Version;
+        var eventos = new EventoConversacionRepositorioFalso();
+        var unidad = new UnitOfWorkFalso();
+        List<Guid> visibles = pierdeCarteraAlEntrar ? [clienteEmpresarial] : [];
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: visibles);
+        var transaccion = new TransaccionConRetiradaDeCartera(visibles);
+        var handler = new VincularConversacionCommandHandler(conversaciones, eventos, cartera, transaccion, unidad);
+
+        var resultado = await handler.Handle(new(origen.Id, destino.Id), default);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Conversacion.NoEncontrada");
+        transaccion.Iniciada.Should().Be(pierdeCarteraAlEntrar);
+        origen.Estado.Should().Be(estado);
+        origen.Version.Should().Be(versionOrigen);
+        origen.Mensajes.Should().ContainSingle().Which.Should().BeSameAs(mensaje);
+        mensaje.ConversacionId.Should().Be(origen.Id);
+        destino.Mensajes.Should().BeEmpty();
+        destino.Version.Should().Be(versionDestino);
+        conversaciones.ConVersionExigida.Should().BeEmpty();
+        eventos.Eventos.Should().BeEmpty();
+        unidad.VecesGuardado.Should().Be(0);
+    }
+
+    private sealed class TransaccionConRetiradaDeCartera(List<Guid> visibles) : ITransaccionDeComando
+    {
+        public bool Iniciada { get; private set; }
+
+        public Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            Iniciada = true;
+            visibles.Clear();
+            return operacion(cancellationToken);
+        }
     }
 
     [Fact]
