@@ -326,6 +326,7 @@
             return;
         }
 
+        Guid contactoId;
         _guardando = true;
 
         try
@@ -345,14 +346,37 @@
                 return;
             }
 
-            Toasts.Mostrar(Contacto is null ? "Contacto añadido." : "Contacto actualizado.", TonoToast.Exito);
-            _guardando = false;
-            await VisibleChanged.InvokeAsync(false);
-            await OnGuardado.InvokeAsync(resultado.Valor);
+            contactoId = resultado.Valor;
+        }
+        catch (FluentValidation.ValidationException ex)
+        {
+            var avisos = new List<string>();
+            foreach (var error in ex.Errors)
+            {
+                switch (error.PropertyName)
+                {
+                    case nameof(GuardarContactoAgendaCommand.Nombre):
+                        _errorNombre ??= error.ErrorMessage;
+                        break;
+                    case nameof(GuardarContactoAgendaCommand.Email):
+                        _errorEmail ??= error.ErrorMessage;
+                        break;
+                    default:
+                        avisos.Add(error.ErrorMessage);
+                        break;
+                }
+            }
+            if (avisos.Count > 0) _errorGuardar = string.Join(" ", avisos);
+            if (_errorNombre is not null || _errorEmail is not null) _paso = PasoDatos;
+            return;
         }
         finally
         {
             _guardando = false;
         }
+
+        Toasts.Mostrar(Contacto is null ? "Contacto añadido." : "Contacto actualizado.", TonoToast.Exito);
+        await VisibleChanged.InvokeAsync(false);
+        await OnGuardado.InvokeAsync(contactoId);
     }
 }

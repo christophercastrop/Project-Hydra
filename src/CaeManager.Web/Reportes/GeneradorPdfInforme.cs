@@ -16,5 +16,6 @@ public static class GeneradorPdfInforme
 {
     public static byte[] Generar(
         string titulo, string subtitulo, string[] cabeceras, double[] anchoColumnas, IReadOnlyList<string[]> filas) =>
-        PdfDeListado.Generar(titulo, subtitulo, cabeceras, anchoColumnas, filas);
+        PdfDeListado.Generar(titulo, subtitulo, cabeceras, anchoColumnas, filas,
+            lineasPie: null, ajustarPrimeraColumnaYPie: false, ajustarTabla: true);
 }
