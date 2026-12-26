@@ -613,6 +613,9 @@ public class PlanEditableAsistenteTests
 
         public Task<TareaAsistente?> ObtenerDePersonaAsync(Guid tareaId, Guid actorRealUsuarioId, CancellationToken cancellationToken) =>
             Task.FromResult(Tareas.FirstOrDefault(t => t.Id == tareaId && t.ActorRealUsuarioId == actorRealUsuarioId));
+
+        public Task<TareaAsistente?> ObtenerActualDePersonaAsync(Guid tareaId, Guid actorRealUsuarioId, CancellationToken cancellationToken) =>
+            ObtenerDePersonaAsync(tareaId, actorRealUsuarioId, cancellationToken);
     }
 
     private sealed class UnidadDeTrabajoContada : IUnitOfWork
