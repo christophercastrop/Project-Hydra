@@ -44,7 +44,7 @@ public sealed class VentanaSaludOperativa(IAlertaOperativa alertaOperativa)
     private int _errores;
     private int _lentos;
 
-    /// <param name="fallo">El request terminó en excepción o en un Result fallido.</param>
+    /// <param name="fallo">El request terminó en excepción o en un Result fallido, salvo una <see cref="LecturaCambianteException"/>.</param>
     /// <param name="lento">
     /// El request superó el umbral de lentitud que <see cref="LoggingBehavior{TRequest,TResponse}"/>
     /// ya usa para decidir si registrarlo como aviso — mismo umbral, no uno nuevo.

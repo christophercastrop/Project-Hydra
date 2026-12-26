@@ -279,6 +279,9 @@
   <data name="EstadoGuardado" xml:space="preserve">
     <value>Guardado</value>
   </data>
+  <data name="AvisoAsignacionSinConfirmar" xml:space="preserve">
+    <value>Los documentos de este Trabajador se guardan en tu organización. Mientras el Cliente no confirme su asignación, no puede leer los originales a través de este contrato. Lo que ya validó se conserva como prueba.</value>
+  </data>
   <data name="AvisoSinEntrega" xml:space="preserve">
     <value>Los documentos que subes para este contrato se guardan en tu organización. Ahora mismo no se entregan ni se validan.</value>
   </data>

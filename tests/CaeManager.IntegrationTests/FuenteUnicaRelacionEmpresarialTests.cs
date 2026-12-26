@@ -14,6 +14,7 @@ using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.RelacionesEmpresariales;
 using CaeManager.Domain.Subcontratas;
+using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
@@ -850,6 +851,80 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
         relaciones[incorporado.Id].Should().BeNull("la ampliación de cartera no marca el Cliente empresarial B en el formulario ya abierto");
     }
 
+    /// <summary>
+    /// Dos personas vinculan el mismo Cliente empresarial a la vez: la segunda llega al índice único con su comprobación ya hecha.
+    /// Queda una sola Relación Empresarial vigente, la primera, y se guarda lo demás que traía la segunda.
+    /// </summary>
+    [Fact]
+    public async Task Dos_altas_simultaneas_del_mismo_par_dejan_una_sola_vigente()
+    {
+        var (empresaId, clienteUno, clienteDos) = await SembrarEmpresaYDosClientesAsync();
+        await using var primera = CrearContexto(conAuditoria: true);
+        await using var segunda = CrearContexto(conAuditoria: true);
+        var repositorioPrimera = new RelacionEmpresarialRepository(primera);
+        var repositorioSegunda = new RelacionEmpresarialRepository(segunda);
+        var ahora = DateTime.UtcNow;
+
+        (await repositorioPrimera.AgregarSiNoVigenteAsync(empresaId, clienteUno, ahora)).Should().BeTrue();
+        (await repositorioSegunda.AgregarSiNoVigenteAsync(empresaId, clienteUno, ahora)).Should().BeTrue();
+        (await repositorioSegunda.AgregarSiNoVigenteAsync(empresaId, clienteDos, ahora)).Should().BeTrue();
+        var descartadaId = segunda.RelacionesEmpresariales.Local.Single(r => r.ClienteId == clienteUno).Id;
+        await primera.SaveChangesAsync();
+        await using (var transaccion = await segunda.Database.BeginTransactionAsync())
+        {
+            await segunda.SaveChangesAsync();
+            await transaccion.CommitAsync();
+        }
+
+        await using var verificacion = CrearContexto();
+        var relaciones = await verificacion.RelacionesEmpresariales.Where(r => r.ProveedoraId == empresaId).ToListAsync();
+        relaciones.Should().HaveCount(2).And.OnlyContain(r => r.VigenciaHasta == null);
+        relaciones.Single(r => r.ClienteId == clienteUno).Id
+            .Should().Be(primera.RelacionesEmpresariales.Local.Single().Id, "se conserva la que se guardó primero");
+        var guardadaId = relaciones.Should().ContainSingle(r => r.ClienteId == clienteDos).Which.Id;
+        var auditadas = await verificacion.RegistrosAuditoria
+            .Where(a => a.EntidadId == descartadaId || a.EntidadId == guardadaId)
+            .Select(a => a.EntidadId)
+            .ToListAsync();
+        auditadas.Should().Equal([guardadaId], "la descartada no deja rastro y la otra se audita una sola vez");
+    }
+
+    /// <summary>Dos cierres de la misma Relación Empresarial: el segundo se rechaza como edición simultánea y no cambia la fecha.</summary>
+    [Fact]
+    public async Task El_segundo_cierre_simultaneo_no_cambia_la_fecha_del_primero()
+    {
+        var (empresaId, clienteUno, _) = await SembrarEmpresaYDosClientesAsync();
+        await using (var alta = CrearContexto())
+        {
+            alta.RelacionesEmpresariales.Add(RelacionEmpresarial.Crear(empresaId, clienteUno, DateTime.UtcNow.AddDays(-10)));
+            await alta.SaveChangesAsync();
+        }
+
+        await using var primera = CrearContexto();
+        await using var segunda = CrearContexto();
+        await new RelacionEmpresarialRepository(primera).CerrarVigenteAsync(empresaId, clienteUno, DateTime.UtcNow.AddDays(-2));
+        await new RelacionEmpresarialRepository(segunda).CerrarVigenteAsync(empresaId, clienteUno, DateTime.UtcNow);
+        await primera.SaveChangesAsync();
+
+        var guardar = () => segunda.SaveChangesAsync();
+        await guardar.Should().ThrowAsync<DbUpdateConcurrencyException>();
+
+        await using var verificacion = CrearContexto();
+        (await verificacion.RelacionesEmpresariales.SingleAsync(r => r.ProveedoraId == empresaId)).VigenciaHasta
+            .Should().BeCloseTo(DateTime.UtcNow.AddDays(-2), TimeSpan.FromMinutes(5));
+    }
+
+    private async Task<(Guid EmpresaId, Guid ClienteUno, Guid ClienteDos)> SembrarEmpresaYDosClientesAsync()
+    {
+        await using var contexto = CrearContexto();
+        var uno = Empresa.CrearComoCliente("Cliente Simultaneo Uno S.A.", "B10380194", false, null, null);
+        var dos = Empresa.CrearComoCliente("Cliente Simultaneo Dos S.A.", "B10380202", false, null, null);
+        var empresa = new Empresa("Empresa Simultanea S.L.", "B10380210");
+        contexto.Empresas.AddRange(uno, dos, empresa);
+        await contexto.SaveChangesAsync();
+        return (empresa.Id, uno.Id, dos.Id);
+    }
+
     private async Task<ResultadoImportacionCombinadaDto> EjecutarImportacionAsync(PlanImportacionCombinadaDto plan)
     {
         await using var contexto = CrearContexto();
@@ -871,14 +946,15 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
             new TenantActualAmbiental { TenantId = _tenant },
             new SesionPrivilegiadaAusente());
 
-    private CaeManagerDbContext CrearContexto()
+    private CaeManagerDbContext CrearContexto(bool conAuditoria = false)
     {
         var tenantActual = new TenantActualAmbiental { TenantId = _tenant };
-        var options = new DbContextOptionsBuilder<CaeManagerDbContext>()
-            .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
-            .AddInterceptors(new TenantSelladoInterceptor(tenantActual))
-            .Options;
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+        if (conAuditoria)
+            opciones.AddInterceptors(new AuditoriaInterceptor(new ActorAuditoriaFalso(ActorAuditoria.Normal(Guid.NewGuid()))));
+        opciones.AddInterceptors(new TenantSelladoInterceptor(tenantActual));
 
-        return new CaeManagerDbContext(options, new EphemeralDataProtectionProvider(), tenantActual);
+        return new CaeManagerDbContext(opciones.Options, new EphemeralDataProtectionProvider(), tenantActual);
     }
 }

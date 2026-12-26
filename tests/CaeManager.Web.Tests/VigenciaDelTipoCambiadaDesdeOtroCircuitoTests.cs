@@ -8,6 +8,7 @@ using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.Documentos.Commands.RenovarDocumento;
 using CaeManager.Application.Gestiones;
 using CaeManager.Application.Plantillas.Commands.GenerarDocumentoIndividual;
+using CaeManager.Application.Trabajadores.Deteccion;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
@@ -99,7 +100,7 @@ public class VigenciaDelTipoCambiadaDesdeOtroCircuitoTests : IAsyncLifetime
                     ("ObtenerPorDocumentoIdAsync", Task.FromResult<IReadOnlyList<AcreditacionDocumentoPlataforma>>([]))),
                 Doble.De<IAltaAcreditacionesPlataformaService>(), Doble.De<ISerializacionAltasAcreditacionEmpresa>(),
                 Doble.De<IPublisher>(), circuito, Doble.De<IVerificadorArchivoAlmacenado>(),
-                Doble.De<INacimientoGestionAutomaticaService>(), Actor())
+                Doble.De<INacimientoGestionAutomaticaService>(), Actor(), Doble.De<IRelevoDeteccionTrabajadoresService>())
             .Handle(new RenovarDocumentoCommand(documento, emision, null, archivo, null, version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();

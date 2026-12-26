@@ -8,6 +8,9 @@ public class DocumentoRepository(CaeManagerDbContext dbContext) : IDocumentoRepo
     public Task<Documento?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         dbContext.Documentos.FirstOrDefaultAsync(d => d.Id == id, cancellationToken);
 
+    public Task<Documento?> ObtenerPorIdActualizadoAsync(Guid id, CancellationToken cancellationToken = default) =>
+        dbContext.ObtenerActualAsync(dbContext.Documentos.Where(d => d.Id == id), cancellationToken);
+
     // Al retirar el filtro combinado (Tenant y eliminados) se repone a mano el Tenant propietario. RLS sigue aplicándose.
     public async Task<bool> PodriaExistirAsync(Guid id, CancellationToken cancellationToken = default) =>
         dbContext.TenantPropietarioId is not { } tenantId

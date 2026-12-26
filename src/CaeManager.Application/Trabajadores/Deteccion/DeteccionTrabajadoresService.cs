@@ -84,18 +84,7 @@ public class DeteccionTrabajadoresService(
 
         var empresaId = documento.EmpresaId.Value;
 
-        // F4.2c — la arista sustituye a la tabla puente. El JOIN discriminador
-        // (EsCritico != null) hace explícito que aquí solo cuentan Clientes
-        // reales: RelacionEmpresarial.ClienteId contiene una Empresa propia en
-        // la shape Subcontrata→Empresa, y la configuración de lectura IA por
-        // cliente no aplica a esas.
-        var clientesVinculados = await (
-            from r in empresasContext.RelacionesEmpresariales
-            where r.ProveedoraId == empresaId && r.VigenciaHasta == null
-            join c in empresasContext.Empresas.Where(e => e.EsCritico != null)
-                on r.ClienteId equals c.Id
-            select r.ClienteId)
-            .ToListAsync(cancellationToken);
+        var clientesVinculados = await empresasContext.ClientesVinculadosAsync(empresaId, cancellationToken);
 
         if (clientesVinculados.Count > 0 && await TodosLosClientesLoTienenDesactivadoAsync(clientesVinculados, tipoDocumento.Id, cancellationToken))
             return "Todos los Clientes empresariales vinculados tienen desactivada la lectura con IA de este Tipo de Documento.";
@@ -254,11 +243,7 @@ public class DeteccionTrabajadoresService(
     {
         var empresa = await empresasContext.Empresas.FirstOrDefaultAsync(e => e.Id == empresaId, cancellationToken);
 
-        var gestoresANotificar = await empresasContext.Empresas
-            .Where(c => clientesVinculados.Contains(c.Id) && c.EjecutivoUsuarioId != null)
-            .Select(c => c.EjecutivoUsuarioId!.Value)
-            .Distinct()
-            .ToListAsync(cancellationToken);
+        var gestoresANotificar = await empresasContext.GestoresDeReferenciaAsync(clientesVinculados, cancellationToken);
 
         var partes = new List<string>();
         if (nuevos > 0) partes.Add($"{nuevos} nuevo(s)");

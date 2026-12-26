@@ -105,7 +105,7 @@ public class ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler(
 
         var tiposCandidatos = await tiposDocumentoContext.TiposDocumento
             .Where(t => t.AmbitoAplicacion == AmbitoAplicacion.Trabajador)
-            .Select(t => new { t.Id, t.Nombre, CuentaParaCumplimiento = t.Requerido == RequisitoDocumental.Si, t.TiposContratacionDeSerie })
+            .Select(t => new { t.Id, t.Nombre, t.Archivado, CuentaParaCumplimiento = t.Requerido == RequisitoDocumental.Si, t.TiposContratacionDeSerie })
             .ToListAsync(cancellationToken);
         var tipoIdsCandidatos = tiposCandidatos.Select(t => t.Id).ToHashSet();
 
@@ -210,7 +210,10 @@ public class ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler(
                 items.Add(new DocumentoRequeridoDto(
                     documento.Id, tipo.Id, tipo.Nombre, estadoEnCentro, documento.FechaVencimiento, EnToleranciaHasta: enToleranciaHasta,
                     AcreditacionesEnElCentro: situacion.AcreditacionesEn(asignacion.CentroId, documento.Id),
-                    UltimaReclamacion: situacion.UltimaReclamacionDe(documento.Id)));
+                    UltimaReclamacion: situacion.UltimaReclamacionDe(documento.Id),
+                    AdelantoReclamable: PlazoReclamacion.AdelantoEnCentro(
+                        documento.EstadoVigencia, documento.FechaVencimiento, documento.FechaEmision,
+                        documento.EsRenuncia, tipo.Archivado, condiciones, hoy)));
             }
 
             var ordenados = items.OrderBy(i => SeveridadEstadoDocumento.Rango(i.Estado)).ThenBy(i => i.TipoDocumentoNombre).ToList();
