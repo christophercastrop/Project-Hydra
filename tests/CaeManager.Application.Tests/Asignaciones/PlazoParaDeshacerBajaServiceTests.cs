@@ -1,6 +1,7 @@
 using CaeManager.Application.Asignaciones;
 using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
+using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Tests.Trabajadores;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Auditoria;
