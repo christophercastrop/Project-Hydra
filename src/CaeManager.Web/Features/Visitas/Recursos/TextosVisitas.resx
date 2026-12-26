@@ -651,6 +651,9 @@
   <data name="Visita360FilaVencio" xml:space="preserve">
     <value>Venció el {0:dd/MM/yyyy}</value>
   </data>
+  <data name="DocumentoNoLlegaAlFinal" xml:space="preserve">
+    <value>Plazo de este centro: {0:dd/MM/yyyy}, antes de que acabe la visita</value>
+  </data>
   <data name="Visita360FilaVence" xml:space="preserve">
     <value>Vence el {0:dd/MM/yyyy}</value>
   </data>

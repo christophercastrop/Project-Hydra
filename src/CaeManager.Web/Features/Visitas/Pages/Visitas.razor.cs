@@ -1066,21 +1066,24 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
     /// Todos los vinculados a la Visita, como el total de la fila. Un Trabajador eliminado no se puede comprobar: cuenta en el
     /// total y como pendiente.
     /// </summary>
-    private static int TotalTrabajadores(DocumentacionVisitaDto documentacion) =>
+    internal static int TotalTrabajadores(DocumentacionVisitaDto documentacion) =>
         documentacion.Trabajadores.Count + documentacion.TrabajadoresNoEncontrados;
 
-    private string? AvisoEliminados(DocumentacionVisitaDto documentacion) => documentacion.TrabajadoresNoEncontrados switch
-    {
-        0 => null,
-        1 => Textos["TrabajadorEliminadoUno"].Value,
-        var eliminados => Textos["TrabajadoresEliminadosVarios", eliminados].Value,
-    };
+    private string? AvisoEliminados(DocumentacionVisitaDto documentacion) => AvisoEliminados(documentacion, Textos);
+
+    internal static string? AvisoEliminados(
+        DocumentacionVisitaDto documentacion, Microsoft.Extensions.Localization.IStringLocalizer<Recursos.TextosVisitas> textos) => documentacion.TrabajadoresNoEncontrados switch
+        {
+            0 => null,
+            1 => textos["TrabajadorEliminadoUno"].Value,
+            var eliminados => textos["TrabajadoresEliminadosVarios", eliminados].Value,
+        };
 
     /// <summary>
     /// «Comprobación previa» del mockup, derivada solo de lo que ya trae
     /// <see cref="ObtenerDocumentacionVisitaQuery"/>: un trabajador tiene algo
-    /// pendiente cuando su sección no está en regla
-    /// (<see cref="DocumentacionExigidaEnVisita.EnRegla"/>, la misma regla que la
+    /// pendiente cuando no está listo hasta el último día de la Visita
+    /// (<see cref="DocumentacionExigidaEnVisita.EstaListo"/>, la misma regla que la
     /// fila del listado). No dice
     /// «no puede entrar»: la pantalla no sabe qué decide el control de acceso
     /// del centro, solo el estado de los documentos.
@@ -1091,7 +1094,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
         if (total == 0)
             return null;
 
-        var pendientes = total - documentacion.Trabajadores.Count(t => DocumentacionExigidaEnVisita.EnRegla(t.Documentacion));
+        var pendientes = total - documentacion.Trabajadores.Count(t => DocumentacionExigidaEnVisita.EstaListo(t.Documentacion));
 
         if (pendientes == 0)
             return total == 1
@@ -1104,12 +1107,14 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
     }
 
     /// <summary>
-    /// Primero quien no está en regla, del peor estado al mejor; dentro del
+    /// Primero quien no está listo, del peor estado al mejor; dentro del
     /// mismo estado se respeta el orden por apellidos que trae la query
     /// (OrderBy es estable). La query ordena por nombre; el mockup pide esto.
     /// </summary>
     private static IEnumerable<TrabajadorDocumentacionDto> TrabajadoresPorSeveridad(DocumentacionVisitaDto documentacion) =>
-        documentacion.Trabajadores.OrderBy(t => SeveridadEstadoDocumento.Rango(t.Documentacion.PeorEstado));
+        documentacion.Trabajadores
+            .OrderBy(t => DocumentacionExigidaEnVisita.EstaListo(t.Documentacion))
+            .ThenBy(t => SeveridadEstadoDocumento.Rango(t.Documentacion.PeorEstado));
 
     /// <summary>
     /// Cambia la marca desde el pie del detalle. Mismo comando que el

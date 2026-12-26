@@ -450,7 +450,7 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
         ["src/CaeManager.Infrastructure/Retencion/RetencionHostedService.cs"] =
             new(Categoria.JobDeFondoSobreEnumeracionPropia, "3 llamadas — tenantId del bucle que recorre todos los tenants activos desde el propio servicio (HO-084-01, REC-084)"),
         ["src/CaeManager.Infrastructure/VigilanciaNormativa/VigilanciaNormativaBoeHostedService.cs"] =
-            new(Categoria.JobDeFondoSobreEnumeracionPropia, "tenantId del bucle que recorre todos los tenants desde el propio servicio"),
+            new(Categoria.JobDeFondoSobreEnumeracionPropia, "2 llamadas — tenantId del bucle que recorre todos los tenants desde el propio servicio, y el Tenant de plataforma leído del catálogo para guardar los avisos globales con su auditoría"),
         ["src/CaeManager.Infrastructure/Visitas/VigilanciaVisitasUrgentesHostedService.cs"] =
             new(Categoria.JobDeFondoSobreEnumeracionPropia, "tenantId del bucle que recorre todos los tenants desde el propio servicio"),
 
@@ -676,6 +676,8 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             ["src/CaeManager.Infrastructure/Integraciones/IngestaWebhookHostedService.cs"] = 4,
             ["src/CaeManager.Infrastructure/Integraciones/IngestaWebhookWhatsAppHostedService.cs"] = 4,
             ["src/CaeManager.Infrastructure/Retencion/RetencionHostedService.cs"] = 3,
+            // El Tenant de plataforma al guardar los avisos globales, y el Tenant del bucle al publicar el resultado del ciclo.
+            ["src/CaeManager.Infrastructure/VigilanciaNormativa/VigilanciaNormativaBoeHostedService.cs"] = 2,
             // Las tres con el Tenant del bucle: completar la identidad de los buzones antiguos y renovar sus suscripciones
             // (Tenants activos), y el barrido de la guarda transitoria (Tenants no activos).
             ["src/CaeManager.Infrastructure/Integraciones/RenovacionSuscripcionWebhookHostedService.cs"] = 3,

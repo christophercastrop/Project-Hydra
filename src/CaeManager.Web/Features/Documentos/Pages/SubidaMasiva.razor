@@ -114,6 +114,7 @@
                                     </div>
                                     @if (item.Estado == EstadoItem.PendienteConfirmar && item.Propuesta.EstaVacia) { <span class="item-subida-masiva-propuesta">@Textos["PropuestaSinDatos"]</span> }
                                     @if (item.Estado == EstadoItem.PendienteConfirmar && !item.Propuesta.EstaVacia) { <span class="item-subida-masiva-propuesta">@ResumenPropuesta(item)</span> }
+                                    @if (item.Estado == EstadoItem.PendienteConfirmar && item.AvisoFirma is not null) { <span class="item-subida-masiva-propuesta">@item.AvisoFirma</span> }
                                     @if (item.Estado == EstadoItem.Subiendo)
                                     {
                                         <div class="barra-archivo-subida" role="progressbar" aria-label="@Textos["BarraSubida", item.NombreArchivo]" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@PorcentajeSubida(item)">

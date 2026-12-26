@@ -37,9 +37,10 @@ public record ObtenerTrabajadoresDocumentacionPorSubcontrataQuery(Guid Subcontra
     : IRequest<IReadOnlyList<TrabajadorDocumentacionSubcontrataDto>>;
 
 /// <param name="Documentos">
-/// Lo que se enseña al expandir al Trabajador: no lista «Sin caducidad» y, si hay un documento vencido y su
-/// renovación del mismo tipo, enseña los dos. NO sirve para contar el cumplimiento: para eso está
-/// <paramref name="Cumplimiento"/>.
+/// Lo que se enseña al expandir al Trabajador: la renuncia efectiva figura como pendiente, incluso sin caducidad.
+/// Se omiten los demás documentos sin caducidad y, si hay un documento vencido y su
+/// renovación del mismo tipo, enseña los dos. La fila del Trabajador toma el estado y el cumplimiento
+/// del documento efectivo de cada tipo exigido.
 /// </param>
 /// <param name="Cumplimiento">
 /// Los tipos que exige algún Centro donde el Trabajador tiene una Asignación activa, uno por tipo y con el documento
@@ -49,7 +50,11 @@ public record ObtenerTrabajadoresDocumentacionPorSubcontrataQuery(Guid Subcontra
 public record TrabajadorDocumentacionSubcontrataDto(
     Guid TrabajadorId, string TrabajadorNombre, string? TrabajadorDni,
     EstadoDocumento PeorEstado, IReadOnlyList<DocumentoRequeridoDto> Documentos,
-    FraccionCumplimiento Cumplimiento);
+    FraccionCumplimiento Cumplimiento)
+{
+    /// <summary>Documentos del desplegable que determinan el color, el motivo y los avisos, incluidos los faltantes.</summary>
+    public IReadOnlyList<DocumentoRequeridoDto> DocumentosParaEstado { get; init; } = Documentos;
+}
 
 public class ObtenerTrabajadoresDocumentacionPorSubcontrataQueryHandler(
     ITrabajadoresQueryContext trabajadoresContext,
@@ -189,7 +194,8 @@ public class ObtenerTrabajadoresDocumentacionPorSubcontrataQueryHandler(
             var documentosDelTrabajador = documentosPorTrabajador.GetValueOrDefault(trabajador.Id, [])
                 .Where(d => tiposPropios.Contains(d.TipoDocumentoId))
                 .ToList();
-            var tipoIdsConDocumento = documentosDelTrabajador.Select(d => d.TipoDocumentoId).ToHashSet();
+            var preferidosPorTipo = DocumentoEfectivo.UnoPorClave(
+                documentosDelTrabajador, d => d.TipoDocumentoId, d => d.EstadoVigencia, d => d.FechaVencimiento, d => d.FechaEmision, d => d.CreadoEnUtc, d => d.Id, d => d.EsRenuncia, hoy);
 
             var items = new List<DocumentoRequeridoDto>();
 
@@ -197,33 +203,39 @@ public class ObtenerTrabajadoresDocumentacionPorSubcontrataQueryHandler(
             {
                 var estado = CalculadoraEstadoDocumento.Calcular(
                     documento.EstadoVigencia, documento.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
-                // Solo se omite lo confirmado como que no caduca; lo sin confirmar se lista.
+                // La renuncia efectiva identifica la copia que gestionar y deja pendiente el requisito.
+                if (documento.EsRenuncia && preferidosPorTipo[documento.TipoDocumentoId].Id == documento.Id)
+                    estado = EstadoDocumento.Faltante;
                 if (estado == EstadoDocumento.SinCaducidad) continue;
 
                 items.Add(new DocumentoRequeridoDto(
                     documento.Id, documento.TipoDocumentoId, nombrePorTipo[documento.TipoDocumentoId], estado, documento.FechaVencimiento));
             }
 
-            foreach (var tipoId in tiposRequeridosPorTrabajador[trabajador.Id])
+            foreach (var tipoId in tiposPropios)
             {
-                if (tipoIdsConDocumento.Contains(tipoId)) continue;
+                if (preferidosPorTipo.ContainsKey(tipoId)) continue;
                 items.Add(new DocumentoRequeridoDto(null, tipoId, nombrePorTipo[tipoId], EstadoDocumento.Faltante, null));
             }
 
             var ordenados = items.OrderBy(i => SeveridadEstadoDocumento.Rango(i.Estado)).ThenBy(i => i.TipoDocumentoNombre).ToList();
-            var peorEstado = ordenados.Count > 0 ? ordenados[0].Estado : EstadoDocumento.Vigente;
+            var paraEstado = ordenados
+                .Where(d => d.DocumentoId is null || d.DocumentoId == preferidosPorTipo[d.TipoDocumentoId].Id)
+                .ToList();
+            var peorEstado = paraEstado.Count > 0 ? paraEstado[0].Estado : EstadoDocumento.Vigente;
 
             // Un documento por tipo exigido (el efectivo), igual que el % de la Subcontrata.
-            var preferidosPorTipo = DocumentoEfectivo.UnoPorClave(
-                documentosDelTrabajador, d => d.TipoDocumentoId, d => d.EstadoVigencia, d => d.FechaVencimiento, d => d.FechaEmision, d => d.CreadoEnUtc, d => d.Id, d => d.EsRenuncia, hoy);
-            var cumplimiento = CumplimientoDocumental.Evaluar(tiposRequeridosPorTrabajador[trabajador.Id].Select(tipoId =>
+            var cumplimiento = CumplimientoDocumental.Evaluar(tiposPropios.Select(tipoId =>
                 preferidosPorTipo.TryGetValue(tipoId, out var preferido)
                     ? (CalculadoraEstadoDocumento.Calcular(
                         preferido.EstadoVigencia, preferido.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias), preferido.EsRenuncia)
                     : (EstadoDocumento.Faltante, false)));
 
             resultado.Add(new TrabajadorDocumentacionSubcontrataDto(
-                trabajador.Id, trabajador.Nombre, trabajador.Dni, peorEstado, ordenados, cumplimiento));
+                trabajador.Id, trabajador.Nombre, trabajador.Dni, peorEstado, ordenados, cumplimiento)
+            {
+                DocumentosParaEstado = paraEstado
+            });
         }
 
         return resultado;

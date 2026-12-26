@@ -13,6 +13,7 @@ using FluentAssertions;
 using FluentValidation;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
+using Doble = CaeManager.Web.Tests.LecturasTrasUnCambioDeOtroCircuitoTests.Doble;
 
 namespace CaeManager.Web.Tests;
 
@@ -95,6 +96,7 @@ public class SeleccionarTodosDiceQueEsLaPaginaTests : BunitContext
         Services.AddLocalization();
         Services.AddScoped<ContextWorkspaceService>();
         Services.AddScoped<ICurrentUserService, UsuarioActualFalso>();
+        Services.AddSingleton(Doble.De<CaeManager.Application.Common.ICriterioDeOutbound>(false));
         Services.AddScoped<IValidator<CrearEmpresaCommand>>(_ => new InlineValidator<CrearEmpresaCommand>());
 
         var cut = Render<Empresas>();

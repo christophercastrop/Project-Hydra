@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
+using CaeManager.Infrastructure.HerramientasPdf;
 using Microsoft.Extensions.Logging;
 using PdfSharp.Pdf;
 using PdfSharp.Pdf.Advanced;
@@ -49,7 +50,7 @@ public class VerificadorFirmaPdfService(
     private const string OidIdentificadorOrganizacion = "2.5.4.97";
     private const string OidUnidadOrganizativa = "2.5.4.11";
 
-    private static readonly HashSet<string> SubFiltersSoportados = new(StringComparer.Ordinal)
+    internal static readonly IReadOnlySet<string> SubFiltersSoportados = new HashSet<string>(StringComparer.Ordinal)
     {
         "/adbe.pkcs7.detached",
         "/ETSI.CAdES.detached",
@@ -256,11 +257,11 @@ public class VerificadorFirmaPdfService(
     }
 
     /// <summary>
-    /// Cadena en dos pasadas: primero con revocación en línea; si el único
-    /// problema es no poder consultarla (OCSP/CRL caídos o sin publicar), se
-    /// reevalúa sin revocación para distinguir "emisor no confiable" de
-    /// "confiable pero sin poder comprobar revocación" — la degradación del
-    /// plan § 4. La validez del certificado se evalúa en el momento de la
+    /// Cadena en dos pasadas: primero sin salir a la red; si llega a una raíz
+    /// del almacén, se repite con revocación en línea. Que el único problema
+    /// sea no poder consultarla (OCSP/CRL caídos o sin publicar) no quita la
+    /// confianza: queda "confiable pero sin poder comprobar revocación" — la
+    /// degradación del plan § 4. La validez del certificado se evalúa en el momento de la
     /// firma solo cuando <paramref name="fechaFirmaVerificadaUtc"/> viene de
     /// un sello de tiempo RFC 3161 verificado y de emisor admitido (un certificado
     /// hoy caducado pudo firmar válidamente en su día — PAdES); el llamador debe pasar
@@ -285,36 +286,32 @@ public class VerificadorFirmaPdfService(
         // garantía de la que hay.
         var publicaRevocacion = PublicaPuntosDeRevocacion(certificado);
 
-        using var cadenaEnLinea = CrearCadena(
-            certificadosEmbebidos, fechaFirmaVerificadaUtc,
-            publicaRevocacion ? X509RevocationMode.Online : X509RevocationMode.NoCheck, usoExigido);
+        // Primero sin red: las direcciones de revocación las escribe quien emite el certificado, y solo se consultan cuando la
+        // cadena entera ya se ha comprobado y llega a una raíz del almacén.
+        using var cadenaSinRed = CrearCadena(certificadosEmbebidos, fechaFirmaVerificadaUtc, X509RevocationMode.NoCheck, usoExigido);
+        if (!cadenaSinRed.Build(certificado))
+            return NoConfiable(cadenaSinRed);
+        if (!publicaRevocacion)
+            return (true, ComprobacionRevocacion.NoDisponible, null);
+
+        using var cadenaEnLinea = CrearCadena(certificadosEmbebidos, fechaFirmaVerificadaUtc, X509RevocationMode.Online, usoExigido);
         if (cadenaEnLinea.Build(certificado))
+            return (true, ComprobacionRevocacion.ComprobadaEnLinea, null);
+
+        var soloFallaRevocacion = cadenaEnLinea.ChainStatus.All(s =>
+            s.Status is X509ChainStatusFlags.RevocationStatusUnknown or X509ChainStatusFlags.OfflineRevocation);
+        return soloFallaRevocacion ? (true, ComprobacionRevocacion.NoDisponible, null) : NoConfiable(cadenaEnLinea);
+
+        (bool, ComprobacionRevocacion, string?) NoConfiable(X509Chain cadena)
         {
-            return (true,
-                publicaRevocacion ? ComprobacionRevocacion.ComprobadaEnLinea : ComprobacionRevocacion.NoDisponible,
-                null);
+            var estados = cadena.ChainStatus.Select(s => s.Status).ToList();
+            logger.LogInformation(
+                "Cadena no confiable para el certificado {Serie}: {Estados}",
+                certificado.SerialNumber, string.Join(", ", estados));
+            return (false, ComprobacionRevocacion.NoDisponible, estados.Contains(X509ChainStatusFlags.Revoked)
+                ? "El certificado del firmante está revocado."
+                : "La cadena del certificado no llega a ninguna CA del almacén de confianza.");
         }
-
-        var estados = cadenaEnLinea.ChainStatus.Select(s => s.Status).ToList();
-        var soloFallaRevocacion = estados.All(s =>
-            s is X509ChainStatusFlags.RevocationStatusUnknown or X509ChainStatusFlags.OfflineRevocation);
-
-        if (soloFallaRevocacion)
-        {
-            using var cadenaSinRevocacion = CrearCadena(
-                certificadosEmbebidos, fechaFirmaVerificadaUtc, X509RevocationMode.NoCheck, usoExigido);
-            if (cadenaSinRevocacion.Build(certificado))
-                return (true, ComprobacionRevocacion.NoDisponible, null);
-            estados = cadenaSinRevocacion.ChainStatus.Select(s => s.Status).ToList();
-        }
-
-        var motivo = estados.Contains(X509ChainStatusFlags.Revoked)
-            ? "El certificado del firmante está revocado."
-            : "La cadena del certificado no llega a ninguna CA del almacén de confianza.";
-        logger.LogInformation(
-            "Cadena no confiable para el certificado {Serie}: {Estados}",
-            certificado.SerialNumber, string.Join(", ", estados));
-        return (false, ComprobacionRevocacion.NoDisponible, motivo);
     }
 
     private X509Chain CrearCadena(
@@ -328,6 +325,8 @@ public class VerificadorFirmaPdfService(
         cadena.ChainPolicy.RevocationMode = modo;
         cadena.ChainPolicy.RevocationFlag = X509RevocationFlag.ExcludeRoot;
         cadena.ChainPolicy.UrlRetrievalTimeout = TimeoutRevocacion;
+        // La firma trae sus certificados intermedios; el que falte no se busca fuera, y la cadena queda como no confiable.
+        cadena.ChainPolicy.DisableCertificateDownloads = true;
         if (usoExigido is not null)
             cadena.ChainPolicy.ApplicationPolicy.Add(new Oid(usoExigido));
         // Sin sello de tiempo verificado, se evalúa a fecha actual (default
@@ -456,9 +455,10 @@ public class VerificadorFirmaPdfService(
         return false;
     }
 
+    /// <param name="Valor">El diccionario de la firma; varios campos pueden compartirlo.</param>
     /// <param name="ContenidoCms"><c>null</c> si el rango o el /Contents no permiten comprobar la firma.</param>
-    private sealed record FirmaLocalizada(
-        int[] ByteRange, byte[]? ContenidoCms, string SubFilter, AlcanceFirmaPdf Alcance);
+    internal sealed record FirmaLocalizada(
+        PdfDictionary Valor, int[] ByteRange, byte[]? ContenidoCms, string SubFilter, AlcanceFirmaPdf Alcance);
 
     // Cotas de saneamiento contra un PDF malicioso: ningún documento real
     // tiene miles de campos de firma ni una jerarquía /Kids de docenas de
@@ -489,23 +489,32 @@ public class VerificadorFirmaPdfService(
     {
         using var flujo = new MemoryStream(pdf);
         using var documento = PdfReader.Open(flujo, PdfDocumentOpenMode.Import);
+        return LocalizarFirmas(pdf, documento);
+    }
 
+    /// <param name="pdf">Los bytes de los que se abrió <paramref name="documento"/>.</param>
+    /// <param name="presupuesto">Si hay un trabajo máximo, de dónde se gasta: un paso por elemento y el archivo entero por firma.</param>
+    internal static List<FirmaLocalizada> LocalizarFirmas(byte[] pdf, PdfDocument documento, PresupuestoLecturaPdf? presupuesto = null)
+    {
         var camposRaiz = documento.Internals.Catalog.Elements
             .GetDictionary("/AcroForm")?.Elements.GetArray("/Fields");
         if (camposRaiz is null) return [];
 
         var firmas = new List<FirmaLocalizada>();
         var visitados = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
+        // Varios campos pueden nombrar la misma lista: se recorre una vez.
+        var listasVistas = new HashSet<PdfArray>(ReferenceEqualityComparer.Instance);
         var pendientes = new Stack<(PdfArray Campos, int Profundidad)>();
         pendientes.Push((camposRaiz, 0));
 
         while (pendientes.Count > 0)
         {
             var (campos, profundidad) = pendientes.Pop();
-            if (profundidad > ProfundidadMaximaCamposAcroForm) continue;
+            if (profundidad > ProfundidadMaximaCamposAcroForm || !listasVistas.Add(campos)) continue;
 
             foreach (var elemento in campos)
             {
+                presupuesto?.Gastar(1);
                 if (visitados.Count > MaximoCamposAcroFormVisitados) return firmas;
 
                 var campo = elemento is PdfReference referencia ? referencia.Value as PdfDictionary : elemento as PdfDictionary;
@@ -515,7 +524,10 @@ public class VerificadorFirmaPdfService(
                 {
                     var valorFirma = LeerONulo(() => campo.Elements.GetDictionary("/V"));
                     if (valorFirma is not null)
+                    {
+                        presupuesto?.GastarSinInterpretar(pdf.Length);
                         firmas.Add(LocalizarFirma(pdf, campo, valorFirma));
+                    }
                 }
 
                 var kids = campo.Elements.GetArray("/Kids");
@@ -543,6 +555,7 @@ public class VerificadorFirmaPdfService(
             : null;
 
         return new FirmaLocalizada(
+            valorFirma,
             byteRange,
             contenidoCms,
             LeerONulo(() => valorFirma.Elements.GetName("/SubFilter")) ?? string.Empty,
@@ -595,7 +608,7 @@ public class VerificadorFirmaPdfService(
         return Convert.FromHexString(literal[1..^1]);
     }
 
-    private static byte[] ExtraerRangoFirmado(byte[] pdf, int[] byteRange)
+    internal static byte[] ExtraerRangoFirmado(byte[] pdf, int[] byteRange)
     {
         var rango = new byte[byteRange[1] + byteRange[3]];
         Array.Copy(pdf, byteRange[0], rango, 0, byteRange[1]);

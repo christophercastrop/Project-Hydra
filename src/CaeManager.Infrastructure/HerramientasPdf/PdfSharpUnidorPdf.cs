@@ -25,12 +25,15 @@ namespace CaeManager.Infrastructure.HerramientasPdf;
 /// <c>/Type /Sig</c> o <c>/DocTimeStamp</c>), o un campo cuyo valor es uno. Ni <c>/Type</c> ni el <c>/FT</c> del propio campo
 /// son obligatorios (ISO 32000-1, 12.7.3.1 y 12.8.1), así que no se exigen. PDFsharp decodifica los nombres (<c>/Byte#52ange</c>
 /// es <c>/ByteRange</c>), así que un nombre codificado no esconde la firma, y un comentario con esas letras no la finge.
-/// Sirve para avisar de que se pierde y para no estampar una firma en campo sobre un PDF que la lleva.
+/// Sirve para avisar de que se pierde y para no estampar una firma en campo sobre un PDF que la lleva. No basta para guardar
+/// el archivo tal como llegó: eso lo decide <see cref="ConservacionPdfFirmado"/>, que sí comprueba la firma.
 /// </summary>
 public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
 {
     // La subida admite protección solo de propietario y no aplica el límite de 500 páginas de Unir.
-    internal static byte IncorporarSubida(PdfDocument destino, byte[] pdf, bool exigirPaginas)
+    // «esLaUnica»: solo entonces se puede entregar el archivo tal como llegó, y solo entonces se comprueba si procede.
+    internal static byte IncorporarSubida(PdfDocument destino, byte[] pdf, bool exigirPaginas, bool esLaUnica = false,
+        Func<Func<bool>, bool?>? enPlazo = null, PresupuestoLecturaPdf? presupuesto = null)
     {
         var restantes = ProtocoloProcesoHerramientasPdf.MaximoPaginasSubida - destino.PageCount;
         if (LectorRecuentoPaginasPdfSinAbrir.IntentarLeerRecuentoDePaginasSinAbrir(pdf) is long declaradas
@@ -45,10 +48,34 @@ public sealed class PdfSharpUnidorPdf(ILogger<PdfSharpUnidorPdf> logger)
             return ProtocoloProcesoHerramientasPdf.SinPaginas;
 
         var firma = EstadoSegunFirma(origen);
+        if (!esLaUnica || firma != ProtocoloProcesoHerramientasPdf.IncorporadoConFirma)
+        {
+            Incorporar(destino, origen);
+            return firma;
+        }
+
+        // Antes de quitar los valores de firma, que se vacían en este mismo documento.
+        enPlazo ??= comprobar => ConservacionPdfFirmado.EnPlazo(comprobar, ConservacionPdfFirmado.Plazo);
+        var seConserva = enPlazo(() => ConservacionPdfFirmado.SePuedeConservar(
+            pdf, origen, () => [.. Diccionarios(origen)], EsDiccionarioDeFirma, presupuesto ?? new PresupuestoLecturaPdf()));
+        if (seConserva is not null)
+        {
+            Incorporar(destino, origen);
+            return seConserva.Value ? ProtocoloProcesoHerramientasPdf.IncorporadoConFirmaQueSeConserva : firma;
+        }
+
+        // La comprobación puede seguir leyendo ese documento: se incorpora otro abierto de los mismos bytes.
+        using var otroFlujo = new MemoryStream(pdf);
+        using var otro = PdfReader.Open(otroFlujo, PdfDocumentOpenMode.Import);
+        Incorporar(destino, otro);
+        return firma;
+    }
+
+    private static void Incorporar(PdfDocument destino, PdfDocument origen)
+    {
         QuitarValoresDeFirma(origen);
         foreach (var pagina in origen.Pages)
             destino.AddPage(pagina);
-        return firma;
     }
 
     /// <summary>

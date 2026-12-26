@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 
 namespace CaeManager.E2ETests;
@@ -114,9 +115,7 @@ public class DesactivarCortaLaSesionTests(WebAppFixtureConRevalidacionRapida fix
         // ninguna petición, tiene que ser devuelta a la pantalla de acceso: el
         // proveedor de autenticación revalidado pasa el estado a anónimo y
         // SesionDelCircuito navega con forceLoad.
-        await paginaVictima.WaitForURLAsync(
-            url => url.Contains("/cuenta/iniciar-sesion"),
-            new PageWaitForURLOptions { Timeout = 30_000 });
+        await Ayudas.EsperarUrlAsync(paginaVictima, new Regex("/cuenta/iniciar-sesion"));
 
         // Cookie: la cookie de antes de desactivar ya no autentica. Sin
         // seguir redirecciones: el rechazo es el 302 hacia el acceso.

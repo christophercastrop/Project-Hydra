@@ -171,7 +171,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         public Func<CrearContratoAccesoCommand, Result<Guid>> RespuestaCrear { get; init; } = _ => Result.Exito(ContratoId);
         public Result<int> RespuestaAgrupada { get; init; } = Result.Exito(2);
         /// <summary>Lo que responde CambiarSuspensionContratoAccesoCommand: por defecto, hecho. Puede lanzar, como el pipeline.</summary>
-        public Func<CambiarSuspensionContratoAccesoCommand, Result> RespuestaSuspension { get; init; } = _ => Result.Exito();
+        public Func<CambiarSuspensionContratoAccesoCommand, Task<Result>> CambiarSuspensionAsync { get; init; } = _ => Task.FromResult(Result.Exito());
         public bool ConfirmacionAltaIncierta { get; init; }
         public IReadOnlyList<CentroParaAltaContratoAccesoDto> CentrosAlta { get; init; } =
             [new(CentroId, "Planta Zaragoza Norte", ClienteId, "Logística Delta Sur S.A.")];
@@ -232,7 +232,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
                 ObtenerEmpresaPorIdQuery when NucleoSinAmbitoInbound => null!,
                 ObtenerPerfilVocabularioActualQuery => PerfilVocabularioTenant.Consultora,
                 CerrarContratoAccesoCommand => Result.Exito(),
-                CambiarSuspensionContratoAccesoCommand c => RespuestaSuspension(c),
+                CambiarSuspensionContratoAccesoCommand c => await CambiarSuspensionAsync(c),
                 VincularTenantContratistaCommand or VincularComoEnContratoCommand => RespuestaVinculo,
                 ObtenerContratosReferenciaVinculoQuery => Referencia!,
                 FijarCondicionesContratoAccesoCommand c => RespuestaCondiciones(c),
@@ -1812,7 +1812,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         var contacto = cut.Find("[data-pieza=contacto-contratista]");
         contacto.GetAttribute("aria-label").Should().Be("Contacto de la Empresa contratista");
         contacto.TextContent.Should().Contain("Persona de contacto de este contrato").And.Contain("Correo del contacto")
-            .And.Contain("invitación para subir los documentos");
+            .And.Contain("El alta del contrato no envía ninguna invitación");
         contacto.QuerySelectorAll("input").Should().HaveCount(2);
         contacto.QuerySelectorAll("input")[1].GetAttribute("type").Should().Be("email");
     }
@@ -2207,6 +2207,8 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         }
 
         recursos.GetString("AltaContactoNombre", System.Globalization.CultureInfo.GetCultureInfo("ca-ES")).Should().Be("Persona de contacte d'aquest contracte");
+        // Dar de alta el contrato no envía ningún correo: la ayuda del campo no lo puede prometer.
+        recursos.GetString("AltaContactoAyuda", System.Globalization.CultureInfo.GetCultureInfo("es-ES")).Should().Contain("no envía ninguna invitación");
     }
 
     // Revisión Codex 6.3 de la PR #528: GetString(clave, ca-ES) cae al recurso neutro si falta la clave catalana. Aquí se lee
@@ -2226,7 +2228,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
             ["AltaContactoTitulo"] = "Contacte de l'Empresa contractista",
             ["AltaContactoNombre"] = "Persona de contacte d'aquest contracte",
             ["AltaContactoCorreo"] = "Correu del contacte",
-            ["AltaContactoAyuda"] = "Aquí arriba la invitació per pujar els documents.",
+            ["AltaContactoAyuda"] = "És el correu per convidar a pujar els documents. L’alta del contracte no envia cap invitació.",
         };
         foreach (var (clave, texto) in esperados)
         {

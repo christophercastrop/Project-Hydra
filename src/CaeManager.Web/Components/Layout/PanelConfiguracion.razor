@@ -15,7 +15,8 @@
     y con una línea de ayuda. Sale de CatalogoSeccionesMenu, con los roles de la autorización de cada pantalla.
 
     Solo señala: cada apartado es un enlace corriente y la pantalla de destino decide quién entra. Se pinta en
-    la pantalla de un apartado y no en sus fichas, que tienen su propio recorrido.
+    la pantalla de un apartado y no en sus fichas, que tienen su propio recorrido. La excepción son los requisitos
+    de una plantilla: siguen siendo la tarea del apartado «Requisitos».
 
     Vive en el marco (Núcleo) y no en Features/Inbound: el marco no depende de Inbound.
 *@
@@ -110,7 +111,7 @@
 
         // El marco está en todas las páginas: fuera de la sección con panel no se consulta nada.
         if (CatalogoSeccionesMenu.PestanaDe(ruta, pestana) is not { Seccion.ConPanel: true, Pestana: var propia }
-            || !propia.Ruta.Equals(ruta, StringComparison.OrdinalIgnoreCase))
+            || !EsPantallaDelApartado(ruta, propia))
             return null;
 
         // El mismo contexto que la paleta y los atajos: roles, lente de demo y papel activo en el Tenant.
@@ -126,7 +127,7 @@
         if (!contexto.LineaInboundVigente) return null;
 
         var seccion = CatalogoSeccionesMenu.Resolver(ruta, pestana, contexto);
-        if (seccion is null || !seccion.Pestanas.Any(v => v.Activa && v.Pestana.Ruta.Equals(ruta, StringComparison.OrdinalIgnoreCase)))
+        if (seccion is null || !seccion.Pestanas.Any(v => v.Activa && EsPantallaDelApartado(ruta, v.Pestana)))
             return null;
 
         // Con papel Inbound las páginas del Núcleo y de Outbound se deniegan (Usuarios entre ellas): no se ofrecen.
@@ -134,5 +135,18 @@
             ? seccion with { Pestanas = [.. seccion.Pestanas.Where(v => RutaTrasCambioDeTenant.SeAbreConPapelInbound(v.Pestana.Ruta))] }
             : seccion;
     }
+
+    private static bool EsPantallaDelApartado(string ruta, PestanaSeccionMenu pestana) =>
+        pestana.Ruta.Equals(ruta, StringComparison.OrdinalIgnoreCase)
+        || (pestana.Ruta == "inbound/plantillas" && EsRequisitosDePlantilla(ruta));
+
+    // Solo «inbound/plantillas/{id}/requisitos»: ni el formulario de un requisito ni las fichas de los otros apartados.
+    private static bool EsRequisitosDePlantilla(string ruta) =>
+        ruta.Split('/') is [var modulo, var apartado, var id, var pantalla]
+        && modulo.Equals("inbound", StringComparison.OrdinalIgnoreCase)
+        && apartado.Equals("plantillas", StringComparison.OrdinalIgnoreCase)
+        && Guid.TryParse(id, out _)
+        && pantalla.Equals("requisitos", StringComparison.OrdinalIgnoreCase);
+
     public void Dispose() => Navigation.LocationChanged -= AlCambiarDeRuta;
 }

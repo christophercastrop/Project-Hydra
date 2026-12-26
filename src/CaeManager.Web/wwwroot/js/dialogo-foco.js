@@ -104,7 +104,7 @@ export function atraparFoco(contenedor, devolverFila = false) {
     // Mayús+Tab saldría del diálogo.
     const activo = document.activeElement;
     if (activo === contenedor || !contenedor.contains(activo))
-        (enfocables()[0] ?? contenedor).focus();
+        (contenedor.querySelector('[data-foco-inicial]:not([disabled])') ?? enfocables()[0] ?? contenedor).focus();
 
     function manejarTab(evento) {
         // Un manejador interno que ya gestionó el Tab (p. ej. el salto de grupo del buscador global) manda.

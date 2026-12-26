@@ -79,9 +79,11 @@ public static class RecomendacionesVisita
             {
                 if (EsIncidencia(documento))
                     continue;
-                if (documento.FechaVencimiento is not { } vence)
-                    continue;
-                if (vence >= fechaFin)
+                // Si el Centro exige renovarlo antes que su fecha general, manda la del Centro.
+                var fecha = documento.FechaVencimiento is { } general && !(documento.VencimientoEnElCentro < general)
+                    ? general
+                    : documento.VencimientoEnElCentro;
+                if (fecha is not { } vence || vence >= fechaFin)
                     continue;
 
                 var tipo = documento.Estado == EstadoDocumento.EnTolerancia ? TipoRecomendacionVisita.VencidoEnTolerancia

@@ -13,7 +13,7 @@
             <span class="avd-detalle">@Detalle</span>
         }
     </div>
-    <Boton Variante="VarianteBoton.Fantasma" Deshabilitado="@(_restan <= 0 || _hecho)" OnClick="DeshacerAsync">@TextosValidacion["DeshacerSegundos", _restan]</Boton>
+    <Boton Variante="VarianteBoton.Fantasma" Deshabilitado="@(Vencido || _hecho)" OnClick="DeshacerAsync">@TextosValidacion["DeshacerSegundos", _restan]</Boton>
 </div>
 
 @code {
@@ -60,12 +60,27 @@
         }
     }
 
+    /// <summary>Se acabó el tiempo: ya no queda botón con el que volver a intentarlo.</summary>
+    public bool Vencido => _restan <= 0;
+
     private async Task DeshacerAsync()
     {
-        if (_hecho || _restan <= 0) return;
+        if (_hecho || Vencido) return;
         _hecho = true;
-        await _cancelacion.CancelAsync();
         await OnDeshacer.InvokeAsync();
+    }
+
+    /// <summary>
+    /// Para cuando la operación falló: el botón vuelve a estar disponible con el tiempo que quede (la cuenta no se detiene al
+    /// pulsar, porque el plazo del servidor tampoco). Si ya venció, el aviso se cierra como cualquier otro.
+    /// </summary>
+    public async Task ReactivarAsync()
+    {
+        _hecho = false;
+        if (Vencido)
+            await OnVencido.InvokeAsync();
+        else
+            StateHasChanged();
     }
 
     public void Dispose()

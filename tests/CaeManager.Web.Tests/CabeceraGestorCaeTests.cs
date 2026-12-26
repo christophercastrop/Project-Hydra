@@ -1,5 +1,7 @@
 using Bunit;
+using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
+using CaeManager.Application.Operaciones.IncorporacionCartera.Queries;
 using CaeManager.Application.Usuarios.Queries.ObtenerOperadoresCaeDeMiTenant;
 using CaeManager.Application.Usuarios.Queries.ObtenerPersonasConCartera;
 using CaeManager.Domain.Common;
@@ -27,7 +29,7 @@ namespace CaeManager.Web.Tests;
 /// <para>
 /// Es SOLO LECTURA (revisión de Design, 2026-10-17, §C): las dos acciones que antes acompañaban al dato
 /// —«+ Dar acceso» y «Desasignarme»— salieron de la cabecera. Lo único pulsable es el botón «+N» y lo que
-/// lleva su ventana (cierre de la hoja de móvil y el enlace del pie a /empresas, «Abrir Empresa 360 →»). Qué puede ver cada quien
+/// lleva su ventana (cierre de la hoja de móvil y, cuando procede, enlace a Solicitudes de cartera). Qué puede ver cada quien
 /// lo deciden <c>ObtenerPersonasConCarteraQuery</c> (cuenta de gestión CAE del Operador CAE externo) y
 /// <c>ObtenerOperadoresCaeDeMiTenantQuery</c> (Administrador del Tenant propietario): eso se prueba en
 /// Application. Aquí, qué se pinta con lo que esas consultas devuelven y en qué estado queda la cabecera.
@@ -50,18 +52,47 @@ public class CabeceraGestorCaeTests : BunitContext
         public Guid? TenantId { get; } = id;
     }
 
+    private sealed class UsuarioConPapel(PapelActivo papel) : ICurrentUserService
+    {
+        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => throw new NotSupportedException();
+        public Task<string?> ObtenerRolOrigenAsync() => throw new NotSupportedException();
+        public Task<string?> ObtenerRolEfectivoAsync() => throw new NotSupportedException();
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => throw new NotSupportedException();
+        public Task<bool> TieneDobleFactorActivoAsync() => throw new NotSupportedException();
+    }
+
+    private sealed class SoloInbound(bool respuesta) : ITenantSoloInbound
+    {
+        public Task<bool> EsSoloInboundAsync(Guid tenantId, CancellationToken cancellationToken = default) => Task.FromResult(respuesta);
+    }
+
+    private void RegistrarCriterioDeOutbound(bool soloInbound = false)
+    {
+        Services.AddScoped<ITenantSoloInbound>(_ => new SoloInbound(soloInbound));
+        Services.AddScoped<ICriterioDeOutbound>(sp => new CriterioDeOutbound(sp));
+    }
+
     /// <param name="responder">Lo que devuelve la lectura del Operador CAE.</param>
+    /// <param name="tenant">Identificador del Tenant propietario activo.</param>
+    /// <param name="sinTenant">Simula la ausencia de un Tenant propietario activo.</param>
     /// <param name="comoPropietario">Lo que devuelve la lectura del Administrador del Tenant propietario.</param>
+    /// <param name="papel">Papel activo de quien abre la ventana.</param>
+    /// <param name="participa">Participación en las solicitudes de cartera del Operador CAE de origen.</param>
     private IRenderedComponent<CabeceraGestorCae> Renderizar(
         Func<ObtenerPersonasConCarteraQuery, IReadOnlyList<CarterasDeOperacion>> responder, Guid? tenant = null, bool sinTenant = false,
-        Func<IReadOnlyList<CarterasDeOperacion>>? comoPropietario = null)
+        Func<IReadOnlyList<CarterasDeOperacion>>? comoPropietario = null,
+        PapelActivo papel = PapelActivo.Outbound, Func<bool>? participa = null, bool soloInbound = false)
     {
+        RegistrarCriterioDeOutbound(soloInbound);
         Services.AddLocalization();
         Services.AddScoped<ITenantActual>(_ => new TenantFijo(sinTenant ? null : tenant ?? Tenant));
+        Services.AddScoped<ICurrentUserService>(_ => new UsuarioConPapel(papel));
         _mediador = new MediadorPorFuncion(p => p switch
         {
             ObtenerPersonasConCarteraQuery q => responder(q),
             ObtenerOperadoresCaeDeMiTenantQuery => (comoPropietario ?? (() => []))(),
+            ParticipaEnIncorporacionCarteraQuery => participa?.Invoke() ?? true,
             _ => throw new InvalidOperationException($"Consulta inesperada: {p.GetType().Name}")
         });
         Services.AddScoped<IMediator>(_ => _mediador);
@@ -129,6 +160,7 @@ public class CabeceraGestorCaeTests : BunitContext
         mas.GetAttribute("data-gestor-cae-mas").Should().Be("0");
         mas.ClassList.Should().Contain("cabecera-gestor-cae-mas-solo-movil", "el botón existe solo para el móvil, donde se ve una persona");
         mas.QuerySelector(".cabecera-gestor-cae-mas-movil")!.TextContent.Trim().Should().Be("+1");
+        mas.QuerySelector("a")!.GetAttribute("href").Should().Be("/cartera/solicitudes");
         cut.FindAll("input").Should().BeEmpty("la cabecera no ofrece ninguna acción sobre la cartera");
     }
 
@@ -174,11 +206,45 @@ public class CabeceraGestorCaeTests : BunitContext
             .Should().OnlyContain(esDeLaVentana => esDeLaVentana, "los únicos botones son el «+N» y el cierre de la hoja de móvil: ninguna acción sobre la cartera");
         cut.FindAll("input").Should().BeEmpty();
         var enlace = cut.FindAll("a").Should().ContainSingle().Which;
-        enlace.GetAttribute("href").Should().Be("/empresas", "la ventana remite a la ficha (revisión de Design §C): enlaza a Empresas, de donde se abre la ficha");
-        enlace.QuerySelector(".cabecera-gestor-cae-pie-enlace-escritorio")!.TextContent.Trim().Should().Be("Abrir Empresa 360 →");
-        enlace.QuerySelector(".cabecera-gestor-cae-pie-enlace-movil")!.TextContent.Trim().Should().Be("Dar acceso o desasignarte en la ficha", "botón de la hoja de móvil");
-        cut.Find(".cabecera-gestor-cae-pie-ayuda").TextContent.Trim().Should().Be("Dar acceso o desasignarte: desde la ficha.");
+        enlace.GetAttribute("href").Should().Be("/cartera/solicitudes");
+        enlace.QuerySelector(".cabecera-gestor-cae-pie-enlace-escritorio")!.TextContent.Trim().Should().Be("Solicitudes de cartera →");
+        enlace.QuerySelector(".cabecera-gestor-cae-pie-enlace-movil")!.TextContent.Trim().Should().Be("Abrir Solicitudes de cartera");
+        cut.Find(".cabecera-gestor-cae-pie-ayuda").TextContent.Trim().Should().Be("Consulta tus opciones de acceso y apoyo.");
         cut.Find("[data-gestor-cae-mas] .ventana-contexto-titulo").TextContent.Trim().Should().Be("Gestores CAE que llevan esta organización");
+    }
+
+    [Theory]
+    [InlineData(PapelActivo.Outbound, false)]
+    [InlineData(PapelActivo.Inbound, true)]
+    [InlineData(PapelActivo.OperacionQueYaNoAutoriza, true)]
+    public void La_ventana_conserva_la_lista_sin_enlace_si_el_papel_o_la_participacion_no_permiten_ver_solicitudes(
+        PapelActivo papel, bool participa)
+    {
+        var cut = Renderizar(_ => [Operacion(YoComo(), Persona("Apoyo A"), Persona("Apoyo B"))],
+            papel: papel, participa: () => participa);
+
+        LineasDelDetalle(cut, "apoyo").Should().HaveCount(2);
+        cut.FindAll("a, .cabecera-gestor-cae-pie").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Un_Tenant_solo_Inbound_con_su_papel_de_origen_conserva_la_lista_sin_enlace_a_solicitudes()
+    {
+        var cut = Renderizar(_ => [Operacion(YoComo(), Persona("Apoyo A"), Persona("Apoyo B"))],
+            papel: PapelActivo.TenantDeOrigen, soloInbound: true);
+
+        LineasDelDetalle(cut, "apoyo").Should().HaveCount(2);
+        cut.FindAll("a, .cabecera-gestor-cae-pie").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Si_no_se_puede_leer_la_participacion_la_ventana_sigue_mostrando_las_personas()
+    {
+        var cut = Renderizar(_ => [Operacion(YoComo(), Persona("Apoyo A"))],
+            participa: () => throw new InvalidOperationException("Fallo simulado."));
+
+        LineasDelDetalle(cut, "apoyo").Should().ContainSingle();
+        cut.FindAll("a, .cabecera-gestor-cae-pie").Should().BeEmpty();
     }
 
     [Fact]
@@ -352,6 +418,7 @@ public class CabeceraGestorCaeTests : BunitContext
         cut.FindAll(".ventana-contexto-panel [data-gestor-cae-detalle]").Select(TextoDeFila).Should().Equal(
             "Operador CAE Gestoría Albor", "Marta Ibarra · Principal", "Ane Larrea · Apoyo",
             "Operador CAE Prevención Levante", "Iker Sola · Principal");
+        cut.FindAll("a, .cabecera-gestor-cae-pie").Should().BeEmpty();
     }
 
     /// <summary>
@@ -455,6 +522,8 @@ public class CabeceraGestorCaeTests : BunitContext
         var lectura = new TaskCompletionSource<IReadOnlyList<CarterasDeOperacion>>();
         Services.AddLocalization();
         Services.AddScoped<ITenantActual>(_ => new TenantFijo(Tenant));
+        Services.AddScoped<ICurrentUserService>(_ => new UsuarioConPapel(PapelActivo.Outbound));
+        RegistrarCriterioDeOutbound();
         Services.AddScoped<IMediator>(_ => new MediadorPendiente(lectura.Task));
 
         var cut = Render<CabeceraGestorCae>();

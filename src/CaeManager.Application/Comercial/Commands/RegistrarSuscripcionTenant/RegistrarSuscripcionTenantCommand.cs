@@ -38,9 +38,14 @@ namespace CaeManager.Application.Comercial.Commands.RegistrarSuscripcionTenant;
 /// candados se rechaza una Subscription ya vinculada a otro Tenant: el webhook resuelve el
 /// Tenant por ese Id, y dos Tenants con la misma Subscription harían su resultado
 /// indeterminado.
+///
+/// Sirve también para sustituir la Subscription vinculada (decisión de Chris, 2026-12-25). Quien
+/// confirma dice cuál veía: <c>StripeSubscriptionIdActual</c>, null si ninguna. Si bajo el candado
+/// hay otra, se rechaza, para no sustituir una que nadie confirmó. No cancela la anterior en Stripe.
 /// </summary>
 [AreaDelEncargo("Comercial")]
-public record RegistrarSuscripcionTenantCommand(Guid TenantId, string StripeSubscriptionId) : ICommand;
+public record RegistrarSuscripcionTenantCommand(
+    Guid TenantId, string StripeSubscriptionId, string? StripeSubscriptionIdActual) : ICommand;
 
 public class RegistrarSuscripcionTenantCommandValidator : AbstractValidator<RegistrarSuscripcionTenantCommand>
 {
@@ -106,6 +111,11 @@ public class RegistrarSuscripcionTenantCommandHandler(
                 "Comercial.TenantPlataforma", "El tenant de plataforma no es un tenant suscriptor."));
 
         var anteriorVinculada = tenant.StripeSubscriptionId;
+        // La que ya se pedía no es un cambio ajeno: es la repetición de un guardado que sí se confirmó.
+        if (anteriorVinculada != request.StripeSubscriptionIdActual && anteriorVinculada != request.StripeSubscriptionId)
+            return Result.Fallo(Error.Crear(
+                "Comercial.SuscripcionCambiada", "La suscripción de ese tenant cambió mientras confirmabas. Revísala antes de volver a intentarlo."));
+
         var afectadas = anteriorVinculada is { } anterior
             ? new[] { request.StripeSubscriptionId, anterior }
             : [request.StripeSubscriptionId];

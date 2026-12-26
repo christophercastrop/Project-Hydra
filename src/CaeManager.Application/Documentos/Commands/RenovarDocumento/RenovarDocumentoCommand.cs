@@ -41,11 +41,17 @@ namespace CaeManager.Application.Documentos.Commands.RenovarDocumento;
 /// <paramref name="VencimientoRevisado"/>: quien corrige ha visto el campo del vencimiento, así que vacío significa que el
 /// documento no trae fecha propia. Sin él, y sin archivo nuevo, se mantiene la propia que constaba
 /// (<see cref="CalculadoraEstadoDocumento.FechaVencimientoPropia"/>).
+///
+/// <paramref name="VencimientoSinTocar"/>: quien corrige no ha cambiado el vencimiento ni «no caduca» desde que abrió el
+/// formulario, así que lo que llega en esos campos es lo que se le enseñó y no una decisión suya. Con el Tipo de Documento
+/// cambiado entretanto, cambiar solo la nota conserva la vigencia guardada; si el tipo no calcula el vencimiento, basta con
+/// que tampoco cambie la emisión.
 /// </summary>
 [AreaDelEncargo("Documentos")]
 public record RenovarDocumentoCommand(
     Guid Id, DateOnly FechaEmision, DateOnly? FechaVencimientoManual, string? ArchivoUrl, string? Comentarios,
-    Guid Version = default, bool NoCaduca = false, bool VencimientoRevisado = false) : ICommand<Guid>
+    Guid Version = default, bool NoCaduca = false, bool VencimientoRevisado = false,
+    bool VencimientoSinTocar = false) : ICommand<Guid>
 {
     /// <summary>
     /// El Id con el que nace el Documento nuevo al renovar con un archivo distinto; sin archivo distinto no nace ninguno
@@ -111,7 +117,8 @@ public class RenovarDocumentoCommandHandler(
         if (ConcurrenciaOptimista.Verificar(documento, request.Version, "este documento") is { } conflicto)
             return Result.Fallo<Guid>(conflicto);
 
-        var tipoDocumento = await dbContext.TiposDocumento
+        // Sin rastrear: la vigencia se calcula con el plazo que tiene el tipo ahora, no con el que ya leyó este circuito.
+        var tipoDocumento = await dbContext.TiposDocumento.AsNoTracking()
             .FirstOrDefaultAsync(t => t.Id == documento.TipoDocumentoId, cancellationToken);
 
         if (tipoDocumento is null)
@@ -129,7 +136,7 @@ public class RenovarDocumentoCommandHandler(
         // cuando solo se corrigen fechas, y sustituir por un registro que comparte el blob rompería «un blob, un propietario».
         var hayArchivoNuevo = !string.IsNullOrWhiteSpace(request.ArchivoUrl) && request.ArchivoUrl != documento.ArchivoUrl;
 
-        // Al corregir el mismo archivo sin escribir otra fecha se mantiene la propia del documento, si llega antes que la
+        // Al corregir el mismo archivo sin escribir otra fecha se mantiene la propia del documento, si no es la
         // calculada, salvo que quien corrige haya vaciado el campo a la vista; un archivo nuevo trae la suya.
         var propia = !hayArchivoNuevo && tipoDocumento.AplicaVencimientoAutomatico
             ? CalculadoraEstadoDocumento.FechaVencimientoPropia(
@@ -141,9 +148,15 @@ public class RenovarDocumentoCommandHandler(
         // Solo una edición de comentarios conserva la vigencia histórica del tipo automático.
         // Guardar sin tocar la nota vuelve a calcularla, también si estaba sin confirmar.
         var soloComentarios = !hayArchivoNuevo && request.FechaEmision == documento.FechaEmision
-            && request.Comentarios != documento.Comentarios && !request.NoCaduca && !retiraLaPropia
-            && (request.FechaVencimientoManual is null || request.FechaVencimientoManual == documento.FechaVencimiento);
-        var vigencia = soloComentarios && tipoDocumento.AplicaVencimientoAutomatico
+            && request.Comentarios != documento.Comentarios
+            && (request.VencimientoSinTocar || (!request.NoCaduca && !retiraLaPropia
+                && (request.FechaVencimientoManual is null || request.FechaVencimientoManual == documento.FechaVencimiento)));
+        // Si el tipo no calcula el vencimiento, el que no se ha tocado es el guardado, aunque el formulario se abriera
+        // cuando el tipo todavía lo calculaba y no lo enseñara. Con otra emisión no: esa fecha salía de la anterior.
+        var conservaLaGuardada = tipoDocumento.AplicaVencimientoAutomatico
+            ? soloComentarios
+            : request.VencimientoSinTocar && !hayArchivoNuevo && request.FechaEmision == documento.FechaEmision;
+        var vigencia = conservaLaGuardada
             ? documento.Vigencia
             : CalculadoraEstadoDocumento.ResolverVigencia(
                 tipoDocumento.AplicaVencimientoAutomatico, tipoDocumento.VigenciaMeses,

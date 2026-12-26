@@ -1,0 +1,39 @@
+@using CaeManager.Application.Subcontratas.Queries.ObtenerSupervisionSubcontrata
+@using CaeManager.Web.Features.Subcontratas.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosSubcontratas> Textos
+
+<CampoSelect Etiqueta="@Textos["RotuloCentro"]" Valor="@Valor" ValorChanged="ValorChanged">
+    <option value="">@Textos["OpcionSeleccionaCentro"]</option>
+    @foreach (var centro in CentrosSeleccionables)
+    {
+        <option value="@centro.CentroId">@centro.CentroNombre (@centro.ClienteRazonSocial)</option>
+    }
+</CampoSelect>
+@if (string.IsNullOrEmpty(Valor))
+{
+    @foreach (var centro in CentrosSupervisados.Where(c => c.FaltaVinculoConElCliente))
+    {
+        <p class="texto-ayuda-campo" @key="centro.CentroId">
+            <strong>@centro.CentroNombre</strong> · @Textos["SupervisionFaltaVincularCliente", centro.ClienteRazonSocial]
+        </p>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<CentroSeleccionableDto> CentrosSeleccionables { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<SupervisionCentroDto> CentrosSupervisados { get; set; } = [];
+    [Parameter, EditorRequired] public string Valor { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public EventCallback<string> ValorChanged { get; set; }
+
+    internal static string CentroInicial(IReadOnlyList<CentroSeleccionableDto> seleccionables,
+        IReadOnlyList<SupervisionCentroDto> supervisados, Guid? solicitado = null)
+    {
+        if (solicitado is { } id)
+            return seleccionables.Any(c => c.CentroId == id) ? id.ToString() : string.Empty;
+
+        return seleccionables.Count == 1 && !supervisados.Any(c => c.FaltaVinculoConElCliente)
+            ? seleccionables[0].CentroId.ToString()
+            : string.Empty;
+    }
+}

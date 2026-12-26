@@ -33,27 +33,18 @@
     white-space: nowrap;
 }
 
-.visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
+/* Entre el móvil y el escritorio las seis columnas piden unos píxeles más de los que hay y «Gestionar» se cortaba:
+   basta con estrechar el aire lateral de las celdas. */
+@media (min-width: 768px) and (max-width: 1199px) {
+    .req-tabla th,
+    .req-tabla td {
+        padding-inline: var(--space-2);
+    }
 }
 
-/* Estrecho: cada fila se apila como una tarjeta, sin desplazamiento horizontal. La cabecera sigue disponible para el lector. */
-@media (max-width: 640px) {
-    .req-tabla,
-    .req-tabla tbody,
-    .req-tabla tr,
-    .req-tabla td {
-        display: block;
-        width: 100%;
-        box-sizing: border-box;
-    }
-
+/* Móvil: la tabla pide mucho más que la pantalla y la acción quedaba fuera. Como en el listado de Trabajadores, cada fila
+   pasa a ser una ficha: el requerimiento y su acción en la primera línea y el resto debajo. */
+@media (max-width: 767px) {
     .req-tabla thead {
         position: absolute;
         width: 1px;
@@ -62,30 +53,76 @@
         clip: rect(0, 0, 0, 0);
     }
 
-    .req-tabla tr {
-        padding: 8px 0;
-        border-bottom: 1px solid var(--color-border);
+    .req-tabla tbody {
+        display: block;
+    }
+
+    .req-tabla tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: var(--space-2) var(--space-3);
+        padding: var(--space-3);
+        border-bottom: 1px solid var(--color-fila-divisor);
+    }
+
+    .req-tabla tbody tr:last-child {
+        border-bottom: none;
     }
 
     .req-tabla tbody td {
-        height: auto;
-        padding: 4px 12px;
+        grid-column: 1 / -1;
+        min-width: 0;
+        padding: 0;
         border: 0;
+        white-space: normal;
         overflow-wrap: anywhere;
     }
 
-    .req-tabla td[data-etiqueta]::before {
+    .req-tabla tbody td:first-child {
+        grid-column: 1;
+        grid-row: 1;
+    }
+
+    .req-tabla tbody td.req-accion {
+        grid-column: 2;
+        grid-row: 1;
+        align-self: start;
+        white-space: nowrap;
+    }
+
+    .req-tabla tbody td.col-estado {
+        width: auto;
+        max-width: none;
+    }
+
+    /* El resalte va en la ficha entera, no en cada bloque. */
+    .req-tabla tbody tr:hover {
+        background-color: var(--color-fila-hover);
+    }
+
+    .req-tabla tbody tr:hover td {
+        background-color: transparent;
+    }
+
+    /* Sin cabecera a la vista, cada dato dice de qué es. */
+    .req-tabla tbody td[data-etiqueta]::before {
         content: attr(data-etiqueta);
         display: block;
         font-size: 13px;
         color: var(--color-text-muted);
     }
 
-    .req-tabla tbody td.req-accion {
-        text-align: left;
-    }
-
     .req-filtro-cliente {
         width: 100%;
     }
+}
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
 }

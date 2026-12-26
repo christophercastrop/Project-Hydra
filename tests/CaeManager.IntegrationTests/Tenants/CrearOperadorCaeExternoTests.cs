@@ -738,6 +738,9 @@ public class CrearOperadorCaeExternoTests : IAsyncLifetime
         public Task<Result> CambiarActivacionAsync(Guid usuarioId, bool activar, CancellationToken cancellationToken = default) =>
             reales.CambiarActivacionAsync(usuarioId, activar, cancellationToken);
 
+        public Task<Result> LevantarBloqueoTemporalAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
+            reales.LevantarBloqueoTemporalAsync(usuarioId, cancellationToken);
+
         public Task<Result> EliminarAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
             reales.EliminarAsync(usuarioId, cancellationToken);
 

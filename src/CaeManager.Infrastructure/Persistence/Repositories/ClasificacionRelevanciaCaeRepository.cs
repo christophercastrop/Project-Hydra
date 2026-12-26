@@ -8,6 +8,8 @@ public class ClasificacionRelevanciaCaeRepository(CaeManagerDbContext dbContext)
 {
     public void Agregar(ClasificacionRelevanciaCae clasificacion) => dbContext.ClasificacionesRelevanciaCae.Add(clasificacion);
 
-    public Task<ClasificacionRelevanciaCae?> ObtenerPorConversacionIdAsync(Guid conversacionId, CancellationToken cancellationToken = default) =>
-        dbContext.ClasificacionesRelevanciaCae.FirstOrDefaultAsync(c => c.ConversacionId == conversacionId, cancellationToken);
+    /// <summary>También la añadida en esta unidad de trabajo: un aviso puede traer varios correos de una conversación antes de guardar.</summary>
+    public async Task<ClasificacionRelevanciaCae?> ObtenerPorConversacionIdAsync(Guid conversacionId, CancellationToken cancellationToken = default) =>
+        dbContext.ClasificacionesRelevanciaCae.Local.FirstOrDefault(c => c.ConversacionId == conversacionId)
+        ?? await dbContext.ClasificacionesRelevanciaCae.FirstOrDefaultAsync(c => c.ConversacionId == conversacionId, cancellationToken);
 }
