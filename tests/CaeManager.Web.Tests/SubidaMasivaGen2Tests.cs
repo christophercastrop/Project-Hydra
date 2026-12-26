@@ -216,6 +216,88 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         _mediador.Recibidas.Select(r => r.Token).Should().OnlyContain(t => t == token);
     }
 
+    [Fact]
+    public async Task La_foto_llega_al_detector_como_pdf_y_conserva_su_nombre_en_la_fila()
+    {
+        var cut = Render<SubidaMasiva>();
+        var foto = new ArchivoContado("foto.png", DimensionesImagenTests.CrearPngUniforme(200, 150), "image/png");
+
+        await SubirLoteAsync(cut, foto);
+
+        var consulta = _mediador.Recibidas.Select(r => r.Peticion).OfType<DetectarCamposDocumentoQuery>()
+            .Should().ContainSingle().Which;
+        consulta.Contenido.AsSpan().StartsWith("%PDF-"u8).Should().BeTrue();
+        Path.GetExtension(consulta.NombreArchivo).Should().Be(".pdf");
+        cut.Find(".item-subida-masiva-nombre").TextContent.Should().Be("foto.png");
+    }
+
+    [Theory]
+    [InlineData(95, 2)]
+    [InlineData(95, 0)]
+    [InlineData(60, 2)]
+    [InlineData(60, 0)]
+    public async Task La_fila_avisa_de_la_lectura_parcial_antes_de_confirmar(int confianza, int sinLeer)
+    {
+        if (confianza == 95)
+            PrepararPropuesta(confianza, new DateOnly(2026, 3, 1));
+        _mediador.Deteccion = (_mediador.Deteccion ?? new DeteccionCamposDocumentoDto(null, null, confianza))
+            with
+        { PaginasSinLeer = sinLeer };
+        var cut = Render<SubidaMasiva>();
+
+        await ProcesarAsync(cut, "propuesta.pdf");
+
+        var fila = FilaDe(cut, "propuesta.pdf");
+        fila.TextContent.Should().Contain("Pendiente de confirmar").And.Contain($"{confianza} % de confianza IA");
+        var aviso = fila.QuerySelector(".item-subida-masiva-propuesta[role=status]");
+        if (sinLeer > 0)
+            (aviso?.TextContent).Should().Be("Páginas que la IA no ha leído: 2.");
+        else
+            aviso.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task El_progreso_del_lote_tiene_nombre_y_el_rechazo_anuncia_el_archivo_y_el_motivo()
+    {
+        var cut = Render<SubidaMasiva>();
+
+        await SubirLoteAsync(cut, new ArchivoContado("valido.pdf", CrearPdf()),
+            new ArchivoContado("rechazado.pdf", "sin cabecera"u8.ToArray()));
+
+        cut.Find(".barra-progreso-subida[role=progressbar]").GetAttribute("aria-label").Should().Be("Progreso del lote");
+        var aceptado = FilaDe(cut, "valido.pdf");
+        aceptado.TextContent.Should().Contain("Pendiente de confirmar");
+        aceptado.QuerySelector("[role=alert]").Should().BeNull();
+        FilaDe(cut, "rechazado.pdf").QuerySelector(".item-subida-masiva-error")!.TextContent
+            .Should().Contain("El contenido real no coincide con la extensión");
+        cut.FindAll("[role=alert]").Should().ContainSingle().Which.TextContent
+            .Should().Contain("rechazado.pdf").And.Contain("El contenido real no coincide con la extensión");
+    }
+
+    [Theory]
+    [InlineData("Ambiguos")]
+    [InlineData("Creados")]
+    public async Task El_rechazo_se_anuncia_aunque_el_filtro_oculte_la_fila(string filtro)
+    {
+        var cut = Render<SubidaMasiva>();
+        await SubirLoteAsync(cut, new ArchivoContado("valido.pdf", CrearPdf()));
+        Task Filtrar(string nombre) => cut.FindAll("button.filtro-lote")
+            .Single(b => b.TextContent.Trim() == nombre).ClickAsync(new MouseEventArgs());
+        await Filtrar(filtro);
+
+        await SubirLoteAsync(cut, new ArchivoContado("rechazado.pdf", "sin cabecera"u8.ToArray()));
+
+        cut.FindAll(".item-subida-masiva-error").Should().BeEmpty();
+        var anuncio = cut.FindAll("[role=alert]").Should().ContainSingle().Which.TextContent;
+        anuncio.Should().Contain("rechazado.pdf").And.Contain("El contenido real no coincide con la extensión");
+        await Filtrar("Errores");
+        FilaDe(cut, "rechazado.pdf").QuerySelector("[role=alert]").Should().BeNull();
+        cut.FindAll("[role=alert]").Should().ContainSingle().Which.TextContent.Should().Be(anuncio);
+    }
+
+    private static Task SubirLoteAsync(IRenderedComponent<SubidaMasiva> cut, params IBrowserFile[] archivos) =>
+        cut.InvokeAsync(() => cut.FindComponent<InputFile>().Instance.OnChange.InvokeAsync(new InputFileChangeEventArgs(archivos)));
+
     /// <summary>
     /// R-1 (F-04, subida múltiple): antes, confianza >= 95 con Trabajador y tipo resueltos creaba el
     /// Documento sin que nadie mirase, con fecha de emisión "hoy". Ahora la IA solo propone.
@@ -680,6 +762,8 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         filaGrande.QuerySelector(".item-subida-masiva-badges")!.TextContent.Should().Contain("Error");
         filaGrande.QuerySelector(".item-subida-masiva-error")!.TextContent.Should()
             .Be("«grande.pdf» supera el límite de 10 MB por archivo y no se ha subido.");
+        cut.FindAll("[role=alert]").Should().ContainSingle().Which.TextContent.Should()
+            .Be(filaGrande.QuerySelector(".item-subida-masiva-error")!.TextContent);
 
         var filaValida = cut.FindAll(".item-subida-masiva").Single(f => f.QuerySelector(".item-subida-masiva-nombre")!.TextContent == "valido.pdf");
         filaValida.TextContent.Should().Contain("Pendiente de confirmar", "el archivo válido del mismo lote se procesa igual");
@@ -1292,13 +1376,13 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         Directory.GetFiles(almacen.Directorio).Should().BeEmpty();
         await DisposeComponentsAsync();
     }
-    private sealed class ArchivoContado(string nombre, byte[] contenido) : IBrowserFile
+    private sealed class ArchivoContado(string nombre, byte[] contenido, string tipoContenido = "application/pdf") : IBrowserFile
     {
         public int Aperturas { get; private set; }
         public string Name => nombre;
         public DateTimeOffset LastModified => DateTimeOffset.UnixEpoch;
         public long Size => contenido.Length;
-        public string ContentType => "application/pdf";
+        public string ContentType => tipoContenido;
         public Stream OpenReadStream(long maxAllowedSize = 512000, CancellationToken cancellationToken = default)
         {
             Aperturas++;

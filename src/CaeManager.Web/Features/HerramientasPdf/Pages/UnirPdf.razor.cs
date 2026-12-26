@@ -63,6 +63,7 @@ public partial class UnirPdf : CaeManager.Web.Components.PaginaInteractiva, IDis
     private bool _desechado;
     private bool _documentosAbiertos;
     private bool _cargandoDocumentos;
+    private int _consultaDocumentos;
     private string? _error;
     private string _nombreUnido = string.Empty;
     private int _paginasUnido;
@@ -148,21 +149,29 @@ public partial class UnirPdf : CaeManager.Web.Components.PaginaInteractiva, IDis
     private async Task AlternarDocumentosAsync()
     {
         _documentosAbiertos = !_documentosAbiertos;
-        if (_documentosAbiertos)
-            await CargarDocumentosAsync();
+        await CargarDocumentosAsync();
     }
 
     private async Task CargarDocumentosAsync()
     {
-        if (_empresaId is not { } empresaId)
+        // Cerrar la lista o retirar la selección de Empresa también invalida la consulta anterior.
+        var consulta = ++_consultaDocumentos;
+        if (!_documentosAbiertos || _empresaId is not { } empresaId)
+        {
+            _cargandoDocumentos = false;
             return;
+        }
 
         _cargandoDocumentos = true;
         _error = null;
+        var token = _ciclo.Token;
         try
         {
             var lista = await PuertaAccesoDatos.EjecutarAsync(
-                () => Mediator.Send(new ListarDocumentosParaUnirQuery(empresaId), _ciclo.Token));
+                () => Mediator.Send(new ListarDocumentosParaUnirQuery(empresaId), token));
+            if (_desechado || consulta != _consultaDocumentos)
+                return;
+
             if (lista.EsFallido)
             {
                 _documentos = [];
@@ -176,12 +185,16 @@ public partial class UnirPdf : CaeManager.Web.Components.PaginaInteractiva, IDis
         }
         finally
         {
-            _cargandoDocumentos = false;
+            if (!_desechado && consulta == _consultaDocumentos)
+                _cargandoDocumentos = false;
         }
     }
 
     private void AnadirDocumento(DocumentoParaUnirDto documento)
     {
+        if (!_documentosAbiertos || _cargandoDocumentos || !_documentos.Contains(documento))
+            return;
+
         // Mientras se une, la lista no se toca: UnirAsync la recorre con esperas y quitar un elemento rompería su lectura.
         if (_uniendo || _elementos.Count >= LimitesUnionPdf.MaximoFicheros || _elementos.Any(e => e.DocumentoId == documento.Id))
             return;
@@ -194,7 +207,7 @@ public partial class UnirPdf : CaeManager.Web.Components.PaginaInteractiva, IDis
 
     private async Task CargarArchivosAsync(InputFileChangeEventArgs evento)
     {
-        if (_cargando || _uniendo || _almacen is null || !PuedeAnadir)
+        if (_desechado || _cargando || _uniendo || _almacen is null || !PuedeAnadir)
             return;
 
         IReadOnlyList<IBrowserFile> archivos;
@@ -210,17 +223,22 @@ public partial class UnirPdf : CaeManager.Web.Components.PaginaInteractiva, IDis
 
         _error = null;
         OlvidarFirmas();
+        var token = _ciclo.Token;
         _cargando = true;
-        await InvokeAsync(StateHasChanged);
 
         var errores = new List<string>();
         try
         {
+            await InvokeAsync(StateHasChanged);
+            token.ThrowIfCancellationRequested();
             foreach (var archivo in archivos)
             {
                 if (_elementos.Count >= LimitesUnionPdf.MaximoFicheros)
                 {
-                    errores.Add(Textos["UnirErrorMaximoFicheros", LimitesUnionPdf.MaximoFicheros]);
+                    // La subida anterior puede haber dado ya este aviso: se dice una vez, y nunca se calla por otro rechazo.
+                    string aviso = Textos["UnirErrorMaximoFicheros", LimitesUnionPdf.MaximoFicheros];
+                    if (!errores.Contains(aviso))
+                        errores.Add(aviso);
                     break;
                 }
 
@@ -236,10 +254,15 @@ public partial class UnirPdf : CaeManager.Web.Components.PaginaInteractiva, IDis
                     break;
                 }
 
-                var error = await AnadirSubidoAsync(archivo);
+                var error = await AnadirSubidoAsync(archivo, token);
+                token.ThrowIfCancellationRequested();
                 if (error is not null)
                     errores.Add(error);
             }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return;
         }
         finally
         {
@@ -250,21 +273,25 @@ public partial class UnirPdf : CaeManager.Web.Components.PaginaInteractiva, IDis
     }
 
     /// <summary>Guarda el PDF en el almacén temporal y lo lee una vez para contar sus páginas y ver si lleva firma. <c>null</c> si entró.</summary>
-    private async Task<string?> AnadirSubidoAsync(IBrowserFile archivo)
+    private async Task<string?> AnadirSubidoAsync(IBrowserFile archivo, CancellationToken token)
     {
         ArchivoTemporal? guardado = null;
         try
         {
             guardado = await _almacen!.GuardarAsync(
-                () => archivo.OpenReadStream(LimitesArchivoSubido.TamanoMaximoBytes, _ciclo.Token),
-                archivo.Size, LimitesArchivoSubido.TamanoMaximoBytes, cancellationToken: _ciclo.Token);
+                () => archivo.OpenReadStream(LimitesArchivoSubido.TamanoMaximoBytes, token),
+                archivo.Size, LimitesArchivoSubido.TamanoMaximoBytes, cancellationToken: token);
+            token.ThrowIfCancellationRequested();
 
             Result<InfoPdfParaUnir> info;
-            ReservaMemoriaDocumentos? reserva = await PresupuestoMemoria.ReservarAsync(guardado.TamanoBytes, _ciclo.Token);
+            ReservaMemoriaDocumentos? reserva = await PresupuestoMemoria.ReservarAsync(guardado.TamanoBytes, token);
             try
             {
-                var contenido = await _almacen.LeerAsync(guardado, _ciclo.Token);
-                info = await Mediator.Send(new PrepararUnionPdfQuery(contenido, archivo.Name), _ciclo.Token);
+                token.ThrowIfCancellationRequested();
+                var contenido = await _almacen.LeerAsync(guardado, token);
+                token.ThrowIfCancellationRequested();
+                info = await Mediator.Send(new PrepararUnionPdfQuery(contenido, archivo.Name), token);
+                token.ThrowIfCancellationRequested();
             }
             catch (EntradaPdfRetenidaException)
             {
@@ -284,6 +311,13 @@ public partial class UnirPdf : CaeManager.Web.Components.PaginaInteractiva, IDis
                 return TextoDeEntrada(info.Error.Codigo, archivo.Name);
             }
 
+            // Un Documento almacenado puede haber ocupado la última plaza durante la inspección.
+            if (_elementos.Count >= LimitesUnionPdf.MaximoFicheros)
+            {
+                _almacen.Eliminar(guardado);
+                return Textos["UnirErrorMaximoFicheros", LimitesUnionPdf.MaximoFicheros];
+            }
+
             _elementos.Add(new ElementoUnion(archivo.Name, null, guardado, info.Valor.NumeroPaginas, info.Valor.EstaFirmado));
             return null;
         }
@@ -296,6 +330,12 @@ public partial class UnirPdf : CaeManager.Web.Components.PaginaInteractiva, IDis
             if (guardado is not null)
                 _almacen!.Eliminar(guardado);
             return Textos["ErrorSinEspacio"];
+        }
+        catch (IOException)
+        {
+            if (guardado is not null)
+                _almacen!.Eliminar(guardado);
+            return Textos["UnirErrorIlegible", archivo.Name];
         }
     }
 
