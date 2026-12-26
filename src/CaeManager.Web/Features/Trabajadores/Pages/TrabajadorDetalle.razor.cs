@@ -1269,8 +1269,9 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
 
     /// <summary>
     /// «Deshacer» del aviso de baja: reabre la misma asignación, con su fecha
-    /// de alta de siempre. El comando comprueba otra vez la autoridad y que no
-    /// haya otra alta del trabajador en ese centro.
+    /// de alta de siempre. El comando comprueba la autoridad sobre el Centro, que la
+    /// baja sea de quien la deshace y esté en plazo, y que no haya otra alta del
+    /// trabajador en ese centro.
     /// </summary>
     private async Task DeshacerBajaAsignacionAsync(Guid asignacionId)
     {
