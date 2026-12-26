@@ -167,7 +167,8 @@
                        gestor qué cambia si la marca. *@
                     <p class="texto-vacio-seccion">Prioriza sus vencimientos.</p>
 
-                    <CampoTextarea Etiqueta="@Textos["AltaGuiadaNotasCliente"]" Valor="@_notasCliente" ValorChanged="v => _notasCliente = v" Filas="3" />
+                    <CampoTextarea Etiqueta="@Textos["AltaGuiadaNotasCliente"]" Valor="@_notasCliente" ValorChanged="v => _notasCliente = v" Filas="3"
+                                   MensajeError="@ObtenerError(_erroresCliente, nameof(CrearClienteCommand.Notas))" />
                 }
 
                 <div class="acciones-formulario">
@@ -201,7 +202,7 @@
                 <div class="acciones-formulario">
                     @if (_vinculacionEmpresaClientePendiente)
                     {
-                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => ReintentarVinculacionClienteAsync(_clienteId.Value)">
+                        <Boton Variante="VarianteBoton.Secundario" Cargando="_guardandoCliente" OnClick="() => ReintentarVinculacionClienteAsync(_clienteId.Value)">
                             Reintentar vinculación
                         </Boton>
                     }
@@ -224,9 +225,12 @@
 
             <CampoTexto Etiqueta="Nombre" Valor="@_nombreCentro" ValorChanged="v => _nombreCentro = v"
                         OnBlur="ValidarNombreCentroAsync" MensajeError="@ObtenerError(_erroresCentro, nameof(CrearCentroCommand.Nombre))" />
-            <CampoTexto Etiqueta="Código de centro" Valor="@_codigoCentro" ValorChanged="v => _codigoCentro = v" />
-            <CampoTexto Etiqueta="Dirección" Valor="@_direccionCentro" ValorChanged="v => _direccionCentro = v" />
-            <CampoTexto Etiqueta="Contacto" Valor="@_contactoCentro" ValorChanged="v => _contactoCentro = v" />
+            <CampoTexto Etiqueta="Código de centro" Valor="@_codigoCentro" ValorChanged="v => _codigoCentro = v"
+                        MensajeError="@ObtenerError(_erroresCentro, nameof(CrearCentroCommand.CodigoCentro))" />
+            <CampoTexto Etiqueta="Dirección" Valor="@_direccionCentro" ValorChanged="v => _direccionCentro = v"
+                        MensajeError="@ObtenerError(_erroresCentro, nameof(CrearCentroCommand.Direccion))" />
+            <CampoTexto Etiqueta="Contacto" Valor="@_contactoCentro" ValorChanged="v => _contactoCentro = v"
+                        MensajeError="@ObtenerError(_erroresCentro, nameof(CrearCentroCommand.Contacto))" />
             <CampoTexto Etiqueta="Contrato vigente hasta" Type="date" Valor="@_contratoVigenteHasta" ValorChanged="v => _contratoVigenteHasta = v"
                         FechaNoValida="_contratoVigenteHastaNoValido" FechaNoValidaChanged="AlCambiarContratoVigenteHastaNoValido" />
 
@@ -295,8 +299,10 @@
             {
                 <p class="texto-ayuda-campo" data-aviso="pasaporte" role="status">@CaeManager.Domain.Trabajadores.CriterioDocumentoIdentidadTrabajador.AvisoPasaporte</p>
             }
-            <CampoTexto Etiqueta="Puesto" Valor="@_puestoTrabajador" ValorChanged="v => _puestoTrabajador = v" />
-            <CampoTexto Etiqueta="Email" Valor="@_emailTrabajador" ValorChanged="v => _emailTrabajador = v" />
+            <CampoTexto Etiqueta="Puesto" Valor="@_puestoTrabajador" ValorChanged="v => _puestoTrabajador = v"
+                        MensajeError="@ObtenerError(_erroresTrabajador, nameof(CrearTrabajadorCommand.Puesto))" />
+            <CampoTexto Etiqueta="Email" Valor="@_emailTrabajador" ValorChanged="v => _emailTrabajador = v"
+                        MensajeError="@ObtenerError(_erroresTrabajador, nameof(CrearTrabajadorCommand.Email))" />
 
             <div class="acciones-formulario">
                 <Boton Variante="VarianteBoton.Primario" Cargando="_guardandoTrabajador" OnClick="GuardarTrabajadorAsync">Guardar trabajador</Boton>

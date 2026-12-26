@@ -128,7 +128,8 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
                 CodigosRevisionIa.CodigoTitularSinCotejarARevisarIndividualmente,
                 "No consta que el nombre de este Documento de Trabajador sea el del Trabajador: ábrelo, comprueba que es de ese Trabajador y acéptalo de uno en uno."));
 
-        var tipoDocumento = await tiposDocumentoContext.TiposDocumento
+        // Sin rastrear: la vigencia se calcula con el plazo que tiene el tipo ahora, no con el que ya leyó este circuito.
+        var tipoDocumento = await tiposDocumentoContext.TiposDocumento.AsNoTracking()
             .FirstOrDefaultAsync(t => t.Id == documento.TipoDocumentoId, cancellationToken);
         if (tipoDocumento is null)
             return Result.Fallo(Error.Crear("Documento.TipoDocumentoNoEncontrado", "No encontramos el tipo de documento asociado."));
@@ -146,8 +147,9 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
 
         // Un vencimiento, leído o propio del documento, que llega antes que el calculado cambia la vigencia: lo ve una
         // persona antes de aceptarlo.
-        if (request.SoloSiLaVigenciaLaFijaElTipo && (propia is not null || revision.FechaVencimientoDetectada <
-            CalculadoraEstadoDocumento.CalcularFechaVencimiento(revision.FechaEmisionDetectada.Value, tipoDocumento.VigenciaMeses)))
+        if (request.SoloSiLaVigenciaLaFijaElTipo && !CalculadoraEstadoDocumento.LaVigenciaLaFijaElPlazo(
+                documento.FechaEmision, documento.FechaVencimiento,
+                revision.FechaEmisionDetectada, revision.FechaVencimientoDetectada, tipoDocumento.VigenciaMeses))
             return Result.Fallo(Error.Crear(
                 CodigosRevisionIa.CodigoVigenciaARevisarIndividualmente,
                 "Este documento vence antes de lo que calcula su tipo: acepta esta lectura de una en una."));

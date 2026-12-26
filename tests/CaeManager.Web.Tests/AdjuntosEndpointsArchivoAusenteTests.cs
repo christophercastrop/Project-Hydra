@@ -1,10 +1,12 @@
 ﻿using System.Reflection;
 using System.Text;
+using CaeManager.Application.Blindaje42.Queries.ObtenerJustificanteCertificacionTgssParaDescarga;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerAdjuntoParaDescarga;
 using CaeManager.Application.Documentos.Queries.ObtenerFirmaGuardadaUsuario;
 using CaeManager.Application.Documentos.Queries.ObtenerSelloEmpresa;
 using CaeManager.Domain.Documentos;
+using CaeManager.Web.Features.Blindaje42;
 using CaeManager.Web.Features.Centros;
 using CaeManager.Web.Features.Comunicaciones;
 using CaeManager.Web.Features.Documentos;
@@ -24,6 +26,7 @@ public class AdjuntosEndpointsArchivoAusenteTests
 
     [Theory]
     [InlineData("comunicacion")]
+    [InlineData("justificante")]
     [InlineData("requisito")]
     [InlineData("firma")]
     [InlineData("sello")]
@@ -44,6 +47,7 @@ public class AdjuntosEndpointsArchivoAusenteTests
 
     [Theory]
     [InlineData("comunicacion")]
+    [InlineData("justificante")]
     [InlineData("requisito")]
     [InlineData("firma")]
     [InlineData("sello")]
@@ -58,10 +62,56 @@ public class AdjuntosEndpointsArchivoAusenteTests
         avisos.Entradas.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("evidencia.pdf", "application/pdf")]
+    [InlineData("evidencia.png", "image/png")]
+    [InlineData("evidencia.jpeg", "image/jpeg")]
+    [InlineData("evidencia.html", "application/octet-stream")]
+    public async Task El_justificante_de_la_TGSS_sale_como_descarga_con_el_tipo_de_su_extension(string nombre, string tipo)
+    {
+        var contexto = Contexto();
+        var resultado = await Blindaje42Endpoints.ServirJustificanteAsync(RecursoId, contexto,
+            new MediatorFalso(new JustificanteParaDescargaDto(nombre, Clave)), new Almacen(true), new FabricaDeRegistroEspia(), default);
+        await resultado.ExecuteAsync(contexto);
+
+        contexto.Response.ContentType.Should().Be(tipo);
+        contexto.Response.Headers.ContentDisposition.ToString().Should().StartWith("attachment").And.Contain(nombre);
+    }
+
+    [Fact]
+    public async Task Un_justificante_que_la_consulta_no_entrega_responde_404_sin_abrir_el_almacen()
+    {
+        var contexto = Contexto();
+        // El almacén sin fichero avisaría si se abriese: sin avisos, no se abrió.
+        var avisos = new FabricaDeRegistroEspia();
+        var resultado = await Blindaje42Endpoints.ServirJustificanteAsync(RecursoId, contexto,
+            new MediatorFalso(null), new Almacen(false), avisos, default);
+        await resultado.ExecuteAsync(contexto);
+
+        contexto.Response.StatusCode.Should().Be(404);
+        avisos.Entradas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_la_lectura_del_justificante_no_se_puede_registrar_no_sale_contenido()
+    {
+        var contexto = Contexto();
+        var avisos = new FabricaDeRegistroEspia();
+        var resultado = await Blindaje42Endpoints.ServirJustificanteAsync(RecursoId, contexto,
+            new MediatorFalso(new TimeoutException()), new Almacen(true), avisos, default);
+        await resultado.ExecuteAsync(contexto);
+
+        contexto.Response.StatusCode.Should().Be(503);
+        ((MemoryStream)contexto.Response.Body).Length.Should().Be(0);
+        avisos.Entradas.Should().ContainSingle();
+    }
+
     private static Task<IResult> ServirAsync(string camino, HttpContext contexto, IFileStorageService almacen, ILoggerFactory avisos) => camino switch
     {
         "comunicacion" => ComunicacionesEndpoints.ServirAdjuntoAsync(RecursoId,
             new MediatorFalso(new AdjuntoParaDescargaDto("adjunto.png", "image/png", Clave)), almacen, avisos, default),
+        "justificante" => Blindaje42Endpoints.ServirJustificanteAsync(RecursoId, contexto,
+            new MediatorFalso(new JustificanteParaDescargaDto("evidencia.png", Clave)), almacen, avisos, default),
         "requisito" => RequisitosDocumentalesEndpoints.ServirPlantillaAsync(RecursoId,
             DispatchProxy.Create<ITipoDocumentoCentroRepository, RepositorioProxy>(),
             DispatchProxy.Create<IAlcanceDatosService, AlcanceProxy>(), almacen, avisos, default),
