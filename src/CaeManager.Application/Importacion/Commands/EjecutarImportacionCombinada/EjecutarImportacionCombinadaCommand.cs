@@ -190,6 +190,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
             clientesIdPorRazonSocial.Agregar(cliente.RazonSocial, cliente.Id);
 
         var clientesCreados = 0;
+        var idsDeClientesCreados = new HashSet<Guid>();
         var clientesActualizados = 0;
 
         // Una razón social que IX_Empresas_TenantId_RazonSocial rechazaría (otra Empresa del Tenant
@@ -304,6 +305,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 clientesPorCif[fila.Cif.Trim().ToUpperInvariant()] = cliente;
                 clientesIdPorRazonSocial.Fijar(fila.RazonSocial, cliente.Id);
                 clientesCreados++;
+                idsDeClientesCreados.Add(cliente.Id);
             }
             catch (ArgumentException ex)
             {
@@ -323,10 +325,12 @@ public class EjecutarImportacionCombinadaCommandHandler(
             if (clientesIdPorRazonSocial.Buscar(razonSocial, out var citadoId) != ResultadoBusquedaPorNombre.Unico || !ambito.Cliente(citadoId))
                 continue;
             var cifDeclarado = cif.Trim().ToUpperInvariant();
-            // Un Cliente sin CIF en el sistema puede ser el de la fila, salvo que ese CIF sea de otro Cliente del ámbito.
+            // Un Cliente sin CIF en el sistema puede ser el de la fila, salvo que ese CIF sea de otro Cliente del ámbito o de uno
+            // que acaba de crear esta carga.
             var esOtro = cifPorId.TryGetValue(citadoId, out var cifDelCitado)
                 ? !string.Equals(cifDelCitado, cifDeclarado, StringComparison.OrdinalIgnoreCase)
-                : clientesPorCif.TryGetValue(cifDeclarado, out var titular) && ambito.Cliente(titular.Id);
+                : clientesPorCif.TryGetValue(cifDeclarado, out var titular)
+                    && (idsDeClientesCreados.Contains(titular.Id) || ambito.Cliente(titular.Id));
             if (!esOtro) continue;
             clientesIdPorRazonSocial.Rechazar(razonSocial);
             nombresConOtroCif.Add(razonSocial);

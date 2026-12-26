@@ -249,10 +249,14 @@ public class RecorteDeAnalisisAlAmbitoTests
         recortado.Omitidos.Should().BeEmpty();
     }
 
+    public static TheoryData<string> MotivosDelTipoDeDocumento =>
+        [MotivosDeOmision.TipoDocumentoArchivado, MotivosDeOmision.TipoDocumentoDeOtroAmbito];
+
     [Theory]
     [InlineData("No existe este tipo de documento en el catálogo del sistema.")]
     [InlineData("La fecha de emisión (01/01/2099) es futura; no se puede importar.")]
     [InlineData("Fila duplicada dentro del propio archivo.")]
+    [MemberData(nameof(MotivosDelTipoDeDocumento))]
     public async Task Plantilla_de_documentos_no_distingue_por_el_motivo_posterior_un_DNI_fuera_de_ambito(string motivoPosterior)
     {
         var escenario = Existente();
@@ -274,6 +278,7 @@ public class RecorteDeAnalisisAlAmbitoTests
     [InlineData("No existe este tipo de documento en el catálogo del sistema.")]
     [InlineData("La fecha de emisión (01/01/2099) es futura; no se puede importar.")]
     [InlineData("Fila duplicada dentro del propio archivo.")]
+    [MemberData(nameof(MotivosDelTipoDeDocumento))]
     public async Task Plantilla_de_documentos_conserva_el_motivo_posterior_de_un_DNI_dentro_de_ambito(string motivo)
     {
         var escenario = Existente();

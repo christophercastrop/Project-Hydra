@@ -105,10 +105,12 @@ public class EjecutarImportacionCombinadaAmbitoCargaMasivaTests
     [InlineData("A58818501", true, false)]
     [InlineData("P1234567D", true, false)]
     [InlineData("P1234567D", true, true)]
+    [InlineData("P1234567D", true, false, true)]
     public async Task Un_nombre_de_la_cartera_con_otro_CIF_omite_las_filas_que_lo_citan_con_el_mismo_motivo(
-        string cif, bool enMayusculas, bool carteraUniversal)
+        string cif, bool enMayusculas, bool carteraUniversal, bool sinCifEnElSistema = false)
     {
         var (escenario, dentro, _, proveedora) = Escenario();
+        if (sinCifEnElSistema) dentro.Actualizar(dentro.RazonSocial, null);
         var nombre = enMayusculas ? dentro.RazonSocial.ToUpperInvariant() : dentro.RazonSocial;
         IAlcanceDatosService alcance = carteraUniversal
             ? new CarteraUniversalConListaExplicita([dentro.Id], [proveedora.Id], [])
