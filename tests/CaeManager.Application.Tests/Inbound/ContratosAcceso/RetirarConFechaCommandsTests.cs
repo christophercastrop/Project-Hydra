@@ -385,6 +385,51 @@ public class RetirarConFechaCommandsTests
         (antiguo.VigenteDesde, antiguo.ToleranciaDias).Should().Be((contrato.FechaInicio.AddDays(-3), (int?)0));
     }
 
+    /// <summary>
+    /// Lo aceptado cuenta desde el alta del ajuste que pide el documento específico (CA-16): cambiar el ámbito de una inclusión sin
+    /// empezar da de alta otra y anula la anterior; cambiar lo demás la edita y conserva su alta.
+    /// </summary>
+    [Theory]
+    [InlineData(AmbitoDocumentoRequisito.GeneralTec, false)]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoCentro, true)]
+    public async Task Cambiar_el_ambito_de_una_inclusion_sin_empezar_da_de_alta_otra(AmbitoDocumentoRequisito nuevo, bool seSustituye)
+    {
+        var futura = AjusteRequisitoContrato.Incluir(
+            Empezado().Id, Tipo(), Inclusion, "Motivo", _usuario, Hoy.AddDays(5), Hoy.AddDays(30), Hoy);
+        _ajustes.Agregar(futura);
+
+        var resultado = await Cambiar(Acotado()).Handle(
+            new CambiarAjusteRequisitoContratoCommand(futura.Id, null, Inclusion with { AmbitoDocumento = nuevo, Criterio = "Con firma" },
+                "Otro motivo", null, null, futura.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        (resultado.Valor != futura.Id, futura.AnuladoEnUtc is not null).Should().Be((seSustituye, seSustituye));
+        var queda = _ajustes.Lista.Should().ContainSingle(a => a.AnuladoEnUtc == null).Subject;
+        (queda.Id, queda.AmbitoDocumento, queda.Criterio, queda.Motivo, queda.VigenteDesde, queda.VigenteHasta).Should().Be(
+            (resultado.Valor, (AmbitoDocumentoRequisito?)nuevo, "Con firma", "Otro motivo", Hoy.AddDays(5), (DateOnly?)Hoy.AddDays(30)));
+    }
+
+    [Theory]
+    [InlineData(AmbitoDocumentoRequisito.GeneralTec, -1)]
+    [InlineData(AmbitoDocumentoRequisito.GeneralTec, 0)]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoCentro, -1)]
+    [InlineData(AmbitoDocumentoRequisito.EspecificoCentro, 0)]
+    public async Task Una_inclusion_sin_empezar_no_se_lleva_a_hoy_ni_antes_aunque_cambie_el_ambito(AmbitoDocumentoRequisito nuevo, int dias)
+    {
+        var futura = AjusteRequisitoContrato.Incluir(
+            Empezado().Id, Tipo(), Inclusion, "Motivo", _usuario, Hoy.AddDays(5), Hoy.AddDays(30), Hoy);
+        _ajustes.Agregar(futura);
+
+        var resultado = await Cambiar(Acotado()).Handle(
+            new CambiarAjusteRequisitoContratoCommand(futura.Id, null, Inclusion with { AmbitoDocumento = nuevo },
+                "Otro motivo", Hoy.AddDays(dias), null, futura.Version), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(AjusteRequisitoContratoErrores.Invalido("").Codigo);
+        futura.AnuladoEnUtc.Should().BeNull();
+        futura.VigenteDesde.Should().Be(Hoy.AddDays(5));
+        _ajustes.Lista.Should().ContainSingle();
+    }
+
     /// <summary>Editar uno que aún no ha empezado hasta el mismo día que el inicio del contrato se permite.</summary>
     [Fact]
     public async Task Cambiar_uno_que_aun_no_ha_empezado_al_inicio_del_contrato_lo_edita()

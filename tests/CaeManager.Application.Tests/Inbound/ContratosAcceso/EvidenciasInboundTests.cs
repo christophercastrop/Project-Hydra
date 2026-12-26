@@ -36,6 +36,7 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 public partial class EvidenciasInboundTests
 {
     private readonly Requisitos.PlantillaRequisitosRepositorioFalso _plantillas = new();
+    private readonly List<Domain.Inbound.Requisitos.AjusteRequisitoContrato> _ajustes = [];
     private static readonly byte[] Contenido = [0x25, 0x50, 0x44, 0x46, 1, 2, 3];
 
     private readonly Guid _cliente = Guid.NewGuid();
@@ -102,7 +103,7 @@ public partial class EvidenciasInboundTests
             SubidoUtc: new DateTime(2026, 3, 2, 9, 30, 0, DateTimeKind.Utc));
 
     private RegistrarEvidenciaInboundCommandHandler Registrar(string? rol = "GestorCae", Guid? clienteVisible = null, ActorAuditoria? actor = null, ICurrentUserService? usuario = null, TimeProvider? reloj = null) =>
-        new(_contratos, new Requisitos.PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, _empresas, Alcance(clienteVisible ?? _cliente), usuario ?? new UsuarioConRol(rol), _lector, _originales,
+        new(_contratos, new Requisitos.PlantillasRequisitosQueryContextFalso(_plantillas) { Ajustes = _ajustes }, _tipos, _empresas, Alcance(clienteVisible ?? _cliente), usuario ?? new UsuarioConRol(rol), _lector, _originales,
             _almacen, _repositorio, _unidad, reloj ?? new RelojFijo(new DateTimeOffset(2026, 10, 23, 9, 0, 0, TimeSpan.Zero)),
             new EvidenciasQueryContextFalso(_repositorio.Agregadas), _registro, new AutorizacionInboundQuePermite(),
             new ActorFijo(actor ?? SinImpersonacion), _serializacionFechas, new VeredictosQueryContextFalso(_veredictos.Lista), _veredictos);

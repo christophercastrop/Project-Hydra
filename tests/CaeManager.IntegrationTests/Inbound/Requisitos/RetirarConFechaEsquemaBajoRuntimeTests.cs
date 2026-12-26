@@ -529,6 +529,37 @@ public class RetirarConFechaEsquemaBajoRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// Cambiar el ámbito de una inclusión sin empezar la anula y da de alta otra con el mismo periodo (CA-16): la base admite la
+    /// anulación y la exclusión por periodo no cuenta la anulada.
+    /// </summary>
+    [Fact]
+    public async Task Cambiar_el_ambito_de_una_inclusion_sin_empezar_bajo_el_runtime_la_anula_y_da_de_alta_otra()
+    {
+        var id = await GuardarAsync(AjusteRequisitoContrato.Incluir(
+            _contrato, _tipo, Inclusion, "Visita puntual", _usuario, Hoy.AddDays(5), null, Hoy));
+        var version = await VersionAsync(id);
+
+        Guid nuevaId;
+        await using (var contexto = Contexto(_usuario))
+        {
+            var resultado = await CambiarAsync(contexto, new RelojDeLaTransaccion(contexto), id, version,
+                Inclusion with { AmbitoDocumento = AmbitoDocumentoRequisito.EspecificoCentro });
+            resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+            nuevaId = resultado.Valor;
+        }
+
+        nuevaId.Should().NotBe(id);
+        await using var comprobacion = Contexto(_usuario);
+        var ajustes = await comprobacion.Set<AjusteRequisitoContrato>().AsNoTracking()
+            .Where(a => a.Id == id || a.Id == nuevaId).ToListAsync();
+        var anterior = ajustes.Single(a => a.Id == id);
+        var nueva = ajustes.Single(a => a.Id == nuevaId);
+        anterior.AnuladoEnUtc.Should().NotBeNull();
+        (nueva.AnuladoEnUtc, nueva.AmbitoDocumento, nueva.VigenteDesde).Should().Be(
+            ((DateTime?)null, (AmbitoDocumentoRequisito?)AmbitoDocumentoRequisito.EspecificoCentro, anterior.VigenteDesde));
+    }
+
+    /// <summary>
     /// El fallo de CI del 2026-12-05 a las 23:00:05 UTC (00:00:05 en Madrid), reproducido a cualquier hora: el handler cuenta
     /// un día de Madrid anterior al de la base (su reloj, a las 23:30 UTC de dos días antes del de la base, ya es el día
     /// anterior en Madrid), acaba el ajuste «hoy» según él y la base, con su día, lo rechaza: «no se mueve a antes de hoy». El
@@ -608,7 +639,7 @@ public class RetirarConFechaEsquemaBajoRuntimeTests : IAsyncLifetime
     }
 
     private async Task<CaeManager.Domain.Common.Result<Guid>> CambiarAsync(
-        CaeManagerDbContext contexto, TimeProvider reloj, Guid id, Guid version)
+        CaeManagerDbContext contexto, TimeProvider reloj, Guid id, Guid version, AtributosInclusionRequisito? atributos = null)
     {
         var handler = new CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato.CambiarAjusteRequisitoContratoCommandHandler(
             new AjusteRequisitoContratoRepository(contexto), new ContratoAccesoRepository(contexto), contexto, contexto,
@@ -617,7 +648,7 @@ public class RetirarConFechaEsquemaBajoRuntimeTests : IAsyncLifetime
             reloj, new AutorizacionInboundQuePermite());
         return await handler.Handle(
             new CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato.CambiarAjusteRequisitoContratoCommand(
-                id, new ValoresModificadosRequisito(null, null, 0, null), null, "Sin tolerancia", null, null, version),
+                id, atributos is null ? new ValoresModificadosRequisito(null, null, 0, null) : null, atributos, "Sin tolerancia", null, null, version),
             CancellationToken.None);
     }
 

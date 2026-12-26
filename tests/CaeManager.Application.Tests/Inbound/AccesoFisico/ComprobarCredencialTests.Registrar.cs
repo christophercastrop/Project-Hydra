@@ -111,6 +111,31 @@ public partial class ComprobarCredencialTests
         (await Entrar(Token())).EsExitoso.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(false, ResultadoComprobacionCredencial.NoAutorizado)]
+    [InlineData(true, ResultadoComprobacionCredencial.Autorizado)]
+    public async Task La_porteria_y_el_Gestor_CAE_con_cartera_acotada_obtienen_el_mismo_resultado_con_varios_contratos(
+        bool segundoEnRegla, ResultadoComprobacionCredencial esperado)
+    {
+        EnRegla();
+        var otro = ContratoAcceso.Crear(_cliente, _centro, _contrato.EmpresaContratistaId, new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        _contratos.SembrarAsignacion(otro, _tenantContratista, _trabajador);
+        if (segundoEnRegla)
+        {
+            Dar(_formacion, new DateOnly(2026, 6, 1), contrato: otro);
+            Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, contrato: otro);
+        }
+
+        var porteria = await ComprobarOk(Token());
+        var gestor = await ComprobarOk(Token(), ConPuerta(CapacidadInbound.ControlarAcceso, CapacidadInbound.ValidarInbound),
+            usuario: Guid.NewGuid(), alcance: GestorConCartera());
+
+        gestor.ProyeccionCompleta.Should().BeTrue();
+        (porteria.Resultado, gestor.Resultado).Should().Be((esperado, esperado));
+    }
+
     [Fact]
     public async Task Si_la_credencial_requiere_reemision_se_dice_aunque_el_estado_salga_de_otro_contrato_asignado()
     {
@@ -778,7 +803,7 @@ public partial class ComprobarCredencialTests
         var actual = new UsuarioActual(usuario ?? _portero);
         var reloj = new RelojQueAnota(horaDelServidor ?? Ahora, _registros.Traza);
         using var relojDelFlujo = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(horaDelFlujo ?? horaDelServidor ?? Ahora));
-        var plantillas = new PlantillasRequisitosQueryContextFalso(_plantillas);
+        var plantillas = _plantillasConsulta;
         var evidencias = new EvidenciasFalsas(_evidencias, _registros.Traza);
         return comando switch
         {
