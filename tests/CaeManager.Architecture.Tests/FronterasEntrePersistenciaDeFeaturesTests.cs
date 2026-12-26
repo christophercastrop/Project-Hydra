@@ -397,6 +397,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Comunicaciones.DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler", "ITiposDocumentoQueryContext"),
         ("Comunicaciones.DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler", "ITrabajadoresQueryContext"),
         ("Comunicaciones.EditarMacroCommandHandler", "IEmpresaRepository"),
+        // Los Documentos vigentes entre los que se elige cuál renueva el adjunto: la misma lectura que el alta, solo para enseñarlos.
+        ("Comunicaciones.ObtenerDocumentosARenovarDesdeAdjuntoQueryHandler", "IDocumentosQueryContext"),
         // Lectura de adjuntos por Vega (DN-K), extraída de F-05: tipo y dueño por DNI o CIF; solo lee otras features.
         ("Comunicaciones.LectorVegaAdjunto", "IEmpresasQueryContext"),
         ("Comunicaciones.LectorVegaAdjunto", "ITiposDocumentoQueryContext"),

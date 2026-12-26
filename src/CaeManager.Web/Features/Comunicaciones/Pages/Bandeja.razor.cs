@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using CaeManager.Application.Comunicaciones.Commands.AplicarMacro;
 using CaeManager.Domain.Common;
@@ -27,6 +28,7 @@ using CaeManager.Application.Comunicaciones.Queries.ObtenerActividadBuzones;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerCompanerosGestorCae;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversaciones;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerDocumentosARenovarDesdeAdjunto;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerFormatosRequeridosCentro;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerMacros;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerMensajesBuzonPersonal;
@@ -360,6 +362,10 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private string _propietarioDocumentoFormulario = nameof(AmbitoAplicacion.Trabajador);
     private string _trabajadorDocumentoIdFormulario = string.Empty;
     private string _empresaDocumentoIdFormulario = string.Empty;
+
+    /// <summary>Los Documentos vigentes entre los que hay que elegir. Vacía mientras el servidor no diga que hay varios.</summary>
+    private IReadOnlyList<DocumentoARenovarDto> _documentosARenovar = [];
+    private string _documentoARenovarIdFormulario = string.Empty;
     private string _fechaEmisionDocumentoFormulario = string.Empty;
     private string _fechaVencimientoDocumentoFormulario = string.Empty;
 
@@ -1432,6 +1438,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         _tipoDocumentoIdFormulario = string.Empty;
         _trabajadorDocumentoIdFormulario = string.Empty;
         _empresaDocumentoIdFormulario = string.Empty;
+        OlvidarDocumentoARenovar();
         _fechaEmisionDocumentoFormulario = string.Empty;
         _fechaVencimientoDocumentoFormulario = string.Empty;
         _vencimientoDocumentoNoValido = false;
@@ -3538,6 +3545,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         _propietarioDocumentoFormulario = nameof(AmbitoAplicacion.Trabajador);
         _trabajadorDocumentoIdFormulario = string.Empty;
         _empresaDocumentoIdFormulario = string.Empty;
+        OlvidarDocumentoARenovar();
         _fechaEmisionDocumentoFormulario = FechaDeHoy.ParaCampoFecha(Reloj);
         _fechaVencimientoDocumentoFormulario = string.Empty;
         _vencimientoDocumentoNoValido = false;
@@ -3663,6 +3671,26 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             _errorActualizarDocumento = null;
     }
 
+    // Las opciones son de un tipo y un destino: al cambiar cualquiera de los dos dejan de valer.
+    private void OlvidarDocumentoARenovar()
+    {
+        _documentosARenovar = [];
+        _documentoARenovarIdFormulario = string.Empty;
+    }
+
+    private (string, string, string, string) DestinoActualizarDocumento() =>
+        (_tipoDocumentoIdFormulario, _propietarioDocumentoFormulario, _trabajadorDocumentoIdFormulario, _empresaDocumentoIdFormulario);
+
+    // La fecha de alta va siempre: dos documentos pueden coincidir en emisión y caducidad.
+    private string TextoDocumentoARenovar(DocumentoARenovarDto documento) =>
+        ErroresTextos["DocumentoARenovarOpcion", documento.FechaEmision.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture), documento.EstadoVigencia switch
+        {
+            EstadoVigenciaDocumento.NoCaduca => TextosVigenciaDocumento.Texto("NoCaduca"),
+            _ when documento.FechaVencimiento is { } vence => string.Format(
+                CultureInfo.CurrentCulture, TextosVigenciaDocumento.Texto("DetalleCaducaFecha"), vence.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)),
+            _ => TextosVigenciaDocumento.Texto("SinConfirmar"),
+        }, documento.CreadoEnUtc.EnHoraPeninsular().ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture)].Value;
+
     private async Task AplicarActualizacionDocumentoAsync()
     {
         // Con el contexto caducado el botón ya está deshabilitado; esto cubre cualquier otra vía de envío del formulario.
@@ -3705,8 +3733,16 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             return;
         }
 
+        Guid? documentoARenovarId = Guid.TryParse(_documentoARenovarIdFormulario, out var idARenovar) ? idARenovar : null;
+        if (_documentosARenovar.Count > 0 && documentoARenovarId is null)
+        {
+            _errorActualizarDocumento = ErroresTextos["DocumentoARenovarFalta"].Value;
+            return;
+        }
+
         _aplicandoDocumento = true;
         _errorActualizarDocumento = null;
+        var destino = DestinoActualizarDocumento();
         // El error y el cierre son de esta apertura del modal; si un cambio de contexto lo cerró (y quizá se reabrió con otro
         // adjunto) mientras viajaba el comando, no se escriben en el modal que haya ahora. La validación sigue siendo del servidor.
         var solicitud = _solicitudActualizarDocumentoVigente;
@@ -3717,11 +3753,32 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             var resultado = await Mediator.Send(new ActualizarDocumentoDesdeAdjuntoCommand(
                 adjuntoId, tipoDocumentoId, trabajadorId, empresaId, fechaEmision, fechaVencimientoManual,
                 string.IsNullOrWhiteSpace(_comentariosDocumentoFormulario) ? null : _comentariosDocumentoFormulario,
-                _noCaducaDocumentoFormulario), _ciclo.Token);
+                _noCaducaDocumentoFormulario, DocumentoARenovarId: documentoARenovarId), _ciclo.Token);
 
             if (resultado.EsFallido)
             {
-                if (solicitud == _solicitudActualizarDocumentoVigente) _errorActualizarDocumento = resultado.Error.Mensaje;
+                if (solicitud == _solicitudActualizarDocumentoVigente)
+                {
+                    _errorActualizarDocumento = resultado.Error.Mensaje;
+                    // Lo ofrecido o lo elegido ya no vale: el siguiente intento vuelve a pedir las opciones si hacen falta. Con cualquier
+                    // otro rechazo (una fecha, el archivo) la elección sigue en pie.
+                    if (resultado.Error.Codigo is ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoConflicto
+                        or ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoVariosVigentes)
+                        OlvidarDocumentoARenovar();
+                }
+
+                if (resultado.Error.Codigo == ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoVariosVigentes)
+                {
+                    var opciones = await Mediator.Send(
+                        new ObtenerDocumentosARenovarDesdeAdjuntoQuery(adjuntoId, tipoDocumentoId, trabajadorId, empresaId), _ciclo.Token);
+                    // Mientras viajaba la lectura se pudo cerrar el modal o cambiar el tipo o el destino: esas opciones ya no son las suyas.
+                    if (opciones.Count > 0 && solicitud == _solicitudActualizarDocumentoVigente && destino == DestinoActualizarDocumento())
+                    {
+                        _documentosARenovar = opciones;
+                        _errorActualizarDocumento = ErroresTextos["DocumentoARenovarFalta"].Value;
+                    }
+                }
+
                 await ComprobarAccesoTrasRechazoAsync(resultado.Error, vigencia);
                 return;
             }
@@ -4083,7 +4140,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     [
         _tipoDocumentoIdFormulario, _propietarioDocumentoFormulario, _trabajadorDocumentoIdFormulario,
         _empresaDocumentoIdFormulario, _fechaEmisionDocumentoFormulario, _fechaVencimientoDocumentoFormulario,
-        _noCaducaDocumentoFormulario, _comentariosDocumentoFormulario,
+        _noCaducaDocumentoFormulario, _comentariosDocumentoFormulario, _documentoARenovarIdFormulario,
     ];
 
     private object?[] ValoresRedactar() => [_conexionRedactarId, _redactarDestinatarios, _redactarAsunto, _redactarCuerpo];

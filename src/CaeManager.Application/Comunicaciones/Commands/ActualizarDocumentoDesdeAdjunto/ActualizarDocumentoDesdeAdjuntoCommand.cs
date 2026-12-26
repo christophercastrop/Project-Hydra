@@ -56,12 +56,17 @@ namespace CaeManager.Application.Comunicaciones.Commands.ActualizarDocumentoDesd
 /// <paramref name="AplicaPropuestaFijada"/> lo pone quien da el alta con la propuesta fijada en el adjunto que una persona
 /// aprobó tal como la vio (el lote), en vez de con un destino y un tipo elegidos en ese momento: si la propuesta ya es otra,
 /// es un conflicto antes de guardar nada.
+///
+/// Si el destino ya tiene Documento de ese tipo, se renueva; cuál, lo decide <see cref="DocumentoARenovar"/>. Con dos o más
+/// vigentes no se elige en silencio: responde <see cref="ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoVariosVigentes"/>
+/// sin guardar nada, y la persona dice cuál en <paramref name="DocumentoARenovarId"/>. Ese Id lo pone el cliente, así que solo
+/// vale si es un Documento operativo de ese mismo destino y tipo; si no lo es, es un conflicto.
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]
 public record ActualizarDocumentoDesdeAdjuntoCommand(
     Guid AdjuntoId, Guid TipoDocumentoId, Guid? TrabajadorId, Guid? EmpresaId,
     DateOnly FechaEmision, DateOnly? FechaVencimientoManual, string? Comentarios, bool NoCaduca = false,
-    bool AplicaPropuestaFijada = false)
+    bool AplicaPropuestaFijada = false, Guid? DocumentoARenovarId = null)
     : ICommand<Guid>;
 
 public class ActualizarDocumentoDesdeAdjuntoCommandValidator : AbstractValidator<ActualizarDocumentoDesdeAdjuntoCommand>
@@ -103,6 +108,7 @@ public class ActualizarDocumentoDesdeAdjuntoCommandHandler(
 {
     public const string CodigoConflicto = "Adjunto.Conflicto";
     public const string CodigoEstadoIndeterminado = "Adjunto.EstadoIndeterminado";
+    public const string CodigoVariosVigentes = "Adjunto.VariosDocumentosVigentes";
 
     private enum DesenlaceAlta { Confirmada, NoConfirmada, Indeterminada }
 
@@ -131,12 +137,23 @@ public class ActualizarDocumentoDesdeAdjuntoCommandHandler(
             return Result.Fallo<Guid>(Error.Crear("Adjunto.DestinoNoValido", "No encontramos ese destino."));
 
         // La búsqueda del Documento operativo se limita al destino ya autorizado y al tipo solicitado (§ 12.7).
-        var documentoExistenteId = await documentosContext.Documentos.Operativos()
-            .Where(d => d.TipoDocumentoId == request.TipoDocumentoId)
-            .Where(d => (request.TrabajadorId != null && d.TrabajadorId == request.TrabajadorId)
-                || (request.EmpresaId != null && d.EmpresaId == request.EmpresaId))
-            .Select(d => (Guid?)d.Id)
-            .FirstOrDefaultAsync(cancellationToken);
+        var candidatos = await DocumentoARenovar.CandidatosAsync(
+            documentosContext, request.TipoDocumentoId, request.TrabajadorId, request.EmpresaId, cancellationToken);
+
+        var hoy = DiaDeNegocio.Hoy();
+        Guid? documentoExistenteId;
+        if (request.DocumentoARenovarId is { } elegidoId)
+        {
+            if (candidatos.All(c => c.Id != elegidoId))
+                return Result.Fallo<Guid>(Conflicto());
+            documentoExistenteId = elegidoId;
+        }
+        else
+        {
+            if (DocumentoARenovar.Vigentes(candidatos, hoy).Count > 1)
+                return Result.Fallo<Guid>(VariosVigentes());
+            documentoExistenteId = DocumentoARenovar.Efectivo(candidatos, hoy)?.Id;
+        }
 
         // Copia a una clave propia del Documento — nunca comparte
         // ArchivoUrl con el AdjuntoMensaje de origen (ver comentario de
@@ -275,6 +292,9 @@ public class ActualizarDocumentoDesdeAdjuntoCommandHandler(
 
     private static Error Conflicto() => Error.Crear(
         CodigoConflicto, "Este adjunto o su Documento cambiaron mientras se asignaba, y no se ha guardado nada. Revísalo y vuelve a intentarlo.");
+
+    private static Error VariosVigentes() => Error.Crear(
+        CodigoVariosVigentes, "Este Trabajador o Empresa tiene varios documentos vigentes de este tipo. Elige en «Actualizar documentación» cuál renueva este adjunto.");
 
     private static Error EstadoIndeterminado() => Error.Crear(
         CodigoEstadoIndeterminado, "No hemos podido comprobar si este adjunto se asignó. Revisa su estado antes de volver a intentarlo.");

@@ -111,4 +111,16 @@
   <data name="AvisoConversacionCambiadaAlAsignar" xml:space="preserve">
     <value>La conversa ha canviat. Revisa-la abans d'assignar el Client.</value>
   </data>
+  <data name="DocumentoARenovarEtiqueta" xml:space="preserve">
+    <value>Document que renoves</value>
+  </data>
+  <data name="DocumentoARenovarElige" xml:space="preserve">
+    <value>Tria un document…</value>
+  </data>
+  <data name="DocumentoARenovarOpcion" xml:space="preserve">
+    <value>Emès el {0} · {1} · Pujat el {2}</value>
+  </data>
+  <data name="DocumentoARenovarFalta" xml:space="preserve">
+    <value>Hi ha diversos documents vigents d'aquest tipus. Tria quin renoves.</value>
+  </data>
 </root>
