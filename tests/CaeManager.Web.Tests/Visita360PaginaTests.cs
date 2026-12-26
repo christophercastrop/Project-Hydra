@@ -146,6 +146,8 @@ public partial class Visita360PaginaTests : BunitContext
                     Detalles[c.VisitaId] = Detalles[c.VisitaId] with { DocumentacionGestionadaEnUtc = new DateTime(2026, 10, 9, 10, 0, 0, DateTimeKind.Utc), Version = Guid.NewGuid() };
                     return Result.Exito(Guid.NewGuid());
                 case MarcarNotificadoClienteCommand c:
+                    if (c.Version != Detalles[c.Id].Version)
+                        return Result.Fallo(ConcurrenciaOptimista.Conflicto("esta visita"));
                     // Como el servidor: cualquier guardado de la Visita renueva su versión.
                     Detalles[c.Id] = Detalles[c.Id] with { NotificadoCliente = c.Notificado, Version = Guid.NewGuid() };
                     return Result.Exito();
@@ -1027,6 +1029,22 @@ public partial class Visita360PaginaTests : BunitContext
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<MarcarDocumentacionGestionadaCommand>().Should().ContainSingle()
             .Which.Should().Be(new MarcarDocumentacionGestionadaCommand(VisitaId, detalle.Version)));
         cut.WaitForAssertion(() => Cabecera(cut).Should().Contain("Documentación gestionada"));
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Marcar como notificada", "Revisa la marca «Avisada» antes")]
+    [InlineData("ca-ES", "Marca com a notificada", "Revisa la marca «Avisada» abans")]
+    public async Task El_conflicto_de_Avisada_se_traduce_en_Visita_360(string cultura, string boton, string mensaje)
+    {
+        using var idioma = new CulturaTemporal(cultura);
+        var detalle = Detalle();
+        var (cut, mediador) = Montar(detalle, documentacion: DocumentacionConIncidencias());
+        await cut.Find("[data-pieza=cabecera-identidad] .menu-acciones-disparador").ClickAsync(new MouseEventArgs());
+        mediador.Detalles[VisitaId] = detalle with { Version = Guid.NewGuid() };
+        await cut.FindAll(".menu-acciones-item").Single(i => i.TextContent.Trim() == boton).ClickAsync(new MouseEventArgs());
+
+        Services.GetRequiredService<ToastService>().Mensajes.Should().Contain(m => m.Tono == TonoToast.Error && m.Mensaje.Contains(mensaje));
+        mediador.Detalles[VisitaId].NotificadoCliente.Should().BeFalse();
     }
 
     /// <summary>
