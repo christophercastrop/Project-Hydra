@@ -229,20 +229,30 @@
         _guardando = true;
         try
         {
-            var id = Elegida.Id;
+            var (id, version) = (Elegida.Id, Elegida.Version);
             Result resultado = _destino switch
             {
-                DestinoAlDia => (await Mediator.Send(new MarcarAcreditacionAceptadaCommand(id, VigenciaEnPlataforma.SinConfirmar))) is { EsFallido: true } fallo
+                DestinoAlDia => (await Mediator.Send(new MarcarAcreditacionAceptadaCommand(id, VigenciaEnPlataforma.SinConfirmar, version))) is { EsFallido: true } fallo
                     ? Result.Fallo(fallo.Error) : Result.Exito(),
-                DestinoPendienteValidacion => await Mediator.Send(new MarcarAcreditacionSubidaCommand(id)),
+                DestinoPendienteValidacion => await Mediator.Send(new MarcarAcreditacionSubidaCommand(id, version)),
                 DestinoPendienteSubir => await Mediator.Send(new MarcarAcreditacionPendienteDeSubirCommand(id)),
-                DestinoRechazada => await Mediator.Send(new MarcarAcreditacionRechazadaCommand(id, Enum.Parse<CausaRechazoAcreditacion>(_causaRechazo), _motivoRechazo)),
+                DestinoRechazada => await Mediator.Send(new MarcarAcreditacionRechazadaCommand(id, Enum.Parse<CausaRechazoAcreditacion>(_causaRechazo), _motivoRechazo, version)),
                 _ => Result.Fallo(Error.Crear("Acreditacion.SinDestino", T("MotivoSinDestino")))
             };
 
             if (resultado.EsFallido)
             {
-                _errorServidor = resultado.Error.Mensaje;
+                if (resultado.Error.Codigo != ConcurrenciaOptimista.CodigoConflicto)
+                {
+                    _errorServidor = resultado.Error.Mensaje;
+                    return;
+                }
+
+                // Lo que enseña el panel es anterior: se cierra y quien lo abrió vuelve a leer.
+                ToastService.MostrarError(resultado.Error);
+                Reiniciar();
+                await VisibleChanged.InvokeAsync(false);
+                await OnGuardado.InvokeAsync();
                 return;
             }
 

@@ -27,6 +27,10 @@ namespace CaeManager.Application.Centros.Commands.EditarCanalGestion;
 /// <see cref="CambiarUrlAcceso"/> existe por lo mismo: la lectura no devuelve una dirección que pueda llevar credenciales
 /// (<c>CanalGestionResumenDto.UrlAccesoOculta</c>). Sin él se conserva la guardada y <see cref="UrlAcceso"/> no se usa ni se valida; con él,
 /// se cambia por <see cref="UrlAcceso"/>, o se vacía si es <c>null</c>.
+///
+/// <see cref="MotivoDelCambio"/> es obligatorio cuando cambia la Plataforma CAE que el acceso ya tenía: quien la cambia
+/// dice si corrige una mal puesta (lo anotado en sus acreditaciones se conserva) o si el Centro ha pasado a otra (todas
+/// las de Documentos no sustituidos vuelven a Pendiente de subir). Poner la que faltaba no es un cambio.
 /// </summary>
 [AreaDelEncargo("Centros")]
 public record EditarCanalGestionCommand(
@@ -41,7 +45,8 @@ public record EditarCanalGestionCommand(
     string? Usuario = null,
     string? Contrasena = null,
     Guid Version = default,
-    bool CambiarUrlAcceso = false) : ICommand, IEscrituraDeDatosDeCredencial
+    bool CambiarUrlAcceso = false,
+    MotivoCambioDeProveedor? MotivoDelCambio = null) : ICommand, IEscrituraDeDatosDeCredencial
 {
     // Sin CambiarCredenciales el handler no toca usuario ni contraseña; con él,
     // también borrarlas (los dos campos vacíos) es escribir la credencial.
@@ -68,12 +73,14 @@ public class EditarCanalGestionCommandValidator : AbstractValidator<EditarCanalG
         RuleFor(c => c.EmailsDestinatarios).MaximumLength(CanalGestionDocumental.LongitudMaximaEmailsDestinatarios);
         RuleFor(c => c.NombreContacto).MaximumLength(CanalGestionDocumental.LongitudMaximaNombreContacto);
         RuleFor(c => c.Notas).MaximumLength(CanalGestionDocumental.LongitudMaximaNotas);
+        RuleFor(c => c.MotivoDelCambio).IsInEnum();
     }
 }
 
 public class EditarCanalGestionCommandHandler(
     ICanalGestionDocumentalRepository repositorio, IAlcanceDatosService alcanceDatos,
-    IProveedoresPlataformaCaeQueryContext proveedoresContext, IUnitOfWork unitOfWork)
+    IProveedoresPlataformaCaeQueryContext proveedoresContext,
+    IAcreditacionesDelCanal acreditaciones, IUnitOfWork unitOfWork)
     : IRequestHandler<EditarCanalGestionCommand, Result>
 {
     public async Task<Result> Handle(EditarCanalGestionCommand request, CancellationToken cancellationToken)
@@ -94,8 +101,21 @@ public class EditarCanalGestionCommandHandler(
             if (!await proveedoresContext.ProveedoresPlataformaCae.AnyAsync(p => p.Id == proveedorId, cancellationToken))
                 return Result.Fallo(Error.Crear("CanalGestion.ProveedorNoEncontrado", "No encontramos esta plataforma en el catálogo."));
 
+            var cambiaDePlataforma = canal.ProveedorPlataformaCaeId is { } anterior && anterior != proveedorId;
+            if (cambiaDePlataforma && request.MotivoDelCambio is null)
+                return Result.Fallo(Error.Crear("CanalGestion.MotivoDelCambioRequerido",
+                    "Indica si corriges una plataforma mal puesta o si el Centro ha cambiado de plataforma."));
+
             canal.ActualizarPlataforma(request.EtiquetaProposito, proveedorId,
                 request.CambiarUrlAcceso ? request.UrlAcceso : canal.UrlAcceso, request.Notas);
+
+            if (cambiaDePlataforma)
+            {
+                var motivo = request.MotivoDelCambio!.Value;
+                canal.AnotarCambioDeProveedor(motivo);
+                if (motivo == MotivoCambioDeProveedor.CambioDePlataforma)
+                    await acreditaciones.ReiniciarPorCambioDePlataformaAsync(canal.Id, cancellationToken);
+            }
 
             if (request.CambiarCredenciales)
                 canal.ActualizarCredenciales(request.Usuario, request.Contrasena);
