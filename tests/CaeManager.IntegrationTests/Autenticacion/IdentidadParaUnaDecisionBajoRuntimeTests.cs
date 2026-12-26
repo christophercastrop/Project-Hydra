@@ -18,7 +18,7 @@ namespace CaeManager.IntegrationTests.Autenticacion;
 
 /// <summary>
 /// <see cref="IdentidadParaUnaDecision"/> con el rol runtime y los interceptores de producción: el contexto firmado de la
-/// conexión lleva al autor y su Tenant, y nada queda para el ámbito siguiente aunque reutilice la conexión del pool.
+/// conexión lleva al autor y su Tenant, y el ámbito siguiente empieza sin usuario.
 /// </summary>
 public class IdentidadParaUnaDecisionBajoRuntimeTests
 {
