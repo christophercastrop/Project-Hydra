@@ -47,7 +47,7 @@ public class ClasificacionRelevanciaCae : EntidadConTenant
         EsAccionableCae = esAccionableCae;
 
         var normalizado = resumen.Trim();
-        Resumen = normalizado.Length > LongitudMaximaResumen ? normalizado[..LongitudMaximaResumen] : normalizado;
+        Resumen = TextoGuardable.De(normalizado.Length > LongitudMaximaResumen ? normalizado[..LongitudMaximaResumen] : normalizado);
 
         Confianza = confianza;
         ActualizadaEnUtc = DateTime.UtcNow;

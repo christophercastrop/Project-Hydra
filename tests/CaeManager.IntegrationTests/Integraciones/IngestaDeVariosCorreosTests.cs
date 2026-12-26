@@ -4,6 +4,7 @@ using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Application.Integraciones;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
@@ -54,6 +55,18 @@ public class IngestaDeVariosCorreosTests : IAsyncLifetime
         (await CorreosPorHiloAsync()).Should().Equal("hilo-1: msg-1 msg-2");
     }
 
+    /// <summary>La alerta guarda el texto ya decodificado, que puede llevar lo que el cuerpo no llevaba.</summary>
+    [Fact]
+    public async Task Un_correo_con_alerta_critica_se_guarda_con_los_demas()
+    {
+        var (evento, _) = await IngerirAsync(Correo("msg-1", "hilo-1", "Denuncia &#0; adjunta"), Correo("msg-2", "hilo-2"));
+
+        evento.Estado.Should().Be(EstadoEventoWebhook.Completado);
+        (await CorreosPorHiloAsync()).Should().BeEquivalentTo(["hilo-1: msg-1", "hilo-2: msg-2"]);
+        await using var contexto = CrearContexto();
+        (await contexto.AlertasCriticasConversacion.SingleAsync()).TextoDisparador.Should().Be("Denuncia \uFFFD adjunta");
+    }
+
     private static MensajeGraphDto Correo(string id, string hilo, string cuerpo = "Hola") => new(
         id, hilo, "Consulta", "contacto@ejemplo.es", cuerpo, DateTime.UtcNow, [], [],
         [new("Authentication-Results", "mx.ejemplo.es; dmarc=pass header.from=ejemplo.es")]);
@@ -98,9 +111,17 @@ public class IngestaDeVariosCorreosTests : IAsyncLifetime
             Doble.De<IResolucionParticipanteConversacionService>(),
             Doble.De<IResolucionProveedorPlataformaCaeService>((_, _) => Task.FromResult<IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>>([])),
             new ClasificacionRuidoMensajeRepository(contexto), Doble.De<IClasificacionRuidoMensajeService>(),
-            Doble.De<IRelevanciaCaeService>(), Doble.De<IAlertaCriticaService>((_, _) => Task.CompletedTask),
+            Doble.De<IRelevanciaCaeService>(), Doble.De<IAlertaCriticaService>((_, argumentos) => Alertar(argumentos.OfType<Mensaje>().Single())),
             NullLogger<IngestaWebhookService>.Instance, Doble.De<IIntencionConversacionService>((_, _) => Task.CompletedTask),
             elegibilidadResponsable: null!);
+
+        Task Alertar(Mensaje mensaje)
+        {
+            if (DetectorExpresionesCriticas.Detectar(mensaje) is { } caso)
+                contexto.Add(new AlertaCriticaConversacion(mensaje, caso.Texto, caso.Expresion, _tenant, DateTime.UtcNow));
+            return Task.CompletedTask;
+        }
+
         await servicio.ProcesarAsync(await contexto.EventosWebhook.SingleAsync(), CancellationToken.None);
         await contexto.SaveChangesAsync();
 
