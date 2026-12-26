@@ -406,8 +406,8 @@ public class AsignacionDeConversacionesDeWhatsAppTests
     private ConexionIntegracion Linea(
         ModoAsignacionLinea modo, Guid? gestorFijo = null, IReadOnlyList<Guid>? grupo = null, Guid? clienteEmpresarial = null)
     {
-        var conexion = new ConexionIntegracion("+34686543364", "Línea de prueba", clienteEmpresarial, ProveedorIntegracion.WhatsApp);
-        var linea = new LineaWhatsApp(conexion.Id, PhoneNumberId, "waba-1", "+34686543364", "token", modo,
+        var conexion = new ConexionIntegracion("+34600000001", "Línea de prueba", clienteEmpresarial, ProveedorIntegracion.WhatsApp);
+        var linea = new LineaWhatsApp(conexion.Id, PhoneNumberId, "waba-1", "+34600000001", "token", modo,
             modo == ModoAsignacionLinea.GestorFijo ? gestorFijo : null);
         if (modo == ModoAsignacionLinea.PoolInbound) linea.ReemplazarMiembrosPool(grupo ?? []);
         _conexiones.Agregar(conexion);

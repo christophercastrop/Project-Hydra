@@ -269,6 +269,7 @@ public class IngestaWebhookWhatsAppService(
         var notificacion = whatsAppClient.ExtraerNotificacion(evento.PayloadCrudo, linea.PhoneNumberId);
 
         var enteros = true;
+        var esElUltimoIntento = evento.Intentos + 1 >= EventoWebhook.MaximoIntentos;
         foreach (var mensaje in notificacion.Mensajes)
         {
             if (evento.Intentos == 0)
@@ -280,24 +281,24 @@ public class IngestaWebhookWhatsAppService(
             // Este evento ya falló: cada mensaje se guarda por separado, para que uno que falle siempre no se lleve a los demás
             // cuando el evento se descarte. Y en el último intento, del que falla se guarda lo que se pueda: con su wamid ya
             // guardado nadie volverá a mirarlo, así que solo se deja de buscar en él un caso crítico si tampoco así se guarda.
-            if (await IngerirYGuardarAsync(evento, conexion, linea, mensaje, Alcance.Entero, cancellationToken))
-                continue;
-
-            // Si en el último intento lo único que falta es saber quién puede atenderla, entra entero y sin asignar.
-            if (_asignacionSinComprobar && evento.Intentos + 1 >= EventoWebhook.MaximoIntentos
-                && await IngerirYGuardarAsync(evento, conexion, linea, mensaje, Alcance.Entero, cancellationToken, sinAsignar: true))
+            if (await GuardarAsync(mensaje, Alcance.Entero))
                 continue;
 
             enteros = false;
-            if (evento.Intentos + 1 >= EventoWebhook.MaximoIntentos
-                && !await IngerirYGuardarAsync(evento, conexion, linea, mensaje, Alcance.SinAdjuntoNiRespuesta, cancellationToken))
-                await IngerirYGuardarAsync(evento, conexion, linea, mensaje, Alcance.SoloElMensaje, cancellationToken);
+            if (esElUltimoIntento && !await GuardarAsync(mensaje, Alcance.SinAdjuntoNiRespuesta))
+                await GuardarAsync(mensaje, Alcance.SoloElMensaje);
         }
 
         foreach (var estado in notificacion.Estados)
             await AplicarEstadoAsync(conexion.Id, estado, cancellationToken);
 
         return enteros;
+
+        // Si en el último intento lo que falla es saber quién puede atenderla, entra igual y sin asignar.
+        async Task<bool> GuardarAsync(MensajeEntranteWhatsAppDto mensaje, Alcance alcance) =>
+            await IngerirYGuardarAsync(evento, conexion, linea, mensaje, alcance, cancellationToken)
+            || (esElUltimoIntento && _asignacionSinComprobar
+                && await IngerirYGuardarAsync(evento, conexion, linea, mensaje, alcance, cancellationToken, sinAsignar: true));
     }
 
     /// <summary>Si el mensaje falla, descarta solo lo suyo y devuelve false. Un apagado y un choque que se repite salen.</summary>

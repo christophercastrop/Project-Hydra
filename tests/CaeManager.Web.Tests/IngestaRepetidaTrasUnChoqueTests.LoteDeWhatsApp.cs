@@ -430,6 +430,36 @@ public partial class IngestaRepetidaTrasUnChoqueTests
         _almacen.Borradas.Should().BeEquivalentTo(_almacen.Subidas.Where(s => s != guardado));
     }
 
+    /// <summary>Sin su adjunto, y también si no se puede guardar su alerta, el mensaje entra aunque no se sepa quién puede atenderlo.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task En_el_ultimo_intento_con_el_acceso_cambiando_y_sin_la_descarga_el_mensaje_entra_sin_asignar(bool laAlertaSeGuarda)
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: true);
+        await using (var contexto = CrearContexto(_tenant))
+        {
+            await contexto.EventosWebhook.ExecuteUpdateAsync(s => s.SetProperty(e => e.Intentos, EventoWebhook.MaximoIntentos - 1));
+            if (!laAlertaSeGuarda)
+                await contexto.Database.ExecuteSqlRawAsync("""
+                    CREATE TRIGGER "SinAlertas" BEFORE INSERT ON "AlertasCriticasConversacion"
+                    BEGIN SELECT RAISE(ABORT, 'no se admite'); END;
+                    """);
+        }
+        _hayUnCasoCritico = true;
+        _elAccesoEstaCambiando = true;
+        Meta.AlDescargarElPrimero = () => throw new InvalidOperationException("Falla la descarga.");
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(
+            EstadoEventoWebhook.DescartadoDefinitivo, EventoWebhook.MaximoIntentos, Entrantes: 1, Salientes: 0, Adjuntos: 0));
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.Conversaciones.SingleAsync(c => c.TelefonoContacto == Telefono)).EjecutivoAsignadoId.Should().BeNull();
+        (await lectura.AlertasCriticasConversacion.CountAsync()).Should().Be(laAlertaSeGuarda ? 1 : 0);
+        _avisosDeWhatsApp.Should().Be(1);
+    }
+
     /// <summary>Como la real cuando recupera la confirmación: devuelve lo guardado y deja el contexto vacío.</summary>
     private sealed class ConfirmacionRecuperada(CaeManagerDbContext contexto) : ITransaccionDeComando
     {
