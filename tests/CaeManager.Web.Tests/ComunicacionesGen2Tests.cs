@@ -3975,13 +3975,15 @@ public partial class ComunicacionesGen2Tests : BunitContext
             ActualizarDocumentoDesdeAdjuntoCommand => Ya(Result.Exito(Guid.NewGuid())),
             _ => InterceptarDocumento(p),
         };
-        var (cut, _) = Renderizar(escenario);
+        var (cut, mediador) = Renderizar(escenario);
         await SeleccionarFila(cut, a.Asunto);
         await AbrirYRellenarModalDocumentoAsync(cut);
         const string emision = "input[aria-label='Fecha de emisión de otra.pdf']";
         cut.WaitForElement(emision);
         await cut.Find(emision).ChangeAsync(new() { Value = "2026-02-20" });
 
+        int LecturasDelReparto() => mediador.Enviados.OfType<CaeManager.Application.Comunicaciones.Queries.ObtenerRepartoAdjuntos.ObtenerRepartoAdjuntosQuery>().Count();
+        var lecturas = LecturasDelReparto();
         retener = true;
         var aplicacion = InvocarPrivado(cut, "AplicarActualizacionDocumentoAsync");
         cut.WaitForAssertion(() => cut.FindAll(".modal-actualizar-documento-formulario").Should().BeEmpty("se aplicó y el modal se cierra"));
@@ -3991,6 +3993,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
         cut.Render();
 
         cut.Find(emision).GetAttribute("value").Should().Be("2026-02-20");
+        cut.WaitForAssertion(() => LecturasDelReparto().Should().BeGreaterThan(lecturas, "lo recién asignado se relee"));
     }
 
     /// <summary>El modal ya se ha cerrado cuando la relectura descubre que el hilo no se alcanza: sin mover el foco, se pierde con él.</summary>
@@ -4009,6 +4012,8 @@ public partial class ComunicacionesGen2Tests : BunitContext
 
         cut.WaitForAssertion(() => FocosPedidos().Should().HaveCount(focos + 1));
         cut.FindAll(".timeline-adjunto-actualizar-documento").Should().BeEmpty("el hilo se cerró");
+        var aviso = CampoPrivado<ElementReference>(cut, "_avisoSinAcceso");
+        FocosPedidos()[^1].Arguments[0].Should().BeOfType<ElementReference>().Which.Id.Should().Be(aviso.Id);
     }
 
     private static readonly Guid OtraFilaDelReparto = Guid.Parse("0a000000-0000-0000-0000-000000000009");
@@ -4049,6 +4054,34 @@ public partial class ComunicacionesGen2Tests : BunitContext
         (SelectorDeDocumento(cut) is null).Should().Be(cambia, "sin cambiar el destino sí se ofrecen (control)");
         CampoPrivado<string?>(cut, "_errorActualizarDocumento").Should().Be(
             cambia ? null : "Hay varios documentos vigentes de este tipo. Elige cuál renuevas.", "el aviso es del destino anterior");
+    }
+
+    /// <summary>Los campos siguen vivos mientras viaja el comando: su respuesta es del destino enviado, no del que hay ahora.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_aviso_de_varios_vigentes_no_se_pinta_si_el_destino_cambio_mientras_viajaba(bool cambia)
+    {
+        var (escenario, a, _, _) = TresConversacionesConAdjunto();
+        var comando = Retenida();
+        escenario.Interceptar = p => p switch
+        {
+            ActualizarDocumentoDesdeAdjuntoCommand => comando.Task,
+            ObtenerDocumentosARenovarDesdeAdjuntoQuery => Ya(DosVigentes),
+            _ => InterceptarDocumento(p),
+        };
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, a.Asunto);
+        await AbrirYRellenarModalDocumentoAsync(cut);
+        var aplicacion = InvocarPrivado(cut, "AplicarActualizacionDocumentoAsync");
+        if (cambia) FijarCampoPrivado(cut, "_empresaDocumentoIdFormulario", Guid.NewGuid().ToString());
+
+        await cut.InvokeAsync(() => comando.SetResult(Result.Fallo<Guid>(
+            Error.Crear(ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoVariosVigentes, "Hay varios."))));
+        await aplicacion;
+
+        (CampoPrivado<string?>(cut, "_errorActualizarDocumento") is null).Should().Be(cambia);
+        (CampoPrivado<IReadOnlyList<DocumentoARenovarDto>>(cut, "_documentosARenovar").Count == 0).Should().Be(cambia);
     }
 
     [Fact]

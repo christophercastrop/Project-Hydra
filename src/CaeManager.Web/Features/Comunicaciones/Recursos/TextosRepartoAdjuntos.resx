@@ -258,6 +258,9 @@
   <data name="FaltaFecha" xml:space="preserve">
     <value>Indica la fecha de emisión para poder asignarlo.</value>
   </data>
+  <data name="FaltaElegirDocumento" xml:space="preserve">
+    <value>Este destino tiene varios documentos vigentes de este tipo. Elige en «Actualizar documentación», en la conversación, cuál renueva.</value>
+  </data>
   <data name="FechaNoValida" xml:space="preserve">
     <value>Revisa las fechas: la de vencimiento no puede ir con «No caduca».</value>
   </data>

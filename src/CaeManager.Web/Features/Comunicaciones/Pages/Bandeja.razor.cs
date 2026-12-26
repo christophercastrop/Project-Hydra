@@ -3827,10 +3827,13 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                         or ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoVariosVigentes
                         or ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoYaResuelto)
                         OlvidarDocumentoARenovar();
-                    // Si se cambia el tipo o el destino mientras llegan las opciones, este aviso se va con ellas.
-                    if (resultado.Error.Codigo == ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoVariosVigentes
-                        && destino == DestinoActualizarDocumento())
+                    // Este aviso es del tipo y el destino enviados: si ya se han cambiado no se pinta, y si se cambian mientras llegan
+                    // las opciones se va con ellas.
+                    if (resultado.Error.Codigo == ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoVariosVigentes)
+                    {
                         AvisarDocumentoARenovar(resultado.Error.Mensaje);
+                        if (destino != DestinoActualizarDocumento()) OlvidarDocumentoARenovar();
+                    }
                 }
 
                 if (resultado.Error.Codigo == ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoVariosVigentes)
@@ -3851,7 +3854,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             ToastService.Mostrar("Documentación actualizada.", TonoToast.Exito);
             if (solicitud == _solicitudActualizarDocumentoVigente) CerrarModalActualizarDocumento();
             // Sin desmontar el hilo: lo escrito en otras filas del reparto y en el redactor sigue ahí.
-            if (MismaApertura(vigencia)) await CargarDetalleDesdeAsync(null, enSitio: DetalleEsDeLaSeleccion, pedidoPorLaPersona: true);
+            if (MismaApertura(vigencia))
+                await CargarDetalleDesdeAsync(null, enSitio: DetalleEsDeLaSeleccion && (!_cargandoDetalle || _relecturaEnSitio), pedidoPorLaPersona: true);
         }
         catch (OperationCanceledException)
         {

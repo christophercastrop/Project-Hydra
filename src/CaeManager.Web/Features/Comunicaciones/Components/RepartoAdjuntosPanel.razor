@@ -548,6 +548,7 @@ else if (_errorCarga is not null)
         if (!f.TieneDestino) return VegaPideElegir(f) ? null : Textos["FaltaDestino"].Value;
         if (!f.NombresConocidos) return (_selectorFallo ? Textos["NombresSinCargar"] : Textos["NombresNoIdentificados"]).Value;
         if (f.Adjunto.TipoDocumentoId is null) return Textos["FaltaTipo"].Value;
+        if (f.Edicion.FaltaElegirDocumento(f.Adjunto)) return Textos["FaltaElegirDocumento"].Value;
         return f.Edicion.FechasContradictorias ? Textos["FechaNoValida"].Value : Textos["FaltaFecha"].Value;
     }
 
@@ -1271,7 +1272,12 @@ else if (_errorCarga is not null)
                     {
                         _filaSinAsignar = true;
                         if (r.FaltaElegirDocumento && filas.FirstOrDefault(f => f.Adjunto.Id == r.AdjuntoId) is { } enviada)
+                        {
+                            // El motivo lo dice la nota de la fila mientras siga valiendo, cambien o no las fechas.
                             edicion.AnotarFaltaElegir(enviada.Adjunto);
+                            edicion.Aviso = null;
+                            continue;
+                        }
                         // Si la persona cambió las fechas mientras tanto, el motivo es de las anteriores: no se pinta.
                         if (!revisiones.TryGetValue(r.AdjuntoId, out var revision) || revision == edicion.Revision)
                             edicion.Aviso = r.Detalle ?? Textos["NoAsignado"].Value;

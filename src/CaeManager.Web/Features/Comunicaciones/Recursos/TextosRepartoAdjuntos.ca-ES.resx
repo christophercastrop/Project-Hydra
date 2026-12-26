@@ -258,6 +258,9 @@
   <data name="FaltaFecha" xml:space="preserve">
     <value>Indica la data d&apos;emissió per poder assignar-lo.</value>
   </data>
+  <data name="FaltaElegirDocumento" xml:space="preserve">
+    <value>Aquesta destinació té diversos documents vigents d'aquest tipus. Tria a «Actualitzar documentació», a la conversa, quin renova.</value>
+  </data>
   <data name="FechaNoValida" xml:space="preserve">
     <value>Revisa les dates: la de venciment no pot anar amb «No caduca».</value>
   </data>

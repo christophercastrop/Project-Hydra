@@ -146,7 +146,10 @@ public class ActualizarDocumentoDesdeAdjuntoCommandHandler(
         Guid? documentoExistenteId;
         if (request.DocumentoARenovarId is { } elegidoId)
         {
-            if (candidatos.All(c => c.Id != elegidoId))
+            // La versión se compara con esta lectura y no se delega en RenovarDocumentoCommand: él carga el Documento rastreado, y
+            // si el circuito lo tenía de antes compararía con la versión vieja, en un conflicto que se repetiría en cada intento.
+            if (candidatos.FirstOrDefault(c => c.Id == elegidoId) is not { } elegido
+                || (request.DocumentoARenovarVersion != Guid.Empty && elegido.Version != request.DocumentoARenovarVersion))
                 return Result.Fallo<Guid>(Conflicto());
             documentoExistenteId = elegidoId;
         }
@@ -209,7 +212,7 @@ public class ActualizarDocumentoDesdeAdjuntoCommandHandler(
             alta = documentoExistenteId is { } idExistente
                 ? await mediator.Send(new RenovarDocumentoCommand(
                     idExistente, request.FechaEmision, request.FechaVencimientoManual, archivoUrlDocumento, request.Comentarios,
-                    Version: request.DocumentoARenovarId is null ? default : request.DocumentoARenovarVersion, NoCaduca: request.NoCaduca)
+                    NoCaduca: request.NoCaduca)
                 { DocumentoIdReservado = documentoReservadoId },
                     cancellationToken)
                 : await mediator.Send(new CrearDocumentoCommand(
