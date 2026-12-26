@@ -282,14 +282,39 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         await IngerirAsync();
         await ComprobarAsync(EstadoEventoWebhook.Pendiente, avisos: 0);
 
-        await using (var paso = CrearContexto(_tenant))
-        {
-            var recibido = DateTime.UtcNow - IngestaWebhookService.PlazoArchivos;
-            await paso.EventosWebhook.ExecuteUpdateAsync(e => e.SetProperty(x => x.FechaRecepcionUtc, recibido));
-        }
+        await PasarElPlazoDeArchivosAsync();
 
         await IngerirAsync();
         await ComprobarAsync(EstadoEventoWebhook.Pendiente, avisos: 1, ("msg-1", ""));
+    }
+
+    /// <summary>El plazo cuenta para archivos ya intentados: un correo que no se pudo leer antes conserva todos sus intentos.</summary>
+    [Theory]
+    [InlineData(CodigosErrorMicrosoft365.BuzonNoEncontrado)]
+    [InlineData(CodigosErrorMicrosoft365.MensajeIncompleto)]
+    public async Task Un_correo_que_tardo_en_poder_leerse_no_pierde_los_reintentos_de_sus_archivos(string espera)
+    {
+        await SembrarBuzonAsync();
+        Graph.Entrega(ConArchivos("msg-1", "a"));
+        Graph.Fallos["msg-1"] = espera;
+        await IngerirAsync();
+        await PasarElPlazoDeArchivosAsync();
+
+        Graph.Fallos.Clear();
+        Graph.Fallos["a"] = "Integraciones.Microsoft365.ErrorApi";
+        await IngerirAsync();
+        await ComprobarAsync(EstadoEventoWebhook.Pendiente, avisos: 0);
+
+        Graph.Fallos.Clear();
+        await IngerirAsync();
+        await ComprobarAsync(EstadoEventoWebhook.Completado, avisos: 0, ("msg-1", "a"));
+    }
+
+    private async Task PasarElPlazoDeArchivosAsync()
+    {
+        await using var contexto = CrearContexto(_tenant);
+        var recibido = DateTime.UtcNow - IngestaWebhookService.PlazoArchivos;
+        await contexto.EventosWebhook.ExecuteUpdateAsync(e => e.SetProperty(x => x.FechaRecepcionUtc, recibido));
     }
 
     /// <summary>Tras incorporar el correo, un fallo de la ingesta no lo deja fuera: el aviso tiene que ir ya con él.</summary>

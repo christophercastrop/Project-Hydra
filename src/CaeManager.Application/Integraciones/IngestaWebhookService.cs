@@ -96,6 +96,9 @@ public class IngestaWebhookService(
     public const string MotivoEsperaBuzonNoEncontrado =
         "En espera: Microsoft 365 no encuentra el buzón de esta conexión; se ingerirá cuando se compruebe de nuevo.";
 
+    /// <summary>Lo que se añade al motivo de la espera si en esa pasada otro correo se quedó sin entrar por sus archivos.</summary>
+    private const string ArchivosPorGuardar = " Otro correo del aviso espera a que se puedan guardar sus archivos.";
+
     /// <summary>Desde la recepción de su evento, cuánto espera un correo a sus archivos si el evento está en espera por otro.</summary>
     public static readonly TimeSpan PlazoArchivos = TimeSpan.FromHours(1);
 
@@ -197,6 +200,7 @@ public class IngestaWebhookService(
         var hayFallosDeLectura = false;
         var buzonNoEncontrado = false;
         var mensajeIncompleto = false;
+        var hayArchivosPorGuardar = false;
         var esUltimoIntentoDeArchivos = EsUltimoIntentoDeArchivos(evento);
         foreach (var mensajeId in mensajeIds)
         {
@@ -240,7 +244,10 @@ public class IngestaWebhookService(
             }
 
             if (lectura == ResultadoAdjuntosPendientes)
+            {
+                hayArchivosPorGuardar = true;
                 await DescartarArchivosAsync(archivosAntes, cancellationToken);
+            }
 
             if (lectura == ResultadoBuzonNoEncontrado)
                 buzonNoEncontrado = true;
@@ -258,7 +265,7 @@ public class IngestaWebhookService(
             logger.LogWarning(
                 "Notificación de webhook {EventoId} en espera: Graph no encuentra el buzón de la conexión {ConexionId}.",
                 evento.Id, conexion.Id);
-            return MotivoEsperaBuzonNoEncontrado;
+            return hayArchivosPorGuardar ? MotivoEsperaBuzonNoEncontrado + ArchivosPorGuardar : MotivoEsperaBuzonNoEncontrado;
         }
 
         // Tampoco se da por resuelto ni gasta intentos un mensaje que Graph devolvió incompleto
@@ -268,7 +275,7 @@ public class IngestaWebhookService(
             logger.LogWarning(
                 "Notificación de webhook {EventoId} en espera: Graph devolvió un mensaje incompleto de la conexión {ConexionId}.",
                 evento.Id, conexion.Id);
-            return MotivoEsperaMensajeIncompleto;
+            return hayArchivosPorGuardar ? MotivoEsperaMensajeIncompleto + ArchivosPorGuardar : MotivoEsperaMensajeIncompleto;
         }
 
         if (hayFallosDeLectura)
@@ -279,11 +286,12 @@ public class IngestaWebhookService(
 
     /// <summary>
     /// Un correo no espera más a sus archivos en el último intento del evento, ni cuando este lleva <see cref="PlazoArchivos"/> y
-    /// su espera se debe a otro correo: esa espera no gasta intentos y el último podría no llegar.
+    /// la pasada anterior acabó en espera por otro correo con esos archivos ya intentados: esa espera no gasta intentos y el
+    /// último podría no llegar.
     /// </summary>
     private static bool EsUltimoIntentoDeArchivos(EventoWebhook evento) =>
         evento.EsUltimoIntento
-        || (evento.ErrorProcesado is MotivoEsperaBuzonNoEncontrado or MotivoEsperaMensajeIncompleto
+        || (evento.ErrorProcesado?.EndsWith(ArchivosPorGuardar, StringComparison.Ordinal) == true
             && DateTime.UtcNow - evento.FechaRecepcionUtc >= PlazoArchivos);
 
     /// <summary>Lo que devuelve <see cref="IngerirMensajeAsync"/> cuando Graph no encuentra el buzón (o no dice qué falta).</summary>
