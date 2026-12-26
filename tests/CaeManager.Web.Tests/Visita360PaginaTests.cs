@@ -665,7 +665,7 @@ public partial class Visita360PaginaTests : BunitContext
         {
             Cobertura = CoberturaDeVisita.VenceAntes, VencimientoEnElCentro = Hoy.AddDays(2)
         };
-        var llegaAlFin = Documento("Aptitud médica", EstadoDocumento.Urgente, Diego) with { FechaVencimiento = detalle.FechaFin };
+        var llegaAlFin = Documento("Formación PRL", EstadoDocumento.Urgente, Diego) with { FechaVencimiento = detalle.FechaFin };
         var documentacion = new DocumentacionVisitaDto(Guid.NewGuid(), new(EstadoDocumento.Vigente, []),
         [
             new(Paula, "Paula Campos", "Empresa Demo", new(EstadoDocumento.Vigente, [venceAntes])),
@@ -676,7 +676,7 @@ public partial class Visita360PaginaTests : BunitContext
 
         cut.Find("[data-pieza=anillo]").GetAttribute("aria-label").Should().Be("1 de 2 trabajadores listos para entrar");
         cut.Find(".lista-relaciones-encabezado").TextContent.Should().Contain("1 de 2 trabajadores tiene documentación pendiente para este centro.");
-        FilaDeDocumento(cut, "Aptitud médica").TextContent.Should().Contain($"En este centro vale hasta el {Hoy.AddDays(2):dd/MM/yyyy}",
+        FilaDeDocumento(cut, "Aptitud médica").TextContent.Should().Contain($"Plazo de este centro: {Hoy.AddDays(2):dd/MM/yyyy}",
             "su estado general es vigente: sin esto no se sabe qué falta");
     }
 

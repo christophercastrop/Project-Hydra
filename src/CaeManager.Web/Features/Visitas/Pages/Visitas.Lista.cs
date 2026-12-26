@@ -21,8 +21,15 @@ public partial class Visitas
     private static EstadoDocumento EstadoDocumentalDe(VisitaListaDto visita)
     {
         var peor = visita.PeorEstadoDocumental ?? (visita.DocumentacionCompleta ? EstadoDocumento.Vigente : EstadoDocumento.Faltante);
-        return visita.AlgunoNoLlegaAlFinal && CaeManager.Web.Features.Documentos.EstadoDocumentoUi.EsCorrecto(peor) ? EstadoDocumento.Proximo : peor;
+        return EstadoParaLaVisita(peor, visita.AlgunoNoLlegaAlFinal);
     }
+
+    /// <summary>La misma regla en la etiqueta de cada sección del panel y de la ficha.</summary>
+    internal static EstadoDocumento EstadoParaLaVisita(SeccionDocumentacionDto seccion) =>
+        EstadoParaLaVisita(seccion.PeorEstado, seccion.Documentos.Any(DocumentacionExigidaEnVisita.NoLlegaAlFinal));
+
+    private static EstadoDocumento EstadoParaLaVisita(EstadoDocumento peor, bool algunoNoLlega) =>
+        algunoNoLlega && CaeManager.Web.Features.Documentos.EstadoDocumentoUi.EsCorrecto(peor) ? EstadoDocumento.Proximo : peor;
 
     private string SubtituloDocumento(DocumentoVisitaItemDto documento) =>
         TextoNoLlegaAlFinal(documento, Textos)

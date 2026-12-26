@@ -1171,15 +1171,21 @@ public partial class VisitasGen2Tests : BunitContext
         var cut = Renderizar(mediator);
 
         Fila(cut, "Centro Norte").QuerySelector(".col-estado-visitas")!.TextContent.Should().Contain("Por vencer").And.NotContain("Sin incidencias");
+        Fila(cut, "Centro Norte").InnerHtml.Should().NotContain("Documentos vigentes", "no se puede enviar todavía como si estuviera completo");
         await Fila(cut, "Centro Norte").QuerySelector(".visitas-expandir")!.ClickAsync(new MouseEventArgs());
         cut.Find(".visitas-fila-desplegada").TextContent.Should().Contain("Aptitud médica");
+        cut.FindAll(".visitas-fila-desplegada [data-accion=gestionar]").Should().ContainSingle("solo Rosa tiene algo que gestionar");
 
         await BotonVistaRapida(cut, "Centro Norte").ClickAsync(new MouseEventArgs());
         await IrAPestanaAsync(cut, "Documentación");
 
-        cut.Markup.Should().Contain($"En este centro vale hasta el {fecha:dd/MM/yyyy}");
-        cut.Markup.LastIndexOf("Rosa", StringComparison.Ordinal).Should().BeLessThan(cut.Markup.LastIndexOf("Ana<", StringComparison.Ordinal),
-            "primero quien no está listo");
+        var secciones = cut.FindAll(".seccion-colapsable-cabecera").Where(s => s.TextContent.Contains("Empresa Demo")).ToList();
+        secciones.Should().HaveCount(2);
+        secciones[0].TextContent.Should().Contain("Rosa", "primero quien no está listo").And.Contain("Por vencer").And.NotContain("Vigente");
+        secciones[1].TextContent.Should().Contain("Ana").And.Contain("Vigente");
+
+        await secciones[0].ClickAsync(new MouseEventArgs());
+        cut.Find(".seccion-colapsable-contenido").TextContent.Should().Contain($"Plazo de este centro: {fecha:dd/MM/yyyy}");
     }
 
     /// <summary>La fila cuenta al Trabajador eliminado en el total y no como listo; el resumen del panel, también.</summary>

@@ -498,10 +498,10 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
         var empresa = _detalle?.EmpresaRazonSocial ?? string.Empty;
         var grupos = documentacion.Trabajadores
             .Select(t => new GrupoComprobacion(
-                t.TrabajadorId.ToString(), t.NombreCompleto, t.EmpleadorNombre, t.Documentacion.PeorEstado,
+                t.TrabajadorId.ToString(), t.NombreCompleto, t.EmpleadorNombre, Visitas.EstadoParaLaVisita(t.Documentacion),
                 t.Documentacion.Documentos, t.Documentacion.Documentos.Where(Visible).ToList()))
             .Append(new GrupoComprobacion(
-                "empresa", Textos["SeccionDocumentacionEmpresa"], empresa, documentacion.Empresa.PeorEstado,
+                "empresa", Textos["SeccionDocumentacionEmpresa"], empresa, Visitas.EstadoParaLaVisita(documentacion.Empresa),
                 documentacion.Empresa.Documentos, documentacion.Empresa.Documentos.Where(Visible).ToList()))
             .OrderBy(g => SeveridadEstadoDocumento.Rango(g.PeorEstado));
 

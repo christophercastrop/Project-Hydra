@@ -47,10 +47,11 @@ public class RecomendacionesVisitaTests
             Cobertura = CoberturaDeVisita.VenceAntes, VencimientoEnElCentro = Inicio
         };
         var sinFecha = formacion with { TipoDocumentoNombre = "Aptitud médica", FechaVencimiento = null };
+        var tambienVence = formacion with { TipoDocumentoNombre = "Entrega de EPI", FechaVencimiento = Fin.AddDays(-1) };
 
-        var recomendaciones = Calcular(Documentacion(Seccion(), ("Homer Simpson", Seccion(formacion, sinFecha))));
+        var recomendaciones = Calcular(Documentacion(Seccion(), ("Homer Simpson", Seccion(formacion, sinFecha, tambienVence))));
 
-        recomendaciones.SelectMany(r => r.TiposDocumento).Should().BeEquivalentTo("Formación PRL", "Aptitud médica");
+        recomendaciones.SelectMany(r => r.TiposDocumento).Should().BeEquivalentTo("Formación PRL", "Aptitud médica", "Entrega de EPI");
         recomendaciones.Should().OnlyContain(r => r.Fecha == Inicio);
     }
 
