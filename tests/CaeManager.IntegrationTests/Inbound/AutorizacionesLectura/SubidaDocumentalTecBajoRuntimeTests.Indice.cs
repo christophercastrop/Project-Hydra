@@ -15,10 +15,36 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 
 /// <summary>
 /// <c>app_inbound_documentos_para_indice</c> bajo <c>cae_app_runtime</c>: qué entrega a Sistema en el ámbito del Tenant TCE, a
-/// quién se lo niega y qué traza deja en el Tenant TEC.
+/// quién se lo niega y qué traza deja en el Tenant TEC. Tal como se despliega, ningún rol de aplicación puede ejecutarla: las
+/// pruebas de sus reglas conceden <c>EXECUTE</c> solo en su propia base, que cada prueba crea y borra
+/// (<see cref="FuncionesInboundSinConsumidorDePrueba"/>).
 /// </summary>
 public partial class SubidaDocumentalTecBajoRuntimeTests
 {
+    private const string FirmaDelIndice = "public.app_inbound_documentos_para_indice(uuid)";
+    private const string SinContextoDeSistema = "Se requiere el contexto firmado de Sistema del Tenant TCE.";
+
+    [Fact]
+    public async Task Tal_como_se_despliega_ni_Sistema_con_el_rol_de_la_aplicacion_puede_ejecutarla()
+    {
+        await PrepararAsync(Tce, Tec, "Norte", "Ana");
+        var contrato = await ContratoDeTceAsync();
+
+        await DenegarIndiceAsync(() => LeerComoSistemaAsync(Tce, contrato, conceder: false), "42501", "permission denied for function");
+        await using (var persona = Runtime(Tce))
+            await DenegarIndiceAsync(() => LeerParaIndiceAsync(persona, contrato), "42501", "permission denied for function");
+
+        await using var conexion = new NpgsqlConnection(Cadena);
+        await conexion.OpenAsync();
+        foreach (var rol in new[] { "public", "cae_app_runtime", "cae_app_soporte", "cae_app_aprovisionamiento" })
+        {
+            await using var orden = new NpgsqlCommand("SELECT has_function_privilege(@rol, @firma, 'EXECUTE')", conexion);
+            orden.Parameters.AddWithValue("rol", rol);
+            orden.Parameters.AddWithValue("firma", FirmaDelIndice);
+            (await orden.ExecuteScalarAsync()).Should().Be(false, rol);
+        }
+    }
+
     [Fact]
     public async Task Sistema_del_Tenant_TCE_lee_solo_los_metadatos_del_indice_y_deja_una_traza_sin_usuario()
     {
@@ -53,40 +79,115 @@ public partial class SubidaDocumentalTecBajoRuntimeTests
     }
 
     [Fact]
-    public async Task Una_sesion_con_usuario_sin_ambito_o_sin_firma_no_lee_para_el_indice()
+    public async Task Una_persona_un_proceso_sin_ambito_o_una_conexion_sin_firma_no_leen_para_el_indice()
     {
         await SubirConSenalAsync(perder: false);
         var contrato = await ContratoDeTceAsync();
+        await ConcederIndiceAsync();
 
         await using (var persona = Runtime(Tce))
-            await DenegarIndiceAsync(() => LeerParaIndiceAsync(persona, contrato), "42501");
+            await DenegarIndiceAsync(() => LeerParaIndiceAsync(persona, contrato), "42501", SinContextoDeSistema);
         // La misma persona, aunque su operación abra un ámbito explícito, sigue siendo una persona.
         using (AmbitoTenantExplicito.Establecer(Tce.Id))
         {
             await using var conAmbito = Aplicacion(Tce);
             await using var ambito = conAmbito.CreateAsyncScope();
             var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
-            await DenegarIndiceAsync(() => LeerParaIndiceAsync(db, contrato), "42501");
+            await DenegarIndiceAsync(() => LeerParaIndiceAsync(db, contrato), "42501", SinContextoDeSistema);
         }
         await using (var sistema = Sistema(Tce))
         {
             await using var ambito = sistema.CreateAsyncScope();
             var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
-            await DenegarIndiceAsync(() => LeerParaIndiceAsync(db, contrato), "42501");
+            await DenegarIndiceAsync(() => LeerParaIndiceAsync(db, contrato), "42501", SinContextoDeSistema);
         }
-        await using (var sinFirma = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(Cadena)))
+        await using (var sinFirma = await AbrirRuntimeAsync())
         {
-            await sinFirma.OpenAsync();
-            await using var orden = new NpgsqlCommand($"""
-                SELECT set_config('app.tenant_id', '{Tce.Id}', false);
-                SELECT * FROM public.app_inbound_documentos_para_indice('{contrato}')
-                """, sinFirma);
-            await DenegarIndiceAsync(() => orden.ExecuteNonQueryAsync(), "42501");
+            await EjecutarEnAsync(sinFirma, $"SELECT set_config('app.tenant_id', '{Tce.Id}', false)");
+            await DenegarIndiceAsync(() => LeerEnAsync(sinFirma, contrato), "42501", SinContextoDeSistema);
         }
 
         await using var tec = Runtime(Tec);
         (await tec.AccesosLecturaInbound.AnyAsync()).Should().BeFalse();
         (await LeerComoSistemaAsync(Tce, contrato)).Should().ContainSingle("control: el mismo contrato sí se lee como Sistema");
+    }
+
+    [Fact]
+    public async Task Una_sesion_de_persona_no_se_hace_pasar_por_Sistema_con_SET()
+    {
+        await SubirConSenalAsync(perder: false);
+        var contrato = await ContratoDeTceAsync();
+        await ConcederIndiceAsync();
+        await using var persona = await AbrirRuntimeAsync();
+        var suyo = await ContextoRlsDePruebas.FirmarAsync(persona, Tce.Id, Tce.Id, Tce.Usuario);
+
+        // Las variables sueltas no cuentan: manda la carga firmada.
+        await FijarContextoAsync(persona, suyo);
+        await EjecutarEnAsync(persona, "SET app.usuario_id = ''");
+        await DenegarIndiceAsync(() => LeerEnAsync(persona, contrato), "42501", SinContextoDeSistema);
+
+        // Reescribir la carga propia rompe la firma, también si solo cambia el origen.
+        var soloOrigen = suyo.Replace("|peticion|", "|ambito|", StringComparison.Ordinal);
+        soloOrigen.Should().NotBe(suyo);
+        foreach (var falso in new[] { soloOrigen, soloOrigen.Replace(Tce.Usuario.ToString(), "", StringComparison.Ordinal) })
+        {
+            await FijarContextoAsync(persona, falso);
+            await DenegarIndiceAsync(() => LeerEnAsync(persona, contrato), "42501", "contexto RLS con firma inválida");
+        }
+
+        // Un contexto de Sistema auténtico solo vale en la conexión para la que se firmó.
+        await using var sistema = await AbrirRuntimeAsync();
+        sistema.ProcessID.Should().NotBe(persona.ProcessID);
+        var deSistema = await ContextoRlsDePruebas.FirmarAsync(sistema, Tce.Id);
+        await FijarContextoAsync(persona, deSistema);
+        await DenegarIndiceAsync(() => LeerEnAsync(persona, contrato), "42501", "contexto RLS firmado para otra conexión");
+
+        await FijarContextoAsync(sistema, deSistema);
+        (await LeerEnAsync(sistema, contrato)).Should().Be(1, "control: ese mismo contexto sí lee en su conexión");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_conexion_del_pool_que_uso_Sistema_no_deja_su_contexto_a_la_siguiente_sesion(bool enTransaccion)
+    {
+        await SubirConSenalAsync(perder: false);
+        var contrato = await ContratoDeTceAsync();
+        await ConcederIndiceAsync();
+        var cadena = new NpgsqlConnectionStringBuilder(BaseDatosPostgresDePruebas.CadenaComoRuntime(Cadena))
+        {
+            Pooling = true,
+            MinPoolSize = 0,
+            MaxPoolSize = 1,
+            ApplicationName = $"pool-indice-{Guid.NewGuid():N}",
+        }.ConnectionString;
+        await using var origen = NpgsqlDataSource.Create(cadena);
+        int proceso;
+        await using (var sistema = await origen.OpenConnectionAsync())
+        {
+            proceso = sistema.ProcessID;
+            var token = await ContextoRlsDePruebas.FirmarAsync(sistema, Tce.Id);
+            if (enTransaccion)
+            {
+                await using var transaccion = await sistema.BeginTransactionAsync();
+                await FijarContextoAsync(sistema, token, local: true);
+                (await LeerEnAsync(sistema, contrato)).Should().Be(1);
+                await transaccion.CommitAsync();
+                // Lo fijado para la transacción acaba con ella, sin esperar a devolver la conexión.
+                await DenegarIndiceAsync(() => LeerEnAsync(sistema, contrato), "42501", SinContextoDeSistema);
+            }
+            else
+            {
+                await FijarContextoAsync(sistema, token);
+                (await LeerEnAsync(sistema, contrato)).Should().Be(1);
+            }
+        }
+
+        await using var persona = await origen.OpenConnectionAsync();
+        persona.ProcessID.Should().Be(proceso, "control: es la misma conexión física");
+        await DenegarIndiceAsync(() => LeerEnAsync(persona, contrato), "42501", SinContextoDeSistema);
+        await ContextoRlsDePruebas.FijarAsync(persona, Tce.Id, Tce.Id, Tce.Usuario);
+        await DenegarIndiceAsync(() => LeerEnAsync(persona, contrato), "42501", SinContextoDeSistema);
     }
 
     [Fact]
@@ -146,27 +247,13 @@ public partial class SubidaDocumentalTecBajoRuntimeTests
     {
         await PrepararAsync(Tce, Tec, "Norte", "Ana");
         var contrato = await ContratoDeTceAsync();
+        await ConcederIndiceAsync();
         using var tenant = AmbitoTenantExplicito.Establecer(Tce.Id);
         await using var sistema = Sistema(Tce);
         await using var ambito = sistema.CreateAsyncScope();
         var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
         await using var transaccion = await db.Database.BeginTransactionAsync(aislamiento);
-        await DenegarIndiceAsync(() => LeerParaIndiceAsync(db, contrato), "25000");
-    }
-
-    [Theory]
-    [InlineData("cae_app_runtime", true)]
-    [InlineData("cae_app_soporte", false)]
-    [InlineData("cae_app_aprovisionamiento", false)]
-    [InlineData("public", false)]
-    public async Task Solo_el_rol_de_los_procesos_ejecuta_la_lectura_del_indice(string rol, bool puede)
-    {
-        await using var conexion = new NpgsqlConnection(Cadena);
-        await conexion.OpenAsync();
-        await using var orden = new NpgsqlCommand(
-            "SELECT has_function_privilege(@rol, 'public.app_inbound_documentos_para_indice(uuid)', 'EXECUTE')", conexion);
-        orden.Parameters.AddWithValue("rol", rol);
-        (await orden.ExecuteScalarAsync()).Should().Be(puede);
+        await DenegarIndiceAsync(() => LeerParaIndiceAsync(db, contrato), "25000", "READ COMMITTED");
     }
 
     [Fact]
@@ -199,8 +286,10 @@ public partial class SubidaDocumentalTecBajoRuntimeTests
         return await tce.ContratosAcceso.Select(c => c.Id).SingleAsync();
     }
 
-    private async Task<List<FilaParaIndice>> LeerComoSistemaAsync(Sesion lector, Guid contrato)
+    private async Task<List<FilaParaIndice>> LeerComoSistemaAsync(Sesion lector, Guid contrato, bool conceder = true)
     {
+        if (conceder)
+            await ConcederIndiceAsync();
         using var tenant = AmbitoTenantExplicito.Establecer(lector.Id);
         await using var sistema = Sistema(lector);
         await using var ambito = sistema.CreateAsyncScope();
@@ -210,8 +299,45 @@ public partial class SubidaDocumentalTecBajoRuntimeTests
     private static Task<List<FilaParaIndice>> LeerParaIndiceAsync(CaeManagerDbContext contexto, Guid contrato) =>
         contexto.Database.SqlQuery<FilaParaIndice>($"SELECT * FROM public.app_inbound_documentos_para_indice({contrato})").ToListAsync();
 
-    private static async Task DenegarIndiceAsync(Func<Task> lectura, string estadoSql) =>
-        (await lectura.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(estadoSql);
+    // «42501» también es un permiso denegado: el mensaje dice qué guarda ha respondido.
+    private static async Task DenegarIndiceAsync(Func<Task> lectura, string estadoSql, string mensaje)
+    {
+        var fallo = (await lectura.Should().ThrowAsync<PostgresException>()).Which;
+        fallo.SqlState.Should().Be(estadoSql);
+        fallo.MessageText.Should().Contain(mensaje);
+    }
+
+    private Task ConcederIndiceAsync() => FuncionesInboundSinConsumidorDePrueba.ConcederAlRuntimeAsync(Cadena, FirmaDelIndice);
+
+    private async Task<NpgsqlConnection> AbrirRuntimeAsync()
+    {
+        var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(Cadena));
+        await conexion.OpenAsync();
+        return conexion;
+    }
+
+    private static async Task EjecutarEnAsync(NpgsqlConnection conexion, string sql)
+    {
+        await using var orden = new NpgsqlCommand(sql, conexion);
+        await orden.ExecuteNonQueryAsync();
+    }
+
+    private static async Task FijarContextoAsync(NpgsqlConnection conexion, string token, bool local = false)
+    {
+        await using var orden = new NpgsqlCommand("SELECT set_config('app.contexto', @token, @local)", conexion);
+        orden.Parameters.AddWithValue("token", token);
+        orden.Parameters.AddWithValue("local", local);
+        await orden.ExecuteNonQueryAsync();
+    }
+
+    // Cuántos Documentos entrega, llamada por SQL en una conexión del runtime.
+    private static async Task<int> LeerEnAsync(NpgsqlConnection conexion, Guid contrato)
+    {
+        await using var orden = new NpgsqlCommand(
+            "SELECT count(\"DocumentoId\")::int FROM public.app_inbound_documentos_para_indice(@contrato)", conexion);
+        orden.Parameters.AddWithValue("contrato", contrato);
+        return (int)(await orden.ExecuteScalarAsync())!;
+    }
 
     private sealed class FilaParaIndice
     {

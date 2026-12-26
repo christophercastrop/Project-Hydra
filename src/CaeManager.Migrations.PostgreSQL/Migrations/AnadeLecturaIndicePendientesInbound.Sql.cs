@@ -2,7 +2,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations;
 
 /// <summary>
 /// Lectura de Sistema con la que el Tenant TCE mantiene su índice de documentos por validar (B-21, IN-D7). La función devuelve
-/// solo lo que el índice guarda: ids, nombre del tipo y fecha de subida. Ningún rol la usa todavía.
+/// solo lo que el índice guarda: ids, nombre del tipo y fecha de subida. Ningún rol de aplicación puede ejecutarla todavía.
 /// </summary>
 public partial class AnadeLecturaIndicePendientesInbound
 {
@@ -16,8 +16,8 @@ public partial class AnadeLecturaIndicePendientesInbound
     // Ninguna fila: hoy no hay lectura por ese contrato (o no es de este Tenant), y no queda traza. Una sola fila con
     // DocumentoId nulo: hay lectura y no hay Documentos. Quien concilia necesita distinguirlas.
     //
-    // La traza se inserta en la misma sentencia que entrega las filas, sin usuario y con su propio tipo. EXECUTE solo para
-    // cae_app_runtime, el rol con el que corren los procesos de fondo.
+    // La traza se inserta en la misma sentencia que entrega las filas, sin usuario y con su propio tipo. Nace sin EXECUTE
+    // para ningún rol de aplicación (decisión del 2026-12-08: sin consumidor, sin EXECUTE): el GRANT llega con su primer lector.
     public static readonly string CreaFuncion =
         """
         CREATE FUNCTION public.app_inbound_documentos_para_indice(p_contrato uuid)
@@ -75,8 +75,7 @@ public partial class AnadeLecturaIndicePendientesInbound
                  ORDER BY o.id;
         END;
         $$;
-        REVOKE ALL ON FUNCTION public.app_inbound_documentos_para_indice(uuid) FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;
-        GRANT EXECUTE ON FUNCTION public.app_inbound_documentos_para_indice(uuid) TO cae_app_runtime;
+        REVOKE ALL ON FUNCTION public.app_inbound_documentos_para_indice(uuid) FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
         """.ReplaceLineEndings("\n");
 
     // Volver a UsuarioId obligatorio borraría o inventaría quién leyó: con alguna traza del sistema el Down se niega. Exige

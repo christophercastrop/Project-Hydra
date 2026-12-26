@@ -51,10 +51,10 @@ public class LecturaIndicePendientesInboundEsquemaTests
     }
 
     [Fact]
-    public void Solo_el_rol_de_los_procesos_recibe_EXECUTE()
+    public void Ningun_rol_de_aplicacion_recibe_EXECUTE_hasta_su_primer_consumidor()
     {
-        Sql.Should().Contain("REVOKE ALL ON FUNCTION public.app_inbound_documentos_para_indice(uuid) FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;")
-            .And.EndWith("GRANT EXECUTE ON FUNCTION public.app_inbound_documentos_para_indice(uuid) TO cae_app_runtime;");
-        Regex.Matches(Sql, "GRANT ").Should().ContainSingle();
+        Sql.Should().EndWith(
+            "REVOKE ALL ON FUNCTION public.app_inbound_documentos_para_indice(uuid) FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;");
+        Sql.Should().NotContain("GRANT ", "sin consumidor, sin EXECUTE (decisión del 2026-12-08)");
     }
 }
