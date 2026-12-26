@@ -92,8 +92,9 @@ public partial class Visita360PaginaTests : BunitContext
         public Dictionary<Guid, DetalleVisitaDto> Detalles { get; } = [];
         public Dictionary<Guid, TaskCompletionSource<DetalleVisitaDto?>> DetallesDiferidos { get; } = [];
         public DocumentacionVisitaDto Documentacion { get; set; } = new(Guid.NewGuid(), new(EstadoDocumento.Vigente, []), []);
-        public IReadOnlyList<VencidoFueraDelPaquete> VencidosFueraDelPaquete { get; set; } = [];
+        public IReadOnlyList<DocumentoFueraDelPaquete> VencidosFueraDelPaquete { get; set; } = [];
         public IReadOnlyList<string> PersonasFueraDelPaquete { get; set; } = [];
+        public IReadOnlyList<DocumentoFueraDelPaquete> SinArchivoEnElPaquete { get; set; } = [];
         public bool FallarSolicitudCorreo { get; set; }
         public ListaSegura<object> Enviadas { get; } = [];
 
@@ -135,7 +136,8 @@ public partial class Visita360PaginaTests : BunitContext
                 case ObtenerAvisoVisitaQuery:
                     return Result.Exito(new AvisoVisitaDto("Aviso de visita — Sede Sevilla", "Mañana acuden dos técnicos."));
                 case ObtenerPaqueteDocumentalVisitaQuery:
-                    return Result.Exito(new PaqueteDocumentalDescargaDto("paquete.zip", [1, 2, 3]));
+                    return Result.Exito(new PaqueteDocumentalDescargaDto("paquete.zip", [1, 2, 3],
+                        new LoQueNoViaja(PersonasFueraDelPaquete, VencidosFueraDelPaquete, SinArchivoEnElPaquete)));
                 case QuitarMarcaDocumentacionGestionadaCommand c:
                     Detalles[c.Id] = Detalles[c.Id] with { DocumentacionGestionadaEnUtc = null, Version = Guid.NewGuid() };
                     return Result.Exito();
@@ -241,7 +243,7 @@ public partial class Visita360PaginaTests : BunitContext
 
     private (IRenderedComponent<VisitaDetalle> Cut, MediatorFalso Mediador) Montar(
         DetalleVisitaDto? detalle, string rol = Roles.GestorCae, DocumentacionVisitaDto? documentacion = null, string? pestana = null,
-        IReadOnlyList<VencidoFueraDelPaquete>? vencidosFuera = null, bool fallarSolicitud = false)
+        IReadOnlyList<DocumentoFueraDelPaquete>? vencidosFuera = null, bool fallarSolicitud = false)
     {
         var mediador = new MediatorFalso { VencidosFueraDelPaquete = vencidosFuera ?? [], FallarSolicitudCorreo = fallarSolicitud };
         if (detalle is not null)
@@ -616,6 +618,20 @@ public partial class Visita360PaginaTests : BunitContext
         cut.WaitForAssertion(() => cut.FindComponent<Stub<RedactarMensajeDrawer>>().Instance.Parameters.Get(p => p.Visible).Should().BeTrue());
         cut.FindComponent<Stub<RedactarMensajeDrawer>>().Instance.Parameters.Get(p => p.NotaAdjunto)
             .Should().Contain("relación vigente: Elena Mora.").And.Contain("por estar vencidos: Seguro RC - Montajes Demo SL.");
+    }
+
+    /// <summary>Un archivo que no se abre solo se sabe al armar el ZIP: se dice con su nombre y el correo se puede enviar.</summary>
+    [Fact]
+    public async Task Si_un_archivo_no_se_puede_abrir_el_compositor_lo_nombra_y_deja_enviar()
+    {
+        var (cut, mediador) = Montar(Detalle());
+        mediador.SinArchivoEnElPaquete = [new("Seguro RC", "Montajes Demo SL")];
+
+        await BotonEnviarDeCabecera(cut).ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.FindComponent<Stub<RedactarMensajeDrawer>>().Instance.Parameters.Get(p => p.Visible).Should().BeTrue());
+        cut.FindComponent<Stub<RedactarMensajeDrawer>>().Instance.Parameters.Get(p => p.NotaAdjunto)
+            .Should().Be("No van en el paquete porque su archivo no se puede abrir; vuelve a subirlos: Seguro RC - Montajes Demo SL.");
     }
 
     [Fact]

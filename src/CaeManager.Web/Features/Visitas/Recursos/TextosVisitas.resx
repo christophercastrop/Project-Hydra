@@ -657,6 +657,9 @@
   <data name="RevisarPaqueteDocumental" xml:space="preserve">
     <value>Revisar el paquete</value>
   </data>
+  <data name="PaqueteSinArchivoFuera" xml:space="preserve">
+    <value>No van en el paquete porque su archivo no se puede abrir; vuelve a subirlos: {0}.</value>
+  </data>
   <data name="PaqueteVencidosFuera" xml:space="preserve">
     <value>No van en el paquete por estar vencidos: {0}.</value>
   </data>
