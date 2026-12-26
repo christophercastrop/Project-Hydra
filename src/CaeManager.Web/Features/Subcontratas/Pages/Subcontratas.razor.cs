@@ -88,6 +88,27 @@ public partial class Subcontratas : CaeManager.Web.Components.PaginaInteractiva,
     private Dictionary<string, string> _erroresCampo = new();
 
     private readonly HashSet<Guid> _seleccionados = [];
+
+    /// <summary>
+    /// Suelta la selección del lote y cierra su confirmación cuando las filas marcadas dejan de ser las de la
+    /// pregunta vigente: al pedir otra lista y al fallar su lectura. El lote solo actúa sobre lo que se ve.
+    /// </summary>
+    private void SoltarSeleccionDeLote()
+    {
+        _seleccionados.Clear();
+        _confirmarEliminarLoteVisible = false;
+    }
+
+    /// <summary>
+    /// Tras una lectura fallida no queda lista: sin filas en memoria, los atajos de teclado no pueden enfocar ni marcar
+    /// las de la pregunta anterior.
+    /// </summary>
+    private void OlvidarListaFallida()
+    {
+        _elementosPagina = [];
+        _idEnfocado = null;
+        SoltarSeleccionDeLote();
+    }
     private bool _seleccionMultiple;
 
     private void AlternarSeleccionMultiple(bool activa)
@@ -485,6 +506,7 @@ public partial class Subcontratas : CaeManager.Web.Components.PaginaInteractiva,
 
         _cargando = true;
         _errorCarga = false;
+        SoltarSeleccionDeLote();
         StateHasChanged();
 
         try
@@ -495,13 +517,14 @@ public partial class Subcontratas : CaeManager.Web.Components.PaginaInteractiva,
             _totalElementos = resultado.TotalElementos;
             _elementosPagina = resultado.Elementos.ToList();
             _recuentosPorEstado = resultado.RecuentosPorEstado;
-            _seleccionados.Clear();
+            SoltarSeleccionDeLote();
             _expandidos.Clear(); _incidenciasCompletas.Clear();
             _idEnfocado = null;
         }
         catch (Exception)
         {
             _errorCarga = true;
+            OlvidarListaFallida();
         }
         finally
         {
@@ -949,6 +972,7 @@ public partial class Subcontratas : CaeManager.Web.Components.PaginaInteractiva,
                     break;
                 }
             case "x":
+                if (_cargando || _errorCarga) break; // no hay una lista vigente a la vista sobre la que marcar
                 // Marcar enciende la selección múltiple: una fila marcada sin casilla a la
                 // vista sería selección invisible justo antes de «Eliminar seleccionados».
                 if (_idEnfocado is { } idAlternar)
