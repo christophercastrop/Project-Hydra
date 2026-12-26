@@ -193,7 +193,7 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
     /// escribe ClosedXmlPlantillaClientesService.GenerarPlantilla — el test
     /// ImportarClientesGen2Tests las compara con la plantilla real generada,
     /// así que un cambio de un lado sin el otro cae en rojo. Solo el nombre es
-    /// obligatorio: el lector corta en la primera fila sin él.
+    /// obligatorio: el lector omite, con su motivo, la fila que no lo trae.
     /// </summary>
     private static readonly IReadOnlyList<ColumnaPlantilla> ColumnasPlantillaClientes =
     [
