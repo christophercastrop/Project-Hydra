@@ -164,8 +164,7 @@ public class SignInManagerCuentaDesactivada(
     }
 
     /// <summary>
-    /// Una cuenta con la verificación en dos pasos activada pasa siempre por el segundo paso: lo decide solo la
-    /// cuenta, no los proveedores disponibles. Sin ninguno, el segundo paso no acepta ningún código.
+    /// Una cuenta con la verificación en dos pasos activada pasa siempre por el segundo paso.
     /// </summary>
     public override async Task<bool> IsTwoFactorEnabledAsync(ApplicationUser user) =>
         UserManager.SupportsUserTwoFactor && await UserManager.GetTwoFactorEnabledAsync(user);

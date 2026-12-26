@@ -1144,7 +1144,7 @@ public class SesionRevocableEnServidorTests
     }
 
     /// <summary>
-    /// El segundo paso se pide según la cuenta, también sin ningún proveedor disponible.
+    /// El segundo paso se pide según lo que tenga activado la cuenta.
     /// </summary>
     [Theory]
     [InlineData(true)]
@@ -1152,13 +1152,13 @@ public class SesionRevocableEnServidorTests
     public async Task El_segundo_paso_depende_solo_de_que_la_cuenta_lo_tenga_activado(bool activado)
     {
         var (gestor, _, _, cuenta) = Montar();
-        gestor.UserManager = new UsuariosSinProveedorDeSegundoFactor(cuenta);
+        gestor.UserManager = new UsuariosConSegundoPasoSegunLaCuenta(cuenta);
         cuenta.TwoFactorEnabled = activado;
 
         (await gestor.IsTwoFactorEnabledAsync(cuenta)).Should().Be(activado);
     }
 
-    private sealed class UsuariosSinProveedorDeSegundoFactor(ApplicationUser cuenta) : UserManager<ApplicationUser>(
+    private sealed class UsuariosConSegundoPasoSegunLaCuenta(ApplicationUser cuenta) : UserManager<ApplicationUser>(
         new AlmacenDeUnaCuenta(cuenta, new SellosFalsos()), Opciones.Create(new IdentityOptions()), new PasswordHasher<ApplicationUser>(), [], [],
         new UpperInvariantLookupNormalizer(), new IdentityErrorDescriber(), null!, NullLogger<UserManager<ApplicationUser>>.Instance)
     {

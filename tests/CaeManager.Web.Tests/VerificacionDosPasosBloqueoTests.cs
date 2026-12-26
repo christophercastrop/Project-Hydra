@@ -139,6 +139,7 @@ public class VerificacionDosPasosBloqueoTests : BunitContext
 
         cut.FindAll("form").Should().BeEmpty("el código no se verifica con la otra sesión viva");
         autenticacion.Cerrados.Should().Equal(IdentityConstants.ApplicationScheme);
+        _revocaciones.Revocadas.Should().Equal([(CuentaDeLaOtraSesion, OtraSesion)], "la sesión anterior tampoco vale ya en el servidor");
         http.Response.Headers.SetCookie.ToString().Should().Contain("cae_cliente_activo=;");
         Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith("/cuenta/verificar-2fa?ReturnUrl=%2Fdocumentos");
     }
@@ -153,7 +154,11 @@ public class VerificacionDosPasosBloqueoTests : BunitContext
         Render<LoginCon2fa>(p => p.AddCascadingValue(http));
 
         autenticacion.Cerrados.Should().BeEmpty();
+        _revocaciones.Revocadas.Should().BeEmpty();
     }
+
+    private static readonly Guid CuentaDeLaOtraSesion = Guid.NewGuid();
+    private static readonly Guid OtraSesion = Guid.NewGuid();
 
     /// <summary>La cuenta pendiente de este arnés tiene <c>TenantId</c> vacío.</summary>
     private (HttpContext Http, AutenticacionConSesion Autenticacion) ConSesion(string metodo, Guid tenantDeLaSesion, bool pasoPendiente)
@@ -168,7 +173,10 @@ public class VerificacionDosPasosBloqueoTests : BunitContext
                 .AddSingleton<IRegistroSesionesUsuario>(_revocaciones)
                 .BuildServiceProvider(),
             User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
-                [new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, Guid.NewGuid().ToString())], "prueba")),
+                [
+                    new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, CuentaDeLaOtraSesion.ToString()),
+                    new System.Security.Claims.Claim(SignInManagerCuentaDesactivada.ClaimSid, OtraSesion.ToString("N")),
+                ], "prueba")),
         };
         http.Request.Method = metodo;
         Services.GetRequiredService<NavigationManager>().NavigateTo("/cuenta/verificar-2fa?ReturnUrl=%2Fdocumentos");

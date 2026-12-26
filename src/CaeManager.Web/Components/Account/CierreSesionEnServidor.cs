@@ -62,7 +62,7 @@ public static class CierreSesionEnServidor
     }
 
     /// <summary>
-    /// Entrar con una cuenta mientras el navegador tiene viva la sesión de otra que trabaja en un Tenant distinto:
+    /// Entrar con una cuenta mientras el navegador tiene viva una sesión que trabaja en un Tenant distinto del suyo:
     /// la identificación empieza siempre sin sesión, en el Tenant de la cuenta que entra. Cierra la anterior, como
     /// «Cerrar sesión» pero sin tocar el paso de verificación ni la identidad externa pendientes, y devuelve
     /// <see langword="true"/>: quien llama vuelve a cargar su propia ruta, ya sin sesión. Con el mismo Tenant, o sin
