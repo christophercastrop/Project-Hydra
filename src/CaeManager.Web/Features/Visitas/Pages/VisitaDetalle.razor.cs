@@ -354,6 +354,10 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
         }
     }
 
+    /// <summary>Consta que el paquete lo lleva todo. Con la solicitud sin cargar, fallida o releyéndose no consta.</summary>
+    private bool PaqueteViajaEntero =>
+        !_cargandoSolicitudCorreo && _solicitudCorreo is not null && Visitas.AvisoFueraDelPaquete(_solicitudCorreo, Textos) is null;
+
     private async Task CargarSolicitudCorreoAsync(int carga)
     {
         _cargandoSolicitudCorreo = true;
@@ -631,6 +635,16 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
                 return;
             }
 
+            // Lo que se queda fuera y a quién nombra el correo pueden haber cambiado desde que se abrió la ficha: se releen con el ZIP.
+            var solicitud = await Mediator.Send(new ObtenerSolicitudAccesoCorreoQuery(detalle.Id));
+            if (carga != _cargaDetalle) return;
+            if (solicitud.EsFallido)
+            {
+                AvisarDelEnvio(solicitud.Error.Mensaje);
+                return;
+            }
+
+            _solicitudCorreo = solicitud.Valor;
             _adjuntoPaquete = new AdjuntoParaEnviarDto(paquete.NombreArchivo, "application/zip", paquete.Contenido);
             _visitaDelPaquete = (detalle.Id, detalle.Version);
             _composerPaqueteVisible = true;

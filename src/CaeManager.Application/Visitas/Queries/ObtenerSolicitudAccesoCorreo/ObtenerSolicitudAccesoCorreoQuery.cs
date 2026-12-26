@@ -42,8 +42,13 @@ public record ObtenerSolicitudAccesoCorreoQuery(Guid VisitaId) : IRequest<Result
 /// <param name="Asunto">El asunto propuesto.</param>
 /// <param name="Cuerpo">El texto propuesto.</param>
 /// <param name="VencidosFueraDelPaquete">Lo que el zip no lleva por estar vencido. Para la pantalla: no va en el texto del correo.</param>
+/// <param name="PersonasFueraDelPaquete">
+/// Vinculados a la Visita que el correo no nombra y el zip no lleva, porque no son de la Empresa del Centro ni de una
+/// Subcontrata suya con Relación Empresarial vigente. También para la pantalla.
+/// </param>
 public record SolicitudAccesoCorreoDto(
-    string Destinatarios, string Asunto, string Cuerpo, IReadOnlyList<VencidoFueraDelPaquete>? VencidosFueraDelPaquete = null);
+    string Destinatarios, string Asunto, string Cuerpo, IReadOnlyList<VencidoFueraDelPaquete>? VencidosFueraDelPaquete = null,
+    IReadOnlyList<string>? PersonasFueraDelPaquete = null);
 
 public record DatosSolicitudAccesoCorreo(
     string CentroNombre,
@@ -89,6 +94,7 @@ public class ObtenerSolicitudAccesoCorreoQueryHandler(
             {
                 CentroId = centro.Id,
                 CentroNombre = centro.Nombre,
+                centro.EmpresaId,
                 centro.GestionCae,
                 EmpresaRazonSocial = empresa.RazonSocial,
                 v.FechaInicio,
@@ -111,8 +117,15 @@ public class ObtenerSolicitudAccesoCorreoQueryHandler(
         if (canal is null)
             return Result.Fallo<SolicitudAccesoCorreoDto>(CentroNoGestionadoPorCorreo);
 
-        var trabajadores = await ObtenerAvisoVisitaQueryHandler.ObtenerTrabajadoresAsync(
-            visitasContext, trabajadoresContext, empresasContext, request.VisitaId, cancellationToken);
+        // El correo promete la documentación de quien nombra: nombra a los mismos que admite el paquete.
+        var vinculados = ObtenerAvisoVisitaQueryHandler.DeLaVisita(visitasContext, trabajadoresContext, request.VisitaId);
+        var admitidos = vinculados.DeLaEmpresa(visita.EmpresaId, empresasContext);
+        var trabajadores = await ObtenerAvisoVisitaQueryHandler.Nombrar(admitidos, empresasContext, cancellationToken);
+        var personasFuera = await vinculados
+            .Where(t => !admitidos.Any(a => a.Id == t.Id))
+            .OrderBy(t => t.Apellidos).ThenBy(t => t.Nombre)
+            .Select(t => t.Nombre + " " + t.Apellidos)
+            .ToListAsync(cancellationToken);
 
         var (asunto, cuerpo) = Componer(new DatosSolicitudAccesoCorreo(
             visita.CentroNombre, canal.NombreContacto, visita.FechaInicio, visita.FechaFin,
@@ -120,7 +133,8 @@ public class ObtenerSolicitudAccesoCorreoQueryHandler(
 
         return Result.Exito(new SolicitudAccesoCorreoDto(
             canal.EmailsDestinatarios, asunto, cuerpo,
-            await paqueteDocumental.VencidosQueNoViajanAsync(request.VisitaId, cancellationToken)));
+            await paqueteDocumental.VencidosQueNoViajanAsync(request.VisitaId, cancellationToken),
+            personasFuera));
     }
 
     /// <summary>

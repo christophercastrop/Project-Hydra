@@ -1032,6 +1032,38 @@ public class PaqueteDocumentalVisitaServiceTests
         });
     }
 
+    /// <summary>El correo nombra a los mismos que admite el paquete; a quien no, se lo dice a la pantalla.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_solicitud_nombra_solo_a_quien_admite_el_paquete(bool relacionCerrada)
+    {
+        var montajes = new Empresa("Montajes Demo SL");
+        var relacion = RelacionEmpresarial.Crear(montajes.Id, _centro.EmpresaId, DateTime.UtcNow.AddDays(-30));
+        if (relacionCerrada)
+            relacion.Cerrar(DateTime.UtcNow);
+        _empresas.ListaEmpresas.Add(montajes);
+        _empresas.ListaRelacionesEmpresariales.Add(relacion);
+        var elena = Trabajador.DeSubcontrata(montajes.Id, "Elena", "Mora", "00000005M");
+        _trabajadores.ListaTrabajadores.Add(elena);
+        _visitas.ListaVisitasTrabajadores.Add(new VisitaTrabajador(_visita.Id, elena.Id));
+        DocumentoDeTrabajador(_ana, _epi, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "epi-ana");
+        DocumentoDeTrabajador(elena, _epi, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "epi-elena");
+        _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
+        var alcance = new AlcanceDatosServiceFalso();
+
+        var viaja = LeerZip((await DescargarAsync(alcance)).Valor.Contenido).Keys.Any(k => k.Contains("Elena Mora"));
+        var solicitud = (await new ObtenerSolicitudAccesoCorreoQueryHandler(
+                _visitas, _centros, _empresas, _trabajadores, alcance, CrearServicio())
+            .Handle(new ObtenerSolicitudAccesoCorreoQuery(_visita.Id), CancellationToken.None)).Valor;
+
+        viaja.Should().Be(!relacionCerrada);
+        solicitud.Cuerpo.Contains("Elena Mora").Should().Be(viaja);
+        solicitud.Cuerpo.Contains("de las subcontratas que asisten").Should().Be(viaja);
+        solicitud.Cuerpo.Should().Contain("Ana Garcia");
+        solicitud.PersonasFueraDelPaquete.Should().Equal(viaja ? [] : ["Elena Mora"]);
+    }
+
     [Fact]
     public async Task El_paquete_no_incluye_a_un_Trabajador_de_la_Visita_de_otra_Empresa()
     {

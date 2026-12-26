@@ -777,7 +777,7 @@
                         <p class="visitas-aviso-destinatarios">@Textos["SolicitudAccesoCorreoPara"] @_solicitudCorreo.Destinatarios</p>
                         <p class="visitas-aviso-asunto">@_solicitudCorreo.Asunto</p>
                         <pre class="visitas-aviso-cuerpo">@_solicitudCorreo.Cuerpo</pre>
-                        @if (AvisoVencidosFuera(_solicitudCorreo, Textos) is { } vencidosFuera)
+                        @if (AvisoFueraDelPaquete(_solicitudCorreo, Textos) is { } vencidosFuera)
                         {
                             <p class="visitas-celda-secundaria" role="status" data-pieza="vencidos-fuera">@vencidosFuera</p>
                         }
@@ -991,7 +991,7 @@
 <RedactarMensajeDrawer Visible="_composerPaqueteVisible" VisibleChanged="v => _composerPaqueteVisible = v"
                        DestinatariosIniciales="@_solicitudCorreo?.Destinatarios" AsuntoInicial="@_solicitudCorreo?.Asunto"
                        CuerpoInicial="@_solicitudCorreo?.Cuerpo" Adjunto="_adjuntoPaquete"
-                       NotaAdjunto="@AvisoVencidosFuera(_solicitudCorreo, Textos)"
+                       NotaAdjunto="@AvisoFueraDelPaquete(_solicitudCorreo, Textos)"
                        RutaDescargaAdjunto="@(_detalle is null ? null : RutaPaqueteDocumental(_detalle.Id))"
                        EnviarCon="EnviarPaqueteDeLaVisitaAsync" OnEnviado="AlEnviarPaqueteAsync" />
 

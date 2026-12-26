@@ -133,10 +133,10 @@
                 {
                     <MenuAcciones>
                         <ItemMenuAccion OnClick="() => _editarVisible = true">@Textos["DrawerTituloEditar"]</ItemMenuAccion>
-                        @if (EsPorCorreo && Visitas.AvisoVencidosFuera(_solicitudCorreo, Textos) is not null)
+                        @if (EsPorCorreo && !PaqueteViajaEntero)
                         {
-                            @* Algo no viaja por vencido: la descarga se ofrece junto al aviso que lo dice. *@
-                            <ItemMenuAccion OnClick="() => CambiarPestana(PestanaPaquete)">@Textos["DescargarPaqueteDocumental"]</ItemMenuAccion>
+                            @* Algo no viaja, o aún no se sabe: la descarga se ofrece junto al aviso que lo dice. *@
+                            <ItemMenuAccion OnClick="() => CambiarPestana(PestanaPaquete)">@Textos["RevisarPaqueteDocumental"]</ItemMenuAccion>
                         }
                         else if (EsPorCorreo)
                         {
@@ -475,7 +475,7 @@
 <RedactarMensajeDrawer Visible="_composerPaqueteVisible" VisibleChanged="v => _composerPaqueteVisible = v"
                        DestinatariosIniciales="@_solicitudCorreo?.Destinatarios" AsuntoInicial="@_solicitudCorreo?.Asunto"
                        CuerpoInicial="@_solicitudCorreo?.Cuerpo" Adjunto="_adjuntoPaquete"
-                       NotaAdjunto="@Visitas.AvisoVencidosFuera(_solicitudCorreo, Textos)"
+                       NotaAdjunto="@Visitas.AvisoFueraDelPaquete(_solicitudCorreo, Textos)"
                        EnviarCon="EnviarPaqueteDeLaVisitaAsync" OnEnviado="CargarAsync" />
 
 </LimiteDeErrores>
@@ -531,6 +531,7 @@
             else if (_solicitudCorreo is null)
             {
                 <p class="alerta-formulario" role="alert">@(_errorSolicitudCorreo ?? Textos["ErrorSolicitudAccesoCorreo"].Value)</p>
+                <Boton Variante="VarianteBoton.Secundario" OnClick="() => CargarSolicitudCorreoAsync(_cargaDetalle)">@Comunes["Reintentar"]</Boton>
             }
             else
             {
@@ -539,7 +540,7 @@
                     <p><b>@Textos["Visita360Asunto"]</b> @_solicitudCorreo.Asunto</p>
                     <p class="visita360-caja-cuerpo">@_solicitudCorreo.Cuerpo</p>
                 </div>
-                @if (Visitas.AvisoVencidosFuera(_solicitudCorreo, Textos) is { } vencidosFuera)
+                @if (Visitas.AvisoFueraDelPaquete(_solicitudCorreo, Textos) is { } vencidosFuera)
                 {
                     <p class="visita360-nota" role="status" data-pieza="vencidos-fuera">@vencidosFuera</p>
                 }

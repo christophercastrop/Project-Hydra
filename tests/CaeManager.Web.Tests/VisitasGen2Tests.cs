@@ -793,6 +793,20 @@ public partial class VisitasGen2Tests : BunitContext
     }
 
     [Fact]
+    public async Task Sin_buzon_conectado_el_compositor_tambien_dice_lo_que_el_paquete_deja_fuera()
+    {
+        var (cut, mediator) = await AbrirCajonPorCorreoAsync();
+        mediator.SinBuzon = true;
+        mediator.Solicitud = mediator.Solicitud with { VencidosFueraDelPaquete = [new("Seguro RC", "Montajes Demo SL")] };
+
+        await BotonEnviarPorCorreo(cut).ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.Find(".drawer-panel .aviso-sin-buzon"));
+        cut.Find(".drawer-panel [data-pieza=nota-adjunto]").TextContent.Should().Contain("Seguro RC - Montajes Demo SL");
+        cut.FindComponent<AvisoSinBuzonCorreo>().FindComponent<BotonCopiar>().Instance.Valor.Should().NotContain("Seguro RC", "el aviso es para quien envía");
+    }
+
+    [Fact]
     public async Task Un_centro_sin_canal_de_correo_no_ofrece_enviar_por_correo()
     {
         var norte = Visita("Centro Norte");

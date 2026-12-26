@@ -58,13 +58,17 @@
     /// quién lo arregla, y deja a mano lo que el llamador ya había preparado: el texto para copiarlo y, si dio de dónde
     /// bajarlo (<see cref="RutaDescargaAdjunto"/>), el adjunto.
     /// </summary>
-    private RenderFragment ContenidoSinBuzon => @<AvisoSinBuzonCorreo TextoParaCopiar="@AvisoSinBuzonCorreo.TextoDeCorreo(AsuntoInicial, CuerpoInicial)"
+    private RenderFragment ContenidoSinBuzon => @<text>@if (Adjunto is not null && !string.IsNullOrWhiteSpace(NotaAdjunto))
+        {
+            <p class="detalle-tecnico" role="status" data-pieza="nota-adjunto">@NotaAdjunto</p>
+        }
+        <AvisoSinBuzonCorreo TextoParaCopiar="@AvisoSinBuzonCorreo.TextoDeCorreo(AsuntoInicial, CuerpoInicial)"
                                                                       Destinatarios="@DestinatariosIniciales">
         @if (Adjunto is not null && !string.IsNullOrWhiteSpace(RutaDescargaAdjunto))
         {
             <a class="aviso-sin-buzon-descargar" href="@RutaDescargaAdjunto" download data-enhance-nav="false">@Comunes["SinBuzonDescargarAdjunto", Adjunto.NombreArchivo]</a>
         }
-    </AvisoSinBuzonCorreo>;
+    </AvisoSinBuzonCorreo></text>;
 
     [Parameter] public bool Visible { get; set; }
     [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
