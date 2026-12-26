@@ -90,10 +90,16 @@ public class RelevanciaCaeService(
     public static bool DebeReevaluar(ClasificacionRelevanciaCae? clasificacionExistente) =>
         clasificacionExistente is null || !clasificacionExistente.EsAccionableCae;
 
-    private static string ConstruirTranscripcion(Conversacion conversacion)
+    /// <summary>
+    /// Lo que se manda a clasificar. Sin los mensajes que escribe TALVEG en el hilo y no salen: no son correspondencia y el del
+    /// paquete de una Visita puede nombrar documentos y personas.
+    /// </summary>
+    internal static string ConstruirTranscripcion(Conversacion conversacion)
     {
         var builder = new StringBuilder();
-        foreach (var mensaje in conversacion.Mensajes.OrderBy(m => m.FechaUtc))
+        foreach (var mensaje in conversacion.Mensajes
+                     .Where(m => !m.Remitente.EndsWith(RemitentesSinEnvioReal.DominioReservado, StringComparison.OrdinalIgnoreCase))
+                     .OrderBy(m => m.FechaUtc))
         {
             builder.AppendLine($"--- {mensaje.Direccion} ({mensaje.Remitente}, {mensaje.FechaUtc:yyyy-MM-dd}) ---");
             builder.AppendLine(mensaje.CuerpoHtml);
