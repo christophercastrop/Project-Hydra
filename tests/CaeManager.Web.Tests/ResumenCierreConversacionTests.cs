@@ -61,4 +61,23 @@ public class ResumenCierreConversacionTests : BunitContext
         cut.FindAll("li").Should().ContainSingle().Which.TextContent.Should().Be(resumen);
         cut.FindAll("script").Should().BeEmpty();
     }
+
+    [Theory]
+    [InlineData(EstadoConversacion.Abierta, true)]
+    [InlineData(EstadoConversacion.Abierta, false)]
+    [InlineData(EstadoConversacion.EsperandoRespuestaExterna, true)]
+    [InlineData(EstadoConversacion.Resuelta, true)]
+    [InlineData(EstadoConversacion.Cerrada, true)]
+    public void Si_faltan_archivos_de_un_correo_se_dice_en_cualquier_estado(EstadoConversacion estado, bool conCliente)
+    {
+        var aviso = new EventoDetalleDto(Guid.NewGuid(), TipoEventoConversacion.AdjuntosSinGuardar, Guid.NewGuid(), DateTime.UtcNow, "");
+        var cut = Render<ResumenCierreConversacion>(p => p.Add(c => c.Detalle, Detalle(estado) with
+        {
+            Eventos = [aviso, aviso],
+            ClienteRazonSocial = conCliente ? "Empresa de prueba" : null
+        }));
+        var lineas = cut.FindAll("span").Select(l => l.TextContent.Trim()).ToList();
+        lineas.Should().HaveCount(conCliente ? 1 : 2);
+        lineas[0].Should().Be("Comprobar los archivos que faltan de un correo");
+    }
 }

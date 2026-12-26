@@ -169,6 +169,15 @@ public class ConversacionRepositorioFalso : IConversacionRepository, IMensajesEx
 
     public void AvisarDeArchivosSinGuardar(Mensaje mensaje) => ConArchivosSinGuardar.Add(mensaje);
 
+    public Task<Mensaje?> ObtenerConArchivosSinGuardarAsync(string mensajeExternoId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(ConArchivosSinGuardar.FirstOrDefault(m => m.MensajeExternoId == mensajeExternoId));
+
+    public Task RetirarAvisoDeArchivosSinGuardarAsync(Mensaje mensaje, CancellationToken cancellationToken = default)
+    {
+        ConArchivosSinGuardar.Remove(mensaje);
+        return Task.CompletedTask;
+    }
+
     public Task<bool> ExisteMensajeExternoAsync(Guid conexionIntegracionId, string mensajeExternoId, CancellationToken cancellationToken = default) =>
         Task.FromResult(Conversaciones
             .Where(c => c.ConexionIntegracionId == conexionIntegracionId)

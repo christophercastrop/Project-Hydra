@@ -43,8 +43,8 @@ public enum TipoEventoConversacion
     AdjuntoDividido = 8,
 
     /// <summary>
-    /// <c>ReferenciaId</c> identifica el Mensaje recibido al que le falta algún archivo que traía: no se pudo descargar o guardar
-    /// tras los reintentos.
+    /// <c>ReferenciaId</c> identifica el Mensaje recibido al que le falta algún archivo que traía. Se retira si un reintento los
+    /// completa.
     /// </summary>
     AdjuntosSinGuardar = 9
 }

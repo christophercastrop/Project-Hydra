@@ -148,6 +148,19 @@ public partial class ConversacionRepository(CaeManagerDbContext dbContext) : ICo
     public void AvisarDeArchivosSinGuardar(Mensaje mensaje) => dbContext.EventosConversacion.Add(
         new EventoConversacion(mensaje.ConversacionId, TipoEventoConversacion.AdjuntosSinGuardar, mensaje.Id, mensaje.FechaUtc));
 
+    public Task<Mensaje?> ObtenerConArchivosSinGuardarAsync(string mensajeExternoId, CancellationToken cancellationToken = default) =>
+        dbContext.Mensajes.Include(m => m.Adjuntos)
+            .Where(m => m.MensajeExternoId == mensajeExternoId
+                && dbContext.EventosConversacion.Any(e => e.ConversacionId == m.ConversacionId
+                    && e.Tipo == TipoEventoConversacion.AdjuntosSinGuardar && e.ReferenciaId == m.Id))
+            .FirstOrDefaultAsync(cancellationToken);
+
+    public async Task RetirarAvisoDeArchivosSinGuardarAsync(Mensaje mensaje, CancellationToken cancellationToken = default) =>
+        dbContext.EventosConversacion.RemoveRange(await dbContext.EventosConversacion
+            .Where(e => e.ConversacionId == mensaje.ConversacionId
+                && e.Tipo == TipoEventoConversacion.AdjuntosSinGuardar && e.ReferenciaId == mensaje.Id)
+            .ToListAsync(cancellationToken));
+
     public Task<bool> ExisteMensajeExternoAsync(Guid conexionIntegracionId, string mensajeExternoId, CancellationToken cancellationToken = default) =>
         (from m in dbContext.Mensajes
          join c in dbContext.Conversaciones on m.ConversacionId equals c.Id
