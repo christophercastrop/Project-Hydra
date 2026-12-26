@@ -258,6 +258,12 @@
   <data name="Accion_AsignacionConfirmada" xml:space="preserve">
     <value>Assignació de treballador confirmada</value>
   </data>
+  <data name="Accion_CerradaSinLectura" xml:space="preserve">
+    <value>Decisió de validació tancada a mà: lectura no autoritzada</value>
+  </data>
+  <data name="Accion_CerradaSinArchivo" xml:space="preserve">
+    <value>Decisió de validació tancada a mà: fitxer no disponible</value>
+  </data>
   <data name="Accion_DecisionCerrada" xml:space="preserve">
     <value>Decisió de validació tancada a mà</value>
   </data>

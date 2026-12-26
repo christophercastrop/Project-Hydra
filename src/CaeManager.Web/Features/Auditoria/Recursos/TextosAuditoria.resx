@@ -258,6 +258,12 @@
   <data name="Accion_AsignacionConfirmada" xml:space="preserve">
     <value>Asignación de trabajador confirmada</value>
   </data>
+  <data name="Accion_CerradaSinLectura" xml:space="preserve">
+    <value>Decisión de validación cerrada a mano: lectura no autorizada</value>
+  </data>
+  <data name="Accion_CerradaSinArchivo" xml:space="preserve">
+    <value>Decisión de validación cerrada a mano: archivo no disponible</value>
+  </data>
   <data name="Accion_DecisionCerrada" xml:space="preserve">
     <value>Decisión de validación cerrada a mano</value>
   </data>

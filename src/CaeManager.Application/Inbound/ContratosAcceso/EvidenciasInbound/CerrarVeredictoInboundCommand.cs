@@ -32,7 +32,9 @@ public enum CierreVeredictoInbound
 /// Cierra a mano un veredicto que no se puede aplicar (Chris, 2026-12-26): cualquier Gestor CAE con su Centro en la cartera, sea o
 /// no quien lo dio. Primero intenta aplicarlo, como <see cref="MaterializarVeredictosInboundCommand"/>, y solo lo cierra si en ese
 /// momento falla el almacén de archivos, la autorización de lectura no está vigente o ya no podría aplicarse nunca. Sin ese
-/// intento sería un Deshacer fuera de plazo y sobre la decisión de otro. La Auditoría guarda quién lo cerró, con acción propia.
+/// intento sería un Deshacer fuera de plazo y sobre la decisión de otro. La Auditoría guarda quién lo cerró y por qué, con acción
+/// propia. Quien subió la versión no la cierra, tampoco si la decisión de validar es suya (D-12: nadie se valida a sí mismo); solo se sabe
+/// quién la subió mientras la autorización de lectura está vigente.
 /// Bajo impersonación, fuera de la cartera, ya resuelto o vencido hace menos de <see cref="Espera"/> responde
 /// <see cref="VeredictoInboundErrores.NoEncontrado"/>, sin distinguirlo de uno que no existe.
 /// </summary>
@@ -47,6 +49,7 @@ public class CerrarVeredictoInboundCommandHandler(
     IAutorizacionInbound autorizacionInbound,
     IContratosAccesoQueryContext contratosContext,
     IAlcanceDatosService alcanceDatos,
+    IInvalidadorAlcance invalidadorAlcance,
     ICurrentUserService currentUser,
     IActorAuditoria actorAuditoria,
     IVeredictosInboundQueryContext veredictosContext,
@@ -72,34 +75,36 @@ public class CerrarVeredictoInboundCommandHandler(
             return Result.Fallo<CierreVeredictoInbound>(VeredictoInboundErrores.NoEncontrado);
 
         string motivo;
-        var cierre = CierreVeredictoInbound.Cerrado;
+        var (cierre, causa) = (CierreVeredictoInbound.Cerrado, CausaCierreVeredictoInbound.Definitiva);
         try
         {
             var aplicado = await registrar.Handle(MaterializarVeredictosInboundCommandHandler.RegistroDe(veredicto), cancellationToken);
             if (aplicado.EsExitoso)
                 return Result.Exito(CierreVeredictoInbound.Aplicado);
-            if (aplicado.Error == EvidenciaInboundErrores.ValidaLoQueSubio && veredicto.RegistradoPorUsuarioId != usuarioId)
+            if (aplicado.Error == EvidenciaInboundErrores.ValidaLoQueSubio)
                 return Result.Fallo<CierreVeredictoInbound>(aplicado.Error);
             if (aplicado.Error != VeredictoInboundErrores.AutorizacionNoVigente
-                && !MaterializarVeredictosInboundCommandHandler.EsDefinitivo(aplicado.Error, veredicto.RegistradoPorUsuarioId == usuarioId))
+                && !MaterializarVeredictosInboundCommandHandler.EsDefinitivo(aplicado.Error, deQuienLlama: false))
                 return Result.Fallo<CierreVeredictoInbound>(VeredictoInboundErrores.NoSePuedeCerrar);
             if (aplicado.Error == VeredictoInboundErrores.AutorizacionNoVigente)
-                cierre = CierreVeredictoInbound.CerradoSinAutorizacion;
+                (cierre, causa) = (CierreVeredictoInbound.CerradoSinAutorizacion, CausaCierreVeredictoInbound.SinAutorizacion);
             motivo = aplicado.Error.Codigo;
         }
         catch (Exception error) when (MaterializarVeredictosInboundCommandHandler.EsDelAlmacen(error))
         {
             descarteCambios.DescartarCambiosPendientes();
-            cierre = CierreVeredictoInbound.CerradoSinArchivo;
+            (cierre, causa) = (CierreVeredictoInbound.CerradoSinArchivo, CausaCierreVeredictoInbound.SinArchivo);
             motivo = DiagnosticoExcepcion.Describir(error);
         }
 
+        // La cartera pudo retirarse mientras se intentaba aplicar: se vuelve a leer, sin el alcance memoizado de antes.
+        invalidadorAlcance.Invalidar();
         var rastreado = await veredictos.ObtenerPorIdAsync(veredicto.Id, cancellationToken);
         var ahora = reloj.GetUtcNow().UtcDateTime;
         if (rastreado is not { Estado: EstadoVeredictoInbound.EnVentana } || !rastreado.PasadaLaVentana(ahora)
             || !await PuedeLeerAsync(rastreado))
             return Result.Fallo<CierreVeredictoInbound>(VeredictoInboundErrores.NoEncontrado);
-        rastreado.CerrarAMano(ahora);
+        rastreado.CerrarAMano(causa, ahora);
         try
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);

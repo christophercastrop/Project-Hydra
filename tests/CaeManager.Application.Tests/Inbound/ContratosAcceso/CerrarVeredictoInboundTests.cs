@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Application.Tests.Common;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
@@ -15,8 +16,9 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 public partial class EvidenciasInboundTests
 {
     private CerrarVeredictoInboundCommandHandler Cerrar(Guid? usuario = null, Guid? clienteVisible = null, ActorAuditoria? actor = null,
-        IRequestHandler<RegistrarEvidenciaInboundCommand, Result<Guid>>? registrar = null) =>
-        new(new AutorizacionInboundQuePermite(), _contratos, Alcance(clienteVisible ?? _cliente), Gestor(usuario), new ActorFijo(actor ?? SinImpersonacion),
+        IRequestHandler<RegistrarEvidenciaInboundCommand, Result<Guid>>? registrar = null, AlcanceMemoizadoFalso? alcance = null) =>
+        new(new AutorizacionInboundQuePermite(), _contratos, (IAlcanceDatosService?)alcance ?? Alcance(clienteVisible ?? _cliente),
+            (IInvalidadorAlcance?)alcance ?? new InvalidadorAlcanceInerte(), Gestor(usuario), new ActorFijo(actor ?? SinImpersonacion),
             new VeredictosQueryContextFalso(_veredictos.Lista), _veredictos,
             registrar ?? Registrar(clienteVisible: clienteVisible, usuario: Gestor(usuario), actor: actor, reloj: new RelojFijo(Ahora)), _unidad,
             _descarte, new RelojFijo(Ahora), NullLogger<CerrarVeredictoInboundCommandHandler>.Instance);
@@ -43,6 +45,7 @@ public partial class EvidenciasInboundTests
 
         resultado.Valor.Should().Be(CierreVeredictoInbound.CerradoSinArchivo);
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
+        ((IAccionAuditoriaPropia)veredicto).ConsumirAccionAuditoria().Should().Be(RegistroAuditoria.AccionDecisionCerradaSinArchivo);
         _repositorio.Agregadas.Should().BeEmpty();
     }
 
@@ -57,7 +60,7 @@ public partial class EvidenciasInboundTests
 
         (await Cerrar().Handle(new(veredicto.Id), CancellationToken.None)).Valor.Should().Be(CierreVeredictoInbound.CerradoSinAutorizacion);
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
-        ((IAccionAuditoriaPropia)veredicto).ConsumirAccionAuditoria().Should().Be(RegistroAuditoria.AccionDecisionCerrada);
+        ((IAccionAuditoriaPropia)veredicto).ConsumirAccionAuditoria().Should().Be(RegistroAuditoria.AccionDecisionCerradaSinLectura);
     }
 
     [Fact]
@@ -68,6 +71,7 @@ public partial class EvidenciasInboundTests
 
         (await Cerrar().Handle(new(veredicto.Id), CancellationToken.None)).Valor.Should().Be(CierreVeredictoInbound.Cerrado);
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
+        ((IAccionAuditoriaPropia)veredicto).ConsumirAccionAuditoria().Should().Be(RegistroAuditoria.AccionDecisionCerrada);
     }
 
     [Fact]
@@ -95,16 +99,41 @@ public partial class EvidenciasInboundTests
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
     }
 
-    [Fact]
-    public async Task Quien_subio_la_version_no_cierra_el_veredicto_de_otro()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Quien_subio_la_version_no_cierra_el_veredicto_sea_suyo_o_de_otro(bool suyo)
     {
         var veredicto = VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera);
         MarcarSubidoPorQuienLee();
 
-        var resultado = await Cerrar(usuario: Guid.NewGuid()).Handle(new(veredicto.Id), CancellationToken.None);
+        var resultado = await Cerrar(usuario: suyo ? null : Guid.NewGuid()).Handle(new(veredicto.Id), CancellationToken.None);
 
         resultado.Error.Should().Be(EvidenciaInboundErrores.ValidaLoQueSubio);
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+    }
+
+    [Fact]
+    public async Task Si_pierde_la_cartera_mientras_se_intenta_aplicar_no_lo_cierra()
+    {
+        var veredicto = VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera);
+        var alcance = new AlcanceMemoizadoFalso(Alcance(_cliente));
+
+        var resultado = await Cerrar(alcance: alcance, registrar: new RegistroSinAutorizacion(alcance.Revocar))
+            .Handle(new(veredicto.Id), CancellationToken.None);
+
+        resultado.Error.Should().Be(VeredictoInboundErrores.NoEncontrado);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+        _orden.Should().NotContain("SaveChanges");
+    }
+
+    private sealed class RegistroSinAutorizacion(Action alIntentar) : IRequestHandler<RegistrarEvidenciaInboundCommand, Result<Guid>>
+    {
+        public Task<Result<Guid>> Handle(RegistrarEvidenciaInboundCommand request, CancellationToken cancellationToken)
+        {
+            alIntentar();
+            return Task.FromResult(Result.Fallo<Guid>(VeredictoInboundErrores.AutorizacionNoVigente));
+        }
     }
 
     [Theory]

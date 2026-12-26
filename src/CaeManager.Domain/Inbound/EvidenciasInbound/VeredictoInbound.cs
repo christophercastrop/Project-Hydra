@@ -265,11 +265,16 @@ public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IP
         DescartadoEnUtc = ahoraUtc;
     }
 
-    /// <summary><see cref="Descartar"/> por decisión de una persona: su fila de auditoría lleva una acción propia.</summary>
-    public void CerrarAMano(DateTime ahoraUtc)
+    /// <summary><see cref="Descartar"/> por decisión de una persona: la acción de su fila de auditoría dice la causa.</summary>
+    public void CerrarAMano(CausaCierreVeredictoInbound causa, DateTime ahoraUtc)
     {
         Descartar(ahoraUtc);
-        _accionAuditoria = CaeManager.Domain.Auditoria.RegistroAuditoria.AccionDecisionCerrada;
+        _accionAuditoria = causa switch
+        {
+            CausaCierreVeredictoInbound.SinAutorizacion => CaeManager.Domain.Auditoria.RegistroAuditoria.AccionDecisionCerradaSinLectura,
+            CausaCierreVeredictoInbound.SinArchivo => CaeManager.Domain.Auditoria.RegistroAuditoria.AccionDecisionCerradaSinArchivo,
+            _ => CaeManager.Domain.Auditoria.RegistroAuditoria.AccionDecisionCerrada
+        };
     }
 
     // PostgreSQL guarda microsegundos y Npgsql trunca los ticks sobrantes: un instante a menos de 1 µs del fin de la ventana

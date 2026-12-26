@@ -223,10 +223,16 @@ public class RegistroAuditoria : EntidadConTenant
     public const string AccionTrabajadorNoGuardado = "TrabajadorNoGuardado";
 
     /// <summary>
-    /// Un Gestor CAE cerró a mano una decisión de validación que no se podía aplicar. El descarte automático de la misma decisión
-    /// es «Modificado».
+    /// Un Gestor CAE cerró a mano una decisión de validación que ya no podía aplicarse nunca. El descarte automático de la misma
+    /// decisión es «Modificado». Las dos siguientes son el mismo cierre por otra causa: la acción es lo que la guarda.
     /// </summary>
     public const string AccionDecisionCerrada = "DecisionCerrada";
+
+    /// <summary>Como <see cref="AccionDecisionCerrada"/>, porque la autorización de lectura no estaba vigente.</summary>
+    public const string AccionDecisionCerradaSinLectura = "CerradaSinLectura";
+
+    /// <summary>Como <see cref="AccionDecisionCerrada"/>, porque el archivo no se pudo leer o copiar.</summary>
+    public const string AccionDecisionCerradaSinArchivo = "CerradaSinArchivo";
 
     public string EntidadTipo { get; private set; } = string.Empty;
     public Guid EntidadId { get; private set; }

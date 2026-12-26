@@ -245,19 +245,23 @@ public class VeredictoInboundTests
         veredicto.Invoking(v => v.Descartar(Ahora.AddSeconds(11))).Should().Throw<InvalidOperationException>();
     }
 
-    [Fact]
-    public void Cerrar_a_mano_descarta_con_una_accion_de_auditoria_propia_y_el_descarte_automatico_no()
+    [Theory]
+    [InlineData(CausaCierreVeredictoInbound.Definitiva, RegistroAuditoria.AccionDecisionCerrada)]
+    [InlineData(CausaCierreVeredictoInbound.SinAutorizacion, RegistroAuditoria.AccionDecisionCerradaSinLectura)]
+    [InlineData(CausaCierreVeredictoInbound.SinArchivo, RegistroAuditoria.AccionDecisionCerradaSinArchivo)]
+    public void Cerrar_a_mano_descarta_con_una_accion_de_auditoria_que_dice_la_causa_y_el_descarte_automatico_no(
+        CausaCierreVeredictoInbound causa, string accion)
     {
         var (aMano, solo) = (Validado(), Validado());
 
-        aMano.CerrarAMano(Ahora.AddSeconds(11));
+        aMano.CerrarAMano(causa, Ahora.AddSeconds(11));
         solo.Descartar(Ahora.AddSeconds(11));
 
         aMano.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
-        ((IAccionAuditoriaPropia)aMano).ConsumirAccionAuditoria().Should().Be(RegistroAuditoria.AccionDecisionCerrada);
+        ((IAccionAuditoriaPropia)aMano).ConsumirAccionAuditoria().Should().Be(accion);
         ((IAccionAuditoriaPropia)aMano).ConsumirAccionAuditoria().Should().BeNull("se consume una vez");
         ((IAccionAuditoriaPropia)solo).ConsumirAccionAuditoria().Should().BeNull();
-        Validado().Invoking(v => v.CerrarAMano(Ahora.AddSeconds(9))).Should().Throw<InvalidOperationException>();
+        Validado().Invoking(v => v.CerrarAMano(causa, Ahora.AddSeconds(9))).Should().Throw<InvalidOperationException>();
     }
 
     [Fact]

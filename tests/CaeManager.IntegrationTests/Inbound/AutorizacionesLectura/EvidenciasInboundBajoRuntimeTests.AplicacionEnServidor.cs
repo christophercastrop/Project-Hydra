@@ -223,7 +223,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
         }
         await using var otro = Contexto(_lector.Id, _relevoLector, conAuditoria: true);
         var cerrar = new CerrarVeredictoInboundCommandHandler(new AutorizacionInboundQuePermite(), otro, Alcance(),
-            Relevo(),
+            new InvalidadorAlcanceInerte(), Relevo(),
             new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_relevoLector)), otro, new VeredictoInboundRepository(otro),
             CrearRegistro(otro, otro, reloj: reloj, usuario: Relevo()), otro, otro, reloj, NullLogger<CerrarVeredictoInboundCommandHandler>.Instance);
 
@@ -232,7 +232,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
         (await DecisionAsync(alta.Valor)).Estado.Should().Be(EstadoVeredictoInbound.Descartado);
         await using var lectura = Contexto(_lector.Id);
         (await lectura.EvidenciasInbound.AnyAsync()).Should().BeFalse();
-        var fila = await lectura.RegistrosAuditoria.SingleAsync(r => r.EntidadId == alta.Valor && r.Accion == RegistroAuditoria.AccionDecisionCerrada);
+        var fila = await lectura.RegistrosAuditoria.SingleAsync(r => r.EntidadId == alta.Valor && r.Accion == RegistroAuditoria.AccionDecisionCerradaSinLectura);
         fila.ActorRealUsuarioId.Should().Be(_relevoLector);
     }
 
