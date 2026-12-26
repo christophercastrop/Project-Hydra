@@ -7,7 +7,7 @@ namespace CaeManager.Domain.Comunicaciones;
 /// <summary>
 /// Separa en un correo las citas que solo repiten un mensaje cuya alerta crítica ya se resolvió. Una cita cuenta como resuelta
 /// únicamente si TODO su texto figura seguido en uno de esos mensajes; con una sola línea distinta, o si no se reconoce dónde
-/// acaba, el correo se evalúa como texto nuevo.
+/// acaba, el correo se evalúa como texto nuevo. Tampoco se omite nada si el resto del correo dice que el caso se ha repetido.
 /// </summary>
 internal sealed partial class CitasDeAlerta
 {
@@ -64,6 +64,20 @@ internal sealed partial class CitasDeAlerta
         AgregarBloque(html[inicio..]);
         CerrarTramo(0);
         Texto = resultado.ToString();
+        if (_resueltas.Count > 0 && Repeticion().IsMatch(TextoFueraDeCitasResueltas()))
+            _resueltas.Clear();
+
+        string TextoFueraDeCitasResueltas()
+        {
+            var fuera = new StringBuilder();
+            var desde = 0;
+            foreach (var (principio, fin) in _resueltas)
+            {
+                fuera.Append(Texto, desde, principio - desde).Append('\n');
+                desde = fin;
+            }
+            return fuera.Append(Texto, desde, Texto.Length - desde).ToString();
+        }
 
         void AgregarBloque(string bloque)
         {
@@ -151,8 +165,13 @@ internal sealed partial class CitasDeAlerta
     [GeneratedRegex(@"</?(blockquote|div)\b[^>]*>", RegexOptions.IgnoreCase, 1000)]
     private static partial Regex BloqueDeCita();
 
-    [GeneratedRegex(@"^(?:El .+ (?:escribió|va escriure|ha escrit)|On .+ wrote):$", RegexOptions.IgnoreCase, 1000)]
+    // La hora distingue la cabecera que pone el cliente de correo de una frase como «El encargado nos escribió:».
+    [GeneratedRegex(@"^(?=.*\b\d{1,2}[:.]\d{2}\b)(?:El .+ (?:escribió|va escriure|ha escrit)|On .+ wrote):$", RegexOptions.IgnoreCase, 1000)]
     private static partial Regex CabeceraDeRespuesta();
+
+    // «De nuevo» y «otra vez» no cuentan: «gracias de nuevo» es una respuesta corriente.
+    [GeneratedRegex(@"\b(?:(?:ha|han)\s+vuelto|vuelven?|volvi(?:[óo]|eron)|(?:ha|han)\s+tornat|torna|tornen)\s+a\b|\bse\s+(?:(?:ha|han)\s+repetido|repiten?)\b|\bs['’](?:ha|han)\s+repetit\b", RegexOptions.IgnoreCase, 1000)]
+    private static partial Regex Repeticion();
 
     [GeneratedRegex(@"mensaje reenviado|missatge reenviat|forwarded message|begin forwarded", RegexOptions.IgnoreCase, 1000)]
     private static partial Regex Reenvio();

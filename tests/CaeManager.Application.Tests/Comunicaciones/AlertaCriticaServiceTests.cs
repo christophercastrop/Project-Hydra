@@ -186,13 +186,14 @@ public class AlertaCriticaServiceTests
 
     [Theory]
     [InlineData(false, "Gracias.\r\n> " + CasoInicial)]
+    [InlineData(true, "Gracias de nuevo.\n> " + CasoInicial)]
     [InlineData(true, "<p>Recibido.</p><blockquote type=\"cite\"><p>Mañana viene la <b>Inspección</b>&nbsp;de Trabajo.</p></blockquote>")]
     [InlineData(false, "Gràcies.<br>&gt; " + CasoInicial)]
-    [InlineData(true, "Gracias.\nEl lunes, la empresa escribió:\n" + CasoInicial)]
-    [InlineData(false, "Gràcies.\nEl dilluns, l'empresa va escriure:\n" + CasoInicial)]
+    [InlineData(true, "Gracias.\nEl lunes a las 10:32, la empresa escribió:\n" + CasoInicial)]
+    [InlineData(false, "Gràcies.\nEl dilluns a les 10:32, l'empresa va escriure:\n" + CasoInicial)]
     [InlineData(true, "<div>Gracias.</div><div class=\"gmail_quote\"><div class=\"gmail_attr\">El lun, la empresa escribió:</div><blockquote class=\"gmail_quote\" style=\"margin:0\"><div>" + CasoInicial + "</div></blockquote></div>")]
     [InlineData(true, "Gracias.\n> Mañana viene\n> la Inspección de Trabajo.")]
-    [InlineData(false, "Gracias.\n> Lo miramos.\n>\n> El lunes, la empresa escribió:\n>> " + CasoInicial)]
+    [InlineData(false, "Gracias.\n> Lo miramos.\n>\n> El lunes a las 10:32, la empresa escribió:\n>> " + CasoInicial)]
     [InlineData(true, "<div>Gracias</div><div id=\"divRplyFwdMsg\">De: CAE</div><div>Lo miramos.</div><div id=\"x_divRplyFwdMsg\">De: empresa</div><div>" + CasoInicial + "</div>")]
     [InlineData(false, "<div>Recibido</div><div id=\"divRplyFwdMsg\">De: empresa</div><p>" + CasoInicial + "</p>")]
     public async Task Una_respuesta_que_solo_cita_el_caso_resuelto_conserva_su_decision(bool confirmada, string respuesta)
@@ -215,7 +216,7 @@ public class AlertaCriticaServiceTests
     [Theory]
     [InlineData("Nos notifican una sanción.\n> " + CasoInicial, "sanción")]
     [InlineData("<blockquote type=\"cite\">" + CasoInicial + "</blockquote>Hoy vuelve la Inspección de Trabajo.", "inspección de trabajo")]
-    [InlineData("El lunes, la empresa escribió:\n> " + CasoInicial + "\nHoy vuelve la Inspección de Trabajo.", "inspección de trabajo")]
+    [InlineData("El lunes a las 10:32, la empresa escribió:\n> " + CasoInicial + "\nHoy vuelve la Inspección de Trabajo.", "inspección de trabajo")]
     public async Task La_alerta_y_la_segunda_opinion_recogen_el_caso_nuevo_junto_a_una_cita_resuelta(string respuesta, string expresion)
     {
         var hilo = new Conversacion("Consulta");
@@ -247,6 +248,41 @@ public class AlertaCriticaServiceTests
         await servicio.ProcesarAsync(Recibir(hilo, "> " + CasoInicial + "\n> " + anadido), default);
 
         _repositorio.Alertas.Single(a => a.Estado == EstadoAlertaCritica.Pendiente).TextoDisparador.Should().Contain(anadido);
+    }
+
+    [Theory]
+    [InlineData("Ha vuelto a pasar hoy.")]
+    [InlineData("Hoy vuelve a pasar.")]
+    [InlineData("Ayer volvió a ocurrir.")]
+    [InlineData("El caso se ha repetido.")]
+    [InlineData("Se repite cada semana.")]
+    [InlineData("Avui ha tornat a passar.")]
+    [InlineData("Torna a passar.")]
+    [InlineData("S’ha repetit avui.")]
+    public async Task Si_el_texto_nuevo_dice_que_se_ha_repetido_la_cita_resuelta_alerta(string nuevo)
+    {
+        var hilo = new Conversacion("Consulta");
+        var servicio = Crear();
+        await servicio.ProcesarAsync(Recibir(hilo, CasoInicial), default);
+        _repositorio.Alertas.Single().Resolver(false, _direccion, DateTime.UtcNow);
+
+        await servicio.ProcesarAsync(Recibir(hilo, nuevo + "\n> " + CasoInicial), default);
+
+        _repositorio.Alertas.Single(a => a.Estado == EstadoAlertaCritica.Pendiente).TextoDisparador.Should().Contain(nuevo);
+    }
+
+    [Fact]
+    public async Task La_repeticion_que_solo_figura_en_la_cita_resuelta_no_alerta()
+    {
+        const string caso = "Ha vuelto a venir la Inspección de Trabajo.";
+        var hilo = new Conversacion("Consulta");
+        var servicio = Crear();
+        await servicio.ProcesarAsync(Recibir(hilo, caso), default);
+        _repositorio.Alertas.Single().Resolver(true, _direccion, DateTime.UtcNow);
+
+        await servicio.ProcesarAsync(Recibir(hilo, "Gracias.\n> " + caso), default);
+
+        _repositorio.Alertas.Should().ContainSingle();
     }
 
     [Fact]
@@ -290,8 +326,8 @@ public class AlertaCriticaServiceTests
     [InlineData("<div class=\"gmail_quote\"><div class=\"gmail_attr\">El lun, CAE escribió:</div><blockquote class=\"gmail_quote\">¿Alguna novedad?</blockquote><div>" + CasoInicial + "</div></div>")]
     [InlineData("<blockquote type=\"cite\">" + CasoInicial + "</blockquote><div>" + CasoInicial + "</div>")]
     [InlineData("> ¿Alguna novedad?\n" + CasoInicial)]
-    [InlineData("El lunes, CAE escribió:\n¿Alguna novedad?\n\n" + CasoInicial)]
-    [InlineData("El lunes, la empresa escribió:\n" + CasoInicial + "\n\n" + CasoInicial)]
+    [InlineData("El lunes a las 10:32, CAE escribió:\n¿Alguna novedad?\n\n" + CasoInicial)]
+    [InlineData("El lunes a las 10:32, la empresa escribió:\n" + CasoInicial + "\n\n" + CasoInicial)]
     [InlineData("<div id=\"divRplyFwdMsg\">De: CAE</div><div>¿Alguna novedad?</div><div>" + CasoInicial + "</div>")]
     [InlineData("<div id=\"divRplyFwdMsg\">De: CAE</div><blockquote type=\"cite\">¿Alguna novedad?</blockquote><div>" + CasoInicial + "</div>")]
     [InlineData("<div>Os reenvío esto.</div><div id=\"divRplyFwdMsg\">Asunto: Citación</div><div>Se le cita el 14 de enero.</div><div>" + CasoInicial + "</div>")]
@@ -299,7 +335,9 @@ public class AlertaCriticaServiceTests
     [InlineData("<blockquote style=\"margin:0 0 0 40px\">" + CasoInicial + "</blockquote>")]
     [InlineData("<blockquote style=\"margin:0 0 0 40px\"><blockquote type=\"cite\">¿Alguna novedad?</blockquote>" + CasoInicial + "</blockquote>")]
     [InlineData("<div id=\"divRplyFwdMsg\">De: CAE</div><div>&gt;&gt; ¿Alguna novedad?</div><div>" + CasoInicial + "</div>")]
-    [InlineData("> ¿Alguna novedad?\nEl lunes, la empresa escribió:\n" + CasoInicial)]
+    [InlineData("> ¿Alguna novedad?\nEl lunes a las 10:32, la empresa escribió:\n" + CasoInicial)]
+    [InlineData("El encargado de la otra obra nos escribió:\n" + CasoInicial)]
+    [InlineData("On site they wrote:\n" + CasoInicial)]
     [InlineData("Gracias.\n" + CasoInicial)]
     [InlineData("Gracias.\n> ana viene la Inspección de Trabajo.")]
     [InlineData("Gracias.\n> Nos lo repiten: " + CasoInicial)]
