@@ -376,10 +376,10 @@ public class AcreditacionDocumentoPlataforma : EntidadBase, IAccionAuditoriaProp
     {
         // La acción propia, solo en las que de verdad dicen algo de la plataforma anterior.
         if (Estado != EstadoAcreditacion.PendienteDeSubir || !Vigencia.EstaSinConfirmar)
-            Estado = EstadoAcreditacion.PendienteDeSubir;
+            _accionAuditoria = RegistroAuditoria.AccionPlataformaCambiada;
+        Estado = EstadoAcreditacion.PendienteDeSubir;
         UltimoCambioEstadoAManoId = null;
         AnotarVigencia(VigenciaEnPlataforma.SinConfirmar);
-        _accionAuditoria = RegistroAuditoria.AccionPlataformaCambiada;
         // Como al renovar: quien escriba con la versión anterior recibe conflicto.
         RenovarVersion();
     }

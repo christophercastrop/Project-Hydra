@@ -61,6 +61,10 @@ public class CambioDePlataformaDelAccesoBajoRlsTests : IAsyncLifetime
     {
         await using (var runtime = ContextoRuntime())
         {
+            // Sin el filtro de EF, lo único que oculta las filas del otro Tenant es RLS.
+            (await runtime.AcreditacionesDocumentoPlataforma.IgnoreQueryFilters().AnyAsync(a => a.Id == _ajeno.Subida))
+                .Should().BeFalse();
+
             var servicio = new AcreditacionesDelCanalService(runtime, new AcreditacionDocumentoPlataformaRepository(runtime));
             (await servicio.ContarQueVolverianAPendienteAsync([_propio.Acceso, _ajeno.Acceso], CancellationToken.None))
                 .Should().BeEquivalentTo(new Dictionary<Guid, int> { [_propio.Acceso] = 1 });
