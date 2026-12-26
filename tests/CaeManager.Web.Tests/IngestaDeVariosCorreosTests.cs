@@ -561,7 +561,7 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         SinEfecto.De<IAlertaCriticaService>(), NullLogger<IngestaWebhookService>.Instance, SinEfecto.De<IIntencionConversacionService>(),
         elegibilidadResponsable: null!);
 
-    Task<Result<DeteccionRelevanciaCaeDto>> IDeteccionRelevanciaCaeService.DetectarAsync(string cuerpoConversacion, CancellationToken cancellationToken)
+    Task<Result<DeteccionRelevanciaCaeDto>> IDeteccionRelevanciaCaeService.DetectarAsync(IReadOnlyList<MensajeParaRelevanciaCae> mensajes, CancellationToken cancellationToken)
     {
         _relevanciasEvaluadas++;
         return Task.FromResult(Result.Exito(new DeteccionRelevanciaCaeDto(false, "Negociación", 80)));
