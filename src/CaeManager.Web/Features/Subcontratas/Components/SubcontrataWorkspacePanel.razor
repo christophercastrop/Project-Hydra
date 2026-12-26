@@ -1673,11 +1673,16 @@ else
     {
         _aperturaVerificacion++;
         _lecturaEvidencia.Olvidar();
+        _evidenciaContenido = null;
+        _evidenciaNombre = null;
         _guardandoVerificacion = false;
     }
 
     private async Task ManejarEvidenciaSeleccionadaAsync(InputFileChangeEventArgs args)
     {
+        // Lo que se guarda ya se envió: un archivo elegido ahora no entraría en ello.
+        if (_guardandoVerificacion) return;
+
         var archivo = args.File;
 
         // La evidencia elegida antes no se guarda en lugar de esta si esta no se puede leer.
@@ -1751,11 +1756,12 @@ else
 
             if (resultado.EsFallido)
             {
-                if (AvisarFuera(resultado.Error.Mensaje)) return;
-                _mensajeErrorVerificacion = resultado.Error.Mensaje;
-                if (resultado.Error.Codigo == "VerificacionExterna.CentroNoEncontrado")
+                var fuera = AvisarFuera(resultado.Error.Mensaje);
+                if (!fuera)
+                    _mensajeErrorVerificacion = resultado.Error.Mensaje;
+                if (generacion == _generacion && resultado.Error.Codigo == "VerificacionExterna.CentroNoEncontrado")
                 {
-                    if (_verificacionCentroId == centroId.ToString()) _verificacionCentroId = string.Empty;
+                    if (!fuera && _verificacionCentroId == centroId.ToString()) _verificacionCentroId = string.Empty;
                     await CargarSupervisionAsync();
                 }
                 return;
@@ -1764,7 +1770,7 @@ else
             ToastService.Mostrar(Textos["ToastVerificacionRegistrada"], TonoToast.Exito);
             if (generacion != _generacion) return;
             if (apertura == _aperturaVerificacion)
-                _drawerVerificacionVisible = false;
+                await CerrarDrawerVerificacion(false);
             await CargarSupervisionAsync();
         }
         catch (ValidationException ex)

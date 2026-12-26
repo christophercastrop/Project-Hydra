@@ -131,7 +131,10 @@ public class PlantillasTabTests : BunitContext
         await cut.InvokeAsync(() => Llamar("AbrirModalNuevaVersion", Guid.NewGuid(), "Primera"));
         await cut.InvokeAsync(() => (Task)Llamar("ManejarArchivoNuevaVersionAsync",
             new Microsoft.AspNetCore.Components.Forms.InputFileChangeEventArgs([new ArchivoNavegadorFalso("primera.pdf", [1])]))!);
+        var presupuesto = (CaeManager.Application.Common.PresupuestoMemoriaDocumentos)Services.GetRequiredService<CaeManager.Application.Common.IPresupuestoMemoriaDocumentos>();
+        presupuesto.Reservado.Should().Be(1);
         var subida = cut.InvokeAsync(() => (Task)Llamar("SubirNuevaVersionAsync")!);
+        presupuesto.Reservado.Should().Be(0, "el almacén reserva por su cuenta y no debe esperar a esta reserva");
 
         await cut.InvokeAsync(() => { Llamar("CerrarModalNuevaVersion", false); Llamar("AbrirModalNuevaVersion", Guid.NewGuid(), "Segunda"); });
         respuesta.SetResult(Result.Exito(new AgregarVersionPlantillaResultadoDto(Guid.NewGuid(), false)));
@@ -141,6 +144,7 @@ public class PlantillasTabTests : BunitContext
         var modales = cut.FindComponents<ModalFormulario>().Select(m => (m.Instance.Titulo, m.Instance.Visible)).ToList();
         modales.Should().ContainSingle(m => m.Visible).Which.Titulo.Should().Contain("Segunda");
         cut.Markup.Should().Contain("Segunda");
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which.Mensaje.Should().Contain("Primera");
         Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri.Should().NotContain("/editar");
     }
 }

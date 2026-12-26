@@ -36,6 +36,7 @@ public class SubcontrataWorkspacePanelLapizTests : BunitContext
     private static readonly Guid Id = Guid.NewGuid();
 
     private MediadorPorFuncion _mediador = null!;
+    private readonly TaskCompletionSource<CaeManager.Domain.Common.Result> _registro = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _cargasQueFallan;
     private int _cargasSinFicha;
 
@@ -64,6 +65,7 @@ public class SubcontrataWorkspacePanelLapizTests : BunitContext
         Services.AddLocalization();
         _mediador = new MediadorPorFuncion(p => p switch
         {
+            CaeManager.Application.Subcontratas.Commands.RegistrarVerificacionExterna.RegistrarVerificacionExternaSubcontrataCommand => _registro.Task,
             ObtenerSubcontrataPorIdQuery when _cargasQueFallan-- > 0 => throw new InvalidOperationException("Fallo simulado de la carga."),
             ObtenerSubcontrataPorIdQuery when _cargasSinFicha-- > 0 => null,
             ObtenerSubcontrataPorIdQuery => new SubcontrataDetalleDto(
@@ -242,5 +244,38 @@ public class SubcontrataWorkspacePanelLapizTests : BunitContext
 
         typeof(SubcontrataWorkspacePanel).GetField("_evidenciaNombre", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .GetValue(cut.Instance).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_registro_que_termina_tarde_no_cierra_ni_ensucia_el_formulario_siguiente(bool falla)
+    {
+        const System.Reflection.BindingFlags privados = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var cut = Renderizar("supervision");
+        object? Llamar(string metodo, params object?[] args) => typeof(SubcontrataWorkspacePanel).GetMethod(metodo, privados)!.Invoke(cut.Instance, args);
+        void Poner(string campo, object valor) => typeof(SubcontrataWorkspacePanel).GetField(campo, privados)!.SetValue(cut.Instance, valor);
+        object? Leer(string campo) => typeof(SubcontrataWorkspacePanel).GetField(campo, privados)!.GetValue(cut.Instance);
+        Poner("_tiposVerificables", new List<CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento.TipoDocumentoListaDto> { null! });
+        await cut.InvokeAsync(() => (Task)Llamar("AbrirRegistrarVerificacionAsync")!);
+        await cut.InvokeAsync(() => (Task)Llamar("ManejarEvidenciaSeleccionadaAsync",
+            new Microsoft.AspNetCore.Components.Forms.InputFileChangeEventArgs([new ArchivoNavegadorFalso("primera.pdf", new byte[500])]))!);
+        var presupuesto = (CaeManager.Application.Common.PresupuestoMemoriaDocumentos)Services.GetRequiredService<CaeManager.Application.Common.IPresupuestoMemoriaDocumentos>();
+        presupuesto.Reservado.Should().Be(500);
+        Poner("_verificacionCentroId", Guid.NewGuid().ToString());
+        Poner("_verificacionTipoId", Guid.NewGuid().ToString());
+        var registro = cut.InvokeAsync(() => (Task)Llamar("GuardarVerificacionAsync")!);
+        presupuesto.Reservado.Should().Be(0, "el almacén reserva por su cuenta y no debe esperar a esta reserva");
+
+        await cut.InvokeAsync(() => { Llamar("CerrarDrawerVerificacion", false); return (Task)Llamar("AbrirRegistrarVerificacionAsync")!; });
+        Leer("_guardandoVerificacion").Should().Be(false);
+        if (falla) _registro.SetException(new IOException());
+        else _registro.SetResult(CaeManager.Domain.Common.Result.Exito());
+        await registro;
+
+        Leer("_drawerVerificacionVisible").Should().Be(true);
+        Leer("_mensajeErrorVerificacion").Should().BeNull();
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle()
+            .Which.Tono.Should().Be(falla ? TonoToast.Error : TonoToast.Exito);
     }
 }

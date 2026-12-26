@@ -713,11 +713,16 @@ public partial class PlantillasTab : ComponentBase, IDisposable
     {
         _aperturaNuevaVersion++;
         _lecturaNuevaVersion.Olvidar();
+        _archivoNuevaVersion = null;
+        _nombreArchivoNuevaVersion = null;
         _subiendoNuevaVersion = false;
     }
 
     private async Task ManejarArchivoNuevaVersionAsync(InputFileChangeEventArgs e)
     {
+        // Lo que se sube ya se envió: un archivo elegido ahora no entraría en ello.
+        if (_subiendoNuevaVersion) return;
+
         // El selector ya enseña el archivo nuevo: el anterior no se puede subir en su lugar si este no se lee.
         _archivoNuevaVersion = null;
         _nombreArchivoNuevaVersion = null;
@@ -739,7 +744,7 @@ public partial class PlantillasTab : ComponentBase, IDisposable
     {
         if (!PuedeSubirNuevaVersion || _plantillaParaNuevaVersionId is not { } plantillaId || _archivoNuevaVersion is null) return;
 
-        var apertura = _aperturaNuevaVersion;
+        var (apertura, nombrePlantilla) = (_aperturaNuevaVersion, _plantillaParaNuevaVersionNombre);
         _lecturaNuevaVersion.SoltarReserva();
         _subiendoNuevaVersion = true;
         _subidaNuevaVersionFallida = false;
@@ -765,6 +770,7 @@ public partial class PlantillasTab : ComponentBase, IDisposable
             if (_desechado) return;
             if (apertura != _aperturaNuevaVersion)
             {
+                Toasts.Mostrar(Textos["ToastVersionPlantillaSubida", nombrePlantilla ?? string.Empty], TonoToast.Exito);
                 await CargarAsync();
                 return;
             }

@@ -70,16 +70,17 @@ public class LecturaDeArchivoElegidoTests : BunitContext
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Un_fallo_de_lectura_solo_se_dice_si_el_formulario_sigue_abierto(bool cerrado)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Un_fallo_de_lectura_solo_se_dice_si_el_formulario_sigue_abierto(bool cerrado, bool delNavegador)
     {
         var lectura = new LecturaDeArchivoElegido();
         var retener = Retener();
         var leyendo = LeerAsync(lectura, new ArchivoNavegadorFalso("primera.pdf", [1]) { Retener = retener });
         if (cerrado) lectura.Olvidar();
 
-        retener.SetException(new IOException());
+        retener.SetException(delNavegador ? new InvalidOperationException("The requested file could not be read") : new IOException());
         var resultado = await leyendo;
 
         resultado.Vigente.Should().Be(!cerrado);
@@ -154,6 +155,31 @@ public class LecturaDeArchivoElegidoTests : BunitContext
         await GuardarAsync(cut);
         mediador.Enviadas.OfType<ActualizarVerificacionExternaSubcontrataCommand>()
             .Should().ContainSingle().Which.EvidenciaNombreArchivo.Should().Be("nueva.pdf");
+    }
+
+    [Fact]
+    public async Task La_reserva_de_la_evidencia_se_suelta_antes_de_guardar_y_al_retirar_el_formulario()
+    {
+        long? alGuardar = null;
+        Services.AddSingleton<IPresupuestoMemoriaDocumentos>(_presupuesto);
+        var (cut, _, _) = MontarVerificacion(_ =>
+        {
+            alGuardar = _presupuesto.Reservado;
+            return Result.Fallo<Guid>(Error.Crear("Prueba.Fallo", "No se guardó."));
+        });
+        await AbrirEditarAsync(cut, "Primera");
+        Task Elegir() => cut.InvokeAsync(() => (Task)Metodo("ManejarEvidenciaSeleccionadaAsync")
+            .Invoke(cut.Instance, [new InputFileChangeEventArgs([new ArchivoNavegadorFalso("nueva.pdf", new byte[500])])])!);
+        await Elegir();
+        _presupuesto.Reservado.Should().Be(500);
+
+        await GuardarAsync(cut);
+        alGuardar.Should().Be(0, "el almacén reserva por su cuenta y no debe esperar a esta reserva");
+
+        await Elegir();
+        _presupuesto.Reservado.Should().Be(500);
+        cut.Instance.Dispose();
+        _presupuesto.Reservado.Should().Be(0);
     }
 
     [Theory]

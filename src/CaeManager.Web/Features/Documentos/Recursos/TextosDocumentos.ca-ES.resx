@@ -805,4 +805,5 @@
   </data>
   <data name="CargarMasDocumentos" xml:space="preserve"><value>Carrega més documents</value></data>
   <data name="ErrorCargarMasDocumentos" xml:space="preserve"><value>No s’han pogut carregar més documents. Torna-ho a provar.</value></data>
+  <data name="ToastVersionPlantillaSubida" xml:space="preserve"><value>Nova versió de «{0}» pujada.</value></data>
 </root>

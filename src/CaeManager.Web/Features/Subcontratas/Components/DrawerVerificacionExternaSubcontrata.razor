@@ -289,10 +289,17 @@
         _visible = false;
     }
 
+    private void CerrarTrasTerminar(int apertura)
+    {
+        if (apertura == _apertura) Descartar();
+    }
+
     private void NuevaApertura()
     {
         _apertura++;
         _lecturaEvidencia.Olvidar();
+        _evidenciaContenido = null;
+        _evidenciaNombre = null;
         _guardando = _eliminando = _confirmarEliminarVisible = false;
     }
 
@@ -305,6 +312,9 @@
 
     private async Task ManejarEvidenciaSeleccionadaAsync(InputFileChangeEventArgs args)
     {
+        // Lo que se guarda ya se envió: un archivo elegido ahora no entraría en ello.
+        if (_guardando) return;
+
         var archivo = args.File;
 
         // La evidencia elegida antes no se guarda en lugar de esta si esta no se puede leer.
@@ -406,7 +416,7 @@
                 {
                     ToastService.MostrarError(resultado.Error);
                     if (subcontrataId != SubcontrataId) return;
-                    if (SigueDelante()) _visible = false;
+                    CerrarTrasTerminar(apertura);
                     await OnRegistrada.InvokeAsync();
                     return;
                 }
@@ -415,6 +425,8 @@
                 if (!SigueDelante())
                 {
                     ToastService.MostrarError(resultado.Error);
+                    if (subcontrataId == SubcontrataId && resultado.Error.Codigo == "VerificacionExterna.CentroNoEncontrado")
+                        await OnRegistrada.InvokeAsync();
                     return;
                 }
 
@@ -438,7 +450,7 @@
                 ToastService.Mostrar(Textos["ToastVerificacionGuardada", nombreTipo], TonoToast.Exito);
             // La página pudo pasar a otra subcontrata con el registro en vuelo: su supervisión no es la de esta.
             if (subcontrataId != SubcontrataId) return;
-            if (SigueDelante()) _visible = false;
+            CerrarTrasTerminar(apertura);
             await OnRegistrada.InvokeAsync();
         }
         catch (ValidationException ex)
@@ -515,8 +527,7 @@
                 return;
             }
 
-            if (apertura == _apertura)
-                _confirmarEliminarVisible = _visible = false;
+            CerrarTrasTerminar(apertura);
             await OnEliminada.InvokeAsync(new VerificacionEliminada(verificacion.Id, tipoNombre));
         }
         catch (Exception)

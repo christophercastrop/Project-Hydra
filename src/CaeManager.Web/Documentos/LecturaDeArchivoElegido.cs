@@ -72,7 +72,7 @@ public sealed class LecturaDeArchivoElegido
         {
             return ArchivoLeido.ConError(PresupuestoMemoriaAgotadoException.MensajeUsuario);
         }
-        catch (Exception ex) when (ex is IOException or JSException or OperationCanceledException)
+        catch (Exception ex) when (ex is IOException or JSException or OperationCanceledException or InvalidOperationException or TimeoutException)
         {
             return ArchivoLeido.ConError(textos["ArchivoSubidoNoLeido", archivo.Name]);
         }
