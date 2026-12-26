@@ -95,6 +95,15 @@ public sealed record PendientesDeUnTitular(Guid TitularId, string TitularNombre,
 /// </summary>
 public interface IPendientesDeReclamacionService
 {
+    /// <summary>
+    /// Plazos de Centros dentro de la ventana, sobre los Documentos operativos del lote o del envío. Solo cuentan los Centros visibles
+    /// de un Cliente empresarial visible, la misma condición de <see cref="AsignacionesReclamables"/>: lo que se ofrece y lo que se
+    /// envía sale de aquí y no puede fijarlo un Centro que el lote no enseña.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, VencimientoAdelantado>> LeerAdelantosAsync(
+        IQueryable<Documento>? deTrabajador, IQueryable<Documento>? deEmpresa, DateOnly hoy,
+        IReadOnlyList<Guid>? centrosPedidos, CancellationToken cancellationToken);
+
     /// <summary>Lo pendiente de documentos de Trabajador, agrupado por el Cliente empresarial titular de cada Centro (mismo reparto que el lote por vencimiento).</summary>
     Task<IReadOnlyList<PendientesDeUnTitular>> ListarParaClientesAsync(
         Guid? centroId, Guid? clienteId, IReadOnlyCollection<Guid>? trabajadorIds, IReadOnlyList<Guid>? tipoDocumentoIds,
@@ -120,8 +129,9 @@ public interface IPendientesDeReclamacionService
     /// documento, se anotó la vigencia, el Trabajador salió del Centro) hace fallar el conjunto, igual que un documento fuera
     /// de la ventana hace fallar el envío por vencimiento.
     /// </summary>
+    /// <param name="centroId">El Centro al que se acotó el lote: lo pedido tiene que seguir pendiente ahí. <c>null</c>, en cualquiera del Cliente empresarial.</param>
     Task<Result<IReadOnlyList<DocumentoPendienteDto>>> ResolverParaClienteAsync(
-        Guid clienteId, IReadOnlyList<PendienteSinFecha> pedidos, CancellationToken cancellationToken);
+        Guid clienteId, Guid? centroId, IReadOnlyList<PendienteSinFecha> pedidos, CancellationToken cancellationToken);
 
     /// <summary>Lo mismo para una Empresa titular (documentos de Empresa).</summary>
     Task<Result<IReadOnlyList<DocumentoPendienteDto>>> ResolverParaEmpresaAsync(
@@ -132,7 +142,7 @@ public interface IPendientesDeReclamacionService
     /// Lo usa el historial para saber qué línea de una reclamación enviada se reenvía como pendiente y no por vencimiento: así la
     /// pregunta «¿sigue sin confirmar?» tiene un solo sitio, el que también decide qué se ofrece y qué se acepta.
     /// </summary>
-    Task<IReadOnlySet<Guid>> DocumentoIdsAunSinConfirmarSinFechaAsync(
+    Task<IReadOnlyDictionary<Guid, VencimientoAdelantado?>> SinConfirmarConPlazosAsync(
         IReadOnlyCollection<Guid> documentoIds, CancellationToken cancellationToken);
 }
 
@@ -148,6 +158,27 @@ public class PendientesDeReclamacionService(
     IAlcanceDatosService alcanceDatos)
     : IPendientesDeReclamacionService
 {
+    public async Task<IReadOnlyDictionary<Guid, VencimientoAdelantado>> LeerAdelantosAsync(
+        IQueryable<Documento>? deTrabajador, IQueryable<Documento>? deEmpresa, DateOnly hoy,
+        IReadOnlyList<Guid>? centrosPedidos, CancellationToken cancellationToken)
+    {
+        var visibles = await alcanceDatos.CentrosVisiblesAsync(cancellationToken);
+        if (centrosPedidos is not null)
+            visibles = visibles is null ? centrosPedidos : visibles.Intersect(centrosPedidos).ToList();
+
+        var adelantos = await VentanaReclamacion.LeerAdelantosAsync(
+            deTrabajador, deEmpresa, tiposDocumentoContext, asignacionesContext, centrosContext, trabajadoresContext,
+            visibles, hoy, cancellationToken);
+        if (adelantos.Count == 0 || await AsignacionesReclamables.ClientesEmpresarialesVisiblesAsync(alcanceDatos, cancellationToken) is not { } clientesVisibles)
+            return adelantos;
+
+        var conjunto = clientesVisibles.ToHashSet();
+        return adelantos
+            .Select(a => (a.Key, Adelanto: a.Value with { Centros = [.. a.Value.Centros.Where(c => conjunto.Contains(c.ClienteEmpresarialId))] }))
+            .Where(a => a.Adelanto.Centros.Count > 0)
+            .ToDictionary(a => a.Key, a => a.Adelanto);
+    }
+
     private sealed record Par(Guid TrabajadorId, string TrabajadorNombre, Guid CentroId, string CentroNombre, Guid ClienteId, string ClienteNombre,
         TipoContratacion TipoContratacion);
 
@@ -362,7 +393,7 @@ public class PendientesDeReclamacionService(
     }
 
     public async Task<Result<IReadOnlyList<DocumentoPendienteDto>>> ResolverParaClienteAsync(
-        Guid clienteId, IReadOnlyList<PendienteSinFecha> pedidos, CancellationToken cancellationToken)
+        Guid clienteId, Guid? centroId, IReadOnlyList<PendienteSinFecha> pedidos, CancellationToken cancellationToken)
     {
         if (!PedidosBienFormados(pedidos, conTrabajador: true))
             return Result.Fallo<IReadOnlyList<DocumentoPendienteDto>>(ErrorDesactualizados());
@@ -374,7 +405,7 @@ public class PendientesDeReclamacionService(
             : null;
 
         var lotes = await ListarParaClientesAsync(
-            centroId: null, clienteId, trabajadorIds, tipoDocumentoIds: null, cancellationToken);
+            centroId, clienteId, trabajadorIds, tipoDocumentoIds: null, cancellationToken);
 
         return Emparejar(pedidos, lotes.SelectMany(l => l.Pendientes));
     }
@@ -389,16 +420,24 @@ public class PendientesDeReclamacionService(
         return Emparejar(pedidos, lotes.SelectMany(l => l.Pendientes));
     }
 
-    public async Task<IReadOnlySet<Guid>> DocumentoIdsAunSinConfirmarSinFechaAsync(
+    public async Task<IReadOnlyDictionary<Guid, VencimientoAdelantado?>> SinConfirmarConPlazosAsync(
         IReadOnlyCollection<Guid> documentoIds, CancellationToken cancellationToken)
     {
         if (documentoIds.Count == 0)
-            return new HashSet<Guid>();
+            return new Dictionary<Guid, VencimientoAdelantado?>();
 
-        return (await documentosContext.Documentos.SinConfirmarSinFecha()
-            .Where(d => documentoIds.Contains(d.Id))
-            .Select(d => d.Id)
-            .ToListAsync(cancellationToken)).ToHashSet();
+        var documentos = documentosContext.Documentos.SinConfirmarSinFecha().Where(d => documentoIds.Contains(d.Id));
+        var ids = await documentos.Select(d => d.Id).ToListAsync(cancellationToken);
+        if (ids.Count == 0)
+            return new Dictionary<Guid, VencimientoAdelantado?>();
+
+        var trabajadores = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
+        var empresas = await alcanceDatos.ObtenerEmpresaIdsParaGestionAsync(cancellationToken);
+        var adelantos = await LeerAdelantosAsync(
+            documentos.Where(d => d.TrabajadorId != null && (trabajadores == null || trabajadores.Contains(d.TrabajadorId.Value))),
+            documentos.Where(d => d.EmpresaId != null && (empresas == null || empresas.Contains(d.EmpresaId.Value))),
+            DiaDeNegocio.Hoy(), null, cancellationToken);
+        return ids.ToDictionary(id => id, id => adelantos.GetValueOrDefault(id));
     }
 
     /// <summary>
