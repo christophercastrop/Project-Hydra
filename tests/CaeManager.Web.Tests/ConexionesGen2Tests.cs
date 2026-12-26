@@ -1264,6 +1264,16 @@ public class ConexionesGen2Tests : BunitContext
     }
 
     [Fact]
+    public void Dos_personas_con_el_mismo_nombre_se_eligen_por_su_correo()
+    {
+        var (una, otra, ana) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+
+        CaeManager.Web.Features.Integraciones.GestorParaElegir.Listar(
+                [(una, "Luis Gil", "luis@ejemplo.test"), (ana, "Ana Ruiz", "ana@ejemplo.test"), (otra, "luis gil ", "l.gil@ejemplo.test")])
+            .Select(g => g.Etiqueta).Should().Equal("Luis Gil (luis@ejemplo.test)", "Ana Ruiz", "luis gil  (l.gil@ejemplo.test)");
+    }
+
+    [Fact]
     public async Task En_el_reparto_se_distinguen_dos_personas_con_el_mismo_nombre()
     {
         var (deLaLista, fuera) = (Guid.NewGuid(), Guid.NewGuid());
@@ -1273,11 +1283,15 @@ public class ConexionesGen2Tests : BunitContext
         mediador.Lineas = [linea];
         var cut = Renderizar(mediador, new Dictionary<Guid, string> { [fuera] = "Luis Gil" });
         typeof(Conexiones).GetField("_gestores", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(cut.Instance, new[] { new CaeManager.Web.Features.Integraciones.GestorParaElegir(deLaLista, "Luis Gil") });
+            .SetValue(cut.Instance, new[]
+            {
+                new CaeManager.Web.Features.Integraciones.GestorParaElegir(deLaLista, "Luis Gil") { CorreoSiSeRepiteElNombre = "luis@ejemplo.test" },
+            });
         await cut.InvokeAsync(() => Invocar(cut.Instance, "AbrirEdicionLinea", linea));
         cut.Render();
 
-        cut.FindAll(".opcion-pool-linea").Select(e => e.TextContent.Trim()).Should().Equal("Luis Gil", "Luis Gil (no está en la lista)");
+        cut.FindAll(".opcion-pool-linea").Select(e => e.TextContent.Trim()).Should().Equal(
+            "Luis Gil (luis@ejemplo.test)", "Luis Gil (no está en la lista)");
     }
 
     private static object GestoresParaElegir(IRenderedComponent<Conexiones> cut) =>
