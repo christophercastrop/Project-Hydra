@@ -242,7 +242,17 @@
 
             if (resultado.EsFallido)
             {
-                _errorServidor = resultado.Error.Mensaje;
+                if (resultado.Error.Codigo != ConcurrenciaOptimista.CodigoConflicto)
+                {
+                    _errorServidor = resultado.Error.Mensaje;
+                    return;
+                }
+
+                // Lo que enseña el panel es anterior: se cierra y quien lo abrió vuelve a leer.
+                ToastService.MostrarError(resultado.Error);
+                Reiniciar();
+                await VisibleChanged.InvokeAsync(false);
+                await OnGuardado.InvokeAsync();
                 return;
             }
 

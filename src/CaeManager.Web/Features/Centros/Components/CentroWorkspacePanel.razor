@@ -2492,7 +2492,7 @@ else
             }
 
             ToastService.Mostrar("Acceso de gestión documental guardado.", TonoToast.Exito);
-            // La página de detrás enseña la plataforma y el estado de cada acreditación: que los vuelva a leer.
+            // La página de detrás enseña requisitos y documentación de este Centro, que dependen de su acceso.
             WorkspaceService.NotificarEntidadGuardada(EntidadWorkspace.Centro, EntidadId);
 
             if (!cierre.IsCompleted)

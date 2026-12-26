@@ -219,9 +219,16 @@
                 string.IsNullOrWhiteSpace(_nota) ? null : _nota, _versionDelModal));
             if (resultado.EsFallido)
             {
-                _errorServidor = resultado.Error.Mensaje;
-                if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
-                    await OnCambio.InvokeAsync();
+                if (resultado.Error.Codigo != ConcurrenciaOptimista.CodigoConflicto)
+                {
+                    _errorServidor = resultado.Error.Mensaje;
+                    return;
+                }
+
+                // La recarga puede desmontar este componente y su modal: el aviso va en un toast, que sobrevive.
+                _modalVisible = false;
+                ToastService.MostrarError(resultado.Error);
+                await OnCambio.InvokeAsync();
                 return;
             }
 
