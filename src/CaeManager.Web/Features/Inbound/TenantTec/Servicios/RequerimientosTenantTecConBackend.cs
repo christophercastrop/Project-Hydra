@@ -90,13 +90,7 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
     private RequerimientoTec Mapear(RequerimientoTecDto f, EstadoEntregaTec entrega)
     {
         var (estado, conDocumento, rechazo, sustituta, revision, vigencia) = SituacionDe(f, entrega);
-        var puedeSubir = estado is EstadoRequerimientoTec.PendienteDeSubir or EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto
-            || estado == EstadoRequerimientoTec.Validado
-                && (f.EstadoDocumento is EstadoDocumento.Vencido or EstadoDocumento.SinConfirmar
-                    || sustituta?.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto
-                    || sustituta is null && f.DocumentosVigentes == 1
-                    // Sin original vigente, la corrección para el pago es un alta, igual que en el plan documental.
-                    || f.SubsanacionPago is not null && f.DocumentosVigentes == 0);
+        var puedeSubir = PuedeSubir(f, estado, sustituta);
         return new RequerimientoTec(
             f.Id,
             f.ClienteEmpresarialNombre,
@@ -142,6 +136,16 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             InicioContrato: _inicios.TryGetValue(f.ContratoAccesoId, out var inicioContrato) ? inicioContrato : null,
             SeResuelveEnQuienLee: _seResuelvenEnQuienLee.Contains(f.ContratoAccesoId));
     }
+
+    /// <summary>La lista y el siguiente pendiente tras una subida usan esta misma regla. No mira si el requerimiento admite la subida.</summary>
+    internal static bool PuedeSubir(RequerimientoTecDto f, EstadoRequerimientoTec estado, SustitutaTec? sustituta) =>
+        estado is EstadoRequerimientoTec.PendienteDeSubir or EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto
+            || estado == EstadoRequerimientoTec.Validado
+                && (f.EstadoDocumento is EstadoDocumento.Vencido or EstadoDocumento.SinConfirmar
+                    || sustituta?.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto
+                    || sustituta is null && f.DocumentosVigentes == 1
+                    // Sin original vigente, la corrección para el pago es un alta, igual que en el plan documental.
+                    || f.SubsanacionPago is not null && f.DocumentosVigentes == 0);
 
     /// <summary>
     /// Lee lo que la consulta ya decidió: solo da motivo si <see cref="RequerimientoTecDto.AdmiteSubida"/> es falso y ningún otro

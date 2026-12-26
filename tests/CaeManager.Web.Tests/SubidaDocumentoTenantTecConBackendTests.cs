@@ -1,6 +1,7 @@
 using AngleSharp.Dom;
 using Bunit;
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
@@ -78,12 +79,14 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
                         ? (TResponse)(object)LecturaParaEntregaTec.Panorama(filas.Single().ContratoAccesoId, estado)
                         : throw new InvalidOperationException("Fallo de lectura");
                 case ObtenerRequerimientosTecQuery consulta:
-                    consulta.ConVeredictos.Should().Be(ConVeredictosEsperado,
-                        "la subida solo consulta la aplicabilidad, antes y después del comando");
+                    if (Subidas.Count == 0)
+                        consulta.ConVeredictos.Should().Be(ConVeredictosEsperado, "antes del comando basta la aplicabilidad");
                     Consultas++;
                     if (Consultas == ConsultaQueFalla)
                         throw new InvalidOperationException($"La lectura de prueba falla para {CorreoPersonal}.");
-                    return (TResponse)(object)filas.ToList();
+                    // Como la lectura real: sin veredictos no se sabe que un original de baja sigue aceptado.
+                    return (TResponse)(object)filas.Select(f => consulta.ConVeredictos || f.DocumentosVigentes > 0
+                        ? f : f with { Veredicto = null, EstadoDocumento = null }).ToList();
                 case SubirDocumentoRequerimientoTecCommand subida:
                     Subidas.Add(subida);
                     if (ExcepcionAlSubir is not null)
@@ -632,6 +635,62 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         respuesta.SiguientePendienteId.Should().Be(delMismo.Id);
         respuesta.SiguientePendiente.Should().Be("Alta en la Seguridad Social · Marta Ruiz · Planta Zaragoza Norte");
     }
+
+    [Theory]
+    [InlineData(EstadoDocumento.Vigente, true)]
+    [InlineData(EstadoDocumento.Vigente, false)]
+    [InlineData(EstadoDocumento.Urgente, true)]
+    public async Task El_siguiente_pendiente_no_es_un_requerimiento_ya_validado_aunque_su_original_no_este(
+        EstadoDocumento vigencia, bool quedaOtro)
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var validado = Fila("Entrega de EPI", "Marta Ruiz") with { EstadoDocumento = vigencia, Veredicto = Aceptado() };
+        var pendiente = Fila("Alta en la Seguridad Social", "Marta Ruiz");
+        var mediador = new MediadorDePrueba(quedaOtro ? [fila, validado, pendiente] : [fila, validado]);
+
+        var respuesta = await Adaptador(mediador, new AlmacenEnMemoria()).SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
+
+        respuesta.Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        respuesta.SiguientePendienteId.Should().Be(quedaOtro ? pendiente.Id : null);
+    }
+
+    [Theory]
+    [InlineData(EstadoDocumento.Vencido)]
+    [InlineData(EstadoDocumento.SinConfirmar)]
+    public async Task El_siguiente_pendiente_puede_ser_uno_validado_que_hay_que_renovar(EstadoDocumento vigencia)
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var caducado = Fila("Entrega de EPI", "Marta Ruiz") with { EstadoDocumento = vigencia, Veredicto = Aceptado() };
+
+        var respuesta = await Adaptador(new MediadorDePrueba([fila, caducado]), new AlmacenEnMemoria())
+            .SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
+
+        respuesta.SiguientePendienteId.Should().Be(caducado.Id);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_siguiente_pendiente_no_repite_una_renovacion_que_ya_espera_validacion(bool yaEntregada)
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var porRenovar = Fila("Entrega de EPI", "Marta Ruiz") with
+        {
+            RequiereRenovacion = true,
+            Veredicto = Aceptado(),
+            EstadoDocumento = EstadoDocumento.Vencido,
+            DocumentosVigentes = 1,
+            PendienteDeValidacion = yaEntregada ? new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid()) : null,
+        };
+
+        var respuesta = await Adaptador(new MediadorDePrueba([fila, porRenovar]), new AlmacenEnMemoria())
+            .SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
+
+        respuesta.SiguientePendienteId.Should().Be(yaEntregada ? null : porRenovar.Id);
+    }
+
+    private static VeredictoRequerimientoTecDto Aceptado() =>
+        new(EstadoVeredictoTec.Aceptada, null, new DateTime(2026, 11, 10, 9, 30, 0, DateTimeKind.Utc), Guid.NewGuid());
 
     [Theory]
     [InlineData(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir)]
