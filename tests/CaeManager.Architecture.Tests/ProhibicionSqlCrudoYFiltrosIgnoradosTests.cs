@@ -98,7 +98,8 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // La titular de un Centro propio, también dada de baja: restaurar el Centro exige decir que su Empresa lo está. Repone el
         // TenantId del Centro en la misma consulta, proyecta solo si está eliminada y RLS sigue aplicando (issue 748).
         [("src/CaeManager.Application/Centros/CentroPropio.cs", "empresas.Empresas.IgnoreQueryFilters()")] = 1,
-        // RestaurarCentro y RestaurarDocumento leen bajo el candado de la regla A-1 el Centro o el Documento eliminado, releído
+        // RestaurarCentro y RestaurarDocumento, y EliminarCentro y EliminarCentros al reintentar una baja ya confirmada, leen bajo el
+        // candado de la regla A-1 el Centro o el Documento eliminado, releído
         // si el contexto ya lo rastreaba; reponen el TenantId en la misma consulta y RLS sigue aplicando.
         [("src/CaeManager.Infrastructure/Persistence/Repositories/CentroRepository.cs", "dbContext.Centros.IgnoreQueryFilters().Where(c => c.Id == id && c.TenantId == tenantId), cancellationToken);")] = 1,
         [("src/CaeManager.Infrastructure/Persistence/Repositories/DocumentoRepository.cs", "dbContext.Documentos.IgnoreQueryFilters().Where(d => d.Id == id && d.TenantId == tenantId), cancellationToken);")] = 1,

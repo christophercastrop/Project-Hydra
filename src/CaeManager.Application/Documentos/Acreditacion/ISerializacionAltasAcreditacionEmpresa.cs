@@ -1,4 +1,4 @@
-using CaeManager.Domain.Common;
+using CaeManager.Application.Asignaciones;
 
 namespace CaeManager.Application.Documentos.Acreditacion;
 
@@ -11,7 +11,8 @@ namespace CaeManager.Application.Documentos.Acreditacion;
 /// Documento de Empresa (RestaurarCentro, RestaurarDocumento) y crear o reabrir una Asignación (CrearAsignacion,
 /// CrearAsignaciones, ReactivarAsignacion, EjecutarImportacion con una hoja de Asignaciones, CrearVisita con
 /// AsignarYCrearGestiones). Revisión Codex de la PR
-/// #2074, ronda 3, hallazgos 2 a 4. También la baja de un Centro (EliminarCentro, EliminarCentros), que cierra sus Asignaciones.
+/// #2074, ronda 3, hallazgos 2 a 4. También la baja de un Centro (EliminarCentro, EliminarCentros), que cierra sus
+/// Asignaciones y pide este mismo candado por <see cref="ISerializacionAsignaciones"/>.
 ///
 /// <para>
 /// Sin ella, las dos altas simultáneas leen antes de que la otra confirme: el Documento no ve el acceso nuevo, el acceso
@@ -43,7 +44,4 @@ namespace CaeManager.Application.Documentos.Acreditacion;
 /// porque releerlos aquí no ordenaría nada. Revisión Codex de la PR #2074, rondas 3, 4 y 6.
 /// </para>
 /// </summary>
-public interface ISerializacionAltasAcreditacionEmpresa
-{
-    Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default);
-}
+public interface ISerializacionAltasAcreditacionEmpresa : ISerializacionAsignaciones;

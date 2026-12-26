@@ -1,7 +1,6 @@
 using CaeManager.Application.Clientes.Commands.EliminarClientes;
 using CaeManager.Application.Asignaciones;
 using CaeManager.Application.Common;
-using CaeManager.Application.Documentos.Acreditacion;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Centros;
@@ -26,7 +25,7 @@ public class EliminarCentrosCommandHandler(
     IAlcanceDatosService alcanceDatos,
     IUnitOfWork unitOfWork,
     ICurrentUserService currentUserService,
-    ISerializacionAltasAcreditacionEmpresa serializacionAltas,
+    ISerializacionAsignaciones serializacionAsignaciones,
     IInvalidadorAlcance invalidadorAlcance,
     ITenantActual tenantActual)
     : IRequestHandler<EliminarCentrosCommand, Result<ResultadoEliminacionLoteDto>>
@@ -37,7 +36,7 @@ public class EliminarCentrosCommandHandler(
         Result<ResultadoEliminacionLoteDto>? detalle = null;
         // Los que mandó dar de baja el último intento que llegó a guardar.
         IReadOnlyCollection<Guid> enviados = [];
-        var resultado = await serializacionAltas.EjecutarAsync(async ct =>
+        var resultado = await serializacionAsignaciones.EjecutarAsync(async ct =>
         {
             invalidadorAlcance.Invalidar();
             detalle = await EliminarAsync(request, enviados, ids => enviados = ids, ct);

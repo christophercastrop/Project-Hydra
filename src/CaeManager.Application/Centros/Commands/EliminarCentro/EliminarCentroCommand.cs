@@ -1,6 +1,5 @@
 using CaeManager.Application.Asignaciones;
 using CaeManager.Application.Common;
-using CaeManager.Application.Documentos.Acreditacion;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Centros;
@@ -18,19 +17,19 @@ public class EliminarCentroCommandHandler(
     IAlcanceDatosService alcanceDatos,
     IUnitOfWork unitOfWork,
     ICurrentUserService currentUserService,
-    ISerializacionAltasAcreditacionEmpresa serializacionAltas,
+    ISerializacionAsignaciones serializacionAsignaciones,
     IInvalidadorAlcance invalidadorAlcance,
     ITenantActual tenantActual)
     : IRequestHandler<EliminarCentroCommand, Result>
 {
     /// <summary>
-    /// Bajo el mismo candado que crear o reabrir una Asignación (<see cref="ISerializacionAltasAcreditacionEmpresa"/>): las que
+    /// Bajo el mismo candado que crear o reabrir una Asignación (<see cref="ISerializacionAsignaciones"/>): las que
     /// se cierran aquí son todas las que el Centro tiene al confirmar.
     /// </summary>
     public Task<Result> Handle(EliminarCentroCommand request, CancellationToken cancellationToken)
     {
         var enviadaAGuardar = false;
-        return serializacionAltas.EjecutarAsync(async ct =>
+        return serializacionAsignaciones.EjecutarAsync(async ct =>
         {
             // Reintento tras un COMMIT que sí se confirmó pero se comunicó como error transitorio: el Centro que un intento
             // anterior mandó dar de baja consta de baja en la base, y no queda nada que hacer. Si ese intento se deshizo,

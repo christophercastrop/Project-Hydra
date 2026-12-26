@@ -82,6 +82,9 @@ public static class InfrastructureServiceCollectionExtensions
         Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions
             .TryAddScoped<ITransaccionDeComando, TransaccionDeComando>(services);
         services.AddScoped<CaeManager.Application.Documentos.Acreditacion.ISerializacionAltasAcreditacionEmpresa, SerializacionAltasAcreditacionEmpresa>();
+        // El mismo candado, para quien solo trata con Centros y Asignaciones.
+        services.AddScoped<CaeManager.Application.Asignaciones.ISerializacionAsignaciones>(proveedor =>
+            proveedor.GetRequiredService<CaeManager.Application.Documentos.Acreditacion.ISerializacionAltasAcreditacionEmpresa>());
         services.AddScoped<CaeManager.Application.Empresas.ICandadoEmpresaPropia, CandadoEmpresaPropia>();
         return services;
     }
