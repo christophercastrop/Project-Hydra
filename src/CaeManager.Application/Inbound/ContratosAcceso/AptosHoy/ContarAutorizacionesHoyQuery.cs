@@ -50,7 +50,7 @@ public sealed class ContarAutorizacionesHoyQueryHandler(
         foreach (var centro in centros)
         {
             var evaluacion = EvaluadorAptitudInbound.EvaluarDia(centro.Contratos, dia, centro.Exigencias,
-                centro.Evidencias, centro.NoAptosDelCentro, reemisiones, null, ct);
+                centro.Evidencias, centro.AsignadosDeAptitud!, centro.NoAptosDelCentro, reemisiones, null, ct);
             total += evaluacion.Trabajadores.Count(t => t.Dto.Estado is EstadoAptitudInbound.Apto or EstadoAptitudInbound.EnTolerancia);
         }
         invalidador.Invalidar();

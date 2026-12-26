@@ -281,7 +281,7 @@ public class PaqueteDocumentalEmpresaService(
                 && ((d.EmpresaId == empresaId && d.TrabajadorId == null && d.VehiculoId == null)
                     || (d.TrabajadorId != null && trabajadorIds.Contains(d.TrabajadorId.Value))))
             .Select(d => new ArmadoPaqueteDocumental.Candidato(
-                d.Id, d.TrabajadorId, d.TipoDocumentoId, d.ArchivoUrl!, d.FechaEmision, d.EstadoVigencia, d.FechaVencimiento, d.CreadoEnUtc, d.EsRenuncia))
+                d.Id, d.TrabajadorId, d.EmpresaId, d.TipoDocumentoId, d.ArchivoUrl!, d.FechaEmision, d.EstadoVigencia, d.FechaVencimiento, d.CreadoEnUtc, d.EsRenuncia))
             .ToListAsync(cancellationToken);
 
         var seleccion = ArmadoPaqueteDocumental.Seleccionar(candidatos, DiaDeNegocio.Hoy());

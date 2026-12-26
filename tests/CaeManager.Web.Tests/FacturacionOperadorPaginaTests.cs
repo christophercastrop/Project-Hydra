@@ -209,7 +209,7 @@ public class FacturacionOperadorPaginaTests : BunitContext
     [Fact]
     public void El_total_dice_que_es_parcial_cuando_faltan_Empresas_que_no_se_alcanzan_por_completo()
     {
-        var (cut, _) = Renderizar(new Escenario());
+        var (cut, _) = Renderizar(new Escenario { Operadas = [Ebro, Rubén, Guid.NewGuid()] });
 
         cut.Find(".fct-total-parcial").TextContent.Should().Contain("Total parcial").And.Contain("1 empresa que no alcanzas por completo");
     }

@@ -34,14 +34,16 @@ namespace CaeManager.Application.Documentos;
 /// <para>
 /// Selección y estado no se mezclan: este orden elige el documento; el estado que se muestra (umbrales, tolerancia y
 /// periodicidad del Centro) lo calcula aparte quien lo pinta. Si solo hay vencidos, el efectivo es el más reciente y su
-/// estado sigue siendo Vencido. El paquete de la Visita toma de aquí al efectivo y solo lo envía si <see cref="ValidoHoy"/>.
+/// estado sigue siendo Vencido. El paquete de la Visita toma de aquí al efectivo y solo lo envía si <see cref="ValidoHoy"/>;
+/// antes le pone a cada candidato el vencimiento que rige en el Centro de esa Visita (decisión de Chris, 2026-12-26).
 /// </para>
 /// </summary>
 public static class DocumentoEfectivo
 {
     /// <summary>
     /// ¿Vale hoy? No está vencido: sin fecha (No caduca o Sin confirmar) o con fecha &gt;= hoy. Es la definición única de
-    /// «vencido» para elegir y para decidir qué viaja en el paquete; no incluye tolerancia ni periodicidad del Centro.
+    /// «vencido» para elegir y para decidir qué viaja en el paquete; no incluye tolerancia ni periodicidad del Centro:
+    /// quien decide para un Centro concreto pasa ya el vencimiento de <see cref="ReglaBloqueoDeAcceso.VencimientoEfectivo"/>.
     /// Un documento en renuncia (<see cref="Documento.EsRenuncia"/>, catálogo del 2026-10-17) nunca vale: no sustituye al
     /// apto, así que pierde frente a cualquier documento que valga y no viaja en el paquete como si acreditara.
     /// </summary>
