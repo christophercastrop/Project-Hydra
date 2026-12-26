@@ -34,6 +34,7 @@ public class ImportarTrabajadoresTecCarteraTests
         var emisor = new MediatorFalso { Respuesta = Result.Exito(trabajadorId) };
 
         // La cuenta propia y la autoridad de carga masiva siguen vigentes. Solo cambia la lista de gestión.
+        // El Administrador suele tener acceso total: el alcance acotado se fuerza para fijar que el comando lo respeta.
         var otraEmpresa = Guid.NewGuid();
         AlcanceDatosServiceFalso Visibilidad(params Guid[] gestion) =>
             new(tieneAccesoTotal: false, empresaIdsVisibles: [propia.Id, otraEmpresa], empresaIdsParaGestion: gestion);

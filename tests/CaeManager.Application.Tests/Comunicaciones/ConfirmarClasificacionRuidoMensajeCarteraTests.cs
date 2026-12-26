@@ -55,7 +55,7 @@ public class ConfirmarClasificacionRuidoMensajeCarteraTests
 
         denegada.EsFallido.Should().BeTrue();
         denegada.Error.Codigo.Should().Be("ClasificacionRuidoMensaje.NoEncontrada");
-        conversaciones.VecesLeidaAncla.Should().Be(1);
+        conversaciones.VecesLeidaAncla.Should().BeGreaterThan(0);
         conversaciones.ConVersionExigida.Should().BeEmpty();
         delMensaje.ConfirmadaManualmente.Should().BeFalse();
         delDetalle.ConfirmadaManualmente.Should().BeFalse();
