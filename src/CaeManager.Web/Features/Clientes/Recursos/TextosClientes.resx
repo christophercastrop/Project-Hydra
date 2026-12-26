@@ -710,6 +710,7 @@
   <data name="ToastClienteRestaurado" xml:space="preserve"><value>Baja del Cliente deshecha</value></data>
   <data name="CentroTodoValidado" xml:space="preserve"><value>Todo validado en la plataforma</value></data>
   <data name="InformacionGuardada" xml:space="preserve"><value>Información guardada</value></data>
+  <data name="NotaCambiadaMientrasSeEditaba" xml:space="preserve"><value>La nota guardada ha cambiado mientras escribías. Ahora dice: «{0}». Si guardas, la sustituirás por la tuya.</value></data>
   <data name="NotaInternaGuardada" xml:space="preserve"><value>Nota interna guardada</value></data>
   <data name="CifCopiado" xml:space="preserve"><value>CIF {0} copiado al portapapeles</value></data>
   <data name="CodigoClienteCopiado" xml:space="preserve"><value>Código de cliente copiado al portapapeles</value></data>

@@ -294,6 +294,37 @@ public class AltaGuiadaDesenlacesParcialesTests : BunitContext
         cut.Markup.Should().Contain("Vinculado a la Empresa").And.NotContain("Vinculación con la Empresa pendiente");
         mediador.Enviadas.OfType<CrearClienteCommand>().Should().ContainSingle();
         mediador.Enviadas.OfType<EditarEmpresaCommand>().Should().HaveCount(3);
+
+        // El aviso del primer fallo sigue a la vista: pulsarlo ahora no repite nada.
+        var aviso = toasts.Mensajes.First(m => m.Tono == TonoToast.Advertencia);
+        await cut.InvokeAsync(aviso.OnAccion!);
+        mediador.Enviadas.OfType<EditarEmpresaCommand>().Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task Un_doble_clic_en_reintentar_la_vinculacion_manda_un_solo_comando()
+    {
+        var empresaId = Guid.NewGuid();
+        var mediador = new MediadorControlado
+        {
+            Empresa = new EmpresaDetalleDto(empresaId, "Empresa de prueba", "B10380186", DateTime.UtcNow, [], Guid.NewGuid()),
+            AlEditarEmpresa = _ => throw new InvalidOperationException()
+        };
+        var (cut, _, _) = Renderizar($"clientes/alta-guiada?empresaId={empresaId}", mediador);
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("2. Cliente</h2>"));
+        await RellenarCampoTextoAsync(cut, 0, "Organización de prueba");
+        await RellenarCampoTextoAsync(cut, 1, "B00000000");
+        await Boton(cut, "Guardar y continuar a Centro").ClickAsync(new MouseEventArgs());
+
+        var retenida = new TaskCompletionSource<object?>();
+        mediador.Interceptar = p => p is EditarEmpresaCommand ? retenida.Task : null;
+        var boton = Boton(cut, "Reintentar vinculación");
+        var primero = boton.ClickAsync(new MouseEventArgs());
+        var segundo = boton.ClickAsync(new MouseEventArgs());
+        retenida.SetResult(Result.Exito());
+        await Task.WhenAll(primero, segundo);
+
+        mediador.Enviadas.OfType<EditarEmpresaCommand>().Should().HaveCount(2, "el fallo inicial y un solo reintento");
     }
 
     [Fact]
@@ -312,7 +343,7 @@ public class AltaGuiadaDesenlacesParcialesTests : BunitContext
         await cut.Find("textarea").InputAsync(new ChangeEventArgs { Value = new string('a', limite + 1) });
         await Boton(cut, "Guardar y continuar a Centro").ClickAsync(new MouseEventArgs());
 
-        cut.Find(".campo-mensaje-error").TextContent.Should().Contain($"{limite}");
+        cut.Find(".campo-mensaje-error").TextContent.Should().Be($"Introduce como máximo {limite} caracteres.");
         mediador.Enviadas.OfType<CrearClienteCommand>().Should().BeEmpty();
     }
 

@@ -385,6 +385,47 @@ public partial class Cliente360Gen2Tests : BunitContext
     }
 
     [Fact]
+    public async Task Si_la_nota_guardada_cambio_mientras_se_escribia_el_borrador_sigue_y_se_avisa()
+    {
+        var id = Guid.NewGuid();
+        var mediador = Registrar(new MediatorFalso());
+        mediador.Detalles[id] = Detalle(id, "Empresa de prueba", notas: "Nota guardada");
+        mediador.Resumenes[id] = Resumen(id, 3, 42);
+        var cut = Renderizar(id, "notas");
+        await EscribirAsync(cut.Find("textarea"), "Nota en preparación");
+
+        cut.Render(p => p.Add(x => x.EntidadId, id).Add(x => x.PestanaActiva, "informacion"));
+        await Boton(cut, "Editar identidad").ClickAsync(new MouseEventArgs());
+        mediador.Detalles[id] = Detalle(id, "Empresa de prueba", notas: "Nota de otra persona");
+        await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+
+        cut.Render(p => p.Add(x => x.EntidadId, id).Add(x => x.PestanaActiva, "notas"));
+        cut.Find("textarea").TextContent.Should().Be("Nota en preparación");
+        cut.Find(".alerta-formulario").TextContent.Should().Contain("Nota de otra persona");
+    }
+
+    [Fact]
+    public async Task Lo_escrito_mientras_se_guarda_la_nota_no_se_pierde()
+    {
+        var id = Guid.NewGuid();
+        var guardado = new TaskCompletionSource();
+        var mediador = Registrar(new MediatorFalso { Retener = p => p is EditarClienteCommand ? guardado.Task : null });
+        mediador.Detalles[id] = Detalle(id, "Empresa de prueba");
+        mediador.Resumenes[id] = Resumen(id, 3, 42);
+        var cut = Renderizar(id, "notas");
+        await EscribirAsync(cut.Find("textarea"), "Primera parte");
+        var guardando = Boton(cut, "Guardar nota").ClickAsync(new MouseEventArgs());
+        await EscribirAsync(cut.Find("textarea"), "Primera parte y segunda");
+
+        mediador.Detalles[id] = Detalle(id, "Empresa de prueba", notas: "Primera parte");
+        await InvokeAsync(() => guardado.SetResult());
+        await guardando;
+
+        cut.FindComponent<CaeManager.Web.Components.DesignSystem.CampoTextarea>().Instance.Valor.Should().Be("Primera parte y segunda");
+        cut.FindAll(".alerta-formulario").Should().BeEmpty("lo guardado es lo propio, no un cambio ajeno");
+    }
+
+    [Fact]
     public void Al_Usuario_de_Cliente_la_pestana_Notas_no_le_ofrece_el_editor_de_la_nota_interna()
     {
         var id = Guid.NewGuid();

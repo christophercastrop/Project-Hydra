@@ -288,8 +288,8 @@ public partial class AltaGuiada : CaeManager.Web.Components.PaginaInteractiva
     }
 
     // La identificación fiscal de una Empresa es obligatoria; una Empresa legacy sin ella no
-    // puede reeditarse para vincularla (EditarEmpresaCommand la exige), y el error del
-    // validador caería en un campo que estas ramas no pintan.
+    // puede reeditarse para vincularla (EditarEmpresaCommand la exige), y este
+    // mensaje dice dónde se arregla, cosa que el del validador no hace.
     private const string MensajeEmpresaExistenteSinIdentificacionFiscal =
         "Esta empresa no tiene identificación fiscal. Complétala en su ficha antes de vincularla.";
 

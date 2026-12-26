@@ -692,6 +692,7 @@
   <data name="ToastClienteRestaurado" xml:space="preserve"><value>Baixa del Client desfeta</value></data>
   <data name="CentroTodoValidado" xml:space="preserve"><value>Tot validat a la plataforma</value></data>
   <data name="InformacionGuardada" xml:space="preserve"><value>Informació desada</value></data>
+  <data name="NotaCambiadaMientrasSeEditaba" xml:space="preserve"><value>La nota desada ha canviat mentre escrivies. Ara diu: «{0}». Si deses, la substituiràs per la teva.</value></data>
   <data name="NotaInternaGuardada" xml:space="preserve"><value>Nota interna desada</value></data>
   <data name="CifCopiado" xml:space="preserve"><value>CIF {0} copiat al porta-retalls</value></data>
   <data name="CodigoClienteCopiado" xml:space="preserve"><value>Codi de client copiat al porta-retalls</value></data>

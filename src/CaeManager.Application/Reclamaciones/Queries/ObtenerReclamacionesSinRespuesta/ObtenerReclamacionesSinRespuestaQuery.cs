@@ -141,7 +141,11 @@ public class ObtenerReclamacionesSinRespuestaQueryHandler(
             [.. candidatas.Where(c => c.EmpresaId is not null).Select(c => c.ReclamacionId)], cancellationToken);
 
         var ultimaPorTitular = candidatas
-            .GroupBy(c => new { c.ClienteId, c.EmpresaId, Destino = destinos.GetValueOrDefault(c.ReclamacionId) })
+            // Sin destino determinado no es «la última» de ninguno (mismo criterio que UltimasPorDestinoAsync): ni
+            // sustituye a otra ni otra la sustituye.
+            .GroupBy(c => (c.ClienteId, c.EmpresaId, Destino: destinos.GetValueOrDefault(c.ReclamacionId),
+                SinDeterminar: destinos.GetValueOrDefault(c.ReclamacionId) is { DelegacionEmpresaDeterminada: false }
+                    ? c.ReclamacionId : (Guid?)null))
             .Select(g => g.OrderByDescending(c => c.FechaEnvioUtc).ThenByDescending(c => c.ReclamacionId).First())
             .Where(c => c.Pendiente)
             .ToList();
