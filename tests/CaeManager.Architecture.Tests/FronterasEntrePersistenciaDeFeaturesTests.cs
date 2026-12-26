@@ -1066,6 +1066,7 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // B-22: el veredicto previo vive junto a la evidencia (Domain.Inbound.EvidenciasInbound), como IEvidenciaInboundRepository.
         // Lo escriben su alta, su Deshacer, su descarte y la materialización, que lo relee con su fila bloqueada.
         ("ContratosAcceso.RegistrarVeredictoInboundCommandHandler", "IVeredictoInboundRepository"),
+        ("ContratosAcceso.CerrarVeredictoInboundCommandHandler", "IVeredictoInboundRepository"),
         ("ContratosAcceso.DeshacerVeredictoInboundCommandHandler", "IVeredictoInboundRepository"),
         ("ContratosAcceso.MaterializarVeredictosInboundCommandHandler", "IVeredictoInboundRepository"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IVeredictoInboundRepository"),
