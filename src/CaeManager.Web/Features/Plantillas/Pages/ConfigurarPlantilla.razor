@@ -252,6 +252,20 @@
                                             </CampoSelect>
                                         }
 
+                                        @* Lo mismo que arrastrar la caja o su esquina, sin puntero. Con bind, si el valor se
+                                           ajusta a la hoja, el campo muestra el ajustado y no pierde el foco. *@
+                                        <div class="editor-plantilla-medidas" role="group" aria-label="@TextosDocumentos["PlantillasMedidasCampoGrupo"]">
+                                            @foreach (var medida in Enum.GetValues<MedidaCampo>())
+                                            {
+                                                var idMedida = $"medida-campo-{medida}";
+                                                <div class="campo">
+                                                    <label for="@idMedida">@TextosDocumentos[$"PlantillasMedidaCampo{medida}"]</label>
+                                                    <input id="@idMedida" class="campo-input" type="number" step="any" min="@MinimoDe(medida)"
+                                                           @bind:get="TextoDeMedida(sel, medida)" @bind:set="v => CambiarMedidaDelCampo(sel, medida, v)" />
+                                                </div>
+                                            }
+                                        </div>
+
                                         @if (_formatoOrigen == FormatoOrigenPlantilla.PdfConCampos)
                                         {
                                             <div class="editor-plantilla-grupo-campo">

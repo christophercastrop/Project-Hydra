@@ -188,4 +188,51 @@ public partial class ConfigurarPlantillaEditorGen2Tests
 
         cut.FindAll("label").Select(l => l.TextContent.Trim()).Should().Contain("Etiqueta").And.NotContain("Página");
     }
+
+    // ------------------------------------------------- Posición y tamaño sin puntero
+
+    private static IElement Medida(IRenderedComponent<ConfigurarPlantilla> cut, string etiqueta) =>
+        cut.Find("#" + cut.FindAll(".editor-plantilla-medidas label").Single(l => l.TextContent.Trim() == etiqueta).GetAttribute("for"));
+
+    [Fact]
+    public async Task La_caja_se_mueve_y_cambia_de_tamano_escribiendo_y_se_guarda()
+    {
+        var mediador = new MediatorFalso { Version = Result.Exito(Detalle(_versionId)) };
+        var cut = Renderizar(mediador);
+        await CajaDe(cut, "Razón social").ClickAsync(new MouseEventArgs());
+
+        foreach (var (etiqueta, valor) in new[] { ("Desde la izquierda", "31.5"), ("Desde arriba", "42"), ("Ancho", "120"), ("Alto", "18") })
+            await Medida(cut, etiqueta).ChangeAsync(new ChangeEventArgs { Value = valor });
+
+        CajaDe(cut, "Razón social").GetAttribute("style").Should().Be("left:31.5px;top:42px;width:120px;height:18px");
+        CajaDe(cut, "Razón social").GetAttribute("aria-pressed").Should().Be("true");
+        await Boton(cut, "Guardar cambios").ClickAsync(new MouseEventArgs());
+        var guardado = mediador.Enviadas.OfType<GuardarElementosPlantillaCommand>().Should().ContainSingle()
+            .Which.Elementos.Should().ContainSingle().Subject;
+        (guardado.X, guardado.Y, guardado.Ancho, guardado.Alto).Should().Be((31.5, 42d, 120d, 18d));
+    }
+
+    /// <summary>La hoja de la segunda página mide 200 × 200 y la caja llega a ella con 200 de ancho.</summary>
+    [Theory]
+    [InlineData("Desde la izquierda", "9999", "0")]
+    [InlineData("Desde arriba", "-5", "0")]
+    [InlineData("Ancho", "9999", "200")]
+    [InlineData("Ancho", "1", "15")]
+    [InlineData("Alto", "1", "12")]
+    [InlineData("Ancho", "", "200")]
+    [InlineData("Ancho", "NaN", "200")]
+    public async Task Un_valor_fuera_de_la_hoja_o_no_numerico_se_ajusta_y_el_campo_lo_muestra(string etiqueta, string valor, string queda)
+    {
+        var mediador = new MediatorFalso { Version = Result.Exito(Detalle(_versionId)) };
+        Registrar(mediador);
+        Services.AddScoped<IFileStorageService, AlmacenamientoDeDosPaginas>();
+        var cut = Render<ConfigurarPlantilla>(p => p.Add(c => c.PlantillaDocumentoVersionId, _versionId));
+        cut.WaitForAssertion(() => cut.FindAll(".editor-plantilla-pagina").Should().HaveCount(2));
+        await CajaDe(cut, "Razón social").ClickAsync(new MouseEventArgs());
+        await Selector(cut, "Página").ChangeAsync(new ChangeEventArgs { Value = "2" });
+
+        await Medida(cut, etiqueta).ChangeAsync(new ChangeEventArgs { Value = valor });
+
+        Medida(cut, etiqueta).GetAttribute("value").Should().Be(queda);
+    }
 }

@@ -1,4 +1,5 @@
-﻿using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
+﻿using System.Globalization;
+using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
 using CaeManager.Application.Clientes.Queries.ObtenerClientesParaSelector;
 using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
@@ -1206,6 +1207,49 @@ public partial class ConfigurarPlantilla : CaeManager.Web.Components.PaginaInter
         elemento.Pagina = numero;
         elemento.X = Math.Clamp(elemento.X, 0, Math.Max(0, pagina.AnchoPuntos - elemento.Ancho));
         elemento.Y = Math.Clamp(elemento.Y, 0, Math.Max(0, pagina.AltoPuntos - elemento.Alto));
+    }
+
+    private enum MedidaCampo { Izquierda, Arriba, Ancho, Alto }
+
+    /// <summary>Los mismos mínimos que aplica <c>editorPlantilla.js</c> al arrastrar la esquina.</summary>
+    private static double MinimoDe(MedidaCampo medida) => medida switch
+    {
+        MedidaCampo.Ancho => 15,
+        MedidaCampo.Alto => 12,
+        _ => 0,
+    };
+
+    private static string TextoDeMedida(ElementoEditor elemento, MedidaCampo medida) => (medida switch
+    {
+        MedidaCampo.Izquierda => elemento.X,
+        MedidaCampo.Arriba => elemento.Y,
+        MedidaCampo.Ancho => elemento.Ancho,
+        _ => elemento.Alto,
+    }).ToString("0.##", CultureInfo.InvariantCulture);
+
+    /// <summary>Mueve o cambia de tamaño la caja sin puntero, con el límite de la hoja que también aplica el arrastre.</summary>
+    private void CambiarMedidaDelCampo(ElementoEditor elemento, MedidaCampo medida, string? valor)
+    {
+        if (!PuedeEditar || !double.TryParse(valor, NumberStyles.Float, CultureInfo.InvariantCulture, out var puntos)
+            || !double.IsFinite(puntos) || _paginas.FirstOrDefault(p => p.NumeroPagina == elemento.Pagina) is not { } pagina)
+            return;
+
+        var tope = medida switch
+        {
+            MedidaCampo.Izquierda => pagina.AnchoPuntos - elemento.Ancho,
+            MedidaCampo.Arriba => pagina.AltoPuntos - elemento.Alto,
+            MedidaCampo.Ancho => pagina.AnchoPuntos - elemento.X,
+            _ => pagina.AltoPuntos - elemento.Y,
+        };
+        var minimo = MinimoDe(medida);
+        var ajustado = Math.Clamp(puntos, minimo, Math.Max(minimo, tope));
+        switch (medida)
+        {
+            case MedidaCampo.Izquierda: elemento.X = ajustado; break;
+            case MedidaCampo.Arriba: elemento.Y = ajustado; break;
+            case MedidaCampo.Ancho: elemento.Ancho = ajustado; break;
+            case MedidaCampo.Alto: elemento.Alto = ajustado; break;
+        }
     }
 
     private void EliminarElemento(int idLocal)
