@@ -109,6 +109,7 @@ public class AptosHoyDelCentroConBackendTests
 
         var fila = (await Adaptador(mediador).ObtenerAsync(CentroId))!.Should().ContainSingle().Subject;
 
+        fila.TrabajadorId.Should().Be(calculada.TrabajadorId);
         fila.ContratoAccesoId.Should().Be(calculada.ContratoAccesoId);
         fila.BloqueaLaEmpresaContratista.Should().Be(bloqueaLaEmpresa);
     }
