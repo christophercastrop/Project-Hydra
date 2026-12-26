@@ -106,7 +106,7 @@ internal static class ArmadoPaqueteDocumental
     /// <paramref name="maximoBytes"/> lo pasan los dos paquetes: corta con
     /// <see cref="PaqueteDocumentalDemasiadoPesadoException"/> en cuanto un byte escrito del zip lo pasaría —también durante la
     /// copia de un Documento, el índice y el directorio central— y se vuelve a comprobar sobre el zip cerrado.
-    /// <paramref name="anexoOmitidos"/> es solo del paquete de Empresa: recibe, si algún documento entró, los grupos de los que
+    /// <paramref name="anexoOmitidos"/> recibe, si algún documento entró, los grupos de los que
     /// no se pudo abrir ninguna copia y puede devolver un texto que se añade en la raíz del zip antes de cerrarlo.
     /// </para>
     /// </summary>
@@ -199,6 +199,19 @@ internal static class ArmadoPaqueteDocumental
         }
     }
 
+    /// <summary>El índice que un zip lleva en la raíz cuando algún archivo no se pudo abrir.</summary>
+    internal const string NombreIndiceNoIncluidos = "LEEME - documentos no incluidos.txt";
+
+    internal static (string Nombre, string Contenido) IndiceDeNoIncluidos(IEnumerable<string> documentos)
+    {
+        var texto = new System.Text.StringBuilder();
+        texto.AppendLine("Estos documentos debían ir en el paquete y no se pudo abrir su archivo, así que no están incluidos:");
+        texto.AppendLine();
+        foreach (var documento in documentos)
+            texto.AppendLine($"- {documento}");
+        return (NombreIndiceNoIncluidos, texto.ToString());
+    }
+
     /// <summary>
     /// Un segmento de ruta o de nombre de fichero hecho con datos que escribe el usuario: sin los caracteres que Windows no
     /// admite (barras incluidas, que de otro modo abrirían una subcarpeta) ni los de control, y sin puntos ni espacios al
@@ -279,6 +292,10 @@ internal static class ArmadoPaqueteDocumental
 /// </summary>
 internal sealed class PaqueteDocumentalDemasiadoGrandeException(int archivos)
     : Exception($"El paquete documental tiene {archivos} archivos; el máximo que se prepara al momento es {ArmadoPaqueteDocumental.MaximoArchivos}.");
+
+/// <summary>El paquete de una Visita tenía documentos que llevar y no se pudo abrir el archivo de ninguno.</summary>
+internal sealed class PaqueteDocumentalSinArchivosException()
+    : Exception("No se pudo abrir ningún archivo del paquete documental de la Visita.");
 
 /// <summary>El zip en memoria pasó de su tope de bytes: no se sigue armando.</summary>
 internal sealed class PaqueteDocumentalDemasiadoPesadoException(long maximoBytes)

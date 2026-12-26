@@ -131,9 +131,13 @@ public partial class PlanAsistente
     private Task CambiarSeleccionAsync(string campo, ChangeEventArgs e) =>
         CambiarAsync(new ValorDatoPlanDto(campo, Id: Guid.TryParse(Texto(e), out var id) ? id : null));
 
+    // Vista.Valores incluye también al Trabajador que Vega propuso solo mediante CandidatoId.
+    private IReadOnlyList<Guid> SeleccionMultiple(string campo) =>
+        Vista.Valores.GetValueOrDefault(campo)?.Ids ?? [];
+
     private Task CambiarMultipleAsync(DatoPropuestoDto dato, Guid opcion, ChangeEventArgs e)
     {
-        var ids = (dato.Valor?.Ids ?? []).ToList();
+        var ids = SeleccionMultiple(dato.Campo).ToList();
         if (e.Value is true) { if (!ids.Contains(opcion)) ids.Add(opcion); }
         else ids.Remove(opcion);
         return CambiarAsync(new ValorDatoPlanDto(dato.Campo, Ids: ids));

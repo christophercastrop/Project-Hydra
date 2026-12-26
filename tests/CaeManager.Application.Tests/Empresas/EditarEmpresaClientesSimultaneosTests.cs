@@ -55,14 +55,29 @@ public class EditarEmpresaClientesSimultaneosTests
         relaciones.Vigentes.Should().BeEquivalentTo([_norte.Id, _sur.Id]);
     }
 
-    private async Task<RelacionesEnMemoria> GuardarAsync(Guid[] vigentes, Guid[] marcados, Guid[]? mostrados)
+    /// <summary>
+    /// Se enseñó marcado, pero al guardar ya no está en la Asignación de Cartera de quien edita: que falte no es una baja suya.
+    /// </summary>
+    [Fact]
+    public async Task El_que_salio_de_la_cartera_con_el_formulario_abierto_no_se_cierra()
+    {
+        var relaciones = await GuardarAsync(
+            vigentes: [_norte.Id, _sur.Id], marcados: [], mostrados: [_norte.Id, _sur.Id], cartera: [_norte.Id]);
+
+        relaciones.Vigentes.Should().Equal(_sur.Id);
+    }
+
+    private async Task<RelacionesEnMemoria> GuardarAsync(
+        Guid[] vigentes, Guid[] marcados, Guid[]? mostrados, Guid[]? cartera = null)
     {
         var relaciones = new RelacionesEnMemoria(vigentes);
         var contexto = new Documentos.EmpresasQueryContextFalso();
         contexto.ListaEmpresas.AddRange([_empresa, _norte, _sur]);
 
         var resultado = await new EditarEmpresaCommandHandler(_repo, relaciones, contexto, new SinOperacionViva(),
-                new AlcanceDatosServiceFalso(), new UnitOfWorkFalso(), new TenantActualFijo(Guid.NewGuid()),
+                cartera is null ? new AlcanceDatosServiceFalso() : new AlcanceDatosServiceFalso(
+                    tieneAccesoTotal: false, clienteIdsVisibles: cartera, empresaIdsVisibles: [_empresa.Id]),
+                new UnitOfWorkFalso(), new TenantActualFijo(Guid.NewGuid()),
                 OutboundCerradoTenantTecFijo.Abierto(), new UsoCifEmpresaContratistaEnMemoria())
             .Handle(new EditarEmpresaCommand(_empresa.Id, "Empresa de prueba", "B12345674", marcados,
                 Version: _empresa.Version, ClientesEmpresarialesMostrados: mostrados), default);

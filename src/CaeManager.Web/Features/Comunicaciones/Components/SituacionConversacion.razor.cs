@@ -51,6 +51,9 @@ public sealed partial class SituacionConversacion : IDisposable
     private string ConFecha(string clave) =>
         Detalle.EstadoDesdeUtc is { } desde ? Textos[clave + "Desde", Momento(desde)] : Textos[clave];
 
+    private string TextoDe(EventoDetalleDto hecho) =>
+        hecho.Tipo == TipoEventoConversacion.AdjuntosSinGuardar ? TextosAdjunto["FaltanArchivosDelCorreo"] : hecho.Descripcion;
+
     private static string Momento(DateTime utc) => utc.EnHoraPeninsular().ToString("dd/MM/yyyy HH:mm");
 
     protected override async Task OnParametersSetAsync()

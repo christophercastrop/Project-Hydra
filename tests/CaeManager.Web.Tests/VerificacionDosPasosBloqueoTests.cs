@@ -126,6 +126,84 @@ public class VerificacionDosPasosBloqueoTests : BunitContext
             "el rechazo se audita distinto de un código incorrecto");
     }
 
+    // ---------- Otra sesión abierta en el mismo navegador ----------
+
+    [Theory]
+    [InlineData("GET")]
+    [InlineData("POST")]
+    public void Con_la_sesion_de_otro_Tenant_viva_se_cierra_y_se_recarga_el_paso(string metodo)
+    {
+        var (http, autenticacion) = ConSesion(metodo, tenantDeLaSesion: Guid.NewGuid(), pasoPendiente: true);
+
+        var cut = Render<LoginCon2fa>(p => p.AddCascadingValue(http));
+
+        cut.FindAll("form").Should().BeEmpty("el código no se verifica con la otra sesión viva");
+        autenticacion.Cerrados.Should().Equal(IdentityConstants.ApplicationScheme);
+        _revocaciones.Revocadas.Should().Equal([(CuentaDeLaOtraSesion, OtraSesion)], "la sesión anterior tampoco vale ya en el servidor");
+        http.Response.Headers.SetCookie.ToString().Should().Contain("cae_cliente_activo=;");
+        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith("/cuenta/verificar-2fa?ReturnUrl=%2Fdocumentos");
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void No_se_cierra_la_sesion_del_mismo_Tenant_ni_sin_paso_pendiente(bool mismoTenant, bool pasoPendiente)
+    {
+        var (http, autenticacion) = ConSesion("GET", mismoTenant ? Guid.Empty : Guid.NewGuid(), pasoPendiente);
+
+        Render<LoginCon2fa>(p => p.AddCascadingValue(http));
+
+        autenticacion.Cerrados.Should().BeEmpty();
+        _revocaciones.Revocadas.Should().BeEmpty();
+    }
+
+    private static readonly Guid CuentaDeLaOtraSesion = Guid.NewGuid();
+    private static readonly Guid OtraSesion = Guid.NewGuid();
+
+    /// <summary>La cuenta pendiente de este arnés tiene <c>TenantId</c> vacío.</summary>
+    private (HttpContext Http, AutenticacionConSesion Autenticacion) ConSesion(string metodo, Guid tenantDeLaSesion, bool pasoPendiente)
+    {
+        var autenticacion = new AutenticacionConSesion(pasoPendiente);
+        var http = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection()
+                .AddSingleton<IAuthenticationService>(autenticacion)
+                .AddSingleton<CaeManager.Application.Common.ITenantActual>(
+                    new CaeManager.Infrastructure.MultiTenancy.TenantActualAmbiental { TenantId = tenantDeLaSesion })
+                .AddSingleton<IRegistroSesionesUsuario>(_revocaciones)
+                .BuildServiceProvider(),
+            User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                [
+                    new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, CuentaDeLaOtraSesion.ToString()),
+                    new System.Security.Claims.Claim(SignInManagerCuentaDesactivada.ClaimSid, OtraSesion.ToString("N")),
+                ], "prueba")),
+        };
+        http.Request.Method = metodo;
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/cuenta/verificar-2fa?ReturnUrl=%2Fdocumentos");
+        return (http, autenticacion);
+    }
+
+    private sealed class AutenticacionConSesion(bool pasoPendiente) : IAuthenticationService
+    {
+        public List<string?> Cerrados { get; } = [];
+
+        public Task<AuthenticateResult> AuthenticateAsync(HttpContext context, string? scheme) =>
+            Task.FromResult(pasoPendiente && scheme == IdentityConstants.TwoFactorUserIdScheme
+                ? AuthenticateResult.Success(new AuthenticationTicket(new System.Security.Claims.ClaimsPrincipal(), scheme))
+                : AuthenticateResult.NoResult());
+
+        public Task SignOutAsync(HttpContext context, string? scheme, AuthenticationProperties? properties)
+        {
+            Cerrados.Add(scheme);
+            return Task.CompletedTask;
+        }
+
+        public Task SignInAsync(HttpContext context, string? scheme, System.Security.Claims.ClaimsPrincipal principal, AuthenticationProperties? properties) =>
+            throw new NotSupportedException();
+        public Task ChallengeAsync(HttpContext context, string? scheme, AuthenticationProperties? properties) => throw new NotSupportedException();
+        public Task ForbidAsync(HttpContext context, string? scheme, AuthenticationProperties? properties) => throw new NotSupportedException();
+    }
+
     // ---------- Código de recuperación (P0-8, FS-01) ----------
     //
     // SignInManager.TwoFactorRecoveryCodeSignInAsync ni mira el bloqueo ni cuenta

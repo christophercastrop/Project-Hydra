@@ -89,6 +89,38 @@ public class AnalisisIaSinInstruccionBajoRuntimeTests
         extraccion.Detecciones.Should().Be(1);
     }
 
+    [Fact]
+    public async Task Una_deteccion_completada_deja_guardadas_sus_propuestas_en_su_Tenant()
+    {
+        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(
+            datosDePruebaActivos: false, serviciosAdicionales: s => RegistrarAnalisis(s, new ExtraccionContada()));
+        var propietario = new Tenant("Empresa de prueba");
+        await using (var siembra = CrearContextoPropietario(arnes.CadenaPropietario))
+        {
+            siembra.Tenants.Add(propietario);
+            await siembra.SaveChangesAsync();
+            await SembrarAsync(siembra, propietario.Id, habilitado: true, solo: TipoAnalisisDocumento.DeteccionTrabajadores);
+        }
+
+        var lider = new LiderDeUnCiclo();
+        using (var procesador = new ProcesadorAnalisisDocumentoHostedService(
+            arnes.Servicios.GetRequiredService<IServiceScopeFactory>(), lider, new AlertaOperativaMuda(),
+            TimeProvider.System, NullLogger<ProcesadorAnalisisDocumentoHostedService>.Instance))
+        {
+            await procesador.StartAsync(CancellationToken.None);
+            await lider.CicloTerminado.Task.WaitAsync(TimeSpan.FromMinutes(1));
+            await procesador.StopAsync(CancellationToken.None);
+        }
+
+        await using var lectura = CrearContextoPropietario(arnes.CadenaPropietario);
+        var trabajo = await lectura.TrabajosAnalisisDocumento.IgnoreQueryFilters().SingleAsync();
+        trabajo.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Completado);
+        var propuesta = await lectura.DeteccionesTrabajador.IgnoreQueryFilters().SingleAsync();
+        propuesta.TenantId.Should().Be(propietario.Id);
+        propuesta.DocumentoId.Should().Be(trabajo.DocumentoId);
+        propuesta.TrabajadorExistenteId.Should().NotBeNull("la persona de la plantilla que no está en el listado es una baja propuesta");
+    }
+
     [Theory]
     [InlineData(TipoAnalisisDocumento.VerificacionIa, false)]
     [InlineData(TipoAnalisisDocumento.DeteccionTrabajadores, false)]

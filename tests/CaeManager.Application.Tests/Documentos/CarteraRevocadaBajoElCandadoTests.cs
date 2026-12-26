@@ -129,7 +129,7 @@ public class CarteraRevocadaBajoElCandadoTests
             documentos, mundo.TiposDocumentoContexto, alcance,
             new ProyectosQueryContextFalso(), new CaminosDeAltaAcreditacionesTests.ColaAnalisisSinUso(), new CurrentUserServiceFalso(),
             mundo.Acreditaciones, mundo.Servicio(), serializacion, new PublisherFalso(), unitOfWork,
-            new VerificadorArchivoAlmacenadoPermisivo(), mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso(), alcance);
+            new VerificadorArchivoAlmacenadoPermisivo(), mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso(), new RelevoDeteccionTrabajadoresFalso(), alcance);
 
         var resultado = await handler.Handle(
             new RenovarDocumentoCommand(documento.Id, Hoy, null, "tenant/renovado.pdf", null, NoCaduca: true), CancellationToken.None);

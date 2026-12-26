@@ -27,7 +27,7 @@ public sealed class ModificacionTareaAsistente(
         if (persona.EsFallido)
             return Result.Fallo(persona.Error);
 
-        var tarea = await repositorio.ObtenerDePersonaAsync(tareaId, persona.Valor.ActorRealUsuarioId, cancellationToken);
+        var tarea = await repositorio.ObtenerActualDePersonaAsync(tareaId, persona.Valor.ActorRealUsuarioId, cancellationToken);
         if (tarea is null)
             return Result.Fallo(ResolucionPersonaTareaAsistente.NoEncontrada());
 
