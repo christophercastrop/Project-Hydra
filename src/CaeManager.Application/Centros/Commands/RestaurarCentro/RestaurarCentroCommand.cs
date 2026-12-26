@@ -47,7 +47,7 @@ public class RestaurarCentroCommandHandler(
             var propia = await CentroPropio.TitularAsync(empresasContext, centro, ct);
             if (propia is { EstaEliminada: true })
                 return Result.Fallo(CentroPropio.EmpresaDadaDeBaja);
-            if (propia is null && await CentroPropio.HayEmpresaDeBajaAsync(empresasContext, centro, ct))
+            if (await CentroPropio.HayEmpresaDeBajaAsync(empresasContext, centro, ct))
                 return Result.Fallo(Error.Crear("Centro.EmpresaDadaDeBaja", Textos.GetString("EmpresaDadaDeBaja")!));
             if (await CentroPropio.NombreOcupadoAsync(centroRepositorio, centro, centro.Nombre, ct))
                 return Result.Fallo(propia is null

@@ -759,8 +759,8 @@ public partial class TiposDocumento : CaeManager.Web.Components.PaginaIntegrable
         _seSolicitaA = tipo.SeSolicitaA ?? string.Empty;
         _observaciones = tipo.Observaciones ?? string.Empty;
         // Incluye los centros que el selector no enseña (fuera del alcance de
-        // quien edita): se reenvían tal cual, porque el comando borra por
-        // ausencia y lo que no se pudo desmarcar no puede leerse como quitado.
+        // quien edita): van igual en las dos selecciones, así que el comando,
+        // que aplica solo los cambios entre ambas, no los lee como quitados.
         _centroIdsSeleccionados = tipo.CentroIds.ToHashSet();
         _centroIdsOriginales = tipo.CentroIds.ToHashSet();
         _centroIdsExcluidosOriginales = tipo.CentroIdsExcluidos.ToHashSet();

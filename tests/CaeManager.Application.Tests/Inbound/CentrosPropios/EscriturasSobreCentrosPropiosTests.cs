@@ -394,6 +394,17 @@ public class EscriturasSobreCentrosPropiosTests
     }
 
     [Fact]
+    public async Task Restaurar_un_Centro_propio_exige_tambien_activa_la_otra_Empresa_del_Centro()
+    {
+        var centro = Sembrar(_propia, "Nave norte", eliminado: true, _cliente);
+        _cliente.MarcarComoEliminado(Guid.NewGuid());
+
+        (await RestaurarAsync(centro)).Error.Codigo.Should().Be("Centro.EmpresaDadaDeBaja");
+
+        centro.EstaEliminado.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Sin_conflicto_el_Centro_de_un_Cliente_empresarial_se_restaura_con_el_candado_tomado()
     {
         var centro = Sembrar(_cliente, "Planta 1", eliminado: true);
