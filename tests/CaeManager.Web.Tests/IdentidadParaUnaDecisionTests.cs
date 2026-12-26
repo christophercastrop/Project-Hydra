@@ -308,8 +308,13 @@ public sealed class IdentidadParaUnaDecisionTests : IAsyncLifetime
         var correo = $"{Guid.NewGuid():N}@decision.local";
         var cuenta = new ApplicationUser
         {
-            Id = Guid.NewGuid(), UserName = correo, NormalizedUserName = correo.ToUpperInvariant(), Email = correo,
-            NormalizedEmail = correo.ToUpperInvariant(), SecurityStamp = Guid.NewGuid().ToString(), TenantId = tenant,
+            Id = Guid.NewGuid(),
+            UserName = correo,
+            NormalizedUserName = correo.ToUpperInvariant(),
+            Email = correo,
+            NormalizedEmail = correo.ToUpperInvariant(),
+            SecurityStamp = Guid.NewGuid().ToString(),
+            TenantId = tenant,
         };
         preparar?.Invoke(cuenta);
         await ConAsync(async db =>
