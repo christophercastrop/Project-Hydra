@@ -144,23 +144,122 @@ public sealed partial class InboundAsignacionesContratoTecTests
         nombres[1].Should().StartWith("Descargar formulario individual").And.EndWith("Formación, Primera");
     }
 
+    /// <summary>Se distinguen con el documento enmascarado, el mismo que ya enseña la tabla de la ficha.</summary>
+    [Fact]
+    public void Dos_personas_que_se_llaman_igual_se_distinguen_al_elegir_y_al_descargar()
+    {
+        var requisito = Guid.NewGuid();
+        var colectivo = new OpcionFormularioCentroTec(Guid.NewGuid(), requisito, "es", true);
+        var tarea = Tarea("Ficha", TareaDocumentalTec.Subir, colectivo, new(Guid.NewGuid(), requisito, "es", false));
+        PlanSujetoTecDto Persona(Guid id, Guid asignacion) =>
+            new(SujetoRequerimientoTec.Trabajador, id, "Ana Gil", false, [tarea with { RequerimientoId = Guid.NewGuid() }]) { AsignacionId = asignacion };
+        var detalle = Detalle(asignaciones:
+        [
+            new(AsignacionConfirmadaId, "Ana Gil", null, "****678Z", EsNie: false, Confirmada: true),
+            new(AsignacionPendienteId, "Ana Gil", null, "****772D", EsNie: true, Confirmada: true)
+        ]);
+        var mediador = new MediadorFijo { Plan = PlanDelContrato(Persona(LuciaId, AsignacionConfirmadaId), Persona(MarcosId, AsignacionPendienteId)) };
+        var cut = Pintar(new AsignacionesDoble(detalle), mediador);
+
+        cut.FindAll(".plan h3").Select(t => t.TextContent).Should().OnlyHaveUniqueItems();
+        cut.FindAll(".plan li button").Select(b => b.GetAttribute("aria-label")).Should().HaveCount(2).And.OnlyHaveUniqueItems();
+        var casillas = cut.FindAll(".plan fieldset input");
+        casillas.Select(c => c.GetAttribute("aria-label")).Should().HaveCount(2).And.OnlyHaveUniqueItems();
+        casillas.Single(c => c.GetAttribute("aria-label")!.Contains("NIE ****772D")).Change(true);
+        cut.Find(".plan fieldset button").Click();
+        mediador.Recibidos.OfType<GenerarFormularioCentroTecCommand>().Single().Solicitud.Trabajadores.Should().Equal(MarcosId);
+    }
+
+    [Fact]
+    public void Al_cambiar_la_seleccion_se_quita_el_aviso_de_la_descarga_anterior()
+    {
+        var opcion = new OpcionFormularioCentroTec(Guid.NewGuid(), Guid.NewGuid(), "es", true);
+        var tarea = Tarea("Registro", TareaDocumentalTec.Subir, opcion);
+        PlanSujetoTecDto Persona(Guid id, string nombre) =>
+            new(SujetoRequerimientoTec.Trabajador, id, nombre, false, [tarea with { RequerimientoId = Guid.NewGuid() }]);
+        var cut = Pintar(new AsignacionesDoble(Detalle()), new MediadorFijo { Plan = PlanDelContrato(Persona(LuciaId, "Primera"), Persona(MarcosId, "Segunda")) });
+        cut.FindAll(".plan fieldset input")[0].Change(true);
+        cut.Find(".plan fieldset button").Click();
+        cut.Find(".plan fieldset .aviso").TextContent.Should().Contain("No se ha podido descargar");
+
+        cut.FindAll(".plan fieldset input")[1].Change(true);
+
+        cut.FindAll(".plan fieldset .aviso").Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Un navegador que no llega a cargar el módulo no retiene ni los botones ni la memoria: a la vuelta del plazo se puede
+    /// repetir. La llamada pendiente solo acaba por cancelación.
+    /// </summary>
+    [Fact]
+    public async Task Si_el_navegador_no_carga_el_modulo_a_tiempo_se_suelta_la_reserva_y_se_puede_repetir()
+    {
+        var reloj = new RelojConPlazos();
+        Services.AddSingleton<TimeProvider>(reloj);
+        var js = new JsQueNoCargaElModulo(JSInterop.JSRuntime);
+        Services.AddSingleton<IJSRuntime>(js);
+        var opcion = new OpcionFormularioCentroTec(Guid.NewGuid(), Guid.NewGuid(), "es", false);
+        var tarea = Tarea("Ficha", TareaDocumentalTec.Subir, opcion);
+        var presupuesto = Presupuesto();
+        using var descarga = CrearDescarga(opcion, tarea, new PdfFormularioCentroTec(CrearPdf(), [LuciaId], [], []), presupuesto);
+        var cut = Pintar(new AsignacionesDoble(Detalle()), new MediadorFijo
+        {
+            Descarga = descarga,
+            Plan = PlanDelContrato(new PlanSujetoTecDto(SujetoRequerimientoTec.Trabajador, LuciaId, "Persona", false, [tarea]))
+        });
+        var pendiente = cut.Find(".plan button").ClickAsync(new());
+        await js.Pedido.Task;
+        presupuesto.Reservado.Should().BePositive();
+
+        await cut.InvokeAsync(() => reloj.Avanzar(TimeSpan.FromMinutes(1)));
+        await pendiente.WaitAsync(TimeSpan.FromSeconds(10));
+
+        presupuesto.Reservado.Should().Be(0);
+        cut.Find(".plan button").HasAttribute("disabled").Should().BeFalse();
+        cut.Find(".plan .aviso").TextContent.Should().Contain("No se ha podido descargar");
+    }
+
+    private sealed class JsQueNoCargaElModulo(IJSRuntime resto) : IJSRuntime
+    {
+        public TaskCompletionSource Pedido { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => InvokeAsync<TValue>(identifier, CancellationToken.None, args);
+
+        public async ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
+        {
+            if (identifier != "import" || args is not ["./js/descarga-pdf-unido.js"])
+                return await resto.InvokeAsync<TValue>(identifier, cancellationToken, args);
+            Pedido.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException("La espera solo acaba por cancelación.");
+        }
+    }
+
     [Fact]
     public void La_empresa_puede_volver_a_intentar_la_descarga_si_la_generacion_falla()
     {
         var opcion = new OpcionFormularioCentroTec(Guid.NewGuid(), Guid.NewGuid(), "es", false);
+        var tarea = Tarea("Declaración", TareaDocumentalTec.Subir, opcion);
         var mediador = new MediadorFijo
         {
-            Plan = PlanDelContrato(new PlanSujetoTecDto(SujetoRequerimientoTec.Empresa, Guid.NewGuid(), "Empresa de prueba", false,
-                [Tarea("Declaración", TareaDocumentalTec.Subir, opcion)]))
+            Plan = PlanDelContrato(new PlanSujetoTecDto(SujetoRequerimientoTec.Empresa, Guid.NewGuid(), "Empresa de prueba", false, [tarea]))
         };
-        var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
+        var preparado = new PdfPreparado();
+        var modulo = ConModuloDePdf();
+        modulo.Lectura.SetResult(preparado);
         var cut = Pintar(new AsignacionesDoble(Detalle()), mediador);
         cut.Find(".plan button").Click();
 
-        mediador.Recibidos.OfType<GenerarFormularioCentroTecCommand>().Should().ContainSingle();
         cut.Find(".plan [role=status]").TextContent.Should().Contain("No se ha podido descargar");
-        cut.Find(".plan button").HasAttribute("disabled").Should().BeFalse();
-        modulo.Invocations.Should().BeEmpty();
+        modulo.Argumentos.Should().BeEmpty();
+
+        using var descarga = CrearDescarga(opcion, tarea, new PdfFormularioCentroTec(CrearPdf(), [], [], []), Presupuesto());
+        mediador.Descarga = descarga;
+        cut.Find(".plan button").Click();
+
+        cut.WaitForAssertion(() => preparado.Nombre.Should().NotBeNull());
+        mediador.Recibidos.OfType<GenerarFormularioCentroTecCommand>().Should().HaveCount(2);
+        cut.FindAll(".plan [role=status]").Should().BeEmpty();
     }
 
     [Fact]

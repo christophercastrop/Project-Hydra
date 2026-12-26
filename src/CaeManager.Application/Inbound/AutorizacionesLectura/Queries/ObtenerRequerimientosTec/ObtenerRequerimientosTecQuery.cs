@@ -7,6 +7,7 @@ using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Inbound.FormulariosCentro;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.Trabajadores;
@@ -134,6 +135,11 @@ public sealed record RequerimientoTecDto(
     public VeredictoRequerimientoTecDto? RechazoIndependiente { get; init; }
     public bool RequiereRenovacion { get; init; }
     public RevisionNivelTecDto? SubsanacionPago { get; init; }
+    /// <summary>
+    /// Solo con <see cref="ObtenerRequerimientosTecQuery.ContratoDelPlanId"/>: se le puede generar un formulario del Centro
+    /// (<see cref="TrabajadoresDeFormularioCentro"/>).
+    /// </summary>
+    internal bool AdmiteFormulario { get; init; }
 
     internal bool DebeRenovar => RequiereRenovacion || Veredicto?.Estado == EstadoVeredictoTec.Aceptada
         && EstadoDocumento is EstadoVigenciaTec.Vencido or EstadoVigenciaTec.SinConfirmar
@@ -395,6 +401,10 @@ public class ObtenerRequerimientosTecQueryHandler(
             .Take(2)
             .ToListAsync(cancellationToken);
         var empresaPropia = propias.Count == 1 ? propias[0] : null;
+        var conFormulario = request.ContratoDelPlanId is null || empresaPropia is null
+            ? []
+            : await trabajadoresContext.Trabajadores.Where(t => trabajadorIds.Contains(t.Id))
+                .ConFormularioDelCentro(empresaPropia.Id, hoy).Select(t => t.Id).ToHashSetAsync(cancellationToken);
 
         var empresaIds = trabajadoresPorId.Values.Where(t => t.EmpresaId is not null).Select(t => t.EmpresaId!.Value).Distinct().ToList();
         var nombresEmpresa = await empresasContext.Empresas
@@ -774,6 +784,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                     AsignacionConfirmada = request.ContratoDelPlanId.HasValue && confirmados.ContainsKey((contrato, trabajadorId)),
                     AsignacionId = request.ContratoDelPlanId.HasValue && confirmados.TryGetValue((contrato, trabajadorId), out var asignacionId)
                         ? asignacionId : null,
+                    AdmiteFormulario = conFormulario.Contains(trabajadorId),
                 });
             }
             // VehiculoOMaquina u otro valor: no hay sujeto asignado (D8), no sale.

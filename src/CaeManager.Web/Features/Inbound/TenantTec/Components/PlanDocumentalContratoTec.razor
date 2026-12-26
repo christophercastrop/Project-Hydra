@@ -2,6 +2,7 @@
 @using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec
 @using CaeManager.Application.Inbound.FormulariosCentro
 @using CaeManager.Application.Plantillas.Commands.IniciarLoteGeneracionDocumentos
+@using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector
 @using CaeManager.Web.Features.Inbound.TenantTec.Recursos
 @using Microsoft.Extensions.Localization
 @using Microsoft.Extensions.Logging
@@ -10,6 +11,7 @@
 @inject IStringLocalizer<TextosInboundTenantTec> Textos
 @inject ILogger<PlanDocumentalContratoTec> Registro
 @inject IJSRuntime JS
+@inject TimeProvider Reloj
 
 <section @ref="_seccion" class="plan" aria-label="@Textos["PlanTitulo"]">
     <h2>@Textos["PlanTitulo"]</h2>
@@ -36,10 +38,10 @@
                 {
                     var marcado = grupo.Elegidos.Contains(persona.SujetoId);
                     <label @key="persona.SujetoId">
-                        <input type="checkbox" checked="@marcado" disabled="@(!marcado && grupo.TopeAlcanzado)"
-                               aria-label="@Textos["AcSeleccionar", persona.Nombre]"
-                               @onchange="e => Seleccionar(grupo, persona.SujetoId, e.Value is true)" />
-                        @persona.Nombre
+                        @* Con bind, un cambio que Seleccionar rechaza también se deshace en el navegador. *@
+                        <input type="checkbox" @bind:get="marcado" @bind:set="valor => Seleccionar(grupo, persona.SujetoId, valor)" disabled="@(!marcado && grupo.TopeAlcanzado)"
+                               aria-label="@Textos["AcSeleccionar", Etiqueta(persona)]" />
+                        @Etiqueta(persona)
                     </label>
                 }
                 @if (grupo.TopeAlcanzado)
@@ -62,7 +64,7 @@
         @foreach (var sujeto in _plan.Sujetos)
         {
             <article @key="clavesDeSujeto.De((sujeto.Sujeto, sujeto.SujetoId))">
-                <h3>@Textos[sujeto.Sujeto == SujetoRequerimientoTec.Trabajador ? "EntidadTrabajador" : "EntidadEmpresa"] · @sujeto.Nombre</h3>
+                <h3>@Textos[sujeto.Sujeto == SujetoRequerimientoTec.Trabajador ? "EntidadTrabajador" : "EntidadEmpresa"] · @Etiqueta(sujeto)</h3>
                 @if (sujeto.FaltaConfirmarAsignacion)
                 {
                     <p>@Textos["PlanAsignacionPendiente"]</p>
@@ -82,7 +84,7 @@
                                 @foreach (var opcion in tarea.Formularios.Where(o => !o.Colectivo))
                                 {
                                     var texto = Textos[sujeto.Sujeto == SujetoRequerimientoTec.Trabajador ? "PlanDescargarIndividual" : "PlanDescargar", Idioma(opcion)].Value;
-                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@($"{texto}: {tarea.TipoDocumento}, {sujeto.Nombre}")"
+                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@($"{texto}: {tarea.TipoDocumento}, {Etiqueta(sujeto)}")"
                                            Deshabilitado="_descargando" Cargando="@(_descargando && _tareaAviso == tarea && _opcionAviso == opcion)"
                                            OnClick="() => DescargarIndividualAsync(sujeto, tarea, opcion)">
                                         @texto
@@ -104,12 +106,24 @@
 @code {
     [Parameter, EditorRequired] public Guid ContratoAccesoId { get; set; }
     [Parameter, EditorRequired] public Guid CentroId { get; set; }
+    /// <summary>
+    /// El documento ya enmascarado de cada asignación, como lo enseña la tabla de la ficha: distingue a dos personas que se
+    /// llaman igual.
+    /// </summary>
+    [Parameter] public IReadOnlyDictionary<Guid, string> Documentos { get; set; } = new Dictionary<Guid, string>();
+
+    /// <summary>
+    /// Lo que se espera a que el navegador cargue el módulo o entregue el PDF, como en Unir PDF: pasar un token propio anula el
+    /// plazo por defecto de Blazor, y sin él la reserva de memoria y los botones quedarían retenidos.
+    /// </summary>
+    private static readonly TimeSpan PlazoNavegador = TimeSpan.FromMinutes(1);
 
     private readonly CancellationTokenSource _salida = new();
     private ElementReference _seccion;
     private const int MaximoTrabajadores = IniciarLoteGeneracionDocumentosCommandValidator.MaximoTrabajadoresPorLote;
     private GrupoColectivo[] _colectivos = [];
     private PlanDocumentalTecDto? _plan;
+    private Dictionary<Guid, string> _etiquetas = [];
     private bool _cargando = true;
     private bool _descargando;
     private OpcionFormularioCentroTec? _opcionAviso;
@@ -126,6 +140,11 @@
                 && (plan.Contrato is null || plan.Contrato.CentroId == CentroId))
             {
                 _colectivos = AgruparColectivos(plan);
+                _etiquetas = EtiquetasSelectorTrabajador.Construir(plan.Sujetos
+                        .Where(s => s.Sujeto == SujetoRequerimientoTec.Trabajador)
+                        .Select(s => new TrabajadorSelectorDto(s.SujetoId, s.Nombre,
+                            s.AsignacionId is { } asignacion ? Documentos.GetValueOrDefault(asignacion) : null, null)))
+                    .ToDictionary(e => e.Id, e => e.Texto);
                 _plan = plan;
             }
         }
@@ -155,6 +174,9 @@
         _ => "PlanNoDisponible"
     }];
 
+    private string Etiqueta(PlanSujetoTecDto sujeto) =>
+        sujeto.Sujeto == SujetoRequerimientoTec.Trabajador ? _etiquetas[sujeto.SujetoId] : sujeto.Nombre;
+
     private static string Idioma(OpcionFormularioCentroTec opcion) => CultureInfo.GetCultureInfo(opcion.Idioma).NativeName;
 
     private sealed class GrupoColectivo(string tipoDocumento, OpcionFormularioCentroTec opcion, PlanSujetoTecDto[] personas)
@@ -180,10 +202,9 @@
     {
         if (_descargando || _salida.IsCancellationRequested)
             return;
-        if (!marcado)
-            grupo.Elegidos.Remove(id);
-        else if (!grupo.TopeAlcanzado)
-            grupo.Elegidos.Add(id);
+        var cambia = marcado ? !grupo.TopeAlcanzado && grupo.Elegidos.Add(id) : grupo.Elegidos.Remove(id);
+        if (cambia && _opcionAviso == grupo.Opcion)
+            _aviso = null; // hablaba de la selección anterior
     }
 
     private Task DescargarColectivoAsync(GrupoColectivo grupo)
@@ -221,13 +242,18 @@
 
             var copia = descarga.Copias[0];
             var nombre = $"formulario-{descarga.Idioma}-{descarga.Generaciones[0]:N}.pdf";
-            await using var modulo = await JS.InvokeAsync<IJSObjectReference>("import", ct, "./js/descarga-pdf-unido.js");
+            await using var modulo = await ConPlazoAsync(
+                plazo => JS.InvokeAsync<IJSObjectReference>("import", plazo, "./js/descarga-pdf-unido.js"), ct);
             ct.ThrowIfCancellationRequested();
             using var referencia = new DotNetStreamReference(new MemoryStream(copia.Pdf, writable: false));
             // Conservamos la reserva hasta que el navegador termina de leer el flujo.
             await using var preparado = await modulo.InvokeAsync<IJSObjectReference>("prepararPdf", referencia);
             ct.ThrowIfCancellationRequested();
-            await preparado.InvokeVoidAsync("descargarPdf", ct, nombre, _seccion);
+            await ConPlazoAsync(async plazo =>
+            {
+                await preparado.InvokeVoidAsync("descargarPdf", plazo, nombre, _seccion);
+                return true;
+            }, ct);
             ct.ThrowIfCancellationRequested();
             if (copia.ObligatoriosVacios.Count > 0)
                 _aviso = Textos["PlanCamposVacios"];
@@ -246,6 +272,13 @@
         {
             _descargando = false;
         }
+    }
+
+    private async Task<T> ConPlazoAsync<T>(Func<CancellationToken, ValueTask<T>> llamada, CancellationToken salida)
+    {
+        using var vencimiento = new CancellationTokenSource(PlazoNavegador, Reloj);
+        using var plazo = CancellationTokenSource.CreateLinkedTokenSource(salida, vencimiento.Token);
+        return await llamada(plazo.Token);
     }
 
     public void Dispose()

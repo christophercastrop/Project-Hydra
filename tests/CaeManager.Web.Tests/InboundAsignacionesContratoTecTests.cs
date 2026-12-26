@@ -47,6 +47,7 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         Services.AddLogging();
+        Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton<ILogger<DetalleContratoAccesoTec>>(_registro);
         Services.AddSingleton(new ToastService());
         Services.AddScoped<CaeManager.Web.Components.Workspace.ContextWorkspaceService>();
@@ -1994,7 +1995,7 @@ public sealed partial class InboundAsignacionesContratoTecTests : BunitContext
         public AsignacionesContratoTecDto? Detalle { get; set; } = detalle;
         public QuienLeeDto? QuienLee { get; set; } = quienLee;
         public PlanDocumentalTecDto? Plan { get; set; }
-        public DescargaFormularioCentroTec? Descarga { get; init; }
+        public DescargaFormularioCentroTec? Descarga { get; set; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
