@@ -424,7 +424,8 @@ public class DeshacerVeredictoInboundCommandHandler(
 /// fechas, comprueba la huella y guarda la evidencia, a nombre de quien dio el veredicto, y la transición en el mismo
 /// guardado. Si sus efectos ya no pueden aplicarse nunca (el original o su archivo cambiaron, o el par ya tiene evidencia),
 /// el veredicto se descarta, con la cartera comprobada, y libera su par; el motivo queda en el registro. Lo que puede ser
-/// pasajero («no encontrado» por la cartera o la autorización de hoy) lo deja en ventana para la siguiente lectura.
+/// pasajero («no encontrado» por la cartera o la autorización de hoy, o un archivo que no se pudo leer o copiar) lo deja en
+/// ventana para la siguiente lectura y sigue con los demás.
 /// Deshacer sigue siendo solo de quien dio el veredicto y dentro de su ventana (<see cref="DeshacerVeredictoInboundCommand"/>).
 /// Bajo impersonación no materializa nada. El aviso diferido a la Empresa contratista es de B-31.
 /// </summary>
@@ -502,10 +503,23 @@ public class MaterializarVeredictosInboundCommandHandler(
             var rechazo = veredicto.Tipo == TipoVeredictoInbound.Rechazado && veredicto.CausaRechazo is { } causa
                 ? new RechazoInicialEvidenciaInbound(causa, veredicto.MotivoRechazo ?? string.Empty)
                 : null;
-            var resultado = await registrar.Handle(new RegistrarEvidenciaInboundCommand(
-                veredicto.ContratoAccesoId, veredicto.DocumentoOrigenId, veredicto.TipoDocumentoId, Conclusion: null,
-                new FechasDocumentoVistas(veredicto.FechaEmisionVista, veredicto.FechaVencimientoVista), rechazo, veredicto.Id),
-                cancellationToken);
+            Result<Guid> resultado;
+            try
+            {
+                resultado = await registrar.Handle(new RegistrarEvidenciaInboundCommand(
+                    veredicto.ContratoAccesoId, veredicto.DocumentoOrigenId, veredicto.TipoDocumentoId, Conclusion: null,
+                    new FechasDocumentoVistas(veredicto.FechaEmisionVista, veredicto.FechaVencimientoVista), rechazo, veredicto.Id),
+                    cancellationToken);
+            }
+            catch (Exception error) when (EsDelArchivo(error))
+            {
+                // Es de este original, no de los demás. Sigue en ventana y no se descarta: puede ser pasajero (una clave que se
+                // recupera) y descartar no tiene vuelta atrás.
+                descarteCambios.DescartarCambiosPendientes();
+                logger.LogError("No se pudo leer o copiar el archivo del veredicto Inbound {VeredictoId}: sigue en ventana. {Diagnostico}",
+                    veredicto.Id, DiagnosticoExcepcion.Describir(error));
+                continue;
+            }
             if (resultado.EsExitoso)
             {
                 materializados++;
@@ -520,6 +534,11 @@ public class MaterializarVeredictosInboundCommandHandler(
 
         return Result.Exito(materializados);
     }
+
+    // Lo que lanza el almacén por un archivo concreto. Lo demás (la base, la cancelación, el presupuesto de memoria agotado)
+    // no es de un veredicto y se propaga.
+    private static bool EsDelArchivo(Exception error) =>
+        error is InvalidDataException or CryptographicException or IOException or UnauthorizedAccessException;
 
     // El original o su par cambiaron de forma que este veredicto ya no puede aplicarse nunca. D-12 se comprueba con quien
     // materializa: si subió él la versión, el veredicto de otro Gestor CAE no se descarta, queda para quien lo dio o para
