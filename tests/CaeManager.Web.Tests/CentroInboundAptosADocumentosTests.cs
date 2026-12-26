@@ -3,6 +3,7 @@ using CaeManager.Web.Features.Inbound.CentroInbound;
 using CaeManager.Web.Features.Inbound.CentroInbound.Pages;
 using CaeManager.Web.Features.Inbound.Validacion;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
 
@@ -31,6 +32,18 @@ public partial class CentroInboundPantallasTests
         enlaces.Should().ContainSingle().Which.GetAttribute("href").Should()
             .Be($"/inbound/validacion?centro={CentroId}&trabajador={bloqueado.TrabajadorId}");
         enlaces[0].GetAttribute("href").Should().NotContainAny("Bes", "4512");
+        enlaces[0].GetAttribute("aria-label").Should().Be("Ver documentos por validar de Iván Bescós Lacasa");
+    }
+
+    [Fact]
+    public async Task Con_la_validacion_desactivada_no_hay_enlace_a_los_documentos()
+    {
+        Preparar(aptos: [NoApto()], contratos: Contrato());
+        ((IServiceCollection)Services).Configure<OpcionesValidacionInbound>(o => o.Habilitado = false);
+
+        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+
+        cut.Find("[data-pieza=aptos-hoy]").TextContent.Should().Contain("Iván Bescós Lacasa").And.NotContain("Ver documentos por validar");
     }
 
     [Fact]

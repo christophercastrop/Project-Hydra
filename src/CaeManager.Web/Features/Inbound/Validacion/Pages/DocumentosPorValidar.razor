@@ -123,7 +123,7 @@
                                     <td colspan="8">
                                         <div class="dpv-grupo-cabecera">
                                             <span><strong>@TituloGrupo(grupo.Titulo, grupo.Documentos[0])</strong> <span class="dpv-mut">@TextoDocumentos(_cola!.Grupos[grupo.Titulo].Length)</span></span>
-                                            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => EmpezarAsync(_cola!.Grupos[grupo.Titulo])"
+                                            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => EmpezarAsync(_cola?.Grupos.GetValueOrDefault(grupo.Titulo) ?? [])"
                                                    aria-label="@TextosValidacion["EmpezarGrupoAria", TituloGrupo(grupo.Titulo, grupo.Documentos[0])]">@TextosValidacion["EmpezarGrupo"]</Boton>
                                         </div>
                                     </td>

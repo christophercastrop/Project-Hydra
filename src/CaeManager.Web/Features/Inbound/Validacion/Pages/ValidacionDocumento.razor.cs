@@ -873,7 +873,7 @@ public partial class ValidacionDocumento : IDisposable
 
     // Ctrl+Intro desde el texto: pasa por las mismas comprobaciones que los demás atajos. Una tecla mantenida no repite el envío.
     private Task TeclaEnExplicacionAsync(KeyboardEventArgs tecla) =>
-        tecla is { Key: "Enter", Repeat: false, AltKey: false } && (tecla.CtrlKey || tecla.MetaKey)
+        tecla is { Key: "Enter", Repeat: false, AltKey: false, IsComposing: false } && (tecla.CtrlKey || tecla.MetaKey)
             ? ManejarAtajoAsync(AtajoEnviarRechazo)
             : Task.CompletedTask;
 

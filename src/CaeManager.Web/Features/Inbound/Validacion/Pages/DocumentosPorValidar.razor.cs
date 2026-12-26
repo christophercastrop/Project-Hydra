@@ -25,8 +25,6 @@ public partial class DocumentosPorValidar : IDisposable
 
     private PersonaEnCentro? _persona;
     private (string? Centro, string? Trabajador) _direccionLeida;
-    // «Actualizar la lista» vuelve a averiguar también la persona: sus contratos y lo que la bloquea pueden haber cambiado.
-    private bool _releerPersona;
 
     [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
 
@@ -119,12 +117,7 @@ public partial class DocumentosPorValidar : IDisposable
         _agrupar = Enum.TryParse<AgrupacionCola>(clave, out var agrupacion) ? agrupacion : AgrupacionCola.SinAgrupar);
 
     // Vuelve a leer la cola con la página, los filtros y la agrupación vigentes, sin reabrir la pantalla.
-    private Task ActualizarAsync()
-    {
-        if (_cargando) return Task.CompletedTask;
-        _releerPersona = true;
-        return CargarAsync();
-    }
+    private Task ActualizarAsync() => _cargando ? Task.CompletedTask : CargarAsync();
 
     // Se traduce el rótulo una vez formado el grupo para conservar su clave y su orden.
     private string TituloGrupo(string titulo, DocumentoPorValidar primero) => _agrupar switch
@@ -258,9 +251,21 @@ public partial class DocumentosPorValidar : IDisposable
         _error = false;
         try
         {
-            // La persona y su cola se publican a la vez: hasta entonces sigue a la vista la pareja anterior, si es de esta dirección.
-            var persona = FiltraPorPersona ? _persona : null;
-            if (FiltraPorPersona && (persona is null || _releerPersona))
+            var respuesta = await Servicio.ObtenerColaAsync(new(_numeroPagina, _tamanoPagina, FiltrosCon(null), _agrupar), lectura.Token);
+            // Cancelada: otra lectura, un cambio de filtro o el desecho ya mandan sobre la pantalla.
+            if (lectura.IsCancellationRequested) return;
+            if (retiradas != _retiradas)
+            {
+                // Se suelta aquí y no solo en el turno encolado: entre medias no puede pintarse «ni cargando, ni cola, ni error».
+                SoltarLoLeido();
+                return;
+            }
+
+            // La persona se averigua con cada lectura y después de la cola, que antes de listar aplica los veredictos vencidos y puede
+            // cambiar qué le impide entrar. Se publican a la vez: hasta entonces sigue a la vista la pareja anterior.
+            PersonaEnCentro? persona = null;
+            var cola = respuesta.Valor;
+            if (FiltraPorPersona && cola is not null)
             {
                 persona = await PersonasEnCentro.ResolverAsync(_direccionLeida.Centro, _direccionLeida.Trabajador, lectura.Token);
                 if (lectura.IsCancellationRequested) return;
@@ -275,24 +280,14 @@ public partial class DocumentosPorValidar : IDisposable
                     _error = true;
                     return;
                 }
-            }
-
-            var respuesta = await Servicio.ObtenerColaAsync(new(_numeroPagina, _tamanoPagina, FiltrosCon(persona), _agrupar), lectura.Token);
-            // Cancelada: otra lectura, un cambio de filtro o el desecho ya mandan sobre la pantalla.
-            if (lectura.IsCancellationRequested) return;
-            if (retiradas != _retiradas)
-            {
-                // Se suelta aquí y no solo en el turno encolado: entre medias no puede pintarse «ni cargando, ni cola, ni error».
-                SoltarLoLeido();
-                return;
+                cola = LogicaValidacionInbound.Paginar(cola, new(_numeroPagina, _tamanoPagina, FiltrosCon(persona), _agrupar), cola.Ahora);
             }
 
             _noDisponible = !respuesta.Disponible;
             // Una cola rechazada por el servidor (Mensaje) no es una cola vacía: se dice como error, no como «no te queda nada».
-            _error = respuesta.Disponible && respuesta.Valor is null;
-            _cola = respuesta.Valor;
-            _persona = _cola is null ? null : persona;
-            _releerPersona = false;
+            _error = respuesta.Disponible && cola is null;
+            _cola = cola;
+            _persona = persona;
             _hayBase = _cola is { Requerimientos.Count: > 0 };
             _numeroPagina = _cola?.Numero ?? 1;
             PodarMarcas();
@@ -414,7 +409,8 @@ public partial class DocumentosPorValidar : IDisposable
 
     private Task AbrirAsync(Guid id)
     {
-        ColaEnCurso.Fijar(_cola!.Ids);
+        if (_cola is not { } cola || !cola.Ids.Contains(id)) return Task.CompletedTask;
+        ColaEnCurso.Fijar(cola.Ids);
         Navegacion.NavigateTo($"/inbound/validacion/{id}");
         return Task.CompletedTask;
     }
