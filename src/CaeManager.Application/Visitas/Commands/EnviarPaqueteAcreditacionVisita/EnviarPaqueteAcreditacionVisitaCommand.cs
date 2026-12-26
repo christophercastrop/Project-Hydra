@@ -63,7 +63,8 @@ public class EnviarPaqueteAcreditacionVisitaCommandHandler(
     {
         // La Visita es una coordenada que llega del cliente, no autoridad: sin alcance de
         // gestión sobre su Centro no hay ni envío ni marca, y se responde como inexistente.
-        var visita = await repositorio.ObtenerPorIdAsync(request.VisitaId, cancellationToken);
+        // Se lee de la base y no de la copia que ya tenga el circuito: el correo no se puede retirar.
+        var visita = await repositorio.ObtenerPorIdActualizadoAsync(request.VisitaId, cancellationToken);
         if (visita is null || !await AutorizacionCancelacionVisita.PuedeGestionarAsync(alcanceDatos, visita, cancellationToken))
             return Result.Fallo<Guid>(AutorizacionCancelacionVisita.NoEncontrada);
 
