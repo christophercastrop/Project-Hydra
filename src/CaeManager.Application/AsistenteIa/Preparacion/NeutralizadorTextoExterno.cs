@@ -33,6 +33,14 @@ public static partial class NeutralizadorTextoExterno
     /// <summary>Lo que queda en el sitio de un nombre de campo retirado.</summary>
     public const string Sustituto = "(nombre de campo retirado)";
 
+    /// <summary>Lo que queda en el sitio de una marca de delimitación retirada.</summary>
+    public const string SustitutoMarca = "[marca retirada]";
+
+    public static string RetirarMarcas(string texto) => RegexMarca().Replace(texto, SustitutoMarca);
+
+    [GeneratedRegex(@"<{2,}\s*/?\s*(?:INICIO|FIN)[\s_\-]*(?:DEL?[\s_\-]*)?(?:DOCUMENTO|CORREO|TEXTO|DATOS)\s*>{2,}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex RegexMarca();
+
     public static string Neutralizar(string? textoExterno, IEnumerable<string> nombresDeCampo)
     {
         ArgumentNullException.ThrowIfNull(nombresDeCampo);
@@ -55,7 +63,7 @@ public static partial class NeutralizadorTextoExterno
     }
 
     /// <summary>
-    /// Sustituye por U+FFFD cada mitad suelta de un par sustituto. Sin esto,
+    /// Sustituye por U+FFFD cada mitad suelta de un par sustituto y cada U+FFFE, que no es un carácter. Sin esto,
     /// <see cref="string.Normalize()"/> lanza: basta un emoji partido por un recorte
     /// («cuerpo[..8000]») o un PDF mal extraído para tumbar el proceso que lo lea.
     /// </summary>
@@ -69,7 +77,7 @@ public static partial class NeutralizadorTextoExterno
             var suelto = char.IsHighSurrogate(c)
                 ? i + 1 >= texto.Length || !char.IsLowSurrogate(texto[i + 1])
                 : char.IsLowSurrogate(c) && (i == 0 || !char.IsHighSurrogate(texto[i - 1]));
-            if (suelto)
+            if (suelto || c == '\uFFFE')
             {
                 reparado ??= new StringBuilder(texto, 0, i, texto.Length);
                 reparado.Append('�');

@@ -99,7 +99,7 @@ public sealed class AnthropicParadaRespuestaTests
         var manejador = new ManejadorFijo("""{"content":[],"stop_reason":"refusal"}""");
         var servicio = new AnthropicDeteccionRelevanciaCaeService(new HttpClient(manejador), Opciones, NullLogger<AnthropicDeteccionRelevanciaCaeService>.Instance);
 
-        var resultado = await servicio.DetectarAsync("Conversación de prueba");
+        var resultado = await servicio.DetectarAsync([new(string.Empty, "Conversación de prueba")]);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("DeteccionRelevanciaCae.RespuestaIncompleta");
@@ -111,7 +111,7 @@ public sealed class AnthropicParadaRespuestaTests
         var manejador = new ManejadorFijo(Respuesta("max_tokens", """{"esAccionableCae": true, "resumen": "Piden el alta del"""));
         var servicio = new AnthropicDeteccionRelevanciaCaeService(new HttpClient(manejador), Opciones, NullLogger<AnthropicDeteccionRelevanciaCaeService>.Instance);
 
-        var resultado = await servicio.DetectarAsync("Conversación de prueba");
+        var resultado = await servicio.DetectarAsync([new(string.Empty, "Conversación de prueba")]);
 
         resultado.Error.Codigo.Should().Be("DeteccionRelevanciaCae.RespuestaIncompleta");
     }
@@ -146,7 +146,7 @@ public sealed class AnthropicParadaRespuestaTests
         var manejador = new ManejadorFijo(Respuesta("end_turn", """{"esAccionableCae": false, "resumen": "Sin gestión", "confianza": 90}"""));
         var servicio = new AnthropicDeteccionRelevanciaCaeService(new HttpClient(manejador), Opciones, NullLogger<AnthropicDeteccionRelevanciaCaeService>.Instance);
 
-        await servicio.DetectarAsync("Conversación de prueba");
+        await servicio.DetectarAsync([new(string.Empty, "Conversación de prueba")]);
 
         using var solicitud = JsonDocument.Parse(manejador.CuerpoRecibido!);
         solicitud.RootElement.GetProperty("model").GetString().Should().Be("claude-sonnet-5");
@@ -399,7 +399,7 @@ public sealed class AnthropicParadaRespuestaTests
             case RutasAnthropic.RelevanciaCae:
                 {
                     var r = await new AnthropicDeteccionRelevanciaCaeService(http, opciones, NullLogger<AnthropicDeteccionRelevanciaCaeService>.Instance)
-                        .DetectarAsync("Conversación de prueba");
+                        .DetectarAsync([new(string.Empty, "Conversación de prueba")]);
                     return r.EsFallido ? r.Error : null;
                 }
             case RutasAnthropic.VisitaCorreo:

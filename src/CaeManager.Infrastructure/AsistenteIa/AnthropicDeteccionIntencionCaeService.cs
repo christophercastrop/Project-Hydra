@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using CaeManager.Application.AsistenteIa.Preparacion;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Domain.Comunicaciones;
@@ -29,7 +30,7 @@ public class AnthropicDeteccionIntencionCaeService(
         """;
 
     public async Task<Result<PropuestaIntencionCae>> DetectarAsync(
-        string cuerpoConversacion, CancellationToken cancellationToken = default)
+        string asuntoYCuerpo, CancellationToken cancellationToken = default)
     {
         var config = opciones.Value;
 
@@ -39,13 +40,20 @@ public class AnthropicDeteccionIntencionCaeService(
                 "DeteccionIntencionCae.NoConfigurado", "La detección automática de intención CAE no está disponible ahora mismo."));
         }
 
-        var correo = PromptCorreoEntrante.Preparar(cuerpoConversacion, []);
+        var correo = TextoDeClasificacionCorreo.ParaIntencion(asuntoYCuerpo);
+        if (correo is null)
+        {
+            logger.LogWarning("El correo no tiene texto que se pueda analizar: no se detecta su intención CAE.");
+            return Result.Fallo<PropuestaIntencionCae>(Error.Crear(
+                "DeteccionIntencionCae.SinTextoAnalizable", "No pudimos analizar el primer mensaje automáticamente."));
+        }
+
         var solicitud = new SolicitudAnthropic(
             config.Para(RutasAnthropic.RelevanciaCae).Modelo,
             config.MaxTokensRespuesta,
             ConfiguracionSalidaAnthropic.De(config.Para(RutasAnthropic.RelevanciaCae).Esfuerzo),
             SystemPrompt,
-            [new MensajeAnthropic("user", $"Transcripción de la conversación:\n\n{PromptCorreoEntrante.Delimitar(correo.Texto)}")]);
+            [new MensajeAnthropic("user", $"Transcripción de la conversación:\n\n{PromptCorreoEntrante.Delimitar(correo)}")]);
 
         using var peticion = new HttpRequestMessage(HttpMethod.Post, "https://api.anthropic.com/v1/messages")
         {

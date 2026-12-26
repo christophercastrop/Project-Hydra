@@ -12,7 +12,16 @@ namespace CaeManager.Application.Comunicaciones.Deteccion;
 /// </summary>
 public interface IDeteccionRelevanciaCaeService
 {
-    Task<Result<DeteccionRelevanciaCaeDto>> DetectarAsync(string cuerpoConversacion, CancellationToken cancellationToken = default);
+    /// <param name="mensajes">
+    /// Los mensajes del hilo en orden cronológico, sin recortar. Quien implementa los pasa a texto plano, los enmascara y
+    /// acota lo que sale: conserva el principio de cada mensaje y da prioridad a los más recientes. Sin texto que
+    /// analizar, o si el análisis agota su plazo, no envía nada y devuelve un fallo.
+    /// </param>
+    Task<Result<DeteccionRelevanciaCaeDto>> DetectarAsync(
+        IReadOnlyList<MensajeParaRelevanciaCae> mensajes, CancellationToken cancellationToken = default);
 }
+
+/// <summary>Un mensaje del hilo: la línea que dice quién escribió y cuándo, y su cuerpo tal como llegó.</summary>
+public record MensajeParaRelevanciaCae(string Encabezado, string CuerpoHtml);
 
 public record DeteccionRelevanciaCaeDto(bool EsAccionableCae, string? Resumen, int Confianza);
