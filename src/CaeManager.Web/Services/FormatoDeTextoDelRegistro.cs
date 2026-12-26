@@ -11,7 +11,8 @@ namespace CaeManager.Web.Services;
 /// <summary>
 /// El formato de las dos salidas de texto del registro, la consola y el fichero. Cada evento es una línea que empieza en la
 /// primera columna; si lleva excepción, su traza va debajo, con sangría. Los saltos, los caracteres de control y las
-/// marcas de formato se escriben con su código (<c>\n</c>, <c>\u001B</c>): un evento, una línea.
+/// marcas de formato se escriben con su código (<c>\n</c>, <c>\u001B</c>): un evento, una línea. Una barra que ya venía en
+/// el texto se deja como está, para que una ruta de Windows se lea.
 /// <para>Seq no pasa por aquí: recibe las propiedades de cada evento, no texto.</para>
 /// </summary>
 public sealed class FormatoDeTextoDelRegistro(string plantillaDeLinea) : ITextFormatter
@@ -23,7 +24,7 @@ public sealed class FormatoDeTextoDelRegistro(string plantillaDeLinea) : ITextFo
     private const string Sangria = "    ";
 
     // Control, separadores de línea y de párrafo, y marcas de formato (las que cambian el sentido de lectura, el espacio de
-    // ancho cero...).
+    // ancho cero...). Solo las del plano básico; las demás no parten líneas ni cambian el sentido.
     private static readonly SearchValues<char> NoSeVen = SearchValues.Create(
         [.. Enumerable.Range(0, char.MaxValue + 1).Select(c => (char)c).Where(c => char.GetUnicodeCategory(c)
             is UnicodeCategory.Control or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator
@@ -45,8 +46,10 @@ public sealed class FormatoDeTextoDelRegistro(string plantillaDeLinea) : ITextFo
         EscribirVisible(linea.ToString(), output);
         output.WriteLine();
 
-        if (logEvent.Exception?.ToString() is not { } traza)
+        if (logEvent.Exception is null)
             return;
+
+        var traza = TrazaDe(logEvent.Exception);
 
         // Solo separan líneas los saltos con los que se escribe una traza; los demás se ven con su código.
         foreach (var tramo in traza.AsSpan().Split('\n'))
@@ -55,6 +58,19 @@ public sealed class FormatoDeTextoDelRegistro(string plantillaDeLinea) : ITextFo
             output.Write(Sangria);
             EscribirVisible(lineaDeTraza is [.. var sinRetorno, '\r'] ? sinRetorno : lineaDeTraza, output);
             output.WriteLine();
+        }
+    }
+
+    private static string TrazaDe(Exception excepcion)
+    {
+        try
+        {
+            return excepcion.ToString() ?? excepcion.GetType().ToString();
+        }
+        catch (Exception alLeerla)
+        {
+            // Un ToString propio que falla no deja el evento sin su tipo ni sin salir por la consola.
+            return $"{excepcion.GetType()} (ToString: {alLeerla.GetType()})";
         }
     }
 

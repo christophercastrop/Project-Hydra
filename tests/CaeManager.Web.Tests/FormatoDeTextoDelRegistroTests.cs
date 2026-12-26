@@ -55,7 +55,7 @@ public sealed class FormatoDeTextoDelRegistroTests : IDisposable
     [Fact]
     public void La_traza_de_una_excepcion_va_entera_y_con_sangria_debajo_de_su_linea()
     {
-        var excepcion = Lanzada("fallo\nen dos líneas\u001B\rfin", new InvalidOperationException("causa"));
+        var excepcion = Lanzada("fallo\nen dos líneas\u001B\r\u0085\u2028fin", new InvalidOperationException("causa"));
 
         var (fichero, consola, _) = Escribir(registro => registro.Error(excepcion, "No se pudo leer"));
 
@@ -64,12 +64,42 @@ public sealed class FormatoDeTextoDelRegistroTests : IDisposable
             var lineas = LineasDe(texto);
             lineas[0].Should().EndWith("ERR] No se pudo leer");
             lineas.Skip(1).Should().OnlyContain(l => l.StartsWith("    ", StringComparison.Ordinal));
-            lineas.Should().Contain("    en dos líneas" + @"\u001B\rfin");
+            lineas.Should().Contain("    en dos líneas" + @"\u001B\r\u0085\u2028fin");
             // Quitada la sangría, es la traza de .NET, con su tipo, su causa y sus llamadas.
             string.Join('\n', lineas.Skip(1).Select(l => l[4..]))
-                .Should().Be(excepcion.ToString().Replace("\r\n", "\n").Replace("\u001B\r", @"\u001B\r"))
+                .Should().Be(excepcion.ToString().Replace("\r\n", "\n").Replace("\u001B\r\u0085\u2028", @"\u001B\r\u0085\u2028"))
                 .And.Contain("System.InvalidOperationException: causa").And.Contain($"   at {typeof(FormatoDeTextoDelRegistroTests)}.");
         }
+    }
+
+    [Theory]
+    [InlineData(true, " (ToString: System.NotSupportedException)")]
+    [InlineData(false, "")]
+    public void Una_excepcion_cuya_traza_no_se_puede_leer_deja_su_tipo_en_las_dos_salidas(bool falla, string motivo)
+    {
+        var (fichero, consola, _) = Escribir(registro => registro.Error(new SinTraza(falla), "No se pudo leer"));
+
+        foreach (var texto in new[] { fichero, consola })
+            LineasDe(texto).Should().HaveCount(2).And.HaveElementAt(1, $"    {typeof(SinTraza)}{motivo}");
+    }
+
+    [Fact]
+    public void Los_datos_de_un_objeto_o_de_un_diccionario_tampoco_parten_la_linea()
+    {
+        var (fichero, consola, _) = Escribir(registro => registro.Information(
+            "{@Objeto} {Diccionario}", new { Uno = "a\n\u2028b" }, new Dictionary<string, string> { ["c\n\u0085d"] = "e\u202Ef" }));
+
+        foreach (var texto in new[] { fichero, consola })
+        {
+            LineasDe(texto).Should().ContainSingle();
+            texto.TrimEnd().Should().NotContainAny("\n", "\u2028", "\u0085", "\u202E")
+                .And.Contain(@"\u2028b").And.Contain(@"\u0085d").And.Contain(@"\u202Ef");
+        }
+    }
+
+    private sealed class SinTraza(bool falla) : Exception
+    {
+        public override string ToString() => falla ? throw new NotSupportedException() : null!;
     }
 
     private static Exception Lanzada(string mensaje, Exception causa)
