@@ -8,12 +8,16 @@
 @using CaeManager.Application.Empresas.Queries.ObtenerEmpresaPorId
 @using CaeManager.Application.Trabajadores.Commands.ResolverDeteccionAusente
 @using CaeManager.Application.Trabajadores.Commands.ResolverDeteccionNuevo
+@using CaeManager.Application.Trabajadores.Queries.ObtenerAnalisisFallidosPorEmpresa
 @using CaeManager.Application.Trabajadores.Queries.ObtenerDeteccionesPorEmpresa
 @using CaeManager.Domain.Trabajadores
+@using CaeManager.Web.Features.Empresas.Recursos
 @using MediatR
+@using Microsoft.Extensions.Localization
 @using Microsoft.AspNetCore.Authorization
 @inject IMediator Mediator
 @inject ToastService ToastService
+@inject IStringLocalizer<TextosDeteccionTrabajadores> Textos
 
 <LimiteDeErrores Pagina="this">
 <PageTitle>Detección de personal — @(_empresa?.RazonSocial ?? "Empresa") — @Marca.Nombre</PageTitle>
@@ -64,6 +68,33 @@
         TextoBotonConfirmar="Descartar"
         EnProgreso="_descartando"
         OnConfirmar="ConfirmarDescarteAsync" />
+
+    @if (_listaPintada && _analisisFallidos.Count > 0)
+    {
+        <section class="deteccion-panel" aria-labelledby="deteccion-fallidos-titulo">
+            <h2 id="deteccion-fallidos-titulo" class="deteccion-panel-titulo">@Textos["FallidosTitulo"]</h2>
+            @foreach (var fallido in _analisisFallidos)
+            {
+                <div @key="fallido.DocumentoId" class="deteccion-fallido" data-listado="@fallido.DocumentoId">
+                    <div>
+                        <strong>@fallido.TipoDocumento</strong>
+                        <span class="texto-descriptivo">@Textos[fallido.SePuedeRepetir ? "FallidoSePuedeRepetir" : "FallidoArchivoIlegible", FormatearFecha(fallido.PedidoEnUtc)]</span>
+                    </div>
+                    @if (fallido.SePuedeRepetir)
+                    {
+                        <SoloConEscritura>
+                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno"
+                                   Deshabilitado="@(_procesandoId is not null)"
+                                   Cargando="@(_procesandoId == fallido.DocumentoId)"
+                                   OnClick="() => VolverAAnalizarAsync(fallido)">
+                                @Textos["VolverAAnalizar"]
+                            </Boton>
+                        </SoloConEscritura>
+                    }
+                </div>
+            }
+        </section>
+    }
 
     @if (_listaPintada && _detecciones.Count > 0)
     {

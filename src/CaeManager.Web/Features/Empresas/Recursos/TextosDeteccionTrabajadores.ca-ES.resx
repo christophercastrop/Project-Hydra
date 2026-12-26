@@ -1,0 +1,39 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="FallidosTitulo" xml:space="preserve">
+    <value>Llistats que no s&apos;han pogut analitzar</value>
+    <comment>Título del bloque de listados cuyo análisis falló.</comment>
+  </data>
+  <data name="FallidoSePuedeRepetir" xml:space="preserve">
+    <value>Anàlisi demanada el {0}. Es pot tornar a demanar, o comparar a mà el llistat amb els treballadors d&apos;alta.</value>
+    <comment>{0}: fecha y hora de la petición.</comment>
+  </data>
+  <data name="FallidoArchivoIlegible" xml:space="preserve">
+    <value>Anàlisi demanada el {0}. El fitxer no es pot llegir i repetir-la donaria el mateix resultat: renova el document amb un altre fitxer.</value>
+    <comment>{0}: fecha y hora de la petición.</comment>
+  </data>
+  <data name="VolverAAnalizar" xml:space="preserve">
+    <value>Torna a analitzar</value>
+    <comment>Botón de un listado cuyo análisis falló.</comment>
+  </data>
+  <data name="AnalisisPedido" xml:space="preserve">
+    <value>Hem tornat a demanar l&apos;anàlisi. T&apos;avisarem quan acabi.</value>
+    <comment>Aviso tras pulsar «Volver a analizar».</comment>
+  </data>
+  <data name="AnalisisNoPedido" xml:space="preserve">
+    <value>No hem pogut tornar a demanar l&apos;anàlisi. Torna-ho a provar.</value>
+    <comment>Aviso de error inesperado al volver a pedirlo.</comment>
+  </data>
+</root>

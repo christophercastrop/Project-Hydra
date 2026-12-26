@@ -172,6 +172,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "Documentos.RenovarDocumentoCommandHandler",
         "Documentos.ResolverRevisionIaDocumentoCommandHandler",
         "Documentos.RestaurarAnotacionAcreditacionCommandHandler",
+        "Documentos.VolverAAnalizarListadoCommandHandler",
         "Documentos.CambiarEstadoAcreditacionEnCentroCommandHandler",
         "Documentos.DeshacerCambioEstadoAcreditacionCommandHandler",
         "Documentos.RestaurarDocumentoCommandHandler",

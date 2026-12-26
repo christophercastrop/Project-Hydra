@@ -28,6 +28,9 @@ namespace CaeManager.Application.DocumentosIa;
 /// </summary>
 public sealed class SeguimientoReintentosAnalisisIa(IAlertaOperativa alertaOperativa) : IDisposable
 {
+    private static readonly string[] FallosDefinitivos =
+        [nameof(FileNotFoundException), nameof(NotSupportedException), nameof(DocumentoSinTextoException)];
+
     private Guid? _trabajoIdEnCurso;
     private IDisposable? _ambitoCaptura;
 
@@ -68,6 +71,10 @@ public sealed class SeguimientoReintentosAnalisisIa(IAlertaOperativa alertaOpera
         if (trabajo.Estado == EstadoTrabajoAnalisisDocumento.Fallido)
             alertaOperativa.CapturarExcepcionSinMensaje(excepcion, "DocumentosIa.AnalisisFallido");
     }
+
+    /// <summary>¿Falló por algo que repetir no arregla? Volver a pedirlo sería pagar otra lectura para el mismo resultado.</summary>
+    public static bool FalloDefinitivamente(TrabajoAnalisisDocumento trabajo) =>
+        trabajo.Estado == EstadoTrabajoAnalisisDocumento.Fallido && FallosDefinitivos.Contains(trabajo.UltimoError);
 
     public void Dispose() => _ambitoCaptura?.Dispose();
 }

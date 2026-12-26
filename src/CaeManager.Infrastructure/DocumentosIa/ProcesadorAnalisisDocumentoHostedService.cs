@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.ValidacionOficial;
 using CaeManager.Application.Documentos.Verificacion;
 using CaeManager.Application.DocumentosIa;
@@ -522,10 +523,10 @@ public class ProcesadorAnalisisDocumentoHostedService(
     /// un fallo transitorio que el propio sondeo va a reintentar en
     /// segundos, no algo que el usuario tenga que atender ya.
     /// </summary>
-    private static Task AvisarSiCorrespondeAsync(
+    private static async Task AvisarSiCorrespondeAsync(
         IServiceProvider servicios, TrabajoAnalisisDocumento trabajo, CancellationToken cancellationToken)
     {
-        if (trabajo.UsuarioSolicitanteId is not { } usuarioId) return Task.CompletedTask;
+        if (trabajo.UsuarioSolicitanteId is not { } usuarioId) return;
 
         var aviso = trabajo.Estado switch
         {
@@ -534,12 +535,16 @@ public class ProcesadorAnalisisDocumentoHostedService(
             _ => default((string Titulo, string Mensaje, string UrlAccion, string TextoAccion)?),
         };
 
-        if (aviso is not { } valores) return Task.CompletedTask;
+        if (aviso is not { } valores) return;
+
+        // Donde se puede volver a pedir. Si el Documento ya no está, queda el enlace general.
+        if (trabajo is { Estado: EstadoTrabajoAnalisisDocumento.Fallido, Tipo: TipoAnalisisDocumento.DeteccionTrabajadores }
+            && await servicios.GetRequiredService<IDocumentosQueryContext>().Documentos
+                .Where(d => d.Id == trabajo.DocumentoId).Select(d => d.EmpresaId).FirstOrDefaultAsync(cancellationToken) is { } empresaId)
+            valores = valores with { UrlAccion = $"/empresas/{empresaId}/deteccion-trabajadores", TextoAccion = "Ver detección" };
 
         servicios.GetRequiredService<INotificacionUsuarioRepository>()
             .Agregar(new NotificacionUsuario(usuarioId, valores.Titulo, valores.Mensaje, valores.UrlAccion, valores.TextoAccion));
-
-        return Task.CompletedTask;
     }
 
     // Con tres tipos, los ternarios originales ya no escalaban.
