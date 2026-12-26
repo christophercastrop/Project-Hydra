@@ -761,6 +761,21 @@
   <data name="PlantillasPaginaCampoOpcion" xml:space="preserve">
     <value>Página {0} de {1}</value>
   </data>
+  <data name="PlantillasMedidasCampoGrupo" xml:space="preserve">
+    <value>Posición y tamaño, en puntos</value>
+  </data>
+  <data name="PlantillasMedidaCampoIzquierda" xml:space="preserve">
+    <value>Desde la izquierda</value>
+  </data>
+  <data name="PlantillasMedidaCampoArriba" xml:space="preserve">
+    <value>Desde arriba</value>
+  </data>
+  <data name="PlantillasMedidaCampoAncho" xml:space="preserve">
+    <value>Ancho</value>
+  </data>
+  <data name="PlantillasMedidaCampoAlto" xml:space="preserve">
+    <value>Alto</value>
+  </data>
   <data name="PlantillasCentroSinPropietarioAyuda" xml:space="preserve">
     <value>Elige antes a quién pertenece el documento para ver sus centros.</value>
   </data>

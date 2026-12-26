@@ -761,6 +761,21 @@
   <data name="PlantillasPaginaCampoOpcion" xml:space="preserve">
     <value>Pàgina {0} de {1}</value>
   </data>
+  <data name="PlantillasMedidasCampoGrupo" xml:space="preserve">
+    <value>Posició i mida, en punts</value>
+  </data>
+  <data name="PlantillasMedidaCampoIzquierda" xml:space="preserve">
+    <value>Des de l’esquerra</value>
+  </data>
+  <data name="PlantillasMedidaCampoArriba" xml:space="preserve">
+    <value>Des de dalt</value>
+  </data>
+  <data name="PlantillasMedidaCampoAncho" xml:space="preserve">
+    <value>Amplada</value>
+  </data>
+  <data name="PlantillasMedidaCampoAlto" xml:space="preserve">
+    <value>Alçada</value>
+  </data>
   <data name="PlantillasCentroSinPropietarioAyuda" xml:space="preserve">
     <value>Tria abans a qui pertany el document per veure els seus centres.</value>
   </data>
