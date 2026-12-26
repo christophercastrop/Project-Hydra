@@ -171,6 +171,20 @@ public partial class EvaluadorAptitudInboundTests
         fila.Estado.Should().Be(conValidoAnterior ? EstadoAptitudInbound.Apto : EstadoAptitudInbound.NoApto);
     }
 
+    /// <summary>La base y el dominio lo impiden: la lectura no depende solo de ellos.</summary>
+    [Fact]
+    public async Task Un_certificado_sin_conclusion_no_se_da_por_apto_aunque_constara_aceptado()
+    {
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        typeof(EvidenciaInbound).GetProperty(nameof(EvidenciaInbound.ConclusionAptitud))!.SetValue(_evidencias[^1], null);
+
+        var fila = (await Evaluar(pilar)).Trabajadores.Should().ContainSingle().Subject.Dto;
+
+        fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+    }
+
     [Fact]
     public async Task Con_filtro_un_requisito_de_Empresa_acreditado_sigue_contando_igual_que_en_la_lista_completa()
     {

@@ -748,8 +748,9 @@ internal static class ValoradorRequisitoInbound
     private static ResultadoRequisito Valorar(NivelRequisitoExigido exigido, IEvidenciaValorable evidencia, DateOnly hoy)
     {
         // Una conclusión «No apto» transcrita no acredita nada, aunque la evidencia esté Aceptada y en plazo: solo se sabe
-        // que no acredita, no por qué.
-        if (EsNoApto(evidencia))
+        // que no acredita, no por qué. Un certificado sin conclusión tampoco: solo la lleva vacía uno devuelto, que está Rechazada
+        // y no llega aquí; si llegara, falla cerrado.
+        if (EsNoApto(evidencia) || evidencia is { SoloConclusionAptitud: true, ConclusionAptitud: null })
             return new ResultadoRequisito(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.NoAcreditado, null);
 
         // Con varias vigencias (un N1 con un «Modificar» que solo puede endurecerlo, B-15b), la que peor deja la evidencia; a
@@ -804,13 +805,12 @@ internal static class ValoradorRequisitoInbound
     private static bool VigenteSinTolerancia(DateOnly? vencimiento, DateOnly hoy) =>
         vencimiento is not { } dia || hoy.DayNumber <= dia.DayNumber;
 
-    // Sin conclusión no se da por apto: solo la lleva vacía un certificado devuelto, que está rechazado y no acredita nada.
     internal static readonly Expression<Func<EvidenciaInbound, bool>> NoAptoEnConsulta =
-        e => e.SoloConclusionAptitud && (e.ConclusionAptitud == null || e.ConclusionAptitud == ConclusionAptitud.NoApto);
+        e => e.SoloConclusionAptitud && e.ConclusionAptitud == ConclusionAptitud.NoApto;
 
     /// <summary>La misma pregunta que <see cref="NoAptoEnConsulta"/>, sobre una evidencia ya leída.</summary>
     public static bool EsNoApto(IEvidenciaValorable evidencia) =>
-        evidencia.SoloConclusionAptitud && evidencia.ConclusionAptitud is null or ConclusionAptitud.NoApto;
+        evidencia.SoloConclusionAptitud && evidencia.ConclusionAptitud == ConclusionAptitud.NoApto;
 
     internal readonly record struct Certificado(
         Guid ContratoId, Guid OriginalId, Guid TipoId, Guid? TrabajadorId, DateOnly Emision, DateOnly? Vencimiento);
