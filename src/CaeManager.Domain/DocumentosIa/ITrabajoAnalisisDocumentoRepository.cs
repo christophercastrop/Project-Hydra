@@ -64,4 +64,11 @@ public interface ITrabajoAnalisisDocumentoRepository
     /// de traer los trabajos completos solo para contarlos.
     /// </summary>
     Task<int> ContarActivosAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Los trabajos de ese tipo de los Documentos indicados, el más reciente primero. Se leen siempre de la base: el contexto
+    /// de un circuito puede tener rastreado el estado de antes de que el procesador, que usa otro, los terminara.
+    /// </summary>
+    Task<IReadOnlyList<TrabajoAnalisisDocumento>> ObtenerPorDocumentosAsync(
+        IReadOnlyCollection<Guid> documentoIds, TipoAnalisisDocumento tipo, CancellationToken cancellationToken = default);
 }

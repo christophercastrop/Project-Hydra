@@ -28,6 +28,9 @@ namespace CaeManager.Application.DocumentosIa;
 /// </summary>
 public sealed class SeguimientoReintentosAnalisisIa(IAlertaOperativa alertaOperativa) : IDisposable
 {
+    private static readonly string[] FallosDefinitivos =
+        [nameof(FileNotFoundException), nameof(NotSupportedException), nameof(DocumentoSinTextoException)];
+
     private Guid? _trabajoIdEnCurso;
     private IDisposable? _ambitoCaptura;
 
@@ -68,6 +71,13 @@ public sealed class SeguimientoReintentosAnalisisIa(IAlertaOperativa alertaOpera
         if (trabajo.Estado == EstadoTrabajoAnalisisDocumento.Fallido)
             alertaOperativa.CapturarExcepcionSinMensaje(excepcion, "DocumentosIa.AnalisisFallido");
     }
+
+    /// <summary>
+    /// ¿Se dio por fallido sin reintentarlo, porque repetirlo da lo mismo? Un análisis que agotó sus intentos no cuenta: no se
+    /// sabe si volverá a fallar.
+    /// </summary>
+    public static bool FalloDefinitivamente(TrabajoAnalisisDocumento trabajo) =>
+        trabajo.Estado == EstadoTrabajoAnalisisDocumento.Fallido && FallosDefinitivos.Contains(trabajo.UltimoError);
 
     public void Dispose() => _ambitoCaptura?.Dispose();
 }

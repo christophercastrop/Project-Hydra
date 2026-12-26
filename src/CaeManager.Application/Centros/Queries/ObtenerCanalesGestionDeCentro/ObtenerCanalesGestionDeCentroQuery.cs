@@ -49,6 +49,10 @@ namespace CaeManager.Application.Centros.Queries.ObtenerCanalesGestionDeCentro;
 [AreaDelEncargo("Centros")]
 public record ObtenerCanalesGestionDeCentroQuery(Guid CentroId) : IRequest<IReadOnlyList<CanalGestionResumenDto>>;
 
+/// <param name="AcreditacionesQueVolverianAPendiente">
+/// Cuántas acreditaciones de Documentos no sustituidos volverían a Pendiente de subir si el Centro cambiara de Plataforma
+/// CAE en este acceso. Solo se cuenta para quien gestiona el Centro.
+/// </param>
 /// <param name="UrlAccesoOculta">
 /// Hay una dirección guardada que no se devuelve porque puede llevar credenciales. Solo lo sabe quien gestiona el Centro; para el
 /// resto es <c>false</c>, igual que si no hubiera dirección.
@@ -66,10 +70,12 @@ public record CanalGestionResumenDto(
     string? Notas,
     bool TieneCredenciales,
     Guid Version,
-    bool UrlAccesoOculta = false);
+    bool UrlAccesoOculta = false,
+    int AcreditacionesQueVolverianAPendiente = 0);
 
 public class ObtenerCanalesGestionDeCentroQueryHandler(
-    ICentrosQueryContext dbContext, IProveedoresPlataformaCaeQueryContext proveedoresContext, IAlcanceDatosService alcanceDatos)
+    ICentrosQueryContext dbContext, IProveedoresPlataformaCaeQueryContext proveedoresContext, IAlcanceDatosService alcanceDatos,
+    IAcreditacionesDelCanal acreditaciones)
     : IRequestHandler<ObtenerCanalesGestionDeCentroQuery, IReadOnlyList<CanalGestionResumenDto>>
 {
     public async Task<IReadOnlyList<CanalGestionResumenDto>> Handle(
@@ -111,12 +117,16 @@ public class ObtenerCanalesGestionDeCentroQueryHandler(
             .Select(p => new { p.Id, p.Nombre })
             .ToDictionaryAsync(p => p.Id, p => p.Nombre, cancellationToken);
 
+        var queVolverian = await acreditaciones.ContarQueVolverianAPendienteAsync(
+            gestiona ? canales.Select(c => c.Id).ToList() : [], cancellationToken);
+
         return canales
             .Select(c => new CanalGestionResumenDto(
                 c.Id, c.Tipo, c.EtiquetaProposito, c.EsPrincipal, c.ProveedorPlataformaCaeId,
                 c.ProveedorPlataformaCaeId.HasValue ? nombresPorProveedor.GetValueOrDefault(c.ProveedorPlataformaCaeId.Value) : null,
                 gestiona ? CredencialesEnUrl.Visible(c.UrlAcceso) : null, c.EmailsDestinatarios, c.NombreContacto, gestiona ? c.Notas : null,
-                c.TieneCredenciales, c.Version, gestiona && CredencialesEnUrl.Contiene(c.UrlAcceso)))
+                c.TieneCredenciales, c.Version, gestiona && CredencialesEnUrl.Contiene(c.UrlAcceso),
+                queVolverian.GetValueOrDefault(c.Id)))
             .ToList();
     }
 }

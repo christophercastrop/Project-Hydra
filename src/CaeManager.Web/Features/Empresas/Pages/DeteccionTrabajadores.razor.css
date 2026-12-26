@@ -86,6 +86,14 @@
     color: var(--color-text-muted);
 }
 
+.deteccion-fallido {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+}
+
 .deteccion-panel-titulo {
     margin: 0;
     font: var(--font-h4);

@@ -91,6 +91,15 @@ public class RegistroAuditoria : EntidadConTenant
     /// </summary>
     public const string AccionRenovado = "Renovado";
 
+    /// <summary>
+    /// La Plataforma CAE de un acceso ha cambiado: va en el acceso y en cada acreditación que vuelve a Pendiente de
+    /// subir, con el estado anterior.
+    /// </summary>
+    public const string AccionPlataformaCambiada = "PlataformaCambiada";
+
+    /// <summary>La Plataforma CAE de un acceso estaba mal puesta y se ha corregido: lo anotado se conserva.</summary>
+    public const string AccionPlataformaCorregida = "PlataformaCorregida";
+
     /// <inheritdoc cref="AccionRenovado"/>
     public const string AccionSuspendido = "Suspendido";
 

@@ -227,7 +227,7 @@ public class EjecutarImportacionCombinadaAmbitoCargaMasivaTests
         escenario.RelacionesExistentes.Add(RelacionEmpresarial.Crear(proveedora.Id, dentro.Id, DateTime.UtcNow));
         escenario.Relaciones.Permitir = true;
         var plan = EscenarioImportacionCombinada.Plan(empresas:
-            [new EmpresaCombinadaImportadaDto(Proveedora, [ClienteFuera], YaExiste: true, Fila: 2)]);
+            [new EmpresaCombinadaImportadaDto(Proveedora, [ClienteFuera], YaExiste: true, Fila: 2, ClientesConRelacion: [dentro.Id])]);
         var cartera = Cartera(clientes: clienteEnCartera ? [dentro.Id, fuera.Id] : [dentro.Id], empresas: [proveedora.Id]);
 
         var resultado = await escenario.EjecutarAsync(plan, reemplazar: true,

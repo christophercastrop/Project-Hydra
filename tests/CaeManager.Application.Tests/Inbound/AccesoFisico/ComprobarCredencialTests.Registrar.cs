@@ -98,8 +98,38 @@ public partial class ComprobarCredencialTests
         var entrada = await Entrar(Token());
 
         dto.Resultado.Should().Be(ResultadoComprobacionCredencial.Autorizado);
+        dto.OtroContratoSinCompletar.Should().Be(segundo == "vigente", "solo cuentan los contratos de hoy con su asignación confirmada");
         entrada.EsExitoso.Should().BeTrue();
         _registros.Filas.Should().ContainSingle().Which.ContratoAccesoId.Should().Be(_contrato.Id);
+    }
+
+    [Theory]
+    [InlineData(true, false, ResultadoComprobacionCredencial.Autorizado)]
+    [InlineData(false, true, ResultadoComprobacionCredencial.Autorizado)]
+    [InlineData(true, true, ResultadoComprobacionCredencial.Autorizado)]
+    [InlineData(false, false, ResultadoComprobacionCredencial.NoAutorizado)]
+    public async Task La_porteria_y_el_Gestor_CAE_con_cartera_acotada_obtienen_el_mismo_resultado_con_varios_contratos(
+        bool primeroEnRegla, bool segundoEnRegla, ResultadoComprobacionCredencial esperado)
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        if (primeroEnRegla)
+            Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var otro = ContratoAcceso.Crear(_cliente, _centro, _contrato.EmpresaContratistaId, new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        _contratos.SembrarAsignacion(otro, _tenantContratista, _trabajador);
+        if (segundoEnRegla)
+        {
+            Dar(_formacion, new DateOnly(2026, 6, 1), contrato: otro);
+            Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, contrato: otro);
+        }
+
+        var porteria = await ComprobarOk(Token());
+        var gestor = await ComprobarOk(Token(), ConPuerta(CapacidadInbound.ControlarAcceso, CapacidadInbound.ValidarInbound),
+            usuario: Guid.NewGuid(), alcance: GestorConCartera());
+
+        gestor.ProyeccionCompleta.Should().BeTrue();
+        (porteria.Resultado, gestor.Resultado).Should().Be((esperado, esperado));
     }
 
     [Fact]
@@ -161,6 +191,57 @@ public partial class ComprobarCredencialTests
             porteria.RequisitosPendientes.Should().Equal(new RequisitoPendienteDto(null, null, null, null, ConsulteACoordinacion: true));
         (await Entrar(Token())).EsExitoso.Should().Be(entra);
         _registros.Filas.Should().HaveCount(entra ? 1 : 0);
+    }
+
+    [Theory]
+    [InlineData("sin nada", true)]
+    [InlineData("a medias", true)]
+    [InlineData("en regla", false)]
+    [InlineData("sin asignar", false)]
+    public async Task Dice_que_hay_otro_contrato_sin_completar_sin_decir_que_falta(string caso, bool esperado)
+    {
+        EnRegla();
+        var otro = ContratoAcceso.Crear(_cliente, _centro, _contrato.EmpresaContratistaId, new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        if (caso != "sin asignar")
+            _contratos.SembrarAsignacion(otro, _tenantContratista, _trabajador);
+        if (caso is "a medias" or "en regla")
+            Dar(_formacion, new DateOnly(2026, 6, 1), contrato: otro);
+        if (caso == "en regla")
+            Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, contrato: otro);
+
+        var (_, completa, porteria) = await Proyecciones();
+
+        foreach (var dto in new[] { porteria, completa })
+        {
+            dto.Resultado.Should().Be(ResultadoComprobacionCredencial.Autorizado);
+            dto.OtroContratoSinCompletar.Should().Be(esperado);
+            dto.RequisitosPendientes.Should().BeEmpty();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Quien_no_puede_entrar_no_recibe_el_aviso_de_otro_contrato(bool conNoAptoVigente)
+    {
+        if (conNoAptoVigente)
+            EnRegla();
+        else
+            Dar(_formacion, new DateOnly(2026, 6, 1));
+        var otro = ContratoAcceso.Crear(_cliente, _centro, _contrato.EmpresaContratistaId, new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        _contratos.SembrarAsignacion(otro, _tenantContratista, _trabajador);
+
+        if (conNoAptoVigente)
+            Dar(_aptitud, new DateOnly(2026, 11, 16), ConclusionAptitud.NoApto, contrato: otro);
+
+        var (_, completa, porteria) = await Proyecciones();
+
+        foreach (var dto in new[] { porteria, completa })
+            (dto.Resultado, dto.OtroContratoSinCompletar).Should().Be((ResultadoComprobacionCredencial.NoAutorizado, false));
     }
 
     [Theory]
@@ -837,7 +918,7 @@ public partial class ComprobarCredencialTests
         var actual = new UsuarioActual(usuario ?? _portero);
         var reloj = new RelojQueAnota(horaDelServidor ?? Ahora, _registros.Traza);
         using var relojDelFlujo = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(horaDelFlujo ?? horaDelServidor ?? Ahora));
-        var plantillas = new PlantillasRequisitosQueryContextFalso(_plantillas);
+        var plantillas = _plantillasConsulta;
         var evidencias = new EvidenciasFalsas(_evidencias, _registros.Traza);
         return comando switch
         {

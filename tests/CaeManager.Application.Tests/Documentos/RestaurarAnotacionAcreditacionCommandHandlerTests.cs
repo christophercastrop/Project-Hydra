@@ -55,7 +55,7 @@ public class RestaurarAnotacionAcreditacionCommandHandlerTests
         var m = new Mundo();
         m.Acreditacion.MarcarSubida();
 
-        var r = await m.Aceptar().Handle(new MarcarAcreditacionAceptadaCommand(m.Acreditacion.Id, Nueva), CancellationToken.None);
+        var r = await m.Aceptar().Handle(new MarcarAcreditacionAceptadaCommand(m.Acreditacion.Id, Nueva, m.Acreditacion.Version), CancellationToken.None);
 
         r.EsExitoso.Should().BeTrue();
         r.Valor.EstadoPrevio.Should().Be(EstadoAcreditacion.Subida);
@@ -68,7 +68,7 @@ public class RestaurarAnotacionAcreditacionCommandHandlerTests
     {
         var m = new Mundo();
         m.Acreditacion.MarcarSubida();
-        var recibo = (await m.Aceptar().Handle(new MarcarAcreditacionAceptadaCommand(m.Acreditacion.Id, Nueva), CancellationToken.None)).Valor;
+        var recibo = (await m.Aceptar().Handle(new MarcarAcreditacionAceptadaCommand(m.Acreditacion.Id, Nueva, m.Acreditacion.Version), CancellationToken.None)).Valor;
 
         var r = await m.Restaurar().Handle(
             new RestaurarAnotacionAcreditacionCommand(recibo.AcreditacionId, recibo.EstadoPrevio, recibo.VigenciaPrevia, recibo.VersionResultante),
@@ -141,7 +141,7 @@ public class RestaurarAnotacionAcreditacionCommandHandlerTests
     {
         var m = new Mundo();
         HacerNoRequeridaHistorica(m.Acreditacion);
-        var recibo = (await m.Aceptar().Handle(new MarcarAcreditacionAceptadaCommand(m.Acreditacion.Id, Nueva), CancellationToken.None)).Valor;
+        var recibo = (await m.Aceptar().Handle(new MarcarAcreditacionAceptadaCommand(m.Acreditacion.Id, Nueva, m.Acreditacion.Version), CancellationToken.None)).Valor;
         recibo.VigenciaPrevia.Should().Be(Historica, "precondición: el recibo trae la fecha histórica");
 
         var r = await m.Restaurar().Handle(
@@ -166,7 +166,7 @@ public class RestaurarAnotacionAcreditacionCommandHandlerTests
     {
         var m = new Mundo();
         m.Acreditacion.MarcarSubida();
-        var recibo = (await m.Aceptar().Handle(new MarcarAcreditacionAceptadaCommand(m.Acreditacion.Id, Nueva), CancellationToken.None)).Valor;
+        var recibo = (await m.Aceptar().Handle(new MarcarAcreditacionAceptadaCommand(m.Acreditacion.Id, Nueva, m.Acreditacion.Version), CancellationToken.None)).Valor;
         var guardadosAntes = m.UnitOfWork.VecesGuardado;
 
         var r = await m.Restaurar().Handle(
@@ -247,7 +247,7 @@ public class RestaurarAnotacionAcreditacionCommandHandlerTests
     {
         var m = new Mundo();
         m.Acreditacion.Rechazar(CausaRechazoAcreditacion.Ilegible, "Firma ilegible", DateTime.UtcNow);
-        var recibo = (await m.Aceptar().Handle(new MarcarAcreditacionAceptadaCommand(m.Acreditacion.Id, Nueva), CancellationToken.None)).Valor;
+        var recibo = (await m.Aceptar().Handle(new MarcarAcreditacionAceptadaCommand(m.Acreditacion.Id, Nueva, m.Acreditacion.Version), CancellationToken.None)).Valor;
         recibo.EstadoPrevio.Should().Be(EstadoAcreditacion.Rechazada);
 
         var conVigencia = await m.Restaurar().Handle(

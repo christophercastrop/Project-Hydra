@@ -248,7 +248,7 @@ else
                                 DocumentoNombre="@_detalle.TipoDocumentoNombre" PropietarioNombre="@_detalle.PropietarioNombre"
                                 EsDeEmpresa="@(_detalle.Ambito == AmbitoAplicacion.Empresa)" PropietarioId="propietarioId"
                                 CentroNombre="@gestion.CentroNombre" EstadoTalveg="_acreditaciones.EstadoDocumental" FechaVencimiento="_detalle.FechaVencimiento"
-                                Acreditaciones="@([new AcreditacionResumenDto(gestion.Id, gestion.PlataformaNombre, gestion.Estado)])"
+                                Acreditaciones="@([new AcreditacionResumenDto(gestion.Id, gestion.PlataformaNombre, gestion.Estado, Version: gestion.Version)])"
                                 OnGuardado="AlCambiarAcreditacionAsync" />
 }
 @* «Subir versión corregida» abre el drawer del Documento, como en el listado. Se monta al pedirlo: no todos los hosts del panel
@@ -399,13 +399,13 @@ else
                 _abrirVersionPendiente = true;
                 break;
             case AccionAcreditacion.MarcarSubido:
-                if (_modalesAcreditacion is not null) await _modalesAcreditacion.MarcarSubidoAsync(acreditacion.Id);
+                if (_modalesAcreditacion is not null) await _modalesAcreditacion.MarcarSubidoAsync(acreditacion.Id, acreditacion.Version);
                 break;
             case AccionAcreditacion.MarcarValidado:
-                _modalesAcreditacion?.AbrirValidado(acreditacion.Id);
+                _modalesAcreditacion?.AbrirValidado(acreditacion.Id, acreditacion.Version);
                 break;
             case AccionAcreditacion.MarcarRechazado:
-                _modalesAcreditacion?.AbrirRechazo(acreditacion.Id, acreditacion.PlataformaNombre, _detalle.TipoDocumentoNombre, _detalle.PropietarioNombre);
+                _modalesAcreditacion?.AbrirRechazo(acreditacion.Id, acreditacion.Version, acreditacion.PlataformaNombre, _detalle.TipoDocumentoNombre, _detalle.PropietarioNombre);
                 break;
             case AccionAcreditacion.AnotarVigencia:
                 _anotarVigencia?.Abrir([acreditacion.Id], acreditacion.PlataformaNombre);

@@ -184,8 +184,21 @@ public class ConversacionRepositorioFalso : IConversacionRepository, IMensajesEx
     public void RetirarAvisos(IEnumerable<EntidadConTenant> avisos)
     {
         foreach (var aviso in avisos.Cast<EventoConversacion>())
-            ConArchivosSinGuardar.Remove(ConArchivosSinGuardar.First(m => m.Id == aviso.ReferenciaId));
+        {
+            var correos = aviso.Tipo == TipoEventoConversacion.AdjuntosSinGuardar ? ConArchivosSinGuardar : SinCompletar;
+            correos.Remove(correos.First(m => m.Id == aviso.ReferenciaId));
+        }
     }
+
+    public List<Mensaje> SinCompletar { get; } = [];
+
+    public void AvisarDeCorreoSinCompletar(Mensaje mensaje) => SinCompletar.Add(mensaje);
+
+    public Task<(Conversacion Conversacion, Mensaje Mensaje, IReadOnlyList<EntidadConTenant> Avisos)?> ObtenerConCorreoSinCompletarAsync(
+        string mensajeExternoId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<(Conversacion, Mensaje, IReadOnlyList<EntidadConTenant>)?>(SinCompletar.FirstOrDefault(m => m.MensajeExternoId == mensajeExternoId) is not { } mensaje ? null : (
+            Conversaciones.Single(c => c.Id == mensaje.ConversacionId), mensaje,
+            [new EventoConversacion(mensaje.ConversacionId, TipoEventoConversacion.CorreoSinCompletar, mensaje.Id, mensaje.FechaUtc)]));
 
     public Task<bool> ExisteMensajeExternoAsync(Guid conexionIntegracionId, string mensajeExternoId, CancellationToken cancellationToken = default) =>
         Task.FromResult(Conversaciones

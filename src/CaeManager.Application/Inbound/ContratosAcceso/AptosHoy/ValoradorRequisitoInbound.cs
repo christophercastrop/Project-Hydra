@@ -23,6 +23,15 @@ internal sealed record NivelRequisitoExigido(
     internal Guid? RequisitoId { get; init; }
     internal CoberturasRevalidacionInbound? Revalidaciones { get; init; }
 
+    /// <summary>El corte de <see cref="NivelExigido.AceptadaDesdeUtc"/>.</summary>
+    internal DateTime? AceptadaDesdeUtc { get; init; }
+
+    /// <summary>
+    /// Si se aceptó cuando el nivel no pedía todavía su documento específico (CA-16). Un «No apto» no se descarta: solo bloquea.
+    /// </summary>
+    internal bool AceptadaAntesDePedirla(IEvidenciaValorable evidencia) =>
+        AceptadaDesdeUtc is { } desde && evidencia.ValidadaEnUtc < desde && !ValoradorRequisitoInbound.EsNoApto(evidencia);
+
     internal RestriccionCobertura Restriccion(IEvidenciaValorable evidencia, Guid? participacionId) =>
         RequisitoId is { } id && Revalidaciones is not null
             ? Revalidaciones.Restriccion(id, evidencia, participacionId) : RestriccionCobertura.Ninguna;
@@ -162,7 +171,8 @@ internal sealed class ExigenciasDelCentro(
                         n.Requisito is null ? null : soloBloqueoPorRequisito?.GetValueOrDefault(n.Requisito.Id))
                     {
                         RequisitoId = n.Requisito?.Id,
-                        Revalidaciones = revalidaciones
+                        Revalidaciones = revalidaciones,
+                        AceptadaDesdeUtc = n.AceptadaDesdeUtc
                     })
                     .ToList();
                 return new RequisitoExigido(nombre, r.TipoDocumentoId, niveles,
@@ -832,6 +842,7 @@ internal static class ValoradorRequisitoInbound
                         // Solo la sustitución explícita releva una aceptación. Dos evidencias independientes
                         // siguen pudiendo cubrir niveles distintos. No se retira ningún bloqueo de salud.
                         SustitucionesInbound.RetirarAnteriores(delTipo);
+                        delTipo.RemoveAll(e => EvidenciasInboundProyeccion.EstaAceptada(e) && x.AceptadaAntesDePedirla(e));
                         var pendiente = false;
                         var rechazada = false;
                         if (x.Revalidaciones is not null)

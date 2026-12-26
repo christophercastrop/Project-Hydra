@@ -1,3 +1,4 @@
+using CaeManager.Application.Documentos.Commands.MarcarAcreditacionSubida;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Proyectos;
@@ -19,10 +20,11 @@ namespace CaeManager.Application.Documentos.Commands.CambiarEstadoAcreditacionEn
 /// </summary>
 /// <param name="CentroId">El Centro desde el que se anota: la acreditación tiene que ser de un canal suyo.</param>
 /// <param name="Fecha">El día que dice el Gestor CAE (por defecto, hoy en la pantalla).</param>
+/// <param name="VersionEsperada">La versión de la acreditación que tenía delante quien anota; si ha cambiado, no se escribe.</param>
 /// <param name="Motivo">Obligatorio con <see cref="EstadoAcreditacion.Rechazada"/>; en otro estado se ignora.</param>
 [AreaDelEncargo("Documentos")]
 public record CambiarEstadoAcreditacionEnCentroCommand(
-    Guid CentroId, Guid AcreditacionId, EstadoAcreditacion Estado, DateOnly Fecha, string? Motivo, string? Nota)
+    Guid CentroId, Guid AcreditacionId, EstadoAcreditacion Estado, DateOnly Fecha, string? Motivo, string? Nota, Guid VersionEsperada)
     : ICommand<CambioEstadoAnotadoDto>, ICambiaEstadoDeAcreditacion;
 
 /// <summary>El cambio anotado y la versión de la acreditación justo después: lo que el «Deshacer» del aviso tiene que devolver.</summary>
@@ -116,6 +118,9 @@ public class CambiarEstadoAcreditacionEnCentroCommandHandler(
             centrosContext, alcanceDatos, proyectosContext, cancellationToken);
         if (acreditacion is null)
             return Result.Fallo<CambioEstadoAnotadoDto>(AcreditacionEnCentroGestionable.NoEncontrada);
+
+        if (acreditacion.Version != request.VersionEsperada)
+            return Result.Fallo<CambioEstadoAnotadoDto>(AcreditacionSubible.CambiadaDesdeQueSeVio);
 
         var cambio = acreditacion.CambiarEstadoAMano(
             request.Estado, request.Fecha, request.Motivo, request.Nota,

@@ -146,9 +146,34 @@ public partial class ConversacionRepository(CaeManagerDbContext dbContext) : ICo
             .FirstOrDefaultAsync(c => c.ConexionIntegracionId == conexionIntegracionId && c.HiloExternoId == hiloExternoId
                                      && c.Estado != EstadoConversacion.Cerrada, cancellationToken);
 
-    public void AvisarDeArchivosSinGuardar(Mensaje mensaje, int cuantos) => dbContext.EventosConversacion.AddRange(
-        Enumerable.Range(0, cuantos).Select(_ =>
-            new EventoConversacion(mensaje.ConversacionId, TipoEventoConversacion.AdjuntosSinGuardar, mensaje.Id, mensaje.FechaUtc)));
+    public void AvisarDeArchivosSinGuardar(Mensaje mensaje, int cuantos)
+    {
+        for (var archivo = 0; archivo < cuantos; archivo++)
+            Avisar(mensaje, TipoEventoConversacion.AdjuntosSinGuardar);
+    }
+
+    public void AvisarDeCorreoSinCompletar(Mensaje mensaje) => Avisar(mensaje, TipoEventoConversacion.CorreoSinCompletar);
+
+    private void Avisar(Mensaje mensaje, TipoEventoConversacion tipo) =>
+        dbContext.EventosConversacion.Add(new EventoConversacion(mensaje.ConversacionId, tipo, mensaje.Id, mensaje.FechaUtc));
+
+    public async Task<(Conversacion Conversacion, Mensaje Mensaje, IReadOnlyList<EntidadConTenant> Avisos)?> ObtenerConCorreoSinCompletarAsync(
+        string mensajeExternoId, CancellationToken cancellationToken = default)
+    {
+        var aviso = await dbContext.EventosConversacion
+            .Where(e => e.Tipo == TipoEventoConversacion.CorreoSinCompletar
+                && dbContext.Mensajes.Any(m => m.Id == e.ReferenciaId
+                    && m.ConversacionId == e.ConversacionId && m.MensajeExternoId == mensajeExternoId))
+            .FirstOrDefaultAsync(cancellationToken);
+        if (aviso is null)
+            return null;
+
+        var conversacion = await dbContext.Conversaciones
+            .Include(c => c.Mensajes).ThenInclude(m => m.Adjuntos)
+            .Include(c => c.Participantes)
+            .SingleAsync(c => c.Id == aviso.ConversacionId, cancellationToken);
+        return (conversacion, conversacion.Mensajes.Single(m => m.Id == aviso.ReferenciaId), [aviso]);
+    }
 
     public async Task<(Conversacion Conversacion, Mensaje Mensaje, IReadOnlyList<EntidadConTenant> Avisos)?> ObtenerConArchivosSinGuardarAsync(
         string mensajeExternoId, CancellationToken cancellationToken = default)

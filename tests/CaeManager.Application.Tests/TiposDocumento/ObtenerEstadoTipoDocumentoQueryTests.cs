@@ -452,6 +452,37 @@ public class ObtenerEstadoTipoDocumentoQueryTests
         dto.Cumplimiento.Should().Be(new FraccionCumplimiento(0, 2));
     }
 
+    /// <summary>El mismo documento vence antes donde el Centro le pone plazo: cada Centro lleva su fecha y la fila, la de su peor estado.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Cada_Centro_lleva_la_fecha_con_la_que_se_calculo_su_estado(bool sinConfirmar)
+    {
+        var escenario = new Escenario();
+        var hoy = DiaDeNegocio.Hoy();
+        var conPlazo = escenario.Centro("Almacén Vigo");
+        var sinPlazo = escenario.Centro("Sede Sevilla");
+        var mateo = escenario.Trabajador("Mateo", "Soler Vidal");
+        var emision = hoy.AddMonths(-3);
+        DateOnly? propia = sinConfirmar ? null : hoy.AddMonths(9);
+        escenario.Documentos.ListaDocumentos.Add(Documento.DeTrabajador(
+            mateo.Id, escenario.Epi.Id, emision, propia is { } fecha ? VigenciaDocumento.VenceEl(fecha) : VigenciaDocumento.SinConfirmar));
+        escenario.Tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(
+            escenario.Epi.Id, conPlazo.Id, incluido: true, periodicidadEspecialMeses: sinConfirmar ? 6 : 2));
+        var enElSuyo = sinConfirmar ? EstadoDocumento.SinConfirmar : EstadoDocumento.Vencido;
+        var enElOtro = sinConfirmar ? EstadoDocumento.SinConfirmar : EstadoDocumento.Vigente;
+        var calculo = new CalculoFalso(escenario.Par(conPlazo, mateo, enElSuyo), escenario.Par(sinPlazo, mateo, enElOtro));
+
+        var dto = await escenario.Handler(calculo).Handle(new ObtenerEstadoTipoDocumentoQuery(escenario.Epi.Id), CancellationToken.None);
+
+        var fila = dto!.Filas.Should().ContainSingle().Subject;
+        // Sin confirmar no se enseña cuándo vence: lo que falta es confirmarlo.
+        DateOnly? esperada = sinConfirmar ? null : emision.AddMonths(2);
+        fila.FechaVencimiento.Should().Be(esperada);
+        fila.Centros.Select(c => (c.CentroNombre, c.Estado, c.FechaVencimiento)).Should().Equal(
+            ("Almacén Vigo", enElSuyo, esperada), ("Sede Sevilla", enElOtro, propia));
+    }
+
     [Fact]
     public async Task Una_periodicidad_del_Centro_mas_larga_no_retrasa_el_vencimiento_ni_aqui_ni_en_el_Documento_360()
     {

@@ -338,8 +338,14 @@ public class KpisDashboardConPendientesTests
         kpis.Fraccion.Requeridos.Should().Be(0);
     }
 
-    [Fact]
-    public async Task Un_Centro_no_hace_contar_el_documento_de_una_Empresa_fuera_del_alcance()
+    /// <summary>
+    /// El recuento de documentos de Empresa es solo de las que se ven. El Centro, que sí se ve, está Vencido por ese documento
+    /// tanto si venció por su fecha como si venció por el plazo del Centro, y eso es un pendiente.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_Centro_no_hace_contar_el_documento_de_una_Empresa_fuera_del_alcance(bool vencidoPorSuFecha)
     {
         var mundo = new MundoAcreditaciones();
         var empresa = new Empresa("Talleres Aurora");
@@ -349,13 +355,14 @@ public class KpisDashboardConPendientesTests
         var centro = mundo.Centro(empresaId: empresa.Id);
         mundo.TiposDocumentoContexto.ListaTiposDocumentoCentros.Add(
             new TipoDocumentoCentro(tipo.Id, centro.Id, periodicidadEspecialMeses: MesesDelCentro));
-        VenceEnElCentro(mundo, tipo, dias: -1, VigenciaDocumento.VenceEl(DiaDeNegocio.Hoy().AddYears(1)), empresa.Id);
+        VenceEnElCentro(mundo, tipo, dias: -1,
+            VigenciaDocumento.VenceEl(vencidoPorSuFecha ? DiaDeNegocio.Hoy().AddDays(-1) : DiaDeNegocio.Hoy().AddYears(1)), empresa.Id);
         var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsVisibles: [], centroIdsVisibles: [centro.Id]);
 
         var kpis = await Handler(mundo, alcance, empresas).Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None);
 
         kpis.DocumentosEmpresaVencidos.Should().Be(0);
-        kpis.TienePendientesDocumentales.Should().BeFalse();
+        kpis.TienePendientesDocumentales.Should().BeTrue("el Centro visible está Vencido");
     }
 
     private static ObtenerKpisDashboardQueryHandler Handler(MundoAcreditaciones mundo, AlcanceDatosServiceFalso alcance,

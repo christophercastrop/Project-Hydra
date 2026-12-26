@@ -309,6 +309,7 @@ else
     private bool _soloVigencia;
     private bool _confirmandoVigencia;
     private Guid _acreditacionIdVigencia;
+    private Guid _versionVigencia;
     private string _estadoVigencia = nameof(EstadoVigenciaEnPlataforma.VenceEnFecha);
     private string _fechaVigencia = string.Empty;
     private string? _errorVigencia;
@@ -316,6 +317,7 @@ else
     private bool _rechazoVisible;
     private bool _rechazando;
     private Guid _acreditacionIdRechazo;
+    private Guid _versionRechazo;
     private string _causaRechazo = nameof(CausaRechazoAcreditacion.Ilegible);
     private string _motivoRechazo = string.Empty;
     private string? _errorMotivo;
@@ -463,12 +465,14 @@ else
         _procesando = acreditacionId;
         StateHasChanged();
 
-        var resultado = await Mediator.Send(new MarcarAcreditacionSubidaCommand(acreditacionId));
+        var resultado = await Mediator.Send(new MarcarAcreditacionSubidaCommand(acreditacionId, VersionVista(acreditacionId)));
         _procesando = null;
 
         if (resultado.EsFallido)
         {
             ToastService.MostrarError(resultado.Error);
+            if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+                await CargarAsync();
             return;
         }
 
@@ -483,6 +487,7 @@ else
     private void AbrirModalVigencia(Guid acreditacionId, bool yaAceptada)
     {
         _acreditacionIdVigencia = acreditacionId;
+        _versionVigencia = VersionVista(acreditacionId);
         _idsVigenciaEnBloque = [];
         _soloVigencia = yaAceptada;
         _estadoVigencia = nameof(EstadoVigenciaEnPlataforma.VenceEnFecha);
@@ -585,7 +590,7 @@ else
 
             resultado = _soloVigencia
                 ? await Mediator.Send(new ConfirmarVigenciaAcreditacionCommand(_acreditacionIdVigencia, vigencia.Value))
-                : await Mediator.Send(new MarcarAcreditacionAceptadaCommand(_acreditacionIdVigencia, vigencia.Value));
+                : await Mediator.Send(new MarcarAcreditacionAceptadaCommand(_acreditacionIdVigencia, vigencia.Value, _versionVigencia));
         }
         finally
         {
@@ -598,6 +603,8 @@ else
         if (resultado.EsFallido)
         {
             _errorServidorVigencia = resultado.Error.Mensaje;
+            if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+                await CargarAsync();
             return;
         }
 
@@ -676,9 +683,14 @@ else
         return DateOnly.TryParse(_fechaVigencia, out var fecha) ? VigenciaEnPlataforma.VenceEl(fecha) : null;
     }
 
+    /// <summary>La versión de la acreditación que hay en pantalla: con ella el servidor rechaza una anotación sobre algo que ya cambió.</summary>
+    private Guid VersionVista(Guid acreditacionId) => _proveedores?.SelectMany(p => p.Clientes).SelectMany(c => c.Documentos)
+        .FirstOrDefault(d => d.AcreditacionId == acreditacionId)?.Version ?? Guid.Empty;
+
     private void AbrirRechazo(Guid acreditacionId)
     {
         _acreditacionIdRechazo = acreditacionId;
+        _versionRechazo = VersionVista(acreditacionId);
         _causaRechazo = nameof(CausaRechazoAcreditacion.Ilegible);
         _motivoRechazo = string.Empty;
         _errorMotivo = null;
@@ -701,11 +713,13 @@ else
         try
         {
             var causa = Enum.Parse<CausaRechazoAcreditacion>(_causaRechazo);
-            var resultado = await Mediator.Send(new MarcarAcreditacionRechazadaCommand(_acreditacionIdRechazo, causa, _motivoRechazo));
+            var resultado = await Mediator.Send(new MarcarAcreditacionRechazadaCommand(_acreditacionIdRechazo, causa, _motivoRechazo, _versionRechazo));
 
             if (resultado.EsFallido)
             {
                 _errorServidorRechazo = resultado.Error.Mensaje;
+                if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+                    await CargarAsync();
                 return;
             }
 
