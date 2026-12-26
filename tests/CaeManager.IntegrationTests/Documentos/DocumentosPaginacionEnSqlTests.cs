@@ -133,6 +133,27 @@ public class DocumentosPaginacionEnSqlTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task La_busqueda_por_tipo_de_documento_cuenta_las_coincidencias_antes_de_paginar()
+    {
+        await using var contexto = CrearContexto();
+        var handler = new ObtenerDocumentosQueryHandler(
+            contexto, contexto, contexto, contexto, contexto, contexto, contexto,
+            new AlcanceDatosServiceFalso(), contexto, contexto);
+        var listado = new ObtenerDocumentosQuery(null, AmbitoAplicacion.Cliente, "Documentada", TamanoPagina: 2,
+            ConRecuentosPorEstado: true);
+        var general = await handler.Handle(listado, default);
+        general.TotalElementos.Should().Be(6);
+
+        var ficha = listado with { BuscarSoloPorTipo = true, PropietarioId = general.Elementos[0].PropietarioId };
+        var porEmpresa = await handler.Handle(ficha, default);
+        porEmpresa.TotalElementos.Should().Be(0);
+        var porTipo = await handler.Handle(ficha with { Busqueda = "seguro" }, default);
+        porTipo.Elementos.Should().HaveCount(2);
+        porTipo.TotalElementos.Should().Be(6);
+        porTipo.RecuentosPorEstado!.Values.Sum().Should().Be(6);
+    }
+
+    [Fact]
     public async Task El_total_refleja_el_filtro_y_no_el_tamano_de_pagina()
     {
         // Con la paginación en SQL, total y página salen de dos consultas

@@ -1080,7 +1080,7 @@ public partial class Proyecto360PaginaTests : BunitContext
     {
         var cut = Renderizar(CerradoId, "?pestana=vehiculos");
 
-        cut.Markup.Should().Contain("Sin vehículos asignados");
+        cut.Markup.Should().Contain("Sin vehículos de esas Empresas");
         cut.FindAll("button").Select(b => b.TextContent.Trim()).Should().NotContain(t => t.Contains("Asignar vehículo"));
     }
 

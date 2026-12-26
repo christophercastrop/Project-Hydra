@@ -38,7 +38,9 @@ public partial class Auditoria : CaeManager.Web.Components.PaginaIntegrableConfi
             // lecturas (RegistroAuditoria.AccionAccesoDatoSensible).
             "CanalGestionDocumental", "CredencialAccesoEmpresa", "CredencialAccesoSubcontrata", "AccesoPlataformaCaeEmpresa",
             // Adjuntos de correo: aparecen sobre todo por sus descargas.
-            "AdjuntoMensaje" },
+            "AdjuntoMensaje",
+            // Solicitudes de certificación de la TGSS: también por las descargas de su justificante.
+            "SolicitudCertificacionTgss" },
             .. EntidadTipoAuditoria.TodosLosDeIdentidad];
 
     /// <summary>

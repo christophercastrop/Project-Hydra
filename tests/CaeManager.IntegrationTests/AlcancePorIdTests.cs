@@ -1,5 +1,6 @@
 ﻿using CaeManager.Application.Clientes.Queries.ObtenerClientePorId;
 using CaeManager.Application.Blindaje42.Commands.RegistrarRespuestaCertificacionTgss;
+using CaeManager.Application.Blindaje42.Queries.ObtenerJustificanteCertificacionTgssParaDescarga;
 using CaeManager.Application.Auditoria;
 using CaeManager.Application.Auditoria.Queries;
 using CaeManager.Application.Centros;
@@ -177,6 +178,34 @@ public class AlcancePorIdTests : IAsyncLifetime
         var persistida = await _dbContext.SolicitudesCertificacionTgss.AsNoTracking().SingleAsync(s => s.Id == solicitud.Id);
         persistida.Resultado.Should().BeNull();
         persistida.EvidenciaArchivoRuta.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task El_justificante_tgss_de_una_empresa_eliminada_no_se_entrega_ni_con_acceso_total()
+    {
+        using var reloj = RelojDePrueba.FijarEn(_instante);
+        var empresa = new Empresa("Empresa contraparte con justificante TGSS");
+        var usuarioId = Guid.NewGuid();
+        var hoy = DiaDeNegocio.Hoy();
+        var solicitud = new SolicitudCertificacionTgss(empresa.Id, _clienteVisible.Id, hoy, usuarioId);
+        solicitud.RegistrarRespuesta(ResultadoCertificacionTgss.SinDescubiertos, hoy, usuarioId);
+        solicitud.AdjuntarEvidencia("tenant/justificante.pdf", "evidencia.pdf");
+        _dbContext.Empresas.Add(empresa);
+        _dbContext.SolicitudesCertificacionTgss.Add(solicitud);
+        await _dbContext.SaveChangesAsync();
+        var registro = new RegistroAccesoDatoSensibleFalso();
+        var handler = new ObtenerJustificanteCertificacionTgssParaDescargaQueryHandler(
+            new SolicitudCertificacionTgssRepository(_dbContext), new AlcanceDatosServiceFalso(),
+            new CurrentUserServiceFalso(usuarioId, "Administrador"), registro);
+        var consulta = new ObtenerJustificanteCertificacionTgssParaDescargaQuery(solicitud.Id);
+
+        (await handler.Handle(consulta, CancellationToken.None)).Should().NotBeNull("control positivo: con la Empresa activa se entrega");
+
+        empresa.MarcarComoEliminado(usuarioId);
+        await _dbContext.SaveChangesAsync();
+        _dbContext.ChangeTracker.Clear();
+
+        (await handler.Handle(consulta, CancellationToken.None)).Should().BeNull();
     }
 
     public async Task DisposeAsync()
