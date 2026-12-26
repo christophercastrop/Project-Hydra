@@ -39,6 +39,9 @@ public partial class IngestaRepetidaTrasUnChoqueTests
     private bool _seDeshaceElPrimerGuardado;
     private int _guardadosDeshechos;
 
+    /// <summary>El guardado llega a enviarse y nunca se conoce su resultado.</summary>
+    private bool _noSeSabeSiSeGuardo;
+
     /// <summary>La consulta de quién puede atender la conversación falla siempre.</summary>
     private bool _noSeSabeQuienPuedeAtender;
 
@@ -451,6 +454,20 @@ public partial class IngestaRepetidaTrasUnChoqueTests
     }
 
     [Fact]
+    public async Task Si_el_guardado_se_envio_y_no_se_conoce_su_resultado_se_conservan_los_archivos()
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: true);
+        await SinConversacionYConIntentosAsync(0);
+        _noSeSabeSiSeGuardo = true;
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        _almacen.Subidas.Should().NotBeEmpty("control: el documento se llegó a subir");
+        _almacen.Borradas.Should().BeEmpty("no consta que no se guardara");
+        Meta.Aceptados.Should().Be(0);
+    }
+
+    [Fact]
     public async Task En_el_ultimo_intento_sin_saber_quien_puede_atenderla_entra_sin_asignar_y_solo_queda_su_archivo()
     {
         await SembrarLineaAsync(conRespuestaDeTriaje: true);
@@ -561,6 +578,23 @@ public partial class IngestaRepetidaTrasUnChoqueTests
                 contexto.ChangeTracker.Clear();
             return _real.EjecutarConRecuperacionAsync(operacion, cancellationToken);
         }
+    }
+
+    /// <summary>La operación termina y la transacción se pierde antes de saber si se confirmó.</summary>
+    private sealed class ResultadoDesconocido(CaeManagerDbContext contexto) : ITransaccionDeComando
+    {
+        private readonly TransaccionDeComando _real = new(contexto);
+
+        public Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+            _real.EjecutarAsync(operacion, cancellationToken);
+
+        public Task<Result> EjecutarConRecuperacionAsync(
+            Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+            _real.EjecutarConRecuperacionAsync(async ct =>
+            {
+                await operacion(ct);
+                throw new TimeoutException("Se perdió la respuesta del guardado.");
+            }, cancellationToken);
     }
 
     private sealed class AccesoSinRespuesta : IBloqueoAccesoEfectivo

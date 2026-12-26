@@ -294,7 +294,7 @@
                 }
                 @if (_lineaEnEdicion?.ComercialAsignadoId is { } fijo && FaltaEnLaLista(fijo))
                 {
-                    <option value="@fijo">@Textos["PersonaFueraDeLaLista"]</option>
+                    <option value="@fijo">@(_nombresFueraDeLaLista.GetValueOrDefault(fijo) ?? Textos["PersonaFueraDeLaLista"])</option>
                 }
             </CampoSelect>
         }
@@ -315,7 +315,7 @@
                     <label class="opcion-pool-linea">
                         <input type="checkbox" checked="@_lineaMiembros.Contains(miembro)"
                                @onchange="e => AlternarMiembroPool(miembro, e.Value is true)" />
-                        @Textos["PersonaFueraDeLaListaNumerada", indice]
+                        @(_nombresFueraDeLaLista.GetValueOrDefault(miembro) ?? Textos["PersonaFueraDeLaListaNumerada", indice])
                     </label>
                 }
             </div>

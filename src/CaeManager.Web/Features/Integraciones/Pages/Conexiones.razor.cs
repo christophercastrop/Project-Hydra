@@ -37,6 +37,9 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
     private IReadOnlyList<ConexionIntegracionListaDto> _conexiones = [];
     private IReadOnlyList<LineaWhatsAppListaDto> _lineas = [];
     private IReadOnlyList<GestorParaElegir> _gestores = [];
+
+    /// <summary>Quien atiende una línea sin estar entre los Gestores CAE que se eligen: sin su nombre no se sabría a quién se retira.</summary>
+    private IReadOnlyDictionary<Guid, string> _nombresFueraDeLaLista = new Dictionary<Guid, string>();
     private bool _cargando = true;
 
     /// <summary>La última carga del listado falló: no se muestra ningún listado ni acción, solo el aviso.</summary>
@@ -162,9 +165,13 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
         {
             var conexiones = await Mediator.Send(new ObtenerConexionesIntegracionQuery(), token);
             var lineas = await Mediator.Send(new ObtenerLineasWhatsAppQuery(), token);
+            var fueraDeLaLista = lineas.SelectMany(l => l.MiembrosPool.Append(l.ComercialAsignadoId ?? Guid.Empty))
+                .Where(id => id != Guid.Empty && FaltaEnLaLista(id)).Distinct().ToList();
+            var nombres = await DirectorioUsuarios.ObtenerNombresVisiblesAsync(fueraDeLaLista, token);
             if (generacion != _generacionCarga || token.IsCancellationRequested) return;
             _conexiones = conexiones;
             _lineas = lineas;
+            _nombresFueraDeLaLista = nombres;
             _cargaFallida = false;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
