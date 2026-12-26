@@ -312,8 +312,9 @@ public sealed class VerificadorFirmaPdfCoberturaYSelloTests : IDisposable
         public ServidorQueCuenta()
         {
             _escucha.Start();
-            // .NET guarda en disco cada lista de revocados por emisor y dirección, también de una ejecución a otra. Los puertos se
-            // repiten y la raíz de prueba conserva el nombre con otra clave: sin una dirección única valdría la lista de otra prueba.
+            // En Linux, .NET guarda en disco cada lista de revocados por emisor y dirección, también de una ejecución a otra. Los puertos
+            // se repiten y la raíz de prueba conserva el nombre con otra clave: sin una dirección única se usaría la lista guardada por
+            // otra prueba en vez de descargar la de esta.
             _direccion = $"http://127.0.0.1:{((IPEndPoint)_escucha.LocalEndpoint).Port}/{Guid.NewGuid():N}";
             _ = AtenderAsync();
         }

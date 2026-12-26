@@ -1190,7 +1190,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll("button[role='option']").Should().NotBeEmpty());
         cut.FindAll("button[role='option']").First(b => b.TextContent.Contains("Formación en altura")).Click();
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contratación"));
-        cut.FindAll("button[role='option']").First(b => b.TextContent.Contains("grúa")).Click();
+        await cut.FindAll("button[role='option']").First(b => b.TextContent.Contains("grúa")).ClickAsync();
         cut.WaitForAssertion(() => cut.FindAll("textarea").Should().NotBeEmpty());
         await cut.Find("textarea").InputAsync("Certificado equivalente");
         Guardar(cut);
