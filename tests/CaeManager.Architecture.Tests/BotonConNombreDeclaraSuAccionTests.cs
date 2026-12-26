@@ -13,9 +13,13 @@ public class BotonConNombreDeclaraSuAccionTests
     private static readonly Regex Botones = new(
         "<Boton\\b(?<atributos>(?:\"[^\"]*\"|=>|[^>\"])*?)(?<!/)>(?<contenido>.*?)</Boton>", RegexOptions.Singleline);
 
-    // NombrePlantillaMaestra es el nombre fijo de una plantilla, no el de una persona.
+    // Cualquier expresión Razor o argumento de un localizador que lleve Nombre o RazonSocial. NombrePlantillaMaestra
+    // es el nombre fijo de una plantilla, no el de una persona.
     private static readonly Regex Nombre = new(
-        @"Textos\[[^\]]*,[^\]]*Nombre(?!PlantillaMaestra)|@\(?[\w.]*Nombre(?!PlantillaMaestra)");
+        @"(?:\w+\[[^\]]*,|@)[^<\r\n]*?(?:Nombre(?!PlantillaMaestra)|RazonSocial)");
+
+    // Un data-accion calculado podría llevar el mismo nombre que se quiere dejar fuera.
+    private static readonly Regex AccionLiteral = new("data-accion=\"[^\"@]+\"");
 
     [Fact]
     public void Un_boton_que_pinta_un_nombre_declara_data_accion()
@@ -26,7 +30,7 @@ public class BotonConNombreDeclaraSuAccionTests
         var conNombre = Directory
             .EnumerateFiles(Path.Combine(raiz!.FullName, "src", "CaeManager.Web"), "*.razor", SearchOption.AllDirectories)
             .SelectMany(f => Botones.Matches(File.ReadAllText(f)).Where(b => Nombre.IsMatch(b.Groups["contenido"].Value))
-                .Select(b => (Fichero: Path.GetFileName(f), Declara: b.Groups["atributos"].Value.Contains("data-accion=", StringComparison.Ordinal))))
+                .Select(b => (Fichero: Path.GetFileName(f), Declara: AccionLiteral.IsMatch(b.Groups["atributos"].Value))))
             .ToList();
 
         conNombre.Should().NotBeEmpty("control positivo: hay botones con nombres");
