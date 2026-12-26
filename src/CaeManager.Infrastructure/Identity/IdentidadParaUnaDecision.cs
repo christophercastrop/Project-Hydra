@@ -1,17 +1,17 @@
 using System.Security.Claims;
 using CaeManager.Application.Common;
 using CaeManager.Application.Tenants;
-using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
-namespace CaeManager.Infrastructure.Inbound.Veredictos;
+namespace CaeManager.Infrastructure.Identity;
 
 /// <summary>
 /// La identidad con la que un ámbito de servicios sin sesión aplica UNA decisión ya tomada por una persona: la de esa
-/// persona, comprobada otra vez al abrirla. Vacía mientras <see cref="AperturaIdentidadParaUnaDecision"/> no la abra, y así
-/// se queda en toda petición y en todo circuito.
+/// persona, comprobada otra vez al abrirla. Vacía mientras <see cref="AperturaIdentidadParaUnaDecision"/> no la abra. Quién
+/// puede abrirla lo fija <c>IdentidadParaUnaDecisionTests</c>, en las pruebas de arquitectura.
 /// <para>
 /// No concede nada: es el usuario, su Tenant de origen y su rol de hoy. Capacidad, cartera, D-12 y RLS las sigue decidiendo
 /// cada comando y la base, igual que con una sesión. Solo vale dentro del <see cref="AmbitoTenantExplicito"/> de ese mismo
@@ -52,6 +52,7 @@ public sealed class AperturaIdentidadParaUnaDecision(
     CaeManagerDbContext db,
     IUserClaimsPrincipalFactory<ApplicationUser> fabrica,
     IEstadoOperativoTenant estadoOperativo,
+    IHttpContextAccessor peticion,
     TimeProvider reloj)
 {
     /// <summary>
@@ -62,14 +63,15 @@ public sealed class AperturaIdentidadParaUnaDecision(
     /// se aplicó al decidir: con ella no se puede decidir.
     /// </summary>
     /// <exception cref="InvalidOperationException">
-    /// Sin <see cref="AmbitoTenantExplicito"/>, con un usuario ya resuelto, o por segunda vez en el mismo ámbito de servicios.
+    /// Sin <see cref="AmbitoTenantExplicito"/>, dentro de una petición (también anónima), con un usuario ya resuelto, o por
+    /// segunda vez en el mismo ámbito de servicios.
     /// </exception>
     public async Task<bool> AbrirAsync(Guid autorId, CancellationToken ct)
     {
         if (AmbitoTenantExplicito.TenantIdActual is not { } tenantId)
             throw new InvalidOperationException("La identidad para una decisión necesita el Tenant de esa decisión.");
-        if (await usuarioActual.ObtenerUsuarioActualIdAsync() is not null)
-            throw new InvalidOperationException("Este ámbito ya tiene usuario: su identidad no se sustituye.");
+        if (peticion.HttpContext is not null || await usuarioActual.ObtenerUsuarioActualIdAsync() is not null)
+            throw new InvalidOperationException("Una petición o un ámbito con usuario tiene su propia identidad: no se sustituye.");
         identidad.Pedir();
 
         var cuenta = await db.Users.AsNoTracking()

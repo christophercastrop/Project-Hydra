@@ -2,7 +2,6 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Tenants;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
-using CaeManager.Infrastructure.Inbound.Veredictos;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.IntegrationTests.Arranque;
 using CaeManager.Web.Services;
@@ -41,6 +40,30 @@ public class IdentidadParaUnaDecisionBajoRuntimeTests
             (await SesionDeLaBaseAsync(ambito)).Should().Be(new Sesion(tenant, tenant, autor));
         }
     }
+
+    /// <summary>Con la conexión retenida, como dentro de la puerta de acceso a datos, el contexto se vuelve a firmar en ella.</summary>
+    [Fact]
+    public async Task Una_conexion_ya_abierta_pasa_a_firmar_al_autor()
+    {
+        await using var arnes = await CrearArnesAsync();
+        var (tenant, autor, _) = await SembrarAsync(arnes);
+        using var enTenant = AmbitoTenantExplicito.Establecer(tenant);
+        using var ambito = arnes.Servicios.CreateScope();
+        var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>().Database;
+        await db.OpenConnectionAsync();
+        var conexion = await ProcesoAsync(db);
+        (await SesionDeLaBaseAsync(ambito)).Should().Be(new Sesion(tenant, null, null));
+
+        (await ambito.ServiceProvider.GetRequiredService<AperturaIdentidadParaUnaDecision>()
+            .AbrirAsync(autor, CancellationToken.None)).Should().BeTrue();
+
+        (await SesionDeLaBaseAsync(ambito)).Should().Be(new Sesion(tenant, tenant, autor));
+        (await ProcesoAsync(db)).Should().Be(conexion, "control: es la misma conexión");
+        await db.CloseConnectionAsync();
+    }
+
+    private static Task<int> ProcesoAsync(Microsoft.EntityFrameworkCore.Infrastructure.DatabaseFacade db) =>
+        db.SqlQuery<int>($"""SELECT pg_backend_pid() AS "Value" """).SingleAsync();
 
     [Fact]
     public async Task La_cuenta_de_otro_Tenant_no_se_abre()

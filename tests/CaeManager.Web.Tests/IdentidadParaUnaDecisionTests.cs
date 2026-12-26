@@ -2,7 +2,6 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Tenants;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
-using CaeManager.Infrastructure.Inbound.Veredictos;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Web.Services;
 using FluentAssertions;
@@ -40,7 +39,7 @@ public sealed class IdentidadParaUnaDecisionTests : IAsyncLifetime
         var servicios = new ServiceCollection();
         servicios.AddLogging();
         servicios.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
-        servicios.AddSingleton<ITenantActual, TenantDelAmbito>();
+        servicios.AddScoped<ITenantActual, TenantActual>();
         servicios.AddSingleton<IHttpContextAccessor>(_http);
         servicios.AddSingleton<AuthenticationStateProvider, SinCircuito>();
         servicios.AddScoped<IClienteActivoSeleccionado, ClienteActivoSeleccionado>();
@@ -98,6 +97,7 @@ public sealed class IdentidadParaUnaDecisionTests : IAsyncLifetime
         (await usuario.ObtenerTenantOrigenIdAsync()).Should().Be(_tenant);
         (await usuario.ObtenerRolEfectivoAsync()).Should().Be(Roles.GestorCae);
         (await usuario.ObtenerPapelActivoAsync()).Should().Be(PapelActivo.TenantDeOrigen);
+        ambito.ServiceProvider.GetRequiredService<ITenantActual>().TenantId.Should().Be(_tenant);
     }
 
     [Fact]
@@ -204,6 +204,20 @@ public sealed class IdentidadParaUnaDecisionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Una_peticion_anonima_tampoco_la_abre()
+    {
+        var autor = await CuentaAsync(_tenant, Roles.GestorCae);
+        _http.HttpContext = new DefaultHttpContext();
+        using var tenant = AmbitoTenantExplicito.Establecer(_tenant);
+        using var ambito = _servicios.CreateScope();
+
+        var abrir = () => AbrirAsync(ambito, autor);
+
+        await abrir.Should().ThrowAsync<InvalidOperationException>();
+        (await ambito.ServiceProvider.GetRequiredService<ICurrentUserService>().ObtenerUsuarioActualIdAsync()).Should().BeNull();
+    }
+
+    [Fact]
     public async Task Nunca_sustituye_al_usuario_de_una_peticion()
     {
         var (deLaPeticion, autor) = (await CuentaAsync(_tenant, Roles.Consulta), await CuentaAsync(_tenant, Roles.GestorCae));
@@ -258,11 +272,6 @@ public sealed class IdentidadParaUnaDecisionTests : IAsyncLifetime
         var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
         await cambio(db);
         await db.SaveChangesAsync();
-    }
-
-    private sealed class TenantDelAmbito : ITenantActual
-    {
-        public Guid? TenantId => AmbitoTenantExplicito.TenantIdActual;
     }
 
     /// <summary>Fuera de un circuito, el proveedor de Blazor lanza.</summary>

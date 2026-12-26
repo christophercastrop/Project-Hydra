@@ -5,7 +5,6 @@ using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Commands.AbrirAccesoSoporte;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
-using CaeManager.Infrastructure.Inbound.Veredictos;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -27,7 +26,8 @@ public class CurrentUserService(
     AuthenticationStateProvider authenticationStateProvider,
     IHttpContextAccessor httpContextAccessor,
     IClienteActivoSeleccionado clienteActivoSeleccionado,
-    IServiceProvider serviceProvider) : ICurrentUserService, IEncargoDeAdministracionActual
+    IServiceProvider serviceProvider,
+    IdentidadParaUnaDecision? decision = null) : ICurrentUserService, IEncargoDeAdministracionActual
 {
     public async Task<Guid?> ObtenerUsuarioActualIdAsync()
     {
@@ -513,7 +513,7 @@ public class CurrentUserService(
     // concedió (ver IdentidadParaUnaDecision).
     private async Task<ClaimsPrincipal?> ObtenerUsuarioAsync()
     {
-        if (serviceProvider.GetService<IdentidadParaUnaDecision>() is { Pedida: true } decision)
+        if (decision is { Pedida: true })
             return decision.Principal;
 
         try
