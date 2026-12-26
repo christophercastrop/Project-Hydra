@@ -82,13 +82,13 @@ public class InboundConfiguracionTests : BunitContext
     }
 
     // CampoTexto retrasa ValorChanged mientras se escribe y lo entrega al perder el foco.
-    private static void Escribir<T>(IRenderedComponent<T> cut, string selector, string texto) where T : Microsoft.AspNetCore.Components.IComponent
+    private static async Task EscribirAsync<T>(IRenderedComponent<T> cut, string selector, string texto) where T : Microsoft.AspNetCore.Components.IComponent
     {
         // CampoTexto propaga el valor tras una espera o al perder el foco, y su continuación puede correr en otro hilo:
         // sin aguardar a los dos manejadores, la comprobación siguiente compite con el repintado.
         var tecleo = cut.Find(selector).InputAsync(texto);
-        cut.Find(selector).BlurAsync().GetAwaiter().GetResult();
-        tecleo.GetAwaiter().GetResult();
+        await cut.Find(selector).BlurAsync();
+        await tecleo;
     }
 
     private static AngleSharp.Dom.IElement Guardar<T>(IRenderedComponent<T> cut) where T : Microsoft.AspNetCore.Components.IComponent =>
@@ -116,7 +116,7 @@ public class InboundConfiguracionTests : BunitContext
          new() { Id = CentroSur, Nombre = "Almacén Huesca", Direccion = "Calle Sur, 2" }], [], null, true, DocumentoCaducadoActivo: true);
 
     [Fact]
-    public void Sin_acceso_no_se_pintan_reglas_ni_se_pueden_anadir()
+    public async Task Sin_acceso_no_se_pintan_reglas_ni_se_pueden_anadir()
     {
         var cut = Render<ReglasAvisoInbound>();
         cut.Markup.Should().Contain("No tienes acceso");
@@ -124,7 +124,7 @@ public class InboundConfiguracionTests : BunitContext
         var anadir = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir regla");
         anadir.HasAttribute("disabled").Should().BeTrue();
         anadir.RemoveAttribute("disabled");
-        anadir.Click();
+        await anadir.ClickAsync();
         cut.FindAll("[role=dialog]").Should().BeEmpty();
         _reglas.Comandos.Should().BeEmpty();
     }
@@ -157,21 +157,21 @@ public class InboundConfiguracionTests : BunitContext
     }
 
     [Fact]
-    public void La_ayuda_explica_las_exclusiones_y_el_correo_semanal()
+    public async Task La_ayuda_explica_las_exclusiones_y_el_correo_semanal()
     {
         _reglas.Datos = ReglasEjemplo();
         var cut = Render<ReglasAvisoInbound>();
         cut.Find(".ra-notas").TextContent.Should().Contain("Empresa contratista").And.Contain("Trabajadores")
             .And.Contain("datos de salud").And.Contain("más de una Participación");
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir regla").Click();
-        cut.FindAll("[aria-labelledby=ra-disp] button").Single(b => b.TextContent.Trim() == "Resumen periódico").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir regla").ClickAsync();
+        await cut.FindAll("[aria-labelledby=ra-disp] button").Single(b => b.TextContent.Trim() == "Resumen periódico").ClickAsync();
         cut.Find("[role=dialog]").TextContent.Should().Contain("recordatorio sin detalles").And.Contain("enlaza al Inicio");
     }
 
     [Theory]
     [InlineData("es-ES", "el aviso no aparecerá en el Inicio")]
     [InlineData("ca-ES", "l’avís no apareixerà a l’Inici")]
-    public void El_editor_advierte_solo_si_se_elige_el_correo_sin_aviso_al_iniciar_sesion(string cultura, string advertencia)
+    public async Task El_editor_advierte_solo_si_se_elige_el_correo_sin_aviso_al_iniciar_sesion(string cultura, string advertencia)
     {
         var anterior = CultureInfo.CurrentUICulture;
         try
@@ -179,11 +179,11 @@ public class InboundConfiguracionTests : BunitContext
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
             _reglas.Datos = ReglasEjemplo() with { Reglas = [Regla("Aviso")] };
             var cut = Render<ReglasAvisoInbound>();
-            cut.Find(".ra-acciones button").Click();
+            await cut.Find(".ra-acciones button").ClickAsync();
             cut.Find("[role=dialog]").TextContent.Should().NotContain(advertencia);
-            cut.FindAll("[aria-labelledby=ra-canal] button")[1].Click();
+            await cut.FindAll("[aria-labelledby=ra-canal] button")[1].ClickAsync();
             cut.Find("[role=dialog]").TextContent.Should().Contain(advertencia);
-            cut.FindAll("[aria-labelledby=ra-canal] button")[1].Click();
+            await cut.FindAll("[aria-labelledby=ra-canal] button")[1].ClickAsync();
             cut.Find("[role=dialog]").TextContent.Should().NotContain(advertencia);
         }
         finally
@@ -195,7 +195,7 @@ public class InboundConfiguracionTests : BunitContext
     [Theory]
     [InlineData("es-ES", "(sin asunto)", "(sin cuerpo)")]
     [InlineData("ca-ES", "(sense assumpte)", "(sense cos)")]
-    public void La_vista_previa_localiza_el_asunto_y_el_cuerpo_vacios(string cultura, string asunto, string cuerpo)
+    public async Task La_vista_previa_localiza_el_asunto_y_el_cuerpo_vacios(string cultura, string asunto, string cuerpo)
     {
         var anterior = CultureInfo.CurrentUICulture;
         try
@@ -206,7 +206,7 @@ public class InboundConfiguracionTests : BunitContext
             _reglas.Datos = ReglasEjemplo() with { Reglas = [regla] };
             var cut = Render<ReglasAvisoInbound>();
 
-            cut.Find(".ra-acciones button").Click();
+            await cut.Find(".ra-acciones button").ClickAsync();
 
             cut.Find(".ra-correo-a").TextContent.Should().Be(asunto);
             cut.Find(".ra-correo-t").TextContent.Should().Be(cuerpo);
@@ -251,26 +251,26 @@ public class InboundConfiguracionTests : BunitContext
     }
 
     [Fact]
-    public void Las_reglas_de_aviso_se_filtran_por_texto_y_por_estado_y_enseñan_el_vacio()
+    public async Task Las_reglas_de_aviso_se_filtran_por_texto_y_por_estado_y_enseñan_el_vacio()
     {
         _reglas.Datos = ReglasEjemplo();
         var cut = Render<ReglasAvisoInbound>();
 
-        cut.FindAll("button").First(b => b.TextContent.Contains("Pausadas")).Click();
+        await cut.FindAll("button").First(b => b.TextContent.Contains("Pausadas")).ClickAsync();
         cut.FindAll("tbody tr").Should().ContainSingle().Which.TextContent.Should().Contain("Incompleto: recordatorio");
 
-        cut.FindAll("button").First(b => b.TextContent.Contains("Pausadas")).Click();
-        Escribir(cut, "input[data-filtro-pantalla]", "zzz");
+        await cut.FindAll("button").First(b => b.TextContent.Contains("Pausadas")).ClickAsync();
+        await EscribirAsync(cut, "input[data-filtro-pantalla]", "zzz");
         cut.Find("[data-pieza=sin-coincidencias]").TextContent.Should().Contain("Ninguna regla coincide con el filtro");
     }
 
     [Fact]
-    public void Dos_filas_con_la_misma_referencia_se_pueden_volver_a_pintar()
+    public async Task Dos_filas_con_la_misma_referencia_se_pueden_volver_a_pintar()
     {
         var regla = Regla("Duplicada");
         _reglas.Datos = ReglasEjemplo() with { Reglas = [regla, regla] };
         var cut = Render<ReglasAvisoInbound>();
-        Escribir(cut, "input[data-filtro-pantalla]", "Duplicada");
+        await EscribirAsync(cut, "input[data-filtro-pantalla]", "Duplicada");
         cut.FindAll("tbody tr").Should().HaveCount(2);
     }
 
@@ -284,7 +284,7 @@ public class InboundConfiguracionTests : BunitContext
     }
 
     [Fact]
-    public void El_resumen_de_centros_conserva_la_busqueda_y_el_selector_distingue_los_codigos()
+    public async Task El_resumen_de_centros_conserva_la_busqueda_y_el_selector_distingue_los_codigos()
     {
         var regla = Regla("Dos Centros", centro: CentroNorte);
         _reglas.Datos = ReglasEjemplo() with
@@ -295,8 +295,8 @@ public class InboundConfiguracionTests : BunitContext
         };
         var cut = Render<ReglasAvisoInbound>();
         cut.Find("tbody").TextContent.Should().Contain("Nave (N01) y 1 más").And.NotContain("S02");
-        Escribir(cut, "input[data-filtro-pantalla]", "S02");
-        cut.Find(".ra-acciones button").Click();
+        await EscribirAsync(cut, "input[data-filtro-pantalla]", "S02");
+        await cut.Find(".ra-acciones button").ClickAsync();
         cut.FindAll(".ra-centro").Select(b => b.TextContent.Trim()).Should().Equal("✓Nave (N01)", "✓Nave (S02)");
     }
 
@@ -304,7 +304,7 @@ public class InboundConfiguracionTests : BunitContext
     [InlineData("N01", "Calle Norte", "Calle Sur", "Nave (N01 · Calle Norte)", "Nave (N01 · Calle Sur)")]
     [InlineData(null, null, null, "Nave · 2", "Nave · 1")]
     [InlineData("N01", "Plaza", "Plaza", "Nave (N01 · Plaza) · 2", "Nave (N01 · Plaza) · 1")]
-    public void El_selector_distingue_los_Centros_homonimos_por_direccion_y_en_ultimo_caso_por_orden_de_id(
+    public async Task El_selector_distingue_los_Centros_homonimos_por_direccion_y_en_ultimo_caso_por_orden_de_id(
         string? codigo, string? norte, string? sur, string etiquetaNorte, string etiquetaSur)
     {
         var idNorte = Guid.Parse("00000000-0000-0000-0000-000000000002");
@@ -318,7 +318,7 @@ public class InboundConfiguracionTests : BunitContext
 
         var cut = Render<ReglasAvisoInbound>();
         cut.Find("tbody").TextContent.Should().Contain(etiquetaNorte);
-        cut.Find(".ra-acciones button").Click();
+        await cut.Find(".ra-acciones button").ClickAsync();
         cut.FindAll(".ra-centro").Select(b => b.TextContent.Trim()).Should().Equal($"✓{etiquetaNorte}", etiquetaSur);
     }
 
@@ -328,7 +328,7 @@ public class InboundConfiguracionTests : BunitContext
         _reglas.Datos = ReglasEjemplo();
         var cut = Render<ReglasAvisoInbound>();
 
-        cut.Find("[role=switch][aria-label='Pausar la regla Vencimiento a 30 días']").Click();
+        await cut.Find("[role=switch][aria-label='Pausar la regla Vencimiento a 30 días']").ClickAsync();
 
         await cut.WaitForAssertionAsync(() => cut.Find("[role=switch]").GetAttribute("aria-checked").Should().Be("false"));
         var comando = _reglas.Comandos.Single();
@@ -376,7 +376,7 @@ public class InboundConfiguracionTests : BunitContext
         var espera = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _reglas.EsperaPagina = espera;
         var cut = Render<ReglasAvisoInbound>();
-        cut.Find(".ra-acciones button").Click();
+        await cut.Find(".ra-acciones button").ClickAsync();
         cut.Find("[role=dialog]").Should().NotBeNull();
         var clic = cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Ver cambios anteriores", StringComparison.Ordinal))
             .Instance.OnClick;
@@ -393,7 +393,7 @@ public class InboundConfiguracionTests : BunitContext
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Pendiente_de_subir_se_conserva_sin_poder_elegirlo_y_el_correo_explica_el_texto_fijo(bool guardado)
+    public async Task Pendiente_de_subir_se_conserva_sin_poder_elegirlo_y_el_correo_explica_el_texto_fijo(bool guardado)
     {
         var regla = Regla("Rechazado o pendiente");
         if (guardado)
@@ -401,7 +401,7 @@ public class InboundConfiguracionTests : BunitContext
         _reglas.Datos = ReglasEjemplo() with { Reglas = [regla] };
         var cut = Render<ReglasAvisoInbound>();
         cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().ContainSingle());
-        cut.Find("button[aria-label='Editar la regla Rechazado o pendiente']").Click();
+        await cut.Find("button[aria-label='Editar la regla Rechazado o pendiente']").ClickAsync();
         cut.WaitForAssertion(() =>
         {
             var opcion = cut.FindAll("[aria-labelledby=ra-est] button").Single(b => b.TextContent.Contains("Pendiente de subir"));
@@ -411,18 +411,18 @@ public class InboundConfiguracionTests : BunitContext
             cut.Find("[role=dialog]").TextContent.Should().Contain("El correo usa un texto fijo")
                 .And.Contain("todavía no se envían");
         });
-        Guardar(cut).Click();
+        await Guardar(cut).ClickAsync();
         cut.WaitForAssertion(() => _reglas.Comandos.Single().Ajustes!.Estados.Contains(EstadoParaAvisoInbound.PendienteDeSubir)
             .Should().Be(guardado));
     }
 
     [Fact]
-    public void La_empresa_de_una_regla_de_serie_se_muestra_como_pendiente_sin_ofrecerla()
+    public async Task La_empresa_de_una_regla_de_serie_se_muestra_como_pendiente_sin_ofrecerla()
     {
         var serie = Regla("Vencimiento a 30 días", serie: true);
         _reglas.Datos = ReglasEjemplo() with { Reglas = [serie with { Ajustes = serie.Ajustes with { ParaEmpresa = true } }] };
         var cut = Render<ReglasAvisoInbound>();
-        cut.Find("button[aria-label='Editar la regla Vencimiento a 30 días']").Click();
+        await cut.Find("button[aria-label='Editar la regla Vencimiento a 30 días']").ClickAsync();
         cut.Find("[aria-labelledby=ra-dest]").TextContent.Should().Contain("Destinataria todavía no disponible");
         cut.FindAll("[aria-labelledby=ra-dest] button").Should().BeEmpty();
     }
@@ -433,24 +433,24 @@ public class InboundConfiguracionTests : BunitContext
         _reglas.Datos = ReglasEjemplo();
         _reglas.RechazoAlEscribir = ConfiguracionInboundErrores.Conflicto;
         var cut = Render<ReglasAvisoInbound>();
-        cut.Find("button[aria-label='Editar la regla Vencimiento a 30 días']").Click();
+        await cut.Find("button[aria-label='Editar la regla Vencimiento a 30 días']").ClickAsync();
         const string selector = "input[aria-label='Días antes del vencimiento']";
-        Escribir(cut, selector, "12");
-        Guardar(cut).Click();
+        await EscribirAsync(cut, selector, "12");
+        await Guardar(cut).ClickAsync();
         await cut.WaitForAssertionAsync(() => cut.Find("[role=dialog]").TextContent.Should().Contain("Otra persona"));
-        cut.FindAll("[aria-labelledby=ra-amb] [role=radio]")[1].Click();
+        await cut.FindAll("[aria-labelledby=ra-amb] [role=radio]")[1].ClickAsync();
         cut.FindAll("[aria-labelledby=ra-amb] [role=radio]")[0].GetAttribute("aria-checked").Should().Be("true");
         await cut.InvokeAsync(() => cut.FindComponent<DrawerFormulario>().Instance.OnGuardar.InvokeAsync());
         _reglas.Comandos.Should().ContainSingle().Which.Ajustes!.DiasUmbral.Should().Be(12);
         _reglas.Datos = ReglasEjemplo() with { Reglas = [Regla("Versión actual")] };
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Recargar reglas").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Recargar reglas").ClickAsync();
         cut.Markup.Should().Contain("perderás los cambios sin guardar");
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Seguir editando la regla").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Seguir editando la regla").ClickAsync();
         // CampoTexto conserva el atributo HTML inicial mientras el cambio procede del tecleo.
         var campo = cut.FindComponents<CampoTexto>().Single(c => c.FindAll(selector).Count == 1);
         campo.Instance.Valor.Should().Be("12");
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Recargar reglas").Click();
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Descartar cambios y recargar reglas").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Recargar reglas").ClickAsync();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Descartar cambios y recargar reglas").ClickAsync();
         await cut.WaitForAssertionAsync(() => cut.Find("tbody").TextContent.Should().Contain("Versión actual"));
         cut.FindAll("[role=dialog]").Should().BeEmpty();
         Avisos.Should().BeEmpty();
@@ -465,24 +465,24 @@ public class InboundConfiguracionTests : BunitContext
         var fila = cut.Find("tbody tr");
         fila.TextContent.Should().Contain("Solo lectura. Tu cartera no incluye todos los Centros de Trabajo de esta regla.");
         fila.QuerySelector("[role=switch]")!.HasAttribute("disabled").Should().BeTrue();
-        cut.Find("button[aria-label='Ver la regla Parcial']").Click();
+        await cut.Find("button[aria-label='Ver la regla Parcial']").ClickAsync();
         cut.Find("[role=dialog] fieldset.ra-configuracion").HasAttribute("disabled").Should().BeTrue();
         cut.Find("[role=dialog] input[type=text]").GetAttribute("value").Should().Be("Parcial");
         cut.FindAll("[role=dialog] button").Should().NotContain(b => b.TextContent.Trim() == "Guardar regla");
         await cut.InvokeAsync(() => cut.FindComponent<DrawerFormulario>().Instance.OnGuardar.InvokeAsync());
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Cerrar regla").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Cerrar regla").ClickAsync();
         _reglas.Comandos.Should().BeEmpty();
         Avisos.Should().BeEmpty();
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir regla").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir regla").ClickAsync();
         var opciones = cut.FindAll("[aria-labelledby=ra-amb] [role=radio]");
         opciones[0].HasAttribute("disabled").Should().BeTrue();
         opciones[1].GetAttribute("aria-checked").Should().Be("true");
-        Escribir(cut, "[role=dialog] input[type=text]", "Aviso sin Centro");
+        await EscribirAsync(cut, "[role=dialog] input[type=text]", "Aviso sin Centro");
         var guardar = Guardar(cut);
         guardar.GetAttribute("title").Should().Contain("Centro de Trabajo");
         guardar.HasAttribute("disabled").Should().BeTrue();
         guardar.RemoveAttribute("disabled");
-        guardar.Click();
+        await guardar.ClickAsync();
         _reglas.Comandos.Should().BeEmpty();
         Avisos.Should().BeEmpty();
     }
@@ -495,19 +495,19 @@ public class InboundConfiguracionTests : BunitContext
         _reglas.Datos = ReglasEjemplo();
         _reglas.RechazoAlEscribir = ErroresReglaAviso.Invalida;
         var cut = Render<ReglasAvisoInbound>();
-        cut.Find("button[aria-label='Editar la regla Vencimiento a 30 días']").Click();
+        await cut.Find("button[aria-label='Editar la regla Vencimiento a 30 días']").ClickAsync();
         var guardar = cut.FindComponent<DrawerFormulario>().Instance.OnGuardar;
         var primero = cut.InvokeAsync(() => guardar.InvokeAsync());
         await cut.WaitForAssertionAsync(() => _reglas.Comandos.Should().ContainSingle());
         await cut.InvokeAsync(() => guardar.InvokeAsync());
-        cut.FindAll("[aria-labelledby=ra-amb] [role=radio]")[1].Click();
+        await cut.FindAll("[aria-labelledby=ra-amb] [role=radio]")[1].ClickAsync();
         espera.SetResult();
         await primero;
 
         _reglas.Comandos.Should().ContainSingle();
         cut.FindAll("[aria-labelledby=ra-amb] [role=radio]")[0].GetAttribute("aria-checked").Should().Be("true");
         cut.Find("[role=dialog] .alerta-formulario").TextContent.Should().NotBeNullOrWhiteSpace();
-        cut.FindAll("[aria-labelledby=ra-amb] [role=radio]")[1].Click();
+        await cut.FindAll("[aria-labelledby=ra-amb] [role=radio]")[1].ClickAsync();
         cut.FindAll("[aria-labelledby=ra-amb] [role=radio]")[1].GetAttribute("aria-checked").Should().Be("true");
     }
 
@@ -597,9 +597,9 @@ public class InboundConfiguracionTests : BunitContext
             var cut = Render<ReglasAvisoInbound>();
             cut.WaitForAssertion(() => cut.FindAll(".ra-nombre").Select(e => e.TextContent).Should().Equal(
                 resumen, vencimiento, vencimiento.Replace("30", "15"), vencimiento.Replace("30", "7"), rechazo));
-            cut.FindAll("tbody tr")[1].QuerySelector(".ra-acciones button")!.Click();
+            await cut.FindAll("tbody tr")[1].QuerySelector(".ra-acciones button")!.ClickAsync();
             cut.Find("[role=dialog] input[type=text]").GetAttribute("value").Should().Be(vencimiento);
-            Escribir(cut, "[role=dialog] input[type=number]", "20");
+            await EscribirAsync(cut, "[role=dialog] input[type=number]", "20");
             await cut.InvokeAsync(() => cut.FindComponent<DrawerFormulario>().Instance.OnGuardar.InvokeAsync());
             var guardada = datos.Filas.Single();
             guardada.Nombre.Should().Be("Vencimiento a 30 días");
@@ -630,13 +630,13 @@ public class InboundConfiguracionTests : BunitContext
             datos.Agregar(regla);
             Services.AddScoped<ISender>(_ => datos);
             var cut = Render<ReglasAvisoInbound>();
-            cut.Find($"button[aria-label='{editar}']").Click();
-            cut.FindAll("[aria-labelledby=ra-amb] [role=radio]")[1].Click();
-            cut.Find(".ra-centro").Click();
+            await cut.Find($"button[aria-label='{editar}']").ClickAsync();
+            await cut.FindAll("[aria-labelledby=ra-amb] [role=radio]")[1].ClickAsync();
+            await cut.Find(".ra-centro").ClickAsync();
 
             // La selección cubría todo el catálogo al abrir el editor. Al guardar ya no lo cubre.
             datos.Catalogo.Add(new() { Id = CentroSur, Nombre = "Centro reservado" });
-            cut.FindAll("button").Last(b => b.TextContent.Trim() == guardar).Click();
+            await cut.FindAll("button").Last(b => b.TextContent.Trim() == guardar).ClickAsync();
 
             await cut.WaitForAssertionAsync(() => cut.Find("[role=dialog] .alerta-formulario").TextContent.Should().Be(rechazo));
             cut.Markup.Should().NotContain("Centro reservado").And.NotContain(CentroSur.ToString());
@@ -644,7 +644,7 @@ public class InboundConfiguracionTests : BunitContext
             regla.TodosLosCentros.Should().BeTrue();
 
             datos.Cartera = new AlcanceDatosServiceFalso(false, centroIdsParaGestion: [CentroNorte, CentroSur]);
-            cut.FindAll("button").Last(b => b.TextContent.Trim() == guardar).Click();
+            await cut.FindAll("button").Last(b => b.TextContent.Trim() == guardar).ClickAsync();
             await cut.WaitForAssertionAsync(() => datos.Guardados.Should().Be(1));
             regla.Centros.Select(c => c.CentroId).Should().Equal(CentroNorte);
         }
@@ -655,23 +655,23 @@ public class InboundConfiguracionTests : BunitContext
     }
 
     [Fact]
-    public void El_editor_rechaza_nombres_con_controles_o_mas_de_200_caracteres_unicode()
+    public async Task El_editor_rechaza_nombres_con_controles_o_mas_de_200_caracteres_unicode()
     {
         _reglas.Datos = ReglasEjemplo();
         var cut = Render<ReglasAvisoInbound>();
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir regla").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir regla").ClickAsync();
         const string campo = "[role=dialog] input[type=text]";
         var limite = new string('a', 199) + "\U0001F4C5";
         foreach (var nombre in new[] { limite + "a", "Aviso\thoy" })
         {
-            Escribir(cut, campo, nombre);
+            await EscribirAsync(cut, campo, nombre);
             cut.WaitForAssertion(() =>
             {
                 Guardar(cut).HasAttribute("disabled").Should().BeTrue();
                 Guardar(cut).GetAttribute("title").Should().Contain("200 caracteres").And.Contain("caracteres de control");
             }, TimeSpan.FromSeconds(10));
         }
-        Escribir(cut, campo, limite);
+        await EscribirAsync(cut, campo, limite);
         cut.WaitForAssertion(() => Guardar(cut).HasAttribute("disabled").Should().BeFalse(), TimeSpan.FromSeconds(10));
         _reglas.Comandos.Should().BeEmpty();
     }
@@ -682,26 +682,26 @@ public class InboundConfiguracionTests : BunitContext
         _reglas.Datos = ReglasEjemplo();
         var cut = Render<ReglasAvisoInbound>();
 
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir regla").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir regla").ClickAsync();
 
         cut.Markup.Should().Contain("Añadir regla de aviso").And.Contain("Regla propia de esta organización");
         cut.Find("[data-pieza=vista-previa]").TextContent.Should().Contain("Póliza de responsabilidad civil").And.NotContain("{requerimiento}");
         cut.FindAll("[role=dialog] button.ra-opcion").Should().NotContain(b => b.TextContent.Contains("Empresa contratista"));
         Guardar(cut).GetAttribute("title").Should().Contain("nombre");
-        cut.FindAll("[role=radio]").Single(b => b.TextContent.Trim() == "Solo algunos Centros de Trabajo").Click();
-        Escribir(cut, "[role=dialog] input[type=text]", "Aviso a 20 días");
+        await cut.FindAll("[role=radio]").Single(b => b.TextContent.Trim() == "Solo algunos Centros de Trabajo").ClickAsync();
+        await EscribirAsync(cut, "[role=dialog] input[type=text]", "Aviso a 20 días");
         Guardar(cut).HasAttribute("disabled").Should().BeTrue();
         cut.FindAll("[role=radio]").Should().OnlyContain(b => !b.HasAttribute("aria-pressed"));
         cut.FindAll(".ra-centro").Select(b => b.TextContent.Trim()).Should().Equal("Almacén Huesca (N01)", "Almacén Huesca (Calle Sur, 2)");
-        cut.FindAll(".ra-centro")[1].Click();
+        await cut.FindAll(".ra-centro")[1].ClickAsync();
         cut.FindAll(".ra-centro").Select(b => b.GetAttribute("aria-pressed")).Should().Equal("false", "true");
-        cut.Find("[aria-labelledby=ra-canal] button").Click();
+        await cut.Find("[aria-labelledby=ra-canal] button").ClickAsync();
         cut.FindAll("[aria-labelledby=ra-canal] button").Select(b => b.GetAttribute("aria-pressed")).Should().Equal("false", "true");
         cut.FindAll(".ra-previa button").Select(b => b.GetAttribute("aria-pressed")).Should().Equal("true", "false");
-        cut.FindAll(".ra-previa button")[1].Click();
+        await cut.FindAll(".ra-previa button")[1].ClickAsync();
         cut.FindAll(".ra-previa button").Select(b => b.GetAttribute("aria-pressed")).Should().Equal("false", "true");
         Guardar(cut).HasAttribute("disabled").Should().BeFalse();
-        Guardar(cut).Click();
+        await Guardar(cut).ClickAsync();
 
         await cut.WaitForAssertionAsync(() => cut.Find("tbody").TextContent.Should().Contain("Aviso a 20 días"));
         var comando = _reglas.Comandos.Single();
@@ -720,14 +720,14 @@ public class InboundConfiguracionTests : BunitContext
     {
         _reglas.Datos = ReglasEjemplo();
         var cut = Render<ReglasAvisoInbound>();
-        cut.Find($"button[aria-label='Editar la regla {regla}']").Click();
+        await cut.Find($"button[aria-label='Editar la regla {regla}']").ClickAsync();
         var selector = $"input[aria-label='{etiqueta}']";
 
         await cut.Find(selector).InputAsync("05");
 
         var campo = cut.FindComponents<CampoTexto>().Single(c => c.FindAll(selector).Count == 1);
         campo.Instance.Valor.Should().Be("05", "si el editor devuelve «5» antes de perder el foco, CampoTexto recrea el input");
-        Guardar(cut).Click();
+        await Guardar(cut).ClickAsync();
         await cut.WaitForAssertionAsync(() => _reglas.Comandos.Should().ContainSingle());
         var guardada = _reglas.Comandos.Single().Ajustes!;
         guardada.DiasUmbral.Should().Be(dias);
@@ -828,16 +828,16 @@ public class InboundConfiguracionTests : BunitContext
         return Render<GobiernoDeInbound>();
     }
 
-    private static AngleSharp.Dom.IElement ElegirModo(IRenderedComponent<GobiernoDeInbound> cut, CadenaInbound cadena, ModoCadena modo)
+    private static async Task<AngleSharp.Dom.IElement> ElegirModoAsync(IRenderedComponent<GobiernoDeInbound> cut, CadenaInbound cadena, ModoCadena modo)
     {
         var fila = $"[data-pieza=cadenas] tbody tr:nth-child({(int)cadena})";
-        cut.Find($"{fila} button").Click();
-        cut.Find($"{fila} select").Change(modo.ToString());
+        await cut.Find($"{fila} button").ClickAsync();
+        await cut.Find($"{fila} select").ChangeAsync(modo.ToString());
         return cut.Find($"{fila} button");
     }
 
     [Fact]
-    public void Las_diez_cadenas_envian_los_tres_modos_con_la_version_vista_y_actualizan_el_historial()
+    public async Task Las_diez_cadenas_envian_los_tres_modos_con_la_version_vista_y_actualizan_el_historial()
     {
         var cut = ConCadenas(ConfiguracionInboundTenant.PorOmision());
         var version = 0;
@@ -845,10 +845,10 @@ public class InboundConfiguracionTests : BunitContext
         {
             foreach (var modo in new[] { ModoCadena.SoloProponer, ModoCadena.Activa, ModoCadena.Apagada })
             {
-                var boton = ElegirModo(cut, cadena, modo);
+                var boton = await ElegirModoAsync(cut, cadena, modo);
                 boton.TextContent.Trim().Should().Be(modo == ModoCadena.Apagada ? "Apagar automatización" : "Guardar modo");
                 _mediador.Enviadas.OfType<CambiarInterruptorCadenaInboundCommand>().Should().HaveCount(version);
-                boton.Click();
+                await boton.ClickAsync();
 
                 _mediador.Enviadas.OfType<CambiarInterruptorCadenaInboundCommand>().Last()
                     .Should().Be(new CambiarInterruptorCadenaInboundCommand(cadena, modo, version));
@@ -864,12 +864,12 @@ public class InboundConfiguracionTests : BunitContext
     }
 
     [Fact]
-    public void Guardar_desde_una_pagina_anterior_vuelve_al_cambio_reciente()
+    public async Task Guardar_desde_una_pagina_anterior_vuelve_al_cambio_reciente()
     {
         var cut = ConCadenas(ConCambios(101));
-        cut.Find("[data-pieza=historial-cadenas] button").Click();
+        await cut.Find("[data-pieza=historial-cadenas] button").ClickAsync();
 
-        ElegirModo(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa).Click();
+        await (await ElegirModoAsync(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa)).ClickAsync();
 
         _mediador.Enviadas.OfType<CambiarInterruptorCadenaInboundCommand>().Single().VersionEsperada.Should().Be(101);
         cut.Find("[data-pieza=historial-cadenas] tbody td").TextContent.Should().Be("102");
@@ -880,8 +880,8 @@ public class InboundConfiguracionTests : BunitContext
     public async Task Volver_al_mismo_modo_no_envia_comando_ni_deja_registro_aunque_se_invoque_el_boton()
     {
         var cut = ConCadenas(ConCambios(1));
-        ElegirModo(cut, CadenaInbound.CierreDelDia, ModoCadena.SoloProponer);
-        cut.Find("[data-pieza=cadenas] select").Change(nameof(ModoCadena.Activa));
+        await ElegirModoAsync(cut, CadenaInbound.CierreDelDia, ModoCadena.SoloProponer);
+        await cut.Find("[data-pieza=cadenas] select").ChangeAsync(nameof(ModoCadena.Activa));
         var guardar = cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Guardar modo", StringComparison.Ordinal));
         guardar.Instance.Deshabilitado.Should().BeTrue();
 
@@ -892,7 +892,7 @@ public class InboundConfiguracionTests : BunitContext
     }
 
     [Fact]
-    public void El_conflicto_muestra_el_modo_que_gano_en_la_misma_fila_y_no_reintenta()
+    public async Task El_conflicto_muestra_el_modo_que_gano_en_la_misma_fila_y_no_reintenta()
     {
         var configuracion = ConfiguracionInboundTenant.PorOmision();
         var cut = ConCadenas(configuracion);
@@ -902,7 +902,7 @@ public class InboundConfiguracionTests : BunitContext
             return Result.Fallo(ConfiguracionInboundErrores.Conflicto);
         };
 
-        ElegirModo(cut, CadenaInbound.ContratoFinalizado, ModoCadena.Activa).Click();
+        await (await ElegirModoAsync(cut, CadenaInbound.ContratoFinalizado, ModoCadena.Activa)).ClickAsync();
 
         cut.Find("[data-pieza=cadenas] tbody tr:nth-child(2) td:nth-child(2)").TextContent.Should()
             .Contain("Otra persona").And.Contain("Solo proponer").And.Contain("«Activa»");
@@ -914,18 +914,18 @@ public class InboundConfiguracionTests : BunitContext
     [Theory]
     [InlineData(false, "revise tu acceso")]
     [InlineData(true, "Valida no está vigente")]
-    public void La_denegacion_al_guardar_retira_las_acciones_y_conserva_la_lectura(bool sinLineaInbound, string aviso)
+    public async Task La_denegacion_al_guardar_retira_las_acciones_y_conserva_la_lectura(bool sinLineaInbound, string aviso)
     {
         var cut = ConCadenas(ConfiguracionInboundTenant.PorOmision());
         _cambiar = _ => Result.Fallo(sinLineaInbound ? ConfiguracionInboundErrores.SinLineaInbound : AutorizacionInboundErrores.SinCapacidad);
 
-        ElegirModo(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa).Click();
+        await (await ElegirModoAsync(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa)).ClickAsync();
 
         cut.Find("[data-pieza=cadenas]").TextContent.Should().Contain("Solo lectura").And.Contain(aviso);
         cut.FindAll("[data-pieza=cadenas] button, [data-pieza=cadenas] select").Should().BeEmpty();
         cut.FindAll("[data-pieza=historial-cadenas] tbody tr").Should().BeEmpty();
         _mediador.Enviadas.OfType<ObtenerConfiguracionInboundQuery>().Should().ContainSingle();
-        VolverARecientes(cut);
+        await VolverARecientesAsync(cut);
     }
 
     [Theory]
@@ -935,24 +935,24 @@ public class InboundConfiguracionTests : BunitContext
     [InlineData("Autorizacion.SoloLectura", "Tu rol solo permite consultar", true)]
     [InlineData("Autorizacion.SesionPrivilegiadaSoloLectura", "Esta sesión privilegiada es de solo lectura", true)]
     [InlineData("Autorizacion.ComandoInboundSinLineaInbound", "Valida no está vigente", true)]
-    public void El_rechazo_previo_al_guardado_explica_como_salir_sin_exponer_el_error(string codigo, string aviso, bool ofreceRecientes = false)
+    public async Task El_rechazo_previo_al_guardado_explica_como_salir_sin_exponer_el_error(string codigo, string aviso, bool ofreceRecientes = false)
     {
         var cut = ConCadenas(ConfiguracionInboundTenant.PorOmision());
         _cambiar = _ => Result.Fallo(Error.Crear(codigo, "Detalle interno"));
 
-        ElegirModo(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa).Click();
+        await (await ElegirModoAsync(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa)).ClickAsync();
 
         cut.Find("[data-pieza=cadenas]").TextContent.Should().Contain("Solo lectura").And.Contain(aviso)
             .And.NotContain("Administrador").And.NotContain("Detalle interno");
         cut.FindAll("[data-pieza=cadenas] button, [data-pieza=cadenas] select").Should().BeEmpty();
-        if (ofreceRecientes) VolverARecientes(cut);
+        if (ofreceRecientes) await VolverARecientesAsync(cut);
     }
 
-    private void VolverARecientes(IRenderedComponent<GobiernoDeInbound> cut)
+    private async Task VolverARecientesAsync(IRenderedComponent<GobiernoDeInbound> cut)
     {
         var recientes = cut.Find("[data-pieza=historial-cadenas] button");
         recientes.TextContent.Trim().Should().Be("Volver a los cambios más recientes");
-        recientes.Click();
+        await recientes.ClickAsync();
         _mediador.Enviadas.OfType<ObtenerConfiguracionInboundQuery>().Should().HaveCount(2)
             .And.OnlyContain(q => q.AntesDeVersion == null);
         _mediador.Enviadas.OfType<CambiarInterruptorCadenaInboundCommand>().Should().ContainSingle();
@@ -965,7 +965,7 @@ public class InboundConfiguracionTests : BunitContext
         var anteriores = cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Ver cambios anteriores", StringComparison.Ordinal)).Instance.OnClick;
         _cambiar = _ => Result.Fallo(Error.Crear("Contexto.SeleccionObsoleta", "Detalle interno"));
 
-        ElegirModo(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa).Click();
+        await (await ElegirModoAsync(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa)).ClickAsync();
         await cut.InvokeAsync(() => anteriores.InvokeAsync());
 
         cut.Find("[data-pieza=cadenas]").TextContent.Should().Contain("Vuelve a cargar la página").And.NotContain("Detalle interno");
@@ -976,12 +976,12 @@ public class InboundConfiguracionTests : BunitContext
     [Theory]
     [InlineData("ConfiguracionInbound.Invalida")]
     [InlineData("Autorizacion.Desconocida")]
-    public void Un_cambio_rechazado_muestra_el_aviso_localizado_y_recarga_sin_reintentar(string codigo)
+    public async Task Un_cambio_rechazado_muestra_el_aviso_localizado_y_recarga_sin_reintentar(string codigo)
     {
         var cut = ConCadenas(ConfiguracionInboundTenant.PorOmision());
         _cambiar = _ => Result.Fallo(Error.Crear(codigo, "Detalle interno"));
 
-        ElegirModo(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa).Click();
+        await (await ElegirModoAsync(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa)).ClickAsync();
 
         cut.Find("[data-pieza=cadenas] tbody tr").TextContent.Should().Contain("No se pudo guardar el modo").And.NotContain("Detalle interno");
         cut.Find("[data-pieza=cadenas] button").HasAttribute("disabled").Should().BeFalse();
@@ -997,7 +997,7 @@ public class InboundConfiguracionTests : BunitContext
             ? pausa.Task : _leer((ObtenerConfiguracionInboundQuery)p));
         Services.AddSingleton<ISender>(mediador);
         var cut = ConCadenas(ConfiguracionInboundTenant.PorOmision());
-        ElegirModo(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa);
+        await ElegirModoAsync(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa);
         var guardar = cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Guardar modo", StringComparison.Ordinal)).Instance.OnClick;
 
         // Los dos eventos ya estaban en cola antes de deshabilitar el botón. Aún no ha empezado la recarga.
@@ -1023,7 +1023,7 @@ public class InboundConfiguracionTests : BunitContext
     public async Task El_doble_clic_con_la_recarga_en_curso_solo_envia_un_comando()
     {
         var cut = ConCadenas(ConfiguracionInboundTenant.PorOmision());
-        ElegirModo(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa);
+        await ElegirModoAsync(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa);
         var guardar = cut.FindComponents<Boton>().Single(b => b.Markup.Contains("Guardar modo", StringComparison.Ordinal)).Instance.OnClick;
         var pausa = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         _permiso.Respuesta = pausa.Task;
@@ -1045,7 +1045,7 @@ public class InboundConfiguracionTests : BunitContext
     }
 
     [Fact]
-    public void Si_se_pierde_la_respuesta_tras_guardar_se_consulta_el_resultado_sin_repetir_el_cambio()
+    public async Task Si_se_pierde_la_respuesta_tras_guardar_se_consulta_el_resultado_sin_repetir_el_cambio()
     {
         var configuracion = ConfiguracionInboundTenant.PorOmision();
         var cut = ConCadenas(configuracion);
@@ -1055,7 +1055,7 @@ public class InboundConfiguracionTests : BunitContext
             throw new TimeoutException();
         };
 
-        ElegirModo(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa).Click();
+        await (await ElegirModoAsync(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa)).ClickAsync();
 
         cut.Find("[data-pieza=cadenas] tbody td:nth-child(2)").TextContent.Should().Contain("Activa").And.Contain("No se recibió la respuesta");
         cut.FindAll("[data-pieza=historial-cadenas] tbody tr").Should().ContainSingle();
@@ -1063,18 +1063,18 @@ public class InboundConfiguracionTests : BunitContext
     }
 
     [Fact]
-    public void Si_falla_la_recarga_tras_guardar_se_bloquea_la_edicion_hasta_recuperar_la_version()
+    public async Task Si_falla_la_recarga_tras_guardar_se_bloquea_la_edicion_hasta_recuperar_la_version()
     {
         var configuracion = ConfiguracionInboundTenant.PorOmision();
         var cut = ConCadenas(configuracion);
         _leer = _ => throw new TimeoutException();
 
-        ElegirModo(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa).Click();
+        await (await ElegirModoAsync(cut, CadenaInbound.DocumentoCaducado, ModoCadena.Activa)).ClickAsync();
 
         cut.Find("[data-pieza=cadenas] [role=alert]").TextContent.Should().Contain("No se pudo comprobar el modo actual");
         cut.FindAll("[data-pieza=cadenas] button").Should().HaveCount(10).And.OnlyContain(b => b.HasAttribute("disabled"));
         _leer = _ => Lectura(configuracion);
-        cut.Find("[data-pieza=historial-cadenas] button").Click();
+        await cut.Find("[data-pieza=historial-cadenas] button").ClickAsync();
 
         cut.Find("[data-pieza=cadenas] button").HasAttribute("disabled").Should().BeFalse();
         cut.Find("[data-pieza=cadenas]").TextContent.Should().Contain("Versión 1.");
@@ -1113,7 +1113,7 @@ public class InboundConfiguracionTests : BunitContext
     }
 
     [Fact]
-    public void Al_recorrer_el_historial_solo_se_piden_lecturas_con_la_version_excluida()
+    public async Task Al_recorrer_el_historial_solo_se_piden_lecturas_con_la_version_excluida()
     {
         var configuracion = ConCambios(ObtenerConfiguracionInboundQuery.MaximoCambiosHistorial + 1);
         _leer = q => Lectura(configuracion, q.AntesDeVersion);
@@ -1121,27 +1121,27 @@ public class InboundConfiguracionTests : BunitContext
         var cut = Render<GobiernoDeInbound>();
 
         cut.FindAll("[data-pieza=historial-cadenas] tbody tr").Should().HaveCount(ObtenerConfiguracionInboundQuery.MaximoCambiosHistorial);
-        cut.Find("[data-pieza=historial-cadenas] button").Click();
+        await cut.Find("[data-pieza=historial-cadenas] button").ClickAsync();
         cut.FindAll("[data-pieza=historial-cadenas] tbody tr").Should().ContainSingle().Which.Children[0].TextContent.Should().Be("1");
-        cut.Find("[data-pieza=historial-cadenas] button").Click();
+        await cut.Find("[data-pieza=historial-cadenas] button").ClickAsync();
         cut.FindAll("[data-pieza=historial-cadenas] tbody tr").Should().HaveCount(ObtenerConfiguracionInboundQuery.MaximoCambiosHistorial);
         _mediador.Enviadas.Cast<ObtenerConfiguracionInboundQuery>().Select(q => q.AntesDeVersion).Should().Equal(new int?[] { null, 2, null });
         _gobierno.Guardadas.Should().BeEmpty();
     }
 
     [Fact]
-    public void Si_falla_la_paginacion_se_conservan_las_cadenas_y_se_puede_volver_a_los_cambios_recientes()
+    public async Task Si_falla_la_paginacion_se_conservan_las_cadenas_y_se_puede_volver_a_los_cambios_recientes()
     {
         var configuracion = ConCambios(101);
         _leer = q => q.AntesDeVersion is null ? Lectura(configuracion) : throw new InvalidOperationException();
         var cut = Render<GobiernoDeInbound>();
 
-        cut.Find("[data-pieza=historial-cadenas] button").Click();
+        await cut.Find("[data-pieza=historial-cadenas] button").ClickAsync();
 
         cut.FindAll("[data-pieza=cadenas] tbody tr").Should().HaveCount(10);
         cut.FindAll("[data-pieza=historial-cadenas] tbody tr").Should().HaveCount(100);
         cut.Find("[data-pieza=historial-cadenas] [role=alert]").TextContent.Should().Contain("No se pudo actualizar el historial.");
-        cut.FindAll("[data-pieza=historial-cadenas] button").Single(b => b.TextContent.Trim() == "Volver a los cambios más recientes").Click();
+        await cut.FindAll("[data-pieza=historial-cadenas] button").Single(b => b.TextContent.Trim() == "Volver a los cambios más recientes").ClickAsync();
 
         cut.FindAll("[data-pieza=historial-cadenas] [role=alert]").Should().BeEmpty();
         cut.Find("[data-pieza=historial-cadenas] button").TextContent.Trim().Should().Be("Ver cambios anteriores");
@@ -1149,19 +1149,19 @@ public class InboundConfiguracionTests : BunitContext
     }
 
     [Fact]
-    public void Si_la_consulta_devuelve_null_al_paginar_se_retiran_los_datos_anteriores()
+    public async Task Si_la_consulta_devuelve_null_al_paginar_se_retiran_los_datos_anteriores()
     {
         _leer = q => q.AntesDeVersion is null ? Lectura(ConCambios(101)) : null;
         var cut = Render<GobiernoDeInbound>();
 
-        cut.Find("[data-pieza=historial-cadenas] button").Click();
+        await cut.Find("[data-pieza=historial-cadenas] button").ClickAsync();
 
         cut.FindAll("[data-pieza=cadenas], [data-pieza=historial-cadenas]").Should().BeEmpty();
         cut.Find(".contenedor-pagina").TextContent.Should().Contain("Estos ajustes no están disponibles para tu cuenta en esta organización.");
     }
 
     [Fact]
-    public void El_error_de_lectura_de_cadenas_permite_reintentar_sin_confundirse_con_la_convalidacion()
+    public async Task El_error_de_lectura_de_cadenas_permite_reintentar_sin_confundirse_con_la_convalidacion()
     {
         _leer = _ => throw new InvalidOperationException();
         var cut = Render<GobiernoDeInbound>();
@@ -1169,7 +1169,7 @@ public class InboundConfiguracionTests : BunitContext
             .And.Contain("La convalidación entre organizaciones aún no está disponible.");
 
         _leer = _ => Lectura(ConfiguracionInboundTenant.PorOmision());
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").Click();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").ClickAsync();
 
         cut.FindAll("[data-pieza=cadenas] tbody tr").Should().HaveCount(10);
         cut.Markup.Should().NotContain("No se pudieron cargar las automatizaciones");
@@ -1250,10 +1250,10 @@ public class InboundConfiguracionTests : BunitContext
         cut.Find("[data-pieza=registro]").TextContent.Should().Contain("02/11/2026 11:05").And.Contain("Elena Gracia Sanz");
         cut.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar").HasAttribute("disabled").Should().BeTrue();
 
-        cut.FindAll("[data-pieza=convalidacion] input[type=checkbox]").First(c => c.ParentElement!.TextContent.Contains("Plásticos Jalón")).Change(true);
+        await cut.FindAll("[data-pieza=convalidacion] input[type=checkbox]").First(c => c.ParentElement!.TextContent.Contains("Plásticos Jalón")).ChangeAsync(true);
 
         cut.Markup.Should().Contain("Hay cambios sin guardar.");
-        cut.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar").Click();
+        await cut.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar").ClickAsync();
         await cut.WaitForAssertionAsync(() => _gobierno.Guardadas.Should().ContainSingle());
         _gobierno.Guardadas.Single().Tenants.Should().BeEquivalentTo([TenantConservas, TenantPlasticos]);
         _gobierno.Guardadas.Single().Tipos.Should().BeEquivalentTo(["trabajador/aptitud"]);
@@ -1336,29 +1336,29 @@ public class InboundConfiguracionTests : BunitContext
         var cut = Render<ReglasAvisoInbound>();
         var propia = _reglas.Datos.Reglas.First(r => !r.Ajustes.DeSerie);
 
-        cut.Find($"button[aria-label='Eliminar la regla {propia.Ajustes.Nombre}']").Click();
+        await cut.Find($"button[aria-label='Eliminar la regla {propia.Ajustes.Nombre}']").ClickAsync();
 
         _reglas.Comandos.Should().BeEmpty("un clic no elimina: antes hay que confirmar");
         cut.Markup.Should().Contain("Se eliminará la regla").And.Contain("No se puede deshacer");
-        cut.FindAll("button").Last(b => b.TextContent.Trim() == "Eliminar regla").Click();
+        await cut.FindAll("button").Last(b => b.TextContent.Trim() == "Eliminar regla").ClickAsync();
         await cut.WaitForAssertionAsync(() => _reglas.Comandos.Should().ContainSingle().Which.Referencia.Should().Be(propia.Referencia));
     }
 
     [Fact]
-    public void Activar_la_convalidacion_sin_ninguna_organizacion_o_tipo_no_se_puede_guardar_y_una_busqueda_sin_resultados_lo_dice()
+    public async Task Activar_la_convalidacion_sin_ninguna_organizacion_o_tipo_no_se_puede_guardar_y_una_busqueda_sin_resultados_lo_dice()
     {
         var vacio = GobiernoEjemplo(activa: false) with { Convalidacion = new ConvalidacionConfigurada(false, [], []) };
         _gobierno.Datos = vacio;
         var cut = GobiernoConGuardado();
 
-        cut.Find("[data-pieza=convalidacion] [role=switch]").Click();
+        await cut.Find("[data-pieza=convalidacion] [role=switch]").ClickAsync();
 
         cut.Markup.Should().Contain("Hay cambios sin guardar.");
         var guardar = cut.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar");
         guardar.HasAttribute("disabled").Should().BeTrue();
         guardar.GetAttribute("title").Should().Contain("elige al menos una organización y un tipo");
 
-        cut.Find("input[type=search]").Input("zzz");
+        await cut.Find("input[type=search]").InputAsync("zzz");
         cut.Find("[data-pieza=sin-tipos]").TextContent.Should().Contain("Ningún tipo coincide con la búsqueda");
     }
 
@@ -1412,9 +1412,9 @@ public class InboundConfiguracionTests : BunitContext
         _reglas.Datos = ReglasEjemplo();
         _reglas.RechazoAlEscribir = AutorizacionInboundErrores.SinCapacidad;
         var reglas = Render<ReglasAvisoInbound>();
-        reglas.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir regla").Click();
-        Escribir(reglas, "[role=dialog] input[type=text]", "Aviso a 20 días");
-        Guardar(reglas).Click();
+        await reglas.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir regla").ClickAsync();
+        await EscribirAsync(reglas, "[role=dialog] input[type=text]", "Aviso a 20 días");
+        await Guardar(reglas).ClickAsync();
         await reglas.WaitForAssertionAsync(() => reglas.Markup.Should().Contain("No tienes permiso para cambiar"));
         reglas.Markup.Should().Contain("Añadir regla de aviso", "el panel sigue abierto");
 
@@ -1422,22 +1422,22 @@ public class InboundConfiguracionTests : BunitContext
         _gobierno.Datos = GobiernoEjemplo();
         _gobierno.RechazoAlGuardar = "Sin permiso sobre el gobierno";
         var gobierno = GobiernoConGuardado();
-        gobierno.FindAll("[data-pieza=convalidacion] input[type=checkbox]").First(c => c.ParentElement!.TextContent.Contains("Plásticos Jalón")).Change(true);
-        gobierno.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar").Click();
+        await gobierno.FindAll("[data-pieza=convalidacion] input[type=checkbox]").First(c => c.ParentElement!.TextContent.Contains("Plásticos Jalón")).ChangeAsync(true);
+        await gobierno.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar").ClickAsync();
         await gobierno.WaitForAssertionAsync(() => gobierno.Markup.Should().Contain("Sin permiso sobre el gobierno"));
         gobierno.Markup.Should().Contain("Hay cambios sin guardar.", "no se da por guardado");
         gobierno.FindAll("[role=switch]").Should().NotBeEmpty("la pantalla sigue con sus datos");
     }
 
     [Fact]
-    public void Dos_tipos_con_el_mismo_nombre_en_entidades_distintas_se_marcan_por_separado()
+    public async Task Dos_tipos_con_el_mismo_nombre_en_entidades_distintas_se_marcan_por_separado()
     {
         _gobierno.Datos = GobiernoEjemplo();
         var cut = GobiernoConGuardado();
 
         var seguros = cut.FindAll("[data-pieza=convalidacion] input[type=checkbox]").Where(c => c.ParentElement!.TextContent.Trim() == "Seguro").ToList();
         seguros.Should().HaveCount(2);
-        seguros[0].Change(true);
+        await seguros[0].ChangeAsync(true);
 
         cut.FindAll("[data-pieza=convalidacion] input[type=checkbox]").Where(c => c.ParentElement!.TextContent.Trim() == "Seguro")
             .Count(c => c.HasAttribute("checked")).Should().Be(1);
@@ -1518,7 +1518,7 @@ public class InboundConfiguracionTests : BunitContext
     private IReadOnlyList<ToastMensaje> Avisos => Services.GetRequiredService<ToastService>().Mensajes;
 
     [Fact]
-    public void El_gobierno_marca_la_vista_previa_conserva_la_lectura_y_no_deja_guardar()
+    public async Task El_gobierno_marca_la_vista_previa_conserva_la_lectura_y_no_deja_guardar()
     {
         _gobierno.Datos = GobiernoEjemplo();
 
@@ -1545,13 +1545,13 @@ public class InboundConfiguracionTests : BunitContext
         // Tras cada acción la página se repinta y los manejadores cambian de identidad: cada elemento se vuelve a buscar.
         var interruptorLibre = cut.Find("[data-pieza=convalidacion] [role=switch]");
         interruptorLibre.RemoveAttribute("disabled");
-        interruptorLibre.Click();
+        await interruptorLibre.ClickAsync();
         var opcionLibre = cut.FindAll("[data-pieza=convalidacion] input[type=checkbox]")[0];
         opcionLibre.RemoveAttribute("disabled");
-        opcionLibre.Change(true);
+        await opcionLibre.ChangeAsync(true);
         var guardarLibre = cut.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar");
         guardarLibre.RemoveAttribute("disabled");
-        guardarLibre.Click();
+        await guardarLibre.ClickAsync();
         cut.Markup.Should().NotContain("Hay cambios sin guardar.").And.NotContain("Guardado.");
         _gobierno.Guardadas.Should().BeEmpty();
         Avisos.Should().BeEmpty();
