@@ -39,8 +39,9 @@ public partial class EvidenciasInboundBajoRuntimeTests
         var alta = await RegistroPrevio(contexto, Alcance()).Handle(new RegistrarVeredictoInboundCommand(
             _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal), CancellationToken.None);
         alta.EsExitoso.Should().BeTrue();
-        await using var aplicacion = AplicacionSinSesion();
+        await using var aplicacion = AplicacionSinSesion(TimeProvider.System);
         using var servicio = Servicio(aplicacion);
+        var accesosAntes = (await AccesosEnElTenantPropietarioAsync()).Count(a => a.UsuarioId == _usuarioLector);
 
         await servicio.ProcesarAsync(CancellationToken.None);
         (await DecisionAsync(alta.Valor)).Estado.Should().Be(EstadoVeredictoInbound.EnVentana, "el plazo de Deshacer sigue abierto");
@@ -57,17 +58,22 @@ public partial class EvidenciasInboundBajoRuntimeTests
         (evidencia.Id, evidencia.Estado).Should().Be((decision.EvidenciaId!.Value, EstadoEvidenciaInbound.Aceptada));
         var auditoria = await lectura.RegistrosAuditoria.SingleAsync(r => r.EntidadId == evidencia.Id);
         (auditoria.TipoActor, auditoria.ActorRealUsuarioId).Should().Be((TipoActorAuditoria.Sistema, (Guid?)_usuarioLector));
-        (await AccesosEnElTenantPropietarioAsync()).Should().Contain(a => a.UsuarioId == _usuarioLector,
+        (await AccesosEnElTenantPropietarioAsync()).Count(a => a.UsuarioId == _usuarioLector).Should().BeGreaterThan(accesosAntes,
             "la lectura del original queda a nombre de quien decidió");
     }
 
-    /// <summary>Lo que cambió entre decidir y aplicar se comprueba al aplicar.</summary>
+    /// <summary>
+    /// Lo que cambió entre decidir y aplicar se comprueba al aplicar. «Sin cambios» es el control: los mismos pasos y el mismo
+    /// reloj, y se aplica.
+    /// </summary>
     [Theory]
-    [InlineData("sin cartera")]
-    [InlineData("cuenta desactivada")]
-    [InlineData("rol de solo lectura")]
-    [InlineData("lectura revocada")]
-    public async Task El_servidor_no_aplica_lo_que_quien_decidio_ya_no_podria_aplicar(string caso)
+    [InlineData("sin cambios", true)]
+    [InlineData("sin cartera", false)]
+    [InlineData("cuenta desactivada", false)]
+    [InlineData("rol de solo lectura", false)]
+    [InlineData("lectura revocada", false)]
+    [InlineData("rechazo", false)]
+    public async Task El_servidor_solo_aplica_lo_que_quien_decidio_todavia_podria_aplicar(string caso, bool seAplica)
     {
         if (caso != "sin cartera")
             await DarCarteraAsync();
@@ -75,7 +81,8 @@ public partial class EvidenciasInboundBajoRuntimeTests
         await reloj.AvanzarAsync(-PlazoDelServidor);
         await using var contexto = AbrirContexto();
         var alta = await RegistroPrevio(contexto, Alcance(), reloj: reloj).Handle(new RegistrarVeredictoInboundCommand(
-            _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal), CancellationToken.None);
+            _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal,
+            caso == "rechazo" ? new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Ilegible, "No se lee.") : null), CancellationToken.None);
         alta.EsExitoso.Should().BeTrue();
         await reloj.AvanzarAsync(PlazoDelServidor);
         await using (var cambio = Contexto(_lector.Id))
@@ -95,14 +102,40 @@ public partial class EvidenciasInboundBajoRuntimeTests
             (await propietario.ConsentimientosLecturaDocumental.SingleAsync(c => c.Id == _consentimiento)).Revocar(_usuarioContratista, DateTime.UtcNow);
             await propietario.SaveChangesAsync();
         }
-        await using var aplicacion = AplicacionSinSesion();
+        await using var aplicacion = AplicacionSinSesion(reloj);
         using var servicio = Servicio(aplicacion);
 
         await servicio.ProcesarAsync(CancellationToken.None);
 
-        (await DecisionAsync(alta.Valor)).Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+        (await DecisionAsync(alta.Valor)).Estado.Should().Be(seAplica ? EstadoVeredictoInbound.Materializado : EstadoVeredictoInbound.EnVentana);
         await using var lectura = Contexto(_lector.Id);
-        (await lectura.EvidenciasInbound.AnyAsync()).Should().BeFalse();
+        (await lectura.EvidenciasInbound.AnyAsync()).Should().Be(seAplica);
+    }
+
+    [Fact]
+    public async Task El_servidor_y_la_pantalla_a_la_vez_dejan_una_sola_evidencia()
+    {
+        await DarCarteraAsync();
+        var reloj = await RelojDeVeredictos.FijarAsync(_cadena);
+        await reloj.AvanzarAsync(-PlazoDelServidor);
+        await using var contexto = AbrirContexto();
+        var alta = await RegistroPrevio(contexto, Alcance(), reloj: reloj).Handle(new RegistrarVeredictoInboundCommand(
+            _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal), CancellationToken.None);
+        alta.EsExitoso.Should().BeTrue();
+        await reloj.AvanzarAsync(PlazoDelServidor);
+        await using var aplicacion = AplicacionSinSesion(reloj);
+        using var servicio = Servicio(aplicacion);
+        await using var pantalla = AbrirContexto();
+        var materializar = CrearMaterializacion(pantalla, pantalla, reloj);
+
+        await Task.WhenAll(
+            Task.Run(() => servicio.ProcesarAsync(CancellationToken.None)),
+            Task.Run(() => materializar.Handle(new MaterializarVeredictosInboundCommand(alta.Valor), CancellationToken.None)));
+
+        var decision = await DecisionAsync(alta.Valor);
+        decision.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
+        await using var lectura = Contexto(_lector.Id);
+        (await lectura.EvidenciasInbound.SingleAsync()).Id.Should().Be(decision.EvidenciaId!.Value);
     }
 
     /// <summary>Renovado o retirado de verdad por el Tenant de la Empresa contratista, con el listado de la base.</summary>
@@ -162,10 +195,10 @@ public partial class EvidenciasInboundBajoRuntimeTests
     }
 
     private static AplicacionDecisionesInboundHostedService Servicio(ServiceProvider aplicacion) =>
-        new(aplicacion.GetRequiredService<IServiceScopeFactory>(), eleccionLider: null!, TimeProvider.System,
+        new(aplicacion.GetRequiredService<IServiceScopeFactory>(), eleccionLider: null!, aplicacion.GetRequiredService<TimeProvider>(),
             NullLogger<AplicacionDecisionesInboundHostedService>.Instance, aplicacion.GetRequiredService<IConfiguration>());
 
-    private ServiceProvider AplicacionSinSesion()
+    private ServiceProvider AplicacionSinSesion(TimeProvider reloj)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
@@ -180,6 +213,8 @@ public partial class EvidenciasInboundBajoRuntimeTests
         });
         builder.Services.AddApplication();
         builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
+        // El de la prueba: la decisión, el servicio, el comando y el disparador miran la misma hora.
+        builder.Services.AddSingleton(reloj);
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddLocalization();
         builder.Services.AddSingleton<IDataProtectionProvider>(_proteccion);
