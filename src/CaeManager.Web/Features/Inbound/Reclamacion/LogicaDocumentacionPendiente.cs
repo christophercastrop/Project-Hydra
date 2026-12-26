@@ -4,13 +4,14 @@ using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 namespace CaeManager.Web.Features.Inbound.Reclamacion;
 
 /// <summary>
-/// Una Empresa contratista en la pantalla: sus documentos y, por contrato de acceso, los recuentos de sus Trabajadores sin ningún
-/// documento validado (<paramref name="SinDocumentos"/>).
+/// Una Empresa contratista en la pantalla: sus documentos y, por contrato de acceso, los recuentos de sus Trabajadores sin
+/// documentos validados en él (<paramref name="SinDocumentos"/>).
 /// </summary>
 public sealed record EmpresaConDocumentacionPendiente(
     Guid EmpresaContratistaId, string? EmpresaContratista, IReadOnlyList<RequisitoPendienteDto> Pendientes,
     IReadOnlyList<AvisoVencimientoDto> Avisos, IReadOnlyList<ComprobacionDocumentalInboundDto> SinDocumentos)
 {
+    /// <summary>La suma de las líneas del detalle: un Trabajador en dos contratos cuenta en los dos, porque cada uno se acredita aparte.</summary>
     public int RequisitosSinDocumentos => SinDocumentos.Sum(c => c.RequisitosPorComprobar);
 }
 
@@ -24,7 +25,7 @@ public static class LogicaDocumentacionPendiente
 {
     /// <summary>
     /// Una fila por documento, sin Empresas contratistas vacías, las que más deben primero. Una Empresa contratista sale también si
-    /// solo tiene Trabajadores sin ningún documento validado.
+    /// solo tiene Trabajadores sin documentos validados en su contrato.
     /// </summary>
     public static IReadOnlyList<EmpresaConDocumentacionPendiente> Preparar(ReclamacionRequisitosInboundDto datos)
     {

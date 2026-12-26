@@ -135,11 +135,11 @@
                                             {
                                                 <span class="inbound-secundario">@Textos["DetalleSinDocumentos"]</span>
                                                 <ul data-pieza="sin-documentos">
-                                                    @foreach (var contrato in empresa.SinDocumentos)
+                                                    @foreach (var (contrato, numero) in empresa.SinDocumentos.Select((c, i) => (c, i + 1)))
                                                     {
                                                         <li>
                                                             <span class="dpe-requisito">@DetalleSinDocumentos(contrato)</span>
-                                                            <a href="/inbound/contratos/@contrato.ContratoAccesoId" aria-label="@Textos["VerContratoDe", nombre]">@Textos["VerContrato"]</a>
+                                                            <a href="/inbound/contratos/@contrato.ContratoAccesoId" aria-label="@(empresa.SinDocumentos.Count == 1 ? Textos["VerContratoDe", nombre] : Textos["VerContratoNumeroDe", numero, nombre])">@(empresa.SinDocumentos.Count == 1 ? Textos["VerContrato"] : Textos["VerContratoNumero", numero])</a>
                                                         </li>
                                                     }
                                                 </ul>

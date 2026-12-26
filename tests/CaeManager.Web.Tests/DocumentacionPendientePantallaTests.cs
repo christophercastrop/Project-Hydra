@@ -285,7 +285,7 @@ public partial class DocumentacionPendientePantallaTests : BunitContext
         cut.Markup.Should().NotContain("No hay documentación pendiente");
         cut.Find("tbody[data-empresa] th").TextContent.Should().Contain("Limpiezas Gállego S.L.");
         cut.Find("td[data-celda=pendientes]").TextContent.Should().Contain("5 requisitos de Trabajadores sin documentos validados").And.NotContain("Ninguno");
-        cut.Find("[data-pieza=resumen]").TextContent.Should().Contain("Requisitos de Trabajadores sin documentos validados: 5");
+        cut.Find("[data-pieza=resumen]").TextContent.Should().Contain("Requisitos de Trabajadores sin documentos validados en su contrato: 5");
         await cut.Find("tbody[data-empresa] button").ClickAsync(new MouseEventArgs());
         var lineas = cut.FindAll("[data-pieza=sin-documentos] li");
         lineas.Should().HaveCount(2);
@@ -293,6 +293,8 @@ public partial class DocumentacionPendientePantallaTests : BunitContext
         lineas[1].TextContent.Should().Contain("Trabajadores: 2 · Requisitos pendientes: 3 · Por validar: 1");
         lineas.Select(l => l.QuerySelector("a")!.GetAttribute("href")).Should().Equal(
             $"/inbound/contratos/{norte.ContratoAccesoId}", $"/inbound/contratos/{sur.ContratoAccesoId}");
+        lineas.Select(l => l.QuerySelector("a")!.GetAttribute("aria-label")).Should().Equal(
+            "Ver contrato 1 de Limpiezas Gállego S.L.", "Ver contrato 2 de Limpiezas Gállego S.L.");
     }
 
     [Fact]

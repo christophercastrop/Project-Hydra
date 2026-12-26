@@ -12,7 +12,7 @@ namespace CaeManager.Web.Features.Inbound.Reclamacion.Pages;
 /// y lo que vence de hoy a 30 días (<see cref="ReclamacionEmpresaContratistaDto.Avisos"/>, con
 /// <see cref="ModoAvisosVencimientoInbound.Proximos30Dias"/>; Chris, 2026-12-02, «Rango hasta 30 días»). La pantalla no calcula nada: la autoridad
 /// es la de <see cref="ObtenerReclamacionRequisitosInboundQuery"/> (ValidarInbound y Asignación de Cartera), y solo agrupa por
-/// documento y filtra por nombre. Los Trabajadores confirmados sin ningún documento validado salen solo como recuento por contrato de
+/// documento y filtra por nombre. Los Trabajadores confirmados sin documentos validados en su contrato salen solo como recuento por contrato de
 /// acceso (<see cref="ReclamacionRequisitosInboundDto.ComprobacionesPorReclamar"/>), sin nombre ni requisito. Lo que la Empresa contratista ya subió y espera veredicto no sale ni como pendiente ni como
 /// próximo a vencer: la consulta lo quita con el índice de documentos por validar (IN-D7, Chris, 2026-11-30). Huecos declarados: sin contacto de reclamación legible ni historial de reclamaciones (Comunicaciones),
 /// no hay envío, «Última reclamación», «Cuenta» ni CIF; el selector de Cliente empresarial de la maqueta falta: el DTO solo trae el Centro, no el Cliente empresarial de cada fila.
