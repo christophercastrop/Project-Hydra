@@ -26,6 +26,7 @@ public interface IAlertaCriticaRepository
     Task<AlertaCriticaConversacion?> ObtenerPendientePorConversacionAsync(Guid conversacionId, CancellationToken cancellationToken);
     /// <summary>La que muestra la conversación: la Pendiente si la hay; si no, la más reciente ya resuelta.</summary>
     Task<AlertaCriticaConversacion?> ObtenerVigentePorConversacionAsync(Guid conversacionId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<string>> ObtenerTextosResueltosAsync(Guid conversacionId, Guid mensajeActualId, CancellationToken cancellationToken);
     Task<AlertaCriticaConversacion?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken);
     void Agregar(AlertaCriticaConversacion alerta);
 }
@@ -76,8 +77,24 @@ public class AlertaCriticaService(
         if (mensaje.Direccion != DireccionMensaje.Entrante || mensaje.EsAutomatico || tenantActual.TenantId is not { } tenantId) return;
         var reglas = opciones.CurrentValue.ExpresionesPorOperadorCae.GetValueOrDefault(tenantId);
         var coincidencia = DetectorExpresionesCriticas.Detectar(mensaje, reglas);
-        // Solo deduplica contra una alerta Pendiente: una Descartada o ConfirmadaYDerivada no silencia un caso crítico nuevo del mismo hilo.
+        // Una sola Pendiente por hilo. Las decisiones previas solo cuentan para las citas del caso ya resuelto.
         if (coincidencia is null || await repositorio.ObtenerPendientePorConversacionAsync(mensaje.ConversacionId, cancellationToken) is not null) return;
+
+        try
+        {
+            if (DetectorExpresionesCriticas.PuedeContenerCitas(mensaje))
+            {
+                var resueltos = await repositorio.ObtenerTextosResueltosAsync(mensaje.ConversacionId, mensaje.Id, cancellationToken);
+                if (resueltos.Count > 0)
+                    coincidencia = DetectorExpresionesCriticas.Detectar(mensaje, reglas, resueltos);
+            }
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning("Se conserva la detección inicial del mensaje {MensajeId} al consultar las citas. {Diagnostico}",
+                mensaje.Id, DiagnosticoExcepcion.Describir(ex));
+        }
+        if (coincidencia is null) return;
 
         var alerta = new AlertaCriticaConversacion(mensaje, coincidencia.Texto, coincidencia.Expresion, tenantId, DateTime.UtcNow);
         // La indisponibilidad de la segunda opinión nunca impide la alerta determinista. Sin Nivel 0

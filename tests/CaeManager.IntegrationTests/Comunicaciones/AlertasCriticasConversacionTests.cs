@@ -90,6 +90,31 @@ public class AlertasCriticasConversacionTests : IAsyncLifetime
         new(db, tenant, new TenantSoloInboundService(db, TimeProvider.System), NullLogger<CoordinadoresQueVenConversacion>.Instance);
 
     [Fact]
+    public async Task La_respuesta_que_cita_el_caso_descartado_se_guarda_con_la_decision_original()
+    {
+        await using (var db = CrearContexto(_tenantA))
+            (await CrearHandler(db, _tenantA, "DireccionCae").Handle(new(_conversacion, _alerta, false), default)).EsExitoso.Should().BeTrue();
+
+        await using (var db = CrearContexto(_tenantA))
+        {
+            var tenant = new TenantActualAmbiental { TenantId = _tenantA };
+            var servicio = new AlertaCriticaService(new AlertaCriticaRepository(db, tenant), new NotificacionUsuarioRepository(db),
+                new Directorio(), QueVen(db, tenant), tenant, new Opciones(), new Opinion(), new InstruccionHabilitada(), NullLogger<AlertaCriticaService>.Instance);
+            var respuesta = new Mensaje(_conversacion, DireccionMensaje.Entrante, CanalConversacion.Correo,
+                "empresa@example.test", "Gracias.<blockquote>Inspección de Trabajo</blockquote>", DateTime.UtcNow);
+            db.Mensajes.Add(respuesta);
+            await servicio.ProcesarAsync(respuesta, default);
+            await db.SaveChangesAsync();
+        }
+
+        await using var lectura = CrearContexto(_tenantA);
+        (await lectura.Mensajes.CountAsync()).Should().Be(2);
+        var original = await lectura.AlertasCriticasConversacion.SingleAsync();
+        original.Id.Should().Be(_alerta);
+        original.Estado.Should().Be(EstadoAlertaCritica.Descartada);
+    }
+
+    [Fact]
     public async Task Tras_descartar_un_caso_critico_nuevo_del_mismo_hilo_vuelve_a_alertar_y_la_base_solo_admite_una_Pendiente()
     {
         await using (var db = CrearContexto(_tenantA))

@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -17,22 +16,30 @@ public static class DetectorExpresionesCriticas
         "acció legal", "accions legals", "requerimiento de la inspección", "requeriment de la inspecció"
     });
 
-    public static CoincidenciaCritica? Detectar(Mensaje mensaje, IReadOnlyList<string>? expresiones = null)
+    public static bool PuedeContenerCitas(Mensaje mensaje) =>
+        mensaje.Canal == CanalConversacion.Correo && CitasDeAlerta.PuedeContenerCitas(mensaje.CuerpoHtml);
+
+    public static CoincidenciaCritica? Detectar(Mensaje mensaje, IReadOnlyList<string>? expresiones = null,
+        IReadOnlyList<string>? textosResueltos = null)
     {
         if (mensaje.Direccion != DireccionMensaje.Entrante) return null;
-        var texto = WebUtility.HtmlDecode(Regex.Replace(mensaje.CuerpoHtml, "<[^>]*>", " ", RegexOptions.None, TimeSpan.FromSeconds(1)));
-        var (normalizado, posiciones) = NormalizarConPosiciones(texto);
+        var cuerpo = new CitasDeAlerta(mensaje.CuerpoHtml,
+            mensaje.Canal == CanalConversacion.Correo ? textosResueltos : null);
+        var (normalizado, posiciones) = NormalizarConPosiciones(cuerpo.Texto);
         foreach (var expresion in expresiones ?? ExpresionesPredeterminadas)
         {
             if (string.IsNullOrWhiteSpace(expresion) || expresion.Length > 200) continue;
             var expresionNormalizada = Normalizar(expresion);
             if (expresionNormalizada.Length == 0) continue;
             var patron = @"(?<![\p{L}\p{N}])" + Regex.Escape(expresionNormalizada) + @"(?![\p{L}\p{N}])";
-            var coincidencia = Regex.Match(normalizado, patron, RegexOptions.None, TimeSpan.FromSeconds(1));
-            if (!coincidencia.Success) continue;
-            // El fragmento incluye siempre la coincidencia, también en mensajes largos.
-            var inicio = Math.Max(0, posiciones[coincidencia.Index] - 150);
-            return new CoincidenciaCritica(expresion, texto.Substring(inicio, Math.Min(4000, texto.Length - inicio)));
+            var indiceCita = 0;
+            foreach (var coincidencia in Regex.EnumerateMatches(normalizado, patron, RegexOptions.None, TimeSpan.FromSeconds(1)))
+            {
+                var inicio = posiciones[coincidencia.Index];
+                var fin = posiciones[coincidencia.Index + coincidencia.Length - 1] + 1;
+                if (cuerpo.Fragmento(inicio, fin, ref indiceCita) is { } fragmento)
+                    return new CoincidenciaCritica(expresion, fragmento);
+            }
         }
         return null;
     }
