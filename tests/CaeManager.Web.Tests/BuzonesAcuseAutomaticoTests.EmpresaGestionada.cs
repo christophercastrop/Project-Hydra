@@ -250,14 +250,17 @@ public partial class BuzonesAcuseAutomaticoTests
     {
         var empresas = DosEmpresas();
         empresas.FalloEmpresas = new InvalidOperationException("empresas caídas");
-        var cut = Renderizar(new MediadorBuzones { Conexiones = [Buzon("cae")] }, empresas: empresas);
+        var mediador = new MediadorBuzones { Conexiones = [Buzon("cae")] };
+        var cut = Renderizar(mediador, empresas: empresas);
         cut.Find("[data-testid=aviso-empresas-no-cargadas]").GetAttribute("role").Should().Be("alert");
         cut.FindAll("[data-testid=interruptor-acuse]").Should().ContainSingle("los buzones del Tenant activo siguen");
 
         empresas.FalloEmpresas = null;
+        mediador.FallaElListado = true;
         cut.Find("[data-testid=reintentar-empresas]").Click();
 
         cut.FindAll("[data-testid=aviso-empresas-no-cargadas]").Should().BeEmpty();
+        cut.FindAll("[data-testid=interruptor-acuse]").Should().ContainSingle("solo se relee lo que falló");
         Pulsada(cut).Should().Be("Propia");
     }
 

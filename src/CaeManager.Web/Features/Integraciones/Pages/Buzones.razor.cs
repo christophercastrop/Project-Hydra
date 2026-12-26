@@ -166,7 +166,7 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
         }
     }
 
-    /// <summary>«Reintentar» de los avisos del Tenant activo: vuelve a leer las Empresas gestionadas si fallaron, y los buzones.</summary>
+    /// <summary>«Reintentar» de los avisos del Tenant activo: vuelve a leer solo lo que falló, para no perder lo que sí está a la vista.</summary>
     private async Task ReintentarAsync()
     {
         if (_reintentando || _procesandoId is not null || _dispuesto) return;
@@ -175,7 +175,7 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
         _procesandoId = Guid.Empty;
         try
         {
-            await RecargarSinPropagarAsync();
+            if (_cargaFallida || _elegiblesFallidos) await RecargarSinPropagarAsync();
             if (_empresasFallidas && !_dispuesto) await CargarEmpresasAsync(_cancelacion.Token);
         }
         catch (OperationCanceledException) when (_cancelacion.IsCancellationRequested)

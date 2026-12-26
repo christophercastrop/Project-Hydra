@@ -892,6 +892,18 @@ public class BuzonGen2Tests : BunitContext
     }
 
     [Fact]
+    public async Task Un_buzon_sin_carpetas_lo_dice_y_no_pide_elegir_una()
+    {
+        var escenario = new Escenario();
+        escenario.Conexiones.Add(Conexion(ConexionAId, "CAE Norte"));
+        var (cut, _) = Renderizar(escenario);
+
+        await ElegirConexion(cut, ConexionAId);
+
+        cut.Markup.Should().Contain("Este buzón no tiene carpetas").And.NotContain("Selecciona una carpeta");
+    }
+
+    [Fact]
     public async Task En_Sesion_Privilegiada_no_se_ofrece_reintentar_las_carpetas_que_no_se_leen()
     {
         var escenario = new Escenario();

@@ -138,4 +138,5 @@
   <data name="NombreAsignarClienteEmpresarial" xml:space="preserve"><value>Assignar el Client empresarial</value></data>
   <data name="ListaSinActualizar" xml:space="preserve"><value>No s'ha pogut actualitzar la llista: pot faltar el més recent.</value></data>
   <data name="MensajeConAdjuntos" xml:space="preserve"><value>Amb adjunts</value></data>
+  <data name="BuzonSinCarpetas" xml:space="preserve"><value>Aquesta bústia no té carpetes</value></data>
 </root>
