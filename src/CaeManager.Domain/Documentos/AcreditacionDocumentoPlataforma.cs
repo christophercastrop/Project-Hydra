@@ -374,11 +374,13 @@ public class AcreditacionDocumentoPlataforma : EntidadBase, IAccionAuditoriaProp
     /// </summary>
     public void ReiniciarPorCambioDePlataforma()
     {
-        Estado = EstadoAcreditacion.PendienteDeSubir;
+        // La acción propia, solo en las que de verdad dicen algo de la plataforma anterior.
+        if (Estado != EstadoAcreditacion.PendienteDeSubir || !Vigencia.EstaSinConfirmar)
+            Estado = EstadoAcreditacion.PendienteDeSubir;
         UltimoCambioEstadoAManoId = null;
         AnotarVigencia(VigenciaEnPlataforma.SinConfirmar);
         _accionAuditoria = RegistroAuditoria.AccionPlataformaCambiada;
-        // Como al renovar: una pantalla abierta antes del cambio no escribe sobre ella sin verlo.
+        // Como al renovar: quien escriba con la versión anterior recibe conflicto.
         RenovarVersion();
     }
 

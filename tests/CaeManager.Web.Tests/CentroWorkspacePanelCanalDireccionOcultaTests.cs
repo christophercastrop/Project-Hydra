@@ -194,6 +194,23 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle().Which.MotivoDelCambio.Should().Be(motivo);
     }
 
+    [Fact]
+    public async Task El_motivo_elegido_para_una_plataforma_no_vale_para_otra()
+    {
+        var (cut, mediador) = Pintar(Guardada, oculta: false, conAlgoAnotado: 3);
+        await Boton(cut, "Editar").ClickAsync(new MouseEventArgs());
+        await Boton(cut, "¿No es correcta? Elegir manualmente").ClickAsync(new MouseEventArgs());
+        Task Elegir(Guid id) => cut.InvokeAsync(() => cut.FindComponent<SelectorEntidad>().Instance.ValorChanged.InvokeAsync(id.ToString()));
+
+        await Elegir(Catalogo[0].Id);
+        await cut.Find("[data-motivo=correccion]").ChangeAsync(new ChangeEventArgs { Value = "on" });
+        await Elegir(Guid.NewGuid());
+
+        cut.Find("[data-motivo=correccion]").HasAttribute("checked").Should().BeFalse();
+        await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle().Which.MotivoDelCambio.Should().BeNull();
+    }
+
     private static string TextoDe(IRenderedComponent<CentroWorkspacePanel> cut) => string.Concat(cut.Nodes.Select(n => n.TextContent));
 
     private static Task MarcarQuitarAsync(IRenderedComponent<CentroWorkspacePanel> cut) =>

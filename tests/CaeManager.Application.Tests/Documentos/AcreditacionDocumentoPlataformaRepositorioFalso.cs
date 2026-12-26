@@ -37,12 +37,12 @@ public class AcreditacionDocumentoPlataformaRepositorioFalso : IAcreditacionDocu
         return ObtenerPorDocumentoIdAsync(documentoId, cancellationToken);
     }
 
-    /// <summary>Las que el próximo guardado compara sin cambiarlas.</summary>
     public Task<IReadOnlyList<AcreditacionDocumentoPlataforma>> ObtenerVigentesPorCanalActualizadasAsync(
         Guid canalGestionDocumentalId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<AcreditacionDocumentoPlataforma>>(
             Acreditaciones.Where(a => a.CanalGestionDocumentalId == canalGestionDocumentalId).ToList());
 
+    /// <summary>Las que el próximo guardado compara sin cambiarlas.</summary>
     public List<AcreditacionDocumentoPlataforma> SoloComparadas { get; } = [];
 
     public void ExigirMismaVersionAlGuardar(AcreditacionDocumentoPlataforma acreditacion) => SoloComparadas.Add(acreditacion);

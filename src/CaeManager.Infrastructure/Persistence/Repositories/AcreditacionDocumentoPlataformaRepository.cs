@@ -35,12 +35,19 @@ public class AcreditacionDocumentoPlataformaRepository(CaeManagerDbContext dbCon
     public async Task<IReadOnlyList<AcreditacionDocumentoPlataforma>> ObtenerPorDocumentoIdActualizadasAsync(Guid documentoId, CancellationToken cancellationToken = default) =>
         await dbContext.ListarActualesAsync(dbContext.AcreditacionesDocumentoPlataforma, a => a.DocumentoId == documentoId, cancellationToken);
 
-    public async Task<IReadOnlyList<AcreditacionDocumentoPlataforma>> ObtenerVigentesPorCanalActualizadasAsync(Guid canalGestionDocumentalId, CancellationToken cancellationToken = default) =>
-        await dbContext.ListarActualesAsync(
+    public async Task<IReadOnlyList<AcreditacionDocumentoPlataforma>> ObtenerVigentesPorCanalActualizadasAsync(Guid canalGestionDocumentalId, CancellationToken cancellationToken = default)
+    {
+        // Dos lecturas: el filtro de ListarActualesAsync también se evalúa en memoria y no puede consultar otra tabla.
+        var delCanal = await dbContext.ListarActualesAsync(
             dbContext.AcreditacionesDocumentoPlataforma,
-            a => a.CanalGestionDocumentalId == canalGestionDocumentalId
-                && !dbContext.Documentos.Any(d => d.Id == a.DocumentoId && d.SustituidoEnUtc != null),
-            cancellationToken);
+            a => a.CanalGestionDocumentalId == canalGestionDocumentalId, cancellationToken);
+        var documentoIds = delCanal.Select(a => a.DocumentoId).ToList();
+        var sustituidos = await dbContext.Documentos
+            .Where(d => documentoIds.Contains(d.Id) && d.SustituidoEnUtc != null)
+            .Select(d => d.Id)
+            .ToListAsync(cancellationToken);
+        return delCanal.Where(a => !sustituidos.Contains(a.DocumentoId)).ToList();
+    }
 
     /// <summary>Un UPDATE que deja la misma <c>Version</c>, con la original en el WHERE, como el de Conversacion.</summary>
     public void ExigirMismaVersionAlGuardar(AcreditacionDocumentoPlataforma acreditacion)

@@ -600,8 +600,8 @@ else
 
                 @if (CambiaDePlataforma)
                 {
-                    <MotivoCambioDePlataforma @key="@(claves.De(("motivo-plataforma", _rechazosDeCanal)))" Valor="_motivoCambioDePlataforma"
-                                              ValorChanged="v => _motivoCambioDePlataforma = v" Afectadas="_acreditacionesDelCanalEditando"
+                    <MotivoCambioDePlataforma @key="@(claves.De(("motivo-plataforma", _rechazosDeCanal, _proveedorPlataformaCaeIdEdicion)))" Valor="MotivoElegido"
+                                              ValorChanged="v => ElegirMotivoDePlataforma(v, turno)" Afectadas="_acreditacionesDelCanalEditando"
                                               Deshabilitado="CamposCanalBloqueados" />
                 }
 
@@ -1303,13 +1303,17 @@ else
     private bool _drawerCanalVisible;
     private Guid? _canalIdEditando;
     private Guid? _proveedorGuardado;
-    private MotivoCambioDeProveedor? _motivoCambioDePlataforma;
+    private (string Proveedor, MotivoCambioDeProveedor Motivo)? _motivoCambioDePlataforma;
     private int _acreditacionesDelCanalEditando;
 
     /// <summary>El acceso ya tenía Plataforma CAE y en el formulario hay otra: hay que decir por qué.</summary>
     private bool CambiaDePlataforma =>
         _canalIdEditando is not null && _proveedorGuardado is { } guardado
         && Guid.TryParse(_proveedorPlataformaCaeIdEdicion, out var elegido) && elegido != guardado;
+
+    /// <summary>El motivo vale para la plataforma sobre la que se eligió: con otra delante, se vuelve a preguntar.</summary>
+    private MotivoCambioDeProveedor? MotivoElegido =>
+        CambiaDePlataforma && _motivoCambioDePlataforma is { } m && m.Proveedor == _proveedorPlataformaCaeIdEdicion ? m.Motivo : null;
     private Guid _versionCanalEditando;
     private string _etiquetaPropositoEdicion = string.Empty;
     private string _tipoCanalEdicion = nameof(TipoCanalGestion.Plataforma);
@@ -2284,6 +2288,13 @@ else
             _tipoCanalEdicion = tipo;
     }
 
+    private void ElegirMotivoDePlataforma(MotivoCambioDeProveedor? motivo, (TaskCompletionSource Formulario, int Rechazos) turno)
+    {
+        if (LlegaTarde(turno))
+            return;
+        _motivoCambioDePlataforma = motivo is { } m ? (_proveedorPlataformaCaeIdEdicion, m) : null;
+    }
+
     private void ElegirProveedorAMano(string id, (TaskCompletionSource Formulario, int Rechazos) turno)
     {
         if (LlegaTarde(turno))
@@ -2455,7 +2466,7 @@ else
                     notas, _cambiarCredencialesEdicion,
                     string.IsNullOrWhiteSpace(_usuarioEdicion) ? null : _usuarioEdicion,
                     string.IsNullOrWhiteSpace(_contrasenaEdicion) ? null : _contrasenaEdicion,
-                    _versionCanalEditando, cambiarUrlAcceso, CambiaDePlataforma ? _motivoCambioDePlataforma : null));
+                    _versionCanalEditando, cambiarUrlAcceso, MotivoElegido));
             }
             else
             {
