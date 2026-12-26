@@ -1,4 +1,5 @@
 using CaeManager.Domain.Comunicaciones;
+using CaeManager.Domain.Integraciones;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Repositories;
@@ -57,6 +58,39 @@ public class MensajeExternoIdAcotadoPorConexionTests : IAsyncLifetime
             existeParaSuPropiaConexion.Should().BeTrue();
             existeParaOtraConexion.Should().BeFalse(
                 "el mensaje pertenece a la línea A — la ingesta de la línea B no debe tratarlo como ya recibido");
+        }
+    }
+
+    /// <summary>Conectar de nuevo un buzón crea otra conexión; sus correos conservan el Id.</summary>
+    [Theory]
+    [InlineData("identidad-1", "antes@ejemplo.es", true)]
+    [InlineData(null, "CAE@ejemplo.es", true)]
+    [InlineData("identidad-2", "cae@ejemplo.es", false)]
+    [InlineData(null, "otro@ejemplo.es", false)]
+    public async Task ExisteMensajeExterno_ve_el_correo_que_entro_por_otra_conexion_del_mismo_buzon(
+        string? identidadAnterior, string direccionAnterior, bool mismoBuzon)
+    {
+        var actual = new ConexionIntegracion("cae@ejemplo.es", "Buzón");
+        actual.FijarIdentidadBuzon("identidad-1");
+        var anterior = new ConexionIntegracion(direccionAnterior, "Buzón");
+        if (identidadAnterior is not null)
+            anterior.FijarIdentidadBuzon(identidadAnterior);
+
+        await using (var contexto = CrearContexto())
+        {
+            var hilo = new Conversacion("Hilo");
+            hilo.AsociarConexion(anterior.Id, "hilo-1");
+            hilo.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "contacto@ejemplo.es", "Hola", mensajeExternoId: "msg-1");
+            contexto.AddRange(actual, anterior, hilo);
+            await contexto.SaveChangesAsync();
+        }
+
+        await using (var contexto = CrearContexto())
+        {
+            var repositorio = new ConversacionRepository(contexto);
+
+            (await repositorio.ExisteMensajeExternoAsync(actual.Id, "msg-1")).Should().Be(mismoBuzon);
+            (await repositorio.ObtenerMensajesExternosExistentesAsync(actual.Id, ["msg-1"])).Should().HaveCount(mismoBuzon ? 1 : 0);
         }
     }
 

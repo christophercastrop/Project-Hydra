@@ -105,7 +105,8 @@ public interface IConversacionRepository
     /// <summary>
     /// Idempotencia ante reintentos de notificación de webhook (P3-33): true
     /// si ya existe un Mensaje con ese Id externo (Message-Id de Graph o
-    /// wamid de WhatsApp) EN ESA CONEXIÓN. Acotado por
+    /// wamid de WhatsApp) EN ESA CONEXIÓN o, si es de Microsoft 365, en otra del mismo buzón: conectarlo de
+    /// nuevo crea otra conexión y sus correos conservan el Id. Acotado por
     /// <paramref name="conexionIntegracionId"/> (auditoría módulo 6): el
     /// espacio de Message-Id/wamid pertenece al buzón/línea que lo emitió,
     /// no al tenant entero — sin este filtro, dos conexiones del mismo
