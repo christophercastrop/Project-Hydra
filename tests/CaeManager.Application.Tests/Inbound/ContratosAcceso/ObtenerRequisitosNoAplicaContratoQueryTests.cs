@@ -42,6 +42,7 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
     private readonly ContratoAcceso _contrato;
     private readonly TipoDocumento _formacion;
     private readonly Documento _respaldo;
+    private readonly CatalogoBaseQueryContextFalso _catalogo = new();
     private readonly ActividadCatalogo _soldadura = new("soldadura-b11l", "Soldadura");
     private readonly RiesgoCatalogo _altura = RiesgoCatalogo.Nuevo("trabajos-en-altura-b11l", "Trabajos en altura");
 
@@ -98,6 +99,24 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
     }
 
     [Fact]
+    public async Task Dos_Actividades_y_un_riesgo_que_piden_el_mismo_tipo_salen_con_su_nombre()
+    {
+        var montaje = new ActividadCatalogo("montaje-b11l", "Montaje");
+        _catalogo.Actividades.AddRange([_soldadura, montaje]);
+        _catalogo.Riesgos.Add(_altura);
+        _contratosConsulta.ListaActividades.Add(ActividadContrato.Anadir(_contrato.Id, montaje, _usuario));
+        var deSoldadura = Requisito(ConActividad(PlantillaRequisitos.ParaActividad(_soldadura)));
+        var deMontaje = Requisito(PlantillaRequisitos.ParaActividad(montaje));
+        var deRiesgo = Requisito(ConRiesgo(PlantillaRequisitos.ParaRiesgo(_altura), validado: true));
+        var deCentro = Requisito(PlantillaRequisitos.ParaCentro(_centro));
+
+        var lectura = await Leer();
+
+        lectura!.Requisitos.Select(r => (r.RequisitoId, r.CapaNombre)).Should().Equal(
+            (deMontaje.Id, "Montaje"), (deSoldadura.Id, "Soldadura"), (deRiesgo.Id, "Trabajos en altura"), (deCentro.Id, null));
+    }
+
+    [Fact]
     public async Task Cada_requisito_que_lee_es_uno_que_Marcar_admite_y_uno_que_no_sale_Marcar_lo_rechaza()
     {
         // Paridad con el Command: el universo es una sola definición, pero esto lo comprueba desde fuera.
@@ -138,6 +157,9 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
         filaVehiculo.Entidad.Should().Be(EntidadRequisito.VehiculoOMaquina);
         filaVehiculo.TiposContratacion.Should().Be(TiposContratacion.Todos);
         filaVehiculo.AdmiteNoAplica.Should().BeTrue();
+        vehiculo.BloqueaAcceso.Should().BeTrue("control positivo: está marcado como obligatorio");
+        filaVehiculo.NivelHoy!.BloqueaAcceso.Should().BeFalse("los documentos de un vehículo o máquina no impiden la entrada");
+        filaVehiculo.NivelHoy.BloqueaAccesoConjunto.Should().NotBe(true);
     }
 
     // ── «No aplica» vigente ──────────────────────────────────────────────────────────
@@ -517,12 +539,110 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
         (await Leer()).Should().NotBeNull("control: el contrato del Tenant de la sesión sí se lee");
     }
 
+    // ── Actividades que hoy no cuentan ───────────────────────────────────────────────
+
+    [Theory]
+    [InlineData("futura")]
+    [InlineData("acabada")]
+    [InlineData("en curso")]
+    [InlineData("acaba hoy")]
+    public async Task El_nivel_de_una_Actividad_solo_sale_como_de_hoy_mientras_cuenta_en_el_contrato(string caso)
+    {
+        var deCentro = Requisito(PlantillaRequisitos.ParaCentro(_centro));
+        var deActividad = Requisito(PlantillaRequisitos.ParaActividad(_soldadura));
+        ActividadContrato enContrato;
+        if (caso == "futura")
+            enContrato = ActividadContrato.Anadir(_contrato, _soldadura, _usuario, Hoy.AddDays(5), Hoy);
+        else
+        {
+            enContrato = ActividadContrato.Anadir(_contrato.Id, _soldadura, _usuario);
+            if (caso == "acabada") enContrato.Cerrar(_contrato, Hoy.AddDays(-1), "Fin de los trabajos", _usuario, Ahora.AddDays(-1).UtcDateTime);
+            if (caso == "acaba hoy") enContrato.Cerrar(_contrato, Hoy, "Fin de los trabajos", _usuario, Ahora.UtcDateTime);
+        }
+        _contratosConsulta.ListaActividades.Add(enContrato);
+        var cuenta = caso is "en curso" or "acaba hoy";
+
+        var lectura = await Leer();
+
+        var fila = lectura!.Requisitos.Single(r => r.RequisitoId == deActividad.Id);
+        fila.SinActividadHoy.Should().Be(!cuenta);
+        (fila.NivelHoy is not null).Should().Be(cuenta);
+        fila.AdmiteNoAplica.Should().BeTrue("se puede preparar o corregir aunque hoy no se exija");
+        var centro = lectura.Requisitos.Single(r => r.RequisitoId == deCentro.Id);
+        centro.SinActividadHoy.Should().BeFalse();
+        centro.NivelHoy!.CubreNiveles.Should().Be(cuenta ? 2 : 1, "el conjunto de hoy no suma lo que hoy no se pide");
+    }
+
+    [Fact]
+    public async Task Con_dos_periodos_de_la_misma_Actividad_basta_con_que_uno_cuente_hoy()
+    {
+        var requisito = Requisito(PlantillaRequisitos.ParaActividad(_soldadura));
+        var acabada = ActividadContrato.Anadir(_contrato.Id, _soldadura, _usuario);
+        acabada.Cerrar(_contrato, Hoy.AddDays(-1), "Fin de los trabajos", _usuario, Ahora.AddDays(-1).UtcDateTime);
+        _contratosConsulta.ListaActividades.AddRange([acabada, ActividadContrato.Anadir(_contrato, _soldadura, _usuario, Hoy, Hoy)]);
+
+        var fila = (await Leer())!.Requisitos.Single(r => r.RequisitoId == requisito.Id);
+
+        fila.SinActividadHoy.Should().BeFalse();
+        fila.NivelHoy.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task En_un_contrato_que_aun_no_ha_empezado_la_Actividad_se_mira_en_su_primer_dia()
+    {
+        var inicio = Hoy.AddDays(10);
+        var futuro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), inicio, null, null);
+        _contratosConsulta.ListaContratos.Add(futuro);
+        Requisito(PlantillaRequisitos.ParaActividad(_soldadura));
+        _contratosConsulta.ListaActividades.Add(ActividadContrato.Anadir(futuro.Id, _soldadura, _usuario));
+
+        (await Leer(contratoId: futuro.Id))!.Requisitos.Single().SinActividadHoy.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Un_requisito_de_Empresa_de_una_Actividad_acabada_no_se_atribuye_al_pais()
+    {
+        var plantilla = PlantillaRequisitos.ParaActividad(_soldadura);
+        var tipo = new TipoDocumento("Certificado fiscal", 12, true, 2, AmbitoAplicacion.Empresa);
+        _tipos.ListaTiposDocumento.Add(tipo);
+        plantilla.AnadirRequisito(tipo, new RequisitoBase("b11l-act", "Base fiscal", "Convenio", NivelExigencia.N2), Atributos(OrigenRequisito.Convenio));
+        _plantillas.Plantillas.Add(plantilla);
+        var acabada = ActividadContrato.Anadir(_contrato.Id, _soldadura, _usuario);
+        acabada.Cerrar(_contrato, Hoy.AddDays(-1), "Fin de los trabajos", _usuario, Ahora.AddDays(-1).UtcDateTime);
+        _contratosConsulta.ListaActividades.Add(acabada);
+
+        var fila = (await Leer())!.Requisitos.Single();
+
+        fila.SinActividadHoy.Should().BeTrue();
+        fila.ExcluidoPorPais.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task El_pais_sigue_constando_aunque_la_Actividad_que_lo_pide_no_haya_empezado()
+    {
+        var plantilla = PlantillaRequisitos.ParaActividad(_soldadura);
+        var tipo = new TipoDocumento("Certificado fiscal", 12, true, 2, AmbitoAplicacion.Empresa);
+        _tipos.ListaTiposDocumento.Add(tipo);
+        plantilla.AnadirRequisito(tipo, new RequisitoBase("b11l-act-pais", "Base fiscal", "Convenio", NivelExigencia.N2),
+            Atributos(OrigenRequisito.Convenio) with { SePideA = DestinatarioRequisito.Extranjeros });
+        _plantillas.Plantillas.Add(plantilla);
+        _contratosConsulta.ListaActividades.Add(ActividadContrato.Anadir(_contrato, _soldadura, _usuario, Hoy.AddDays(5), Hoy));
+
+        _contrato.FijarPaisEmpresaContratista("ES");
+        (await Leer())!.Requisitos.Single().ExcluidoPorPais.Should().BeTrue("tampoco se le pedirá cuando empiece");
+
+        _contrato.FijarPaisEmpresaContratista("FR");
+        var extranjera = (await Leer())!.Requisitos.Single();
+        extranjera.ExcluidoPorPais.Should().BeFalse();
+        extranjera.SinActividadHoy.Should().BeTrue();
+    }
+
     // ── Apoyo ────────────────────────────────────────────────────────────────────────
 
     private Task<RequisitosNoAplicaContratoDto?> Leer(AlcanceDatosServiceFalso? alcance = null, Guid? contratoId = null) =>
         new ObtenerRequisitosNoAplicaContratoQueryHandler(
                 _contratosConsulta, _plantillasConsulta, _tipos, alcance ?? new AlcanceDatosServiceFalso(), new RelojFijo(Ahora),
-                new AutorizacionInboundQuePermite(), _documentos)
+                new AutorizacionInboundQuePermite(), _documentos, _catalogo)
             .Handle(new ObtenerRequisitosNoAplicaContratoQuery(contratoId ?? _contrato.Id), CancellationToken.None);
 
     private PlantillaRequisitos ConActividad(PlantillaRequisitos plantilla)
@@ -565,7 +685,7 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
         new(new ExcepcionesFalsas(_plantillasConsulta.Excepciones), _contratos, _documentos, new AlcanceDatosServiceFalso(),
             new TransaccionDeComandoFalsa(), _unitOfWork, new RelojFijo(Ahora), new AutorizacionInboundQuePermite(),
             new EmisorRequisitosNoAplica(new(_contratosConsulta, _plantillasConsulta, _tipos, new AlcanceDatosServiceFalso(),
-                new RelojFijo(Ahora), new AutorizacionInboundQuePermite(), _documentos)));
+                new RelojFijo(Ahora), new AutorizacionInboundQuePermite(), _documentos, _catalogo)));
 
     private MarcarNoAplicaRequisitoCommand Peticion(Guid requisitoId) =>
         new(_contrato.Id, requisitoId, null, "No subirá a la plataforma elevadora", "Ana Ruiz", "Directora de PRL", _respaldo.Id);

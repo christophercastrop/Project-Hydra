@@ -81,6 +81,7 @@ public class MarcarNotificadoClienteCommandHandlerTests
             .Handle(new MarcarNotificadoClienteCommand(visita.Id, true, versionVista), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        resultado.Error.Mensaje.Should().Contain("modificó esta visita. Revisa la versión actual");
         visita.NotificadoCliente.Should().BeFalse();
         unitOfWork.VecesGuardado.Should().Be(0);
     }
@@ -95,5 +96,26 @@ public class MarcarNotificadoClienteCommandHandlerTests
 
         resultado.EsExitoso.Should().BeTrue();
         visita.NotificadoCliente.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Tras_una_reactivacion_en_otra_sesion_solo_marca_con_la_version_vigente(bool versionVigente)
+    {
+        var visita = CrearVisita();
+        var repositorio = Repositorio(visita);
+        var cancelada = repositorio.SimularReactivacionEnOtraSesion(visita);
+        var versionVista = versionVigente ? visita.Version : cancelada.Version;
+        var unitOfWork = new UnitOfWorkFalso();
+
+        var resultado = await new MarcarNotificadoClienteCommandHandler(repositorio, unitOfWork, new AlcanceDatosServiceFalso())
+            .Handle(new MarcarNotificadoClienteCommand(visita.Id, true, versionVista), CancellationToken.None);
+
+        resultado.EsExitoso.Should().Be(versionVigente);
+        if (!versionVigente)
+            resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        visita.NotificadoCliente.Should().Be(versionVigente);
+        unitOfWork.VecesGuardado.Should().Be(versionVigente ? 1 : 0);
     }
 }

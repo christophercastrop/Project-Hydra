@@ -49,8 +49,8 @@ public class Mensaje : EntidadConTenant
     public DateTime FechaUtc { get; private set; }
 
     /// <summary>
-    /// Entrante: respuesta automática, no reabre ni inicia un plazo. Saliente: acuse automático del buzón, que no cuenta
-    /// como respuesta de una persona.
+    /// Entrante: respuesta automática, no reabre ni inicia un plazo. Saliente: acuse automático del buzón o respuesta
+    /// automática de la línea de WhatsApp, que no cuentan como respuesta de una persona.
     /// </summary>
     public bool EsAutomatico { get; private set; }
     public string? MensajeExternoId { get; private set; }
@@ -104,7 +104,7 @@ public class Mensaje : EntidadConTenant
         Direccion = direccion;
         Canal = canal;
         Remitente = remitente.Trim();
-        CuerpoHtml = cuerpoHtml.Length > LongitudMaximaCuerpoHtml ? cuerpoHtml[..LongitudMaximaCuerpoHtml] : cuerpoHtml;
+        CuerpoHtml = AdjuntoMensaje.CortarSinPartirCaracter(cuerpoHtml, LongitudMaximaCuerpoHtml);
         FechaUtc = fechaUtc;
         EsAutomatico = esAutomatico;
         MensajeExternoId = mensajeExternoId;

@@ -29,7 +29,8 @@ public class RetirarTrabajadorContratoAccesoCommandValidator : AbstractValidator
 }
 
 /// <summary>
-/// Autoridad en <see cref="AutoridadDecisionTenantTec"/>, antes de leer nada. La asignación se busca en el Tenant activo
+/// Autoridad en <see cref="AutoridadDecisionTenantTec"/>, antes de leer nada y otra vez antes de confirmar.
+/// La asignación se busca en el Tenant activo
 /// (filtro de Tenant y RLS): la de otro Tenant no existe para él y responde lo mismo que una inexistente. Retirar no exige que
 /// el contrato siga vinculado ni vigente: quitar lectura siempre se puede. El disparador de inmutabilidad (una retirada, una
 /// vez) cierra la carrera entre dos retiradas.
@@ -62,8 +63,7 @@ public class RetirarTrabajadorContratoAccesoCommandHandler(
 {
     public async Task<Result> Handle(RetirarTrabajadorContratoAccesoCommand request, CancellationToken cancellationToken)
     {
-        var autoridad = await AutoridadDecisionTenantTec.ComprobarAsync(
-            autorizacionInbound, sesionPrivilegiada, actorAuditoria, currentUserService, tenantActual, administradorDelTenant, cancellationToken);
+        var autoridad = await ComprobarAutoridadAsync(cancellationToken);
         if (autoridad.EsFallido)
             return Result.Fallo(autoridad.Error);
 
@@ -97,7 +97,20 @@ public class RetirarTrabajadorContratoAccesoCommandHandler(
                 return Result.Fallo(DecisionesTenantTecErrores.YaRetirada);
             }
 
+            // El bloqueo y el guardado pueden esperar, y mientras tanto la cuenta pudo perder el rol o desactivarse.
+            // El fallo deshace la transacción.
+            var autoridadAlConfirmar = await ComprobarAutoridadAsync(ct);
+            if (autoridadAlConfirmar.EsFallido)
+            {
+                descarteCambios.DescartarCambiosPendientes();
+                return Result.Fallo(autoridadAlConfirmar.Error);
+            }
+
             return Result.Exito();
         }, cancellationToken);
     }
+
+    private Task<Result<Guid>> ComprobarAutoridadAsync(CancellationToken cancellationToken) =>
+        AutoridadDecisionTenantTec.ComprobarAsync(
+            autorizacionInbound, sesionPrivilegiada, actorAuditoria, currentUserService, tenantActual, administradorDelTenant, cancellationToken);
 }

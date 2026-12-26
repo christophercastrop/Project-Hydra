@@ -38,9 +38,8 @@ namespace CaeManager.Infrastructure.DocumentosIa;
 /// Desde Horizonte 2.4, cada sondeo también vigila si la cola está
 /// "estancada" (ver <see cref="UmbralColaEstancada"/>) y avisa por
 /// <see cref="IAlertaOperativa"/> — la alerta de guardia, distinta de
-/// <see cref="RecuperarEstancadosAsync"/>, que recupera trabajos
-/// individuales colgados en "Procesando" y no avisa a nadie porque se
-/// autocorrige solo.
+/// <see cref="RecuperarEstancadosAsync"/>, que recupera trabajos en
+/// "Procesando" y avisa al solicitante si se agotan los intentos.
 /// </summary>
 public class ProcesadorAnalisisDocumentoHostedService(
     IServiceScopeFactory ambitoFactory,
@@ -350,7 +349,10 @@ public class ProcesadorAnalisisDocumentoHostedService(
 
             try
             {
-                var motivoDescarte = await EjecutarAnalisisAsync(ambito.ServiceProvider, trabajo, stoppingToken);
+                // El análisis confirma sus propios cambios. El contexto del reclamo conserva
+                // los testigos de ese intento y guarda solo su desenlace y el aviso.
+                using var analisis = ambitoFactory.CreateScope();
+                var motivoDescarte = await EjecutarAnalisisAsync(analisis.ServiceProvider, trabajo, stoppingToken);
                 if (motivoDescarte is not null)
                 {
                     // No se hizo (p. ej. el Tenant propietario no tiene
@@ -454,6 +456,7 @@ public class ProcesadorAnalisisDocumentoHostedService(
                 "Trabajo {TrabajoId} (documento {DocumentoId}, tenant {TenantId}) llevaba más de {Umbral} en \"Procesando\" — se recupera.",
                 trabajo.Id, trabajo.DocumentoId, tenantId, UmbralEstancado);
             trabajo.RecuperarSiEstancado(UmbralEstancado, ahora);
+            await AvisarSiCorrespondeAsync(ambito.ServiceProvider, trabajo, stoppingToken);
         }
 
         await ambito.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(stoppingToken);

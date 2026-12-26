@@ -33,7 +33,8 @@ public class DecidirContratoAccesoTecCommandValidator : AbstractValidator<Decidi
 }
 
 /// <summary>
-/// Autoridad en <see cref="AutoridadDecisionTenantTec"/>, antes de leer nada. El contrato tiene que estar en
+/// Autoridad en <see cref="AutoridadDecisionTenantTec"/>, antes de leer nada y otra vez antes de confirmar.
+/// El contrato tiene que estar en
 /// <see cref="ILectorContratosVinculadosTec"/> (vinculado con el Tenant TEC del contexto, Tenant TCE con la línea Inbound
 /// vigente) y Pendiente de confirmar; si no, el mismo error para «no existe» y «no es tuyo». La transición, por
 /// <see cref="IDecisorContratoAccesoTec"/>, y su fila de auditoría van en una sola transacción: si la auditoría no se
@@ -68,8 +69,7 @@ public class DecidirContratoAccesoTecCommandHandler(
 
     public async Task<Result<ResultadoDecisionContratoTec>> Handle(DecidirContratoAccesoTecCommand request, CancellationToken cancellationToken)
     {
-        var autoridad = await AutoridadDecisionTenantTec.ComprobarAsync(
-            autorizacionInbound, sesionPrivilegiada, actorAuditoria, currentUserService, tenantActual, administradorDelTenant, cancellationToken);
+        var autoridad = await ComprobarAutoridadAsync(cancellationToken);
         if (autoridad.EsFallido)
             return Result.Fallo<ResultadoDecisionContratoTec>(autoridad.Error);
 
@@ -105,7 +105,11 @@ public class DecidirContratoAccesoTecCommandHandler(
                 default:
                     await AuditoriaDecisionContratoTec.RegistrarAsync(
                         auditoria, actorAuditoria, contrato.ContratoAccesoId, contrato.TenantTceId, decidido, ct);
-                    return Result.Exito();
+
+                    // La decisión pudo esperar a otra, y mientras tanto la cuenta pudo perder el rol o desactivarse. El fallo deshace
+                    // la transacción.
+                    var autoridadAlConfirmar = await ComprobarAutoridadAsync(ct);
+                    return autoridadAlConfirmar.EsFallido ? Result.Fallo(autoridadAlConfirmar.Error) : Result.Exito();
             }
         }, cancellationToken);
 
@@ -113,6 +117,10 @@ public class DecidirContratoAccesoTecCommandHandler(
             ? Result.Fallo<ResultadoDecisionContratoTec>(resultado.Error)
             : Result.Exito(decidido);
     }
+
+    private Task<Result<Guid>> ComprobarAutoridadAsync(CancellationToken cancellationToken) =>
+        AutoridadDecisionTenantTec.ComprobarAsync(
+            autorizacionInbound, sesionPrivilegiada, actorAuditoria, currentUserService, tenantActual, administradorDelTenant, cancellationToken);
 
     /// <summary>¿Tiene el Tenant TEC del contexto vigente un rechazo del par con <paramref name="tenantTceId"/>? (RLS por Tenant).</summary>
     private async Task<bool> ParRechazadoAsync(Guid tenantTceId, CancellationToken ct) =>

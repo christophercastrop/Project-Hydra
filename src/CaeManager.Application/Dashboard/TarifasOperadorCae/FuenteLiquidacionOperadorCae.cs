@@ -44,7 +44,7 @@ public sealed class FuenteLiquidacionOperadorCae(ICurrentUserService usuario, IO
         // El mismo conjunto que lista la pantalla y exporta el CSV (FacturacionOperadorModelo.Construir): las Empresas
         // gestionadas en el mes que además salen en la serie del Cuadro de dirección, es decir, Tenants beneficiarios
         // autorizados por la vía Outbound y alcanzados enteros por quien marca, con un punto en ese mes. Sin esta
-        // intersección, una Asignación de Operación solo Inbound dejaría marcar una liquidación que nadie ve.
+        // intersección, una gestión ya terminada o alcanzada en parte dejaría marcar una liquidación que nadie ve.
         var serie = await mediator.Send(new ObtenerSerieCuadroDireccionQuery(anyo, mes, 1), cancellationToken);
         return serie.Tenants
             .Where(t => gestionadas.Contains(t.TenantId) && t.Meses.Any(p => p.Anyo == anyo && p.Mes == mes))
