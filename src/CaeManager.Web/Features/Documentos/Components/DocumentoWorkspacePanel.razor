@@ -465,6 +465,8 @@ else
     private bool _cargando = true, _cargandoValidacion = true, _errorValidacion, _error, _editandoInformacion, _guardandoInformacion;
     private string _fechaEmisionEditada = string.Empty, _fechaVencimientoEditada = string.Empty, _comentariosEditados = string.Empty;
     private bool _noCaducaEditado;
+    /// <summary>Lo que el formulario enseñó al abrirse, para decir en el comando si alguien lo cambió.</summary>
+    private (string Fecha, bool NoCaduca) _vencimientoAlAbrir;
 
     /// <summary>El vencimiento tiene un texto que no es una fecha entera: Guardar no envía «sin vencimiento» por error.</summary>
     private bool _vencimientoNoValido;
@@ -599,6 +601,7 @@ else
         // Editar solo fechas o comentarios no puede perder la confirmación
         // de «no caduca»: se precarga y viaja de vuelta en el comando.
         _noCaducaEditado = !automatico && _detalle.EstadoVigencia == EstadoVigenciaDocumento.NoCaduca;
+        _vencimientoAlAbrir = (_fechaVencimientoEditada, _noCaducaEditado);
         _comentariosEditados = _detalle.Comentarios ?? string.Empty;
         _mensajeErrorInformacion = null;
         _vencimientoNoValido = false;
@@ -633,7 +636,8 @@ else
                 return;
             }
             var resultado = await Mediator.Send(new RenovarDocumentoCommand(detalle.Id, fechaEmision, fechaVencimiento, null, string.IsNullOrWhiteSpace(_comentariosEditados) ? null : _comentariosEditados, detalle.Version,
-                NoCaduca: _noCaducaEditado, VencimientoRevisado: true));
+                NoCaduca: _noCaducaEditado, VencimientoRevisado: true,
+                VencimientoSinTocar: _vencimientoAlAbrir == (_fechaVencimientoEditada, _noCaducaEditado)));
             if (resultado.EsFallido)
             {
                 if (generacion == _generacion) _mensajeErrorInformacion = resultado.Error.Mensaje;

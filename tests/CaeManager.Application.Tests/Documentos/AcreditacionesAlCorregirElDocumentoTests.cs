@@ -116,6 +116,50 @@ public class AcreditacionesAlCorregirElDocumentoTests
         escenario.DebenSeguirIgual();
     }
 
+    /// <summary>
+    /// La ficha se abrió con otro plazo: enseñó el vencimiento vacío (la fecha era la calculada) o el que hubiera, y al
+    /// guardar el tipo ya es otro. Lo que nadie tocó no es una decisión.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 6, false)] // el plazo se amplió a 12 meses
+    [InlineData(true, 24, false)] // se acortó a 12
+    [InlineData(true, null, true)] // ahora vence automáticamente; la ficha enseñaba «no caduca»
+    [InlineData(false, 6, false)] // dejó de vencer automáticamente
+    public async Task Cambiar_solo_la_nota_con_la_ficha_abierta_antes_de_cambiar_el_tipo_conserva_la_vigencia(
+        bool automatico, int? mesesGuardados, bool noCaducaEnsenado)
+    {
+        var escenario = new Escenario(automatico);
+        var documento = escenario.Documento;
+        var guardada = mesesGuardados is { } meses
+            ? VigenciaDocumento.VenceEl(documento.FechaEmision.AddMonths(meses))
+            : VigenciaDocumento.NoCaduca;
+        documento.CorregirVigencia(documento.FechaEmision, guardada);
+
+        await escenario.GuardarAsync(new RenovarDocumentoCommand(
+            documento.Id, documento.FechaEmision, null, null, "Nota interna", documento.Version,
+            NoCaduca: noCaducaEnsenado, VencimientoRevisado: true, VencimientoSinTocar: true));
+
+        documento.Comentarios.Should().Be("Nota interna");
+        documento.Vigencia.Should().Be(guardada);
+        escenario.DebenSeguirIgual();
+    }
+
+    [Fact]
+    public async Task Corregir_la_emision_de_un_tipo_que_dejo_de_vencer_automaticamente_conserva_el_vencimiento_que_no_se_toco()
+    {
+        var escenario = new Escenario(automatico: false);
+        var documento = escenario.Documento;
+        var vencimiento = documento.FechaVencimiento;
+        vencimiento.Should().NotBeNull("precondición");
+
+        await escenario.GuardarAsync(new RenovarDocumentoCommand(
+            documento.Id, documento.FechaEmision.AddDays(-1), null, null, null, documento.Version,
+            VencimientoRevisado: true, VencimientoSinTocar: true));
+
+        documento.FechaVencimiento.Should().Be(vencimiento);
+        escenario.DebenVolverAPendiente();
+    }
+
     [Theory]
     [InlineData("emision")]
     [InlineData("vencimiento")]

@@ -367,6 +367,7 @@ public partial class Documento360Gen2Tests : BunitContext
         comando.FechaVencimientoManual.Should().Be(
             escrito == "20/06/2026" ? new DateOnly(2026, 6, 20) : escrito is null && propia is not null ? new DateOnly(2026, 5, 10) : null);
         comando.VencimientoRevisado.Should().BeTrue("la ficha enseña el campo: vacío quiere decir vacío");
+        comando.VencimientoSinTocar.Should().Be(escrito is null, "solo es una decisión lo que alguien cambió");
         comando.NoCaduca.Should().BeFalse();
     }
 

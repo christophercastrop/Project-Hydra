@@ -131,13 +131,30 @@ public class CalculadoraEstadoDocumentoTests
     [Theory]
     [InlineData("2026-09-01", 12, "2026-09-01")] // anterior a la calculada: es propia del documento
     [InlineData("2027-03-03", 12, null)] // la calculada
-    [InlineData("2030-01-01", 12, null)] // posterior: no se conserva
+    [InlineData("2030-01-01", 12, "2030-01-01")] // posterior: el plazo se acortó, pero sigue siendo un límite
     [InlineData(null, 12, null)]
     [InlineData("2026-09-01", null, "2026-09-01")] // sin meses no hay calculada
-    public void La_fecha_propia_es_la_guardada_solo_si_llega_antes_que_la_calculada(string? guardada, int? meses, string? esperada)
+    public void La_fecha_propia_es_la_guardada_solo_si_no_es_la_calculada(string? guardada, int? meses, string? esperada)
     {
         CalculadoraEstadoDocumento.FechaVencimientoPropia(new DateOnly(2026, 3, 3), Fecha(guardada), meses)
             .Should().Be(Fecha(esperada));
+    }
+
+    [Theory]
+    [InlineData("2027-03-03", "2026-03-05", null, true)] // la calculada
+    [InlineData("2028-03-03", "2026-03-05", null, true)] // calculada con un plazo más largo: no llega antes
+    [InlineData("2026-09-01", "2026-03-05", null, false)] // escrita, antes que la calculada
+    [InlineData("2028-03-03", "2027-04-01", null, false)] // límite que solo cuenta con la emisión leída
+    [InlineData("2027-03-03", "2026-03-05", "2026-10-01", false)] // la lectura trae uno anterior
+    [InlineData("2027-03-03", "2026-03-05", "2027-03-05", true)]
+    [InlineData("2027-03-03", null, "2026-10-01", true)] // sin emisión leída no hay nada que aplicar
+    [InlineData(null, "2026-03-05", null, true)]
+    public void La_vigencia_la_fija_el_plazo_si_ningun_vencimiento_llega_antes(
+        string? guardada, string? emisionLeida, string? vencimientoLeido, bool esperado)
+    {
+        CalculadoraEstadoDocumento.LaVigenciaLaFijaElPlazo(
+                new DateOnly(2026, 3, 3), Fecha(guardada), Fecha(emisionLeida), Fecha(vencimientoLeido), vigenciaMeses: 12)
+            .Should().Be(esperado);
     }
 
     private static DateOnly? Fecha(string? iso) =>

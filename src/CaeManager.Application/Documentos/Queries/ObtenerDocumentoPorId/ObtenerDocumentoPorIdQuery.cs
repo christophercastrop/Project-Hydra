@@ -52,7 +52,7 @@ public record DocumentoDetalleDto(
     // documento sigue en uso. Opcionales y al final: ningún productor cambia.
     Guid? SustitutoId = null,
     DateTime? SustituidoEn = null,
-    // Solo en tipos con vencimiento automático: la fecha del documento que llega antes que la calculada. La ficha la
+    // Solo en tipos con vencimiento automático: la fecha del documento, si no es la calculada. La ficha la
     // precarga para poder corregirla o vaciarla.
     DateOnly? FechaVencimientoPropia = null);
 

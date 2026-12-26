@@ -52,6 +52,7 @@ public class CorregirRevisionIaDocumentoCommandHandlerTests
 
     [Theory]
     [InlineData("2026-06-30", "2026-06-30")] // propio del documento, anterior al calculado: se mantiene
+    [InlineData("2026-12-31", "2026-12-31")] // posterior a la calculada de entonces (el plazo se acortó), pero anterior a la nueva: es un límite
     [InlineData("2030-01-01", "2027-02-10")] // posterior: manda la calculada
     public async Task Corregir_la_emision_vence_en_la_fecha_que_llegue_antes(string guardado, string esperado)
     {
