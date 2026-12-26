@@ -3580,15 +3580,15 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
             var empresas = await Mediator.Send(new ObtenerEmpresasParaSelectorQuery(clienteEmpresas), _ciclo.Token);
             if (!Vigente()) return;
+            _empresasSelector = empresas;
             // Primero las relacionadas con el Cliente empresarial del hilo y detrás el resto de la cartera: el reparto de adjuntos deja
             // fijar cualquiera de ellas, y lo que allí queda pendiente se resuelve aquí. El alta comprueba el alcance en el servidor.
             if (clienteEmpresas is not null)
             {
                 var cartera = await Mediator.Send(new ObtenerEmpresasParaSelectorQuery(), _ciclo.Token);
                 if (!Vigente()) return;
-                empresas = [.. empresas.UnionBy(cartera, e => e.Id)];
+                _empresasSelector = [.. empresas.UnionBy(cartera, e => e.Id)];
             }
-            _empresasSelector = empresas;
 
             var deteccion = await Mediator.Send(new DetectarActualizacionDocumentoDesdeAdjuntoQuery(adjuntoId), _ciclo.Token);
             if (deteccion.EsFallido)
@@ -3679,9 +3679,12 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             _errorActualizarDocumento = null;
     }
 
-    // Las opciones son de un tipo y un destino: al cambiar cualquiera de los dos dejan de valer.
+    // Las opciones son de un tipo y un destino: al cambiar cualquiera de los dos dejan de valer, y con ellas el aviso que las pide.
     private void OlvidarDocumentoARenovar()
     {
+        if (_errorActualizarDocumento == ErroresTextos["DocumentoARenovarFalta"].Value
+            || _errorActualizarDocumento == ErroresTextos["DocumentoARenovarNoCargado"].Value)
+            _errorActualizarDocumento = null;
         _documentosARenovar = [];
         _documentoARenovarIdFormulario = string.Empty;
     }

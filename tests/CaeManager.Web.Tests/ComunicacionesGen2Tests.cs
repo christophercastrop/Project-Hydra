@@ -3932,6 +3932,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
         cut.Render();
 
         SelectorDeDocumento(cut).Should().BeNull();
+        cut.Markup.Should().NotContain("Elige cuál renuevas", "el aviso era de las opciones retiradas");
         FijarCampoPrivado(cut, "_trabajadorDocumentoIdFormulario", Guid.NewGuid().ToString());
         await InvocarPrivado(cut, "AplicarActualizacionDocumentoAsync");
         mediador.Enviados.OfType<ActualizarDocumentoDesdeAdjuntoCommand>().Last().DocumentoARenovarId.Should().BeNull();
@@ -4029,6 +4030,25 @@ public partial class ComunicacionesGen2Tests : BunitContext
         await AbrirYRellenarModalDocumentoAsync(cut);
 
         CampoPrivado<IReadOnlyList<EmpresaSelectorDto>>(cut, "_empresasSelector").Should().Equal(relacionada, otra);
+    }
+
+    [Fact]
+    public async Task Si_falla_la_lectura_de_la_cartera_el_modal_conserva_las_Empresas_del_Cliente_del_hilo()
+    {
+        var relacionada = new EmpresaSelectorDto(Guid.NewGuid(), "Zócalos Norte S.L.");
+        var (escenario, a, _, _) = TresConversacionesConAdjunto();
+        escenario.Interceptar = p => p switch
+        {
+            ObtenerEmpresasParaSelectorQuery { ClienteId: not null } => Ya(new List<EmpresaSelectorDto> { relacionada }),
+            ObtenerEmpresasParaSelectorQuery => Task.FromException<object?>(new InvalidOperationException("Sin conexión.")),
+            _ => InterceptarDocumento(p),
+        };
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, a.Asunto);
+
+        await AbrirYRellenarModalDocumentoAsync(cut);
+
+        CampoPrivado<IReadOnlyList<EmpresaSelectorDto>>(cut, "_empresasSelector").Should().Equal(relacionada);
     }
 
     // --- Pedir prioridad: la solicitud del Drawer (EnviarPrioridadAsync) ---
