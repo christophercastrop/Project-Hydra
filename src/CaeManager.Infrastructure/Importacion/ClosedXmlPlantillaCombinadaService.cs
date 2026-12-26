@@ -172,7 +172,8 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
         var advertencias = new List<ItemImportacionDto>();
         var omitidos = new List<ItemImportacionDto>();
 
-        var clientes = AnalizarClientes(libro, cifsExistentes, omitidos);
+        var clientesOmitidos = new List<ClienteOmitidoDto>();
+        var clientes = AnalizarClientes(libro, cifsExistentes, omitidos, clientesOmitidos);
         foreach (var c in clientes) nombresClientesDisponibles.Add(c.RazonSocial);
 
         var empresas = AnalizarEmpresas(libro, nombresEmpresasExistentes, nombresClientesDisponibles, advertencias, omitidos);
@@ -182,11 +183,11 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
         var trabajadores = AnalizarTrabajadores(libro, nombresEmpresasDisponibles, dnisExistentes, advertencias, omitidos);
 
         // Cada análisis es su propia operación: el Id viaja en el plan hasta confirmar (ver PlanImportacionCombinadaDto).
-        return new PlanImportacionCombinadaDto(Guid.NewGuid(), clientes, empresas, centros, trabajadores, advertencias, omitidos);
+        return new PlanImportacionCombinadaDto(Guid.NewGuid(), clientes, empresas, centros, trabajadores, advertencias, omitidos, clientesOmitidos);
     }
 
     private static List<ClienteImportadoDto> AnalizarClientes(
-        XLWorkbook libro, HashSet<string> cifsExistentes, List<ItemImportacionDto> omitidos)
+        XLWorkbook libro, HashSet<string> cifsExistentes, List<ItemImportacionDto> omitidos, List<ClienteOmitidoDto> clientesOmitidos)
     {
         var resultado = new List<ClienteImportadoDto>();
 
@@ -233,15 +234,22 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
                 continue;
             }
 
-            if (!cifsVistos.Add(cif))
+            var critico = TextoCelda(hoja.Cell(fila, 3))?.ToUpperInvariant();
+            if (critico is not ("C" or "N"))
             {
-                omitidos.Add(new ItemImportacionDto(HojaClientes, fila, razonSocial, "Identificación fiscal duplicada dentro del propio archivo."));
+                omitidos.Add(new ItemImportacionDto(HojaClientes, fila, razonSocial, MotivosDeOmision.CriticoNoValido));
+                clientesOmitidos.Add(new ClienteOmitidoDto(razonSocial, cif));
                 continue;
             }
 
-            var esCritico = string.Equals(TextoCelda(hoja.Cell(fila, 3)), "C", StringComparison.OrdinalIgnoreCase);
+            if (!cifsVistos.Add(cif))
+            {
+                omitidos.Add(new ItemImportacionDto(HojaClientes, fila, razonSocial, "Identificación fiscal duplicada dentro del propio archivo."));
+                clientesOmitidos.Add(new ClienteOmitidoDto(razonSocial, cif));
+                continue;
+            }
 
-            resultado.Add(new ClienteImportadoDto(razonSocial, cif, esCritico, cifsExistentes.Contains(cif), fila));
+            resultado.Add(new ClienteImportadoDto(razonSocial, cif, critico == "C", cifsExistentes.Contains(cif), fila));
         }
 
         return resultado;

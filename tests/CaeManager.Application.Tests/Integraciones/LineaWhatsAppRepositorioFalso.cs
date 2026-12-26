@@ -10,6 +10,9 @@ public class LineaWhatsAppRepositorioFalso : ILineaWhatsAppRepository
     public Task<LineaWhatsApp?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         Task.FromResult(Lineas.FirstOrDefault(l => l.Id == id));
 
+    public Task<LineaWhatsApp?> ObtenerActualPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+        ObtenerPorIdAsync(id, cancellationToken);
+
     public Task<LineaWhatsApp?> ObtenerPorConexionAsync(Guid conexionIntegracionId, CancellationToken cancellationToken = default) =>
         Task.FromResult(Lineas.FirstOrDefault(l => l.ConexionIntegracionId == conexionIntegracionId));
 

@@ -7,6 +7,7 @@ using CaeManager.Application.Documentos.Eventos;
 using CaeManager.Application.Proyectos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
+using CaeManager.Application.Trabajadores.Deteccion;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.DocumentosIa;
@@ -41,11 +42,17 @@ namespace CaeManager.Application.Documentos.Commands.RenovarDocumento;
 /// <paramref name="VencimientoRevisado"/>: quien corrige ha visto el campo del vencimiento, así que vacío significa que el
 /// documento no trae fecha propia. Sin él, y sin archivo nuevo, se mantiene la propia que constaba
 /// (<see cref="CalculadoraEstadoDocumento.FechaVencimientoPropia"/>).
+///
+/// <paramref name="VencimientoSinTocar"/>: quien corrige no ha cambiado el vencimiento ni «no caduca» desde que abrió el
+/// formulario, así que lo que llega en esos campos es lo que se le enseñó y no una decisión suya. Con el Tipo de Documento
+/// cambiado entretanto, cambiar solo la nota conserva la vigencia guardada; si el tipo no calcula el vencimiento, basta con
+/// que tampoco cambie la emisión.
 /// </summary>
 [AreaDelEncargo("Documentos")]
 public record RenovarDocumentoCommand(
     Guid Id, DateOnly FechaEmision, DateOnly? FechaVencimientoManual, string? ArchivoUrl, string? Comentarios,
-    Guid Version = default, bool NoCaduca = false, bool VencimientoRevisado = false) : ICommand<Guid>
+    Guid Version = default, bool NoCaduca = false, bool VencimientoRevisado = false,
+    bool VencimientoSinTocar = false) : ICommand<Guid>
 {
     /// <summary>
     /// El Id con el que nace el Documento nuevo al renovar con un archivo distinto; sin archivo distinto no nace ninguno
@@ -90,6 +97,7 @@ public class RenovarDocumentoCommandHandler(
     IVerificadorArchivoAlmacenado verificadorArchivo,
     INacimientoGestionAutomaticaService gestionAutomatica,
     IActorAuditoria actorAuditoria,
+    IRelevoDeteccionTrabajadoresService relevoDeteccion,
     // Opcional solo mientras la PR #2104 cambia los tests que construyen este handler: el contenedor siempre lo resuelve
     // (InvalidadorAlcanceInerte por defecto, el AlcanceDatosService del circuito en la Web). Issue #2118.
     IInvalidadorAlcance? invalidadorAlcance = null)
@@ -130,7 +138,7 @@ public class RenovarDocumentoCommandHandler(
         // cuando solo se corrigen fechas, y sustituir por un registro que comparte el blob rompería «un blob, un propietario».
         var hayArchivoNuevo = !string.IsNullOrWhiteSpace(request.ArchivoUrl) && request.ArchivoUrl != documento.ArchivoUrl;
 
-        // Al corregir el mismo archivo sin escribir otra fecha se mantiene la propia del documento, si llega antes que la
+        // Al corregir el mismo archivo sin escribir otra fecha se mantiene la propia del documento, si no es la
         // calculada, salvo que quien corrige haya vaciado el campo a la vista; un archivo nuevo trae la suya.
         var propia = !hayArchivoNuevo && tipoDocumento.AplicaVencimientoAutomatico
             ? CalculadoraEstadoDocumento.FechaVencimientoPropia(
@@ -142,9 +150,15 @@ public class RenovarDocumentoCommandHandler(
         // Solo una edición de comentarios conserva la vigencia histórica del tipo automático.
         // Guardar sin tocar la nota vuelve a calcularla, también si estaba sin confirmar.
         var soloComentarios = !hayArchivoNuevo && request.FechaEmision == documento.FechaEmision
-            && request.Comentarios != documento.Comentarios && !request.NoCaduca && !retiraLaPropia
-            && (request.FechaVencimientoManual is null || request.FechaVencimientoManual == documento.FechaVencimiento);
-        var vigencia = soloComentarios && tipoDocumento.AplicaVencimientoAutomatico
+            && request.Comentarios != documento.Comentarios
+            && (request.VencimientoSinTocar || (!request.NoCaduca && !retiraLaPropia
+                && (request.FechaVencimientoManual is null || request.FechaVencimientoManual == documento.FechaVencimiento)));
+        // Si el tipo no calcula el vencimiento, el que no se ha tocado es el guardado, aunque el formulario se abriera
+        // cuando el tipo todavía lo calculaba y no lo enseñara. Con otra emisión no: esa fecha salía de la anterior.
+        var conservaLaGuardada = tipoDocumento.AplicaVencimientoAutomatico
+            ? soloComentarios
+            : request.VencimientoSinTocar && !hayArchivoNuevo && request.FechaEmision == documento.FechaEmision;
+        var vigencia = conservaLaGuardada
             ? documento.Vigencia
             : CalculadoraEstadoDocumento.ResolverVigencia(
                 tipoDocumento.AplicaVencimientoAutomatico, tipoDocumento.VigenciaMeses,
@@ -297,15 +311,16 @@ public class RenovarDocumentoCommandHandler(
 
         // La mensualidad entra por aquí, no por Crear: el certificado de agosto reemplaza al de julio renovándolo.
         // Sin este reencolado, el archivo nuevo jamás se validaría. Mismo SaveChangesAsync que el resto del cambio —
-        // se confirman juntos o ninguno, la garantía de CrearDocumentoCommand. Los análisis IA
-        // (VerificacionIa/DeteccionTrabajadores) siguen sin reencolarse al renovar — decisión pendiente aparte, por su
-        // coste de LLM en cada renovación (plan de la épica, PR-3).
+        // se confirman juntos o ninguno, la garantía de CrearDocumentoCommand. VerificacionIa sigue sin
+        // reencolarse al renovar, por su coste de LLM; la detección de personal sí (Chris, 2026-12-26).
         if (tipoDocumento.PerfilDocumentoOficial != PerfilDocumentoOficial.Ninguno)
         {
             var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
             colaAnalisis.Agregar(new TrabajoAnalisisDocumento(
                 nuevo.Id, usuarioId, TipoAnalisisDocumento.VerificacionFirmaDigital));
         }
+
+        await relevoDeteccion.AgregarAsync(anterior, nuevo, tipoDocumento, cancellationToken);
 
         request.RegistrarAlta?.Invoke(nuevo.Id);
         await unitOfWork.SaveChangesAsync(cancellationToken);

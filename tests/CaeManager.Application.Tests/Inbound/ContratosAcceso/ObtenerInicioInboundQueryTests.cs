@@ -43,7 +43,7 @@ public class ObtenerInicioInboundQueryTests
         var resumen = await Leer(ParteInicioInbound.Reclamaciones);
 
         resumen!.DocumentosPorValidar.Should().BeNull("contarlos es otra lectura, que las demás cifras no esperan");
-        resumen.Reclamaciones.Should().Be(new ReclamacionesInicioInboundDto(1, 2, 2, 1));
+        resumen.Reclamaciones.Should().Be(new ReclamacionesInicioInboundDto(2, 2, 3, 1));
         _consultas.Enviadas.OfType<ObtenerColaValidacionInboundQuery>().Should().BeEmpty();
 
         var recuento = await Leer(ParteInicioInbound.DocumentosPorValidar);
@@ -54,6 +54,17 @@ public class ObtenerInicioInboundQueryTests
             "el Inicio no enseña esos contadores y cada uno se paga en cada visita");
         _consultas.Enviadas.OfType<ObtenerReclamacionRequisitosInboundQuery>().Single().Modo.Should().Be(ModoAvisosVencimientoInbound.Proximos30Dias);
         _consultas.Enviadas.OfType<ObtenerColaValidacionInboundQuery>().Single().SinAntecedentesNiLotes.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Si_la_cola_cambia_mientras_se_cuenta_responde_sin_la_cifra()
+    {
+        _consultas.AlAbrir = () => throw new ColaValidacionCambianteException();
+
+        var resumen = await Leer(ParteInicioInbound.DocumentosPorValidar);
+
+        resumen.Should().NotBeNull("no es un fallo de la lectura");
+        resumen!.DocumentosPorValidar.Should().BeNull("no es una cola vacía");
     }
 
     [Theory]
@@ -255,7 +266,17 @@ public class ObtenerInicioInboundQueryTests
         {
             var pendiente = new RequisitoPendienteDto(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Seguro", default, null, null, false, null, null);
             var aviso = new AvisoVencimientoDto(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Seguro", default, null, null, null, null);
-            return new([new(Guid.NewGuid(), null, [pendiente, pendiente], [aviso]), new(Guid.NewGuid(), null, [], [aviso])], 1);
+            var conPendientes = Guid.NewGuid();
+            // Cuentan la que ya tenía pendientes (una sola vez) y la que solo tiene Trabajadores sin documentos; no la que espera veredicto.
+            return new([new(conPendientes, null, [pendiente, pendiente], [aviso]), new(Guid.NewGuid(), null, [], [aviso])], 1)
+            {
+                Comprobaciones =
+                [
+                    new(Guid.NewGuid(), Guid.NewGuid(), conPendientes, 1, 1, 0),
+                    new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1, 2, 0),
+                    new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1, 0, 1),
+                ],
+            };
         }
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>

@@ -50,6 +50,7 @@ public class ObtenerLoteReclamacionDeSeleccionQueryHandler(IMediator mediator, R
 
         var deTrabajadores = await empresaEmpleadora.ReagruparAsync(
             await mediator.Send(new ObtenerLoteReclamacionQuery(IncluirPendientesSinFecha: true) { Seleccion = seleccion }, cancellationToken),
+            centroId: null,
             cancellationToken);
 
         if (request.Origen != OrigenSeleccionReclamacion.Empresas)

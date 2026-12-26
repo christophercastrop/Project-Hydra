@@ -396,7 +396,7 @@ public class AsistenteIaAgenteTests : BunitContext
     }
 
     [Fact]
-    public void Un_plan_que_no_se_pudo_guardar_no_se_puede_confirmar()
+    public async Task Un_plan_que_no_se_pudo_guardar_no_se_puede_confirmar_ni_descartar()
     {
         Configurar(anthropic: true, agenteReal: true);
         GuionDeAgente(PlanConfirmable());
@@ -408,6 +408,30 @@ public class AsistenteIaAgenteTests : BunitContext
         panel.Find(".plan-confirmar").GetAttribute("aria-disabled").Should().Be("true");
         panel.Find(".plan-confirmar").Click();
         _mediador.De<ConfirmarPlanTareaAsistenteCommand>().Should().BeEmpty();
+        panel.Find(".plan-descartar").HasAttribute("disabled").Should().BeTrue();
+        // Un clic ya encolado puede llegar después de que se deshabilite el botón.
+        var plan = panel.FindComponent<PlanAsistente>().Instance;
+        await panel.InvokeAsync(() => plan.OnDescartar.InvokeAsync());
+        _mediador.De<DescartarTareaAsistenteCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_falla_la_relectura_del_plan_sustituido_no_se_descarta_con_la_version_anterior_ni_sin_version()
+    {
+        Configurar(anthropic: true, agenteReal: true);
+        GuionDeAgente(PlanConfirmable());
+        var panel = Abrir();
+        Enviar(panel, "reclama");
+        panel.Find(".plan-descartar").HasAttribute("disabled").Should().BeFalse();
+
+        _mediador.Guion[typeof(ObtenerTareaAsistenteQuery)] = _ =>
+            Result.Fallo<TareaAsistenteDto>(Error.Crear("Prueba.Lectura", "No se pudo leer el plan."));
+        panel.Find(".plan-tenants select").Change(TenantB.ToString());
+
+        panel.Find(".plan-descartar").HasAttribute("disabled").Should().BeTrue();
+        var plan = panel.FindComponent<PlanAsistente>().Instance;
+        await panel.InvokeAsync(() => plan.OnDescartar.InvokeAsync());
+        _mediador.De<DescartarTareaAsistenteCommand>().Should().BeEmpty();
     }
 
     [Fact]
@@ -437,7 +461,9 @@ public class AsistenteIaAgenteTests : BunitContext
 
         panel.Find(".plan-descartar").Click();
 
-        _mediador.De<DescartarTareaAsistenteCommand>().Should().ContainSingle().Which.TareaId.Should().Be(TareaId);
+        var descarte = _mediador.De<DescartarTareaAsistenteCommand>().Should().ContainSingle().Which;
+        descarte.TareaId.Should().Be(TareaId);
+        descarte.VersionVista.Should().Be(VersionTarea);
         panel.Find(".plan-cerrado").TextContent.Should().Contain("No se ha hecho nada");
     }
 

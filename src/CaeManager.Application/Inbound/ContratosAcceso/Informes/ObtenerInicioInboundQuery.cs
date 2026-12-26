@@ -61,7 +61,14 @@ public sealed class ObtenerInicioInboundQueryHandler(
         int? documentos = null;
         ReclamacionesInicioInboundDto? reclamaciones = null;
         if (validar && request.Parte == ParteInicioInbound.DocumentosPorValidar && disponibilidad.Habilitada)
-            documentos = (await mediador.Send(new ObtenerColaValidacionInboundQuery { SinAntecedentesNiLotes = true }, ct)).Count;
+        {
+            // Que la cola cambie mientras se cuenta no es un fallo: el Inicio dice que no tiene la cifra, sin alerta de error.
+            try
+            {
+                documentos = (await mediador.Send(new ObtenerColaValidacionInboundQuery { SinAntecedentesNiLotes = true }, ct)).Count;
+            }
+            catch (ColaValidacionCambianteException) { }
+        }
 
         if (validar && request.Parte == ParteInicioInbound.Reclamaciones)
         {
@@ -70,7 +77,8 @@ public sealed class ObtenerInicioInboundQueryHandler(
             if (listado is null)
                 return null;
             var pendientes = listado.EmpresasContratistas.Where(e => e.Pendientes.Count > 0)
-                .Select(e => e.EmpresaContratistaId).ToHashSet();
+                .Select(e => e.EmpresaContratistaId)
+                .Concat(listado.ComprobacionesPorReclamar.Select(c => c.EmpresaContratistaId)).ToHashSet();
             var avisos = listado.EmpresasContratistas.Where(e => e.Avisos.Count > 0)
                 .Select(e => e.EmpresaContratistaId).ToHashSet();
             reclamaciones = new(pendientes.Count, avisos.Count, pendientes.Union(avisos).Count(), listado.ParticipacionesSinValorar);

@@ -380,4 +380,33 @@ public class UnifiedTimelineTests : BunitContext
 
         cut.Markup.Should().Contain("Repetición — ya reclamado");
     }
+
+    /// <summary>Con dos correos de la misma hora, el aviso suelto no diría de cuál es: va dentro del suyo.</summary>
+    [Theory]
+    [InlineData("es-ES", "Faltan archivos de este correo")]
+    [InlineData("ca-ES", "Falten fitxers d'aquest correu")]
+    public void El_aviso_de_que_faltan_archivos_va_en_su_correo_y_en_el_idioma_de_la_pantalla(string cultura, string esperado)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = new System.Globalization.CultureInfo(cultura);
+        try
+        {
+            var hora = new DateTime(2026, 8, 8, 9, 0, 0, DateTimeKind.Utc);
+            var (primero, segundo) = (CrearMensaje(hora, "Primero"), CrearMensaje(hora, "Segundo"));
+
+            var cut = Render<UnifiedTimeline>(parametros => parametros
+                .Add(p => p.Mensajes, [primero, segundo])
+                .Add(p => p.Participantes, [])
+                .Add(p => p.Eventos, [new EventoDetalleDto(Guid.NewGuid(), TipoEventoConversacion.AdjuntosSinGuardar, primero.Id, hora, "")]));
+
+            var filas = cut.FindAll(".timeline-mensaje-fila");
+            filas[0].TextContent.Should().Contain("Primero").And.Contain(esperado);
+            filas[1].TextContent.Should().Contain("Segundo").And.NotContain(esperado);
+            cut.FindAll(".timeline-evento-fila").Should().BeEmpty();
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
 }

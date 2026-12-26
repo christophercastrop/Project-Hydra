@@ -9,6 +9,7 @@ using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -89,9 +90,13 @@ public record ReclamacionEmpresaContratistaDto(
     Guid EmpresaContratistaId, string? EmpresaContratista, IReadOnlyList<RequisitoPendienteDto> Pendientes,
     IReadOnlyList<AvisoVencimientoDto> Avisos);
 
-/// <summary>Asignaciones confirmadas con requisitos sin evidencia propia. La ausencia de una entrada B-21 no demuestra que falte la subida.</summary>
+/// <summary>
+/// Asignaciones confirmadas con requisitos sin evidencia propia. La ausencia de una entrada B-21 no demuestra que falte la subida.
+/// Solo recuentos: ni qué Trabajador es ni qué requisito. <paramref name="EmpresaContratista"/> va vacío si el actor no puede leer
+/// esa razón social, como en <see cref="ReclamacionEmpresaContratistaDto"/>.
+/// </summary>
 public sealed record ComprobacionDocumentalInboundDto(Guid CentroId, Guid ContratoAccesoId, Guid EmpresaContratistaId,
-    int TrabajadoresSinEvidencia, int RequisitosPorComprobar, int RequisitosEnValidacion);
+    int TrabajadoresSinEvidencia, int RequisitosPorComprobar, int RequisitosEnValidacion, string? EmpresaContratista = null);
 
 /// <summary>Lo que el Gestor CAE tiene que reclamar en el día de negocio de la petición, agrupado por Empresa contratista.</summary>
 /// <param name="EmpresasContratistas">Empresas contratistas con pendientes o avisos.</param>
@@ -101,6 +106,13 @@ public record ReclamacionRequisitosInboundDto(
 {
     public static ReclamacionRequisitosInboundDto Vacio { get; } = new([]);
     public IReadOnlyList<ComprobacionDocumentalInboundDto> Comprobaciones { get; init; } = [];
+
+    /// <summary>
+    /// Las <see cref="Comprobaciones"/> a las que les queda algún requisito por reclamar: si todo está subido y espera veredicto, no
+    /// (IN-D7). Es la regla única del contador del Inicio y de la pantalla «Documentación pendiente».
+    /// </summary>
+    public IEnumerable<ComprobacionDocumentalInboundDto> ComprobacionesPorReclamar =>
+        Comprobaciones.Where(c => c.RequisitosPorComprobar > 0);
 }
 
 /// <summary>
@@ -309,23 +321,6 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
             }
         }
 
-        var empresaIds = pendientes.Select(p => p.EmpresaId).Concat(avisos.Select(a => a.EmpresaId)).Distinct().ToList();
-        var presentables = await EmpresasContratistasInbound.ParaPresentacionAsync(
-            empresasContext.Empresas, alcanceDatos, usuario, cancellationToken);
-        var nombres = await presentables
-            .Where(e => empresaIds.Contains(e.Id))
-            .Select(e => new { e.Id, e.RazonSocial })
-            .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);
-        var empresas = empresaIds
-            .Select(id => new ReclamacionEmpresaContratistaDto(
-                id, nombres.GetValueOrDefault(id),
-                pendientes.Where(p => p.EmpresaId == id).Select(p => p.Fila)
-                    .OrderBy(f => f.Requisito, StringComparer.CurrentCultureIgnoreCase).ThenBy(f => f.Trabajador).ThenBy(f => f.ContratoAccesoId).ToList(),
-                avisos.Where(a => a.EmpresaId == id).Select(a => a.Fila)
-                    .OrderBy(f => f.Vencimiento).ThenBy(f => f.Requisito, StringComparer.CurrentCultureIgnoreCase).ThenBy(f => f.Trabajador)
-                    .ThenBy(f => f.ContratoAccesoId).ToList()))
-            .OrderBy(e => e.EmpresaContratista, StringComparer.CurrentCultureIgnoreCase).ThenBy(e => e.EmpresaContratistaId)
-            .ToList();
         invalidador.Invalidar();
         if (DiaDeNegocio.De((reloj ?? TimeProvider.System).GetUtcNow().UtcDateTime) != diaDeNegocio
             || await usuario.ObtenerUsuarioActualIdAsync() != usuarioInicial
@@ -344,15 +339,37 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
             contratosContext.ContratosAcceso.Where(c => ids.Contains(c.Id)), alcanceDatos, cancellationToken);
         if (await actuales.CountAsync(cancellationToken) != ids.Length)
             return ReclamacionRequisitosInboundDto.Vacio;
-        var identificadas = nombres.Keys.ToArray();
-        var presentablesAhora = await EmpresasContratistasInbound.ParaPresentacionAsync(
+        // Un contrato que ha dejado de contar durante la lectura (suspendido o fuera de vigencia) no se reclama; lo de los demás se
+        // conserva. Las Participaciones sin valorar son un total de la lectura y no se descuentan.
+        var queCuentan = (await actuales.Where(c => c.Estado == EstadoContratoAcceso.Activo).Where(ContratoAcceso.EstaVigenteEn(hoy))
+            .Select(c => c.Id).ToListAsync(cancellationToken)).ToHashSet();
+        pendientes.RemoveAll(p => !queCuentan.Contains(p.Fila.ContratoAccesoId));
+        avisos.RemoveAll(a => !queCuentan.Contains(a.Fila.ContratoAccesoId));
+        comprobaciones.RemoveAll(c => !queCuentan.Contains(c.ContratoAccesoId));
+        // Los nombres se leen al final: una razón social que ya no se puede presentar deja su fila sin nombre, no vacía la lista.
+        var empresaIds = pendientes.Select(p => p.EmpresaId).Concat(avisos.Select(a => a.EmpresaId)).Distinct().ToList();
+        var porNombrar = empresaIds.Concat(comprobaciones.Select(c => c.EmpresaContratistaId)).Distinct().ToList();
+        var presentables = await EmpresasContratistasInbound.ParaPresentacionAsync(
             empresasContext.Empresas, alcanceDatos, usuario, cancellationToken);
-        if (identificadas.Length > 0 && await presentablesAhora.CountAsync(e => identificadas.Contains(e.Id), cancellationToken) != identificadas.Length)
-            return ReclamacionRequisitosInboundDto.Vacio;
+        var nombres = await presentables
+            .Where(e => porNombrar.Contains(e.Id))
+            .Select(e => new { e.Id, e.RazonSocial })
+            .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);
+        var empresas = empresaIds
+            .Select(id => new ReclamacionEmpresaContratistaDto(
+                id, nombres.GetValueOrDefault(id),
+                pendientes.Where(p => p.EmpresaId == id).Select(p => p.Fila)
+                    .OrderBy(f => f.Requisito, StringComparer.CurrentCultureIgnoreCase).ThenBy(f => f.Trabajador).ThenBy(f => f.ContratoAccesoId).ToList(),
+                avisos.Where(a => a.EmpresaId == id).Select(a => a.Fila)
+                    .OrderBy(f => f.Vencimiento).ThenBy(f => f.Requisito, StringComparer.CurrentCultureIgnoreCase).ThenBy(f => f.Trabajador)
+                    .ThenBy(f => f.ContratoAccesoId).ToList()))
+            .OrderBy(e => e.EmpresaContratista, StringComparer.CurrentCultureIgnoreCase).ThenBy(e => e.EmpresaContratistaId)
+            .ToList();
         return new ReclamacionRequisitosInboundDto(empresas, sinValorar)
         {
             Comprobaciones = comprobaciones.OrderBy(c => c.CentroId).ThenBy(c => c.ContratoAccesoId)
-                .ThenBy(c => c.EmpresaContratistaId).ToArray()
+                .ThenBy(c => c.EmpresaContratistaId)
+                .Select(c => c with { EmpresaContratista = nombres.GetValueOrDefault(c.EmpresaContratistaId) }).ToArray()
         };
     }
 
