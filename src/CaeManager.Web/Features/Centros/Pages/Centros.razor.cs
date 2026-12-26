@@ -112,6 +112,17 @@ public partial class Centros : CaeManager.Web.Components.PaginaInteractiva
         _confirmarEliminarLoteVisible = false;
     }
 
+    /// <summary>
+    /// Tras una lectura fallida no queda lista: sin filas en memoria, los atajos de teclado no pueden enfocar ni marcar
+    /// las de la pregunta anterior.
+    /// </summary>
+    private void OlvidarListaFallida()
+    {
+        _elementosPagina = [];
+        _idEnfocado = null;
+        SoltarSeleccionDeLote();
+    }
+
     private CaeManager.Web.Components.Seleccion.AccionDeListado? _accionDeSeleccion;
 
     /// <summary>La acción registrada sobre lo marcado: si la lista se recarga mientras se prepara, no se abre.</summary>
@@ -625,7 +636,7 @@ public partial class Centros : CaeManager.Web.Components.PaginaInteractiva
             _recuentosPorEstado = resultado.RecuentosPorEstado;
             _resumenPorGrupo = resultado.ResumenPorGrupo;
             _elementosPagina = resultado.Elementos.ToList();
-            _seleccionados.Clear();
+            SoltarSeleccionDeLote();
             _expandidos.Clear();
             _idEnfocado = null;
 
@@ -644,7 +655,7 @@ public partial class Centros : CaeManager.Web.Components.PaginaInteractiva
         catch (Exception)
         {
             _errorCarga = true;
-            SoltarSeleccionDeLote();
+            OlvidarListaFallida();
         }
         finally
         {
@@ -1611,6 +1622,7 @@ public partial class Centros : CaeManager.Web.Components.PaginaInteractiva
             // x activa la selección múltiple (como en la maqueta): la casilla de la fila marcada está a la vista,
             // así que el lote nunca lleva un Centro oculto.
             case "x":
+                if (_cargando) break; // las filas en memoria son las de la lista que se está sustituyendo
                 if (_idEnfocado is { } idAlternar && filas.Any(e => e.Id == idAlternar))
                 {
                     _seleccionMultiple = true;

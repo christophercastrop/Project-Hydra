@@ -330,6 +330,17 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
     }
 
     /// <summary>
+    /// Tras una lectura fallida no queda lista: sin filas en memoria, los atajos de teclado no pueden enfocar ni marcar
+    /// las de la pregunta anterior.
+    /// </summary>
+    private void OlvidarListaFallida()
+    {
+        _elementosPagina = [];
+        _idEnfocado = null;
+        SoltarSeleccionDeLote();
+    }
+
+    /// <summary>
     /// Los checkboxes de fila solo se pintan con esto activo (Centro 360,
     /// Project-Hydra-Negocio/tecnico/docs/ux-audit/PLAN-EJECUCION-UX.md § 0.9) — son ruido permanente para una acción
     /// ocasional. Apagarlo limpia la selección: dejar filas marcadas que ya
@@ -503,7 +514,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
             _preparacionErrores.Clear();
             _versionesPreparacion.Clear();
             _expandidas.Clear();
-            _seleccionados.Clear();
+            SoltarSeleccionDeLote();
             _idEnfocado = null;
             return;
         }
@@ -514,9 +525,8 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
             if (carga == _cargaLista)
             {
                 _errorCarga = true;
-                SoltarSeleccionDeLote();
+                OlvidarListaFallida();
             }
-            if (carga == _cargaLista) _elementosPagina = [];
         }
         finally
         {
@@ -2115,6 +2125,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
                     break;
                 }
             case "x":
+                if (_cargando) break; // las filas en memoria son las de la lista que se está sustituyendo
                 // Cancelar solo existe en la selección múltiple: «x» la enciende, para que la fila
                 // marcada lleve su casilla a la vista y no quede una selección que no se ve.
                 if (_idEnfocado is { } idAlternar)

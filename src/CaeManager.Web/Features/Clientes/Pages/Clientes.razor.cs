@@ -366,6 +366,17 @@ public partial class Clientes : CaeManager.Web.Components.PaginaInteractiva, IDi
         _confirmarEliminarLoteVisible = false;
     }
 
+    /// <summary>
+    /// Tras una lectura fallida no queda lista: sin filas en memoria, los atajos de teclado no pueden enfocar ni marcar
+    /// las de la pregunta anterior.
+    /// </summary>
+    private void OlvidarListaFallida()
+    {
+        _elementosPagina = [];
+        _idEnfocado = null;
+        SoltarSeleccionDeLote();
+    }
+
     private CaeManager.Web.Components.Seleccion.AccionDeListado? _accionDeSeleccion;
 
     /// <summary>La acción registrada sobre lo marcado: si la lista se recarga mientras se prepara, no se abre.</summary>
@@ -630,7 +641,7 @@ public partial class Clientes : CaeManager.Web.Components.PaginaInteractiva, IDi
             }
             else
             {
-                _seleccionados.Clear();
+                SoltarSeleccionDeLote();
                 _idEnfocado = null;
             }
 
@@ -651,7 +662,7 @@ public partial class Clientes : CaeManager.Web.Components.PaginaInteractiva, IDi
         catch (Exception)
         {
             _errorCarga = true;
-            SoltarSeleccionDeLote();
+            OlvidarListaFallida();
         }
         finally
         {
@@ -1344,6 +1355,7 @@ public partial class Clientes : CaeManager.Web.Components.PaginaInteractiva, IDi
                     break;
                 }
             case "x":
+                if (_cargando) break; // las filas en memoria son las de la lista que se está sustituyendo
                 // Marcar enciende la selección múltiple: una fila marcada sin casilla a la
                 // vista sería selección invisible justo antes de «Dar de baja seleccionados».
                 if (_idEnfocado is { } idAlternar)

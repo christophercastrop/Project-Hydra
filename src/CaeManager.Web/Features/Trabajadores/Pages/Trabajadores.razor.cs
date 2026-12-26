@@ -387,6 +387,19 @@ public partial class Trabajadores : CaeManager.Web.Components.PaginaInteractiva,
     {
         _seleccionados.Clear();
         _confirmarEliminarLoteVisible = false;
+        // «Asignar a centro» también actúa sobre lo marcado.
+        _asignarCentroVisible = false;
+    }
+
+    /// <summary>
+    /// Tras una lectura fallida no queda lista: sin filas en memoria, los atajos de teclado no pueden enfocar ni marcar
+    /// las de la pregunta anterior.
+    /// </summary>
+    private void OlvidarListaFallida()
+    {
+        _elementosPagina = [];
+        _idEnfocado = null;
+        SoltarSeleccionDeLote();
     }
 
     private CaeManager.Web.Components.Seleccion.AccionDeListado? _accionDeSeleccion;
@@ -684,7 +697,7 @@ public partial class Trabajadores : CaeManager.Web.Components.PaginaInteractiva,
             }
             else
             {
-                _seleccionados.Clear();
+                SoltarSeleccionDeLote();
                 _idEnfocado = null;
                 _expandidos.Clear(); _incidenciasCompletas.Clear();
                 _cerradasAMano.Clear();
@@ -699,7 +712,7 @@ public partial class Trabajadores : CaeManager.Web.Components.PaginaInteractiva,
         }
         catch (Exception) when (_desechado || carga != _cargaVigente) { }
         catch (Exception) when (silenciosa) { throw; }
-        catch (Exception) { _errorCarga = true; SoltarSeleccionDeLote(); }
+        catch (Exception) { _errorCarga = true; OlvidarListaFallida(); }
         finally
         {
             if (ReferenceEquals(_peticionActiva, cancelacion)) _peticionActiva = null;
@@ -1950,6 +1963,7 @@ public partial class Trabajadores : CaeManager.Web.Components.PaginaInteractiva,
                     break;
                 }
             case "x":
+                if (_cargando) break; // las filas en memoria son las de la lista que se está sustituyendo
                 // Como en la maqueta, «x» enciende la selección múltiple: la casilla marcada queda a
                 // la vista, y la barra de lote nunca apunta a una fila sin casilla. Sin escritura
                 // (o sin alcance) no hay selección que ofrecer.

@@ -3,7 +3,7 @@ using FluentAssertions;
 namespace CaeManager.Web.Tests;
 
 /// <summary>
-/// Trinquete: toda pantalla con barra de lote suelta la selección al pedir otra lista y al fallar su lectura.
+/// Trinquete: toda pantalla con barra de lote suelta la selección al pedir otra lista y olvida las filas al fallar su lectura.
 /// Es una comprobación de texto, no de comportamiento (ese está en la partial LoteTrasFallo de Vehículos): evita que
 /// una pantalla nueva con <c>BarraAccionesLote</c> nazca sin ello.
 /// </summary>
@@ -24,8 +24,9 @@ public class SeleccionDeLoteSeSueltaTests
         foreach (var pantalla in pantallas)
         {
             var codigo = File.ReadAllText(pantalla + ".cs");
-            var llamadas = codigo.Split("SoltarSeleccionDeLote();").Length - 1;
-            llamadas.Should().BeGreaterThanOrEqualTo(2, $"{Path.GetFileName(pantalla)} la suelta al recargar y al fallar");
+            var sueltas = codigo.Split("SoltarSeleccionDeLote();").Length - 1;
+            sueltas.Should().BeGreaterThanOrEqualTo(3, $"{Path.GetFileName(pantalla)} la suelta al pedir y al recibir la lista, además de al olvidarla");
+            codigo.Should().Contain("OlvidarListaFallida();", $"{Path.GetFileName(pantalla)} olvida las filas al fallar su lectura");
         }
     }
 }

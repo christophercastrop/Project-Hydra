@@ -494,6 +494,17 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
     }
 
     /// <summary>
+    /// Tras una lectura fallida no queda lista: sin filas en memoria, los atajos de teclado no pueden enfocar ni marcar
+    /// las de la pregunta anterior.
+    /// </summary>
+    private void OlvidarListaFallida()
+    {
+        _elementosPagina = [];
+        _idEnfocado = null;
+        SoltarSeleccionDeLote();
+    }
+
+    /// <summary>
     /// Los checkboxes de fila solo se pintan con esto activo (Centro 360,
     /// Project-Hydra-Negocio/tecnico/docs/ux-audit/PLAN-EJECUCION-UX.md § 0.9) — son ruido permanente para una acción
     /// ocasional. Apagarlo limpia la selección: dejar filas marcadas que ya
@@ -1603,7 +1614,7 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
             if (AgrupadaPorTipo) CalcularTiposAbiertosPorDefecto(elementos);
             _documentosAbiertos.IntersectWith(elementos.Select(d => d.Id));
             _destinosCompletos.IntersectWith(_documentosAbiertos);
-            _seleccionados.Clear();
+            SoltarSeleccionDeLote();
             _idEnfocado = null;
 
             return GridItemsProviderResult.From(elementos, resultado.TotalElementos);
@@ -1623,7 +1634,7 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
             Logger.LogError("Error al cargar la rejilla de documentos (StartIndex {StartIndex}). {Diagnostico}", request.StartIndex, DiagnosticoExcepcion.Describir(ex));
 
             _errorCarga = true;
-            SoltarSeleccionDeLote();
+            OlvidarListaFallida();
             return GridItemsProviderResult.From(new List<DocumentoListaDto>(), 0);
         }
         finally
@@ -1816,7 +1827,8 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
             var autorizados = await Mediator.Send(
                 new ObtenerLoteReclamacionPorFiltroQuery(new FiltroLoteDocumental(AmbitoAplicacion.Trabajador, [], null), PorEmpresaEmpleadora: true),
                 token);
-            if (!ContextoSigueSiendo(contexto) || !EsVigente(carga))
+            // Una carga pedida antes de pulsar puede acabar después: lo pedido tiene que seguir marcado.
+            if (!ContextoSigueSiendo(contexto) || !EsVigente(carga) || !ids.All(_seleccionados.Contains))
                 return;
 
             var pedidos = ids.ToHashSet();
@@ -2039,6 +2051,7 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
                     break;
                 }
             case "x":
+                if (_cargando) break; // las filas en memoria son las de la lista que se está sustituyendo
                 if (_idEnfocado is { } idAlternar)
                     AlternarSeleccion(idAlternar, !_seleccionados.Contains(idAlternar));
                 break;

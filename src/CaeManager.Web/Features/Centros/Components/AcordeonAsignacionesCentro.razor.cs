@@ -482,7 +482,12 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
         catch (Exception)
         {
             if (carga == _cargaLista)
+            {
+                // Sin filas a la vista no queda nada sobre lo que dar de baja.
                 _errorCarga = true;
+                _seleccionados.Clear();
+                _confirmarBajaLoteVisible = false;
+            }
         }
         finally
         {

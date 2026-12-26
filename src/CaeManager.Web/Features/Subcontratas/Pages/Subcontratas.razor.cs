@@ -98,6 +98,17 @@ public partial class Subcontratas : CaeManager.Web.Components.PaginaInteractiva,
         _seleccionados.Clear();
         _confirmarEliminarLoteVisible = false;
     }
+
+    /// <summary>
+    /// Tras una lectura fallida no queda lista: sin filas en memoria, los atajos de teclado no pueden enfocar ni marcar
+    /// las de la pregunta anterior.
+    /// </summary>
+    private void OlvidarListaFallida()
+    {
+        _elementosPagina = [];
+        _idEnfocado = null;
+        SoltarSeleccionDeLote();
+    }
     private bool _seleccionMultiple;
 
     private void AlternarSeleccionMultiple(bool activa)
@@ -506,14 +517,14 @@ public partial class Subcontratas : CaeManager.Web.Components.PaginaInteractiva,
             _totalElementos = resultado.TotalElementos;
             _elementosPagina = resultado.Elementos.ToList();
             _recuentosPorEstado = resultado.RecuentosPorEstado;
-            _seleccionados.Clear();
+            SoltarSeleccionDeLote();
             _expandidos.Clear(); _incidenciasCompletas.Clear();
             _idEnfocado = null;
         }
         catch (Exception)
         {
             _errorCarga = true;
-            SoltarSeleccionDeLote();
+            OlvidarListaFallida();
         }
         finally
         {
@@ -961,6 +972,7 @@ public partial class Subcontratas : CaeManager.Web.Components.PaginaInteractiva,
                     break;
                 }
             case "x":
+                if (_cargando) break; // las filas en memoria son las de la lista que se está sustituyendo
                 // Marcar enciende la selección múltiple: una fila marcada sin casilla a la
                 // vista sería selección invisible justo antes de «Eliminar seleccionados».
                 if (_idEnfocado is { } idAlternar)
