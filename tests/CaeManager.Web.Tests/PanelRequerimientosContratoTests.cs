@@ -435,6 +435,16 @@ public class PanelRequerimientosContratoTests : BunitContext
         _mediador.Enviados.OfType<ObtenerAsignacionesContratoAccesoQuery>().Single().ContratoAccesoId.Should().Be(ContratoId);
     }
 
+    [Theory]
+    [InlineData(EntidadRequisito.VehiculoOMaquina, "No bloquea el acceso")]
+    [InlineData(EntidadRequisito.Empresa, "Bloquea el acceso")]
+    public void Una_inclusion_prevista_de_un_vehiculo_no_dice_que_vaya_a_bloquear(EntidadRequisito entidad, string texto)
+    {
+        ContratoConInclusion(Requisito("Inspección de la plataforma", entidad: entidad), TiposContratacion.Todos, vigente: false);
+
+        Panel().Find("[data-ajuste]").TextContent.Should().Contain($" {texto}");
+    }
+
     [Fact]
     public void Un_requisito_de_una_actividad_que_hoy_no_cuenta_lo_dice_y_no_promete_que_se_exija()
     {

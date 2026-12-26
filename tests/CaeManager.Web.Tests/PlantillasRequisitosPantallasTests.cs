@@ -589,6 +589,32 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     [Theory]
+    [InlineData("es-ES", "Editar requisito", "no impiden la entrada", "a partir de ahora")]
+    [InlineData("ca-ES", "Edita el requisit", "no impedeixen l'entrada", "a partir d'ara")]
+    public void Al_editar_un_requisito_de_vehiculo_la_ayuda_dice_que_no_impide_la_entrada_y_desde_cuando_vale(
+        string cultura, string boton, string ayuda, string desde)
+    {
+        var mediador = Preparar();
+        mediador.Detalle = mediador.Detalle! with
+        {
+            Requisitos = mediador.Detalle.Requisitos.Select(r => r.Id == ReqPropioId ? r with { Entidad = EntidadRequisito.VehiculoOMaquina } : r).ToList()
+        };
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+            var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
+            cut.WaitForElement($"button[aria-label='{boton} Registro de entrega de EPI']").Click();
+
+            cut.WaitForElement("#e-obligatorio").TextContent.Should().Contain(ayuda).And.Contain(desde);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Theory]
     [InlineData("es-ES", true, "Los documentos de un vehículo o máquina no impiden la entrada")]
     [InlineData("ca-ES", true, "Els documents d'un vehicle o una màquina no impedeixen l'entrada")]
     [InlineData("es-ES", false, null)]

@@ -594,6 +594,9 @@
   <data name="ObligatorioAyudaVehiculo" xml:space="preserve">
     <value>Els documents d'un vehicle o una màquina no impedeixen l'entrada, encara que estiguin marcats com a obligatoris.</value>
   </data>
+  <data name="ObligatorioAyudaDesde" xml:space="preserve">
+    <value>El canvi val per al que es demani a partir d'ara.</value>
+  </data>
   <data name="CriterioDe" xml:space="preserve">
     <value>Es comprova: {0}</value>
   </data>

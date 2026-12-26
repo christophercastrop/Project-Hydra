@@ -598,6 +598,26 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
         fila.ExcluidoPorPais.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task El_pais_sigue_constando_aunque_la_Actividad_que_lo_pide_no_haya_empezado()
+    {
+        var plantilla = PlantillaRequisitos.ParaActividad(_soldadura);
+        var tipo = new TipoDocumento("Certificado fiscal", 12, true, 2, AmbitoAplicacion.Empresa);
+        _tipos.ListaTiposDocumento.Add(tipo);
+        plantilla.AnadirRequisito(tipo, new RequisitoBase("b11l-act-pais", "Base fiscal", "Convenio", NivelExigencia.N2),
+            Atributos(OrigenRequisito.Convenio) with { SePideA = DestinatarioRequisito.Extranjeros });
+        _plantillas.Plantillas.Add(plantilla);
+        _contratosConsulta.ListaActividades.Add(ActividadContrato.Anadir(_contrato, _soldadura, _usuario, Hoy.AddDays(5), Hoy));
+
+        _contrato.FijarPaisEmpresaContratista("ES");
+        (await Leer())!.Requisitos.Single().ExcluidoPorPais.Should().BeTrue("tampoco se le pedirá cuando empiece");
+
+        _contrato.FijarPaisEmpresaContratista("FR");
+        var extranjera = (await Leer())!.Requisitos.Single();
+        extranjera.ExcluidoPorPais.Should().BeFalse();
+        extranjera.SinActividadHoy.Should().BeTrue();
+    }
+
     // ── Apoyo ────────────────────────────────────────────────────────────────────────
 
     private Task<RequisitosNoAplicaContratoDto?> Leer(AlcanceDatosServiceFalso? alcance = null, Guid? contratoId = null) =>

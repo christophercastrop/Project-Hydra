@@ -70,7 +70,8 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
 
         // Vigente hoy con la misma regla que Marcar (Q12) y la resolución por capas: el día de negocio de Europe/Madrid.
         var hoy = DiaDeNegocio.Hoy(reloj);
-        // La misma regla que la aptitud. En un contrato que aún no ha empezado, la Actividad se mira en su primer día.
+        // La regla de la aptitud con el contrato ya empezado. En uno que aún no ha empezado se mira en su primer día, como el
+        // simulador: si no, todas sus Actividades dirían que hoy no se exigen junto a filas del Centro que dicen que sí.
         var actividadesHoy = (await contratosContext.ActividadesContrato.AsNoTracking()
                 .Where(a => a.ContratoAccesoId == contrato.Id).ToListAsync(cancellationToken))
             .Where(a => ValoradorRequisitoInbound.ActividadCuentaEn(a, contrato, hoy, ignorarInicioDelContrato: true))
@@ -154,6 +155,15 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
             }
         }
 
+        // El país excluye un requisito de Empresa cuente hoy o no su Actividad: se mira aparte para no perder ese motivo.
+        var exigiblesFueraDePeriodo = sinActividadHoy.Count == 0
+            ? []
+            : ResolucionRequisitosPorCapas.ResolverConNoAplica(
+                    requisitos.Where(r => sinActividadHoy.Contains(r.PlantillaId)).Select(r => new RequisitoEnCapa(r, capas[r.PlantillaId])).ToList(),
+                    contrato.Id, contrato.PaisEmpresaContratista, vigentes, [], [], EntidadRequisito.Empresa, null, null, hoy)
+                .SelectMany(t => t.Niveles.Select(n => n.Requisito?.Id).OfType<Guid>().Concat(t.NivelesNoAplica.Select(c => c.Requisito.Id)))
+                .ToHashSet();
+
         // Solo una inclusión por tipo puede estar en vigor en un mismo día. Las futuras conservan sus propios valores.
         var inclusiones = ajustes.Where(a => a.Clase == ClaseAjusteRequisito.Incluir)
             .Select(a =>
@@ -178,8 +188,8 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
                 Ajustes = modificaciones[r.Id].ToList(),
                 NivelHoy = niveles.GetValueOrDefault(r.Id),
                 // El motor filtra por país antes de separar los niveles exigidos de los que tienen «No aplica».
-                ExcluidoPorPais = r.Entidad == EntidadRequisito.Empresa && !sinActividadHoy.Contains(r.PlantillaId)
-                    && !niveles.ContainsKey(r.Id) && !noAplican.Contains(r.Id),
+                ExcluidoPorPais = r.Entidad == EntidadRequisito.Empresa && !niveles.ContainsKey(r.Id) && !noAplican.Contains(r.Id)
+                    && !exigiblesFueraDePeriodo.Contains(r.Id),
                 SinActividadHoy = sinActividadHoy.Contains(r.PlantillaId),
                 ModoPlantilla = r.ModoVigencia,
                 MesesPlantilla = r.VigenciaMeses,
