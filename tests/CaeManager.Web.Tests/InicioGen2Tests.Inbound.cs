@@ -260,12 +260,13 @@ public partial class InicioGen2Tests
         cut.WaitForAssertion(() => mediador.PartesInicioInbound.Should().Equal(
             ParteInicioInbound.Reclamaciones, ParteInicioInbound.DocumentosPorValidar));
         cut.WaitForAssertion(() => cut.FindAll(".dashboard-resumen").Should().NotBeEmpty("el panel se pinta sin esperar al recuento"));
-        bloque.Find("[data-recuento=contando]").GetAttribute("role").Should().Be("status");
+        bloque.Find("[role=status] > [data-recuento=contando]");
         bloque.FindAll("[data-cifra=documentos]").Should().BeEmpty();
 
         recuento.SetResult(CifrasInbound(documentos: 4, empresas: null));
 
         bloque.WaitForAssertion(() => bloque.Find("[data-cifra=documentos]").TextContent.Should().Be("4 documentos por validar."));
+        bloque.Find("[role=status] > [data-cifra=documentos]");
         bloque.FindAll("[data-recuento]").Should().BeEmpty();
         cut.Render();
         mediador.ConsultasInicioInbound.Should().Be(2, "repintar el Inicio no repite el recuento ni sus trazas");

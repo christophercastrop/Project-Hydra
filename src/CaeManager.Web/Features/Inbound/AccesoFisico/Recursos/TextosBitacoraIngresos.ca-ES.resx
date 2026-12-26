@@ -92,7 +92,7 @@
     <value>Sense resultats</value>
   </data>
   <data name="VacioDescripcion" xml:space="preserve">
-    <value>Cap registre coincideix amb els filtres.</value>
+    <value>Cap registre d'aquestes dates coincideix amb els filtres. Canvia Des de i Fins a per veure altres dies.</value>
   </data>
   <data name="VacioSinRegistrosTitulo" xml:space="preserve">
     <value>Sense registres en aquestes dates</value>

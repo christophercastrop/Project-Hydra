@@ -45,18 +45,21 @@
                 <span class="in-n" aria-hidden="true">2</span>
                 <div class="in-txt">
                     <h3>@Textos["Paso2Titulo"]</h3>
-                    @if (_recuento == EstadoRecuento.Contando)
-                    {
-                        <p role="status" data-recuento="contando">@Textos["Paso2Contando"]</p>
-                    }
-                    else if (_recuento == EstadoRecuento.NoDisponible)
-                    {
-                        <p role="status" data-recuento="no-disponible">@Textos["Paso2SinContar"]</p>
-                    }
-                    else if (_documentos > 0)
-                    {
-                        <p data-cifra="documentos">@Contar(_documentos, "Paso2Uno", "Paso2Varios")</p>
-                    }
+                    @* Región permanente: un lector de pantalla anuncia el cambio de texto, no una región que aparece ya escrita. *@
+                    <div role="status">
+                        @if (_recuento == EstadoRecuento.Contando)
+                        {
+                            <p data-recuento="contando">@Textos["Paso2Contando"]</p>
+                        }
+                        else if (_recuento == EstadoRecuento.NoDisponible)
+                        {
+                            <p data-recuento="no-disponible">@Textos["Paso2SinContar"]</p>
+                        }
+                        else if (_documentos > 0)
+                        {
+                            <p data-cifra="documentos">@Contar(_documentos, "Paso2Uno", "Paso2Varios")</p>
+                        }
+                    </div>
                 </div>
                 <Boton Variante="VarianteBoton.Secundario" Href="/inbound/validacion">
                     <Icono Nombre="documentos" Tamano="TamanoIcono.Pequeno" /> @Textos["Paso2Accion"]

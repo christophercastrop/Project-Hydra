@@ -43,8 +43,8 @@ public record ObtenerBitacoraIngresosQuery(
 }
 
 /// <summary>
-/// La bitácora no se lee entera: sin las dos fechas se rechaza antes de leer nada, venga de la pantalla o de una descarga. Las
-/// opciones de los filtros no llevan fechas, porque no emparejan entradas y salidas.
+/// La bitácora exige las dos fechas: sin ellas se rechaza antes de leer nada, venga de la pantalla o de una descarga. La amplitud
+/// del rango no tiene tope. Las opciones de los filtros no llevan fechas, porque no emparejan entradas y salidas.
 /// </summary>
 public class ObtenerBitacoraIngresosQueryValidator : AbstractValidator<ObtenerBitacoraIngresosQuery>
 {

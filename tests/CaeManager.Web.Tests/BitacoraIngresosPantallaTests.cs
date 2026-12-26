@@ -756,7 +756,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
 
         cut.Find("button[data-vista=resumen]").Click();
 
-        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Sin resultados").And.Contain("Ningún registro coincide con los filtros."), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Sin resultados").And.Contain("Ningún registro de estas fechas coincide con los filtros. Cambia Desde y Hasta para ver otros días."), TimeSpan.FromSeconds(5));
         var quitar = cut.FindAll("button").Where(b => b.TextContent.Trim() == "Quitar los filtros").Should().ContainSingle().Subject;
 
         quitar.Click();
@@ -803,7 +803,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
 
         cut.Find("button[data-vista=resumen]").Click();
 
-        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Sin resultados").And.Contain("Ningún registro coincide con los filtros."), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Sin resultados").And.Contain("Ningún registro de estas fechas coincide con los filtros. Cambia Desde y Hasta para ver otros días."), TimeSpan.FromSeconds(5));
         cut.FindAll("button").Where(b => b.TextContent.Trim() == "Quitar los filtros").Should().BeEmpty("solo las fechas no se quitan: son el rango del informe");
     }
 

@@ -92,7 +92,7 @@
     <value>Sin resultados</value>
   </data>
   <data name="VacioDescripcion" xml:space="preserve">
-    <value>Ningún registro coincide con los filtros.</value>
+    <value>Ningún registro de estas fechas coincide con los filtros. Cambia Desde y Hasta para ver otros días.</value>
   </data>
   <data name="VacioSinRegistrosTitulo" xml:space="preserve">
     <value>Sin registros en estas fechas</value>
