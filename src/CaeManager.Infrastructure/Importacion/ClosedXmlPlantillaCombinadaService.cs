@@ -233,15 +233,20 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
                 continue;
             }
 
+            var critico = TextoCelda(hoja.Cell(fila, 3))?.ToUpperInvariant();
+            if (critico is not ("C" or "N"))
+            {
+                omitidos.Add(new ItemImportacionDto(HojaClientes, fila, razonSocial, MotivosDeOmision.CriticoNoValido));
+                continue;
+            }
+
             if (!cifsVistos.Add(cif))
             {
                 omitidos.Add(new ItemImportacionDto(HojaClientes, fila, razonSocial, "Identificación fiscal duplicada dentro del propio archivo."));
                 continue;
             }
 
-            var esCritico = string.Equals(TextoCelda(hoja.Cell(fila, 3)), "C", StringComparison.OrdinalIgnoreCase);
-
-            resultado.Add(new ClienteImportadoDto(razonSocial, cif, esCritico, cifsExistentes.Contains(cif), fila));
+            resultado.Add(new ClienteImportadoDto(razonSocial, cif, critico == "C", cifsExistentes.Contains(cif), fila));
         }
 
         return resultado;

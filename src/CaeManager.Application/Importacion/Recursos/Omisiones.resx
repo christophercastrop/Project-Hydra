@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="CentroDeOtraEmpresa" xml:space="preserve"><value>El centro pertenece a otra empresa. Revisa la empresa indicada en la fila.</value></data>
+  <data name="TrabajadorDeOtraEmpresa" xml:space="preserve"><value>El trabajador pertenece a otra empresa. Revisa la empresa indicada en la fila.</value></data>
+  <data name="TipoDocumentoArchivado" xml:space="preserve"><value>El tipo de documento está archivado. Elige un tipo activo.</value></data>
+  <data name="TipoDocumentoDeOtroAmbito" xml:space="preserve"><value>Este tipo de documento no se aplica a trabajadores.</value></data>
+  <data name="CriticoNoValido" xml:space="preserve"><value>En la columna «Crítico», escribe C si es crítico o N si no lo es.</value></data>
+</root>

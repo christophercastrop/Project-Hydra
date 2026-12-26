@@ -100,6 +100,8 @@ public sealed class RecorteDeAnalisisAlAmbito(
         o.Hoja == MotivosDeOmision.HojaDocumentos
         && !e.Dnis.Contains(DniDe(o))
         && (o.Motivo.StartsWith(MotivosDeOmision.TipoDocumentoNoExiste, StringComparison.Ordinal)
+            || o.Motivo == MotivosDeOmision.TipoDocumentoArchivado
+            || o.Motivo == MotivosDeOmision.TipoDocumentoDeOtroAmbito
             || o.Motivo.StartsWith(MotivosDeOmision.PrefijoFechaEmisionFutura, StringComparison.Ordinal)
             || o.Motivo.StartsWith(MotivosDeOmision.FilaDuplicadaEnElArchivo, StringComparison.Ordinal));
 

@@ -205,7 +205,7 @@
     <value>Las cuatro hojas, y en qué orden se leen</value>
   </data>
   <data name="ReglaHojaClientes" xml:space="preserve">
-    <value>Cada fila es un Cliente. CIF, o DNI o NIE si es un autónomo, con dígito de control válido. Sin él, la fila se omite entera.</value>
+    <value>Una fila por Cliente empresarial. CIF, o DNI o NIE si es un autónomo, con dígito de control válido. Sin él, la fila se omite entera. En «Crítico» es obligatorio indicar C o N.</value>
   </data>
   <data name="ReglaHojaEmpresas" xml:space="preserve">
     <value>Cada Cliente citado se busca en el sistema y en la hoja 1. Si no aparece, esa asociación se descarta con un aviso y la Empresa se crea igual.</value>
@@ -407,6 +407,9 @@
   </data>
   <data name="ToastImportacionCompletada" xml:space="preserve">
     <value>Importación completada.</value>
+  </data>
+  <data name="AvisoRegistroHistorial" xml:space="preserve">
+    <value>Los datos se han guardado. No hemos podido confirmar el registro en el historial. No hace falta repetir la importación.</value>
   </data>
   <data name="ErrorImportacion" xml:space="preserve">
     <value>No pudimos completar la importación. Intenta nuevamente en unos segundos.</value>

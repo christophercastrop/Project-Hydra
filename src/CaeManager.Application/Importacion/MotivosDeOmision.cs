@@ -1,12 +1,23 @@
+using System.Resources;
+
 namespace CaeManager.Application.Importacion;
 
 /// <summary>
-/// Textos y hojas de los omitidos de las plantillas de Clientes y de Documentos que <see cref="RecorteDeAnalisisAlAmbito"/>
-/// reconoce (plantillas de Clientes y Documentos; la combinada analiza con lo existente en el ámbito) para que la vista previa de una carga masiva acotada no distinga «existe fuera de tu ámbito» de «no existe».
-/// Los analizadores de Infrastructure y el recorte los comparten para que un retoque del texto no reabra el oráculo.
+/// Motivos compartidos por el análisis y la confirmación de las plantillas.
+/// <see cref="RecorteDeAnalisisAlAmbito"/> usa los de Clientes y Documentos
+/// para adaptar la vista previa al ámbito de la carga masiva.
 /// </summary>
 public static class MotivosDeOmision
 {
+    private static readonly ResourceManager Textos = new(
+        "CaeManager.Application.Importacion.Recursos.Omisiones", typeof(MotivosDeOmision).Assembly);
+
+    public static string CentroDeOtraEmpresa => Textos.GetString(nameof(CentroDeOtraEmpresa))!;
+    public static string TrabajadorDeOtraEmpresa => Textos.GetString(nameof(TrabajadorDeOtraEmpresa))!;
+    public static string TipoDocumentoArchivado => Textos.GetString(nameof(TipoDocumentoArchivado))!;
+    public static string TipoDocumentoDeOtroAmbito => Textos.GetString(nameof(TipoDocumentoDeOtroAmbito))!;
+    public static string CriticoNoValido => Textos.GetString(nameof(CriticoNoValido))!;
+
     public const string HojaDocumentos = "Documentos";
     public const string HojaClientes = "Clientes";
 

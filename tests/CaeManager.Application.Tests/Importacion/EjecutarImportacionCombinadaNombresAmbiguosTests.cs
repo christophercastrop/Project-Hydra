@@ -57,6 +57,48 @@ public class EjecutarImportacionCombinadaNombresAmbiguosTests
 
     private const string ClienteDescartado = "Cliente Unico S.A";
 
+    [Fact]
+    public async Task Reemplazar_conserva_las_relaciones_y_omite_los_centros_si_el_nombre_y_el_CIF_identifican_a_distintas_empresas()
+    {
+        var escenario = new EscenarioImportacionCombinada();
+        var porCif = Cliente("Empresa A", CifUno);
+        var porNombre = Cliente("Empresa B", CifDos);
+        var propia = new Empresa(EmpresaProveedora);
+        escenario.EmpresaRepositorio.Empresas.AddRange([propia, porCif, porNombre]);
+        escenario.RelacionesExistentes.Add(RelacionEmpresarial.Crear(propia.Id, porCif.Id, DateTime.UtcNow));
+        escenario.Relaciones.Permitir = true;
+        var plan = EscenarioImportacionCombinada.Plan(
+            clientes: [new ClienteImportadoDto(porNombre.RazonSocial, CifUno, false, YaExiste: true, Fila: 2)],
+            empresas: [new EmpresaCombinadaImportadaDto(EmpresaProveedora, [porNombre.RazonSocial], YaExiste: true, Fila: 3)],
+            centros: [new CentroImportadoDto("Centro A", porNombre.RazonSocial, EmpresaProveedora, null, null, null, null, YaExiste: false, Fila: 4)]);
+
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar: true);
+
+        escenario.Relaciones.Cerradas.Should().BeEmpty();
+        escenario.Relaciones.Agregadas.Should().BeEmpty();
+        escenario.CentroRepositorio.Centros.Should().BeEmpty();
+        resultado.Omitidos.Select(o => (o.Hoja, o.Fila)).Should().Equal(("Clientes", 2), ("Empresas", 3), ("Centros", 4));
+    }
+
+    [Fact]
+    public async Task Los_CIF_y_las_razones_sociales_de_la_hoja_se_comprueban_en_una_sola_lectura()
+    {
+        var escenario = new EscenarioImportacionCombinada();
+        escenario.EmpresaRepositorio.Empresas.Add(Cliente("Empresa A", CifUno));
+        var plan = EscenarioImportacionCombinada.Plan(clientes:
+        [
+            new ClienteImportadoDto("Empresa A", CifUno, true, YaExiste: true, Fila: 2),
+            new ClienteImportadoDto("Empresa B", CifDos, false, YaExiste: false, Fila: 3),
+        ]);
+
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar: true);
+
+        resultado.ClientesActualizados.Should().Be(1);
+        resultado.ClientesCreados.Should().Be(1);
+        escenario.EmpresaRepositorio.ConsultasDeDuplicadoUnitarias.Should().Be(0);
+        escenario.EmpresaRepositorio.LecturasDeIdentidades.Should().Be(1);
+    }
+
     /// <summary>
     /// El análisis ya dejó fuera del plan un nombre que no encontró. Lo que falta en la fila no es una baja: la Empresa se
     /// actualiza con los Clientes que sí se encontraron, sus Relaciones Empresariales vigentes siguen y el resultado lo dice.
