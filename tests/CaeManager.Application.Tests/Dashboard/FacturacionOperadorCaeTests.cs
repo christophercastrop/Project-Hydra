@@ -126,8 +126,9 @@ public class FacturacionOperadorCaeTests
     private static readonly Guid Operador = Guid.NewGuid();
     private static readonly DateTime Enero = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
-    private static AsignacionOperacion Externa(Guid beneficiario, Guid operador, DateTime desde, DateTime? hasta = null) =>
-        AsignacionOperacion.Externa(beneficiario, operador, ServicioCae.Outbound, AmbitoAsignacion.Universal, desde, hasta, desde);
+    private static AsignacionOperacion Externa(Guid beneficiario, Guid operador, DateTime desde, DateTime? hasta = null,
+        ServicioCae servicio = ServicioCae.Outbound) =>
+        AsignacionOperacion.Externa(beneficiario, operador, servicio, AmbitoAsignacion.Universal, desde, hasta, desde);
 
     private static (ObtenerFacturacionOperadorCaeQueryHandler Handler, MediadorFalso Mediator) Armar(
         ConteoExtranjerosCobrablesDelMesDto conteo, SerieCuadroDireccionDto serie, IReadOnlyList<TarifaOperadorCaeDto>? tarifas,
@@ -621,6 +622,21 @@ public class FacturacionOperadorCaeTests
 
         dto.Filas.Should().BeEmpty();
         dto.TenantsSinAlcanceCompleto.Should().Be(1, "Ebro se gestionó en septiembre y no está; Berriz ya había terminado");
+    }
+
+    [Fact]
+    public async Task Una_Empresa_operada_solo_en_Inbound_no_es_de_la_Facturacion_ni_falta_en_ella()
+    {
+        IReadOnlyList<AsignacionOperacion> asignaciones =
+            [Externa(Ebro, Operador, Enero, hasta: Utc(10, 5)), Externa(Berriz, Operador, Enero, servicio: ServicioCae.Inbound)];
+        var (handler, _) = Armar(new ConteoExtranjerosCobrablesDelMesDto(2026, 9, [], 0), Serie([]), null, asignaciones: asignaciones);
+        var (detalle, _) = ArmarDetalle(new ExtranjerosDelMesDto(2026, 9, [], 0), asignaciones, yaNoAlcanzables: [Ebro, Berriz]);
+
+        var dto = await handler.Handle(new ObtenerFacturacionOperadorCaeQuery(2026, 9), CancellationToken.None);
+        var excel = await detalle.Handle(new ObtenerExtranjerosDeEmpresasGestionadasDelMesQuery(2026, 9), CancellationToken.None);
+
+        dto.TenantsSinAlcanceCompleto.Should().Be(1, "falta Ebro; Berriz no se factura por la vía Outbound");
+        excel.IdsSinAlcanceCompleto.Should().Equal(Ebro);
     }
 
     [Fact]

@@ -1153,7 +1153,7 @@
     <value>Falta 1 empresa que no abastes per complet</value>
   </data>
   <data name="FactSinAlcanceAyuda" xml:space="preserve">
-    <value>No entren a les xifres perquè no tens accés a totes les seves dades: només en tens assignada una part o la seva gestió ja ha acabat.</value>
+    <value>No entren a les xifres perquè no tens accés a totes les seves dades: només en tens assignada una part o ja no les pots consultar, per exemple perquè la seva gestió ha acabat.</value>
   </data>
   <data name="TarifasMonedaEur" xml:space="preserve">
     <value>EUR · euro</value>

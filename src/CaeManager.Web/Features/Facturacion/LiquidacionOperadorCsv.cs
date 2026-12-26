@@ -76,6 +76,10 @@ public static class LiquidacionOperadorCsv
             }
         }
 
+        // Sin ninguna Empresa no hay fila que lleve el aviso: va en una propia, para que el libro vacío no parezca completo.
+        if (modelo.Empresas.Count == 0 && modelo.AlcanceParcial)
+            Linea(texto, [Texto(documento), Texto(periodo), .. Enumerable.Repeat(string.Empty, 12), Texto(alcance)]);
+
         var preambulo = Encoding.UTF8.GetPreamble();
         var cuerpo = Encoding.UTF8.GetBytes(texto.ToString());
         return [.. preambulo, .. cuerpo];
