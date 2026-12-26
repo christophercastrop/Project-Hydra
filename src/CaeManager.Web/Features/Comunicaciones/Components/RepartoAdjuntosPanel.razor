@@ -365,6 +365,13 @@ else if (_errorCarga is not null)
         }
     }
 
+    /// <summary>La página asignó un adjunto por su cuenta y no pudo releer el hilo: el reparto se vuelve a leer y conserva lo escrito.</summary>
+    public async Task ReleerAsync()
+    {
+        await CargarAsync(ConversacionId);
+        StateHasChanged();
+    }
+
     private async Task ReintentarCargaAsync()
     {
         if (_ocupado) return;

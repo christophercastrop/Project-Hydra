@@ -3955,8 +3955,10 @@ public partial class ComunicacionesGen2Tests : BunitContext
     /// Al guardar desde el modal, el hilo se relee sin desmontar el reparto: las fechas escritas en las demás filas no están en ningún
     /// otro sitio.
     /// </summary>
-    [Fact]
-    public async Task Guardar_desde_el_modal_conserva_las_fechas_escritas_en_otras_filas_del_reparto()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // el hilo no se puede releer: el reparto se relee igual
+    public async Task Guardar_desde_el_modal_conserva_las_fechas_escritas_en_otras_filas_del_reparto(bool fallaElHilo)
     {
         Services.AddSingleton<Microsoft.Extensions.Logging.ILogger<CaeManager.Web.Features.Comunicaciones.Components.RepartoAdjuntosPanel>>(
             _ => Microsoft.Extensions.Logging.Abstractions.NullLogger<CaeManager.Web.Features.Comunicaciones.Components.RepartoAdjuntosPanel>.Instance);
@@ -3988,7 +3990,11 @@ public partial class ComunicacionesGen2Tests : BunitContext
         var aplicacion = InvocarPrivado(cut, "AplicarActualizacionDocumentoAsync");
         cut.WaitForAssertion(() => cut.FindAll(".modal-actualizar-documento-formulario").Should().BeEmpty("se aplicó y el modal se cierra"));
         cut.FindAll(emision).Should().ContainSingle("el reparto sigue montado mientras se relee el hilo");
-        await cut.InvokeAsync(() => relectura.SetResult(escenario.Detalle!(a.Id)));
+        await cut.InvokeAsync(() =>
+        {
+            if (fallaElHilo) relectura.SetException(new InvalidOperationException("Sin conexión."));
+            else relectura.SetResult(escenario.Detalle!(a.Id));
+        });
         await aplicacion;
         cut.Render();
 
@@ -4018,12 +4024,11 @@ public partial class ComunicacionesGen2Tests : BunitContext
 
     private static readonly Guid OtraFilaDelReparto = Guid.Parse("0a000000-0000-0000-0000-000000000009");
 
-    /// <summary>Un conflicto o un adjunto ya resuelto dicen que el elegido ya no vale; otro rechazo (una fecha) no obliga a elegir otra vez.</summary>
+    /// <summary>Un adjunto ya resuelto dice que el elegido ya no vale; otro rechazo (una fecha) no obliga a elegir otra vez.</summary>
     [Theory]
-    [InlineData(ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoConflicto, false)]
     [InlineData(ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoYaResuelto, false)]
     [InlineData("Documento.FechaNoValida", true)]
-    public async Task Tras_un_rechazo_la_eleccion_se_conserva_salvo_en_conflicto(string codigo, bool seConserva)
+    public async Task Tras_un_rechazo_la_eleccion_se_conserva_salvo_si_el_adjunto_ya_esta_resuelto(string codigo, bool seConserva)
     {
         var (cut, _) = await AplicarConDosVigentesAsync(Result.Fallo<Guid>(Error.Crear(codigo, "Rechazado.")));
         await cut.InvokeAsync(() => SelectorDeDocumento(cut)!.ValorChanged.InvokeAsync(DosVigentes[0].Id.ToString()));
@@ -4034,6 +4039,114 @@ public partial class ComunicacionesGen2Tests : BunitContext
         cut.Markup.Should().Contain("Rechazado.");
         (SelectorDeDocumento(cut) is not null).Should().Be(seConserva);
         CampoPrivado<string>(cut, "_documentoARenovarIdFormulario").Should().Be(seConserva ? DosVigentes[0].Id.ToString() : string.Empty);
+    }
+
+    /// <summary>
+    /// Dos vigentes, se elige el primero y el alta responde conflicto. <paramref name="quedan"/> son los que siguen vigentes después;
+    /// <c>null</c>, la lectura falla.
+    /// </summary>
+    private async Task<(IRenderedComponent<Bandeja> Cut, MediadorControlado Mediador)> ElegirYQueCambieAsync(Func<DocumentoARenovarDto[]?> quedan)
+    {
+        var (escenario, a, _, _) = TresConversacionesConAdjunto();
+        var cambiado = false;
+        escenario.Interceptar = p =>
+        {
+            switch (p)
+            {
+                case ActualizarDocumentoDesdeAdjuntoCommand { DocumentoARenovarId: null } when !cambiado:
+                    return Ya(Result.Fallo<Guid>(Error.Crear(ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoVariosVigentes, "Hay varios.")));
+                case ActualizarDocumentoDesdeAdjuntoCommand c when c.DocumentoARenovarId == DosVigentes[0].Id && !cambiado:
+                    cambiado = true;
+                    return Ya(Result.Fallo<Guid>(Error.Crear(ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoConflicto, "Ha cambiado.")));
+                case ActualizarDocumentoDesdeAdjuntoCommand:
+                    return Ya(Result.Exito(Guid.NewGuid()));
+                case ObtenerDocumentosARenovarDesdeAdjuntoQuery:
+                    return !cambiado ? Ya(DosVigentes)
+                        : quedan() is { } lista ? Ya(lista)
+                        : Task.FromException<object?>(new InvalidOperationException("Sin conexión."));
+                default:
+                    return InterceptarDocumento(p);
+            }
+        };
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, a.Asunto);
+        await AbrirYRellenarModalDocumentoAsync(cut);
+        await InvocarPrivado(cut, "AplicarActualizacionDocumentoAsync");
+        cut.Render();
+        await cut.InvokeAsync(() => SelectorDeDocumento(cut)!.ValorChanged.InvokeAsync(DosVigentes[0].Id.ToString()));
+        await InvocarPrivado(cut, "AplicarActualizacionDocumentoAsync");
+        cut.Render();
+        return (cut, mediador);
+    }
+
+    /// <summary>
+    /// El elegido ya no se ofrece, porque ha vencido o porque otro lo sustituyó. Aunque quede uno solo, lo elige la persona.
+    /// </summary>
+    [Theory]
+    [InlineData(true)] // vencido: queda el otro de antes
+    [InlineData(false)] // sustituido: queda el que lo sustituyó
+    public async Task Si_el_documento_elegido_cambia_la_persona_vuelve_a_elegir_aunque_quede_uno_solo(bool vencido)
+    {
+        var queda = vencido ? DosVigentes[1] : DosVigentes[0] with { Id = Guid.NewGuid(), Version = Guid.NewGuid() };
+        var (cut, mediador) = await ElegirYQueCambieAsync(() => [queda]);
+        int Enviados() => mediador.Enviados.OfType<ActualizarDocumentoDesdeAdjuntoCommand>().Count();
+        var enviados = Enviados();
+
+        cut.FindAll($"option[value='{queda.Id}']").Should().ContainSingle();
+        cut.Markup.Should().Contain("Elige otra vez qué documento renuevas");
+        await InvocarPrivado(cut, "AplicarActualizacionDocumentoAsync");
+        Enviados().Should().Be(enviados, "sin elegir no se envía");
+
+        await cut.InvokeAsync(() => SelectorDeDocumento(cut)!.ValorChanged.InvokeAsync(queda.Id.ToString()));
+        await InvocarPrivado(cut, "AplicarActualizacionDocumentoAsync");
+        var ultimo = mediador.Enviados.OfType<ActualizarDocumentoDesdeAdjuntoCommand>().Last();
+        (ultimo.DocumentoARenovarId, ultimo.DocumentoARenovarVersion).Should().Be((queda.Id, queda.Version));
+    }
+
+    [Fact]
+    public async Task Si_no_queda_ninguno_vigente_se_dice_antes_de_dejar_aplicar()
+    {
+        var (cut, mediador) = await ElegirYQueCambieAsync(() => []);
+        var enviados = mediador.Enviados.OfType<ActualizarDocumentoDesdeAdjuntoCommand>().Count();
+
+        SelectorDeDocumento(cut).Should().BeNull();
+        cut.Markup.Should().Contain("ya no queda ninguno vigente de este tipo");
+        await InvocarPrivado(cut, "AplicarActualizacionDocumentoAsync");
+        mediador.Enviados.OfType<ActualizarDocumentoDesdeAdjuntoCommand>().Should().HaveCount(enviados + 1);
+    }
+
+    /// <summary>Sin poder leer las opciones, el siguiente intento las vuelve a pedir en vez de enviar sin elección.</summary>
+    [Fact]
+    public async Task Si_no_llegan_las_opciones_para_volver_a_elegir_el_siguiente_intento_las_pide()
+    {
+        DocumentoARenovarDto[]? quedan = null;
+        var (cut, mediador) = await ElegirYQueCambieAsync(() => quedan);
+        var enviados = mediador.Enviados.OfType<ActualizarDocumentoDesdeAdjuntoCommand>().Count();
+        cut.Markup.Should().Contain("no pudimos cargar la lista para elegir otra vez");
+
+        quedan = [DosVigentes[1]];
+        await InvocarPrivado(cut, "AplicarActualizacionDocumentoAsync");
+        cut.Render();
+
+        mediador.Enviados.OfType<ActualizarDocumentoDesdeAdjuntoCommand>().Should().HaveCount(enviados);
+        SelectorDeDocumento(cut).Should().NotBeNull();
+        CampoPrivado<bool>(cut, "_aplicandoDocumento").Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("Tipo de documento")]
+    [InlineData("Empresa")]
+    public async Task Cambiar_el_tipo_o_el_destino_retira_la_exigencia_de_volver_a_elegir(string campo)
+    {
+        var (cut, mediador) = await ElegirYQueCambieAsync(() => [DosVigentes[1]]);
+        var enviados = mediador.Enviados.OfType<ActualizarDocumentoDesdeAdjuntoCommand>().Count();
+        await cut.InvokeAsync(() => cut.FindComponents<CampoSelect>().Single(c => c.Instance.Etiqueta == campo).Instance.ValorChanged.InvokeAsync(Guid.NewGuid().ToString()));
+
+        await InvocarPrivado(cut, "AplicarActualizacionDocumentoAsync");
+
+        var comandos = mediador.Enviados.OfType<ActualizarDocumentoDesdeAdjuntoCommand>().ToList();
+        comandos.Should().HaveCount(enviados + 1);
+        comandos[^1].DocumentoARenovarId.Should().BeNull();
     }
 
     [Theory]

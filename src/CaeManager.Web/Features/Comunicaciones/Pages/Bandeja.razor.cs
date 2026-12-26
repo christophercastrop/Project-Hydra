@@ -367,6 +367,12 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private IReadOnlyList<DocumentoARenovarDto> _documentosARenovar = [];
     private string _documentoARenovarIdFormulario = string.Empty;
 
+    /// <summary>
+    /// La persona eligió uno y ya no vale: hasta que elija otra vez, el siguiente intento no viaja sin elección, porque el servidor
+    /// renovaría el único que quede. Es del tipo y el destino, como las opciones.
+    /// </summary>
+    private bool _exigirDocumentoARenovar;
+
     /// <summary>El aviso que hoy se pinta por tener que elegir: se retira con las opciones, y no con otro error que haya en su lugar.</summary>
     private string? _avisoDocumentoARenovar;
     private string _fechaEmisionDocumentoFormulario = string.Empty;
@@ -3692,6 +3698,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         _avisoDocumentoARenovar = null;
         _documentosARenovar = [];
         _documentoARenovarIdFormulario = string.Empty;
+        _exigirDocumentoARenovar = false;
     }
 
     private void AvisarDocumentoARenovar(string aviso) => _errorActualizarDocumento = _avisoDocumentoARenovar = aviso;
@@ -3714,8 +3721,32 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     private (string, string, string, string) DestinoActualizarDocumento() =>
         (_tipoDocumentoIdFormulario, _propietarioDocumentoFormulario, _trabajadorDocumentoIdFormulario, _empresaDocumentoIdFormulario);
 
-    // Un fallo de esta lectura no es un fallo del alta, que ya respondió sin guardar nada: vuelve vacía y el modal lo dice así.
-    private async Task<IReadOnlyList<DocumentoARenovarDto>> LeerDocumentosARenovarAsync(
+    /// <summary>
+    /// Lee las opciones del tipo y el destino enviados y las ofrece con su aviso. Mientras viajan se pudo cerrar el modal o cambiar el
+    /// tipo o el destino: entonces ya no son las suyas.
+    /// </summary>
+    private async Task OfrecerDocumentosARenovarAsync(
+        Guid adjuntoId, Guid tipoDocumentoId, Guid? trabajadorId, Guid? empresaId, (string, string, string, string) destino, int solicitud)
+    {
+        var opciones = await LeerDocumentosARenovarAsync(adjuntoId, tipoDocumentoId, trabajadorId, empresaId);
+        if (solicitud != _solicitudActualizarDocumentoVigente || destino != DestinoActualizarDocumento()) return;
+
+        _documentosARenovar = opciones ?? [];
+        var aviso = (_exigirDocumentoARenovar, opciones) switch
+        {
+            (true, null) => "DocumentoARenovarNoReleido",
+            (true, { Count: 0 }) => "DocumentoARenovarNinguno",
+            (true, _) => "DocumentoARenovarOtraVez",
+            (false, { Count: > 0 }) => "DocumentoARenovarFalta",
+            _ => "DocumentoARenovarNoCargado",
+        };
+        // Sin ninguno vigente no hay nada que elegir: con el aviso delante, el siguiente intento sigue la regla del alta.
+        if (opciones is { Count: 0 }) _exigirDocumentoARenovar = false;
+        AvisarDocumentoARenovar(ErroresTextos[aviso].Value);
+    }
+
+    // Un fallo de esta lectura no es un fallo del alta, que ya respondió sin guardar nada: devuelve null y el modal lo dice así.
+    private async Task<IReadOnlyList<DocumentoARenovarDto>?> LeerDocumentosARenovarAsync(
         Guid adjuntoId, Guid tipoDocumentoId, Guid? trabajadorId, Guid? empresaId)
     {
         try
@@ -3728,7 +3759,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             Logger.LogError(
                 "Error al leer los documentos que puede renovar el adjunto {AdjuntoId}. {Diagnostico}",
                 adjuntoId, DiagnosticoExcepcion.Describir(ex));
-            return [];
+            return null;
         }
     }
 
@@ -3797,7 +3828,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         Guid? documentoARenovarId = Guid.TryParse(_documentoARenovarIdFormulario, out var idARenovar) ? idARenovar : null;
         if (_documentosARenovar.Count > 0 && documentoARenovarId is null)
         {
-            AvisarDocumentoARenovar(ErroresTextos["DocumentoARenovarFalta"].Value);
+            AvisarDocumentoARenovar(ErroresTextos[_exigirDocumentoARenovar ? "DocumentoARenovarOtraVez" : "DocumentoARenovarFalta"].Value);
             return;
         }
 
@@ -3811,6 +3842,12 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         var adjuntoId = _adjuntoParaActualizarDocumentoId;
         try
         {
+            if (_exigirDocumentoARenovar && documentoARenovarId is null)
+            {
+                await OfrecerDocumentosARenovarAsync(adjuntoId, tipoDocumentoId, trabajadorId, empresaId, destino, solicitud);
+                return;
+            }
+
             var resultado = await Mediator.Send(new ActualizarDocumentoDesdeAdjuntoCommand(
                 adjuntoId, tipoDocumentoId, trabajadorId, empresaId, fechaEmision, fechaVencimientoManual,
                 string.IsNullOrWhiteSpace(_comentariosDocumentoFormulario) ? null : _comentariosDocumentoFormulario,
@@ -3819,6 +3856,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
             if (resultado.EsFallido)
             {
+                // El elegido ya no está como se vio: se vuelve a elegir, aunque quede uno solo.
+                var hayQueElegirOtraVez = documentoARenovarId is not null
+                    && resultado.Error.Codigo == ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoConflicto;
                 if (solicitud == _solicitudActualizarDocumentoVigente)
                 {
                     _errorActualizarDocumento = resultado.Error.Mensaje;
@@ -3835,18 +3875,11 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                         AvisarDocumentoARenovar(resultado.Error.Mensaje);
                         if (destino != DestinoActualizarDocumento()) OlvidarDocumentoARenovar();
                     }
+                    if (hayQueElegirOtraVez && destino == DestinoActualizarDocumento()) _exigirDocumentoARenovar = true;
                 }
 
-                if (resultado.Error.Codigo == ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoVariosVigentes)
-                {
-                    var opciones = await LeerDocumentosARenovarAsync(adjuntoId, tipoDocumentoId, trabajadorId, empresaId);
-                    // Mientras viajaba la lectura se pudo cerrar el modal o cambiar el tipo o el destino: esas opciones ya no son las suyas.
-                    if (solicitud == _solicitudActualizarDocumentoVigente && destino == DestinoActualizarDocumento())
-                    {
-                        _documentosARenovar = opciones;
-                        AvisarDocumentoARenovar(ErroresTextos[opciones.Count > 0 ? "DocumentoARenovarFalta" : "DocumentoARenovarNoCargado"].Value);
-                    }
-                }
+                if (hayQueElegirOtraVez || resultado.Error.Codigo == ActualizarDocumentoDesdeAdjuntoCommandHandler.CodigoVariosVigentes)
+                    await OfrecerDocumentosARenovarAsync(adjuntoId, tipoDocumentoId, trabajadorId, empresaId, destino, solicitud);
 
                 await ComprobarAccesoTrasRechazoAsync(resultado.Error, vigencia);
                 return;
@@ -3856,7 +3889,14 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             if (solicitud == _solicitudActualizarDocumentoVigente) CerrarModalActualizarDocumento();
             // Sin desmontar el hilo: lo escrito en otras filas del reparto y en el redactor sigue ahí.
             if (MismaApertura(vigencia))
+            {
+                var antes = _detalle;
                 await CargarDetalleDesdeAsync(null, enSitio: DetalleEsDeLaSeleccion && (!_cargandoDetalle || _relecturaEnSitio), pedidoPorLaPersona: true);
+                // El reparto se relee al recibir otro detalle. Si el hilo no se pudo releer conserva el de antes, y la fila recién
+                // asignada seguiría como pendiente.
+                if (MismaApertura(vigencia) && antes is not null && ReferenceEquals(antes, _detalle) && _reparto is { } reparto)
+                    await reparto.ReleerAsync();
+            }
         }
         catch (OperationCanceledException)
         {

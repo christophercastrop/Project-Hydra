@@ -129,4 +129,13 @@
   <data name="DocumentoARenovarNoCargado" xml:space="preserve">
     <value>No s'ha desat res: hi ha diversos documents vigents d'aquest tipus i no hem pogut carregar la llista per triar. Torna a aplicar-ho.</value>
   </data>
+  <data name="DocumentoARenovarOtraVez" xml:space="preserve">
+    <value>No s'ha desat res: les dades han canviat des que vas triar. Torna a triar quin document renoves.</value>
+  </data>
+  <data name="DocumentoARenovarNinguno" xml:space="preserve">
+    <value>No s'ha desat res: el document que vas triar ha canviat i ja no en queda cap de vigent d'aquest tipus. Si ho tornes a aplicar, aquest fitxer serà el document en ús.</value>
+  </data>
+  <data name="DocumentoARenovarNoReleido" xml:space="preserve">
+    <value>No s'ha desat res: les dades han canviat des que vas triar i no hem pogut carregar la llista per tornar a triar. Torna a aplicar-ho per carregar-la.</value>
+  </data>
 </root>
