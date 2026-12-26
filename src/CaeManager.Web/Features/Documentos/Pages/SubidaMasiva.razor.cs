@@ -174,7 +174,10 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         /// <summary>Lo que la IA propuso, intacto: es el término de comparación de lo que la persona confirma.</summary>
         public PropuestaIaDocumento Propuesta { get; set; } = PropuestaIaDocumento.Vacia;
         public int? Confianza { get; set; }
+        public int PaginasSinLeer { get; set; }
         public string? MensajeError { get; set; }
+        public bool ErrorIncluyeNombre { get; set; }
+        public string? AnuncioError => ErrorIncluyeNombre ? MensajeError : $"{NombreArchivo}. {MensajeError}";
         public bool Expandido { get; set; }
         public bool Confirmando { get; set; }
     }
@@ -364,9 +367,9 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
                 // el lote sigue.
                 if (archivo.Size > LimitesArchivoSubido.TamanoMaximoBytes)
                 {
-                    var excedido = NuevoItemError(archivo.Name, TextoArchivoSuperaLimite(archivo.Name));
-                    excedido.LoteId = lote;
+                    var excedido = new ItemLote { NombreArchivo = archivo.Name, LoteId = lote };
                     AgregarItem(excedido);
+                    MarcarErrorPorTamano(excedido);
                     continue;
                 }
 
@@ -671,7 +674,7 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
 
         if (contenido.Length > LimitesArchivoSubido.TamanoMaximoBytes)
         {
-            MarcarError(item, TextoArchivoSuperaLimite(nombreArchivo));
+            MarcarErrorPorTamano(item);
             StateHasChanged();
             return;
         }
@@ -757,9 +760,11 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
 
         PonerMiniatura(item, contenidoPdf);
 
-        var deteccion = await DetectarCamposAsync(contenidoPdf, nombreArchivo, token);
+        // El detector clasifica por extensión. El nombre original se conserva en la fila.
+        var deteccion = await DetectarCamposAsync(contenidoPdf, "documento.pdf", token);
         if (!EsVigente(carga)) return;
         item.Confianza = deteccion?.ConfianzaGeneral;
+        item.PaginasSinLeer = deteccion?.PaginasSinLeer ?? 0;
 
         var tipoResuelto = deteccion?.TipoDocumentoId is { } tipoId && _tiposDisponibles.Any(t => t.Id == tipoId) ? tipoId : (Guid?)null;
         var trabajadorResuelto = deteccion?.TrabajadorId is { } trabId && _trabajadoresDisponibles.Any(t => t.Id == trabId) ? trabId : (Guid?)null;
@@ -782,15 +787,11 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
             StateHasChanged();
     }
 
-    private string TextoArchivoSuperaLimite(string nombreArchivo) =>
-        Textos["ArchivoSuperaLimite", nombreArchivo, LimitesArchivoSubido.TamanoMaximoMb];
-
-    private static ItemLote NuevoItemError(string nombreArchivo, string mensaje) => new()
+    private void MarcarErrorPorTamano(ItemLote item)
     {
-        NombreArchivo = nombreArchivo,
-        Estado = EstadoItem.Error,
-        MensajeError = mensaje
-    };
+        MarcarError(item, Textos["ArchivoSuperaLimite", item.NombreArchivo, LimitesArchivoSubido.TamanoMaximoMb],
+            incluyeNombre: true);
+    }
 
     /// <summary>
     /// Mejor esfuerzo — sin miniatura, el item sigue funcionando igual, solo sin imagen en la lista.
@@ -1294,10 +1295,11 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         }
     }
 
-    private void MarcarError(ItemLote item, string mensaje)
+    private void MarcarError(ItemLote item, string mensaje, bool incluyeNombre = false)
     {
         item.Estado = EstadoItem.Error;
         item.MensajeError = mensaje;
+        item.ErrorIncluyeNombre = incluyeNombre;
         item.Archivo = null;
         _totalErrores++;
     }

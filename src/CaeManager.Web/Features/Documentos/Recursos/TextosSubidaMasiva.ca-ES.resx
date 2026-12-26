@@ -201,6 +201,9 @@
   <data name="Confianza" xml:space="preserve">
     <value>{0} % de confiança IA</value>
   </data>
+  <data name="PaginasSinLeer" xml:space="preserve">
+    <value>Pàgines que la IA no ha llegit: {0}.</value>
+  </data>
   <data name="MiniaturaAlt" xml:space="preserve">
     <value>Miniatura del fitxer {0}</value>
   </data>
