@@ -194,16 +194,16 @@ public class ProveedorTotpDeUnSoloUsoTests
             ? long.Parse(valor.Split(':')[0], System.Globalization.CultureInfo.InvariantCulture)
             : null;
 
-        public Task<string?> LeerAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(_valores.TryGetValue(usuarioId, out var valor) ? valor : null);
+        public Task<string?> LeerAsync(ApplicationUser usuario, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_valores.TryGetValue(usuario.Id, out var valor) ? valor : null);
 
-        public Task<bool> SustituirAsync(Guid usuarioId, string? anterior, string nuevo, CancellationToken cancellationToken = default)
+        public Task<bool> SustituirAsync(ApplicationUser usuario, string? anterior, string nuevo, CancellationToken cancellationToken = default)
         {
             if (OtraVerificacionGuardaAntes)
-                _valores[usuarioId] = "otro";
-            if (_valores.GetValueOrDefault(usuarioId) != anterior)
+                _valores[usuario.Id] = "otro";
+            if (_valores.GetValueOrDefault(usuario.Id) != anterior)
                 return Task.FromResult(false);
-            _valores[usuarioId] = nuevo;
+            _valores[usuario.Id] = nuevo;
             Escrituras++;
             return Task.FromResult(true);
         }
