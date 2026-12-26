@@ -57,6 +57,19 @@ export function enfocar(elemento) {
     elemento?.focus();
 }
 
+/**
+ * Da el foco sin quitárselo a quien está escribiendo en otro sitio: solo si no está en ninguna
+ * parte o, con dentroDeVega, si está dentro del panel.
+ */
+export function enfocarSiEstaLibre(elemento, dentroDeVega) {
+    if (!elemento) return;
+    const activo = document.activeElement;
+    if (!activo || activo === document.body
+        || (dentroDeVega && elemento.closest('.vega-panel')?.contains(activo))) {
+        elemento.focus();
+    }
+}
+
 export function pistaVista(usuario) {
     return leer(localStorage, `${CLAVE_PISTA}:${usuario}`) === '1';
 }

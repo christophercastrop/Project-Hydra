@@ -93,6 +93,22 @@ public class DiaDeNegocioTests
         inicio.Kind.Should().Be(DateTimeKind.Utc);
     }
 
+    [Theory]
+    [InlineData(2026, 7, 15, 5)]
+    [InlineData(2026, 12, 24, 6)]
+    // Víspera y día de los cambios de hora de octubre y de marzo: 25 y 23 horas entre unas 7:00 y las siguientes.
+    [InlineData(2026, 10, 24, 5)]
+    [InlineData(2026, 10, 25, 6)]
+    [InlineData(2027, 3, 27, 6)]
+    [InlineData(2027, 3, 28, 5)]
+    public void EnUtc_da_el_instante_de_una_hora_de_Madrid_tambien_en_los_cambios_de_hora(int a, int m, int d, int horaUtc)
+    {
+        var instante = DiaDeNegocio.EnUtc(new DateOnly(a, m, d), new TimeOnly(7, 0));
+
+        instante.Should().Be(new DateTime(a, m, d, horaUtc, 0, 0, DateTimeKind.Utc));
+        instante.Kind.Should().Be(DateTimeKind.Utc);
+    }
+
     [Fact]
     public void Un_instante_en_hora_local_del_servidor_se_rechaza()
     {

@@ -512,7 +512,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
             await HabilitarRevalidacionAisladaAsync();
             await using var paralelo = AbrirContexto();
             var veredicto = await RegistroPrevio(paralelo, Alcance()).Handle(
-                new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion)), default);
+                new RegistrarVeredictoInboundCommand(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal), default);
             veredicto.EsExitoso.Should().BeTrue();
             (await previa.Handle(consulta, default)).Should().BeNull();
             (await Crear(db).Handle(new AplicarEdicionGeneralCommand(consulta, anterior), default)).EsFallido.Should().BeTrue();

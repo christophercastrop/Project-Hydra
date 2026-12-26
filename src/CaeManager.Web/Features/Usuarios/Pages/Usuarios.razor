@@ -162,13 +162,20 @@
                                     @TextosUsuarios["EstadoPendiente"]
                                 </Badge>
                             }
-                            else if (usuario.Activo)
+                            else if (usuario.Activo && !usuario.BloqueadaTemporalmente)
                             {
                                 <EstadoFila Texto="@TextosUsuarios["EstadoActivo"].Value" Correcto="true" />
                             }
-                            else
+                            else if (!usuario.Activo)
                             {
                                 <Badge Tono="TonoBadge.Neutro">@TextosUsuarios["EstadoDesactivado"]</Badge>
+                            }
+                            @* Fuera de la cadena de arriba: una cuenta pendiente de activación también puede bloquearse. *@
+                            @if (usuario.BloqueadaTemporalmente)
+                            {
+                                <Badge Tono="TonoBadge.Advertencia" title="@TextosUsuarios["EstadoBloqueadaTemporalmenteAyuda"]">
+                                    @TextosUsuarios["EstadoBloqueadaTemporalmente"]
+                                </Badge>
                             }
                         </td>
                         <td class="columna-accion">
@@ -205,6 +212,13 @@
                                     }
                                     <ItemMenuAccion Destructivo="true" OnClick="() => PedirEliminacion(usuario)">
                                         Eliminar
+                                    </ItemMenuAccion>
+                                }
+                                @* Solo se ofrece; quién puede y sobre qué cuenta lo decide DesbloquearCuentaUsuarioCommand. *@
+                                @if (PuedeOfrecerDesbloquear(usuario))
+                                {
+                                    <ItemMenuAccion OnClick="() => DesbloquearAsync(usuario)">
+                                        @TextosUsuarios["DesbloquearAccion"]
                                     </ItemMenuAccion>
                                 }
                                 @* Destructivo solo al desactivar: reactivar
@@ -266,6 +280,7 @@
                  Titulo="@(_editandoId is null ? TextosUsuarios["AltaTitulo"].Value : TextosUsuarios["EditarTitulo"].Value)"
                  Subtitulo="@FilaEnEdicion?.NombreCompleto" BajoTitulo="@BajoTituloEdicion"
                  HayCambios="() => HayCambiosSinGuardar" Guardando="_guardando" MensajeError="@_mensajeErrorFormulario"
+                 HayErroresDeCampo="@(_errorRol is not null)"
                  MotivoGuardarDeshabilitado="@MotivoGuardarUsuarioDeshabilitado"
                  OnGuardar="GuardarAsync" AlDescartarPorNavegacion="CerrarFormulariosDescartandoAsync"
                  TextoGuardar="@TextoGuardarUsuario" TextoCancelar="@TextosUsuarios["FormularioCancelar"].Value">
@@ -312,11 +327,16 @@
            usuario la establece desde su enlace de activación. Nadie más llega
            a conocerla — antes la escribía aquí el Administrador y viajaba en
            claro dentro del correo de bienvenida. *@
-        <CampoSelect Etiqueta="Rol" Valor="@_rol" ValorChanged="CambiarRolAsync">
+        <CampoSelect Etiqueta="Rol" Valor="@_rol" ValorChanged="CambiarRolAsync" MensajeError="@_errorRol">
             @* Sin Administrador ni Dirección CAE en el Context Workspace de otro
                Tenant, y sin Administrador para quien no lo es (ver
                RolesOfrecidos). Comodidad: la autoridad está en Application, al
                guardar. *@
+            @* Una cuenta sin rol abre sin ninguno elegido: lo elige quien la edita. *@
+            @if (_editandoId is not null && _rolCargado is null)
+            {
+                <option value="">@TextosUsuarios["EditarRolSinElegir"]</option>
+            }
             @foreach (var rol in RolesOfrecidos)
             {
                 <option value="@rol">@Roles.NombreVisible(rol)</option>
@@ -576,7 +596,7 @@
                                 }
                                 else if (responsable.MotivoSinDesignar is not null)
                                 {
-                                    <span data-motivo="outbound-cerrado">@responsable.MotivoSinDesignar</span>
+                                    <span data-motivo="@responsable.ClaveMotivo">@responsable.MotivoSinDesignar</span>
                                 }
                             </p>
                         }

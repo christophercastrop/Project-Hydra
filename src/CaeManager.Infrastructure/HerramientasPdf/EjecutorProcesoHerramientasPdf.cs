@@ -7,14 +7,15 @@ using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Infrastructure.HerramientasPdf;
 
-/// <summary>Los dos códigos con los que una herramienta traduce lo que el proceso aparte no respondió.</summary>
+/// <summary>Los códigos con los que una herramienta traduce lo que el proceso aparte no respondió.</summary>
 /// <param name="DemasiadoComplejo">Sin memoria, sin tiempo, escribió de más o murió: el PDF no se abre sin riesgo.</param>
 /// <param name="Ilegible">Respondió algo que no cuadra o no entendió la petición.</param>
-internal sealed record CodigosProcesoAparte(string DemasiadoComplejo, string Ilegible);
+/// <param name="TiempoAgotado">Se mató por pasar de su tiempo, si la herramienta lo distingue; si no, <paramref name="DemasiadoComplejo"/>.</param>
+internal sealed record CodigosProcesoAparte(string DemasiadoComplejo, string Ilegible, string? TiempoAgotado = null);
 
 /// <summary>
 /// Lo común de las herramientas que abren PDF ajenos en el proceso aparte (<see cref="ProcesoHerramientasPdf"/>): Unir
-/// (<see cref="UnidorPdfEnProcesoAparte"/>) y Dividir (<see cref="DivisorPdfEnProcesoAparte"/>). Pide turno al
+/// (<see cref="UnidorPdfEnProcesoAparte"/>), la inspección previa a la firma en campo (en ese mismo servicio) y Dividir (<see cref="DivisorPdfEnProcesoAparte"/>). Pide turno al
 /// <see cref="LimitadorProcesosAislados"/>, lanza el hijo con el entorno vaciado y su límite duro de memoria y de tiempo, y
 /// traduce lo que devuelve. Las subidas se reparten ese mismo turno exclusivo y su memoria.
 /// Sin muerte confirmada se impiden nuevas admisiones hasta reiniciar la instancia.
@@ -115,7 +116,7 @@ internal sealed class EjecutorProcesoHerramientasPdf
         var seguimiento = new SeguimientoProcesoAislado { Confirmaciones = confirmacionesSubida };
         // En otro hilo: el tramo síncrono del lanzador (Process.Start, registrar la cancelación) también queda dentro de la
         // espera acotada de abajo, aunque se bloquee antes de devolver su tarea.
-        // Unir y Dividir tienen el turno entero. Una subida ya admitida tiene descontada su fracción
+        // Unir, Dividir y la inspección previa a la firma en campo tienen el turno entero. Una subida ya admitida tiene descontada su fracción
         // aunque otra degrade el grupo antes de que arranque el hijo.
         var ejecucion = Task.Run(() => _lanzador.EjecutarAsync(inicio, escribirPeticion,
             tiempoMaximo, maximoBytesSalida, cancellationToken, seguimiento), CancellationToken.None);
@@ -149,7 +150,7 @@ internal sealed class EjecutorProcesoHerramientasPdf
             // Cancelada y sin confirmar aún: quien llama no espera más (el scope del circuito se va a disponer) y retiene su
             // reserva, porque la escritura del lanzador quizá sigue con los PDF. El turno no se decide aquí: se suelta si el
             // lanzador acaba confirmando la muerte del hijo antes de que venza el tope de siempre, y si no, se degrada como siempre.
-            // Así una muerte lenta (de 3 a 10 s) no deja la instancia sin Unir ni Dividir hasta reiniciarla.
+            // Así una muerte lenta (de 3 a 10 s) no deja la instancia sin estas herramientas hasta reiniciarla.
             _ = DecidirTurnoTrasAbandonarAsync(ejecucion, turno, seguimiento, restante);
             throw new EntradaPdfRetenidaException();
         }
@@ -201,7 +202,7 @@ internal sealed class EjecutorProcesoHerramientasPdf
         {
             // Sin nada del Documento: solo el identificador del proceso, que es lo que hace falta para buscarlo en el host.
             _logger.LogCritical(
-                "Las subidas, Unir PDF y Dividir PDF quedan desactivadas en esta instancia hasta reiniciarla: no se pudo confirmar que terminara el proceso aislado {IdProceso}.",
+                "Las subidas, la firma en campo, Unir PDF y Dividir PDF quedan desactivadas en esta instancia hasta reiniciarla: no se pudo confirmar que terminara el proceso aislado {IdProceso}.",
                 idProceso?.ToString(CultureInfo.InvariantCulture) ?? "desconocido (no consta que llegara a arrancar)");
         }
         catch (Exception)
@@ -219,7 +220,7 @@ internal sealed class EjecutorProcesoHerramientasPdf
         {
             case DesenlaceProcesoAislado.TiempoAgotado:
                 _logger.LogWarning("PDF rechazado al {Operacion}: el proceso aparte agotó su tiempo y se mató.", operacion);
-                return Fallo<T>(codigos.DemasiadoComplejo);
+                return Fallo<T>(codigos.TiempoAgotado ?? codigos.DemasiadoComplejo);
 
             case DesenlaceProcesoAislado.SalidaDemasiadoGrande:
                 _logger.LogWarning("PDF rechazado al {Operacion}: el proceso aparte escribió de más y se mató.", operacion);

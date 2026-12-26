@@ -82,7 +82,7 @@
     <value>Documents vençuts</value>
   </data>
   <data name="CarteraCifraUrgentes" xml:space="preserve">
-    <value>Documents urgents</value>
+    <value>Documents per vèncer (urgent)</value>
   </data>
   <data name="CarteraColumnaEmpresa" xml:space="preserve">
     <value>Empresa que gestiones</value>
@@ -91,7 +91,7 @@
     <value>Vençuts</value>
   </data>
   <data name="CarteraColumnaUrgentes" xml:space="preserve">
-    <value>Urgents</value>
+    <value>Per vèncer (urgent)</value>
   </data>
   <data name="CarteraColumnaCumplimiento" xml:space="preserve">
     <value>Compliment documental</value>
@@ -128,5 +128,14 @@
   </data>
   <data name="KpiVigentesNoAlDia" xml:space="preserve">
     <value>{0} de {1} no al dia (vençuts o sense confirmar)</value>
+  </data>
+  <data name="PendientesSinComprobar" xml:space="preserve">
+    <value>No s’han pogut comprovar tots els teus pendents.</value>
+  </data>
+  <data name="ErrorCargaTitulo" xml:space="preserve">
+    <value>No hem pogut carregar el tauler</value>
+  </data>
+  <data name="ErrorCargaDescripcion" xml:space="preserve">
+    <value>Torna-ho a provar d'aquí a uns segons.</value>
   </data>
 </root>

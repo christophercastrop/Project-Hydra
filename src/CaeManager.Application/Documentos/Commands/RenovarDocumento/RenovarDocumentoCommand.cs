@@ -24,7 +24,7 @@ namespace CaeManager.Application.Documentos.Commands.RenovarDocumento;
 /// usar ese; un enlace al Id antiguo abre el historial con «sustituido por…». <b>Sin archivo nuevo</b> no hay nada que
 /// sustituir: es una corrección de fechas o comentarios del mismo registro (<see cref="Documento.CorregirVigencia"/>) y
 /// devuelve el mismo Id. Tras la aceptación del Tenant TCE, las condiciones solo se cambian por sustitución.
-/// Los comentarios internos siguen siendo editables.
+/// Los comentarios internos siguen siendo editables, y cambiar solo una nota no toca las acreditaciones de plataforma.
 /// Un Documento que ya está en el historial no se renueva ni se corrige.
 ///
 /// <paramref name="Version"/> es la del registro tal como lo vio quien
@@ -37,11 +37,15 @@ namespace CaeManager.Application.Documentos.Commands.RenovarDocumento;
 /// renovado no caduca; sin ella y sin fecha, queda
 /// <see cref="VigenciaDocumento.SinConfirmar"/> (ver
 /// <see cref="CalculadoraEstadoDocumento.ResolverVigencia"/>).
+///
+/// <paramref name="VencimientoRevisado"/>: quien corrige ha visto el campo del vencimiento, así que vacío significa que el
+/// documento no trae fecha propia. Sin él, y sin archivo nuevo, se mantiene la propia que constaba
+/// (<see cref="CalculadoraEstadoDocumento.FechaVencimientoPropia"/>).
 /// </summary>
 [AreaDelEncargo("Documentos")]
 public record RenovarDocumentoCommand(
     Guid Id, DateOnly FechaEmision, DateOnly? FechaVencimientoManual, string? ArchivoUrl, string? Comentarios,
-    Guid Version = default, bool NoCaduca = false) : ICommand<Guid>
+    Guid Version = default, bool NoCaduca = false, bool VencimientoRevisado = false) : ICommand<Guid>
 {
     /// <summary>
     /// El Id con el que nace el Documento nuevo al renovar con un archivo distinto; sin archivo distinto no nace ninguno
@@ -125,16 +129,27 @@ public class RenovarDocumentoCommandHandler(
         // cuando solo se corrigen fechas, y sustituir por un registro que comparte el blob rompería «un blob, un propietario».
         var hayArchivoNuevo = !string.IsNullOrWhiteSpace(request.ArchivoUrl) && request.ArchivoUrl != documento.ArchivoUrl;
 
+        // Al corregir el mismo archivo sin escribir otra fecha se mantiene la propia del documento, si llega antes que la
+        // calculada, salvo que quien corrige haya vaciado el campo a la vista; un archivo nuevo trae la suya.
+        var propia = !hayArchivoNuevo && tipoDocumento.AplicaVencimientoAutomatico
+            ? CalculadoraEstadoDocumento.FechaVencimientoPropia(
+                documento.FechaEmision, documento.FechaVencimiento, tipoDocumento.VigenciaMeses)
+            : null;
+        var retiraLaPropia = request.VencimientoRevisado && request.FechaVencimientoManual is null && propia is not null;
+        var fechaVencimiento = request.FechaVencimientoManual ?? (retiraLaPropia ? null : propia);
+
         // Solo una edición de comentarios conserva la vigencia histórica del tipo automático.
         // Guardar sin tocar la nota vuelve a calcularla, también si estaba sin confirmar.
         var soloComentarios = !hayArchivoNuevo && request.FechaEmision == documento.FechaEmision
-            && request.Comentarios != documento.Comentarios && !request.NoCaduca
+            && request.Comentarios != documento.Comentarios && !request.NoCaduca && !retiraLaPropia
             && (request.FechaVencimientoManual is null || request.FechaVencimientoManual == documento.FechaVencimiento);
         var vigencia = soloComentarios && tipoDocumento.AplicaVencimientoAutomatico
             ? documento.Vigencia
             : CalculadoraEstadoDocumento.ResolverVigencia(
                 tipoDocumento.AplicaVencimientoAutomatico, tipoDocumento.VigenciaMeses,
-                request.FechaEmision, request.FechaVencimientoManual, request.NoCaduca);
+                request.FechaEmision, fechaVencimiento, request.NoCaduca);
+        if (EdicionDocumento.VencimientoAnteriorALaEmision(vigencia, request.FechaEmision) is { } fechasIncoherentes)
+            return Result.Fallo<Guid>(fechasIncoherentes);
 
         // OWASP ASVS 4.0.3 V12.1/V12.2: un archivo nuevo entra como Documento, así que se valida por la firma de su
         // contenido real (no basta el nombre) antes de sustituir al vigente. Si no hay archivo nuevo no hay nada que validar.
@@ -215,11 +230,15 @@ public class RenovarDocumentoCommandHandler(
 
     /// <summary>
     /// Sin archivo nuevo se corrigen los comentarios y, si no hay aceptación Inbound, también las fechas.
-    /// Se reinician las acreditaciones de plataforma. El Id no cambia.
+    /// Las acreditaciones de plataforma se reinician solo si cambian la emisión o la vigencia. El Id no cambia.
     /// </summary>
     private async Task<Result<Guid>> CorregirEnElMismoRegistroAsync(
         Documento documento, RenovarDocumentoCommand request, VigenciaDocumento vigencia, CancellationToken cancellationToken)
     {
+        // Se compara lo que queda en el Documento, no lo que se escribió en el formulario: así cubre también una vigencia que
+        // cambia sin que nadie toque las fechas (se vuelve a calcular porque el Tipo de Documento cambió de plazo).
+        var cambianLosDatos = request.FechaEmision != documento.FechaEmision || vigencia != documento.Vigencia;
+
         documento.CorregirVigencia(request.FechaEmision, vigencia);
         documento.ActualizarComentarios(request.Comentarios);
 
@@ -228,10 +247,14 @@ public class RenovarDocumentoCommandHandler(
         // acreditaciones del documento a Pendiente de subir. El historial de rechazos no se toca (sigue siendo un hecho
         // pasado real). El reinicio renueva la versión de cada una aunque ya estuviera así: quien la vio antes de la
         // corrección recibe un conflicto en vez de escribir sobre ella, y si alguien la escribe entre esta lectura y el
-        // guardado, el guardado falla con Concurrencia.Conflicto.
-        var acreditaciones = await acreditacionRepositorio.ObtenerPorDocumentoIdAsync(documento.Id, cancellationToken);
-        foreach (var acreditacion in acreditaciones)
-            acreditacion.ReiniciarPorRenovacionDocumento();
+        // guardado, el guardado falla con Concurrencia.Conflicto. Una nota interna no es un dato que valide ningún portal:
+        // con la misma emisión y la misma vigencia, cada acreditación se queda como estaba (Chris, 2026-12-25).
+        if (cambianLosDatos)
+        {
+            var acreditaciones = await acreditacionRepositorio.ObtenerPorDocumentoIdAsync(documento.Id, cancellationToken);
+            foreach (var acreditacion in acreditaciones)
+                acreditacion.ReiniciarPorRenovacionDocumento();
+        }
 
         // El rechazo de la edición revierte también el reinicio de las acreditaciones.
         if (await EdicionDocumento.GuardarAsync(unitOfWork, cancellationToken) is { } error)

@@ -24,8 +24,13 @@ namespace CaeManager.Domain.Comunicaciones;
 /// ConversacionConfiguration para cómo EF Core materializa estos
 /// campos privados).
 /// </summary>
-public class Conversacion : EntidadBase
+public class Conversacion : EntidadBase, CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria
 {
+    // Mismo criterio que DEC-37: el registro de auditoría dice quién cambió la fila y cuándo, sin copiar estos textos. La
+    // marca es del Núcleo; el interceptor no nombra este tipo (ADR-013).
+    IReadOnlyCollection<string> CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
+        [nameof(Asunto), nameof(TelefonoContacto)];
+
     public const int LongitudMaximaAsunto = 300;
     public const int LongitudMaximaEtiquetas = 500;
     public const int LongitudMaximaHiloExternoId = 300;

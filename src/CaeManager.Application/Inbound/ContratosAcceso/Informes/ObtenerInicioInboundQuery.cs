@@ -23,8 +23,8 @@ public enum ParteInicioInbound
 }
 
 /// <summary>
-/// Los valores nulos significan que el contador no está disponible o que no es el de la parte pedida. Solo lleva lo que enseña el Inicio: cada contador de más
-/// se paga en cada visita.
+/// Los valores nulos significan que el contador no está disponible o que no es el de la parte pedida. Cada contador de más se paga
+/// en cada visita.
 /// </summary>
 public sealed record InicioInboundDto(DateOnly Dia, int? DocumentosPorValidar, ReclamacionesInicioInboundDto? Reclamaciones);
 

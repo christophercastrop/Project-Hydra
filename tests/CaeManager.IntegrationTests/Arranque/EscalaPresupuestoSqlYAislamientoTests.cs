@@ -605,8 +605,8 @@ public class EscalaPresupuestoSqlYAislamientoTests(EscalaYAislamientoFixture fix
         { "Conversaciones", 20, true }, // medido: 18 (CI 44754178254), antes de la instantánea
         { "Conversación", 22, true }, // medido: 20, antes de la instantánea
         { "Gestiones", 5, false }, // medido: 3; el Tenant medido no tiene Gestiones
-        { "Alertas", 11, false }, // medido: 10 (9 + la sentencia de sondeo del lector); sin alertas en el Tenant medido
-        { "Inicio: KPIs", 24, true }, // antes medido 24 (23 + sondeo), techo 26; R-04 junta los recuentos gemelos: esperado 22
+        { "Alertas", 11, false }, // medido: 10 (9 + la sentencia de sondeo del lector) y una más, inferida: los requisitos con periodicidad de Centro, que en esta siembra no hay; sin alertas en el Tenant medido
+        { "Inicio: KPIs", 24, true }, // antes medido 24 (23 + sondeo), techo 26; R-04 junta los recuentos gemelos: esperado 22, y 23 con la lectura de los requisitos con periodicidad de Centro
         { "Inicio: próximas visitas", 10, true }, // medido: 8; más la lectura de las exigencias por Centro: 9, inferido sin medir
         { "Inicio: bandeja agrupada", 33, true }, // medido: 31 (30 + sondeo)
         { "Buscador global", 8, true }, // medido: 6 en CI, donde «ser» sí encuentra resultados en el Tenant medido
@@ -657,7 +657,9 @@ public class EscalaPresupuestoSqlYAislamientoTests(EscalaYAislamientoFixture fix
         LecturasDePantalla.Guids(LecturasDePantalla.Json(resultadoCuadro)).Should().IntersectWith(fixture.Piloto.Ids, "el Cuadro de dirección se mide con sus Empresas gestionadas");
         // Medido: 275 (270 + una sentencia de sondeo por Tenant beneficiario) y 533. Las dos crecen con la cartera (una lectura por Empresa gestionada): el techo congela el N+1
         // actual para que no empeore; bajarlo es el trabajo pendiente que recoge el informe de escala.
-        miTrabajo.Should().BeLessThanOrEqualTo(277, "presupuesto de Mi trabajo (medido 275, margen de 2 como el resto de la tabla)");
+        // Mi trabajo suma además, por inferencia y sin medir, 6: las alertas de cada Tenant (5 beneficiarios y el de origen) leen una vez los
+        // requisitos con periodicidad de Centro. Esta siembra no tiene ninguno, así que no hay más lecturas.
+        miTrabajo.Should().BeLessThanOrEqualTo(283, "presupuesto de Mi trabajo (275 medido + 6, margen de 2 como el resto de la tabla)");
         cuadro.Should().BeLessThanOrEqualTo(587, "presupuesto del Cuadro de dirección");
     }
 
@@ -715,16 +717,18 @@ public class EscalaPresupuestoSqlYAislamientoTests(EscalaYAislamientoFixture fix
 
         // Medido en CI (sin rellenar -> con los Tenants completos): Alertas 10 -> 6, Inicio: KPIs 24 -> 11, Inicio: bandeja
         // agrupada 31 -> 27, Mi trabajo 275 -> 243. Cada techo es lo medido con completos + 1: el margen cubre una sentencia
-        // de sondeo de un Tenant más del piloto, no una consulta nueva por pantalla.
+        // de sondeo de un Tenant más del piloto, no una consulta nueva por pantalla. Después, sin medir: la lectura de los requisitos con
+        // periodicidad de Centro suma una en Alertas y en la bandeja agrupada (caben en su techo) y una por cada uno de los 6 Tenants en Mi
+        // trabajo (243 -> 249).
         // «Empresas» costaba más leyendo que calculando (22 sin rellenar, 25 con el Tenant completo) hasta quitar del camino
         // materializado los umbrales, el COUNT que ya da la franja y la consulta aparte de nombres de Tipo: medido en CI,
         // 22 -> 20, así que ya se exige que baje como las demás.
         foreach (var (pantalla, maximo) in new (string, int)[]
         {
             ("Alertas", 7),
-            ("Inicio: KPIs", 10), // R-04: 11 -> 9 esperado (dos recuentos gemelos menos)
+            ("Inicio: KPIs", 10), // R-04: 11 -> 9 esperado (dos recuentos gemelos menos); 10 con los requisitos con periodicidad de Centro
             ("Inicio: bandeja agrupada", 28),
-            ("Mi trabajo", 244),
+            ("Mi trabajo", 250),
             ("Empresas", 21),
         })
         {

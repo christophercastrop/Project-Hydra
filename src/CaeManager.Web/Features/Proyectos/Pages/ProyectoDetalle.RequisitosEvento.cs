@@ -16,6 +16,10 @@ public partial class ProyectoDetalle
     private IReadOnlyList<RequisitoEventoDto> _requisitosEvento = [];
     private IReadOnlyList<TipoDocumentoListaDto> _tiposDocumentoDisponibles = [];
     private bool _errorRequisitosEvento;
+    private int _cargaRequisitosEvento;
+
+    // Solo la primera carga de cada evento: al releer tras añadir o quitar, la lista y el alta siguen a la vista.
+    private bool _cargandoRequisitosEvento = true;
     private string _tipoDocumentoAAnadir = string.Empty;
     private string _nombrePlantilla = string.Empty;
     private bool _guardandoRequisito;
@@ -27,30 +31,54 @@ public partial class ProyectoDetalle
         _tiposDocumentoDisponibles.Where(t => t.AmbitoAplicacion == AmbitoAplicacion.Trabajador
             && _requisitosEvento.All(r => r.TipoDocumentoId != t.Id));
 
+    // Los requisitos y lo que se estaba escribiendo son del evento anterior: no pasan al siguiente.
+    private void ReiniciarRequisitosEvento()
+    {
+        _cargaRequisitosEvento++;
+        _requisitosEvento = [];
+        _cargandoRequisitosEvento = true;
+        _errorRequisitosEvento = false;
+        _tipoDocumentoAAnadir = string.Empty;
+        _nombrePlantilla = string.Empty;
+        _guardandoRequisito = false;
+    }
+
     private async Task CargarRequisitosEventoAsync()
     {
         if (!EsEvento) return;
+        var carga = ++_cargaRequisitosEvento;
         try
         {
-            _requisitosEvento = await Mediator.Send(new ObtenerRequisitosEventoQuery(ProyectoId), _cancelacion);
+            var requisitos = await Mediator.Send(new ObtenerRequisitosEventoQuery(ProyectoId), _cancelacion);
+            if (carga != _cargaRequisitosEvento) return;
+            _requisitosEvento = requisitos;
             if (_tiposDocumentoDisponibles.Count == 0)
                 _tiposDocumentoDisponibles = await Mediator.Send(new ObtenerTiposDocumentoQuery(), _cancelacion);
-            _errorRequisitosEvento = false;
+            if (carga == _cargaRequisitosEvento)
+                _errorRequisitosEvento = false;
         }
         catch (OperationCanceledException) when (_cancelacion.IsCancellationRequested)
         {
         }
         catch (Exception)
         {
-            _errorRequisitosEvento = true;
+            if (carga == _cargaRequisitosEvento)
+                _errorRequisitosEvento = true;
+        }
+        finally
+        {
+            if (carga == _cargaRequisitosEvento)
+                _cargandoRequisitosEvento = false;
         }
     }
 
     private async Task AnadirRequisitoEventoAsync()
     {
         if (!Guid.TryParse(_tipoDocumentoAAnadir, out var tipoDocumentoId)) return;
-        await EjecutarRequisitoAsync(new AnadirRequisitoEventoCommand(ProyectoId, tipoDocumentoId), Textos["ToastRequisitoAnadido"]);
-        _tipoDocumentoAAnadir = string.Empty;
+        var proyectoId = ProyectoId;
+        await EjecutarRequisitoAsync(new AnadirRequisitoEventoCommand(proyectoId, tipoDocumentoId), Textos["ToastRequisitoAnadido"]);
+        if (ProyectoId == proyectoId)
+            _tipoDocumentoAAnadir = string.Empty;
     }
 
     private Task QuitarRequisitoEventoAsync(Guid tipoDocumentoId) =>
@@ -58,6 +86,8 @@ public partial class ProyectoDetalle
 
     private async Task EjecutarRequisitoAsync(MediatR.IRequest<Domain.Common.Result> comando, string textoExito)
     {
+        // Si al terminar ya se ve otro evento, el aviso sigue siendo cierto pero la lista y los botones son del nuevo.
+        var proyectoId = ProyectoId;
         _guardandoRequisito = true;
         try
         {
@@ -69,27 +99,31 @@ public partial class ProyectoDetalle
             }
 
             ToastService.Mostrar(textoExito, TonoToast.Exito);
-            await CargarRequisitosEventoAsync();
+            if (ProyectoId == proyectoId)
+                await CargarRequisitosEventoAsync();
         }
         catch (Exception)
         {
             // El circuito no cae por un fallo de la base: se avisa y la lista se relee.
             ToastService.Mostrar(Textos["ErrorRequisitosEvento"], TonoToast.Error);
-            await CargarRequisitosEventoAsync();
+            if (ProyectoId == proyectoId)
+                await CargarRequisitosEventoAsync();
         }
         finally
         {
-            _guardandoRequisito = false;
+            if (ProyectoId == proyectoId)
+                _guardandoRequisito = false;
         }
     }
 
     private async Task GuardarPlantillaRequisitosAsync()
     {
         if (string.IsNullOrWhiteSpace(_nombrePlantilla)) return;
+        var proyectoId = ProyectoId;
         _guardandoRequisito = true;
         try
         {
-            var resultado = await Mediator.Send(new GuardarPlantillaRequisitosEventoCommand(ProyectoId, _nombrePlantilla));
+            var resultado = await Mediator.Send(new GuardarPlantillaRequisitosEventoCommand(proyectoId, _nombrePlantilla));
             if (resultado.EsFallido)
             {
                 ToastService.MostrarError(resultado.Error);
@@ -97,11 +131,13 @@ public partial class ProyectoDetalle
             }
 
             ToastService.Mostrar(Textos["ToastPlantillaGuardada"], TonoToast.Exito);
-            _nombrePlantilla = string.Empty;
+            if (ProyectoId == proyectoId)
+                _nombrePlantilla = string.Empty;
         }
         finally
         {
-            _guardandoRequisito = false;
+            if (ProyectoId == proyectoId)
+                _guardandoRequisito = false;
         }
     }
 }

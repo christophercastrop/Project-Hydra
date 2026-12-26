@@ -74,12 +74,21 @@ public class ReglaGestionesDeVisitaTests
     }
 
     [Fact]
-    public void La_periodicidad_especial_del_Centro_manda_sobre_la_fecha_del_Documento()
+    public void La_periodicidad_especial_del_Centro_adelanta_la_fecha_del_Documento()
     {
         // Vence en 2027, pero el Centro lo pide renovado cada 6 meses desde la emisión: para este Centro vence el 2026-07-01.
         var documento = Doc(Ana, Formacion, VigenciaDocumento.VenceEl(new DateOnly(2027, 6, 1)), emision: new DateOnly(2026, 1, 1));
 
         var plan = Calcular([Ana], [Formacion], [documento], periodicidad: new() { [Formacion.TipoDocumentoId] = 6 });
+
+        plan.Gestiones.Should().ContainSingle().Which.Motivo.Should().Be(MotivoGestionPrevista.CaducaAntesDelFin);
+    }
+
+    [Fact]
+    public void Una_periodicidad_del_Centro_mas_larga_no_alarga_un_Documento_que_caduca_antes_del_fin()
+    {
+        var plan = Calcular([Ana], [Formacion], [Doc(Ana, Formacion, VigenciaDocumento.VenceEl(Fin.AddDays(-1)))],
+            periodicidad: new() { [Formacion.TipoDocumentoId] = 60 });
 
         plan.Gestiones.Should().ContainSingle().Which.Motivo.Should().Be(MotivoGestionPrevista.CaducaAntesDelFin);
     }

@@ -114,6 +114,12 @@
   <data name="PrincipalMotivoSinDesignarOutboundCerrado" xml:space="preserve">
     <value>No se puede designar: una de las organizaciones implicadas no tiene contratado Acredita.</value>
   </data>
+  <data name="PrincipalMotivoSinDesignarFechaDeFin" xml:space="preserve">
+    <value>No se puede designar: su acceso tiene fecha de fin. Retírale la empresa y vuelve a asignársela sin fecha de fin.</value>
+  </data>
+  <data name="PrincipalConFechaDeFin" xml:space="preserve">
+    <value>Su acceso termina el {0:dd/MM/yyyy} y el principal no puede tener fecha de fin. Designa a otra persona; o retírale la empresa (mientras tanto el principal será otro, si hay a quién pasarlo), vuelve a asignársela sin fecha y desígnala después.</value>
+  </data>
   <data name="PrincipalDesignar" xml:space="preserve">
     <value>Designar principal</value>
   </data>
@@ -189,6 +195,12 @@
   <data name="EditarCorreoNoSeCambiaAqui" xml:space="preserve">
     <value>El correo identifica la cuenta y no se cambia desde aquí. Mientras la cuenta esté pendiente de activar, se corrige con «Corregir correo» en el menú de su fila.</value>
   </data>
+  <data name="EditarRolSinElegir" xml:space="preserve">
+    <value>Elige un rol</value>
+  </data>
+  <data name="EditarRolObligatorio" xml:space="preserve">
+    <value>Esta cuenta no tiene rol. Elige uno antes de guardar.</value>
+  </data>
   <data name="AltaCorreoAyudaActivacion" xml:space="preserve">
     <value>Recibirá el enlace de activación.</value>
   </data>
@@ -253,7 +265,7 @@
     <value>Aún no has elegido avatar: te ven con tus iniciales.</value>
   </data>
   <data name="AvatarErrorGuardar" xml:space="preserve">
-    <value>No pudimos guardar el avatar.</value>
+    <value>No pudimos guardar el avatar. Vuelve a intentarlo.</value>
   </data>
   <data name="AvatarCargando" xml:space="preserve">
     <value>Cargando tu avatar</value>
@@ -420,6 +432,21 @@
   </data>
   <data name="EstadoActivo" xml:space="preserve">
     <value>Activo</value>
+  </data>
+  <data name="EstadoBloqueadaTemporalmente" xml:space="preserve">
+    <value>Bloqueada temporalmente</value>
+  </data>
+  <data name="EstadoBloqueadaTemporalmenteAyuda" xml:space="preserve">
+    <value>Varios intentos fallidos seguidos, de contraseña o de código de verificación. El bloqueo se levanta solo a los pocos minutos.</value>
+  </data>
+  <data name="DesbloquearAccion" xml:space="preserve">
+    <value>Desbloquear</value>
+  </data>
+  <data name="DesbloquearHecho" xml:space="preserve">
+    <value>Cuenta de {0} desbloqueada. Ya puede volver a intentarlo.</value>
+  </data>
+  <data name="DesbloquearError" xml:space="preserve">
+    <value>No pudimos desbloquear esta cuenta. Vuelve a intentarlo.</value>
   </data>
   <data name="EstadoDesactivado" xml:space="preserve">
     <value>Desactivado</value>

@@ -162,19 +162,25 @@ public class CalculoBloqueoDeAccesoDeTrabajadoresTests
     }
 
     [Fact]
-    public void R1_la_periodicidad_especial_del_Centro_manda_sobre_el_vencimiento_del_documento()
+    public void R1_la_periodicidad_especial_del_Centro_solo_adelanta_el_vencimiento_del_documento()
     {
-        // Formacion con vencimiento propio pasado, emitida hace 2 anos: un Centro la acepta 36 meses, otro 12.
+        // Formacion emitida hace 2 anos: un Centro admite 36 meses, otro 12.
         var emision = Hoy.AddYears(-2);
-        var vencidoPorSuCuenta = VigenciaDocumento.VenceEl(Hoy.AddDays(-30));
+        IReadOnlyList<CentroDeBloqueo> Bloqueados(DateOnly vencimiento) =>
+            [.. Calcular(
+                    [new(CentroA, Ana, EmpresaX), new(CentroB, Ana, EmpresaX)],
+                    [DeTrabajadorEn(CentroA, TipoPss, periodicidadMeses: 36), DeTrabajadorEn(CentroB, TipoPss, periodicidadMeses: 12)],
+                    DeTrabajador(Ana, TipoPss, VigenciaDocumento.VenceEl(vencimiento), emision))
+                .Select(b => new CentroDeBloqueo(b.CentroId, b.Situacion))];
 
-        var bloqueos = Calcular(
-            [new(CentroA, Ana, EmpresaX), new(CentroB, Ana, EmpresaX)],
-            [DeTrabajadorEn(CentroA, TipoPss, periodicidadMeses: 36), DeTrabajadorEn(CentroB, TipoPss, periodicidadMeses: 12)],
-            DeTrabajador(Ana, TipoPss, vencidoPorSuCuenta, emision));
-
-        bloqueos.Should().ContainSingle().Which.CentroId.Should().Be(CentroB);
+        Bloqueados(Hoy.AddDays(30)).Should().Equal([new(CentroB, SituacionDeRequisitoBloqueante.Vencido)],
+            "vigente por su fecha: solo deja de valer donde el Centro pide renovar antes");
+        Bloqueados(Hoy.AddDays(-30)).Should().BeEquivalentTo(
+            [new CentroDeBloqueo(CentroA, SituacionDeRequisitoBloqueante.Vencido), new(CentroB, SituacionDeRequisitoBloqueante.Vencido)],
+            "vencido por su fecha: los 36 meses de un Centro no lo alargan");
     }
+
+    private sealed record CentroDeBloqueo(Guid CentroId, SituacionDeRequisitoBloqueante Situacion);
 
     // ---------- R2: documento bloqueante de Empresa, por Centro ----------
 

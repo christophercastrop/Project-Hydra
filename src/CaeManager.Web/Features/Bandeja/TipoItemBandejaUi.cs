@@ -1,5 +1,7 @@
 using CaeManager.Application.Bandeja.Queries.ObtenerBandejaAgrupada;
 using CaeManager.Application.Bandeja.Queries.ObtenerBandejaGestor;
+using CaeManager.Application.Reclamaciones;
+using CaeManager.Domain.Common;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Bandeja.Recursos;
 
@@ -12,8 +14,9 @@ namespace CaeManager.Web.Features.Bandeja;
 public static class TipoItemBandejaUi
 {
     /// <summary>
-    /// Recibe el ítem completo, no solo el tipo. Un RequisitoPendiente es siempre un Trabajador bloqueado en un Centro
-    /// (también el recién dado de alta sin documentación: ya no hay excepción de «alta nueva»), rojo.
+    /// Recibe el ítem completo, no solo el tipo. Un RequisitoPendiente es un Trabajador bloqueado en un Centro
+    /// (también el recién dado de alta sin documentación: ya no hay excepción de «alta nueva») o, sin Trabajador, un
+    /// documento bloqueante de Empresa con solo voluntarios inactivos en el Centro; en los dos casos, rojo.
     /// </summary>
     public static TonoBadge Tono(ItemBandejaDto item) => item.Tipo switch
     {
@@ -77,7 +80,9 @@ public static class TipoItemBandejaUi
         TipoItemBandeja.Faltante => "Pendiente",
         TipoItemBandeja.Vencido => "Vencido",
         // «Bloqueado» es un estado del Trabajador, no del Centro: la fila es un Trabajador sin acceso a ESE Centro.
-        TipoItemBandeja.RequisitoPendiente => "Trabajador bloqueado",
+        TipoItemBandeja.RequisitoPendiente => item.TrabajadorId is null
+            ? TextosMiTrabajo.Texto("TipoRequisitoDeEmpresa")
+            : "Trabajador bloqueado",
         TipoItemBandeja.VisitaUrgente => "Visita próxima",
         TipoItemBandeja.Urgente => "Por vencer",
         TipoItemBandeja.RevisionIa => "Revisión IA",
@@ -126,11 +131,14 @@ public static class TipoItemBandejaUi
     /// ObtenerLoteReclamacionQuery); el resto de tipos (RevisionIa,
     /// RequisitoPendiente, visitas, detecciones, PlataformaPendiente) no son
     /// "algo que se le pide a alguien por correo", son otra clase de trabajo.
+    /// Si la fecha la adelanta un Centro, el envío sigue mirando la propia del documento
+    /// (<see cref="VentanaReclamacion"/>): fuera de esa ventana no se ofrece lo que dejaría fuera.
     /// </summary>
     public static bool EsReclamable(ItemBandejaDto item) =>
         item.Tipo is TipoItemBandeja.Faltante or TipoItemBandeja.Vencido or TipoItemBandeja.Urgente
         && item.TrabajadorId is not null
-        && item.TipoDocumentoId is not null;
+        && item.TipoDocumentoId is not null
+        && (item.Adelanto is null || VentanaReclamacion.EsReclamable(item.Adelanto.FechaDelDocumento, DiaDeNegocio.Hoy()));
 
     /// <summary>
     /// «Bloquea acceso» solo cuando de verdad bloquea.

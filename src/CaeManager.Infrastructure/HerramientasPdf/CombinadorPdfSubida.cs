@@ -13,7 +13,7 @@ public sealed class CombinadorPdfSubida(
 {
     private readonly EjecutorProcesoHerramientasPdf _ejecutor = new(opciones, limitador, lanzador, registro);
 
-    public async Task<byte[]> CombinarAsync(int cantidad, long bytesEntrada, Func<int, CancellationToken, Task<byte[]>> obtenerPdf,
+    public async Task<PdfCombinado> CombinarAsync(int cantidad, long bytesEntrada, Func<int, CancellationToken, Task<byte[]>> obtenerPdf,
         bool exigirPaginas, Action<int?>? alCambiarOrigen, CancellationToken cancellationToken)
     {
         if (cantidad is < 1 or > LimitesUnionPdf.MaximoFicheros)
@@ -53,7 +53,7 @@ public sealed class CombinadorPdfSubida(
                 await entrada.WriteAsync(longitud, plazo);
                 await entrada.WriteAsync(pdf, plazo);
                 await entrada.FlushAsync(plazo);
-                if (await confirmaciones[i].Task.WaitAsync(plazo) != Incorporado)
+                if (FirmaDeEntradaIncorporada(await confirmaciones[i].Task.WaitAsync(plazo)) is null)
                     return;
             }
             origen = null;
@@ -74,14 +74,15 @@ public sealed class CombinadorPdfSubida(
         return LeerRespuesta(salida.Salida.Span, cantidad);
     }
 
-    private static byte[] LeerRespuesta(ReadOnlySpan<byte> respuesta, int cantidad)
+    private static PdfCombinado LeerRespuesta(ReadOnlySpan<byte> respuesta, int cantidad)
     {
+        var firmas = new FirmaEnArchivoSubido[cantidad];
         for (var i = 0; i < cantidad; i++)
         {
             if (respuesta.Length <= i)
                 throw new InvalidDataException("Respuesta incompleta.");
-            if (respuesta[i] != Incorporado)
-                throw new InvalidDataException(respuesta[i] switch
+            firmas[i] = FirmaDeEntradaIncorporada(respuesta[i])
+                ?? throw new InvalidDataException(respuesta[i] switch
                 {
                     ExcesoPaginas => $"El documento combinado supera el máximo de {MaximoPaginasSubida} páginas admitidas y no se puede procesar.",
                     SinPaginas => "El archivo no contiene páginas.",
@@ -95,6 +96,9 @@ public sealed class CombinadorPdfSubida(
             BinaryPrimitives.ReadInt32LittleEndian(resultado[bytesPdf..]) != bytesPdf ||
             !resultado[..bytesPdf].StartsWith(CabeceraPdf))
             throw new InvalidDataException("El proceso no devolvió un PDF completo.");
-        return resultado[..bytesPdf].ToArray();
+        // El hijo solo lo dice de una entrada única: en una unión, la respuesta no cuadra con lo pedido.
+        if (cantidad > 1 && firmas.Contains(FirmaEnArchivoSubido.ConFirmaQueSeConserva))
+            throw new InvalidDataException("Respuesta no válida.");
+        return new PdfCombinado(resultado[..bytesPdf].ToArray(), firmas);
     }
 }

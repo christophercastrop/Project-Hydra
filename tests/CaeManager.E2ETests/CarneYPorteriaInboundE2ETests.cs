@@ -56,7 +56,8 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
         ConIdentidadDeLauraAsync(async (contrato, trabajadora, original, serie) =>
         {
             await using var contextoTec = await fixture.Browser.NewContextAsync(new() { AcceptDownloads = true });
-            await using var contextoTce = await fixture.Browser.NewContextAsync();
+            await using var navegadorConLector = await fixture.LanzarChromiumConLectorDePdfAsync();
+            await using var contextoTce = await navegadorConLector.NewContextAsync();
             await using var contextoPorteria = await fixture.Browser.NewContextAsync();
             var tec = await EntrarAsync(contextoTec, "usuario.moncayo.inbound@caemanager.local");
             var gestora = await EntrarAsync(contextoTce, "gestora.deltasur.inbound@caemanager.local");
@@ -278,9 +279,13 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
             .Filter(new() { Has = gestora.GetByRole(AriaRole.Cell, new() { Name = Zaragoza, Exact = true }) });
         await fila.Locator("a.dpv-titular").ClickAsync();
         await Expect(gestora.Locator(".vd-archivo")).ToHaveTextAsync(Formacion, new() { Timeout = EsperaMs });
+        var documento = await ComprobarDocumentoEntregadoAlVisorAsync(gestora);
         await gestora.GetByLabel("Al terminar, pasar al siguiente").UncheckAsync();
-        await gestora.GetByRole(AriaRole.Button, new() { Name = "Validar", Exact = true }).ClickAsync();
-        await Boton(gestora.GetByRole(AriaRole.Dialog), "Validar").ClickAsync();
+        await gestora.GetByRole(AriaRole.Button, new() { Name = "Validar documento", Exact = true }).ClickAsync();
+        await Expect(Boton(gestora.GetByRole(AriaRole.Dialog), "Validar documento")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        // Se vuelve a contar aquí y no tras decidir: registrar la decisión lee el original en el servidor y deja su propia apertura.
+        Assert.Equal("1", await AperturasAsync(documento));
+        await Boton(gestora.GetByRole(AriaRole.Dialog), "Validar documento").ClickAsync();
         var aviso = gestora.Locator(".avd-mensaje");
         await Expect(aviso).ToContainTextAsync("Decisión registrada.", new() { Timeout = EsperaMs });
         // Una lectura de la cola tras vencer «Deshacer» materializa el veredicto.
@@ -288,6 +293,28 @@ public sealed class CarneYPorteriaInboundE2ETests(WebAppFixtureAccesoFisico fixt
         await AbrirAsync(gestora, "inbound/validacion");
         await Expect(Ayudas.DesplegableAgrupar(gestora)).ToBeVisibleAsync(new() { Timeout = EsperaMs });
     }
+
+    /// <summary>
+    /// El documento se pide y se entrega al visor sin descargarlo, y eso deja una única apertura en el Tenant propietario. No
+    /// comprueba que el navegador llegue a dibujar el PDF.
+    /// </summary>
+    private async Task<string> ComprobarDocumentoEntregadoAlVisorAsync(IPage gestora)
+    {
+        var visor = gestora.Locator(".vdv");
+        await Expect(visor.Locator("iframe")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        // «Cargando documento…» se quita cuando el servidor empieza a entregar; si no puede mostrarse, sale un aviso.
+        await Expect(visor.GetByRole(AriaRole.Status)).ToHaveCountAsync(0, new() { Timeout = EsperaMs });
+        await Expect(visor.GetByRole(AriaRole.Alert)).ToHaveCountAsync(0);
+
+        var descarga = await gestora.Locator("a.vd-descargar").GetAttributeAsync("href") ?? throw new InvalidOperationException();
+        var documento = Regex.Match(descarga, "/documentos/([0-9a-fA-F-]{36})/archivo").Groups[1].Value;
+        Assert.Equal("1", await AperturasAsync(documento));
+        return documento;
+    }
+
+    private Task<string> AperturasAsync(string documento) => fixture.LeerValorSqlAsync(
+        """SELECT count(*) FROM "AccesosLecturaInbound" WHERE "Tipo" = 'Apertura' AND "DocumentoId" = CAST(@documento AS uuid)""",
+        ("documento", documento));
 
     [Fact]
     public Task La_porteria_activada_solo_ve_su_Centro_y_cancelar_conserva_la_asignacion() =>

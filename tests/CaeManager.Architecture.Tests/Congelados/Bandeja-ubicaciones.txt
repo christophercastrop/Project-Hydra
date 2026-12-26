@@ -80,6 +80,8 @@ src/CaeManager.Web/Features/Bandeja/Components/PanelResolverItem.razor :: ItemBa
 src/CaeManager.Web/Features/Bandeja/Components/PanelResolverItem.razor :: ObtenerBandejaGestor = 1
 src/CaeManager.Web/Features/Bandeja/Components/PanelResolverItem.razor :: TipoItemBandejaUi = 5
 src/CaeManager.Web/Features/Bandeja/Components/SelectorLoteDocumental.razor :: (nombre de fichero) = 1
+# «Reclamar documentación» de la selección de un listado reutiliza el Drawer de reclamaciones existente (DrawerReclamacionLote): referencia técnica a su namespace legacy, sin rótulo nuevo ni nueva ruta.
+src/CaeManager.Web/Features/Comunicaciones/Components/ReclamarSeleccion.razor :: Bandeja = 1
 src/CaeManager.Web/Features/Bandeja/MiTrabajoVista.cs :: (nombre de fichero) = 1
 src/CaeManager.Web/Features/Bandeja/MiTrabajoVista.cs :: Bandeja = 4
 src/CaeManager.Web/Features/Bandeja/MiTrabajoVista.cs :: ItemBandejaDto = 2

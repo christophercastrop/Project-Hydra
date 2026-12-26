@@ -17,7 +17,7 @@ public class ParametroSistemaTests
 
     [Theory]
     [InlineData(5)]
-    [InlineData(480)]
+    [InlineData(30)]
     public void ActualizarSeguridadAcceso_admite_los_limites_del_rango(int minutos)
     {
         var parametros = new ParametroSistema(30, 15);
@@ -30,7 +30,8 @@ public class ParametroSistemaTests
 
     [Theory]
     [InlineData(4)]
-    [InlineData(481)]
+    [InlineData(31)]
+    [InlineData(480)]
     [InlineData(0)]
     public void ActualizarSeguridadAcceso_rechaza_lo_que_queda_fuera_del_rango(int minutos)
     {
@@ -44,6 +45,16 @@ public class ParametroSistemaTests
         parametros.GeneracionPoliticaExtension.Should().Be(0, "un ajuste rechazado no sube la generación");
     }
 
+    /// <summary>Una fila puede guardar un plazo de un máximo anterior: rige el máximo vigente.</summary>
+    [Theory]
+    [InlineData(5, 5)]
+    [InlineData(29, 29)]
+    [InlineData(30, 30)]
+    [InlineData(31, 30)]
+    [InlineData(480, 30)]
+    public void El_plazo_guardado_rige_con_el_maximo_como_tope(int guardados, int vigentes) =>
+        ParametroSistema.MinutosInactividadSesionVigentes(guardados).Should().Be(vigentes);
+
     /// <summary>
     /// #2294 (decisión del 2026-11-16): la generación de la política de la extensión nace en 0 y la entidad no la cambia
     /// nunca, ni al acortar el plazo: la sube la base, en una sola sentencia
@@ -56,7 +67,7 @@ public class ParametroSistemaTests
         var parametros = new ParametroSistema(30, 15);
         parametros.GeneracionPoliticaExtension.Should().Be(0, "nace en 0");
 
-        parametros.ActualizarSeguridadAcceso(60, exigeSegundoFactorTodosLosPerfiles: false);
+        parametros.ActualizarSeguridadAcceso(10, exigeSegundoFactorTodosLosPerfiles: false);
         parametros.ActualizarSeguridadAcceso(5, exigeSegundoFactorTodosLosPerfiles: true);
 
         parametros.MinutosInactividadSesion.Should().Be(5);

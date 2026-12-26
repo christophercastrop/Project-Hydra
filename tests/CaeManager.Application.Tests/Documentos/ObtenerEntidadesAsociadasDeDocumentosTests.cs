@@ -267,9 +267,11 @@ public class ObtenerEntidadesAsociadasDeDocumentosTests
         e.Tipos.ListaToleranciasDocumentoClienteEmpresarial.Add(new(contraparte.Id, e.Tipo.Id, 5));
         var hereda = new Centro(contraparte.Id, empresa.Id, "Hereda tolerancia");
         var sinTolerancia = new Centro(contraparte.Id, empresa.Id, "Tolerancia cero");
-        e.Centros.ListaCentros.AddRange([hereda, sinTolerancia]);
+        var periodicidadLarga = new Centro(contraparte.Id, empresa.Id, "Renueva cada 24 meses");
+        e.Centros.ListaCentros.AddRange([hereda, sinTolerancia, periodicidadLarga]);
         e.Tipos.ListaTiposDocumentoCentros.Add(new(e.Tipo.Id, sinTolerancia.Id, toleranciaDias: 0));
-        foreach (var centro in new[] { hereda, sinTolerancia })
+        e.Tipos.ListaTiposDocumentoCentros.Add(new(e.Tipo.Id, periodicidadLarga.Id, periodicidadEspecialMeses: 24));
+        foreach (var centro in new[] { hereda, sinTolerancia, periodicidadLarga })
         {
             var canal = CanalGestionDocumental.PorEmail(centro.Id, "Documentación", "cae@example.com", null);
             e.Centros.ListaCanalesGestionDocumental.Add(canal);
@@ -283,6 +285,9 @@ public class ObtenerEntidadesAsociadasDeDocumentosTests
         var destinos = fila.DestinosEnCentros!;
         destinos.Single(x => x.CentroId == hereda.Id).Estado.Should().Be(EstadoDocumento.EnTolerancia);
         destinos.Single(x => x.CentroId == hereda.Id).EnToleranciaHasta.Should().Be(hoy.AddDays(4));
+        destinos.Single(x => x.CentroId == periodicidadLarga.Id).Estado.Should().Be(EstadoDocumento.EnTolerancia);
+        destinos.Single(x => x.CentroId == periodicidadLarga.Id).EnToleranciaHasta.Should().Be(hoy.AddDays(4),
+            "una periodicidad más larga no retrasa el vencimiento del Documento");
         destinos.Single(x => x.CentroId == sinTolerancia.Id).Estado.Should().Be(EstadoDocumento.Vencido);
         destinos.Single(x => x.CentroId == sinTolerancia.Id).EnToleranciaHasta.Should().BeNull();
         destinos.Should().OnlyContain(x => x.PlataformaNombre == "Sin portal");

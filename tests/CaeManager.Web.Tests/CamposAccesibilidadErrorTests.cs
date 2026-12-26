@@ -49,6 +49,32 @@ public class CamposAccesibilidadErrorTests : BunitContext
     }
 
     [Fact]
+    public void CampoSelect_con_error_marca_el_selector_y_enlaza_el_mensaje()
+    {
+        var cut = Render<CampoSelect>(p => p.Add(c => c.Etiqueta, "Actividad").Add(c => c.MensajeError, "Elige una"));
+
+        var selector = cut.Find("select");
+        var mensaje = cut.Find(".campo-mensaje-error");
+        mensaje.TextContent.Should().Be("Elige una");
+        selector.ClassList.Should().Contain("campo-input-error");
+        selector.GetAttribute("aria-invalid").Should().Be("true");
+        mensaje.Id.Should().NotBeNullOrEmpty();
+        selector.GetAttribute("aria-describedby").Should().Be(mensaje.Id);
+    }
+
+    [Fact]
+    public void CampoSelect_sin_error_no_emite_atributos_de_error()
+    {
+        var cut = Render<CampoSelect>(p => p.Add(c => c.Etiqueta, "Actividad"));
+
+        var selector = cut.Find("select");
+        selector.HasAttribute("aria-invalid").Should().BeFalse();
+        selector.HasAttribute("aria-describedby").Should().BeFalse();
+        selector.ClassList.Should().NotContain("campo-input-error");
+        cut.FindAll(".campo-mensaje-error").Should().BeEmpty();
+    }
+
+    [Fact]
     public void CampoBuscarSelect_pasa_su_error_al_selector()
     {
         PrepararSelector();
@@ -64,6 +90,7 @@ public class CamposAccesibilidadErrorTests : BunitContext
     [InlineData("CampoTexto", "campo-input-error")]
     [InlineData("CampoFecha", "campo-input-error")]
     [InlineData("CampoTextarea", "campo-input-error")]
+    [InlineData("CampoSelect", "campo-input-error")]
     [InlineData("CampoSelectAvanzado", "csa-error")]
     public void Cada_campo_con_error_declara_el_borde_en_su_hoja(string campo, string clase)
     {

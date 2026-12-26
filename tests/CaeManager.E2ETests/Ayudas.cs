@@ -1184,6 +1184,10 @@ public static class Ayudas
     /// </summary>
     public static ILocator DesplegableAgrupar(IPage page) => page.Locator(".barra-filtros-pastillas [data-keytip-nombre='Agrupar']");
 
+    /// <summary>Requerimientos abre en «Por gestionar»; lo que espera al Cliente o está al día se ve en «Todos».</summary>
+    public static Task VerTodosLosRequerimientosAsync(IPage page) =>
+        page.GetByRole(AriaRole.Tab, new() { NameRegex = new Regex("^Todos") }).ClickAsync();
+
     /// <summary>
     /// Elige una opción del desplegable «Agrupar» por su texto («Sin agrupar», «Por Cliente») y espera a que
     /// su pastilla diga el rótulo esperado.
@@ -1635,6 +1639,18 @@ public static class Ayudas
         _ = perdedora.ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
 
         await primera;
+    }
+
+    /// <summary>
+    /// Espera a que la página esté en una URL que cumpla <paramref name="url"/> y haya terminado de cargar.
+    /// Se usa en lugar de <c>WaitForURLAsync</c>, que mira la URL y se suscribe después (la misma ventana que
+    /// <see cref="EsperarCargaAsync"/>): si la navegación llega entre los dos pasos, espera hasta agotar el plazo con
+    /// el navegador ya en su destino. La aserción vuelve a mirar la URL, así que no depende de ver pasar el evento.
+    /// </summary>
+    public static async Task EsperarUrlAsync(IPage page, Regex url)
+    {
+        await Assertions.Expect(page).ToHaveURLAsync(url, new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
+        await EsperarCargaAsync(page, LoadState.Load);
     }
 
     /// <summary>

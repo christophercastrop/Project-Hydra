@@ -20,7 +20,9 @@ using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso;
 using CaeManager.Application.Integraciones;
+using CaeManager.Application.Proyectos;
 using CaeManager.Application.Subcontratas;
+using CaeManager.Application.Trabajadores;
 using CaeManager.Application.Trabajadores.Deteccion;
 using CaeManager.Application.Visitas.Antelacion;
 using CaeManager.Application.Visitas.PaqueteDocumental;
@@ -166,6 +168,8 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<MemoriasDeAutorizacion>();
         // Decidir la visibilidad y leer después en la misma instantánea: Scoped, como las memorias que descarta.
         services.AddScoped<LecturaConVisibilidad>();
+        // Y su pareja para escribir: retiene hasta confirmar las delegaciones y asignaciones que dan el acceso.
+        services.AddScoped<EscrituraConVisibilidad>();
         services.AddScoped<CaeManager.Application.Notificaciones.IAvisosVisibles, CaeManager.Application.Comunicaciones.AvisosVisibles>();
         // Memoizaciones de lectura del layout (MemoPorContexto): Scoped (petición o circuito), nunca singleton, con
         // clave por usuario y contexto. Cada una se expone también como IMemoPorContexto, la MISMA instancia, para
@@ -333,6 +337,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<IRelevanciaCaeService, RelevanciaCaeService>();
         services.AddScoped<IMotorCoincidenciaConversacionesService, MotorCoincidenciaConversacionesService>();
         services.AddScoped<IAltaAcreditacionesPlataformaService, AltaAcreditacionesPlataformaService>();
+        services.AddScoped<IReinicioTrasFirmaEnCampo, ReinicioAcreditacionesTrasFirmaEnCampo>();
         services.AddScoped<IConciliacionAcreditacionesEmpresaService, ConciliacionAcreditacionesEmpresaService>();
         services.AddScoped<Gestiones.INacimientoGestionAutomaticaService, Gestiones.NacimientoGestionAutomaticaService>();
         services.AddScoped<CaeManager.Application.Common.Archivos.IVerificadorArchivoAlmacenado, CaeManager.Application.Common.Archivos.VerificadorArchivoAlmacenado>();
@@ -368,6 +373,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<IParserDocumentoOficialRegistry, ParserDocumentoOficialRegistry>();
         services.AddScoped<ICalculoEstadoCentroService, CalculoEstadoCentroService>();
         services.AddScoped<IEvaluacionDeAccesoPorCentroService, EvaluacionDeAccesoPorCentroService>();
+        services.AddScoped<IVoluntariosInactivos, VoluntariosInactivos>();
         services.AddScoped<IEvaluacionDeAccesoDelTenant, EvaluacionDeAccesoPorCentroService>();
         services.AddScoped<CaeManager.Application.EstadoMaterializado.IRecalculoEstadoMaterializado, CaeManager.Application.EstadoMaterializado.RecalculoEstadoMaterializadoService>();
         services.AddScoped<CaeManager.Application.EstadoMaterializado.ILectorEstadoCentros, CaeManager.Application.EstadoMaterializado.LectorEstadoCentros>();

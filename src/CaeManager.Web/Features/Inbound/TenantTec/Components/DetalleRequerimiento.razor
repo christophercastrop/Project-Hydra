@@ -40,6 +40,10 @@
                     @if (r.Estado == EstadoRequerimientoTec.Guardado || r.Sustituta?.Estado == EstadoRequerimientoTec.Guardado)
                     {
                         <p role="note">@PresentacionTenantTec.AvisoEntrega(Textos, r.Entrega)</p>
+                        @if (r.SeResuelveEnQuienLee)
+                        {
+                            <p><a href="/inbound/quien-lee" data-enlace-quien-lee>@Textos["DetQuienLee"]</a></p>
+                        }
                     }
                     @if (r.Sustituta is { } sustituta)
                     {
@@ -63,6 +67,11 @@
                     @if (r.ProblemaTipo is { } problema)
                     {
                         <p class="det-sub" data-problema-tipo>@PresentacionTenantTec.ProblemaTipo(Textos, problema, r.Nombre)</p>
+                    }
+                    @if (r.Impedimento is { } impedimento)
+                    {
+                        @* Solo aquí: la fila no lleva textos de motivo (Chris, 2026-12-23). *@
+                        <p class="det-sub" data-impedimento-subida>@PresentacionTenantTec.Impedimento(Textos, impedimento, r.Vigencias)</p>
                     }
                     @if (sinNingunDocumento)
                     {
@@ -182,6 +191,10 @@
             @if (accion)
             {
                 <Boton Variante="VarianteBoton.Primario" OnClick="() => OnSubir.InvokeAsync(r.Id)">@Textos["Subir"]</Boton>
+            }
+            else if (r.Accion == AccionRequerimientoTec.SubirOtro)
+            {
+                <Boton Variante="VarianteBoton.Secundario" OnClick="() => OnSubir.InvokeAsync(r.Id)">@Textos["SubirOtro"]</Boton>
             }
         </Pie>
     </Drawer>

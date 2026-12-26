@@ -50,7 +50,7 @@ public partial class EvidenciasInboundTests
             _descarte, new RelojFijo(ahora), NullLogger<MaterializarVeredictosInboundCommandHandler>.Instance);
 
     private RegistrarVeredictoInboundCommand ComandoVeredicto(RechazoInicialEvidenciaInbound? rechazo = null) =>
-        new(_contrato.Id, _documento, _tipoFormacion.Id, FechasDelOriginal, rechazo);
+        new(_contrato.Id, _documento, _tipoFormacion.Id, FechasDelOriginal, HuellaDelContenido, rechazo);
 
     private VeredictoInbound VeredictoEnVentana(DateTimeOffset registradoEn, Guid? usuario = null, string? huella = null,
         RechazoInicialEvidenciaInbound? rechazo = null)
@@ -137,6 +137,50 @@ public partial class EvidenciasInboundTests
         veredicto.RegistradoEnUtc.Should().Be(Ahora.UtcDateTime);
         _repositorio.Agregadas.Should().BeEmpty("dentro de la ventana el veredicto no tiene efectos");
         _almacen.Guardados.Should().BeEmpty("el veredicto no copia nada al Tenant del Cliente empresarial");
+    }
+
+    /// <summary>Solo cambia el archivo: ni el Documento, ni sus fechas, ni su referencia.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(CausaRechazoEvidenciaInbound.Ilegible)]
+    [InlineData(CausaRechazoEvidenciaInbound.Incompleto)]
+    public async Task El_veredicto_vale_para_el_archivo_entregado_a_quien_decide(CausaRechazoEvidenciaInbound? causa)
+    {
+        var comando = ComandoVeredicto(causa is { } motivo ? new RechazoInicialEvidenciaInbound(motivo, "Revisa la segunda página.") : null);
+        var siguiente = "%PDF segunda entrega"u8.ToArray();
+        _originales.Archivos[(_tenantContratista, _referenciaOriginal)] = siguiente;
+
+        (await RegistrarVeredicto().Handle(comando, CancellationToken.None)).Error.Should().Be(VeredictoInboundErrores.ArchivoNoExaminado);
+        _veredictos.Lista.Should().BeEmpty();
+
+        var huella = Convert.ToHexString(SHA256.HashData(siguiente)).ToLowerInvariant();
+        (await RegistrarVeredicto().Handle(comando with { HuellaVista = huella }, CancellationToken.None)).EsExitoso.Should().BeTrue();
+        _veredictos.Lista.Should().ContainSingle().Which.HuellaOriginalSha256.Should().Be(huella);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(CausaRechazoEvidenciaInbound.Ilegible)]
+    [InlineData(CausaRechazoEvidenciaInbound.Incompleto)]
+    public async Task Sin_el_archivo_entregado_no_hay_veredicto(CausaRechazoEvidenciaInbound? causa)
+    {
+        var comando = ComandoVeredicto(causa is { } motivo ? new RechazoInicialEvidenciaInbound(motivo, "Revisa la segunda página.") : null);
+
+        (await RegistrarVeredicto().Handle(comando with { HuellaVista = null }, CancellationToken.None))
+            .Error.Should().Be(VeredictoInboundErrores.ArchivoNoExaminado);
+
+        _veredictos.Lista.Should().BeEmpty();
+        _originales.Aperturas.Should().BeEmpty("no se abre el original para acabar negando la decisión");
+    }
+
+    [Fact]
+    public async Task El_registro_firme_de_un_documento_ordinario_tambien_compara_la_huella_que_recibe()
+    {
+        var resultado = await Registrar().Handle(Comando() with { HuellaVista = new string('0', 64) }, CancellationToken.None);
+
+        resultado.Error.Should().Be(EvidenciaInboundErrores.OriginalNoExaminado);
+        _repositorio.Agregadas.Should().BeEmpty();
+        _almacen.Guardados.Should().BeEmpty();
     }
 
     [Fact]

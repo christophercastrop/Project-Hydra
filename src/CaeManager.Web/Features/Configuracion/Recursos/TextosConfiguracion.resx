@@ -265,13 +265,13 @@
     <value>Umbrales de alerta</value>
   </data>
   <data name="UmbralesDescripcion" xml:space="preserve">
-    <value>Días restantes hasta el vencimiento a partir de los cuales un documento pasa a "Próximo" o "Urgente". Corresponde a la sección "Umbrales de alerta" de la hoja Parametros del Excel original.</value>
+    <value>Días restantes hasta el vencimiento a partir de los cuales un documento pasa a «Por vencer» y, más cerca de la fecha, al aviso urgente. Corresponde a la sección "Umbrales de alerta" de la hoja Parametros del Excel original.</value>
   </data>
   <data name="UmbralProximoEtiqueta" xml:space="preserve">
-    <value>Umbral próximo (días)</value>
+    <value>Aviso de «Por vencer» (días)</value>
   </data>
   <data name="UmbralUrgenteEtiqueta" xml:space="preserve">
-    <value>Umbral urgente (días)</value>
+    <value>Aviso urgente (días)</value>
   </data>
   <data name="BotonGuardarCambios" xml:space="preserve">
     <value>Guardar cambios</value>
@@ -307,7 +307,7 @@
     <value>Presupuesto de IA</value>
   </data>
   <data name="PresupuestoDescripcion" xml:space="preserve">
-    <value>Límite blando (no bloqueante) de gasto estimado en IA documental por mes natural. Superarlo no detiene ni degrada nada: solo enciende un aviso en el Dashboard Ejecutivo para que el operador lo vea antes de que aparezca en la factura. Déjalo en blanco para desactivar el aviso.</value>
+    <value>Límite blando (no bloqueante) de gasto estimado en IA documental por mes natural. Superarlo no detiene ni degrada nada: solo enciende un aviso en el Dashboard Ejecutivo para que lo veas antes de que aparezca en la factura. Déjalo en blanco para desactivar el aviso.</value>
   </data>
   <data name="PresupuestoMensualEtiqueta" xml:space="preserve">
     <value>Presupuesto mensual (USD)</value>
@@ -682,7 +682,7 @@
     <value>minutos</value>
   </data>
   <data name="SeguridadMinutosRango" xml:space="preserve">
-    <value>Entre 5 y 480 minutos.</value>
+    <value>Entre 5 y 30 minutos.</value>
   </data>
   <data name="SeguridadMinutosAyuda" xml:space="preserve">
     <value>Cuenta como actividad hacer clic, escribir o enviar un formulario; leer sin tocar nada no cuenta. La sesión termina siempre a las 12 horas.</value>

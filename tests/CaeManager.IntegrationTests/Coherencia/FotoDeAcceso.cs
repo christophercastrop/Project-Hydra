@@ -1,6 +1,7 @@
 using CaeManager.Application.Centros;
 using CaeManager.Application.Centros.Queries.ObtenerDocumentacionBloqueantePendiente;
 using CaeManager.Application.Common;
+using CaeManager.Application.Proyectos;
 using CaeManager.Domain.Documentos;
 using Microsoft.EntityFrameworkCore;
 
@@ -64,16 +65,17 @@ internal static class FotoDeAcceso
         Func<Guid, string> centro, Func<Guid, string> trabajador, Func<Guid, string> empresa, Func<Guid, string> tipo)
     {
         var evaluacionDeAcceso = new EvaluacionDeAccesoPorCentroService(c, c, c, c, c, alcance);
-        var filas = await new ObtenerDocumentacionBloqueantePendienteQueryHandler(c, c, c, evaluacionDeAcceso)
+        var filas = await new ObtenerDocumentacionBloqueantePendienteQueryHandler(c, c, c, new VoluntariosInactivos(c, c), evaluacionDeAcceso)
             .Handle(new ObtenerDocumentacionBloqueantePendienteQuery(), CancellationToken.None);
 
         var miTrabajo = filas
-            .Select(f => $"{centro(f.CentroId)} | {trabajador(f.TrabajadorId)} | {tipo(f.TipoDocumentoId)} | {f.Ambito} | {f.Situacion}")
+            .Select(f => $"{centro(f.CentroId)} | {(f.TrabajadorId is { } t ? trabajador(t) : "—")} | {tipo(f.TipoDocumentoId)} | {f.Ambito} | {f.Situacion}")
             .ToList();
 
         // Trabajadores bloqueados por Centro: quién está bloqueado en cada Centro (un Trabajador, un Centro).
         var bloqueados = filas
-            .GroupBy(f => (f.CentroId, f.TrabajadorId))
+            .Where(f => f.TrabajadorId is not null)
+            .GroupBy(f => (f.CentroId, TrabajadorId: f.TrabajadorId!.Value))
             .Select(g => $"{centro(g.Key.CentroId)} | {trabajador(g.Key.TrabajadorId)}")
             .ToList();
 

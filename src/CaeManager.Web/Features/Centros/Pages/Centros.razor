@@ -23,6 +23,7 @@
 @using FluentValidation
 @using MediatR
 @using CaeManager.Web.Features.IncorporacionCartera.Components
+@using CaeManager.Web.Components.Seleccion
 @inject IMediator Mediator
 @inject IStringLocalizer<TextosCentros> Textos
 @inject ToastService ToastService
@@ -412,11 +413,11 @@
                                                 }
                                                 @if (centro.Recuentos.TotalProximas > 0)
                                                 {
-                                                    <VentanaContexto Etiqueta="@EtiquetaDeMotivo(MotivoProximos(centro.Recuentos.TotalProximas), centro.Recuentos.Proximas, "próximo a vencer")"
+                                                    <VentanaContexto Etiqueta="@EtiquetaDeMotivo(MotivoProximos(centro.Recuentos.TotalProximas), centro.Recuentos.Proximas, "por vencer")"
                                                                      Colocacion="VentanaContextoColocacion.AbajoCentro"
                                                                      Interactiva="HayCorregibles(centro, centro.Recuentos.Proximas)"
                                                                      Pie="@PieDeIncidencias(centro, centro.Recuentos.Proximas)"
-                                                                     Titulo="@($"{centro.Recuentos.TotalProximas} {(centro.Recuentos.TotalProximas == 1 ? "documento próximo a vencer" : "documentos próximos a vencer")}")">
+                                                                     Titulo="@($"{centro.Recuentos.TotalProximas} {(centro.Recuentos.TotalProximas == 1 ? "documento por vencer" : "documentos por vencer")}")">
                                                         <Disparador>
                                                             <span class="motivo-recuento motivo-recuento-proximos">@MotivoProximos(centro.Recuentos.TotalProximas)</span>
                                                         </Disparador>
@@ -484,12 +485,12 @@
     <ChildContent>
         @if (_padresFijadosPorCadena)
         {
-            <div class="campo">
-                <label>Cliente</label>
+            <div class="campo" role="group" aria-labelledby="centro-cliente-fijado">
+                <label id="centro-cliente-fijado">Cliente</label>
                 <span>@_clienteNombreSoloLectura</span>
             </div>
-            <div class="campo">
-                <label>Empresa</label>
+            <div class="campo" role="group" aria-labelledby="centro-empresa-fijada">
+                <label id="centro-empresa-fijada">Empresa</label>
                 <span>@_empresaNombreSoloLectura</span>
             </div>
 
@@ -545,8 +546,17 @@
             <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => _drawerAsignacion.AbrirAsync(_seleccionados)">
                 Asignar a centros seleccionados…
             </Boton>
+            @if (_accionDeSeleccion?.Rotulo is { } rotuloDeAccion)
+            {
+                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_accionDeSeleccion.Preparando"
+                       disabled="@false" aria-disabled="@(_accionDeSeleccion.Preparando ? "true" : null)"
+                       aria-busy="@(_accionDeSeleccion.Preparando ? "true" : null)" OnClick="AbrirAccionDeSeleccionAsync">
+                    @rotuloDeAccion
+                </Boton>
+            }
         </AccionesExtra>
     </BarraAccionesLote>
+    <AccionDeListado @ref="_accionDeSeleccion" Listado="ListadoConSeleccion.Centros" OnTerminada="ids => _seleccionados.ExceptWith(ids)" />
 </SoloConEscritura>
 
 <DrawerAsignacionMasiva @ref="_drawerAsignacion" OnGuardado="ManejarAsignacionMasivaGuardadaAsync" />

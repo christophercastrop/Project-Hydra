@@ -50,7 +50,11 @@ public partial class DocumentoWorkspacePanelTests : BunitContext
         public bool FallaValidacion { get; set; }
 
         /// <summary>La sección «Plataformas CAE» (D-23): lo que el servidor ya devolvió cortado por alcance; null, sin sección.</summary>
-        public AcreditacionesDelDocumentoDto? Acreditaciones { get; init; }
+        public AcreditacionesDelDocumentoDto? Acreditaciones { get; set; }
+
+        /// <summary>Lo que devuelve la sección tras firmar en campo; null, lo mismo de antes.</summary>
+        public AcreditacionesDelDocumentoDto? AcreditacionesTrasFirmar { get; init; }
+        public FirmaGuardadaUsuarioDto? FirmaGuardada { get; init; }
         public bool FallaAcreditaciones { get; init; }
 
         /// <summary>A partir de qué lectura de la sección (1 = la primera) falla; 0, nunca. Sirve para la relectura fallida.</summary>
@@ -63,6 +67,12 @@ public partial class DocumentoWorkspacePanelTests : BunitContext
             if (FallaAcreditaciones || (FallaAcreditacionesDesdeLectura > 0 && LecturasAcreditaciones >= FallaAcreditacionesDesdeLectura))
                 throw new InvalidOperationException("acreditaciones caídas");
             return Acreditaciones;
+        }
+
+        private object Firmar()
+        {
+            Acreditaciones = AcreditacionesTrasFirmar ?? Acreditaciones;
+            return Result.Exito();
         }
 
         private object Renovar()
@@ -81,7 +91,8 @@ public partial class DocumentoWorkspacePanelTests : BunitContext
                 ObtenerValidacionOficialDocumentoQuery => Validacion,
                 ObtenerFirmasEnCampoDocumentoQuery => SinFirmas ? (IReadOnlyList<FirmaEnCampoDocumentoDto>)[] : (IReadOnlyList<FirmaEnCampoDocumentoDto>)
                     [new FirmaEnCampoDocumentoDto(Guid.NewGuid(), "Lucía Prieto", "GestorCae", DateTime.UtcNow, null, "hash")],
-                ObtenerFirmaGuardadaUsuarioQuery => null,
+                CaeManager.Application.Documentos.Commands.FirmarDocumentoEnCampo.FirmarDocumentoEnCampoCommand => Firmar(),
+                ObtenerFirmaGuardadaUsuarioQuery => FirmaGuardada,
                 ObtenerSelloEmpresaQuery => null,
                 ObtenerDocumentosQuery consulta => new ResultadoPaginado<DocumentoListaDto>(
                     [new DocumentoListaDto(Detalle.Id, Detalle.Ambito, Detalle.PropietarioNombre, Detalle.TipoDocumentoNombre,
@@ -129,11 +140,11 @@ public partial class DocumentoWorkspacePanelTests : BunitContext
 
     private sealed class LoggerCaptura : ILogger<DocumentoWorkspacePanel>
     {
-        public List<(LogLevel Nivel, Exception? Excepcion)> Entradas { get; } = [];
+        public List<(LogLevel Nivel, string Mensaje, Exception? Excepcion)> Entradas { get; } = [];
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => true;
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            Entradas.Add((logLevel, exception));
+            Entradas.Add((logLevel, formatter(state, exception), exception));
     }
 
     [Fact]
@@ -151,7 +162,8 @@ public partial class DocumentoWorkspacePanelTests : BunitContext
 
         cut.Markup.Should().Contain("No pudimos comprobar la validación del documento")
             .And.NotContain("Sin validación automática", "un fallo de lectura no es «sin perfil oficial»");
-        logger.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error && e.Excepcion is InvalidOperationException);
+        logger.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error
+            && e.Excepcion == null && e.Mensaje.Contains(nameof(InvalidOperationException)));
     }
 
     [Fact]

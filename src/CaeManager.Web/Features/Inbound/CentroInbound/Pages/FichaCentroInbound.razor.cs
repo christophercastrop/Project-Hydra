@@ -9,6 +9,7 @@ using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
 using CaeManager.Web.Features.Inbound.InformacionDelCentro;
 using MediatR;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Routing;
 
 namespace CaeManager.Web.Features.Inbound.CentroInbound.Pages;
 
@@ -17,7 +18,7 @@ namespace CaeManager.Web.Features.Inbound.CentroInbound.Pages;
 /// devuelve null si el Centro no es visible) y los contratos de acceso del Centro con <see cref="ObtenerContratosAccesoQuery"/>; Aptos
 /// hoy (<c>ObtenerAptosHoyDelCentroQuery</c>) e Información del Centro van por sus puertos. La autoridad es la de las Queries; la pantalla no escribe nada.
 /// </summary>
-public partial class FichaCentroInbound
+public partial class FichaCentroInbound : IDisposable
 {
     private const string PestanaAptos = "Aptos";
     private const string PestanaRequisitos = "Requisitos";
@@ -27,6 +28,12 @@ public partial class FichaCentroInbound
     private string SinDatoTitulo => Textos["TodaviaNoDisponible"].Value;
 
     [Parameter] public Guid CentroId { get; set; }
+
+    /// <summary>
+    /// Trabajador que hay que localizar en «Aptos hoy» (?trabajador=, desde el buscador global). No concede nada: si no está entre
+    /// las filas que devuelve la lectura del Centro, la pantalla es la de siempre y no lo menciona.
+    /// </summary>
+    [SupplyParameterFromQuery(Name = "trabajador")] public string? TrabajadorBuscado { get; set; }
 
     [Inject] private IMediator Mediator { get; set; } = default!;
     [Inject] private ResolutorContratosAcceso Resolutor { get; set; } = default!;
@@ -55,6 +62,7 @@ public partial class FichaCentroInbound
     private bool _noEncontrado;
     private bool _errorCarga;
     private Guid _idCargado;
+    private Guid? _trabajadorLocalizado;
     private bool _hayCarga;
 
     private string _busquedaAptos = string.Empty;
@@ -66,12 +74,56 @@ public partial class FichaCentroInbound
 
     protected override async Task OnParametersSetAsync()
     {
-        if (_hayCarga && _idCargado == CentroId)
+        Guid? trabajador = Guid.TryParse(TrabajadorBuscado, out var id) ? id : null;
+        var otroTrabajador = trabajador is not null && trabajador != _trabajadorLocalizado;
+        _trabajadorLocalizado = trabajador;
+        if (otroTrabajador || (trabajador is not null && _idCargado != CentroId))
+            MostrarAptosSinFiltros();
+
+        // Con otro Trabajador se vuelve a leer también el mismo Centro: la lectura es la que comprueba el acceso.
+        if (_hayCarga && _idCargado == CentroId && !otroTrabajador)
             return;
         _hayCarga = true;
         _idCargado = CentroId;
         await CargarAsync();
     }
+
+    // Que ni la pestaña ni un filtro anterior escondan al Trabajador buscado.
+    private void MostrarAptosSinFiltros()
+    {
+        _pestanaActiva = PestanaAptos;
+        _busquedaAptos = _empresaAptos = string.Empty;
+        _estadoAptos = null;
+    }
+
+    private string _direccion = string.Empty;
+
+    protected override void OnInitialized()
+    {
+        _direccion = Navegacion.Uri;
+        Navegacion.LocationChanged += AlNavegar;
+    }
+
+    // Volver a elegir en el buscador al mismo Trabajador navega a la misma dirección: los parámetros no cambian y Blazor no
+    // avisa a la página. Se le vuelve a mostrar y se vuelve a leer, que es lo que comprueba el acceso.
+    private void AlNavegar(object? sender, LocationChangedEventArgs e)
+    {
+        var repetida = e.Location == _direccion;
+        _direccion = e.Location;
+        if (!repetida || _trabajadorLocalizado is null)
+            return;
+
+        _ = InvokeAsync(async () =>
+        {
+            MostrarAptosSinFiltros();
+            var carga = CargarAsync();
+            StateHasChanged();
+            await carga;
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose() => Navegacion.LocationChanged -= AlNavegar;
 
     // Cada carga cuenta una generación y lee para el CentroId con el que empezó: si CentroId cambia con una carga en curso,
     // la anterior no pinta nada al terminar, así que la ficha nunca mezcla la cabecera de un Centro con los contratos, los
@@ -130,16 +182,17 @@ public partial class FichaCentroInbound
             [
                 new OpcionFranjaEstado(Textos["Aptos"].Value, TonoBadge.Exito, nameof(EstadoAptitudHoy.Apto)),
                 .. ProyeccionCompleta
-                    ? new[] { new OpcionFranjaEstado(Textos["EnTolerancia"].Value, TonoBadge.Advertencia, nameof(EstadoAptitudHoy.EnTolerancia)) }
+                    ? new[] { new OpcionFranjaEstado(Textos["EnTolerancia"].Value, TonoBadge.Tolerancia, nameof(EstadoAptitudHoy.EnTolerancia)) }
                     : Array.Empty<OpcionFranjaEstado>(),
                 new OpcionFranjaEstado(Textos["NoAptos"].Value, TonoBadge.Peligro, nameof(EstadoAptitudHoy.NoApto)),
             ];
-            var noAptos = _aptos?.Count(a => a.Estado == EstadoAptitudHoy.NoApto);
+            // El contador dice lo mismo que la tarjeta «Aptos hoy»; los No aptos ya están en ella y en el filtro.
+            var aptosHoy = _aptos is null ? (int?)null : ContarAptosHoy(_aptos);
             _pestanas =
             [
                 new PestanaDefinicion(PestanaAptos, Textos["AptosHoy"].Value)
                 {
-                    Contador = noAptos is int cantidad ? new ContadorPestana(cantidad, GlosaNoAptos(cantidad), EnAlerta: cantidad > 0) : null,
+                    Contador = aptosHoy is int cantidad ? new ContadorPestana(cantidad, GlosaAptos(cantidad)) : null,
                 },
                 new PestanaDefinicion(PestanaRequisitos, Textos["RequisitosCentro"].Value),
                 new PestanaDefinicion(PestanaEmpresas, Textos["EmpresasContratistas"].Value)
@@ -228,6 +281,12 @@ public partial class FichaCentroInbound
     private static int ContarPorEstado(IReadOnlyList<TrabajadorAptoHoy> aptos, EstadoAptitudHoy estado) =>
         aptos.Count(a => a.Estado == estado);
 
+    // Aptos hoy son todos menos los No aptos: en la proyección completa incluye a quien está en tolerancia.
+    private static int ContarAptosHoy(IReadOnlyList<TrabajadorAptoHoy> aptos) =>
+        aptos.Count - ContarPorEstado(aptos, EstadoAptitudHoy.NoApto);
+
+    private string GlosaAptos(int cantidad) => Textos[cantidad == 1 ? "ContadorApto" : "ContadorAptos"].Value;
+
     private string GlosaNoAptos(int cantidad) => Textos[cantidad == 1 ? "ContadorNoApto" : "ContadorNoAptos"].Value;
 
     private string GlosaDocumentos(int cantidad) => Textos[cantidad == 1 ? "ContadorDocumento" : "ContadorDocumentos"].Value;
@@ -276,11 +335,12 @@ public partial class FichaCentroInbound
             || a.DniParcial.Contains(_busquedaAptos.Trim(), StringComparison.CurrentCultureIgnoreCase))
         .Where(a => _empresaAptos.Length == 0 || a.EmpresasParaFiltrar.Contains(_empresaAptos));
 
-    // Primero lo que no deja entrar, después lo que vence y al final los aptos (maqueta).
+    // Primero el Trabajador que se buscó y después lo que no deja entrar, lo que vence y al final los aptos (maqueta).
     private IReadOnlyList<TrabajadorAptoHoy> AptosVisibles =>
         SinEstado
             .Where(a => string.IsNullOrEmpty(_estadoAptos) || SeleccionEstados.Separar(_estadoAptos).Contains(a.Estado.ToString()))
-            .OrderByDescending(a => a.Estado)
+            .OrderByDescending(a => a.TrabajadorId == _trabajadorLocalizado)
+            .ThenByDescending(a => a.Estado)
             .ThenBy(a => a.EmpresaContratista, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(a => a.Nombre, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
@@ -305,7 +365,7 @@ public partial class FichaCentroInbound
     private static TonoBadge TonoDe(EstadoAptitudHoy estado) => estado switch
     {
         EstadoAptitudHoy.Apto => TonoBadge.Exito,
-        EstadoAptitudHoy.EnTolerancia => TonoBadge.Advertencia,
+        EstadoAptitudHoy.EnTolerancia => TonoBadge.Tolerancia,
         _ => TonoBadge.Peligro,
     };
 

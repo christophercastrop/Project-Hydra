@@ -77,6 +77,13 @@ public class RegistroAuditoria : EntidadConTenant
     public const string AccionCorreoCorregido = "CorreoCorregido";
 
     /// <summary>
+    /// Acción de <b>levantar el bloqueo temporal</b> por intentos fallidos de una cuenta antes de que venza solo.
+    /// <see cref="DatosAntes"/> lleva hasta cuándo duraba. Distinta de reactivar una cuenta desactivada, que queda como
+    /// «Modificado». La escribe el interceptor a petición de la cuenta, vía <see cref="IAccionAuditoriaPropia"/>.
+    /// </summary>
+    public const string AccionCuentaDesbloqueada = "CuentaDesbloqueada";
+
+    /// <summary>
     /// Acciones de negocio del <b>contrato de acceso Inbound</b> (plan backend Inbound § 7, tarjeta 45): la ampliación de
     /// su vigencia, su suspensión y reanudación, su baja antes de empezar (D-21), su finalización y el cambio de sus condiciones (tipo, propia
     /// actividad, nivel máximo de subcontrata y cupos con su motivo). Las escribe el interceptor a petición del contrato,
@@ -198,6 +205,22 @@ public class RegistroAuditoria : EntidadConTenant
 
     /// <summary>Como <see cref="AccionAsignacionConfirmada"/>, para el rechazo, también después de confirmar.</summary>
     public const string AccionAsignacionRechazada = "AsignacionRechazada";
+
+    /// <summary>
+    /// El Tenant TCE da de alta un Trabajador en el Tenant TEC de un contrato de acceso suyo (Chris, 2026-12-24). La escribe
+    /// <c>app_inbound_tce_alta_trabajador</c> en la misma transacción y en los dos Tenants: con los valores y sin usuario en el
+    /// Tenant TEC, y con la persona y solo los nombres de los campos en el Tenant TCE.
+    /// </summary>
+    public const string AccionAltaPorCliente = "AltaPorCliente";
+
+    /// <summary>Como <see cref="AccionAltaPorCliente"/>, para la corrección (<c>app_inbound_tce_corregir_trabajador</c>).</summary>
+    public const string AccionCorreccionPorCliente = "CorreccionPorCliente";
+
+    /// <summary>
+    /// El Tenant TCE envió un documento de identidad y la ficha no se guardó. Sin el documento ni el Trabajador. Las filas
+    /// del Tenant TCE son también el contador del límite de intentos.
+    /// </summary>
+    public const string AccionTrabajadorNoGuardado = "TrabajadorNoGuardado";
 
     public string EntidadTipo { get; private set; } = string.Empty;
     public Guid EntidadId { get; private set; }

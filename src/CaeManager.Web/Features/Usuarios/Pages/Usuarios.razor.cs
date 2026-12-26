@@ -10,6 +10,7 @@ using CaeManager.Application.Usuarios.Commands.DesignarGestorCaePrincipal;
 using CaeManager.Application.Usuarios.Commands.CambiarActivacionUsuario;
 using CaeManager.Application.Usuarios.Commands.CorregirCorreoCuentaPendiente;
 using CaeManager.Application.Usuarios.Commands.CrearUsuario;
+using CaeManager.Application.Usuarios.Commands.DesbloquearCuentaUsuario;
 using CaeManager.Application.Usuarios.Commands.EditarUsuario;
 using CaeManager.Application.Usuarios.Commands.EliminarUsuarioPendiente;
 using CaeManager.Application.Usuarios.Commands.GenerarActivacionUsuario;
@@ -58,10 +59,14 @@ namespace CaeManager.Web.Features.Usuarios.Pages;
 /// Última interacción autenticada de la cuenta (<c>ApplicationUser.UltimaActividadUtc</c>), que la cabecera de la ficha de
 /// edición enseña como «Último acceso». <c>null</c>: nunca ha entrado.
 /// </param>
+/// <param name="BloqueadaTemporalmente">
+/// Bloqueada unos minutos por intentos fallidos (contraseña o código de verificación) al cargar la lista; la cuenta sigue <paramref name="Activo"/>. Solo de
+/// cuentas propias: la de un Operador Delegado se gobierna en su organización.
+/// </param>
 public record UsuarioListaDto(
     Guid Id, string Email, string NombreCompleto, string Rol, bool Activo, bool EsOperadorDelegado,
     bool PendienteActivacion, AlcanceUsuarioDto Alcance, bool DosFactoresActivo = false, string? Avatar = null,
-    DateTime? UltimaActividadUtc = null);
+    DateTime? UltimaActividadUtc = null, bool BloqueadaTemporalmente = false);
 
 /// <summary>
 /// Qué alcanza una cuenta, ya resuelto a texto. Es presentación y por eso vive
@@ -352,14 +357,22 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
     /// reabrir el formulario: no tiene por qué sobrevivir a la operación.
     /// </summary>
     private string? _enlaceActivacion;
+    /// <summary>
+    /// El rol elegido en el formulario. Un alta propone Consulta; la ficha de
+    /// una cuenta sin rol abre vacía y no se guarda hasta que se elige uno.
+    /// </summary>
     private string _rol = Roles.Consulta;
 
     /// <summary>
-    /// El rol que la cuenta ya tenía al abrir su ficha; <c>null</c> en un alta.
-    /// Solo sirve para que el selector siga mostrando ese rol aunque ya no se
-    /// pueda conceder en este Context Workspace: conservarlo no es concederlo.
+    /// El rol que la cuenta ya tenía al abrir su ficha; <c>null</c> en un alta y
+    /// en una cuenta sin rol. Sirve para que el selector siga mostrando ese rol
+    /// aunque ya no se pueda conceder en este Context Workspace (conservarlo no
+    /// es concederlo) y, al editar, para saber si la cuenta no tenía ninguno.
     /// </summary>
     private string? _rolCargado;
+
+    /// <summary>Mensaje del campo Rol: se guardó una cuenta sin elegirlo.</summary>
+    private string? _errorRol;
 
     /// <summary>
     /// Roles que el selector no ofrece en el Context Workspace activo
@@ -464,8 +477,8 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
                 // Para un Operador Delegado se muestra el rol que ejerce aquí, con la
                 // misma regla que /delegaciones (TenantsBeneficiariosAutorizados.
                 // RolEjercidoEnTenantBeneficiario, decisión Chris 2026-10-20): su perfil de
-                // origen si su organización opera el Tenant entero; si no, o si es Soporte
-                // TALVEG, el rol de la asignación. Lo decide DirectorioUsuariosTenant.
+                // origen si su organización opera el Tenant entero; si no, el rol de la
+                // asignación; en Soporte TALVEG, siempre Consulta. Lo decide DirectorioUsuariosTenant.
                 var rolesDelegados = await ObtenerRolesDelegadosAsync(token);
 
                 // Dos consultas para toda la página, no una por fila: las
@@ -497,7 +510,8 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
 
                 foreach (var usuario in visibles)
                 {
-                    var activo = usuario.LockoutEnd is null || usuario.LockoutEnd < DateTimeOffset.UtcNow;
+                    // El bloqueo de unos minutos por intentos fallidos (contraseña o código de verificación) no desactiva la cuenta.
+                    var activo = !usuario.EstaDesactivada(DateTimeOffset.UtcNow);
                     string rol;
                     var esOperadorDelegado = rolesDelegados.TryGetValue(usuario.Id, out var rolDelegado);
                     if (esOperadorDelegado)
@@ -511,7 +525,8 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
                         CalcularAlcance(usuario, rol, carteras, empresasGestionadas, gestoresPorCoordinador),
                         usuario.TwoFactorEnabled,
                         usuario.Avatar,
-                        usuario.UltimaActividadUtc));
+                        usuario.UltimaActividadUtc,
+                        BloqueadaTemporalmente: !esOperadorDelegado && usuario.EstaBloqueadaTemporalmente(DateTimeOffset.UtcNow)));
                 }
             }, token);
 
@@ -736,6 +751,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
     private async Task CambiarRolAsync(string valor)
     {
         _rol = valor;
+        _errorRol = null;
 
         if (_rol == Roles.GestorCae)
         {
@@ -952,6 +968,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
         _enlaceActivacion = null;
         _rol = Roles.Consulta;
         _rolCargado = null;
+        _errorRol = null;
         _coordinadorUsuarioId = string.Empty;
         _clienteCif = string.Empty;
         _clienteEncontrado = null;
@@ -1015,8 +1032,9 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
         _email = usuario.Email;
         _nombreCompleto = usuario.NombreCompleto;
         _enlaceActivacion = null;
-        _rol = usuario.Roles.FirstOrDefault() ?? Roles.Consulta;
-        _rolCargado = _rol;
+        _rolCargado = usuario.Roles.FirstOrDefault();
+        _rol = _rolCargado ?? string.Empty;
+        _errorRol = null;
         _coordinadorUsuarioId = usuario.CoordinadorUsuarioId?.ToString() ?? string.Empty;
         _clienteCif = string.Empty;
         _clienteEncontrado = null;
@@ -1130,10 +1148,17 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
 
         _guardando = true;
         _mensajeErrorFormulario = null;
+        _errorRol = null;
         StateHasChanged();
 
         try
         {
+            if (_rol.Length == 0)
+            {
+                _errorRol = TextosUsuarios["EditarRolObligatorio"];
+                return;
+            }
+
             if (_rol == Roles.Cliente && _clienteEncontrado is null)
             {
                 _mensajeErrorFormulario = "Busca y confirma la identificación fiscal de la empresa a vincular antes de guardar.";
@@ -1792,7 +1817,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
     private Guid? _designandoPrincipalEn;
 
     /// <summary>Lo que se pinta junto a una empresa que la persona ya tiene en su cartera.</summary>
-    private sealed record ResponsableEmpresa(string Rotulo, string? DeOtraPersona, bool SePuedeDesignar, string? MotivoSinDesignar = null);
+    private sealed record ResponsableEmpresa(string Rotulo, string? DeOtraPersona, bool SePuedeDesignar, string? MotivoSinDesignar = null, string? ClaveMotivo = null);
 
     private static bool TieneCartera(CarterasDeOperacion operacion, Guid usuarioId) =>
         operacion.Principal?.UsuarioId == usuarioId || operacion.Apoyos.Any(a => a.UsuarioId == usuarioId);
@@ -1813,7 +1838,14 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
             return null;
 
         if (operacion.Principal is { } principal && principal.UsuarioId == usuario.Id)
-            return new(RotuloPrincipal(principal), null, SePuedeDesignar: false);
+        {
+            // Una marca anterior a la regla de «sin fecha de fin»: no se corrige sola, se dice cómo repararla.
+            return principal.VigenciaHasta is { } fin
+                ? new(RotuloPrincipal(principal), null, SePuedeDesignar: false,
+                    MotivoSinDesignar: TextosUsuarios["PrincipalConFechaDeFin", VigenciaDeApoyo.UltimoDia(fin)].Value,
+                    ClaveMotivo: "principal-con-fecha-de-fin")
+                : new(RotuloPrincipal(principal), null, SePuedeDesignar: false);
+        }
 
         var apoyo = operacion.Apoyos.First(a => a.UsuarioId == usuario.Id);
         var rotulo = apoyo.VigenciaHasta is { } hasta
@@ -1826,11 +1858,17 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
         // D3, R1: sin principal y con Outbound cerrado, DesignarGestorCaePrincipalCommand lo deniega;
         // la acción no se ofrece y la fila dice por qué (la regla la calcula ObtenerPersonasConCarteraQuery;
         // quien está de baja no tiene motivo de Outbound que explicar: ahí la acción no cabe por otra razón).
-        var motivo = usuario.Activo && !operacion.SePuedeDesignarPorOutbound
-            ? TextosUsuarios["PrincipalMotivoSinDesignarOutboundCerrado"].Value
-            : null;
+        // Un acceso con fecha de fin tampoco puede ser el principal (decisión de Chris del 2026-12-25). Outbound va
+        // antes: con él cerrado, retirar la empresa para reasignarla sin fecha dejaría a la persona sin acceso. Solo
+        // llega aquí sin principal: con uno, la consulta no evalúa Outbound (designar sustituye y sigue permitido).
+        var (clave, motivo) = !usuario.Activo ? (null, null)
+            : !operacion.SePuedeDesignarPorOutbound
+                ? ("outbound-cerrado", TextosUsuarios["PrincipalMotivoSinDesignarOutboundCerrado"].Value)
+            : apoyo.VigenciaHasta is not null
+                ? ("fecha-de-fin", TextosUsuarios["PrincipalMotivoSinDesignarFechaDeFin"].Value)
+            : ((string?)null, (string?)null);
         return new(rotulo, TextosUsuarios["PrincipalJuntoAlRotulo", deOtra].Value,
-            SePuedeDesignar: usuario.Activo && operacion.SePuedeDesignarPorOutbound, MotivoSinDesignar: motivo);
+            SePuedeDesignar: usuario.Activo && motivo is null, MotivoSinDesignar: motivo, ClaveMotivo: clave);
     }
 
     /// <summary>
@@ -2279,7 +2317,8 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
     private int _versionCopia;
 
     private (TonoBadge Tono, string Texto) EstadoDeLaFicha(UsuarioListaDto fila) =>
-        fila.PendienteActivacion ? (TonoBadge.Advertencia, TextosUsuarios["EstadoPendiente"].Value)
+        fila.BloqueadaTemporalmente ? (TonoBadge.Advertencia, TextosUsuarios["EstadoBloqueadaTemporalmente"].Value)
+        : fila.PendienteActivacion ? (TonoBadge.Advertencia, TextosUsuarios["EstadoPendiente"].Value)
         : fila.Activo ? (TonoBadge.Exito, TextosUsuarios["EstadoActivo"].Value)
         : (TonoBadge.Peligro, TextosUsuarios["EstadoDesactivado"].Value);
 
@@ -2438,6 +2477,54 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
     private bool PuedeOfrecerEnlaceDeActivacion(UsuarioListaDto usuario) =>
         _usuarioActualEsAdministrador
         || (usuario.Rol != Roles.Administrador && AutoridadSobreCuentas.RolesExistentes.Contains(usuario.Rol));
+
+    /// <summary>
+    /// Solo presentación, espejo de <see cref="DesbloquearCuentaUsuarioCommand"/>: nadie desbloquea su propia cuenta,
+    /// y la de un Administrador solo la desbloquea otro Administrador.
+    /// </summary>
+    private bool PuedeOfrecerDesbloquear(UsuarioListaDto usuario) =>
+        usuario.BloqueadaTemporalmente && usuario.Id != _usuarioActualId
+        && (_usuarioActualEsAdministrador || usuario.Rol != Roles.Administrador);
+
+    private bool _desbloqueando;
+
+    private async Task DesbloquearAsync(UsuarioListaDto usuario)
+    {
+        if (_desbloqueando) return;
+
+        _desbloqueando = true;
+        try
+        {
+            var resultado = await Mediator.Send(new DesbloquearCuentaUsuarioCommand(usuario.Id), _ciclo.Token);
+            if (resultado.EsFallido)
+            {
+                ToastService.MostrarError(resultado.Error);
+
+                // El bloqueo venció o la cuenta cambió: la fila que se ve ya no es cierta.
+                if (resultado.Error.Codigo == AutoridadSobreCuentas.SinBloqueoTemporal.Codigo
+                    || resultado.Error.Codigo == AutoridadSobreCuentas.CuentaCambioMientrasDesbloqueabas.Codigo
+                    || resultado.Error.Codigo == AutoridadSobreCuentas.CuentaInexistente.Codigo)
+                    await CargarAsync();
+                return;
+            }
+
+            ToastService.Mostrar(TextosUsuarios["DesbloquearHecho", usuario.NombreCompleto], TonoToast.Exito);
+            await CargarAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            // La pantalla ya no está.
+        }
+        catch (Exception excepcion)
+        {
+            Logger.LogError("Fallo al desbloquear al usuario {UsuarioId}. {Diagnostico}", usuario.Id, DiagnosticoExcepcion.Describir(excepcion));
+            ToastService.Mostrar(TextosUsuarios["DesbloquearError"].Value, TonoToast.Error);
+        }
+        finally
+        {
+            _desbloqueando = false;
+        }
+    }
 
     private void PedirRestablecerSegundoFactor(UsuarioListaDto usuario)
     {

@@ -29,8 +29,11 @@ namespace CaeManager.Domain.Trabajadores;
 ///
 /// <para>
 /// No es <see cref="ValidadorIdentificacion.EsDocumentoDeExtranjero"/>, que cuenta el NIE y la TIE y sigue sirviendo a
-/// la facturación de la visita de Trabajador extranjero, al catálogo de KPI y a la cifra «Extranjeros» del Cuadro de
-/// dirección. Son dos criterios distintos a propósito: este no cambia aquellos.
+/// la facturación por Cliente empresarial, al catálogo de KPI y a la cifra de personas «Extranjeros» del Cuadro de
+/// dirección. Son dos criterios distintos a propósito: este no cambia aquellos. Las visitas de Trabajador extranjero que
+/// cobra el Operador CAE externo sí leen la foto de este criterio, también en la serie del Cuadro de dirección cuando el
+/// mes se mide en vivo; un mes con cierre vigente conserva la cifra que se guardó al cerrarlo, salvo en la cuota
+/// de un Operador CAE cuya Asignación de Operación empieza o termina dentro del mes, que se recuenta en vivo.
 /// </para>
 /// </summary>
 public static class CriterioExtranjeroCobrable

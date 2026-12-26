@@ -52,10 +52,10 @@
     <value>Reclamar documentación</value>
   </data>
   <data name="Paso4Una" xml:space="preserve">
-    <value>1 Empresa contratista con documentos sin subir, vencidos o rechazados.</value>
+    <value>1 Empresa contratista con documentación pendiente.</value>
   </data>
   <data name="Paso4Varias" xml:space="preserve">
-    <value>{0} Empresas contratistas con documentos sin subir, vencidos o rechazados.</value>
+    <value>{0} Empresas contratistas con documentación pendiente.</value>
   </data>
   <data name="Paso4Accion" xml:space="preserve">
     <value>Ver lo que hay que reclamar</value>

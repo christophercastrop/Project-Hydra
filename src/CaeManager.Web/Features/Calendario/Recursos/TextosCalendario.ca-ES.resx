@@ -25,7 +25,7 @@
     <value>Mes següent</value>
   </data>
   <data name="Hoy" xml:space="preserve">
-    <value>Hoy</value>
+    <value>Avui</value>
   </data>
   <data name="ErrorCargaTitulo" xml:space="preserve">
     <value>No hem pogut carregar el calendari</value>
@@ -55,10 +55,10 @@
     <value>Dom</value>
   </data>
   <data name="LeyendaVencidoOUrgente" xml:space="preserve">
-    <value>Algun vençut o urgent</value>
+    <value>Algun vençut o per vèncer (urgent)</value>
   </data>
   <data name="LeyendaProximo" xml:space="preserve">
-    <value>Algun pròxim, cap de pitjor</value>
+    <value>Algun per vèncer, cap de pitjor</value>
   </data>
   <data name="LeyendaVigente" xml:space="preserve">
     <value>Tot vigent</value>
@@ -133,7 +133,7 @@
     <value>{0} visitas</value>
   </data>
   <data name="TrabajadorUno" xml:space="preserve">
-    <value>{0} trabajador</value>
+    <value>{0} treballador</value>
   </data>
   <data name="TrabajadorVarios" xml:space="preserve">
     <value>{0} treballadors</value>

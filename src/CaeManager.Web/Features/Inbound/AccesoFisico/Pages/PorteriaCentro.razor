@@ -5,9 +5,10 @@
    Se abre desde «Mis Centros»: un Centro que no le asignaron no se ofrece y, si se abre por URL, la página muestra el estado de
    Centro no asignado. La denegación real está en el backend (ComprobarCredencialQuery y los comandos de registro, por
    ComprobadorCredencialEnCentro); la página solo la refleja. Lo que se ve es la proyección de portería (D-1): nombre, DNI
-   parcial, Empresa contratista, fecha máxima y los requisitos pendientes con su estado; un requisito que revela salud sale como
-   una línea genérica, sin nombre, estado ni fecha: «Acceso denegado, consulte a coordinación» en rojo (rótulo de D-1) y
-   «Requisito pendiente, consulte a coordinación» cuando el veredicto deja entrar (ámbar), para no contradecirlo. *@
+   parcial, Empresa contratista, fecha máxima, desde cuándo está dentro si esta credencial puede cerrar su entrada, y los requisitos
+   pendientes con su estado; un requisito que revela salud sale como una línea genérica, sin nombre, estado ni fecha: «Acceso
+   denegado, consulte a coordinación» en rojo (rótulo de D-1) y «Requisito pendiente, consulte a coordinación» cuando el veredicto
+   deja entrar (ámbar), para no contradecirlo. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.ControlAcceso)]
@@ -142,6 +143,11 @@
                             {
                                 <div><dt>@Textos["DatoFechaMaxima"]</dt><dd data-dato="fecha-maxima">@Fecha(fechaMaxima)</dd></div>
                             }
+                            @* Sin hora no se dice que no está dentro: puede tener una entrada que esta credencial no puede cerrar. *@
+                            @if (c.DentroDesdeUtc is { } dentroDesde)
+                            {
+                                <div><dt>@Textos["DatoDentroDesde"]</dt><dd data-dato="dentro-desde">@FechaYHora(dentroDesde)</dd></div>
+                            }
                         </dl>
 
                         @if (c.RequiereReemision)
@@ -154,7 +160,20 @@
                             <ul class="porteria-pendientes" data-pieza="porteria-pendientes">
                                 @foreach (var pendiente in c.RequisitosPendientes)
                                 {
-                                    @if (pendiente.ConsulteACoordinacion)
+                                    @if (pendiente.Estado == EstadoRequisitoPendiente.PendienteDeValidar)
+                                    {
+                                        <li class="porteria-pendiente-validacion" data-pendiente="validacion">
+                                            <span class="porteria-pendiente-nombre">@pendiente.Requisito</span>
+                                            @(" — ")
+                                            <span class="porteria-pendiente-estado">@Estado(EstadoRequisitoPendiente.PendienteDeValidar)</span>
+                                            @if (pendiente.ConsulteACoordinacion)
+                                            {
+                                                @(" — ")
+                                                <span>@ConsulteACoordinacion(c.Resultado)</span>
+                                            }
+                                        </li>
+                                    }
+                                    else if (pendiente.ConsulteACoordinacion)
                                     {
                                         <li data-pendiente="coordinacion">@ConsulteACoordinacion(c.Resultado)</li>
                                     }
@@ -176,17 +195,24 @@
                             </ul>
                         }
 
-                        <div class="porteria-acciones" @key="claves.De(pintada)">
-                            @* Con otro código escrito o en vuelo no se registra: lo pintado es de la credencial anterior. *@
-                            @if (PuedeEntrar(c.Resultado))
-                            {
-                                <Boton Variante="VarianteBoton.Primario" OnClick="() => RegistrarEntradaAsync(pintada)" Cargando="_registrando"
-                                       Deshabilitado="NoSePuedeRegistrar" data-accion="registrar-entrada">@Textos["RegistrarEntrada"]</Boton>
-                            }
-                            @* D-4: la salida se admite aunque ya no esté autorizado. *@
-                            <Boton Variante="VarianteBoton.Secundario" OnClick="() => RegistrarSalidaAsync(pintada)" Cargando="_registrando"
-                                   Deshabilitado="NoSePuedeRegistrar" data-accion="registrar-salida">@Textos["RegistrarSalida"]</Boton>
-                        </div>
+                        @if (PuedeEntrar(c.Resultado) || PuedeSalir(c))
+                        {
+                            <div class="porteria-acciones" @key="claves.De(pintada)">
+                                @* Con otro código escrito o en vuelo no se registra: lo pintado es de la credencial anterior. *@
+                                @if (PuedeEntrar(c.Resultado))
+                                {
+                                    <Boton Variante="VarianteBoton.Primario" OnClick="() => RegistrarEntradaAsync(pintada)" Cargando="_registrando"
+                                           Deshabilitado="NoSePuedeRegistrar" data-accion="registrar-entrada">@Textos["RegistrarEntrada"]</Boton>
+                                }
+                                @* La salida solo se ofrece con una entrada abierta que esta credencial puede cerrar (decisión del
+                                   2026-12-24), aunque ya no esté autorizado (D-4). *@
+                                @if (PuedeSalir(c))
+                                {
+                                    <Boton Variante="VarianteBoton.Secundario" OnClick="() => RegistrarSalidaAsync(pintada)" Cargando="_registrando"
+                                           Deshabilitado="NoSePuedeRegistrar" data-accion="registrar-salida">@Textos["RegistrarSalida"]</Boton>
+                                }
+                            </div>
+                        }
                     }
                 </section>
             }
@@ -520,9 +546,11 @@
             ? RegistrarAsync(token => new RegistrarEntradaCommand(token, CentroId, _claveEntrada), "EntradaRegistrada")
             : Task.CompletedTask;
 
-    private Task RegistrarSalidaAsync(Guid pintada) => EsDeOtraComprobacion(pintada)
-        ? Task.CompletedTask
-        : RegistrarAsync(token => new RegistrarSalidaCommand(token, CentroId, _claveSalida), "SalidaRegistrada");
+    // Ni una salida cuando la comprobación no trae una entrada que esta credencial pueda cerrar.
+    private Task RegistrarSalidaAsync(Guid pintada) =>
+        !EsDeOtraComprobacion(pintada) && _comprobacion is { } comprobada && PuedeSalir(comprobada)
+            ? RegistrarAsync(token => new RegistrarSalidaCommand(token, CentroId, _claveSalida), "SalidaRegistrada")
+            : Task.CompletedTask;
 
     // Un clic de un botón de otra comprobación no registra a nadie: ni a quien se pulsó ni a quien se ve ahora. Se dice, salvo con
     // una petición en vuelo, que pondrá su propio resultado y decide con _error si encadena la lectura pendiente.
@@ -591,7 +619,7 @@
                         Olvidar();
                     // El servidor manda sobre lo pintado: si rechaza la entrada, el veredicto de la comprobación ya no vale y no
                     // puede seguir a la vista «Puede entrar». El código vuelve al campo para que otro Intro muestre el veredicto
-                    // actual (en rojo, con la salida de D-4).
+                    // actual (en rojo, con la salida solo si hay una entrada que cerrar).
                     else if (codigo == RegistroAccesoErrores.EntradaNoAutorizada.Codigo)
                     {
                         Olvidar();
@@ -600,6 +628,9 @@
                     // La credencial dejó de valer: no hay nada que repetir con ella.
                     else if (codigo == RegistroAccesoErrores.CredencialNoValida.Codigo)
                         Olvidar();
+                    // Otro puesto cerró la entrada después de leer: ya no hay salida que ofrecer ni hora que enseñar.
+                    else if (codigo == RegistroAccesoErrores.SinEntradaAbierta.Codigo)
+                        _comprobacion = comprobada with { DentroDesdeUtc = null };
                 }
                 return true;
             }
@@ -648,6 +679,10 @@
     private static bool PuedeEntrar(ResultadoComprobacionCredencial resultado) =>
         resultado is ResultadoComprobacionCredencial.Autorizado or ResultadoComprobacionCredencial.AutorizadoEnTolerancia;
 
+    // «Solo salida» la ofrece en su propia rama, sin la hora de la entrada.
+    private static bool PuedeSalir(ComprobacionCredencialDto comprobada) =>
+        comprobada.SoloSalida || comprobada.DentroDesdeUtc is not null;
+
     private static string Color(ResultadoComprobacionCredencial resultado) => resultado switch
     {
         ResultadoComprobacionCredencial.Autorizado => "verde",
@@ -673,6 +708,7 @@
     {
         EstadoRequisitoPendiente.SinDocumentoValidado => Textos["EstadoSinDocumentoValidado"].Value,
         EstadoRequisitoPendiente.PendienteDeSubir => Textos["EstadoPendienteDeSubir"].Value,
+        EstadoRequisitoPendiente.PendienteDeValidar => Textos["EstadoPendienteDeValidar"].Value,
         EstadoRequisitoPendiente.Rechazado => Textos["EstadoRechazado"].Value,
         EstadoRequisitoPendiente.Vencido => Textos["EstadoVencido"].Value,
         EstadoRequisitoPendiente.SinFechaDeVencimiento => Textos["EstadoSinFechaDeVencimiento"].Value,
@@ -681,6 +717,8 @@
     };
 
     private static string Fecha(DateOnly fecha) => fecha.ToString("d", CultureInfo.CurrentCulture);
+
+    private static string FechaYHora(DateTime utc) => utc.EnHoraPeninsular().ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
 
     public void Dispose()
     {

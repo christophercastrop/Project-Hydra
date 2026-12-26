@@ -1,0 +1,38 @@
+@using System.Globalization
+@using CaeManager.Application.Documentos
+@using CaeManager.Web.Features.Documentos.Recursos
+
+@* Acompaña a una fecha de vencimiento que adelanta la periodicidad de un Centro de Trabajo: dice en qué Centros vence ese día y
+   cuál es la fecha propia del documento. Sin adelanto no pinta nada: la fecha es la del documento. La fecha que manda la pinta
+   quien lo monta. *@
+@if (Adelanto is { Centros.Count: > 0 } adelanto)
+{
+    <span class="vencimiento-centros">
+        @if (Detallado && adelanto.Centros.Count > 1)
+        {
+            <span class="vencimiento-centros-linea">@TextosVencimientoEnCentros.Formato("EnVariosCentros", adelanto.Centros.Count)</span>
+            var variasFechas = adelanto.Centros[0].Fecha != adelanto.Centros[^1].Fecha;
+            @foreach (var centro in adelanto.Centros)
+            {
+                <span class="vencimiento-centros-linea" @key="centro.CentroId" data-centro>@(variasFechas ? $"{centro.CentroNombre} · {Dia(centro.Fecha)}" : centro.CentroNombre)</span>
+            }
+        }
+        else
+        {
+            <span class="vencimiento-centros-linea">@TextosVencimientoEnCentros.Resumen(adelanto)</span>
+        }
+        <span class="vencimiento-centros-linea">@(adelanto.FechaDelDocumento is { } propia
+            ? TextosVencimientoEnCentros.Formato("FechaDelDocumento", Dia(propia))
+            : TextosVencimientoEnCentros.Texto("FechaDelDocumentoSinConfirmar"))</span>
+    </span>
+}
+
+@code {
+    /// <summary><c>null</c> si manda la fecha propia del documento.</summary>
+    [Parameter] public VencimientoAdelantado? Adelanto { get; set; }
+
+    /// <summary>Lista cada Centro, con su fecha si no es la misma en todos; sin él, el primero y cuántos más.</summary>
+    [Parameter] public bool Detallado { get; set; }
+
+    private static string Dia(DateOnly fecha) => fecha.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+}

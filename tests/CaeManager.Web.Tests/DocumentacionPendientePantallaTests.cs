@@ -176,7 +176,7 @@ public partial class DocumentacionPendientePantallaTests : BunitContext
         // La que más debe va primero, aunque la consulta la traiga después.
         filas[0].TextContent.Should().Contain("Montajes Moncayo S.L.").And.Contain("2 documentos obligatorios");
         filas[1].TextContent.Should().Contain("Limpiezas Gállego S.L.").And.Contain("1 documento obligatorio");
-        cut.Find("[data-pieza=resumen]").TextContent.Should().Contain("Documentos pendientes: 3").And.Contain("Próximos a vencer: 1");
+        cut.Find("[data-pieza=resumen]").TextContent.Should().Contain("Documentos pendientes: 3").And.Contain("Por vencer: 1");
         cut.Find("h1").TextContent.Should().Contain("Documentación pendiente");
     }
 
@@ -416,7 +416,7 @@ public partial class DocumentacionPendientePantallaTests : BunitContext
 
     }
 
-    // ------------------------------------------------------------ Próximos a vencer (de hoy a 30 días)
+    // ------------------------------------------------------------ Por vencer (de hoy a 30 días)
 
     [Fact]
     public async Task Los_proximos_a_vencer_cubren_todo_el_rango_de_30_dias_y_el_detalle_dice_cuando_vence_cada_uno()

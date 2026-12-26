@@ -7,10 +7,13 @@
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae},{CaeManager.Infrastructure.Identity.Roles.Consulta}")]
 @using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista
 @using CaeManager.Application.Inbound.ContratosAcceso.Informes
+@using CaeManager.Application.Inbound.ContratosAcceso.Queries
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries.ListadoEmpresasContratistas
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso
 @using CaeManager.Domain.Empresas
 @using CaeManager.Domain.Inbound.ContratosAcceso
+@using CaeManager.Web.Features.Inbound.ContratosAcceso
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
 @using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios
 @using CaeManager.Web.Features.Inbound.EmpresaContratista.Components
 @using CaeManager.Web.Features.Inbound.EmpresaContratista.Recursos
@@ -20,6 +23,8 @@
 @inject ResolutorContratosAcceso Resolutor
 @inject ToastService ToastService
 @inject IStringLocalizer<TextosEmpresaContratista> Textos
+@inject IStringLocalizer<TextosContratosAcceso> TextosContrato
+@inject IStringLocalizer<TextosParticipacionesContrato> TextosParticipacion
 @inject IStringLocalizer<TextosComunes> Comunes
 
 <LimiteDeErrores Pagina="this">
@@ -89,63 +94,69 @@
         {
             <TarjetaListado>
                 <Contenido>
-                    <table class="tabla-datos" aria-label="@Textos["Titulo"]">
-                        <thead><tr>
-                            <th scope="col">@Textos["ColEmpresa"]</th>
-                            <th scope="col">@Textos["ColContratos"]</th>
-                            <th scope="col">@Textos["ColTrabajadores"]</th>
-                            <th scope="col">@Textos["ColCumplimiento"]</th>
-                            <th scope="col" class="col-estado">@Textos["ColEstado"]</th>
-                            <th scope="col" aria-label="@Textos["ColFicha"]"></th>
-                        </tr></thead>
-                        <tbody>
-                        @foreach (var fila in visibles)
-                        {
-                            <tr @key="fila.Empresa.Id" data-empresa="@fila.Empresa.Id">
-                                <td>
-                                    <span class="nombre-fila-entidad">@Nombre(fila.Empresa)</span>
-                                    @if (fila.Empresa.Cif is { Length: > 0 } cif)
-                                    {
-                                        <div class="inbound-secundario">
-                                            <BotonCopiar EnLinea="true" Valor="@cif" Texto="@cif" TerminoResaltado="@_busqueda"
-                                                         NombreAccesible="@Textos["CopiarCif", Nombre(fila.Empresa)]" />
-                                        </div>
-                                    }
-                                </td>
-                                <td>
-                                    @fila.Contratos.Count
-                                    @if (fila.Centros.Count > 0)
-                                    {
-                                        <div class="inbound-secundario">@string.Join(" · ", fila.Centros)</div>
-                                    }
-                                </td>
-                                <td data-trabajadores="">@(fila.Trabajadores?.ToString() ?? "—")</td>
-                                <td>
-                                    @if (fila.Porcentaje is { } porcentaje)
-                                    {
-                                        <BarraCumplimiento Porcentaje="porcentaje" Texto="@($"{porcentaje} %")" Etiqueta="@($"{porcentaje} %")" />
-                                    }
-                                    else
-                                    {
-                                        @("—")
-                                    }
-                                </td>
-                                <td class="col-estado">
-                                    @if (fila.Estado is { } estado)
-                                    {
-                                        <EstadoFila Tono="Tono(estado)" Texto="@TextoEstado(estado)" Correcto="estado == Estado.AlDia"
-                                                    Motivo="@Motivo(fila)" />
-                                    }
-                                    else
-                                    {
-                                        @("—")
-                                    }
-                                </td>
-                                <td><Boton360 Nombre="@Nombre(fila.Empresa)" OnClick="() => _ficha = fila.Empresa.Id" /></td>
-                            </tr>
-                        }
-                        </tbody>
-                    </table>
+                    @* La tabla se recoloca según el hueco que le queda, no según la ventana: con el menú y el panel de
+                       Configuración, a 1024 px le quedan menos de 500. *@
+                    <div class="ec-contenedor">
+                        <table class="tabla-datos ec-tabla" aria-label="@Textos["Titulo"]">
+                            <thead><tr>
+                                <th scope="col">@Textos["ColEmpresa"]</th>
+                                <th scope="col">@Textos["ColContratos"]</th>
+                                <th scope="col">@Textos["ColTrabajadores"]</th>
+                                <th scope="col">@Textos["ColCumplimiento"]</th>
+                                <th scope="col" class="col-estado">@Textos["ColEstado"]</th>
+                                <th scope="col" aria-label="@Textos["ColFicha"]"></th>
+                            </tr></thead>
+                            <tbody>
+                            @foreach (var fila in visibles)
+                            {
+                                <tr @key="fila.Empresa.Id" data-empresa="@fila.Empresa.Id">
+                                    <td>
+                                        <button type="button" class="enlace-nombre-fila nombre-fila-entidad nombre-abre-vista-rapida"
+                                                aria-label="@Textos["AbrirFicha", Nombre(fila.Empresa)]"
+                                                @onclick="() => _ficha = fila.Empresa.Id">@Nombre(fila.Empresa)</button>
+                                        @if (fila.Empresa.Cif is { Length: > 0 } cif)
+                                        {
+                                            <div class="inbound-secundario">
+                                                <BotonCopiar EnLinea="true" Valor="@cif" Texto="@cif" TerminoResaltado="@_busqueda"
+                                                             NombreAccesible="@Textos["CopiarCif", Nombre(fila.Empresa)]" />
+                                            </div>
+                                        }
+                                    </td>
+                                    <td data-rotulo="@(fila.Contratos.Count == 0 ? Textos["ColContratos"].Value : null)">
+                                        @CuantosContratos(fila.Contratos.Count)
+                                        @if (fila.Centros.Count > 0)
+                                        {
+                                            <div class="inbound-secundario">@string.Join(" · ", fila.Centros)</div>
+                                        }
+                                    </td>
+                                    <td data-trabajadores="" data-rotulo="@Textos["ColTrabajadores"]">@(fila.Trabajadores?.ToString() ?? "—")</td>
+                                    <td data-rotulo="@Textos["ColCumplimiento"]">
+                                        @if (fila.Porcentaje is { } porcentaje)
+                                        {
+                                            <BarraCumplimiento Porcentaje="porcentaje" Texto="@($"{porcentaje} %")" Etiqueta="@($"{porcentaje} %")" />
+                                        }
+                                        else
+                                        {
+                                            @("—")
+                                        }
+                                    </td>
+                                    <td class="col-estado" data-rotulo="@(fila.Estado is null ? Textos["ColEstado"].Value : null)">
+                                        @if (fila.Estado is { } estado)
+                                        {
+                                            <EstadoFila Tono="Tono(estado)" Texto="@TextoEstado(estado)" Correcto="estado == Estado.AlDia"
+                                                        Motivo="@Motivo(fila)" />
+                                        }
+                                        else
+                                        {
+                                            @("—")
+                                        }
+                                    </td>
+                                    <td class="ec-ficha"><Boton360 Nombre="@Nombre(fila.Empresa)" OnClick="() => _ficha = fila.Empresa.Id" /></td>
+                                </tr>
+                            }
+                            </tbody>
+                        </table>
+                    </div>
                 </Contenido>
             </TarjetaListado>
         }
@@ -154,18 +165,25 @@
 
 @if (_filas.FirstOrDefault(f => f.Empresa.Id == _ficha) is { } abierta)
 {
-    <DrawerLectura Visible="true" VisibleChanged="v => _ficha = null" Titulo="@Nombre(abierta.Empresa)" TextoCerrar="@Textos["Cerrar"]"
-                   SoloConsulta="true">
+    <DrawerLectura Visible="true" VisibleChanged="v => _ficha = null" Titulo="@Nombre(abierta.Empresa)">
         @if (abierta.Empresa.RazonSocial is not null)
         {
-            <dl data-pieza="ficha-empresa-contratista">
-                <dt>@Textos["FichaCif"]</dt>
-                <dd>@(abierta.Empresa.Cif ?? Textos["SinDato"].Value)</dd>
-                <dt>@Textos["FichaActividad"]</dt>
-                <dd>@Actividad(abierta.Empresa.Cnae)</dd>
-                <dt>@Textos["FichaSpa"]</dt>
-                <dd>@Spa(abierta.Empresa.OrganizacionSpa)</dd>
-            </dl>
+            <div data-pieza="ficha-empresa-contratista">
+                <RejillaDatos>
+                    <DatoRejilla Ancho="true" Etiqueta="@Textos["FichaCif"]">
+                        @if (abierta.Empresa.Cif is { Length: > 0 } cif)
+                        {
+                            <BotonCopiar EnLinea="true" Valor="@cif" Texto="@cif" NombreAccesible="@Textos["CopiarCif", Nombre(abierta.Empresa)]" />
+                        }
+                        else
+                        {
+                            @Textos["SinDato"]
+                        }
+                    </DatoRejilla>
+                    <DatoRejilla Ancho="true" Etiqueta="@Textos["FichaActividad"]" Valor="@Actividad(abierta.Empresa.Cnae)" />
+                    <DatoRejilla Ancho="true" Etiqueta="@Textos["FichaSpa"]" Valor="@Spa(abierta.Empresa.OrganizacionSpa)" />
+                </RejillaDatos>
+            </div>
         }
         <h3>@Textos["FichaContratos"]</h3>
         @if (abierta.TodosLosContratos.Count == 0)
@@ -174,15 +192,19 @@
         }
         else
         {
-            <ul>
+            <ListaRelaciones Etiqueta="@Textos["FichaContratos"]">
                 @foreach (var contrato in abierta.TodosLosContratos)
                 {
-                    <li @key="contrato.Contrato.Id">
-                        <a href="@($"/inbound/contratos/{contrato.Contrato.Id}")">@(contrato.CentroNombre ?? Textos["CentroNoDisponible"].Value)</a>
-                        <div class="inbound-secundario">@Vigencia(contrato)</div>
-                    </li>
+                    <FilaRelacion @key="contrato.Contrato.Id" Nombre="@(contrato.CentroNombre ?? Textos["CentroNoDisponible"].Value)"
+                                  Href="@($"/inbound/contratos/{contrato.Contrato.Id}")">
+                        <Detalle>@DetalleContrato(contrato)</Detalle>
+                        <Derecha>
+                            @{ var (texto, tono) = EstadoEnFicha(contrato.Contrato, abierta.Empresa.Id); }
+                            <Badge Tono="tono" Tamano="TamanoBadge.Pequeno">@texto</Badge>
+                        </Derecha>
+                    </FilaRelacion>
                 }
-            </ul>
+            </ListaRelaciones>
         }
     </DrawerLectura>
 }
@@ -257,9 +279,47 @@
     private string Spa(string? spa) =>
         spa == DarDeAltaEmpresaContratistaCommand.SinSpa ? Textos["AltaSinSpa"].Value : spa ?? Textos["SinDato"].Value;
 
-    private string Vigencia(ContratoAccesoFila contrato) => contrato.Contrato.FechaFin is { } fin
-        ? Textos["FichaVigenciaHasta", contrato.Contrato.FechaInicio.ToString("d"), fin.ToString("d")].Value
-        : Textos["FichaVigencia", contrato.Contrato.FechaInicio.ToString("d")].Value;
+    private string CuantosContratos(int cuantos) => cuantos switch
+    {
+        0 => Textos["SinContratosEnVigor"].Value,
+        1 => Textos["UnContrato"].Value,
+        _ => Textos["VariosContratos", cuantos].Value,
+    };
+
+    // Si hoy la Empresa contratista no está dentro, la etiqueta dice su participación y no el estado del contrato.
+    private (string Texto, TonoBadge Tono) EstadoEnFicha(ContratoAccesoDto contrato, Guid empresaId)
+    {
+        var suyas = contrato.Participaciones.Where(p => p.EmpresaContratistaId == empresaId).ToList();
+        var activas = suyas.Where(p => p.Estado == EstadoParticipacionContrato.Activa).ToList();
+        if (activas.Count == 0)
+        {
+            var retirada = suyas.Any(p => p.Estado == EstadoParticipacionContrato.Retirada);
+            return (retirada ? TextosParticipacion["Retirada"] : TextosParticipacion["Anulada"], TonoBadge.Neutro);
+        }
+
+        // «Futura» solo si el contrato está Activo y esta Empresa contratista entra más tarde que él; en el resto manda el contrato.
+        var hoy = CaeManager.Domain.Common.DiaDeNegocio.Hoy();
+        if (contrato.Estado == EstadoContratoAcceso.Activo && activas.All(p => p.FechaAlta > hoy && p.FechaAlta > contrato.FechaInicio))
+            return (TextosParticipacion["Futura"], TonoBadge.Info);
+        var estado = TextosContrato[ContratoAccesoUi.ClaveEstado(contrato.Estado)].Value;
+        // Como en la lista de contratos de acceso: uno abierto con el fin ya pasado no se da por bueno.
+        if (contrato.EstaAbierto && contrato.VencidoSinCierre)
+            return ($"{estado} · {TextosContrato["EstadoMotivoFinSuperado"].Value}",
+                contrato.Estado == EstadoContratoAcceso.Activo ? TonoBadge.Advertencia : ContratoAccesoUi.Tono(contrato.Estado));
+        return (estado, ContratoAccesoUi.Tono(contrato.Estado));
+    }
+
+    // Tipo, vigencia y cupo en una línea, con los mismos rótulos que la pantalla de contratos de acceso.
+    private string DetalleContrato(ContratoAccesoFila fila)
+    {
+        var contrato = fila.Contrato;
+        var vigencia = contrato.FechaFin is { } fin
+            ? Textos["FichaVigenciaHasta", contrato.FechaInicio.ToString("d"), fin.ToString("d")].Value
+            : Textos["FichaVigencia", contrato.FechaInicio.ToString("d")].Value;
+        var tipo = contrato.Tipo is { } t ? TextosContrato[ContratoAccesoUi.ClaveTipo(t)].Value : null;
+        return string.Join(" · ", new[] { tipo, vigencia, ContratoAccesoUi.TextoCupo(contrato.CupoTrabajadores, TextosContrato) }
+            .Where(parte => !string.IsNullOrWhiteSpace(parte)));
+    }
 
     private RenderFragment BotonAlta => @<SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="() => _altaAbierta = true">@Textos["Alta"]</Boton></SoloConEscritura>;
 

@@ -4,6 +4,7 @@ using CaeManager.Application.AsistenteIa.Ordenes;
 using CaeManager.Application.AsistenteIa.Queries.ProponerPlan;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.JSInterop;
 
 namespace CaeManager.Web.Features.AsistenteIa;
 
@@ -30,19 +31,25 @@ public partial class PlanAsistente
     /// <summary>Esc con el foco en un botón del plan, que detiene la propagación del teclado: el panel lo pliega.</summary>
     [Parameter] public EventCallback OnEscape { get; set; }
 
+    [Inject] private IJSRuntime JsRuntime { get; set; } = default!;
+
     private ElementReference _botonConfirmar;
 
     /// <summary>
     /// Confirmar recibe el foco al aparecer un plan confirmable (marco-talveg.js): Enter lo confirma.
-    /// Solo la primera vez que aparece (<see cref="VistaPlanAsistente.FocoDado"/>), nunca al volver a montarlo.
+    /// Solo si es confirmable la primera vez que se pinta (<see cref="VistaPlanAsistente.FocoDado"/>): ni al volver a
+    /// montarlo ni cuando lo completa la persona, que puede estar escribiendo y pulsaría el botón sin querer. Y solo si
+    /// el foco está dentro de Vega o en ninguna parte (vega.js).
     /// </summary>
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (Vista.FocoDado || !Vista.PuedeConfirmar || Vista.Estado != EstadoVistaPlan.Propuesto) return;
+        if (Vista.FocoDado || Vista.Estado != EstadoVistaPlan.Propuesto) return;
         Vista.FocoDado = true;
+        if (!Vista.PuedeConfirmar) return;
         try
         {
-            await _botonConfirmar.FocusAsync();
+            await using var modulo = await JsRuntime.InvokeAsync<IJSObjectReference>("import", "./js/vega.js");
+            await modulo.InvokeVoidAsync("enfocarSiEstaLibre", _botonConfirmar, true);
         }
         catch (Exception excepcion) when (excepcion is Microsoft.JSInterop.JSException or Microsoft.JSInterop.JSDisconnectedException or InvalidOperationException)
         {
@@ -110,7 +117,16 @@ public partial class PlanAsistente
 
     private static string Texto(ChangeEventArgs e) => e.Value?.ToString() ?? string.Empty;
 
-    private Task CambiarAsync(ValorDatoPlanDto valor) => Ocupado ? Task.CompletedTask : OnCambiarDato.InvokeAsync(valor);
+    /// <summary>
+    /// Con una operación en curso los controles se deshabilitan, pero un cambio puede llegar antes de que el navegador
+    /// lo sepa (y el propio navegador lo envía al deshabilitar un campo a medio escribir). No se encola: se descarta a la vista.
+    /// </summary>
+    private Task CambiarAsync(ValorDatoPlanDto valor)
+    {
+        if (!Ocupado) return OnCambiarDato.InvokeAsync(valor);
+        Vista.DescartarCambio(valor.Campo);
+        return Task.CompletedTask;
+    }
 
     private Task CambiarSeleccionAsync(string campo, ChangeEventArgs e) =>
         CambiarAsync(new ValorDatoPlanDto(campo, Id: Guid.TryParse(Texto(e), out var id) ? id : null));
@@ -170,7 +186,9 @@ public partial class PlanAsistente
 
     private async Task ElegirTenant(Guid tenantId)
     {
-        if (!Ocupado)
+        if (Ocupado)
+            Vista.DescartarCambio(VistaPlanAsistente.ControlTenant);
+        else
             await OnElegirTenant.InvokeAsync(tenantId);
     }
 

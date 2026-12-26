@@ -29,6 +29,7 @@ using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Bandeja.Components;
 using CaeManager.Web.Features.Dashboard.Pages;
 using CaeManager.Web.Services;
+using CaeManager.Web.Services.Autorizacion;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components;
@@ -1138,6 +1139,50 @@ public partial class InicioGen2Tests : BunitContext
             "la maqueta deja «Ver todo en Mi trabajo →» siempre visible, también con la cola vacía");
     }
 
+    [Fact]
+    public void Si_la_fecha_del_proximo_vencimiento_la_pone_un_Centro_el_cierre_lo_nombra()
+    {
+        var dia = new DateOnly(2026, 8, 28);
+        var cut = Renderizar(new MediadorDeInicio
+        {
+            ProximoVencimiento = new ProximoVencimientoDto("A. García", "Formación PRL", dia, 12)
+            {
+                Adelanto = new(dia.AddDays(60), [new(Guid.NewGuid(), "Planta Norte", dia, Guid.NewGuid())])
+            }
+        });
+
+        cut.Find(".inicio-cierre-texto").TextContent.Trim().Should().Be(
+            "Nada pendiente ahora mismo. Próximo vencimiento: Formación PRL de A. García, el 28/08/2026 en Planta Norte (en 12 días).");
+    }
+
+    [Fact]
+    public void Sin_cola_el_proximo_vencimiento_se_pide_una_vez_por_carga()
+    {
+        var sinCola = new MediadorDeInicio
+        {
+            ProximoVencimiento = new ProximoVencimientoDto("A. García", "Formación PRL", new DateOnly(2026, 8, 28), 12)
+        };
+        Renderizar(sinCola).Find(".inicio-cierre-texto").TextContent.Should().Contain("Próximo vencimiento");
+        sinCola.PeticionesProximoVencimiento.Should().Be(sinCola.Bandejas).And.BeGreaterThan(0);
+    }
+
+    [Fact]
+    public void Con_cola_no_se_pide_el_proximo_vencimiento()
+    {
+        var conCola = new MediadorDeInicio(Item("v1", TipoItemBandeja.Vencido, Refrielectric, "Refrielectric S.A."));
+        Renderizar(conCola);
+        conCola.Bandejas.Should().BeGreaterThan(0, "control: la carga llegó a leer la bandeja");
+        conCola.PeticionesProximoVencimiento.Should().Be(0, "con cola no se anuncia el próximo vencimiento");
+    }
+
+    [Fact]
+    public void Sin_cola_ni_proximo_vencimiento_el_cierre_no_anuncia_ninguno()
+    {
+        var cierre = Renderizar(new MediadorDeInicio()).Find(".inicio-cierre-texto").TextContent;
+
+        cierre.Should().StartWith("Nada pendiente ahora mismo.").And.NotContain("Próximo vencimiento");
+    }
+
     // ------------------------------------------- reclamado y sin respuesta
 
     /// <summary>
@@ -1332,20 +1377,19 @@ public partial class InicioGen2Tests : BunitContext
     [Fact]
     public void Cada_fila_de_proximamente_se_alcanza_con_el_teclado_por_un_enlace_real_en_el_nombre_del_Centro()
     {
-        var cut = Renderizar(new MediadorDeInicio
-        {
-            Visitas = [VisitaProxima("Centro Norte"), VisitaProxima("Centro Sur")]
-        });
+        VisitaListaDto[] visitas = [VisitaProxima("Centro Norte"), VisitaProxima("Centro Sur")];
+        var cut = Renderizar(new MediadorDeInicio { Visitas = visitas });
 
         var filas = FilasDeProximamente(cut);
         filas.Should().HaveCount(2);
 
-        foreach (var (fila, centro) in filas.Zip(["Centro Norte", "Centro Sur"]))
+        foreach (var (fila, visita) in filas.Zip(visitas))
         {
+            var centro = visita.CentroNombre;
             var enlace = fila.QuerySelector("td.dashboard-visita-centro a.enlace-nombre-fila");
             enlace.Should().NotBeNull("sin un elemento enfocable dentro, la fila de «{0}» queda fuera del orden de tabulación", centro);
             enlace!.TextContent.Trim().Should().Be(centro, "el nombre accesible del enlace es el Centro de su fila");
-            enlace.GetAttribute("href").Should().Be("/visitas", "un <a> sin href no recibe foco ni responde a Enter");
+            enlace.GetAttribute("href").Should().Be($"/visitas/{visita.Id}", "lleva a la página de esa Visita, no al listado");
             enlace.HasAttribute("tabindex").Should().BeFalse("un tabindex negativo lo sacaría del orden de tabulación");
         }
     }
@@ -1358,7 +1402,8 @@ public partial class InicioGen2Tests : BunitContext
     [Fact]
     public void El_clic_en_la_fila_de_proximamente_navega_y_el_del_enlace_no_navega_por_segunda_vez()
     {
-        var cut = Renderizar(new MediadorDeInicio { Visitas = [VisitaProxima("Centro Norte")] });
+        var visita = VisitaProxima("Centro Norte");
+        var cut = Renderizar(new MediadorDeInicio { Visitas = [visita] });
         var navegacion = (BunitNavigationManager)Services.GetRequiredService<NavigationManager>();
         var antes = navegacion.History.Count;
 
@@ -1374,7 +1419,27 @@ public partial class InicioGen2Tests : BunitContext
 
         FilasDeProximamente(cut)[0].QuerySelectorAll("td")[1].Click();
         navegacion.History.Count.Should().Be(antes + 1, "el clic en el resto de la fila se conserva para el ratón");
-        new Uri(UrlActual).AbsolutePath.Should().Be("/visitas");
+        new Uri(UrlActual).AbsolutePath.Should().Be($"/visitas/{visita.Id}");
+    }
+
+    /// <summary>
+    /// La página de la Visita no admite el rol Cliente: ofrecerle la fila como enlace lo llevaría a
+    /// «acceso denegado». Ve la visita, sin enlace ni clic.
+    /// </summary>
+    [Fact]
+    public void Quien_no_puede_abrir_la_pagina_de_la_visita_la_ve_sin_enlace()
+    {
+        var cut = Renderizar(new MediadorDeInicio { Visitas = [VisitaProxima("Centro Norte")] }, rol: Roles.Cliente);
+        var navegacion = (BunitNavigationManager)Services.GetRequiredService<NavigationManager>();
+        var antes = navegacion.History.Count;
+
+        var fila = cut.Find("td.dashboard-visita-centro").ParentElement!;
+        fila.TextContent.Should().Contain("Centro Norte");
+        fila.QuerySelector("a").Should().BeNull();
+        fila.ClassList.Should().NotContain("fila-clicable");
+
+        fila.QuerySelectorAll("td")[1].Click();
+        navegacion.History.Count.Should().Be(antes);
     }
 
     // ------------------------------------------------- lo que ya existía
@@ -1553,7 +1618,12 @@ public partial class InicioGen2Tests : BunitContext
 
         // Cualquier rol menos Cliente: «Requiere atención» reutiliza la cola del
         // Gestor CAE y el rol Cliente no la ve.
-        AddAuthorization().SetAuthorized("marta").SetRoles(rol);
+        var autorizacion = AddAuthorization().SetAuthorized("marta");
+        autorizacion.SetRoles(rol);
+        // El doble de bUnit no evalúa las políticas: se le concede la de la página de la Visita a
+        // los mismos roles que la conceden en Program.cs.
+        if (PoliticasFichas360.RolesProyectoYVisita.Contains(rol))
+            autorizacion.SetPolicies(PoliticasFichas360.Visita);
 
         // Registrado DESPUÉS de AddAuthorization para ganarle el registro: el de
         // bUnit responde con una tarea ya completa, así que con él no existe la
@@ -1711,6 +1781,8 @@ public partial class InicioGen2Tests : BunitContext
         /// <summary>Cifras de la visión de cartera por Tenant; sin entrada, todo a cero y 100 %.</summary>
         public IReadOnlyDictionary<Guid, ClienteRiesgoDto> RiesgoPorTenant { get; init; } = new Dictionary<Guid, ClienteRiesgoDto>();
 
+        /// <summary>Cuántas veces se pidió el próximo vencimiento: solo tiene sentido con la cola vacía.</summary>
+        public int PeticionesProximoVencimiento { get; private set; }
         public int PeticionesAutorizados { get; private set; }
         public int PeticionesVision { get; private set; }
 
@@ -1786,8 +1858,9 @@ public partial class InicioGen2Tests : BunitContext
                     return Retenidas.TryGetValue(Bandejas, out var retenida)
                         ? Esperar<TResponse>(retenida.Task)
                         : Task.FromResult((TResponse)(object)ObtenerBandejaAgrupadaQueryHandler.Agrupar(Items));
-                case ObtenerDesgloseDashboardQuery:
-                    return Task.FromResult((TResponse)(object)new DesgloseDashboardDto([], [], [], ProximoVencimiento));
+                case ObtenerProximoVencimientoQuery:
+                    PeticionesProximoVencimiento++;
+                    return Task.FromResult((TResponse)(object?)ProximoVencimiento!);
                 case ObtenerPulsoEquipoQuery:
                     Pulsos++;
                     return Task.FromResult((TResponse)(object)new PulsoEquipoDto(0, 0, 0, null, false));

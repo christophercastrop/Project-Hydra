@@ -5,4 +5,6 @@
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
   <data name="EnUso" xml:space="preserve"><value>Este documento no se puede modificar porque se está usando en un requerimiento. Para cambiar las fechas, la vigencia o el archivo, sube una versión nueva.</value></data>
+  <data name="EmisionFutura" xml:space="preserve"><value>La fecha de emisión no puede ser futura.</value></data>
+  <data name="VencimientoAnteriorALaEmision" xml:space="preserve"><value>La fecha de vencimiento ({0}) es anterior a la de emisión ({1}). Corrige las fechas o sube el documento de nuevo con las correctas. Si el documento ya está guardado, su vencimiento se corrige en la ficha del documento.</value></data>
 </root>

@@ -45,6 +45,11 @@ namespace CaeManager.Infrastructure.Proyectos;
 /// RLS de <c>Proyectos</c> solo deja ver y escribir las filas de ese Tenant; nunca una identidad que se salte la RLS.
 /// </para>
 ///
+/// <para>
+/// <b>Un evento cada vez</b>: el cierre de cada evento y la baja de sus participantes van en un solo guardado, aparte del de
+/// los demás. Si alguien edita un evento mientras se cierra, solo ese espera al pase siguiente.
+/// </para>
+///
 /// Envuelto en elección de líder: dos réplicas cerrando la misma fila chocarían contra el token de concurrencia.
 /// </summary>
 public class CierreEventosTerminadosHostedService(
@@ -112,8 +117,8 @@ public class CierreEventosTerminadosHostedService(
         {
             stoppingToken.ThrowIfCancellationRequested();
 
-            // Aislado por Tenant: un fallo (p. ej. un conflicto de concurrencia con una edición simultánea) no deja sin
-            // cerrar los eventos del resto; el evento que falló se reintenta en el pase siguiente.
+            // Aislado por Tenant: un fallo al leer los eventos de uno no deja sin cerrar los del resto. Los conflictos con
+            // una edición simultánea se aíslan por evento, dentro de ProcesarTenantPropietarioAsync.
             try
             {
                 await ProcesarTenantPropietarioAsync(tenantId, hoy, stoppingToken);
@@ -139,28 +144,72 @@ public class CierreEventosTerminadosHostedService(
 
         var pendientes = await dbContext.Proyectos
             .Where(VigenciaEvento.PendienteDeCierreEn(hoy))
+            .OrderBy(evento => evento.FechaFinPrevista)
+            .Select(evento => evento.Id)
             .ToListAsync(stoppingToken);
 
-        var cerrados = pendientes.Where(evento => evento.CerrarEventoTerminado(hoy)).ToList();
-        if (cerrados.Count == 0)
+        var cerrados = 0;
+        var participantesDeBaja = 0;
+        foreach (var eventoId in pendientes)
+        {
+            stoppingToken.ThrowIfCancellationRequested();
+            try
+            {
+                var bajas = await CerrarEventoAsync(dbContext, eventoId, hoy, stoppingToken);
+                if (bajas is null)
+                    continue;
+
+                cerrados++;
+                participantesDeBaja += bajas.Value;
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(
+                    "No se cerró el evento terminado {ProyectoId} del Tenant propietario {TenantId}; se reintenta en el pase siguiente. {Diagnostico}",
+                    eventoId, tenantId, DiagnosticoExcepcion.Describir(ex));
+            }
+            finally
+            {
+                // Lo que quedó a medias en un evento no puede entrar en el guardado del siguiente.
+                dbContext.ChangeTracker.Clear();
+            }
+        }
+
+        if (cerrados == 0)
             return;
 
-        var finPorEvento = cerrados.ToDictionary(evento => evento.Id, evento => evento.FechaFinPrevista!.Value);
-        var idsCerrados = finPorEvento.Keys.ToList();
+        logger.LogInformation(
+            "Cierre de eventos terminados: {Cerrados} cerrados y {Participantes} participantes dados de baja en el Tenant propietario {TenantId}.",
+            cerrados, participantesDeBaja, tenantId);
+    }
+
+    /// <summary>
+    /// Cierra un evento y da de baja a sus participantes vigentes, todo en un guardado. Devuelve cuántos participantes dio
+    /// de baja, o null si el evento ya no está pendiente de cierre.
+    /// </summary>
+    private static async Task<int?> CerrarEventoAsync(
+        CaeManagerDbContext dbContext, Guid eventoId, DateOnly hoy, CancellationToken stoppingToken)
+    {
+        var evento = await dbContext.Proyectos.FirstOrDefaultAsync(p => p.Id == eventoId, stoppingToken);
+        if (evento is null || !evento.CerrarEventoTerminado(hoy))
+            return null;
+
+        var fin = evento.FechaFinPrevista!.Value;
         var participantes = await dbContext.ProyectosTecnicos
-            .Where(participante => idsCerrados.Contains(participante.ProyectoId) && participante.FechaBaja == null)
+            .Where(participante => participante.ProyectoId == eventoId && participante.FechaBaja == null)
             .ToListAsync(stoppingToken);
         foreach (var participante in participantes)
         {
-            var fin = finPorEvento[participante.ProyectoId];
             // D-4 (#2005): la baja sigue siendo automática, pero con su motivo, para que Proyectos la distinga de una
             // desasignación hecha a mano; el autor que queda en la auditoría es el Sistema (EstablecerSistema, arriba).
-            participante.DarDeBaja(fin < participante.FechaAlta ? participante.FechaAlta : fin, MotivoBajaProyectoTecnico.FinDelEvento);
+            participante.DarDeBajaPorCierre(fin, MotivoBajaProyectoTecnico.FinDelEvento);
         }
 
         await dbContext.SaveChangesAsync(stoppingToken);
-        logger.LogInformation(
-            "Cierre de eventos terminados: {Cerrados} cerrados y {Participantes} participantes dados de baja en el Tenant propietario {TenantId}.",
-            cerrados.Count, participantes.Count, tenantId);
+        return participantes.Count;
     }
 }

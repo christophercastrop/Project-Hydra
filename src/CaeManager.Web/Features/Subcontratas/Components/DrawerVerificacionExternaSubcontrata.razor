@@ -6,7 +6,7 @@
 
     Diferencia con el del panel: «Verificar» de una fila lo abre con el Centro y el tipo ya elegidos
     (AbrirAsync con argumentos). Sin argumentos se comporta como el del panel: preselecciona el Centro
-    solo cuando hay uno.
+    solo cuando hay uno seleccionable y no hay vínculos pendientes.
 
     Dos modos (Flujos 09 Subcontratas): alta (AbrirAsync) y edición de una verificación ya registrada
     (AbrirEditarAsync): el Centro y el tipo quedan fijos, el pie ofrece «Eliminar verificación» (con su
@@ -54,6 +54,11 @@
         <CampoSelect Etiqueta="@Textos["RotuloCentro"]" Valor="@_centroId" Deshabilitado="true">
             <option value="@_centroId">@_centroEtiqueta</option>
         </CampoSelect>
+        @if (Guid.TryParse(_centroId, out var centroId)
+            && CentrosSupervisados.FirstOrDefault(c => c.CentroId == centroId) is { FaltaVinculoConElCliente: true } centro)
+        {
+            <p class="texto-ayuda-campo">@Textos["SupervisionFaltaVincularCliente", centro.ClienteRazonSocial]</p>
+        }
 
         <CampoSelect Etiqueta="@Textos["RotuloTipoDocumento"]" Valor="@_tipoId" Deshabilitado="true">
             <option value="@_tipoId">@_tipoNombre</option>
@@ -61,13 +66,8 @@
     }
     else
     {
-        <CampoSelect Etiqueta="@Textos["RotuloCentro"]" Valor="@_centroId" ValorChanged="v => _centroId = v">
-            <option value="">@Textos["OpcionSeleccionaCentro"]</option>
-            @foreach (var centro in CentrosSeleccionables)
-            {
-                <option value="@centro.CentroId">@centro.CentroNombre (@centro.ClienteRazonSocial)</option>
-            }
-        </CampoSelect>
+        <SelectorCentroVerificacion CentrosSeleccionables="CentrosSeleccionables" CentrosSupervisados="CentrosSupervisados"
+                                    Valor="@_centroId" ValorChanged="v => _centroId = v" />
 
         <CampoSelect Etiqueta="@Textos["RotuloTipoDocumento"]" Valor="@_tipoId" ValorChanged="v => _tipoId = v">
             <option value="">@Textos["OpcionSeleccionaTipo"]</option>
@@ -92,8 +92,8 @@
                 FechaNoValida="_validoHastaNoValido" FechaNoValidaChanged="v => AlCambiarFechaNoValida(ref _validoHastaNoValido, v)" />
     <CampoTextarea Etiqueta="@Textos["RotuloObservaciones"]" Valor="@_observaciones" ValorChanged="v => _observaciones = v" Filas="3" />
 
-    <div class="campo">
-        <label>@Textos["RotuloEvidenciaVerificacion"] *</label>
+    <div class="campo" role="group" aria-labelledby="verificacion-externa-evidencia">
+        <label id="verificacion-externa-evidencia">@Textos["RotuloEvidenciaVerificacion"] *</label>
         <p class="texto-ayuda-campo">@Textos["AyudaEvidenciaVerificacion"]</p>
         <ZonaSoltarArchivo
             OnChange="ManejarEvidenciaSeleccionadaAsync"
@@ -129,11 +129,12 @@
 
     /// <summary>Centros donde se puede verificar: los que trae <c>SupervisionSubcontrataDto.CentrosSeleccionables</c>.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<CentroSeleccionableDto> CentrosSeleccionables { get; set; } = [];
+    [Parameter] public IReadOnlyList<SupervisionCentroDto> CentrosSupervisados { get; set; } = [];
 
     /// <summary>Subtítulo del formulario: la Subcontrata y su identificación fiscal.</summary>
     [Parameter] public string? Subtitulo { get; set; }
 
-    /// <summary>La verificación se registró: quien lo monta recarga la supervisión.</summary>
+    /// <summary>La ficha recarga la supervisión tras guardar o cuando cambian la verificación o los Centros disponibles.</summary>
     [Parameter] public EventCallback OnRegistrada { get; set; }
 
     /// <summary>
@@ -191,8 +192,7 @@
 
     /// <summary>
     /// Abre el formulario. Con <paramref name="centroId"/> y <paramref name="tipoDocumentoId"/> los deja
-    /// elegidos («Verificar» de una fila); sin ellos, el Centro solo se preselecciona cuando hay uno.
-    /// Un Centro que no esté entre los seleccionables no se preselecciona: el servidor lo rechazaría.
+    /// elegidos si están disponibles. Si falta un vínculo, el alta general permite elegir el Centro.
     /// </summary>
     public async Task AbrirAsync(Guid? centroId = null, Guid? tipoDocumentoId = null)
     {
@@ -210,9 +210,7 @@
                 _tiposVerificables = trabajador.Concat(empresa).OrderBy(t => t.Orden).ToList();
             }
 
-            _centroId = centroId is { } elegido && CentrosSeleccionables.Any(c => c.CentroId == elegido)
-                ? elegido.ToString()
-                : CentrosSeleccionables.Count == 1 ? CentrosSeleccionables[0].CentroId.ToString() : string.Empty;
+            _centroId = SelectorCentroVerificacion.CentroInicial(CentrosSeleccionables, CentrosSupervisados, centroId);
             _tipoId = tipoDocumentoId is { } tipo && _tiposVerificables.Any(t => t.Id == tipo) ? tipo.ToString() : string.Empty;
             _resultado = nameof(ResultadoVerificacionExterna.Valido);
             _fecha = CaeManager.Domain.Common.DiaDeNegocio.Hoy().ToString("yyyy-MM-dd");
@@ -374,7 +372,13 @@
                     return;
                 }
 
+                if (subcontrataId != SubcontrataId || _ciclo.IsCancellationRequested) return;
                 _mensajeError = resultado.Error.Mensaje;
+                if (anterior is null && resultado.Error.Codigo == "VerificacionExterna.CentroNoEncontrado")
+                {
+                    if (_centroId == centroId.ToString()) _centroId = string.Empty;
+                    await OnRegistrada.InvokeAsync();
+                }
                 return;
             }
 

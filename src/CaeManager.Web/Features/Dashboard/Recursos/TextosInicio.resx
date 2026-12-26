@@ -82,7 +82,7 @@
     <value>Documentos vencidos</value>
   </data>
   <data name="CarteraCifraUrgentes" xml:space="preserve">
-    <value>Documentos urgentes</value>
+    <value>Documentos por vencer (urgente)</value>
   </data>
   <data name="CarteraColumnaEmpresa" xml:space="preserve">
     <value>Empresa gestionada</value>
@@ -91,7 +91,7 @@
     <value>Vencidos</value>
   </data>
   <data name="CarteraColumnaUrgentes" xml:space="preserve">
-    <value>Urgentes</value>
+    <value>Por vencer (urgente)</value>
   </data>
   <data name="CarteraColumnaCumplimiento" xml:space="preserve">
     <value>Cumplimiento documental</value>
@@ -128,5 +128,14 @@
   </data>
   <data name="KpiVigentesNoAlDia" xml:space="preserve">
     <value>{0} de {1} no al día (vencidos o sin confirmar)</value>
+  </data>
+  <data name="PendientesSinComprobar" xml:space="preserve">
+    <value>No se han podido comprobar todos tus pendientes.</value>
+  </data>
+  <data name="ErrorCargaTitulo" xml:space="preserve">
+    <value>No pudimos cargar el panel</value>
+  </data>
+  <data name="ErrorCargaDescripcion" xml:space="preserve">
+    <value>Vuelve a intentarlo en unos segundos.</value>
   </data>
 </root>

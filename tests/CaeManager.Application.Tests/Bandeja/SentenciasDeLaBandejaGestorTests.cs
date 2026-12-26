@@ -7,12 +7,14 @@ using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.Queries.ObtenerAcreditacionesPorProveedor;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Integraciones;
+using CaeManager.Application.Proyectos;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Comunicaciones;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Gestiones;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Tests.Plantillas;
+using CaeManager.Application.Tests.Proyectos;
 using CaeManager.Application.Tests.Reportes;
 using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Application.TiposDocumento;
@@ -26,6 +28,7 @@ using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Integraciones;
+using CaeManager.Domain.Proyectos;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Visitas;
 using FluentAssertions;
@@ -171,7 +174,8 @@ public class SentenciasDeLaBandejaGestorTests
             b.Esperado(_conClienteOculto, b.Bea, cliente: null),
             b.Esperado(_enCartera, b.Ana, _clienteVisible),
         }, o => o.WithStrictOrdering());
-        // Nombre y Cliente de los Centros en una sola ida, nombres de los Tipos y nombres de las Empresas.
+        // Nombre y Cliente de los Centros en una sola ida, nombres de los Tipos y nombres de las Empresas. Sin voluntarios entre
+        // los bloqueados no se pregunta por los inactivos.
         _idas.Idas.Should().Be(3);
     }
 
@@ -186,6 +190,33 @@ public class SentenciasDeLaBandejaGestorTests
         _idas.Idas.Should().Be(0);
     }
 
+    /// <summary>El voluntario sin actividad en curso está inactivo: no tiene bloqueos que resolver.</summary>
+    [Fact]
+    public async Task Bloqueos_del_Gestor_CAE_sin_los_voluntarios_inactivos()
+    {
+        var b = new EscenarioBloqueos(this);
+        var voluntario = Trabajador.DeEmpresa(_empresaPropietaria.Id, "Vera", "Vidal", "00000000T");
+        voluntario.CambiarTipoContratacion(TipoContratacion.Voluntario);
+        b.Trabajadores.ListaTrabajadores.Add(voluntario);
+        var vera = b.Ana with { TrabajadorId = voluntario.Id, TrabajadorNombre = "Vera Vidal", EsVoluntario = true };
+        // Control: un voluntario con un Evento sin terminar está activo y sí tiene su bloqueo.
+        var activo = Trabajador.DeEmpresa(_empresaPropietaria.Id, "Vito", "Vega", "00000001R");
+        activo.CambiarTipoContratacion(TipoContratacion.Voluntario);
+        b.Trabajadores.ListaTrabajadores.Add(activo);
+        var hoy = DiaDeNegocio.Hoy();
+        var evento = Proyecto.Crear(Guid.NewGuid(), _enCartera.Id, "Evento Demo", hoy.AddDays(-1), hoy.AddDays(30), null, TipoProyecto.Evento);
+        b.Proyectos.ListaProyectos.Add(evento);
+        b.Proyectos.ListaProyectosTecnicos.Add(new ProyectoTecnico(evento.Id, activo.Id, hoy.AddDays(-1)));
+        var vito = b.Ana with { TrabajadorId = activo.Id, TrabajadorNombre = "Vito Vega", EsVoluntario = true };
+        var evaluacion = new EvaluacionDeAccesoPorCentro([b.Ana, vera, vito],
+            [b.Requisito(b.Ana, SituacionDeRequisitoBloqueante.Ausente), b.Requisito(vera, SituacionDeRequisitoBloqueante.Ausente),
+             b.Requisito(vito, SituacionDeRequisitoBloqueante.Ausente)]);
+
+        var resultado = await b.Handler(evaluacion).Handle(new(), CancellationToken.None);
+
+        resultado.Select(d => d.TrabajadorId).Should().BeEquivalentTo([b.Ana.TrabajadorId, activo.Id]);
+    }
+
     private sealed class EscenarioBloqueos
     {
         private readonly SentenciasDeLaBandejaGestorTests _t;
@@ -196,17 +227,20 @@ public class SentenciasDeLaBandejaGestorTests
             _t = t;
             _tipos = new TiposContados(t._idas);
             _tipos.ListaTiposDocumento.Add(Tipo);
-            Ana = new AsignacionEvaluada(t._enCartera.Id, Guid.NewGuid(), "Ana Alba", t._empresaPropietaria.Id, t._empresaPropietaria.Id);
-            Bea = new AsignacionEvaluada(t._conClienteOculto.Id, Guid.NewGuid(), "Bea Bueno", t._empresaPropietaria.Id, t._empresaPropietaria.Id);
-            Carla = new AsignacionEvaluada(t._deOtroTenant.Id, Guid.NewGuid(), "Carla Cano", t._empresaPropietaria.Id, t._empresaPropietaria.Id);
+            Trabajadores = new TrabajadoresContados(t._idas);
+            Ana = new AsignacionEvaluada(t._enCartera.Id, Guid.NewGuid(), "Ana Alba", t._empresaPropietaria.Id, t._empresaPropietaria.Id, EsVoluntario: false);
+            Bea = new AsignacionEvaluada(t._conClienteOculto.Id, Guid.NewGuid(), "Bea Bueno", t._empresaPropietaria.Id, t._empresaPropietaria.Id, EsVoluntario: false);
+            Carla = new AsignacionEvaluada(t._deOtroTenant.Id, Guid.NewGuid(), "Carla Cano", t._empresaPropietaria.Id, t._empresaPropietaria.Id, EsVoluntario: false);
         }
 
         public TipoDocumento Tipo { get; } = new("Formación", null, false, 0, AmbitoAplicacion.Trabajador, RequisitoDocumental.Si);
         public AsignacionEvaluada Ana { get; }
         public AsignacionEvaluada Bea { get; }
         public AsignacionEvaluada Carla { get; }
+        public TrabajadoresContados Trabajadores { get; }
+        public ProyectosQueryContextFalso Proyectos { get; } = new();
 
-        private RequisitoEvaluado Requisito(AsignacionEvaluada a, SituacionDeRequisitoBloqueante situacion) =>
+        public RequisitoEvaluado Requisito(AsignacionEvaluada a, SituacionDeRequisitoBloqueante situacion) =>
             new(a.CentroId, a.TrabajadorId, Tipo.Id, AmbitoAplicacion.Trabajador, null, new ResultadoDeRequisito(situacion, null, null), 0);
 
         public EvaluacionDeAccesoPorCentro EvaluacionDeLaCartera() => new(
@@ -215,7 +249,7 @@ public class SentenciasDeLaBandejaGestorTests
              Requisito(Ana, SituacionDeRequisitoBloqueante.Cumplido), Requisito(Carla, SituacionDeRequisitoBloqueante.Ausente)]);
 
         public ObtenerDocumentacionBloqueantePendienteQueryHandler Handler(EvaluacionDeAccesoPorCentro evaluacion) =>
-            new(_t._centros, _tipos, _t._empresas, new EvaluacionFija(evaluacion));
+            new(_t._centros, _tipos, _t._empresas, new VoluntariosInactivos(Trabajadores, Proyectos), new EvaluacionFija(evaluacion));
 
         public DocumentacionBloqueantePendienteDto Esperado(Centro centro, AsignacionEvaluada a, Empresa? cliente) => new(
             centro.Id, centro.Nombre, a.TrabajadorId, a.TrabajadorNombre, Tipo.Id, Tipo.Nombre,
@@ -289,7 +323,8 @@ public class SentenciasDeLaBandejaGestorTests
         p.Sembrar(_deOtroTenant, Documento.DeEmpresa(_empresaPropietaria.Id, p.TipoEmpresa.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca));
 
         var resultado = await p.Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
-            centroIdsParaGestion: [_enCartera.Id, _conClienteOculto.Id, _deOtroTenant.Id])).Handle(new(), CancellationToken.None);
+            centroIdsParaGestion: [_enCartera.Id, _conClienteOculto.Id, _deOtroTenant.Id],
+            empresaIdsParaGestion: [_empresaPropietaria.Id])).Handle(new(), CancellationToken.None);
 
         Filas(resultado).Should().BeEquivalentTo(new[]
         {
@@ -307,7 +342,7 @@ public class SentenciasDeLaBandejaGestorTests
         var p = new EscenarioPlataformas(this);
 
         var resultado = await p.Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
-            centroIdsParaGestion: [_conClienteOculto.Id])).Handle(new(), CancellationToken.None);
+            centroIdsParaGestion: [_conClienteOculto.Id], empresaIdsParaGestion: [_empresaPropietaria.Id])).Handle(new(), CancellationToken.None);
 
         Filas(resultado).Should().BeEquivalentTo(new[]
         {

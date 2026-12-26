@@ -3,7 +3,10 @@ using System.Globalization;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Features.Inbound.Validacion.Components;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.JSInterop;
 
 namespace CaeManager.Web.Features.Inbound.Validacion.Pages;
 
@@ -58,6 +61,8 @@ public partial class ValidacionDocumento : IDisposable
     private string? _huellaConclusion;
     // La del archivo descargado que conoce la pantalla. Sin ella no se puede elegir la conclusión.
     private string? _huellaDescargada;
+    // En los documentos sin conclusión, la del último archivo que se entregó a la pantalla: con ella va cada decisión.
+    private string? _huellaVista;
     private int _eleccionesRechazadas;
     private IDisposable? _avisoDescarga;
     private ColaValidacion? _cola;
@@ -68,6 +73,10 @@ public partial class ValidacionDocumento : IDisposable
     private bool _error;
     private bool _terminado;
     private bool _resuelto;
+    /// <summary>Parte de la clave del visor: sube cuando lo que enseña puede no ser ya el original, por un conflicto, porque el servidor rechaza la huella del certificado examinado o porque a la pantalla se le ha entregado otro archivo.</summary>
+    private int _conflictos;
+    /// <summary>La huella del archivo que enseña el visor, o nulo si todavía no se le ha entregado ninguno.</summary>
+    private string? _huellaVisor;
     private bool _plazoDeshacerVencido;
     private AplicacionVeredicto? _aplicacion;
 
@@ -80,9 +89,17 @@ public partial class ValidacionDocumento : IDisposable
     private bool _enviando;
 
     private ModoVeredicto _modo;
-    private string _motivo = MotivosRechazo[0].Valor;
+    // Nace vacío: el motivo lo elige la persona (o lo trae una sugerencia válida del documento).
+    private string _motivo = string.Empty;
     private string _falta = string.Empty;
     private string _explicacion = string.Empty;
+    // El texto que puso la pantalla. Mientras la explicación sea esa, no hay nada de la persona que perder.
+    private string _textoPropuesto = string.Empty;
+    // Mientras se relee tras un conflicto el formulario no está, pero lo escrito se va a recuperar.
+    private bool _borradorEnRecarga;
+    // Lo que se iba a hacer cuando se preguntó «¿Descartar cambios?».
+    private ModoVeredicto? _trasDescartar;
+    private AtajosValidacion? _atajos;
 
     private bool _confirmandoValidar;
     private bool _ayudaAtajos;
@@ -94,18 +111,31 @@ public partial class ValidacionDocumento : IDisposable
 
     private int _pagina;
     private VersionAnterior? _anterior;
-    private bool _historialAbierto;
     private bool _criterioExpandido;
     private static readonly int[] SinOpcionesTamano = [];
     private bool _selectorAbierto;
     private string _busquedaPendientes = string.Empty;
     private string _filtroEntidad = string.Empty;
+    private ElementReference _campoBusquedaPendientes;
+    private bool _enfocarBuscador;
+    private ElementReference _botonPendientes;
+    private bool _devolverFocoAlBoton;
 
     private int _indice => Math.Max(0, _ids.ToList().IndexOf(Id));
 
     private Guid? AnteriorId => Vecino(-1);
 
     private Guid? SiguienteId => Vecino(1);
+
+    // Adónde se va con J, K, «Anterior» o «Siguiente», y si el documento cargado se abrió así: puede ser de paso.
+    private Guid? _pasandoA;
+    private bool _alPasar;
+
+    // Tras un conflicto se relee el documento y el campo en el que se escribía desaparece: hasta que vuelve con su texto y con
+    // el foco, lo que se teclea no son atajos ni se pasa a otro documento. Se cuentan: otro conflicto puede llegar antes de que
+    // acabe de recuperarse el anterior.
+    private int _recuperaciones;
+    private bool _recuperandoBorrador => _recuperaciones > 0;
 
     private CancellationTokenSource? _lectura;
     private bool _errorSelector;
@@ -118,11 +148,13 @@ public partial class ValidacionDocumento : IDisposable
 
     // D-12: quien subió la versión no la valida. El servidor lo vuelve a decidir
     // al registrar la evidencia o el veredicto previo.
-    private bool PuedeIniciarValidacion => PuedeActuar && _doc is { Propio: false } && !FechaMala;
+    private bool PuedeIniciarValidacion => PuedeActuar && _doc is { Propio: false } && !FechaMala && !FaltaArchivo;
     private bool PuedeValidar => PuedeIniciarValidacion && !FaltaConclusion;
     // El veredicto conserva ambas fechas y exige que el vencimiento no preceda a la emisión, incluso al rechazar.
     private bool FechasInvertidas => _doc is { Emision: { } emision, Vencimiento: { } vencimiento } && vencimiento < emision;
-    private bool PuedeRechazarOMarcarIncompleto => PuedeActuar && _doc is { SoloConclusionAptitud: false } && !FechasInvertidas;
+    private bool PuedeRechazarOMarcarIncompleto => PuedeActuar && _doc is { SoloConclusionAptitud: false } && !FechasInvertidas && !FaltaArchivo;
+    // No se decide sin haber recibido el archivo entero, por el visor o descargándolo. El certificado tiene su propia regla.
+    private bool FaltaArchivo => _doc is { SoloConclusionAptitud: false } && _huellaVista is null;
     private bool FaltaConclusion => _doc is { SoloConclusionAptitud: true } && _conclusion is null;
 
     private IReadOnlyList<PaginaDocumento> PaginasVisibles => _anterior?.Paginas ?? _doc?.Paginas ?? [];
@@ -211,7 +243,9 @@ public partial class ValidacionDocumento : IDisposable
             if (_modo == ModoVeredicto.Incompleto) return TextosValidacion["AyudaIncompleto"];
             if (_doc is { Propio: true }) return TextosValidacion["SubidoPorTi"];
             if (FechaMala) return TextosValidacion["AyudaFecha"];
-            if (_doc is { SoloConclusionAptitud: true }) return TextosValidacion["AyudaValidarCertificado"];
+            if (FaltaArchivo) return TextosValidacion["AyudaEsperaArchivo"];
+            if (_doc is { SoloConclusionAptitud: true })
+                return TextosValidacion[FaltaConclusion && _huellaDescargada is not null ? "AyudaElegirConclusion" : "AyudaValidarCertificado"];
             return Lectura switch
             {
                 ResultadoLectura.Correcto => TextosValidacion["AyudaCorrecto"],
@@ -220,6 +254,18 @@ public partial class ValidacionDocumento : IDisposable
             };
         }
     }
+
+    /// <summary>Por qué no se puede pulsar «Validar documento». <c>null</c> si se puede, o si solo se está esperando una respuesta.</summary>
+    private string? MotivoSinValidar => PuedeActuar && !PuedeValidar && _modo == ModoVeredicto.Ninguno ? TextoAyuda : null;
+
+    /// <summary>Por qué no se puede rechazar ni marcar incompleto, si no depende de lo que haga el Gestor CAE en la pantalla.</summary>
+    private string? MotivoSoloValidar =>
+        !PuedeActuar || PuedeRechazarOMarcarIncompleto ? null
+        : _doc is { SoloConclusionAptitud: true } ? TextosValidacion["SoloSePuedeValidar"].Value
+        : FechasInvertidas ? TextosValidacion["FechasInvertidas"].Value
+        // Si a «Validar documento» le falta lo mismo, ya está dicho.
+        : MotivoSinValidar == TextosValidacion["AyudaEsperaArchivo"].Value ? null
+        : TextosValidacion["AyudaEsperaArchivo"].Value;
 
     private string? SiguienteTexto
     {
@@ -252,7 +298,24 @@ public partial class ValidacionDocumento : IDisposable
     private Guid? PrimerPendiente(Guid? excluir = null) =>
         _ids.Where(x => x != excluir && !_resueltos.Contains(x)).Select(x => (Guid?)x).FirstOrDefault();
 
-    private void AlternarSelector() => _selectorAbierto = !_selectorAbierto;
+    // El panel se declara diálogo: al abrirlo, el foco pasa a su buscador; al cerrarlo con Esc, vuelve al botón.
+    private void AlternarSelector() => _enfocarBuscador = _selectorAbierto = !_selectorAbierto;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        ElementReference? destino = _enfocarBuscador && _selectorAbierto ? _campoBusquedaPendientes
+            : _devolverFocoAlBoton ? _botonPendientes : null;
+        if (destino is not { } elemento) return;
+        _enfocarBuscador = _devolverFocoAlBoton = false;
+        // Mover el foco es una comodidad: si el navegador ya no está, no debe tumbar la pantalla.
+        try { await elemento.FocusAsync(); }
+        catch (Exception ex) when (ex is JSDisconnectedException or JSException) { }
+    }
+
+    private bool TextoRetocado => _modo != ModoVeredicto.Ninguno
+        && !string.IsNullOrWhiteSpace(_explicacion) && _explicacion != _textoPropuesto;
+
+    private bool HayBorradorQuePerder => _borradorEnRecarga || (_doc is not null && TextoRetocado);
 
     private void ActualizarRecorrido(bool conservarAbierto = false)
     {
@@ -364,6 +427,8 @@ public partial class ValidacionDocumento : IDisposable
     {
         _lectura?.Cancel();
         using var lectura = _lectura = new CancellationTokenSource();
+        _alPasar = _pasandoA == Id;
+        _pasandoA = null;
         _errorSelector = false;
         _cargando = true;
         _error = false;
@@ -416,8 +481,6 @@ public partial class ValidacionDocumento : IDisposable
             var respuesta = await Servicio.ObtenerDocumentoAsync(Id, lectura.Token);
             if (lectura.IsCancellationRequested) return;
             _doc = respuesta.Valor;
-            if (_doc is not null)
-                _motivo = Contiene(MotivosRechazo, _doc.MotivoRechazoSugerido) ?? MotivosRechazo[0].Valor;
             await ActualizarDescargaAsync();
         }
         catch (Exception)
@@ -446,9 +509,14 @@ public partial class ValidacionDocumento : IDisposable
     {
         BorrarConclusion();
         _huellaDescargada = null;
+        _huellaVisor = null;
+        _huellaVista = null;
         _modo = ModoVeredicto.Ninguno;
+        _motivo = string.Empty;
         _falta = string.Empty;
         _explicacion = string.Empty;
+        _textoPropuesto = string.Empty;
+        _trasDescartar = null;
         _destinos.Clear();
         _pagina = 0;
         _anterior = null;
@@ -465,15 +533,16 @@ public partial class ValidacionDocumento : IDisposable
         return destino >= 0 && destino < lista.Count ? lista[destino] : null;
     }
 
-    private void IrAnterior()
+    private void IrAnterior() => PasarA(AnteriorId);
+
+    private void IrSiguiente() => PasarA(SiguienteId);
+
+    private void PasarA(Guid? destino)
     {
         // Con un veredicto en vuelo no se navega: el resultado volvería a un documento que ya no se ve.
-        if (!_enviando && AnteriorId is { } id) Navegacion.NavigateTo($"/inbound/validacion/{id}");
-    }
-
-    private void IrSiguiente()
-    {
-        if (!_enviando && SiguienteId is { } id) Navegacion.NavigateTo($"/inbound/validacion/{id}");
+        if (_enviando || _recuperandoBorrador || destino is not { } id) return;
+        _pasandoA = id;
+        Navegacion.NavigateTo($"/inbound/validacion/{id}");
     }
 
     private void AbrirPendiente(Guid id)
@@ -500,8 +569,33 @@ public partial class ValidacionDocumento : IDisposable
         _pagina = 0;
     }
 
+    // Con el foco dentro del visor los atajos no llegan a la pantalla: el botón que lo sigue lo trae aquí.
+    private ElementReference _decision;
+
+    private async Task EnfocarDecisionAsync()
+    {
+        try
+        {
+            await _decision.FocusAsync();
+        }
+        catch (Exception error) when (error is JSException or JSDisconnectedException or TaskCanceledException)
+        {
+            // El botón ya no está o el navegador se ha ido: mover el foco es una comodidad.
+        }
+    }
+
     private static string EstiloCaja(CajaDato caja) =>
         string.Create(CultureInfo.InvariantCulture, $"left:{caja.X * 100:0.##}%;top:{caja.Y * 100:0.##}%;width:{caja.Ancho * 100:0.##}%;height:{caja.Alto * 100:0.##}%");
+
+    // La caja trae la clave del campo; el nombre que se lee es el del dato o el chequeo con esa clave.
+    private string NombreCampo(CajaDato caja) =>
+        _doc?.DatosAVerificar.FirstOrDefault(d => string.Equals(d.Campo, caja.Campo, StringComparison.OrdinalIgnoreCase))?.Etiqueta
+        ?? _doc?.Chequeos.FirstOrDefault(c => string.Equals(c.Campo, caja.Campo, StringComparison.OrdinalIgnoreCase))?.Etiqueta
+        ?? caja.Campo;
+
+    // La página recorta lo que sobresale: junto al borde superior o derecho el nombre se coloca hacia dentro.
+    private static string ClaseNombreCaja(CajaDato caja) =>
+        "vd-caja-nombre" + (caja.Y < 0.05 ? " vd-caja-nombre-debajo" : "") + (caja.X > 0.6 ? " vd-caja-nombre-derecha" : "");
 
     private string TextoVeredicto(VeredictoRegistrado veredicto) => veredicto.Veredicto switch
     {
@@ -516,12 +610,49 @@ public partial class ValidacionDocumento : IDisposable
         _huellaConclusion = null;
     }
 
-    /// <summary>Sigue al archivo descargado: si es otro, o deja de haberlo, la conclusión elegida no vale.</summary>
+    private void RenovarVisor()
+    {
+        _conflictos++;
+        _huellaVisor = null;
+    }
+
+    private Task AnotarLoQueEnsenaElVisorAsync(Guid documentoId, int visor, string huella)
+    {
+        // De otro documento o de un visor que ya se ha renovado: no dice nada del que se ve.
+        if (_desechada || _doc?.Id != documentoId || visor != _conflictos) return Task.CompletedTask;
+        _huellaVisor = huella;
+        // Mientras se le entregaba ha podido empezar otra descarga con otro archivo.
+        return ActualizarDescargaAsync();
+    }
+
+    /// <summary>
+    /// Sigue al archivo entregado. En un certificado, si es otro o deja de haberlo, la conclusión elegida no vale. En los demás, si
+    /// es otro, se avisa, se cierra la confirmación de Validar y se conserva lo escrito para Rechazar o Marcar incompleto.
+    /// </summary>
     private async Task ActualizarDescargaAsync()
     {
-        if (_desechada || _doc is not { SoloConclusionAptitud: true } doc) return;
-        var huella = await Servicio.ObtenerHuellaDescargadaAsync(doc.Id);
-        if (_desechada || _doc?.Id != doc.Id || huella == _huellaDescargada) return;
+        if (_desechada || _doc is not { } doc) return;
+        // En los demás documentos no se mira la descargada: conserva la anterior mientras llega otra, y el visor que la pide se renovaría sin parar.
+        var huella = doc.SoloConclusionAptitud ? await Servicio.ObtenerHuellaDescargadaAsync(doc.Id) : null;
+        var pedida = await Servicio.ObtenerHuellaPedidaAsync(doc.Id);
+        if (_desechada || _doc?.Id != doc.Id) return;
+        // El visor enseña un archivo que no es el último entregado: se renueva para no decidir mirándolo. Un certificado vuelve a «Ver
+        // certificado»; los demás se piden otra vez.
+        // Se compara con lo que enseña él, y no con la descarga anterior: si el archivo nuevo lo ha pedido el propio visor, se queda.
+        // Sin huella no se sabe que sea otro: pasa tras el veredicto o si el documento sale de la cola, y ahí se puede seguir viendo.
+        if (_huellaVisor is { } vista && ((pedida is not null && pedida != vista) || (huella is not null && huella != vista)))
+        {
+            RenovarVisor();
+            StateHasChanged();
+        }
+
+        if (!doc.SoloConclusionAptitud)
+        {
+            await ActualizarArchivoVistoAsync(doc.Id);
+            return;
+        }
+
+        if (huella == _huellaDescargada) return;
         _huellaDescargada = huella;
         if (_conclusion is not null)
         {
@@ -534,6 +665,25 @@ public partial class ValidacionDocumento : IDisposable
             }
         }
 
+        StateHasChanged();
+    }
+
+    private async Task ActualizarArchivoVistoAsync(Guid documentoId)
+    {
+        var entregada = await Servicio.ObtenerHuellaEntregadaAsync(documentoId);
+        if (_desechada || _doc?.Id != documentoId || entregada is not { } huella || huella == _huellaVista) return;
+        var esOtro = _huellaVista is not null;
+        _huellaVista = huella;
+        // El primero solo habilita los botones. Con un envío en vuelo decide su respuesta, que ya lleva la huella anterior.
+        if (!esOtro || _enviando)
+        {
+            StateHasChanged();
+            return;
+        }
+
+        // La explicación escrita se conserva: la persona la revisa con el archivo nuevo.
+        if (_confirmandoValidar || _modo != ModoVeredicto.Ninguno) Toast.Mostrar(TextosValidacion["ArchivoNuevo"]);
+        _confirmandoValidar = false;
         StateHasChanged();
     }
 
@@ -582,13 +732,13 @@ public partial class ValidacionDocumento : IDisposable
         await EnviarValidarAsync(confirmado: false);
     }
 
-    private Task ConfirmarValidarAsync() => PuedeValidar ? EnviarValidarAsync(confirmado: true) : Task.CompletedTask;
+    private Task ConfirmarValidarAsync() => PuedeValidar && _confirmandoValidar ? EnviarValidarAsync(confirmado: true) : Task.CompletedTask;
 
     private async Task EnviarValidarAsync(bool confirmado)
     {
         if (_doc is null || _enviando) return;
         await Registrar(
-            () => Servicio.ValidarAsync(new SolicitudValidar(_doc.Id, _doc.Emision, _doc.Vencimiento, confirmado, [.. _destinos], _conclusion, _huellaConclusion)),
+            () => Servicio.ValidarAsync(new SolicitudValidar(_doc.Id, _doc.Emision, _doc.Vencimiento, confirmado, [.. _destinos], _conclusion, _huellaConclusion, _huellaVista)),
             // La conclusión médica queda firme; el veredicto ordinario aún se puede deshacer y se aplica después.
             confirmado ? registrado => TextosValidacion[registrado.Deshacible ? "ValidadoConfirmado" : "ConclusionRegistrada"].Value : null);
     }
@@ -599,8 +749,13 @@ public partial class ValidacionDocumento : IDisposable
         if (!PuedeRechazarOMarcarIncompleto) return;
         if (_modo != ModoVeredicto.Rechazando)
         {
-            _modo = ModoVeredicto.Rechazando;
-            _explicacion = _doc?.ExplicacionSugerida ?? string.Empty;
+            CambiarModo(ModoVeredicto.Rechazando);
+            return;
+        }
+
+        if (Contiene(MotivosRechazo, _motivo) is null)
+        {
+            Toast.Mostrar(TextosValidacion["EligeMotivo"]);
             return;
         }
 
@@ -611,7 +766,7 @@ public partial class ValidacionDocumento : IDisposable
         }
 
         await Registrar(
-            () => Servicio.RechazarAsync(new SolicitudRechazar(_doc!.Id, _motivo, _explicacion.Trim(), _doc.Emision, _doc.Vencimiento)),
+            () => Servicio.RechazarAsync(new SolicitudRechazar(_doc!.Id, _motivo, _explicacion.Trim(), _doc.Emision, _doc.Vencimiento, _huellaVista)),
             null);
     }
 
@@ -620,9 +775,7 @@ public partial class ValidacionDocumento : IDisposable
         if (!PuedeRechazarOMarcarIncompleto) return;
         if (_modo != ModoVeredicto.Incompleto)
         {
-            _modo = ModoVeredicto.Incompleto;
-            _falta = string.Empty;
-            _explicacion = _doc?.ExplicacionSugerida ?? string.Empty;
+            CambiarModo(ModoVeredicto.Incompleto);
             return;
         }
 
@@ -638,15 +791,84 @@ public partial class ValidacionDocumento : IDisposable
             return;
         }
 
-        var solicitud = new SolicitudMarcarIncompleto(_doc!.Id, _falta, _explicacion.Trim(), _doc.Emision, _doc.Vencimiento);
+        var solicitud = new SolicitudMarcarIncompleto(_doc!.Id, _falta, _explicacion.Trim(), _doc.Emision, _doc.Vencimiento, _huellaVista);
         await Registrar(() => Servicio.MarcarIncompletoAsync(solicitud),
             etiqueta == "Otro" ? null : _ => $"{TextosValidacion["MarcadoIncompleto"]}. {TextosValidacion[etiqueta]}");
     }
 
-    private void CancelarModo()
+    private void CancelarModo() => CambiarModo(ModoVeredicto.Ninguno);
+
+    // Toda pérdida de lo escrito pregunta: cerrar el formulario o cambiar a otro con texto de la persona.
+    private void CambiarModo(ModoVeredicto modo)
     {
-        _modo = ModoVeredicto.Ninguno;
-        _explicacion = string.Empty;
+        if (TextoRetocado)
+        {
+            _trasDescartar = modo;
+            return;
+        }
+
+        AplicarModo(modo);
+    }
+
+    private void DescartarTexto()
+    {
+        if (_trasDescartar is not { } modo) return;
+        _trasDescartar = null;
+        AplicarModo(modo);
+    }
+
+    private void SeguirEditando() => _trasDescartar = null;
+
+    // Al salir de la ficha ya ha preguntado el aviso común: no se vuelve a preguntar.
+    private void DescartarAlSalir()
+    {
+        _trasDescartar = null;
+        _borradorEnRecarga = false;
+        AplicarModo(ModoVeredicto.Ninguno);
+    }
+
+    private void AplicarModo(ModoVeredicto modo)
+    {
+        _modo = modo;
+        _falta = string.Empty;
+        _motivo = modo == ModoVeredicto.Rechazando
+            ? Contiene(MotivosRechazo, _doc?.MotivoRechazoSugerido ?? string.Empty) ?? string.Empty
+            : string.Empty;
+        _textoPropuesto = modo == ModoVeredicto.Ninguno ? string.Empty
+            : _doc?.ExplicacionSugerida is { Length: > 0 } sugerida ? sugerida : TextoPropuesto(_motivo);
+        _explicacion = _textoPropuesto;
+    }
+
+    // Sin el nombre del titular: la explicación es texto libre que se guarda.
+    private string TextoPropuesto(string motivo) => motivo switch
+    {
+        "Documento ilegible" => TextosValidacion["TextoIlegible"],
+        "Documento equivocado" => TextosValidacion["TextoEquivocado", _doc?.Requerimiento ?? string.Empty],
+        "Datos erróneos" => TextosValidacion["TextoDatos"],
+        "Fuera de vigencia" => TextosValidacion["TextoFueraVigencia"],
+        "Firma o sello ausente" => TextosValidacion["TextoFirma"],
+        "Formato no admitido" => TextosValidacion["TextoFormato"],
+        _ => string.Empty
+    };
+
+    private async Task ElegirMotivoAsync(string motivo)
+    {
+        if (_modo != ModoVeredicto.Rechazando || !PuedeRechazarOMarcarIncompleto) return;
+        var propuesto = TextoPropuesto(motivo);
+        if (!TextoRetocado) _explicacion = propuesto;
+        _textoPropuesto = propuesto;
+        _motivo = motivo;
+        await EnfocarExplicacionAsync();
+    }
+
+    private async Task EnfocarExplicacionAsync()
+    {
+        // El texto tiene que estar pintado antes de llevar el foco a su final, y al pulsar un botón no se pinta hasta que su
+        // manejador cede el paso.
+        StateHasChanged();
+        await Task.Yield();
+        if (_atajos is not null)
+            await _atajos.EnfocarAlFinalAsync(_modo == ModoVeredicto.Rechazando ? "vd-explicacion-rechazo" : "vd-explicacion-incompleto");
     }
 
     private async Task Registrar(Func<Task<RespuestaValidacion<VeredictoRegistrado>>> enviar, Func<VeredictoRegistrado, string>? textoEspecial)
@@ -672,7 +894,12 @@ public partial class ValidacionDocumento : IDisposable
             if (respuesta.Valor is not { } registrado)
             {
                 recargar = respuesta.EsConflicto;
-                if (respuesta.RepetirConclusion && !_desechada && documentoId == Id) BorrarConclusion();
+                if (respuesta.RepetirConclusion && !_desechada && documentoId == Id)
+                {
+                    // El certificado examinado no es el original de ahora: el visor deja de enseñarlo y vuelve a ofrecer «Ver certificado».
+                    BorrarConclusion();
+                    RenovarVisor();
+                }
                 Toast.Mostrar(respuesta.Mensaje ?? TextosValidacion["ErrorVeredicto"]);
                 return;
             }
@@ -696,7 +923,8 @@ public partial class ValidacionDocumento : IDisposable
             // Si ya está en otro documento, el aviso de Deshacer queda con el veredicto y no se toca el estado del que ve.
             if (_desechada || documentoId != Id) return;
 
-            _modo = ModoVeredicto.Ninguno;
+            // Decidido, ya no hay texto que perder ni pregunta que contestar.
+            DescartarAlSalir();
             BorrarConclusion();
             _resuelto = true;
             _selectorAbierto = false;
@@ -720,13 +948,28 @@ public partial class ValidacionDocumento : IDisposable
             if (!_desechada && documentoId == Id) _confirmandoValidar = false;
             if (recargar && !_desechada && documentoId == Id)
             {
-                var borrador = (Modo: _modo, _motivo, _falta, _explicacion);
-                await CargarAsync(() =>
+                RenovarVisor();
+                var borrador = (Modo: _modo, _motivo, _falta, _explicacion, _textoPropuesto);
+                var recuperado = false;
+                var conBorrador = borrador.Modo is ModoVeredicto.Rechazando or ModoVeredicto.Incompleto;
+                if (conBorrador) _recuperaciones++;
+                _borradorEnRecarga = TextoRetocado;
+                try
                 {
-                    if (_doc?.Id == documentoId && PuedeRechazarOMarcarIncompleto
-                        && borrador.Modo is ModoVeredicto.Rechazando or ModoVeredicto.Incompleto)
-                        (_modo, _motivo, _falta, _explicacion) = borrador;
-                });
+                    await CargarAsync(() =>
+                    {
+                        if (_doc?.Id != documentoId || !PuedeRechazarOMarcarIncompleto || !conBorrador) return;
+                        (_modo, _motivo, _falta, _explicacion, _textoPropuesto) = borrador;
+                        recuperado = true;
+                    });
+                    if (recuperado && !_desechada && documentoId == Id) await EnfocarExplicacionAsync();
+                }
+                finally
+                {
+                    if (conBorrador) _recuperaciones--;
+                    // Con otro conflicto en vuelo, el borrador sigue sin volver.
+                    if (_recuperaciones == 0) _borradorEnRecarga = false;
+                }
             }
             await PonerColaAlDiaAsync();
         }
@@ -827,17 +1070,43 @@ public partial class ValidacionDocumento : IDisposable
 
     private async Task ManejarAtajoAsync(string tecla)
     {
+        if (_recuperandoBorrador) return;
+
         if (_ayudaAtajos)
         {
-            if (tecla is "Escape" or "?") _ayudaAtajos = false;
+            if (tecla is "Escape" or "EscapeEnDialogo" or "?") _ayudaAtajos = false;
             return;
         }
 
-        // Con la confirmación de Validar abierta, el teclado solo la cierra: confirmar exige pulsar el botón,
-        // para que quien tiene la tecla apretada (o la pulsa dos veces) no la salte sin haberla leído.
+        // Con la confirmación de Validar abierta, los atajos solo la cierran. Se confirma con un clic o con Intro en el botón que
+        // tenga el foco («Validar documento», o el de salir si es un certificado); atajos-validacion-inbound.js frena ahí Espacio y
+        // la tecla mantenida, para que pulsar dos veces no la salte sin haberla leído.
         if (_confirmandoValidar)
         {
-            if (tecla == "Escape") _confirmandoValidar = false;
+            if (tecla is "Escape" or "EscapeEnDialogo") _confirmandoValidar = false;
+            return;
+        }
+
+        // Escape con un diálogo modal abierto es del diálogo.
+        if (tecla == "EscapeEnDialogo") return;
+
+        // Con «Pendientes» abierto el teclado es del selector.
+        if (_selectorAbierto)
+        {
+            if (tecla == "Escape")
+            {
+                _selectorAbierto = false;
+                _devolverFocoAlBoton = true;
+            }
+            return;
+        }
+
+        // La pregunta de descartar se contesta en su diálogo.
+        if (_trasDescartar is not null) return;
+
+        if (_modo == ModoVeredicto.Rechazando && int.TryParse(tecla, out var numero) && numero >= 1 && numero <= MotivosRechazo.Length)
+        {
+            await ElegirMotivoAsync(MotivosRechazo[numero - 1].Valor);
             return;
         }
 
@@ -862,8 +1131,8 @@ public partial class ValidacionDocumento : IDisposable
                 _ayudaAtajos = true;
                 break;
             case "Escape":
-                CancelarModo();
-                _selectorAbierto = false;
+                // Mientras se relee no hay formulario que cancelar.
+                if (!_cargando) CancelarModo();
                 break;
         }
     }

@@ -29,8 +29,18 @@ public interface IServicioValidacionInbound
     /// </summary>
     Task<string?> ObtenerHuellaDescargadaAsync(Guid id);
 
+    /// <summary>La huella del último archivo que se empezó a entregar a esta pantalla, aunque no haya terminado, o nulo.</summary>
+    Task<string?> ObtenerHuellaPedidaAsync(Guid id);
+
     /// <summary>
-    /// Avisa cuando puede haber cambiado <see cref="ObtenerHuellaDescargadaAsync"/>, hasta desechar lo que devuelve. El aviso
+    /// La huella del último archivo de un documento sin conclusión que recibió completo esta pantalla, o nulo. El veredicto se liga
+    /// a ella: sin huella no se registra, y tampoco si el original es ya otro.
+    /// </summary>
+    Task<string?> ObtenerHuellaEntregadaAsync(Guid id);
+
+    /// <summary>
+    /// Avisa cuando pueden haber cambiado <see cref="ObtenerHuellaDescargadaAsync"/>, <see cref="ObtenerHuellaPedidaAsync"/> u
+    /// <see cref="ObtenerHuellaEntregadaAsync"/>, hasta desechar lo que devuelve. El aviso
     /// llega desde el hilo de la descarga, fuera del circuito.
     /// </summary>
     IDisposable AlCambiarDescarga(Action aviso);

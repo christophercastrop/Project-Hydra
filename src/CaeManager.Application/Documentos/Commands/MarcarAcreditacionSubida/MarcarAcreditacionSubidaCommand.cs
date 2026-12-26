@@ -28,8 +28,9 @@ namespace CaeManager.Application.Documentos.Commands.MarcarAcreditacionSubida;
 /// marcarla subida sin versión nueva registraría como enviada la misma copia
 /// rechazada y sacaría el rechazo de la cola. La salida es subir una versión
 /// corregida (<c>RenovarDocumentoCommand</c>): con archivo nuevo sustituye el
-/// Documento y crea acreditaciones pendientes; al corregir el mismo registro
-/// reinicia sus acreditaciones a <see cref="EstadoAcreditacion.PendienteDeSubir"/>.
+/// Documento y crea acreditaciones pendientes; al corregir la emisión
+/// o la vigencia del mismo registro, o al firmarlo en campo, reinicia sus
+/// acreditaciones a <see cref="EstadoAcreditacion.PendienteDeSubir"/>.
 /// Desde ahí sí se marca subida. La lista de la extensión reutiliza esta regla.
 /// </summary>
 [AreaDelEncargo("Documentos")]

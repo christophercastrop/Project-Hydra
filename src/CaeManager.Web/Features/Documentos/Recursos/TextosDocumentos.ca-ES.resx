@@ -187,6 +187,9 @@
   <data name="Documento360AvisoHistorial" xml:space="preserve">
     <value>Aquest document és a l'historial: un altre el va substituir el {0}.</value>
   </data>
+  <data name="Documento360VencimientoAutomaticoAyuda" xml:space="preserve">
+    <value>Aquest tipus de document calcula el venciment des de l&apos;emissió, i aquesta data és la màxima. Escriu-ne una altra només si el document venç abans.</value>
+  </data>
   <data name="Documento360VerVigente" xml:space="preserve">
     <value>Veure el document vigent</value>
   </data>
@@ -239,7 +242,7 @@
     <value>Confirma tots</value>
   </data>
   <data name="RevIaFalloGenerico" xml:space="preserve">
-    <value>No s'ha pogut acceptar.</value>
+    <value>No s'ha pogut acceptar. Torna-ho a provar.</value>
   </data>
   <data name="RevIaResumenTodas" xml:space="preserve">
     <value>{0} lectura(es) acceptada(es).</value>
@@ -263,7 +266,7 @@
     <value>Ha canviat el dia mentre es generava l'exportació. Torna a exportar.</value>
   </data>
   <data name="RevIaSiAceptasConFecha" xml:space="preserve">
-    <value>En acceptar, s&apos;aplicarà la data d&apos;emissió detectada i es recalcularà el venciment quan el tipus de document ho faci automàticament.</value>
+    <value>En acceptar, s&apos;aplicarà la data d&apos;emissió detectada i es recalcularà el venciment quan el tipus de document ho faci automàticament. Si consta un venciment anterior al calculat, val el que arribi abans.</value>
   </data>
   <data name="RevIaArchivoSinComprobar" xml:space="preserve">
     <value>No hem pogut comprovar si el fitxer d&apos;aquest document es pot obrir i sense veure&apos;l no s&apos;accepta la lectura. Torna a carregar la pàgina, corregeix-la a mà o descarta la lectura.</value>
@@ -406,8 +409,8 @@
   <data name="GrupoSinVigencia" xml:space="preserve"><value>{0} sense vigència</value></data>
   <data name="GrupoVencidoUno" xml:space="preserve"><value>1 vençut</value></data>
   <data name="GrupoVencidos" xml:space="preserve"><value>{0} vençuts</value></data>
-  <data name="GrupoUrgenteUno" xml:space="preserve"><value>1 urgent</value></data>
-  <data name="GrupoUrgentes" xml:space="preserve"><value>{0} urgents</value></data>
+  <data name="GrupoUrgenteUno" xml:space="preserve"><value>1 per vèncer (urgent)</value></data>
+  <data name="GrupoUrgentes" xml:space="preserve"><value>{0} per vèncer (urgent)</value></data>
   <data name="GrupoDocumentoUno" xml:space="preserve"><value>1 document</value></data>
   <data name="GrupoDocumentos" xml:space="preserve"><value>{0} documents</value></data>
   <data name="GrupoClienteEmpresarialDocumentos" xml:space="preserve"><value>Client · {0}</value></data>
@@ -660,7 +663,7 @@
     <value>La IA ha llegit: {0}</value>
   </data>
   <data name="RevIaGuardarAyuda" xml:space="preserve">
-    <value>Desar corregeix la data i tanca l&apos;avís en una sola operació. El venciment es recalcula només quan el tipus ho fa automàticament.</value>
+    <value>Desar corregeix la data i tanca l&apos;avís en una sola operació. El venciment es recalcula només quan el tipus ho fa automàticament; si en consta un d&apos;anterior al calculat, val el que arribi abans.</value>
   </data>
   <data name="RevIaDescartarTitulo" xml:space="preserve">
     <value>Descarta la lectura de la IA</value>
@@ -751,5 +754,38 @@
   </data>
   <data name="PlantillasTipoProduceAyuda" xml:space="preserve">
     <value>El document generat i signat acredita aquest tipus.</value>
+  </data>
+  <data name="PlantillasPaginaCampoEtiqueta" xml:space="preserve">
+    <value>Pàgina</value>
+  </data>
+  <data name="PlantillasPaginaCampoOpcion" xml:space="preserve">
+    <value>Pàgina {0} de {1}</value>
+  </data>
+  <data name="PlantillasCentroSinPropietarioAyuda" xml:space="preserve">
+    <value>Tria abans a qui pertany el document per veure els seus centres.</value>
+  </data>
+  <data name="PlantillasLoteEnCursoTexto" xml:space="preserve">
+    <value>El lot del {0} té {1} de {2} documents per generar.</value>
+  </data>
+  <data name="PlantillasLoteContinuarAccion" xml:space="preserve">
+    <value>Continuar la generació</value>
+  </data>
+  <data name="PlantillasLoteSalirTitulo" xml:space="preserve">
+    <value>El lot s'està generant</value>
+  </data>
+  <data name="PlantillasLoteSalirMensaje" xml:space="preserve">
+    <value>Si surts, la generació s'atura. Els documents que faltin es poden generar en tornar a obrir aquesta plantilla.</value>
+  </data>
+  <data name="PlantillasLoteSalirSeguir" xml:space="preserve">
+    <value>Continuar generant</value>
+  </data>
+  <data name="PlantillasLoteSalirDetener" xml:space="preserve">
+    <value>Sortir i aturar la generació</value>
+  </data>
+  <data name="PlantillasCentrosNoCargados" xml:space="preserve">
+    <value>No hem pogut carregar tots els centres on treballa aquesta empresa. Torna a triar-la per provar-ho de nou.</value>
+  </data>
+  <data name="PlantillasLoteSinTerminar" xml:space="preserve">
+    <value>Falten {0} de {1} documents per generar. {2}</value>
   </data>
 </root>

@@ -111,6 +111,23 @@ public partial class MiTrabajoGen2Tests : BunitContext
         }
     }
 
+    [Fact]
+    public void El_detalle_dice_en_que_Centros_vence_antes_y_la_fecha_del_documento()
+    {
+        var fecha = new DateOnly(2026, 10, 1);
+        var item = Item("v1", TipoItemBandeja.Vencido, "Reconocimiento médico", documentoId: DocumentoVencido) with
+        {
+            Adelanto = new(new DateOnly(2027, 6, 30),
+                [new(Guid.NewGuid(), "Planta Norte", fecha, Guid.NewGuid()), new(Guid.NewGuid(), "Planta Sur", fecha.AddDays(9), Guid.NewGuid())])
+        };
+        var cut = Renderizar(() => new MiTrabajoAgregadoDto([Tenant(TenantRefri, "Refrielectric", false, [item])]));
+
+        FilaDe(cut, "Reconocimiento médico").QuerySelector("button[data-fila-abrir]")!.Click();
+
+        cut.FindAll(".mi-trabajo-detalle-plazo .vencimiento-centros-linea").Select(e => e.TextContent).Should().Equal(
+            "en 2 Centros:", "Planta Norte · 01/10/2026", "Planta Sur · 10/10/2026", "Vencimiento del documento: 30/06/2027");
+    }
+
     public MiTrabajoGen2Tests() => JSInterop.Mode = JSRuntimeMode.Loose;
 
     private static readonly Guid TenantOrigen = Guid.Parse("0a0a0a0a-0000-0000-0000-000000000001");
@@ -975,7 +992,7 @@ public partial class MiTrabajoGen2Tests : BunitContext
         cut.FindAll(".mi-trabajo-pestana").Single(b => b.TextContent == "Severidad").Click();
         ExpandirTodas(cut);
 
-        cut.FindAll(".mi-trabajo-grupo-nombre").Select(e => e.TextContent).Should().Equal("Bloqueo", "Requiere actuación", "Próximo", "Seguimiento");
+        cut.FindAll(".mi-trabajo-grupo-nombre").Select(e => e.TextContent).Should().Equal("Bloqueo", "Requiere actuación", "Por vencer", "Seguimiento");
         FilaDe(cut, "Rechazado por la plataforma").QuerySelector(".mi-trabajo-fila-contexto")!.TextContent
             .Should().Contain("Laboratorios Dexter");
     }

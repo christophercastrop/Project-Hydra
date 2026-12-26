@@ -72,7 +72,7 @@ public class FlujoCicloDocumentalTests(WebAppFixture fixture)
         var filaTipo = page.GetByRole(AriaRole.Row, new() { Name = nombreTipoDocumento });
         await filaTipo.WaitForAsync(new LocatorWaitForOptions { Timeout = 15_000 });
         var interruptorVerificacionIa = filaTipo.GetByTitle(
-            "Verifica por IA el tipo, fecha de emisión y firma del documento contra lo introducido al subirlo, con confidence score");
+            "La IA comprueba el tipo, la fecha de emisión y la firma del documento contra los datos introducidos al subirlo, e indica su grado de confianza.");
         await interruptorVerificacionIa.Locator("input").CheckAsync();
 
         // CheckAsync solo confirma que el navegador marcó la casilla: el

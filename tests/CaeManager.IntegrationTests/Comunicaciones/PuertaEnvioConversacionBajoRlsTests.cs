@@ -335,8 +335,8 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
         await using (var otra = CrearRuntime())
         {
             (await new CrearNotaInternaConversacionCommandHandler(
-                    new ConversacionRepository(otra), new NotaInternaConversacionRepository(otra), AlcanceAcotado(),
-                    new CurrentUserServiceFalso(Guid.NewGuid(), tenantOrigenId: _tenant), otra, otra)
+                    EscrituraConVisibilidadPruebas.Sobre(otra, AlcanceAcotado()), new NotaInternaConversacionRepository(otra),
+                    new CurrentUserServiceFalso(Guid.NewGuid(), tenantOrigenId: _tenant), otra)
                 .Handle(new CrearNotaInternaConversacionCommand(id, "Llamar antes de las diez."), CancellationToken.None))
                 .EsExitoso.Should().BeTrue();
         }
@@ -365,8 +365,8 @@ public class PuertaEnvioConversacionBajoRlsTests : IAsyncLifetime
             reasignada = await VersionGuardadaAsync(id);
         });
         var handler = new CrearNotaInternaConversacionCommandHandler(
-            new ConversacionRepository(circuito), new NotaInternaConversacionRepository(circuito), AlcanceAcotado(),
-            autor, circuito, circuito);
+            EscrituraConVisibilidadPruebas.Sobre(circuito, AlcanceAcotado()), new NotaInternaConversacionRepository(circuito),
+            autor, circuito);
 
         var anotar = () => handler.Handle(
             new CrearNotaInternaConversacionCommand(id, "Llamar antes de las diez."), CancellationToken.None);

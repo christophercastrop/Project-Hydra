@@ -21,6 +21,7 @@
 @using CaeManager.Application.Vehiculos.Queries.ObtenerVehiculosParaSelector
 @using CaeManager.Domain.Documentos
 @using CaeManager.Web.Documentos
+@using CaeManager.Web.Documentos.Recursos
 @using FluentValidation
 @using MediatR
 @using Microsoft.AspNetCore.Components.Forms
@@ -129,16 +130,16 @@
         }
         else
         {
-            <div class="campo">
-                <label>Ámbito</label>
+            <div class="campo" role="group" aria-labelledby="gestion-documento-ambito">
+                <label id="gestion-documento-ambito">Ámbito</label>
                 <span>@_ambitoAplicacion</span>
             </div>
-            <div class="campo">
-                <label>Propietario</label>
+            <div class="campo" role="group" aria-labelledby="gestion-documento-propietario">
+                <label id="gestion-documento-propietario">Propietario</label>
                 <span>@_propietarioNombreSoloLectura</span>
             </div>
-            <div class="campo">
-                <label>Tipo de documento</label>
+            <div class="campo" role="group" aria-labelledby="gestion-documento-tipo">
+                <label id="gestion-documento-tipo">Tipo de documento</label>
                 <span>@_tipoDocumentoNombreSoloLectura</span>
             </div>
         }
@@ -185,8 +186,8 @@
             <p class="texto-vacio-seccion">Este tipo de documento no calcula el vencimiento automáticamente — indícalo a mano, o marca «No caduca». Sin ninguna de las dos, la vigencia queda sin confirmar.</p>
         }
 
-        <div class="campo">
-            <label>Archivo (PDF, JPG, PNG o Word, máx. 10 MB por archivo)</label>
+        <div class="campo" role="group" aria-labelledby="gestion-documento-archivo">
+            <label id="gestion-documento-archivo">Archivo (PDF, JPG, PNG o Word, máx. 10 MB por archivo)</label>
             <ZonaSoltarArchivo
                 OnChange="ManejarArchivoSeleccionadoAsync"
                 Multiple="true"
@@ -198,7 +199,7 @@
                 AvisoCombinacion="@AvisoCombinacionArchivos"
                 PermitirQuitar="@(_archivoUrlSubidoSinAdoptar is not null && _editandoId is null && !_guardando)"
                 OnQuitar="QuitarArchivoAdjuntoAsync" />
-            @if (_archivoNoAdjuntado && !_subiendoArchivo)
+            @if (_archivoNoAdjuntado && !_subiendoArchivo && _unionSinConfirmar is null)
             {
                 <span class="campo-mensaje-error">@TextosDrawerGestionDocumento.Texto("ArchivoNoAdjuntado")</span>
                 <Boton Variante="VarianteBoton.Fantasma" OnClick="DescartarArchivoNoAdjuntadoAsync" class="boton-descartar-archivo-no-adjuntado">
@@ -227,6 +228,15 @@
             Mensaje="@($"Detectamos que este archivo es un \"{_tipoSospechosoDetectadoNombre}\", pero estás subiéndolo como \"{_tipoSospechosoSeleccionadoNombre}\". ¿Seguro que quieres continuar?")"
             TextoBotonConfirmar="Sí, continuar"
             OnConfirmar="() => _confirmarTipoSospechosoVisible = false" />
+
+        <DialogoConfirmacion
+            Visible="_unionSinConfirmar is not null"
+            VisibleChanged="v => v ? Task.CompletedTask : DescartarUnionSinConfirmarAsync()"
+            Titulo="@TextosUnionArchivosSubidos.Texto(_unionSinConfirmar is { Archivos.Count: 1 } ? "FirmaTitulo" : "FirmasTitulo")"
+            Mensaje="@(_unionSinConfirmar?.Aviso ?? string.Empty)"
+            TextoBotonConfirmar="@TextosUnionArchivosSubidos.Texto(_unionSinConfirmar is { Archivos.Count: 1 } ? "AdjuntarIgualmente" : "UnirIgualmente")"
+            TextoBotonDescartar="@TextosUnionArchivosSubidos.Texto("Cancelar")"
+            OnConfirmar="ConfirmarUnionSinFirmasAsync" />
     </Dialogos>
 </DrawerFormulario>
 

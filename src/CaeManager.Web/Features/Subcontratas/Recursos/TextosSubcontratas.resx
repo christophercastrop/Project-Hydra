@@ -58,7 +58,7 @@
     <value>Total vencidas</value>
   </data>
   <data name="ExcelColumnaTotalProximas" xml:space="preserve">
-    <value>Total próximas</value>
+    <value>Total por vencer</value>
   </data>
   <data name="TituloPagina" xml:space="preserve">
     <value>Subcontratas</value>
@@ -94,7 +94,7 @@
     <value>Ninguna coincide con la búsqueda ni con el nivel de servicio seleccionado.</value>
   </data>
   <data name="VacioTitulo" xml:space="preserve">
-    <value>Aún no hay subcontratas</value>
+    <value>Todavía no hay subcontratas</value>
   </data>
   <data name="VacioDescripcion" xml:space="preserve">
     <value>Crea la primera para poder dar de alta a sus trabajadores.</value>
@@ -130,13 +130,13 @@
     <value>{0} documentos vencidos</value>
   </data>
   <data name="RecuentoDocumentosProximosUno" xml:space="preserve">
-    <value>1 documento próximo a vencer</value>
+    <value>1 documento por vencer</value>
   </data>
   <data name="RecuentoDocumentosProximosVarios" xml:space="preserve">
-    <value>{0} documentos próximos a vencer</value>
+    <value>{0} documentos por vencer</value>
   </data>
   <data name="AriaRecuentoDocumentosProximosVarios" xml:space="preserve">
-    <value>{0} documentos próximo a vencer</value>
+    <value>{0} documentos por vencer</value>
   </data>
   <data name="AriaAvisoUnUrgenteEnProximos" xml:space="preserve">
     <value>1 urgente</value>
@@ -145,7 +145,7 @@
     <value>{0} urgentes</value>
   </data>
   <data name="MenuEliminar" xml:space="preserve">
-    <value>Eliminar</value>
+    <value>Dar de baja la subcontrata</value>
   </data>
   <data name="EtiquetaPaginador" xml:space="preserve">
     <value>subcontrata(s)</value>
@@ -181,7 +181,7 @@
     <value>Guardar</value>
   </data>
   <data name="ConfirmarEliminarTitulo" xml:space="preserve">
-    <value>¿Eliminar a {0}?</value>
+    <value>¿Dar de baja la subcontrata {0}?</value>
   </data>
   <data name="ConfirmarEliminarMensaje" xml:space="preserve">
     <value>Se ocultará de las listas activas. Podrás deshacerlo desde el aviso que aparecerá; después, solo un Administrador de esta organización puede recuperarla desde Auditoría.</value>
@@ -211,10 +211,10 @@
     <value>No pudimos guardar los cambios. Intenta nuevamente en unos segundos.</value>
   </data>
   <data name="ToastEliminada" xml:space="preserve">
-    <value>Subcontrata eliminada correctamente.</value>
+    <value>Subcontrata dada de baja correctamente.</value>
   </data>
   <data name="ToastErrorEliminar" xml:space="preserve">
-    <value>No pudimos eliminar la subcontrata. Intenta nuevamente en unos segundos.</value>
+    <value>No pudimos dar de baja la subcontrata. Intenta nuevamente en unos segundos.</value>
   </data>
   <data name="ToastLoteEliminadas" xml:space="preserve">
     <value>{0} subcontrata(s) eliminada(s).</value>
@@ -256,7 +256,7 @@
     <value>Alta</value>
   </data>
   <data name="AriaListaIncidencias" xml:space="preserve">
-    <value>Documentos vencidos y próximos a vencer de sus trabajadores</value>
+    <value>Documentos vencidos y por vencer de sus trabajadores</value>
   </data>
   <data name="PestanaInformacion" xml:space="preserve">
     <value>Información</value>
@@ -289,13 +289,13 @@
     <value>Documentos exigidos a {0}</value>
   </data>
   <data name="RecuentoDocumentosUrgentesUno" xml:space="preserve">
-    <value>1 documento urgente</value>
+    <value>1 documento por vencer (urgente)</value>
   </data>
   <data name="RecuentoDocumentosUrgentesVarios" xml:space="preserve">
-    <value>{0} documentos urgentes</value>
+    <value>{0} documentos por vencer (urgente)</value>
   </data>
   <data name="AriaRecuentoDocumentosUrgentesVarios" xml:space="preserve">
-    <value>{0} documentos urgente</value>
+    <value>{0} documentos por vencer (urgente)</value>
   </data>
   <data name="BotonDetalles" xml:space="preserve">
     <value>Detalles</value>
@@ -433,10 +433,16 @@
     <value>Si tu acceso está acotado a una cartera, solo aparecen los trabajadores con una asignación activa en uno de sus centros.</value>
   </data>
   <data name="DocumentacionNoModeladaTitulo" xml:space="preserve">
-    <value>Documentación no modelada a nivel de Subcontrata</value>
+    <value>Los documentos están en cada trabajador</value>
   </data>
   <data name="DocumentacionNoModeladaDescripcion" xml:space="preserve">
-    <value>El modelo de datos actual solo asocia Documentos a Trabajador, Cliente, Empresa o Vehículo — consulta la pestaña Documentación de cada Trabajador de esta subcontrata.</value>
+    <value>Abre uno de los trabajadores de esta subcontrata para ver su documentación.</value>
+  </data>
+  <data name="DocumentacionGestionadaTitulo" xml:space="preserve">
+    <value>La subcontrata y sus trabajadores tienen documentación propia</value>
+  </data>
+  <data name="DocumentacionGestionadaDescripcion" xml:space="preserve">
+    <value>Abre la ficha 360 para ver los documentos de la subcontrata, o uno de sus trabajadores para ver los suyos.</value>
   </data>
   <data name="BotonVerSusTrabajadores" xml:space="preserve">
     <value>Ver sus trabajadores</value>
@@ -766,7 +772,7 @@
     <value>centros con actividad</value>
   </data>
   <data name="GlosaSupervision" xml:space="preserve">
-    <value>documentos con problema en la supervisión</value>
+    <value>incidencias en la supervisión</value>
   </data>
   <data name="GlosaTrabajadores" xml:space="preserve">
     <value>trabajadores</value>
@@ -815,6 +821,9 @@
   </data>
   <data name="SupervisionNuncaComprobada" xml:space="preserve">
     <value>Nunca comprobada</value>
+  </data>
+  <data name="SupervisionFaltaVincularCliente" xml:space="preserve">
+    <value>Falta vincular la Subcontrata con el Cliente {0} para registrar verificaciones.</value>
   </data>
   <data name="SupervisionValidoHasta" xml:space="preserve">
     <value>válido hasta {0}</value>
@@ -868,7 +877,7 @@
     <value>Editar (e)</value>
   </data>
   <data name="ErrorCargaIncidenciasTitulo" xml:space="preserve">
-    <value>No se pudieron leer los vencidos y próximos de sus trabajadores</value>
+    <value>No se pudieron leer los documentos vencidos y por vencer de sus trabajadores</value>
   </data>
   <data name="ErrorCargaIncidenciasDescripcion" xml:space="preserve">
     <value>No significa que no haya ninguno. Consulta la pestaña Trabajadores o vuelve a abrir la ficha.</value>
@@ -959,7 +968,7 @@
   <data name="EvidenciaActualVerificacion" xml:space="preserve"><value>Evidencia actual: {0}. Elige otro archivo para sustituirla.</value></data>
   <data name="ErrorActualizarVerificacion" xml:space="preserve"><value>No pudimos guardar los cambios de la verificación. Intenta nuevamente en unos segundos.</value></data>
   <data name="ToastVerificacionRecuperada" xml:space="preserve"><value>Verificación de «{0}» recuperada.</value></data>
-  <data name="ToastErrorDeshacerVerificacion" xml:space="preserve"><value>No pudimos deshacer el cambio de la verificación.</value></data>
+  <data name="ToastErrorDeshacerVerificacion" xml:space="preserve"><value>No pudimos deshacer el cambio de la verificación. Vuelve a intentarlo.</value></data>
   <data name="UrlAccesoOcultaAyuda" xml:space="preserve"><value>Hay una dirección guardada que no mostramos porque puede incluir un usuario o una contraseña. Se conserva si no escribes otra ni la quitas; para verla, cópiala.</value></data>
   <data name="CopiarLaUrlGuardada" xml:space="preserve"><value>la URL guardada</value></data>
   <data name="ToastSinDireccionGuardada" xml:space="preserve"><value>No hay ninguna dirección guardada.</value></data>

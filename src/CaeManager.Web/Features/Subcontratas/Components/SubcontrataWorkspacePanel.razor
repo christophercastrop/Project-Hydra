@@ -168,48 +168,50 @@ else
                         <Boton Variante="VarianteBoton.Primario" Tamano="TamanoBoton.Pequeno" Cargando="_guardandoInformacion" OnClick="GuardarInformacionAsync">@Textos["BotonGuardar"]</Boton>
                     </div>
 
-                    <div class="campo">
-                        <label>@Textos["RotuloCredencialesPlataformaExterna"]</label>
-                    </div>
-                    @if (_mensajeErrorCredenciales is not null)
-                    {
-                        <div class="alerta-formulario" role="alert">@_mensajeErrorCredenciales</div>
-                    }
-                    <div class="campo-con-boton">
-                        <CampoTexto Etiqueta="@Textos["RotuloUrl"]" Valor="@_credencialUrl" ValorChanged="v => _credencialUrl = v" />
-                        @if (_urlAccesoOculta && string.IsNullOrWhiteSpace(_credencialUrl))
+                    <div role="group" aria-labelledby="subcontrata-credenciales">
+                        <div class="campo">
+                            <label id="subcontrata-credenciales">@Textos["RotuloCredencialesPlataformaExterna"]</label>
+                        </div>
+                        @if (_mensajeErrorCredenciales is not null)
                         {
-                            <BotonCopiar ValorAsync="ObtenerDireccionParaCopiarAsync" Etiqueta="@Textos["CopiarLaUrlGuardada"]" />
+                            <div class="alerta-formulario" role="alert">@_mensajeErrorCredenciales</div>
                         }
-                        else
+                        <div class="campo-con-boton">
+                            <CampoTexto Etiqueta="@Textos["RotuloUrl"]" Valor="@_credencialUrl" ValorChanged="v => _credencialUrl = v" />
+                            @if (_urlAccesoOculta && string.IsNullOrWhiteSpace(_credencialUrl))
+                            {
+                                <BotonCopiar ValorAsync="ObtenerDireccionParaCopiarAsync" Etiqueta="@Textos["CopiarLaUrlGuardada"]" />
+                            }
+                            else
+                            {
+                                <BotonCopiar Valor="@_credencialUrl" Etiqueta="@Textos["CopiarLaUrl"]" />
+                            }
+                        </div>
+                        @if (_urlAccesoOculta)
                         {
-                            <BotonCopiar Valor="@_credencialUrl" Etiqueta="@Textos["CopiarLaUrl"]" />
+                            <p class="texto-ayuda-campo" data-direccion-oculta="">@Textos["UrlAccesoOcultaAyuda"]</p>
+                            <label class="campo-checkbox">
+                                <input type="checkbox" data-quitar-direccion="" @bind="_quitarDireccionGuardada" /> @Textos["QuitarDireccionGuardada"]
+                            </label>
                         }
-                    </div>
-                    @if (_urlAccesoOculta)
-                    {
-                        <p class="texto-ayuda-campo" data-direccion-oculta="">@Textos["UrlAccesoOcultaAyuda"]</p>
-                        <label class="campo-checkbox">
-                            <input type="checkbox" data-quitar-direccion="" @bind="_quitarDireccionGuardada" /> @Textos["QuitarDireccionGuardada"]
-                        </label>
-                    }
-                    <div class="campo-con-boton">
-                        <CampoTexto Etiqueta="@Textos["RotuloCampoEmpresa"]" Valor="@_credencialCampoEmpresa" ValorChanged="v => _credencialCampoEmpresa = v" />
-                        <BotonCopiar Valor="@_credencialCampoEmpresa" Etiqueta="@Textos["CopiarEsteCampo"]" />
-                    </div>
-                    <div class="campo-con-boton">
-                        <CampoTexto Etiqueta="@Textos["RotuloUsuario"]" Valor="@_credencialUsuario" ValorChanged="v => _credencialUsuario = v" />
-                        <BotonCopiar Valor="@_credencialUsuario" Etiqueta="@Textos["CopiarElUsuario"]" />
-                    </div>
-                    <div class="campo-con-boton">
-                        <CampoTexto Etiqueta="@Textos["RotuloContrasena"]" Type="password" Placeholder="@Textos["PlaceholderContrasenaConservar"]" Valor="@_credencialContrasena" ValorChanged="v => _credencialContrasena = v" />
-                        <BotonCopiar ValorAsync="ObtenerContrasenaParaCopiarAsync" Etiqueta="@Textos["CopiarLaContrasena"]" />
-                    </div>
-                    <CampoTextarea Etiqueta="@Textos["RotuloNotas"]" Valor="@_credencialNotas" ValorChanged="v => _credencialNotas = v" Filas="3" />
-                    <div class="workspace-acciones-edicion">
-                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_guardandoCredenciales" OnClick="GuardarCredencialesAsync">
-                            @Textos["BotonGuardarCredenciales"]
-                        </Boton>
+                        <div class="campo-con-boton">
+                            <CampoTexto Etiqueta="@Textos["RotuloCampoEmpresa"]" Valor="@_credencialCampoEmpresa" ValorChanged="v => _credencialCampoEmpresa = v" />
+                            <BotonCopiar Valor="@_credencialCampoEmpresa" Etiqueta="@Textos["CopiarEsteCampo"]" />
+                        </div>
+                        <div class="campo-con-boton">
+                            <CampoTexto Etiqueta="@Textos["RotuloUsuario"]" Valor="@_credencialUsuario" ValorChanged="v => _credencialUsuario = v" />
+                            <BotonCopiar Valor="@_credencialUsuario" Etiqueta="@Textos["CopiarElUsuario"]" />
+                        </div>
+                        <div class="campo-con-boton">
+                            <CampoTexto Etiqueta="@Textos["RotuloContrasena"]" Type="password" Placeholder="@Textos["PlaceholderContrasenaConservar"]" Valor="@_credencialContrasena" ValorChanged="v => _credencialContrasena = v" />
+                            <BotonCopiar ValorAsync="ObtenerContrasenaParaCopiarAsync" Etiqueta="@Textos["CopiarLaContrasena"]" />
+                        </div>
+                        <CampoTextarea Etiqueta="@Textos["RotuloNotas"]" Valor="@_credencialNotas" ValorChanged="v => _credencialNotas = v" Filas="3" />
+                        <div class="workspace-acciones-edicion">
+                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_guardandoCredenciales" OnClick="GuardarCredencialesAsync">
+                                @Textos["BotonGuardarCredenciales"]
+                            </Boton>
+                        </div>
                     </div>
                 }
                 else
@@ -381,11 +383,11 @@ else
                 break;
 
             case "documentacion":
-                @* El modelo no asocia Documentos a una Subcontrata. Lo que sí existe son las
-                   incidencias de sus trabajadores, las mismas que la fila del listado cuenta en
-                   «Vencidos» y «Próximos»: vencidas primero —faltantes incluidas— y después las
-                   próximas. Sin incidencias queda el aviso de siempre; si no se pudieron leer,
-                   se dice: callarlo se leería como «no hay nada vencido». *@
+                @* Esta pestaña lista las incidencias de sus trabajadores, las mismas que la fila del
+                   listado cuenta en «Vencidos» y «Por vencer»: vencidas primero —faltantes incluidas—
+                   y después las que están por vencer. Sin incidencias, el vacío dice dónde mirar según el nivel
+                   de servicio: a una Gestionada su ficha 360 le lista además documentación propia.
+                   Si no se pudieron leer, se dice: callarlo se leería como «no hay nada vencido». *@
                 @if (Incidencias.Count > 0)
                 {
 <ul class="lista-incidencias-subcontrata-360" aria-label="@Textos["AriaListaIncidencias"]">
@@ -411,7 +413,9 @@ else
                 }
                 else
                 {
-                    <EstadoVacio Titulo="@Textos["DocumentacionNoModeladaTitulo"]" Descripcion="@Textos["DocumentacionNoModeladaDescripcion"]">
+                    var gestionada = _detalle.NivelServicio == NivelServicioSubcontrata.Gestionada;
+                    <EstadoVacio Titulo="@Textos[gestionada ? "DocumentacionGestionadaTitulo" : "DocumentacionNoModeladaTitulo"]"
+                                 Descripcion="@Textos[gestionada ? "DocumentacionGestionadaDescripcion" : "DocumentacionNoModeladaDescripcion"]">
                         <Accion>
                             <Boton Variante="VarianteBoton.Secundario" OnClick='() => PestanaActivaChanged.InvokeAsync("trabajadores")'>@Textos["BotonVerSusTrabajadores"]</Boton>
                         </Accion>
@@ -460,6 +464,10 @@ else
                         {
                             <section class="centro-supervision-subcontrata-360" aria-label="@centro.CentroNombre">
                                 <h3 class="workspace-subtitulo-seccion">@centro.CentroNombre <span class="texto-secundario">· @centro.ClienteRazonSocial</span></h3>
+                                @if (centro.FaltaVinculoConElCliente)
+                                {
+                                    <p class="fila-supervision-detalle texto-secundario">@Textos["SupervisionFaltaVincularCliente", centro.ClienteRazonSocial]</p>
+                                }
                                 <ul class="lista-supervision-subcontrata-360">
                                     @foreach (var tipo in centro.Tipos)
                                     {
@@ -552,13 +560,9 @@ else
             Guardando="_guardandoVerificacion" MensajeError="@_mensajeErrorVerificacion"
             TextoCancelar="@Textos["BotonCancelar"]" TextoGuardar="@Textos["BotonRegistrar"]" TextoGuardando="@Textos["BotonRegistrar"]" OnGuardar="GuardarVerificacionAsync">
         <ChildContent>
-            <CampoSelect Etiqueta="@Textos["RotuloCentro"]" Valor="@_verificacionCentroId" ValorChanged="v => _verificacionCentroId = v">
-                <option value="">@Textos["OpcionSeleccionaCentro"]</option>
-                @foreach (var centro in _supervision?.CentrosSeleccionables ?? [])
-                {
-                    <option value="@centro.CentroId">@centro.CentroNombre (@centro.ClienteRazonSocial)</option>
-                }
-            </CampoSelect>
+            <SelectorCentroVerificacion CentrosSeleccionables="@(_supervision?.CentrosSeleccionables ?? [])"
+                                        CentrosSupervisados="@(_supervision?.Centros ?? [])"
+                                        Valor="@_verificacionCentroId" ValorChanged="v => _verificacionCentroId = v" />
 
             <CampoSelect Etiqueta="@Textos["RotuloTipoDocumento"]" Valor="@_verificacionTipoId" ValorChanged="v => _verificacionTipoId = v">
                 <option value="">@Textos["OpcionSeleccionaTipo"]</option>
@@ -580,8 +584,8 @@ else
                         FechaNoValida="_verificacionValidoHastaNoValido" FechaNoValidaChanged="v => AlCambiarVerificacionFechaNoValida(ref _verificacionValidoHastaNoValido, v)" />
             <CampoTextarea Etiqueta="@Textos["RotuloObservaciones"]" Valor="@_verificacionObservaciones" ValorChanged="v => _verificacionObservaciones = v" Filas="3" />
 
-            <div class="campo">
-                <label>@Textos["RotuloEvidencia"]</label>
+            <div class="campo" role="group" aria-labelledby="subcontrata-evidencia">
+                <label id="subcontrata-evidencia">@Textos["RotuloEvidencia"]</label>
                 <ZonaSoltarArchivo
                     OnChange="ManejarEvidenciaSeleccionadaAsync"
                     Multiple="false"
@@ -1259,7 +1263,10 @@ else
         catch (Exception)
         {
             if (carga == _cargaSupervision)
+            {
+                _supervision = null;
                 _errorSupervision = true;
+            }
         }
         finally
         {
@@ -1612,9 +1619,8 @@ else
 
             if (generacion != _generacion) return;
 
-            _verificacionCentroId = _supervision?.CentrosSeleccionables.Count == 1
-                ? _supervision.CentrosSeleccionables[0].CentroId.ToString()
-                : string.Empty;
+            _verificacionCentroId = SelectorCentroVerificacion.CentroInicial(
+                _supervision?.CentrosSeleccionables ?? [], _supervision?.Centros ?? []);
             _verificacionTipoId = string.Empty;
             _verificacionResultado = nameof(ResultadoVerificacionExterna.Valido);
             _verificacionFecha = CaeManager.Domain.Common.DiaDeNegocio.Hoy().ToString("yyyy-MM-dd");
@@ -1708,8 +1714,13 @@ else
 
             if (resultado.EsFallido)
             {
-                if (generacion == _generacion)
-                    _mensajeErrorVerificacion = resultado.Error.Mensaje;
+                if (generacion != _generacion) return;
+                _mensajeErrorVerificacion = resultado.Error.Mensaje;
+                if (resultado.Error.Codigo == "VerificacionExterna.CentroNoEncontrado")
+                {
+                    if (_verificacionCentroId == centroId.ToString()) _verificacionCentroId = string.Empty;
+                    await CargarSupervisionAsync();
+                }
                 return;
             }
 

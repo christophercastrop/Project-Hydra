@@ -70,6 +70,27 @@ public partial class VinculoContratoPorCifBajoRuntimeTests : IAsyncLifetime
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
 
+    /// <summary>
+    /// Quien vincula no puede saber si la Empresa contratista no tiene cuenta o si la tiene y le falta acreditar su CIF: las dos cosas
+    /// son dato de otro Tenant. La pantalla pinta lo que responde la función, así que la igualdad se comprueba aquí.
+    /// </summary>
+    [Fact]
+    public async Task Sin_cuenta_y_con_el_CIF_sin_acreditar_responden_exactamente_lo_mismo()
+    {
+        var sinCuenta = await VincularComoRuntimeAsync(_tce.Id, _contratoSinTenant, await VersionAsync(_contratoSinTenant));
+        await EjecutarComoPropietarioAsync($"""DELETE FROM "CifsPropietarioTenant" WHERE "TenantId" = '{_tec.Id}';""");
+
+        var sinAcreditar = await VincularComoRuntimeAsync(_tce.Id, _contrato, await VersionAsync(_contrato));
+
+        sinCuenta.Valor.Should().Be("SinCoincidencia");
+        sinAcreditar.Valor.Should().Be(sinCuenta.Valor);
+        sinAcreditar.Columnas.Should().Equal(sinCuenta.Columnas);
+        (await EscalarAsync($"""
+            SELECT string_agg("Cif" || ':' || "Encontrado"::text, ',' ORDER BY "Cif")
+              FROM "ConsultasCifInbound" WHERE "TenantConsultanteId" = '{_tce.Id}' AND "Papel" = 'Consultante'
+            """)).Should().Be($"{CifTec}:false,{CifSinTenant}:false", "los dos casos gastan un cotejo del límite y ninguno lo encuentra");
+    }
+
     [Fact]
     public async Task Resuelve_el_CIF_escribe_el_vinculo_lo_copia_a_las_participaciones_y_deja_la_traza_sin_devolver_el_Tenant_TEC()
     {

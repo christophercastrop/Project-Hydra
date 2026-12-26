@@ -34,12 +34,12 @@ public class ObtenerEstadoAutomatizacionesQueryHandler(IConfiguracionQueryContex
             {
                 var estado = estados.GetValueOrDefault(trabajo.Id);
 
-                // Sin Cadencia (sondeo en segundos) o sin ejecución previa
-                // todavía, no hay nada que calcular: el panel lo trata como
+                // Sin Cadencia ni HoraDiaria (sondeo en segundos) o sin ejecución
+                // previa todavía, no hay nada que calcular: el panel lo trata como
                 // "Continuo" o "—" respectivamente.
-                var proximoCiclo = trabajo.Cadencia is { } cadencia && estado?.UltimaEjecucionUtc is { } ultima
-                    ? ultima + cadencia
-                    : (DateTime?)null;
+                var proximoCiclo = estado?.UltimaEjecucionUtc is { } ultima
+                    ? trabajo.ProximoCicloUtc(ultima)
+                    : null;
                 var detalleError = trabajo.Id == CatalogoAutomatizaciones.AlertasVencimientoDiarias
                     ? DetalleFalloResumenVencimientos.ObtenerCodigoSeguro(estado?.UltimoMensajeError)
                     : estado?.UltimoMensajeError;

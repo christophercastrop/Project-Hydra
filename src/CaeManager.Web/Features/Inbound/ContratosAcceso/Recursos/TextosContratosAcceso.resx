@@ -22,7 +22,7 @@
     <value>Qué Empresas contratistas pueden entrar en cada Centro, bajo qué condiciones y hasta cuándo.</value>
   </data>
   <data name="BuscadorPlaceholder" xml:space="preserve">
-    <value>Filtrar: Contrato, Empresa o Centro</value>
+    <value>Filtrar: Contrato, Empresa contratista o Centro</value>
   </data>
   <data name="FiltroCentro" xml:space="preserve">
     <value>Centro</value>
@@ -402,6 +402,31 @@
   <data name="FinalizarMensajeSuspendido" xml:space="preserve">
     <value>El contrato de {0} está suspendido: terminará hoy ({1}) y no volverá a dar acceso al Centro. No se puede deshacer.</value>
   </data>
+  <data name="BotonSuspender" xml:space="preserve"><value>Suspender contrato</value></data>
+  <data name="BotonReanudar" xml:space="preserve"><value>Reanudar contrato</value></data>
+  <data name="SuspenderMensaje" xml:space="preserve"><value>Mientras esté suspendido, el contrato de {0} no dará acceso al Centro. Sus Trabajadores no podrán entrar, salvo que otro contrato activo se lo permita.</value></data>
+  <data name="SuspenderMensajeSinAcceso" xml:space="preserve"><value>El contrato de {0} no da acceso al Centro ahora y tampoco lo dará mientras esté suspendido.</value></data>
+  <data name="SuspenderDelGeneral" xml:space="preserve"><value>Es el contrato general del Centro: solo se suspende para {0}; las demás Empresas contratistas asignadas siguen como están.</value></data>
+  <data name="SuspenderSalida" xml:space="preserve"><value>Quien ya esté dentro podrá registrar su salida.</value></data>
+  <data name="SuspenderCredenciales" xml:space="preserve"><value>Las credenciales emitidas no se anulan, pero no servirán para entrar con este contrato. Tampoco podrás emitir ni regenerar credenciales con él.</value></data>
+  <data name="SuspenderDocumentacion" xml:space="preserve"><value>Dejarás de ver los documentos que recibes por este contrato hasta que lo reanudes. Las copias de los certificados de aptitud ya validados se conservan y se pueden seguir abriendo.</value></data>
+  <data name="SuspenderFechaFin" xml:space="preserve"><value>La fecha de fin no cambia.</value></data>
+  <data name="SuspenderSinAvisoVinculada" xml:space="preserve"><value>{0} no recibirá ningún aviso. En su cuenta verá el contrato como «{1}».</value></data>
+  <data name="SuspensionSinAviso" xml:space="preserve"><value>{0} no recibirá ningún aviso.</value></data>
+  <data name="SuspensionAfectaAVarias" xml:space="preserve"><value>Afecta a las {0} Empresas contratistas que participan en este contrato.</value></data>
+  <data name="ReanudarMensaje" xml:space="preserve"><value>El contrato de {0} volverá a dar acceso al Centro a los Trabajadores que cumplan los requisitos.</value></data>
+  <data name="ReanudarMensajeVencido" xml:space="preserve"><value>El contrato de {0} terminó el {1}. Aunque lo reanudes, no dará acceso al Centro hasta que lo renueves.</value></data>
+  <data name="ReanudarMensajeVencidoSinVincular" xml:space="preserve"><value>El contrato de {0} terminó el {1}. Aunque lo reanudes, no dará acceso al Centro hasta que lo renueves y esté vinculado.</value></data>
+  <data name="ReanudarMensajeSinParticipacion" xml:space="preserve"><value>El contrato de {0} volverá a estar activo, pero no dará acceso al Centro mientras esa Empresa contratista no participe en él.</value></data>
+  <data name="ReanudarMensajeSinParticipacionSinVincular" xml:space="preserve"><value>El contrato de {0} volverá a estar activo, pero no dará acceso al Centro hasta que esté vinculado y la Empresa contratista participe en él.</value></data>
+  <data name="ReanudarMensajeVencidoSinParticipacion" xml:space="preserve"><value>El contrato de {0} terminó el {1}. Volverá a estar activo, pero no dará acceso al Centro hasta que lo renueves y la Empresa contratista participe en él.</value></data>
+  <data name="ReanudarMensajeVencidoSinParticipacionSinVincular" xml:space="preserve"><value>El contrato de {0} terminó el {1}. Volverá a estar activo, pero no dará acceso al Centro hasta que lo renueves, esté vinculado y la Empresa contratista participe en él.</value></data>
+  <data name="ReanudarMensajeSinVincular" xml:space="preserve"><value>El contrato de {0} volverá a estar activo, pero no dará acceso al Centro hasta que esté vinculado.</value></data>
+  <data name="ReanudarMensajeSinEmpezar" xml:space="preserve"><value>El contrato de {0} dará acceso al Centro desde el {1} a los Trabajadores que cumplan los requisitos.</value></data>
+  <data name="ReanudarDelGeneral" xml:space="preserve"><value>Es el contrato general del Centro: solo se reanuda para {0}; las demás Empresas contratistas asignadas siguen como están.</value></data>
+  <data name="ReanudarCredenciales" xml:space="preserve"><value>Las credenciales que sigan vigentes volverán a servir.</value></data>
+  <data name="ToastSuspendido" xml:space="preserve"><value>Contrato suspendido</value></data>
+  <data name="ToastReanudado" xml:space="preserve"><value>Contrato reanudado</value></data>
   <data name="EliminarTitulo" xml:space="preserve">
     <value>Eliminar contrato</value>
   </data>
@@ -1165,7 +1190,7 @@
     <value>Nueva, serie {0}</value>
   </data>
   <data name="CredEmitirNotaCarne" xml:space="preserve">
-    <value>El carné incluye el nombre, los Centros y el código QR. También muestra la empresa y el puesto cuando constan. Nunca datos médicos.</value>
+    <value>El carné incluye el nombre de la persona, el de tu empresa, los Centros con la fecha hasta la que vale en cada uno y el código QR. También muestra la empresa y el puesto de la persona cuando constan. Nunca su documento de identidad ni datos médicos.</value>
   </data>
   <data name="CredEmitirNotaDescarga" xml:space="preserve">
     <value>TALVEG no envía el carné al Trabajador: lo gestiona {0} en «Carnés de mis trabajadores».</value>
@@ -1515,11 +1540,29 @@
   <data name="VistaAbrirRequerimientos" xml:space="preserve">
     <value>Ver documentos requeridos</value>
   </data>
+  <data name="VistaSinVincularTodavia" xml:space="preserve">
+    <value>Sin vincular todavía</value>
+  </data>
+  <data name="VistaSinCuentaTexto" xml:space="preserve">
+    <value>Ahora no se puede vincular ninguna organización con el CIF {0}. Lo más habitual es que no tenga cuenta o que falte acreditar su CIF. El contrato sigue dado de alta.</value>
+  </data>
+  <data name="VistaActualizar" xml:space="preserve">
+    <value>Actualizar</value>
+  </data>
+  <data name="VistaActualizarEstado" xml:space="preserve">
+    <value>Vuelve a consultar el estado antes de enviar otra invitación.</value>
+  </data>
+  <data name="VistaReintentarVinculo" xml:space="preserve">
+    <value>Reintentar vinculación</value>
+  </data>
+  <data name="VistaVinculadoTexto" xml:space="preserve">
+    <value>{0} ya ve este contrato.</value>
+  </data>
   <data name="ColContrato" xml:space="preserve"><value>Contrato</value></data>
   <data name="ColEmpresas" xml:space="preserve"><value>Empresas contratistas</value></data>
   <data name="ColLimite" xml:space="preserve"><value>Límite de Trabajadores</value></data>
   <data name="ColFicha" xml:space="preserve"><value>Ficha 360</value></data>
-  <data name="FiltroEmpresa" xml:space="preserve"><value>Empresa</value></data>
+  <data name="FiltroEmpresa" xml:space="preserve"><value>Empresa contratista</value></data>
   <data name="ChipEmpresa" xml:space="preserve"><value>Empresa contratista: {0}</value></data>
   <data name="QuitarEmpresa" xml:space="preserve"><value>Quitar el filtro de Empresa contratista</value></data>
   <data name="NombrePorTipo" xml:space="preserve"><value>Contrato {0}</value></data>

@@ -9,8 +9,23 @@
   <data name="AptitudConConclusion" xml:space="preserve">
     <value>Selecciona la conclusión del certificado</value>
   </data>
+  <data name="ArchivoNoExaminado" xml:space="preserve">
+    <value>El archivo del documento ya no es el que habías recibido. Revisa el actual y vuelve a decidir.</value>
+  </data>
+  <data name="ArchivoRecibido" xml:space="preserve">
+    <value>Documento recibido.</value>
+  </data>
+  <data name="AyudaEsperaArchivo" xml:space="preserve">
+    <value>Para decidir hace falta el documento entero. Espera a que se cargue o descárgalo; si no llega, recarga la página; si sigue igual, avisa a soporte.</value>
+  </data>
+  <data name="ArchivoNuevo" xml:space="preserve">
+    <value>Ha llegado un archivo nuevo del documento. Revísalo antes de decidir.</value>
+  </data>
+  <data name="DescargaSinTerminar" xml:space="preserve">
+    <value>No consta que esta pantalla haya recibido el documento entero. Espera a que termine o vuelve a descargarlo, revísalo y decide.</value>
+  </data>
   <data name="CertificadoNoExaminado" xml:space="preserve">
-    <value>El certificado no es el que habías descargado al elegir la conclusión, o todavía no lo has descargado entero. Descárgalo, revísalo y vuelve a elegir la conclusión.</value>
+    <value>El certificado no es el que habías revisado al elegir la conclusión, o todavía no se ha abierto o descargado entero. Ábrelo o descárgalo, revísalo y vuelve a elegir la conclusión.</value>
   </data>
   <data name="CertificadoSinTipoDeOrigen" xml:space="preserve">
     <value>La Empresa contratista no lo ha subido como certificado de aptitud. Pídele que lo suba con el tipo «{0}»; si ya lo usa, escribe a Soporte TALVEG.</value>
@@ -34,7 +49,13 @@
     <value>Al validar, la conclusión y una copia del certificado se guardan al instante. La validación no se puede deshacer.</value>
   </data>
   <data name="AyudaValidarCertificado" xml:space="preserve">
-    <value>Para validar, descarga el certificado, revísalo y elige después su conclusión.</value>
+    <value>Para validar, abre el certificado en pantalla o descárgalo, revísalo y elige después su conclusión.</value>
+  </data>
+  <data name="AyudaElegirConclusion" xml:space="preserve">
+    <value>Para validar, elige la conclusión de aptitud.</value>
+  </data>
+  <data name="SoloSePuedeValidar" xml:space="preserve">
+    <value>Este certificado no se puede rechazar ni marcar como incompleto.</value>
   </data>
   <data name="ValidarConConclusion" xml:space="preserve">
     <value>Validar con la conclusión «{0}»</value>
@@ -46,7 +67,7 @@
     <value>Mientras actúas en nombre de otro usuario no se puede validar.</value>
   </data>
   <data name="Descargar" xml:space="preserve">
-    <value>Descargar</value>
+    <value>Descargar documento</value>
   </data>
   <data name="DestinosNoDisponibles" xml:space="preserve">
     <value>Validar para otros Centros no está disponible todavía.</value>
@@ -88,13 +109,13 @@
     <value>Sin lectura con IA</value>
   </data>
   <data name="SinPaginasConDescarga" xml:space="preserve">
-    <value>El documento no se puede mostrar. Descárgalo para revisarlo.</value>
+    <value>No se ha podido mostrar el documento. Descárgalo para revisarlo.</value>
   </data>
   <data name="SinPaginasNiDescarga" xml:space="preserve">
     <value>El documento todavía no se puede mostrar ni descargar aquí.</value>
   </data>
   <data name="SinPropuesta" xml:space="preserve">
-    <value>Descarga el documento y comprueba los datos.</value>
+    <value>Revisa el documento y comprueba los datos.</value>
   </data>
   <data name="TipoFueraDeCatalogo" xml:space="preserve">
     <value>«{0}» no está en tu catálogo de tipos de documento: no se puede registrar el veredicto todavía.</value>
@@ -375,9 +396,6 @@
   <data name="RevisarLectura" xml:space="preserve">
     <value>Comprueba los datos en el documento.</value>
   </data>
-  <data name="ConfirmarValidacion" xml:space="preserve">
-    <value>Pulsa Validar para confirmar o Esc para cancelar.</value>
-  </data>
   <data name="AtajosTeclado" xml:space="preserve">
     <value>Atajos de teclado</value>
   </data>
@@ -388,7 +406,7 @@
     <value>Validar (si hay errores o algo sin detectar, pide confirmarlo)</value>
   </data>
   <data name="AtajoRechazar" xml:space="preserve">
-    <value>Rechazar (otra vez R para confirmar)</value>
+    <value>Abrir el rechazo (fuera del texto, otra vez R para confirmar)</value>
   </data>
   <data name="AtajoIncompleto" xml:space="preserve">
     <value>Marcar incompleto (otra vez I para confirmar)</value>
@@ -481,7 +499,7 @@
     <value>El vencimiento no puede ser anterior a la emisión.</value>
   </data>
   <data name="AyudaRechazar" xml:space="preserve">
-    <value>Revisa el motivo y pulsa Rechazar otra vez (R) para confirmar.</value>
+    <value>Elige un motivo por su número, revisa el texto y pulsa «Rechazar documento» para confirmar.</value>
   </data>
   <data name="AyudaIncompleto" xml:space="preserve">
     <value>Elige qué falta y pulsa Marcar incompleto otra vez (I) para confirmar.</value>
@@ -523,7 +541,7 @@
     <value>El veredicto no se puede registrar todavía: la validación no está disponible.</value>
   </data>
   <data name="ErrorVeredicto" xml:space="preserve">
-    <value>No se pudo registrar el veredicto.</value>
+    <value>No se pudo registrar el veredicto. Vuelve a intentarlo.</value>
   </data>
   <data name="DeshacerSinConfirmar" xml:space="preserve">
     <value>No se ha podido confirmar si la decisión se ha deshecho.</value>
@@ -697,7 +715,7 @@
     <value>Lote deshecho: los documentos vuelven a la cola.</value>
   </data>
   <data name="ErrorDeshacerLote" xml:space="preserve">
-    <value>No se pudo deshacer el lote.</value>
+    <value>No se pudo deshacer el lote. Vuelve a intentarlo.</value>
   </data>
   <data name="DeshacerSegundos" xml:space="preserve">
     <value>Deshacer ({0} s)</value>
@@ -731,5 +749,53 @@
   </data>
   <data name="RegistradaSinAplicar" xml:space="preserve">
     <value>Todavía sin aplicar: puedes deshacerlo hasta que acabe la cuenta atrás.</value>
+  </data>
+  <data name="VisorCargando" xml:space="preserve">
+    <value>Cargando documento…</value>
+  </data>
+  <data name="VisorVerCertificado" xml:space="preserve">
+    <value>Ver certificado</value>
+  </data>
+  <data name="VisorCertificadoSinAbrir" xml:space="preserve">
+    <value>El certificado no se muestra hasta que lo abras. Revísalo y elige después su conclusión.</value>
+  </data>
+  <data name="VisorVolver" xml:space="preserve">
+    <value>Volver a la decisión</value>
+  </data>
+  <data name="VisorAtajos" xml:space="preserve">
+    <value>Con el foco dentro del documento, estos atajos no responden. Pulsa Tab hasta salir del documento y elige «Volver a la decisión».</value>
+  </data>
+  <data name="ValidarDocumento" xml:space="preserve">
+    <value>Validar documento</value>
+  </data>
+  <data name="RechazarDocumento" xml:space="preserve">
+    <value>Rechazar documento</value>
+  </data>
+  <data name="TextoIlegible" xml:space="preserve">
+    <value>No se lee bien. Sube una copia completa y nítida.</value>
+  </data>
+  <data name="TextoEquivocado" xml:space="preserve">
+    <value>Este archivo no es {0}. Sube el que se pide.</value>
+  </data>
+  <data name="TextoDatos" xml:space="preserve">
+    <value>Los datos no coinciden con la ficha. Revisa el nombre y el DNI o el CIF.</value>
+  </data>
+  <data name="TextoFueraVigencia" xml:space="preserve">
+    <value>El documento está vencido. Sube uno en vigor.</value>
+  </data>
+  <data name="TextoFirma" xml:space="preserve">
+    <value>Falta la firma o el sello. Sube el documento firmado.</value>
+  </data>
+  <data name="TextoFormato" xml:space="preserve">
+    <value>Sube el documento en PDF.</value>
+  </data>
+  <data name="AtajoMotivo" xml:space="preserve">
+    <value>Elegir el motivo del rechazo</value>
+  </data>
+  <data name="AyudaConfirmarValidar" xml:space="preserve">
+    <value>Intro para validar, Esc para cancelar.</value>
+  </data>
+  <data name="AyudaConfirmarCertificado" xml:space="preserve">
+    <value>Pulsa «Validar documento» para confirmar o Esc para cancelar.</value>
   </data>
 </root>

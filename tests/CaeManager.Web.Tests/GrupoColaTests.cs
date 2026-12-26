@@ -36,6 +36,29 @@ public class GrupoColaTests : BunitContext
         DocumentoId: null, TipoDocumentoId: Guid.NewGuid(), RequisitoId: null,
         TrabajadorNombre: $"Trabajador {n}");
 
+    /// <summary>La cola de Inicio (compacta) y la de Alertas usan la misma tarjeta: las dos dicen el Centro que adelanta la fecha.</summary>
+    [Theory]
+    [InlineData(true, ".grupo-cola-fila-compacta-fecha")]
+    [InlineData(false, ".panel-resolver-item-fecha")]
+    public void La_fecha_dice_el_Centro_que_la_adelanta(bool compacto, string selector)
+    {
+        var fecha = new DateOnly(2027, 1, 15);
+        var item = Item(1, Guid.NewGuid()) with
+        {
+            Tipo = TipoItemBandeja.Vencido,
+            Fecha = fecha,
+            DocumentoId = Guid.NewGuid(),
+            Adelanto = new(null, [new(Guid.NewGuid(), "Planta Norte", fecha, Guid.NewGuid()), new(Guid.NewGuid(), "Planta Sur", fecha, Guid.NewGuid())])
+        };
+
+        var cut = Render<GrupoCola>(p => p.Add(c => c.Grupo, new GrupoColaDto("cliente-1", "Cliente X", true, [item]))
+            .Add(c => c.ExpandidaPorDefecto, true).Add(c => c.Compacto, compacto));
+
+        cut.Find(selector).TextContent.Should().Contain("15/01");
+        cut.FindAll($"{selector} .vencimiento-centros-linea").Select(e => e.TextContent)
+            .Should().Equal("en Planta Norte y 1 Centro más", "Vencimiento del documento sin confirmar");
+    }
+
     [Fact]
     public void Trunca_a_partir_del_sexto_trabajador_con_enlace_al_centro_unico()
     {

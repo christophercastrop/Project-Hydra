@@ -540,6 +540,7 @@ public class VincularTenantContratistaCommandTests
     [InlineData("SinVincular", false)]
     [InlineData("Finalizado", false)]
     [InlineData("Retirada", false)]
+    [InlineData("Eliminada", false)]
     public void El_CIF_de_una_subcontratista_activa_no_se_cambia_si_el_contrato_tiene_limites(string caso, bool bloqueado)
     {
         var inicio = new DateOnly(2026, 1, 1);
@@ -555,6 +556,8 @@ public class VincularTenantContratistaCommandTests
         if (caso == "Retirada")
             typeof(ParticipacionContratoAcceso).GetProperty(nameof(ParticipacionContratoAcceso.Estado))!
                 .SetValue(hija, EstadoParticipacionContrato.Retirada);
+        if (caso == "Eliminada")
+            typeof(CaeManager.Domain.Common.EntidadBase).GetProperty(nameof(CaeManager.Domain.Common.EntidadBase.EstaEliminado))!.SetValue(hija, true);
         if (caso == "Finalizado")
             contrato.Finalizar(inicio.AddDays(30));
 

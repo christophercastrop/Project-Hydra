@@ -65,8 +65,11 @@ public static class CalculadoraEstadoDocumento
     /// única regla para todos los productores (alta, renovación, IA,
     /// importación, plantillas):
     /// <list type="bullet">
-    /// <item>TipoDocumento con vencimiento automático → vence en
-    /// <c>fechaEmision + vigenciaMeses</c>; lo manual se ignora.</item>
+    /// <item>TipoDocumento con vencimiento automático → vence en la fecha que
+    /// llegue antes: la escrita o la calculada (<c>fechaEmision + vigenciaMeses</c>).
+    /// La calculada es el máximo: una fecha escrita posterior no alarga la
+    /// vigencia, y «no caduca» no tiene efecto. Si falta una de las dos, vale
+    /// la otra (decisión de Chris, 2026-12-20).</item>
     /// <item>Si no, una fecha anotada a mano → vence esa fecha.</item>
     /// <item>Si no, «no caduca» solo si alguien lo ha confirmado
     /// expresamente (<paramref name="noCaducaConfirmado"/>).</item>
@@ -82,7 +85,8 @@ public static class CalculadoraEstadoDocumento
         bool noCaducaConfirmado)
     {
         if (aplicaVencimientoAutomatico)
-            return VigenciaDocumento.DesdeFechaOpcional(CalcularFechaVencimiento(fechaEmision, vigenciaMeses));
+            return VigenciaDocumento.DesdeFechaOpcional(
+                LaQueLlegaAntes(fechaVencimientoManual, CalcularFechaVencimiento(fechaEmision, vigenciaMeses)));
 
         if (fechaVencimientoManual is not null && noCaducaConfirmado)
             throw new ArgumentException(
@@ -96,9 +100,25 @@ public static class CalculadoraEstadoDocumento
     }
 
     /// <summary>
+    /// La fecha de vencimiento propia de un Documento ya guardado cuyo tipo vence
+    /// automáticamente: la guardada, si llega antes que la calculada con su
+    /// emisión. Quien corrige el mismo registro sin volver a escribirla se la
+    /// pasa a <see cref="ResolverVigencia"/>, para que mover la emisión no alargue
+    /// un vencimiento que constaba. <c>null</c> si la guardada es la calculada.
+    /// </summary>
+    public static DateOnly? FechaVencimientoPropia(
+        DateOnly fechaEmision, DateOnly? fechaVencimiento, int? vigenciaMeses) =>
+        fechaVencimiento >= CalcularFechaVencimiento(fechaEmision, vigenciaMeses) ? null : fechaVencimiento;
+
+    private static DateOnly? LaQueLlegaAntes(DateOnly? una, DateOnly? otra) =>
+        una is null || otra < una ? otra ?? una : una;
+
+    /// <summary>
     /// Calcula la fecha de vencimiento de un documento a partir de su fecha de
-    /// emisión y la vigencia en meses del TipoDocumento (o de la periodicidad
-    /// especial de un RequisitoDocumental, si el llamador la pasa en su lugar).
+    /// emisión y la vigencia en meses del TipoDocumento. La periodicidad especial
+    /// de un Centro no se pasa aquí en lugar de esa vigencia: solo puede adelantar
+    /// el vencimiento guardado, y eso lo decide
+    /// <see cref="ReglaBloqueoDeAcceso.VencimientoEfectivo"/>.
     /// </summary>
     public static DateOnly? CalcularFechaVencimiento(DateOnly fechaEmision, int? vigenciaMeses) =>
         vigenciaMeses.HasValue ? fechaEmision.AddMonths(vigenciaMeses.Value) : null;

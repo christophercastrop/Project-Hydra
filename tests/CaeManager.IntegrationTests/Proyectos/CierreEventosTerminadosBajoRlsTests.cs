@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Proyectos.Commands.CerrarProyecto;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
@@ -10,6 +11,7 @@ using CaeManager.Infrastructure.Autenticacion;
 using CaeManager.Infrastructure.Coordinacion;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Repositories;
 using CaeManager.Infrastructure.Proyectos;
 using CaeManager.IntegrationTests.Arranque;
 using FluentAssertions;
@@ -203,6 +205,122 @@ public class CierreEventosTerminadosBajoRlsTests
         registros.Should().Contain(r => r.TipoActor == TipoActorAuditoria.Sistema, "el cierre lo hizo el proceso");
         registros.Should().Contain(r => r.TipoActor == TipoActorAuditoria.Persona && r.UsuarioId == usuarioId,
             "la reapertura queda auditada a nombre de la persona que la hizo");
+    }
+
+    /// <summary>
+    /// El cierre a mano, con los interceptores reales y como <c>cae_app_runtime</c>: el Proyecto y la baja de su técnico
+    /// quedan auditados a nombre de la persona, no del Sistema.
+    /// </summary>
+    [Fact]
+    public async Task El_cierre_a_mano_audita_la_baja_del_tecnico_a_nombre_de_la_persona()
+    {
+        var usuarioId = Guid.NewGuid();
+        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(
+            datosDePruebaActivos: false, actorAuditoriaPersonalizado: new ActorFijo(ActorAuditoria.Normal(usuarioId)));
+        var hoy = DiaDeNegocio.Hoy();
+        var tenant = new Tenant("Tenant propietario que cierra una obra");
+        Proyecto obra;
+        ProyectoTecnico tecnico;
+        await using (var propietarioBd = CrearContextoPropietario(arnes.CadenaPropietario, new TenantActualPorAmbito()))
+        {
+            propietarioBd.Tenants.Add(tenant);
+            await propietarioBd.SaveChangesAsync();
+            using (AmbitoTenantExplicito.Establecer(tenant.Id))
+            {
+                var (club, estadio) = await SembrarClienteYCentroAsync(propietarioBd, "Club Deportivo Springfield", "G10380186");
+                obra = Proyecto.Crear(club, estadio, "Reforma de gradas", hoy.AddDays(-60), null, null);
+                propietarioBd.Proyectos.Add(obra);
+                var ana = Trabajador.DeEmpresa(club, "Ana", "Vidal Ruiz", "45678912S");
+                propietarioBd.Trabajadores.Add(ana);
+                await propietarioBd.SaveChangesAsync();
+                tecnico = new ProyectoTecnico(obra.Id, ana.Id, hoy.AddDays(-60));
+                propietarioBd.ProyectosTecnicos.Add(tecnico);
+                await propietarioBd.SaveChangesAsync();
+            }
+        }
+
+        using (AmbitoTenantExplicito.Establecer(tenant.Id))
+        using (var ambito = arnes.Servicios.CreateScope())
+        {
+            var runtime = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            (await new CerrarProyectoCommandHandler(new ProyectoRepository(runtime), new ProyectoTecnicoRepository(runtime),
+                    new AlcanceDatosServiceFalso(), runtime)
+                .Handle(new CerrarProyectoCommand(obra.Id, hoy.AddDays(-7)), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        }
+
+        await using var verificacion = CrearContextoPropietario(arnes.CadenaPropietario, new TenantActualPorAmbito());
+        (await verificacion.ProyectosTecnicos.IgnoreQueryFilters().AsNoTracking().SingleAsync(t => t.Id == tecnico.Id))
+            .FechaBaja.Should().Be(hoy.AddDays(-7));
+        foreach (var entidad in new[] { obra.Id, tecnico.Id })
+            (await verificacion.RegistrosAuditoria.IgnoreQueryFilters().AsNoTracking()
+                .Where(r => r.EntidadId == entidad && r.Accion == "Modificado")
+                .Select(r => new { r.TipoActor, r.UsuarioId }).ToListAsync())
+                .Should().ContainSingle().Which.Should().Be(new { TipoActor = TipoActorAuditoria.Persona, UsuarioId = (Guid?)usuarioId });
+    }
+
+    /// <summary>
+    /// Alguien edita un evento mientras el proceso lo cierra: ese evento y sus participantes esperan juntos al pase siguiente,
+    /// y los demás eventos de su Tenant propietario se cierran en este. El que choca es el primero que se intenta.
+    /// </summary>
+    [Fact]
+    public async Task Un_evento_que_cambia_mientras_se_cierra_no_deja_sin_cerrar_los_demas_de_su_Tenant()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var tenant = new Tenant("Tenant propietario con una edición simultánea");
+        Proyecto queChoca, otro;
+        ProyectoTecnico participanteDelQueChoca, participanteDelOtro;
+        ConflictoDeVersionAlGuardar<Proyecto>? conflicto = null;
+        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(
+            datosDePruebaActivos: false,
+            serviciosAdicionales: s => s.ConfigureDbContext<CaeManagerDbContext>(o => o.AddInterceptors(conflicto!)));
+
+        await using (var propietarioBd = CrearContextoPropietario(arnes.CadenaPropietario, new TenantActualPorAmbito()))
+        {
+            propietarioBd.Tenants.Add(tenant);
+            await propietarioBd.SaveChangesAsync();
+            using (AmbitoTenantExplicito.Establecer(tenant.Id))
+            {
+                var (club, estadio) = await SembrarClienteYCentroAsync(propietarioBd, "Club Deportivo Springfield", "G10380186");
+                queChoca = Proyecto.Crear(club, estadio, "Jornada 1", hoy.AddDays(-9), hoy.AddDays(-8), null, TipoProyecto.Evento);
+                otro = Proyecto.Crear(club, estadio, "Jornada 2", hoy.AddDays(-4), hoy.AddDays(-2), null, TipoProyecto.Evento);
+                propietarioBd.Proyectos.AddRange(queChoca, otro);
+                var ana = Trabajador.DeEmpresa(club, "Ana", "Vidal Ruiz", "45678912S");
+                propietarioBd.Trabajadores.Add(ana);
+                await propietarioBd.SaveChangesAsync();
+                participanteDelQueChoca = new ProyectoTecnico(queChoca.Id, ana.Id, hoy.AddDays(-9));
+                participanteDelOtro = new ProyectoTecnico(otro.Id, ana.Id, hoy.AddDays(-4));
+                propietarioBd.ProyectosTecnicos.AddRange(participanteDelQueChoca, participanteDelOtro);
+                await propietarioBd.SaveChangesAsync();
+            }
+        }
+
+        conflicto = new ConflictoDeVersionAlGuardar<Proyecto>(
+            () => CrearContextoPropietario(arnes.CadenaPropietario, new TenantActualPorAmbito()), queChoca.Id);
+        var job = new CierreEventosTerminadosHostedService(
+            arnes.Servicios.GetRequiredService<IServiceScopeFactory>(),
+            new LiderSiempre(),
+            NullLogger<CierreEventosTerminadosHostedService>.Instance);
+
+        async Task<(DateOnly? Cierre, DateOnly? Baja)> Leer(Proyecto evento, ProyectoTecnico participante)
+        {
+            await using var verificacion = CrearContextoPropietario(arnes.CadenaPropietario, new TenantActualPorAmbito());
+            var cierre = await verificacion.Proyectos.IgnoreQueryFilters().AsNoTracking().SingleAsync(p => p.Id == evento.Id);
+            var baja = await verificacion.ProyectosTecnicos.IgnoreQueryFilters().AsNoTracking().SingleAsync(t => t.Id == participante.Id);
+            return (cierre.FechaCierreReal, baja.FechaBaja);
+        }
+
+        await job.ProcesarAsync(CancellationToken.None);
+
+        conflicto.Provocado.Should().BeTrue("precondición: el guardado chocó con la edición simultánea");
+        (await Leer(queChoca, participanteDelQueChoca)).Should().Be(((DateOnly?)null, (DateOnly?)null),
+            "el evento que chocó y su participante quedan como estaban, los dos");
+        (await Leer(otro, participanteDelOtro)).Should().Be(((DateOnly?)hoy.AddDays(-2), (DateOnly?)hoy.AddDays(-2)),
+            "el choque de otro evento no lo deja abierto");
+
+        await job.ProcesarAsync(CancellationToken.None);
+
+        (await Leer(queChoca, participanteDelQueChoca)).Should().Be(((DateOnly?)hoy.AddDays(-8), (DateOnly?)hoy.AddDays(-8)),
+            "el pase siguiente lo cierra con sus participantes");
     }
 
     private static async Task<(Guid Cliente, Guid Centro)> SembrarClienteYCentroAsync(

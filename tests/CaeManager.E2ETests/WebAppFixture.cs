@@ -308,7 +308,15 @@ public class WebAppFixture : IAsyncLifetime
     /// clonada: sin esto, <c>dotnet test</c> da 8 rojos con un
     /// "Executable doesn't exist at ..." que no dice qué hacer.
     /// </summary>
-    private async Task<IBrowser> LanzarChromiumAsync()
+    private Task<IBrowser> LanzarChromiumAsync() => LanzarChromiumAsync(canal: null);
+
+    /// <summary>
+    /// Un Chromium completo sin ventana, con lector de PDF: el ligero que Playwright usa por defecto no lo tiene, y la pantalla
+    /// de validación no pide el documento a un navegador que no puede enseñarlo. Lo cierra quien lo pide.
+    /// </summary>
+    public Task<IBrowser> LanzarChromiumConLectorDePdfAsync() => LanzarChromiumAsync(canal: "chromium");
+
+    private async Task<IBrowser> LanzarChromiumAsync(string? canal)
     {
         // ExecutablePathChromium solo existe en el sandbox de este entorno de
         // desarrollo — en CI (y en cualquier otra máquina) el Chromium real
@@ -319,6 +327,7 @@ public class WebAppFixture : IAsyncLifetime
         {
             ExecutablePath = File.Exists(ExecutablePathChromium) ? ExecutablePathChromium : null,
             Headless = true,
+            Channel = canal,
         };
 
         try
@@ -753,8 +762,7 @@ public class AppCollectionRetencion : ICollectionFixture<WebAppFixtureConRetenci
 /// Instancia propia (sin variables de entorno extra) solo para
 /// FlujoSoporteTests: abrir un acceso de soporte crea una
 /// AsignacionOperadorDelegado nueva hacia el Cliente Delegante de demo que
-/// sigue existiendo después de cerrar el acceso (cerrar solo desactiva la
-/// DelegacionTenant, no borra la asignación) — con "AppCollection"
+/// existe hasta que se cierra el acceso — con "AppCollection"
 /// compartida, esa segunda asignación deja dos &lt;option&gt; con el mismo
 /// texto en el selector de Cliente activo y rompe
 /// Ayudas.CambiarClienteActivoAsync para el resto de tests de esa
@@ -889,7 +897,7 @@ public sealed class WebAppFixtureEncargoAdministracion : WebAppFixture
     /// Mismo valor que <c>EncargoAdministracion.VersionTextoVigente</c>; se repite porque este
     /// proyecto no referencia Domain (mismo criterio que las constantes de <see cref="Ayudas"/>).
     /// </summary>
-    private const string VersionTextoVigente = "2026-10-09";
+    private const string VersionTextoVigente = "2026-12-24";
 
     private readonly SemaphoreSlim _candado = new(1, 1);
     private string? _encargoId;

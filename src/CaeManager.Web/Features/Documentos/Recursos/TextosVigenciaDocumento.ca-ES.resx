@@ -91,7 +91,7 @@
     <value>Pendent</value>
   </data>
   <data name="Ficha360PorVencer" xml:space="preserve">
-    <value>A punt de vèncer</value>
+    <value>Per vèncer</value>
   </data>
   <data name="Ficha360Vigente" xml:space="preserve">
     <value>Vigent</value>
@@ -155,5 +155,8 @@
   </data>
   <data name="RegistradosVigentesSinDocumentos" xml:space="preserve">
     <value>Sense documents registrats</value>
+  </data>
+  <data name="FechaCaducidadSiLaIndica" xml:space="preserve">
+    <value>Data de caducitat (si el document la indica)</value>
   </data>
 </root>

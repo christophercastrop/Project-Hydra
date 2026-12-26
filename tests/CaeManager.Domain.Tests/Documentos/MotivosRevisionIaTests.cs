@@ -68,6 +68,20 @@ public class MotivosRevisionIaTests
         revision.Motivo.Should().StartWith(MotivosRevisionIa.CertificadoEnNegativo).And.Contain(discrepancia);
     }
 
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public void Un_reproceso_con_otra_emision_retira_el_vencimiento_leido_con_la_anterior(int dias, bool seConserva)
+    {
+        var emision = new DateOnly(2026, 8, 4);
+        var vencimiento = emision.AddMonths(6);
+        var revision = RevisionIaDocumento.Crear(Guid.NewGuid(), 0, null, emision, vencimiento, null, "Sin firma");
+
+        revision.ActualizarLecturaOficial("Sin firma", emision.AddDays(dias));
+
+        revision.FechaVencimientoDetectada.Should().Be(seConserva ? vencimiento : null);
+    }
+
     [Fact]
     public void Un_reproceso_sin_alerta_sustituye_o_retira_la_fecha_y_respeta_la_revision_resuelta()
     {
@@ -191,6 +205,7 @@ public class MotivosRevisionIaTests
     [InlineData("El documento no trae un CIF legible con el que cotejar la identidad del propietario.")]
     [InlineData("El propietario del documento no tiene CIF registrado en la plataforma.")]
     [InlineData("La firma es íntegra pero su emisor no es una CA reconocida de la Administración.")]
+    [InlineData("La firma no cubre el documento completo.")]
     [InlineData("El documento no está firmado digitalmente.")]
     public void Un_motivo_que_no_es_alerta_no_marca_la_revision(string motivo) =>
         Revision(motivo).TieneAlertaDeterminista.Should().BeFalse();

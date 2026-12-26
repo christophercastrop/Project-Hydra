@@ -463,8 +463,10 @@ public class CatalogoIncorporacionCartera(
         if (operacion is null || await PrincipalDeOperacion.HayPrincipalVivoAsync(dbContext, operacion, cancellationToken))
             return false;
 
+        // Sin fecha de fin: un acceso temporal no lleva la marca (AsignacionCartera.DesignarPrincipal).
         var cartera = await CarterasVivasDelOperador(operadorTenantId)
-            .FirstOrDefaultAsync(c => c.AsignacionOperacionId == asignacionOperacionId && c.UsuarioId == usuarioId, cancellationToken);
+            .FirstOrDefaultAsync(c => c.AsignacionOperacionId == asignacionOperacionId && c.UsuarioId == usuarioId
+                                      && c.VigenciaHasta == null, cancellationToken);
         if (cartera is null)
             return false;
 
@@ -492,7 +494,7 @@ public class CatalogoIncorporacionCartera(
 
         var marcable = suyas.FirstOrDefault(c =>
             c.Estado == EstadoAsignacion.Vigente
-            && (c.VigenciaHasta == null || ahora < c.VigenciaHasta)
+            && c.VigenciaHasta == null
             && c.Ambito.EsUniversal
             && (c.Rol == RolIncorporado || c.Rol == RolDeRelevo));
         if (marcable is not null)
@@ -501,7 +503,7 @@ public class CatalogoIncorporacionCartera(
             return ResultadoRelevoPrincipal.CarteraExistenteMarcada;
         }
 
-        // Ya tiene otra cartera no cerrada bajo esta operación (de Consulta, suspendida): el
+        // Ya tiene otra cartera no cerrada bajo esta operación (de Consulta, suspendida, con fecha de fin): el
         // relevo no la sustituye ni le pone otra al lado. No se ensancha en silencio el alcance
         // que otro decidió; la operación queda sin principal.
         if (suyas.Count > 0)

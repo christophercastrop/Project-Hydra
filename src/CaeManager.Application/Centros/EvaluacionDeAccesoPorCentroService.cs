@@ -5,14 +5,18 @@ using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Trabajadores;
 using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Centros;
 
 /// <summary>Una Asignación activa evaluada: quién es el Trabajador y de qué Empresa.</summary>
 /// <param name="EmpresaPropiaId"><c>Trabajador.EmpresaId</c>; <c>null</c> en un Trabajador de subcontratista (lo guarda <c>SubcontrataId</c>).</param>
+/// <param name="EsVoluntario">Su tipo de contratación es voluntario: solo estos pueden estar inactivos, y quien lo mira se
+/// ahorra la consulta cuando no hay ninguno.</param>
 public record AsignacionEvaluada(
-    Guid CentroId, Guid TrabajadorId, string TrabajadorNombre, Guid? EmpresaPropiaId, Guid? EmpresaDelTrabajadorId);
+    Guid CentroId, Guid TrabajadorId, string TrabajadorNombre, Guid? EmpresaPropiaId, Guid? EmpresaDelTrabajadorId,
+    bool EsVoluntario);
 
 /// <summary>Resultado de evaluar los requisitos bloqueantes de un conjunto de Centros: las Asignaciones consideradas y cada requisito evaluado.</summary>
 public record EvaluacionDeAccesoPorCentro(
@@ -186,11 +190,19 @@ public class EvaluacionDeAccesoPorCentroService(
 
         var trabajadores = await trabajadoresContext.Trabajadores
             .Where(t => trabajadorIds.Contains(t.Id))
-            .Select(t => new { t.Id, TrabajadorNombre = t.Nombre + " " + t.Apellidos, t.EmpresaId, t.SubcontrataId })
+            .Select(t => new
+            {
+                t.Id,
+                TrabajadorNombre = t.Nombre + " " + t.Apellidos,
+                t.EmpresaId,
+                t.SubcontrataId,
+                EsVoluntario = t.TipoContratacion == TipoContratacion.Voluntario
+            })
             .ToListAsync(cancellationToken);
 
         var participantes = trabajadores
-            .Select(t => new AsignacionEvaluada(centroId, t.Id, t.TrabajadorNombre, t.EmpresaId, t.EmpresaId ?? t.SubcontrataId))
+            .Select(t => new AsignacionEvaluada(
+                centroId, t.Id, t.TrabajadorNombre, t.EmpresaId, t.EmpresaId ?? t.SubcontrataId, t.EsVoluntario))
             .ToList();
 
         return await EvaluarAsignacionesAsync(participantes, requisitos, hoy, cancellationToken);
@@ -281,7 +293,8 @@ public class EvaluacionDeAccesoPorCentroService(
                 TrabajadorId = trabajador.Id,
                 TrabajadorNombre = trabajador.Nombre + " " + trabajador.Apellidos,
                 trabajador.EmpresaId,
-                trabajador.SubcontrataId
+                trabajador.SubcontrataId,
+                EsVoluntario = trabajador.TipoContratacion == TipoContratacion.Voluntario
             })
             .ToListAsync(cancellationToken);
 
@@ -289,7 +302,8 @@ public class EvaluacionDeAccesoPorCentroService(
             return EvaluacionDeAccesoPorCentro.Vacia;
 
         var asignacionesEvaluadas = asignaciones
-            .Select(a => new AsignacionEvaluada(a.CentroId, a.TrabajadorId, a.TrabajadorNombre, a.EmpresaId, a.EmpresaId ?? a.SubcontrataId))
+            .Select(a => new AsignacionEvaluada(
+                a.CentroId, a.TrabajadorId, a.TrabajadorNombre, a.EmpresaId, a.EmpresaId ?? a.SubcontrataId, a.EsVoluntario))
             .ToList();
 
         return new EvaluacionDeAccesoPorCentro(

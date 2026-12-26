@@ -84,7 +84,7 @@ else
         {
             <Badge Tono="EstadoCentroUi.Tono(_estadoCentro.Estado, _estadoCentro.CumplimientoPorcentaje)">@EstadoCentroUi.Texto(_estadoCentro.Estado, _estadoCentro.CumplimientoPorcentaje)</Badge>
         }
-        @if (_bloqueos.Count > 0)
+        @if (TextoBloqueoDeAcceso.TrabajadoresBloqueados(_bloqueos) > 0)
         {
             @* «Bloqueado» es un estado del Trabajador, nunca del Centro: el Centro dice cuántos Trabajadores están bloqueados en él. *@
             <Badge Tono="TonoBadge.Peligro" ConIcono="true">@TextoBloqueoDeAcceso.Titulo(Textos, TextoBloqueoDeAcceso.TrabajadoresBloqueados(_bloqueos))</Badge>
@@ -173,18 +173,37 @@ else
                         <CampoInfo Etiqueta="Contrato vigente hasta" Valor="@(_detalle.ContratoVigenteHasta?.ToString("dd/MM/yyyy"))" />
                     </div>
                 }
-                @if (_bloqueos.Count > 0)
+                @if (_bloqueos.Any(b => b.TrabajadorId is not null))
                 {
                     <div class="workspace-cabecera-seccion">
                         <h3>@Textos["BloqueadosEncabezado"]</h3>
                     </div>
                     <ul class="workspace-lista-entidades">
                         @{ var clavesBloqueos = new ClavesDeHermanos(); }
-                        @foreach (var bloqueo in _bloqueos)
+                        @foreach (var bloqueo in _bloqueos.Where(b => b.TrabajadorId is not null))
                         {
                             <li class="workspace-tarjeta-requisito" @key="clavesBloqueos.De((bloqueo.TrabajadorId, bloqueo.TipoDocumentoId))">
                                 <span>@TextoBloqueoDeAcceso.Linea(Textos, bloqueo)</span>
                                 <Badge Tono="TonoBadge.Peligro">@Textos["BloqueadoEtiqueta"]</Badge>
+                            </li>
+                        }
+                    </ul>
+                }
+                @if (_bloqueos.Any(b => b.TrabajadorId is null))
+                {
+                    <div class="workspace-cabecera-seccion">
+                        <h3>@Textos["BloqueantesDeEmpresaEncabezado"]</h3>
+                    </div>
+                    <ul class="workspace-lista-entidades">
+                        @{ var clavesDeEmpresa = new ClavesDeHermanos(); }
+                        @foreach (var bloqueo in _bloqueos.Where(b => b.TrabajadorId is null))
+                        {
+                            <li class="workspace-tarjeta-requisito" @key="clavesDeEmpresa.De((bloqueo.EmpresaId, bloqueo.TipoDocumentoId))">
+                                <span>@TextoBloqueoDeAcceso.Linea(Textos, bloqueo)</span>
+                                @if (bloqueo.EmpresaNombre is { } empresa)
+                                {
+                                    <span>@empresa</span>
+                                }
                             </li>
                         }
                     </ul>
@@ -468,7 +487,7 @@ else
                                             <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirEditarCanal(canal)">Editar</Boton>
                                             @if (!canal.EsPrincipal)
                                             {
-                                                <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => MarcarCanalPrincipalAsync(canal)">Marcar principal</Boton>
+                                                <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" Cargando="_marcandoPrincipalId == canal.Id" Deshabilitado="_marcandoPrincipalId is not null" OnClick="() => MarcarCanalPrincipalAsync(canal)">Marcar principal</Boton>
                                             }
                                             <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => PedirConfirmacionEliminarCanal(canal)">Eliminar</Boton>
                                         </div>
@@ -1839,7 +1858,7 @@ else
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Fallo al procesar el archivo subido en Requisitos del Centro");
+            Logger.LogError("Fallo al procesar el archivo subido en Requisitos del Centro. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar("No pudimos procesar el archivo. Intenta nuevamente.", TonoToast.Error);
         }
         finally
@@ -1879,7 +1898,7 @@ else
 
             if (_periodicidadSeleccionEdicion == "personalizado" && periodicidadMeses is null)
             {
-                _mensajeErrorDocumentacion = "Indica un número entero de meses, o deja el campo vacío si no vence.";
+                _mensajeErrorDocumentacion = "Indica un número entero de meses, o elige que valga la vigencia del propio documento.";
                 return;
             }
 
@@ -2185,7 +2204,7 @@ else
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "Fallo al identificar la plataforma de un acceso por su dirección");
+            Logger.LogWarning("Fallo al identificar la plataforma de un acceso por su dirección. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _proveedorPuestoPorLaUrl = true;
             _proveedorPlataformaCaeIdEdicion = string.Empty;
             _mostrarSelectorManualProveedor = true;
@@ -2520,8 +2539,14 @@ else
         }
     }
 
+    /// <summary>Acceso que se está marcando como principal: mientras corre, un segundo clic no vuelve a enviar la orden.</summary>
+    private Guid? _marcandoPrincipalId;
+
     private async Task MarcarCanalPrincipalAsync(CanalGestionResumenDto canal)
     {
+        if (_marcandoPrincipalId is not null) return;
+        _marcandoPrincipalId = canal.Id;
+
         try
         {
             var resultado = await Mediator.Send(new MarcarCanalGestionPrincipalCommand(canal.Id));
@@ -2538,6 +2563,10 @@ else
         catch (Exception)
         {
             ToastService.Mostrar("No pudimos cambiar el acceso principal. Intenta nuevamente en unos segundos.", TonoToast.Error);
+        }
+        finally
+        {
+            _marcandoPrincipalId = null;
         }
     }
 

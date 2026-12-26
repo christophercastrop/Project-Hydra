@@ -896,6 +896,52 @@ public class ContratoAccesoAutorizacionTests
     }
 
     [Fact]
+    public void Suspender_exige_el_identificador_del_contrato()
+    {
+        var orden = new CambiarSuspensionContratoAccesoCommand(Guid.Empty, AccionSuspensionContrato.Suspender, Guid.NewGuid());
+
+        var resultado = new CambiarSuspensionContratoAccesoCommandValidator().Validate(orden);
+
+        resultado.Errors.Should().ContainSingle().Which.PropertyName.Should().Be(nameof(orden.Id));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Suspender_exige_un_usuario_identificado(bool identificadorVacio)
+    {
+        var contrato = ContratoExistente();
+        var usuario = new CurrentUserServiceFalso(identificadorVacio ? Guid.Empty : null);
+        var handler = new CambiarSuspensionContratoAccesoCommandHandler(_repositorio, ConsultasDeEdicion(),
+            new AlcanceDatosServiceFalso(), _unitOfWork, usuario, new AutorizacionInboundQuePermite(),
+            new InvalidadorAlcanceInerte(), new TransaccionDeComandoFalsa());
+
+        var resultado = await handler.Handle(new(contrato.Id, AccionSuspensionContrato.Suspender, contrato.Version), default);
+
+        resultado.Error.Should().Be(ContratoAccesoErrores.SinUsuario);
+        contrato.Estado.Should().Be(EstadoContratoAcceso.Activo);
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Suspender_revalida_el_centro_al_releer_el_contrato()
+    {
+        var contrato = ContratoExistente();
+        var centros = new List<Guid> { _centro.Id };
+        var cartera = new AlcanceDatosServiceFalso(false, [_cliente.Id], centroIdsVisibles: centros);
+        var handler = new CambiarSuspensionContratoAccesoCommandHandler(_repositorio, ConsultasDeEdicion(),
+            cartera, _unitOfWork, new CurrentUserServiceFalso(_usuario), new AutorizacionInboundQuePermite(),
+            new RetiraCentroAlReleer(centros), new TransaccionDeComandoFalsa());
+
+        var resultado = await handler.Handle(new(contrato.Id, AccionSuspensionContrato.Suspender, contrato.Version), default);
+
+        centros.Should().BeEmpty();
+        resultado.Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
+        contrato.Estado.Should().Be(EstadoContratoAcceso.Activo);
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Cerrar_suspender_y_reanudar_revalidan_la_capacidad_incluso_si_la_cartera_no_cambia()
     {
         var contrato = ContratoExistente();

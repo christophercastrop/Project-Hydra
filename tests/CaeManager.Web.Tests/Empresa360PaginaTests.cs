@@ -660,7 +660,7 @@ public partial class Empresa360PaginaTests : BunitContext
             .Should().BeTrue("la maqueta (§ C) fija el diálogo en 600 px y Modal solo ofrece 420/520/720");
         System.Text.RegularExpressions.Regex.IsMatch(paquete, @"\.paquete-dialogo\s*\{\s*display:\s*contents;")
             .Should().BeTrue("el contenedor no puede ser un elemento más, con su gap, de la fila de acciones de la cabecera");
-        paquete.Should().NotContain("Inter", "la aplicación no carga Inter: la familia viene de --font-family");
+        paquete.Should().NotContain("Inter", "la familia viene de --font-family, que ya trae Inter y su respaldo");
     }
 
     private static string LeerHoja(string carpeta, string fichero)
@@ -1847,7 +1847,7 @@ public partial class Empresa360PaginaTests : BunitContext
         await Pestana(cut, "Clientes").ClickAsync(new MouseEventArgs());
 
         cut.Markup.Should().Contain("Sin Clientes que puedas consultar")
-            .And.Contain("o no están dentro de tu alcance de gestión");
+            .And.Contain("o no tienes acceso a ellos");
         cut.Markup.Should().NotContain("todavía no tiene ningún cliente");
     }
 
@@ -2175,5 +2175,104 @@ public partial class Empresa360PaginaTests : BunitContext
 
         cut.WaitForAssertion(() => EditorNotaAbierto(cut).Should().BeFalse());
         TarjetaNota(cut)!.TextContent.Should().Contain("Lo de la otra persona.");
+    }
+
+    private const string NotaDeLaSegunda = "Entregan los lunes.";
+
+    private static Guid ConSegundaEmpresa(MediatorFalso mediador)
+    {
+        var otraId = Guid.NewGuid();
+        mediador.Detalles[otraId] = new EmpresaDetalleDto(otraId, "Montajes Ebro S.L.", "B-50.111.222",
+            new DateTime(2024, 1, 10, 9, 0, 0, DateTimeKind.Utc), [], Guid.NewGuid(), "4321", "Metal de Zaragoza", false)
+            with
+        { Notas = NotaDeLaSegunda, NotaInternaVisible = true };
+        return otraId;
+    }
+
+    private void CambiarDeEmpresa(IRenderedComponent<EmpresaDetalle> cut, Guid empresaId)
+    {
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"empresas/{empresaId}");
+        cut.Render(p => p.Add(x => x.EmpresaId, empresaId));
+        cut.WaitForAssertion(() => cut.FindAll("[aria-busy=true]").Should().BeEmpty());
+    }
+
+    private static void AbrirEditorDeNota(IRenderedComponent<EmpresaDetalle> cut)
+    {
+        TarjetaNota(cut)!.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Editar →").Click();
+        cut.WaitForAssertion(() => EditorNotaAbierto(cut).Should().BeTrue());
+    }
+
+    [Fact]
+    public void Tras_un_conflicto_la_nota_de_otra_Empresa_empieza_limpia()
+    {
+        var mediador = Registrar(Empresa());
+        ConNota(mediador, NotaGuardada);
+        var otraId = ConSegundaEmpresa(mediador);
+        mediador.ResultadoNota = Result.Fallo(Error.Crear(ConcurrenciaOptimista.CodigoConflicto, "Otra persona guardó antes."));
+        var cut = Renderizar();
+        AbrirEditorDeNota(cut);
+        EditorNota(cut).QuerySelector("textarea")!.Input("Borrador de la primera.");
+        EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.Click();
+        cut.WaitForAssertion(() => EditorNotaAbierto(cut).Should().BeFalse());
+
+        CambiarDeEmpresa(cut, otraId);
+        AbrirEditorDeNota(cut);
+
+        EditorNota(cut).QuerySelector("textarea")!.TextContent.Should().Be(NotaDeLaSegunda);
+    }
+
+    [Fact]
+    public async Task Cambiar_de_Empresa_durante_un_guardado_deja_guardar_la_nota_de_la_siguiente()
+    {
+        var mediador = Registrar(Empresa());
+        ConNota(mediador, NotaGuardada);
+        var otraId = ConSegundaEmpresa(mediador);
+        var guardado = new TaskCompletionSource();
+        mediador.Retener = p => p is GuardarNotaInternaEmpresaCommand c && c.Id == EmpresaId ? guardado.Task : null;
+        var cut = Renderizar();
+        AbrirEditorDeNota(cut);
+        EditorNota(cut).QuerySelector("textarea")!.Input("Borrador de la primera.");
+        EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.Click();
+
+        CambiarDeEmpresa(cut, otraId);
+        await cut.InvokeAsync(() => guardado.SetResult());
+
+        EditorNotaAbierto(cut).Should().BeFalse("el formulario abierto era el de la Empresa anterior");
+        AbrirEditorDeNota(cut);
+        EditorNota(cut).QuerySelector("textarea")!.TextContent.Should().Be(NotaDeLaSegunda);
+        EditorNota(cut).QuerySelector("textarea")!.Input("Entregan los martes.");
+        EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.Click();
+
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<GuardarNotaInternaEmpresaCommand>().Last()
+            .Should().Match<GuardarNotaInternaEmpresaCommand>(c => c.Id == otraId));
+    }
+
+    [Fact]
+    public async Task El_guardado_retenido_de_una_Empresa_no_impide_guardar_la_nota_de_otra_ni_la_avisa()
+    {
+        var mediador = Registrar(Empresa());
+        ConNota(mediador, NotaGuardada);
+        var otraId = ConSegundaEmpresa(mediador);
+        var guardado = new TaskCompletionSource();
+        mediador.Retener = p => p is GuardarNotaInternaEmpresaCommand c && c.Id == EmpresaId ? guardado.Task : null;
+        var cut = Renderizar();
+        AbrirEditorDeNota(cut);
+        EditorNota(cut).QuerySelector("textarea")!.Input("Borrador de la primera.");
+        EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.Click();
+
+        CambiarDeEmpresa(cut, otraId);
+        AbrirEditorDeNota(cut);
+        EditorNota(cut).QuerySelector("textarea")!.Input("Entregan los martes.");
+        EditorNota(cut).QuerySelector(".drawer-pie .boton-primario")!.Click();
+
+        // El primer guardado sigue retenido mientras sale el segundo.
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<GuardarNotaInternaEmpresaCommand>().Last().Id.Should().Be(otraId));
+        var toasts = Services.GetRequiredService<ToastService>();
+        cut.WaitForAssertion(() => toasts.Mensajes.Should().ContainSingle(m => m.Mensaje == "Nota interna guardada."));
+
+        await cut.InvokeAsync(() => guardado.SetResult());
+
+        toasts.Mensajes.Should().ContainSingle(m => m.Mensaje == "Nota interna guardada.",
+            "el guardado que termina después es de la Empresa que ya no se está viendo");
     }
 }

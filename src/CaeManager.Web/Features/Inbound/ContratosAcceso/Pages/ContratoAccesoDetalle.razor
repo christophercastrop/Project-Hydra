@@ -106,6 +106,14 @@
                     {
                         <Boton Variante="VarianteBoton.Secundario" OnClick="() => PedirAccion(AccionContrato.Finalizar)">@Textos["BotonFinalizar"]</Boton>
                     }
+                    @if (PuedeSuspender)
+                    {
+                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => PedirAccion(AccionContrato.Suspender)">@Textos["BotonSuspender"]</Boton>
+                    }
+                    @if (PuedeReanudar)
+                    {
+                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => PedirAccion(AccionContrato.Reanudar)">@Textos["BotonReanudar"]</Boton>
+                    }
                     @if (PuedeDarDeAltaDeNuevo)
                     {
                         <Boton Variante="VarianteBoton.Secundario" OnClick="() => { if (PuedeAbrirDialogo) _dandoDeAlta = true; }">@Textos["BotonDarDeAltaDeNuevo"]</Boton>
@@ -313,8 +321,18 @@
     <DialogoConfirmacion @key="clavesDialogos.De(f.Contrato.Id)" Visible="_accion != AccionContrato.Ninguna"
                          VisibleChanged="v => { if (visita == _visita) CerrarAccion(v); }" Titulo="@TituloAccion" Mensaje="@MensajeAccion"
                          TextoBotonConfirmar="@TextoConfirmarAccion" TextoBotonDescartar="@(_accion == AccionContrato.Invitar ? Textos["InvCancelar"] : Textos["BotonCancelar"])"
-                         VarianteConfirmar="@(_accion == AccionContrato.Invitar ? VarianteBoton.Primario : VarianteBoton.Destructivo)"
+                         VarianteConfirmar="@(_accion is AccionContrato.Invitar or AccionContrato.Reanudar ? VarianteBoton.Primario : VarianteBoton.Destructivo)"
+                         ConfirmarDeshabilitado="!AccionDisponible"
                          EnProgreso="_enProgreso" OnConfirmar="() => SiSigueEnLaFicha(ConfirmarAccionAsync)">
+        @if (ConsecuenciasAccion is { Count: > 0 } consecuencias)
+        {
+            <ul class="inbound-consecuencias" data-pieza="consecuencias">
+                @foreach (var consecuencia in consecuencias)
+                {
+                    <li>@consecuencia</li>
+                }
+            </ul>
+        }
         @if (_errorAccion is not null)
         {
             <p class="campo-mensaje-error" role="alert" data-pieza="error-accion">@_errorAccion</p>

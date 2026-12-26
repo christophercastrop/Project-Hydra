@@ -1,6 +1,7 @@
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
+using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Documentos;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -17,7 +18,9 @@ namespace CaeManager.Application.Centros.Queries.ObtenerDocumentacionBloqueanteP
 /// y solo en los Centros que exigen ese documento. Una fila por Trabajador, Centro y requisito. «Bloqueado» es un estado del
 /// Trabajador, nunca del Centro. Un Trabajador sin documentación es una fila como cualquier otra (no hay «alta nueva» exenta).
 /// Sustituye a ObtenerRequisitosDocumentalesPendientesQuery/RequisitoDocumental (retirados): antes era un check manual a nivel
-/// de Centro, ahora es automático y por Trabajador.
+/// de Centro, ahora es automático y por Trabajador. Un voluntario inactivo (<see cref="IVoluntariosInactivos"/>) no tiene filas
+/// propias; si un requisito de Empresa solo afecta en el Centro a voluntarios inactivos, sale una fila de la Empresa, sin
+/// Trabajador (decisión del 2026-12-25).
 /// </summary>
 /// <param name="CentroId">Limita el resultado a ese Centro (el detalle por Trabajador del Centro 360); <c>null</c> = todos los visibles (Mi trabajo).</param>
 [AreaDelEncargo("Centros")]
@@ -26,12 +29,14 @@ public record ObtenerDocumentacionBloqueantePendienteQuery(Guid? CentroId = null
 
 /// <param name="ClienteId">Cliente del Centro — alimenta la agrupación "por situación" del rediseño de Inicio (hallazgo P-03 de la auditoría de producto 2026-08-16). El Centro ya es exacto aquí, así que no hace falta ningún criterio de desambiguación.</param>
 /// <param name="EmpresaId">Empresa del Trabajador (<c>Trabajador.EmpresaId</c>) — sub-agrupación Empresa→Trabajador de "Requiere atención" en vocabulario Consultora (GrupoCola). En una fila de ámbito Empresa es la Empresa dueña del requisito, sea cual sea la columna que la guarde.</param>
+/// <param name="TrabajadorId"><c>null</c> (igual que <c>TrabajadorNombre</c>) en la fila de un requisito de Empresa que hoy no
+/// tiene a ningún Trabajador activo detrás: quien cuenta Trabajadores bloqueados no la cuenta.</param>
 /// <param name="Ambito">Quién es el sujeto del requisito: el Trabajador o su Empresa.</param>
 /// <param name="Situacion">Ausente, Vencido, o pendiente en la plataforma del Centro (sin subir o subido sin validar): todos bloquean igual; solo cambia lo que hay que hacer.</param>
 /// <param name="ToleranciaDias">Tolerancia que rige en este Centro para el Tipo; con valor mayor que 0, un Vencido es un fin de tolerancia.</param>
 /// <param name="VencimientoEfectivo">Cuándo venció en este Centro el documento (con su vigencia propia); <c>null</c> si está ausente.</param>
 public record DocumentacionBloqueantePendienteDto(
-    Guid CentroId, string CentroNombre, Guid TrabajadorId, string TrabajadorNombre,
+    Guid CentroId, string CentroNombre, Guid? TrabajadorId, string? TrabajadorNombre,
     Guid TipoDocumentoId, string TipoDocumentoNombre,
     Guid? ClienteId = null, string? ClienteNombre = null,
     Guid? EmpresaId = null, string? EmpresaNombre = null,
@@ -44,6 +49,7 @@ public class ObtenerDocumentacionBloqueantePendienteQueryHandler(
     ICentrosQueryContext centrosContext,
     ITiposDocumentoQueryContext tiposDocumentoContext,
     IEmpresasQueryContext empresasContext,
+    IVoluntariosInactivos voluntariosInactivos,
     IEvaluacionDeAccesoPorCentroService evaluacionDeAcceso)
     : IRequestHandler<ObtenerDocumentacionBloqueantePendienteQuery, IReadOnlyList<DocumentacionBloqueantePendienteDto>>
 {
@@ -60,8 +66,30 @@ public class ObtenerDocumentacionBloqueantePendienteQueryHandler(
         if (bloqueos.Count == 0)
             return [];
 
-        var centroIds = bloqueos.Select(b => b.CentroId).Distinct().ToList();
-        var tipoIds = bloqueos.Select(b => b.TipoDocumentoId).Distinct().ToList();
+        var voluntarios = evaluacion.Asignaciones.Where(a => a.EsVoluntario).Select(a => a.TrabajadorId).ToHashSet();
+        var inactivos = await voluntariosInactivos.EntreAsync(
+            bloqueos.Select(b => b.TrabajadorId).Where(voluntarios.Contains).Distinct().ToList(), cancellationToken);
+        // La Empresa sigue debiendo su documento aunque en el Centro solo le queden voluntarios inactivos: esas claves
+        // (Centro, Empresa, Tipo) se conservan, sin Trabajador.
+        var conTrabajadorActivo = bloqueos
+            .Where(b => b.Ambito == AmbitoAplicacion.Empresa && !inactivos.Contains(b.TrabajadorId))
+            .Select(b => (b.CentroId, b.EmpresaId, b.TipoDocumentoId))
+            .ToHashSet();
+        var soloDeLaEmpresa = bloqueos
+            .Where(b => b.Ambito == AmbitoAplicacion.Empresa && inactivos.Contains(b.TrabajadorId)
+                && !conTrabajadorActivo.Contains((b.CentroId, b.EmpresaId, b.TipoDocumentoId)))
+            .DistinctBy(b => (b.CentroId, b.EmpresaId, b.TipoDocumentoId))
+            .ToList();
+        bloqueos.RemoveAll(b => inactivos.Contains(b.TrabajadorId));
+
+        if (bloqueos.Count == 0 && soloDeLaEmpresa.Count == 0)
+            return [];
+
+        var filasDeSalida = bloqueos.Select(b => (Requisito: b, SinTrabajador: false))
+            .Concat(soloDeLaEmpresa.Select(b => (Requisito: b, SinTrabajador: true)))
+            .ToList();
+        var centroIds = filasDeSalida.Select(f => f.Requisito.CentroId).Distinct().ToList();
+        var tipoIds = filasDeSalida.Select(f => f.Requisito.TipoDocumentoId).Distinct().ToList();
 
         var centros = await NombreYClienteDeCentros.LeerAsync(centrosContext, empresasContext, centroIds, cancellationToken);
 
@@ -74,8 +102,8 @@ public class ObtenerDocumentacionBloqueantePendienteQueryHandler(
             .GroupBy(a => a.TrabajadorId)
             .ToDictionary(g => g.Key, g => g.First());
 
-        var empresaIdsParaNombre = bloqueos
-            .Select(b => b.EmpresaId ?? trabajadores[b.TrabajadorId].EmpresaPropiaId)
+        var empresaIdsParaNombre = filasDeSalida
+            .Select(f => f.Requisito.EmpresaId ?? trabajadores[f.Requisito.TrabajadorId].EmpresaPropiaId)
             .Where(id => id is not null)
             .Select(id => id!.Value)
             .Distinct()
@@ -87,7 +115,7 @@ public class ObtenerDocumentacionBloqueantePendienteQueryHandler(
                 .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);
 
         var pendientes = new List<DocumentacionBloqueantePendienteDto>();
-        foreach (var bloqueo in bloqueos)
+        foreach (var (bloqueo, sinTrabajador) in filasDeSalida)
         {
             if (!centros.TryGetValue(bloqueo.CentroId, out var centro)) continue;
             if (!tipos.TryGetValue(bloqueo.TipoDocumentoId, out var tipoNombre)) continue;
@@ -99,7 +127,8 @@ public class ObtenerDocumentacionBloqueantePendienteQueryHandler(
                 : null;
 
             pendientes.Add(new DocumentacionBloqueantePendienteDto(
-                bloqueo.CentroId, centro.Nombre, bloqueo.TrabajadorId, trabajador.TrabajadorNombre,
+                bloqueo.CentroId, centro.Nombre,
+                sinTrabajador ? null : bloqueo.TrabajadorId, sinTrabajador ? null : trabajador.TrabajadorNombre,
                 bloqueo.TipoDocumentoId, tipoNombre,
                 ClienteId: centro.ClienteId, ClienteNombre: centro.ClienteNombre,
                 EmpresaId: empresaId, EmpresaNombre: empresaNombre,

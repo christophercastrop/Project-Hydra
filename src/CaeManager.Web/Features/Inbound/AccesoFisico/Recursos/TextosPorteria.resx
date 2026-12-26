@@ -102,6 +102,9 @@
   <data name="DatoFechaMaxima" xml:space="preserve">
     <value>Acceso hasta</value>
   </data>
+  <data name="DatoDentroDesde" xml:space="preserve">
+    <value>Ya está dentro desde</value>
+  </data>
   <data name="PendientesTitulo" xml:space="preserve">
     <value>Requisitos pendientes</value>
   </data>
@@ -116,6 +119,9 @@
   </data>
   <data name="EstadoPendienteDeSubir" xml:space="preserve">
     <value>Sin nueva documentación validada</value>
+  </data>
+  <data name="EstadoPendienteDeValidar" xml:space="preserve">
+    <value>Pendiente de validar</value>
   </data>
   <data name="EstadoRechazado" xml:space="preserve">
     <value>Rechazado · sin nueva validación</value>

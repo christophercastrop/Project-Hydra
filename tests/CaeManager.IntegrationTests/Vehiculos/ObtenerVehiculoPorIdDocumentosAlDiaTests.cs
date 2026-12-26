@@ -172,6 +172,29 @@ public class ObtenerVehiculoPorIdDocumentosAlDiaTests : IAsyncLifetime
         (await ObtenerAsync(_recienCreado))!.Notas.Should().Be(nota);
     }
 
+    [Fact]
+    public async Task Con_la_Empresa_eliminada_la_ficha_abre_y_lo_dice()
+    {
+        var antes = await ObtenerAsync(_recienCreado);
+        antes!.EmpleadorEliminado.Should().BeFalse("control");
+
+        await using (var contexto = CrearContexto())
+        {
+            var empresa = await contexto.Empresas.SingleAsync(e => e.Id == antes.EmpresaId);
+            empresa.MarcarComoEliminado(Guid.NewGuid());
+            await contexto.SaveChangesAsync();
+        }
+
+        await using (var contexto = CrearContexto())
+            (await contexto.Empresas.AnyAsync(e => e.Id == antes.EmpresaId)).Should().BeFalse("control: el filtro global la oculta");
+
+        var despues = await ObtenerAsync(_recienCreado);
+
+        despues.Should().NotBeNull();
+        despues!.EmpleadorEliminado.Should().BeTrue();
+        despues.EmpleadorNombre.Should().Be("Empresa eliminada");
+    }
+
     private async Task<VehiculoDetalleDto?> ObtenerAsync(Guid vehiculoId, string rol = "GestorCae")
     {
         await using var contexto = CrearContexto();

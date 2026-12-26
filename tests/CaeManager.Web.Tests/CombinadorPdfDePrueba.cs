@@ -14,10 +14,11 @@ internal sealed class CombinadorPdfDePrueba : ICombinadorPdfSubida
         turnos ?? new LimitadorProcesosAislados(1), new LanzadorProcesoAislado(NullLogger<LanzadorProcesoAislado>.Instance),
         NullLogger<CombinadorPdfSubida>.Instance);
 
-    public async Task<byte[]> CombinarAsync(int cantidad, long bytesEntrada, Func<int, CancellationToken, Task<byte[]>> obtenerPdf,
+    public async Task<PdfCombinado> CombinarAsync(int cantidad, long bytesEntrada, Func<int, CancellationToken, Task<byte[]>> obtenerPdf,
         bool exigirPaginas, Action<int?>? alCambiarOrigen, CancellationToken cancellationToken)
     {
         using var documento = new PdfDocument();
+        var firmas = new List<FirmaEnArchivoSubido>();
         int? origen = null;
         try
         {
@@ -25,8 +26,8 @@ internal sealed class CombinadorPdfDePrueba : ICombinadorPdfSubida
             {
                 origen = i;
                 var pdf = await obtenerPdf(i, cancellationToken);
-                if (PdfSharpUnidorPdf.IncorporarSubida(documento, pdf, exigirPaginas) != ProtocoloProcesoHerramientasPdf.Incorporado)
-                    throw new InvalidDataException();
+                var estado = PdfSharpUnidorPdf.IncorporarSubida(documento, pdf, exigirPaginas, esLaUnica: cantidad == 1);
+                firmas.Add(ProtocoloProcesoHerramientasPdf.FirmaDeEntradaIncorporada(estado) ?? throw new InvalidDataException());
             }
             origen = null;
         }
@@ -42,6 +43,6 @@ internal sealed class CombinadorPdfDePrueba : ICombinadorPdfSubida
 
         using var salida = new MemoryStream();
         documento.Save(salida);
-        return salida.ToArray();
+        return new PdfCombinado(salida.ToArray(), firmas);
     }
 }

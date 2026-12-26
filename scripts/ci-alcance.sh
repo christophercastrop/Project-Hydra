@@ -20,6 +20,10 @@
 #                 terminado en `success` y con el mismo SHA que se acaba de
 #                 empujar. Un push directo o un revert manual no lo tienen:
 #                 corre todo.
+#                 SIN cola de fusión (2026-12-24): se saltan integración y E2E
+#                 SOLO si la CI de una PR ya los pasó sobre un árbol de ficheros
+#                 IDÉNTICO al que acaba de llegar a main. k6 corre siempre. Ver
+#                 alcance_push_sin_cola.
 #   pull_request  SIN cola de fusión (COLA_DE_FUSION distinto de `true`):
 #                 integración y E2E corren, salvo si TODOS los ficheros son
 #                 tests de arquitectura o bUnit (no entran en esas dos suites
@@ -32,6 +36,8 @@
 #                 diff toca las rutas de abajo o si la PR lleva la etiqueta
 #                 `CI: completo`. k6 solo con la etiqueta o si cambia la propia
 #                 infraestructura de CI.
+#                 Con la PR en borrador nada de esto corre todavía, diga lo que
+#                 diga este guion (ver BORRADOR en ci.yml).
 #   otro evento   Todo.
 #
 # FALLO CERRADO = CORRER. Cada salida es `true` salvo que este guion pueda
@@ -59,10 +65,12 @@
 # arranca con WebApplicationFactory. Si vuelve a aparecer en la cola, se añade
 # Web a re_integracion.
 #
-# Entradas (entorno): EVENTO, GITHUB_REPOSITORY, GITHUB_SHA, PR_NUMERO (solo en
+# Entradas: el checkout de GITHUB_SHA como directorio actual (solo en push sin
+# cola) y, del entorno, EVENTO, GITHUB_REPOSITORY, GITHUB_SHA, PR_NUMERO (solo en
 # pull_request), COLA_DE_FUSION (`true` solo si main tiene cola de fusión con
 # este workflow en `merge_group`; cualquier otro valor, o vacío, es «no hay
-# cola»), GH_TOKEN (lo usa `gh`). Salidas: `integracion`, `e2e` y
+# cola»), GITHUB_RUN_ATTEMPT (solo un `1` permite dar por probado el árbol en un
+# push a main), GH_TOKEN (lo usa `gh`). Salidas: `integracion`, `e2e` y
 # `carga`, `true` o `false`, en $GITHUB_OUTPUT y en la salida estándar.
 # Sin `jq`: todo el filtrado usa el `--jq` integrado de `gh`.
 set -uo pipefail
@@ -155,6 +163,68 @@ alcance_push() {
     todo "no se pudo consultar los runs del grupo de fusión: corre todo."
   fi
   todo "ningún run del grupo de fusión en verde para $SHA (push directo, revert o commit ajeno a la cola): corre todo."
+}
+
+# Sin cola de fusión: ¿la CI de una PR ya probó exactamente estos ficheros?
+#
+# La CI de una PR no prueba su rama: prueba la fusión de la rama con main. Si
+# main no avanzó entre ese run y la fusión, el commit que llega a main tiene el
+# mismo árbol de git, byte a byte: repetir integración y E2E prueba el mismo
+# código. Solo podría cambiar lo que no está en el árbol (la fecha, un paquete de
+# apt), y por eso la prueba caduca a las 72 h de crearse el run. Medido del
+# 2026-12-02 al 2026-12-24: 124 de 451 fusiones, y la mitad de los runs de main que llegaban a terminar. Si main avanzó, el
+# árbol es otro, nadie ha probado esa combinación y corre todo, como antes.
+#
+# La prueba es el artefacto `arbol-probado-<sha del árbol>` que «Build, format y
+# tests» publica al final de un run de PR en el que integración y E2E se
+# ejecutaron de verdad. Aquí no se cree al nombre: el run que lo publicó tiene
+# que ser de este repositorio (no de un fork), de ci.yml, de pull_request y haber
+# terminado entero en verde.
+MAX_ANTIGUEDAD_ARBOL_S=$((72 * 3600))
+alcance_push_sin_cola() {
+  if [[ -z "$REPO" || -z "$SHA" ]]; then
+    todo "sin repositorio o sin SHA: corre todo."
+  fi
+  local cabeza arbol artefactos nombre caducado creado creado_s id_run repo_run repo_cabeza_run datos
+  local evento estado concl ruta repo repo_cabeza
+  # Relanzar un run rojo de main tiene que repetir lo que falló, no taparlo con
+  # la prueba de la PR. Vale para «Re-run all jobs». Con «Re-run failed jobs» este
+  # job no se repite si acabó en verde: lo que se saltó sigue saltado, y no pudo
+  # ser lo que falló.
+  if [[ "${GITHUB_RUN_ATTEMPT:-}" != "1" ]]; then
+    todo "no es el primer intento de este run (o no se sabe): corre todo."
+  fi
+  if ! cabeza="$(git rev-parse HEAD)" || [[ "$cabeza" != "$SHA" ]]; then
+    todo "el checkout no está en $SHA: corre todo."
+  fi
+  if ! arbol="$(git rev-parse 'HEAD^{tree}')" || [[ ! "$arbol" =~ ^[0-9a-f]{40}$ ]]; then
+    todo "no se pudo leer el árbol de $SHA: corre todo."
+  fi
+  if ! artefactos="$(gh api "repos/$REPO/actions/artifacts?name=arbol-probado-$arbol&per_page=100" \
+      --jq '.artifacts[] | [.name, (.expired | tostring), .workflow_run.id, .workflow_run.repository_id, .workflow_run.head_repository_id] | map(. // "") | join("|")')"; then
+    todo "no se pudieron consultar los árboles probados: corre todo."
+  fi
+  while IFS='|' read -r nombre caducado id_run repo_run repo_cabeza_run; do
+    [[ "$nombre" == "arbol-probado-$arbol" && "$caducado" == "false" && "$id_run" =~ ^[0-9]+$ ]] || continue
+    [[ -n "$repo_run" && "$repo_run" == "$repo_cabeza_run" ]] || continue
+    if ! datos="$(gh api "repos/$REPO/actions/runs/$id_run" \
+        --jq '[.created_at, .event, .status, .conclusion, .path, .repository.full_name, .head_repository.full_name] | map(. // "") | join("|")')"; then
+      continue
+    fi
+    IFS='|' read -r creado evento estado concl ruta repo repo_cabeza <<< "$datos"
+    # La fecha es la del run, que un rerun no cambia; la del artefacto se
+    # renovaría al relanzar solo el agregador. `date -d ""` devuelve hoy a
+    # medianoche: sin fecha no hay prueba.
+    [[ -n "$creado" ]] && creado_s="$(date -d "$creado" +%s 2>/dev/null)" || continue
+    (( $(date +%s) - creado_s <= MAX_ANTIGUEDAD_ARBOL_S )) || continue
+    if [[ "$evento" == "pull_request" && "$estado" == "completed" && "$concl" == "success" \
+          && "$ruta" == "$WORKFLOW_RUTA" && "$repo" == "$REPO" && "$repo_cabeza" == "$REPO" ]]; then
+      integracion=false; e2e=false; carga=true
+      motivo="la CI de la PR ya pasó integración y E2E sobre este mismo árbol ($arbol, run $id_run): no se repiten. k6 corre."
+      emitir
+    fi
+  done <<< "$artefactos"
+  todo "ninguna CI de PR en verde sobre el árbol $arbol (main avanzó antes de fusionar, o es un push directo): corre todo."
 }
 
 # --- pull_request: rutas del diff y etiqueta ---------------------------------
@@ -261,7 +331,8 @@ alcance_pr() {
 # packages.lock.json de esos proyectos cae en RE_INFRA y corre todo. Lo que
 # la PR sí cambia (esos tests) lo ejecuta «Compilación y tests unitarios»
 # (bUnit incluido), que no depende del alcance, y el `push` a main vuelve a
-# correrlo todo sobre el commit fusionado.
+# correrlo todo sobre el commit fusionado, salvo que una PR ya probara ese
+# mismo árbol.
 #
 # Domain.Tests y Application.Tests NO entran, aunque tampoco los compilen las
 # suites pesadas: su cobertura se suma a la de integración en el trinquete del
@@ -297,13 +368,18 @@ alcance_pr_sin_cola() {
   local txt_p="no corren: la PR solo toca tests de arquitectura o bUnit" txt_c="no corre en la PR (no obligatoria; corre en main)"
   [[ -n "$porque_pesados" ]] && txt_p="corren por «$porque_pesados»"
   [[ -n "$porque_carga" ]] && txt_c="corre por «$porque_carga»"
-  motivo="PR #$PR_NUMERO sin cola de fusión — integración y E2E: $txt_p; k6: $txt_c. Etiqueta «$ETIQUETA_COMPLETO» para forzarlo todo."
+  motivo="PR #$PR_NUMERO sin cola de fusión — integración y E2E: $txt_p; k6: $txt_c. Etiqueta «$ETIQUETA_COMPLETO» para forzarlo todo. En borrador no corre nada de esto hasta marcarla como lista."
   emitir
 }
 
 case "$EVENTO" in
   merge_group)  todo "grupo de fusión: corre todo, siempre." ;;
-  push)         alcance_push ;;
+  push)
+    if [[ "$COLA_DE_FUSION" == "true" ]]; then
+      alcance_push
+    else
+      alcance_push_sin_cola
+    fi ;;
   pull_request)
     if [[ "$COLA_DE_FUSION" == "true" ]]; then
       alcance_pr

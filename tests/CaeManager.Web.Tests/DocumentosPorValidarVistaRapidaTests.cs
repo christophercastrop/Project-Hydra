@@ -633,6 +633,8 @@ public class DocumentosPorValidarVistaRapidaTests : BunitContext
         public Task<RespuestaValidacion<DocumentoAValidar>> ObtenerDocumentoAsync(Guid id, CancellationToken cancellationToken = default) =>
             Ajena("documento", Task.FromResult(RespuestaValidacion<DocumentoAValidar>.NoDisponible));
         public Task<string?> ObtenerHuellaDescargadaAsync(Guid id) => Ajena("huella", Task.FromResult<string?>(null));
+        public Task<string?> ObtenerHuellaPedidaAsync(Guid id) => Ajena("huella", Task.FromResult<string?>(null));
+        public Task<string?> ObtenerHuellaEntregadaAsync(Guid id) => Ajena("huella", Task.FromResult<string?>(null));
         public IDisposable AlCambiarDescarga(Action aviso) => new CancellationTokenSource();
         public Task<RespuestaValidacion<VeredictoRegistrado>> ValidarAsync(SolicitudValidar solicitud, CancellationToken cancellationToken = default) =>
             Ajena("validar", Task.FromResult(RespuestaValidacion<VeredictoRegistrado>.NoDisponible));

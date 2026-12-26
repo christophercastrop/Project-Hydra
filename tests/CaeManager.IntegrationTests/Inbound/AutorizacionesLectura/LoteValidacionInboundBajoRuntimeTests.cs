@@ -82,7 +82,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
             new ProteccionLoteInbound(_proteccion)).Handle(new(_contrato.Id, _formacion) { ParaLote = true }, CancellationToken.None);
         var grupo = new GrupoValidacionInboundDto(_ana, _lecturaCorrecta.Datos.PlantillaId, _lecturaCorrecta.Datos.RequisitoId,
             [_contrato.Id, segundo.Id]);
-        return new(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion))
+        return new(_contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaVista: null)
         {
             Lote = new(grupo, apertura!.AperturaLote!, true)
         };
@@ -94,7 +94,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
     public async Task El_original_serializa_el_lote_y_el_veredicto_individual_del_segundo_contrato(bool lotePrimero)
     {
         var lote = await PrepararLoteAsync();
-        var individual = lote with { Lote = null, ContratoAccesoId = lote.Lote!.Grupo.Contratos[1] };
+        var individual = lote with { Lote = null, HuellaVista = HuellaOriginal, ContratoAccesoId = lote.Lote!.Grupo.Contratos[1] };
         var pausa = new PausaAntesDelCommit();
         await using var primero = Contexto(_lector.Id, _usuarioLector, extra: pausa, conAuditoria: true);
         await using var segundo = Contexto(_lector.Id, _usuarioLector, conAuditoria: true);

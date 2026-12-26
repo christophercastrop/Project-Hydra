@@ -75,6 +75,12 @@
   <data name="ActividadVacia" xml:space="preserve">
     <value>No hi ha activitat registrada en aquesta Sessió Privilegiada. Avui només deixen registre les peticions marcades per a això (les de l'Importador i la consulta del nom d'un compte); la resta del que Suport TALVEG consulti a la sessió no apareix aquí.</value>
   </data>
+  <data name="ActividadErrorTitulo" xml:space="preserve">
+    <value>No hem pogut carregar l'activitat registrada</value>
+  </data>
+  <data name="ActividadErrorDetalle" xml:space="preserve">
+    <value>Fins que la lectura funcioni no es pot saber si hi va haver activitat.</value>
+  </data>
   <data name="ActividadAlcance" xml:space="preserve">
     <value>Avui només deixen registre les peticions marcades per a això (les de l'Importador i la consulta del nom d'un compte); la resta del que Suport TALVEG consulti a la sessió no apareix aquí.</value>
   </data>

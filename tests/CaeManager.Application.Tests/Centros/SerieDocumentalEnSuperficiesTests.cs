@@ -23,6 +23,7 @@ using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Proyectos;
+using CaeManager.Domain.RelacionesEmpresariales;
 using CaeManager.Domain.Subcontratas;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Visitas;
@@ -213,6 +214,83 @@ public class SerieDocumentalEnSuperficiesTests
         SerieSinVoluntario();
         (await LaDocumentacionDeLaSubcontrataLoExigeA(_voluntario)).Should().BeFalse();
         (await LaDocumentacionDeLaSubcontrataLoExigeA(_cuentaAjena)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task La_documentacion_por_subcontrata_muestra_y_puntua_a_cada_trabajador_solo_lo_que_se_le_exige()
+    {
+        SerieSinVoluntario();
+        Asignar(_voluntario);
+        Asignar(_cuentaAjena);
+        _documentos.ListaDocumentos.Add(Documento.DeTrabajador(_voluntario.Id, _tipo.Id,
+            Hoy.AddYears(-1), VigenciaDocumento.VenceEl(Hoy.AddDays(-1))));
+
+        var filas = await new ObtenerTrabajadoresDocumentacionPorSubcontrataQueryHandler(
+                _trabajadores, _asignaciones, _tipos, _documentos, _configuracion, _centros, new AlcanceDatosServiceFalso(),
+                _proyectos, _proyectos)
+            .Handle(new ObtenerTrabajadoresDocumentacionPorSubcontrataQuery(_subcontrata.Id), CancellationToken.None);
+
+        filas.Single(f => f.TrabajadorId == _cuentaAjena.Id).PeorEstado.Should()
+            .Be(EstadoDocumento.Faltante, "control: a quien se le exige el tipo le falta");
+        var voluntario = filas.Single(f => f.TrabajadorId == _voluntario.Id);
+        voluntario.Documentos.Should().BeEmpty("el tipo solo se le exige a su compañero");
+        voluntario.PeorEstado.Should().Be(EstadoDocumento.Vigente);
+    }
+
+    [Fact]
+    public async Task La_supervision_dice_en_que_centro_falta_vincular_la_Subcontrata_con_el_Cliente()
+    {
+        Asignar(_cuentaAjena);
+
+        async Task<SupervisionCentroDto> Centro() =>
+            (await new ObtenerSupervisionSubcontrataQueryHandler(
+                    _subcontratas, _asignaciones, _trabajadores, _centros, _empresas, _tipos, _configuracion,
+                    new AlcanceDatosServiceFalso(), _proyectos)
+                .Handle(new ObtenerSupervisionSubcontrataQuery(_subcontrata.Id), CancellationToken.None))!
+            .Centros.Single();
+
+        (await Centro()).FaltaVinculoConElCliente.Should().BeTrue();
+
+        _empresas.ListaRelacionesEmpresariales.Add(
+            RelacionEmpresarial.Crear(_subcontrata.Id, _titular.Id, DateTime.UtcNow.AddMonths(-6)));
+
+        (await Centro()).FaltaVinculoConElCliente.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task En_un_Centro_sin_gestion_CAE_no_se_pide_un_vinculo_que_no_dejaria_verificar()
+    {
+        Asignar(_cuentaAjena);
+
+        async Task<SupervisionCentroDto?> Centro() =>
+            (await new ObtenerSupervisionSubcontrataQueryHandler(
+                    _subcontratas, _asignaciones, _trabajadores, _centros, _empresas, _tipos, _configuracion,
+                    new AlcanceDatosServiceFalso(), _proyectos)
+                .Handle(new ObtenerSupervisionSubcontrataQuery(_subcontrata.Id), CancellationToken.None))!
+            .Centros.SingleOrDefault();
+
+        (await Centro())!.FaltaVinculoConElCliente.Should().BeTrue("control: con gestión CAE sí falta");
+
+        _centros.ListaCentros.Single().EstablecerGestionCae(ModalidadGestionCae.SinGestionCae);
+
+        (await Centro())!.FaltaVinculoConElCliente.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task En_un_Centro_cuyo_titular_es_la_Empresa_propia_no_falta_vinculo_ni_se_puede_verificar()
+    {
+        var propio = new Centro(_proveedora.Id, _proveedora.Id, "Oficina propia");
+        _centros.ListaCentros.Add(propio);
+        _asignaciones.ListaAsignaciones.Add(new Asignacion(_cuentaAjena.Id, propio.Id, Hoy.AddDays(-10)));
+
+        var supervision = (await new ObtenerSupervisionSubcontrataQueryHandler(
+                _subcontratas, _asignaciones, _trabajadores, _centros, _empresas, _tipos, _configuracion,
+                new AlcanceDatosServiceFalso(), _proyectos)
+            .Handle(new ObtenerSupervisionSubcontrataQuery(_subcontrata.Id), CancellationToken.None))!;
+
+        var centro = supervision.Centros.Should().ContainSingle(c => c.CentroId == propio.Id).Subject;
+        centro.FaltaVinculoConElCliente.Should().BeFalse("no hay Cliente empresarial que vincular");
+        supervision.CentrosSeleccionables.Should().BeEmpty();
     }
 
     // ---- Visita: expediente y documentación ----

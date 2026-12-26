@@ -11,6 +11,83 @@
     white-space: nowrap;
 }
 
+/* Entre el móvil y el escritorio las seis columnas van justas: basta con estrechar el aire lateral de las celdas. */
+@media (min-width: 768px) and (max-width: 1199px) {
+    .cr-tabla th,
+    .cr-tabla td {
+        padding-inline: var(--space-2);
+    }
+}
+
+/* Móvil: el mismo ajuste que en Requerimientos; cada fila pasa a ser una ficha con la descarga (o el enlace) en la primera
+   línea, para que no quede fuera de la pantalla. */
+@media (max-width: 767px) {
+    .cr-tabla thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+    }
+
+    .cr-tabla tbody {
+        display: block;
+    }
+
+    .cr-tabla tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: var(--space-2) var(--space-3);
+        padding: var(--space-3);
+        border-bottom: 1px solid var(--color-fila-divisor);
+    }
+
+    .cr-tabla tbody tr:last-child {
+        border-bottom: none;
+    }
+
+    .cr-tabla tbody td {
+        grid-column: 1 / -1;
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    .cr-tabla tbody td:first-child {
+        grid-column: 1;
+        grid-row: 1;
+    }
+
+    .cr-tabla tbody td.req-accion {
+        grid-column: 2;
+        grid-row: 1;
+        align-self: start;
+        white-space: nowrap;
+    }
+
+    .cr-tabla tbody td.col-estado {
+        width: auto;
+        max-width: none;
+    }
+
+    /* El resalte va en la ficha entera, no en cada bloque. */
+    .cr-tabla tbody tr:hover {
+        background-color: var(--color-fila-hover);
+    }
+
+    .cr-tabla tbody tr:hover td {
+        background-color: transparent;
+    }
+
+    /* Sin cabecera, una fecha suelta no dice de qué es. */
+    .cr-tabla tbody td[data-rotulo]::before {
+        content: attr(data-rotulo) ": ";
+        color: var(--color-text-muted);
+    }
+}
+
 .det-sub {
     color: var(--color-text-muted);
     font-size: 13px;
@@ -28,4 +105,9 @@
     overflow: hidden;
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
+}
+
+/* «Si lo descargas hoy, vale hasta el…» no cabe en una línea de la columna: pasa a dos en vez de quedar bajo el botón. */
+.col-estado ::deep .estado-fila-correcto {
+    white-space: normal;
 }

@@ -1,4 +1,4 @@
-src/CaeManager.Application/Alertas/Queries/ObtenerAlertas/ObtenerAlertasQuery.cs :: ClienteId = 8
+src/CaeManager.Application/Alertas/Queries/ObtenerAlertas/ObtenerAlertasQuery.cs :: ClienteId = 13
 src/CaeManager.Application/Alertas/Queries/ObtenerAlertas/ObtenerAlertasQuery.cs :: clienteId = 2
 src/CaeManager.Application/ApiKeys/Commands/GenerarClaveApi/GenerarClaveApiCommand.cs :: TenantClienteId = 1
 src/CaeManager.Application/ApiKeys/Commands/RevocarClaveApi/RevocarClaveApiCommand.cs :: TenantClienteId = 1
@@ -22,6 +22,10 @@ src/CaeManager.Application/Centros/CalculoEstadoCentroService.cs :: ClienteId = 
 src/CaeManager.Application/Centros/ClienteEmpresarialDelCentro.cs :: ClienteId = 1
 src/CaeManager.Application/Centros/Commands/CrearCentro/CrearCentroCommand.cs :: ClienteId = 6
 src/CaeManager.Application/Centros/Commands/EditarCentro/EditarCentroCommand.cs :: ClienteId = 1
+# De quién es un Centro (titular o contratista principal anclada): las columnas legacy Centro.ClienteId y
+# RelacionEmpresarial.ClienteId se comparan solo aquí; el generador de documentos y el selector de Centros la usan sin
+# nombrarlas.
+src/CaeManager.Application/Centros/ContratistaPrincipalDelCentro.cs :: ClienteId = 4
 # Papel por Centro (DECISION_LOG 2026-11-08): compara la posición cliente de la Relación Empresarial anclada
 # (X, la contratista principal) con Centro.ClienteId (el titular) y filtra X por los Clientes empresariales
 # visibles; sin entidad nueva ni cambio de propiedad.
@@ -116,7 +120,6 @@ src/CaeManager.Application/Dashboard/Queries/ObtenerCatalogoKpisQuery.cs :: clie
 src/CaeManager.Application/Dashboard/Queries/ObtenerCatalogoKpisQuery.cs :: clienteIds = 14
 src/CaeManager.Application/Dashboard/Queries/ObtenerCatalogoKpisQuery.cs :: clienteIdsVisibles = 3
 src/CaeManager.Application/Dashboard/Queries/ObtenerDashboardEjecutivoQuery.cs :: ClienteId = 2
-src/CaeManager.Application/Dashboard/Queries/ObtenerDesgloseDashboardQuery.cs :: ClienteId = 1
 src/CaeManager.Application/Dashboard/Queries/ObtenerExtranjerosDelMesQuery.cs :: ClienteId = 3
 src/CaeManager.Application/Dashboard/Queries/ObtenerKpisBpoQuery.cs :: ClienteId = 10
 src/CaeManager.Application/Dashboard/Queries/ObtenerKpisBpoQuery.cs :: ObtenerClienteIdsVisiblesAsync = 1
@@ -152,6 +155,7 @@ src/CaeManager.Application/Documentos/ValidacionOficial/ValidacionDocumentoOfici
 src/CaeManager.Application/Documentos/ValidacionOficial/ValidacionDocumentoOficialService.cs :: clienteId = 2
 # D3 (2026-11-19): +1 en CrearEmpresa (ClienteIds) y +1 en EditarEmpresa (clienteIdsNuevos), lecturas de los mismos
 # campos para cerrar el alta de Relaciones Empresariales al Tenant TEC participante sin línea Outbound.
+src/CaeManager.Application/Documentos/VencimientosEnCentros.cs :: ClienteId = 1
 src/CaeManager.Application/Empresas/Commands/CrearEmpresa/CrearEmpresaCommand.cs :: ClienteIds = 3
 src/CaeManager.Application/Empresas/Commands/CrearEmpresa/CrearEmpresaCommand.cs :: clienteId = 2
 src/CaeManager.Application/Empresas/Commands/CrearEmpresa/CrearEmpresaCommand.cs :: clienteIds = 5
@@ -279,6 +283,9 @@ src/CaeManager.Application/Reclamaciones/Queries/ObtenerReclamacionAEmpresaEmple
 src/CaeManager.Application/Reclamaciones/Queries/ObtenerReclamacionesEnviadas/ObtenerReclamacionesEnviadasQuery.cs :: ClienteId = 6
 src/CaeManager.Application/Reclamaciones/Queries/ObtenerReclamacionesEnviadas/ObtenerReclamacionesEnviadasQuery.cs :: ObtenerClienteIdsVisiblesAsync = 1
 src/CaeManager.Application/Reclamaciones/Queries/ObtenerReclamacionesEnviadas/ObtenerReclamacionesEnviadasQuery.cs :: clienteIdsVisibles = 3
+# Destinatarios de lo que le queda a un lote del Cliente empresarial tras ceder lo de los Trabajadores de Empresa (2026-12-24):
+# la clave de la agenda es el titular del lote, LoteReclamacionClienteDto.ClienteId, que ya existía.
+src/CaeManager.Application/Reclamaciones/ReclamacionEmpresaEmpleadoraService.cs :: ClienteId = 2
 src/CaeManager.Application/Reclamaciones/Queries/ObtenerReclamacionesSinRespuesta/ObtenerReclamacionesSinRespuestaQuery.cs :: ClienteId = 7
 src/CaeManager.Application/Reclamaciones/Queries/ObtenerReclamacionesSinRespuesta/ObtenerReclamacionesSinRespuestaQuery.cs :: ObtenerClienteIdsVisiblesAsync = 1
 src/CaeManager.Application/Reclamaciones/Queries/ObtenerReclamacionesSinRespuesta/ObtenerReclamacionesSinRespuestaQuery.cs :: clienteIdsVisibles = 3

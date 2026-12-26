@@ -331,6 +331,10 @@
                                 <span>@TextosLista["PropuestasCabecera"]</span>
                             </div>
                         }
+                        @if (_listaSinActualizar)
+                        {
+                            @AvisoListaSinActualizar
+                        }
                         @if (_errorCargaLista)
                         {
                             <EstadoVacio SinIcono="true" Titulo="@TextosLista["ErrorBuzon"]" Descripcion="@TextosLista["ErrorBuzonAyuda"]">
@@ -368,12 +372,14 @@
             else
             {
                 <p class="bandeja-vista-personal-descripcion">
-                    Correo que llega a tu buzón personal de Microsoft 365, no al de ningún Cliente empresarial — notificaciones de
-                    plataformas externas a tu nombre, correo interno y correo que no reconocemos. Solo lectura: no hay
-                    Composer aquí, no hay ninguna gestión CAE que atender.
+                    @TextosLista["BuzonPersonalDescripcion"]
                 </p>
 
                 <div class="bandeja-lista">
+                    @if (_listaSinActualizar)
+                    {
+                        @AvisoListaSinActualizar
+                    }
                     @if (_errorCargaLista)
                     {
                         <EstadoVacio Titulo="No pudimos cargar el buzón" Descripcion="Intenta nuevamente en unos segundos.">
@@ -388,8 +394,8 @@
                     }
                     else if (_mensajesBuzonPersonal.Count == 0)
                     {
-                        <EstadoVacio Titulo="Sin buzón personal conectado"
-                                     Descripcion="Pide a un administrador que conecte tu buzón personal desde Integraciones, o todavía no ha llegado ningún correo." />
+                        <EstadoVacio Titulo="@TextosLista["BuzonPersonalVacioTitulo"]"
+                                     Descripcion="@TextosLista["BuzonPersonalVacioDescripcion"]" />
                     }
                     else
                     {
@@ -469,6 +475,10 @@
                         <span>@TextosLista["PropuestasCabecera"]</span>
                     </div>
                 }
+                @if (_listaSinActualizar)
+                {
+                    @AvisoListaSinActualizar
+                }
                 @if (_errorCargaLista)
                 {
                     <EstadoVacio SinIcono="true" Titulo="@TextosLista["ErrorBuzon"]" Descripcion="@TextosLista["ErrorBuzonAyuda"]">
@@ -542,7 +552,7 @@
                 <AlertaCriticaConversacionPanel @key="_detalle.Id" ConversacionId="_detalle.Id" Asunto="@_detalle.Asunto" Recarga="_detalle" OnAccesoRechazado="@RechazoEnEstaApertura()" />
                 <SituacionConversacion Detalle="_detalle" />
                 <ResumenCierreConversacion Detalle="_detalle" />
-                <RepartoAdjuntosPanel @key="clavesHilo.De(_aperturaVigente)" @ref="_reparto" ConversacionId="_detalle.Id" Recarga="_detalle" OnCambiado="@RecargaDeEstaApertura()" OnAccesoRechazado="@RechazoEnEstaApertura()" />
+                <RepartoAdjuntosPanel @key="clavesHilo.De(_aperturaVigente)" @ref="_reparto" ConversacionId="_detalle.Id" Recarga="_detalle" OnCambiado="@RelecturaDeEstaApertura()" OnAccesoRechazado="@RechazoEnEstaApertura()" />
                 <UnifiedTimeline Mensajes="_detalle.Mensajes" Participantes="_detalle.Participantes" Eventos="_detalle.Eventos"
                                   NotasInternas="_notasInternas" AutoresNotas="_autoresNotas" AvataresNotas="_avataresNotas"
                                   OnActualizarDocumentoDesdeAdjunto="AbrirActualizarDocumentoAsync" OnConfirmarRuido="ConfirmarRuidoAsync" />
@@ -781,7 +791,7 @@
 
                 <CampoTexto Etiqueta="Fecha de emisión" Type="date" Valor="@_fechaEmisionDocumentoFormulario" ValorChanged="v => _fechaEmisionDocumentoFormulario = v"
                             FechaNoValida="_emisionDocumentoNoValida" FechaNoValidaChanged="AlCambiarEmisionDocumentoNoValida" />
-                <CampoTexto Etiqueta="Fecha de caducidad (si no se calcula sola)" Type="date" Valor="@_fechaVencimientoDocumentoFormulario" ValorChanged="v => _fechaVencimientoDocumentoFormulario = v"
+                <CampoTexto Etiqueta="@(TextosVigenciaDocumento.Texto("FechaCaducidadSiLaIndica"))" Type="date" Valor="@_fechaVencimientoDocumentoFormulario" ValorChanged="v => _fechaVencimientoDocumentoFormulario = v"
                             FechaNoValida="_vencimientoDocumentoNoValido" FechaNoValidaChanged="AlCambiarVencimientoDocumentoNoValido" />
                 <label class="campo-checkbox">
                     <input type="checkbox" checked="@_noCaducaDocumentoFormulario" @onchange="e => _noCaducaDocumentoFormulario = e.Value is bool m && m" />
@@ -856,3 +866,11 @@
     <AvisoCambiosSinGuardar HayCambios="() => HayCambiosSinGuardar" AlDescartar="CerrarFormulariosDescartando" />
 </CascadingValue>
 </LimiteDeErrores>
+
+@code {
+    // La relectura de fondo ha fallado: la lista anterior sigue a la vista, y se dice.
+    private RenderFragment AvisoListaSinActualizar => @<div class="lista-sin-actualizar" role="status">
+        <p>@TextosLista["ListaSinActualizar"]</p>
+        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="CargarListaAsync">@TextosLista["RecargarLista"]</Boton>
+    </div>;
+}

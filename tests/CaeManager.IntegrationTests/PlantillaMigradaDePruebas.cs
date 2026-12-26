@@ -1,10 +1,8 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
-using CaeManager.Infrastructure.MultiTenancy;
-using CaeManager.Infrastructure.Persistence;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -121,6 +119,29 @@ internal sealed class PlantillaMigradaDePruebas
     /// <summary>La plantilla de la suite: la que clona <c>CadenaConexionUnica</c>.</summary>
     internal static PlantillaMigradaDePruebas DeLaSuite { get; } = new(discriminador: "");
 
+    private static readonly ConcurrentDictionary<string, PlantillaMigradaDePruebas> Deshechas = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// La plantilla con todas las migraciones aplicadas y deshechas hasta <paramref name="migracion"/>: el punto de partida de
+    /// los tests de una migración concreta. Se deshace una vez por plantilla, no una por test. Su nombre depende también del
+    /// guion con el que se deshace, que el resumen común no incluye: con otro <c>Down</c>, es otra plantilla.
+    /// </summary>
+    internal static PlantillaMigradaDePruebas DeshechaHasta(string migracion) =>
+        Deshechas.GetOrAdd(migracion, static id => new PlantillaMigradaDePruebas(
+            DiscriminadorDeDeshecha(id, GuionParaDeshacerHasta(id)),
+            cadena => BaseDatosPostgresDePruebas.MigrarYDeshacerHastaAsync(cadena, id)));
+
+    /// <summary>Función pura: cambia con la migración de destino y con el guion que lleva hasta ella.</summary>
+    internal static string DiscriminadorDeDeshecha(string migracion, string guionParaDeshacer) =>
+        $"d{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{migracion}\n{guionParaDeshacer}")), 0, 5).ToLowerInvariant()}_";
+
+    /// <summary>El SQL de los <c>Down</c> posteriores a <paramref name="migracion"/>, sin abrir ninguna conexión.</summary>
+    internal static string GuionParaDeshacerHasta(string migracion)
+    {
+        using var contexto = BaseDatosPostgresDePruebas.ContextoSinConexion();
+        return contexto.GetService<IMigrator>().GenerateScript(contexto.Database.GetMigrations().Last(), migracion);
+    }
+
     private readonly object _cerrojoDelProceso = new();
     private readonly string _discriminador;
     private readonly Func<string, Task> _migrar;
@@ -219,6 +240,29 @@ internal sealed class PlantillaMigradaDePruebas
                 esperasPorOrigenEnUso++;
                 Thread.Sleep(200 * esperasPorOrigenEnUso);
             }
+        }
+    }
+
+    /// <summary>
+    /// Crea la base como copia de esta plantilla solo si este proceso ya la aseguró, sin construirla ni tomar el cerrojo: lo
+    /// llama quien ya lo tiene, al construir otra. Devuelve <c>false</c> si no se pudo, y entonces la base no existe.
+    /// </summary>
+    internal bool CopiarSiYaEstaAsegurada(string cadenaDeLaBase)
+    {
+        if (Volatile.Read(ref _nombreAsegurado) is not { } plantilla)
+            return false;
+
+        using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaDeMantenimientoSinPool());
+        conexion.Open();
+        try
+        {
+            var nombre = new NpgsqlConnectionStringBuilder(cadenaDeLaBase).Database!;
+            Ejecutar(conexion, $"CREATE DATABASE \"{nombre}\" TEMPLATE \"{plantilla}\" STRATEGY = WAL_LOG;");
+            return true;
+        }
+        catch (PostgresException ex) when (ex.SqlState is PlantillaInexistente or OrigenEnUso)
+        {
+            return false;
         }
     }
 
@@ -374,14 +418,8 @@ internal sealed class PlantillaMigradaDePruebas
     /// </summary>
     internal static MaterialDelResumen LeerMaterialDelResumen()
     {
-        // GenerateScript no abre ninguna conexión: la cadena solo configura el proveedor.
-        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
-            .UseNpgsql(
-                "Host=no-se-conecta;Database=no-se-conecta",
-                npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
-            .Options;
-        using var contexto = new CaeManagerDbContext(
-            opciones, new EphemeralDataProtectionProvider(), new TenantActualAmbiental());
+        // GenerateScript no abre ninguna conexión.
+        using var contexto = BaseDatosPostgresDePruebas.ContextoSinConexion();
 
         var guion = contexto.GetService<IMigrator>().GenerateScript();
         var versiones = string.Join(
@@ -392,6 +430,13 @@ internal sealed class PlantillaMigradaDePruebas
         var roles = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "roles-de-cluster.sql"));
 
         return new MaterialDelResumen(guion, versiones, roles);
+    }
+
+    /// <summary>Las migraciones del ensamblado, en el orden en que se aplican.</summary>
+    internal static List<string> MigracionesDelEnsamblado()
+    {
+        using var contexto = BaseDatosPostgresDePruebas.ContextoSinConexion();
+        return contexto.Database.GetMigrations().ToList();
     }
 
     /// <summary>Las tres entradas de <see cref="Resumir"/>, tal como se leen del árbol compilado.</summary>

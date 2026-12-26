@@ -280,6 +280,7 @@ public partial class ProyectoDetalle : CaeManager.Web.Components.PaginaInteracti
         _confirmarReabrirVisible = false;
         _confirmarEliminarVisible = false;
         _tecnicoADarDeBaja = null;
+        ReiniciarRequisitosEvento();
     }
 
     private async Task CargarAsync()
@@ -321,8 +322,10 @@ public partial class ProyectoDetalle : CaeManager.Web.Components.PaginaInteracti
 
         if (carga == _cargaDetalle && _detalle is not null)
         {
-            await CargarTecnicosAsync();
+            // Los requisitos, antes: la carga de los técnicos hace una consulta por participante.
             await CargarRequisitosEventoAsync();
+            if (carga == _cargaDetalle)
+                await CargarTecnicosAsync();
         }
     }
 
@@ -436,12 +439,18 @@ public partial class ProyectoDetalle : CaeManager.Web.Components.PaginaInteracti
         NavigationManager.NavigateTo($"/trabajadores/{tecnico.TrabajadorId}");
 
     /// <summary>
-    /// D-4 (#2005): una baja que hizo el Sistema al cerrar el evento dice que fue por el fin del evento; una
-    /// desasignación a mano, o una baja anterior a que constara el motivo, solo da la fecha. Compartida con el panel de
-    /// técnicos de <c>Proyectos</c> para que las dos pantallas lo cuenten igual.
+    /// D-4 (#2005): una baja que hizo el Sistema al cerrar el evento dice que fue por el fin del evento, y la que acompañó
+    /// a un cierre a mano, que fue por el cierre del proyecto; una desasignación a mano, o una baja anterior a que constara
+    /// el motivo, solo da la fecha. Compartida con el panel de técnicos de <c>Proyectos</c> para que las dos pantallas lo
+    /// cuenten igual.
     /// </summary>
     internal static string ClaveMetaBaja(Domain.Proyectos.MotivoBajaProyectoTecnico? motivo) =>
-        motivo == Domain.Proyectos.MotivoBajaProyectoTecnico.FinDelEvento ? "MetaBajaFinDelEvento" : "MetaBajaFecha";
+        motivo switch
+        {
+            Domain.Proyectos.MotivoBajaProyectoTecnico.FinDelEvento => "MetaBajaFinDelEvento",
+            Domain.Proyectos.MotivoBajaProyectoTecnico.CierreDelProyecto => "MetaBajaCierreDelProyecto",
+            _ => "MetaBajaFecha"
+        };
 
     private string MetaTecnico(TecnicoProyectoDto tecnico)
     {

@@ -36,15 +36,21 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(ribera.GetByRole(AriaRole.Row, new() { Name = trabajador })).ToContainTextAsync("Pendiente de confirmar", new() { Timeout = EsperaMs });
 
         await AbrirAsync(ribera, "requerimientos");
+        // Al guardar sin consentimiento la fila sale de «Por gestionar»; en «Todos» se sigue viendo.
+        await Ayudas.VerTodosLosRequerimientosAsync(ribera);
         var fila = ribera.GetByRole(AriaRole.Row, new() { Name = trabajador })
             .Filter(new() { Has = ribera.GetByRole(AriaRole.Button, new() { Name = "Formación PRL del puesto", Exact = true }) });
-        await fila.GetByRole(AriaRole.Button, new() { Name = "Subir documento", Exact = true }).ClickAsync();
+        await fila.GetByRole(AriaRole.Button, new() { NameRegex = new Regex("^Gestionar ") }).ClickAsync();
         await Expect(dialogo).ToContainTextAsync(aviso);
         var hoy = Ayudas.HoyDeNegocio();
         await SubirPdfAsync(ribera, "formacion.pdf", hoy.AddDays(-1), hoy.AddMonths(6));
         await Expect(dialogo.Locator(".sub-hecho")).ToContainTextAsync(aviso);
         await Expect(dialogo).Not.ToContainTextAsync("Pendiente de validar");
         await BotonDelDialogo(ribera, "Más tarde").ClickAsync();
+        // Al volver a la ruta de la lista la pantalla se crea de nuevo en «Por gestionar»: se abre otra vez para no pulsar «Todos»
+        // en la que está a punto de sustituirse.
+        await AbrirAsync(ribera, "requerimientos");
+        await Ayudas.VerTodosLosRequerimientosAsync(ribera);
         await Expect(fila).ToContainTextAsync("Guardado", new() { Timeout = EsperaMs });
 
         await using var contextoGestora = await fixture.Browser.NewContextAsync();
@@ -56,7 +62,9 @@ public partial class AccesoFisicoRecorridoE2ETests
     [Fact]
     public async Task Del_alta_del_contrato_al_acceso_con_el_mismo_carne_antes_y_despues_de_renovar_la_documentacion()
     {
-        await using var contextoGestora = await fixture.Browser.NewContextAsync();
+        // Decide documentos: sin lector de PDF el visor no los pide, y sin recibirlos no se puede decidir.
+        await using var navegadorConLector = await fixture.LanzarChromiumConLectorDePdfAsync();
+        await using var contextoGestora = await navegadorConLector.NewContextAsync();
         await using var contextoMoncayo = await fixture.Browser.NewContextAsync(new() { AcceptDownloads = true });
         var gestora = await EntrarAsync(contextoGestora, EmailGestoraTce);
         var moncayo = await EntrarAsync(contextoMoncayo, EmailUsuarioMoncayo);
@@ -313,6 +321,7 @@ public partial class AccesoFisicoRecorridoE2ETests
     private async Task<ILocator> RequerimientoDeMarinaAsync(IPage moncayo)
     {
         await AbrirAsync(moncayo, "requerimientos");
+        await Ayudas.VerTodosLosRequerimientosAsync(moncayo);
         var fila = moncayo.GetByRole(AriaRole.Row, new() { Name = Marina })
             .Filter(new() { Has = moncayo.GetByRole(AriaRole.Button, new() { Name = Altura, Exact = true }) });
         await Expect(fila).ToContainTextAsync(CentroHuesca, new() { Timeout = EsperaMs });
@@ -323,7 +332,7 @@ public partial class AccesoFisicoRecorridoE2ETests
     {
         var fila = await RequerimientoDeMarinaAsync(moncayo);
         await Expect(fila).ToContainTextAsync(estadoPrevio, new() { Timeout = EsperaMs });
-        await fila.GetByRole(AriaRole.Button, new() { Name = "Subir documento", Exact = true }).ClickAsync();
+        await fila.GetByRole(AriaRole.Button, new() { NameRegex = new Regex("^Gestionar ") }).ClickAsync();
         var subida = moncayo.GetByRole(AriaRole.Dialog);
         await Expect(subida).ToBeVisibleAsync();
         await Expect(subida).Not.ToContainTextAsync("se guardan en tu organización");
@@ -357,8 +366,8 @@ public partial class AccesoFisicoRecorridoE2ETests
         foreach (var tipo in tipos)
         {
             await AbrirDocumentoAsync(gestora, CentroHuesca, tipo, tipo == Altura ? Marina : EmpresaContratista);
-            await gestora.GetByRole(AriaRole.Button, new() { Name = "Validar", Exact = true }).ClickAsync();
-            await BotonDelDialogo(gestora, "Validar").ClickAsync();
+            await gestora.GetByRole(AriaRole.Button, new() { Name = "Validar documento", Exact = true }).ClickAsync();
+            await BotonDelDialogo(gestora, "Validar documento").ClickAsync();
             await Expect(aviso).ToContainTextAsync("Decisión registrada.", new() { Timeout = EsperaMs });
         }
 
@@ -370,7 +379,7 @@ public partial class AccesoFisicoRecorridoE2ETests
             .ToBeVisibleAsync(new() { Timeout = EsperaMs });
         var aceptado = await RequerimientoDeMarinaAsync(moncayo);
         await Expect(aceptado).ToContainTextAsync("Validado", new() { Timeout = EsperaMs });
-        await Expect(aceptado).ToContainTextAsync($"hasta {vencimientoAltura.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}", new() { Timeout = EsperaMs });
+        await Expect(aceptado.Locator("td[data-celda=vence]")).ToContainTextAsync($"{vencimientoAltura.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}", new() { Timeout = EsperaMs });
     }
 
     private Task ComprobarAptitudAsync(IPage gestora, string centro, bool apta) =>

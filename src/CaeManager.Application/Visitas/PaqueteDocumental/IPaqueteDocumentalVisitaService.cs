@@ -83,6 +83,13 @@ public interface IPaqueteDocumentalVisitaService
     /// documento de <see cref="PaqueteDocumentalZip.Documentos"/> que sea sensible antes de devolver el paquete;
     /// si el registro falla, no lo devuelve. Null si no hay nada que empaquetar o el Centro no requiere
     /// gestión CAE.
+    /// <para>
+    /// Aplica los mismos topes que el paquete de una Empresa. Por encima no registra ningún acceso ni entrega nada: lanza
+    /// <c>PaqueteDocumentalDemasiadoGrandeException</c> por número de archivos, antes de abrir ninguno, o
+    /// <c>PaqueteDocumentalDemasiadoPesadoException</c> por el tamaño del zip. La descarga y «Enviar por correo» lo responden
+    /// como un error explicado; en el envío automático sale de <see cref="GenerarYEnviarAsync"/> como cualquier otro fallo de
+    /// armado, y quien llama conserva la Visita y lo deja en el log.
+    /// </para>
     /// </summary>
     Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, CancellationToken cancellationToken = default);
 }

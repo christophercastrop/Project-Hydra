@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 
 namespace CaeManager.E2ETests;
@@ -184,7 +185,7 @@ public class IdiomaPorCuentaTests(WebAppFixtureConCatalan fixture)
         await page.FillAsync("#password", Ayudas.ContrasenaAdministrador);
         var respuestaPassword = await page.RunAndWaitForResponseAsync(
             () => page.ClickAsync("button[type=\"submit\"]"), EsPostA("/cuenta/iniciar-sesion"));
-        await page.WaitForURLAsync("**/cuenta/verificar-2fa**");
+        await Ayudas.EsperarUrlAsync(page, new Regex("/cuenta/verificar-2fa"));
 
         // Contraseña correcta pero pendiente de 2FA: todavía no hay sesión, así
         // que tampoco cookie de cultura.
@@ -232,7 +233,7 @@ public class IdiomaPorCuentaTests(WebAppFixtureConCatalan fixture)
         // contraseña.
         if (respuesta.Headers.GetValueOrDefault("location")?.Contains("/cuenta/verificar-2fa") == true)
         {
-            await page.WaitForURLAsync("**/cuenta/verificar-2fa**");
+            await Ayudas.EsperarUrlAsync(page, new Regex("/cuenta/verificar-2fa"));
             await page.FillAsync("#codigo", await Ayudas.SiguienteCodigoTotpAsync(fixture.BaseUrl, email));
             respuesta = await page.RunAndWaitForResponseAsync(
                 () => page.ClickAsync("button[type=\"submit\"]"), EsPostA("/cuenta/verificar-2fa"));
@@ -280,7 +281,7 @@ public class IdiomaPorCuentaTests(WebAppFixtureConCatalan fixture)
         await Ayudas.AbrirMenuDeUsuarioAsync(page);
         var respuesta = await page.RunAndWaitForResponseAsync(
             () => page.ClickAsync(".boton-cerrar-sesion"), EsPostA("/cuenta/cerrar-sesion"));
-        await page.WaitForURLAsync("**/cuenta/iniciar-sesion**");
+        await Ayudas.EsperarUrlAsync(page, new Regex("/cuenta/iniciar-sesion"));
         return await SetCookieAsync(respuesta);
     }
 

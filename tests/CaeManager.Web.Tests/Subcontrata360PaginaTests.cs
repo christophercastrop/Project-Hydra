@@ -104,6 +104,7 @@ public class Subcontrata360PaginaTests : BunitContext
         /// <summary>Token que devuelve la edición de una verificación, y si el servidor responde con conflicto de concurrencia.</summary>
         public Guid VersionGuardada { get; } = Guid.NewGuid();
         public bool ConflictoVerificacion { get; set; }
+        public Result ResultadoRegistrarVerificacion { get; set; } = Result.Exito();
 
         /// <summary>Lo que responde el servidor a «Guardar» de la nota, y la ficha que entrega la relectura posterior.</summary>
         public Result ResultadoNota { get; set; } = Result.Exito();
@@ -148,8 +149,9 @@ public class Subcontrata360PaginaTests : BunitContext
             ObtenerDobleFactorPropioQuery => DobleFactor,
             ObtenerCredencialAccesoSubcontrataQuery => Credencial,
             CambiarNivelServicioSubcontrataCommand or EliminarSubcontrataCommand or RestaurarSubcontrataCommand
-                or EliminarVerificacionExternaSubcontrataCommand or RegistrarVerificacionExternaSubcontrataCommand
+                or EliminarVerificacionExternaSubcontrataCommand
                 or RestaurarVerificacionExternaSubcontrataCommand => Result.Exito(),
+            RegistrarVerificacionExternaSubcontrataCommand => ResultadoRegistrarVerificacion,
             ActualizarVerificacionExternaSubcontrataCommand => ConflictoVerificacion ? Result.Fallo<Guid>(Error.Crear(ConcurrenciaOptimista.CodigoConflicto, "Otra persona modificó esta verificación mientras lo editabas.")) : Result.Exito(VersionGuardada),
             GuardarNotaInternaSubcontrataCommand => ResultadoNota,
             _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}.")
@@ -521,24 +523,49 @@ public class Subcontrata360PaginaTests : BunitContext
             PasoSerieDocumento.Renovar(DocumentoDe("Víctor Vencido")));
     }
 
-    /// <summary>
-    /// Revisión puente: la consulta entrega una fila por documento operativo, y dos copias del mismo tipo pueden
-    /// coexistir. Con la clave por tipo eran dos hermanos con la misma @key, que mata el circuito.
-    /// </summary>
     [Fact]
-    public void Dos_copias_operativas_del_mismo_tipo_son_dos_filas_y_no_rompen_el_desplegable()
+    public async Task La_serie_termina_en_el_unico_requisito_pendiente_aunque_se_vean_las_dos_copias_del_renovado()
     {
         var tipo = Guid.NewGuid();
+        var anterior = new DocumentoRequeridoDto(Guid.NewGuid(), tipo, "Curso", EstadoDocumento.Vencido, new DateOnly(2026, 1, 1));
+        var vigente = new DocumentoRequeridoDto(Guid.NewGuid(), tipo, "Curso", EstadoDocumento.Vigente, new DateOnly(2027, 1, 1));
+        var pendiente = new DocumentoRequeridoDto(null, Guid.NewGuid(), "Seguro", EstadoDocumento.Faltante, null);
         Montar(ajustar: m => m.Trabajadores =
         [
-            new(Guid.NewGuid(), "Sonia Cano Prieto", "12345678Z", EstadoDocumento.Vencido,
+            new(Guid.NewGuid(), "Ana Ejemplo", null, EstadoDocumento.Faltante,
+                [anterior, pendiente, vigente], new FraccionCumplimiento(1, 2)) { DocumentosParaEstado = [pendiente, vigente] }
+        ]);
+        var cut = Renderizar();
+        cut.Find(".fila-relacion-desplegar").Click();
+        var filas = cut.FindAll(".subcontrata360-subfila");
+        filas.Should().HaveCount(3);
+        var seguro = filas.Single(f => f.TextContent.Contains("Seguro", StringComparison.Ordinal));
+        await seguro.QuerySelector(".subcontrata360-subfila-accion button")!.ClickAsync(new MouseEventArgs());
+
+        cut.Find(".drawer-header").TextContent.Should().Contain("Nuevo documento");
+        cut.FindAll(".drawer-pie button").Select(b => b.TextContent.Trim()).Should().Equal("Cancelar", "Guardar");
+    }
+
+    /// <summary>
+    /// La fila resume el documento efectivo y al desplegarla se ven las dos copias.
+    /// </summary>
+    [Fact]
+    public void La_fila_esta_vigente_y_al_desplegarla_se_ven_las_dos_copias_del_mismo_tipo()
+    {
+        var tipo = Guid.NewGuid();
+        var vigente = new DocumentoRequeridoDto(Guid.NewGuid(), tipo, "Aptitud médica", EstadoDocumento.Vigente, new DateOnly(2027, 3, 12));
+        Montar(ajustar: m => m.Trabajadores =
+        [
+            new(Guid.NewGuid(), "Sonia Cano Prieto", "12345678Z", EstadoDocumento.Vigente,
             [
                 new DocumentoRequeridoDto(Guid.NewGuid(), tipo, "Aptitud médica", EstadoDocumento.Vencido, new DateOnly(2026, 3, 12)),
-                new DocumentoRequeridoDto(Guid.NewGuid(), tipo, "Aptitud médica", EstadoDocumento.Vigente, new DateOnly(2027, 3, 12)),
-            ], new FraccionCumplimiento(1, 1))
+                vigente
+            ], new FraccionCumplimiento(1, 1)) { DocumentosParaEstado = [vigente] }
         ]);
         var cut = Renderizar();
 
+        cut.Find(".fila-relacion").TextContent.Should().Contain("Vigente").And.NotContain("venció el");
+        cut.Find(".fila-relacion").GetAttribute("data-tono").Should().BeNull();
         cut.Find(".fila-relacion-desplegar").Click();
 
         cut.FindAll(".subcontrata360-subfila").Should().HaveCount(2);
@@ -661,14 +688,33 @@ public class Subcontrata360PaginaTests : BunitContext
     }
 
     [Fact]
+    public void Una_Supervisada_dice_donde_estan_los_documentos_y_lleva_a_sus_trabajadores()
+    {
+        Montar();
+        var cut = Renderizar("?pestana=gestion");
+
+        var vacio = cut.Find(".subcontrata360-seccion .estado-vacio").TextContent;
+        vacio.Should().Contain("Los documentos están en cada trabajador")
+            .And.NotContain("modelo de datos");
+
+        Boton(cut, "Ver sus trabajadores").Click();
+
+        cut.WaitForAssertion(() => cut.FindAll("[role=tab]")
+            .Single(t => t.GetAttribute("aria-selected") == "true")
+            .TextContent.Trim().Should().StartWith("Trabajadores"));
+        Navegacion.Uri.Should().NotContain("pestana=");
+    }
+    [Fact]
     public void Eliminar_pregunta_antes_y_al_confirmar_vuelve_al_listado()
     {
         var mediador = Montar();
         var cut = Renderizar();
 
-        AbrirMenuDeCabeceraYPulsar(cut, "Eliminar");
+        AbrirMenuDeCabeceraYPulsar(cut, "Dar de baja la subcontrata");
 
         mediador.Enviadas.Should().NotContain(p => p is EliminarSubcontrataCommand, "eliminar pregunta antes");
+        cut.Find("[role=dialog]").TextContent.Should().Contain("¿Dar de baja la subcontrata ");
+        cut.Find("[role=dialog] .modal-pie button[class*=destructivo]").TextContent.Trim().Should().Be("Dar de baja la subcontrata");
         cut.FindAll("button").Last(b => b.ClassList.Any(c => c.Contains("destructivo"))).Click();
 
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<EliminarSubcontrataCommand>().Should().ContainSingle()
@@ -682,7 +728,7 @@ public class Subcontrata360PaginaTests : BunitContext
         var mediador = Montar();
         var cut = Renderizar();
 
-        AbrirMenuDeCabeceraYPulsar(cut, "Eliminar");
+        AbrirMenuDeCabeceraYPulsar(cut, "Dar de baja la subcontrata");
         cut.FindAll("button").Last(b => b.ClassList.Any(c => c.Contains("destructivo"))).Click();
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<EliminarSubcontrataCommand>().Should().ContainSingle());
 
@@ -755,7 +801,7 @@ public class Subcontrata360PaginaTests : BunitContext
         else
         {
             tab.TextContent.Should().StartWith(gestionada ? "Gestión" : "Plataformas");
-            tab.TextContent.Should().Contain(gestionada ? "documentos con problema en la gestión" : "documentos con problema en la supervisión");
+            tab.TextContent.Should().Contain(gestionada ? "documentos con problema en la gestión" : "incidencias en la supervisión");
             tab.TextContent.Should().Contain("1");
         }
         cut.FindAll("[role=tab]").Should().HaveCount(gestionada ? 7 : 8);
@@ -994,6 +1040,162 @@ public class Subcontrata360PaginaTests : BunitContext
     }
 
     [Fact]
+    public async Task Al_actualizar_los_Centros_la_ficha_conserva_el_tipo_y_la_evidencia_para_el_reintento()
+    {
+        var disponible = Guid.NewGuid();
+        var tipo = new TipoDocumentoListaDto(Guid.NewGuid(), "Curso", null, false, 1, AmbitoAplicacion.Trabajador, default, default,
+            null, null, null, null, false, false, false, default, []);
+        var mediador = Montar(ajustar: m =>
+        {
+            m.TiposCatalogo.Add(tipo);
+            m.Supervision = new SupervisionSubcontrataDto(
+                [new SupervisionCentroDto(CentroId, "Centro A", "Empresa A",
+                    [new SupervisionTipoDto(tipo.Id, tipo.Nombre, true, EstadoSupervision.SinVerificar, null)])],
+                [new CentroSeleccionableDto(CentroId, "Centro A", "Empresa A")]);
+            m.ResultadoRegistrarVerificacion = Result.Fallo(Error.Crear("VerificacionExterna.CentroNoEncontrado", "No encontramos este centro."));
+        });
+        var cut = Renderizar("?pestana=supervision");
+        await cut.FindAll(".fila-relacion button").Single(b => b.TextContent.Trim() == "Gestionar").ClickAsync(new MouseEventArgs());
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromBinary([1, 2, 3], "curso.pdf", contentType: "application/pdf"));
+        cut.WaitForAssertion(() => cut.Find(".drawer-panel").TextContent.Should().Contain("curso.pdf"));
+        mediador.Supervision = new SupervisionSubcontrataDto(
+            [new SupervisionCentroDto(CentroId, "Centro A", "Empresa A", [], FaltaVinculoConElCliente: true)],
+            [new CentroSeleccionableDto(disponible, "Centro B", "Empresa B")]);
+
+        await cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Guardar verificación").ClickAsync(new MouseEventArgs());
+
+        cut.Find(".drawer-panel").TextContent.Should().Contain("Falta vincular la Subcontrata con el Cliente Empresa A");
+        var centro = cut.FindComponents<CampoSelect>().Single(c => c.Instance.Etiqueta == "Centro");
+        centro.Instance.Valor.Should().BeEmpty();
+        centro.FindAll("option").Select(o => o.GetAttribute("value")).Should().Equal(string.Empty, disponible.ToString());
+        mediador.ResultadoRegistrarVerificacion = Result.Exito();
+        await centro.Find("select").ChangeAsync(new ChangeEventArgs { Value = disponible.ToString() });
+        await cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Guardar verificación").ClickAsync(new MouseEventArgs());
+
+        var envios = mediador.Enviadas.OfType<RegistrarVerificacionExternaSubcontrataCommand>().ToList();
+        envios.Select(c => c.CentroId).Should().Equal(CentroId, disponible);
+        envios[1].Should().BeEquivalentTo(envios[0] with { CentroId = disponible });
+    }
+
+    [Fact]
+    public void Un_Centro_donde_no_se_puede_verificar_y_sin_vinculo_que_falte_queda_sin_boton_y_sin_aviso()
+    {
+        Montar(ajustar: m => m.Supervision = new SupervisionSubcontrataDto(
+            [new SupervisionCentroDto(CentroId, "Oficina propia", "Empresa propia S.L.",
+                [new SupervisionTipoDto(Guid.NewGuid(), "Formación Art. 19", Exigido: true, EstadoSupervision.SinVerificar, null)])],
+            [new CentroSeleccionableDto(Guid.NewGuid(), "Nave Lugo", "Tyrell Iberia S.L.")]));
+
+        var cut = Renderizar("?pestana=supervision");
+
+        cut.Find(".fila-relacion").TextContent.Should().Contain("Formación Art. 19").And.NotContain("Falta vincular");
+        cut.FindAll(".fila-relacion button").Should().NotContain(b => b.TextContent.Trim() == "Gestionar");
+    }
+
+    [Fact]
+    public void Sin_vinculo_con_el_Cliente_la_fila_no_ofrece_gestionar_y_lo_explica()
+    {
+        var otroCentroId = Guid.NewGuid();
+        Montar(ajustar: m => m.Supervision = new SupervisionSubcontrataDto(
+            [new SupervisionCentroDto(CentroId, "Almacén Vigo", "Cyberdyne Ibérica S.A.",
+                [new SupervisionTipoDto(Guid.NewGuid(), "Formación Art. 19", Exigido: true, EstadoSupervision.SinVerificar, null)],
+                FaltaVinculoConElCliente: true)],
+            [new CentroSeleccionableDto(otroCentroId, "Nave Lugo", "Tyrell Iberia S.L.")]));
+
+        var cut = Renderizar("?pestana=supervision");
+
+        cut.FindAll(".fila-relacion button").Should().NotContain(b => b.TextContent.Trim() == "Gestionar");
+        cut.Find(".subcontrata360-grupo").TextContent.Should()
+            .Contain("Falta vincular la Subcontrata con el Cliente Cyberdyne Ibérica S.A.");
+    }
+
+    [Fact]
+    public void La_supervision_muestra_el_vinculo_pendiente_aunque_el_Centro_ya_no_exija_documentos()
+    {
+        Montar(ajustar: m => m.Supervision = new SupervisionSubcontrataDto(
+            [new SupervisionCentroDto(CentroId, "Centro A", "Empresa A", [], FaltaVinculoConElCliente: true)], []));
+
+        var cut = Renderizar("?pestana=supervision");
+
+        cut.Find(".subcontrata360-grupo").TextContent.Should().Contain("Falta vincular la Subcontrata con el Cliente Empresa A");
+        cut.FindAll("button.subcontrata360-filtro").Select(c => c.TextContent.Trim())
+            .Should().Equal("Solo incidencias · 1", "Todo · 1");
+        cut.FindAll(".fila-relacion").Should().BeEmpty();
+        MostrarTodoPlataformas(cut);
+        cut.Find(".subcontrata360-grupo").TextContent.Should().Contain("Centro A");
+    }
+
+    [Fact]
+    public async Task El_alta_general_muestra_el_vinculo_pendiente_y_deja_elegir_el_Centro()
+    {
+        var disponible = Guid.NewGuid();
+        Montar(ajustar: m => m.Supervision = new SupervisionSubcontrataDto(
+            [new SupervisionCentroDto(CentroId, "Centro A", "Empresa A",
+                [new SupervisionTipoDto(Guid.NewGuid(), "Curso", true, EstadoSupervision.SinVerificar, null)],
+                FaltaVinculoConElCliente: true)],
+            [new CentroSeleccionableDto(disponible, "Centro B", "Empresa B")]));
+        var cut = Renderizar("?pestana=supervision");
+
+        await cut.FindAll(".cabecera-identidad-acciones button").Single(b => b.TextContent.Trim() == "Registrar verificación")
+            .ClickAsync(new MouseEventArgs());
+
+        var panel = cut.Find(".drawer-panel");
+        panel.TextContent.Should().Contain("Centro A").And.Contain("Falta vincular la Subcontrata con el Cliente Empresa A");
+        var centro = cut.FindComponents<CampoSelect>().Single(c => c.Instance.Etiqueta == "Centro");
+        centro.Instance.Valor.Should().BeEmpty();
+        centro.FindAll("option").Select(o => o.GetAttribute("value")).Should().Equal(string.Empty, disponible.ToString());
+        await centro.Find("select").ChangeAsync(new ChangeEventArgs { Value = disponible.ToString() });
+        cut.Find(".drawer-panel").TextContent.Should().NotContain("Falta vincular");
+    }
+
+    [Theory]
+    [InlineData(EstadoSupervision.Vigente)]
+    [InlineData(EstadoSupervision.Proximo)]
+    public void Sin_vinculo_con_el_Cliente_el_Centro_es_una_incidencia_aunque_sus_verificaciones_no_pidan_nada(EstadoSupervision estado)
+    {
+        Montar(ajustar: m => m.Supervision = new SupervisionSubcontrataDto(
+            [new SupervisionCentroDto(CentroId, "Almacén Vigo", "Cyberdyne Ibérica S.A.",
+                [
+                    new SupervisionTipoDto(Guid.NewGuid(), "Formación Art. 19", Exigido: true, estado, null),
+                    new SupervisionTipoDto(Guid.NewGuid(), "Reconocimiento médico", Exigido: true, estado, null)
+                ],
+                FaltaVinculoConElCliente: true)],
+            []));
+
+        var cut = Renderizar("?pestana=supervision");
+
+        const string aviso = "Falta vincular la Subcontrata con el Cliente Cyberdyne Ibérica S.A.";
+        var chips = cut.FindAll("button.subcontrata360-filtro");
+        chips[0].TextContent.Should().Contain("1", "el vínculo ausente cuenta una vez por Centro");
+        chips[0].GetAttribute("aria-pressed").Should().Be("true");
+        cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Plataformas")).TextContent.Should()
+            .Contain("1").And.Contain("incidencias en la supervisión");
+        cut.Markup.Split(aviso).Length.Should().Be(2, "se dice una vez, no en cada fila");
+        cut.FindAll(".fila-relacion").Should().BeEmpty("en «Solo incidencias» no hay tipos que verificar");
+
+        MostrarTodoPlataformas(cut);
+
+        cut.FindAll(".fila-relacion").Should().HaveCount(2);
+        cut.Markup.Split(aviso).Length.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_formulario_de_verificacion_no_preselecciona_otro_Centro_que_el_pedido(bool pedidoSeleccionable)
+    {
+        var otroCentroId = Guid.NewGuid();
+        Montar();
+        var cut = Render<DrawerVerificacionExternaSubcontrata>(p => p
+            .Add(x => x.SubcontrataId, SubcontrataId)
+            .Add(x => x.CentrosSeleccionables, [new CentroSeleccionableDto(otroCentroId, "Nave Lugo", "Tyrell Iberia S.L.")]));
+
+        await cut.InvokeAsync(() => cut.Instance.AbrirAsync(pedidoSeleccionable ? otroCentroId : Guid.NewGuid()));
+
+        var centro = cut.FindComponents<CampoSelect>().Single(c => c.Instance.Etiqueta == "Centro");
+        centro.Instance.Valor.Should().Be(pedidoSeleccionable ? otroCentroId.ToString() : string.Empty);
+    }
+
+    [Fact]
     public void La_pestana_de_la_URL_que_no_existe_cae_en_Trabajadores()
     {
         Montar();
@@ -1117,6 +1319,21 @@ public class Subcontrata360PaginaTests : BunitContext
 
         mediador.Enviadas.OfType<RestaurarVerificacionExternaSubcontrataCommand>().Should().ContainSingle().Which.Id.Should().Be(verificacion);
         avisos.Mensajes.Should().Contain(m => m.Mensaje == "Verificación de «Aptitud médica» recuperada.");
+    }
+
+    [Fact]
+    public void Al_abrir_una_verificacion_anterior_se_ve_el_vinculo_pendiente_del_Centro()
+    {
+        Montar(ajustar: m => m.Supervision = new SupervisionSubcontrataDto(
+            [m.Supervision.Centros[0] with { ClienteRazonSocial = "Empresa A", FaltaVinculoConElCliente = true }], []));
+        var cut = Renderizar("?pestana=supervision");
+        MostrarTodoPlataformas(cut);
+
+        cut.Find(".fila-relacion .menu-acciones-disparador").Click();
+        cut.FindAll(".fila-relacion .menu-acciones-item").Single(i => i.TextContent.Trim() == "Editar").Click();
+
+        cut.Find(".drawer-panel").TextContent.Should().Contain("Falta vincular la Subcontrata con el Cliente Empresa A")
+            .And.Contain("Evidencia actual: captura.png");
     }
 
     [Fact]

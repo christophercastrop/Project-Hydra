@@ -69,19 +69,24 @@ public class EjecucionPurgaTests : IAsyncLifetime
     public async Task DisposeAsync() =>
         await BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
 
+    /// <summary>
+    /// El plazo cuenta desde la fecha más tardía del cese, que aquí es el envío a la papelera, de hoy: se detecta y se
+    /// ejecuta en un día que lo deja dentro del corte.
+    /// </summary>
     [Fact]
     public async Task Ejecutar_anonimiza_un_trabajador_dado_de_baja_y_eliminado_logicamente()
     {
+        var hoy = DiaDeNegocio.Hoy().AddYears(5).AddDays(1);
         Guid trabajadorId;
         await using (var contextoSiembra = CrearContexto())
         {
             var empresaId = await contextoSiembra.Empresas.Select(e => e.Id).FirstAsync();
             var trabajador = Trabajador.DeEmpresa(
                 empresaId, "Manuel", "Moreno", "AB1234567", new DateOnly(1985, 1, 1), null, null, null);
+            var fechaBaja = _hoy.AddYears(-6);
+            DarDeBajaEnLaEmpresa(trabajador, fechaBaja);
             contextoSiembra.Trabajadores.Add(trabajador);
             await contextoSiembra.SaveChangesAsync();
-
-            var fechaBaja = _hoy.AddYears(-6);
             var asignacion = new Asignacion(trabajador.Id, _centroId, fechaBaja.AddYears(-1));
             asignacion.DarDeBaja(fechaBaja);
             contextoSiembra.Asignaciones.Add(asignacion);
@@ -109,6 +114,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 contextoDeteccion,
                 contextoDeteccion,
                 contextoDeteccion,
+                contextoDeteccion,
                 new SolicitudPurgaRepository(contextoDeteccion),
                 Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions
                 {
@@ -117,7 +123,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 new TenantActualAmbiental { TenantId = _tenant },
                 contextoDeteccion);
 
-            (await servicioDeteccion.DetectarAsync(_hoy)).Should().Be(1);
+            (await servicioDeteccion.DetectarAsync(hoy)).Should().Be(1);
 
             var solicitud = await contextoDeteccion.SolicitudesPurga
                 .SingleAsync(s => s.TipoDato == TipoDatoPurgable.TrabajadoresDadosDeBaja);
@@ -127,7 +133,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
         await using (var contextoAutorizacion = CrearContexto())
         {
             var solicitud = await contextoAutorizacion.SolicitudesPurga.FirstAsync(s => s.Id == solicitudId);
-            solicitud.Programar(_hoy, _usuarioAutorizador, _hoy);
+            solicitud.Programar(hoy, _usuarioAutorizador, hoy);
             await contextoAutorizacion.SaveChangesAsync();
         }
 
@@ -145,9 +151,9 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 new TransaccionDeComando(contextoEjecucion),
                 new EnmascaradoAuditoriaTrabajadorAnonimizado(contextoEjecucion),
                 new AlertaOperativaFalsa(),
-                NullLogger<EjecucionPurgaService>.Instance);
+                Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions { Activa = true, AniosRetencionTrabajadores = 5 }), NullLogger<EjecucionPurgaService>.Instance);
 
-            var afectados = await servicioEjecucion.EjecutarAsync(solicitudId, _hoy);
+            var afectados = await servicioEjecucion.EjecutarAsync(solicitudId, hoy);
             afectados.Should().Be(1);
         }
 
@@ -183,6 +189,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
         {
             var empresaId = await siembra.Empresas.Select(e => e.Id).FirstAsync();
             var deBaja = Trabajador.DeEmpresa(empresaId, "Manuel", "Moreno", "12345678Z");
+            DarDeBajaEnLaEmpresa(deBaja, fechaBaja);
             var enActivo = Trabajador.DeEmpresa(empresaId, "Ana", "Pérez", "87654321X");
             trabajadorDeBajaId = deBaja.Id;
             trabajadorConservadoId = enActivo.Id;
@@ -233,10 +240,10 @@ public class EjecucionPurgaTests : IAsyncLifetime
             var empresaId = await contextoSiembra.Empresas.Select(e => e.Id).FirstAsync();
             var trabajador = Trabajador.DeEmpresa(
                 empresaId, "Manuel", "Moreno", "12345678Z", new DateOnly(1985, 1, 1), null, null, null);
+            var fechaBaja = _hoy.AddYears(-6);
+            DarDeBajaEnLaEmpresa(trabajador, fechaBaja);
             contextoSiembra.Trabajadores.Add(trabajador);
             await contextoSiembra.SaveChangesAsync();
-
-            var fechaBaja = _hoy.AddYears(-6);
             var asignacion = new Asignacion(trabajador.Id, _centroId, fechaBaja.AddYears(-1));
             asignacion.DarDeBaja(fechaBaja);
             contextoSiembra.Asignaciones.Add(asignacion);
@@ -250,6 +257,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
         await using (var contextoDeteccion = CrearContexto())
         {
             var servicioDeteccion = new DeteccionPurgaService(
+                contextoDeteccion,
                 contextoDeteccion,
                 contextoDeteccion,
                 contextoDeteccion,
@@ -285,7 +293,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 new TransaccionDeComando(contextoEjecucion),
                 new EnmascaradoAuditoriaTrabajadorAnonimizado(contextoEjecucion),
                 new AlertaOperativaFalsa(),
-                NullLogger<EjecucionPurgaService>.Instance);
+                Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions { Activa = true, AniosRetencionTrabajadores = 5 }), NullLogger<EjecucionPurgaService>.Instance);
 
             var ejecutar = () => servicioEjecucion.EjecutarAsync(solicitudId, _hoy);
             await ejecutar.Should().ThrowAsync<Npgsql.PostgresException>()
@@ -328,6 +336,8 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 empresaId, "Manuel", "Moreno", "12345678Z", new DateOnly(1985, 1, 1), null, null, null);
             var segundo = Trabajador.DeEmpresa(
                 empresaId, "Pedro", "Gómez", "87654321X", new DateOnly(1988, 3, 20), null, null, null);
+            DarDeBajaEnLaEmpresa(primero, fechaBaja);
+            DarDeBajaEnLaEmpresa(segundo, fechaBaja);
             contextoSiembra.Trabajadores.AddRange(primero, segundo);
             await contextoSiembra.SaveChangesAsync();
 
@@ -346,6 +356,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
         await using (var contextoDeteccion = CrearContexto())
         {
             var servicioDeteccion = new DeteccionPurgaService(
+                contextoDeteccion,
                 contextoDeteccion,
                 contextoDeteccion,
                 contextoDeteccion,
@@ -388,7 +399,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 new TransaccionDeComando(contextoEjecucion),
                 new EnmascaradoAuditoriaTrabajadorAnonimizado(contextoEjecucion),
                 new AlertaOperativaFalsa(),
-                NullLogger<EjecucionPurgaService>.Instance);
+                Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions { Activa = true, AniosRetencionTrabajadores = 5 }), NullLogger<EjecucionPurgaService>.Instance);
 
             // Antes de la corrección, esto lanzaba DbUpdateException (23505)
             // al llegar al segundo trabajador y tumbaba la purga entera.
@@ -458,7 +469,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 new TransaccionDeComando(contextoEjecucion),
                 new EnmascaradoAuditoriaTrabajadorAnonimizado(contextoEjecucion),
                 alertas,
-                NullLogger<EjecucionPurgaService>.Instance);
+                Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions { Activa = true, AniosRetencionTrabajadores = 5 }), NullLogger<EjecucionPurgaService>.Instance);
 
             var afectados = await servicioEjecucion.EjecutarAsync(solicitudId, _hoy);
             afectados.Should().Be(0, "no se purgó nada: el archivo sigue estando");
@@ -512,7 +523,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 new TransaccionDeComando(contextoEjecucion),
                 new EnmascaradoAuditoriaTrabajadorAnonimizado(contextoEjecucion),
                 alertas,
-                NullLogger<EjecucionPurgaService>.Instance);
+                Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions { Activa = true, AniosRetencionTrabajadores = 5 }), NullLogger<EjecucionPurgaService>.Instance);
 
             (await servicioEjecucion.EjecutarAsync(solicitudId, _hoy)).Should().Be(1);
         }
@@ -571,7 +582,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
                 new TransaccionDeComando(contextoEjecucion),
                 new EnmascaradoAuditoriaTrabajadorAnonimizado(contextoEjecucion),
                 new AlertaOperativaFalsa(),
-                NullLogger<EjecucionPurgaService>.Instance);
+                Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions { Activa = true, AniosRetencionTrabajadores = 5 }), NullLogger<EjecucionPurgaService>.Instance);
 
             (await servicioEjecucion.EjecutarAsync(solicitudId, _hoy)).Should().Be(1);
         }
@@ -613,6 +624,66 @@ public class EjecucionPurgaTests : IAsyncLifetime
         var conservado = await contextoVerificacion.Documentos.IgnoreQueryFilters().SingleAsync(d => d.Id == documentoId);
         conservado.EstaAnonimizado.Should().BeFalse();
         conservado.ArchivoUrl.Should().Be("tenant/corregido.pdf");
+    }
+
+    /// <summary>
+    /// El cese del Trabajador inicia el plazo de sus Documentos aunque sigan vigentes, con la traducción a SQL real. De
+    /// los dos propuestos, el del Trabajador que reingresa antes de ejecutar se conserva, y el de quien terminó sus
+    /// Asignaciones pero sigue contratado no llega a proponerse.
+    /// </summary>
+    [Fact]
+    public async Task El_Documento_vigente_de_un_Trabajador_cesado_se_propone_y_un_reingreso_lo_conserva()
+    {
+        var cese = _hoy.AddYears(-6);
+        Guid tipoId, cesadoId, reingresaId, contratadoId;
+        await using (var contexto = CrearContexto())
+        {
+            var empresaId = await contexto.Empresas.Select(e => e.Id).FirstAsync();
+            var tipo = new TipoDocumento(
+                "Formación del cese", 12, aplicaVencimientoAutomatico: false, 2, AmbitoAplicacion.Trabajador, requerido: RequisitoDocumental.Si);
+            var cesado = Trabajador.DeEmpresa(empresaId, "Manuel", "Moreno", "AB1234567", new DateOnly(1985, 1, 1), null, null, null);
+            var reingresa = Trabajador.DeEmpresa(empresaId, "Lucía", "Vidal", "AB1234568", new DateOnly(1986, 1, 1), null, null, null);
+            var contratado = Trabajador.DeEmpresa(empresaId, "Pablo", "Soler", "AB1234569", new DateOnly(1987, 1, 1), null, null, null);
+            foreach (var trabajador in new[] { cesado, reingresa })
+                trabajador.ActualizarFicha(null, null, trabajador.FechaNacimiento, null, null, null, cese, null, null, null, null);
+            contexto.TiposDocumento.Add(tipo);
+            contexto.Trabajadores.AddRange(cesado, reingresa, contratado);
+            await contexto.SaveChangesAsync();
+            (tipoId, cesadoId, reingresaId, contratadoId) = (tipo.Id, cesado.Id, reingresa.Id, contratado.Id);
+
+            foreach (var id in new[] { cesadoId, reingresaId, contratadoId })
+            {
+                var asignacion = new Asignacion(id, _centroId, cese.AddYears(-1));
+                asignacion.DarDeBaja(cese);
+                contexto.Asignaciones.Add(asignacion);
+            }
+            await contexto.SaveChangesAsync();
+        }
+
+        Guid delCesado, delQueReingresa;
+        await using (var contexto = CrearContexto())
+        {
+            var documentos = new[] { cesadoId, reingresaId, contratadoId }.Select(id => Documento.DeTrabajador(
+                id, tipoId, cese.AddMonths(-1), VigenciaDocumento.VenceEl(_hoy.AddYears(1)), $"tenant/{id}.pdf")).ToArray();
+            contexto.Documentos.AddRange(documentos);
+            await contexto.SaveChangesAsync();
+            (delCesado, delQueReingresa) = (documentos[0].Id, documentos[1].Id);
+        }
+
+        var solicitudId = await DetectarYProgramarDocumentosAsync([delCesado, delQueReingresa]);
+
+        await using (var contexto = CrearContexto())
+        {
+            contexto.Asignaciones.Add(new Asignacion(reingresaId, _centroId, _hoy.AddDays(-1)));
+            await contexto.SaveChangesAsync();
+        }
+
+        await using (var contextoEjecucion = CrearContexto())
+            (await CrearEjecucion(contextoEjecucion).EjecutarAsync(solicitudId, _hoy)).Should().Be(1);
+
+        await using var verificacion = CrearContexto();
+        (await verificacion.Documentos.IgnoreQueryFilters().SingleAsync(d => d.Id == delCesado)).EstaAnonimizado.Should().BeTrue();
+        (await verificacion.Documentos.IgnoreQueryFilters().SingleAsync(d => d.Id == delQueReingresa)).EstaAnonimizado.Should().BeFalse();
     }
 
     /// <summary>
@@ -740,6 +811,142 @@ public class EjecucionPurgaTests : IAsyncLifetime
         documento.ArchivoUrl.Should().Be("tenant/sin-lista.pdf");
     }
 
+    /// <summary>Terminar la Asignación no es un cese: quien sigue contratado conserva sus datos aunque haya una propuesta autorizada.</summary>
+    [Fact]
+    public async Task Un_Trabajador_contratado_con_la_Asignacion_terminada_antes_del_corte_no_se_anonimiza()
+    {
+        var trabajadorId = await SembrarTrabajadorAsync("12345678Z", _hoy.AddYears(-6), conBajaEnLaEmpresa: false);
+        var solicitudId = await SembrarSolicitudDeTrabajadoresProgramadaAsync(registrosAfectados: 1);
+
+        await using (var contextoEjecucion = CrearContexto())
+            (await CrearEjecucion(contextoEjecucion).EjecutarAsync(solicitudId, _hoy)).Should().Be(0);
+
+        await using var contextoVerificacion = CrearContexto();
+        var trabajador = await contextoVerificacion.Trabajadores.IgnoreQueryFilters().SingleAsync(t => t.Id == trabajadorId);
+        trabajador.EstaAnonimizado.Should().BeFalse();
+        trabajador.Nombre.Should().Be("Manuel");
+        trabajador.Apellidos.Should().Be("Moreno");
+        trabajador.Dni.Should().Be("12345678Z");
+        (await contextoVerificacion.SolicitudesPurga.SingleAsync(s => s.Id == solicitudId))
+            .CandidatosEnEjecucion.Should().Be(0);
+    }
+
+    /// <summary>
+    /// La ejecución vuelve a aplicar el criterio: una Visita añadida después de proponer, que termina pasado el corte,
+    /// deja fuera a su Trabajador. El otro propuesto se anonimiza.
+    /// </summary>
+    [Fact]
+    public async Task Una_Visita_anadida_despues_de_proponer_excluye_a_su_Trabajador_de_la_ejecucion()
+    {
+        var conVisita = await SembrarTrabajadorAsync("12345678Z", _hoy.AddYears(-6), conBajaEnLaEmpresa: true);
+        var sinVisita = await SembrarTrabajadorAsync("87654321X", _hoy.AddYears(-6), conBajaEnLaEmpresa: true);
+        var solicitudId = await SembrarSolicitudDeTrabajadoresProgramadaAsync(registrosAfectados: 2);
+        await SembrarVisitaAsync(conVisita, _hoy.AddYears(-5).AddDays(1));
+
+        await using (var contextoEjecucion = CrearContexto())
+            (await CrearEjecucion(contextoEjecucion).EjecutarAsync(solicitudId, _hoy)).Should().Be(1);
+
+        await using var verificacion = CrearContexto();
+        var conservado = await verificacion.Trabajadores.IgnoreQueryFilters().SingleAsync(t => t.Id == conVisita);
+        conservado.EstaAnonimizado.Should().BeFalse();
+        conservado.Dni.Should().Be("12345678Z");
+        (await verificacion.Trabajadores.IgnoreQueryFilters().SingleAsync(t => t.Id == sinVisita)).EstaAnonimizado.Should().BeTrue();
+    }
+
+    /// <summary>Lo mismo en Documentos: el vigente de un Trabajador cesado se conserva si su última Visita acaba tras el corte.</summary>
+    [Fact]
+    public async Task Una_Visita_anadida_despues_de_proponer_conserva_los_Documentos_del_Trabajador()
+    {
+        var cese = _hoy.AddYears(-6);
+        var conVisita = await SembrarTrabajadorAsync("12345678Z", cese, conBajaEnLaEmpresa: true);
+        var sinVisita = await SembrarTrabajadorAsync("87654321X", cese, conBajaEnLaEmpresa: true);
+        Guid delQueVisita, delOtro;
+        await using (var contexto = CrearContexto())
+        {
+            var tipo = new TipoDocumento(
+                "Formación de la Visita", 12, aplicaVencimientoAutomatico: false, 2, AmbitoAplicacion.Trabajador, requerido: RequisitoDocumental.Si);
+            contexto.TiposDocumento.Add(tipo);
+            await contexto.SaveChangesAsync();
+            var documentos = new[] { conVisita, sinVisita }.Select(id => Documento.DeTrabajador(
+                id, tipo.Id, cese.AddMonths(-1), VigenciaDocumento.VenceEl(_hoy.AddYears(1)), $"tenant/{id}.pdf")).ToArray();
+            contexto.Documentos.AddRange(documentos);
+            await contexto.SaveChangesAsync();
+            (delQueVisita, delOtro) = (documentos[0].Id, documentos[1].Id);
+        }
+
+        var solicitudId = await DetectarYProgramarDocumentosAsync([delQueVisita, delOtro]);
+        await SembrarVisitaAsync(conVisita, _hoy.AddYears(-5).AddDays(1));
+
+        await using (var contextoEjecucion = CrearContexto())
+            (await CrearEjecucion(contextoEjecucion).EjecutarAsync(solicitudId, _hoy)).Should().Be(1);
+
+        await using var verificacion = CrearContexto();
+        (await verificacion.Documentos.IgnoreQueryFilters().SingleAsync(d => d.Id == delQueVisita)).EstaAnonimizado.Should().BeFalse();
+        (await verificacion.Documentos.IgnoreQueryFilters().SingleAsync(d => d.Id == delOtro)).EstaAnonimizado.Should().BeTrue();
+    }
+
+    private async Task SembrarVisitaAsync(Guid trabajadorId, DateOnly fechaFin)
+    {
+        await using var contexto = CrearContexto();
+        var visita = new Visita(_centroId, fechaFin, fechaFin, null);
+        contexto.Visitas.Add(visita);
+        await contexto.SaveChangesAsync();
+        contexto.VisitasTrabajadores.Add(new VisitaTrabajador(visita.Id, trabajadorId));
+        await contexto.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Con un Trabajador más que cumple la regla de los que registró la propuesta, no se anonimiza a nadie y la
+    /// solicitud sigue Programada, para cancelarla y volver a detectar.
+    /// </summary>
+    [Fact]
+    public async Task Con_mas_Trabajadores_que_los_que_registro_la_propuesta_no_se_ejecuta()
+    {
+        await SembrarTrabajadorAsync("12345678Z", _hoy.AddYears(-6), conBajaEnLaEmpresa: true);
+        await SembrarTrabajadorAsync("87654321X", _hoy.AddYears(-6), conBajaEnLaEmpresa: true);
+        var solicitudId = await SembrarSolicitudDeTrabajadoresProgramadaAsync(registrosAfectados: 1);
+
+        await using (var contextoEjecucion = CrearContexto())
+        {
+            var ejecutar = () => CrearEjecucion(contextoEjecucion).EjecutarAsync(solicitudId, _hoy);
+            (await ejecutar.Should().ThrowAsync<InvalidOperationException>())
+                .Which.Message.Should().Be(EjecucionPurgaService.MasTrabajadoresQueLosPropuestos);
+        }
+
+        await using var contextoVerificacion = CrearContexto();
+        var sinEjecutar = await contextoVerificacion.SolicitudesPurga.SingleAsync(s => s.Id == solicitudId);
+        sinEjecutar.Estado.Should().Be(EstadoSolicitudPurga.Programada);
+        sinEjecutar.ResultadoEjecucion.Should().BeNull();
+        (await contextoVerificacion.Trabajadores.IgnoreQueryFilters().Select(t => t.Dni).ToListAsync())
+            .Should().BeEquivalentTo("12345678Z", "87654321X");
+    }
+
+    /// <summary>Un Trabajador con su única Asignación terminada en <paramref name="fecha"/>, con o sin baja ese día en la Empresa.</summary>
+    private async Task<Guid> SembrarTrabajadorAsync(string dni, DateOnly fecha, bool conBajaEnLaEmpresa)
+    {
+        await using var contexto = CrearContexto();
+        var empresaId = await contexto.Empresas.Select(e => e.Id).FirstAsync();
+        var trabajador = Trabajador.DeEmpresa(empresaId, "Manuel", "Moreno", dni);
+        if (conBajaEnLaEmpresa) DarDeBajaEnLaEmpresa(trabajador, fecha);
+        contexto.Trabajadores.Add(trabajador);
+        await contexto.SaveChangesAsync();
+        var asignacion = new Asignacion(trabajador.Id, _centroId, fecha.AddYears(-1));
+        asignacion.DarDeBaja(fecha);
+        contexto.Asignaciones.Add(asignacion);
+        await contexto.SaveChangesAsync();
+        return trabajador.Id;
+    }
+
+    private async Task<Guid> SembrarSolicitudDeTrabajadoresProgramadaAsync(int registrosAfectados)
+    {
+        await using var contexto = CrearContexto();
+        var solicitud = new SolicitudPurga(TipoDatoPurgable.TrabajadoresDadosDeBaja, registrosAfectados, _hoy.AddYears(-5));
+        solicitud.Programar(_hoy, _usuarioAutorizador, _hoy);
+        contexto.SolicitudesPurga.Add(solicitud);
+        await contexto.SaveChangesAsync();
+        return solicitud.Id;
+    }
+
     private async Task<Guid> SembrarDocumentoAsync(DateOnly fechaEmision, DateOnly vencimiento, string archivoUrl)
     {
         await using var contexto = CrearContexto();
@@ -761,7 +968,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
     {
         await using var contexto = CrearContexto();
         var deteccion = new DeteccionPurgaService(
-            contexto, contexto, contexto, contexto, contexto,
+            contexto, contexto, contexto, contexto, contexto, contexto,
             new SolicitudPurgaRepository(contexto),
             Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions()),
             new TenantActualAmbiental { TenantId = _tenant },
@@ -780,6 +987,10 @@ public class EjecucionPurgaTests : IAsyncLifetime
         return solicitud.Id;
     }
 
+    /// <summary>La baja en la Empresa es el cese; terminar la Asignación no basta.</summary>
+    private static void DarDeBajaEnLaEmpresa(Trabajador trabajador, DateOnly fecha) =>
+        trabajador.ActualizarFicha(null, trabajador.Puesto, trabajador.FechaNacimiento, null, null, null, fecha, null, null, null, null);
+
     private EjecucionPurgaService CrearEjecucion(CaeManagerDbContext contexto) => new(
         contexto, contexto, contexto, contexto, contexto, contexto, contexto,
         new SolicitudPurgaRepository(contexto),
@@ -790,7 +1001,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
         new TransaccionDeComando(contexto),
         new EnmascaradoAuditoriaTrabajadorAnonimizado(contexto),
         new AlertaOperativaFalsa(),
-        NullLogger<EjecucionPurgaService>.Instance);
+        Microsoft.Extensions.Options.Options.Create(new RetencionDatosOptions { Activa = true, AniosRetencionTrabajadores = 5 }), NullLogger<EjecucionPurgaService>.Instance);
 
     private CaeManagerDbContext CrearContexto(
         bool tenantEnLaSesion = true, bool comoRuntime = false, SaveChangesInterceptor? interceptorGuardado = null)

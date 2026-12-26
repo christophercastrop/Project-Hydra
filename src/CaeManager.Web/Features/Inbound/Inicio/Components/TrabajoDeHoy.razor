@@ -20,10 +20,9 @@
 @* «Tu trabajo de hoy»: las cuatro tareas del día, en orden. Las cifras salen de ObtenerInicioInboundQuery, filtrada por el
    Tenant y el alcance de quien mira; pedirla lee la cola de validación y deja en el Tenant propietario la misma traza que
    abrir su listado. Solo se pinta una cifra mayor que cero: un cero afirmaría que no queda nada, y la consulta no lo puede
-   sostener (Trabajadores sin ningún documento, Participaciones sin valorar o un contrato que cambia mientras se lee). La
-   tarea del correo no tiene cifra ni botón: no hay
-   consulta ni pantalla de correo para quien valida. El recuento de documentos es la lectura larga: se pide aparte, cuando el
-   panel del Inicio ya ha cargado, y mientras tanto, o si falla, la tarea lo dice en vez de callar. *@
+   sostener. La tarea del correo no tiene cifra ni botón: no hay consulta ni pantalla de correo para quien valida. El recuento
+   de documentos es la lectura larga: se pide aparte, cuando el panel del Inicio ya ha cargado, y mientras tanto, o si falla,
+   la tarea lo dice en vez de callar. *@
 @if (_visible)
 {
     <section class="in-hoy" aria-labelledby="in-hoy-titulo">

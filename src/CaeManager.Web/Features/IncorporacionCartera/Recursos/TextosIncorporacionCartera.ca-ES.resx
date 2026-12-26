@@ -169,7 +169,7 @@
     <value>Les sol·licituds d'incorporació a cartera són dels Gestors CAE i els Coordinadors CAE de la teva organització.</value>
   </data>
   <data name="ErrorGenerico" xml:space="preserve">
-    <value>No s'ha pogut completar l'acció.</value>
+    <value>No s'ha pogut completar l'acció. Torna-ho a provar.</value>
   </data>
   <data name="ErrorSinPermiso" xml:space="preserve">
     <value>El teu rol no permet aquesta acció.</value>
@@ -287,6 +287,12 @@
   </data>
   <data name="MotivoSinAsumirOutboundCerrado" xml:space="preserve">
     <value>No es pot assumir: una de les organitzacions implicades no té contractat Acredita.</value>
+  </data>
+  <data name="ErrorAsumirAccesoConFechaDeFin" xml:space="preserve">
+    <value>El teu accés a aquesta empresa té data de fi, i el principal no en pot tenir. No s'ha canviat res; demana que et retirin aquest accés i torna a assumir-la.</value>
+  </data>
+  <data name="MotivoSinAsumirFechaDeFin" xml:space="preserve">
+    <value>No la pots assumir: el teu accés a aquesta empresa té data de fi. Demana primer que te'l retirin.</value>
   </data>
   <data name="SinPrincipalVacioTitulo" xml:space="preserve">
     <value>Totes les empreses tenen principal</value>

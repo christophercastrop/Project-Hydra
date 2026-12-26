@@ -14,38 +14,58 @@ namespace CaeManager.Application.Incidencias.Queries.ObtenerIncidencias;
 /// Incidencia no tiene enum de estado: su estado es <c>Resuelta</c>).
 /// <paramref name="SoloSinResolver"/> se mantiene porque ya lo usan la vista y
 /// la API; cuando está activo, gana.
+/// <paramref name="Tipo"/>, <paramref name="Gravedad"/> y <paramref name="CentroId"/>
+/// acotan dentro de lo que quien mira ya puede ver: pedir un Centro fuera de su
+/// alcance no devuelve nada.
+/// Quien alcanza el Tenant entero ve también las de Centros eliminados, marcadas con
+/// <see cref="IncidenciaListaDto.CentroEliminado"/> (ver <see cref="AlcanceDeIncidencias"/>).
 /// </summary>
 [AreaDelEncargo("Incidencias")]
 public record ObtenerIncidenciasQuery(
     string? Busqueda, bool SoloSinResolver, int Pagina = 1, int TamanoPagina = 20,
-    bool? Resuelta = null, string? OrdenarPor = null, bool Descendente = false)
+    bool? Resuelta = null, string? OrdenarPor = null, bool Descendente = false,
+    TipoIncidencia? Tipo = null, GravedadIncidencia? Gravedad = null, Guid? CentroId = null)
     : IRequest<ResultadoPaginado<IncidenciaListaDto>>;
 
 public record IncidenciaListaDto(
     Guid Id, Guid CentroId, string CentroNombre, Guid? TrabajadorId, string? TrabajadorNombre, TipoIncidencia Tipo,
-    GravedadIncidencia Gravedad, DateOnly FechaOcurrencia, bool Resuelta);
+    GravedadIncidencia Gravedad, DateOnly FechaOcurrencia, bool Resuelta, bool CentroEliminado = false);
 
-public class ObtenerIncidenciasQueryHandler(ICentrosQueryContext centrosContext, IIncidenciasQueryContext incidenciasContext, ITrabajadoresQueryContext trabajadoresContext, IAlcanceDatosService alcanceDatos)
+public class ObtenerIncidenciasQueryHandler(ICentrosQueryContext centrosContext, IIncidenciasQueryContext incidenciasContext, ITrabajadoresQueryContext trabajadoresContext, IAlcanceDatosService alcanceDatos, ITenantActual tenantActual)
     : IRequestHandler<ObtenerIncidenciasQuery, ResultadoPaginado<IncidenciaListaDto>>
 {
     public async Task<ResultadoPaginado<IncidenciaListaDto>> Handle(
         ObtenerIncidenciasQuery request, CancellationToken cancellationToken)
     {
+        var conCentrosEliminados = await alcanceDatos.VeIncidenciasDeCentrosEliminadosAsync(cancellationToken);
+        var (incidencias, centros) = AlcanceDeIncidencias.Tablas(
+            incidenciasContext, centrosContext, tenantActual.TenantId, conCentrosEliminados);
+        var trabajadoresDelTenant = AlcanceDeIncidencias.Trabajadores(
+            trabajadoresContext, tenantActual.TenantId, conCentrosEliminados);
+
         var consulta =
-            from incidencia in incidenciasContext.Incidencias
-            join centro in centrosContext.Centros on incidencia.CentroId equals centro.Id
-            join trabajador in trabajadoresContext.Trabajadores on incidencia.TrabajadorId equals trabajador.Id into trabajadores
+            from incidencia in incidencias
+            join centro in centros on incidencia.CentroId equals centro.Id
+            join trabajador in trabajadoresDelTenant on incidencia.TrabajadorId equals trabajador.Id into trabajadores
             from trabajador in trabajadores.DefaultIfEmpty()
             select new { incidencia, centro, trabajador };
 
-        var centroIdsVisibles = await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken);
-        if (centroIdsVisibles is not null)
+        // La cartera universal llega como la lista de los Centros vivos: cruzarla dejaría fuera los eliminados.
+        if (!conCentrosEliminados
+            && await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken) is { } centroIdsVisibles)
             consulta = consulta.Where(x => centroIdsVisibles.Contains(x.centro.Id));
 
         if (request.SoloSinResolver)
             consulta = consulta.Where(x => !x.incidencia.Resuelta);
         else if (request.Resuelta is not null)
             consulta = consulta.Where(x => x.incidencia.Resuelta == request.Resuelta);
+
+        if (request.Tipo is { } tipo)
+            consulta = consulta.Where(x => x.incidencia.Tipo == tipo);
+        if (request.Gravedad is { } gravedad)
+            consulta = consulta.Where(x => x.incidencia.Gravedad == gravedad);
+        if (request.CentroId is { } centroId)
+            consulta = consulta.Where(x => x.incidencia.CentroId == centroId);
 
         if (!string.IsNullOrWhiteSpace(request.Busqueda))
         {
@@ -95,7 +115,8 @@ public class ObtenerIncidenciasQueryHandler(ICentrosQueryContext centrosContext,
                 x.incidencia.Tipo,
                 x.incidencia.Gravedad,
                 x.incidencia.FechaOcurrencia,
-                x.incidencia.Resuelta))
+                x.incidencia.Resuelta,
+                x.centro.EstaEliminado))
             .ToListAsync(cancellationToken);
 
         return new ResultadoPaginado<IncidenciaListaDto>(elementos, total, request.Pagina, request.TamanoPagina);

@@ -211,7 +211,7 @@
     <comment>Estado vacío de la pestaña Clientes.</comment>
   </data>
   <data name="VacioClientesDescripcion" xml:space="preserve">
-    <value>Esta empresa no tiene Clientes asociados, o no están dentro de tu alcance de gestión.</value>
+    <value>Esta empresa no tiene Clientes asociados, o no tienes acceso a ellos.</value>
     <comment>Estado vacío de la pestaña Clientes y de la fila desplegada de /empresas. No distingue «no tiene» de «fuera de tu alcance de gestión» a propósito (#810).</comment>
   </data>
   <data name="ErrorClientes" xml:space="preserve">
@@ -510,7 +510,7 @@
   <data name="FichaEditarEnlace" xml:space="preserve"><value>Editar →</value></data>
   <data name="FichaNoDisponible" xml:space="preserve"><value>No se pudo cargar la ficha.</value></data>
   <data name="FichaGuardada" xml:space="preserve"><value>Ficha de la Empresa guardada.</value></data>
-  <data name="FichaErrorGuardar" xml:space="preserve"><value>No se pudo guardar la ficha.</value></data>
+  <data name="FichaErrorGuardar" xml:space="preserve"><value>No se pudo guardar la ficha. Vuelve a intentarlo.</value></data>
   <data name="FichaCopiarCorreoSpa" xml:space="preserve"><value>el correo del contacto de la Organización SPA</value></data>
   <data name="FichaCopiarTelefonoSpa" xml:space="preserve"><value>el teléfono del contacto de la Organización SPA</value></data>
   <data name="FichaCopiarCorreoTecnicoPrl" xml:space="preserve"><value>el correo del Técnico de PRL</value></data>
@@ -717,17 +717,23 @@
   <data name="VigenciaAliasArt19" xml:space="preserve">
     <value>Art. 19</value>
   </data>
-  <data name="VigenciaMinima" xml:space="preserve">
-    <value>Vigencia mínima: {0}</value>
+  <data name="VigenciaMaxima" xml:space="preserve">
+    <value>máx. {0}</value>
   </data>
-  <data name="VigenciaLaPide" xml:space="preserve">
-    <value>La pide {0}</value>
+  <data name="VigenciaTope" xml:space="preserve">
+    <value>Como máximo {0} desde la emisión</value>
   </data>
-  <data name="VigenciaLaPiden" xml:space="preserve">
-    <value>La piden {0}</value>
+  <data name="VigenciaLoPide" xml:space="preserve">
+    <value>Lo pide {0}</value>
+  </data>
+  <data name="VigenciaLoPiden" xml:space="preserve">
+    <value>Lo piden {0}</value>
   </data>
   <data name="VigenciaPropia" xml:space="preserve">
-    <value>Vigencia propia del documento. Ningún Centro lo exige</value>
+    <value>Vigencia propia del tipo de documento: {0}</value>
+  </data>
+  <data name="VigenciaNingunCentro" xml:space="preserve">
+    <value>Ningún Centro lo exige</value>
   </data>
   <data name="VigenciaUnAnio" xml:space="preserve">
     <value>1 año</value>

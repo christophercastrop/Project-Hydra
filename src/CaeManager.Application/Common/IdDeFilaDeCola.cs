@@ -45,10 +45,13 @@ public static class IdDeFilaDeCola
 
     /// <summary>
     /// Requisito bloqueante: un Trabajador en un Centro por un Tipo. Un requisito de Empresa que bloquea a todos sus
-    /// Trabajadores (R2) es una fila por Trabajador × Centro × Tipo, así que las tres dimensiones son obligatorias.
+    /// Trabajadores (R2) es una fila por Trabajador × Centro × Tipo, así que las tres dimensiones son obligatorias. Sin
+    /// Trabajador (un requisito de Empresa con solo voluntarios inactivos), la dimensión es la Empresa.
     /// </summary>
-    public static string Requisito(Guid centroId, Guid trabajadorId, Guid tipoDocumentoId) =>
-        $"requisito-{centroId}-{trabajadorId}-{tipoDocumentoId}";
+    public static string Requisito(Guid centroId, Guid? trabajadorId, Guid? empresaId, Guid tipoDocumentoId) =>
+        trabajadorId is { } trabajador
+            ? $"requisito-{centroId}-{trabajador}-{tipoDocumentoId}"
+            : $"requisito-{centroId}-empresa-{empresaId}-{tipoDocumentoId}";
 
     public static string Visita(Guid visitaId) => $"visita-{visitaId}";
 

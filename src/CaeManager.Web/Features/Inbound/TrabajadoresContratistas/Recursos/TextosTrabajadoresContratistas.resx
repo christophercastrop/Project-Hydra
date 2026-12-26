@@ -1,0 +1,273 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Trabajadores" xml:space="preserve">
+    <value>Trabajadores</value>
+  </data>
+  <data name="Trabajador" xml:space="preserve">
+    <value>Trabajador</value>
+  </data>
+  <data name="Dni" xml:space="preserve">
+    <value>DNI</value>
+  </data>
+  <data name="EmpresaContratista" xml:space="preserve">
+    <value>Empresa contratista</value>
+  </data>
+  <data name="Centro" xml:space="preserve">
+    <value>Centro</value>
+  </data>
+  <data name="Centros" xml:space="preserve">
+    <value>Centros</value>
+  </data>
+  <data name="Estado" xml:space="preserve">
+    <value>Estado</value>
+  </data>
+  <data name="ErrorCarga" xml:space="preserve">
+    <value>No se pudieron cargar los Trabajadores</value>
+  </data>
+  <data name="ReintentarDescripcion" xml:space="preserve">
+    <value>Inténtalo de nuevo en unos segundos.</value>
+  </data>
+  <data name="Reintentar" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+  <data name="SinPermiso" xml:space="preserve">
+    <value>No puedes ver los Trabajadores</value>
+  </data>
+  <data name="SinPermisoDescripcion" xml:space="preserve">
+    <value>Solo los ve quien gestiona los contratos de acceso.</value>
+  </data>
+  <data name="SinTrabajadores" xml:space="preserve">
+    <value>Todavía no hay Trabajadores asignados</value>
+  </data>
+  <data name="SinTrabajadoresDescripcion" xml:space="preserve">
+    <value>Cuando una Empresa contratista asigne un Trabajador a un contrato de acceso, aparecerá aquí.</value>
+  </data>
+  <data name="BuscadorPlaceholder" xml:space="preserve">
+    <value>Filtrar: Nombre o DNI</value>
+  </data>
+  <data name="FiltroTodas" xml:space="preserve">
+    <value>Todas</value>
+  </data>
+  <data name="FiltroTodos" xml:space="preserve">
+    <value>Todos</value>
+  </data>
+  <data name="FiltroEstadoAria" xml:space="preserve">
+    <value>Filtrar por estado</value>
+  </data>
+  <data name="ChipBusqueda" xml:space="preserve">
+    <value>Texto: {0}</value>
+  </data>
+  <data name="ChipEmpresa" xml:space="preserve">
+    <value>Empresa contratista: {0}</value>
+  </data>
+  <data name="ChipCentro" xml:space="preserve">
+    <value>Centro: {0}</value>
+  </data>
+  <data name="QuitarFiltro" xml:space="preserve">
+    <value>Quitar filtro {0}</value>
+  </data>
+  <data name="SinResultados" xml:space="preserve">
+    <value>Ningún Trabajador con estos filtros</value>
+  </data>
+  <data name="SinResultadosDescripcion" xml:space="preserve">
+    <value>Cambia los filtros o restablece la vista.</value>
+  </data>
+  <data name="RestablecerVista" xml:space="preserve">
+    <value>Restablecer vista</value>
+  </data>
+  <data name="DniAlConfirmar" xml:space="preserve">
+    <value>Se ve al confirmar la asignación</value>
+  </data>
+  <data name="EmpresaNoDisponible" xml:space="preserve">
+    <value>Empresa contratista no disponible</value>
+  </data>
+  <data name="CentroNoDisponible" xml:space="preserve">
+    <value>Centro no disponible</value>
+  </data>
+  <data name="SinAsignar" xml:space="preserve">
+    <value>Sin asignar</value>
+  </data>
+  <data name="EstadoPorConfirmar" xml:space="preserve">
+    <value>Por confirmar</value>
+  </data>
+  <data name="EstadoConfirmado" xml:space="preserve">
+    <value>Confirmado</value>
+  </data>
+  <data name="EstadoRechazado" xml:space="preserve">
+    <value>Rechazado</value>
+  </data>
+  <data name="DarDeAlta" xml:space="preserve">
+    <value>Dar de alta Trabajador</value>
+  </data>
+  <data name="EditarTrabajador" xml:space="preserve">
+    <value>Editar Trabajador</value>
+  </data>
+  <data name="FichaTrabajador" xml:space="preserve">
+    <value>Ficha del Trabajador</value>
+  </data>
+  <data name="GuardarTrabajador" xml:space="preserve">
+    <value>Guardar Trabajador</value>
+  </data>
+  <data name="Cancelar" xml:space="preserve">
+    <value>Cancelar</value>
+  </data>
+  <data name="Cerrar" xml:space="preserve">
+    <value>Cerrar</value>
+  </data>
+  <data name="AbrirFicha" xml:space="preserve">
+    <value>Abrir la ficha de {0}</value>
+  </data>
+  <data name="Nombre" xml:space="preserve">
+    <value>Nombre</value>
+  </data>
+  <data name="Apellidos" xml:space="preserve">
+    <value>Apellidos</value>
+  </data>
+  <data name="DocumentoIdentidad" xml:space="preserve">
+    <value>DNI, NIE o pasaporte</value>
+  </data>
+  <data name="Puesto" xml:space="preserve">
+    <value>Puesto de trabajo</value>
+  </data>
+  <data name="PuestoOpcional" xml:space="preserve">
+    <value>Puesto de trabajo (opcional)</value>
+  </data>
+  <data name="SinPuesto" xml:space="preserve">
+    <value>Sin puesto</value>
+  </data>
+  <data name="ChipPuesto" xml:space="preserve">
+    <value>Puesto de trabajo: {0}</value>
+  </data>
+  <data name="TipoContratacion" xml:space="preserve">
+    <value>Tipo de contratación</value>
+  </data>
+  <data name="ContratacionCuentaAjena" xml:space="preserve">
+    <value>Por cuenta ajena</value>
+  </data>
+  <data name="ContratacionAutonomo" xml:space="preserve">
+    <value>Autónomo</value>
+  </data>
+  <data name="ContratacionVoluntario" xml:space="preserve">
+    <value>Voluntario</value>
+  </data>
+  <data name="EligeEmpresaOpcion" xml:space="preserve">
+    <value>Elige la Empresa contratista</value>
+  </data>
+  <data name="EmpresaConCif" xml:space="preserve">
+    <value>{0} · CIF {1}</value>
+  </data>
+  <data name="ContratosEnLosQueEntra" xml:space="preserve">
+    <value>Contratos en los que entra</value>
+  </data>
+  <data name="ContratoDesde" xml:space="preserve">
+    <value>Desde el {0}</value>
+  </data>
+  <data name="PlazasOcupadas" xml:space="preserve">
+    <value>{0} de {1} Trabajadores</value>
+  </data>
+  <data name="LimiteSinCuenta" xml:space="preserve">
+    <value>Límite: {0} Trabajadores</value>
+  </data>
+  <data name="SinLimite" xml:space="preserve">
+    <value>Sin límite</value>
+  </data>
+  <data name="YaAsignado" xml:space="preserve">
+    <value>Ya asignado</value>
+  </data>
+  <data name="SiguePorConfirmar" xml:space="preserve">
+    <value>Por confirmar</value>
+  </data>
+  <data name="LimiteLleno" xml:space="preserve">
+    <value>Límite alcanzado</value>
+  </data>
+  <data name="LimiteAlcanzadoAlta" xml:space="preserve">
+    <value>Límite alcanzado en {0}. Puedes dar de alta al Trabajador, pero no asignarlo a ese Centro hasta que quede una plaza.</value>
+  </data>
+  <data name="LimiteAlcanzadoCorreccion" xml:space="preserve">
+    <value>Límite alcanzado en {0}. No puedes asignarlo a ese Centro hasta que quede una plaza.</value>
+  </data>
+  <data name="AsignarTrasConfirmar" xml:space="preserve">
+    <value>Podrás asignarlo a otros contratos cuando su asignación esté confirmada.</value>
+  </data>
+  <data name="AvisoPasaporte" xml:space="preserve">
+    <value>No coincide con un DNI ni un NIE: se guardará como pasaporte.</value>
+  </data>
+  <data name="AvisoCambioDocumento" xml:space="preserve">
+    <value>Si cambias el documento de identidad, las credenciales de acceso que tenga este Trabajador dejan de valer hasta que se valide otra vez su documentación con el número nuevo y se vuelvan a emitir.</value>
+  </data>
+  <data name="DniNoVisible" xml:space="preserve">
+    <value>No disponible</value>
+  </data>
+  <data name="SoloLectura" xml:space="preserve">
+    <value>No puedes corregir a este Trabajador. Si la Empresa contratista vuelve a asignarlo, podrás hacerlo.</value>
+  </data>
+  <data name="SinEmpresasTitulo" xml:space="preserve">
+    <value>No hay contratos de acceso activos</value>
+  </data>
+  <data name="SinEmpresasDescripcion" xml:space="preserve">
+    <value>Para dar de alta un Trabajador hace falta un contrato activo y vinculado con su Empresa contratista.</value>
+  </data>
+  <data name="SinTrabajadoresConAlta" xml:space="preserve">
+    <value>Da de alta al primero o espera a que una Empresa contratista asigne a los suyos.</value>
+  </data>
+  <data name="ErrorEmpresa" xml:space="preserve">
+    <value>Elige la Empresa contratista.</value>
+  </data>
+  <data name="ErrorNombre" xml:space="preserve">
+    <value>Escribe el nombre.</value>
+  </data>
+  <data name="ErrorApellidos" xml:space="preserve">
+    <value>Escribe los apellidos.</value>
+  </data>
+  <data name="YaDadoDeAlta" xml:space="preserve">
+    <value>Ya está dado de alta: {0}.</value>
+  </data>
+  <data name="ErrorGuardar" xml:space="preserve">
+    <value>No sabemos si se ha guardado. Recarga la lista y compruébalo antes de volver a guardar.</value>
+  </data>
+  <data name="RecargarLista" xml:space="preserve">
+    <value>Recargar lista</value>
+  </data>
+  <data name="DadoDeAlta" xml:space="preserve">
+    <value>«{0}» dado de alta.</value>
+  </data>
+  <data name="DadoDeAltaSinAsignar" xml:space="preserve">
+    <value>«{0}» dado de alta, sin asignar a ningún Centro.</value>
+  </data>
+  <data name="Guardado" xml:space="preserve">
+    <value>«{0}» guardado.</value>
+  </data>
+  <data name="SinCambios" xml:space="preserve">
+    <value>«{0}» ya tenía esos datos.</value>
+  </data>
+  <data name="SiguenPorConfirmar" xml:space="preserve">
+    <value>Siguen por confirmar: {0}.</value>
+  </data>
+  <data name="EstadoSinAsignar" xml:space="preserve">
+    <value>Sin asignar</value>
+  </data>
+  <data name="ContratoDelAlta" xml:space="preserve">
+    <value>Contrato con el que se da de alta</value>
+  </data>
+  <data name="EligeContratoOpcion" xml:space="preserve">
+    <value>Elige el contrato</value>
+  </data>
+  <data name="ErrorContratoDelAlta" xml:space="preserve">
+    <value>Marca los contratos en los que entra o elige con cuál se da de alta.</value>
+  </data>
+  <data name="RechazadoAntes" xml:space="preserve">
+    <value>Rechazado antes</value>
+  </data>
+</root>

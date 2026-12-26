@@ -80,7 +80,7 @@ public class ReglaPendienteEnPlataformaTests
     }
 
     /// <summary>
-    /// La vigencia que cuenta es la del requisito en ese Centro, no la fecha del documento: el mismo documento puede valer
+    /// La vigencia que cuenta es la del requisito en ese Centro, no solo la fecha del documento: el mismo documento puede valer
     /// en un Centro y estar vencido en otro, y solo en el primero es un Pendiente.
     /// </summary>
     [Fact]
@@ -96,12 +96,12 @@ public class ReglaPendienteEnPlataformaTests
         ReglaPendienteEnPlataforma.CuentaEnElCentro(EstadoAcreditacion.PendienteDeSubir, centroQueRenuevaCada6Meses)
             .Should().BeFalse("en un Centro con periodicidad de 6 meses el documento está vencido: es causa más grave, no un Pendiente");
 
-        // Al revés: vencido por su fecha propia, pero este Centro acepta 36 meses desde la emisión.
+        // Al revés no: vencido por su fecha propia, una periodicidad de 36 meses en este Centro no lo devuelve a la vida.
         var vencidoPorFechaPropia = Documento(EstadoVigenciaDocumento.VenceEnFecha, Hoy.AddDays(-1), Hoy.AddMonths(-20));
         ReglaPendienteEnPlataforma.CuentaEnElCentro(
                 EstadoAcreditacion.PendienteDeSubir,
                 ReglaBloqueoDeAcceso.Evaluar([vencidoPorFechaPropia], Cond(periodicidadMeses: 36), Hoy))
-            .Should().BeTrue("la periodicidad del Centro lo mantiene vigente allí");
+            .Should().BeFalse("la periodicidad del Centro solo acorta: sigue vencido, que es causa más grave");
     }
 
     /// <summary>

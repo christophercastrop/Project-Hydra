@@ -228,6 +228,7 @@ public class Microsoft365ConfiguracionIncompletaTests
         // Control positivo del instrumento: si la enumeración no viera NINGÚN servicio de fondo, los
         // «no contiene» de abajo pasarían sin observar nada.
         hospedados.Should().Contain(typeof(RedaccionPayloadWebhookHostedService), "este servicio se registra siempre");
+        hospedados.Should().Contain(typeof(AvisoCorreoRetenidoHostedService), "el aviso no depende de Microsoft 365 ni de la redacción");
 
         hospedados.Contains(typeof(IngestaWebhookHostedService)).Should().Be(ingestaYRenovacion);
         hospedados.Contains(typeof(RenovacionSuscripcionWebhookHostedService)).Should().Be(ingestaYRenovacion);

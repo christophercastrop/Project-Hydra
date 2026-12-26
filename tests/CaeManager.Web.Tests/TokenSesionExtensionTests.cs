@@ -188,7 +188,8 @@ public class TokenSesionExtensionTests
     [Theory]
     [InlineData(0)]
     [InlineData(4)]
-    [InlineData(481)]
+    [InlineData(31)]
+    [InlineData(480)]
     public void Un_plazo_al_emitir_fuera_de_rango_no_se_admite(int minutos)
     {
         TokenSesionExtension.ParsearCargaUtil($"{Guid.NewGuid():N}|STAMP|{Guid.NewGuid():N}|{Segundos}|{Segundos}|{minutos}|0")

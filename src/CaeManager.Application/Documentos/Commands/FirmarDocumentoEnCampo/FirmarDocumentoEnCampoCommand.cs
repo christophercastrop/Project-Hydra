@@ -1,7 +1,9 @@
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Documentos.Commands.GuardarFirmaGuardadaUsuario;
 using CaeManager.Application.Documentos.Eventos;
+using CaeManager.Application.HerramientasPdf;
 using CaeManager.Application.Proyectos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
@@ -19,6 +21,10 @@ namespace CaeManager.Application.Documentos.Commands.FirmarDocumentoEnCampo;
 /// firma guardada del usuario) sobre el archivo actual de un Documento, con
 /// un sello de empresa opcional — capacidad genérica sobre Documento, no
 /// atada a ningún formato concreto (plan Fase A de firma en campo).
+/// <para>
+/// El archivo firmado no es el que se subió a las Plataformas CAE: las acreditaciones del Documento vuelven a Pendiente de
+/// subir (Chris, 2026-12-25). Las que la plataforma no pide se quedan como están: solo una renovación las reabre.
+/// </para>
 /// </summary>
 [AreaDelEncargo("Documentos")]
 public record FirmarDocumentoEnCampoCommand(
@@ -58,7 +64,10 @@ public class FirmarDocumentoEnCampoCommandHandler(
     IFirmaEnCampoDocumentoRepository firmasEnCampoRepositorio,
     IFirmaGuardadaUsuarioRepository firmaGuardadaRepositorio,
     ISelloEmpresaRepository selloEmpresaRepositorio,
+    IReinicioTrasFirmaEnCampo reinicioTrasFirma,
     IFileStorageService almacenamiento,
+    IPresupuestoMemoriaDocumentos presupuestoMemoria,
+    IUnidorPdf unidorPdf,
     IEstampadoFirmaEnCampoPdfService estampador,
     ICurrentUserService currentUserService,
     IDirectorioUsuariosService directorioUsuarios,
@@ -165,19 +174,43 @@ public class FirmarDocumentoEnCampoCommandHandler(
         var firmanteNombre = nombres.GetValueOrDefault(firmanteUsuarioId, string.Empty);
         var firmanteRol = await currentUserService.ObtenerRolEfectivoAsync() ?? string.Empty;
 
-        // El flujo se cierra en cuanto se copia: retiene su reserva del presupuesto de memoria hasta
-        // cerrarse, y el GuardarAsync de abajo reserva por su cuenta.
-        byte[] pdfOriginal;
-        await using (var flujoOriginal = await almacenamiento.AbrirAsync(documento.ArchivoUrl, cancellationToken))
+        // La reserva de memoria cubre la inspección y el estampado, y se devuelve antes del GuardarAsync de
+        // abajo, que reserva por su cuenta.
+        DateTime firmadoEnUtc;
+        byte[] contenidoFirmado;
+        LecturaAlmacenadaParaAnalisis? original = await LecturaAlmacenadaParaAnalisis.LeerAsync(
+            almacenamiento, presupuestoMemoria, documento.ArchivoUrl, cancellationToken);
+        try
         {
-            using var memoriaOriginal = new MemoryStream();
-            await flujoOriginal.CopyToAsync(memoriaOriginal, cancellationToken);
-            pdfOriginal = memoriaOriginal.ToArray();
+            // Estampar reescribe el PDF: solo se hace si consta que el archivo vigente no lleva firma digital, valga o no:
+            // aquí solo se mira la estructura, y un archivo reescrito antes puede conservar los datos de una que ya no vale. La firma en
+            // campo es un dibujo en una página más, así que un Documento ya firmado en campo se puede volver a firmar.
+            var inspeccion = await unidorPdf.InspeccionarParaFirmarAsync(original.Contenido, cancellationToken);
+            if (inspeccion.EsFallido)
+                return Result.Fallo(Error.Crear(
+                    "Documento.FirmaEnCampoSinComprobarFirmaDigital",
+                    MotivoSinComprobar(inspeccion.Error.Codigo)));
+            if (inspeccion.Valor.EstaFirmado)
+                return Result.Fallo(Error.Crear(
+                    "Documento.FirmaEnCampoBloqueadaPorFirmaDigital",
+                    "Este archivo contiene los datos de una firma digital. Si la firma sigue siendo válida, firmarlo en campo la destruiría, así que no se puede firmar en campo."));
+
+            firmadoEnUtc = DateTime.UtcNow;
+            contenidoFirmado = estampador.Estampar(
+                original.Contenido, firmaPng, selloPng, firmanteNombre, firmanteRol, firmadoEnUtc, request.Ubicacion);
+        }
+        catch (EntradaPdfRetenidaException)
+        {
+            // No consta que terminara el proceso que recibió el PDF: su reserva no se devuelve.
+            EntradaPdfRetenidaException.Retener(original);
+            original = null;
+            throw new PresupuestoMemoriaAgotadoException();
+        }
+        finally
+        {
+            original?.Dispose();
         }
 
-        var firmadoEnUtc = DateTime.UtcNow;
-        var contenidoFirmado = estampador.Estampar(
-            pdfOriginal, firmaPng, selloPng, firmanteNombre, firmanteRol, firmadoEnUtc, request.Ubicacion);
         var hash = Convert.ToHexStringLower(SHA256.HashData(contenidoFirmado));
 
         var urlAnterior = documento.ArchivoUrl;
@@ -185,20 +218,27 @@ public class FirmarDocumentoEnCampoCommandHandler(
         var nuevaUrl = await almacenamiento.GuardarAsync(flujoFirmado, "documento-firmado.pdf", cancellationToken);
         documento.AdjuntarArchivo(nuevaUrl);
 
-        firmasEnCampoRepositorio.Agregar(new FirmaEnCampoDocumento(
-            documento.Id, firmanteUsuarioId, firmanteNombre, firmanteRol, firmadoEnUtc, request.Ubicacion, hash));
+        var firma = new FirmaEnCampoDocumento(
+            documento.Id, firmanteUsuarioId, firmanteNombre, firmanteRol, firmadoEnUtc, request.Ubicacion, hash);
+        firmasEnCampoRepositorio.Agregar(firma);
 
-        if (await EdicionDocumento.GuardarAsync(unitOfWork, cancellationToken) is { } error)
+        // Mismo guardado que el archivo nuevo: o cambian los dos o ninguno.
+        await reinicioTrasFirma.PrepararAsync(documento.Id, cancellationToken);
+
+        Error? error;
+        try
         {
-            try
-            {
-                await almacenamiento.EliminarAsync(nuevaUrl, CancellationToken.None);
-            }
-            catch (Exception ex)
-            {
-                logger.LogError("No se pudo borrar el PDF de la firma rechazada del documento {DocumentoId} ({TipoExcepcion}).",
-                    documento.Id, ex.GetType().Name);
-            }
+            error = await EdicionDocumento.GuardarAsync(unitOfWork, cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await BorrarFirmadoRechazadoAsync(firma, nuevaUrl);
+            throw;
+        }
+
+        if (error is not null)
+        {
+            await BorrarFirmadoRechazadoAsync(firma, nuevaUrl);
             return Result.Fallo(error);
         }
 
@@ -237,4 +277,44 @@ public class FirmarDocumentoEnCampoCommandHandler(
 
         return Result.Exito();
     }
+
+    /// <summary>
+    /// El guardado falló: el PDF recién estampado se borra, salvo que la firma conste en la base o no se pueda comprobar. Un
+    /// COMMIT confirmado cuya respuesta se pierde se reintenta y falla, y entonces ese PDF es el archivo del Documento.
+    /// </summary>
+    private async Task BorrarFirmadoRechazadoAsync(FirmaEnCampoDocumento firma, string url)
+    {
+        try
+        {
+            if (await firmasEnCampoRepositorio.PodriaExistirAsync(firma.Id, CancellationToken.None))
+            {
+                logger.LogWarning(
+                    "El guardado de la firma en campo {FirmaId} del documento {DocumentoId} falló, pero puede estar guardada: su PDF se conserva.",
+                    firma.Id, firma.DocumentoId);
+                return;
+            }
+
+            await almacenamiento.EliminarAsync(url, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError("No se pudo borrar el PDF de la firma rechazada del documento {DocumentoId} ({TipoExcepcion}).",
+                firma.DocumentoId, ex.GetType().Name);
+        }
+    }
+
+    /// <summary>Por qué no se ha podido comprobar si el archivo lleva firma digital. En ningún caso se firma.</summary>
+    private static string MotivoSinComprobar(string codigo) => codigo switch
+    {
+        ErroresUnirPdf.ConContrasena => "Este archivo está protegido con contraseña y no se puede firmar en campo.",
+        ErroresUnirPdf.DemasiadasPaginas =>
+            $"Este archivo tiene más de {LimitesUnionPdf.MaximoPaginasFirmaEnCampo} páginas y no se puede firmar en campo.",
+        ErroresUnirPdf.DemasiadoGrande =>
+            $"Este archivo supera los {LimitesUnionPdf.TamanoMaximoTotalMb} MB y no se puede firmar en campo.",
+        ErroresUnirPdf.DemasiadoComplejo =>
+            "Este archivo es demasiado complejo para comprobar si lleva una firma digital y no se puede firmar en campo.",
+        ErroresUnirPdf.TiempoAgotado =>
+            "Comprobar si este archivo lleva una firma digital ha tardado demasiado y no se ha firmado. Inténtalo de nuevo más tarde.",
+        _ => "No hemos podido leer este archivo para comprobar si lleva una firma digital, así que no se puede firmar en campo.",
+    };
 }

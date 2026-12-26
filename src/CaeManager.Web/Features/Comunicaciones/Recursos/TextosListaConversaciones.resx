@@ -68,6 +68,9 @@
   <data name="OrigenConversaciones" xml:space="preserve"><value>Origen de las conversaciones</value></data>
   <data name="NavClientes" xml:space="preserve"><value>Clientes</value></data>
   <data name="NavBuzonPersonal" xml:space="preserve"><value>Mi buzón personal</value></data>
+  <data name="BuzonPersonalDescripcion" xml:space="preserve"><value>Correo que llega a tu buzón personal de Microsoft 365, no al de ningún Cliente empresarial: notificaciones de plataformas externas a tu nombre, correo interno y correo que no reconocemos. Solo lectura: desde aquí no se responde, porque no hay ninguna gestión CAE que atender.</value></data>
+  <data name="BuzonPersonalVacioTitulo" xml:space="preserve"><value>Sin buzón personal conectado</value></data>
+  <data name="BuzonPersonalVacioDescripcion" xml:space="preserve"><value>Pide a un administrador que conecte tu buzón personal desde Integraciones. Si ya está conectado, todavía no ha llegado ningún correo.</value></data>
   <data name="VerTabla" xml:space="preserve"><value>Tabla</value></data>
   <data name="VerComoLista" xml:space="preserve"><value>Ver como lista</value></data>
   <data name="Cargando" xml:space="preserve"><value>Cargando…</value></data>
@@ -132,4 +135,6 @@
   <data name="PropuestasCabecera" xml:space="preserve"><value>Correos que Vega propone enviar. Ninguno sale sin tu aprobación.</value></data>
   <data name="SinPropuestas" xml:space="preserve"><value>Sin propuestas</value></data>
   <data name="SinPropuestasAyuda" xml:space="preserve"><value>Vega propone un recordatorio cuando una conversación de correo lleva dos días laborables esperando respuesta.</value></data>
+  <data name="NombreAsignarClienteEmpresarial" xml:space="preserve"><value>Asignar Cliente empresarial</value></data>
+  <data name="ListaSinActualizar" xml:space="preserve"><value>No se ha podido actualizar la lista: puede faltar lo más reciente.</value></data>
 </root>

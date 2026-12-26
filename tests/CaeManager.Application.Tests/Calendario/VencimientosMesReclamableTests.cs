@@ -326,4 +326,51 @@ public class VencimientosMesReclamableTests
         fila.EmpresaId.Should().Be(empresa.Id);
         fila.Reclamable.Should().BeFalse();
     }
+
+    // ---- El vencimiento que adelanta un Centro de Trabajo ----
+
+    [Fact]
+    public async Task El_documento_sale_el_dia_que_vence_en_el_Centro_y_el_de_su_fecha()
+    {
+        var documento = QueVenceEnElCentro(PrimeroDelMes.AddDays(4), VigenciaDocumento.VenceEl(PrimeroDelMes.AddDays(20)));
+
+        var filas = await Consultar(PrimeroDelMes);
+
+        filas.Should().HaveCount(2).And.OnlyContain(f => f.DocumentoId == documento.Id && f.Reclamable);
+        var porElCentro = filas.Single(f => f.FechaVencimiento == PrimeroDelMes.AddDays(4));
+        porElCentro.Adelanto!.FechaDelDocumento.Should().Be(PrimeroDelMes.AddDays(20));
+        porElCentro.Adelanto.Centros.Should().ContainSingle(c => c.CentroId == _centro.Id && c.CentroNombre == "Centro Norte");
+        filas.Single(f => f.FechaVencimiento == PrimeroDelMes.AddDays(20)).Adelanto.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task El_estado_es_el_del_dia_en_el_Centro_y_la_reclamacion_sigue_mirando_la_fecha_propia()
+    {
+        QueVenceEnElCentro(Hoy, VigenciaDocumento.VenceEl(Hoy.AddYears(1)));
+
+        var fila = (await Consultar(PrimeroDelMes)).Should().ContainSingle().Which;
+
+        fila.FechaVencimiento.Should().Be(Hoy);
+        fila.Estado.Should().Be(EstadoDocumento.Urgente);
+        fila.Reclamable.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Un_Centro_que_no_se_ve_no_pone_nada_en_el_mes()
+    {
+        var documento = QueVenceEnElCentro(PrimeroDelMes, VigenciaDocumento.VenceEl(PrimeroDelMes.AddYears(1)));
+
+        (await Consultar(PrimeroDelMes, Alcance([documento.TrabajadorId!.Value], centroIdsVisibles: []))).Should().BeEmpty();
+    }
+
+    private Documento QueVenceEnElCentro(DateOnly fecha, VigenciaDocumento vigencia)
+    {
+        const int meses = 48; // Cuatro años justos: devuelve siempre el mismo día.
+        var tipo = new TipoDocumento("Formación PRL", 12, false, 1, AmbitoAplicacion.Trabajador);
+        _tipos.ListaTiposDocumento.Add(tipo);
+        _tipos.ListaTiposDocumentoCentros.Add(new TipoDocumentoCentro(tipo.Id, _centro.Id, periodicidadEspecialMeses: meses));
+        var documento = Documento.DeTrabajador(TrabajadorDe(Empresa()).Id, tipo.Id, fecha.AddMonths(-meses), vigencia);
+        _documentos.ListaDocumentos.Add(documento);
+        return documento;
+    }
 }

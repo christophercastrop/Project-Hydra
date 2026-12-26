@@ -60,7 +60,7 @@ public static class PilotoOutboundAutoverificacion
     /// <summary>Lo medido de un Tenant propietario. Los nombres dicen de qué pantalla sale cada contador.</summary>
     /// <param name="DocumentosConVencimientoAjenoASuTipo">
     /// Documentos de un Tipo que fija la vigencia desde la emisión (<see cref="TipoDocumento.FijaVigenciaDesdeLaEmision"/>)
-    /// cuyo vencimiento no es el que el producto calcula: la emisión más los meses del Tipo.
+    /// sin vencimiento o con uno posterior al máximo que el producto calcula: la emisión más los meses del Tipo.
     /// </param>
     /// <param name="DocumentosEmitidosEnElFuturo">Documentos con una emisión posterior a hoy, el día en que se mide.</param>
     public sealed record MedicionTenant(
@@ -285,7 +285,7 @@ public static class PilotoOutboundAutoverificacion
             Exige("Mi trabajo · Tenant presente en la cartera de la Gestora CAE", m.MiTrabajoPresente, true);
             Exige("Mi trabajo · cola que no se pudo consultar", m.MiTrabajoNoConsultado, false);
             Exige("Documentos · sin PDF que se abra", m.DocumentosSinPdf, 0);
-            Exige("Documentos · vencimiento que no es la emisión más los meses de su Tipo", m.DocumentosConVencimientoAjenoASuTipo, 0);
+            Exige("Documentos · sin vencimiento o posterior a la emisión más los meses de su Tipo", m.DocumentosConVencimientoAjenoASuTipo, 0);
             Exige("Documentos · emisión posterior a hoy", m.DocumentosEmitidosEnElFuturo, 0);
             Exige("Agenda · contactos fuera de la regla de correo", m.ContactosFueraDeLaReglaDeCorreo, 0);
             Exige("Clientes empresariales · sin contacto en la agenda", m.ClientesEmpresarialesSinContacto, 0);
@@ -584,8 +584,8 @@ public static class PilotoOutboundAutoverificacion
         catch (Exception ex) when (!escribio && ex is not OperationCanceledException)
         {
             logger.LogWarning(
-                ex, "Piloto Outbound, no se ha podido medir el lote ya sembrado y el arranque sigue sin esa comprobación: {Motivo}",
-                ex.Message);
+                "Piloto Outbound, no se ha podido medir el lote ya sembrado y el arranque sigue sin esa comprobación: {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -634,11 +634,12 @@ public static class PilotoOutboundAutoverificacion
                     if (clave is null || !await EsPdfAsync(almacen, clave, cancellationToken))
                         sinPdf++;
 
-                // Lo que el producto no deja crear: un Tipo que vence solo, con un vencimiento que no sale de su emisión.
+                // Lo que el producto no deja crear: un Tipo que vence solo, sin vencimiento o con uno posterior al que calcula.
                 var tipos = await dbContext.TiposDocumento.AsNoTracking().ToDictionaryAsync(t => t.Id, cancellationToken);
                 var conVencimientoAjenoASuTipo = documentos.Count(d =>
                     tipos[d.TipoDocumentoId] is { FijaVigenciaDesdeLaEmision: true } tipo
-                    && d.FechaVencimiento != CalculadoraEstadoDocumento.CalcularFechaVencimiento(d.FechaEmision, tipo.VigenciaMeses));
+                    && (d.FechaVencimiento is null
+                        || d.FechaVencimiento > CalculadoraEstadoDocumento.CalcularFechaVencimiento(d.FechaEmision, tipo.VigenciaMeses)));
                 var emitidosEnElFuturo = documentos.Count(d => d.FechaEmision > hoy);
 
                 var correos = await dbContext.ContactosAgenda.AsNoTracking().Select(c => c.Email).ToListAsync(cancellationToken);

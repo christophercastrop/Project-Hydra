@@ -829,10 +829,10 @@
     <value>Treure l'ajust de {0}</value>
   </data>
   <data name="ReqMetaRenovacion" xml:space="preserve">
-    <value>Renovació cada {0} mesos</value>
+    <value>Renovació almenys cada {0} mesos</value>
   </data>
   <data name="ReqMetaRenovacionMensual" xml:space="preserve">
-    <value>Renovació cada mes</value>
+    <value>Renovació almenys cada mes</value>
   </data>
   <data name="ReqMetaBloquea" xml:space="preserve">
     <value>Bloqueja l'accés</value>
@@ -859,7 +859,7 @@
     <value>Periodicitat pròpia</value>
   </data>
   <data name="ReqPeriodicidadAyuda" xml:space="preserve">
-    <value>Cada quant es renova en aquest centre. Buit: val la vigència del propi document.</value>
+    <value>Cada quant es renova en aquest centre. Només pot avançar el venciment del document, mai endarrerir-lo, i no afecta un document que no caduca. Buit: val la vigència del propi document.</value>
   </data>
   <data name="ReqToleranciaAyuda" xml:space="preserve">
     <value>Dies de marge després del venciment abans de bloquejar.</value>
@@ -1042,4 +1042,7 @@
   <data name="PlataformaNoIdentificadaPorFallo360" xml:space="preserve"><value>No hem pogut identificar aquesta plataforma. Tria-la de la llista.</value></data>
   <data name="ErrorDireccionRechazada360" xml:space="preserve"><value>L'adreça no pot portar usuari, contrasenya ni el signe «@». Escriu les credencials als seus camps.</value></data>
   <data name="ErrorAccesoSinSegundoFactor360" xml:space="preserve"><value>No s'ha desat l'accés. Activa l'autenticació en dos passos i torna a desar-lo.</value></data>
+  <data name="BloqueantesDeEmpresaEncabezado" xml:space="preserve">
+    <value>Documents d'Empresa que bloquegen l'accés</value>
+  </data>
 </root>

@@ -211,6 +211,10 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("BusquedaGlobal.ContarVencenEstaSemanaDeEmpresaQueryHandler", "IDocumentosQueryContext"),
         ("BusquedaGlobal.ContarVencenEstaSemanaDeEmpresaQueryHandler", "IProyectosQueryContext"),
         ("BusquedaGlobal.ContarVencenEstaSemanaDeEmpresaQueryHandler", "ITrabajadoresQueryContext"),
+        // La periodicidad de un Centro de Trabajo visible puede adelantar el vencimiento (VencimientosEnCentros, 2026-12-24).
+        ("BusquedaGlobal.ContarVencenEstaSemanaDeEmpresaQueryHandler", "ITiposDocumentoQueryContext"),
+        ("BusquedaGlobal.ContarVencenEstaSemanaDeEmpresaQueryHandler", "IAsignacionesQueryContext"),
+        ("BusquedaGlobal.ContarVencenEstaSemanaDeEmpresaQueryHandler", "ICentrosQueryContext"),
         ("Calendario.ObtenerVencimientosMesQueryHandler", "IConfiguracionQueryContext"),
         ("Calendario.ObtenerVencimientosMesQueryHandler", "IDocumentosQueryContext"),
         ("Calendario.ObtenerVencimientosMesQueryHandler", "ITiposDocumentoQueryContext"),
@@ -229,6 +233,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Calendario.ObtenerSemanaPorEmpresaQueryHandler", "IProyectosQueryContext"),
         ("Calendario.ObtenerSemanaPorEmpresaQueryHandler", "IReclamacionesQueryContext"),
         ("Calendario.ObtenerSemanaPorEmpresaQueryHandler", "ITiposDocumentoQueryContext"),
+        ("Calendario.ObtenerSemanaPorEmpresaQueryHandler", "IAsignacionesQueryContext"),
+        ("Calendario.ObtenerSemanaPorEmpresaQueryHandler", "ICentrosQueryContext"),
         ("Centros.CrearCanalGestionCommandHandler", "IProveedoresPlataformaCaeQueryContext"),
         ("Centros.CrearCentroCommandHandler", "IClientesQueryContext"),
         ("Centros.CrearCentroCommandHandler", "IEmpresasQueryContext"),
@@ -506,15 +512,6 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Dashboard.ObtenerCatalogoKpisQueryHandler", "IProyectosQueryContext"),
         ("Dashboard.ObtenerCatalogoKpisQueryHandler", "ITrabajadoresQueryContext"),
         ("Dashboard.ObtenerCatalogoKpisQueryHandler", "IVisitasQueryContext"),
-        ("Dashboard.ObtenerDesgloseDashboardQueryHandler", "IAsignacionesQueryContext"),
-        ("Dashboard.ObtenerDesgloseDashboardQueryHandler", "ICentrosQueryContext"),
-        ("Dashboard.ObtenerDesgloseDashboardQueryHandler", "IClientesQueryContext"),
-        ("Dashboard.ObtenerDesgloseDashboardQueryHandler", "IConfiguracionQueryContext"),
-        ("Dashboard.ObtenerDesgloseDashboardQueryHandler", "IDocumentosQueryContext"),
-        ("Dashboard.ObtenerDesgloseDashboardQueryHandler", "IEmpresasQueryContext"),
-        ("Dashboard.ObtenerDesgloseDashboardQueryHandler", "ISubcontratasQueryContext"),
-        ("Dashboard.ObtenerDesgloseDashboardQueryHandler", "ITiposDocumentoQueryContext"),
-        ("Dashboard.ObtenerDesgloseDashboardQueryHandler", "ITrabajadoresQueryContext"),
         // Cuadro de dirección (incremento 2): recuentos del mes por Tenant beneficiario.
         ("Dashboard.ObtenerCuadroDireccionQueryHandler", "ICentrosQueryContext"),
         ("Dashboard.ObtenerCuadroDireccionQueryHandler", "IComunicacionesQueryContext"),
@@ -528,9 +525,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // Visitas de Trabajador extranjero del mes: unidades de la tarifa del Operador CAE (decisión de Chris, 2026-10-20).
         ("Dashboard.ObtenerCuadroDireccionQueryHandler", "IVisitasQueryContext"),
         // Solo comprueba que el Operador CAE opera hoy al Tenant beneficiario antes de fijarle una tarifa.
-        ("Dashboard.FijarTarifaOperadorCaeCommandHandler", "IOperacionesQueryContext"),
+        ("Dashboard.FijarTarifasOperadorCaeCommandHandler", "IOperacionesQueryContext"),
         // Y que esa operación sigue amparada por su DelegacionTenant de origen (AmparoDeOrigen).
-        ("Dashboard.FijarTarifaOperadorCaeCommandHandler", "ITenantsQueryContext"),
+        ("Dashboard.FijarTarifasOperadorCaeCommandHandler", "ITenantsQueryContext"),
         // Acota la valoración del Operador CAE a la vigencia de su Asignación de Operación en cada mes.
         ("Dashboard.ObtenerSerieCuadroDireccionQueryHandler", "IOperacionesQueryContext"),
         ("Dashboard.ObtenerFacturacionOperadorCaeQueryHandler", "IOperacionesQueryContext"),
@@ -551,6 +548,7 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Dashboard.ObtenerKpisBpoQueryHandler", "IConfiguracionQueryContext"),
         ("Dashboard.ObtenerKpisBpoQueryHandler", "ITelemetriaQueryContext"),
         ("Dashboard.ObtenerKpisBpoQueryHandler", "IVisitasQueryContext"),
+        ("Dashboard.ObtenerKpisDashboardQueryHandler", "IAsignacionesQueryContext"),
         ("Dashboard.ObtenerKpisDashboardQueryHandler", "ICentrosQueryContext"),
         ("Dashboard.ObtenerKpisDashboardQueryHandler", "IConfiguracionQueryContext"),
         ("Dashboard.ObtenerKpisDashboardQueryHandler", "IDocumentosQueryContext"),
@@ -563,6 +561,13 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Dashboard.ObtenerPendientePorPlataformaQueryHandler", "IDocumentosQueryContext"),
         ("Dashboard.ObtenerPendientePorPlataformaQueryHandler", "IProveedoresPlataformaCaeQueryContext"),
         ("Dashboard.ObtenerPreferenciaDashboardQueryHandler", "IPreferenciaDashboardUsuarioRepository"),
+        // Próximo vencimiento del cierre de Inicio: las tres lecturas que ya hacía el desglose para ese mismo dato.
+        // La periodicidad de un Centro de Trabajo visible puede adelantar el próximo vencimiento (VencimientosEnCentros).
+        ("Dashboard.ObtenerProximoVencimientoQueryHandler", "IAsignacionesQueryContext"),
+        ("Dashboard.ObtenerProximoVencimientoQueryHandler", "ICentrosQueryContext"),
+        ("Dashboard.ObtenerProximoVencimientoQueryHandler", "IDocumentosQueryContext"),
+        ("Dashboard.ObtenerProximoVencimientoQueryHandler", "ITiposDocumentoQueryContext"),
+        ("Dashboard.ObtenerProximoVencimientoQueryHandler", "ITrabajadoresQueryContext"),
         ("Dashboard.ObtenerPulsoEquipoQueryHandler", "IDocumentosQueryContext"),
         // Dividir PDF lee el catálogo de la Empresa gestionada para reconocer tipo y titular; no escribe en esas features.
         ("HerramientasPdf.ObtenerCatalogoDivisionPdfQueryHandler", "IEmpresasQueryContext"),
@@ -839,6 +844,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // misma puerta que la lista de trazabilidad (AlcanceDeLotesGeneracion.LoteVisibleEnteroAsync).
         ("Plantillas.ObtenerLoteGeneracionDocumentosQueryHandler", "IDocumentosQueryContext"),
         ("Plantillas.ObtenerLoteGeneracionDocumentosQueryHandler", "IProyectosQueryContext"),
+        ("Plantillas.ObtenerLotesEnCursoDeVersionQueryHandler", "IDocumentosQueryContext"),
+        ("Plantillas.ObtenerLotesEnCursoDeVersionQueryHandler", "IProyectosQueryContext"),
         ("Plantillas.ProcesarItemLoteGeneracionCommandHandler", "IDocumentosQueryContext"),
         ("Plantillas.ProcesarItemLoteGeneracionCommandHandler", "IProyectosQueryContext"),
         // Soporte TALVEG universal (ADR-011 § 8.9): una concesión global de
@@ -1001,6 +1008,12 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // Revisión de la #435: «Esperada» exige la línea Inbound vigente del Tenant TCE, como app_inbound_tenant_contratista_del_contrato,
         // con el puerto del propio módulo Inbound (el mismo que LineaInboundVigenteQueryHandler).
         ("InformacionCentro.ObtenerInformacionCentroQueryHandler", "ILineaInboundQueryContext"),
+        // Trabajadores de las Empresas contratistas: solo lectura. Los contratos dicen qué asignaciones se pueden pedir y de qué
+        // Empresa contratista son; cada contrato se lee después con su propia consulta, que vuelve a autorizar.
+        ("TrabajadoresContratistas.ObtenerTrabajadoresContratistasQueryHandler", "IContratosAccesoQueryContext"),
+        // El alta y la corrección comprueban la cartera de cada contrato antes de llamar a la función, que vuelve a autorizar.
+        ("TrabajadoresContratistas.CorregirTrabajadorContratistaCommandHandler", "IContratosAccesoQueryContext"),
+        ("TrabajadoresContratistas.DarDeAltaTrabajadorContratistaCommandHandler", "IContratosAccesoQueryContext"),
         // Presentes ahora de un Centro (AF-10): solo lectura. El Centro y la Empresa contratista se nombran desde sus propios contextos;
         // la portería, ademas, lee el Centro que tiene asignado (ControlAcceso), igual que la comprobacion de la credencial.
         ("AccesoFisico.ObtenerConcurrenciaCentroQueryHandler", "IContratosAccesoQueryContext"),
@@ -1065,6 +1078,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ContratosAcceso.ObtenerAptosHoyDelCentroQueryHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.ContarAutorizacionesHoyQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("ContratosAcceso.ContarAutorizacionesHoyQueryHandler", "ITiposDocumentoQueryContext"),
+        ("ContratosAcceso.BuscarTrabajadoresConAccesoQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("ContratosAcceso.BuscarTrabajadoresConAccesoQueryHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.PrepararExpedienteInspeccionInboundQueryHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.PrepararImpresionAptosHoyQueryHandler", "ICentrosQueryContext"),
         ("ContratosAcceso.PrepararImpresionAptosHoyQueryHandler", "IEmpresasQueryContext"),
@@ -1384,6 +1399,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Vehiculos.CrearVehiculoCommandHandler", "IEmpresasQueryContext"),
         ("Vehiculos.CrearVehiculoCommandHandler", "ISubcontratasQueryContext"),
         ("Vehiculos.ObtenerVehiculoPorIdQueryHandler", "IEmpresasQueryContext"),
+        // Una Empresa eliminada no tiene Vehículos activos: restaurar uno exige la suya activa, y la oferta de restaurarlo la nombra.
+        ("Vehiculos.ObtenerVehiculoRestaurableQueryHandler", "IEmpresasQueryContext"),
+        ("Vehiculos.RestaurarVehiculoCommandHandler", "IEmpresasQueryContext"),
         ("Vehiculos.ObtenerVehiculoPorIdQueryHandler", "ISubcontratasQueryContext"),
         // Módulo 8 § 4.1 (2026-09-17): mismo motivo que Empresas.ObtenerEmpresasQueryHandler arriba.
         ("Vehiculos.ObtenerVehiculosQueryHandler", "IConfiguracionQueryContext"),

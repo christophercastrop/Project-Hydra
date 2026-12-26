@@ -209,10 +209,9 @@ public class ParametrosSistemaPorNavegacionTests
     // ---- Medida: las Queries de una visita a Inicio, sobre la misma siembra y el mismo ámbito --------------------
 
     /// <summary>
-    /// Una misma siembra recorrida con y sin memo. Ejercita 8 de los 10 sitios migrados: los KPI, las Visitas urgentes,
+    /// Una misma siembra recorrida con y sin memo. Ejercita 8 de los 9 sitios migrados: los KPI, las Visitas urgentes,
     /// las Alertas, la Bandeja del Gestor CAE (con el resto de su cola vacía) y los cuatro pasos de
-    /// <see cref="CalculoEstadoCentroService"/> (estado, cumplimiento, pares de Trabajador y pares de Empresa). Quedan fuera
-    /// <c>ObtenerDesgloseDashboardQuery</c>, cuya consulta no corre sobre estos dobles en memoria, y
+    /// <see cref="CalculoEstadoCentroService"/> (estado, cumplimiento, pares de Trabajador y pares de Empresa). Queda fuera
     /// <c>ObtenerMiTrabajoAgregadoQuery</c>, que recorre los Tenants beneficiarios autorizados por MediatR.
     /// </summary>
     private sealed class VisitaAInicio
@@ -267,7 +266,7 @@ public class ParametrosSistemaPorNavegacionTests
 
             resultados.Add(await new ObtenerKpisDashboardQueryHandler(mundo.CentrosContexto, configuracion, mundo.DocumentosContexto,
                     mundo.TrabajadoresContexto, visitas, alcance, calculo, acceso, empresas, mundo.TiposDocumentoContexto, proyectos,
-                    memoParametros: memo)
+                    mundo.AsignacionesContexto, memoParametros: memo)
                 .Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None));
             resultados.Add(await new ObtenerVisitasQueryHandler(mundo.CentrosContexto, configuracion, mundo.DocumentosContexto, empresas,
                     mundo.TiposDocumentoContexto, visitas, alcance, mundo.TrabajadoresContexto, memo)

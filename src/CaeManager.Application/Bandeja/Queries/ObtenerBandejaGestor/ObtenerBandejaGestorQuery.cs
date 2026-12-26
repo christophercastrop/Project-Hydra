@@ -5,6 +5,7 @@ using CaeManager.Application.Centros.Queries.ObtenerDocumentacionBloqueantePendi
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerSugerenciasVisitaCorreoPendientes;
 using CaeManager.Application.Configuracion;
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.Queries.ObtenerAcreditacionesPorProveedor;
 using CaeManager.Application.Documentos.Queries.ObtenerRevisionesIaPendientes;
 using CaeManager.Application.Trabajadores.Queries.ObtenerDeteccionesPendientes;
@@ -153,11 +154,11 @@ public enum TipoItemBandeja
 /// significa «no se sabe», nunca «Subcontrata».
 /// </param>
 /// <param name="RechazoBloqueaCentro">
-/// Solo PlataformaRechazada: true si el cálculo de estado del Centro de
+/// Solo PlataformaRechazada y PlataformaVencida: true si el cálculo de estado del Centro de
 /// Trabajo (<c>ICalculoEstadoCentroService</c>, D-7 del piloto Outbound)
-/// cuenta este documento como causa bloqueante de ESE Centro — la rechazada
+/// cuenta este documento como causa bloqueante de ESE Centro — la acreditación
 /// es aplicable a él (su canal, Trabajador aún asignado, tipo que le aplica).
-/// Una rechazada no aplicable sigue siendo trabajo en la cola, pero no cierra
+/// Una no aplicable sigue siendo trabajo en la cola, pero no cierra
 /// ningún Centro, y se queda en false. Lo rellena
 /// <c>ObtenerBandejaAgrupadaQueryHandler.MarcarRechazosQueBloqueanAsync</c>,
 /// al que llaman la cola agrupada que leen /bandeja e Inicio y Mi trabajo
@@ -179,6 +180,10 @@ public enum TipoItemBandeja
 /// Solo PlataformaRechazada: cuándo se anotó en TALVEG el rechazo cuyo motivo va en el subtítulo (ver
 /// <c>AcreditacionDrillDownDto.RechazadaEnUtc</c>). No es una fecha límite: <see cref="Ordenar"/> no la lee y no
 /// sustituye a <paramref name="Fecha"/>. <c>null</c> si no consta o si quien mira no lee el motivo.
+/// </param>
+/// <param name="Adelanto">
+/// Solo en los vencimientos de un documento: los Centros de Trabajo visibles cuya periodicidad adelanta <paramref name="Fecha"/> y la
+/// fecha propia del documento (<see cref="AlertaDto.Adelanto"/>). <c>null</c> si manda la propia.
 /// </param>
 public record ItemBandejaDto(
     string Id,
@@ -205,7 +210,8 @@ public record ItemBandejaDto(
     Guid? VisitaId = null,
     string? CentroNombre = null,
     bool EsPropagacionPendiente = false,
-    DateTime? RechazadaEnUtc = null);
+    DateTime? RechazadaEnUtc = null,
+    VencimientoAdelantado? Adelanto = null);
 
 public class ObtenerBandejaGestorQueryHandler(
     IMediator mediator, IConfiguracionQueryContext configuracionContext, MemoParametrosSistema? memoParametros = null)
@@ -268,7 +274,8 @@ public class ObtenerBandejaGestorQueryHandler(
                 ClienteNombre: a.ClienteNombre,
                 EmpresaId: a.EmpresaId,
                 EmpresaNombre: a.EmpresaNombre,
-                TrabajadorNombre: a.TrabajadorId is null ? null : a.TrabajadorNombre)));
+                TrabajadorNombre: a.TrabajadorId is null ? null : a.TrabajadorNombre,
+                Adelanto: a.Adelanto)));
 
         items.AddRange(revisiones.Select(r => new ItemBandejaDto(
             Id: IdDeFilaDeCola.Revision(r.Id),
@@ -301,12 +308,13 @@ public class ObtenerBandejaGestorQueryHandler(
                 .Select(d => (proveedor, cliente, d))))
             .ToList();
         items.AddRange(requisitos.Select(rq => new ItemBandejaDto(
-            Id: IdDeFilaDeCola.Requisito(rq.CentroId, rq.TrabajadorId, rq.TipoDocumentoId),
+            Id: IdDeFilaDeCola.Requisito(rq.CentroId, rq.TrabajadorId, rq.EmpresaId, rq.TipoDocumentoId),
             Tipo: TipoItemBandeja.RequisitoPendiente,
             // Un requisito de Empresa bloquea al Trabajador por un documento que NO es suyo: el título lo dice
             // (R2), para que nadie le pida al Trabajador lo que tiene que aportar su Empresa.
             Titulo: rq.Ambito == AmbitoAplicacion.Empresa
-                ? $"{rq.TipoDocumentoNombre} (Empresa {rq.EmpresaNombre ?? "sin nombre"}) — {rq.TrabajadorNombre}"
+                ? $"{rq.TipoDocumentoNombre} (Empresa {rq.EmpresaNombre ?? "sin nombre"})"
+                  + (rq.TrabajadorNombre is null ? string.Empty : $" — {rq.TrabajadorNombre}")
                 : $"{rq.TipoDocumentoNombre} — {rq.TrabajadorNombre}",
             Subtitulo: rq.CentroNombre,
             Fecha: null,

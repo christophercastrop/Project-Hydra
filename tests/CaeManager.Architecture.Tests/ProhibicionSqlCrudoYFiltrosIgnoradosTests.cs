@@ -78,6 +78,10 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // El índice (TenantId, Dni) incluye a los Trabajadores de la Papelera; la importación los detecta antes de dar de alta
         // y repone explícitamente el Tenant propietario en la misma consulta, sin devolver más que los DNI pedidos.
         [("src/CaeManager.Infrastructure/Persistence/Repositories/TrabajadorRepository.cs", "var enPapelera = await dbContext.Trabajadores.IgnoreQueryFilters().AsNoTracking()")] = 1,
+        // El índice (TenantId, NumeroPlaca) incluye a los Vehículos de la papelera; el alta y la edición lo comprueban antes de
+        // guardar. Repone explícitamente el Tenant propietario en la misma consulta y solo devuelve los Ids de la Empresa o
+        // Subcontrata a la que pertenece el Vehículo.
+        [("src/CaeManager.Infrastructure/Persistence/Repositories/VehiculoRepository.cs", "return dbContext.Vehiculos.IgnoreQueryFilters().AsNoTracking()")] = 1,
         // Antes de compensar el PDF de un alta rechazada se pregunta si su Documento consta, también eliminado (conserva su
         // archivo): solo responde sí o no por un Id, y repone explícitamente el Tenant propietario en la misma consulta.
         [("src/CaeManager.Infrastructure/Persistence/Repositories/DocumentoRepository.cs", "|| await dbContext.Documentos.IgnoreQueryFilters().AsNoTracking()")] = 1,
@@ -108,6 +112,10 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // Reactivar una delegación bloquea su fila con FOR UPDATE antes de decidir por su estado (issue #2232): EF no
         // expresa el bloqueo. Solo por Id, devuelve el Id; la tabla no lleva filtro global de EF y RLS sigue aplicando.
         [("src/CaeManager.Infrastructure/Persistence/Repositories/DelegacionTenantRepository.cs", "var bloqueadas = await dbContext.Database.SqlQuery<Guid>($\"\"\"")] = 1,
+        // Procesar un ítem de un lote de generación bloquea la fila del lote con FOR UPDATE antes de decidir si genera: EF no
+        // expresa el bloqueo. Solo por Id, devuelve el Id; RLS (ENABLE y FORCE) sigue aplicando, y la relectura del lote pasa
+        // por EF con su filtro de Tenant.
+        [("src/CaeManager.Infrastructure/Persistence/Repositories/LoteGeneracionDocumentoRepository.cs", "var bloqueados = await dbContext.Database.SqlQuery<Guid>($\"\"\"")] = 1,
         // B-22: la materialización del veredicto previo bloquea su fila con FOR UPDATE antes de decidir por su estado. Solo
         // por Id, devuelve el Id; RLS (ENABLE y FORCE) sigue aplicando, y la relectura de la entidad pasa por EF con su filtro.
         [("src/CaeManager.Infrastructure/Inbound/Persistence/VeredictoInboundRepository.cs", "var bloqueadas = await dbContext.Database.SqlQuery<Guid>($\"\"\"")] = 1,
@@ -147,6 +155,10 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // cada archivo: una para Documentos y otra para Trabajadores.
         [("src/CaeManager.Application/Retencion/EjecucionPurgaService.cs", ".IgnoreQueryFilters()")] = 2,
         [("src/CaeManager.Application/Retencion/DeteccionPurgaService.cs", ".IgnoreQueryFilters()")] = 2,
+        // El cese del Trabajador también cuenta si está en la papelera o ya se anonimizó: el criterio de Documentos lo lee
+        // sin el filtro global y con el TenantId explícito, en la detección y en la ejecución.
+        [("src/CaeManager.Application/Retencion/EjecucionPurgaService.cs", "trabajadoresContext.Trabajadores.IgnoreQueryFilters().Where(t => t.TenantId == tenantId),")] = 1,
+        [("src/CaeManager.Application/Retencion/DeteccionPurgaService.cs", "trabajadoresContext.Trabajadores.IgnoreQueryFilters().Where(t => t.TenantId == tenantId),")] = 1,
 
         // Cuadro de dirección: activos a fecha de corte, altas y bajas del mes de
         // Trabajadores y Centros, y los Documentos gestionados en el mes (actividad),
@@ -166,6 +178,12 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // una seguida de la comparación del TenantId con el Tenant del ámbito (falla cerrado sin él). La
         // Visita eliminada sigue fuera: su filtro global no se quita.
         [("src/CaeManager.Application/Dashboard/Queries/ObtenerExtranjerosDelMesQuery.cs", ".IgnoreQueryFilters()")] = 3,
+
+        // Incidencias de Centros eliminados: siguen en el listado y su exportación para quien alcanza el Tenant entero, marcadas.
+        // Una línea por tabla, cada una con el TenantId repuesto y el borrado lógico donde toca; RLS sigue aplicando.
+        [("src/CaeManager.Application/Incidencias/AlcanceDeIncidencias.cs", "? (incidencias.Incidencias.IgnoreQueryFilters().Where(i => i.TenantId == tenantId && !i.EstaEliminado),")] = 1,
+        [("src/CaeManager.Application/Incidencias/AlcanceDeIncidencias.cs", "centros.Centros.IgnoreQueryFilters().Where(c => c.TenantId == tenantId))")] = 1,
+        [("src/CaeManager.Application/Incidencias/AlcanceDeIncidencias.cs", "? trabajadores.Trabajadores.IgnoreQueryFilters().Where(t => t.TenantId == tenantId && !t.EstaEliminado)")] = 1,
 
         // Bandeja de Comunicaciones (D-6 b, R-3a): la exclusión de hilos de una conexión eliminada, con la que el
         // detalle falla cerrado (ConexionIntegracionVisibleAsync). Sentencia aparte de solo Ids, seguida de la comparación
@@ -439,6 +457,20 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
             """var testigo = (await dbContext.Database.SqlQuery<Guid?>($"SELECT public.app_inbound_reservar_lectura('Asignaciones', {contratoAccesoId}, NULL) AS \"Value\"").ToListAsync(cancellationToken)).Single();""")] = 1,
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorAsignacionesContratoTceEnBase.cs",
             """var filas = await dbContext.Database.SqlQuery<FilaAsignacion>($"SELECT * FROM public.app_inbound_tce_asignaciones_del_contrato_v2({contratoAccesoId}, {reserva})").ToListAsync(cancellationToken);""")] = 1,
+
+        // Dar de alta y corregir Trabajadores del Tenant TEC desde el Tenant TCE, y leer los que puede corregir (paso 5, Chris,
+        // 2026-12-24): funciones de EscrituraTrabajadoresPorTce. El Trabajador es del Tenant TEC y RLS lo oculta a la conexión del
+        // Tenant TCE; las funciones toman el Tenant TCE y el usuario del contexto firmado, exigen contrato, autorización de lectura
+        // y relación con el Trabajador, y registran en los dos Tenants. Todos los valores van interpolados como parámetros de la
+        // consulta, no como texto; la lectura reserva antes su traza, como la de asignaciones.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/EscritorTrabajadoresContratistasEnBase.cs",
+            """return LeerAsync(dbContext.Database.SqlQuery<FilaEscritura>($"SELECT resultado AS \"Resultado\", destinos_pendientes AS \"DestinosPendientes\" FROM public.app_inbound_tce_alta_trabajador({contratoAccesoId}, {trabajadorId}, {datos.Nombre}, {datos.Apellidos}, {datos.Dni}, {datos.Puesto}::text, {tipo}, {contratos}, {asignaciones}, {nombreVia}, {via.Id}::uuid)"), cancellationToken);""")] = 1,
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/EscritorTrabajadoresContratistasEnBase.cs",
+            """return LeerAsync(dbContext.Database.SqlQuery<FilaEscritura>($"SELECT resultado AS \"Resultado\", destinos_pendientes AS \"DestinosPendientes\" FROM public.app_inbound_tce_corregir_trabajador({contratoAccesoId}, {trabajadorId}, {version}, {datos.Nombre}, {datos.Apellidos}, {datos.Dni}, {datos.Puesto}::text, {contratos}, {asignaciones}, {nombreVia}, {via.Id}::uuid)"), cancellationToken);""")] = 1,
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorTrabajadoresContratistasEnBase.cs",
+            """var testigo = (await dbContext.Database.SqlQuery<Guid?>($"SELECT public.app_inbound_reservar_lectura('Asignaciones', {contratoAccesoId}, NULL) AS \"Value\"").ToListAsync(cancellationToken)).Single();""")] = 1,
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorTrabajadoresContratistasEnBase.cs",
+            """var filas = await dbContext.Database.SqlQuery<FilaTrabajador>($"SELECT * FROM public.app_inbound_tce_trabajadores_del_contrato({contratoAccesoId}, {reserva})").ToListAsync(cancellationToken);""")] = 1,
 
         // Mismo patrón para las cuentas de Identity (P1-M1): con RLS en
         // AspNetUsers, el login, la 2FA, la recuperación de contraseña y la
@@ -844,6 +876,16 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // transacción abierta.
         [("src/CaeManager.Infrastructure/Persistence/BloqueoCarteraUsuario.cs", "return dbContext.Database.ExecuteSqlAsync(")] = 1,
         [("src/CaeManager.Infrastructure/Persistence/BloqueoCarteraUsuario.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
+
+        // Acceso vigente al guardar: SELECT … FOR SHARE, sin equivalente en EF Core, de las filas que dan acceso a la cuenta
+        // (delegaciones, sus asignaciones, Asignaciones de Operación y de Cartera). Son catálogos sin filtro global: cada
+        // sentencia va parametrizada y acotada al Tenant propietario activo, la RLS de la conexión la acota además, no devuelve
+        // filas al código y exige una transacción abierta. Las cuatro tablas pasan por la misma línea: lo único que se compone
+        // como texto es el nombre de la tabla, constante en la propia clase.
+        [("src/CaeManager.Infrastructure/Persistence/BloqueoAccesoEfectivo.cs", "await dbContext.Database.ExecuteSqlAsync(retener, cancellationToken);")] = 1,
+        // Y antes de cada una, si alguien espera ya para cambiar una de esas mismas filas (pg_locks, sin equivalente en EF Core):
+        // la retirada en espera pasa antes que las escrituras nuevas. Mismo filtro, mismos parámetros y misma RLS; devuelve un booleano.
+        [("src/CaeManager.Infrastructure/Persistence/BloqueoAccesoEfectivo.cs", "if ((await dbContext.Database.SqlQuery<bool>(hayRetiradaEnEspera).ToListAsync(cancellationToken)).Single())")] = 1,
 
         // D1 de cobros (2026-11-04): mismo candado de asesoramiento, por Tenant y por
         // Subscription de Stripe, entre el webhook, el alta manual y la resincronización.

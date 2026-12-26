@@ -55,10 +55,10 @@
     <value>Dom</value>
   </data>
   <data name="LeyendaVencidoOUrgente" xml:space="preserve">
-    <value>Algún vencido o urgente</value>
+    <value>Alguno vencido o por vencer (urgente)</value>
   </data>
   <data name="LeyendaProximo" xml:space="preserve">
-    <value>Algún próximo, ninguno peor</value>
+    <value>Alguno por vencer, ninguno peor</value>
   </data>
   <data name="LeyendaVigente" xml:space="preserve">
     <value>Todo vigente</value>

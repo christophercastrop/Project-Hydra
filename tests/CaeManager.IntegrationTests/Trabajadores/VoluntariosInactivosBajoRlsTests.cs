@@ -1,3 +1,5 @@
+using CaeManager.Application.Centros.Queries.ObtenerDocumentacionBloqueantePendiente;
+using CaeManager.Application.Dashboard.Queries;
 using CaeManager.Application.Alertas;
 using CaeManager.Application.Alertas.Queries.ObtenerAlertas;
 using CaeManager.Application.Asignaciones;
@@ -5,6 +7,7 @@ using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Plataforma;
+using CaeManager.Application.Proyectos;
 using CaeManager.Application.Subcontratas;
 using CaeManager.Application.Subcontratas.Queries.ObtenerTrabajadoresDocumentacionPorSubcontrata;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadores;
@@ -165,6 +168,30 @@ public class VoluntariosInactivosBajoRlsTests : IAsyncLifetime
 
         estado.Causas.Should().Contain(x => x.TrabajadorId == _ajena, "control positivo");
         estado.Causas.Should().NotContain(x => x.TrabajadorId == _inactivo);
+    }
+
+    [Fact]
+    public async Task El_voluntario_inactivo_no_cuenta_como_bloqueado_en_la_bandeja_ni_en_Inicio()
+    {
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            _propietario.TiposDocumentoCentros.Add(new TipoDocumentoCentro(_seguro, _estadio, incluido: true, bloqueaAcceso: true));
+            await _propietario.SaveChangesAsync();
+        }
+        await using var c = CrearRuntime(_tenantSesion);
+        var alcance = new AlcanceDatosServiceFalso();
+        var acceso = new EvaluacionDeAccesoPorCentroService(c, c, c, c, c, alcance);
+
+        var pendientes = await new ObtenerDocumentacionBloqueantePendienteQueryHandler(c, c, c, new VoluntariosInactivos(c, c), acceso)
+            .Handle(new ObtenerDocumentacionBloqueantePendienteQuery(), CancellationToken.None);
+        var kpis = await new ObtenerKpisDashboardQueryHandler(c, c, c, c, c, alcance,
+                new CalculoEstadoCentroService(c, c, c, c, c, c, c, c, c), acceso, c, c, c, c)
+            .Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None);
+
+        var bloqueados = pendientes.Select(p => p.TrabajadorId).Distinct().ToList();
+        bloqueados.Should().Contain([_ajena, _vigente], "control: el activo sin el seguro en regla sí está bloqueado")
+            .And.NotContain(_inactivo);
+        kpis.TrabajadoresBloqueados.Should().Be(bloqueados.Count);
     }
 
     [Fact]

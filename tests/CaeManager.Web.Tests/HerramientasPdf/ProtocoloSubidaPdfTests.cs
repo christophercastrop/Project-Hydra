@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
+using CaeManager.Application.Common;
 using CaeManager.Infrastructure.HerramientasPdf;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -119,20 +120,54 @@ public class ProtocoloSubidaPdfTests
         return ProcesoHerramientasPdf.Ejecutar(entrada, salida);
     }
 
-    private static Task<byte[]> LeerAsync(byte[] respuesta, int codigo = ProcesoHerramientasPdf.CodigoRespuestaEscrita)
+    [Theory]
+    [InlineData(Incorporado, FirmaEnArchivoSubido.SinFirma)]
+    [InlineData(IncorporadoConFirma, FirmaEnArchivoSubido.ConFirma)]
+    [InlineData(IncorporadoSinSaberFirma, FirmaEnArchivoSubido.NoSeSabe)]
+    [InlineData(IncorporadoConFirmaQueSeConserva, FirmaEnArchivoSubido.ConFirmaQueSeConserva)]
+    public async Task Los_cuatro_estados_de_incorporacion_entregan_el_PDF_y_dicen_si_llevaba_firma(byte estado, FirmaEnArchivoSubido firma)
     {
-        var combinador = new CombinadorPdfSubida(new OpcionesProcesoHerramientasPdf(), new LimitadorProcesosAislados(1),
-            new Lanzador(respuesta, codigo), NullLogger<CombinadorPdfSubida>.Instance);
-        return combinador.CombinarAsync(1, 1, (_, _) => throw new InvalidOperationException(), true, null, CancellationToken.None);
+        using var salida = new MemoryStream();
+        EjecutarSubida(salida);
+        var respuesta = salida.ToArray();
+        respuesta[0] = estado;
+
+        var resultado = await CombinarAsync(respuesta, ProcesoHerramientasPdf.CodigoRespuestaEscrita);
+
+        resultado.Firmas.Should().Equal(firma);
+        resultado.Contenido.Should().Equal(respuesta[1..^sizeof(int)]);
     }
 
-    private sealed class Lanzador(byte[] respuesta, int codigo) : ILanzadorProcesoAislado
+    [Fact]
+    public async Task En_una_union_no_se_acepta_que_un_archivo_se_conserve_tal_como_llego()
+    {
+        using var salida = new MemoryStream();
+        EjecutarSubida(salida);
+        byte[] respuesta = [IncorporadoConFirmaQueSeConserva, .. salida.ToArray()];
+
+        await FluentActions.Awaiting(() => CombinarAsync(respuesta, ProcesoHerramientasPdf.CodigoRespuestaEscrita, cantidad: 2))
+            .Should().ThrowAsync<InvalidDataException>();
+        respuesta[0] = IncorporadoConFirma;
+        (await CombinarAsync(respuesta, ProcesoHerramientasPdf.CodigoRespuestaEscrita, cantidad: 2)).Firmas.Should().HaveCount(2, "control");
+    }
+
+    private static async Task<byte[]> LeerAsync(byte[] respuesta, int codigo = ProcesoHerramientasPdf.CodigoRespuestaEscrita) =>
+        (await CombinarAsync(respuesta, codigo)).Contenido;
+
+    private static Task<PdfCombinado> CombinarAsync(byte[] respuesta, int codigo, int cantidad = 1)
+    {
+        var combinador = new CombinadorPdfSubida(new OpcionesProcesoHerramientasPdf(), new LimitadorProcesosAislados(1),
+            new Lanzador(respuesta, codigo, cantidad), NullLogger<CombinadorPdfSubida>.Instance);
+        return combinador.CombinarAsync(cantidad, 1, (_, _) => throw new InvalidOperationException(), true, null, CancellationToken.None);
+    }
+
+    private sealed class Lanzador(byte[] respuesta, int codigo, int cantidad) : ILanzadorProcesoAislado
     {
         public Task<SalidaProcesoAislado> EjecutarAsync(ProcessStartInfo inicio, Func<Stream, CancellationToken, Task> escribirEntrada,
             TimeSpan tiempoMaximo, int maximoBytesSalida, CancellationToken cancellationToken, SeguimientoProcesoAislado? seguimiento = null)
         {
             seguimiento?.ConfirmarTerminado();
-            maximoBytesSalida.Should().Be(1 + MaximoBytesPdfSubida + sizeof(int));
+            maximoBytesSalida.Should().Be(cantidad + MaximoBytesPdfSubida + sizeof(int));
             return Task.FromResult(new SalidaProcesoAislado(DesenlaceProcesoAislado.Terminado, codigo, respuesta, 1));
         }
     }

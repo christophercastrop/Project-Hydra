@@ -681,7 +681,9 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         }
         (await AsignarAsync(bea)).EsExitoso.Should().BeTrue();
 
-        (await RestaurarAsync()).Error.Codigo.Should().Be("Trabajador.SinPlazaAlRestaurar");
+        var sinPlaza = (await RestaurarAsync()).Error;
+        sinPlaza.Codigo.Should().Be("Trabajador.SinPlazaAlRestaurar");
+        sinPlaza.Mensaje.Should().Contain("si el contrato está suspendido, antes tiene que reanudarlo");
         await using (var contexto = Contexto(_tec.Id))
             (await contexto.Trabajadores.IgnoreQueryFilters().SingleAsync(t => t.Id == _ana)).EstaEliminado.Should().BeTrue();
 

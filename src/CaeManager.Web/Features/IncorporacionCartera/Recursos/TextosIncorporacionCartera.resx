@@ -169,7 +169,7 @@
     <value>Las solicitudes de incorporación a cartera son de los Gestores CAE y los Coordinadores CAE de tu organización.</value>
   </data>
   <data name="ErrorGenerico" xml:space="preserve">
-    <value>No se pudo completar la acción.</value>
+    <value>No se pudo completar la acción. Vuelve a intentarlo.</value>
   </data>
   <data name="ErrorSinPermiso" xml:space="preserve">
     <value>Tu rol no permite esta acción.</value>
@@ -287,6 +287,12 @@
   </data>
   <data name="MotivoSinAsumirOutboundCerrado" xml:space="preserve">
     <value>No se puede asumir: una de las organizaciones implicadas no tiene contratado Acredita.</value>
+  </data>
+  <data name="ErrorAsumirAccesoConFechaDeFin" xml:space="preserve">
+    <value>Tu acceso a esta empresa tiene fecha de fin, y el principal no puede tenerla. No se ha cambiado nada; pide que te retiren ese acceso y vuelve a asumirla.</value>
+  </data>
+  <data name="MotivoSinAsumirFechaDeFin" xml:space="preserve">
+    <value>No la puedes asumir: tu acceso a esta empresa tiene fecha de fin. Pide que te lo retiren primero.</value>
   </data>
   <data name="SinPrincipalVacioTitulo" xml:space="preserve">
     <value>Todas las empresas tienen principal</value>

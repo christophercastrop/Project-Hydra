@@ -28,6 +28,9 @@ MOCK_BIN="$TMP_ROOT/bin"
 mkdir -p "$MOCK_BIN"
 cp "$SCRIPT_DIR/gh-mock-para-tests.sh" "$MOCK_BIN/gh"
 chmod +x "$MOCK_BIN/gh"
+# `sleep` de verdad que además apunta cada espera, para fijar que la hay.
+printf '#!/bin/bash\necho "$1" >> "$FIXTURE_DIR/esperas"\nexec %s "$@"\n' "$(command -v sleep)" > "$MOCK_BIN/sleep"
+chmod +x "$MOCK_BIN/sleep"
 
 FALLOS=0
 PRUEBAS=0
@@ -162,6 +165,85 @@ fixture_reglas_main 1
 fixture PR_CHECKS 1 $'Check A	pass' $'Check B	skipping' $'Check C	pending'
 ejecutar 152 --hasta checks
 assert_veredicto "skipping no tapa un pending -> TIMEOUT, no VERDE" TIMEOUT 3 ""
+
+echo
+echo "=== PR recién sacada de borrador (2026-12-24): el rojo del run del borrador no es firme mientras corre el nuevo ==="
+RUN_URL="https://github.com/$REPO_TEST/actions/runs"
+rojo_borrador=$'Check A\tfail\t'"$RUN_URL/100/job/1"$'\tCI'
+verdes_nuevos=($'Check A\tpass\t'"$RUN_URL/200/job/9"$'\tCI' $'Check B\tpass' $'Check C\tpass')
+escenario_borrador() {
+  nueva_fixture_dir
+  fixture PR_VIEW 1 $'OPEN\tAAA\tCLEAN\t\t'
+  fixture_reglas_main 1
+}
+
+escenario_borrador
+fixture PR_CHECKS 1 "$rojo_borrador" $'Check B\tpass' $'Check C\tpass'
+fixture PR_CHECKS 2 "${verdes_nuevos[@]}"
+fixture RUNS_SIN_TERMINAR 1 $'200\tCI'
+TIMEOUT_S_PRUEBA=600 ejecutar 160 --hasta checks
+assert_veredicto "rojo del borrador y luego verde del run nuevo -> VERDE" VERDE 0 "AAA"
+
+escenario_borrador
+fixture PR_CHECKS 1 "$rojo_borrador" $'Check B\tpass' $'Check C\tpass'
+fixture RUNS_SIN_TERMINAR 1 $'200\tCI'
+ejecutar 161 --hasta checks
+assert_veredicto "rojo del borrador con el run nuevo sin acabar -> TIMEOUT, nunca VERDE" TIMEOUT 3 "Check A=fail"
+
+escenario_borrador
+fixture PR_CHECKS 1 "$rojo_borrador" $'Check B\tpass' $'Check C\tpass'
+fixture RUNS_SIN_TERMINAR 1 $'200\tOtro workflow' $'100\tCI' $'90\tCI'
+ejecutar 162 --hasta checks
+assert_veredicto "otro workflow, el mismo run o uno anterior no aplazan el rojo -> ROJO" ROJO 1 "Check A"
+
+escenario_borrador
+fixture PR_CHECKS 1 "$rojo_borrador" $'Check B\tfail\t'"$RUN_URL/200/job/8"$'\tCI' $'Check C\tpass'
+fixture RUNS_SIN_TERMINAR 1 $'200\tCI'
+ejecutar 165 --hasta checks
+assert_veredicto "un rojo aplazado no tapa el rojo del run nuevo -> ROJO" ROJO 1 "Check B"
+
+escenario_borrador
+fixture PR_CHECKS 1 "$rojo_borrador" $'Check B\tpass' $'Check C\tpass'
+fixture PR_CHECKS 2 "${verdes_nuevos[@]}"
+fixture_vacia RUNS_SIN_TERMINAR 1
+TIMEOUT_S_PRUEBA=600 ejecutar 163 --hasta checks
+assert_veredicto "el run nuevo termina entre las dos lecturas -> VERDE" VERDE 0 "AAA"
+
+escenario_borrador
+fixture PR_CHECKS 1 "$rojo_borrador" $'Check B\tpass' $'Check C\tpass'
+fixture RUNS_SIN_TERMINAR 1 "MOCK_ERROR"
+TIMEOUT_S_PRUEBA=600 ejecutar 164 --hasta checks
+assert_veredicto "sin poder leer los runs no se decide -> INDETERMINADO" INDETERMINADO 5 "Check A"
+
+# Tres rojos y un solo fallo de lectura: cuenta uno por vuelta, no uno por rojo.
+escenario_borrador
+fixture PR_CHECKS 1 "$rojo_borrador" $'Check B\tfail\t'"$RUN_URL/100/job/2"$'\tCI' $'Check C\tfail\t'"$RUN_URL/100/job/3"$'\tCI'
+fixture PR_CHECKS 2 "${verdes_nuevos[@]}"
+fixture RUNS_SIN_TERMINAR 1 "MOCK_ERROR"
+TIMEOUT_S_PRUEBA=600 ejecutar 168 --hasta checks
+assert_veredicto "un corte de la API con tres rojos se reintenta -> VERDE" VERDE 0 "AAA"
+
+escenario_borrador
+fixture PR_CHECKS 1 "$rojo_borrador" $'Check B\tpass' $'Check C\tpass'
+fixture PR_CHECKS 2 "$rojo_borrador" $'Check B\tpass' $'Check C\tpass'
+fixture PR_CHECKS 3 "${verdes_nuevos[@]}"
+fixture_vacia RUNS_SIN_TERMINAR 1
+fixture RUNS_SIN_TERMINAR 2 $'200\tCI'
+TIMEOUT_S_PRUEBA=600 ejecutar 166 --hasta checks
+assert_veredicto "el run nuevo aparece entre las dos lecturas -> VERDE" VERDE 0 "AAA"
+PRUEBAS=$((PRUEBAS + 1))
+if [[ "$(wc -l < "$FIXTURE_DIR/esperas")" -eq 2 ]]; then
+  echo "OK: espera un intervalo antes de releer un rojo, y otro antes de la vuelta siguiente"
+else
+  echo "FALLO: se esperaban 2 esperas y hubo $(wc -l < "$FIXTURE_DIR/esperas")" >&2
+  FALLOS=$((FALLOS + 1))
+fi
+
+escenario_borrador
+fixture PR_CHECKS 1 "$rojo_borrador" $'Check A\tpass' $'Check B\tpass' $'Check C\tpass'
+fixture RUNS_SIN_TERMINAR 1 $'200\tCI'
+ejecutar 167 --hasta checks
+assert_veredicto "otra fila en verde con el mismo nombre no tapa el rojo aplazado -> TIMEOUT" TIMEOUT 3 "Check A=fail"
 
 echo
 echo "=== 'Condición que termina antes': NO da VERDE con checks solo parcialmente en pass ==="

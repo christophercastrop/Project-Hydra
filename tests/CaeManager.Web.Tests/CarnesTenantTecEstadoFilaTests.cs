@@ -60,6 +60,20 @@ public sealed class CarnesTenantTecEstadoFilaTests : BunitContext
         cut.Find("tbody td.col-estado").TextContent.Trim().Should().Be("No disponible");
     }
 
+    // En móvil la fila se recoloca como ficha (ListasInboundEnMovilCssTests): el CSS se apoya en estas clases y en el rótulo.
+    [Theory]
+    [InlineData(true, "button")]
+    [InlineData(false, "a[data-siguiente-paso]")]
+    public void La_fila_marca_la_celda_de_la_accion_para_recolocarla_en_movil(bool disponible, string accion)
+    {
+        var cut = Abrir(Carne(disponible, Fin, Fin));
+
+        cut.Find("table").ClassList.Should().Contain("cr-tabla");
+        cut.Find("tbody td.req-accion").QuerySelectorAll(accion).Should().ContainSingle();
+        cut.FindAll("tbody td[data-rotulo]").Select(td => td.GetAttribute("data-rotulo"))
+            .Should().Equal("Cliente", "Fecha de los datos");
+    }
+
     [Fact]
     public void El_carne_disponible_no_enseña_siguiente_paso_y_el_filtro_sin_resultados_se_dice_y_se_quita()
     {
@@ -93,7 +107,7 @@ public sealed class CarnesTenantTecEstadoFilaTests : BunitContext
         var estado = cut.FindComponent<EstadoFila>().Instance;
         estado.Correcto.Should().BeTrue();
         estado.Motivo.Should().BeNull();
-        CeldaEstado(cut).QuerySelector("[data-pieza=estado-correcto]")!.TextContent.Trim().Should().Be("Fecha límite del QR · 24/11/2026");
+        CeldaEstado(cut).QuerySelector("[data-pieza=estado-correcto]")!.TextContent.Trim().Should().Be("Si lo descargas hoy, vale hasta el 24/11/2026");
         CeldaEstado(cut).QuerySelectorAll(".badge, .estado-fila-motivo").Should().BeEmpty();
     }
 

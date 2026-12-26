@@ -1,3 +1,4 @@
+using System.Globalization;
 using CaeManager.Application.Configuracion.Commands.ActualizarConfiguracionOperativa;
 using CaeManager.Application.Configuracion.Commands.ActualizarParametroSistema;
 using CaeManager.Application.Configuracion.Commands.ActualizarPresupuestoIa;
@@ -72,7 +73,8 @@ public partial class ParametrosSistemaPanel : ComponentBase
             _medicionTiempoActiva = parametros.MedicionTiempoActiva;
             _segundosInactividadPausa = parametros.SegundosInactividadPausa.ToString();
             _excluirFueraDeJornadaEnMetricas = parametros.ExcluirFueraDeJornadaEnMetricas;
-            _presupuestoMensualIaUsd = parametros.PresupuestoMensualIaUsd?.ToString("F2") ?? string.Empty;
+            // Un campo numérico entrega y admite siempre punto decimal, sea cual sea el idioma: con coma se vería vacío.
+            _presupuestoMensualIaUsd = parametros.PresupuestoMensualIaUsd?.ToString("F2", CultureInfo.InvariantCulture) ?? string.Empty;
         }
         catch (Exception)
         {
@@ -181,7 +183,10 @@ public partial class ParametrosSistemaPanel : ComponentBase
             decimal? presupuesto = null;
             if (!string.IsNullOrWhiteSpace(_presupuestoMensualIaUsd))
             {
-                if (!decimal.TryParse(_presupuestoMensualIaUsd, out var valor))
+                // Sin separador de millares: una coma suelta no convierte 100,50 en 10050.
+                if (!decimal.TryParse(_presupuestoMensualIaUsd,
+                        NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent,
+                        CultureInfo.InvariantCulture, out var valor))
                 {
                     _mensajeErrorPresupuestoIa = Textos["ErrorPresupuestoNoNumerico"];
                     return;
@@ -199,6 +204,10 @@ public partial class ParametrosSistemaPanel : ComponentBase
             }
 
             ToastService.Mostrar(Textos["ToastPresupuestoActualizado"], TonoToast.Exito);
+        }
+        catch (ValidationException ex)
+        {
+            _mensajeErrorPresupuestoIa = ex.Errors.First().ErrorMessage;
         }
         catch (Exception)
         {

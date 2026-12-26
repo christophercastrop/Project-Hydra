@@ -51,7 +51,7 @@ public partial class InicioGen2Tests
     [InlineData(null, null, 0, null, null)]
     [InlineData(0, 0, 0, null, null)]
     [InlineData(1, 0, 2, "1 documento por validar.", null)]
-    [InlineData(2, 3, 2, "2 documentos por validar.", "3 Empresas contratistas con documentos sin subir, vencidos o rechazados.")]
+    [InlineData(2, 3, 2, "2 documentos por validar.", "3 Empresas contratistas con documentación pendiente.")]
     public void Una_cifra_que_no_se_puede_afirmar_no_se_pinta(
         int? documentos, int? empresas, int sinValorar, string? validar, string? reclamar)
     {
@@ -232,7 +232,7 @@ public partial class InicioGen2Tests
 
         var cut = Renderizar(mediador);
 
-        cut.WaitForAssertion(() => cut.Markup.Should().Contain("No pudimos cargar el dashboard"));
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("No pudimos cargar el panel"));
         cut.WaitForAssertion(() => cut.Find("[data-cifra=documentos]").TextContent.Should().Be("4 documentos por validar."));
         mediador.PartesInicioInbound.Should().Equal(ParteInicioInbound.Reclamaciones, ParteInicioInbound.DocumentosPorValidar);
     }
@@ -275,18 +275,34 @@ public partial class InicioGen2Tests
     public async Task Las_tareas_salen_sin_esperar_a_las_cifras_y_salir_cancela_la_consulta()
     {
         var mediador = PrepararInicioInbound();
+        var registro = new RegistroQueCapturaTodo<TrabajoDeHoy>();
+        Services.AddSingleton<ILogger<TrabajoDeHoy>>(registro);
         var pendiente = new TaskCompletionSource<InicioInboundDto?>();
         mediador.InicioInboundPendiente = pendiente.Task;
+
+        // En el sitio del bloque del Inicio, no además: la consulta pendiente retiene la puerta que otro bloque pediría.
+        ComponentFactories.Add<TrabajoDeHoy>(() => new TrabajoDeHoyObservado());
 
         var bloque = Renderizar(mediador).FindComponent<TrabajoDeHoy>();
 
         bloque.FindAll("ol > li").Should().HaveCount(4);
         bloque.FindAll("[data-cifra]").Should().BeEmpty();
+        var inicio = bloque.Instance.Should().BeOfType<TrabajoDeHoyObservado>().Which.Inicio;
         var token = mediador.TokenInicioInbound;
         token.IsCancellationRequested.Should().BeFalse();
         await DisposeComponentsAsync();
         token.IsCancellationRequested.Should().BeTrue("salir del Inicio corta la lectura entre Tenants");
-        pendiente.SetResult(CifrasInbound(1, 1));
+        pendiente.SetCanceled(token);
+        await inicio.WaitAsync(TimeSpan.FromSeconds(5));
+        registro.Entradas.Should().BeEmpty("salir de la pantalla no es un fallo");
+    }
+
+    /// <summary>Deja esperar a que el bloque termine de cargar, también después de salir de la pantalla.</summary>
+    private sealed class TrabajoDeHoyObservado : TrabajoDeHoy
+    {
+        public Task Inicio { get; private set; } = Task.CompletedTask;
+
+        protected override Task OnInitializedAsync() => Inicio = base.OnInitializedAsync();
     }
 
     // El caso sin salir prueba que la espera basta para que el recuento se hubiera pedido.

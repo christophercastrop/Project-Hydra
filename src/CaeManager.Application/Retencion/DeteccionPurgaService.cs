@@ -33,6 +33,7 @@ public record ResultadoDiagnosticoPurga(int DocumentosPurgables, int Trabajadore
 /// </summary>
 public class DeteccionPurgaService(
     IAsignacionesQueryContext asignacionesContext, IDocumentosQueryContext documentosContext, ITrabajadoresQueryContext trabajadoresContext,
+    IRetencionQueryContext retencionContext,
     IConfiguracionQueryContext configuracionContext, ITiposDocumentoQueryContext tiposDocumentoContext,
     ISolicitudPurgaRepository solicitudRepositorio,
     IOptions<RetencionDatosOptions> opciones,
@@ -79,7 +80,7 @@ public class DeteccionPurgaService(
 
         var documentos = await (await DocumentosPurgablesAsync(tenantId, hoy, cancellationToken)).CountAsync(cancellationToken);
 
-        var trabajadores = _opciones.AniosRetencionTrabajadores is { } anios
+        var trabajadores = _opciones.PlazoDeTrabajadores is { } anios
             ? await ContarTrabajadoresPurgablesAsync(tenantId, hoy.AddYears(-anios), cancellationToken)
             : 0;
 
@@ -108,8 +109,8 @@ public class DeteccionPurgaService(
     /// <summary>
     /// Los Documentos con el plazo cumplido (<see cref="CriterioPurgaDocumentos"/>): plazo del tipo ?? plazo del
     /// Tenant propietario (5 años si no tiene fila de configuración, R2), contado desde el primero entre el evento
-    /// propio del Documento y su sustitución (R3). El filtro lo resuelve SQL, igual que en el listado de Documentos:
-    /// traer todo el histórico a memoria para decidir qué purgar sería justo el problema que se corrigió allí.
+    /// propio del Documento, su sustitución (R3) y el cese del Trabajador, si es suyo. El filtro lo resuelve SQL,
+    /// igual que en el listado de Documentos: traer todo el histórico a memoria para decidir qué purgar sería justo el problema que se corrigió allí.
     ///
     /// IgnoreQueryFilters() + Where(TenantId) explícito (revisión
     /// deliberada, ver CLAUDE.md): el filtro global oculta también las
@@ -137,7 +138,10 @@ public class DeteccionPurgaService(
             .Where(d => d.AnonimizadoEnUtc == null);
 
         return CriterioPurgaDocumentos.Candidatos(
-            documentos, tiposDocumentoContext.TiposDocumento.Where(t => t.TenantId == tenantId), aniosTenant, hoy);
+            documentos, tiposDocumentoContext.TiposDocumento.Where(t => t.TenantId == tenantId),
+            trabajadoresContext.Trabajadores.IgnoreQueryFilters().Where(t => t.TenantId == tenantId),
+            asignacionesContext.Asignaciones.Where(a => a.TenantId == tenantId),
+            retencionContext.FinesDeVisita.Where(f => f.TenantId == tenantId), aniosTenant, hoy);
     }
 
     private async Task<bool> DetectarTrabajadoresAsync(Guid tenantId, DateOnly hoy, CancellationToken cancellationToken)
@@ -145,7 +149,7 @@ public class DeteccionPurgaService(
         // Null desactiva esta categoría sin tocar la de documentos: la
         // retención del Trabajador afecta a datos de salud y puede querer
         // separarse tras revisión legal.
-        if (_opciones.AniosRetencionTrabajadores is not { } anios) return false;
+        if (_opciones.PlazoDeTrabajadores is not { } anios) return false;
 
         if (await solicitudRepositorio.ExisteAbiertaAsync(TipoDatoPurgable.TrabajadoresDadosDeBaja, cancellationToken))
             return false;
@@ -162,26 +166,22 @@ public class DeteccionPurgaService(
     }
 
     /// <summary>
-    /// Mismo criterio que en Documentos: IgnoreQueryFilters() + Where(TenantId)
-    /// explícito para alcanzar también a los Trabajadores dados de baja
-    /// (soft-delete) — son justamente el caso que esta categoría existe
-    /// para cubrir (P0-3 de Project-Hydra-Negocio/MATURITY_REVIEW.md). Las
-    /// subconsultas sobre Asignaciones no necesitan el mismo tratamiento:
-    /// Asignacion no tiene soft-delete y su filtro de tenant normal ya es
-    /// el correcto.
-    ///
-    /// Con subconsultas y no con un 'let': EF no traduce un IQueryable
-    /// proyectado, y dejarlo así traería todas las asignaciones a memoria.
+    /// Los Trabajadores con el plazo cumplido desde su cese (<see cref="CriterioPurgaTrabajadores"/>). Mismo
+    /// tratamiento que en Documentos: IgnoreQueryFilters() + Where(TenantId) explícito para alcanzar también a los
+    /// que están en la papelera, que es una de las formas del cese (P0-3 de
+    /// Project-Hydra-Negocio/MATURITY_REVIEW.md). IgnoreQueryFilters() vale para la consulta entera, así que las
+    /// Asignaciones y los fines de Visita llevan también su TenantId a mano.
     /// </summary>
-    private Task<int> ContarTrabajadoresPurgablesAsync(Guid tenantId, DateOnly limite, CancellationToken cancellationToken) =>
-        trabajadoresContext.Trabajadores
+    private Task<int> ContarTrabajadoresPurgablesAsync(Guid tenantId, DateOnly corte, CancellationToken cancellationToken)
+    {
+        var trabajadores = trabajadoresContext.Trabajadores
             .IgnoreQueryFilters()
-            .Where(t => t.TenantId == tenantId)
-            .Where(t => t.AnonimizadoEnUtc == null)
-            .Where(t => asignacionesContext.Asignaciones.Any(a => a.TrabajadorId == t.Id))
-            .Where(t => !asignacionesContext.Asignaciones.Any(a => a.TrabajadorId == t.Id && a.FechaBaja == null))
-            .Where(t => asignacionesContext.Asignaciones
-                .Where(a => a.TrabajadorId == t.Id)
-                .Max(a => a.FechaBaja) <= limite)
+            .Where(t => t.TenantId == tenantId);
+
+        return CriterioPurgaTrabajadores
+            .Purgables(
+                trabajadores, asignacionesContext.Asignaciones.Where(a => a.TenantId == tenantId),
+                retencionContext.FinesDeVisita.Where(f => f.TenantId == tenantId), corte)
             .CountAsync(cancellationToken);
+    }
 }

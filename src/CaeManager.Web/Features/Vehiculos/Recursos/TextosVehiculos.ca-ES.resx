@@ -55,7 +55,7 @@
     <value>, matrícula {0}</value>
   </data>
   <data name="EtiquetaNombre" xml:space="preserve">
-    <value>Nombre</value>
+    <value>Nom</value>
   </data>
   <data name="EtiquetaMatricula" xml:space="preserve">
     <value>Matrícula</value>
@@ -103,7 +103,7 @@
     <value>Cancelar</value>
   </data>
   <data name="BotonGuardar" xml:space="preserve">
-    <value>Guardar</value>
+    <value>Desar</value>
   </data>
   <data name="ConfirmarEliminarLoteTitulo" xml:space="preserve">
     <value>Vols eliminar {0} vehicle(s)?</value>
@@ -230,6 +230,9 @@
   </data>
   <data name="FichaEmpleadorPrefijo" xml:space="preserve">
     <value>Empleador:</value>
+  </data>
+  <data name="EmpresaEliminada" xml:space="preserve">
+    <value>Empresa eliminada</value>
   </data>
   <data name="FichaSubirDocumento" xml:space="preserve">
     <value>Puja un document</value>
@@ -380,7 +383,7 @@
     <value>Fitxa del vehicle desada.</value>
   </data>
   <data name="FichaErrorGuardar" xml:space="preserve">
-    <value>No hem pogut desar la fitxa del vehicle.</value>
+    <value>No hem pogut desar la fitxa del vehicle. Torna-ho a provar.</value>
   </data>
   <data name="ListaColumnaEmpresa" xml:space="preserve"><value>Empresa</value></data>
   <data name="ListaColumnaDocumentacion" xml:space="preserve"><value>Documentació</value></data>
@@ -392,4 +395,13 @@
   <data name="PlataformasIntroduccion" xml:space="preserve"><value>Estat de la documentació del vehicle a la plataforma CAE de cada Client, per Centre.</value></data>
   <data name="PlataformasNoDisponiblesTitulo" xml:space="preserve"><value>Estat a les plataformes no disponible</value></data>
   <data name="PlataformasNoDisponiblesDescripcion" xml:space="preserve"><value>Encara no es pot consultar l’estat del vehicle per Client i Centre.</value></data>
+  <data name="RestaurarOfertaTitulo" xml:space="preserve"><value>Vols restaurar el vehicle eliminat?</value></data>
+  <data name="RestaurarOfertaMensaje" xml:space="preserve"><value>Aquesta matrícula és de «{0}» ({1}), un vehicle eliminat de {2}. Si el restaures, torna amb les dades i els documents que tenia; el que has escrit en aquest formulari no es desa.</value></data>
+  <data name="RestaurarOfertaMensajeOtraEmpresa" xml:space="preserve"><value>Aquesta matrícula és de «{0}» ({1}), un vehicle eliminat de {2}, que no és l'empresa triada en aquest formulari. Si el restaures, torna amb {2} i amb les dades i els documents que tenia; el que has escrit en aquest formulari no es desa.</value></data>
+  <data name="RestaurarOfertaEmpresaEliminada" xml:space="preserve"><value>Aquesta matrícula és de «{0}», un vehicle eliminat l'empresa del qual també està eliminada. Un Administrador pot restaurar des d'Auditoria primer l'empresa i després el vehicle.</value></data>
+  <data name="RestaurarOfertaConfirmar" xml:space="preserve"><value>Restaura</value></data>
+  <data name="RestaurarOfertaDescartar" xml:space="preserve"><value>Torna al formulari</value></data>
+  <data name="RestaurarOfertaAviso" xml:space="preserve"><value>Aquesta matrícula és de «{0}», un vehicle eliminat. Prem «Desar» una altra vegada si el vols restaurar, o canvia la matrícula.</value></data>
+  <data name="ToastRestaurado" xml:space="preserve"><value>Vehicle restaurat correctament.</value></data>
+  <data name="ErrorRestaurarOferta" xml:space="preserve"><value>No s'ha pogut restaurar el vehicle. Torna-ho a provar.</value></data>
 </root>

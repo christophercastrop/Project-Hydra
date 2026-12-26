@@ -3,11 +3,14 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Application.Importacion;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Trabajadores;
 using ClosedXML.Excel;
 using Microsoft.Extensions.Options;
 using Microsoft.EntityFrameworkCore;
+using static CaeManager.Infrastructure.Importacion.FilasDeHoja;
 
 namespace CaeManager.Infrastructure.Importacion;
 
@@ -35,6 +38,12 @@ namespace CaeManager.Infrastructure.Importacion;
 /// Advertencia y no Omitido porque la fila sí entra: Omitidos es lo que no se
 /// importó (la interfaz lo rotula "se omitirán"), mismo criterio que la hoja
 /// Empresas con una asociación a cliente inexistente.
+///
+/// Una fila en blanco se salta y la lectura sigue; una fila con datos y sin nombre se omite con su motivo. Ninguna de las
+/// dos termina la hoja.
+///
+/// Un campo que no cabe en su columna omite solo su fila, con el nombre del campo en el motivo: el guardado es uno para
+/// todo el archivo y una sola fila así impediría importar las demás.
 /// </summary>
 public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext, ITrabajadoresQueryContext trabajadoresContext, IOptions<OpcionesLimitesImportacion>? limites = null) : IPlantillaCombinadaService
 {
@@ -46,6 +55,14 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
     private const int PrimeraFilaDatos = 2;
     private const string MarcadorEjemplo = "EJEMPLO";
     private const char SeparadorLista = ';';
+
+    // Las columnas de cada hoja, tal como las escribe GenerarPlantilla.
+    private static readonly int[] ColumnasClientes = [1, 2, 3];
+    private static readonly int[] ColumnasEmpresas = [1, 2];
+    private static readonly int[] ColumnasCentros = [1, 2, 3, 4, 5, 6, 7];
+    private static readonly int[] ColumnasTrabajadores = [1, 2, 3, 4, 5, 6];
+
+    private const string AvisoNoSeCierraNada = "Con «Reemplazar» no se cierra ninguna asociación de esta Empresa.";
 
     /// <summary>
     /// Separador interno para componer una clave única (Cliente+Centro) al
@@ -181,10 +198,15 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
 
         var cifsVistos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        for (var fila = PrimeraFilaDatos; ; fila++)
+        foreach (var fila in ConContenido(hoja, PrimeraFilaDatos, ColumnasClientes))
         {
             var razonSocial = TextoCelda(hoja.Cell(fila, 1));
-            if (string.IsNullOrWhiteSpace(razonSocial)) break;
+            if (razonSocial is null)
+            {
+                omitidos.Add(new ItemImportacionDto(HojaClientes, fila, Texto(hoja, fila, ColumnasClientes), "Falta la razón social."));
+                continue;
+            }
+
             if (razonSocial.StartsWith(MarcadorEjemplo, StringComparison.OrdinalIgnoreCase)) continue;
 
             var cif = TextoCelda(hoja.Cell(fila, 2))?.Trim().ToUpperInvariant();
@@ -202,6 +224,12 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
                 omitidos.Add(new ItemImportacionDto(
                     HojaClientes, fila, razonSocial,
                     $"La identificación fiscal \"{cif}\" no es válida (CIF, DNI o NIE)."));
+                continue;
+            }
+
+            if (CampoDemasiadoLargo(("Razón social", razonSocial, Empresa.LongitudMaximaRazonSocial)) is { } largo)
+            {
+                omitidos.Add(new ItemImportacionDto(HojaClientes, fila, Resumir(razonSocial), largo));
                 continue;
             }
 
@@ -234,41 +262,76 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
             return resultado;
         }
 
-        var nombresVistos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Por cada Empresa ya leída, los Clientes de su fila y los que el archivo cita sin que se asocien (ClientesDescartados).
+        var vistas = new Dictionary<string, (List<string> Asociados, List<string> Descartados)>(StringComparer.OrdinalIgnoreCase);
 
-        for (var fila = PrimeraFilaDatos; ; fila++)
+        // La última Empresa nombrada en la hoja, si se leyó: la de una fila de continuación, que solo trae Clientes.
+        string? empresaAnterior = null;
+
+        foreach (var fila in ConContenido(hoja, PrimeraFilaDatos, ColumnasEmpresas))
         {
-            var razonSocial = TextoCelda(hoja.Cell(fila, 1));
-            if (string.IsNullOrWhiteSpace(razonSocial)) break;
-            if (razonSocial.StartsWith(MarcadorEjemplo, StringComparison.OrdinalIgnoreCase)) continue;
+            var citados = (TextoCelda(hoja.Cell(fila, 2)) ?? "")
+                .Split(SeparadorLista, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
-            if (!nombresVistos.Add(razonSocial))
+            var razonSocial = TextoCelda(hoja.Cell(fila, 1));
+            if (razonSocial is null)
             {
-                omitidos.Add(new ItemImportacionDto(HojaEmpresas, fila, razonSocial, "Razón social duplicada dentro del propio archivo."));
+                // Puede ser la continuación de la Empresa de arriba (celdas combinadas): sus Clientes no cuentan como quitados.
+                var deLaAnterior = empresaAnterior is null ? [] : AnotarDescartados(vistas[empresaAnterior], citados);
+                omitidos.Add(new ItemImportacionDto(HojaEmpresas, fila, Texto(hoja, fila, ColumnasEmpresas),
+                    "Falta la razón social." + (deLaAnterior.Count == 0
+                        ? ""
+                        : $" Puede ser la continuación de «{empresaAnterior}»: sus Clientes no se asocian y, con «Reemplazar», " +
+                          "no se cierra ninguna asociación de esa Empresa.")));
                 continue;
             }
 
-            var clientesTexto = TextoCelda(hoja.Cell(fila, 2));
-            var clientesAsociados = new List<string>();
+            empresaAnterior = null;
 
-            if (!string.IsNullOrWhiteSpace(clientesTexto))
+            if (razonSocial.StartsWith(MarcadorEjemplo, StringComparison.OrdinalIgnoreCase)) continue;
+
+            if (CampoDemasiadoLargo(("Razón social", razonSocial, Empresa.LongitudMaximaRazonSocial)) is { } largo)
             {
-                foreach (var nombreCliente in clientesTexto.Split(SeparadorLista, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
-                {
-                    if (nombresClientesDisponibles.Contains(nombreCliente))
-                    {
-                        clientesAsociados.Add(nombreCliente);
-                    }
-                    else
-                    {
-                        advertencias.Add(new ItemImportacionDto(
-                            HojaEmpresas, fila, $"{razonSocial} — {nombreCliente}",
-                            $"No se encontró el Cliente \"{nombreCliente}\" (ni en el sistema ni en la hoja Clientes de este archivo) — se omitió esta asociación."));
-                    }
-                }
+                omitidos.Add(new ItemImportacionDto(HojaEmpresas, fila, Resumir(razonSocial), largo));
+                continue;
             }
 
-            resultado.Add(new EmpresaCombinadaImportadaDto(razonSocial, clientesAsociados, nombresEmpresasExistentes.Contains(razonSocial), fila));
+            empresaAnterior = razonSocial;
+
+            if (vistas.TryGetValue(razonSocial, out var primera))
+            {
+                // La fila no se importa, pero lo que cita sigue en el archivo: sus Clientes no cuentan como quitados.
+                // Se anotan sin mirar si existen, que es lo que el motivo no debe revelar.
+                var soloEnEsta = AnotarDescartados(primera, citados);
+                omitidos.Add(new ItemImportacionDto(HojaEmpresas, fila, razonSocial,
+                    "Razón social duplicada dentro del propio archivo." + (soloEnEsta.Count == 0
+                        ? ""
+                        : $" Los Clientes que solo cita esta fila no se asocian ({string.Join("; ", soloEnEsta)}). {AvisoNoSeCierraNada}")));
+                continue;
+            }
+
+            var yaExiste = nombresEmpresasExistentes.Contains(razonSocial);
+            var clientesAsociados = new List<string>();
+            var clientesDescartados = new List<string>();
+
+            foreach (var nombreCliente in citados)
+            {
+                if (nombresClientesDisponibles.Contains(nombreCliente))
+                {
+                    clientesAsociados.Add(nombreCliente);
+                    continue;
+                }
+
+                // Con autoridad acotada «no se encontró» abarca también lo que queda fuera del ámbito: mismo aviso y mismo efecto.
+                clientesDescartados.Add(nombreCliente);
+                advertencias.Add(new ItemImportacionDto(
+                    HojaEmpresas, fila, $"{razonSocial} — {nombreCliente}",
+                    $"No se encontró el Cliente \"{nombreCliente}\" (ni en el sistema ni en la hoja Clientes de este archivo) — se omitió esta asociación."
+                        + (yaExiste ? $" {AvisoNoSeCierraNada}" : "")));
+            }
+
+            vistas[razonSocial] = (clientesAsociados, clientesDescartados);
+            resultado.Add(new EmpresaCombinadaImportadaDto(razonSocial, clientesAsociados, yaExiste, fila, clientesDescartados));
         }
 
         return resultado;
@@ -292,10 +355,15 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
 
         var clavesVistas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        for (var fila = PrimeraFilaDatos; ; fila++)
+        foreach (var fila in ConContenido(hoja, PrimeraFilaDatos, ColumnasCentros))
         {
             var nombre = TextoCelda(hoja.Cell(fila, 1));
-            if (string.IsNullOrWhiteSpace(nombre)) break;
+            if (nombre is null)
+            {
+                omitidos.Add(new ItemImportacionDto(HojaCentros, fila, Texto(hoja, fila, ColumnasCentros), "Falta el nombre."));
+                continue;
+            }
+
             if (nombre.StartsWith(MarcadorEjemplo, StringComparison.OrdinalIgnoreCase)) continue;
 
             var cliente = TextoCelda(hoja.Cell(fila, 2));
@@ -304,6 +372,18 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
             if (string.IsNullOrWhiteSpace(cliente) || string.IsNullOrWhiteSpace(empresa))
             {
                 omitidos.Add(new ItemImportacionDto(HojaCentros, fila, nombre, "Faltan datos obligatorios (cliente o empresa)."));
+                continue;
+            }
+
+            var codigoCentro = TextoCelda(hoja.Cell(fila, 4));
+            var direccion = TextoCelda(hoja.Cell(fila, 5));
+            var contacto = TextoCelda(hoja.Cell(fila, 6));
+
+            if (CampoDemasiadoLargo(
+                ("Nombre", nombre, Centro.LongitudMaximaNombre), ("Código", codigoCentro, Centro.LongitudMaximaCodigo),
+                ("Dirección", direccion, Centro.LongitudMaximaDireccion), ("Contacto", contacto, Centro.LongitudMaximaContacto)) is { } largo)
+            {
+                omitidos.Add(new ItemImportacionDto(HojaCentros, fila, Resumir(nombre), largo));
                 continue;
             }
 
@@ -327,10 +407,6 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
                 omitidos.Add(new ItemImportacionDto(HojaCentros, fila, nombre, "Este Cliente ya tiene un centro con este nombre dentro del propio archivo."));
                 continue;
             }
-
-            var codigoCentro = TextoCelda(hoja.Cell(fila, 4));
-            var direccion = TextoCelda(hoja.Cell(fila, 5));
-            var contacto = TextoCelda(hoja.Cell(fila, 6));
 
             var resultadoContrato = FechaCeldaAyudante.Leer(hoja.Cell(fila, 7));
             if (resultadoContrato.Estado == EstadoCeldaFecha.Ilegible)
@@ -364,12 +440,11 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
 
         var dnisVistos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        for (var fila = PrimeraFilaDatos; ; fila++)
+        foreach (var fila in ConContenido(hoja, PrimeraFilaDatos, ColumnasTrabajadores))
         {
             var nombre = TextoCelda(hoja.Cell(fila, 1));
             var apellidos = TextoCelda(hoja.Cell(fila, 2));
-            if (string.IsNullOrWhiteSpace(nombre) && string.IsNullOrWhiteSpace(apellidos)) break;
-            if ((nombre ?? apellidos)!.StartsWith(MarcadorEjemplo, StringComparison.OrdinalIgnoreCase)) continue;
+            if ((nombre ?? apellidos)?.StartsWith(MarcadorEjemplo, StringComparison.OrdinalIgnoreCase) == true) continue;
 
             var dni = TextoCelda(hoja.Cell(fila, 3))?.Trim().ToUpperInvariant();
             var empresa = TextoCelda(hoja.Cell(fila, 4));
@@ -377,7 +452,16 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
             if (string.IsNullOrWhiteSpace(nombre) || string.IsNullOrWhiteSpace(apellidos) || string.IsNullOrWhiteSpace(dni) || string.IsNullOrWhiteSpace(empresa))
             {
                 omitidos.Add(new ItemImportacionDto(
-                    HojaTrabajadores, fila, $"{nombre} {apellidos}".Trim(), "Faltan datos obligatorios (nombre, apellidos, DNI o empresa)."));
+                    HojaTrabajadores, fila, Texto(hoja, fila, [1, 2]), "Faltan datos obligatorios (nombre, apellidos, DNI o empresa)."));
+                continue;
+            }
+
+            var email = TextoCelda(hoja.Cell(fila, 6));
+            if (CampoDemasiadoLargo(
+                ("Nombre", nombre, Trabajador.LongitudMaximaNombre), ("Apellidos", apellidos, Trabajador.LongitudMaximaApellidos),
+                ("Email", email, Trabajador.LongitudMaximaEmail)) is { } largo)
+            {
+                omitidos.Add(new ItemImportacionDto(HojaTrabajadores, fila, $"{Resumir(nombre)} {Resumir(apellidos)} ({dni})", largo));
                 continue;
             }
 
@@ -412,7 +496,6 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
                     HojaTrabajadores, fila, $"{nombre} {apellidos} ({dni})",
                     $"La fecha de nacimiento «{resultadoNacimiento.ValorBruto}» no se pudo interpretar; el trabajador se importó sin ese dato."));
             }
-            var email = TextoCelda(hoja.Cell(fila, 6));
 
             if (documento.SeGuardaComoPasaporte)
                 advertencias.Add(new ItemImportacionDto(HojaTrabajadores, fila, $"{nombre} {apellidos} ({dni})",
@@ -425,11 +508,25 @@ public class ClosedXmlPlantillaCombinadaService(ICentrosQueryContext centrosCont
         return resultado;
     }
 
-    private static string? TextoCelda(IXLCell celda)
+    /// <summary>
+    /// Anota como descartados los Clientes que cita otra fila de la misma Empresa y que la suya no asocia. Devuelve los que
+    /// esa fila cita de más, estuvieran ya anotados o no.
+    /// </summary>
+    private static List<string> AnotarDescartados((List<string> Asociados, List<string> Descartados) empresa, IEnumerable<string> citados)
     {
-        if (celda.IsEmpty()) return null;
-        var texto = celda.GetString().Trim();
-        return string.IsNullOrWhiteSpace(texto) ? null : texto;
+        var deMas = citados.Except(empresa.Asociados, StringComparer.OrdinalIgnoreCase).ToList();
+        empresa.Descartados.AddRange(deMas.Except(empresa.Descartados, StringComparer.OrdinalIgnoreCase));
+        return deMas;
     }
 
+    /// <summary>
+    /// El motivo de la fila cuyo campo no cabe en su columna, con las longitudes del dominio, o <c>null</c> si caben todos.
+    /// Va antes de los conjuntos de repetidos: una fila omitida no ocupa la clave de la que venga después.
+    /// </summary>
+    private static string? CampoDemasiadoLargo(params (string Campo, string? Valor, int Maximo)[] campos)
+    {
+        foreach (var (campo, valor, maximo) in campos)
+            if (valor?.Length > maximo) return $"«{campo}» supera los {maximo} caracteres permitidos.";
+        return null;
+    }
 }

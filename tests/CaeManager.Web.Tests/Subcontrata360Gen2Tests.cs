@@ -326,8 +326,9 @@ public partial class Subcontrata360Gen2Tests : BunitContext
 
         var cut = Renderizar(id, "documentacion");
 
-        cut.WaitForAssertion(() => cut.Markup.Should().Contain("No se pudieron leer los vencidos y próximos de sus trabajadores"));
-        cut.Markup.Should().NotContain("Documentación no modelada a nivel de Subcontrata");
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("No se pudieron leer los documentos vencidos y por vencer de sus trabajadores"));
+        cut.Markup.Should().NotContain("tienen documentación propia");
+        cut.Markup.Should().NotContain("Los documentos están en cada trabajador");
         cut.Find(".cabecera-subcontrata-360 a.boton-360-pagina").Should().NotBeNull("un fallo de la fila no es un fallo de la ficha");
         Boton(cut, "Ver sus trabajadores").Should().NotBeNull("el camino a sus trabajadores se conserva");
     }
@@ -741,16 +742,19 @@ public partial class Subcontrata360Gen2Tests : BunitContext
         workspace.FrameActual.EntidadId.Should().Be(vencido.Id);
     }
 
-    [Fact]
-    public async Task La_pestana_de_documentacion_dice_lo_que_no_hay_y_lleva_a_sus_trabajadores()
+    [Theory]
+    [InlineData(NivelServicioSubcontrata.Supervisada, "Los documentos están en cada trabajador", "tienen documentación propia")]
+    [InlineData(NivelServicioSubcontrata.Gestionada, "La subcontrata y sus trabajadores tienen documentación propia", "Los documentos están en cada trabajador")]
+    public async Task La_pestana_de_documentacion_vacia_dice_donde_mirar_segun_el_nivel_y_lleva_a_sus_trabajadores(
+        NivelServicioSubcontrata nivel, string dice, string noDice)
     {
         var id = Guid.NewGuid();
         var mediador = Registrar(new MediatorFalso());
-        mediador.Detalles[id] = Detalle(id, "Pinturas Lauburu S.A.");
+        mediador.Detalles[id] = Detalle(id, "Pinturas Lauburu S.A.", nivel);
         string? pedida = null;
 
         var cut = Renderizar(id, "documentacion", v => pedida = v);
-        cut.Markup.Should().Contain("Documentación no modelada a nivel de Subcontrata");
+        cut.Markup.Should().Contain(dice).And.NotContain(noDice);
 
         await Boton(cut, "Ver sus trabajadores").ClickAsync(new MouseEventArgs());
 
@@ -875,6 +879,25 @@ public partial class Subcontrata360Gen2Tests : BunitContext
     // ------------------------------------------------ registrar una verificación
 
     [Fact]
+    public async Task El_panel_muestra_el_vinculo_pendiente_en_supervision_y_al_elegir_Centro()
+    {
+        var escena = PrepararRegistro(new MediatorFalso());
+        escena.Mediador.Supervisiones[escena.Id] = new SupervisionSubcontrataDto(
+            [new SupervisionCentroDto(escena.Norte, "Centro Norte", "Empresa A", [], FaltaVinculoConElCliente: true)],
+            [new CentroSeleccionableDto(escena.Zaragoza, "Centro Sur", "Empresa B")]);
+        var cut = Renderizar(escena.Id, "supervision");
+        const string aviso = "Falta vincular la Subcontrata con el Cliente Empresa A";
+        cut.Find(".centro-supervision-subcontrata-360").TextContent.Should().Contain(aviso);
+
+        await Boton(cut, "+ Registrar verificación").ClickAsync(new MouseEventArgs());
+
+        cut.Find(".drawer-panel").TextContent.Should().Contain("Centro Norte").And.Contain(aviso);
+        cut.FindComponents<CampoSelect>().Single(c => c.Instance.Etiqueta == "Centro").Instance.Valor.Should().BeEmpty();
+        Control(cut, "Centro").QuerySelectorAll("option").Select(o => o.GetAttribute("value"))
+            .Should().Equal(string.Empty, escena.Zaragoza.ToString());
+    }
+
+    [Fact]
     public async Task Cancelar_verificacion_cierra_sin_cambios_y_pregunta_si_se_edita()
     {
         var escena = PrepararRegistro(new MediatorFalso());
@@ -941,6 +964,35 @@ public partial class Subcontrata360Gen2Tests : BunitContext
         // TryParse ya rechazaría el null con «indica la fecha»; el aviso de la marca es otro, y es el que sale en los dos casos.
         cut.FindAll(".drawer-panel [role=alert]").Should().Contain(a => a.TextContent.Contains("no es válida"),
             "el formulario dice que hay una fecha que corregir, no que falta");
+    }
+
+    [Fact]
+    public async Task Al_actualizar_los_Centros_el_panel_conserva_los_datos_y_la_evidencia_para_el_reintento()
+    {
+        var escena = PrepararRegistro(new MediatorFalso
+        {
+            ResultadoRegistrarVerificacion = Result.Fallo(Error.Crear("VerificacionExterna.CentroNoEncontrado", "No encontramos este centro."))
+        });
+        var cut = await RellenarRegistroAsync(escena);
+        escena.Mediador.Supervisiones[escena.Id] = new SupervisionSubcontrataDto(
+            [new SupervisionCentroDto(escena.Zaragoza, "Centro Sur", "Empresa A", [], FaltaVinculoConElCliente: true)],
+            [new CentroSeleccionableDto(escena.Norte, "Centro Norte", "Empresa B")]);
+
+        await BotonDelPie(cut, ".drawer-pie", "Registrar").ClickAsync(new MouseEventArgs());
+
+        cut.Find(".drawer-panel").TextContent.Should().Contain("Falta vincular la Subcontrata con el Cliente Empresa A");
+        cut.FindComponents<CampoSelect>().Single(c => c.Instance.Etiqueta == "Centro").Instance.Valor.Should().BeEmpty();
+        Control(cut, "Centro").QuerySelectorAll("option").Select(o => o.GetAttribute("value"))
+            .Should().Equal(string.Empty, escena.Norte.ToString());
+        Toasts.Should().NotContain(m => m.Tono == TonoToast.Exito);
+
+        escena.Mediador.ResultadoRegistrarVerificacion = Result.Exito();
+        await Control(cut, "Centro").ChangeAsync(new ChangeEventArgs { Value = escena.Norte.ToString() });
+        await BotonDelPie(cut, ".drawer-pie", "Registrar").ClickAsync(new MouseEventArgs());
+
+        var envios = escena.Mediador.Enviadas.OfType<RegistrarVerificacionExternaSubcontrataCommand>().ToList();
+        envios.Select(c => c.CentroId).Should().Equal(escena.Zaragoza, escena.Norte);
+        envios[1].Should().BeEquivalentTo(envios[0] with { CentroId = escena.Norte });
     }
 
     [Fact]

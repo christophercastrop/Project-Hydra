@@ -12,6 +12,8 @@ using CaeManager.Application.Tenants.Queries.ObtenerPerfilVocabularioActual;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector;
 using CaeManager.Application.Vehiculos.Commands.CrearVehiculo;
+using CaeManager.Application.Vehiculos.Commands.RestaurarVehiculo;
+using CaeManager.Application.Vehiculos.Queries.ObtenerVehiculoRestaurable;
 using CaeManager.Application.Vehiculos.Queries.ObtenerVehiculos;
 using CaeManager.Application.Vehiculos.Queries.ObtenerVehiculosParaSelector;
 using CaeManager.Domain.Common;
@@ -67,13 +69,35 @@ public partial class VehiculosEstadoDocumentalTests : BunitContext
         /// <summary>Lo que devuelve la lectura del documento que abre el formulario de corrección.</summary>
         public DocumentoDetalleDto? Documento { get; set; }
 
+        public Result<Guid> Alta { get; init; } = Result.Exito(Guid.NewGuid());
+
+        /// <summary>El Vehículo eliminado que se ofrece restaurar cuando el alta se rechaza por la matrícula.</summary>
+        public VehiculoRestaurableDto? Restaurable { get; init; }
+        public Result Restauracion { get; init; } = Result.Exito();
+
+        /// <summary>Lo que se espera antes de contestar a una petición; sin él, la respuesta es inmediata.</summary>
+        public Func<object, Task>? Espera { get; init; }
+
         /// <summary>Con una sola Empresa y perfil Cliente Directo, el alta no pide elegir empleador.</summary>
         public bool AltaSinElegirEmpleador { get; init; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             Enviadas.Add(request);
-            return Task.FromResult((TResponse)(request switch
+            return Espera?.Invoke(request) is { IsCompleted: false } espera
+                ? ResponderTrasAsync(espera, request)
+                : Task.FromResult(Responder(request));
+        }
+
+        private async Task<TResponse> ResponderTrasAsync<TResponse>(Task espera, IRequest<TResponse> request)
+        {
+            await espera;
+            return Responder(request);
+        }
+
+        private TResponse Responder<TResponse>(IRequest<TResponse> request)
+        {
+            return (TResponse)(request switch
             {
                 ObtenerClientesAutorizadosQuery => (object)(IReadOnlyList<ClienteAutorizadoDto>)[],
                 ObtenerPerfilVocabularioActualQuery =>
@@ -85,7 +109,9 @@ public partial class VehiculosEstadoDocumentalTests : BunitContext
                 ObtenerVehiculosQuery q => Filtrar(q),
                 ObtenerAlcanceCeroQuery => false,
                 ObtenerCandidatosIncorporacionCarteraQuery => Result.Exito<IReadOnlyList<CandidatoIncorporacionCarteraDto>>([]),
-                CrearVehiculoCommand => Result.Exito(Guid.NewGuid()),
+                CrearVehiculoCommand => Alta,
+                ObtenerVehiculoRestaurableQuery => Restaurable!,
+                RestaurarVehiculoCommand => Restauracion,
                 // El formulario de corrección (DrawerGestionDocumento).
                 ObtenerDocumentoPorIdQuery => Documento!,
                 ObtenerTrabajadoresParaSelectorQuery => (IReadOnlyList<TrabajadorSelectorDto>)[],
@@ -93,7 +119,7 @@ public partial class VehiculosEstadoDocumentalTests : BunitContext
                 ObtenerTiposDocumentoQuery => (IReadOnlyList<TipoDocumentoListaDto>)[],
                 RenovarDocumentoCommand renovar => Result.Exito(renovar.Id),
                 _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}.")
-            }));
+            });
         }
 
         private ResultadoPaginado<VehiculoListaDto> Filtrar(ObtenerVehiculosQuery q)

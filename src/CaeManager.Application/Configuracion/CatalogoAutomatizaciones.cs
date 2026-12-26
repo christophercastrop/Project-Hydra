@@ -1,3 +1,5 @@
+using CaeManager.Domain.Common;
+
 namespace CaeManager.Application.Configuracion;
 
 /// <summary>
@@ -40,7 +42,8 @@ namespace CaeManager.Application.Configuracion;
 /// prohíbe, así que no tiene interruptor. Igual
 /// <c>CierreConversacionesResueltasHostedService</c>: cierra la Conversación
 /// que lleva 4 días Resuelta (decisión 2026-10-17); es el plazo de la bandeja,
-/// no una preferencia del Tenant.</description></item>
+/// no una preferencia del Tenant. Y <c>AvisoCorreoRetenidoHostedService</c>: el
+/// correo retenido no se borra por antigüedad y el Administrador tiene que saberlo.</description></item>
 /// <item><description><b>Verificación de infraestructura</b> — gates de
 /// arranque que comprueban si un sistema de la propia plataforma (no del
 /// tenant) está operativo, y no corren por tenant: <c>VerificacionKmsHostedService</c>,
@@ -74,6 +77,9 @@ public static class CatalogoAutomatizaciones
     /// </summary>
     public const string BarridoRetencionDatos = "barrido-retencion-datos";
 
+    /// <summary>Hora de Madrid a la que sale el resumen de vencimientos, todos los días (decisión de producto, 2026-12-24).</summary>
+    public static readonly TimeOnly HoraResumenVencimientos = new(7, 0);
+
     public static readonly IReadOnlyList<DefinicionAutomatizacion> Trabajos =
     [
         // Sin Cadencia (null): sondean cada 10 s, hasta 60 s en reposo — un "próximo ciclo" con
@@ -81,12 +87,32 @@ public static class CatalogoAutomatizaciones
         // termine de renderizar. El panel lo muestra como "Continuo".
         new(IngestaCorreoM365, "Ingesta de correo M365", "Lee los buzones conectados y extrae los adjuntos.", Conmutable: true),
         new(IngestaWhatsApp, "Ingesta de WhatsApp", "Lee las líneas de WhatsApp conectadas y extrae los mensajes entrantes.", Conmutable: true),
-        new(AlertasVencimientoDiarias, "Alertas de vencimiento diarias", "Correo diario a Administrador y Dirección CAE con la documentación pendiente de toda la cartera.", Conmutable: true, Cadencia: TimeSpan.FromHours(24)),
+        new(AlertasVencimientoDiarias, "Alertas de vencimiento diarias", "Correo diario a Administrador y Dirección CAE con la documentación pendiente de toda la cartera.", Conmutable: true, HoraDiaria: HoraResumenVencimientos),
         new(VigilanciaVisitasUrgentes, "Vigilancia de gestiones urgentes de visita", "Comprueba cada hora si hay visitas o sugerencias dentro de la ventana mínima de validación y mantiene un aviso por destinatario con su número. Se retira al llegar a cero; leído, vuelve a avisar mientras queden.", Conmutable: true, Cadencia: TimeSpan.FromHours(1)),
         new(VigilanciaNormativaBoe, "Vigilancia normativa BOE", "Detecta publicaciones del BOE que afectan al catálogo de Tipos de documento — global para todas las organizaciones, no se apaga por una sola sin afectar al resto.", Conmutable: false, Cadencia: TimeSpan.FromHours(12)),
         new(BarridoRetencionDatos, "Barrido de retención de datos", "Con política de retención aprobada, detecta lo purgable y deja propuestas pendientes de revisión; sin política, solo diagnostica.", Conmutable: true, Cadencia: TimeSpan.FromHours(24))
     ];
 }
 
-/// <summary><paramref name="Cadencia"/> es el intervalo de sondeo real del hosted service (mismo valor que su <c>IntervaloSondeo</c>) — null para los que sondean en segundos, donde una marca de "próximo ciclo" no aporta nada.</summary>
-public record DefinicionAutomatizacion(string Id, string Nombre, string Descripcion, bool Conmutable, TimeSpan? Cadencia = null);
+/// <summary>
+/// <paramref name="Cadencia"/> es el intervalo de sondeo real del hosted service (mismo valor que su <c>IntervaloSondeo</c>) y
+/// <paramref name="HoraDiaria"/>, la hora de Madrid del que corre una vez al día a hora fija. Las dos son null para los que
+/// sondean en segundos, donde una marca de "próximo ciclo" no aporta nada.
+/// </summary>
+public record DefinicionAutomatizacion(
+    string Id, string Nombre, string Descripcion, bool Conmutable, TimeSpan? Cadencia = null, TimeOnly? HoraDiaria = null)
+{
+    /// <summary>
+    /// El ciclo que sigue a una ejecución. A hora fija es la primera vez que vuelve a ser esa hora en Madrid, también si la
+    /// ejecución fue un arranque tardío o un reintento; esos reintentos del mismo día no se anuncian.
+    /// </summary>
+    public DateTime? ProximoCicloUtc(DateTime ultimaEjecucionUtc)
+    {
+        if (HoraDiaria is not { } hora)
+            return ultimaEjecucionUtc + Cadencia;
+
+        var dia = DiaDeNegocio.De(ultimaEjecucionUtc);
+        var eseDia = DiaDeNegocio.EnUtc(dia, hora);
+        return ultimaEjecucionUtc < eseDia ? eseDia : DiaDeNegocio.EnUtc(dia.AddDays(1), hora);
+    }
+}
