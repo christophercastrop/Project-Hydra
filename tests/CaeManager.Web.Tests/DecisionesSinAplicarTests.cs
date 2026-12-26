@@ -4,6 +4,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.Validacion;
+using CaeManager.Web.Features.Inbound.Validacion.Components;
 using CaeManager.Web.Features.Inbound.Validacion.Pages;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,10 +15,10 @@ namespace CaeManager.Web.Tests;
 public partial class ValidacionInboundConBackendTests
 {
     private static VeredictoSinAplicarInboundDto SinAplicar(string tipo = "Seguro de prueba", string? quien = "Marta Ruiz",
-        TipoVeredictoInbound decision = TipoVeredictoInbound.Validado) =>
-        new(Guid.NewGuid(), "Planta Huesca", tipo, decision, quien, new DateTime(2026, 10, 20, 9, 0, 0, DateTimeKind.Utc));
+        TipoVeredictoInbound decision = TipoVeredictoInbound.Validado, string? centro = "Planta Huesca") =>
+        new(Guid.NewGuid(), centro, tipo, decision, quien, new DateTime(2026, 10, 20, 9, 0, 0, DateTimeKind.Utc));
 
-    private static void Confirmar(IRenderedComponent<DocumentosPorValidar> cut, Guid decision)
+    private static void Confirmar<T>(IRenderedComponent<T> cut, Guid decision) where T : Microsoft.AspNetCore.Components.IComponent
     {
         cut.Find($"[data-decision='{decision}'] button").Click();
         cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Cerrar sin aplicar").Click();
@@ -36,7 +37,7 @@ public partial class ValidacionInboundConBackendTests
     public void Las_decisiones_sin_aplicar_dicen_que_se_decidio_quien_y_donde()
     {
         var validada = SinAplicar();
-        var rechazada = SinAplicar("Formación de prueba", quien: null, TipoVeredictoInbound.Rechazado);
+        var rechazada = SinAplicar("Formación de prueba", quien: null, TipoVeredictoInbound.Rechazado, centro: null);
         _mediador.SinAplicar.AddRange([validada, rechazada]);
         _mediador.TotalSinAplicar = 21;
 
@@ -46,7 +47,7 @@ public partial class ValidacionInboundConBackendTests
         cut.Find(".dsa").TextContent.Should().Contain("Se muestran las 2 más antiguas.");
         cut.Find($"[data-decision='{validada.Id}']").TextContent.Should().Contain("Seguro de prueba").And.Contain("Planta Huesca")
             .And.Contain("Validado por Marta Ruiz el ");
-        cut.Find($"[data-decision='{rechazada.Id}']").TextContent.Should().Contain("Rechazado el ").And.NotContain(" por ");
+        cut.Find($"[data-decision='{rechazada.Id}']").TextContent.Should().Contain("Centro eliminado").And.Contain("Rechazado el ").And.NotContain(" por ");
     }
 
     [Fact]
@@ -85,6 +86,19 @@ public partial class ValidacionInboundConBackendTests
         _mediador.Orden.Count(o => o == "Cola").Should().Be(2, "su documento puede haber vuelto a la cola");
     }
 
+    [Fact]
+    public void Una_decision_cerrada_deja_la_lista_aunque_no_se_relea_la_cola()
+    {
+        var (cerrada, otra) = (SinAplicar(), SinAplicar("Formación de prueba"));
+        _mediador.SinAplicar.AddRange([cerrada, otra]);
+        var cut = Render<DecisionesSinAplicar>(p => p.Add(c => c.Lectura, 1));
+
+        Confirmar(cut, cerrada.Id);
+
+        cut.FindAll("[data-decision]").Should().ContainSingle().Which.GetAttribute("data-decision").Should().Be(otra.Id.ToString());
+        cut.Find(".dsa-titulo").TextContent.Should().Be("1 decisión sin aplicar");
+    }
+
     public static TheoryData<Error, string> MotivosDeNoCerrar => new()
     {
         { VeredictoInboundErrores.SubidoPorQuienCierra, "Este documento lo subiste tú: la decisión la cierra otra persona." },
@@ -115,11 +129,12 @@ public partial class ValidacionInboundConBackendTests
     [InlineData(EstadoVeredictoInbound.Descartado, "Decisión cerrada sin aplicar.")]
     [InlineData(EstadoVeredictoInbound.Materializado, "La decisión ya se podía aplicar y se ha aplicado.")]
     [InlineData(EstadoVeredictoInbound.EnVentana, "No se ha podido cerrar la decisión. Vuelve a intentarlo.")]
-    public void Si_se_pierde_la_respuesta_al_cerrar_lo_que_se_dice_sale_del_estado_guardado(EstadoVeredictoInbound guardado, string aviso)
+    [InlineData(null, "No hemos podido comprobar si la decisión se cerró. Actualiza la lista antes de repetirlo.")]
+    public void Si_se_pierde_la_respuesta_al_cerrar_lo_que_se_dice_sale_del_estado_guardado(EstadoVeredictoInbound? guardado, string aviso)
     {
         var decision = SinAplicar();
         _mediador.SinAplicar.Add(decision);
-        _mediador.Estados[decision.Id] = guardado;
+        if (guardado is { } estado) _mediador.Estados[decision.Id] = estado;
         _mediador.FalloAlCerrar = new IOException("La base no responde.");
         var cut = Render<DocumentosPorValidar>();
 

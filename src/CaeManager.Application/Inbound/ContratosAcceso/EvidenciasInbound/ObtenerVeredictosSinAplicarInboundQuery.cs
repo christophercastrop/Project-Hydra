@@ -27,9 +27,10 @@ public record ObtenerVeredictosSinAplicarInboundQuery : IRequest<VeredictosSinAp
 /// <param name="Total">Todos, también los que no caben.</param>
 public record VeredictosSinAplicarInboundDto(IReadOnlyList<VeredictoSinAplicarInboundDto> Veredictos, int Total);
 
+/// <param name="Centro">Null si se eliminó: la decisión sigue ahí y se puede cerrar.</param>
 /// <param name="RegistradoPor">Null si la cuenta ya no se ve desde el Tenant activo.</param>
 public record VeredictoSinAplicarInboundDto(
-    Guid Id, string Centro, string TipoDocumento, TipoVeredictoInbound Tipo, string? RegistradoPor, DateTime RegistradoEnUtc);
+    Guid Id, string? Centro, string TipoDocumento, TipoVeredictoInbound Tipo, string? RegistradoPor, DateTime RegistradoEnUtc);
 
 public class ObtenerVeredictosSinAplicarInboundQueryHandler(
     IAutorizacionInbound autorizacionInbound,
@@ -61,13 +62,14 @@ public class ObtenerVeredictosSinAplicarInboundQueryHandler(
 
         var filas = await (
             from s in sinAplicar
-            join centro in centrosContext.Centros on s.CentroId equals centro.Id
+            join c in centrosContext.Centros on s.CentroId equals c.Id into centros
+            from centro in centros.DefaultIfEmpty()
             join tipo in tiposContext.TiposDocumento on s.Veredicto.TipoDocumentoId equals tipo.Id
             orderby s.Veredicto.RegistradoEnUtc, s.Veredicto.Id
             select new
             {
                 s.Veredicto.Id,
-                Centro = centro.Nombre,
+                Centro = centro == null ? null : centro.Nombre,
                 TipoDocumento = tipo.Nombre,
                 s.Veredicto.Tipo,
                 s.Veredicto.RegistradoPorUsuarioId,

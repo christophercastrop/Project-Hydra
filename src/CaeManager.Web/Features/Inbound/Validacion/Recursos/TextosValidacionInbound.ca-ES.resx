@@ -894,6 +894,9 @@
   <data name="SinAplicarSinComprobar" xml:space="preserve">
     <value>No hem pogut comprovar si la decisió s'ha tancat. Actualitza la llista abans de repetir-ho.</value>
   </data>
+  <data name="SinAplicarCentroEliminado" xml:space="preserve">
+    <value>Centre eliminat</value>
+  </data>
   <data name="SinAplicarErrorCarga" xml:space="preserve">
     <value>No s'han pogut llegir les decisions sense aplicar.</value>
   </data>

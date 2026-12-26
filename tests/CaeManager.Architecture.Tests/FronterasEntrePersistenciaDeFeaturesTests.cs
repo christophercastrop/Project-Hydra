@@ -1163,6 +1163,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "IEmpresasQueryContext"),
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "ICentrosQueryContext"),
+        // Las decisiones sin aplicar: el nombre del tipo y el del Centro, solo para pintar la fila.
+        ("ContratosAcceso.ObtenerVeredictosSinAplicarInboundQueryHandler", "ITiposDocumentoQueryContext"),
+        ("ContratosAcceso.ObtenerVeredictosSinAplicarInboundQueryHandler", "ICentrosQueryContext"),
         // Filas de los contratos de acceso (ResolutorContratosAcceso): nombre y CIF de la Empresa contratista, nombre del
         // Centro y del Cliente empresarial de cada contrato visible, solo para pintar la fila. Se leen dentro de la petición
         // Inbound porque las Queries del Núcleo no abren el ámbito Inbound y con ese papel volvían vacías.

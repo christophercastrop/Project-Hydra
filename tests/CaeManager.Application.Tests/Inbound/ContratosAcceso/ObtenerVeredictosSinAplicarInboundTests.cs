@@ -10,9 +10,10 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 /// <summary><see cref="ObtenerVeredictosSinAplicarInboundQuery"/>, con los dobles de <see cref="EvidenciasInboundTests"/>.</summary>
 public partial class EvidenciasInboundTests
 {
-    private Task<VeredictosSinAplicarInboundDto> SinAplicarAsync(Guid? clienteVisible = null, ActorAuditoria? actor = null, bool nombresVisibles = true) =>
+    private Task<VeredictosSinAplicarInboundDto> SinAplicarAsync(Guid? clienteVisible = null, ActorAuditoria? actor = null, bool nombresVisibles = true,
+        string rol = "GestorCae") =>
         new ObtenerVeredictosSinAplicarInboundQueryHandler(new AutorizacionInboundQuePermite(), _contratos, Alcance(clienteVisible ?? _cliente),
-                new UsuarioFijo(_gestor), new ActorFijo(actor ?? SinImpersonacion), new VeredictosQueryContextFalso(_veredictos.Lista), _tipos, _centros,
+                new UsuarioFijo(_gestor, rol), new ActorFijo(actor ?? SinImpersonacion), new VeredictosQueryContextFalso(_veredictos.Lista), _tipos, _centros,
                 new DirectorioUsuariosServiceFalso(nombresVisibles), new RelojFijo(Ahora))
             .Handle(new(), CancellationToken.None);
 
@@ -49,11 +50,12 @@ public partial class EvidenciasInboundTests
     }
 
     [Fact]
-    public async Task Las_decisiones_sin_aplicar_son_solo_las_de_la_cartera_y_nunca_bajo_impersonacion()
+    public async Task Las_decisiones_sin_aplicar_son_solo_las_de_la_cartera_de_quien_valida_y_nunca_bajo_impersonacion()
     {
         VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera);
 
         (await SinAplicarAsync(clienteVisible: Guid.NewGuid())).Should().BeEquivalentTo(new VeredictosSinAplicarInboundDto([], 0));
+        (await SinAplicarAsync(rol: "Consulta")).Should().BeEquivalentTo(new VeredictosSinAplicarInboundDto([], 0));
         (await SinAplicarAsync(actor: ConImpersonacion)).Should().BeEquivalentTo(new VeredictosSinAplicarInboundDto([], 0));
     }
 
@@ -76,6 +78,18 @@ public partial class EvidenciasInboundTests
 
         leidas.Veredictos.Should().HaveCount(ObtenerVeredictosSinAplicarInboundQuery.Maximo).And.NotContain(v => v.Centro == otroCentro.Nombre);
         leidas.Total.Should().Be(ObtenerVeredictosSinAplicarInboundQuery.Maximo + 1);
+    }
+
+    [Fact]
+    public async Task Una_decision_sin_aplicar_de_un_Centro_eliminado_sale_sin_su_nombre()
+    {
+        VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera);
+        _centros.ListaCentros.Clear();
+
+        var leidas = await SinAplicarAsync();
+
+        leidas.Total.Should().Be(1);
+        leidas.Veredictos.Should().ContainSingle().Which.Centro.Should().BeNull();
     }
 
     [Fact]

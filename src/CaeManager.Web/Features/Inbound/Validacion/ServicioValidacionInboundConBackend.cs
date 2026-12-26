@@ -358,7 +358,8 @@ public sealed class ServicioValidacionInboundConBackend(
                 {
                     EstadoVeredictoInbound.Materializado => RespuestaValidacion<CierreVeredictoInbound?>.Correcta(CierreVeredictoInbound.Aplicado),
                     EstadoVeredictoInbound.Descartado => RespuestaValidacion<CierreVeredictoInbound?>.Correcta(CierreVeredictoInbound.Cerrado),
-                    _ => RespuestaValidacion<CierreVeredictoInbound?>.Rechazada(textos["SinAplicarErrorCierre"])
+                    EstadoVeredictoInbound.EnVentana => RespuestaValidacion<CierreVeredictoInbound?>.Rechazada(textos["SinAplicarErrorCierre"]),
+                    _ => RespuestaValidacion<CierreVeredictoInbound?>.Rechazada(textos["SinAplicarSinComprobar"])
                 };
             }
             catch (Exception error)

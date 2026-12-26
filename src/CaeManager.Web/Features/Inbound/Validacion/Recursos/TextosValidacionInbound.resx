@@ -894,6 +894,9 @@
   <data name="SinAplicarSinComprobar" xml:space="preserve">
     <value>No hemos podido comprobar si la decisión se cerró. Actualiza la lista antes de repetirlo.</value>
   </data>
+  <data name="SinAplicarCentroEliminado" xml:space="preserve">
+    <value>Centro eliminado</value>
+  </data>
   <data name="SinAplicarErrorCarga" xml:space="preserve">
     <value>No se han podido leer las decisiones sin aplicar.</value>
   </data>

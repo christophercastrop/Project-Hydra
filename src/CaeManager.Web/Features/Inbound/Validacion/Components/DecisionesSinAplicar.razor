@@ -31,11 +31,11 @@ else if (_leidas is { Veredictos.Count: > 0 } leidas)
             {
                 <li @key="decision.Id" class="dsa-fila" data-decision="@decision.Id">
                     <div class="dsa-textos">
-                        <strong>@decision.TipoDocumento</strong> · @decision.Centro
+                        <strong>@decision.TipoDocumento</strong> · @TextoCentro(decision)
                         <div class="dsa-detalle">@TextoDecidida(decision)</div>
                     </div>
                     <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_cerrando" OnClick="() => _elegida = decision"
-                           aria-label="@TextosValidacion["SinAplicarCerrarAria", decision.TipoDocumento, decision.Centro]">@TextosValidacion["SinAplicarCerrar"]</Boton>
+                           aria-label="@TextosValidacion["SinAplicarCerrarAria", decision.TipoDocumento, TextoCentro(decision)]">@TextosValidacion["SinAplicarCerrar"]</Boton>
                 </li>
             }
         </ul>
@@ -113,8 +113,13 @@ else if (_leidas is { Veredictos.Count: > 0 } leidas)
             CierreVeredictoInbound.CerradoSinArchivo => "SinAplicarHechoSinArchivo",
             _ => "SinAplicarErrorCierre"
         }]);
+        // La lectura que la quitaría se puede cancelar al filtrar la cola.
+        if (respuesta.Valor is not null && _leidas is { } leidas && leidas.Veredictos.Any(v => v.Id == decision.Id))
+            _leidas = new([.. leidas.Veredictos.Where(v => v.Id != decision.Id)], leidas.Total - 1);
         if (!_retirado.IsCancellationRequested) await OnCerrada.InvokeAsync();
     }
+
+    private string TextoCentro(VeredictoSinAplicarInboundDto decision) => decision.Centro ?? TextosValidacion["SinAplicarCentroEliminado"];
 
     private string TextoDecidida(VeredictoSinAplicarInboundDto decision)
     {
