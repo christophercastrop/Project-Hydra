@@ -14,6 +14,7 @@
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosCentroInbound> Textos
 @inject IStringLocalizer<TextosContratosAcceso> TextosContrato
+@inject Microsoft.Extensions.Options.IOptions<CaeManager.Web.Features.Inbound.Validacion.OpcionesValidacionInbound> Validacion
 
 <LimiteDeErrores Pagina="this">
 <PageTitle>@(_centro?.Nombre ?? Textos["Centro"].Value) — @Marca.Nombre</PageTitle>
@@ -66,7 +67,7 @@
                 else
                 {
                     var noAptos = ContarPorEstado(_aptos, EstadoAptitudHoy.NoApto);
-                    <span class="inbound-kpi-valor">@(_aptos.Count - noAptos) <small class="cin-de">@Textos[_aptos.Count == 1 ? "DeTrabajador" : "DeTrabajadores", _aptos.Count]</small></span>
+                    <span class="inbound-kpi-valor">@ContarAptosHoy(_aptos) <small class="cin-de">@Textos[_aptos.Count == 1 ? "DeTrabajador" : "DeTrabajadores", _aptos.Count]</small></span>
                     @if (ProyeccionCompleta)
                     {
                         var enTolerancia = ContarPorEstado(_aptos, EstadoAptitudHoy.EnTolerancia);
@@ -223,7 +224,14 @@
                                     <tr @key="fila.TrabajadorId" data-trabajador="@fila.TrabajadorId" class="@(localizado ? "cin-localizado" : null)" aria-current="@(localizado ? "true" : null)">
                                         <td><span class="nombre-fila-entidad">@fila.Nombre</span><div class="inbound-secundario">@fila.DniParcial</div></td>
                                         <td>
-                                            @fila.EmpresaContratista
+                                            @if (_contratos.Any(c => c.Contrato.Id == fila.ContratoAccesoId))
+                                            {
+                                                <a href="@($"/inbound/contratos/{fila.ContratoAccesoId}")">@fila.EmpresaContratista</a>
+                                            }
+                                            else
+                                            {
+                                                @fila.EmpresaContratista
+                                            }
                                             @if (conRequisito)
                                             {
                                                 <div class="inbound-secundario">@fila.TipoDeContrato</div>
@@ -244,6 +252,10 @@
                                                 {
                                                     @(string.IsNullOrWhiteSpace(fila.RequisitoQueBloquea) ? Textos["SinRequisitosQueImpidanLaEntrada"].Value : fila.RequisitoQueBloquea)
                                                     <div class="inbound-secundario">@fila.Detalle</div>
+                                                }
+                                                @if (fila.Estado == EstadoAptitudHoy.NoApto && Validacion.Value.Habilitado)
+                                                {
+                                                    <div><a href="@($"/inbound/validacion?centro={CentroId}&trabajador={fila.TrabajadorId}")" aria-label="@Textos["VerDocumentosPorValidarDe", fila.Nombre]">@Textos["VerDocumentosPorValidar"]</a></div>
                                                 }
                                             </td>
                                         }
@@ -288,7 +300,10 @@
                                         <a class="enlace-nombre-fila nombre-fila-entidad" href="@($"/inbound/contratos/{contrato.Id}")">@EmpresasDelContrato(fila)</a>
                                         @if (!string.IsNullOrWhiteSpace(fila.EmpresaCif) && EmpresasDelContrato(fila) == fila.EmpresaNombre)
                                         {
-                                            <div class="inbound-secundario">@fila.EmpresaCif</div>
+                                            <div class="inbound-secundario">
+                                                <BotonCopiar EnLinea="true" Valor="@fila.EmpresaCif" Texto="@fila.EmpresaCif"
+                                                             NombreAccesible="@Textos["CopiarCif", EmpresasDelContrato(fila)]" />
+                                            </div>
                                         }
                                     </td>
                                     <td>@(contrato.Tipo is { } tipo ? TextosContrato[ContratoAccesoUi.ClaveTipo(tipo)].Value : "—")</td>

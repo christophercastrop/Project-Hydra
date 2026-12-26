@@ -79,8 +79,14 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
                 item.TrabajadorId is null ? documentacion.EmpresaId : null) ?? Task.CompletedTask
             : Task.CompletedTask;
 
-    private Task DocumentoGuardadoAsync() =>
-        CompruebaDocumentacion ? CargarDocumentacionAsync() : Task.CompletedTask;
+    private async Task DocumentoGuardadoAsync()
+    {
+        if (CompruebaDocumentacion)
+            await CargarDocumentacionAsync();
+        // Lo que se acaba de renovar puede entrar ya en el paquete.
+        if (EsPorCorreo)
+            await CargarSolicitudCorreoAsync(_cargaDetalle);
+    }
 
     /// <summary>
     /// Visita que esta instancia tiene cargada: Blazor reutiliza la instancia al pasar de una
@@ -232,8 +238,8 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
             {
                 Contador = CompruebaDocumentacion && _documentacion is { } documentacion
                     ? new ContadorPestana(
-                        documentacion.Trabajadores.Count,
-                        Textos["Visita360ContadorTrabajadores", documentacion.Trabajadores.Count],
+                        Visitas.TotalTrabajadores(documentacion),
+                        Textos["Visita360ContadorTrabajadores", Visitas.TotalTrabajadores(documentacion)],
                         EnAlerta: documentacion.Trabajadores.Any(t => NoPuedeAcreditarse(t.Documentacion)))
                     : null
             };
@@ -348,6 +354,10 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
         }
     }
 
+    /// <summary>Consta que el paquete lo lleva todo. Con la solicitud sin cargar, fallida o releyéndose no consta.</summary>
+    private bool PaqueteViajaEntero =>
+        !_cargandoSolicitudCorreo && _solicitudCorreo is not null && Visitas.AvisoFueraDelPaquete(_solicitudCorreo, Textos) is null;
+
     private async Task CargarSolicitudCorreoAsync(int carga)
     {
         _cargandoSolicitudCorreo = true;
@@ -356,15 +366,14 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
             var resultado = await Mediator.Send(new ObtenerSolicitudAccesoCorreoQuery(VisitaId));
             if (carga != _cargaDetalle) return;
 
-            if (resultado.EsFallido)
-                _errorSolicitudCorreo = resultado.Error.Mensaje;
-            else
-                _solicitudCorreo = resultado.Valor;
+            // Al releerla tras guardar un documento, un fallo no deja a la vista la anterior.
+            _errorSolicitudCorreo = resultado.EsFallido ? resultado.Error.Mensaje : null;
+            _solicitudCorreo = resultado.EsFallido ? null : resultado.Valor;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             if (carga == _cargaDetalle)
-                _errorSolicitudCorreo = null;
+                (_solicitudCorreo, _errorSolicitudCorreo) = (null, null);
         }
         finally
         {
@@ -434,16 +443,11 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
     // ---------------------------------------------------------------- Anillo
 
     /// <summary>
-    /// Un Trabajador está «listo» cuando toda la documentación que el Centro le exige está al
-    /// día. «Al día» es la regla de los porcentajes (<see cref="CumplimientoDocumental.EsConforme(EstadoDocumento)"/>:
-    /// Próximo y Urgente cuentan, Sin confirmar no) más «En tolerancia» (decisión del 2026-10-03), un
-    /// estado que <see cref="ObtenerDocumentacionVisitaQuery"/> no devuelve hoy: no lee la tolerancia del
-    /// Centro, y un documento vencido dentro de ella llega como «Vencido». Cuenta solo la
-    /// documentación del propio Trabajador, como el anillo del mockup.
+    /// El anillo y el resumen cuentan la documentación del propio Trabajador hasta el último día
+    /// de la Visita, con la misma regla que el listado y su panel.
     /// </summary>
     public static bool EstaListo(SeccionDocumentacionDto documentacion) =>
-        documentacion.Documentos.All(d =>
-            CumplimientoDocumental.EsConforme(d.Estado) || d.Estado is EstadoDocumento.EnTolerancia);
+        DocumentacionExigidaEnVisita.EstaListo(documentacion);
 
     private void QuitarFiltrosEstados() => _estadosMarcados = new HashSet<string>();
 
@@ -460,10 +464,9 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
     {
         get
         {
-            if (!CompruebaDocumentacion || _documentacion is not { Trabajadores.Count: > 0 } documentacion)
+            if (!CompruebaDocumentacion || _documentacion is not { } documentacion || Visitas.TotalTrabajadores(documentacion) is not (> 0 and var total))
                 return null;
 
-            var total = documentacion.Trabajadores.Count;
             var listos = documentacion.Trabajadores.Count(t => EstaListo(t.Documentacion));
             return (listos, total, (int)Math.Round(listos * 100d / total, MidpointRounding.AwayFromZero));
         }
@@ -504,10 +507,10 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
         var empresa = _detalle?.EmpresaRazonSocial ?? string.Empty;
         var grupos = documentacion.Trabajadores
             .Select(t => new GrupoComprobacion(
-                t.TrabajadorId.ToString(), t.NombreCompleto, t.EmpleadorNombre, t.Documentacion.PeorEstado,
+                t.TrabajadorId.ToString(), t.NombreCompleto, t.EmpleadorNombre, Visitas.EstadoParaLaVisita(t.Documentacion),
                 t.Documentacion.Documentos, t.Documentacion.Documentos.Where(Visible).ToList()))
             .Append(new GrupoComprobacion(
-                "empresa", Textos["SeccionDocumentacionEmpresa"], empresa, documentacion.Empresa.PeorEstado,
+                "empresa", Textos["SeccionDocumentacionEmpresa"], empresa, Visitas.EstadoParaLaVisita(documentacion.Empresa),
                 documentacion.Empresa.Documentos, documentacion.Empresa.Documentos.Where(Visible).ToList()))
             .OrderBy(g => SeveridadEstadoDocumento.Rango(g.PeorEstado));
 
@@ -515,17 +518,18 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
     }
 
     /// <summary>
-    /// Tiene algo pendiente el Trabajador que no está «listo» (<see cref="EstaListo"/>), para que
+    /// Tiene algo pendiente el Trabajador que no está «listo» (<see cref="EstaListo"/>) y el eliminado, que no se puede
+    /// comprobar, como en el listado y su panel, para que
     /// el resumen y el anillo de la cabecera cuenten lo mismo. No dice «no puede entrar»: la pantalla sabe el estado de los documentos, no lo
     /// que decide el control de acceso del Centro.
     /// </summary>
     private string? ResumenComprobacion(DocumentacionVisitaDto documentacion)
     {
-        var total = documentacion.Trabajadores.Count;
+        var total = Visitas.TotalTrabajadores(documentacion);
         if (total == 0)
             return null;
 
-        var pendientes = documentacion.Trabajadores.Count(t => !EstaListo(t.Documentacion));
+        var pendientes = total - documentacion.Trabajadores.Count(t => EstaListo(t.Documentacion));
 
         if (pendientes == 0)
             return total == 1
@@ -537,7 +541,7 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
             : Textos["ResumenPendientesVarios", pendientes, total].Value;
     }
 
-    private string DetalleDocumento(DocumentoVisitaItemDto documento) => documento switch
+    private string DetalleDocumento(DocumentoVisitaItemDto documento) => Visitas.TextoNoLlegaAlFinal(documento, Textos) ?? documento switch
     {
         // Un «Faltante» con Documento es el que no cubre el requisito (p. ej. una renuncia): existe, pero no lo acredita.
         { Estado: EstadoDocumento.Faltante, DocumentoId: not null } => Textos["Visita360FilaNoAcredita"].Value,
@@ -631,6 +635,16 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
                 return;
             }
 
+            // Lo que se queda fuera y a quién nombra el correo pueden haber cambiado desde que se abrió la ficha: se releen con el ZIP.
+            var solicitud = await Mediator.Send(new ObtenerSolicitudAccesoCorreoQuery(detalle.Id));
+            if (carga != _cargaDetalle) return;
+            if (solicitud.EsFallido)
+            {
+                AvisarDelEnvio(solicitud.Error.Mensaje);
+                return;
+            }
+
+            _solicitudCorreo = solicitud.Valor;
             _adjuntoPaquete = new AdjuntoParaEnviarDto(paquete.NombreArchivo, "application/zip", paquete.Contenido);
             _visitaDelPaquete = (detalle.Id, detalle.Version);
             _composerPaqueteVisible = true;
@@ -680,7 +694,10 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
             var resultado = await Mediator.Send(new MarcarNotificadoClienteCommand(detalle.Id, notificado, detalle.Version));
             if (resultado.EsFallido)
             {
-                ToastService.MostrarError(resultado.Error);
+                if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+                    ToastService.Mostrar(Textos["ConflictoMarcaVisita"], TonoToast.Error);
+                else
+                    ToastService.MostrarError(resultado.Error);
                 await CargarAsync();
                 return;
             }

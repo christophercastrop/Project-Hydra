@@ -10,6 +10,7 @@ using CaeManager.Application.Usuarios.Commands.DesignarGestorCaePrincipal;
 using CaeManager.Application.Usuarios.Commands.CambiarActivacionUsuario;
 using CaeManager.Application.Usuarios.Commands.CorregirCorreoCuentaPendiente;
 using CaeManager.Application.Usuarios.Commands.CrearUsuario;
+using CaeManager.Application.Usuarios.Commands.DesbloquearCuentaUsuario;
 using CaeManager.Application.Usuarios.Commands.EditarUsuario;
 using CaeManager.Application.Usuarios.Commands.EliminarUsuarioPendiente;
 using CaeManager.Application.Usuarios.Commands.GenerarActivacionUsuario;
@@ -58,10 +59,14 @@ namespace CaeManager.Web.Features.Usuarios.Pages;
 /// Última interacción autenticada de la cuenta (<c>ApplicationUser.UltimaActividadUtc</c>), que la cabecera de la ficha de
 /// edición enseña como «Último acceso». <c>null</c>: nunca ha entrado.
 /// </param>
+/// <param name="BloqueadaTemporalmente">
+/// Bloqueada unos minutos por intentos fallidos (contraseña o código de verificación) al cargar la lista; la cuenta sigue <paramref name="Activo"/>. Solo de
+/// cuentas propias: la de un Operador Delegado se gobierna en su organización.
+/// </param>
 public record UsuarioListaDto(
     Guid Id, string Email, string NombreCompleto, string Rol, bool Activo, bool EsOperadorDelegado,
     bool PendienteActivacion, AlcanceUsuarioDto Alcance, bool DosFactoresActivo = false, string? Avatar = null,
-    DateTime? UltimaActividadUtc = null);
+    DateTime? UltimaActividadUtc = null, bool BloqueadaTemporalmente = false);
 
 /// <summary>
 /// Qué alcanza una cuenta, ya resuelto a texto. Es presentación y por eso vive
@@ -505,7 +510,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
 
                 foreach (var usuario in visibles)
                 {
-                    // El bloqueo de unos minutos por contraseñas fallidas no desactiva la cuenta.
+                    // El bloqueo de unos minutos por intentos fallidos (contraseña o código de verificación) no desactiva la cuenta.
                     var activo = !usuario.EstaDesactivada(DateTimeOffset.UtcNow);
                     string rol;
                     var esOperadorDelegado = rolesDelegados.TryGetValue(usuario.Id, out var rolDelegado);
@@ -520,7 +525,8 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
                         CalcularAlcance(usuario, rol, carteras, empresasGestionadas, gestoresPorCoordinador),
                         usuario.TwoFactorEnabled,
                         usuario.Avatar,
-                        usuario.UltimaActividadUtc));
+                        usuario.UltimaActividadUtc,
+                        BloqueadaTemporalmente: !esOperadorDelegado && usuario.EstaBloqueadaTemporalmente(DateTimeOffset.UtcNow)));
                 }
             }, token);
 
@@ -747,6 +753,16 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
         _rol = valor;
         _errorRol = null;
 
+        // En el alta, cartera y coordinador se eligen para el rol que se ve: al cambiarlo se empieza de cero.
+        // Al editar no, porque el coordinador es el que ya tiene la cuenta.
+        if (_editandoId is null)
+        {
+            _empresasAsignables = [];
+            _empresasCartera.Clear();
+            _coordinadoresDisponibles = [];
+            _coordinadorUsuarioId = string.Empty;
+        }
+
         if (_rol == Roles.GestorCae)
         {
             await CargarCoordinadoresAsync();
@@ -774,6 +790,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
         {
             // Sin la lista el alta sigue siendo válida sin cartera, que se puede
             // asignar después: no se bloquea el formulario entero por esto.
+            if (version != _versionApertura) return;
             _empresasAsignables = [];
             ToastService.Mostrar(TextosUsuarios["CarteraAltaErrorCarga"], TonoToast.Error);
         }
@@ -795,11 +812,13 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
 
     private async Task CargarCoordinadoresAsync()
     {
+        var version = _versionApertura;
         var token = _ciclo.Token;
 
         try
         {
             var coordinadores = await ObtenerVisiblesEnRolAsync(Roles.CoordinadorCae, token);
+            if (version != _versionApertura) return;
             _coordinadoresDisponibles = coordinadores
                 .Select(u => new CoordinadorDto(u.Id, u.NombreCompleto, u.Email ?? string.Empty))
                 .ToList();
@@ -813,6 +832,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
             // El desplegable se queda sin opciones, pero "Sin asignar por
             // ahora" sigue siendo una respuesta válida y el alta puede
             // completarse: no se bloquea el formulario entero por esto.
+            if (version != _versionApertura) return;
             _coordinadoresDisponibles = [];
             ToastService.Mostrar(
                 "No pudimos cargar los Coordinadores CAE. Puedes guardar sin asignar ninguno y hacerlo después.",
@@ -1200,11 +1220,14 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
             _email,
             _nombreCompleto,
             _rol,
-            Guid.TryParse(_coordinadorUsuarioId, out var coordId) ? coordId : null,
+            // Coordinador y cartera: solo lo elegido que sigue en la lista que se ve.
+            Guid.TryParse(_coordinadorUsuarioId, out var coordId) && _coordinadoresDisponibles.Any(c => c.Id == coordId) ? coordId : null,
             _clienteEncontrado?.Id,
             _permisoConsultarAccesoDocumentosSensibles,
             // Marcadas y luego cambiado el rol: no se envían, la cartera es solo de Gestor CAE.
-            _rol == Roles.GestorCae ? _empresasCartera.ToList() : null));
+            _rol == Roles.GestorCae
+                ? _empresasAsignables.Select(e => e.TenantId).Where(_empresasCartera.Contains).ToList()
+                : null));
         if (resultado.EsFallido)
         {
             _mensajeErrorFormulario = resultado.Error.Mensaje;
@@ -2311,7 +2334,8 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
     private int _versionCopia;
 
     private (TonoBadge Tono, string Texto) EstadoDeLaFicha(UsuarioListaDto fila) =>
-        fila.PendienteActivacion ? (TonoBadge.Advertencia, TextosUsuarios["EstadoPendiente"].Value)
+        fila.BloqueadaTemporalmente ? (TonoBadge.Advertencia, TextosUsuarios["EstadoBloqueadaTemporalmente"].Value)
+        : fila.PendienteActivacion ? (TonoBadge.Advertencia, TextosUsuarios["EstadoPendiente"].Value)
         : fila.Activo ? (TonoBadge.Exito, TextosUsuarios["EstadoActivo"].Value)
         : (TonoBadge.Peligro, TextosUsuarios["EstadoDesactivado"].Value);
 
@@ -2470,6 +2494,54 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
     private bool PuedeOfrecerEnlaceDeActivacion(UsuarioListaDto usuario) =>
         _usuarioActualEsAdministrador
         || (usuario.Rol != Roles.Administrador && AutoridadSobreCuentas.RolesExistentes.Contains(usuario.Rol));
+
+    /// <summary>
+    /// Solo presentación, espejo de <see cref="DesbloquearCuentaUsuarioCommand"/>: nadie desbloquea su propia cuenta,
+    /// y la de un Administrador solo la desbloquea otro Administrador.
+    /// </summary>
+    private bool PuedeOfrecerDesbloquear(UsuarioListaDto usuario) =>
+        usuario.BloqueadaTemporalmente && usuario.Id != _usuarioActualId
+        && (_usuarioActualEsAdministrador || usuario.Rol != Roles.Administrador);
+
+    private bool _desbloqueando;
+
+    private async Task DesbloquearAsync(UsuarioListaDto usuario)
+    {
+        if (_desbloqueando) return;
+
+        _desbloqueando = true;
+        try
+        {
+            var resultado = await Mediator.Send(new DesbloquearCuentaUsuarioCommand(usuario.Id), _ciclo.Token);
+            if (resultado.EsFallido)
+            {
+                ToastService.MostrarError(resultado.Error);
+
+                // El bloqueo venció o la cuenta cambió: la fila que se ve ya no es cierta.
+                if (resultado.Error.Codigo == AutoridadSobreCuentas.SinBloqueoTemporal.Codigo
+                    || resultado.Error.Codigo == AutoridadSobreCuentas.CuentaCambioMientrasDesbloqueabas.Codigo
+                    || resultado.Error.Codigo == AutoridadSobreCuentas.CuentaInexistente.Codigo)
+                    await CargarAsync();
+                return;
+            }
+
+            ToastService.Mostrar(TextosUsuarios["DesbloquearHecho", usuario.NombreCompleto], TonoToast.Exito);
+            await CargarAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            // La pantalla ya no está.
+        }
+        catch (Exception excepcion)
+        {
+            Logger.LogError("Fallo al desbloquear al usuario {UsuarioId}. {Diagnostico}", usuario.Id, DiagnosticoExcepcion.Describir(excepcion));
+            ToastService.Mostrar(TextosUsuarios["DesbloquearError"].Value, TonoToast.Error);
+        }
+        finally
+        {
+            _desbloqueando = false;
+        }
+    }
 
     private void PedirRestablecerSegundoFactor(UsuarioListaDto usuario)
     {

@@ -12,8 +12,8 @@
 <DrawerFormulario Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@Textos["AltaTitulo"]" Subtitulo="@Textos["AltaSubtitulo"]"
                   TextoGuardar="@Textos["BotonAnadir"]" TextoCancelar="@Textos["BotonCancelar"]" HayCambios="() => _referencia.Length > 0"
                   Guardando="_guardando" MensajeError="@_mensajeError" OnGuardar="GuardarAsync">
-    <div class="campo">
-        <label>@Textos["AltaNivel"]</label>
+    <div class="campo" role="group" aria-labelledby="alta-nivel-etiqueta">
+        <label id="alta-nivel-etiqueta">@Textos["AltaNivel"]</label>
         <div class="lista-seleccion-multiple">
             @foreach (var nivel in Referencias.Keys)
             {
@@ -33,7 +33,7 @@
     </CampoSelect>
     @if (Opciones.Count == 0)
     {
-        <p class="inbound-secundario">@Textos["AltaSinReferencias"]</p>
+        <p class="inbound-secundario">@(Textos[Referencias[_nivel].Count == 0 ? "AltaNivelSinOpciones" : "AltaSinReferencias"])</p>
     }
 </DrawerFormulario>
 

@@ -116,6 +116,10 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // expresa el bloqueo. Solo por Id, devuelve el Id; RLS (ENABLE y FORCE) sigue aplicando, y la relectura del lote pasa
         // por EF con su filtro de Tenant.
         [("src/CaeManager.Infrastructure/Persistence/Repositories/LoteGeneracionDocumentoRepository.cs", "var bloqueados = await dbContext.Database.SqlQuery<Guid>($\"\"\"")] = 1,
+        // Resolver una detección de trabajador la bloquea con FOR UPDATE, y a su Documento con FOR SHARE, antes de decidir por su
+        // estado: EF no expresa el bloqueo. Solo por Id, devuelve el Id; RLS (ENABLE y FORCE) sigue aplicando a las dos tablas, y
+        // la relectura de la detección pasa por EF con su filtro de Tenant.
+        [("src/CaeManager.Infrastructure/Persistence/Repositories/DeteccionTrabajadorRepository.cs", "var bloqueadas = await dbContext.Database.SqlQuery<Guid>($\"\"\"")] = 1,
         // B-22: la materialización del veredicto previo bloquea su fila con FOR UPDATE antes de decidir por su estado. Solo
         // por Id, devuelve el Id; RLS (ENABLE y FORCE) sigue aplicando, y la relectura de la entidad pasa por EF con su filtro.
         [("src/CaeManager.Infrastructure/Inbound/Persistence/VeredictoInboundRepository.cs", "var bloqueadas = await dbContext.Database.SqlQuery<Guid>($\"\"\"")] = 1,
@@ -178,6 +182,12 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // una seguida de la comparación del TenantId con el Tenant del ámbito (falla cerrado sin él). La
         // Visita eliminada sigue fuera: su filtro global no se quita.
         [("src/CaeManager.Application/Dashboard/Queries/ObtenerExtranjerosDelMesQuery.cs", ".IgnoreQueryFilters()")] = 3,
+
+        // Incidencias de Centros eliminados: siguen en el listado y su exportación para quien alcanza el Tenant entero, marcadas.
+        // Una línea por tabla, cada una con el TenantId repuesto y el borrado lógico donde toca; RLS sigue aplicando.
+        [("src/CaeManager.Application/Incidencias/AlcanceDeIncidencias.cs", "? (incidencias.Incidencias.IgnoreQueryFilters().Where(i => i.TenantId == tenantId && !i.EstaEliminado),")] = 1,
+        [("src/CaeManager.Application/Incidencias/AlcanceDeIncidencias.cs", "centros.Centros.IgnoreQueryFilters().Where(c => c.TenantId == tenantId))")] = 1,
+        [("src/CaeManager.Application/Incidencias/AlcanceDeIncidencias.cs", "? trabajadores.Trabajadores.IgnoreQueryFilters().Where(t => t.TenantId == tenantId && !t.EstaEliminado)")] = 1,
 
         // Bandeja de Comunicaciones (D-6 b, R-3a): la exclusión de hilos de una conexión eliminada, con la que el
         // detalle falla cerrado (ConexionIntegracionVisibleAsync). Sentencia aparte de solo Ids, seguida de la comparación

@@ -8,7 +8,7 @@ namespace CaeManager.Application.Vehiculos;
 /// La respuesta de un alta o una edición cuya matrícula ya consta en el Tenant propietario. La papelera solo se nombra a
 /// quien alcanza ese Vehículo eliminado (<see cref="IAlcanceDatosService.VehiculoEliminadoVisibleAsync"/>, el criterio de
 /// su restauración); a los demás se les da el mismo mensaje que con un Vehículo activo. Nunca lleva el nombre ni la Empresa
-/// o Subcontrata a la que pertenece el Vehículo.
+/// o Subcontrata a la que pertenece el Vehículo: eso lo da, a quien puede restaurarlo, <c>ObtenerVehiculoRestaurableQuery</c>.
 /// <para>Quien llama comprueba antes su propio alcance: aquí no se autoriza nada.</para>
 /// </summary>
 internal static class MatriculaDuplicada
@@ -37,9 +37,9 @@ internal static class MatriculaDuplicada
     private static async Task<Error?> EnPapeleraAsync(
         IVehiculoRepository vehiculos, IAlcanceDatosService alcance, string numeroPlaca, CancellationToken cancellationToken)
     {
-        if (await vehiculos.ObtenerPertenenciaEnPapeleraAsync(numeroPlaca, cancellationToken) is not { } pertenencia)
+        if (await vehiculos.ObtenerEnPapeleraAsync(numeroPlaca, cancellationToken) is not { } eliminado)
             return null;
-        return await alcance.VehiculoEliminadoVisibleAsync(pertenencia.EmpresaId, pertenencia.SubcontrataId, cancellationToken)
+        return await alcance.VehiculoEliminadoVisibleAsync(eliminado.EmpresaId, eliminado.SubcontrataId, cancellationToken)
             ? EnPapelera
             : Duplicada;
     }

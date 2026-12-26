@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
+using CaeManager.Application.Inbound.AccesoFisico.Comprobar;
 using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.CredencialesAcceso;
@@ -9,6 +10,7 @@ using CaeManager.Application.Tests.Inbound.Requisitos;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using FluentAssertions;
 using Xunit;
@@ -70,6 +72,57 @@ public partial class ComprobarCredencialTests
 
         resultado.Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
         _registros.Filas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("vigente", false)]
+    [InlineData("suspendido", true)]
+    [InlineData("finalizado", true)]
+    [InlineData("no empezado", true)]
+    [InlineData("sin asignación confirmada", true)]
+    public async Task La_porteria_cuenta_todos_los_contratos_asignados_y_vigentes_del_Centro(string segundo, bool autorizado)
+    {
+        EnRegla();
+        var otro = ContratoAcceso.Crear(_cliente, _centro, _contrato.EmpresaContratistaId,
+            segundo == "no empezado" ? new DateOnly(2026, 12, 1) : new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        if (segundo == "suspendido")
+            otro.Suspender();
+        else if (segundo == "finalizado")
+            otro.Finalizar(new DateOnly(2026, 6, 30));
+        _contratos.ListaContratos.Add(otro);
+        _contratos.SembrarAsignacion(otro, _tenantContratista, _trabajador, segundo == "sin asignación confirmada"
+            ? EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar : EstadoAsignacionTrabajadorContrato.Confirmada);
+
+        var dto = await ComprobarOk(Token());
+        var entrada = await Entrar(Token());
+
+        dto.Resultado.Should().Be(autorizado ? ResultadoComprobacionCredencial.Autorizado : ResultadoComprobacionCredencial.NoAutorizado);
+        entrada.EsExitoso.Should().Be(autorizado);
+        _registros.Filas.Should().HaveCount(autorizado ? 1 : 0);
+        if (autorizado)
+            return;
+        entrada.Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
+        dto.RequisitosPendientes.Should().Contain(r => r.Requisito == _formacion.Nombre && r.Estado == EstadoRequisitoPendiente.SinDocumentoValidado);
+
+        // Con la documentación también en el segundo contrato, vuelve a entrar.
+        Dar(_formacion, new DateOnly(2026, 6, 1), contrato: otro);
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, contrato: otro);
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Si_la_credencial_requiere_reemision_se_dice_aunque_el_estado_salga_de_otro_contrato_asignado()
+    {
+        EnRegla();
+        var otro = ContratoAcceso.Crear(_cliente, _centro, _contrato.EmpresaContratistaId, new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        _contratos.SembrarAsignacion(otro, _tenantContratista, _trabajador);
+        _contratos.DocumentosActuales[(_tenantContratista, _trabajador)] = "87654321X";
+
+        (await Entrar(Token())).Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
+        (await Proyecciones()).Completa.RequiereReemision.Should().BeTrue();
     }
 
     [Fact]

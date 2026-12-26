@@ -42,6 +42,11 @@ function elemento(nombre, documento, padre = null) {
         },
         addEventListener(tipo, f) { el.oyentes[tipo] = f; },
         removeEventListener(tipo) { delete el.oyentes[tipo]; },
+        // Solo entiende el selector del foco inicial pedido.
+        querySelector(selector) {
+            assert.equal(selector, '[data-foco-inicial]:not([disabled])');
+            return el.querySelectorAll().find((h) => 'data-foco-inicial' in h.atributos && !h.disabled) ?? null;
+        },
         querySelectorAll() {
             const todos = [];
             const recorrer = (n) => { for (const h of n.hijos) { if (h.enfocable) todos.push(h); recorrer(h); } };
@@ -99,6 +104,17 @@ test('con el foco fuera, al abrir el diálogo el foco entra en el primer enfocab
     abridor.focus();
     atraparFoco(dialogo);
     assert.equal(documento.activeElement, primero);
+});
+
+test('el enfocable que pide el foco inicial lo recibe; deshabilitado, no', () => {
+    for (const deshabilitado of [false, true]) {
+        const { documento, abridor, dialogo, primero, fecha } = escena();
+        fecha.atributos['data-foco-inicial'] = '';
+        fecha.disabled = deshabilitado;
+        abridor.focus();
+        atraparFoco(dialogo);
+        assert.equal(documento.activeElement, deshabilitado ? primero : fecha);
+    }
 });
 
 test('con el foco ya en un campo del diálogo, la trampa no se lo quita (#2194)', () => {

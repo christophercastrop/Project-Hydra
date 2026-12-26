@@ -1,7 +1,6 @@
 using CaeManager.Web.Features.Inbound.AccesoFisico;
 using CaeManager.Web.Reportes;
 using FluentAssertions;
-using PdfSharp.Fonts;
 using UglyToad.PdfPig;
 using Xunit;
 
@@ -26,7 +25,7 @@ public class TablaPdfComunTests
 
     private static byte[] Generar(string generador, int filas)
     {
-        GlobalFontSettings.FontResolver ??= new EmbeddedFontResolver();
+        LectorInformeVigenciaExportado.RegistrarFuente();
         return generador == "informe"
             ? GeneradorPdfInforme.Generar("Titulo", "Subtitulo", Cabeceras, Anchos, Filas(filas))
             : GeneradorPdfResumenPermanencia.Generar("Titulo", "Subtitulo", Cabeceras, Anchos, Filas(filas));
@@ -78,9 +77,75 @@ public class TablaPdfComunTests
     }
 
     [Fact]
+    public void El_informe_conserva_los_textos_de_la_fila_en_sus_columnas_y_el_subtitulo_entre_margenes()
+    {
+        LectorInformeVigenciaExportado.RegistrarFuente();
+        const string empresa = "Empresa de servicios y mantenimiento industrial";
+        const string tipo = "Certificado de estar al corriente con la Seguridad Social";
+        var subtitulo = string.Join(" ", Enumerable.Repeat("Centro", 30));
+        var pdf = GeneradorPdfInforme.Generar("Titulo", subtitulo,
+            ["Estado", "Trabajador", "Empresa", "Tipo de documento", "Vencimiento"], [55, 130, 120, 130, 80],
+            [["Vigente", "Persona", empresa, tipo, "01/02/2027"], ["Fin", "Otra", "Empresa", "Otro", "03/04/2027"]]);
+
+        using var documento = PdfDocument.Open(pdf);
+        var pagina = documento.GetPage(1);
+        var palabras = pagina.GetWords().ToList();
+        var centros = palabras.Where(p => p.Text == "Centro").ToList();
+        centros.Should().HaveCount(30);
+        centros.Select(p => p.Letters[0].StartBaseLine.Y).Distinct().Count().Should().BeGreaterThan(1);
+        centros.Max(p => p.BoundingBox.Right).Should().BeLessThanOrEqualTo(pagina.Width - 40);
+
+        var inicio = Math.Round(palabras.Single(p => p.Text == "Vigente").Letters[0].StartBaseLine.Y);
+        var fin = Math.Round(palabras.Single(p => p.Text == "Fin").Letters[0].StartBaseLine.Y);
+        string Celda(double izquierda, double derecha)
+        {
+            var celda = palabras.Where(p => Math.Round(p.Letters[0].StartBaseLine.Y) <= inicio && Math.Round(p.Letters[0].StartBaseLine.Y) > fin
+                    && Math.Round(p.Letters[0].StartBaseLine.X) >= izquierda && Math.Round(p.Letters[0].StartBaseLine.X) < derecha)
+                .OrderByDescending(p => Math.Round(p.Letters[0].StartBaseLine.Y)).ThenBy(p => p.BoundingBox.Left).ToList();
+            celda.Max(p => p.BoundingBox.Right).Should().BeLessThanOrEqualTo(derecha);
+            return string.Join(" ", celda.Select(p => p.Text));
+        }
+        Celda(225, 345).Should().Be(empresa);
+        Celda(345, 475).Should().Be(tipo);
+        Celda(475, 555).Should().Be("01/02/2027");
+        (inicio - fin).Should().BeGreaterThan(20);
+    }
+
+    [Fact]
+    public void El_informe_pasa_la_fila_completa_a_la_pagina_siguiente_y_repite_la_cabecera_de_varias_lineas()
+    {
+        LectorInformeVigenciaExportado.RegistrarFuente();
+        var filas = Filas(33).ToList();
+        filas.Add(["Ultima", new string('W', 75), "Final"]);
+        var paginas = Leer(GeneradorPdfInforme.Generar("Titulo", "Subtitulo",
+            ["Col1", "Col2", "Documento presentado"], Anchos, filas));
+
+        paginas.Should().HaveCount(2);
+        paginas[0].Should().Contain("94 | 310:presentado");
+        paginas[0].Last().Should().Be(Fila(750, 33));
+        paginas[1].Take(2).Should().Equal("40 | 40:Col1 160:Col2 310:Documento", "52 | 310:presentado");
+        paginas[1][2].Should().StartWith("68 | 40:Ultima ").And.EndWith("310:Final");
+        string.Concat(paginas[1]).Count(c => c == 'W').Should().Be(75);
+    }
+
+    [Fact]
+    public void Una_fila_mayor_que_la_pagina_continua_en_la_siguiente_bajo_la_cabecera_sin_perder_texto()
+    {
+        LectorInformeVigenciaExportado.RegistrarFuente();
+        var paginas = Leer(GeneradorPdfInforme.Generar("Titulo", "Subtitulo", Cabeceras, Anchos,
+            [["Larga", new string('W', 1500), "Final"], ["Otra", "b", "c"]]));
+
+        paginas.Should().HaveCountGreaterThan(1);
+        paginas.Skip(1).Should().OnlyContain(p => p[0] == Cabecera(40));
+        paginas.SelectMany(p => p).Select(l => int.Parse(l.Split(' ')[0])).Max().Should().BeLessThanOrEqualTo(802);
+        string.Concat(paginas.SelectMany(p => p)).Count(c => c == 'W').Should().Be(1500);
+        paginas[^1].Last().Should().EndWith("40:Otra 160:b 310:c");
+    }
+
+    [Fact]
     public void Las_notas_del_resumen_de_permanencia_van_6_pt_bajo_la_ultima_fila_cada_12_pt()
     {
-        GlobalFontSettings.FontResolver ??= new EmbeddedFontResolver();
+        LectorInformeVigenciaExportado.RegistrarFuente();
         var pdf = GeneradorPdfResumenPermanencia.Generar("Titulo", "Subtitulo", Cabeceras, Anchos, Filas(1), ["Nota1", "Nota2"]);
 
         Leer(pdf).Should().BeEquivalentTo(
@@ -91,7 +156,7 @@ public class TablaPdfComunTests
     [Fact]
     public void Las_notas_que_no_caben_pasan_a_una_pagina_nueva_que_repite_la_cabecera()
     {
-        GlobalFontSettings.FontResolver ??= new EmbeddedFontResolver();
+        LectorInformeVigenciaExportado.RegistrarFuente();
         var pdf = GeneradorPdfResumenPermanencia.Generar("Titulo", "Subtitulo", Cabeceras, Anchos, Filas(35), ["Nota1", "Nota2", "Nota3"]);
 
         var paginas = Leer(pdf);

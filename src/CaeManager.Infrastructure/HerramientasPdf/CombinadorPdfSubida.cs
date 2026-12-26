@@ -96,6 +96,9 @@ public sealed class CombinadorPdfSubida(
             BinaryPrimitives.ReadInt32LittleEndian(resultado[bytesPdf..]) != bytesPdf ||
             !resultado[..bytesPdf].StartsWith(CabeceraPdf))
             throw new InvalidDataException("El proceso no devolvió un PDF completo.");
+        // El hijo solo lo dice de una entrada única: en una unión, la respuesta no cuadra con lo pedido.
+        if (cantidad > 1 && firmas.Contains(FirmaEnArchivoSubido.ConFirmaQueSeConserva))
+            throw new InvalidDataException("Respuesta no válida.");
         return new PdfCombinado(resultado[..bytesPdf].ToArray(), firmas);
     }
 }

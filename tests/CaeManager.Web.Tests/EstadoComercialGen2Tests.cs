@@ -244,7 +244,7 @@ public partial class EstadoComercialGen2Tests : BunitContext
 
     private static IElement BotonDeFila(IRenderedComponent<EstadoComercial> cut, Guid tenantId) =>
         Fila(cut, tenantId).QuerySelectorAll("button").Single(b => !b.ClassList.Contains("estado-comercial-id")
-            && b.TextContent.Trim() is not ("Suspender" or "Reactivar"));
+            && b.TextContent.Trim() is not ("Suspender" or "Reactivar" or "Cambiar suscripción"));
 
     private static IElement BotonAccesoDeFila(IRenderedComponent<EstadoComercial> cut, Guid tenantId) =>
         Fila(cut, tenantId).QuerySelectorAll("button").Single(b => b.TextContent.Trim() is "Suspender" or "Reactivar");
@@ -284,6 +284,8 @@ public partial class EstadoComercialGen2Tests : BunitContext
 
     private const string TituloFormulario = "Vincular suscripción de Stripe";
     private const string TituloConfirmarVincular = "¿Vincular esta suscripción?";
+    private const string TituloCambio = "Cambiar suscripción de Stripe";
+    private const string TituloConfirmarCambio = "¿Cambiar la suscripción de Stripe?";
     private const string TituloConfirmarActualizar = "¿Actualizar el estado comercial desde Stripe?";
 
     private static async Task EscribirIdAsync(IRenderedComponent<EstadoComercial> cut, string valor)
@@ -316,11 +318,13 @@ public partial class EstadoComercialGen2Tests : BunitContext
         Celda(cut, TenantArbeko, 1).Should().Be("Activa");
         Celda(cut, TenantArbeko, 3).Should().Be("sub_arbeko");
         BotonDeFila(cut, TenantArbeko).TextContent.Trim().Should().Be("Actualizar desde Stripe");
+        Fila(cut, TenantArbeko).QuerySelectorAll("button").Should().ContainSingle(b => b.TextContent.Trim() == "Cambiar suscripción");
 
         Celda(cut, TenantBeitia, 1).Should().Be("Sin suscripción");
         Celda(cut, TenantBeitia, 3).Should().Be("—");
         Celda(cut, TenantBeitia, 4).Should().Be("—");
         BotonDeFila(cut, TenantBeitia).TextContent.Trim().Should().Be("Vincular suscripción");
+        Fila(cut, TenantBeitia).TextContent.Should().NotContain("Cambiar suscripción");
 
         Celda(cut, TenantElorrio, 1).Should().Be("Suspendida");
         Celda(cut, TenantElorrio, 4).Should().Be(
@@ -466,7 +470,7 @@ public partial class EstadoComercialGen2Tests : BunitContext
         await BotonDe(confirmacion, "Vincular suscripción").ClickAsync(new MouseEventArgs());
 
         Enviados<RegistrarSuscripcionTenantCommand>(mediador).Should().ContainSingle()
-            .Which.Should().Be(new RegistrarSuscripcionTenantCommand(TenantBeitia, "sub_beitia"));
+            .Which.Should().Be(new RegistrarSuscripcionTenantCommand(TenantBeitia, "sub_beitia", null));
         Dialogo(cut, TituloConfirmarVincular).Should().BeNull();
         Toasts().Should().ContainSingle(t => t.Tono == TonoToast.Exito && t.Mensaje == "Suscripción vinculada.");
         Enviados<ObtenerEstadoComercialTenantsQuery>(mediador).Should().HaveCount(2, "tras escribir se vuelve a leer lo persistido");
@@ -543,6 +547,92 @@ public partial class EstadoComercialGen2Tests : BunitContext
         escenario.Retenidas.Single().Tarea.SetResult(escenario.Retenidas.Single().RespuestaAlPedir);
         await Task.WhenAll(primero, segundo);
         Enviados<RegistrarSuscripcionTenantCommand>(mediador).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Cambiar_suscripcion_confirma_ambos_identificadores_y_aplica_una_sola_vez_el_estado_de_la_nueva()
+    {
+        var escenario = new Escenario { Retener = p => p is RegistrarSuscripcionTenantCommand };
+        escenario.Stripe["sub_nueva"] = new("cus_nuevo", EstadoComercialTenant.Activa);
+        var (cut, mediador, _) = Montar(escenario);
+
+        await BotonDe(Fila(cut, TenantElorrio), "Cambiar suscripción").ClickAsync(new MouseEventArgs());
+        Dialogo(cut, TituloCambio)!.TextContent.Should().Contain("sub_elorrio");
+        await EscribirIdAsync(cut, "  sub_nueva  ");
+        await BotonDe(Dialogo(cut, TituloCambio)!, "Revisar cambio").ClickAsync(new MouseEventArgs());
+
+        Dialogo(cut, TituloCambio).Should().BeNull();
+        var confirmacion = Dialogo(cut, TituloConfirmarCambio)!;
+        confirmacion.TextContent.Should().Contain(Celda(cut, TenantElorrio, 0))
+            .And.Contain("sustituirás la suscripción sub_elorrio por sub_nueva")
+            .And.Contain("«Solo lectura» o «Suspendida»").And.Contain("no podrá guardar cambios");
+        Enviados<RegistrarSuscripcionTenantCommand>(mediador).Should().BeEmpty();
+
+        var primero = BotonDe(confirmacion, "Cambiar suscripción").ClickAsync(new MouseEventArgs());
+        var segundo = BotonDe(Dialogo(cut, TituloConfirmarCambio)!, "Cambiar suscripción").ClickAsync(new MouseEventArgs());
+        var retenida = escenario.Retenidas.Single();
+        retenida.Tarea.SetResult(retenida.RespuestaAlPedir);
+        await Task.WhenAll(primero, segundo);
+
+        Enviados<RegistrarSuscripcionTenantCommand>(mediador).Should().ContainSingle()
+            .Which.Should().Be(new RegistrarSuscripcionTenantCommand(TenantElorrio, "sub_nueva", "sub_elorrio"));
+        Enviados<ActualizarEstadoComercialTenantCommand>(mediador).Should().BeEmpty();
+        Enviados<ObtenerEstadoComercialTenantsQuery>(mediador).Should().HaveCount(2);
+        Dialogo(cut, TituloConfirmarCambio).Should().BeNull();
+        Celda(cut, TenantElorrio, 3).Should().Be("sub_nueva");
+        Celda(cut, TenantElorrio, 1).Should().Be("Activa");
+        BotonDeFila(cut, TenantElorrio).TextContent.Trim().Should().Be("Actualizar desde Stripe");
+    }
+
+    [Fact]
+    public async Task Si_la_suscripcion_cambio_mientras_se_confirmaba_lo_dice_y_vuelve_a_cargar_la_lista()
+    {
+        var escenario = new Escenario
+        {
+            Rechazar = p => p is RegistrarSuscripcionTenantCommand ? Error.Crear("Comercial.SuscripcionCambiada", "Cambió.") : null
+        };
+        var (cut, mediador, _) = Montar(escenario);
+
+        await BotonDe(Fila(cut, TenantElorrio), "Cambiar suscripción").ClickAsync(new MouseEventArgs());
+        await EscribirIdAsync(cut, "sub_nueva");
+        await BotonDe(Dialogo(cut, TituloCambio)!, "Revisar cambio").ClickAsync(new MouseEventArgs());
+        await BotonDe(Dialogo(cut, TituloConfirmarCambio)!, "Cambiar suscripción").ClickAsync(new MouseEventArgs());
+
+        Dialogo(cut, TituloCambio)!.TextContent.Should().Contain("ha cambiado mientras confirmabas");
+        Enviados<ObtenerEstadoComercialTenantsQuery>(mediador).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Cambiar_por_la_misma_suscripcion_no_llega_a_confirmarse()
+    {
+        var (cut, mediador, _) = Montar(new Escenario());
+
+        await BotonDe(Fila(cut, TenantElorrio), "Cambiar suscripción").ClickAsync(new MouseEventArgs());
+        await EscribirIdAsync(cut, " sub_elorrio ");
+        await BotonDe(Dialogo(cut, TituloCambio)!, "Revisar cambio").ClickAsync(new MouseEventArgs());
+
+        Dialogo(cut, TituloConfirmarCambio).Should().BeNull();
+        Dialogo(cut, TituloCambio)!.TextContent.Should().Contain("Esa ya es la suscripción actual.");
+        Enviados<RegistrarSuscripcionTenantCommand>(mediador).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Cancelar_el_cambio_conserva_la_suscripcion_actual_y_permite_corregir_la_nueva()
+    {
+        var (cut, mediador, _) = Montar(new Escenario());
+
+        await BotonDe(Fila(cut, TenantArbeko), "Cambiar suscripción").ClickAsync(new MouseEventArgs());
+        await EscribirIdAsync(cut, "sub_nueva");
+        await BotonDe(Dialogo(cut, TituloCambio)!, "Revisar cambio").ClickAsync(new MouseEventArgs());
+        await BotonDe(Dialogo(cut, TituloConfirmarCambio)!, "Cancelar").ClickAsync(new MouseEventArgs());
+
+        Dialogo(cut, TituloConfirmarCambio).Should().BeNull();
+        Dialogo(cut, TituloCambio)!.QuerySelector("input")!.GetAttribute("value").Should().Be("sub_nueva");
+        await EscribirIdAsync(cut, "sub_corregida");
+        await BotonDe(Dialogo(cut, TituloCambio)!, "Revisar cambio").ClickAsync(new MouseEventArgs());
+        Dialogo(cut, TituloConfirmarCambio)!.TextContent.Should().Contain("sub_corregida").And.NotContain("sub_nueva");
+        Celda(cut, TenantArbeko, 3).Should().Be("sub_arbeko");
+        Enviados<RegistrarSuscripcionTenantCommand>(mediador).Should().BeEmpty();
     }
 
     // ---------------------------------------------------------------- suspender y reactivar
@@ -689,6 +779,7 @@ public partial class EstadoComercialGen2Tests : BunitContext
     [InlineData("Comercial.TenantNoEncontrado", "No encontramos esa organización.", true)]
     [InlineData("Comercial.TenantNoEncontrado", "No encontramos esa organización.", false)]
     [InlineData("Comercial.TenantPlataforma", "La organización de plataforma no es beneficiaria de ninguna suscripción.", true)]
+    [InlineData("Comercial.SuscripcionYaVinculada", "Esta suscripción de Stripe ya está vinculada a otra organización. Revisa el identificador.", true)]
     [InlineData("Comercial.SinSuscripcionVinculada", "Esta organización todavía no tiene ninguna suscripción de Stripe vinculada.", false)]
     [InlineData("Comercial.EstadoNoReconocido", "Stripe devolvió un estado de suscripción que no reconocemos. Revisa la suscripción directamente en Stripe.", true)]
     [InlineData("Comercial.EstadoNoReconocido", "Stripe devolvió un estado de suscripción que no reconocemos. Revisa la suscripción directamente en Stripe.", false)]

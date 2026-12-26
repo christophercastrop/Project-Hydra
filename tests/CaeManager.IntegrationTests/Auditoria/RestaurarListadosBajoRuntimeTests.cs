@@ -130,7 +130,7 @@ public class RestaurarListadosBajoRuntimeTests
 
         return (
             await new RestaurarSubcontrataCommandHandler(contexto, tenant, alcance, contexto, new LimiteEmpresaPropiaSinAplicar(), new CaeManager.Infrastructure.Persistence.Repositories.RelacionEmpresarialRepository(contexto), CaeManager.IntegrationTests.OutboundTenantTecAbierto.Instancia).Handle(new RestaurarSubcontrataCommand(s.SubcontrataId), CancellationToken.None),
-            await new RestaurarVehiculoCommandHandler(contexto, tenant, alcance, contexto).Handle(new RestaurarVehiculoCommand(s.VehiculoId), CancellationToken.None),
+            await new RestaurarVehiculoCommandHandler(contexto, tenant, alcance, contexto, contexto, new LimiteEmpresaPropiaSinAplicar(), new InvalidadorAlcanceInerte()).Handle(new RestaurarVehiculoCommand(s.VehiculoId), CancellationToken.None),
             await new RestaurarProyectoCommandHandler(contexto, tenant, alcance, contexto).Handle(new RestaurarProyectoCommand(s.ProyectoId), CancellationToken.None),
             await new RestaurarGestionCommandHandler(contexto, tenant, alcance, contexto).Handle(new RestaurarGestionCommand(s.GestionId), CancellationToken.None));
     }

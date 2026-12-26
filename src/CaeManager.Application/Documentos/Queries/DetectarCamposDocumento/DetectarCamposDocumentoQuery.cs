@@ -35,10 +35,12 @@ public record DetectarCamposDocumentoQuery(byte[] Contenido, string NombreArchiv
 /// como dato leído. Ambas solo alimentan una propuesta que una persona confirma
 /// o corrige antes de que exista el Documento (decisión del propietario,
 /// 2026-09-19); ninguna ruta puede convertirlas en un Documento por sí sola.
+/// <see cref="PaginasSinLeer"/> permite avisar de una lectura parcial antes
+/// de confirmar, incluso cuando la confianza no basta para sugerir campos.
 /// </summary>
 public record DeteccionCamposDocumentoDto(
     Guid? TipoDocumentoId, Guid? TrabajadorId, int ConfianzaGeneral, string? AliasSugerido = null,
-    DateOnly? FechaEmisionLeida = null, DateOnly? FechaVencimientoPropuesta = null);
+    DateOnly? FechaEmisionLeida = null, DateOnly? FechaVencimientoPropuesta = null, int PaginasSinLeer = 0);
 
 public class DetectarCamposDocumentoQueryHandler(
     IDocumentAIRouterService router,
@@ -53,7 +55,7 @@ public class DetectarCamposDocumentoQueryHandler(
 {
     private const string TipoEsperadoDesconocido = "documento CAE (tipo todavía no seleccionado por el usuario, infiérelo libremente del contenido)";
 
-    /// <summary>Por debajo de esto no vale la pena sugerir nada — mismo umbral de "confianza baja" que Issue #19/VerificacionIaDocumentoService.</summary>
+    /// <summary>El umbral de confianza baja de VerificacionIaDocumentoService solo limita las sugerencias de campos.</summary>
     private const int UmbralConfianzaSugerencia = 70;
 
     public async Task<Result<DeteccionCamposDocumentoDto>> Handle(
@@ -85,7 +87,8 @@ public class DetectarCamposDocumentoQueryHandler(
 
         var extraccion = resultado.Valor;
         if (extraccion.ConfianzaGeneral < UmbralConfianzaSugerencia)
-            return Result.Exito(new DeteccionCamposDocumentoDto(null, null, extraccion.ConfianzaGeneral));
+            return Result.Exito(new DeteccionCamposDocumentoDto(null, null, extraccion.ConfianzaGeneral,
+                PaginasSinLeer: extraccion.PaginasSinLeer));
 
         var tipoDocumentoId = await DetectarTipoDocumentoAsync(extraccion.TipoDetectado, request.Ambito, cancellationToken);
         (Guid? trabajadorId, string? aliasSugerido) = request.Ambito == AmbitoAplicacion.Trabajador
@@ -95,7 +98,8 @@ public class DetectarCamposDocumentoQueryHandler(
         return Result.Exito(new DeteccionCamposDocumentoDto(
             tipoDocumentoId, trabajadorId, extraccion.ConfianzaGeneral, aliasSugerido,
             ParsearFechaLeida(extraccion.Campos.GetValueOrDefault("fechaEmision")),
-            ParsearFechaLeida(extraccion.Campos.GetValueOrDefault("fechaVencimiento"))));
+            ParsearFechaLeida(extraccion.Campos.GetValueOrDefault("fechaVencimiento")),
+            extraccion.PaginasSinLeer));
     }
 
     /// <summary>

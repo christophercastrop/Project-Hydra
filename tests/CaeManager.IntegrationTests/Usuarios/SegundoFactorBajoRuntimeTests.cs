@@ -148,20 +148,22 @@ public class SegundoFactorBajoRuntimeTests
         var registroA = primera.ServiceProvider.GetRequiredService<IRegistroUltimoPasoTotp>();
         var registroB = segunda.ServiceProvider.GetRequiredService<IRegistroUltimoPasoTotp>();
 
-        var leidoA = await registroA.LeerAsync(usuarioId);
-        var leidoB = await registroB.LeerAsync(usuarioId);
+        var cuenta = new ApplicationUser { Id = usuarioId, TenantId = TenantA };
+
+        var leidoA = await registroA.LeerAsync(cuenta);
+        var leidoB = await registroB.LeerAsync(cuenta);
         leidoA.Should().BeNull("control: todavía no se aceptó ningún código");
 
-        (await registroA.SustituirAsync(usuarioId, leidoA, "100:AAAA")).Should().BeTrue();
-        (await registroB.SustituirAsync(usuarioId, leidoB, "100:AAAA")).Should().BeFalse(
+        (await registroA.SustituirAsync(cuenta, leidoA, "100:AAAA")).Should().BeTrue();
+        (await registroB.SustituirAsync(cuenta, leidoB, "100:AAAA")).Should().BeFalse(
             "la fila ya existe: la segunda pierde la carrera del alta");
 
-        var actual = await registroB.LeerAsync(usuarioId);
+        var actual = await registroB.LeerAsync(cuenta);
         actual.Should().Be("100:AAAA");
-        (await registroA.SustituirAsync(usuarioId, actual, "101:AAAA")).Should().BeTrue();
-        (await registroB.SustituirAsync(usuarioId, actual, "101:AAAA")).Should().BeFalse(
+        (await registroA.SustituirAsync(cuenta, actual, "101:AAAA")).Should().BeTrue();
+        (await registroB.SustituirAsync(cuenta, actual, "101:AAAA")).Should().BeFalse(
             "el valor cambió desde que lo leyó: la segunda pierde la carrera de la actualización");
-        (await registroB.LeerAsync(usuarioId)).Should().Be("101:AAAA");
+        (await registroB.LeerAsync(cuenta)).Should().Be("101:AAAA");
         (await ContarTokensAsync(arnes.CadenaPropietario, usuarioId)).Should().Be(2, "la clave y una sola fila del paso");
     }
 

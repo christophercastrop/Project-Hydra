@@ -55,6 +55,22 @@ public partial class EvaluadorAptitudInboundTests
     }
 
     [Fact]
+    public async Task El_permiso_no_se_acredita_mientras_otro_contrato_asignado_del_Centro_no_este_en_regla()
+    {
+        var pilar = PilarAcreditada();
+        var otro = OtroContratoDelCentro();
+        bool Acredita(EvaluacionAptitudCentro resultado, ContratoAcceso contrato) => resultado.AcreditaParaPermiso(_centro, pilar,
+            contrato.Id, contrato.Participaciones.Single().Id, contrato.EmpresaContratistaId, new DateOnly(2026, 11, 17));
+        Acredita(await Evaluar(pilar), _contrato).Should().BeTrue("control");
+
+        _contratos.SembrarAsignacion(otro, _tenantContratista, pilar);
+
+        var resultado = await Evaluar(pilar);
+        Acredita(resultado, _contrato).Should().BeFalse();
+        Acredita(resultado, otro).Should().BeFalse("la identidad de otro contrato no acredita este");
+    }
+
+    [Fact]
     public async Task El_permiso_exige_vinculo_propio_y_pierde_la_acreditacion_al_retirar_la_asignacion()
     {
         var trabajador = Guid.NewGuid();

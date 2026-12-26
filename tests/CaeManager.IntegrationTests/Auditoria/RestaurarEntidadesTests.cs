@@ -240,6 +240,46 @@ public class RestaurarEntidadesTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData("nombre", "Centro.NombreDuplicado")]
+    [InlineData("titular", "Centro.EmpresaDadaDeBaja")]
+    [InlineData("empresa", "Centro.EmpresaDadaDeBaja")]
+    public async Task Restaurar_un_centro_requiere_nombre_disponible_y_ambas_empresas_activas(string cambio, string codigo)
+    {
+        await using var contexto = CrearContexto(_tenant);
+        var titular = Empresa.CrearComoCliente("Empresa titular de prueba", "B12345674", false, null, null);
+        var empresa = new Empresa("Empresa de prueba", "B87654323");
+        contexto.Empresas.AddRange(titular, empresa);
+        await contexto.SaveChangesAsync();
+        var centro = new Centro(titular.Id, empresa.Id, "Planta norte");
+        contexto.Centros.Add(centro);
+        await contexto.SaveChangesAsync();
+        centro.MarcarComoEliminado(Guid.NewGuid());
+        await contexto.SaveChangesAsync();
+
+        await using (var otraEdicion = CrearContexto(_tenant))
+        {
+            if (cambio == "nombre")
+                otraEdicion.Centros.Add(new Centro(titular.Id, empresa.Id, "PLANTA NORTE"));
+            else
+            {
+                var id = cambio == "titular" ? titular.Id : empresa.Id;
+                (await otraEdicion.Empresas.SingleAsync(e => e.Id == id)).MarcarComoEliminado(Guid.NewGuid());
+            }
+            await otraEdicion.SaveChangesAsync();
+        }
+
+        var handler = new RestaurarCentroCommandHandler(
+            contexto, new TenantActualAmbiental { TenantId = _tenant }, new AlcanceDatosServiceFalso(), contexto,
+            AltaAcreditacionesDePrueba.Con(contexto), new SerializacionAltasSinBloqueo(), new CentroRepository(contexto),
+            new InvalidadorAlcanceInerte(), contexto, new LimiteEmpresaPropiaSinAplicar());
+        var resultado = await handler.Handle(new RestaurarCentroCommand(centro.Id), default);
+
+        resultado.Error.Codigo.Should().Be(codigo);
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.Centros.AnyAsync(c => c.Id == centro.Id)).Should().BeFalse();
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Un_gestor_cae_restaura_un_centro_con_la_misma_cartera_que_permite_su_baja(bool tenantEntero)
@@ -928,7 +968,7 @@ public class RestaurarEntidadesTests : IAsyncLifetime
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         return (
             await new RestaurarSubcontrataCommandHandler(contexto, tenant, alcance, contexto, new LimiteEmpresaPropiaSinAplicar(), new CaeManager.Infrastructure.Persistence.Repositories.RelacionEmpresarialRepository(contexto), CaeManager.IntegrationTests.OutboundTenantTecAbierto.Instancia).Handle(new RestaurarSubcontrataCommand(s.SubcontrataId), CancellationToken.None),
-            await new RestaurarVehiculoCommandHandler(contexto, tenant, alcance, contexto).Handle(new RestaurarVehiculoCommand(s.VehiculoId), CancellationToken.None),
+            await new RestaurarVehiculoCommandHandler(contexto, tenant, alcance, contexto, contexto, new LimiteEmpresaPropiaSinAplicar(), new InvalidadorAlcanceInerte()).Handle(new RestaurarVehiculoCommand(s.VehiculoId), CancellationToken.None),
             await new RestaurarProyectoCommandHandler(contexto, tenant, alcance, contexto).Handle(new RestaurarProyectoCommand(s.ProyectoId), CancellationToken.None),
             await new RestaurarGestionCommandHandler(contexto, tenant, alcance, contexto).Handle(new RestaurarGestionCommand(s.GestionId), CancellationToken.None));
     }
@@ -1056,11 +1096,12 @@ public class RestaurarEntidadesTests : IAsyncLifetime
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Un_gestor_cae_con_cartera_universal_elimina_y_restaura_un_vehiculo_cuya_empresa_ya_esta_eliminada(
+    public async Task Un_gestor_cae_con_cartera_universal_elimina_un_vehiculo_cuya_empresa_ya_esta_eliminada_y_lo_restaura_despues_que_a_ella(
         bool deEmpresaSubcontratista)
     {
         var gestor = Guid.NewGuid();
         Guid vehiculoId;
+        Guid empresaId;
         await using (var contexto = CrearContexto(_tenant))
         {
             var empresa = deEmpresaSubcontratista
@@ -1077,6 +1118,7 @@ public class RestaurarEntidadesTests : IAsyncLifetime
             empresa.MarcarComoEliminado(gestor);
             await contexto.SaveChangesAsync();
             vehiculoId = vehiculo.Id;
+            empresaId = empresa.Id;
         }
 
         (await EliminarVehiculoComoGestorAsync(vehiculoId, gestor)).EsExitoso.Should().BeTrue();
@@ -1087,7 +1129,17 @@ public class RestaurarEntidadesTests : IAsyncLifetime
         (await alcance.TieneAccesoTotalAsync()).Should().BeFalse();
         (await alcance.ObtenerVehiculoIdsVisiblesAsync()).Should().NotContain(vehiculoId);
 
-        var restaurar = new RestaurarVehiculoCommandHandler(contextoRestaurar, tenant, alcance, contextoRestaurar);
+        var restaurar = new RestaurarVehiculoCommandHandler(contextoRestaurar, tenant, alcance, contextoRestaurar, contextoRestaurar, new LimiteEmpresaPropiaSinAplicar(), new InvalidadorAlcanceInerte());
+        (await restaurar.Handle(new RestaurarVehiculoCommand(vehiculoId), default)).Error.Codigo
+            .Should().Be("Vehiculo.EmpresaEliminada", "lo alcanza, pero una Empresa eliminada no tiene Vehículos activos");
+        (await contextoRestaurar.Vehiculos.AnyAsync(v => v.Id == vehiculoId)).Should().BeFalse();
+
+        await using (var contexto = CrearContexto(_tenant))
+        {
+            (await contexto.Empresas.IgnoreQueryFilters().SingleAsync(e => e.Id == empresaId)).Restaurar();
+            await contexto.SaveChangesAsync();
+        }
+
         (await restaurar.Handle(new RestaurarVehiculoCommand(vehiculoId), default)).EsExitoso.Should().BeTrue();
         (await contextoRestaurar.Vehiculos.AnyAsync(v => v.Id == vehiculoId)).Should().BeTrue();
     }
@@ -1139,7 +1191,7 @@ public class RestaurarEntidadesTests : IAsyncLifetime
         await using (var contexto = CrearContexto(_tenant))
         {
             var alcance = AlcanceDelGestor(contexto, UsuarioGestor(gestorDeOtroClienteEmpresarial), tenant);
-            var restaurar = new RestaurarVehiculoCommandHandler(contexto, tenant, alcance, contexto);
+            var restaurar = new RestaurarVehiculoCommandHandler(contexto, tenant, alcance, contexto, contexto, new LimiteEmpresaPropiaSinAplicar(), new InvalidadorAlcanceInerte());
             var fueraDeCartera = await restaurar.Handle(new RestaurarVehiculoCommand(vehiculoId), default);
             var inexistente = await restaurar.Handle(new RestaurarVehiculoCommand(Guid.NewGuid()), default);
 
@@ -1153,7 +1205,8 @@ public class RestaurarEntidadesTests : IAsyncLifetime
 
         await using var contextoAutorizado = CrearContexto(_tenant);
         var alcanceAutorizado = AlcanceDelGestor(contextoAutorizado, UsuarioGestor(gestorConCartera), tenant);
-        var restaurarAutorizado = new RestaurarVehiculoCommandHandler(contextoAutorizado, tenant, alcanceAutorizado, contextoAutorizado);
+        var restaurarAutorizado = new RestaurarVehiculoCommandHandler(
+            contextoAutorizado, tenant, alcanceAutorizado, contextoAutorizado, contextoAutorizado, new LimiteEmpresaPropiaSinAplicar(), new InvalidadorAlcanceInerte());
         (await restaurarAutorizado.Handle(new RestaurarVehiculoCommand(vehiculoId), default)).EsExitoso.Should().BeTrue();
         (await contextoAutorizado.Vehiculos.AnyAsync(v => v.Id == vehiculoId)).Should().BeTrue();
     }

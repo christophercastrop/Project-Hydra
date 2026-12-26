@@ -294,6 +294,8 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<ISelloSeguridadCuenta, SelloSeguridadCuenta>();
         services.AddScoped<IVigenciaSesionCuenta, VigenciaSesionCuenta>();
         services.AddScoped<ILecturaCuentaPropia, LecturaCuentaPropia>();
+        services.AddScoped<IdentidadParaUnaDecision>();
+        services.AddScoped<AperturaIdentidadParaUnaDecision>();
         services.AddScoped<IPreferenciasCuentaPropia, PreferenciasCuentaPropia>();
 
         // Llavero de Data Protection: ruta, cifrado en reposo (certificado o KMS)

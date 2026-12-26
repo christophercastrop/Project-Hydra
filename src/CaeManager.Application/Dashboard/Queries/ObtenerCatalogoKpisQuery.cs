@@ -186,11 +186,14 @@ public class ObtenerCatalogoKpisQueryHandler(
         return (porcentaje, totalRequeridos, centrosConMenorCumplimiento);
     }
 
-    private async Task<(int Abiertas, IReadOnlyList<GravedadIncidenciaConteoDto> PorGravedad, double? TiempoMedioResolucionDias, int TotalResueltas)>
+    internal async Task<(int Abiertas, IReadOnlyList<GravedadIncidenciaConteoDto> PorGravedad, double? TiempoMedioResolucionDias, int TotalResueltas)>
         CalcularIncidenciasAsync(IReadOnlyList<Guid>? centroIdsVisibles, CancellationToken cancellationToken)
     {
+        // Las mismas que el listado de Incidencias: quien alcanza el Tenant entero cuenta también las de Centros eliminados,
+        // que la lista de Centros de una cartera universal no trae.
         var incidenciasQuery = incidenciasContext.Incidencias.AsQueryable();
-        if (centroIdsVisibles is not null)
+        if (centroIdsVisibles is not null
+            && !await alcanceDatos.VeIncidenciasDeCentrosEliminadosAsync(cancellationToken))
             incidenciasQuery = incidenciasQuery.Where(i => centroIdsVisibles.Contains(i.CentroId));
 
         var abiertas = await incidenciasQuery.CountAsync(i => !i.Resuelta, cancellationToken);

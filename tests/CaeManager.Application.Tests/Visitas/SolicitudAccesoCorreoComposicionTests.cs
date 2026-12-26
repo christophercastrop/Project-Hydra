@@ -71,9 +71,19 @@ public class SolicitudAccesoCorreoComposicionTests
         lineas.Should().Contain("Acuden:");
         lineas.Should().Contain("- Ana López (Instalaciones Norte SL)");
         lineas.Should().Contain("- Luis Pérez (Subcontrata Sur SL)");
-        lineas.Should().Contain(l => l.Contains("archivo ZIP"));
+        lineas.Should().Contain(l => l.Contains("archivo ZIP") && l.Contains("de las subcontratas que asisten"));
         lineas[^1].Should().Be("Mantenimientos Ebro SL");
         cuerpo.Should().NotContain("\r", "el texto se copia igual en cualquier sistema");
+    }
+
+    [Fact]
+    public void Sin_personas_de_otra_empresa_la_solicitud_no_habla_de_subcontratas()
+    {
+        var datos = Datos() with { Trabajadores = [new TrabajadorAvisoVisita("Ana López", "Mantenimientos Ebro SL")] };
+
+        var (_, cuerpo) = ObtenerSolicitudAccesoCorreoQueryHandler.Componer(datos);
+
+        cuerpo.Should().Contain("archivo ZIP").And.NotContain("subcontratas");
     }
 
     [Fact]

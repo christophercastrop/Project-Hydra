@@ -85,6 +85,22 @@ public class PlanEditableAsistenteTests
     }
 
     [Fact]
+    public async Task El_aviso_de_un_dato_sin_preguntar_se_conserva_una_sola_vez_al_editar_el_plan()
+    {
+        var aviso = new AvisoPasoTareaAsistente(
+            GravedadAvisoPasoTareaAsistente.Advertencia, "No hemos podido buscar en tu cartera: centro.", ObtenerCandidatosAsistenteQueryHandler.CampoCentro);
+        var fechaPasada = new AvisoPasoTareaAsistente(
+            GravedadAvisoPasoTareaAsistente.Advertencia, "La fecha de inicio ya ha pasado.", TiposDatoPlan.CampoFechaInicio);
+        var tarea = await TareaConPlanAsync(aviso, fechaPasada);
+
+        await CompletarAsync(tarea, ValoresCompletos());
+        var resultado = await CompletarAsync(tarea, ValoresCompletos());
+
+        resultado.Valor.Plan.Confirmable.Should().BeTrue("es una advertencia, no un bloqueo");
+        resultado.Valor.Plan.Avisos.Should().Equal(aviso);
+    }
+
+    [Fact]
     public async Task Un_Centro_que_no_esta_entre_las_opciones_de_la_cartera_falla_cerrado_y_no_se_guarda()
     {
         var tarea = await TareaConPlanAsync();
@@ -445,7 +461,7 @@ public class PlanEditableAsistenteTests
         new(TiposDatoPlan.CampoMotivo, Texto: "Mantenimiento de la caldera"),
     ];
 
-    private async Task<TareaAsistente> TareaConPlanAsync()
+    private async Task<TareaAsistente> TareaConPlanAsync(params AvisoPasoTareaAsistente[] avisos)
     {
         var actor = ActorAuditoria.Normal(_persona);
         var creada = await new CrearTareaAsistenteCommandHandler(
@@ -459,7 +475,7 @@ public class PlanEditableAsistenteTests
                 .Select(c => new DatoPropuestoDto(c.Nombre, c.Descripcion, c.Obligatorio, null, null, null, 0, null))
                 .ToList(),
             new TenantDestinoDto(SituacionTenantDestino.Elegir, null, [], "Elige"),
-            Ejecutable: true, Limitacion: null);
+            Ejecutable: true, Limitacion: null, Avisos: avisos);
         var guardado = await new GuardarPlanTareaAsistenteCommandHandler(Modificacion())
             .Handle(new GuardarPlanTareaAsistenteCommand(creada.Valor, PlanPropuestoATareaAsistente.APasos(plan), true), CancellationToken.None);
         guardado.EsExitoso.Should().BeTrue();

@@ -12,7 +12,7 @@ public class ResolverDeteccionNuevoCommandHandlerTests
 {
     private static ResolverDeteccionNuevoCommandHandler CrearHandler(
         DeteccionTrabajadorRepositorioFalso deteccionRepositorio, TrabajadorRepositorioFalso trabajadorRepositorio, UnitOfWorkFalso unitOfWork) =>
-        new(deteccionRepositorio, trabajadorRepositorio, new AlcanceDatosServiceFalso(), unitOfWork);
+        new(deteccionRepositorio, trabajadorRepositorio, new AlcanceDatosServiceFalso(), new TransaccionDeComandoFalsa(), unitOfWork);
 
     [Fact]
     public async Task Crear_da_de_alta_al_trabajador_y_resuelve_la_deteccion()
@@ -82,7 +82,7 @@ public class ResolverDeteccionNuevoCommandHandlerTests
         var unitOfWork = new UnitOfWorkFalso();
         var alcance = new AlcanceDatosServiceFalso(
             tieneAccesoTotal: false, empresaIdsParaGestion: [deteccion.EmpresaId], alcanzaElTenantEntero: tenantEntero);
-        var handler = new ResolverDeteccionNuevoCommandHandler(detecciones, trabajadores, alcance, unitOfWork);
+        var handler = new ResolverDeteccionNuevoCommandHandler(detecciones, trabajadores, alcance, new TransaccionDeComandoFalsa(), unitOfWork);
 
         var enPapelera = await handler.Handle(new ResolverDeteccionNuevoCommand(deteccion.Id, Crear: true), CancellationToken.None);
         trabajadores.DnisEnPapelera.Clear();
@@ -107,7 +107,7 @@ public class ResolverDeteccionNuevoCommandHandlerTests
         detecciones.Agregar(deteccion);
         var trabajadores = new TrabajadorRepositorioFalso { DnisEnPapelera = { "77189989B" } };
         var handler = new ResolverDeteccionNuevoCommandHandler(detecciones, trabajadores,
-            new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsParaGestion: []), new UnitOfWorkFalso());
+            new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsParaGestion: []), new TransaccionDeComandoFalsa(), new UnitOfWorkFalso());
 
         var resultado = await handler.Handle(new ResolverDeteccionNuevoCommand(deteccion.Id, Crear: true), CancellationToken.None);
 
@@ -158,7 +158,7 @@ public class ResolverDeteccionNuevoCommandHandlerTests
         var trabajadorRepositorio = new TrabajadorRepositorioFalso();
         var unitOfWork = new UnitOfWorkFalso();
         var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsParaGestion: [Guid.NewGuid()]);
-        var handler = new ResolverDeteccionNuevoCommandHandler(deteccionRepositorio, trabajadorRepositorio, alcance, unitOfWork);
+        var handler = new ResolverDeteccionNuevoCommandHandler(deteccionRepositorio, trabajadorRepositorio, alcance, new TransaccionDeComandoFalsa(), unitOfWork);
 
         var fueraDeCartera = await handler.Handle(new ResolverDeteccionNuevoCommand(deteccion.Id, Crear: true), CancellationToken.None);
         var inexistente = await handler.Handle(new ResolverDeteccionNuevoCommand(Guid.NewGuid(), Crear: true), CancellationToken.None);

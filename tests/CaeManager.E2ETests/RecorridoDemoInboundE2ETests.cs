@@ -19,7 +19,9 @@ public partial class AccesoFisicoRecorridoE2ETests
     [Fact]
     public async Task Tras_subsanar_el_documento_incompleto_se_registran_entrada_y_salida_y_al_finalizar_el_contrato_el_carne_deja_de_dar_acceso()
     {
-        await using var contextoGestora = await fixture.Browser.NewContextAsync();
+        // Decide documentos: sin lector de PDF el visor no los pide, y sin recibirlos no se puede decidir.
+        await using var navegadorConLector = await fixture.LanzarChromiumConLectorDePdfAsync();
+        await using var contextoGestora = await navegadorConLector.NewContextAsync();
         await using var contextoMoncayo = await fixture.Browser.NewContextAsync(new() { AcceptDownloads = true });
         var gestora = await EntrarAsync(contextoGestora, EmailGestoraTce);
         var moncayo = await EntrarAsync(contextoMoncayo, EmailUsuarioMoncayo);
@@ -250,7 +252,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         {
             // El primero se añade desde el enlace de la plantilla, que ya trae el panel abierto.
             if (tipo != tipos[0])
-                await gestora.Locator("[data-keytip-contenedor=N]").GetByRole(AriaRole.Button, new() { Name = "Añadir", Exact = true }).ClickAsync();
+                await gestora.Locator("[data-keytip-contenedor=N]").GetByRole(AriaRole.Button, new() { Name = "Añadir requisito", Exact = true }).ClickAsync();
             await alta.GetByRole(AriaRole.Searchbox).FillAsync(tipo);
             await alta.GetByRole(AriaRole.Option, new() { Name = tipo }).ClickAsync();
             await BotonDelDialogo(gestora, "Guardar").ClickAsync();
@@ -485,9 +487,12 @@ public partial class AccesoFisicoRecorridoE2ETests
 
     private async Task RechazarAsync(IPage gestora, string causa, string motivo)
     {
-        var rechazar = gestora.GetByRole(AriaRole.Button, new() { Name = "Rechazar", Exact = true });
+        var rechazar = gestora.GetByRole(AriaRole.Button, new() { Name = "Rechazar documento", Exact = true });
         await rechazar.ClickAsync();
-        await gestora.GetByRole(AriaRole.Combobox, new() { Name = "Motivo de rechazo" }).SelectOptionAsync(causa);
+        var elegido = gestora.Locator($".vd-motivo[data-motivo='{causa}']");
+        await elegido.ClickAsync();
+        // La explicación propuesta llega en el mismo repintado que la marca: escribir antes lo dejaría pisado.
+        await Expect(elegido).ToHaveAttributeAsync("aria-pressed", "true", new() { Timeout = EsperaMs });
         await gestora.GetByLabel("Qué tiene que corregir").FillAsync(motivo);
         await rechazar.ClickAsync();
         await Expect(AvisoVeredicto(gestora)).ToContainTextAsync("Rechazo registrado. Al aplicarse, vuelve a la Empresa contratista", new() { Timeout = EsperaMs });
@@ -522,8 +527,8 @@ public partial class AccesoFisicoRecorridoE2ETests
                 await ComprobarPdfAsync(gestora, gestora.GetByRole(AriaRole.Link, new() { Name = "Descargar" }),
                     (seguro ? SeguroNuevo() : CertificadoNuevo()).Buffer);
             }
-            await gestora.GetByRole(AriaRole.Button, new() { Name = "Validar", Exact = true }).ClickAsync();
-            await BotonDelDialogo(gestora, "Validar").ClickAsync();
+            await gestora.GetByRole(AriaRole.Button, new() { Name = "Validar documento", Exact = true }).ClickAsync();
+            await BotonDelDialogo(gestora, "Validar documento").ClickAsync();
             await Expect(AvisoVeredicto(gestora)).ToContainTextAsync("Decisión registrada.", new() { Timeout = EsperaMs });
         }
         await EsperarVeredictoFirmeAsync(gestora);

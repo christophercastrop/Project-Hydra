@@ -13,7 +13,8 @@ namespace CaeManager.Web.Features.Facturacion;
 /// que es una liquidación interna sin valor fiscal (D-F3), y el nombre del fichero también: no es una factura, ni se
 /// numera como tal. La leyenda no va en una línea suelta, porque rompería la importación. Las columnas sin dato en el
 /// modelo (NIF, razón social y tipo de IVA) salen vacías. La última columna, «Cobertura», dice en cada fila si la
-/// liquidación lleva todas las Empresas gestionadas o faltan las que quien exporta no alcanza enteras.
+/// liquidación lleva todas las Empresas gestionadas o faltan las que quien exporta no alcanza enteras. Si no queda ninguna
+/// Empresa y falta alguna, una única fila con todas las columnas, sin Empresa ni importe, lo dice.
 ///
 /// <para>
 /// Formato: UTF-8 con BOM (para que la hoja de cálculo reconozca los acentos), separador punto y coma, coma decimal sin
@@ -75,6 +76,10 @@ public static class LiquidacionOperadorCsv
                 ]);
             }
         }
+
+        // Sin ninguna Empresa no hay fila que lleve el aviso: va en una propia, para que el libro vacío no parezca completo.
+        if (modelo.Empresas.Count == 0 && modelo.AlcanceParcial)
+            Linea(texto, [Texto(documento), Texto(periodo), .. Enumerable.Repeat(string.Empty, 12), Texto(alcance)]);
 
         var preambulo = Encoding.UTF8.GetPreamble();
         var cuerpo = Encoding.UTF8.GetBytes(texto.ToString());

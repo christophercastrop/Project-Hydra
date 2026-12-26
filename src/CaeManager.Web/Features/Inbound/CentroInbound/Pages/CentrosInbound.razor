@@ -92,38 +92,41 @@
         {
             <TarjetaListado>
                 <Contenido>
-                    <table class="tabla-datos" aria-label="@Textos["MisCentros"]">
-                        <thead><tr>
-                            <th scope="col">@Textos["Centro"]</th>
-                            <th scope="col">@Textos["Cliente"]</th>
-                            <th scope="col">@Textos["EmpresasContratistas"]</th>
-                            <th scope="col">@Textos["Contratos"]</th>
-                            <th scope="col" class="col-estado">@Textos["Estado"]</th>
-                            <th scope="col" aria-label="@Textos["Ficha360"]"></th>
-                        </tr></thead>
-                        <tbody>
-                        @foreach (var fila in visibles)
-                        {
-                            <tr @key="fila.CentroId" data-centro="@fila.CentroId" class="fila-pulsable" @onclick="() => Navegacion.NavigateTo(Ficha(fila))">
-                                <td><a class="enlace-nombre-fila nombre-fila-entidad" href="@Ficha(fila)" @onclick:stopPropagation="true">@(fila.Nombre ?? Textos["CentroNoDisponible"].Value)</a></td>
-                                <td>@(fila.Cliente ?? "—")</td>
-                                <td>
-                                    @fila.EmpresasConContratoActivo @Textos["ConContratoActivo"]
-                                    @if (fila.Empresas is { Count: > 0 } empresas)
-                                    {
-                                        <div class="inbound-secundario" data-pieza="empresas-del-centro">@string.Join(" · ", empresas)</div>
-                                    }
-                                </td>
-                                <td>@fila.Contratos</td>
-                                <td class="col-estado">
-                                    <EstadoFila Tono="Tono(fila.Estado)" Texto="@TextoEstado(fila.Estado)"
-                                                Correcto="fila.Estado == EstadoCentro.ConContratoActivo" Motivo="@Motivo(fila)" />
-                                </td>
-                                <td @onclick:stopPropagation="true"><Boton360 Nombre="@(fila.Nombre ?? Textos["CentroNoDisponible"].Value)" OnClick="() => Navegacion.NavigateTo(Ficha(fila))" /></td>
-                            </tr>
-                        }
-                        </tbody>
-                    </table>
+                    @* La tabla se recoloca según el hueco que le queda, no según la ventana (menú y panel de Configuración). *@
+                    <div class="cen-contenedor">
+                        <table class="tabla-datos cen-tabla" aria-label="@Textos["MisCentros"]">
+                            <thead><tr>
+                                <th scope="col">@Textos["Centro"]</th>
+                                <th scope="col">@Textos["Cliente"]</th>
+                                <th scope="col">@Textos["EmpresasContratistas"]</th>
+                                <th scope="col">@Textos["Contratos"]</th>
+                                <th scope="col" class="col-estado">@Textos["Estado"]</th>
+                                <th scope="col" aria-label="@Textos["Ficha360"]"></th>
+                            </tr></thead>
+                            <tbody>
+                            @foreach (var fila in visibles)
+                            {
+                                <tr @key="fila.CentroId" data-centro="@fila.CentroId" class="fila-pulsable" @onclick="() => Navegacion.NavigateTo(Ficha(fila))">
+                                    <td><a class="enlace-nombre-fila nombre-fila-entidad" href="@Ficha(fila)" @onclick:stopPropagation="true">@(fila.Nombre ?? Textos["CentroNoDisponible"].Value)</a></td>
+                                    <td data-rotulo="@Textos["Cliente"]">@(fila.Cliente ?? "—")</td>
+                                    <td data-rotulo="@Textos["EmpresasContratistas"]">
+                                        @fila.EmpresasConContratoActivo @Textos["ConContratoActivo"]
+                                        @if (fila.Empresas is { Count: > 0 } empresas)
+                                        {
+                                            <div class="inbound-secundario" data-pieza="empresas-del-centro">@string.Join(" · ", empresas)</div>
+                                        }
+                                    </td>
+                                    <td data-rotulo="@Textos["Contratos"]">@fila.Contratos</td>
+                                    <td class="col-estado">
+                                        <EstadoFila Tono="Tono(fila.Estado)" Texto="@TextoEstado(fila.Estado)"
+                                                    Correcto="fila.Estado == EstadoCentro.ConContratoActivo" Motivo="@Motivo(fila)" />
+                                    </td>
+                                    <td class="cen-ficha" @onclick:stopPropagation="true"><Boton360 Nombre="@(fila.Nombre ?? Textos["CentroNoDisponible"].Value)" OnClick="() => Navegacion.NavigateTo(Ficha(fila))" /></td>
+                                </tr>
+                            }
+                            </tbody>
+                        </table>
+                    </div>
                 </Contenido>
             </TarjetaListado>
         }

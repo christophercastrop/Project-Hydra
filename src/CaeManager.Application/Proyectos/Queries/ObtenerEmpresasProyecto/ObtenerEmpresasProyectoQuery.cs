@@ -5,6 +5,7 @@ using CaeManager.Application.Empresas;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Proyectos;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -31,7 +32,8 @@ public record EmpresaProyectoDto(Guid Id, string RazonSocial, int TecnicosActivo
 }
 
 /// <summary>
-/// Empresas empleadoras derivadas de los técnicos activos y visibles del Proyecto. El recuento y las
+/// Empresas empleadoras derivadas de los técnicos activos y visibles del Proyecto, o, si se cerró a mano, de los que lo
+/// estaban al cerrarlo (<see cref="MotivoBajaProyectoTecnico.CierreDelProyecto"/>). El recuento y las
 /// marcas de empleadora directa y por Relación de Subcontrata salen de esos mismos técnicos.
 /// Misma autoridad de entrada que ObtenerTecnicosProyecto; también se comprueba el Centro.
 /// Cada Empresa lleva el estado y la cifra de SUS documentos (no los de sus técnicos: esos son la pestaña
@@ -58,7 +60,8 @@ public class ObtenerEmpresasProyectoQueryHandler(
         var trabajadorIdsVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
         var participantes = await (
             from tecnico in proyectosContext.ProyectosTecnicos
-            where tecnico.ProyectoId == proyecto.Id && tecnico.FechaBaja == null
+            where tecnico.ProyectoId == proyecto.Id
+                && (tecnico.FechaBaja == null || tecnico.MotivoBaja == MotivoBajaProyectoTecnico.CierreDelProyecto)
                 && (trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(tecnico.TrabajadorId))
             join trabajador in trabajadoresContext.Trabajadores on tecnico.TrabajadorId equals trabajador.Id
             join empresa in empresasContext.Empresas on (trabajador.EmpresaId ?? trabajador.SubcontrataId) equals (Guid?)empresa.Id

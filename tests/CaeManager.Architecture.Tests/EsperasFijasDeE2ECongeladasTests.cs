@@ -36,9 +36,9 @@ public class EsperasFijasDeE2ECongeladasTests
         "Una espera fija en un E2E es tiempo muerto en cada run del job y esconde la condición que de verdad se espera. " +
         "NUEVA o CRECE: no añadas ni subas la línea; espera la condición con una aserción de Playwright, que reintenta sola " +
         "(await Expect(locator).ToBeVisibleAsync(), ToHaveTextAsync, ToHaveCountAsync…), con page.WaitForFunctionAsync(…) o con " +
-        "Expect(page).ToHaveURLAsync(…). page.WaitForURLAsync mira la URL y se suscribe después, y pierde el aviso que cae entre " +
-        "ambos: solo para un documento nuevo, que llega mucho después del clic, no para un cambio de URL por el circuito, que llega " +
-        "casi con él. Solo si la espera ES un reloj del servidor (un ciclo de revalidación, una caducidad) se " +
+        "Expect(page).ToHaveURLAsync(…); para una navegación con su carga, Ayudas.EsperarUrlAsync(page, regex). " +
+        "page.WaitForURLAsync no vale: mira la URL y se suscribe después, y pierde el aviso que cae entre ambos " +
+        "(PatronesFragilesDeE2ECongeladosTests lo rechaza). Solo si la espera ES un reloj del servidor (un ciclo de revalidación, una caducidad) se " +
         "añade o se sube la línea en tests/CaeManager.Architecture.Tests/Congelados/" + Lista + ".txt, con un comentario '#' " +
         "encima que diga qué reloj es. BAJA u OBSOLETA: has retirado esperas; baja la cifra o borra la línea en ese mismo " +
         "fichero, para que la lista no quede permisiva (HYDRA_TRINQUETES_VOLCAR=<directorio> vuelca la medida).";

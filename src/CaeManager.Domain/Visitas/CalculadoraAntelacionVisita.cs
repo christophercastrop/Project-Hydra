@@ -1,3 +1,5 @@
+using CaeManager.Domain.Common;
+
 namespace CaeManager.Domain.Visitas;
 
 /// <summary>
@@ -25,6 +27,7 @@ public readonly record struct ResultadoAntelacion(
 /// Efectiva           = T_visita - T_expedienteCompleto (lo que el gestor tuvo)
 /// BloqueadoPorCliente = T_expedienteCompleto - T_solicitud
 /// </code>
+/// Los tres instantes son UTC; la franja de jornada se compara en hora peninsular.
 /// </summary>
 public static class CalculadoraAntelacionVisita
 {
@@ -43,7 +46,7 @@ public static class CalculadoraAntelacionVisita
 
         // Una entrada fuera de la franja de jornada es exprés por definición: nadie
         // del equipo está disponible para resolver lo que falte esa mañana.
-        var horaEntrada = TimeOnly.FromDateTime(fechaHoraEntrada);
+        var horaEntrada = TimeOnly.FromDateTime(fechaHoraEntrada.EnHoraPeninsular());
         var fueraDeJornada = horaEntrada < horaInicioJornada || horaEntrada > horaFinJornada;
 
         var tramo = fueraDeJornada

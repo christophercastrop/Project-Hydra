@@ -397,6 +397,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Comunicaciones.DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler", "ITiposDocumentoQueryContext"),
         ("Comunicaciones.DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler", "ITrabajadoresQueryContext"),
         ("Comunicaciones.EditarMacroCommandHandler", "IEmpresaRepository"),
+        // Los Documentos vigentes entre los que se elige cuál renueva el adjunto: la misma lectura que el alta, solo para enseñarlos.
+        ("Comunicaciones.ObtenerDocumentosARenovarDesdeAdjuntoQueryHandler", "IDocumentosQueryContext"),
         // Lectura de adjuntos por Vega (DN-K), extraída de F-05: tipo y dueño por DNI o CIF; solo lee otras features.
         ("Comunicaciones.LectorVegaAdjunto", "IEmpresasQueryContext"),
         ("Comunicaciones.LectorVegaAdjunto", "ITiposDocumentoQueryContext"),
@@ -1139,6 +1141,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ContratosAcceso.ObtenerRequisitosNoAplicaContratoQueryHandler", "ITiposDocumentoQueryContext"),
         // Y el tipo del Documento de respaldo de cada «No aplica» vigente, resuelto por Id aunque se haya sustituido.
         ("ContratosAcceso.ObtenerRequisitosNoAplicaContratoQueryHandler", "IDocumentosQueryContext"),
+        // Y el nombre de la Actividad o del riesgo de la capa, del catálogo base, que es común a todos los Tenants.
+        ("ContratosAcceso.ObtenerRequisitosNoAplicaContratoQueryHandler", "ICatalogoBaseQueryContext"),
         // Respaldos elegibles de un «No aplica» (D-23, DL 2026-12-10): los Documentos operativos del Cliente empresarial del
         // contrato que Marcar y Editar aceptan (RespaldoNoAplica.Candidatos) y el nombre de su tipo. Todo del Tenant TCE.
         ("ContratosAcceso.ObtenerRespaldosNoAplicaContratoQueryHandler", "IDocumentosQueryContext"),
@@ -1399,6 +1403,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Vehiculos.CrearVehiculoCommandHandler", "IEmpresasQueryContext"),
         ("Vehiculos.CrearVehiculoCommandHandler", "ISubcontratasQueryContext"),
         ("Vehiculos.ObtenerVehiculoPorIdQueryHandler", "IEmpresasQueryContext"),
+        // Una Empresa eliminada no tiene Vehículos activos: restaurar uno exige la suya activa, y la oferta de restaurarlo la nombra.
+        ("Vehiculos.ObtenerVehiculoRestaurableQueryHandler", "IEmpresasQueryContext"),
+        ("Vehiculos.RestaurarVehiculoCommandHandler", "IEmpresasQueryContext"),
         ("Vehiculos.ObtenerVehiculoPorIdQueryHandler", "ISubcontratasQueryContext"),
         // Módulo 8 § 4.1 (2026-09-17): mismo motivo que Empresas.ObtenerEmpresasQueryHandler arriba.
         ("Vehiculos.ObtenerVehiculosQueryHandler", "IConfiguracionQueryContext"),

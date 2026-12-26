@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
@@ -79,7 +80,7 @@ public class GestorCaeCarteraMultiTenantTests(WebAppFixtureGestorCaeCarteraMulti
         await Expect(FilaDeTrabajador(page, TrabajadorA)).ToHaveCountAsync(1, new() { Timeout = 30_000 });
 
         await Ayudas.CambiarClienteActivoAsync(page, fixture.BaseUrl, TenantBeneficiarioB);
-        await page.WaitForURLAsync(url => new Uri(url).PathAndQuery == "/trabajadores");
+        await Ayudas.EsperarUrlAsync(page, new Regex("^https?://[^/]+/trabajadores$"));
         await Expect(ListaDeTrabajadoresMontada(page)).ToBeVisibleAsync(EsperaEnFrio);
         await Expect(Ayudas.DisparadorSelectorTenant(page).Locator(".selector-tenant-nombre")).ToContainTextAsync(TenantBeneficiarioB);
         await Expect(Ayudas.DisparadorSelectorTenant(page)).ToHaveAttributeAsync("data-tenant-id", tenantB);
@@ -157,7 +158,7 @@ public class GestorCaeCarteraMultiTenantTests(WebAppFixtureGestorCaeCarteraMulti
         });
         Assert.InRange(cambio.Status, 300, 399);
         Assert.Equal(destinoEsperado, cambio.Headers.GetValueOrDefault("location"));
-        await page.WaitForURLAsync(url => url.EndsWith(destinoEsperado, StringComparison.Ordinal));
+        await Ayudas.EsperarUrlAsync(page, new Regex(Regex.Escape(destinoEsperado) + "$"));
         await Ayudas.EsperarCargaAsync(page, LoadState.NetworkIdle);
         await Expect(Ayudas.DisparadorSelectorTenant(page)).ToHaveAttributeAsync("data-tenant-id", tenantA);
     }
@@ -217,7 +218,7 @@ public class GestorCaeCarteraMultiTenantTests(WebAppFixtureGestorCaeCarteraMulti
             () => filaRechazadaB.Locator("form[data-accion-cross-tenant] button[type=submit]").ClickAsync());
         Assert.InRange(cambio.Status, 300, 399);
         Assert.Equal(destinoEsperado, cambio.Headers.GetValueOrDefault("location"));
-        await page.WaitForURLAsync(url => url.EndsWith(destinoEsperado, StringComparison.Ordinal));
+        await Ayudas.EsperarUrlAsync(page, new Regex(Regex.Escape(destinoEsperado) + "$"));
         await Ayudas.EsperarCargaAsync(page, LoadState.NetworkIdle);
         await Expect(Ayudas.DisparadorSelectorTenant(page)).ToHaveAttributeAsync("data-tenant-id", tenantB);
 
@@ -394,7 +395,7 @@ public class GestorCaeCarteraMultiTenantTests(WebAppFixtureGestorCaeCarteraMulti
         // El servidor deniega (Forbid) y el navegador sigue esa redirección a /acceso-denegado.
         // Esperar a que aterrice antes de navegar: un GotoAsync lanzado con la redirección en
         // vuelo se cruza con ella («Navigation ... is interrupted by another navigation»).
-        await page.WaitForURLAsync("**/acceso-denegado**");
+        await Ayudas.EsperarUrlAsync(page, new Regex("/acceso-denegado"));
         await Ayudas.EsperarCargaAsync(page, LoadState.NetworkIdle);
         await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}/mi-trabajo");
         await Expect(Ayudas.DisparadorSelectorTenant(page)).ToHaveAttributeAsync("data-tenant-id", tenantA);
@@ -516,7 +517,7 @@ public class GestorCaeCarteraMultiTenantTests(WebAppFixtureGestorCaeCarteraMulti
 
         // El botón es un POST: cambia de empresa y vuelve al mismo enlace, sin la pista.
         await page.GetByRole(AriaRole.Button, new() { Name = $"Abrir en {TenantBeneficiarioB}" }).ClickAsync();
-        await page.WaitForURLAsync(url => new Uri(url).PathAndQuery == $"/centros/{centroB}");
+        await Ayudas.EsperarUrlAsync(page, new Regex($"^https?://[^/]+/centros/{centroB}$"));
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = CentroB })).ToBeVisibleAsync(EsperaEnFrio);
         await Expect(Ayudas.DisparadorSelectorTenant(page)).ToHaveAttributeAsync("data-tenant-id", tenantB);
     }

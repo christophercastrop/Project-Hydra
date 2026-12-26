@@ -94,7 +94,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
     public async Task El_original_serializa_el_lote_y_el_veredicto_individual_del_segundo_contrato(bool lotePrimero)
     {
         var lote = await PrepararLoteAsync();
-        var individual = lote with { Lote = null, ContratoAccesoId = lote.Lote!.Grupo.Contratos[1] };
+        var individual = lote with { Lote = null, HuellaVista = HuellaOriginal, ContratoAccesoId = lote.Lote!.Grupo.Contratos[1] };
         var pausa = new PausaAntesDelCommit();
         await using var primero = Contexto(_lector.Id, _usuarioLector, extra: pausa, conAuditoria: true);
         await using var segundo = Contexto(_lector.Id, _usuarioLector, conAuditoria: true);

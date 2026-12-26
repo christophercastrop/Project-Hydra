@@ -42,6 +42,9 @@ public sealed class AptosHoyDelCentroConBackend(
                     TodasLasEmpresas(f).Select(id => empresas.GetValueOrDefault(id) ?? textos["EmpresaNoDisponible"].Value).Distinct().ToList())
             {
                 EmpresasContratistaIds = TodasLasEmpresas(f).ToList(),
+                ContratoAccesoId = f.ContratoAccesoId,
+                BloqueaLaEmpresaContratista = f.Estado == EstadoAptitudInbound.NoApto
+                    && f.SujetoDelRequisito == SujetoDelRequisitoInbound.EmpresaContratista,
             })
                 .ToList();
         }

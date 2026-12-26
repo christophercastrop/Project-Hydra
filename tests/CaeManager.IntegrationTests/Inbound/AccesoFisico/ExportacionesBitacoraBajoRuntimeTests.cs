@@ -107,13 +107,13 @@ public class ExportacionesBitacoraBajoRuntimeTests : EscenarioAccesoInbound
             new RegistroAccesoDatoSensibleRepository(contexto, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance));
 
         var csv = (FileContentHttpResult)await BitacoraIngresosEndpoints.ExportarCsvAsync(
-            mediador, registro, textos, TimeProvider.System, CancellationToken.None, desde: dia, hasta: dia);
+            mediador, registro, textos, CancellationToken.None, desde: dia, hasta: dia);
         var lineas = Encoding.UTF8.GetString(csv.FileContents.Span).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
         lineas.Should().HaveCount(2);
         lineas[1].Split(';').Skip(3).Should().Equal("3 h 00", trabajador, empresa, $"Nave {zona}");
 
         var excel = (FileStreamHttpResult)await BitacoraIngresosEndpoints.ExportarExcelAsync(
-            mediador, registro, textos, TimeProvider.System, CancellationToken.None, desde: dia, hasta: dia);
+            mediador, registro, textos, CancellationToken.None, desde: dia, hasta: dia);
         await using var flujo = excel.FileStream;
         using var libro = new XLWorkbook(flujo);
         var hoja = libro.Worksheets.Single();

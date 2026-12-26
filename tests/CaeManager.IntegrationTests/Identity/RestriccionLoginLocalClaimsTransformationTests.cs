@@ -11,9 +11,10 @@ namespace CaeManager.IntegrationTests.Identity;
 /// configurado, una sesión sin la marca de login por Microsoft de una cuenta
 /// del Tenant propietario declarado en AzureAd:TenantHydraId (o de Tenant que no
 /// conste) queda
-/// sin escritura: un rol editor pasa a Consulta (salvo Administrador, vía de
-/// escape deliberada para nunca perder acceso de administración), Cliente
-/// conserva su rol y una cuenta sin rol sigue sin él, porque la restricción
+/// limitada: un rol editor pasa a Consulta (salvo Administrador, vía de
+/// escape deliberada para nunca perder acceso de administración), Cliente y
+/// Control de acceso conservan su rol (el segundo sigue registrando entradas
+/// y salidas) y una cuenta sin rol sigue sin él, porque la restricción
 /// nunca da más alcance que el rol real — y queda intacta mientras Entra
 /// ID no esté configurado, para no bloquear el login local antes de
 /// activar SSO.

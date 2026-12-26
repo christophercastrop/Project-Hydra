@@ -28,6 +28,12 @@ public sealed record TrabajadorAptoHoy(
 
     // Las razones sociales pueden coincidir. El recuento por Empresa contratista usa las participaciones de la consulta.
     public IReadOnlyList<Guid> EmpresasContratistaIds { get; init; } = [];
+
+    /// <summary>El contrato de acceso de la fila, el de <paramref name="EmpresaContratista"/>.</summary>
+    public Guid ContratoAccesoId { get; init; }
+
+    /// <summary>Solo con proyección completa: lo que no deja entrar es un requisito de su Empresa contratista.</summary>
+    public bool BloqueaLaEmpresaContratista { get; init; }
 }
 
 /// <summary>

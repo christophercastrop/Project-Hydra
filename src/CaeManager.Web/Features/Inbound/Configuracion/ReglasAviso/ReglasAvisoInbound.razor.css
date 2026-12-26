@@ -14,7 +14,12 @@
 .ra-desplazable { overflow-x: auto; }
 .ra-tabla { width: 100%; min-width: 1180px; table-layout: fixed; }
 /* Con 900 px o menos ya desplaza la tarjeta (lista-design.css): sin esto quedan dos barras anidadas. */
-@media (max-width: 900px) { .ra-desplazable { overflow-x: visible; } }
+@media (max-width: 900px) {
+    .ra-desplazable { overflow-x: visible; }
+    /* lista-design.css da 860 px mínimos a todo hijo de la tarjeta: el aviso de que no hay coincidencias no es una tabla y,
+       con ese ancho, su texto centrado quedaba fuera de la pantalla. */
+    .lista-design.lista-design .tarjeta-listado-contenido > [data-pieza="sin-coincidencias"] { min-width: 0; }
+}
 .ra-configuracion { display: flex; flex-direction: column; gap: var(--space-4); border: 0; padding: 0; margin: 0; min-width: 0; }
 .ra-tabla td { overflow-wrap: anywhere; }
 .ra-tabla th:nth-child(2) { width: 150px; }

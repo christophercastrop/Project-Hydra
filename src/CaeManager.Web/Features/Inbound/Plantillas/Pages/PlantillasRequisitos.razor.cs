@@ -178,7 +178,7 @@ public partial class PlantillasRequisitos
 
     private string SubtituloDe(FilaPlantilla f) =>
         $"{Textos[PlantillaRequisitosUi.ClaveNivel(f.Plantilla.Tipo)]} · "
-        + (_usos.TryGetValue(f.Plantilla.Id, out var usada) ? Textos["UsadaEn", usada].Value : Textos["UsadaSinDato"].Value);
+        + (_usos.TryGetValue(f.Plantilla.Id, out var usada) ? Textos[usada == 1 ? "UsadaEnUno" : "UsadaEn", usada].Value : Textos["UsadaSinDato"].Value);
 
     private async Task CargarDetalleAsync()
     {
