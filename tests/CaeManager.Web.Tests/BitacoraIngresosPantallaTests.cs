@@ -82,12 +82,23 @@ public class BitacoraIngresosPantallaTests : BunitContext
 
         public ListaSegura<object> Enviadas { get; } = [];
 
+        /// <summary>El recuento de entradas sin salida anteriores se pide después del listado y va aparte de <see cref="Enviadas"/>.</summary>
+        public ListaSegura<ObtenerEntradasSinSalidaAnterioresQuery> PedidasAnteriores { get; } = [];
+
+        public Func<ObtenerEntradasSinSalidaAnterioresQuery, CancellationToken, Task<EntradasSinSalidaAnterioresDto>>? Anteriores { get; set; }
+
         public ObtenerBitacoraIngresosQuery UltimaConsulta =>
             Enviadas.OfType<ObtenerBitacoraIngresosQuery>().Last();
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             await Task.Yield();
+            if (request is ObtenerEntradasSinSalidaAnterioresQuery anteriores)
+            {
+                PedidasAnteriores.Add(anteriores);
+                return (TResponse)(object)(Anteriores is null ? EntradasSinSalidaAnterioresDto.Vacio : await Anteriores(anteriores, cancellationToken));
+            }
+
             Enviadas.Add(request);
             if (request is ObtenerBitacoraIngresosQuery retenida && Compuerta is not null)
                 await Compuerta(retenida);
@@ -196,7 +207,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
         cut.FindComponents<EstadoFila>().Select(e => (e.Instance.Texto, e.Instance.Correcto, e.Instance.Motivo))
             .Should().Equal(("Sin salida", false, "No suma horas"), ("Completo", true, null));
         Pastilla(cut, "Empresa contratista").Instance.Opciones.Select(o => o.Texto).Should().Contain("Empresa no disponible");
-        cut.Find("[data-pieza=resumen-bitacora]").TextContent.Should().Contain("Registros: 2").And.Contain("Entradas sin salida: 1");
+        cut.Find("[data-pieza=resumen-bitacora]").TextContent.Should().Contain("Registros: 2").And.Contain("Entradas sin salida en este periodo: 1");
     }
 
     [Fact]
@@ -222,8 +233,8 @@ public class BitacoraIngresosPantallaTests : BunitContext
 
     // Los recuentos son del periodo, no del historial: una entrada anterior sin salida no está en la cifra.
     [Theory]
-    [InlineData("es-ES", "Del 24/11/2026 al 23/12/2026 · Registros: 2 · Entradas sin salida: 1")]
-    [InlineData("ca-ES", "Del 24/11/2026 al 23/12/2026 · Registres: 2 · Entrades sense sortida: 1")]
+    [InlineData("es-ES", "Del 24/11/2026 al 23/12/2026 · Registros: 2 · Entradas sin salida en este periodo: 1")]
+    [InlineData("ca-ES", "Del 24/11/2026 al 23/12/2026 · Registres: 2 · Entrades sense sortida en aquest període: 1")]
     public void El_recuento_dice_el_periodo_que_cuenta(string idioma, string texto)
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojQueAvanza(new(2026, 12, 23, 11, 0, 0, TimeSpan.Zero)));
@@ -236,6 +247,151 @@ public class BitacoraIngresosPantallaTests : BunitContext
             Cargada().Find("[data-pieza=resumen-bitacora]").TextContent.Should().Be(texto);
         }
         finally { CultureInfo.CurrentUICulture = anterior; }
+    }
+
+    private static string AvisoAnteriores(IRenderedComponent<BitacoraIngresos> cut) =>
+        cut.Find("[data-pieza=entradas-anteriores] [role=status]").TextContent.Trim();
+
+    [Theory]
+    [InlineData(1, "Hay 1 entrada sin salida anterior al 24/11/2026, en los 366 días previos.")]
+    [InlineData(3, "Hay 3 entradas sin salida anteriores al 24/11/2026, en los 366 días previos.")]
+    public async Task Avisa_de_las_entradas_sin_salida_anteriores_y_deja_verlas(int total, string aviso)
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojQueAvanza(new(2026, 12, 23, 11, 0, 0, TimeSpan.Zero)));
+        var mediador = Preparar([Ingreso("Ana Pérez", new DateTime(2026, 12, 22, 7, 0, 0, DateTimeKind.Utc), null)]);
+        var anterior = Ingreso("Luis Gil", new DateTime(2026, 11, 20, 7, 0, 0, DateTimeKind.Utc), null, empresa: null);
+        mediador.Anteriores = (q, _) => Task.FromResult(new EntradasSinSalidaAnterioresDto(total, q.ConEntradas ? [anterior] : []));
+
+        var cut = Cargada();
+
+        cut.WaitForAssertion(() => AvisoAnteriores(cut).Should().Be(aviso), TimeSpan.FromSeconds(5));
+        cut.FindAll("[data-anterior]").Should().BeEmpty("solo se ha contado");
+        var boton = cut.Find("[data-pieza=entradas-anteriores] button");
+        boton.GetAttribute("aria-expanded").Should().Be("false");
+
+        await boton.ClickAsync(new());
+
+        cut.WaitForAssertion(() => cut.FindAll("[data-anterior]").Should().ContainSingle(), TimeSpan.FromSeconds(5));
+        cut.Find("[data-anterior]").TextContent.Should().Contain("20/11/2026").And.Contain("08:00").And.Contain("Luis Gil")
+            .And.Contain("Empresa no disponible").And.Contain("Planta Zaragoza Norte");
+        cut.Find("[data-pieza=alcance-anteriores]").TextContent.Should().Contain("no indican quién sigue dentro");
+        cut.Find("[data-pieza=alcance-anteriores]").TextContent.Contains("Se muestran las 1 más recientes").Should().Be(total > 1);
+        mediador.PedidasAnteriores.Select(q => q.ConEntradas).Should().Equal(false, true);
+
+        boton = cut.Find("[data-pieza=entradas-anteriores] button");
+        boton.GetAttribute("aria-expanded").Should().Be("true");
+        await boton.ClickAsync(new());
+
+        cut.FindAll("[data-anterior]").Should().BeEmpty();
+        mediador.PedidasAnteriores.Should().HaveCount(2, "ocultar no vuelve a leer");
+    }
+
+    [Fact]
+    public async Task Las_anteriores_se_cuentan_con_los_filtros_del_listado_y_no_otra_vez_al_pasar_de_pagina()
+    {
+        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)], total: 60);
+        var cut = Cargada();
+        cut.WaitForAssertion(() => mediador.PedidasAnteriores.Should().ContainSingle(), TimeSpan.FromSeconds(5));
+
+        await Cambiar(cut, () => cut.FindComponent<PaginadorSimple>().Instance.PaginaActualChanged.InvokeAsync(2));
+        mediador.UltimaConsulta.Pagina.Should().Be(2);
+        mediador.PedidasAnteriores.Should().ContainSingle("la página no cambia lo que hay antes del periodo");
+
+        await Cambiar(cut, () => Pastilla(cut, "Centro").Instance.ValorChanged.InvokeAsync(CentroId.ToString()));
+        await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("ana"));
+
+        cut.WaitForAssertion(() => mediador.PedidasAnteriores.Last().Listado.Should().Match<ObtenerBitacoraIngresosQuery>(q =>
+            q.CentroId == CentroId && q.Trabajador == "ana" && q.Desde == DesdePorDefecto && q.Hasta == HastaPorDefecto), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => AvisoAnteriores(cut).Should().Be(
+            $"No hay entradas sin salida anteriores al {BitacoraIngresosUi.DiaLegible(DesdePorDefecto)} en los 366 días previos."), TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task Si_no_se_pueden_contar_las_anteriores_lo_dice_y_el_listado_sigue()
+    {
+        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);
+        mediador.Anteriores = (_, _) => throw new InvalidOperationException("sin recuento");
+
+        var cut = Cargada();
+
+        cut.WaitForAssertion(() => AvisoAnteriores(cut).Should().StartWith("No se pudo comprobar si hay entradas sin salida anteriores al"), TimeSpan.FromSeconds(5));
+        cut.FindAll("[data-ingreso]").Should().ContainSingle();
+        mediador.Anteriores = null;
+
+        await cut.Find("[data-pieza=entradas-anteriores] button").ClickAsync(new());
+
+        cut.WaitForAssertion(() => AvisoAnteriores(cut).Should().StartWith("No hay entradas sin salida anteriores al"), TimeSpan.FromSeconds(5));
+        mediador.PedidasAnteriores.Should().HaveCount(2);
+    }
+
+    // Las lecturas de un circuito van de una en una: un recuento pendiente retendría la página o el filtro que se acaba de pedir.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_recuento_pendiente_se_abandona_antes_de_que_llegue_el_listado_nuevo_y_luego_se_repite(bool paginando)
+    {
+        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)], total: 60);
+        var lento = new TaskCompletionSource<EntradasSinSalidaAnterioresDto>();
+        CancellationToken delLento = default;
+        mediador.Anteriores = (_, token) =>
+        {
+            if (mediador.PedidasAnteriores.Count > 1)
+                return Task.FromResult(new EntradasSinSalidaAnterioresDto(2, []));
+            delLento = token;
+            return lento.Task;
+        };
+        var cut = Cargada();
+        cut.WaitForAssertion(() => mediador.PedidasAnteriores.Should().ContainSingle(), TimeSpan.FromSeconds(5));
+        AvisoAnteriores(cut).Should().StartWith("Buscando entradas sin salida anteriores al", "sin respuesta no se da por hecho que no haya ninguna");
+        var listadoNuevo = new TaskCompletionSource();
+        mediador.Compuerta = _ => listadoNuevo.Task;
+
+        var cambio = cut.InvokeAsync(() => paginando
+            ? cut.FindComponent<PaginadorSimple>().Instance.PaginaActualChanged.InvokeAsync(2)
+            : Buscador(cut).Instance.ValorChanged.InvokeAsync("ana"));
+
+        cut.WaitForAssertion(() => delLento.IsCancellationRequested.Should().BeTrue("el listado nuevo aún no ha llegado"), TimeSpan.FromSeconds(5));
+        mediador.PedidasAnteriores.Should().ContainSingle("no se vuelve a contar hasta que el listado llegue");
+        listadoNuevo.SetResult();
+        await cambio;
+        cut.WaitForAssertion(() => AvisoAnteriores(cut).Should().StartWith("Hay 2 entradas"), TimeSpan.FromSeconds(5));
+        lento.SetResult(new EntradasSinSalidaAnterioresDto(9, []));
+
+        await cut.InvokeAsync(() => { });
+        AvisoAnteriores(cut).Should().StartWith("Hay 2 entradas");
+        mediador.PedidasAnteriores.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Si_el_listado_falla_no_se_habla_de_las_anteriores()
+    {
+        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)], total: 60);
+        mediador.Anteriores = (_, _) => Task.FromResult(new EntradasSinSalidaAnterioresDto(2, []));
+        var cut = Cargada();
+        cut.WaitForAssertion(() => AvisoAnteriores(cut).Should().StartWith("Hay 2 entradas"), TimeSpan.FromSeconds(5));
+        mediador.FallaLaBitacora = true;
+
+        await Cambiar(cut, () => cut.FindComponent<PaginadorSimple>().Instance.PaginaActualChanged.InvokeAsync(2));
+
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=entradas-anteriores]").Should().BeEmpty(), TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task Sin_listado_no_se_habla_de_las_anteriores()
+    {
+        var mediador = PrepararInforme();
+        mediador.Anteriores = (_, _) => Task.FromResult(new EntradasSinSalidaAnterioresDto(2, []));
+        var cut = Cargada();
+        cut.WaitForAssertion(() => AvisoAnteriores(cut).Should().StartWith("Hay 2 entradas"), TimeSpan.FromSeconds(5));
+
+        await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync(string.Empty));
+        cut.FindAll("[data-pieza=entradas-anteriores]").Should().BeEmpty("sin fechas no hay periodo");
+
+        await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync(BitacoraIngresosUi.Dia(DesdePorDefecto)));
+        cut.WaitForAssertion(() => AvisoAnteriores(cut).Should().StartWith("Hay 2 entradas"), TimeSpan.FromSeconds(5));
+        cut.Find("button[data-vista=resumen]").Click();
+        cut.WaitForAssertion(() => cut.Find("table[data-tabla=resumen]"), TimeSpan.FromSeconds(5));
+        cut.FindAll("[data-pieza=entradas-anteriores]").Should().BeEmpty("el resumen no lleva ese recuento");
     }
 
     // 22:59 UTC son las 23:59 en Madrid: dos minutos después ha cambiado el día de negocio y el de UTC no.

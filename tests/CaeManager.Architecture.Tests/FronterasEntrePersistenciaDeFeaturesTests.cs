@@ -992,6 +992,10 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("AccesoFisico.ObtenerBitacoraIngresosQueryHandler", "IContratosAccesoQueryContext"),
         ("AccesoFisico.ObtenerBitacoraIngresosQueryHandler", "ICentrosQueryContext"),
         ("AccesoFisico.ObtenerBitacoraIngresosQueryHandler", "IEmpresasQueryContext"),
+        // Entradas sin salida anteriores al periodo de la bitácora: la misma consulta con otras fechas, así que lee lo mismo que ella.
+        ("AccesoFisico.ObtenerEntradasSinSalidaAnterioresQueryHandler", "IContratosAccesoQueryContext"),
+        ("AccesoFisico.ObtenerEntradasSinSalidaAnterioresQueryHandler", "ICentrosQueryContext"),
+        ("AccesoFisico.ObtenerEntradasSinSalidaAnterioresQueryHandler", "IEmpresasQueryContext"),
         // Informe de permanencia (AF-11): resume el universo de la bitácora con su misma consulta, así que lee lo mismo que ella.
         ("AccesoFisico.ObtenerInformePermanenciaQueryHandler", "IContratosAccesoQueryContext"),
         ("AccesoFisico.ObtenerInformePermanenciaQueryHandler", "ICentrosQueryContext"),

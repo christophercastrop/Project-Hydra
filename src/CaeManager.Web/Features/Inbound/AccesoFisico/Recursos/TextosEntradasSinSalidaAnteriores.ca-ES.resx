@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Buscando" xml:space="preserve">
+    <value>Cercant entrades sense sortida anteriors al {0}…</value>
+  </data>
+  <data name="Una" xml:space="preserve">
+    <value>Hi ha 1 entrada sense sortida anterior al {0}, en els {1} dies previs.</value>
+  </data>
+  <data name="Varias" xml:space="preserve">
+    <value>Hi ha {2} entrades sense sortida anteriors al {0}, en els {1} dies previs.</value>
+  </data>
+  <data name="Error" xml:space="preserve">
+    <value>No s'ha pogut comprovar si hi ha entrades sense sortida anteriors al {0}.</value>
+  </data>
+  <data name="Ninguna" xml:space="preserve">
+    <value>No hi ha entrades sense sortida anteriors al {0} en els {1} dies previs.</value>
+  </data>
+  <data name="ErrorEntradas" xml:space="preserve">
+    <value>No s'han pogut carregar les entrades anteriors. Torna-ho a provar.</value>
+  </data>
+  <data name="Reintentar" xml:space="preserve">
+    <value>Tornar-ho a provar</value>
+  </data>
+  <data name="Ver" xml:space="preserve">
+    <value>Veure les entrades anteriors</value>
+  </data>
+  <data name="Ocultar" xml:space="preserve">
+    <value>Amagar les entrades anteriors</value>
+  </data>
+  <data name="Tabla" xml:space="preserve">
+    <value>Entrades sense sortida anteriors al període</value>
+  </data>
+  <data name="Alcance" xml:space="preserve">
+    <value>Són entrades sense una sortida registrada; no indiquen qui continua a dins.</value>
+  </data>
+  <data name="Recientes" xml:space="preserve">
+    <value>Es mostren les {0} més recents.</value>
+  </data>
+</root>

@@ -378,6 +378,95 @@ public class ObtenerBitacoraIngresosQueryTests
         validador.Validate(new ObtenerBitacoraIngresosQuery(Desde: Dia.AddDays(-366), Hasta: Dia) { SoloOpciones = true }).IsValid.Should().BeTrue();
     }
 
+    // El listado empieza en Dia: lo anterior no está en su recuento y aquí sí, con la misma definición de «Sin salida».
+    [Fact]
+    public async Task Las_anteriores_son_las_que_el_listado_daria_sin_salida_en_los_366_dias_previos()
+    {
+        var masAntigua = Entrar(_contratoA, _luis, A(Dia.AddDays(-366), 8), "Luis Gil");
+        Entrar(_contratoA, _luis, A(Dia.AddDays(-367), 8), "Luis Gil");
+        var reemplazada = Entrar(_contratoA, _ana, A(Dia.AddDays(-3), 8));
+        Salir(Entrar(_contratoA, _ana, A(Dia.AddDays(-2), 8)), A(Dia.AddDays(-2), 15));
+        // Su salida está ya dentro del periodo: no es una entrada sin salida.
+        Salir(Entrar(_contratoB, _ana, A(Dia.AddDays(-1), 20)), A(Dia, 4));
+        var vispera = Entrar(_contratoB, _luis, A(Dia.AddDays(-1), 23, 59), "Luis Gil");
+        Entrar(_contratoA, _ana, A(Dia, 0));
+        var listado = new ObtenerBitacoraIngresosQuery(Desde: Dia, Hasta: Dia);
+
+        var recuento = await Anteriores().Handle(new(listado), CancellationToken.None);
+        var conEntradas = await Anteriores().Handle(new(listado, ConEntradas: true), CancellationToken.None);
+        var previo = await Handler().Handle(
+            new ObtenerBitacoraIngresosQuery(Desde: Dia.AddDays(-366), Hasta: Dia.AddDays(-1)), CancellationToken.None);
+
+        recuento.Total.Should().Be(3);
+        recuento.Entradas.Should().BeEmpty("solo se pidió el recuento");
+        conEntradas.Total.Should().Be(3);
+        conEntradas.Entradas.Select(e => e.EntradaId).Should().Equal([vispera.Id, reemplazada.Id, masAntigua.Id], "la más reciente primero");
+        previo.EntradasSinSalida.Should().Be(recuento.Total);
+        conEntradas.Entradas.Should().Equal(previo.Ingresos.Elementos.Where(i => i.SalidaUtc is null));
+    }
+
+    [Fact]
+    public async Task Las_anteriores_respetan_la_cartera_y_los_filtros_del_listado()
+    {
+        var deA = Entrar(_contratoA, _ana, A(Dia.AddDays(-2), 8));
+        var deAOtra = Entrar(_contratoAOtra, _luis, A(Dia.AddDays(-2), 9), "Luis Gil");
+        var deB = Entrar(_contratoB, _luis, A(Dia.AddDays(-2), 10), "Luis Gil");
+        var listado = new ObtenerBitacoraIngresosQuery(Desde: Dia, Hasta: Dia);
+
+        async Task<IEnumerable<Guid>> Ids(ObtenerBitacoraIngresosQuery consulta, params Guid[]? cartera)
+        {
+            var alcance = cartera is null ? null : new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: cartera);
+            var anteriores = await Anteriores(alcance).Handle(new(consulta, ConEntradas: true), CancellationToken.None);
+            anteriores.Total.Should().Be(anteriores.Entradas.Count);
+            return anteriores.Entradas.Select(e => e.EntradaId);
+        }
+
+        (await Ids(listado, null)).Should().BeEquivalentTo([deA.Id, deAOtra.Id, deB.Id], "control");
+        (await Ids(listado, _clienteA.Id)).Should().BeEquivalentTo([deA.Id, deAOtra.Id]);
+        (await Ids(listado, [])).Should().BeEmpty("una cartera vacía no ve nada");
+        (await Ids(listado with { CentroId = _centroB.Id }, null)).Should().Equal([deB.Id]);
+        (await Ids(listado with { CentroId = _centroB.Id }, _clienteA.Id)).Should().BeEmpty("el filtro no amplía la cartera");
+        (await Ids(listado with { EmpresaContratistaId = _otraContratista.Id }, null)).Should().Equal([deAOtra.Id]);
+        (await Ids(listado with { Trabajador = "luis" }, null)).Should().BeEquivalentTo([deAOtra.Id, deB.Id]);
+        // La página y las opciones del listado no cambian lo que se cuenta.
+        (await Ids(listado with { Pagina = 9, TamanoPagina = 1, SoloOpciones = true }, null)).Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task Las_anteriores_traen_como_mucho_50_filas_y_el_recuento_entero()
+    {
+        for (var i = 0; i < 53; i++)
+            Entrar(_contratoA, Guid.NewGuid(), A(Dia.AddDays(-1), 8).AddMinutes(i));
+
+        var anteriores = await Anteriores().Handle(
+            new(new ObtenerBitacoraIngresosQuery(Desde: Dia, Hasta: Dia), ConEntradas: true), CancellationToken.None);
+
+        anteriores.Total.Should().Be(53);
+        anteriores.Entradas.Should().HaveCount(50);
+        anteriores.Entradas[0].EntradaUtc.Should().Be(A(Dia.AddDays(-1), 8).AddMinutes(52), "se quedan las más recientes");
+    }
+
+    [Fact]
+    public async Task Las_anteriores_piden_LeerInbound_y_las_dos_fechas_del_listado()
+    {
+        Entrar(_contratoA, _ana, A(Dia.AddDays(-2), 8));
+        var listado = new ObtenerBitacoraIngresosQuery(Desde: Dia, Hasta: Dia);
+        var validador = new ObtenerEntradasSinSalidaAnterioresQueryValidator();
+
+        (await Anteriores(puerta: new AutorizacionInboundSoloCon(CapacidadInbound.ControlarAcceso))
+            .Handle(new(listado, ConEntradas: true), CancellationToken.None)).Should().Be(EntradasSinSalidaAnterioresDto.Vacio);
+        validador.Validate(new ObtenerEntradasSinSalidaAnterioresQuery(listado)).IsValid.Should().BeTrue();
+        validador.Validate(new ObtenerEntradasSinSalidaAnterioresQuery(listado with { Desde = null })).IsValid.Should().BeFalse();
+        validador.Validate(new ObtenerEntradasSinSalidaAnterioresQuery(listado with { Desde = DateOnly.MinValue })).IsValid.Should().BeFalse();
+        // Una fecha casi al principio del calendario no desborda al restar los días.
+        (await Anteriores().Handle(new(listado with { Desde = new DateOnly(1, 1, 3) }), CancellationToken.None)).Total.Should().Be(0);
+    }
+
+    private ObtenerEntradasSinSalidaAnterioresQueryHandler Anteriores(
+        AlcanceDatosServiceFalso? alcance = null, IAutorizacionInbound? puerta = null) =>
+        new(_bitacora, _contratos, _centros, _empresas, alcance ?? new AlcanceDatosServiceFalso(),
+            puerta ?? new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso());
+
     /// <summary>
     /// Con el registro de <c>AddApplication</c>: MediatR, el validador y el behavior que lo ejecuta. Los demás behaviors piden
     /// Infrastructure y no entran.

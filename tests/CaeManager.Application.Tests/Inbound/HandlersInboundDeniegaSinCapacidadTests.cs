@@ -43,6 +43,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["AccesoFisico.Presentes.ObtenerListaEvacuacionEnPorteriaQueryHandler"] = CapacidadInbound.ControlarAcceso,
         ["AccesoFisico.Presentes.ObtenerPresentesAhoraDelCentroQueryHandler"] = CapacidadInbound.LeerInbound,
         ["AccesoFisico.Presentes.ObtenerPresentesAhoraEnPorteriaQueryHandler"] = CapacidadInbound.ControlarAcceso,
+        ["AccesoFisico.Bitacora.ObtenerEntradasSinSalidaAnterioresQueryHandler"] = CapacidadInbound.LeerInbound,
         ["AccesoFisico.Informes.ObtenerInformePermanenciaQueryHandler"] = CapacidadInbound.LeerInbound,
         ["AccesoFisico.Credenciales.EmitirCredencialCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["AccesoFisico.Credenciales.RegenerarCredencialCommandHandler"] = CapacidadInbound.GestionarInbound,
@@ -345,6 +346,9 @@ public class HandlersInboundDeniegaSinCapacidadTests
         if (respuesta is CaeManager.Application.Inbound.AccesoFisico.Bitacora.BitacoraIngresosDto bitacora)
             return bitacora.Ingresos.Elementos.Count == 0 && bitacora.Ingresos.TotalElementos == 0 && bitacora.EntradasSinSalida == 0
                 && bitacora.Centros.Count == 0 && bitacora.EmpresasContratistas.Count == 0;
+        // Las entradas sin salida anteriores al periodo: ni recuento ni filas.
+        if (respuesta is CaeManager.Application.Inbound.AccesoFisico.Bitacora.EntradasSinSalidaAnterioresDto anteriores)
+            return anteriores.Total == 0 && anteriores.Entradas.Count == 0;
         // Los Centros propios: ninguno y sin ofrecer el alta.
         if (respuesta is CaeManager.Application.Inbound.CentrosPropios.CentrosPropiosDto propios)
             return !propios.PuedeCrear && propios.Centros.Count == 0;
