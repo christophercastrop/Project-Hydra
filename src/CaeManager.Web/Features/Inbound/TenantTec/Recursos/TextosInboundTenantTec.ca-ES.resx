@@ -73,7 +73,7 @@
     <value>Veure requeriments</value>
   </data>
   <data name="AvVence" xml:space="preserve">
-    <value>Venç aviat</value>
+    <value>Per vèncer</value>
   </data>
   <data name="AvVenceEl" xml:space="preserve">
     <value>Venç el {0}</value>
@@ -202,7 +202,7 @@
     <value>Historial</value>
   </data>
   <data name="DetLecturaAviso" xml:space="preserve">
-    <value>A revisar</value>
+    <value>Per revisar</value>
   </data>
   <data name="DetLecturaCorrecta" xml:space="preserve">
     <value>Llegit correctament</value>

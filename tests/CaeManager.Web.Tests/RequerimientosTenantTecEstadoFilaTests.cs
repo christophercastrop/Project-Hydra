@@ -174,20 +174,29 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
     [InlineData("ca-ES", "Vigència: Per vèncer", "Treu el filtre: Vigència")]
     public void Un_filtro_activo_sale_como_chip_y_su_boton_lo_quita(string cultura, string chip, string quitar) => EnCultura(cultura, () =>
     {
-        var cut = Pantalla(Fila(), Fila(vigencia: VigenciaRequerimientoTec.Proximo));
+        var cut = Pantalla(Fila(), Fila(vigencia: VigenciaRequerimientoTec.Proximo), Fila(vigencia: VigenciaRequerimientoTec.Urgente));
         var pastilla = cut.FindComponents<PastillaFiltro>()[3];
 
         cut.InvokeAsync(() => pastilla.Instance.ValorChanged.InvokeAsync(nameof(VigenciaRequerimientoTec.Proximo)));
 
-        cut.FindAll("tbody tr").Should().ContainSingle();
+        cut.FindAll("tbody tr").Should().HaveCount(2, "«Por vencer» reúne los dos valores que se rotulan así");
         cut.Find(".chip-filtro").TextContent.Trim().Should().Be(chip);
         cut.Find(".chip-filtro-quitar").GetAttribute("aria-label").Should().Be(quitar);
 
         cut.Find(".chip-filtro-quitar").Click();
 
-        cut.FindAll("tbody tr").Should().HaveCount(2);
+        cut.FindAll("tbody tr").Should().HaveCount(3);
         cut.FindAll(".chip-filtro").Should().BeEmpty();
     });
+
+    [Fact]
+    public void El_filtro_de_vigencia_no_repite_rotulos()
+    {
+        var cut = Pantalla(Fila());
+        var opciones = cut.FindComponents<PastillaFiltro>()[3].Instance.Opciones;
+
+        opciones.Select(o => o.Texto).Should().OnlyHaveUniqueItems().And.ContainSingle(t => t == "Por vencer");
+    }
 
     [Fact]
     public void La_franja_cuenta_y_filtra_como_Vencido_lo_que_la_fila_rotula_Vencido()
@@ -202,6 +211,17 @@ public sealed class RequerimientosTenantTecEstadoFilaTests : BunitContext
 
         cut.FindAll("tbody tr").Should().ContainSingle();
         CeldaEstado(cut).TextContent.Should().NotContain("Vencido");
+    }
+
+    // En móvil la fila se recoloca como ficha (ListasInboundEnMovilCssTests): el CSS se apoya en estas clases.
+    [Fact]
+    public void La_fila_marca_la_tabla_y_la_celda_de_la_accion_para_recolocarlas_en_movil()
+    {
+        var fila = Fila(EstadoRequerimientoTec.PendienteDeSubir, VigenciaRequerimientoTec.SinVigencia) with { Accion = AccionRequerimientoTec.Subir, AdmiteSubida = true };
+        var cut = Pantalla(fila);
+
+        cut.Find("table").ClassList.Should().Contain("req-tabla");
+        cut.Find("tbody tr td.req-accion button").TextContent.Trim().Should().Be("Gestionar");
     }
 
     [Fact]

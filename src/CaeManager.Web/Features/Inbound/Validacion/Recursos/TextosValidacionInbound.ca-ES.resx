@@ -10,7 +10,13 @@
     <value>Selecciona la conclusió del certificat</value>
   </data>
   <data name="ArchivoNoExaminado" xml:space="preserve">
-    <value>El fitxer del document no és el que havies descarregat. Descarrega'l, revisa'l i torna a decidir.</value>
+    <value>El fitxer del document ja no és el que havies rebut. Revisa l'actual i torna a decidir.</value>
+  </data>
+  <data name="ArchivoRecibido" xml:space="preserve">
+    <value>Document rebut.</value>
+  </data>
+  <data name="AyudaEsperaArchivo" xml:space="preserve">
+    <value>Per decidir cal el document sencer. Espera que es carregui o descarrega'l; si no arriba, recarrega la pàgina; si continua igual, avisa el suport.</value>
   </data>
   <data name="ArchivoNuevo" xml:space="preserve">
     <value>Ha arribat un fitxer nou del document. Revisa'l abans de decidir.</value>
@@ -19,7 +25,7 @@
     <value>No consta que aquesta pantalla hagi rebut el document sencer. Espera que acabi o torna a descarregar-lo, revisa'l i decideix.</value>
   </data>
   <data name="CertificadoNoExaminado" xml:space="preserve">
-    <value>El certificat no és el que havies descarregat en triar la conclusió, o encara no l'has descarregat sencer. Descarrega'l, revisa'l i torna a triar la conclusió.</value>
+    <value>El certificat no és el que havies revisat en triar la conclusió, o encara no s'ha obert o descarregat sencer. Obre'l o descarrega'l, revisa'l i torna a triar la conclusió.</value>
   </data>
   <data name="CertificadoSinTipoDeOrigen" xml:space="preserve">
     <value>L'Empresa contractista no l'ha pujat com a certificat d'aptitud. Demana-li que el pugi amb el tipus «{0}»; si ja el fa servir, escriu a Suport TALVEG.</value>
@@ -43,7 +49,13 @@
     <value>En validar, la conclusió i una còpia del certificat es desen a l'instant. La validació no es pot desfer.</value>
   </data>
   <data name="AyudaValidarCertificado" xml:space="preserve">
-    <value>Per validar, descarrega el certificat, revisa'l i tria'n després la conclusió.</value>
+    <value>Per validar, obre el certificat en pantalla o descarrega'l, revisa'l i tria'n després la conclusió.</value>
+  </data>
+  <data name="AyudaElegirConclusion" xml:space="preserve">
+    <value>Per validar, tria la conclusió d'aptitud.</value>
+  </data>
+  <data name="SoloSePuedeValidar" xml:space="preserve">
+    <value>Aquest certificat no es pot rebutjar ni marcar com a incomplet.</value>
   </data>
   <data name="ValidarConConclusion" xml:space="preserve">
     <value>Validar amb la conclusió «{0}»</value>
@@ -55,7 +67,7 @@
     <value>Mentre actues en nom d'un altre usuari no es pot validar.</value>
   </data>
   <data name="Descargar" xml:space="preserve">
-    <value>Descarregar</value>
+    <value>Descarregar el document</value>
   </data>
   <data name="DestinosNoDisponibles" xml:space="preserve">
     <value>Validar per a altres Centres encara no està disponible.</value>
@@ -97,13 +109,13 @@
     <value>Sense lectura amb IA</value>
   </data>
   <data name="SinPaginasConDescarga" xml:space="preserve">
-    <value>El document no es pot mostrar. Descarrega'l per revisar-lo.</value>
+    <value>No s'ha pogut mostrar el document. Descarrega'l per revisar-lo.</value>
   </data>
   <data name="SinPaginasNiDescarga" xml:space="preserve">
     <value>El document encara no es pot mostrar ni descarregar aquí.</value>
   </data>
   <data name="SinPropuesta" xml:space="preserve">
-    <value>Descarrega el document i comprova les dades.</value>
+    <value>Revisa el document i comprova les dades.</value>
   </data>
   <data name="TipoFueraDeCatalogo" xml:space="preserve">
     <value>«{0}» no és al teu catàleg de tipus de document: encara no es pot registrar el veredicte.</value>
@@ -384,9 +396,6 @@
   <data name="RevisarLectura" xml:space="preserve">
     <value>Comprova les dades al document.</value>
   </data>
-  <data name="ConfirmarValidacion" xml:space="preserve">
-    <value>Prem Validar per confirmar o Esc per cancel·lar.</value>
-  </data>
   <data name="AtajosTeclado" xml:space="preserve">
     <value>Dreceres de teclat</value>
   </data>
@@ -397,7 +406,7 @@
     <value>Validar (si hi ha errors o alguna dada sense detectar, demana confirmació)</value>
   </data>
   <data name="AtajoRechazar" xml:space="preserve">
-    <value>Rebutjar (torna a prémer R per confirmar)</value>
+    <value>Obrir el rebuig (fora del text, torna a prémer R per confirmar)</value>
   </data>
   <data name="AtajoIncompleto" xml:space="preserve">
     <value>Marcar com a incomplet (torna a prémer I per confirmar)</value>
@@ -490,7 +499,7 @@
     <value>El venciment no pot ser anterior a l'emissió.</value>
   </data>
   <data name="AyudaRechazar" xml:space="preserve">
-    <value>Revisa el motiu i torna a prémer Rebutjar (R) per confirmar.</value>
+    <value>Tria un motiu pel seu número, revisa el text i prem «Rebutjar document» per confirmar.</value>
   </data>
   <data name="AyudaIncompleto" xml:space="preserve">
     <value>Tria què falta i torna a prémer Marcar com a incomplet (I) per confirmar.</value>
@@ -532,7 +541,7 @@
     <value>Encara no es pot registrar el veredicte: la validació no està disponible.</value>
   </data>
   <data name="ErrorVeredicto" xml:space="preserve">
-    <value>No s'ha pogut registrar el veredicte.</value>
+    <value>No s'ha pogut registrar el veredicte. Torna-ho a provar.</value>
   </data>
   <data name="DeshacerSinConfirmar" xml:space="preserve">
     <value>No s'ha pogut confirmar si la decisió s'ha desfet.</value>
@@ -706,7 +715,7 @@
     <value>Lot desfet: els documents tornen a la cua.</value>
   </data>
   <data name="ErrorDeshacerLote" xml:space="preserve">
-    <value>No s'ha pogut desfer el lot.</value>
+    <value>No s'ha pogut desfer el lot. Torna-ho a provar.</value>
   </data>
   <data name="DeshacerSegundos" xml:space="preserve">
     <value>Desfer ({0} s)</value>
@@ -740,5 +749,53 @@
   </data>
   <data name="RegistradaSinAplicar" xml:space="preserve">
     <value>Encara sense aplicar: pots desfer-ho fins que s'acabi el compte enrere.</value>
+  </data>
+  <data name="VisorCargando" xml:space="preserve">
+    <value>Carregant el document…</value>
+  </data>
+  <data name="VisorVerCertificado" xml:space="preserve">
+    <value>Veure el certificat</value>
+  </data>
+  <data name="VisorCertificadoSinAbrir" xml:space="preserve">
+    <value>El certificat no es mostra fins que l'obris. Revisa'l i tria després la seva conclusió.</value>
+  </data>
+  <data name="VisorVolver" xml:space="preserve">
+    <value>Tornar a la decisió</value>
+  </data>
+  <data name="VisorAtajos" xml:space="preserve">
+    <value>Amb el focus dins del document, aquestes dreceres no responen. Prem Tab fins a sortir del document i tria «Tornar a la decisió».</value>
+  </data>
+  <data name="ValidarDocumento" xml:space="preserve">
+    <value>Validar document</value>
+  </data>
+  <data name="RechazarDocumento" xml:space="preserve">
+    <value>Rebutjar document</value>
+  </data>
+  <data name="TextoIlegible" xml:space="preserve">
+    <value>No es llegeix bé. Puja una còpia completa i nítida.</value>
+  </data>
+  <data name="TextoEquivocado" xml:space="preserve">
+    <value>Aquest fitxer no és {0}. Puja el que es demana.</value>
+  </data>
+  <data name="TextoDatos" xml:space="preserve">
+    <value>Les dades no coincideixen amb la fitxa. Revisa el nom i el DNI o el CIF.</value>
+  </data>
+  <data name="TextoFueraVigencia" xml:space="preserve">
+    <value>El document està vençut. Puja'n un en vigor.</value>
+  </data>
+  <data name="TextoFirma" xml:space="preserve">
+    <value>Falta la signatura o el segell. Puja el document signat.</value>
+  </data>
+  <data name="TextoFormato" xml:space="preserve">
+    <value>Puja el document en PDF.</value>
+  </data>
+  <data name="AtajoMotivo" xml:space="preserve">
+    <value>Triar el motiu del rebuig</value>
+  </data>
+  <data name="AyudaConfirmarValidar" xml:space="preserve">
+    <value>Retorn per validar, Esc per cancel·lar.</value>
+  </data>
+  <data name="AyudaConfirmarCertificado" xml:space="preserve">
+    <value>Prem «Validar document» per confirmar o Esc per cancel·lar.</value>
   </data>
 </root>

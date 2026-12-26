@@ -1,0 +1,10 @@
+/* Ocupa lo que le deje quien lo contiene; el alto lo decide la pantalla. */
+.vdv { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: var(--space-2); }
+.vdv-hueco { position: relative; flex: 1; min-height: 0; border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); overflow: hidden; background: var(--color-bg); }
+.vdv-marco { position: absolute; inset: 0; }
+.vdv-iframe { display: block; width: 100%; height: 100%; border: 0; }
+/* Tapa el marco hasta que el servidor empieza a entregar: una negativa nunca se llega a ver. */
+.vdv-cargando { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; background: var(--color-bg); color: var(--color-text-muted); font-size: 13px; }
+.vdv-aviso { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); flex: 1; padding: var(--space-3); text-align: center; font-size: 13px; color: var(--color-text-muted); }
+.vdv-aviso p { margin: 0; }
+.vdv-volver { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--color-primary-500); font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; }

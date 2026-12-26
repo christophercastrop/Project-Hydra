@@ -1049,6 +1049,12 @@
   <data name="SeccionCentrosValidacionDescripcion" xml:space="preserve">
     <value>Cada Centre i els seus contractes</value>
   </data>
+  <data name="SeccionEmpresasContratistas" xml:space="preserve">
+    <value>Empreses contractistes</value>
+  </data>
+  <data name="SeccionEmpresasContratistasDescripcion" xml:space="preserve">
+    <value>Cada Empresa contractista i els seus contractes</value>
+  </data>
   <data name="SeccionUsuariosDescripcion" xml:space="preserve">
     <value>Persones i què veu cadascuna</value>
   </data>
