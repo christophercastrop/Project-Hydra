@@ -1,3 +1,5 @@
+using CaeManager.Domain.Trabajadores;
+
 namespace CaeManager.Application.Importacion.Maestra;
 
 /// <summary>
@@ -41,4 +43,5 @@ public record CentroMaestraDto(
 /// <summary>Trabajador (clave: identidad normalizada). <c>CarpetaActual</c> se conserva para el Paso 2; aquí no se guarda.</summary>
 public record TrabajadorMaestraDto(
     int Fila, string Nombre, string Apellidos, string Identidad, string CifEmpresa, string CarpetaActual,
-    string Puesto, DateOnly FechaNacimiento, string? Email, string? Telefono, string? Observaciones, bool YaExiste);
+    string Puesto, DateOnly FechaNacimiento, string? Email, string? Telefono, string? Observaciones,
+    TipoContratacion TipoContratacion, bool YaExiste);

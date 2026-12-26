@@ -515,7 +515,8 @@ public class PlantillaCombinadaAlineacionAnalisisEjecucionTests : IAsyncLifetime
             conCandado
                 ? new LimiteEmpresaPropia(contexto, _tenantActual, new AlertaOperativaInerte(),
                     new CandadoEmpresaPropia(contexto, new TransaccionDeComando(contexto), _tenantActual))
-                : new LimiteEmpresaPropiaSinAplicar());
+                : new LimiteEmpresaPropiaSinAplicar(),
+            new CaeManager.Application.Centros.RequisitosMinimosDeCentro(contexto, new TipoDocumentoCentroRepository(contexto)));
 
         return await handler.Handle(
             new EjecutarImportacionCombinadaCommand(plan, ReemplazarExistentes: reemplazar), CancellationToken.None);
