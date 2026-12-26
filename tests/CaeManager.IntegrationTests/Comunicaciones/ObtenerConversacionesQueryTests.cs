@@ -599,6 +599,52 @@ public class ObtenerConversacionesQueryTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Con_la_misma_fecha_cada_conversacion_sale_en_una_sola_pagina()
+    {
+        await using (var contexto = CrearContexto())
+        {
+            for (var i = 0; i < 25; i++)
+                contexto.Conversaciones.Add(ConMensajeEn($"Conversación {i:D2}", new DateTime(2026, 11, 20, 9, 0, 0, DateTimeKind.Utc)));
+            await contexto.SaveChangesAsync();
+        }
+
+        var paginas = new List<Guid>();
+        for (var pagina = 1; pagina <= 5; pagina++)
+            paginas.AddRange((await EjecutarAsync(new ObtenerConversacionesQuery(Pagina: pagina, TamanoPagina: 5))).Elementos.Select(c => c.Id));
+
+        paginas.Should().HaveCount(25).And.OnlyHaveUniqueItems();
+        paginas.Select(id => id.ToString("N")).Should().BeInAscendingOrder(StringComparer.Ordinal, "a igual fecha decide el Id");
+    }
+
+    /// <summary>La traducción a SQL de los límites del mes peninsular: los dos bordes y el cambio de hora de por medio.</summary>
+    [Fact]
+    public async Task El_filtro_por_mes_corta_en_la_medianoche_peninsular()
+    {
+        await using (var contexto = CrearContexto())
+        {
+            contexto.Conversaciones.AddRange(
+                ConMensajeEn("Último de septiembre", new DateTime(2026, 9, 30, 21, 59, 59, DateTimeKind.Utc)),
+                ConMensajeEn("Primero de octubre", new DateTime(2026, 9, 30, 22, 0, 0, DateTimeKind.Utc)),
+                ConMensajeEn("Último de octubre", new DateTime(2026, 10, 31, 22, 59, 59, DateTimeKind.Utc)),
+                ConMensajeEn("Primero de noviembre", new DateTime(2026, 10, 31, 23, 0, 0, DateTimeKind.Utc)));
+            await contexto.SaveChangesAsync();
+        }
+
+        var octubre = await EjecutarAsync(new ObtenerConversacionesQuery(Anio: 2026, Mes: 10));
+
+        octubre.Elementos.Select(c => c.Asunto).Should().Equal("Último de octubre", "Primero de octubre");
+    }
+
+    private static Conversacion ConMensajeEn(string asunto, DateTime fechaUtc)
+    {
+        var conversacion = new Conversacion(asunto);
+        conversacion.AgregarMensaje(
+            DireccionMensaje.Entrante, CanalConversacion.Correo, "cliente@externo.test", "<p>Cuerpo</p>", fechaUtc: fechaUtc);
+        conversacion.AlinearFechaConLosMensajes();
+        return conversacion;
+    }
+
+    [Fact]
     public async Task Esperando_cliente_es_filtro_de_servidor_y_no_se_pierde_al_paginar()
     {
         // La reclasificación a filtro de servidor existe exactamente para
