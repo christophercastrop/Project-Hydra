@@ -5,6 +5,7 @@ using CaeManager.Application.Empresas.Queries.ObtenerEmpresaPorId;
 using CaeManager.Application.Facturacion.Commands.EliminarTarifaCliente;
 using CaeManager.Application.Facturacion.Queries.ObtenerTarifasCliente;
 using CaeManager.Application.Trabajadores.Commands.ResolverDeteccionAusente;
+using CaeManager.Application.Trabajadores.Queries.ObtenerAnalisisFallidosPorEmpresa;
 using CaeManager.Application.Trabajadores.Queries.ObtenerDeteccionesPorEmpresa;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Trabajadores;
@@ -118,11 +119,13 @@ public class ConfirmacionAccionesDestructivasTests : BunitContext
             ObtenerEmpresaPorIdQuery => (object)new EmpresaDetalleDto(
                 EmpresaId, "Montajes Ebro S.L.", null, DateTime.UtcNow, [], Guid.NewGuid()),
             ObtenerDeteccionesPorEmpresaQuery => Result.Exito<IReadOnlyList<DeteccionTrabajadorDto>>(new[] { ausente }),
+            ObtenerAnalisisFallidosPorEmpresaQuery => Result.Exito<IReadOnlyList<AnalisisFallidoDto>>([]),
             ResolverDeteccionAusenteCommand c => alResolver(c),
             _ => throw new NotSupportedException($"Petición no prevista en este test: {peticion.GetType().Name}.")
         });
 
         Services.AddScoped<IMediator>(_ => mediator);
+        Services.AddLocalization();
         Services.AddScoped<ToastService>();
 
         // Las acciones de fila van en SoloConEscritura: el test las pulsa con un rol que escribe.

@@ -702,6 +702,11 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Documentos.RenovarDocumentoCommandHandler", "IProyectosQueryContext"),
         ("Documentos.RenovarDocumentoCommandHandler", "ITiposDocumentoQueryContext"),
         ("Documentos.RenovarDocumentoCommandHandler", "ITrabajoAnalisisDocumentoRepository"),
+        // Vuelve a encolar el análisis y comprueba lo mismo que el análisis antes de leer (CondicionesDeteccionTrabajadores).
+        ("Documentos.VolverAAnalizarListadoCommandHandler", "IEmpresasQueryContext"),
+        ("Documentos.VolverAAnalizarListadoCommandHandler", "ITiposDocumentoQueryContext"),
+        ("Documentos.VolverAAnalizarListadoCommandHandler", "ITrabajadoresQueryContext"),
+        ("Documentos.VolverAAnalizarListadoCommandHandler", "ITrabajoAnalisisDocumentoRepository"),
         // Mismo par que RenovarDocumentoCommandHandler: DocumentoAlcanceExtensions.DocumentoVisibleAsync
         // necesita IProyectosQueryContext para resolver el ClienteId de un Documento de Proyecto,
         // y la guarda de perfil oficial (Fase A de firma en campo) necesita ITiposDocumentoQueryContext.
@@ -1376,6 +1381,10 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Trabajadores.EliminarTrabajadorCommandHandler", "IAsignacionRepository"),
         ("Trabajadores.EliminarTrabajadoresCommandHandler", "IAsignacionRepository"),
         ("Trabajadores.ObtenerDeteccionesPendientesQueryHandler", "IEmpresasQueryContext"),
+        // Listados de una Empresa (Documento y su Tipo) cuyo último análisis de personal falló.
+        ("Trabajadores.ObtenerAnalisisFallidosPorEmpresaQueryHandler", "IDocumentosQueryContext"),
+        ("Trabajadores.ObtenerAnalisisFallidosPorEmpresaQueryHandler", "ITiposDocumentoQueryContext"),
+        ("Trabajadores.ObtenerAnalisisFallidosPorEmpresaQueryHandler", "ITrabajoAnalisisDocumentoRepository"),
         ("Trabajadores.ObtenerDeteccionesPorEmpresaQueryHandler", "IAsignacionesQueryContext"),
         ("Trabajadores.ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler", "IAsignacionesQueryContext"),
         ("Trabajadores.ObtenerDocumentacionPorCentroDeTrabajadorQueryHandler", "ICentrosQueryContext"),

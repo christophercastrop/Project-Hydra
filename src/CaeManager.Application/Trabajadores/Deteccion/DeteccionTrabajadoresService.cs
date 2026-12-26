@@ -76,24 +76,14 @@ public class DeteccionTrabajadoresService(
         if (documento is null || documento.EmpresaId is null || string.IsNullOrWhiteSpace(documento.ArchivoUrl))
             return "El Documento ya no está en uso, no es de una Empresa o no tiene archivo: no hay nada que leer.";
 
-        var tipoDocumento = await tiposDocumentoContext.TiposDocumento
-            .FirstOrDefaultAsync(t => t.Id == documento.TipoDocumentoId, cancellationToken);
-
-        if (tipoDocumento is null || !tipoDocumento.LecturaIaActiva || !tipoDocumento.DeteccionTrabajadoresActiva)
-            return "El Tipo de Documento no existe o no tiene activa la lectura con IA o la detección de Trabajadores con IA.";
-
         var empresaId = documento.EmpresaId.Value;
-
         var clientesVinculados = await empresasContext.ClientesVinculadosAsync(empresaId, cancellationToken);
+        if (await CondicionesDeteccionTrabajadores.MotivoParaNoLeerAsync(
+                documento, clientesVinculados, tiposDocumentoContext, trabajadoresContext, cancellationToken) is { } motivo)
+            return motivo;
 
-        if (clientesVinculados.Count > 0 && await TodosLosClientesLoTienenDesactivadoAsync(clientesVinculados, tipoDocumento.Id, cancellationToken))
-            return "Todos los Clientes empresariales vinculados tienen desactivada la lectura con IA de este Tipo de Documento.";
-
-        var yaHayDeteccionPendiente = await trabajadoresContext.DeteccionesTrabajador
-            .AnyAsync(d => d.DocumentoId == documentoId && !d.Resuelta, cancellationToken);
-
-        if (yaHayDeteccionPendiente)
-            return "El Documento ya tenía una detección de personal por resolver: no se leyó de nuevo.";
+        var tipoDocumento = await tiposDocumentoContext.TiposDocumento
+            .FirstAsync(t => t.Id == documento.TipoDocumentoId, cancellationToken);
 
         // La copia que lee la IA sigue reservada en el presupuesto de memoria hasta que acaba la extracción
         // (OWASP API4:2023, ASVS 4.0.3 V12.1.1): el flujo del almacenamiento solo retiene la suya mientras está abierto.
@@ -225,16 +215,6 @@ public class DeteccionTrabajadoresService(
             lote.Restaurar();
             throw;
         }
-    }
-
-    private async Task<bool> TodosLosClientesLoTienenDesactivadoAsync(
-        IReadOnlyList<Guid> clientesVinculados, Guid tipoDocumentoId, CancellationToken cancellationToken)
-    {
-        var overrides = await tiposDocumentoContext.ConfiguracionesIaDocumentoCliente
-            .Where(c => c.TipoDocumentoId == tipoDocumentoId && clientesVinculados.Contains(c.ClienteId))
-            .ToListAsync(cancellationToken);
-
-        return clientesVinculados.All(clienteId => overrides.Any(o => o.ClienteId == clienteId && !o.Activa));
     }
 
     private async Task NotificarGestoresAsync(
