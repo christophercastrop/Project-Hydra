@@ -46,7 +46,7 @@ public class DecisionRiesgoContratoTests
 
     private Task<Result<Guid>> DecidirAsync(bool validar, string rol = "GestorCae")
     {
-        var usuario = new UsuarioLecturaInboundFalso(PapelActivo.Inbound, rol, _persona);
+        var usuario = new UsuarioLecturaInboundFalso(PapelActivo.TenantDeOrigen, rol, _persona);
         var consultas = new ContratosAccesoQueryContextFalso();
         consultas.ListaContratos.Add(_contrato);
         var catalogo = new CatalogoBaseQueryContextFalso();
