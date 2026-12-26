@@ -82,7 +82,7 @@ public class ReactivarAsignacionCommandHandler(
             if (!await plazo.EstaAbiertoAsync(vigente, pedidoUtc, ct))
                 return Result.Fallo(Error.Crear(
                     "Asignacion.PlazoDeshacerCerrado",
-                    "Una baja solo la puede deshacer quien la dio, en los ocho segundos siguientes. Si fue un error, vuelve a asignar al trabajador."));
+                    "Una baja solo la puede deshacer quien la dio, en los ocho segundos siguientes."));
 
             if (await repositorio.ExisteActivaAsync(vigente.TrabajadorId, vigente.CentroId, ct))
                 return Result.Fallo(Error.Crear(

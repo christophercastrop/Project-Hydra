@@ -84,6 +84,32 @@ public class ReactivarAsignacionCommandHandlerTests
     }
 
     [Fact]
+    public async Task El_plazo_se_mide_desde_que_se_pide_y_no_desde_que_se_toma_el_candado()
+    {
+        var asignacion = Cerrada(Alta, Baja);
+        var pedido = new DateTimeOffset(2026, 9, 25, 10, 0, 0, TimeSpan.Zero);
+        var reloj = new RelojQueAvanza { Ahora = pedido };
+        var plazo = new PlazoParaDeshacerBajaFalso();
+        var serializacion = new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa
+        {
+            AlTomarElCandado = () => reloj.Ahora = pedido.AddSeconds(30)
+        };
+
+        await new ReactivarAsignacionCommandHandler(
+                _repositorio, new AutoridadFalsa(), _altaAcreditaciones, _unitOfWork, serializacion, plazo, reloj)
+            .Handle(new ReactivarAsignacionCommand(asignacion.Id), CancellationToken.None);
+
+        plazo.PedidoUtc.Should().Be(pedido.UtcDateTime);
+    }
+
+    private sealed class RelojQueAvanza : TimeProvider
+    {
+        public DateTimeOffset Ahora { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => Ahora;
+    }
+
+    [Fact]
     public async Task Una_asignacion_ya_activa_no_se_reabre()
     {
         var asignacion = new Asignacion(_trabajadorId, _centroId, Alta);
@@ -145,7 +171,6 @@ public class ReactivarAsignacionCommandHandlerTests
     private sealed class AutoridadFalsa : IAutoridadAsignacionesService
     {
         public bool SobreCentro { get; init; } = true;
-        public bool SobreTrabajador { get; init; } = true;
 
         public Task<bool> PuedeModificarAsignacionesDelCentroAsync(Guid centroId, CancellationToken cancellationToken = default) =>
             Task.FromResult(SobreCentro);
@@ -154,11 +179,8 @@ public class ReactivarAsignacionCommandHandlerTests
             IReadOnlyList<Guid> centroIds, CancellationToken cancellationToken = default) =>
             Task.FromResult(SobreCentro ? centroIds : (IReadOnlyList<Guid>)[]);
 
-        public Task<bool> PuedeModificarAsignacionesDelTrabajadorAsync(Guid trabajadorId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(SobreTrabajador);
-
         public Task<IReadOnlyList<Guid>> FiltrarTrabajadoresConAutoridadAsync(
             IReadOnlyList<Guid> trabajadorIds, CancellationToken cancellationToken = default) =>
-            Task.FromResult(SobreTrabajador ? trabajadorIds : (IReadOnlyList<Guid>)[]);
+            Task.FromResult(trabajadorIds);
     }
 }

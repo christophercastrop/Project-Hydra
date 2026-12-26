@@ -56,17 +56,12 @@ public interface IAutoridadAsignacionesService
         IReadOnlyList<Guid> centroIds, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// True si el actor tiene autoridad sobre las Asignaciones de <paramref name="trabajadorId"/>,
-    /// un Trabajador de su cartera — auditoría Módulo 5, hallazgo crítico 6/9. Que exista en el
-    /// Tenant no basta: asignarlo lo traería a la cartera del actor, con su DNI, su contacto y su
-    /// documentación médica. El alta nueva se rige por
-    /// <see cref="FiltrarTrabajadoresParaAltaAsync"/>, y deshacer una baja, por la autoridad sobre el Centro y su plazo. Mismo criterio de "no
-    /// existe" vs. "no es tuyo" que <see cref="PuedeModificarAsignacionesDelCentroAsync"/>.
+    /// El subconjunto de <paramref name="trabajadorIds"/> sobre cuyas Asignaciones el actor tiene autoridad: los
+    /// Trabajadores de su cartera — auditoría Módulo 5, hallazgo crítico 6/9. Que existan en el Tenant no basta: asignarlos
+    /// los traería a la cartera del actor, con su DNI, su contacto y su documentación médica. El alta nueva se rige por
+    /// <see cref="FiltrarTrabajadoresParaAltaAsync"/>, y deshacer una baja, por la autoridad sobre el Centro y su plazo.
+    /// Mismo criterio de "no existe" vs. "no es tuyo" que <see cref="PuedeModificarAsignacionesDelCentroAsync"/>.
     /// </summary>
-    Task<bool> PuedeModificarAsignacionesDelTrabajadorAsync(
-        Guid trabajadorId, CancellationToken cancellationToken = default);
-
-    /// <summary>El subconjunto de <paramref name="trabajadorIds"/> sobre el que el actor tiene autoridad — para los lotes.</summary>
     Task<IReadOnlyList<Guid>> FiltrarTrabajadoresConAutoridadAsync(
         IReadOnlyList<Guid> trabajadorIds, CancellationToken cancellationToken = default);
 

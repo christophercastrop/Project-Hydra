@@ -362,9 +362,6 @@ public class CarteraRevocadaBajoElCandadoTests
         public async Task<IReadOnlyList<Guid>> FiltrarCentrosConAutoridadAsync(IReadOnlyList<Guid> centroIds, CancellationToken cancellationToken = default) =>
             await alcance.ObtenerCentroIdsVisiblesAsync(cancellationToken) is not { } visibles ? centroIds : centroIds.Where(visibles.Contains).ToList();
 
-        public async Task<bool> PuedeModificarAsignacionesDelTrabajadorAsync(Guid trabajadorId, CancellationToken cancellationToken = default) =>
-            await alcance.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken) is not { } visibles || visibles.Contains(trabajadorId);
-
         public async Task<IReadOnlyList<Guid>> FiltrarTrabajadoresConAutoridadAsync(IReadOnlyList<Guid> trabajadorIds, CancellationToken cancellationToken = default) =>
             await alcance.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken) is not { } visibles ? trabajadorIds : trabajadorIds.Where(visibles.Contains).ToList();
     }

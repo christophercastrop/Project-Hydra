@@ -100,13 +100,6 @@ public class AutoridadAsignacionesService(
         return centrosDelTenant.Where(enAmbito.Contains).ToList();
     }
 
-    public async Task<bool> PuedeModificarAsignacionesDelTrabajadorAsync(
-        Guid trabajadorId, CancellationToken cancellationToken = default)
-    {
-        var trabajadoresPermitidos = await FiltrarTrabajadoresConAutoridadAsync([trabajadorId], cancellationToken);
-        return trabajadoresPermitidos.Count == 1;
-    }
-
     public Task<IReadOnlyList<Guid>> FiltrarTrabajadoresConAutoridadAsync(
         IReadOnlyList<Guid> trabajadorIds, CancellationToken cancellationToken = default) =>
         FiltrarTrabajadoresAsync(trabajadorIds, paraAlta: false, cancellationToken);

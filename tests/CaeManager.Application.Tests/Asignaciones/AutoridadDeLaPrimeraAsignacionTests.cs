@@ -136,9 +136,6 @@ public class AutoridadDeLaPrimeraAsignacionTests
             IReadOnlyList<Guid> centroIds, CancellationToken cancellationToken = default) =>
             Task.FromResult(CentrosPropios ? centroIds : (IReadOnlyList<Guid>)[]);
 
-        public Task<bool> PuedeModificarAsignacionesDelTrabajadorAsync(Guid trabajadorId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(false);
-
         public Task<IReadOnlyList<Guid>> FiltrarTrabajadoresConAutoridadAsync(
             IReadOnlyList<Guid> trabajadorIds, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<Guid>>([]);
