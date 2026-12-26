@@ -44,7 +44,8 @@ public class RecomendacionesVisitaTests
     {
         var formacion = Documento("Formación PRL", EstadoDocumento.Vigente, Fin.AddDays(60)) with
         {
-            Cobertura = CoberturaDeVisita.VenceAntes, VencimientoEnElCentro = Inicio
+            Cobertura = CoberturaDeVisita.VenceAntes,
+            VencimientoEnElCentro = Inicio
         };
         var sinFecha = formacion with { TipoDocumentoNombre = "Aptitud médica", FechaVencimiento = null };
         var tambienVence = formacion with { TipoDocumentoNombre = "Entrega de EPI", FechaVencimiento = Fin.AddDays(-1) };

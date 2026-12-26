@@ -1152,7 +1152,10 @@ public partial class VisitasGen2Tests : BunitContext
     {
         var visita = Visita("Centro Norte") with
         {
-            DocumentacionCompleta = true, PeorEstadoDocumental = EstadoDocumento.Vigente, TotalTrabajadores = 2, TrabajadoresListos = 1,
+            DocumentacionCompleta = true,
+            PeorEstadoDocumental = EstadoDocumento.Vigente,
+            TotalTrabajadores = 2,
+            TrabajadoresListos = 1,
             AlgunoNoLlegaAlFinal = true
         };
         var fecha = visita.FechaFin.AddDays(-1);

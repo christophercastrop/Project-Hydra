@@ -1073,11 +1073,11 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
 
     internal static string? AvisoEliminados(
         DocumentacionVisitaDto documentacion, Microsoft.Extensions.Localization.IStringLocalizer<Recursos.TextosVisitas> textos) => documentacion.TrabajadoresNoEncontrados switch
-    {
-        0 => null,
-        1 => textos["TrabajadorEliminadoUno"].Value,
-        var eliminados => textos["TrabajadoresEliminadosVarios", eliminados].Value,
-    };
+        {
+            0 => null,
+            1 => textos["TrabajadorEliminadoUno"].Value,
+            var eliminados => textos["TrabajadoresEliminadosVarios", eliminados].Value,
+        };
 
     /// <summary>
     /// «Comprobación previa» del mockup, derivada solo de lo que ya trae

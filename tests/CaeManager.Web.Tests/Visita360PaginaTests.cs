@@ -663,7 +663,8 @@ public partial class Visita360PaginaTests : BunitContext
         var detalle = Detalle() with { FechaFin = Hoy.AddDays(3) };
         var venceAntes = Documento("Aptitud médica", EstadoDocumento.Vigente, Paula) with
         {
-            Cobertura = CoberturaDeVisita.VenceAntes, VencimientoEnElCentro = Hoy.AddDays(2)
+            Cobertura = CoberturaDeVisita.VenceAntes,
+            VencimientoEnElCentro = Hoy.AddDays(2)
         };
         var llegaAlFin = Documento("Formación PRL", EstadoDocumento.Urgente, Diego) with { FechaVencimiento = detalle.FechaFin };
         var documentacion = new DocumentacionVisitaDto(Guid.NewGuid(), new(EstadoDocumento.Vigente, []),
