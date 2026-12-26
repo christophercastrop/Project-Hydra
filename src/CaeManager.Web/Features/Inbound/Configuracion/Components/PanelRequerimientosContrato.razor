@@ -733,7 +733,7 @@ else
         if (!f.EsIndividual && aviso is null && _datos is not null)
         {
             if (!guardado) return Textos["PieVeraComo", Empresa];
-            return f.Excepcion is null ? Textos["Guardado", r.TipoDocumentoNombre] : Textos["GuardadoEdicion", r.TipoDocumentoNombre];
+            return f.Excepcion is null ? Textos["Guardado", r.TipoDocumentoNombre] : Textos["GuardadoEdicion", r.CapaNombre is null ? r.TipoDocumentoNombre : $"{r.TipoDocumentoNombre} · {Capa(r)}"];
         }
 
         var capa = Capa(r);

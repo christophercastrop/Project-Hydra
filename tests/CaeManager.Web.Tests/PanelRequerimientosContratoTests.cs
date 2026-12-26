@@ -164,7 +164,12 @@ public class PanelRequerimientosContratoTests : BunitContext
     [InlineData(TipoPlantillaRequisitos.PorRiesgo, "Riesgo")]
     public async Task Dos_filas_del_mismo_tipo_se_distinguen_por_su_nombre_y_se_marca_la_elegida(TipoPlantillaRequisitos capa, string texto)
     {
-        var soldadura = Requisito("Formación específica", entidad: EntidadRequisito.Empresa) with { Capa = capa, CapaNombre = "Soldadura" };
+        var soldadura = Requisito("Formación específica", entidad: EntidadRequisito.Empresa) with
+        {
+            Capa = capa,
+            CapaNombre = "Soldadura",
+            NivelHoy = NivelHoy,
+        };
         var montaje = soldadura with { RequisitoId = Guid.NewGuid(), PlantillaId = Guid.NewGuid(), CapaNombre = "Montaje" };
         Contrato(requisitos: [soldadura, montaje]);
         var cut = Panel();
@@ -175,11 +180,14 @@ public class PanelRequerimientosContratoTests : BunitContext
         await cut.Find($"button[aria-label='Dejar de exigir requisito · Formación específica · {texto} · Montaje']").ClickAsync(new MouseEventArgs());
         cut.Find("[role=group][aria-label^='Excepción para']").GetAttribute("aria-label")
             .Should().Be($"Excepción para «Formación específica» · {texto} · Montaje");
+        cut.Find("[role=group][aria-label^='Excepción para']").TextContent.Should().Contain($"solo afecta a la plantilla N2 ({texto} · Montaje)");
         await RellenarAsync(cut, _acta.DocumentoId);
         await Boton(cut, "registrar").ClickAsync(new MouseEventArgs());
 
         _mediador.Enviados.OfType<MarcarNoAplicaRequisitoCommand>().Should().ContainSingle()
             .Which.RequisitoId.Should().Be(montaje.RequisitoId);
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle()
+            .Which.Mensaje.Should().Contain($"en la plantilla N2 ({texto} · Montaje)");
     }
 
     [Fact]
@@ -521,6 +529,25 @@ public class PanelRequerimientosContratoTests : BunitContext
             }
         }
         finally { CultureInfo.CurrentUICulture = anterior; }
+    }
+
+    [Fact]
+    public async Task Al_editar_la_excepcion_de_una_Actividad_el_aviso_dice_cual_se_ha_guardado()
+    {
+        var soldadura = Requisito("Formación", noAplica: NoAplica(_acta.DocumentoId)) with
+        {
+            Capa = TipoPlantillaRequisitos.PorActividad,
+            CapaNombre = "Soldadura",
+        };
+        var montaje = soldadura with { RequisitoId = Guid.NewGuid(), CapaNombre = "Montaje", NoAplica = [NoAplica(_acta.DocumentoId)] };
+        Contrato(requisitos: [soldadura, montaje]);
+        var cut = Panel();
+        cut.Find("button[aria-label$='Formación · Actividad · Montaje']").Click();
+
+        var (_, confirmacion) = await GuardarYLeerAsync(cut);
+
+        confirmacion.Should().Be("Guardado: «Formación · Actividad · Montaje».");
+        _mediador.Enviados.OfType<EditarNoAplicaRequisitoCommand>().Single().ExcepcionId.Should().Be(montaje.NoAplica[0].ExcepcionId);
     }
 
     [Theory]
