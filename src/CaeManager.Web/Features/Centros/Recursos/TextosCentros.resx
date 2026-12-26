@@ -1051,4 +1051,5 @@
   <data name="BloqueantesDeEmpresaEncabezado" xml:space="preserve">
     <value>Documentos de Empresa que bloquean el acceso</value>
   </data>
+  <data name="AccesoPrincipalSinConfirmar" xml:space="preserve"><value>No sabemos si se cambió el acceso principal. Revisa cuál aparece marcado antes de repetirlo.</value></data>
 </root>

@@ -37,6 +37,7 @@ public class CentroWorkspacePanelCanalesSoloEscrituraTests : BunitContext
     private sealed class MediatorFalso(CentroDetalleDto detalle) : IMediator
     {
         public int MarcadosPrincipal { get; private set; }
+        public int LecturasDeAccesos { get; private set; }
 
         public TaskCompletionSource<Result> MarcarEnVuelo { get; } = new();
 
@@ -47,6 +48,9 @@ public class CentroWorkspacePanelCanalesSoloEscrituraTests : BunitContext
                 MarcadosPrincipal++;
                 return (Task<TResponse>)(object)MarcarEnVuelo.Task;
             }
+
+            if (request is ObtenerCanalesGestionDeCentroQuery)
+                LecturasDeAccesos++;
 
             object? valor = request switch
             {
@@ -175,5 +179,20 @@ public class CentroWorkspacePanelCanalesSoloEscrituraTests : BunitContext
 
         _mediador.MarcadosPrincipal.Should().Be(1);
         Marcar().HasAttribute("disabled").Should().BeFalse("al terminar se puede volver a usar");
+    }
+
+    [Fact]
+    public async Task Si_no_se_sabe_si_se_guardo_el_acceso_principal_se_avisa_y_se_vuelve_a_leer()
+    {
+        var cut = AbrirPestanaPlataforma(Roles.GestorCae);
+        var lecturas = _mediador.LecturasDeAccesos;
+
+        var clic = cut.FindAll("button").Single(b => b.TextContent.Contains("Marcar principal")).ClickAsync(new MouseEventArgs());
+        await cut.InvokeAsync(() => _mediador.MarcarEnVuelo.SetException(
+            new ConfirmacionDeComandoInciertaException(new TimeoutException())));
+        await clic;
+
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which.Tono.Should().Be(TonoToast.Advertencia);
+        _mediador.LecturasDeAccesos.Should().Be(lecturas + 1);
     }
 }

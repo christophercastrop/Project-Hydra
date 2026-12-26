@@ -23,9 +23,9 @@ public class CalculadoraAntelacionVisitaTests
     public void Separa_la_antelacion_nominal_de_la_efectiva_cuando_la_documentacion_llega_la_vispera()
     {
         var resultado = Calcular(
-            entrada: new DateTime(2026, 8, 13, 8, 0, 0, DateTimeKind.Utc),
-            solicitud: new DateTime(2026, 8, 10, 9, 0, 0, DateTimeKind.Utc),
-            expedienteCompleto: new DateTime(2026, 8, 12, 17, 0, 0, DateTimeKind.Utc));
+            entrada: new DateTime(2026, 8, 13, 6, 0, 0, DateTimeKind.Utc),
+            solicitud: new DateTime(2026, 8, 10, 7, 0, 0, DateTimeKind.Utc),
+            expedienteCompleto: new DateTime(2026, 8, 12, 15, 0, 0, DateTimeKind.Utc));
 
         resultado.NominalHoras.Should().Be(71m);
         resultado.EfectivaHoras.Should().Be(15m);
@@ -88,11 +88,81 @@ public class CalculadoraAntelacionVisitaTests
         resultado.Atribucion.Should().Be(AtribucionUrgencia.SolicitudTardiaCliente);
     }
 
+    [Theory]
+    [InlineData(1, 7)]
+    [InlineData(8, 6)]
+    public void La_apertura_peninsular_cuenta_como_jornada_y_los_margenes_se_miden_en_UTC(int mes, int horaUtc)
+    {
+        var dia = new DateOnly(2026, mes, 13);
+        var visita = new Visita(Guid.NewGuid(), dia, dia, notas: null);
+        var aperturaUtc = new DateTime(2026, mes, 13, horaUtc, 0, 0, DateTimeKind.Utc);
+        var entrada = visita.ObtenerFechaHoraEntrada(InicioJornada);
+
+        var resultado = Calcular(entrada, aperturaUtc.AddHours(-72), aperturaUtc.AddHours(-48));
+
+        entrada.Kind.Should().Be(DateTimeKind.Utc);
+        resultado.NominalHoras.Should().Be(72m);
+        resultado.EfectivaHoras.Should().Be(48m);
+        resultado.Tramo.Should().Be(TramoAntelacion.Estandar);
+    }
+
+    // De madrugada el día UTC aún es el anterior: la entrada sigue siendo la del día y la hora de Madrid.
+    [Theory]
+    [InlineData(1, 15, 0, 30, 14, 23, 30)]
+    [InlineData(8, 13, 1, 30, 12, 23, 30)]
+    [InlineData(8, 13, 5, 0, 13, 3, 0)]
+    public void Una_visita_de_madrugada_cuenta_desde_su_hora_de_Madrid_y_es_expres(
+        int mes, int dia, int hora, int minuto, int diaUtc, int horaUtc, int minutoUtc)
+    {
+        var fecha = new DateOnly(2026, mes, dia);
+        var entrada = new Visita(Guid.NewGuid(), fecha, fecha, notas: null, OrigenVisita.Correo, new TimeOnly(hora, minuto))
+            .ObtenerFechaHoraEntrada(InicioJornada);
+
+        var resultado = Calcular(entrada, entrada.AddHours(-120), entrada.AddHours(-100));
+
+        entrada.Should().Be(new DateTime(2026, mes, diaUtc, horaUtc, minutoUtc, 0, DateTimeKind.Utc));
+        resultado.EfectivaHoras.Should().Be(100m);
+        resultado.Tramo.Should().Be(TramoAntelacion.Expres, "nadie está en jornada a esa hora");
+    }
+
+    // 29 de marzo: de las 02:00 se pasa a las 03:00. 25 de octubre: las 02:00-03:00 se repiten.
+    [Theory]
+    [InlineData(3, 29, 1, 30, 0, 30)]
+    [InlineData(3, 29, 2, 0, 1, 0)]
+    [InlineData(3, 29, 2, 30, 1, 30)]
+    [InlineData(3, 29, 3, 0, 1, 0)]
+    [InlineData(10, 25, 1, 30, -1, 30)]
+    [InlineData(10, 25, 2, 30, 1, 30)]
+    [InlineData(10, 25, 3, 0, 2, 0)]
+    public void La_madrugada_del_cambio_de_hora_siempre_da_un_instante(int mes, int dia, int hora, int minuto, int horaUtc, int minutoUtc)
+    {
+        var fecha = new DateOnly(2026, mes, dia);
+        var visita = new Visita(Guid.NewGuid(), fecha, fecha, notas: null, OrigenVisita.Correo, new TimeOnly(hora, minuto));
+
+        visita.ObtenerFechaHoraEntrada(InicioJornada).Should().Be(
+            new DateTime(2026, mes, dia, 0, minutoUtc, 0, DateTimeKind.Utc).AddHours(horaUtc));
+    }
+
+    [Fact]
+    public void La_entrada_tras_el_cambio_de_hora_se_clasifica_por_las_horas_transcurridas()
+    {
+        var dia = new DateOnly(2026, 3, 29);
+        var visita = new Visita(Guid.NewGuid(), dia, dia, notas: null, OrigenVisita.Correo, new TimeOnly(8, 30));
+        var solicitud = new DateTime(2026, 3, 26, 7, 30, 0, DateTimeKind.Utc);
+        var completo = new DateTime(2026, 3, 28, 7, 30, 0, DateTimeKind.Utc);
+
+        var resultado = Calcular(visita.ObtenerFechaHoraEntrada(InicioJornada), solicitud, completo);
+
+        resultado.NominalHoras.Should().Be(71m);
+        resultado.EfectivaHoras.Should().Be(23m);
+        resultado.Tramo.Should().Be(TramoAntelacion.Expres);
+    }
+
     [Fact]
     public void Una_entrada_fuera_de_la_jornada_es_expres_aunque_hubiera_margen_de_sobra()
     {
         var resultado = Calcular(
-            entrada: new DateTime(2026, 8, 13, 6, 0, 0, DateTimeKind.Utc),
+            entrada: new DateTime(2026, 8, 13, 4, 0, 0, DateTimeKind.Utc),
             solicitud: new DateTime(2026, 8, 1, 9, 0, 0, DateTimeKind.Utc),
             expedienteCompleto: new DateTime(2026, 8, 2, 9, 0, 0, DateTimeKind.Utc));
 
@@ -125,7 +195,7 @@ public class VisitaFechaHoraEntradaTests
         var visita = new Visita(Guid.NewGuid(), Jueves, Jueves, notas: null, OrigenVisita.Correo, new TimeOnly(6, 30));
 
         visita.ObtenerFechaHoraEntrada(new TimeOnly(8, 0))
-            .Should().Be(new DateTime(2026, 8, 13, 6, 30, 0, DateTimeKind.Utc));
+            .Should().Be(new DateTime(2026, 8, 13, 4, 30, 0, DateTimeKind.Utc));
     }
 
     [Fact]
@@ -134,7 +204,7 @@ public class VisitaFechaHoraEntradaTests
         var visita = new Visita(Guid.NewGuid(), Jueves, Jueves, notas: null);
 
         visita.ObtenerFechaHoraEntrada(new TimeOnly(8, 0))
-            .Should().Be(new DateTime(2026, 8, 13, 8, 0, 0, DateTimeKind.Utc));
+            .Should().Be(new DateTime(2026, 8, 13, 6, 0, 0, DateTimeKind.Utc));
     }
 
     [Fact]

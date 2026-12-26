@@ -585,6 +585,9 @@
   <data name="ObligatorioAria" xml:space="preserve">
     <value>Obligatorio: {0}</value>
   </data>
+  <data name="ObligatorioSeExigeAlGuardar" xml:space="preserve">
+    <value>Se exige en cuanto lo guardes: a quien se le aplique y no tenga este documento validado no podrá entrar.</value>
+  </data>
   <data name="ObligatorioAyuda" xml:space="preserve">
     <value>Obligatorio: sin el documento no se puede entrar. Sin marcar, no impide por sí solo la entrada. El cambio vale para lo que se pida a partir de ahora.</value>
   </data>
