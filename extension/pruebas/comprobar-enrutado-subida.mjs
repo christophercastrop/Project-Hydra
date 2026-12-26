@@ -59,7 +59,7 @@ globalThis.chrome = {
     // La URL de cada pestaña; por defecto, el portal de la Plataforma CAE de la lista.
     get: async (id) => ({ id, url: urlsDePestanas[id] ?? "https://app.nalandaglobal.com/documentos" }),
     sendMessage: async (idPestana, mensaje) => {
-      entregas.push({ idPestana, accion: mensaje.accion, hostEsperado: mensaje.hostEsperado });
+      entregas.push({ idPestana, accion: mensaje.accion, hostEsperado: mensaje.hostEsperado, enviosBorrados: mensaje.enviosBorrados });
       return { ok: true };
     },
     onRemoved: { addListener: (fn) => (alCerrarPestana = fn) },
@@ -206,6 +206,7 @@ console.log(`\nbackground.js — ${process.argv[2]}\n`);
   comprobar("con la conexión caducada, la subida falla", resultado?.ok === false);
   comprobar("se borra el token guardado", !almacen.token, JSON.stringify(Object.keys(almacen)));
   comprobar("y se avisa a las pestañas abiertas", avisos.length > 0, `hubo ${avisos.length}`);
+  comprobar("sin decirles que quiten la barra: los envíos se conservan", avisos.every((e) => e.enviosBorrados === false), JSON.stringify(avisos));
   comprobar(
     "ninguna inyección llegó a salir",
     entregas.filter((e) => e.accion === "inyectarArchivo").length === 0
@@ -420,15 +421,15 @@ for (const problema of [{ title: "Conflict", detail: "Este conector está desact
   problemaDeLaSubida = { detail: "Este conector está desactivado temporalmente." };
 }
 
-// Lo ya validado no pide anotarlo en otro sitio: no falta nada.
-{
+// Ni lo ya validado (no falta nada) ni lo rechazado sin versión nueva (falta la versión) piden anotarlo en Centro 360.
+for (const [title, detail] of [["Acreditacion.YaValidada", "Este documento ya consta como validado en TALVEG."],
+                               ["Acreditacion.RechazadaSinVersionNueva", "Sube antes una versión nueva del documento."]]) {
   conectar(dentroDeOchoHoras);
   await pedirSubida({ tab: { id: 7 } });
   estadoDeLaSubida = 409;
-  problemaDeLaSubida = { title: "Acreditacion.YaValidada", detail: "Este documento ya consta como validado en TALVEG." };
-  const validado = await mensaje("confirmarEnvio", { tab: { id: 7 } }, { acreditacionId: ACREDITACION });
-  comprobar("lo ya validado dice solo su motivo",
-    validado?.definitivo === true && validado.error === "Este documento ya consta como validado en TALVEG.", validado?.error);
+  problemaDeLaSubida = { title, detail };
+  const rechazo = await mensaje("confirmarEnvio", { tab: { id: 7 } }, { acreditacionId: ACREDITACION });
+  comprobar(`${title} dice solo su motivo`, rechazo?.definitivo === true && rechazo.error === detail, rechazo?.error);
   estadoDeLaSubida = 200;
   problemaDeLaSubida = { detail: "Este conector está desactivado temporalmente." };
 }
@@ -449,7 +450,11 @@ for (const problema of [{ title: "Conflict", detail: "Este conector está desact
 {
   conectar(dentroDeOchoHoras);
   await pedirSubida({ tab: { id: 7 } });
+  entregas.length = 0;
   await mensaje("desconectar", {});
+  const avisos = entregas.filter((e) => e.accion === "conexionCambiada");
+  comprobar("y avisa a las pestañas de que quiten su barra",
+    avisos.length > 0 && avisos.every((e) => e.enviosBorrados === true), JSON.stringify(avisos));
   const pendientes = await mensaje("obtenerEnviosPendientes", { tab: { id: 7 } });
   comprobar("el «Desconectar» del popup borra lo pendiente", pendientes?.pendientes?.length === 0, JSON.stringify(pendientes));
 }

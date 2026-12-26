@@ -98,9 +98,10 @@ public static class MarcarAcreditacionSubidaEndpoints
     {
         // Un portal que no es el de la Plataforma CAE del canal también es un 409 (existe, pero no se puede anotar ahí);
         // sin portal declarado es una petición mal formada (400).
-        // Solo dos llevan su código como `title` del problema, y extension/background.js los lee. PortalAjeno conserva el envío
+        // Solo tres llevan su código como `title` del problema, y extension/background.js los lee. PortalAjeno conserva el envío
         // pendiente (con su caducidad original) mientras la persona abre, en la misma pestaña, el portal correcto. YaValidada
-        // no pide anotarlo a mano. El resto conserva el título por defecto y la extensión lo trata como definitivo.
+        // y RechazadaSinVersionNueva no piden anotarlo a mano: la primera no necesita nada más y la segunda necesita antes una
+        // versión nueva. El resto conserva el título por defecto y la extensión lo trata como definitivo.
         var statusCode = error.Codigo switch
         {
             ConfirmarSubidaDesdeExtensionCommandHandler.CodigoConectorInactivo
@@ -115,6 +116,7 @@ public static class MarcarAcreditacionSubidaEndpoints
         return Results.Problem(error.Mensaje, statusCode: statusCode,
             title: error.Codigo is ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalAjeno
                 or ConfirmarSubidaDesdeExtensionCommandHandler.CodigoYaValidada
+                or MarcarAcreditacionSubidaCommandHandler.CodigoRechazadaSinVersionNueva
                 ? error.Codigo : null);
     }
 

@@ -807,12 +807,72 @@ let campoPrincipal;
   await reposar();
   for (const fn of documentoSimulado.documentElement.buscarPorTexto("Lo he enviado")?.oyentes.click ?? []) fn();
   await reposar();
-  comprobar("un rechazo definitivo dice el motivo y no ofrece repetirlo",
-    documentoSimulado.documentElement.buscarPorTexto(respuestaDeConfirmarEnvio.error) !== null
+  const avisoDefinitivo = `«Entrega de EPI»: ${respuestaDeConfirmarEnvio.error}`;
+  comprobar("un rechazo definitivo dice de qué documento es y el motivo, y no ofrece repetirlo",
+    documentoSimulado.documentElement.buscarPorTexto(avisoDefinitivo) !== null
       && documentoSimulado.documentElement.buscarPorTexto("Lo he enviado") === null);
   for (const fn of documentoSimulado.documentElement.buscarPorTexto("Cerrar")?.oyentes.click ?? []) fn();
   comprobar("y se queda hasta que la persona lo cierra",
-    documentoSimulado.documentElement.buscarPorTexto(respuestaDeConfirmarEnvio.error) === null);
+    documentoSimulado.documentElement.buscarPorTexto(avisoDefinitivo) === null);
+
+  const raiz = () => documentoSimulado.documentElement;
+  const pulsar = (nodo) => { for (const fn of nodo?.oyentes.click ?? []) fn(); };
+  const preguntaPor = (documento) => raiz().buscarPorTexto(
+    `«${documento}» está puesto en el formulario. Revísalo y pulsa Enviar en la plataforma; el estado en TALVEG no cambia hasta que lo confirmes.`);
+  const pedirConfirmacion = async () => {
+    manejadorDeMensajes({ accion: "pedirConfirmacionEnvio" }, {}, () => {});
+    await reposar();
+  };
+
+  // La misma acreditación se vuelve a poner con el aviso definitivo aún a la vista: tiene su propia pregunta.
+  const REPETIDA = "77777777-7777-7777-7777-777777777777";
+  respuestaDeEnviosPendientes = { ok: true, pendientes: [{ acreditacionId: REPETIDA, documento: "Seguro (Planta Norte)" }] };
+  await pedirConfirmacion();
+  pulsar(raiz().buscarPorTexto("Lo he enviado"));
+  await reposar();
+  const avisoRepetida = `«Seguro (Planta Norte)»: ${respuestaDeConfirmarEnvio.error}`;
+  const cerrarViejo = raiz().buscarPorTexto("Cerrar");
+  comprobar("el aviso definitivo conserva el destino", raiz().buscarPorTexto(avisoRepetida) !== null);
+  await pedirConfirmacion();
+  comprobar("otra entrega de esa acreditación vuelve a preguntar y sustituye el aviso",
+    preguntaPor("Seguro (Planta Norte)") !== null && raiz().buscarPorTexto(avisoRepetida) === null);
+  pulsar(cerrarViejo);
+  comprobar("y el «Cerrar» del aviso anterior no quita la pregunta nueva", preguntaPor("Seguro (Planta Norte)") !== null);
+
+  // Una lista pedida antes del rechazo y recibida después no sustituye el aviso.
+  const enviarDeSiempre = chromeSimulado.runtime.sendMessage;
+  let soltarLista;
+  const retenerLista = () => {
+    const retenida = respuestaDeEnviosPendientes;
+    chromeSimulado.runtime.sendMessage = (mensaje) => mensaje.accion === "obtenerEnviosPendientes"
+      ? new Promise((resolver) => { soltarLista = () => resolver(retenida); })
+      : enviarDeSiempre(mensaje);
+  };
+  retenerLista();
+  await pedirConfirmacion();
+  pulsar(raiz().buscarPorTexto("Lo he enviado"));
+  await reposar();
+  soltarLista();
+  await reposar();
+  comprobar("una lista pedida antes del rechazo no quita el aviso", raiz().buscarPorTexto(avisoRepetida) !== null);
+  chromeSimulado.runtime.sendMessage = enviarDeSiempre;
+
+  // La conexión que caduca conserva la barra; el «Desconectar» del popup la vacía.
+  respuestaDeEnviosPendientes = { ok: true, pendientes: [{ acreditacionId: "88888888-8888-8888-8888-888888888888", documento: "Formación (Planta Sur)" }] };
+  await pedirConfirmacion();
+  manejadorDeMensajes({ accion: "conexionCambiada", conectado: false, enviosBorrados: false }, {}, () => {});
+  comprobar("si la conexión caduca, la barra se queda para reintentar", preguntaPor("Formación (Planta Sur)") !== null);
+  retenerLista();
+  await pedirConfirmacion();
+  manejadorDeMensajes({ accion: "conexionCambiada", conectado: false, enviosBorrados: true }, {}, () => {});
+  comprobar("«Desconectar» quita la barra entera, avisos incluidos",
+    preguntaPor("Formación (Planta Sur)") === null && raiz().buscarPorTexto(avisoRepetida) === null);
+  soltarLista();
+  await reposar();
+  comprobar("y una lista pedida antes no la vuelve a pintar", preguntaPor("Formación (Planta Sur)") === null);
+  chromeSimulado.runtime.sendMessage = enviarDeSiempre;
+  await pedirConfirmacion();
+  comprobar("lo que se ponga después de volver a conectar sí se pregunta", preguntaPor("Formación (Planta Sur)") !== null);
   respuestaDeConfirmarEnvio = { ok: true, puedeDeshacer: true };
   respuestaDeDeshacerEnvio = { ok: true };
   respuestaDeEnviosPendientes = { ok: true, pendientes: [] };

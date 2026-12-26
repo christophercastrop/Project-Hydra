@@ -4,6 +4,7 @@ using System.Text.Encodings.Web;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Commands.CambiarEstadoAcreditacionEnCentro;
 using CaeManager.Application.Documentos.Commands.ConfirmarSubidaDesdeExtension;
+using CaeManager.Application.Documentos.Commands.MarcarAcreditacionSubida;
 using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.Autenticacion;
 using CaeManager.Infrastructure.Identity;
@@ -173,6 +174,7 @@ public class EntradasExternasAntiforgeryTests
     [Theory]
     [InlineData(ConfirmarSubidaDesdeExtensionCommandHandler.CodigoPortalAjeno, true)]
     [InlineData(ConfirmarSubidaDesdeExtensionCommandHandler.CodigoYaValidada, true)]
+    [InlineData(MarcarAcreditacionSubidaCommandHandler.CodigoRechazadaSinVersionNueva, true)]
     [InlineData(ConfirmarSubidaDesdeExtensionCommandHandler.CodigoConectorInactivo, false)]
     [InlineData("Acreditacion.NoEncontrada", false)]
     public async Task Solo_los_codigos_que_lee_la_extension_van_como_titulo_del_problema(string codigo, bool llevaCodigo)

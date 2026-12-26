@@ -564,6 +564,12 @@ let anfitrionBarra = null;
 let listaBarra = null;
 const filasDeEnvio = new Map(); // acreditacionId -> fila
 
+// Orden de lo que pasa en la barra. La lista de pendientes es asíncrona: la que se
+// pidió antes de vaciar la barra, o antes de que una fila terminara, ya no vale
+// para volver a pintar.
+let ordenDeEnvios = 0;
+let barraVaciadaEn = 0;
+
 const ESTILOS_BARRA = `
   :host { all: initial; }
   .barra {
@@ -599,14 +605,26 @@ function asegurarBarra() {
   document.documentElement.appendChild(anfitrionBarra);
 }
 
-function quitarFilaDeEnvio(acreditacionId) {
-  filasDeEnvio.get(acreditacionId)?.remove();
-  filasDeEnvio.delete(acreditacionId);
-  if (filasDeEnvio.size === 0) {
-    anfitrionBarra?.remove();
-    anfitrionBarra = null;
-    listaBarra = null;
-  }
+// Quita ESA fila. Un «Cerrar» o un plazo de una fila ya sustituida no se lleva la
+// nueva de la misma acreditación.
+function quitarFilaDeEnvio(acreditacionId, fila) {
+  fila.remove();
+  if (filasDeEnvio.get(acreditacionId) === fila) filasDeEnvio.delete(acreditacionId);
+  if (filasDeEnvio.size === 0) quitarBarra();
+}
+
+function quitarBarra() {
+  anfitrionBarra?.remove();
+  anfitrionBarra = null;
+  listaBarra = null;
+}
+
+// La persona se ha desconectado desde el popup: lo que hubiera en la barra no se
+// enseña ni se ofrece a quien use después la pestaña.
+function vaciarBarraDeEnvios() {
+  barraVaciadaEn = ++ordenDeEnvios;
+  filasDeEnvio.clear();
+  quitarBarra();
 }
 
 function boton(texto, principal, alPulsar) {
@@ -624,7 +642,7 @@ function pintarPregunta(fila, { acreditacionId, documento }) {
   texto.textContent = `«${documento}» está puesto en el formulario. Revísalo y pulsa Enviar en la plataforma; el estado en TALVEG no cambia hasta que lo confirmes.`;
   const acciones = document.createElement("div");
   acciones.className = "acciones";
-  const enviado = boton("Lo he enviado", true, () => confirmarEnvioAsync(acreditacionId, fila, enviado, noEnviado));
+  const enviado = boton("Lo he enviado", true, () => confirmarEnvioAsync(acreditacionId, documento, fila, enviado, noEnviado));
   const noEnviado = boton("No lo he enviado", false, () => descartarEnvioAsync(acreditacionId, fila));
   acciones.append(enviado, noEnviado);
   fila.append(texto, acciones);
@@ -635,7 +653,7 @@ function pintarMensaje(fila, acreditacionId, mensaje, segundos) {
   const texto = document.createElement("p");
   texto.textContent = mensaje;
   fila.appendChild(texto);
-  setTimeout(() => quitarFilaDeEnvio(acreditacionId), segundos * 1000);
+  setTimeout(() => quitarFilaDeEnvio(acreditacionId, fila), segundos * 1000);
 }
 
 async function preguntarAlServiceWorker(mensaje) {
@@ -646,21 +664,23 @@ async function preguntarAlServiceWorker(mensaje) {
   }
 }
 
-async function confirmarEnvioAsync(acreditacionId, fila, enviado, noEnviado) {
+async function confirmarEnvioAsync(acreditacionId, documento, fila, enviado, noEnviado) {
   enviado.disabled = true;
   noEnviado.disabled = true;
   enviado.textContent = "Anotando…";
   const resultado = await preguntarAlServiceWorker({ accion: "confirmarEnvio", acreditacionId });
 
   // Ya no está pendiente: se dice el motivo sin ofrecer otro intento, que no tendría nada que confirmar. Se queda
-  // hasta que la persona lo cierre, porque puede pedirle que lo anote en otro sitio.
+  // hasta que la persona lo cierre, porque puede pedirle que lo anote en otro sitio, o hasta que se vuelva a poner esa
+  // misma acreditación, que necesita su propia pregunta.
   if (resultado?.definitivo) {
+    fila.terminadaEn = ++ordenDeEnvios;
     fila.replaceChildren();
     const motivo = document.createElement("p");
-    motivo.textContent = resultado.error;
+    motivo.textContent = `«${documento}»: ${resultado.error}`;
     const acciones = document.createElement("div");
     acciones.className = "acciones";
-    acciones.appendChild(boton("Cerrar", false, () => quitarFilaDeEnvio(acreditacionId)));
+    acciones.appendChild(boton("Cerrar", false, () => quitarFilaDeEnvio(acreditacionId, fila)));
     fila.appendChild(motivo);
     fila.appendChild(acciones);
     return;
@@ -690,7 +710,7 @@ async function confirmarEnvioAsync(acreditacionId, fila, enviado, noEnviado) {
     fila.appendChild(acciones);
   }
   // Pasado el plazo, el aviso se va solo: ya se corrige desde Centro 360.
-  fila.plazoDeshacer = setTimeout(() => quitarFilaDeEnvio(acreditacionId), SEGUNDOS_PARA_DESHACER * 1000);
+  fila.plazoDeshacer = setTimeout(() => quitarFilaDeEnvio(acreditacionId, fila), SEGUNDOS_PARA_DESHACER * 1000);
 }
 
 async function deshacerEnvioAsync(acreditacionId, fila, deshacer) {
@@ -714,11 +734,17 @@ async function descartarEnvioAsync(acreditacionId, fila) {
 // añade a la barra lo que aún no tenga. Se llama al cargar la página y cuando
 // el service worker avisa de que acaba de poner un documento.
 async function mostrarEnviosPendientesAsync() {
+  const pedidaEn = ++ordenDeEnvios;
   const resultado = await preguntarAlServiceWorker({ accion: "obtenerEnviosPendientes" });
   if (!resultado?.ok || !Array.isArray(resultado.pendientes)) return;
+  if (pedidaEn < barraVaciadaEn) return;
 
   for (const pendiente of resultado.pendientes) {
-    if (typeof pendiente?.acreditacionId !== "string" || filasDeEnvio.has(pendiente.acreditacionId)) continue;
+    if (typeof pendiente?.acreditacionId !== "string") continue;
+    const anterior = filasDeEnvio.get(pendiente.acreditacionId);
+    // Solo se sustituye la fila que ya había terminado cuando se pidió esta lista.
+    if (anterior && !(anterior.terminadaEn < pedidaEn)) continue;
+    anterior?.remove();
     asegurarBarra();
     const fila = document.createElement("div");
     fila.className = "envio";
@@ -740,6 +766,9 @@ chrome.runtime.onMessage.addListener((mensaje, _remitente, enviarRespuesta) => {
     selloDeConexion++;
     hayConexion = Boolean(mensaje.conectado);
     programarCaducidad(mensaje.expiraEnUtc);
+    // Solo el «Desconectar» del popup borra los envíos. Si la conexión caduca, siguen
+    // guardados y la barra se queda, para reintentar al volver a conectar.
+    if (mensaje.enviosBorrados) vaciarBarraDeEnvios();
 
     // Al perder la conexión no se cierra el panel abierto. El clic que lo abrió
     // ya se consumió —el explorador del sistema no llegó a salir—, así que

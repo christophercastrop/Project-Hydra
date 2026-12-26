@@ -73,7 +73,9 @@ function normalizarOrigen(url) {
 // El aviso lleva la caducidad para que cada pestaña pueda apagarse sola cuando
 // llegue la hora. El vencimiento de un token no produce ningún evento por su
 // cuenta: si nadie hace una petición, nadie se entera de que pasó.
-async function avisarDeLaConexion(conectado, expiraEnUtc = null) {
+// `enviosBorrados` solo va en el «Desconectar» del popup: la página quita entonces
+// su barra «Lo he enviado», que ya no tiene nada guardado detrás.
+async function avisarDeLaConexion(conectado, expiraEnUtc = null, enviosBorrados = false) {
   let pestanas;
   try {
     pestanas = await chrome.tabs.query({});
@@ -84,7 +86,7 @@ async function avisarDeLaConexion(conectado, expiraEnUtc = null) {
   for (const pestana of pestanas) {
     if (!pestana.id) continue;
     chrome.tabs
-      .sendMessage(pestana.id, { accion: "conexionCambiada", conectado, expiraEnUtc })
+      .sendMessage(pestana.id, { accion: "conexionCambiada", conectado, expiraEnUtc, enviosBorrados })
       .catch(() => {});
   }
 }
@@ -114,7 +116,7 @@ async function desconectar({ borrarEnvios = false } = {}) {
   const claves = ["hydraUrl", "token", "expiraEnUtc", CLAVE_TENANT_SELECCIONADO, CLAVE_SELECCION_RETIRADA, CLAVE_TENANT_POR_PESTANA];
   if (borrarEnvios) claves.push(CLAVE_ENVIOS_PENDIENTES, CLAVE_ENVIOS_CONFIRMADOS);
   await chrome.storage.session.remove(claves);
-  await avisarDeLaConexion(false);
+  await avisarDeLaConexion(false, null, borrarEnvios);
   return { ok: true };
 }
 
@@ -597,6 +599,9 @@ async function subirDocumento({ documentoId, acreditacionId, nombreArchivo, dest
 
 const CLAVE_ENVIOS_PENDIENTES = "enviosPendientes";
 const CLAVE_ENVIOS_CONFIRMADOS = "enviosConfirmados";
+// Rechazos definitivos que no se arreglan anotándolo a mano en Centro 360: lo ya
+// validado no necesita nada más, y lo rechazado necesita antes una versión nueva.
+const CODIGOS_SIN_ANOTAR_A_MANO = ["Acreditacion.YaValidada", "Acreditacion.RechazadaSinVersionNueva"];
 // Si en este tiempo no llega «Lo he enviado», el intento caduca y TALVEG no anota nada.
 const CADUCIDAD_ENVIO_PENDIENTE_MS = 30 * 60 * 1000;
 // La página ofrece «Deshacer» 10 s; el margen cubre el viaje del mensaje.
@@ -716,8 +721,8 @@ async function confirmarEnvio({ acreditacionId }, idPestana, urlDeLaPestana) {
     if (definitivo)
       await cambiarEnPestana(CLAVE_ENVIOS_PENDIENTES, idPestana, acreditacionId, undefined);
     const motivo = detalle ?? `TALVEG no aceptó anotarlo (${marcado.respuesta.status}).`;
-    // Lo ya validado no necesita nada más. Lo demás no se puede repetir desde aquí: se dice dónde anotarlo.
-    const sinAnotar = definitivo && codigo !== "Acreditacion.YaValidada";
+    // Lo demás no se puede repetir desde aquí: se dice dónde anotarlo.
+    const sinAnotar = definitivo && !CODIGOS_SIN_ANOTAR_A_MANO.includes(codigo);
     return { ok: false, definitivo, error: sinAnotar ? `${motivo} Si lo enviaste, anótalo en Centro 360.` : motivo };
   }
 
