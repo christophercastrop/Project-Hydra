@@ -1355,7 +1355,7 @@ public partial class Clientes : CaeManager.Web.Components.PaginaInteractiva, IDi
                     break;
                 }
             case "x":
-                if (_cargando) break; // las filas en memoria son las de la lista que se está sustituyendo
+                if (_cargando || _errorCarga) break; // no hay una lista vigente a la vista sobre la que marcar
                 // Marcar enciende la selección múltiple: una fila marcada sin casilla a la
                 // vista sería selección invisible justo antes de «Dar de baja seleccionados».
                 if (_idEnfocado is { } idAlternar)

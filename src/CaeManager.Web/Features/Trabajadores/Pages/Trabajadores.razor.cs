@@ -1807,6 +1807,8 @@ public partial class Trabajadores : CaeManager.Web.Components.PaginaInteractiva,
         _centroIdParaAsignar = string.Empty;
         _fechaAltaParaAsignar = DiaDeNegocio.Hoy().ToString("yyyy-MM-dd");
         _documentosFaltantesParaAsignar = [];
+        // Una recarga durante la espera puede haber soltado la selección.
+        if (_seleccionados.Count == 0) return;
         _asignarCentroVisible = true;
         // La fecha de alta de hoy viene puesta: no es un cambio de quien edita.
         _instantaneaAsignarCentro.Fijar(ValoresAsignarCentro());
@@ -1963,7 +1965,7 @@ public partial class Trabajadores : CaeManager.Web.Components.PaginaInteractiva,
                     break;
                 }
             case "x":
-                if (_cargando) break; // las filas en memoria son las de la lista que se está sustituyendo
+                if (_cargando || _errorCarga) break; // no hay una lista vigente a la vista sobre la que marcar
                 // Como en la maqueta, «x» enciende la selección múltiple: la casilla marcada queda a
                 // la vista, y la barra de lote nunca apunta a una fila sin casilla. Sin escritura
                 // (o sin alcance) no hay selección que ofrecer.

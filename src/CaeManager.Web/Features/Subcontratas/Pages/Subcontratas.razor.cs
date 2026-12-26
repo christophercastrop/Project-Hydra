@@ -972,7 +972,7 @@ public partial class Subcontratas : CaeManager.Web.Components.PaginaInteractiva,
                     break;
                 }
             case "x":
-                if (_cargando) break; // las filas en memoria son las de la lista que se está sustituyendo
+                if (_cargando || _errorCarga) break; // no hay una lista vigente a la vista sobre la que marcar
                 // Marcar enciende la selección múltiple: una fila marcada sin casilla a la
                 // vista sería selección invisible justo antes de «Eliminar seleccionados».
                 if (_idEnfocado is { } idAlternar)

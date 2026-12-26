@@ -2125,7 +2125,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
                     break;
                 }
             case "x":
-                if (_cargando) break; // las filas en memoria son las de la lista que se está sustituyendo
+                if (_cargando || _errorCarga) break; // no hay una lista vigente a la vista sobre la que marcar
                 // Cancelar solo existe en la selección múltiple: «x» la enciende, para que la fila
                 // marcada lleve su casilla a la vista y no quede una selección que no se ve.
                 if (_idEnfocado is { } idAlternar)

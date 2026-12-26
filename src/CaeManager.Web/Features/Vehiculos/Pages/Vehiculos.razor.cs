@@ -1226,7 +1226,7 @@ public partial class Vehiculos : CaeManager.Web.Components.PaginaInteractiva, ID
                     break;
                 }
             case "x":
-                if (_cargando) break; // las filas en memoria son las de la lista que se está sustituyendo
+                if (_cargando || _errorCarga) break; // no hay una lista vigente a la vista sobre la que marcar
                 if (_idEnfocado is { } idAlternar)
                     AlternarSeleccion(idAlternar, !_seleccionados.Contains(idAlternar));
                 break;

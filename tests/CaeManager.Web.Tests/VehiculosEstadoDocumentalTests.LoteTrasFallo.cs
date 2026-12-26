@@ -96,4 +96,25 @@ public partial class VehiculosEstadoDocumentalTests
 
         cut.FindAll(".barra-acciones-lote").Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task Con_la_lectura_en_vuelo_la_tecla_x_no_marca_las_filas_que_se_estan_sustituyendo()
+    {
+        var lectura = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mediador = new MediadorFalso
+        {
+            Almacen = { Vehiculo("Camión grúa"), Vehiculo("Furgoneta") },
+            Espera = peticion => peticion is ObtenerVehiculosQuery { Busqueda: not null } ? lectura.Task : Task.CompletedTask,
+        };
+        var cut = Renderizar(mediador);
+        var atajos = cut.FindComponent<AtajosListaTeclado>().Instance;
+        await cut.InvokeAsync(() => atajos.RecibirAtajo("j"));
+        var busqueda = cut.InvokeAsync(() => cut.FindComponent<BarraFiltros>().Instance.BusquedaChanged.InvokeAsync("Furgo"));
+
+        await cut.InvokeAsync(() => atajos.RecibirAtajo("x"));
+
+        cut.FindAll(".barra-acciones-lote").Should().BeEmpty();
+        lectura.SetResult();
+        await busqueda;
+    }
 }

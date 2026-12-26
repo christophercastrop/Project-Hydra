@@ -1622,7 +1622,7 @@ public partial class Centros : CaeManager.Web.Components.PaginaInteractiva
             // x activa la selección múltiple (como en la maqueta): la casilla de la fila marcada está a la vista,
             // así que el lote nunca lleva un Centro oculto.
             case "x":
-                if (_cargando) break; // las filas en memoria son las de la lista que se está sustituyendo
+                if (_cargando || _errorCarga) break; // no hay una lista vigente a la vista sobre la que marcar
                 if (_idEnfocado is { } idAlternar && filas.Any(e => e.Id == idAlternar))
                 {
                     _seleccionMultiple = true;
