@@ -271,7 +271,27 @@ public class BitacoraIngresosEndpointsTests
             BitacoraIngresosEndpoints.FilaResumen(r, BitacoraIngresosUi.Agrupacion.Trabajador, new TextosQueDevuelvenLaClave())[0];
 
         Nombre(ana).Should().Be("Ana Pérez");
-        Nombre(conProcedencia).Should().Be("Ana Pérez (Montajes Moncayo S.L., EmpresaNoDisponible · Nave norte)");
+        Nombre(conProcedencia).Should().Be("Ana Pérez\nMontajes Moncayo S.L., EmpresaNoDisponible · Nave norte");
+    }
+
+    [Fact]
+    public void El_PDF_dibuja_entera_la_procedencia_aunque_recorte_el_nombre()
+    {
+        GlobalFontSettings.FontResolver ??= new EmbeddedFontResolver();
+        var filas = new[] { "Nave norte", "Nave sur" }.Select(centro => BitacoraIngresosEndpoints.FilaResumen(
+            new ResumenPermanenciaDto(null, "José Antonio García Fernández", 1, 0.1m, TimeSpan.FromHours(2), 1, 0)
+            {
+                Procedencia = new(["Montajes Moncayo S.L."], [centro]),
+            },
+            BitacoraIngresosUi.Agrupacion.Trabajador, new TextosQueDevuelvenLaClave())).ToList();
+
+        var pdf = GeneradorPdfResumenPermanencia.Generar("T", "S", ["A", "B", "C", "D", "E", "F"], [125, 100, 65, 70, 75, 80], filas);
+
+        using var documento = UglyToad.PdfPig.PdfDocument.Open(pdf);
+        var texto = string.Concat(documento.GetPages().SelectMany(p => p.GetWords()).Select(p => p.Text));
+        texto.Should().Contain("…", "control: el nombre no cabe en su línea");
+        texto.Split("MontajesMoncayoS.L.").Should().HaveCount(3, "una procedencia por fila");
+        texto.Should().Contain("Navenorte").And.Contain("Navesur");
     }
 
     // Decisión del módulo: 240 h en 1 día es la suma de 30 Trabajadores, no la media de nadie; solo por Trabajador hay cifra.

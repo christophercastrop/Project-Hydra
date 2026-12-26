@@ -129,7 +129,7 @@ public static class BitacoraIngresosEndpoints
             BitacoraIngresosUi.Agrupacion.Empresa => textos["EmpresaNoDisponible"].Value,
             BitacoraIngresosUi.Agrupacion.Centro => textos["CentroNoDisponible"].Value,
             _ => "—",
-        }) + (BitacoraIngresosUi.Procedencia(r, textos) is { } procedencia ? $" ({procedencia})" : string.Empty),
+        }) + (BitacoraIngresosUi.Procedencia(r, textos) is { } procedencia ? $"\n{procedencia}" : string.Empty),
         r.Dias.ToString(System.Globalization.CultureInfo.InvariantCulture), BitacoraIngresosUi.Frecuencia(r.Frecuencia),
         BitacoraIngresosUi.HorasTotales(r), BitacoraIngresosUi.MediaPorDia(r, agrupacion),
         r.IngresosSinSalida > 0 ? r.IngresosSinSalida.ToString(System.Globalization.CultureInfo.InvariantCulture) : "—",
@@ -184,7 +184,7 @@ public static class BitacoraIngresosEndpoints
     /// <summary>
     /// La consulta de unos filtros en texto: la usan la pantalla y las dos descargas, así que es el único punto que normaliza los
     /// filtros (el texto del Trabajador sale recortado, y en blanco no filtra). La página y el tamaño de página son los valores por
-    /// omisión de la consulta: la pantalla pone los suyos y la descarga los del lote de <see cref="PaginadorExportacion"/>.
+    /// omisión de la consulta: la pantalla pone los suyos y la descarga lee sin paginar.
     /// </summary>
     public static ObtenerBitacoraIngresosQuery Consulta(string? centro, string? empresa, string? trabajador, string? desde, string? hasta) =>
         new(

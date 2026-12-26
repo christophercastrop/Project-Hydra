@@ -311,9 +311,14 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Sin_paginar_lo_que_la_porteria_confirma_entre_dos_lotes_no_repite_ni_cierra_ninguna_fila()
     {
+        // La entrada más antigua es de otro Trabajador: su salida no puede ser de ninguna de las demás.
+        var otroTrabajador = Guid.NewGuid();
+        var otraCredencial = await EmitirAsync(_tceX, _usuarioX, otroTrabajador);
         var entradas = Enumerable.Range(0, 600).Select(i => RegistroAcceso.Registrar(
             TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb, _a.Sitio,
-            new RegistroAcceso.Sujeto(_a.Credencial, _tecT.Id, Guid.NewGuid(), "Ana Pérez"),
+            i == 0
+                ? new RegistroAcceso.Sujeto(otraCredencial, _tecT.Id, otroTrabajador, "Ana Pérez")
+                : new RegistroAcceso.Sujeto(_a.Credencial, _tecT.Id, _trabajador, "Ana Pérez"),
             VeredictoRegistroAcceso.Autorizado, A(8).AddSeconds(i), DateTime.UtcNow, _usuarioX, null, Guid.NewGuid())).ToList();
         await using (var altas = Contexto(_tceX.Id, _usuarioX))
         {
@@ -336,6 +341,8 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
         todo.Ingresos.Elementos.Select(i => i.EntradaId).Should().Equal(entradas.AsEnumerable().Reverse().Select(e => e.Id));
         todo.Ingresos.Elementos.Should().OnlyContain(i => i.SalidaUtc == null);
         (await ConsultarAsync(_tceX, _usuarioX, new(Desde: Dia, Hasta: Dia))).Ingresos.TotalElementos.Should().Be(601);
+        (await ConsultarAsync(_tceX, _usuarioX, new(Desde: Dia, Hasta: Dia) { MaximoSinPaginar = 10_000 })).Ingresos.Elementos[^1]
+            .SalidaUtc.Should().NotBeNull("control: la salida sí cierra esa entrada en una lectura posterior");
     }
 
     private sealed class AlTerminarElPrimerLote(Func<Task> accion) : DbCommandInterceptor
@@ -392,11 +399,11 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
 
     private static DateTime A(int hora, int minuto = 0) => DiaDeNegocio.InicioEnUtc(Dia).AddHours(hora).AddMinutes(minuto);
 
-    private async Task<Guid> EmitirAsync(Tenant tce, Guid usuario)
+    private async Task<Guid> EmitirAsync(Tenant tce, Guid usuario, Guid? trabajador = null)
     {
         await using var contexto = Contexto(tce.Id, usuario);
         var credencial = CredencialAcceso.Emitir(
-            new CredencialAcceso.Sujeto(_tecT.Id, _trabajador, "Ana Pérez", "12345678Z"), usuario, DateTime.UtcNow, serieAnterior: null);
+            new CredencialAcceso.Sujeto(_tecT.Id, trabajador ?? _trabajador, "Ana Pérez", "12345678Z"), usuario, DateTime.UtcNow, serieAnterior: null);
         contexto.CredencialesAcceso.Add(credencial);
         await contexto.SaveChangesAsync();
         return credencial.Id;

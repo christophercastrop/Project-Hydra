@@ -286,12 +286,16 @@ public class ObtenerInformePermanenciaQueryHandler(
     private static List<ResumenPermanenciaDto> Resumir(IEnumerable<Grupo> grupos, int laborables) =>
         Ordenar(grupos.Select(grupo => grupo.Resumen(laborables)));
 
-    // Orden total: dos filas que empatan en todo son indistinguibles (el Trabajador no lleva Id), así que su orden no se nota.
+    // Dos filas que empatan en todo solo se distinguen por la procedencia, si la llevan (el Trabajador no lleva Id): desempata ella.
     private static List<ResumenPermanenciaDto> Ordenar(IEnumerable<ResumenPermanenciaDto> resumenes) =>
         resumenes
             .OrderBy(r => r.Nombre ?? string.Empty, StringComparer.InvariantCultureIgnoreCase).ThenBy(r => r.Id)
             .ThenByDescending(r => r.Dias).ThenByDescending(r => r.Permanencia)
             .ThenByDescending(r => r.Ingresos).ThenByDescending(r => r.IngresosSinSalida)
             .ThenByDescending(r => r.CentrosVisitados).ThenByDescending(r => r.Trabajadores)
+            .ThenBy(r => Desempate(r.Procedencia), StringComparer.Ordinal)
             .ToList();
+
+    private static string Desempate(ProcedenciaPermanenciaDto? procedencia) =>
+        procedencia is null ? string.Empty : string.Join('\n', [.. procedencia.EmpresasContratistas, .. procedencia.Centros]);
 }
