@@ -36,7 +36,7 @@ public class AcreditacionesPendientesEndpointExtensionTests
     }
 
     [Fact]
-    public async Task Cada_fila_dice_su_Centro_y_el_canal_solo_si_el_Centro_repite_documento()
+    public async Task Cada_fila_dice_su_Centro_y_su_canal()
     {
         Guid documento = Guid.NewGuid(), norte = Guid.NewGuid(), sur = Guid.NewGuid();
         AcreditacionDrillDownDto Fila(Guid centro, string nombre, string canal) => new(
@@ -55,7 +55,7 @@ public class AcreditacionesPendientesEndpointExtensionTests
 
         json.RootElement[0].GetProperty("clientes")[0].GetProperty("documentos").EnumerateArray()
             .Select(d => (d.GetProperty("centroNombre").GetString(), d.GetProperty("canalNombre").GetString()))
-            .Should().Equal(("Planta Norte", null), ("Planta Sur", "General"), ("Planta Sur", "Obras"));
+            .Should().Equal(("Planta Norte", "General"), ("Planta Sur", "General"), ("Planta Sur", "Obras"));
     }
 
     private static async Task<string> PedirListaAsync(MediadorQueRegistra mediador)

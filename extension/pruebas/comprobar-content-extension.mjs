@@ -798,6 +798,18 @@ let campoPrincipal;
   comprobar("si no se pudo deshacer, se muestra el motivo de TALVEG",
     documentoSimulado.documentElement.buscarPorTexto(respuestaDeDeshacerEnvio.error) !== null
       && mensajesEnviados.some((m) => m.accion === "deshacerEnvio" && m.acreditacionId === "55555555-5555-5555-5555-555555555555"));
+
+  // TALVEG no lo acepta y ya no queda pendiente: motivo a la vista y ningún botón para repetirlo.
+  respuestaDeEnviosPendientes = { ok: true, pendientes: [{ acreditacionId: "66666666-6666-6666-6666-666666666666", documento: "Entrega de EPI" }] };
+  respuestaDeConfirmarEnvio = { ok: false, definitivo: true, error: "Este documento ya consta como validado en TALVEG." };
+  manejadorDeMensajes({ accion: "pedirConfirmacionEnvio" }, {}, () => {});
+  await reposar();
+  for (const fn of documentoSimulado.documentElement.buscarPorTexto("Lo he enviado")?.oyentes.click ?? []) fn();
+  await reposar();
+  comprobar("un rechazo definitivo dice el motivo y no ofrece repetirlo",
+    documentoSimulado.documentElement.buscarPorTexto(respuestaDeConfirmarEnvio.error) !== null
+      && documentoSimulado.documentElement.buscarPorTexto("Lo he enviado") === null);
+  respuestaDeConfirmarEnvio = { ok: true, puedeDeshacer: true };
   respuestaDeDeshacerEnvio = { ok: true };
   respuestaDeEnviosPendientes = { ok: true, pendientes: [] };
 }

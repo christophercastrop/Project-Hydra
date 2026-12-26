@@ -135,13 +135,15 @@ public class Empresa360VigenciaPlataformasTests : BunitContext
     }
 
     [Theory]
-    [InlineData(EstadoCeldaVigencia.SinConfirmar, "Sin confirmar")]
-    [InlineData(EstadoCeldaVigencia.Vigente, "Vigente")]
-    public void Vigencia_una_celda_sin_fecha_dice_lo_mismo_que_su_nombre_accesible(EstadoCeldaVigencia estado, string texto)
+    [InlineData(EstadoCeldaVigencia.SinConfirmar, true, "Sin confirmar", "Sin confirmar")]
+    [InlineData(EstadoCeldaVigencia.SinConfirmar, false, "Sin confirmar", "Opcional")]
+    [InlineData(EstadoCeldaVigencia.Vigente, true, "Vigente", "Vigente")]
+    public void Vigencia_una_celda_sin_fecha_distingue_la_que_esta_sin_confirmar(
+        EstadoCeldaVigencia estado, bool exigida, string texto, string nombreAccesible)
     {
         var datos = DatosDeVigencia();
         var celdas = datos.Filas[0].Celdas.ToList();
-        celdas[0] = new VigenciaCeldaDto(estado, Guid.NewGuid(), null, null, [C1]);
+        celdas[0] = new VigenciaCeldaDto(estado, Guid.NewGuid(), null, null, exigida ? [C1] : []);
         // Sin periodicidad propia del Centro, que pondría una fecha.
         var cut = RenderizarVigencia(datos with
         {
@@ -151,7 +153,7 @@ public class Empresa360VigenciaPlataformasTests : BunitContext
 
         var celda = cut.FindAll(".vigencia-celda")[0];
         celda.TextContent.Trim().Should().Be(texto);
-        celda.GetAttribute("aria-label").Should().EndWith($" · {texto}");
+        celda.GetAttribute("aria-label").Should().EndWith($" · {nombreAccesible}");
     }
 
     [Fact]

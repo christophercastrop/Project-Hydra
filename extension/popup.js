@@ -167,8 +167,8 @@ function renderizarProveedor(proveedor) {
   listaProveedores.appendChild(detalle);
 }
 
-// A qué Centro va (y por qué canal, si el Centro tiene varios): el mismo
-// documento puede estar pendiente en más de uno. Un servidor anterior no lo manda.
+// A qué Centro va y por qué canal: el mismo documento puede estar pendiente en
+// más de uno. Un servidor anterior no lo manda.
 function destinoDe(documento) {
   return [documento.centroNombre, documento.canalNombre].filter(Boolean).join(" · ");
 }

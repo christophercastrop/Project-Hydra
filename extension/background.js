@@ -711,9 +711,10 @@ async function confirmarEnvio({ acreditacionId }, idPestana, urlDeLaPestana) {
     const detalle = await leerDetalleDelProblema(marcado.respuesta, problema => {
       portalAjeno = problema?.title === "Acreditacion.PortalAjeno";
     });
-    if ((marcado.respuesta.status === 409 && !portalAjeno) || marcado.respuesta.status === 404)
+    const definitivo = (marcado.respuesta.status === 409 && !portalAjeno) || marcado.respuesta.status === 404;
+    if (definitivo)
       await cambiarEnPestana(CLAVE_ENVIOS_PENDIENTES, idPestana, acreditacionId, undefined);
-    return { ok: false, error: detalle ?? `TALVEG no aceptó anotarlo (${marcado.respuesta.status}).` };
+    return { ok: false, definitivo, error: detalle ?? `TALVEG no aceptó anotarlo (${marcado.respuesta.status}).` };
   }
 
   await cambiarEnPestana(CLAVE_ENVIOS_PENDIENTES, idPestana, acreditacionId, undefined);

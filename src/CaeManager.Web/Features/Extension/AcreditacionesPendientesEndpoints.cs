@@ -15,7 +15,8 @@ namespace CaeManager.Web.Features.Extension;
 /// <para>
 /// Reutiliza el ámbito de gestión y la agrupación de <see cref="ObtenerAcreditacionesPorProveedorQuery"/>
 /// y pide excluir los rechazos vigentes. La respuesta HTTP contiene solo los datos que la extensión
-/// usa para mostrar el listado (con el Centro de cada fila, y el canal si el Centro tiene varios para ese documento), distinguir la Plataforma CAE y tramitar la entrega del PDF.
+/// usa para mostrar el listado (con el Centro y el canal de cada fila), distinguir la Plataforma CAE y
+/// tramitar la entrega del PDF.
 /// El motivo interno de rechazo y la URL de acceso al canal quedan fuera del contrato HTTP.
 /// </para>
 /// </summary>
@@ -51,13 +52,7 @@ public static class AcreditacionesPendientesEndpoints
             cliente.Documentos.Select(documento => new AcreditacionPendienteExtensionDto(
                 documento.AcreditacionId, documento.DocumentoId, documento.PropietarioNombre,
                 documento.TipoDocumentoNombre, documento.Estado, documento.CentroNombre,
-                TieneOtroCanalEnSuCentro(documento, cliente.Documentos) ? documento.CanalNombre : null)).ToArray())).ToArray());
-
-    /// <summary>El mismo Documento va por dos canales del mismo Centro: el nombre del Centro no basta para distinguir las filas.</summary>
-    private static bool TieneOtroCanalEnSuCentro(
-        AcreditacionDrillDownDto documento, IReadOnlyList<AcreditacionDrillDownDto> delCliente) =>
-        delCliente.Any(otra => otra.AcreditacionId != documento.AcreditacionId
-                               && otra.DocumentoId == documento.DocumentoId && otra.CentroId == documento.CentroId);
+                documento.CanalNombre)).ToArray())).ToArray());
 
     private sealed record ProveedorAcreditacionesExtensionDto(
         Guid ProveedorPlataformaCaeId, string ProveedorNombre, bool ProveedorActivo, IReadOnlyList<string>? Dominios,

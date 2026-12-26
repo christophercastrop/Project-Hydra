@@ -477,8 +477,8 @@ function aplanarDocumentos(proveedores, host, proveedorElegidoId) {
 
   return { filas, deOtrasPlataformas, opcionesDeEmpate };
 }
-// A qué Centro va (y por qué canal, si el Centro tiene varios): el mismo
-// documento puede estar pendiente en más de uno. Un servidor anterior no lo manda.
+// A qué Centro va y por qué canal: el mismo documento puede estar pendiente en
+// más de uno. Un servidor anterior no lo manda.
 function destinoDe(documento) {
   return [documento.centroNombre, documento.canalNombre].filter(Boolean).join(" · ");
 }
@@ -651,6 +651,12 @@ async function confirmarEnvioAsync(acreditacionId, fila, enviado, noEnviado) {
   noEnviado.disabled = true;
   enviado.textContent = "Anotando…";
   const resultado = await preguntarAlServiceWorker({ accion: "confirmarEnvio", acreditacionId });
+
+  // Ya no está pendiente: se dice el motivo sin ofrecer otro intento, que no tendría nada que confirmar.
+  if (resultado?.definitivo) {
+    pintarMensaje(fila, acreditacionId, resultado.error, 12);
+    return;
+  }
 
   if (!resultado?.ok) {
     enviado.disabled = false;

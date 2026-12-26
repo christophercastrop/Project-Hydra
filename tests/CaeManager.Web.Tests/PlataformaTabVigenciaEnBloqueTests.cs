@@ -103,6 +103,23 @@ public sealed class PlataformaTabVigenciaEnBloqueTests : BunitContext
     }
 
     [Fact]
+    public async Task Si_otra_persona_confirmo_una_se_anota_el_resto_y_Deshacer_no_toca_la_suya()
+    {
+        var cut = await AbrirVigenciaEnBloqueConFechaAsync();
+        _mediador.FallaConfirmarVigenciaCon = "Alguien confirmó antes la vigencia.";
+        _mediador.SoloFallaVigenciaDe = _mediador.SinVigenciaIds[0];
+
+        await cut.FindAll(".modal-pie button").Single(b => b.TextContent.Trim() == "Guardar vigencia").ClickAsync(new MouseEventArgs());
+
+        _toasts.Mensajes.Should().Contain(t => t.Mensaje.Contains("Alguien confirmó antes la vigencia."));
+        var aviso = _toasts.Mensajes.Single(t => t.TextoAccion == "Deshacer");
+        aviso.Mensaje.Should().Contain("1 de 2");
+        await cut.InvokeAsync(aviso.OnAccion!);
+        _mediador.Recibidas.OfType<RestaurarAnotacionAcreditacionCommand>().Should().ContainSingle()
+            .Which.AcreditacionId.Should().Be(_mediador.SinVigenciaIds[1]);
+    }
+
+    [Fact]
     public async Task Si_el_servidor_rechaza_todas_el_motivo_sale_en_el_aviso_fijo_y_el_modal_sigue_abierto_con_la_fecha()
     {
         _mediador.FallaConfirmarVigenciaCon = "La acreditación no admite vigencia.";
@@ -184,6 +201,7 @@ public sealed class PlataformaTabVigenciaEnBloqueTests : BunitContext
         public List<object> Recibidas { get; } = [];
         public List<Guid> SinVigenciaIds { get; } = [];
         public string? FallaConfirmarVigenciaCon { get; set; }
+        public Guid? SoloFallaVigenciaDe { get; set; }
         public string? FallaRestaurarCon { get; set; }
         private readonly Dictionary<Guid, Guid> _versiones = [];
         public Guid VersionDe(Guid acreditacionId) => _versiones[acreditacionId];
@@ -222,7 +240,7 @@ public sealed class PlataformaTabVigenciaEnBloqueTests : BunitContext
             object valor = request switch
             {
                 ObtenerAcreditacionesPorProveedorQuery => _datos,
-                ConfirmarVigenciaAcreditacionCommand c => FallaConfirmarVigenciaCon is { } motivo
+                ConfirmarVigenciaAcreditacionCommand c => FallaConfirmarVigenciaCon is { } motivo && (SoloFallaVigenciaDe ?? c.AcreditacionId) == c.AcreditacionId
                     ? Result.Fallo<ResultadoAnotacionAcreditacionDto>(Error.Crear("vigencia.rechazada", motivo))
                     : Result.Exito(Recibo(c.AcreditacionId)),
                 RestaurarAnotacionAcreditacionCommand => FallaRestaurarCon is { } fallo ? Result.Fallo(Error.Crear("Concurrencia.Conflicto", fallo)) : Result.Exito(),

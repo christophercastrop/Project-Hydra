@@ -402,7 +402,8 @@
         if (celda.Resultado.Estado == EstadoCeldaVigencia.Falta) return Textos["VigenciaCeldaFalta"];
         var fecha = _verEmision ? celda.Celda.FechaEmision : celda.Resultado.Fecha;
         if (fecha is { } f) return Corta(f);
-        return celda.Resultado.Estado == EstadoCeldaVigencia.SinConfirmar ? Textos["VigenciaEstadoSinConfirmar"] : Textos["VigenciaCeldaVigente"];
+        // La celda opcional se resuelve como vigente aunque su vigencia esté sin confirmar: manda lo que consta del documento.
+        return celda.Celda.Estado == EstadoCeldaVigencia.SinConfirmar ? Textos["VigenciaEstadoSinConfirmar"] : Textos["VigenciaCeldaVigente"];
     }
 
     private string TituloDeCelda(CeldaVista celda, VigenciaFilaDto fila)

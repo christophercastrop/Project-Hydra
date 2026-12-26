@@ -377,6 +377,7 @@ const postsDeDeshacer = () => llamadas.filter((l) => l.metodo === "POST" && l.ur
   const rechazado = await mensaje("confirmarEnvio", { tab: { id: 7 } }, { acreditacionId: ACREDITACION });
   estadoDeLaSubida = 200;
   comprobar("un 409 muestra el detalle del servidor", rechazado?.ok === false && rechazado.error.includes("desactivado"));
+  comprobar("y dice que no hay otro intento", rechazado?.definitivo === true);
   const pendientes = await mensaje("obtenerEnviosPendientes", { tab: { id: 7 } });
   comprobar("y deja de estar pendiente", pendientes?.pendientes?.length === 0);
 }
@@ -392,6 +393,7 @@ for (const plataforma of [undefined, "Twind"]) {
     detail: plataforma ? `Este documento debe subirse en la Plataforma CAE ${plataforma}.` : "Este documento es de otra plataforma CAE.",
   };
   const rechazado = await mensaje("confirmarEnvio", { tab: { id: 7 } }, { acreditacionId: ACREDITACION });
+  comprobar("PortalAjeno no es definitivo: la página deja reintentar", rechazado?.ok === false && rechazado.definitivo === false);
   comprobar("PortalAjeno muestra el detalle completo de la Plataforma CAE",
     rechazado?.ok === false && rechazado.error === problemaDeLaSubida.detail);
   comprobar("PortalAjeno mantiene el pendiente sin renovar los 30 min",

@@ -61,7 +61,7 @@ public class ConfirmarVigenciaAcreditacionCommandHandler(
 
         if (request.SoloSinConfirmar && !acreditacion.Vigencia.EstaSinConfirmar)
             return Result.Fallo<ResultadoAnotacionAcreditacionDto>(Error.Crear(
-                "Acreditacion.VigenciaYaConfirmada", "Alguien confirmó antes la vigencia de un documento de la selección: se conserva la que ya tenía."));
+                "Acreditacion.VigenciaYaConfirmada", "Alguien confirmó antes la vigencia de un documento de la selección: se conserva la que ya tenía. Recarga la pantalla para verla."));
 
         var estadoPrevio = acreditacion.Estado;
         var vigenciaPrevia = acreditacion.Vigencia;
