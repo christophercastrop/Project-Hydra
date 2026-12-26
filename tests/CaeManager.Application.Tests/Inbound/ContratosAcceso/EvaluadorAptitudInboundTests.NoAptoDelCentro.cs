@@ -136,21 +136,19 @@ public sealed partial class EvaluadorAptitudInboundTests
     [InlineData("contrato finalizado con la vigencia acortada", 8, EstadoAptitudInbound.Apto)]
     [InlineData("contrato finalizado con la vigencia ampliada", 13, EstadoAptitudInbound.NoApto)]
     [InlineData("contrato con fin cumplido y la vigencia ampliada", 13, EstadoAptitudInbound.NoApto)]
+    [InlineData("contrato finalizado y después otro requisito más corto", 8, EstadoAptitudInbound.NoApto)]
+    [InlineData("contrato finalizado y después otro requisito más corto", 13, EstadoAptitudInbound.Apto)]
+    [InlineData("contrato finalizado antes de empezar otra actividad", 8, EstadoAptitudInbound.NoApto)]
+    [InlineData("retirado con una ampliación acabada", 13, EstadoAptitudInbound.NoApto)]
     [InlineData("retirado antes uno más corto y actividad cerrada", 8, EstadoAptitudInbound.NoApto)]
     [InlineData("retirado antes uno más corto y actividad cerrada", 13, EstadoAptitudInbound.Apto)]
     [InlineData("actividad que aún no ha empezado", 13, EstadoAptitudInbound.NoApto)]
     public async Task Dejar_de_pedir_el_certificado_no_alarga_el_No_apto(string caso, int meses, EstadoAptitudInbound esperado)
     {
-        var (otro, actividad) = OtroQuePideElCertificado();
+        var (otro, actividad) = OtroQuePideElCertificado(caso == "vigencia acortada desde sin vencimiento");
         var plantilla = _plantillas.Plantillas.Single(p => p.Tipo == TipoPlantillaRequisitos.PorActividad);
         var requisito = plantilla.Requisitos.Single();
         var primero = new DateOnly(2026, 11, 1);
-        if (caso == "vigencia acortada desde sin vencimiento")
-        {
-            plantilla.RetirarRequisito(requisito.Id);
-            Requisito(plantilla, _aptitud, ModoVigenciaRequisito.SinVencimiento, null);
-            requisito = plantilla.Requisitos.Single(r => r.Activo);
-        }
         switch (caso)
         {
             case "actividad cerrada":
@@ -205,6 +203,26 @@ public sealed partial class EvaluadorAptitudInboundTests
                 masCorta.Retirar();
                 _plantillas.Plantillas.Add(masCorta);
                 CerrarAyer();
+                break;
+            case "contrato finalizado y después otro requisito más corto":
+                plantilla.RetirarRequisito(requisito.Id);
+                Requisito(plantilla, _aptitud, ModoVigenciaRequisito.Fija, 6);
+                otro.Finalizar(HoyDelCentro.AddDays(-1), HoyDelCentro);
+                break;
+            case "contrato finalizado antes de empezar otra actividad":
+                CerrarAyer();
+                var posterior = new ActividadCatalogo("izado-de-cargas", "Izado de cargas");
+                var dePosterior = PlantillaRequisitos.ParaActividad(posterior);
+                Requisito(dePosterior, _aptitud, ModoVigenciaRequisito.Fija, 6);
+                _plantillas.Plantillas.Add(dePosterior);
+                _contratos.ListaActividades.Add(ActividadContrato.Anadir(otro, posterior, _usuario, HoyDelCentro, primero));
+                otro.Finalizar(HoyDelCentro.AddDays(-1), HoyDelCentro);
+                break;
+            case "retirado con una ampliación acabada":
+                _plantillasConsulta.Ajustes.Add(AjusteRequisitoContrato.Modificar(otro.Id, requisito, _aptitud,
+                    new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 24, null, null), "Trabajos en altura", _usuario,
+                    primero, HoyDelCentro.AddDays(-5), primero));
+                plantilla.RetirarRequisito(requisito.Id);
                 break;
             case "contrato finalizado con la vigencia acortada":
             case "contrato finalizado con la vigencia ampliada":
@@ -333,13 +351,13 @@ public sealed partial class EvaluadorAptitudInboundTests
     }
 
     /// <summary>La persona, en regla en el contrato de la prueba, que no pide el certificado, y asignada en otro del Centro que sí.</summary>
-    private (ContratoAcceso Otro, ActividadContrato Actividad) OtroQuePideElCertificado()
+    private (ContratoAcceso Otro, ActividadContrato Actividad) OtroQuePideElCertificado(bool sinVencimiento = false)
     {
         var catalogo = new ActividadCatalogo("montaje-de-andamios", "Montaje de andamios");
         var delCentro = PlantillaRequisitos.ParaCentro(_centro);
         Requisito(delCentro, _formacion, ModoVigenciaRequisito.Fija, 12);
         var deActividad = PlantillaRequisitos.ParaActividad(catalogo);
-        Requisito(deActividad, _aptitud, ModoVigenciaRequisito.Fija, 12);
+        Requisito(deActividad, _aptitud, sinVencimiento ? ModoVigenciaRequisito.SinVencimiento : ModoVigenciaRequisito.Fija, sinVencimiento ? null : 12);
         _plantillas.Plantillas.Clear();
         _plantillas.Plantillas.AddRange([delCentro, deActividad]);
         Dar(_persona, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1));

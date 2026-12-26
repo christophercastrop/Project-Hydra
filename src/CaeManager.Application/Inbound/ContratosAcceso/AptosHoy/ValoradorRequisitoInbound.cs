@@ -243,28 +243,36 @@ internal sealed class ExigenciasDelCentro(
 
     /// <summary>
     /// Las vigencias que el contrato fijaba a ese tipo el último día en que lo pidió, con sus ajustes de ese día. Sin ninguna, si lo
-    /// aceptaba por una equivalencia que se retiró. De un requisito retirado no se guarda cuándo: cede ante uno activo que se
-    /// pidiera al menos tanto tiempo como él pudo pedirse; si no, no se sabe cuál fue el último y cuentan los dos. Sus ajustes se miran
-    /// en el último día en que pudo pedirse.
+    /// aceptaba por una equivalencia que se retiró. De un requisito retirado no se guarda cuándo, y en la duda
+    /// bloquea lo que más dure: solo cede ante uno activo que se pida hoy, y de sus ajustes cuentan también los que ya acabaron.
     /// </summary>
     private (IReadOnlyList<VigenciaNivel> Vigencias, bool PorEquivalenciaRetirada) UltimaVezPedido(Guid contratoId, Guid tipoDocumentoId)
     {
         var ajustes = ajustesPorContrato[contratoId].ToList();
         var limite = UltimoDiaPorContrato.GetValueOrDefault(contratoId) is { } fin && fin < hoy ? fin : hoy;
         var deTrabajador = (CapasDeSiempre.GetValueOrDefault(contratoId) ?? [])
-            .Where(c => c.Capa.Requisito.Entidad == EntidadRequisito.Trabajador && c.Desde <= hoy).ToList();
+            .Where(c => c.Capa.Requisito.Entidad == EntidadRequisito.Trabajador && c.Desde <= limite).ToList();
         var pedidos = deTrabajador
             .Where(c => c.Capa.Requisito.TipoDocumentoId == tipoDocumentoId
                 || EquivalenciasDeSiempre[c.Capa.Requisito.Id].Any(e => e.Activa && e.TipoDocumentoId == tipoDocumentoId))
             .Select(c => (Dia: Ultimo(c.Hasta), Activo: !c.Capa.Retirado,
-                Vigencias: ResolucionRequisitosPorCapas.VigenciasEn(c.Capa, contratoId, ajustes, Ultimo(c.Hasta))))
-            .Concat(ajustes.Where(a => EsInclusionDe(a, tipoDocumentoId))
+                Vigencias: Fijadas(c.Capa, Ultimo(c.Hasta))))
+            .Concat(ajustes.Where(a => EsInclusionDe(a, tipoDocumentoId) && a.VigenteDesde <= limite)
                 .Select(a => (Dia: Ultimo(a.VigenteHasta), Activo: true, Vigencias: (IReadOnlyList<VigenciaNivel>)
                     [new VigenciaNivel(a.ModoVigencia ?? ModoVigenciaRequisito.LaPoneElDocumento, a.VigenciaMeses)])))
             .ToList();
         var ultimo = pedidos.Where(p => p.Activo).Select(p => p.Dia).DefaultIfEmpty().Max();
-        return (pedidos.Where(p => p.Activo ? p.Dia == ultimo : p.Dia > ultimo).SelectMany(p => p.Vigencias).Distinct().ToList(),
+        return (pedidos.Where(p => p.Activo ? p.Dia == ultimo : ultimo < hoy).SelectMany(p => p.Vigencias).Distinct().ToList(),
             deTrabajador.Any(c => EquivalenciasDeSiempre[c.Capa.Requisito.Id].Any(e => !e.Activa && e.TipoDocumentoId == tipoDocumentoId)));
+
+        IReadOnlyList<VigenciaNivel> Fijadas(RequisitoEnCapa capa, DateOnly dia)
+        {
+            var eseDia = ResolucionRequisitosPorCapas.VigenciasEn(capa, contratoId, ajustes, dia);
+            return !capa.Retirado ? eseDia : [.. eseDia, .. ajustes
+                .Where(a => a.RequisitoId == capa.Requisito.Id && a.Clase == ClaseAjusteRequisito.Modificar && a.AnuladoEnUtc is null
+                    && a.VigenteHasta < dia && a.ModoVigencia is not null)
+                .Select(a => new VigenciaNivel(a.ModoVigencia!.Value, a.VigenciaMeses))];
+        }
 
         DateOnly Ultimo(DateOnly? hasta) => hasta < limite ? hasta.Value : limite;
     }
