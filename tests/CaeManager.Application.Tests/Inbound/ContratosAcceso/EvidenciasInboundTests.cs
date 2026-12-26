@@ -126,7 +126,7 @@ public partial class EvidenciasInboundTests
 
     private RegistrarEvidenciaInboundCommand Comando(TipoDocumento? tipo = null, ConclusionAptitud? conclusion = null, Guid? documento = null) =>
         new(_contrato.Id, documento ?? _documento, (tipo ?? _tipoFormacion).Id, conclusion, FechasDelOriginal,
-            HuellaVista: conclusion is null ? null : HuellaDelContenido);
+            HuellaVista: HuellaDelContenido);
 
     [Fact]
     public async Task Una_evidencia_no_medica_copia_el_original_al_almacenamiento_del_Tenant_del_Cliente_empresarial_con_su_huella()

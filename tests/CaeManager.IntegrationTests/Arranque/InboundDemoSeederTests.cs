@@ -24,6 +24,7 @@ using CaeManager.Infrastructure.Persistence.Interceptors;
 using CaeManager.Infrastructure.Persistence.Seed;
 using CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
+using System.Security.Cryptography;
 using System.Text;
 using FluentAssertions;
 using MediatR;
@@ -168,6 +169,14 @@ public class InboundDemoSeguroTests(InboundDemoSeederFixture fixture) : IClassFi
                     servicios.AddSingleton<IAlmacenOriginalesInbound>(new Originales(fixture.Almacen));
                 });
 
+        // La del archivo que se entregaría a quien decide.
+        async Task<string> HuellaAsync(CaeManagerDbContext db, Guid contrato, Guid documento)
+        {
+            var archivo = await new LectorDocumentosInboundEnBase(db).ArchivoAutorizadoAsync(contrato, documento);
+            await using var original = await fixture.Almacen.AbrirAsync(archivo!.ArchivoUrl!);
+            return Convert.ToHexString(await SHA256.HashDataAsync(original)).ToLowerInvariant();
+        }
+
         await using var tec = Aplicacion(moncayo.TenantId, moncayo.Id, Roles.Administrador);
         await using var tce = Aplicacion(gestora.TenantId, gestora.Id, Roles.GestorCae);
         // El PDF genérico de la siembra está vigente. Hasta que se rechaza, la pantalla no ofrece «Subir».
@@ -184,7 +193,8 @@ public class InboundDemoSeguroTests(InboundDemoSeederFixture fixture) : IClassFi
             anterior = generico.DocumentoId;
             var rechazo = await ambito.ServiceProvider.GetRequiredService<ISender>().Send(new RegistrarEvidenciaInboundCommand(
                 contratoId, anterior, tipoId, null, new FechasDocumentoVistas(generico.FechaEmision, generico.FechaVencimiento),
-                new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.DocumentoEquivocado, "Falta la póliza con la cobertura.")));
+                new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.DocumentoEquivocado, "Falta la póliza con la cobertura."),
+                HuellaVista: await HuellaAsync(db, contratoId, anterior)));
             rechazo.EsExitoso.Should().BeTrue(rechazo.Error.Mensaje);
         }
 
@@ -215,7 +225,8 @@ public class InboundDemoSeguroTests(InboundDemoSeederFixture fixture) : IClassFi
             var originales = await new LectorDocumentosInboundEnBase(db).DocumentosAutorizadosAsync(contratoId);
             documentoId = originales.Single(d => d.TipoDocumentoNombre == nombre && d.DocumentoId != anterior).DocumentoId;
             var validacion = await emisor.Send(new RegistrarEvidenciaInboundCommand(
-                contratoId, documentoId, tipoId, null, new FechasDocumentoVistas(hoy, vence)));
+                contratoId, documentoId, tipoId, null, new FechasDocumentoVistas(hoy, vence),
+                HuellaVista: await HuellaAsync(db, contratoId, documentoId)));
             validacion.EsExitoso.Should().BeTrue(validacion.Error.Mensaje);
             var contrato = await db.ContratosAcceso.SingleAsync(c => c.Id == contratoId);
             var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
