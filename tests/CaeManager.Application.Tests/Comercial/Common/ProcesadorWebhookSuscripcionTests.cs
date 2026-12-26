@@ -1,4 +1,5 @@
 using CaeManager.Application.Comercial.Common;
+using CaeManager.Application.Common;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Tenants;
@@ -82,6 +83,41 @@ public class ProcesadorWebhookSuscripcionTests
         tenant.EstadoComercial.Should().Be(EstadoComercialTenant.SoloLectura);
         unitOfWork.VecesGuardado.Should().Be(1);
         transaccion.Confirmadas.Should().Be(1);
+    }
+
+    /// <summary>
+    /// La petición llega sin sesión: el guardado corre en el ámbito del Tenant beneficiario de la
+    /// Subscription, que es a quien pertenece la fila de auditoría.
+    /// </summary>
+    [Fact]
+    public async Task Guarda_en_el_ambito_del_tenant_beneficiario_de_la_suscripcion()
+    {
+        var (tenant, db) = TenantVinculado(EstadoComercialTenant.Activa);
+        Guid? ambitoAlGuardar = null;
+        unitOfWork.AlGuardar = () => ambitoAlGuardar = AmbitoTenantExplicito.TenantIdActual;
+
+        await Procesador(db, StripeReporta(EstadoSuscripcionProveedor.Impagada))
+            .ProcesarAsync(Evento("sub_1", EstadoSuscripcionProveedor.Impagada), CancellationToken.None);
+
+        ambitoAlGuardar.Should().Be(tenant.Id);
+    }
+
+    /// <summary>
+    /// Un guardado que falla se propaga, para que la entrega acabe en error y Stripe reintente, y no
+    /// deja a quien llama dentro del ámbito del Tenant beneficiario.
+    /// </summary>
+    [Fact]
+    public async Task Si_el_guardado_falla_se_propaga_y_el_ambito_queda_cerrado()
+    {
+        var (_, db) = TenantVinculado(EstadoComercialTenant.Activa);
+        unitOfWork.ExcepcionAlGuardar = new InvalidOperationException("no se pudo guardar");
+
+        await FluentActions.Awaiting(() => Procesador(db, StripeReporta(EstadoSuscripcionProveedor.Impagada))
+                .ProcesarAsync(Evento("sub_1", EstadoSuscripcionProveedor.Impagada), CancellationToken.None))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("no se pudo guardar");
+
+        AmbitoTenantExplicito.TenantIdActual.Should().BeNull();
+        transaccion.Confirmadas.Should().Be(0);
     }
 
     /// <summary>
