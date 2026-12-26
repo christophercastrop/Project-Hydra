@@ -668,6 +668,27 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         respuesta.SiguientePendienteId.Should().Be(caducado.Id);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_siguiente_pendiente_no_repite_una_renovacion_que_ya_espera_validacion(bool yaEntregada)
+    {
+        var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var porRenovar = Fila("Entrega de EPI", "Marta Ruiz") with
+        {
+            RequiereRenovacion = true,
+            Veredicto = Aceptado(),
+            EstadoDocumento = EstadoDocumento.Vencido,
+            DocumentosVigentes = 1,
+            PendienteDeValidacion = yaEntregada ? new OriginalParaCorreccionTec(Guid.NewGuid(), Guid.NewGuid()) : null,
+        };
+
+        var respuesta = await Adaptador(new MediadorDePrueba([fila, porRenovar]), new AlmacenEnMemoria())
+            .SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
+
+        respuesta.SiguientePendienteId.Should().Be(yaEntregada ? null : porRenovar.Id);
+    }
+
     private static VeredictoRequerimientoTecDto Aceptado() =>
         new(EstadoVeredictoTec.Aceptada, null, new DateTime(2026, 11, 10, 9, 30, 0, DateTimeKind.Utc), Guid.NewGuid());
 

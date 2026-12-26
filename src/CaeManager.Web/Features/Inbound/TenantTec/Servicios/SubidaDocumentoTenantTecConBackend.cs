@@ -145,7 +145,8 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         try
         {
             return (await mediator.Send(new ObtenerRequerimientosTecQuery(), ct))
-                .Where(f => f.Id != subidoId && f.AdmiteSubida
+                // Lo que ya espera validación está entregado, aunque la aceptación anterior siga pidiendo renovarlo.
+                .Where(f => f.Id != subidoId && f.AdmiteSubida && f.PendienteDeValidacion is null
                     && f.Estado is EstadoRequerimientoTecSinVeredicto.PendienteDeSubir
                         or EstadoRequerimientoTecSinVeredicto.RechazadoPorReingreso
                     && LaListaDejaSubir(f))

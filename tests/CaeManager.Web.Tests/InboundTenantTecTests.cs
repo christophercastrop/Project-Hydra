@@ -1407,6 +1407,9 @@ public sealed class InboundTenantTecTests : BunitContext
         await BotonDelDialogo(cut, "Continuar").ClickAsync(new MouseEventArgs());
 
         Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith("/inbound/requerimientos");
+        // El Router entrega la ruta de la lista a la misma instancia: no se vuelve a leer.
+        cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
         lista.Lecturas.Should().Be(2);
     }
 
