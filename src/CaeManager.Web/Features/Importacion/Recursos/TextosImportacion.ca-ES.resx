@@ -205,7 +205,7 @@
     <value>Las cuatro hojas, y en qué orden se leen</value>
   </data>
   <data name="ReglaHojaClientes" xml:space="preserve">
-    <value>Una fila per client empresarial. Cal indicar el CIF, o el DNI o NIE si és autònom, amb un dígit de control vàlid. Sense aquest dígit, s’omet tota la fila. A «Crític» és obligatori indicar C o N.</value>
+    <value>Una fila per client. Cal indicar el CIF, o el DNI o NIE si és autònom, amb un dígit de control vàlid. Sense aquest dígit, s’omet tota la fila. A «Crític» és obligatori indicar C o N.</value>
   </data>
   <data name="ReglaHojaEmpresas" xml:space="preserve">
     <value>Cada Cliente citado se busca en el sistema y en la hoja 1. Si no aparece, esa asociación se descarta con un aviso y la Empresa se crea igual.</value>

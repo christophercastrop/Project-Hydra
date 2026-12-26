@@ -1016,18 +1016,21 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
     }
 
     private Task RegistrarExitoAsync(DefinicionPlantilla plantilla, string nombreArchivo, int totalCreados, int totalAdvertencias, int totalOmitidos) =>
-        RegistrarEnHistorialAsync(new RegistrarHistorialImportacionCommand(
-            plantilla.NombreHistorial, nombreArchivo, true, totalCreados, totalAdvertencias, totalOmitidos, null));
+        RegistrarEnHistorialAsync(plantilla, nombreArchivo, exitosa: true,
+            totalCreados, totalAdvertencias, totalOmitidos, mensajeError: null);
 
     private Task RegistrarFalloAsync(DefinicionPlantilla plantilla, string nombreArchivo, string mensaje) =>
-        RegistrarEnHistorialAsync(new RegistrarHistorialImportacionCommand(
-            plantilla.NombreHistorial, nombreArchivo, false, 0, 0, 0, mensaje));
+        RegistrarEnHistorialAsync(plantilla, nombreArchivo, exitosa: false, 0, 0, 0, mensaje);
 
-    private async Task RegistrarEnHistorialAsync(RegistrarHistorialImportacionCommand registro)
+    private async Task RegistrarEnHistorialAsync(
+        DefinicionPlantilla plantilla, string nombreArchivo, bool exitosa,
+        int totalCreados, int totalAdvertencias, int totalOmitidos, string? mensajeError)
     {
         try
         {
-            var resultado = await Mediator.Send(registro);
+            var resultado = await Mediator.Send(new RegistrarHistorialImportacionCommand(
+                plantilla.NombreHistorial, nombreArchivo, exitosa,
+                totalCreados, totalAdvertencias, totalOmitidos, mensajeError));
             if (resultado.EsExitoso) return;
             Logger.LogWarning("No se registró la importación en el historial. {Codigo}", resultado.Error.Codigo);
         }
@@ -1036,7 +1039,7 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
             Logger.LogWarning("No se pudo confirmar el registro de la importación en el historial. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
 
-        if (registro.Exitosa && !_desechada)
+        if (exitosa && !_desechada)
             _avisoHistorial = true;
     }
 
