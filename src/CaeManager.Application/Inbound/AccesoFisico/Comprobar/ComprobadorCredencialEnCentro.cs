@@ -203,6 +203,8 @@ internal sealed class ComprobadorCredencialEnCentro(
         {
             ParticipacionDelIndice = vigente.TenantContratistaId == credencial.TenantOrigenId ? participacion : null,
             VersionContrato = vigente.Version,
+            OtroContratoSinCompletar = aptitud.Dto.Estado != EstadoAptitudInbound.NoApto
+                && evaluacion.TieneOtroSinCompletar(credencial.TenantOrigenId, aptitud.Dto.TrabajadorId, aptitud.Dto.ContratoAccesoId),
             // En tolerancia el pase acaba antes, cuando se agota la del requisito: el fin del contrato no es su último día.
             LimiteContractualDelPase = aptitud.Dto.Estado == EstadoAptitudInbound.Apto ? limite : null
         };
@@ -236,6 +238,8 @@ internal sealed record CredencialComprobada(
 {
     internal ParticipacionContratoAcceso? ParticipacionDelIndice { get; init; }
     internal Guid VersionContrato { get; init; }
+    /// <summary>Puede entrar, pero en otro contrato que cuenta hoy en el Centro le falta algo que bloquea.</summary>
+    internal bool OtroContratoSinCompletar { get; init; }
 
     // El carné de la entrada permite salir incluso tras su retirada. Para otro carné solo
     // cuenta el cotejo actual de identidad de la estancia, sin exigir aptitud ni asignación.
