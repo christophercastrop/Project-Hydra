@@ -103,12 +103,16 @@ public partial class ComprobarCredencialTests
     }
 
     [Theory]
-    [InlineData(false, ResultadoComprobacionCredencial.NoAutorizado)]
-    [InlineData(true, ResultadoComprobacionCredencial.Autorizado)]
+    [InlineData(true, false, ResultadoComprobacionCredencial.Autorizado)]
+    [InlineData(false, true, ResultadoComprobacionCredencial.Autorizado)]
+    [InlineData(true, true, ResultadoComprobacionCredencial.Autorizado)]
+    [InlineData(false, false, ResultadoComprobacionCredencial.NoAutorizado)]
     public async Task La_porteria_y_el_Gestor_CAE_con_cartera_acotada_obtienen_el_mismo_resultado_con_varios_contratos(
-        bool segundoEnRegla, ResultadoComprobacionCredencial esperado)
+        bool primeroEnRegla, bool segundoEnRegla, ResultadoComprobacionCredencial esperado)
     {
-        EnRegla();
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        if (primeroEnRegla)
+            Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
         var otro = ContratoAcceso.Crear(_cliente, _centro, _contrato.EmpresaContratistaId, new DateOnly(2026, 2, 1), null, null);
         otro.VincularTenantContratista(_tenantContratista);
         _contratos.ListaContratos.Add(otro);
