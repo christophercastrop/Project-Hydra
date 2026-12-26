@@ -63,7 +63,7 @@ public static partial class NeutralizadorTextoExterno
     }
 
     /// <summary>
-    /// Sustituye por U+FFFD cada mitad suelta de un par sustituto. Sin esto,
+    /// Sustituye por U+FFFD cada mitad suelta de un par sustituto y cada U+FFFE, que no es un carácter. Sin esto,
     /// <see cref="string.Normalize()"/> lanza: basta un emoji partido por un recorte
     /// («cuerpo[..8000]») o un PDF mal extraído para tumbar el proceso que lo lea.
     /// </summary>
@@ -77,7 +77,7 @@ public static partial class NeutralizadorTextoExterno
             var suelto = char.IsHighSurrogate(c)
                 ? i + 1 >= texto.Length || !char.IsLowSurrogate(texto[i + 1])
                 : char.IsLowSurrogate(c) && (i == 0 || !char.IsHighSurrogate(texto[i - 1]));
-            if (suelto)
+            if (suelto || c == '\uFFFE')
             {
                 reparado ??= new StringBuilder(texto, 0, i, texto.Length);
                 reparado.Append('�');

@@ -151,6 +151,9 @@ public class TextoDeClasificacionCorreoIaTests
     [InlineData("ana.pe<hr>rez@example.test y Norte<hr>Sur", "[CORREO_1] y Norte Sur")]
     [InlineData("B12<b>345</b>674<span>8 avisos</span>", "[CIF_1]8 avisos")]
     [InlineData("612&lt;bdi&gt;345&lt;/bdi&gt;678", "[TEL_1]")]
+    [InlineData("612&lt;hr&gt;345678", "[TEL_1]")]
+    [InlineData("AAB&lt;section&gt;123456", "[DOC_1]")]
+    [InlineData("612 &lt;nobr&gt;345 678&lt;/nobr&gt;", "[TEL_1]")]
     [InlineData("612&lt;font color&gt;345678", "[TEL_1]")]
     [InlineData("ana.&lt;st1:x w=&quot;1&quot;&gt;perez@example.test", "[CORREO_1]")]
     [InlineData("https://wa.me/34612345678", "https://wa.me/[TEL_1]")]
@@ -284,6 +287,16 @@ public class TextoDeClasificacionCorreoIaTests
         var texto = await TextoEnviadoPorRelevanciaAsync(Conversacion(hostil, "Necesitamos el alta del centro"));
 
         texto.Should().Contain("Necesitamos el alta del centro").And.NotContain("Mensaje antiguo");
+    }
+
+    [Fact]
+    public async Task Un_caracter_no_valido_se_sustituye_y_el_mensaje_se_clasifica()
+    {
+        const string cuerpo = "Alta del &#65534; centro &#65535;&#64976;&#131070;";
+
+        foreach (var ruta in Enum.GetValues<Ruta>())
+            (await TextoEnviadoAsync(ruta, Conversacion(cuerpo))).Should().Contain("Alta del \uFFFD centro");
+        (await TextoEnviadoPorRelevanciaAsync(Conversacion(cuerpo, "Seguimos"))).Should().Contain("Seguimos").And.Contain("Alta del");
     }
 
     [Fact]
@@ -432,6 +445,8 @@ public class TextoDeClasificacionCorreoIaTests
     [InlineData("<dl><dt>Centro Norte</dt><dd>Avisos</dd></dl><p>También Centro Sur</p>")]
     [InlineData("<span>Centro Norte</span><span>Avisos</span><p>También Centro Sur</p>")]
     [InlineData("<p>Centro N<b>orte</b></p><p>También Centro Sur</p>")]
+    [InlineData("Obra&lt;Centro Norte&gt;. También Centro Sur")]
+    [InlineData("<p>Ir al Centro\r\nNorte y luego a Centro Sur</p>")]
     [InlineData("<dl><dt>Centro Norte</dt><dd>norte@example.test</dd></dl><p>Centro Sur</p>")]
     [InlineData("<span>Centro Norte</span><a href='mailto:norte@example.test'>norte@example.test</a><p>Centro Sur</p>")]
     public async Task La_intencion_no_propone_un_Centro_si_el_mensaje_menciona_dos(string html)

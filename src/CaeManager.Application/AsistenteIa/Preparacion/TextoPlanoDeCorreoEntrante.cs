@@ -72,6 +72,7 @@ public static partial class TextoPlanoDeCorreoEntrante
         // escribir la persona («plazo &lt; tres días»), así que solo cuentan las etiquetas que existen.
         texto = RegexBloqueNoVisible().Replace(texto, Costura(CosturaDeInvisible));
         texto = RegexBloqueEscapado().Replace(texto, " ");
+        texto = RegexOtroBloqueEscapado().Replace(texto, Costura(CosturaDeBloque));
         texto = RegexEtiquetaEscapada().Replace(texto, Costura(CosturaDeEtiquetaEscapada));
         texto = RegexEtiquetaDentroDePalabra().Replace(texto, Costura(CosturaDeEtiquetaEscapada));
 
@@ -89,8 +90,13 @@ public static partial class TextoPlanoDeCorreoEntrante
         if (cortado || texto.Length > TopeParaBuscarNombres)
             return null;
 
+        // Al separar se conserva lo que venía escapado: un nombre entre ángulos lo pudo escribir la persona.
+        var separado = Decodificar(Decodificar(RegexEtiqueta().Replace(RegexBloqueNoVisible().Replace(html, " "), " ")));
         var unido = RegexCostura().Replace(texto.Replace(CosturaDeBloque, ' '), string.Empty);
-        return ColapsarEspacios(RegexCostura().Replace(texto, " ")) + "\n" + ColapsarEspacios(unido);
+        return $"{EnUnaLinea(separado)}\n{EnUnaLinea(unido)}";
+
+        // El HTML parte las líneas donde quiere: un salto dentro de un nombre es un espacio.
+        static string EnUnaLinea(string lectura) => ColapsarEspacios(lectura).Replace('\n', ' ');
     }
 
     /// <summary>
@@ -165,10 +171,13 @@ public static partial class TextoPlanoDeCorreoEntrante
     [GeneratedRegex(@"</?\s*(?:" + OtrosBloques + @")\b[^>]*>", RegexOptions.IgnoreCase, 1000)]
     private static partial Regex RegexOtroBloque();
 
-    [GeneratedRegex(@"</?" + Costuras + "(?:" + Bloques + "|" + OtrosBloques + ")" + FinDeEtiquetaEscapada, RegexOptions.IgnoreCase, 1000)]
+    [GeneratedRegex(@"</?" + Costuras + "(?:" + Bloques + ")" + FinDeEtiquetaEscapada, RegexOptions.IgnoreCase, 1000)]
     private static partial Regex RegexBloqueEscapado();
 
-    [GeneratedRegex(@"</?" + Costuras + "(?:a|abbr|b|big|code|del|em|font|i|img|ins|kbd|label|mark|o:p|q|s|samp|small|span|strike|strong|sub|sup|tt|u|var|wbr)"
+    [GeneratedRegex(@"</?" + Costuras + "(?:" + OtrosBloques + ")" + FinDeEtiquetaEscapada, RegexOptions.IgnoreCase, 1000)]
+    private static partial Regex RegexOtroBloqueEscapado();
+
+    [GeneratedRegex(@"</?" + Costuras + "(?:a|abbr|acronym|b|bdi|bdo|big|cite|code|del|dfn|em|font|i|img|ins|kbd|label|mark|nobr|o:p|q|s|samp|small|span|strike|strong|sub|sup|time|tt|u|var|wbr)"
         + FinDeEtiquetaEscapada, RegexOptions.IgnoreCase, 1000)]
     private static partial Regex RegexEtiquetaEscapada();
 
