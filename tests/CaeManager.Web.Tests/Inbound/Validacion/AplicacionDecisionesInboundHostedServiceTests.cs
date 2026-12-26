@@ -5,10 +5,11 @@ using CaeManager.Application.Tenants;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.Coordinacion;
 using CaeManager.Infrastructure.Identity;
-using CaeManager.Infrastructure.Inbound.Caducidades;
 using CaeManager.Infrastructure.Inbound.Validacion;
 using CaeManager.Infrastructure.Persistence;
+using CaeManager.Web.Features.Inbound.Validacion;
 using CaeManager.Web.Services;
 using FluentAssertions;
 using MediatR;
@@ -21,6 +22,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace CaeManager.Web.Tests.Inbound.Validacion;
@@ -28,7 +30,7 @@ namespace CaeManager.Web.Tests.Inbound.Validacion;
 /// <summary>
 /// Qué decisiones toma el servicio, con qué usuario las envía y qué hace con las que no se aplican. El comando es un doble que
 /// anota cada envío; sus reglas las prueba <c>VeredictosInboundTests</c>, y la aplicación con PostgreSQL y RLS,
-/// <c>AplicacionDecisionesInboundBajoRuntimeTests</c>.
+/// <c>EvidenciasInboundBajoRuntimeTests</c>.
 /// </summary>
 public sealed class AplicacionDecisionesInboundHostedServiceTests : IAsyncLifetime
 {
@@ -141,6 +143,34 @@ public sealed class AplicacionDecisionesInboundHostedServiceTests : IAsyncLifeti
         _envios.Lista.Should().ContainSingle("control: al encenderla, sin reiniciar, sí");
     }
 
+    /// <summary>Con las dos claves encendidas, una decisión vencida y el líder disponible: mientras falten piezas, no hace nada.</summary>
+    [Fact]
+    public async Task Mientras_no_este_completa_encender_la_clave_no_aplica_nada()
+    {
+        AplicacionDecisionesEnServidor.Completa.Should().BeFalse();
+        await DecisionAsync(_tenant, await CuentaAsync(_tenant));
+        var lider = new SiempreLider();
+        using var servicio = new AplicacionDecisionesInboundHostedService(_servicios.GetRequiredService<IServiceScopeFactory>(), lider, _reloj,
+            NullLogger<AplicacionDecisionesInboundHostedService>.Instance, _configuracion);
+
+        await servicio.StartAsync(default);
+        await Task.WhenAny(servicio.ExecuteTask!, lider.PrimerCiclo.Task).WaitAsync(TimeSpan.FromSeconds(30));
+        await servicio.StopAsync(default);
+
+        _envios.Lista.Should().BeEmpty();
+        lider.PrimerCiclo.Task.IsCompleted.Should().BeFalse("el servicio acaba sin pedir el turno de líder");
+    }
+
+    [Fact]
+    public void Mientras_no_este_completa_la_pantalla_no_promete_que_se_aplica_sola()
+    {
+        using var servicios = new ServiceCollection().AddValidacionInbound(_configuracion).BuildServiceProvider();
+
+        var opciones = servicios.GetRequiredService<IOptions<OpcionesValidacionInbound>>().Value;
+
+        (opciones.Habilitado, opciones.AplicarEnServidor).Should().Be((true, false));
+    }
+
     [Theory]
     [InlineData("en plazo")]
     [InlineData("recién vencida")]
@@ -176,11 +206,19 @@ public sealed class AplicacionDecisionesInboundHostedServiceTests : IAsyncLifeti
         {
             await _servicio.ProcesarAsync(default);
             _envios.Lista.Should().HaveCount(intento);
-            _reloj.Avanzar(CaducidadesInboundHostedService.EsperaTrasFallos(intento) - TimeSpan.FromSeconds(1));
+            _reloj.Avanzar(AplicacionDecisionesInboundHostedService.EsperaTrasIntentos(intento) - TimeSpan.FromSeconds(1));
             await _servicio.ProcesarAsync(default);
             _envios.Lista.Should().HaveCount(intento, "todavía espera");
             _reloj.Avanzar(TimeSpan.FromSeconds(1));
         }
+    }
+
+    [Fact]
+    public void La_espera_se_dobla_y_acaba_en_dos_intentos_al_dia()
+    {
+        new[] { 1, 2, 3, 8, 9, 50 }.Select(AplicacionDecisionesInboundHostedService.EsperaTrasIntentos).Should().Equal(
+            TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(20), TimeSpan.FromMinutes(640),
+            TimeSpan.FromHours(12), TimeSpan.FromHours(12));
     }
 
     [Fact]
@@ -220,8 +258,13 @@ public sealed class AplicacionDecisionesInboundHostedServiceTests : IAsyncLifeti
         var correo = $"{Guid.NewGuid():N}@decision.local";
         var cuenta = new ApplicationUser
         {
-            Id = Guid.NewGuid(), UserName = correo, NormalizedUserName = correo.ToUpperInvariant(), Email = correo,
-            NormalizedEmail = correo.ToUpperInvariant(), SecurityStamp = Guid.NewGuid().ToString(), TenantId = tenant,
+            Id = Guid.NewGuid(),
+            UserName = correo,
+            NormalizedUserName = correo.ToUpperInvariant(),
+            Email = correo,
+            NormalizedEmail = correo.ToUpperInvariant(),
+            SecurityStamp = Guid.NewGuid().ToString(),
+            TenantId = tenant,
         };
         preparar?.Invoke(cuenta);
         using var ambito = _servicios.CreateScope();
@@ -280,6 +323,18 @@ public sealed class AplicacionDecisionesInboundHostedServiceTests : IAsyncLifeti
 
         public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
+    }
+
+    private sealed class SiempreLider : IEleccionLiderService
+    {
+        public TaskCompletionSource PrimerCiclo { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<bool> IntentarEjecutarComoLiderAsync(string clave, Func<CancellationToken, Task> trabajo, CancellationToken cancellationToken)
+        {
+            await trabajo(cancellationToken);
+            PrimerCiclo.TrySetResult();
+            return true;
+        }
     }
 
     private sealed class RelojFijable(DateTimeOffset ahora) : TimeProvider

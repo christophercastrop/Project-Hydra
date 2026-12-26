@@ -51,7 +51,10 @@ public class ValidacionInboundConBackendTests : BunitContext
         public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult<string?>("GestorCae");
         public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(Guid.Empty);
         public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
+        public CaeManager.Application.Common.PapelActivo Papel { get; set; } = CaeManager.Application.Common.PapelActivo.TenantDeOrigen;
+        public Task<CaeManager.Application.Common.PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(Papel);
     }
+    private readonly UsuarioFijo _usuarioFijo = new();
     private readonly OpcionesValidacionInbound _opciones = new() { Habilitado = true };
 
     public ValidacionInboundConBackendTests()
@@ -66,7 +69,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         Services.AddSingleton(Options.Create(_opciones));
         Services.AddScoped<IServicioValidacionInbound, ServicioValidacionInboundConBackend>();
         Services.AddSingleton(_aperturas);
-        Services.AddSingleton<CaeManager.Application.Common.ICurrentUserService>(new UsuarioFijo());
+        Services.AddSingleton<CaeManager.Application.Common.ICurrentUserService>(_usuarioFijo);
         Services.AddScoped<ColaEnCursoValidacion>();
         Services.AddScoped<FilasPorValidarEnPantalla>();
         Services.AddSingleton<CaeManager.Application.Common.ITenantActual>(new TenantEfectivoDePrueba(Guid.NewGuid()));
@@ -1310,6 +1313,38 @@ public class ValidacionInboundConBackendTests : BunitContext
             _mediador.Comandos.Should().ContainSingle();
             Services.GetRequiredService<ToastService>().Mensajes.Should().BeEmpty();
         });
+
+    /// <summary>Lo que el servidor no toma se dice como con el servidor apagado: espera a que alguien vuelva a la cola.</summary>
+    [Fact]
+    public void Quien_no_es_del_Tenant_propietario_lee_que_se_aplica_al_volver_a_la_cola()
+    {
+        _opciones.AplicarEnServidor = true;
+        _usuarioFijo.Papel = CaeManager.Application.Common.PapelActivo.Inbound;
+        var cut = Detalle(DocA);
+        cut.Find(".vd-botones .boton-primario").Click();
+        cut.Find("[role=dialog] .boton-primario").Click();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("al volver a abrir Documentos por validar"));
+        cut.Markup.Should().NotContain("Se aplica sola");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Solo_un_Validar_se_anuncia_como_que_se_aplica_solo(bool rechazar)
+    {
+        _opciones.AplicarEnServidor = true;
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        await servicio.ObtenerColaAsync();
+        var fila = _mediador.Cola[0];
+        var huella = await EntregarAsync(servicio, DocA);
+
+        var registrado = rechazar
+            ? await servicio.RechazarAsync(new(Fila(DocA), "Otro", "Falta la firma.", fila.FechaEmision, fila.FechaVencimiento, huella))
+            : await servicio.ValidarAsync(new(Fila(DocA), fila.FechaEmision, fila.FechaVencimiento, true, [], HuellaVista: huella));
+
+        registrado.Valor!.SeAplicaSolo.Should().Be(!rechazar);
+    }
 
     [Fact]
     public void Sin_haber_descargado_el_certificado_no_se_valida_aunque_se_descargue_despues_de_elegir_la_conclusion()
