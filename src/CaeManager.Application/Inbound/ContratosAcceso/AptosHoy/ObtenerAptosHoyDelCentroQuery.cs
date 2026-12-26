@@ -169,18 +169,21 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// el emitido el mismo día no revive). Esta última regla, la lectura de los «No apto» de todos los contratos del Centro y la
 /// proyección restringida de abajo son una lectura que falla cerrado de la regla de Chris «un No apto vigente bloquea
 /// siempre, con independencia de otras evidencias», decidida por la subcoordinadora de Inbound el 2026-11-17 tras la
-/// revisión de la PR #2329; si Chris la entiende de otro modo, se corrige aquí. Solo se evalúa si alguna capa del contrato, o
-/// un ajuste suyo, pide ese tipo o uno al que es equivalente como requisito que bloquea. (7 bis) El «No apto» se lee de las evidencias del mismo Trabajador
+/// revisión de la PR #2329; si Chris la entiende de otro modo, se corrige aquí. El «No apto» vigente es de la
+/// persona: bloquea aunque ningún contrato que cuenta pida ese tipo, o lo pida sin bloquear. No bloquea el de otro Cliente empresarial
+/// (decisión del 2026-12-05), el que solo contaba por una equivalencia ya retirada (decisión del 2026-12-13) ni, en un contrato con «No
+/// aplica» sobre el certificado, por ese contrato (Q12). Si el contrato no fija su vigencia, cuenta la que fijaba el contrato donde se
+/// presentó y, si tampoco, la fecha del documento (<see cref="ExigenciasDelCentro.BloqueaSinExigirlo"/>). El corte de los aptos anteriores
+/// solo se mira donde el contrato pide el tipo. (7 bis) El «No apto» se lee de las evidencias del mismo Trabajador
 /// (<c>TrabajadorOrigenId</c>) en todos los contratos de acceso del Centro que el actor ve, sea cual sea su estado (los que
 /// cuentan y los Suspendido, Finalizado, Cancelado, no vigentes hoy o sin participación vigente y vinculada), con el mismo contexto y la misma RLS del Tenant del
 /// Cliente empresarial, y se suma como ajeno a cada contrato para el bloqueo y para el corte de la regla anterior: un «No apto»
-/// de un contrato que cuenta también evalúa a los demás del Trabajador cuando se cumple esa
-/// condición (si no, un apto anterior a ese «No apto» revivía en otro contrato). De los contratos que no cuentan no sale ninguna fila ni ninguna acreditación positiva, y el
+/// de un contrato que cuenta también evalúa a los demás del Trabajador (si no, un apto anterior a ese «No apto» revivía en otro contrato). De los contratos que no cuentan no sale ninguna fila ni ninguna acreditación positiva, y el
 /// Trabajador sin evidencia Aceptada en un contrato que cuenta sigue sin aparecer (hueco 1). Un «No apto» de un contrato que la
 /// Asignación de Cartera del actor no deja ver no se lee (no se cambia la autorización). (8) Cada evidencia es de un
 /// contrato: un Trabajador en dos contratos se evalúa en cada uno y sale una sola vez, con el mejor de sus
 /// estados: basta con estar en regla en uno, sin sumar requisitos de varios (decisión del 2026-12-26, que sustituye a la del 2026-11-17, P3 punto 4). Un «No apto»
-/// vigente en cualquiera que lo pida y una credencial por reemitir siguen bloqueando: son de la persona, no del contrato. La fila lleva en <see cref="AptoHoyDto.EmpresasContratistaIds"/> todas sus
+/// vigente en el Centro y una credencial por reemitir siguen bloqueando: son de la persona, no del contrato. La fila lleva en <see cref="AptoHoyDto.EmpresasContratistaIds"/> todas sus
 /// Empresas (solo las de las participaciones vigentes de los contratos que cuentan). Cita, además, el contrato y la Empresa contratista de donde sale el
 /// estado, con dos propiedades a la vez: (a) con el mismo estado en varios contratos gana la fila cuyo estado procede de las
 /// evidencias propias de su contrato (y no de un «No apto» ajeno) y, si no hay ninguna así o hay varias, la del contrato más

@@ -245,7 +245,7 @@ internal static class ValoracionCumplimientoInbound
         // Apto y marcado (DECISION_LOG 2026-11-26, «Como cumplido»).
         var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
             contratosContext, plantillasContext, tiposContext, null, contratos, hoy, ignorarInicioDelContrato: false,
-            cancellationToken);
+            cancellationToken, noAptos: reemisiones is null ? null : noAptos.SelectMany(g => g).ToList());
 
         return centroIds.Where(porCentro.Contains)
             .Select(id => new DatosCentro(id, porCentro[id].ToList(), porContrato,

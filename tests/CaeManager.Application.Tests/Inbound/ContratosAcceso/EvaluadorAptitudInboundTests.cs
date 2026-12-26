@@ -402,7 +402,8 @@ public partial class EvaluadorAptitudInboundTests
 
         fila.Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto);
         fila.Dto.Requisito.Should().Be(alturas.Nombre);
-        fila.ContratoOrigenAjenoId.Should().Be(contratoVigente.Id);
+        // El bloqueo es de la persona también en el contrato donde se presentó, que cuenta: la fila es la suya y no cita uno ajeno.
+        (fila.Dto.ContratoAccesoId, fila.ContratoOrigenAjenoId).Should().Be((contratoVigente.Id, null));
     }
 
     /// <summary>
@@ -1056,7 +1057,7 @@ public partial class EvaluadorAptitudInboundTests
     }
 
     /// <summary>
-    /// El «No apto» vigente es de la persona: si lo pide un contrato que cuenta, no entra por otro que no pide el certificado
+    /// El «No apto» vigente es de la persona: no entra por un contrato que no pide el certificado
     /// (decisión del 2026-11-17, P3, punto 2). Que el certificado falte o esté caducado es solo de ese contrato.
     /// </summary>
     [Theory]

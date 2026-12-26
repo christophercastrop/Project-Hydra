@@ -170,7 +170,8 @@ public sealed class ObtenerPrevisionAccesoInboundQueryHandler(
                 else if (!conFila || fila!.Estado == EstadoAptitudInbound.NoApto)
                 {
                     bloqueados++;
-                    // Pierde la aptitud cuando deja de tener un contrato en regla. Se pide actuar a las Empresas que ese día no lo tienen.
+                    // Pierde la aptitud cuando deja de tener un contrato en regla. Se pide actuar a las Empresas que ese día no lo
+                    // tienen; no a aquella a la que solo le falta un requisito de salud, para no revelarlo.
                     if (faltaEnLaEmpresa)
                     {
                         propios++;

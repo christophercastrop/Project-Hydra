@@ -209,7 +209,7 @@ internal sealed class EvaluadorAptitudInbound(
         // «Incluir», los «No aplica» y las equivalencias.
         var exigenciasEn = await ValoradorRequisitoInbound.PrepararExigenciasAsync(
             contratosContext, plantillasContext, tiposContext, centroId, contratos, prevision ? null : hoy, ignorarInicioDelContrato: false,
-            cancellationToken);
+            cancellationToken, noAptos: noAptosDelCentro.SelectMany(g => g).ToList());
 
         var reemisiones = new HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>();
         var confirmados = await ValoradorRequisitoInbound.ConfirmadosDeAptitudAsync(
@@ -331,6 +331,7 @@ internal sealed class EvaluadorAptitudInbound(
                         AnotarBloqueoPersonal(trabajador, identidad, contrato, participacion.EmpresaContratistaId, evaluadas);
                     if (evaluadas.Any(e => e.RevelaSalud && e.Resultado.Estado == EstadoAptitudInbound.NoApto))
                         faltasDeSalud.Add((trabajador, contrato.Id));
+                    AnotarNoAptoSinExigirlo(trabajador, identidad, contrato, participacion.EmpresaContratistaId);
                     if (fila.Dto.Estado == EstadoAptitudInbound.NoApto)
                         bloqueos?.Add((trabajador, participacion.EmpresaContratistaId));
                     else if (faltasDeSaludAlInicio?.Contains((trabajador, contrato.Id)) == true)
@@ -363,6 +364,27 @@ internal sealed class EvaluadorAptitudInbound(
                 bloqueosPersonales[trabajador] = fila;
         }
 
+        // El «No apto» de la persona cuenta aunque este contrato no pida el certificado. Como los demás requisitos de salud, solo se
+        // mira en el primer día de una previsión, y desde él vale para los siguientes.
+        void AnotarNoAptoSinExigirlo(Guid trabajador, IEvidenciaValorable identidad, ContratoAcceso contrato, Guid empresa)
+        {
+            if (proyectando || noAptosDelCentro[trabajador]
+                    .Where(e => e.TenantOrigenId == identidad.TenantOrigenId && exigencias.BloqueaSinExigirlo(contrato, trabajador, e))
+                    .OrderBy(e => e.ContratoAccesoId != contrato.Id).ThenByDescending(e => e.FechaEmision).ThenBy(e => e.Id)
+                    .FirstOrDefault() is not { } noApto)
+                return;
+            faltasDeSalud.Add((trabajador, contrato.Id));
+            AnotarBloqueoPersonal(trabajador, identidad, contrato, empresa,
+            [
+                new RequisitoValorado(
+                    exigencias.Tipo(noApto.TipoDocumentoId)?.Nombre ?? "Requisito sin nombre", SujetoDelRequisitoInbound.Trabajador,
+                    new ResultadoRequisito(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.NoAcreditado, null,
+                        noApto.ContratoAccesoId == contrato.Id ? null : noApto.ContratoAccesoId),
+                    RevelaSalud: true, HayRechazada: false)
+                { PorNoAptoVigente = true },
+            ]);
+        }
+
         foreach (var bloqueo in contratosSinIdentidad)
         {
             // Aunque ese día ya no quede ningún contrato que acredite su identidad, aquí lo que falta son documentos.
@@ -375,6 +397,7 @@ internal sealed class EvaluadorAptitudInbound(
             // Sin una Aceptada propia, este contrato no acredita a nadie: solo puede aportar un bloqueo de la persona.
             if (bloqueo.Requisitos.Any(e => e.PorNoAptoVigente))
                 AnotarBloqueoPersonal(bloqueo.Trabajador, acreditada.Identidad, bloqueo.Contrato, bloqueo.Empresa, bloqueo.Requisitos);
+            AnotarNoAptoSinExigirlo(bloqueo.Trabajador, acreditada.Identidad, bloqueo.Contrato, bloqueo.Empresa);
 
             identidades[(bloqueo.Trabajador, bloqueo.Contrato.Id)] = acreditada.Identidad;
             empresasCitadas[(bloqueo.Trabajador, bloqueo.Contrato.Id)] = bloqueo.Empresa;

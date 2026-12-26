@@ -87,6 +87,12 @@ internal sealed class ExigenciasDelCentro(
     IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? soloBloqueoPorRequisito = null,
     CoberturasRevalidacionInbound? revalidaciones = null)
 {
+    /// <summary>El Cliente empresarial de cada contrato leído, también de los que solo aportan un «No apto».</summary>
+    internal IReadOnlyDictionary<Guid, Guid> ClientePorContrato { get; init; } = new Dictionary<Guid, Guid>();
+
+    /// <summary>Por requisito, los tipos con «No apto» cuya equivalencia se retiró: con ella se fue su bloqueo (IN-07).</summary>
+    internal ILookup<Guid, Guid> EquivalentesRetirados { get; init; } = Enumerable.Empty<Guid>().ToLookup(id => id);
+
     public static ExigenciasDelCentro Ninguna(DateOnly hoy) =>
         new(new Dictionary<Guid, IReadOnlyList<RequisitoEnCapa>>(),
             Enumerable.Empty<ExcepcionRequisito>().ToLookup(e => e.ContratoAccesoId),
@@ -174,6 +180,43 @@ internal sealed class ExigenciasDelCentro(
         && capas.Any(c => c.Capa == TipoPlantillaRequisitos.PorActividad && c.ActividadId == actividadId
             && c.Requisito.Id == requisitoId);
 
+    /// <summary>
+    /// Si un «No apto» Aceptado del Trabajador le impide entrar por <paramref name="contrato"/> aunque ese contrato no exija el
+    /// certificado, o lo pida sin bloquear: es de la persona, no del contrato que lo pidió (decisión del 2026-11-17, P3, punto 2).
+    /// Si el contrato lo exige, ya lo valora <see cref="ValoradorRequisitoInbound.Evaluar"/>. No bloquea el de otro Cliente
+    /// empresarial (decisión del 2026-12-05), el que solo contaba por una equivalencia ya retirada (decisión del 2026-12-13) ni, en
+    /// este contrato, el de un certificado con «No aplica» en él (Q12). Su vigencia es la que le fija el contrato, si lo pide; si no,
+    /// la del contrato donde se presentó; si tampoco, la fecha del documento, y sin fecha se da por vigente. Nunca con tolerancia.
+    /// </summary>
+    internal bool BloqueaSinExigirlo(ContratoAcceso contrato, Guid trabajadorId, IEvidenciaValorable noApto)
+    {
+        if (ClientePorContrato.TryGetValue(noApto.ContratoAccesoId, out var cliente) && cliente != contrato.ClienteEmpresarialId)
+            return false;
+        var pedidos = Resolver(contrato.Id, contrato.PaisEmpresaContratista, EntidadRequisito.Trabajador, trabajadorId);
+        var niveles = pedidos.SelectMany(r => r.Niveles).Where(Cubre).ToList();
+        if (niveles.Any(n => n.BloqueaAcceso)
+            || pedidos.SelectMany(r => r.NivelesNoAplica).Any(n => CubreRequisito(n.Requisito)))
+            return false;
+
+        if (niveles.Count == 0)
+        {
+            var delOrigen = Resolver(noApto.ContratoAccesoId, null, EntidadRequisito.Trabajador, trabajadorId);
+            niveles = delOrigen.SelectMany(r => r.Niveles).Where(Cubre).ToList();
+            if (niveles.Count == 0 && delOrigen.SelectMany(r => r.Niveles)
+                    .Any(n => n.Requisito is { } requisito && EquivalentesRetirados[requisito.Id].Contains(noApto.TipoDocumentoId)))
+                return false;
+        }
+        return ValoradorRequisitoInbound.EsNoAptoVigente(niveles.SelectMany(n => n.Vigencias).ToList(), noApto, hoy);
+
+        bool Cubre(NivelExigido nivel) =>
+            nivel.TiposQueLoCubren.Contains(noApto.TipoDocumentoId) || nivel.Requisito is { } requisito && SoloBloquea(requisito.Id);
+        bool CubreRequisito(RequisitoPlantilla requisito) =>
+            requisito.TipoDocumentoId == noApto.TipoDocumentoId || SoloBloquea(requisito.Id)
+            || equivalenciasPorRequisito[requisito.Id].Any(e => e.TipoDocumentoId == noApto.TipoDocumentoId);
+        bool SoloBloquea(Guid requisitoId) =>
+            soloBloqueoPorRequisito?.GetValueOrDefault(requisitoId)?.Contains(noApto.TipoDocumentoId) == true;
+    }
+
     internal IReadOnlyList<RequisitoEfectivo> Resolver(
         Guid contratoId, string? paisEmpresaContratista, EntidadRequisito entidad, Guid? sujetoId)
     {
@@ -222,7 +265,7 @@ internal static class ValoradorRequisitoInbound
     /// Lo confirmado que necesita la aptitud (<see cref="EvaluadorAptitudInbound.EvaluarDia"/>): las evidencias de Empresa y las de
     /// Trabajadores con asignación confirmada y vigente, y todas esas asignaciones en los <paramref name="contratos"/> que cuentan,
     /// tenga o no el Trabajador evidencias en cada uno: basta con que esté en regla en uno de ellos (decisión del 2026-12-26), pero un
-    /// «No apto» vigente bloquea desde cualquiera que pida ese requisito (decisión del 2026-11-17, P3, punto 2). Solo se piden las de los Tenant TEC con alguna evidencia de Trabajador en el Centro: sin
+    /// «No apto» vigente bloquea en todos, pidan o no ese requisito (decisión del 2026-11-17, P3, punto 2). Solo se piden las de los Tenant TEC con alguna evidencia de Trabajador en el Centro: sin
     /// ella nadie tiene identidad acreditada allí y no hay fila que dar.
     /// La lista original conserva los «No apto» del Centro, que también cuentan desde otros contratos.
     /// La lectura requiere usuario firmado y se hace una vez por Tenant TEC y Centro en el lote.
@@ -389,13 +432,13 @@ internal static class ValoradorRequisitoInbound
     public static async Task<ExigenciasDelCentro> ExigidosAsync(
         IContratosAccesoQueryContext contratosContext, IPlantillasRequisitosQueryContext plantillasContext,
         ITiposDocumentoQueryContext tiposContext, Guid? centroId, IReadOnlyList<ContratoAcceso> contratos, DateOnly hoy,
-        bool ignorarInicioDelContrato, CancellationToken cancellationToken)
+        bool ignorarInicioDelContrato, CancellationToken cancellationToken, IReadOnlyCollection<IEvidenciaValorable>? noAptos = null)
     {
         if (contratos.Count == 0)
             return ExigenciasDelCentro.Ninguna(hoy);
 
         var exigenciasEn = await PrepararExigenciasAsync(contratosContext, plantillasContext, tiposContext,
-            centroId, contratos, hoy, ignorarInicioDelContrato, cancellationToken);
+            centroId, contratos, hoy, ignorarInicioDelContrato, cancellationToken, noAptos: noAptos);
         return exigenciasEn(hoy);
     }
 
@@ -434,7 +477,7 @@ internal static class ValoradorRequisitoInbound
         IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>> capasPorContrato, List<Guid> contratoIds,
         CancellationToken cancellationToken,
         Func<DateOnly, IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>>>? capasEn = null,
-        bool soloDefinicion = false)
+        bool soloDefinicion = false, IReadOnlyDictionary<Guid, Guid>? clientePorContrato = null, List<Guid>? tiposNoAptos = null)
     {
         var requisitoIds = capasPorContrato.Values.SelectMany(c => c).Select(c => c.Requisito.Id).Distinct().ToList();
         var excepciones = requisitoIds.Count == 0
@@ -453,7 +496,15 @@ internal static class ValoradorRequisitoInbound
         var tipoIds = capasPorContrato.Values.SelectMany(c => c).Select(c => c.Requisito.TipoDocumentoId)
             .Concat(equivalencias.Select(e => e.TipoDocumentoId))
             .Concat(ajustes.Where(a => a.TipoDocumentoId is not null).Select(a => a.TipoDocumentoId!.Value))
+            .Concat(tiposNoAptos ?? [])
             .Distinct().ToList();
+        var retiradas = tiposNoAptos is not { Count: > 0 } || requisitoIds.Count == 0
+            ? []
+            : await plantillasContext.EquivalenciasDocumentales.AsNoTracking()
+                .Where(e => !e.Activa && requisitoIds.Contains(e.RequisitoId) && tiposNoAptos.Contains(e.TipoDocumentoId))
+                .Select(e => new { e.RequisitoId, e.TipoDocumentoId })
+                .ToListAsync(cancellationToken);
+        var equivalentesRetirados = retiradas.ToLookup(e => e.RequisitoId, e => e.TipoDocumentoId);
         var tipos = tipoIds.Count == 0
             ? new Dictionary<Guid, TipoDocumento>()
             : await tiposContext.TiposDocumento.AsNoTracking().Where(t => tipoIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, cancellationToken);
@@ -481,15 +532,19 @@ internal static class ValoradorRequisitoInbound
         var revisiones = soloDefinicion ? null : await CoberturasRevalidacionInbound.LeerAsync(plantillasContext,
             capasPorContrato.Values.SelectMany(c => c).Select(c => c.Requisito), contratoIds, cancellationToken);
         return dia => new ExigenciasDelCentro(capasEn?.Invoke(dia) ?? capasPorContrato, excepcionesPorContrato,
-            equivalenciasPorRequisito, ajustesPorContrato, tipos, dia, soloBloqueoPorRequisito, revisiones);
+            equivalenciasPorRequisito, ajustesPorContrato, tipos, dia, soloBloqueoPorRequisito, revisiones)
+        {
+            ClientePorContrato = clientePorContrato ?? new Dictionary<Guid, Guid>(),
+            EquivalentesRetirados = equivalentesRetirados
+        };
     }
 
     /// <summary>
     /// Los requisitos de las capas que alcanzan a cada contrato del Centro: la del Centro, las exigencias de su Cliente empresarial,
     /// las de sus Actividades (Q-5) y las de sus riesgos Validados (CA-4: uno propuesto o descartado no suma). Cada contrato recibe
     /// solo las suyas: las exigencias de otro Cliente empresarial, o las Actividades de otro contrato del mismo Centro, no le
-    /// alcanzan (CA-1). Por eso un «No apto» ajeno solo pesa en un contrato si alguna de sus capas, o un ajuste suyo, pide ese
-    /// tipo o uno al que es equivalente. En ese nivel, un «No apto» vigente bloquea mientras la equivalencia siga activa,
+    /// alcanzan (CA-1). Un «No apto» ajeno del mismo Cliente empresarial pesa también en el contrato que no pide ese tipo
+    /// (<see cref="ExigenciasDelCentro.BloqueaSinExigirlo"/>). En el nivel que lo pide, un «No apto» vigente bloquea mientras la equivalencia siga activa,
     /// aunque se archive cualquiera de los dos tipos. Lo de otro Cliente empresarial no tiene hoy efecto observable: dos Clientes
     /// empresariales con contratos en el mismo Centro es un caso irrepresentable, porque la FK (TenantId, CentroId,
     /// ClienteEmpresarialId) contra (TenantId, Id, ClienteId) de Centro lo impide y la titularidad del Centro es inmutable
@@ -501,14 +556,21 @@ internal static class ValoradorRequisitoInbound
     /// Si aún no se conoce el día de proceso, se cargan todas las capas candidatas y se aplica la misma
     /// regla de vigencia en memoria después de leer el reloj, sin volver a consultar la configuración.
     /// </summary>
+    /// <param name="noAptos">
+    /// Los «No apto» del Centro, solo en la aptitud: bloquean aunque el contrato valorado no pida el certificado. Se lee también lo que
+    /// pedían los contratos donde se presentaron, por la vigencia que les fijaban; eso no los hace contar.
+    /// </param>
     internal static async Task<Func<DateOnly, ExigenciasDelCentro>> PrepararExigenciasAsync(
         IContratosAccesoQueryContext contratosContext, IPlantillasRequisitosQueryContext plantillasContext,
         ITiposDocumentoQueryContext tiposContext, Guid? centroId, IReadOnlyList<ContratoAcceso> contratos,
         DateOnly? fecha, bool ignorarInicioDelContrato, CancellationToken cancellationToken, bool soloDefinicion = false,
-        RequisitoPlantilla? propuestaGeneral = null)
+        RequisitoPlantilla? propuestaGeneral = null, IReadOnlyCollection<IEvidenciaValorable>? noAptos = null)
     {
         if (propuestaGeneral is not null && !soloDefinicion)
             throw new ArgumentException("La propuesta solo sirve para la previa de edición.", nameof(propuestaGeneral));
+        var faltan = (noAptos ?? []).Select(e => e.ContratoAccesoId).Except(contratos.Select(c => c.Id)).ToList();
+        if (faltan.Count > 0)
+            contratos = [.. contratos, .. await contratosContext.ContratosAcceso.AsNoTracking().Where(c => faltan.Contains(c.Id)).ToListAsync(cancellationToken)];
         var contratoIds = contratos.Select(c => c.Id).ToList();
         var actividades = (await contratosContext.ActividadesContrato.AsNoTracking()
                 .Where(a => contratoIds.Contains(a.ContratoAccesoId))
@@ -533,7 +595,8 @@ internal static class ValoradorRequisitoInbound
             contratos.ToDictionary(c => c.Id, c => requisitosDe(ParaCapas(c, dia)));
 
         return await LeerExigenciasAsync(plantillasContext, tiposContext, capas, contratoIds, cancellationToken,
-            fecha is null ? CapasEn : null, soloDefinicion);
+            fecha is null ? CapasEn : null, soloDefinicion, contratos.ToDictionary(c => c.Id, c => c.ClienteEmpresarialId),
+            noAptos?.Select(e => e.TipoDocumentoId).Distinct().ToList());
     }
 
     /// <summary>
@@ -830,8 +893,13 @@ internal static class ValoradorRequisitoInbound
     /// mientras lo esté con alguna.
     /// </summary>
     private static bool EsNoAptoVigente(NivelRequisitoExigido exigido, IEvidenciaValorable evidencia, DateOnly hoy) =>
-        EsNoApto(evidencia)
-        && exigido.Vigencias.Any(v => VigenteSinTolerancia(VencimientoDe(v, evidencia.FechaEmision, evidencia.FechaVencimiento), hoy));
+        EsNoApto(evidencia) && EsNoAptoVigente(exigido.Vigencias, evidencia, hoy);
+
+    /// <summary>La misma vigencia para una evidencia que ya se sabe «No apto». Sin ninguna vigencia fijada, cuenta la del documento.</summary>
+    internal static bool EsNoAptoVigente(IReadOnlyList<VigenciaNivel> vigencias, IEvidenciaValorable noApto, DateOnly hoy) =>
+        vigencias.Count == 0
+            ? VigenteSinTolerancia(noApto.FechaVencimiento, hoy)
+            : vigencias.Any(v => VigenteSinTolerancia(VencimientoDe(v, noApto.FechaEmision, noApto.FechaVencimiento), hoy));
 
     private static bool VigenteSinTolerancia(DateOnly? vencimiento, DateOnly hoy) =>
         vencimiento is not { } dia || hoy.DayNumber <= dia.DayNumber;
