@@ -145,6 +145,23 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     }
 
     [Fact]
+    public async Task Sin_la_asignacion_confirmada_el_documento_queda_Guardado_aunque_el_contrato_se_lea()
+    {
+        var pendiente = Fila("Formación", SujetoRequerimientoTec.Trabajador, "Ana", conDocumento: true)
+            with
+        { AsignacionSinConfirmar = true };
+        var confirmada = Fila("Formación", SujetoRequerimientoTec.Trabajador, "Luis", conDocumento: true);
+
+        var filas = await Adaptador(new MediadorDePrueba([pendiente, confirmada])).ListarAsync();
+
+        filas[0].Estado.Should().Be(EstadoRequerimientoTec.Guardado);
+        filas[0].Entrega.Should().Be(EstadoEntregaTec.AsignacionSinConfirmar);
+        PresentacionTenantTec.AvisoEntrega(Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>(), filas[0].Entrega)
+            .Should().Contain("confirme su asignación");
+        filas[1].Estado.Should().Be(EstadoRequerimientoTec.PendienteDeValidar);
+    }
+
+    [Fact]
     public async Task La_revocacion_de_un_destinatario_no_afecta_al_otro_con_el_mismo_nombre()
     {
         var otro = Guid.NewGuid();

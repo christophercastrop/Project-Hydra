@@ -56,6 +56,11 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
         EstadoRequerimientoTec Estado, bool ConDocumento, VeredictoRequerimientoTecDto? Rechazo,
         SustitutaTec? Sustituta, EstadoRequerimientoTec? RevisionParaElPago, VigenciaRequerimientoTec Vigencia);
 
+    // Con el contrato leído, lo de un Trabajador sin asignación confirmada sigue sin entregarse.
+    private static EstadoEntregaTec EntregaDe(RequerimientoTecDto f, EstadoEntregaTec delContrato) =>
+        delContrato == EstadoEntregaTec.LecturaVigente && f.AsignacionSinConfirmar
+            ? EstadoEntregaTec.AsignacionSinConfirmar : delContrato;
+
     // Sin lectura vigente acreditada, un documento sin veredicto es «Guardado»; Inicio usa esta misma situación.
     internal static Situacion SituacionDe(RequerimientoTecDto f, EstadoEntregaTec entrega)
     {
@@ -89,6 +94,7 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
 
     private RequerimientoTec Mapear(RequerimientoTecDto f, EstadoEntregaTec entrega)
     {
+        entrega = EntregaDe(f, entrega);
         var (estado, conDocumento, rechazo, sustituta, revision, vigencia) = SituacionDe(f, entrega);
         var puedeSubir = estado is EstadoRequerimientoTec.PendienteDeSubir or EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto
             || estado == EstadoRequerimientoTec.Validado
