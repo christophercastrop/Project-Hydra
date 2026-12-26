@@ -139,6 +139,8 @@ public sealed partial class EvaluadorAptitudInboundTests
     [InlineData("contrato finalizado y después otro requisito más corto", 8, EstadoAptitudInbound.NoApto)]
     [InlineData("contrato finalizado y después otro requisito más corto", 13, EstadoAptitudInbound.Apto)]
     [InlineData("contrato finalizado antes de empezar otra actividad", 8, EstadoAptitudInbound.NoApto)]
+    [InlineData("contrato finalizado antes de empezar una inclusión", 8, EstadoAptitudInbound.NoApto)]
+    [InlineData("actividad cerrada con una ampliación que acabó con ella", 13, EstadoAptitudInbound.NoApto)]
     [InlineData("retirado con una ampliación acabada", 13, EstadoAptitudInbound.NoApto)]
     [InlineData("retirado antes uno más corto y actividad cerrada", 8, EstadoAptitudInbound.NoApto)]
     [InlineData("retirado antes uno más corto y actividad cerrada", 13, EstadoAptitudInbound.Apto)]
@@ -210,13 +212,27 @@ public sealed partial class EvaluadorAptitudInboundTests
                 otro.Finalizar(HoyDelCentro.AddDays(-1), HoyDelCentro);
                 break;
             case "contrato finalizado antes de empezar otra actividad":
-                CerrarAyer();
+                Cerrar(-3);
                 var posterior = new ActividadCatalogo("izado-de-cargas", "Izado de cargas");
                 var dePosterior = PlantillaRequisitos.ParaActividad(posterior);
                 Requisito(dePosterior, _aptitud, ModoVigenciaRequisito.Fija, 6);
                 _plantillas.Plantillas.Add(dePosterior);
                 _contratos.ListaActividades.Add(ActividadContrato.Anadir(otro, posterior, _usuario, HoyDelCentro, primero));
                 otro.Finalizar(HoyDelCentro.AddDays(-1), HoyDelCentro);
+                break;
+            case "contrato finalizado antes de empezar una inclusión":
+                Cerrar(-3);
+                _plantillasConsulta.Ajustes.Add(AjusteRequisitoContrato.Incluir(otro.Id, _aptitud,
+                    new AtributosInclusionRequisito(ModoVigenciaRequisito.Fija, 6, 0, true, TiposContratacion.Todos, true, null,
+                        AmbitoDocumentoRequisito.GeneralTec),
+                    "Trabajos en altura", _usuario, HoyDelCentro, null, primero));
+                otro.Finalizar(HoyDelCentro.AddDays(-1), HoyDelCentro);
+                break;
+            case "actividad cerrada con una ampliación que acabó con ella":
+                _plantillasConsulta.Ajustes.Add(AjusteRequisitoContrato.Modificar(otro.Id, requisito, _aptitud,
+                    new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 24, null, null), "Trabajos en altura", _usuario,
+                    primero, HoyDelCentro.AddDays(-3), primero));
+                Cerrar(-3);
                 break;
             case "retirado con una ampliación acabada":
                 _plantillasConsulta.Ajustes.Add(AjusteRequisitoContrato.Modificar(otro.Id, requisito, _aptitud,
@@ -250,8 +266,9 @@ public sealed partial class EvaluadorAptitudInboundTests
 
         (await Evaluar(_persona)).Trabajadores.Single().Dto.Estado.Should().Be(esperado);
 
-        void CerrarAyer() => actividad.Cerrar(otro, HoyDelCentro.AddDays(-1), "Fin de los trabajos", _usuario,
-            new DateTime(2026, 11, 16, 9, 0, 0, DateTimeKind.Utc));
+        void CerrarAyer() => Cerrar(-1);
+        void Cerrar(int dias) => actividad.Cerrar(otro, HoyDelCentro.AddDays(dias), "Fin de los trabajos", _usuario,
+            HoyDelCentro.AddDays(dias).ToDateTime(new TimeOnly(9, 0), DateTimeKind.Utc));
     }
 
     [Theory]
