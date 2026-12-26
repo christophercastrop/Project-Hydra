@@ -735,7 +735,9 @@ public partial class ValidacionDocumento : IDisposable
             {
                 _veredicto = registrado;
                 _segundosDeshacer = Math.Max(0,
-                    (int)Math.Ceiling((VeredictoInbound.VentanaDeshacer - (Reloj.GetUtcNow() - enviado)).TotalSeconds));
+                    (int)Math.Floor((VeredictoInbound.VentanaDeshacer - (Reloj.GetUtcNow() - enviado)).TotalSeconds));
+                // Sin margen para deshacer el aviso se cierra al nacer: el resultado se dice aparte.
+                if (_segundosDeshacer == 0) Toast.Mostrar(texto);
                 _textoVeredicto = texto;
                 _veredictoDocumentoId = documentoId;
                 _nombreVeredicto = nombre;

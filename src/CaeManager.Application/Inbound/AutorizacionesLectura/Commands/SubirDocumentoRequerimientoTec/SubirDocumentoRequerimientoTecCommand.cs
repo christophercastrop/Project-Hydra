@@ -350,8 +350,9 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
              actual.Id != visto.DocumentoId || actual.Version != visto.Version))
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.OriginalCambiado);
 
-        // Con vencimiento automático, una emisión antigua daría un documento ya vencido: ni acredita el requerimiento en la
-        // primera subida ni puede sustituir al que hay. Aquí y no en el alta o la renovación de Documentos, que usa Outbound.
+        // Con vencimiento automático, una emisión antigua daría un documento ya vencido, que el requerimiento no muestra como
+        // entregado: se rechaza en la primera subida y al sustituir. La tolerancia del Tenant TCE no cuenta al subir.
+        // Aquí y no en el alta o la renovación de Documentos, que usa Outbound.
         var regla = await tiposDocumentoContext.TiposDocumento
             .Where(t => t.Id == tipo.Valor)
             .Select(t => new { t.AplicaVencimientoAutomatico, t.VigenciaMeses })

@@ -966,8 +966,11 @@ public class ValidacionInboundTests : BunitContext
         Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri.Should().EndWith(IdC.ToString());
     }
 
-    [Fact]
-    public async Task La_cuenta_de_Deshacer_descuenta_lo_que_tardo_en_volver_el_registro()
+    [Theory]
+    [InlineData(300, "Deshacer (9 s)")]
+    [InlineData(3000, "Deshacer (7 s)")]
+    [InlineData(3500, "Deshacer (6 s)")]
+    public async Task La_cuenta_de_Deshacer_descuenta_lo_que_tardo_en_volver_el_registro(int tardanzaMs, string boton)
     {
         _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(
             Fila(IdA, "Formación", "Ana", "Montajes", ResultadoLectura.Correcto)));
@@ -977,11 +980,11 @@ public class ValidacionInboundTests : BunitContext
         var envio = Pulsar(cut, "Validar");
         await cut.WaitForAssertionAsync(() => _servicio.Llamadas.Should().Contain("validar False"));
 
-        _reloj.Avanzar(TimeSpan.FromSeconds(3));
+        _reloj.Avanzar(TimeSpan.FromMilliseconds(tardanzaMs));
         _servicio.Pendiente.SetResult(RespuestaValidacion<VeredictoRegistrado>.Correcta(new VeredictoRegistrado(Guid.NewGuid(), VeredictoValidacion.Validado)));
         await envio;
 
-        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Deshacer (7 s)",
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain(boton,
             "el servidor cuenta sus 10 s desde que registra, no desde que la pantalla recibe la respuesta"));
     }
 

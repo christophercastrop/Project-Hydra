@@ -380,6 +380,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     [Theory]
     [InlineData(-13, false)]
     [InlineData(-11, true)]
+    [InlineData(-12, true)]
     public async Task Con_vencimiento_automatico_la_primera_subida_no_admite_una_emision_que_ya_habria_vencido(int meses, bool admitida)
     {
         var automatico = new TipoDocumento(_formacion.Nombre, 12, true, 1, AmbitoAplicacion.Trabajador,
