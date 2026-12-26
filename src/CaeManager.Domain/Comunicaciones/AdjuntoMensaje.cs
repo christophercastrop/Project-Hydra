@@ -168,7 +168,7 @@ public class AdjuntoMensaje : EntidadConTenant, IVersionable
     }
 
     /// <summary>El texto si cabe; si no, cortado sin dejar suelta la primera mitad de un par sustituto.</summary>
-    private static string CortarSinPartirCaracter(string texto, int maximo) =>
+    internal static string CortarSinPartirCaracter(string texto, int maximo) =>
         texto.Length <= maximo ? texto : texto[..(char.IsHighSurrogate(texto[maximo - 1]) ? maximo - 1 : maximo)];
 
     public void FijarDestino(Guid? trabajadorId, Guid? empresaId, Guid? tipoDocumentoId)

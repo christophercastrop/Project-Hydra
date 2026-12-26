@@ -184,7 +184,7 @@ public class IngestaWebhookService(
 
         var mensajeIds = graphClient.ExtraerMensajeIdsDeNotificacion(evento.PayloadCrudo);
 
-        // Un mensaje que no se puede leer o ingerir no bloquea a los siguientes del mismo evento: se ingieren todos los
+        // Un mensaje que no se puede leer, o que no es válido, no bloquea a los siguientes del mismo evento: se ingieren todos los
         // que se pueda y, si alguno falló, el evento falla al final y se reintenta. Los ya ingeridos se
         // descartan entonces por duplicado (ExisteMensajeExternoAsync).
         var hayFallosDeLectura = false;
@@ -218,7 +218,9 @@ public class IngestaWebhookService(
             {
                 lectura = await IngerirMensajeAsync(conexion, accessTokenResultado.Valor, mensajeId, cancellationToken);
             }
-            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            // Solo si el correo no llegó a incorporarse: es él el que no vale. Lo que falla después (el almacén de archivos, por
+            // ejemplo) alcanzaría igual a los siguientes, que esperan enteros al próximo intento.
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested && !_mensajesIncorporados.Contains(mensajeId))
             {
                 logger.LogWarning(
                     "No se pudo ingerir el mensaje {MensajeId} de la conexión {ConexionId}; se sigue con los demás del evento {EventoId}. {Diagnostico}",
