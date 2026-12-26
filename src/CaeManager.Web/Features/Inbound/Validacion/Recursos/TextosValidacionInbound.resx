@@ -886,7 +886,7 @@
     <value>Esta decisión no se puede cerrar ahora. Si sigue así, avisa a Soporte TALVEG.</value>
   </data>
   <data name="SinAplicarYaResuelta" xml:space="preserve">
-    <value>Esta decisión ya no está pendiente o no está a tu alcance.</value>
+    <value>Esta decisión ya no está pendiente o ya no llevas ese Centro.</value>
   </data>
   <data name="SinAplicarErrorCierre" xml:space="preserve">
     <value>No se ha podido cerrar la decisión. Vuelve a intentarlo.</value>

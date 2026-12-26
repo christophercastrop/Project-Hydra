@@ -348,7 +348,7 @@ public sealed class ServicioValidacionInboundConBackend(
             }
             catch (Exception error)
             {
-                logger.LogError(error, "No se pudo cerrar un veredicto Inbound sin aplicar.");
+                logger.LogError("No se pudo cerrar un veredicto Inbound sin aplicar. {Diagnostico}", DiagnosticoExcepcion.Describir(error));
             }
 
             try
@@ -364,7 +364,7 @@ public sealed class ServicioValidacionInboundConBackend(
             }
             catch (Exception error)
             {
-                logger.LogError(error, "No se pudo comprobar en qué quedó un veredicto Inbound que se pidió cerrar.");
+                logger.LogError("No se pudo comprobar en qué quedó un veredicto Inbound que se pidió cerrar. {Diagnostico}", DiagnosticoExcepcion.Describir(error));
                 return RespuestaValidacion<CierreVeredictoInbound?>.Rechazada(textos["SinAplicarSinComprobar"]);
             }
         }, CancellationToken.None);

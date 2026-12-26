@@ -51,12 +51,12 @@ public partial class ValidacionInboundConBackendTests
     }
 
     [Fact]
-    public void Filtrar_la_cola_no_vuelve_a_leer_las_decisiones_sin_aplicar()
+    public async Task Filtrar_la_cola_no_vuelve_a_leer_las_decisiones_sin_aplicar()
     {
         _mediador.SinAplicar.Add(SinAplicar());
         var cut = Render<DocumentosPorValidar>();
 
-        cut.Find("input[data-filtro-pantalla]").Input("Ana");
+        await cut.Find("input[data-filtro-pantalla]").InputAsync(new() { Value = "Ana" });
 
         cut.FindAll("tr[data-documento]").Should().ContainSingle();
         cut.FindAll(".dsa").Should().ContainSingle();
@@ -107,7 +107,7 @@ public partial class ValidacionInboundConBackendTests
             "La autorización para leer este documento ya no está vigente. La decisión solo la puede cerrar quien lo validó o un Administrador."
         },
         { VeredictoInboundErrores.NoSePuedeCerrar, "Esta decisión no se puede cerrar ahora. Si sigue así, avisa a Soporte TALVEG." },
-        { VeredictoInboundErrores.NoEncontrado, "Esta decisión ya no está pendiente o no está a tu alcance." }
+        { VeredictoInboundErrores.NoEncontrado, "Esta decisión ya no está pendiente o ya no llevas ese Centro." }
     };
 
     [Theory]
