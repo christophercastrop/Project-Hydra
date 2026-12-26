@@ -24,9 +24,11 @@ public partial class DocumentosGen2Tests
         var cut = Render<PastillaEntidadAsociadaDocumento>();
         await cut.Find(".selector-disparador").ClickAsync(new MouseEventArgs());
         cut.Find("[role=status]").TextContent.Should().Be("Todavía no hay propietarios con documentos.");
+        cut.FindComponent<CaeManager.Web.Components.DesignSystem.CampoTexto>().Instance.Valor.Should().BeEmpty();
         await cut.FindComponent<CaeManager.Web.Components.DesignSystem.CampoTexto>().InvokeAsync(() =>
             cut.FindComponent<CaeManager.Web.Components.DesignSystem.CampoTexto>().Instance.ValorChanged.InvokeAsync("inexistente"));
         cut.Find("[role=status]").TextContent.Should().Be("Ningún propietario coincide con la búsqueda.");
+        cut.FindComponent<CaeManager.Web.Components.DesignSystem.CampoTexto>().Instance.Valor.Should().Be("inexistente");
         await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Quitar búsqueda").ClickAsync(new MouseEventArgs());
         cut.Find("[role=status]").TextContent.Should().Be("Todavía no hay propietarios con documentos.");
     }

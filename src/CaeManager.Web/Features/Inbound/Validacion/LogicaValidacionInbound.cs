@@ -14,10 +14,11 @@ public sealed record FiltrosCola(
     string Empresa = "",
     string Centro = "",
     ResultadoLectura? Lectura = null,
-    TramoAntiguedad? Tramo = null)
+    TramoAntiguedad? Tramo = null,
+    FiltroPersonaEnCentro? Persona = null)
 {
     public bool Hay => !string.IsNullOrWhiteSpace(Texto) || Requerimiento != "" || Entidad is not null || Empresa != ""
-        || Centro != "" || Lectura is not null || Tramo is not null;
+        || Centro != "" || Lectura is not null || Tramo is not null || Persona is not null;
 }
 
 /// <summary>
@@ -242,6 +243,8 @@ public static class LogicaValidacionInbound
 
     public static bool Pasa(DocumentoPorValidar documento, FiltrosCola filtros, DateTimeOffset ahora, bool conTramo = true)
     {
+        if (filtros.Persona is { } persona && !persona.Incluye(documento))
+            return false;
         if (!string.IsNullOrWhiteSpace(filtros.Texto)
             && !Contiene($"{documento.Requerimiento} {documento.Titular} {documento.Identificador} {documento.EmpresaContratista}", filtros.Texto.Trim()))
             return false;

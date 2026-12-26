@@ -69,8 +69,7 @@ public class ClosedXmlPlantillaDocumentosService(IDocumentosQueryContext documen
             .ToListAsync(cancellationToken);
         var dnisExistentes = new HashSet<string>(trabajadoresPorDni, StringComparer.OrdinalIgnoreCase);
 
-        var nombresTiposDocumentoValidos = new HashSet<string>(
-            await tiposDocumentoContext.TiposDocumento.Select(t => t.Nombre).ToListAsync(cancellationToken), StringComparer.OrdinalIgnoreCase);
+        var tipos = await TiposDocumentoDeTrabajador.CargarAsync(tiposDocumentoContext, cancellationToken);
 
         var documentosExistentes = (await (
             from documento in documentosContext.Documentos.Operativos()
@@ -135,10 +134,9 @@ public class ClosedXmlPlantillaDocumentosService(IDocumentosQueryContext documen
                 continue;
             }
 
-            if (!nombresTiposDocumentoValidos.Contains(tipoDocumento))
+            if (tipos.MotivoDeOmision(tipoDocumento) is { } motivo)
             {
-                omitidos.Add(new ItemImportacionDto(
-                    NombreHoja, fila, $"{dni} — {tipoDocumento}", MotivosDeOmision.TipoDocumentoNoExiste));
+                omitidos.Add(new ItemImportacionDto(NombreHoja, fila, $"{dni} — {tipoDocumento}", motivo));
                 continue;
             }
 
