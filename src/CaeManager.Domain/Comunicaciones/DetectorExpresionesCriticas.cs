@@ -20,11 +20,11 @@ public static class DetectorExpresionesCriticas
         mensaje.Canal == CanalConversacion.Correo && CitasDeAlerta.PuedeContenerCitas(mensaje.CuerpoHtml);
 
     public static CoincidenciaCritica? Detectar(Mensaje mensaje, IReadOnlyList<string>? expresiones = null,
-        IReadOnlyList<string>? textosResueltos = null)
+        IReadOnlyList<string>? mensajesResueltos = null)
     {
         if (mensaje.Direccion != DireccionMensaje.Entrante) return null;
         var cuerpo = new CitasDeAlerta(mensaje.CuerpoHtml,
-            mensaje.Canal == CanalConversacion.Correo ? textosResueltos : null);
+            mensaje.Canal == CanalConversacion.Correo ? mensajesResueltos : null);
         var (normalizado, posiciones) = NormalizarConPosiciones(cuerpo.Texto);
         foreach (var expresion in expresiones ?? ExpresionesPredeterminadas)
         {

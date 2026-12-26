@@ -26,7 +26,8 @@ public interface IAlertaCriticaRepository
     Task<AlertaCriticaConversacion?> ObtenerPendientePorConversacionAsync(Guid conversacionId, CancellationToken cancellationToken);
     /// <summary>La que muestra la conversación: la Pendiente si la hay; si no, la más reciente ya resuelta.</summary>
     Task<AlertaCriticaConversacion?> ObtenerVigentePorConversacionAsync(Guid conversacionId, CancellationToken cancellationToken);
-    Task<IReadOnlyList<string>> ObtenerTextosResueltosAsync(Guid conversacionId, Guid mensajeActualId, CancellationToken cancellationToken);
+    /// <summary>Los cuerpos de los mensajes del hilo cuya alerta ya se descartó o se confirmó.</summary>
+    Task<IReadOnlyList<string>> ObtenerCuerposResueltosAsync(Guid conversacionId, Guid mensajeActualId, CancellationToken cancellationToken);
     Task<AlertaCriticaConversacion?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken);
     void Agregar(AlertaCriticaConversacion alerta);
 }
@@ -84,7 +85,7 @@ public class AlertaCriticaService(
         {
             if (DetectorExpresionesCriticas.PuedeContenerCitas(mensaje))
             {
-                var resueltos = await repositorio.ObtenerTextosResueltosAsync(mensaje.ConversacionId, mensaje.Id, cancellationToken);
+                var resueltos = await repositorio.ObtenerCuerposResueltosAsync(mensaje.ConversacionId, mensaje.Id, cancellationToken);
                 if (resueltos.Count > 0)
                     coincidencia = DetectorExpresionesCriticas.Detectar(mensaje, reglas, resueltos);
             }

@@ -101,7 +101,7 @@ public class AlertasCriticasConversacionTests : IAsyncLifetime
             var servicio = new AlertaCriticaService(new AlertaCriticaRepository(db, tenant), new NotificacionUsuarioRepository(db),
                 new Directorio(), QueVen(db, tenant), tenant, new Opciones(), new Opinion(), new InstruccionHabilitada(), NullLogger<AlertaCriticaService>.Instance);
             var respuesta = new Mensaje(_conversacion, DireccionMensaje.Entrante, CanalConversacion.Correo,
-                "empresa@example.test", "Gracias.<blockquote>Inspección de Trabajo</blockquote>", DateTime.UtcNow);
+                "empresa@example.test", "Gracias.<blockquote type=\"cite\">Inspección de Trabajo</blockquote>", DateTime.UtcNow);
             db.Mensajes.Add(respuesta);
             await servicio.ProcesarAsync(respuesta, default);
             await db.SaveChangesAsync();

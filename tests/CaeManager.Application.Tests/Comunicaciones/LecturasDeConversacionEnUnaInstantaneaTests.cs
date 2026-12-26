@@ -329,7 +329,7 @@ public class LecturasDeConversacionEnUnaInstantaneaTests
 
         public Task<AlertaCriticaConversacion?> ObtenerPendientePorConversacionAsync(Guid conversacionId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
-        public Task<IReadOnlyList<string>> ObtenerTextosResueltosAsync(Guid conversacionId, Guid mensajeActualId, CancellationToken cancellationToken) =>
+        public Task<IReadOnlyList<string>> ObtenerCuerposResueltosAsync(Guid conversacionId, Guid mensajeActualId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
         public Task<AlertaCriticaConversacion?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken) => throw new NotSupportedException();
         public void Agregar(AlertaCriticaConversacion otra) => throw new NotSupportedException();

@@ -4,30 +4,37 @@ using System.Text.RegularExpressions;
 
 namespace CaeManager.Domain.Comunicaciones;
 
+/// <summary>
+/// Separa en un correo las citas que solo repiten un mensaje cuya alerta crítica ya se resolvió. Una cita cuenta como resuelta
+/// únicamente si TODO su texto figura seguido en uno de esos mensajes; con una sola línea distinta, o si no se reconoce dónde
+/// acaba, el correo se evalúa como texto nuevo.
+/// </summary>
 internal sealed partial class CitasDeAlerta
 {
     private readonly List<(int Inicio, int Fin)> _resueltas = [];
     public string Texto { get; }
 
     public static bool PuedeContenerCitas(string html) =>
-        CitaExplicita().IsMatch(html) || FinDeCabecera().IsMatch(html);
+        CitaExplicita().IsMatch(html) || html.Contains(CabeceraOutlook, StringComparison.OrdinalIgnoreCase)
+        || FinDeCabecera().IsMatch(html);
 
-    public CitasDeAlerta(string html, IReadOnlyList<string>? textosResueltos)
+    public CitasDeAlerta(string html, IReadOnlyList<string>? mensajesResueltos)
     {
-        if (textosResueltos is not { Count: > 0 } || Reenvio().IsMatch(TextoPlano(html)))
+        if (mensajesResueltos is not { Count: > 0 } || Reenvio().IsMatch(TextoPlano(html)))
         {
             Texto = TextoPlano(html);
             return;
         }
 
-        // Se compara la línea completa, conservando puntuación, mayúsculas y acentos.
-        var resueltas = textosResueltos.SelectMany(t => t.ReplaceLineEndings("\n").Split('\n'))
-            .Select(Compactar).Where(l => l.Length > 0).ToHashSet(StringComparer.Ordinal);
-        var resultado = new StringBuilder(html.Length);
+        var resueltos = mensajesResueltos.Select(m => $" {Compactar(TextoPlano(m).Split('\n'))} ").ToList();
         var conCitasExplicitas = CitaExplicita().IsMatch(html);
-        var nivelCita = 0;
+        var resultado = new StringBuilder(html.Length);
+        var citas = new Stack<bool>();
+        var marcadas = 0;
         var divs = new Stack<bool>();
         var historial = false;
+        var comparadas = 0;
+        (int Nivel, int Inicio) tramo = (0, 0);
         var inicio = 0;
         foreach (Match etiqueta in BloqueDeCita().Matches(html))
         {
@@ -35,33 +42,68 @@ internal sealed partial class CitasDeAlerta
             inicio = etiqueta.Index + etiqueta.Length;
             var cierre = etiqueta.Value.StartsWith("</", StringComparison.Ordinal);
             if (etiqueta.Groups[1].Value.Equals("blockquote", StringComparison.OrdinalIgnoreCase))
-                nivelCita = cierre ? Math.Max(0, nivelCita - 1) : nivelCita + 1;
-            else if (cierre)
             {
-                if (divs.TryPop(out var eraCita) && eraCita) nivelCita--;
+                CerrarTramo(0);
+                // Lo que siga a una cita marcada puede ser una respuesta escrita debajo.
+                historial = false;
+                if (!cierre)
+                {
+                    citas.Push(CitaMarcada().IsMatch(etiqueta.Value));
+                    if (citas.Peek()) marcadas++;
+                }
+                else if (citas.TryPop(out var eraMarcada) && eraMarcada) marcadas--;
             }
-            else
+            else if (!cierre)
             {
-                var esCita = etiqueta.Value.Contains("gmail_quote", StringComparison.OrdinalIgnoreCase);
-                divs.Push(esCita);
-                if (esCita) nivelCita++;
-                if (etiqueta.Value.Contains("divRplyFwdMsg", StringComparison.OrdinalIgnoreCase)) historial = true;
+                var cabecera = etiqueta.Value.Contains(CabeceraOutlook, StringComparison.OrdinalIgnoreCase);
+                if (cabecera)
+                {
+                    CerrarTramo(0);
+                    historial = false;
+                }
+                divs.Push(cabecera);
+            }
+            else if (divs.TryPop(out var eraCabecera) && eraCabecera)
+            {
+                CerrarTramo(0);
+                historial = true;
             }
         }
         AgregarBloque(html[inicio..]);
+        CerrarTramo(0);
         Texto = resultado.ToString();
 
         void AgregarBloque(string bloque)
         {
-            foreach (var linea in TextoPlano(bloque).ReplaceLineEndings("\n").Split('\n'))
+            foreach (var linea in TextoPlano(bloque).Split('\n'))
             {
-                var contenido = linea.TrimStart();
-                var citada = nivelCita > 0 || historial || contenido.StartsWith('>');
-                if (citada && resueltas.Contains(Compactar(contenido)))
-                    _resueltas.Add((resultado.Length, resultado.Length + linea.Length));
-                if (!conCitasExplicitas && CabeceraDeRespuesta().IsMatch(contenido)) historial = true;
+                var contenido = linea.Trim();
+                if (contenido.Length > 0)
+                {
+                    var marcas = Marcas().Match(contenido).Value.Count(c => c == '>');
+                    if (marcas > 0) historial = false;
+                    // El nivel separa cada correo citado del que lo contiene. Cero: texto nuevo.
+                    var nivel = marcadas > 0 ? citas.Count + marcas : marcas > 0 ? marcas : historial ? 1 : 0;
+                    if (nivel != tramo.Nivel) CerrarTramo(nivel);
+                }
                 resultado.Append(linea).Append('\n');
+                if (!conCitasExplicitas && CabeceraDeRespuesta().IsMatch(contenido))
+                {
+                    CerrarTramo(0);
+                    historial = true;
+                }
             }
+        }
+
+        void CerrarTramo(int siguiente)
+        {
+            if (tramo.Nivel > 0)
+            {
+                var cita = Compactar(resultado.ToString(tramo.Inicio, resultado.Length - tramo.Inicio).Split('\n'));
+                if (cita.Length > 0 && ++comparadas <= MaximoCitasComparadas && resueltos.Any(r => r.Contains($" {cita} ", StringComparison.Ordinal)))
+                    _resueltas.Add((tramo.Inicio, resultado.Length));
+            }
+            tramo = (siguiente, resultado.Length);
         }
     }
 
@@ -80,10 +122,17 @@ internal sealed partial class CitasDeAlerta
         return Texto.Substring(desde, Math.Min(4000, hasta - desde));
     }
 
-    private static string TextoPlano(string html) =>
-        WebUtility.HtmlDecode(Etiqueta().Replace(html, m => Salto().IsMatch(m.Value) ? "\n" : " "));
+    /// <summary>Tope de citas que se comparan por correo: las siguientes se evalúan como texto nuevo.</summary>
+    private const int MaximoCitasComparadas = 200;
 
-    private static string Compactar(string linea) => Espacios().Replace(linea, " ").Trim().TrimStart('>', ' ');
+    private const string CabeceraOutlook = "divRplyFwdMsg";
+
+    private static string TextoPlano(string html) =>
+        WebUtility.HtmlDecode(Etiqueta().Replace(html, m => Salto().IsMatch(m.Value) ? "\n" : " ")).ReplaceLineEndings("\n");
+
+    // Sin las marcas «>» y con los espacios y saltos unificados: el mismo texto coincide aunque el cliente de correo lo recoloque.
+    private static string Compactar(IEnumerable<string> lineas) =>
+        Espacios().Replace(string.Join(' ', lineas.Select(l => Marcas().Replace(l.Trim(), string.Empty, 1))), " ").Trim();
 
     [GeneratedRegex(@"<[^>]*>", RegexOptions.None, 1000)]
     private static partial Regex Etiqueta();
@@ -94,7 +143,14 @@ internal sealed partial class CitasDeAlerta
     [GeneratedRegex(@"\s+", RegexOptions.None, 1000)]
     private static partial Regex Espacios();
 
-    [GeneratedRegex(@"<blockquote\b|gmail_quote|divRplyFwdMsg|&gt;|&#62;|(?:^|[\r\n>])\s*>", RegexOptions.IgnoreCase, 1000)]
+    [GeneratedRegex(@"^(?:>[ \t]*)+", RegexOptions.None, 1000)]
+    private static partial Regex Marcas();
+
+    // Un <blockquote> sin marca de cita también es la sangría de un texto nuevo: no cuenta.
+    [GeneratedRegex(@"<blockquote\b[^>]*(?:\bcite\b|gmail_quote)", RegexOptions.IgnoreCase, 1000)]
+    private static partial Regex CitaMarcada();
+
+    [GeneratedRegex(@"<blockquote\b[^>]*(?:\bcite\b|gmail_quote)|&gt;|&#62;|(?:^|[\r\n>])[ \t]*>", RegexOptions.IgnoreCase, 1000)]
     private static partial Regex CitaExplicita();
 
     [GeneratedRegex(@"escribió:|va escriure:|ha escrit:|wrote:", RegexOptions.IgnoreCase, 1000)]
@@ -103,7 +159,7 @@ internal sealed partial class CitasDeAlerta
     [GeneratedRegex(@"</?(blockquote|div)\b[^>]*>", RegexOptions.IgnoreCase, 1000)]
     private static partial Regex BloqueDeCita();
 
-    [GeneratedRegex(@"^(?:El .+ (?:escribió|va escriure|ha escrit)|On .+ wrote):\s*$", RegexOptions.IgnoreCase, 1000)]
+    [GeneratedRegex(@"^(?:El .+ (?:escribió|va escriure|ha escrit)|On .+ wrote):$", RegexOptions.IgnoreCase, 1000)]
     private static partial Regex CabeceraDeRespuesta();
 
     [GeneratedRegex(@"mensaje reenviado|missatge reenviat|forwarded message|begin forwarded", RegexOptions.IgnoreCase, 1000)]
