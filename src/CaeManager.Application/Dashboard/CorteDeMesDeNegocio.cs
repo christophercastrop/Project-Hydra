@@ -15,6 +15,13 @@ public static class CorteDeMesDeNegocio
     /// <summary>Primer mes que se corta por el día de negocio.</summary>
     public static readonly DateOnly PrimerMesEnMadrid = new(2026, 11, 1);
 
+    /// <summary>
+    /// Primer mes en el que darse de baja el día 1 ya no cuenta (decisión de Chris, 2026-12-26). La baja es el primer día que ya
+    /// no se está, así que quien se da de baja el día 1 no estuvo ningún día de ese mes. Los meses anteriores conservan la regla
+    /// con la que ya se vieron: estas cifras se calculan al consultarlas, y cambiarla sin fecha tocaría meses cerrados.
+    /// </summary>
+    public static readonly DateOnly PrimerMesSinLaBajaDelDiaUno = new(2027, 1, 1);
+
     private static readonly DateTime InstanteDeCambio = DiaDeNegocio.InicioEnUtc(PrimerMesEnMadrid);
 
     /// <summary>Inicio (UTC) de la medianoche de <paramref name="dia"/>: de Madrid desde el primer mes de negocio, UTC antes.</summary>
@@ -28,6 +35,13 @@ public static class CorteDeMesDeNegocio
 
     /// <summary>Instante (UTC), exclusivo, en que termina el mes.</summary>
     public static DateTime FinEnUtc(int anyo, int mes) => InicioDeDiaEnUtc(new DateOnly(anyo, mes, 1).AddMonths(1));
+
+    /// <summary>
+    /// La fecha de baja más temprana con la que un Trabajador o un técnico de obra todavía cuenta en el mes que empieza en
+    /// <paramref name="inicioDelMes"/>. La usan todos los recuentos facturables, para que ninguno discrepe.
+    /// </summary>
+    public static DateOnly PrimeraBajaQueCuentaEn(DateOnly inicioDelMes) =>
+        inicioDelMes >= PrimerMesSinLaBajaDelDiaUno ? inicioDelMes.AddDays(1) : inicioDelMes;
 
     /// <summary>El día al que pertenece un instante UTC según este corte: UTC antes del cambio, de negocio después.</summary>
     public static DateOnly DiaDe(DateTime instanteUtc)

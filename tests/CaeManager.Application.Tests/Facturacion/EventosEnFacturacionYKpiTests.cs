@@ -9,7 +9,9 @@ using CaeManager.Application.Proyectos;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Tests.Plantillas;
+using CaeManager.Application.Tests.Reportes;
 using CaeManager.Domain.Trabajadores;
+using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
@@ -38,6 +40,7 @@ public class EventosEnFacturacionYKpiTests
     private readonly Empresa _cliente = Empresa.CrearComoCliente("Obras del Sur S.L.", "B12345674", false, null, null);
     private readonly Contextos _contextos = new();
     private readonly TrabajadoresQueryContextFalso _trabajadores = new();
+    private readonly AsignacionesQueryContextFalso _asignaciones = new();
     private readonly Centro _centro;
 
     public EventosEnFacturacionYKpiTests()
@@ -76,7 +79,7 @@ public class EventosEnFacturacionYKpiTests
     private async Task<ResumenFacturacionDto> ResumenAsync(int anyo, int mes, DateTime? existenteHastaUtc = null)
     {
         var handler = new ObtenerResumenFacturacionQueryHandler(
-            null!, _contextos, _contextos, _contextos, _contextos, _contextos, _trabajadores, null!, new AlcanceDatosServiceFalso());
+            _asignaciones, _contextos, _contextos, _contextos, _contextos, _contextos, _trabajadores, null!, new AlcanceDatosServiceFalso());
         return (await handler.Handle(new ObtenerResumenFacturacionQuery(_cliente.Id, anyo, mes, existenteHastaUtc), CancellationToken.None))!;
     }
 
@@ -111,7 +114,7 @@ public class EventosEnFacturacionYKpiTests
     private async Task<decimal> EstimacionDeKpiAsync(DateOnly desde, DateOnly hasta)
     {
         var handler = new ObtenerCatalogoKpisQueryHandler(
-            _contextos, null!, null!, _contextos, null!, new AlcanceDatosServiceFalso(), null!, null!, _contextos, _contextos, null!, null!, null!);
+            _contextos, null!, null!, _contextos, null!, new AlcanceDatosServiceFalso(), null!, _asignaciones, _contextos, _contextos, null!, null!, null!);
         return await handler.CalcularFacturacionEstimadaAsync(PeriodoKpi.DeFechas(desde, hasta), CancellationToken.None);
     }
 
@@ -297,6 +300,64 @@ public class EventosEnFacturacionYKpiTests
         Tecnico(Obra(new DateOnly(2026, 2, 1), null), new DateOnly(2026, 2, 1), trabajadorId: trabajador);
 
         await ExigirTecnicosPorMesAsync(febrero: 1, marzo: 1, abril: 1);
+    }
+
+    /// <summary>
+    /// Decisión de Chris de 2026-12-26: la baja es el primer día que ya no se está, así que con la del día 1 no se factura ese
+    /// mes. Vale desde enero de 2027; los meses anteriores se siguen viendo como se vieron.
+    /// </summary>
+    [Theory]
+    [InlineData(2026, 12, 1, 1)]
+    [InlineData(2027, 1, 1, 0)]
+    [InlineData(2027, 1, 2, 1)]
+    [InlineData(2027, 2, 1, 0)]
+    public async Task Quien_se_da_de_baja_el_dia_1_no_se_factura_ese_mes(int anyo, int mes, int dia, int unidades)
+    {
+        var baja = new DateOnly(anyo, mes, dia);
+        var asignacion = new Asignacion(Guid.NewGuid(), _centro.Id, new DateOnly(2026, 11, 5));
+        asignacion.DarDeBaja(baja);
+        _asignaciones.ListaAsignaciones.Add(asignacion);
+        Tecnico(Obra(new DateOnly(2026, 11, 5), null), new DateOnly(2026, 11, 5), baja);
+        var documento = Documento.DeTrabajador(asignacion.TrabajadorId, Guid.NewGuid(), new DateOnly(2026, 11, 6), VigenciaDocumento.NoCaduca);
+        typeof(Domain.Common.EntidadBase).GetProperty(nameof(Documento.CreadoEnUtc))!.SetValue(documento, new DateTime(anyo, mes, 15, 12, 0, 0, DateTimeKind.Utc));
+        _contextos.Documentos.Add(documento);
+
+        await ExigirTrabajadorDocumentoYTecnicoAsync(anyo, mes, unidades);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Quien_vuelve_en_el_mismo_mes_en_que_se_dio_de_baja_se_factura_una_vez(bool conOtraAlta)
+    {
+        var trabajador = Guid.NewGuid();
+        var obra = Obra(new DateOnly(2026, 11, 5), null);
+        var asignacion = new Asignacion(trabajador, _centro.Id, new DateOnly(2026, 11, 5));
+        asignacion.DarDeBaja(new DateOnly(2027, 1, 1));
+        _asignaciones.ListaAsignaciones.Add(asignacion);
+        Tecnico(obra, new DateOnly(2026, 11, 5), new DateOnly(2027, 1, 1), trabajador);
+        Tecnico(obra, new DateOnly(2027, 1, 20), trabajadorId: trabajador);
+        if (conOtraAlta) _asignaciones.ListaAsignaciones.Add(new Asignacion(trabajador, _centro.Id, new DateOnly(2027, 1, 20)));
+        else asignacion.ReactivarAlta();
+        var documento = Documento.DeTrabajador(trabajador, Guid.NewGuid(), new DateOnly(2026, 11, 6), VigenciaDocumento.NoCaduca);
+        typeof(Domain.Common.EntidadBase).GetProperty(nameof(Documento.CreadoEnUtc))!.SetValue(documento, new DateTime(2027, 1, 15, 12, 0, 0, DateTimeKind.Utc));
+        _contextos.Documentos.Add(documento);
+
+        await ExigirTrabajadorDocumentoYTecnicoAsync(2027, 1, 1);
+    }
+
+    /// <summary>Los tres conceptos que dependen de una baja, en las dos consultas que los cuentan.</summary>
+    private async Task ExigirTrabajadorDocumentoYTecnicoAsync(int anyo, int mes, int unidades)
+    {
+        ConceptoFacturable[] conceptos = [ConceptoFacturable.TrabajadorActivo, ConceptoFacturable.DocumentoGestionado, ConceptoFacturable.TecnicoAsignadoProyecto];
+        var inicio = new DateOnly(anyo, mes, 1);
+        foreach (var concepto in conceptos)
+        {
+            _contextos.Tarifas.Clear();
+            Tarifa(concepto, 10m);
+            Unidades(await ResumenAsync(anyo, mes), concepto).Should().Be(unidades, "resumen, {0}", concepto);
+            (await EstimacionDeKpiAsync(inicio, inicio.AddMonths(1).AddDays(-1))).Should().Be(unidades * 10m, "estimación, {0}", concepto);
+        }
     }
 
     /// <summary>

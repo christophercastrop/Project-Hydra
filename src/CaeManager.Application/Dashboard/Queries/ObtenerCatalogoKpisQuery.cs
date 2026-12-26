@@ -348,8 +348,9 @@ public class ObtenerCatalogoKpisQueryHandler(
     {
         if (centroIds.Count == 0) return new Dictionary<Guid, int>();
 
+        var primeraBaja = CorteDeMesDeNegocio.PrimeraBajaQueCuentaEn(inicio);
         var filas = await asignacionesContext.Asignaciones
-            .Where(a => centroIds.Contains(a.CentroId) && a.FechaAlta <= fin && (a.FechaBaja == null || a.FechaBaja >= inicio))
+            .Where(a => centroIds.Contains(a.CentroId) && a.FechaAlta <= fin && (a.FechaBaja == null || a.FechaBaja >= primeraBaja))
             .Select(a => new { a.CentroId, a.TrabajadorId })
             .Distinct()
             .ToListAsync(cancellationToken);
@@ -410,11 +411,12 @@ public class ObtenerCatalogoKpisQueryHandler(
         // estuvo asignado a Centros de más de un Cliente dentro del período, su
         // documento cuenta para cada uno de esos Clientes — igual que si se llamara
         // a ObtenerResumenFacturacionQuery por separado para cada Cliente.
+        var primeraBaja = CorteDeMesDeNegocio.PrimeraBajaQueCuentaEn(inicioFecha);
         var pares = await (
             from asignacion in asignacionesContext.Asignaciones
             where centroIds.Contains(asignacion.CentroId)
                 && asignacion.FechaAlta <= finFecha
-                && (asignacion.FechaBaja == null || asignacion.FechaBaja >= inicioFecha)
+                && (asignacion.FechaBaja == null || asignacion.FechaBaja >= primeraBaja)
             join documento in documentosContext.Documentos
                 on asignacion.TrabajadorId equals documento.TrabajadorId
             where documento.CreadoEnUtc >= inicio && documento.CreadoEnUtc < fin
@@ -428,17 +430,20 @@ public class ObtenerCatalogoKpisQueryHandler(
     }
 
     private async Task<Dictionary<Guid, int>> ContarTecnicosAsignadosProyectoPorClienteAsync(
-        IReadOnlyList<Guid> clienteIds, DateOnly inicio, DateOnly fin, CancellationToken cancellationToken) =>
-        (await (
+        IReadOnlyList<Guid> clienteIds, DateOnly inicio, DateOnly fin, CancellationToken cancellationToken)
+    {
+        var primeraBaja = CorteDeMesDeNegocio.PrimeraBajaQueCuentaEn(inicio);
+        return (await (
             from proyecto in proyectosContext.Proyectos.Where(Proyecto.ObraFacturableEnMesQueEmpiezaEl(inicio))
             where clienteIds.Contains(proyecto.ClienteId)
             join tecnico in proyectosContext.ProyectosTecnicos on proyecto.Id equals tecnico.ProyectoId
-            where tecnico.FechaAlta <= fin && (tecnico.FechaBaja == null || tecnico.FechaBaja >= inicio)
+            where tecnico.FechaAlta <= fin && (tecnico.FechaBaja == null || tecnico.FechaBaja >= primeraBaja)
             select new { proyecto.ClienteId, tecnico.TrabajadorId })
             .Distinct()
             .ToListAsync(cancellationToken))
             .GroupBy(x => x.ClienteId)
             .ToDictionary(g => g.Key, g => g.Select(x => x.TrabajadorId).Distinct().Count());
+    }
 
     private async Task<Dictionary<Guid, int>> ContarGestionesProyectoPorClienteAsync(
         IReadOnlyList<Guid> clienteIds, DateTime inicio, DateTime fin, CancellationToken cancellationToken)

@@ -148,10 +148,11 @@ public class ObtenerResumenFacturacionQueryHandler(IAsignacionesQueryContext asi
     {
         if (centroIds.Count == 0) return 0;
 
+        var primeraBaja = CorteDeMesDeNegocio.PrimeraBajaQueCuentaEn(inicio);
         var ids = await asignacionesContext.Asignaciones
             .Where(a => centroIds.Contains(a.CentroId)
                      && a.FechaAlta <= fin
-                     && (a.FechaBaja == null || a.FechaBaja >= inicio))
+                     && (a.FechaBaja == null || a.FechaBaja >= primeraBaja))
             .Select(a => a.TrabajadorId)
             .Distinct()
             .ToListAsync(ct);
@@ -210,10 +211,11 @@ public class ObtenerResumenFacturacionQueryHandler(IAsignacionesQueryContext asi
     {
         if (centroIds.Count == 0) return 0;
 
+        var primeraBaja = CorteDeMesDeNegocio.PrimeraBajaQueCuentaEn(inicioFecha);
         var trabajadorIds = await asignacionesContext.Asignaciones
             .Where(a => centroIds.Contains(a.CentroId)
                      && a.FechaAlta <= finFecha
-                     && (a.FechaBaja == null || a.FechaBaja >= inicioFecha))
+                     && (a.FechaBaja == null || a.FechaBaja >= primeraBaja))
             .Select(a => a.TrabajadorId)
             .Distinct()
             .ToListAsync(ct);
@@ -242,10 +244,11 @@ public class ObtenerResumenFacturacionQueryHandler(IAsignacionesQueryContext asi
 
         if (proyectoIds.Count == 0) return 0;
 
+        var primeraBaja = CorteDeMesDeNegocio.PrimeraBajaQueCuentaEn(inicio);
         var tecnicoIds = await proyectosContext.ProyectosTecnicos
             .Where(pt => proyectoIds.Contains(pt.ProyectoId)
                       && pt.FechaAlta <= fin
-                      && (pt.FechaBaja == null || pt.FechaBaja >= inicio))
+                      && (pt.FechaBaja == null || pt.FechaBaja >= primeraBaja))
             .Select(pt => pt.TrabajadorId)
             .Distinct()
             .ToListAsync(ct);
