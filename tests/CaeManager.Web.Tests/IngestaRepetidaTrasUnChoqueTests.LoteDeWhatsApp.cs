@@ -498,6 +498,23 @@ public partial class IngestaRepetidaTrasUnChoqueTests
         (await lectura.Conversaciones.CountAsync(c => c.TelefonoContacto == Telefono)).Should().Be(1);
     }
 
+    [Fact]
+    public async Task Cada_telefono_nuevo_del_mismo_evento_tiene_su_conversacion()
+    {
+        const string otroTelefono = "34600999888";
+        await SembrarLineaAsync(conRespuestaDeTriaje: false);
+        await using (var contexto = CrearContexto(_tenant))
+            await contexto.Conversaciones.Where(c => c.Id == _hiloId).ExecuteDeleteAsync();
+        Meta.OtroTelefonoEnMedio = otroTelefono;
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.Conversaciones.Include(c => c.Mensajes).Where(c => c.TelefonoContacto != null).ToListAsync())
+            .Select(c => (c.TelefonoContacto, c.Mensajes.Count))
+            .Should().BeEquivalentTo([((string?)Telefono, 2), (otroTelefono, 1)]);
+    }
+
     [Theory]
     [InlineData(23, 1)]
     [InlineData(25, 0)]

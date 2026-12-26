@@ -1842,6 +1842,9 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
         /// <summary>Lo que llega detrás es otro documento.</summary>
         public bool LlegaOtroDocumento { get; set; }
 
+        /// <summary>Entre los dos documentos escribe otro teléfono.</summary>
+        public string? OtroTelefonoEnMedio { get; set; }
+
         /// <summary>Al descargar el segundo documento, con el primero ya ingerido y sin guardar.</summary>
         public Action? AlDescargarElSegundo { get; set; }
 
@@ -1859,8 +1862,11 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
             AlRecibir?.Invoke();
             var documento = new MensajeEntranteWhatsAppDto(
                 Wamid, Telefono, "Contacto", "document", null, "media-1", "informe.pdf", "application/pdf", FechaUtc ?? DateTime.UtcNow);
+            var otro = documento with { Wamid = "wamid-2", MediaId = "media-2" };
+            if (OtroTelefonoEnMedio is { } telefono)
+                return new("111222333", [documento, documento with { Wamid = "wamid-3", MediaId = "media-3", Telefono = telefono }, otro], []);
             if (LlegaOtroDocumento)
-                return new("111222333", [documento, documento with { Wamid = "wamid-2", MediaId = "media-2" }], []);
+                return new("111222333", [documento, otro], []);
             return new("111222333", LlegaOtro
                 ? [documento, new("wamid-2", Telefono, "Contacto", "text", "Es de la obra", null, null, null, DateTime.UtcNow)]
                 : [documento], []);

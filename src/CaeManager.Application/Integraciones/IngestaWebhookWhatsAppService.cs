@@ -27,7 +27,8 @@ namespace CaeManager.Application.Integraciones;
 /// 3) si tras eso el Cliente sigue sin identificarse y la línea tiene
 ///    MensajeAutoTriage, se envía el auto-mensaje pidiendo cliente y motivo
 ///    (gratis: el entrante acaba de abrir la ventana de 24 h) y la
-///    conversación queda en la cola de triage (ClienteId null).
+///    conversación queda en la cola de triage (ClienteId null). Decide el
+///    mensaje que abre la conversación: si llega con más de 24 h, no se envía.
 /// En 1) y 2) solo se asigna a quien puede atender al Cliente empresarial de
 /// la conversación (<see cref="ResponsableBuzonElegible"/>, la misma regla
 /// que el correo) o, si no se conoce, ver la cola de triaje: quien no puede
