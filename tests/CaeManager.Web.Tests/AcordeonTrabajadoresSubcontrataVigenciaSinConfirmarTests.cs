@@ -108,6 +108,51 @@ public class AcordeonTrabajadoresSubcontrataVigenciaSinConfirmarTests : BunitCon
     }
 
     [Fact]
+    public async Task Una_renovacion_vigente_deja_la_fila_sin_avisos_y_ambas_copias_visibles()
+    {
+        var tipo = Guid.NewGuid();
+        var anterior = new DocumentoRequeridoDto(Guid.NewGuid(), tipo, "Curso", EstadoDocumento.Vencido, new DateOnly(2026, 1, 1));
+        var vigente = new DocumentoRequeridoDto(Guid.NewGuid(), tipo, "Curso", EstadoDocumento.Vigente, new DateOnly(2027, 1, 1));
+        var trabajador = new TrabajadorDocumentacionSubcontrataDto(
+            Guid.NewGuid(), "Ana Ejemplo", null, EstadoDocumento.Vigente, [anterior, vigente], new FraccionCumplimiento(1, 1))
+        {
+            DocumentosParaEstado = [vigente]
+        };
+        var proximo = vigente with
+        {
+            DocumentoId = Guid.NewGuid(),
+            Estado = EstadoDocumento.Proximo,
+            FechaVencimiento = new DateOnly(2026, 2, 24)
+        };
+        var urgente = new DocumentoRequeridoDto(Guid.NewGuid(), Guid.NewGuid(), "Seguro", EstadoDocumento.Urgente, new DateOnly(2026, 2, 6));
+        var conAvisos = new TrabajadorDocumentacionSubcontrataDto(
+            Guid.NewGuid(), "Luis Ejemplo", null, EstadoDocumento.Urgente,
+            [
+                anterior with { DocumentoId = Guid.NewGuid() },
+                urgente with { DocumentoId = Guid.NewGuid(), Estado = EstadoDocumento.Vencido, FechaVencimiento = anterior.FechaVencimiento },
+                urgente, proximo
+            ], new FraccionCumplimiento(2, 2))
+        {
+            DocumentosParaEstado = [urgente, proximo]
+        };
+        RegistrarServicios(new MediatorFalso { Trabajadores = [trabajador, conAvisos] });
+        var cut = Render<AcordeonTrabajadoresSubcontrata>(p => p.Add(a => a.SubcontrataId, Guid.NewGuid()));
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Ana Ejemplo"));
+        var filas = cut.FindAll(".fila-trabajador-acordeon");
+        filas[0].QuerySelectorAll(".badge-solo-recuento").Should().BeEmpty();
+        filas[1].QuerySelectorAll(".badge-solo-recuento").Select(b => b.TextContent.Trim()).Should().Equal("1", "1");
+        filas[1].QuerySelectorAll(".ranura-recuento [aria-label]").Select(b => b.GetAttribute("aria-label"))
+            .Should().Equal("1 documento por vencer", "1 documento por vencer (urgente)");
+        var avisos = filas[1].QuerySelectorAll(".ranura-recuento .ventana-linea");
+        avisos.Should().HaveCount(2);
+        avisos[0].TextContent.Should().Contain(proximo.TipoDocumentoNombre);
+        avisos[1].TextContent.Should().Contain(urgente.TipoDocumentoNombre);
+        await cut.FindAll("button.boton-expandir-fila")[0].ClickAsync(new MouseEventArgs());
+        cut.FindAll(".fila-documento-requerido").Should().HaveCount(2);
+    }
+
+    [Fact]
     public async Task Un_documento_sin_confirmar_dice_Sin_confirmar_con_aviso_y_no_raya_ni_Sin_caducidad()
     {
         var (texto, clase) = await CeldaAsync(EstadoDocumento.SinConfirmar, fecha: null);

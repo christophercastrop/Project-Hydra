@@ -34,7 +34,7 @@ public class EditarIncidenciaCommandHandler(
     {
         var incidencia = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
         // Asignación de Cartera: fuera del alcance de gestión de su Centro, la Incidencia «no existe».
-        if (incidencia is null || !await alcanceDatos.CentroParaGestionVisibleAsync(incidencia.CentroId, cancellationToken))
+        if (incidencia is null || !await alcanceDatos.IncidenciaParaGestionVisibleAsync(incidencia.CentroId, cancellationToken))
             return Result.Fallo(Error.Crear("Incidencia.NoEncontrada", "No encontramos esta incidencia."));
 
         if (ConcurrenciaOptimista.Verificar(incidencia, request.Version, "esta incidencia") is { } conflicto)

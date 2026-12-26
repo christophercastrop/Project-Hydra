@@ -132,12 +132,14 @@
                         {
                             @if (grupo.Papel is { } papelGrupo)
                             {
-                                <h6 class="selector-tenant-grupo selector-tenant-grupo-papel" id="selector-tenant-@TextoPapel(papelGrupo).ToLowerInvariant()">
+                                // Estable: el id no depende del texto del papel, que se traduce.
+                                var idGrupo = papelGrupo == CaeManager.Domain.Operaciones.ServicioCae.Inbound ? "selector-tenant-valida" : "selector-tenant-acredita";
+                                <h6 class="selector-tenant-grupo selector-tenant-grupo-papel" id="@idGrupo">
                                     @TextoPapel(papelGrupo)
                                     <span>@Textos[papelGrupo == CaeManager.Domain.Operaciones.ServicioCae.Inbound ? "SelectorTenantSubInbound" : "SelectorTenantSubOutbound"]</span>
                                 </h6>
                                 <div role="listbox" aria-orientation="vertical" class="selector-tenant-lista"
-                                     aria-labelledby="selector-tenant-@TextoPapel(papelGrupo).ToLowerInvariant()">
+                                     aria-labelledby="@idGrupo">
                                     @foreach (var cliente in grupo.Clientes)
                                     {
                                         @Opcion(cliente, false, papelEnTitulo: true)

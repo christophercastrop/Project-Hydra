@@ -377,6 +377,36 @@ public class SubirDocumentoRequerimientoTecCommandTests
         }
     }
 
+    [Theory]
+    [InlineData(-13, false)]
+    [InlineData(-11, true)]
+    [InlineData(-12, true)]
+    public async Task Con_vencimiento_automatico_la_primera_subida_no_admite_una_emision_que_ya_habria_vencido(int meses, bool admitida)
+    {
+        var automatico = new TipoDocumento(_formacion.Nombre, 12, true, 1, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        _tipos.ListaTiposDocumento.Remove(_formacion);
+        _tipos.ListaTiposDocumento.Add(automatico);
+        var requisito = Requisito(_formacion.Nombre);
+        Asignar(_asignado);
+        var (handler, mediador, _) = Montar();
+        var subida = await ComoLaPantallaAsync(mediador,
+            Subida(requisito, _asignado.Id) with { FechaEmision = _hoy.AddMonths(meses), FechaVencimiento = null });
+
+        var resultado = await handler.Handle(subida, CancellationToken.None);
+
+        if (admitida)
+        {
+            resultado.EsExitoso.Should().BeTrue();
+            mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>();
+        }
+        else
+        {
+            resultado.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.EmisionDaDocumentoVencido);
+            mediador.Enviados.Should().BeEmpty();
+        }
+    }
+
     [Fact]
     public async Task Un_tipo_que_solo_pide_otro_contrato_de_acceso_se_rechaza_sin_escribir()
     {

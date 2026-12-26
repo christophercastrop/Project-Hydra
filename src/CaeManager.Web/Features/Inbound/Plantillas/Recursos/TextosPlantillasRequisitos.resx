@@ -84,6 +84,9 @@
   <data name="UsadaEn" xml:space="preserve">
     <value>Usada en {0} contratos de acceso</value>
   </data>
+  <data name="UsadaEnUno" xml:space="preserve">
+    <value>Usada en {0} contrato de acceso</value>
+  </data>
   <data name="UsadaSinDato" xml:space="preserve">
     <value>Contratos de acceso que la usan: sin dato</value>
   </data>
@@ -137,6 +140,9 @@
   </data>
   <data name="BotonAnadir" xml:space="preserve">
     <value>Añadir</value>
+  </data>
+  <data name="BotonAnadirRequisito" xml:space="preserve">
+    <value>Añadir requisito</value>
   </data>
   <data name="BotonEditar" xml:space="preserve">
     <value>Editar</value>
@@ -214,7 +220,10 @@
     <value>Elige a qué se aplica la plantilla.</value>
   </data>
   <data name="AltaSinReferencias" xml:space="preserve">
-    <value>No queda nada por elegir en este nivel: todo lo que ves ya tiene su plantilla.</value>
+    <value>Todas las opciones de este nivel ya tienen plantilla.</value>
+  </data>
+  <data name="AltaNivelSinOpciones" xml:space="preserve">
+    <value>Todavía no hay ninguna opción para elegir en este nivel.</value>
   </data>
   <data name="RequisitosTitulo" xml:space="preserve">
     <value>Requisitos</value>
@@ -306,8 +315,17 @@
   <data name="ToleranciaSin" xml:space="preserve">
     <value>Sin tolerancia</value>
   </data>
+  <data name="ToleranciaUnDia" xml:space="preserve">
+    <value>1 día</value>
+  </data>
+  <data name="ToleranciaUnDiaRotulada" xml:space="preserve">
+    <value>Tolerancia: 1 día</value>
+  </data>
   <data name="ToleranciaDias" xml:space="preserve">
     <value>{0} días</value>
+  </data>
+  <data name="ToleranciaDiasRotulada" xml:space="preserve">
+    <value>Tolerancia: {0} días</value>
   </data>
   <data name="ToleranciaNoVence" xml:space="preserve">
     <value>No vence</value>
@@ -566,6 +584,9 @@
   </data>
   <data name="ObligatorioAria" xml:space="preserve">
     <value>Obligatorio: {0}</value>
+  </data>
+  <data name="ObligatorioSeExigeAlGuardar" xml:space="preserve">
+    <value>Se exige en cuanto lo guardes: a quien se le aplique y no tenga este documento validado no podrá entrar.</value>
   </data>
   <data name="ObligatorioAyuda" xml:space="preserve">
     <value>Obligatorio: sin el documento no se puede entrar. Sin marcar, no impide por sí solo la entrada. El cambio vale para lo que se pida a partir de ahora.</value>

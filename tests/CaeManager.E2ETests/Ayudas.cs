@@ -1642,6 +1642,18 @@ public static class Ayudas
     }
 
     /// <summary>
+    /// Espera a que la página esté en una URL que cumpla <paramref name="url"/> y haya terminado de cargar.
+    /// Se usa en lugar de <c>WaitForURLAsync</c>, que mira la URL y se suscribe después (la misma ventana que
+    /// <see cref="EsperarCargaAsync"/>): si la navegación llega entre los dos pasos, espera hasta agotar el plazo con
+    /// el navegador ya en su destino. La aserción vuelve a mirar la URL, así que no depende de ver pasar el evento.
+    /// </summary>
+    public static async Task EsperarUrlAsync(IPage page, Regex url)
+    {
+        await Assertions.Expect(page).ToHaveURLAsync(url, new PageAssertionsToHaveURLOptions { Timeout = 30_000 });
+        await EsperarCargaAsync(page, LoadState.Load);
+    }
+
+    /// <summary>
     /// Abre el menú de usuario de la cabecera (avatar) si está cerrado: «Cerrar sesión» y el idioma
     /// viven en su panel, que cerrado es <c>visibility: hidden</c> y no admite clics. Lo abre
     /// <c>wwwroot/js/cabecera.js</c>, un script al final del <c>&lt;body&gt;</c>: se espera a

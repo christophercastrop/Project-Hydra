@@ -78,6 +78,39 @@ public class ConversorArchivosPdfTests
         System.Text.Encoding.ASCII.GetString(pdf, 0, 5).Should().Be("%PDF-");
     }
 
+    private static Task<PdfCombinado> UnificarAsync(params byte[][] pdfs) => ConversorArchivosPdf.UnificarAsync(
+        [.. pdfs.Select((pdf, i) => (pdf, $"archivo-{i}.PDF"))], new ConversorWordFalso(), CombinadorPdfDePrueba.Real());
+
+    /// <summary>Con el proceso aparte real. Qué firma se puede conservar se prueba en <c>ConservacionPdfFirmadoTests</c>.</summary>
+    [Fact]
+    public async Task Solo_un_unico_PDF_con_una_firma_comprobada_se_devuelve_con_sus_mismos_bytes()
+    {
+        var firmado = HerramientasPdf.PdfFirmadoDePrueba.Crear();
+        var conservado = await UnificarAsync(firmado);
+        conservado.Contenido.Should().Equal(firmado);
+        conservado.Firmas.Should().Equal(FirmaEnArchivoSubido.ConFirmaQueSeConserva);
+
+        foreach (var (pdf, firma) in new[]
+        {
+            (CrearPdfConPaginas(1), FirmaEnArchivoSubido.SinFirma),
+            (HerramientasPdf.UnionSobrePdfRealTests.ConCampoDeFirma(CrearPdfConPaginas(1)), FirmaEnArchivoSubido.ConFirma),
+            (HerramientasPdf.PdfFirmadoDePrueba.Crear("/OpenAction << /S /JavaScript /JS (x) >>"), FirmaEnArchivoSubido.ConFirma),
+            (HerramientasPdf.UnionSobrePdfRealTests.PdfConFirmaIndeterminada(), FirmaEnArchivoSubido.NoSeSabe),
+        })
+        {
+            var reescrito = await UnificarAsync(pdf);
+            reescrito.Firmas.Should().Equal(firma);
+            reescrito.Contenido.Should().NotEqual(pdf);
+            System.Text.Encoding.Latin1.GetString(reescrito.Contenido).Should().NotContain("/ByteRange").And.NotContain("/JavaScript");
+        }
+
+        var unido = await UnificarAsync(firmado, CrearPdfConPaginas(1));
+        unido.Firmas.Should().Equal(FirmaEnArchivoSubido.ConFirma, FirmaEnArchivoSubido.SinFirma);
+        using var flujo = new MemoryStream(unido.Contenido);
+        using var documento = PdfReader.Open(flujo, PdfDocumentOpenMode.Import);
+        documento.PageCount.Should().Be(2);
+    }
+
     // La lectura de /Count y su plazo se prueban en LectorRecuentoPaginasPdfSinAbrirTests.
     [Fact]
     public async Task La_subida_admite_dos_mil_paginas_aunque_Unir_tenga_otro_tope()

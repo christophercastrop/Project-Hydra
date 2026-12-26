@@ -56,18 +56,25 @@ public interface IAutoridadAsignacionesService
         IReadOnlyList<Guid> centroIds, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// True si el actor puede dar de alta o baja asignaciones de
-    /// <paramref name="trabajadorId"/> — auditoría Módulo 5, hallazgo crítico
-    /// 6/9. Antes solo se comprobaba que el trabajador existiera en el
-    /// tenant: un trabajador fuera de la cartera del actor, pero visible por
-    /// GUID, quedaba "secuestrado" hacia esa cartera en cuanto se le asignaba,
-    /// exponiendo DNI, contacto y documentación médica. Mismo criterio de "no
-    /// existe" vs. "no es tuyo" que <see cref="PuedeModificarAsignacionesDelCentroAsync"/>.
+    /// El subconjunto de <paramref name="trabajadorIds"/> sobre cuyas Asignaciones el actor tiene autoridad: los
+    /// Trabajadores de su cartera — auditoría Módulo 5, hallazgo crítico 6/9. Que existan en el Tenant no basta: asignarlos
+    /// los traería a la cartera del actor, con su DNI, su contacto y su documentación médica. El alta nueva se rige por
+    /// <see cref="FiltrarTrabajadoresParaAltaAsync"/>, y deshacer una baja, por la autoridad sobre el Centro y su plazo.
+    /// Mismo criterio de "no existe" vs. "no es tuyo" que <see cref="PuedeModificarAsignacionesDelCentroAsync"/>.
     /// </summary>
-    Task<bool> PuedeModificarAsignacionesDelTrabajadorAsync(
-        Guid trabajadorId, CancellationToken cancellationToken = default);
-
-    /// <summary>El subconjunto de <paramref name="trabajadorIds"/> sobre el que el actor tiene autoridad — para los lotes.</summary>
     Task<IReadOnlyList<Guid>> FiltrarTrabajadoresConAutoridadAsync(
         IReadOnlyList<Guid> trabajadorIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// El subconjunto de <paramref name="trabajadorIds"/> al que el actor puede dar de alta en un
+    /// Centro: los de <see cref="FiltrarTrabajadoresConAutoridadAsync"/> y, solo para el Gestor CAE,
+    /// los de una Subcontrata que gestiona sin ninguna Asignación activa en todo el Tenant
+    /// propietario (decisión de Chris, 2026-12-25); una baja con fecha futura cuenta como activa hasta ese día. Quien ya trabaja en un Centro de otra cartera
+    /// no entra. No autoriza el Centro de destino, que se comprueba aparte, ni cambia qué
+    /// Trabajadores ve el actor hasta que el alta se guarda. Se decide otra vez dentro del candado
+    /// de altas: entre medias otra persona pudo asignarlo.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> FiltrarTrabajadoresParaAltaAsync(
+        IReadOnlyList<Guid> trabajadorIds, CancellationToken cancellationToken = default) =>
+        FiltrarTrabajadoresConAutoridadAsync(trabajadorIds, cancellationToken);
 }

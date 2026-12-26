@@ -140,6 +140,12 @@ public class ApplicationUser : IdentityUser<Guid>, IAccionAuditoriaPropia
         finDeBloqueo is { } fin && fin > ahora.Add(UmbralDeCuentaDesactivada);
 
     /// <summary>
+    /// Bloqueada unos minutos por intentos fallidos (contraseña o código de verificación) (<c>IdentityOptions.Lockout</c>): hay un bloqueo vigente
+    /// y no es una desactivación. Excluye <see cref="EstaDesactivada"/>.
+    /// </summary>
+    public bool EstaBloqueadaTemporalmente(DateTimeOffset ahora) => LockoutEnd > ahora && !EstaDesactivada(ahora);
+
+    /// <summary>
     /// Instante de la última reactivación: una clave de API de esta cuenta solo vale si se
     /// emitió después. Lo que el stamp nuevo hace con las cookies, también con la clave que
     /// se emitiera mientras la cuenta estaba desactivada (ver <see cref="AdmiteClaveEmitidaEn"/>).
@@ -194,20 +200,39 @@ public class ApplicationUser : IdentityUser<Guid>, IAccionAuditoriaPropia
     public void RotarSelloDeSeguridad() => SecurityStamp = Guid.NewGuid().ToString();
 
     /// <summary>
-    /// Quita el bloqueo. No toca el security stamp: el que rotó en
+    /// Deshace <see cref="Desactivar"/>; sobre una cuenta que no está desactivada no hace nada, tampoco levantar un
+    /// bloqueo temporal: eso es <see cref="LevantarBloqueoTemporal"/>, con su autorización y su fila de auditoría.
+    /// No toca el security stamp: el que rotó en
     /// <see cref="Desactivar"/> sigue manteniendo muertas las sesiones anteriores.
-    /// Si la cuenta estaba desactivada, fecha <see cref="ClavesApiValidasDesdeUtc"/>, que
+    /// Fecha <see cref="ClavesApiValidasDesdeUtc"/>, que
     /// mantiene muertas las claves de API emitidas antes de este momento, incluida la que
     /// una sesión aún abierta emitiera con la cuenta ya desactivada.
     /// </summary>
     public void Reactivar()
     {
-        if (EstaDesactivada(DateTimeOffset.UtcNow))
-            ClavesApiValidasDesdeUtc = DateTime.UtcNow;
+        if (!EstaDesactivada(DateTimeOffset.UtcNow))
+            return;
 
+        ClavesApiValidasDesdeUtc = DateTime.UtcNow;
         LockoutEnabled = true;
         LockoutEnd = null;
         FechaBajaUtc = null;
+    }
+
+    /// <summary>
+    /// Levanta el bloqueo temporal por intentos fallidos y deja fila de auditoría con acción propia. Devuelve
+    /// <c>false</c> sin tocar nada si no hay ninguno vigente o si la cuenta está desactivada: esta vía nunca
+    /// reactiva. No rota el sello ni toca <see cref="FechaBajaUtc"/> o <see cref="ClavesApiValidasDesdeUtc"/>:
+    /// el bloqueo temporal no cortó sesiones ni claves. El contador de fallos ya lo puso a cero Identity al bloquear.
+    /// </summary>
+    public bool LevantarBloqueoTemporal(DateTimeOffset ahora)
+    {
+        if (!EstaBloqueadaTemporalmente(ahora))
+            return false;
+
+        LockoutEnd = null;
+        _accionAuditoria = RegistroAuditoria.AccionCuentaDesbloqueada;
+        return true;
     }
 
     /// <summary>

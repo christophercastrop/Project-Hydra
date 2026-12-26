@@ -101,7 +101,6 @@ public static class CatalogoKpis
     public const string ConfianzaMediaIa = "ia.confianza-media";
     public const string CosteMesActualIa = "ia.coste-mes-actual";
     public const string TiempoMedioProcesamientoIa = "ia.tiempo-medio-procesamiento-ms";
-    public const string FacturacionEstimadaMesActual = "fact.estimado-mes-actual";
     public const string PalancaIa = "ope.palanca-ia";
     public const string HorasPorCliente = "ope.horas-por-cliente";
     public const string DistribucionAntelacion = "fric.distribucion-antelacion";
@@ -126,7 +125,6 @@ public static class CatalogoKpis
         new(ConfianzaMediaIa, "Confianza media de extracción IA", "Confianza media de las extracciones IA del mes actual.", CategoriaKpi.Ia, TipoRenderKpi.TilePorcentajeConTono, AlcanceTemporalKpi.Periodo),
         new(CosteMesActualIa, "Coste IA del mes", "Coste estimado (OCR + extracción) de la IA documental este mes.", CategoriaKpi.Ia, TipoRenderKpi.TileNumerico, AlcanceTemporalKpi.Periodo),
         new(TiempoMedioProcesamientoIa, "Tiempo medio de procesamiento IA", "Milisegundos de media por documento procesado este mes.", CategoriaKpi.Ia, TipoRenderKpi.TileNumerico, AlcanceTemporalKpi.Periodo),
-        new(FacturacionEstimadaMesActual, "Facturación estimada del mes", "Suma de los resúmenes de facturación estimada de los Clientes con tarifas configuradas. Los eventos no se facturan: no suman.", CategoriaKpi.Facturacion, TipoRenderKpi.TileNumerico, AlcanceTemporalKpi.Periodo),
         new(PalancaIa, "Índice de palanca IA", "Sugerencias de la IA confirmadas sin tocar ningún campo, sobre todas las resueltas este mes.", CategoriaKpi.Operativa, TipoRenderKpi.TilePorcentajeConTono, AlcanceTemporalKpi.Periodo),
         new(HorasPorCliente, "Horas de gestión por Cliente", "Dónde se va el tiempo del equipo: horas medidas este mes por Cliente (top 5).", CategoriaKpi.Operativa, TipoRenderKpi.TablaRiesgo, AlcanceTemporalKpi.Periodo),
         new(DistribucionAntelacion, "Distribución por tramo de antelación", "Reparto de las visitas del mes entre Estándar, Urgente y Exprés según el margen real del Gestor CAE.", CategoriaKpi.Friccion, TipoRenderKpi.GraficoDonut, AlcanceTemporalKpi.Periodo),
@@ -149,16 +147,16 @@ public static class CatalogoKpis
     ];
 
     /// <summary>
-    /// Qué ve cada perfil antes de personalizar nada. No es autorización — el catálogo
-    /// completo sigue disponible en "Personalizar" para quien llega a esta pantalla —,
-    /// solo un punto de partida sensato: Dirección mira dinero y fricción, Coordinación
-    /// mira a qué Clientes se va el tiempo y las urgencias, y el Gestor mira la palanca IA.
+    /// La selección inicial de cada perfil se puede cambiar en «Personalizar».
+    /// Dirección CAE ve la antelación y los falsos avisos. Coordinación CAE ve la
+    /// antelación, las horas por Cliente empresarial y la palanca de IA. La selección
+    /// inicial no determina la autorización.
     /// </summary>
     public static IReadOnlyList<string> KpisPorDefectoPorRol(string? rol) => rol switch
     {
         "DireccionCae" =>
         [
-            .. KpisPorDefecto, FacturacionEstimadaMesActual, DistribucionAntelacion, FalsosAvisos
+            .. KpisPorDefecto, DistribucionAntelacion, FalsosAvisos
         ],
         "CoordinadorCae" =>
         [

@@ -193,7 +193,7 @@ public class BloqueoSuscripcionStripeTests : IAsyncLifetime
         var stripe = new StripeQueReporta(EstadoSuscripcionProveedor.Activa);
         var alta = new RegistrarSuscripcionTenantCommandHandler(circuito, stripe, new AutorizacionClavesApiDePrueba(_tenant.Id), new ActorFijo(),
                 circuito, new TransaccionDeComando(circuito), new BloqueoSuscripcionStripe(circuito), circuito)
-            .Handle(new RegistrarSuscripcionTenantCommand(_tenant.Id, "sub_n"), CancellationToken.None);
+            .Handle(new RegistrarSuscripcionTenantCommand(_tenant.Id, "sub_n", "sub_a"), CancellationToken.None);
         (await EsperaElCandadoAsync(EspacioSuscripcion + "sub_a", alta)).Should().BeTrue("el alta bloquea también la sustituida");
 
         (await webhook.Tenants.SingleAsync(t => t.Id == _tenant.Id)).ActualizarEstadoComercial(EstadoComercialTenant.AvisoImpago);
@@ -232,7 +232,7 @@ public class BloqueoSuscripcionStripeTests : IAsyncLifetime
         var stripe = new StripeQueReporta(EstadoSuscripcionProveedor.Activa);
         var segundaAlta = new RegistrarSuscripcionTenantCommandHandler(segunda, stripe, new AutorizacionClavesApiDePrueba(otroTenant.Id), new ActorFijo(),
                 segunda, new TransaccionDeComando(segunda), new BloqueoSuscripcionStripe(segunda), segunda)
-            .Handle(new RegistrarSuscripcionTenantCommand(otroTenant.Id, "sub_x"), CancellationToken.None);
+            .Handle(new RegistrarSuscripcionTenantCommand(otroTenant.Id, "sub_x", null), CancellationToken.None);
 
         (await EsperaElCandadoAsync(EspacioSuscripcion + "sub_x", segundaAlta)).Should().BeTrue();
         await transaccionPrimera.CommitAsync();

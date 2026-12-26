@@ -186,12 +186,13 @@ public partial class FichaCentroInbound : IDisposable
                     : Array.Empty<OpcionFranjaEstado>(),
                 new OpcionFranjaEstado(Textos["NoAptos"].Value, TonoBadge.Peligro, nameof(EstadoAptitudHoy.NoApto)),
             ];
-            var noAptos = _aptos?.Count(a => a.Estado == EstadoAptitudHoy.NoApto);
+            // El contador dice lo mismo que la tarjeta «Aptos hoy»; los No aptos ya están en ella y en el filtro.
+            var aptosHoy = _aptos is null ? (int?)null : ContarAptosHoy(_aptos);
             _pestanas =
             [
                 new PestanaDefinicion(PestanaAptos, Textos["AptosHoy"].Value)
                 {
-                    Contador = noAptos is int cantidad ? new ContadorPestana(cantidad, GlosaNoAptos(cantidad), EnAlerta: cantidad > 0) : null,
+                    Contador = aptosHoy is int cantidad ? new ContadorPestana(cantidad, GlosaAptos(cantidad)) : null,
                 },
                 new PestanaDefinicion(PestanaRequisitos, Textos["RequisitosCentro"].Value),
                 new PestanaDefinicion(PestanaEmpresas, Textos["EmpresasContratistas"].Value)
@@ -279,6 +280,12 @@ public partial class FichaCentroInbound : IDisposable
 
     private static int ContarPorEstado(IReadOnlyList<TrabajadorAptoHoy> aptos, EstadoAptitudHoy estado) =>
         aptos.Count(a => a.Estado == estado);
+
+    // Aptos hoy son todos menos los No aptos: en la proyección completa incluye a quien está en tolerancia.
+    private static int ContarAptosHoy(IReadOnlyList<TrabajadorAptoHoy> aptos) =>
+        aptos.Count - ContarPorEstado(aptos, EstadoAptitudHoy.NoApto);
+
+    private string GlosaAptos(int cantidad) => Textos[cantidad == 1 ? "ContadorApto" : "ContadorAptos"].Value;
 
     private string GlosaNoAptos(int cantidad) => Textos[cantidad == 1 ? "ContadorNoApto" : "ContadorNoAptos"].Value;
 

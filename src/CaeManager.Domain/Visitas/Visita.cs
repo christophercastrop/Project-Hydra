@@ -134,13 +134,18 @@ public class Visita : EntidadBase
     public bool EstaActiva(DateOnly hoy) => !EstaCancelada && FechaFin >= hoy;
 
     /// <summary>
-    /// Momento de entrada normalizado a <see cref="DateTime"/> para poder restarlo de los
-    /// instantes de solicitud y de expediente completo. Cae en la hora de apertura de la
-    /// jornada cuando el cliente no indicó hora: si alguien tiene visita "el jueves" sin
-    /// más, tanto la planta como el portal asumen disponibilidad desde que abre el centro.
+    /// Instante UTC de la entrada prevista en hora peninsular. Cuando la Visita
+    /// no indica hora, se toma la apertura configurada de la jornada. Una hora que no
+    /// existe el día en que el reloj se adelanta (02:30) es la que el reloj marca una
+    /// hora después (03:30); la que se repite al atrasarse se toma en horario de invierno.
     /// </summary>
     public DateTime ObtenerFechaHoraEntrada(TimeOnly horaInicioJornadaDefault)
-        => FechaInicio.ToDateTime(HoraEstimadaAcceso ?? horaInicioJornadaDefault, DateTimeKind.Utc);
+    {
+        var hora = HoraEstimadaAcceso ?? horaInicioJornadaDefault;
+        return DiaDeNegocio.Zona.IsInvalidTime(FechaInicio.ToDateTime(hora, DateTimeKind.Unspecified))
+            ? DiaDeNegocio.EnUtc(FechaInicio, hora.AddHours(1))
+            : DiaDeNegocio.EnUtc(FechaInicio, hora);
+    }
 
     private Visita()
     {

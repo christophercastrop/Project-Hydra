@@ -566,6 +566,38 @@ public class InformacionCentroHandlersTests : IDisposable
     }
 
     [Fact]
+    public async Task El_listado_muestra_el_acuse_del_ultimo_dia_y_abre_un_plazo_propio_para_la_version_siguiente()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var escenario = EscenarioListadoTce(DiaDeNegocio.InicioEnUtc(hoy.AddDays(-8)));
+        var empresa = new Empresa("Montajes de prueba");
+        var tec = ContratoConTenantTec(escenario, _centro.ClienteId, empresa);
+        var sustitucion = DiaDeNegocio.InicioEnUtc(hoy);
+        var acusadoEn = sustitucion.AddSeconds(-1);
+        escenario.Informacion.Acuses.Add(Acuse(escenario.VersionId, tec, acusadoEn));
+        var cartera = new AlcanceDatosServiceFalso();
+
+        var antes = (await ListarTceAsync(escenario, cartera, PapelActivo.Inbound)).Single();
+        antes.Vigente.PlazoAcuseHasta.Should().Be(hoy.AddDays(-1));
+        antes.Empresas.Should().ContainSingle().Which.AcusadoEnUtc.Should().Be(acusadoEn);
+
+        var documento = escenario.Informacion.Documentos.Single();
+        var nueva = documento.PublicarVersion(
+            new VersionInformacionCentro.ArchivoPublicado($"{_tce:N}/v2.pdf", "v2.pdf", new string('b', 64)),
+            "Nuevo punto de reunión", _usuario, sustitucion, hoy);
+        escenario.Informacion.Versiones.Add(nueva);
+
+        var despues = (await ListarTceAsync(escenario, cartera, PapelActivo.Inbound)).Single();
+        despues.Vigente.Id.Should().Be(nueva.Id);
+        despues.Vigente.PlazoAcuseHasta.Should().Be(hoy.AddDays(7));
+        var anterior = despues.Versiones.Single(v => v.Id == escenario.VersionId);
+        anterior.PlazoAcuseHasta.Should().Be(antes.Vigente.PlazoAcuseHasta);
+        anterior.SustituidaEnUtc.Should().Be(sustitucion);
+        despues.Empresas.Should().ContainSingle().Which.Should().Be(
+            new AcuseEmpresaContratistaDto(tec, empresa.RazonSocial, true, null, null, null, false));
+    }
+
+    [Fact]
     public async Task El_listado_del_Tenant_TCE_sin_capacidad_o_fuera_de_la_cartera_esta_vacio()
     {
         var documento = DocumentoInformacionCentro.Publicar(_centro.Id, "Normas", TipoInformacionCentro.InformacionRiesgos,
@@ -756,11 +788,11 @@ public class InformacionCentroHandlersTests : IDisposable
         InformacionCentroQueryContextFalso Informacion, ContratosAccesoQueryContextFalso Contratos, EmpresasQueryContextFalso Empresas,
         Guid VersionId);
 
-    private EscenarioListado EscenarioListadoTce()
+    private EscenarioListado EscenarioListadoTce(DateTime? publicadaEnUtc = null)
     {
         var documento = TenantDeEntidad.Fijar(DocumentoInformacionCentro.Publicar(_centro.Id, "Normas", TipoInformacionCentro.InformacionRiesgos,
             ModalidadAcuseInformacion.Firmado, new VersionInformacionCentro.ArchivoPublicado($"{_tce:N}/v1.pdf", "v1.pdf", new string('a', 64)),
-            _usuario, DateTime.UtcNow, DiaDeNegocio.Hoy()), _tce);
+            _usuario, publicadaEnUtc ?? DateTime.UtcNow, DiaDeNegocio.Hoy()), _tce);
         var informacion = new InformacionCentroQueryContextFalso();
         informacion.Documentos.Add(documento);
         informacion.Versiones.AddRange(documento.Versiones);

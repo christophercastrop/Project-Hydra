@@ -418,6 +418,9 @@
   <data name="ReanudarMensajeVencido" xml:space="preserve"><value>El contrato de {0} terminó el {1}. Aunque lo reanudes, no dará acceso al Centro hasta que lo renueves.</value></data>
   <data name="ReanudarMensajeVencidoSinVincular" xml:space="preserve"><value>El contrato de {0} terminó el {1}. Aunque lo reanudes, no dará acceso al Centro hasta que lo renueves y esté vinculado.</value></data>
   <data name="ReanudarMensajeSinParticipacion" xml:space="preserve"><value>El contrato de {0} volverá a estar activo, pero no dará acceso al Centro mientras esa Empresa contratista no participe en él.</value></data>
+  <data name="ReanudarMensajeSinParticipacionSinVincular" xml:space="preserve"><value>El contrato de {0} volverá a estar activo, pero no dará acceso al Centro hasta que esté vinculado y la Empresa contratista participe en él.</value></data>
+  <data name="ReanudarMensajeVencidoSinParticipacion" xml:space="preserve"><value>El contrato de {0} terminó el {1}. Volverá a estar activo, pero no dará acceso al Centro hasta que lo renueves y la Empresa contratista participe en él.</value></data>
+  <data name="ReanudarMensajeVencidoSinParticipacionSinVincular" xml:space="preserve"><value>El contrato de {0} terminó el {1}. Volverá a estar activo, pero no dará acceso al Centro hasta que lo renueves, esté vinculado y la Empresa contratista participe en él.</value></data>
   <data name="ReanudarMensajeSinVincular" xml:space="preserve"><value>El contrato de {0} volverá a estar activo, pero no dará acceso al Centro hasta que esté vinculado.</value></data>
   <data name="ReanudarMensajeSinEmpezar" xml:space="preserve"><value>El contrato de {0} dará acceso al Centro desde el {1} a los Trabajadores que cumplan los requisitos.</value></data>
   <data name="ReanudarDelGeneral" xml:space="preserve"><value>Es el contrato general del Centro: solo se reanuda para {0}; las demás Empresas contratistas asignadas siguen como están.</value></data>
@@ -533,7 +536,7 @@
     <value>Correo del contacto</value>
   </data>
   <data name="AltaContactoAyuda" xml:space="preserve">
-    <value>Aquí llega la invitación para subir los documentos.</value>
+    <value>Es el correo para invitar a subir los documentos. El alta del contrato no envía ninguna invitación.</value>
   </data>
   <data name="AptosSiguienteVencimiento" xml:space="preserve">
     <value>Siguiente vencimiento: {0}</value>
