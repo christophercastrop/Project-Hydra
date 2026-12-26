@@ -138,7 +138,10 @@ public class ProcesadorWebhookSuscripcion(
             return new(ResultadoWebhookSuscripcion.SinCambios);
 
         tenant.ActualizarEstadoComercial(nuevoEstado.Value);
-        await unitOfWork.SaveChangesAsync(ct);
+        // La petición llega sin sesión: la fila de auditoría del cambio pertenece al Tenant
+        // beneficiario, resuelto en la base por su Subscription y nunca por lo que traiga el evento.
+        using (AmbitoTenantExplicito.Establecer(tenant.Id))
+            await unitOfWork.SaveChangesAsync(ct);
 
         return new(ResultadoWebhookSuscripcion.Aplicado);
     }
