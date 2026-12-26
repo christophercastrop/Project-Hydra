@@ -698,7 +698,7 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Fact]
-    public void Si_falla_la_relectura_tras_validar_el_unico_documento_se_descuenta_el_resuelto_y_se_termina_la_cola()
+    public void Si_falla_la_relectura_tras_validar_el_unico_documento_no_se_da_la_cola_por_terminada_hasta_reintentar()
     {
         var id = PrepararEmpate(1).Single();
         var cut = Abrir(id);
@@ -708,7 +708,18 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         _mediador.Comandos.Should().ContainSingle();
         _mediador.Consultas.Should().Be(2);
-        cut.Markup.Should().Contain("No te queda nada por validar").And.NotContain("Has terminado este recorrido.");
+        cut.Markup.Should().Contain("No se pudieron cargar los documentos pendientes.")
+            .And.NotContain("No te queda nada por validar").And.NotContain("Has terminado este recorrido.");
+
+        // Mientras tanto ha entrado otro documento: el reintento lo cuenta.
+        _mediador.Espera = null;
+        _mediador.Cola.Clear();
+        _mediador.Cola.Add(Pendiente(DocB, "Luis Gil"));
+        Pulsar(cut, "Reintentar");
+
+        _mediador.Comandos.Should().ContainSingle("reintentar solo relee la cola");
+        cut.Markup.Should().Contain("Has terminado este recorrido.").And.Contain("Queda 1 documento por validar en la cola.")
+            .And.NotContain("No se pudieron cargar");
     }
 
     [Theory]

@@ -1724,6 +1724,44 @@ public partial class EvidenciasInboundTests
         _lector.ContratosLeidos.Should().BeEquivalentTo([_contrato.Id, ajeno.Id]);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Si_el_contrato_cambia_durante_la_lectura_la_cola_se_relee_y_nunca_se_entrega_como_vacia(int cambios)
+    {
+        var pendientes = cambios;
+        _lector.AlListar = () =>
+        {
+            if (pendientes-- > 0)
+                typeof(EntidadBase).GetProperty(nameof(EntidadBase.Version))!.SetValue(_contrato, Guid.NewGuid());
+        };
+
+        var lectura = () => Cola().Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+
+        if (cambios == 1)
+            (await lectura()).Should().Contain(d => d.ContratoAccesoId == _contrato.Id && d.DocumentoOrigenId == _documento);
+        else
+            await lectura.Should().ThrowAsync<ColaValidacionCambianteException>();
+        _lector.Llamadas.Should().Equal("ListadoAgrupado", "ListadoAgrupado");
+    }
+
+    [Fact]
+    public async Task Si_el_contrato_sale_de_la_cartera_durante_la_lectura_la_cola_se_entrega_sin_el()
+    {
+        var otro = ContratoDeOtroClienteEmpresarial();
+        var retirado = false;
+        _lector.AlListar = () =>
+        {
+            if (!retirado) _contratos.ListaContratos.Remove(otro);
+            retirado = true;
+        };
+
+        var cola = await ColaCon(new AlcanceDatosServiceFalso(tieneAccesoTotal: true))
+            .Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+
+        cola.Should().NotBeEmpty().And.OnlyContain(d => d.ContratoAccesoId == _contrato.Id);
+    }
+
     [Fact]
     public async Task La_cola_con_la_cartera_vacia_esta_vacia_y_no_toca_el_lector()
     {
@@ -1864,6 +1902,8 @@ public partial class EvidenciasInboundTests
         public List<string> Llamadas { get; } = [];
         public List<Guid> ContratosLeidos { get; } = [];
         public List<DocumentoInboundDto> Documentos { get; } = [];
+        /// <summary>Lo que otra transacción confirma mientras se listan los originales.</summary>
+        public Action? AlListar { get; set; }
         public string? Referencia { get; set; }
         public Guid TenantPropietario { get; set; }
         public bool? SoloConclusionEnLaApertura { get; set; }
@@ -1898,6 +1938,7 @@ public partial class EvidenciasInboundTests
             IReadOnlyCollection<Guid> contratoAccesoIds, CancellationToken cancellationToken = default)
         {
             Apuntar("ListadoAgrupado");
+            AlListar?.Invoke();
             ContratosLeidos.AddRange(contratoAccesoIds);
             return Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<DocumentoInboundDto>>>(contratoAccesoIds
                 .Where(id => Autorizacion is { VigenteHoy: true } && !ContratosSinAutorizacion.Contains(id) && Documentos.Count > 0)
