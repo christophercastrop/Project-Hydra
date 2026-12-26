@@ -4,6 +4,8 @@ using CaeManager.Application.Plataforma.Commands.CerrarSesionPrivilegiada;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Services;
 using MediatR;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Identity;
 
 namespace CaeManager.Web.Components.Account;
 
@@ -57,6 +59,27 @@ public static class CierreSesionEnServidor
             logger.LogError("No se pudo revocar en el servidor la sesión que se cierra ({TipoError}); la cookie se borra igual.",
                 ex.GetType().Name);
         }
+    }
+
+    /// <summary>
+    /// Entrar con una cuenta mientras el navegador tiene viva la sesión de otra que trabaja en un Tenant distinto:
+    /// la identificación empieza siempre sin sesión, en el Tenant de la cuenta que entra. Cierra la anterior, como
+    /// «Cerrar sesión» pero sin tocar el paso de verificación ni la identidad externa pendientes, y devuelve
+    /// <see langword="true"/>: quien llama vuelve a cargar su propia ruta, ya sin sesión. Con el mismo Tenant, o sin
+    /// sesión, no hace nada.
+    /// </summary>
+    public static async Task<bool> CerrarSesionDeOtroTenantAsync(HttpContext httpContext, Guid? tenantDeLaCuenta, ILogger logger)
+    {
+        if (httpContext.User.Identity?.IsAuthenticated != true
+            || (tenantDeLaCuenta is not null
+                && httpContext.RequestServices.GetService<ITenantActual>()?.TenantId == tenantDeLaCuenta))
+            return false;
+
+        await CerrarEstaSesionAsync(httpContext, logger);
+        await httpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
+        CookieDeContextoTenant.RetirarSeleccion(httpContext);
+        CulturaUsuarioCookie.Eliminar(httpContext);
+        return true;
     }
 
     public static async Task CerrarTodasLasSesionesAsync(HttpContext httpContext, ILogger logger)

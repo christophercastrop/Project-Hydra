@@ -1143,6 +1143,30 @@ public class SesionRevocableEnServidorTests
         return (gestor, autenticacion, sesiones, cuenta);
     }
 
+    /// <summary>
+    /// El segundo paso se pide según la cuenta, también sin ningún proveedor disponible.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_segundo_paso_depende_solo_de_que_la_cuenta_lo_tenga_activado(bool activado)
+    {
+        var (gestor, _, _, cuenta) = Montar();
+        gestor.UserManager = new UsuariosSinProveedorDeSegundoFactor(cuenta);
+        cuenta.TwoFactorEnabled = activado;
+
+        (await gestor.IsTwoFactorEnabledAsync(cuenta)).Should().Be(activado);
+    }
+
+    private sealed class UsuariosSinProveedorDeSegundoFactor(ApplicationUser cuenta) : UserManager<ApplicationUser>(
+        new AlmacenDeUnaCuenta(cuenta, new SellosFalsos()), Opciones.Create(new IdentityOptions()), new PasswordHasher<ApplicationUser>(), [], [],
+        new UpperInvariantLookupNormalizer(), new IdentityErrorDescriber(), null!, NullLogger<UserManager<ApplicationUser>>.Instance)
+    {
+        public override bool SupportsUserTwoFactor => true;
+        public override Task<bool> GetTwoFactorEnabledAsync(ApplicationUser user) => Task.FromResult(user.TwoFactorEnabled);
+        public override Task<IList<string>> GetValidTwoFactorProvidersAsync(ApplicationUser user) => Task.FromResult<IList<string>>([]);
+    }
+
     /// <summary>La base y el rastro de la petición; las rotaciones del almacén falso los mantienen al día.</summary>
     private sealed class SellosFalsos : ISelloSeguridadCuenta
     {

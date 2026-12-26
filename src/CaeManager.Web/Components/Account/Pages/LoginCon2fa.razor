@@ -126,6 +126,21 @@
         // ejemplo, alguien navega aquí directamente sin haber pasado por
         // Login.razor), no hay nada que verificar — de vuelta al login.
         _usuarioPendiente = await SignInManager.GetTwoFactorAuthenticationUserAsync();
+
+        // Otra pestaña abrió sesión en otro Tenant mientras este paso esperaba: se cierra y se vuelve a
+        // cargar la página, para leer la cuenta y su clave en su propio Tenant. Solo con el paso pendiente:
+        // abrir esta dirección sin él no cierra la sesión de nadie.
+        if (HttpContext is { } contexto
+            && contexto.User.Identity?.IsAuthenticated == true
+            && (await contexto.AuthenticateAsync(IdentityConstants.TwoFactorUserIdScheme)).Succeeded
+            && await CierreSesionEnServidor.CerrarSesionDeOtroTenantAsync(
+                contexto, _usuarioPendiente?.TenantId, LoggerFactory.CreateLogger(AuditoriaAutenticacion.CategoriaLog)))
+        {
+            _usuarioPendiente = null;
+            Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
+            return;
+        }
+
         if (_usuarioPendiente is null)
         {
             Navigation.NavigateTo("/cuenta/iniciar-sesion", forceLoad: true);
