@@ -50,7 +50,7 @@
     <value>Entradas y salidas registradas en portería al leer el QR del Trabajador</value>
   </data>
   <data name="Resumen" xml:space="preserve">
-    <value>Registros: {0} · Entradas sin salida: {1}</value>
+    <value>Del {2} al {3} · Registros: {0} · Entradas sin salida: {1}</value>
   </data>
   <data name="BuscadorPlaceholder" xml:space="preserve">
     <value>Filtrar por Trabajador</value>
@@ -92,13 +92,16 @@
     <value>Sin resultados</value>
   </data>
   <data name="VacioDescripcion" xml:space="preserve">
-    <value>Ningún registro coincide con los filtros.</value>
+    <value>Ningún registro de estas fechas coincide con los filtros. Cambia Desde y Hasta para ver otros días.</value>
   </data>
   <data name="VacioSinRegistrosTitulo" xml:space="preserve">
-    <value>Todavía no hay registros</value>
+    <value>Sin registros en estas fechas</value>
   </data>
   <data name="VacioSinRegistrosDescripcion" xml:space="preserve">
-    <value>Los ingresos aparecerán aquí cuando la portería registre una entrada.</value>
+    <value>Cambia Desde y Hasta para ver otros días.</value>
+  </data>
+  <data name="ErrorRangoAmplio" xml:space="preserve">
+    <value>El rango no puede abarcar más de {0} días. Acerca Desde y Hasta.</value>
   </data>
   <data name="ErrorCargaTitulo" xml:space="preserve">
     <value>La bitácora no está disponible</value>
@@ -137,7 +140,7 @@
     <value>Todas</value>
   </data>
   <data name="ErrorFechaIncompleta" xml:space="preserve">
-    <value>Escribe la fecha completa (día, mes y año) o vacía el campo.</value>
+    <value>Escribe la fecha completa (día, mes y año).</value>
   </data>
   <data name="VistaRegistros" xml:space="preserve">
     <value>Registros</value>
@@ -188,7 +191,7 @@
     <value>Elige el rango de fechas</value>
   </data>
   <data name="ResPedirRangoDescripcion" xml:space="preserve">
-    <value>El resumen necesita las fechas Desde y Hasta.</value>
+    <value>La bitácora se consulta entre dos fechas: indica Desde y Hasta.</value>
   </data>
   <data name="ExportarResumenPdf" xml:space="preserve">
     <value>Descargar resumen en PDF</value>

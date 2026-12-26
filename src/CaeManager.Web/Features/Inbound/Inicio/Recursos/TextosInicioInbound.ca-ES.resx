@@ -36,6 +36,12 @@
   <data name="Paso2Varios" xml:space="preserve">
     <value>{0} documents per validar.</value>
   </data>
+  <data name="Paso2Contando" xml:space="preserve">
+    <value>Comptant els documents per validar…</value>
+  </data>
+  <data name="Paso2SinContar" xml:space="preserve">
+    <value>No s’han pogut comptar els documents per validar.</value>
+  </data>
   <data name="Paso2Accion" xml:space="preserve">
     <value>Obrir la cua de validació</value>
   </data>

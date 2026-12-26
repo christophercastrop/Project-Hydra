@@ -1810,8 +1810,13 @@ public partial class InicioGen2Tests : BunitContext
 
         public InicioInboundDto? InicioInbound { get; set; }
         public Exception? FalloInicioInbound { get; set; }
-        public int ConsultasInicioInbound { get; private set; }
+        public Exception? FalloRecuentoInbound { get; set; }
+        public List<ParteInicioInbound> PartesInicioInbound { get; } = [];
+        public int ConsultasInicioInbound => PartesInicioInbound.Count;
         public Task<InicioInboundDto?>? InicioInboundPendiente { get; set; }
+        public Task<InicioInboundDto?>? RecuentoInboundPendiente { get; set; }
+        public Task? KpisPendientes { get; set; }
+        public Exception? FalloKpis { get; set; }
         public CancellationToken TokenInicioInbound { get; private set; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
@@ -1820,12 +1825,13 @@ public partial class InicioGen2Tests : BunitContext
 
             switch (request)
             {
-                case ObtenerInicioInboundQuery:
-                    ConsultasInicioInbound++;
+                case ObtenerInicioInboundQuery inicio:
+                    PartesInicioInbound.Add(inicio.Parte);
                     TokenInicioInbound = cancellationToken;
-                    if (InicioInboundPendiente is { } pendiente)
+                    var esRecuento = inicio.Parte == ParteInicioInbound.DocumentosPorValidar;
+                    if ((esRecuento ? RecuentoInboundPendiente : InicioInboundPendiente) is { } pendiente)
                         return (Task<TResponse>)(object)pendiente;
-                    return FalloInicioInbound is { } fallo
+                    return (esRecuento ? FalloRecuentoInbound : FalloInicioInbound) is { } fallo
                         ? Task.FromException<TResponse>(fallo)
                         : Task.FromResult((TResponse)(object)InicioInbound!);
                 case ObtenerNombreCuentaQuery consulta:
@@ -1836,8 +1842,12 @@ public partial class InicioGen2Tests : BunitContext
                     return Task.FromResult((TResponse)(object?)NombreCuenta!);
                 case ObtenerPerfilVocabularioActualQuery:
                     return Task.FromResult((TResponse)(object)Perfil);
+                case ObtenerKpisDashboardQuery when FalloKpis is { } falloKpis:
+                    return Task.FromException<TResponse>(falloKpis);
                 case ObtenerKpisDashboardQuery:
-                    return Task.FromResult((TResponse)(object)Kpis);
+                    return KpisPendientes is { } panel
+                        ? panel.ContinueWith(_ => (TResponse)(object)Kpis, TaskScheduler.Default)
+                        : Task.FromResult((TResponse)(object)Kpis);
                 case ObtenerVisitasQuery:
                     return Task.FromResult((TResponse)(object)new ResultadoPaginado<VisitaListaDto>(
                         Visitas, Visitas.Count, 1, 3));

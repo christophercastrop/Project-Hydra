@@ -134,8 +134,8 @@ internal static class ValoracionCumplimientoInbound
     }
 
     internal sealed record DatosCentro(
-        Guid CentroId, IReadOnlyList<ContratoAcceso> Contratos, ILookup<Guid, EvidenciaInbound> Evidencias,
-        ILookup<Guid, EvidenciaInbound> NoAptosDelCentro, ExigenciasDelCentro Exigencias,
+        Guid CentroId, IReadOnlyList<ContratoAcceso> Contratos, ILookup<Guid, IEvidenciaValorable> Evidencias,
+        ILookup<Guid, IEvidenciaValorable> NoAptosDelCentro, ExigenciasDelCentro Exigencias,
         ILookup<(Guid TenantTec, Guid Contrato), Guid>? AsignadosDelInforme = null);
 
     public static async Task<List<DatosCentro>> CargarCentrosAsync(
@@ -171,6 +171,7 @@ internal static class ValoracionCumplimientoInbound
         var delLote = await evidenciasContext.EvidenciasInbound.AsNoTracking()
             .Where(e => contratoIds.Contains(e.ContratoAccesoId))
             .Where(e => soloTrabajadores == null || e.TrabajadorOrigenId == null || soloTrabajadores.Contains(e.TrabajadorOrigenId.Value))
+            .Select(EvidenciaValorable.DeEvidencia)
             .ToListAsync(cancellationToken);
         if (registroVinculos is not null)
         {
@@ -193,7 +194,7 @@ internal static class ValoracionCumplimientoInbound
             evidenciasContext, otros.Keys.ToList(), delLote, null, cancellationToken))
             .ToLookup(e => centroPorContrato.TryGetValue(e.ContratoAccesoId, out var centro) ? centro : otros[e.ContratoAccesoId]);
 
-        IReadOnlyList<EvidenciaInbound> evidencias;
+        IReadOnlyList<IEvidenciaValorable> evidencias;
         ILookup<(Guid TenantTec, Guid Contrato), Guid>? asignados = null;
         if (incluirAsignadosSinEvidencia)
         {
@@ -254,7 +255,7 @@ internal static class ValoracionCumplimientoInbound
     }
 
     private static List<RequisitoDeSujetoInbound> ValorarSujetos(
-        DatosCentro datos, ContratoAcceso contrato, IEnumerable<EvidenciaInbound> evidencias, DateOnly hoy,
+        DatosCentro datos, ContratoAcceso contrato, IEnumerable<IEvidenciaValorable> evidencias, DateOnly hoy,
         ParticipacionContratoAcceso? participacion, bool paraPago = false)
     {
         var requisitos = Valorar(
@@ -289,7 +290,7 @@ internal static class ValoracionCumplimientoInbound
     /// tantos como exigidos, se falla en vez de emparejar mal o perder requisitos en silencio.
     /// </summary>
     private static List<RequisitoDeSujetoInbound> Valorar(
-        IReadOnlyList<RequisitoExigido> exigidos, IReadOnlyList<EvidenciaInbound> delSujeto, DateOnly hoy,
+        IReadOnlyList<RequisitoExigido> exigidos, IReadOnlyList<IEvidenciaValorable> delSujeto, DateOnly hoy,
         SujetoDelRequisitoInbound sujeto, Guid? trabajadorId, string? trabajadorNombre,
         ContratoAcceso contrato, ParticipacionContratoAcceso? participacion, IReadOnlySet<Guid>? ajenas = null)
     {

@@ -84,11 +84,11 @@ public class ObtenerEvidenciaInboundPorIdQueryHandler(
 internal static class EvidenciasInboundProyeccion
 {
     /// <summary>¿La evidencia está Aceptada?</summary>
-    public static bool EstaAceptada(EvidenciaInbound evidencia) =>
+    public static bool EstaAceptada(IEvidenciaValorable evidencia) =>
         evidencia.Estado == EstadoEvidenciaInbound.Aceptada;
 
     /// <summary>¿La evidencia está Rechazada? (la comprobación de credencial, AF-05b, distingue «rechazado» de «sin documento»).</summary>
-    public static bool EstaRechazada(EvidenciaInbound evidencia) =>
+    public static bool EstaRechazada(IEvidenciaValorable evidencia) =>
         evidencia.Estado == EstadoEvidenciaInbound.Rechazada;
 
     /// <summary>La misma pregunta que <see cref="EstaAceptada"/>, como expresión traducible a SQL para filtrar en consulta.</summary>

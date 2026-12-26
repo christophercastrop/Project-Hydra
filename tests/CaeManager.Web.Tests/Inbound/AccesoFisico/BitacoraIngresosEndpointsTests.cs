@@ -101,7 +101,7 @@ public class BitacoraIngresosEndpointsTests
         ]);
 
         var resultado = await BitacoraIngresosEndpoints.ExportarCsvAsync(
-            mediador, new RegistroCapturador(), new TextosQueDevuelvenLaClave(), Reloj, CancellationToken.None);
+            mediador, new RegistroCapturador(), new TextosQueDevuelvenLaClave(), Reloj, CancellationToken.None, desde: "2026-11-01", hasta: "2026-11-30");
 
         var lineas = Encoding.UTF8.GetString(((FileContentHttpResult)resultado).FileContents.ToArray()).TrimStart('﻿')
             .Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
@@ -148,7 +148,7 @@ public class BitacoraIngresosEndpointsTests
         var registro = new RegistroCapturador();
 
         var resultado = await BitacoraIngresosEndpoints.ExportarExcelAsync(
-            new MediadorFalso(1), registro, new TextosQueDevuelvenLaClave(), Reloj, CancellationToken.None, trabajador: "Marta López");
+            new MediadorFalso(1), registro, new TextosQueDevuelvenLaClave(), Reloj, CancellationToken.None, trabajador: "Marta López", desde: "2026-11-01", hasta: "2026-11-30");
         await ((FileStreamHttpResult)resultado).FileStream.DisposeAsync();
 
         registro.Criterios!["trabajador"].Should().Be("true");
@@ -161,9 +161,30 @@ public class BitacoraIngresosEndpointsTests
         var registro = new RegistroCapturador();
 
         await BitacoraIngresosEndpoints.ExportarCsvAsync(
-            new MediadorFalso(1), registro, new TextosQueDevuelvenLaClave(), Reloj, CancellationToken.None, trabajador: "   ");
+            new MediadorFalso(1), registro, new TextosQueDevuelvenLaClave(), Reloj, CancellationToken.None, trabajador: "   ", desde: "2026-11-01", hasta: "2026-11-30");
 
         registro.Criterios!.Should().NotContainKey("trabajador");
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("2026-11-01", null)]
+    [InlineData(null, "2026-11-30")]
+    [InlineData("2026-11-01", "30/11")]
+    [InlineData("0001-01-01", "9999-12-31")]
+    [InlineData("2025-11-29", "2026-11-30")]
+    public async Task Sin_un_rango_admitido_ni_el_CSV_ni_el_Excel_leen_la_bitacora(string? desde, string? hasta)
+    {
+        var mediador = new MediadorFalso(1);
+        var registro = new RegistroCapturador();
+
+        (await BitacoraIngresosEndpoints.ExportarCsvAsync(mediador, registro, new TextosQueDevuelvenLaClave(), Reloj,
+            CancellationToken.None, desde: desde, hasta: hasta)).Should().BeOfType<BadRequest>();
+        (await BitacoraIngresosEndpoints.ExportarExcelAsync(mediador, registro, new TextosQueDevuelvenLaClave(), Reloj,
+            CancellationToken.None, desde: desde, hasta: hasta)).Should().BeOfType<BadRequest>();
+
+        mediador.Consultas.Should().BeEmpty();
+        registro.Criterios.Should().BeNull("no hay descarga que anotar");
     }
 
     [Fact]
@@ -173,7 +194,7 @@ public class BitacoraIngresosEndpointsTests
         var registro = new RegistroCapturador();
 
         var resultado = await BitacoraIngresosEndpoints.ExportarExcelAsync(
-            mediador, registro, new TextosQueDevuelvenLaClave(), Reloj, CancellationToken.None, empresa: "no-es-un-guid");
+            mediador, registro, new TextosQueDevuelvenLaClave(), Reloj, CancellationToken.None, empresa: "no-es-un-guid", desde: "2026-11-01", hasta: "2026-11-30");
 
         var fichero = resultado.Should().BeOfType<FileStreamHttpResult>().Subject;
         using var libro = new XLWorkbook(fichero.FileStream);

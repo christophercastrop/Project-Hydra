@@ -200,7 +200,7 @@ public sealed class BuscarTrabajadoresConAccesoQueryHandler(
         return candidatos.Where(c => confirmadas.Contains((c.TenantTecId, c.TrabajadorId, c.ContratoId, c.CentroId))).ToHashSet();
     }
 
-    private sealed record Evaluado(Guid CentroId, ContratoAcceso Contrato, EvidenciaInbound Identidad, EstadoAptitudInbound Estado);
+    private sealed record Evaluado(Guid CentroId, ContratoAcceso Contrato, IEvidenciaValorable Identidad, EstadoAptitudInbound Estado);
 
     private async Task<IReadOnlyList<Evaluado>> EvaluarAsync(
         IReadOnlyList<(Guid TrabajadorId, Guid CentroId)> parejas, bool puedeValidar, DateOnly dia, CancellationToken cancellationToken)
@@ -233,7 +233,7 @@ public sealed class BuscarTrabajadoresConAccesoQueryHandler(
             evaluacion.Identidades[(fila.TrabajadorId, fila.ContratoAccesoId)], fila.Estado);
     }
 
-    private static bool Coincide(EvidenciaInbound identidad, string termino, string? documento) => documento is null
+    private static bool Coincide(IEvidenciaValorable identidad, string termino, string? documento) => documento is null
         ? identidad.SujetoNombre.ToUpperInvariant().Contains(termino.ToUpperInvariant(), StringComparison.Ordinal)
         : ValidadorIdentificacion.Normalizar(identidad.SujetoDocumentoIdentidad) == documento;
 

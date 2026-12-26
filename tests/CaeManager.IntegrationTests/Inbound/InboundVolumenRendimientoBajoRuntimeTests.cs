@@ -372,11 +372,14 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         var mediador = new Mediator(servicios);
         var handler = new ObtenerInicioInboundQueryHandler(puerta, cartera, contexto, mediador, tenant, usuario,
             new InvalidadorAlcanceInerte(), new DisponibilidadColaInicioInbound(() => "true"));
-        var resumen = await handler.Handle(new(), default);
+        var recuento = await handler.Handle(new(ParteInicioInbound.DocumentosPorValidar), default);
 
-        resumen!.DocumentosPorValidar.Should().Be(PerfilVolumenInbound.PendientesEnLaCola);
+        recuento!.DocumentosPorValidar.Should().Be(PerfilVolumenInbound.PendientesEnLaCola);
+        var cola = await mediador.Send(new ObtenerColaValidacionInboundQuery());
+        recuento.DocumentosPorValidar.Should().Be(cola.Count, "el Inicio cuenta lo mismo que enseña «Documentos por validar»");
+        var resumen = await handler.Handle(new(ParteInicioInbound.Reclamaciones), default);
         var listado = await mediador.Send(new ObtenerReclamacionRequisitosInboundQuery(Modo: ModoAvisosVencimientoInbound.Proximos30Dias));
-        resumen.Reclamaciones!.EmpresasDistintas.Should().Be(listado!.EmpresasContratistas.Count);
+        resumen!.Reclamaciones!.EmpresasDistintas.Should().Be(listado!.EmpresasContratistas.Count);
         var autorizaciones = 0;
         consultas.Clear();
         var autorizadosEnLote = await mediador.Send(new ContarAutorizacionesHoyQuery());
@@ -665,6 +668,7 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
                 consultas.Count(sql => sql.Contains("app_inbound_tce_asignaciones_confirmadas")).Should().Be(PerfilVolumenInbound.TenantsTec);
                 Publicar($"H-5 {nombre} con {centroIds?.Count ?? PerfilVolumenInbound.Centros} Centros y " +
                     $"{PerfilVolumenInbound.TenantsTec} Tenants TEC, {consultas.Count} consultas EF.");
+                LeenLasEvidenciasSoloConLoQueValoran(consultas);
                 return consultas.Count;
             }
 
@@ -703,6 +707,32 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         })
             .Where(e => e.Pendientes.Count + e.Avisos.Count > 0)
             .Should().BeEquivalentTo(uno.Reclamacion.EmpresasContratistas, opciones => opciones.WithStrictOrdering());
+
+        // El informe solo lee los «No apto» de otros contratos si alguno no cuenta, y eso depende de la siembra: se pide aquí.
+        var deOtros = new List<string>();
+        await using (var db = ContextoTce(deOtros))
+        {
+            var contrato = await db.ContratosAcceso.Where(c => c.CentroId == mayor).Select(c => c.Id).FirstAsync();
+            deOtros.Clear();
+            await ValoradorRequisitoInbound.NoAptosAceptadosAsync(db, [contrato], [], null, CancellationToken.None);
+        }
+
+        LeenLasEvidenciasSoloConLoQueValoran(deOtros);
+    }
+
+    /// <summary>
+    /// Las lecturas de evidencias por lotes no traen las columnas del archivo ni el motivo del rechazo. Mira la lista de columnas
+    /// de las sentencias que parten de esa tabla; otra que la cruce para filtrar puede nombrarlas en su condición.
+    /// </summary>
+    private static void LeenLasEvidenciasSoloConLoQueValoran(IEnumerable<string> consultas)
+    {
+        var columnas = consultas.Select(sql => (Sql: sql, Desde: sql.IndexOf("FROM \"", StringComparison.Ordinal)))
+            .Where(c => c.Desde > 0 && c.Sql[c.Desde..].StartsWith("FROM \"EvidenciasInbound\"", StringComparison.Ordinal))
+            .Select(c => c.Sql[..c.Desde]).ToList();
+
+        columnas.Should().Contain(c => c.Contains("\"SujetoNombre\""), "sin ninguna lectura de evidencias la prueba no observaría nada");
+        foreach (var lista in columnas)
+            lista.Should().NotContainAny("\"ArchivoUrl\"", "\"HuellaSha256\"", "\"MotivoRechazo\"");
     }
 
     [Theory]
