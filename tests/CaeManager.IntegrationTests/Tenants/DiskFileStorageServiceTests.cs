@@ -306,6 +306,36 @@ public class DiskFileStorageServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Solo_el_Tenant_propietario_elimina_su_fichero_y_el_otro_conserva_su_contenido()
+    {
+        var a = CrearServicio(_tenantA);
+        var b = CrearServicio(_tenantB);
+        using var contenidoA = new MemoryStream("documento A"u8.ToArray());
+        using var contenidoB = new MemoryStream("documento B"u8.ToArray());
+        var idA = await a.GuardarAsync(contenidoA, "documento.pdf");
+        var idB = await b.GuardarAsync(contenidoB, "documento.pdf");
+        File.Exists(RutaDe(_tenantA, idA)).Should().BeTrue();
+
+        await b.EliminarAsync(idA);
+        await ComprobarContenidoAsync(a, idA, "documento A");
+        await CrearServicio(null).EliminarAsync(idA);
+        await ComprobarContenidoAsync(a, idA, "documento A");
+        await ComprobarContenidoAsync(b, idB, "documento B");
+
+        await a.EliminarAsync(idA);
+        File.Exists(RutaDe(_tenantA, idA)).Should().BeFalse();
+        await FluentActions.Awaiting(() => a.AbrirAsync(idA)).Should().ThrowAsync<FileNotFoundException>();
+        await ComprobarContenidoAsync(b, idB, "documento B");
+
+        static async Task ComprobarContenidoAsync(DiskFileStorageService servicio, string id, string esperado)
+        {
+            await using var fichero = await servicio.AbrirAsync(id);
+            using var lector = new StreamReader(fichero);
+            (await lector.ReadToEndAsync()).Should().Be(esperado);
+        }
+    }
+
+    [Fact]
     public async Task Otro_tenant_no_puede_abrir_el_archivo_aunque_conozca_el_identificador_exacto()
     {
         var servicioA = CrearServicio(_tenantA);
