@@ -27,6 +27,7 @@ public readonly record struct ResultadoAntelacion(
 /// Efectiva           = T_visita - T_expedienteCompleto (lo que el gestor tuvo)
 /// BloqueadoPorCliente = T_expedienteCompleto - T_solicitud
 /// </code>
+/// Los tres instantes son UTC; la franja de jornada se compara en hora peninsular.
 /// </summary>
 public static class CalculadoraAntelacionVisita
 {
