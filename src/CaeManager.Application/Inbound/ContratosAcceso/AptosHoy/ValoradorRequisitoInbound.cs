@@ -512,7 +512,7 @@ internal static class ValoradorRequisitoInbound
     /// estado del contrato no se miran aquí: los decide quien elige los contratos (<see cref="ContratosQueCuentanAsync"/> en la
     /// aptitud). Con un contrato ya empezado es la regla de la lectura del Tenant TEC (<c>app_inbound_tec_requerimientos</c>), que
     /// solo lee contratos vigentes hoy; el test de paridad de integración la usa para cargar las capas del Tenant TCE.
-    /// Con <paramref name="ignorarInicioDelContrato"/> (solo el simulador «qué se le pedirá», IN-08) no se exige que el contrato haya
+    /// Con <paramref name="ignorarInicioDelContrato"/> (el simulador «qué se le pedirá», IN-08, y la lectura de requisitos de un contrato) no se exige que el contrato haya
     /// empezado: las Actividades de un contrato que aún no ha empezado se valoran en su <see cref="ContratoAcceso.FechaInicio"/>
     /// (el más tardío entre <paramref name="fecha"/> y el inicio del contrato: lo que se le pedirá cuando empiece), así que una sin
     /// primer día propio y una con primer día propio igual al inicio cuentan las dos. Con un contrato ya empezado, los dos modos dan
