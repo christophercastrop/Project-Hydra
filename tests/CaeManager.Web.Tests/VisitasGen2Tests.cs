@@ -19,6 +19,7 @@ using CaeManager.Application.Visitas.Queries.ObtenerDetalleVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerDocumentacionVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerPaqueteDocumentalVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerSolicitudAccesoCorreo;
+using CaeManager.Application.Visitas.PaqueteDocumental;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitaPorId;
 using CaeManager.Application.Visitas.Commands.EditarVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitas;
@@ -648,11 +649,13 @@ public partial class VisitasGen2Tests : BunitContext
     }
 
 
-    private async Task<(IRenderedComponent<Visitas> Cut, MediatorVisitas Mediator)> AbrirCajonPorCorreoAsync(Result<PaqueteDocumentalDescargaDto>? paquete = null)
+    private async Task<(IRenderedComponent<Visitas> Cut, MediatorVisitas Mediator)> AbrirCajonPorCorreoAsync(
+        Result<PaqueteDocumentalDescargaDto>? paquete = null, IReadOnlyList<VencidoFueraDelPaquete>? vencidos = null)
     {
         var norte = Visita("Centro Norte");
         var mediator = new MediatorVisitas();
         if (paquete is not null) mediator.Paquete = paquete;
+        mediator.Solicitud = mediator.Solicitud with { VencidosFueraDelPaquete = vencidos };
         mediator.Visitas.Add(norte);
         mediator.VisitasPorCorreo.Add(norte.Id);
         var cut = Renderizar(mediator);
@@ -660,6 +663,27 @@ public partial class VisitasGen2Tests : BunitContext
         await IrAPestanaAsync(cut, "Documentación");
         cut.WaitForAssertion(() => cut.Find(".visitas-aviso-destinatarios").TextContent.Should().Contain("acceso@centronorte.es"));
         return (cut, mediator);
+    }
+
+    /// <summary>Lo que el ZIP no lleva por estar vencido se dice junto a los botones, antes de descargar o enviar.</summary>
+    [Fact]
+    public async Task Sin_vencidos_el_cajon_no_avisa_de_nada_fuera_del_paquete()
+    {
+        var (cut, _) = await AbrirCajonPorCorreoAsync();
+
+        cut.FindAll("[data-pieza=vencidos-fuera]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_cajon_senala_lo_que_el_paquete_deja_fuera_por_vencido()
+    {
+        var (cut, _) = await AbrirCajonPorCorreoAsync(vencidos: [new("Seguro RC", "Montajes Demo SL"), new("Entrega de EPI", "Ana Garcia")]);
+
+        cut.Find("[data-pieza=vencidos-fuera]").TextContent.Should()
+            .Be("No van en el paquete por estar vencidos: Seguro RC - Montajes Demo SL; Entrega de EPI - Ana Garcia.");
+
+        await BotonEnviarPorCorreo(cut).ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=nota-adjunto]").TextContent.Should().Contain("Seguro RC - Montajes Demo SL"));
     }
 
     private static IElement BotonEnviarPorCorreo(IRenderedComponent<Visitas> cut) =>
@@ -766,6 +790,20 @@ public partial class VisitasGen2Tests : BunitContext
         cut.FindComponent<AvisoSinBuzonCorreo>().FindComponent<BotonCopiar>().Instance.Valor.Should().StartWith(mediator.Solicitud.Asunto + "\n\n");
         cut.Find("a.aviso-sin-buzon-descargar").GetAttribute("href").Should().EndWith("/paquete-documental.zip");
         mediator.Comandos.OfType<EnviarPaqueteAcreditacionVisitaCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Sin_buzon_conectado_el_compositor_tambien_dice_lo_que_el_paquete_deja_fuera()
+    {
+        var (cut, mediator) = await AbrirCajonPorCorreoAsync();
+        mediator.SinBuzon = true;
+        mediator.Solicitud = mediator.Solicitud with { VencidosFueraDelPaquete = [new("Seguro RC", "Montajes Demo SL")] };
+
+        await BotonEnviarPorCorreo(cut).ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.Find(".drawer-panel .aviso-sin-buzon"));
+        cut.Find(".drawer-panel [data-pieza=nota-adjunto]").TextContent.Should().Contain("Seguro RC - Montajes Demo SL");
+        cut.FindComponent<AvisoSinBuzonCorreo>().FindComponent<BotonCopiar>().Instance.Valor.Should().NotContain("Seguro RC", "el aviso es para quien envía");
     }
 
     [Fact]

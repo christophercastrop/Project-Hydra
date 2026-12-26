@@ -651,6 +651,15 @@
   <data name="Visita360FilaVencio" xml:space="preserve">
     <value>Venció el {0:dd/MM/yyyy}</value>
   </data>
+  <data name="PaquetePersonasFuera" xml:space="preserve">
+    <value>No figuran en la solicitud ni en el paquete porque no son de la empresa del centro ni de una subcontrata suya con relación vigente: {0}.</value>
+  </data>
+  <data name="RevisarPaqueteDocumental" xml:space="preserve">
+    <value>Revisar el paquete</value>
+  </data>
+  <data name="PaqueteVencidosFuera" xml:space="preserve">
+    <value>No van en el paquete por estar vencidos: {0}.</value>
+  </data>
   <data name="DocumentoNoLlegaAlFinal" xml:space="preserve">
     <value>Plazo de este centro: {0:dd/MM/yyyy}, antes de que acabe la visita</value>
   </data>

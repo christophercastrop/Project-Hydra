@@ -5,6 +5,7 @@ using CaeManager.Application.Empresas;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Application.Visitas.GestionPorCorreo;
+using CaeManager.Application.Visitas.PaqueteDocumental;
 using CaeManager.Application.Visitas.Queries.ObtenerAvisoVisita;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
@@ -37,7 +38,17 @@ namespace CaeManager.Application.Visitas.Queries.ObtenerSolicitudAccesoCorreo;
 [AreaDelEncargo("Visitas")]
 public record ObtenerSolicitudAccesoCorreoQuery(Guid VisitaId) : IRequest<Result<SolicitudAccesoCorreoDto>>;
 
-public record SolicitudAccesoCorreoDto(string Destinatarios, string Asunto, string Cuerpo);
+/// <param name="Destinatarios">El contacto del Centro.</param>
+/// <param name="Asunto">El asunto propuesto.</param>
+/// <param name="Cuerpo">El texto propuesto.</param>
+/// <param name="VencidosFueraDelPaquete">Lo que el zip no lleva por estar vencido. Para la pantalla: no va en el texto del correo.</param>
+/// <param name="PersonasFueraDelPaquete">
+/// Vinculados a la Visita que el correo no nombra y el zip no lleva, porque no son de la Empresa del Centro ni de una
+/// Subcontrata suya con Relación Empresarial vigente. También para la pantalla.
+/// </param>
+public record SolicitudAccesoCorreoDto(
+    string Destinatarios, string Asunto, string Cuerpo, IReadOnlyList<VencidoFueraDelPaquete>? VencidosFueraDelPaquete = null,
+    IReadOnlyList<string>? PersonasFueraDelPaquete = null);
 
 public record DatosSolicitudAccesoCorreo(
     string CentroNombre,
@@ -53,7 +64,8 @@ public class ObtenerSolicitudAccesoCorreoQueryHandler(
     ICentrosQueryContext centrosContext,
     IEmpresasQueryContext empresasContext,
     ITrabajadoresQueryContext trabajadoresContext,
-    IAlcanceDatosService alcanceDatos)
+    IAlcanceDatosService alcanceDatos,
+    IPaqueteDocumentalVisitaService paqueteDocumental)
     : IRequestHandler<ObtenerSolicitudAccesoCorreoQuery, Result<SolicitudAccesoCorreoDto>>
 {
     public static readonly Error NoEncontrada = ObtenerAvisoVisitaQueryHandler.NoEncontrada;
@@ -82,6 +94,7 @@ public class ObtenerSolicitudAccesoCorreoQueryHandler(
             {
                 CentroId = centro.Id,
                 CentroNombre = centro.Nombre,
+                centro.EmpresaId,
                 centro.GestionCae,
                 EmpresaRazonSocial = empresa.RazonSocial,
                 v.FechaInicio,
@@ -104,14 +117,24 @@ public class ObtenerSolicitudAccesoCorreoQueryHandler(
         if (canal is null)
             return Result.Fallo<SolicitudAccesoCorreoDto>(CentroNoGestionadoPorCorreo);
 
-        var trabajadores = await ObtenerAvisoVisitaQueryHandler.ObtenerTrabajadoresAsync(
-            visitasContext, trabajadoresContext, empresasContext, request.VisitaId, cancellationToken);
+        // El correo promete la documentación de quien nombra: nombra a los mismos que admite el paquete.
+        var vinculados = ObtenerAvisoVisitaQueryHandler.DeLaVisita(visitasContext, trabajadoresContext, request.VisitaId);
+        var admitidos = vinculados.DeLaEmpresa(visita.EmpresaId, empresasContext);
+        var trabajadores = await ObtenerAvisoVisitaQueryHandler.Nombrar(admitidos, empresasContext, cancellationToken);
+        var personasFuera = await vinculados
+            .Where(t => !admitidos.Any(a => a.Id == t.Id))
+            .OrderBy(t => t.Apellidos).ThenBy(t => t.Nombre)
+            .Select(t => t.Nombre + " " + t.Apellidos)
+            .ToListAsync(cancellationToken);
 
         var (asunto, cuerpo) = Componer(new DatosSolicitudAccesoCorreo(
             visita.CentroNombre, canal.NombreContacto, visita.FechaInicio, visita.FechaFin,
             visita.HoraEstimadaAcceso, trabajadores, visita.EmpresaRazonSocial));
 
-        return Result.Exito(new SolicitudAccesoCorreoDto(canal.EmailsDestinatarios, asunto, cuerpo));
+        return Result.Exito(new SolicitudAccesoCorreoDto(
+            canal.EmailsDestinatarios, asunto, cuerpo,
+            await paqueteDocumental.VencidosQueNoViajanAsync(request.VisitaId, cancellationToken),
+            personasFuera));
     }
 
     /// <summary>
@@ -149,7 +172,9 @@ public class ObtenerSolicitudAccesoCorreoQueryHandler(
         }
 
         cuerpo.Add(string.Empty);
-        cuerpo.Add("Adjuntamos en un archivo ZIP la documentación vigente de la empresa y de las personas que acuden.");
+        cuerpo.Add(datos.Trabajadores.Any(t => t.EmpresaRazonSocial != datos.EmpresaRazonSocial)
+            ? "Adjuntamos en un archivo ZIP la documentación vigente de la empresa, de las subcontratas que asisten y de las personas que acuden."
+            : "Adjuntamos en un archivo ZIP la documentación vigente de la empresa y de las personas que acuden.");
         cuerpo.Add(string.Empty);
         cuerpo.Add("Quedamos a la espera de vuestra confirmación.");
         cuerpo.Add(string.Empty);
