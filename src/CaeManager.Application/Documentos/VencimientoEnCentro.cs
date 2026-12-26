@@ -1,6 +1,4 @@
-using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Documentos;
-using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Documentos;
 
@@ -16,18 +14,6 @@ namespace CaeManager.Application.Documentos;
 /// </summary>
 public static class VencimientoEnCentro
 {
-    /// <summary>Los plazos propios de esos Centros, por Tipo de Documento y Centro.</summary>
-    public static async Task<IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), int>> CargarPlazosAsync(
-        ITiposDocumentoQueryContext tiposDocumentoContext, IReadOnlyCollection<Guid> centroIds, CancellationToken cancellationToken) =>
-        (await (
-            from fila in tiposDocumentoContext.TiposDocumentoCentros
-            where fila.Incluido && fila.PeriodicidadEspecialMeses != null && centroIds.Contains(fila.CentroId)
-            join tipo in tiposDocumentoContext.TiposDocumento on fila.TipoDocumentoId equals tipo.Id
-            where !tipo.Archivado
-            select new { fila.TipoDocumentoId, fila.CentroId, Meses = fila.PeriodicidadEspecialMeses!.Value })
-            .ToListAsync(cancellationToken))
-            .ToDictionary(f => (f.TipoDocumentoId, f.CentroId), f => f.Meses);
-
     /// <summary>
     /// Cuándo vence el Documento en un Centro; <c>null</c> si no vence o no se sabe. Sin plazo del Centro
     /// (<paramref name="plazoMeses"/> <c>null</c>) es la fecha del propio Documento.

@@ -129,6 +129,35 @@ public class EstadoDelCentroConSuPlazoTests
     }
 
     [Fact]
+    public async Task Una_renuncia_no_se_adelanta_en_ningun_Centro()
+    {
+        var tipo = Exigido(Titular.Trabajador);
+        tipo.EstablecerDatosAdicionales(DatosAdicionalesDocumento.Renuncia);
+        Documento(Titular.Trabajador, tipo, Hoy.AddMonths(-8), VigenciaDocumento.VenceEl(Hoy.AddMonths(4)))
+            .EstablecerDatosAdicionales(tipo, horas: null, nivel: null, esRenuncia: true);
+
+        var (norte, sur) = await CalcularAsync();
+
+        norte.Estado.Causas.Should().BeEmpty();
+        norte.Cumplimiento.Should().Be(new FraccionCumplimiento(0, 1)).And.Be(sur.Cumplimiento);
+    }
+
+    [Theory]
+    [InlineData(Titular.Trabajador)]
+    [InlineData(Titular.EmpresaDelCentro)]
+    public async Task El_plazo_de_un_Tipo_archivado_no_cuenta(Titular titular)
+    {
+        var tipo = Exigido(titular);
+        Documento(titular, tipo, Hoy.AddMonths(-8), VigenciaDocumento.VenceEl(Hoy.AddMonths(4)));
+        tipo.Archivar(sustituto: null);
+
+        var (norte, sur) = await CalcularAsync();
+
+        norte.Estado.Estado.Should().Be(EstadoCentro.Vigente);
+        norte.Cumplimiento.Should().Be(sur.Cumplimiento);
+    }
+
+    [Fact]
     public async Task Una_copia_antigua_no_pone_Vencido_un_Centro_en_el_que_vale_el_documento_mas_reciente()
     {
         var tipo = Exigido(Titular.Trabajador);

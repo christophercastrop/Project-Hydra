@@ -132,6 +132,26 @@ public class DocumentacionEmpresasCentroFase2Tests
         documento.Estado.Should().Be(EstadoDocumento.EnTolerancia);
         documento.EnToleranciaHasta.Should().Be(hoy.AddDays(9));
     }
+
+    [Theory]
+    [InlineData(6, false, true, EstadoDocumento.Vencido)]
+    [InlineData(9, false, true, EstadoDocumento.Proximo)]
+    [InlineData(6, true, false, EstadoDocumento.Vigente)]
+    [InlineData(null, false, false, EstadoDocumento.Vigente)]
+    public async Task La_vigencia_y_la_fecha_son_las_que_valen_en_el_Centro(int? plazo, bool archivado, bool seAdelanta, EstadoDocumento estado)
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        // Con el plazo de nueve meses vence allí en unos veinte días.
+        var emision = plazo == 9 ? hoy.AddDays(20).AddMonths(-9) : hoy.AddMonths(-8);
+        _mediador.Filas = _mediador.Filas.Select(r => r with { PeriodicidadEspecialMeses = plazo, Archivado = archivado }).ToList();
+        _documentos.ListaDocumentos.Add(Documento.DeEmpresa(_empresa.Id, _tipo, emision, VigenciaDocumento.VenceEl(hoy.AddMonths(4))));
+
+        var documento = (await Leer()).Should().ContainSingle().Which.Documentos.Should().ContainSingle().Subject;
+
+        documento.Estado.Should().Be(estado);
+        documento.FechaVencimiento.Should().Be(seAdelanta ? emision.AddMonths(plazo!.Value) : hoy.AddMonths(4));
+    }
+
     [Fact]
     public async Task La_relacion_de_subcontratacion_conserva_su_ruta_y_su_alcance()
     {

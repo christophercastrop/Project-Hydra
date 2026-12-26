@@ -83,13 +83,18 @@ public class ObtenerDocumentacionEmpresasDeCentroQueryHandler(
             foreach (var requisito in requisitos)
             {
                 efectivos.TryGetValue((empresa.Id, requisito.TipoDocumentoId), out var doc);
-                var vigencia = doc is null ? EstadoDocumento.Faltante : CalculadoraEstadoDocumento.Calcular(
-                    doc.EstadoVigencia, doc.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
+                // La vigencia y la fecha son las que valen en este Centro, como en su estado.
+                var plazo = requisito.Archivado ? null : requisito.PeriodicidadEspecialMeses;
+                var vigencia = doc is null ? EstadoDocumento.Faltante : VencimientoEnCentro.Estado(
+                    doc.EstadoVigencia, doc.FechaVencimiento, doc.FechaEmision, doc.EsRenuncia, plazo, hoy,
+                    parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
                 var contextual = doc is null ? (Estado: vigencia, EnToleranciaHasta: (DateOnly?)null) : VigenciaEnCentro.Aplicar(vigencia, doc.EstadoVigencia,
                     doc.FechaVencimiento, doc.FechaEmision, new CondicionesDeAccesoDelCentro(requisito.PeriodicidadEspecialMeses,
                         ReglaBloqueoDeAcceso.ResolverToleranciaDias(requisito.ToleranciaDias, requisito.ToleranciaHeredadaDias)), hoy);
                 filas.Add(new(requisito.TipoDocumentoId, requisito.Nombre, doc?.Id,
-                    contextual.Estado == EstadoDocumento.SinCaducidad ? EstadoDocumento.Vigente : contextual.Estado, doc?.FechaVencimiento, requisito.BloqueaAcceso, doc?.FechaEmision, contextual.EnToleranciaHasta,
+                    contextual.Estado == EstadoDocumento.SinCaducidad ? EstadoDocumento.Vigente : contextual.Estado,
+                    doc is null ? null : VencimientoEnCentro.Fecha(doc.EstadoVigencia, doc.FechaVencimiento, doc.FechaEmision, doc.EsRenuncia, plazo),
+                    requisito.BloqueaAcceso, doc?.FechaEmision, contextual.EnToleranciaHasta,
                     doc is null ? null : situacion.AcreditacionesEn(request.CentroId, doc.Id),
                     doc is null ? null : situacion.UltimaReclamacionDe(doc.Id)));
             }
