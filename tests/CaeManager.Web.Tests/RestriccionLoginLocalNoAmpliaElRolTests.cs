@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Plataforma;
+using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -48,6 +50,7 @@ public class RestriccionLoginLocalNoAmpliaElRolTests
         { Roles.GestorCae, Roles.Consulta, Roles.GestorCae },
         { Roles.Consulta, Roles.Consulta, Roles.Consulta },
         { Roles.Cliente, Roles.Cliente, Roles.Cliente },
+        { Roles.ControlAcceso, Roles.ControlAcceso, Roles.ControlAcceso },
         { SinRol, SinRol, SinRol },
     };
 
@@ -60,6 +63,25 @@ public class RestriccionLoginLocalNoAmpliaElRolTests
 
         (await servicio.ObtenerRolEfectivoAsync()).Should().Be(Nulo(rolEsperado));
         (await servicio.ObtenerPerfilQueDecideAlcanceAsync()).Should().Be(Nulo(perfilEsperado));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Sin_Tenant_declarado_el_inicio_con_contrasena_aplica_el_resultado_previsto_para_cada_rol(bool vacio)
+    {
+        var transformacion = Transformacion(entraConfigurado: true, vacio ? Guid.Empty : null);
+        var esperados = RestringidaPorLoginLocal.ToDictionary(
+            fila => (string)fila[0], fila => (string)fila[1], StringComparer.Ordinal);
+        esperados.Keys.Should().BeEquivalentTo(Roles.Todos.Append(SinRol));
+
+        foreach (var rolReal in Roles.Todos)
+        {
+            var resultado = await transformacion.TransformAsync(Principal(esSso: false, rolReal));
+
+            resultado.FindAll(ClaimTypes.Role).Select(c => c.Value)
+                .Should().Equal([esperados[rolReal]], $"rol real {rolReal}");
+        }
     }
 
     [Fact]
@@ -90,6 +112,45 @@ public class RestriccionLoginLocalNoAmpliaElRolTests
         var servicio = await ServicioTrasLaRestriccionAsync(entraConfigurado: true, esSso: false, rolReal);
 
         Roles.ConEscrituraCsv.Split(',').Should().NotContain(await servicio.ObtenerRolEfectivoAsync());
+    }
+
+    /// <summary>
+    /// Decisión de Chris (2026-12-25): Control de acceso puede usar contraseña en un Tenant con Microsoft. La sesión
+    /// registra entradas y salidas y sigue sin poder ejecutar ningún otro comando de negocio; los demás roles
+    /// limitados no ganan los de la portería. Decide el pipeline real, no el rol a secas.
+    /// </summary>
+    [Theory]
+    [InlineData(Roles.ControlAcceso, true)]
+    [InlineData(Roles.GestorCae, false)]
+    [InlineData(Roles.Consulta, false)]
+    [InlineData(Roles.Cliente, false)]
+    [InlineData(SinRol, false)]
+    public async Task Con_contrasena_solo_Control_de_acceso_registra_accesos_y_ningun_rol_limitado_escribe_lo_demas(
+        string rolReal, bool registraAccesos)
+    {
+        var servicio = await ServicioTrasLaRestriccionAsync(entraConfigurado: true, esSso: false, rolReal);
+
+        (await PasaElPipelineAsync(servicio, new RegistrarEntradaCommand("token", Guid.NewGuid(), Guid.NewGuid())))
+            .Should().Be(registraAccesos);
+        (await PasaElPipelineAsync(servicio, new RegistrarSalidaManualCommand(Guid.NewGuid(), Guid.NewGuid())))
+            .Should().Be(registraAccesos);
+        (await PasaElPipelineAsync(servicio, new ComandoDeNegocio())).Should().BeFalse();
+    }
+
+    private sealed record ComandoDeNegocio : ICommand<RegistroAccesoDto>;
+
+    private static async Task<bool> PasaElPipelineAsync<TComando>(CurrentUserService servicio, TComando comando)
+        where TComando : ICommand<RegistroAccesoDto>
+    {
+        var llega = false;
+        var behavior = new AutorizacionEscrituraBehavior<TComando, Result<RegistroAccesoDto>>(
+            servicio, new SesionPrivilegiadaAusente(), new TenantActualAmbiental { TenantId = TenantDeclarado });
+        await behavior.Handle(comando, _ =>
+        {
+            llega = true;
+            return Task.FromResult(Result.Fallo<RegistroAccesoDto>(Error.Crear("Prueba.Alcanzado", "Alcanzado.")));
+        }, CancellationToken.None);
+        return llega;
     }
 
     /// <summary>
@@ -271,6 +332,7 @@ public class RestriccionLoginLocalNoAmpliaElRolTests
     [InlineData(Roles.GestorCae, false)]
     [InlineData(Roles.CoordinadorCae, false)]
     [InlineData(Roles.Cliente, false)]
+    [InlineData(Roles.ControlAcceso, false)]
     [InlineData(SinRol, false)]
     public async Task En_el_Tenant_de_origen_el_acceso_total_de_la_sesion_limitada_es_el_del_rol_real(string rolReal, bool esperado)
     {
@@ -286,6 +348,7 @@ public class RestriccionLoginLocalNoAmpliaElRolTests
     [InlineData(Roles.GestorCae)]
     [InlineData(Roles.Consulta)]
     [InlineData(Roles.Cliente)]
+    [InlineData(Roles.ControlAcceso)]
     [InlineData(SinRol)]
     [InlineData("RolInexistente")]
     public async Task Es_idempotente_en_cada_rol(string rolReal)
@@ -308,6 +371,10 @@ public class RestriccionLoginLocalNoAmpliaElRolTests
     [InlineData(new[] { Roles.Cliente, "RolInexistente" }, new[] { Roles.Cliente }, Roles.Cliente)]
     [InlineData(new[] { Roles.Consulta, Roles.Cliente }, new[] { Roles.Cliente }, Roles.Cliente)]
     [InlineData(new[] { Roles.GestorCae, "RolInexistente" }, new[] { Roles.Consulta }, Roles.GestorCae)]
+    [InlineData(new[] { Roles.ControlAcceso, Roles.Cliente }, new[] { Roles.Cliente }, Roles.Cliente)]
+    [InlineData(new[] { Roles.ControlAcceso, Roles.GestorCae }, new[] { Roles.Consulta }, Roles.GestorCae)]
+    [InlineData(new[] { Roles.ControlAcceso, Roles.Consulta }, new[] { Roles.Consulta }, Roles.Consulta)]
+    [InlineData(new[] { Roles.ControlAcceso, "RolInexistente" }, new string[0], Roles.ControlAcceso)]
     [InlineData(new[] { Roles.Administrador, Roles.Cliente }, new[] { Roles.Administrador, Roles.Cliente }, null)]
     public async Task Con_varios_roles_la_restriccion_no_amplia(string[] rolesReales, string[] rolesEsperados, string? perfilEsperado)
     {

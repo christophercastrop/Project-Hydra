@@ -841,7 +841,7 @@
     <value>La fecha de emisión no puede ser futura.</value>
   </data>
   <data name="SbEmisionDaVencido" xml:space="preserve">
-    <value>Con esta fecha de emisión el documento ya estaría vencido: no puede sustituir al que hay.</value>
+    <value>Con esta fecha de emisión el documento ya estaría vencido. Sube uno que siga vigente.</value>
   </data>
   <data name="SbCheckEspera" xml:space="preserve">
     <value>Elige un archivo para comprobarlo.</value>
