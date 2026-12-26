@@ -1,5 +1,5 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
-using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
@@ -64,7 +64,7 @@ public partial class EvidenciasInboundTests
         var otroCentro = new Centro(otroCliente, otroCliente, nombre: "Otro Centro", codigoCentro: "OTR", direccion: "Calle de prueba, 1",
             contacto: null, contratoVigenteHasta: null);
         _centros.ListaCentros.Add(otroCentro);
-        var ajeno = ContratoAcceso.Crear(otroCliente, otroCentro.Id, _contrato.EmpresaId, new DateOnly(2026, 3, 1), null, null);
+        var ajeno = ContratoAcceso.Crear(otroCliente, otroCentro.Id, _empresas.ListaEmpresas[0].Id, new DateOnly(2026, 3, 1), null, null);
         _contratos.ListaContratos.Add(ajeno);
         for (var i = 0; i <= ObtenerVeredictosSinAplicarInboundQuery.Maximo; i++)
             VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera + TimeSpan.FromMinutes(i));

@@ -17,8 +17,6 @@ public partial class ValidacionInboundConBackendTests
         TipoVeredictoInbound decision = TipoVeredictoInbound.Validado) =>
         new(Guid.NewGuid(), "Planta Huesca", tipo, decision, quien, new DateTime(2026, 10, 20, 9, 0, 0, DateTimeKind.Utc));
 
-    private IReadOnlyList<string> Avisos => [.. Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje)];
-
     private static void Confirmar(IRenderedComponent<DocumentosPorValidar> cut, Guid decision)
     {
         cut.Find($"[data-decision='{decision}'] button").Click();

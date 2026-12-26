@@ -366,6 +366,9 @@ public class HandlersInboundDeniegaSinCapacidadTests
         // Los presentes ahora de un Centro: ninguno, con el total a cero y sin recuento por Empresa contratista.
         if (respuesta is CaeManager.Application.Inbound.AccesoFisico.Presentes.PresentesAhoraDto presentes)
             return presentes.Total == 0 && presentes.Presentes.Count == 0 && presentes.PorEmpresaContratista.Count == 0;
+        // Las decisiones sin aplicar: ninguna y con el total a cero.
+        if (respuesta is CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.VeredictosSinAplicarInboundDto sinAplicar)
+            return sinAplicar.Total == 0 && sinAplicar.Veredictos.Count == 0;
         // ResultadoPaginado<T>: sin elementos y con total cero.
         var elementos = tipoRespuesta.GetProperty("Elementos")?.GetValue(respuesta) as System.Collections.IEnumerable;
         var total = tipoRespuesta.GetProperty("TotalElementos")?.GetValue(respuesta) as int?;
