@@ -123,7 +123,7 @@ else
 {
     <div class="documentacion-paginacion">
         <span role="status">@Comunes["PaginadorMostrando", _documentos.Count, _total]</span>
-        @if (_documentos.Count < _total)
+        @if (QuedanPorCargar)
         {
             <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_cargandoMas"
                    OnClick="CargarMasAsync">@TextosDocumentos["CargarMasDocumentos"]</Boton>
@@ -206,6 +206,7 @@ else
     private int _totalTodos;
     private int _carga;
     private bool _cargandoMas;
+    private bool QuedanPorCargar => _documentos.Count < _total;
     private bool _cargando = true;
     private bool _error;
     private (AmbitoAplicacion Ambito, Guid PropietarioId)? _claveCargada;
