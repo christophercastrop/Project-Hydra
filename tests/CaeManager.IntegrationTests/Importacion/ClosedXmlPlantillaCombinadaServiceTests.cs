@@ -446,6 +446,7 @@ public class ClosedXmlPlantillaCombinadaServiceTests
         plan.Omitidos.Should().ContainSingle().Which.Fila.Should().Be(2);
         plan.Omitidos.Single().Motivo.Should().Contain("C").And.Contain("N");
         plan.Clientes.Select(c => (c.Fila, c.EsCritico)).Should().Equal((3, true), (4, false));
+        plan.ClientesOmitidos.Should().Equal(new ClienteOmitidoDto("Empresa A", "B12345674"));
     }
 
     private static void EscribirClienteValido(XLWorkbook libro, int fila, string razonSocial)

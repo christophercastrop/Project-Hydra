@@ -203,11 +203,16 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 ? DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja: false)
                 : identidades!.ComprobarRazonSocial(razonSocial, excluirId);
 
+        // Lo que declara cada fila que no se escribe: su nombre no puede acabar llevando a un Cliente con otro CIF.
+        List<(string RazonSocial, string Cif)> clientesSinAplicar =
+            [.. (plan.ClientesOmitidos ?? []).Select(c => (c.RazonSocial, c.Cif))];
+
         foreach (var fila in plan.Clientes)
         {
             if (cifsDeBaja is not null && cifsDeBaja.TryGetValue(fila.Cif.Trim().ToUpperInvariant(), out var idDeBaja))
             {
                 clientesIdPorRazonSocial.Fijar(fila.RazonSocial, idDeBaja);
+                clientesSinAplicar.Add((fila.RazonSocial, fila.Cif));
                 omitidosEnEscritura.Add(new ItemImportacionDto(
                     "Clientes", fila.Fila, fila.RazonSocial, AmbitoCargaMasiva.Motivo("Este Cliente empresarial")));
                 continue;
@@ -232,6 +237,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 if (!ambito.Cliente(existente.Id))
                 {
                     clientesIdPorRazonSocial.Fijar(fila.RazonSocial, existente.Id);
+                    clientesSinAplicar.Add((fila.RazonSocial, fila.Cif));
                     omitidosEnEscritura.Add(new ItemImportacionDto(
                         "Clientes", fila.Fila, fila.RazonSocial, AmbitoCargaMasiva.Motivo("Este Cliente empresarial")));
                     continue;
@@ -241,10 +247,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 {
                     if (RazonSocialOcupada(fila.RazonSocial, existente.Id) is { } razonSocialOcupada)
                     {
-                        // Como al fusionar, dos Clientes empresariales visibles para un nombre lo dejan ambiguo.
-                        if (clientesIdPorRazonSocial.Buscar(fila.RazonSocial, out var otroId) == ResultadoBusquedaPorNombre.Unico
-                            && otroId != existente.Id && ambito.Cliente(otroId))
-                            clientesIdPorRazonSocial.Fijar(fila.RazonSocial, existente.Id);
+                        clientesSinAplicar.Add((fila.RazonSocial, fila.Cif));
                         omitidosEnEscritura.Add(new ItemImportacionDto("Clientes", fila.Fila, fila.RazonSocial, razonSocialOcupada.Mensaje));
                         continue;
                     }
@@ -257,6 +260,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
                     catch (ArgumentException ex)
                     {
                         // El Cliente queda como estaba y el nombre del archivo no se registra: no llegó a ser el suyo.
+                        clientesSinAplicar.Add((fila.RazonSocial, fila.Cif));
                         omitidosEnEscritura.Add(new ItemImportacionDto("Clientes", fila.Fila, fila.RazonSocial, ex.Message));
                         continue;
                     }
@@ -284,6 +288,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
                     }
                     catch (ArgumentException ex)
                     {
+                        clientesSinAplicar.Add((fila.RazonSocial, fila.Cif));
                         omitidosEnEscritura.Add(new ItemImportacionDto("Clientes", fila.Fila, fila.RazonSocial, ex.Message));
                         continue;
                     }
@@ -296,6 +301,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
 
             if (RazonSocialOcupada(fila.RazonSocial, null) is { } razonSocialDeOtra)
             {
+                clientesSinAplicar.Add((fila.RazonSocial, fila.Cif));
                 omitidosEnEscritura.Add(new ItemImportacionDto("Clientes", fila.Fila, fila.RazonSocial, razonSocialDeOtra.Mensaje));
                 continue;
             }
@@ -311,9 +317,35 @@ public class EjecutarImportacionCombinadaCommandHandler(
             }
             catch (ArgumentException ex)
             {
+                clientesSinAplicar.Add((fila.RazonSocial, fila.Cif));
                 omitidosEnEscritura.Add(new ItemImportacionDto("Clientes", fila.Fila, fila.RazonSocial, ex.Message));
             }
         }
+
+        // La hoja Clientes identifica por CIF y las demás hojas, por nombre. Si una fila que no se ha escrito da a un nombre
+        // un CIF y ese nombre es de un Cliente con otro, las filas que lo citan no se resuelven: escribirían en el Cliente
+        // equivocado y, con Reemplazar, le cerrarían Relaciones Empresariales. Se mira al final, con toda la hoja aplicada, y
+        // solo contra Clientes dentro del ámbito: los de fuera ya omiten esas filas con el motivo uniforme.
+        var nombresConOtroCif = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (razonSocial, cif) in clientesSinAplicar)
+        {
+            if (clientesIdPorRazonSocial.Buscar(razonSocial, out var citadoId) != ResultadoBusquedaPorNombre.Unico || !ambito.Cliente(citadoId))
+                continue;
+            var cifDeclarado = cif.Trim().ToUpperInvariant();
+            var cifDelCitado = clientesPorCif.Values.FirstOrDefault(e => e.Id == citadoId)?.Cif;
+            // Un Cliente sin CIF en el sistema puede ser el de la fila, salvo que ese CIF ya sea de otra Empresa.
+            var esOtro = cifDelCitado is null
+                ? clientesPorCif.ContainsKey(cifDeclarado) || identidades?.DuplicadaPorCif(cifDeclarado) is not null
+                : !string.Equals(cifDelCitado, cifDeclarado, StringComparison.OrdinalIgnoreCase);
+            if (!esOtro) continue;
+            clientesIdPorRazonSocial.Rechazar(razonSocial);
+            nombresConOtroCif.Add(razonSocial);
+        }
+
+        // El Cliente que lleva el nombre está en el ámbito: decir que su CIF es otro no revela nada de fuera.
+        string MotivoNombreRechazado(string nombre, string quePide) => nombresConOtroCif.Contains(nombre)
+            ? MotivoClienteConOtroCif(nombre)
+            : ambito.MotivoSinDistinguirExistencia(quePide, EntidadDelAmbito.Cliente, MotivoClienteConCifPropio(nombre));
 
         // C-06: dos Empresas cuyas razones sociales solo difieren en mayúsculas (el índice único las distingue;
         // RestaurarEmpresa puede dejarlas así) son DOS entidades. Con TryAdd la importación elegía una al azar
@@ -406,8 +438,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
             if (asociadosBuscados.FirstOrDefault(a => a.Busqueda == ResultadoBusquedaPorNombre.Rechazado).Nombre is { } rechazado)
             {
                 omitidosEnEscritura.Add(new ItemImportacionDto(
-                    "Empresas", fila.Fila, fila.RazonSocial, ambito.MotivoSinDistinguirExistencia(
-                        EmpresaOClientesAsociados, EntidadDelAmbito.Cliente, MotivoClienteConCifPropio(rechazado))));
+                    "Empresas", fila.Fila, fila.RazonSocial, MotivoNombreRechazado(rechazado, EmpresaOClientesAsociados)));
                 continue;
             }
 
@@ -543,8 +574,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
                     "Centros", fila.Fila, fila.Nombre, busquedaClienteDelCentro switch
                     {
                         ResultadoBusquedaPorNombre.Ambiguo => MotivoVariosClientes([fila.RazonSocialCliente]),
-                        ResultadoBusquedaPorNombre.Rechazado => ambito.MotivoSinDistinguirExistencia(
-                            ClienteOEmpresaDelCentro, EntidadDelAmbito.Cliente, MotivoClienteConCifPropio(fila.RazonSocialCliente)),
+                        ResultadoBusquedaPorNombre.Rechazado => MotivoNombreRechazado(fila.RazonSocialCliente, ClienteOEmpresaDelCentro),
                         ResultadoBusquedaPorNombre.NoExiste => ambito.MotivoSinDistinguirExistencia(
                             ClienteOEmpresaDelCentro, EntidadDelAmbito.Cliente,
                             MotivoClienteEmpresarialNoEncontrado(fila.RazonSocialCliente)),
@@ -825,6 +855,9 @@ public class EjecutarImportacionCombinadaCommandHandler(
 
     private static string MotivoClienteConCifPropio(string razonSocial) =>
         $"En la hoja Clientes de este archivo, \"{razonSocial}\" lleva el CIF de la empresa de tu organización, así que la importación no puede saber a qué Cliente se refiere esta fila. Corrige ese CIF y vuelve a importar.";
+
+    private static string MotivoClienteConOtroCif(string razonSocial) =>
+        $"En la hoja Clientes de este archivo, \"{razonSocial}\" lleva un CIF distinto del que tiene ese Cliente en el sistema o en otra fila, así que la importación no puede saber a cuál se refiere esta fila. Corrige el CIF o el nombre y vuelve a importar.";
 
     private static string MotivoVariasEmpresas(string razonSocial) =>
         $"Hay varias empresas con la razón social \"{razonSocial}\" en el sistema (el nombre solo cambia en mayúsculas); la importación no puede saber a cuál se refiere esta fila. Unifica o renombra las empresas duplicadas y vuelve a importar.";

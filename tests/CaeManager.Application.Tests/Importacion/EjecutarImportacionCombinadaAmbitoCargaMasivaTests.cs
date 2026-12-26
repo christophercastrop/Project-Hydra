@@ -95,6 +95,26 @@ public class EjecutarImportacionCombinadaAmbitoCargaMasivaTests
         resultado.Omitidos.Select(o => o.Fila).Should().Equal(2, 3);
     }
 
+    /// <summary>Que el CIF declarado sea de un Cliente fuera de la cartera o de nadie no cambia lo que se dice de las filas que citan el nombre.</summary>
+    [Theory]
+    [InlineData("A58818501")]
+    [InlineData("P1234567D")]
+    public async Task Un_nombre_de_la_cartera_con_otro_CIF_omite_las_filas_que_lo_citan_con_el_mismo_motivo(string cif)
+    {
+        var (escenario, dentro, _, proveedora) = Escenario();
+        var plan = EscenarioImportacionCombinada.Plan(
+            clientes: [new ClienteImportadoDto(dentro.RazonSocial, cif, false, YaExiste: false, Fila: 2)],
+            empresas: [new EmpresaCombinadaImportadaDto(proveedora.RazonSocial, [dentro.RazonSocial], YaExiste: true, Fila: 3)],
+            centros: [new CentroImportadoDto("Planta Norte", dentro.RazonSocial, proveedora.RazonSocial, null, null, null, null, YaExiste: false, Fila: 4)]);
+
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar: true,
+            alcance: Cartera(clientes: [dentro.Id], empresas: [proveedora.Id]), autoridad: AutoridadCargaMasiva.Acotada);
+
+        escenario.CentroRepositorio.Centros.Should().BeEmpty();
+        resultado.Omitidos.Select(o => o.Fila).Should().Equal(2, 3, 4);
+        resultado.Omitidos.Skip(1).Should().OnlyContain(o => o.Motivo.Contains("lleva un CIF distinto"));
+    }
+
     [Fact]
     public async Task Coordinador_no_actualiza_un_Cliente_empresarial_existente_fuera_de_su_ambito()
     {
