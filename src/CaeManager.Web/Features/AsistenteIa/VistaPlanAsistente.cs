@@ -30,7 +30,7 @@ public sealed class VistaPlanAsistente
     /// <summary>Tarea del asistente que guarda el plan; null si no se pudo guardar.</summary>
     public Guid? TareaId { get; set; }
 
-    /// <summary>Versión de la Tarea que la persona tiene delante (concurrencia optimista al confirmar).</summary>
+    /// <summary>Versión leída de la tarea. Sin ella no se puede confirmar ni descartar el plan manualmente.</summary>
     public Guid? Version { get; set; }
 
     public EstadoVistaPlan Estado { get; set; } = EstadoVistaPlan.Propuesto;
@@ -97,6 +97,9 @@ public sealed class VistaPlanAsistente
 
     public bool PuedeConfirmar =>
         Estado == EstadoVistaPlan.Propuesto && Plan.Confirmable && TareaId is not null && Version is not null;
+
+    public bool PuedeDescartar =>
+        Estado == EstadoVistaPlan.Propuesto && TareaId is not null && Version is not null;
 
     /// <summary>El Tenant efectivo de la pantalla cuando se pintó el plan: el único donde Vega ejecuta.</summary>
     public Guid? TenantPantalla { get; set; }
