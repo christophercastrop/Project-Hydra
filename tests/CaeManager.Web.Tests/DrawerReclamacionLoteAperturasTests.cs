@@ -265,20 +265,19 @@ public class DrawerReclamacionLoteAperturasTests : BunitContext
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Una_renovacion_con_otro_plazo_no_se_da_por_entregada_en_la_apertura_nueva(bool cambiaLaFecha)
+    [InlineData(-1, true)]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    public async Task Una_renovacion_se_sigue_ofreciendo_solo_si_ahora_vence_antes_que_en_el_correo(int meses, bool seOfrece)
     {
         var entregada = LoteA.Documentos[0];
-        var nueva = cambiaLaFecha
-            ? entregada with { FechaVencimiento = entregada.FechaVencimiento.AddMonths(-1) }
-            : entregada with { Centro = new(Guid.NewGuid(), "Planta Norte", entregada.FechaVencimiento, Guid.NewGuid()) };
+        var fecha = entregada.FechaVencimiento.AddMonths(meses);
+        var nueva = entregada with { FechaVencimiento = fecha, Centro = new(Guid.NewGuid(), "Planta Norte", fecha, Guid.NewGuid()) };
         var (cut, envio) = await EnviarYReabrirConLotesAsync(LoteA with { Documentos = [nueva] });
 
         await SoltarAsync(cut, () => _mediador.Envio.SetResult(Entregado()), envio);
 
-        TitularesEnRevision(cut).Should().Equal([LoteA.TitularNombre], "el correo pedía ese documento por otro plazo");
-        BotonEnviar(cut).TextContent.Trim().Should().Be("Enviar (1)");
+        TitularesEnRevision(cut).Should().Equal(seOfrece ? [LoteA.TitularNombre] : Array.Empty<string>());
     }
 
     [Theory]
@@ -296,7 +295,9 @@ public class DrawerReclamacionLoteAperturasTests : BunitContext
         cut.WaitForAssertion(() => TitularesEnRevision(cut).Should().Equal(LoteA.TitularNombre));
 
         cut.FindAll(".lote-reclamacion-elegido").Select(e => e.TextContent).Should().Equal(
-            avisa ? ["Elegiste el vencimiento del 02/12/2026. Se reclama por el más próximo que se puede reclamar."] : Array.Empty<string>());
+            avisa ? ["En el Calendario vence el 02/12/2026. Se reclama por el más próximo que se puede reclamar."] : Array.Empty<string>());
+        CasillaDeDocumento(cut, LoteA).GetAttribute("aria-describedby").Should().Be(
+            avisa ? cut.Find(".lote-reclamacion-elegido").Id : null, "quien va por las casillas también se entera");
     }
 
     [Fact]
