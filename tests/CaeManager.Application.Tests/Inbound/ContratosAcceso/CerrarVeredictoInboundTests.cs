@@ -1,0 +1,121 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
+using FluentAssertions;
+using MediatR;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
+
+/// <summary><see cref="CerrarVeredictoInboundCommand"/>, con los dobles de <see cref="EvidenciasInboundTests"/>.</summary>
+public partial class EvidenciasInboundTests
+{
+    private CerrarVeredictoInboundCommandHandler Cerrar(Guid? usuario = null, Guid? clienteVisible = null, ActorAuditoria? actor = null,
+        IRequestHandler<RegistrarEvidenciaInboundCommand, Result<Guid>>? registrar = null) =>
+        new(new AutorizacionInboundQuePermite(), _contratos, Alcance(clienteVisible ?? _cliente), Gestor(usuario), new ActorFijo(actor ?? SinImpersonacion),
+            new VeredictosQueryContextFalso(_veredictos.Lista), _veredictos,
+            registrar ?? Registrar(clienteVisible: clienteVisible, usuario: Gestor(usuario), actor: actor, reloj: new RelojFijo(Ahora)), _unidad,
+            _descarte, new RelojFijo(Ahora), NullLogger<CerrarVeredictoInboundCommandHandler>.Instance);
+
+    [Fact]
+    public async Task Cerrar_un_veredicto_que_ya_se_puede_aplicar_lo_aplica()
+    {
+        var veredicto = VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera);
+
+        var resultado = await Cerrar().Handle(new(veredicto.Id), CancellationToken.None);
+
+        resultado.Valor.Should().Be(CierreVeredictoInbound.Aplicado);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
+    }
+
+    [Theory]
+    [MemberData(nameof(FallosDelArchivo))]
+    public async Task Otro_Gestor_CAE_cierra_un_veredicto_cuyo_archivo_no_se_puede_leer(Exception fallo)
+    {
+        var veredicto = VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera);
+
+        var resultado = await Cerrar(usuario: Guid.NewGuid(), registrar: RegistrarCon(new OriginalesConPrimeraApertura(_originales, () => throw fallo)))
+            .Handle(new(veredicto.Id), CancellationToken.None);
+
+        resultado.Valor.Should().Be(CierreVeredictoInbound.Cerrado);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
+        _repositorio.Agregadas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Sin_autorizacion_vigente_el_veredicto_se_puede_cerrar_a_mano()
+    {
+        var veredicto = VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera);
+        _lector.Autorizacion = _lector.Autorizacion! with { VigenteHoy = false };
+
+        (await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None)).Valor.Should().Be(0);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana, "solo no se cierra: la autorización puede volver");
+
+        (await Cerrar().Handle(new(veredicto.Id), CancellationToken.None)).Valor.Should().Be(CierreVeredictoInbound.Cerrado);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
+    }
+
+    [Fact]
+    public async Task Un_original_que_no_se_lista_desde_hace_poco_no_se_cierra_a_mano()
+    {
+        var veredicto = VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera);
+        SinSuDocumento(veredicto);
+
+        var resultado = await Cerrar().Handle(new(veredicto.Id), CancellationToken.None);
+
+        resultado.Error.Should().Be(VeredictoInboundErrores.NoSePuedeCerrar);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+    }
+
+    [Fact]
+    public async Task Quien_subio_la_version_no_cierra_el_veredicto_de_otro()
+    {
+        var veredicto = VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera);
+        MarcarSubidoPorQuienLee();
+
+        var resultado = await Cerrar(usuario: Guid.NewGuid()).Handle(new(veredicto.Id), CancellationToken.None);
+
+        resultado.Error.Should().Be(EvidenciaInboundErrores.ValidaLoQueSubio);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+    }
+
+    [Theory]
+    [InlineData("no existe")]
+    [InlineData("impersonación")]
+    [InlineData("fuera de la cartera")]
+    [InlineData("vencido hace menos de una hora")]
+    [InlineData("ya deshecho")]
+    public async Task Lo_que_no_se_puede_cerrar_responde_como_si_no_existiera_y_no_cambia(string caso)
+    {
+        var veredicto = VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera
+            - (caso == "vencido hace menos de una hora" ? TimeSpan.FromSeconds(1) : TimeSpan.Zero));
+        if (caso == "ya deshecho")
+            veredicto.Deshacer(_gestor, veredicto.RegistradoEnUtc);
+        var estado = veredicto.Estado;
+        _lector.Autorizacion = _lector.Autorizacion! with { VigenteHoy = false };
+
+        var resultado = await Cerrar(
+                clienteVisible: caso == "fuera de la cartera" ? Guid.NewGuid() : null,
+                actor: caso == "impersonación" ? ConImpersonacion : null)
+            .Handle(new(caso == "no existe" ? Guid.NewGuid() : veredicto.Id), CancellationToken.None);
+
+        resultado.Error.Should().Be(VeredictoInboundErrores.NoEncontrado);
+        veredicto.Estado.Should().Be(estado);
+        _lector.Llamadas.Should().BeEmpty("no se lee el otro Tenant");
+    }
+
+    [Fact]
+    public async Task Un_fallo_de_la_base_al_intentar_aplicar_no_cierra_el_veredicto()
+    {
+        var veredicto = VeredictoVencidoHace(CerrarVeredictoInboundCommand.Espera);
+        var fallo = new ErrorDeLaBase("57P01", restriccion: null);
+
+        var cerrar = () => Cerrar(registrar: new RegistroConFallos(new() { [veredicto.Id] = fallo }, Registrar()))
+            .Handle(new(veredicto.Id), CancellationToken.None);
+
+        (await cerrar.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(fallo);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+    }
+}

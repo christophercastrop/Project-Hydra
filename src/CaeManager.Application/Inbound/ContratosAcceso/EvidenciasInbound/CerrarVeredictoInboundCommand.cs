@@ -1,0 +1,106 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
+using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+
+namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+
+public enum CierreVeredictoInbound
+{
+    /// <summary>Al pedir el cierre ya se podía aplicar, y se aplicó.</summary>
+    Aplicado,
+
+    /// <summary>Quedó <see cref="EstadoVeredictoInbound.Descartado"/>, sin evidencia. El Documento vuelve a la cola si se lista.</summary>
+    Cerrado
+}
+
+/// <summary>
+/// Cierra a mano un veredicto que no se puede aplicar (Chris, 2026-12-26): cualquier Gestor CAE con su Centro en la cartera, sea o
+/// no quien lo dio. Primero intenta aplicarlo, como <see cref="MaterializarVeredictosInboundCommand"/>, y solo lo cierra si en ese
+/// momento falla el almacén de archivos, la autorización de lectura no está vigente o ya no podría aplicarse nunca. Sin ese
+/// intento sería un Deshacer fuera de plazo y sobre la decisión de otro. La Auditoría guarda quién lo cerró.
+/// Bajo impersonación, fuera de la cartera, ya resuelto o vencido hace menos de <see cref="Espera"/> responde
+/// <see cref="VeredictoInboundErrores.NoEncontrado"/>, sin distinguirlo de uno que no existe.
+/// </summary>
+[AreaDelEncargo("ContratosAcceso")]
+public record CerrarVeredictoInboundCommand(Guid VeredictoId) : ICommand<CierreVeredictoInbound>, IComandoInbound
+{
+    /// <summary>Lo que se deja a que se aplique solo desde que acabó su plazo de Deshacer.</summary>
+    public static readonly TimeSpan Espera = TimeSpan.FromHours(1);
+}
+
+public class CerrarVeredictoInboundCommandHandler(
+    IAutorizacionInbound autorizacionInbound,
+    IContratosAccesoQueryContext contratosContext,
+    IAlcanceDatosService alcanceDatos,
+    ICurrentUserService currentUser,
+    IActorAuditoria actorAuditoria,
+    IVeredictosInboundQueryContext veredictosContext,
+    IVeredictoInboundRepository veredictos,
+    IRequestHandler<RegistrarEvidenciaInboundCommand, Result<Guid>> registrar,
+    IUnitOfWork unitOfWork,
+    IDescarteCambiosPendientes descarteCambios,
+    TimeProvider reloj,
+    ILogger<CerrarVeredictoInboundCommandHandler> logger)
+    : IRequestHandler<CerrarVeredictoInboundCommand, Result<CierreVeredictoInbound>>
+{
+    public async Task<Result<CierreVeredictoInbound>> Handle(CerrarVeredictoInboundCommand request, CancellationToken cancellationToken)
+    {
+        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken))
+            return Result.Fallo<CierreVeredictoInbound>(AutorizacionInboundErrores.SinCapacidad);
+
+        var limite = reloj.GetUtcNow().UtcDateTime - CerrarVeredictoInboundCommand.Espera;
+        if (await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId
+            || await GuardaD12.HayImpersonacionAsync(actorAuditoria)
+            || await veredictosContext.VeredictosInbound.FirstOrDefaultAsync(v => v.Id == request.VeredictoId
+                && v.Estado == EstadoVeredictoInbound.EnVentana && v.EfectivoDesdeUtc <= limite, cancellationToken) is not { } veredicto
+            || !await PuedeLeerAsync(veredicto))
+            return Result.Fallo<CierreVeredictoInbound>(VeredictoInboundErrores.NoEncontrado);
+
+        string motivo;
+        try
+        {
+            var aplicado = await registrar.Handle(MaterializarVeredictosInboundCommandHandler.RegistroDe(veredicto), cancellationToken);
+            if (aplicado.EsExitoso)
+                return Result.Exito(CierreVeredictoInbound.Aplicado);
+            if (aplicado.Error == EvidenciaInboundErrores.ValidaLoQueSubio && veredicto.RegistradoPorUsuarioId != usuarioId)
+                return Result.Fallo<CierreVeredictoInbound>(aplicado.Error);
+            if (aplicado.Error != VeredictoInboundErrores.AutorizacionNoVigente
+                && !MaterializarVeredictosInboundCommandHandler.EsDefinitivo(aplicado.Error, veredicto.RegistradoPorUsuarioId == usuarioId))
+                return Result.Fallo<CierreVeredictoInbound>(VeredictoInboundErrores.NoSePuedeCerrar);
+            motivo = aplicado.Error.Codigo;
+        }
+        catch (Exception error) when (MaterializarVeredictosInboundCommandHandler.EsDelAlmacen(error))
+        {
+            descarteCambios.DescartarCambiosPendientes();
+            motivo = DiagnosticoExcepcion.Describir(error);
+        }
+
+        var rastreado = await veredictos.ObtenerPorIdAsync(veredicto.Id, cancellationToken);
+        var ahora = reloj.GetUtcNow().UtcDateTime;
+        if (rastreado is not { Estado: EstadoVeredictoInbound.EnVentana } || !rastreado.PasadaLaVentana(ahora)
+            || !await PuedeLeerAsync(rastreado))
+            return Result.Fallo<CierreVeredictoInbound>(VeredictoInboundErrores.NoEncontrado);
+        rastreado.Descartar(ahora);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException excepcion) when (VeredictoInboundErrores.EsTerminal(excepcion))
+        {
+            // Lo aplicó o lo cerró otra vía mientras tanto: el disparador deja una sola salida.
+            descarteCambios.DescartarCambiosPendientes();
+            return Result.Fallo<CierreVeredictoInbound>(VeredictoInboundErrores.NoEncontrado);
+        }
+        logger.LogWarning("Veredicto Inbound {VeredictoId} cerrado a mano sin efectos: {Motivo}.", veredicto.Id, motivo);
+        return Result.Exito(CierreVeredictoInbound.Cerrado);
+
+        Task<bool> PuedeLeerAsync(VeredictoInbound v) =>
+            LecturaInboundAutoridad.PuedeLeerAsync(v.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, cancellationToken);
+    }
+}

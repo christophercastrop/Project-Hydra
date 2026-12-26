@@ -223,7 +223,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
             .Select(c => new { c.TenantContratistaId, c.EmpresaContratistaId })
             .FirstOrDefaultAsync(cancellationToken);
         if (contrato?.TenantContratistaId is not { } tenantContratista)
-            return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
+            return Result.Fallo<Guid>(SinAutorizacion());
 
         var previo = await RegistroDelOriginal.LeerAsync(contratosContext, evidenciasContext, plantillasContext, tiposContext,
             request.ContratoAccesoId, request.DocumentoOrigenId, cancellationToken);
@@ -244,7 +244,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
 
         var autorizacion = await lector.AutorizacionDelContratoAsync(request.ContratoAccesoId, cancellationToken);
         if (autorizacion is not { VigenteHoy: true })
-            return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
+            return Result.Fallo<Guid>(SinAutorizacion());
 
         var original = (await lector.DocumentosAutorizadosAsync(request.ContratoAccesoId, cancellationToken))
             .FirstOrDefault(d => d.DocumentoId == request.DocumentoOrigenId);
@@ -380,6 +380,11 @@ public class RegistrarEvidenciaInboundCommandHandler(
             if (!conservarCopia)
                 await BorrarCopiaSinEvidenciaAsync(copia);
         }
+
+        // Solo se distingue para quien aplica un veredicto previo, que ya leyó su contrato: puede volver, así que no lo descarta,
+        // pero permite cerrarlo a mano (CerrarVeredictoInboundCommand).
+        Error SinAutorizacion() => request.VeredictoId is null
+            ? EvidenciaInboundErrores.NoEncontrada : VeredictoInboundErrores.AutorizacionNoVigente;
 
         Task<Result<Guid>> GuardarConOriginalVigenteAsync(
             EvidenciaInbound.ArchivoCopiado archivoCopiado, string? referenciaArchivoAutorizado) =>
