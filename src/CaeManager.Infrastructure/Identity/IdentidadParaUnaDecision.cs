@@ -18,7 +18,12 @@ namespace CaeManager.Infrastructure.Identity;
 /// Tenant; fuera de él no hay usuario.
 /// </para>
 /// <para>
-/// Vive en el ámbito de servicios y no en un <c>AsyncLocal</c>: muere con él y no puede llegar a la decisión siguiente.
+/// Vive en el ámbito de servicios y no en un <c>AsyncLocal</c>: muere con él y no puede llegar a la decisión siguiente. Dentro
+/// del ámbito vale para cualquier comando: quien la abra envía solo el de su decisión, y uno que aplique varias no sirve.
+/// </para>
+/// <para>
+/// Con ella abierta, la base recibe el contexto de una petición de ese usuario, no el de un trabajo de fondo: las funciones
+/// reservadas a los trabajos de fondo la rechazan.
 /// </para>
 /// </summary>
 public sealed class IdentidadParaUnaDecision
@@ -60,11 +65,17 @@ public sealed class AperturaIdentidadParaUnaDecision(
     /// contraseña o el segundo factor que se le exige, no tiene un único rol, o su Tenant está suspendido. Son las condiciones
     /// de una sesión que se pueden comprobar sin sesión; el rol es el guardado hoy, no el que tenía al decidir.
     /// La limitación por inicio de sesión local (<see cref="RestriccionLoginLocalClaimsTransformation"/>) es de la sesión y ya
-    /// se aplicó al decidir: con ella no se puede decidir.
+    /// se aplicó al decidir: con ella no se puede decidir. Un bloqueo temporal por contraseñas fallidas no la impide, como
+    /// tampoco corta una sesión abierta (<see cref="ApplicationUser.EstaDesactivada"/>).
+    /// <para>
+    /// Las comprobaciones de aquí no reconocen todos los ámbitos con sesión: un ámbito hijo creado desde un circuito no ve a
+    /// su usuario. Por eso los llamadores están contados en las pruebas de arquitectura.
+    /// </para>
     /// </summary>
     /// <exception cref="InvalidOperationException">
-    /// Sin <see cref="AmbitoTenantExplicito"/>, dentro de una petición (también anónima), con un usuario ya resuelto, o por
-    /// segunda vez en el mismo ámbito de servicios.
+    /// Sin <see cref="AmbitoTenantExplicito"/>, dentro de una petición (también anónima), con un usuario ya resuelto, con
+    /// una transacción empezada (la base seguiría sin usuario hasta que acabara), o por segunda vez en el mismo ámbito de
+    /// servicios.
     /// </exception>
     public async Task<bool> AbrirAsync(Guid autorId, CancellationToken ct)
     {
@@ -72,6 +83,8 @@ public sealed class AperturaIdentidadParaUnaDecision(
             throw new InvalidOperationException("La identidad para una decisión necesita el Tenant de esa decisión.");
         if (peticion.HttpContext is not null || await usuarioActual.ObtenerUsuarioActualIdAsync() is not null)
             throw new InvalidOperationException("Una petición o un ámbito con usuario tiene su propia identidad: no se sustituye.");
+        if (db.Database.CurrentTransaction is not null)
+            throw new InvalidOperationException("La identidad para una decisión se abre antes que la transacción que la aplica.");
         identidad.Pedir();
 
         var cuenta = await db.Users.AsNoTracking()

@@ -1,5 +1,11 @@
 using System.Text.RegularExpressions;
+using CaeManager.Infrastructure.DependencyInjection;
+using CaeManager.Infrastructure.Identity;
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
 using Xunit;
 
 namespace CaeManager.Architecture.Tests;
@@ -40,5 +46,32 @@ public class IdentidadParaUnaDecisionTests
         Nombre.IsMatch("ambito.GetRequiredService<AperturaIdentidadParaUnaDecision>()").Should().BeTrue();
         Nombre.IsMatch("IdentidadParaUnaDecision identidad").Should().BeTrue();
         Nombre.IsMatch(Comentario.Replace("// ver IdentidadParaUnaDecision", string.Empty)).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(typeof(IdentidadParaUnaDecision))]
+    [InlineData(typeof(AperturaIdentidadParaUnaDecision))]
+    public void Se_registra_una_vez_y_por_ambito(Type tipo)
+    {
+        var configuracion = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:CaeManagerDb"] = "Host=localhost;Database=no_se_conecta;Username=x;Password=x",
+            ["ConnectionStrings:CaeManagerDbRuntime"] = "Host=localhost;Database=no_se_conecta;Username=x;Password=x",
+            ["DataProtection:PermitirClavesSinCifrar"] = "true",
+        }).Build();
+        var servicios = new ServiceCollection();
+        servicios.AddSingleton<IConfiguration>(configuracion);
+        servicios.AddInfrastructure(configuracion, new EntornoDeProduccion());
+
+        servicios.Where(d => d.ServiceType == tipo).Should().ContainSingle()
+            .Which.Lifetime.Should().Be(ServiceLifetime.Scoped, "una identidad abierta no puede salir de su ámbito");
+    }
+
+    private sealed class EntornoDeProduccion : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = Environments.Production;
+        public string ApplicationName { get; set; } = "CaeManager.Web";
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
     }
 }

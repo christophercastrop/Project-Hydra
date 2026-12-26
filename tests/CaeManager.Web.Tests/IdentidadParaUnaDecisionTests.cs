@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Tenants;
+using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Persistence;
@@ -29,6 +30,7 @@ public sealed class IdentidadParaUnaDecisionTests : IAsyncLifetime
 
     private readonly SqliteConnection _conexion = new("Data Source=:memory:;Foreign Keys=False");
     private readonly HttpContextAccessor _http = new();
+    private readonly CircuitoDePrueba _circuito = new();
     private ServiceProvider _servicios = null!;
     private Guid _tenant;
     private Guid _otroTenant;
@@ -41,7 +43,7 @@ public sealed class IdentidadParaUnaDecisionTests : IAsyncLifetime
         servicios.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
         servicios.AddScoped<ITenantActual, TenantActual>();
         servicios.AddSingleton<IHttpContextAccessor>(_http);
-        servicios.AddSingleton<AuthenticationStateProvider, SinCircuito>();
+        servicios.AddSingleton<AuthenticationStateProvider>(_circuito);
         servicios.AddScoped<IClienteActivoSeleccionado, ClienteActivoSeleccionado>();
         servicios.AddScoped<ICurrentUserService, CurrentUserService>();
         servicios.AddSingleton(TimeProvider.System);
@@ -123,6 +125,7 @@ public sealed class IdentidadParaUnaDecisionTests : IAsyncLifetime
     [InlineData("desactivada")]
     [InlineData("contraseña pendiente")]
     [InlineData("segundo factor pendiente")]
+    [InlineData("segundo factor que exige el Tenant")]
     [InlineData("sin rol")]
     [InlineData("dos roles")]
     [InlineData("Tenant suspendido")]
@@ -147,6 +150,14 @@ public sealed class IdentidadParaUnaDecisionTests : IAsyncLifetime
         if (caso == "Tenant suspendido")
             await ConAsync(db => db.Tenants.Where(t => t.Id == _tenant)
                 .ExecuteUpdateAsync(c => c.SetProperty(t => t.Estado, EstadoTenant.Suspendido)));
+        if (caso == "segundo factor que exige el Tenant")
+            await ConAsync(db =>
+            {
+                var ajuste = new ParametroSistema(30, 7);
+                ajuste.ActualizarSeguridadAcceso(ParametroSistema.MinutosInactividadSesionPorDefecto, exigeSegundoFactorTodosLosPerfiles: true);
+                db.Add(ajuste).Property(p => p.TenantId).CurrentValue = _tenant;
+                return Task.CompletedTask;
+            });
         using var tenant = AmbitoTenantExplicito.Establecer(_tenant);
         using var ambito = _servicios.CreateScope();
 
@@ -235,6 +246,45 @@ public sealed class IdentidadParaUnaDecisionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Nunca_sustituye_al_usuario_de_un_circuito_sin_peticion()
+    {
+        var (delCircuito, autor) = (await CuentaAsync(_tenant, Roles.Consulta), await CuentaAsync(_tenant, Roles.GestorCae));
+        _circuito.Usuario = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, delCircuito.ToString())], "prueba"));
+        using var tenant = AmbitoTenantExplicito.Establecer(_tenant);
+        using var ambito = _servicios.CreateScope();
+
+        var abrir = () => AbrirAsync(ambito, autor);
+
+        await abrir.Should().ThrowAsync<InvalidOperationException>();
+        ambito.ServiceProvider.GetRequiredService<IdentidadParaUnaDecision>().Pedida.Should().BeFalse();
+        (await ambito.ServiceProvider.GetRequiredService<ICurrentUserService>().ObtenerUsuarioActualIdAsync()).Should().Be(delCircuito);
+    }
+
+    [Fact]
+    public async Task Con_una_transaccion_empezada_no_se_abre()
+    {
+        var autor = await CuentaAsync(_tenant, Roles.GestorCae);
+        using var tenant = AmbitoTenantExplicito.Establecer(_tenant);
+        using var ambito = _servicios.CreateScope();
+        var abrir = () => AbrirAsync(ambito, autor);
+
+        await using (await ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>().Database.BeginTransactionAsync())
+            await abrir.Should().ThrowAsync<InvalidOperationException>();
+
+        (await abrir()).Should().BeTrue("control: acabada la transacción, sí");
+    }
+
+    [Fact]
+    public async Task El_bloqueo_por_contrasenas_fallidas_no_la_impide_igual_que_no_corta_una_sesion()
+    {
+        var autor = await CuentaAsync(_tenant, Roles.GestorCae, c => c.LockoutEnd = DateTimeOffset.UtcNow.AddMinutes(15));
+        using var tenant = AmbitoTenantExplicito.Establecer(_tenant);
+        using var ambito = _servicios.CreateScope();
+
+        (await AbrirAsync(ambito, autor)).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Sin_el_Tenant_de_la_decision_no_se_abre()
     {
         var autor = await CuentaAsync(_tenant, Roles.GestorCae);
@@ -274,9 +324,12 @@ public sealed class IdentidadParaUnaDecisionTests : IAsyncLifetime
         await db.SaveChangesAsync();
     }
 
-    /// <summary>Fuera de un circuito, el proveedor de Blazor lanza.</summary>
-    private sealed class SinCircuito : AuthenticationStateProvider
+    /// <summary>Sin <see cref="Usuario"/>, como fuera de un circuito: el proveedor de Blazor lanza.</summary>
+    private sealed class CircuitoDePrueba : AuthenticationStateProvider
     {
-        public override Task<AuthenticationState> GetAuthenticationStateAsync() => throw new InvalidOperationException();
+        public ClaimsPrincipal? Usuario { get; set; }
+
+        public override Task<AuthenticationState> GetAuthenticationStateAsync() =>
+            Usuario is { } usuario ? Task.FromResult(new AuthenticationState(usuario)) : throw new InvalidOperationException();
     }
 }
