@@ -216,15 +216,19 @@ public class VigilanciaNormativaBoeHostedServiceTests : IAsyncLifetime
         }
     }
 
-    [Fact]
-    public async Task Sin_Tenant_de_plataforma_no_se_guarda_el_aviso_y_el_ciclo_se_publica_como_fallo()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task Sin_un_unico_Tenant_de_plataforma_no_se_guarda_el_aviso_y_el_ciclo_se_publica_como_fallo(int plataformas)
     {
         _boe.Titulo = TituloVigilado;
         await using (var ambito = _arnes.Servicios.CreateAsyncScope())
         {
             await using var bootstrap = ambito.ServiceProvider.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
-            (await bootstrap.Tenants.Where(tenant => tenant.EsPlataforma)
-                .ExecuteUpdateAsync(cambios => cambios.SetProperty(tenant => tenant.EsPlataforma, false))).Should().Be(1);
+            var otro = _tenantsActivos[1].Id;
+            await bootstrap.Tenants.Where(tenant => tenant.EsPlataforma || tenant.Id == otro)
+                .ExecuteUpdateAsync(cambios => cambios.SetProperty(tenant => tenant.EsPlataforma, plataformas == 2));
+            (await bootstrap.Tenants.CountAsync(tenant => tenant.EsPlataforma)).Should().Be(plataformas);
         }
 
         await CicloAsync();

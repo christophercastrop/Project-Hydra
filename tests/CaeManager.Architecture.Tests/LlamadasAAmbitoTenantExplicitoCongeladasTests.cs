@@ -676,6 +676,8 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             ["src/CaeManager.Infrastructure/Integraciones/IngestaWebhookHostedService.cs"] = 4,
             ["src/CaeManager.Infrastructure/Integraciones/IngestaWebhookWhatsAppHostedService.cs"] = 4,
             ["src/CaeManager.Infrastructure/Retencion/RetencionHostedService.cs"] = 3,
+            // El Tenant de plataforma al guardar los avisos globales, y el Tenant del bucle al publicar el resultado del ciclo.
+            ["src/CaeManager.Infrastructure/VigilanciaNormativa/VigilanciaNormativaBoeHostedService.cs"] = 2,
             // Las tres con el Tenant del bucle: completar la identidad de los buzones antiguos y renovar sus suscripciones
             // (Tenants activos), y el barrido de la guarda transitoria (Tenants no activos).
             ["src/CaeManager.Infrastructure/Integraciones/RenovacionSuscripcionWebhookHostedService.cs"] = 3,
