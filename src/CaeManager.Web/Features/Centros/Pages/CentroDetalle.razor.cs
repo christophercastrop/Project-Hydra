@@ -730,6 +730,8 @@ public partial class CentroDetalle : CaeManager.Web.Components.PaginaInteractiva
     {
         if (_detalle is null || _cargando || _error) return;
         if (!silenciosa && _pestanaEnLectura == _pestana) return;
+        // Sin nada leído que conservar —la lectura falló o sigue en curso—, callar la relectura enseñaría la pestaña como vacía.
+        silenciosa &= !_errorLecturasFase2 && !_cargandoLecturasFase2;
         InvalidarLecturaActiva();
         if (_pestana is not (PestanaDocumentacionCentro or PestanaRequisitos)) return;
         var id = CentroId;

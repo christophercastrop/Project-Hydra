@@ -168,8 +168,10 @@ public class ProponerPlanAsistenteQueryHandler(
         IReadOnlyList<SeleccionCandidatoDto> elegidos = [];
         if (candidatos.Tenants.Count > 0)
         {
-            var solicitadas = PlanDecisionCerrada.SeleccionesValidas(request.Texto, seleccionables
-                .Select(c => new SeleccionSolicitadaDto(c, candidatos.PorCampo[c.Nombre].Select(x => x.ParaDecision()).ToList())));
+            var solicitadas = seleccionables
+                .Select(c => new SeleccionSolicitadaDto(c, candidatos.PorCampo[c.Nombre].Select(x => x.ParaDecision()).ToList()))
+                .Where(s => s.Candidatos.Count > 0)
+                .ToList();
             if (solicitadas.Count > 0)
             {
                 var seleccion = await decisiones.SeleccionarCandidatosAsync(request.Texto, solicitadas, cancellationToken);
@@ -178,11 +180,9 @@ public class ProponerPlanAsistenteQueryHandler(
                 // Un Id que no estaba entre los candidatos enviados no es de la
                 // cartera: incumple el contrato del servicio y se trata como
                 // abstención, nunca como dato del plan ni como pista del Tenant.
-                var enviados = solicitadas.ToDictionary(s => s.Campo.Nombre, s => s.Candidatos, StringComparer.Ordinal);
                 elegidos = seleccion.Valor
-                    .Where(s => enviados.ContainsKey(s.Campo))
                     .Select(s => s.CandidatoId is { } id
-                        && enviados[s.Campo].All(c => c.Id != id)
+                        && (!candidatos.PorCampo.TryGetValue(s.Campo, out var enviados) || enviados.All(c => c.Id != id))
                             ? s with { CandidatoId = null, Confianza = 0 }
                             : s)
                     .ToList();

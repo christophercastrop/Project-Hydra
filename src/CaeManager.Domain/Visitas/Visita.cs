@@ -135,10 +135,17 @@ public class Visita : EntidadBase
 
     /// <summary>
     /// Instante UTC de la entrada prevista en hora peninsular. Cuando la Visita
-    /// no indica hora, se toma la apertura configurada de la jornada.
+    /// no indica hora, se toma la apertura configurada de la jornada. Una hora que no
+    /// existe el día en que el reloj se adelanta (02:30) es la que el reloj marca una
+    /// hora después (03:30); la que se repite al atrasarse se toma en horario de invierno.
     /// </summary>
     public DateTime ObtenerFechaHoraEntrada(TimeOnly horaInicioJornadaDefault)
-        => DiaDeNegocio.EnUtc(FechaInicio, HoraEstimadaAcceso ?? horaInicioJornadaDefault);
+    {
+        var hora = HoraEstimadaAcceso ?? horaInicioJornadaDefault;
+        return DiaDeNegocio.Zona.IsInvalidTime(FechaInicio.ToDateTime(hora, DateTimeKind.Unspecified))
+            ? DiaDeNegocio.EnUtc(FechaInicio, hora.AddHours(1))
+            : DiaDeNegocio.EnUtc(FechaInicio, hora);
+    }
 
     private Visita()
     {

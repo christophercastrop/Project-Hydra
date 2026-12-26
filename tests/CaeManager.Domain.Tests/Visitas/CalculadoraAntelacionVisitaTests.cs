@@ -106,6 +106,43 @@ public class CalculadoraAntelacionVisitaTests
         resultado.Tramo.Should().Be(TramoAntelacion.Estandar);
     }
 
+    // De madrugada el día UTC aún es el anterior: la entrada sigue siendo la del día y la hora de Madrid.
+    [Theory]
+    [InlineData(1, 15, 0, 30, 14, 23, 30)]
+    [InlineData(8, 13, 1, 30, 12, 23, 30)]
+    [InlineData(8, 13, 5, 0, 13, 3, 0)]
+    public void Una_visita_de_madrugada_cuenta_desde_su_hora_de_Madrid_y_es_expres(
+        int mes, int dia, int hora, int minuto, int diaUtc, int horaUtc, int minutoUtc)
+    {
+        var fecha = new DateOnly(2026, mes, dia);
+        var entrada = new Visita(Guid.NewGuid(), fecha, fecha, notas: null, OrigenVisita.Correo, new TimeOnly(hora, minuto))
+            .ObtenerFechaHoraEntrada(InicioJornada);
+
+        var resultado = Calcular(entrada, entrada.AddHours(-120), entrada.AddHours(-100));
+
+        entrada.Should().Be(new DateTime(2026, mes, diaUtc, horaUtc, minutoUtc, 0, DateTimeKind.Utc));
+        resultado.EfectivaHoras.Should().Be(100m);
+        resultado.Tramo.Should().Be(TramoAntelacion.Expres, "nadie está en jornada a esa hora");
+    }
+
+    // 29 de marzo: de las 02:00 se pasa a las 03:00. 25 de octubre: las 02:00-03:00 se repiten.
+    [Theory]
+    [InlineData(3, 29, 1, 30, 0, 30)]
+    [InlineData(3, 29, 2, 0, 1, 0)]
+    [InlineData(3, 29, 2, 30, 1, 30)]
+    [InlineData(3, 29, 3, 0, 1, 0)]
+    [InlineData(10, 25, 1, 30, -1, 30)]
+    [InlineData(10, 25, 2, 30, 1, 30)]
+    [InlineData(10, 25, 3, 0, 2, 0)]
+    public void La_madrugada_del_cambio_de_hora_siempre_da_un_instante(int mes, int dia, int hora, int minuto, int horaUtc, int minutoUtc)
+    {
+        var fecha = new DateOnly(2026, mes, dia);
+        var visita = new Visita(Guid.NewGuid(), fecha, fecha, notas: null, OrigenVisita.Correo, new TimeOnly(hora, minuto));
+
+        visita.ObtenerFechaHoraEntrada(InicioJornada).Should().Be(
+            new DateTime(2026, mes, dia, 0, minutoUtc, 0, DateTimeKind.Utc).AddHours(horaUtc));
+    }
+
     [Fact]
     public void La_entrada_tras_el_cambio_de_hora_se_clasifica_por_las_horas_transcurridas()
     {

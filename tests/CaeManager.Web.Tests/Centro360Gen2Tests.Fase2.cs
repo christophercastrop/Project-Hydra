@@ -60,6 +60,29 @@ public partial class Centro360Gen2Tests
     }
 
     [Fact]
+    public async Task Volver_a_una_pestana_cuya_lectura_fallo_la_vuelve_a_leer()
+    {
+        var id = Guid.NewGuid();
+        var mediador = Registrar(new MediatorFalso
+        {
+            Retener = p => p is ObtenerDocumentacionEmpresasDeCentroQuery ? Task.FromException(new InvalidOperationException()) : null
+        });
+        mediador.Detalles[id] = Detalle(id, "Centro Sur");
+        mediador.Requisitos[id] = [RequisitoDeFormacion(Guid.NewGuid(), bloquea: true)];
+        mediador.DocumentacionEmpresas[id] = [new(Guid.NewGuid(), "Empresa Sur", false,
+            [new(Guid.NewGuid(), "Seguro", Guid.NewGuid(), EstadoDocumento.Vigente, new(2027, 1, 1), false)])];
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"centros/{id}?pestana=documentacion-centro");
+        var cut = Renderizar(id);
+
+        await cut.Find("[role=tab][aria-controls$='-requisitos']").ClickAsync(new MouseEventArgs());
+        cut.Find(".centro-requisito-nombre").TextContent.Should().Contain("Formación");
+        mediador.Retener = null;
+        await cut.Find("[role=tab][aria-controls$='-documentacion-centro']").ClickAsync(new MouseEventArgs());
+
+        cut.Find(".centro-documentacion-fila").TextContent.Should().Contain("Seguro");
+    }
+
+    [Fact]
     public async Task Requisitos_conserva_sus_filas_al_terminar_la_lectura_de_otra_pestana()
     {
         var id = Guid.NewGuid();

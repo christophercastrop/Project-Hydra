@@ -69,8 +69,7 @@ public sealed class PlanDecisionCerrada
     /// <summary>
     /// Opciones por pregunta sin contar la abstención. El proveedor anterior
     /// rechazaba más de 255 en total, y el tope se conserva para acotar el
-    /// tamaño de cada petición. Si la lista supera el tope, el dato queda
-    /// pendiente de selección manual en el plan.
+    /// tamaño de cada petición; los candidatos se filtran antes de preguntar.
     /// </summary>
     public const int MaximoCandidatos = 254;
 
@@ -176,15 +175,24 @@ public sealed class PlanDecisionCerrada
 
         foreach (var seleccion in selecciones)
         {
-            var nombres = NombresParaSeleccion(seleccion, enmascarado);
-            if (nombres.EsFallido)
-                return Result.Fallo<PlanDecisionCerrada>(nombres.Error);
+            var errorSeleccion = ValidarSeleccion(seleccion);
+            if (errorSeleccion is not null)
+                return Result.Fallo<PlanDecisionCerrada>(errorSeleccion);
 
             // Claves opacas: ni el nombre del candidato ni nada del texto de la
             // orden viaja como clave. Así dos homónimos no chocan, y lo que el
             // modelo devuelve solo puede resolverse contra esta lista.
+            // La descripción de la opción sale hacia el proveedor: el nombre del
+            // candidato pasa por el mismo enmascarado y la misma tabla que la orden. Un
+            // teléfono en un Centro rotulado con su número no sale en claro, y sigue
+            // casando con la orden que lo nombra.
+            var nombres = EnmascaradorIdentificadores.EnmascararConTablaDe(
+                enmascarado, seleccion.Candidatos.Select(c => c.Nombre).ToList());
+            if (nombres.Select(n => n.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != nombres.Count)
+                return Invalido($"El dato «{seleccion.Campo.Nombre}» tiene candidatos que solo se distinguen por un teléfono.");
+
             var opciones = seleccion.Candidatos
-                .Select((c, i) => new OpcionCerrada($"{PrefijoCandidato}{i + 1}", nombres.Valor[i], c.Id.ToString()))
+                .Select((c, i) => new OpcionCerrada($"{PrefijoCandidato}{i + 1}", nombres[i], c.Id.ToString()))
                 .Append(new OpcionCerrada(CatalogoOrdenesAsistente.Abstencion, CriterioAbstencionSeleccion, Valor: null))
                 .ToList();
 
@@ -275,29 +283,6 @@ public sealed class PlanDecisionCerrada
             return Error.Crear("DecisionCerrada.TextoDemasiadoLargo", "La orden es demasiado larga para analizarla.");
 
         return null;
-    }
-
-    internal static IReadOnlyList<SeleccionSolicitadaDto> SeleccionesValidas(
-        string textoOrden, IEnumerable<SeleccionSolicitadaDto> selecciones)
-    {
-        var enmascarado = EnmascaradorIdentificadores.Enmascarar(textoOrden);
-        return selecciones.Where(s => NombresParaSeleccion(s, enmascarado).EsExitoso).ToList();
-    }
-
-    private static Result<IReadOnlyList<string>> NombresParaSeleccion(
-        SeleccionSolicitadaDto seleccion, TextoEnmascarado enmascarado)
-    {
-        if (ValidarSeleccion(seleccion) is { } error)
-            return Result.Fallo<IReadOnlyList<string>>(error);
-
-        // La orden y sus opciones comparten marcadores para que coincidan también los teléfonos.
-        var nombres = EnmascaradorIdentificadores.EnmascararConTablaDe(
-            enmascarado, seleccion.Candidatos.Select(c => c.Nombre).ToList());
-        if (nombres.Select(n => n.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != nombres.Count)
-            return Result.Fallo<IReadOnlyList<string>>(ErrorInvalido(
-                $"El dato «{seleccion.Campo.Nombre}» tiene candidatos que solo se distinguen por un teléfono."));
-
-        return Result.Exito(nombres);
     }
 
     private static Error? ValidarSeleccion(SeleccionSolicitadaDto seleccion)
