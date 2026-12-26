@@ -12,7 +12,6 @@ SQL función public.encargo_administracion_exige_operador_de_la_operacion :: Asi
 SQL política cuentas_lectura ON public.AspNetUsers :: AsignacionesCartera = 1
 SQL política cuentas_lectura ON public.AspNetUsers :: AsignacionesOperacion = 1
 src/CaeManager.Application/Dashboard/TarifasOperadorCae/TarifasOperadorCae.cs :: AutorizacionTarifasOperadorCae.GestionaAsync · AsignacionesOperacion = 1
-src/CaeManager.Application/Dashboard/TarifasOperadorCae/TarifasOperadorCae.cs :: AutorizacionTarifasOperadorCae.VigenciasPorTenantBeneficiarioAsync · AsignacionesOperacion = 1
 src/CaeManager.Application/Tenants/TenantsBeneficiariosAutorizados.cs :: TenantsBeneficiariosAutorizados.OperacionesPorPerfil · AsignacionesOperacion = 1
 src/CaeManager.Infrastructure/Autorizacion/DirectorioUsuariosTenant.cs :: DirectorioUsuariosTenant.TieneVinculoOperativoAsync · AsignacionesCartera = 1
 src/CaeManager.Infrastructure/MultiTenancy/RetiradaTenantDemoService.cs :: RetiradaTenantDemoService.RetirarAsync · AsignacionesCartera = 1

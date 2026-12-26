@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Application.Tenants.Encargo;
@@ -135,7 +136,7 @@ public class ObtenerArchivoInboundQueryHandler(
         {
             contenido = await OriginalesInbound.LeerAsync(almacenOriginales, archivo, cancellationToken);
         }
-        catch (FileNotFoundException)
+        catch (Exception error) when (AperturaDeArchivo.NoLlegoAAbrirse(error))
         {
             return null;
         }

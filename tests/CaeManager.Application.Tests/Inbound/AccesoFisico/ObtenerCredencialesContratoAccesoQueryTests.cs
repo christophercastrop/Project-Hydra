@@ -147,6 +147,23 @@ public class ObtenerCredencialesContratoAccesoQueryTests
     }
 
     [Fact]
+    public async Task El_acceso_de_hoy_cuenta_todos_los_contratos_asignados_del_Centro()
+    {
+        var formacion = ConFormacionQueBloquea();
+        foreach (var (persona, nombre) in new[] { (_ana, "Ana Pérez"), (_luis, "Luis Gómez") })
+            _evidencias.Add(Evidencia(_contrato.Id, persona, nombre, formacion.Id, new DateOnly(2026, 6, 1)));
+        var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        _contratos.SembrarAsignacion(otro, _tenantContratista, _ana);
+
+        var filas = (await Consultar())!.Trabajadores.ToDictionary(t => t.TrabajadorOrigenId, t => t.AccesoHoy);
+
+        filas[_ana].Should().Be(EstadoAptitudInbound.NoApto);
+        filas[_luis].Should().Be(EstadoAptitudInbound.Apto);
+    }
+
+    [Fact]
     public async Task Quien_solo_lee_no_recibe_el_aviso_de_reemision()
     {
         _contratos.DocumentosActuales[(_tenantContratista, _ana)] = "87654321X";

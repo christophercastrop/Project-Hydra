@@ -116,6 +116,51 @@ public class AcreditacionesAlCorregirElDocumentoTests
         escenario.DebenSeguirIgual();
     }
 
+    /// <summary>
+    /// La ficha se abrió con otro plazo: enseñó el vencimiento vacío (la fecha era la calculada) o el que hubiera, y al
+    /// guardar el tipo ya es otro. Lo que nadie tocó no es una decisión.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 6, false)] // el plazo se amplió a 12 meses
+    [InlineData(true, 24, false)] // se acortó a 12
+    [InlineData(true, null, true)] // ahora vence automáticamente; la ficha enseñaba «no caduca»
+    [InlineData(false, 6, false)] // dejó de vencer automáticamente
+    [InlineData(false, 6, false, false)] // lo mismo, sin cambiar siquiera la nota
+    public async Task Cambiar_solo_la_nota_con_la_ficha_abierta_antes_de_cambiar_el_tipo_conserva_la_vigencia(
+        bool automatico, int? mesesGuardados, bool noCaducaEnsenado, bool cambiaLaNota = true)
+    {
+        var escenario = new Escenario(automatico);
+        var documento = escenario.Documento;
+        var guardada = mesesGuardados is { } meses
+            ? VigenciaDocumento.VenceEl(documento.FechaEmision.AddMonths(meses))
+            : VigenciaDocumento.NoCaduca;
+        documento.CorregirVigencia(documento.FechaEmision, guardada);
+
+        await escenario.GuardarAsync(new RenovarDocumentoCommand(
+            documento.Id, documento.FechaEmision, null, null, cambiaLaNota ? "Nota interna" : documento.Comentarios, documento.Version,
+            NoCaduca: noCaducaEnsenado, VencimientoRevisado: true, VencimientoSinTocar: true));
+
+        documento.Comentarios.Should().Be(cambiaLaNota ? "Nota interna" : null);
+        documento.Vigencia.Should().Be(guardada);
+        escenario.DebenSeguirIgual();
+    }
+
+    /// <summary>La fecha que nadie vio salía de la emisión que se corrige: queda por confirmar, no se da por buena.</summary>
+    [Fact]
+    public async Task Corregir_la_emision_de_un_tipo_que_dejo_de_vencer_automaticamente_deja_la_vigencia_sin_confirmar()
+    {
+        var escenario = new Escenario(automatico: false);
+        var documento = escenario.Documento;
+        documento.FechaVencimiento.Should().NotBeNull("precondición");
+
+        await escenario.GuardarAsync(new RenovarDocumentoCommand(
+            documento.Id, documento.FechaEmision.AddDays(-1), null, null, null, documento.Version,
+            VencimientoRevisado: true, VencimientoSinTocar: true));
+
+        documento.Vigencia.Should().Be(VigenciaDocumento.SinConfirmar);
+        escenario.DebenVolverAPendiente();
+    }
+
     [Theory]
     [InlineData("emision")]
     [InlineData("vencimiento")]
