@@ -4,9 +4,9 @@ using Xunit;
 namespace CaeManager.Architecture.Tests;
 
 /// <summary>
-/// <c>Program.cs</c> usa la configuración de <c>RegistroDePeticiones</c>. Su comportamiento lo prueba
-/// <c>RegistroDePeticionesTests</c> en Web.Tests; este trinquete solo vigila que <c>Program.cs</c> la use, porque el
-/// proyecto no tiene un <c>WebApplicationFactory</c> que lo observe.
+/// <c>Program.cs</c> usa la configuración de <c>RegistroDePeticiones</c> y el formato de <c>FormatoDeTextoDelRegistro</c>.
+/// Su comportamiento lo prueban sus clases de Web.Tests; estos trinquetes solo vigilan que <c>Program.cs</c> los use, porque
+/// el proyecto no tiene un <c>WebApplicationFactory</c> que lo observe.
 /// </summary>
 public class RegistroDePeticionesEnProgramTests
 {
@@ -18,6 +18,16 @@ public class RegistroDePeticionesEnProgramTests
 
         program.Should().Contain("app.UseSerilogRequestLogging(RegistroDePeticiones.Configurar);", Exactly.Once())
             .And.Contain("UseSerilogRequestLogging(", Exactly.Once());
+    }
+
+    [Fact]
+    public void Program_escribe_la_consola_y_el_fichero_del_registro_con_FormatoDeTextoDelRegistro()
+    {
+        var program = LimpiadorDeComentarios.Quitar(
+            File.ReadAllText(Path.Combine(RaizDelRepositorio(), "src", "CaeManager.Web", "Program.cs")), razor: false);
+
+        program.Should().Contain("FormatoDeTextoDelRegistro.Escribir(loggerConfiguration.WriteTo, rutaLogsAbsoluta);", Exactly.Once())
+            .And.NotContain(".WriteTo.Console(").And.NotContain(".WriteTo.File(");
     }
 
     private static string RaizDelRepositorio()

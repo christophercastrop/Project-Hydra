@@ -12,6 +12,7 @@ using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Plataforma;
+using CaeManager.Domain.Reclamaciones;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Exportacion;
 using CaeManager.Infrastructure.Identity;
@@ -84,6 +85,8 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
             new ReclamacionBuzonIntegracion("exportado@example.com", null, _tenantA, Guid.NewGuid(), DateTime.UtcNow),
             new ReclamacionBuzonIntegracion("ajeno@example.com", null, _tenantB, Guid.NewGuid(), DateTime.UtcNow));
         await _propietario.SaveChangesAsync();
+        await EnvioAsync(_tenantA, "destinatario-exportado@example.com", "copia-exportada@example.com");
+        await EnvioAsync(_tenantB, "destinatario-ajeno@example.com", "copia-ajena@example.com");
 
         var administrador = await _propietario.Roles.Where(r => r.Name == Roles.Administrador).Select(r => r.Id).SingleAsync();
         var consulta = await _propietario.Roles.Where(r => r.Name == Roles.Consulta).Select(r => r.Id).SingleAsync();
@@ -424,7 +427,7 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
         texto.Should().NotContain(ContrasenaPortal);
         texto.Should().NotContain("PasswordHash").And.NotContain("SecurityStamp");
         texto.Should().NotContain(ContrasenaZip);
-        texto.Should().NotContain("ajeno@example.com");
+        texto.Should().NotContain("ajeno@example.com").And.NotContain("copia-ajena@example.com");
 
         using var manifiesto = await JsonDocument.ParseAsync(zip.GetInputStream(zip.GetEntry(ArchivoExportacion.RutaManifiesto)));
         manifiesto.RootElement.GetProperty("tenantId").GetGuid().Should().Be(_tenantA);
@@ -438,6 +441,12 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
         reclamaciones.RootElement.GetArrayLength().Should().Be(1);
         reclamaciones.RootElement[0].GetProperty("TenantPropietarioId").GetGuid().Should().Be(_tenantA);
         reclamaciones.RootElement[0].GetProperty("BuzonEmail").GetString().Should().Be("exportado@example.com");
+
+        // Listas guardadas en un campo privado: salen con el nombre de la propiedad que las expone.
+        using var envios = await JsonDocument.ParseAsync(zip.GetInputStream(zip.GetEntry("datos/EnvioReclamacion.json")));
+        var envio = envios.RootElement.EnumerateArray().Should().ContainSingle().Subject;
+        envio.GetProperty("Entregados").EnumerateArray().Select(d => d.GetString()).Should().Equal("destinatario-exportado@example.com");
+        envio.GetProperty("EntregadosEnCopia").EnumerateArray().Select(d => d.GetString()).Should().Equal("copia-exportada@example.com");
 
         await using var control = CrearPropietario();
         var auditoria = await control.RegistrosAuditoria.IgnoreQueryFilters()
@@ -624,6 +633,16 @@ public class ExportacionCompletaTenantBajoRuntimeTests : IAsyncLifetime
             empresa.MarcarComoEliminado(Guid.NewGuid());
         await _propietario.SaveChangesAsync();
         return empresa.Id;
+    }
+
+    private async Task EnvioAsync(Guid tenantId, string destinatario, string enCopia)
+    {
+        using var ambito = AmbitoTenantExplicito.Establecer(tenantId);
+        var envio = EnvioReclamacion.Iniciar(Guid.NewGuid(), new string('a', EnvioReclamacion.LongitudHuella), DateTime.UtcNow);
+        envio.RegistrarEntrega(destinatario, enCopia: false);
+        envio.RegistrarEntrega(enCopia, enCopia: true);
+        _propietario.EnviosReclamacion.Add(envio);
+        await _propietario.SaveChangesAsync();
     }
 
     private async Task<(Guid Id, string Correo)> CuentaAsync(Guid tenantId, Guid rolId, string? correoFijo = null)

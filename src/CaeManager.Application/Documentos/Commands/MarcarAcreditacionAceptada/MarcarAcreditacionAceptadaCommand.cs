@@ -22,7 +22,7 @@ namespace CaeManager.Application.Documentos.Commands.MarcarAcreditacionAceptada;
 /// </para>
 /// </summary>
 [AreaDelEncargo("Documentos")]
-public record MarcarAcreditacionAceptadaCommand(Guid AcreditacionId, VigenciaEnPlataforma Vigencia) : ICommand<ResultadoAnotacionAcreditacionDto>, ICambiaEstadoDeAcreditacion;
+public record MarcarAcreditacionAceptadaCommand(Guid AcreditacionId, VigenciaEnPlataforma Vigencia, Guid VersionEsperada) : ICommand<ResultadoAnotacionAcreditacionDto>, ICambiaEstadoDeAcreditacion;
 
 public class MarcarAcreditacionAceptadaCommandHandler(
     IAcreditacionDocumentoPlataformaRepository acreditacionRepositorio, IDocumentoRepository documentoRepositorio,
@@ -36,6 +36,9 @@ public class MarcarAcreditacionAceptadaCommandHandler(
             centrosContext, recargar: true, cancellationToken);
         if (acreditacion is null)
             return Result.Fallo<ResultadoAnotacionAcreditacionDto>(Error.Crear("Acreditacion.NoEncontrada", "No encontramos esta acreditación."));
+
+        if (acreditacion.Version != request.VersionEsperada)
+            return Result.Fallo<ResultadoAnotacionAcreditacionDto>(AcreditacionSubible.CambiadaDesdeQueSeVio);
 
         var estadoPrevio = acreditacion.Estado;
         var vigenciaPrevia = acreditacion.Vigencia;

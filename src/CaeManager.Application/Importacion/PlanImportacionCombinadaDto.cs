@@ -24,6 +24,10 @@ namespace CaeManager.Application.Importacion;
 /// Nombre y CIF válido de las filas de Clientes que el análisis no admite por otra causa. La escritura los usa para no
 /// llevar ese nombre a un Cliente empresarial con otro CIF.
 /// </param>
+/// <param name="ClientesCitados">
+/// El Cliente empresarial al que llevaba, al analizar, cada nombre citado en Empresas y Centros que no está en la hoja
+/// Clientes (<see cref="Guid.Empty"/> si llevaba a varios). Con «Reemplazar», si uno lleva ya a otro, no se escribe nada.
+/// </param>
 public record PlanImportacionCombinadaDto(
     Guid OperacionId,
     IReadOnlyList<ClienteImportadoDto> Clientes,
@@ -32,7 +36,8 @@ public record PlanImportacionCombinadaDto(
     IReadOnlyList<TrabajadorImportadoDto> Trabajadores,
     IReadOnlyList<ItemImportacionDto> Advertencias,
     IReadOnlyList<ItemImportacionDto> Omitidos,
-    IReadOnlyList<ClienteOmitidoDto>? ClientesOmitidos = null);
+    IReadOnlyList<ClienteOmitidoDto>? ClientesOmitidos = null,
+    IReadOnlyDictionary<string, Guid>? ClientesCitados = null);
 
 public record ClienteOmitidoDto(string RazonSocial, string Cif);
 
@@ -44,9 +49,13 @@ public record ClienteImportadoDto(string RazonSocial, string Cif, bool EsCritico
 /// <paramref name="ClientesAsociados"/> no significa que el archivo lo quitara: la escritura no cierra ninguna Relación
 /// Empresarial de la fila.
 /// </param>
+/// <param name="ClientesConRelacion">
+/// Los Clientes empresariales con Relación Empresarial vigente con esta Empresa al analizar, dentro del ámbito de quien carga.
+/// La escritura solo cierra Relaciones de esta lista; si tuviera que cerrar otra, o la lista falta, no escribe nada.
+/// </param>
 public record EmpresaCombinadaImportadaDto(
     string RazonSocial, IReadOnlyList<string> ClientesAsociados, bool YaExiste, int Fila = 0,
-    IReadOnlyList<string>? ClientesDescartados = null);
+    IReadOnlyList<string>? ClientesDescartados = null, IReadOnlyList<Guid>? ClientesConRelacion = null);
 
 public record CentroImportadoDto(
     string Nombre,

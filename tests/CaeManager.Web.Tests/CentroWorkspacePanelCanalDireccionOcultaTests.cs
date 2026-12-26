@@ -146,7 +146,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         return (cut, mediador);
     }
 
-    private (IRenderedComponent<CentroWorkspacePanel> Cut, MediatorFalso Mediador) Pintar(string? url, bool oculta, bool conPlataforma = true)
+    private (IRenderedComponent<CentroWorkspacePanel> Cut, MediatorFalso Mediador) Pintar(string? url, bool oculta, bool conPlataforma = true, int conAlgoAnotado = 0)
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         this.ConRolDeEscritura();
@@ -156,7 +156,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
                 "Centro Logístico Norte", "C-001", null, null, null, Guid.NewGuid()),
             new CanalGestionResumenDto(Guid.NewGuid(), TipoCanalGestion.Plataforma, "Acceso principal", true,
                 conPlataforma ? _plataformaGuardada : null, conPlataforma ? "Portal" : null,
-                url, null, null, null, false, Guid.NewGuid(), oculta));
+                url, null, null, null, false, Guid.NewGuid(), oculta, conAlgoAnotado));
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddScoped<ToastService>();
         Services.AddScoped<ContextWorkspaceService>();
@@ -171,6 +171,57 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
             .Add(c => c.PestanaActiva, "plataforma"));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Acceso principal"));
         return (cut, mediador);
+    }
+
+    [Theory]
+    [InlineData("correccion", MotivoCambioDeProveedor.CorreccionDeLaPlataforma, "se conserva")]
+    [InlineData("cambio", MotivoCambioDeProveedor.CambioDePlataforma, "3 documentos de este acceso volverán a «Pendiente de subir»")]
+    public async Task Cambiar_de_plataforma_pide_el_motivo_dice_cuantos_documentos_vuelven_y_lo_envia(
+        string opcion, MotivoCambioDeProveedor motivo, string aviso)
+    {
+        var (cut, mediador) = Pintar(Guardada, oculta: false, conAlgoAnotado: 3);
+        await Boton(cut, "Editar").ClickAsync(new MouseEventArgs());
+        cut.FindAll("[data-pieza=motivo-plataforma]").Should().BeEmpty("con la misma plataforma no hay nada que preguntar");
+
+        await Boton(cut, "¿No es correcta? Elegir manualmente").ClickAsync(new MouseEventArgs());
+        var selector = cut.FindComponent<SelectorEntidad>();
+        await cut.InvokeAsync(() => selector.Instance.ValorChanged.InvokeAsync(Catalogo[0].Id.ToString()));
+
+        await cut.Find($"[data-motivo={opcion}]").ChangeAsync(new ChangeEventArgs { Value = "on" });
+        cut.Find("[data-pieza=motivo-plataforma]").TextContent.Should().Contain(aviso);
+        await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+
+        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle().Which.MotivoDelCambio.Should().Be(motivo);
+    }
+
+    [Fact]
+    public async Task El_motivo_elegido_para_una_plataforma_no_vale_para_otra()
+    {
+        var (cut, mediador) = Pintar(Guardada, oculta: false, conAlgoAnotado: 3);
+        await Boton(cut, "Editar").ClickAsync(new MouseEventArgs());
+        await Boton(cut, "¿No es correcta? Elegir manualmente").ClickAsync(new MouseEventArgs());
+        Task Elegir(Guid id) => cut.InvokeAsync(() => cut.FindComponent<SelectorEntidad>().Instance.ValorChanged.InvokeAsync(id.ToString()));
+
+        await Elegir(Catalogo[0].Id);
+        await cut.Find("[data-motivo=correccion]").ChangeAsync(new ChangeEventArgs { Value = "on" });
+        await Elegir(Guid.NewGuid());
+
+        cut.Find("[data-motivo=correccion]").HasAttribute("checked").Should().BeFalse();
+        await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle().Which.MotivoDelCambio.Should().BeNull();
+    }
+
+    /// <summary>Al guardar el acceso, la pantalla que hay detrás vuelve a leer: sus acreditaciones pueden haber cambiado.</summary>
+    [Fact]
+    public async Task Guardar_el_acceso_avisa_a_la_pantalla_de_detras()
+    {
+        var (cut, _) = await AbrirEdicionAsync(Guardada, oculta: false);
+        var avisos = new List<EntidadWorkspace>();
+        Services.GetRequiredService<ContextWorkspaceService>().OnEntidadGuardada += (tipo, _) => avisos.Add(tipo);
+
+        await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+
+        avisos.Should().Equal(EntidadWorkspace.Centro);
     }
 
     private static string TextoDe(IRenderedComponent<CentroWorkspacePanel> cut) => string.Concat(cut.Nodes.Select(n => n.TextContent));
@@ -329,7 +380,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
             cut.WaitForAssertion(() => mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle());
         }
 
-        CamposDelCanal(cut).Should().HaveCountGreaterThan(4).And.OnlyContain(c => c.HasAttribute("disabled"));
+        cut.WaitForAssertion(() => CamposDelCanal(cut).Should().HaveCountGreaterThan(4).And.OnlyContain(c => c.HasAttribute("disabled")));
         await EscribirDireccionAsync(cut, "");
         await Control(cut, "Notas").InputAsync(new ChangeEventArgs { Value = "Tarde" });
         await cut.Find(CasillaCredenciales).ChangeAsync(new ChangeEventArgs { Value = false });
@@ -418,7 +469,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         var quitar = ManejadorDeCasilla(cut, "data-quitar-direccion");
         var elegir = cut.FindComponents<SelectorEntidad>().Single(s => s.Instance.Etiqueta == "Plataforma").Instance.ValorChanged;
         var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
-        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle("barrera: el guardado se envió");
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle("barrera: el guardado se envió"));
         respuesta.SetResult(Result.Fallo(Error.Crear("Canal.Prueba", "Rechazo")));
         await guardado.WaitAsync(TimeSpan.FromSeconds(10));
 
@@ -451,7 +502,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         Task EscribirAsync(string texto) =>
             cut.InvokeAsync(() => (Task)manejador.Invoke(campo, [new ChangeEventArgs { Value = texto }])!);
         var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
-        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle("barrera: el guardado se envió");
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle("barrera: el guardado se envió"));
 
         await EscribirAsync("A");
         respuesta.SetResult(Result.Fallo(Error.Crear("Canal.Prueba", "Rechazo")));
@@ -501,9 +552,9 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         await Boton(cut, "Añadir acceso").ClickAsync(new MouseEventArgs());
         await Control(cut, "Tipo de canal").ChangeAsync(new ChangeEventArgs { Value = tipo });
         var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
-        mediador.Enviadas.OfType<CrearCanalGestionCommand>().Should().ContainSingle("barrera: el guardado se envió");
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<CrearCanalGestionCommand>().Should().ContainSingle("barrera: el guardado se envió"));
 
-        CamposDelCanal(cut).Should().HaveCountGreaterThan(4).And.OnlyContain(c => c.HasAttribute("disabled"));
+        cut.WaitForAssertion(() => CamposDelCanal(cut).Should().HaveCountGreaterThan(4).And.OnlyContain(c => c.HasAttribute("disabled")));
         string[] Creados() => [.. CamposDelCanal(cut).Select(c => c.Id).OfType<string>().Where(id => id.Length > 0)];
         var antes = Creados();
         antes.Should().HaveCountGreaterThan(4);
@@ -528,7 +579,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         _resolucion.PorUrl = respuesta.Task;
         await Control(cut, "URL de acceso").InputAsync(new ChangeEventArgs { Value = Otra });
         var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
-        DrawerDeEdicion(cut).Guardando.Should().BeTrue("barrera: el guardado espera");
+        cut.WaitForAssertion(() => DrawerDeEdicion(cut).Guardando.Should().BeTrue("barrera: el guardado espera"));
 
         await cut.InvokeAsync(() => DrawerDeEdicion(cut).VisibleChanged.InvokeAsync(false));
         await guardado.WaitAsync(TimeSpan.FromSeconds(10));
@@ -555,7 +606,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         var (cut, mediador) = await AbrirEdicionAsync(Guardada, oculta: false);
         mediador.RespuestaAlEditar = respuesta.Task;
         var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
-        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle("barrera: el guardado se envió");
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle("barrera: el guardado se envió"));
         await cut.InvokeAsync(() => DrawerDeEdicion(cut).VisibleChanged.InvokeAsync(false));
         await Boton(cut, "Editar").ClickAsync(new MouseEventArgs());
         CamposDelCanal(cut).Should().OnlyContain(c => !c.HasAttribute("disabled"));
@@ -658,7 +709,7 @@ public class CentroWorkspacePanelCanalDireccionOcultaTests : BunitContext
         var (cut, mediador) = await AbrirEdicionAsync(Guardada, oculta: false);
         mediador.RespuestaAlEditar = respuesta.Task;
         var guardado = Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
-        mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle("barrera: el guardado se envió");
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<EditarCanalGestionCommand>().Should().ContainSingle("barrera: el guardado se envió"));
         await cut.InvokeAsync(() => DrawerDeEdicion(cut).VisibleChanged.InvokeAsync(false));
         await Boton(cut, "Editar").ClickAsync(new MouseEventArgs());
 

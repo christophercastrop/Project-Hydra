@@ -63,6 +63,12 @@ internal sealed record EvaluacionAptitudCentro(
     /// <summary>El estado en cada contrato donde el Trabajador tiene identidad propia. Para entrar basta el mejor; para trabajar, el suyo.</summary>
     internal IReadOnlyDictionary<(Guid Trabajador, Guid Contrato), EstadoAptitudInbound> EstadosPorContrato { get; init; }
         = new Dictionary<(Guid Trabajador, Guid Contrato), EstadoAptitudInbound>();
+    /// <summary>Los contratos que cuentan hoy donde al Trabajador le falta algo que bloquea, tenga o no identidad propia en ellos.</summary>
+    internal IReadOnlySet<(Guid TenantTec, Guid Trabajador, Guid Contrato)> SinCompletar { get; init; }
+        = new HashSet<(Guid, Guid, Guid)>();
+
+    internal bool TieneOtroSinCompletar(Guid tenantTec, Guid trabajador, Guid contratoId) =>
+        SinCompletar.Any(s => s.TenantTec == tenantTec && s.Trabajador == trabajador && s.Contrato != contratoId);
 
     // Una identidad tomada de otro contrato sirve para mostrar un bloqueo, nunca para acreditar este trabajo. Tampoco basta con que
     // pueda entrar por otro contrato: el permiso exige estar Apto en el suyo.
@@ -258,6 +264,7 @@ internal sealed class EvaluadorAptitudInbound(
         var identidades = new Dictionary<(Guid Trabajador, Guid Contrato), IEvidenciaValorable>();
         var estadosPorContrato = new Dictionary<(Guid Trabajador, Guid Contrato), EstadoAptitudInbound>();
         var faltasDeSalud = new HashSet<(Guid Trabajador, Guid Contrato)>();
+        var sinCompletar = new HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato)>();
         // Lo que es de la persona y no de un contrato: no lo levanta estar en regla en otro.
         var bloqueosPersonales = new Dictionary<Guid, FilaInterna>();
         var empresasCitadas = new Dictionary<(Guid Trabajador, Guid Contrato), Guid>();
@@ -336,7 +343,10 @@ internal sealed class EvaluadorAptitudInbound(
                         faltasDeSalud.Add((trabajador, contrato.Id));
                     AnotarNoAptoSinExigirlo(trabajador, identidad, contrato, participacion.EmpresaContratistaId);
                     if (fila.Dto.Estado == EstadoAptitudInbound.NoApto)
+                    {
+                        sinCompletar.Add((tenantTec, trabajador, contrato.Id));
                         bloqueos?.Add((trabajador, participacion.EmpresaContratistaId));
+                    }
                     else if (faltasDeSaludAlInicio?.Contains((trabajador, contrato.Id)) == true)
                         fila = fila with { Dto = fila.Dto with { Estado = EstadoAptitudInbound.NoApto } };
 
@@ -399,7 +409,10 @@ internal sealed class EvaluadorAptitudInbound(
         {
             // Aunque ese día ya no quede ningún contrato que acredite su identidad, aquí lo que falta son documentos.
             if (bloqueo.Requisitos.Any(e => e.Resultado.Estado == EstadoAptitudInbound.NoApto))
+            {
+                sinCompletar.Add((bloqueo.Origen, bloqueo.Trabajador, bloqueo.Contrato.Id));
                 bloqueos?.Add((bloqueo.Trabajador, bloqueo.Empresa));
+            }
             if (!masRecientePorTrabajador.TryGetValue(bloqueo.Trabajador, out var acreditada)
                 || acreditada.Identidad.TenantOrigenId != bloqueo.Origen)
                 continue;
@@ -443,6 +456,7 @@ internal sealed class EvaluadorAptitudInbound(
             Reemisiones = reemisiones,
             EstadosPorContrato = estadosPorContrato,
             FaltasDeSalud = faltasDeSalud,
+            SinCompletar = sinCompletar,
         };
     }
 

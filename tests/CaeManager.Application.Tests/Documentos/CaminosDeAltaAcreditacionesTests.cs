@@ -947,6 +947,11 @@ public class CaminosDeAltaAcreditacionesTests
         public Task<IReadOnlyList<TrabajoAnalisisDocumento>> ObtenerEstancadosAsync(TimeSpan umbral, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
+        public Task<IReadOnlyList<TrabajoAnalisisDocumento>> ObtenerPorDocumentosAsync(
+            IReadOnlyCollection<Guid> documentoIds, TipoAnalisisDocumento tipo, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<TrabajoAnalisisDocumento>>(Trabajos
+                .Where(t => t.Tipo == tipo && documentoIds.Contains(t.DocumentoId)).OrderByDescending(t => t.CreadoEnUtc).ToList());
+
         public Task<int> ContarActivosAsync(CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
     }
@@ -968,6 +973,10 @@ public class CaminosDeAltaAcreditacionesTests
             throw new NotSupportedException();
 
         public Task<IReadOnlyList<TrabajoAnalisisDocumento>> ObtenerEstancadosAsync(TimeSpan umbral, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<TrabajoAnalisisDocumento>> ObtenerPorDocumentosAsync(
+            IReadOnlyCollection<Guid> documentoIds, TipoAnalisisDocumento tipo, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
         public Task<int> ContarActivosAsync(CancellationToken cancellationToken = default) =>

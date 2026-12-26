@@ -512,7 +512,9 @@ public class IngestaWebhookWhatsAppService(
         // Reparto equitativo por carga: el miembro con menos conversaciones
         // WhatsApp vivas asignadas; empate → orden estable por Id. Se pregunta en ese orden y solo hasta el primero que puede.
         var cargas = await conversacionRepositorio.ContarWhatsAppVivasPorEjecutivoAsync(miembros, cancellationToken);
-        foreach (var miembroId in miembros.OrderBy(m => cargas.GetValueOrDefault(m, 0)).ThenBy(m => m))
+        // Las que este mismo evento acaba de asignar aún no están en la base.
+        var sinGuardar = _asignacionesPorConfirmar.ToLookup(a => a.Conversacion.EjecutivoAsignadoId);
+        foreach (var miembroId in miembros.OrderBy(m => cargas.GetValueOrDefault(m, 0) + sinGuardar[m].Count()).ThenBy(m => m))
             yield return miembroId;
     }
 

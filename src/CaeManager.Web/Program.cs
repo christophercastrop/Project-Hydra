@@ -137,9 +137,8 @@ builder.Host.UseSerilog((context, services, loggerConfiguration) =>
         // Sin esto, los eventos de varias réplicas o de varios despliegues
         // se mezclan sin poder separarse una vez en la nube.
         .Enrich.WithProperty("Aplicacion", "CaeManager")
-        .Enrich.WithProperty("Entorno", context.HostingEnvironment.EnvironmentName)
-        .WriteTo.Console()
-        .WriteTo.File(rutaLogsAbsoluta, rollingInterval: RollingInterval.Day, retainedFileCountLimit: 31);
+        .Enrich.WithProperty("Entorno", context.HostingEnvironment.EnvironmentName);
+    FormatoDeTextoDelRegistro.Escribir(loggerConfiguration.WriteTo, rutaLogsAbsoluta);
 
     if (!string.IsNullOrWhiteSpace(urlSeq))
         loggerConfiguration.WriteTo.Seq(urlSeq, apiKey: apiKeySeq);

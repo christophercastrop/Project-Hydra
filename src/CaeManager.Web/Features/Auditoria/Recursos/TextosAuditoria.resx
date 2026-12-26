@@ -168,6 +168,12 @@
   <data name="Accion_Renovado" xml:space="preserve">
     <value>Renovado</value>
   </data>
+  <data name="Accion_PlataformaCambiada" xml:space="preserve">
+    <value>Plataforma CAE cambiada</value>
+  </data>
+  <data name="Accion_PlataformaCorregida" xml:space="preserve">
+    <value>Plataforma CAE corregida</value>
+  </data>
   <data name="Accion_Suspendido" xml:space="preserve">
     <value>Suspendido</value>
   </data>

@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Deteccion;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
 using Microsoft.Extensions.Logging;
@@ -56,8 +57,8 @@ public class IngestaWebhookService(
     /// <summary>
     /// Acuses de los mensajes ingeridos en ESTE <see cref="ProcesarAsync"/>, para enviarlos cuando la ingesta esté
     /// confirmada (<see cref="AcuseAutomaticoBuzonService"/>), no antes: un envío no se deshace, y un guardado que
-    /// fallase después devolvería el evento a la cola y repetiría el acuse. Un mensaje que falla a medias no entra:
-    /// su reintento lo descarta por duplicado, y es preferible perder un acuse a enviarlo dos veces.
+    /// fallase después devolvería el evento a la cola y repetiría el acuse. Un mensaje que entra sin
+    /// terminar de procesarse lleva el suyo; el reintento que lo completa no añade otro.
     /// </summary>
     public IReadOnlyList<AcusePendiente> AcusesPendientes => _acusesPendientes;
 
@@ -71,10 +72,10 @@ public class IngestaWebhookService(
     private readonly HashSet<string> _mensajesIncorporados = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// El evento falló solo porque a algún correo ya incorporado le faltan archivos. Si el guardado choca con otro cambio, se puede
-    /// repetir enseguida: lo que espera al siguiente intento es completar archivos, no que entren los correos.
+    /// El evento falló solo porque algún correo ya incorporado está sin completar. Si el guardado choca con otro cambio, se puede
+    /// repetir enseguida: lo que espera al siguiente intento es completarlo, no que entren los correos.
     /// </summary>
-    public bool SoloFaltanArchivos { get; private set; }
+    public bool SoloFaltaCompletar { get; private set; }
 
     /// <summary>El almacén ya ha fallado en ESTE <see cref="ProcesarAsync"/>.</summary>
     private bool _almacenFallo;
@@ -195,12 +196,13 @@ public class IngestaWebhookService(
 
         // Un mensaje que no se puede leer, o que no es válido, no bloquea a los siguientes del mismo evento: se ingieren todos los
         // que se pueda y, si alguno falló, el evento falla al final y se reintenta. Los ya ingeridos se
-        // descartan entonces por duplicado (ExisteMensajeExternoAsync).
+        // descartan entonces por duplicado (ExisteMensajeExternoAsync), o se completan si tienen un aviso. Un Id repetido se
+        // atiende una vez: la base no conoce lo que la primera acaba de completar.
         var hayFallosDeLectura = false;
         var buzonNoEncontrado = false;
         var mensajeIncompleto = false;
-        var faltanArchivos = false;
-        foreach (var mensajeId in mensajeIds)
+        var faltaCompletar = false;
+        foreach (var mensajeId in mensajeIds.Distinct(StringComparer.Ordinal))
         {
             var accessTokenResultado = await accesoGraph.ObtenerAccessTokenVigenteAsync(conexion, cancellationToken);
             if (accessTokenResultado.EsFallido)
@@ -228,8 +230,8 @@ public class IngestaWebhookService(
             {
                 lectura = await IngerirMensajeAsync(conexion, accessTokenResultado.Valor, mensajeId, evento.EsUltimoIntento, cancellationToken);
             }
-            // Solo si el correo no llegó a incorporarse: es él el que no vale. Lo que falla después (la base, por ejemplo)
-            // alcanzaría igual a los siguientes, que esperan enteros al próximo intento.
+            // Solo si el correo no llegó a incorporarse: es él el que no vale. Lo que falla después lo
+            // recoge cada paso; los archivos y TratarAsync dejan su aviso para completarlo.
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested && !_mensajesIncorporados.Contains(mensajeId))
             {
                 logger.LogWarning(
@@ -243,8 +245,8 @@ public class IngestaWebhookService(
                 buzonNoEncontrado = true;
             else if (lectura == ResultadoMensajeIncompleto)
                 mensajeIncompleto = true;
-            else if (lectura == ResultadoArchivosPorCompletar)
-                faltanArchivos = true;
+            else if (lectura == ResultadoPorCompletar)
+                faltaCompletar = true;
             else if (lectura is not null)
                 hayFallosDeLectura = true;
         }
@@ -273,10 +275,10 @@ public class IngestaWebhookService(
         if (hayFallosDeLectura)
             throw new InvalidOperationException("No se pudieron ingerir todos los mensajes del evento de webhook.");
 
-        if (faltanArchivos)
+        if (faltaCompletar)
         {
-            SoloFaltanArchivos = true;
-            throw new InvalidOperationException("Faltan archivos de algún mensaje del evento de webhook.");
+            SoloFaltaCompletar = true;
+            throw new InvalidOperationException("Falta completar algún mensaje del evento de webhook.");
         }
 
         return null;
@@ -288,8 +290,8 @@ public class IngestaWebhookService(
     /// <summary>Lo que devuelve <see cref="IngerirMensajeAsync"/> cuando Graph devuelve el mensaje sin un campo obligatorio.</summary>
     private const string ResultadoMensajeIncompleto = CodigosErrorMicrosoft365.MensajeIncompleto;
 
-    /// <summary>Lo que devuelve <see cref="IngerirMensajeAsync"/> cuando el correo ya entró y algún archivo suyo espera al siguiente intento.</summary>
-    private const string ResultadoArchivosPorCompletar = "Integraciones.Microsoft365.ArchivosPorCompletar";
+    /// <summary>Lo que devuelve <see cref="IngerirMensajeAsync"/> cuando el correo ya entró y lo que le falta espera al siguiente intento.</summary>
+    private const string ResultadoPorCompletar = "Integraciones.Microsoft365.PorCompletar";
 
     /// <returns>
     /// El código de error si la lectura queda pendiente por espera o reintento.
@@ -304,7 +306,7 @@ public class IngestaWebhookService(
         if (_mensajesIncorporados.Contains(mensajeId))
             return null;
         if (await conversacionRepositorio.ExisteMensajeExternoAsync(conexion.Id, mensajeId, cancellationToken))
-            return await CompletarArchivosAsync(conexion, accessToken, mensajeId, esUltimoIntento, cancellationToken);
+            return await CompletarAsync(conexion, accessToken, mensajeId, esUltimoIntento, cancellationToken);
 
         var mensajeResultado = await graphClient.ObtenerMensajeAsync(accessToken, BuzonGraph.De(conexion), mensajeId, cancellationToken);
         if (mensajeResultado.EsFallido)
@@ -390,27 +392,19 @@ public class IngestaWebhookService(
 
         await alertaCritica.ProcesarAsync(mensajeCreado, cancellationToken);
 
-        foreach (var participante in mensaje.Participantes.Where(p => CabeComoDireccion(p.Email)))
-        {
-            var (tipoOrigen, entidadRelacionadaId) = await resolucionParticipante.ResolverAsync(
-                participante.Email, conversacion.ClienteId, cancellationToken);
-            conversacion.AgregarParticipante(participante.Email, participante.Rol, tipoOrigen, entidadRelacionadaId);
-        }
-
         var (archivos, guardados) = await GuardarArchivosAsync(
             mensajeCreado, mensaje.Adjuntos, mensaje, accessToken, BuzonGraph.De(conexion), esUltimoIntento, cancellationToken);
         conversacionRepositorio.AvisarDeArchivosSinGuardar(mensajeCreado, mensaje.Adjuntos.Count - guardados);
 
+        // Antes de tratarlo: si eso falla, el correo consta ya con su clasificación.
         // Gate compartido por todos los patrones de ruido de esta ronda — solo Correo tiene
         // dominio en el remitente (WhatsApp es un teléfono). Se calcula una vez aquí y queda
         // estable aunque el catálogo de plataformas cambie después, igual que las sugerencias de IA.
-        var esNotificacionAutomatica = false;
         ClasificacionRuidoMensaje? clasificacionMensaje = null;
-        Guid? proveedorPlataformaCaeId = null;
         if (conversacion.Canal == CanalConversacion.Correo)
         {
-            esNotificacionAutomatica = esPlataformaAutenticada;
-            proveedorPlataformaCaeId = esNotificacionAutomatica ? candidatos[0].Id : null;
+            var esNotificacionAutomatica = esPlataformaAutenticada;
+            Guid? proveedorPlataformaCaeId = esNotificacionAutomatica ? candidatos[0].Id : null;
             clasificacionMensaje = new ClasificacionRuidoMensaje(mensajeCreado.Id, esNotificacionAutomatica, proveedorPlataformaCaeId);
             clasificacionRuidoRepositorio.Agregar(clasificacionMensaje);
 
@@ -421,34 +415,67 @@ public class IngestaWebhookService(
                 clasificacionMensaje.CambiarMotivo(ClasificarCorreoBuzonPersonal(mensaje.Remitente, conexion.BuzonEmail));
         }
 
-        // Sin Cliente asignado no hay Centros candidatos a los que asociar
-        // una sugerencia — la conversación sigue en la cola de triage.
-        if (conversacion.ClienteId is { } clienteId)
-        {
-            await relevanciaCae.ProcesarAsync(conversacion, cancellationToken);
-            await sugerenciaVisita.ProcesarAsync(mensajeCreado, clienteId, cancellationToken);
-            var resultadoGestion = await sugerenciaGestion.ProcesarAsync(mensajeCreado, clienteId, cancellationToken);
-
-            if (resultadoGestion.Sugerencia is { } sugerenciaGestionCreada)
-            {
-                await clasificacionRuidoMensaje.ProcesarAsync(
-                    sugerenciaGestionCreada, clienteId, esNotificacionAutomatica, cancellationToken);
-            }
-            else if (esNotificacionAutomatica && proveedorPlataformaCaeId is { } plataformaId
-                && resultadoGestion.ResumenAgregado is { } resumenAgregado)
-            {
-                var sinCambios = await clasificacionRuidoMensaje.ProcesarResumenAsync(
-                    clienteId, plataformaId, resumenAgregado, cancellationToken);
-                if (sinCambios)
-                    clasificacionMensaje?.CambiarMotivo(MotivoRuidoMensaje.ResumenSinCambios);
-            }
-        }
-
         if (primerCorreoDelHilo
             && ReglaAcuseBuzon.Procede(conexion, mensaje, dominioDePlataformaCae: candidatos.Count > 0))
             _acusesPendientes.Add(new AcusePendiente(conexion, conversacion, mensaje.MensajeExternoId, mensaje.Remitente));
 
-        return archivos == Archivos.SeRepiten ? ResultadoArchivosPorCompletar : null;
+        var tratado = await TratarAsync(conversacion, mensajeCreado, clasificacionMensaje, mensaje.Participantes, cancellationToken);
+        if (!tratado)
+            conversacionRepositorio.AvisarDeCorreoSinCompletar(mensajeCreado);
+
+        return archivos == Archivos.SeRepiten || (!tratado && !esUltimoIntento) ? ResultadoPorCompletar : null;
+    }
+
+    /// <summary>
+    /// Lo que se hace con un correo ya incorporado: sus participantes y las propuestas que salen de él. Si algo falla, el correo
+    /// entra igual y quien llama deja el aviso. Se puede repetir si no terminó: los pasos que sí lo hicieron conservan lo suyo.
+    /// </summary>
+    /// <returns>Si se completó.</returns>
+    private async Task<bool> TratarAsync(
+        Conversacion conversacion, Mensaje mensaje, ClasificacionRuidoMensaje? clasificacion,
+        IEnumerable<ParticipanteGraphDto> participantes, CancellationToken cancellationToken)
+    {
+        try
+        {
+            foreach (var participante in participantes.Where(p => CabeComoDireccion(p.Email)))
+            {
+                var (tipoOrigen, entidadRelacionadaId) = await resolucionParticipante.ResolverAsync(
+                    participante.Email, conversacion.ClienteId, cancellationToken);
+                conversacion.AgregarParticipante(participante.Email, participante.Rol, tipoOrigen, entidadRelacionadaId);
+            }
+
+            // Sin Cliente asignado no hay Centros candidatos a los que asociar
+            // una sugerencia — la conversación sigue en la cola de triage.
+            if (conversacion.ClienteId is not { } clienteId)
+                return true;
+
+            await relevanciaCae.ProcesarAsync(conversacion, cancellationToken);
+            await sugerenciaVisita.ProcesarAsync(mensaje, clienteId, cancellationToken);
+            var resultadoGestion = await sugerenciaGestion.ProcesarAsync(mensaje, clienteId, cancellationToken);
+
+            if (resultadoGestion.Sugerencia is { } sugerenciaGestionCreada)
+            {
+                await clasificacionRuidoMensaje.ProcesarAsync(
+                    sugerenciaGestionCreada, clienteId, clasificacion?.EsNotificacionAutomatica == true, cancellationToken);
+            }
+            else if (clasificacion is { EsNotificacionAutomatica: true, ProveedorPlataformaCaeId: { } plataformaId }
+                && resultadoGestion.ResumenAgregado is { } resumenAgregado)
+            {
+                var sinCambios = await clasificacionRuidoMensaje.ProcesarResumenAsync(
+                    clienteId, plataformaId, resumenAgregado, cancellationToken);
+                if (sinCambios && !clasificacion.ConfirmadaManualmente)
+                    clasificacion.CambiarMotivo(MotivoRuidoMensaje.ResumenSinCambios);
+            }
+
+            return true;
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(
+                "No se terminó de procesar el mensaje {MensajeId}, que entra igual. {Diagnostico}",
+                mensaje.MensajeExternoId, DiagnosticoExcepcion.Describir(ex));
+            return false;
+        }
     }
 
     /// <summary>
@@ -520,56 +547,90 @@ public class IngestaWebhookService(
     }
 
     /// <summary>
-    /// Un correo que ya entró, con avisos de que le faltan archivos: se guardan los que faltan y se retira un aviso por cada uno,
-    /// salvo que quedaran menos avisos que archivos por guardar.
-    /// Si Microsoft 365 ya no lo tiene (se borró), se queda como entró, con sus avisos. La conversación renueva su versión si recibe
-    /// alguno, pero no cambia de estado: como con un correo atrasado, no se deshace lo que el Gestor CAE resolvió con el aviso a la vista.
-    /// Cualquier fallo deja archivos por completar, nunca un correo sin leer: este ya consta.
+    /// Un correo que ya entró y tiene algún aviso: se guardan los archivos que faltan, se termina de procesar y se retira el aviso de
+    /// lo que quede hecho. Si Microsoft 365 ya no lo tiene (se borró), se queda como entró, con sus avisos. La conversación no cambia
+    /// de estado: como con un correo atrasado, no se deshace lo que el Gestor CAE resolvió con el aviso a la vista. Cualquier fallo
+    /// deja el correo por completar, nunca sin leer: ya consta.
     /// </summary>
-    private async Task<string?> CompletarArchivosAsync(
+    private async Task<string?> CompletarAsync(
         ConexionIntegracion conexion, string accessToken, string mensajeId, bool esUltimoIntento, CancellationToken cancellationToken)
     {
         try
         {
-            return await CompletarArchivosDelCorreoAsync(conexion, accessToken, mensajeId, esUltimoIntento, cancellationToken);
+            return await CompletarCorreoAsync(conexion, accessToken, mensajeId, esUltimoIntento, cancellationToken);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(
-                "No se pudieron completar los archivos del mensaje {MensajeId} de la conexión {ConexionId}. {Diagnostico}",
+                "No se pudo completar el mensaje {MensajeId} de la conexión {ConexionId}. {Diagnostico}",
                 mensajeId, conexion.Id, DiagnosticoExcepcion.Describir(ex));
-            return esUltimoIntento ? null : ResultadoArchivosPorCompletar;
+            return esUltimoIntento ? null : ResultadoPorCompletar;
         }
     }
 
-    private async Task<string?> CompletarArchivosDelCorreoAsync(
+    private async Task<string?> CompletarCorreoAsync(
         ConexionIntegracion conexion, string accessToken, string mensajeId, bool esUltimoIntento, CancellationToken cancellationToken)
     {
-        if (await conversacionRepositorio.ObtenerConArchivosSinGuardarAsync(mensajeId, cancellationToken) is not { } porCompletar)
+        var sinArchivos = await conversacionRepositorio.ObtenerConArchivosSinGuardarAsync(mensajeId, cancellationToken);
+        var sinTratar = await conversacionRepositorio.ObtenerConCorreoSinCompletarAsync(mensajeId, cancellationToken);
+        if (sinArchivos is null && sinTratar is null)
             return null;
 
         var lectura = await graphClient.ObtenerMensajeAsync(accessToken, BuzonGraph.De(conexion), mensajeId, cancellationToken);
         if (lectura.EsFallido)
         {
             logger.LogWarning(
-                "No se pudo volver a leer el mensaje {MensajeId} de la conexión {ConexionId} para completar sus archivos ({CodigoError}).",
+                "No se pudo volver a leer el mensaje {MensajeId} de la conexión {ConexionId} para completarlo ({CodigoError}).",
                 mensajeId, conexion.Id, lectura.Error.Codigo);
-            return esUltimoIntento || lectura.Error.Codigo == CodigosErrorMicrosoft365.MensajeNoEncontrado ? null : ResultadoArchivosPorCompletar;
+            return esUltimoIntento || lectura.Error.Codigo == CodigosErrorMicrosoft365.MensajeNoEncontrado ? null : ResultadoPorCompletar;
         }
 
-        // El aviso del que ya no está en el correo, o del que no se sabe cuál es, se queda: no se guarda nada por él.
+        var archivos = sinArchivos is null
+            ? Archivos.Todos
+            : await CompletarArchivosAsync(sinArchivos.Value, lectura.Valor, accessToken, BuzonGraph.De(conexion), esUltimoIntento, cancellationToken);
+        var tratado = sinTratar is null || await TerminarDeTratarAsync(sinTratar.Value, lectura.Valor, cancellationToken);
+        return archivos == Archivos.SeRepiten || (!tratado && !esUltimoIntento) ? ResultadoPorCompletar : null;
+    }
+
+    /// <summary>
+    /// Se retira un aviso por cada archivo que se guarda, salvo que quedaran menos avisos que archivos por guardar. La conversación
+    /// renueva su versión si recibe alguno. El aviso del que ya no está en el correo, o del que no se sabe cuál es, se queda: no se
+    /// guarda nada por él.
+    /// </summary>
+    private async Task<Archivos> CompletarArchivosAsync(
+        (Conversacion Conversacion, Mensaje Mensaje, IReadOnlyList<EntidadConTenant> Avisos) porCompletar,
+        MensajeGraphDto correo, string accessToken, BuzonGraph buzon, bool esUltimoIntento, CancellationToken cancellationToken)
+    {
         var (archivos, guardados) = await GuardarArchivosAsync(
-            porCompletar.Mensaje, SinGuardar(porCompletar.Mensaje, lectura.Valor.Adjuntos), lectura.Valor, accessToken,
-            BuzonGraph.De(conexion), esUltimoIntento, cancellationToken);
+            porCompletar.Mensaje, SinGuardar(porCompletar.Mensaje, correo.Adjuntos), correo, accessToken, buzon, esUltimoIntento, cancellationToken);
         if (guardados > 0)
         {
             // No todo lo guardado faltaba al entrar: si alguien añadió un archivo al correo, el que sigue sin guardarse conserva su aviso.
-            var pendientes = SinConstar(porCompletar.Mensaje, lectura.Valor.Adjuntos);
+            var pendientes = SinConstar(porCompletar.Mensaje, correo.Adjuntos);
             conversacionRepositorio.RetirarAvisos(porCompletar.Avisos.Take(Math.Min(guardados, porCompletar.Avisos.Count - pendientes)));
             porCompletar.Conversacion.RegistrarArchivosCompletados();
         }
 
-        return archivos == Archivos.SeRepiten ? ResultadoArchivosPorCompletar : null;
+        return archivos;
+    }
+
+    private async Task<bool> TerminarDeTratarAsync(
+        (Conversacion Conversacion, Mensaje Mensaje, IReadOnlyList<EntidadConTenant> Avisos) porCompletar,
+        MensajeGraphDto correo, CancellationToken cancellationToken)
+    {
+        var (conversacion, mensaje, avisos) = porCompletar;
+        var clasificacion = await clasificacionRuidoRepositorio.ObtenerPorMensajeIdAsync(mensaje.Id, cancellationToken);
+        // Los que ya constan con ese papel, de este correo o de otro del hilo, no se repiten.
+        var participantes = correo.Participantes
+            .Where(p => !conversacion.Participantes.Any(c =>
+                c.Rol == p.Rol && string.Equals(c.Email, p.Email?.Trim(), StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        if (!await TratarAsync(conversacion, mensaje, clasificacion, participantes, cancellationToken))
+            return false;
+
+        // Sin otra consulta: si fallara, lo hecho se guardaría con el aviso puesto y se repetiría.
+        conversacionRepositorio.RetirarAvisos(avisos);
+        return true;
     }
 
     /// <summary>

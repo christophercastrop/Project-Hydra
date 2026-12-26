@@ -438,7 +438,7 @@ public class EjecutarImportacionCombinadaNombresAmbiguosTests
     {
         var (escenario, proveedora, vigente, nuevo) = ConUnaRelacionVigente();
         var plan = EscenarioImportacionCombinada.Plan(empresas:
-            [new EmpresaCombinadaImportadaDto(EmpresaProveedora, [nuevo.RazonSocial], YaExiste: true, Fila: 2, [])]);
+            [new EmpresaCombinadaImportadaDto(EmpresaProveedora, [nuevo.RazonSocial], YaExiste: true, Fila: 2, [], [vigente.Id])]);
 
         var resultado = await escenario.EjecutarAsync(plan, reemplazar: true);
 

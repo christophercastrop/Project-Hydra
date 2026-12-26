@@ -42,7 +42,7 @@ namespace CaeManager.Application.Documentos.Commands.ConfirmarSubidaDesdeExtensi
 /// </para>
 /// </summary>
 [AreaDelEncargo("Documentos")]
-public record ConfirmarSubidaDesdeExtensionCommand(Guid AcreditacionId, string? DominioPortal = null) : ICommand<CambioEstadoAnotadoDto>, ICambiaEstadoDeAcreditacion;
+public record ConfirmarSubidaDesdeExtensionCommand(Guid AcreditacionId, Guid VersionEsperada, string? DominioPortal = null) : ICommand<CambioEstadoAnotadoDto>, ICambiaEstadoDeAcreditacion;
 
 /// <summary>
 /// «Deshacer» del aviso que sigue a «Lo he enviado» en la extensión: devuelve el estado anterior que guardó el cambio.
@@ -79,6 +79,7 @@ public class ConfirmarSubidaDesdeExtensionCommandHandler(
     public const string CodigoConectorInactivo = "Acreditacion.ConectorInactivo";
     public const string CodigoPortalNoDeclarado = "Acreditacion.PortalNoDeclarado";
     public const string CodigoPortalAjeno = "Acreditacion.PortalAjeno";
+    public const string CodigoVersionNoDeclarada = "Acreditacion.VersionNoDeclarada";
 
     public async Task<Result<CambioEstadoAnotadoDto>> Handle(ConfirmarSubidaDesdeExtensionCommand request, CancellationToken cancellationToken)
     {
@@ -105,6 +106,13 @@ public class ConfirmarSubidaDesdeExtensionCommandHandler(
                 acreditacion.CanalGestionDocumentalId, host, centrosContext, proveedoresContext, cancellationToken))
             return Result.Fallo<CambioEstadoAnotadoDto>(Error.Crear(
                 CodigoPortalAjeno, await MensajePortalAjenoAsync(acreditacion.CanalGestionDocumentalId, cancellationToken)));
+
+        // Después del portal: un envío puesto en el portal de la plataforma anterior se explica por el portal.
+        if (request.VersionEsperada == Guid.Empty)
+            return Result.Fallo<CambioEstadoAnotadoDto>(Error.Crear(
+                CodigoVersionNoDeclarada, "No se puede anotar desde la extensión. Anótalo en Centro 360 y actualiza después la extensión de TALVEG: al actualizarla, olvida los envíos sin confirmar."));
+        if (acreditacion.Version != request.VersionEsperada)
+            return Result.Fallo<CambioEstadoAnotadoDto>(AcreditacionSubible.CambiadaDesdeQueSeVio);
 
         var cambio = acreditacion.ConfirmarEnvioDesdeExtension(
             DiaDeNegocio.Hoy(), await currentUserService.ObtenerUsuarioActualIdAsync(), DateTime.UtcNow);

@@ -571,7 +571,7 @@ public partial class ImportarClientesGen2Tests : BunitContext
             Enumerable.Range(2, 3).Select(c => hoja.Cell(2, c).GetString()),
             "los ejemplos de las columnas opcionales son los de la fila de ejemplo de la plantilla");
         filas.Select(f => f[2]).Should().Equal(["Sí", "No", "No", "No"], "el lector solo exige el nombre");
-        Texto(cut.Find(".nota-columnas-plantilla")).Should().Contain("La lectura termina en la primera fila sin nombre");
+        Texto(cut.Find(".nota-columnas-plantilla")).Should().Contain("una con datos y sin nombre se omite con su motivo");
     }
 
     [Fact]
@@ -1545,6 +1545,7 @@ public partial class ImportarClientesGen2Tests : BunitContext
             Enumerable.Range(2, 2).Select(c => hoja.Cell(2, c).GetString()),
             "los ejemplos son los de la fila de ejemplo de la plantilla");
         filas.Select(f => f[2]).Should().Equal(["Sí", "Sí", "Sí"], "el lector omite la fila a la que le falta cualquiera de las tres");
+        Texto(cut.Find(".nota-columnas-plantilla")).Should().Contain("Una fila en blanco no termina la lectura");
     }
 
     [Fact]

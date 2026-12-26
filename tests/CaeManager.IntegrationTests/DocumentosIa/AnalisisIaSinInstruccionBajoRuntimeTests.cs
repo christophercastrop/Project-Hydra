@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Cumplimiento;
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.Verificacion;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Application.Trabajadores.Deteccion;
@@ -82,6 +83,10 @@ public class AnalisisIaSinInstruccionBajoRuntimeTests
             "una detección sin altas ni bajas también es un análisis hecho");
         campanas.Where(c => c.UsuarioDestinatarioId == solicitanteCon).Select(c => c.Titulo).Should().BeEquivalentTo(
             "Verificación automática terminada", "Detección de personal terminada");
+        var empresaDelListado = await lectura.Documentos.IgnoreQueryFilters()
+            .Where(d => d.TenantId == conInstruccion.Id && d.EmpresaId != null).Select(d => d.EmpresaId).SingleAsync();
+        campanas.Single(c => c.Titulo == "Detección de personal terminada").UrlAccion.Should().Be(
+            $"/empresas/{empresaDelListado}/deteccion-trabajadores", "la Empresa se lee con el Tenant del trabajo y RLS");
 
         revisiones.Should().ContainSingle().Which.TenantId.Should().Be(conInstruccion.Id);
         (await lectura.DeteccionesTrabajador.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
@@ -251,6 +256,7 @@ public class AnalisisIaSinInstruccionBajoRuntimeTests
     private static void RegistrarAnalisis(IServiceCollection servicios, ExtraccionContada extraccion)
     {
         servicios.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<CaeManagerDbContext>());
+        servicios.AddScoped<IDocumentosQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         servicios.AddScoped<ITrabajoAnalisisDocumentoRepository, TrabajoAnalisisDocumentoRepository>();
         servicios.AddScoped<INotificacionUsuarioRepository, NotificacionUsuarioRepository>();
         servicios.AddScoped<IInstruccionTratamientoIaService>(sp =>

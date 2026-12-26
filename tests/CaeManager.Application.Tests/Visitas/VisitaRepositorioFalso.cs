@@ -30,12 +30,18 @@ public class VisitaRepositorioFalso : IVisitaRepository
     public Task<Visita?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         Task.FromResult(_copiasCanceladas.GetValueOrDefault(id) ?? Visitas.FirstOrDefault(v => v.Id == id));
 
-    public Task<Visita?> ObtenerPorIdActualizadoAsync(Guid id, CancellationToken cancellationToken = default)
+    /// <summary>Lo que otra persona guardó y esta copia todavía no tiene: solo lo trae la lectura actualizada.</summary>
+    public Action<Visita>? CambioDeOtraPersona { get; set; }
+
+    public async Task<Visita?> ObtenerPorIdActualizadoAsync(Guid id, CancellationToken cancellationToken = default)
     {
         Recargas.Add(id);
         if (id == EnConflicto) throw new Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException();
         _copiasCanceladas.Remove(id);
-        return ObtenerPorIdAsync(id, cancellationToken);
+        var visita = await ObtenerPorIdAsync(id, cancellationToken);
+        if (visita is not null)
+            CambioDeOtraPersona?.Invoke(visita);
+        return visita;
     }
 
     public void Agregar(Visita visita) => Visitas.Add(visita);

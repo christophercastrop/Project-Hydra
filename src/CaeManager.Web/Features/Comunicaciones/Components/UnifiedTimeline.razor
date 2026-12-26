@@ -147,9 +147,13 @@
                         </div>
                     }
 
-                    @if (FaltanArchivos(mensaje.Id))
+                    @if (TieneAviso(mensaje.Id, TipoEventoConversacion.AdjuntosSinGuardar))
                     {
-                        <p class="timeline-faltan-archivos">@TextosAdjunto["FaltanArchivosDelCorreo"]</p>
+                        <p class="timeline-aviso-correo">@TextosAdjunto["FaltanArchivosDelCorreo"]</p>
+                    }
+                    @if (TieneAviso(mensaje.Id, TipoEventoConversacion.CorreoSinCompletar))
+                    {
+                        <p class="timeline-aviso-correo">@TextosAdjunto["CorreoSinCompletar"]</p>
                     }
 
                     @if (mensaje.SugerenciaVisita is { } sugerencia)
@@ -214,12 +218,13 @@
         Mensajes.Cast<object>().Concat(Eventos.Cast<object>().Where(VaSuelto)).Concat(NotasInternas.Cast<object>())
             .OrderBy(item => FechaDe(item) ?? DateTime.MinValue);
 
-    /// <summary>El aviso de que faltan archivos se pinta en su correo: suelto, con dos correos de la misma hora, no se sabría de cuál es.</summary>
+    /// <summary>El aviso de lo que le falta a un correo se pinta en él: suelto, con dos correos de la misma hora, no se sabría de cuál es.</summary>
     private bool VaSuelto(object item) =>
-        item is not EventoDetalleDto { Tipo: TipoEventoConversacion.AdjuntosSinGuardar } evento || Mensajes.All(m => m.Id != evento.ReferenciaId);
+        item is not EventoDetalleDto { Tipo: TipoEventoConversacion.AdjuntosSinGuardar or TipoEventoConversacion.CorreoSinCompletar } evento
+        || Mensajes.All(m => m.Id != evento.ReferenciaId);
 
-    private bool FaltanArchivos(Guid mensajeId) =>
-        Eventos.Any(e => e.Tipo == TipoEventoConversacion.AdjuntosSinGuardar && e.ReferenciaId == mensajeId);
+    private bool TieneAviso(Guid mensajeId, TipoEventoConversacion tipo) =>
+        Eventos.Any(e => e.Tipo == tipo && e.ReferenciaId == mensajeId);
 
     private static DateTime? FechaDe(object item) => item switch
     {
