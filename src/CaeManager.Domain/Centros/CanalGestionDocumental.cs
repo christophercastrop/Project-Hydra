@@ -1,3 +1,4 @@
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
 
 namespace CaeManager.Domain.Centros;
@@ -47,7 +48,7 @@ public enum TipoCanalGestion
 /// conoce el cifrado, solo modela el valor en texto plano en memoria durante
 /// el ciclo de vida de la petición.
 /// </summary>
-public class CanalGestionDocumental : EntidadBase
+public class CanalGestionDocumental : EntidadBase, IAccionAuditoriaPropia
 {
     public const int LongitudMaximaUrlAcceso = 500;
     public const int LongitudMaximaEmailsDestinatarios = 500;
@@ -123,6 +124,29 @@ public class CanalGestionDocumental : EntidadBase
         EstablecerProveedorPlataformaCae(proveedorPlataformaCaeId);
         EstablecerUrlAcceso(urlAcceso);
         EstablecerNotas(notas);
+    }
+
+    /// <summary>
+    /// Deja en la auditoría por qué cambió la Plataforma CAE del acceso, que lo elige quien la cambia: corregir una mal
+    /// puesta conserva lo anotado en sus acreditaciones; que el Centro haya cambiado de plataforma las devuelve a
+    /// Pendiente de subir (<c>EditarCanalGestionCommand</c>).
+    /// </summary>
+    public void AnotarCambioDeProveedor(MotivoCambioDeProveedor motivo)
+    {
+        RequerirTipo(TipoCanalGestion.Plataforma);
+        _accionAuditoria = motivo == MotivoCambioDeProveedor.CambioDePlataforma
+            ? RegistroAuditoria.AccionPlataformaCambiada
+            : RegistroAuditoria.AccionPlataformaCorregida;
+    }
+
+    // Solo campo: sin propiedad, EF no lo mapea.
+    private string? _accionAuditoria;
+
+    string? IAccionAuditoriaPropia.ConsumirAccionAuditoria()
+    {
+        var accion = _accionAuditoria;
+        _accionAuditoria = null;
+        return accion;
     }
 
     public void ActualizarCredenciales(string? usuario, string? contrasena)

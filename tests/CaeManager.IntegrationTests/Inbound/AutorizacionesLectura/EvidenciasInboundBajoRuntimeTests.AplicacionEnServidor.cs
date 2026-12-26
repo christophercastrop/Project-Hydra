@@ -3,6 +3,7 @@ using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Domain.Auditoria;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Infrastructure.DependencyInjection;
@@ -71,19 +72,23 @@ public partial class EvidenciasInboundBajoRuntimeTests
     [InlineData("cuenta desactivada", false)]
     [InlineData("rol de solo lectura", false)]
     [InlineData("lectura revocada", false)]
+    [InlineData("lectura revocada, un día después", false)]
     [InlineData("rechazo", false)]
     public async Task El_servidor_solo_aplica_lo_que_quien_decidio_todavia_podria_aplicar(string caso, bool seAplica)
     {
         if (caso != "sin cartera")
             await DarCarteraAsync();
+        // Un día después, lo que ya no se lista se cierra. Sin autorización tampoco se lista, pero puede volver: no se cierra.
+        var espera = PlazoDelServidor
+            + (caso == "lectura revocada, un día después" ? RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal : TimeSpan.Zero);
         var reloj = await RelojDeVeredictos.FijarAsync(_cadena);
-        await reloj.AvanzarAsync(-PlazoDelServidor);
+        await reloj.AvanzarAsync(-espera);
         await using var contexto = AbrirContexto();
         var alta = await RegistroPrevio(contexto, Alcance(), reloj: reloj).Handle(new RegistrarVeredictoInboundCommand(
             _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal,
             caso == "rechazo" ? new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Ilegible, "No se lee.") : null), CancellationToken.None);
         alta.EsExitoso.Should().BeTrue();
-        await reloj.AvanzarAsync(PlazoDelServidor);
+        await reloj.AvanzarAsync(espera);
         await using (var cambio = Contexto(_lector.Id))
         {
             if (caso == "cuenta desactivada")
@@ -95,7 +100,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
             }
             await cambio.SaveChangesAsync();
         }
-        if (caso == "lectura revocada")
+        if (caso.StartsWith("lectura revocada", StringComparison.Ordinal))
         {
             await using var propietario = Contexto(_contratista.Id, _usuarioContratista);
             (await propietario.ConsentimientosLecturaDocumental.SingleAsync(c => c.Id == _consentimiento)).Revocar(_usuarioContratista, DateTime.UtcNow);
@@ -124,17 +129,79 @@ public partial class EvidenciasInboundBajoRuntimeTests
         await reloj.AvanzarAsync(PlazoDelServidor);
         await using var aplicacion = AplicacionSinSesion(reloj);
         using var servicio = Servicio(aplicacion);
-        await using var pantalla = AbrirContexto();
-        var materializar = CrearMaterializacion(pantalla, pantalla, reloj);
+        var pausa = new PausaAntesDelCommit();
+        await using var pantalla = Contexto(_lector.Id, _usuarioLector, extra: pausa);
 
-        await Task.WhenAll(
-            Task.Run(() => servicio.ProcesarAsync(CancellationToken.None)),
-            Task.Run(() => materializar.Handle(new MaterializarVeredictosInboundCommand(alta.Valor), CancellationToken.None)));
+        var desdeLaPantalla = CrearMaterializacion(pantalla, pantalla, reloj)
+            .Handle(new MaterializarVeredictosInboundCommand(alta.Valor), CancellationToken.None);
+        Task? desdeElServidor = null;
+        try
+        {
+            await Task.WhenAny(desdeLaPantalla, pausa.Alcanzada.Task).WaitAsync(TimeSpan.FromSeconds(30));
+            desdeLaPantalla.IsCompleted.Should().BeFalse("la pantalla se queda antes de confirmar");
+            var pid = await pausa.Alcanzada.Task;
+            desdeElServidor = servicio.ProcesarAsync(CancellationToken.None);
+            (await EsperaAlBloqueanteAsync(pid)).Should().BeTrue("el servidor toma la misma decisión mientras la pantalla no ha confirmado");
+        }
+        finally
+        {
+            pausa.Soltar.TrySetResult();
+            await ((Task)desdeLaPantalla).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+            if (desdeElServidor is not null)
+                await desdeElServidor.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+        }
 
+        (await desdeLaPantalla).Valor.Should().Be(1);
         var decision = await DecisionAsync(alta.Valor);
         decision.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
         await using var lectura = Contexto(_lector.Id);
         (await lectura.EvidenciasInbound.SingleAsync()).Id.Should().Be(decision.EvidenciaId!.Value);
+    }
+
+    /// <summary>
+    /// Renovado o retirado de verdad por el Tenant de la Empresa contratista, con el listado de la base. El día se cuenta desde el
+    /// plazo de Deshacer, no desde que falta.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_servidor_cierra_la_decision_de_hace_un_dia_cuyo_original_se_renovo_o_se_retiro(bool renovado)
+    {
+        await DarCarteraAsync();
+        var espera = RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal + PlazoDelServidor;
+        var reloj = await RelojDeVeredictos.FijarAsync(_cadena);
+        await reloj.AvanzarAsync(-espera);
+        await using var contexto = AbrirContexto();
+        var alta = await RegistroPrevio(contexto, Alcance(), reloj: reloj).Handle(new RegistrarVeredictoInboundCommand(
+            _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal), CancellationToken.None);
+        alta.EsExitoso.Should().BeTrue();
+        await reloj.AvanzarAsync(espera);
+        await using (var tec = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            var original = await tec.Documentos.SingleAsync(d => d.Id == _formacion);
+            if (renovado)
+            {
+                var nuevo = Documento.DeTrabajador(_ana, original.TipoDocumentoId, _hoy, VigenciaDocumento.VenceEl(_hoy.AddYears(2)),
+                    $"{_contratista.Id:N}/{Guid.NewGuid():N}.pdf");
+                tec.Documentos.Add(nuevo);
+                await tec.SaveChangesAsync();
+                original.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+            }
+            else
+                original.MarcarComoEliminado(_usuarioContratista);
+            await tec.SaveChangesAsync();
+        }
+        await using (var directo = AbrirContexto())
+            (await CrearRegistro(directo, directo, reloj: reloj).Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion),
+                VeredictoId: alta.Valor), CancellationToken.None)).Error.Should().Be(VeredictoInboundErrores.OriginalRetirado);
+        await using var aplicacion = AplicacionSinSesion(reloj);
+        using var servicio = Servicio(aplicacion);
+
+        await servicio.ProcesarAsync(CancellationToken.None);
+
+        (await DecisionAsync(alta.Valor)).Estado.Should().Be(EstadoVeredictoInbound.Descartado);
+        await using var lectura = Contexto(_lector.Id);
+        (await lectura.EvidenciasInbound.AnyAsync()).Should().BeFalse("la decisión no pasa nunca al Documento nuevo");
     }
 
     private async Task<VeredictoInbound> DecisionAsync(Guid id)

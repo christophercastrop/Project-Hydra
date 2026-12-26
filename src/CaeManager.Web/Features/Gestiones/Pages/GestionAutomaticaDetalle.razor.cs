@@ -454,11 +454,11 @@ public partial class GestionAutomaticaDetalle : CaeManager.Web.Components.Pagina
             switch (opcion)
             {
                 case OpcionSubido:
-                    resultado = await Mediator.Send(new MarcarAcreditacionSubidaCommand(paso.AcreditacionId));
+                    resultado = await Mediator.Send(new MarcarAcreditacionSubidaCommand(paso.AcreditacionId, paso.VersionAcreditacion));
                     break;
                 case OpcionValidado:
                     var vigencia = _noSe || _hasta is null ? VigenciaEnPlataforma.SinConfirmar : VigenciaEnPlataforma.VenceEl(_hasta.Value);
-                    var aceptada = await Mediator.Send(new MarcarAcreditacionAceptadaCommand(paso.AcreditacionId, vigencia));
+                    var aceptada = await Mediator.Send(new MarcarAcreditacionAceptadaCommand(paso.AcreditacionId, vigencia, paso.VersionAcreditacion));
                     if (aceptada.EsFallido)
                     {
                         resultado = Result.Fallo(aceptada.Error);
@@ -481,7 +481,7 @@ public partial class GestionAutomaticaDetalle : CaeManager.Web.Components.Pagina
                         return;
                     }
 
-                    resultado = await Mediator.Send(new MarcarAcreditacionRechazadaCommand(paso.AcreditacionId, causa, _motivo.Trim()));
+                    resultado = await Mediator.Send(new MarcarAcreditacionRechazadaCommand(paso.AcreditacionId, causa, _motivo.Trim(), paso.VersionAcreditacion));
                     break;
                 case OpcionNoPide:
                     // La versión que se tenía delante: si cambió entretanto (también la vigencia), el comando no lo sobrescribe a ciegas.

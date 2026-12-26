@@ -1,7 +1,25 @@
 namespace CaeManager.Web.Features.Integraciones;
 
-/// <summary>Un Gestor CAE que se puede elegir como propietario de un buzón personal.</summary>
-public sealed record GestorParaElegir(Guid Id, string NombreCompleto);
+/// <summary>Un Gestor CAE que se puede elegir como propietario de un buzón personal o para atender una línea de WhatsApp.</summary>
+public sealed record GestorParaElegir(Guid Id, string NombreCompleto)
+{
+    /// <summary>Su correo, solo si otra persona de la lista se llama igual.</summary>
+    public string? CorreoSiSeRepiteElNombre { get; init; }
+
+    /// <summary>Lo que se lee al elegir: el nombre y, si se repite, el correo.</summary>
+    public string Etiqueta => CorreoSiSeRepiteElNombre is { } correo ? $"{NombreCompleto} ({correo})" : NombreCompleto;
+
+    public static IReadOnlyList<GestorParaElegir> Listar(IEnumerable<(Guid Id, string NombreCompleto, string? Correo)> personas)
+    {
+        var lista = personas.ToList();
+        var repetidos = lista.GroupBy(p => p.NombreCompleto.Trim(), StringComparer.CurrentCultureIgnoreCase)
+            .Where(g => g.Count() > 1).SelectMany(g => g).Select(p => p.Id).ToHashSet();
+        return lista.Select(p => new GestorParaElegir(p.Id, p.NombreCompleto)
+        {
+            CorreoSiSeRepiteElNombre = repetidos.Contains(p.Id) ? p.Correo : null,
+        }).ToList();
+    }
+}
 
 /// <summary>
 /// Quién será el propietario del buzón de Microsoft 365 que se va a conectar y a qué URL del flujo OAuth se navega. Es el

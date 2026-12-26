@@ -17,6 +17,22 @@ public interface IFileStorageService
     Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Como <see cref="GuardarAsync"/>, pero entrega la clave a <paramref name="antesDeEscribir"/> cuando el archivo todavía
+    /// no existe. Quien llama la deja anotada en la base, y así ninguna caída deja un archivo del que no se sepa nada. Si la
+    /// anotación falla, no se escribe y la excepción llega a quien llama. La clave la sigue generando el almacén. Esta
+    /// implementación por defecto, que solo usan los dobles de prueba, avisa después de guardar.
+    /// </summary>
+    async Task<string> GuardarApuntandoAsync(
+        Stream contenido, string nombreArchivoOriginal, Func<string, CancellationToken, Task> antesDeEscribir,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(antesDeEscribir);
+        var clave = await GuardarAsync(contenido, nombreArchivoOriginal, cancellationToken);
+        await antesDeEscribir(clave, cancellationToken);
+        return clave;
+    }
+
+    /// <summary>
     /// Como <see cref="GuardarAsync"/>, para un contenido que quien llama ya tiene entero en memoria y cubierto por su propia
     /// reserva del presupuesto (<see cref="IPresupuestoMemoriaDocumentos"/>) solo para el claro, que conserva durante toda la
     /// llamada. Hoy no tiene llamadores de producción: Información del Centro, que la usaba, presta la reserva completa con

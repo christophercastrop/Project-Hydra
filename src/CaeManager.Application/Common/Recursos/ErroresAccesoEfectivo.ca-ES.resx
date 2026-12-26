@@ -8,4 +8,5 @@
   <data name="CambioDeEquipo" xml:space="preserve"><value>El teu equip acaba de canviar i no s'ha desat res. Torna-ho a provar.</value></data>
   <data name="NoPuedeAtenderConversacion" xml:space="preserve"><value>Aquesta persona no pot atendre aquesta conversa. Tria una altra persona o deixa la conversa sense assignar.</value></data>
   <data name="CambioEnCursoDeOtraPersona" xml:space="preserve"><value>Algú està canviant ara mateix l'accés d'aquesta persona i no s'ha desat res. Torna-ho a provar d'aquí a uns segons.</value></data>
+  <data name="ConversacionYaReasignada" xml:space="preserve"><value>Una altra persona ha reassignat aquesta conversa mentre la tenies oberta i no s'ha desat el teu canvi. Comprova qui l'atén ara i torna a triar si cal.</value></data>
 </root>

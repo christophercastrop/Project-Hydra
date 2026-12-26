@@ -367,8 +367,10 @@ public partial class EvaluadorAptitudInboundTests
         despues.Pendientes.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task El_NoApto_ajeno_se_atribuye_al_contrato_que_aun_bloquea()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_NoApto_ajeno_se_atribuye_al_contrato_que_aun_bloquea(bool suspendido)
     {
         var alturas = Tipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador,
             GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
@@ -391,18 +393,24 @@ public partial class EvaluadorAptitudInboundTests
             Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1), contrato: contrato);
             Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, contrato);
         }
-        Dar(pilar, "Pilar Sanjuán Aznar", alturas, new DateOnly(2026, 11, 16), ConclusionAptitud.Apto,
-            venc: new DateOnly(2027, 11, 16));
+        Dar(pilar, "Pilar Sanjuán Aznar", alturas, new DateOnly(2026, 8, 1), ConclusionAptitud.Apto,
+            venc: new DateOnly(2027, 8, 1));
         Dar(pilar, "Pilar Sanjuán Aznar", alturas, new DateOnly(2026, 9, 1), ConclusionAptitud.NoApto, contratoVigente,
             venc: new DateOnly(2027, 9, 1));
         Dar(pilar, "Pilar Sanjuán Aznar", alturas, new DateOnly(2026, 10, 1), ConclusionAptitud.NoApto, contratoConEvidenciaVencida,
             venc: new DateOnly(2026, 11, 16));
+        if (suspendido)
+            contratoVigente.Suspender();
 
         var fila = (await Evaluar(pilar)).Trabajadores.Should().ContainSingle().Which;
 
         fila.Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto);
         fila.Dto.Requisito.Should().Be(alturas.Nombre);
-        fila.ContratoOrigenAjenoId.Should().Be(contratoVigente.Id);
+        // El bloqueo es de la persona también en el contrato donde se presentó: si cuenta, la fila es la suya y no cita uno ajeno.
+        if (suspendido)
+            fila.ContratoOrigenAjenoId.Should().Be(contratoVigente.Id, "el otro «No apto» ya venció");
+        else
+            (fila.Dto.ContratoAccesoId, fila.ContratoOrigenAjenoId).Should().Be((contratoVigente.Id, null));
     }
 
     /// <summary>
@@ -795,19 +803,26 @@ public partial class EvaluadorAptitudInboundTests
     public async Task Un_N1_con_la_vigencia_acortada_mantiene_un_No_apto_vigente_con_la_vigencia_del_requisito()
     {
         // N1 de 12 meses y un «Modificar» a 6: un «No apto» transcrito, sin fecha de documento y emitido hace 8 meses, sigue
-        // vigente con los 12 meses del requisito y bloquea aunque haya un apto posterior; acortar la vigencia no lo caduca antes.
+        // vigente con los 12 meses del requisito; acortar la vigencia no lo caduca antes. El apto posterior, emitido hace 7 meses,
+        // ya venció con los 6 del ajuste y no lo levanta: el «No apto» se mide con la vigencia más larga y el apto, con la más corta.
         var altura = Tipo("Certificado de aptitud médica", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
             SensibilidadDocumental.CategoriaEspecialSalud);
         altura.EstablecerSoloConclusionAptitud(true);
         Modificar(RequisitoQueSubeAN1(altura), altura, new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, null, null));
         var pilar = PilarAcreditada();
         Dar(pilar, "Pilar Sanjuán Aznar", altura, new DateOnly(2026, 3, 17), ConclusionAptitud.NoApto);
-        Dar(pilar, "Pilar Sanjuán Aznar", altura, new DateOnly(2026, 9, 17), ConclusionAptitud.Apto);
+        Dar(pilar, "Pilar Sanjuán Aznar", altura, new DateOnly(2026, 4, 17), ConclusionAptitud.Apto);
+        var levantado = Guid.NewGuid();
+        Dar(levantado, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1));
+        Dar(levantado, "Iván Bescós Lacasa", _aptitud, new DateOnly(2026, 6, 1), ConclusionAptitud.Apto);
+        Dar(levantado, "Iván Bescós Lacasa", altura, new DateOnly(2026, 3, 17), ConclusionAptitud.NoApto);
+        Dar(levantado, "Iván Bescós Lacasa", altura, new DateOnly(2026, 9, 17), ConclusionAptitud.Apto);
 
         var fila = (await Evaluar(pilar)).Trabajadores.Single().Dto;
 
         fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
         fila.Requisito.Should().Be(altura.Nombre);
+        (await Evaluar(levantado)).Trabajadores.Single().Dto.Estado.Should().Be(EstadoAptitudInbound.Apto, "su apto sigue vigente con las dos");
     }
 
     [Fact]
@@ -987,7 +1002,7 @@ public partial class EvaluadorAptitudInboundTests
     }
 
     [Fact]
-    public async Task La_ultima_rechazada_no_da_identidad_ni_levanta_el_bloqueo_de_otro_contrato_del_mismo_Centro()
+    public async Task Una_rechazada_no_da_identidad_en_su_contrato_ni_quita_el_acceso_que_da_otro_del_mismo_Centro()
     {
         var pilar = Guid.NewGuid();
         Dar(pilar, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1));
@@ -1001,17 +1016,14 @@ public partial class EvaluadorAptitudInboundTests
         var evaluacion = await Evaluar(pilar);
         evaluacion.Identidades[(pilar, otro.Id)].ContratoAccesoId.Should().Be(_contrato.Id);
         evaluacion.EmpresasContratistas[(pilar, otro.Id)].Should().Be(otro.EmpresaContratistaId);
-        evaluacion.Trabajadores.Single().Pendientes.Should().Contain(p => p.HayRechazada);
         var fila = evaluacion.Trabajadores.Single().Dto;
-        fila.Nombre.Should().Be("Pilar Sanjuán");
-        fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        (fila.Nombre, fila.Estado, fila.ContratoAccesoId).Should().Be(("Pilar Sanjuán", EstadoAptitudInbound.Apto, _contrato.Id));
     }
 
     [Theory]
-    [InlineData(2025, EstadoAptitudInbound.EnTolerancia)]
-    [InlineData(2026, EstadoAptitudInbound.Apto)]
-    public async Task La_pertenencia_a_la_Empresa_no_revela_la_tolerancia_con_solo_rechazadas_del_Trabajador(
-        int ano, EstadoAptitudInbound estado)
+    [InlineData(2025)]
+    [InlineData(2026)]
+    public async Task Con_solo_rechazadas_en_un_contrato_el_estado_y_la_identidad_son_los_del_otro(int ano)
     {
         _plantillas.Plantillas.Clear();
         var plantilla = PlantillaRequisitos.ParaCentro(_centro);
@@ -1030,17 +1042,17 @@ public partial class EvaluadorAptitudInboundTests
 
         var evaluacion = await Evaluar(pilar);
         var fila = evaluacion.Trabajadores.Single().Dto;
-        var contrato = estado == EstadoAptitudInbound.EnTolerancia ? otro : _contrato;
-        (fila.Estado, fila.ContratoAccesoId, fila.Nombre).Should().Be((estado, contrato.Id, "Pilar Sanjuán"));
+        (fila.Estado, fila.ContratoAccesoId, fila.Nombre).Should().Be((EstadoAptitudInbound.Apto, _contrato.Id, "Pilar Sanjuán"));
         fila.EmpresasContratistaIds.Should().BeEquivalentTo([_contrato.EmpresaContratistaId, otro.EmpresaContratistaId]);
         evaluacion.Identidades[(pilar, otro.Id)].ContratoAccesoId.Should().Be(_contrato.Id);
     }
 
     [Theory]
-    [InlineData(2026, EstadoAptitudInbound.Apto)]
-    [InlineData(2025, EstadoAptitudInbound.EnTolerancia)]
-    [InlineData(2024, EstadoAptitudInbound.NoApto)]
-    public async Task Un_contrato_asignado_que_solo_pide_requisitos_de_Empresa_cuenta_con_los_de_su_Empresa(int ano, EstadoAptitudInbound estado)
+    [InlineData(2026, 2024, EstadoAptitudInbound.Apto)]
+    [InlineData(2025, 2024, EstadoAptitudInbound.EnTolerancia)]
+    [InlineData(2024, 2026, EstadoAptitudInbound.NoApto)]
+    public async Task Un_contrato_sin_nada_del_Trabajador_ni_empeora_ni_acredita_aunque_solo_pida_requisitos_de_Empresa(
+        int suyo, int ajeno, EstadoAptitudInbound estado)
     {
         _plantillas.Plantillas.Clear();
         var plantilla = PlantillaRequisitos.ParaCentro(_centro);
@@ -1049,13 +1061,57 @@ public partial class EvaluadorAptitudInboundTests
         _plantillas.Plantillas.Add(plantilla);
         var pilar = Guid.NewGuid();
         Dar(pilar, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1));
-        Dar(null, "Empresa A", tipo, new DateOnly(2026, 6, 1));
+        Dar(null, "Empresa A", tipo, new DateOnly(suyo, 11, 10));
         var otro = OtroContratoDelCentro();
-        Dar(null, "Empresa B", tipo, new DateOnly(ano, 11, 10), contrato: otro);
+        Dar(null, "Empresa B", tipo, new DateOnly(ajeno, 11, 10), contrato: otro);
         _contratos.SembrarAsignacion(otro, _tenantContratista, pilar);
 
         foreach (var filtro in new Guid?[] { pilar, null })
             (await Evaluar(filtro)).Trabajadores.Should().ContainSingle().Which.Dto.Estado.Should().Be(estado);
+    }
+
+    /// <summary>
+    /// El «No apto» vigente es de la persona: no entra por un contrato que no pide el certificado
+    /// (decisión del 2026-11-17, P3, punto 2). Que el certificado falte o esté caducado es solo de ese contrato.
+    /// </summary>
+    [Theory]
+    [InlineData("sin certificado", EstadoAptitudInbound.Apto)]
+    [InlineData("caducado", EstadoAptitudInbound.Apto)]
+    [InlineData("vigente", EstadoAptitudInbound.NoApto)]
+    [InlineData("vigente en uno suspendido", EstadoAptitudInbound.NoApto)]
+    public async Task Un_No_apto_vigente_bloquea_aunque_otro_contrato_en_regla_no_pida_el_certificado(
+        string noApto, EstadoAptitudInbound esperado)
+    {
+        var actividad = new ActividadCatalogo("montaje-de-andamios", "Montaje de andamios");
+        var delCentro = PlantillaRequisitos.ParaCentro(_centro);
+        Requisito(delCentro, _formacion, ModoVigenciaRequisito.Fija, 12);
+        var deActividad = PlantillaRequisitos.ParaActividad(actividad);
+        Requisito(deActividad, _aptitud, ModoVigenciaRequisito.Fija, 12);
+        _plantillas.Plantillas.Clear();
+        _plantillas.Plantillas.AddRange([delCentro, deActividad]);
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán", _formacion, new DateOnly(2026, 6, 1));
+        var otro = OtroContratoDelCentro();
+        _contratos.ListaActividades.Add(ActividadContrato.Anadir(otro, actividad, _usuario, new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 1)));
+        _contratos.SembrarAsignacion(otro, _tenantContratista, pilar);
+        (await Evaluar(pilar)).Trabajadores.Single().Dto.Estado.Should().Be(EstadoAptitudInbound.Apto, "control: entra por el que no lo pide");
+        var origen = otro;
+        if (noApto == "vigente en uno suspendido")
+        {
+            origen = OtroContratoDelCentro();
+            origen.Suspender();
+        }
+        if (noApto != "sin certificado")
+            Dar(pilar, "Pilar Sanjuán", _aptitud, new DateOnly(noApto == "caducado" ? 2025 : 2026, 9, 1), ConclusionAptitud.NoApto, origen);
+
+        var evaluacion = await Evaluar(pilar);
+        var fila = evaluacion.Trabajadores.Should().ContainSingle().Subject;
+        fila.Dto.Estado.Should().Be(esperado);
+        var participacion = _contrato.Participaciones.Single();
+        evaluacion.AcreditaParaPermiso(_centro, pilar, _contrato.Id, participacion.Id, participacion.EmpresaContratistaId, new DateOnly(2026, 11, 17))
+            .Should().Be(esperado == EstadoAptitudInbound.Apto);
+        if (esperado == EstadoAptitudInbound.NoApto)
+            fila.Pendientes.Should().ContainSingle("lo demás que falte en ese contrato no impide entrar por el otro").Which.RevelaSalud.Should().BeTrue("la portería solo ve el texto genérico");
     }
 
     [Fact]
@@ -1078,6 +1134,34 @@ public partial class EvaluadorAptitudInboundTests
 
         var fila = (await Evaluar(null)).Trabajadores.Should().ContainSingle().Subject.Dto;
         (fila.TrabajadorId, fila.Estado).Should().Be((pilar, EstadoAptitudInbound.Apto));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_contrato_sin_completar_solo_cuenta_para_la_persona_de_su_Tenant_TEC(bool conIdentidadPropia)
+    {
+        var pilar = PilarAcreditada();
+        var otroTec = Guid.NewGuid();
+        var ajeno = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 2, 1), null, null);
+        ajeno.VincularTenantContratista(otroTec);
+        _contratos.ListaContratos.Add(ajeno);
+        if (conIdentidadPropia)
+            Dar(pilar, "Otra persona", _formacion, new DateOnly(2026, 6, 1), contrato: ajeno, tenantOrigen: otroTec);
+        else
+        {
+            var acreditador = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 2, 1), null, null);
+            acreditador.VincularTenantContratista(otroTec);
+            _contratos.ListaContratos.Add(acreditador);
+            Dar(pilar, "Otra persona", _formacion, new DateOnly(2026, 6, 1), contrato: acreditador, tenantOrigen: otroTec);
+            _contratos.SembrarAsignacion(ajeno, otroTec, pilar);
+        }
+
+        var evaluacion = await Evaluar(null);
+
+        evaluacion.SinCompletar.Should().Contain((otroTec, pilar, ajeno.Id));
+        evaluacion.TieneOtroSinCompletar(_tenantContratista, pilar, _contrato.Id).Should().BeFalse();
+        evaluacion.TieneOtroSinCompletar(otroTec, pilar, Guid.NewGuid()).Should().BeTrue();
     }
 
     private async Task<EvaluacionAptitudCentro> Evaluar(Guid? trabajador)

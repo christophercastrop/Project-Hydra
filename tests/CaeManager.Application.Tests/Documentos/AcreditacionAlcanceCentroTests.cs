@@ -76,15 +76,15 @@ public class AcreditacionAlcanceCentroTests
             Result resultado = operacion switch
             {
                 "subida" => await new MarcarAcreditacionSubidaCommandHandler(acreditaciones, documentos, alcance, proyectos, centros, unit)
-                    .Handle(new(acreditacion.Id), CancellationToken.None),
+                    .Handle(new(acreditacion.Id, version), CancellationToken.None),
                 "confirmar" => await new ConfirmarSubidaDesdeExtensionCommandHandler(acreditaciones, documentos, alcance, proyectos, centros, proveedores, new CurrentUserServiceFalso(usuarioId), unit)
-                    .Handle(new(acreditacion.Id, "app.dokify.net"), CancellationToken.None),
+                    .Handle(new(acreditacion.Id, version, "app.dokify.net"), CancellationToken.None),
                 "deshacer" => await new DeshacerSubidaDesdeExtensionCommandHandler(acreditaciones, documentos, alcance, proyectos, centros, unit)
                     .Handle(new(acreditacion.Id, cambio!.Id, version), CancellationToken.None),
                 "aceptada" => await new MarcarAcreditacionAceptadaCommandHandler(acreditaciones, documentos, alcance, proyectos, centros, unit)
-                    .Handle(new(acreditacion.Id, VigenciaEnPlataforma.NoVenceAqui), CancellationToken.None),
+                    .Handle(new(acreditacion.Id, VigenciaEnPlataforma.NoVenceAqui, version), CancellationToken.None),
                 "rechazada" => await new MarcarAcreditacionRechazadaCommandHandler(acreditaciones, documentos, alcance, proyectos, centros, unit)
-                    .Handle(new(acreditacion.Id, CausaRechazoAcreditacion.Ilegible, "Firma ilegible"), CancellationToken.None),
+                    .Handle(new(acreditacion.Id, CausaRechazoAcreditacion.Ilegible, "Firma ilegible", version), CancellationToken.None),
                 "pendiente" => await new MarcarAcreditacionPendienteDeSubirCommandHandler(acreditaciones, documentos, alcance, proyectos, centros, unit)
                     .Handle(new(acreditacion.Id), CancellationToken.None),
                 "nopide" => await new MarcarAcreditacionNoRequeridaCommandHandler(acreditaciones, documentos, alcance, proyectos, centros, unit,

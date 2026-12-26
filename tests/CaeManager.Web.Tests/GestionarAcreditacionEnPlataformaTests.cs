@@ -40,6 +40,9 @@ public class GestionarAcreditacionEnPlataformaTests : BunitContext
     {
         public IReadOnlyList<TrabajadorAsignacionDocumentacionDto> Trabajadores { get; init; } = [];
         public List<object> Enviados { get; } = [];
+        /// <summary>La acreditación cambió desde que se vio: lo que se anote se rechaza.</summary>
+        public bool Conflicto { get; set; }
+        public static readonly Error Cambiada = Error.Crear(ConcurrenciaOptimista.CodigoConflicto, "Ha cambiado desde que abriste la pantalla.");
         public static readonly Guid CambioId = Guid.NewGuid();
         public static readonly Guid Version = Guid.NewGuid();
 
@@ -49,6 +52,8 @@ public class GestionarAcreditacionEnPlataformaTests : BunitContext
             object respuesta = request switch
             {
                 ObtenerAsignacionesDocumentacionPorCentroQuery => Trabajadores,
+                CambiarEstadoAcreditacionEnCentroCommand when Conflicto => Result.Fallo<CambioEstadoAnotadoDto>(Cambiada),
+                MarcarAcreditacionSubidaCommand when Conflicto => Result.Fallo(Cambiada),
                 MarcarAcreditacionAceptadaCommand c => Result.Exito(new ResultadoAnotacionAcreditacionDto(
                     c.AcreditacionId, EstadoAcreditacion.Subida, VigenciaEnPlataforma.SinConfirmar, Guid.NewGuid())),
                 CambiarEstadoAcreditacionEnCentroCommand => Result.Exito(new CambioEstadoAnotadoDto(CambioId, Version)),
@@ -107,7 +112,7 @@ public class GestionarAcreditacionEnPlataformaTests : BunitContext
                 AcreditacionesEnElCentro: acreditaciones)],
             CumplimientoDocumental.Evaluar([estado]));
 
-    private static AcreditacionResumenDto Acreditacion(EstadoAcreditacion estado) => new(Guid.NewGuid(), "Nalanda", estado);
+    private static AcreditacionResumenDto Acreditacion(EstadoAcreditacion estado) => new(Guid.NewGuid(), "Nalanda", estado, Version: Guid.NewGuid());
 
     private async Task<IRenderedComponent<AcordeonAsignacionesCentro>> DesplegadoAsync()
     {
@@ -189,6 +194,55 @@ public class GestionarAcreditacionEnPlataformaTests : BunitContext
     }
 
     [Fact]
+    public async Task Si_la_acreditacion_cambio_el_modal_avisa_fuera_de_el_y_la_tabla_se_recarga()
+    {
+        var acreditacion = Acreditacion(EstadoAcreditacion.PendienteDeSubir);
+        var mediator = Registrar(Trabajador(EstadoDocumento.Vigente, Guid.NewGuid(), acreditacion));
+        var cut = await DesplegadoConEstadoDePlataformaAsync();
+        mediator.Conflicto = true;
+        await cut.Find(".fila-plataforma-centro [data-accion=cambiar-estado-plataforma]").ClickAsync(new MouseEventArgs());
+        await cut.Find("[data-estado-plataforma=Aceptada] input").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "on" });
+
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Guardar estado").ClickAsync(new MouseEventArgs());
+
+        mediator.Enviados.OfType<CambiarEstadoAcreditacionEnCentroCommand>().Should().ContainSingle()
+            .Which.VersionEsperada.Should().Be(acreditacion.Version);
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle()
+            .Which.Mensaje.Should().Contain(MediatorFalso.Cambiada.Mensaje);
+        cut.WaitForAssertion(() => cut.FindAll("[data-modal-estado-plataforma]").Should().BeEmpty());
+        mediator.Enviados.OfType<ObtenerAsignacionesDocumentacionPorCentroQuery>().Should().HaveCountGreaterThan(1);
+    }
+
+    [Fact]
+    public async Task Si_la_acreditacion_cambio_el_panel_avisa_se_cierra_y_quien_lo_abrio_recarga()
+    {
+        var acreditacion = Acreditacion(EstadoAcreditacion.PendienteDeSubir);
+        var mediator = Registrar();
+        mediator.Conflicto = true;
+        var recargas = 0;
+        bool? visible = null;
+        var cut = Render<PanelGestionarAcreditacion>(p => p
+            .Add(x => x.DocumentoNombre, "Reconocimiento médico")
+            .Add(x => x.PropietarioNombre, "Ruiz Peña, Ana")
+            .Add(x => x.PropietarioId, Guid.NewGuid())
+            .Add(x => x.EstadoTalveg, EstadoDocumento.Vigente)
+            .Add(x => x.Acreditaciones, [acreditacion])
+            .Add(x => x.Visible, true)
+            .Add(x => x.VisibleChanged, v => visible = v)
+            .Add(x => x.OnGuardado, () => recargas++));
+        await cut.Find($"[data-destino={PanelGestionarAcreditacion.DestinoPendienteValidacion}]").ClickAsync(new MouseEventArgs());
+
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Guardar estado").ClickAsync(new MouseEventArgs());
+
+        mediator.Enviados.OfType<MarcarAcreditacionSubidaCommand>().Should().ContainSingle()
+            .Which.VersionEsperada.Should().Be(acreditacion.Version);
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle()
+            .Which.Mensaje.Should().Contain(MediatorFalso.Cambiada.Mensaje);
+        visible.Should().BeFalse();
+        recargas.Should().Be(1);
+    }
+
+    [Fact]
     public async Task En_Centro_360_la_tabla_de_plataforma_rotula_su_columna_y_anade_la_columna_Accion_sin_Gestionar()
     {
         Registrar(Trabajador(EstadoDocumento.Vigente, Guid.NewGuid(), Acreditacion(EstadoAcreditacion.PendienteDeSubir)));
@@ -264,6 +318,7 @@ public class GestionarAcreditacionEnPlataformaTests : BunitContext
         var enviado = mediator.Enviados.OfType<CambiarEstadoAcreditacionEnCentroCommand>().Should().ContainSingle().Subject;
         enviado.AcreditacionId.Should().Be(acreditacion.Id);
         enviado.Estado.Should().Be(destino);
+        enviado.VersionEsperada.Should().Be(acreditacion.Version);
         recargas.Should().HaveCount(1);
         var toast = Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Subject;
         toast.TextoAccion.Should().Be("Deshacer");

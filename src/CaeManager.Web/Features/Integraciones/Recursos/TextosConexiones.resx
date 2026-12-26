@@ -150,6 +150,7 @@
   <data name="ConectoresNoCargadosTrasCambio" xml:space="preserve">
     <value>El cambio se ha guardado, pero no pudimos volver a leer la lista. Vuelve a intentarlo para ver cómo ha quedado.</value>
   </data>
+  <data name="HomonimoFueraDeLaLista" xml:space="preserve"><value>{0} (no está en la lista)</value></data>
   <data name="PersonaFueraDeLaLista" xml:space="preserve"><value>Otra persona (no está en la lista)</value></data>
   <data name="PersonaFueraDeLaListaNumerada" xml:space="preserve"><value>Otra persona {0} (no está en la lista)</value></data>
 </root>

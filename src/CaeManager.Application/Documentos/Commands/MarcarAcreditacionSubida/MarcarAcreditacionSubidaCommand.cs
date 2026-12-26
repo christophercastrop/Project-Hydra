@@ -34,7 +34,7 @@ namespace CaeManager.Application.Documentos.Commands.MarcarAcreditacionSubida;
 /// Desde ahí sí se marca subida. La lista de la extensión reutiliza esta regla.
 /// </summary>
 [AreaDelEncargo("Documentos")]
-public record MarcarAcreditacionSubidaCommand(Guid AcreditacionId) : ICommand, ICambiaEstadoDeAcreditacion;
+public record MarcarAcreditacionSubidaCommand(Guid AcreditacionId, Guid VersionEsperada) : ICommand, ICambiaEstadoDeAcreditacion;
 
 /// <summary>
 /// Lo que comparten «Marcar subido» y «Lo he enviado» de la extensión antes de escribir: la acreditación existe, su
@@ -46,6 +46,14 @@ internal static class AcreditacionSubible
     public const string CodigoRechazadaSinVersionNueva = "Acreditacion.RechazadaSinVersionNueva";
 
     public static readonly Error NoEncontrada = Error.Crear("Acreditacion.NoEncontrada", "No encontramos esta acreditación.");
+
+    /// <summary>
+    /// Quien anota manda la versión de la acreditación que tenía delante. Si ha cambiado desde entonces (otra persona, o
+    /// un cambio de Plataforma CAE del acceso que la devolvió a Pendiente de subir), no se escribe.
+    /// </summary>
+    public static readonly Error CambiadaDesdeQueSeVio = Error.Crear(
+        ConcurrenciaOptimista.CodigoConflicto,
+        "Esta acreditación ha cambiado desde que abriste la pantalla. Revisa cómo está ahora antes de anotarla.");
 
     public static readonly Error RechazadaSinVersionNueva = Error.Crear(
         CodigoRechazadaSinVersionNueva,
@@ -91,9 +99,12 @@ public class MarcarAcreditacionSubidaCommandHandler(
     {
         var acreditacion = await AcreditacionSubible.CargarVisibleAsync(
             request.AcreditacionId, acreditacionRepositorio, documentoRepositorio, alcanceDatos, proyectosContext, centrosContext,
-            recargar: false, cancellationToken);
+            recargar: true, cancellationToken);
         if (acreditacion is null)
             return Result.Fallo(AcreditacionSubible.NoEncontrada);
+
+        if (acreditacion.Version != request.VersionEsperada)
+            return Result.Fallo(AcreditacionSubible.CambiadaDesdeQueSeVio);
 
         if (!ReglaSubidaAcreditacion.PermiteSubir(acreditacion))
             return Result.Fallo(AcreditacionSubible.RechazadaSinVersionNueva);

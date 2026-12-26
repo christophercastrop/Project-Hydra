@@ -47,5 +47,11 @@ public enum TipoEventoConversacion
     /// retiran según se guardan, sin que queden menos que archivos del correo sin constar; el detalle de la conversación los enseña
     /// como uno solo.
     /// </summary>
-    AdjuntosSinGuardar = 9
+    AdjuntosSinGuardar = 9,
+
+    /// <summary>
+    /// <c>ReferenciaId</c> identifica el Mensaje recibido que no se terminó de procesar: pueden faltar sus participantes o las
+    /// propuestas que salen de él. Se retira si un reintento lo completa.
+    /// </summary>
+    CorreoSinCompletar = 10
 }

@@ -19,9 +19,13 @@
     {
         <span>@TextosAdjunto["FaltanArchivosCierre"]</span>
     }
+    @if (CorreoSinCompletar)
+    {
+        <span>@TextosAdjunto["CorreoSinCompletarCierre"]</span>
+    }
     @if (Detalle.Estado is EstadoConversacion.Cerrada or EstadoConversacion.Resuelta)
     {
-        if (!FaltanArchivos)
+        if (!FaltanArchivos && !CorreoSinCompletar)
         {
             <span>@Textos["SinAccionesCierre"]</span>
         }
@@ -34,7 +38,7 @@
     {
         <ul>@foreach (var pendiente in Pendientes) { <li>@pendiente</li> }</ul>
     }
-    else if (!FaltanArchivos)
+    else if (!FaltanArchivos && !CorreoSinCompletar)
     {
         <span>@Textos[Detalle.Estado switch
         {
@@ -55,4 +59,6 @@
         .Where(s => !string.IsNullOrWhiteSpace(s)).Distinct().ToList();
 
     private bool FaltanArchivos => Detalle.Eventos.Any(e => e.Tipo == TipoEventoConversacion.AdjuntosSinGuardar);
+
+    private bool CorreoSinCompletar => Detalle.Eventos.Any(e => e.Tipo == TipoEventoConversacion.CorreoSinCompletar);
 }

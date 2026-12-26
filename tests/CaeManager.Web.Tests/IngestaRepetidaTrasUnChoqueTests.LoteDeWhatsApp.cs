@@ -602,6 +602,31 @@ public partial class IngestaRepetidaTrasUnChoqueTests
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task Dos_telefonos_nuevos_del_mismo_evento_se_reparten_entre_el_grupo(int fallosPrevios)
+    {
+        Guid[] grupo = [Guid.NewGuid(), Guid.NewGuid()];
+        await SembrarLineaAsync(conRespuestaDeTriaje: false);
+        await using (var contexto = CrearContexto(_tenant))
+        {
+            await contexto.Conversaciones.Where(c => c.Id == _hiloId).ExecuteDeleteAsync();
+            var linea = await contexto.LineasWhatsApp.SingleAsync();
+            linea.ConfigurarAsignacion(ModoAsignacionLinea.PoolInbound, null);
+            linea.ReemplazarMiembrosPool(grupo);
+            await contexto.SaveChangesAsync();
+            await contexto.EventosWebhook.ExecuteUpdateAsync(s => s.SetProperty(e => e.Intentos, fallosPrevios));
+        }
+        Meta.OtroTelefonoEnMedio = "34600999888";
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.Conversaciones.Where(c => c.TelefonoContacto != null).Select(c => c.EjecutivoAsignadoId!.Value).ToListAsync())
+            .Should().BeEquivalentTo(grupo);
+    }
+
+    [Theory]
     [InlineData(23, 1)]
     [InlineData(25, 0)]
     public async Task La_respuesta_automatica_solo_se_envia_dentro_de_las_24_horas(int horas, int respuestas)

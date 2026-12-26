@@ -84,6 +84,9 @@
   <data name="ReemitirCarne" xml:space="preserve">
     <value>La credencial d’accés ja no permet entrar.</value>
   </data>
+  <data name="OtroContratoSinCompletar" xml:space="preserve">
+    <value>Autoritzat per aquest contracte; en té un altre sense completar.</value>
+  </data>
   <data name="NoValidaDescripcion" xml:space="preserve">
     <value>Torna-la a llegir. Si es repeteix, consulta-ho a coordinació.</value>
   </data>

@@ -50,7 +50,7 @@ public static class AcreditacionesPendientesEndpoints
             cliente.ClienteNombre,
             cliente.Documentos.Select(documento => new AcreditacionPendienteExtensionDto(
                 documento.AcreditacionId, documento.DocumentoId, documento.PropietarioNombre,
-                documento.TipoDocumentoNombre, documento.Estado)).ToArray())).ToArray());
+                documento.TipoDocumentoNombre, documento.Estado, documento.Version)).ToArray())).ToArray());
 
     private sealed record ProveedorAcreditacionesExtensionDto(
         Guid ProveedorPlataformaCaeId, string ProveedorNombre, bool ProveedorActivo, IReadOnlyList<string>? Dominios,
@@ -63,5 +63,5 @@ public static class AcreditacionesPendientesEndpoints
         string ClienteNombre, IReadOnlyList<AcreditacionPendienteExtensionDto> Documentos);
 
     private sealed record AcreditacionPendienteExtensionDto(
-        Guid AcreditacionId, Guid DocumentoId, string PropietarioNombre, string TipoDocumentoNombre, EstadoAcreditacion Estado);
+        Guid AcreditacionId, Guid DocumentoId, string PropietarioNombre, string TipoDocumentoNombre, EstadoAcreditacion Estado, Guid Version);
 }

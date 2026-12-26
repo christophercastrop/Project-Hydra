@@ -216,9 +216,10 @@ public class CalculoEstadoCentroService(
 
         if (conGestionCae.Count > 0)
         {
-            await AgregarCausasDeEmpresaAsync(conGestionCae, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, causasPorCentro, cancellationToken);
-            await AgregarCausasDeTrabajadorAsync(conGestionCae, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, causasPorCentro, cancellationToken);
-            await AgregarCausasDeRequisitosDeEventoAsync(conGestionCae, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, causasPorCentro, cancellationToken);
+            var (filasDeCentros, plazos) = await LeerFilasDeCentrosAsync(conGestionCae, cancellationToken);
+            await AgregarCausasDeEmpresaAsync(conGestionCae, filasDeCentros, plazos, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, causasPorCentro, cancellationToken);
+            await AgregarCausasDeTrabajadorAsync(conGestionCae, filasDeCentros, plazos, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, causasPorCentro, cancellationToken);
+            await AgregarCausasDeRequisitosDeEventoAsync(conGestionCae, plazos, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias, causasPorCentro, cancellationToken);
             await AgregarCausasDeVigenciaEnPlataformaAsync(conGestionCae, hoy, causasPorCentro, cancellationToken);
             await AgregarCausasDeRechazoEnPlataformaAsync(conGestionCae, causasPorCentro, cancellationToken);
             await AgregarCausasPendientesEnPlataformaAsync(conGestionCae, hoy, causasPorCentro, cancellationToken);
@@ -549,8 +550,30 @@ public class CalculoEstadoCentroService(
         }
     }
 
+    /// <summary>
+    /// Lo que cada uno de esos Centros dice de cada Tipo y, de ello, sus plazos propios. Una sola lectura para las causas de Empresa
+    /// y de Trabajador.
+    /// </summary>
+    private async Task<(Dictionary<(Guid TipoDocumentoId, Guid CentroId), TipoDocumentoCentro> Filas, IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), int> Plazos)>
+        LeerFilasDeCentrosAsync(IReadOnlyList<Guid> centroIds, CancellationToken cancellationToken)
+    {
+        var leidas = await (
+            from fila in tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
+            where centroIds.Contains(fila.CentroId)
+            join tipo in tiposDocumentoContext.TiposDocumento on fila.TipoDocumentoId equals tipo.Id
+            select new { Fila = fila, tipo.Archivado })
+            .ToListAsync(cancellationToken);
+        var filas = leidas.ToDictionary(l => (l.Fila.TipoDocumentoId, l.Fila.CentroId), l => l.Fila);
+        var plazos = leidas
+            .Select(l => (Clave: (l.Fila.TipoDocumentoId, l.Fila.CentroId), Meses: PlazoDelCentro(filas, l.Fila.TipoDocumentoId, l.Archivado, l.Fila.CentroId)))
+            .Where(p => p.Meses is not null)
+            .ToDictionary(p => p.Clave, p => p.Meses!.Value);
+        return (filas, plazos);
+    }
+
     private async Task AgregarCausasDeEmpresaAsync(
-        IReadOnlyList<Guid> centroIds, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias,
+        IReadOnlyList<Guid> centroIds, IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), TipoDocumentoCentro> filasDeCentros,
+        IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), int> plazos, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias,
         Dictionary<Guid, List<CausaEstadoCentro>> causasPorCentro, CancellationToken cancellationToken)
     {
         var centros = await centrosContext.Centros
@@ -563,44 +586,75 @@ public class CalculoEstadoCentroService(
             .ToDictionary(g => g.Key, g => g.Select(c => c.Id).ToList());
 
         var empresaIds = centroIdsPorEmpresa.Keys.ToList();
+        var tiposConPlazo = plazos.Keys.Select(p => p.TipoDocumentoId).Distinct().ToList();
 
         var documentosEmpresa = await (
             from documento in documentosContext.Documentos.Operativos()
             where documento.EmpresaId != null && empresaIds.Contains(documento.EmpresaId!.Value)
-            // Solo documentos con fecha (VenceEnFecha, por CK_Documentos_EstadoVigenciaCoherente).
+            // Solo documentos con fecha (VenceEnFecha, por CK_Documentos_EstadoVigenciaCoherente), más todos los de un tipo al que
+            // algún Centro le pone plazo: ese plazo puede dar fecha a uno que no la tiene, y hacen falta todos para elegir el efectivo.
             // Ni «no caduca» ni «sin confirmar» son causa de color: lo sin confirmar resta
             // del cumplimiento (CalcularCumplimientoAsync) pero no pone el Centro en ámbar o
             // rojo, por la misma razón que la vigencia en plataforma sin confirmar
             // (AgregarCausasDeVigenciaEnPlataformaAsync): los documentos que ya existían sin
             // fecha nacen sin confirmar, y teñirlos todos a la vez sería ruido, no información.
-            where documento.FechaVencimiento != null
+            where documento.FechaVencimiento != null || tiposConPlazo.Contains(documento.TipoDocumentoId)
             join tipoDocumento in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipoDocumento.Id
-            select new
-            {
-                documento.Id,
-                EmpresaId = documento.EmpresaId!.Value,
-                documento.TipoDocumentoId,
-                documento.FechaVencimiento,
-                tipoDocumento.Nombre
-            })
+            select new DocumentoConVigencia(
+                documento.Id, documento.EmpresaId!.Value, documento.TipoDocumentoId, tipoDocumento.Nombre, documento.EstadoVigencia,
+                documento.FechaVencimiento, documento.FechaEmision, documento.CreadoEnUtc, documento.EsRenuncia))
             .ToListAsync(cancellationToken);
+        var efectivosConPlazo = EfectivosDeTipos(documentosEmpresa, tiposConPlazo, hoy);
 
         foreach (var documento in documentosEmpresa)
         {
-            var estado = CalculadoraEstadoDocumento.Calcular(
-                VigenciaDocumento.VenceEl(documento.FechaVencimiento!.Value), hoy, umbralAmbarDias, umbralRojoDias);
-            if (estado is EstadoDocumento.Vigente) continue;
-            if (!centroIdsPorEmpresa.TryGetValue(documento.EmpresaId, out var centrosDeEmpresa)) continue;
+            if (!centroIdsPorEmpresa.TryGetValue(documento.TitularId, out var centrosDeEmpresa)) continue;
 
-            var causa = new CausaEstadoCentro(
-                $"{documento.Nombre} — Empresa", estado, Bloqueante: false, AmbitoCausa.Empresa,
-                documento.Id, documento.TipoDocumentoId, documento.FechaVencimiento);
             foreach (var centroId in centrosDeEmpresa)
-                causasPorCentro[centroId].Add(causa);
+            {
+                if (FechaQueAvisa(documento, centroId, plazos, efectivosConPlazo, hoy, umbralAmbarDias, umbralRojoDias) is not var (estado, fecha))
+                    continue;
+                causasPorCentro[centroId].Add(new CausaEstadoCentro(
+                    $"{documento.Nombre} — Empresa", estado, Bloqueante: false, AmbitoCausa.Empresa,
+                    documento.Id, documento.TipoDocumentoId, fecha));
+            }
         }
 
         await AgregarVencidosDeOtrasEmpresasAsync(
-            centros.ToDictionary(c => c.Id, c => c.EmpresaId), hoy, umbralAmbarDias, umbralRojoDias, causasPorCentro, cancellationToken);
+            centros.ToDictionary(c => c.Id, c => c.EmpresaId), filasDeCentros, plazos, hoy, umbralAmbarDias, umbralRojoDias, causasPorCentro, cancellationToken);
+    }
+
+    /// <summary>Un Documento operativo de un Trabajador o de una Empresa (<see cref="TitularId"/>), con lo que decide su vigencia.</summary>
+    private sealed record DocumentoConVigencia(
+        Guid Id, Guid TitularId, Guid TipoDocumentoId, string Nombre, EstadoVigenciaDocumento EstadoVigencia,
+        DateOnly? FechaVencimiento, DateOnly FechaEmision, DateTime CreadoEnUtc, bool EsRenuncia);
+
+    /// <summary>
+    /// El documento efectivo (<see cref="DocumentoEfectivo"/>) de cada titular en esos tipos: solo a él le cuenta el plazo de un Centro.
+    /// Una copia más antigua y aún sin resolver no da una causa que el porcentaje, que mide el efectivo, no ve.
+    /// </summary>
+    private static HashSet<Guid> EfectivosDeTipos(
+        IEnumerable<DocumentoConVigencia> documentos, IReadOnlyCollection<Guid> tipoIds, DateOnly hoy) =>
+        DocumentoEfectivo.UnoPorClave(
+                documentos.Where(d => tipoIds.Contains(d.TipoDocumentoId)), d => (d.TitularId, d.TipoDocumentoId), d => d.EstadoVigencia,
+                d => d.FechaVencimiento, d => d.FechaEmision, d => d.CreadoEnUtc, d => d.Id, d => d.EsRenuncia, hoy)
+            .Values.Select(d => d.Id).ToHashSet();
+
+    /// <summary>
+    /// El estado y la fecha con los que un Documento es causa del estado de un Centro; <c>null</c> si no lo es: sin fecha, ni propia
+    /// ni del Centro, o todavía <see cref="EstadoDocumento.Vigente"/>. Uno sin confirmar avisa cuando se acerca la del Centro.
+    /// </summary>
+    private static (EstadoDocumento Estado, DateOnly Fecha)? FechaQueAvisa(
+        DocumentoConVigencia documento, Guid centroId, IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), int> plazos,
+        HashSet<Guid> efectivosConPlazo, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias)
+    {
+        int? plazo = efectivosConPlazo.Contains(documento.Id) && plazos.TryGetValue((documento.TipoDocumentoId, centroId), out var meses) ? meses : null;
+        if (VencimientoEnCentro.Fecha(
+                documento.EstadoVigencia, documento.FechaVencimiento, documento.FechaEmision, documento.EsRenuncia, plazo) is not { } fecha)
+            return null;
+
+        var estado = CalculadoraEstadoDocumento.Calcular(VigenciaDocumento.VenceEl(fecha), hoy, umbralAmbarDias, umbralRojoDias);
+        return estado is EstadoDocumento.Vigente ? null : (estado, fecha);
     }
 
     /// <summary>
@@ -612,13 +666,14 @@ public class CalculoEstadoCentroService(
     /// (<see cref="ResolucionTipoDocumentoCentro.Aplica"/>). Una causa por Centro, Empresa y tipo.
     ///
     /// <para>
-    /// «Vencido» es por el vencimiento guardado del documento, como en la Empresa del Centro y en los Trabajadores: la
-    /// tolerancia del Centro no quita la causa (el Pendiente tampoco sale dentro de ella). Lo que está por vencer en esas
+    /// «Vencido» es por la fecha que vale en ese Centro (<see cref="VencimientoEnCentro"/>), como en la Empresa del Centro y en los
+    /// Trabajadores: la tolerancia del Centro no quita la causa (el Pendiente tampoco sale dentro de ella). Lo que está por vencer en esas
     /// otras Empresas no es causa del Centro.
     /// </para>
     /// </summary>
     private async Task AgregarVencidosDeOtrasEmpresasAsync(
-        Dictionary<Guid, Guid> empresaDelCentro, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias,
+        Dictionary<Guid, Guid> empresaDelCentro, IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), TipoDocumentoCentro> filasDeCentros,
+        IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), int> plazos, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias,
         Dictionary<Guid, List<CausaEstadoCentro>> causasPorCentro, CancellationToken cancellationToken)
     {
         var pares = (await EmpresasConTrabajadoresAsync(empresaDelCentro.Keys.ToList(), cancellationToken))
@@ -647,40 +702,44 @@ public class CalculoEstadoCentroService(
             })
             .ToListAsync(cancellationToken);
 
-        var vencidosPorEmpresa = DocumentoEfectivo.UnoPorClave(
+        // Los que ya vencieron por su propia fecha y los que puede adelantar el plazo de algún Centro; por Centro se decide abajo.
+        var tiposConPlazo = plazos.Keys.Select(p => p.TipoDocumentoId).ToHashSet();
+        var candidatosPorEmpresa = DocumentoEfectivo.UnoPorClave(
                 documentos, d => (d.EmpresaId, d.TipoDocumentoId), d => d.EstadoVigencia, d => d.FechaVencimiento,
                 d => d.FechaEmision, d => d.CreadoEnUtc, d => d.Id, d => d.EsRenuncia, hoy)
             .Select(p => p.Value)
-            .Where(d => CalculadoraEstadoDocumento.Calcular(
+            .Where(d => tiposConPlazo.Contains(d.TipoDocumentoId) || CalculadoraEstadoDocumento.Calcular(
                 d.EstadoVigencia, d.FechaVencimiento, hoy, umbralAmbarDias, umbralRojoDias) == EstadoDocumento.Vencido)
             .ToLookup(d => d.EmpresaId);
-        if (vencidosPorEmpresa.Count == 0)
+        if (candidatosPorEmpresa.Count == 0)
             return;
 
-        var tipoIds = vencidosPorEmpresa.SelectMany(g => g).Select(d => d.TipoDocumentoId).Distinct().ToList();
-        var centroIds = pares.Select(p => p.CentroId).Distinct().ToList();
-        var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
-            .Where(tc => tipoIds.Contains(tc.TipoDocumentoId) && centroIds.Contains(tc.CentroId))
-            .ToListAsync(cancellationToken))
-            .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));
-
-        var empresasConVencidos = vencidosPorEmpresa.Select(g => g.Key).ToList();
+        var empresasConCandidatos = candidatosPorEmpresa.Select(g => g.Key).ToList();
         var nombresDeEmpresa = await empresasContext.Empresas
-            .Where(e => empresasConVencidos.Contains(e.Id))
+            .Where(e => empresasConCandidatos.Contains(e.Id))
             .Select(e => new { e.Id, e.RazonSocial })
             .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);
 
         foreach (var (centroId, empresaId) in pares)
         {
-            foreach (var documento in vencidosPorEmpresa[empresaId])
+            foreach (var documento in candidatosPorEmpresa[empresaId])
             {
-                if (!ResolucionTipoDocumentoCentro.Aplica(filasPorPar, documento.TipoDocumentoId, centroId, documento.CuentaParaCumplimiento))
+                if (!ResolucionTipoDocumentoCentro.Aplica(filasDeCentros, documento.TipoDocumentoId, centroId, documento.CuentaParaCumplimiento))
+                    continue;
+
+                int? plazo = plazos.TryGetValue((documento.TipoDocumentoId, centroId), out var meses) ? meses : null;
+                if (VencimientoEnCentro.Estado(
+                        documento.EstadoVigencia, documento.FechaVencimiento, documento.FechaEmision, documento.EsRenuncia, plazo,
+                        hoy, umbralAmbarDias, umbralRojoDias) != EstadoDocumento.Vencido)
                     continue;
 
                 var propietario = nombresDeEmpresa.GetValueOrDefault(empresaId, "Empresa");
                 causasPorCentro[centroId].Add(new CausaEstadoCentro(
                     $"{documento.TipoDocumentoNombre} — {propietario}", EstadoDocumento.Vencido, Bloqueante: false, AmbitoCausa.Empresa,
-                    documento.Id, documento.TipoDocumentoId, documento.FechaVencimiento, OtraEmpresaId: empresaId));
+                    documento.Id, documento.TipoDocumentoId,
+                    VencimientoEnCentro.Fecha(
+                        documento.EstadoVigencia, documento.FechaVencimiento, documento.FechaEmision, documento.EsRenuncia, plazo),
+                    OtraEmpresaId: empresaId));
             }
         }
     }
@@ -704,7 +763,8 @@ public class CalculoEstadoCentroService(
             .ToList();
 
     private async Task AgregarCausasDeTrabajadorAsync(
-        IReadOnlyList<Guid> centroIds, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias,
+        IReadOnlyList<Guid> centroIds, IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), TipoDocumentoCentro> filasDeCentros,
+        IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), int> plazos, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias,
         Dictionary<Guid, List<CausaEstadoCentro>> causasPorCentro, CancellationToken cancellationToken)
     {
         var asignacionesActivas = await (
@@ -733,29 +793,33 @@ public class CalculoEstadoCentroService(
         // Vigente (CalculadoraEstadoDocumento) y el bucle de abajo lo salta:
         // la cota superior lo deja en PostgreSQL en vez de traerlo y
         // descartarlo aquí (mismo límite que ObtenerAlertasQuery; P1-D1).
+        // Los de un tipo al que algún Centro le pone plazo vienen todos: ese plazo puede adelantar uno que aún queda lejos.
         var fechaLimiteCausa = hoy.AddDays(umbralAmbarDias);
+        var tiposConPlazo = plazos.Keys.Select(p => p.TipoDocumentoId).Distinct().ToList();
         var documentosTrabajador = (await (
             from documento in documentosContext.Documentos.Operativos()
             where documento.TrabajadorId != null && trabajadorIds.Contains(documento.TrabajadorId!.Value)
-            // Solo con fecha: mismo criterio que en AgregarCausasDeEmpresaAsync.
-            where documento.FechaVencimiento != null && documento.FechaVencimiento <= fechaLimiteCausa
+            // Sin fecha propia, solo si se la pone un Centro: mismo criterio que en AgregarCausasDeEmpresaAsync.
+            where documento.FechaVencimiento <= fechaLimiteCausa || tiposConPlazo.Contains(documento.TipoDocumentoId)
             join tipoDocumento in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipoDocumento.Id
-            select new { documento.Id, documento.TipoDocumentoId, TrabajadorId = documento.TrabajadorId!.Value, documento.FechaVencimiento, tipoDocumento.Nombre })
+            select new DocumentoConVigencia(
+                documento.Id, documento.TrabajadorId!.Value, documento.TipoDocumentoId, tipoDocumento.Nombre, documento.EstadoVigencia,
+                documento.FechaVencimiento, documento.FechaEmision, documento.CreadoEnUtc, documento.EsRenuncia))
             .ToListAsync(cancellationToken))
-            .ToLookup(d => d.TrabajadorId);
+            .ToLookup(d => d.TitularId);
+        var efectivosConPlazo = EfectivosDeTipos(documentosTrabajador.SelectMany(g => g), tiposConPlazo, hoy);
 
         foreach (var asignacion in asignacionesActivas)
         {
             foreach (var documento in documentosTrabajador[asignacion.TrabajadorId])
             {
-                var estado = CalculadoraEstadoDocumento.Calcular(
-                    VigenciaDocumento.VenceEl(documento.FechaVencimiento!.Value), hoy, umbralAmbarDias, umbralRojoDias);
-                if (estado is EstadoDocumento.Vigente) continue;
+                if (FechaQueAvisa(documento, asignacion.CentroId, plazos, efectivosConPlazo, hoy, umbralAmbarDias, umbralRojoDias) is not var (estado, fecha))
+                    continue;
 
                 causasPorCentro[asignacion.CentroId].Add(
                     new CausaEstadoCentro(
                         $"{documento.Nombre} — {asignacion.TrabajadorNombre}", estado, Bloqueante: false, AmbitoCausa.Trabajador,
-                        documento.Id, documento.TipoDocumentoId, documento.FechaVencimiento, asignacion.TrabajadorId));
+                        documento.Id, documento.TipoDocumentoId, fecha, asignacion.TrabajadorId));
             }
         }
 
@@ -772,11 +836,6 @@ public class CalculoEstadoCentroService(
 
         var tipoIdsCandidatos = tiposCandidatos.Select(t => t.Id).ToHashSet();
 
-        var filasPorPar = (await tiposDocumentoContext.TiposDocumentoCentros.AsNoTracking()
-            .Where(tc => tipoIdsCandidatos.Contains(tc.TipoDocumentoId) && centroIds.Contains(tc.CentroId))
-            .ToListAsync(cancellationToken))
-            .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));
-
         var parejasConDocumento = (await documentosContext.Documentos.Operativos()
             .Where(d => d.TrabajadorId != null
                 && trabajadorIds.Contains(d.TrabajadorId!.Value)
@@ -791,7 +850,7 @@ public class CalculoEstadoCentroService(
             foreach (var tipo in tiposCandidatos)
             {
                 if (!ResolucionTipoDocumentoCentro.Aplica(
-                        filasPorPar, tipo.Id, asignacion.CentroId, tipo.CuentaParaCumplimiento,
+                        filasDeCentros, tipo.Id, asignacion.CentroId, tipo.CuentaParaCumplimiento,
                         tipo.TiposContratacionDeSerie, asignacion.TipoContratacion))
                     continue;
 
@@ -960,10 +1019,12 @@ public class CalculoEstadoCentroService(
     /// <summary>
     /// Causas de los requisitos de eventos futuros o vigentes, con el mismo criterio que las de Trabajador con Asignación
     /// (<see cref="AgregarCausasDeTrabajadorAsync"/>): Faltante si no hay ningún documento operativo de ese tipo, o la
-    /// vigencia de cada documento que vence dentro del umbral. No repite una causa que el Centro ya tenga.
+    /// vigencia de cada documento que vence dentro del umbral con la fecha que vale en ese Centro (<see cref="VencimientoEnCentro"/>).
+    /// No repite una causa que el Centro ya tenga.
     /// </summary>
     private async Task AgregarCausasDeRequisitosDeEventoAsync(
-        List<Guid> conGestionCae, DateOnly hoy, int umbralAmbarDias, int umbralRojoDias,
+        List<Guid> conGestionCae, IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), int> plazos, DateOnly hoy,
+        int umbralAmbarDias, int umbralRojoDias,
         Dictionary<Guid, List<CausaEstadoCentro>> causasPorCentro, CancellationToken cancellationToken)
     {
         var requisitos = await RequisitosDeEventosAsync(conGestionCae, hoy, cancellationToken);
@@ -975,11 +1036,17 @@ public class CalculoEstadoCentroService(
             .Where(t => tipoIds.Contains(t.Id))
             .Select(t => new { t.Id, t.Nombre })
             .ToDictionaryAsync(t => t.Id, t => t.Nombre, cancellationToken);
-        var documentos = (await documentosContext.Documentos.Operativos()
+        var leidos = (await documentosContext.Documentos.Operativos()
                 .Where(d => d.TrabajadorId != null && trabajadorIds.Contains(d.TrabajadorId!.Value) && tipoIds.Contains(d.TipoDocumentoId))
-                .Select(d => new { d.Id, TrabajadorId = d.TrabajadorId!.Value, d.TipoDocumentoId, d.FechaVencimiento })
+                .Select(d => new { d.Id, TrabajadorId = d.TrabajadorId!.Value, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento, d.FechaEmision, d.CreadoEnUtc, d.EsRenuncia })
                 .ToListAsync(cancellationToken))
-            .ToLookup(d => (d.TrabajadorId, d.TipoDocumentoId));
+            .Where(d => nombresTipo.ContainsKey(d.TipoDocumentoId))
+            .Select(d => new DocumentoConVigencia(
+                d.Id, d.TrabajadorId, d.TipoDocumentoId, nombresTipo[d.TipoDocumentoId], d.EstadoVigencia, d.FechaVencimiento, d.FechaEmision,
+                d.CreadoEnUtc, d.EsRenuncia))
+            .ToList();
+        var efectivosConPlazo = EfectivosDeTipos(leidos, plazos.Keys.Select(p => p.TipoDocumentoId).ToHashSet(), hoy);
+        var documentos = leidos.ToLookup(d => (d.TitularId, d.TipoDocumentoId));
 
         foreach (var requisito in requisitos)
         {
@@ -998,23 +1065,22 @@ public class CalculoEstadoCentroService(
             }
 
             // Ya en memoria y solo los de estos pares: la clasificación es la de CalculadoraEstadoDocumento, sin prefiltro.
-            foreach (var documento in delPar.Where(d => d.FechaVencimiento != null))
+            foreach (var documento in delPar)
             {
-                var estado = CalculadoraEstadoDocumento.Calcular(
-                    VigenciaDocumento.VenceEl(documento.FechaVencimiento!.Value), hoy, umbralAmbarDias, umbralRojoDias);
-                if (estado is EstadoDocumento.Vigente) continue;
+                if (FechaQueAvisa(documento, requisito.CentroId, plazos, efectivosConPlazo, hoy, umbralAmbarDias, umbralRojoDias) is not { } aviso)
+                    continue;
                 if (causas.Any(c => c.TrabajadorId == requisito.TrabajadorId && c.DocumentoId == documento.Id)) continue;
 
                 causas.Add(new CausaEstadoCentro(
-                    descripcion, estado, Bloqueante: false, AmbitoCausa.Trabajador,
-                    documento.Id, documento.TipoDocumentoId, documento.FechaVencimiento, requisito.TrabajadorId));
+                    descripcion, aviso.Estado, Bloqueante: false, AmbitoCausa.Trabajador,
+                    documento.Id, documento.TipoDocumentoId, aviso.Fecha, requisito.TrabajadorId));
             }
         }
     }
 
     /// <summary>
     /// Los pares Trabajador × Tipo que añaden los eventos futuros o vigentes en su Centro (<see cref="RequisitosDeEventosAsync"/>), con
-    /// el estado del documento efectivo, igual que <see cref="ObtenerParesDeTrabajadorAsync"/>.
+    /// el estado del documento efectivo con la fecha que vale en ese Centro, igual que <see cref="ObtenerParesDeTrabajadorAsync"/>.
     /// </summary>
     private async Task<IReadOnlyList<ParDocumentalExigido>> ObtenerParesDeEventoAsync(
         List<Guid> conGestionCae, IReadOnlyList<PendienteEnPlataformaDeCentro> pendientes, DateOnly hoy, CancellationToken cancellationToken,
@@ -1028,6 +1094,7 @@ public class CalculoEstadoCentroService(
 
         var centroIds = requisitos.Select(r => r.CentroId).Distinct().ToList();
         var clientePorCentro = await ClienteEmpresarialPorCentroAsync(centroIds, cancellationToken);
+        var (_, plazos) = await LeerFilasDeCentrosAsync(centroIds, cancellationToken);
         var trabajadorIds = requisitos.Select(r => r.TrabajadorId).Distinct().ToList();
         var tipoIds = requisitos.Select(r => r.TipoDocumentoId).Distinct().ToList();
         var parametros = await configuracionContext.LeerParametrosSistemaAsync(memoParametros, cancellationToken);
@@ -1036,10 +1103,7 @@ public class CalculoEstadoCentroService(
             .Select(d => new { TrabajadorId = d.TrabajadorId!.Value, d.Id, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento, d.FechaEmision, d.CreadoEnUtc, d.EsRenuncia })
             .ToListAsync(cancellationToken);
         var efectivos = DocumentoEfectivo.UnoPorClave(
-                documentosExistentes, d => (d.TrabajadorId, d.TipoDocumentoId), d => d.EstadoVigencia, d => d.FechaVencimiento, d => d.FechaEmision, d => d.CreadoEnUtc, d => d.Id, d => d.EsRenuncia, hoy)
-            .ToDictionary(
-                p => p.Key,
-                p => (Estado: CalculadoraEstadoDocumento.Calcular(p.Value.EstadoVigencia, p.Value.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias), p.Value.EsRenuncia));
+                documentosExistentes, d => (d.TrabajadorId, d.TipoDocumentoId), d => d.EstadoVigencia, d => d.FechaVencimiento, d => d.FechaEmision, d => d.CreadoEnUtc, d => d.Id, d => d.EsRenuncia, hoy);
         var pendientesDeTrabajador = pendientes
             .Where(p => p.TrabajadorId is not null)
             .Select(p => (p.CentroId, TrabajadorId: p.TrabajadorId!.Value, p.TipoDocumentoId))
@@ -1052,9 +1116,14 @@ public class CalculoEstadoCentroService(
                 var tieneEfectivo = efectivos.TryGetValue((r.TrabajadorId, r.TipoDocumentoId), out var efectivo);
                 return new ParDocumentalExigido(
                     r.CentroId, clientePorCentro[r.CentroId], r.EmpresaId, r.TrabajadorId, r.TipoDocumentoId,
-                    tieneEfectivo ? efectivo.Estado : EstadoDocumento.Faltante,
+                    tieneEfectivo
+                        ? VencimientoEnCentro.Estado(
+                            efectivo!.EstadoVigencia, efectivo.FechaVencimiento, efectivo.FechaEmision, efectivo.EsRenuncia,
+                            plazos.TryGetValue((r.TipoDocumentoId, r.CentroId), out var meses) ? meses : null,
+                            hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias)
+                        : EstadoDocumento.Faltante,
                     tieneEfectivo && pendientesDeTrabajador.Contains((r.CentroId, r.TrabajadorId, r.TipoDocumentoId)),
-                    tieneEfectivo && efectivo.EsRenuncia);
+                    tieneEfectivo && efectivo!.EsRenuncia);
             })
             .ToList();
     }
@@ -1066,8 +1135,8 @@ public class CalculoEstadoCentroService(
     /// <see cref="PendientesEnPlataformaDeCentros"/>), más cada Empresa con un Pendiente en la plataforma, bloquee o no
     /// el acceso, en el Centro (<paramref name="pendientes"/>, decisión del 2026-11-08: la de un Centro sin Trabajadores suyos), × cada tipo
     /// de ámbito Empresa que le aplica al Centro (<see cref="ResolucionTipoDocumentoCentro.Aplica"/>, la misma regla que los
-    /// pares de Trabajador). El estado es el del documento efectivo de la Empresa y el tipo (<see cref="DocumentoEfectivo"/>),
-    /// o Faltante. Quien llame debe pasar la misma lista (<see cref="PendientesEnLaPlataformaAsync"/>) para que todas las
+    /// pares de Trabajador). El estado es el del documento efectivo de la Empresa y el tipo (<see cref="DocumentoEfectivo"/>)
+    /// con la fecha que vale en ese Centro (<see cref="VencimientoEnCentro"/>), o Faltante. Quien llame debe pasar la misma lista (<see cref="PendientesEnLaPlataformaAsync"/>) para que todas las
     /// lecturas compartan universo; sin ella, solo cuentan las Empresas con Trabajadores asignados.
     /// </summary>
     /// <param name="pendientes">
@@ -1103,7 +1172,7 @@ public class CalculoEstadoCentroService(
 
         var tiposCandidatos = await tiposDocumentoContext.TiposDocumento
             .Where(t => t.AmbitoAplicacion == AmbitoAplicacion.Empresa)
-            .Select(t => new { t.Id, CuentaParaCumplimiento = t.Requerido == RequisitoDocumental.Si })
+            .Select(t => new { t.Id, t.Archivado, CuentaParaCumplimiento = t.Requerido == RequisitoDocumental.Si })
             .ToListAsync(cancellationToken);
 
         if (tiposCandidatos.Count == 0)
@@ -1124,10 +1193,7 @@ public class CalculoEstadoCentroService(
             .Select(d => new { EmpresaId = d.EmpresaId!.Value, d.Id, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento, d.FechaEmision, d.CreadoEnUtc, d.EsRenuncia })
             .ToListAsync(cancellationToken);
         var efectivos = DocumentoEfectivo.UnoPorClave(
-                documentos, d => (d.EmpresaId, d.TipoDocumentoId), d => d.EstadoVigencia, d => d.FechaVencimiento, d => d.FechaEmision, d => d.CreadoEnUtc, d => d.Id, d => d.EsRenuncia, hoy)
-            .ToDictionary(
-                p => p.Key,
-                p => (Estado: CalculadoraEstadoDocumento.Calcular(p.Value.EstadoVigencia, p.Value.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias), p.Value.EsRenuncia));
+                documentos, d => (d.EmpresaId, d.TipoDocumentoId), d => d.EstadoVigencia, d => d.FechaVencimiento, d => d.FechaEmision, d => d.CreadoEnUtc, d => d.Id, d => d.EsRenuncia, hoy);
 
         var pendientesDeEmpresa = pendientes
             .Where(p => p.BloqueaAcceso && p.TrabajadorId is null && p.EmpresaId is not null)
@@ -1145,9 +1211,14 @@ public class CalculoEstadoCentroService(
                 var tieneEfectivo = efectivos.TryGetValue((empresaId, tipo.Id), out var efectivo);
                 pares.Add(new ParDocumentalDeEmpresaExigido(
                     centroId, empresaId, tipo.Id,
-                    tieneEfectivo ? efectivo.Estado : EstadoDocumento.Faltante,
+                    // Con la fecha que vale en este Centro: el mismo documento puede estar al día en uno y vencido en otro.
+                    tieneEfectivo
+                        ? VencimientoEnCentro.Estado(
+                            efectivo!.EstadoVigencia, efectivo.FechaVencimiento, efectivo.FechaEmision, efectivo.EsRenuncia,
+                            PlazoDelCentro(filasPorPar, tipo.Id, tipo.Archivado, centroId), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias)
+                        : EstadoDocumento.Faltante,
                     tieneEfectivo && pendientesDeEmpresa.Contains((centroId, empresaId, tipo.Id)),
-                    tieneEfectivo && efectivo.EsRenuncia));
+                    tieneEfectivo && efectivo!.EsRenuncia));
             }
         }
 
@@ -1184,7 +1255,7 @@ public class CalculoEstadoCentroService(
 
         var tiposCandidatos = await tiposDocumentoContext.TiposDocumento
             .Where(t => t.AmbitoAplicacion == AmbitoAplicacion.Trabajador)
-            .Select(t => new { t.Id, CuentaParaCumplimiento = t.Requerido == RequisitoDocumental.Si, t.TiposContratacionDeSerie })
+            .Select(t => new { t.Id, t.Archivado, CuentaParaCumplimiento = t.Requerido == RequisitoDocumental.Si, t.TiposContratacionDeSerie })
             .ToListAsync(cancellationToken);
 
         if (tiposCandidatos.Count == 0)
@@ -1211,10 +1282,7 @@ public class CalculoEstadoCentroService(
         // anterior pasa al historial); con duplicados aún sin resolver manda el documento efectivo (DocumentoEfectivo),
         // el mismo que elige el paquete de acreditación de la Visita.
         var efectivos = DocumentoEfectivo.UnoPorClave(
-                documentosExistentes, d => (d.TrabajadorId, d.TipoDocumentoId), d => d.EstadoVigencia, d => d.FechaVencimiento, d => d.FechaEmision, d => d.CreadoEnUtc, d => d.Id, d => d.EsRenuncia, hoy)
-            .ToDictionary(
-                p => p.Key,
-                p => (p.Value.Id, Estado: CalculadoraEstadoDocumento.Calcular(p.Value.EstadoVigencia, p.Value.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias), p.Value.EsRenuncia));
+                documentosExistentes, d => (d.TrabajadorId, d.TipoDocumentoId), d => d.EstadoVigencia, d => d.FechaVencimiento, d => d.FechaEmision, d => d.CreadoEnUtc, d => d.Id, d => d.EsRenuncia, hoy);
 
         var pendientesQueBajanElPorcentaje = pendientes
             .Where(p => p.TrabajadorId is not null)
@@ -1234,18 +1302,27 @@ public class CalculoEstadoCentroService(
 
                 // Sin documento del par, Faltante. El estado lo cuenta CumplimientoDocumental, no esta clase.
                 var tieneEfectivo = efectivos.TryGetValue((asignacion.TrabajadorId, tipo.Id), out var efectivo);
-                var estado = tieneEfectivo ? efectivo.Estado : EstadoDocumento.Faltante;
+                var estado = tieneEfectivo
+                    ? VencimientoEnCentro.Estado(
+                        efectivo!.EstadoVigencia, efectivo.FechaVencimiento, efectivo.FechaEmision, efectivo.EsRenuncia,
+                        PlazoDelCentro(filasPorPar, tipo.Id, tipo.Archivado, asignacion.CentroId), hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias)
+                    : EstadoDocumento.Faltante;
                 var pendienteEnPlataforma = tieneEfectivo
                     && pendientesQueBajanElPorcentaje.Contains((asignacion.CentroId, asignacion.TrabajadorId, tipo.Id));
 
                 pares.Add(new ParDocumentalExigido(
                     asignacion.CentroId, clientePorCentro[asignacion.CentroId], asignacion.EmpresaId, asignacion.TrabajadorId, tipo.Id, estado,
-                    pendienteEnPlataforma, tieneEfectivo && efectivo.EsRenuncia));
+                    pendienteEnPlataforma, tieneEfectivo && efectivo!.EsRenuncia));
             }
         }
 
         return pares;
     }
+
+    /// <summary>El plazo propio de un Centro para un Tipo, si lo incluye y el Tipo no está archivado (<see cref="VencimientoEnCentro"/>).</summary>
+    private static int? PlazoDelCentro(
+        IReadOnlyDictionary<(Guid TipoDocumentoId, Guid CentroId), TipoDocumentoCentro> filasPorPar, Guid tipoDocumentoId, bool archivado, Guid centroId) =>
+        VencimientoEnCentro.PlazoMeses(filasPorPar.GetValueOrDefault((tipoDocumentoId, centroId)), archivado);
 
     /// <summary>El Cliente empresarial de cada Centro, que lleva cada par exigido; una sola lectura para las dos vías.</summary>
     private Task<Dictionary<Guid, Guid>> ClienteEmpresarialPorCentroAsync(List<Guid> centroIds, CancellationToken cancellationToken) =>

@@ -3,18 +3,16 @@ using CaeManager.Domain.Common;
 namespace CaeManager.Domain.Archivos;
 
 /// <summary>
-/// Un archivo que ya está en el almacenamiento del Tenant propietario y que todavía puede no tener ningún Documento ni
-/// versión de plantilla que lo referencie (issue #2123, decisión de 2026-11-16: opción A). Se apunta justo después de
-/// guardar el archivo y antes de crear la entidad que lo referenciará, con un guardado propio, para que un fallo
-/// posterior del alta (una excepción, una caída de la base, una cancelación o un commit ambiguo) no lo deje huérfano
-/// sin rastro.
+/// Un archivo que se va a escribir, o ya está escrito, en el almacenamiento del Tenant propietario y que todavía puede no
+/// tener ningún Documento ni versión de plantilla que lo referencie (issue #2123, decisión de 2026-11-16: opción A). Se
+/// apunta justo antes de escribir el archivo, en su propia transacción, para que ninguna caída posterior (al escribir, en
+/// el alta, una cancelación o un commit ambiguo) lo deje huérfano sin rastro. Por eso puede haber una fila sin archivo.
 ///
 /// <para>
 /// La fila es del Tenant propietario de los datos (<see cref="EntidadConTenant.TenantId"/>, con su RLS), no de la
-/// plataforma: el archivo vive en la carpeta de ese Tenant y su borrado lo decide lo que ese Tenant referencia. El alta
-/// que se confirma quita su fila; si no llega a quitarla, el barrido periódico la descarta cuando, pasadas 24 h desde
-/// <see cref="GuardadoEnUtc"/>, comprueba que un Documento o una versión de plantilla referencia la clave, y solo borra
-/// el archivo si ninguno la referencia.
+/// plataforma: el archivo vive en la carpeta de ese Tenant y su borrado lo decide lo que ese Tenant referencia. Hoy
+/// solo se apunta: ni el alta confirmada quita su fila ni existe el barrido que, pasadas 24 h desde
+/// <see cref="GuardadoEnUtc"/>, borrará el archivo que nadie referencie. Mientras tanto, estas filas no borran nada.
 /// </para>
 /// </summary>
 public class ArchivoPendienteDeReferencia : EntidadConTenant
@@ -28,7 +26,7 @@ public class ArchivoPendienteDeReferencia : EntidadConTenant
             ? Documentos.Documento.LongitudMaximaArchivoUrl
             : Plantillas.PlantillaDocumentoVersion.LongitudMaximaArchivoOriginalUrl;
 
-    /// <summary>La clave opaca que devolvió el almacenamiento al guardar el archivo.</summary>
+    /// <summary>La clave opaca que el almacenamiento generó para el archivo.</summary>
     public string Clave { get; private set; } = string.Empty;
 
     /// <summary>Cuándo se apuntó, en la hora de la base: desde aquí cuentan las 24 h del barrido.</summary>

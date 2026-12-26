@@ -37,7 +37,7 @@ public class ObtenerCanalesGestionDeCentroQueryTests
     }
 
     private Task<IReadOnlyList<CanalGestionResumenDto>> LeerAsync(Guid centroId, AlcanceDatosServiceFalso alcance) =>
-        new ObtenerCanalesGestionDeCentroQueryHandler(_centros, _proveedores, alcance)
+        new ObtenerCanalesGestionDeCentroQueryHandler(_centros, _proveedores, alcance, new CaeManager.Application.Documentos.Acreditacion.AcreditacionesDelCanalService(new CaeManager.Application.Tests.Documentos.DocumentosQueryContextFalso(), new CaeManager.Application.Tests.Documentos.AcreditacionDocumentoPlataformaRepositorioFalso()))
             .Handle(new ObtenerCanalesGestionDeCentroQuery(centroId), default);
 
     [Fact]

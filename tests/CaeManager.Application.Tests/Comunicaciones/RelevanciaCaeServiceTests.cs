@@ -44,7 +44,7 @@ public class RelevanciaCaeServiceTests
         conversacion.AgregarMensaje(DireccionMensaje.Saliente, conversacion.Canal, RemitentesSinEnvioReal.PaqueteAutomatico,
             "<p>No se han podido incluir: Formación - Ana Garcia</p>");
 
-        RelevanciaCaeService.ConstruirTranscripcion(conversacion).Should().Contain("Iremos el lunes").And.NotContain("Ana Garcia");
+        RelevanciaCaeService.ConstruirTranscripcion(conversacion).Select(m => m.CuerpoHtml).Should().Equal("<p>Iremos el lunes</p>");
     }
 
     [Fact]
@@ -53,6 +53,6 @@ public class RelevanciaCaeServiceTests
         var conversacion = new Conversacion("Visita a la obra");
         conversacion.AgregarMensaje(DireccionMensaje.Entrante, conversacion.Canal, "erp" + RemitentesSinEnvioReal.DominioReservado, "<p>Iremos el lunes</p>");
 
-        RelevanciaCaeService.ConstruirTranscripcion(conversacion).Should().Contain("Iremos el lunes");
+        RelevanciaCaeService.ConstruirTranscripcion(conversacion).Select(m => m.CuerpoHtml).Should().Equal("<p>Iremos el lunes</p>");
     }
 }
