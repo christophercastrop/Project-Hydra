@@ -613,7 +613,7 @@ public class ObtenerConversacionesQueryTests : IAsyncLifetime
             paginas.AddRange((await EjecutarAsync(new ObtenerConversacionesQuery(Pagina: pagina, TamanoPagina: 5))).Elementos.Select(c => c.Id));
 
         paginas.Should().HaveCount(25).And.OnlyHaveUniqueItems();
-        paginas.Select(id => id.ToString("N")).Should().BeInAscendingOrder(StringComparer.Ordinal, "a igual fecha decide el Id");
+        paginas.Select(id => id.ToString("N")).Should().BeInDescendingOrder(StringComparer.Ordinal, "a igual fecha decide el Id");
     }
 
     /// <summary>La traducción a SQL de los límites del mes peninsular: los dos bordes y el cambio de hora de por medio.</summary>

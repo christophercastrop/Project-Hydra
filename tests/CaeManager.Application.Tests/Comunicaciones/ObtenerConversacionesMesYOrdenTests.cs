@@ -83,7 +83,7 @@ public class ObtenerConversacionesMesYOrdenTests
     public async Task A_igual_fecha_decide_el_Id_y_cada_conversacion_sale_en_una_sola_pagina()
     {
         var ids = Enumerable.Range(0, 6).Select(_ => ConversacionDe(new DateTime(2026, 11, 20, 9, 0, 0, DateTimeKind.Utc))).ToList();
-        _comunicaciones.ListaConversaciones.Sort((a, b) => b.Id.CompareTo(a.Id));
+        _comunicaciones.ListaConversaciones.Sort((a, b) => a.Id.CompareTo(b.Id));
 
         var vistas = new List<Guid>();
         for (var pagina = 1; pagina <= 3; pagina++)
@@ -92,7 +92,7 @@ public class ObtenerConversacionesMesYOrdenTests
             vistas.AddRange(resultado.Elementos.Select(c => c.Id));
         }
 
-        vistas.Should().Equal(ids.Order());
+        vistas.Should().Equal(ids.OrderDescending());
     }
 
     private sealed class VisitasVacias : IVisitasQueryContext
