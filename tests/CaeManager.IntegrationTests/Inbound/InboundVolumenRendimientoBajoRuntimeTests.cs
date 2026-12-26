@@ -376,7 +376,8 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
 
         resumen!.DocumentosPorValidar.Should().Be(PerfilVolumenInbound.PendientesEnLaCola);
         var listado = await mediador.Send(new ObtenerReclamacionRequisitosInboundQuery(Modo: ModoAvisosVencimientoInbound.Proximos30Dias));
-        resumen.Reclamaciones!.EmpresasDistintas.Should().Be(listado!.EmpresasContratistas.Count);
+        resumen.Reclamaciones!.EmpresasDistintas.Should().Be(listado!.EmpresasContratistas.Select(e => e.EmpresaContratistaId)
+            .Union(listado.ComprobacionesPorReclamar.Select(c => c.EmpresaContratistaId)).Count());
         var autorizaciones = 0;
         consultas.Clear();
         var autorizadosEnLote = await mediador.Send(new ContarAutorizacionesHoyQuery());
