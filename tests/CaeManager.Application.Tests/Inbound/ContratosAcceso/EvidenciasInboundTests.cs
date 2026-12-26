@@ -1872,6 +1872,7 @@ public partial class EvidenciasInboundTests
         public AutorizacionInboundDto? Autorizacion { get; set; } =
             new(Guid.NewGuid(), new DateOnly(2026, 3, 1), null, false, VigenteHoy: true, true, 1);
         public HashSet<Guid> ContratosSinAutorizacion { get; } = [];
+        public Action? DespuesDeListar { get; set; }
 
         private void Apuntar(string llamada)
         {
@@ -1891,7 +1892,9 @@ public partial class EvidenciasInboundTests
         {
             Apuntar("Documentos");
             ContratosLeidos.Add(contratoAccesoId);
-            return Task.FromResult<IReadOnlyList<DocumentoInboundDto>>(Documentos.ToList());
+            var listado = Documentos.ToList();
+            DespuesDeListar?.Invoke();
+            return Task.FromResult<IReadOnlyList<DocumentoInboundDto>>(listado);
         }
 
         public Task<IReadOnlyDictionary<Guid, IReadOnlyList<DocumentoInboundDto>>> DocumentosAutorizadosAsync(

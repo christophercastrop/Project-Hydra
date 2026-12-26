@@ -3,6 +3,7 @@ using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Domain.Auditoria;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Infrastructure.DependencyInjection;
@@ -102,6 +103,46 @@ public partial class EvidenciasInboundBajoRuntimeTests
         (await DecisionAsync(alta.Valor)).Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
         await using var lectura = Contexto(_lector.Id);
         (await lectura.EvidenciasInbound.AnyAsync()).Should().BeFalse();
+    }
+
+    /// <summary>Renovado o retirado de verdad por el Tenant de la Empresa contratista, con el listado de la base.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_servidor_cierra_la_decision_cuyo_original_se_renovo_o_se_retiro_hace_mas_de_un_dia(bool renovado)
+    {
+        await DarCarteraAsync();
+        var espera = RegistrarEvidenciaInboundCommandHandler.PlazoSinOriginal + PlazoDelServidor;
+        var reloj = await RelojDeVeredictos.FijarAsync(_cadena);
+        await reloj.AvanzarAsync(-espera);
+        await using var contexto = AbrirContexto();
+        var alta = await RegistroPrevio(contexto, Alcance(), reloj: reloj).Handle(new RegistrarVeredictoInboundCommand(
+            _contrato.Id, _formacion, _tipoFormacionX, Vistas(_formacion), HuellaOriginal), CancellationToken.None);
+        alta.EsExitoso.Should().BeTrue();
+        await reloj.AvanzarAsync(espera);
+        await using (var tec = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            var original = await tec.Documentos.SingleAsync(d => d.Id == _formacion);
+            if (renovado)
+            {
+                var nuevo = Documento.DeTrabajador(_ana, original.TipoDocumentoId, _hoy, VigenciaDocumento.VenceEl(_hoy.AddYears(2)),
+                    $"{_contratista.Id:N}/{Guid.NewGuid():N}.pdf");
+                tec.Documentos.Add(nuevo);
+                await tec.SaveChangesAsync();
+                original.SustituirPor(nuevo, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+            }
+            else
+                original.MarcarComoEliminado(_usuarioContratista);
+            await tec.SaveChangesAsync();
+        }
+        await using var aplicacion = AplicacionSinSesion();
+        using var servicio = Servicio(aplicacion);
+
+        await servicio.ProcesarAsync(CancellationToken.None);
+
+        (await DecisionAsync(alta.Valor)).Estado.Should().Be(EstadoVeredictoInbound.Descartado);
+        await using var lectura = Contexto(_lector.Id);
+        (await lectura.EvidenciasInbound.AnyAsync()).Should().BeFalse("la decisión no pasa nunca al Documento nuevo");
     }
 
     private async Task<VeredictoInbound> DecisionAsync(Guid id)

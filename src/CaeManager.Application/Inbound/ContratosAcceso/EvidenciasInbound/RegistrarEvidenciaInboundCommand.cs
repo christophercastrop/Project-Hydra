@@ -152,6 +152,9 @@ public class RegistrarEvidenciaInboundCommandValidator : AbstractValidator<Regis
 /// <item>Lectura por <see cref="ILectorDocumentosInbound"/> fuera de la transacción que guarda el veredicto para conservar
 /// su traza en el Tenant propietario. La comprobación final de fechas y de la referencia del binario bloquea la fila del
 /// Documento hasta el fin de esa transacción.</item>
+/// <item>Con un veredicto previo, si el original ya no se lista, la autorización sigue vigente y pasó
+/// <see cref="PlazoSinOriginal"/> desde su plazo de Deshacer, <see cref="VeredictoInboundErrores.OriginalRetirado"/>. En los
+/// demás casos sin original, «no encontrado».</item>
 /// <item>D-12.2: si el veredicto es Validar, o si se materializa un veredicto previo (validación o rechazo), y hay
 /// impersonación, <see cref="EvidenciaInboundErrores.ValidarBajoImpersonacionNoDisponible"/> antes de leer nada
 /// (<see cref="GuardaD12"/>).</item>
@@ -191,6 +194,12 @@ public class RegistrarEvidenciaInboundCommandHandler(
     IVeredictosInboundQueryContext veredictosContext, IVeredictoInboundRepository veredictos)
     : IRequestHandler<RegistrarEvidenciaInboundCommand, Result<Guid>>
 {
+    /// <summary>
+    /// Cuánto espera un veredicto vencido a que vuelva a listarse su Documento original antes de responder
+    /// <see cref="VeredictoInboundErrores.OriginalRetirado"/>. En la cola no se nota: un Documento que no se lista no sale en ella.
+    /// </summary>
+    public static readonly TimeSpan PlazoSinOriginal = TimeSpan.FromHours(24);
+
     public async Task<Result<Guid>> Handle(RegistrarEvidenciaInboundCommand request, CancellationToken cancellationToken)
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken))
@@ -240,7 +249,8 @@ public class RegistrarEvidenciaInboundCommandHandler(
         var original = (await lector.DocumentosAutorizadosAsync(request.ContratoAccesoId, cancellationToken))
             .FirstOrDefault(d => d.DocumentoId == request.DocumentoOrigenId);
         if (original is null)
-            return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
+            return Result.Fallo<Guid>(await OriginalRetiradoAsync(request, cancellationToken)
+                ? VeredictoInboundErrores.OriginalRetirado : EvidenciaInboundErrores.NoEncontrada);
 
         if (previo.ImpideRegistro(original.SubidoUtc))
             return Result.Fallo<Guid>(EvidenciaInboundErrores.YaRegistrada);
@@ -458,6 +468,17 @@ public class RegistrarEvidenciaInboundCommandHandler(
         if (!coincide || (rechazo is null && veredicto.FechaEmisionVista > DiaDeNegocio.Hoy(reloj)))
             return VeredictoInboundErrores.NoAplicable;
         return veredicto.PasadaLaVentana(reloj.GetUtcNow().UtcDateTime) ? null : VeredictoInboundErrores.EnPlazo;
+    }
+
+    // El Documento de un veredicto previo no está en un listado leído con la autorización vigente antes y después, y su plazo
+    // de Deshacer acabó hace PlazoSinOriginal: se da por renovado o retirado. Antes de ese plazo puede ser una ausencia breve
+    // (la asignación del Trabajador sin confirmar, por ejemplo) y se responde «no encontrado», que deja el veredicto en ventana.
+    private async Task<bool> OriginalRetiradoAsync(RegistrarEvidenciaInboundCommand request, CancellationToken ct)
+    {
+        var limite = reloj.GetUtcNow().UtcDateTime - PlazoSinOriginal;
+        return request.VeredictoId is { } veredictoId
+            && await veredictosContext.VeredictosInbound.AnyAsync(v => v.Id == veredictoId && v.EfectivoDesdeUtc <= limite, ct)
+            && await lector.AutorizacionDelContratoAsync(request.ContratoAccesoId, ct) is { VigenteHoy: true };
     }
 
     private async Task BorrarCopiaSinEvidenciaAsync(string copia)
