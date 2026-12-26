@@ -129,6 +129,35 @@ public class SemanaPorEmpresaTests : BunitContext
     }
 
     [Fact]
+    public void Un_documento_que_vence_dos_dias_se_reclama_con_el_vencimiento_del_dia_que_se_pulso()
+    {
+        var recibido = new List<SemanaEmpresaDto>();
+        var reclamable = _empresa.Documentos[1];
+        var empresa = _empresa with { Documentos = [reclamable, reclamable with { Fecha = Lunes.AddDays(1) }] };
+        var cut = Render<SemanaPorEmpresa>(p => p.Add(c => c.Lunes, Lunes).Add(c => c.Hoy, Lunes)
+            .Add(c => c.Empresas, [empresa])
+            .Add(c => c.OnReclamar, (SemanaEmpresaDto e) => recibido.Add(e)));
+        cut.FindAll("button.semana-celda")[1].Click();
+        cut.Find(".detalle-dia-reclamar").Click();
+
+        recibido.Should().ContainSingle().Which.Documentos.Should().ContainSingle().Which.Fecha.Should().Be(Lunes.AddDays(1));
+    }
+
+    [Fact]
+    public void Reclamar_todos_toma_de_un_documento_que_vence_dos_dias_el_mas_proximo()
+    {
+        var recibido = new List<SemanaEmpresaDto>();
+        var reclamable = _empresa.Documentos[1];
+        var empresa = _empresa with { Documentos = [reclamable with { Fecha = Lunes.AddDays(1) }, reclamable] };
+        var cut = Render<SemanaPorEmpresa>(p => p.Add(c => c.Lunes, Lunes).Add(c => c.Hoy, Lunes)
+            .Add(c => c.Empresas, [empresa])
+            .Add(c => c.OnReclamar, (SemanaEmpresaDto e) => recibido.Add(e)));
+        cut.Find(".semana-reclamar").Click();
+
+        recibido.Should().ContainSingle().Which.Documentos.Should().ContainSingle().Which.Fecha.Should().Be(Lunes);
+    }
+
+    [Fact]
     public void El_pie_Reclamar_los_N_pide_todos_los_reclamables_del_dia_y_no_los_de_trabajador()
     {
         var recibido = new List<SemanaEmpresaDto>();

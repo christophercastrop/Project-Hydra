@@ -20,6 +20,7 @@
 @using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacion
 @using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacionEmpresa
 @using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacionEmpresaEmpleadora
+@using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacion
 @using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacionPorFiltro
 @using CaeManager.Domain.Common
 @using CaeManager.Domain.Documentos
@@ -155,9 +156,11 @@
                             <tbody>
                                 @foreach (var documento in lote.Documentos)
                                 {
+                                    var aviso = AvisoDeOtroVencimiento(documento);
+                                    var idAviso = aviso is null ? null : $"otro-vencimiento-{documento.DocumentoId:N}";
                                     <tr @key="documento.DocumentoId">
                                         <td>
-                                            <input type="checkbox" aria-label="@($"Incluir {documento.Rotulo}" + (muestraTrabajador && documento.TrabajadorNombre is not null ? $" de {documento.TrabajadorNombre}" : "") + $", vencimiento {documento.FechaVencimiento:dd/MM/yyyy}, en la reclamación")" checked="@seleccionados.Contains(documento.DocumentoId)"
+                                            <input type="checkbox" aria-label="@($"Incluir {documento.Rotulo}" + (muestraTrabajador && documento.TrabajadorNombre is not null ? $" de {documento.TrabajadorNombre}" : "") + $", vencimiento {documento.FechaVencimiento:dd/MM/yyyy}, en la reclamación")" aria-describedby="@idAviso" checked="@seleccionados.Contains(documento.DocumentoId)"
                                                    @onchange="e => AlternarSeleccion(Clave(lote), documento.DocumentoId, (bool)e.Value!)" />
                                         </td>
                                         <td class="lote-reclamacion-documento">
@@ -165,6 +168,10 @@
                                             @if (muestraTrabajador && documento.TrabajadorNombre is not null)
                                             {
                                                 <span class="lote-reclamacion-titular">@documento.TrabajadorNombre</span>
+                                            }
+                                            @if (aviso is not null)
+                                            {
+                                                <span id="@idAviso" class="lote-reclamacion-titular lote-reclamacion-elegido">@aviso</span>
                                             }
                                         </td>
                                         <td>@documento.FechaVencimiento.ToString("dd/MM/yyyy")</td>
@@ -308,6 +315,12 @@
     [Parameter] public IReadOnlyList<Guid>? DocumentoIdsIniciales { get; set; }
 
     /// <summary>
+    /// Los vencimientos desde los que se reclama cada Documento de <see cref="DocumentoIdsIniciales"/>. Un Documento puede vencer un día
+    /// distinto en cada Centro y el lote lo reclama una sola vez, por el más próximo: si no es ninguno de estos, la fila lo dice.
+    /// </summary>
+    [Parameter] public ILookup<Guid, DateOnly>? VencimientosElegidos { get; set; }
+
+    /// <summary>
     /// Obligatorio con <see cref="DocumentoIdsIniciales"/> (sin él, abrir con documentos lanza <see cref="InvalidOperationException"/>):
     /// el único titular al que se puede reclamar desde esta apertura (Calendario: la Empresa de la fila). Los lotes de otro
     /// titular no se ofrecen aunque contengan esos Documentos: el lote de un Trabajador de Subcontrata tiene por titular al
@@ -384,6 +397,13 @@
             await ResolverDocumentosInicialesAsync();
         }
     }
+
+    /// <summary>Dice desde qué vencimiento se reclama, si la fila va a pedir otro; null si coincide o si no se abrió desde un vencimiento.</summary>
+    private string? AvisoDeOtroVencimiento(DocumentoReclamableDto documento) =>
+        DocumentoIdsIniciales is not null && VencimientosElegidos?[documento.DocumentoId].ToList() is { Count: > 0 } elegidos
+            && !elegidos.Contains(documento.FechaVencimiento)
+            ? TextosMiTrabajo.Formato("ReclamacionOtroVencimiento", elegidos.Min().ToString("dd/MM/yyyy"))
+            : null;
 
     private async Task ResolverDocumentosInicialesAsync()
     {
@@ -919,13 +939,18 @@
         if (sinCambios) _revisionInicialPorTitular[clave] = ValoresRevision(clave);
     }
 
-    /// <summary>El lote sin los documentos que ya se entregaron a ese mismo destino, o null si no le queda ninguno.</summary>
+    /// <summary>
+    /// El lote sin los documentos que ya se entregaron a ese mismo destino, o null si no le queda ninguno. Una renovación
+    /// que ahora vence antes de lo que decía el correo se sigue ofreciendo: quien lo recibió no sabe que corre más prisa.
+    /// </summary>
     private LoteReclamacionAgrupadoDto? SinLoEntregado(LoteReclamacionAgrupadoDto lote)
     {
         var entregados = _entregados.Where(e => e.Clave == Clave(lote)).ToList();
         if (entregados.Count == 0) return lote;
 
-        var documentos = lote.Documentos.Where(d => !entregados.Any(e => e.DocumentoIds.Contains(d.DocumentoId))).ToList();
+        var documentos = lote.Documentos
+            .Where(d => !entregados.SelectMany(e => e.Plazos).Any(p => p.DocumentoId == d.DocumentoId && p.Fecha <= d.FechaVencimiento))
+            .ToList();
         var pendientes = lote.PendientesSinFecha?.Where(p => !entregados.Any(e => e.Pendientes.Contains(p.ComoPedido()))).ToList();
         return documentos.Count == 0 && pendientes is not { Count: > 0 }
             ? null
