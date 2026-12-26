@@ -30,7 +30,7 @@ public class AsignacionDeConversacionesDeWhatsAppTests
     private readonly Guid _tenant = Guid.NewGuid();
     private readonly ConexionIntegracionRepositorioFalso _conexiones = new();
     private readonly LineaWhatsAppRepositorioFalso _lineas = new();
-    private readonly ConversacionRepositorioFalso _conversaciones = new();
+    private readonly ConversacionRepositorioFalso _conversaciones = new() { LoAgregadoQuedaPendiente = true };
     private readonly ContactoWhatsAppRepositorioFalso _contactos = new();
     private readonly EmpresaRepositorioFalso _empresas = new();
     private readonly CuentasActivasSalvo _cuentas = new();

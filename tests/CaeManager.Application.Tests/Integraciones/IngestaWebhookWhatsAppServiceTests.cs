@@ -20,7 +20,7 @@ public class IngestaWebhookWhatsAppServiceTests
 
     private readonly ConexionIntegracionRepositorioFalso _conexiones = new();
     private readonly LineaWhatsAppRepositorioFalso _lineas = new();
-    private readonly ConversacionRepositorioFalso _conversaciones = new();
+    private readonly ConversacionRepositorioFalso _conversaciones = new() { LoAgregadoQuedaPendiente = true };
     private readonly ContactoWhatsAppRepositorioFalso _contactos = new();
     private readonly EmpresaRepositorioFalso _clientes = new();
     private readonly WhatsAppCloudApiClientFalso _whatsApp = new();

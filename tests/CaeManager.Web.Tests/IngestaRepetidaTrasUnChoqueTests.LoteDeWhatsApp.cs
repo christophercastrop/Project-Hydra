@@ -35,6 +35,13 @@ public partial class IngestaRepetidaTrasUnChoqueTests
     /// <summary>Alguien está cambiando el acceso de quien iba a atender la conversación, y no termina.</summary>
     private bool _elAccesoEstaCambiando;
 
+    /// <summary>La primera transacción se deshace antes de llegar a su operación, y se repite con el contexto vacío.</summary>
+    private bool _seDeshaceElPrimerGuardado;
+    private int _guardadosDeshechos;
+
+    /// <summary>La consulta de quién puede atender la conversación falla siempre.</summary>
+    private bool _noSeSabeQuienPuedeAtender;
+
     [Theory]
     [InlineData("Integraciones.WhatsApp.ErrorRed")]
     [InlineData("Integraciones.WhatsApp.TiempoAgotado")]
@@ -410,6 +417,68 @@ public partial class IngestaRepetidaTrasUnChoqueTests
         _almacen.Borradas.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(0, true)]
+    public async Task Si_el_guardado_se_deshace_antes_de_empezar_se_repite_la_ingesta_y_el_mensaje_queda_guardado(int intentos, bool conRespuesta)
+    {
+        await SembrarLineaAsync(conRespuesta);
+        await SinConversacionYConIntentosAsync(intentos);
+        _seDeshaceElPrimerGuardado = true;
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(
+            EstadoEventoWebhook.Completado, intentos, Entrantes: 1, Salientes: conRespuesta ? 1 : 0, Adjuntos: 1));
+        _avisosDeWhatsApp.Should().Be(1);
+        Meta.Aceptados.Should().Be(conRespuesta ? 1 : 0);
+        await SoloQuedaElArchivoDelMensajeAsync();
+    }
+
+    [Fact]
+    public async Task Si_no_se_sabe_quien_puede_atenderla_el_intento_fallido_no_deja_archivos()
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: true);
+        _noSeSabeQuienPuedeAtender = true;
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(
+            EstadoEventoWebhook.Pendiente, Intentos: 1, Entrantes: 0, Salientes: 0, Adjuntos: 0));
+        _almacen.Subidas.Should().NotBeEmpty("control: el documento se llegó a subir");
+        _almacen.Borradas.Should().BeEquivalentTo(_almacen.Subidas);
+    }
+
+    [Fact]
+    public async Task En_el_ultimo_intento_sin_saber_quien_puede_atenderla_entra_sin_asignar_y_solo_queda_su_archivo()
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: true);
+        await SinConversacionYConIntentosAsync(EventoWebhook.MaximoIntentos - 1);
+        _noSeSabeQuienPuedeAtender = true;
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(
+            EstadoEventoWebhook.Completado, EventoWebhook.MaximoIntentos - 1, Entrantes: 1, Salientes: 1, Adjuntos: 1));
+        await SoloQuedaElArchivoDelMensajeAsync();
+    }
+
+    private async Task SinConversacionYConIntentosAsync(int intentos)
+    {
+        await using var siembra = CrearContexto(_tenant);
+        await siembra.Conversaciones.Where(c => c.Id == _hiloId).ExecuteDeleteAsync();
+        await siembra.EventosWebhook.ExecuteUpdateAsync(s => s.SetProperty(e => e.Intentos, intentos));
+    }
+
+    private async Task SoloQuedaElArchivoDelMensajeAsync()
+    {
+        await using var lectura = CrearContexto(_tenant);
+        var guardado = (await lectura.AdjuntosMensaje.SingleAsync()).ArchivoUrl;
+        _almacen.Subidas.Should().HaveCountGreaterThan(1, "control: se deshizo al menos una vez");
+        _almacen.Borradas.Should().BeEquivalentTo(_almacen.Subidas.Where(s => s != guardado));
+    }
+
     [Fact]
     public async Task En_el_ultimo_intento_con_el_acceso_cambiando_el_documento_entra_sin_asignar_y_no_quedan_archivos_sin_mensaje()
     {
@@ -475,6 +544,32 @@ public partial class IngestaRepetidaTrasUnChoqueTests
             contexto.ChangeTracker.Clear();
             return resultado;
         }
+    }
+
+    /// <summary>Como la transacción real tras un corte al abrirla: vacía el contexto y llama a la operación en el segundo intento.</summary>
+    private sealed class PrimerGuardadoDeshecho(CaeManagerDbContext contexto, Func<bool> seDeshace) : ITransaccionDeComando
+    {
+        private readonly TransaccionDeComando _real = new(contexto);
+
+        public Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+            _real.EjecutarAsync(operacion, cancellationToken);
+
+        public Task<Result> EjecutarConRecuperacionAsync(
+            Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            if (seDeshace())
+                contexto.ChangeTracker.Clear();
+            return _real.EjecutarConRecuperacionAsync(operacion, cancellationToken);
+        }
+    }
+
+    private sealed class AccesoSinRespuesta : IBloqueoAccesoEfectivo
+    {
+        public Task<Result<EquipoBloqueado>> BloquearAsync(CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("No se pudo leer el acceso.");
+
+        public Task<Result<EquipoBloqueado>> BloquearCuentaAsync(
+            Guid usuarioId, Guid tenantOrigenId, CancellationToken cancellationToken = default) => BloquearAsync(cancellationToken);
     }
 
     private sealed class AccesoCambiando : IBloqueoAccesoEfectivo

@@ -4605,6 +4605,33 @@ public partial class ComunicacionesGen2Tests : BunitContext
         cut.FindComponent<CabeceraConversacion>().Instance.EjecutivoSeleccionado.Should().Be(anterior.ToString());
     }
 
+    [Fact]
+    public async Task Si_otra_persona_reasigno_la_conversacion_de_WhatsApp_el_rechazo_deja_el_selector_en_quien_la_atiende()
+    {
+        var escenario = new Escenario();
+        var conversacion = Conversacion("Consulta de documentación", escenario.Clientes[0], "contacto@example.invalid");
+        var atiende = Guid.NewGuid();
+        var nueva = Guid.NewGuid();
+        escenario.Conversaciones.Add(conversacion);
+        escenario.Detalle = _ => DetalleDe(conversacion) with
+        {
+            Canal = CanalConversacion.WhatsApp,
+            EjecutivoAsignadoId = atiende,
+            FechaUltimoMensajeEntranteUtc = DateTime.UtcNow,
+        };
+        escenario.Interceptar = p => p is AsignarEjecutivoConversacionCommand
+            ? Ya(Result.Fallo(Error.Crear("AsignarEjecutivoConversacion.NoPuedeAtender", "Elige a otra persona.")))
+            : null;
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, conversacion.Asunto);
+        atiende = nueva;
+
+        var cabecera = cut.FindComponent<CabeceraConversacion>();
+        await cut.InvokeAsync(() => cabecera.Instance.OnCambiarEjecutivo.InvokeAsync(Guid.NewGuid().ToString()));
+
+        cut.FindComponent<CabeceraConversacion>().Instance.EjecutivoSeleccionado.Should().Be(nueva.ToString());
+    }
+
     /// <summary>WhatsApp no lleva versión vista: el mismo código en su respuesta no relee el hilo, y lo escrito se queda.</summary>
     [Fact]
     public async Task Un_rechazo_por_conversacion_cambiada_en_WhatsApp_conserva_el_texto_y_no_relee_el_hilo()

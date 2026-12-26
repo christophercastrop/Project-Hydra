@@ -69,10 +69,15 @@ public class ConexionesGen2Tests : BunitContext
         /// <summary>Si se pone, la consulta del listado de conexiones lanza esta excepción.</summary>
         public Exception? FalloConsultaConexiones { get; set; }
 
+        /// <summary>Si se pone, la consulta de las Empresas entre las que se elige lanza esta excepción.</summary>
+        public Exception? FalloConsultaEmpresas { get; set; }
+
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             if (request is ObtenerConexionesIntegracionQuery && FalloConsultaConexiones is { } fallo)
                 throw fallo;
+            if (request is ObtenerClientesParaSelectorQuery && FalloConsultaEmpresas is { } falloEmpresas)
+                throw falloEmpresas;
 
             object respuesta = request switch
             {
@@ -1123,6 +1128,7 @@ public class ConexionesGen2Tests : BunitContext
         var linea = mediador.Lineas.Single();
         var cut = Renderizar(mediador);
         await cut.InvokeAsync(() => Invocar(cut.Instance, "AbrirEdicionLinea", linea));
+        var gestoresAlAbrir = GestoresParaElegir(cut);
         var otraEdicion = new ActualizarLineaWhatsAppCommand(linea.LineaId, linea.Version, null, linea.Modo,
             null, linea.MiembrosPool, "¿De qué empresa nos escribes?");
         (await mediador.Send<Result>(otraEdicion)).EsExitoso.Should().BeTrue();
@@ -1135,6 +1141,7 @@ public class ConexionesGen2Tests : BunitContext
 
         var releida = LineasEnPantalla(cut).Should().ContainSingle().Subject;
         releida.Version.Should().Be(mediador.Lineas.Single().Version, "la lista se vuelve a leer tras el conflicto");
+        GestoresParaElegir(cut).Should().NotBeSameAs(gestoresAlAbrir, "también se vuelve a leer entre quiénes se elige");
         await cut.InvokeAsync(() => Invocar(cut.Instance, "AbrirEdicionLinea", releida));
         await cut.InvokeAsync(() => InvocarAsync(cut.Instance, "GuardarLineaAsync"));
         cut.Render();
@@ -1165,6 +1172,30 @@ public class ConexionesGen2Tests : BunitContext
 
         mediador.EdicionesDeLinea.Select(e => e.Version).Should().HaveCount(2).And.OnlyHaveUniqueItems();
     }
+
+    /// <summary>Sin releer entre quiénes se elige, la línea no se puede editar con la versión nueva: guardar vuelve a dar el conflicto.</summary>
+    [Fact]
+    public async Task Si_tras_el_conflicto_no_se_puede_releer_entre_quienes_se_elige_la_linea_conserva_la_version_antigua()
+    {
+        var mediador = new MediadorFalso();
+        mediador.PrepararEdicionDeLinea();
+        var linea = mediador.Lineas.Single();
+        var cut = Renderizar(mediador);
+        await cut.InvokeAsync(() => Invocar(cut.Instance, "AbrirEdicionLinea", linea));
+        (await mediador.Send<Result>(new ActualizarLineaWhatsAppCommand(linea.LineaId, linea.Version, null, linea.Modo,
+            null, linea.MiembrosPool, "¿De qué empresa nos escribes?"))).EsExitoso.Should().BeTrue();
+        mediador.FalloConsultaEmpresas = new InvalidOperationException("No hay base de datos.");
+
+        await cut.InvokeAsync(() => InvocarAsync(cut.Instance, "GuardarLineaAsync"));
+        cut.Render();
+
+        LineasEnPantalla(cut).Should().ContainSingle().Which.Version.Should().Be(linea.Version);
+        cut.Find(".modal-contenido").TextContent.Should().Contain(ConcurrenciaOptimista.Conflicto("esta línea de WhatsApp").Mensaje);
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which.Tono.Should().Be(TonoToast.Error);
+    }
+
+    private static object GestoresParaElegir(IRenderedComponent<Conexiones> cut) =>
+        typeof(Conexiones).GetField("_gestores", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cut.Instance)!;
 
     /// <summary>Lo que la fila pasa a la acción de editar.</summary>
     private static IReadOnlyList<LineaWhatsAppListaDto> LineasEnPantalla(IRenderedComponent<Conexiones> cut) =>

@@ -78,6 +78,9 @@ public class IngestaWebhookWhatsAppService(
     /// <summary>El último guardado se deshizo sin llegar a saber quién puede atender una conversación nueva.</summary>
     private bool _asignacionSinComprobar;
 
+    /// <summary>El último guardado previo al final llegó a enviarse: si falla, puede no saberse si se confirmó.</summary>
+    private bool _guardadoEnviado;
+
     /// <summary>
     /// Claves exclusivas de este intento, incluidas las que pudieron quedar referenciadas en un guardado
     /// previo al final. La compensación comprueba las referencias confirmadas antes de borrar
@@ -161,16 +164,23 @@ public class IngestaWebhookWhatsAppService(
     /// <summary>Un guardado previo al final. No atiende al apagado: lo que confirma tiene que constar también aquí.</summary>
     private async Task GuardarLoIngeridoAsync(EventoWebhook evento)
     {
+        _guardadoEnviado = false;
         try
         {
             if (_asignacionesPorConfirmar.Count == 0)
+            {
+                _guardadoEnviado = true;
                 await unitOfWork.SaveChangesAsync(CancellationToken.None);
+            }
             else
                 await GuardarConfirmandoLasAsignacionesAsync(evento);
         }
         catch (Exception ex)
         {
-            _fallosDeGuardadosPrevios.Add(ex);
+            // Lo que no llegó a enviarse no pudo confirmarse: consta como rechazo cierto, y la compensación borra sus archivos.
+            _fallosDeGuardadosPrevios.Add(_guardadoEnviado || ex is DbUpdateConcurrencyException
+                ? ex
+                : new DbUpdateConcurrencyException("El guardado de la ingesta no llegó a enviarse.", ex));
             throw;
         }
 
@@ -187,12 +197,11 @@ public class IngestaWebhookWhatsAppService(
     /// </summary>
     private async Task GuardarConfirmandoLasAsignacionesAsync(EventoWebhook evento)
     {
-        var empezado = false;
         var resultado = await transaccion.EjecutarConRecuperacionAsync(async ct =>
         {
-            if (empezado)
+            // Las conversaciones nuevas están siempre sin guardar: si no queda nada pendiente, el contexto ya se vació.
+            if (!conversacionRepositorio.HayCambiosPendientes())
                 throw new DbUpdateConcurrencyException("El guardado de la ingesta se deshizo y hay que repetirla.");
-            empezado = true;
 
             _asignacionSinComprobar = true;
             foreach (var pendiente in _asignacionesPorConfirmar)
@@ -204,6 +213,7 @@ public class IngestaWebhookWhatsAppService(
             }
             _asignacionSinComprobar = false;
 
+            _guardadoEnviado = true;
             await unitOfWork.SaveChangesAsync(ct);
             return Result.Exito();
         }, CancellationToken.None);
