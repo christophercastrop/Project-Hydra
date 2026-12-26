@@ -28,5 +28,9 @@ public partial class ValidacionInboundTests
         // El certificado se descargó sin abrirlo en el visor: tampoco ahí se vuelve a pedir nada.
         cut.Find(".vdv-aviso p").TextContent.Trim().Should().Be("El certificado no se muestra hasta que lo abras.");
         cut.Markup.Should().NotContain("elige después").And.NotContain("elige la conclusión").And.NotContain("No apto");
+
+        // La ayuda de atajos, abierta, tampoco.
+        cut.Find(".vd-pie button").Click();
+        cut.Markup.Should().NotContain("elige después").And.NotContain("elige la conclusión");
     }
 }
