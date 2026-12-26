@@ -228,7 +228,10 @@ public partial class ValidacionDocumento : IDisposable
         }
     }
 
-    private string ClaseAyuda => _doc is { Propio: true } ? "" : Lectura switch
+    /// <summary>El certificado ya validado: la conclusión se borra de la pantalla y no se vuelve a pedir ni se enseña.</summary>
+    private bool ConclusionGuardada => _resuelto && _doc is { SoloConclusionAptitud: true };
+
+    private string ClaseAyuda => ConclusionGuardada ? "ok" : _doc is { Propio: true } ? "" : Lectura switch
     {
         ResultadoLectura.Correcto => "ok",
         ResultadoLectura.ConError => "error",
@@ -239,6 +242,7 @@ public partial class ValidacionDocumento : IDisposable
     {
         get
         {
+            if (ConclusionGuardada) return TextosValidacion["ConclusionRegistrada"];
             if (_modo == ModoVeredicto.Rechazando) return TextosValidacion["AyudaRechazar"];
             if (_modo == ModoVeredicto.Incompleto) return TextosValidacion["AyudaIncompleto"];
             if (_doc is { Propio: true }) return TextosValidacion["SubidoPorTi"];

@@ -165,7 +165,7 @@
                     var clavesVisor = new ClavesDeHermanos();
                     var visorPintado = _conflictos;
                     <VisorDocumentoValidacion @key="clavesVisor.De((doc.UrlDescarga, _conflictos))" Url="@doc.UrlDescarga" TipoDocumento="@doc.Requerimiento"
-                                              EsCertificado="@doc.SoloConclusionAptitud" AlPasar="_alPasar" OnVolverADecision="EnfocarDecisionAsync"
+                                              EsCertificado="@doc.SoloConclusionAptitud" YaValidado="@ConclusionGuardada" AlPasar="_alPasar" OnVolverADecision="EnfocarDecisionAsync"
                                               OnEntregado="huella => AnotarLoQueEnsenaElVisorAsync(doc.Id, visorPintado, huella)" />
                 }
                 else if (PaginasVisibles.Count == 0)
@@ -545,7 +545,7 @@
     <ChildContent>
         <dl class="vd-atajos">
             <dt><kbd>@TextosValidacion["Espacio"]</kbd> <kbd>V</kbd></dt>
-            <dd>@(_doc is { SoloConclusionAptitud: true } ? TextosValidacion["AyudaValidarCertificado"] : TextosValidacion["AtajoValidar"])</dd>
+            <dd>@(_doc is { SoloConclusionAptitud: true } && !ConclusionGuardada ? TextosValidacion["AyudaValidarCertificado"] : TextosValidacion["AtajoValidar"])</dd>
             @if (_doc is not { SoloConclusionAptitud: true } && !FechasInvertidas)
             {
                 <dt><kbd>R</kbd></dt><dd>@TextosValidacion["AtajoRechazar"]</dd>
