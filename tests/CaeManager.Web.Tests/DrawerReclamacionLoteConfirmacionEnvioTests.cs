@@ -1,3 +1,4 @@
+using CaeManager.Application.Documentos;
 using Bunit;
 using CaeManager.Application.Contactos;
 using CaeManager.Application.Reclamaciones;
@@ -91,13 +92,14 @@ public class DrawerReclamacionLoteConfirmacionEnvioTests : BunitContext
         public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default) where TNotification : INotification => Task.CompletedTask;
     }
 
-    private async Task<IRenderedComponent<DrawerReclamacionLote>> AbrirYContinuarAsync()
+    private async Task<IRenderedComponent<DrawerReclamacionLote>> AbrirYContinuarAsync(Guid? centroId = null)
     {
         var cut = Render<DrawerReclamacionLote>(p => p
             .Add(x => x.Visible, true)
             .Add(x => x.AmbitosDisponibles, [AmbitoAplicacion.Trabajador])
             .Add(x => x.AmbitoInicial, AmbitoAplicacion.Trabajador)
             .Add(x => x.EntidadIdInicial, TrabajadorId)
+            .Add(x => x.CentroId, centroId)
             .Add(x => x.OnReclamacionEnviada, EventCallback.Factory.Create(this, () => _reclamacionesEnviadas++)));
         cut.WaitForAssertion(() => cut.FindAll(".selector-lote-documental input[type=checkbox]").Should().NotBeEmpty());
         await cut.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Continuar").ClickAsync(new MouseEventArgs());
@@ -181,19 +183,22 @@ public class DrawerReclamacionLoteConfirmacionEnvioTests : BunitContext
     {
         var empresaId = Guid.NewGuid();
         var delegacionEmpresaId = Guid.NewGuid();
+        var centroId = Guid.NewGuid();
+        var fecha = new DateOnly(2026, 11, 2);
         _mediator.LotesForzados =
         [
             new(empresaId, "Instalaciones Norte S.L.", AmbitoAplicacion.Trabajador, null,
-                [new(DocumentoUnoId, TrabajadorId, "Ana Ruiz", Guid.NewGuid(), "Curso de altura", new DateOnly(2026, 11, 2), EstadoDocumento.Urgente)],
+                [new(DocumentoUnoId, TrabajadorId, "Ana Ruiz", Guid.NewGuid(), "Curso de altura", fecha, EstadoDocumento.Urgente,
+                    new(centroId, "Planta Norte", fecha, ClienteTitularId))],
                 null,
                 [new DestinatarioAgendaDto(ContactoMartaId, "Marta Gil", "sevilla@norte.example", ["Delegación"])],
                 [],
-                new DestinoEmpresaEmpleadoraDto(delegacionEmpresaId, "Sevilla")),
+                new DestinoEmpresaEmpleadoraDto(delegacionEmpresaId, "Sevilla")) { CentrosParaPlazos = [centroId] },
         ];
-        var cut = await AbrirYContinuarAsync();
+        var cut = await AbrirYContinuarAsync(centroId);
 
         cut.Markup.Should().Contain("Instalaciones Norte S.L. (Sevilla)", "la tarjeta distingue la Delegación");
-        _mediator.Recibidas.OfType<ObtenerLoteReclamacionPorFiltroQuery>().Should().Contain(q => q.PorEmpresaEmpleadora);
+        _mediator.Recibidas.OfType<ObtenerLoteReclamacionPorFiltroQuery>().Should().Contain(q => q.PorEmpresaEmpleadora && q.CentroId == centroId);
 
         await BotonEnviar(cut).ClickAsync(new MouseEventArgs());
         await BotonDelDialogo(cut, "Enviar reclamación").ClickAsync(new MouseEventArgs());
@@ -201,6 +206,8 @@ public class DrawerReclamacionLoteConfirmacionEnvioTests : BunitContext
         var envio = _mediator.Recibidas.OfType<EnviarReclamacionEmpresaEmpleadoraCommand>().Should().ContainSingle().Which;
         envio.EmpresaId.Should().Be(empresaId);
         envio.DelegacionEmpresaId.Should().Be(delegacionEmpresaId);
+        envio.CentrosParaPlazos.Should().Equal(centroId);
+        envio.PlazosConfirmados.Should().ContainSingle().Which.Should().Be(new PlazoReclamado(DocumentoUnoId, fecha, centroId));
         envio.DocumentoIds.Should().Equal(DocumentoUnoId);
         envio.ContactoIdsSeleccionados.Should().Equal(ContactoMartaId);
         EnviosRecibidos.Should().Be(0, "no se reclama al Cliente");

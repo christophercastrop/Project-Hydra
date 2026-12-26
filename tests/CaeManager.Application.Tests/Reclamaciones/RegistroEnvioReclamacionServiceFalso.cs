@@ -1,3 +1,5 @@
+using CaeManager.Application.Documentos;
+using CaeManager.Application.Reclamaciones;
 using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacion;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Reclamaciones;
@@ -14,6 +16,7 @@ namespace CaeManager.Application.Tests.Reclamaciones;
 public class RegistroEnvioReclamacionServiceFalso : IRegistroEnvioReclamacionService
 {
     public Result RespuestaAEnviar { get; set; } = Result.Exito();
+    public IReadOnlyList<PlazoReclamado>? UltimosPlazos { get; private set; }
     public int VecesLlamado { get; private set; }
     public TitularReclamacion? UltimoTitular { get; private set; }
     public IReadOnlyList<Guid>? UltimosDocumentoIds { get; private set; }
@@ -31,9 +34,11 @@ public class RegistroEnvioReclamacionServiceFalso : IRegistroEnvioReclamacionSer
         string cuerpoHtml,
         CancellationToken cancellationToken,
         IReadOnlyList<DocumentoQueFaltaPedido>? documentosQueFaltan = null,
-        IReadOnlyList<string>? enCopia = null)
+        IReadOnlyList<string>? enCopia = null,
+        IReadOnlyList<PlazoReclamado>? plazos = null)
     {
         VecesLlamado++;
+        UltimosPlazos = plazos;
         UltimosEnCopia = enCopia;
         UltimosDocumentosQueFaltan = documentosQueFaltan;
         UltimoTitular = titular;

@@ -1,5 +1,6 @@
 using Bunit;
 using CaeManager.Application.Centros.Commands.EditarCentro;
+using CaeManager.Application.Centros.Commands.EstablecerGestionCaeCentro;
 using CaeManager.Application.Centros.Queries.ObtenerCanalesGestionDeCentro;
 using CaeManager.Application.Centros.Queries.ObtenerCentroPorId;
 using CaeManager.Application.Centros.Queries.ObtenerDocumentacionRequeridaDeCentro;
@@ -111,6 +112,7 @@ public partial class CentroWorkspacePanelLapizTests : BunitContext
             ObtenerCentroPorIdQuery q when _otrosCentros.TryGetValue(q.Id, out var otro) => detalle with { Id = q.Id, Nombre = otro },
             ObtenerCentroPorIdQuery => detalle,
             EditarCentroCommand when _edicion is not null => _edicion,
+            EstablecerGestionCaeCentroCommand when _edicion is not null => _edicion,
             ObtenerUltimaReclamacionClienteQuery => null,
             ObtenerLoteReclamacionQuery => Array.Empty<LoteReclamacionClienteDto>(),
             ObtenerEstadoCentroQuery => new EstadoCentroDto(EstadoCentro.Vigente, [], 100),
@@ -145,6 +147,16 @@ public partial class CentroWorkspacePanelLapizTests : BunitContext
 
         cut.Find(Lapiz).GetAttribute("title").Should().Be("Editar (e)");
         cut.Find(".workspace-cabecera-entidad a.boton-360-pagina").GetAttribute("href").Should().Be($"/centros/{Id}");
+    }
+
+    [Fact]
+    public async Task Retirar_la_gestion_cae_avisa_del_centro_guardado()
+    {
+        _edicion = CaeManager.Domain.Common.Result.Exito();
+        var cut = Renderizar("plataforma");
+        var avisos = this.EscucharAvisosDeGuardado();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Marcar sin gestión CAE").ClickAsync(new MouseEventArgs());
+        avisos.Should().Equal([(EntidadWorkspace.Centro, Id)]);
     }
 
     [Fact]

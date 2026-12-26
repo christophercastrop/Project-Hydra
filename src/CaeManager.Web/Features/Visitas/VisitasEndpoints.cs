@@ -30,7 +30,7 @@ public static class VisitasEndpoints
         Result<PaqueteDocumentalDescargaDto> resultado;
         try
         {
-            resultado = await mediator.Send(new ObtenerPaqueteDocumentalVisitaQuery(id), cancellationToken);
+            resultado = await mediator.Send(new ObtenerPaqueteDocumentalVisitaQuery(id, ParaDescargar: true), cancellationToken);
         }
         catch (Exception ex) when (ErroresLecturaSensible.EsMapeable(ex))
         {

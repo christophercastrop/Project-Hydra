@@ -335,6 +335,56 @@ public partial class DocumentacionPendientePantallaTests : BunitContext
         fila.Should().Contain("Empresa no disponible").And.Contain("1 requisito de Trabajadores sin documentos validados");
     }
 
+    [Fact]
+    public async Task Varias_Empresas_contratistas_sin_razon_social_legible_se_distinguen_en_la_fila_y_en_sus_enlaces()
+    {
+        Preparar(new ReclamacionRequisitosInboundDto([])
+        {
+            Comprobaciones = [SinDocumentos(GallegoId, null, 1, 2), SinDocumentos(MoncayoId, null, 1, 1)],
+        });
+        var cut = Cargada();
+
+        foreach (var id in new[] { GallegoId, MoncayoId })
+            await cut.Find($"tbody[data-empresa='{id}'] button").ClickAsync(new MouseEventArgs());
+
+        cut.FindAll("tbody[data-empresa] th").Select(f => f.TextContent.Trim()).Should()
+            .Equal("Empresa no disponible (1)", "Empresa no disponible (2)");
+        cut.FindAll("[data-pieza=sin-documentos] a").Select(a => a.GetAttribute("aria-label")).Should()
+            .Equal("Ver contrato de Empresa no disponible (1)", "Ver contrato de Empresa no disponible (2)");
+    }
+
+    [Theory]
+    [InlineData("es-ES", "5 requisitos de Trabajadores sin documentos validados en su contrato", "Trabajadores: 1 · Requisitos pendientes: 2",
+        "Trabajadores: 4 · Requisitos pendientes: 3 · Por validar: 6", "Ver contrato 1", "Ver contrato 2 de Montajes Moncayo S.L.")]
+    [InlineData("ca-ES", "5 requisits de Treballadors sense documents validats al seu contracte", "Treballadors: 1 · Requisits pendents: 2",
+        "Treballadors: 4 · Requisits pendents: 3 · Per validar: 6", "Veure contracte 1", "Veure contracte 2 de Montajes Moncayo S.L.")]
+    public async Task Los_recuentos_y_los_enlaces_de_cada_contrato_se_leen_en_los_dos_idiomas(
+        string cultura, string fila, string primero, string segundo, string enlace, string nombreAccesible)
+    {
+        var anterior = (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture);
+        CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+        try
+        {
+            Preparar(new ReclamacionRequisitosInboundDto([])
+            {
+                Comprobaciones = [SinDocumentos(MoncayoId, "Montajes Moncayo S.L.", 1, 2), SinDocumentos(MoncayoId, "Montajes Moncayo S.L.", 4, 3, 6)],
+            });
+            var cut = Cargada();
+            cut.Find("td[data-celda=pendientes]").TextContent.Trim().Should().Be(fila);
+
+            await cut.Find("tbody[data-empresa] button").ClickAsync(new MouseEventArgs());
+
+            cut.FindAll("[data-pieza=sin-documentos] .dpe-requisito").Select(l => l.TextContent.Trim()).Should().Equal(primero, segundo);
+            var enlaces = cut.FindAll("[data-pieza=sin-documentos] a");
+            enlaces[0].TextContent.Trim().Should().Be(enlace);
+            enlaces[1].GetAttribute("aria-label").Should().Be(nombreAccesible);
+        }
+        finally
+        {
+            (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture) = anterior;
+        }
+    }
+
     // ------------------------------------------------------------ Una Empresa agrupa sus pendientes
 
     [Fact]

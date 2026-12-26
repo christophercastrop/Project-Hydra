@@ -583,7 +583,7 @@ public partial class AccesoFisicoRecorridoE2ETests
         await Expect(teruel).ToBeCheckedAsync(new() { Checked = !asignar, Timeout = EsperaMs });
         await teruel.SetCheckedAsync(asignar);
         await BotonDelDialogo(administracion, "Guardar").ClickAsync();
-        await administracion.WaitForURLAsync($"{fixture.BaseUrl}/usuarios", new() { Timeout = EsperaMs });
+        await Expect(administracion).ToHaveURLAsync($"{fixture.BaseUrl}/usuarios", new() { Timeout = EsperaMs });
     }
 
     private async Task RegistrarVisitaAsync(IPage porteria, string centro, string token, string trabajador = TrabajadoraTeruel)

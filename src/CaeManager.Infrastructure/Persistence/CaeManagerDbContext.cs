@@ -67,6 +67,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
@@ -267,7 +268,12 @@ public partial class CaeManagerDbContext(
     public DbSet<Trabajador> Trabajadores => Set<Trabajador>();
     IQueryable<Trabajador> ITrabajadoresQueryContext.Trabajadores => Trabajadores;
     public DbSet<DeteccionTrabajador> DeteccionesTrabajador => Set<DeteccionTrabajador>();
-    IQueryable<DeteccionTrabajador> ITrabajadoresQueryContext.DeteccionesTrabajador => DeteccionesTrabajador;
+    IQueryable<DeteccionTrabajador> ITrabajadoresQueryContext.DeteccionesTrabajador => DeteccionesDeDocumentosOperativos;
+    internal IQueryable<DeteccionTrabajador> DeteccionesDeDocumentosOperativos =>
+        from deteccion in DeteccionesTrabajador
+        join documento in Documentos.Operativos() on deteccion.DocumentoId equals documento.Id
+        where documento.EmpresaId == deteccion.EmpresaId
+        select deteccion;
     public DbSet<TipoDocumento> TiposDocumento => Set<TipoDocumento>();
     IQueryable<TipoDocumento> ITiposDocumentoQueryContext.TiposDocumento => TiposDocumento;
     public DbSet<TipoDocumentoCentro> TiposDocumentoCentros => Set<TipoDocumentoCentro>();
@@ -500,6 +506,9 @@ public partial class CaeManagerDbContext(
             && CredencialesAcceso.Any(c => c.Id == r.CredencialId && c.TenantOrigenId == r.TenantOrigenId
                 && c.TrabajadorOrigenId == r.TrabajadorOrigenId && c.Estado == CaeManager.Domain.Inbound.AccesoFisico.EstadoCredencialAcceso.Emitida))
             .Select(r => r.Id);
+    IQueryable<CaeManager.Application.Inbound.AccesoFisico.Bitacora.DocumentoDeCredencial> CaeManager.Application.Inbound.AccesoFisico.Bitacora.IBitacoraAccesoQueryContext.DocumentosDeCredencial(IReadOnlyCollection<Guid> credencialIds) =>
+        CredencialesAcceso.Where(c => credencialIds.Contains(c.Id))
+            .Select(c => new CaeManager.Application.Inbound.AccesoFisico.Bitacora.DocumentoDeCredencial(c.Id, c.SujetoDocumentoIdentidad));
     // Control de acceso físico (AF-16a): qué campos lleva el carné del Tenant TCE, una plantilla por Tenant.
     public DbSet<CaeManager.Domain.Inbound.AccesoFisico.PlantillaCredencial> PlantillasCredencial => Set<CaeManager.Domain.Inbound.AccesoFisico.PlantillaCredencial>();
     IQueryable<CaeManager.Domain.Inbound.AccesoFisico.PlantillaCredencial> CaeManager.Application.Inbound.AccesoFisico.PlantillasCredencial.IPlantillaCredencialQueryContext.PlantillasCredencial => PlantillasCredencial.AsNoTracking();
@@ -845,13 +854,21 @@ public partial class CaeManagerDbContext(
                 {
                     return await GuardarTraduciendoAsync(acceptAllChangesOnSuccess, cancellationToken);
                 }
-                catch (DbUpdateException ex) when (intento <= MaximoReintentosParAcreditacionYaExistente
+                catch (DbUpdateException ex) when (intento <= MaximoReintentosPorParYaExistente
                                                    && EsParDeAcreditacionYaExistente(ex))
                 {
                     // Otra operación simultánea guardó el mismo par (Documento, acceso de plataforma) entre la lectura de la
                     // regla de alta y este guardado: el par ya existe, que es lo que el alta quería. Se quitan del guardado
                     // las acreditaciones que ya están en la base y se repite con el resto; el alta no falla por eso.
                     if (!await DescartarAcreditacionesYaExistentesAsync(auditoriasDelLlamador!, cancellationToken))
+                        throw;
+                }
+                catch (DbUpdateException ex) when (intento <= MaximoReintentosPorParYaExistente
+                                                   && EsRelacionVigenteYaExistente(ex))
+                {
+                    // Lo mismo con una Relación Empresarial: otra persona vinculó el mismo par entre la comprobación del alta y
+                    // este guardado. Se conserva la suya y se guarda el resto.
+                    if (!await DescartarRelacionesYaVigentesAsync(auditoriasDelLlamador!, cancellationToken))
                         throw;
                 }
             }
@@ -889,10 +906,10 @@ public partial class CaeManagerDbContext(
     }
 
     /// <summary>
-    /// Cada reintento quita al menos una acreditación del guardado: el tope solo corta una carrera que se repitiera
+    /// Cada reintento quita al menos una fila del guardado: el tope solo corta una carrera que se repitiera
     /// sin fin, nunca un guardado legítimo.
     /// </summary>
-    private const int MaximoReintentosParAcreditacionYaExistente = 3;
+    private const int MaximoReintentosPorParYaExistente = 3;
 
     /// <summary>
     /// Nombre exacto del índice único del par en PostgreSQL: el que EF genera, recortado a 63 caracteres con «~»
@@ -910,6 +927,61 @@ public partial class CaeManagerDbContext(
             SqlState: Npgsql.PostgresErrorCodes.UniqueViolation, ConstraintName: { } restriccion
         }
         && string.Equals(restriccion, IndiceUnicoParAcreditacion, StringComparison.Ordinal);
+
+    /// <summary>Índice único parcial de la Relación Empresarial vigente por par Proveedora × Cliente empresarial.</summary>
+    internal const string IndiceUnicoRelacionVigente = "IX_RelacionesEmpresariales_ParActivo";
+
+    /// <summary>Solo el índice único de la relación vigente, no cualquier 23505.</summary>
+    internal static bool EsRelacionVigenteYaExistente(DbUpdateException ex) =>
+        ex.InnerException is Npgsql.PostgresException
+        {
+            SqlState: Npgsql.PostgresErrorCodes.UniqueViolation, ConstraintName: IndiceUnicoRelacionVigente
+        };
+
+    /// <summary>
+    /// Desacopla las Relaciones Empresariales pendientes de alta cuyo par ya está vigente en la base, y las auditorías que el
+    /// interceptor construyó en el intento fallido. Con otra relación pendiente enmarcada en la que se quitaría, no se
+    /// descarta nada: el choque sigue siendo un error. Devuelve falso si no hay nada que quitar.
+    /// </summary>
+    private async Task<bool> DescartarRelacionesYaVigentesAsync(
+        IReadOnlySet<RegistroAuditoria> auditoriasDelLlamador, CancellationToken cancellationToken)
+    {
+        var pendientes = ChangeTracker.Entries<RelacionEmpresarial>()
+            .Where(e => e.State == EntityState.Added && e.Entity.VigenciaHasta == null)
+            .ToList();
+        var proveedoraIds = pendientes.Select(e => e.Entity.ProveedoraId).Distinct().ToArray();
+        // La que este mismo guardado cierra sigue vigente en la base, pero no sustituye al alta que la releva.
+        var cerradasAqui = ChangeTracker.Entries<RelacionEmpresarial>()
+            .Where(e => e.State == EntityState.Modified && e.Entity.VigenciaHasta != null)
+            .Select(e => e.Entity.Id)
+            .ToArray();
+        var vigentes = (await RelacionesEmpresariales.AsNoTracking()
+                .Where(r => proveedoraIds.Contains(r.ProveedoraId) && r.VigenciaHasta == null && !cerradasAqui.Contains(r.Id))
+                .Select(r => new { r.ProveedoraId, r.ClienteId })
+                .ToListAsync(cancellationToken))
+            .Select(r => (r.ProveedoraId, r.ClienteId))
+            .ToHashSet();
+
+        var yaVigentes = pendientes.Where(e => vigentes.Contains((e.Entity.ProveedoraId, e.Entity.ClienteId))).ToList();
+        var idsYaVigentes = yaVigentes.Select(e => e.Entity.Id).ToHashSet();
+        if (yaVigentes.Count == 0
+            || pendientes.Any(e => e.Entity.EnmarcadaEnId is { } marco && idsYaVigentes.Contains(marco)))
+            return false;
+
+        DesacoplarParaReintentar(yaVigentes, auditoriasDelLlamador);
+        return true;
+    }
+
+    private void DesacoplarParaReintentar(IEnumerable<EntityEntry> sobrantes, IReadOnlySet<RegistroAuditoria> auditoriasDelLlamador)
+    {
+        var auditoriasDelIntento = ChangeTracker.Entries<RegistroAuditoria>()
+            .Where(e => e.State == EntityState.Added && !auditoriasDelLlamador.Contains(e.Entity))
+            .ToList();
+        foreach (var entrada in sobrantes)
+            entrada.State = EntityState.Detached;
+        foreach (var entrada in auditoriasDelIntento)
+            entrada.State = EntityState.Detached;
+    }
 
     /// <summary>
     /// Desacopla las acreditaciones pendientes cuyo par ya está guardado (o, si la base aún no lo deja ver, las que
@@ -948,13 +1020,7 @@ public partial class CaeManagerDbContext(
         if (yaExistentes.Count == 0)
             return false;
 
-        var auditoriasDelIntento = ChangeTracker.Entries<RegistroAuditoria>()
-            .Where(e => e.State == EntityState.Added && !auditoriasDelLlamador.Contains(e.Entity))
-            .ToList();
-        foreach (var entrada in yaExistentes)
-            entrada.State = EntityState.Detached;
-        foreach (var entrada in auditoriasDelIntento)
-            entrada.State = EntityState.Detached;
+        DesacoplarParaReintentar(yaExistentes, auditoriasDelLlamador);
         return true;
     }
 

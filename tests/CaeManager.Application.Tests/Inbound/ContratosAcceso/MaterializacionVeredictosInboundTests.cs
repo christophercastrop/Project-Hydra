@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
@@ -30,7 +31,7 @@ public partial class EvidenciasInboundTests
         var primero = VeredictoVencidoDeOtroDocumento(Ahora.AddSeconds(-40));
         var segundo = VeredictoEnVentana(Ahora.AddSeconds(-30));
         var tercero = VeredictoVencidoDeOtroDocumento(Ahora.AddSeconds(-20));
-        var originales = new OriginalesConPrimerFallo(_originales, fallo);
+        var originales = new OriginalesConPrimeraApertura(_originales, () => throw fallo);
 
         var materializar = () => Materializar(Ahora, registrar: RegistrarCon(originales))
             .Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
@@ -51,7 +52,7 @@ public partial class EvidenciasInboundTests
     {
         var primero = VeredictoVencidoDeOtroDocumento(Ahora.AddSeconds(-40));
         var segundo = VeredictoEnVentana(Ahora.AddSeconds(-30));
-        var originales = new OriginalesConPrimerFallo(_originales, new FileNotFoundException());
+        var originales = new OriginalesConPrimeraApertura(_originales, () => throw new FileNotFoundException());
 
         var resultado = await Materializar(Ahora, registrar: RegistrarCon(originales))
             .Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
@@ -130,6 +131,39 @@ public partial class EvidenciasInboundTests
         _descarte.Veces.Should().Be(2);
     }
 
+    [Theory]
+    [InlineData("contenido sin cabecera")]
+    [InlineData("")]
+    public async Task Un_contenido_que_no_es_del_formato_del_archivo_deja_su_veredicto_en_ventana_y_se_aplican_los_demas(string leido)
+    {
+        var primero = VeredictoEnVentana(Ahora.AddSeconds(-40));
+        var segundo = VeredictoVencidoDeOtroDocumento(Ahora.AddSeconds(-30));
+        var originales = new OriginalesConPrimeraApertura(_originales, () => new MemoryStream(Encoding.UTF8.GetBytes(leido)));
+
+        var materializar = () => Materializar(Ahora, registrar: RegistrarCon(originales))
+            .Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        await materializar.Should().ThrowAsync<InvalidDataException>();
+        primero.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+        segundo.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
+
+        (await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None)).Valor.Should().Be(1);
+        primero.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
+    }
+
+    [Fact]
+    public async Task Un_original_sustituido_por_otro_del_mismo_formato_descarta_su_veredicto()
+    {
+        var veredicto = VeredictoEnVentana(Ahora.AddSeconds(-11));
+        _originales.Archivos[(_tenantContratista, _referenciaOriginal)] = "%PDF-1.7 otra entrega"u8.ToArray();
+
+        var resultado = await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        resultado.Valor.Should().Be(0);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
+        _almacen.Guardados.Should().BeEmpty();
+    }
+
     private void ComprobarQueSoloFalla(VeredictoInbound conFallo, VeredictoInbound segundo, VeredictoInbound tercero)
     {
         conFallo.Estado.Should().Be(EstadoVeredictoInbound.EnVentana, "el fallo puede ser pasajero y descartar no tiene vuelta atrás");
@@ -182,17 +216,17 @@ public partial class EvidenciasInboundTests
             new AutorizacionInboundQuePermite(), new ActorFijo(SinImpersonacion), _serializacionFechas,
             new VeredictosQueryContextFalso(_veredictos.Lista), _veredictos);
 
-    // Solo falla la primera apertura, que es la del veredicto más antiguo.
-    private sealed class OriginalesConPrimerFallo(IAlmacenOriginalesInbound interno, Exception fallo) : IAlmacenOriginalesInbound
+    // Solo cambia la primera apertura, que es la del veredicto más antiguo.
+    private sealed class OriginalesConPrimeraApertura(IAlmacenOriginalesInbound interno, Func<Stream> primera) : IAlmacenOriginalesInbound
     {
-        private bool _fallado;
+        private bool _abierto;
 
         public Task<Stream> AbrirOriginalAsync(ArchivoInboundDto archivo, CancellationToken cancellationToken = default)
         {
-            if (_fallado)
+            if (_abierto)
                 return interno.AbrirOriginalAsync(archivo, cancellationToken);
-            _fallado = true;
-            return Task.FromException<Stream>(fallo);
+            _abierto = true;
+            return Task.FromResult(primera());
         }
     }
 

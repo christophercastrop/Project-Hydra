@@ -276,4 +276,11 @@ public class SituacionConversacionTests : BunitContext
         public Task Publish(object notification, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default) where TNotification : INotification => Task.CompletedTask;
     }
+
+    [Fact]
+    public void El_ultimo_hecho_dice_que_faltan_archivos_con_el_texto_de_la_pantalla()
+    {
+        var aviso = new EventoDetalleDto(Guid.NewGuid(), TipoEventoConversacion.AdjuntosSinGuardar, Guid.NewGuid(), Recibido, "sin traducir");
+        Pintar(Detalle() with { Eventos = [aviso] }).Markup.Should().Contain("Faltan archivos de este correo").And.NotContain("sin traducir");
+    }
 }

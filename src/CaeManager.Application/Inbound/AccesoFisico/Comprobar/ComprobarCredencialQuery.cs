@@ -169,7 +169,7 @@ public record ComprobarCredencialQuery(string? Token, Guid CentroId) : IRequest<
 /// Cliente empresarial de un contrato del Centro, ese contrato no entra en su evaluación (ni su estado, ni su «No apto», ni las
 /// exigencias de su Cliente empresarial) y los dos veredictos pueden divergir en ambas direcciones: el de la proyección completa
 /// puede ser más favorable o menos favorable que el de la portería (por ejemplo, No autorizado frente a Autorizado si falta el apto
-/// de ese contrato, o Autorizado frente a No autorizado o Autorizado en tolerancia si falta su estado menos favorable o su «No
+/// de ese contrato, o Autorizado frente a No autorizado o Autorizado en tolerancia si falta su «No
 /// apto»). Hoy el supuesto no se da, porque el contrato nace con el Cliente empresarial del Centro y los Centros visibles salen de
 /// los Clientes visibles.
 /// </para>

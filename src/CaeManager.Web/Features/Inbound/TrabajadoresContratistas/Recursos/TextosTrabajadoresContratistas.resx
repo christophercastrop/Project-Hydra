@@ -205,7 +205,7 @@
     <value>No coincide con un DNI ni un NIE: se guardará como pasaporte.</value>
   </data>
   <data name="AvisoCambioDocumento" xml:space="preserve">
-    <value>Si cambias el documento de identidad, las credenciales de acceso que tenga este Trabajador dejan de valer hasta que se valide otra vez su documentación con el número nuevo y se vuelvan a emitir.</value>
+    <value>Si cambias el documento de identidad, las credenciales de acceso que tenga este Trabajador dejan de valer hasta que se valide un documento suyo con el número nuevo y se vuelvan a emitir. Lo que ya estaba validado sigue valiendo hasta que venza.</value>
   </data>
   <data name="DniNoVisible" xml:space="preserve">
     <value>No disponible</value>

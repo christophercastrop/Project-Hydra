@@ -1416,7 +1416,9 @@ public partial class ObtenerRequerimientosTecQueryTests
         typeof(AsignacionTrabajadorContratoAcceso).GetProperty(nameof(AsignacionTrabajadorContratoAcceso.Estado))!
             .SetValue(asignacion, estado);
 
-        (await Leer()).Any(f => f.SujetoId == _asignado.Id).Should().Be(visible);
+        var filas = (await Leer()).Where(f => f.SujetoId == _asignado.Id).ToList();
+        filas.Any().Should().Be(visible);
+        filas.Should().NotContain(f => f.AsignacionSinConfirmar != (estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar));
     }
 
     [Fact]

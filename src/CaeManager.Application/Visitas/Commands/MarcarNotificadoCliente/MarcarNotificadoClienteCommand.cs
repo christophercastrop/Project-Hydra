@@ -8,10 +8,8 @@ using MediatR;
 namespace CaeManager.Application.Visitas.Commands.MarcarNotificadoCliente;
 
 /// <summary>
-/// Cambia el check "Notificado al cliente" independientemente del resto del
-/// formulario — se marca directamente desde el listado, sin abrir el
-/// drawer de edición, para no interrumpir el flujo de repasar varias
-/// visitas seguidas.
+/// Cambia la marca de aviso al Cliente empresarial desde el listado sin abrir el formulario de edición.
+/// Se relee la Visita para que una cancelación ya deshecha en otra sesión no impida marcarla.
 /// <para>
 /// Lleva la versión de la Visita que se vio en pantalla (mismo contrato que
 /// <c>MarcarDocumentacionGestionadaCommand</c>): si otra persona la modificó entretanto
@@ -39,7 +37,8 @@ public class MarcarNotificadoClienteCommandHandler(IVisitaRepository repositorio
         // Alcance de GESTIÓN sobre el Centro, como al editar o cancelar: antes solo
         // se comprobaba que existiera en el Tenant, y un Gestor CAE podía marcar
         // Visitas fuera de su Asignación de Cartera conociendo su id.
-        var visita = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
+        // Otra sesión puede haber reactivado la Visita que el circuito aún conserva cancelada.
+        var visita = await repositorio.ObtenerPorIdActualizadoAsync(request.Id, cancellationToken);
         if (visita is null || !await AutorizacionCancelacionVisita.PuedeGestionarAsync(alcanceDatos, visita, cancellationToken))
             return Result.Fallo(AutorizacionCancelacionVisita.NoEncontrada);
 
