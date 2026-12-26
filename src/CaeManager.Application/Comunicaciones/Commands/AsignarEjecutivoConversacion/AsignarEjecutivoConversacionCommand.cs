@@ -9,8 +9,12 @@ using MediatR;
 
 namespace CaeManager.Application.Comunicaciones.Commands.AsignarEjecutivoConversacion;
 
+/// <param name="EjecutivoVisto">
+/// Quién la atendía en la pantalla desde la que se reasigna. Se compara esto y no la versión de la conversación, que también
+/// cambia con cada mensaje.
+/// </param>
 [AreaDelEncargo("Comunicaciones")]
-public record AsignarEjecutivoConversacionCommand(Guid ConversacionId, Guid? EjecutivoId) : ICommand;
+public record AsignarEjecutivoConversacionCommand(Guid ConversacionId, Guid? EjecutivoId, Guid? EjecutivoVisto) : ICommand;
 
 public class AsignarEjecutivoConversacionCommandValidator : AbstractValidator<AsignarEjecutivoConversacionCommand>
 {
@@ -34,6 +38,9 @@ public class AsignarEjecutivoConversacionCommandHandler(
     IUnitOfWork unitOfWork)
     : IRequestHandler<AsignarEjecutivoConversacionCommand, Result>
 {
+    /// <summary>Otra persona la reasignó desde que se abrió: no se guarda nada y hay que volver a leerla.</summary>
+    public const string CodigoYaReasignada = "AsignarEjecutivoConversacion.YaReasignada";
+
     private static readonly ResourceManager Textos = new(
         "CaeManager.Application.Common.Recursos.ErroresAccesoEfectivo", typeof(AsignarEjecutivoConversacionCommandHandler).Assembly);
 
@@ -53,6 +60,11 @@ public class AsignarEjecutivoConversacionCommandHandler(
         if (carga.EsFallido)
             return Result.Fallo(carga.Error);
         var conversacion = carga.Valor;
+
+        if (conversacion.EjecutivoAsignadoId == request.EjecutivoId)
+            return Result.Exito();
+        if (conversacion.EjecutivoAsignadoId != request.EjecutivoVisto)
+            return Result.Fallo(Error.Crear(CodigoYaReasignada, Textos.GetString("ConversacionYaReasignada")!));
 
         if (request.EjecutivoId is { } ejecutivoId)
         {

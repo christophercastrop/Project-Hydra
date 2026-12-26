@@ -84,7 +84,7 @@ public class AlcanceEscrituraConversacionTests
             Retenida(null, ResponsableBuzonElegibleDePrueba.Con(null)), new TransaccionDeComandoFalsa(), unitOfWork);
 
         var resultado = await handler.Handle(
-            new AsignarEjecutivoConversacionCommand(conversacion.Id, Guid.NewGuid()), CancellationToken.None);
+            new AsignarEjecutivoConversacionCommand(conversacion.Id, Guid.NewGuid(), conversacion.EjecutivoAsignadoId), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         conversacion.EjecutivoAsignadoId.Should().BeNull();
@@ -111,7 +111,7 @@ public class AlcanceEscrituraConversacionTests
             unitOfWork);
 
         var resultado = await handler.Handle(
-            new AsignarEjecutivoConversacionCommand(conversacion.Id, Guid.NewGuid()), CancellationToken.None);
+            new AsignarEjecutivoConversacionCommand(conversacion.Id, Guid.NewGuid(), conversacion.EjecutivoAsignadoId), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         conversacion.EjecutivoAsignadoId.Should().BeNull();
@@ -136,7 +136,7 @@ public class AlcanceEscrituraConversacionTests
             unitOfWork);
 
         var resultado = await handler.Handle(
-            new AsignarEjecutivoConversacionCommand(conversacion.Id, null), CancellationToken.None);
+            new AsignarEjecutivoConversacionCommand(conversacion.Id, null, conversacion.EjecutivoAsignadoId), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
     }
@@ -167,7 +167,7 @@ public class AlcanceEscrituraConversacionTests
             repositorio, new AlcanceDatosServiceFalso(), new DirectorioUsuariosServiceFalso(),
             Retenida(destino, elegibilidad), new TransaccionDeComandoFalsa(), unitOfWork);
 
-        var asignar = new AsignarEjecutivoConversacionCommand(conversacion.Id, sinCartera);
+        var asignar = new AsignarEjecutivoConversacionCommand(conversacion.Id, sinCartera, anterior);
         var rechazo = await handler.Handle(asignar, CancellationToken.None);
 
         rechazo.Error.Codigo.Should().Be("AsignarEjecutivoConversacion.NoPuedeAtender");
@@ -176,12 +176,46 @@ public class AlcanceEscrituraConversacionTests
 
         (await handler.Handle(asignar with { EjecutivoId = conCartera }, CancellationToken.None)).EsExitoso.Should().BeTrue();
         conversacion.EjecutivoAsignadoId.Should().Be(conCartera);
-        (await handler.Handle(asignar with { EjecutivoId = null }, CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await handler.Handle(asignar with { EjecutivoId = null, EjecutivoVisto = conCartera }, CancellationToken.None)).EsExitoso.Should().BeTrue();
         conversacion.EjecutivoAsignadoId.Should().BeNull();
 
-        (await handler.Handle(asignar with { ConversacionId = correo.Id }, CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await handler.Handle(asignar with { ConversacionId = correo.Id, EjecutivoVisto = null }, CancellationToken.None)).EsExitoso.Should().BeTrue();
         correo.EjecutivoAsignadoId.Should().Be(sinCartera);
         unitOfWork.VecesGuardado.Should().Be(3);
+    }
+
+    [Theory]
+    [InlineData(CanalConversacion.WhatsApp)]
+    [InlineData(CanalConversacion.Correo)]
+    public async Task Reasignar_desde_una_pantalla_antigua_no_pisa_lo_que_hizo_otra_persona(CanalConversacion canal)
+    {
+        var (vista, actual, propuesta) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var conversacion = canal == CanalConversacion.WhatsApp
+            ? Conversacion.CrearWhatsApp("+34600000001", Guid.NewGuid(), null, actual)
+            : new Conversacion("Consulta");
+        conversacion.Asignar(actual);
+        var repositorio = new ConversacionRepositorioFalso();
+        repositorio.Agregar(conversacion);
+        var unitOfWork = new UnitOfWorkFalso();
+        var cuentas = new CuentasActivasSalvo();
+        var handler = new AsignarEjecutivoConversacionCommandHandler(
+            repositorio, new AlcanceDatosServiceFalso(), new DirectorioUsuariosServiceFalso(),
+            ResponsableBuzonElegibleDePrueba.Reteniendo(
+                cuentas, ResponsableBuzonElegibleDePrueba.ConCuentas(cuentas), new BloqueoDeCuentaFalso()),
+            new TransaccionDeComandoFalsa(), unitOfWork);
+
+        var rechazo = await handler.Handle(
+            new AsignarEjecutivoConversacionCommand(conversacion.Id, propuesta, vista), CancellationToken.None);
+
+        rechazo.Error.Codigo.Should().Be(AsignarEjecutivoConversacionCommandHandler.CodigoYaReasignada);
+        conversacion.EjecutivoAsignadoId.Should().Be(actual);
+        unitOfWork.VecesGuardado.Should().Be(0);
+
+        (await handler.Handle(new AsignarEjecutivoConversacionCommand(conversacion.Id, actual, vista), CancellationToken.None))
+            .EsExitoso.Should().BeTrue("ya la atiende quien se pedía");
+        (await handler.Handle(new AsignarEjecutivoConversacionCommand(conversacion.Id, propuesta, actual), CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
+        conversacion.EjecutivoAsignadoId.Should().Be(propuesta);
     }
 
     /// <summary>La cuenta deja de poder atender mientras se espera a quien le está cambiando el acceso.</summary>
@@ -208,7 +242,7 @@ public class AlcanceEscrituraConversacionTests
             transaccion, unitOfWork);
 
         var resultado = await handler.Handle(
-            new AsignarEjecutivoConversacionCommand(conversacion.Id, destinatario), CancellationToken.None);
+            new AsignarEjecutivoConversacionCommand(conversacion.Id, destinatario, null), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be(codigo);
         conversacion.EjecutivoAsignadoId.Should().BeNull();
