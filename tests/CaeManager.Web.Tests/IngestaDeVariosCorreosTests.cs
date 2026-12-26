@@ -32,6 +32,9 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
     private ProveedorPlataformaCaeCandidatoDto? _plataforma;
     private int _relevanciasEvaluadas;
 
+    /// <summary>Al resolver quién es esta dirección sale una excepción, como si la base no respondiera.</summary>
+    private string? _participanteQueFalla;
+
     private Buzon Graph => (Buzon)(object)_graph;
 
     [Fact]
@@ -431,6 +434,126 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         (await lectura.AdjuntosMensaje.SingleAsync()).TamanoBytes.Should().Be(1, "lo que ocupa lo descargado");
     }
 
+    /// <summary>
+    /// Lo que falla con el correo ya incorporado no lo deja a medias en silencio: entra con lo que haya, con su acuse y un aviso, y
+    /// el siguiente intento hace solo lo que falta. Los demás correos del evento no esperan.
+    /// </summary>
+    [Fact]
+    public async Task Un_correo_que_no_se_termina_de_procesar_entra_con_un_aviso_y_el_proximo_intento_lo_completa()
+    {
+        await SembrarBuzonAsync(clienteEmpresarialId: Guid.NewGuid());
+        Graph.Entrega(ConParticipantes("msg-1"), Correo("msg-2", "hilo-2"));
+        Graph.Fallos["b"] = "Integraciones.Microsoft365.ErrorApi";
+        _participanteQueFalla = "dos@ejemplo.es";
+
+        var ingesta = await IngerirAsync();
+
+        ingesta.AcusesPendientes.Select(a => a.MensajeExternoId).Should().Equal("msg-1", "msg-2");
+        await ComprobarTratadoAsync(EstadoEventoWebhook.Pendiente, "a", [TipoEventoConversacion.AdjuntosSinGuardar, TipoEventoConversacion.CorreoSinCompletar], "uno@ejemplo.es");
+        _relevanciasEvaluadas.Should().Be(1, "la del segundo");
+
+        _participanteQueFalla = null;
+        ingesta = await IngerirAsync();
+
+        ingesta.AcusesPendientes.Should().BeEmpty("ya salieron");
+        await ComprobarTratadoAsync(EstadoEventoWebhook.Pendiente, "a", [TipoEventoConversacion.AdjuntosSinGuardar], "uno@ejemplo.es", "dos@ejemplo.es");
+        _relevanciasEvaluadas.Should().Be(2);
+
+        Graph.Fallos.Clear();
+        await IngerirAsync();
+
+        await ComprobarTratadoAsync(EstadoEventoWebhook.Completado, "a b", [], "uno@ejemplo.es", "dos@ejemplo.es");
+        _relevanciasEvaluadas.Should().Be(2, "ya estaba procesado");
+    }
+
+    /// <summary>
+    /// Un aviso que trae dos veces el mismo correo lo completa una vez: la segunda compararía su resumen de plataforma consigo mismo
+    /// y lo daría por repetido.
+    /// </summary>
+    [Fact]
+    public async Task Un_correo_repetido_en_el_mismo_aviso_se_completa_una_vez()
+    {
+        await SembrarBuzonAsync(clienteEmpresarialId: Guid.NewGuid());
+        _plataforma = new(Guid.NewGuid(), "Plataforma", true);
+        Graph.Entrega(ConParticipantes("msg-1"), ConParticipantes("msg-1"));
+        _participanteQueFalla = "dos@ejemplo.es";
+        await IngerirAsync();
+
+        _participanteQueFalla = null;
+        await IngerirAsync();
+
+        await ComprobarTratadoAsync(EstadoEventoWebhook.Completado, "a b", [], "uno@ejemplo.es", "dos@ejemplo.es");
+        _relevanciasEvaluadas.Should().Be(1);
+        await using var lectura = CrearContexto(_tenant);
+        var clasificacion = await lectura.ClasificacionesRuidoMensaje.SingleAsync();
+        clasificacion.EsNotificacionAutomatica.Should().BeTrue("control");
+        clasificacion.Motivo.Should().Be(MotivoRuidoMensaje.Ninguno);
+    }
+
+    /// <summary>Quien ya consta en el hilo con otro papel se añade con el de este correo: la bandeja busca a quien escribe por el suyo.</summary>
+    [Fact]
+    public async Task Al_completar_un_correo_quien_escribe_consta_como_tal_aunque_ya_participara_con_otro_papel()
+    {
+        await SembrarBuzonAsync();
+        Graph.Entrega(Correo("msg-1", "hilo-1") with { Participantes = [new("dos@ejemplo.es", RolParticipante.Para)] },
+            Correo("msg-2", "hilo-1") with { Participantes = [new(" DOS@ejemplo.es ", RolParticipante.De), new("dos@ejemplo.es", RolParticipante.Para)] });
+        _participanteQueFalla = " DOS@ejemplo.es ";
+        await IngerirAsync();
+
+        _participanteQueFalla = null;
+        await IngerirAsync();
+
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.Set<ParticipanteConversacion>().Select(p => p.Rol).ToListAsync())
+            .Should().BeEquivalentTo([RolParticipante.Para, RolParticipante.De]);
+        (await lectura.EventosConversacion.AnyAsync()).Should().BeFalse();
+    }
+
+    /// <summary>Agotados los intentos, el correo ya estaba: el evento se da por resuelto y queda el aviso.</summary>
+    [Fact]
+    public async Task Agotados_los_intentos_el_correo_sin_procesar_del_todo_se_queda_con_su_aviso()
+    {
+        await SembrarBuzonAsync();
+        Graph.Entrega(ConParticipantes("msg-1"));
+        _participanteQueFalla = "dos@ejemplo.es";
+
+        for (var intento = 1; intento <= EventoWebhook.MaximoIntentos; intento++)
+        {
+            await IngerirAsync();
+            await ComprobarTratadoAsync(
+                intento < EventoWebhook.MaximoIntentos ? EstadoEventoWebhook.Pendiente : EstadoEventoWebhook.Completado,
+                "a b", [TipoEventoConversacion.CorreoSinCompletar], "uno@ejemplo.es");
+        }
+    }
+
+    private static MensajeGraphDto ConParticipantes(string id) => ConArchivos(id, "a", "b") with
+    {
+        Participantes = [new("uno@ejemplo.es", RolParticipante.Para), new("dos@ejemplo.es", RolParticipante.Cc)]
+    };
+
+    /// <summary>Cómo quedó «msg-1»: sus archivos, sus avisos y quién participa, una vez cada uno; y siempre con su clasificación.</summary>
+    private async Task ComprobarTratadoAsync(
+        EstadoEventoWebhook estado, string archivos, TipoEventoConversacion[] avisos, params string[] participantes)
+    {
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.EventosWebhook.SingleAsync()).Estado.Should().Be(estado);
+        var mensaje = await lectura.Mensajes.Include(m => m.Adjuntos).SingleAsync(m => m.MensajeExternoId == "msg-1");
+        string.Join(' ', mensaje.Adjuntos.Select(a => a.NombreArchivo).Order()).Should().Be(archivos);
+        (await lectura.ClasificacionesRuidoMensaje.CountAsync(c => c.MensajeId == mensaje.Id)).Should().Be(1);
+        (await lectura.EventosConversacion.ToListAsync()).Select(e => (e.Tipo, e.ReferenciaId)).Should()
+            .BeEquivalentTo(avisos.Select(a => (a, mensaje.Id)));
+        (await lectura.Set<ParticipanteConversacion>().Where(p => p.ConversacionId == mensaje.ConversacionId).Select(p => p.Email).ToListAsync())
+            .Should().BeEquivalentTo(participantes);
+    }
+
+    private sealed class Participantes(Func<string, bool> falla) : IResolucionParticipanteConversacionService
+    {
+        public Task<(TipoParticipanteOrigen TipoOrigen, Guid? EntidadRelacionadaId)> ResolverAsync(
+            string email, Guid? clienteId, CancellationToken cancellationToken = default) => falla(email)
+            ? throw new TimeoutException("La base no responde.")
+            : Task.FromResult((TipoParticipanteOrigen.Desconocido, (Guid?)null));
+    }
+
     private static MensajeGraphDto ConArchivos(string id, params string[] archivos) =>
         Correo(id, "hilo-1") with { Adjuntos = [.. archivos.Select(a => new AdjuntoGraphDto(a, a, "application/pdf", 1))] };
 
@@ -551,7 +674,7 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         new AccesoGraphService(new CredencialIntegracionRepository(contexto), _graph), almacen,
         SinEfecto.De<ISugerenciaVisitaCorreoService>(),
         Doble.De<ISugerenciaGestionCorreoService>(new ResultadoDeteccionGestionDto(null, new ResumenAgregadoGestionDto(3, 1, 0))),
-        Doble.De<IResolucionParticipanteConversacionService>(),
+        new Participantes(email => email == _participanteQueFalla),
         Doble.De<IResolucionProveedorPlataformaCaeService>((IReadOnlyList<ProveedorPlataformaCaeCandidatoDto>)(_plataforma is null ? [] : [_plataforma])),
         new ClasificacionRuidoMensajeRepository(contexto),
         new ClasificacionRuidoMensajeService(contexto, contexto, new ClasificacionRuidoDetalleGestionRepository(contexto),

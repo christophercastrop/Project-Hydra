@@ -383,9 +383,11 @@ public class UnifiedTimelineTests : BunitContext
 
     /// <summary>Con dos correos de la misma hora, el aviso suelto no diría de cuál es: va dentro del suyo.</summary>
     [Theory]
-    [InlineData("es-ES", "Faltan archivos de este correo")]
-    [InlineData("ca-ES", "Falten fitxers d'aquest correu")]
-    public void El_aviso_de_que_faltan_archivos_va_en_su_correo_y_en_el_idioma_de_la_pantalla(string cultura, string esperado)
+    [InlineData("es-ES", TipoEventoConversacion.AdjuntosSinGuardar, "Faltan archivos de este correo")]
+    [InlineData("ca-ES", TipoEventoConversacion.AdjuntosSinGuardar, "Falten fitxers d'aquest correu")]
+    [InlineData("es-ES", TipoEventoConversacion.CorreoSinCompletar, "Este correo no se ha terminado de procesar")]
+    [InlineData("ca-ES", TipoEventoConversacion.CorreoSinCompletar, "Aquest correu no s'ha acabat de processar")]
+    public void El_aviso_de_lo_que_falta_va_en_su_correo_y_en_el_idioma_de_la_pantalla(string cultura, TipoEventoConversacion tipo, string esperado)
     {
         var anterior = System.Globalization.CultureInfo.CurrentUICulture;
         System.Globalization.CultureInfo.CurrentUICulture = new System.Globalization.CultureInfo(cultura);
@@ -397,7 +399,7 @@ public class UnifiedTimelineTests : BunitContext
             var cut = Render<UnifiedTimeline>(parametros => parametros
                 .Add(p => p.Mensajes, [primero, segundo])
                 .Add(p => p.Participantes, [])
-                .Add(p => p.Eventos, [new EventoDetalleDto(Guid.NewGuid(), TipoEventoConversacion.AdjuntosSinGuardar, primero.Id, hora, "")]));
+                .Add(p => p.Eventos, [new EventoDetalleDto(Guid.NewGuid(), tipo, primero.Id, hora, "")]));
 
             var filas = cut.FindAll(".timeline-mensaje-fila");
             filas[0].TextContent.Should().Contain("Primero").And.Contain(esperado);
