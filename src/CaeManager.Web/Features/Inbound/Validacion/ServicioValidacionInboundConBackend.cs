@@ -370,6 +370,8 @@ public sealed class ServicioValidacionInboundConBackend(
                 return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["ArchivoNuevo"]);
         }
 
+        // Antes de enviar: solo elige un texto, y con la decisión ya guardada un fallo aquí la daría por perdida.
+        var seAplicaSolo = await SeAplicaSoloAsync(fila, rechazo);
         Result<Guid> resultado;
         try
         {
@@ -410,7 +412,7 @@ public sealed class ServicioValidacionInboundConBackend(
             _veredictos[resultado.Valor] = veredicto;
         return RespuestaValidacion<VeredictoRegistrado>.Correcta(
             new VeredictoRegistrado(resultado.Valor, veredicto, Deshacible: !fila.SoloConclusionAptitud,
-                SeAplicaSolo: await SeAplicaSoloAsync(fila, rechazo)));
+                SeAplicaSolo: seAplicaSolo));
     }
 
     // Lo mismo que toma AplicacionDecisionesInboundHostedService: solo Validar, y solo de quien es del Tenant propietario. Lo demás

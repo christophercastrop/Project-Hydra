@@ -125,13 +125,27 @@ public partial class EvidenciasInboundBajoRuntimeTests
         await reloj.AvanzarAsync(PlazoDelServidor);
         await using var aplicacion = AplicacionSinSesion(reloj);
         using var servicio = Servicio(aplicacion);
-        await using var pantalla = AbrirContexto();
-        var materializar = CrearMaterializacion(pantalla, pantalla, reloj);
+        var pausa = new PausaAntesDelCommit();
+        await using var pantalla = Contexto(_lector.Id, _usuarioLector, extra: pausa);
 
-        await Task.WhenAll(
-            Task.Run(() => servicio.ProcesarAsync(CancellationToken.None)),
-            Task.Run(() => materializar.Handle(new MaterializarVeredictosInboundCommand(alta.Valor), CancellationToken.None)));
+        var desdeLaPantalla = CrearMaterializacion(pantalla, pantalla, reloj)
+            .Handle(new MaterializarVeredictosInboundCommand(alta.Valor), CancellationToken.None);
+        Task? desdeElServidor = null;
+        try
+        {
+            var pid = await pausa.Alcanzada.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            desdeElServidor = servicio.ProcesarAsync(CancellationToken.None);
+            (await EsperaAlBloqueanteAsync(pid)).Should().BeTrue("el servidor toma la misma decisión mientras la pantalla no ha confirmado");
+        }
+        finally
+        {
+            pausa.Soltar.TrySetResult();
+            await ((Task)desdeLaPantalla).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+            if (desdeElServidor is not null)
+                await desdeElServidor.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+        }
 
+        (await desdeLaPantalla).Valor.Should().Be(1);
         var decision = await DecisionAsync(alta.Valor);
         decision.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
         await using var lectura = Contexto(_lector.Id);
@@ -168,7 +182,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
                 original.MarcarComoEliminado(_usuarioContratista);
             await tec.SaveChangesAsync();
         }
-        await using var aplicacion = AplicacionSinSesion();
+        await using var aplicacion = AplicacionSinSesion(reloj);
         using var servicio = Servicio(aplicacion);
 
         await servicio.ProcesarAsync(CancellationToken.None);
