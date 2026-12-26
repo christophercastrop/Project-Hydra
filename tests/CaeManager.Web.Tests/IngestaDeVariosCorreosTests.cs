@@ -273,6 +273,24 @@ public class IngestaDeVariosCorreosTests : HiloReasignadoEnOtroCircuito, IDetecc
         await ComprobarAsync(EstadoEventoWebhook.Completado, ["msg-1"], ("msg-1", "b"));
     }
 
+    /// <summary>Un archivo añadido al correo entre dos intentos se guarda, pero no ocupa el sitio del que faltaba.</summary>
+    [Fact]
+    public async Task Un_archivo_anadido_al_correo_no_retira_el_aviso_del_que_falta()
+    {
+        await SembrarBuzonAsync();
+        Graph.Entrega(ConArchivos("msg-1", "a"));
+        Graph.Fallos["a"] = "Integraciones.Microsoft365.ErrorApi";
+        await IngerirAsync();
+
+        Graph.Entrega(ConArchivos("msg-1", "a", "c"));
+        await IngerirAsync();
+        await ComprobarAsync(EstadoEventoWebhook.Pendiente, ["msg-1"], ("msg-1", "c"));
+
+        Graph.Fallos.Clear();
+        await IngerirAsync();
+        await ComprobarAsync(EstadoEventoWebhook.Completado, [], ("msg-1", "a c"));
+    }
+
     /// <summary>Quien respondía sin ver los archivos nuevos vuelve a abrir la conversación. Si no llega ninguno, no cambia nada.</summary>
     [Fact]
     public async Task La_conversacion_cambia_de_version_solo_si_recibe_archivos_y_conserva_su_estado()

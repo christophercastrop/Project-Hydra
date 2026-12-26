@@ -520,7 +520,8 @@ public class IngestaWebhookService(
     }
 
     /// <summary>
-    /// Un correo que ya entró, con avisos de que le faltan archivos: se guardan los que faltan y se retira un aviso por cada uno.
+    /// Un correo que ya entró, con avisos de que le faltan archivos: se guardan los que faltan y se retira un aviso por cada uno,
+    /// sin dejar nunca menos avisos que archivos por guardar.
     /// Si Microsoft 365 ya no lo tiene (se borró), se queda como entró, con sus avisos. La conversación renueva su versión si recibe
     /// alguno, pero no cambia de estado: como con un correo atrasado, no se deshace lo que el Gestor CAE resolvió con el aviso a la vista.
     /// Cualquier fallo deja archivos por completar, nunca un correo sin leer: este ya consta.
@@ -563,7 +564,9 @@ public class IngestaWebhookService(
             BuzonGraph.De(conexion), esUltimoIntento, cancellationToken);
         if (guardados > 0)
         {
-            conversacionRepositorio.RetirarAvisos(porCompletar.Avisos.Take(guardados));
+            // No todo lo guardado faltaba al entrar: si alguien añadió un archivo al correo, el que sigue sin guardarse conserva su aviso.
+            var pendientes = SinConstar(porCompletar.Mensaje, lectura.Valor.Adjuntos);
+            conversacionRepositorio.RetirarAvisos(porCompletar.Avisos.Take(Math.Min(guardados, porCompletar.Avisos.Count - pendientes)));
             porCompletar.Conversacion.RegistrarArchivosCompletados();
         }
 
@@ -577,8 +580,7 @@ public class IngestaWebhookService(
     private static List<AdjuntoGraphDto> SinGuardar(Mensaje guardado, IReadOnlyList<AdjuntoGraphDto> delCorreo)
     {
         var faltan = new List<AdjuntoGraphDto>();
-        // Sin espacios en los extremos, que es como los guarda el adjunto.
-        foreach (var mismoNombre in delCorreo.GroupBy(a => AdjuntoMensaje.NormalizarNombreArchivoRecibido(a.NombreArchivo).Trim()))
+        foreach (var mismoNombre in delCorreo.GroupBy(NombreGuardado))
         {
             var constan = guardado.Adjuntos.Where(a => a.NombreArchivo == mismoNombre.Key).ToList();
             if (constan.Count >= mismoNombre.Count())
@@ -593,6 +595,14 @@ public class IngestaWebhookService(
 
         return faltan;
     }
+
+    /// <summary>Cuántos archivos del correo no constan, también cuando no se sabe cuál de varios con el mismo nombre es.</summary>
+    private static int SinConstar(Mensaje guardado, IReadOnlyList<AdjuntoGraphDto> delCorreo) => delCorreo.GroupBy(NombreGuardado)
+        .Sum(mismoNombre => Math.Max(0, mismoNombre.Count() - guardado.Adjuntos.Count(a => a.NombreArchivo == mismoNombre.Key)));
+
+    /// <summary>Sin espacios en los extremos, que es como lo guarda el adjunto.</summary>
+    private static string NombreGuardado(AdjuntoGraphDto archivo) =>
+        AdjuntoMensaje.NormalizarNombreArchivoRecibido(archivo.NombreArchivo).Trim();
 
     /// <summary>
     /// Descarga y guarda archivos de un correo ya incorporado. Uno que falla no detiene a los demás ni impide que entre el mensaje:
