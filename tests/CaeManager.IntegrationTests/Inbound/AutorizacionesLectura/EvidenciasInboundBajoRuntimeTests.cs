@@ -2188,10 +2188,10 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         (await control.RegistrosAcceso.CountAsync()).Should().Be(cambio == "sin cambios" ? 1 : 0);
     }
 
-    // Decisión del 2026-11-17 (P3, punto 4), con la lectura de asignaciones de verdad: la portería, la lista y el recuento toman el
-    // estado menos favorable de los contratos del Centro con asignación confirmada, y un contrato suspendido no cuenta.
+    // Decisión del 2026-12-26, con la lectura de asignaciones de verdad: en la portería, la lista y el recuento basta con estar en
+    // regla en uno de los contratos del Centro con asignación confirmada; lo de un contrato suspendido no acredita otro.
     [Fact]
-    public async Task La_entrada_la_lista_y_el_recuento_cuentan_todos_los_contratos_confirmados_del_Centro()
+    public async Task La_entrada_la_lista_y_el_recuento_se_dan_por_el_contrato_en_regla_del_Centro()
     {
         var (_, portero, credencial) = await PrepararEntradaAutorizadaAsync();
         var segundo = ContratoAcceso.Crear(_cliente, _contrato.CentroId, _contrato.EmpresaContratistaId, _hoy.AddDays(-5), null, null);
@@ -2210,21 +2210,21 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 
         await ComprobarAsync(EstadoAptitudInbound.Apto, "la asignación al segundo contrato está sin confirmar");
         await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _contratista.Id);
-        await ComprobarAsync(EstadoAptitudInbound.NoApto, "en el segundo contrato falta lo que pide el Centro");
+        await ComprobarAsync(EstadoAptitudInbound.Apto, "en el segundo falta lo que pide el Centro, pero basta con el primero");
         await using (var gestion = Contexto(_lector.Id, _usuarioLector))
         {
-            (await gestion.ContratosAcceso.SingleAsync(c => c.Id == segundo.Id)).Suspender();
+            (await gestion.ContratosAcceso.SingleAsync(c => c.Id == _contrato.Id)).Suspender();
             await gestion.SaveChangesAsync();
         }
-        await ComprobarAsync(EstadoAptitudInbound.Apto, "un contrato suspendido no cuenta");
+        await ComprobarAsync(null, "el que estaba en regla está suspendido y en el segundo no hay nada");
 
-        async Task ComprobarAsync(EstadoAptitudInbound esperado, string porQue)
+        async Task ComprobarAsync(EstadoAptitudInbound? esperado, string porQue)
         {
             var autorizado = esperado == EstadoAptitudInbound.Apto;
             await using var gestion = Contexto(_lector.Id, _usuarioLector);
-            var fila = (await new ObtenerAptosHoyDelCentroQueryHandler(gestion, gestion, gestion, gestion, Alcance(),
-                new AutorizacionInboundQuePermite()).Handle(new(_contrato.CentroId), default)).Should().ContainSingle().Subject;
-            (fila.TrabajadorId, fila.Estado).Should().Be((_ana, esperado), porQue);
+            var filas = await new ObtenerAptosHoyDelCentroQueryHandler(gestion, gestion, gestion, gestion, Alcance(),
+                new AutorizacionInboundQuePermite()).Handle(new(_contrato.CentroId), default);
+            filas.Select(f => (f.TrabajadorId, f.Estado)).Should().Equal(esperado is { } estado ? [(_ana, estado)] : [], porQue);
 
             var tenant = new TenantActualAmbiental { TenantId = _lector.Id };
             using var servicios = new ServiceCollection()
@@ -2238,6 +2238,69 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             await using var porteria = Contexto(_lector.Id, portero, Roles.ControlAcceso);
             (await EntrarAsync(porteria, portero, credencial)).EsExitoso.Should().Be(autorizado, porQue);
         }
+    }
+
+    [Theory]
+    [InlineData(false, 1, EstadoAptitudInbound.NoApto)]
+    [InlineData(false, 13, EstadoAptitudInbound.Apto)]
+    [InlineData(true, 1, EstadoAptitudInbound.Apto)]
+    public async Task La_entrada_y_la_lista_leen_tambien_los_requisitos_y_las_equivalencias_retirados(
+        bool equivalenciaRetirada, int meses, EstadoAptitudInbound esperado)
+    {
+        var (_, portero, credencial) = await PrepararEntradaAutorizadaAsync();
+        await InsertarMedicaAsync(ConclusionAptitud.NoApto, _ana, meses);
+        await using (var contexto = Contexto(_lector.Id))
+        {
+            var aptitud = await contexto.TiposDocumento.SingleAsync(t => t.Id == _tipoAptitudX);
+            var plantilla = await contexto.PlantillasRequisitos.Include(p => p.Requisitos).SingleAsync(p => p.CentroId == _contrato.CentroId);
+            if (equivalenciaRetirada)
+            {
+                var equivalencia = EquivalenciaDocumental.Crear(aptitud, plantilla.Requisitos.Single());
+                equivalencia.Retirar();
+                contexto.EquivalenciasDocumentales.Add(equivalencia);
+            }
+            else
+            {
+                var retirado = plantilla.AnadirRequisito(aptitud, requisitoBase: null, new AtributosRequisito(
+                    OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 12, null, true, null, DestinatarioRequisito.Todos,
+                    TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+                contexto.Add(retirado);
+                await contexto.SaveChangesAsync();
+                plantilla.RetirarRequisito(retirado.Id);
+            }
+            await contexto.SaveChangesAsync();
+        }
+
+        await using var gestion = Contexto(_lector.Id, _usuarioLector);
+        (await new EvaluadorAptitudInbound(gestion, gestion, gestion, gestion, Alcance()).EvaluarAsync(_contrato.CentroId, null, default))
+            .Trabajadores.Single(t => t.Dto.TrabajadorId == _ana).Dto.Estado.Should().Be(esperado);
+        await using var porteria = Contexto(_lector.Id, portero, Roles.ControlAcceso);
+        (await EntrarAsync(porteria, portero, credencial)).EsExitoso.Should().Be(esperado == EstadoAptitudInbound.Apto);
+    }
+
+    [Theory]
+    [InlineData(1, EstadoAptitudInbound.Apto)]
+    [InlineData(2, EstadoAptitudInbound.NoApto)]
+    public async Task Un_Apto_posterior_levanta_el_No_apto_en_la_entrada_y_en_la_lista(int mesesDelApto, EstadoAptitudInbound esperado)
+    {
+        var (_, portero, credencial) = await PrepararEntradaAutorizadaAsync();
+        await InsertarMedicaAsync(ConclusionAptitud.NoApto, _ana, 2);
+        Documento nuevo;
+        await using (var tec = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            var tipo = await tec.Documentos.Where(d => d.Id == _aptitudMarcada).Select(d => d.TipoDocumentoId).SingleAsync();
+            nuevo = Documento.DeTrabajador(_ana, tipo, _hoy.AddMonths(-mesesDelApto), VigenciaDocumento.VenceEl(_hoy.AddMonths(1)),
+                $"{_contratista.Id:N}/{Guid.NewGuid():N}.pdf");
+            tec.Documentos.Add(nuevo);
+            await tec.SaveChangesAsync();
+        }
+        await InsertarMedicaAsync(ConclusionAptitud.Apto, _ana, mesesDelApto, nuevo.Id, nuevo.FechaVencimiento);
+
+        await using var gestion = Contexto(_lector.Id, _usuarioLector);
+        (await new EvaluadorAptitudInbound(gestion, gestion, gestion, gestion, Alcance()).EvaluarAsync(_contrato.CentroId, null, default))
+            .Trabajadores.Single(t => t.Dto.TrabajadorId == _ana).Dto.Estado.Should().Be(esperado);
+        await using var porteria = Contexto(_lector.Id, portero, Roles.ControlAcceso);
+        (await EntrarAsync(porteria, portero, credencial)).EsExitoso.Should().Be(esperado == EstadoAptitudInbound.Apto);
     }
 
     [Theory]
@@ -3018,12 +3081,13 @@ public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 
     // Una evidencia de solo conclusión insertada bajo runtime sin pasar por el lector ni el handler, para los tests que
     // miran la base y no la lectura entre Tenants.
-    private async Task<Guid> InsertarMedicaAsync(ConclusionAptitud conclusion)
+    private async Task<Guid> InsertarMedicaAsync(ConclusionAptitud conclusion, Guid? trabajadorId = null, int meses = 1,
+        Guid? documentoId = null, DateOnly? vencimiento = null)
     {
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
         var medica = EvidenciaInbound.Registrar(
-            new EvidenciaInbound.Procedencia(_contrato.Id, _contratista.Id, _aptitudMarcada, _autorizacion), _tipoAptitudX,
-            new EvidenciaInbound.Sujeto(Guid.NewGuid(), "Ana Pérez", "12345678Z"), _hoy.AddMonths(-1), null,
+            new EvidenciaInbound.Procedencia(_contrato.Id, _contratista.Id, documentoId ?? _aptitudMarcada, _autorizacion), _tipoAptitudX,
+            new EvidenciaInbound.Sujeto(trabajadorId ?? Guid.NewGuid(), "Ana Pérez", "12345678Z"), _hoy.AddMonths(-meses), vencimiento,
             soloConclusionAptitud: true, conclusion,
             new EvidenciaInbound.ArchivoCopiado($"{_lector.Id:N}/{Guid.NewGuid():N}.pdf", new string('c', 64)), _usuarioLector, DateTime.UtcNow);
         contexto.EvidenciasInbound.Add(medica);
