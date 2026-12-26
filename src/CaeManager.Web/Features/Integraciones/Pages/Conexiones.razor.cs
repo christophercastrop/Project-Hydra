@@ -250,6 +250,13 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
     /// <summary>Quien atiende la línea puede no estar entre los que se eligen: se enseña igual, para que se vea y se pueda retirar.</summary>
     private bool FaltaEnLaLista(Guid usuarioId) => _gestores.All(g => g.Id != usuarioId);
 
+    /// <summary>El nombre de quien no está en la lista, o <c>null</c> si no se puede leer. Si alguien de la lista se llama igual, lo dice.</summary>
+    private string? NombreFueraDeLaLista(Guid usuarioId) =>
+        _nombresFueraDeLaLista.GetValueOrDefault(usuarioId) is not { } nombre ? null
+        : _gestores.Any(g => string.Equals(g.NombreCompleto, nombre, StringComparison.CurrentCultureIgnoreCase))
+            ? Textos["HomonimoFueraDeLaLista", nombre]
+            : nombre;
+
     private void AlternarMiembroPool(Guid usuarioId, bool marcado)
     {
         _errorLinea = null;

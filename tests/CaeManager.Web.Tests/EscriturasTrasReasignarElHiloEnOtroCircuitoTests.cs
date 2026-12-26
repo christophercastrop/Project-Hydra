@@ -806,7 +806,7 @@ public class EscriturasTrasReasignarElHiloEnOtroCircuitoTests : HiloReasignadoEn
             Nota => new CrearNotaInternaConversacionCommand(_conversacionId, "Llamar antes de las diez."),
             AsignarElMismoCliente or CorregirElContacto => new AsignarClienteConversacionCommand(_whatsAppId, _clienteEmpresarialEnCartera, VersionVista(circuito)),
             AsignarOtroCliente => new AsignarClienteConversacionCommand(_whatsAppId, _otroClienteEmpresarialEnCartera, VersionVista(circuito)),
-            AsignarEjecutivo => new AsignarEjecutivoConversacionCommand(_conversacionId, Guid.NewGuid()),
+            AsignarEjecutivo => new AsignarEjecutivoConversacionCommand(_conversacionId, Guid.NewGuid(), null),
             CambiarEstado => new CambiarEstadoConversacionCommand(_conversacionId, EstadoConversacion.Resuelta),
             CambiarPrioridad => new CambiarPrioridadConversacionCommand(_conversacionId, PrioridadConversacion.Critica),
             VincularOrigen or VincularDestino or VincularCerradaOrigen or VincularCerradaDestino =>

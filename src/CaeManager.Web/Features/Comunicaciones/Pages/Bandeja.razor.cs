@@ -3259,14 +3259,18 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         try
         {
             var ejecutivoId = Guid.TryParse(ejecutivoIdTexto, out var id) ? id : (Guid?)null;
-            var resultado = await Mediator.Send(new AsignarEjecutivoConversacionCommand(_conversacionSeleccionadaId.Value, ejecutivoId), _ciclo.Token);
+            var resultado = await Mediator.Send(new AsignarEjecutivoConversacionCommand(
+                _conversacionSeleccionadaId.Value, ejecutivoId, _detalle?.EjecutivoAsignadoId), _ciclo.Token);
             if (resultado.EsFallido)
             {
-                if (MismaApertura(vigencia) && _detalle?.Canal == CanalConversacion.WhatsApp)
+                // Un correo solo vuelve atrás si otra persona ya lo reasignó.
+                var vuelveAtras = _detalle?.Canal == CanalConversacion.WhatsApp
+                    || resultado.Error.Codigo == AsignarEjecutivoConversacionCommandHandler.CodigoYaReasignada;
+                if (MismaApertura(vigencia) && vuelveAtras && _detalle is not null)
                     _ejecutivoSeleccionado = _detalle.EjecutivoAsignadoId?.ToString() ?? string.Empty;
                 await RechazarAsync(resultado.Error, vigencia);
                 // El rechazo puede deberse a que otra persona la cambió: el selector y la fila vuelven a quien la atiende ahora.
-                if (MismaApertura(vigencia) && _detalle?.Canal == CanalConversacion.WhatsApp
+                if (MismaApertura(vigencia) && vuelveAtras
                     && !PerdidaDeAcceso.HayQueComprobarla(resultado.Error))
                 {
                     await RevisarHiloAbiertoAsync(pedidoPorLaPersona: true);

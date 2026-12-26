@@ -4638,6 +4638,36 @@ public partial class ComunicacionesGen2Tests : BunitContext
         cut.FindComponents<FilaConversacion>().Should().ContainSingle().Which.Markup.Should().Contain("Consulta ya reasignada");
     }
 
+    [Theory]
+    [InlineData(CanalConversacion.Correo)]
+    [InlineData(CanalConversacion.WhatsApp)]
+    public async Task Si_la_conversacion_ya_se_reasigno_la_pantalla_dice_a_quien_y_no_repite_el_cambio(CanalConversacion canal)
+    {
+        var escenario = new Escenario();
+        var conversacion = Conversacion("Consulta de documentación", escenario.Clientes[0], "contacto@example.invalid");
+        var vista = Guid.NewGuid();
+        var atiende = vista;
+        escenario.Conversaciones.Add(conversacion);
+        escenario.Detalle = _ => DetalleDe(conversacion) with
+        {
+            Canal = canal,
+            EjecutivoAsignadoId = atiende,
+            FechaUltimoMensajeEntranteUtc = DateTime.UtcNow,
+        };
+        escenario.Interceptar = p => p is AsignarEjecutivoConversacionCommand
+            ? Ya(Result.Fallo(Error.Crear(AsignarEjecutivoConversacionCommandHandler.CodigoYaReasignada, "Ya la atiende otra persona.")))
+            : null;
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, conversacion.Asunto);
+        atiende = Guid.NewGuid();
+
+        var cabecera = cut.FindComponent<CabeceraConversacion>();
+        await cut.InvokeAsync(() => cabecera.Instance.OnCambiarEjecutivo.InvokeAsync(Guid.NewGuid().ToString()));
+
+        mediador.Enviados.OfType<AsignarEjecutivoConversacionCommand>().Should().ContainSingle().Which.EjecutivoVisto.Should().Be(vista);
+        cut.FindComponent<CabeceraConversacion>().Instance.EjecutivoSeleccionado.Should().Be(atiende.ToString());
+    }
+
     /// <summary>WhatsApp no lleva versión vista: el mismo código en su respuesta no relee el hilo, y lo escrito se queda.</summary>
     [Fact]
     public async Task Un_rechazo_por_conversacion_cambiada_en_WhatsApp_conserva_el_texto_y_no_relee_el_hilo()

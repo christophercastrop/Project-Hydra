@@ -1263,6 +1263,23 @@ public class ConexionesGen2Tests : BunitContext
         mediador.EdicionesDeLinea.Should().ContainSingle().Which.MiembrosPool.Should().BeEquivalentTo([ana, oculta]);
     }
 
+    [Fact]
+    public async Task En_el_reparto_se_distinguen_dos_personas_con_el_mismo_nombre()
+    {
+        var (deLaLista, fuera) = (Guid.NewGuid(), Guid.NewGuid());
+        var mediador = new MediadorFalso();
+        mediador.PrepararEdicionDeLinea();
+        var linea = mediador.Lineas.Single() with { MiembrosPool = [deLaLista, fuera] };
+        mediador.Lineas = [linea];
+        var cut = Renderizar(mediador, new Dictionary<Guid, string> { [fuera] = "Luis Gil" });
+        typeof(Conexiones).GetField("_gestores", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(cut.Instance, new[] { new CaeManager.Web.Features.Integraciones.GestorParaElegir(deLaLista, "Luis Gil") });
+        await cut.InvokeAsync(() => Invocar(cut.Instance, "AbrirEdicionLinea", linea));
+        cut.Render();
+
+        cut.FindAll(".opcion-pool-linea").Select(e => e.TextContent.Trim()).Should().Equal("Luis Gil", "Luis Gil (no está en la lista)");
+    }
+
     private static object GestoresParaElegir(IRenderedComponent<Conexiones> cut) =>
         typeof(Conexiones).GetField("_gestores", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cut.Instance)!;
 
