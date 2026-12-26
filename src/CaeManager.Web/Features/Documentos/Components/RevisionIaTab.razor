@@ -109,7 +109,7 @@
                            «Descargar» sigue en /documentos/{id}/archivo, como
                            Apertura. El @key con el Id de la revisión impide que se vea el documento de otra al cambiar de selección; con la
                            versión del Documento, el archivo se vuelve a pedir si cambió mientras se revisaba. *@
-                        @{ var clavesVisor = new ClavesDeHermanos(); }
+                        var clavesVisor = new ClavesDeHermanos();
                         <iframe
                             @key="clavesVisor.De((actual.Id, actual.VersionDocumento))"
                             class="previsualizacion-documento"
