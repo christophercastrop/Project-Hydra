@@ -86,6 +86,9 @@ public class UsosDeEsPlataformaCongeladosTests
         /// <summary>Mitad negativa de un fallo cerrado: impide, no concede.</summary>
         Guarda,
 
+        /// <summary>Dice en qué Tenant se escribe algo de la propia plataforma. No autoriza a nadie.</summary>
+        DestinoDeEscritura,
+
         /// <summary>Siembra y arranque.</summary>
         Bootstrap,
 
@@ -248,6 +251,12 @@ public class UsosDeEsPlataformaCongeladosTests
     /// Actualizado 2026-12-02 (B-07a, cotejo de CIF del alta de una Empresa contratista): nueva migración
     /// <c>20261202202323_AnadeCotejoCifInbound.cs</c>, +1 fichero y +1 aparición, un predicado que excluye los Tenants de
     /// plataforma de la búsqueda. Contado el diccionario entero: <b>54 ficheros, 98 apariciones</b>.
+    /// </para>
+    ///
+    /// <para>
+    /// Actualizado 2026-12-26 (avisos de la vigilancia normativa del BOE): <c>VigilanciaNormativaBoeHostedService.cs</c>, +1
+    /// fichero y +1 aparición, categoría nueva <see cref="CategoriaUso.DestinoDeEscritura"/>. Contado el diccionario entero,
+    /// que ya estaba en 55 y 99: <b>56 ficheros, 100 apariciones</b>.
     /// </para>
     ///
     /// <para>
@@ -437,6 +446,10 @@ public class UsosDeEsPlataformaCongeladosTests
             new(1, CategoriaUso.Guarda,
                 "el servicio de fondo de la exportación en autoservicio (#2008) solo recorre los Tenants que no son " +
                 "el de plataforma: recorta el conjunto sobre el que trabaja, no concede nada a nadie"),
+        ["src/CaeManager.Infrastructure/VigilanciaNormativa/VigilanciaNormativaBoeHostedService.cs"] =
+            new(1, CategoriaUso.DestinoDeEscritura,
+                "busca el Tenant de plataforma para guardar en su ámbito los avisos globales del BOE y su registro de " +
+                "auditoría; exige que haya uno solo. No concede nada"),
         ["src/CaeManager.Infrastructure/MultiTenancy/RetiradaTenantDemoService.cs"] =
             new(2, CategoriaUso.Guarda,
                 ":139 rechaza retirar el tenant de plataforma, :55 lo documenta. No concede capacidad a " +
