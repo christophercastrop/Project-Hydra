@@ -60,6 +60,7 @@ public class PestanaBlindaje42EntradillaTests : BunitContext
     public async Task El_panel_que_se_abre_desde_una_fila_lleva_el_nombre_de_esa_Empresa()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
+        this.AddAuthorization().SetAuthorized("gestor@prueba.test").SetRoles("GestorCae");
         Services.AddScoped<IMediator>(_ => new MediatorDeEmpresas(new BlindajeEmpresaDto(Guid.NewGuid(), "Empresa de prueba", null, 0, null)));
         Services.AddSingleton(TimeProvider.System);
         Services.AddLocalization();

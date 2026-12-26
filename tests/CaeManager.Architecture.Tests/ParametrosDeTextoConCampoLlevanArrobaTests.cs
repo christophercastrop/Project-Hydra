@@ -13,15 +13,16 @@ namespace CaeManager.Architecture.Tests;
 /// y la <c>@</c> sobra; por eso el tipo del parámetro se lee por reflexión del componente.
 ///
 /// <para>
-/// <b>Qué ve y qué no.</b> Solo un valor que es el nombre de un campo (empieza por <c>_</c>, con o sin acceso a sus miembros), porque
-/// ningún texto de pantalla se escribe así. No ve una propiedad o una variable local sin <c>@</c> (<c>Titulo="Nombre"</c> puede ser el
-/// rótulo «Nombre»), ni los atributos de elementos HTML (<c>target="_blank"</c>), ni componentes de fuera de <c>CaeManager.Web</c>.
+/// <b>Qué ve y qué no.</b> Solo un valor que empieza por el nombre de un campo (<c>_campo</c>, <c>_dto?.Nombre</c>, <c>_a ?? "…"</c>),
+/// porque ningún texto de pantalla se escribe así. No ve una propiedad o una variable local sin <c>@</c> (<c>Titulo="Nombre"</c> puede ser el
+/// rótulo «Nombre»), ni los atributos de elementos HTML (<c>target="_blank"</c>) o los que un
+/// componente recoge sin declararlos (<c>CaptureUnmatchedValues</c>), ni componentes de fuera de <c>CaeManager.Web</c>.
 /// <c>@bind-Valor="_x"</c> es una expresión y no cuenta.
 /// </para>
 /// </summary>
 public class ParametrosDeTextoConCampoLlevanArrobaTests
 {
-    private static readonly Regex NombreDeCampo = new(@"^\s*_\w+(?:[?!]?\.\w+)*\s*$", RegexOptions.Compiled);
+    private static readonly Regex NombreDeCampo = new(@"^\s*_\w", RegexOptions.Compiled);
     private static readonly Regex InicioDeAtributo = new(@"(?<=\s)(@?[\w:.-]+)\s*=\s*""", RegexOptions.Compiled);
 
     private static readonly ILookup<string, string> ParametrosDeTexto = typeof(DrawerFormulario).Assembly.GetTypes()
@@ -45,7 +46,7 @@ public class ParametrosDeTextoConCampoLlevanArrobaTests
         }
 
         // Control positivo: si no reconociera los parámetros de texto, «ninguno» valdría por vacío.
-        examinados.Should().BeGreaterThan(1000, "la web pasa miles de parámetros de texto; si baja de golpe, dejó de mirar");
+        examinados.Should().BeGreaterThan(5000, "la web pasa unos 7000 parámetros de texto; si baja de golpe, dejó de mirar");
         string.Join(Environment.NewLine, problemas).Should().BeEmpty(
             "sin @ la pantalla enseña el nombre del campo en vez de su valor: escribe Parametro=\"@_campo\"");
     }
@@ -53,6 +54,8 @@ public class ParametrosDeTextoConCampoLlevanArrobaTests
     [Theory]
     [InlineData("<ModalFormulario MensajeError=\"_mensajeError\" />", 1)]
     [InlineData("<ModalFormulario HayCambios=\"() => _a > 0\" Titulo=\"_dto?.Nombre\">", 1)]
+    [InlineData("<ModalFormulario Titulo=\"_lista[0].Nombre\" />", 1)]
+    [InlineData("<ModalFormulario Titulo=\"_a ?? string.Empty\" />", 1)]
     [InlineData("<ModalFormulario MensajeError=\"@_mensajeError\" />", 0)]
     [InlineData("<ModalFormulario Guardando=\"_guardando\" />", 0)]
     [InlineData("<CampoTexto @bind-Valor=\"_texto\" />", 0)]
