@@ -1,10 +1,12 @@
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using FluentAssertions;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 
@@ -21,51 +23,92 @@ public partial class EvidenciasInboundTests
 
     [Theory]
     [MemberData(nameof(FallosDelArchivo))]
-    public async Task Un_fallo_al_leer_un_archivo_deja_su_veredicto_en_ventana_y_se_aplican_los_demas(Exception fallo)
+    public async Task Un_archivo_que_no_se_puede_abrir_deja_su_veredicto_en_ventana_y_se_aplican_los_demas(Exception fallo)
     {
         var primero = VeredictoVencidoDeOtroDocumento(Ahora.AddSeconds(-40));
         var segundo = VeredictoEnVentana(Ahora.AddSeconds(-30));
         var tercero = VeredictoVencidoDeOtroDocumento(Ahora.AddSeconds(-20));
-        var registro = new RegistroConFallo(primero.Id, fallo, Registrar(usuario: Gestor(), reloj: new RelojFijo(Ahora)));
+        var originales = new OriginalesConPrimerFallo(_originales, fallo);
 
-        var resultado = await Materializar(Ahora, registrar: registro).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+        var materializar = () => Materializar(Ahora, registrar: RegistrarCon(originales))
+            .Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
 
-        resultado.Valor.Should().Be(2);
-        primero.Estado.Should().Be(EstadoVeredictoInbound.EnVentana, "el fallo puede ser pasajero y descartar no tiene vuelta atrás");
-        primero.EvidenciaId.Should().BeNull();
+        (await materializar.Should().ThrowAsync<Exception>("quien llama sigue viendo el fallo")).Which.Should().BeSameAs(fallo);
+        ComprobarQueSoloFalla(primero, segundo, tercero);
+        _almacen.Guardados.Should().HaveCount(2);
+
+        // El archivo vuelve a leerse: la siguiente lectura aplica el que quedaba.
+        var despues = await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        despues.Valor.Should().Be(1);
+        primero.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
+    }
+
+    [Fact]
+    public async Task Una_copia_que_no_se_puede_guardar_deja_su_veredicto_en_ventana_y_se_aplican_los_demas()
+    {
+        var primero = VeredictoVencidoDeOtroDocumento(Ahora.AddSeconds(-40));
+        var segundo = VeredictoEnVentana(Ahora.AddSeconds(-30));
+        var tercero = VeredictoVencidoDeOtroDocumento(Ahora.AddSeconds(-20));
+        var fallo = new IOException("escritura interrumpida");
+        _almacen.DespuesDeCopiar = () =>
+        {
+            _almacen.DespuesDeCopiar = null;
+            throw fallo;
+        };
+
+        var materializar = () => Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        (await materializar.Should().ThrowAsync<IOException>()).Which.Should().BeSameAs(fallo);
+        ComprobarQueSoloFalla(primero, segundo, tercero);
+    }
+
+    [Fact]
+    public async Task Con_varios_fallos_del_almacen_se_prueban_todos_y_se_lanza_el_primero()
+    {
+        var primero = VeredictoVencidoDeOtroDocumento(Ahora.AddSeconds(-40));
+        var segundo = VeredictoVencidoDeOtroDocumento(Ahora.AddSeconds(-30));
+        var tercero = VeredictoEnVentana(Ahora.AddSeconds(-20));
+        var fallo = new InvalidDataException("el primero");
+        var registro = new RegistroConFallos(new()
+        {
+            [primero.Id] = fallo,
+            [segundo.Id] = new IOException("el segundo")
+        }, Registrar(usuario: Gestor(), reloj: new RelojFijo(Ahora)));
+
+        var materializar = () => Materializar(Ahora, registrar: registro).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        (await materializar.Should().ThrowAsync<InvalidDataException>()).Which.Should().BeSameAs(fallo);
+        tercero.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
+        _descarte.Veces.Should().Be(2);
+    }
+
+    private void ComprobarQueSoloFalla(VeredictoInbound conFallo, VeredictoInbound segundo, VeredictoInbound tercero)
+    {
+        conFallo.Estado.Should().Be(EstadoVeredictoInbound.EnVentana, "el fallo puede ser pasajero y descartar no tiene vuelta atrás");
+        conFallo.EvidenciaId.Should().BeNull();
         segundo.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
         tercero.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
         _repositorio.Agregadas.Select(e => e.DocumentoOrigenId).Should().Equal(segundo.DocumentoOrigenId, tercero.DocumentoOrigenId);
         _descarte.Veces.Should().Be(1, "lo que dejara a medias no puede viajar en el guardado del siguiente");
     }
 
-    [Fact]
-    public async Task El_veredicto_con_fallo_se_aplica_en_la_siguiente_lectura_si_el_archivo_vuelve_a_leerse()
-    {
-        var veredicto = VeredictoEnVentana(Ahora.AddSeconds(-11));
-        var registro = new RegistroConFallo(veredicto.Id, new IOException("lectura interrumpida"), Registrar(usuario: Gestor(), reloj: new RelojFijo(Ahora)));
-
-        var conFallo = await Materializar(Ahora, registrar: registro).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
-        var despues = await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
-
-        (conFallo.Valor, despues.Valor).Should().Be((0, 1));
-        veredicto.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
-    }
-
     public static TheoryData<Exception> FallosQueNoSonDelArchivo => new()
     {
         new OperationCanceledException(),
         new PresupuestoMemoriaAgotadoException(),
-        new InvalidOperationException("ajeno al archivo")
+        new InvalidOperationException("ajeno al archivo"),
+        new DbUpdateException("la base rechazó el guardado", new IOException("red")),
+        new ErrorDeLaBase("57P01", restriccion: null)
     };
 
     [Theory]
     [MemberData(nameof(FallosQueNoSonDelArchivo))]
-    public async Task Los_fallos_que_no_son_de_un_archivo_se_propagan_y_no_se_sigue(Exception fallo)
+    public async Task Los_fallos_que_no_son_del_almacen_cortan_en_el_acto(Exception fallo)
     {
         var primero = VeredictoVencidoDeOtroDocumento(Ahora.AddSeconds(-40));
         var segundo = VeredictoEnVentana(Ahora.AddSeconds(-30));
-        var registro = new RegistroConFallo(primero.Id, fallo, Registrar(usuario: Gestor(), reloj: new RelojFijo(Ahora)));
+        var registro = new RegistroConFallos(new() { [primero.Id] = fallo }, Registrar(usuario: Gestor(), reloj: new RelojFijo(Ahora)));
 
         var materializar = () => Materializar(Ahora, registrar: registro).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
 
@@ -85,11 +128,34 @@ public partial class EvidenciasInboundTests
         return veredicto;
     }
 
-    // El registro real, salvo para un veredicto, cuyo archivo falla al abrirse.
-    private sealed class RegistroConFallo(Guid veredictoId, Exception fallo, IRequestHandler<RegistrarEvidenciaInboundCommand, Result<Guid>> interno)
+    // El Registrar de EvidenciasInboundTests, con otro almacén de originales.
+    private RegistrarEvidenciaInboundCommandHandler RegistrarCon(IAlmacenOriginalesInbound originales) =>
+        new(_contratos, new Requisitos.PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, _empresas, Alcance(_cliente), Gestor(), _lector, originales,
+            _almacen, _repositorio, _unidad, new RelojFijo(Ahora), new EvidenciasQueryContextFalso(_repositorio.Agregadas), _registro,
+            new AutorizacionInboundQuePermite(), new ActorFijo(SinImpersonacion), _serializacionFechas,
+            new VeredictosQueryContextFalso(_veredictos.Lista), _veredictos);
+
+    // Solo falla la primera apertura, que es la del veredicto más antiguo.
+    private sealed class OriginalesConPrimerFallo(IAlmacenOriginalesInbound interno, Exception fallo) : IAlmacenOriginalesInbound
+    {
+        private bool _fallado;
+
+        public Task<Stream> AbrirOriginalAsync(ArchivoInboundDto archivo, CancellationToken cancellationToken = default)
+        {
+            if (_fallado)
+                return interno.AbrirOriginalAsync(archivo, cancellationToken);
+            _fallado = true;
+            return Task.FromException<Stream>(fallo);
+        }
+    }
+
+    // El registro real, salvo para los veredictos indicados.
+    private sealed class RegistroConFallos(Dictionary<Guid, Exception> fallos, IRequestHandler<RegistrarEvidenciaInboundCommand, Result<Guid>> interno)
         : IRequestHandler<RegistrarEvidenciaInboundCommand, Result<Guid>>
     {
         public Task<Result<Guid>> Handle(RegistrarEvidenciaInboundCommand request, CancellationToken cancellationToken) =>
-            request.VeredictoId == veredictoId ? Task.FromException<Result<Guid>>(fallo) : interno.Handle(request, cancellationToken);
+            fallos.TryGetValue(request.VeredictoId!.Value, out var fallo)
+                ? Task.FromException<Result<Guid>>(fallo)
+                : interno.Handle(request, cancellationToken);
     }
 }
