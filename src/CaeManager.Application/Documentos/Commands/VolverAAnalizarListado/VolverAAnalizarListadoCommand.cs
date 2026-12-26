@@ -30,9 +30,10 @@ public class VolverAAnalizarListadoCommandHandler(
 {
     public async Task<Result> Handle(VolverAAnalizarListadoCommand request, CancellationToken cancellationToken)
     {
-        var documento = await documentos.ObtenerPorIdAsync(request.DocumentoId, cancellationToken);
+        // Sin rastrear: el contexto del circuito puede tener el Documento de antes de que otra persona lo renovara.
+        var documento = await documentos.ObtenerIncluidoEliminadoSinRastrearAsync(request.DocumentoId, tenantActual.TenantId, cancellationToken);
         // La misma puerta que renovar un Documento de Empresa (DocumentoVisibleAsync): alcance de gestión, no de lectura.
-        if (documento?.EmpresaId is not { } empresaId || !await alcanceDatos.EmpresaParaGestionVisibleAsync(empresaId, cancellationToken))
+        if (documento is not { EstaEliminado: false, EmpresaId: { } empresaId } || !await alcanceDatos.EmpresaParaGestionVisibleAsync(empresaId, cancellationToken))
             return Result.Fallo(Error.Crear("Documento.NoEncontrado", "No encontramos este documento."));
 
         if (!DocumentoOperativo.Es(documento))
@@ -46,7 +47,7 @@ public class VolverAAnalizarListadoCommandHandler(
         if (trabajos.FirstOrDefault() is not { Estado: EstadoTrabajoAnalisisDocumento.Fallido } fallido)
             return Result.Fallo(Error.Crear("AnalisisPersonal.SinFallo", "El último análisis de este listado no falló: no hay nada que repetir."));
 
-        if (SeguimientoReintentosAnalisisIa.FalloDefinitivamente(fallido))
+        if (string.IsNullOrWhiteSpace(documento.ArchivoUrl) || SeguimientoReintentosAnalisisIa.FalloDefinitivamente(fallido))
             return Result.Fallo(Error.Crear(
                 "AnalisisPersonal.ArchivoIlegible", "Este archivo no se puede leer y repetirlo daría lo mismo: renueva el documento con otro archivo."));
 

@@ -334,6 +334,8 @@ public class DeteccionTrabajadoresGen2Tests : BunitContext
         escenario.Fallidos.Add(fallido);
         var (cut, mediador) = Renderizar(escenario);
         var boton = cut.Find($"[data-listado='{fallido.DocumentoId}'] button");
+        boton.GetAttribute("aria-label").Should().Be("Volver a analizar Listado de personal");
+        cut.Markup.Should().NotContain("Sin cambios pendientes", "hay un listado sin analizar");
 
         var primero = boton.ClickAsync(new MouseEventArgs());
         var segundo = boton.ClickAsync(new MouseEventArgs());

@@ -72,7 +72,10 @@ public sealed class SeguimientoReintentosAnalisisIa(IAlertaOperativa alertaOpera
             alertaOperativa.CapturarExcepcionSinMensaje(excepcion, "DocumentosIa.AnalisisFallido");
     }
 
-    /// <summary>¿Falló por algo que repetir no arregla? Volver a pedirlo sería pagar otra lectura para el mismo resultado.</summary>
+    /// <summary>
+    /// ¿Se dio por fallido sin reintentarlo, porque repetirlo da lo mismo? Un análisis que agotó sus intentos no cuenta: no se
+    /// sabe si volverá a fallar.
+    /// </summary>
     public static bool FalloDefinitivamente(TrabajoAnalisisDocumento trabajo) =>
         trabajo.Estado == EstadoTrabajoAnalisisDocumento.Fallido && FallosDefinitivos.Contains(trabajo.UltimoError);
 

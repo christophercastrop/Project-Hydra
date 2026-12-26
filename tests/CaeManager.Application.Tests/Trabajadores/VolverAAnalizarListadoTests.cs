@@ -25,6 +25,7 @@ public class VolverAAnalizarListadoTests
     private readonly EmpresasQueryContextFalso _empresas = new();
     private readonly CaminosDeAltaAcreditacionesTests.ColaAnalisisEnMemoria _cola = new();
     private readonly UnitOfWorkFalso _unidad = new();
+    private readonly DocumentoRepositorioFalso _documentos = new();
     private readonly TipoDocumento _tipo;
     private readonly Documento _listado;
     private bool _iaHabilitada = true;
@@ -34,7 +35,9 @@ public class VolverAAnalizarListadoTests
         _tipo = _mundo.Tipo(RequisitoDocumental.No, AmbitoAplicacion.Empresa, "Listado de personal");
         _tipo.EstablecerLecturaIaActiva(true);
         _tipo.EstablecerDeteccionTrabajadoresActiva(true);
-        _listado = _mundo.DocumentoDeEmpresa(_tipo);
+        _listado = Documento.DeEmpresa(_mundo.EmpresaId, _tipo.Id, new DateOnly(2026, 9, 1), VigenciaDocumento.NoCaduca, "listado.pdf");
+        _mundo.DocumentosContexto.ListaDocumentos.Add(_listado);
+        _documentos.Documentos.Add(_listado);
     }
 
     [Fact]
@@ -84,9 +87,8 @@ public class VolverAAnalizarListadoTests
 
     [Theory]
     [InlineData("FileNotFoundException")]
-    [InlineData("DocumentoSinTextoException")]
     [InlineData("NotSupportedException")]
-    public async Task Un_archivo_que_no_se_puede_leer_no_se_vuelve_a_pagar(string error)
+    public async Task Un_fallo_que_no_se_reintenta_tampoco_se_vuelve_a_pedir(string error)
     {
         Encolar().RegistrarFalloDefinitivo(error);
 
@@ -111,6 +113,15 @@ public class VolverAAnalizarListadoTests
 
         await DebeRechazarseAsync("Documento.EnHistorial");
         (await FallidosAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_otra_persona_lo_renovo_despues_de_cargarlo_no_se_pide()
+    {
+        Agotado();
+        _documentos.CambioEnLaBase = d => d.SustituirPor(_mundo.DocumentoDeEmpresa(_tipo), MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
+
+        await DebeRechazarseAsync("Documento.EnHistorial");
     }
 
     [Fact]
@@ -221,12 +232,10 @@ public class VolverAAnalizarListadoTests
 
     private Task<Result> PedirAsync(AlcanceDatosServiceFalso? alcance = null)
     {
-        var documentos = new DocumentoRepositorioFalso();
-        documentos.Documentos.Add(_listado);
         return new VolverAAnalizarListadoCommandHandler(
-                documentos, _cola, alcance ?? new AlcanceDatosServiceFalso(), _empresas,
+                _documentos, _cola, alcance ?? new AlcanceDatosServiceFalso(), _empresas,
                 _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto, new InstruccionFalsa(_iaHabilitada),
-                new TenantActualFijoFalso(Guid.NewGuid()), new CurrentUserServiceFalso(QuienLoPide), _unidad)
+                new TenantActualFijoFalso(), new CurrentUserServiceFalso(QuienLoPide), _unidad)
             .Handle(new VolverAAnalizarListadoCommand(_listado.Id), CancellationToken.None);
     }
 

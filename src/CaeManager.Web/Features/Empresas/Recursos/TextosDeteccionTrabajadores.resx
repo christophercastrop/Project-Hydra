@@ -28,6 +28,10 @@
     <value>Volver a analizar</value>
     <comment>Botón de un listado cuyo análisis falló.</comment>
   </data>
+  <data name="VolverAAnalizarEtiqueta" xml:space="preserve">
+    <value>Volver a analizar {0}</value>
+    <comment>Nombre accesible del botón; {0}: Tipo de Documento.</comment>
+  </data>
   <data name="AnalisisPedido" xml:space="preserve">
     <value>Hemos vuelto a pedir el análisis. Te avisaremos cuando termine.</value>
     <comment>Aviso tras pulsar «Volver a analizar».</comment>

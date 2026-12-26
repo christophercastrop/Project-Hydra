@@ -86,6 +86,7 @@
                             <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno"
                                    Deshabilitado="@(_procesandoId is not null)"
                                    Cargando="@(_procesandoId == fallido.DocumentoId)"
+                                   aria-label="@Textos["VolverAAnalizarEtiqueta", fallido.TipoDocumento]"
                                    OnClick="() => VolverAAnalizarAsync(fallido)">
                                 @Textos["VolverAAnalizar"]
                             </Boton>
@@ -186,7 +187,7 @@
     {
         <EstadoCargando Filas="4" />
     }
-    else if (_detecciones.Count == 0)
+    else if (_detecciones.Count == 0 && _analisisFallidos.Count == 0)
     {
         <EstadoVacio Titulo="Sin cambios pendientes"
                      Descripcion="No hay detecciones de personal pendientes de revisar para esta empresa. Eso no garantiza que se haya leído ningún documento: la detección solo se ejecuta si el tipo de documento tiene activas la lectura IA y la detección de trabajadores, y si no la han desactivado todos los Clientes a los que esta empresa presta servicio."
@@ -203,7 +204,7 @@
             </Accion>
         </EstadoVacio>
     }
-    else
+    else if (_detecciones.Count > 0)
     {
         <div class="deteccion-lista" aria-busy="@(_cargando ? "true" : "false")">
             @if (Nuevos.Count > 0)
