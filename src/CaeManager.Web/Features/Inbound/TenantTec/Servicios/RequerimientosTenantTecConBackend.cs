@@ -19,7 +19,7 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// nuevo (decisión del 2026-12-18), que llega en
 /// <see cref="RequerimientoTec.Sustituta"/>. Sin veredicto ni lectura vigente acreditada se muestra «Guardado».
 /// Con un documento a la espera de validar, lectura vigente y original identificado, la acción es
-/// <see cref="AccionRequerimientoTec.SubirOtro"/>.
+/// <see cref="AccionRequerimientoTec.SubirOtro"/>; también si lo único que falta es que se confirme la asignación del Trabajador.
 /// En la carga inicial, si falla la consulta de entrega se puede seguir subiendo. Durante el refresco
 /// el fallo se propaga para conservar la última lista completa y espaciar los reintentos.
 /// </summary>
@@ -56,6 +56,11 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
         EstadoRequerimientoTec Estado, bool ConDocumento, VeredictoRequerimientoTecDto? Rechazo,
         SustitutaTec? Sustituta, EstadoRequerimientoTec? RevisionParaElPago, VigenciaRequerimientoTec Vigencia);
 
+    // Con el contrato leído, lo de un Trabajador sin asignación confirmada sigue sin entregarse.
+    private static EstadoEntregaTec EntregaDe(RequerimientoTecDto f, EstadoEntregaTec delContrato) =>
+        delContrato == EstadoEntregaTec.LecturaVigente && f.AsignacionSinConfirmar
+            ? EstadoEntregaTec.AsignacionSinConfirmar : delContrato;
+
     // Sin lectura vigente acreditada, un documento sin veredicto es «Guardado»; Inicio usa esta misma situación.
     internal static Situacion SituacionDe(RequerimientoTecDto f, EstadoEntregaTec entrega)
     {
@@ -89,6 +94,7 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
 
     private RequerimientoTec Mapear(RequerimientoTecDto f, EstadoEntregaTec entrega)
     {
+        entrega = EntregaDe(f, entrega);
         var (estado, conDocumento, rechazo, sustituta, revision, vigencia) = SituacionDe(f, entrega);
         var puedeSubir = estado is EstadoRequerimientoTec.PendienteDeSubir or EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto
             || estado == EstadoRequerimientoTec.Validado
@@ -117,7 +123,9 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             !f.AdmiteSubida ? AccionRequerimientoTec.Ninguna
                 : puedeSubir ? AccionRequerimientoTec.Subir
                 // Sin la referencia del original, la subida no sabría qué sustituye y el servidor la rechazaría.
-                : estado == EstadoRequerimientoTec.PendienteDeValidar && f.OriginalParaCotejo is not null ? AccionRequerimientoTec.SubirOtro
+                : (estado == EstadoRequerimientoTec.PendienteDeValidar
+                    || estado == EstadoRequerimientoTec.Guardado && entrega == EstadoEntregaTec.AsignacionSinConfirmar)
+                    && f.OriginalParaCotejo is not null ? AccionRequerimientoTec.SubirOtro
                 : AccionRequerimientoTec.Ninguna,
             f.AdmiteSubida,
             conDocumento,

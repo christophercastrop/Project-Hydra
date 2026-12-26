@@ -189,6 +189,12 @@ public sealed record RequerimientoTecDto(
     // Lo que el Tenant TCE ha decidido sobre OriginalSustituible, aunque la fila enseñe el veredicto de otro documento.
     internal DecisionObservadaTec? DecisionDelOriginal { get; init; }
 
+    /// <summary>
+    /// La asignación del Trabajador al contrato está pendiente de que el Tenant TCE la confirme: se puede preparar el
+    /// documento, pero el Tenant TCE no lo lee. En una fila de Empresa siempre es false.
+    /// </summary>
+    public bool AsignacionSinConfirmar { get; init; }
+
     // Solo en el plan del contrato. Una asignación pendiente permite preparar documentos,
     // pero nunca basta para afirmar que el Tenant TCE puede leerlos.
     internal bool AsignacionConfirmada { get; init; }
@@ -405,6 +411,8 @@ public class ObtenerRequerimientosTecQueryHandler(
         var confirmados = asignados.Where(a => a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada)
             .GroupBy(a => (a.ContratoAccesoId, a.TrabajadorId)).Where(g => g.Count() == 1)
             .ToDictionary(g => g.Key, g => g.Single().Id);
+        var conConfirmacion = asignados.Where(a => a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada)
+            .Select(a => (a.ContratoAccesoId, a.TrabajadorId)).ToHashSet();
         var trabajadoresPorContrato = asignados
             .Where(a => trabajadoresPorId.ContainsKey(a.TrabajadorId))
             .GroupBy(a => a.ContratoAccesoId)
@@ -771,6 +779,7 @@ public class ObtenerRequerimientosTecQueryHandler(
                     $"{trabajador.Nombre} {trabajador.Apellidos}".Trim(), empresa, Evaluar(niveles, trabajadorId, null), tiposDelNombre,
                     request.ConVeredictos, VeredictoSobre) with
                 {
+                    AsignacionSinConfirmar = !conConfirmacion.Contains((contrato, trabajadorId)),
                     AsignacionConfirmada = request.ContratoDelPlanId.HasValue && confirmados.ContainsKey((contrato, trabajadorId)),
                     AsignacionId = request.ContratoDelPlanId.HasValue && confirmados.TryGetValue((contrato, trabajadorId), out var asignacionId)
                         ? asignacionId : null,
