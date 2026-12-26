@@ -116,7 +116,8 @@ public class IngestaAcuseBuzonTests
 
         await ingesta.ProcesarAsync(new EventoWebhook(conexion.Id, "{}"), CancellationToken.None);
 
-        conversaciones.Conversaciones.Should().HaveCount(2);
+        conversaciones.Conversaciones.Should().ContainSingle()
+            .Which.Mensajes.Select(m => m.MensajeExternoId).Should().Equal("msg-1", "msg-2");
         ingesta.AcusesPendientes.Should().ContainSingle().Which.MensajeExternoId.Should().Be("msg-1");
     }
 
