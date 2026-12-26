@@ -273,7 +273,7 @@ public static class ConcurrenciaContexto
     /// sin cargar navegaciones. Desacoplar no saca la instancia de la colección de un principal rastreado, y el siguiente
     /// DetectChanges la volvería a adjuntar: para un <typeparamref name="T"/> con navegación de colección inversa, usa
     /// <see cref="RecargarColeccionAsync"/> desde el principal. No la tienen <c>Asignacion</c>, <c>TipoDocumento</c>,
-    /// <c>TipoDocumentoCentro</c> ni <c>ContactoWhatsApp</c>; compruébalo antes de añadir otro llamador.
+    /// <c>TipoDocumentoCentro</c>, <c>ContactoWhatsApp</c> ni <c>LineaWhatsApp</c>; compruébalo antes de añadir otro llamador.
     /// </para>
     /// </summary>
     public static async Task<List<T>> ListarActualesAsync<T>(
@@ -318,9 +318,17 @@ public static class ConcurrenciaContexto
     /// intente borrar una fila que ya no está (<see cref="DbUpdateConcurrencyException"/>). Los elementos con cambios
     /// de la operación en curso no se tocan (revisión puente de la PR #2074, previa a la ronda 5, hallazgo 2).
     /// </summary>
-    public static async Task RecargarColeccionAsync<T, THijo>(
+    public static Task RecargarColeccionAsync<T, THijo>(
         this DbContext contexto, T principal, Expression<Func<T, IEnumerable<THijo>>> navegacion,
         CancellationToken cancellationToken = default)
+        where T : class
+        where THijo : class =>
+        contexto.ConciliarColeccionAsync(principal, navegacion, recargarEscalares: true, cancellationToken);
+
+    /// <summary>Para elementos que solo se añaden o quitan basta con leer el conjunto actual.</summary>
+    internal static async Task ConciliarColeccionAsync<T, THijo>(
+        this DbContext contexto, T principal, Expression<Func<T, IEnumerable<THijo>>> navegacion,
+        bool recargarEscalares, CancellationToken cancellationToken)
         where T : class
         where THijo : class
     {
@@ -334,8 +342,12 @@ public static class ConcurrenciaContexto
                       ?? throw new InvalidOperationException($"La navegación {coleccion.Metadata.Name} no admite cambios.");
         foreach (var hijo in sinCambios)
         {
+            var existe = existentes.Contains(hijo);
+            if (existe && !recargarEscalares)
+                continue;
+
             var entrada = contexto.Entry(hijo);
-            if (existentes.Contains(hijo))
+            if (existe)
             {
                 await entrada.ReloadAsync(cancellationToken);
                 if (entrada.State != EntityState.Detached)

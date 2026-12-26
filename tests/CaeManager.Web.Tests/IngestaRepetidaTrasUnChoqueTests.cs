@@ -1529,7 +1529,11 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
                 sp.GetRequiredService<CaeManagerDbContext>(), _graph, _almacen, new Registro<IngestaWebhookService>(AlRegistrarLaIngesta)))
             .AddScoped(sp => IngestaEnUnaConversacionCargadaTests.IngestaDeWhatsApp(
                 sp.GetRequiredService<CaeManagerDbContext>(), _meta, _almacen, new Registro<IngestaWebhookWhatsAppService>(AlRegistrarLaIngesta),
-                _hayUnCasoCritico ? new ApuntaUnCasoCritico(sp.GetRequiredService<CaeManagerDbContext>(), _tenant) : null))
+                _hayUnCasoCritico ? new ApuntaUnCasoCritico(sp.GetRequiredService<CaeManagerDbContext>(), _tenant) : null,
+                _seDeshaceElPrimerGuardado ? new PrimerGuardadoDeshecho(sp.GetRequiredService<CaeManagerDbContext>(), () => _guardadosDeshechos++ == 0) :
+                _noSeSabeSiSeGuardo ? new ResultadoDesconocido(sp.GetRequiredService<CaeManagerDbContext>()) :
+                _seRecuperaLaConfirmacion ? new ConfirmacionRecuperada(sp.GetRequiredService<CaeManagerDbContext>()) : null,
+                _noSeSabeQuienPuedeAtender ? new AccesoSinRespuesta() : _elAccesoEstaCambiando ? new AccesoCambiando() : null))
             .AddScoped(sp => AcusesDelLoteTrasUnChoqueTests.Servicio(sp.GetRequiredService<CaeManagerDbContext>(), _tenant, _graph))
             .BuildServiceProvider();
 
@@ -1844,6 +1848,8 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
         /// <summary>Al descargar el primero, con su conversación ya leída.</summary>
         public Action? AlDescargarElPrimero { get; set; }
 
+        public Error? ErrorDelPrimerDocumento { get; set; }
+
         private NotificacionWhatsAppDto Recibir()
         {
             Recibidos++;
@@ -1862,7 +1868,11 @@ public partial class IngestaRepetidaTrasUnChoqueTests : HiloReasignadoEnOtroCirc
             if (mediaId == "media-2")
                 AlDescargarElSegundo?.Invoke();
             else
+            {
                 AlDescargarElPrimero?.Invoke();
+                if (ErrorDelPrimerDocumento is { } error)
+                    return Task.FromResult(Result.Fallo<MediaDescargadoWhatsAppDto>(error));
+            }
             return Task.FromResult(Result.Exito(new MediaDescargadoWhatsAppDto([1], "application/pdf")));
         }
 

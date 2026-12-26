@@ -3,6 +3,7 @@ using CaeManager.Application.Common;
 using AngleSharp.Dom;
 using Bunit;
 using CaeManager.Application.Clientes.Queries.ObtenerClientesParaSelector;
+using CaeManager.Application.Integraciones.Commands.ActualizarLineaWhatsApp;
 using CaeManager.Application.Integraciones.Commands.CrearLineaWhatsApp;
 using CaeManager.Application.Integraciones.Commands.DesconectarBuzon;
 using CaeManager.Application.Integraciones.Commands.ReconocerAvisoHueco;
@@ -30,6 +31,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using System.Reflection;
+using Doble = CaeManager.Web.Tests.LecturasTrasUnCambioDeOtroCircuitoTests.Doble;
 
 namespace CaeManager.Web.Tests;
 
@@ -67,10 +69,15 @@ public class ConexionesGen2Tests : BunitContext
         /// <summary>Si se pone, la consulta del listado de conexiones lanza esta excepción.</summary>
         public Exception? FalloConsultaConexiones { get; set; }
 
+        /// <summary>Si se pone, la consulta de las Empresas entre las que se elige lanza esta excepción.</summary>
+        public Exception? FalloConsultaEmpresas { get; set; }
+
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             if (request is ObtenerConexionesIntegracionQuery && FalloConsultaConexiones is { } fallo)
                 throw fallo;
+            if (request is ObtenerClientesParaSelectorQuery && FalloConsultaEmpresas is { } falloEmpresas)
+                throw falloEmpresas;
 
             object respuesta = request switch
             {
@@ -78,12 +85,48 @@ public class ConexionesGen2Tests : BunitContext
                 ObtenerConexionesIntegracionQuery => Conexiones,
                 ObtenerLineasWhatsAppQuery => Lineas,
                 CrearLineaWhatsAppCommand => await CrearLineaAsync(),
+                ActualizarLineaWhatsAppCommand edicion => await EditarLineaAsync(edicion, cancellationToken),
                 DesconectarBuzonCommand => await DesconectarAsync(),
                 RepararMarcaHuecoCommand => Reparar(),
                 ReconocerAvisoHuecoCommand reconocer => Reconocer(reconocer),
                 _ => throw new NotSupportedException(request.GetType().Name)
             };
             return (TResponse)respuesta;
+        }
+
+        public List<ActualizarLineaWhatsAppCommand> EdicionesDeLinea { get; } = [];
+
+        private Func<ActualizarLineaWhatsAppCommand, CancellationToken, Task<Result>> EditarLineaAsync { get; set; }
+            = (_, _) => throw new InvalidOperationException("Falta preparar la línea de WhatsApp.");
+
+        public void PrepararEdicionDeLinea()
+        {
+            var datos = LineaDeReparto("reparto");
+            var conexion = new ConexionIntegracion(datos.NumeroTelefono, datos.Nombre, proveedor: ProveedorIntegracion.WhatsApp);
+            var linea = new LineaWhatsApp(conexion.Id, datos.PhoneNumberId, datos.WabaId, datos.NumeroTelefono,
+                "token", datos.Modo, mensajeAutoTriage: datos.MensajeAutoTriage);
+            linea.ReemplazarMiembrosPool(datos.MiembrosPool);
+            var handler = new ActualizarLineaWhatsAppCommandHandler(
+                Doble.De<ILineaWhatsAppRepository>(linea), Doble.De<IConexionIntegracionRepository>(conexion),
+                Doble.De<IDirectorioUsuariosService>(), Doble.De<ICurrentUserService>("Administrador"), Doble.De<IUnitOfWork>(1));
+
+            LineaWhatsAppListaDto Leer() => datos with
+            {
+                LineaId = linea.Id,
+                ConexionId = conexion.Id,
+                Version = conexion.Version,
+                MensajeAutoTriage = linea.MensajeAutoTriage,
+                MiembrosPool = linea.MiembrosPool.Select(m => m.UsuarioId).ToList(),
+            };
+
+            Lineas = [Leer()];
+            EditarLineaAsync = async (edicion, cancellationToken) =>
+            {
+                EdicionesDeLinea.Add(edicion);
+                var resultado = await handler.Handle(edicion, cancellationToken);
+                Lineas = [Leer()];
+                return resultado;
+            };
         }
 
         public List<ReconocerAvisoHuecoCommand> ComandosReconocimiento { get; } = [];
@@ -152,20 +195,30 @@ public class ConexionesGen2Tests : BunitContext
         public Task<IdentityResult> UpdateAsync(ApplicationUser user, CancellationToken token) => throw new NotSupportedException();
     }
 
-    private static DirectorioUsuariosTenant Directorio()
+    private static DirectorioUsuariosTenant Directorio(IReadOnlyDictionary<Guid, string> nombres)
     {
         var tenant = new TenantActualFalso();
         var identidad = new CaeManagerDbContext(new DbContextOptionsBuilder<CaeManagerDbContext>().Options,
             DataProtectionProvider.Create(nameof(ConexionesGen2Tests)), tenant);
-        return new DirectorioUsuariosTenant(new UserManager<ApplicationUser>(new AlmacenUsuariosFalso(), null!, null!, null!, null!, null!, null!, null!, null!),
-            new ContextoTenantsFalso(), tenant, new PuertaAccesoDatos(), identidad, null!);
+        return new DirectorioConNombres(nombres, new UserManager<ApplicationUser>(new AlmacenUsuariosFalso(), null!, null!, null!, null!, null!, null!, null!, null!),
+            tenant, identidad);
     }
 
-    private IRenderedComponent<Conexiones> Renderizar(MediadorFalso? mediador = null)
+    private sealed class DirectorioConNombres(
+        IReadOnlyDictionary<Guid, string> nombres, UserManager<ApplicationUser> usuarios, TenantActualFalso tenant, CaeManagerDbContext identidad)
+        : DirectorioUsuariosTenant(usuarios, new ContextoTenantsFalso(), tenant, new PuertaAccesoDatos(), identidad, null!)
+    {
+        public override Task<IReadOnlyDictionary<Guid, string>> ObtenerNombresVisiblesAsync(
+            IReadOnlyCollection<Guid> usuarioIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, string>>(
+                nombres.Where(n => usuarioIds.Contains(n.Key)).ToDictionary(n => n.Key, n => n.Value));
+    }
+
+    private IRenderedComponent<Conexiones> Renderizar(MediadorFalso? mediador = null, IReadOnlyDictionary<Guid, string>? nombres = null)
     {
         Services.AddScoped<IMediator>(_ => mediador ?? new MediadorFalso());
         Services.AddScoped<ToastService>();
-        Services.AddScoped(_ => Directorio());
+        Services.AddScoped(_ => Directorio(nombres ?? new Dictionary<Guid, string>()));
         return Render<Conexiones>();
     }
 
@@ -200,7 +253,7 @@ public class ConexionesGen2Tests : BunitContext
     {
         Services.AddScoped<IMediator>(_ => new MediadorFalso());
         Services.AddScoped<ToastService>();
-        Services.AddScoped(_ => Directorio());
+        Services.AddScoped(_ => Directorio(new Dictionary<Guid, string>()));
         // [SupplyParameterFromQuery]: se llega navegando, igual que desde el callback.
         Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>()
             .NavigateTo("integraciones?error=" + Uri.EscapeDataString(codigo));
@@ -1075,6 +1128,148 @@ public class ConexionesGen2Tests : BunitContext
 
         Preguntando(cut).Should().BeTrue();
     }
+
+    /// <summary>El aviso pide volver a abrirla: al hacerlo tiene que estar lo que guardó la otra persona, con su versión.</summary>
+    [Fact]
+    public async Task Si_otra_persona_cambio_la_linea_se_avisa_y_al_volver_a_abrirla_se_edita_la_version_vigente()
+    {
+        var mediador = new MediadorFalso();
+        mediador.PrepararEdicionDeLinea();
+        var linea = mediador.Lineas.Single();
+        var cut = Renderizar(mediador);
+        await cut.InvokeAsync(() => Invocar(cut.Instance, "AbrirEdicionLinea", linea));
+        var gestoresAlAbrir = GestoresParaElegir(cut);
+        var otraEdicion = new ActualizarLineaWhatsAppCommand(linea.LineaId, linea.Version, null, linea.Modo,
+            null, linea.MiembrosPool, "¿De qué empresa nos escribes?");
+        (await mediador.Send<Result>(otraEdicion)).EsExitoso.Should().BeTrue();
+
+        await cut.InvokeAsync(() => InvocarAsync(cut.Instance, "GuardarLineaAsync"));
+        cut.Render();
+
+        cut.Find(".modal-contenido").TextContent.Should().Contain(ConcurrenciaOptimista.Conflicto("esta línea de WhatsApp").Mensaje);
+        mediador.EdicionesDeLinea.Should().HaveCount(2);
+
+        var releida = LineasEnPantalla(cut).Should().ContainSingle().Subject;
+        releida.Version.Should().Be(mediador.Lineas.Single().Version, "la lista se vuelve a leer tras el conflicto");
+        GestoresParaElegir(cut).Should().NotBeSameAs(gestoresAlAbrir, "también se vuelve a leer entre quiénes se elige");
+        await cut.InvokeAsync(() => Invocar(cut.Instance, "AbrirEdicionLinea", releida));
+        await cut.InvokeAsync(() => InvocarAsync(cut.Instance, "GuardarLineaAsync"));
+        cut.Render();
+
+        cut.FindAll(".modal-contenido").Should().BeEmpty("la segunda edición parte de la versión vigente y se guarda");
+        mediador.EdicionesDeLinea.Should().HaveCount(3);
+        mediador.EdicionesDeLinea[^1].MensajeAutoTriage.Should().Be("¿De qué empresa nos escribes?");
+    }
+
+    [Fact]
+    public async Task Guardar_dos_veces_seguidas_la_misma_linea_funciona_porque_la_segunda_parte_de_la_version_releida()
+    {
+        var mediador = new MediadorFalso();
+        mediador.PrepararEdicionDeLinea();
+        var cut = Renderizar(mediador);
+
+        for (var i = 0; i < 2; i++)
+        {
+            await cut.InvokeAsync(() => Invocar(cut.Instance, "AbrirEdicionLinea", LineasEnPantalla(cut).Single()));
+            var versionAnterior = mediador.Lineas.Single().Version;
+            await cut.InvokeAsync(() => InvocarAsync(cut.Instance, "GuardarLineaAsync"));
+            cut.Render();
+            cut.FindAll(".modal-contenido").Should().BeEmpty();
+            mediador.EdicionesDeLinea[^1].Version.Should().Be(versionAnterior);
+            mediador.Lineas.Single().Version.Should().NotBe(versionAnterior);
+            LineasEnPantalla(cut).Single().Version.Should().Be(mediador.Lineas.Single().Version);
+        }
+
+        mediador.EdicionesDeLinea.Select(e => e.Version).Should().HaveCount(2).And.OnlyHaveUniqueItems();
+    }
+
+    /// <summary>Sin releer entre quiénes se elige, la línea no se puede editar con la versión nueva: guardar vuelve a dar el conflicto.</summary>
+    [Fact]
+    public async Task Si_tras_el_conflicto_no_se_puede_releer_entre_quienes_se_elige_la_linea_conserva_la_version_antigua()
+    {
+        var mediador = new MediadorFalso();
+        mediador.PrepararEdicionDeLinea();
+        var linea = mediador.Lineas.Single();
+        var cut = Renderizar(mediador);
+        await cut.InvokeAsync(() => Invocar(cut.Instance, "AbrirEdicionLinea", linea));
+        (await mediador.Send<Result>(new ActualizarLineaWhatsAppCommand(linea.LineaId, linea.Version, null, linea.Modo,
+            null, linea.MiembrosPool, "¿De qué empresa nos escribes?"))).EsExitoso.Should().BeTrue();
+        mediador.FalloConsultaEmpresas = new InvalidOperationException("No hay base de datos.");
+
+        await cut.InvokeAsync(() => InvocarAsync(cut.Instance, "GuardarLineaAsync"));
+        cut.Render();
+
+        LineasEnPantalla(cut).Should().ContainSingle().Which.Version.Should().Be(linea.Version);
+        cut.Find(".modal-contenido").TextContent.Should().Contain(ConcurrenciaOptimista.Conflicto("esta línea de WhatsApp").Mensaje);
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which.Tono.Should().Be(TonoToast.Error);
+    }
+
+    [Fact]
+    public async Task Quien_esta_en_el_reparto_y_no_en_la_lista_se_ve_y_se_puede_retirar()
+    {
+        var mediador = new MediadorFalso();
+        mediador.PrepararEdicionDeLinea();
+        var linea = mediador.Lineas.Single();
+        linea.MiembrosPool.Should().NotBeEmpty("control: el directorio de la prueba está vacío");
+        var cut = Renderizar(mediador);
+        await cut.InvokeAsync(() => Invocar(cut.Instance, "AbrirEdicionLinea", linea));
+        cut.Render();
+
+        var casillas = cut.FindAll(".opcion-pool-linea input");
+        casillas.Should().HaveCount(linea.MiembrosPool.Count).And.OnlyContain(c => c.HasAttribute("checked"));
+        await casillas[0].ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = false });
+        await cut.InvokeAsync(() => InvocarAsync(cut.Instance, "GuardarLineaAsync"));
+
+        mediador.EdicionesDeLinea.Should().ContainSingle().Which.MiembrosPool.Should().Equal(linea.MiembrosPool.Skip(1));
+    }
+
+    [Fact]
+    public async Task El_Gestor_CAE_fijo_que_no_esta_en_la_lista_sigue_elegido_al_editar()
+    {
+        var mediador = new MediadorFalso();
+        mediador.PrepararEdicionDeLinea();
+        var fijo = Guid.NewGuid();
+        var linea = mediador.Lineas.Single() with { Modo = ModoAsignacionLinea.GestorFijo, ComercialAsignadoId = fijo, MiembrosPool = [] };
+        mediador.Lineas = [linea];
+        var cut = Renderizar(mediador, new Dictionary<Guid, string> { [fijo] = "Ana Ruiz" });
+        await cut.InvokeAsync(() => Invocar(cut.Instance, "AbrirEdicionLinea", linea));
+        cut.Render();
+
+        var opcion = cut.FindAll($".modal-contenido option[value='{fijo}']").Should().ContainSingle().Which;
+        opcion.TextContent.Should().Be("Ana Ruiz");
+        opcion.ParentElement!.GetAttribute("value").Should().Be(fijo.ToString());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Al_retirar_del_reparto_a_quien_no_esta_en_la_lista_sale_la_persona_de_ese_nombre(bool ordenInvertido)
+    {
+        var (ana, luis, oculta) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var mediador = new MediadorFalso();
+        mediador.PrepararEdicionDeLinea();
+        var linea = mediador.Lineas.Single() with { MiembrosPool = ordenInvertido ? [oculta, luis, ana] : [ana, luis, oculta] };
+        mediador.Lineas = [linea];
+        var cut = Renderizar(mediador, new Dictionary<Guid, string> { [ana] = "Ana Ruiz", [luis] = "Luis Gil" });
+        await cut.InvokeAsync(() => Invocar(cut.Instance, "AbrirEdicionLinea", linea));
+        cut.Render();
+
+        var etiquetas = cut.FindAll(".opcion-pool-linea");
+        etiquetas.Select(e => e.TextContent.Trim()).Should().Contain(["Ana Ruiz", "Luis Gil"]).And.HaveCount(3);
+        await etiquetas.Single(e => e.TextContent.Trim() == "Luis Gil").QuerySelector("input")!
+            .ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = false });
+        await cut.InvokeAsync(() => InvocarAsync(cut.Instance, "GuardarLineaAsync"));
+
+        mediador.EdicionesDeLinea.Should().ContainSingle().Which.MiembrosPool.Should().BeEquivalentTo([ana, oculta]);
+    }
+
+    private static object GestoresParaElegir(IRenderedComponent<Conexiones> cut) =>
+        typeof(Conexiones).GetField("_gestores", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cut.Instance)!;
+
+    /// <summary>Lo que la fila pasa a la acción de editar.</summary>
+    private static IReadOnlyList<LineaWhatsAppListaDto> LineasEnPantalla(IRenderedComponent<Conexiones> cut) =>
+        (IReadOnlyList<LineaWhatsAppListaDto>)typeof(Conexiones)
+            .GetField("_lineas", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cut.Instance)!;
 
     /// <summary>El rechazo del servidor deja el modal abierto con el motivo en el aviso fijo (antes, un toast); escribir lo quita.</summary>
     [Fact]

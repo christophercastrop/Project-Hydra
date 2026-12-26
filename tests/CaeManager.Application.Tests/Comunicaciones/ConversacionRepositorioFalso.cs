@@ -213,9 +213,14 @@ public class ConversacionRepositorioFalso : IConversacionRepository, IMensajesEx
             .OrderByDescending(c => c.FechaUltimoMensajeUtc)
             .ToList());
 
+    /// <summary>Como el repositorio real, una conversación agregada cuenta como cambio sin guardar. Nadie la retira al guardar.</summary>
+    public bool LoAgregadoQuedaPendiente { get; init; }
+
     public void Agregar(Conversacion conversacion)
     {
         Conversaciones.Add(conversacion);
+        if (LoAgregadoQuedaPendiente)
+            ConCambiosPendientes.Add(conversacion.Id);
         if (NoVeLoSinConfirmar)
             _sinConfirmar.Add(conversacion.Id);
     }

@@ -1,10 +1,15 @@
+using System.Data.Common;
+using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Deteccion;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Infrastructure.Integraciones;
+using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
 
 namespace CaeManager.Web.Tests;
@@ -23,6 +28,65 @@ public partial class IngestaRepetidaTrasUnChoqueTests
 
     /// <summary>Todo mensaje que se analice deja una alerta crítica.</summary>
     private bool _hayUnCasoCritico;
+
+    /// <summary>La respuesta del COMMIT se pierde y se sabe después que se confirmó.</summary>
+    private bool _seRecuperaLaConfirmacion;
+
+    /// <summary>Alguien está cambiando el acceso de quien iba a atender la conversación, y no termina.</summary>
+    private bool _elAccesoEstaCambiando;
+
+    /// <summary>La primera transacción se deshace antes de llegar a su operación, y se repite con el contexto vacío.</summary>
+    private bool _seDeshaceElPrimerGuardado;
+    private int _guardadosDeshechos;
+
+    /// <summary>El guardado llega a enviarse y nunca se conoce su resultado.</summary>
+    private bool _noSeSabeSiSeGuardo;
+
+    /// <summary>La consulta de quién puede atender la conversación falla siempre.</summary>
+    private bool _noSeSabeQuienPuedeAtender;
+
+    [Theory]
+    [InlineData("Integraciones.WhatsApp.ErrorRed")]
+    [InlineData("Integraciones.WhatsApp.TiempoAgotado")]
+    [InlineData("Integraciones.WhatsApp.Transitorio")]
+    public async Task Al_reintentar_la_descarga_se_guarda_el_documento_y_se_responde_una_sola_vez(string codigo)
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: true);
+        Meta.ErrorDelPrimerDocumento = Error.Crear(codigo, "El documento todavía no está disponible.");
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(EstadoEventoWebhook.Pendiente, Intentos: 1, Entrantes: 0, Salientes: 0, Adjuntos: 0));
+        _avisosDeWhatsApp.Should().Be(0);
+        Meta.Aceptados.Should().Be(0);
+
+        Meta.ErrorDelPrimerDocumento = null;
+        await RetomarElDeWhatsAppAsync(yaNoFalla: true);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(EstadoEventoWebhook.Completado, Intentos: 1, Entrantes: 1, Salientes: 1, Adjuntos: 1));
+        _avisosDeWhatsApp.Should().Be(1);
+        Meta.Aceptados.Should().Be(1);
+        await using var lectura = CrearContexto(_tenant);
+        var entrante = await lectura.Mensajes.SingleAsync(m => m.MensajeExternoId == UnDocumento.Wamid);
+        (await lectura.AdjuntosMensaje.SingleAsync()).MensajeId.Should().Be(entrante.Id);
+    }
+
+    [Fact]
+    public async Task Si_al_reintentar_se_confirma_que_el_archivo_supera_el_limite_se_conserva_el_mensaje()
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: false);
+        Meta.ErrorDelPrimerDocumento = Error.Crear("Integraciones.WhatsApp.ErrorRed", "No pudimos conectar con Meta.");
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(EstadoEventoWebhook.Pendiente, Intentos: 1, Entrantes: 0, Salientes: 0, Adjuntos: 0));
+
+        Meta.ErrorDelPrimerDocumento = Error.Crear("Integraciones.WhatsApp.MediaDemasiadoGrande", "El adjunto supera el tamaño máximo admitido.");
+        await RetomarElDeWhatsAppAsync(yaNoFalla: false);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(EstadoEventoWebhook.Completado, Intentos: 1, Entrantes: 1, Salientes: 0, Adjuntos: 0));
+        _avisosDeWhatsApp.Should().Be(1);
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.Mensajes.SingleAsync(m => m.MensajeExternoId == UnDocumento.Wamid)).CuerpoHtml.Should().Contain("informe.pdf");
+    }
 
     [Fact]
     public async Task Si_falla_el_segundo_mensaje_de_WhatsApp_no_se_guarda_nada_a_medias_y_al_retomarlo_entran_enteros()
@@ -169,12 +233,69 @@ public partial class IngestaRepetidaTrasUnChoqueTests
     }
 
     [Fact]
-    public async Task En_el_ultimo_intento_queda_el_mensaje_que_falla_sin_adjunto_ni_respuesta_automatica()
+    public async Task En_el_ultimo_intento_el_documento_se_guarda_sin_asignar_si_la_carga_del_grupo_no_esta_disponible()
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: true);
+        await using (var siembra = CrearContexto(_tenant))
+        {
+            var linea = await siembra.LineasWhatsApp.SingleAsync();
+            linea.ConfigurarAsignacion(ModoAsignacionLinea.PoolInbound, null);
+            linea.ReemplazarMiembrosPool([Guid.NewGuid()]);
+            var evento = await siembra.EventosWebhook.SingleAsync();
+            for (var i = 1; i < EventoWebhook.MaximoIntentos; i++)
+                evento.RegistrarFallo("Lectura pendiente.");
+            evento.MarcarEnProceso();
+            await siembra.SaveChangesAsync();
+        }
+
+        var carga = new CargaDisponibleDesdeLaSegundaLectura();
+        await using (var contexto = CrearContexto(new TenantActualAmbiental { TenantId = _tenant }, [carga], []))
+        {
+            var servicio = IngestaEnUnaConversacionCargadaTests.IngestaDeWhatsApp(contexto, _meta, _almacen);
+            await servicio.ProcesarAsync(await contexto.EventosWebhook.SingleAsync(), CancellationToken.None);
+            await contexto.SaveChangesAsync();
+        }
+
+        carga.Lecturas.Should().Be(1);
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(
+            EstadoEventoWebhook.Completado, EventoWebhook.MaximoIntentos - 1, Entrantes: 1, Salientes: 1, Adjuntos: 1));
+        await using var lectura = CrearContexto(_tenant);
+        var entrante = await lectura.Mensajes.SingleAsync(m => m.MensajeExternoId == UnDocumento.Wamid);
+        var hilo = await lectura.Conversaciones.SingleAsync(c => c.Id == entrante.ConversacionId);
+        hilo.EjecutivoAsignadoId.Should().BeNull();
+        var adjunto = await lectura.AdjuntosMensaje.SingleAsync(a => a.MensajeId == entrante.Id);
+        adjunto.NombreArchivo.Should().Be("informe.pdf");
+        _almacen.Subidas.Should().ContainSingle().Which.Should().Be(adjunto.ArchivoUrl);
+    }
+
+    private sealed class CargaDisponibleDesdeLaSegundaLectura : DbCommandInterceptor
+    {
+        public int Lecturas { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("GROUP BY", StringComparison.Ordinal)
+                && command.CommandText.Contains(nameof(Conversacion.EjecutivoAsignadoId), StringComparison.Ordinal)
+                && ++Lecturas == 1)
+                throw new TimeoutException();
+
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task En_el_ultimo_intento_queda_el_mensaje_que_falla_sin_adjunto_ni_respuesta_automatica(bool devuelveError)
     {
         await SembrarLineaAsync(conRespuestaDeTriaje: true);
         await using (var contexto = CrearContexto(_tenant))
             await contexto.EventosWebhook.ExecuteUpdateAsync(s => s.SetProperty(e => e.Intentos, EventoWebhook.MaximoIntentos - 1));
-        Meta.AlDescargarElPrimero = () => throw new InvalidOperationException("Falla la descarga.");
+        if (devuelveError)
+            Meta.ErrorDelPrimerDocumento = Error.Crear("Integraciones.WhatsApp.TiempoAgotado", "Meta no respondió a tiempo.");
+        else
+            Meta.AlDescargarElPrimero = () => throw new InvalidOperationException("Falla la descarga.");
 
         await EjecutarUnCicloAsync(ServicioDeWhatsApp);
 
@@ -277,6 +398,221 @@ public partial class IngestaRepetidaTrasUnChoqueTests
             : new Ingesta(EstadoEventoWebhook.Completado, Intentos: 1, Entrantes: 2, Salientes: 0, Adjuntos: 2));
         _avisosDeWhatsApp.Should().Be(chocaSiempre ? 1 : 2);
         _almacen.Borradas.Should().HaveCount(chocaSiempre ? 3 : 1, "los archivos del mensaje que chocó");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_la_confirmacion_se_recupera_tras_perder_la_respuesta_el_evento_se_completa_y_la_respuesta_automatica_consta(bool conRespuesta)
+    {
+        await SembrarLineaAsync(conRespuesta);
+        if (!conRespuesta)
+            await using (var contexto = CrearContexto(_tenant))
+                await contexto.Conversaciones.Where(c => c.Id == _hiloId).ExecuteDeleteAsync();
+        _seRecuperaLaConfirmacion = true;
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(
+            EstadoEventoWebhook.Completado, Intentos: 0, Entrantes: 1, Salientes: conRespuesta ? 1 : 0, Adjuntos: 1));
+        _avisosDeWhatsApp.Should().Be(1);
+        Meta.Aceptados.Should().Be(conRespuesta ? 1 : 0);
+        _almacen.Borradas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(0, true)]
+    public async Task Si_el_guardado_se_deshace_antes_de_empezar_se_repite_la_ingesta_y_el_mensaje_queda_guardado(int intentos, bool conRespuesta)
+    {
+        await SembrarLineaAsync(conRespuesta);
+        await SinConversacionYConIntentosAsync(intentos);
+        _seDeshaceElPrimerGuardado = true;
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(
+            EstadoEventoWebhook.Completado, intentos, Entrantes: 1, Salientes: conRespuesta ? 1 : 0, Adjuntos: 1));
+        _avisosDeWhatsApp.Should().Be(1);
+        Meta.Aceptados.Should().Be(conRespuesta ? 1 : 0);
+        await SoloQuedaElArchivoDelMensajeAsync();
+    }
+
+    [Fact]
+    public async Task Si_no_se_sabe_quien_puede_atenderla_el_intento_fallido_no_deja_archivos()
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: true);
+        _noSeSabeQuienPuedeAtender = true;
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(
+            EstadoEventoWebhook.Pendiente, Intentos: 1, Entrantes: 0, Salientes: 0, Adjuntos: 0));
+        _almacen.Subidas.Should().NotBeEmpty("control: el documento se llegó a subir");
+        _almacen.Borradas.Should().BeEquivalentTo(_almacen.Subidas);
+    }
+
+    [Fact]
+    public async Task Si_el_guardado_se_envio_y_no_se_conoce_su_resultado_se_conservan_los_archivos()
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: true);
+        await SinConversacionYConIntentosAsync(0);
+        _noSeSabeSiSeGuardo = true;
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        _almacen.Subidas.Should().NotBeEmpty("control: el documento se llegó a subir");
+        _almacen.Borradas.Should().BeEmpty("no consta que no se guardara");
+        Meta.Aceptados.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task En_el_ultimo_intento_sin_saber_quien_puede_atenderla_entra_sin_asignar_y_solo_queda_su_archivo()
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: true);
+        await SinConversacionYConIntentosAsync(EventoWebhook.MaximoIntentos - 1);
+        _noSeSabeQuienPuedeAtender = true;
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(
+            EstadoEventoWebhook.Completado, EventoWebhook.MaximoIntentos - 1, Entrantes: 1, Salientes: 1, Adjuntos: 1));
+        await SoloQuedaElArchivoDelMensajeAsync();
+    }
+
+    private async Task SinConversacionYConIntentosAsync(int intentos)
+    {
+        await using var siembra = CrearContexto(_tenant);
+        await siembra.Conversaciones.Where(c => c.Id == _hiloId).ExecuteDeleteAsync();
+        await siembra.EventosWebhook.ExecuteUpdateAsync(s => s.SetProperty(e => e.Intentos, intentos));
+    }
+
+    private async Task SoloQuedaElArchivoDelMensajeAsync()
+    {
+        await using var lectura = CrearContexto(_tenant);
+        var guardado = (await lectura.AdjuntosMensaje.SingleAsync()).ArchivoUrl;
+        _almacen.Subidas.Should().HaveCountGreaterThan(1, "control: se deshizo al menos una vez");
+        _almacen.Borradas.Should().BeEquivalentTo(_almacen.Subidas.Where(s => s != guardado));
+    }
+
+    [Fact]
+    public async Task En_el_ultimo_intento_con_el_acceso_cambiando_el_documento_entra_sin_asignar_y_no_quedan_archivos_sin_mensaje()
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: true);
+        await using (var contexto = CrearContexto(_tenant))
+            await contexto.EventosWebhook.ExecuteUpdateAsync(s => s.SetProperty(e => e.Intentos, EventoWebhook.MaximoIntentos - 1));
+        _elAccesoEstaCambiando = true;
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(
+            EstadoEventoWebhook.Completado, EventoWebhook.MaximoIntentos - 1, Entrantes: 1, Salientes: 1, Adjuntos: 1));
+        Meta.Aceptados.Should().Be(1);
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.Conversaciones.SingleAsync(c => c.TelefonoContacto == Telefono)).EjecutivoAsignadoId.Should().BeNull();
+        var guardado = (await lectura.AdjuntosMensaje.SingleAsync()).ArchivoUrl;
+        _almacen.Subidas.Should().HaveCountGreaterThan(1, "control: se deshizo al menos una vez");
+        _almacen.Borradas.Should().BeEquivalentTo(_almacen.Subidas.Where(s => s != guardado));
+    }
+
+    /// <summary>Sin su adjunto, y también si no se puede guardar su alerta, el mensaje entra aunque no se sepa quién puede atenderlo.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task En_el_ultimo_intento_con_el_acceso_cambiando_y_sin_la_descarga_el_mensaje_entra_sin_asignar(bool laAlertaSeGuarda)
+    {
+        await SembrarLineaAsync(conRespuestaDeTriaje: true);
+        await using (var contexto = CrearContexto(_tenant))
+        {
+            await contexto.EventosWebhook.ExecuteUpdateAsync(s => s.SetProperty(e => e.Intentos, EventoWebhook.MaximoIntentos - 1));
+            if (!laAlertaSeGuarda)
+                await contexto.Database.ExecuteSqlRawAsync("""
+                    CREATE TRIGGER "SinAlertas" BEFORE INSERT ON "AlertasCriticasConversacion"
+                    BEGIN SELECT RAISE(ABORT, 'no se admite'); END;
+                    """);
+        }
+        _hayUnCasoCritico = true;
+        _elAccesoEstaCambiando = true;
+        Meta.AlDescargarElPrimero = () => throw new InvalidOperationException("Falla la descarga.");
+
+        await EjecutarUnCicloAsync(ServicioDeWhatsApp);
+
+        (await LeerIngestaAsync()).Should().Be(new Ingesta(
+            EstadoEventoWebhook.DescartadoDefinitivo, EventoWebhook.MaximoIntentos, Entrantes: 1, Salientes: 0, Adjuntos: 0));
+        await using var lectura = CrearContexto(_tenant);
+        (await lectura.Conversaciones.SingleAsync(c => c.TelefonoContacto == Telefono)).EjecutivoAsignadoId.Should().BeNull();
+        (await lectura.AlertasCriticasConversacion.CountAsync()).Should().Be(laAlertaSeGuarda ? 1 : 0);
+        _avisosDeWhatsApp.Should().Be(1);
+    }
+
+    /// <summary>Como la real cuando recupera la confirmación: devuelve lo guardado y deja el contexto vacío.</summary>
+    private sealed class ConfirmacionRecuperada(CaeManagerDbContext contexto) : ITransaccionDeComando
+    {
+        private readonly TransaccionDeComando _real = new(contexto);
+
+        public Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+            _real.EjecutarAsync(operacion, cancellationToken);
+
+        public async Task<Result> EjecutarConRecuperacionAsync(
+            Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            var resultado = await _real.EjecutarConRecuperacionAsync(operacion, cancellationToken);
+            contexto.ChangeTracker.Clear();
+            return resultado;
+        }
+    }
+
+    /// <summary>Como la transacción real tras un corte al abrirla: vacía el contexto y llama a la operación en el segundo intento.</summary>
+    private sealed class PrimerGuardadoDeshecho(CaeManagerDbContext contexto, Func<bool> seDeshace) : ITransaccionDeComando
+    {
+        private readonly TransaccionDeComando _real = new(contexto);
+
+        public Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+            _real.EjecutarAsync(operacion, cancellationToken);
+
+        public Task<Result> EjecutarConRecuperacionAsync(
+            Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            if (seDeshace())
+                contexto.ChangeTracker.Clear();
+            return _real.EjecutarConRecuperacionAsync(operacion, cancellationToken);
+        }
+    }
+
+    /// <summary>La operación termina y la transacción se pierde antes de saber si se confirmó.</summary>
+    private sealed class ResultadoDesconocido(CaeManagerDbContext contexto) : ITransaccionDeComando
+    {
+        private readonly TransaccionDeComando _real = new(contexto);
+
+        public Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+            _real.EjecutarAsync(operacion, cancellationToken);
+
+        public Task<Result> EjecutarConRecuperacionAsync(
+            Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
+            _real.EjecutarConRecuperacionAsync(async ct =>
+            {
+                await operacion(ct);
+                throw new TimeoutException("Se perdió la respuesta del guardado.");
+            }, cancellationToken);
+    }
+
+    private sealed class AccesoSinRespuesta : IBloqueoAccesoEfectivo
+    {
+        public Task<Result<EquipoBloqueado>> BloquearAsync(CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("No se pudo leer el acceso.");
+
+        public Task<Result<EquipoBloqueado>> BloquearCuentaAsync(
+            Guid usuarioId, Guid tenantOrigenId, CancellationToken cancellationToken = default) => BloquearAsync(cancellationToken);
+    }
+
+    private sealed class AccesoCambiando : IBloqueoAccesoEfectivo
+    {
+        public Task<Result<EquipoBloqueado>> BloquearAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Fallo<EquipoBloqueado>(BloqueoAccesoEfectivoErrores.EsperaAgotada));
+
+        public Task<Result<EquipoBloqueado>> BloquearCuentaAsync(
+            Guid usuarioId, Guid tenantOrigenId, CancellationToken cancellationToken = default) => BloquearAsync(cancellationToken);
     }
 
     private void CambiarElHilo() => CambiarElHiloAsync().GetAwaiter().GetResult();

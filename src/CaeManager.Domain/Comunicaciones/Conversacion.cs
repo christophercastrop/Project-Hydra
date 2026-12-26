@@ -152,8 +152,9 @@ public class Conversacion : EntidadBase, CaeManager.Domain.Auditoria.IPropiedade
     /// <summary>
     /// Crea una conversación del canal WhatsApp — solo la llama el flujo de
     /// ingesta del webhook. El ejecutivo llega ya resuelto por el
-    /// enrutamiento híbrido (contacto conocido→gestor de cartera, o modo de
-    /// la línea); null solo si la línea quedó mal configurada (pool vacío).
+    /// enrutamiento híbrido (contacto conocido→Gestor CAE de referencia, o modo de
+    /// la línea); null si nadie de los previstos puede atenderla o si el
+    /// grupo de la línea está vacío.
     /// </summary>
     public static Conversacion CrearWhatsApp(
         string telefonoContacto, Guid conexionIntegracionId, Guid? clienteId, Guid? ejecutivoId)

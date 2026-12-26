@@ -3262,7 +3262,16 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             var resultado = await Mediator.Send(new AsignarEjecutivoConversacionCommand(_conversacionSeleccionadaId.Value, ejecutivoId), _ciclo.Token);
             if (resultado.EsFallido)
             {
+                if (MismaApertura(vigencia) && _detalle?.Canal == CanalConversacion.WhatsApp)
+                    _ejecutivoSeleccionado = _detalle.EjecutivoAsignadoId?.ToString() ?? string.Empty;
                 await RechazarAsync(resultado.Error, vigencia);
+                // El rechazo puede deberse a que otra persona la cambió: el selector y la fila vuelven a quien la atiende ahora.
+                if (MismaApertura(vigencia) && _detalle?.Canal == CanalConversacion.WhatsApp
+                    && !PerdidaDeAcceso.HayQueComprobarla(resultado.Error))
+                {
+                    await RevisarHiloAbiertoAsync(pedidoPorLaPersona: true);
+                    await CargarListaAsync();
+                }
                 return;
             }
 

@@ -37,6 +37,9 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
     private IReadOnlyList<ConexionIntegracionListaDto> _conexiones = [];
     private IReadOnlyList<LineaWhatsAppListaDto> _lineas = [];
     private IReadOnlyList<GestorParaElegir> _gestores = [];
+
+    /// <summary>Quien atiende una línea sin estar entre los Gestores CAE que se eligen: sin su nombre no se sabría a quién se retira.</summary>
+    private IReadOnlyDictionary<Guid, string> _nombresFueraDeLaLista = new Dictionary<Guid, string>();
     private bool _cargando = true;
 
     /// <summary>La última carga del listado falló: no se muestra ningún listado ni acción, solo el aviso.</summary>
@@ -120,8 +123,7 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
         {
             var opciones = await OpcionesPropietarioBuzon.CargarAsync(Mediator, DirectorioUsuarios, token);
             if (generacion != _generacionInicializacion || token.IsCancellationRequested) return;
-            _empresas = opciones.Empresas;
-            _gestores = opciones.Gestores;
+            MostrarOpciones(opciones);
 
             await CargarConexionesAsync(token);
         }
@@ -146,6 +148,12 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
         }
     }
 
+    private void MostrarOpciones(OpcionesPropietarioBuzon opciones)
+    {
+        _empresas = opciones.Empresas;
+        _gestores = opciones.Gestores;
+    }
+
     private async Task CargarConexionesAsync(CancellationToken cancellationToken = default)
     {
         var generacion = Interlocked.Increment(ref _generacionCarga);
@@ -157,9 +165,13 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
         {
             var conexiones = await Mediator.Send(new ObtenerConexionesIntegracionQuery(), token);
             var lineas = await Mediator.Send(new ObtenerLineasWhatsAppQuery(), token);
+            var fueraDeLaLista = lineas.SelectMany(l => l.MiembrosPool.Append(l.ComercialAsignadoId ?? Guid.Empty))
+                .Where(id => id != Guid.Empty && FaltaEnLaLista(id)).Distinct().ToList();
+            var nombres = await DirectorioUsuarios.ObtenerNombresVisiblesAsync(fueraDeLaLista, token);
             if (generacion != _generacionCarga || token.IsCancellationRequested) return;
             _conexiones = conexiones;
             _lineas = lineas;
+            _nombresFueraDeLaLista = nombres;
             _cargaFallida = false;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -235,6 +247,9 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
         return Task.CompletedTask;
     }
 
+    /// <summary>Quien atiende la línea puede no estar entre los que se eligen: se enseña igual, para que se vea y se pueda retirar.</summary>
+    private bool FaltaEnLaLista(Guid usuarioId) => _gestores.All(g => g.Id != usuarioId);
+
     private void AlternarMiembroPool(Guid usuarioId, bool marcado)
     {
         _errorLinea = null;
@@ -270,6 +285,10 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
             if (resultadoError is not null)
             {
                 _errorLinea = resultadoError.Mensaje;
+                // El aviso pide volver a abrir la línea: sin releer el listado se abriría otra vez con la versión antigua, y
+                // sin releer los Gestores CAE no se vería el nombre de quien la otra persona acaba de incorporar.
+                if (resultadoError.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+                    await RecargarConAvisoAsync(conOpciones: true);
                 return;
             }
 
@@ -357,11 +376,22 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
     /// no se pudo actualizar (Codex, ronda 18, hallazgo medio). El listado anterior no queda a la vista: la carga fallida
     /// lo vacía y la página muestra el aviso sin acciones (Codex, ronda 19).
     /// </summary>
-    private async Task RecargarSinPropagarAsync()
+    private Task RecargarSinPropagarAsync() => RecargarConAvisoAsync(conOpciones: false);
+
+    /// <param name="conOpciones">
+    /// Relee antes las Empresas y los Gestores CAE entre los que se elige. Si eso falla, el listado se queda con la versión
+    /// antigua, y guardar con ella vuelve a dar el conflicto.
+    /// </param>
+    private async Task RecargarConAvisoAsync(bool conOpciones)
     {
         try
         {
+            if (conOpciones)
+                MostrarOpciones(await OpcionesPropietarioBuzon.CargarAsync(Mediator, DirectorioUsuarios, _cancelacionCarga.Token));
             await CargarConexionesAsync();
+        }
+        catch (OperationCanceledException) when (_cancelacionCarga.IsCancellationRequested)
+        {
         }
         catch (Exception ex)
         {

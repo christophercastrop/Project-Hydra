@@ -240,6 +240,10 @@ public class EscrituraConVisibilidadTests
             prueba._pasos.Add(Retener);
             return Task.FromResult(prueba._bloqueo);
         }
+
+        public Task<Result<EquipoBloqueado>> BloquearCuentaAsync(
+            Guid usuarioId, Guid tenantOrigenId, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Se retiene el acceso de quien escribe.");
     }
 
     private sealed class Invalidador(Action alDescartar) : IInvalidadorAlcance

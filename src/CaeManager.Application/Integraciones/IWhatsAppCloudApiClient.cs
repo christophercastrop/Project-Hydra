@@ -42,6 +42,15 @@ public static class LimitesMediaWhatsApp
     public const long TamanoMaximoBytes = 25 * 1024 * 1024;
 }
 
+public static class CodigosErrorWhatsApp
+{
+    public const string ErrorRed = "Integraciones.WhatsApp.ErrorRed";
+    public const string TiempoAgotado = "Integraciones.WhatsApp.TiempoAgotado";
+    public const string Transitorio = "Integraciones.WhatsApp.Transitorio";
+
+    internal static bool EsDescargaReintentable(Error error) => error.Codigo is ErrorRed or TiempoAgotado or Transitorio;
+}
+
 /// <summary>
 /// Adaptador de WhatsApp Cloud API (Meta) — segundo proveedor real de
 /// mensajería, nombrado por el proveedor concreto por el mismo criterio

@@ -1,3 +1,4 @@
+using CaeManager.Application.Clientes;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Commands.AsignarEjecutivoConversacion;
 using CaeManager.Application.Comunicaciones.Commands.CambiarEstadoConversacion;
@@ -79,7 +80,8 @@ public class AlcanceEscrituraConversacionTests
     {
         var (conversacion, repositorio, unitOfWork) = Preparar();
         var handler = new AsignarEjecutivoConversacionCommandHandler(
-            repositorio, AlcanceSinElClienteAjeno(), new DirectorioUsuariosServiceFalso(), unitOfWork);
+            repositorio, AlcanceSinElClienteAjeno(), new DirectorioUsuariosServiceFalso(),
+            Retenida(null, ResponsableBuzonElegibleDePrueba.Con(null)), new TransaccionDeComandoFalsa(), unitOfWork);
 
         var resultado = await handler.Handle(
             new AsignarEjecutivoConversacionCommand(conversacion.Id, Guid.NewGuid()), CancellationToken.None);
@@ -104,6 +106,8 @@ public class AlcanceEscrituraConversacionTests
             repositorio,
             new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [ClienteAjeno]),
             new DirectorioUsuariosServiceFalso(esVisible: false),
+            Retenida(null, ResponsableBuzonElegibleDePrueba.Con(null)),
+            new TransaccionDeComandoFalsa(),
             unitOfWork);
 
         var resultado = await handler.Handle(
@@ -127,6 +131,8 @@ public class AlcanceEscrituraConversacionTests
             repositorio,
             new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [ClienteAjeno]),
             new DirectorioUsuariosServiceFalso(esVisible: false),
+            Retenida(null, ResponsableBuzonElegibleDePrueba.Con(null)),
+            new TransaccionDeComandoFalsa(),
             unitOfWork);
 
         var resultado = await handler.Handle(
@@ -134,6 +140,85 @@ public class AlcanceEscrituraConversacionTests
 
         resultado.EsExitoso.Should().BeTrue();
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WhatsApp_conserva_la_asignacion_hasta_elegir_a_quien_puede_atender_la_conversacion(bool conClienteEmpresarial)
+    {
+        var propietario = Guid.NewGuid();
+        var conCartera = Guid.NewGuid();
+        var sinCartera = Guid.NewGuid();
+        var anterior = Guid.NewGuid();
+        var empresa = ResponsableBuzonElegibleDePrueba.ClienteEmpresarial();
+        var conversacion = Conversacion.CrearWhatsApp(
+            "+34600000001", Guid.NewGuid(), conClienteEmpresarial ? empresa.Id : null, anterior);
+        var correo = new Conversacion("Consulta", clienteId: empresa.Id);
+        var repositorio = new ConversacionRepositorioFalso();
+        repositorio.Agregar(conversacion);
+        repositorio.Agregar(correo);
+        var unitOfWork = new UnitOfWorkFalso();
+        var destino = new DestinoCartera(true, "GestorCae", null, false, propietario);
+        var elegibilidad = ResponsableBuzonElegibleDePrueba.Con(
+            destino,
+            ResponsableBuzonElegibleDePrueba.CarteraUniversal(propietario, conCartera), propietario,
+            empresas: ResponsableBuzonElegibleDePrueba.EmpresasDelTenant(empresa));
+        var handler = new AsignarEjecutivoConversacionCommandHandler(
+            repositorio, new AlcanceDatosServiceFalso(), new DirectorioUsuariosServiceFalso(),
+            Retenida(destino, elegibilidad), new TransaccionDeComandoFalsa(), unitOfWork);
+
+        var asignar = new AsignarEjecutivoConversacionCommand(conversacion.Id, sinCartera);
+        var rechazo = await handler.Handle(asignar, CancellationToken.None);
+
+        rechazo.Error.Codigo.Should().Be("AsignarEjecutivoConversacion.NoPuedeAtender");
+        conversacion.EjecutivoAsignadoId.Should().Be(anterior);
+        unitOfWork.VecesGuardado.Should().Be(0);
+
+        (await handler.Handle(asignar with { EjecutivoId = conCartera }, CancellationToken.None)).EsExitoso.Should().BeTrue();
+        conversacion.EjecutivoAsignadoId.Should().Be(conCartera);
+        (await handler.Handle(asignar with { EjecutivoId = null }, CancellationToken.None)).EsExitoso.Should().BeTrue();
+        conversacion.EjecutivoAsignadoId.Should().BeNull();
+
+        (await handler.Handle(asignar with { ConversacionId = correo.Id }, CancellationToken.None)).EsExitoso.Should().BeTrue();
+        correo.EjecutivoAsignadoId.Should().Be(sinCartera);
+        unitOfWork.VecesGuardado.Should().Be(3);
+    }
+
+    /// <summary>La cuenta deja de poder atender mientras se espera a quien le está cambiando el acceso.</summary>
+    [Theory]
+    [InlineData(false, "AsignarEjecutivoConversacion.NoPuedeAtender")]
+    [InlineData(true, "AsignarEjecutivoConversacion.CambioEnCurso")]
+    public async Task WhatsApp_no_se_asigna_a_quien_pierde_el_acceso_mientras_se_guarda(bool sinTerminar, string codigo)
+    {
+        var destinatario = Guid.NewGuid();
+        var conversacion = Conversacion.CrearWhatsApp("+34600000001", Guid.NewGuid(), null, null);
+        var repositorio = new ConversacionRepositorioFalso();
+        repositorio.Agregar(conversacion);
+        var unitOfWork = new UnitOfWorkFalso();
+        var transaccion = new TransaccionDeComandoFalsa();
+        var cuentas = new CuentasActivasSalvo();
+        var bloqueo = new BloqueoDeCuentaFalso
+        {
+            CambioEnCurso = sinTerminar,
+            AntesDeRetener = cuenta => cuentas.Distintas[cuenta] = new DestinoCartera(false, "Administrador", null, false),
+        };
+        var handler = new AsignarEjecutivoConversacionCommandHandler(
+            repositorio, new AlcanceDatosServiceFalso(), new DirectorioUsuariosServiceFalso(),
+            ResponsableBuzonElegibleDePrueba.Reteniendo(cuentas, ResponsableBuzonElegibleDePrueba.ConCuentas(cuentas), bloqueo),
+            transaccion, unitOfWork);
+
+        var resultado = await handler.Handle(
+            new AsignarEjecutivoConversacionCommand(conversacion.Id, destinatario), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(codigo);
+        conversacion.EjecutivoAsignadoId.Should().BeNull();
+        unitOfWork.VecesGuardado.Should().Be(0);
+        transaccion.Deshechas.Should().Be(1);
+        bloqueo.Retenidas.Should().ContainSingle().Which.Usuario.Should().Be(destinatario);
+    }
+
+    private static ElegibilidadRetenida Retenida(DestinoCartera? destino, ResponsableBuzonElegible elegibilidad) =>
+        ResponsableBuzonElegibleDePrueba.Reteniendo(new DirectorioDestinosCarteraFalso(destino), elegibilidad);
 
     [Fact]
     public async Task Con_el_cliente_en_la_cartera_la_respuesta_sigue_funcionando()

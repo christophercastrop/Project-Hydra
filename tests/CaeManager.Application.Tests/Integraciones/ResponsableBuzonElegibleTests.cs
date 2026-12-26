@@ -8,6 +8,7 @@ using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Configuracion;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Usuarios;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Operaciones;
@@ -29,6 +30,21 @@ public static class ResponsableBuzonElegibleDePrueba
             operaciones, tenants ?? DelegacionesEnMemoria.VigentesDe(operaciones), empresas ?? new EmpresasQueryContextFalso(),
             new TenantActualFijo(tenantActual));
     }
+
+    /// <summary>Con varias cuentas distintas a la vez, para quien elige entre ellas.</summary>
+    public static ResponsableBuzonElegible ConCuentas(
+        IDirectorioDestinosCartera cuentas, IOperacionesQueryContext? operaciones = null, Guid? tenantActual = null,
+        IEmpresasQueryContext? empresas = null)
+    {
+        operaciones ??= new OperacionesEnMemoria([], []);
+        return new(cuentas, new EquipoFalso([]), operaciones, DelegacionesEnMemoria.VigentesDe(operaciones),
+            empresas ?? new EmpresasQueryContextFalso(), new TenantActualFijo(tenantActual));
+    }
+
+    /// <summary>La misma regla reteniendo el acceso, como al guardar una asignación.</summary>
+    public static ElegibilidadRetenida Reteniendo(
+        IDirectorioDestinosCartera cuentas, ResponsableBuzonElegible elegibilidad, BloqueoDeCuentaFalso? bloqueo = null) =>
+        new(cuentas, bloqueo ?? new BloqueoDeCuentaFalso(), elegibilidad);
 
     public static Empresa ClienteEmpresarial() => Empresa.CrearComoCliente("Montajes Springfield", "B12345674", false, null, null);
 
@@ -76,6 +92,48 @@ public static class ResponsableBuzonElegibleDePrueba
             Task.FromResult<IReadOnlyList<MiembroDeEquipo>>(
                 equipo.Select(id => new MiembroDeEquipo(id, "gestor@ejemplo.test", "Gestor", true, false)).ToList());
     }
+}
+
+/// <summary>Anota qué cuentas se retienen y deja que la prueba confirme un cambio de otra persona justo antes. Lo que retiene el real lo mide la integración.</summary>
+public sealed class BloqueoDeCuentaFalso : IBloqueoAccesoEfectivo
+{
+    public List<(Guid Usuario, Guid TenantOrigen)> Retenidas { get; } = [];
+
+    public Action<Guid>? AntesDeRetener { get; set; }
+
+    /// <summary>Alguien está cambiando el acceso de cualquier cuenta y no termina.</summary>
+    public bool CambioEnCurso { get; set; }
+
+    /// <summary>El equipo que queda retenido, además de la cuenta.</summary>
+    public IReadOnlyList<Guid> Equipo { get; set; } = [];
+
+    public Task<Result<EquipoBloqueado>> BloquearAsync(CancellationToken cancellationToken = default) =>
+        throw new InvalidOperationException("La cuenta que se retiene es la de quien va a atender, no la de la sesión.");
+
+    public Task<Result<EquipoBloqueado>> BloquearCuentaAsync(
+        Guid usuarioId, Guid tenantOrigenId, CancellationToken cancellationToken = default)
+    {
+        AntesDeRetener?.Invoke(usuarioId);
+        Retenidas.Add((usuarioId, tenantOrigenId));
+        return Task.FromResult(CambioEnCurso
+            ? Result.Fallo<EquipoBloqueado>(BloqueoAccesoEfectivoErrores.EsperaAgotada)
+            : new EquipoBloqueado(usuarioId, new HashSet<Guid>([usuarioId, .. Equipo])));
+    }
+}
+
+/// <summary>Las cuentas del Tenant: todas activas y con el rol Administrador salvo las que la prueba declare distintas.</summary>
+public sealed class CuentasActivasSalvo : IDirectorioDestinosCartera
+{
+    /// <summary><c>null</c>: la cuenta no es alcanzable desde el Tenant activo.</summary>
+    public Dictionary<Guid, DestinoCartera?> Distintas { get; } = [];
+
+    /// <summary>Con él, ninguna cuenta se puede leer, o solo <see cref="SoloFallaAlLeer"/> si se indica.</summary>
+    public Exception? FalloAlLeer { get; set; }
+
+    public Guid? SoloFallaAlLeer { get; set; }
+
+    public Task<DestinoCartera?> ObtenerAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
+        FalloAlLeer is { } fallo && (SoloFallaAlLeer ?? usuarioId) == usuarioId ? Task.FromException<DestinoCartera?>(fallo) : Task.FromResult(Distintas.TryGetValue(usuarioId, out var cuenta) ? cuenta : new DestinoCartera(true, "Administrador", null, false));
 }
 
 /// <summary>
@@ -413,6 +471,78 @@ public class ResponsableBuzonElegibleTests
     public async Task En_un_buzon_sin_Empresa_decide_solo_el_rol(string rol)
     {
         (await EvaluarAsync(Propio(rol), conEmpresa: false)).Should().BeNull();
+    }
+
+    private static Task<MotivoResponsableNoElegible?> EvaluarSinClienteEmpresarialAsync(
+        DestinoCartera? destino, IEnumerable<AsignacionOperacion>? operaciones = null,
+        IEnumerable<AsignacionCartera>? carteras = null, IReadOnlyList<Guid>? equipo = null) =>
+        ResponsableBuzonElegibleDePrueba
+            .Con(destino, new OperacionesEnMemoria(operaciones ?? [], carteras ?? []), Propietario, equipo, EmpresasDelTenant)
+            .EvaluarParaClienteEmpresarialAsync(Gestor, null, default);
+
+    /// <summary>
+    /// Una conversación sin Cliente empresarial va a la cola de triaje: la atiende quien la ve (<c>AlcanceDatosService.TriajeVisibleAsync</c>).
+    /// Al buzón sin Cliente empresarial le sigue bastando el rol: la prueba anterior.
+    /// </summary>
+    [Theory]
+    [InlineData("GestorCae")]
+    [InlineData("CoordinadorCae")]
+    public async Task Una_conversacion_sin_Cliente_empresarial_pide_el_Tenant_entero_a_quien_alcanza_por_cartera(string rol)
+    {
+        var raiz = Raiz();
+        var acotada = Externa(AmbitoAsignacion.DeRelacionCliente(Empresa));
+
+        (await EvaluarSinClienteEmpresarialAsync(Propio(rol), [raiz])).Should().Be(
+            MotivoResponsableNoElegible.SinAccesoATriaje, "sin Asignación de Cartera no alcanza nada");
+        (await EvaluarSinClienteEmpresarialAsync(Delegado(rol), [acotada], [Externa(acotada, Gestor)])).Should().Be(
+            MotivoResponsableNoElegible.SinAccesoATriaje, "un solo Cliente empresarial no es el Tenant entero");
+        (await EvaluarSinClienteEmpresarialAsync(Propio(rol), [raiz], [Interna(raiz, Gestor)])).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Una_conversacion_sin_Cliente_empresarial_la_atiende_un_Coordinador_CAE_por_su_equipo_o_por_la_operacion_del_Tenant_entero()
+    {
+        var raiz = Raiz();
+        var gestora = Guid.NewGuid();
+
+        (await EvaluarSinClienteEmpresarialAsync(Propio("CoordinadorCae"), [raiz], [Interna(raiz, gestora)], [gestora])).Should().BeNull();
+        (await EvaluarSinClienteEmpresarialAsync(Delegado("CoordinadorCae"), [Externa(AmbitoAsignacion.Universal)])).Should().BeNull();
+        (await EvaluarSinClienteEmpresarialAsync(Delegado("GestorCae"), [Externa(AmbitoAsignacion.Universal)]))
+            .Should().Be(MotivoResponsableNoElegible.SinAccesoATriaje, "a un Gestor CAE la operación no le da alcance sin cartera");
+    }
+
+    /// <summary>La cartera de quien se incorpora al equipo después de retener podría retirarse antes de confirmar.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Al_confirmar_a_un_Coordinador_CAE_solo_cuenta_la_cartera_del_equipo_retenido(bool retenida)
+    {
+        var raiz = Raiz();
+        var gestora = Guid.NewGuid();
+        var coordinador = Propio("CoordinadorCae");
+        var elegibilidad = ResponsableBuzonElegibleDePrueba.Con(
+            coordinador, new OperacionesEnMemoria([raiz], [Interna(raiz, gestora)]), Propietario, [gestora], EmpresasDelTenant);
+        var bloqueo = new BloqueoDeCuentaFalso { Equipo = retenida ? [gestora] : [] };
+
+        var motivo = await ResponsableBuzonElegibleDePrueba
+            .Reteniendo(new DirectorioDestinosCarteraFalso(coordinador), elegibilidad, bloqueo)
+            .EvaluarParaClienteEmpresarialAsync(Gestor, Empresa, CancellationToken.None);
+
+        motivo.Valor.Should().Be(retenida ? null : MotivoResponsableNoElegible.SinCarteraSobreLaEmpresa);
+    }
+
+    [Theory]
+    [InlineData("Administrador", null)]
+    [InlineData("DireccionCae", null)]
+    [InlineData("Consulta", MotivoResponsableNoElegible.RolSinGestion)]
+    [InlineData("Cliente", MotivoResponsableNoElegible.RolSinGestion)]
+    public async Task En_una_conversacion_sin_Cliente_empresarial_los_demas_roles_deciden_solos(
+        string rol, MotivoResponsableNoElegible? esperado)
+    {
+        var raiz = Raiz();
+
+        (await EvaluarSinClienteEmpresarialAsync(Propio(rol))).Should().Be(esperado);
+        (await EvaluarSinClienteEmpresarialAsync(Propio(rol), [raiz], [Interna(raiz, Gestor)])).Should().Be(esperado);
     }
 
     [Fact]

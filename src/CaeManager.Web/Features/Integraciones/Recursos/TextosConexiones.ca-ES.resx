@@ -141,4 +141,6 @@
   <data name="ErrorMicrosoft" xml:space="preserve">
     <value>Microsoft ha cancel·lat la connexió o ha retornat un error. No s&apos;ha connectat cap bústia; pots tornar-ho a provar.</value>
   </data>
+  <data name="PersonaFueraDeLaLista" xml:space="preserve"><value>Una altra persona (no és a la llista)</value></data>
+  <data name="PersonaFueraDeLaListaNumerada" xml:space="preserve"><value>Una altra persona {0} (no és a la llista)</value></data>
 </root>
