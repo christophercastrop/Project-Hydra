@@ -230,8 +230,8 @@ public class IngestaWebhookService(
             {
                 lectura = await IngerirMensajeAsync(conexion, accessTokenResultado.Valor, mensajeId, evento.EsUltimoIntento, cancellationToken);
             }
-            // Solo si el correo no llegó a incorporarse: es él el que no vale. Lo que falla después se recoge en TratarAsync,
-            // que deja el aviso para completarlo.
+            // Solo si el correo no llegó a incorporarse: es él el que no vale. Lo que falla después lo
+            // recoge cada paso; los archivos y TratarAsync dejan su aviso para completarlo.
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested && !_mensajesIncorporados.Contains(mensajeId))
             {
                 logger.LogWarning(
