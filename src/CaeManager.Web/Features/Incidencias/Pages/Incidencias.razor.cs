@@ -84,6 +84,7 @@ public partial class Incidencias : CaeManager.Web.Components.PaginaInteractiva
     private Guid _versionEditando;
     private string _centroId = string.Empty;
     private string _centroNombreEnEdicion = string.Empty;
+    private bool _centroEliminadoEnEdicion;
     private string _trabajadorId = string.Empty;
     private string _tipo = nameof(TipoIncidencia.Accidente);
     private string _gravedad = nameof(GravedadIncidencia.Leve);
@@ -485,6 +486,7 @@ public partial class Incidencias : CaeManager.Web.Components.PaginaInteractiva
         _editandoId = null;
         _centroId = string.Empty;
         _centroNombreEnEdicion = string.Empty;
+        _centroEliminadoEnEdicion = false;
         _trabajadorId = string.Empty;
         _tipo = nameof(TipoIncidencia.Accidente);
         _gravedad = nameof(GravedadIncidencia.Leve);
@@ -517,6 +519,7 @@ public partial class Incidencias : CaeManager.Web.Components.PaginaInteractiva
         _versionEditando = incidencia.Version;
         _centroId = incidencia.CentroId.ToString();
         _centroNombreEnEdicion = incidencia.CentroNombre;
+        _centroEliminadoEnEdicion = incidencia.CentroEliminado;
         _trabajadorId = incidencia.TrabajadorId?.ToString() ?? string.Empty;
         _tipo = incidencia.Tipo.ToString();
         _gravedad = incidencia.Gravedad.ToString();
@@ -786,7 +789,7 @@ public partial class Incidencias : CaeManager.Web.Components.PaginaInteractiva
                 if (_idEnfocado is { } idAbrir)
                 {
                     var elemento = _elementosPagina.FirstOrDefault(e => e.Id == idAbrir);
-                    if (elemento is not null)
+                    if (elemento is { CentroEliminado: false })
                         await WorkspaceService.AbrirAsync(EntidadWorkspace.Centro, elemento.CentroId, elemento.CentroNombre, "informacion");
                 }
                 break;
