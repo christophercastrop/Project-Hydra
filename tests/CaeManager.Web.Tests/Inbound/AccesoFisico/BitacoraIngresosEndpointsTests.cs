@@ -272,8 +272,9 @@ public class BitacoraIngresosEndpointsTests
 
         Nombre(ana).Should().Be("Ana Pérez");
         Nombre(conProcedencia).Should().Be("Ana Pérez\nMontajes Moncayo S.L., EmpresaNoDisponible · Nave norte");
-        Nombre(ana with { Procedencia = conProcedencia.Procedencia with { UltimasCifrasDocumento = "678" } }).Should()
-            .Be("Ana Pérez\nMontajes Moncayo S.L., EmpresaNoDisponible · Nave norte · DocumentoAcabadoEn");
+        BitacoraIngresosUi.Procedencia(
+                ana with { Procedencia = conProcedencia.Procedencia with { UltimasCifrasDocumento = "678" } }, new TextosConArgumentos())
+            .Should().Be("Montajes Moncayo S.L., EmpresaNoDisponible · Nave norte · DocumentoAcabadoEn|678");
     }
 
     [Fact]
