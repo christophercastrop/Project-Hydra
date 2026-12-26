@@ -535,6 +535,12 @@
   <data name="AltaSinUrlPublica" xml:space="preserve">
     <value>No se creó el usuario: falta la URL pública de la aplicación para generar su enlace de activación.</value>
   </data>
+  <data name="AltaSinEnlace" xml:space="preserve">
+    <value>Usuario creado, pero no pudimos generar su enlace de activación. Abre su ficha y pulsa «Generar enlace nuevo».</value>
+  </data>
+  <data name="AltaSinRolNiEnlace" xml:space="preserve">
+    <value>Tampoco pudimos generar su enlace de activación. Cuando tenga rol, abre su ficha y pulsa «Generar enlace nuevo».</value>
+  </data>
   <data name="EnlaceSinUrlPublica" xml:space="preserve">
     <value>No se ha generado ningún enlace ni se ha cambiado nada: falta la URL pública de la aplicación.</value>
   </data>

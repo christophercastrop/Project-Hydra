@@ -314,8 +314,8 @@
     {
         var contrato = fila.Contrato;
         var vigencia = contrato.FechaFin is { } fin
-            ? Textos["FichaVigenciaHasta", contrato.FechaInicio.ToString("d"), fin.ToString("d")].Value
-            : Textos["FichaVigencia", contrato.FechaInicio.ToString("d")].Value;
+            ? Textos["FichaVigenciaHasta", MascaraFecha.Formatear(contrato.FechaInicio), MascaraFecha.Formatear(fin)].Value
+            : Textos["FichaVigencia", MascaraFecha.Formatear(contrato.FechaInicio)].Value;
         var tipo = contrato.Tipo is { } t ? TextosContrato[ContratoAccesoUi.ClaveTipo(t)].Value : null;
         return string.Join(" · ", new[] { tipo, vigencia, ContratoAccesoUi.TextoCupo(contrato.CupoTrabajadores, TextosContrato) }
             .Where(parte => !string.IsNullOrWhiteSpace(parte)));

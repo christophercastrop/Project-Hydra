@@ -261,19 +261,26 @@ public partial class UsuariosGen2Tests : BunitContext
         public IdentityResult ResultadoDeActualizar { get; set; } = IdentityResult.Success;
         public Exception? FalloAlActualizar { get; set; }
 
+        /// <summary>Lo que deja en el contexto el guardado antes de fallar.</summary>
+        public Action<ApplicationUser>? AlActualizar { get; set; }
+
         public override Task<ApplicationUser?> FindByIdAsync(string userId) =>
             Task.FromResult(Cuentas.GetValueOrDefault(Guid.Parse(userId)));
 
         public override Task<IList<string>> GetRolesAsync(ApplicationUser user) =>
             Task.FromResult<IList<string>>(RolesPorCuenta.GetValueOrDefault(user.Id, []).ToList());
 
-        public override Task<IdentityResult> CreateAsync(ApplicationUser user)
+        /// <summary>Mientras no se complete, el alta sigue en curso.</summary>
+        public TaskCompletionSource? CreacionRetenida { get; set; }
+
+        public override async Task<IdentityResult> CreateAsync(ApplicationUser user)
         {
-            if (!ResultadoDeCrear.Succeeded) return Task.FromResult(ResultadoDeCrear);
+            if (!ResultadoDeCrear.Succeeded) return ResultadoDeCrear;
+            if (CreacionRetenida is not null) await CreacionRetenida.Task;
 
             Creadas.Add(user);
             Cuentas[user.Id] = user;
-            return Task.FromResult(IdentityResult.Success);
+            return IdentityResult.Success;
         }
 
         public override Task<IdentityResult> AddToRoleAsync(ApplicationUser user, string role)
@@ -295,6 +302,7 @@ public partial class UsuariosGen2Tests : BunitContext
 
         public override Task<IdentityResult> UpdateAsync(ApplicationUser user)
         {
+            AlActualizar?.Invoke(user);
             if (FalloAlActualizar is not null) throw FalloAlActualizar;
             if (!ResultadoDeActualizar.Succeeded) return Task.FromResult(ResultadoDeActualizar);
 
@@ -1138,6 +1146,107 @@ public partial class UsuariosGen2Tests : BunitContext
         cut.WaitForAssertion(() =>
             cut.Find(".enlace-activacion").TextContent.Should().Contain("/cuenta/restablecer-contrasena"));
         cut.Find(".modal-contenido").TextContent.Should().Contain("Cuenta creada sin contraseña");
+    }
+
+    [Fact]
+    public async Task Lo_que_se_escriba_mientras_se_crea_la_cuenta_no_cambia_a_quien_va_el_enlace()
+    {
+        Sembrar((Cuenta(MartaId, "marta.r@talveg.es", "Marta Rodríguez"), RolesIdentidad.Administrador));
+        _identidad.CreacionRetenida = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var cut = Renderizar();
+        await cut.Find(".cabecera-listado-primaria button").ClickAsync(new());
+        await EscribirAsync(cut, "Correo", "nuevo@talveg.es");
+        await EscribirAsync(cut, "Nombre completo", "Nueva Persona");
+        var guardado = GuardarAsync(cut);
+        guardado.IsCompleted.Should().BeFalse("el alta sigue en curso");
+
+        await EscribirAsync(cut, "Correo", "otra@talveg.es");
+        await EscribirAsync(cut, "Nombre completo", "Otra Persona");
+        _identidad.CreacionRetenida.SetResult();
+        await guardado.WaitAsync(TimeSpan.FromSeconds(10));
+
+        _identidad.Creadas.Should().ContainSingle().Which.Email.Should().Be("nuevo@talveg.es");
+        cut.WaitForAssertion(() => _correo.Enviados.Should().ContainSingle());
+        _correo.Enviados[0].Destinatario.Should().Be("nuevo@talveg.es", "el enlace es de la cuenta creada");
+        _correo.Enviados[0].Cuerpo.Should().Contain("Nueva Persona").And.NotContain("Otra Persona");
+    }
+
+    [Fact]
+    public async Task Sin_rol_ni_enlace_se_dicen_las_dos_cosas_y_el_rol_es_el_que_se_pidio()
+    {
+        Sembrar((Cuenta(MartaId, "marta.r@talveg.es", "Marta Rodríguez"), RolesIdentidad.Administrador));
+        _identidad.CreacionRetenida = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _identidad.ResultadoDeAsignarRol = Microsoft.AspNetCore.Identity.IdentityResult.Failed();
+        _identidad.FalloAlActualizar = new InvalidOperationException("sin conexión");
+
+        var cut = Renderizar();
+        await cut.Find(".cabecera-listado-primaria button").ClickAsync(new());
+        await EscribirAsync(cut, "Correo", "nuevo@talveg.es");
+        await EscribirAsync(cut, "Nombre completo", "Nueva Persona");
+        var guardado = GuardarAsync(cut);
+        await CampoPorEtiqueta(cut, "Rol").ChangeAsync(new() { Value = RolesIdentidad.CoordinadorCae });
+        _identidad.CreacionRetenida.SetResult();
+        await guardado.WaitAsync(TimeSpan.FromSeconds(10));
+
+        _toasts.Mensajes.Select(m => m.Mensaje).Should().HaveCount(2)
+            .And.Contain(m => m.StartsWith($"Usuario creado, pero no pudimos asignarle el rol {RolesIdentidad.Consulta}:"))
+            .And.Contain("Tampoco pudimos generar su enlace de activación. Cuando tenga rol, abre su ficha y pulsa «Generar enlace nuevo».");
+        _correo.Enviados.Should().BeEmpty();
+    }
+
+    private sealed class CuentasConRastreo(UserManager<ApplicationUser> usuarios, CaeManagerDbContext contexto)
+        : GestionCuentasUsuarioIdentity(usuarios, new PuertaAccesoDatos(), CrearDirectorio(), contexto)
+    {
+        protected override Task<bool> TieneLoginExternoAsync(ApplicationUser usuario) => Task.FromResult(false);
+    }
+
+    // El alta sigue adelante sin enlace: lo que la emisión dejó a medias no puede irse con el siguiente guardado.
+    [Fact]
+    public async Task Si_la_emision_del_enlace_lanza_no_quedan_la_cuenta_ni_su_auditoria_en_el_contexto()
+    {
+        await using var contexto = new CaeManagerDbContext(
+            new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql("Host=localhost;Database=no_se_abre;Username=no_se_usa").Options,
+            DataProtectionProvider.Create(nameof(UsuariosGen2Tests)), new TenantActualFalso());
+        var pendiente = Cuenta(Guid.NewGuid(), "pendiente@talveg.es", "Pendiente", pendienteActivacion: true);
+        var identidad = new UserManagerFalso { FalloAlActualizar = new TimeoutException("se cortó la conexión") };
+        identidad.Cuentas[pendiente.Id] = pendiente;
+        var rastreadas = 0;
+        identidad.AlActualizar = cuenta =>
+        {
+            contexto.Update(cuenta);
+            contexto.Add(new CaeManager.Domain.Auditoria.RegistroAuditoria(
+                nameof(ApplicationUser), cuenta.Id, "Modificado", null, null, null, CaeManager.Domain.Auditoria.TipoActorAuditoria.Desconocido));
+            rastreadas = contexto.ChangeTracker.Entries().Count();
+        };
+
+        await FluentActions.Awaiting(() => new CuentasConRastreo(identidad, contexto).GenerarTokenActivacionAsync(pendiente.Id))
+            .Should().ThrowAsync<TimeoutException>();
+
+        rastreadas.Should().Be(2, "control positivo: la escritura dejó algo pendiente");
+        contexto.ChangeTracker.Entries().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_no_se_puede_generar_el_enlace_del_alta_se_dice_que_la_cuenta_existe_y_no_se_envia_correo()
+    {
+        Sembrar((Cuenta(MartaId, "marta.r@talveg.es", "Marta Rodríguez"), RolesIdentidad.Administrador));
+
+        var cut = Renderizar();
+        await cut.Find(".cabecera-listado-primaria button").ClickAsync(new());
+        await EscribirAsync(cut, "Correo", "nuevo@talveg.es");
+        await EscribirAsync(cut, "Nombre completo", "Nueva Persona");
+        _identidad.FalloAlActualizar = new InvalidOperationException("sin conexión");
+        var cargas = _fuente.TokensDeCarga.Count;
+        await GuardarAsync(cut);
+
+        _identidad.Creadas.Should().ContainSingle();
+        cut.FindAll(".drawer-panel").Should().BeEmpty("el alta está hecha: repetirla daría «correo en uso»");
+        cut.FindAll(".enlace-activacion").Should().BeEmpty();
+        _correo.Enviados.Should().BeEmpty("no hay enlace que enviar");
+        _toasts.Mensajes.Should().ContainSingle().Which.Mensaje.Should()
+            .Be("Usuario creado, pero no pudimos generar su enlace de activación. Abre su ficha y pulsa «Generar enlace nuevo».");
+        _fuente.TokensDeCarga.Count.Should().BeGreaterThan(cargas, "la lista se recarga y enseña la cuenta");
     }
 
     private async Task<IRenderedComponent<UsuariosControlados>> AltaConCorreoQueNoContestaAsync(

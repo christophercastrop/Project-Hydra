@@ -18,7 +18,7 @@ namespace CaeManager.Application.Visitas.PaqueteDocumental;
 /// <b>vigentes</b> y <b>uno por titular y tipo</b> (el de emisión más reciente): ni vencidos
 /// ni copias repetidas. «Vencido» es para el Centro de la Visita: si exige renovar un tipo
 /// antes, manda su plazo. Un tipo del que solo hay copias vencidas no se envía y
-/// queda registrado en el log. Detalle en <c>PaqueteDocumentalVisitaService</c>.
+/// queda registrado en el log. Tampoco viaja un tipo que ese Centro excluye, sea del titular que sea. Detalle en <c>PaqueteDocumentalVisitaService</c>.
 /// </para>
 /// </summary>
 public interface IPaqueteDocumentalVisitaService
@@ -93,8 +93,17 @@ public interface IPaqueteDocumentalVisitaService
     /// como un error explicado; en el envío automático sale de <see cref="GenerarYEnviarAsync"/> como cualquier otro fallo de
     /// armado, y quien llama conserva la Visita y lo deja en el log.
     /// </para>
+    /// <para>
+    /// Un documento cuyo archivo no se puede abrir no impide el paquete: sale con los demás y <see cref="PaqueteDocumentalZip.Fuera"/>
+    /// dice cuál es (decisión de Chris, 2026-12-26). Si no se abre ninguno, lanza <c>PaqueteDocumentalSinArchivosException</c>.
+    /// </para>
     /// </summary>
-    Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, CancellationToken cancellationToken = default);
+    /// <param name="visitaId">La Visita.</param>
+    /// <param name="conIndiceDeNoIncluidos">
+    /// Lo que no se pudo abrir va además en un índice dentro del zip: para la descarga, que no tiene pantalla donde decirlo.
+    /// </param>
+    /// <param name="cancellationToken">El de la petición.</param>
+    Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, bool conIndiceDeNoIncluidos = false, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Lo que <see cref="ConstruirAsync"/> deja fuera por tener solo copias vencidas, también para el plazo del Centro de la
@@ -102,11 +111,11 @@ public interface IPaqueteDocumentalVisitaService
     /// señalar como vencido»). No abre archivos ni registra accesos. Quien lo llame comprueba antes la autorización sobre la
     /// Visita, como en <see cref="ConstruirAsync"/>.
     /// </summary>
-    Task<IReadOnlyList<VencidoFueraDelPaquete>> VencidosQueNoViajanAsync(Guid visitaId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<DocumentoFueraDelPaquete>> VencidosQueNoViajanAsync(Guid visitaId, CancellationToken cancellationToken = default);
 }
 
-/// <summary>Un Tipo que un titular solo tiene vencido, y por eso no viaja.</summary>
-public record VencidoFueraDelPaquete(string TipoDocumento, string Titular);
+/// <summary>Un documento de un titular que no viaja, por estar vencido o porque su archivo no se puede abrir.</summary>
+public record DocumentoFueraDelPaquete(string TipoDocumento, string Titular);
 
 /// <summary>Un documento que entró de verdad en el zip (su archivo se pudo abrir).</summary>
 public record DocumentoEnPaquete(Guid DocumentoId, Guid TipoDocumentoId);
@@ -117,4 +126,12 @@ public record PaqueteDocumentalZip(
     IReadOnlyList<DocumentoEnPaquete> Documentos,
     string CentroNombre,
     DateOnly FechaInicio,
-    DateOnly FechaFin);
+    DateOnly FechaFin,
+    LoQueNoViaja Fuera);
+
+/// <summary>Qué dejó fuera un paquete al armarlo, para decírselo a quien lo envía.</summary>
+/// <param name="Personas">Vinculados a la Visita que no son de la Empresa del Centro ni de una Subcontrata suya con relación vigente.</param>
+/// <param name="Vencidos">Lo que solo tiene copias vencidas.</param>
+/// <param name="SinArchivo">Lo que está vigente y cuyo archivo no se pudo abrir.</param>
+public sealed record LoQueNoViaja(
+    IReadOnlyList<string> Personas, IReadOnlyList<DocumentoFueraDelPaquete> Vencidos, IReadOnlyList<DocumentoFueraDelPaquete> SinArchivo);

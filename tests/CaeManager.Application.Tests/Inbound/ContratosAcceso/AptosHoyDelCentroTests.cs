@@ -1165,6 +1165,7 @@ public class AptosHoyDelCentroTests
         public IQueryable<RegistroAcceso> RegistrosAcceso => new TestAsyncQueryable<RegistroAcceso>(new[] { entrada }.AsQueryable());
         public IQueryable<Guid> EntradasConCredencialEmitida(Guid centroId) =>
             RegistrosAcceso.Where(r => r.CentroId == centroId).Select(r => r.Id);
+        public IQueryable<DocumentoDeCredencial> DocumentosDeCredencial(IReadOnlyCollection<Guid> credencialIds) => throw new NotSupportedException();
     }
 
     [Theory]
