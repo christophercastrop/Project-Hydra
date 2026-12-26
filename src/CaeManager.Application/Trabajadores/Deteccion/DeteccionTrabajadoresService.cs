@@ -103,8 +103,6 @@ public class DeteccionTrabajadoresService(
         var yaHayDeteccionPendiente = await trabajadoresContext.DeteccionesTrabajador
             .AnyAsync(d => d.DocumentoId == documentoId && !d.Resuelta, cancellationToken);
 
-        // Como en VerificacionIaDocumentoService: puede ser la que dejó este
-        // mismo trabajo antes de una caída, y no hay con qué distinguirla.
         if (yaHayDeteccionPendiente)
             return "El Documento ya tenía una detección de personal por resolver: no se leyó de nuevo.";
 
@@ -172,6 +170,11 @@ public class DeteccionTrabajadoresService(
             .Where(t => t.EmpresaId == empresaId && !t.EstaEliminado)
             .ToListAsync(cancellationToken);
 
+        var sigueOperativo = await documentosContext.Documentos.Operativos()
+            .AnyAsync(d => d.Id == documentoId && d.EmpresaId == empresaId, cancellationToken);
+        if (!sigueOperativo)
+            return "El documento dejó de estar en uso durante la lectura.";
+
         // Guarda contra la baja masiva. Antes, una extracción vacía —el
         // desenlace más común de un OCR que falla sobre un escaneado malo, y
         // también el que produciría un PDF preparado para que el modelo no
@@ -212,16 +215,27 @@ public class DeteccionTrabajadoresService(
         if (nuevos.Count == 0 && ausentes.Count == 0)
             return null;
 
-        foreach (var nuevo in nuevos)
-            deteccionRepositorio.Agregar(DeteccionTrabajador.Nuevo(documentoId, empresaId, nuevo.Nombre, nuevo.Apellidos, nuevo.Dni));
+        // El procesador guarda las propuestas y los avisos al cerrar el intento.
+        // Si hay que reintentarlo, conserva el trabajo tal como estaba al empezar el lote.
+        var restauracion = unitOfWork as IRestauracionCambiosDeComando
+            ?? throw new InvalidOperationException("La unidad de trabajo debe permitir restaurar las detecciones.");
+        using var lote = restauracion.CapturarRestauracion();
+        try
+        {
+            foreach (var nuevo in nuevos)
+                deteccionRepositorio.Agregar(DeteccionTrabajador.Nuevo(documentoId, empresaId, nuevo.Nombre, nuevo.Apellidos, nuevo.Dni));
 
-        foreach (var ausente in ausentes)
-            deteccionRepositorio.Agregar(DeteccionTrabajador.Ausente(documentoId, empresaId, ausente.Id, ausente.Nombre, ausente.Apellidos, ausente.Dni ?? string.Empty));
+            foreach (var ausente in ausentes)
+                deteccionRepositorio.Agregar(DeteccionTrabajador.Ausente(documentoId, empresaId, ausente.Id, ausente.Nombre, ausente.Apellidos, ausente.Dni ?? string.Empty));
 
-        await NotificarGestoresAsync(empresaId, tipoDocumento, clientesVinculados, nuevos.Count, ausentes.Count, cancellationToken);
-
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return null;
+            await NotificarGestoresAsync(empresaId, tipoDocumento, clientesVinculados, nuevos.Count, ausentes.Count, cancellationToken);
+            return null;
+        }
+        catch
+        {
+            lote.Restaurar();
+            throw;
+        }
     }
 
     private async Task<bool> TodosLosClientesLoTienenDesactivadoAsync(

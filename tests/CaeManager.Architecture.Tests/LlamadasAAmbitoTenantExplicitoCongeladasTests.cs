@@ -471,6 +471,8 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             new(Categoria.CredencialVerificadaInmediatamenteAntes, "verificacion.TenantId, tras IWebhookTenantResolver.VerificarAsync comprobar clientState y subscriptionId"),
         ["src/CaeManager.Web/Api/Integraciones/WebhookWhatsAppEndpoints.cs"] =
             new(Categoria.CredencialVerificadaInmediatamenteAntes, "verificacion.TenantId, tras verificar la firma del webhook de WhatsApp"),
+        ["src/CaeManager.Application/Comercial/Common/ProcesadorWebhookSuscripcion.cs"] =
+            new(Categoria.CredencialVerificadaInmediatamenteAntes, "tenant.Id, de la fila de Tenants vinculada en la base a la Subscription, tras verificar el endpoint la firma de Stripe; envuelve solo el guardado"),
 
         // ── BOOTSTRAP O SIEMBRA ──────────────────────────────────────────────────────
         ["src/CaeManager.Infrastructure/Persistence/Seed/PlantillasRespuestaSeeder.cs"] =
@@ -531,7 +533,7 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
         ["src/CaeManager.Infrastructure/Persistence/Seed/PilotoOutboundRetirada.cs"] =
             new(Categoria.ServicioDePlataformaConGuardaPropia, "tenant.Id de un Tenant del piloto que RetiradaTenantDemoService.ValidarTenantRetirableAsync acaba de validar (nombre en la allowlist de demo y marcador), para leer con identidad no privilegiada las claves de los PDF que se eliminan del almacén antes de retirarlo; solo se alcanza desde el modo de CLI --retirar-piloto-outbound"),
         ["src/CaeManager.Infrastructure/Identity/AlmacenUsuarios.cs"] =
-            new(Categoria.IdentificacionDeCuentaSinSesion, "2 llamadas — el Tenant de la cuenta que se busca, se escribe o cuyos roles se leen, resuelto por app_tenant_de_cuenta / app_cuenta_por_nombre_normalizado / app_cuentas_por_email_normalizado, solo sin Tenant en el contexto y dentro de AmbitoIdentificacionSinTenant"),
+            new(Categoria.IdentificacionDeCuentaSinSesion, "2 llamadas — el Tenant de la cuenta que se busca, se escribe o cuyos roles, claims, accesos externos y tokens se leen (también para RegistroUltimoPasoTotpPostgres), resuelto por app_tenant_de_cuenta / app_cuenta_por_nombre_normalizado / app_cuentas_por_email_normalizado, solo sin Tenant en el contexto y dentro de AmbitoIdentificacionSinTenant"),
         ["src/CaeManager.Infrastructure/Persistence/GeneracionPoliticaExtension.cs"] =
             new(Categoria.IdentificacionDeCuentaSinSesion, "1 llamada — el tenantPropietarioId que recibe es siempre usuario.TenantId de la cuenta cargada con UserManager.FindByIdAsync: en ExtensionAuthenticationHandler, por el UsuarioId del token descifrado y verificado con Data Protection; en EmisorTokenExtension, por el NameIdentifier del principal ya autenticado con cookie. Lee la generación y el plazo de la política de su Tenant propietario (#2294); nunca un Tenant de la petición, de un Workspace operativo derivado ni de una Sesión Privilegiada"),
         ["src/CaeManager.Infrastructure/Identity/TenantClaimsPrincipalFactory.cs"] =

@@ -172,7 +172,8 @@ public class ConductoresDeVehiculoBajoRlsTests : IAsyncLifetime
         (await Handler().Handle(Comando(await Version(), _trabajadorPropio), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
         await using var otraPeticion = CrearRuntime(_tenantSesion);
-        var resultado = await Handler(otraPeticion).Handle(Comando(await Version(), _otraPropia), CancellationToken.None);
+        var resultado = await Handler(otraPeticion).Handle(
+            Comando(await Version(), _otraPropia) with { ConductoresMostrados = [_trabajadorPropio] }, CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
         (await _propietario.Set<VehiculoTrabajador>().IgnoreQueryFilters().AsNoTracking()

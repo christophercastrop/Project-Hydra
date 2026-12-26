@@ -169,7 +169,9 @@ else
     private bool DeTrabajador => Edicion.Inclusion?.Entidad == EntidadRequisito.Trabajador
         || TipoElegido?.AmbitoAplicacion == AmbitoAplicacion.Trabajador;
     private string Accion => Textos[Edicion.Accion.ToString()];
-    private string Nombre => Edicion.Fila?.TipoDocumentoNombre ?? Edicion.Inclusion?.TipoDocumentoNombre ?? Textos["NivelPropio"];
+    // Con la Actividad o el riesgo: el mismo tipo de documento puede tener una fila por cada uno.
+    private string Nombre => Edicion.Fila is { CapaNombre: { } capa } fila ? $"{fila.TipoDocumentoNombre} · {capa}"
+        : Edicion.Fila?.TipoDocumentoNombre ?? Edicion.Inclusion?.TipoDocumentoNombre ?? Textos["NivelPropio"];
     private bool Sustituye => Edicion.Accion == Operacion.Cambiar && Actual!.VigenteDesde <= Datos.Hoy;
     private DateOnly Minimo => Sustituye ? Datos.Hoy.AddDays(1)
         : Maximo(Datos.FechaInicio, Actual is null ? Datos.Hoy : Datos.Hoy.AddDays(1));
