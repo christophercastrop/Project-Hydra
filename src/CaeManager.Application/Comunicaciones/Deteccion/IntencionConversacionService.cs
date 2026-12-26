@@ -81,7 +81,7 @@ public class IntencionConversacionService(
         candidatos.AddRange(await empresas.Empresas.Select(e => new CandidatoEntidadIntencion(e.Id, TipoEntidadIntencion.Empresa, e.RazonSocial)).ToListAsync(cancellationToken));
         candidatos.AddRange(await centros.Centros.Select(c => new CandidatoEntidadIntencion(c.Id, TipoEntidadIntencion.Centro, c.Nombre)).ToListAsync(cancellationToken));
         candidatos.AddRange(await tiposDocumento.TiposDocumento.Select(t => new CandidatoEntidadIntencion(t.Id, TipoEntidadIntencion.TipoDocumento, t.Nombre)).ToListAsync(cancellationToken));
-        var entidad = ResolverEntidad(TextoDeClasificacionCorreo.ParaBuscarEntidades(asuntoYCuerpo), candidatos);
+        var entidad = TextoPlanoDeCorreoEntrante.ParaBuscarNombres(asuntoYCuerpo) is { } texto ? ResolverEntidad(texto, candidatos) : null;
         repositorio.Agregar(new IntencionConversacion(conversacion.Id, mensaje.Id, propuesta.Intencion, propuesta.Confianza, entidad?.Tipo, entidad?.Id));
     }
 
@@ -108,7 +108,7 @@ public class IntencionConversacionService(
     {
         var normalizado = Normalizar(texto);
         var coincidencias = candidatos.Where(c => c.Nombre.Trim().Length >= 4 &&
-            Regex.IsMatch(normalizado, @"(?<!\w)" + Regex.Escape(Normalizar(c.Nombre.Trim())) + @"(?!\w)", RegexOptions.None, TimeSpan.FromSeconds(1))).ToList();
+            Regex.IsMatch(normalizado, @"(?<!\w)" + Regex.Escape(Normalizar(TextoPlanoDeCorreoEntrante.ColapsarEspacios(c.Nombre.Trim()))) + @"(?!\w)", RegexOptions.None, TimeSpan.FromSeconds(1))).ToList();
         return coincidencias.Count == 1 ? coincidencias[0] : null;
     }
 

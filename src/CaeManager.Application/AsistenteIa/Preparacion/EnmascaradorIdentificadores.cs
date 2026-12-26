@@ -107,8 +107,7 @@ public static partial class EnmascaradorIdentificadores
     /// textos de una salida y uno nuevo recibe el siguiente número libre. <paramref name="otrosTramos"/> busca,
     /// en lo que esta clase no reconoció, lo que se oculta con <paramref name="sinMarcador"/>.
     /// Si el texto está cortado, <paramref name="margenFinal"/> reserva caracteres de contexto
-    /// para reconocer identificadores y la salida termina en una palabra completa. Con <paramref name="separada"/>
-    /// sale el texto en el que cada etiqueta separaba dos palabras, con lo mismo oculto.
+    /// para reconocer identificadores y la salida termina en una palabra completa.
     /// </para>
     /// </summary>
     public static TextoEnmascarado EnmascararConCosturas(
@@ -116,13 +115,12 @@ public static partial class EnmascaradorIdentificadores
         string texto,
         Func<string, IEnumerable<(int Inicio, int Longitud)>> otrosTramos,
         string sinMarcador,
-        int margenFinal = 0,
-        bool separada = false)
+        int margenFinal = 0)
     {
-        texto = DesactivarMarcadores(DesactivarMarcadores(texto, Lectura.Unida), Lectura.TodoSeparado);
+        texto = DesactivarMarcadores(texto);
         var limite = FinDeSalida(texto, margenFinal);
         var lecturas = Enum.GetValues<Lectura>().Select(l => Leer(texto, l)).ToList();
-        var salida = lecturas[(int)(separada ? Lectura.TodoSeparado : Lectura.Unida)];
+        var salida = lecturas[(int)Lectura.Unida];
         if (texto.Contains(TextoPlanoDeCorreoEntrante.CosturaDeBloque))
             lecturas.Add(Leer(texto.Replace(TextoPlanoDeCorreoEntrante.CosturaDeBloque,
                 TextoPlanoDeCorreoEntrante.CosturaDeEtiqueta), Lectura.Unida));
@@ -194,9 +192,6 @@ public static partial class EnmascaradorIdentificadores
 
         /// <summary>Cualquier costura partía una palabra.</summary>
         TodoUnido,
-
-        /// <summary>Cualquier costura separaba dos palabras.</summary>
-        TodoSeparado,
     }
 
     /// <summary>Una lectura del texto con costuras: <c>Origen</c> dice de qué posición sale cada carácter.</summary>
@@ -255,7 +250,6 @@ public static partial class EnmascaradorIdentificadores
                     Lectura.Unida => Solo(TextoPlanoDeCorreoEntrante.CosturaDeEtiqueta),
                     Lectura.Separada => Solo(TextoPlanoDeCorreoEntrante.CosturaDeEtiquetaEscapada),
                     Lectura.TodoUnido => true,
-                    Lectura.TodoSeparado => false,
                     _ => desde > 0 && char.IsDigit(texto[desde - 1]) && i + 1 < texto.Length && char.IsDigit(texto[i + 1]),
                 };
                 if (une)
@@ -286,10 +280,10 @@ public static partial class EnmascaradorIdentificadores
             .Concat(otrosTramos(new string(resto)).Select(t => De(t.Inicio, t.Longitud, null)));
     }
 
-    // Mismo motivo que en TablaMarcadores.Aplicar, sobre cada lectura que puede salir: «[DOC|_1]» sería un marcador.
-    private static string DesactivarMarcadores(string texto, Lectura lectura)
+    // Mismo motivo que en TablaMarcadores.Aplicar, sobre la lectura que sale: «[DOC|_1]» sería un marcador.
+    private static string DesactivarMarcadores(string texto)
     {
-        var salida = Leer(texto, lectura);
+        var salida = Leer(texto, Lectura.Unida);
         var caracteres = texto.ToCharArray();
         foreach (Match m in RegexMarcadorLiteral().Matches(salida.Texto))
         {
@@ -446,7 +440,9 @@ public static partial class EnmascaradorIdentificadores
     [GeneratedRegex(@"\[(?:DOC|CIF|CORREO|TEL)_\d+\]", RegexOptions.IgnoreCase)]
     private static partial Regex RegexMarcadorLiteral();
 
-    [GeneratedRegex(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}")]
+    // Cada tramo se intenta una sola vez, desde su principio o desde donde acabó el correo anterior: empezar en cada
+    // una de sus letras daría lo mismo y con un tramo muy largo tardaría segundos.
+    [GeneratedRegex(@"(?:\G|(?<![A-Za-z0-9._%+\-]))[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}")]
     private static partial Regex RegexCorreo();
 
     // Internacional: «+» o «00» y un prefijo de país que no empieza por cero (así
@@ -459,7 +455,7 @@ public static partial class EnmascaradorIdentificadores
     // que el prefijo empiece por 6-9 y que cierre el paréntesis seguido de las cifras que
     // faltan hasta nueve, así que «(10) 123 45 67» o «(9.10.2026)» no casan. Esta rama
     // admite una letra pegada delante («tel(91) 234 56 78»); la otra no.
-    [GeneratedRegex(@"(?:(?<![\p{L}\p{N}@])(?:(?:\+|00)[1-9](?:[ .\-()]{0,3}\d){6,14}|[6-9]\d{8}|[6-9]\d{2}(?<s1>[ .\-])\d{3}\k<s1>\d{3}|[6-9]\d{2}(?<s2>[ .\-])\d{2}\k<s2>\d{2}\k<s2>\d{2}|[6-9]\d(?<s3>[ .\-])\d{3}\k<s3>\d{2}\k<s3>\d{2})|(?<![\p{N}@])(?:\([6-9]\d\)[ .\-]?(?:\d{7}|\d{3}(?<p1>[ .\-])\d{2}\k<p1>\d{2})|\([6-9]\d{2}\)[ .\-]?(?:\d{6}|\d{3}(?<p2>[ .\-])\d{3}|\d{2}(?<p3>[ .\-])\d{2}\k<p3>\d{2})))(?![\p{L}\p{N}@])")]
+    [GeneratedRegex(@"(?:(?<![\p{L}\p{N}@])(?:(?:\+|00)[1-9](?:[ .\-()]{0,3}\d){6,14}|34[6-9]\d{8}|[6-9]\d{8}|[6-9]\d{2}(?<s1>[ .\-])\d{3}\k<s1>\d{3}|[6-9]\d{2}(?<s2>[ .\-])\d{2}\k<s2>\d{2}\k<s2>\d{2}|[6-9]\d(?<s3>[ .\-])\d{3}\k<s3>\d{2}\k<s3>\d{2})|(?<![\p{N}@])(?:\([6-9]\d\)[ .\-]?(?:\d{7}|\d{3}(?<p1>[ .\-])\d{2}\k<p1>\d{2})|\([6-9]\d{2}\)[ .\-]?(?:\d{6}|\d{3}(?<p2>[ .\-])\d{3}|\d{2}(?<p3>[ .\-])\d{2}\k<p3>\d{2})))(?![\p{L}\p{N}@])")]
     private static partial Regex RegexTelefono();
 
     [GeneratedRegex(@"(?<![\p{L}\p{N}])[XYZ][\s\-]?\d{7}[\s\-]?[A-Z](?![\p{L}\p{N}])", RegexOptions.IgnoreCase)]

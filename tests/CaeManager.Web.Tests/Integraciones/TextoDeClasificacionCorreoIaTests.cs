@@ -150,6 +150,11 @@ public class TextoDeClasificacionCorreoIaTests
     [InlineData("AAB<hr>123456<hr>Enviado", "[DOC_1] Enviado")]
     [InlineData("ana.pe<hr>rez@example.test y Norte<hr>Sur", "[CORREO_1] y Norte Sur")]
     [InlineData("B12<b>345</b>674<span>8 avisos</span>", "[CIF_1]8 avisos")]
+    [InlineData("612&lt;bdi&gt;345&lt;/bdi&gt;678", "[TEL_1]")]
+    [InlineData("612&lt;font color&gt;345678", "[TEL_1]")]
+    [InlineData("ana.&lt;st1:x w=&quot;1&quot;&gt;perez@example.test", "[CORREO_1]")]
+    [InlineData("https://wa.me/34612345678", "https://wa.me/[TEL_1]")]
+    [InlineData("ana@example.test_eva@example.test", "[CORREO_1][CORREO_2]")]
     [InlineData("DNI 12 345 678 Z", "[DOC_OCULTO]")]
     [InlineData("１２３４５６７８Ｚ", "[DOC_1]")]
     [InlineData("612&#8203;345&#8203;678", "[TEL_1]")]
@@ -273,6 +278,16 @@ public class TextoDeClasificacionCorreoIaTests
     }
 
     [Fact]
+    public async Task Un_mensaje_antiguo_que_no_se_puede_analizar_no_calla_a_los_recientes()
+    {
+        var hostil = "Mensaje antiguo" + string.Concat(Enumerable.Repeat("<head>", 33_000));
+
+        var texto = await TextoEnviadoPorRelevanciaAsync(Conversacion(hostil, "Necesitamos el alta del centro"));
+
+        texto.Should().Contain("Necesitamos el alta del centro").And.NotContain("Mensaje antiguo");
+    }
+
+    [Fact]
     public async Task La_relevancia_no_envia_los_mensajes_sin_texto()
     {
         (await CapturarAsync(Ruta.Relevancia, Conversacion("<p>&nbsp;</p>"))).Cuerpo.Should().BeNull();
@@ -374,36 +389,42 @@ public class TextoDeClasificacionCorreoIaTests
         propuesta.EntidadPropuestaId.Should().Be(centro.Id);
     }
 
+    /// <summary>Los nombres se buscan en el mensaje entero, también más allá de lo que se envía a clasificar.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task La_intencion_solo_propone_un_Centro_si_es_el_unico_en_el_fragmento_enviado(bool mencionarNorte)
+    public async Task La_intencion_solo_propone_un_Centro_si_es_el_unico_en_todo_el_mensaje(bool mencionarEste)
     {
-        var direcciones = string.Concat(Enumerable.Repeat(new string('a', 60) + "@example.test ", 200));
-        var inicio = mencionarNorte ? "Centro Norte. " : "";
-        var cuerpo = inicio + direcciones + "Centro Sur. " + new string('x', TopeDelTexto) + " Centro Este.";
-        cuerpo.IndexOf("Centro Sur", StringComparison.Ordinal).Should().BeGreaterThan(TopeDelTexto);
+        var cuerpo = "Centro Sur. " + new string('x', TopeDelTexto) + (mencionarEste ? " Centro Este." : "");
         var conversacion = Conversacion(cuerpo);
-        var clienteEmpresarialId = conversacion.ClienteId!.Value;
-        var empresaId = Guid.NewGuid();
-        var norte = new Centro(clienteEmpresarialId, empresaId, "Centro Norte");
-        var sur = new Centro(clienteEmpresarialId, empresaId, "Centro Sur");
-        var este = new Centro(clienteEmpresarialId, empresaId, "Centro Este");
+        var sur = new Centro(conversacion.ClienteId!.Value, Guid.NewGuid(), "Centro Sur");
+        var este = new Centro(conversacion.ClienteId!.Value, Guid.NewGuid(), "Centro Este");
 
-        var (texto, propuesta) = await ProponerIntencionAsync(conversacion, norte, sur, este);
+        var (texto, propuesta) = await ProponerIntencionAsync(conversacion, sur, este);
 
-        texto.Should().Contain("[CORREO_").And.NotContain("@").And.Contain(sur.Nombre).And.NotContain(este.Nombre);
-        texto.Contains(norte.Nombre, StringComparison.Ordinal).Should().Be(mencionarNorte);
-        if (mencionarNorte)
-        {
-            propuesta.TipoEntidadPropuesta.Should().BeNull();
-            propuesta.EntidadPropuestaId.Should().BeNull();
-        }
-        else
-        {
-            propuesta.TipoEntidadPropuesta.Should().Be(TipoEntidadIntencion.Centro);
-            propuesta.EntidadPropuestaId.Should().Be(sur.Id);
-        }
+        texto.Should().Contain(sur.Nombre).And.NotContain(este.Nombre);
+        propuesta.EntidadPropuestaId.Should().Be(mencionarEste ? null : sur.Id);
+    }
+
+    [Fact]
+    public async Task Un_mensaje_demasiado_largo_para_leerlo_entero_no_propone_ningun_Centro()
+    {
+        var conversacion = Conversacion("Centro Sur. " + string.Concat(Enumerable.Repeat("Texto corriente. ", 6_000)));
+        var sur = new Centro(conversacion.ClienteId!.Value, Guid.NewGuid(), "Centro Sur");
+
+        (await ProponerIntencionAsync(conversacion, sur)).Propuesta.EntidadPropuestaId.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("Acceso a Nave 2ª", "Nave 2ª")]
+    [InlineData("Acceso a la Nave nº&nbsp;3", "Nave nº  3")]
+    [InlineData("Acceso al centro de <b>LOGÍSTICA</b> sur", "Logistica Sur")]
+    public async Task La_intencion_reconoce_el_nombre_del_Centro_como_este_escrito(string html, string nombre)
+    {
+        var conversacion = Conversacion(html);
+        var centro = new Centro(conversacion.ClienteId!.Value, Guid.NewGuid(), nombre);
+
+        (await ProponerIntencionAsync(conversacion, centro)).Propuesta.EntidadPropuestaId.Should().Be(centro.Id);
     }
 
     /// <summary>Un Centro cuyo nombre queda junto a otra palabra también cuenta: con dos mencionados no se propone ninguno.</summary>
@@ -412,6 +433,8 @@ public class TextoDeClasificacionCorreoIaTests
     [InlineData("<dl><dt>Centro Norte</dt><dd>Avisos</dd></dl><p>También Centro Sur</p>")]
     [InlineData("<span>Centro Norte</span><span>Avisos</span><p>También Centro Sur</p>")]
     [InlineData("<p>Centro N<b>orte</b></p><p>También Centro Sur</p>")]
+    [InlineData("<dl><dt>Centro Norte</dt><dd>norte@example.test</dd></dl><p>Centro Sur</p>")]
+    [InlineData("<span>Centro Norte</span><a href='mailto:norte@example.test'>norte@example.test</a><p>Centro Sur</p>")]
     public async Task La_intencion_no_propone_un_Centro_si_el_mensaje_menciona_dos(string html)
     {
         var conversacion = Conversacion(html);
@@ -441,6 +464,20 @@ public class TextoDeClasificacionCorreoIaTests
 
         TextoDeClasificacionCorreo.PrepararAcotado(mensajes, TopeDelTexto)!.Texto.Should().Be("Mensaje nuevo\n\nMensaje antiguo");
         TextoDeClasificacionCorreo.PrepararAcotado(mensajes, TopeDelTexto, plazo: TimeSpan.Zero)!.Texto.Should().Be("Mensaje nuevo");
+    }
+
+    /// <summary>Entradas en las que intentar el patrón desde cada carácter tardaría segundos. El margen es amplio: aquí son milisegundos.</summary>
+    [Theory]
+    [InlineData("a", "@", "1.")]
+    [InlineData("&lt;", "", "")]
+    public void Preparar_un_mensaje_repetitivo_y_largo_no_se_dispara(string repetido, string medio, string final)
+    {
+        var cuerpo = string.Concat(Enumerable.Repeat(repetido, 23_000)) + medio + string.Concat(Enumerable.Repeat(final, 11_900));
+        var reloj = System.Diagnostics.Stopwatch.StartNew();
+
+        TextoDeClasificacionCorreo.PrepararAcotado([("", cuerpo + "<hr>a<b>b</b>1<!-- -->2&lt;i&gt;c fin")], TopeDelTexto);
+
+        reloj.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1));
     }
 
     /// <summary>Las dos clasificaciones de un correo entrante que se prueban aquí.</summary>

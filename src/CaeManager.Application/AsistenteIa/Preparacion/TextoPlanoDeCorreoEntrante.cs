@@ -12,6 +12,8 @@ public static partial class TextoPlanoDeCorreoEntrante
     /// <summary>Lo que se analiza del HTML bruto de un mensaje, que puede pesar un mebibyte.</summary>
     public const int TopeDelHtmlBruto = 200_000;
 
+    private const int TopeParaBuscarNombres = 100_000;
+
     // Costuras: lo que queda en el sitio de cada etiqueta en ConCosturas. Son caracteres de uso
     // privado, que ni la normalización Unicode ni NeutralizadorTextoExterno tocan.
     internal const char CosturaDeEtiqueta = '\uE000';
@@ -71,8 +73,24 @@ public static partial class TextoPlanoDeCorreoEntrante
         texto = RegexBloqueNoVisible().Replace(texto, Costura(CosturaDeInvisible));
         texto = RegexBloqueEscapado().Replace(texto, " ");
         texto = RegexEtiquetaEscapada().Replace(texto, Costura(CosturaDeEtiquetaEscapada));
+        texto = RegexEtiquetaDentroDePalabra().Replace(texto, Costura(CosturaDeEtiquetaEscapada));
 
         return (Decodificar(Decodificar(texto), conCosturas: true), cortado);
+    }
+
+    /// <summary>
+    /// El texto entero de un mensaje, para buscar en él los nombres que menciona sin que salga de TALVEG. Va leído de las
+    /// dos maneras posibles, con cada etiqueta separando dos palabras y partiendo una: un nombre que solo aparece en una
+    /// de ellas también cuenta. Nulo si es demasiado largo para leerlo entero, porque faltarían nombres.
+    /// </summary>
+    public static string? ParaBuscarNombres(string html)
+    {
+        var (texto, cortado) = ConCosturas(html);
+        if (cortado || texto.Length > TopeParaBuscarNombres)
+            return null;
+
+        var unido = RegexCostura().Replace(texto.Replace(CosturaDeBloque, ' '), string.Empty);
+        return ColapsarEspacios(RegexCostura().Replace(texto, " ")) + "\n" + ColapsarEspacios(unido);
     }
 
     /// <summary>
@@ -129,6 +147,10 @@ public static partial class TextoPlanoDeCorreoEntrante
 
     // Cerrada justo detrás del nombre o con algún atributo: «<a las 9>» es texto.
     private const string FinDeEtiquetaEscapada = @"(?:[\s\uE000-\uE003]*/?|[\s\uE000-\uE003]+[^<>=]*=[^<>]*)>";
+
+    // Una etiqueta que no está en las listas también cuenta si parte una palabra: «612&lt;bdi&gt;345».
+    [GeneratedRegex(@"(?<=[\w.@%+\-]" + Costuras + @")</?[\s\uE000-\uE003]*[a-zA-Z][^<>]{0,200}>(?=" + Costuras + @"[\w.@%+\-])", RegexOptions.None, 1000)]
+    private static partial Regex RegexEtiquetaDentroDePalabra();
 
     [GeneratedRegex(@"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\s*(style|script|head)\b[^>]*>.*?<\s*/\s*\1\s*>", RegexOptions.IgnoreCase | RegexOptions.Singleline, 1000)]
     private static partial Regex RegexBloqueNoVisible();

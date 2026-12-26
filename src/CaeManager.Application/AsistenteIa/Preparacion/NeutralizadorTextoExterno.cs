@@ -38,7 +38,7 @@ public static partial class NeutralizadorTextoExterno
 
     public static string RetirarMarcas(string texto) => RegexMarca().Replace(texto, SustitutoMarca);
 
-    [GeneratedRegex(@"<{2,}\s*/?\s*(?:INICIO|FIN)[\s_\-]*(?:DEL?[\s_\-]*)?(?:DOCUMENTO|CORREO|TEXTO|DATOS)\s*>{2,}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<!<)<{2,}\s*/?\s*(?:INICIO|FIN)[\s_\-]*(?:DEL?[\s_\-]*)?(?:DOCUMENTO|CORREO|TEXTO|DATOS)\s*>{2,}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RegexMarca();
 
     public static string Neutralizar(string? textoExterno, IEnumerable<string> nombresDeCampo)
