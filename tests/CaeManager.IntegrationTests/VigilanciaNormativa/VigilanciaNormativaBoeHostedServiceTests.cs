@@ -24,6 +24,7 @@ namespace CaeManager.IntegrationTests.VigilanciaNormativa;
 public class VigilanciaNormativaBoeHostedServiceTests : IAsyncLifetime
 {
     private const string Trabajo = CatalogoAutomatizaciones.VigilanciaNormativaBoe;
+    private const string TituloVigilado = "Real Decreto por el que se modifica la Ley 31/1995, de prevención de riesgos laborales";
     private const string DetalleInterno = "Detalle interno de prueba";
 
     private readonly Tenant[] _tenantsActivos = [new("Organización A"), new("Organización B")];
@@ -184,6 +185,84 @@ public class VigilanciaNormativaBoeHostedServiceTests : IAsyncLifetime
         error.Excepcion.Should().BeNull();
     }
 
+    [Fact]
+    public async Task Una_norma_vigilada_abre_un_solo_aviso_auditado_en_el_Tenant_de_plataforma()
+    {
+        _boe.Titulo = TituloVigilado;
+
+        await CicloAsync();
+        await CicloAsync();
+
+        _log.Errores.Should().BeEmpty();
+        AvisoRevisionNormativa aviso;
+        Guid plataforma;
+        await using (var ambito = _arnes.Servicios.CreateAsyncScope())
+        {
+            var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            aviso = (await db.AvisosRevisionNormativa.ToListAsync()).Should().ContainSingle().Which;
+            plataforma = await db.Tenants.Where(tenant => tenant.EsPlataforma).Select(tenant => tenant.Id).SingleAsync();
+        }
+
+        var alta = (await AuditoriaVisibleAsync(aviso.Id, plataforma)).Should().ContainSingle().Which;
+        alta.TenantId.Should().Be(plataforma);
+        alta.Accion.Should().Be("Creado");
+        alta.TipoActor.Should().Be(TipoActorAuditoria.Sistema);
+        foreach (var tenant in _tenantsActivos)
+        {
+            (await AuditoriaVisibleAsync(aviso.Id, tenant.Id)).Should().BeEmpty();
+            var estado = await LeerComoUsuarioAsync(tenant.Id);
+            estado.UltimoResultadoExitoso.Should().BeTrue();
+            estado.UltimosElementosEvaluados.Should().Be(1);
+        }
+    }
+
+    [Fact]
+    public async Task Sin_Tenant_de_plataforma_no_se_guarda_el_aviso_y_el_ciclo_se_publica_como_fallo()
+    {
+        _boe.Titulo = TituloVigilado;
+        await using (var ambito = _arnes.Servicios.CreateAsyncScope())
+        {
+            await using var bootstrap = ambito.ServiceProvider.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
+            (await bootstrap.Tenants.Where(tenant => tenant.EsPlataforma)
+                .ExecuteUpdateAsync(cambios => cambios.SetProperty(tenant => tenant.EsPlataforma, false))).Should().Be(1);
+        }
+
+        await CicloAsync();
+
+        await using (var ambito = _arnes.Servicios.CreateAsyncScope())
+        {
+            var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            (await db.AvisosRevisionNormativa.AnyAsync()).Should().BeFalse();
+        }
+
+        var estado = await LeerComoUsuarioAsync(_tenantsActivos[0].Id);
+        estado.UltimoResultadoExitoso.Should().BeFalse();
+        estado.UltimoMensajeError.Should().Be("fallo-procesamiento-boe");
+        _log.Errores.Should().ContainSingle();
+    }
+
+    private async Task<List<RegistroAuditoria>> AuditoriaVisibleAsync(Guid entidadId, Guid tenantId)
+    {
+        _sesion.TenantDeLaSesion = tenantId;
+        _usuario.UsuarioId = Guid.NewGuid();
+        _usuario.TenantOrigenId = tenantId;
+        _usuario.Rol = Roles.Administrador;
+        try
+        {
+            await using var ambito = _arnes.Servicios.CreateAsyncScope();
+            var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            return await db.RegistrosAuditoria.IgnoreQueryFilters()
+                .Where(registro => registro.EntidadId == entidadId).ToListAsync();
+        }
+        finally
+        {
+            _usuario.UsuarioId = null;
+            _usuario.TenantOrigenId = null;
+            _usuario.Rol = null;
+            _sesion.TenantDeLaSesion = null;
+        }
+    }
+
     private async Task CicloAsync()
     {
         using var actor = AmbitoActorAuditoria.EstablecerSistema();
@@ -249,6 +328,7 @@ public class VigilanciaNormativaBoeHostedServiceTests : IAsyncLifetime
     private sealed class BoeFalso : IBoeSumarioClient
     {
         public int Publicaciones { get; set; } = 1;
+        public string Titulo { get; set; } = "Título ajeno a las normas vigiladas";
         public bool Falla { get; set; }
         public int Consultas { get; private set; }
 
@@ -260,7 +340,7 @@ public class VigilanciaNormativaBoeHostedServiceTests : IAsyncLifetime
                 throw new InvalidOperationException(DetalleInterno);
 
             IReadOnlyList<PublicacionBoeDto> publicaciones = Enumerable.Range(1, Publicaciones)
-                .Select(i => new PublicacionBoeDto($"BOE-A-2026-{i}", "Título ajeno a las normas vigiladas", "https://boe.es"))
+                .Select(i => new PublicacionBoeDto($"BOE-A-2026-{i}", Titulo, "https://boe.es"))
                 .ToArray();
             return Task.FromResult(publicaciones);
         }
