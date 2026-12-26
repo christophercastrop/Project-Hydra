@@ -510,13 +510,18 @@ public partial class UsuariosGen2Tests : BunitContext
         public List<TenantCandidatoIncorporacion> Asignables { get; } = [];
         public List<(Guid PropietarioTenantId, Guid UsuarioId)> Incorporadas { get; } = [];
 
+        /// <summary>Lecturas de asignables que fallan antes de volver a responder.</summary>
+        public int LecturasQueFallan { get; set; }
+
         public void Registrar(Guid propietarioTenantId, string nombre, Guid? asignacionOperacionId = null) =>
             Asignables.Add(new TenantCandidatoIncorporacion(propietarioTenantId, nombre, asignacionOperacionId ?? Guid.NewGuid()));
 
         public Task<IReadOnlyList<TenantCandidatoIncorporacion>> ObtenerAsignablesAsync(
             Guid operadorTenantId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<TenantCandidatoIncorporacion>>(
-                operadorTenantId == TenantDelArnes ? Asignables.ToList() : []);
+            LecturasQueFallan-- > 0
+                ? Task.FromException<IReadOnlyList<TenantCandidatoIncorporacion>>(new TimeoutException("Lectura de prueba."))
+                : Task.FromResult<IReadOnlyList<TenantCandidatoIncorporacion>>(
+                    operadorTenantId == TenantDelArnes ? Asignables.ToList() : []);
 
         public Task<ResultadoIncorporacionCartera> IncorporarAsync(
             Guid propietarioTenantId, Guid operadorTenantId, Guid asignacionOperacionId, Guid usuarioId,
@@ -1645,6 +1650,11 @@ public partial class UsuariosGen2Tests : BunitContext
     private static readonly Guid BeneficiarioNorte = Guid.Parse("b1b1b1b1-0000-0000-0000-000000000001");
     private static readonly Guid BeneficiarioSur = Guid.Parse("b2b2b2b2-0000-0000-0000-000000000002");
 
+    private const string CampoCoordinador = "Coordinador CAE asignado (opcional)";
+
+    private void OfrecerCoordinadora() => _fuente.EnRol = rol =>
+        rol == RolesIdentidad.CoordinadorCae ? [Cuenta(CoordinadoraId, "coordinadora@talveg.es", "Coordinadora Activa")] : [];
+
     private static IReadOnlyList<IElement> CasillasEmpresasCartera(IRenderedComponent<UsuariosControlados> cut) =>
         cut.FindAll("[aria-labelledby=etiqueta-empresas-cartera] input[type=checkbox]");
 
@@ -1652,6 +1662,7 @@ public partial class UsuariosGen2Tests : BunitContext
     public async Task El_alta_de_un_Gestor_CAE_ofrece_las_empresas_de_su_cartera_y_envia_las_marcadas()
     {
         Sembrar((Cuenta(MartaId, "marta.r@talveg.es", "Marta Rodríguez"), RolesIdentidad.Administrador));
+        OfrecerCoordinadora();
         _catalogo.Registrar(BeneficiarioNorte, "Talleres Norte");
         _catalogo.Registrar(BeneficiarioSur, "Montajes del Sur");
 
@@ -1669,10 +1680,12 @@ public partial class UsuariosGen2Tests : BunitContext
         bloque.TextContent.Should().NotContainEquivalentOf("tenant", "en pantalla se dice empresa");
 
         await CasillasEmpresasCartera(cut)[0].ChangeAsync(new() { Value = true });
+        await CampoPorEtiqueta(cut, CampoCoordinador).ChangeAsync(new() { Value = CoordinadoraId.ToString() });
         await GuardarAsync(cut);
 
         var alta = _mediador.Enviadas.OfType<CrearUsuarioCommand>().Should().ContainSingle().Subject;
         alta.TenantsCartera.Should().Equal(BeneficiarioNorte);
+        alta.CoordinadorUsuarioId.Should().Be(CoordinadoraId);
         var creada = _identidad.Creadas.Should().ContainSingle().Subject;
         _catalogo.Incorporadas.Should().Equal((BeneficiarioNorte, creada.Id));
     }
@@ -1710,6 +1723,62 @@ public partial class UsuariosGen2Tests : BunitContext
             .Which.TenantsCartera.Should().BeNull("la cartera es solo de Gestor CAE");
         _catalogo.Incorporadas.Should().BeEmpty();
         _identidad.Creadas.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Al_volver_a_Gestor_CAE_la_cartera_y_el_coordinador_empiezan_de_cero(bool fallaLaSegundaLectura)
+    {
+        Sembrar((Cuenta(MartaId, "marta.r@talveg.es", "Marta Rodríguez"), RolesIdentidad.Administrador));
+        OfrecerCoordinadora();
+        _catalogo.Registrar(BeneficiarioNorte, "Talleres Norte");
+
+        var cut = Renderizar();
+        await cut.Find(".cabecera-listado-primaria button").ClickAsync(new());
+        await EscribirAsync(cut, "Correo", "gestora@talveg.es");
+        await EscribirAsync(cut, "Nombre completo", "Gestora Nueva");
+        await CampoPorEtiqueta(cut, "Rol").ChangeAsync(new() { Value = RolesIdentidad.GestorCae });
+        cut.WaitForAssertion(() => CasillasEmpresasCartera(cut).Should().ContainSingle());
+        await CasillasEmpresasCartera(cut)[0].ChangeAsync(new() { Value = true });
+        await CampoPorEtiqueta(cut, CampoCoordinador).ChangeAsync(new() { Value = CoordinadoraId.ToString() });
+
+        await CampoPorEtiqueta(cut, "Rol").ChangeAsync(new() { Value = RolesIdentidad.Consulta });
+        if (fallaLaSegundaLectura)
+        {
+            _catalogo.LecturasQueFallan = 1;
+            _fuente.EnRol = _ => throw new TimeoutException("Lectura de prueba.");
+        }
+        await CampoPorEtiqueta(cut, "Rol").ChangeAsync(new() { Value = RolesIdentidad.GestorCae });
+
+        if (fallaLaSegundaLectura)
+            CasillasEmpresasCartera(cut).Should().BeEmpty();
+        else
+            CasillasEmpresasCartera(cut).Should().ContainSingle().Which.HasAttribute("checked").Should().BeFalse();
+        await GuardarAsync(cut);
+
+        var alta = _mediador.Enviadas.OfType<CrearUsuarioCommand>().Should().ContainSingle().Subject;
+        alta.TenantsCartera.Should().BeEmpty("solo se guarda lo que se ve marcado");
+        alta.CoordinadorUsuarioId.Should().BeNull();
+        _identidad.Creadas.Should().ContainSingle();
+        _catalogo.Incorporadas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_coordinador_que_ya_no_esta_en_la_lista_no_viaja_en_el_alta()
+    {
+        Sembrar((Cuenta(MartaId, "marta.r@talveg.es", "Marta Rodríguez"), RolesIdentidad.Administrador));
+        OfrecerCoordinadora();
+
+        var cut = Renderizar();
+        await cut.Find(".cabecera-listado-primaria button").ClickAsync(new());
+        await EscribirAsync(cut, "Correo", "gestora@talveg.es");
+        await EscribirAsync(cut, "Nombre completo", "Gestora Nueva");
+        await CampoPorEtiqueta(cut, "Rol").ChangeAsync(new() { Value = RolesIdentidad.GestorCae });
+        await CampoPorEtiqueta(cut, CampoCoordinador).ChangeAsync(new() { Value = Guid.NewGuid().ToString() });
+        await GuardarAsync(cut);
+
+        _mediador.Enviadas.OfType<CrearUsuarioCommand>().Should().ContainSingle().Which.CoordinadorUsuarioId.Should().BeNull();
     }
 
     // ---------- Principal y apoyo en «Asignar empresas» (ADR-011 § 2.7, enmienda 2026-10-08) ----------
