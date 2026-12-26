@@ -59,8 +59,8 @@ public interface ILimiteEmpresaPropia
     /// reintenta: un intento fallido descarta lo rastreado.
     /// <para>
     /// Lo toman también, para no confirmarse a la vez, la baja de cualquier Empresa y las operaciones que la necesitan activa:
-    /// el alta y la restauración de sus Vehículos, las escrituras de los Centros propios y la restauración de cualquier Centro
-    /// (<c>BajaDeEmpresa</c>).
+    /// el alta y la restauración de sus Vehículos, las escrituras de los Centros propios y el alta (a mano o en una
+    /// importación) y la restauración de cualquier Centro (<c>BajaDeEmpresa</c>).
     /// </para>
     /// </summary>
     Task<Result> SerializarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default);

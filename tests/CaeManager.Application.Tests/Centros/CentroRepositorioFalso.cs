@@ -9,8 +9,9 @@ public class CentroRepositorioFalso : ICentroRepository
 
     public List<Centro> Centros { get; } = [];
 
+    /// <summary>Sin los eliminados, como el filtro global del contexto.</summary>
     public Task<Centro?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Centros.FirstOrDefault(c => c.Id == id));
+        Task.FromResult(Centros.FirstOrDefault(c => c.Id == id && !c.EstaEliminado));
 
     /// <summary>
     /// Lo que otra operación confirma en la base mientras se espera el candado. Solo lo ven las lecturas «…Actualizado»,

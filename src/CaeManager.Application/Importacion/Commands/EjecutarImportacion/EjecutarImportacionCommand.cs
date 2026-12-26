@@ -557,6 +557,8 @@ public class EjecutarImportacionCommandHandler(
                 .Where(a => a.FechaBaja is not null && a.FechaBaja.Value != a.FechaAlta && hoy < a.FechaBaja.Value)
                 .Select(a => (a.TrabajadorId, a.CentroId))
                 .ToHashSet();
+            // El catálogo de Centros se leyó antes de esperar: uno dado de baja entretanto ya no existe para esta hoja.
+            var centrosActivos = (await centrosContext.Centros.Select(c => c.Id).ToListAsync(ct)).ToHashSet();
 
             // A diferencia de las demás hojas, el análisis NO deduplica pares
             // (trabajador, centro) repetidos dentro del propio archivo: la hoja
@@ -592,6 +594,8 @@ public class EjecutarImportacionCommandHandler(
                 }
 
                 var busquedaCentro = centrosPorNombre.Buscar(fila.NombreCentro, out var centroId);
+                if (busquedaCentro == ResultadoBusquedaPorNombre.Unico && !centrosActivos.Contains(centroId))
+                    busquedaCentro = ResultadoBusquedaPorNombre.NoExiste;
                 if (busquedaCentro == ResultadoBusquedaPorNombre.Ambiguo)
                 {
                     // Esta plantilla no recoge el Cliente empresarial del Centro, así que no hay forma de elegir entre

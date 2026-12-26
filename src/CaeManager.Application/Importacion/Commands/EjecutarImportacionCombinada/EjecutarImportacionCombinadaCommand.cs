@@ -192,6 +192,10 @@ public class EjecutarImportacionCombinadaCommandHandler(
         foreach (var cliente in await empresasContext.Empresas.Where(e => e.EsCritico != null).ToListAsync(cancellationToken))
             clientesIdPorRazonSocial.Agregar(cliente.RazonSocial, cliente.Id);
 
+        // Las Empresas (también en posición de Cliente empresarial) que crea esta carga, y las que usan sus Centros nuevos.
+        var empresasDeEstaCarga = new HashSet<Guid>();
+        var empresasDeCentrosNuevos = new HashSet<Guid>();
+
         var clientesCreados = 0;
         var clientesActualizados = 0;
 
@@ -306,6 +310,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
             {
                 var cliente = Empresa.CrearComoCliente(fila.RazonSocial, fila.Cif, fila.EsCritico, notas: null, ejecutivoUsuarioId: null);
                 empresaRepositorio.Agregar(cliente);
+                empresasDeEstaCarga.Add(cliente.Id);
                 razonesSocialesEscritas.Add(cliente.RazonSocial);
                 clientesPorCif[fila.Cif.Trim().ToUpperInvariant()] = cliente;
                 clientesIdPorRazonSocial.Fijar(fila.RazonSocial, cliente.Id);
@@ -457,6 +462,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 {
                     empresa = new Empresa(fila.RazonSocial);
                     empresaRepositorio.Agregar(empresa);
+                    empresasDeEstaCarga.Add(empresa.Id);
                     empresasPorRazonSocial.Agregar(fila.RazonSocial, empresa);
                     empresasCreadas++;
                     ambito.RegistrarEmpresaCreada(empresa.Id);
@@ -634,6 +640,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 centroRepositorio.Agregar(centro);
                 centrosPorClienteYNombre.Agregar(clave, centro);
                 centrosCreados++;
+                empresasDeCentrosNuevos.UnionWith([clienteId, empresaId]);
             }
             catch (ArgumentException ex)
             {
@@ -764,7 +771,8 @@ public class EjecutarImportacionCombinadaCommandHandler(
         // D-P11: con Empresas propias nuevas, el guardado va bajo el candado de Empresa propia del Tenant y repite el
         // recuento que decide contra lo que otra operación haya confirmado desde el de cada fila, que va sin candado.
         // También con filas omitidas por el límite: su aviso sale de ahí, solo si esta confirmación guarda la marca.
-        if (empresasCreadas == 0 && !limiteRechazado)
+        // Y con Centros nuevos, como CrearCentroCommand: es el candado de la baja de sus Empresas.
+        if (empresasCreadas == 0 && !limiteRechazado && centrosCreados == 0)
         {
             if (!await operacionImportacionRepositorio.GuardarSiOperacionNuevaAsync(cancellationToken))
                 return ResultadoImportacionCombinadaDto.YaEjecutada();
@@ -785,6 +793,10 @@ public class EjecutarImportacionCombinadaCommandHandler(
                     invalidadorAlcance?.Invalidar();
                     if (!await ambito.SigueDentroBajoElCandadoAsync(alcanceDatos, ct))
                         return Result.Fallo(ErroresCargaMasiva.AmbitoCambiadoAlConfirmar);
+                    var yaExistentes = empresasDeCentrosNuevos.Except(empresasDeEstaCarga).ToList();
+                    if (yaExistentes.Count > 0
+                        && await empresasContext.Empresas.CountAsync(e => yaExistentes.Contains(e.Id), ct) != yaExistentes.Count)
+                        return Result.Fallo(ErroresCargaMasiva.EmpresaDadaDeBajaAlConfirmar);
                     if (await limiteEmpresaPropia.ComprobarGuardadoAsync(empresasCreadas, ct) is { } limite)
                         return Result.Fallo(limite);
                     if (await operacionImportacionRepositorio.GuardarSiOperacionNuevaAsync(ct))

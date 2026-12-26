@@ -46,7 +46,8 @@ public class CrearCentroCommandValidator : AbstractValidator<CrearCentroCommand>
 public class CrearCentroCommandHandler(
     ICentroRepository repositorio, IEmpresasQueryContext empresasContext,
     ITiposDocumentoQueryContext tiposDocumentoContext, ITipoDocumentoCentroRepository tipoDocumentoCentroRepositorio,
-    IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork)
+    IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
+    ILimiteEmpresaPropia empresaPropia, IInvalidadorAlcance invalidadorAlcance)
     : IRequestHandler<CrearCentroCommand, Result<Guid>>
 {
     /// <summary>
@@ -78,7 +79,25 @@ public class CrearCentroCommandHandler(
         "Información de riesgos del puesto"
     ];
 
+    /// <summary>
+    /// Bajo el mismo candado que la baja de sus Empresas (<c>BajaDeEmpresa</c>): la que se lee activa aquí sigue activa al confirmar.
+    /// </summary>
     public async Task<Result<Guid>> Handle(CrearCentroCommand request, CancellationToken cancellationToken)
+    {
+        var centroId = Guid.Empty;
+        var resultado = await empresaPropia.SerializarAsync(async ct =>
+        {
+            invalidadorAlcance.Invalidar();
+            var alta = await CrearAsync(request, ct);
+            if (alta.EsExitoso)
+                centroId = alta.Valor;
+            return alta;
+        }, cancellationToken);
+
+        return resultado.EsExitoso ? Result.Exito(centroId) : Result.Fallo<Guid>(resultado.Error);
+    }
+
+    private async Task<Result<Guid>> CrearAsync(CrearCentroCommand request, CancellationToken cancellationToken)
     {
         // Verificación de Ids ajenos — ver P0-1 de Project-Hydra-Negocio/MATURITY_REVIEW.md. Centro.ClienteId
         // repunta contra Empresas desde F3b (CentroConfiguration): "Cliente" es una Empresa contraparte

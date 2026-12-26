@@ -46,6 +46,8 @@ public class RecomprobacionDeCarteraBajoCandadoTests
     private static readonly Type[] Candados =
     [
         typeof(ISerializacionAltasAcreditacionEmpresa),
+        // El mismo candado, pedido por la baja de Centros.
+        typeof(CaeManager.Application.Asignaciones.ISerializacionAsignaciones),
         typeof(ILimiteEmpresaPropia),
         typeof(IBloqueoCarteraUsuario),
         // Los bloqueos del cambio de CIF (la Empresa FOR UPDATE y sus contratos de acceso FOR SHARE).

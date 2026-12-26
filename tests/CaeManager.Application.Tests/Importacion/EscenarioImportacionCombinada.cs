@@ -32,11 +32,14 @@ internal sealed class EscenarioImportacionCombinada
     /// <summary>Límite de D-P11; sin asignar, el de un Tenant sin Producto Contratado P.</summary>
     public CaeManager.Application.Empresas.ILimiteEmpresaPropia? Limite { get; set; }
 
+    /// <summary>Las Empresas activas que ve el último <see cref="Handler"/>: quitar una es darla de baja mientras la carga corre.</summary>
+    public DocumentosFalsos.EmpresasQueryContextFalso? EmpresasEnLaBase { get; private set; }
+
     public EjecutarImportacionCombinadaCommandHandler Handler(
         IAlcanceDatosService? alcance = null, AutoridadCargaMasiva autoridad = AutoridadCargaMasiva.Total)
     {
         // Lo que "ya está en la base" en cada ejecución: se relee del repositorio, como haría una segunda lectura real.
-        var empresas = new DocumentosFalsos.EmpresasQueryContextFalso();
+        var empresas = EmpresasEnLaBase = new DocumentosFalsos.EmpresasQueryContextFalso();
         empresas.ListaEmpresas.AddRange(EmpresaRepositorio.Empresas
             .Where(e => e.TenantId == EmpresaRepositorio.TenantPropietarioId && !e.EstaEliminado));
         empresas.ListaRelacionesEmpresariales.AddRange(RelacionesExistentes);

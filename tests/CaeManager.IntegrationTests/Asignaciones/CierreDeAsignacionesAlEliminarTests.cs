@@ -1,5 +1,6 @@
 using CaeManager.Application.Centros.Commands.EliminarCentro;
 using CaeManager.Application.Trabajadores.Commands.EliminarTrabajador;
+using CaeManager.Application.Common;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Empresas;
@@ -77,7 +78,8 @@ public class CierreDeAsignacionesAlEliminarTests : IAsyncLifetime
         {
             var handler = new EliminarCentroCommandHandler(
                 new CentroRepository(contexto), new AsignacionRepository(contexto),
-                new AlcanceDatosServiceFalso(), contexto, new CurrentUserServiceFalso(Guid.NewGuid()));
+                new AlcanceDatosServiceFalso(), contexto, new CurrentUserServiceFalso(Guid.NewGuid()),
+                new SerializacionAltasSinBloqueo(), new InvalidadorAlcanceInerte(), new TenantActualAmbiental { TenantId = _tenant });
 
             var resultado = await handler.Handle(
                 new EliminarCentroCommand(_centroId), CancellationToken.None);
@@ -134,7 +136,8 @@ public class CierreDeAsignacionesAlEliminarTests : IAsyncLifetime
         {
             var handler = new EliminarCentroCommandHandler(
                 new CentroRepository(contexto), new AsignacionRepository(contexto),
-                new AlcanceDatosServiceFalso(), contexto, new CurrentUserServiceFalso(Guid.NewGuid()));
+                new AlcanceDatosServiceFalso(), contexto, new CurrentUserServiceFalso(Guid.NewGuid()),
+                new SerializacionAltasSinBloqueo(), new InvalidadorAlcanceInerte(), new TenantActualAmbiental { TenantId = _tenant });
 
             await handler.Handle(new EliminarCentroCommand(_centroId), CancellationToken.None);
         }
