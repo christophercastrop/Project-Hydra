@@ -12218,7 +12218,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<DateTime>("CreadoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<Guid>("DocumentoRespaldoId")
+                    b.Property<Guid?>("DocumentoRespaldoId")
+                        .IsRequired()
                         .HasColumnType("uuid");
 
                     b.Property<DateTime?>("EliminadoEnUtc")
@@ -13062,7 +13063,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasColumnType("character varying(1000)");
 
                     b.Property<string>("Estado")
-                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasColumnType("text");
 
@@ -13070,11 +13070,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime?>("IniciadoEnUtc")
-                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("Intentos")
-                        .IsConcurrencyToken()
                         .HasColumnType("integer");
 
                     b.Property<string>("PayloadCrudo")
@@ -15296,7 +15294,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime?>("VigenciaHasta")
-                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
