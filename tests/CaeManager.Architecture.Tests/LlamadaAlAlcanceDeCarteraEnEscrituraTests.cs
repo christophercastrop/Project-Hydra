@@ -499,7 +499,9 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
             "autoservicio (IComandoDeAutoservicio): guarda qué KPI ve el propio usuario", Autoservicio: true),
         ["Documentos.ApuntarArchivoSubidoCommandHandler"] = new(
             "anota la clave de un archivo que se va a guardar, en la carpeta del Tenant activo; no nombra ninguna entidad " +
-            "de la cartera: la cartera la comprueba el comando que después crea o renueva el Documento"),
+            "de la cartera: la cartera la comprueba el comando que después crea o renueva el Documento",
+            Guardas: [new(typeof(CaeManager.Application.Common.Archivos.ClavesDeAlmacen),
+                nameof(CaeManager.Application.Common.Archivos.ClavesDeAlmacen.EsDeLaCarpetaDelTenant))]),
         ["Documentos.GuardarFirmaGuardadaUsuarioCommandHandler"] = new(
             "guarda la firma habitual del propio usuario (un usuario, una firma); no toca ningún Documento"),
         ["Reportes.RegistrarHistorialInformeCommandHandler"] = new(

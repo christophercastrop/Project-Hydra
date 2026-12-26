@@ -1,4 +1,5 @@
 using CaeManager.Application.Common.Archivos;
+using CaeManager.Domain.Common;
 using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Infrastructure.Persistence.Repositories;
@@ -12,7 +13,7 @@ public sealed class RegistroArchivosPendientes(CaeManagerDbContext dbContext) : 
     public Task ApuntarAsync(Guid tenantId, string clave, CancellationToken cancellationToken) =>
         dbContext.Database.ExecuteSqlAsync($"""
             INSERT INTO "ArchivosPendientesDeReferencia" ("Id", "TenantId", "Clave", "GuardadoEnUtc")
-            VALUES (gen_random_uuid(), {tenantId}, {clave}, clock_timestamp())
+            VALUES ({IdentificadorEntidad.Nuevo()}, {tenantId}, {clave}, clock_timestamp())
             ON CONFLICT ("TenantId", "Clave") DO NOTHING
             """, cancellationToken);
 }

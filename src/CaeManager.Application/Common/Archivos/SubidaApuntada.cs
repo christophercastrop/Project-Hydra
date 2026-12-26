@@ -1,4 +1,5 @@
 using CaeManager.Application.Documentos.Commands.ApuntarArchivoSubido;
+using CaeManager.Domain.Common;
 using MediatR;
 
 namespace CaeManager.Application.Common.Archivos;
@@ -16,6 +17,9 @@ public static class SubidaApuntada
         {
             var resultado = await mediador.Send(new ApuntarArchivoSubidoCommand(clave), ct);
             if (resultado.EsFallido)
-                throw new InvalidOperationException($"No se apuntó el archivo que se iba a guardar ({resultado.Error.Codigo}).");
+                throw new SubidaNoApuntadaException(resultado.Error);
         }, cancellationToken);
 }
+
+/// <summary>No se guardó el archivo porque no se pudo apuntar. El mensaje es el del comando y se puede enseñar.</summary>
+public sealed class SubidaNoApuntadaException(Error error) : Exception(error.Mensaje);
