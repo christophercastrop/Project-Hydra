@@ -204,7 +204,7 @@ else
         </div>
     }
 
-    @if (FaltanBloqueos && !VerVehiculos)
+    @if (FaltanBloqueos && !VerVehiculos && _trabajadores.Count > 0)
     {
         <BandaAccion Tono="TonoBanda.Advertencia" TextoEnlace="@Textos["ReintentarCentro360"]" OnEnlace="ReintentarBloqueosAsync">
             @Textos["BloqueosNoLeidosCentro"]
@@ -238,7 +238,7 @@ else
     {
         @if (MostrarEnlacesCentro360)
         {
-            <EstadoVacio Titulo="Todos al día" Descripcion="@($"Los {_trabajadores.Count} trabajadores de este centro tienen su documentación completa.")">
+            <EstadoVacio Titulo="@(FaltanBloqueos ? Textos["DocumentacionCompletaCentro"].Value : "Todos al día")" Descripcion="@($"Los {_trabajadores.Count} trabajadores de este centro tienen su documentación completa.")">
                 <Accion>
                     <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="VerCentroCompleto">
                         Ver los @_trabajadores.Count en Centro 360
@@ -248,7 +248,7 @@ else
         }
         else
         {
-            <EstadoVacio Titulo="Todos al día" Descripcion="@($"Los {_trabajadores.Count} trabajadores de este centro tienen su documentación completa.")" />
+            <EstadoVacio Titulo="@(FaltanBloqueos ? Textos["DocumentacionCompletaCentro"].Value : "Todos al día")" Descripcion="@($"Los {_trabajadores.Count} trabajadores de este centro tienen su documentación completa.")" />
         }
     }
     else

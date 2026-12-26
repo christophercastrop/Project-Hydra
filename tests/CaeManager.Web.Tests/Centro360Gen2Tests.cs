@@ -1373,6 +1373,41 @@ public partial class Centro360Gen2Tests : BunitContext
     }
 
     /// <summary>
+    /// La fila desplegada de la lista de Centros recorta a quien tiene incidencias: quien tiene el acceso bloqueado sale aunque sus
+    /// documentos estén vigentes. Mientras no se sepa quién está bloqueado, no se dice «Todos al día».
+    /// </summary>
+    [Fact]
+    public async Task La_lista_de_Centros_ensena_al_bloqueado_con_sus_documentos_vigentes()
+    {
+        var id = Guid.NewGuid();
+        var mediador = Registrar(new MediatorFalso { FallarBloqueos = true });
+        var bloqueado = Asignado("Juan Pérez", EstadoDocumento.Vigente, Documento("Formación PRL", EstadoDocumento.Vigente, new DateOnly(2027, 4, 17)));
+        var libre = Asignado("Marco Vila", EstadoDocumento.Vigente, Documento("Formación PRL", EstadoDocumento.Vigente, new DateOnly(2027, 4, 17)));
+        mediador.Asignaciones[id] = [bloqueado, libre];
+        mediador.Bloqueos[id] = [new(id, "Centro Norte", bloqueado.TrabajadorId, "Juan Pérez", Guid.NewGuid(), "Certificado de la Empresa")];
+
+        var cut = Render<AcordeonAsignacionesCentro>(p => p
+            .Add(a => a.CentroId, id)
+            .Add(a => a.CentroNombre, "Centro Norte")
+            .Add(a => a.EmpresaId, Guid.NewGuid())
+            .Add(a => a.EmpresaNombre, "Ibertec GmbH")
+            .Add(a => a.SoloIncidencias, true)
+            .Add(a => a.ModoListado, true)
+            .Add(a => a.MostrarEnlacesCentro360, false));
+
+        cut.WaitForAssertion(() => cut.Find(".banda-accion").TextContent.Should().Contain(AvisoBloqueosNoLeidos));
+        cut.Markup.Should().NotContain("Todos al día").And.Contain("Documentación completa");
+
+        mediador.FallarBloqueos = false;
+        await cut.Find(".banda-accion-enlace").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.FindAll(".banda-accion").Should().BeEmpty());
+        var fila = cut.FindAll(".lista-trabajadores-acordeon .fila-relacion").Should().ContainSingle().Subject;
+        fila.TextContent.Should().Contain("Juan Pérez").And.Contain("Certificado de la Empresa");
+        cut.Markup.Should().Contain("1 trabajador al día no se muestra aquí");
+    }
+
+    /// <summary>
     /// Lo único que aún marca «Bloqueado» al Centro es la plataforma del Cliente empresarial (D-7), y se rotula así, no como
     /// «Acceso bloqueado», que sugeriría el bloqueo de un Trabajador.
     /// </summary>

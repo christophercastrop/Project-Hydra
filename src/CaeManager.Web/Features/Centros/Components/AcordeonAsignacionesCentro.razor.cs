@@ -222,8 +222,24 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
 
     private bool FaltanBloqueos => Bloqueos is null ? _errorBloqueosPropios : BloqueosNoLeidos;
 
-    private Task ReintentarBloqueosAsync() =>
-        Bloqueos is null ? CargarBloqueosPropiosAsync(_cargaLista, CentroId) : OnReintentarBloqueos.InvokeAsync();
+    private bool _reintentandoBloqueos;
+
+    private async Task ReintentarBloqueosAsync()
+    {
+        if (_reintentandoBloqueos) return;
+        _reintentandoBloqueos = true;
+        try
+        {
+            if (Bloqueos is null)
+                await CargarBloqueosPropiosAsync(_cargaLista, CentroId);
+            else
+                await OnReintentarBloqueos.InvokeAsync();
+        }
+        finally
+        {
+            _reintentandoBloqueos = false;
+        }
+    }
 
     /// <summary>
     /// «Bloqueado» del Trabajador: un bloqueo de acceso del Centro o, en Centro 360, un documento que bloquea en la plataforma
@@ -702,9 +718,12 @@ public partial class AcordeonAsignacionesCentro : ComponentBase, IDisposable
         }
     }
 
-    /// <summary>Lista realmente pintada — recortada a incidencias en la vista previa de /centros, completa en Centro 360.</summary>
+    /// <summary>
+    /// Lista realmente pintada — recortada a incidencias en la vista previa de /centros, completa en Centro 360. Quien tiene el
+    /// acceso bloqueado es una incidencia aunque sus documentos estén vigentes (el bloqueo puede venir de su Empresa).
+    /// </summary>
     private IReadOnlyList<TrabajadorAsignacionDocumentacionDto> TrabajadoresAMostrar =>
-        SoloIncidencias ? _trabajadores.Where(t => t.PeorEstado != EstadoDocumento.Vigente).ToList() : _trabajadores;
+        SoloIncidencias ? _trabajadores.Where(t => t.PeorEstado != EstadoDocumento.Vigente || EstaBloqueado(t.TrabajadorId)).ToList() : _trabajadores;
 
     private int TrabajadoresOcultosAlDia => SoloIncidencias ? _trabajadores.Count - TrabajadoresAMostrar.Count : 0;
 
