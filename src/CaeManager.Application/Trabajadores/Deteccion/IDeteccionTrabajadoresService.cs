@@ -12,8 +12,9 @@ public interface IDeteccionTrabajadoresService
 {
     /// <summary>
     /// Devuelve <c>null</c> solo cuando el listado se leyó y se comparó,
-    /// también si no encontró altas ni bajas. Si la detección no llegó a
-    /// hacerse (no correspondía), devuelve el motivo, con el que se descarta
+    /// también si no encontró altas ni bajas. El procesador guarda las
+    /// detecciones y sus avisos junto con el cierre del trabajo.
+    /// Si la detección no correspondía, devuelve el motivo para descartar
     /// el trabajo (ver <see cref="TrabajoAnalisisDocumento.MarcarDescartado"/>).
     /// Un fallo real lanza. El motivo se guarda: es un texto fijo, sin datos
     /// personales.
