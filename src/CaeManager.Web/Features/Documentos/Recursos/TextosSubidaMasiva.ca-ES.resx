@@ -360,6 +360,9 @@
   <data name="FechaFutura" xml:space="preserve">
     <value>La data d'emissió no pot ser futura.</value>
   </data>
+  <data name="ErrorSinRespuesta" xml:space="preserve">
+    <value>No sabem si aquest document s'ha creat. Comprova-ho abans de tornar-lo a pujar.</value>
+  </data>
   <data name="ErrorGuardar" xml:space="preserve">
     <value>No hem pogut desar aquest document. Torna-ho a provar.</value>
   </data>

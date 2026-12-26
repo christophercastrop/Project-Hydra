@@ -4,6 +4,7 @@ using AngleSharp.Dom;
 using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Commands.ConfirmarDocumentoPropuestoPorIa;
+using CaeManager.Application.Documentos.Commands.ApuntarArchivoSubido;
 using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.Documentos.Queries.DetectarCamposDocumento;
 using CaeManager.Application.DocumentosIa.Common;
@@ -80,28 +81,36 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
     }
 
     [Fact]
-    public async Task Si_falla_la_limpieza_tras_un_alta_fuera_de_cartera_se_registra_la_huella()
+    public async Task Si_el_alta_no_responde_no_se_borra_el_archivo_y_se_pide_comprobarlo()
     {
-        var tenantPropietarioId = Guid.NewGuid();
-        var registro = Services.CapturarRegistroM9<SubidaMasiva>();
         PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
-        _mediador.CrearResultado = Result.Fallo<Guid>(Error.Crear("Documento.PropietarioNoEncontrado", "El trabajador no existe."));
-        _almacenamiento.ArchivoGuardado = $"{tenantPropietarioId:N}/ruta-privada.pdf";
-        _almacenamiento.FalloAlBorrar = new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba);
+        _mediador.CrearPendiente = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.CrearPendiente.SetException(new TimeoutException("se perdió la respuesta"));
         var cut = Render<SubidaMasiva>();
-        await ProcesarAsync(cut, "ajeno.pdf");
-        var item = ((System.Collections.IList)Campo<object>(cut.Instance, "_items"))[0]!;
-        var claveLocal = (Guid)item.GetType().GetProperty("ClaveLocal")!.GetValue(item)!;
+        await ProcesarAsync(cut, "propuesta.pdf");
 
         await GestionarYConfirmarAsync(cut);
 
-        FilaDe(cut, "ajeno.pdf").QuerySelector(".item-subida-masiva-error")!.TextContent.Should().Be("El trabajador no existe.");
-        cut.Find(".progreso-subida-masiva").TextContent.Should().Contain("0 creados");
-        _almacenamiento.Eliminados.Should().Be(1);
-        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException),
-            "Quedó un archivo huérfano en almacenamiento tras un alta fallida.",
-            $"TenantId={tenantPropietarioId}", "HuellaArchivo=b5371bc2f24c", $"ClaveLocal={claveLocal}", "Extension=.pdf");
-        registro.DebeEstarLimpioDeDatosPersonales(_almacenamiento.ArchivoGuardado, "ruta-privada.pdf", "ajeno.pdf");
+        _almacenamiento.Eliminados.Should().Be(0, "el Documento puede existir ya con ese archivo");
+        FilaDe(cut, "propuesta.pdf").QuerySelector(".item-subida-masiva-error")!.TextContent
+            .Should().Be("No sabemos si este documento se creó. Compruébalo antes de volver a subirlo.");
+        await DisposeComponentsAsync();
+    }
+
+    [Theory]
+    [InlineData(false, "Ahora no puedes guardar archivos.")]
+    [InlineData(true, "No pudimos guardar este documento. Intenta nuevamente.")]
+    public async Task Lo_que_no_se_puede_apuntar_no_se_guarda_ni_llega_al_alta(bool lanza, string mensaje)
+    {
+        PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
+        _mediador.Apuntar = _ => lanza ? throw new TimeoutException("base caída") : Result.Fallo(Error.Crear("ArchivoSubido.Prueba", "Ahora no puedes guardar archivos."));
+        var cut = Render<SubidaMasiva>();
+        await ProcesarAsync(cut, "propuesta.pdf");
+
+        await GestionarYConfirmarAsync(cut);
+
+        _mediador.Recibidas.Select(r => r.Peticion).OfType<ConfirmarDocumentoPropuestoPorIaCommand>().Should().BeEmpty();
+        FilaDe(cut, "propuesta.pdf").QuerySelector(".item-subida-masiva-error")!.TextContent.Should().Be(mensaje);
         await DisposeComponentsAsync();
     }
 
@@ -410,6 +419,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         _mediador.Recibidas.Select(r => r.Peticion).OfType<CrearDocumentoCommand>().Should().BeEmpty("la página no crea Documentos por su cuenta");
         _almacenamiento.Guardados.Should().Be(1);
         _almacenamiento.Eliminados.Should().Be(0);
+        _mediador.Recibidas.Select(r => r.Peticion).OfType<ApuntarArchivoSubidoCommand>().Should().ContainSingle().Which.Clave.Should().Be(comando.ArchivoUrl);
         registro.Entradas.Should().NotContain(entrada => entrada.Contenido.Contains("HuellaArchivo=", StringComparison.Ordinal));
         cut.Find(".item-subida-masiva-badges").TextContent.Should().Contain("Creado tras confirmar");
         await DisposeComponentsAsync();
@@ -990,11 +1000,11 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
     /// Alcance de la Asignacion de Cartera. Esta pantalla no lo decide: el selector de Trabajador se pide con
     /// alcance Cartera y el alta (CrearDocumentoCommand, heredado por la confirmacion) responde «no existe» para
     /// un Trabajador fuera de ella (CrearDocumentoCommandAlcanceCarteraTests, de integracion). Aqui se fija que la
-    /// pantalla pide solo la cartera y que, si el alta rechaza a un usuario fuera de cartera, no queda Documento
-    /// ni archivo guardado y la fila lo cuenta como error.
+    /// pantalla pide solo la cartera y que, si el alta rechaza a un usuario fuera de cartera, no queda Documento,
+    /// el archivo enviado no se borra desde aqui (queda apuntado) y la fila lo cuenta como error.
     /// </summary>
     [Fact]
-    public async Task Un_usuario_fuera_de_cartera_no_crea_documento_y_el_archivo_guardado_se_retira()
+    public async Task Un_usuario_fuera_de_cartera_no_crea_documento_y_su_archivo_queda_apuntado()
     {
         PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
         _mediador.CrearResultado = Result.Fallo<Guid>(Error.Crear("Documento.PropietarioNoEncontrado", "El trabajador no existe."));
@@ -1010,7 +1020,8 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         fila.QuerySelector(".item-subida-masiva-badges")!.TextContent.Should().Contain("Error");
         fila.QuerySelector(".item-subida-masiva-error")!.TextContent.Should().Be("El trabajador no existe.");
         _almacenamiento.Guardados.Should().Be(1);
-        _almacenamiento.Eliminados.Should().Be(1, "sin Documento que lo posea, el archivo guardado se retira");
+        _almacenamiento.Eliminados.Should().Be(0, "un reintento de la base puede rechazar después de haber confirmado");
+        _mediador.Recibidas.Select(r => r.Peticion).OfType<ApuntarArchivoSubidoCommand>().Should().ContainSingle();
         cut.Find(".progreso-subida-masiva").TextContent.Should().Contain("0 creados").And.Contain("1 con error");
         await DisposeComponentsAsync();
     }
@@ -1505,6 +1516,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         public TaskCompletionSource? ComandoCrearRecibido { get; set; }
         public bool FallarCarga { get; set; }
         public Result<Guid>? CrearResultado { get; set; }
+        public Func<ApuntarArchivoSubidoCommand, Result> Apuntar { get; set; } = _ => Result.Exito();
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -1514,6 +1526,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
                 ObtenerTrabajadoresParaSelectorQuery => FallarCarga ? throw new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba) : Trabajadores,
                 ObtenerTiposDocumentoQuery => Tipos,
                 DetectarCamposDocumentoQuery => Result.Exito(Deteccion ?? new DeteccionCamposDocumentoDto(null, null, 0)),
+                ApuntarArchivoSubidoCommand apuntar => Apuntar(apuntar),
                 ConfirmarDocumentoPropuestoPorIaCommand when CrearPendiente is not null => EsperarCreacion<TResponse>(),
                 ConfirmarDocumentoPropuestoPorIaCommand => CrearResultado ?? Result.Exito(Guid.NewGuid()),
                 _ => throw new NotSupportedException(request.GetType().Name)
@@ -1540,8 +1553,6 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
     {
         public int Guardados { get; private set; }
         public int Eliminados { get; private set; }
-        public string ArchivoGuardado { get; set; } = "archivo";
-        public Exception? FalloAlBorrar { get; set; }
 
         /// <summary>Como el almacenamiento real sin hueco en el presupuesto de memoria del proceso.</summary>
         public bool SinMemoria { get; set; }
@@ -1551,13 +1562,13 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
             if (SinMemoria)
                 return Task.FromException<string>(new PresupuestoMemoriaAgotadoException());
             Guardados++;
-            return Task.FromResult(ArchivoGuardado);
+            return Task.FromResult("archivo");
         }
         public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)
         {
             Eliminados++;
-            return FalloAlBorrar is { } fallo ? Task.FromException(fallo) : Task.CompletedTask;
+            return Task.CompletedTask;
         }
     }
     private sealed class Conversor : IConversorWordPdfService { public Task<byte[]> ConvertirAPdfAsync(byte[] contenidoDocx, CancellationToken cancellationToken = default) => throw new NotSupportedException(); }
