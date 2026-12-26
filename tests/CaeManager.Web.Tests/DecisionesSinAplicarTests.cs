@@ -57,6 +57,7 @@ public partial class ValidacionInboundConBackendTests
 
         cut.Find("input[data-filtro-pantalla]").Input("Ana");
 
+        cut.FindAll("tr[data-documento]").Should().ContainSingle();
         cut.FindAll(".dsa").Should().ContainSingle();
         _mediador.LecturasSinAplicar.Should().Be(1);
     }
