@@ -2644,14 +2644,15 @@ public partial class ComunicacionesGen2Tests : BunitContext
         var (cut, mediador) = Renderizar(escenario);
         await SeleccionarFila(cut, "Primera conversación");
         await Escribir(cut, "Va adjunto el TC2.");
-        var clicYaEnCamino = EnvioPintado(cut, conAtajo: false);
+        // El aviso a la página, sin pasar por el botón, que ya se niega por su cuenta: la página tampoco lo da por bueno.
+        var envioYaPedido = cut.FindComponent<ComposerBar>().Instance.OnEnviar;
         var puerta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var lectura = AdjuntarAsync(cut, new ArchivoRetenido("tc2.pdf", [1, 2, 3], puerta.Task));
 
         cut.WaitForAssertion(() => EnviarDeshabilitado(cut).Should().BeTrue());
         Boton(cut, ".composer-acciones button", "Enviar").GetAttribute("title").Should().Be("Espera a que termine la carga de los adjuntos.");
         await cut.Find(".composer-correo").KeyDownAsync(new KeyboardEventArgs { Key = "Enter", CtrlKey = true });
-        await cut.InvokeAsync(clicYaEnCamino);
+        await cut.InvokeAsync(() => envioYaPedido.InvokeAsync());
         await AdjuntarAsync(cut, ArchivoListo("otro.pdf"));
         EnviarDeshabilitado(cut).Should().BeTrue("la segunda elección se rechaza y la primera sigue leyéndose");
         mediador.Enviados.OfType<ResponderConversacionCommand>().Should().BeEmpty();
