@@ -190,9 +190,22 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
     private IReadOnlyList<ClienteReclamableDto> _clientesReclamables = [];
     private readonly HashSet<Guid> _clientesSeleccionadosReclamar = [];
 
-    private record ClienteReclamableDto(Guid ClienteId, string ClienteRazonSocial, IReadOnlyList<PlazoReclamado> Plazos)
+    private record ClienteReclamableDto(Guid ClienteId, string ClienteRazonSocial, IReadOnlyList<LineaReclamableDto> Lineas)
     {
-        public IReadOnlyList<Guid> DocumentoIds { get; } = [.. Plazos.Select(p => p.DocumentoId)];
+        public IReadOnlyList<PlazoReclamado> Plazos { get; } = [.. Lineas.Select(l => l.Plazo)];
+
+        public IReadOnlyList<Guid> DocumentoIds { get; } = [.. Lineas.Select(l => l.Plazo.DocumentoId)];
+    }
+
+    /// <summary>Lo que la confirmación enseña de cada documento: el plazo que se envía como confirmado y el Centro que lo pide, si no es el propio.</summary>
+    private record LineaReclamableDto(PlazoReclamado Plazo, string TipoDocumentoNombre, string CentroNombre);
+
+    private string TextoPlazo(LineaReclamableDto linea)
+    {
+        var fecha = linea.Plazo.Fecha.ToString("dd/MM/yyyy");
+        return linea.Plazo.CentroId is null
+            ? Textos["ReclamarPlazoPropio", linea.TipoDocumentoNombre, fecha]
+            : Textos["ReclamarPlazoDelCentro", linea.TipoDocumentoNombre, fecha, linea.CentroNombre];
     }
 
     /// <summary>
@@ -1087,13 +1100,14 @@ public partial class TrabajadorDetalle : CaeManager.Web.Components.PaginaInterac
             .SelectMany(c => c.Documentos
                 .Where(d => d.DocumentoId is not null && (d.Estado != EstadoDocumento.Vigente || d.AdelantoReclamable is not null)
                             && VentanaReclamacion.EsReclamable(d.AdelantoReclamable ?? d.FechaVencimiento, hoy))
-                .Select(d => (c.ClienteId, c.ClienteRazonSocial, c.CentroNombre,
-                    Plazo: new PlazoReclamado(d.DocumentoId!.Value, d.AdelantoReclamable ?? d.FechaVencimiento!.Value,
-                        d.AdelantoReclamable is null ? null : c.CentroId))))
+                .Select(d => (c.ClienteId, c.ClienteRazonSocial, Linea: new LineaReclamableDto(
+                    new PlazoReclamado(d.DocumentoId!.Value, d.AdelantoReclamable ?? d.FechaVencimiento!.Value,
+                        d.AdelantoReclamable is null ? null : c.CentroId), d.TipoDocumentoNombre, c.CentroNombre))))
             .GroupBy(x => (x.ClienteId, x.ClienteRazonSocial))
             .Select(g => new ClienteReclamableDto(g.Key.ClienteId, g.Key.ClienteRazonSocial,
-                [.. g.OrderBy(x => x.Plazo.Fecha).ThenBy(x => x.CentroNombre, StringComparer.Ordinal).ThenBy(x => x.Plazo.CentroId)
-                    .Select(x => x.Plazo).DistinctBy(p => p.DocumentoId)]))
+                [.. g.Select(x => x.Linea)
+                    .OrderBy(l => l.Plazo.Fecha).ThenBy(l => l.CentroNombre, StringComparer.Ordinal).ThenBy(l => l.Plazo.CentroId)
+                    .DistinctBy(l => l.Plazo.DocumentoId)]))
             .ToList();
 
         if (clientes.Count == 0)

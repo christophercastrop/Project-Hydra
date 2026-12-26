@@ -2611,6 +2611,8 @@ public partial class Trabajador360Gen2Tests : BunitContext
 
         await cut.Find(".menu-acciones-disparador").ClickAsync(new MouseEventArgs());
         await cut.FindAll("[role=menuitem]").Single(i => i.TextContent.Trim() == "Gestionar").ClickAsync(new MouseEventArgs());
+        cut.Find(".reclamacion-destinatarios").TextContent.Should()
+            .Contain("Formación").And.Contain($"{hoy:dd/MM/yyyy}").And.Contain("Centro Norte", "se confirma el plazo que se enseña");
         await BotonDelPie(cut, "Reclamar").ClickAsync(new MouseEventArgs());
 
         var envio = mediador.Enviadas.OfType<EnviarReclamacionCommand>().Should().ContainSingle().Which;

@@ -134,7 +134,7 @@ public class ObtenerLoteReclamacionPorFiltroQueryHandler(IMediator mediator, Rec
         IReadOnlyList<LoteReclamacionAgrupadoDto> aEmpresas = [];
         if (porEmpresaEmpleadora)
         {
-            var reagrupados = await empresaEmpleadora.ReagruparAsync(lotes, cancellationToken);
+            var reagrupados = await empresaEmpleadora.ReagruparAsync(lotes, centroId, cancellationToken);
             aEmpresas = reagrupados.LotesEmpresaEmpleadora;
             lotes = reagrupados.LotesCliente;
         }

@@ -129,7 +129,7 @@ public class ObtenerReclamacionPorAccesoQueryHandler(
             })
             .Where(l => l.Documentos.Count > 0 || l.PendientesSinFecha!.Count > 0)
             .ToList();
-        var reagrupados = await empresaEmpleadora.ReagruparAsync(lotesCliente, cancellationToken);
+        var reagrupados = await empresaEmpleadora.ReagruparAsync(lotesCliente, request.CentroId, cancellationToken);
         var lotes = reagrupados.LotesEmpresaEmpleadora
             .Where(l => l.TitularId == request.EmpresaId)
             .Where(l => l.Documentos.Count > 0 || (l.PendientesSinFecha ?? []).Count > 0)
@@ -259,7 +259,7 @@ public class ObtenerReclamacionPreventivaEmpresaQueryHandler(
             .Select(t => t.Id).ToHashSet();
 
         var lotesCliente = await mediator.Send(new ObtenerLoteReclamacionQuery(IncluirPendientesSinFecha: true), cancellationToken);
-        var reagrupados = await empresaEmpleadora.ReagruparAsync(lotesCliente, cancellationToken);
+        var reagrupados = await empresaEmpleadora.ReagruparAsync(lotesCliente, centroId: null, cancellationToken);
         var lotes = reagrupados.LotesEmpresaEmpleadora
             .Where(l => l.TitularId == request.EmpresaId)
             .Select(l => l with
