@@ -69,6 +69,9 @@
   <data name="AptosHoy" xml:space="preserve">
     <value>Aptos hoy</value>
   </data>
+  <data name="AptosHoyPorCualquierContrato" xml:space="preserve">
+    <value>Aptos hoy, por cualquier contrato</value>
+  </data>
   <data name="TodaviaNoDisponible" xml:space="preserve">
     <value>Todavía no disponible</value>
   </data>
