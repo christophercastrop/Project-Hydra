@@ -9,6 +9,7 @@ using CaeManager.Application.Integraciones.Queries.ObtenerConexionesIntegracion;
 using CaeManager.Application.Integraciones.Queries.ObtenerEstructuraBuzon;
 using CaeManager.Application.Integraciones.Queries.ObtenerMensajesCarpeta;
 using CaeManager.Web.Components.DesignSystem;
+using FluentValidation;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 
@@ -47,6 +48,8 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
     // El rótulo del botón Confirmar sale de TextosComunes: la regla de Architecture exige que el texto de un disparador de escritura viva en un .resx del módulo (Comunicaciones) o en TextosComunes.
     [Inject] private Microsoft.Extensions.Localization.IStringLocalizer<CaeManager.Web.Recursos.TextosComunes> Comunes { get; set; } = default!;
 
+    [Inject] private Microsoft.Extensions.Localization.IStringLocalizer<CaeManager.Web.Features.Comunicaciones.Recursos.TextosListaConversaciones> Lista { get; set; } = default!;
+
     private IReadOnlyList<ConexionIntegracionListaDto> _conexiones = [];
     private Guid? _conexionSeleccionadaId;
     private bool _cargandoConexiones = true;
@@ -57,6 +60,7 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
     private string? _carpetaSeleccionadaId;
     private bool _cargandoCarpetas;
     private string? _errorCarpetas;
+    private bool _carpetasSinLectura;
     private CancellationTokenSource? _cicloCarpetas;
     private long _generacionCarpetas;
 
@@ -228,11 +232,19 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
         CancelarCargaCarpetas();
         CancelarCargaMensajes();
 
+        await CargarCarpetasAsync();
+    }
+
+    /// <summary>Las carpetas del buzón elegido. También es el «Reintentar» de su error, sin tener que volver a elegir el buzón.</summary>
+    private async Task CargarCarpetasAsync()
+    {
         if (_conexionSeleccionadaId is null) return;
 
         var (generacion, token) = IniciarCargaCarpetas();
         var conexionId = _conexionSeleccionadaId.Value;
         _cargandoCarpetas = true;
+        _errorCarpetas = null;
+        _carpetasSinLectura = false;
         StateHasChanged();
 
         try
@@ -242,6 +254,7 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
             if (actor.Via == TipoViaAcceso.SesionPrivilegiada)
             {
                 _errorCarpetas = "No pudimos leer las carpetas de este buzón.";
+                _carpetasSinLectura = true;
                 return;
             }
 
@@ -402,6 +415,11 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
 
             ToastService.Mostrar("Mensaje enviado.", TonoToast.Exito);
             _redactarVisible = false;
+        }
+        catch (ValidationException ex) when (ex.Errors.Any())
+        {
+            // Un dato que falta o no vale no se arregla reintentando: se dice cuál es.
+            _redactarError = string.Join(" ", ex.Errors.Select(e => e.ErrorMessage).Distinct());
         }
         catch (Exception ex)
         {

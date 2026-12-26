@@ -56,6 +56,13 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
     private IReadOnlyDictionary<Guid, ActividadBuzonDto> _actividad = new Dictionary<Guid, ActividadBuzonDto>();
     private bool _cargando = true;
     private bool _cargaFallida;
+
+    /// <summary>No se pudo saber quién puede responder de cada buzón: el selector se desactiva en vez de ofrecer una lista incompleta.</summary>
+    private bool _elegiblesFallidos;
+
+    /// <summary>No se pudieron leer las Empresas gestionadas: la página lo dice en vez de quedarse sin pastillas.</summary>
+    private bool _empresasFallidas;
+    private bool _reintentando;
     private Guid? _procesandoId;
     private readonly CancellationTokenSource _cancelacion = new();
     private long _generacionCarga;
@@ -75,8 +82,16 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
     {
         try
         {
-            await CargarAsync(_cancelacion.Token);
-            await CargarEmpresasAsync(_cancelacion.Token);
+            // El fallo de los buzones no impide leer las Empresas gestionadas. Van después, y no a la vez: con las pastillas ya
+            // puestas se podría pedir otra Empresa mientras se leen estos.
+            try
+            {
+                await CargarAsync(_cancelacion.Token);
+            }
+            finally
+            {
+                if (!_cancelacion.IsCancellationRequested) await CargarEmpresasAsync(_cancelacion.Token);
+            }
         }
         catch (OperationCanceledException) when (_cancelacion.IsCancellationRequested)
         {
@@ -127,23 +142,49 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
 
     /// <summary>
     /// Las Empresas gestionadas del selector. Fuera de la vista unificada (papel Inbound, Sesión Privilegiada, Usuario de
-    /// Cliente, Soporte TALVEG) el servidor la rechaza y la página sigue como siempre, sin pastillas; un fallo, igual.
+    /// Cliente, Soporte TALVEG) el servidor la rechaza y la página sigue como siempre, sin pastillas. Un fallo no es eso: se
+    /// avisa, con «Reintentar».
     /// </summary>
     private async Task CargarEmpresasAsync(CancellationToken token)
     {
         try
         {
             _empresas = await BuzonesDeTenants.ObtenerTenantsAsync(token);
+            _empresasFallidas = false;
         }
         catch (UnauthorizedAccessException)
         {
             _empresas = [];
+            _empresasFallidas = false;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Logger.LogError("Error al cargar las Empresas gestionadas de los buzones. Tenant {TenantId}. {Diagnostico}",
                 TenantActual.TenantId, DiagnosticoExcepcion.Describir(ex));
             _empresas = [];
+            _empresasFallidas = true;
+        }
+    }
+
+    /// <summary>«Reintentar» de los avisos del Tenant activo: vuelve a leer las Empresas gestionadas si fallaron, y los buzones.</summary>
+    private async Task ReintentarAsync()
+    {
+        if (_reintentando || _procesandoId is not null || _dispuesto) return;
+        _reintentando = true;
+        // Como en cualquier acción, los controles de las filas y las pastillas esperan a que termine la relectura.
+        _procesandoId = Guid.Empty;
+        try
+        {
+            await RecargarSinPropagarAsync();
+            if (_empresasFallidas && !_dispuesto) await CargarEmpresasAsync(_cancelacion.Token);
+        }
+        catch (OperationCanceledException) when (_cancelacion.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            _reintentando = false;
+            _procesandoId = null;
         }
     }
 
@@ -229,7 +270,8 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
             if (generacion != _generacionCarga || token.IsCancellationRequested || SoloConsulta) return;
             _conexiones = conexiones;
             _candidatos = candidatos;
-            _elegibles = elegibles;
+            _elegibles = elegibles ?? new Dictionary<Guid, IReadOnlySet<Guid>>();
+            _elegiblesFallidos = elegibles is null;
             _nombres = nombres;
             _actividad = actividad;
             _cargaFallida = false;
@@ -254,7 +296,8 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
             .OrderBy(c => c.NombreCompleto, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
 
-    private async Task<IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>> ObtenerElegiblesAsync(
+    /// <summary>Null si no se pudieron calcular: no es lo mismo que ninguna cuenta elegible.</summary>
+    private async Task<IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>?> ObtenerElegiblesAsync(
         IReadOnlyList<ConexionIntegracionListaDto> conexiones, IReadOnlyList<CuentaVisibleEnRol> candidatos, CancellationToken token)
     {
         var compartidos = conexiones.Where(c => c.GestorPropietarioId is null).Select(c => c.Id).ToList();
@@ -266,11 +309,11 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // Es un auxiliar del selector: si falla, el listado y el interruptor del acuse siguen y cada selector ofrece solo a su
-            // Responsable actual (OpcionesDeResponsable), en vez de dejar la página sin cargar.
+            // Es un auxiliar del selector: si falla, el listado y el interruptor del acuse siguen y cada selector enseña a su
+            // Responsable actual (OpcionesDeResponsable) desactivado, con aviso y «Reintentar», en vez de dejar la página sin cargar.
             Logger.LogError("Error al calcular los responsables elegibles de los buzones. Tenant {TenantId}. {Diagnostico}",
                 TenantActual.TenantId, DiagnosticoExcepcion.Describir(ex));
-            return new Dictionary<Guid, IReadOnlySet<Guid>>();
+            return null;
         }
     }
 

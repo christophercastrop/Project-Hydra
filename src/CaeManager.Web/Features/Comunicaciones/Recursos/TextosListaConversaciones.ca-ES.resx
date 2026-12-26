@@ -137,4 +137,5 @@
   <data name="SinPropuestasAyuda" xml:space="preserve"><value>Vega proposa un recordatori quan una conversa de correu porta dos dies laborables esperant resposta.</value></data>
   <data name="NombreAsignarClienteEmpresarial" xml:space="preserve"><value>Assignar el Client empresarial</value></data>
   <data name="ListaSinActualizar" xml:space="preserve"><value>No s'ha pogut actualitzar la llista: pot faltar el més recent.</value></data>
+  <data name="MensajeConAdjuntos" xml:space="preserve"><value>Amb adjunts</value></data>
 </root>

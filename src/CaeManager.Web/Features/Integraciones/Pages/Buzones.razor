@@ -8,6 +8,7 @@
 @using CaeManager.Web.Features.Integraciones.Recursos
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosBuzones> Textos
+@inject IStringLocalizer<CaeManager.Web.Recursos.TextosComunes> Comunes
 
 
 <LimiteDeErrores Pagina="this">
@@ -25,6 +26,14 @@
                 <PastillaInterruptor Etiqueta="@empresa.TenantNombre" Activa="@(EmpresaVisible?.TenantId == empresa.TenantId)"
                                      ActivaChanged="_ => ElegirEmpresaAsync(empresa)" />
             }
+        </div>
+    }
+    else if (_empresasFallidas)
+    {
+        <div class="aviso-lectura-fallida" role="alert" data-testid="aviso-empresas-no-cargadas">
+            <span>@Textos["AvisoEmpresasNoCargadas"]</span>
+            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_reintentando"
+                   OnClick="ReintentarAsync" data-testid="reintentar-empresas">@Comunes["Reintentar"]</Boton>
         </div>
     }
     <CabeceraPagina Titulo="@TituloVisible" Integrada="@IntegradaEnConfiguracion">
@@ -77,7 +86,11 @@
     }
     else if (!SoloConsulta && _cargaFallida)
     {
-        <p class="texto-error" role="alert" data-testid="aviso-buzones-no-cargados">@Textos["AvisoCargaFallida"]</p>
+        <div class="aviso-lectura-fallida" role="alert" data-testid="aviso-buzones-no-cargados">
+            <span>@Textos["AvisoCargaFallida"]</span>
+            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_reintentando"
+                   OnClick="ReintentarAsync" data-testid="reintentar-buzones">@Comunes["Reintentar"]</Boton>
+        </div>
     }
     else if (_conexiones.Count == 0)
     {
@@ -88,6 +101,17 @@
         <div class="resumen-buzones" role="group" aria-label="@Textos["Resumen"]">
             <div><b data-testid="total-buzones">@_conexiones.Count</b><span>@Textos["ResumenBuzones"]</span></div>
         </div>
+
+        @if (_elegiblesFallidos && !SoloConsulta)
+        {
+            <AuthorizeView Roles="@RolAdministrador" Context="autorizacionElegibles">
+                <div class="aviso-lectura-fallida" role="alert" data-testid="aviso-responsables-no-cargados">
+                    <span>@Textos["AvisoResponsablesNoCargados"]</span>
+                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Cargando="_reintentando"
+                           OnClick="ReintentarAsync" data-testid="reintentar-responsables">@Comunes["Reintentar"]</Boton>
+                </div>
+            </AuthorizeView>
+        }
 
         <TarjetaListado>
             <Contenido>
@@ -140,7 +164,7 @@
                                                 <select class="selector-responsable" aria-label="@Textos["AriaResponsable", conexion.Nombre]"
                                                         data-testid="selector-responsable"
                                                         @key="claves.De((conexion.Id, _versionSelectores))"
-                                                        disabled="@(_procesandoId is not null)"
+                                                        disabled="@(_procesandoId is not null || _elegiblesFallidos)"
                                                         @onchange="e => CambiarResponsableAsync(conexion, e.Value?.ToString())">
                                                     <option value="" selected="@(conexion.ResponsableUsuarioId is null)">@Textos["SinResponsable"]</option>
                                                     @foreach (var opcion in OpcionesDeResponsable(conexion))

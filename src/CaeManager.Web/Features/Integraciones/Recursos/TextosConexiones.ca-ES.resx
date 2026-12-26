@@ -141,4 +141,13 @@
   <data name="ErrorMicrosoft" xml:space="preserve">
     <value>Microsoft ha cancel·lat la connexió o ha retornat un error. No s&apos;ha connectat cap bústia; pots tornar-ho a provar.</value>
   </data>
+  <data name="ConectoresNoCargados" xml:space="preserve">
+    <value>No hem pogut carregar els connectors</value>
+  </data>
+  <data name="ConectoresNoCargadosTexto" xml:space="preserve">
+    <value>Torna-ho a provar per veure quins estan actius.</value>
+  </data>
+  <data name="ConectoresNoCargadosTrasCambio" xml:space="preserve">
+    <value>El canvi s&apos;ha desat, però no hem pogut tornar a llegir la llista. Torna-ho a provar per veure com ha quedat.</value>
+  </data>
 </root>

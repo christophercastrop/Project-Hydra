@@ -241,5 +241,32 @@ public partial class BuzonesAcuseAutomaticoTests
         cut.Find("h1").TextContent.Trim().Should().Be("Buzones de correo");
         cut.FindAll("[data-testid=interruptor-acuse]").Should().ContainSingle();
         cut.FindAll("[data-testid=aviso-buzones-no-cargados]").Should().BeEmpty();
+        cut.FindAll("[data-testid=aviso-empresas-no-cargadas]").Should().BeEmpty("que el servidor no la ofrezca no es un fallo");
+    }
+
+    /// <summary>Un fallo no es «no gestiona otras»: se avisa y, al reintentar, vuelven las pastillas.</summary>
+    [Fact]
+    public void Si_falla_la_lectura_de_las_Empresas_gestionadas_se_avisa_y_al_reintentar_salen_las_pastillas()
+    {
+        var empresas = DosEmpresas();
+        empresas.FalloEmpresas = new InvalidOperationException("empresas caídas");
+        var cut = Renderizar(new MediadorBuzones { Conexiones = [Buzon("cae")] }, empresas: empresas);
+        cut.Find("[data-testid=aviso-empresas-no-cargadas]").GetAttribute("role").Should().Be("alert");
+        cut.FindAll("[data-testid=interruptor-acuse]").Should().ContainSingle("los buzones del Tenant activo siguen");
+
+        empresas.FalloEmpresas = null;
+        cut.Find("[data-testid=reintentar-empresas]").Click();
+
+        cut.FindAll("[data-testid=aviso-empresas-no-cargadas]").Should().BeEmpty();
+        Pulsada(cut).Should().Be("Propia");
+    }
+
+    [Fact]
+    public void Si_fallan_los_buzones_del_Tenant_activo_las_pastillas_de_las_Empresas_gestionadas_siguen()
+    {
+        var cut = Renderizar(new MediadorBuzones { FallaElListado = true }, empresas: DosEmpresas());
+
+        cut.Find("[data-testid=aviso-buzones-no-cargados]").Should().NotBeNull();
+        Pulsada(cut).Should().Be("Propia");
     }
 }

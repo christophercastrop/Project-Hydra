@@ -844,9 +844,9 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
         });
     }
 
-    /// <summary>El cálculo de elegibles es auxiliar del selector: si cae, el listado y el acuse siguen y el selector ofrece al Responsable actual.</summary>
+    /// <summary>El cálculo de elegibles es auxiliar del selector: si cae, el listado y el acuse siguen y el selector enseña al Responsable actual, desactivado y con aviso.</summary>
     [Fact]
-    public void Si_falla_el_calculo_de_elegibles_el_listado_sigue_y_cada_selector_ofrece_solo_a_su_responsable()
+    public void Si_falla_el_calculo_de_elegibles_el_listado_sigue_y_el_selector_se_desactiva_hasta_reintentar()
     {
         var lucia = new CuentaVisibleEnRol(Guid.NewGuid(), "Lucía Sanz", "lucia@ejemplo.test", null);
         var andres = new CuentaVisibleEnRol(Guid.NewGuid(), "Andrés Rey", "andres@ejemplo.test", null);
@@ -863,6 +863,30 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
         mediador.ConsultasElegibles.Should().ContainSingle("control: la consulta se intentó");
         cut.Find("[data-testid=selector-responsable]").QuerySelectorAll("option").Select(o => o.TextContent.Trim())
             .Should().Equal("Sin responsable", "—");
+        cut.Find("[data-testid=selector-responsable]").HasAttribute("disabled").Should().BeTrue("la lista está incompleta");
+        cut.Find("[data-testid=aviso-responsables-no-cargados]").GetAttribute("role").Should().Be("alert");
+
+        mediador.FallaElCalculoDeElegibles = false;
+        cut.Find("[data-testid=reintentar-responsables]").Click();
+
+        cut.FindAll("[data-testid=aviso-responsables-no-cargados]").Should().BeEmpty();
+        var selector = cut.Find("[data-testid=selector-responsable]");
+        selector.HasAttribute("disabled").Should().BeFalse();
+        selector.QuerySelectorAll("option").Should().HaveCount(3, "«Sin responsable» y las dos cuentas elegibles");
+    }
+
+    [Fact]
+    public void Si_fallan_los_buzones_se_pueden_reintentar_desde_el_aviso()
+    {
+        var mediador = new MediadorBuzones { Conexiones = [Buzon("cae")], FallaElListado = true };
+        var cut = Renderizar(mediador);
+        cut.FindAll("[data-testid=fila-buzon]").Should().BeEmpty("control: la lectura falló");
+
+        mediador.FallaElListado = false;
+        cut.Find("[data-testid=reintentar-buzones]").Click();
+
+        cut.FindAll("[data-testid=aviso-buzones-no-cargados]").Should().BeEmpty();
+        cut.FindAll("[data-testid=fila-buzon]").Should().ContainSingle();
     }
 
     [Fact]

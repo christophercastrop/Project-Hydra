@@ -182,6 +182,16 @@
 }
 
 /* Buzones de otra Empresa gestionada: solo consulta, sin acciones. */
+/* Aviso de una lectura que falló, con su «Reintentar» al lado. */
+.aviso-lectura-fallida {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    margin: 0 0 var(--space-3);
+    color: var(--color-danger-700);
+}
+
 .aviso-consulta-empresa {
     margin: 0 0 var(--space-3);
     color: var(--color-text-muted);
