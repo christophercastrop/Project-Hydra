@@ -54,15 +54,7 @@ internal sealed partial class CitasDeAlerta
                 else if (citas.TryPop(out var eraMarcada) && eraMarcada) marcadas--;
             }
             else if (!cierre)
-            {
-                var cabecera = etiqueta.Value.Contains(CabeceraOutlook, StringComparison.OrdinalIgnoreCase);
-                if (cabecera)
-                {
-                    CerrarTramo(0);
-                    historial = false;
-                }
-                divs.Push(cabecera);
-            }
+                divs.Push(etiqueta.Value.Contains(CabeceraOutlook, StringComparison.OrdinalIgnoreCase));
             else if (divs.TryPop(out var eraCabecera) && eraCabecera)
             {
                 CerrarTramo(0);

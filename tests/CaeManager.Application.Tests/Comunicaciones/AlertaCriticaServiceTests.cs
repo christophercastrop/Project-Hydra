@@ -297,6 +297,9 @@ public class AlertaCriticaServiceTests
     [InlineData("<div>Os reenvío esto.</div><div id=\"divRplyFwdMsg\">Asunto: Citación</div><div>Se le cita el 14 de enero.</div><div>" + CasoInicial + "</div>")]
     [InlineData("¿Qué hacemos?<blockquote type=\"cite\">Se le cita el 14 de enero.<br>" + CasoInicial + "</blockquote>")]
     [InlineData("<blockquote style=\"margin:0 0 0 40px\">" + CasoInicial + "</blockquote>")]
+    [InlineData("<blockquote style=\"margin:0 0 0 40px\"><blockquote type=\"cite\">¿Alguna novedad?</blockquote>" + CasoInicial + "</blockquote>")]
+    [InlineData("<div id=\"divRplyFwdMsg\">De: CAE</div><div>&gt; ¿Alguna novedad?</div><div>" + CasoInicial + "</div>")]
+    [InlineData("> ¿Alguna novedad?\nEl lunes, la empresa escribió:\n" + CasoInicial)]
     [InlineData("Gracias.\n" + CasoInicial)]
     [InlineData("Gracias.\n> Nos lo repiten: " + CasoInicial)]
     public async Task Una_linea_escrita_de_nuevo_o_que_anade_texto_a_la_cita_cuenta_como_caso_nuevo(string respuesta)
