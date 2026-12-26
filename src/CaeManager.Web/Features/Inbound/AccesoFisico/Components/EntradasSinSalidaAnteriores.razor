@@ -20,14 +20,23 @@
         {
             <p class="inbound-secundario" data-estado="buscando">@Textos["Buscando", Dia]</p>
         }
-        else if (total > 0)
+        else if (total == 0)
+        {
+            <p class="inbound-secundario" data-estado="ninguna">@Textos["Ninguna", Dia, Dias]</p>
+        }
+        else
         {
             <p data-estado="hay">@(total == 1 ? Textos["Una", Dia, Dias] : Textos["Varias", Dia, Dias, total])</p>
+        }
+        @if (_falloEntradas)
+        {
+            @* Lo contado sigue siendo cierto: solo falla la lista, y el botón de verla la vuelve a pedir. *@
+            <p data-estado="error-entradas">@Textos["ErrorEntradas"]</p>
         }
     </div>
     @if (_fallo)
     {
-        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="ReintentarAsync">@Textos["Reintentar"]</Boton>
+        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="ContarAsync">@Textos["Reintentar"]</Boton>
     }
     else if (_total > 0)
     {
@@ -77,66 +86,110 @@
     /// <summary>La consulta del listado ya leído. Con otra, se vuelve a contar; con la misma, no.</summary>
     [Parameter, EditorRequired] public ObtenerBitacoraIngresosQuery Listado { get; set; } = default!;
 
+    /// <summary>
+    /// El listado se está leyendo. Un circuito hace sus lecturas de una en una: lo que aquí siga pendiente se cancela para no
+    /// hacerle esperar, y se vuelve a pedir cuando termina.
+    /// </summary>
+    [Parameter] public bool Pausado { get; set; }
+
+    /// <summary>Lo que se espera como mucho a cada lectura: mientras dura, las demás del circuito esperan.</summary>
+    [Parameter] public TimeSpan Plazo { get; set; } = TimeSpan.FromSeconds(10);
+
     private ObtenerBitacoraIngresosQuery? _contado;
     private CancellationTokenSource? _lectura;
     private int? _total;
     private bool _fallo;
+    private bool _falloEntradas;
     private bool _cargandoEntradas;
     private IReadOnlyList<IngresoBitacoraDto>? _entradas;
 
     private string Dia => BitacoraIngresosUi.DiaLegible(Listado.Desde!.Value);
 
-    protected override Task OnParametersSetAsync() => Listado == _contado ? Task.CompletedTask : LeerAsync(conEntradas: false);
-
-    private Task ReintentarAsync() => LeerAsync(conEntradas: false);
-
-    private Task AlternarAsync()
+    protected override Task OnParametersSetAsync()
     {
-        if (_entradas is null)
-            return LeerAsync(conEntradas: true);
-        _entradas = null;
-        return Task.CompletedTask;
+        if (Pausado)
+        {
+            Abandonar();
+            return Task.CompletedTask;
+        }
+
+        return Listado == _contado ? Task.CompletedTask : ContarAsync();
     }
 
-    private async Task LeerAsync(bool conEntradas)
+    private void Abandonar()
     {
-        _lectura?.Cancel();
-        _lectura?.Dispose();
-        var token = (_lectura = new CancellationTokenSource()).Token;
+        if (_lectura is not { } lectura)
+            return;
+        // Antes de cancelar: la cancelación puede reanudar la lectura aquí mismo, y tiene que verse ya abandonada.
+        _lectura = null;
+        lectura.Cancel();
+        _cargandoEntradas = false;
+        // Un recuento a medias se repite; el que ya terminó se conserva.
+        if (_total is null)
+            _contado = null;
+    }
+
+    private async Task ContarAsync()
+    {
         _contado = Listado;
-        _fallo = false;
-        _cargandoEntradas = conEntradas;
-        if (!conEntradas)
+        _total = null;
+        _entradas = null;
+        _fallo = _falloEntradas = false;
+        var (vigente, anteriores) = await LeerAsync(conEntradas: false);
+        if (!vigente)
+            return;
+        _total = anteriores?.Total;
+        _fallo = anteriores is null;
+    }
+
+    private async Task AlternarAsync()
+    {
+        if (_entradas is not null)
         {
-            _total = null;
             _entradas = null;
+            return;
         }
 
+        _cargandoEntradas = true;
+        _falloEntradas = false;
+        var (vigente, anteriores) = await LeerAsync(conEntradas: true);
+        if (!vigente)
+            return;
+        _cargandoEntradas = false;
+        _falloEntradas = anteriores is null;
+        if (anteriores is null)
+            return;
+        _total = anteriores.Total;
+        _entradas = anteriores.Total > 0 ? anteriores.Entradas : null;
+    }
+
+    /// <summary>
+    /// <c>Vigente</c> es falso si la lectura se abandonó (otro filtro, otra página u otra pantalla) y su respuesta ya no es de
+    /// nadie. Vigente y sin datos es un fallo, también si se agotó <see cref="Plazo"/>.
+    /// </summary>
+    private async Task<(bool Vigente, EntradasSinSalidaAnterioresDto? Anteriores)> LeerAsync(bool conEntradas)
+    {
+        using var lectura = new CancellationTokenSource();
+        var anterior = _lectura;
+        _lectura = lectura;
+        anterior?.Cancel();
+        using var conPlazo = CancellationTokenSource.CreateLinkedTokenSource(lectura.Token);
+        conPlazo.CancelAfter(Plazo);
+        EntradasSinSalidaAnterioresDto? anteriores = null;
         try
         {
-            var anteriores = await Mediador.Send(new ObtenerEntradasSinSalidaAnterioresQuery(Listado, conEntradas), token);
-            if (token.IsCancellationRequested)
-                return;
-            _total = anteriores.Total;
-            _entradas = conEntradas && anteriores.Total > 0 ? anteriores.Entradas : null;
-        }
-        catch (Exception) when (token.IsCancellationRequested)
-        {
-            // Se cambió el filtro o se salió de la pantalla: la respuesta ya no es de nadie.
-            return;
+            anteriores = await Mediador.Send(new ObtenerEntradasSinSalidaAnterioresQuery(Listado, conEntradas), conPlazo.Token);
         }
         catch (Exception)
         {
-            _fallo = true;
-            _entradas = null;
+            // Lo distingue quien llama: abandonada o fallida.
         }
 
-        _cargandoEntradas = false;
+        if (_lectura != lectura)
+            return (false, null);
+        _lectura = null;
+        return (true, anteriores);
     }
 
-    public void Dispose()
-    {
-        _lectura?.Cancel();
-        _lectura?.Dispose();
-    }
+    public void Dispose() => Abandonar();
 }

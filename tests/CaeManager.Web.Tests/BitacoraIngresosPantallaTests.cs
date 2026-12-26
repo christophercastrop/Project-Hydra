@@ -302,7 +302,8 @@ public class BitacoraIngresosPantallaTests : BunitContext
 
         cut.WaitForAssertion(() => mediador.PedidasAnteriores.Last().Listado.Should().Match<ObtenerBitacoraIngresosQuery>(q =>
             q.CentroId == CentroId && q.Trabajador == "ana" && q.Desde == DesdePorDefecto && q.Hasta == HastaPorDefecto), TimeSpan.FromSeconds(5));
-        AvisoAnteriores(cut).Should().BeEmpty("no hay ninguna anterior");
+        cut.WaitForAssertion(() => AvisoAnteriores(cut).Should().Be(
+            $"No hay entradas sin salida anteriores al {BitacoraIngresosUi.DiaLegible(DesdePorDefecto)} en los 366 días previos."), TimeSpan.FromSeconds(5));
     }
 
     [Fact]
@@ -319,19 +320,22 @@ public class BitacoraIngresosPantallaTests : BunitContext
 
         await cut.Find("[data-pieza=entradas-anteriores] button").ClickAsync(new());
 
-        cut.WaitForAssertion(() => AvisoAnteriores(cut).Should().BeEmpty(), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => AvisoAnteriores(cut).Should().StartWith("No hay entradas sin salida anteriores al"), TimeSpan.FromSeconds(5));
         mediador.PedidasAnteriores.Should().HaveCount(2);
     }
 
-    [Fact]
-    public async Task Al_cambiar_de_filtro_se_abandona_el_recuento_anterior_y_su_respuesta_no_se_pinta()
+    // Las lecturas de un circuito van de una en una: un recuento pendiente retendría la página o el filtro que se acaba de pedir.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_recuento_pendiente_se_abandona_antes_de_que_llegue_el_listado_nuevo_y_luego_se_repite(bool paginando)
     {
-        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);
+        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)], total: 60);
         var lento = new TaskCompletionSource<EntradasSinSalidaAnterioresDto>();
         CancellationToken delLento = default;
-        mediador.Anteriores = (q, token) =>
+        mediador.Anteriores = (_, token) =>
         {
-            if (q.Listado.Trabajador is not null)
+            if (mediador.PedidasAnteriores.Count > 1)
                 return Task.FromResult(new EntradasSinSalidaAnterioresDto(2, []));
             delLento = token;
             return lento.Task;
@@ -339,13 +343,37 @@ public class BitacoraIngresosPantallaTests : BunitContext
         var cut = Cargada();
         cut.WaitForAssertion(() => mediador.PedidasAnteriores.Should().ContainSingle(), TimeSpan.FromSeconds(5));
         AvisoAnteriores(cut).Should().StartWith("Buscando entradas sin salida anteriores al", "sin respuesta no se da por hecho que no haya ninguna");
+        var listadoNuevo = new TaskCompletionSource();
+        mediador.Compuerta = _ => listadoNuevo.Task;
 
-        await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("ana"));
+        var cambio = cut.InvokeAsync(() => paginando
+            ? cut.FindComponent<PaginadorSimple>().Instance.PaginaActualChanged.InvokeAsync(2)
+            : Buscador(cut).Instance.ValorChanged.InvokeAsync("ana"));
+
+        cut.WaitForAssertion(() => delLento.IsCancellationRequested.Should().BeTrue("el listado nuevo aún no ha llegado"), TimeSpan.FromSeconds(5));
+        mediador.PedidasAnteriores.Should().ContainSingle("no se vuelve a contar hasta que el listado llegue");
+        listadoNuevo.SetResult();
+        await cambio;
         cut.WaitForAssertion(() => AvisoAnteriores(cut).Should().StartWith("Hay 2 entradas"), TimeSpan.FromSeconds(5));
-        delLento.IsCancellationRequested.Should().BeTrue("mientras se cuenta, las demás lecturas de la pantalla esperan");
         lento.SetResult(new EntradasSinSalidaAnterioresDto(9, []));
 
+        await cut.InvokeAsync(() => { });
         AvisoAnteriores(cut).Should().StartWith("Hay 2 entradas");
+        mediador.PedidasAnteriores.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Si_el_listado_falla_no_se_habla_de_las_anteriores()
+    {
+        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)], total: 60);
+        mediador.Anteriores = (_, _) => Task.FromResult(new EntradasSinSalidaAnterioresDto(2, []));
+        var cut = Cargada();
+        cut.WaitForAssertion(() => AvisoAnteriores(cut).Should().StartWith("Hay 2 entradas"), TimeSpan.FromSeconds(5));
+        mediador.FallaLaBitacora = true;
+
+        await Cambiar(cut, () => cut.FindComponent<PaginadorSimple>().Instance.PaginaActualChanged.InvokeAsync(2));
+
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=entradas-anteriores]").Should().BeEmpty(), TimeSpan.FromSeconds(5));
     }
 
     [Fact]

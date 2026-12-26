@@ -24,6 +24,12 @@
   <data name="Error" xml:space="preserve">
     <value>No se pudo comprobar si hay entradas sin salida anteriores al {0}.</value>
   </data>
+  <data name="Ninguna" xml:space="preserve">
+    <value>No hay entradas sin salida anteriores al {0} en los {1} días previos.</value>
+  </data>
+  <data name="ErrorEntradas" xml:space="preserve">
+    <value>No se pudieron cargar las entradas anteriores. Vuelve a intentarlo.</value>
+  </data>
   <data name="Reintentar" xml:space="preserve">
     <value>Reintentar</value>
   </data>

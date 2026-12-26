@@ -133,7 +133,7 @@
 
     @if (_consultaAnteriores is { } consultaAnteriores)
     {
-        <EntradasSinSalidaAnteriores Listado="consultaAnteriores" />
+        <EntradasSinSalidaAnteriores Listado="consultaAnteriores" Pausado="_cargando" />
     }
 
     @if (_cargando)
