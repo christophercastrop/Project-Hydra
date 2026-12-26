@@ -46,4 +46,13 @@ public class RelevanciaCaeServiceTests
 
         RelevanciaCaeService.ConstruirTranscripcion(conversacion).Should().Contain("Iremos el lunes").And.NotContain("Ana Garcia");
     }
+
+    [Fact]
+    public void La_transcripcion_lleva_un_correo_entrante_aunque_diga_venir_del_dominio_reservado()
+    {
+        var conversacion = new Conversacion("Visita a la obra");
+        conversacion.AgregarMensaje(DireccionMensaje.Entrante, conversacion.Canal, "erp" + RemitentesSinEnvioReal.DominioReservado, "<p>Iremos el lunes</p>");
+
+        RelevanciaCaeService.ConstruirTranscripcion(conversacion).Should().Contain("Iremos el lunes");
+    }
 }

@@ -1160,6 +1160,7 @@ public class PaqueteDocumentalVisitaServiceTests
 
         LeerZip(paquete!.Contenido).Values.Should().BeEquivalentTo(["epi-ana"],
             "la aptitud médica de un Trabajador de otra Empresa nunca viaja al Centro");
+        paquete.Fuera.Personas.Should().Equal(["Rosa Ajena"], "el compositor avisa de quién se queda fuera");
     }
 
     [Fact]

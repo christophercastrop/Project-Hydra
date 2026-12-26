@@ -81,7 +81,7 @@ public class ObtenerPaqueteDocumentalVisitaQueryHandler(
 
     public static readonly Error SinArchivos = Error.Crear(
         "PaqueteDocumental.SinArchivos",
-        "No se puede abrir el archivo de ningún documento de este paquete. Vuelve a subirlos.");
+        "No se puede abrir el archivo de ningún documento de este paquete. Inténtalo de nuevo y, si sigue igual, vuelve a subirlos.");
 
     public static readonly Error RolSinDescarga = Error.Crear(
         "PaqueteDocumental.RolSinDescarga",

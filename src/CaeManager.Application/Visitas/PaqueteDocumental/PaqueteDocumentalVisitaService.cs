@@ -39,7 +39,7 @@ public class PaqueteDocumentalVisitaService(
 
     /// <summary>Qué viajaría hoy y qué no, sin abrir ningún archivo.</summary>
     private sealed record SeleccionDeVisita(
-        string CentroNombre, DateOnly FechaInicio, DateOnly FechaFin, IReadOnlyList<string> VinculadosExcluidos,
+        string CentroNombre, DateOnly FechaInicio, DateOnly FechaFin, int CuantosExcluidos, IReadOnlyList<string> VinculadosExcluidos,
         Dictionary<Guid, Asistente> Asistentes, Dictionary<Guid, string> RazonesSociales,
         IReadOnlyList<ArmadoPaqueteDocumental.Candidato> Candidatos, ArmadoPaqueteDocumental.Seleccion Seleccion);
 
@@ -329,7 +329,7 @@ public class PaqueteDocumentalVisitaService(
 
         var hoy = DiaDeNegocio.Hoy();
         return new SeleccionDeVisita(
-            centro.Nombre, visita.FechaInicio, visita.FechaFin, nombresExcluidos,
+            centro.Nombre, visita.FechaInicio, visita.FechaFin, excluidos.Count, nombresExcluidos,
             asistentes, razonesSociales, candidatos,
             ArmadoPaqueteDocumental.Seleccionar(await ConElPlazoDelCentroAsync(candidatos, centro.Id, hoy, cancellationToken), hoy));
     }
@@ -343,10 +343,10 @@ public class PaqueteDocumentalVisitaService(
         var (asistentes, razonesSociales, candidatos, seleccion) =
             (deLaVisita.Asistentes, deLaVisita.RazonesSociales, deLaVisita.Candidatos, deLaVisita.Seleccion);
 
-        if (deLaVisita.VinculadosExcluidos.Count > 0)
+        if (deLaVisita.CuantosExcluidos > 0)
             logger.LogWarning(
                 "Visita {VisitaId}: {Cantidad} trabajador(es) quedan fuera del paquete documental por no cumplir la comprobación de Empresa de la Visita.",
-                visitaId, deLaVisita.VinculadosExcluidos.Count);
+                visitaId, deLaVisita.CuantosExcluidos);
 
         if (candidatos.Count == 0)
         {

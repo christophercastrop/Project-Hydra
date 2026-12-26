@@ -92,13 +92,13 @@ public class RelevanciaCaeService(
 
     /// <summary>
     /// Lo que se manda a clasificar. Sin los mensajes que escribe TALVEG en el hilo y no salen: no son correspondencia y el del
-    /// paquete de una Visita puede nombrar documentos y personas.
+    /// paquete de una Visita puede nombrar documentos y personas. Un correo entrante cuenta siempre, diga venir de donde diga.
     /// </summary>
     internal static string ConstruirTranscripcion(Conversacion conversacion)
     {
         var builder = new StringBuilder();
         foreach (var mensaje in conversacion.Mensajes
-                     .Where(m => !m.Remitente.EndsWith(RemitentesSinEnvioReal.DominioReservado, StringComparison.OrdinalIgnoreCase))
+                     .Where(m => !PaqueteDocumentalEnHilo.LoLleva(m.Direccion, m.Remitente))
                      .OrderBy(m => m.FechaUtc))
         {
             builder.AppendLine($"--- {mensaje.Direccion} ({mensaje.Remitente}, {mensaje.FechaUtc:yyyy-MM-dd}) ---");
