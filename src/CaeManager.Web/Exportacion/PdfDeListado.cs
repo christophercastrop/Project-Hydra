@@ -13,12 +13,11 @@ namespace CaeManager.Web.Exportacion;
 /// solo lee la constante del nombre de la fuente, que el compilador inserta en el sitio de uso y no crea dependencia. La
 /// fuente embebida la registra Program.cs.
 /// </summary>
-// shortcut: solo el resumen de permanencia ajusta por anchura su primera columna y su pie; las demás celdas, las cabeceras y los
-// informes de Reportes no se ajustan. Extender el ajuste por anchura si aparecen celdas más anchas que su columna.
 public static class PdfDeListado
 {
     private const double Margen = 40;
     private const double AltoFila = 20;
+    private const double Interlineado = 12;
 
     public static byte[] Generar(
         string titulo, string subtitulo, string[] cabeceras, double[] anchoColumnas, IReadOnlyList<string[]> filas,
@@ -27,7 +26,7 @@ public static class PdfDeListado
 
     internal static byte[] Generar(
         string titulo, string subtitulo, string[] cabeceras, double[] anchoColumnas, IReadOnlyList<string[]> filas,
-        IEnumerable<string>? lineasPie, bool ajustarPrimeraColumnaYPie)
+        IEnumerable<string>? lineasPie, bool ajustarPrimeraColumnaYPie, bool ajustarTabla = false)
     {
         using var documento = new PdfDocument();
         var fuenteTitulo = new XFont(EmbeddedFontResolver.NombreFuente, 16, XFontStyleEx.Bold);
@@ -39,6 +38,38 @@ public static class PdfDeListado
         XGraphics? graficos = null;
         double y = 0;
 
+        // En los informes cada celda conserva el texto completo. En permanencia se abrevia solo el nombre.
+        string[][] PrepararFila(string[] celdas, XFont fuente, bool recortarNombre = false)
+        {
+            double Medir(string texto) => graficos!.MeasureString(texto, fuente).Width;
+            var lineas = new string[celdas.Length][];
+            for (var i = 0; i < celdas.Length; i++)
+            {
+                var ancho = anchoColumnas[i] - 4;
+                if (ajustarTabla && Medir(celdas[i]) > ancho)
+                    lineas[i] = Partir(celdas[i], ancho, Medir).ToArray();
+                else if (recortarNombre && i == 0)
+                    lineas[i] = [Recortar(celdas[i], ancho, Medir)];
+                else
+                    lineas[i] = [celdas[i]];
+            }
+            return lineas;
+        }
+
+        void DibujarLinea(string[][] celdas, XFont fuente, int linea)
+        {
+            var x = Margen;
+            for (var i = 0; i < celdas.Length; i++)
+            {
+                if (linea < celdas[i].Length)
+                    graficos!.DrawString(celdas[i][linea], fuente, XBrushes.Black, new XPoint(x, y));
+                x += anchoColumnas[i];
+            }
+        }
+
+        static int NumeroLineas(string[][] celdas) => celdas.Select(c => c.Length).Prepend(1).Max();
+
+        string[][]? encabezado = null;
         void NuevaPagina(bool conTitulo)
         {
             graficos?.Dispose();
@@ -49,38 +80,48 @@ public static class PdfDeListado
             {
                 graficos.DrawString(titulo, fuenteTitulo, XBrushes.Black, new XPoint(Margen, y));
                 y += 22;
-                graficos.DrawString(subtitulo, fuenteSubtitulo, XBrushes.Gray, new XPoint(Margen, y));
-                y += 20;
+                var ancho = pagina.Width.Point - 2 * Margen;
+                var lineas = ajustarTabla && AnchoPie(subtitulo) > ancho
+                    ? Partir(subtitulo, ancho, AnchoPie)
+                    : new[] { subtitulo };
+                foreach (var linea in lineas)
+                {
+                    graficos.DrawString(linea, fuenteSubtitulo, XBrushes.Gray, new XPoint(Margen, y));
+                    y += Interlineado;
+                }
+                y += AltoFila - Interlineado;
             }
 
-            var x = Margen;
-            for (var i = 0; i < cabeceras.Length; i++)
+            encabezado ??= PrepararFila(cabeceras, fuenteCabecera);
+            var altoCabecera = NumeroLineas(encabezado);
+            for (var i = 0; i < altoCabecera; i++)
             {
-                graficos.DrawString(cabeceras[i], fuenteCabecera, XBrushes.Black, new XPoint(x, y));
-                x += anchoColumnas[i];
+                if (i > 0) y += Interlineado;
+                DibujarLinea(encabezado, fuenteCabecera, i);
             }
             y += 4;
             graficos.DrawLine(XPens.Gray, Margen, y, pagina.Width.Point - Margen, y);
             y += AltoFila - 8;
         }
 
-        double AnchoCelda(string texto) => graficos!.MeasureString(texto, fuenteCelda).Width;
         double AnchoPie(string texto) => graficos!.MeasureString(texto, fuenteSubtitulo).Width;
 
         NuevaPagina(conTitulo: true);
         foreach (var fila in filas)
         {
-            if (y + AltoFila > pagina!.Height.Point - Margen)
+            var celdas = PrepararFila(fila, fuenteCelda, recortarNombre: ajustarPrimeraColumnaYPie);
+            var lineas = NumeroLineas(celdas);
+            if (y + AltoFila + (lineas - 1) * Interlineado > pagina!.Height.Point - Margen)
                 NuevaPagina(conTitulo: false);
 
-            var x = Margen;
-            for (var i = 0; i < fila.Length; i++)
+            for (var i = 0; i < lineas; i++)
             {
-                var texto = ajustarPrimeraColumnaYPie && i == 0
-                    ? Recortar(fila[i], anchoColumnas[i] - 4, AnchoCelda)
-                    : fila[i];
-                graficos!.DrawString(texto, fuenteCelda, XBrushes.Black, new XPoint(x, y));
-                x += anchoColumnas[i];
+                // Una fila mayor que la propia página continúa bajo la cabecera de la siguiente.
+                if (i > 0 && y + Interlineado + AltoFila > pagina!.Height.Point - Margen)
+                    NuevaPagina(conTitulo: false);
+                else if (i > 0)
+                    y += Interlineado;
+                DibujarLinea(celdas, fuenteCelda, i);
             }
             y += AltoFila;
         }

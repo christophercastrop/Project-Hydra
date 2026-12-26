@@ -52,7 +52,7 @@ internal sealed class SustitucionesInbound
         new(veredictos.Select(v => (v.Veredicto.DocumentoOrigenId, v.DocumentoAnteriorId,
             v.Veredicto is { Estado: EstadoVeredictoTec.Aceptada, FechaEmision: not null })));
 
-    public static void RetirarAnteriores(List<EvidenciaInbound> evidencias)
+    public static void RetirarAnteriores<T>(List<T> evidencias) where T : IEvidenciaValorable
     {
         if (!evidencias.Any(e => e.EvidenciaAnteriorId.HasValue))
             return;

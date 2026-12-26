@@ -265,7 +265,7 @@ public class ObtenerAptosHoyDelCentroQueryHandler(
     /// estado menos favorable: citar estos delataría en qué contrato está el «en tolerancia» o el motivo (decisión del 2026-11-17,
     /// P3, puntos 5 y revisión de la ronda 6).
     /// </summary>
-    private static AptoHoyDto Restringida(AptoHoyDto fila, ContratoAcceso masReciente, Guid empresaId, EvidenciaInbound identidad) => fila with
+    private static AptoHoyDto Restringida(AptoHoyDto fila, ContratoAcceso masReciente, Guid empresaId, IEvidenciaValorable identidad) => fila with
     {
         ContratoAccesoId = masReciente.Id,
         EmpresaContratistaId = empresaId,
