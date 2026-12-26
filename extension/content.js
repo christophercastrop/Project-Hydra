@@ -652,9 +652,17 @@ async function confirmarEnvioAsync(acreditacionId, fila, enviado, noEnviado) {
   enviado.textContent = "Anotando…";
   const resultado = await preguntarAlServiceWorker({ accion: "confirmarEnvio", acreditacionId });
 
-  // Ya no está pendiente: se dice el motivo sin ofrecer otro intento, que no tendría nada que confirmar.
+  // Ya no está pendiente: se dice el motivo sin ofrecer otro intento, que no tendría nada que confirmar. Se queda
+  // hasta que la persona lo cierre, porque puede pedirle que lo anote en otro sitio.
   if (resultado?.definitivo) {
-    pintarMensaje(fila, acreditacionId, resultado.error, 12);
+    fila.replaceChildren();
+    const motivo = document.createElement("p");
+    motivo.textContent = resultado.error;
+    const acciones = document.createElement("div");
+    acciones.className = "acciones";
+    acciones.appendChild(boton("Cerrar", false, () => quitarFilaDeEnvio(acreditacionId)));
+    fila.appendChild(motivo);
+    fila.appendChild(acciones);
     return;
   }
 

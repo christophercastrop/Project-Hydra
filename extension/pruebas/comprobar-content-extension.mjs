@@ -671,7 +671,7 @@ let campoPrincipal;
       ({ proveedorPlataformaCaeId: otroId, nombre: otroNombre, dominios: otrosDominios })),
   });
   const twind = () => real(ID.twind, "Twind", ["app.twind.io", "ctaima.com"], [[ID.ctaima, "CTAIMA", ["ctaima.com"]]],
-    [documento("tw1", "Certificado Twind")]);
+    [{ ...documento("tw1", "Certificado Twind"), centroNombre: "Planta Norte", canalNombre: "Obras" }]);
   const ctaima = () => real(ID.ctaima, "CTAIMA", ["ctaima.com"], [[ID.twind, "Twind", ["app.twind.io", "ctaima.com"]]],
     [documento("ct1", "Certificado CTAIMA")]);
   const botonesEsEsta = () => {
@@ -699,6 +699,7 @@ let campoPrincipal;
   const envio = mensajesEnviados.filter((m) => m.accion === "subirDocumento").at(-1);
   comprobar("al poner el documento se manda a background qué Proveedor eligió la persona",
     envio?.proveedorElegidoId === ID.twind, JSON.stringify(envio));
+  comprobar("y a qué Centro y canal va, para la pregunta «Lo he enviado»", envio?.destino === "Planta Norte · Obras", JSON.stringify(envio));
 
   textos = await abrirPanelEn("ctaima.com", [twind(), ctaima()]);
   botonesEsEsta()[1].oyentes.click[0](); // «Es esta» de CTAIMA
@@ -809,6 +810,9 @@ let campoPrincipal;
   comprobar("un rechazo definitivo dice el motivo y no ofrece repetirlo",
     documentoSimulado.documentElement.buscarPorTexto(respuestaDeConfirmarEnvio.error) !== null
       && documentoSimulado.documentElement.buscarPorTexto("Lo he enviado") === null);
+  for (const fn of documentoSimulado.documentElement.buscarPorTexto("Cerrar")?.oyentes.click ?? []) fn();
+  comprobar("y se queda hasta que la persona lo cierra",
+    documentoSimulado.documentElement.buscarPorTexto(respuestaDeConfirmarEnvio.error) === null);
   respuestaDeConfirmarEnvio = { ok: true, puedeDeshacer: true };
   respuestaDeDeshacerEnvio = { ok: true };
   respuestaDeEnviosPendientes = { ok: true, pendientes: [] };

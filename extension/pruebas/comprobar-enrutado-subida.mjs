@@ -377,7 +377,8 @@ const postsDeDeshacer = () => llamadas.filter((l) => l.metodo === "POST" && l.ur
   const rechazado = await mensaje("confirmarEnvio", { tab: { id: 7 } }, { acreditacionId: ACREDITACION });
   estadoDeLaSubida = 200;
   comprobar("un 409 muestra el detalle del servidor", rechazado?.ok === false && rechazado.error.includes("desactivado"));
-  comprobar("y dice que no hay otro intento", rechazado?.definitivo === true);
+  comprobar("y dice que no hay otro intento y dónde anotarlo",
+    rechazado?.definitivo === true && rechazado.error.endsWith("Si lo enviaste, anótalo en Centro 360."), rechazado?.error);
   const pendientes = await mensaje("obtenerEnviosPendientes", { tab: { id: 7 } });
   comprobar("y deja de estar pendiente", pendientes?.pendientes?.length === 0);
 }
@@ -415,6 +416,19 @@ for (const problema of [{ title: "Conflict", detail: "Este conector está desact
   const pendientes = await mensaje("obtenerEnviosPendientes", { tab: { id: 7 } });
   comprobar(`un 409 distinto de PortalAjeno (${problema === null ? "cuerpo no JSON" : problema.title ?? "sin título"}) sigue borrando el pendiente`,
     pendientes?.pendientes?.length === 0);
+  estadoDeLaSubida = 200;
+  problemaDeLaSubida = { detail: "Este conector está desactivado temporalmente." };
+}
+
+// Lo ya validado no pide anotarlo en otro sitio: no falta nada.
+{
+  conectar(dentroDeOchoHoras);
+  await pedirSubida({ tab: { id: 7 } });
+  estadoDeLaSubida = 409;
+  problemaDeLaSubida = { title: "Acreditacion.YaValidada", detail: "Este documento ya consta como validado en TALVEG." };
+  const validado = await mensaje("confirmarEnvio", { tab: { id: 7 } }, { acreditacionId: ACREDITACION });
+  comprobar("lo ya validado dice solo su motivo",
+    validado?.definitivo === true && validado.error === "Este documento ya consta como validado en TALVEG.", validado?.error);
   estadoDeLaSubida = 200;
   problemaDeLaSubida = { detail: "Este conector está desactivado temporalmente." };
 }

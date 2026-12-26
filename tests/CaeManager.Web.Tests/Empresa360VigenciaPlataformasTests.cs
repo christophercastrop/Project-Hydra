@@ -136,7 +136,7 @@ public class Empresa360VigenciaPlataformasTests : BunitContext
 
     [Theory]
     [InlineData(EstadoCeldaVigencia.SinConfirmar, true, "Sin confirmar", "Sin confirmar")]
-    [InlineData(EstadoCeldaVigencia.SinConfirmar, false, "Sin confirmar", "Opcional")]
+    [InlineData(EstadoCeldaVigencia.SinConfirmar, false, "Sin confirmar", "Opcional, sin confirmar")]
     [InlineData(EstadoCeldaVigencia.Vigente, true, "Vigente", "Vigente")]
     public void Vigencia_una_celda_sin_fecha_distingue_la_que_esta_sin_confirmar(
         EstadoCeldaVigencia estado, bool exigida, string texto, string nombreAccesible)

@@ -416,13 +416,15 @@
             descripcion = Textos["VigenciaEstadoFalta"];
         else
         {
-            var nombreEstado = !celda.Resultado.Exigida ? Textos["VigenciaLeyendaOpcional"] : estado switch
+            string nombreEstado = !celda.Resultado.Exigida ? Textos["VigenciaLeyendaOpcional"] : estado switch
             {
                 EstadoCeldaVigencia.PorVencer => Textos["VigenciaEstadoPorVencer"],
                 EstadoCeldaVigencia.Vencido => Textos["VigenciaEstadoVencido"],
                 EstadoCeldaVigencia.SinConfirmar => Textos["VigenciaEstadoSinConfirmar"],
                 _ => Textos["VigenciaEstadoVigente"]
             };
+            if (!celda.Resultado.Exigida && celda.Celda.Estado == EstadoCeldaVigencia.SinConfirmar)
+                nombreEstado = $"{nombreEstado}, {Textos["VigenciaEstadoSinConfirmar"].Value.ToLower(CultureInfo.CurrentCulture)}";
             descripcion = celda.Celda.FechaEmision is { } emision && celda.Resultado.Fecha is { } caduca
                 ? $"{nombreEstado}, {Textos["VigenciaEmitidoCaduca", Corta(emision), Corta(caduca)]}"
                 : nombreEstado;

@@ -7,8 +7,12 @@ public class PublisherFalso : IPublisher
 {
     public List<INotification> Publicados { get; } = [];
 
+    /// <summary>Lo que se comprueba en el momento de publicar, por ejemplo que ya se guardó.</summary>
+    public Action? AlPublicar { get; init; }
+
     public Task Publish(object notification, CancellationToken cancellationToken = default)
     {
+        AlPublicar?.Invoke();
         if (notification is INotification tipada) Publicados.Add(tipada);
         return Task.CompletedTask;
     }
@@ -16,6 +20,7 @@ public class PublisherFalso : IPublisher
     public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default)
         where TNotification : INotification
     {
+        AlPublicar?.Invoke();
         Publicados.Add(notification);
         return Task.CompletedTask;
     }

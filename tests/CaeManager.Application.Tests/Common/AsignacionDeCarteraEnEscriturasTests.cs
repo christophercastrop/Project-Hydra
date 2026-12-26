@@ -143,12 +143,15 @@ public class AsignacionDeCarteraEnEscriturasTests
     [Fact]
     public async Task Restaurar_un_documento_de_empresa_publica_que_cambio_la_documentacion()
     {
-        var publicador = new PublisherFalso();
-        var (handler, documento, _) = RestaurarDocumento(AccesoTotal(), publicador: publicador);
+        UnitOfWorkFalso? unitOfWork = null;
+        var guardadosAlPublicar = -1;
+        var publicador = new PublisherFalso { AlPublicar = () => guardadosAlPublicar = unitOfWork!.VecesGuardado };
+        (var handler, var documento, unitOfWork) = RestaurarDocumento(AccesoTotal(), publicador: publicador);
 
         (await handler.Handle(new RestaurarDocumentoCommand(documento.Id), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
         publicador.Publicados.Should().Equal(new DocumentacionCambiadaEvent(documento.Id));
+        guardadosAlPublicar.Should().Be(1, "quien recibe el aviso lee el Documento ya restaurado");
     }
 
     // ---- Cartera revocada mientras se espera el candado de la regla A-1 (revisión Codex de la PR #2104, ronda 2)

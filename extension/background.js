@@ -707,14 +707,18 @@ async function confirmarEnvio({ acreditacionId }, idPestana, urlDeLaPestana) {
   if (!marcado.respuesta.ok) {
     // PortalAjeno permite reintentar en el portal correcto sin renovar la caducidad.
     // Los demás 409 y los 404 dejan de estar pendientes.
-    let portalAjeno = false;
+    let codigo = null;
     const detalle = await leerDetalleDelProblema(marcado.respuesta, problema => {
-      portalAjeno = problema?.title === "Acreditacion.PortalAjeno";
+      codigo = problema?.title;
     });
+    const portalAjeno = codigo === "Acreditacion.PortalAjeno";
     const definitivo = (marcado.respuesta.status === 409 && !portalAjeno) || marcado.respuesta.status === 404;
     if (definitivo)
       await cambiarEnPestana(CLAVE_ENVIOS_PENDIENTES, idPestana, acreditacionId, undefined);
-    return { ok: false, definitivo, error: detalle ?? `TALVEG no aceptó anotarlo (${marcado.respuesta.status}).` };
+    const motivo = detalle ?? `TALVEG no aceptó anotarlo (${marcado.respuesta.status}).`;
+    // Lo ya validado no necesita nada más. Lo demás no se puede repetir desde aquí: se dice dónde anotarlo.
+    const sinAnotar = definitivo && codigo !== "Acreditacion.YaValidada";
+    return { ok: false, definitivo, error: sinAnotar ? `${motivo} Si lo enviaste, anótalo en Centro 360.` : motivo };
   }
 
   await cambiarEnPestana(CLAVE_ENVIOS_PENDIENTES, idPestana, acreditacionId, undefined);
